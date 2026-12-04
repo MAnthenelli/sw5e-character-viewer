@@ -6,6 +6,37 @@ const skills = {
   Perception: "Wisdom", Performance: "Charisma", Persuasion: "Charisma", Piloting: "Intelligence",
   "Sleight of Hand": "Dexterity", Stealth: "Dexterity", Survival: "Wisdom", Technology: "Intelligence"
 };
+const SKILL_METADATA = Object.freeze({
+  Acrobatics: Object.freeze({ name: "Acrobatics", ability: "Dexterity", summary: "Balance on tricky surfaces, stay upright, and perform acrobatic stunts." }),
+  "Animal Handling": Object.freeze({ name: "Animal Handling", ability: "Wisdom", summary: "Calm domesticated animals, read their intentions, and control mounts." }),
+  Athletics: Object.freeze({ name: "Athletics", ability: "Strength", summary: "Climb, jump, swim, and handle strenuous physical exertion." }),
+  Deception: Object.freeze({ name: "Deception", ability: "Charisma", summary: "Hide the truth verbally or through actions, fast-talk, and disguise intent." }),
+  Insight: Object.freeze({ name: "Insight", ability: "Wisdom", summary: "Determine a creature's true intentions from body language and speech." }),
+  Intimidation: Object.freeze({ name: "Intimidation", ability: "Charisma", summary: "Influence others through overt threats, hostility, or physical coercion." }),
+  Investigation: Object.freeze({ name: "Investigation", ability: "Intelligence", summary: "Look for clues, make deductions, and uncover hidden details." }),
+  Lore: Object.freeze({ name: "Lore", ability: "Intelligence", summary: "Recall knowledge about the Force, artifacts, history, and religions." }),
+  Medicine: Object.freeze({ name: "Medicine", ability: "Wisdom", summary: "Stabilize a dying companion or diagnose an illness or injury." }),
+  Nature: Object.freeze({ name: "Nature", ability: "Intelligence", summary: "Recall lore about terrain, plants, animals, weather, and natural cycles." }),
+  Perception: Object.freeze({ name: "Perception", ability: "Wisdom", summary: "Spot, hear, or detect hidden creatures, objects, and surroundings." }),
+  Performance: Object.freeze({ name: "Performance", ability: "Charisma", summary: "Delight an audience with music, dance, acting, or storytelling." }),
+  Persuasion: Object.freeze({ name: "Persuasion", ability: "Charisma", summary: "Influence others in good faith using tact, social graces, and etiquette." }),
+  Piloting: Object.freeze({ name: "Piloting", ability: "Intelligence", summary: "Control vehicles, aircraft, and spaceships in maneuvers or dogfights." }),
+  "Sleight of Hand": Object.freeze({ name: "Sleight of Hand", ability: "Dexterity", summary: "Perform manual trickery, conceal objects, or pick pockets." }),
+  Stealth: Object.freeze({ name: "Stealth", ability: "Dexterity", summary: "Conceal yourself from enemies, slink past guards, and move unseen." }),
+  Survival: Object.freeze({ name: "Survival", ability: "Wisdom", summary: "Follow tracks, hunt, navigate harsh terrain, and avoid natural hazards." }),
+  Technology: Object.freeze({ name: "Technology", ability: "Intelligence", summary: "Recall info on droids, ships, and computers; interface or stabilize droids." })
+});
+function skillMetadata(skillName) {
+  const target = normalizeName(skillName);
+  if (!target) return null;
+  const key = Object.keys(SKILL_METADATA).find(k => normalizeName(k) === target);
+  return key ? SKILL_METADATA[key] : null;
+}
+function skillSummaryLine(skillName, { includeAbility = true } = {}) {
+  const meta = skillMetadata(skillName);
+  if (!meta) return "";
+  return includeAbility ? (meta.ability + " · " + meta.summary) : meta.summary;
+}
 const damageTypes = ["acid", "cold", "energy", "fire", "force", "ion", "kinetic", "lightning", "necrotic", "poison", "psychic", "sonic", "true"];
 const categoryLabels = {
   AlcoholicBeverage: "Alcoholic Beverage",
@@ -16,7 +47,17 @@ const categoryLabels = {
   WeaponOrArmorAccessory: "Weapon or Armor Accessory"
 };
 const formatCategory = raw => categoryLabels[raw] || raw || "";
-const normalizeName = name => String(name || "").replaceAll("’", "'").trim().toLowerCase();
+const _normalizeNameCache = new Map();
+const normalizeName = name => {
+  if (typeof name === "string") {
+    const cached = _normalizeNameCache.get(name);
+    if (cached !== undefined) return cached;
+    const norm = (name.includes("’") ? name.replaceAll("’", "'") : name).trim().toLowerCase();
+    if (_normalizeNameCache.size < 32768) _normalizeNameCache.set(name, norm);
+    return norm;
+  }
+  return String(name || "").replaceAll("’", "'").trim().toLowerCase();
+};
 const byName = records => new Map((records || []).map(record => [normalizeName(record.name), record]));
 
 const classCatalog = byName(typeof SW5E_CLASSES !== "undefined" ? SW5E_CLASSES : []);
@@ -80,19 +121,40 @@ function ownedWeaponFocusGroups(profile, session) {
 function _matchesWeaponProfToken(token, rule) {
   const t = normalizeName(token);
   if (!t || !rule) return false;
-  const cls = normalizeName(rule.classification || "");
+  const cls = normalizeName(rule.proficiencyClassification || rule.classification || "");
   const nm = normalizeName(rule.name || "");
   if (t === nm || t === cls) return true;
   if (t === "all weapons") return true;
   if (t === "simple weapons" || t === "all simple weapons") return cls.startsWith("simple");
   if (t === "martial weapons" || t === "all martial weapons") return cls.startsWith("martial");
-  if (t === "all blasters" || t === "blasters") return cls.includes("blaster");
+  if (t === "all blasters" || t === "blasters") return !cls.startsWith("exotic") && cls.includes("blaster");
   if (t === "simple blasters") return cls === "simpleblaster";
   if (t === "martial blasters") return cls === "martialblaster";
-  if (t === "all vibroweapons" || t === "vibroweapons") return cls.includes("vibroweapon");
+  if (t === "martial blasters (burst/rapid)" || t === "martial blasters burst rapid") {
+    if (cls !== "martialblaster") return false;
+    const wp = typeof weaponPropertyProfile === "function" ? weaponPropertyProfile(rule.properties || []) : null;
+    return Boolean(wp?.modes?.some(m => m.params?.mode === "burst" || m.params?.mode === "rapid"));
+  }
+  if (t === "martial blasters (non-two-handed)" || t === "martial blasters non two handed") {
+    if (cls !== "martialblaster") return false;
+    const wp = typeof weaponPropertyProfile === "function" ? weaponPropertyProfile(rule.properties || []) : null;
+    return !Boolean(wp?.twoHanded);
+  }
+  if (t === "blasters (burst/rapid, non-two-handed)" || t === "blasters burst rapid non two handed") {
+    if (cls.startsWith("exotic") || !cls.includes("blaster")) return false;
+    const wp = typeof weaponPropertyProfile === "function" ? weaponPropertyProfile(rule.properties || []) : null;
+    return !Boolean(wp?.twoHanded) && Boolean(wp?.modes?.some(m => m.params?.mode === "burst" || m.params?.mode === "rapid"));
+  }
+  if (t === "sonic blasters") return cls.includes("blaster") && normalizeName(rule.damage || rule.damageType || "") === "sonic";
+  if (t === "vibroweapons (thrown)" || t === "vibroweapons thrown") {
+    if (cls.startsWith("exotic") || !cls.includes("vibroweapon")) return false;
+    const wp = typeof weaponPropertyProfile === "function" ? weaponPropertyProfile(rule.properties || []) : null;
+    return Boolean(wp?.thrown);
+  }
+  if (t === "all vibroweapons" || t === "vibroweapons") return !cls.startsWith("exotic") && cls.includes("vibroweapon");
   if (t === "simple vibroweapons") return cls === "simplevibroweapon";
   if (t === "martial vibroweapons") return cls === "martialvibroweapon";
-  if (t === "all lightweapons" || t === "lightweapons") return cls.includes("lightweapon");
+  if (t === "all lightweapons" || t === "lightweapons") return !cls.startsWith("exotic") && cls.includes("lightweapon");
   if (t === "simple lightweapons") return cls === "simplelightweapon";
   if (t === "martial lightweapons") return cls === "martiallightweapon";
   return false;
@@ -122,6 +184,41 @@ function wieldingProficientWeaponGroup(profile, session, groupName, opts = null)
     const { rule, modalModeName } = activeWeaponRule(item);
     const grp = weaponClassOf(modalModeName || item.name);
     if (normalizeName(grp) !== want) continue;
+    const prof = opts?.noRecurse
+      ? nonRecursiveProf(rule)
+      : (typeof isWeaponProficient === "function" ? isWeaponProficient(profile, session, rule) : nonRecursiveProf(rule));
+    if (prof) return true;
+  }
+  return false;
+}
+function wieldingProficientWeapon(profile, session, opts = null) {
+  if (!session) return false;
+  const equippedWeapons = (session.equipped || []).filter(item => {
+    if (!item || !item.equipped) return false;
+    const rule = itemRule(item.name, item);
+    return rule && rule.category === "Weapon";
+  });
+  if (!equippedWeapons.length) return false;
+  const nonRecursiveProf = rule => {
+    const tokens = [
+      ...(Array.isArray(profile?.customProficiencies) ? profile.customProficiencies : []),
+      ...(Array.isArray(session?.customProficiencies) ? session.customProficiencies : [])
+    ];
+    const clsList = typeof characterClasses === "function" ? characterClasses(profile, session) : (profile?.className ? [{ name: profile.className, isStarting: true }] : []);
+    for (const cEntry of clsList) {
+      const clsRec = typeof classRecord === "function" ? classRecord(cEntry.name) : null;
+      if (!clsRec) continue;
+      const wProfs = cEntry.isStarting ? clsRec.weaponProficiencies : clsRec.multiclassProficiencies;
+      if (Array.isArray(wProfs)) tokens.push(...wProfs);
+    }
+    for (const eff of (Array.isArray(opts?.collectedEffects) ? opts.collectedEffects : [])) {
+      if (eff?.type === "proficiency" && eff.kind === "weapon" && eff.target) tokens.push(eff.target);
+    }
+    return tokens.some(tok => _matchesWeaponProfToken(tok, rule));
+  };
+  for (const item of equippedWeapons) {
+    const { rule } = activeWeaponRule(item);
+    if (!rule) continue;
     const prof = opts?.noRecurse
       ? nonRecursiveProf(rule)
       : (typeof isWeaponProficient === "function" ? isWeaponProficient(profile, session, rule) : nonRecursiveProf(rule));
@@ -206,7 +303,8 @@ function lightsaberFormRule(name) {
   const direct = lightsaberFormRules.get(k);
   if (direct) return direct;
   const stripped = k.replace(/^form\s+[ivx]+\s*[:\-–]\s*/i, "").replace(/\s+lightsaber\s+form$/i, "").trim();
-  return lightsaberFormRules.get(stripped) || lightsaberFormRules.get(stripped + " form") || null;
+  const aliased = (stripped === "ysannite" || stripped === "ysannite form") ? "ysannanite form" : stripped;
+  return lightsaberFormRules.get(aliased) || lightsaberFormRules.get(aliased + " form") || null;
 }
 const classOptionRule = name => (typeof SW5E_CLASS_OPTIONS !== "undefined" ? SW5E_CLASS_OPTIONS : []).find(o => normalizeName(o.name) === normalizeName(name)) || null;
 const classImprovementRule = className => (typeof SW5E_CLASS_IMPROVEMENTS !== "undefined" ? SW5E_CLASS_IMPROVEMENTS : []).find(ci => normalizeName(ci.className) === normalizeName(className)) || null;
@@ -304,7 +402,7 @@ function monkFocusAbility(profile, session, baseClassOnly = true) {
 function interpolateRuleTokens(str, profile, session) {
   const raw = String(str || "");
   if (!raw.includes("{")) return raw;
-  const s = raw.replace(/(\d+)\s*×\s*(\d+)/g, "$1\uE000$2");
+  const s = raw.replace(/(\d+)\s*×(?=\s*\d+)/g, "$1\uE000");
   const lvl = Number(profile?.level || 1);
   const prof = Number(profile?.proficiency || 2);
   const sc = effectiveScores(profile, session);
@@ -317,8 +415,11 @@ function interpolateRuleTokens(str, profile, session) {
   const wisChaM = Math.max(1, wisM, chaM);
   const caAb = scholarCriticalAnalysisAbility(profile, session);
   const caMod = Math.max(1, modifier(sc[caAb]));
-  const focusAb = s.includes("{focusDC}") ? monkFocusAbility(profile, session, true) : (wisM >= chaM ? "Wisdom" : "Charisma");
-  const focusDC = 8 + prof + modifier(sc[focusAb]);
+  const focusAb = /\{(?:focus(?:DC|Attack|ModSigned|ModMin1)|(?:half)?monkLevelPlusFocusMod)\}/i.test(s) ? monkFocusAbility(profile, session, true) : (wisM >= chaM ? "Wisdom" : "Charisma");
+  const focusAbMod = modifier(sc[focusAb]);
+  const manFocusDC = Number(session?.statModifiers?.focusDC) || 0;
+  const manFocusAtk = Number(session?.statModifiers?.focusAttack) || 0;
+  const focusDC = 8 + prof + focusAbMod + manFocusDC;
   const step = classLevelStep(profile) || {};
   const monkLvlTok = classLevelOf(profile, "Monk");
   const monkStepTok = monkLvlTok > 0 ? classLevelStepFor(profile, "Monk") : step;
@@ -326,6 +427,7 @@ function interpolateRuleTokens(str, profile, session) {
   const guardStepTok = guardLvlTok > 0 ? classLevelStepFor(profile, "Guardian") : step;
   const scoutLvlTok = classLevelOf(profile, "Scout");
   const scoutStepTok = scoutLvlTok > 0 ? classLevelStepFor(profile, "Scout") : step;
+  const consLvlTok = classLevelOf(profile, "Consular");
   const engLvlTok = classLevelOf(profile, "Engineer");
   const figLvlTok = classLevelOf(profile, "Fighter");
   const opLvlTok = classLevelOf(profile, "Operative");
@@ -349,14 +451,24 @@ function interpolateRuleTokens(str, profile, session) {
   const forceRecVal = typeof consularForceRecoveryAmount === "function"
     ? consularForceRecoveryAmount(profile, session, Math.max(wisM, chaM))
     : Math.max(1, Math.floor(lvl / 2) + Math.max(wisM, chaM));
+  const forceShieldUses = 2 + [5, 9, 13, 17].filter(req => (consLvlTok || lvl) >= req).length;
   const paLvlTok = engLvlTok > 0 && typeof multiclassScaledLevel === "function"
     ? multiclassScaledLevel(profile, session, "Engineer", "Potent Aptitude") : (engLvlTok || lvl);
   const paStepTok = engLvlTok > 0 && paLvlTok > 0 ? (classRecord("Engineer")?.levelChanges?.[String(Math.min(20, paLvlTok))] || step) : step;
   const potentAptitudeDie = paStepTok["Potent Aptitude"] || step["Potent Aptitude"] || (paLvlTok >= 17 ? "d12" : paLvlTok >= 13 ? "d10" : paLvlTok >= 9 ? "d8" : paLvlTok >= 5 ? "d6" : "d4");
   const potentAptitudeUses = 2 + [5, 9, 13, 17].filter(req => paLvlTok >= req).length;
   const infuseBonus = (engLvlTok || lvl) >= 15 ? 3 : (engLvlTok || lvl) >= 10 ? 2 : 1;
+  const engModLvlTok = engLvlTok || lvl;
+  const engStepTok = engLvlTok > 0 ? (classRecord("Engineer")?.levelChanges?.[String(Math.min(20, engLvlTok))] || step) : step;
+  const engModSlotsRaw = parseNumericStat(engStepTok?.["Modification Slots"]);
+  const engineerModSlots = engModSlotsRaw > 0
+    ? engModSlotsRaw
+    : (engModLvlTok >= 17 ? 9 : engModLvlTok >= 13 ? 8 : engModLvlTok >= 11 ? 7 : engModLvlTok >= 9 ? 6 : engModLvlTok >= 5 ? 5 : engModLvlTok >= 3 ? 4 : 0);
+  const secondWindLvlTok = figLvlTok > 0 && typeof multiclassScaledLevel === "function"
+    ? multiclassScaledLevel(profile, session, "Fighter", "Second Wind") : (figLvlTok || lvl);
   const actionSurgeUses = (figLvlTok || lvl) >= 17 ? "2 uses" : "1 use";
   const indomitableUses = (figLvlTok || lvl) >= 17 ? "3 uses" : (figLvlTok || lvl) >= 13 ? "2 uses" : "1 use";
+  const guardianSpiritAC = String(Math.max(2, 1 + Math.max(wisM, chaM)));
   const cfLvlTok = guardLvlTok > 0 && typeof multiclassScaledLevel === "function"
     ? multiclassScaledLevel(profile, session, "Guardian", "Channel the Force") : (guardLvlTok || lvl);
   const cfUsesNum = 2 + [5, 9, 13, 17].filter(req => cfLvlTok >= req).length;
@@ -366,12 +478,17 @@ function interpolateRuleTokens(str, profile, session) {
   const fsStepTok = guardLvlTok > 0 && fsLvlTok > 0 ? (classRecord("Guardian")?.levelChanges?.[String(Math.min(20, fsLvlTok))] || step) : step;
   const focusedStrikesMax = fsStepTok["Focused Strikes"] || step["Focused Strikes"] || (fsLvlTok >= 17 ? "6d8" : fsLvlTok >= 13 ? "5d8" : fsLvlTok >= 9 ? "4d8" : fsLvlTok >= 5 ? "3d8" : "2d8");
   const aurasKnownCount = guardStepTok["Auras Known"] || ((guardLvlTok || lvl) >= 18 ? "3" : (guardLvlTok || lvl) >= 10 ? "2" : "1");
-  const dexPlusLevelSigned = signed(dexM + (monkLvlTok || lvl));
+  const dexPlusLevelVal = dexM + (monkLvlTok || lvl);
+  const dexPlusLevelSigned = signed(dexPlusLevelVal);
+  const dexPlusLevelTerm = modTerm(dexPlusLevelVal);
   const slowFallReduction = String((monkLvlTok || lvl) * 5);
   const saLvlTok = opLvlTok > 0 && typeof multiclassScaledLevel === "function"
     ? multiclassScaledLevel(profile, session, "Operative", "Sneak Attack") : (opLvlTok || lvl);
   const saStepTok = opLvlTok > 0 && saLvlTok > 0 ? (classRecord("Operative")?.levelChanges?.[String(Math.min(20, saLvlTok))] || step) : step;
   const sneakAttackDice = saStepTok["Sneak Attack"] || step["Sneak Attack"] || (Math.ceil(saLvlTok / 2) + "d6");
+  const saDiceCount = Number(String(sneakAttackDice).match(/^(\d+)d/i)?.[1]) || Math.max(1, Math.ceil(saLvlTok / 2));
+  const halfSneakAttackDiceUp = Math.max(1, Math.ceil(saDiceCount / 2)) + "d6";
+  const halfSneakAttackDiceDown = Math.max(1, Math.floor(saDiceCount / 2)) + "d6";
   const supQtyTok = (supTokInfo && supTokInfo.qty) || parseNumericStat(step["Superiority Dice Quantity"]) || (lvl >= 19 ? 12 : lvl >= 17 ? 11 : lvl >= 15 ? 10 : lvl >= 13 ? 9 : lvl >= 11 ? 8 : lvl >= 9 ? 7 : lvl >= 7 ? 6 : lvl >= 5 ? 5 : lvl >= 3 ? 4 : 3);
   const sageAdviceReset = (schLvlTok || lvl) >= 13 ? "short or long rest" : "long rest";
   const calmAndCollectedUses = (schLvlTok || lvl) >= 17 ? "6 uses" : "5 uses";
@@ -390,19 +507,24 @@ function interpolateRuleTokens(str, profile, session) {
   const idealsKnownCount = sentStepTok["Ideals Known"] && sentStepTok["Ideals Known"] !== "—" ? sentStepTok["Ideals Known"] : ((sentLvlTok || lvl) >= 11 ? "4" : (sentLvlTok || lvl) >= 6 ? "3" : "2");
   const idealManifestsMax = sentStepTok["Ideal Manifests"] && sentStepTok["Ideal Manifests"] !== "—" ? sentStepTok["Ideal Manifests"] : ((sentLvlTok || lvl) >= 17 ? "4" : (sentLvlTok || lvl) >= 9 ? "3" : "2");
   const versatileCountVal = 2 + [5, 9, 13, 17].filter(req => lvl >= req).length;
-  const halfLevelPlusWisChaModVal = Math.max(1, Math.floor(lvl / 2) + wisChaM);
+  const fighterVersatileCountVal = 2 + [5, 9, 13, 17].filter(req => (figLvlTok || lvl) >= req).length;
+  const survivorHealVal = Math.max(0, 5 + conM);
+  const halfLevelPlusWisChaModVal = Math.max(1, Math.floor((sentLvlTok > 0 ? sentLvlTok : lvl) / 2) + forceModVal);
   const twoXWisChaScoreVal = 2 * Math.max(Number(sc.Wisdom) || 10, Number(sc.Charisma) || 10);
   const highJumpWisChaVal = Math.max(0, 3 + 2 * Math.max(wisM, chaM));
   const rawModsMap = { wisChaMod: forceModVal, intMod: intM, wisMod: wisM, chaMod: chaM, strMod: strM, dexMod: dexM, conMod: conM };
-  const maneuverDCVal = supTokInfo ? (supTokInfo.generalDC || (8 + prof + genManMod)) : (8 + prof + genManMod);
-  const physManeuverDCVal = supTokInfo ? supTokInfo.physicalDC : (8 + prof + physManMod);
-  const mentManeuverDCVal = supTokInfo ? supTokInfo.mentalDC : (8 + prof + mentManMod);
-  const genManeuverDCVal = supTokInfo ? supTokInfo.generalDC : (8 + prof + genManMod);
-  const castInfo = ((s.includes("{forceDC}") || s.includes("{techDC}") || s.includes("{halfMaxTechPowerLevel}")) && typeof castingStats === "function") ? castingStats(profile, session) : null;
-  const forceDCVal = castInfo?.forceDC || (8 + prof + forceModVal);
+  const manManeuverDCTok = Number(session?.statModifiers?.maneuverDC) || 0;
+  const maneuverDCVal = supTokInfo ? (supTokInfo.generalDC || (8 + prof + genManMod + manManeuverDCTok)) : (8 + prof + genManMod + manManeuverDCTok);
+  const physManeuverDCVal = supTokInfo ? supTokInfo.physicalDC : (8 + prof + physManMod + manManeuverDCTok);
+  const mentManeuverDCVal = supTokInfo ? supTokInfo.mentalDC : (8 + prof + mentManMod + manManeuverDCTok);
+  const genManeuverDCVal = supTokInfo ? supTokInfo.generalDC : (8 + prof + genManMod + manManeuverDCTok);
+  const castInfo = (!_inCastingStats && profile && (s.includes("{forceDC}") || s.includes("{forceMod") || s.includes("{scholarLevelPlusForceMod}") || s.includes("{techDC}") || s.includes("{techAttack}") || s.includes("{halfMaxTechPowerLevel}")) && typeof castingStats === "function") ? castingStats(profile, session) : null;
+  const effForceModVal = (castInfo && Number.isFinite(castInfo.forceMod)) ? castInfo.forceMod : forceModVal;
+  const forceDCVal = castInfo?.forceDC || (8 + prof + effForceModVal);
   const techDCVal = castInfo?.techDC || (8 + prof + intM);
+  const techAttackVal = (castInfo && Number.isFinite(castInfo.techAttack)) ? castInfo.techAttack : (prof + intM);
   const halfMaxTechLvlVal = castInfo?.maxTechLevel >= 1 ? ("Level " + Math.max(1, Math.round(castInfo.maxTechLevel / 2))) : "½ Max Power Level";
-  const walkVal = (s.includes("{halfWalk}") && typeof speedBreakdown === "function" && session) ? (speedBreakdown(profile, session).live || 30) : (speciesRecord(profile?.species)?.speed || 30);
+  const walkVal = ((s.includes("{halfWalk}") || s.includes("{walkSpeed}")) && typeof speedBreakdown === "function" && session) ? (speedBreakdown(profile, session).live || 30) : (speciesRecord(profile?.species)?.speed || 30);
   const halfWalkVal = Math.floor(walkVal / 10) * 5;
   const invBonusVal = s.includes("{investigationBonus}") ? (() => {
     const tr = typeof effectiveTraining === "function" ? effectiveTraining(profile, session) : {};
@@ -421,35 +543,54 @@ function interpolateRuleTokens(str, profile, session) {
     .replaceAll("{oneHalfProf}", String(Math.floor(prof * 1.5)))
     .replaceAll("{halfProf}", String(Math.max(1, Math.floor(prof / 2))))
     .replaceAll("{halfProfUp}", String(Math.max(1, Math.ceil(prof / 2))))
+    .replaceAll("{halfProfFeet}", String(Math.floor(prof / 2) * 5))
     .replaceAll("{level}", String(lvl))
     .replaceAll("{scoutLevel}", String((typeof classLevelOf === "function" ? classLevelOf(profile, "Scout") : 0) || lvl))
+    .replaceAll("{halfScoutLevel}", String(Math.max(1, Math.floor((scoutLvlTok || lvl) / 2))))
+    .replaceAll("{scoutLevelPlusIntMod}", String(Math.max(1, (scoutLvlTok || lvl) + intM)))
+    .replaceAll("{secondWindLevel}", String(secondWindLvlTok))
     .replaceAll("{5xLevel}", String(5 * lvl))
     .replaceAll("{halfLevel}", String(Math.max(1, Math.floor(lvl / 2))))
+    .replaceAll("{guardianLevel}", String(guardLvlTok || lvl))
+    .replaceAll("{guardianLevelPlusDexModTerm}", modTerm((guardLvlTok || lvl) + dexM))
+    .replaceAll("{wisChaModSigned}", signed(forceModVal))
+    .replaceAll("{halfGuardianLevel}", String(Math.max(1, Math.floor((guardLvlTok || lvl) / 2))))
     .replaceAll("{ceilHalfLevel}", String(Math.max(1, Math.ceil(lvl / 2))))
     .replaceAll("{levelPlusCon}", String(Math.max(1, lvl + conM)))
     .replaceAll("{levelPlusCha}", String(Math.max(1, lvl + chaM)))
     .replaceAll("{strMod}", String(Math.max(1, strM)))
+    .replaceAll("{strModSigned}", signed(strM))
     .replaceAll("{strModFloor0}", String(Math.max(0, strM)))
+    .replaceAll("{strScore2x}", String((Number(sc.Strength) || 10) * 2))
+    .replaceAll("{highJump2x}", String(Math.max(0, 3 + 2 * strM)))
     .replaceAll("{halfStrConMod}", String(Math.max(1, Math.floor(Math.max(strM, conM) / 2))))
     .replaceAll("{halfStrMod}", String(Math.max(1, Math.floor(strM / 2))))
     .replaceAll("{halfDexMod}", String(Math.max(1, Math.floor(dexM / 2))))
     .replaceAll("{halfConMod}", String(Math.max(1, Math.floor(conM / 2))))
     .replaceAll("{halfIntMod}", String(Math.max(1, Math.floor(intM / 2))))
+    .replaceAll("{halfIntModUp}", String(Math.max(1, Math.ceil(intM / 2))))
     .replaceAll("{halfWisMod}", String(Math.max(1, Math.floor(wisM / 2))))
     .replaceAll("{halfChaMod}", String(Math.max(1, Math.floor(chaM / 2))))
     .replaceAll("{dexMod}", String(dexM))
     .replaceAll("{conMod}", String(conM))
     .replaceAll("{conModSigned}", signed(conM))
+    .replaceAll("{conModTerm}", modTerm(conM))
     .replaceAll("{conModMin1}", String(Math.max(1, conM)))
+    .replaceAll("{survivorHeal}", String(survivorHealVal))
     .replaceAll("{intMod}", String(intM))
+    .replaceAll("{intModSigned}", signed(intM))
+    .replaceAll("{intModTerm}", modTerm(intM))
     .replaceAll("{intModMin1}", String(Math.max(1, intM)))
     .replaceAll("{intModFloor0}", String(Math.max(0, intM)))
     .replaceAll("{halfIntModFloor0}", String(Math.max(0, Math.floor(intM / 2))))
     .replaceAll("{wisMod}", String(Math.max(1, wisM)))
     .replaceAll("{wisModMin1}", String(Math.max(1, wisM)))
     .replaceAll("{wisModFloor0}", String(Math.max(0, wisM)))
+    .replaceAll("{wisScore}", String(Number(sc.Wisdom) || 10))
     .replaceAll("{chaMod}", String(Math.max(1, chaM)))
     .replaceAll("{chaModMin1}", String(Math.max(1, chaM)))
+    .replaceAll("{chaModTerm}", modTerm(chaM))
+    .replaceAll("{throwRange}", String(Math.max(5, 30 + strM * 5)))
     .replaceAll("{dcSTR}", String(8 + prof + strM))
     .replaceAll("{dcDEX}", String(8 + prof + dexM))
     .replaceAll("{dcCON}", String(8 + prof + conM))
@@ -466,26 +607,45 @@ function interpolateRuleTokens(str, profile, session) {
     .replaceAll("{generalManeuverDC}", String(genManeuverDCVal))
     .replaceAll("{forceDC}", String(forceDCVal))
     .replaceAll("{techDC}", String(techDCVal))
+    .replaceAll("{techAttack}", signed(techAttackVal))
     .replaceAll("{halfMaxTechPowerLevel}", halfMaxTechLvlVal)
     .replaceAll("{wisChaMod}", String(wisChaM))
-    .replaceAll("{forceModTerm}", modTerm(forceModVal))
-    .replaceAll("{forceMod}", String(forceModVal))
-    .replaceAll("{forceModMin1}", String(Math.max(1, forceModVal)))
-    .replaceAll("{halfForceMod}", String(Math.max(1, Math.floor(forceModVal / 2))))
-    .replaceAll("{focusAttack}", signed(prof + forceModVal))
-    .replaceAll("{focusModSigned}", forceModVal ? signed(forceModVal) : "")
+    .replaceAll("{forceModTerm}", modTerm(effForceModVal))
+    .replaceAll("{forceMod}", String(effForceModVal))
+    .replaceAll("{forceModMin1}", String(Math.max(1, effForceModVal)))
+    .replaceAll("{halfForceMod}", String(Math.max(1, Math.floor(effForceModVal / 2))))
+    .replaceAll("{focusAttack}", signed(prof + focusAbMod + manFocusAtk))
+    .replaceAll("{focusModSigned}", focusAbMod ? signed(focusAbMod) : "")
+    .replaceAll("{focusModMin1}", String(Math.max(1, focusAbMod)))
+    .replaceAll("{monkLevelPlusDexModTerm}", modTerm((monkLvlTok || lvl) + dexM))
+    .replaceAll("{halfMonkLevelPlusFocusMod}", String(Math.max(1, Math.floor((monkLvlTok || lvl) / 2) + focusAbMod)))
+    .replaceAll("{halfOperativeLevelPlusChaMod}", String(Math.max(1, Math.floor((opLvlTok || lvl) / 2) + chaM)))
     .replaceAll("{caAbility}", String(caAb))
     .replaceAll("{caMod}", String(caMod))
     .replaceAll("{halfCaMod}", String(Math.max(1, Math.floor(caMod / 2))))
+    .replaceAll("{quarterScholarPlusProf}", String(Math.floor((schLvlTok || lvl) / 4) + prof))
+    .replaceAll("{scholarLevel}", String(schLvlTok || lvl))
+    .replaceAll("{scholarLevelPlusForceMod}", String(Math.max(1, (schLvlTok || lvl) + effForceModVal)))
+    .replaceAll("{halfScholarLevelPlusCaMod}", String(Math.max(1, Math.floor((schLvlTok || lvl) / 2) + caMod)))
+    .replaceAll("{2xCaMod}", String(Math.max(2, 2 * caMod)))
+    .replaceAll("{maneuverMod}", String(Math.max(1, genManMod)))
     .replaceAll("{versatileCount}", String(versatileCountVal))
+    .replaceAll("{fighterVersatileCount}", String(fighterVersatileCountVal))
+    .replaceAll("{fighterLevel}", String(figLvlTok || lvl))
+    .replaceAll("{halfFighterLevel}", String(Math.max(1, Math.floor((figLvlTok || lvl) / 2))))
+    .replaceAll("{fighterLevelPlusChaMod}", String(Math.max(1, (figLvlTok || lvl) + chaM)))
     .replaceAll("{halfLevelPlusWisChaMod}", String(halfLevelPlusWisChaModVal))
     .replaceAll("{2xWisChaScore}", String(twoXWisChaScoreVal))
     .replaceAll("{highJumpWisCha}", String(highJumpWisChaVal))
     .replaceAll("{sneakAttackDice}", String(sneakAttackDice))
+    .replaceAll("{halfSneakAttackDiceUp}", String(halfSneakAttackDiceUp))
+    .replaceAll("{halfSneakAttackDiceDown}", String(halfSneakAttackDiceDown))
     .replaceAll("{supQty}", String(supQtyTok))
     .replaceAll("{sageAdviceReset}", sageAdviceReset)
     .replaceAll("{calmAndCollectedUses}", calmAndCollectedUses)
     .replaceAll("{focusDC}", String(focusDC))
+    .replaceAll("{halfFocusModMin1}", String(Math.max(1, Math.floor(focusAbMod / 2))))
+    .replaceAll("{monkLevelPlusFocusMod}", String(Math.max(1, focusAbMod) + (monkLvlTok || lvl)))
     .replaceAll("{maDie}", String(maDie))
     .replaceAll("{martialArtsDie}", String(maDie))
     .replaceAll("{auraRadius}", String(auraRadius))
@@ -506,35 +666,72 @@ function interpolateRuleTokens(str, profile, session) {
     .replaceAll("{generalManeuverMod}", String(genManMod))
     .replaceAll("{encouragingSpeechAllies}", String(encouragingAllies))
     .replaceAll("{rageDamage}", String(rageDmgVal))
+    .replaceAll("{berserkerLevel}", String((typeof classLevelOf === "function" ? classLevelOf(profile, "Berserker") : 0) || lvl))
+    .replaceAll("{consularLevel}", String(consLvlTok || lvl))
+    .replaceAll("{halfConsularLevel}", String(Math.max(1, Math.floor((consLvlTok || lvl) / 2))))
+    .replaceAll("{5xConsularLevel}", String(5 * (consLvlTok || lvl)))
+    .replaceAll("{forceBarrierMax}", String(Math.max(1, 2 * (consLvlTok || lvl) + forceModVal)))
+    .replaceAll("{halfConsularLevelPlusForceMod}", String(Math.max(1, Math.floor((consLvlTok || lvl) / 2) + forceModVal)))
     .replaceAll("{forceRecoveryAmount}", String(forceRecVal))
+    .replaceAll("{forceShieldUses}", String(forceShieldUses))
     .replaceAll("{potentAptitudeDie}", String(potentAptitudeDie))
     .replaceAll("{potentAptitudeUses}", String(potentAptitudeUses))
     .replaceAll("{infuseBonus}", String(infuseBonus))
+    .replaceAll("{engineerLevel}", String(engLvlTok || lvl))
+    .replaceAll("{5xEngineerLevel}", String(5 * (engLvlTok || lvl)))
+    .replaceAll("{halfEngineerLevel}", String(Math.max(1, Math.floor((engLvlTok || lvl) / 2))))
+    .replaceAll("{engineerLevelPlusIntMod}", String(Math.max(1, (engLvlTok || lvl) + intM)))
+    .replaceAll("{engineerLevelPlusIntModTerm}", modTerm((engLvlTok || lvl) + intM))
+    .replaceAll("{engineerLevelPlusConModTerm}", modTerm((engLvlTok || lvl) + conM))
+    .replaceAll("{engineerModSlots}", String(engineerModSlots))
     .replaceAll("{actionSurgeUses}", actionSurgeUses)
     .replaceAll("{indomitableUses}", indomitableUses)
+    .replaceAll("{guardianSpiritAC}", guardianSpiritAC)
     .replaceAll("{channelForceUses}", channelForceUses)
     .replaceAll("{focusedStrikesMax}", String(focusedStrikesMax))
     .replaceAll("{aurasKnownCount}", String(aurasKnownCount))
     .replaceAll("{dexPlusLevelSigned}", dexPlusLevelSigned)
+    .replaceAll("{dexPlusLevelTerm}", dexPlusLevelTerm)
     .replaceAll("{slowFallReduction}", slowFallReduction)
     .replaceAll("{quarryDie}", String(quarryDie))
     .replaceAll("{quarryDuration}", quarryDuration)
+    .replaceAll("{personalBarrierMax}", String(Math.max(1, 2 * (scoutLvlTok || lvl) + intM)))
     .replaceAll("{routinesKnownCount}", String(routinesKnownCount))
     .replaceAll("{kineticCombatDie}", String(kineticCombatDie))
     .replaceAll("{kineticCombatMax}", kineticCombatMax)
+    .replaceAll("{halfSentinelLevel}", String(Math.max(1, Math.floor((sentLvlTok || lvl) / 2))))
+    .replaceAll("{sentinelLevelPlusDexModTerm}", modTerm((sentLvlTok || lvl) + dexM))
     .replaceAll("{idealsKnownCount}", String(idealsKnownCount))
     .replaceAll("{idealManifestsMax}", String(idealManifestsMax))
     .replaceAll("{halfWalk}", String(halfWalkVal))
+    .replaceAll("{walkSpeed}", String(walkVal))
     .replaceAll("{investigationBonus}", invBonusVal)
     .replace(/(\d+)\s*×\s*(\d+)/g, (_, a, b) => String(Number(a) * Number(b)))
     .replaceAll("\uE000", "×");
 }
+
+function safeInterpolateRuleTokens(str, profile = null, session = null) {
+  const raw = String(str ?? "");
+  if (!raw || !raw.includes("{")) return raw;
+  try {
+    return interpolateRuleTokens(raw, profile, session);
+  } catch {
+    return raw;
+  }
+}
+const _parsePropertySpecCache = new Map();
 function parsePropertySpec(value) {
+  if (typeof value === "string") {
+    const cached = _parsePropertySpecCache.get(value);
+    if (cached) return cached;
+  }
   const raw = String(value || "").trim();
   const parenthetical = raw.match(/\(([^)]+)\)/)?.[1]?.trim() || "";
   const rawName = raw.replace(/\s*\([^)]*\)/g, "").trim();
   const number = rawName.match(/\s+(\d+)\s*$/);
-  return { parenthetical, number: number ? Number(number[1]) : null, name: rawName.replace(/\s+\d+\s*$/, "") };
+  const spec = Object.freeze({ parenthetical, number: number ? Number(number[1]) : null, name: rawName.replace(/\s+\d+\s*$/, "") });
+  if (typeof value === "string" && _parsePropertySpecCache.size < 4096) _parsePropertySpecCache.set(value, spec);
+  return spec;
 }
 
 function resolvePropertyTokens(value, number, parenthetical) {
@@ -548,12 +745,33 @@ function resolvePropertyTokens(value, number, parenthetical) {
   return value;
 }
 
+const _weaponPropertyProfileCache = new Map();
+function _propertyListCacheKey(properties) {
+  if (!Array.isArray(properties)) return null;
+  if (properties.length === 0) return "";
+  let key = "";
+  for (let i = 0; i < properties.length; i++) {
+    if (typeof properties[i] !== "string") return null;
+    key += (i ? "\u0001" : "") + properties[i];
+  }
+  return key;
+}
+
 function weaponPropertyProfile(properties) {
+  const _cacheKey = _propertyListCacheKey(properties);
+  if (_cacheKey !== null) {
+    const _hit = _weaponPropertyProfileCache.get(_cacheKey);
+    if (_hit) return _hit;
+  }
   const effects = (properties || []).flatMap(value => {
     const spec = parsePropertySpec(value);
     const record = weaponPropertyRules.get(normalizeName(spec.name));
+    const effNum = (spec.number !== null && Number.isFinite(spec.number))
+      ? spec.number
+      : (record?.defaultParam !== undefined ? record.defaultParam : spec.number);
+    const effParen = spec.parenthetical || record?.defaultParen || "";
     return (record?.effects || []).map(effect => ({
-      ...resolvePropertyTokens(effect, spec.number, spec.parenthetical), property: record.name
+      ...resolvePropertyTokens(effect, effNum, effParen), property: record.name
     }));
   });
   const typed = effects.filter(effect => effect.type === "weaponRule");
@@ -596,7 +814,7 @@ function weaponPropertyProfile(properties) {
     .reduce((sum, effect) => sum + effect.critRangeDelta, 0);
   const strengthReq = typed.find(effect => effect.kind === "abilityReq" && effect.params.ability === "Strength")?.params || null;
   const smartRaw = pick("smartStats")?.values || "";
-  const smartParts = smartRaw.match(/^(\d+)\s*\/\s*\+?(\d+)$/);
+  const smartParts = smartRaw.match(/^(\d+)\s*(?:\/|,)\s*\+?(\d+)$/);
   const smart = smartParts ? { dexScore: Number(smartParts[1]), proficiencyBonus: Number(smartParts[2]) } : null;
   const switchRaw = pick("switch")?.alternateDamage || "";
   const switchParts = switchRaw.match(/^(\d+)d(\d+)\s+(.+)$/i);
@@ -610,7 +828,7 @@ function weaponPropertyProfile(properties) {
   const vicious = effects
     .filter(effect => effect.type === "attackDamageMod" && Number.isFinite(Number(effect.viciousBonusOnMaxDie)) && effect.viciousBonusOnMaxDie !== "")
     .reduce((sum, effect) => sum + Number(effect.viciousBonusOnMaxDie), 0);
-  return {
+  const _wppOut = {
     modes, restriction, range, rangeSpec, ammunition, modalModes, reachBonus, keen,
     heavy: typed.some(effect => effect.kind === "heavy"),
     lightWeapon: Boolean(pick("light")),
@@ -624,6 +842,7 @@ function weaponPropertyProfile(properties) {
     doubleProp: double ? (offhand ? { dice: Number(offhand[1]), die: Number(offhand[2]), type: offhand[3]?.toLowerCase() } : {}) : null,
     light,
     illumination: illuminationBase && !light?.suppress ? light || illuminationBase : null,
+    luminousSuppressed: Boolean(illuminationBase && light?.suppress),
     conversion: typed.find(effect => effect.kind === "saveConversion"),
     outcomes: typed.filter(effect => effect.kind === "hitOutcome"),
     reload: pick("reload")?.shots,
@@ -644,9 +863,18 @@ function weaponPropertyProfile(properties) {
     piercing: effects.find(effect => effect.tradeoff?.kind === "piercing"),
     brutal: effects.filter(effect => effect.type === "critMod" && Number.isFinite(effect.brutalDice))
   };
+  Object.freeze(_wppOut);
+  if (_cacheKey !== null && _weaponPropertyProfileCache.size < 4096) _weaponPropertyProfileCache.set(_cacheKey, _wppOut);
+  return _wppOut;
 }
 
+const _armorPropertyProfileCache = new Map();
 function armorPropertyProfile(properties) {
+  const _cacheKey = _propertyListCacheKey(properties);
+  if (_cacheKey !== null) {
+    const _hit = _armorPropertyProfileCache.get(_cacheKey);
+    if (_hit) return _hit;
+  }
   let anchor = false;
   let interlocking = 0;
   let lambent = false;
@@ -688,11 +916,14 @@ function armorPropertyProfile(properties) {
       }
     }
   }
-  return {
+  const _appOut = {
     anchor, interlocking, lambent, imbalanced, versatile, versatileProp,
     strengthMin, absorptive, spikedProp, chargingMax, obtrusive,
     defenseSummaries
   };
+  Object.freeze(_appOut);
+  if (_cacheKey !== null && _armorPropertyProfileCache.size < 4096) _armorPropertyProfileCache.set(_cacheKey, _appOut);
+  return _appOut;
 }
 
 function activeWeaponRule(item) {
@@ -703,6 +934,12 @@ function activeWeaponRule(item) {
   const modalModeName = modalModes[index] || "";
   const mode = modalModeName ? itemRule(modalModeName) : null;
   const active = mode ? { ...mode, name: base.name,
+    proficiencyClassification: base.classification,
+    baseClassification: base.classification,
+    baseCost: base.cost,
+    baseWeight: base.weight,
+    baseSource: base.source,
+    secondaryClassifications: base.secondaryClassifications || [],
     properties: [...(mode.properties || []), ...(base.properties || []).filter(property => normalizeName(parsePropertySpec(property).name) === "modal")],
     effects: [...(base.effects || []), ...(mode.effects || [])]
   } : base;
@@ -735,6 +972,7 @@ function recordWeaponAttack(session, item, defensive, amount = 0, phase = "ownTu
     session.effects.push({
       id: newID(), name: item.name + " Defensive",
       weaponDefense: { itemId: item.id, amount }, durationSpec: defensive.durationSpec,
+      source: { kind: "property", propertyKind: "weaponProperty", name: "Defensive", parent: { kind: "equipment", name: item.name, itemId: item.id } },
       note: "+" + amount + " AC and −" + amount + " to attack and damage with this weapon until the start of your next turn"
     });
   }
@@ -761,7 +999,13 @@ function setWeaponLoadedShots(item, mode, value) {
 
 function weaponAttackOptions(stats) {
   const properties = stats.weaponProperties;
-  const options = properties?.restriction ? [] : [{ key: "standard", label: "Attack", ammoCost: stats.ranged ? 1 : 0 }];
+  const usesAmmo = Boolean(stats.ranged || stats.effectiveReload > 0);
+  const options = properties?.restriction ? [] : [{
+    key: "standard",
+    label: stats.noAttackRoll ? "Use" : "Attack",
+    ammoCost: usesAmmo ? 1 : 0,
+    ...(stats.noAttackRoll ? { noAttackRoll: true } : {})
+  }];
   if (stats.ranged) {
     const blockedModes = stats.strShort ? (properties?.strengthBlocksFireModes || []) : [];
     for (const mode of properties?.modes || []) {
@@ -775,7 +1019,8 @@ function weaponAttackOptions(stats) {
     const params = conversion.params;
     options.push({ ...params, key: "conversion", label: conversion.property, ammoCost: 0,
       saveDC: Number.isFinite(params.dcCap) ? Math.min(8 + stats.toHit, params.dcCap) : null,
-      durationSpec: conversion.durationSpec });
+      durationSpec: conversion.durationSpec,
+      ...(conversion.turnTriggers?.length ? { turnTriggers: conversion.turnTriggers } : {}) });
   }
   return options;
 }
@@ -826,11 +1071,28 @@ function parsedArchetypeFeatures(archetypeName, className = "") {
 }
 function classRule(profileOrName, featureName) {
   if (featureName === undefined) {
-    const clsName = (typeof app !== "undefined" && app?.character?.profile?.className) || "Berserker";
-    return parsedClassFeatures(clsName).get(normalizeName(profileOrName)) || "";
+    const prof = typeof app !== "undefined" ? app?.character?.profile : null;
+    if (prof) return classRule(prof, profileOrName);
+    return parsedClassFeatures("Berserker").get(normalizeName(profileOrName)) || "";
   }
-  const clsName = typeof profileOrName === "string" ? profileOrName : profileOrName?.className;
-  return parsedClassFeatures(clsName).get(normalizeName(featureName)) || "";
+  const key = normalizeName(featureName);
+  if (typeof profileOrName === "string") {
+    return parsedClassFeatures(profileOrName).get(key) || "";
+  }
+  if (!profileOrName) return "";
+  const primary = profileOrName.className;
+  if (primary) {
+    const hit = parsedClassFeatures(primary).get(key);
+    if (hit) return hit;
+  }
+  if (typeof characterClasses === "function") {
+    for (const cEntry of characterClasses(profileOrName)) {
+      if (!cEntry?.name || normalizeName(cEntry.name) === normalizeName(primary)) continue;
+      const hit = parsedClassFeatures(cEntry.name).get(key);
+      if (hit) return hit;
+    }
+  }
+  return "";
 }
 function approachRule(profileOrName, sessionOrFeature, maybeFeature) {
   if (sessionOrFeature === undefined) {
@@ -889,11 +1151,178 @@ function formatClassSummary(profile, session = null) {
   if (entries.length === 1) return entries[0].name;
   return entries.map(c => c.name + " " + c.levels).join(" / ");
 }
+function formatMulticlassPrerequisites(clsOrName) {
+  const cls = typeof clsOrName === "string" ? (typeof classRecord === "function" ? classRecord(clsOrName) : null) : clsOrName;
+  const reqs = Array.isArray(cls?.multiclassPrerequisites) ? cls.multiclassPrerequisites : [];
+  if (!reqs.length) return "None";
+  return reqs.map(clause => {
+    const abs = Array.isArray(clause.abilities) ? clause.abilities : [];
+    const min = Number(clause.min) || 13;
+    return abs.join(" or ") + " " + min;
+  }).join(", ");
+}
+function checkClassMulticlassPrerequisite(profile, session, clsOrName) {
+  const cls = typeof clsOrName === "string" ? (typeof classRecord === "function" ? classRecord(clsOrName) : null) : clsOrName;
+  if (!cls) return { met: false, className: String(clsOrName || ""), requirementsText: "", unmetText: "Unknown class" };
+  const reqs = Array.isArray(cls.multiclassPrerequisites) ? cls.multiclassPrerequisites : [];
+  const requirementsText = formatMulticlassPrerequisites(cls);
+  if (!reqs.length) return { met: true, className: cls.name, requirementsText, unmetText: "" };
+  const scores = profile && typeof effectiveScores === "function" ? effectiveScores(profile, session) : (profile?.scores || {});
+  const unmetParts = [];
+  for (const clause of reqs) {
+    const abs = Array.isArray(clause.abilities) ? clause.abilities : [];
+    const min = Number(clause.min) || 13;
+    const metClause = abs.some(ab => (Number(scores[ab]) || 0) >= min);
+    if (!metClause) {
+      const curDesc = abs.map(ab => ab + " " + (Number(scores[ab]) || 0)).join(" / ");
+      unmetParts.push(abs.join(" or ") + " " + min + " (current: " + curDesc + ")");
+    }
+  }
+  return {
+    met: unmetParts.length === 0,
+    className: cls.name,
+    requirementsText,
+    unmetText: unmetParts.join("; ")
+  };
+}
+function checkMulticlassEligibility(profile, session, targetClassName) {
+  const targetCls = typeof classRecord === "function" ? classRecord(targetClassName) : null;
+  if (!profile || !targetCls) {
+    return { eligible: false, currentMet: false, targetMet: false, currentUnmet: [], targetUnmet: [], requirementsText: "", reason: "Invalid character or class." };
+  }
+  const existing = characterClasses(profile, session);
+  if (existing.some(c => normalizeName(c.name) === normalizeName(targetCls.name))) {
+    return {
+      eligible: false,
+      currentMet: true,
+      targetMet: true,
+      currentUnmet: [],
+      targetUnmet: [],
+      requirementsText: formatMulticlassPrerequisites(targetCls),
+      reason: "Already has levels in " + targetCls.name + "."
+    };
+  }
+  const currentUnmet = [];
+  for (const cEntry of existing) {
+    const res = checkClassMulticlassPrerequisite(profile, session, cEntry.record || cEntry.name);
+    if (!res.met) currentUnmet.push(res);
+  }
+  const targetRes = checkClassMulticlassPrerequisite(profile, session, targetCls);
+  const targetUnmet = targetRes.met ? [] : [targetRes];
+  const reasons = [];
+  for (const u of currentUnmet) reasons.push("Current class " + u.className + " requires " + u.unmetText);
+  if (!targetRes.met) reasons.push(targetCls.name + " requires " + targetRes.unmetText);
+  return {
+    eligible: currentUnmet.length === 0 && targetRes.met,
+    currentMet: currentUnmet.length === 0,
+    targetMet: targetRes.met,
+    currentUnmet,
+    targetUnmet,
+    requirementsText: targetRes.requirementsText,
+    reason: reasons.join(" · ")
+  };
+}
+function classExtraAttackCount(clsRec, classLevel, archRec = null) {
+  const lvl = Math.max(0, Number(classLevel) || 0);
+  if (lvl <= 0) return 1;
+  let best = 1;
+  const _scanEffects = effs => {
+    for (const ef of (Array.isArray(effs) ? effs : [])) {
+      if (!ef || ef.type !== "combatTrait" || ef.kind !== "extraAttack") continue;
+      const minL = Number(ef.when?.minLevel || ef.when?.minClassLevel || 1);
+      const maxL = Number(ef.when?.maxLevel || 20);
+      if (lvl >= minL && lvl <= maxL && Number.isFinite(Number(ef.value))) {
+        best = Math.max(best, Number(ef.value));
+      }
+    }
+  };
+  _scanEffects(clsRec?.effects);
+  _scanEffects(archRec?.effects);
+  return best;
+}
+function checkMulticlassFeatureConflicts(profile, session, targetClassName, targetClassLevel, targetArchetypeName = "") {
+  const notices = [];
+  if (!profile || !targetClassName) return notices;
+  const targetCls = typeof classRecord === "function" ? classRecord(targetClassName) : null;
+  if (!targetCls) return notices;
+  const tLvl = Math.max(1, Number(targetClassLevel) || 1);
+  const existing = characterClasses(profile, session);
+  const otherClasses = existing.filter(c => normalizeName(c.name) !== normalizeName(targetCls.name));
+  if (!otherClasses.length) return notices;
+
+  const targetEntry = existing.find(c => normalizeName(c.name) === normalizeName(targetCls.name)) || null;
+  const targetArch = targetArchetypeName && typeof archetypeRecord === "function"
+    ? archetypeRecord(targetArchetypeName, targetCls.name)
+    : (targetEntry?.archetypeRecord || null);
+
+  // 1. Player's Handbook Ch. 6 Extra Attack non-stacking check (structured effects[] across classes & archetypes)
+  const targetTier = classExtraAttackCount(targetCls, tLvl, targetArch);
+  const prevTargetTier = classExtraAttackCount(targetCls, tLvl - 1, targetArch);
+  if (targetTier >= 2 && targetTier > prevTargetTier) {
+    let bestOther = 1;
+    let bestOtherLabel = "";
+    for (const oc of otherClasses) {
+      const clsTier = classExtraAttackCount(oc.record, oc.levels, null);
+      const fullTier = classExtraAttackCount(oc.record, oc.levels, oc.archetypeRecord);
+      if (fullTier > bestOther) {
+        bestOther = fullTier;
+        bestOtherLabel = (fullTier > clsTier && oc.archetype)
+          ? (oc.name + " (" + oc.archetype + ")")
+          : oc.name;
+      }
+    }
+    if (bestOther >= 2 && targetTier <= bestOther) {
+      const targetSourceLabel = (classExtraAttackCount(targetCls, tLvl, null) < targetTier && targetArch?.name)
+        ? (targetCls.name + " (" + targetArch.name + ")")
+        : targetCls.name;
+      notices.push({
+        kind: "extraAttack",
+        stacks: false,
+        title: "Extra Attack does not stack (Player's Handbook Ch. 6)",
+        note: "You already have Extra Attack from " + bestOtherLabel + " (" + bestOther + " attacks per Attack action). Gaining Extra Attack from " + targetSourceLabel + " does not add additional attacks."
+      });
+    }
+  }
+
+  // 2. Player's Handbook Ch. 6 Unarmored Defense non-stacking check (structured effects[])
+  const _hasUnarmoredAtLevel = (clsRec, lvl) => (clsRec?.effects || []).some(ef => {
+    if (!ef || ef.type !== "acFormula" || !ef.requiresUnarmored) return false;
+    const minL = Number(ef.when?.minLevel || ef.when?.minClassLevel || 1);
+    return lvl >= minL;
+  });
+  const _unlocksUnarmoredAtLevel = (clsRec, lvl) => (clsRec?.effects || []).some(ef => {
+    if (!ef || ef.type !== "acFormula" || !ef.requiresUnarmored) return false;
+    const minL = Number(ef.when?.minLevel || ef.when?.minClassLevel || 1);
+    return lvl === minL;
+  });
+  if (_unlocksUnarmoredAtLevel(targetCls, tLvl)) {
+    const priorHolder = otherClasses.find(oc => _hasUnarmoredAtLevel(oc.record, oc.levels));
+    if (priorHolder) {
+      notices.push({
+        kind: "unarmoredDefense",
+        stacks: false,
+        title: "Unarmored Defense cannot be gained twice (Player's Handbook Ch. 6)",
+        note: "You already have Unarmored Defense from " + priorHolder.name + ". Per Player's Handbook Ch. 6, you cannot gain Unarmored Defense again from " + targetCls.name + "."
+      });
+    }
+  }
+
+  return notices;
+}
 function archetypeFeatureRule(archetypeName, className, featureHeading) {
   if (!archetypeName || !featureHeading) return "";
   return parsedArchetypeFeatures(archetypeName, className || "").get(normalizeName(featureHeading)) || "";
 }
 function hitDiceMaxByDie(profile) {
+  if (isStatblockProfile(profile)) {
+    const rawFormula = String(profile.statblock?.hp?.formula || profile.hpFormula || "").trim();
+    const m = rawFormula.match(/^(\d+)\s*d(\d+)/i);
+    if (m) {
+      const count = Math.max(1, Number(m[1]) || 1);
+      const die = Math.max(4, Number(m[2]) || 8);
+      return [{ die, key: "d" + die, max: count }];
+    }
+  }
   const entries = characterClasses(profile, null);
   const map = new Map();
   for (const c of entries) {
@@ -934,7 +1363,12 @@ function hitDiceState(profile, session = null) {
     }
   }
   const totalCurrent = pools.reduce((s, p) => s + p.current, 0);
-  return { pools, totalCurrent, totalMax, isMultiDie: pools.length > 1 };
+  const compPen = typeof computeCompanionOverPbPenalties === "function"
+    ? computeCompanionOverPbPenalties(profile, session)
+    : { hitDice: 0 };
+  const companionHitDicePenalty = Math.max(0, Number(compPen?.hitDice) || 0);
+  const availableHitDiceMax = Math.max(0, totalMax - companionHitDicePenalty);
+  return { pools, totalCurrent, totalMax, companionHitDicePenalty, availableHitDiceMax, isMultiDie: pools.length > 1 };
 }
 function syncHitDiceTotal(session, profile) {
   if (!session) return 0;
@@ -1195,10 +1629,12 @@ function _ownedCombatOptionsUncached(profile, session) {
     addMastery(feat.choice);
     addForm(feat.choice);
   }
-  for (const cf of profile?.customFeatures || []) {
-    addStyle(cf.name);
-    addMastery(cf.name);
-    addForm(cf.name);
+  if (!session?._importReconciled) {
+    for (const cf of profile?.customFeatures || []) {
+      addStyle(cf.name);
+      addMastery(cf.name);
+      addForm(cf.name);
+    }
   }
   if (!ownedCombatOptions._busy && typeof resolveCombatEffects === "function") {
     ownedCombatOptions._busy = true;
@@ -1223,8 +1659,8 @@ function _ownedCombatOptionsUncached(profile, session) {
 
 function hasDualWieldMasteryEligible(profile, session) {
   if (!session) return false;
-  const sh = equippedRule(session, "shield");
-  const blockingPhysicalShield = Boolean(sh && !/generator/i.test(sh.name || ""));
+  const sh = equippedUnanchoredShield(session);
+  const blockingPhysicalShield = shieldOccupiesHand(sh);
   if (blockingPhysicalShield) return false;
   const traits = characterTraits(profile, session);
   const weapons = (session.equipped || []).filter(item => item.equipped && itemRule(item.name, item)?.category === "Weapon");
@@ -1243,6 +1679,64 @@ function hasDuelistMasteryEligible(profile, session) {
   if (totalCount !== 1 || weapons.length !== 1) return false;
   const st = weaponStats(profile, weapons[0], false, session);
   return Boolean(st && st.proficient && !st.twoHanded && !st.useTwoHands);
+}
+
+function hasBonusAction(profile, session, targetAction = "", excludeSourceName = "") {
+  if (!profile && !session) return false;
+  const actNorm = normalizeName(targetAction);
+  if (!actNorm) return false;
+  const gerundNorm = s => s === "applying poison" ? "apply poison"
+    : (s === "throwing grenades and setting mines" ? "throw grenades and set mines" : s);
+  const normTarget = gerundNorm(actNorm);
+  const exNorm = normalizeName(excludeSourceName);
+  const resEff = typeof resolveResourceEffects === "function" ? resolveResourceEffects(profile, session) : null;
+  if (resEff?.actionUpgrades?.some(u => {
+    if (u.newZone !== "bonus") return false;
+    if (exNorm && normalizeName(u.source?.name || "") === exNorm) return false;
+    return gerundNorm(normalizeName(u.targetAction)) === normTarget;
+  })) {
+    return true;
+  }
+  const matchRe = actNorm === "apply poison"
+    ? /apply(?:ing)?\s+poisons?\b/i
+    : actNorm === "throw grenades and set mines"
+      ? /throw(?:ing)?\s+grenades|set(?:ting)?\s+mines/i
+      : actNorm === "throw grenades"
+        ? /throw(?:ing)?\s+grenades/i
+      : actNorm === "controlled beast melee attack"
+        ? /controlled\s+beast|mount(?:ed)?\s+(?:melee\s+)?attack/i
+        : actNorm === "vehicle action"
+          ? /vehicle\s+action/i
+          : new RegExp("\\b" + actNorm.replace(/[.*+?^$()|[\]\\]/g, "\\$&") + "\\b", "i");
+  if (resEff?.actionGrants?.some(g => g.zone === "bonus" && matchRe.test(String(g.name || "")) && (!exNorm || normalizeName(g.source?.name || g.name) !== exNorm))) {
+    return true;
+  }
+  return false;
+}
+
+function hasBonusActionDash(profile, session, excludeSourceName = "") {
+  return hasBonusAction(profile, session, "dash", excludeSourceName);
+}
+
+function hasDualMeleePowerAttackEligible(profile, session) {
+  if (!session) return false;
+  const sh = equippedUnanchoredShield(session);
+  const blockingPhysicalShield = shieldOccupiesHand(sh);
+  if (blockingPhysicalShield) return false;
+  const weapons = (session.equipped || []).filter(item => item.equipped && itemRule(item.name, item)?.category === "Weapon");
+  let separateCount = 0;
+  for (const w of weapons) {
+    const wr = itemRule(w.name, w);
+    if (!wr) continue;
+    const props = weaponPropertyProfile(wr.properties);
+    const twoH = Boolean(props.twoHanded && !w.detached);
+    const use2H = Boolean(w.twoHanded && !w.detached);
+    if (twoH || use2H) continue;
+    const prof = isWeaponProficient(profile, session, wr);
+    if (!prof) continue;
+    separateCount += Math.max(1, w.detached ? 2 : (w.quantity || 1));
+  }
+  return separateCount >= 2;
 }
 
 function hasVersatileStyleEligible(profile, session) {
@@ -1278,6 +1772,15 @@ function pruneStaleEffects(profile, session) {
   const ownedForms = new Set(opts.forms.map(f => normalizeName(f.name)));
   const ownedStyles = new Set(opts.styles.map(s => normalizeName(s.name)));
   const ownedMasteries = new Set(opts.masteries.map(m => normalizeName(m.name)));
+  const ownedManeuvers = new Set((Array.isArray(session?.maneuvers) ? session.maneuvers : []).map(m => normalizeName(maneuverRule(m)?.name || m)));
+  const selfOnlyManeuverEffects = new Set([
+    "body over bother", "mind over matter", "daring escape", "deliberate movement",
+    "assess the situation", "assist", "conceal", "deceive", "empathize", "flex",
+    "flourish", "handle animal", "investigate", "naturalize", "perceive", "perform",
+    "persuade", "pilot", "program", "study", "survive", "threaten", "tumble",
+    "evasive footwork", "feinting attack", "one step ahead", "one with shadows",
+    "one with the force", "parry", "self-preservation", "wild senses", "wrestle and drag"
+  ]);
   const arm = equippedRule(session, "armor");
   const sh = equippedRule(session, "shield");
   const shHasImbalanced = Boolean(sh && typeof armorPropertyProfile === "function" && armorPropertyProfile(sh.properties).imbalanced);
@@ -1328,7 +1831,8 @@ function pruneStaleEffects(profile, session) {
   // Prune Splashclass Rage if feat removed, heavy armor equipped, or unconscious/dead
   if (session.rage?.source === "Splashclass") {
     const condSet = new Set(session.effects.map(e => normalizeName(e.name)));
-    if (!hasSplashclassImprovement(profile, session, "Berserker") || (arm && arm.armor === "Heavy") || condSet.has("unconscious") || condSet.has("dead")) {
+    const _allowsHeavyRage = Boolean(typeof resolveDefenseEffects === "function" && resolveDefenseEffects(profile, session).combatTraits.some(ct => ct.kind === "rageInHeavyArmor"));
+    if (!hasSplashclassImprovement(profile, session, "Berserker") || (arm && arm.armor === "Heavy" && !_allowsHeavyRage) || condSet.has("unconscious") || condSet.has("dead")) {
       session.rage = null;
     }
   }
@@ -1349,7 +1853,9 @@ function pruneStaleEffects(profile, session) {
       continue;
     } else if (key === "blindfighting: doubled" && !ownedStyles.has("blindfighting style")) {
       continue;
-    } else if (key === "equilibrium mark" && (!ownedStyles.has("equilibrium style") || Boolean(sh) || (arm && arm.armor !== "Light"))) {
+    } else if (key === "sharpshooter mark" && !ownedStyles.has("sharpshooter style")) {
+      continue;
+    } else if (key === "equilibrium mark" && (!ownedStyles.has("equilibrium style") || Boolean(equippedUnanchoredShield(session)) || (arm && arm.armor !== "Light"))) {
       continue;
     } else if (key === "defense mark" && (!ownedStyles.has("defense style") || !arm || (arm.armor !== "Medium" && arm.armor !== "Heavy") || !(() => {
       const tr = characterTraits(profile, session);
@@ -1363,7 +1869,7 @@ function pruneStaleEffects(profile, session) {
       return false;
     })())) {
       continue;
-    } else if (key === "secured: light shield" && (!ownedStyles.has("secured style") || Boolean(sh) || !hasEquippedFixedWeapon(session))) {
+    } else if (key === "secured: light shield" && (!ownedStyles.has("secured style") || Boolean(equippedUnanchoredShield(session)) || !hasEquippedFixedWeapon(session))) {
       continue;
     } else if (key === "dual wield ac" && (!ownedMasteries.has("dual wield mastery") || !hasDualWieldMasteryEligible(profile, session))) {
       continue;
@@ -1379,13 +1885,21 @@ function pruneStaleEffects(profile, session) {
       continue;
     } else if (!e.source && typeof SW5E_CLASS_IMPROVEMENTS !== "undefined" && SW5E_CLASS_IMPROVEMENTS.some(ci => (ci.effects || []).some(ef => ef.type === "actionGrant" && normalizeName(ef.toggleEffect?.name) === key)) && !activeGrants.some(g => g?.source?.kind === "classImprovement" && normalizeName(g.toggleEffect?.name) === key)) {
       continue;
-    } else if (key === "empty body" && (normalizeName(profile?.className) !== "monk" || (profile?.level || 1) < 18)) {
+    } else if (key === "force shield" && classLevelOf(profile, "Consular") < 2) {
       continue;
-    } else if (key === "critical analysis" && normalizeName(profile?.className) !== "scholar" && !hasSplashclassImprovement(profile, session, "Scholar")) {
+    } else if (key === "empty body" && classLevelOf(profile, "Monk") < 18) {
       continue;
-    } else if ((key === "ranger's quarry" || key === "ranger’s quarry") && normalizeName(profile?.className) !== "scout" && !hasSplashclassImprovement(profile, session, "Scout")) {
+    } else if (key === "step of the wind" && classLevelOf(profile, "Monk") < 11) {
+      continue;
+    } else if (key === "critical analysis" && !hasClass(profile, "Scholar") && !hasSplashclassImprovement(profile, session, "Scholar")) {
+      continue;
+    } else if ((key === "ranger's quarry" || key === "ranger’s quarry") && !hasClass(profile, "Scout") && !hasSplashclassImprovement(profile, session, "Scout")) {
+      continue;
+    } else if ((key === "force-empowered self: deflection" || key === "force-empowered self: slow time") && classLevelOf(profile, "Sentinel") < 2 && !hasSplashclassImprovement(profile, session, "Sentinel")) {
       continue;
     } else if (key === "imbalanced shield" && !shHasImbalanced) {
+      continue;
+    } else if (e.source?.kind === "maneuver" && selfOnlyManeuverEffects.has(normalizeName(e.source.name || e.name)) && !ownedManeuvers.has(normalizeName(e.source.name || e.name))) {
       continue;
     } else if (e.fromActionGrant && e.source && (e.source.kind || e.source.name)) {
       const sKind = normalizeName(e.source.kind);
@@ -1405,6 +1919,10 @@ function pruneStaleEffects(profile, session) {
   }
   kept.reverse();
   session.effects = kept;
+  if (Array.isArray(session.consumableEffects) && session.consumableEffects.length) {
+    const activeIds = new Set((session.equipped || []).filter(eq => eq && !eq.stored).map(eq => eq.id).filter(Boolean));
+    session.consumableEffects = session.consumableEffects.filter(ce => !ce?.targetItemId || activeIds.has(ce.targetItemId));
+  }
 }
 
 function activeLightsaberForms(session) {
@@ -1418,6 +1936,68 @@ function activeLightsaberForms(session) {
     }
   }
   return list;
+}
+
+function resourceMaxOverride(session, id) {
+  if (!session || !id || !session.statModifiers || typeof session.statModifiers !== "object") return 0;
+  const direct = Number(session.statModifiers["resourceMax:" + id]);
+  if (Number.isFinite(direct) && direct !== 0) return direct;
+  const legacyMap = { forcePoints: "forceMax", techPoints: "techMax", focus: "focusMax", superiority: "superiorityMax" };
+  const legacyKey = legacyMap[id];
+  if (legacyKey) {
+    const leg = Number(session.statModifiers[legacyKey]);
+    if (Number.isFinite(leg) && leg !== 0) return leg;
+  }
+  return 0;
+}
+
+function isOverridableResourcePool(res) {
+  if (!res || !res.id || !(Number(res.max) > 0)) return false;
+  const id = String(res.id);
+  if (id === "hitDice" || id === "tempForce" || id === "tempTech" || id === "successes" || id === "failures") return false;
+  if (id.startsWith("hitDice:") || id.startsWith("hlc:") || id.startsWith("statblock:rech:") || id.startsWith("effCharge:")) return false;
+  return true;
+}
+
+function focusStats(profile, session) {
+  const safeProf = Number(profile?.proficiency) || 2;
+  const monkLvl = typeof classLevelOf === "function" ? classLevelOf(profile, "Monk") : 0;
+  const hasFocus = Boolean(profile && !isStatblockProfile(profile) && monkLvl >= 2);
+  const scores = effectiveScores(profile || {}, session || {});
+  const ability = typeof monkFocusAbility === "function" ? monkFocusAbility(profile, session, true) : "Wisdom";
+  const mod = modifier(scores[ability] ?? 10);
+  const monkResStep = monkLvl > 0 && typeof classLevelStepFor === "function" ? classLevelStepFor(profile, "Monk") : {};
+  const stepFocusMax = parseNumericStat(monkResStep["Focus Points"]);
+  const focusPoolModBonus = typeof resolveCastingEffects === "function" ? (resolveCastingEffects(profile, session).focusMaxBonus || 0) : 0;
+  const traits = profile && typeof characterTraits === "function" ? characterTraits(profile, session) : {};
+  const focusExtra = stepFocusMax > 0
+    ? (focusPoolModBonus > 0 ? focusPoolModBonus : (traits.focusMaxHalfForceMod ? Math.max(1, Math.floor(Math.max(modifier(scores.Wisdom), modifier(scores.Charisma)) / 2)) : 0))
+    : 0;
+  const baseFocusMax = stepFocusMax + focusExtra;
+  const manualFocusDC = Number(session?.statModifiers?.focusDC) || 0;
+  const manualFocusAttack = Number(session?.statModifiers?.focusAttack) || 0;
+  const manualFocusMax = resourceMaxOverride(session, "focus");
+  const focusMax = baseFocusMax > 0 ? Math.max(1, baseFocusMax + manualFocusMax) : 0;
+  const focusRemaining = Math.max(0, focusMax - (Number(session?.spent?.focus) || 0));
+  const baseFocusDC = 8 + safeProf + mod;
+  const baseFocusAttack = safeProf + mod;
+  return {
+    hasFocus,
+    monkLevel: monkLvl,
+    ability,
+    mod,
+    prof: safeProf,
+    baseFocusDC,
+    baseFocusAttack,
+    manualFocusDC,
+    manualFocusAttack,
+    manualFocusMax,
+    baseFocusMax,
+    focusMax,
+    focusRemaining,
+    focusDC: baseFocusDC + manualFocusDC,
+    focusAttack: baseFocusAttack + manualFocusAttack
+  };
 }
 
 function superiorityStats(profile, session) {
@@ -1447,7 +2027,7 @@ function superiorityStats(profile, session) {
       ? (cls?.levelChanges?.[String(Math.min(20, mcSupLvl))] || cStep)
       : cStep;
     const archStep = arch ? _readArchetypeTableRow(arch, cLvl) : {};
-    const archSup = arch?.mechanics?.superiority || null;
+    const archSup = arch?.superiority || arch?.mechanics?.superiority || null;
 
     const stepQty = parseNumericStat(mcStep["Superiority Dice Quantity"]);
     const archTableQty = parseNumericStat(archStep["Superiority Dice Quantity"]);
@@ -1516,7 +2096,9 @@ function superiorityStats(profile, session) {
     }
   }
   const hasMastery = extraManeuverUpgradeGrants.length > 0;
-  const qty = baseQty + styleBonus + masteryBonus;
+  const baseQtyTotal = baseQty + styleBonus + masteryBonus;
+  const manualSuperiorityMax = resourceMaxOverride(session, "superiority");
+  const qty = baseQtyTotal > 0 ? Math.max(1, baseQtyTotal + manualSuperiorityMax) : 0;
   const dieSteps = ["d4", "d6", "d8", "d10", "d12"];
   const combinedSupLevel = Math.min(lvl, Math.max(baseSupClassesLevel, maxScaledSupLevel));
   const dieLevel = combinedSupLevel > 0 ? combinedSupLevel : lvl;
@@ -1535,23 +2117,25 @@ function superiorityStats(profile, session) {
   const mentalMod = Math.max(rawModOf("Intelligence"), rawModOf("Wisdom"), rawModOf("Charisma"));
   const generalMod = Math.max(physicalMod, mentalMod);
   const prof = profile?.proficiency || 2;
-  const physicalDC = 8 + prof + physicalMod;
-  const mentalDC = 8 + prof + mentalMod;
-  const generalDC = 8 + prof + generalMod;
+  const manualManeuverDC = Number(session?.statModifiers?.maneuverDC) || 0;
+  const physicalDC = 8 + prof + physicalMod + manualManeuverDC;
+  const mentalDC = 8 + prof + mentalMod + manualManeuverDC;
+  const generalDC = 8 + prof + generalMod + manualManeuverDC;
   const masteryManeuvers = extraManeuverUpgradeGrants.reduce((sum, cg) => sum + ((baseKnownCap + extraManeuverBase) > 0 ? (cg.ifAlreadyHaveCount || 3) : (cg.count || 1)), 0);
   const knownCap = baseKnownCap + extraManeuverBase + masteryManeuvers;
 
   const perfectManeuver = typeof collectCharacterEffects === "function"
-    ? collectCharacterEffects(profile, session).some(e => e.type === "rollFloor" && e.scope === "superiorityDie")
+    ? collectCharacterEffects(profile, session).some(e => e.type === "rollFloor" && e.scope === "superiorityDie" && !e.condition)
     : false;
   const minRollThreshold = perfectManeuver && size ? sw5eMinRollThreshold(size) : 0;
-  const splashFighterDC = 8 + prof + Math.max(rawModOf("Strength"), rawModOf("Dexterity"));
+  const splashFighterDC = 8 + prof + Math.max(rawModOf("Strength"), rawModOf("Dexterity")) + manualManeuverDC;
   return {
-    qty, size, used, remaining, knownCap,
+    qty, baseQty: baseQtyTotal, manualSuperiorityMax, size, used, remaining, knownCap,
     freeD4Max: hasMastery ? prof : 0,
     splashFighterD4Max,
     minRollThreshold,
     splashFighterDC,
+    manualManeuverDC,
     physicalMod, mentalMod, generalMod,
     physicalDC, mentalDC, generalDC,
     dcFor: type => (qty === 0 && splashFighterD4Max > 0) ? splashFighterDC : (type === "Physical" ? physicalDC : type === "Mental" ? mentalDC : generalDC)
@@ -1586,19 +2170,7 @@ function passiveFeatureProfile(profile, session) {
   }
   // Feat speeds, slowedStep, resistances, immunities, and senses are driven by unified effects[].
   // Style/mastery blindsight extensions are resolved via unified sense(extend:true) effects in defenseProfile().
-  const clsName = normalizeName(profile?.className);
-  const lvl = profile?.level || 1;
-  if (clsName === "guardian" && lvl >= 6) {
-    for (const im of ["Poisoned", "Diseased"]) if (!immunities.includes(im)) immunities.push(im);
-  }
-  if (clsName === "monk" && lvl >= 13) {
-    for (const im of ["Poisoned", "Diseased"]) if (!immunities.includes(im)) immunities.push(im);
-    if (!resistances.includes("poison")) resistances.push("poison");
-  }
-  if (clsName === "operative" && lvl >= 14 && !senses.includes("Blindsense 10 ft")) senses.push("Blindsense 10 ft");
-  const scoutSenseBlocked = (session?.effects || []).some(e => ["blinded", "deafened", "unconscious", "dead"].includes(normalizeName(e.name)));
-  if (clsName === "scout" && lvl >= 18 && !scoutSenseBlocked && !senses.includes("Sense Invisible 30 ft")) senses.push("Sense Invisible 30 ft");
-
+  // Guardian L6 Force Purity, Monk L13 Purity of Body, Operative L14 Blindsense & Scout L18 Supreme Awareness are driven via unified effects[] (single-class & multiclass).
   // Berserker Instincts & Scout Routines (fly/climb/swim/crawl speed, blindsight, slowedStep) are driven via unified effects[].
   const archP = archetypePassiveSummary(profile, session);
   Object.assign(speeds, archP.speeds);
@@ -1609,12 +2181,11 @@ function passiveFeatureProfile(profile, session) {
   return {speeds, resistances, immunities, senses, slowedStep};
 }
 
-function summarizePowerEffects(eff, choice = "") {
+function summarizePowerEffects(eff, choice = "", castLevel = null) {
   if (!eff) return "";
   const parts = [];
   if (choice) parts.push(choice);
   if (eff.acBonus) parts.push(signed(eff.acBonus) + " AC");
-  if (eff.unarmoredACBonus) parts.push("+" + eff.unarmoredACBonus + " unarmored AC");
   if (eff.acBase) parts.push("AC " + eff.acBase + "+DEX");
   if (eff.speedBonus) parts.push("+" + eff.speedBonus + " ft");
   if (eff.speedMultiplier === 2) parts.push("×2 speed");
@@ -1622,29 +2193,29 @@ function summarizePowerEffects(eff, choice = "") {
   if (eff.speedZero) parts.push("Speed 0");
   if (eff.flySpeedZero) parts.push("Fly speed 0");
   if (eff.climbSpeed) parts.push("Climb");
-  if (eff.swimSpeed) parts.push("Swim");
-  if (eff.flySpeed) parts.push("Fly " + (typeof eff.flySpeed === "number" ? eff.flySpeed + " ft" : ""));
-  if (eff.burrowSpeed) parts.push("Burrow");
   if (eff.resistances?.length) parts.push("Resist " + eff.resistances.join(", "));
   if (eff.immunities?.length) parts.push("Immune " + eff.immunities.join(", "));
   if (eff.appliesConditions?.length) parts.push(eff.appliesConditions.join(", "));
   if (eff.slowedLevels) parts.push("Slowed +" + eff.slowedLevels);
   if (eff.noReactions) parts.push("No reactions");
   if (eff.noHealing) parts.push("Cannot regain HP");
-  if (eff.stealthBonus) parts.push(signed(eff.stealthBonus) + " Stealth");
   if (eff.attackBonus) parts.push(eff.attackBonus + " attacks");
-  if (eff.weaponAttackBonus) parts.push("+" + eff.weaponAttackBonus + " weapon hit");
+  if (eff.weaponAttackBonus) {
+    let wb = eff.weaponAttackBonus;
+    if (eff.upcastWeaponBonus?.steps && Number.isFinite(castLevel)) {
+      for (const [reqLvl, val] of eff.upcastWeaponBonus.steps) {
+        if (castLevel >= reqLvl) wb = val;
+      }
+    }
+    parts.push("+" + wb + " weapon hit");
+  }
   if (eff.weaponDamageDice) parts.push(eff.weaponDamageDice + " damage");
   if (eff.saveBonus) parts.push(eff.saveBonus + " saves");
   if (eff.checkBonus) parts.push(eff.checkBonus + " checks");
   if (eff.allSaveAdv) parts.push("Advantage on all saves");
-  if (eff.wisSaveAdv) parts.push("Advantage on Wisdom saves");
   if (eff.incomingAdvantage) parts.push("Incoming advantage");
   if (eff.incomingDisadvantage) parts.push("Incoming disadvantage");
   if (eff.ignoreExhaustion) parts.push("Ignore exhaustion");
-  if (eff.initiativeForceMod) parts.push("Force mod Initiative");
-  if (eff.initiativeAdv) parts.push("Advantage on Initiative");
-  if (eff.initiativeDice) parts.push(eff.initiativeDice + " Initiative");
   if (eff.senses?.length) parts.push(eff.senses.join(", "));
   return parts.join(" · ");
 }
@@ -1695,6 +2266,10 @@ function _activeEffectModifiersUncached(profile, session) {
   if (has("Empty Body")) {
     if (!resistances.includes("all (except force)")) resistances.push("all (except force)");
   }
+  if (has("Step of the Wind")) {
+    altSpeeds.fly = "walk";
+    tacticalNotes.push("Step of the Wind: flying speed equal to walking speed until end of turn (fall if ending in the air unsupported)");
+  }
   let auraHatredBonus = 0;
   let sharpshooterBonus = 0;
   const auraPresEntry = entries.find(e => e.name === "aura of presence")?.raw;
@@ -1744,13 +2319,13 @@ function _activeEffectModifiersUncached(profile, session) {
     const entry = entries.find(e => e.name === "force-empowered self: deflection")?.raw;
     const bonus = entry?.value || 2;
     acBonus += bonus;
-    acSources.push("Deflection (" + signed(bonus) + ")");
+    acSources.push("Force-Empowered Self (Deflection " + signed(bonus) + ")");
   }
   if (has("Force-Empowered Self: Slow Time")) {
     const entry = entries.find(e => e.name === "force-empowered self: slow time")?.raw;
     const bonus = entry?.value || 10;
     speedBonus += bonus;
-    speedSources.push("Slow Time (+" + bonus + " ft)");
+    speedSources.push("Force-Empowered Self (Slow Time +" + bonus + " ft)");
   }
   if (has("Hidden")) incomingDisadvantage = true;
   let strConSaveBonus = 0;
@@ -1784,10 +2359,14 @@ function _activeEffectModifiersUncached(profile, session) {
   if (has("Wrestle and Drag")) {
     tacticalNotes.push("Wrestle and Drag: drag grappled creature at full speed until end of turn");
   }
+  if (has("Deliberate Movement")) {
+    tacticalNotes.push("Deliberate Movement: ignore unenhanced difficult terrain until end of turn");
+  }
   if (has("Charge")) {
     const v = valueOf("Charge") || 5;
     speedBonus += v;
     speedSources.push("Charge (+" + v + " ft)");
+    tacticalNotes.push("Charge: ignore unenhanced difficult terrain until start of next turn");
   }
   if (has("Incite")) {
     const v = valueOf("Incite") || 1;
@@ -1807,17 +2386,21 @@ function _activeEffectModifiersUncached(profile, session) {
     rollModifiers.push("Enhancement Injection (" + signed(v) + " Strength/Constitution checks & saves)");
   }
   if (has("Equilibrium Mark")) {
-    const eqBonus = Math.max(1, Math.floor(modifier(scores.Dexterity) / 2));
-    acBonus += eqBonus;
-    dexSaveBonus += eqBonus;
-    acSources.push("Equilibrium Mark (" + signed(eqBonus) + " vs marked)");
-    rollModifiers.push("Equilibrium Mark (" + signed(eqBonus) + " Dexterity saves vs marked)");
+    const eqArm = equippedRule(session, "armor");
+    const eqEligible = !equippedUnanchoredShield(session) && (!eqArm || eqArm.armor === "Light");
+    if (eqEligible) {
+      const eqBonus = Math.max(1, Math.floor(modifier(scores.Dexterity) / 2));
+      acBonus += eqBonus;
+      dexSaveBonus += eqBonus;
+      acSources.push("Equilibrium Mark (" + signed(eqBonus) + " vs marked)");
+      rollModifiers.push("Equilibrium Mark (" + signed(eqBonus) + " Dexterity saves vs marked)");
+    }
   }
   if (has("Defense Mark")) {
     const defRed = Math.max(1, Math.floor(Math.max(modifier(scores.Strength), modifier(scores.Constitution)) / 2));
     tacticalNotes.push("Defense Mark: reduce damage from marked target by " + defRed + " (min 1 reduction, floor 1 damage)");
   }
-  if (has("Secured: Light Shield") && !equippedRule(session, "shield")) {
+  if (has("Secured: Light Shield") && !equippedUnanchoredShield(session)) {
     acBonus += 1;
     acSources.push("Secured: Light Shield (+1)");
   }
@@ -1825,11 +2408,6 @@ function _activeEffectModifiersUncached(profile, session) {
     const v = valueOf("Dual Wield AC") || 1;
     acBonus += v;
     acSources.push("Dual Wield Mastery (" + signed(v) + ")");
-  }
-  if (has("Defensive Ball") && !equippedRule(session, "shield")) {
-    const v = Math.max(1, Math.floor((profile?.proficiency || 2) / 2));
-    acBonus += v;
-    acSources.push("Defensive Ball (" + signed(v) + ")");
   }
   if (has("Duelist Mastery (+prof AC)")) {
     const v = profile?.proficiency || 2;
@@ -1889,41 +2467,35 @@ function _activeEffectModifiersUncached(profile, session) {
   ]) {
     if (has(mName)) { const v = valueOf(mName) || 1; addSkillBonus(mSkill, v); rollModifiers.push(mName + " (+" + v + " " + mSkill + ")"); }
   }
-  if (has("Assess the Situation")) { const v = valueOf("Assess the Situation") || 1; addSkillBonus("Perception", v); addSkillBonus("Investigation", v); rollModifiers.push("Assess the Situation (+" + v + " Perception/Investigation)"); }
+  const assessManEntry = entries.find(e => e.name === "assess the situation" && e.raw?.source?.kind !== "power");
+  if (assessManEntry) { const v = Number(assessManEntry.raw?.value) || 1; addSkillBonus("Perception", v); addSkillBonus("Investigation", v); rollModifiers.push("Assess the Situation (+" + v + " Perception/Investigation)"); }
   if (has("Wild Senses")) { const v = valueOf("Wild Senses") || 1; addSkillBonus("Perception", v); addSkillBonus("Survival", v); rollModifiers.push("Wild Senses (+" + v + " Perception/Survival)"); }
   if (bodyOverBother) rollModifiers.push("Body Over Bother (Strength/Dexterity/Constitution saves use best physical modifier)");
   if (mindOverMatter) rollModifiers.push("Mind Over Matter (Intelligence/Wisdom/Charisma saves use best mental modifier)");
 
   // 2. Data-driven ongoing powers from SW5E_POWERS (170 verbatim-verified ongoing powers)
-  let unarmoredACBonus = 0;
-  let unarmoredACBonusSource = "";
-  let minAC = 0;
-  let minACSource = "";
   const removedResistances = [];
-  let stealthBonus = 0;
-  let stealthAdv = false;
-  let mindTrickDisadv = false;
-  let allCheckAdv = false;
   let allSaveAdv = false;
-  let wisSaveAdv = false;
   let strDexConSaveAdv = false;
   let dexSaveDisadv = false;
-  let poisonSaveAdv = false;
-  let flexibleAdv = false;
+  const dexSaveDisadvSources = [];
   const abilityCheckAdv = new Set();
   const abilityCheckDisadv = new Set();
   const abilitySaveDisadv = new Set();
+  const abilitySaveDisadvSources = {};
+  let allCheckDisadv = false;
+  const allCheckDisadvSources = [];
   let allAttackAdv = false;
   let meleeWeaponAdv = false;
   let allAttackDisadv = false;
+  let speedMax = null;
+  const speedMaxSources = [];
   let weaponAttackBonus = has("Targeted Strike") ? (valueOf("Targeted Strike") || 1) : 0;
   let weaponDamageBonus = 0;
   const weaponDamageDice = [];
   let meleeUsesForceMod = false;
   let strConSaveProf = false;
-  let initiativeForceMod = false;
   let initiativeAdv = false;
-  const initiativeDice = [];
   let flySpeedZero = false;
   let carryingMultiplier = 1;
   const skillExpertiseGrants = [];
@@ -1947,13 +2519,10 @@ function _activeEffectModifiersUncached(profile, session) {
       }
 
       const ae = Array.isArray(p.activeEffects) ? p.activeEffects : [];
-      if (eff.acBonus && !ae.some(x => x.type === "acBonus" && !x.condition && Number.isFinite(x.value))) {
+      const isCasterTargetDebuff = Boolean(eff.targetDebuff && raw.fromConcentration);
+      if (!isCasterTargetDebuff && eff.acBonus && !ae.some(x => x.type === "acBonus" && !x.condition && Number.isFinite(x.value))) {
         acBonus += eff.acBonus;
         acSources.push(p.name + " (" + signed(eff.acBonus) + ")");
-      }
-      if (eff.unarmoredACBonus && !ae.some(x => x.type === "acBonus" && Number.isFinite(x.value))) {
-        unarmoredACBonus += eff.unarmoredACBonus;
-        unarmoredACBonusSource = p.name + " (+" + eff.unarmoredACBonus + " melee / +" + (eff.unarmoredACBonus + 1) + " ranged)";
       }
       if (eff.acBase && eff.acBase > unarmoredBase) {
         unarmoredBase = eff.acBase;
@@ -1967,44 +2536,47 @@ function _activeEffectModifiersUncached(profile, session) {
         speedMultiplier *= eff.speedMultiplier;
         speedSources.push(p.name + " (×" + (eff.speedMultiplier === 0.5 ? "½" : eff.speedMultiplier) + ")");
       }
-      if (eff.flySpeedZero) flySpeedZero = true;
+      if (!isCasterTargetDebuff && eff.flySpeedZero) flySpeedZero = true;
+      if (!isCasterTargetDebuff && Number.isFinite(eff.speedMax) && eff.speedMax >= 0) {
+        speedMax = speedMax === null ? eff.speedMax : Math.min(speedMax, eff.speedMax);
+        speedMaxSources.push(p.name + " (max " + eff.speedMax + " ft)");
+      }
       if (eff.climbSpeed) altSpeeds.climb = eff.climbSpeed;
-      if (eff.swimSpeed) altSpeeds.swim = eff.swimSpeed;
-      if (eff.flySpeed) altSpeeds.fly = eff.flySpeed;
-      if (eff.burrowSpeed) altSpeeds.burrow = eff.burrowSpeed;
       for (const r of eff.resistances || []) if (!resistances.includes(r)) resistances.push(r);
       for (const im of eff.immunities || []) if (!immunities.includes(im)) immunities.push(im);
       for (const s of eff.senses || []) if (!senses.includes(s)) senses.push(s);
-      if (eff.dexSaveBonus) dexSaveBonus += eff.dexSaveBonus;
+      if (!isCasterTargetDebuff && eff.dexSaveBonus) dexSaveBonus += eff.dexSaveBonus;
       if (eff.allSaveBonus && !ae.some(x => x.type === "saveMod" && x.abilities === "all" && Number.isFinite(x.value))) allSaveBonus += eff.allSaveBonus;
       if (eff.maxHPBase) {
         if (!ae.some(x => x.type === "hpMod" && Number.isFinite(x.flat))) maxHPBonus += eff.maxHPBase + Math.max(0, castLvl - (eff.baseLevel || 1)) * (eff.maxHPPerUpcast || 0);
       }
-      if (eff.dexSaveAdv) dexSaveAdv = true;
-      if (eff.dexSaveDisadv) dexSaveDisadv = true;
-      if (eff.allSaveAdv) allSaveAdv = true;
-      if (eff.wisSaveAdv) wisSaveAdv = true;
-      if (eff.poisonSaveAdv) poisonSaveAdv = true;
+      if (eff.dexSaveAdv && !ae.some(x => x.type === "saveMod" && Array.isArray(x.abilities) && x.abilities.includes("Dexterity") && x.mode === "advantage")) dexSaveAdv = true;
+      if (!isCasterTargetDebuff && eff.dexSaveDisadv) {
+        dexSaveDisadv = true;
+        dexSaveDisadvSources.push(p.name);
+      }
+      if (!isCasterTargetDebuff && Array.isArray(eff.saveDisadvAbilities)) {
+        for (const ab of eff.saveDisadvAbilities) {
+          abilitySaveDisadv.add(ab);
+          if (!abilitySaveDisadvSources[ab]) abilitySaveDisadvSources[ab] = [];
+          abilitySaveDisadvSources[ab].push(p.name);
+        }
+      }
+      if (eff.allSaveAdv && !ae.some(x => x.type === "saveMod" && x.abilities === "all" && x.mode === "advantage")) allSaveAdv = true;
       if (eff.strDexConSaveAdvWhileTemp && (session?.temp || 0) > 0) strDexConSaveAdv = true;
       if (eff.saveBonusWhileTemp && (session?.temp || 0) > 0) {
         rollModifiers.push(p.name + " (" + eff.saveBonusWhileTemp + " saves while temporary HP lasts)");
       }
       if (eff.incomingDisadvantage) incomingDisadvantage = true;
-      if (eff.stealthBonus && !ae.some(x => x.type === "conditionalCheckMod" && Array.isArray(x.skills) && x.skills.includes("Stealth") && Number.isFinite(x.value))) {
-        stealthBonus += eff.stealthBonus;
-        rollModifiers.push(p.name + " (+" + eff.stealthBonus + " Stealth)");
-      }
-      if (eff.stealthAdv) stealthAdv = true;
-      if (normalizeName(p.name) === "mind trick") mindTrickDisadv = true;
-      if (eff.allCheckAdv) allCheckAdv = true;
       if (eff.allAttackAdv) allAttackAdv = true;
       if (eff.meleeWeaponAdv) meleeWeaponAdv = true;
-      if (eff.allAttackDisadv) allAttackDisadv = true;
+      if (!isCasterTargetDebuff && eff.allAttackDisadv) allAttackDisadv = true;
+      if (!isCasterTargetDebuff && eff.allCheckDisadv) {
+        allCheckDisadv = true;
+        allCheckDisadvSources.push(p.name);
+      }
       if (eff.meleeUsesForceMod) meleeUsesForceMod = true;
       if (eff.strConSaveProf) strConSaveProf = true;
-      if (eff.initiativeForceMod && !ae.some(x => x.type === "initiativeMod" && x.abilityOverride)) initiativeForceMod = true;
-      if (eff.initiativeAdv) initiativeAdv = true;
-      if (eff.initiativeDice && !ae.some(x => x.type === "initiativeMod" && x.die)) initiativeDice.push(eff.initiativeDice + " (" + p.name + ")");
 
       // Weapon attack & damage bonuses (including upcast steps for Force Weapon & Enhance Weapon)
       if (eff.upcastWeaponBonus) {
@@ -2014,9 +2586,6 @@ function _activeEffectModifiersUncached(profile, session) {
         }
         if (!ae.some(x => x.type === "attackDamageMod" && Number.isFinite(x.attackBonus))) weaponAttackBonus += stepBonus;
         if (eff.weaponDamageBonus && !ae.some(x => x.type === "attackDamageMod" && Number.isFinite(x.damageBonus))) weaponDamageBonus += stepBonus;
-        if (normalizeName(p.name) === "enhance weapon") {
-          weaponDamageDice.push("+" + stepBonus + "d4" + (choice ? " " + choice.toLowerCase() : "") + " (" + p.name + ")");
-        }
       } else {
         if (eff.weaponAttackBonus && !ae.some(x => x.type === "attackDamageMod" && Number.isFinite(x.attackBonus))) weaponAttackBonus += eff.weaponAttackBonus;
         if (eff.weaponDamageBonus && !ae.some(x => x.type === "attackDamageMod" && Number.isFinite(x.damageBonus))) weaponDamageBonus += eff.weaponDamageBonus;
@@ -2028,32 +2597,33 @@ function _activeEffectModifiersUncached(profile, session) {
       }
 
       // Choice-based power mechanics
-      if (eff.choiceKind === "energyDamageType" || eff.choiceKind === "disperseDamageType") {
+      if (eff.choiceKind === "energyDamageType" || eff.choiceKind === "absorbEnergyDamageType" || eff.choiceKind === "disperseDamageType") {
         const dt = choice.toLowerCase();
         if (dt) {
-          if (normalizeName(p.name) === "elemental accelerant") {
-            if (!removedResistances.includes(dt)) removedResistances.push(dt);
+          if (eff.removesChosenResistance) {
+            if (!isCasterTargetDebuff && !removedResistances.includes(dt)) removedResistances.push(dt);
             tacticalNotes.push(p.name + ": loses " + dt + " resistance and takes +2d6 " + dt + " damage");
-          } else if (normalizeName(p.name) !== "enhance weapon") {
+          } else if (!isCasterTargetDebuff) {
             if (!resistances.includes(dt)) resistances.push(dt);
           }
         }
       } else if (eff.choiceKind === "forceEnlightenment" || eff.choiceKind === "enhanceDroid") {
         const cLow = choice.toLowerCase();
+        const hasAdvPrim = ab => ae.some(x => x.type === "conditionalCheckMod" && x.ability === ab && x.mode === "advantage");
         if (cLow.includes("strength") || cLow.includes("servomotor")) {
-          abilityCheckAdv.add("Strength");
+          if (!hasAdvPrim("Strength")) abilityCheckAdv.add("Strength");
           if (!ae.some(x => x.type === "sizeMod" && Number.isFinite(x.carryMultiplier))) carryingMultiplier = Math.max(carryingMultiplier, 2);
         } else if (cLow.includes("dexterity") || cLow.includes("motivator")) {
-          abilityCheckAdv.add("Dexterity");
-          tacticalNotes.push(p.name + ": no falling damage from ≤20 ft while not incapacitated");
+          if (!hasAdvPrim("Dexterity")) abilityCheckAdv.add("Dexterity");
+          if (!ae.some(x => x.type === "combatTrait" && /falling 20 ft/i.test(x.note || ""))) tacticalNotes.push(p.name + ": no falling damage from ≤20 ft while not incapacitated");
         } else if (cLow.includes("constitution") || cLow.includes("power core")) {
-          abilityCheckAdv.add("Constitution");
+          if (!hasAdvPrim("Constitution")) abilityCheckAdv.add("Constitution");
         } else if (cLow.includes("intelligence") || cLow.includes("databanks")) {
-          abilityCheckAdv.add("Intelligence");
+          if (!hasAdvPrim("Intelligence")) abilityCheckAdv.add("Intelligence");
         } else if (cLow.includes("wisdom") || cLow.includes("sensors")) {
-          abilityCheckAdv.add("Wisdom");
+          if (!hasAdvPrim("Wisdom")) abilityCheckAdv.add("Wisdom");
         } else if (cLow.includes("charisma") || cLow.includes("relations")) {
-          abilityCheckAdv.add("Charisma");
+          if (!hasAdvPrim("Charisma")) abilityCheckAdv.add("Charisma");
         }
       } else if (eff.choiceKind === "alterSelf") {
         const cLow = choice.toLowerCase();
@@ -2062,37 +2632,20 @@ function _activeEffectModifiersUncached(profile, session) {
           unarmedDieStep += 1;
           unarmedBonus += 1;
         }
-      } else if (eff.choiceKind === "mutateAugment") {
-        for (const ch of choices) {
-          const cLow = String(ch).toLowerCase();
-          if (cLow.includes("hardened flesh")) {
-            if (16 > minAC) { minAC = 16; minACSource = "Mutate/Augment (Hardened Flesh)"; }
-          } else if (cLow.includes("tremorsense")) {
-            if (!senses.includes("Tremorsense 30 ft")) senses.push("Tremorsense 30 ft");
-          } else if (cLow.includes("burrow")) {
-            altSpeeds.burrow = "walk";
-          } else if (cLow.includes("climb")) {
-            altSpeeds.climb = "walk";
-          } else if (cLow.includes("reach")) {
-            tacticalNotes.push("Mutate/Augment: +5 ft melee reach");
-          } else if (cLow.includes("flexible")) {
-            flexibleAdv = true;
-          }
-        }
-      } else if (eff.choiceKind === "bestowCurse") {
-        if (abilities.includes(choice)) {
+      } else if (eff.choiceKind === "bestowCurse" || eff.choiceKind === "bestowVirus") {
+        if (abilities.includes(choice) && !(eff.targetDebuff && raw.fromConcentration)) {
           abilityCheckDisadv.add(choice);
           abilitySaveDisadv.add(choice);
         } else if (choice) {
           tacticalNotes.push(p.name + ": " + choice);
         }
       } else if (eff.choiceKind === "abilityCheckDisadv") {
-        if (abilities.includes(choice)) abilityCheckDisadv.add(choice);
+        if (abilities.includes(choice) && !(eff.targetDebuff && raw.fromConcentration)) abilityCheckDisadv.add(choice);
       } else if (eff.choiceKind === "skillExpertise") {
         if (choice && skills[choice]) skillExpertiseGrants.push(choice);
       }
 
-      if (eff.attackBonus || eff.saveBonus || eff.checkBonus) {
+      if ((eff.attackBonus || eff.saveBonus || eff.checkBonus) && !isCasterTargetDebuff) {
         const bits = [
           eff.attackBonus ? eff.attackBonus + " attacks" : "",
           eff.saveBonus ? eff.saveBonus + " saves" : "",
@@ -2160,15 +2713,20 @@ function _activeEffectModifiersUncached(profile, session) {
     dexSaveBonus, allSaveBonus, maxHPBonus, dexSaveAdv, incomingDisadvantage,
     critRangeBonus, nimanForceMelee,
     strConSaveBonus, bodyOverBother, mindOverMatter, damageReduction, attackDamageBonus, blindfightingDoubled,
-    unarmoredACBonus, unarmoredACBonusSource, minAC, minACSource, removedResistances,
-    stealthBonus, stealthAdv, mindTrickDisadv, allCheckAdv, allSaveAdv, wisSaveAdv, strDexConSaveAdv,
-    dexSaveDisadv, poisonSaveAdv, flexibleAdv, abilityCheckAdv, abilityCheckDisadv, abilitySaveDisadv,
+    removedResistances,
+    allSaveAdv, strDexConSaveAdv,
+    dexSaveDisadv, dexSaveDisadvSources, abilityCheckAdv, abilityCheckDisadv, abilitySaveDisadv, abilitySaveDisadvSources,
+    allCheckDisadv, allCheckDisadvSources, speedMax, speedMaxSources,
     allAttackAdv, meleeWeaponAdv, allAttackDisadv, weaponAttackBonus, weaponDamageBonus, weaponDamageDice,
-    meleeUsesForceMod, strConSaveProf, initiativeForceMod, initiativeAdv, initiativeDice,
+    meleeUsesForceMod, strConSaveProf, initiativeAdv,
     flySpeedZero, carryingMultiplier, skillExpertiseGrants, unarmedDieStep, unarmedBonus,
     initiativeFlatBonus, initiativeFlatSources, conSaveBonus, skillBonuses, feintingAttackAdv,
     auraHatredBonus, sharpshooterBonus
   };
+}
+
+function isStatblockProfile(profile) {
+  return Boolean(profile && profile.isStatblock && profile.statblock);
 }
 
 function savingThrowTotal(profile, session, ability, c = null, effMods = null) {
@@ -2209,6 +2767,16 @@ function savingThrowTotal(profile, session, ability, c = null, effMods = null) {
   }
 
   const saveEff = typeof resolveSaveEffects === "function" ? resolveSaveEffects(profile, session, ability) : null;
+  if (Array.isArray(saveEff?.swapAbilities) && saveEff.swapAbilities.length) {
+    for (const sw of saveEff.swapAbilities) {
+      if (!sw?.ability) continue;
+      const altMod = effectiveModifier(profile, session, sw.ability, cond);
+      if (altMod > baseMod) {
+        baseMod = altMod;
+        substitutedFrom = sw.ability + " (" + sw.source + ")";
+      }
+    }
+  }
   // Structured halfPositiveMod (e.g. Rigid armor) & Muscled Menace (max +3 Dexterity bonus to Dexterity saves)
   let rigidNote = "";
   if (ability === "Dexterity" && baseMod > 0 && !substitutedFrom) {
@@ -2232,13 +2800,41 @@ function savingThrowTotal(profile, session, ability, c = null, effMods = null) {
     (mods.allSaveBonus || 0) +
     (saveEff?.bonus || 0);
   const manualMod = Number(session?.statModifiers?.["save:" + ability]) || 0;
+  const itemSaves = resolveEquippedItemSaveBonuses(profile, session);
+  const itemSaveBonus = itemSaves.total || 0;
+  const saveImportTw = resolveImportTweakStatDelta(profile, session, "save:" + ability);
+  const importTweakBonus = saveImportTw.bonus || 0;
+  const importTweakOverride = saveImportTw.override;
+  if (isStatblockProfile(profile) && profile.statblock.saves && Number.isFinite(profile.statblock.saves[ability])) {
+    const sbSave = profile.statblock.saves[ability];
+    const adjDelta = effectiveModifier(profile, session, ability, cond) - modifier(profile.scores?.[ability] ?? 10);
+    return {
+      total: sbSave + adjDelta + effectBonus + manualMod,
+      baseMod,
+      saveRank: Math.max(saveRank, 1),
+      adaptBonus: 0,
+      effectBonus,
+      itemSaveBonus: 0,
+      itemSaveSources: [],
+      manualMod,
+      substitutedFrom,
+      rigidNote
+    };
+  }
+  const rawSaveTotal = baseMod + saveRank * profile.proficiency + adaptBonus + effectBonus + itemSaveBonus + importTweakBonus + manualMod;
   return {
-    total: baseMod + saveRank * profile.proficiency + adaptBonus + effectBonus + manualMod,
+    total: importTweakOverride !== null ? (importTweakOverride + manualMod) : rawSaveTotal,
     baseMod,
     saveRank,
+    adaptBonus,
     effectBonus,
+    itemSaveBonus,
+    itemSaveSources: itemSaves.sources,
+    importTweakBonus,
+    importTweakOverride,
     manualMod,
-    substitutedFrom: substitutedFrom || rigidNote
+    substitutedFrom,
+    rigidNote
   };
 }
 
@@ -2307,19 +2903,19 @@ function _characterTraitsUncached(profile, session) {
       weaponProficiencies.add("SimpleLightweapon");
     }
     if (rawWepText.includes("martial vibroweapons with the finesse property")) {
-      weaponChecks.push(r => r.classification === "MartialVibroweapon" && Boolean(weaponPropertyProfile(r.properties).finesse));
+      weaponChecks.push(r => (r.proficiencyClassification || r.classification) === "MartialVibroweapon" && Boolean(weaponPropertyProfile(r.properties).finesse));
     }
     if (rawWepText.includes("martial lightweapons with the finesse property")) {
-      weaponChecks.push(r => r.classification === "MartialLightweapon" && Boolean(weaponPropertyProfile(r.properties).finesse));
+      weaponChecks.push(r => (r.proficiencyClassification || r.classification) === "MartialLightweapon" && Boolean(weaponPropertyProfile(r.properties).finesse));
     }
     if (rawWepText.includes("martial vibroweapons that lack the dexterity")) {
       weaponChecks.push(r => {
         const wp = weaponPropertyProfile(r.properties);
-        return r.classification === "MartialVibroweapon" && !wp.dexterityMin && !wp.heavy && !wp.special && !wp.twoHanded;
+        return (r.proficiencyClassification || r.classification) === "MartialVibroweapon" && !wp.dexterityMin && !wp.heavy && !wp.special && !wp.twoHanded;
       });
     }
     if (rawWepText.includes("martial blasters that lack the auto")) {
-      weaponChecks.push(r => { const wp = weaponPropertyProfile(r.properties); return r.classification === "MartialBlaster" && !wp.restriction && !wp.special && !wp.strengthMin && !wp.twoHanded; });
+      weaponChecks.push(r => { const wp = weaponPropertyProfile(r.properties); return (r.proficiencyClassification || r.classification) === "MartialBlaster" && !wp.restriction && !wp.special && !wp.strengthMin && !wp.twoHanded; });
     }
     if (rawWepText.includes("techblade")) {
       weaponProficiencies.add("techblade");
@@ -2333,6 +2929,7 @@ function _characterTraitsUncached(profile, session) {
   for (const w of sp?.weaponProficiencies || []) weaponProficiencies.add(normalizeName(w));
   for (const a of sp?.armorProficiencies || []) armorProficiencies.add(a);
   for (const cp of profile?.customProficiencies || []) {
+    _addArmorToken(cp);
     const low = normalizeName(cp);
     if (low) {
       weaponProficiencies.add(low);
@@ -2344,13 +2941,28 @@ function _characterTraitsUncached(profile, session) {
   const monkStep = isMonk ? classLevelStepFor(profile, "Monk") : {};
   const scores = effectiveScores(profile, session);
   const monkUnarmoredAbility = isMonk ? monkFocusAbility(profile, session, true) : "Wisdom";
-  // SW5e Ch. 6: If you already have Unarmored Defense from an earlier class, you cannot gain it again from another class.
+  // Player's Handbook Ch. 6: If you already have Unarmored Defense from an earlier class, you cannot gain it again from another class.
   let unarmoredDefense = "";
   let unarmoredDefenseClass = "";
+  let unarmoredDefenseAllowsShield = false;
   for (const cEntry of clsEntries) {
-    const cn = normalizeName(cEntry.name);
-    if (cn === "berserker") { unarmoredDefense = "Constitution"; unarmoredDefenseClass = "berserker"; break; }
-    if (cn === "monk") { unarmoredDefense = monkUnarmoredAbility; unarmoredDefenseClass = "monk"; break; }
+    const udEffs = (cEntry.record?.effects || []).filter(ef => {
+      if (!ef || ef.type !== "acFormula" || !ef.requiresUnarmored) return false;
+      const minL = Number(ef.when?.minLevel || ef.when?.minClassLevel || 1);
+      return cEntry.levels >= minL;
+    });
+    if (!udEffs.length) continue;
+    unarmoredDefenseClass = normalizeName(cEntry.name);
+    unarmoredDefenseAllowsShield = udEffs.some(ef => Boolean(ef.allowShield));
+    const secondaryAbs = [...new Set(udEffs.flatMap(ef => (ef.abilities || []).filter(ab => ab && ab !== "Dexterity")))];
+    if (secondaryAbs.length === 1) {
+      unarmoredDefense = secondaryAbs[0];
+    } else if (secondaryAbs.length > 1) {
+      unarmoredDefense = (monkUnarmoredAbility && !unarmoredDefenseAllowsShield)
+        ? monkUnarmoredAbility
+        : secondaryAbs.reduce((best, ab) => (modifier(scores[ab]) > modifier(scores[best]) ? ab : best), secondaryAbs[0]);
+    }
+    break;
   }
   const unarmoredMovement = isMonk ? parseNumericStat(monkStep["Unarmored Movement"]) : 0;
   const _mcStepFor = (cName, feat) => {
@@ -2392,6 +3004,8 @@ function _characterTraitsUncached(profile, session) {
   let classOptUnarmedFinesse = false;
   let classOptUnarmedCrit = 0;
   let monkArmorAllowed = false;
+  const monkArmorAllowedTiers = new Set();
+  const extraMonkWeapons = new Set();
   let monkUsesForceMod = false;
   let focusMaxHalfForceMod = false;
   let classOptCarryingDouble = false;
@@ -2408,31 +3022,55 @@ function _characterTraitsUncached(profile, session) {
     if (m.unarmedDieStep) classOptUnarmedStep += m.unarmedDieStep;
     if (m.unarmedFinesse) classOptUnarmedFinesse = true;
     if (m.unarmedCritBonus) classOptUnarmedCrit += m.unarmedCritBonus;
-    if (m.monkArmorAllowed) monkArmorAllowed = true;
+    if (m.monkArmorAllowed) { monkArmorAllowed = true; monkArmorAllowedTiers.add("Light"); monkArmorAllowedTiers.add("Medium"); }
     if (m.monkUsesForceMod) monkUsesForceMod = true;
     if (m.focusMaxHalfForceMod) focusMaxHalfForceMod = true;
     if (m.unlocksLightsaberForms) classOptUnlocksForms = true;
   }
   const pEffTraits = typeof resolveProficiencyEffects === "function" ? resolveProficiencyEffects(profile, session) : null;
   if (pEffTraits) {
-    for (const ap of pEffTraits.armors || []) {
-      const low = String(ap.target || "").toLowerCase();
+    const _applyArmorTarget = tgt => {
+      const low = String(tgt || "").toLowerCase();
       if (low.includes("all")) { armorProficiencies.add("Light"); armorProficiencies.add("Medium"); armorProficiencies.add("Heavy"); armorProficiencies.add("Shield"); }
       if (low.includes("light")) armorProficiencies.add("Light");
       if (low.includes("medium")) armorProficiencies.add("Medium");
       if (low.includes("heavy")) armorProficiencies.add("Heavy");
       if (low.includes("shield")) armorProficiencies.add("Shield");
+    };
+    const _armorGrants = pEffTraits.armors || [];
+    for (const ap of _armorGrants.filter(a => !Array.isArray(a.upgradeIfAlreadyHave))) _applyArmorTarget(ap.target);
+    for (const ap of _armorGrants.filter(a => Array.isArray(a.upgradeIfAlreadyHave))) {
+      const hasAllReq = ap.upgradeIfAlreadyHave.length > 0 && ap.upgradeIfAlreadyHave.every(req => armorProficiencies.has(req));
+      if (hasAllReq && ap.upgradeTarget) _applyArmorTarget(ap.upgradeTarget);
+      else _applyArmorTarget(ap.target);
     }
     for (const wp of pEffTraits.weapons || []) {
       const t = String(wp.target || "").trim();
       if (!t) continue;
       weaponProficiencies.add(t);
       weaponProficiencies.add(normalizeName(t));
+      weaponChecks.push(r => _matchesWeaponProfToken(t, r));
     }
   }
   const cEffTraits = typeof resolveCombatEffects === "function" ? resolveCombatEffects(profile, session) : null;
   const dEffTraits = typeof resolveDefenseEffects === "function" ? resolveDefenseEffects(profile, session) : null;
-  if (dEffTraits?.combatTraits?.some(ct => ct.kind === "monkArmorAllowed")) monkArmorAllowed = true;
+  for (const ct of dEffTraits?.combatTraits || []) {
+    if (ct.kind === "monkArmorAllowed") {
+      monkArmorAllowed = true;
+      const tiers = Array.isArray(ct.armorTiers) && ct.armorTiers.length ? ct.armorTiers : ["Light", "Medium"];
+      for (const tr of tiers) monkArmorAllowedTiers.add(tr);
+    }
+  }
+  let thrownVibroMonkWeapons = false;
+  for (const wr of cEffTraits?.weaponRules || []) {
+    if (wr.kind === "chosenMonkWeapons") {
+      if (wr.params?.weapon) extraMonkWeapons.add(normalizeName(wr.params.weapon));
+      if (Array.isArray(wr.params?.weapons)) {
+        for (const wn of wr.params.weapons) if (wn) extraMonkWeapons.add(normalizeName(wn));
+      }
+      if (wr.params?.thrownVibroweapons) thrownVibroMonkWeapons = true;
+    }
+  }
   if (cEffTraits?.weaponRules?.some(wr => wr.kind === "monkUsesForceMod")) monkUsesForceMod = true;
   if (cEffTraits?.weaponRules?.some(wr => wr.kind === "unarmedFinesse")) classOptUnarmedFinesse = true;
   const effUnarmedCritMods = (cEffTraits?.critMods || []).filter(cm => cm.scope === "unarmed" && Number.isFinite(cm.rangeBonus));
@@ -2444,7 +3082,7 @@ function _characterTraitsUncached(profile, session) {
   const twfIgnoreLight = Boolean(cEffTraits?.weaponRules?.some(wr => wr.kind === "twfIgnoreLight" || wr.params?.twfIgnoreLight));
   const dwfIgnoreLight = Boolean(cEffTraits?.weaponRules?.some(wr => wr.kind === "dwfIgnoreLight" || wr.params?.dwfIgnoreLight));
   const ignoreObtrusiveShield = Boolean(dEffTraits?.combatTraits?.some(ct => ct.kind === "ignoreObtrusiveShield"));
-  const reduceStrengthReqStep = (cEffTraits?.weaponRules || []).filter(wr => wr.kind === "reduceStrengthReqStep").reduce((s, wr) => s + Number(wr.params?.steps || 1), 0);
+  const reduceStrengthReqStep = (cEffTraits?.weaponRules || []).filter(wr => wr.kind === "reduceStrengthReqStep" && wr.source?.kind !== "equipment").reduce((s, wr) => s + Number(wr.params?.steps || 1), 0);
   const shieldBonusToDexSaves = Boolean(typeof collectCharacterEffects === "function" && collectCharacterEffects(profile, session).some(e => e.type === "saveMod" && e.shieldAcBonus));
   const effMedHeavyDR = (dEffTraits?.damageReductions || []).some(dr => String(dr.amount || "").toUpperCase() === "PB" && Array.isArray(dr.armorTiers) && dr.armorTiers.includes("Medium") && dr.armorTiers.includes("Heavy"));
   const medHeavyArmorDmgReduction = effMedHeavyDR ? (profile?.proficiency || 2) : 0;
@@ -2452,10 +3090,13 @@ function _characterTraitsUncached(profile, session) {
   const noLongRangeDisadv = Boolean(dEffTraits?.combatTraits?.some(ct => ct.kind === "noLongRangeDisadv"));
   const noThrownLongRangeDisadv = Boolean(dEffTraits?.combatTraits?.some(ct => ct.kind === "noThrownLongRangeDisadv"));
   const minDamageThresholds = new Set();
+  const minDamageThresholdSources = new Map();
   for (const am of cEffTraits?.attackDamageMods || []) {
     if (!am.minDamageThreshold) continue;
-    if (am.scope === "twoHandedMelee") minDamageThresholds.add("twoHandedMelee");
-    if (am.scope === "closeBlaster" || am.scope === "blaster30ft") minDamageThresholds.add("blaster30ft");
+    const srcLbl = am.sourceName || am.label || "";
+    if (am.scope === "twoHandedMelee") { minDamageThresholds.add("twoHandedMelee"); if (srcLbl) minDamageThresholdSources.set("twoHandedMelee", srcLbl); }
+    if (am.scope === "closeBlaster" || am.scope === "blaster30ft") { minDamageThresholds.add("blaster30ft"); if (srcLbl) minDamageThresholdSources.set("blaster30ft", srcLbl); }
+    if (am.scope === "blaster") { minDamageThresholds.add("blaster"); if (srcLbl) minDamageThresholdSources.set("blaster", srcLbl); }
   }
   const powerAttacks = new Set();
   for (const am of cEffTraits?.attackDamageMods || []) {
@@ -2466,10 +3107,13 @@ function _characterTraitsUncached(profile, session) {
     if (am.scope === "versatileWeapon") powerAttacks.add("versatileWeapon");
     if (am.scope === "dualMelee") powerAttacks.add("dualMelee");
   }
-  const coverReductions = new Set();
+  const coverReductions = new Map();
   for (const ct of dEffTraits?.combatTraits || []) {
     if (ct.kind !== "coverReduction" || ct.weaponGroup) continue;
-    if (ct.range === ">30 ft" || ct.range === "<=30 ft") coverReductions.add(ct.range);
+    if (ct.range === ">30 ft" || ct.range === "<=30 ft") {
+      const step = Number.isFinite(Number(ct.value)) && Number(ct.value) > 0 ? Number(ct.value) : 1;
+      coverReductions.set(ct.range, (coverReductions.get(ct.range) || 0) + step);
+    }
   }
   const catMap = {
     "simple vibroweapons": "SimpleVibroweapon", "martial vibroweapons": "MartialVibroweapon",
@@ -2540,7 +3184,10 @@ function _characterTraitsUncached(profile, session) {
   if (typeof resolveProficiencyEffects === "function") {
     const profEffAll = resolveProficiencyEffects(profile, session);
     for (const wp of profEffAll.weapons) {
-      if (wp.target) weaponProficiencies.add(normalizeName(wp.target));
+      if (wp.target) {
+        weaponProficiencies.add(normalizeName(wp.target));
+        weaponChecks.push(r => _matchesWeaponProfToken(wp.target, r));
+      }
     }
     for (const sp of profEffAll.saves) {
       const targets = sp.target === "all" ? abilities : abilities.filter(ab => normalizeName(ab) === normalizeName(sp.target));
@@ -2568,15 +3215,14 @@ function _characterTraitsUncached(profile, session) {
   return {
     isBerserker, isMonk, isSentinel, isConsular, isFighter, isGuardian, isOperative, isScholar, isScout, isEngineer,
     savageAttacks: speciesTraits.has("savage attacks"),
-    gamorreanToughness: speciesTraits.has("gamorrean toughness"),
     dangerSense: isBerserker && classLevelOf(profile, "Berserker") >= 3,
     unarmoredDefense,
-    unarmoredDefenseAllowsShield: unarmoredDefenseClass === "berserker",
+    unarmoredDefenseClass: unarmoredDefenseClass ? (unarmoredDefenseClass.charAt(0).toUpperCase() + unarmoredDefenseClass.slice(1)) : "",
+    unarmoredDefenseAllowsShield,
     unarmoredMovement,
     martialArtsDie,
     sneakAttack,
     rangersQuarry,
-    maniacalRage: isBerserker && normalizeName(clsEntries.find(e => normalizeName(e.name) === "berserker")?.archetype || session?.approach) === "frenzied approach" && Boolean(session?.rage),
     weaponProficiencies,
     weaponChecks,
     armorProficiencies,
@@ -2609,11 +3255,12 @@ function _characterTraitsUncached(profile, session) {
     noCloseRangedDisadv,
     noLongRangeDisadv,
     noThrownLongRangeDisadv,
-    minDamageThresholds,
+    minDamageThresholds, minDamageThresholdSources,
     powerAttacks,
     coverReductions,
     alert: initiativeProf || classOptInitProf || Boolean(typeof collectCharacterEffects === "function" && collectCharacterEffects(profile, session).some(e => e.type === "initiativeMod" && e.proficiency)),
-    classOptSpeedBonus, classOptUnarmedFinesse, classOptUnarmedCrit, monkArmorAllowed, monkUsesForceMod, focusMaxHalfForceMod, classOptCarryingDouble, classOptUnlocksForms,
+    hasAlertFeat: Boolean((session?.feats || []).some(f => normalizeName(typeof f === "string" ? f : f?.name) === "alert")),
+    classOptSpeedBonus, classOptUnarmedFinesse, classOptUnarmedCrit, monkArmorAllowed, monkArmorAllowedTiers, extraMonkWeapons, thrownVibroMonkWeapons, monkUsesForceMod, focusMaxHalfForceMod, classOptCarryingDouble, classOptUnlocksForms,
     observant: passiveBonus > 0,
     brawny: Boolean(dEffTraits && dEffTraits.carryMultiplier >= 2),
     durable: Boolean(typeof resolveHpEffects === "function" && resolveHpEffects(profile, session).hitDieMin > 0),
@@ -2626,17 +3273,23 @@ function effectiveScores(profile, session) {
   return _effectiveScoresUncached(profile, session);
 }
 function _effectiveScoresUncached(profile, session) {
-  const base = profile.baseScores || profile.scores;
-  const overrides = profile.scoreOverrides || {};
+  const base = profile?.baseScores || profile?.scores || {};
+  const overrides = profile?.scoreOverrides || {};
   const result = {};
+  const abEff = typeof resolveAbilityEffects === "function" ? resolveAbilityEffects(profile, session) : {bonuses: {}, floors: {}, scoreOverrides: {}, caps: {}};
   for (const ability of abilities) {
-    if (overrides[ability] !== null && overrides[ability] !== undefined) {
-      result[ability] = overrides[ability];
+    const abImportTw = resolveImportTweakStatDelta(profile, session, "ability:" + ability);
+    const hasManagedOv = Array.isArray(session?.importTweaks) && session.importTweaks.some(t => t && t.category === "ability" && t.target === ability && t.mode === "override");
+    const effectiveOv = hasManagedOv ? abImportTw.override : (overrides[ability] ?? null);
+    if (effectiveOv !== null && effectiveOv !== undefined) {
+      const manualAdjOv = (Number(session?.statModifiers?.["ability:" + ability]) || 0) + (Number(session?.abilityAdjustments?.[ability]) || 0);
+      result[ability] = clamp(effectiveOv + manualAdjOv, 1, 30);
       continue;
     }
-    let score = base[ability];
-    const abEff = typeof resolveAbilityEffects === "function" ? resolveAbilityEffects(profile, session) : {bonuses: {}, floors: {}, caps: {}};
+    const rawScore = base[ability];
+    let score = (rawScore !== null && rawScore !== undefined && rawScore !== "" && Number.isFinite(Number(rawScore))) ? Number(rawScore) : 10;
     const cap = abEff.caps[ability] || 20;
+    if (abImportTw.bonus) score = clamp(score + abImportTw.bonus, 1, 30);
     for (const feat of session?.feats || []) {
       const rule = featRule(feat.name);
       const hasAbilityBonusEff = Array.isArray(rule?.effects) && rule.effects.some(e => e.type === "abilityBonus");
@@ -2650,6 +3303,17 @@ function _effectiveScoresUncached(profile, session) {
     if (manualAdj) score = clamp(score + manualAdj, 1, 30);
     result[ability] = score;
   }
+  if (abEff.scoreOverrides && Object.keys(abEff.scoreOverrides).length) {
+    const caAb = typeof scholarCriticalAnalysisAbility === "function" ? scholarCriticalAnalysisAbility(profile, session) : "Intelligence";
+    for (const [ab, ov] of Object.entries(abEff.scoreOverrides)) {
+      if (overrides[ab] !== null && overrides[ab] !== undefined) continue;
+      if (ov?.target === "$caScore" && Number.isFinite(result[caAb])) {
+        const manualAdj = (Number(session?.statModifiers?.["ability:" + ab]) || 0) + (Number(session?.abilityAdjustments?.[ab]) || 0);
+        const targetVal = clamp(result[caAb] + manualAdj, 1, 30);
+        result[ab] = ov.exact ? targetVal : Math.max(result[ab], targetVal);
+      }
+    }
+  }
   // Armor Powered X & Agile X are handled via unified effect-engine abilityFloor
   return result;
 }
@@ -2659,13 +3323,13 @@ function effectiveTraining(profile, session) {
   return _effectiveTrainingUncached(profile, session);
 }
 function _effectiveTrainingUncached(profile, session) {
-  const base = profile.baseTraining || profile.training;
+  const base = profile?.baseTraining || profile?.training || {};
   const result = {...base};
   for (const feat of session?.feats || []) {
     const fr = featRule(feat.name);
     const sk = fr?.mechanics?.skillGrant;
     const hasUnifiedSkillProf = Array.isArray(fr?.effects) && fr.effects.some(e => e.type === "proficiency" && e.kind === "skill" && e.target === sk);
-    if (sk && !hasUnifiedSkillProf && profile.explicitTraining?.[sk] === undefined) {
+    if (sk && !hasUnifiedSkillProf && profile?.explicitTraining?.[sk] === undefined) {
       result[sk] = Math.min(2, (result[sk] || 0) + 1);
     }
     for (const picked of feat.multiChoice || []) {
@@ -2684,6 +3348,11 @@ function _effectiveTrainingUncached(profile, session) {
   }
   for (const choices of Object.values(session?.speciesTraitChoices || {})) {
     for (const picked of (Array.isArray(choices) ? choices : [])) {
+      if (skills[picked]) result[picked] = Math.max(result[picked] || 0, 1);
+    }
+  }
+  for (const mcEntry of Object.values(session?.multiclassProficiencyChoices || {})) {
+    for (const picked of (Array.isArray(mcEntry?.skills) ? mcEntry.skills : [])) {
       if (skills[picked]) result[picked] = Math.max(result[picked] || 0, 1);
     }
   }
@@ -2709,8 +3378,17 @@ function _effectiveTrainingUncached(profile, session) {
       }
     }
   }
+  if (isStatblockProfile(profile) && profile.statblock.skills) {
+    const pb = profile.statblock.proficiencyBonus || profile.proficiency || 2;
+    for (const [sk, bonus] of Object.entries(profile.statblock.skills)) {
+      if (!skills[sk] || !Number.isFinite(bonus)) continue;
+      const abMod = modifier(profile.scores?.[skills[sk]] ?? 10);
+      if (bonus >= abMod + 2 * pb) result[sk] = 2;
+      else if (bonus >= abMod + pb) result[sk] = 1;
+    }
+  }
   for (const [sk, rank] of Object.entries(session?.skillOverrides || {})) {
-    if (skills[sk] && Number.isInteger(rank) && rank >= 0 && rank <= 2) {
+    if (skills[sk] && Number.isFinite(rank) && (rank === 0 || rank === 0.5 || rank === 1 || rank === 2)) {
       result[sk] = rank;
     }
   }
@@ -2738,12 +3416,24 @@ function featHpBonus(profile, session) {
 }
 
 function baseMaxHP(profile, session) {
-  if (profile.hpOverride !== null && profile.hpOverride !== undefined) return Math.max(1, profile.hpOverride);
+  const hasManagedHpOv = Array.isArray(session?.importTweaks) && session.importTweaks.some(t => t && t.category === "hpMax" && t.mode === "override");
+  const hpTw = resolveImportTweakStatDelta(profile, session, "hpMax");
+  const effHpOv = hasManagedHpOv ? hpTw.override : profile.hpOverride;
+  if (effHpOv !== null && effHpOv !== undefined) return Math.max(1, effHpOv);
   const scores = effectiveScores(profile, session);
   const conHp = profile.level * modifier(scores.Constitution);
   const speciesHp = speciesHpBonus(profile, session);
   const featHp = featHpBonus(profile, session);
-  const extraBonus = profile.extraHpBonus ?? Math.max(0, (profile.hpBonus || 0) - speciesHp);
+  const managedHpBonusTw = Array.isArray(session?.importTweaks)
+    ? session.importTweaks.find(t => t && t.category === "hpMax" && t.mode === "bonus")
+    : null;
+  const extraBonus = managedHpBonusTw
+    ? (managedHpBonusTw.status === "removed"
+      ? 0
+      : (managedHpBonusTw.status === "kept"
+        ? (Number(managedHpBonusTw.value) || 0)
+        : ((Number(managedHpBonusTw.value) || 0) === speciesHp ? 0 : (Number(managedHpBonusTw.value) || 0))))
+    : (profile.extraHpBonus ?? Math.max(0, (profile.hpBonus || 0) - speciesHp));
   const effHp = session ? (activeEffectModifiers(profile, session).maxHPBonus || 0) : 0;
   const archHp = session ? (archetypePassiveSummary(profile, session).hpPerLevel || 0) * (profile.level || 1) : 0;
   let effectHp = 0;
@@ -2784,15 +3474,16 @@ function _defenseProfileUncached(profile, session = null) {
   if (session) {
     const tr = characterTraits(profile, session);
     const arm = armorStats(profile, session);
-    if (tr.medHeavyArmorDmgReduction && arm.armor && (arm.armor.armor === "Medium" || arm.armor.armor === "Heavy") && !arm.nonproficient) {
+    if (tr.medHeavyArmorDmgReduction && arm.armor && (arm.armor.armor === "Medium" || arm.armor.armor === "Heavy") && !arm.armorNonproficient) {
       extraNotes.push("Defense Mastery: reduce weapon damage by " + tr.medHeavyArmorDmgReduction + " (min 1)");
     }
-    if (tr.shieldBonusToDexSaves && arm.shield && !(c && c.incapacitated)) {
-      extraNotes.push("Shield Mastery: +" + (Number(arm.shield.ac) || 0) + " to Dexterity saves vs powers and harmful effects");
+    if (tr.shieldBonusToDexSaves && arm.shieldBonus > 0 && !(c && c.incapacitated)) {
+      extraNotes.push("Shield Mastery: +" + arm.shieldBonus + " to Dexterity saves vs powers and harmful effects");
     }
-    if (arm.shield && typeof resolveCombatEffects === "function" && resolveCombatEffects(profile, session).weaponRules.some(wr => wr.kind === "improvisedShield")) {
-      const shProps = /heavy/i.test(arm.shield.name || arm.shield.armor || "") ? "Heavy" : "Light, Fixed";
-      extraNotes.push("Shield Style: proficient as improvised weapon (" + shProps + ")");
+    if (arm.shield && !arm.shieldAnchored && typeof resolveCombatEffects === "function" && resolveCombatEffects(profile, session).weaponRules.some(wr => wr.kind === "improvisedShield")) {
+      const shLabel = String(arm.shield.name || arm.shield.armor || "");
+      const shProps = /heavy/i.test(shLabel) ? "Heavy" : /light/i.test(shLabel) ? "Light, Fixed" : "";
+      extraNotes.push("Shield Style: proficient as improvised weapon" + (shProps ? " (" + shProps + ")" : ""));
     }
     for (const eq of [arm.armor, arm.shield].filter(Boolean)) {
       for (const prop of armorPropertyProfile(eq.properties).defenseSummaries) {
@@ -2831,24 +3522,35 @@ function _defenseProfileUncached(profile, session = null) {
     }
     const _baseSenses = defEff.senses.filter(sn => !sn.extend);
     const _extendSenses = defEff.senses.filter(sn => sn.extend);
+    const _halfStackKinds = new Set(_baseSenses.filter(sn => sn.halfStack).map(sn => sn.kind));
+    const _seenBaseSenseByKind = new Map();
     for (const sn of _baseSenses) {
       if (sn.kind === "enhancedDarkvision") {
         const lbl = "See in enhanced darkness";
         if (!senses.includes(lbl)) senses.push(lbl);
         continue;
       }
-      const kindTitle = sn.kind.charAt(0).toUpperCase() + sn.kind.slice(1);
+      const kindTitle = sn.kind === "senseInvisible"
+        ? "Sense Invisible"
+        : (sn.kind.charAt(0).toUpperCase() + sn.kind.slice(1));
       const rng = sn.rangePerProf ? (sn.rangePerProf * (profile?.proficiency || 2)) : (sn.range || 0);
       const re = new RegExp("^" + kindTitle + "(?:\\s+(\\d+)\\s*ft)?$", "i");
       const idx = senses.findIndex(x => re.test(x));
+      const alreadySeen = _seenBaseSenseByKind.has(sn.kind);
       if (idx >= 0) {
         if (rng > 0) {
           const cur = Number(senses[idx].match(re)?.[1] || 0);
-          if (rng > cur) senses[idx] = kindTitle + " " + rng + " ft";
+          if (_halfStackKinds.has(sn.kind) && cur > 0 && alreadySeen) {
+            const combined = Math.max(cur, rng) + Math.floor(Math.min(cur, rng) / 2);
+            senses[idx] = kindTitle + " " + combined + " ft";
+          } else if (rng > cur) {
+            senses[idx] = kindTitle + " " + rng + " ft";
+          }
         }
       } else {
         senses.push(kindTitle + (rng ? " " + rng + " ft" : ""));
       }
+      if (rng > 0) _seenBaseSenseByKind.set(sn.kind, rng);
     }
     for (const sn of _extendSenses) {
       const kindTitle = sn.kind.charAt(0).toUpperCase() + sn.kind.slice(1);
@@ -2875,9 +3577,13 @@ function _defenseProfileUncached(profile, session = null) {
     }
     for (const dr of defEff.damageReductions) {
       if (dr.source === "Defense Mastery") continue;
-      const amtVal = String(dr.amount || "").toUpperCase() === "PB" ? (profile?.proficiency || 2) : dr.amount;
+      const amtKey = String(dr.amount || "").trim().toLowerCase();
+      const amtVal = amtKey === "pb" ? (profile?.proficiency || 2)
+        : amtKey === "strmod" ? Math.max(0, modifier(effectiveScores(profile, session).Strength))
+        : dr.amount;
       const drLabel = (dr.damageTypes && dr.damageTypes.length === 1 && dr.damageTypes[0] === "weapon") ? "weapon damage" : (dr.damageTypes || ["damage"]).join("/");
-      extraNotes.push(`Reduce ${drLabel} by ${amtVal} (min ${dr.minDamage ?? 0}) (${dr.source})`);
+      const condPart = dr.condition ? (" " + dr.condition) : "";
+      extraNotes.push(`Reduce ${drLabel}${condPart} by ${amtVal} (min ${dr.minDamage ?? 0}) (${dr.source})`);
     }
   }
   if (typeof resolveContextualNotes === "function") {
@@ -2894,8 +3600,15 @@ function _defenseProfileUncached(profile, session = null) {
   const conditionImmunities = [];
   if (defEff) {
     for (const ci of defEff.conditionImmunities || []) {
-      conditionImmunities.push(ci.condition);
+      if (ci.mode !== "advantage") conditionImmunities.push(ci.condition);
       extraNotes.push(`${ci.mode === "advantage" ? "Advantage vs" : "Immune to"} ${ci.condition} (${ci.source})`);
+    }
+    for (const cr of defEff.conditionRules || []) {
+      if (cr.mode === "disadvantage") {
+        extraNotes.push(`Disadvantage vs ${(cr.conditions || [cr.condition]).join(", ")}${cr.note ? " — " + cr.note : ""} (${cr.source})`);
+      } else if (cr.mode === "ignore" || cr.mode === "endTrigger" || cr.mode === "note") {
+        if (cr.note) extraNotes.push(`${cr.note} (${cr.source})`);
+      }
     }
     for (const br of defEff.biologyRules || []) {
       if (br.note) extraNotes.push(`${br.note} (${br.source})`);
@@ -2920,6 +3633,21 @@ function _defenseProfileUncached(profile, session = null) {
     }
     for (const ms of resEff.multiclassScales || []) {
       extraNotes.push(`Multiclass Scaling: ${ms.targetClass} ${ms.targetFeature} (${ms.source?.name || "Effect"})`);
+    }
+  }
+  if (isStatblockProfile(profile)) {
+    const sb = profile.statblock;
+    for (const r of (sb.damageResistances || [])) resistances.push(r);
+    for (const im of (sb.damageImmunities || [])) immunities.push(im);
+    for (const v of (sb.damageVulnerabilities || [])) vulnerabilities.push(v);
+    for (const ci of (sb.conditionImmunities || [])) conditionImmunities.push(ci);
+    if (sb.senses && typeof sb.senses === "object") {
+      for (const [sk, label] of [["darkvision", "Darkvision"], ["blindsight", "Blindsight"], ["tremorsense", "Tremorsense"], ["truesight", "Truesight"], ["telepathy", "Telepathy"]]) {
+        if (Number.isFinite(sb.senses[sk]) && sb.senses[sk] > 0) {
+          const entry = `${label} ${sb.senses[sk]} ft`;
+          if (!senses.includes(entry)) senses.push(entry);
+        }
+      }
     }
   }
   const immSet = new Set(immunities.map(x => String(x).toLowerCase()));
@@ -2972,6 +3700,21 @@ function classFeaturesWithLevels(profile) {
   return classFeaturesForClass(profile.className, clsLvl);
 }
 
+
+function classifyCustomProficiency(name) {
+  const s = String(name || "").trim();
+  if (!s) return "tool";
+  const low = s.toLowerCase();
+  const norm = normalizeName(s);
+  if (/\b(armor|shield|shields)\b/.test(low)) return "armor";
+  const eq = typeof itemRule === "function" ? itemRule(s) : null;
+  if (eq?.category === "Armor") return "armor";
+  if (eq?.category === "Weapon") return "weapon";
+  if (typeof SW5E_ALL_TOOLS !== "undefined" && SW5E_ALL_TOOLS.some(t => normalizeName(t) === norm)) return "tool";
+  if (/blaster|vibro|lightweapon|saber|sword|pistol|rifle|axe|spear|whip|weapon/.test(low)) return "weapon";
+  return "tool";
+}
+
 function characterProficiencies(profile, session = null) {
   if (typeof _cachedFor === "function") return _cachedFor("characterProficiencies", profile, session, () => _characterProficienciesUncached(profile, session));
   return _characterProficienciesUncached(profile, session);
@@ -2997,16 +3740,40 @@ function _characterProficienciesUncached(profile, session = null) {
     }
   };
 
+  const _joinWeaponProfList = list => {
+    const out = [];
+    let buf = "";
+    for (const raw of (list || [])) {
+      const s = String(raw || "").trim();
+      if (!s) continue;
+      if (buf) {
+        buf += ", " + s;
+        if (/\bproperties\b/i.test(s) || /^and\s+/i.test(s)) {
+          out.push(buf);
+          buf = "";
+        }
+      } else if (/\bthat lack the\b/i.test(s) && !/\bproperties\b/i.test(s)) {
+        buf = s;
+      } else {
+        out.push(s);
+      }
+    }
+    if (buf) out.push(buf);
+    return out;
+  };
+
   for (const cEntry of characterClasses(profile, session)) {
     const cRec = cEntry.record;
     if (!cRec) continue;
     if (cEntry.isStarting) {
       for (const a of (cRec.armorProficiencies || [])) pushUnique(armor, a, cRec.name);
-      for (const w of (cRec.weaponProficiencies || [])) pushUnique(weapons, w, cRec.name);
-      if (Array.isArray(cRec.toolProficiencies)) {
-        for (const t of cRec.toolProficiencies) pushUnique(tools, t, cRec.name);
-      } else if (typeof cRec.toolProficiencies === "string" && cRec.toolProficiencies.trim()) {
-        pushUnique(tools, cRec.toolProficiencies, cRec.name);
+      for (const w of _joinWeaponProfList(cRec.weaponProficiencies)) pushUnique(weapons, w, cRec.name);
+      const clsTools = Array.isArray(cRec.toolProficiencies) ? cRec.toolProficiencies
+        : (Array.isArray(cRec.toolProficienciesList) ? cRec.toolProficienciesList : cRec.toolProficiencies);
+      if (Array.isArray(clsTools)) {
+        for (const t of clsTools) pushUnique(tools, t, cRec.name);
+      } else if (typeof clsTools === "string" && clsTools.trim()) {
+        pushUnique(tools, clsTools, cRec.name);
       }
     } else {
       const mcSrc = cRec.name + " (multiclass)";
@@ -3016,6 +3783,10 @@ function _characterProficienciesUncached(profile, session = null) {
         else if (/blaster|vibro|lightweapon|techblade|weapon/.test(low)) pushUnique(weapons, p, mcSrc);
         else pushUnique(tools, p, mcSrc);
       }
+      const mcChoicesMap = session?.multiclassProficiencyChoices || {};
+      const mcChoiceKey = Object.keys(mcChoicesMap).find(k => normalizeName(k) === normalizeName(cRec.name));
+      const mcTools = mcChoiceKey && Array.isArray(mcChoicesMap[mcChoiceKey]?.tools) ? mcChoicesMap[mcChoiceKey].tools : [];
+      for (const t of mcTools) pushUnique(tools, t, mcSrc);
     }
   }
 
@@ -3027,24 +3798,69 @@ function _characterProficienciesUncached(profile, session = null) {
 
   if (bg) {
     const bgChoices = session?.backgroundChoices || {};
-    const chosenBgTools = Object.entries(bgChoices).filter(([k]) => k.startsWith("tool:")).flatMap(([, v]) => Array.isArray(v) ? v : []);
-    const chosenBgLangs = Object.entries(bgChoices).filter(([k]) => k.startsWith("lang:")).flatMap(([, v]) => Array.isArray(v) ? v : []);
-    if (chosenBgTools.length) {
-      chosenBgTools.forEach(t => pushUnique(tools, t, bg.name + " background"));
-    } else if (bg.toolProficiencies) {
-      pushUnique(tools, bg.toolProficiencies, bg.name + " background");
-    }
-    if (chosenBgLangs.length) {
-      chosenBgLangs.forEach(l => pushUnique(languages, l, bg.name + " background"));
-    } else if (bg.languages) {
-      pushUnique(languages, bg.languages, bg.name + " background");
+    const bgSpecs = typeof backgroundChoiceSpecs === "function" ? backgroundChoiceSpecs(bg) : null;
+    const hasFixedBgTool = (bg.effects || []).some(e => e.type === "proficiency" && e.kind === "tool");
+    const hasFixedBgLang = (bg.effects || []).some(e => e.type === "proficiency" && e.kind === "language");
+    const customToolsCount = (profile?.customProficiencies || []).filter(cp => classifyCustomProficiency(cp) === "tool").length;
+    if (Array.isArray(bgSpecs)) {
+      const toolSpecs = bgSpecs.filter(s => s.category === "tool");
+      const langSpecs = bgSpecs.filter(s => s.category === "language");
+      let chosenToolTotal = 0;
+      for (const ts of toolSpecs) {
+        const picks = Array.isArray(bgChoices[ts.slotKey]) ? bgChoices[ts.slotKey].filter(Boolean) : [];
+        if (picks.length) {
+          picks.forEach(t => pushUnique(tools, t, bg.name + " background"));
+          chosenToolTotal += picks.length;
+        }
+      }
+      if (toolSpecs.length) {
+        let customRem = customToolsCount;
+        for (const ts of toolSpecs) {
+          const picks = Array.isArray(bgChoices[ts.slotKey]) ? bgChoices[ts.slotKey].filter(Boolean) : [];
+          const need = Math.max(0, (Number(ts.count) || 1) - picks.length);
+          if (need <= 0) continue;
+          if (customRem >= need) { customRem -= need; continue; }
+          const shortLbl = String(ts.label || "Tool proficiency").replace(/^.*?—\s*/, "");
+          pushUnique(tools, shortLbl + " (choose)", bg.name + " background");
+        }
+      } else if (!hasFixedBgTool && bg.toolProficiencies) {
+        pushUnique(tools, bg.toolProficiencies, bg.name + " background");
+      }
+      let customLangRem = (profile?.customLanguages || []).filter(Boolean).length;
+      for (const ls of langSpecs) {
+        const picks = Array.isArray(bgChoices[ls.slotKey]) ? bgChoices[ls.slotKey].filter(Boolean) : [];
+        if (picks.length) {
+          picks.forEach(l => pushUnique(languages, l, bg.name + " background"));
+        }
+        const need = Math.max(0, (Number(ls.count) || 1) - picks.length);
+        if (need > 0) {
+          if (customLangRem >= need) { customLangRem -= need; }
+          else pushUnique(languages, (need === 1 ? "One language" : (need + " languages")) + " (choose)", bg.name + " background");
+        }
+      }
+      if (!langSpecs.length && !hasFixedBgLang && bg.languages) {
+        pushUnique(languages, bg.languages, bg.name + " background");
+      }
+    } else {
+      const chosenBgTools = Object.entries(bgChoices).filter(([k]) => k.startsWith("tool:")).flatMap(([, v]) => Array.isArray(v) ? v : []);
+      const chosenBgLangs = Object.entries(bgChoices).filter(([k]) => k.startsWith("lang:")).flatMap(([, v]) => Array.isArray(v) ? v : []);
+      if (chosenBgTools.length) {
+        chosenBgTools.forEach(t => pushUnique(tools, t, bg.name + " background"));
+      } else if (!hasFixedBgTool && bg.toolProficiencies) {
+        pushUnique(tools, bg.toolProficiencies, bg.name + " background");
+      }
+      if (chosenBgLangs.length) {
+        chosenBgLangs.forEach(l => pushUnique(languages, l, bg.name + " background"));
+      } else if (!hasFixedBgLang && bg.languages) {
+        pushUnique(languages, bg.languages, bg.name + " background");
+      }
     }
   }
 
   for (const cp of (profile?.customProficiencies || [])) {
-    const low = cp.toLowerCase();
-    if (/armor|shield/.test(low)) pushUnique(armor, cp, "Character export");
-    else if (/blaster|vibro|light|saber|sword|pistol|rifle|axe|spear|whip|weapon/.test(low)) pushUnique(weapons, cp, "Character export");
+    const kind = classifyCustomProficiency(cp);
+    if (kind === "armor") pushUnique(armor, cp, "Character export");
+    else if (kind === "weapon") pushUnique(weapons, cp, "Character export");
     else pushUnique(tools, cp, "Character export");
   }
 
@@ -3140,7 +3956,15 @@ function _characterProficienciesUncached(profile, session = null) {
 
   if (typeof resolveProficiencyEffects === "function") {
     const pe = resolveProficiencyEffects(profile, session);
-    for (const ap of pe.armors) pushUnique(armor, ap.target, ap.source || "Feature");
+    const _hasArmorTier = tier => armor.some(a => {
+      const low = String(a.name || "").toLowerCase();
+      return low.includes("all") || low.includes(String(tier || "").toLowerCase());
+    });
+    for (const ap of pe.armors.filter(a => !Array.isArray(a.upgradeIfAlreadyHave))) pushUnique(armor, ap.target, ap.source || "Feature");
+    for (const ap of pe.armors.filter(a => Array.isArray(a.upgradeIfAlreadyHave))) {
+      const hasAll = ap.upgradeIfAlreadyHave.length > 0 && ap.upgradeIfAlreadyHave.every(_hasArmorTier);
+      pushUnique(armor, (hasAll && ap.upgradeTarget) ? ap.upgradeTarget : ap.target, ap.source || "Feature");
+    }
     for (const wp of pe.weapons) pushUnique(weapons, wp.target, wp.source || "Feature");
     for (const tp of pe.tools) {
       if (tp.upgradeToExpertise) {
@@ -3151,7 +3975,7 @@ function _characterProficienciesUncached(profile, session = null) {
           if (tp.source && !(existing.source || "").includes(tp.source)) {
             existing.source = existing.source ? (existing.source + ", " + tp.source) : tp.source;
           }
-        } else {
+        } else if (!tp.existingOnly) {
           pushUnique(tools, tp.target, tp.source || "Feature");
         }
       } else {
@@ -3164,10 +3988,505 @@ function _characterProficienciesUncached(profile, session = null) {
   return {armor, weapons, tools, languages};
 }
 
+function resolveSpeciesHeritageRecord(profile) {
+  const sp = speciesRecord(profile?.species);
+  if (!sp || !sp.halfHumanTableEntries || typeof sp.halfHumanTableEntries !== "object") return null;
+  const entries = sp.halfHumanTableEntries;
+  const keys = Object.keys(entries);
+  if (!keys.length) return null;
+  const rawParent = String(profile?.speciesHalfHumanParent || profile?.choices?.halfHumanParent || "").trim();
+  if (!rawParent) return null;
+  const norm = v => String(v || "").trim().toLowerCase();
+  const compact = v => norm(v).replace(/[^a-z0-9]/g, "");
+  const matchedKey = keys.find(k => norm(k) === norm(rawParent)) || rawParent;
+  let parentSpecies = speciesRecord(matchedKey);
+  if (!parentSpecies && typeof SW5E_SPECIES !== "undefined") {
+    const c = compact(matchedKey);
+    parentSpecies = SW5E_SPECIES.find(s => compact(s.name) === c)
+      || SW5E_SPECIES.find(s => compact(s.name).startsWith(c))
+      || null;
+  }
+  return {
+    parentKey: matchedKey,
+    parentSpecies,
+    inheritedTraitLabel: String(entries[matchedKey] || "").trim()
+  };
+}
+
+function hasHalfHumanHeritageSpec(sp) {
+  return Boolean(
+    sp &&
+    sp.halfHumanTableEntries &&
+    typeof sp.halfHumanTableEntries === "object" &&
+    Object.keys(sp.halfHumanTableEntries).length > 0
+  );
+}
+
+function _parseSpeciesAsiToken(token) {
+  const low = String(token || "").trim().toLowerCase();
+  if (low === "any one" || low === "any 1") return { flexible: true, count: 1 };
+  if (low === "any two" || low === "any 2") return { flexible: true, count: 2 };
+  if (low === "any three" || low === "any 3") return { flexible: true, count: 3 };
+  if (low === "any four" || low === "any 4") return { flexible: true, count: 4 };
+  return { flexible: false, count: 1 };
+}
+
+function _resolveHalfHumanParentSpecies(parentKey) {
+  const raw = String(parentKey || "").trim();
+  if (!raw) return null;
+  const direct = typeof speciesRecord === "function" ? speciesRecord(raw) : null;
+  if (direct) return direct;
+  if (typeof SW5E_SPECIES === "undefined" || !Array.isArray(SW5E_SPECIES)) return null;
+  const compact = v => String(v || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+  const c = compact(raw);
+  const exact = SW5E_SPECIES.find(s => compact(s.name) === c);
+  if (exact) return exact;
+  const prefix = SW5E_SPECIES.find(s => compact(s.name).startsWith(c));
+  if (prefix) return prefix;
+  let best = null;
+  let bestDist = Infinity;
+  for (const s of SW5E_SPECIES) {
+    const cand = compact(s.name);
+    if (Math.abs(cand.length - c.length) > 1) continue;
+    let diff = 0;
+    const minLen = Math.min(cand.length, c.length);
+    for (let i = 0; i < minLen; i++) {
+      if (cand[i] !== c[i]) diff++;
+    }
+    diff += Math.abs(cand.length - c.length);
+    if (diff <= 2 && diff < bestDist) {
+      bestDist = diff;
+      best = s;
+    }
+  }
+  return best;
+}
+
+function resolveHalfHumanHeritageSpec(sp, parentKey) {
+  if (!hasHalfHumanHeritageSpec(sp)) return null;
+  const entries = sp.halfHumanTableEntries;
+  const keys = Object.keys(entries);
+  const norm = v => String(v || "").trim().toLowerCase();
+  const matchedKey = keys.find(k => norm(k) === norm(parentKey)) || "";
+  if (!matchedKey) {
+    return {
+      parentKey: "",
+      parentSpecies: null,
+      inheritedTraitLabel: "",
+      sizeOptions: [sp.size || "Medium"],
+      speed: Number(sp.speed) || 30,
+      languages: [sp.language || "Galactic Basic"].filter(Boolean),
+      abilitiesIncreased: []
+    };
+  }
+  const parentSpecies = _resolveHalfHumanParentSpecies(matchedKey);
+  const inheritedTraitLabel = String(entries[matchedKey] || "").trim();
+  const baseSize = sp.size || "Medium";
+  const parentSize = parentSpecies?.size || "";
+  const sizeOptions = parentSize && norm(parentSize) !== norm(baseSize)
+    ? [baseSize, parentSize]
+    : [baseSize];
+  const langs = [];
+  const pushLang = l => {
+    const clean = String(l || "").trim();
+    if (clean && !langs.some(x => norm(x) === norm(clean))) langs.push(clean);
+  };
+  pushLang(sp.language || "Galactic Basic");
+  if (parentSpecies?.language) pushLang(parentSpecies.language);
+
+  const baseParentAsi = Array.isArray(parentSpecies?.abilitiesIncreased) && parentSpecies.abilitiesIncreased.some(opt => Array.isArray(opt) && opt.length > 0)
+    ? parentSpecies.abilitiesIncreased
+    : [[{ abilities: ["Any one"], amount: 2 }, { abilities: ["Any one"], amount: 1 }]];
+
+  const inheritedAsi = [];
+  const seenSig = new Set();
+  const pushAsiOpt = opt => {
+    if (!Array.isArray(opt) || !opt.length) return;
+    const sig = opt.map(it => (Array.isArray(it?.abilities) ? it.abilities.join("|") : "") + ":" + (Number(it?.amount) || 1)).join(";");
+    if (!seenSig.has(sig)) {
+      seenSig.add(sig);
+      inheritedAsi.push(opt);
+    }
+  };
+  for (const opt of baseParentAsi) {
+    if (Array.isArray(opt) && opt.length) pushAsiOpt(opt);
+  }
+  for (const opt of baseParentAsi) {
+    if (!Array.isArray(opt) || !opt.length) continue;
+    for (let i = 0; i < opt.length; i++) {
+      const item = opt[i];
+      const rawAbs = Array.isArray(item?.abilities) ? item.abilities : [];
+      if (rawAbs.length === 1 && _parseSpeciesAsiToken(rawAbs[0]).flexible) continue;
+      const swapped = opt.map((it, idx) => idx === i
+        ? { abilities: ["Any one"], amount: Number(it?.amount) || 1 }
+        : { abilities: Array.isArray(it?.abilities) ? [...it.abilities] : [], amount: Number(it?.amount) || 1 });
+      pushAsiOpt(swapped);
+    }
+  }
+  return {
+    parentKey: matchedKey,
+    parentSpecies,
+    inheritedTraitLabel,
+    sizeOptions,
+    speed: Number(parentSpecies?.speed) || Number(sp.speed) || 30,
+    languages: langs,
+    abilitiesIncreased: inheritedAsi
+  };
+}
+
+function expandSpeciesAsiOptionsSpec(sp, halfHumanParent = "") {
+  if (!sp) return [];
+  let rawOptions = Array.isArray(sp.abilitiesIncreased) ? sp.abilitiesIncreased : [];
+  const hasNonEmpty = rawOptions.some(opt => Array.isArray(opt) && opt.length > 0);
+  if (!hasNonEmpty && hasHalfHumanHeritageSpec(sp)) {
+    const hh = resolveHalfHumanHeritageSpec(sp, halfHumanParent);
+    rawOptions = hh?.abilitiesIncreased || [];
+  }
+  const allAbs = Array.isArray(abilities) ? [...abilities] : ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"];
+  const norm = v => String(v || "").trim().toLowerCase();
+  return rawOptions
+    .filter(opt => Array.isArray(opt) && opt.length > 0)
+    .map((opt, optIdx) => {
+      const slots = [];
+      let slotCounter = 0;
+      const summaryParts = [];
+      for (const item of opt) {
+        const amount = Number(item?.amount) || 1;
+        const rawAbs = Array.isArray(item?.abilities) ? item.abilities : [];
+        if (rawAbs.length === 1) {
+          const parsed = _parseSpeciesAsiToken(rawAbs[0]);
+          if (parsed.flexible) {
+            summaryParts.push("+" + amount + " to " + rawAbs[0].toLowerCase());
+            for (let k = 0; k < parsed.count; k++) {
+              slots.push({
+                id: optIdx + ":" + (slotCounter++),
+                amount,
+                fixed: false,
+                options: [...allAbs],
+                label: "+" + amount + " ability choice" + (parsed.count > 1 ? " (" + (k + 1) + " of " + parsed.count + ")" : "")
+              });
+            }
+          } else {
+            const canonical = allAbs.find(a => norm(a) === norm(rawAbs[0])) || rawAbs[0];
+            summaryParts.push(canonical + " +" + amount);
+            slots.push({
+              id: optIdx + ":" + (slotCounter++),
+              amount,
+              fixed: true,
+              ability: canonical,
+              options: [canonical],
+              label: canonical + " +" + amount
+            });
+          }
+        } else if (rawAbs.length > 1) {
+          const choices = rawAbs.map(a => allAbs.find(x => norm(x) === norm(a)) || a);
+          summaryParts.push("+" + amount + " to " + choices.join(" or "));
+          slots.push({
+            id: optIdx + ":" + (slotCounter++),
+            amount,
+            fixed: false,
+            options: choices,
+            label: "+" + amount + " (" + choices.join(" or ") + ")"
+          });
+        }
+      }
+      return {
+        index: optIdx,
+        label: summaryParts.join(", "),
+        slots
+      };
+    });
+}
+
+function formatSpeciesAsiSpecSummary(sp, halfHumanParent = "") {
+  if (!sp) return "";
+  if (hasHalfHumanHeritageSpec(sp) && !halfHumanParent) return "Based on non-human heritage";
+  const opts = expandSpeciesAsiOptionsSpec(sp, halfHumanParent);
+  if (!opts.length) return "None";
+  return opts.map(o => o.label).join(" or ");
+}
+
+function inferFixedSpeciesAsi(sp, halfHumanParent = "") {
+  if (!sp) return null;
+  const opts = expandSpeciesAsiOptionsSpec(sp, halfHumanParent);
+  if (opts.length !== 1) return null;
+  if (!opts[0].slots.length || opts[0].slots.some(s => !s.fixed)) return null;
+  const out = {};
+  for (const s of opts[0].slots) {
+    out[s.ability] = (out[s.ability] || 0) + s.amount;
+  }
+  return out;
+}
+
+function resolveSpeciesAsiAllocation(sp, opts = {}) {
+  const allAbs = Array.isArray(abilities) ? [...abilities] : ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"];
+  const bonuses = Object.fromEntries(allAbs.map(a => [a, 0]));
+  if (!sp) return { bonuses, complete: false, remaining: 0, option: null, options: [] };
+  const halfHumanParent = String(opts.halfHumanParent || "").trim();
+  if (hasHalfHumanHeritageSpec(sp) && !halfHumanParent) {
+    return { bonuses, complete: false, remaining: 1, option: null, options: [] };
+  }
+  const expanded = expandSpeciesAsiOptionsSpec(sp, halfHumanParent);
+  if (!expanded.length) return { bonuses, complete: true, remaining: 0, option: null, options: [] };
+  const idx = Math.max(0, Math.min(expanded.length - 1, Number(opts.optionIndex) || 0));
+  const option = expanded[idx];
+  const picks = opts.picks && typeof opts.picks === "object" ? opts.picks : {};
+  const chosenAbilities = new Set();
+  let remaining = 0;
+  for (const slot of option.slots) {
+    if (slot.fixed) {
+      bonuses[slot.ability] = (bonuses[slot.ability] || 0) + slot.amount;
+      chosenAbilities.add(slot.ability);
+    }
+  }
+  for (const slot of option.slots) {
+    if (slot.fixed) continue;
+    const picked = picks[slot.id] || "";
+    const valid = picked && slot.options.includes(picked) && !chosenAbilities.has(picked);
+    if (valid) {
+      bonuses[picked] = (bonuses[picked] || 0) + slot.amount;
+      chosenAbilities.add(picked);
+    } else {
+      remaining++;
+    }
+  }
+  return { bonuses, complete: remaining === 0, remaining, option, options: expanded };
+}
+
+function _normalizeAsiMap(raw) {
+  const allAbs = Array.isArray(abilities) ? abilities : ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"];
+  const out = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const ab of allAbs) {
+    const n = Number(raw[ab]);
+    if (Number.isFinite(n) && n > 0) out[ab] = Math.round(n);
+  }
+  return out;
+}
+
+function applySpeciesRespec(profile, session, opts = {}) {
+  if (!profile || !session || profile.isStatblock) {
+    return { ok: false, reason: "Species respec is only available for player characters." };
+  }
+  const sp = typeof speciesRecord === "function" ? speciesRecord(opts.speciesName) : null;
+  if (!sp) return { ok: false, reason: "Unknown species." };
+
+  const prevSpecies = profile.species || "";
+  const isHeritage = hasHalfHumanHeritageSpec(sp);
+  let heritageKey = "";
+  let inheritedTraitLabel = "";
+  if (isHeritage) {
+    const hh = resolveHalfHumanHeritageSpec(sp, opts.halfHumanParent || "");
+    if (!hh || !hh.parentKey) {
+      return { ok: false, reason: "Select a non-human parent species for " + sp.name + "." };
+    }
+    heritageKey = hh.parentKey;
+    inheritedTraitLabel = hh.inheritedTraitLabel || "";
+    profile.speciesHalfHumanParent = heritageKey;
+    if (profile.choices && typeof profile.choices === "object") delete profile.choices.halfHumanParent;
+    if (opts.halfHumanSize) {
+      const baseSz = sp.size || "Medium";
+      session.sizeOverride = normalizeName(opts.halfHumanSize) !== normalizeName(baseSz) ? opts.halfHumanSize : "";
+    }
+  } else {
+    delete profile.speciesHalfHumanParent;
+    if (profile.choices && typeof profile.choices === "object") delete profile.choices.halfHumanParent;
+    if (session.sizeOverride && normalizeName(session.sizeOverride) === normalizeName(sp.size || "Medium")) {
+      session.sizeOverride = "";
+    }
+  }
+
+  profile.species = sp.name;
+  profile.size = sp.size || "Medium";
+  const baseTraits = Array.isArray(sp.traits) ? sp.traits.map(t => t.name).filter(Boolean) : [];
+  if (inheritedTraitLabel && !baseTraits.some(t => normalizeName(t) === normalizeName(inheritedTraitLabel))) {
+    baseTraits.push(inheritedTraitLabel);
+  }
+  profile.speciesTraits = baseTraits;
+
+  // Species ASI reallocation (reversible delta against baseScores & tracked profile.speciesAsi)
+  let appliedAsi = null;
+  if (opts.reallocateAsi !== false && opts.newAsi && typeof opts.newAsi === "object") {
+    const prevAsi = opts.removePreviousAsi && typeof opts.removePreviousAsi === "object"
+      ? _normalizeAsiMap(opts.removePreviousAsi)
+      : _normalizeAsiMap(profile.speciesAsi);
+    const nextAsi = _normalizeAsiMap(opts.newAsi);
+    const allAbs = Array.isArray(abilities) ? abilities : ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"];
+    if (!profile.baseScores || typeof profile.baseScores !== "object") {
+      profile.baseScores = { ...(profile.scores || {}) };
+    }
+    if (!profile.scores || typeof profile.scores !== "object") {
+      profile.scores = { ...profile.baseScores };
+    }
+    for (const ab of allAbs) {
+      const cur = Number.isFinite(Number(profile.baseScores[ab])) ? Number(profile.baseScores[ab]) : 10;
+      const delta = (nextAsi[ab] || 0) - (prevAsi[ab] || 0);
+      const updated = clamp(cur + delta, 1, 30);
+      profile.baseScores[ab] = updated;
+      profile.scores[ab] = updated;
+    }
+    if (Object.keys(nextAsi).length) profile.speciesAsi = nextAsi;
+    else delete profile.speciesAsi;
+    appliedAsi = nextAsi;
+  } else if (normalizeName(prevSpecies) !== normalizeName(sp.name) && opts.reallocateAsi === false) {
+    // Keep existing scores untouched; clear stale speciesAsi record if species changed without reallocating
+    delete profile.speciesAsi;
+  }
+
+  // Stale speciesChoice cleanup
+  let clearedSpeciesChoice = false;
+  const lvl = Number(profile.level) || 1;
+  const spChoiceEligible = Boolean(sp.choiceSpec && lvl >= (Number(sp.choiceSpec.minLevel) || 1));
+  if (opts.speciesChoice !== undefined) {
+    const want = String(opts.speciesChoice || "").trim();
+    session.speciesChoice = (spChoiceEligible && (!Array.isArray(sp.choiceSpec.options) || sp.choiceSpec.options.includes(want))) ? want : "";
+  } else if (!spChoiceEligible || (session.speciesChoice && Array.isArray(sp.choiceSpec.options) && !sp.choiceSpec.options.includes(session.speciesChoice))) {
+    if (session.speciesChoice) clearedSpeciesChoice = true;
+    session.speciesChoice = "";
+  }
+
+  // Stale speciesTraitChoices cleanup
+  const validTraitSpecs = typeof speciesTraitChoiceSpecs === "function" ? speciesTraitChoiceSpecs(sp, session) : [];
+  const validTraitKeys = new Set(validTraitSpecs.map(s => s.traitName));
+  const removedTraitChoices = [];
+  if (session.speciesTraitChoices && typeof session.speciesTraitChoices === "object") {
+    for (const k of Object.keys(session.speciesTraitChoices)) {
+      if (!validTraitKeys.has(k)) {
+        removedTraitChoices.push(k);
+        delete session.speciesTraitChoices[k];
+      }
+    }
+  } else {
+    session.speciesTraitChoices = {};
+  }
+
+  if (typeof pruneStaleEffects === "function") pruneStaleEffects(profile, session);
+  if (typeof hitPointMaximum === "function" && Number.isFinite(Number(session.hp))) {
+    session.hp = Math.min(Number(session.hp), hitPointMaximum(profile, session));
+  }
+  return {
+    ok: true,
+    species: sp.name,
+    halfHumanParent: heritageKey,
+    asiApplied: appliedAsi,
+    clearedSpeciesChoice,
+    removedTraitChoices
+  };
+}
+
+function applyBackgroundRespec(profile, session, opts = {}) {
+  if (!profile || !session || profile.isStatblock) {
+    return { ok: false, reason: "Background respec is only available for player characters." };
+  }
+  const bg = typeof backgroundRecord === "function" ? backgroundRecord(opts.backgroundName) : null;
+  if (!bg) return { ok: false, reason: "Unknown background." };
+
+  const prevBgName = String(profile.background || "").trim();
+  const changedBg = normalizeName(prevBgName) !== normalizeName(bg.name);
+  profile.background = bg.name;
+  profile.backgroundFeature = bg.featureName
+    ? { name: bg.featureName, text: bg.featureText || "" }
+    : null;
+
+  // Re-sync background choiceSpecs & prune stale backgroundChoices
+  const newSpecs = typeof backgroundChoiceSpecs === "function" ? backgroundChoiceSpecs(bg) : [];
+  const validKeys = new Set(newSpecs.map(s => s.slotKey));
+  const removedChoices = [];
+  if (changedBg) {
+    if (session.backgroundChoices && typeof session.backgroundChoices === "object") {
+      removedChoices.push(...Object.keys(session.backgroundChoices));
+    }
+    session.backgroundChoices = {};
+  } else if (session.backgroundChoices && typeof session.backgroundChoices === "object") {
+    for (const k of Object.keys(session.backgroundChoices)) {
+      if (!validKeys.has(k)) {
+        removedChoices.push(k);
+        delete session.backgroundChoices[k];
+      }
+    }
+  } else {
+    session.backgroundChoices = {};
+  }
+  if (opts.backgroundChoices && typeof opts.backgroundChoices === "object") {
+    for (const spec of newSpecs) {
+      const picks = opts.backgroundChoices[spec.slotKey];
+      if (Array.isArray(picks) && picks.length) {
+        session.backgroundChoices[spec.slotKey] = [...new Set(picks.filter(Boolean))].slice(0, spec.count || 1);
+      }
+    }
+  }
+
+  // Background feat sync (remove previous background-sourced feat when replacing, optionally add chosen feat)
+  if (!Array.isArray(session.feats)) session.feats = [];
+  const removedFeats = [];
+  const shouldReplace = opts.replaceBackgroundFeat !== false && (changedBg || Boolean(opts.newBackgroundFeat));
+  if (shouldReplace) {
+    const isPrevBgFeat = f => {
+      const src = String(f?.source || "");
+      return (prevBgName && normalizeName(src) === normalizeName(prevBgName)) || /background/i.test(src);
+    };
+    const kept = [];
+    for (const f of session.feats) {
+      if (isPrevBgFeat(f)) removedFeats.push(f.name);
+      else kept.push(f);
+    }
+    session.feats = kept;
+  }
+
+  let addedFeat = "";
+  const wantFeat = String(opts.newBackgroundFeat || "").trim();
+  if (wantFeat) {
+    const fRule = typeof featRule === "function" ? featRule(wantFeat) : null;
+    if (fRule) {
+      const alreadyOwned = !fRule.repeatable && session.feats.some(f => normalizeName(f.name) === normalizeName(fRule.name));
+      if (!alreadyOwned) {
+        const instId = typeof newID === "function" ? ("feat-" + newID()) : ("feat-" + Date.now());
+        session.feats.push({
+          instanceId: instId,
+          name: fRule.name,
+          source: bg.name,
+          rules: fRule.description || "",
+          abilityChoice: (Array.isArray(fRule.attributes) && fRule.attributes.length === 1) ? fRule.attributes[0] : "",
+          choice: ""
+        });
+        addedFeat = fRule.name;
+      }
+    }
+  }
+
+  if (typeof pruneStaleEffects === "function") pruneStaleEffects(profile, session);
+  if (typeof hitPointMaximum === "function" && Number.isFinite(Number(session.hp))) {
+    session.hp = Math.min(Number(session.hp), hitPointMaximum(profile, session));
+  }
+  return {
+    ok: true,
+    background: bg.name,
+    featureName: bg.featureName || "",
+    choiceSpecs: newSpecs,
+    removedChoices,
+    removedFeats,
+    addedFeat
+  };
+}
+
 function characterLanguages(profile, session = null) {
   const sp = speciesRecord(profile?.species);
+  const heritage = resolveSpeciesHeritageRecord(profile);
   const parts = [];
-  if (sp?.languagesText) parts.push(sp.languagesText);
+  if (heritage?.parentSpecies) {
+    const pushLang = raw => {
+      for (const piece of String(raw || "").split(/,|\band\b/i)) {
+        const clean = piece.trim();
+        if (clean && !/choice|additional|extra|one other|associated with/i.test(clean) && !parts.some(p => p.toLowerCase() === clean.toLowerCase())) {
+          parts.push(clean);
+        }
+      }
+    };
+    pushLang(sp?.language || "Galactic Basic");
+    pushLang(heritage.parentSpecies.language);
+  } else if (sp?.languagesText) {
+    parts.push(sp.languagesText);
+  }
   for (const [k, picks] of Object.entries(session?.backgroundChoices || {})) {
     if (!k.startsWith("lang:")) continue;
     for (const l of (Array.isArray(picks) ? picks : [])) {
@@ -3177,7 +4496,7 @@ function characterLanguages(profile, session = null) {
   for (const l of (Array.isArray(session?.speciesTraitChoices?.Languages) ? session.speciesTraitChoices.Languages : [])) {
     if (l && !parts.some(p => p.toLowerCase().includes(l.toLowerCase()))) parts.push(l);
   }
-  const baseLower = (sp?.languagesText || "").toLowerCase();
+  const baseLower = parts.join(", ").toLowerCase();
   for (const lang of (profile?.customLanguages || [])) {
     if (lang && !baseLower.includes(lang.toLowerCase())) parts.push(lang);
   }
@@ -3225,8 +4544,11 @@ function carryingStats(profile, session) {
   const capacity = Math.floor(scores.Strength * 15 * totalMult);
   const maxLoad = capacity * 2;
   const mode = session?.encumbranceMode === "standard" ? "standard" : "variant";
-  const carried = (session?.equipped || []).reduce((sum, item) => {
-    if (item.stored) return sum;
+  const lightExemptRules = (defCarry?.weightMultipliers || []).filter(wm => wm.target === "lightItems" && Number.isFinite(wm.maxItemWeight) && wm.maxItemWeight > 0 && Number.isFinite(wm.maxCount) && wm.maxCount > 0);
+  const carriedRows = [];
+  let carriedRaw = 0;
+  for (const item of session?.equipped || []) {
+    if (item.stored) continue;
     const rule = itemRule(item.name, item);
     let weight = Number(rule?.weight) || 0;
     let selfItemMultApplied = false;
@@ -3244,6 +4566,7 @@ function carryingStats(profile, session) {
     }
     if (defCarry) {
       for (const wm of defCarry.weightMultipliers) {
+        if (wm.target === "lightItems") continue;
         if (wm.target === "selfItem" && selfItemMultApplied) continue;
         const match = wm.target === "all"
           || (wm.target === "selfItem" && normalizeName(wm.itemName) === normalizeName(item.name))
@@ -3252,9 +4575,46 @@ function carryingStats(profile, session) {
         if (match) weight *= wm.multiplier;
       }
     }
-    return sum + weight * (item.quantity || 1);
-  }, 0);
+    const qty = Math.max(1, Number(item.quantity) || 1);
+    carriedRaw += weight * qty;
+    carriedRows.push({ item, unitWeight: weight, qty });
+  }
+  let exemptWeight = 0;
+  let exemptCount = 0;
+  const exemptSources = [];
+  if (lightExemptRules.length && carriedRows.length) {
+    const remainingUnits = carriedRows.map(r => ({ ...r, remaining: r.qty }));
+    for (const wm of lightExemptRules) {
+      const eligible = remainingUnits
+        .filter(u => {
+          if (u.remaining <= 0 || !(u.unitWeight > 0 && u.unitWeight <= wm.maxItemWeight)) return false;
+          if (wm.itemId && u.item.id && wm.itemId === u.item.id) return false;
+          if (!wm.itemId && wm.itemName && normalizeName(wm.itemName) === normalizeName(u.item.name)) return false;
+          return true;
+        })
+        .sort((a, b) => b.unitWeight - a.unitWeight);
+      let slotsLeft = Math.floor(wm.maxCount);
+      let ruleSaved = 0;
+      let ruleCount = 0;
+      for (const u of eligible) {
+        if (slotsLeft <= 0) break;
+        const take = Math.min(u.remaining, slotsLeft);
+        if (take <= 0) continue;
+        u.remaining -= take;
+        slotsLeft -= take;
+        ruleSaved += u.unitWeight * (1 - wm.multiplier) * take;
+        ruleCount += take;
+      }
+      if (ruleCount > 0) {
+        exemptWeight += ruleSaved;
+        exemptCount += ruleCount;
+        exemptSources.push({ label: wm.source || "Item", count: ruleCount, saved: Math.round(ruleSaved * 10) / 10, sourceObj: wm.sourceObj || null });
+      }
+    }
+  }
+  const carried = Math.max(0, carriedRaw - exemptWeight);
   const rounded = Math.round(carried * 10) / 10;
+  const roundedExempt = Math.round(exemptWeight * 10) / 10;
   const overloaded = rounded > maxLoad;
   const overCapacity = !overloaded && rounded > capacity;
   const heavilyEncumbered = mode === "variant" && !overloaded && !overCapacity && rounded > heavilyEncumberedAt;
@@ -3264,6 +4624,9 @@ function carryingStats(profile, session) {
   return {
     mode,
     carried: rounded,
+    exemptWeight: roundedExempt,
+    exemptCount,
+    exemptSources,
     encumberedAt,
     heavilyEncumberedAt,
     capacity,
@@ -3279,7 +4642,8 @@ function carryingStats(profile, session) {
 function isWeaponProficient(profile, session, rule) {
   if (!rule) return false;
   const {weaponProficiencies, weaponChecks} = characterTraits(profile, session);
-  if (weaponProficiencies.has(rule.classification) || weaponProficiencies.has(normalizeName(rule.name))) return true;
+  const cls = rule.proficiencyClassification || rule.classification;
+  if (weaponProficiencies.has(cls) || weaponProficiencies.has(normalizeName(rule.name))) return true;
   return weaponChecks.some(fn => fn(rule));
 }
 
@@ -3287,174 +4651,231 @@ function monkMartialArtsActive(profile, session, traits = null) {
   const t = traits || characterTraits(profile, session);
   if (!t.isMonk) return false;
   const eqArm = session ? equippedRule(session, "armor") : null;
-  const eqSh = session ? equippedRule(session, "shield") : null;
+  const eqSh = session ? equippedUnanchoredShield(session) : null;
   if (eqSh) return false;
-  if (eqArm && !(t.monkArmorAllowed && (eqArm.armor === "Light" || eqArm.armor === "Medium"))) return false;
+  if (eqArm && !(t.monkArmorAllowed && (t.monkArmorAllowedTiers?.size ? t.monkArmorAllowedTiers.has(eqArm.armor) : (eqArm.armor === "Light" || eqArm.armor === "Medium")))) return false;
   return true;
 }
 
-function weaponStats(profile, item, raging, session = null) {
-  if (item === "unarmed") {
-    const scores = effectiveScores(profile, session);
-    const traits = characterTraits(profile, session);
-    const maActive = monkMartialArtsActive(profile, session, traits);
-    const c = session ? conditionState(session, profile) : null;
-    const modOf = ab => c ? effectiveModifier(profile, session, ab, c) : modifier(scores[ab]);
-    const sp = speciesRecord(profile?.species);
-    const spUnarmed = sp?.unarmed || null;
-    const unarmedFinesse = Boolean(maActive || traits.classOptUnarmedFinesse || spUnarmed?.finesse);
-    const useDex = unarmedFinesse && modOf("Dexterity") > modOf("Strength") && !raging;
-    let ability = useDex ? "Dexterity" : "Strength";
-    if (traits.monkUsesForceMod) { const bestF = modOf("Wisdom") >= modOf("Charisma") ? "Wisdom" : "Charisma"; if (modOf(bestF) > modOf(ability)) ability = bestF; }
-    const uDefTraits = (session && typeof resolveDefenseEffects === "function") ? resolveDefenseEffects(profile, session).combatTraits : [];
-    const uHasPuny = uDefTraits.some(ct => ct.kind === "puny");
-    const uHasFragile = uDefTraits.some(ct => ct.kind === "fragile");
-    let abMod = modOf(ability);
-    let rawAbMod = modifier(scores[ability]);
-    const uPunyCapped = Boolean(uHasPuny && ability === "Strength" && rawAbMod > 3);
-    const uFragileCapped = Boolean(!uPunyCapped && uHasFragile && ability === "Strength" && rawAbMod > 3);
-    if (uPunyCapped || uFragileCapped) {
-      rawAbMod = 3;
-      if (abMod > 3) abMod = 3;
-    }
-    const uCombatEff = (session && typeof resolveCombatEffects === "function") ? resolveCombatEffects(profile, session) : null;
-    const uReachRule = (uCombatEff?.weaponRules || []).find(wr => wr.kind === "reach" && wr.params?.bonusFeet);
-    const tweak = profile.unarmedTweak || {};
-    const stepDie = (base, steps) => {
-      const ladder = [0, 4, 6, 8];
-      let idx = ladder.indexOf(base);
-      if (idx < 0) return base;
-      return ladder[Math.min(ladder.length - 1, idx + steps)];
-    };
-    const uCEffPre = typeof resolveCombatEffects === "function" ? resolveCombatEffects(profile, session) : null;
-    let gauntDice = 0, gauntDie = 0;
-    for (const wr of (uCEffPre?.weaponRules || [])) {
-      if (wr.kind === "unarmedDie" && wr.params?.die) {
-        const gm = String(wr.params.die).match(/(\d+)d(\d+)/i);
-        if (gm) {
-          const gd = Number(gm[1]), gs = Number(gm[2]);
-          if (gd * gs > gauntDice * gauntDie) { gauntDice = gd; gauntDie = gs; }
-        }
-      }
-    }
-    const otherBaseDie = Math.max(tweak.dieSize || 0, maActive ? (traits.martialArtsDie || 0) : 0, spUnarmed?.die || 0);
-    const useGauntlet = gauntDie > 0 && (gauntDice * gauntDie) >= otherBaseDie;
-    const baseDie = Math.max(otherBaseDie, gauntDie);
-    const effModsU = session ? activeEffectModifiers(profile, session) : {};
-    const totalUnarmedSteps = (traits.unarmedDieStep || 0) + (effModsU.unarmedDieStep || 0);
-    const sonicFists = (session?.effects || []).some(e => normalizeName(e.name) === "sonic fists");
-    const die = Math.max(sonicFists ? 10 : 0, totalUnarmedSteps ? Math.max(baseDie, stepDie(baseDie, totalUnarmedSteps)) : baseDie);
-    const dice = die ? (useGauntlet && !sonicFists && die === gauntDie ? gauntDice : 1) : 0;
-    const uAbShort = (ability || "Strength").slice(0, 3).toUpperCase();
-    // Guard against SW5e 0.7.6 website builder workaround where players manually added +(DEX - STR)
-    // to unarmed tweaks because the builder lacked native finesse unarmed support.
-    const finesseDelta = useDex ? (modOf("Dexterity") - modOf("Strength")) : 0;
-    const isFinesseWorkaround = Boolean(useDex && finesseDelta > 0 && tweak.toHitBonus === finesseDelta);
-    const effTweakHit = isFinesseWorkaround ? 0 : (tweak.toHitBonus || 0);
-    const effTweakDmg = (isFinesseWorkaround && (tweak.damageBonus === finesseDelta || tweak.damageBonus === modOf("Dexterity"))) ? 0 : (tweak.damageBonus || 0);
-    const uAtkBreak = tweak.toHitOverride != null
-      ? [{ label: "Override", value: tweak.toHitOverride }]
-      : [
-          { label: uAbShort, value: abMod },
-          { label: "Prof", value: profile.proficiency },
-          ...(effTweakHit ? [{ label: "Unarmed Bonus", value: effTweakHit }] : []),
-          ...(effModsU.unarmedBonus ? [{ label: "Unarmed Feature", value: effModsU.unarmedBonus }] : [])
-        ];
-    const uRage = (raging && ability === "Strength") ? (session?.rage?.source === "Splashclass" ? 2 : effectiveRageStats(profile, session).rageDamage) : 0;
-    const uDmgBreak = [
-      ...(rawAbMod ? [{ label: uAbShort, value: rawAbMod }] : []),
-      ...(uRage ? [{ label: "Rage", value: uRage }] : []),
-      ...(effTweakDmg ? [{ label: "Unarmed Bonus", value: effTweakDmg }] : []),
-      ...(effModsU.unarmedBonus ? [{ label: "Unarmed Feature", value: effModsU.unarmedBonus }] : []),
-      ...(effModsU.attackDamageBonus ? [{ label: "Active Effects", value: effModsU.attackDamageBonus }] : [])
-    ];
-    let toHit = tweak.toHitOverride ?? (abMod + profile.proficiency + effTweakHit + (effModsU.unarmedBonus || 0));
-    const dmgBonus = rawAbMod + uRage + effTweakDmg + (effModsU.unarmedBonus || 0) + (effModsU.attackDamageBonus || 0);
-    const uCEff = typeof resolveCombatEffects === "function" ? resolveCombatEffects(profile, session) : null;
-    const hasEnhancedUnarmed = Boolean(uCEff?.weaponRules?.some(wr => wr.kind === "enhancedStrikes"));
-    return {
-      name: "Unarmed strike",
-      toHit,
-      dice, die,
-      flat: dice ? 0 : Math.max(1, 1 + dmgBonus),
-      bonus: dice ? dmgBonus : 1 + dmgBonus,
-      attackBreakdown: uAtkBreak,
-      damageBreakdown: uDmgBreak,
-      override: tweak.damageOverride || null,
-      type: sonicFists ? "sonic" : "kinetic",
-      melee: true, ranged: false, finesse: unarmedFinesse, versatile: null, twoHanded: false,
-      light: false, thrown: false, reach: false, reload: "", proficient: true,
-      disadvantage: false, ability, notes: [
-        ...(hasEnhancedUnarmed ? ["Enhanced Strikes (counts as enhanced)"] : []),
-        ...(traits.classOptUnarmedCrit ? ["Crit " + Math.max(16, 20 - traits.classOptUnarmedCrit) + "–20 (" + ((uCEff?.critMods || []).filter(cm => cm.scope === "unarmed" && cm.sourceName).map(cm => cm.sourceName).join(", ") || "Unarmed Critical") + ")"] : []),
-        ...(uPunyCapped ? ["Puny (Strength bonus capped at +3)"] : []),
-        ...(uFragileCapped ? ["Fragile (Strength bonus capped at +3)"] : []),
-        ...(uReachRule ? [uReachRule.sourceName + ": +" + uReachRule.params.bonusFeet + " ft reach" + (uReachRule.params.onYourTurnOnly ? " on your turn" : "")] : []),
-        ...(traits.isBerserker && (profile.level || 1) >= 9 ? ["Brutal Critical (+" + ((profile.level || 1) >= 17 ? 3 : (profile.level || 1) >= 13 ? 2 : 1) + " crit " + ((profile.level || 1) >= 13 ? "dice" : "die") + ")"] : [])
-      ]
-    };
-  }
-  const { rule, modalModes, modalModeName } = activeWeaponRule(item);
-  if (!rule || rule.category !== "Weapon") return null;
-  const isSpecialWeapon = !rule.dice || !rule.die;
-  const props = rule.properties || [];
-  const weaponProperties = weaponPropertyProfile(props);
-  const hasFireMode = mode => weaponProperties.modes.some(entry => entry.params.mode === mode);
-  const hasSaveFireMode = hasFireMode("burst") || hasFireMode("rapid");
-  const isBlaster = /Blaster/i.test(rule.classification || "");
-  const cEffWep = (session && typeof resolveCombatEffects === "function") ? resolveCombatEffects(profile, session) : null;
-  const finesseGrantRule = (cEffWep?.weaponRules || []).find(wr => {
-    if (wr.kind !== "finesseGrant") return false;
-    const excludes = wr.params?.excludeProperties || [];
-    return !excludes.some(ex => props.some(p => normalizeName(p) === normalizeName(ex) || p.toLowerCase().startsWith(String(ex).toLowerCase())));
-  });
-  const finesse = Boolean(weaponProperties.finesse || finesseGrantRule);
-  const versatile = weaponProperties.versatile;
-  const thrown = Boolean(weaponProperties.thrown);
-  const light = weaponProperties.lightWeapon;
-  const interlocking = Boolean(weaponProperties.interlocking);
-  const detached = Boolean(interlocking && item.detached);
-  const doubleProp = detached ? null : weaponProperties.doubleProp;
-  const reach = weaponProperties.reachBonus > 0;
-  const twoHanded = weaponProperties.twoHanded;
-  const hasOversized = Boolean(session && typeof resolveDefenseEffects === "function" &&
-    resolveDefenseEffects(profile, session).combatTraits.some(ct => ct.kind === "oversized"));
-  const oversizedHeavy = Boolean(hasOversized && /(Lightweapon|Vibroweapon)/i.test(rule.classification || "") && !weaponProperties.dexterityMin && !light);
-  const heavy = weaponProperties.heavy || oversizedHeavy;
-  const reload = weaponProperties.reload ? ("Reload " + weaponProperties.reload) : "";
-  const ammoProp = weaponProperties.ammunition
-    ? (weaponProperties.ammunition.ammoType + (weaponProperties.rangeSpec ? " (range " + weaponProperties.rangeSpec.text + ")" : ""))
-    : (weaponProperties.specialRange ? ("special (" + weaponProperties.specialRange + ")") : "");
-  const shield = session ? equippedRule(session, "shield") : null;
-  const hasPhysicalShield = Boolean(shield && !/generator/i.test(shield.name));
-  const hasStrProp = Boolean(weaponProperties.strengthMin);
-  const canGripTwoHands = Boolean((versatile || doubleProp || (hasStrProp && !twoHanded)) && !hasPhysicalShield);
-  const useTwoHands = Boolean(canGripTwoHands && (doubleProp ? (item.twoHanded !== false) : Boolean(item.twoHanded)));
-  const thrownMode = Boolean(thrown && item.thrownMode);
-  const ranged = isBlaster || thrownMode;
-  const melee = !ranged;
+function unarmedWeaponStats(profile, raging, session = null) {
   const scores = effectiveScores(profile, session);
+  const traits = characterTraits(profile, session);
+  const maActive = monkMartialArtsActive(profile, session, traits);
   const c = session ? conditionState(session, profile) : null;
   const modOf = ab => c ? effectiveModifier(profile, session, ab, c) : modifier(scores[ab]);
-  const traits = characterTraits(profile, session);
-  const effMods = session ? activeEffectModifiers(profile, session) : {critRangeBonus: 0, nimanForceMelee: false};
+  const sp = speciesRecord(profile?.species);
+  const spUnarmed = sp?.unarmed || null;
+  const uCEffPre = typeof resolveCombatEffects === "function" ? resolveCombatEffects(profile, session) : null;
+  const effUnarmedFinesse = Boolean((uCEffPre?.weaponRules || []).some(wr => (wr.kind === "unarmedDie" || wr.kind === "naturalWeapon") && wr.params?.finesse));
+  const unarmedFinesse = Boolean(maActive || traits.classOptUnarmedFinesse || spUnarmed?.finesse || effUnarmedFinesse);
+  const uHasFocusedRage = Boolean(uCEffPre?.weaponRules?.some(wr => wr.kind === "focusedRage"));
+  const useDex = unarmedFinesse && modOf("Dexterity") > modOf("Strength") && (!raging || uHasFocusedRage);
+  let ability = useDex ? "Dexterity" : "Strength";
+  let vowSpiritApplied = false;
+  if (traits.monkUsesForceMod) {
+    const bestF = modOf("Wisdom") >= modOf("Charisma") ? "Wisdom" : "Charisma";
+    if (modOf(bestF) > modOf(ability)) {
+      ability = bestF;
+      vowSpiritApplied = true;
+    }
+  }
+  const effUnarmedCaRule = (uCEffPre?.weaponRules || []).find(wr => (wr.kind === "unarmedDie" || wr.kind === "naturalWeapon") && wr.params?.useCaAbility);
+  let unarmedCaApplied = false;
+  if (effUnarmedCaRule) {
+    const caAb = typeof scholarCriticalAnalysisAbility === "function" ? scholarCriticalAnalysisAbility(profile, session) : "Intelligence";
+    if (modOf(caAb) > modOf(ability)) {
+      ability = caAb;
+      unarmedCaApplied = true;
+    }
+  }
+  const uAbSrc = unarmedCaApplied
+    ? { source: effUnarmedCaRule.sourceObj || (effUnarmedCaRule.source && typeof effUnarmedCaRule.source === "object" ? effUnarmedCaRule.source : { kind: "classOption", name: effUnarmedCaRule.source || "Unarmed Strike" }) }
+    : (vowSpiritApplied
+      ? { source: { kind: "classOption", name: "Vow of Spirit" } }
+      : ((maActive && useDex && !traits.classOptUnarmedFinesse && !spUnarmed?.finesse)
+        ? { source: { kind: "classFeature", name: "Martial Arts", className: "Monk" } }
+        : {}));
+  const uDefTraits = (session && typeof resolveDefenseEffects === "function") ? resolveDefenseEffects(profile, session).combatTraits : [];
+  const uHasPuny = uDefTraits.some(ct => ct.kind === "puny");
+  const uHasFragile = uDefTraits.some(ct => ct.kind === "fragile");
+  let abMod = modOf(ability);
+  let rawAbMod = modifier(scores[ability]);
+  const uPunyCapped = Boolean(uHasPuny && ability === "Strength" && rawAbMod > 3);
+  const uFragileCapped = Boolean(!uPunyCapped && uHasFragile && ability === "Strength" && rawAbMod > 3);
+  if (uPunyCapped || uFragileCapped) {
+    rawAbMod = 3;
+    if (abMod > 3) abMod = 3;
+  }
+  const uCEff = uCEffPre;
+  const uCombatEff = session ? uCEff : null;
+  const uReachRule = (uCombatEff?.weaponRules || []).find(wr => wr.kind === "reach" && wr.params?.bonusFeet);
+  const rawUnarmedTweak = profile.unarmedTweak || {};
+  const _uTwStatus = field => {
+    if (!Array.isArray(session?.importTweaks)) return null;
+    const rec = session.importTweaks.find(t => t && t.category === "unarmed" && t.field === field);
+    return rec ? rec.status : null;
+  };
+  const tweak = {
+    dieSize: _uTwStatus("dieSize") === "removed" ? 0 : (rawUnarmedTweak.dieSize || 0),
+    toHitBonus: _uTwStatus("toHitBonus") === "removed" ? 0 : (rawUnarmedTweak.toHitBonus || 0),
+    toHitOverride: _uTwStatus("toHitOverride") === "removed" ? null : (rawUnarmedTweak.toHitOverride ?? null),
+    damageBonus: _uTwStatus("damageBonus") === "removed" ? 0 : (rawUnarmedTweak.damageBonus || 0),
+    damageOverride: _uTwStatus("damageOverride") === "removed" ? null : (rawUnarmedTweak.damageOverride ?? null)
+  };
+  const stepDie = (base, steps) => {
+    const ladder = [0, 4, 6, 8];
+    const idx = ladder.indexOf(base);
+    if (idx < 0) return base;
+    return ladder[Math.min(ladder.length - 1, idx + steps)];
+  };
+  let gauntDice = 0, gauntDie = 0;
+  for (const wr of (uCEff?.weaponRules || [])) {
+    if ((wr.kind === "unarmedDie" || wr.kind === "naturalWeapon") && wr.params?.die) {
+      const gm = String(wr.params.die).match(/(\d+)d(\d+)/i);
+      if (gm) {
+        const gd = Number(gm[1]), gs = Number(gm[2]);
+        if (gd * gs > gauntDice * gauntDie) { gauntDice = gd; gauntDie = gs; }
+      }
+    }
+  }
+  const otherBaseDie = Math.max(tweak.dieSize || 0, maActive ? (traits.martialArtsDie || 0) : 0, spUnarmed?.die || 0);
+  const useGauntlet = gauntDie > 0 && (gauntDice * gauntDie) >= otherBaseDie;
+  const baseDie = Math.max(otherBaseDie, gauntDie);
+  const effModsU = session ? activeEffectModifiers(profile, session) : {};
+  const totalUnarmedSteps = (traits.unarmedDieStep || 0) + (effModsU.unarmedDieStep || 0);
+  const sonicFists = (session?.effects || []).some(e => normalizeName(e.name) === "sonic fists");
+  const die = Math.max(sonicFists ? 10 : 0, totalUnarmedSteps ? Math.max(baseDie, stepDie(baseDie, totalUnarmedSteps)) : baseDie);
+  const dice = die ? (useGauntlet && !sonicFists && die === gauntDie ? gauntDice : 1) : 0;
+  const uAbShort = (ability || "Strength").slice(0, 3).toUpperCase();
+  // Guard against SW5e 0.7.6 website builder workaround where players manually added +(DEX - STR)
+  // to unarmed tweaks because the builder lacked native finesse unarmed support.
+  const finesseDelta = useDex ? (modOf("Dexterity") - modOf("Strength")) : 0;
+  const isFinesseWorkaround = Boolean(useDex && finesseDelta > 0 && tweak.toHitBonus === finesseDelta);
+  const effTweakHit = isFinesseWorkaround ? 0 : (tweak.toHitBonus || 0);
+  const effTweakDmg = (isFinesseWorkaround && (tweak.damageBonus === finesseDelta || tweak.damageBonus === modOf("Dexterity"))) ? 0 : (tweak.damageBonus || 0);
+  const uAtkBreak = tweak.toHitOverride != null
+    ? [{ label: "Override", value: tweak.toHitOverride }]
+    : [
+        { label: uAbShort, value: abMod, ...uAbSrc },
+        { label: "Prof", value: profile.proficiency },
+        ...(effTweakHit ? [{ label: "Unarmed Bonus", value: effTweakHit }] : []),
+        ...(effModsU.unarmedBonus ? [{ label: "Unarmed Feature", value: effModsU.unarmedBonus }] : [])
+      ];
+  const uRage = (raging && (ability === "Strength" || (ability === "Dexterity" && uHasFocusedRage))) ? (session?.rage?.source === "Splashclass" ? 2 : effectiveRageStats(profile, session).rageDamage) : 0;
+  const uDmgBreak = [
+    ...(rawAbMod ? [{ label: uAbShort, value: rawAbMod, ...uAbSrc }] : []),
+    ...(uRage ? [{ label: "Rage", value: uRage }] : []),
+    ...(effTweakDmg ? [{ label: "Unarmed Bonus", value: effTweakDmg }] : []),
+    ...(effModsU.unarmedBonus ? [{ label: "Unarmed Feature", value: effModsU.unarmedBonus }] : []),
+    ...(effModsU.attackDamageBonus ? [{ label: "Active Effects", value: effModsU.attackDamageBonus }] : [])
+  ];
+  const toHit = tweak.toHitOverride ?? (abMod + profile.proficiency + effTweakHit + (effModsU.unarmedBonus || 0));
+  const dmgBonus = rawAbMod + uRage + effTweakDmg + (effModsU.unarmedBonus || 0) + (effModsU.attackDamageBonus || 0);
+  const hasEnhancedUnarmed = Boolean(uCEff?.weaponRules?.some(wr => wr.kind === "enhancedStrikes" || ((wr.kind === "unarmedDie" || wr.kind === "naturalWeapon") && wr.params?.enhanced)));
+  const uOv = typeof getElementOverride === "function" ? getElementOverride(session, "weapon", "unarmed", "Unarmed strike") : null;
+  let uFinalToHit = toHit;
+  let uFinalDmgBonus = dmgBonus;
+  let uFinalAtkBreak = uAtkBreak;
+  let uFinalDmgBreak = uDmgBreak;
+  let uFinalOverride = tweak.damageOverride || null;
+  let uHasManualOverride = Boolean(tweak.toHitOverride != null || effTweakHit !== 0 || effTweakDmg !== 0 || tweak.damageOverride || (tweak.dieSize > 0 && tweak.dieSize > Math.max(maActive ? (traits.martialArtsDie || 0) : 0, spUnarmed?.die || 0, gauntDie)));
+  const uExtraNotes = [];
+  if (uOv) {
+    if (uOv.toHitOverride !== null && uOv.toHitOverride !== undefined && Number.isFinite(Number(uOv.toHitOverride))) {
+      uFinalToHit = Number(uOv.toHitOverride);
+      uFinalAtkBreak = [{ label: "Manual Override", value: uFinalToHit }];
+      uHasManualOverride = true;
+    } else if (Number.isFinite(Number(uOv.toHitBonus)) && Number(uOv.toHitBonus) !== 0) {
+      const thb = Number(uOv.toHitBonus);
+      uFinalToHit += thb;
+      uFinalAtkBreak = [...uAtkBreak, { label: "Manual", value: thb }];
+      uHasManualOverride = true;
+    }
+    if (Number.isFinite(Number(uOv.damageBonus)) && Number(uOv.damageBonus) !== 0) {
+      const db = Number(uOv.damageBonus);
+      uFinalDmgBonus += db;
+      uFinalDmgBreak = [...uDmgBreak, { label: "Manual", value: db }];
+      uHasManualOverride = true;
+    }
+    if (typeof uOv.damageOverride === "string" && uOv.damageOverride.trim()) {
+      uFinalOverride = uOv.damageOverride.trim();
+      uHasManualOverride = true;
+    }
+    if (typeof uOv.note === "string" && uOv.note.trim()) {
+      uExtraNotes.push("Manual override: " + uOv.note.trim());
+      uHasManualOverride = true;
+    }
+  }
+  return {
+    name: "Unarmed strike",
+    toHit: uFinalToHit,
+    dice, die,
+    flat: dice ? 0 : Math.max(1, 1 + uFinalDmgBonus),
+    bonus: dice ? uFinalDmgBonus : 1 + uFinalDmgBonus,
+    hasManualOverride: uHasManualOverride,
+    attackBreakdown: uFinalAtkBreak,
+    damageBreakdown: uFinalDmgBreak,
+    override: uFinalOverride,
+    type: sonicFists ? "sonic" : "kinetic",
+    melee: true, ranged: false, finesse: unarmedFinesse, versatile: null, twoHanded: false,
+    light: false, thrown: false, reach: false, reload: "", proficient: true,
+    disadvantage: false, ability, notes: [
+      ...(hasEnhancedUnarmed ? ["Enhanced Strikes (counts as enhanced)"] : []),
+      ...(traits.classOptUnarmedCrit ? ["Crit " + Math.max(16, 20 - traits.classOptUnarmedCrit) + "–20 (" + ((uCEff?.critMods || []).filter(cm => cm.scope === "unarmed" && cm.sourceName).map(cm => cm.sourceName).join(", ") || "Unarmed Critical") + ")"] : []),
+      ...(uPunyCapped ? ["Puny (Strength bonus capped at +3)"] : []),
+      ...uExtraNotes,
+      ...(uFragileCapped ? ["Fragile (Strength bonus capped at +3)"] : []),
+      ...(uReachRule ? [uReachRule.sourceName + ": +" + uReachRule.params.bonusFeet + " ft reach" + (uReachRule.params.onYourTurnOnly ? " on your turn" : "")] : []),
+      ...((uCEff?.attackDamageMods || [])
+        .filter(am => String(am.scope || "").toLowerCase() === "melee" && am.extraDice && !am.weaponGroup && (!am.ability || normalizeName(am.ability) === normalizeName(ability)))
+        .map(am => (am.label || am.sourceName) + ": +" + am.extraDice)),
+      ...(() => {
+        const qOn = (session?.effects || []).some(e => normalizeName(e.name) === "ranger's quarry");
+        if (traits.rangersQuarry && qOn) return ["+1" + traits.rangersQuarry + " (Ranger’s Quarry, once per turn)"];
+        if (qOn && session && hasSplashclassImprovement(profile, session, "Scout")) return ["+1d4 (Splashclass Ranger’s Quarry, once per turn)"];
+        return [];
+      })(),
+      ...(classLevelOf(profile, "Scout") >= 20 ? ["Foe Slayer (" + signed(modifier(scores.Intelligence)) + " hit or damage, once per turn)"] : []),
+      ...(() => { const _bLvl = classLevelOf(profile, "Berserker"); return _bLvl >= 9 ? ["Brutal Critical (+" + (_bLvl >= 17 ? 3 : _bLvl >= 13 ? 2 : 1) + " crit " + (_bLvl >= 13 ? "dice" : "die") + ")"] : []; })()
+    ]
+  };
+}
+
+function resolveWeaponAbilityAndSmart(profile, session, item, rule, weaponProperties, modeCtx) {
+  const { isBlaster, melee, finesse, twoHanded, scores, modOf, traits, effMods, raging, cEffWep, wDefTraits, noAbilityDamage } = modeCtx;
   const isMighty = Boolean(weaponProperties.mighty);
+  const proficient = isWeaponProficient(profile, session, rule);
+  const isChosenMonkWep = Boolean(traits.extraMonkWeapons?.has(normalizeName(rule.name || item.name || "")));
+  const isThrownVibroMonkWep = Boolean(traits.thrownVibroMonkWeapons && /Vibroweapon/i.test(rule.classification || "") && !/^Exotic/i.test(rule.classification || "") && weaponProperties.thrown);
   const isMonkWeapon = Boolean(
-    monkMartialArtsActive(profile, session, traits) && /Vibroweapon/i.test(rule.classification || "") &&
-    isWeaponProficient(profile, session, rule) &&
-    !weaponProperties.heavy && !twoHanded && !weaponProperties.special && !weaponProperties.dexterityMin
+    monkMartialArtsActive(profile, session, traits) && (
+      isChosenMonkWep ||
+      isThrownVibroMonkWep ||
+      (/Vibroweapon/i.test(rule.classification || "") &&
+      proficient &&
+      !weaponProperties.heavy && !twoHanded && !weaponProperties.special && !weaponProperties.dexterityMin)
+    )
   );
-  const canChooseStrDex = finesse || isMighty || isMonkWeapon;
+  const hasFirestorm = Boolean(isBlaster && proficient && (cEffWep?.weaponRules || []).some(wr => wr.kind === "firestorm"));
+  const canChooseStrDex = finesse || isMighty || isMonkWeapon || hasFirestorm;
   let ability = isBlaster ? "Dexterity" : "Strength";
   let nimanApplied = false;
   if (canChooseStrDex) {
     if (item.useAbility === "Dexterity") ability = "Dexterity";
     else if (item.useAbility === "Strength") ability = "Strength";
-    else ability = (modOf("Dexterity") > modOf("Strength") && !raging) ? "Dexterity" : "Strength";
+    else if (hasFirestorm) ability = modOf("Strength") > modOf("Dexterity") ? "Strength" : "Dexterity";
+    else ability = (modOf("Dexterity") > modOf("Strength") && (!raging || Boolean(cEffWep?.weaponRules?.some(wr => wr.kind === "focusedRage")))) ? "Dexterity" : "Strength";
   }
   let criticalAnalysisApplied = false;
-  const wCombatEffEarly = (session && typeof resolveCombatEffects === "function") ? resolveCombatEffects(profile, session) : null;
-  const hasNimanRule = Boolean(wCombatEffEarly?.weaponRules?.some(wr => wr.kind === "nimanForceMelee"));
+  const nimanWr = cEffWep?.weaponRules?.find(wr => {
+    if (wr.kind !== "nimanForceMelee") return false;
+    const grps = Array.isArray(wr.params?.weaponGroups) ? wr.params.weaponGroups : null;
+    if (!grps || !grps.length) return true;
+    const cls = String(rule.classification || "").toLowerCase();
+    return grps.some(g => cls.includes(String(g).toLowerCase()));
+  }) || null;
+  const hasNimanRule = Boolean(nimanWr);
+  const nimanLabel = nimanWr?.params?.label || "Niman";
   if (melee && (hasNimanRule || effMods.nimanForceMelee || effMods.meleeUsesForceMod || (isMonkWeapon && traits.monkUsesForceMod)) && !item.useAbility) {
     const wisM = modOf("Wisdom");
     const chaM = modOf("Charisma");
@@ -3465,7 +4886,12 @@ function weaponStats(profile, item, raging, session = null) {
     }
   }
   const hasSplashScholarCA = Boolean(session && hasSplashclassImprovement(profile, session, "Scholar"));
-  const hasCA = Boolean((traits.isScholar || hasSplashScholarCA) && (finesse || isBlaster) && (session?.effects || []).some(e => normalizeName(e.name) === "critical analysis"));
+  const hasCAWeaponRule = Boolean(cEffWep?.weaponRules?.some(wr => {
+    if (wr.kind !== "criticalAnalysisWeapon") return false;
+    const excl = Array.isArray(wr.params?.excludeProperties) ? wr.params.excludeProperties : [];
+    return !excl.some(p => Boolean(weaponProperties[normalizeName(p)]));
+  }));
+  const hasCA = Boolean((traits.isScholar || hasSplashScholarCA) && (finesse || isBlaster || hasCAWeaponRule) && (session?.effects || []).some(e => normalizeName(e.name) === "critical analysis"));
   if (hasCA && !item.useAbility) {
     const caAb = traits.isScholar ? scholarCriticalAnalysisAbility(profile, session) : "Intelligence";
     if (modOf(caAb) > modOf(ability)) {
@@ -3473,11 +4899,8 @@ function weaponStats(profile, item, raging, session = null) {
       criticalAnalysisApplied = true;
     }
   }
-  const wDefTraits = (session && typeof resolveDefenseEffects === "function") ? resolveDefenseEffects(profile, session).combatTraits : [];
   const hasPuny = wDefTraits.some(ct => ct.kind === "puny");
   const hasFragile = wDefTraits.some(ct => ct.kind === "fragile");
-  const hasUndersized = wDefTraits.some(ct => ct.kind === "undersized");
-  const hasPintsized = wDefTraits.some(ct => ct.kind === "pintsized");
   let abilityMod = modOf(ability);
   let damageAbilityMod = modifier(scores[ability]);
   const punyCapped = Boolean(hasPuny && ability === "Strength" && damageAbilityMod > 3);
@@ -3486,12 +4909,6 @@ function weaponStats(profile, item, raging, session = null) {
     damageAbilityMod = 3;
     if (abilityMod > 3) abilityMod = 3;
   }
-  const isMartialWep = /^Martial/i.test(rule.classification || "");
-  const undersizedBlocked = Boolean(hasUndersized && isMartialWep && twoHanded && !light);
-  const undersizedVers2H = Boolean(hasUndersized && isMartialWep && versatile);
-  const pintsizedBlocked = Boolean(hasPintsized && (twoHanded || versatile));
-  const pintsized2H = Boolean(hasPintsized && !twoHanded && !versatile && !light);
-  const proficient = isWeaponProficient(profile, session, rule);
   // Smart (DEX/+prof): uses weapon's own Dexterity score & proficiency bonus instead of wielder's
   const smart = weaponProperties.smart;
   let effectiveProf = proficient ? profile.proficiency : 0;
@@ -3500,11 +4917,38 @@ function weaponStats(profile, item, raging, session = null) {
     damageAbilityMod = abilityMod;
     effectiveProf = proficient ? smart.proficiencyBonus : 0;
   }
+  if (noAbilityDamage) damageAbilityMod = 0;
+  const smartSrc = smart ? { source: { kind: "property", propertyKind: "weaponProperty", name: "Smart" } } : {};
+  const nimanSrc = (!smart && nimanApplied && hasNimanRule) ? { source: nimanWr?.source || { kind: "lightsaberForm", name: "Niman Form" } } : {};
+  const monkSrc = (!smart && !hasNimanRule && nimanApplied && isMonkWeapon && traits.monkUsesForceMod)
+    ? { source: { kind: "classOption", name: "Vow of Spirit" } }
+    : ((!smart && !nimanApplied && isMonkWeapon && !finesse && !isMighty && ability === "Dexterity")
+      ? { source: { kind: "classFeature", name: "Martial Arts", className: "Monk" } }
+      : {});
+  const caSrc = (!smart && !nimanApplied && criticalAnalysisApplied)
+    ? { source: traits.isScholar ? { kind: "classFeature", name: "Critical Analysis", className: "Scholar" } : { kind: "splashclassImprovement", name: "Splashclass Improvement (Scholar)" } }
+    : {};
+  return {
+    isMighty, isMonkWeapon, hasFirestorm, canChooseStrDex, ability, nimanApplied, hasNimanRule, nimanLabel,
+    criticalAnalysisApplied, abilityMod, damageAbilityMod, punyCapped, fragileCapped,
+    proficient, smart, effectiveProf, smartSrc, nimanSrc, monkSrc, caSrc
+  };
+}
+
+function resolveWeaponRequirements(scores, traits, rule, weaponProperties, modeCtx) {
+  const { isBlaster, twoHanded, useTwoHands, light, versatile, hasOversized, wDefTraits, itemStrSteps, ignoreStrengthReq } = modeCtx;
+  const hasUndersized = wDefTraits.some(ct => ct.kind === "undersized");
+  const hasPintsized = wDefTraits.some(ct => ct.kind === "pintsized");
+  const isMartialWep = /^Martial/i.test(rule.classification || "");
+  const undersizedBlocked = Boolean(hasUndersized && isMartialWep && twoHanded && !light);
+  const undersizedVers2H = Boolean(hasUndersized && isMartialWep && versatile);
+  const pintsizedBlocked = Boolean(hasPintsized && (twoHanded || versatile));
+  const pintsized2H = Boolean(hasPintsized && !twoHanded && !versatile && !light);
   const dexReq = weaponProperties.dexterityMin;
   const baseStrReq = weaponProperties.strengthMin || 0;
   const dexShort = Boolean(dexReq && scores.Dexterity < dexReq);
-  let effectiveStrReq = baseStrReq;
-  let strSteps = traits.reduceStrengthReqStep || 0;
+  let effectiveStrReq = ignoreStrengthReq ? 0 : baseStrReq;
+  let strSteps = (traits.reduceStrengthReqStep || 0) + (itemStrSteps || 0);
   // Muscled Menace (Oversized): blaster Strength requirement reduced by 1 step (ignore 11)
   if (hasOversized && isBlaster) strSteps += 1;
   // SW5e Strength property: non-two-handed weapon wielded in two hands drops Strength req by 1 step
@@ -3513,6 +4957,205 @@ function weaponStats(profile, item, raging, session = null) {
     effectiveStrReq = effectiveStrReq <= 11 ? 0 : effectiveStrReq - 2;
   }
   const strShort = Boolean(effectiveStrReq && scores.Strength < effectiveStrReq);
+  return {
+    dexReq, dexShort, baseStrReq, effectiveStrReq, strShort,
+    undersizedBlocked, undersizedVers2H, pintsizedBlocked, pintsized2H
+  };
+}
+
+function weaponEnhancementEffectsFor(session, item) {
+  if (!session || !item || !Array.isArray(session.consumableEffects)) return [];
+  const itemNorm = normalizeName(item.name || "");
+  return session.consumableEffects.filter(ce => {
+    if (!ce || !ce.enhancement) return false;
+    if (ce.targetItemId && item.id) return ce.targetItemId === item.id;
+    return Boolean(!ce.targetItemId && ce.targetWeaponName && normalizeName(ce.targetWeaponName) === itemNorm);
+  });
+}
+
+function mergeWeaponEnhancementProperties(baseProps, enhancementEffects) {
+  const properties = [...(baseProps || [])];
+  const applied = [];
+  for (const ce of (enhancementEffects || [])) {
+    const enh = ce?.enhancement || {};
+    const gp = enh.grantProperty;
+    let grantedLabel = "";
+    if (gp && gp.name) {
+      const targetKey = normalizeName(gp.name);
+      const baseNum = Number(gp.baseNumber) || 13;
+      const inc = Number(gp.increment) || 1;
+      const maxNum = Number(gp.maxNumber) || 18;
+      const idx = properties.findIndex(p => normalizeName(parsePropertySpec(p).name) === targetKey);
+      if (idx >= 0) {
+        const curNum = parsePropertySpec(properties[idx]).number ?? baseNum;
+        const nextNum = Math.min(maxNum, curNum + inc);
+        grantedLabel = gp.name + " " + nextNum;
+        properties[idx] = grantedLabel;
+      } else {
+        grantedLabel = gp.name + " " + baseNum;
+        properties.push(grantedLabel);
+      }
+    }
+    applied.push({
+      id: ce.id || "",
+      name: ce.name || "Enhancement",
+      damageBonus: Number(enh.damageBonus) || 0,
+      grantedLabel,
+      duration: ce.duration || "1 minute",
+      source: ce.source || { kind: "equipment", name: ce.name || "Enhancement" }
+    });
+  }
+  return { properties, applied };
+}
+
+function weaponPoisonEffectsFor(session, item) {
+  if (!session || !item || !Array.isArray(session.consumableEffects)) return [];
+  const itemNorm = normalizeName(item.name || "");
+  return session.consumableEffects.filter(ce => {
+    if (!ce || !ce.poison) return false;
+    if (ce.targetItemId && item.id) return ce.targetItemId === item.id;
+    return Boolean(!ce.targetItemId && ce.targetWeaponName && normalizeName(ce.targetWeaponName) === itemNorm);
+  });
+}
+
+function weaponPoisonCompartmentSpec(rule) {
+  if (!rule || !Array.isArray(rule.effects)) return null;
+  const eff = rule.effects.find(e => e && e.type === "weaponRule" && e.kind === "poisonCompartment");
+  return eff?.params || null;
+}
+
+function isEquipmentConsumptionTracked(session) {
+  return session?.trackEquipmentConsumption !== false;
+}
+
+function carriedInventoryCount(session, itemName) {
+  if (!session || !Array.isArray(session.equipped) || !itemName) return 0;
+  const target = normalizeName(itemName);
+  return session.equipped
+    .filter(e => e && !e.stored && normalizeName(e.name) === target)
+    .reduce((sum, e) => sum + Math.max(1, Number(e.quantity) || 1), 0);
+}
+
+function missingRequiredItemReason(session, itemName, count = 1) {
+  if (!itemName || !isEquipmentConsumptionTracked(session)) return "";
+  const need = Math.max(1, Math.floor(Number(count) || 1));
+  const have = carriedInventoryCount(session, itemName);
+  if (have >= need) return "";
+  return "Requires " + need + " " + itemName + " (" + have + " carried)";
+}
+
+function missingPoisonItemReason(session) {
+  if (!isEquipmentConsumptionTracked(session)) return "";
+  const list = typeof carriedPoisonItems === "function" ? carriedPoisonItems(session) : [];
+  if (list.length > 0) return "";
+  return "Requires Poison in inventory (0 carried)";
+}
+
+function consumeInventoryItem(session, itemName, count = 1) {
+  const want = Math.max(1, Math.floor(Number(count) || 1));
+  if (!session || !Array.isArray(session.equipped) || !itemName) {
+    return { consumed: 0, remaining: 0, itemName: itemName || "" };
+  }
+  const target = normalizeName(itemName);
+  let left = want;
+  const nextEquipped = [];
+  for (const entry of session.equipped) {
+    if (left > 0 && entry && !entry.stored && normalizeName(entry.name) === target) {
+      const qty = Math.max(1, Number(entry.quantity) || 1);
+      if (qty > left) {
+        entry.quantity = qty - left;
+        left = 0;
+        nextEquipped.push(entry);
+      } else {
+        left -= qty;
+      }
+    } else {
+      nextEquipped.push(entry);
+    }
+  }
+  session.equipped = nextEquipped;
+  return {
+    consumed: want - left,
+    remaining: carriedInventoryCount(session, itemName),
+    itemName
+  };
+}
+
+function weaponStandardAmmoSpec(rule) {
+  if (!rule || rule.category !== "Weapon") return null;
+  const effs = Array.isArray(rule.effects) ? rule.effects : [];
+  const ref = effs.find(e => e && e.type === "weaponRule" && e.kind === "standardAmmoRef" && e.params?.ammoName);
+  if (ref) {
+    return { ammoName: ref.params.ammoName, perShot: !ref.params.usesReloadNumber };
+  }
+  const proj = effs.find(e => e && e.type === "weaponRule" && e.kind === "projectileTypes" && Array.isArray(e.params?.types));
+  if (proj) {
+    const types = proj.params.types.map(t => String(t || "").toLowerCase());
+    if (types.includes("arrow")) return { ammoName: "Arrow", perShot: true };
+    if (types.includes("bolt")) return { ammoName: "Bolt", perShot: true };
+    if (types.includes("dart")) return { ammoName: "Dart", perShot: true };
+  }
+  const props = Array.isArray(rule.properties) ? rule.properties : [];
+  for (const p of props) {
+    const pn = normalizeName(parsePropertySpec(p).name);
+    if (pn === "power cell") return { ammoName: "Power cell", perShot: false };
+    if (pn === "slug cartridge") return { ammoName: "Slug cartridge", perShot: true };
+  }
+  return null;
+}
+
+function isWeaponCompatibleWithEnhancement(rule, item, params) {
+  const targets = (params?.targetClassifications || []).map(s => String(s || "").toLowerCase());
+  if (!targets.length) return rule?.category === "Weapon";
+  const cls = String(rule?.classification || "").toLowerCase();
+  const nm = String(item?.name || rule?.name || "").toLowerCase();
+  if (targets.includes("handwraps") && /handwraps/.test(nm)) return true;
+  if (rule?.category !== "Weapon") return false;
+  if (targets.includes("vibroweapon") && cls.includes("vibroweapon")) return true;
+  if (targets.includes("lightweapon") && cls.includes("lightweapon")) return true;
+  if (targets.includes("blaster") && cls.includes("blaster")) return true;
+  return false;
+}
+
+function isWeaponCompatibleWithSpecializedAmmo(rule, params) {
+  if (!rule || !params) return false;
+  if (params.projectileType) {
+    const want = String(params.projectileType).toLowerCase();
+    return (rule.effects || []).some(e =>
+      e && e.type === "weaponRule" && e.kind === "projectileTypes" &&
+      Array.isArray(e.params?.types) &&
+      e.params.types.some(t => String(t || "").toLowerCase() === want)
+    );
+  }
+  if (rule.category !== "Weapon") return false;
+  if (!/blaster/i.test(rule.classification || "")) return false;
+  const props = rule.properties || [];
+  const hasProp = target => props.some(p => normalizeName(parsePropertySpec(p).name) === target);
+  const fam = String(params.ammoFamily || "");
+  const eligible = (params.eligibleDamageTypes || []).map(s => String(s || "").toLowerCase());
+  const baseDmg = String(rule.damage || "").toLowerCase();
+  if (fam === "powerCell") {
+    if (!hasProp("power cell")) return false;
+    return !eligible.length || eligible.includes(baseDmg);
+  }
+  if (fam === "slugCartridge") {
+    if (!hasProp("slug cartridge")) return false;
+    return !eligible.length || eligible.includes(baseDmg);
+  }
+  return false;
+}
+
+function weaponLoadedAmmoSpec(item) {
+  if (!item?.loadedAmmo || typeof itemRule !== "function") return null;
+  const ammoRule = itemRule(item.loadedAmmo);
+  if (!ammoRule) return null;
+  const eff = (ammoRule.effects || []).find(e => e.type === "weaponRule" && e.kind === "specializedAmmo");
+  if (!eff) return null;
+  return { rule: ammoRule, effect: eff, params: eff.params || {} };
+}
+
+function resolveWeaponDiceAndDamageType(item, rule, weaponProperties, traits, modeCtx) {
+  const { versatile, useTwoHands, melee, isMonkWeapon, loadedAmmo } = modeCtx;
   // Switch (XdY type[s]): toggleable/cyclable alternate damage dice & type
   const switchSpec = weaponProperties.switchSpec;
   const switchActiveType = !switchSpec ? ""
@@ -3520,52 +5163,476 @@ function weaponStats(profile, item, raging, session = null) {
       ? item.switchMode.toLowerCase()
       : (item.switchMode ? switchSpec.types[0] : "");
   const switchActive = Boolean(switchActiveType);
-  const dice = switchActive ? switchSpec.dice : (versatile && useTwoHands ? versatile.dice : rule.dice);
-  let die = switchActive ? switchSpec.die : (versatile && useTwoHands ? versatile.die : rule.die);
-  if (isMonkWeapon && !switchActive && traits.martialArtsDie && dice === 1 && traits.martialArtsDie > die) {
+  let dice = switchActive ? switchSpec.dice : (versatile && useTwoHands && melee ? versatile.dice : rule.dice);
+  let die = switchActive ? switchSpec.die : (versatile && useTwoHands && melee ? versatile.die : rule.die);
+  if (!switchActive && Number(loadedAmmo?.params?.overrideDice) > 0 && Number(loadedAmmo?.params?.overrideDie) > 0) {
+    dice = Number(loadedAmmo.params.overrideDice);
+    die = Number(loadedAmmo.params.overrideDie);
+  }
+  if (isMonkWeapon && !switchActive && traits.martialArtsDie && ((1 + traits.martialArtsDie) / 2) > (dice * (1 + die) / 2)) {
+    dice = 1;
     die = traits.martialArtsDie;
   }
+  const ammoOverrideType = loadedAmmo?.params?.overrideDamageType ? String(loadedAmmo.params.overrideDamageType).toLowerCase() : "";
   const damageType = weaponProperties.conversion?.params.damageType ||
+    ammoOverrideType ||
     (switchActive ? switchActiveType : (rule.damage || "kinetic").toLowerCase());
+  return { switchSpec, switchActiveType, switchActive, dice, die, damageType };
+}
+
+function buildWeaponBreakdowns(item, rule, calc) {
+  const {
+    ability, abilityMod, damageAbilityMod, effectiveProf, smart, smartSrc, nimanSrc, monkSrc, caSrc,
+    recklessAmount, defensiveAmount, rageBonus, heavyDmgBonus, stanceHit, effMods
+  } = calc;
+  const abShort = (ability || "Strength").slice(0, 3).toUpperCase();
+  const defensiveSrc = { kind: "property", propertyKind: "weaponProperty", name: "Defensive" };
+  const attackBreakdown = item.toHitOverride != null
+    ? [
+        { label: "Override", value: item.toHitOverride },
+        ...(recklessAmount ? [{ label: "Reckless", value: recklessAmount }] : []),
+        ...(defensiveAmount ? [{ label: "Defensive", value: -defensiveAmount, source: defensiveSrc }] : [])
+      ]
+    : [
+        { label: smart ? "Smart (" + abShort + ")" : abShort, value: abilityMod, ...smartSrc, ...nimanSrc, ...monkSrc, ...caSrc },
+        ...(effectiveProf ? [{ label: smart ? "Smart Prof" : "Prof", value: effectiveProf, ...smartSrc }] : []),
+        ...(item.attackBonus ? [{ label: "Item Bonus", value: item.attackBonus }] : []),
+        ...(recklessAmount ? [{ label: "Reckless", value: recklessAmount }] : []),
+        ...(defensiveAmount ? [{ label: "Defensive", value: -defensiveAmount, source: defensiveSrc }] : []),
+        ...(effMods.weaponAttackBonus ? [{ label: "Active Effects", value: effMods.weaponAttackBonus }] : [])
+      ];
+  const damageBreakdown = [
+    ...(damageAbilityMod ? [{ label: smart ? "Smart (" + abShort + ")" : abShort, value: damageAbilityMod, ...smartSrc, ...nimanSrc, ...monkSrc, ...caSrc }] : []),
+    ...(rule.flat ? [{ label: "Base", value: rule.flat }] : []),
+    ...(item.damageBonus ? [{ label: "Item Bonus", value: item.damageBonus }] : []),
+    ...(rageBonus ? [{ label: "Rage", value: rageBonus }] : []),
+    ...(heavyDmgBonus ? [{ label: "Heavy", value: heavyDmgBonus, source: { kind: "property", propertyKind: "weaponProperty", name: "Heavy" } }] : []),
+    ...(recklessAmount ? [{ label: "Reckless", value: recklessAmount }] : []),
+    ...(defensiveAmount ? [{ label: "Defensive", value: -defensiveAmount, source: defensiveSrc }] : []),
+    ...(effMods.attackDamageBonus ? [{ label: "Active Effects", value: effMods.attackDamageBonus }] : []),
+    ...(effMods.weaponDamageBonus ? [{ label: "Weapon Effects", value: effMods.weaponDamageBonus }] : [])
+  ];
+  const toHit = item.toHitOverride != null
+    ? item.toHitOverride + stanceHit
+    : (abilityMod + effectiveProf + (item.attackBonus || 0) + stanceHit + (effMods.weaponAttackBonus || 0));
+  return { attackBreakdown, damageBreakdown, toHit };
+}
+
+function resolveWeaponMinRollThresholds(profile, session, rule, traits, calc) {
+  const {
+    dice, die, isTwoHandedMelee, isBlaster, proficient, raging, wepGroup,
+    damageAbilityMod, rageBonus, heavyDmgBonus, enhancementDmgBonus, stanceDmg, effMods, item, cEffWep
+  } = calc;
+  const minRollMap = { 4: 2, 6: 2, 8: 3, 10: 4, 12: 5, 20: 8 };
+  const dieFloor = minRollMap[die] || 0;
+  const preGroupDmg = (cEffWep?.attackDamageMods || []).reduce((sum, am) => {
+    if (!am.weaponGroup || !proficient || normalizeName(am.weaponGroup) !== normalizeName(wepGroup || "")) return sum;
+    if (am.condition || am.oncePerRound || am.oncePerTurn) return sum;
+    return sum + (Number.isFinite(am.damageBonus) ? am.damageBonus : 0);
+  }, 0);
+  const wepDmgFlat = damageAbilityMod + (rule.flat || 0) + (item.damageBonus || 0) + rageBonus + heavyDmgBonus + (enhancementDmgBonus || 0) + preGroupDmg + stanceDmg + (effMods.attackDamageBonus || 0) + (effMods.weaponDamageBonus || 0);
+  const minTotal = dieFloor && dice ? (dieFloor * dice + wepDmgFlat) : 0;
+  let minRollPerDie = 0;
+  let minRollTotal = 0;
+  let minRollSource = "";
+  let minRollCondition = "";
+  let gwNote = "";
+  const blasterNotes = [];
+
+  if (proficient && isTwoHandedMelee && traits.minDamageThresholds.has("twoHandedMelee")) {
+    if (dieFloor > minRollPerDie) {
+      minRollPerDie = dieFloor;
+      minRollTotal = minTotal;
+      minRollSource = "Great Weapon Style";
+      minRollCondition = "";
+    }
+    gwNote = dieFloor
+      ? ("Great Weapon Style: min " + dieFloor + " per d" + die + " (min " + minTotal + " total)")
+      : "Minimum roll threshold (Great Weapon Style)";
+  }
+  if (isBlaster) {
+    if (traits.minDamageThresholds.has("blaster30ft")) {
+      if (dieFloor > 0 && !minRollPerDie) {
+        minRollPerDie = dieFloor;
+        minRollTotal = minTotal;
+        minRollSource = "Snapshot Style";
+        minRollCondition = "≤30 ft";
+      }
+      blasterNotes.push(dieFloor
+        ? ("Snapshot Style (≤30 ft): min " + dieFloor + " per d" + die + " (min " + minTotal + " total)")
+        : "≤30 ft: minimum roll threshold (Snapshot Style)");
+    }
+    if (traits.minDamageThresholds.has("blaster")) {
+      const blasterMinSrc = traits.minDamageThresholdSources?.get("blaster") || "Explosive";
+      if (dieFloor >= minRollPerDie && dieFloor > 0) {
+        minRollPerDie = dieFloor;
+        minRollTotal = minTotal;
+        minRollSource = blasterMinSrc;
+        minRollCondition = "";
+      }
+      blasterNotes.push(dieFloor
+        ? (blasterMinSrc + ": min " + dieFloor + " per d" + die + " (min " + minTotal + " total)")
+        : (blasterMinSrc + ": minimum roll threshold"));
+    }
+  }
+  return { minRollPerDie, minRollTotal, minRollSource, minRollCondition, gwNote, blasterNotes };
+}
+
+function applyWeaponCombatEffects(profile, session, item, rule, weaponProperties, traits, cEff, state) {
+  const {
+    melee, ranged, ability, damageAbilityMod, wepGroup, proficient, prof,
+    twoHanded, useTwoHands, light, heavy, doubleProp, baseStrReq, scores, modOf,
+    hasFireMode, hasSaveFireMode, attackBreakdown, damageBreakdown, notes
+  } = state;
+  let { toHit, critMin, critDice } = state;
+  let effWepDmgBonus = 0;
+  let meleeDisadv = false;
+  let noDisadvantage = false;
+  if (!cEff) return { toHit, effWepDmgBonus, critMin, critDice, meleeDisadv, noDisadvantage };
+
+  const matchesWeaponSource = e => {
+    const srcItem = e.source?.kind === "property" ? e.source.itemName : (e.source?.kind === "equipment" ? e.source.name : "");
+    if (e.source?.itemId != null && item.id != null) return e.source.itemId === item.id;
+    return !srcItem || normalizeName(srcItem) === normalizeName(item.name);
+  };
+  const fmtVal = v => {
+    if (v == null) return "";
+    if (typeof v === "string" || typeof v === "number") return String(v);
+    if (typeof v === "object") {
+      const parts = [];
+      const evalPB = expr => {
+        if (typeof expr === "number" && Number.isFinite(expr)) return Math.abs(expr);
+        const s = String(expr || "").trim();
+        if (/^PB$/i.test(s)) return prof;
+        const m = s.match(/^([\d.]+)\s*\*\s*PB$/i);
+        if (m) return Math.floor(Number(m[1]) * prof);
+        const n = Number(s);
+        return Number.isFinite(n) ? Math.abs(n) : s;
+      };
+      if (v.attackPenalty) parts.push("−" + evalPB(v.attackPenalty) + " attack");
+      else if (v.attack) parts.push(String(v.attack) + " attack");
+      if (v.damageBonus) parts.push("+" + evalPB(v.damageBonus) + " damage");
+      else if (v.damage) parts.push(String(v.damage) + " damage");
+      if (v.summary || v.text || v.label) parts.push(String(v.summary || v.text || v.label));
+      return parts.join(" / ");
+    }
+    return "";
+  };
+
+  const skipGenericAmScopes = new Set(["explosive", "poison", "canister", "power", "twohandedmelee", "blasterover30ft", "rangedblasterover30", "doubleweapon", "versatileweapon", "dualmelee", "burstrapid"]);
+  for (const am of cEff.attackDamageMods) {
+    if (!matchesWeaponSource(am)) continue;
+    const sc = String(am.scope || "").toLowerCase();
+    if (sc === "burstrapid") {
+      const hasBurst = hasFireMode("burst");
+      const hasRapid = hasFireMode("rapid");
+      if (hasBurst || hasRapid) {
+        if (hasBurst) notes.push("Gunning Mastery: burst −" + prof + " DC for +" + prof + " damage");
+        if (hasRapid) notes.push("Gunning Mastery: rapid −" + prof + " DC for +" + (2 * prof) + " damage");
+        notes.push("Gunning Mastery: pass burst/rapid save deals " + Math.max(0, damageAbilityMod) + " damage");
+      }
+      continue;
+    }
+    if (skipGenericAmScopes.has(sc)) continue;
+    if ((sc === "melee" && !melee) || (sc === "ranged" && !ranged)) continue;
+    if (am.ability && normalizeName(am.ability) !== normalizeName(ability)) continue;
+    if (am.weaponGroup && (!proficient || normalizeName(am.weaponGroup) !== normalizeName(wepGroup || ""))) continue;
+    if (!am.condition && !am.oncePerRound && !am.oncePerTurn && Number.isFinite(am.attackBonus) && am.attackBonus !== 0) {
+      toHit += am.attackBonus;
+      if (item.toHitOverride == null) attackBreakdown.push({ label: am.sourceName || "Feature", value: am.attackBonus, source: am.source || (am.sourceName ? { name: am.sourceName } : null) });
+    }
+    if (!am.condition && !am.oncePerRound && !am.oncePerTurn && Number.isFinite(am.damageBonus) && am.damageBonus !== 0) {
+      effWepDmgBonus += am.damageBonus;
+      damageBreakdown.push({ label: am.sourceName || "Feature", value: am.damageBonus, source: am.source || (am.sourceName ? { name: am.sourceName } : null) });
+    }
+    if ((am.oncePerRound || am.oncePerTurn) && am.note) {
+      const evalAtkNum = am.attackBonus != null
+        ? Number(typeof interpolateRuleTokens === "function" ? interpolateRuleTokens(String(am.attackBonus), profile, session) : am.attackBonus)
+        : null;
+      if (evalAtkNum === null || !Number.isFinite(evalAtkNum) || evalAtkNum > 0) {
+        const noteTxt = typeof interpolateRuleTokens === "function" ? interpolateRuleTokens(am.note, profile, session) : am.note;
+        if (!notes.includes(noteTxt)) notes.push(noteTxt);
+      }
+    }
+    if (am.addAbilityMod) {
+      if (sc !== "twf" || (!twoHanded && !useTwoHands && (light || traits.twfIgnoreLight))) {
+        notes.push(`${am.sourceName}: add ability modifier to Two-Weapon Fighting off-hand damage`);
+      }
+    }
+    if (am.addAbilityModToHit) {
+      if (sc !== "dwf" || Boolean(doubleProp)) {
+        notes.push(`${am.sourceName}: add ability modifier to Double-Weapon Fighting bonus attack roll`);
+      }
+    }
+    if (am.extraDamageFormula && am.source?.kind !== "property") notes.push(`${am.sourceName}: +${fmtVal(am.extraDamageFormula)} damage`);
+    if (am.viciousBonusOnMaxDie !== undefined && am.source?.kind !== "property") notes.push(`${am.sourceName}: +${am.viciousBonusOnMaxDie} on max damage die`);
+    if (am.extraDice) { const ed = fmtVal(am.extraDice); if (ed) notes.push(`${am.label || am.sourceName}: +${ed}`); }
+    if (am.tradeoff && !(am.source?.kind === "property" && am.tradeoff.trigger)) {
+      const tr = fmtVal(am.tradeoff);
+      if (tr) notes.push(am.sourceName + ": " + tr);
+    }
+    if (am.condition && !(am.source?.kind === "property" && am.extraDamageFormula)) { const cd = fmtVal(am.condition); if (cd) notes.push(`${am.sourceName}: ${cd}`); }
+  }
+  for (const wr of cEff.weaponRules) {
+    if (wr.kind === "enhancedStrikes") {
+      if (wr.params?.scope === "extraMonkWeapons" && traits.extraMonkWeapons?.has(normalizeName(rule?.name || item?.name || ""))) {
+        notes.push(`${wr.sourceName}: ${wr.params?.name || "Counts as enhanced"}`);
+      }
+      continue;
+    }
+    if (wr.kind === "naturalWeapon" || wr.kind === "unarmedDie" || wr.kind === "chosenMonkWeapons") continue;
+    if (!matchesWeaponSource(wr)) continue;
+    if (wr.weaponGroup && normalizeName(wr.weaponGroup) !== normalizeName(wepGroup || "")) continue;
+    if (wr.scope === "blaster" && !(ranged && /blaster/i.test(String(rule?.classification || "") + " " + String(wepGroup || "") + " " + String(item?.subcategory || "") + " " + String(item?.name || "")))) continue;
+    if (wr.kind === "reach" && wr.params?.bonusFeet) {
+      if (wr.weaponGroup) continue;
+      if (melee) notes.push(`${wr.sourceName}: +${wr.params.bonusFeet} ft reach${wr.params.onYourTurnOnly ? " on your turn" : ""}`);
+      continue;
+    }
+    if (wr.kind === "meleeDisadvantage") {
+      if (melee) {
+        meleeDisadv = true;
+        notes.push(`${wr.sourceName}: ${wr.params?.name || "Melee attacks have disadvantage"}`);
+      }
+      continue;
+    }
+    if (wr.kind === "noDisadvantage") {
+      const reqProps = Array.isArray(wr.params?.requireAnyProperty) ? wr.params.requireAnyProperty : null;
+      const propOk = !reqProps || !reqProps.length || reqProps.some(p => {
+        const pn = normalizeName(p);
+        if (pn === "heavy") return Boolean(heavy);
+        if (pn === "strength") return Boolean(baseStrReq > 0 || weaponProperties?.strengthMin > 0);
+        return false;
+      });
+      if (propOk) {
+        noDisadvantage = true;
+        notes.push(`${wr.sourceName}: ${wr.params?.name || "Attack rolls cannot suffer from disadvantage"}`);
+      }
+      continue;
+    }
+    if (wr.kind === "shiiChoPush") {
+      notes.push("Shii-Cho: push 5 ft (Strength DC " + (8 + toHit) + ")");
+      continue;
+    }
+    if (wr.kind === "djemSoStrBonus" && ability === "Strength") {
+      const hf = Math.max(1, Math.floor(Math.max(modOf("Wisdom"), modOf("Charisma")) / 2));
+      notes.push("Djem So: +" + hf + " to one Strength attack");
+      continue;
+    }
+    if (wr.kind === "oneHanded" && proficient) {
+      const stepUp = Number(wr.params?.strengthStepUp || 1);
+      const maxStr = Number(wr.params?.maxStrength || 21);
+      const oneHandStr = baseStrReq ? Math.min(maxStr, baseStrReq + 2 * stepUp) : Number(wr.params?.strengthBase || 11);
+      const unmet1H = scores.Strength < oneHandStr;
+      notes.push(`${wr.sourceName}: 1H wield (Strength ${oneHandStr}${unmet1H ? " unmet" : ""}, normal range only)`);
+      continue;
+    }
+    if (!wr.params?.name) continue;
+    notes.push(`${wr.sourceName}: ${wr.params.name}`);
+  }
+  for (const cm of cEff.critMods) {
+    if (!matchesWeaponSource(cm)) continue;
+    const csc = String(cm.scope || "").toLowerCase();
+    if ((csc === "melee" && !melee) || (csc === "ranged" && !ranged)) continue;
+    if (csc === "melee_dex" && !(melee && ability === "Dexterity")) continue;
+    if (csc === "unarmed" && !/unarmed/i.test(item.name || "")) continue;
+    if (csc === "burstrapid" && !hasSaveFireMode) continue;
+    if (csc === "power" || csc === "canister" || csc === "explosive" || csc === "poison") continue;
+    if (cm.weaponGroup && (!proficient || normalizeName(cm.weaponGroup) !== normalizeName(wepGroup || ""))) continue;
+    if (Number.isFinite(cm.critMin) && cm.critMin < critMin) critMin = Math.max(16, cm.critMin);
+    const delta = Number(cm.critRangeDelta);
+    if (Number.isFinite(delta) && delta > 0 && cm.source?.kind !== "property") {
+      critMin = Math.max(16, critMin - delta);
+    }
+    if (cm.source?.kind !== "property" && Number.isFinite(cm.brutalDice)) {
+      critDice += cm.brutalDice;
+      const label = cm.source?.kind === "class" && normalizeName(cm.sourceName) === "berserker" ? "Brutal Critical" : cm.sourceName;
+      notes.push(label + ": +" + cm.brutalDice + (cm.brutalDice === 1 ? " crit die" : " crit dice"));
+    }
+    if (cm.doubleAbilityMod) notes.push(`${cm.sourceName}: double ability modifier on crit`);
+    if (Array.isArray(cm.maxDamageOnSaveRoll)) {
+      const hasOtherMaxOn1 = cEff.critMods.some(other => {
+        if (other === cm || !Array.isArray(other.maxDamageOnSaveRoll) || !other.maxDamageOnSaveRoll.includes(1)) return false;
+        if (!matchesWeaponSource(other)) return false;
+        const osc = String(other.scope || "").toLowerCase();
+        if (osc === "power" || osc === "canister" || osc === "explosive" || osc === "poison") return false;
+        if ((osc === "melee" && !melee) || (osc === "ranged" && !ranged)) return false;
+        if (osc === "burstrapid" && !hasSaveFireMode) return false;
+        if (other.weaponGroup && (!proficient || normalizeName(other.weaponGroup) !== normalizeName(wepGroup || ""))) return false;
+        return true;
+      });
+      const rolls = (hasOtherMaxOn1 && Array.isArray(cm.stackMaxDamageOnSaveRoll)) ? cm.stackMaxDamageOnSaveRoll : cm.maxDamageOnSaveRoll;
+      notes.push(`${cm.sourceName}: max damage on natural ${rolls.join(" or ")} save`);
+    }
+    if (cm.burstLineOption && hasFireMode("burst")) {
+      notes.push(`${cm.sourceName}: burst may spray a 20×5 ft line`);
+    }
+    if (cm.rapidDoubleOneSet && hasFireMode("rapid")) {
+      notes.push(`${cm.sourceName}: rapid may double one damage die set`);
+    }
+  }
+  if (critMin < 20) {
+    const critIdx = notes.findIndex(n => /^Crit\s+\d+/.test(n));
+    if (critIdx >= 0) notes[critIdx] = "Crit " + critMin + "–20";
+    else notes.push("Crit " + critMin + "–20");
+  }
+  for (const rr of cEff.rerollRules) {
+    if (rr.scope === "melee" && !melee) continue;
+    if (rr.scope === "ranged" && !ranged) continue;
+    if (!rr.scope || rr.scope === "attack" || rr.scope === "melee" || rr.scope === "ranged" || rr.scope === "d20") {
+      if (Array.isArray(rr.abilities) && rr.abilities.length && !rr.abilities.some(a => normalizeName(a) === normalizeName(ability))) continue;
+      notes.push(`${rr.sourceName}: reroll ${rr.trigger || "1s"}${rr.condition ? " (" + rr.condition + ")" : ""}`);
+    }
+  }
+  return { toHit, effWepDmgBonus, critMin, critDice, meleeDisadv, noDisadvantage };
+}
+
+function weaponStats(profile, item, raging, session = null) {
+  if (item === "unarmed") return unarmedWeaponStats(profile, raging, session);
+  const { rule, modalModes, modalModeName } = activeWeaponRule(item);
+  if (!rule || rule.category !== "Weapon") return null;
+  const isSpecialWeapon = !rule.dice || !rule.die;
+  const activeEnhancements = session ? weaponEnhancementEffectsFor(session, item) : [];
+  const mergedEnh = mergeWeaponEnhancementProperties(rule.properties || [], activeEnhancements);
+  const props = mergedEnh.properties;
+  const weaponProperties = weaponPropertyProfile(props);
+  const rawLoadedAmmo = weaponLoadedAmmoSpec(item);
+  const loadedAmmoActive = (rawLoadedAmmo && isWeaponCompatibleWithSpecializedAmmo(rule, rawLoadedAmmo.params)) ? rawLoadedAmmo : null;
+  const hasFireMode = mode => weaponProperties.modes.some(entry => entry.params.mode === mode);
+  const hasSaveFireMode = hasFireMode("burst") || hasFireMode("rapid");
+  const isBlaster = /Blaster/i.test(rule.classification || "");
+  const cEff = typeof resolveCombatEffects === "function" ? resolveCombatEffects(profile, session) : null;
+  const cEffWep = session ? cEff : null;
+  const wDefTraitsAll = typeof resolveDefenseEffects === "function" ? resolveDefenseEffects(profile, session).combatTraits : [];
+  const wDefTraits = session ? wDefTraitsAll : [];
+
+  const finesseGrantRule = (cEffWep?.weaponRules || []).find(wr => {
+    if (wr.kind !== "finesseGrant") return false;
+    const excludes = wr.params?.excludeProperties || [];
+    return !excludes.some(ex => props.some(p => normalizeName(p) === normalizeName(ex) || p.toLowerCase().startsWith(String(ex).toLowerCase())));
+  });
+  const finesse = Boolean(weaponProperties.finesse || finesseGrantRule);
+  const versatile = weaponProperties.versatile;
+  const hasThrowAnything = Boolean((cEffWep?.weaponRules || []).some(wr => wr.kind === "throwAnything") && /(Lightweapon|Vibroweapon)/i.test(rule.classification || "") && isWeaponProficient(profile, session, rule));
+  const thrown = Boolean(weaponProperties.thrown || hasThrowAnything);
+  const light = weaponProperties.lightWeapon;
+  const interlocking = Boolean(weaponProperties.interlocking);
+  const detached = Boolean(interlocking && item.detached);
+  const doubleProp = detached ? null : weaponProperties.doubleProp;
+  const reach = weaponProperties.reachBonus > 0;
+  const twoHanded = weaponProperties.twoHanded;
+  const hasOversized = wDefTraits.some(ct => ct.kind === "oversized");
+  const oversizedHeavy = Boolean(hasOversized && /(Lightweapon|Vibroweapon)/i.test(rule.classification || "") && !weaponProperties.dexterityMin && !light);
+  const matchesOwnEquipmentRule = wr => {
+    if (wr.source?.kind !== "equipment") return false;
+    if (wr.source?.itemId != null && item.id != null) return wr.source.itemId === item.id;
+    return normalizeName(wr.source?.name || "") === normalizeName(item.name || "");
+  };
+  const ownUnconditionalWeaponRules = (rule.effects || []).filter(e => e.type === "weaponRule" && !e.when);
+  const activeOwnWeaponRules = (cEffWep?.weaponRules || []).filter(matchesOwnEquipmentRule);
+  const ownWeaponRules = [...ownUnconditionalWeaponRules, ...activeOwnWeaponRules];
+  const noAttackRollRule = ownWeaponRules.find(wr => wr.kind === "noAttackRoll") || null;
+  const noAttackRoll = Boolean(noAttackRollRule);
+  const noAttackRollLabel = noAttackRollRule?.params?.label || "No attack roll";
+  const ruleReloadShots = ownWeaponRules.reduce((max, wr) => (wr.kind === "reload" && Number(wr.params?.shots) > max) ? Number(wr.params.shots) : max, 0);
+  const effectiveReload = weaponProperties.reload || ruleReloadShots || 0;
+  const reloadActionOnly = ownWeaponRules.some(wr => wr.kind === "reloadActionOnly");
+  const noFreeHandReload = Boolean(
+    (cEffWep?.weaponRules || []).some(wr =>
+      (wr.kind === "noFreeHandReload" || (wr.kind === "reload" && wr.params?.noFreeHand)) &&
+      (!wr.scope || (wr.scope === "blaster" && isBlaster))
+    )
+  );
+  const noAbilityDamage = ownWeaponRules.some(wr => wr.kind === "noAbilityDamage");
+  const itemStrSteps = activeOwnWeaponRules.filter(wr => wr.kind === "reduceStrengthReqStep").reduce((s, wr) => s + Number(wr.params?.steps || 1), 0);
+  const deployReqRule = ownWeaponRules.find(wr => wr.kind === "requiresDeployUnlessStr") || null;
+  const projectileTypes = new Set();
+  for (const wr of ownWeaponRules) {
+    if (wr.kind === "projectileTypes" && Array.isArray(wr.params?.types)) {
+      for (const pt of wr.params.types) projectileTypes.add(String(pt || "").toLowerCase());
+    }
+  }
+  const heavy = weaponProperties.heavy || oversizedHeavy;
+  const reload = effectiveReload ? ("Reload " + effectiveReload) : "";
+  const ammoProp = weaponProperties.ammunition
+    ? (weaponProperties.ammunition.ammoType + (weaponProperties.rangeSpec ? " (range " + weaponProperties.rangeSpec.text + ")" : ""))
+    : (weaponProperties.specialRange ? ("special (" + weaponProperties.specialRange + ")") : "");
+  const shield = session ? equippedUnanchoredShield(session) : null;
+  const hasPhysicalShield = shieldOccupiesHand(shield);
+  const hasStrProp = Boolean(weaponProperties.strengthMin);
+  const canGripTwoHands = Boolean((versatile || doubleProp || (hasStrProp && !twoHanded)) && !hasPhysicalShield);
+  const useTwoHands = Boolean(canGripTwoHands && (doubleProp ? (item.twoHanded !== false) : Boolean(item.twoHanded)));
+  const thrownMode = Boolean(thrown && item.thrownMode);
+  const ranged = isBlaster || thrownMode;
+  const melee = !ranged;
+  const scores = effectiveScores(profile, session);
+  const c = session ? conditionState(session, profile) : null;
+  const modOf = ab => c ? effectiveModifier(profile, session, ab, c) : modifier(scores[ab]);
+  const traits = characterTraits(profile, session);
+  const effMods = session ? activeEffectModifiers(profile, session) : { critRangeBonus: 0, nimanForceMelee: false };
+  const ignoreStrRule = (cEffWep?.weaponRules || []).find(wr => {
+    if (wr.kind !== "ignoreStrengthReq") return false;
+    const scope = wr.params?.scope || "";
+    if (scope === "twoHandedNonFixedBlaster" && !(isBlaster && twoHanded && !weaponProperties.fixed)) return false;
+    if (wr.params?.requiresProne && !c?.prone) return false;
+    return true;
+  }) || null;
+  const ignoreStrengthReq = Boolean(ignoreStrRule);
+  const ignoreStrengthReqSource = ignoreStrRule?.sourceName || ignoreStrRule?.source?.name || "";
+
+  const abState = resolveWeaponAbilityAndSmart(profile, session, item, rule, weaponProperties, {
+    isBlaster, melee, finesse, twoHanded, scores, modOf, traits, effMods, raging, cEffWep, wDefTraits, noAbilityDamage
+  });
+  const {
+    isMighty, isMonkWeapon, hasFirestorm, canChooseStrDex, ability, nimanApplied, nimanLabel,
+    criticalAnalysisApplied, abilityMod, damageAbilityMod, punyCapped, fragileCapped,
+    proficient, smart, effectiveProf, smartSrc, nimanSrc, monkSrc, caSrc
+  } = abState;
+
+  const reqState = resolveWeaponRequirements(scores, traits, rule, weaponProperties, {
+    isBlaster, twoHanded, useTwoHands, light, versatile, hasOversized, wDefTraits, itemStrSteps, ignoreStrengthReq
+  });
+  const {
+    dexReq, dexShort, baseStrReq, effectiveStrReq, strShort,
+    undersizedBlocked, undersizedVers2H, pintsizedBlocked, pintsized2H
+  } = reqState;
+
+  const diceState = resolveWeaponDiceAndDamageType(item, rule, weaponProperties, traits, {
+    versatile, useTwoHands, melee, isMonkWeapon, loadedAmmo: loadedAmmoActive
+  });
+  const { switchSpec, switchActiveType, switchActive, dice, die, damageType } = diceState;
+
+  const enhancementDmgBonus = mergedEnh.applied.reduce((s, a) => s + (Number(a.damageBonus) || 0), 0);
   const defensiveAmount = weaponDefenseEntry(session, item, weaponProperties)?.weaponDefense.amount || 0;
   const recklessAmount = weaponRecklessEntry(session, item, weaponProperties)?.weaponReckless.amount || 0;
   const heavyDmgBonus = (heavy && ability === "Strength") ? Math.max(1, Math.floor(damageAbilityMod / 2)) : 0;
   const stanceHit = recklessAmount - defensiveAmount;
   const stanceDmg = recklessAmount - defensiveAmount;
-  const rageBonus = (raging && melee && ability === "Strength") ? effectiveRageStats(profile, session).rageDamage : 0;
+  const hasFocusedRage = Boolean(cEff?.weaponRules?.some(wr => wr.kind === "focusedRage"));
+  const hasRangedStrRage = Boolean(cEffWep?.weaponRules?.some(wr => wr.kind === "rangedStrRage"));
+  const hasFuriousThrow = Boolean(cEffWep?.weaponRules?.some(wr => wr.kind === "furiousThrow"));
+  const hasReturningAttacks = Boolean(cEffWep?.weaponRules?.some(wr => wr.kind === "returningAttacks"));
+  const rageEligible = raging && (
+    (melee && (ability === "Strength" || (ability === "Dexterity" && hasFocusedRage))) ||
+    (ranged && ability === "Strength" && hasRangedStrRage) ||
+    (thrownMode && proficient && (ability === "Strength" || (ability === "Dexterity" && hasFocusedRage)) && hasFuriousThrow)
+  );
+  const rageBonus = rageEligible ? (session?.rage?.source === "Splashclass" ? 2 : effectiveRageStats(profile, session).rageDamage) : 0;
   const wepGroup = weaponClassOf(modalModeName || item.name);
   const ownedFocusGroups = ownedWeaponFocusGroups(profile, session);
   const ownedSupGroups = ownedWeaponSupremacyGroups(profile, session);
   const hasFocus = Boolean(proficient && wepGroup && ownedFocusGroups.has(wepGroup));
   const hasSupremacy = Boolean(proficient && wepGroup && ownedSupGroups.has(wepGroup));
 
-  const _abShort = (ability || "Strength").slice(0, 3).toUpperCase();
-  const attackBreakdown = item.toHitOverride != null
-    ? [
-        { label: "Override", value: item.toHitOverride },
-        ...(recklessAmount ? [{ label: "Reckless", value: recklessAmount }] : []),
-        ...(defensiveAmount ? [{ label: "Defensive", value: -defensiveAmount }] : [])
-      ]
-    : [
-        { label: smart ? "Smart (" + _abShort + ")" : _abShort, value: abilityMod },
-        ...(effectiveProf ? [{ label: smart ? "Smart Prof" : "Prof", value: effectiveProf }] : []),
-        ...(item.attackBonus ? [{ label: "Item Bonus", value: item.attackBonus }] : []),
-        ...(recklessAmount ? [{ label: "Reckless", value: recklessAmount }] : []),
-        ...(defensiveAmount ? [{ label: "Defensive", value: -defensiveAmount }] : []),
-        ...(effMods.weaponAttackBonus ? [{ label: "Active Effects", value: effMods.weaponAttackBonus }] : [])
-      ];
-  const damageBreakdown = [
-    ...(damageAbilityMod ? [{ label: smart ? "Smart (" + _abShort + ")" : _abShort, value: damageAbilityMod }] : []),
-    ...(rule.flat ? [{ label: "Base", value: rule.flat }] : []),
-    ...(item.damageBonus ? [{ label: "Item Bonus", value: item.damageBonus }] : []),
-    ...(rageBonus ? [{ label: "Rage", value: rageBonus }] : []),
-    ...(heavyDmgBonus ? [{ label: "Heavy", value: heavyDmgBonus }] : []),
-    ...(recklessAmount ? [{ label: "Reckless", value: recklessAmount }] : []),
-    ...(defensiveAmount ? [{ label: "Defensive", value: -defensiveAmount }] : []),
-    ...(effMods.attackDamageBonus ? [{ label: "Active Effects", value: effMods.attackDamageBonus }] : []),
-    ...(effMods.weaponDamageBonus ? [{ label: "Weapon Effects", value: effMods.weaponDamageBonus }] : [])
-  ];
-  let toHit = item.toHitOverride != null ? item.toHitOverride + stanceHit : (abilityMod + effectiveProf + (item.attackBonus || 0) + stanceHit + (effMods.weaponAttackBonus || 0));
+  const { attackBreakdown, damageBreakdown, toHit: baseToHit } = buildWeaponBreakdowns(item, rule, {
+    ability, abilityMod, damageAbilityMod, effectiveProf, smart, smartSrc, nimanSrc, monkSrc, caSrc,
+    recklessAmount, defensiveAmount, rageBonus, heavyDmgBonus, stanceHit, effMods
+  });
+  for (const enh of mergedEnh.applied) {
+    if (enh.damageBonus) {
+      damageBreakdown.push({ label: enh.name, value: enh.damageBonus, source: { kind: "equipment", name: enh.name } });
+    }
+  }
   const prof = profile.proficiency || 2;
   const notes = [];
   if (!proficient) notes.push("Not proficient");
@@ -3575,31 +5642,43 @@ function weaponStats(profile, item, raging, session = null) {
   if (undersizedVers2H) notes.push("Undersized: must wield in two hands");
   if (pintsizedBlocked) notes.push("Pintsized: cannot wield two-handed or versatile weapons");
   if (pintsized2H) notes.push("Pintsized: must wield in two hands");
-  if (nimanApplied) notes.push("Niman (" + ability + ")");
+  if (nimanApplied) notes.push((nimanLabel || "Niman") + " (" + ability + ")");
   if (criticalAnalysisApplied) notes.push("Critical Analysis (" + ability + ")");
   if (traits.sneakAttack && (finesse || !melee)) notes.push("Sneak Attack +" + traits.sneakAttack);
-  const keenBonus = weaponProperties.keen;
-  const totalCritBonus = (effMods.critRangeBonus || 0) + keenBonus;
+  const totalCritBonus = (effMods.critRangeBonus || 0) + weaponProperties.keen;
   if (totalCritBonus > 0) notes.push("Crit " + Math.max(16, 20 - totalCritBonus) + "–20");
   if (heavyDmgBonus > 0) notes.push("Heavy (+" + heavyDmgBonus + " Strength damage)");
   if (isMighty) notes.push("Mighty (Strength or Dexterity)");
-  let critDice = 0;
+  let baseCritDice = 0;
   for (const effect of weaponProperties.brutal) {
-    critDice += effect.brutalDice;
+    baseCritDice += effect.brutalDice;
     notes.push(effect.property + ": +" + effect.brutalDice + (effect.brutalDice === 1 ? " crit die" : " crit dice"));
   }
   if (weaponProperties.vicious > 0) notes.push("Vicious +" + weaponProperties.vicious + " on max die");
   if (smart) notes.push("Smart (" + smart.dexScore + "/+" + smart.proficiencyBonus + ")");
   if (switchSpec) notes.push("Switch (" + switchSpec.dice + "d" + switchSpec.die + " " + switchSpec.types.join("/") + ")");
   if (weaponProperties.returning) notes.push("Returning (returns to hand after thrown attack)");
+  else if (thrown && hasReturningAttacks) notes.push("Returning Attacks (returns to hand after thrown attack)");
   if (weaponProperties.silent) notes.push("Silent (Dexterity (Stealth) vs. Wisdom (Perception) to stay hidden on ranged attack)");
   if (weaponProperties.specialized) notes.push("Specialized (" + weaponProperties.specialized + ")");
-  if (thrown) notes.push("Thrown" + (weaponProperties.rangeSpec ? " (range " + weaponProperties.rangeSpec.text + ")" : ""));
+  if (thrown) notes.push("Thrown" + (weaponProperties.rangeSpec ? " (range " + weaponProperties.rangeSpec.text + ")" : (hasThrowAnything ? " (range 20/60, Throw Anything)" : "")));
+  if (hasFirestorm) notes.push("Firestorm (Strength or Dexterity within 30 ft)");
+  if (thrown && proficient && hasFuriousThrow) notes.push("Furious Throw (Rage & Reckless Attack apply to thrown attacks)");
   if (dexShort) notes.push("Dexterity " + dexReq + " unmet");
   if (strShort) {
     notes.push("Strength " + effectiveStrReq + " unmet");
     if (weaponProperties.modes.some(m => weaponProperties.strengthBlocksFireModes.includes(m.params.mode))) {
       notes.push("Burst/Penetrating/Rapid unavailable (Strength requirement unmet)");
+    }
+  } else if (baseStrReq > 0 && ignoreStrengthReq) {
+    notes.push((ignoreStrengthReqSource || "Mount") + ": Strength " + baseStrReq + " requirement ignored");
+  }
+  if (deployReqRule) {
+    const reqMin = Number(deployReqRule.params?.minScore) || 19;
+    const depName = normalizeName(deployReqRule.params?.activeEffect || "");
+    const isDeployed = Boolean(depName && (session?.effects || []).some(e => normalizeName(e.name) === depName));
+    if (!isDeployed && scores.Strength < reqMin) {
+      notes.push("Must deploy before firing (Strength " + reqMin + " unmet)");
     }
   }
   const groupReachByLabel = new Map();
@@ -3620,107 +5699,159 @@ function weaponStats(profile, item, raging, session = null) {
   else if (reach) notes.push("Reach " + totalReachFt + " ft");
   if (reload) notes.push(reload);
   if (ammoProp) notes.push(ammoProp);
-  const _minRollMap = { 4: 2, 6: 2, 8: 3, 10: 4, 12: 5, 20: 8 };
-  const _dieFloor = _minRollMap[die] || 0;
-  const _preGroupDmg = (cEffWep?.attackDamageMods || []).reduce((sum, am) => {
-    if (!am.weaponGroup || !proficient || normalizeName(am.weaponGroup) !== normalizeName(wepGroup || "")) return sum;
-    if (am.condition || am.oncePerRound || am.oncePerTurn) return sum;
-    return sum + (Number.isFinite(am.damageBonus) ? am.damageBonus : 0);
-  }, 0);
-  const _wepDmgFlat = damageAbilityMod + (rule.flat || 0) + (item.damageBonus || 0) + rageBonus + heavyDmgBonus + _preGroupDmg + stanceDmg + (effMods.attackDamageBonus || 0) + (effMods.weaponDamageBonus || 0);
-  const _minTotal = _dieFloor && dice ? (_dieFloor * dice + _wepDmgFlat) : 0;
-  let minRollPerDie = 0;
-  let minRollTotal = 0;
-  let minRollSource = "";
-  let minRollCondition = "";
+  else if (weaponProperties.rangeSpec && !thrown) notes.push("Range " + weaponProperties.rangeSpec.text + " ft");
+
   const isTwoHandedMelee = melee && twoHanded && /Vibroweapon|Lightweapon/i.test(rule.classification || "");
-  if (proficient && isTwoHandedMelee && traits.minDamageThresholds.has("twoHandedMelee")) {
-    if (_dieFloor > minRollPerDie) {
-      minRollPerDie = _dieFloor;
-      minRollTotal = _minTotal;
-      minRollSource = "Great Weapon Style";
-      minRollCondition = "";
-    }
-    notes.push(_dieFloor
-      ? ("Great Weapon Style: min " + _dieFloor + " per d" + die + " (min " + _minTotal + " total)")
-      : "Minimum roll threshold (Great Weapon Style)");
-  }
+  const minRollState = resolveWeaponMinRollThresholds(profile, session, rule, traits, {
+    dice, die, isTwoHandedMelee, isBlaster, proficient, raging, wepGroup,
+    damageAbilityMod, rageBonus, heavyDmgBonus, enhancementDmgBonus, stanceDmg, effMods, item, cEffWep
+  });
+  const { minRollPerDie, minRollTotal, minRollSource, minRollCondition } = minRollState;
+  if (minRollState.gwNote) notes.push(minRollState.gwNote);
   if (proficient && isTwoHandedMelee && traits.powerAttacks.has("twoHandedMelee")) {
     notes.push("Power: −" + prof + " attack / +" + (2 * prof) + " damage");
   }
   if ((ranged || thrownMode) && traits.noCloseRangedDisadv) notes.push("No 5-ft disadvantage");
   if (ranged || thrownMode) {
     if (traits.noLongRangeDisadv) notes.push("No long-range disadvantage");
-    const groupCoverRanges = new Set();
+    const groupCoverSteps = new Map();
     if (proficient && wepGroup) {
       for (const ct of wDefTraits) {
         if (ct.kind === "coverReduction" && ct.weaponGroup && normalizeName(ct.weaponGroup) === normalizeName(wepGroup) && (ct.range === "<=30 ft" || ct.range === ">30 ft")) {
-          groupCoverRanges.add(ct.range);
+          const step = Number.isFinite(Number(ct.value)) && Number(ct.value) > 0 ? Number(ct.value) : 1;
+          groupCoverSteps.set(ct.range, (groupCoverSteps.get(ct.range) || 0) + step);
         }
       }
     }
-    if (traits.coverReductions.has("<=30 ft") || groupCoverRanges.has("<=30 ft")) notes.push("≤30 ft cover −1");
-    if (traits.coverReductions.has(">30 ft") || groupCoverRanges.has(">30 ft")) notes.push(">30 ft cover −1");
+    const closeCoverSteps = (traits.coverReductions.get("<=30 ft") || 0) + (groupCoverSteps.get("<=30 ft") || 0);
+    const farCoverSteps = (traits.coverReductions.get(">30 ft") || 0) + (groupCoverSteps.get(">30 ft") || 0);
+    if (closeCoverSteps > 0) notes.push("≤30 ft cover −" + closeCoverSteps);
+    if (farCoverSteps > 0) notes.push(">30 ft cover −" + farCoverSteps);
   }
   if (isBlaster) {
-    if (traits.minDamageThresholds.has("blaster30ft")) {
-      if (_dieFloor > 0 && !minRollPerDie) {
-        minRollPerDie = _dieFloor;
-        minRollTotal = _minTotal;
-        minRollSource = "Snapshot Style";
-        minRollCondition = "≤30 ft";
-      }
-      notes.push(_dieFloor
-        ? ("Snapshot Style (≤30 ft): min " + _dieFloor + " per d" + die + " (min " + _minTotal + " total)")
-        : "≤30 ft: minimum roll threshold (Snapshot Style)");
-    }
-    if (raging && normalizeName(session?.approach) === "ballistic approach" && (profile.level || 1) >= 3) {
-      if (_dieFloor >= minRollPerDie && _dieFloor > 0) {
-        minRollPerDie = _dieFloor;
-        minRollTotal = _minTotal;
-        minRollSource = "Ballistic Approach";
-        minRollCondition = "";
-      }
-      notes.push(_dieFloor
-        ? ("Explosive (Rage): min " + _dieFloor + " per d" + die + " (min " + _minTotal + " total)")
-        : "Explosive (Rage): minimum roll threshold");
-    }
+    for (const bn of minRollState.blasterNotes) notes.push(bn);
     if (proficient && traits.powerAttacks.has("blasterOver30ft")) {
       notes.push(">30 ft −" + prof + " attack / +" + (2 * prof) + " damage");
     }
   }
-  if (normalizeName(rule.name) === "wrist launcher" && session) {
-    const _hasCanMax1 = Boolean(cEffWep?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "canister" && Array.isArray(cm.maxDamageOnSaveRoll)));
-    const _hasExpMax1 = Boolean(cEffWep?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "explosive" && Array.isArray(cm.maxDamageOnSaveRoll)));
-    if (_hasCanMax1) notes.push("Area Style: canisters natural 1 save = max damage");
-    if (_hasExpMax1) notes.push("Explosives Style: missiles natural 1 save = max damage");
-    const _hasCanTrade = Boolean(cEffWep?.attackDamageMods?.some(am => am.scope === "canister" && am.tradeoff));
-    if (_hasCanTrade) {
-      const _canDcInt = 8 + prof + modifier(scores.Intelligence);
-      notes.push("Area Mastery: canister DC " + _canDcInt + " (if higher)");
-      notes.push("Area Mastery: canisters cover −1 step (ignore 1/4)");
-      notes.push("Area Mastery: canisters −" + prof + " DC for +" + prof + " damage");
+  const isAreaProjectile = projectileTypes.has("canister") || projectileTypes.has("projectortank") || projectileTypes.has("flechetteclip") || projectileTypes.has("flechettemag");
+  const isExplosiveProjectile = projectileTypes.has("missile") || projectileTypes.has("rocket");
+  if (session && (isAreaProjectile || isExplosiveProjectile)) {
+    const hasCanMax1 = isAreaProjectile && Boolean(cEffWep?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "canister" && Array.isArray(cm.maxDamageOnSaveRoll)));
+    const hasExpMax1 = isExplosiveProjectile && Boolean(cEffWep?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "explosive" && Array.isArray(cm.maxDamageOnSaveRoll)));
+    const areaSingular = projectileTypes.has("canister") ? "canister" : "projector tank/flechette";
+    const areaPlural = projectileTypes.has("canister") ? "canisters" : "projector tanks/flechettes";
+    const expSingular = (projectileTypes.has("rocket") && !projectileTypes.has("missile")) ? "rocket" : "missile";
+    const expPlural = (projectileTypes.has("rocket") && !projectileTypes.has("missile")) ? "rockets" : "missiles";
+    if (hasCanMax1) notes.push("Area Style: " + areaPlural + " natural 1 save = max damage");
+    if (hasExpMax1) notes.push("Explosives Style: " + expPlural + " natural 1 save = max damage");
+    const canDcInt = 8 + prof + modifier(scores.Intelligence);
+    if (isAreaProjectile && cEffWep?.attackDamageMods?.some(am => am.scope === "canister" && am.tradeoff)) {
+      notes.push("Area Mastery: " + areaSingular + " DC " + canDcInt + " (if higher)");
+      notes.push("Area Mastery: " + areaPlural + " cover −1 step (ignore 1/4)");
+      notes.push("Area Mastery: " + areaPlural + " −" + prof + " DC for +" + prof + " damage");
+    }
+    if (isExplosiveProjectile && cEffWep?.attackDamageMods?.some(am => am.scope === "explosive" && am.tradeoff)) {
+      notes.push("Explosives Mastery: " + expSingular + " DC " + canDcInt + " (if higher)");
+      notes.push("Explosives Mastery: " + expPlural + " −" + prof + " DC for +" + prof + " damage");
+    }
+  }
+  for (const enh of mergedEnh.applied) {
+    const eParts = [enh.damageBonus ? ("+" + enh.damageBonus + " damage") : "", enh.grantedLabel || ""].filter(Boolean).join(", ");
+    if (eParts) notes.push(enh.name + ": " + eParts + " (" + enh.duration + ")");
+  }
+  const rawActivePoisons = session ? weaponPoisonEffectsFor(session, item) : [];
+  const hasPoisonStyleMax1 = Boolean(cEffWep?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "poison" && Array.isArray(cm.maxDamageOnSaveRoll)));
+  const hasPoisonMastery = Boolean(cEffWep?.attackDamageMods?.some(am => String(am.scope || "").toLowerCase() === "poison" && am.tradeoff));
+  const poisonMasteryDc = 8 + prof + modifier(scores.Intelligence || 10);
+  const activePoisons = rawActivePoisons.map(ce => {
+    const pp = ce.poison || {};
+    const baseSaveDC = Number(pp.saveDC) || 14;
+    const masteryUpgraded = Boolean(hasPoisonMastery && poisonMasteryDc > baseSaveDC);
+    const saveDC = masteryUpgraded ? poisonMasteryDc : baseSaveDC;
+    const saveAbility = pp.saveAbility || "Constitution";
+    const damage = pp.damage || "2d4 poison";
+    const halfOnSuccess = pp.halfOnSuccess !== false;
+    const shotsMax = Number(pp.shotsMax) || 0;
+    const shotsRemaining = shotsMax > 0 ? Math.max(0, Number(pp.shotsRemaining ?? shotsMax)) : 0;
+    const duration = ce.duration || "1 minute";
+    const tradeoffText = hasPoisonMastery ? ("−" + prof + " DC for +" + (2 * prof) + " damage") : "";
+    const pBits = [
+      "DC " + saveDC + " " + saveAbility + (masteryUpgraded ? " (Poisoner Mastery)" : ""),
+      damage + (halfOnSuccess ? " (half on pass)" : ""),
+      shotsMax > 0 ? (shotsRemaining + "/" + shotsMax + " shots") : "",
+      duration,
+      hasPoisonStyleMax1 ? "Nat 1 save = max damage" : "",
+      hasPoisonMastery ? "+1 hit/ammo · " + tradeoffText : ""
+    ].filter(Boolean);
+    notes.push((ce.name || "Poison") + ": " + pBits.join(" · "));
+    return {
+      id: ce.id || "",
+      name: ce.name || "Poison",
+      saveDC,
+      baseSaveDC,
+      saveAbility,
+      damage,
+      halfOnSuccess,
+      shotsMax,
+      shotsRemaining,
+      duration,
+      masteryUpgraded,
+      nat1Max: hasPoisonStyleMax1,
+      extraHit: hasPoisonMastery,
+      tradeoffText,
+      source: ce.source || { kind: "equipment", name: ce.name || "Poison" }
+    };
+  });
+  const standardAmmo = weaponStandardAmmoSpec(rule);
+  if (loadedAmmoActive) {
+    const ap = loadedAmmoActive.params;
+    const ammoBits = [];
+    if (ap.overrideDice > 0 && ap.overrideDie > 0) {
+      ammoBits.push(ap.overrideDice + "d" + ap.overrideDie + " " + (ap.overrideDamageType || "kinetic") + " on hit");
+    } else if (ap.overrideDamageType) {
+      ammoBits.push("deals " + ap.overrideDamageType + " damage");
+    }
+    if (ap.areaHazard) ammoBits.push(ap.areaHazard);
+    else if (ap.saveAbility && ap.saveDC) {
+      const trigPrefix = ap.hitOrMiss
+        ? ("hit or miss" + (ap.blastRadiusFeet ? " (" + ap.blastRadiusFeet + "-ft radius)" : "") + ": ")
+        : (ap.blastRadiusFeet ? ("hit (" + ap.blastRadiusFeet + "-ft radius): ") : "hit ");
+      ammoBits.push(trigPrefix + "DC " + ap.saveDC + " " + ap.saveAbility + " save or " + (ap.extraDamage || "") + (ap.onFailCondition ? " + " + ap.onFailCondition : "") + (ap.halfOnSuccess ? " (half on pass)" : ""));
+    }
+    if (ap.onHitNote) ammoBits.push("hit: " + ap.onHitNote);
+    if (ap.specialNote) ammoBits.push(ap.specialNote);
+    if (ap.zeroHpEffect) ammoBits.push("0 HP: " + ap.zeroHpEffect);
+    if (ap.note) ammoBits.push(ap.note);
+    if (ammoBits.length) notes.push(loadedAmmoActive.rule.name + ": " + ammoBits.join(" · "));
+    if (ap.gunningEligible && cEffWep) {
+      if (cEffWep.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "burstrapid" && Array.isArray(cm.maxDamageOnSaveRoll))) {
+        notes.push("Gunning Style: specialized ammo natural 1 save = max damage");
+      }
+      if (cEffWep.attackDamageMods?.some(am => String(am.scope || "").toLowerCase() === "burstrapid" && am.tradeoff)) {
+        notes.push("Gunning Mastery: extends to specialized ammo saves");
+      }
     }
   }
   if (thrownMode && traits.noThrownLongRangeDisadv && !notes.includes("No long-range disadvantage")) notes.push("No long-range disadvantage");
-  if ((thrownMode || thrown) && typeof resolveDefenseEffects === "function" && resolveDefenseEffects(profile, session).combatTraits.some(ct => ct.kind === "thrownFreeDrawAndStep")) {
+  if ((thrownMode || thrown) && wDefTraitsAll.some(ct => ct.kind === "thrownFreeDrawAndStep")) {
     notes.push("Throwing Style: free draw & 5 ft step without opportunity attacks on thrown attack");
   }
   if (proficient && doubleProp && traits.powerAttacks.has("doubleWeapon")) {
-    notes.push("Power: −" + prof + " attack / +" + (useTwoHands || twoHanded ? Math.floor(prof * 1.5) : prof) + " damage");
+    if (melee && !thrownMode) notes.push("Power: −" + prof + " attack / +" + (useTwoHands || twoHanded ? Math.floor(prof * 1.5) : prof) + " damage");
     notes.push("Twin-Blade Mastery: max damage die grants +1 to next attack");
   }
-  if (proficient && melee && !twoHanded && !useTwoHands && traits.powerAttacks.has("dualMelee")) {
+  if (proficient && melee && !twoHanded && !useTwoHands && traits.powerAttacks.has("dualMelee") && (!session || hasDualMeleePowerAttackEligible(profile, session))) {
     notes.push("Dual-wield power: −" + prof + " attack / +" + prof + " damage");
   }
   if (hasFocus) notes.push(wepGroup + " Focus (+1 damage)");
   if (hasSupremacy) notes.push(wepGroup + " Supremacy (+1 hit)");
-  const hasIgnoreTwoHanded = Boolean(proficient && (cEffWep?.weaponRules || []).some(wr => wr.kind === "ignoreTwoHanded"));
-  if (twoHanded && hasIgnoreTwoHanded) notes.push("Titan's Power: ignore two-handed");
+  if (twoHanded && Boolean(proficient && (cEffWep?.weaponRules || []).some(wr => wr.kind === "ignoreTwoHanded"))) {
+    notes.push("Titan's Power: ignore two-handed");
+  }
   const missDmgMod = melee ? (cEffWep?.attackDamageMods || []).find(am => am.scope === "meleeWeapon" && am.onMiss) : null;
   if (missDmgMod) {
-    const missAb = missDmgMod.onMiss;
-    const missVal = Math.max(0, modifier(scores[missAb] || 10));
+    const missVal = Math.max(0, modifier(scores[missDmgMod.onMiss] || 10));
     notes.push((missDmgMod.sourceName || "Miss damage") + ": miss deals " + missVal + " " + damageType + " damage");
   }
   const isLightWep = /Lightweapon/i.test(rule.classification || "");
@@ -3738,231 +5869,123 @@ function weaponStats(profile, item, raging, session = null) {
   } else if (quarryEffectOn && session && hasSplashclassImprovement(profile, session, "Scout")) {
     notes.push("+1d4 (Splashclass Ranger’s Quarry, once per turn)");
   }
-  if (traits.isScout && (profile.level || 1) >= 20) {
+  if (classLevelOf(profile, "Scout") >= 20) {
     const fsIntMod = modifier(effectiveScores(profile, session).Intelligence);
     notes.push("Foe Slayer (" + signed(fsIntMod) + " hit or damage, once per turn)");
   }
   for (const wn of archetypePassiveSummary(profile, session).weaponNotes || []) notes.push(wn);
-  const hasUnifiedSpeciesCrit = Boolean(session && typeof resolveCombatEffects === "function" &&
-    resolveCombatEffects(profile, session).critMods.some(cm => cm.source?.kind === "species" && cm.brutalDice));
-  if (melee && traits.savageAttacks && !hasUnifiedSpeciesCrit) notes.push("Savage Attacks (+1 crit die)");
-  if (detached) notes.push("Detached (2 weapons)");
-  let effWepDmgBonus = 0;
-  let meleeDisadv = false;
-  let critMin = Math.max(16, 20 - totalCritBonus);
-  const matchesWeaponSource = e => {
-    const srcItem = e.source?.kind === "property" ? e.source.itemName : (e.source?.kind === "equipment" ? e.source.name : "");
-    if (e.source?.itemId != null && item.id != null) return e.source.itemId === item.id;
-    return !srcItem || normalizeName(srcItem) === normalizeName(item.name);
-  };
-  if (typeof resolveCombatEffects === "function") {
-    const cEff = resolveCombatEffects(profile, session);
-    const _skipGenericAmScopes = new Set(["explosive", "poison", "canister", "power", "twohandedmelee", "blasterover30ft", "rangedblasterover30", "doubleweapon", "versatileweapon", "dualmelee", "burstrapid"]);
-    for (const am of cEff.attackDamageMods) {
-      if (!matchesWeaponSource(am)) continue;
-      const sc = String(am.scope || "").toLowerCase();
-      if (sc === "burstrapid") {
-        const hasBurst = hasFireMode("burst");
-        const hasRapid = hasFireMode("rapid");
-        if (hasBurst || hasRapid) {
-          if (hasBurst) notes.push("Gunning Mastery: burst −" + prof + " DC for +" + prof + " damage");
-          if (hasRapid) notes.push("Gunning Mastery: rapid −" + prof + " DC for +" + (2 * prof) + " damage");
-          notes.push("Gunning Mastery: pass burst/rapid save deals " + Math.max(0, damageAbilityMod) + " damage");
-        }
-        continue;
-      }
-      if (_skipGenericAmScopes.has(sc)) continue;
-      if ((sc === "melee" && !melee) || (sc === "ranged" && !ranged)) continue;
-      if (am.ability && normalizeName(am.ability) !== normalizeName(ability)) continue;
-      if (am.weaponGroup && (!proficient || normalizeName(am.weaponGroup) !== normalizeName(wepGroup || ""))) continue;
-      if (!am.condition && !am.oncePerRound && !am.oncePerTurn && Number.isFinite(am.attackBonus) && am.attackBonus !== 0) {
-        toHit += am.attackBonus;
-        if (item.toHitOverride == null) attackBreakdown.push({ label: am.sourceName || "Feature", value: am.attackBonus, source: am.source || (am.sourceName ? { name: am.sourceName } : null) });
-      }
-      if (!am.condition && !am.oncePerRound && !am.oncePerTurn && Number.isFinite(am.damageBonus) && am.damageBonus !== 0) {
-        effWepDmgBonus += am.damageBonus;
-        damageBreakdown.push({ label: am.sourceName || "Feature", value: am.damageBonus, source: am.source || (am.sourceName ? { name: am.sourceName } : null) });
-      }
-      if ((am.oncePerRound || am.oncePerTurn) && am.note) {
-        const evalAtkNum = am.attackBonus != null
-          ? Number(typeof interpolateRuleTokens === "function" ? interpolateRuleTokens(String(am.attackBonus), profile, session) : am.attackBonus)
-          : null;
-        if (evalAtkNum === null || !Number.isFinite(evalAtkNum) || evalAtkNum > 0) {
-          const noteTxt = typeof interpolateRuleTokens === "function" ? interpolateRuleTokens(am.note, profile, session) : am.note;
-          if (!notes.includes(noteTxt)) notes.push(noteTxt);
-        }
-      }
-      if (am.addAbilityMod) {
-        if (sc !== "twf" || (!twoHanded && !useTwoHands && (light || traits.twfIgnoreLight))) {
-          notes.push(`${am.sourceName}: add ability modifier to Two-Weapon Fighting off-hand damage`);
-        }
-      }
-      if (am.addAbilityModToHit) {
-        if (sc !== "dwf" || Boolean(doubleProp)) {
-          notes.push(`${am.sourceName}: add ability modifier to Double-Weapon Fighting bonus attack roll`);
-        }
-      }
-      const _fmtVal = v => {
-        if (v == null) return "";
-        if (typeof v === "string" || typeof v === "number") return String(v);
-        if (typeof v === "object") {
-          const parts = [];
-          const evalPB = expr => {
-            if (typeof expr === "number" && Number.isFinite(expr)) return Math.abs(expr);
-            const s = String(expr || "").trim();
-            if (/^PB$/i.test(s)) return prof;
-            const m = s.match(/^([\d.]+)\s*\*\s*PB$/i);
-            if (m) return Math.floor(Number(m[1]) * prof);
-            const n = Number(s);
-            return Number.isFinite(n) ? Math.abs(n) : s;
-          };
-          if (v.attackPenalty) parts.push("−" + evalPB(v.attackPenalty) + " attack");
-          else if (v.attack) parts.push(String(v.attack) + " attack");
-          if (v.damageBonus) parts.push("+" + evalPB(v.damageBonus) + " damage");
-          else if (v.damage) parts.push(String(v.damage) + " damage");
-          if (v.summary || v.text || v.label) parts.push(String(v.summary || v.text || v.label));
-          return parts.join(" / ");
-        }
-        return "";
-      };
-      if (am.extraDamageFormula) notes.push(`${am.sourceName}: +${_fmtVal(am.extraDamageFormula)} damage`);
-      if (am.viciousBonusOnMaxDie !== undefined && am.source?.kind !== "property") notes.push(`${am.sourceName}: +${am.viciousBonusOnMaxDie} on max damage die`);
-      if (am.extraDice) { const ed = _fmtVal(am.extraDice); if (ed) notes.push(`${am.label || am.sourceName}: +${ed}`); }
-      if (am.tradeoff && !(am.source?.kind === "property" && am.tradeoff.trigger)) {
-        const tr = _fmtVal(am.tradeoff);
-        if (tr) notes.push(am.sourceName + ": " + tr);
-      }
-      if (am.condition) { const cd = _fmtVal(am.condition); if (cd) notes.push(`${am.sourceName}: ${cd}`); }
-    }
-    for (const wr of cEff.weaponRules) {
-      if (wr.kind === "enhancedStrikes" || wr.kind === "naturalWeapon" || wr.kind === "unarmedDie") continue;
-      if (!matchesWeaponSource(wr)) continue;
-      if (wr.weaponGroup && normalizeName(wr.weaponGroup) !== normalizeName(wepGroup || "")) continue;
-      if (wr.kind === "reach" && wr.params?.bonusFeet) {
-        if (wr.weaponGroup) continue;
-        if (melee) notes.push(`${wr.sourceName}: +${wr.params.bonusFeet} ft reach${wr.params.onYourTurnOnly ? " on your turn" : ""}`);
-        continue;
-      }
-      if (wr.kind === "meleeDisadvantage") {
-        if (melee) {
-          meleeDisadv = true;
-          notes.push(`${wr.sourceName}: ${wr.params?.name || "Melee attacks have disadvantage"}`);
-        }
-        continue;
-      }
-      if (wr.kind === "shiiChoPush") {
-        notes.push("Shii-Cho: push 5 ft (Strength DC " + (8 + toHit) + ")");
-        continue;
-      }
-      if (wr.kind === "djemSoStrBonus" && ability === "Strength") {
-        const hf = Math.max(1, Math.floor(Math.max(modOf("Wisdom"), modOf("Charisma")) / 2));
-        notes.push("Djem So: +" + hf + " to one Strength attack");
-        continue;
-      }
-      if (wr.kind === "oneHanded" && proficient) {
-        const baseStrNum = baseStrReq;
-        const stepUp = Number(wr.params?.strengthStepUp || 1);
-        const maxStr = Number(wr.params?.maxStrength || 21);
-        const oneHandStr = baseStrNum ? Math.min(maxStr, baseStrNum + 2 * stepUp) : Number(wr.params?.strengthBase || 11);
-        const unmet1H = scores.Strength < oneHandStr;
-        notes.push(`${wr.sourceName}: 1H wield (Strength ${oneHandStr}${unmet1H ? " unmet" : ""}, normal range only)`);
-        continue;
-      }
-      if (!wr.params?.name) continue;
-      const label = wr.params.name;
-      notes.push(`${wr.sourceName}: ${label}`);
-    }
-    for (const cm of cEff.critMods) {
-      if (!matchesWeaponSource(cm)) continue;
-      const csc = String(cm.scope || "").toLowerCase();
-      if ((csc === "melee" && !melee) || (csc === "ranged" && !ranged)) continue;
-      if (csc === "melee_dex" && !(melee && ability === "Dexterity")) continue;
-      if (csc === "unarmed" && !/unarmed/i.test(item.name || "")) continue;
-      if (csc === "burstrapid" && !hasSaveFireMode) continue;
-      if (csc === "power" || csc === "canister" || csc === "explosive" || csc === "poison") continue;
-      if (cm.weaponGroup && (!proficient || normalizeName(cm.weaponGroup) !== normalizeName(wepGroup || ""))) continue;
-      if (Number.isFinite(cm.critMin) && cm.critMin < critMin) critMin = Math.max(16, cm.critMin);
-      const delta = Number(cm.critRangeDelta);
-      if (Number.isFinite(delta) && delta > 0 && cm.source?.kind !== "property") {
-        critMin = Math.max(16, critMin - delta);
-      }
-      if (cm.source?.kind !== "property" && Number.isFinite(cm.brutalDice)) {
-        critDice += cm.brutalDice;
-        const label = cm.source?.kind === "class" && normalizeName(cm.sourceName) === "berserker" ? "Brutal Critical" : cm.sourceName;
-        notes.push(label + ": +" + cm.brutalDice + (cm.brutalDice === 1 ? " crit die" : " crit dice"));
-      }
-      if (cm.doubleAbilityMod) notes.push(`${cm.sourceName}: double ability modifier on crit`);
-      if (Array.isArray(cm.maxDamageOnSaveRoll)) {
-        const hasOtherMaxOn1 = cEff.critMods.some(other => {
-          if (other === cm || !Array.isArray(other.maxDamageOnSaveRoll) || !other.maxDamageOnSaveRoll.includes(1)) return false;
-          if (!matchesWeaponSource(other)) return false;
-          const osc = String(other.scope || "").toLowerCase();
-          if (osc === "power" || osc === "canister" || osc === "explosive" || osc === "poison") return false;
-          if ((osc === "melee" && !melee) || (osc === "ranged" && !ranged)) return false;
-          if (osc === "burstrapid" && !hasSaveFireMode) return false;
-          if (other.weaponGroup && (!proficient || normalizeName(other.weaponGroup) !== normalizeName(wepGroup || ""))) return false;
-          return true;
-        });
-        const rolls = (hasOtherMaxOn1 && Array.isArray(cm.stackMaxDamageOnSaveRoll)) ? cm.stackMaxDamageOnSaveRoll : cm.maxDamageOnSaveRoll;
-        notes.push(`${cm.sourceName}: max damage on natural ${rolls.join(" or ")} save`);
-      }
-      if (cm.burstLineOption && hasFireMode("burst")) {
-        notes.push(`${cm.sourceName}: burst may spray a 20×5 ft line`);
-      }
-      if (cm.rapidDoubleOneSet && hasFireMode("rapid")) {
-        notes.push(`${cm.sourceName}: rapid may double one damage die set`);
-      }
-    }
-    if (critMin < 20) {
-      const critIdx = notes.findIndex(n => /^Crit\s+\d+/.test(n));
-      if (critIdx >= 0) notes[critIdx] = "Crit " + critMin + "–20";
-      else notes.push("Crit " + critMin + "–20");
-    }
-    for (const rr of cEff.rerollRules) {
-      if (rr.scope === "melee" && !melee) continue;
-      if (rr.scope === "ranged" && !ranged) continue;
-      if (!rr.scope || rr.scope === "attack" || rr.scope === "melee" || rr.scope === "ranged" || rr.scope === "d20") {
-        if (Array.isArray(rr.abilities) && rr.abilities.length && !rr.abilities.some(a => normalizeName(a) === normalizeName(ability))) continue;
-        notes.push(`${rr.sourceName}: reroll ${rr.trigger || "1s"}${rr.condition ? " (" + rr.condition + ")" : ""}`);
+  if (session && typeof resolveContextualNotes === "function") {
+    for (const cn of resolveContextualNotes(profile, session, "attacks")) {
+      if (cn.ability && normalizeName(cn.ability) === normalizeName(ability)) {
+        notes.push(cn.source + ": " + cn.text);
       }
     }
   }
+  const hasUnifiedSpeciesCrit = Boolean(cEffWep?.critMods?.some(cm => cm.source?.kind === "species" && cm.brutalDice));
+  if (melee && traits.savageAttacks && !hasUnifiedSpeciesCrit) notes.push("Savage Attacks (+1 crit die)");
+  if (detached) notes.push("Detached (2 weapons)");
+
+  const applied = applyWeaponCombatEffects(profile, session, item, rule, weaponProperties, traits, cEff, {
+    melee, ranged, ability, damageAbilityMod, wepGroup, proficient, prof,
+    twoHanded, useTwoHands, light, heavy, doubleProp, baseStrReq, scores, modOf,
+    hasFireMode, hasSaveFireMode,
+    toHit: baseToHit,
+    critMin: Math.max(16, 20 - totalCritBonus),
+    critDice: baseCritDice,
+    attackBreakdown, damageBreakdown, notes
+  });
+  const { toHit, effWepDmgBonus, critMin, critDice, meleeDisadv, noDisadvantage } = applied;
+
   if (traits.powerAttacks.has("versatileWeapon")) {
-    if (melee && (twoHanded || useTwoHands)) {
+    if (melee && !thrownMode && (twoHanded || useTwoHands)) {
       notes.push("Versatile Mastery: hit forces Strength save DC " + (8 + toHit) + " (push 5 ft & step in)");
-    } else if (melee && !twoHanded && !useTwoHands && !(session && equippedRule(session, "shield"))) {
-      notes.push("Versatile Mastery: 1/turn pull target's shield (empty off-hand)");
+    } else if (melee && !thrownMode && !twoHanded && !useTwoHands) {
+      const shV = session ? equippedUnanchoredShield(session) : null;
+      const blockingShieldV = shieldOccupiesHand(shV);
+      const equippedWepCount = session
+        ? (session.equipped || []).filter(eq => eq.equipped && itemRule(eq.name, eq)?.category === "Weapon")
+            .reduce((n, eq) => n + Math.max(1, eq.detached ? 2 : (eq.quantity || 1)), 0)
+        : 1;
+      if (!blockingShieldV && equippedWepCount <= 1) {
+        notes.push("Versatile Mastery: 1/turn pull target's shield (empty off-hand)");
+      }
     }
-    if (proficient && versatile) {
+    if (proficient && melee && !thrownMode && versatile) {
       notes.push("Power: −" + prof + " attack / +" + (useTwoHands ? Math.floor(prof * 1.5) : prof) + " damage");
+    }
+  }
+  const infusedWep = session && typeof resolveInfusedEquipmentBonus === "function" ? resolveInfusedEquipmentBonus(profile, session, item) : null;
+  if (infusedWep && infusedWep.bonus > 0) {
+    attackBreakdown.push({ label: infusedWep.sourceName, value: infusedWep.bonus });
+    damageBreakdown.push({ label: infusedWep.sourceName, value: infusedWep.bonus });
+    notes.push(infusedWep.sourceName + " (+" + infusedWep.bonus + " attack & damage)");
+  }
+  const wepOv = typeof getElementOverride === "function" ? getElementOverride(session, "weapon", item.id || item.name, item.name) : null;
+  let finalToHit = toHit + (infusedWep?.bonus || 0);
+  let finalBonus = damageAbilityMod + (rule.flat || 0) + (item.damageBonus || 0) + rageBonus + heavyDmgBonus + enhancementDmgBonus + stanceDmg + (effMods.attackDamageBonus || 0) + (effMods.weaponDamageBonus || 0) + effWepDmgBonus + (infusedWep?.bonus || 0);
+  let finalAttackBreakdown = attackBreakdown;
+  let finalDamageBreakdown = damageBreakdown;
+  let finalDamageOverride = item.damageOverride || (!(dice > 0 && die > 0) ? "Special" : null);
+  let hasManualOverride = Boolean(
+    item.attackBonus ||
+    item.damageBonus ||
+    (item.toHitOverride !== null && item.toHitOverride !== undefined && Number.isFinite(Number(item.toHitOverride))) ||
+    (typeof item.damageOverride === "string" && item.damageOverride.trim())
+  );
+  if (wepOv) {
+    if (wepOv.toHitOverride !== null && wepOv.toHitOverride !== undefined && Number.isFinite(Number(wepOv.toHitOverride))) {
+      finalToHit = Number(wepOv.toHitOverride);
+      finalAttackBreakdown = [{ label: "Manual Override", value: finalToHit }];
+      hasManualOverride = true;
+    } else if (Number.isFinite(Number(wepOv.toHitBonus)) && Number(wepOv.toHitBonus) !== 0) {
+      const thb = Number(wepOv.toHitBonus);
+      finalToHit += thb;
+      finalAttackBreakdown = [...attackBreakdown, { label: "Manual", value: thb }];
+      hasManualOverride = true;
+    }
+    if (Number.isFinite(Number(wepOv.damageBonus)) && Number(wepOv.damageBonus) !== 0) {
+      const db = Number(wepOv.damageBonus);
+      finalBonus += db;
+      finalDamageBreakdown = [...damageBreakdown, { label: "Manual", value: db }];
+      hasManualOverride = true;
+    }
+    if (typeof wepOv.damageOverride === "string" && wepOv.damageOverride.trim()) {
+      finalDamageOverride = wepOv.damageOverride.trim();
+      hasManualOverride = true;
+    }
+    if (typeof wepOv.note === "string" && wepOv.note.trim()) {
+      notes.push("Manual override: " + wepOv.note.trim());
+      hasManualOverride = true;
     }
   }
   return {
     name: item.name,
-    toHit,
+    toHit: finalToHit,
     dice, die,
     type: damageType,
-    bonus: damageAbilityMod + (rule.flat || 0) + (item.damageBonus || 0) + rageBonus + heavyDmgBonus + stanceDmg + (effMods.attackDamageBonus || 0) + (effMods.weaponDamageBonus || 0) + effWepDmgBonus,
+    bonus: finalBonus,
+    hasManualOverride,
     modalModes, modalModeName, interlocking, detached, canGripTwoHands, hasFocus, hasSupremacy, wepGroup,
     switchSpec, switchActive, switchActiveType, strShort, defensiveAmount, recklessAmount, canChooseStrDex, heavyDmgBonus,
+    enhancementDmgBonus, activeEnhancements: mergedEnh.applied, activePoisons, loadedAmmo: loadedAmmoActive ? loadedAmmoActive.rule.name : "", standardAmmo,
+    effectiveProperties: props,
     weaponProperties, critDice,
     abilityMod,
-    override: item.damageOverride || (isSpecialWeapon ? "Special" : null),
+    override: finalDamageOverride,
     melee, ranged, finesse, versatile, useTwoHands, twoHanded, light, thrown, thrownMode,
-    reach, reload, doubleProp, proficient, ability,
+    reach, reload, effectiveReload, reloadActionOnly, noFreeHandReload, noAttackRoll, noAttackRollLabel, noAbilityDamage, doubleProp, proficient, ability,
     heavy,
-    disadvantage: dexShort || strShort || meleeDisadv || undersizedBlocked || pintsizedBlocked,
+    disadvantage: noDisadvantage ? false : (dexShort || strShort || meleeDisadv || undersizedBlocked || pintsizedBlocked),
     critMin,
     minRollPerDie,
     minRollTotal,
     minRollSource,
     minRollCondition,
-    attackBreakdown,
-    damageBreakdown,
+    attackBreakdown: finalAttackBreakdown,
+    damageBreakdown: finalDamageBreakdown,
     notes
   };
 }
-
 function damageNotation(stats) {
   if (stats.override) return String(stats.override);
   if (!stats.dice || !stats.die) return Math.max(1, stats.bonus) + " " + stats.type;
@@ -3984,6 +6007,25 @@ function equippedRule(session, group) {
     .find(rule => equipmentGroup(rule) === group);
 }
 
+function equippedUnanchoredShield(session) {
+  const item = (session?.equipped || []).find(eq => eq.equipped && !eq.anchored && equipmentGroup(itemRule(eq.name, eq)) === "shield");
+  return item ? itemRule(item.name, item) : null;
+}
+
+function shieldTierOf(rule) {
+  if (!rule || rule.armor !== "Shield") return "";
+  if (Number(rule.ac) >= 3 || /heavy/i.test(rule.name || "")) return "Heavy";
+  if (Number(rule.ac) === 2 || /medium/i.test(rule.name || "")) return "Medium";
+  return "Light";
+}
+
+function shieldOccupiesHand(rule) {
+  if (!rule || rule.armor !== "Shield") return false;
+  // PHB Ch. 5: Medium & heavy shield generators have a physical handheld component (orb/cross); only light shield generators are hands-free.
+  if (/generator/i.test(rule.name || "") && shieldTierOf(rule) === "Light") return false;
+  return true;
+}
+
 function armorStats(profile, session) {
   if (typeof _cachedFor === "function") return _cachedFor("armorStats", profile, session, () => _armorStatsUncached(profile, session));
   return _armorStatsUncached(profile, session);
@@ -3996,14 +6038,19 @@ function _armorStatsUncached(profile, session) {
   const traits = characterTraits(profile, session);
   const effMods = activeEffectModifiers(profile, session);
   const rawDex = modifier(scores.Dexterity);
-  const hasDexCap3 = typeof resolveDefenseEffects === "function" &&
-    resolveDefenseEffects(profile, session).combatTraits.some(ct => ct.kind === "dexCap3");
+  const defTraitsForCap = typeof resolveDefenseEffects === "function"
+    ? (resolveDefenseEffects(profile, session).combatTraits || []) : [];
+  const hasDexCap3 = defTraitsForCap.some(ct => ct.kind === "dexCap3");
+  const maxDexACFromTraits = defTraitsForCap
+    .filter(ct => ct.kind === "maxDexAC" && Number.isFinite(ct.value))
+    .reduce((min, ct) => Math.min(min, ct.value), Infinity);
   const maxDexCap = Math.min(
-    sp?.maxDexAC !== undefined ? sp.maxDexAC : Infinity,
+    maxDexACFromTraits,
     hasDexCap3 ? 3 : Infinity
   );
   const dex = Number.isFinite(maxDexCap) ? Math.min(rawDex, maxDexCap) : rawDex;
-  const allowUnarmored = Boolean(traits.unarmoredDefense && !armor && (traits.unarmoredDefenseAllowsShield || !shield));
+  const unanchoredShield = equippedUnanchoredShield(session);
+  const allowUnarmored = Boolean(traits.unarmoredDefense && !armor && (traits.unarmoredDefenseAllowsShield || !unanchoredShield));
   const unarmoredExtra = allowUnarmored ? modifier(scores[traits.unarmoredDefense]) : 0;
 
   let unarmoredAC = 10 + dex + unarmoredExtra;
@@ -4011,7 +6058,7 @@ function _armorStatsUncached(profile, session) {
   const nat = sp?.naturalArmor;
   if (nat) {
     const natAC = nat.base + (nat.addDex ? dex : 0);
-    if (!armor && (nat.noArmorBenefit || natAC > unarmoredAC)) {
+    if (!armor && natAC > unarmoredAC) {
       unarmoredAC = natAC;
       unarmoredLabel = sp.name + " Natural Armor (" + nat.base + (nat.addDex ? " + DEX" : "") + ")";
     }
@@ -4035,8 +6082,6 @@ function _armorStatsUncached(profile, session) {
       armorDex = 0;
     }
   }
-  const hasSpeciesACPrim = (sp?.effects || []).some(e => e.type === "acBonus" && !e.when && !e.condition);
-  const speciesACBonus = hasSpeciesACPrim ? 0 : (sp?.acBonus || 0);
   const isLightShield = Boolean(shield && (/light/i.test(shield.name) || Number(shield.ac) === 1));
   const wieldingHeavyWeapon = (session?.equipped || []).some(item => {
     if (!item.equipped) return false;
@@ -4071,9 +6116,10 @@ function _armorStatsUncached(profile, session) {
   const shieldSizeBlockedReason = !shieldSizeBlocked ? "" : (_hasPintsizedArm ? "Pintsized: cannot use medium or heavy shields" : "Undersized: cannot use heavy shields");
   const lightShieldSuppressed = Boolean(isLightShield && wieldingHeavyWeapon);
   const shieldBonus = (lightShieldSuppressed || shieldAnchored || shieldSizeBlocked || shieldImbalancedActive) ? 0 : ((Number(shield?.ac) || 0) + shieldVersBonus);
+  const _hasIgnoreHeavyArmorStr = _armTraits.some(ct => ct.kind === "ignoreHeavyArmorStr");
   const strengthShort = (rule, prof) => {
     if (!rule) return false;
-    if (sp?.ignoreHeavyArmorStr && rule?.armor === "Heavy") return false;
+    if (_hasIgnoreHeavyArmorStr && rule?.armor === "Heavy") return false;
     const minStr = prof ? prof.strengthMin : armorPropertyProfile(rule?.properties).strengthMin;
     return minStr > 0 && scores.Strength < minStr;
   };
@@ -4089,11 +6135,14 @@ function _armorStatsUncached(profile, session) {
       if (t.includes("shield")) effArmProfs.add("Shield");
     }
   }
-  const nonproficient = Boolean(
+  const armorNonproficient = Boolean(
+    armor && !traits.armorProficiencies.has(armor.armor) && !effArmProfs.has(armor.armor)
+  );
+  const shieldNonproficient = Boolean(
     shieldSizeBlocked ||
-    (armor && !traits.armorProficiencies.has(armor.armor) && !effArmProfs.has(armor.armor)) ||
     (shield && !traits.armorProficiencies.has(shieldTier) && !effArmProfs.has(shieldTier) && !effArmProfs.has("Shield"))
   );
+  const nonproficient = armorNonproficient || shieldNonproficient;
   // Weapon Defensive (+X AC) & Reckless (-X AC) active stances
   let weaponStanceAC = 0;
   const stanceSources = [];
@@ -4115,37 +6164,48 @@ function _armorStatsUncached(profile, session) {
     }
   }
   const strSpeedPenalty = (strengthShort(armor, armorProf) || (!shieldAnchored && strengthShort(shield, shieldProf))) ? 10 : 0;
-  const absorptive = armorProf.absorptive + shieldProf.absorptive;
-  const spikedProp = shieldProf.spikedProp;
-  const chargingMax = armorProf.chargingMax + shieldProf.chargingMax;
-  const battlemindAC = (!armor && !shield && effMods.unarmoredACBonus) ? effMods.unarmoredACBonus : 0;
+  const absorptive = armorProf.absorptive + (shieldAnchored ? 0 : shieldProf.absorptive);
+  const spikedProp = shieldAnchored ? "" : shieldProf.spikedProp;
+  const chargingMax = armorProf.chargingMax + (shieldAnchored ? 0 : shieldProf.chargingMax);
   const extraACSources = [...effMods.acSources, ...stanceSources];
-  if (battlemindAC) extraACSources.push(effMods.unarmoredACBonusSource);
   if (anchorCoverAC) extraACSources.push("Anchor cover (+" + anchorCoverAC + ")");
   if (interlockingAC) extraACSources.push("Interlocking (+" + interlockingAC + ")");
   const defAC = typeof resolveDefenseEffects === "function" ? resolveDefenseEffects(profile, session) : null;
   let primitiveACBonus = 0;
+  const winningFormulaAbilities = new Set();
+  if (!armor && allowUnarmored && traits.unarmoredDefense) {
+    winningFormulaAbilities.add("Dexterity");
+    winningFormulaAbilities.add(traits.unarmoredDefense);
+  } else if (!armor || armorDex > 0) {
+    winningFormulaAbilities.add("Dexterity");
+  }
   if (defAC) {
-    for (const ab of defAC.acBonuses) {
-      if (!ab.condition) {
-        primitiveACBonus += ab.value;
-        extraACSources.push(`${ab.source} (${signed(ab.value)})`);
-      }
+    const hasNoArmorBenefit = Boolean(nat?.noArmorBenefit || defAC.acFormulas.some(af => af.noArmorBenefit));
+    if (hasNoArmorBenefit && armor) {
+      base = 10 + dex;
+      armorDex = 0;
+      unarmoredLabel = "Unarmored (10 + DEX)";
+      winningFormulaAbilities.clear();
+      winningFormulaAbilities.add("Dexterity");
     }
     for (const af of defAC.acFormulas) {
+      if (af.swapDexWith) continue;
       if (Array.isArray(af.armorTiers) && af.armorTiers.length) {
-        if (!armor || !af.armorTiers.includes(armor.armor) || !/Dex modifier/i.test(armor.ac || "")) continue;
-        const altMods = (af.abilities || []).map(abName => modifier(scores[abName])).filter(Number.isFinite);
+        if (hasNoArmorBenefit || !armor || !af.armorTiers.includes(armor.armor) || !/Dex modifier/i.test(armor.ac || "")) continue;
+        const altMods = (af.abilities || []).map(abName => ({ abName, m: modifier(scores[abName]) })).filter(x => Number.isFinite(x.m));
         if (!altMods.length) continue;
-        const bestAlt = Math.min(Math.max(...altMods), limit);
+        altMods.sort((a, b) => b.m - a.m);
+        const bestAlt = Math.min(altMods[0].m, limit);
         if (bestAlt > armorDex) {
           armorDex = bestAlt;
+          winningFormulaAbilities.delete("Dexterity");
+          winningFormulaAbilities.add(altMods[0].abName);
           extraACSources.push(`${af.label || af.source} (${(af.abilities || []).join("/")})`);
         }
         continue;
       }
-      if (af.requiresUnarmored && armor && !(af.allowLightArmor && armor.armor === "Light")) continue;
-      if (af.allowShield === false && shield) continue;
+      if (af.requiresUnarmored && !af.noArmorBenefit && armor && !(af.allowLightArmor && armor.armor === "Light")) continue;
+      if (af.allowShield === false && unanchoredShield) continue;
       let val = Number(af.base) || 10;
       for (const abName of af.abilities || []) {
         let m = modifier(scores[abName]);
@@ -4156,21 +6216,86 @@ function _armorStatsUncached(profile, session) {
         base = val;
         armorDex = 0;
         unarmoredLabel = af.label || af.source;
+        winningFormulaAbilities.clear();
+        for (const abName of af.abilities || []) winningFormulaAbilities.add(abName);
+      }
+    }
+    for (const af of defAC.acFormulas) {
+      if (!af.swapDexWith) continue;
+      if (winningFormulaAbilities.has("Dexterity") && !winningFormulaAbilities.has(af.swapDexWith)) {
+        const swapMod = modifier(scores[af.swapDexWith]);
+        if (Number.isFinite(swapMod)) {
+          if (armor && !hasNoArmorBenefit) {
+            const cappedSwap = Math.min(swapMod, limit);
+            if (cappedSwap > armorDex) {
+              armorDex = cappedSwap;
+              winningFormulaAbilities.delete("Dexterity");
+              winningFormulaAbilities.add(af.swapDexWith);
+              extraACSources.push(`${af.label || af.source} (${af.swapDexWith})`);
+            }
+          } else if (swapMod > dex) {
+            base = base - dex + swapMod;
+            winningFormulaAbilities.delete("Dexterity");
+            winningFormulaAbilities.add(af.swapDexWith);
+            unarmoredLabel = (unarmoredLabel ? (unarmoredLabel + " · ") : "") + (af.label || af.source);
+          }
+        }
+      }
+    }
+    for (const ab of defAC.acBonuses) {
+      if (!ab.condition) {
+        let bonusVal = ab.value;
+        if (ab.excludeFormulaAbilities && Array.isArray(ab.abilityOptions)) {
+          const eligible = ab.abilityOptions.filter(opt => !winningFormulaAbilities.has(opt.ability));
+          bonusVal = eligible.length ? Math.max(...eligible.map(opt => opt.value)) : 0;
+        }
+        if (bonusVal) {
+          primitiveACBonus += bonusVal;
+          extraACSources.push(`${ab.source} (${signed(bonusVal)})`);
+        }
       }
     }
   }
+  if (session && typeof resolveInfusedEquipmentBonus === "function") {
+    const equippedArmorItem = armor ? (session.equipped || []).find(i => i.equipped && equipmentGroup(itemRule(i.name, i)) === "armor") : null;
+    const _infNoArmor = Boolean(defAC?.acFormulas?.some(af => af.noArmorBenefit) || nat?.noArmorBenefit);
+    const infArmor = (equippedArmorItem && !_infNoArmor) ? resolveInfusedEquipmentBonus(profile, session, equippedArmorItem) : null;
+    const infShield = (!infArmor && shieldItem && !shieldAnchored) ? resolveInfusedEquipmentBonus(profile, session, shieldItem) : null;
+    const infDef = infArmor || infShield;
+    if (infDef && infDef.bonus > 0) {
+      primitiveACBonus += infDef.bonus;
+      extraACSources.push(`${infDef.sourceName} (+${infDef.bonus})`);
+    }
+  }
+  const itemAC = resolveEquippedItemACBonuses(profile, session, { shieldAnchored, lightShieldSuppressed, shieldSizeBlocked, shieldImbalancedActive });
+  const itemACBonus = itemAC.total || 0;
   const manualACMod = Number(session?.statModifiers?.ac) || 0;
   if (manualACMod) extraACSources.push("Manual modifier (" + signed(manualACMod) + ")");
-  let computed = (profile.acOverride ?? (base + armorDex + shieldBonus + speciesACBonus + (profile.acBonus || 0))) + effMods.acBonus + battlemindAC + weaponStanceAC + anchorCoverAC + interlockingAC + primitiveACBonus + manualACMod;
-  if (effMods.minAC && computed < effMods.minAC) {
-    computed = effMods.minAC;
-    extraACSources.push(effMods.minACSource + " (min " + effMods.minAC + ")");
+  if (isStatblockProfile(profile)) {
+    const sbAcVal = Number(profile.statblock.ac?.value) || 10;
+    const sbAcSrc = profile.statblock.ac?.source || "Natural / Armor";
+    unarmoredLabel = sbAcSrc;
+    base = sbAcVal;
+    armorDex = 0;
   }
+  const hasManagedAcOv = !isStatblockProfile(profile) && Array.isArray(session?.importTweaks) && session.importTweaks.some(t => t && t.category === "ac" && t.mode === "override");
+  const hasManagedAcBonus = !isStatblockProfile(profile) && Array.isArray(session?.importTweaks) && session.importTweaks.some(t => t && t.category === "ac" && t.mode === "bonus");
+  const acImportTw = resolveImportTweakStatDelta(profile, session, "ac");
+  const effectiveAcOverride = isStatblockProfile(profile)
+    ? (Number(profile.statblock.ac?.value) || 10)
+    : (hasManagedAcOv ? acImportTw.override : (profile?.acOverride ?? null));
+  const effectiveExportAcBonus = isStatblockProfile(profile)
+    ? 0
+    : (hasManagedAcBonus ? (acImportTw.bonus || 0) : (profile?.acBonus || 0));
+  let computed = (effectiveAcOverride ?? (base + armorDex + shieldBonus + effectiveExportAcBonus)) + effMods.acBonus + weaponStanceAC + anchorCoverAC + interlockingAC + primitiveACBonus + itemACBonus + manualACMod;
   return {
     value: computed,
     armor, shield,
     unarmoredLabel,
+    unarmoredDefenseClass: allowUnarmored ? (traits.unarmoredDefenseClass || "") : "",
     effectBonus: effMods.acBonus + weaponStanceAC,
+    itemACBonus,
+    itemACSources: itemAC.sources,
     formulaParts: {
       base,
       armorDex,
@@ -4180,20 +6305,21 @@ function _armorStatsUncached(profile, session) {
       unarmoredAbility: allowUnarmored ? traits.unarmoredDefense : "",
       unarmoredExtra,
       shieldBonus,
-      speciesACBonus,
-      exportBonus: profile.acBonus || 0,
-      acOverride: profile.acOverride,
-      allEffectBonus: effMods.acBonus + battlemindAC + weaponStanceAC + anchorCoverAC + interlockingAC + primitiveACBonus,
-      manualACMod,
-      minAC: effMods.minAC || 0,
-      minACSource: effMods.minACSource || ""
+      exportBonus: effectiveExportAcBonus,
+      acOverride: isStatblockProfile(profile) ? null : effectiveAcOverride,
+      allEffectBonus: effMods.acBonus + weaponStanceAC + anchorCoverAC + interlockingAC + primitiveACBonus,
+      itemACBonus,
+      manualACMod
     },
     effectSources: extraACSources,
     speedPenalty: strSpeedPenalty,
     absorptive,
     lightShieldSuppressed, shieldSizeBlocked, shieldSizeBlockedReason, shieldHasAnchor, shieldAnchored, anchorCoverAC, shieldHasInterlocking, shieldInterlockingVal, shieldInterlocked, interlockingAC, shieldHasLambent, shieldLambentActive, shieldHasImbalanced, shieldImbalancedActive, shieldVersProp, shieldVersBonus, chargingMax,
     spikedProp,
+    shieldBonus,
     heavy: armor?.armor === "Heavy",
+    armorNonproficient,
+    shieldNonproficient,
     nonproficient,
     stealth: Boolean(armor?.properties?.some(property => property.toLowerCase() === "bulky") && !(armor?.armor === "Medium" && traits.armorExpertMedMastery))
   };
@@ -4201,21 +6327,27 @@ function _armorStatsUncached(profile, session) {
 
 function speedBreakdown(profile, session, conditions = null) {
   const sp = speciesRecord(profile?.species);
-  const base = sp?.speed || 30;
+  const sbSpd = isStatblockProfile(profile) ? profile.statblock.speed : null;
+  const heritage = !sbSpd ? resolveSpeciesHeritageRecord(profile) : null;
+  const base = sbSpd ? (Number.isFinite(sbSpd.walk) ? sbSpd.walk : 0) : (Number(heritage?.parentSpecies?.speed) || sp?.speed || 30);
   const traits = characterTraits(profile, session);
   const armor = armorStats(profile, session);
   const effMods = activeEffectModifiers(profile, session);
   const passive = passiveFeatureProfile(profile, session);
-  const unarmoredBonus = ((!armor.armor || (traits.monkArmorAllowed && (armor.armor.armor === "Light" || armor.armor.armor === "Medium"))) && !armor.shield) ? traits.unarmoredMovement : 0;
+  const _armorTierAllowed = !armor.armor || (traits.monkArmorAllowed && (traits.monkArmorAllowedTiers?.size ? traits.monkArmorAllowedTiers.has(armor.armor.armor) : (armor.armor.armor === "Light" || armor.armor.armor === "Medium")));
+  const unarmoredBonus = (_armorTierAllowed && (!armor.shield || armor.shieldAnchored)) ? traits.unarmoredMovement : 0;
   const armorExpertBonus = (traits.armorExpertLightSpeed && armor.armor?.armor === "Light") ? 5 : 0;
   const featBonus = traits.featSpeedBonus + armorExpertBonus;
   const featSources = [...traits.featSpeedSources, ...(armorExpertBonus ? [(traits.armorExpertSource || "Armor Mastery") + " (+5 ft in light armor)"] : [])];
   const archWalkBonus = archetypePassiveSummary(profile, session).walkBonus || 0;
   const spdEff = typeof resolveDefenseEffects === "function" ? (resolveDefenseEffects(profile, session).speeds || []) : [];
   let effWalkBonus = 0;
+  const effWalkSources = [];
   let effWalkBase = base;
   let effWalkMult = 1;
-  const effAltModes = {};
+  const effWalkMultSources = [];
+  const effAltRel = {};
+  const effAltNumeric = {};
   let effSlowedStep = passive.slowedStep;
   let standFromProneFeet = null;
   for (const se of spdEff) {
@@ -4228,11 +6360,20 @@ function speedBreakdown(profile, session, conditions = null) {
     const mode = String(se.mode || "walk").toLowerCase();
     if (mode === "walk") {
       if (Number.isFinite(se.base)) effWalkBase = Math.max(effWalkBase, se.base);
-      if (Number.isFinite(se.bonus)) effWalkBonus += se.bonus;
-      if (Number.isFinite(se.multiplier) && se.multiplier >= 0) effWalkMult *= se.multiplier;
+      if (Number.isFinite(se.bonus) && se.bonus !== 0) {
+        effWalkBonus += se.bonus;
+        effWalkSources.push((se.source || "Effect") + " (" + signed(se.bonus) + " ft)");
+      }
+      if (Number.isFinite(se.multiplier) && se.multiplier >= 0) {
+        effWalkMult *= se.multiplier;
+        if (se.multiplier !== 1) {
+          effWalkMultSources.push({ label: se.source || "Effect", multiplier: se.multiplier, sourceObj: se.sourceObj || null });
+        }
+      }
     } else if (["climb", "swim", "fly", "burrow", "crawl"].includes(mode)) {
-      if (se.equalsWalk || se.base === "walk") effAltModes[mode] = "walk";
-      else if (Number.isFinite(se.base)) effAltModes[mode] = Math.max(effAltModes[mode] || 0, se.base);
+      if (se.equalsWalk || se.base === "walk") effAltRel[mode] = "walk";
+      else if (se.halfWalk || se.base === "halfWalk") { if (effAltRel[mode] !== "walk") effAltRel[mode] = "halfWalk"; }
+      else if (Number.isFinite(se.base)) effAltNumeric[mode] = Math.max(effAltNumeric[mode] || 0, se.base);
     }
   }
   const manualSpeedMod = Number(session?.statModifiers?.speed) || 0;
@@ -4245,21 +6386,36 @@ function speedBreakdown(profile, session, conditions = null) {
   else if (carry.overCapacity) live = Math.min(live, 5);
   else if (carry.heavilyEncumbered) live = Math.max(0, live - 20);
   else if (carry.encumbered) live = Math.max(0, live - 10);
+  if (effMods.speedMax !== null && Number.isFinite(effMods.speedMax)) {
+    live = Math.min(live, effMods.speedMax);
+  }
 
-  const mergedModes = {...passive.speeds, ...effAltModes, ...effMods.altSpeeds};
   const modes = {};
-  const flyHalved = Boolean(sp?.speeds?.flyArmorHalved && armor.armor && (armor.armor.armor === "Medium" || armor.armor.armor === "Heavy"));
-  for (const key of ["climb", "swim", "fly", "burrow", "crawl"]) {
-    if (mergedModes[key] === "walk") modes[key] = live;
-    else if (typeof mergedModes[key] === "number" && mergedModes[key] > 0) {
-      const mScaled = Math.floor(mergedModes[key] * effMods.speedMultiplier);
-      modes[key] = conditions ? movementSpeed(mScaled, conditions, effSlowedStep) : mScaled;
+  const flyHalved = Boolean((spdEff || []).some(se => se.mode === "fly" && se.armorHalved) && armor.armor && (armor.armor.armor === "Medium" || armor.armor.armor === "Heavy"));
+  const resolveAltCand = cand => {
+    if (cand === "walk") return live;
+    if (cand === "halfWalk") return Math.floor(live / 10) * 5;
+    if (typeof cand === "number" && cand > 0) {
+      const mScaled = Math.floor(cand * effMods.speedMultiplier);
+      return conditions ? movementSpeed(mScaled, conditions, effSlowedStep) : mScaled;
     }
+    return null;
+  };
+  for (const key of ["climb", "swim", "fly", "burrow", "crawl"]) {
+    let bestMode = null;
+    for (const cand of [sbSpd?.[key], passive.speeds[key], effAltRel[key], effAltNumeric[key], effMods.altSpeeds[key]]) {
+      const resolved = resolveAltCand(cand);
+      if (resolved !== null && (bestMode === null || resolved > bestMode)) bestMode = resolved;
+    }
+    if (bestMode !== null) modes[key] = bestMode;
     if (key === "fly" && flyHalved && modes.fly) {
       modes.fly = Math.floor(modes.fly / 2);
     }
     if (key === "fly" && effMods.flySpeedZero) {
       modes.fly = 0;
+    }
+    if (effMods.speedMax !== null && Number.isFinite(effMods.speedMax) && typeof modes[key] === "number") {
+      modes[key] = Math.min(modes[key], effMods.speedMax);
     }
     if (speedZeroedByEffect) {
       modes[key] = 0;
@@ -4274,6 +6430,10 @@ function speedBreakdown(profile, session, conditions = null) {
     effectBonus: effMods.speedBonus,
     effectMultiplier: effMods.speedMultiplier,
     effectSources: effMods.speedSources,
+    primitiveWalkBonus: effWalkBonus,
+    primitiveWalkSources: effWalkSources,
+    primitiveWalkMultiplier: effWalkMult,
+    primitiveWalkMultiplierSources: effWalkMultSources,
     armorPenalty: armor.speedPenalty,
     manualMod: manualSpeedMod,
     slowedStep: effSlowedStep,
@@ -4289,8 +6449,11 @@ function speedBreakdown(profile, session, conditions = null) {
       ...((typeof resolveDefenseEffects === "function" ? resolveDefenseEffects(profile, session).speeds : []).flatMap(sp => {
         const out = [];
         if (Number.isFinite(sp.jumpMultiplier) && sp.jumpMultiplier > 1) out.push(`${sp.source}: ×${sp.jumpMultiplier} jump distance`);
-        if (sp.ignoreDifficultTerrain) out.push(`${sp.source}: ignore difficult terrain`);
-        if (sp.note) out.push(`${sp.source}: ${sp.note}`);
+        if (sp.ignoreDifficultTerrain) {
+          const dtLbl = (sp.sourceObj?.kind === "class" && normalizeName(sp.source) === "scout") ? "Pathfinder" : sp.source;
+          out.push(`${dtLbl}: ignore difficult terrain`);
+        }
+        if (sp.note) out.push(`${sp.source}: ${interpolateRuleTokens(sp.note, profile, session)}`);
         return out;
       }))
     ],
@@ -4312,13 +6475,15 @@ function hasEquippedFixedWeapon(session) {
 
 function weaponHasFreeHand(session, releasingWeapon = null) {
   const shield = (session?.equipped || []).find(gear => gear.equipped && equipmentGroup(itemRule(gear.name, gear)) === "shield");
-  let occupied = shield && !shield.anchored && !/generator/i.test(shield.name) ? (shield.twoHanded ? 2 : 1) : 0;
+  const shieldRule = shield ? itemRule(shield.name, shield) : null;
+  let occupied = shield && !shield.anchored && shieldOccupiesHand(shieldRule) ? (shield.twoHanded ? 2 : 1) : 0;
   for (const gear of session?.equipped || []) {
     if (!gear.equipped) continue;
     const { rule: active } = activeWeaponRule(gear);
     if (active?.category !== "Weapon") continue;
     const properties = weaponPropertyProfile(active.properties);
     if (properties.fixed?.occupiesHands === 0) continue;
+    if ((active.effects || []).some(e => e.type === "weaponRule" && e.kind === "handsFree" && e.params?.occupiesHands === 0)) continue;
     const twoHands = properties.twoHanded || gear.twoHanded === true ||
       (properties.doubleProp && !(gear.detached && properties.interlocking) && gear.twoHanded !== false && occupied === 0);
     occupied += twoHands && gear !== releasingWeapon ? 2 : 1;
@@ -4328,12 +6493,16 @@ function weaponHasFreeHand(session, releasingWeapon = null) {
 }
 
 function canUseWeapon(session, item, profile = null) {
-  const shield = equippedRule(session, "shield");
+  const shield = equippedUnanchoredShield(session);
   const { rule: baseRule } = activeWeaponRule(item);
   const properties = baseRule?.properties || [];
   const wp = weaponPropertyProfile(properties);
-  if (wp.fixed?.requiresFreeHand && !weaponHasFreeHand(session)) return false;
-  if (!shield || /generator/i.test(shield.name)) return true;
+  const hasFixedIgnoreFullHand = Boolean(
+    profile && typeof resolveCombatEffects === "function" &&
+    resolveCombatEffects(profile, session).weaponRules.some(wr => wr.kind === "fixedIgnoreFullHand" && wr.params?.ignoreFullHand !== false)
+  );
+  if (wp.fixed?.requiresFreeHand && !hasFixedIgnoreFullHand && !weaponHasFreeHand(session)) return false;
+  if (!shield || !shieldOccupiesHand(shield)) return true;
   const hasIgnoreTwoHanded = Boolean(
     profile && typeof resolveCombatEffects === "function" &&
     resolveCombatEffects(profile, session).weaponRules.some(wr => wr.kind === "ignoreTwoHanded") &&
@@ -4341,13 +6510,20 @@ function canUseWeapon(session, item, profile = null) {
   );
   if (wp.twoHanded && !hasIgnoreTwoHanded) return false;
   if (profile && characterTraits(profile, session).ignoreObtrusiveShield) return true;
-  return !armorPropertyProfile(shield.properties).obtrusive ||
-    wp.lightWeapon;
+  const isHeavyShield = shieldTierOf(shield) === "Heavy" || armorPropertyProfile(shield.properties).obtrusive;
+  return !isHeavyShield || wp.lightWeapon;
 }
 
+let _inCastingStats = false;
 function castingStats(profile, session) {
-  if (typeof _cachedFor === "function") return _cachedFor("castingStats", profile, session, () => _castingStatsUncached(profile, session));
-  return _castingStatsUncached(profile, session);
+  const run = () => {
+    if (_inCastingStats) return null;
+    _inCastingStats = true;
+    try { return _castingStatsUncached(profile, session); }
+    finally { _inCastingStats = false; }
+  };
+  if (typeof _cachedFor === "function") return _cachedFor("castingStats", profile, session, run);
+  return run();
 }
 function _castingStatsUncached(profile, session) {
   const cls = classRecord(profile?.className);
@@ -4442,15 +6618,15 @@ function _castingStatsUncached(profile, session) {
     const eLvl = entry.levels;
     const eStep = eCls?.levelChanges?.[String(Math.min(20, eLvl))] || {};
     const eArchStep = eArch ? _readArchetypeTableRow(eArch, eLvl) : {};
-    const eArchCast = eArch?.mechanics?.casting || null;
+    const eArchCast = eArch?.casting || eArch?.mechanics?.casting || null;
     const eOverride = Boolean(eArchCast?.overrideTable);
     const eBaseMax = parseNumericStat(eStep["Max Power Level"]);
     const eArchMax = parseNumericStat(eArchStep["Max Power Level"]);
     const eClsPotMax = parseNumericStat(eCls?.levelChanges?.["20"]?.["Max Power Level"]) || Math.round((Number(eCls?.casterRatio) || 0) * 9);
-    const eArchPotMax = parseNumericStat(eArch?.leveledTable?.["20"]?.["Max Power Level"]) || (eArch?.casterType && eArch.casterType !== "None" ? 4 : 0);
+    const eArchPotMax = parseNumericStat((eArch ? _readArchetypeTableRow(eArch, 20) : {})["Max Power Level"]) || (eArch?.casterType && eArch.casterType !== "None" ? 4 : 0);
 
     // Hybrid casting archetypes (usesBasePoints: true, e.g., Way of Technology, Artificer Engineering, Aqinos Form, Inquisitor Technique, Path of Synthesis)
-    if (eArchCast?.usesBasePoints) {
+    if (eArchCast?.usesBasePoints && (!eArchCast.minLevel || eLvl >= eArchCast.minLevel)) {
       if (eArchCast.type === "Tech") {
         hasHybridTechOnForce = true;
         hybridTechMaxLvl = Math.max(hybridTechMaxLvl, eBaseMax);
@@ -4496,12 +6672,15 @@ function _castingStatsUncached(profile, session) {
   let unlockedForceKnown = 0;
   let unlockedForceMaxLvl = 0;
   for (const fu of forceUnlocks) {
+    const fuOpt = fu.sourceName && typeof classOptionRule === "function" ? classOptionRule(fu.sourceName) : null;
+    const fuClsLvl = (fuOpt?.className && typeof classLevelOf === "function") ? Number(classLevelOf(profile, fuOpt.className, session) || 0) : 0;
+    const fuLvl = fuClsLvl > 0 ? fuClsLvl : (profile?.level || 1);
     const baseK = Number.isFinite(Number(fu.baseKnown)) ? Number(fu.baseKnown) : 0;
-    const schedK = Array.isArray(fu.knownSchedule) ? fu.knownSchedule.filter(req => (profile?.level || 1) >= req).length : 0;
+    const schedK = Array.isArray(fu.knownSchedule) ? fu.knownSchedule.filter(req => fuLvl >= req).length : 0;
     unlockedForceKnown = Math.max(unlockedForceKnown, baseK + schedK);
     if (fu.maxLevelSchedule && typeof fu.maxLevelSchedule === "object") {
       for (const [reqLvl, maxL] of Object.entries(fu.maxLevelSchedule)) {
-        if ((profile?.level || 1) >= Number(reqLvl)) unlockedForceMaxLvl = Math.max(unlockedForceMaxLvl, Number(maxL) || 0);
+        if (fuLvl >= Number(reqLvl)) unlockedForceMaxLvl = Math.max(unlockedForceMaxLvl, Number(maxL) || 0);
       }
     }
   }
@@ -4518,14 +6697,14 @@ function _castingStatsUncached(profile, session) {
   const lightOvAb = fRep.Wisdom || castEff?.forceAbilityOverride || "";
   if (lightOvAb && scores[lightOvAb] !== undefined) {
     const ovMod = rawModOf(lightOvAb);
-    if (ovMod > lightMod) { lightMod = ovMod; lightAbility = lightOvAb; }
+    if (castEff?.forceAbilityReplace || ovMod > lightMod) { lightMod = ovMod; lightAbility = lightOvAb; }
   }
   let darkAbility = "Charisma";
   let darkMod = chaMod;
   const darkOvAb = fRep.Charisma || castEff?.forceAbilityOverride || "";
   if (darkOvAb && scores[darkOvAb] !== undefined) {
     const ovMod = rawModOf(darkOvAb);
-    if (ovMod > darkMod) { darkMod = ovMod; darkAbility = darkOvAb; }
+    if (castEff?.forceAbilityReplace || ovMod > darkMod) { darkMod = ovMod; darkAbility = darkOvAb; }
   }
   const forceAbility = lightMod >= darkMod ? lightAbility : darkAbility;
   const forceMod = Math.max(lightMod, darkMod);
@@ -4537,7 +6716,7 @@ function _castingStatsUncached(profile, session) {
   let techMod = intMod;
   if (castEff?.techAbilityOverride && scores[castEff.techAbilityOverride] !== undefined) {
     const ovMod = rawModOf(castEff.techAbilityOverride);
-    if (ovMod > techMod) { techMod = ovMod; techAbility = castEff.techAbilityOverride; }
+    if (castEff.techAbilityReplace || ovMod > techMod) { techMod = ovMod; techAbility = castEff.techAbilityOverride; }
   }
   const techAtkMod = modOf(techAbility);
 
@@ -4581,8 +6760,11 @@ function _castingStatsUncached(profile, session) {
       }
     }
   }
-  const effForceMax = forceMax + (castEff?.forceMaxBonus || 0) + mcExtraForce;
-  const effTechMax = techMax + (castEff?.techMaxBonus || 0) + mcExtraTech;
+  const compPen = typeof computeCompanionOverPbPenalties === "function"
+    ? computeCompanionOverPbPenalties(profile, session)
+    : { forcePoints: 0, techPoints: 0, hitDice: 0 };
+  let effForceMax = Math.max(0, forceMax + (castEff?.forceMaxBonus || 0) + mcExtraForce - (compPen.forcePoints || 0));
+  let effTechMax = Math.max(0, techMax + (castEff?.techMaxBonus || 0) + mcExtraTech - (compPen.techPoints || 0));
   const baseDCBonus = characterTraits(profile, session).castingDCBonus || 0;
   const baseAtkBonus = characterTraits(profile, session).castingAttackBonus || 0;
 
@@ -4590,10 +6772,52 @@ function _castingStatsUncached(profile, session) {
   const fAtkBonus = baseAtkBonus + (castEff?.forceAttackBonus || 0);
   const tDCBonus = baseDCBonus + (castEff?.techDCBonus || 0);
   const tAtkBonus = baseAtkBonus + (castEff?.techAttackBonus || 0);
+
+  let sbForceBlock = null;
+  let sbTechBlock = null;
+  if (isStatblockProfile(profile) && Array.isArray(profile.statblock.casting)) {
+    for (const blk of profile.statblock.casting) {
+      if (blk.kind === "tech") {
+        if (!sbTechBlock || (!blk.innate && sbTechBlock.innate)) sbTechBlock = blk;
+      } else {
+        if (!sbForceBlock || (!blk.innate && sbForceBlock.innate)) sbForceBlock = blk;
+      }
+    }
+    if (sbForceBlock) {
+      if (Number.isFinite(sbForceBlock.points) && sbForceBlock.points > 0) effForceMax = Math.max(effForceMax, sbForceBlock.points);
+    }
+    if (sbTechBlock) {
+      if (Number.isFinite(sbTechBlock.points) && sbTechBlock.points > 0) effTechMax = Math.max(effTechMax, sbTechBlock.points);
+    }
+  }
+  const sbMaxForceLvl = sbForceBlock ? Math.max(maxForceLevel, Number(sbForceBlock.maxPowerLevel) || 0) : maxForceLevel;
+  const sbMaxTechLvl = sbTechBlock ? Math.max(maxTechLevel, Number(sbTechBlock.maxPowerLevel) || 0) : maxTechLevel;
+  const sbForceAb = sbForceBlock?.ability || forceAbility;
+  const sbTechAb = sbTechBlock?.ability || techAbility;
+  const baseForceMax = effForceMax;
+  const baseTechMax = effTechMax;
+  const manForceMax = resourceMaxOverride(session, "forcePoints");
+  const manTechMax = resourceMaxOverride(session, "techPoints");
+  if (baseForceMax > 0) effForceMax = Math.max(1, baseForceMax + manForceMax);
+  if (baseTechMax > 0) effTechMax = Math.max(1, baseTechMax + manTechMax);
+  const manFDC = Number(session?.statModifiers?.forceDC) || 0;
+  const manFAtk = Number(session?.statModifiers?.forceAttack) || 0;
+  const manTDC = Number(session?.statModifiers?.techDC) || 0;
+  const manTAtk = Number(session?.statModifiers?.techAttack) || 0;
+  const profBonus = Number.isFinite(Number(profile?.proficiency)) ? Number(profile.proficiency) : 2;
+  const finalForceDC = (Number.isFinite(sbForceBlock?.saveDC) ? sbForceBlock.saveDC : (8 + profBonus + forceMod)) + fDCBonus + manFDC;
+  const finalForceAtk = (Number.isFinite(sbForceBlock?.attackBonus) ? sbForceBlock.attackBonus : (profBonus + forceAtkMod)) + fAtkBonus + manFAtk;
+  const finalTechDC = (Number.isFinite(sbTechBlock?.saveDC) ? sbTechBlock.saveDC : (8 + profBonus + techMod)) + tDCBonus + manTDC;
+  const finalTechAtk = (Number.isFinite(sbTechBlock?.attackBonus) ? sbTechBlock.attackBonus : (profBonus + techAtkMod)) + tAtkBonus + manTAtk;
+  const finalLightDC = sbForceBlock ? finalForceDC : (8 + profBonus + lightMod + fDCBonus + manFDC);
+  const finalLightAtk = sbForceBlock ? finalForceAtk : (profBonus + lightAtkMod + fAtkBonus + manFAtk);
+  const finalDarkDC = sbForceBlock ? finalForceDC : (8 + profBonus + darkMod + fDCBonus + manFDC);
+  const finalDarkAtk = sbForceBlock ? finalForceAtk : (profBonus + darkAtkMod + fAtkBonus + manFAtk);
   return {
-    hasForce: forcePowers.length > 0 || effForceMax > 0 || hasForceFeat || forceUnlocks.length > 0,
-    hasTech: techPowers.length > 0 || effTechMax > 0 || hasTechFeat,
+    hasForce: forcePowers.length > 0 || effForceMax > 0 || hasForceFeat || forceUnlocks.length > 0 || Boolean(hasHybridForceOnTech && effTechMax > 0) || Boolean(sbForceBlock),
+    hasTech: techPowers.length > 0 || effTechMax > 0 || hasTechFeat || Boolean(hasHybridTechOnForce && effForceMax > 0) || Boolean(sbTechBlock),
     forceUsesFocusPoints: Boolean(forceUnlocks.some(u => u.usesFocusPoints) && !isForceClass),
+    forceUniversalOnly: Boolean(!isForceClass && !hasForceFeat && forceUnlocks.length > 0 && forceUnlocks.every(u => u.universalOnly)),
     forcePowers,
     techPowers,
     forceGranted: granted.force,
@@ -4611,6 +6835,10 @@ function _castingStatsUncached(profile, session) {
     effectiveTechCasterLevel: techMC.casterLevel,
     forceKnownByClass: forceContributors.map(c => ({ className: c.className, levels: c.levels, knownCap: c.known, maxLevel: c.maxLvl })),
     techKnownByClass: techContributors.map(c => ({ className: c.className, levels: c.levels, knownCap: c.known, maxLevel: c.maxLvl })),
+    baseForceMax,
+    baseTechMax,
+    manualForceMax: baseForceMax > 0 ? manForceMax : 0,
+    manualTechMax: baseTechMax > 0 ? manTechMax : 0,
     forceMax: effForceMax,
     techMax: effTechMax,
     forceRemaining: Math.max(0, effForceMax - (session?.forceUsed || 0)),
@@ -4619,30 +6847,83 @@ function _castingStatsUncached(profile, session) {
     tempTech: Math.max(0, session?.tempTech || 0),
     forceTotalRemaining: Math.max(0, effForceMax - (session?.forceUsed || 0)) + Math.max(0, session?.tempForce || 0),
     techTotalRemaining: Math.max(0, effTechMax - (session?.techUsed || 0)) + Math.max(0, session?.tempTech || 0),
-    maxForceLevel,
-    maxTechLevel,
-    forceAbility,
-    techAbility,
+    maxForceLevel: sbMaxForceLvl,
+    maxTechLevel: sbMaxTechLvl,
+    forceAbility: sbForceAb,
+    techAbility: sbTechAb,
     forceMod,
-    forceDC: 8 + profile.proficiency + forceMod + fDCBonus,
-    forceAttack: profile.proficiency + forceAtkMod + fAtkBonus,
-    techDC: 8 + profile.proficiency + techMod + tDCBonus,
-    techAttack: profile.proficiency + techAtkMod + tAtkBonus,
-    lightDC: 8 + profile.proficiency + lightMod + fDCBonus,
-    lightAttack: profile.proficiency + lightAtkMod + fAtkBonus,
-    lightAbility,
-    darkDC: 8 + profile.proficiency + darkMod + fDCBonus,
-    darkAttack: profile.proficiency + darkAtkMod + fAtkBonus,
-    darkAbility,
+    manualForceDC: manFDC,
+    manualForceAttack: manFAtk,
+    manualTechDC: manTDC,
+    manualTechAttack: manTAtk,
+    forceDC: finalForceDC,
+    forceAttack: finalForceAtk,
+    techDC: finalTechDC,
+    techAttack: finalTechAtk,
+    lightDC: finalLightDC,
+    lightAttack: finalLightAtk,
+    lightAbility: sbForceBlock ? sbForceAb : lightAbility,
+    darkDC: finalDarkDC,
+    darkAttack: finalDarkAtk,
+    darkAbility: sbForceBlock ? sbForceAb : darkAbility,
     itemDCs: (castEff?.itemDCMods || []).map(m => ({
       source: m.sourceName,
       formula: m.dcFormula || "",
-      dc: m.dcFormula ? (8 + profile.proficiency + modifier(scores.Intelligence || 10)) : null,
+      dc: m.dcFormula ? (8 + profBonus + modifier(scores.Intelligence || 10)) : null,
       note: m.note || ""
     })),
     castingRestrictions: castEff ? castEff.restrictions : [],
     castingNotes: castEff ? castEff.notes : []
   };
+}
+
+function statblockInnateCastingUses(profile, session = null) {
+  const byName = new Map();
+  const pools = [];
+  const atWillSet = new Set();
+  if (!isStatblockProfile(profile) || !Array.isArray(profile.statblock?.casting)) {
+    return { byName, pools, atWillSet };
+  }
+  const spentMap = (session && typeof session.spent === "object" && session.spent) || {};
+  for (const blk of profile.statblock.casting) {
+    if (!blk || typeof blk !== "object") continue;
+    const isInnate = Boolean(blk.innate);
+    const kind = blk.kind === "tech" ? "Tech" : "Force";
+    const tiers = Array.isArray(blk.powers) && blk.powers.length
+      ? blk.powers
+      : Object.entries(blk.groups || {}).map(([tier, list]) => ({ tier, list }));
+    for (const tier of tiers) {
+      if (!tier || !Array.isArray(tier.list)) continue;
+      const perDay = Number.isInteger(Number(tier.perDay)) && Number(tier.perDay) > 0 ? Number(tier.perDay) : 0;
+      const isInnateAtWill = isInnate && !perDay;
+      for (const rawName of tier.list) {
+        const name = String(rawName || "").trim();
+        const key = normalizeName(name);
+        if (!key) continue;
+        if (perDay > 0) {
+          const id = "sbInnate:" + key;
+          if (!byName.has(key)) {
+            const spent = Math.max(0, Math.min(perDay, Number(spentMap[id]) || 0));
+            const entry = {
+              id,
+              name,
+              kind,
+              innate: isInnate,
+              max: perDay,
+              spent,
+              remaining: Math.max(0, perDay - spent),
+              tierLabel: tier.tier || (perDay + "/day")
+            };
+            byName.set(key, entry);
+            pools.push(entry);
+          }
+        } else if (isInnateAtWill) {
+          atWillSet.add(key);
+        }
+      }
+    }
+  }
+  return { byName, pools, atWillSet };
 }
 
 function highLevelCastingMinLevel(profile, session, casting = null) {
@@ -4652,10 +6933,10 @@ function highLevelCastingMinLevel(profile, session, casting = null) {
   for (const entry of entries) {
     const eCls = entry.record;
     const eArch = entry.archetypeRecord;
-    const eArchCast = eArch?.mechanics?.casting || null;
+    const eArchCast = eArch?.casting || eArch?.mechanics?.casting || null;
     const eOverride = Boolean(eArchCast?.overrideTable);
     const eClsPot = parseNumericStat(eCls?.levelChanges?.["20"]?.["Max Power Level"]) || Math.round((Number(eCls?.casterRatio) || 0) * 9);
-    const eArchPot = parseNumericStat(eArch?.leveledTable?.["20"]?.["Max Power Level"]) || (eArch?.casterType && eArch.casterType !== "None" ? 4 : 0);
+    const eArchPot = parseNumericStat((eArch ? _readArchetypeTableRow(eArch, 20) : {})["Max Power Level"]) || (eArch?.casterType && eArch.casterType !== "None" ? 4 : 0);
     const hasBaseCast = eCls?.casterType === "Force" || eCls?.casterType === "Tech";
     const hasArchCast = !eArchCast?.usesBasePoints && (eArch?.casterType === "Force" || eArch?.casterType === "Tech" || eArchCast?.type === "Force" || eArchCast?.type === "Tech");
     if (!hasBaseCast && !hasArchCast) continue;
@@ -4715,7 +6996,7 @@ function characterResources(profile, session) {
       resetOn: "long"
     });
   }
-  if (profile.leapMax) {
+  if (profile.leapMax && !(typeof resolveResourceEffects === "function" && (resolveResourceEffects(profile, session).pools || []).some(p => p.id === "fyrnock_leap"))) {
     list.push({
       id: "leap",
       label: "Fyrnock’s leap",
@@ -4742,6 +7023,68 @@ function characterResources(profile, session) {
       resetOn: "short"
     });
   }
+  if (isStatblockProfile(profile)) {
+    const sb = profile.statblock;
+    const st = (session && typeof session.statblockState === "object" && session.statblockState) || {};
+    if (sb.legendary && Array.isArray(sb.legendary.actions) && sb.legendary.actions.length) {
+      const legMax = Math.max(1, Number(sb.legendary.count) || 3);
+      const legUsed = Math.max(0, Math.min(legMax, Number(st.legendaryUsed) || 0));
+      list.push({
+        id: "statblock:legendary",
+        label: "Legendary Actions",
+        value: legMax - legUsed,
+        max: legMax,
+        resetOn: "turn"
+      });
+    }
+    const _addSbItems = (items, prefix) => {
+      (items || []).forEach((it, idx) => {
+        const slug = String(it.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+        const key = `${prefix}:${slug || idx}:${idx}`;
+        if (it.rechargeMin) {
+          const spent = Boolean(st.rechargeSpent?.[key]);
+          list.push({
+            id: "statblock:rech:" + key,
+            label: it.name,
+            value: spent ? 0 : 1,
+            max: 1,
+            resetOn: "trigger"
+          });
+        } else if (Array.isArray(it.effects) && it.effects.some(ef => ef && ef.type === "resourcePool" && ef.id)) {
+          return;
+        } else {
+          const limMax = (Number.isInteger(it.usesPerDay) && it.usesPerDay > 0) ? it.usesPerDay
+            : (Number.isInteger(it.uses) && it.uses > 0) ? it.uses
+            : (it.cadence === "oncePerShortRest" || it.cadence === "oncePerLongRest") ? 1 : 0;
+          if (limMax > 0) {
+            const spent = Math.max(0, Math.min(limMax, Number(st.limitedSpent?.[key]) || 0));
+            list.push({
+              id: "statblock:lim:" + key,
+              label: it.name,
+              value: limMax - spent,
+              max: limMax,
+              resetOn: it.cadence === "oncePerShortRest" ? "short" : "long"
+            });
+          }
+        }
+      });
+    };
+    const sortedActs = [...(sb.actions || []).filter(a => a.isMultiattack), ...(sb.actions || []).filter(a => !a.isMultiattack)];
+    _addSbItems(sb.traits, "trait");
+    _addSbItems(sortedActs, "act");
+    _addSbItems(sb.bonusActions, "bonus");
+    _addSbItems(sb.reactions, "react");
+    const innateInfo = statblockInnateCastingUses(profile, session);
+    for (const ip of innateInfo.pools) {
+      list.push({
+        id: ip.id,
+        label: ip.name + " (" + ip.tierLabel + ")",
+        value: ip.remaining,
+        max: ip.max,
+        resetOn: "long"
+      });
+    }
+  }
   if (casting.hasForce) {
     list.push({
       id: "tempForce",
@@ -4762,8 +7105,14 @@ function characterResources(profile, session) {
   }
   const maxPowerLevel = Math.max(casting.maxForceLevel, casting.maxTechLevel);
   const hlcMin = highLevelCastingMinLevel(profile, session, casting);
+  const _structuredCastSlotLevels = new Set(
+    (typeof resolveResourceEffects === "function" ? (resolveResourceEffects(profile, session).pools || []) : [])
+      .map(p => Number(p?.castSlotLevel) || 0)
+      .filter(n => n > 0)
+  );
   if (hlcMin > 0 && maxPowerLevel >= hlcMin) {
     for (let lvl = hlcMin; lvl <= Math.min(9, maxPowerLevel); lvl++) {
+      if (casting.forceUsesFocusPoints && !casting.techMax && _structuredCastSlotLevels.has(lvl)) continue;
       const key = "level" + lvl;
       const used = Boolean(session.highLevelCasting?.[key]);
       list.push({
@@ -4782,7 +7131,8 @@ function characterResources(profile, session) {
       label: "Force Recovery",
       value: Math.max(0, 1 - (session.spent.forceRecovery || 0)),
       max: 1,
-      resetOn: "long"
+      resetOn: "long",
+      powerType: "force"
     });
     if (consularLvl >= 2) {
       const shieldMax = 2 + [5, 9, 13, 17].filter(req => consularLvl >= req).length;
@@ -4791,17 +7141,22 @@ function characterResources(profile, session) {
         label: "Force Shield",
         value: Math.max(0, shieldMax - (session.spent.forceShield || 0)),
         max: shieldMax,
-        resetOn: "long"
+        resetOn: "long",
+        powerType: "force"
       });
     }
     if (consularLvl >= 20 && session.signaturePower) {
-      list.push({
-        id: "signaturePower",
-        label: "Signature Power (" + session.signaturePower + ")",
-        value: Math.max(0, 1 - (session.spent.signaturePower || 0)),
-        max: 1,
-        resetOn: "short"
-      });
+      const sigRule = typeof powerRule === "function" ? powerRule(session.signaturePower) : null;
+      if (sigRule && sigRule.type === "Force" && sigRule.level === 3) {
+        list.push({
+          id: "signaturePower",
+          label: "Signature Power (" + sigRule.name + ")",
+          value: Math.max(0, 1 - (session.spent.signaturePower || 0)),
+          max: 1,
+          resetOn: "short",
+          powerType: "force"
+        });
+      }
     }
   }
   if (traits.isGuardian) {
@@ -4812,7 +7167,8 @@ function characterResources(profile, session) {
       label: "Channel the Force",
       value: Math.max(0, cfMax - (session.spent.channelForce || 0)),
       max: cfMax,
-      resetOn: "short"
+      resetOn: "short",
+      powerType: "force"
     });
   }
   const fighterLvl = classLevelOf(profile, "Fighter");
@@ -4867,10 +7223,11 @@ function characterResources(profile, session) {
   }
   if (sup.freeD4Max > 0) {
     const chosenFreeD4 = session.combatOptionChoices?.["Superiority Mastery: Free d4 Maneuver"]?.[0] || "";
+    const smSpent = session.spent.superiority_mastery_d4 !== undefined ? session.spent.superiority_mastery_d4 : (session.spent.superiorityMasteryD4 || 0);
     list.push({
       id: "superiorityMasteryD4",
       label: chosenFreeD4 ? ("Superiority Mastery (d4 · " + chosenFreeD4 + ")") : "Superiority Mastery (d4)",
-      value: Math.max(0, sup.freeD4Max - (session.spent.superiorityMasteryD4 || 0)),
+      value: Math.max(0, sup.freeD4Max - smSpent),
       max: sup.freeD4Max,
       resetOn: "long"
     });
@@ -4908,28 +7265,25 @@ function characterResources(profile, session) {
   }
   if (scholarLvl >= 14) {
     const ccMax = scholarLvl >= 17 ? 6 : 5;
+    const ccSpent = session.spent.calm_and_collected !== undefined ? session.spent.calm_and_collected : (session.spent.calmAndCollected || 0);
     list.push({
       id: "calmAndCollected",
       label: "Calm and Collected",
-      value: Math.max(0, ccMax - (session.spent.calmAndCollected || 0)),
+      value: Math.max(0, ccMax - ccSpent),
       max: ccMax,
       resetOn: "long"
     });
   }
   // Class Improvement resource pools are emitted via SW5E_CLASS_IMPROVEMENTS resourcePool effects
-  const monkResStep = classLevelStepFor(profile, "Monk");
-  const baseFocusMax = parseNumericStat(monkResStep["Focus Points"]);
-  const focusPoolModBonus = typeof resolveCastingEffects === "function" ? (resolveCastingEffects(profile, session).focusMaxBonus || 0) : 0;
-  const focusExtra = baseFocusMax > 0
-    ? (focusPoolModBonus > 0 ? focusPoolModBonus : (traits.focusMaxHalfForceMod ? Math.max(1, Math.floor(Math.max(modifier(scores.Wisdom), modifier(scores.Charisma)) / 2)) : 0))
-    : 0;
-  const focusMax = baseFocusMax + focusExtra;
-  if (focusMax > 0) {
+  const focStats = focusStats(profile, session);
+  if (focStats.focusMax > 0) {
     list.push({
       id: "focus",
       label: "Focus Points",
-      value: Math.max(0, focusMax - (session.spent.focus || 0)),
-      max: focusMax,
+      value: focStats.focusRemaining,
+      max: focStats.focusMax,
+      baseMax: focStats.baseFocusMax,
+      manualMax: focStats.manualFocusMax,
       resetOn: "short"
     });
   }
@@ -4961,55 +7315,6 @@ function characterResources(profile, session) {
       value: Math.max(0, ca.uses - (session.spent[key] || 0)),
       max: ca.uses,
       resetOn: ca.resetOn || "short"
-    });
-  }
-  const spRec = speciesRecord(profile?.species);
-  for (const ct of (spRec?.combatTraits || [])) {
-    if (!ct.uses || (ct.minLevel && (profile.level || 1) < ct.minLevel)) continue;
-    const key = "spTrait:" + normalizeName(ct.name);
-    list.push({
-      id: key,
-      label: ct.name + " (" + spRec.name + ")",
-      value: Math.max(0, ct.uses - (session.spent[key] || 0)),
-      max: ct.uses,
-      resetOn: ct.resetOn || "short"
-    });
-  }
-  if (spRec?.specialAttack) {
-    list.push({
-      id: "speciesSpecial",
-      label: spRec.specialAttack.name,
-      value: Math.max(0, 1 - (session.spent.speciesSpecial || 0)),
-      max: 1,
-      resetOn: spRec.specialAttack.resetOn || "short"
-    });
-  }
-  if (spRec?.furyOfTheSmall) {
-    list.push({
-      id: "furyOfTheSmall",
-      label: "Fury of the Small",
-      value: Math.max(0, 1 - (session.spent.furyOfTheSmall || 0)),
-      max: 1,
-      resetOn: "short"
-    });
-  }
-  if (spRec?.primitiveNerves) {
-    list.push({
-      id: "primitiveNerves",
-      label: "Primitive Nerves",
-      value: Math.max(0, 1 - (session.spent.primitiveNerves || 0)),
-      max: 1,
-      resetOn: "short"
-    });
-  }
-  if (spRec?.echaniArt) {
-    const eaMax = Math.max(1, modifier(scores.Wisdom));
-    list.push({
-      id: "echaniArt",
-      label: "Echani Art",
-      value: Math.max(0, eaMax - (session.spent.echaniArt || 0)),
-      max: eaMax,
-      resetOn: "long"
     });
   }
   // Charging pool is registered via effect-engine resourcePool (id: armor_charging)
@@ -5090,25 +7395,92 @@ function characterResources(profile, session) {
         label: gp.name + " (Free Cast)",
         value: Math.max(0, gp.freeCasts - (session?.spent?.[gpId] || 0)),
         max: gp.freeCasts,
-        resetOn: gp.recharge || "long"
+        resetOn: gp.recharge || "long",
+        powerType: String(gp.powerType || "").toLowerCase()
       }, gp.sourceName || gp.name, { allowSameSource: true });
     }
   }
   if (typeof resolveResourceEffects === "function") {
+    const mergedPools = [];
+    const stackableIds = new Set(["armor_charging"]);
     for (const pool of resolveResourceEffects(profile, session).pools) {
       const pid = pool.id || ("eff_" + normalizeName(pool.name || "pool"));
-      const lbl = pool.name || pool.source?.name || "Feature";
       const evaluatedMax = evaluateResourceMax(pool.max, profile, scores, casting, pool.min);
-      let maxVal = Number.isFinite(evaluatedMax) ? evaluatedMax : 1;
+      const maxVal = Number.isFinite(evaluatedMax) ? evaluatedMax : 1;
       if (maxVal <= 0) continue;
+      const existing = stackableIds.has(pid) ? mergedPools.find(mp => mp.pid === pid) : null;
+      if (existing) {
+        existing.maxVal += maxVal;
+      } else {
+        mergedPools.push({ pid, pool, maxVal });
+      }
+    }
+    const restRollByPoolId = new Map();
+    if (session?.restRollValues && typeof resolveRestTriggerChoices === "function") {
+      for (const spec of resolveRestTriggerChoices(profile, session, "")) {
+        const rId = spec.restTrigger?.resourceId;
+        const vals = rId ? session.restRollValues[spec.featureName] : null;
+        if (rId && Array.isArray(vals) && vals.length) restRollByPoolId.set(rId, vals);
+      }
+    }
+    for (const { pid, pool, maxVal } of mergedPools) {
+      const baseLbl = pool.name || pool.source?.name || "Feature";
+      const savedRolls = restRollByPoolId.get(pid);
+      const rollSuffix = savedRolls ? ("Rolled: " + savedRolls.join(", ")) : "";
+      const lbl = rollSuffix ? (baseLbl + " · " + rollSuffix) : baseLbl;
+      const noteStr = [pool.rechargeNote || "", rollSuffix].filter(Boolean).join(" · ");
       registerResource({
         id: pid,
         label: lbl,
         value: Math.max(0, maxVal - (session?.spent?.[pid] !== undefined ? session.spent[pid] : (pid === "power_surge" ? Math.max(0, maxVal - 1) : (pid === "armor_charging" || pool.recharge === "trigger" ? maxVal : 0)))),
         max: maxVal,
-        note: pool.rechargeNote || "",
-        resetOn: pool.recharge || "long"
+        note: noteStr,
+        resetOn: pool.recharge || "long",
+        powerType: String(pool.powerType || "").toLowerCase()
       }, pool.source?.name || "", { allowSameSource: true });
+    }
+  }
+  for (const r of list) {
+    if (!r || !r.id) continue;
+    if (r.id === "forcePoints") {
+      r.baseMax = casting.baseForceMax;
+      r.manualMax = casting.manualForceMax;
+      r.overridable = true;
+      continue;
+    }
+    if (r.id === "techPoints") {
+      r.baseMax = casting.baseTechMax;
+      r.manualMax = casting.manualTechMax;
+      r.overridable = true;
+      continue;
+    }
+    if (r.id === "focus") {
+      r.baseMax = focStats.baseFocusMax;
+      r.manualMax = focStats.manualFocusMax;
+      r.overridable = true;
+      continue;
+    }
+    if (r.id === "superiority") {
+      r.baseMax = sup.baseQty;
+      r.manualMax = sup.manualSuperiorityMax;
+      r.overridable = true;
+      continue;
+    }
+    const canOv = isOverridableResourcePool(r);
+    r.overridable = canOv;
+    if (canOv) {
+      const baseMaxVal = Number(r.max) || 0;
+      const delta = resourceMaxOverride(session, r.id);
+      r.baseMax = baseMaxVal;
+      r.manualMax = delta;
+      if (delta !== 0) {
+        const spent = Math.max(0, baseMaxVal - (Number(r.value) || 0));
+        r.max = Math.max(1, baseMaxVal + delta);
+        r.value = Math.max(0, r.max - spent);
+      }
+    } else {
+      r.baseMax = r.max;
+      r.manualMax = 0;
     }
   }
   return list;
@@ -5212,6 +7584,17 @@ function checkClassOptionPrerequisite(profile, session, opt) {
   if (reqLvl > 0 && optOwnerLvl < reqLvl) {
     reasons.push("Requires Level " + reqLvl);
   }
+  const archList = (Array.isArray(opt?.archetypes) && opt.archetypes.length)
+    ? opt.archetypes
+    : (opt?.archetype ? [opt.archetype] : []);
+  if (archList.length) {
+    const clsList = typeof characterClasses === "function" ? characterClasses(profile, session) : [];
+    const ownerEntry = opt.className ? clsList.find(c => normalizeName(c.name) === normalizeName(opt.className)) : null;
+    const activeArch = normalizeName(ownerEntry?.archetype || (ownerEntry?.isStarting !== false ? (session?.approach || profile?.approach || profile?.archetype || "") : ""));
+    if (!activeArch || !archList.some(a => normalizeName(a) === activeArch)) {
+      reasons.push("Requires " + archList.join(" or "));
+    }
+  }
   if (raw) {
     const parts = raw.split(",").map(p => p.trim()).filter(Boolean);
     for (const part of parts) {
@@ -5243,10 +7626,82 @@ function checkClassOptionPrerequisite(profile, session, opt) {
   return {met: reasons.length === 0, reason: reasons.join(" · ")};
 }
 
+function findDependentPowers(profile, session, powerName, opts = {}) {
+  const targetKey = normalizeName(powerName);
+  if (!targetKey) return [];
+  const list = Array.isArray(opts?.knownPowers)
+    ? opts.knownPowers
+    : (typeof activePowerNames === "function" ? activePowerNames(profile, session) : (Array.isArray(session?.powers) ? session.powers : []));
+  const deps = [];
+  const seen = new Set();
+  for (const nm of list) {
+    const k = normalizeName(nm);
+    if (!k || k === targetKey || seen.has(k)) continue;
+    const rule = typeof powerRule === "function" ? powerRule(nm) : null;
+    if (rule?.prerequisite && normalizeName(rule.prerequisite) === targetKey) {
+      seen.add(k);
+      deps.push(rule.name);
+    }
+  }
+  return deps;
+}
+
+function findDependentManeuvers(profile, session, maneuverName, opts = {}) {
+  const targetKey = normalizeName(maneuverName);
+  if (!targetKey) return [];
+  const list = Array.isArray(opts?.knownManeuvers)
+    ? opts.knownManeuvers
+    : (Array.isArray(session?.maneuvers) ? session.maneuvers : []);
+  const catalog = typeof SW5E_MANEUVERS !== "undefined" && Array.isArray(SW5E_MANEUVERS) ? SW5E_MANEUVERS : [];
+  const deps = [];
+  const seen = new Set();
+  for (const nm of list) {
+    const k = normalizeName(nm);
+    if (!k || k === targetKey || seen.has(k)) continue;
+    const entry = catalog.find(m => normalizeName(m.name) === k);
+    const raw = String(entry?.prerequisite || "").trim();
+    if (!raw || !/\bmaneuver$/i.test(raw)) continue;
+    let reqName = raw.replace(/\s+maneuver$/i, "").trim();
+    if (normalizeName(reqName) === k) reqName = reqName.replace(/\s*\((?:Improved|Greater)\)$/i, "").trim();
+    if (normalizeName(reqName) === targetKey) {
+      seen.add(k);
+      deps.push(entry.name);
+    }
+  }
+  return deps;
+}
+
+function findDependentClassOptions(profile, session, optName, opts = {}) {
+  const targetKey = normalizeName(optName);
+  if (!targetKey) return [];
+  const list = Array.isArray(opts?.knownOptions)
+    ? opts.knownOptions
+    : (Array.isArray(session?.classOptions) ? session.classOptions : []);
+  const deps = [];
+  const seen = new Set();
+  for (const nm of list) {
+    const k = normalizeName(nm);
+    if (!k || k === targetKey || seen.has(k)) continue;
+    const rule = typeof classOptionRule === "function" ? classOptionRule(nm) : null;
+    const raw = String(rule?.prerequisite || "").trim();
+    if (!raw) continue;
+    const parts = raw.split(",").map(p => p.trim()).filter(Boolean);
+    if (parts.some(p => normalizeName(p) === targetKey)) {
+      seen.add(k);
+      deps.push(rule.name);
+    }
+  }
+  return deps;
+}
+
 function checkPowerPrerequisite(profile, session, power) {
+  if (!power) return { met: true, reason: "" };
   const reasons = [];
-  const casting = castingStats(profile, session);
-  if (power.level > 0) {
+  const casting = profile ? castingStats(profile, session) : null;
+  if (power.type === "Force" && casting?.forceUniversalOnly && normalizeName(power.alignment) !== "universal") {
+    reasons.push("Requires Universal Force power");
+  }
+  if (power.level > 0 && casting) {
     const maxLvl = power.type === "Tech" ? casting.maxTechLevel : casting.maxForceLevel;
     if (maxLvl > 0 && power.level > maxLvl) {
       reasons.push("Requires Level " + power.level + " " + power.type.toLowerCase() + "casting");
@@ -5265,6 +7720,7 @@ function checkPowerPrerequisite(profile, session, power) {
 function checkCombatOptionPrerequisite(profile, session, def, entry) {
   const raw = String(entry?.prerequisite || "").trim();
   if (!raw) return {met: true, reason: ""};
+  profile = profile || { baseScores: {}, scores: {} };
   const reasons = [];
   const casting = castingStats(profile, session);
   const training = effectiveTraining(profile, session);
@@ -5293,8 +7749,16 @@ function checkCombatOptionPrerequisite(profile, session, def, entry) {
     const hasManeuver = (session?.maneuvers || []).some(m => normalizeName(m) === normalizeName(reqName));
     if (!hasManeuver) reasons.push("Requires " + reqName);
   } else if (/^Companion$/i.test(raw)) {
+    const compRe = /companion|beastmaster technique|turret/i;
+    const allApproaches = [
+      session?.approach || "",
+      ...(session?.archetypesByClass && typeof session.archetypesByClass === "object" ? Object.values(session.archetypesByClass) : []),
+      ...(typeof characterClasses === "function" && typeof archetypeNameForClass === "function"
+        ? characterClasses(profile, session).map(c => archetypeNameForClass(profile, session, c.name) || "")
+        : [])
+    ];
     const hasComp = hasFeat(session, "Companion Keeper")
-      || /companion|astrotech|beastmaster|turret/i.test(session?.approach || "")
+      || allApproaches.some(a => compRe.test(String(a || "")))
       || (typeof resolveCombatEffects === "function" && resolveCombatEffects(profile, session).companionGrants.length > 0);
     if (!hasComp) reasons.push("Requires a Companion");
   }
@@ -5445,6 +7909,14 @@ function classLevelOf(profile, targetClass) {
     : [{ name: profile?.className || "", levels: profile?.level || 1 }];
   const targetNorm = normalizeName(targetClass);
   return classes.filter(c => normalizeName(c.name) === targetNorm).reduce((s, c) => s + Number(c.levels || c.level || 0), 0);
+}
+
+function exhaustionReductionBonus(profile, session) {
+  if (!profile || typeof resolveDefenseEffects !== "function") return 0;
+  const defEff = resolveDefenseEffects(profile, session);
+  return (defEff?.biologyRules || [])
+    .filter(br => br.kind === "restMod" && Number.isFinite(Number(br.extraExhaustionReduction)) && Number(br.extraExhaustionReduction) > 0)
+    .reduce((sum, br) => sum + Number(br.extraExhaustionReduction), 0);
 }
 
 function effectiveRageStats(profile, session) {
@@ -5663,3 +8135,2003 @@ function featBudgetStats(profile, session = null) {
     delta: counted - expected
   };
 }
+
+function elementOverrideKey(kind, idOrName) {
+  const k = String(kind || "element").trim();
+  const id = String(idOrName || "").trim();
+  if (!id) return "";
+  return (k === "weapon" || k === "equipment") ? (k + ":" + id) : (k + ":" + normalizeName(id));
+}
+
+function getElementOverride(session, kind, idOrName, fallbackName = "") {
+  const map = session?.elementOverrides;
+  if (!map || typeof map !== "object") return null;
+  const primary = elementOverrideKey(kind, idOrName);
+  if (primary && map[primary] && typeof map[primary] === "object") return map[primary];
+  if (fallbackName) {
+    const fb = elementOverrideKey(kind, fallbackName);
+    if (fb && map[fb] && typeof map[fb] === "object") return map[fb];
+    const fbNorm = kind + ":" + normalizeName(fallbackName);
+    if (map[fbNorm] && typeof map[fbNorm] === "object") return map[fbNorm];
+  }
+  return null;
+}
+
+function hasElementOverride(session, kind, idOrName, fallbackName = "") {
+  const ov = getElementOverride(session, kind, idOrName, fallbackName);
+  if (!ov) return false;
+  return Object.values(ov).some(v => v !== null && v !== undefined && v !== "" && v !== 0);
+}
+
+function itemOverrideKindFor(item, rule = null) {
+  const r = rule || (item && typeof itemRule === "function" ? itemRule(item.name, item) : null);
+  return r?.category === "Weapon" ? "weapon" : "equipment";
+}
+
+function isEquipmentItemBonusActive(item, rule = null) {
+  if (!item || typeof item !== "object" || item.stored) return false;
+  const r = rule || (typeof itemRule === "function" ? itemRule(item.name, item) : null);
+  const group = typeof equipmentGroup === "function" ? equipmentGroup(r) : "";
+  if (group === "weapon" || group === "armor" || group === "shield") return Boolean(item.equipped);
+  const needsEquip = Boolean(
+    r && (
+      r.category === "Clothing" ||
+      r.category === "WeaponOrArmorAccessory" ||
+      (Array.isArray(r.effects) && r.effects.some(e => e && e.when?.carried !== true))
+    )
+  );
+  return needsEquip ? Boolean(item.equipped) : true;
+}
+
+function resolveItemMathTweaks(item, session = null, rule = null) {
+  const empty = {
+    toHitBonus: 0,
+    toHitOverride: null,
+    damageBonus: 0,
+    damageOverride: null,
+    acBonus: 0,
+    saveBonus: 0,
+    note: "",
+    hasImported: false,
+    hasManual: false,
+    hasAny: false,
+    storeKind: "equipment",
+    storeKey: "",
+    rawOverride: null
+  };
+  if (!item || typeof item !== "object") return empty;
+  const storeKind = itemOverrideKindFor(item, rule);
+  const itemKey = item.id || item.name || "";
+  const storeKey = elementOverrideKey(storeKind, itemKey);
+  const ov = session ? getElementOverride(session, storeKind, itemKey, item.name) : null;
+  const numOr0 = v => (v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v))) ? Number(v) : 0;
+  const numOrNull = v => (v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v))) ? Number(v) : null;
+  const strOrEmpty = v => (typeof v === "string" ? v.trim() : "");
+
+  const _isItemTwRemoved = field => Boolean(
+    item.id && Array.isArray(session?.importTweaks) &&
+    session.importTweaks.some(t => t && t.category === "item" && t.itemId === item.id && t.field === field && t.status === "removed")
+  );
+  const impAtk = _isItemTwRemoved("attackBonus") ? 0 : numOr0(item.attackBonus);
+  const impHitOv = _isItemTwRemoved("toHitOverride") ? null : numOrNull(item.toHitOverride);
+  const impDmg = _isItemTwRemoved("damageBonus") ? 0 : numOr0(item.damageBonus);
+  const impDmgOv = _isItemTwRemoved("damageOverride") ? null : (strOrEmpty(item.damageOverride) || null);
+  const impAc = _isItemTwRemoved("acBonus") ? 0 : numOr0(item.acBonus);
+  const impSave = _isItemTwRemoved("saveBonus") ? 0 : numOr0(item.saveBonus);
+  const impNote = strOrEmpty(item.customNote);
+  const hasImported = Boolean(impAtk !== 0 || impHitOv !== null || impDmg !== 0 || impDmgOv || impAc !== 0 || impSave !== 0 || impNote);
+
+  const ovAtk = numOr0(ov?.toHitBonus);
+  const ovHitOv = numOrNull(ov?.toHitOverride);
+  const ovDmg = numOr0(ov?.damageBonus);
+  const ovDmgOv = strOrEmpty(ov?.damageOverride) || null;
+  const ovAc = numOr0(ov?.acBonus);
+  const ovSave = numOr0(ov?.saveBonus);
+  const ovNote = strOrEmpty(ov?.note);
+  const hasManual = Boolean(ovAtk !== 0 || ovHitOv !== null || ovDmg !== 0 || ovDmgOv || ovAc !== 0 || ovSave !== 0 || ovNote);
+
+  return {
+    toHitBonus: impAtk + ovAtk,
+    toHitOverride: ovHitOv !== null ? ovHitOv : impHitOv,
+    damageBonus: impDmg + ovDmg,
+    damageOverride: ovDmgOv || impDmgOv,
+    acBonus: impAc + ovAc,
+    saveBonus: impSave + ovSave,
+    note: [impNote, ovNote].filter(Boolean).join(" · "),
+    hasImported,
+    hasManual,
+    hasAny: hasImported || hasManual,
+    storeKind,
+    storeKey,
+    rawOverride: ov
+  };
+}
+
+function formatItemTweakSummary(tw) {
+  if (!tw || !tw.hasAny) return "";
+  const fmt = typeof signed === "function" ? signed : (n => (n >= 0 ? "+" + n : "−" + Math.abs(n)));
+  const parts = [];
+  if (tw.toHitOverride !== null && tw.toHitOverride !== undefined) parts.push("To-Hit " + fmt(tw.toHitOverride));
+  else if (tw.toHitBonus) parts.push(fmt(tw.toHitBonus) + " to hit");
+  if (tw.damageOverride) parts.push("Damage " + tw.damageOverride);
+  else if (tw.damageBonus) parts.push(fmt(tw.damageBonus) + " dmg");
+  if (tw.acBonus) parts.push(fmt(tw.acBonus) + " AC");
+  if (tw.saveBonus) parts.push(fmt(tw.saveBonus) + " saves");
+  if (!parts.length && tw.note) parts.push(tw.note);
+  return parts.join(" · ");
+}
+
+function resolveEquippedItemACBonuses(profile, session, opts = {}) {
+  const empty = { total: 0, sources: [] };
+  if (!session || !Array.isArray(session.equipped) || isStatblockProfile(profile)) return empty;
+  let total = 0;
+  const sources = [];
+  for (const eq of session.equipped) {
+    const r = typeof itemRule === "function" ? itemRule(eq?.name, eq) : null;
+    if (!isEquipmentItemBonusActive(eq, r)) continue;
+    const grp = typeof equipmentGroup === "function" ? equipmentGroup(r) : "";
+    if (grp === "shield" && (opts.shieldAnchored || opts.lightShieldSuppressed || opts.shieldSizeBlocked || opts.shieldImbalancedActive)) continue;
+    const tw = resolveItemMathTweaks(eq, session, r);
+    if (tw.acBonus) {
+      total += tw.acBonus;
+      sources.push({ label: (eq.name || "Item") + " (item)", value: tw.acBonus, itemId: eq.id || "", itemName: eq.name || "" });
+    }
+  }
+  return { total, sources };
+}
+
+function resolveEquippedItemSaveBonuses(profile, session) {
+  const empty = { total: 0, sources: [] };
+  if (!session || !Array.isArray(session.equipped) || isStatblockProfile(profile)) return empty;
+  let total = 0;
+  const sources = [];
+  for (const eq of session.equipped) {
+    const r = typeof itemRule === "function" ? itemRule(eq?.name, eq) : null;
+    if (!isEquipmentItemBonusActive(eq, r)) continue;
+    const grp = typeof equipmentGroup === "function" ? equipmentGroup(r) : "";
+    if (grp === "shield" && eq.anchored) continue;
+    const tw = resolveItemMathTweaks(eq, session, r);
+    if (tw.saveBonus) {
+      total += tw.saveBonus;
+      sources.push({ label: (eq.name || "Item") + " (item)", value: tw.saveBonus, itemId: eq.id || "", itemName: eq.name || "" });
+    }
+  }
+  return { total, sources };
+}
+
+
+/* ============================================================================
+   SW5e Website Import Tweak Audit & Smart Rule-Feature Matching Engine (M6b.R6a)
+   Pure, null-safe, statblock-safe resolvers over structured effects[] (zero
+   runtime prose regex scraping, zero hardcoded rule-element name checks).
+   ============================================================================ */
+
+function getActiveImportTweaks(profile, session, filter = null) {
+  if (!profile || !session || profile.isStatblock || isStatblockProfile(profile) || !Array.isArray(session.importTweaks)) return [];
+  return session.importTweaks.filter(t => {
+    if (!t || t.status === "removed") return false;
+    if (!filter || typeof filter !== "object") return true;
+    if (filter.category && t.category !== filter.category) return false;
+    if (filter.target && t.target !== filter.target) return false;
+    if (filter.statKey && t.statKey !== filter.statKey) return false;
+    if (filter.itemId && t.itemId !== filter.itemId) return false;
+    if (filter.status && t.status !== filter.status) return false;
+    return true;
+  });
+}
+
+function resolveImportTweakStatDelta(profile, session, statKey) {
+  const empty = { bonus: 0, override: null, hasActive: false, hasPending: false, hasKept: false, tweaks: [] };
+  if (!profile || !session || !statKey || profile.isStatblock || isStatblockProfile(profile) || !Array.isArray(session.importTweaks)) return empty;
+  const active = session.importTweaks.filter(t => t && t.statKey === statKey && t.status !== "removed");
+  if (!active.length) return empty;
+  let bonus = 0;
+  let override = null;
+  let hasPending = false;
+  let hasKept = false;
+  for (const tw of active) {
+    if (tw.status === "pending") hasPending = true;
+    if (tw.status === "kept") hasKept = true;
+    if (tw.mode === "override" && Number.isFinite(Number(tw.value))) {
+      override = Number(tw.value);
+    } else if (tw.mode === "bonus" && Number.isFinite(Number(tw.value))) {
+      bonus += Number(tw.value);
+    }
+  }
+  return { bonus, override, hasActive: true, hasPending, hasKept, tweaks: active };
+}
+
+function hasAdjustedStat(profile, session, statKey) {
+  if (!profile || !session || !statKey || profile.isStatblock || isStatblockProfile(profile)) return false;
+  if (Number(session.statModifiers?.[statKey]) || 0) return true;
+  if (statKey.startsWith("ability:")) {
+    const ab = statKey.slice("ability:".length);
+    if (Number(session.abilityAdjustments?.[ab]) || 0) return true;
+  }
+  return resolveImportTweakStatDelta(profile, session, statKey).hasActive;
+}
+
+function _formatImportTweakSigned(n) {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return String(n ?? "");
+  return num >= 0 ? ("+" + num) : ("−" + Math.abs(num));
+}
+
+function _dedupeMatchedSources(sources) {
+  const out = [];
+  const seen = new Set();
+  for (const s of (sources || [])) {
+    if (!s || !s.name) continue;
+    const key = (s.kind || "") + "|" + normalizeName(s.name) + "|" + normalizeName(s.detail || "");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(s);
+  }
+  return out;
+}
+
+function evaluateImportTweakMatch(profile, session, tweak) {
+  if (!tweak || typeof tweak !== "object") return null;
+  const base = { ...tweak, matchedSources: Array.isArray(tweak.matchedSources) ? [...tweak.matchedSources] : [] };
+  if (!profile || !session || profile.isStatblock || isStatblockProfile(profile)) {
+    return {
+      ...base,
+      matchKind: "manual",
+      matchSummary: "Custom imported modifier (" + (base.label || base.target || "stat") + ").",
+      matchedSources: []
+    };
+  }
+  const allEffects = typeof collectCharacterEffects === "function" ? collectCharacterEffects(profile, session) : [];
+  const numVal = Number(base.value);
+  const isNum = Number.isFinite(numVal);
+  const fmtVal = isNum ? (base.mode === "override" ? String(numVal) : _formatImportTweakSigned(numVal)) : String(base.value ?? "");
+  const formatSrcList = list => list.map(s => s.detail && normalizeName(s.detail) !== normalizeName(s.name) ? (s.name + " (" + s.detail + ")") : s.name).join(", ");
+
+  // 1. Ability score tweaks
+  if (base.category === "ability" && base.target) {
+    const ab = base.target;
+    const sources = [];
+    let sumBonus = 0;
+    for (const ef of allEffects) {
+      if (ef.type === "abilityBonus" && ef.ability === ab && Number.isFinite(Number(ef.value)) && Number(ef.value) !== 0) {
+        const v = Number(ef.value);
+        sumBonus += v;
+        sources.push({ kind: ef.source?.kind || "", name: ef.source?.name || "Feature", detail: ef.source?.detail || "", effectValue: v });
+      }
+      if (ef.type === "abilityFloor" && ef.ability === ab && Number.isFinite(Number(ef.floor))) {
+        sources.push({ kind: ef.source?.kind || "", name: ef.source?.name || "Feature", detail: "floor " + ef.floor, effectValue: Number(ef.floor) });
+      }
+    }
+    for (const ft of (session.feats || [])) {
+      const rule = typeof featRule === "function" ? featRule(ft.name) : null;
+      const hasStruct = Array.isArray(rule?.effects) && rule.effects.some(e => e.type === "abilityBonus");
+      if (hasStruct) continue;
+      const chosen = ft.abilityChoice || (rule?.attributes?.length === 1 ? rule.attributes[0] : "");
+      if (chosen === ab) {
+        sumBonus += 1;
+        sources.push({ kind: "feat", name: rule?.name || ft.name, detail: "+1 " + ab, effectValue: 1 });
+      }
+    }
+    const dedup = _dedupeMatchedSources(sources);
+    if (base.mode === "bonus" && isNum && dedup.length && sumBonus !== 0) {
+      if (numVal === sumBonus || dedup.some(s => s.effectValue === numVal)) {
+        return {
+          ...base,
+          matchKind: "already_calculated",
+          matchSummary: "Already calculated by " + formatSrcList(dedup) + " — keeping this tweak may double-count it.",
+          matchedSources: dedup
+        };
+      }
+      return {
+        ...base,
+        matchKind: "possible_rule_match",
+        matchSummary: "Matches active " + ab + " feature " + formatSrcList(dedup) + " — was this intended?",
+        matchedSources: dedup
+      };
+    }
+    if (base.mode === "override" && isNum && dedup.length) {
+      const exact = dedup.some(s => s.effectValue === numVal);
+      return {
+        ...base,
+        matchKind: exact ? "already_calculated" : "possible_rule_match",
+        matchSummary: exact
+          ? ("Already calculated by " + formatSrcList(dedup) + " (" + ab + " " + numVal + ") — keeping this tweak may override active effects.")
+          : ("Matches " + formatSrcList(dedup) + " — was this intended?"),
+        matchedSources: dedup
+      };
+    }
+    return {
+      ...base,
+      matchKind: "manual",
+      matchSummary: "Custom imported " + ab + " modifier (" + fmtVal + "). No matching active rule feature detected.",
+      matchedSources: []
+    };
+  }
+
+  // 2. Hit Points maximum tweaks
+  if (base.category === "hpMax") {
+    const sources = [];
+    const lvl = Number(profile.level) || 1;
+    const spHp = typeof speciesHpBonus === "function" ? speciesHpBonus(profile, session) : 0;
+    if (spHp > 0) {
+      sources.push({ kind: "species", name: profile.species || "Species", detail: "+" + spHp + " HP", effectValue: spHp });
+    }
+    if (typeof resolveHpEffects === "function") {
+      const hpEff = resolveHpEffects(profile, session);
+      for (const s of (hpEff?.sources || [])) {
+        if (s.kind === "species" && spHp > 0) continue;
+        const val = (Number.isFinite(s.perLevel) ? s.perLevel * lvl : 0) + (Number.isFinite(s.flat) ? s.flat : 0);
+        if (val !== 0) {
+          sources.push({ kind: s.kind || "", name: s.name || "Feature", detail: _formatImportTweakSigned(val) + " HP", effectValue: val });
+        }
+      }
+    }
+    const dedup = _dedupeMatchedSources(sources);
+    const totalHp = dedup.reduce((acc, s) => acc + (Number(s.effectValue) || 0), 0);
+    if (base.mode === "bonus" && isNum && dedup.length) {
+      const exactSrc = dedup.find(s => s.effectValue === numVal);
+      if (exactSrc || numVal === totalHp) {
+        const hitList = exactSrc ? [exactSrc] : dedup;
+        return {
+          ...base,
+          matchKind: "already_calculated",
+          matchSummary: "Already calculated by " + formatSrcList(hitList) + " — keeping this tweak may double-count it.",
+          matchedSources: hitList
+        };
+      }
+      return {
+        ...base,
+        matchKind: "possible_rule_match",
+        matchSummary: "Matches active HP feature " + formatSrcList(dedup) + " — was this intended?",
+        matchedSources: dedup
+      };
+    }
+    return {
+      ...base,
+      matchKind: "manual",
+      matchSummary: "Custom imported Max HP modifier (" + fmtVal + "). No matching active HP feature detected.",
+      matchedSources: []
+    };
+  }
+
+  // 3. Armor Class tweaks
+  if (base.category === "ac") {
+    const activeSources = [];
+    const possibleSources = [];
+    const scores = typeof effectiveScores === "function" ? effectiveScores(profile, session) : (profile.scores || {});
+    const traits = typeof characterTraits === "function" ? characterTraits(profile, session) : {};
+    const defAC = typeof resolveDefenseEffects === "function" ? resolveDefenseEffects(profile, session) : { acFormulas: [], acBonuses: [] };
+    const armorEquipped = (session.equipped || []).some(i => i?.equipped && equipmentGroup(itemRule(i.name, i)) === "armor");
+
+    // Active Unarmored Defense formula bonus over 10 + Dex
+    if (!armorEquipped && traits.unarmoredDefense) {
+      const extraMod = modifier(scores[traits.unarmoredDefense] ?? 10);
+      if (extraMod > 0) {
+        activeSources.push({
+          kind: "class",
+          name: traits.unarmoredDefenseClass || profile.className || "Class",
+          detail: "Unarmored Defense (+" + extraMod + " " + traits.unarmoredDefense + ")",
+          effectValue: extraMod
+        });
+      }
+    }
+    // Active structured acFormulas (e.g., natural armor 13 + Dex = +3 over 10 + Dex)
+    for (const af of (defAC.acFormulas || [])) {
+      if (af.requiresUnarmored && armorEquipped) continue;
+      const baseDelta = (Number(af.base) || 10) - 10;
+      const extraAb = (Array.isArray(af.abilities) ? af.abilities : [])
+        .filter(ab => ab !== "Dexterity")
+        .reduce((s, ab) => s + modifier(scores[ab] ?? 10), 0);
+      const delta = baseDelta + extraAb;
+      if (delta > 0) {
+        activeSources.push({
+          kind: af.sourceObj?.kind || "",
+          name: af.sourceObj?.name || af.label || "AC Formula",
+          detail: af.label || ("+" + delta + " AC"),
+          effectValue: delta
+        });
+      }
+    }
+    // Active structured acBonuses
+    for (const ab of (defAC.acBonuses || [])) {
+      const val = Number(ab.value) || 0;
+      if (!val) continue;
+      const rec = {
+        kind: ab.sourceObj?.kind || "",
+        name: ab.sourceObj?.name || ab.source || "AC Bonus",
+        detail: ab.condition ? (_formatImportTweakSigned(val) + " AC (" + ab.condition + ")") : (_formatImportTweakSigned(val) + " AC"),
+        effectValue: val
+      };
+      if (ab.condition) possibleSources.push(rec);
+      else activeSources.push(rec);
+    }
+    // Known powers with structured acFormula / acBonus effects (not necessarily toggled on at import)
+    if (typeof knownPowerRecords === "function") {
+      const knownPowers = [...(knownPowerRecords(profile, "Force", session) || []), ...(knownPowerRecords(profile, "Tech", session) || [])];
+      for (const p of knownPowers) {
+        for (const ef of (Array.isArray(p?.effects) ? p.effects : [])) {
+          if (ef.type === "acFormula" && Number.isFinite(Number(ef.base))) {
+            const d = Number(ef.base) - 10;
+            if (d > 0) possibleSources.push({ kind: "power", name: p.name, detail: "Base AC " + ef.base + " (+" + d + ")", effectValue: d });
+          } else if (ef.type === "acBonus" && Number.isFinite(Number(ef.value)) && Number(ef.value) !== 0) {
+            possibleSources.push({ kind: "power", name: p.name, detail: _formatImportTweakSigned(ef.value) + " AC", effectValue: Number(ef.value) });
+          }
+        }
+      }
+    }
+    const activeDedup = _dedupeMatchedSources(activeSources);
+    const possibleDedup = _dedupeMatchedSources(possibleSources);
+    const activeSum = activeDedup.reduce((acc, s) => acc + (Number(s.effectValue) || 0), 0);
+    if (base.mode === "bonus" && isNum) {
+      const exactActive = activeDedup.find(s => s.effectValue === numVal);
+      if (exactActive || (activeDedup.length && activeSum === numVal)) {
+        const hits = exactActive ? [exactActive] : activeDedup;
+        return {
+          ...base,
+          matchKind: "already_calculated",
+          matchSummary: "Already calculated by " + formatSrcList(hits) + " — keeping this tweak may double-count it.",
+          matchedSources: hits
+        };
+      }
+      const exactPossible = possibleDedup.find(s => s.effectValue === numVal);
+      const anyMatch = exactPossible ? [exactPossible] : [...activeDedup, ...possibleDedup];
+      if (anyMatch.length) {
+        return {
+          ...base,
+          matchKind: "possible_rule_match",
+          matchSummary: "Matches " + formatSrcList(anyMatch) + " — was this intended?",
+          matchedSources: anyMatch
+        };
+      }
+    }
+    return {
+      ...base,
+      matchKind: "manual",
+      matchSummary: "Custom imported Armor Class modifier (" + fmtVal + "). No matching active AC feature detected.",
+      matchedSources: []
+    };
+  }
+
+  // 4. Initiative tweaks
+  if (base.category === "initiative") {
+    const initEff = typeof resolveInitiativeEffects === "function" ? resolveInitiativeEffects(profile, session) : { bonus: 0, abilityAdds: [], proficiency: false, halfProficiency: false, sources: [] };
+    const scores = typeof effectiveScores === "function" ? effectiveScores(profile, session) : (profile.scores || {});
+    const sources = [];
+    let totalInit = 0;
+    for (const ef of allEffects) {
+      if (ef.type !== "initiativeMod") continue;
+      let val = 0;
+      if (Number.isFinite(Number(ef.bonus))) val += Number(ef.bonus);
+      if (ef.abilityAdd && scores[ef.abilityAdd] != null) {
+        const abMod = modifier(scores[ef.abilityAdd]);
+        val += Number.isFinite(Number(ef.minBonus)) ? Math.max(Number(ef.minBonus), abMod) : abMod;
+      }
+      if (ef.proficiency) val += (profile.proficiency || 2);
+      else if (ef.halfProficiency) val += Math.floor((profile.proficiency || 2) / 2);
+      totalInit += val;
+      sources.push({
+        kind: ef.source?.kind || "",
+        name: ef.source?.name || "Feature",
+        detail: val ? (_formatImportTweakSigned(val) + " initiative") : (ef.advantage ? "Advantage on initiative" : (ef.die ? ("+" + ef.die + " initiative") : "Initiative modifier")),
+        ...(val ? { effectValue: val } : {})
+      });
+    }
+    const dedup = _dedupeMatchedSources(sources);
+    if (base.mode === "bonus" && isNum && dedup.length) {
+      const exact = dedup.find(s => s.effectValue === numVal);
+      if (exact || (totalInit !== 0 && totalInit === numVal)) {
+        const hits = exact ? [exact] : dedup;
+        return {
+          ...base,
+          matchKind: "already_calculated",
+          matchSummary: "Already calculated by " + formatSrcList(hits) + " — keeping this tweak may double-count it.",
+          matchedSources: hits
+        };
+      }
+      return {
+        ...base,
+        matchKind: "possible_rule_match",
+        matchSummary: "Matches " + formatSrcList(dedup) + " — was this intended?",
+        matchedSources: dedup
+      };
+    }
+    return {
+      ...base,
+      matchKind: "manual",
+      matchSummary: "Custom imported Initiative modifier (" + fmtVal + "). No matching active initiative feature detected.",
+      matchedSources: []
+    };
+  }
+
+  // 5. Saving throw tweaks
+  if (base.category === "save" && base.target) {
+    const ab = base.target;
+    const sources = [];
+    let totalSave = 0;
+    for (const ef of allEffects) {
+      if (ef.type !== "saveMod") continue;
+      const applies = ef.abilities === "all" || (Array.isArray(ef.abilities) && ef.abilities.includes(ab));
+      if (!applies) continue;
+      const val = (ef.mode === "bonus" && Number.isFinite(Number(ef.value)) && !ef.condition) ? Number(ef.value) : 0;
+      totalSave += val;
+      sources.push({
+        kind: ef.source?.kind || "",
+        name: ef.source?.name || "Feature",
+        detail: val ? (_formatImportTweakSigned(val) + " " + ab + " save") : (ef.condition || ef.mode || "Save modifier"),
+        ...(val ? { effectValue: val } : {})
+      });
+    }
+    const dedup = _dedupeMatchedSources(sources);
+    if (base.mode === "bonus" && isNum && dedup.length) {
+      const exact = dedup.find(s => s.effectValue === numVal);
+      if (exact || (totalSave !== 0 && totalSave === numVal)) {
+        const hits = exact ? [exact] : dedup;
+        return {
+          ...base,
+          matchKind: "already_calculated",
+          matchSummary: "Already calculated by " + formatSrcList(hits) + " — keeping this tweak may double-count it.",
+          matchedSources: hits
+        };
+      }
+      return {
+        ...base,
+        matchKind: "possible_rule_match",
+        matchSummary: "Matches " + formatSrcList(dedup) + " — was this intended?",
+        matchedSources: dedup
+      };
+    }
+    return {
+      ...base,
+      matchKind: "manual",
+      matchSummary: "Custom imported " + ab + " saving throw modifier (" + fmtVal + "). No matching active save feature detected.",
+      matchedSources: []
+    };
+  }
+
+  // 6. Skill tweaks
+  if (base.category === "skill" && base.target) {
+    const sk = base.target;
+    const sources = [];
+    let totalSk = 0;
+    for (const ef of allEffects) {
+      if (ef.type !== "conditionalCheckMod") continue;
+      const applies = ef.skills === "all" || (Array.isArray(ef.skills) && ef.skills.includes(sk));
+      if (!applies) continue;
+      const val = (ef.mode === "bonus" && Number.isFinite(Number(ef.value)) && !ef.condition) ? Number(ef.value) : 0;
+      totalSk += val;
+      sources.push({
+        kind: ef.source?.kind || "",
+        name: ef.source?.name || "Feature",
+        detail: val ? (_formatImportTweakSigned(val) + " " + sk) : (ef.condition || ef.mode || "Skill modifier"),
+        ...(val ? { effectValue: val } : {})
+      });
+    }
+    const dedup = _dedupeMatchedSources(sources);
+    if (base.mode === "bonus" && isNum && dedup.length) {
+      const exact = dedup.find(s => s.effectValue === numVal);
+      if (exact || (totalSk !== 0 && totalSk === numVal)) {
+        const hits = exact ? [exact] : dedup;
+        return {
+          ...base,
+          matchKind: "already_calculated",
+          matchSummary: "Already calculated by " + formatSrcList(hits) + " — keeping this tweak may double-count it.",
+          matchedSources: hits
+        };
+      }
+      return {
+        ...base,
+        matchKind: "possible_rule_match",
+        matchSummary: "Matches " + formatSrcList(dedup) + " — was this intended?",
+        matchedSources: dedup
+      };
+    }
+    return {
+      ...base,
+      matchKind: "manual",
+      matchSummary: "Custom imported " + sk + " modifier (" + fmtVal + "). No matching active skill feature detected.",
+      matchedSources: []
+    };
+  }
+
+  // 7. Unarmed strike tweaks
+  if (base.category === "unarmed") {
+    const scores = typeof effectiveScores === "function" ? effectiveScores(profile, session) : (profile.scores || {});
+    const traits = typeof characterTraits === "function" ? characterTraits(profile, session) : {};
+    const cEff = typeof resolveCombatEffects === "function" ? resolveCombatEffects(profile, session) : { weaponRules: [] };
+    const sources = [];
+    let bestDie = traits.martialArtsDie || 0;
+    if (bestDie > 0) sources.push({ kind: "class", name: profile.className || "Class", detail: "1d" + bestDie + " unarmed", effectValue: bestDie });
+    for (const wr of (cEff?.weaponRules || [])) {
+      if (wr.kind === "unarmedDie" || wr.kind === "naturalWeapon") {
+        const m = String(wr.params?.die || "").match(/(\d+)d(\d+)/i);
+        const ds = m ? Number(m[2]) : 0;
+        if (ds > bestDie) bestDie = ds;
+        sources.push({ kind: wr.source?.kind || "", name: wr.source?.name || "Unarmed feature", detail: wr.params?.die || "Unarmed die", ...(ds ? { effectValue: ds } : {}) });
+      }
+    }
+    const dedup = _dedupeMatchedSources(sources);
+    if (base.field === "dieSize") {
+      const reqDie = Number(base.rawValue) || 0;
+      if (bestDie >= reqDie && dedup.length) {
+        return {
+          ...base,
+          matchKind: "already_calculated",
+          matchSummary: "Already calculated by " + formatSrcList(dedup) + " — keeping this tweak is redundant.",
+          matchedSources: dedup
+        };
+      }
+    } else if ((base.field === "toHitBonus" || base.field === "damageBonus") && isNum) {
+      const dexMod = modifier(scores.Dexterity ?? 10);
+      const strMod = modifier(scores.Strength ?? 10);
+      const finesseDelta = dexMod - strMod;
+      const usesFinesseUnarmed = Boolean(
+        traits.martialArts ||
+        (cEff?.weaponRules || []).some(wr => wr.kind === "unarmedDie" && wr.params?.finesse)
+      );
+      if (usesFinesseUnarmed && finesseDelta > 0 && (numVal === finesseDelta || (base.field === "damageBonus" && numVal === dexMod))) {
+        const finSrc = dedup.length ? dedup : [{ kind: "class", name: profile.className || "Class", detail: "Dexterity unarmed strikes" }];
+        return {
+          ...base,
+          matchKind: "already_calculated",
+          matchSummary: "Already calculated by " + formatSrcList(finSrc) + " (Dexterity unarmed strikes) — keeping this tweak may double-count it.",
+          matchedSources: finSrc
+        };
+      }
+    }
+    if (dedup.length) {
+      return {
+        ...base,
+        matchKind: "possible_rule_match",
+        matchSummary: "Matches " + formatSrcList(dedup) + " — was this intended?",
+        matchedSources: dedup
+      };
+    }
+    return {
+      ...base,
+      matchKind: "manual",
+      matchSummary: "Custom imported Unarmed strike modifier (" + fmtVal + ").",
+      matchedSources: []
+    };
+  }
+
+  // 8. Equipment item tweaks
+  if (base.category === "item") {
+    const sources = [];
+    if (base.field === "attackBonus" || base.field === "damageBonus") {
+      for (const ef of allEffects) {
+        if (ef.type !== "attackDamageMod") continue;
+        const val = base.field === "attackBonus" ? Number(ef.attackBonus) : Number(ef.damageBonus);
+        if (Number.isFinite(val) && val !== 0) {
+          sources.push({
+            kind: ef.source?.kind || "",
+            name: ef.source?.name || "Feature",
+            detail: _formatImportTweakSigned(val) + (base.field === "attackBonus" ? " attack" : " damage"),
+            effectValue: val
+          });
+        }
+      }
+    } else if (base.field === "acBonus") {
+      const defAC = typeof resolveDefenseEffects === "function" ? resolveDefenseEffects(profile, session) : { acBonuses: [] };
+      for (const ab of (defAC.acBonuses || [])) {
+        if (Number(ab.value)) {
+          sources.push({ kind: ab.sourceObj?.kind || "", name: ab.sourceObj?.name || ab.source || "Feature", detail: _formatImportTweakSigned(ab.value) + " AC", effectValue: Number(ab.value) });
+        }
+      }
+    }
+    const dedup = _dedupeMatchedSources(sources);
+    const exact = isNum ? dedup.find(s => s.effectValue === numVal) : null;
+    if (exact) {
+      return {
+        ...base,
+        matchKind: "possible_rule_match",
+        matchSummary: "Matches " + formatSrcList([exact]) + " — was this an enhanced item bonus or already-calculated feature?",
+        matchedSources: [exact]
+      };
+    }
+    return {
+      ...base,
+      matchKind: "manual",
+      matchSummary: "Custom imported item modifier on " + (base.target || "equipment") + " (" + fmtVal + ").",
+      matchedSources: []
+    };
+  }
+
+  return {
+    ...base,
+    matchKind: "manual",
+    matchSummary: "Custom imported modifier (" + fmtVal + ").",
+    matchedSources: []
+  };
+}
+
+function analyzeImportTweaks(profile, session, tweaks = null) {
+  const list = Array.isArray(tweaks) ? tweaks : (Array.isArray(session?.importTweaks) ? session.importTweaks : []);
+  if (!list.length) return [];
+  const analyzed = list.map(tw => evaluateImportTweakMatch(profile, session, tw)).filter(Boolean);
+  if (!tweaks && session && Array.isArray(session.importTweaks)) {
+    session.importTweaks = analyzed;
+  }
+  return analyzed;
+}
+
+function setImportTweakStatus(profile, session, tweakId, status) {
+  if (!profile || !session || !tweakId || !Array.isArray(session.importTweaks)) return null;
+  if (!["pending", "kept", "removed"].includes(status)) return null;
+  const tw = session.importTweaks.find(t => t && t.id === tweakId);
+  if (!tw) return null;
+  tw.status = status;
+  const isActive = status !== "removed";
+  const numVal = Number(tw.value);
+
+  // Sync mirrored profile/item legacy fields so all readers remain 100% consistent
+  if (tw.category === "ability" && tw.mode === "override" && profile.scoreOverrides) {
+    profile.scoreOverrides[tw.target] = isActive && Number.isFinite(numVal) ? numVal : null;
+  } else if (tw.category === "hpMax") {
+    if (tw.mode === "override") profile.hpOverride = isActive && Number.isFinite(numVal) ? numVal : null;
+    else if (tw.mode === "bonus") {
+      const spHp = typeof speciesHpBonus === "function" ? speciesHpBonus(profile, session) : 0;
+      profile.extraHpBonus = !isActive ? 0 : (status === "kept" ? (Number.isFinite(numVal) ? numVal : 0) : (numVal === spHp ? 0 : (Number.isFinite(numVal) ? numVal : 0)));
+    }
+  } else if (tw.category === "ac") {
+    if (tw.mode === "override") profile.acOverride = isActive && Number.isFinite(numVal) ? numVal : null;
+    else if (tw.mode === "bonus") profile.acBonus = isActive && Number.isFinite(numVal) ? numVal : 0;
+  } else if (tw.category === "initiative") {
+    if (tw.mode === "override") profile.initiativeOverride = isActive && Number.isFinite(numVal) ? numVal : null;
+    else if (tw.mode === "bonus") profile.initiativeBonus = isActive && Number.isFinite(numVal) ? numVal : 0;
+  } else if (tw.category === "unarmed" && profile.unarmedTweak) {
+    if (tw.field === "dieSize") profile.unarmedTweak.dieSize = isActive ? (Number(tw.rawValue) || 0) : 0;
+    else if (tw.field === "toHitBonus") profile.unarmedTweak.toHitBonus = isActive && Number.isFinite(numVal) ? numVal : 0;
+    else if (tw.field === "toHitOverride") profile.unarmedTweak.toHitOverride = isActive && Number.isFinite(numVal) ? numVal : null;
+    else if (tw.field === "damageBonus") profile.unarmedTweak.damageBonus = isActive && Number.isFinite(numVal) ? numVal : 0;
+    else if (tw.field === "damageOverride") profile.unarmedTweak.damageOverride = isActive ? String(tw.value) : null;
+  } else if (tw.category === "item" && tw.itemId && Array.isArray(session.equipped)) {
+    const eq = session.equipped.find(i => i && i.id === tw.itemId);
+    if (eq) {
+      if (tw.field === "attackBonus") eq.attackBonus = isActive && Number.isFinite(numVal) ? numVal : 0;
+      else if (tw.field === "toHitOverride") eq.toHitOverride = isActive && Number.isFinite(numVal) ? numVal : null;
+      else if (tw.field === "damageBonus") eq.damageBonus = isActive && Number.isFinite(numVal) ? numVal : 0;
+      else if (tw.field === "damageOverride") eq.damageOverride = isActive ? String(tw.value) : null;
+      else if (tw.field === "acBonus") eq.acBonus = isActive && Number.isFinite(numVal) ? numVal : 0;
+      else if (tw.field === "saveBonus") eq.saveBonus = isActive && Number.isFinite(numVal) ? numVal : 0;
+    }
+  }
+  return tw;
+}
+
+/* ============================================================================
+   Shared Prerequisite-Chain Auto-Unlock Resolver (Phase 4.5+)
+   Pure, null-safe resolver shared across Creator Step 5, Leveler, Setup Audit,
+   and Library/Choice pickers (Powers, Maneuvers, Customizations, Combat Options).
+   ============================================================================ */
+
+function formatPrerequisiteChainNotice(res) {
+  if (!res || !Array.isArray(res.missingPrereqs) || !res.missingPrereqs.length) return "";
+  const plural = res.missingPrereqs.length > 1 ? "s" : "";
+  return "Auto-unlocked prerequisite" + plural + ": " + res.missingPrereqs.join(" → ") + " (for " + res.target + ")";
+}
+
+function resolvePrerequisiteChain(kind, targetName, profile = null, session = null, opts = {}) {
+  const rawKind = String(kind || "").trim();
+  const normKind = (() => {
+    const k = rawKind.toLowerCase();
+    if (["power", "forcepower", "techpower", "forcepowers", "techpowers", "forceleveled", "techleveled", "forceatwill", "techatwill"].includes(k)) return "power";
+    if (["maneuver", "maneuvers"].includes(k)) return "maneuver";
+    if (["classoption", "classoptions", "customization", "classcustomizations"].includes(k)) return "classOption";
+    if (["feat", "feats"].includes(k)) return "feat";
+    return "combatOption";
+  })();
+
+  const budgetRaw = opts && opts.remainingBudget !== undefined && opts.remainingBudget !== null
+    ? Number(opts.remainingBudget)
+    : Infinity;
+  const remainingBudget = Number.isFinite(budgetRaw) ? Math.max(0, budgetRaw) : Infinity;
+
+  const emptyResult = (name, reason = "") => ({
+    kind: normKind,
+    target: String(name || "").trim(),
+    alreadyOwned: false,
+    chain: [],
+    missingPrereqs: [],
+    totalCost: 0,
+    remainingBudget,
+    budgetSufficient: true,
+    nonChainUnmet: reason ? [reason] : [],
+    canAutoUnlock: false,
+    metDirectly: false,
+    canSelect: false,
+    reason,
+    unlockNotice: ""
+  });
+
+  if (!targetName) return emptyResult("", "No target specified");
+
+  const safeProfile = profile && typeof profile === "object" ? profile : null;
+  const safeSession = session && typeof session === "object" ? session : {};
+  const targetKey = normalizeName(targetName);
+
+  // ── 1. POWERS ──────────────────────────────────────────────────────────────
+  if (normKind === "power") {
+    const allPowers = typeof SW5E_POWERS !== "undefined" && Array.isArray(SW5E_POWERS) ? SW5E_POWERS : [];
+    const targetRec = allPowers.find(p => normalizeName(p?.name) === targetKey && (!opts.powerType || normalizeName(p.type) === normalizeName(opts.powerType)))
+      || allPowers.find(p => normalizeName(p?.name) === targetKey);
+    if (!targetRec) return emptyResult(targetName, "Power not found");
+
+    const ownedSet = new Set(
+      (opts && opts.ownedNames
+        ? [...opts.ownedNames]
+        : (safeProfile && typeof activePowerNames === "function" ? activePowerNames(safeProfile, safeSession) : (safeSession.powers || []))
+      ).map(normalizeName)
+    );
+    const alreadyOwned = ownedSet.has(normalizeName(targetRec.name));
+    if (alreadyOwned) {
+      return {
+        kind: "power",
+        target: targetRec.name,
+        alreadyOwned: true,
+        chain: [],
+        missingPrereqs: [],
+        totalCost: 0,
+        remainingBudget,
+        budgetSufficient: true,
+        nonChainUnmet: [],
+        canAutoUnlock: false,
+        metDirectly: false,
+        canSelect: false,
+        reason: "Already known",
+        unlockNotice: ""
+      };
+    }
+
+    const visited = new Set();
+    const chainRecs = [];
+    const nonChainUnmet = [];
+    const addUniqueReason = r => { if (r && !nonChainUnmet.includes(r)) nonChainUnmet.push(r); };
+
+    const walkPower = rec => {
+      const k = normalizeName(rec.name);
+      if (visited.has(k)) return;
+      visited.add(k);
+      const prereqRaw = String(rec.prerequisite || "").trim();
+      if (prereqRaw && !ownedSet.has(normalizeName(prereqRaw))) {
+        const parentRec = allPowers.find(p => normalizeName(p?.name) === normalizeName(prereqRaw));
+        if (parentRec) {
+          walkPower(parentRec);
+        } else {
+          addUniqueReason("Requires " + prereqRaw);
+        }
+      }
+      chainRecs.push(rec);
+    };
+    walkPower(targetRec);
+
+    const casting = safeProfile && typeof castingStats === "function" ? castingStats(safeProfile, safeSession) : null;
+    const restrictions = Array.isArray(opts.castingRestrictions)
+      ? opts.castingRestrictions
+      : (casting?.castingRestrictions || []);
+    const isForceIns = restrictions.some(r => r && r.kind === "forceInsensitive");
+    const isTechIns = restrictions.some(r => r && r.kind === "techInsensitive");
+
+    for (const rec of chainRecs) {
+      if (rec.type === "Force" && isForceIns) addUniqueReason("Blocked by Force-Insensitive");
+      if (rec.type === "Tech" && isTechIns) addUniqueReason("Blocked by Tech-Insensitive");
+      if (opts && opts.maxLevel !== undefined && opts.maxLevel !== null && Number.isFinite(Number(opts.maxLevel))) {
+        const capLvl = Number(opts.maxLevel);
+        if ((rec.level || 0) > capLvl) {
+          addUniqueReason(capLvl === 0
+            ? ("Requires an at-will " + rec.type.toLowerCase() + " power")
+            : ("Requires Level " + rec.level + " " + rec.type.toLowerCase() + "casting"));
+        }
+      } else if ((rec.level || 0) > 0 && casting) {
+        const maxLvl = rec.type === "Tech" ? casting.maxTechLevel : casting.maxForceLevel;
+        if ((maxLvl > 0 && rec.level > maxLvl) || (maxLvl === 0 && opts.enforceZeroMaxLevel)) {
+          addUniqueReason("Requires Level " + rec.level + " " + rec.type.toLowerCase() + "casting");
+        }
+      }
+      if (typeof opts.checkNonChain === "function") {
+        const extra = opts.checkNonChain(rec);
+        if (extra && !extra.met && extra.reason) addUniqueReason(extra.reason);
+      }
+    }
+
+    const chain = chainRecs.map(r => r.name);
+    const missingPrereqs = chain.slice(0, -1);
+    const totalCost = chain.length;
+    const budgetSufficient = totalCost <= remainingBudget;
+    const metDirectly = missingPrereqs.length === 0 && nonChainUnmet.length === 0 && budgetSufficient;
+    const canAutoUnlock = missingPrereqs.length > 0 && nonChainUnmet.length === 0 && budgetSufficient;
+    const canSelect = metDirectly || canAutoUnlock;
+
+    let reason = "";
+    if (nonChainUnmet.length) {
+      const parts = [...nonChainUnmet];
+      if (missingPrereqs.length) parts.push("Requires " + missingPrereqs.join(" → "));
+      reason = parts.join(" · ");
+    } else if (!budgetSufficient) {
+      if (missingPrereqs.length) {
+        reason = "Requires " + missingPrereqs.join(" → ") + " · Needs " + totalCost + " slots (" + remainingBudget + " remaining) to auto-unlock";
+      } else {
+        reason = "Cap reached (0 slots remaining)";
+      }
+    } else if (canAutoUnlock) {
+      reason = "Auto-unlocks " + missingPrereqs.join(" → ") + " (" + totalCost + " slots)";
+    }
+
+    const res = {
+      kind: "power",
+      target: targetRec.name,
+      alreadyOwned: false,
+      chain,
+      missingPrereqs,
+      totalCost,
+      remainingBudget,
+      budgetSufficient,
+      nonChainUnmet,
+      canAutoUnlock,
+      metDirectly,
+      canSelect,
+      reason,
+      unlockNotice: ""
+    };
+    if (missingPrereqs.length) res.unlockNotice = formatPrerequisiteChainNotice(res);
+    return res;
+  }
+
+  // ── 2. MANEUVERS ───────────────────────────────────────────────────────────
+  if (normKind === "maneuver") {
+    const allMan = typeof SW5E_MANEUVERS !== "undefined" && Array.isArray(SW5E_MANEUVERS) ? SW5E_MANEUVERS : [];
+    const targetRec = allMan.find(m => normalizeName(m?.name) === targetKey);
+    if (!targetRec) return emptyResult(targetName, "Maneuver not found");
+
+    const ownedSet = new Set(
+      (opts && opts.ownedNames ? [...opts.ownedNames] : (safeSession.maneuvers || [])).map(normalizeName)
+    );
+    if (ownedSet.has(normalizeName(targetRec.name))) {
+      return {
+        kind: "maneuver",
+        target: targetRec.name,
+        alreadyOwned: true,
+        chain: [],
+        missingPrereqs: [],
+        totalCost: 0,
+        remainingBudget,
+        budgetSufficient: true,
+        nonChainUnmet: [],
+        canAutoUnlock: false,
+        metDirectly: false,
+        canSelect: false,
+        reason: "Already known",
+        unlockNotice: ""
+      };
+    }
+
+    const visited = new Set();
+    const chainRecs = [];
+    const nonChainUnmet = [];
+    const addUniqueReason = r => { if (r && !nonChainUnmet.includes(r)) nonChainUnmet.push(r); };
+
+    const walkManeuver = rec => {
+      const k = normalizeName(rec.name);
+      if (visited.has(k)) return;
+      visited.add(k);
+      const raw = String(rec.prerequisite || "").trim();
+      if (raw && /\bmaneuver$/i.test(raw)) {
+        let reqName = raw.replace(/\s+maneuver$/i, "").trim();
+        if (normalizeName(reqName) === normalizeName(rec.name)) {
+          reqName = reqName.replace(/\s*\((?:Improved|Greater)\)$/i, "").trim();
+        }
+        if (reqName && !ownedSet.has(normalizeName(reqName))) {
+          const parentRec = allMan.find(m => normalizeName(m?.name) === normalizeName(reqName));
+          if (parentRec) {
+            walkManeuver(parentRec);
+          } else {
+            addUniqueReason("Requires " + reqName);
+          }
+        }
+      }
+      chainRecs.push(rec);
+    };
+    walkManeuver(targetRec);
+
+    const chainNames = chainRecs.map(r => r.name);
+    const tempSession = {
+      ...safeSession,
+      maneuvers: [...new Set([...(safeSession.maneuvers || []), ...chainNames])]
+    };
+    for (const rec of chainRecs) {
+      if (typeof opts.checkNonChain === "function") {
+        const extra = opts.checkNonChain(rec);
+        if (extra && !extra.met && extra.reason) addUniqueReason(extra.reason);
+      } else if (typeof checkCombatOptionPrerequisite === "function") {
+        const chk = checkCombatOptionPrerequisite(safeProfile, tempSession, null, rec);
+        if (chk && !chk.met && chk.reason) addUniqueReason(chk.reason);
+      }
+    }
+
+    const missingPrereqs = chainNames.slice(0, -1);
+    const totalCost = chainNames.length;
+    const budgetSufficient = totalCost <= remainingBudget;
+    const metDirectly = missingPrereqs.length === 0 && nonChainUnmet.length === 0 && budgetSufficient;
+    const canAutoUnlock = missingPrereqs.length > 0 && nonChainUnmet.length === 0 && budgetSufficient;
+    const canSelect = metDirectly || canAutoUnlock;
+
+    let reason = "";
+    if (nonChainUnmet.length) {
+      const parts = [...nonChainUnmet];
+      if (missingPrereqs.length) parts.push("Requires " + missingPrereqs.join(" → "));
+      reason = parts.join(" · ");
+    } else if (!budgetSufficient) {
+      if (missingPrereqs.length) {
+        reason = "Requires " + missingPrereqs.join(" → ") + " · Needs " + totalCost + " slots (" + remainingBudget + " remaining) to auto-unlock";
+      } else {
+        reason = "Cap reached (0 slots remaining)";
+      }
+    } else if (canAutoUnlock) {
+      reason = "Auto-unlocks " + missingPrereqs.join(" → ") + " (" + totalCost + " slots)";
+    }
+
+    const res = {
+      kind: "maneuver",
+      target: targetRec.name,
+      alreadyOwned: false,
+      chain: chainNames,
+      missingPrereqs,
+      totalCost,
+      remainingBudget,
+      budgetSufficient,
+      nonChainUnmet,
+      canAutoUnlock,
+      metDirectly,
+      canSelect,
+      reason,
+      unlockNotice: ""
+    };
+    if (missingPrereqs.length) res.unlockNotice = formatPrerequisiteChainNotice(res);
+    return res;
+  }
+
+  // ── 3. CLASS OPTIONS / CUSTOMIZATIONS ──────────────────────────────────────
+  if (normKind === "classOption") {
+    const allOpts = typeof SW5E_CLASS_OPTIONS !== "undefined" && Array.isArray(SW5E_CLASS_OPTIONS) ? SW5E_CLASS_OPTIONS : [];
+    const clsNorm = normalizeName(opts.className || safeProfile?.className || "");
+    const targetRec = (clsNorm ? allOpts.find(o => normalizeName(o?.name) === targetKey && normalizeName(o?.className) === clsNorm) : null)
+      || allOpts.find(o => normalizeName(o?.name) === targetKey);
+    if (!targetRec) return emptyResult(targetName, "Customization not found");
+
+    const ownedSet = new Set(
+      (opts && opts.ownedNames ? [...opts.ownedNames] : (safeSession.classOptions || [])).map(normalizeName)
+    );
+    if (!targetRec.repeatable && ownedSet.has(normalizeName(targetRec.name))) {
+      return {
+        kind: "classOption",
+        target: targetRec.name,
+        alreadyOwned: true,
+        chain: [],
+        missingPrereqs: [],
+        totalCost: 0,
+        remainingBudget,
+        budgetSufficient: true,
+        nonChainUnmet: [],
+        canAutoUnlock: false,
+        metDirectly: false,
+        canSelect: false,
+        reason: "Already owned",
+        unlockNotice: ""
+      };
+    }
+
+    const visited = new Set();
+    const chainRecs = [];
+    const nonChainUnmet = [];
+    const addUniqueReason = r => { if (r && !nonChainUnmet.includes(r)) nonChainUnmet.push(r); };
+    const optClsNorm = normalizeName(targetRec.className || opts.className || "");
+
+    const walkClassOpt = rec => {
+      const k = normalizeName(rec.name);
+      if (visited.has(k)) return;
+      visited.add(k);
+      const raw = String(rec.prerequisite || "").trim();
+      if (raw) {
+        const parts = raw.split(",").map(p => p.trim()).filter(Boolean);
+        for (const part of parts) {
+          if (/^\d+(?:st|nd|rd|th)\s+level$/i.test(part)) continue;
+          if (ownedSet.has(normalizeName(part))) continue;
+          const parentRec = allOpts.find(o => normalizeName(o?.name) === normalizeName(part) && (!optClsNorm || normalizeName(o?.className) === optClsNorm))
+            || allOpts.find(o => normalizeName(o?.name) === normalizeName(part));
+          if (parentRec) {
+            walkClassOpt(parentRec);
+          }
+        }
+      }
+      chainRecs.push(rec);
+    };
+    walkClassOpt(targetRec);
+
+    const chainNames = chainRecs.map(r => r.name);
+    const tempSession = {
+      ...safeSession,
+      classOptions: [...new Set([...(safeSession.classOptions || []), ...chainNames])]
+    };
+    const effProfile = safeProfile
+      ? (Number.isFinite(Number(opts.classLevel))
+          ? { ...safeProfile, level: Number(opts.classLevel), classes: [{ name: targetRec.className || safeProfile.className || "", levels: Number(opts.classLevel) }] }
+          : safeProfile)
+      : (opts.className || targetRec.className
+          ? { className: opts.className || targetRec.className, level: Number.isFinite(Number(opts.classLevel)) ? Number(opts.classLevel) : 1 }
+          : null);
+
+    for (const rec of chainRecs) {
+      if (typeof opts.checkNonChain === "function") {
+        const extra = opts.checkNonChain(rec);
+        if (extra && !extra.met && extra.reason) addUniqueReason(extra.reason);
+      } else if (typeof checkClassOptionPrerequisite === "function") {
+        const chk = checkClassOptionPrerequisite(effProfile, tempSession, rec);
+        if (chk && !chk.met && chk.reason) addUniqueReason(chk.reason);
+      }
+    }
+
+    const missingPrereqs = chainNames.slice(0, -1);
+    const totalCost = chainNames.length;
+    const budgetSufficient = totalCost <= remainingBudget;
+    const metDirectly = missingPrereqs.length === 0 && nonChainUnmet.length === 0 && budgetSufficient;
+    const canAutoUnlock = missingPrereqs.length > 0 && nonChainUnmet.length === 0 && budgetSufficient;
+    const canSelect = metDirectly || canAutoUnlock;
+
+    let reason = "";
+    if (nonChainUnmet.length) {
+      const parts = [...nonChainUnmet];
+      if (missingPrereqs.length) parts.push("Requires " + missingPrereqs.join(" → "));
+      reason = parts.join(" · ");
+    } else if (!budgetSufficient) {
+      if (missingPrereqs.length) {
+        reason = "Requires " + missingPrereqs.join(" → ") + " · Needs " + totalCost + " slots (" + remainingBudget + " remaining) to auto-unlock";
+      } else {
+        reason = "Cap reached (0 slots remaining)";
+      }
+    } else if (canAutoUnlock) {
+      reason = "Auto-unlocks " + missingPrereqs.join(" → ") + " (" + totalCost + " slots)";
+    }
+
+    const res = {
+      kind: "classOption",
+      target: targetRec.name,
+      alreadyOwned: false,
+      chain: chainNames,
+      missingPrereqs,
+      totalCost,
+      remainingBudget,
+      budgetSufficient,
+      nonChainUnmet,
+      canAutoUnlock,
+      metDirectly,
+      canSelect,
+      reason,
+      unlockNotice: ""
+    };
+    if (missingPrereqs.length) res.unlockNotice = formatPrerequisiteChainNotice(res);
+    return res;
+  }
+
+  // ── 3b. FEATS ──────────────────────────────────────────────────────────────
+  if (normKind === "feat") {
+    const allFeats = typeof SW5E_FEATS !== "undefined" && Array.isArray(SW5E_FEATS) ? SW5E_FEATS : [];
+    const targetRec = allFeats.find(f => normalizeName(f?.name) === targetKey);
+    if (!targetRec) return emptyResult(targetName, "Feat not found");
+
+    const ownedList = opts && Array.isArray(opts.ownedNames)
+      ? opts.ownedNames.filter(Boolean)
+      : (Array.isArray(safeSession.feats) ? safeSession.feats.map(f => (typeof f === "string" ? f : f?.name)).filter(Boolean) : []);
+    const ownedSet = new Set(ownedList.map(normalizeName));
+    const repeatable = typeof isRepeatableFeat === "function" ? isRepeatableFeat(targetRec) : Boolean(targetRec.repeatable);
+    const ownedCount = ownedList.filter(n => normalizeName(n) === normalizeName(targetRec.name)).length;
+    const atMaxRepeats = Boolean(targetRec.maxCount && ownedCount >= targetRec.maxCount);
+    if ((!repeatable && ownedCount > 0) || atMaxRepeats) {
+      return {
+        kind: "feat",
+        target: targetRec.name,
+        alreadyOwned: true,
+        chain: [],
+        missingPrereqs: [],
+        totalCost: 0,
+        remainingBudget,
+        budgetSufficient: true,
+        nonChainUnmet: [],
+        canAutoUnlock: false,
+        metDirectly: false,
+        canSelect: false,
+        reason: "Already owned",
+        unlockNotice: ""
+      };
+    }
+
+    const visited = new Set();
+    const chainRecs = [];
+    const nonChainUnmet = [];
+    const addUniqueReason = r => { if (r && !nonChainUnmet.includes(r)) nonChainUnmet.push(r); };
+
+    const walkFeat = rec => {
+      const k = normalizeName(rec.name);
+      if (visited.has(k)) return;
+      visited.add(k);
+      const raw = String(rec.prerequisite || "").trim();
+      if (raw) {
+        const segments = raw.split(";").map(s => s.trim()).filter(Boolean);
+        for (const seg of segments) {
+          for (const part of seg.split(",").map(p => p.trim()).filter(Boolean)) {
+            const featM = part.match(/^(.+)\s+feat$/i);
+            if (!featM) continue;
+            const reqName = featM[1].trim();
+            if (!reqName || ownedSet.has(normalizeName(reqName))) continue;
+            const parentRec = allFeats.find(f => normalizeName(f?.name) === normalizeName(reqName));
+            if (parentRec) {
+              walkFeat(parentRec);
+            } else {
+              addUniqueReason("Requires " + reqName + " feat");
+            }
+          }
+        }
+      }
+      chainRecs.push(rec);
+    };
+    walkFeat(targetRec);
+
+    const chainNames = chainRecs.map(r => r.name);
+    const tempFeats = Array.isArray(safeSession.feats) ? [...safeSession.feats] : [];
+    const tempFeatKeys = new Set(tempFeats.map(f => normalizeName(typeof f === "string" ? f : f?.name)));
+    for (const nm of [...ownedList, ...chainNames]) {
+      const nk = normalizeName(nm);
+      if (nk && !tempFeatKeys.has(nk)) {
+        tempFeatKeys.add(nk);
+        tempFeats.push({ name: nm });
+      }
+    }
+    const tempSession = { ...safeSession, feats: tempFeats };
+    const effProfile = safeProfile
+      ? (opts && opts.level !== undefined && opts.level !== null && Number.isFinite(Number(opts.level))
+          ? { ...safeProfile, level: Number(opts.level) }
+          : safeProfile)
+      : {
+          level: (opts && opts.level !== undefined && opts.level !== null && Number.isFinite(Number(opts.level)))
+            ? Number(opts.level)
+            : 1,
+          scores: {},
+          baseScores: {}
+        };
+
+    for (const rec of chainRecs) {
+      if (typeof opts.checkNonChain === "function") {
+        const extra = opts.checkNonChain(rec, chainNames);
+        if (extra && !extra.met && extra.reason) addUniqueReason(extra.reason);
+      } else if (typeof checkFeatPrerequisite === "function") {
+        const chk = checkFeatPrerequisite(effProfile, tempSession, rec);
+        if (chk && !chk.met && chk.reason) addUniqueReason(chk.reason);
+      }
+    }
+
+    const missingPrereqs = chainNames.slice(0, -1);
+    const totalCost = chainNames.length;
+    const budgetSufficient = totalCost <= remainingBudget;
+    const metDirectly = missingPrereqs.length === 0 && nonChainUnmet.length === 0 && budgetSufficient;
+    const canAutoUnlock = missingPrereqs.length > 0 && nonChainUnmet.length === 0 && budgetSufficient;
+    const canSelect = metDirectly || canAutoUnlock;
+
+    let reason = "";
+    if (nonChainUnmet.length) {
+      const parts = [...nonChainUnmet];
+      if (missingPrereqs.length) parts.push("Requires " + missingPrereqs.join(" → "));
+      reason = parts.join(" · ");
+    } else if (!budgetSufficient) {
+      if (missingPrereqs.length) {
+        reason = "Requires " + missingPrereqs.join(" → ") + " · Needs " + totalCost + " slots (" + remainingBudget + " remaining) to auto-unlock";
+      } else {
+        reason = "Cap reached (0 slots remaining)";
+      }
+    } else if (canAutoUnlock) {
+      reason = "Auto-unlocks " + missingPrereqs.join(" → ") + " (" + totalCost + " slots)";
+    }
+
+    const res = {
+      kind: "feat",
+      target: targetRec.name,
+      alreadyOwned: false,
+      chain: chainNames,
+      missingPrereqs,
+      totalCost,
+      remainingBudget,
+      budgetSufficient,
+      nonChainUnmet,
+      canAutoUnlock,
+      metDirectly,
+      canSelect,
+      reason,
+      unlockNotice: ""
+    };
+    if (missingPrereqs.length) res.unlockNotice = formatPrerequisiteChainNotice(res);
+    return res;
+  }
+
+  // ── 4. OTHER COMBAT OPTIONS (Fighting Styles, Masteries, Lightsaber Forms) ─
+  const pools = [
+    ...(typeof SW5E_FIGHTING_STYLES !== "undefined" ? SW5E_FIGHTING_STYLES : []),
+    ...(typeof SW5E_FIGHTING_MASTERIES !== "undefined" ? SW5E_FIGHTING_MASTERIES : []),
+    ...(typeof SW5E_LIGHTSABER_FORMS !== "undefined" ? SW5E_LIGHTSABER_FORMS : [])
+  ];
+  const entry = pools.find(e => normalizeName(e?.name) === targetKey);
+  if (!entry) return emptyResult(targetName, "Option not found");
+  const ownedCombatSet = new Set(
+    (opts && Array.isArray(opts.ownedNames)
+      ? opts.ownedNames
+      : [
+          ...(safeSession.fightingStyles || []),
+          ...(safeSession.fightingMasteries || []),
+          ...(safeSession.lightsaberForms || [])
+        ]
+    ).map(normalizeName)
+  );
+  if (ownedCombatSet.has(normalizeName(entry.name))) {
+    return {
+      kind: "combatOption",
+      target: entry.name,
+      alreadyOwned: true,
+      chain: [],
+      missingPrereqs: [],
+      totalCost: 0,
+      remainingBudget,
+      budgetSufficient: true,
+      nonChainUnmet: [],
+      canAutoUnlock: false,
+      metDirectly: false,
+      canSelect: false,
+      reason: "Already known",
+      unlockNotice: ""
+    };
+  }
+  const chk = typeof opts.checkNonChain === "function"
+    ? opts.checkNonChain(entry)
+    : (typeof checkCombatOptionPrerequisite === "function" ? checkCombatOptionPrerequisite(safeProfile, safeSession, null, entry) : { met: true, reason: "" });
+  const nonChainUnmet = chk && !chk.met && chk.reason ? [chk.reason] : [];
+  const budgetSufficient = 1 <= remainingBudget;
+  const metDirectly = nonChainUnmet.length === 0 && budgetSufficient;
+  return {
+    kind: "combatOption",
+    target: entry.name,
+    alreadyOwned: false,
+    chain: [entry.name],
+    missingPrereqs: [],
+    totalCost: 1,
+    remainingBudget,
+    budgetSufficient,
+    nonChainUnmet,
+    canAutoUnlock: false,
+    metDirectly,
+    canSelect: metDirectly,
+    reason: nonChainUnmet.length ? nonChainUnmet.join(" · ") : (!budgetSufficient ? "Cap reached (0 slots remaining)" : ""),
+    unlockNotice: ""
+  };
+}
+
+
+// ── Phase 6R.1a: Core SW5e Expanded Content Companion Rules & Shared Scaling Engine ──
+
+const SW5E_COMPANION_NATURES = [
+  "Beast",
+  "Droid",
+  "Humanoid",
+  "Tracker Droid",
+  "Turret"
+];
+
+const SW5E_COMPANION_NATURE_SPECS = Object.freeze({
+  beast: Object.freeze({
+    kind: "beast",
+    label: "Beast",
+    source: "Expanded Content",
+    imageUrl: "assets/artwork/companions/beast.webp",
+    prerequisite: "Proficiency in Animal Handling",
+    creatureType: "beast",
+    encounterForm: "Beasts and Monstrosities",
+    size: "Tiny",
+    hitDieSize: 4,
+    speed: 20,
+    acMode: "unarmored",
+    standardArray: [16, 14, 12, 10, 8],
+    fixedScores: { Intelligence: 6 },
+    defaultScores: { Strength: 14, Dexterity: 16, Constitution: 12, Intelligence: 6, Wisdom: 10, Charisma: 8 },
+    damageResistances: [],
+    damageVulnerabilities: [],
+    conditionImmunities: [],
+    forceInsensitive: false,
+    droidSystems: false,
+    languages: ["understands simple commands in two languages and hand signals (cannot speak)"],
+    summary: "Tiny beast (1d4 Hit Die, 20 ft., AC 10 + Dexterity, 1d4 kinetic natural weapon; Intelligence 6 + 16/14/12/10/8 array). Scales with your level and proficiency bonus via the Follower table."
+  }),
+  droid: Object.freeze({
+    kind: "droid",
+    label: "Droid",
+    source: "Expanded Content",
+    imageUrl: "assets/artwork/companions/droid.webp",
+    prerequisite: "Proficiency with astrotech's implements",
+    creatureType: "droid",
+    encounterForm: "Droids",
+    size: "Small",
+    droidClass: "Class II",
+    hitDieSize: 6,
+    speed: 25,
+    acMode: "unarmored",
+    standardArray: [16, 14, 14, 12, 10, 8],
+    fixedScores: {},
+    defaultScores: { Strength: 10, Dexterity: 14, Constitution: 14, Intelligence: 16, Wisdom: 12, Charisma: 8 },
+    damageResistances: ["necrotic", "poison", "psychic"],
+    damageVulnerabilities: ["ion"],
+    conditionImmunities: ["poisoned", "diseased"],
+    forceInsensitive: true,
+    droidSystems: true,
+    languages: ["Binary", "understands Galactic Basic and one other language (cannot speak)"],
+    summary: "Class I–V droid (1d6 Class II / 1d8 Class I/III/IV/V Hit Die, AC 10 + Dexterity, necrotic/poison/psychic resistance, ion vulnerability, Force Insensitive). Scales with your level and proficiency bonus via the Follower table."
+  }),
+  humanoid: Object.freeze({
+    kind: "humanoid",
+    label: "Humanoid",
+    source: "Expanded Content",
+    imageUrl: "assets/artwork/companions/humanoid.webp",
+    prerequisite: "Proficiency in Intimidation or Persuasion",
+    creatureType: "humanoid",
+    encounterForm: "Humanoids",
+    size: "Medium",
+    hitDieSize: 8,
+    speed: 30,
+    acMode: "unarmored",
+    standardArray: [16, 14, 14, 12, 10, 8],
+    fixedScores: {},
+    defaultScores: { Strength: 12, Dexterity: 16, Constitution: 14, Intelligence: 10, Wisdom: 14, Charisma: 8 },
+    damageResistances: [],
+    damageVulnerabilities: [],
+    conditionImmunities: [],
+    forceInsensitive: false,
+    droidSystems: false,
+    languages: ["Galactic Basic", "one additional language"],
+    summary: "Tiny (1d4, 20 ft.), Small (1d6, 25 ft.), or Medium (1d8, 30 ft.) humanoid companion (AC 10 + Dexterity, 16/14/14/12/10/8 array). Scales with your level and proficiency bonus via the Follower table."
+  }),
+  tracker_droid: Object.freeze({
+    kind: "tracker_droid",
+    label: "Tracker Droid",
+    source: "Expanded Content",
+    imageUrl: "assets/artwork/companions/tracker_droid.webp",
+    prerequisite: "The ability to cast tech powers",
+    creatureType: "droid",
+    encounterForm: "Droids",
+    size: "Tiny",
+    hitDieSize: 4,
+    speed: 20,
+    acMode: "unarmored",
+    standardArray: [16, 14, 12, 10, 8, 6],
+    fixedScores: {},
+    defaultScores: { Strength: 6, Dexterity: 16, Constitution: 12, Intelligence: 14, Wisdom: 10, Charisma: 8 },
+    damageResistances: ["necrotic", "poison", "psychic"],
+    damageVulnerabilities: ["ion"],
+    conditionImmunities: ["poisoned", "diseased"],
+    forceInsensitive: true,
+    droidSystems: true,
+    languages: ["Binary", "understands Galactic Basic and one other language (cannot speak)"],
+    summary: "Tiny tracker droid (1d4 Hit Die, 20 ft., AC 10 + Dexterity, integrated finesse shockprod, valid target of tracker droid interface, necrotic/poison/psychic resistance, ion vulnerability). Scales with your level and proficiency bonus."
+  }),
+  turret: Object.freeze({
+    kind: "turret",
+    label: "Turret",
+    source: "Expanded Content",
+    imageUrl: "assets/artwork/companions/turret.webp",
+    prerequisite: "Proficiency with artillerist's kit",
+    creatureType: "construct",
+    encounterForm: "Vehicles and Emplacements",
+    size: "Small",
+    hitDieSize: 6,
+    speed: 25,
+    acMode: "pcIntelligence",
+    standardArray: [16, 14, 12, 8],
+    fixedScores: { Charisma: 6 },
+    defaultScores: { Strength: 12, Dexterity: 16, Constitution: 14, Intelligence: 14, Wisdom: 8, Charisma: 6 },
+    damageResistances: ["necrotic", "poison", "psychic"],
+    damageVulnerabilities: ["ion"],
+    conditionImmunities: ["poisoned", "diseased"],
+    forceInsensitive: true,
+    droidSystems: true,
+    languages: ["—"],
+    summary: "Small portable construct (1d6 Hit Die, 25 ft. deployed / your speed undeployed, AC equals your Intelligence score, integrated vibroweapon 1d8 kinetic and blaster 1d6 energy/kinetic, remote control 120 ft.)."
+  })
+});
+
+function normalizeCompanionKind(rawKind) {
+  const s = String(rawKind || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (!s) return "custom";
+  if (s === "tracker_droid" || s === "trackerdroid" || (s.includes("tracker") && s.includes("droid"))) return "tracker_droid";
+  if (s === "droid" || s.includes("droid")) return "droid";
+  if (s === "turret" || s.includes("turret")) return "turret";
+  if (s === "beast" || s.includes("beast")) return "beast";
+  if (s === "humanoid" || s.includes("humanoid")) return "humanoid";
+  return "custom";
+}
+
+function companionNatureSpec(rawKind) {
+  const k = normalizeCompanionKind(rawKind);
+  return SW5E_COMPANION_NATURE_SPECS[k] || null;
+}
+
+function companionBondRadius(level) {
+  const lvl = Math.max(1, Math.min(20, Math.floor(Number(level) || 1)));
+  if (lvl >= 17) return 60;
+  if (lvl >= 11) return 30;
+  return 10;
+}
+
+function computeCompanionOverPbPenalties(profile, session = null) {
+  const empty = { forcePoints: 0, techPoints: 0, hitDice: 0, details: [] };
+  if (!profile || profile.isStatblock || !session || !Array.isArray(session.companions) || !session.companions.length) {
+    return empty;
+  }
+  const pcLevel = Math.max(1, Math.min(20, Math.floor(Number(profile.level) || 1)));
+  const pcPb = Number.isFinite(Number(profile.proficiency))
+    ? Number(profile.proficiency)
+    : (Math.floor((pcLevel - 1) / 4) + 2);
+  let forcePoints = 0;
+  let techPoints = 0;
+  let hitDice = 0;
+  const details = [];
+  for (const c of session.companions) {
+    if (!c || typeof c !== "object") continue;
+    const selectedCount = Array.isArray(c.selectedTraits) ? c.selectedTraits.length : 0;
+    const effPb = c.scaleWithPc ? pcPb : (Number(c.statblock?.proficiencyBonus) || 2);
+    const overCount = Math.max(0, selectedCount - effPb);
+    const pen = c.overPbPenalty && typeof c.overPbPenalty === "object" ? c.overPbPenalty : null;
+    if (overCount <= 0 || !pen || !pen.pool) continue;
+    const per = Math.max(0, Number(pen.amountPerTrait) || 0);
+    const total = overCount * per;
+    if (total <= 0) continue;
+    if (pen.pool === "forcePoints") forcePoints += total;
+    else if (pen.pool === "techPoints") techPoints += total;
+    else if (pen.pool === "hitDice") hitDice += total;
+    details.push({
+      companionId: c.id || "",
+      companionName: c.name || "Companion",
+      pool: pen.pool,
+      overCount,
+      amountPerTrait: per,
+      total
+    });
+  }
+  return { forcePoints, techPoints, hitDice, details };
+}
+
+function computeCompanionFollowerProgression(level, opts = {}) {
+  const lvl = Math.max(1, Math.min(20, Math.floor(Number(level) || 1)));
+  const pb = Math.floor((lvl - 1) / 4) + 2;
+  // Verbatim Follower table: 2 traits at L1, +1 at L5/L9/L13/L17 (equals PB: 2, 3, 4, 5, 6)
+  const baseTraits = 2 + Math.floor((lvl - 1) / 4);
+  const extraTraits = Math.max(0, Math.floor(Number(opts?.extraTraits) || 0));
+  const totalTraits = baseTraits + extraTraits;
+  const traitsOverPb = Math.max(0, totalTraits - pb);
+  const hasHelpful = lvl >= 2;
+  const hasCompanionClass = lvl >= 3;
+  const classFeatureCount = [3, 7, 11, 15, 18].filter(n => lvl >= n).length;
+  const asiCount = [4, 8, 12, 16, 19].filter(n => lvl >= n).length;
+  const expertiseCount = (lvl >= 14 ? 2 : (lvl >= 6 ? 1 : 0));
+  const hasCompanionFreedom = lvl >= 10;
+  const hasFeat = lvl >= 10;
+  const hasCapstone = lvl >= 20;
+  const bondRadius = Number.isFinite(Number(opts?.bondRadius)) && Number(opts.bondRadius) > 0
+    ? Number(opts.bondRadius)
+    : companionBondRadius(lvl);
+  const actionEconomyMode = hasCompanionFreedom ? "independent" : "bonusActionDirected";
+  const actionEconomySummary = hasCompanionFreedom
+    ? "Companion Freedom (L10+): acts independently without requiring your bonus action."
+    : "Requires your bonus action to direct; otherwise can only take Dash, Dodge, Disengage, Guard, or Hide.";
+  return {
+    level: lvl,
+    pb,
+    baseTraits,
+    extraTraits,
+    totalTraits,
+    traitsOverPb,
+    hasHelpful,
+    hasCompanionClass,
+    classFeatureCount,
+    asiCount,
+    expertiseCount,
+    hasCompanionFreedom,
+    hasFeat,
+    hasCapstone,
+    bondRadius,
+    actionEconomyMode,
+    actionEconomySummary,
+    initiativeRule: "Both you and your companion roll initiative and act together on the lesser result."
+  };
+}
+
+function computeCompanionMaxHp(companion, profile = null, opts = {}) {
+  const sb = companion?.statblock || {};
+  const isPc = Boolean(profile && !profile.isStatblock);
+  const scaleWithPc = Boolean(companion?.scaleWithPc && isPc);
+  const pcLevel = isPc ? Math.max(1, Math.min(20, Math.floor(Number(profile.level) || 1))) : 1;
+  const sm = (companion?.statModifiers && typeof companion.statModifiers === "object") ? companion.statModifiers : {};
+  const manualHpMax = Number(sm.hpMax) || 0;
+  const signed = n => {
+    const v = Number(n) || 0;
+    return v >= 0 ? "+" + v : "\u2212" + Math.abs(v);
+  };
+
+  if (companion?.hpScalingMode === "hitDie") {
+    const spec = companionNatureSpec(companion.kind);
+    const dieSize = Math.max(4, Math.min(12, Math.floor(Number(companion.hitDieSize) || spec?.hitDieSize || 6)));
+    const baseCon = Number(sb.scores?.Constitution);
+    const conAdj = Number(sm["ability:Constitution"]) || 0;
+    const effCon = Number.isFinite(opts?.effectiveCon)
+      ? Number(opts.effectiveCon)
+      : Math.max(1, (Number.isFinite(baseCon) ? baseCon : 10) + conAdj);
+    const conMod = Math.floor((effCon - 10) / 2);
+    const level = scaleWithPc ? pcLevel : 1;
+    const avgPerLevel = Math.floor(dieSize / 2) + 1;
+    const level1Hp = Math.max(1, dieSize + conMod);
+    const perHigherLevel = Math.max(1, avgPerLevel + conMod);
+    const higherLevels = Math.max(0, level - 1);
+    const effectHpBonus = Number(opts?.effectHpBonus) || 0;
+    const baseTotal = level1Hp + higherLevels * perHigherLevel;
+    const maxHp = Math.max(1, baseTotal + effectHpBonus + manualHpMax);
+    const conStr = conMod >= 0 ? `+ ${conMod}` : `\u2212 ${Math.abs(conMod)}`;
+    const formulaNote = higherLevels > 0
+      ? `${level}d${dieSize}: (${dieSize} ${conStr}) + ${higherLevels} × (${avgPerLevel} ${conStr})${effectHpBonus ? ` ${signed(effectHpBonus)}` : ""}${manualHpMax ? ` ${signed(manualHpMax)}` : ""} = ${maxHp}`
+      : `1d${dieSize}: ${dieSize} ${conStr}${effectHpBonus ? ` ${signed(effectHpBonus)}` : ""}${manualHpMax ? ` ${signed(manualHpMax)}` : ""} = ${maxHp}`;
+    return {
+      mode: "hitDie",
+      maxHp,
+      baseHp: baseTotal,
+      hitDieSize: dieSize,
+      level,
+      conMod,
+      avgPerLevel,
+      level1Hp,
+      perHigherLevel,
+      effectHpBonus,
+      manualHpMax,
+      hitDiceNotation: `${level}d${dieSize}`,
+      formulaNote
+    };
+  }
+
+  const effectHpBonus = Number(opts?.effectHpBonus) || 0;
+  const baseHp = Math.max(1, Number(sb.hp?.average) || 1);
+  const hpPerPcLevel = scaleWithPc ? Math.max(0, Number(companion?.hpPerPcLevel) || 0) : 0;
+  const maxHp = Math.max(1, baseHp + (hpPerPcLevel > 0 ? pcLevel * hpPerPcLevel : 0) + effectHpBonus + manualHpMax);
+  const formulaNote = hpPerPcLevel > 0
+    ? `Base ${baseHp} + ${pcLevel} × ${hpPerPcLevel}${effectHpBonus ? ` ${signed(effectHpBonus)}` : ""}${manualHpMax ? ` ${signed(manualHpMax)}` : ""} = ${maxHp}`
+    : (sb.hp?.formula ? `${baseHp} (${sb.hp.formula})${effectHpBonus ? ` ${signed(effectHpBonus)}` : ""}${manualHpMax ? ` ${signed(manualHpMax)}` : ""}` : `${maxHp} HP`);
+  return {
+    mode: "flat",
+    maxHp,
+    baseHp,
+    hitDieSize: 0,
+    level: pcLevel,
+    conMod: 0,
+    avgPerLevel: 0,
+    level1Hp: baseHp,
+    perHigherLevel: hpPerPcLevel,
+    effectHpBonus,
+    manualHpMax,
+    hitDiceNotation: sb.hp?.formula || "",
+    formulaNote
+  };
+}
+
+function computeCompanionBarStats(companion, profile = null, session = null) {
+  if (!companion || typeof companion !== "object") return null;
+  const sb = companion.statblock || {};
+  const isPc = Boolean(profile && !profile.isStatblock);
+  const pcLevel = isPc ? Math.max(1, Math.min(20, Math.floor(Number(profile.level) || 1))) : 1;
+  const pcPb = isPc
+    ? (Number(profile.proficiency) || (Math.floor((pcLevel - 1) / 4) + 2))
+    : (Number(sb.proficiencyBonus) || 2);
+  const basePb = Number(sb.proficiencyBonus) || 2;
+  const scaleWithPc = Boolean(companion.scaleWithPc && isPc);
+  const pbDelta = scaleWithPc ? (pcPb - basePb) : 0;
+  const sm = (companion.statModifiers && typeof companion.statModifiers === "object") ? companion.statModifiers : {};
+  const acMode = (companion.acMode === "pcIntelligence" || companion.acMode === "unarmored") ? companion.acMode : "statblock";
+
+  const pcScores = (isPc && typeof effectiveScores === "function")
+    ? effectiveScores(profile, session)
+    : (profile?.scores || {});
+  const pcInt = Number.isFinite(Number(pcScores?.Intelligence)) ? Math.max(1, Number(pcScores.Intelligence)) : null;
+
+  const effInt = Math.max(1, ((acMode === "pcIntelligence" && scaleWithPc && pcInt !== null) ? pcInt : (Number(sb.scores?.Intelligence) || 10)) + (Number(sm["ability:Intelligence"]) || 0));
+  const effDex = Math.max(1, (Number(sb.scores?.Dexterity) || 10) + (Number(sm["ability:Dexterity"]) || 0));
+  const effCon = Math.max(1, (Number(sb.scores?.Constitution) || 10) + (Number(sm["ability:Constitution"]) || 0));
+
+  const rawSbAc = Number(sb.ac?.value) || 10;
+  const baseAc = acMode === "pcIntelligence"
+    ? effInt
+    : (acMode === "unarmored" ? (10 + Math.floor((effDex - 10) / 2)) : rawSbAc);
+  const acDelta = (acMode !== "pcIntelligence" && scaleWithPc && companion.scaleAcWithPb) ? pbDelta : 0;
+  const manualAc = Number(sm.ac) || 0;
+  let effectAcBonus = 0;
+  let effectHpBonus = 0;
+  const hasAnyEffects = (Array.isArray(companion.effects) && companion.effects.length)
+    || (Array.isArray(sb.effects) && sb.effects.length)
+    || (Array.isArray(sb.traits) && sb.traits.some(t => Array.isArray(t?.effects) && t.effects.length));
+  if (hasAnyEffects && (typeof resolveDefenseEffects === "function" || typeof collectCharacterEffects === "function")) {
+    const barSynProfile = {
+      isStatblock: true,
+      name: companion.name || sb.name || "Companion",
+      level: pcLevel,
+      proficiency: scaleWithPc ? pcPb : basePb,
+      scores: { ...(sb.scores || {}), Intelligence: (acMode === "pcIntelligence" && scaleWithPc && pcInt !== null) ? pcInt : (Number(sb.scores?.Intelligence) || 10) },
+      statblock: sb
+    };
+    const barSynSession = {
+      effects: Array.isArray(companion.effects) ? companion.effects : [],
+      statModifiers: sm,
+      spent: companion.spent || {}
+    };
+    if (typeof resolveDefenseEffects === "function") {
+      const defEff = resolveDefenseEffects(barSynProfile, barSynSession);
+      for (const b of (defEff?.acBonuses || [])) {
+        if (b && !b.condition && Number.isFinite(Number(b.value))) effectAcBonus += Number(b.value);
+      }
+    }
+    if (typeof collectCharacterEffects === "function") {
+      const allEff = collectCharacterEffects(barSynProfile, barSynSession);
+      for (const ef of allEff) {
+        if (ef && ef.type === "hpMod") {
+          if (Number.isFinite(Number(ef.flat))) effectHpBonus += Number(ef.flat);
+          if (Number.isFinite(Number(ef.perLevel))) effectHpBonus += Number(ef.perLevel) * (scaleWithPc ? pcLevel : 1);
+        }
+      }
+    }
+  }
+  const effAc = Math.max(1, baseAc + acDelta + effectAcBonus + manualAc);
+
+  const hpInfo = computeCompanionMaxHp(companion, profile, { effectiveCon: effCon, effectHpBonus });
+  const maxHp = hpInfo.maxHp;
+  const curHp = Math.max(0, Math.min(maxHp, Number.isFinite(Number(companion.hp)) ? Number(companion.hp) : maxHp));
+  const temp = Math.max(0, Number(companion.temp) || 0);
+  const conds = Array.isArray(companion.conditions) ? companion.conditions : [];
+  const incapSet = new Set(["Incapacitated", "Paralyzed", "Petrified", "Stunned", "Unconscious"]);
+  const canAct = curHp > 0 && !conds.some(c => incapSet.has(c));
+  const concentration = canAct ? String(companion.concentration || "").trim() : "";
+  const hpPct = Math.round((curHp / Math.max(1, maxHp)) * 100);
+
+  return {
+    hp: curHp,
+    maxHp,
+    temp,
+    ac: effAc,
+    hpPct,
+    isZeroHp: curHp <= 0,
+    isLowHp: curHp > 0 && hpPct <= 25,
+    condCount: conds.length,
+    concentration,
+    hpScalingMode: hpInfo.mode,
+    hitDiceNotation: hpInfo.hitDiceNotation
+  };
+}
+
+function computeClassRespecHpDice(classesList) {
+  if (!Array.isArray(classesList) || !classesList.length) return 1;
+  let total = 0;
+  for (let i = 0; i < classesList.length; i++) {
+    const entry = classesList[i];
+    const rec = typeof classRecord === "function" ? classRecord(entry?.name) : null;
+    const hd = Number(entry?.hitDie || rec?.hitDie) || 8;
+    const lvl = Math.max(1, Math.round(Number(entry?.levels ?? entry?.level) || 1));
+    const avg = Math.floor(hd / 2) + 1;
+    const isStart = entry?.isStarting !== undefined ? Boolean(entry.isStarting) : (i === 0);
+    total += isStart ? (hd + Math.max(0, lvl - 1) * avg) : (lvl * avg);
+  }
+  return Math.max(1, total);
+}
+
+function _unlockedClassFeatureNames(classesList) {
+  const names = new Set();
+  for (const c of (classesList || [])) {
+    const rec = typeof classRecord === "function" ? classRecord(c.name) : null;
+    if (!rec?.levelChanges) continue;
+    const maxLvl = Math.max(1, Math.min(20, Number(c.levels) || 1));
+    for (let lv = 1; lv <= maxLvl; lv++) {
+      const raw = String(rec.levelChanges[String(lv)]?.Features || "").trim();
+      if (!raw || raw === "—" || raw === "-") continue;
+      for (const part of raw.split(",")) {
+        const nm = normalizeName(part);
+        if (nm) names.add(nm);
+      }
+    }
+  }
+  return names;
+}
+
+function applyClassRespec(profile, session, opts = {}) {
+  if (!profile || !session || typeof profile !== "object" || typeof session !== "object" || profile.isStatblock) {
+    return { ok: false, reason: "Class respec is only available for player characters." };
+  }
+  const rawClasses = Array.isArray(opts.classes) ? opts.classes : [];
+  if (!rawClasses.length) {
+    return { ok: false, reason: "At least one class is required." };
+  }
+
+  const existingEntries = typeof characterClasses === "function" ? characterClasses(profile, session) : [];
+  const existingByNorm = new Map(existingEntries.map(e => [normalizeName(e.name), e]));
+  const seen = new Set();
+  const validated = [];
+  let totalLevel = 0;
+
+  for (const item of rawClasses) {
+    const rec = typeof classRecord === "function" ? classRecord(item?.name) : null;
+    if (!rec) return { ok: false, reason: "Unknown class: " + String(item?.name || "") };
+    const normKey = normalizeName(rec.name);
+    if (seen.has(normKey)) return { ok: false, reason: "Duplicate class: " + rec.name };
+    seen.add(normKey);
+    const levels = Math.round(Number(item?.levels ?? item?.level));
+    if (!Number.isFinite(levels) || levels < 1 || levels > 20) {
+      return { ok: false, reason: rec.name + " level must be between 1 and 20." };
+    }
+    totalLevel += levels;
+    const prevEntry = existingByNorm.get(normKey);
+    const unlockLvl = typeof archetypeUnlockLevel === "function" ? archetypeUnlockLevel(rec.name) : 3;
+    let arch = typeof item.archetype === "string" ? item.archetype.trim() : "";
+    if (!arch && prevEntry?.archetype) arch = prevEntry.archetype;
+    if (!arch && session.approaches && typeof session.approaches === "object") {
+      const mk = Object.keys(session.approaches).find(k => normalizeName(k) === normKey);
+      if (mk && session.approaches[mk]) arch = String(session.approaches[mk]).trim();
+    }
+    if (levels < unlockLvl) arch = "";
+    validated.push({
+      name: rec.name,
+      levels,
+      archetype: arch,
+      hitDie: Number(rec.hitDie) || 8,
+      archetypeFlavor: rec.archetypeFlavorName || "Archetype",
+      isStarting: Boolean(item.isStarting)
+    });
+  }
+
+  if (totalLevel < 1 || totalLevel > 20) {
+    return { ok: false, reason: "Total character level must be between 1 and 20." };
+  }
+
+  // Ensure exactly one starting class, positioned at index 0
+  let startIdx = validated.findIndex(c => c.isStarting);
+  if (startIdx < 0) startIdx = 0;
+  const starting = validated.splice(startIdx, 1)[0];
+  starting.isStarting = true;
+  for (const sec of validated) sec.isStarting = false;
+  const ordered = [starting, ...validated];
+
+  const maxHpBefore = typeof hitPointMaximum === "function" ? hitPointMaximum(profile, session) : (Number(profile.hpDice) || 1);
+  const prevHdState = typeof hitDiceState === "function" ? hitDiceState(profile, session) : null;
+  const prevHdPoolMap = new Map((prevHdState?.pools || []).map(p => [p.key, p]));
+
+  // 1. Apply core class & scalar fields
+  profile.classes = ordered.map(c => ({ ...c }));
+  profile.level = totalLevel;
+  profile.proficiency = Math.floor((totalLevel - 1) / 4) + 2;
+  profile.className = starting.name;
+  profile.hitDie = starting.hitDie;
+  profile.archetypeFlavor = starting.archetypeFlavor;
+  profile.approach = starting.archetype || "";
+  session.approach = starting.archetype || "";
+
+  // 2. Sync per-class archetypes
+  const nextApproaches = {};
+  for (const c of profile.classes) {
+    if (c.archetype) nextApproaches[c.name] = c.archetype;
+  }
+  session.approaches = nextApproaches;
+
+  // 3. Recompute non-stacking Extra Attack & class table scalars (Rages, Rage Damage)
+  let bestAttacks = 1;
+  let nextRageMax = 0;
+  let nextRageDamage = 0;
+  for (const c of profile.classes) {
+    const cRec = typeof classRecord === "function" ? classRecord(c.name) : null;
+    const cArchRec = c.archetype && typeof archetypeRecord === "function" ? archetypeRecord(c.archetype, c.name) : null;
+    if (typeof classExtraAttackCount === "function") {
+      bestAttacks = Math.max(bestAttacks, classExtraAttackCount(cRec, c.levels, cArchRec));
+    }
+    const step = cRec?.levelChanges?.[String(c.levels)] || null;
+    if (step && step.Rages !== undefined) {
+      const rVal = String(step.Rages).toLowerCase() === "unlimited"
+        ? 99
+        : (typeof parseNumericStat === "function" ? parseNumericStat(step.Rages) : (Number(step.Rages) || 0));
+      nextRageMax = Math.max(nextRageMax, rVal);
+    }
+    if (step && step["Rage Damage"] !== undefined) {
+      const rdVal = typeof parseNumericStat === "function" ? parseNumericStat(step["Rage Damage"]) : (Number(step["Rage Damage"]) || 0);
+      nextRageDamage = Math.max(nextRageDamage, rdVal);
+    }
+  }
+  profile.attacks = bestAttacks;
+  profile.rageMax = nextRageMax;
+  profile.rageDamage = nextRageDamage;
+  if (nextRageMax === 0) session.rage = null;
+
+  // 4. Prune stale multiclass proficiency choices (keep only secondary classes)
+  const secondaryNormSet = new Set(profile.classes.filter(c => !c.isStarting).map(c => normalizeName(c.name)));
+  if (session.multiclassProficiencyChoices && typeof session.multiclassProficiencyChoices === "object") {
+    const keptMc = {};
+    for (const [k, v] of Object.entries(session.multiclassProficiencyChoices)) {
+      if (secondaryNormSet.has(normalizeName(k))) keptMc[k] = v;
+    }
+    session.multiclassProficiencyChoices = keptMc;
+  }
+
+  // 5. Prune stale class options (customizations) & choices for removed/lowered classes
+  const classLevelMap = new Map(profile.classes.map(c => [normalizeName(c.name), c.levels]));
+  if (Array.isArray(session.classOptions) && typeof SW5E_CLASS_OPTIONS !== "undefined" && Array.isArray(SW5E_CLASS_OPTIONS)) {
+    const optByNorm = new Map(SW5E_CLASS_OPTIONS.map(o => [normalizeName(o.name), o]));
+    const keptOpts = [];
+    const removedOptNorms = new Set();
+    for (const optName of session.classOptions) {
+      const rec = optByNorm.get(normalizeName(optName));
+      if (!rec || !rec.className) {
+        keptOpts.push(optName);
+        continue;
+      }
+      const clsLvl = classLevelMap.get(normalizeName(rec.className)) || 0;
+      const minLvl = Number(rec.minLevel) || 1;
+      if (clsLvl >= minLvl) {
+        keptOpts.push(optName);
+      } else {
+        removedOptNorms.add(normalizeName(optName));
+      }
+    }
+    session.classOptions = keptOpts;
+    if (removedOptNorms.size && session.classOptionChoices && typeof session.classOptionChoices === "object") {
+      for (const k of Object.keys(session.classOptionChoices)) {
+        if (removedOptNorms.has(normalizeName(k))) delete session.classOptionChoices[k];
+      }
+    }
+  }
+
+  // 6. Prune stale class-feature choices (data-driven via unlocked levelChanges features)
+  const unlockedFeatures = _unlockedClassFeatureNames(profile.classes);
+  if (!unlockedFeatures.has("force affinity")) session.forceAffinity = "";
+  if (!unlockedFeatures.has("channel the force")) session.channelForceChoice = "";
+  if (!unlockedFeatures.has("signature power")) session.signaturePower = "";
+  if (!profile.classes.some(c => c.levels >= 20)) session.classChoice = "";
+
+  // Clear level-by-level history snapshots that predate the class respec (Undo restores full prior state)
+  session.levelHistory = [];
+
+  // 7. Recalculate HP dice & multi-die Hit Dice
+  if (opts.recalculateHp !== false) {
+    profile.hpDice = computeClassRespecHpDice(profile.classes);
+  }
+  const newMaxPools = typeof hitDiceMaxByDie === "function" ? hitDiceMaxByDie(profile) : [];
+  const nextByDie = {};
+  for (const p of newMaxPools) {
+    const prevPool = prevHdPoolMap.get(p.key);
+    if (prevPool) {
+      const gained = Math.max(0, p.max - prevPool.max);
+      nextByDie[p.key] = clamp(prevPool.current + gained, 0, p.max);
+    } else {
+      nextByDie[p.key] = p.max;
+    }
+  }
+  session.hitDiceByDie = nextByDie;
+  if (typeof syncHitDiceTotal === "function") {
+    syncHitDiceTotal(session, profile);
+  } else {
+    session.hitDice = Object.values(nextByDie).reduce((s, n) => s + n, 0);
+  }
+
+  // 8. Reconcile choices, prune stale effects & adjust current HP
+  if (typeof reconcileCharacterChoices === "function") {
+    reconcileCharacterChoices(profile, session, { markReconciled: true });
+  }
+  if (typeof pruneStaleEffects === "function") {
+    pruneStaleEffects(profile, session);
+  }
+  const maxHpAfter = typeof hitPointMaximum === "function" ? hitPointMaximum(profile, session) : (Number(profile.hpDice) || 1);
+  if ((Number(session.hp) || 0) > 0) {
+    session.hp = clamp((Number(session.hp) || 0) + (maxHpAfter - maxHpBefore), 1, maxHpAfter);
+  } else {
+    session.hp = Math.min(Number(session.hp) || 0, maxHpAfter);
+  }
+
+  return { ok: true, classes: profile.classes, level: profile.level, maxHpBefore, maxHpAfter };
+}
+

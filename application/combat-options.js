@@ -78,10 +78,12 @@ function conditionalOptionVisibility(profile, session) {
   const defTraits = typeof resolveDefenseEffects === "function" ? (resolveDefenseEffects(profile, session).combatTraits || []) : [];
   const unlocksForms = defTraits.some(ct => ct.kind === "unlocksLightsaberForms");
   return {
-    maneuvers: (cls === "fighter" && lvl >= 2) || cls === "scholar" || hasStyle("Superiority Style") || hasMastery("Superiority Mastery") || hasGrant("maneuver") || Boolean(sup && (sup.knownCap > 0 || sup.qty > 0)) || maneuvers.length > 0,
-    fightingStyles: cls === "fighter" || (cls === "guardian" && lvl >= 2) || (cls === "scout" && lvl >= 2) || hasGrant("fightingStyle") || styles.length > 0,
+    maneuvers: (typeof classLevelOf === "function" ? (classLevelOf(profile, "Fighter") >= 2 || classLevelOf(profile, "Scholar") >= 1) : ((cls === "fighter" && lvl >= 2) || cls === "scholar")) || hasStyle("Superiority Style") || hasMastery("Superiority Mastery") || hasGrant("maneuver") || Boolean(sup && (sup.knownCap > 0 || sup.qty > 0)) || maneuvers.length > 0,
+    fightingStyles: (typeof classLevelOf === "function"
+      ? (classLevelOf(profile, "Fighter") >= 1 || classLevelOf(profile, "Guardian") >= 2 || classLevelOf(profile, "Scout") >= 2)
+      : (cls === "fighter" || (cls === "guardian" && lvl >= 2) || (cls === "scout" && lvl >= 2))) || hasGrant("fightingStyle") || styles.length > 0,
     fightingMasteries: hasGrant("fightingMastery") || masteries.length > 0,
-    lightsaberForms: (cls === "guardian" && lvl >= 3) || hasGrant("lightsaberForm") || hasStyle("Formfighting Style") || hasMastery("Formfighting Mastery") || unlocksForms || forms.length > 0
+    lightsaberForms: (typeof classLevelOf === "function" ? classLevelOf(profile, "Guardian") >= 3 : (cls === "guardian" && lvl >= 3)) || hasGrant("lightsaberForm") || hasStyle("Formfighting Style") || hasMastery("Formfighting Mastery") || unlocksForms || forms.length > 0
   };
 }
 
@@ -96,6 +98,24 @@ function addCombatOption(key, name, trigger = null) {
   });
   if ((key === "fightingStyles" || key === "fightingMasteries") && typeof promptCombatOptionGrant === "function") {
     promptCombatOptionGrant(name, trigger);
+  }
+}
+
+function addCombatOptionChain(key, chainRes, trigger = null) {
+  const def = combatOptionDefs.find(d => d.key === key);
+  if (!def || !chainRes || !Array.isArray(chainRes.chain) || !chainRes.chain.length) return;
+  const notice = chainRes.unlockNotice || (typeof formatPrerequisiteChainNotice === "function" ? formatPrerequisiteChainNotice(chainRes) : "");
+  const label = notice ? ("Added " + chainRes.target + " · " + notice) : ("Added " + def.singular.toLowerCase() + " · " + chainRes.target);
+  update(label, next => {
+    if (!Array.isArray(next[key])) next[key] = [];
+    for (const nm of chainRes.chain) {
+      if (!next[key].some(x => normalizeName(x) === normalizeName(nm))) {
+        next[key].push(nm);
+      }
+    }
+  });
+  if ((key === "fightingStyles" || key === "fightingMasteries") && typeof promptCombatOptionGrant === "function") {
+    promptCombatOptionGrant(chainRes.target, trigger);
   }
 }
 
@@ -115,17 +135,19 @@ function removeCombatOption(key, name) {
         "assess the situation", "assist", "conceal", "deceive", "empathize", "flex",
         "flourish", "handle animal", "investigate", "naturalize", "perceive", "perform",
         "persuade", "pilot", "program", "study", "survive", "threaten", "tumble",
-        "evasive footwork", "feinting attack", "one step ahead", "one with the force",
-        "parry", "self-preservation", "wrestle and drag"
+        "evasive footwork", "feinting attack", "one step ahead", "one with shadows",
+        "one with the force", "parry", "self-preservation", "wild senses", "wrestle and drag"
       ]);
       const targetCanon = normalizeName(maneuverRule(name)?.name || name);
       if (SELF_ONLY_MANEUVER_EFFECTS.has(targetCanon)) {
-        next.effects = next.effects.filter(e => normalizeName(e.name) !== targetCanon);
+        next.effects = next.effects.filter(e => normalizeName(e.name) !== targetCanon && !(e.source?.kind === "maneuver" && normalizeName(e.source.name) === targetCanon));
       }
     }
     if ((key === "fightingStyles" || key === "fightingMasteries") && next.combatOptionChoices && typeof next.combatOptionChoices === "object") {
+      const rmNorm = normalizeName(name);
       for (const ck of Object.keys(next.combatOptionChoices)) {
-        if (normalizeName(ck) === normalizeName(name)) delete next.combatOptionChoices[ck];
+        const ckNorm = normalizeName(ck);
+        if (ckNorm === rmNorm || ckNorm.startsWith(rmNorm + ":")) delete next.combatOptionChoices[ck];
       }
     }
   });
@@ -232,7 +254,10 @@ function renderCombatOptionsManager(profile, session) {
         evalSummary,
         rule?.prerequisite
       ].filter(Boolean).join(" · ") || def.singular;
-      const controls = collectionRow(root, rule?.name || name, summary, () => showCombatOptionInfo(def, name));
+      const optIconKey = (def.key === "maneuvers" && typeof resolveManeuverCategoryIconKey === "function")
+        ? resolveManeuverCategoryIconKey(rule)
+        : "";
+      const controls = collectionRow(root, rule?.name || name, summary, () => showCombatOptionInfo(def, name), optIconKey ? { leadingIcon: optIconKey } : null);
       if (grantSpec && grantSpec.storage === "combatOptionChoices" && typeof promptCombatOptionGrant === "function") {
         const complete = (savedChoice?.length || 0) >= (grantSpec.count || 1);
         ownedControl(controls, complete ? "Edit choice" : "Choose", name, ev => promptCombatOptionGrant(name, ev?.currentTarget || null), undefined, complete ? "" : "needsChoiceBtn");
@@ -282,6 +307,11 @@ function _renderOptionLibraryInner() {
   const sortMode = getElementById("optionSort")?.value || "available";
   const availOnly = getElementById("optionAvailableOnly")?.getAttribute("aria-pressed") === "true";
 
+  const sup = def.key === "maneuvers" && typeof superiorityStats === "function" ? superiorityStats(profile, session) : null;
+  const remainingOptBudget = (def.key === "maneuvers" && sup && sup.knownCap > 0)
+    ? Math.max(0, sup.knownCap - (session.maneuvers || []).length)
+    : Infinity;
+
   const catalog = def.catalog();
   const matches = catalog.filter(entry => {
     if (typeVal && entry.type !== typeVal) return false;
@@ -298,11 +328,17 @@ function _renderOptionLibraryInner() {
     const prereq = typeof checkCombatOptionPrerequisite === "function"
       ? checkCombatOptionPrerequisite(profile, session, def, entry)
       : {met: true, reason: ""};
-    return {entry, owned, prereq};
-  }).filter(item => !availOnly || item.owned || item.prereq.met);
+    const chainKindMap = { maneuvers: "maneuver", fightingStyles: "fightingStyle", fightingMasteries: "fightingMastery", lightsaberForms: "lightsaberForm" };
+    const chainKind = chainKindMap[def.key] || "combatOption";
+    const chain = (!owned && !prereq.met && typeof resolvePrerequisiteChain === "function")
+      ? resolvePrerequisiteChain(chainKind, entry.name, profile, session, { remainingBudget: remainingOptBudget })
+      : null;
+    const canAutoUnlock = Boolean(chain && chain.canAutoUnlock);
+    return {entry, owned, prereq, chain, canAutoUnlock};
+  }).filter(item => !availOnly || item.owned || item.prereq.met || item.canAutoUnlock);
 
   const byName = (a, b) => a.entry.name.localeCompare(b.entry.name);
-  const byAvail = (a, b) => Number(b.owned || b.prereq.met) - Number(a.owned || a.prereq.met);
+  const byAvail = (a, b) => Number(b.owned || b.prereq.met || b.canAutoUnlock) - Number(a.owned || a.prereq.met || a.canAutoUnlock);
   matches.sort((a, b) => {
     if (sortMode === "name") return byName(a, b);
     if (sortMode === "name-desc") return byName(b, a);
@@ -321,28 +357,34 @@ function _renderOptionLibraryInner() {
   if (!slice.length) appendText(list, "p", "No matching entries found.").className = "muted";
 
   let showedLockedHeader = false;
-  for (const {entry, owned, prereq} of slice) {
-    if (sortMode === "available" && !owned && !prereq.met && !showedLockedHeader) {
+  for (const {entry, owned, prereq, chain, canAutoUnlock} of slice) {
+    if (sortMode === "available" && !owned && !prereq.met && !canAutoUnlock && !showedLockedHeader) {
       showedLockedHeader = true;
       appendText(list, "h3", "Prerequisites Not Met");
     }
     const evalSummary = entry.mechanics?.summary && typeof interpolateRuleTokens === "function"
       ? interpolateRuleTokens(entry.mechanics.summary, profile, session)
       : entry.mechanics?.summary;
+    const statusReason = !owned && !prereq.met ? (chain?.reason || prereq.reason) : "";
     const summary = [
       entry.type,
       entry.mechanics?.timing ? formatTimingLabel(entry.mechanics.timing) : "",
       evalSummary,
-      !owned && !prereq.met ? prereq.reason : ""
+      statusReason
     ].filter(Boolean).join(" · ") || def.singular;
-    const actions = collectionRow(list, entry.name, summary, () => showCombatOptionInfo(def, entry.name));
-    const btn = ownedControl(actions, owned ? "Remove" : (!prereq.met ? "Locked" : "Add"), entry.name, event => {
+    const libOptIconKey = (def.key === "maneuvers" && typeof resolveManeuverCategoryIconKey === "function")
+      ? resolveManeuverCategoryIconKey(entry)
+      : "";
+    const actions = collectionRow(list, entry.name, summary, () => showCombatOptionInfo(def, entry.name), libOptIconKey ? { leadingIcon: libOptIconKey } : null);
+    const btnLabel = owned ? "Remove" : (canAutoUnlock ? "Add + Prereq" : (!prereq.met ? "Locked" : "Add"));
+    const btn = ownedControl(actions, btnLabel, entry.name, event => {
       if (owned) removeCombatOption(def.key, entry.name);
+      else if (canAutoUnlock) addCombatOptionChain(def.key, chain, event?.currentTarget || null);
       else if (prereq.met) addCombatOption(def.key, entry.name, event?.currentTarget || null);
     });
-    if (!owned && !prereq.met) {
+    if (!owned && !prereq.met && !canAutoUnlock) {
       btn.disabled = true;
-      btn.title = prereq.reason;
+      btn.title = statusReason;
     }
   }
 
@@ -417,6 +459,25 @@ function addClassOption(name, trigger = null) {
   });
   if (typeof promptClassOptionGrant === "function" && typeof classOptionGrantSpec === "function" && classOptionGrantSpec(name)) {
     promptClassOptionGrant(name, trigger);
+  }
+}
+
+function addClassOptionChain(chainRes, trigger = null) {
+  if (!chainRes || !Array.isArray(chainRes.chain) || !chainRes.chain.length) return;
+  const notice = chainRes.unlockNotice || (typeof formatPrerequisiteChainNotice === "function" ? formatPrerequisiteChainNotice(chainRes) : "");
+  const label = notice ? ("Added " + chainRes.target + " · " + notice) : ("Added customization · " + chainRes.target);
+  update(label, next => {
+    if (!Array.isArray(next.classOptions)) next.classOptions = [];
+    for (const nm of chainRes.chain) {
+      const r = typeof classOptionRule === "function" ? classOptionRule(nm) : null;
+      const canon = r?.name || nm;
+      if (r?.repeatable || !next.classOptions.some(x => normalizeName(x) === normalizeName(canon))) {
+        next.classOptions.push(canon);
+      }
+    }
+  });
+  if (typeof promptClassOptionGrant === "function" && typeof classOptionGrantSpec === "function" && classOptionGrantSpec(chainRes.target)) {
+    promptClassOptionGrant(chainRes.target, trigger);
   }
 }
 
@@ -622,39 +683,46 @@ function renderClassOptionsManager(profile, session) {
   for (const p of poolEntries) {
     const matches = p.opts.filter(o => !query || (o.name + " " + o.prerequisite + " " + o.description).toLowerCase().includes(query));
     const unowned = matches.filter(o => o.repeatable || !ownedSet.has(normalizeName(o.name)));
+    const ownedForPool = ownedNames.filter(n => normalizeName(classOptionRule(n)?.className) === normalizeName(p.className)).length;
+    const poolStep = typeof classLevelStepFor === "function" ? classLevelStepFor(profile, p.className) : {};
+    const allowedNum = p.meta.levelCol ? (Number.parseInt(poolStep[p.meta.levelCol], 10) || 0) : 0;
+    const remainingPoolBudget = allowedNum > 0 ? Math.max(0, allowedNum - ownedForPool) : Infinity;
     const eligible = [];
     const locked = [];
     for (const opt of unowned) {
       const prereq = typeof checkClassOptionPrerequisite === "function"
         ? checkClassOptionPrerequisite(profile, session, opt)
         : {met: true, reason: ""};
-      if (prereq.met) eligible.push({opt, prereq});
-      else locked.push({opt, prereq});
+      if (prereq.met) {
+        eligible.push({opt, prereq, chain: null});
+      } else if (typeof resolvePrerequisiteChain === "function") {
+        const chain = resolvePrerequisiteChain("classOption", opt.name, profile, session, { remainingBudget: remainingPoolBudget, className: p.className });
+        if (chain.canAutoUnlock) eligible.push({opt, prereq, chain});
+        else locked.push({opt, prereq: { met: false, reason: chain.reason || prereq.reason }});
+      } else {
+        locked.push({opt, prereq});
+      }
     }
-    const ownedForPool = ownedNames.filter(n => normalizeName(classOptionRule(n)?.className) === normalizeName(p.className)).length;
 
     if (eligible.length) {
-      const availDetails = document.createElement("details");
-      availDetails.className = "featureAccordion";
-      availDetails.style.gridColumn = "1 / -1";
-      if (query || !ownedForPool) availDetails.open = true;
-      const sum = appendText(availDetails, "summary", "");
-      appendText(sum, "span", "Available " + p.meta.poolName);
-      appendText(sum, "span", String(eligible.length)).className = "featureLevel";
-      const availList = appendText(availDetails, "div", "");
-      availList.className = "library";
-      for (const {opt} of eligible) {
-        const summary = _interpOpt(opt.summary || (opt.description || "").split(/\n+/)[0]);
-        const controls = collectionRow(availList, opt.name, summary, () =>
+      appendText(availRoot, "h3", "Available " + p.meta.poolName + " (" + eligible.length + ")");
+      for (const {opt, chain} of eligible) {
+        const baseSummary = _interpOpt(opt.summary || (opt.description || "").split(/\n+/)[0]);
+        const summary = chain?.canAutoUnlock ? [chain.reason, baseSummary].filter(Boolean).join(" · ") : baseSummary;
+        const controls = collectionRow(availRoot, opt.name, summary, () =>
           showInfo(opt.name, _optInfoFacts(opt, null, p.meta.poolName), opt.description));
-        ownedControl(controls, "Add", opt.name, ev => addClassOption(opt.name, ev.currentTarget));
+        if (chain?.canAutoUnlock) {
+          ownedControl(controls, "Add + Prereq", opt.name, ev => addClassOptionChain(chain, ev.currentTarget));
+        } else {
+          ownedControl(controls, "Add", opt.name, ev => addClassOption(opt.name, ev.currentTarget));
+        }
       }
-      availRoot.append(availDetails);
     }
 
     if (locked.length) {
       const lockedDetails = document.createElement("details");
-      lockedDetails.className = "featureAccordion";
+      lockedDetails.className = "binderLockedDetails";
+      lockedDetails.dataset.lockedGroup = "locked-class-options";
       lockedDetails.style.gridColumn = "1 / -1";
       const sum = appendText(lockedDetails, "summary", "");
       appendText(sum, "span", poolEntries.length > 1 ? ("Locked " + p.meta.poolName + " — Prerequisites Not Met") : "Locked — Prerequisites Not Met");

@@ -14,6 +14,32 @@ function wireDialogDismissal(dialog, closeButton) {
   });
 }
 
+function restoreDialogFocus(trigger, fallback = null) {
+  if (typeof document === "undefined") return false;
+  const isFocusableVisible = el => Boolean(
+    el && el.isConnected && !el.disabled && !el.hidden &&
+    typeof el.focus === "function" &&
+    (!el.closest || !el.closest("[hidden]")) &&
+    (el.offsetParent !== null || (typeof el.getClientRects === "function" && el.getClientRects().length > 0))
+  );
+  const candidates = [
+    trigger,
+    fallback,
+    document.getElementById("characterName"),
+    document.getElementById("sheetMenuBtn"),
+    document.getElementById("emptyNewCharacterBtn")
+  ];
+  for (const el of candidates) {
+    if (isFocusableVisible(el)) {
+      try {
+        el.focus({ preventScroll: true });
+        return true;
+      } catch { /* try next */ }
+    }
+  }
+  return false;
+}
+
 /* Canonical Rule Element Row primitive shared by actionEntry() and collectionRow() */
 function createRuleElementRow(parent, {
   name,
@@ -25,9 +51,17 @@ function createRuleElementRow(parent, {
   rowClass = "swActionRow",
   actionsClass = "swActionRight",
   alwaysCreateActions = false,
-  extras = null
+  extras = null,
+  leadingIcon = null
 } = {}) {
-  const fmtSummary = summary ? String(summary)
+  const rawSummary = summary && String(summary).includes("{")
+    ? (typeof safeInterpolateRuleTokens === "function"
+      ? safeInterpolateRuleTokens(summary, typeof app !== "undefined" ? app?.character?.profile : null, typeof app !== "undefined" ? app?.character?.session : null)
+      : (typeof interpolateRuleTokens === "function"
+        ? interpolateRuleTokens(summary, typeof app !== "undefined" ? app?.character?.profile : null, typeof app !== "undefined" ? app?.character?.session : null)
+        : summary))
+    : summary;
+  const fmtSummary = rawSummary ? String(rawSummary)
     .replace(/(^|[\s(\/])-(?=\d)/g, "$1−")
     .replace(/\bBA\b/g, "bonus action")
     .replace(/\b1st\+\s*lvl\b/gi, "1st-level+")
@@ -43,12 +77,18 @@ function createRuleElementRow(parent, {
   const leftHost = isSplitSummary ? appendText(row, "div", "") : row;
   if (isSplitSummary) leftHost.className = "swActionLeft";
 
+  const prependLeadingIcon = bEl => {
+    if (!leadingIcon || !bEl || typeof prependUiIcon !== "function") return;
+    prependUiIcon(bEl, leadingIcon, { className: "swUiIcon--row", hostClass: "has-leading-icon" });
+  };
+
   if (details) {
     const trigger = appendText(leftHost, "button", "");
     trigger.type = "button";
     trigger.className = "rowTrigger";
     trigger.setAttribute("aria-label", name + (summary ? ", " + summary : "") + ". View rules.");
-    appendText(trigger, "b", name);
+    const titleB = appendText(trigger, "b", name);
+    prependLeadingIcon(titleB);
     if (summary && !isSplitSummary) {
       const sub = appendText(trigger, "small", summary);
       sub.className = "muted";
@@ -58,7 +98,8 @@ function createRuleElementRow(parent, {
   } else {
     const stat = appendText(leftHost, "div", "");
     stat.className = "rowStatic";
-    appendText(stat, "b", name);
+    const statB = appendText(stat, "b", name);
+    prependLeadingIcon(statB);
     if (summary && !isSplitSummary) {
       const sub = appendText(stat, "small", summary);
       sub.className = "muted";
@@ -294,9 +335,15 @@ function renderRulesLines(container, lines) {
   }
 }
 
-function renderRules(body, content) {
-  const text = String(content || "").replaceAll("\r", "").trim();
+function renderRules(body, content, opts = null) {
+  let text = String(content || "").replaceAll("\r", "").trim();
   if (!text) return null;
+  if (text.includes("{")) {
+    const _rProf = opts && opts.profile !== undefined ? opts.profile : (typeof app !== "undefined" ? app?.character?.profile : null);
+    const _rSess = opts && opts.session !== undefined ? opts.session : (typeof app !== "undefined" ? app?.character?.session : null);
+    if (typeof safeInterpolateRuleTokens === "function") text = safeInterpolateRuleTokens(text, _rProf, _rSess);
+    else if (typeof interpolateRuleTokens === "function") text = interpolateRuleTokens(text, _rProf, _rSess);
+  }
   const rulesBox = appendText(body, "div", "");
   rulesBox.className = "ruleText";
   renderRulesLines(rulesBox, text.split("\n"));
@@ -349,6 +396,1304 @@ function clearInfoNavStack() {
   }
 }
 
+
+/* ============================================================================
+   SW5e Official Artwork Resolution & Offline-Safe Lazy Rendering (Pass 4R.12)
+   ============================================================================ */
+function _isAllowedArtworkUrl(u) {
+  if (typeof u !== "string") return false;
+  const s = u.trim();
+  return Boolean(s && (s.startsWith("assets/artwork/") || s.startsWith("assets/icons/") || s.startsWith("https://")));
+}
+
+function resolveClassArtwork(className) {
+  if (!className) return null;
+  const nk = _normRuleKey(className);
+  const rec = typeof classRecord === "function"
+    ? classRecord(className)
+    : (typeof SW5E_CLASSES !== "undefined" ? SW5E_CLASSES.find(c => _normRuleKey(c.name) === nk) : null);
+  if (!rec) return null;
+  const rawUrls = Array.isArray(rec.imageUrls) && rec.imageUrls.length
+    ? rec.imageUrls
+    : (rec.imageUrl ? [rec.imageUrl] : []);
+  const urls = [...new Set(rawUrls.filter(_isAllowedArtworkUrl).map(u => u.trim()))];
+  const fb = SW5E_STATBLOCK_FALLBACK_ICONS.humanoid;
+  const isFallback = !urls.length;
+  return {
+    kind: "class",
+    name: rec.name,
+    sourceName: rec.name,
+    isHeritageFallback: false,
+    isFallback,
+    url: isFallback ? fb.url : urls[0],
+    urls: isFallback ? [fb.url] : urls,
+    fallbackUrl: fb.url,
+    fallbackKey: "humanoid",
+    fallbackLabel: "Class",
+    alt: isFallback ? (rec.name + " (Class icon)") : (rec.name + " class artwork")
+  };
+}
+
+function resolveArchetypeArtwork(archetypeName, className = "") {
+  if (!archetypeName) return null;
+  const nk = _normRuleKey(archetypeName);
+  const rec = typeof archetypeRecord === "function"
+    ? archetypeRecord(archetypeName, className)
+    : (typeof SW5E_ARCHETYPES !== "undefined"
+      ? SW5E_ARCHETYPES.find(a => _normRuleKey(a.name) === nk && (!className || _normRuleKey(a.className) === _normRuleKey(className)))
+        || SW5E_ARCHETYPES.find(a => _normRuleKey(a.name) === nk)
+      : null);
+  if (!rec) return null;
+  const rawUrls = Array.isArray(rec.imageUrls) && rec.imageUrls.length
+    ? rec.imageUrls
+    : (rec.imageUrl ? [rec.imageUrl] : []);
+  const urls = [...new Set(rawUrls.filter(_isAllowedArtworkUrl).map(u => u.trim()))];
+  const fb = SW5E_STATBLOCK_FALLBACK_ICONS.humanoid;
+  const isFallback = !urls.length;
+  const clsLabel = rec.className || className || "Archetype";
+  return {
+    kind: "archetype",
+    name: rec.name,
+    className: rec.className || className || "",
+    sourceName: rec.name,
+    isHeritageFallback: false,
+    isFallback,
+    url: isFallback ? fb.url : urls[0],
+    urls: isFallback ? [fb.url] : urls,
+    fallbackUrl: fb.url,
+    fallbackKey: "humanoid",
+    fallbackLabel: clsLabel,
+    alt: isFallback ? (rec.name + " (" + clsLabel + " icon)") : (rec.name + " archetype artwork")
+  };
+}
+
+function resolveSpeciesHeritageName(profile) {
+  if (!profile || typeof profile !== "object") return "";
+  if (typeof resolveSpeciesHeritageRecord === "function") {
+    const rec = resolveSpeciesHeritageRecord(profile);
+    if (rec) return String(rec.parentSpecies?.name || rec.parentKey || "").trim();
+  }
+  return String(profile.speciesHalfHumanParent || profile.choices?.halfHumanParent || "").trim();
+}
+
+function resolveSpeciesArtworkInfo(speciesName, heritageParent = "") {
+  if (!speciesName && !heritageParent) return null;
+  if (typeof resolveSpeciesArtwork === "function") {
+    return resolveSpeciesArtwork(speciesName, heritageParent);
+  }
+  return null;
+}
+
+const SW5E_STATBLOCK_FALLBACK_ICONS = Object.freeze({
+  aberration: { url: "assets/icons/fallbacks/aberration.svg", label: "Aberration" },
+  beast: { url: "assets/icons/fallbacks/beast.svg", label: "Beast" },
+  droid: { url: "assets/icons/fallbacks/droid.svg", label: "Droid" },
+  "force-manifestation": { url: "assets/icons/fallbacks/force-manifestation.svg", label: "Force Manifestation" },
+  humanoid: { url: "assets/icons/fallbacks/humanoid.svg", label: "Humanoid" },
+  plant: { url: "assets/icons/fallbacks/plant.svg", label: "Plant" },
+  starfighter: { url: "assets/icons/fallbacks/starfighter.svg", label: "Starfighter" },
+  swarm: { url: "assets/icons/fallbacks/swarm.svg", label: "Unit & Swarm" },
+  turret: { url: "assets/icons/fallbacks/turret.svg", label: "Emplacement" },
+  undead: { url: "assets/icons/fallbacks/undead.svg", label: "Undead" },
+  "vehicle-walker": { url: "assets/icons/fallbacks/vehicle-walker.svg", label: "Vehicle" }
+});
+
+function resolveStatblockFallbackIcon(sb) {
+  if (!sb || typeof sb !== "object") return null;
+  const form = String(sb.encounterForm || "").trim().toLowerCase();
+  const fam = String(sb.functionalFamily || "").trim().toLowerCase();
+  const ctype = String(sb.creatureType || "").trim().toLowerCase();
+
+  let key = "humanoid";
+  if (fam === "aberrations and sithspawn" || fam === "alien hives and biotech horrors" || ctype === "aberration") {
+    key = "aberration";
+  } else if (fam === "plants" || ctype === "plant") {
+    key = "plant";
+  } else if (fam === "undead and reanimated" || ctype === "undead") {
+    key = "undead";
+  } else if (fam === "aerospace craft") {
+    key = "starfighter";
+  } else if (fam === "emplacements") {
+    key = "turret";
+  } else if (form === "vehicles and emplacements" || fam === "ground vehicles") {
+    key = "vehicle-walker";
+  } else if (form === "units and swarms" || fam === "creature swarms" || fam === "droid swarms" || fam === "formations") {
+    key = "swarm";
+  } else if (form === "force manifestations" || fam === "force spirits and manifestations" || ctype === "force-entity") {
+    key = "force-manifestation";
+  } else if (form === "droids" || ctype === "droid" || ctype === "construct") {
+    key = "droid";
+  } else if (form === "beasts and monstrosities" || fam === "beasts" || ctype === "beast" || ctype === "monstrosity") {
+    key = "beast";
+  } else if (form === "humanoids" || ctype === "humanoid") {
+    key = "humanoid";
+  }
+  const entry = SW5E_STATBLOCK_FALLBACK_ICONS[key] || SW5E_STATBLOCK_FALLBACK_ICONS.humanoid;
+  return { iconKey: key, url: entry.url, label: entry.label };
+}
+
+function _isValidStatblockArtUrl(u) {
+  if (typeof u !== "string") return false;
+  const s = u.trim();
+  if (!s) return false;
+  return s.startsWith("assets/") || s.startsWith("./assets/") || s.startsWith("https://") || s.startsWith("data:image/");
+}
+
+function resolveStatblockArtwork(sb) {
+  if (!sb || typeof sb !== "object") return null;
+  const fb = resolveStatblockFallbackIcon(sb) || { iconKey: "humanoid", url: "assets/icons/fallbacks/humanoid.svg", label: "Humanoid" };
+  const rawUrls = Array.isArray(sb.imageUrls) && sb.imageUrls.length
+    ? sb.imageUrls
+    : (sb.imageUrl ? [sb.imageUrl] : []);
+  const urls = rawUrls.map(u => (typeof u === "string" ? u.trim() : "")).filter(_isValidStatblockArtUrl);
+  const name = String(sb.name || "Statblock").trim() || "Statblock";
+  if (urls.length) {
+    return {
+      kind: "statblock",
+      name,
+      sourceName: name,
+      url: urls[0],
+      urls,
+      fallbackUrl: fb.url,
+      fallbackLabel: fb.label,
+      fallbackKey: fb.iconKey,
+      isFallback: false,
+      alt: name + " artwork"
+    };
+  }
+  return {
+    kind: "statblock",
+    name,
+    sourceName: fb.label,
+    url: fb.url,
+    urls: [fb.url],
+    fallbackUrl: fb.url,
+    fallbackLabel: fb.label,
+    fallbackKey: fb.iconKey,
+    isFallback: true,
+    alt: name + " (" + fb.label + " icon)"
+  };
+}
+
+const SW5E_COMPANION_ARTWORK = Object.freeze({
+  beast: Object.freeze({ url: "assets/artwork/companions/beast.webp", label: "Beast", fallbackKey: "beast" }),
+  droid: Object.freeze({ url: "assets/artwork/companions/droid.webp", label: "Droid", fallbackKey: "droid" }),
+  humanoid: Object.freeze({ url: "assets/artwork/companions/humanoid.webp", label: "Humanoid", fallbackKey: "humanoid" }),
+  tracker_droid: Object.freeze({ url: "assets/artwork/companions/tracker_droid.webp", label: "Tracker Droid", fallbackKey: "droid" }),
+  turret: Object.freeze({ url: "assets/artwork/companions/turret.webp", label: "Turret", fallbackKey: "turret" })
+});
+
+function _normalizeCompanionArtKind(rawKind) {
+  if (typeof normalizeCompanionKind === "function") return normalizeCompanionKind(rawKind);
+  const s = String(rawKind || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (!s) return "custom";
+  if (s === "tracker_droid" || s === "trackerdroid" || (s.includes("tracker") && s.includes("droid"))) return "tracker_droid";
+  if (s === "droid" || s.includes("droid")) return "droid";
+  if (s === "turret" || s.includes("turret")) return "turret";
+  if (s === "beast" || s.includes("beast")) return "beast";
+  if (s === "humanoid" || s.includes("humanoid")) return "humanoid";
+  return "custom";
+}
+
+function resolveCompanionFallbackIcon(companion) {
+  if (!companion || typeof companion !== "object") return null;
+  const kind = _normalizeCompanionArtKind(companion.kind);
+  const sb = (companion.statblock && typeof companion.statblock === "object") ? companion.statblock : null;
+  const sbFam = String(sb?.functionalFamily || "").trim().toLowerCase();
+  const hasSpecificSbTaxonomy = Boolean(sb && ((sbFam && sbFam !== "companions") || kind === "custom"));
+  if (hasSpecificSbTaxonomy) {
+    const sbFb = resolveStatblockFallbackIcon(sb);
+    if (sbFb) return sbFb;
+  }
+  const natureArt = SW5E_COMPANION_ARTWORK[kind];
+  if (natureArt) {
+    const entry = SW5E_STATBLOCK_FALLBACK_ICONS[natureArt.fallbackKey] || SW5E_STATBLOCK_FALLBACK_ICONS.humanoid;
+    return { iconKey: natureArt.fallbackKey, url: entry.url, label: entry.label };
+  }
+  return resolveStatblockFallbackIcon(sb || companion) || {
+    iconKey: "humanoid",
+    url: SW5E_STATBLOCK_FALLBACK_ICONS.humanoid.url,
+    label: SW5E_STATBLOCK_FALLBACK_ICONS.humanoid.label
+  };
+}
+
+function resolveCompanionArtwork(companion) {
+  if (!companion || typeof companion !== "object") return null;
+  const kind = _normalizeCompanionArtKind(companion.kind);
+  const sb = (companion.statblock && typeof companion.statblock === "object") ? companion.statblock : null;
+  const fb = resolveCompanionFallbackIcon(companion) || {
+    iconKey: "humanoid",
+    url: "assets/icons/fallbacks/humanoid.svg",
+    label: "Humanoid"
+  };
+  const natureArt = SW5E_COMPANION_ARTWORK[kind] || null;
+  const name = String(companion.name || sb?.name || natureArt?.label || "Companion").trim() || "Companion";
+
+  const rawUrls = [];
+  if (Array.isArray(companion.imageUrls)) rawUrls.push(...companion.imageUrls);
+  else if (companion.imageUrl) rawUrls.push(companion.imageUrl);
+  if (sb) {
+    if (Array.isArray(sb.imageUrls)) rawUrls.push(...sb.imageUrls);
+    else if (sb.imageUrl) rawUrls.push(sb.imageUrl);
+  }
+  const seen = new Set();
+  const urls = [];
+  for (const u of rawUrls) {
+    const s = typeof u === "string" ? u.trim() : "";
+    if (!s || seen.has(s) || !_isValidStatblockArtUrl(s)) continue;
+    seen.add(s);
+    urls.push(s);
+  }
+  if (urls.length) {
+    return {
+      kind: "companion",
+      companionKind: kind,
+      name,
+      sourceName: name,
+      url: urls[0],
+      urls,
+      fallbackUrl: fb.url,
+      fallbackLabel: fb.label,
+      fallbackKey: fb.iconKey,
+      isFallback: false,
+      alt: name + " artwork"
+    };
+  }
+  if (natureArt && companion.sourceType !== "library") {
+    return {
+      kind: "companion",
+      companionKind: kind,
+      name,
+      sourceName: natureArt.label,
+      url: natureArt.url,
+      urls: [natureArt.url],
+      fallbackUrl: fb.url,
+      fallbackLabel: fb.label,
+      fallbackKey: fb.iconKey,
+      isFallback: false,
+      alt: name + " (" + natureArt.label + " artwork)"
+    };
+  }
+  return {
+    kind: "companion",
+    companionKind: kind,
+    name,
+    sourceName: fb.label,
+    url: fb.url,
+    urls: [fb.url],
+    fallbackUrl: fb.url,
+    fallbackLabel: fb.label,
+    fallbackKey: fb.iconKey,
+    isFallback: true,
+    alt: name + " (" + fb.label + " icon)"
+  };
+}
+
+function createArtworkFigure(art, opts = {}) {
+  if (typeof document === "undefined" || !art || !art.url) return null;
+  const urls = Array.isArray(art.urls) && art.urls.length ? art.urls.filter(Boolean) : [art.url];
+  if (!urls.length) return null;
+  const variant = opts.variant || "modal";
+  const isFramed = Boolean(opts.framed || art.framed);
+  const fig = document.createElement("figure");
+  const startsFallback = Boolean(art.isFallback);
+  fig.className = "swArtFrame swArtFrame--" + variant + (isFramed ? " swArtFrame--framed" : "") + (startsFallback ? " is-fallback" : "") + " is-loading";
+  fig.dataset.artMode = isFramed ? "framed" : "frameless";
+  fig.dataset.artKind = opts.kind || art.kind || "";
+  fig.dataset.artName = opts.entityName || art.name || "";
+  fig.dataset.artFallback = startsFallback ? "true" : "false";
+  if (art.fallbackKey) fig.dataset.artFallbackKey = art.fallbackKey;
+  if (art.sourceName) fig.dataset.artSource = art.sourceName;
+  if (art.isHeritageFallback) fig.dataset.artHeritage = "true";
+
+  const vp = document.createElement("div");
+  vp.className = "swArtViewport";
+  const img = document.createElement("img");
+  img.className = "swArtImg";
+  img.loading = "lazy";
+  img.decoding = "async";
+  img.referrerPolicy = "no-referrer";
+  if (opts.decorative) {
+    fig.setAttribute("aria-hidden", "true");
+    img.alt = "";
+  } else {
+    img.alt = opts.alt || art.alt || ((art.sourceName || art.name || "SW5e") + " artwork");
+  }
+
+  let activeIdx = 0;
+  let fallbackAttempted = startsFallback;
+  const failed = new Set();
+  const markLoaded = () => {
+    fig.classList.remove("is-loading");
+    fig.classList.add("is-loaded");
+    fig.hidden = false;
+    delete fig.dataset.artFailed;
+    if (typeof opts.onLoaded === "function") opts.onLoaded(fig);
+  };
+  const updateCycleBtn = () => {
+    if (!cycleBtn) return;
+    const alive = urls.filter((_, i) => !failed.has(i));
+    if (alive.length <= 1) {
+      cycleBtn.hidden = true;
+      return;
+    }
+    cycleBtn.hidden = false;
+    const pos = alive.indexOf(urls[activeIdx]);
+    cycleBtn.textContent = (pos >= 0 ? pos + 1 : 1) + " / " + alive.length;
+  };
+  const setSrcIdx = (idx) => {
+    activeIdx = idx;
+    img.dataset.artIndex = String(idx);
+    img.src = urls[idx];
+    updateCycleBtn();
+    if (img.complete && img.naturalWidth > 0) markLoaded();
+  };
+
+  let cycleBtn = null;
+  img.addEventListener("load", () => {
+    if (img.naturalWidth > 0) markLoaded();
+  });
+  img.addEventListener("error", () => {
+    failed.add(activeIdx);
+    const nextIdx = urls.findIndex((_, i) => !failed.has(i));
+    if (nextIdx >= 0) {
+      setSrcIdx(nextIdx);
+      return;
+    }
+    if (!fallbackAttempted && art.fallbackUrl && art.fallbackUrl !== img.getAttribute("src")) {
+      fallbackAttempted = true;
+      fig.classList.add("is-fallback");
+      fig.dataset.artFallback = "true";
+      if (cycleBtn) cycleBtn.hidden = true;
+      img.alt = opts.decorative ? "" : ((art.name || "Statblock") + " (" + (art.fallbackLabel || "Fallback") + " icon)");
+      img.src = art.fallbackUrl;
+      if (img.complete && img.naturalWidth > 0) markLoaded();
+      return;
+    }
+    fig.classList.remove("is-loading", "is-loaded");
+    fig.hidden = true;
+    fig.dataset.artFailed = "true";
+    if (typeof opts.onAllFailed === "function") opts.onAllFailed(fig);
+  });
+
+  vp.append(img);
+  fig.append(vp);
+
+  const captionText = opts.caption !== undefined
+    ? String(opts.caption || "")
+    : (art.isHeritageFallback && art.sourceName ? (art.sourceName + " heritage") : "");
+  if (captionText || urls.length > 1) {
+    const cap = document.createElement("figcaption");
+    cap.className = "swArtCaption";
+    if (captionText) {
+      const capSpan = document.createElement("span");
+      capSpan.className = "swArtCaptionText";
+      capSpan.textContent = captionText;
+      cap.append(capSpan);
+    }
+    if (urls.length > 1) {
+      cycleBtn = document.createElement("button");
+      cycleBtn.type = "button";
+      cycleBtn.className = "swArtCycleBtn";
+      cycleBtn.setAttribute("aria-label", "Switch " + (art.name || "class") + " artwork");
+      cycleBtn.addEventListener("click", ev => {
+        ev.stopPropagation();
+        for (let step = 1; step <= urls.length; step++) {
+          const cand = (activeIdx + step) % urls.length;
+          if (!failed.has(cand)) {
+            setSrcIdx(cand);
+            break;
+          }
+        }
+      });
+      cap.append(cycleBtn);
+    }
+    fig.append(cap);
+  }
+
+  setSrcIdx(0);
+  return fig;
+}
+
+function mountSpeciesArtworkAsync(host, speciesName, heritageParent = "", opts = {}) {
+  if (!host || (!speciesName && !heritageParent)) {
+    if (host) {
+      host.replaceChildren();
+      host.hidden = true;
+    }
+    return;
+  }
+  const token = (Number(host._artToken) || 0) + 1;
+  host._artToken = token;
+  const renderNow = (requireConnected = false) => {
+    if (host._artToken !== token) return;
+    if (requireConnected && !host.isConnected) return;
+    host.replaceChildren();
+    const art = resolveSpeciesArtworkInfo(speciesName, heritageParent);
+    if (!art) {
+      host.hidden = true;
+      if (typeof opts.onEmpty === "function") opts.onEmpty();
+      return;
+    }
+    const fig = createArtworkFigure(art, {
+      ...opts,
+      kind: "species",
+      entityName: art.name,
+      onAllFailed: (f) => {
+        host.hidden = true;
+        if (typeof opts.onAllFailed === "function") opts.onAllFailed(f);
+      }
+    });
+    if (!fig) {
+      host.hidden = true;
+      if (typeof opts.onEmpty === "function") opts.onEmpty();
+      return;
+    }
+    host.hidden = false;
+    host.append(fig);
+    if (typeof opts.onMounted === "function") opts.onMounted(fig);
+  };
+  if (typeof resolveSpeciesArtwork === "function") {
+    renderNow(false);
+    return;
+  }
+  host.hidden = true;
+  if (typeof loadSpeciesFlavorCatalog === "function") {
+    loadSpeciesFlavorCatalog().then(() => renderNow(true)).catch(() => {});
+  } else if (typeof loadLazyScript === "function") {
+    loadLazyScript("catalogs/species-flavor.js").then(() => renderNow(true)).catch(() => {});
+  }
+}
+
+
+/* ============================================================================
+   Head-and-Shoulders Character Portraits & Focal Pan/Zoom (Pass 6U.6a)
+   ============================================================================ */
+function _portraitDefaultsFallback(raw) {
+  if (typeof normalizePortraitConfig === "function") return normalizePortraitConfig(raw);
+  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const validSources = ["auto", "archetype", "class", "species", "preset", "custom"];
+  const validShapes = ["circle", "rounded"];
+  const maxChars = (typeof SW5E_PORTRAIT_LIMITS !== "undefined" && SW5E_PORTRAIT_LIMITS.maxDataUrlChars) || 160000;
+  const rawCustom = typeof src.customDataUrl === "string" ? src.customDataUrl.trim() : "";
+  const customDataUrl = (
+    rawCustom.length <= maxChars &&
+    /^data:image\/(?:webp|png|jpeg|jpg|gif);base64,[A-Za-z0-9+/=]+$/i.test(rawCustom)
+  ) ? rawCustom : "";
+  const presetId = typeof normalizePortraitPresetId === "function"
+    ? normalizePortraitPresetId(src.presetId)
+    : (typeof src.presetId === "string" ? src.presetId.trim().toLowerCase() : "");
+  let source = validSources.includes(String(src.source || "").trim().toLowerCase())
+    ? String(src.source).trim().toLowerCase()
+    : "auto";
+  if (source === "custom" && !customDataUrl) source = "auto";
+  if (source === "preset" && !presetId) source = "auto";
+  const shape = validShapes.includes(String(src.shape || "").trim().toLowerCase())
+    ? String(src.shape).trim().toLowerCase()
+    : "circle";
+  const z = Number(src.zoom);
+  const zoom = Number.isFinite(z) ? Math.round(Math.min(2.5, Math.max(1, z)) * 100) / 100 : 1;
+  const x = Number(src.focalX);
+  const focalX = Number.isFinite(x) ? Math.round(Math.min(100, Math.max(0, x))) : 50;
+  const y = Number(src.focalY);
+  const focalY = Number.isFinite(y) ? Math.round(Math.min(100, Math.max(0, y))) : 20;
+  const idx = Number(src.imageIndex);
+  const imageIndex = Number.isInteger(idx) && idx >= 0 ? idx : 0;
+  return { source, shape, zoom, focalX, focalY, imageIndex, presetId, customDataUrl };
+}
+
+function portraitUrlFingerprint(url) {
+  const s = String(url || "");
+  if (s.startsWith("data:") && s.length > 96) {
+    return "data:" + s.length + ":" + s.slice(0, 32) + ":" + s.slice(-24);
+  }
+  return s;
+}
+
+function compressPortraitImageSource(imgSource, opts = {}) {
+  if (!imgSource || typeof document === "undefined") {
+    throw new Error("Image compression requires a browser canvas.");
+  }
+  const origW = Number(imgSource.naturalWidth || imgSource.width) || 0;
+  const origH = Number(imgSource.naturalHeight || imgSource.height) || 0;
+  if (origW <= 0 || origH <= 0) {
+    throw new Error("This file could not be decoded as a valid image.");
+  }
+  const lim = (typeof SW5E_PORTRAIT_LIMITS !== "undefined" && SW5E_PORTRAIT_LIMITS) || {
+    maxDimension: 384, minDimension: 160, maxDataUrlChars: 160000,
+    webpQuality: 0.82, jpegQuality: 0.84, minQuality: 0.45
+  };
+  const maxDim = Math.max(64, Number(opts.maxDimension) || lim.maxDimension);
+  const minDim = Math.max(64, Math.min(maxDim, Number(opts.minDimension) || lim.minDimension));
+  const maxChars = Math.max(4096, Number(opts.maxDataUrlChars) || lim.maxDataUrlChars);
+  const minQ = Math.max(0.2, Math.min(0.95, Number(opts.minQuality) || lim.minQuality));
+  const preferredMime = opts.mimeType || "image/webp";
+
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext && canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas 2D context is unavailable.");
+
+  const surfaceFill = (() => {
+    try {
+      const val = getComputedStyle(document.documentElement).getPropertyValue("--surface").trim();
+      return val || "rgb(25, 35, 44)";
+    } catch {
+      return "rgb(25, 35, 44)";
+    }
+  })();
+
+  const maxOrig = Math.max(origW, origH);
+  const dimCandidates = [];
+  const startDim = Math.min(maxOrig, maxDim);
+  for (const d of [startDim, 288, 224, minDim]) {
+    const clamped = Math.min(maxOrig, Math.max(minDim, Math.round(d)));
+    if (clamped <= startDim && !dimCandidates.includes(clamped)) dimCandidates.push(clamped);
+  }
+  if (!dimCandidates.length) dimCandidates.push(startDim);
+
+  const encodeAt = (w, h, mime, quality) => {
+    canvas.width = w;
+    canvas.height = h;
+    ctx.clearRect(0, 0, w, h);
+    if (mime === "image/jpeg") {
+      ctx.fillStyle = surfaceFill;
+      ctx.fillRect(0, 0, w, h);
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(imgSource, 0, 0, w, h);
+    const out = canvas.toDataURL(mime, quality);
+    if (typeof out === "string" && out.startsWith("data:" + mime + ";base64,")) {
+      return { dataUrl: out, mimeType: mime };
+    }
+    return null;
+  };
+
+  let activeMime = preferredMime;
+  const probe = encodeAt(Math.max(1, Math.min(16, origW)), Math.max(1, Math.min(16, origH)), activeMime, 0.8);
+  if (!probe) activeMime = "image/jpeg";
+
+  const startQ = activeMime === "image/webp" ? (Number(opts.webpQuality) || lim.webpQuality) : (Number(opts.jpegQuality) || lim.jpegQuality);
+  const qSteps = [startQ, 0.72, 0.62, 0.52, minQ]
+    .map(q => Math.round(Math.max(minQ, Math.min(0.95, q)) * 100) / 100)
+    .filter((q, i, arr) => arr.indexOf(q) === i);
+
+  for (const targetMax of dimCandidates) {
+    const scale = maxOrig > targetMax ? (targetMax / maxOrig) : 1;
+    const w = Math.max(1, Math.round(origW * scale));
+    const h = Math.max(1, Math.round(origH * scale));
+    for (const q of qSteps) {
+      const encoded = encodeAt(w, h, activeMime, q) || encodeAt(w, h, "image/jpeg", q);
+      if (!encoded) continue;
+      if (encoded.dataUrl.length <= maxChars) {
+        const bytes = typeof estimatePortraitDataUrlBytes === "function"
+          ? estimatePortraitDataUrlBytes(encoded.dataUrl)
+          : Math.round((encoded.dataUrl.length * 3) / 4);
+        return {
+          dataUrl: encoded.dataUrl,
+          mimeType: encoded.mimeType,
+          width: w,
+          height: h,
+          originalWidth: origW,
+          originalHeight: origH,
+          chars: encoded.dataUrl.length,
+          bytes
+        };
+      }
+    }
+  }
+  throw new Error("Image is still too large after compression. Try a smaller or simpler image.");
+}
+
+function compressCustomPortraitFile(file, opts = {}) {
+  return new Promise((resolve, reject) => {
+    if (!file || typeof file !== "object") {
+      reject(new Error("Choose an image file to upload."));
+      return;
+    }
+    const lim = (typeof SW5E_PORTRAIT_LIMITS !== "undefined" && SW5E_PORTRAIT_LIMITS) || {
+      maxInputFileBytes: 15 * 1024 * 1024
+    };
+    const maxBytes = Number(opts.maxInputFileBytes) || lim.maxInputFileBytes;
+    if (Number.isFinite(Number(file.size)) && Number(file.size) > maxBytes) {
+      reject(new Error("Choose an image file under 15 MB."));
+      return;
+    }
+    const mime = String(file.type || "").trim().toLowerCase();
+    const fname = String(file.name || "").trim().toLowerCase();
+    if (mime) {
+      if (!mime.startsWith("image/") || mime.includes("svg")) {
+        reject(new Error("Please choose a raster image file (PNG, JPEG, WebP, or GIF)."));
+        return;
+      }
+    } else if (fname && /\.[a-z0-9]+$/i.test(fname) && !/\.(?:png|jpe?g|webp|gif|bmp|avif)$/i.test(fname)) {
+      reject(new Error("Please choose a raster image file (PNG, JPEG, WebP, or GIF)."));
+      return;
+    }
+    if (typeof FileReader === "undefined" || typeof Image === "undefined") {
+      reject(new Error("Offline image upload is unavailable in this environment."));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read the selected image file."));
+    reader.onload = () => {
+      const rawUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!rawUrl.startsWith("data:image/")) {
+        reject(new Error("Please choose a raster image file (PNG, JPEG, WebP, or GIF)."));
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        try {
+          resolve(compressPortraitImageSource(img, opts));
+        } catch (err) {
+          reject(err);
+        }
+      };
+      img.onerror = () => reject(new Error("This file could not be decoded as a valid image."));
+      img.src = rawUrl;
+    };
+    try {
+      reader.readAsDataURL(file);
+    } catch {
+      reject(new Error("Could not read the selected image file."));
+    }
+  });
+}
+
+function resolveCharacterPortrait(profile, session = null, opts = {}) {
+  if (!profile || typeof profile !== "object") return null;
+  const cfg = _portraitDefaultsFallback(opts.portrait !== undefined ? opts.portrait : session?.portrait);
+  const fbEntry = SW5E_STATBLOCK_FALLBACK_ICONS.humanoid;
+
+  if (profile.isStatblock && profile.statblock) {
+    const sbArt = resolveStatblockArtwork(profile.statblock);
+    const urls = Array.isArray(sbArt?.urls) && sbArt.urls.length ? sbArt.urls : [sbArt?.url || fbEntry.url];
+    const safeIdx = urls.length ? (cfg.imageIndex % urls.length) : 0;
+    return {
+      kind: "statblock",
+      source: "statblock",
+      resolvedSource: "statblock",
+      name: String(profile.name || sbArt?.name || "Statblock").trim() || "Statblock",
+      sourceName: sbArt?.sourceName || sbArt?.name || "Statblock",
+      url: urls[safeIdx] || fbEntry.url,
+      urls,
+      fallbackUrl: sbArt?.fallbackUrl || fbEntry.url,
+      finalFallbackUrl: sbArt?.fallbackUrl || fbEntry.url,
+      fallbackLabel: sbArt?.fallbackLabel || fbEntry.label,
+      isFallback: Boolean(sbArt?.isFallback),
+      alt: sbArt?.alt || ((profile.name || "Statblock") + " portrait"),
+      portrait: cfg,
+      availableSources: [],
+      pendingSpeciesLoad: false
+    };
+  }
+
+  const mcEntries = typeof characterClasses === "function" ? characterClasses(profile, session || {}) : [];
+  const primaryEntry = mcEntries.find(e => e.isStarting) || mcEntries[0] || null;
+  const primaryClass = String(primaryEntry?.name || profile.className || "").trim();
+  const primaryArch = String(
+    primaryEntry?.archetype
+    || (primaryClass && session?.approaches ? session.approaches[primaryClass] : "")
+    || session?.approach
+    || profile.approach
+    || ""
+  ).trim();
+  const spName = String(profile.species || "").trim();
+  const spHeritage = resolveSpeciesHeritageName(profile);
+
+  const customArt = cfg.customDataUrl ? {
+    kind: "custom",
+    name: String(profile.name || "Character").trim() || "Character",
+    sourceName: "Custom",
+    url: cfg.customDataUrl,
+    urls: [cfg.customDataUrl],
+    fallbackUrl: fbEntry.url,
+    isFallback: false,
+    alt: (profile.name || "Character") + " custom portrait"
+  } : null;
+  const presetMeta = cfg.presetId && typeof getPortraitPresetById === "function"
+    ? getPortraitPresetById(cfg.presetId)
+    : null;
+  const presetArt = presetMeta ? {
+    kind: "preset",
+    name: String(profile.name || "Character").trim() || "Character",
+    sourceName: presetMeta.label,
+    presetId: presetMeta.id,
+    presetCategory: presetMeta.category,
+    url: presetMeta.url,
+    urls: [presetMeta.url],
+    fallbackUrl: fbEntry.url,
+    isFallback: false,
+    isSvgPreset: true,
+    alt: (profile.name || "Character") + " — " + presetMeta.label + " crest"
+  } : null;
+  const archArt = primaryArch ? resolveArchetypeArtwork(primaryArch, primaryClass) : null;
+  const clsArt = primaryClass ? resolveClassArtwork(primaryClass) : null;
+  const spArt = (spName || spHeritage) ? resolveSpeciesArtworkInfo(spName, spHeritage) : null;
+
+  const availableSources = [
+    { key: "auto", label: "Auto", detail: "", available: true }
+  ];
+  if (primaryArch) {
+    availableSources.push({
+      key: "archetype",
+      label: "Archetype",
+      detail: primaryArch,
+      available: Boolean(archArt && !archArt.isFallback)
+    });
+  }
+  if (primaryClass) {
+    availableSources.push({
+      key: "class",
+      label: "Class",
+      detail: primaryClass,
+      available: Boolean(clsArt && !clsArt.isFallback)
+    });
+  }
+  if (spName || spHeritage) {
+    availableSources.push({
+      key: "species",
+      label: "Species",
+      detail: spHeritage ? (spName + " (" + spHeritage + ")") : spName,
+      available: true,
+      loaded: Boolean(spArt)
+    });
+  }
+  availableSources.push({
+    key: "preset",
+    label: "SVG Preset",
+    detail: presetMeta ? presetMeta.label : "Faction crest or class icon",
+    available: true
+  });
+  if (customArt) {
+    availableSources.push({
+      key: "custom",
+      label: "Custom",
+      detail: "Uploaded image",
+      available: true
+    });
+  }
+
+  const humanoidFallback = {
+    kind: "fallback",
+    name: String(profile.name || "Character").trim() || "Character",
+    sourceName: fbEntry.label,
+    url: fbEntry.url,
+    urls: [fbEntry.url],
+    fallbackUrl: fbEntry.url,
+    isFallback: true,
+    alt: (profile.name || "Character") + " portrait icon"
+  };
+
+  let chosen = null;
+  let resolvedSource = "fallback";
+  let pendingSpeciesLoad = false;
+
+  if (cfg.source === "custom" && customArt) {
+    chosen = customArt;
+    resolvedSource = "custom";
+  } else if (cfg.source === "preset" && presetArt) {
+    chosen = presetArt;
+    resolvedSource = "preset";
+  } else if (cfg.source === "archetype" && archArt) {
+    chosen = archArt;
+    resolvedSource = archArt.isFallback ? "fallback" : "archetype";
+  } else if (cfg.source === "class" && clsArt) {
+    chosen = clsArt;
+    resolvedSource = clsArt.isFallback ? "fallback" : "class";
+  } else if (cfg.source === "species") {
+    if (spArt && spArt.url) {
+      chosen = spArt;
+      resolvedSource = "species";
+    } else {
+      pendingSpeciesLoad = Boolean(spName || spHeritage);
+      if (archArt && !archArt.isFallback) {
+        chosen = archArt;
+        resolvedSource = "archetype";
+      } else if (clsArt && !clsArt.isFallback) {
+        chosen = clsArt;
+        resolvedSource = "class";
+      } else {
+        chosen = humanoidFallback;
+        resolvedSource = "fallback";
+      }
+    }
+  } else {
+    // Auto mode: prefer local offline-ready custom -> archetype -> class -> species -> humanoid SVG
+    if (customArt) {
+      chosen = customArt;
+      resolvedSource = "custom";
+    } else if (archArt && !archArt.isFallback) {
+      chosen = archArt;
+      resolvedSource = "archetype";
+    } else if (clsArt && !clsArt.isFallback) {
+      chosen = clsArt;
+      resolvedSource = "class";
+    } else if (spArt && spArt.url) {
+      chosen = spArt;
+      resolvedSource = "species";
+    } else {
+      chosen = humanoidFallback;
+      resolvedSource = "fallback";
+    }
+  }
+
+  const urls = Array.isArray(chosen.urls) && chosen.urls.length ? chosen.urls.filter(Boolean) : [chosen.url || fbEntry.url];
+  const safeIdx = urls.length ? (cfg.imageIndex % urls.length) : 0;
+  const activeUrl = urls[safeIdx] || fbEntry.url;
+  const secondaryFallback = (resolvedSource !== "class" && clsArt && !clsArt.isFallback)
+    ? clsArt.url
+    : fbEntry.url;
+  const charName = String(profile.name || chosen.name || "Character").trim() || "Character";
+
+  return {
+    kind: chosen.kind || "character",
+    source: cfg.source,
+    resolvedSource,
+    name: charName,
+    sourceName: chosen.sourceName || chosen.name || "",
+    url: activeUrl,
+    urls,
+    fallbackUrl: secondaryFallback,
+    finalFallbackUrl: fbEntry.url,
+    fallbackLabel: fbEntry.label,
+    isFallback: Boolean(chosen.isFallback),
+    isSvgPreset: Boolean(chosen.isSvgPreset),
+    presetId: chosen.presetId || "",
+    presetCategory: chosen.presetCategory || "",
+    alt: chosen.isSvgPreset
+      ? (chosen.alt || (charName + " — " + (chosen.sourceName || "Preset") + " crest"))
+      : (chosen.isFallback ? (charName + " (portrait icon)") : (charName + " portrait")),
+    portrait: cfg,
+    availableSources,
+    pendingSpeciesLoad
+  };
+}
+
+function applyPortraitCropStyles(imgEl, portraitCfg, isFallback = false) {
+  if (!imgEl || !imgEl.style) return;
+  const cfg = _portraitDefaultsFallback(portraitCfg);
+  if (isFallback) {
+    imgEl.style.objectPosition = "50% 50%";
+    imgEl.style.transformOrigin = "50% 50%";
+    imgEl.style.transform = "scale(1)";
+    imgEl.style.setProperty("--portrait-focal-x", "50%");
+    imgEl.style.setProperty("--portrait-focal-y", "50%");
+    imgEl.style.setProperty("--portrait-zoom", "1");
+    return;
+  }
+  const fx = cfg.focalX + "%";
+  const fy = cfg.focalY + "%";
+  imgEl.style.objectPosition = fx + " " + fy;
+  imgEl.style.transformOrigin = fx + " " + fy;
+  imgEl.style.transform = "scale(" + cfg.zoom + ")";
+  imgEl.style.setProperty("--portrait-focal-x", fx);
+  imgEl.style.setProperty("--portrait-focal-y", fy);
+  imgEl.style.setProperty("--portrait-zoom", String(cfg.zoom));
+}
+
+function _isSvgPortraitUrl(url) {
+  const u = String(url || "").trim().toLowerCase();
+  return /\.svg(?:[?#].*)?$/.test(u) || u.startsWith("data:image/svg+xml");
+}
+
+const SW5E_UI_ICONS = Object.freeze({
+  credit: "./assets/icons/micro/credit.svg",
+  creditSw5e: "./assets/icons/sw5e-ui/credit-sw5e.svg",
+  lightsaber: "./assets/icons/micro/lightsaber.svg",
+  blaster: "./assets/icons/micro/blaster.svg",
+  shieldAc: "./assets/icons/micro/shield-ac.svg",
+  holocronJedi: "./assets/icons/micro/holocron-jedi.svg",
+  holocronSith: "./assets/icons/micro/holocron-sith.svg",
+  techCog: "./assets/icons/micro/tech-cog.svg",
+  superiorityDie: "./assets/icons/micro/superiority-die.svg",
+  concentration: "./assets/icons/micro/concentration.svg",
+  shortRest: "./assets/icons/micro/short-rest.svg",
+  longRest: "./assets/icons/micro/long-rest.svg",
+  sw5eLogo: "./assets/icons/sw5e-ui/sw5e-logo.svg",
+  sw5eLogoAlt: "./assets/icons/sw5e-ui/sw5e-logo-alt.svg",
+  schoolLightside: "./assets/icons/sw5e-ui/schools/lightside.svg",
+  schoolDarkside: "./assets/icons/sw5e-ui/schools/darkside.svg",
+  schoolUniversal: "./assets/icons/sw5e-ui/schools/universal.svg",
+  schoolTech: "./assets/icons/sw5e-ui/schools/tech.svg",
+  schoolGeneral: "./assets/icons/sw5e-ui/schools/general.svg",
+  schoolMental: "./assets/icons/sw5e-ui/schools/mental.svg",
+  schoolPhysical: "./assets/icons/sw5e-ui/schools/physical.svg",
+  condCorroded: "./assets/icons/sw5e-ui/conditions/corroded.svg",
+  condShocked: "./assets/icons/sw5e-ui/conditions/shocked.svg",
+  condSlowed: "./assets/icons/sw5e-ui/conditions/slowed.svg",
+  condWeakened: "./assets/icons/sw5e-ui/conditions/weakened.svg",
+  damageIon: "./assets/icons/sw5e-ui/damage/ion.svg"
+});
+
+const SW5E_POWER_SCHOOL_ICON_KEYS = Object.freeze({
+  light: "schoolLightside",
+  dark: "schoolDarkside",
+  universal: "schoolUniversal",
+  tech: "schoolTech"
+});
+
+const SW5E_MANEUVER_CATEGORY_ICON_KEYS = Object.freeze({
+  general: "schoolGeneral",
+  mental: "schoolMental",
+  physical: "schoolPhysical"
+});
+
+const SW5E_CONDITION_ICON_KEYS = Object.freeze({
+  corroded: "condCorroded",
+  shocked: "condShocked",
+  slowed: "condSlowed",
+  weakened: "condWeakened"
+});
+
+const SW5E_DAMAGE_TYPE_ICON_KEYS = Object.freeze({
+  ion: "damageIon"
+});
+
+function resolvePowerSchoolIconKey(powerOrType, alignmentOpt) {
+  const isObj = powerOrType && typeof powerOrType === "object";
+  const typeStr = String(isObj ? (powerOrType.type || "") : (powerOrType || "")).trim().toLowerCase();
+  const alignStr = String(isObj ? (powerOrType.alignment || "") : (alignmentOpt || "")).trim().toLowerCase();
+  if (typeStr === "tech") return SW5E_POWER_SCHOOL_ICON_KEYS.tech;
+  if (alignStr && Object.prototype.hasOwnProperty.call(SW5E_POWER_SCHOOL_ICON_KEYS, alignStr)) {
+    return SW5E_POWER_SCHOOL_ICON_KEYS[alignStr];
+  }
+  if (typeStr === "force") return SW5E_POWER_SCHOOL_ICON_KEYS.universal;
+  return "";
+}
+
+function resolveManeuverCategoryIconKey(maneuverOrType) {
+  const raw = (maneuverOrType && typeof maneuverOrType === "object") ? maneuverOrType.type : maneuverOrType;
+  const key = String(raw || "").trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(SW5E_MANEUVER_CATEGORY_ICON_KEYS, key)
+    ? SW5E_MANEUVER_CATEGORY_ICON_KEYS[key]
+    : "";
+}
+
+function resolveConditionIconKey(conditionName) {
+  const key = String(conditionName || "").trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(SW5E_CONDITION_ICON_KEYS, key)
+    ? SW5E_CONDITION_ICON_KEYS[key]
+    : "";
+}
+
+function resolveDamageTypeIconKey(damageType) {
+  const key = String(damageType || "").trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(SW5E_DAMAGE_TYPE_ICON_KEYS, key)
+    ? SW5E_DAMAGE_TYPE_ICON_KEYS[key]
+    : "";
+}
+
+function resolveUiIconUrl(iconKeyOrUrl) {
+  const key = String(iconKeyOrUrl || "").trim();
+  if (!key) return "";
+  if (Object.prototype.hasOwnProperty.call(SW5E_UI_ICONS, key)) return SW5E_UI_ICONS[key];
+  if (key.includes("/") || /\.svg(?:[?#].*)?$/i.test(key) || key.startsWith("data:image/svg+xml")) return key;
+  return "";
+}
+
+const _svgDataUriCache = Object.create(null);
+
+function resolveSvgDataUri(rawUrl) {
+  const urlStr = String(rawUrl || "").trim();
+  if (!urlStr) return "";
+  if (urlStr.startsWith("data:image/svg+xml")) return urlStr;
+  const cleanKey = urlStr.replace(/^\.\//, "");
+  if (Object.prototype.hasOwnProperty.call(_svgDataUriCache, cleanKey)) {
+    return _svgDataUriCache[cleanKey];
+  }
+  const bundle = typeof SW5E_SVG_BUNDLE !== "undefined" && SW5E_SVG_BUNDLE ? SW5E_SVG_BUNDLE : null;
+  if (!bundle) return "";
+  const rawSvg = Object.prototype.hasOwnProperty.call(bundle, cleanKey)
+    ? bundle[cleanKey]
+    : (Object.prototype.hasOwnProperty.call(bundle, urlStr) ? bundle[urlStr] : "");
+  if (!rawSvg) return "";
+  const encoded = encodeURIComponent(rawSvg)
+    .replace(/\(/g, "%28")
+    .replace(/\)/g, "%29")
+    .replace(/'/g, "%27");
+  const dataUri = "data:image/svg+xml;charset=utf-8," + encoded;
+  _svgDataUriCache[cleanKey] = dataUri;
+  return dataUri;
+}
+
+function applySvgMaskIcon(el, rawUrl) {
+  if (!el) return "";
+  const urlStr = String(rawUrl || "").trim();
+  if (!urlStr) {
+    el.style.maskImage = "";
+    el.style.webkitMaskImage = "";
+    return "";
+  }
+  const dataUri = resolveSvgDataUri(urlStr);
+  const safeUrl = dataUri || String(urlStr).replace(/["'()\\]/g, "");
+  const cssUrl = 'url("' + safeUrl + '")';
+  el.style.maskImage = cssUrl;
+  el.style.webkitMaskImage = cssUrl;
+  return cssUrl;
+}
+
+function createSvgMaskIcon(iconKeyOrUrl, opts = {}) {
+  if (typeof document === "undefined" || typeof document.createElement !== "function") return null;
+  const url = resolveUiIconUrl(iconKeyOrUrl);
+  if (!url) return null;
+  const el = document.createElement("span");
+  if (!el) return null;
+  el.className = "swUiIcon" + (opts.className ? " " + String(opts.className).trim() : "");
+  const key = String(iconKeyOrUrl || "").trim();
+  if (Object.prototype.hasOwnProperty.call(SW5E_UI_ICONS, key)) {
+    if (!el.dataset) el.dataset = {};
+    el.dataset.uiIcon = key;
+  }
+  if (opts.size && el.style && typeof el.style.setProperty === "function") {
+    el.style.setProperty("--ui-icon-size", String(opts.size));
+  }
+  if (typeof el.setAttribute === "function") {
+    if (opts.decorative === false && opts.ariaLabel) {
+      el.setAttribute("role", "img");
+      el.setAttribute("aria-label", String(opts.ariaLabel));
+    } else {
+      el.setAttribute("aria-hidden", "true");
+    }
+  }
+  if (el.style) applySvgMaskIcon(el, url);
+  return el;
+}
+
+function prependUiIcon(hostEl, iconKeyOrNode, opts = {}) {
+  if (!hostEl || !iconKeyOrNode) return null;
+  const iconEl = typeof iconKeyOrNode === "string"
+    ? createSvgMaskIcon(iconKeyOrNode, opts)
+    : (iconKeyOrNode && iconKeyOrNode.nodeType === 1 ? iconKeyOrNode : null);
+  if (!iconEl) return null;
+  if (opts.hostClass) {
+    if (hostEl.classList && typeof hostEl.classList.add === "function") {
+      hostEl.classList.add(opts.hostClass);
+    } else if (typeof hostEl.className === "string") {
+      const cls = hostEl.className.split(/\s+/).filter(Boolean);
+      if (!cls.includes(opts.hostClass)) hostEl.className = [...cls, opts.hostClass].join(" ");
+    }
+  }
+  if (typeof hostEl.prepend === "function") hostEl.prepend(iconEl);
+  else if (typeof hostEl.insertBefore === "function") hostEl.insertBefore(iconEl, hostEl.firstChild || null);
+  else if (Array.isArray(hostEl.children)) hostEl.children.unshift(iconEl);
+  return iconEl;
+}
+
+function hydrateStaticUiIcons(root) {
+  const scope = root || (typeof document !== "undefined" ? document : null);
+  if (!scope || typeof scope.querySelectorAll !== "function") return 0;
+  let count = 0;
+  for (const el of scope.querySelectorAll("[data-ui-icon]")) {
+    const url = resolveUiIconUrl(el.dataset.uiIcon);
+    if (!url) continue;
+    applySvgMaskIcon(el, url);
+    if (!el.hasAttribute("aria-label")) el.setAttribute("aria-hidden", "true");
+    count++;
+  }
+  return count;
+}
+
+function createPortraitElement(portraitData, opts = {}) {
+  if (typeof document === "undefined" || !portraitData || !portraitData.url) return null;
+  const variant = opts.variant || "header";
+  const cfg = _portraitDefaultsFallback(portraitData.portrait);
+  const shape = opts.shape || cfg.shape || "circle";
+  const startsFallback = Boolean(portraitData.isFallback);
+  const isSvgPreset = Boolean(portraitData.isSvgPreset);
+
+  const wrap = document.createElement("span");
+  wrap.className = "swPortrait swPortrait--" + variant + " swPortrait--" + shape
+    + (startsFallback ? " is-fallback" : "")
+    + (isSvgPreset ? " is-svg-preset is-loaded" : " is-loading");
+  wrap.dataset.portraitShape = shape;
+  wrap.dataset.portraitSource = portraitData.resolvedSource || portraitData.source || "auto";
+  wrap.dataset.portraitFallback = startsFallback ? "true" : "false";
+  wrap.dataset.portraitSvgPreset = isSvgPreset ? "true" : "false";
+  if (portraitData.presetId) wrap.dataset.portraitPreset = portraitData.presetId;
+  wrap.dataset.portraitZoom = String(cfg.zoom);
+  wrap.dataset.portraitFocalX = String(cfg.focalX);
+  wrap.dataset.portraitFocalY = String(cfg.focalY);
+
+  if (isSvgPreset) {
+    const svgEl = document.createElement("span");
+    svgEl.className = "swPortraitSvg";
+    applySvgMaskIcon(svgEl, portraitData.url);
+    svgEl.style.transform = cfg.zoom > 1 ? ("scale(" + cfg.zoom + ")") : "scale(1)";
+    if (opts.decorative) {
+      wrap.setAttribute("aria-hidden", "true");
+      svgEl.setAttribute("aria-hidden", "true");
+    } else {
+      svgEl.setAttribute("role", "img");
+      svgEl.setAttribute("aria-label", opts.alt || portraitData.alt || ((portraitData.name || "Character") + " crest"));
+    }
+    wrap.append(svgEl);
+    if (typeof opts.onLoaded === "function") opts.onLoaded(wrap, svgEl);
+    return wrap;
+  }
+
+  const img = document.createElement("img");
+  img.className = "swPortraitImg";
+  img.loading = opts.loading === "lazy" ? "lazy" : "eager";
+  img.decoding = "async";
+  img.draggable = false;
+  img.referrerPolicy = "no-referrer";
+  if (opts.decorative) {
+    wrap.setAttribute("aria-hidden", "true");
+    img.alt = "";
+  } else {
+    img.alt = opts.alt || portraitData.alt || ((portraitData.name || "Character") + " portrait");
+  }
+  applyPortraitCropStyles(img, cfg, startsFallback);
+  wrap.append(img);
+
+  let step = 0;
+  let currentUrl = portraitData.url;
+  let settled = false;
+  const fallbacks = [];
+  if (portraitData.fallbackUrl && portraitData.fallbackUrl !== portraitData.url) fallbacks.push(portraitData.fallbackUrl);
+  if (portraitData.finalFallbackUrl && portraitData.finalFallbackUrl !== portraitData.url && !fallbacks.includes(portraitData.finalFallbackUrl)) {
+    fallbacks.push(portraitData.finalFallbackUrl);
+  }
+
+  const markLoaded = () => {
+    if (settled && wrap.classList.contains("is-loaded")) return;
+    settled = true;
+    wrap.classList.remove("is-loading");
+    wrap.classList.add("is-loaded");
+    if (typeof opts.onLoaded === "function") opts.onLoaded(wrap, img);
+  };
+
+  const advanceFallback = () => {
+    if (step < fallbacks.length) {
+      const nextUrl = fallbacks[step++];
+      currentUrl = nextUrl;
+      settled = false;
+      const isFinalSvg = _isSvgPortraitUrl(nextUrl) || nextUrl === portraitData.finalFallbackUrl;
+      if (isFinalSvg) {
+        wrap.classList.add("is-fallback");
+        wrap.dataset.portraitFallback = "true";
+        applyPortraitCropStyles(img, cfg, true);
+      }
+      img.src = nextUrl;
+      checkComplete();
+      return;
+    }
+    settled = true;
+    wrap.classList.remove("is-loading");
+    wrap.classList.add("is-fallback");
+    wrap.dataset.portraitFallback = "true";
+    applyPortraitCropStyles(img, cfg, true);
+  };
+
+  const checkComplete = () => {
+    if (settled || !img.complete) return;
+    if (img.naturalWidth > 0 || _isSvgPortraitUrl(currentUrl)) {
+      markLoaded();
+    } else if (currentUrl) {
+      advanceFallback();
+    }
+  };
+
+  img.addEventListener("load", () => {
+    if (!img.getAttribute("src")) return;
+    markLoaded();
+  });
+  img.addEventListener("error", () => {
+    advanceFallback();
+  });
+
+  img.src = portraitData.url;
+  checkComplete();
+  if (!settled && typeof queueMicrotask === "function") {
+    queueMicrotask(() => checkComplete());
+  }
+  return wrap;
+}
+
+const SW5E_INFO_VIEW_KIND_LABELS = Object.freeze({
+  power: "Power",
+  equipment: "Equipment",
+  weapon: "Equipment",
+  armor: "Equipment",
+  feat: "Feat",
+  class: "Class",
+  classFeature: "Class Feature",
+  archetype: "Archetype",
+  archetypeFeature: "Archetype Feature",
+  species: "Species",
+  speciesTrait: "Species Trait",
+  background: "Background",
+  customization: "Customization",
+  classOption: "Customization",
+  classImprovement: "Class Improvement",
+  multiclassImprovement: "Multiclass Improvement",
+  splashclassImprovement: "Splashclass Improvement",
+  fightingStyle: "Fighting Style",
+  fightingMastery: "Fighting Mastery",
+  lightsaberForm: "Lightsaber Form",
+  maneuver: "Maneuver",
+  weaponFocus: "Weapon Focus",
+  weaponSupremacy: "Weapon Supremacy",
+  weaponProperty: "Weapon Property",
+  armorProperty: "Armor Property",
+  condition: "Condition",
+  sourcebook: "Sourcebook",
+  statblock: "Statblock",
+  companion: "Companion"
+});
+
+function extractInfoModalFeedbackContext(entry, renderedFacts = null) {
+  const itemName = String(entry?.name || "").trim();
+  const rawNav = String(entry?.navKey || "").trim();
+  const navKind = rawNav.includes(":") ? rawNav.split(":")[0].trim() : "";
+  const kindKey = String(entry?.ruleKind || navKind || "").trim();
+  const kindLabel = SW5E_INFO_VIEW_KIND_LABELS[kindKey] || "";
+  const activeView = kindLabel ? ("Rule Inspect · " + kindLabel) : "Rule Inspect";
+  let sourcebook = String(entry?.sourcebook || "").trim();
+  if (!sourcebook) {
+    const facts = Array.isArray(renderedFacts)
+      ? renderedFacts
+      : (typeof entry?.facts === "function" ? entry.facts() : (Array.isArray(entry?.facts) ? entry.facts : []));
+    for (const pair of (facts || [])) {
+      if (!Array.isArray(pair) || pair.length < 2) continue;
+      const lbl = String(pair[0] || "").trim().toLowerCase();
+      if (lbl !== "source" && lbl !== "sourcebook") continue;
+      const rawVal = pair[1];
+      const strVal = (rawVal && typeof rawVal === "object" && "textContent" in rawVal)
+        ? String(rawVal.textContent || "").trim()
+        : String(rawVal || "").trim();
+      if (strVal) {
+        sourcebook = strVal;
+        break;
+      }
+    }
+  }
+  return {
+    category: "bug",
+    activeView,
+    itemName,
+    sourcebook
+  };
+}
+
+function getCurrentInfoModalFeedbackContext() {
+  const infoDialog = typeof getElementById === "function" ? getElementById("infoModal") : null;
+  if (infoDialog && infoDialog._feedbackContext) {
+    return { ...infoDialog._feedbackContext };
+  }
+  const top = _infoNavStack.length ? _infoNavStack[_infoNavStack.length - 1] : null;
+  if (top) return extractInfoModalFeedbackContext(top);
+  const titleEl = typeof getElementById === "function" ? getElementById("infoTitle") : null;
+  return {
+    category: "bug",
+    activeView: "Rule Inspect",
+    itemName: String(titleEl?.textContent || "").trim(),
+    sourcebook: ""
+  };
+}
+
 function _renderInfoEntry(entry) {
   if (!entry) return;
   const titleEl = getElementById("infoTitle");
@@ -384,10 +1729,97 @@ function _renderInfoEntry(entry) {
   const body = getElementById("infoBody");
   if (!body) return;
   body.replaceChildren();
-  const facts = typeof entry.facts === "function" ? entry.facts() : entry.facts;
-  renderFactGrid(body, facts);
-  if (entry.rulesText) renderRules(body, entry.rulesText);
-  if (typeof entry.afterRender === "function") entry.afterRender(body);
+  const mountInfoArtwork = () => {
+    if (entry.artwork && entry.artwork.url) {
+      const slot = document.createElement("div");
+      slot.className = "swArtModalSlot";
+      const fig = createArtworkFigure(entry.artwork, {
+        variant: "modal",
+        onAllFailed: () => { slot.hidden = true; }
+      });
+      if (fig) {
+        slot.append(fig);
+        body.append(slot);
+      }
+    } else if (entry.artworkSpecies) {
+      const slot = document.createElement("div");
+      slot.className = "swArtModalSlot";
+      slot.hidden = true;
+      body.append(slot);
+      mountSpeciesArtworkAsync(slot, entry.artworkSpecies, entry.artworkHeritage || "", {
+        variant: "modal"
+      });
+    }
+  };
+  const renderEntryCore = () => {
+    mountInfoArtwork();
+    const facts = typeof entry.facts === "function" ? entry.facts() : entry.facts;
+    const infoDlgRef = getElementById("infoModal");
+    if (infoDlgRef) infoDlgRef._feedbackContext = extractInfoModalFeedbackContext(entry, facts);
+    renderFactGrid(body, facts);
+    if (entry.rulesText) renderRules(body, entry.rulesText);
+    if (typeof entry.afterRender === "function") entry.afterRender(body);
+  };
+  const curSess = typeof app !== "undefined" ? app?.character?.session : null;
+  const curProf = typeof app !== "undefined" ? app?.character?.profile : null;
+  if (curSess && entry.name && !entry.readOnly && !curProf?.isStatblock) {
+    const ovKind = entry.ruleKind || (entry.navKey && entry.navKey.includes(":") ? entry.navKey.split(":")[0] : "element");
+    const ovKey = entry.ruleKey || entry.name;
+    const isItemKind = ovKind === "weapon" || ovKind === "equipment";
+    const matchedEq = (isItemKind && ovKey !== "unarmed" && Array.isArray(curSess.equipped))
+      ? (curSess.equipped.find(e => e.id === ovKey) || curSess.equipped.find(e => normalizeName(e.name) === normalizeName(entry.name)) || null)
+      : null;
+    const itemTw = (matchedEq && typeof resolveItemMathTweaks === "function") ? resolveItemMathTweaks(matchedEq, curSess) : null;
+    const activeOv = typeof getElementOverride === "function" ? getElementOverride(curSess, ovKind, ovKey, entry.name) : null;
+    const isOv = Boolean(
+      (activeOv && typeof hasElementOverride === "function" && hasElementOverride(curSess, ovKind, ovKey, entry.name)) ||
+      (itemTw && itemTw.hasAny)
+    );
+    if (isOv) {
+      const ovBan = appendText(body, "div", "");
+      ovBan.className = "overrideBanner is-adjusted";
+      const parts = [];
+      if (itemTw && itemTw.hasAny) {
+        const sum = typeof formatItemTweakSummary === "function" ? formatItemTweakSummary(itemTw) : "";
+        if (sum) parts.push(sum);
+        if (itemTw.note && !sum.includes(itemTw.note)) parts.push(itemTw.note);
+      } else if (activeOv) {
+        if (activeOv.toHitOverride != null) parts.push("To-Hit " + signed(activeOv.toHitOverride));
+        else if (activeOv.toHitBonus) parts.push("To-Hit " + signed(activeOv.toHitBonus));
+        if (activeOv.dcOverride != null) parts.push("DC " + activeOv.dcOverride);
+        else if (activeOv.dcBonus) parts.push("DC " + signed(activeOv.dcBonus));
+        if (activeOv.damageOverride) parts.push("Damage " + activeOv.damageOverride);
+        else if (activeOv.damageBonus) parts.push("Damage " + signed(activeOv.damageBonus));
+        if (activeOv.acBonus) parts.push("AC " + signed(activeOv.acBonus));
+        if (activeOv.saveBonus) parts.push("Saves " + signed(activeOv.saveBonus));
+        if (activeOv.note) parts.push(activeOv.note);
+      }
+      const prefix = (itemTw && itemTw.hasImported && !itemTw.hasManual) ? "Imported item bonus: " : "Manual override: ";
+      appendText(ovBan, "span", prefix + (parts.join(" · ") || "Active"));
+      const editOvBtn = appendText(ovBan, "button", "Edit override");
+      editOvBtn.type = "button";
+      editOvBtn.className = "swPropChip";
+      editOvBtn.addEventListener("click", ev => {
+        if (typeof openElementOverrideDialog === "function") {
+          openElementOverrideDialog(ovKind, ovKey, entry.name, ev.currentTarget, { onSave: () => _renderInfoEntry(entry) });
+        }
+      });
+    }
+    renderEntryCore();
+    if (!isOv && typeof openElementOverrideDialog === "function") {
+      const ovFoot = appendText(body, "div", "");
+      ovFoot.className = "row wrap";
+      ovFoot.style.marginTop = "12px";
+      const addOvBtn = appendText(ovFoot, "button", "Override");
+      addOvBtn.type = "button";
+      addOvBtn.className = "swPropChip";
+      addOvBtn.addEventListener("click", ev => {
+        openElementOverrideDialog(ovKind, ovKey, entry.name, ev.currentTarget, { onSave: () => _renderInfoEntry(entry) });
+      });
+    }
+  } else {
+    renderEntryCore();
+  }
   body.scrollTop = 0;
 }
 
@@ -413,6 +1845,7 @@ function showInfo(name, facts, rulesText, opts = {}) {
     infoDialog.addEventListener("close", () => {
       if (infoDialog.open) return;
       clearInfoNavStack();
+      infoDialog._feedbackContext = null;
       const trig = infoDialog._trigger;
       infoDialog._trigger = null;
       if (trig && trig.isConnected && typeof trig.focus === "function") trig.focus({preventScroll: true});
@@ -425,7 +1858,13 @@ function showInfo(name, facts, rulesText, opts = {}) {
     facts: facts || [],
     rulesText: rulesText || "",
     afterRender: opts?.afterRender || null,
-    navKey: opts?.navKey || String(name || "").trim().toLowerCase()
+    navKey: opts?.navKey || String(name || "").trim().toLowerCase(),
+    ruleKind: opts?.ruleKind || "",
+    ruleKey: opts?.ruleKey || "",
+    readOnly: Boolean(opts?.readOnly),
+    artwork: opts?.artwork || null,
+    artworkSpecies: opts?.artworkSpecies || "",
+    artworkHeritage: opts?.artworkHeritage || ""
   };
   if (opts?.push && wasOpen && _infoNavStack.length) {
     const top = _infoNavStack[_infoNavStack.length - 1];
@@ -695,13 +2134,44 @@ function createModalFrame(title, trigger, opts = {}) {
 // Alias so all existing callers immediately upgrade to ModalFrame
 const collectionDialog = createModalFrame;
 
-/* SearchablePicker primitive (replaces every <select> with >8 options) */
-function createSearchablePicker({options, value = "", placeholder = "Search options", onSelect, getCategory = null, getPreview = null}) {
+/* SearchablePicker primitive (replaces every >3-option inspectable <select>; zero-info-icon click-to-inspect grammar) */
+function createSearchablePicker({
+  options,
+  value = "",
+  selected: selectedProp = null,
+  placeholder = "Search options",
+  onSelect,
+  getCategory = null,
+  getPreview = null,
+  getLabel = null,
+  getSummary = null,
+  getSearchText = null,
+  isDisabled = null,
+  multi = false,
+  maxSelect = 1,
+  selectLabel = "Select",
+  selectedLabel = "Selected",
+  profile = undefined,
+  session = undefined
+}) {
+  const _pProf = profile !== undefined ? profile : (typeof app !== "undefined" ? app?.character?.profile : null);
+  const _pSess = session !== undefined ? session : (typeof app !== "undefined" ? app?.character?.session : null);
+  const _interpPicker = txt => {
+    const raw = String(txt ?? "");
+    if (!raw || !raw.includes("{")) return raw;
+    if (typeof safeInterpolateRuleTokens === "function") return safeInterpolateRuleTokens(raw, _pProf, _pSess);
+    if (typeof interpolateRuleTokens === "function") return interpolateRuleTokens(raw, _pProf, _pSess);
+    return raw;
+  };
   const wrap = document.createElement("div");
   wrap.className = "searchablePicker";
-  let selected = value || "";
+  let selectedValues = Array.isArray(selectedProp)
+    ? selectedProp.filter(Boolean)
+    : (value ? [value] : []);
   let activeCategory = "";
   let previewName = "";
+
+  const isSelected = opt => selectedValues.some(v => v === opt);
 
   const search = document.createElement("input");
   search.type = "search";
@@ -731,12 +2201,12 @@ function createSearchablePicker({options, value = "", placeholder = "Search opti
       previewBox.hidden = true;
       return;
     }
-    const text = getPreview(name);
+    const text = _interpPicker(getPreview(name));
     if (!text) {
       previewBox.hidden = true;
       return;
     }
-    appendText(previewBox, "strong", name);
+    appendText(previewBox, "strong", getLabel ? (getLabel(name) || name) : name);
     renderRules(previewBox, text);
     previewBox.hidden = false;
   };
@@ -757,13 +2227,38 @@ function createSearchablePicker({options, value = "", placeholder = "Search opti
     }
   };
 
+  const triggerSelect = opt => {
+    if (multi) {
+      const exists = isSelected(opt);
+      if (exists) {
+        selectedValues = selectedValues.filter(v => v !== opt);
+      } else if (selectedValues.length < maxSelect) {
+        selectedValues = [...selectedValues, opt];
+      } else {
+        return;
+      }
+    } else {
+      selectedValues = [opt];
+    }
+    if (getPreview && getPreview(opt)) {
+      previewName = opt;
+      renderPreview(previewName);
+    }
+    if (onSelect) onSelect(opt, [...selectedValues]);
+    renderList();
+  };
+
   const renderList = () => {
     list.replaceChildren();
     const q = search.value.trim().toLowerCase();
     const filtered = options.filter(opt => {
       if (activeCategory && getCategory && getCategory(opt) !== activeCategory) return false;
       if (!q) return true;
-      return String(opt).toLowerCase().includes(q);
+      if (String(opt).toLowerCase().includes(q)) return true;
+      if (getLabel && String(getLabel(opt) || "").toLowerCase().includes(q)) return true;
+      if (getSummary && String(getSummary(opt) || "").toLowerCase().includes(q)) return true;
+      if (getSearchText && String(getSearchText(opt) || "").toLowerCase().includes(q)) return true;
+      return false;
     });
     if (!filtered.length) {
       const empty = appendText(list, "p", "No matching options.");
@@ -771,29 +2266,57 @@ function createSearchablePicker({options, value = "", placeholder = "Search opti
       empty.style.padding = "8px 10px";
       return;
     }
+    const atCap = multi && selectedValues.length >= maxSelect;
     for (const opt of filtered.slice(0, 80)) {
+      const hasPrev = Boolean(getPreview && getPreview(opt));
+      const sel = isSelected(opt);
+      const inspecting = hasPrev && previewName === opt;
+      const displayLabel = getLabel ? (getLabel(opt) || opt) : opt;
+      const disReason = !sel && isDisabled ? isDisabled(opt) : false;
+      const isDis = Boolean(disReason) || Boolean(atCap && !sel);
       const row = appendText(list, "div", "");
-      row.className = "pickerRow";
-      const btn = appendText(row, "button", opt);
-      btn.type = "button";
-      btn.className = "pickerOptionBtn";
-      btn.setAttribute("aria-pressed", String(selected === opt));
-      btn.addEventListener("click", () => {
-        selected = opt;
-        if (onSelect) onSelect(opt);
-        renderList();
-      });
-      if (getPreview && getPreview(opt)) {
-        const info = appendText(row, "button", "ⓘ");
-        info.type = "button";
-        info.className = "infoBtn";
-        info.title = "Preview rules";
-        info.setAttribute("aria-label", "Preview " + opt);
-        info.addEventListener("click", () => {
+      row.className = "pickerRow" + (sel ? " is-selected" : "") + (inspecting ? " is-inspecting" : "") + (isDis ? " is-disabled" : "");
+      row.dataset.opt = opt;
+
+      const inspectBtn = appendText(row, "button", "");
+      inspectBtn.type = "button";
+      inspectBtn.className = "pickerOptionBtn rowTrigger";
+      const titleEl = appendText(inspectBtn, "span", displayLabel);
+      titleEl.className = "rowTriggerTitle";
+      const summaryText = getSummary ? _interpPicker(String(getSummary(opt) || "")).trim() : "";
+      if (summaryText) {
+        const subEl = appendText(inspectBtn, "span", summaryText);
+        subEl.className = "pickerRowSub";
+      }
+      if (hasPrev) {
+        inspectBtn.setAttribute("aria-expanded", String(inspecting));
+        inspectBtn.setAttribute("aria-label", opt + ". Inspect description.");
+      } else {
+        inspectBtn.setAttribute("aria-label", opt);
+      }
+      inspectBtn.addEventListener("click", () => {
+        if (hasPrev) {
           previewName = previewName === opt ? "" : opt;
           renderPreview(previewName);
-        });
+          renderList();
+        } else if (!isDis) {
+          triggerSelect(opt);
+        }
+      });
+
+      const selectBtn = appendText(row, "button", sel ? selectedLabel : selectLabel);
+      selectBtn.type = "button";
+      selectBtn.className = "pickerSelectBtn";
+      selectBtn.dataset.opt = opt;
+      selectBtn.setAttribute("aria-pressed", String(sel));
+      selectBtn.setAttribute("aria-label", (sel ? selectedLabel : selectLabel) + " " + opt);
+      if (isDis) {
+        selectBtn.disabled = true;
+        selectBtn.title = typeof disReason === "string" && disReason ? disReason : "Selection limit reached";
       }
+      selectBtn.addEventListener("click", () => {
+        if (!selectBtn.disabled) triggerSelect(opt);
+      });
     }
     if (filtered.length > 80) {
       const more = appendText(list, "p", "Showing first 80 of " + filtered.length + " — type to narrow.");
@@ -803,15 +2326,119 @@ function createSearchablePicker({options, value = "", placeholder = "Search opti
   };
 
   search.addEventListener("input", renderList);
+  if (selectedValues[0] && getPreview && getPreview(selectedValues[0])) {
+    previewName = selectedValues[0];
+    renderPreview(previewName);
+  }
   renderChips();
   renderList();
 
   return {
     element: wrap,
     search,
-    getValue: () => selected,
-    setValue: v => { selected = v; renderList(); }
+    getValue: () => selectedValues[0] || "",
+    getValues: () => [...selectedValues],
+    setValue: v => {
+      selectedValues = Array.isArray(v) ? v.filter(Boolean) : (v ? [v] : []);
+      renderList();
+    }
   };
+}
+
+/* Unified short-list chip picker (<= 14 options) with consistent full-description preview */
+function createChoiceChipGroup({ options = [], selected = [], multi = false, getPreview = null, getLabel = null, getSummary = null, getTitle = null, isDisabled = null, onToggle, profile = undefined, session = undefined }) {
+  const _pProf = profile !== undefined ? profile : (typeof app !== "undefined" ? app?.character?.profile : null);
+  const _pSess = session !== undefined ? session : (typeof app !== "undefined" ? app?.character?.session : null);
+  const _interpChip = txt => {
+    const raw = String(txt ?? "");
+    if (!raw || !raw.includes("{")) return raw;
+    if (typeof safeInterpolateRuleTokens === "function") return safeInterpolateRuleTokens(raw, _pProf, _pSess);
+    if (typeof interpolateRuleTokens === "function") return interpolateRuleTokens(raw, _pProf, _pSess);
+    return raw;
+  };
+  const wrap = document.createElement("div");
+  wrap.className = "choiceChipGroup";
+  const chips = appendText(wrap, "div", "");
+  chips.className = "directChips";
+
+  let current = Array.isArray(selected) ? [...selected] : (selected ? [selected] : []);
+  let previewBox = null;
+  let activePreview = "";
+  const buttons = [];
+
+  const showPreview = opt => {
+    if (!previewBox || !getPreview) return;
+    const txt = opt ? _interpChip(getPreview(opt)) : "";
+    previewBox.replaceChildren();
+    if (!txt) {
+      previewBox.hidden = true;
+      return;
+    }
+    activePreview = opt;
+    appendText(previewBox, "strong", opt);
+    renderRules(previewBox, txt);
+    previewBox.hidden = false;
+  };
+
+  const hasSummaries = Boolean(getSummary && options.some(o => Boolean(String(getSummary(o) || "").trim())));
+  if (hasSummaries) chips.classList.add("has-summaries");
+
+  for (const opt of options) {
+    const label = getLabel ? getLabel(opt) : opt;
+    const summaryText = hasSummaries ? _interpChip(String(getSummary(opt) || "")).trim() : "";
+    const btn = appendText(chips, "button", hasSummaries ? "" : label);
+    btn.type = "button";
+    btn.dataset.opt = opt;
+    if (hasSummaries) {
+      const lblEl = appendText(btn, "span", label);
+      lblEl.className = "pickerChipLabel";
+      if (summaryText) {
+        const subEl = appendText(btn, "span", summaryText);
+        subEl.className = "pickerRowSub";
+      }
+    }
+    if (getTitle) {
+      const t = getTitle(opt);
+      if (t) btn.title = t;
+    }
+    btn.addEventListener("click", () => {
+      if (btn.disabled) return;
+      if (onToggle) onToggle(opt);
+      showPreview(opt);
+    });
+    btn.addEventListener("mouseenter", () => showPreview(opt));
+    btn.addEventListener("focus", () => showPreview(opt));
+    buttons.push(btn);
+  }
+
+  if (getPreview && options.some(o => Boolean(getPreview(o)))) {
+    previewBox = appendText(wrap, "div", "");
+    previewBox.className = "pickerPreview";
+    previewBox.hidden = true;
+    const initialOpt = current.find(o => getPreview(o)) || options.find(o => getPreview(o)) || "";
+    if (initialOpt) showPreview(initialOpt);
+  }
+
+  const sync = (nextSelected, { atCap = false } = {}) => {
+    current = Array.isArray(nextSelected) ? [...nextSelected] : (nextSelected ? [nextSelected] : []);
+    const normSet = new Set(current.map(_normRuleKey));
+    for (const btn of buttons) {
+      const opt = btn.dataset.opt;
+      const on = normSet.has(_normRuleKey(opt));
+      btn.setAttribute("aria-pressed", String(on));
+      const disReason = !on && isDisabled ? isDisabled(opt) : false;
+      const disabled = Boolean(disReason) || Boolean(multi && atCap && !on);
+      btn.disabled = disabled;
+      if (disabled) {
+        btn.title = typeof disReason === "string" && disReason ? disReason : "Selection limit reached";
+      } else if (!getTitle) {
+        btn.removeAttribute("title");
+      }
+    }
+  };
+  sync(current);
+
+  return { element: wrap, chips, buttons, sync, showPreview, getPreviewName: () => activePreview };
 }
 
 /* Standardized raw die-roll input field:
@@ -1063,6 +2690,24 @@ function _inferRuleParent(kind, name, record, sourceObj, profile, session) {
   if (kind === "fightingStyle" || kind === "fightingMastery" || kind === "lightsaberForm" || kind === "maneuver") {
     const f = findGrantingFeat([kind]);
     if (f) return f;
+    if (!profile && !session) return null;
+    let isOwned = false;
+    if (kind === "maneuver") {
+      const ownedMans = Array.isArray(session?.maneuvers) ? session.maneuvers : [];
+      isOwned = ownedMans.some(m => _normRuleKey(typeof m === "string" ? m : m?.name) === nk);
+    } else if (typeof ownedCombatOptions === "function" && profile) {
+      const owned = ownedCombatOptions(profile, session || {});
+      const arr = kind === "fightingStyle"
+        ? (owned?.styles || [])
+        : (kind === "fightingMastery" ? (owned?.masteries || []) : (owned?.forms || []));
+      isOwned = arr.some(x => _normRuleKey(typeof x === "string" ? x : x?.name) === nk);
+    } else {
+      const list = kind === "fightingStyle"
+        ? session?.fightingStyles
+        : (kind === "fightingMastery" ? session?.fightingMasteries : session?.lightsaberForms);
+      isOwned = Array.isArray(list) && list.some(x => _normRuleKey(typeof x === "string" ? x : x?.name) === nk);
+    }
+    if (!isOwned) return null;
     if (session?.approach && profile?.className && kind === "lightsaberForm") {
       return { kind: "archetype", name: session.approach, className: profile.className };
     }
@@ -1070,7 +2715,7 @@ function _inferRuleParent(kind, name, record, sourceObj, profile, session) {
     return null;
   }
   if (kind === "classFeature") {
-    const clsName = sourceObj?.className || profile?.className || "";
+    const clsName = record?.className || sourceObj?.className || profile?.className || "";
     return clsName ? { kind: "class", name: clsName } : null;
   }
   if (kind === "classOption") {
@@ -1082,12 +2727,21 @@ function _inferRuleParent(kind, name, record, sourceObj, profile, session) {
     return clsName ? { kind: "class", name: clsName } : null;
   }
   if (kind === "archetypeFeature") {
-    const archName = sourceObj?.archetypeName || session?.approach || profile?.approach || "";
-    const clsName = sourceObj?.className || profile?.className || "";
+    const archName = record?.archetypeName || sourceObj?.archetypeName || sourceObj?.archetype || session?.approach || profile?.approach || "";
+    const clsName = record?.className || sourceObj?.className || profile?.className || "";
     return archName ? { kind: "archetype", name: archName, className: clsName } : null;
   }
   if (kind === "weaponProperty" || kind === "armorProperty") {
     if (sourceObj?.itemName) return { kind: "equipment", name: sourceObj.itemName, itemId: sourceObj.itemId || "" };
+    return null;
+  }
+  if (kind === "statblock") {
+    const sec = String(sourceObj?.section || "").trim();
+    const sbName = String(sourceObj?.statblockName || profile?.statblock?.name || "").trim();
+    const sbId = String(sourceObj?.statblockId || profile?.statblock?.id || "").trim();
+    if (sec && sec !== "statblock" && sbName && _normRuleKey(sbName) !== nk) {
+      return { kind: "statblock", name: sbName, statblockId: sbId, section: "statblock" };
+    }
     return null;
   }
   if (kind === "power") {
@@ -1183,20 +2837,46 @@ function resolveRuleElement(source, profile = null, session = null, opts = {}) {
       case "class": {
         const rec = typeof classRecord === "function" ? classRecord(rawName) : (typeof SW5E_CLASSES !== "undefined" ? SW5E_CLASSES.find(c => _normRuleKey(c.name) === nk) : null);
         if (!rec) return null;
+        const casterLabel = (() => {
+          const ct = String(rec.casterType || "").trim();
+          if (!ct || /^none$/i.test(ct)) return "";
+          const ratio = Number(rec.casterRatio) || 0;
+          const tier = ratio >= 0.99 ? "Full" : (ratio >= 0.6 ? "Two-Thirds" : (ratio >= 0.45 ? "Half" : (ratio > 0 ? "Third" : "")));
+          return ct + "casting" + (tier ? " (" + tier + ")" : "");
+        })();
+        const rawTools = Array.isArray(rec.toolProficienciesList)
+          ? rec.toolProficienciesList
+          : (Array.isArray(rec.toolProficiencies) ? rec.toolProficiencies : (rec.toolProficiencies ? [rec.toolProficiencies] : []));
+        const toolsLabel = rawTools.map(t => String(t || "").trim()).filter(t => t && !/^none$/i.test(t)).join(", ");
         const facts = [
           ["Kind", "Class"],
           ["Hit Die", rec.hitDie ? "d" + rec.hitDie : (rec.hitDiceDieType ? "d" + rec.hitDiceDieType : "")],
+          ["Casting", casterLabel],
           ["Saving Throws", Array.isArray(rec.savingThrows) ? rec.savingThrows.join(", ") : ""],
           ["Armor Proficiencies", Array.isArray(rec.armorProficiencies) ? rec.armorProficiencies.join(", ") : ""],
           ["Weapon Proficiencies", Array.isArray(rec.weaponProficiencies) ? rec.weaponProficiencies.join(", ") : ""],
+          ["Tool Proficiencies", toolsLabel],
+          ["Skills", rec.skillChoices || ""],
+          ["Archetypes", rec.archetypeFlavorName || ""],
           ["Source", _fmtSrcBook(rec.source || "Player's Handbook")]
         ];
-        const lvl = profile && _normRuleKey(profile.className) === _normRuleKey(rec.name) ? (profile.level || 1) : 20;
-        const featEntries = (typeof classFeaturesWithLevels === "function" && profile && _normRuleKey(profile.className) === _normRuleKey(rec.name))
-          ? classFeaturesWithLevels(profile)
-          : Object.entries(rec.rules || rec.features || {}).map(([fn, ft]) => ({ name: fn, level: null, text: ft }));
-        const body = featEntries.slice(0, 12).map(fe => "### " + fe.name + (fe.level ? " (Level " + fe.level + ")" : "") + "\n" + (fe.text || "")).join("\n\n") || (rec.summary || "");
-        return finalize("class", rec.name, facts, body, rec);
+        let body = "";
+        if (typeof classFeaturesForClass === "function") {
+          const featEntries = classFeaturesForClass(rec.name, 20).filter(fe => fe && fe.name && String(fe.text || "").trim());
+          body = featEntries.map(fe => "### " + fe.name + (fe.level ? " (Level " + fe.level + ")" : "") + "\n" + fe.text).join("\n\n");
+        }
+        if (!body) {
+          if (typeof rec.rules === "string" && rec.rules.trim()) {
+            body = rec.rules.trim();
+          } else if (rec.rules && typeof rec.rules === "object" && !Array.isArray(rec.rules)) {
+            body = Object.entries(rec.rules).map(([fn, ft]) => "### " + fn + "\n" + (ft || "")).join("\n\n");
+          } else if (rec.features && typeof rec.features === "object" && !Array.isArray(rec.features)) {
+            body = Object.entries(rec.features).map(([fn, ft]) => "### " + fn + "\n" + (ft || "")).join("\n\n");
+          } else {
+            body = rec.summary || "";
+          }
+        }
+        return finalize("class", rec.name, facts, body, rec, { artwork: resolveClassArtwork(rec.name) });
       }
       case "classFeature": {
         const clsName = srcObj.className || profile?.className || "";
@@ -1204,27 +2884,29 @@ function resolveRuleElement(source, profile = null, session = null, opts = {}) {
         let foundCls = clsName;
         let foundTxt = txt;
         let foundName = rawName;
-        if (!foundTxt && typeof SW5E_CLASSES !== "undefined") {
+        if (!foundTxt && typeof SW5E_CLASSES !== "undefined" && typeof classRule === "function") {
           for (const cls of SW5E_CLASSES) {
-            const clsMap = cls.rules || cls.features || {};
-            const matchKey = Object.keys(clsMap).find(fk => _normRuleKey(fk) === nk);
-            if (matchKey) {
+            const hitTxt = classRule(cls.name, rawName);
+            if (hitTxt) {
               foundCls = cls.name;
-              foundName = matchKey;
-              foundTxt = clsMap[matchKey];
+              foundTxt = hitTxt;
               break;
             }
           }
         }
         if (!foundTxt) return null;
         let featLvl = "";
-        if (profile && typeof classFeaturesWithLevels === "function" && _normRuleKey(profile.className) === _normRuleKey(foundCls)) {
-          const hit = classFeaturesWithLevels(profile).find(fe => _normRuleKey(fe.name) === _normRuleKey(foundName));
+        if (typeof classFeaturesWithLevels === "function" && foundCls) {
+          const cLvl = (profile && typeof classLevelOf === "function" && classLevelOf(profile, foundCls)) || 20;
+          const hit = classFeaturesWithLevels({ ...(profile || {}), className: foundCls, level: cLvl }).find(fe => _normRuleKey(fe.name) === _normRuleKey(foundName));
           if (hit?.level) featLvl = "Level " + hit.level;
         }
+        const clsRec = typeof classRecord === "function" ? classRecord(foundCls) : null;
         const facts = [
           ["Kind", "Class Feature"],
-          ["Level", featLvl]
+          ["Class", foundCls],
+          ["Level", featLvl],
+          ["Source", _fmtSrcBook(clsRec?.source)]
         ];
         return finalize("classFeature", foundName, facts, foundTxt, { name: foundName, className: foundCls });
       }
@@ -1235,34 +2917,65 @@ function resolveRuleElement(source, profile = null, session = null, opts = {}) {
         if (!rec) return null;
         const facts = [
           ["Kind", "Archetype"],
+          ["Class", rec.className || ""],
           ["Source", _fmtSrcBook(rec.source)]
         ];
-        const body = typeof rec.rules === "string" ? rec.rules : Object.entries(rec.rules || {}).map(([fn, ft]) => "### " + fn + "\n" + ft).join("\n\n") || "";
-        return finalize("archetype", rec.name, facts, body, rec);
+        const body = typeof rec.rules === "string"
+          ? rec.rules
+          : (rec.rules && typeof rec.rules === "object" && !Array.isArray(rec.rules)
+            ? Object.entries(rec.rules).map(([fn, ft]) => "### " + fn + "\n" + ft).join("\n\n")
+            : "");
+        return finalize("archetype", rec.name, facts, body, rec, { artwork: resolveArchetypeArtwork(rec.name, rec.className) });
       }
       case "archetypeFeature": {
-        const archName = srcObj.archetypeName || session?.approach || profile?.approach || "";
+        const explicitArch = srcObj.archetypeName || srcObj.archetype || "";
+        const archName = explicitArch || session?.approach || profile?.approach || "";
         const clsName = srcObj.className || profile?.className || "";
-        let foundTxt = (typeof approachRule === "function" && profile) ? approachRule(profile, session || { approach: archName }, rawName) : "";
+        let foundTxt = (typeof archetypeFeatureRule === "function" && archName)
+          ? archetypeFeatureRule(archName, clsName, rawName)
+          : ((typeof approachRule === "function" && profile && !explicitArch) ? approachRule(profile, session || { approach: archName }, rawName) : "");
         let foundName = rawName;
         let foundArch = archName;
         let foundCls = clsName;
         if (!foundTxt && typeof SW5E_ARCHETYPES !== "undefined") {
-          const pool = archName ? SW5E_ARCHETYPES.filter(a => _normRuleKey(a.name) === _normRuleKey(archName)) : SW5E_ARCHETYPES;
-          for (const a of pool) {
-            const aMap = (a.rules && typeof a.rules === "object") ? a.rules : {};
-            const matchKey = Object.keys(aMap).find(fk => _normRuleKey(fk) === nk);
-            if (matchKey) {
-              foundArch = a.name;
-              foundCls = a.className || foundCls;
-              foundName = matchKey;
-              foundTxt = aMap[matchKey];
-              break;
+          const searchPool = (pool) => {
+            for (const a of pool) {
+              if (typeof archetypeFeatureRule === "function") {
+                const hitTxt = archetypeFeatureRule(a.name, a.className || "", rawName);
+                if (hitTxt) {
+                  foundArch = a.name;
+                  foundCls = a.className || foundCls;
+                  foundName = (Array.isArray(a.features) ? a.features.find(fn => _normRuleKey(fn) === nk) : "") || rawName;
+                  foundTxt = hitTxt;
+                  return true;
+                }
+              }
+              const aMap = (a.rules && typeof a.rules === "object" && !Array.isArray(a.rules)) ? a.rules : {};
+              const matchKey = Object.keys(aMap).find(fk => _normRuleKey(fk) === nk);
+              if (matchKey) {
+                foundArch = a.name;
+                foundCls = a.className || foundCls;
+                foundName = matchKey;
+                foundTxt = aMap[matchKey];
+                return true;
+              }
             }
+            return false;
+          };
+          const preferred = archName ? SW5E_ARCHETYPES.filter(a => _normRuleKey(a.name) === _normRuleKey(archName)) : [];
+          if (!preferred.length || !searchPool(preferred)) {
+            searchPool(SW5E_ARCHETYPES);
           }
         }
         if (!foundTxt) return null;
-        return finalize("archetypeFeature", foundName, [["Kind", "Archetype Feature"]], foundTxt, { name: foundName, archetypeName: foundArch, className: foundCls });
+        const archRec = typeof archetypeRecord === "function" && foundArch ? archetypeRecord(foundArch, foundCls) : null;
+        const facts = [
+          ["Kind", "Archetype Feature"],
+          ["Archetype", foundArch],
+          ["Class", foundCls],
+          ["Source", _fmtSrcBook(archRec?.source)]
+        ];
+        return finalize("archetypeFeature", foundName, facts, foundTxt, { name: foundName, archetypeName: foundArch, className: foundCls });
       }
       case "classOption": {
         const rec = typeof classOptionRule === "function"
@@ -1364,10 +3077,16 @@ function resolveRuleElement(source, profile = null, session = null, opts = {}) {
         ];
         if (rec.mechanics?.save && profile && typeof superiorityStats === "function") {
           const sup = superiorityStats(profile, session || {});
-          const fullAb = { STR: "Strength", DEX: "Dexterity", CON: "Constitution", INT: "Intelligence", WIS: "Wisdom", CHA: "Charisma" };
-          const versatileList = typeof generalManeuverOverrides === "function" ? generalManeuverOverrides(profile, session || {}) : [];
-          const effType = versatileList.some(v => _normRuleKey(v) === _normRuleKey(rec.name)) ? "General" : (rec.type || "General");
-          facts.push(["Save DC", "DC " + sup.dcFor(effType) + " " + (fullAb[rec.mechanics.save] || rec.mechanics.save)]);
+          const hasSup = Boolean(
+            (sup && (sup.qty > 0 || sup.knownCap > 0 || sup.freeD4Max > 0 || sup.splashFighterD4Max > 0)) ||
+            (Array.isArray(session?.maneuvers) && session.maneuvers.length > 0)
+          );
+          if (hasSup) {
+            const fullAb = { STR: "Strength", DEX: "Dexterity", CON: "Constitution", INT: "Intelligence", WIS: "Wisdom", CHA: "Charisma" };
+            const versatileList = typeof generalManeuverOverrides === "function" ? generalManeuverOverrides(profile, session || {}) : [];
+            const effType = versatileList.some(v => _normRuleKey(v) === _normRuleKey(rec.name)) ? "General" : (rec.type || "General");
+            facts.push(["Save DC", "DC " + sup.dcFor(effType) + " " + (fullAb[rec.mechanics.save] || rec.mechanics.save) + (sup.manualManeuverDC ? " *" : "")]);
+          }
         }
         if (rec.prerequisite) facts.push(["Prerequisite", rec.prerequisite]);
         if (rec.source) facts.push(["Source", _fmtSrcBook(rec.source)]);
@@ -1428,6 +3147,7 @@ function resolveRuleElement(source, profile = null, session = null, opts = {}) {
           ["Range", rec.range || ""],
           ["Duration", (rec.concentration ? "Concentration, " : "") + (rec.duration || "")],
           ["Prerequisite", rec.prerequisite || ""],
+          ["Source", rec.source ? _fmtSrcBook(rec.source) : ""],
           ["Sheet effects", typeof summarizePowerEffects === "function" ? summarizePowerEffects(rec.effects) : ""]
         ];
         const body = (rec.description || "") + (rec.higherLevel ? "\n\nAt Higher Levels: " + rec.higherLevel : "");
@@ -1444,16 +3164,26 @@ function resolveRuleElement(source, profile = null, session = null, opts = {}) {
           ["Source", _fmtSrcBook(rec.source)]
         ];
         const body = (rec.traits || []).map(t => "### " + t.name + "\n" + (t.description || "")).join("\n\n");
-        return finalize("species", rec.name, facts, body, rec);
+        const spHeritage = (profile && _normRuleKey(profile.species) === _normRuleKey(rec.name))
+          ? resolveSpeciesHeritageName(profile)
+          : String(srcObj.heritageParent || "").trim();
+        return finalize("species", rec.name, facts, body, rec, {
+          artworkSpecies: rec.name,
+          artworkHeritage: spHeritage,
+          artwork: resolveSpeciesArtworkInfo(rec.name, spHeritage)
+        });
       }
       case "background": {
         const rec = typeof backgroundRecord === "function" ? backgroundRecord(rawName) : (typeof SW5E_BACKGROUNDS !== "undefined" ? SW5E_BACKGROUNDS.find(b => _normRuleKey(b.name) === nk) : null);
         if (!rec) return null;
         const facts = [
           ["Kind", "Background"],
-          ["Skills", Array.isArray(rec.skills) ? rec.skills.join(", ") : ""],
+          ["Skills", Array.isArray(rec.skills) ? rec.skills.join(", ") : (rec.skillProficiencies || "")],
           ["Tools", Array.isArray(rec.tools) ? rec.tools.join(", ") : (rec.toolProficiencies || "")],
+          ["Languages", rec.languages || ""],
           ["Feature", rec.featureName || ""],
+          ["Starting Equipment", rec.equipment || ""],
+          ["Feat Options", Array.isArray(rec.featOptions) && rec.featOptions.length ? rec.featOptions.join(", ") : ""],
           ["Source", _fmtSrcBook(rec.source)]
         ];
         const body = [rec.featureText || "", rec.description || ""].filter(Boolean).join("\n\n");
@@ -1474,14 +3204,98 @@ function resolveRuleElement(source, profile = null, session = null, opts = {}) {
           : (typeof itemRule === "function" ? itemRule(rawName) : null);
         if (!rec && !equippedItem) return null;
         const itemName = equippedItem?.name || rec?.name || rawName;
+        const displayClass = rec?.baseClassification || rec?.classification || "";
+        const displayCost = rec?.baseCost ?? rec?.cost;
+        const displayWeight = rec?.baseWeight ?? rec?.weight;
+        const displaySource = rec?.baseSource || rec?.source;
+        const displayTier = (rec?.armor && !/^(unknown|none)$/i.test(rec.armor)) ? rec.armor : "";
         const facts = [
           ["Kind", "Equipment"],
           ["Category", rec?.category && typeof formatCategory === "function" ? formatCategory(rec.category) : (rec?.category || "")],
+          ["Classification", (displayClass && typeof cleanClassification === "function" ? cleanClassification(displayClass) : displayClass) || displayTier],
+          ["Damage", rec?.dice && rec.die ? rec.dice + "d" + rec.die + " " + (rec.damage || "").toLowerCase() : ""],
           ["Armor Class", rec?.ac || ""],
-          ["Weight", rec?.weight ? rec.weight + " lb" : ""],
-          ["Source", _fmtSrcBook(rec?.source)]
+          ["Cost", displayCost && typeof currency === "function" ? currency(displayCost) : ""],
+          ["Weight", Number(displayWeight) > 0 ? displayWeight + " lb" : ""],
+          ["Source", _fmtSrcBook(displaySource)]
         ];
         return finalize("equipment", itemName, facts, rec?.description || "", rec, { equippedItem });
+      }
+      case "statblock": {
+        let sb = (profile?.isStatblock && profile?.statblock) ? profile.statblock : null;
+        const wantId = String(srcObj.statblockId || "").trim();
+        const wantSbName = String(srcObj.statblockName || "").trim();
+        if (!sb && typeof SW5E_STATBLOCKS !== "undefined" && Array.isArray(SW5E_STATBLOCKS)) {
+          sb = (wantId && SW5E_STATBLOCKS.find(s => s && s.id === wantId))
+            || (wantSbName && SW5E_STATBLOCKS.find(s => s && _normRuleKey(s.name) === _normRuleKey(wantSbName)))
+            || SW5E_STATBLOCKS.find(s => s && _normRuleKey(s.name) === nk)
+            || null;
+        } else if (sb && wantId && sb.id && sb.id !== wantId && typeof SW5E_STATBLOCKS !== "undefined" && Array.isArray(SW5E_STATBLOCKS)) {
+          const byId = SW5E_STATBLOCKS.find(s => s && s.id === wantId);
+          if (byId) sb = byId;
+        }
+        if (!sb) return null;
+        const sec = String(srcObj.section || "").trim();
+        const isWholeSb = sec === "statblock" || (_normRuleKey(sb.name) === nk && (!sec || sec === "statblock"));
+        if (isWholeSb) {
+          const typeLine = [
+            sb.size,
+            (sb.creatureType || "") + (sb.subtype ? " (" + sb.subtype + ")" : ""),
+            sb.alignment
+          ].filter(Boolean).join(" · ");
+          const condImmNode = (Array.isArray(sb.conditionImmunities) && sb.conditionImmunities.length)
+            ? renderSourceLinks(sb.conditionImmunities.map(ci => {
+                const cap = String(ci || "").trim();
+                const titled = cap ? cap.charAt(0).toUpperCase() + cap.slice(1) : "";
+                return { label: cap, source: { kind: "condition", name: titled || cap } };
+              }), { profile, session, push: true })
+            : "";
+          const facts = [
+            ["Challenge", sb.cr !== undefined ? ("CR " + sb.cr + " (" + (sb.xp || 0).toLocaleString() + " XP)") : ""],
+            ["Proficiency Bonus", "+" + (sb.proficiencyBonus || profile?.proficiency || 2)],
+            ["Creature", typeLine],
+            ["Armor Class", sb.ac?.value ? (sb.ac.value + (sb.ac.source ? " (" + sb.ac.source + ")" : "")) : ""],
+            ["Hit Points", sb.hp?.average ? (sb.hp.average + (sb.hp.formula ? " (" + sb.hp.formula + ")" : "")) : ""],
+            ["Speed", sb.speed?.raw || "30 ft."],
+            ["Senses", sb.senses?.raw || "—"],
+            ["Languages", (Array.isArray(sb.languages) && sb.languages.length) ? sb.languages.join(", ") : "—"],
+            ["Condition Immunities", condImmNode],
+            ["Encounter Form", [sb.encounterForm, sb.functionalFamily, sb.subFamily].filter(Boolean).join(" › ")],
+            ["Source", _fmtSrcBook(sb.source || "Homebrew")]
+          ];
+          return finalize("statblock", sb.name || rawName, facts, sb.notes || "", sb, {
+            readOnly: true,
+            artwork: resolveStatblockArtwork(sb),
+            afterRender: body => renderStatblockTraitsList(body, sb, profile, session)
+          });
+        }
+        const buckets = [
+          ["Trait", sb.traits || []],
+          ["Action", sb.actions || []],
+          ["Bonus Action", sb.bonusActions || []],
+          ["Reaction", sb.reactions || []],
+          ["Legendary Action", sb.legendary?.actions || []],
+          ["Lair Action", sb.lair?.actions || []]
+        ];
+        for (const comp of (sb.components || [])) {
+          if (comp?.traits?.length) buckets.push([comp.name + " Trait", comp.traits]);
+          if (comp?.actions?.length) buckets.push([comp.name + " Action", comp.actions]);
+        }
+        let matched = null;
+        let matchedCat = "Feature";
+        for (const [cat, list] of buckets) {
+          const hit = (list || []).find(it => it && _normRuleKey(it.name) === nk);
+          if (hit) { matched = hit; matchedCat = cat; break; }
+        }
+        if (!matched) return null;
+        const facts = [["Type", matchedCat]];
+        if (matched.rechargeMin) facts.push(["Recharge", "Roll d6 at start of turn; recharges on " + matched.rechargeMin + "–6"]);
+        else if (matched.cadence && matched.cadence !== "unlimited" && typeof formatCadenceLabel === "function") {
+          const cl = formatCadenceLabel(matched.cadence, matched.rechargeMin);
+          if (cl) facts.push(["Cadence", cl]);
+        }
+        const cleanText = String(matched.text || "").replace(/\*+/g, "").trim();
+        return finalize("statblock", matched.name || rawName, facts, cleanText, matched, { readOnly: true });
       }
       default:
         return null;
@@ -1559,6 +3373,70 @@ function renderSourceLinks(items, opts = {}) {
   return wrap;
 }
 
+function renderConditionRuleLinks(conditionRules, opts = {}) {
+  const list = (Array.isArray(conditionRules) ? conditionRules : [conditionRules]).filter(cr => cr && cr.condition);
+  if (!list.length) return null;
+  const profile = opts.profile ?? (typeof app !== "undefined" ? app?.character?.profile : null);
+  const session = opts.session ?? (typeof app !== "undefined" ? app?.character?.session : null);
+  const push = opts.push ?? true;
+  const interp = str => {
+    const s = String(str || "").trim();
+    if (!s) return "";
+    return typeof interpolateRuleTokens === "function" ? interpolateRuleTokens(s, profile, session) : s;
+  };
+  const wrap = document.createElement("span");
+  list.forEach((cr, idx) => {
+    if (idx > 0) wrap.append(document.createTextNode("; "));
+    const conds = (Array.isArray(cr.condition) ? cr.condition : [cr.condition]).map(c => String(c || "").trim()).filter(Boolean);
+    const linkItems = conds.map(cn => ({
+      label: cn,
+      source: { kind: "condition", name: cn.charAt(0).toUpperCase() + cn.slice(1) }
+    }));
+    const linksNode = renderSourceLinks(linkItems, { profile, session, push });
+    if (cr.mode === "immunity") {
+      wrap.append(document.createTextNode("Immune: "), linksNode);
+    } else if (cr.mode === "advantage") {
+      wrap.append(document.createTextNode("Advantage vs "), linksNode);
+    } else if (cr.mode === "disadvantage") {
+      wrap.append(document.createTextNode("Disadvantage vs "), linksNode);
+    } else if (cr.mode === "inflict") {
+      const saveBit = cr.save?.ability
+        ? (cr.save.dc ? ("DC " + cr.save.dc + " " + cr.save.ability) : (cr.save.dcFormula ? ("DC " + interp(cr.save.dcFormula) + " " + cr.save.ability) : cr.save.ability))
+        : "";
+      if (saveBit) wrap.append(document.createTextNode(saveBit + " · "), linksNode);
+      else wrap.append(document.createTextNode("Inflicts "), linksNode);
+    } else if (cr.note) {
+      wrap.append(linksNode, document.createTextNode(" · " + interp(cr.note)));
+    } else {
+      wrap.append(linksNode);
+    }
+  });
+  return wrap;
+}
+
+function renderStatblockTraitsList(body, sb, profile = null, session = null) {
+  if (!body || !sb || !Array.isArray(sb.traits) || !sb.traits.length) return;
+  const h3 = appendText(body, "h3", "Traits (" + sb.traits.length + ")");
+  h3.className = "infoSubHead";
+  const ul = appendText(body, "ul", "");
+  ul.className = "infoLinkList";
+  for (const tr of sb.traits) {
+    if (!tr || !tr.name) continue;
+    const li = appendText(ul, "li", "");
+    const src = { kind: "statblock", name: tr.name, statblockId: sb.id || "", statblockName: sb.name || "", section: "feature" };
+    if (typeof createRuleLink === "function") {
+      li.append(createRuleLink(tr.name, src, { profile, session, push: true }));
+    } else {
+      appendText(li, "strong", tr.name);
+    }
+    const sum = typeof formatStatblockTraitSummary === "function" ? formatStatblockTraitSummary(tr, profile, session) : "";
+    if (sum) {
+      const shortSum = sum.length > 110 ? sum.slice(0, 107).replace(/\s+\S*$/, "") + "…" : sum;
+      li.append(document.createTextNode(" — " + shortSum));
+    }
+  }
+}
+
 function openRuleElement(source, opts = {}) {
   const profile = opts.profile ?? (typeof app !== "undefined" ? app?.character?.profile : null);
   const session = opts.session ?? (typeof app !== "undefined" ? app?.character?.session : null);
@@ -1597,6 +3475,312 @@ function openRuleElement(source, opts = {}) {
       renderSourceLinks(resolved.provenanceChain, { separator: " › ", className: "ruleLinkChain", push: true, profile, session })
     ]);
   }
-  showInfo(resolved.name, facts, resolved.rulesText, { push: shouldPush, navKey: resolved.navKey });
+  showInfo(opts.title || resolved.name, facts, opts.rulesText || resolved.rulesText, { push: shouldPush, navKey: resolved.navKey, ruleKind: opts.ruleKind || resolved.kind, ruleKey: opts.ruleKey || resolved.name, readOnly: Boolean(opts.readOnly || resolved.readOnly), artwork: resolved.artwork || null, artworkSpecies: resolved.artworkSpecies || "", artworkHeritage: resolved.artworkHeritage || "", afterRender: opts.afterRender || resolved.afterRender || null });
   return true;
+}
+
+function openElementOverrideDialog(kind, key, label, triggerEl = null, opts = {}) {
+  if (!app?.character?.session || app?.character?.profile?.isStatblock) return;
+  const sess = app.character.session;
+  const normKind = String(kind || "element").trim();
+  const isWeapon = normKind === "weapon";
+  const isEquipment = normKind === "equipment";
+  const isPower = normKind === "power";
+  const eqItem = ((isWeapon || isEquipment) && String(key || "") !== "unarmed" && Array.isArray(sess.equipped))
+    ? (sess.equipped.find(e => e.id === key) || sess.equipped.find(e => normalizeName(e.name) === normalizeName(label || key)) || null)
+    : null;
+  const effectiveKey = eqItem?.id || key;
+  const storeKey = typeof elementOverrideKey === "function" ? elementOverrideKey(normKind, effectiveKey) : (normKind + ":" + normalizeName(effectiveKey));
+  if (!storeKey) return;
+  const cur = (typeof getElementOverride === "function" ? getElementOverride(sess, normKind, effectiveKey, label || eqItem?.name || "") : (sess.elementOverrides && sess.elementOverrides[storeKey])) || {};
+  const itemTw = (eqItem && typeof resolveItemMathTweaks === "function") ? resolveItemMathTweaks(eqItem, sess) : null;
+  const { dialog, form, body, note, confirm } = createModalFrame("Override · " + (label || eqItem?.name || key), triggerEl);
+  note("Manual overrides persist across reloads, apply live to calculations, and can be reset to calculated values at any time.");
+  const activeImportItemTweaks = (typeof getActiveImportTweaks === "function" && app.character?.profile)
+    ? (eqItem?.id
+        ? getActiveImportTweaks(app.character.profile, sess, { category: "item", itemId: eqItem.id })
+        : (isWeapon && String(key || "") === "unarmed"
+            ? getActiveImportTweaks(app.character.profile, sess, { category: "unarmed" })
+            : []))
+    : [];
+  if (activeImportItemTweaks.length) {
+    const sec = appendText(body, "div", "");
+    sec.className = "statModImportSection overrideImportNote";
+    appendText(sec, "div", "Imported website modifier" + (activeImportItemTweaks.length > 1 ? "s" : "")).className = "statModImportTitle";
+    for (const tw of activeImportItemTweaks) {
+      const row = appendText(sec, "div", "");
+      row.className = "statModImportRow";
+      row.dataset.importTweakId = tw.id;
+      const info = appendText(row, "div", "");
+      info.className = "statModImportInfo";
+      const line = appendText(info, "div", "");
+      line.className = "statModImportLabelLine";
+      appendText(line, "strong", tw.label || tw.target || tw.id);
+      const tag = appendText(line, "span", tw.status === "kept" ? "Kept" : "Pending");
+      tag.className = "statModImportTag" + (tw.status === "kept" ? " is-kept" : " is-pending");
+      if (tw.matchSummary) appendText(info, "p", tw.matchSummary).className = "muted statModImportSummary";
+      const rmBtn = appendText(row, "button", "Remove");
+      rmBtn.type = "button";
+      rmBtn.className = "danger";
+      rmBtn.dataset.removeImportTweak = tw.id;
+      rmBtn.addEventListener("click", () => {
+        dialog.close();
+        update("Removed imported tweak: " + (tw.label || tw.target || tw.id), next => {
+          if (typeof setImportTweakStatus === "function") setImportTweakStatus(app.character.profile, next, tw.id, "removed");
+        });
+        if (typeof opts.onSave === "function") opts.onSave();
+      });
+    }
+  } else if (itemTw?.hasImported) {
+    const impHint = appendText(body, "p", "Includes imported website item bonus(es) — edit any field or click Reset to calculated to clear.");
+    impHint.className = "overrideImportNote";
+  }
+
+  const grid = appendText(body, "div", "");
+  grid.className = "overrideFormGrid";
+  const makeField = (id, lbl, type, val, placeholder) => {
+    const wrap = appendText(grid, "label", "");
+    wrap.className = "overrideField";
+    appendText(wrap, "span", lbl).className = "muted";
+    const inp = document.createElement("input");
+    inp.type = type;
+    inp.id = id;
+    if (val !== undefined && val !== null && val !== "") inp.value = String(val);
+    if (placeholder) inp.placeholder = placeholder;
+    wrap.append(inp);
+    return inp;
+  };
+
+  let toHitBonusIn = null, toHitOverrideIn = null, dmgBonusIn = null, dmgOverrideIn = null, dcBonusIn = null, dcOverrideIn = null;
+  let acBonusIn = null, saveBonusIn = null;
+  if (isWeapon || isPower) {
+    const initHitBonus = itemTw ? (itemTw.toHitBonus || "") : (cur.toHitBonus ?? "");
+    const initHitOv = itemTw ? (itemTw.toHitOverride ?? "") : (cur.toHitOverride ?? "");
+    const initDmgBonus = itemTw ? (itemTw.damageBonus || "") : (cur.damageBonus ?? "");
+    const initDmgOv = itemTw ? (itemTw.damageOverride ?? "") : (cur.damageOverride ?? "");
+    toHitBonusIn = makeField("ovToHitBonus", "To-hit bonus (+/-)", "number", initHitBonus, "0");
+    toHitOverrideIn = makeField("ovToHitOverride", "To-hit exact override", "number", initHitOv, "Auto");
+    if (isPower) {
+      dcBonusIn = makeField("ovDcBonus", "Save DC bonus (+/-)", "number", cur.dcBonus ?? "", "0");
+      dcOverrideIn = makeField("ovDcOverride", "Save DC exact override", "number", cur.dcOverride ?? "", "Auto");
+    }
+    dmgBonusIn = makeField("ovDmgBonus", "Damage bonus (+/-)", "number", initDmgBonus, "0");
+    dmgOverrideIn = makeField("ovDmgOverride", "Damage notation override", "text", initDmgOv, "e.g. 2d8+4 energy");
+  }
+  if (isEquipment || (isWeapon && Boolean(eqItem))) {
+    const initAcBonus = itemTw ? (itemTw.acBonus || "") : (cur.acBonus ?? "");
+    const initSaveBonus = itemTw ? (itemTw.saveBonus || "") : (cur.saveBonus ?? "");
+    acBonusIn = makeField("ovAcBonus", "AC bonus (+/-)", "number", initAcBonus, "0");
+    saveBonusIn = makeField("ovSaveBonus", "All saves bonus (+/-)", "number", initSaveBonus, "0");
+  }
+  const initNote = itemTw ? (itemTw.note || "") : (cur.note ?? "");
+  const noteIn = makeField("ovNote", "House rule / override note", "text", initNote, "Optional custom rule or adjustment note");
+
+  const clearItemImportedFields = next => {
+    if (Array.isArray(next.importTweaks) && typeof setImportTweakStatus === "function" && app.character?.profile) {
+      for (const tw of next.importTweaks) {
+        if (!tw || tw.status === "removed") continue;
+        if ((eqItem?.id && tw.category === "item" && tw.itemId === eqItem.id) || (isWeapon && String(key || "") === "unarmed" && tw.category === "unarmed")) {
+          setImportTweakStatus(app.character.profile, next, tw.id, "removed");
+        }
+      }
+    }
+    if (!eqItem || !Array.isArray(next.equipped)) return;
+    const target = next.equipped.find(e => e.id === eqItem.id);
+    if (!target) return;
+    target.attackBonus = 0;
+    target.damageBonus = 0;
+    target.toHitOverride = null;
+    target.damageOverride = null;
+    target.acBonus = 0;
+    target.saveBonus = 0;
+    delete target.customNote;
+  };
+  const deleteStoreKeys = next => {
+    if (!next.elementOverrides) return;
+    delete next.elementOverrides[storeKey];
+    if (eqItem?.name) {
+      const nameKey = normKind + ":" + normalizeName(eqItem.name);
+      if (nameKey !== storeKey) delete next.elementOverrides[nameKey];
+    }
+  };
+
+  const footer = form.querySelector("footer");
+  const resetBtn = appendText(footer, "button", "Reset to calculated");
+  resetBtn.type = "button";
+  resetBtn.className = "danger";
+  resetBtn.disabled = !(hasElementOverride(sess, normKind, effectiveKey, label || eqItem?.name || "") || Boolean(itemTw?.hasImported) || activeImportItemTweaks.length > 0);
+  resetBtn.addEventListener("click", () => {
+    dialog.close();
+    update("Reset " + (label || eqItem?.name || key) + " override", next => {
+      deleteStoreKeys(next);
+      clearItemImportedFields(next);
+    });
+    if (typeof opts.onSave === "function") opts.onSave();
+  });
+
+  confirm.textContent = "Save override";
+  form.addEventListener("submit", ev => {
+    ev.preventDefault();
+    const nextOv = {};
+    const readNum = (el) => {
+      if (!el || el.value.trim() === "") return null;
+      const n = Number(el.value);
+      return Number.isFinite(n) ? n : null;
+    };
+    if (isWeapon || isPower) {
+      const thb = readNum(toHitBonusIn); if (thb !== null && thb !== 0) nextOv.toHitBonus = thb;
+      const tho = readNum(toHitOverrideIn); if (tho !== null) nextOv.toHitOverride = tho;
+      const db = readNum(dmgBonusIn); if (db !== null && db !== 0) nextOv.damageBonus = db;
+      const dOv = (dmgOverrideIn?.value || "").trim(); if (dOv) nextOv.damageOverride = dOv;
+      if (isPower) {
+        const dcb = readNum(dcBonusIn); if (dcb !== null && dcb !== 0) nextOv.dcBonus = dcb;
+        const dco = readNum(dcOverrideIn); if (dco !== null) nextOv.dcOverride = dco;
+      }
+    }
+    if (acBonusIn) {
+      const acb = readNum(acBonusIn); if (acb !== null && acb !== 0) nextOv.acBonus = acb;
+    }
+    if (saveBonusIn) {
+      const svb = readNum(saveBonusIn); if (svb !== null && svb !== 0) nextOv.saveBonus = svb;
+    }
+    const nVal = (noteIn?.value || "").trim();
+    if (nVal) nextOv.note = nVal;
+    dialog.close();
+    update("Updated " + (label || eqItem?.name || key) + " override", next => {
+      next.elementOverrides = next.elementOverrides || {};
+      clearItemImportedFields(next);
+      deleteStoreKeys(next);
+      if (Object.keys(nextOv).length) next.elementOverrides[storeKey] = nextOv;
+    });
+    if (typeof opts.onSave === "function") opts.onSave();
+  });
+  dialog.showModal();
+}
+
+/* Interactive Binder proficiency & language inspection helpers (M6d) */
+function resolveProficiencyInfo(rawName, category = "proficiency", profile = null, session = null) {
+  const cleanRaw = String(rawName || "").trim();
+  if (!cleanRaw) return null;
+  const hasExpertise = /\(Expertise\)$/i.test(cleanRaw);
+  const baseName = cleanRaw.replace(/\s*\(Expertise\)$/i, "").trim();
+  const strippedParen = baseName.replace(/\s*\([^)]*\)\s*$/g, "").trim();
+  const nk = _normRuleKey(baseName);
+  const nkStripped = _normRuleKey(strippedParen);
+
+  if (category === "language") {
+    if (typeof SW5E_LANGUAGE_RULES !== "undefined") {
+      const lKey = Object.keys(SW5E_LANGUAGE_RULES).find(k => _normRuleKey(k) === nk || _normRuleKey(k) === nkStripped);
+      if (lKey) {
+        const cleanedBody = String(SW5E_LANGUAGE_RULES[lKey] || "").replace(/\(SW5e PHB Ch\. 4\)/g, "(Player's Handbook, Chapter 4)");
+        return {
+          name: lKey,
+          kind: "Language",
+          facts: [["Kind", "Language"], ["Source", "Player's Handbook"]],
+          rulesText: cleanedBody,
+          navKey: "language:" + _normRuleKey(lKey)
+        };
+      }
+    }
+    if (typeof SW5E_SPECIES !== "undefined") {
+      const spMatch = SW5E_SPECIES.find(s =>
+        _normRuleKey(s.name) === nkStripped ||
+        String(s.languagesText || "").toLowerCase().includes(nkStripped)
+      );
+      const langTrait = (spMatch?.traits || []).find(t => _normRuleKey(t.name) === "languages");
+      if (langTrait?.description) {
+        return {
+          name: strippedParen || baseName,
+          kind: "Language",
+          facts: [["Kind", "Language"], ["Associated Species", spMatch.name], ["Source", _fmtSrcBook(spMatch.source || "Expanded Content")]],
+          rulesText: langTrait.description,
+          navKey: "language:" + nkStripped
+        };
+      }
+    }
+    return {
+      name: strippedParen || baseName,
+      kind: "Language",
+      facts: [["Kind", "Language"], ["Source", "Player's Handbook"]],
+      rulesText: "You can speak, read, and write " + (strippedParen || baseName) + " (subject to any species vocal or script restrictions noted on your character sheet).",
+      navKey: "language:" + nkStripped
+    };
+  }
+
+  // Try exact equipment / catalog item match first (tools, kits, specific weapons/armor)
+  const resolved = resolveRuleElement({ kind: "equipment", name: baseName }, profile, session, { skipChain: true })
+    || resolveRuleElement({ kind: "equipment", name: strippedParen }, profile, session, { skipChain: true });
+  if (resolved) {
+    return {
+      ...resolved,
+      hasExpertise,
+      isRuleElement: true
+    };
+  }
+
+  // Check structured SW5E_PROFICIENCY_CATEGORY_RULES (armor tiers, weapon classes, tool categories)
+  if (typeof SW5E_PROFICIENCY_CATEGORY_RULES !== "undefined") {
+    const catKeys = Object.keys(SW5E_PROFICIENCY_CATEGORY_RULES);
+    const exactKey = catKeys.find(k => _normRuleKey(k) === nk || _normRuleKey(k) === nkStripped)
+      || catKeys.find(k => nk.includes(_normRuleKey(k)));
+    if (exactKey) {
+      const kindLabel = category === "tool" ? "Tool Proficiency" : (category === "armor" ? "Armor Proficiency" : "Weapon & Armor Proficiency");
+      const expNote = hasExpertise ? "\n\n**Expertise:** Your proficiency bonus is doubled for any ability check you make using this proficiency." : "";
+      return {
+        name: cleanRaw,
+        kind: kindLabel,
+        facts: [["Kind", kindLabel], ["Category", exactKey], ["Source", "Player's Handbook"]],
+        rulesText: SW5E_PROFICIENCY_CATEGORY_RULES[exactKey] + expNote,
+        navKey: "proficiency:" + nk
+      };
+    }
+  }
+
+  // Fallback general rule element lookup
+  const anyRule = resolveRuleElement(baseName, profile, session, { skipChain: true });
+  if (anyRule) return { ...anyRule, hasExpertise, isRuleElement: true };
+
+  const fallbackKind = category === "tool" ? "Tool Proficiency" : "Weapon & Armor Proficiency";
+  return {
+    name: cleanRaw,
+    kind: fallbackKind,
+    facts: [["Kind", fallbackKind], ["Source", "Player's Handbook"]],
+    rulesText: category === "tool"
+      ? ("Proficiency with " + baseName + " lets you add your proficiency bonus to any ability checks you make using it." + (hasExpertise ? " Because you have Expertise, your proficiency bonus is doubled." : ""))
+      : ("Proficiency with " + baseName + " lets you add your proficiency bonus to attack rolls or use this equipment without non-proficiency penalties."),
+    navKey: "proficiency:" + nk
+  };
+}
+
+function openBinderProficiencyInfo(name, category = "proficiency", sourceText = "", opts = {}) {
+  const profile = opts.profile ?? (typeof app !== "undefined" ? app?.character?.profile : null);
+  const session = opts.session ?? (typeof app !== "undefined" ? app?.character?.session : null);
+  const info = resolveProficiencyInfo(name, category, profile, session);
+  if (!info) return false;
+  if (info.isRuleElement) {
+    return openRuleElement({ kind: info.kind, name: info.name }, {
+      push: opts.push,
+      profile,
+      session,
+      extraFacts: [
+        ...(sourceText ? [["Granted by", sourceText]] : []),
+        ...(info.hasExpertise ? [["Mastery", "Expertise (double proficiency bonus)"]] : [])
+      ]
+    });
+  }
+  const facts = [...info.facts];
+  if (sourceText) facts.push(["Granted by", sourceText]);
+  showInfo(info.name, facts, info.rulesText, {
+    push: opts.push,
+    navKey: info.navKey,
+    readOnly: true
+  });
+  return true;
+}
+
+if (typeof document !== "undefined") {
+  hydrateStaticUiIcons(document);
+  if (typeof document.addEventListener === "function") {
+    document.addEventListener("DOMContentLoaded", () => hydrateStaticUiIcons(document));
+  }
 }

@@ -1,19 +1,31 @@
 function _linkTextSources(rawText, profile, session) {
   const s = String(rawText || "").trim();
   if (!s || typeof document === "undefined" || typeof createRuleLink !== "function") return s;
-  const parts = s.split(/\s*,\s*/).filter(Boolean);
+  const sep = s.includes("; ") ? "; " : ", ";
+  const parts = s.split(sep === "; " ? /\s*;\s*/ : /\s*,\s*/).filter(Boolean);
   if (!parts.length) return s;
   const wrap = document.createElement("span");
   let linkedAny = false;
   parts.forEach((part, idx) => {
-    if (idx > 0) wrap.append(document.createTextNode(", "));
+    if (idx > 0) wrap.append(document.createTextNode(sep));
     const m = part.match(/^([^(:]+?)(\s*[(:].*)$/);
     const cand = m ? m[1].trim() : part;
     const tail = m ? m[2] : "";
     const el = createRuleLink(cand, cand, { profile, session });
-    if (el.nodeType === 1) linkedAny = true;
-    wrap.append(el);
-    if (tail) wrap.append(document.createTextNode(tail));
+    if (el.nodeType === 1) {
+      linkedAny = true;
+      wrap.append(el);
+      if (tail) wrap.append(document.createTextNode(tail));
+    } else {
+      const pm = part.match(/^(.*?)\(([^()]+)\)(\.?)$/);
+      const pEl = pm ? createRuleLink(pm[2].trim(), pm[2].trim(), { profile, session }) : null;
+      if (pEl && pEl.nodeType === 1) {
+        linkedAny = true;
+        wrap.append(document.createTextNode(pm[1] + "("), pEl, document.createTextNode(")" + (pm[3] || "")));
+      } else {
+        wrap.append(document.createTextNode(part));
+      }
+    }
   });
   return linkedAny ? wrap : s;
 }
@@ -26,6 +38,15 @@ function skillFactsList(name, ability, effAb, profile, session, rank, value, mod
   let sourceVal = sourceStr;
   if (srcItems.length && typeof renderSourceLinks === "function" && typeof document !== "undefined") {
     sourceVal = renderSourceLinks(srcItems, { separator: rank === 2 ? " + " : " or ", profile, session });
+  } else if (!rank && extras.ledByForceBonus && characterTraits(profile, session).isSentinel) {
+    sourceVal = (typeof createRuleLink === "function" && typeof document !== "undefined")
+      ? createRuleLink("Led by the Force", { kind: "classFeature", name: "Led by the Force", className: "Sentinel" }, { profile, session })
+      : "Led by the Force";
+  } else if (profile?.isStatblock && profile.statblock?.skills && Number.isFinite(profile.statblock.skills[name])) {
+    const sbName = profile.statblock.name || profile.name || "Statblock";
+    sourceVal = (typeof createRuleLink === "function" && typeof document !== "undefined")
+      ? createRuleLink(sbName, { kind: "statblock", name: sbName, statblockId: profile.statblock.id || "", section: "statblock" }, { profile, session })
+      : sbName;
   }
   let totalFloorVal = "";
   if (extras.totalFloor) {
@@ -65,11 +86,19 @@ function skillFormulaSpec(name, ability, effAb, profile, session, rank, value, e
   const c = conditionState(session, profile);
   const abMod = effectiveModifier(profile, session, effAb, c);
   const manualMod = Number(session?.statModifiers?.["skill:" + name]) || 0;
-  const terms = [{ label: effAb.slice(0, 3).toUpperCase(), value: signed(abMod), signed: true }];
-  if (rank === 2) terms.push({ label: "Expertise (2×" + profile.proficiency + ")", value: signed(2 * profile.proficiency), signed: true });
-  else if (rank === 1) terms.push({ label: "Prof", value: signed(profile.proficiency), signed: true });
-  else if (extras.ledByForceBonus) terms.push({ label: "½ Prof", value: signed(extras.ledByForceBonus), signed: true });
-  if (extras.effectBonus) terms.push({ label: "Effects", value: signed(extras.effectBonus), signed: true });
+  const skTw = typeof resolveImportTweakStatDelta === "function" ? resolveImportTweakStatDelta(profile, session, "skill:" + name) : { bonus: 0, override: null, hasActive: false };
+  const terms = [];
+  if (skTw.override !== null && skTw.override !== undefined) {
+    terms.push({ label: "Imported override", value: signed(skTw.override), signed: true });
+  } else {
+    terms.push({ label: effAb.slice(0, 3).toUpperCase(), value: signed(abMod), signed: true });
+    if (rank === 2) terms.push({ label: "Expertise (2×" + profile.proficiency + ")", value: signed(2 * profile.proficiency), signed: true });
+    else if (rank === 1) terms.push({ label: "Prof", value: signed(profile.proficiency), signed: true });
+    else if (extras.ledByForceBonus) terms.push({ label: "½ Prof", value: signed(extras.ledByForceBonus), signed: true });
+    if (extras.effectBonus) terms.push({ label: "Effects", value: signed(extras.effectBonus), signed: true });
+    if (Number.isFinite(extras?.sbSkillDelta) && extras.sbSkillDelta !== 0) terms.push({ label: "Statblock", value: signed(extras.sbSkillDelta), signed: true });
+    if (skTw.bonus) terms.push({ label: "Imported tweak", value: signed(skTw.bonus), signed: true });
+  }
   if (manualMod) terms.push({ label: "Manual", value: signed(manualMod), signed: true });
   return {
     rule: "1d20 + Ability Mod + Training + Bonuses",
@@ -139,16 +168,23 @@ function renderSkills(profile, session) {
       const rank = training[name] || 0;
       const skEff = typeof resolveSkillEffects === "function" ? resolveSkillEffects(profile, session, name, ability, c) : null;
       const effAb = (skEff && skEff.effectiveAbility !== ability) ? skEff.effectiveAbility : ability;
-      const stealthBonus = name === "Stealth" ? (effMods.stealthBonus || 0) : 0;
       const maneuverSkillBonus = effMods.skillBonuses?.[name] || 0;
-      const effectBonus = stealthBonus + maneuverSkillBonus + (skEff ? skEff.bonus : 0);
+      const effectBonus = maneuverSkillBonus + (skEff ? skEff.bonus : 0);
       const rollFloor = skEff?.rollFloor || 0;
       const rollFloorSource = skEff?.rollFloorSource || "";
       const totalFloor = skEff?.totalFloor || 0;
       const totalFloorSource = skEff?.totalFloorSource || "";
       const ledByForceBonus = (!rank && (characterTraits(profile, session).isSentinel || skEff?.halfProficiency)) ? Math.floor((profile.proficiency || 2) / 2) : 0;
       const manualMod = Number(session?.statModifiers?.["skill:" + name]) || 0;
-      const value = effectiveModifier(profile, session, effAb, c) + rank * profile.proficiency + ledByForceBonus + effectBonus + manualMod;
+      const skTw = typeof resolveImportTweakStatDelta === "function" ? resolveImportTweakStatDelta(profile, session, "skill:" + name) : { bonus: 0, override: null, hasActive: false };
+      let sbSkillDelta = 0;
+      if (profile?.isStatblock && profile.statblock?.skills && Number.isFinite(profile.statblock.skills[name])) {
+        const baseCalc = modifier(profile.scores?.[effAb] ?? 10) + rank * (profile.proficiency || 2);
+        sbSkillDelta = profile.statblock.skills[name] - baseCalc;
+      }
+      const baseSkillVal = effectiveModifier(profile, session, effAb, c) + rank * profile.proficiency + ledByForceBonus + effectBonus + sbSkillDelta;
+      const value = (skTw.override !== null && skTw.override !== undefined) ? (skTw.override + manualMod) : (baseSkillVal + (skTw.bonus || 0) + manualMod);
+      const isSkillAdjusted = Boolean(manualMod || skTw.hasActive);
       const mode = checkMode(profile, session, ability, name, armor);
       const {advantage, disadvantage, automatic, conditional} = mode;
       const row = appendText(grid, "div", "");
@@ -156,7 +192,7 @@ function renderSkills(profile, session) {
       const button = appendText(row, "button", "");
       button.type = "button";
       button.dataset.skill = name;
-      button.className = "skillCell" + (manualMod ? " is-adjusted" : "");
+      button.className = "skillCell" + (isSkillAdjusted ? " is-adjusted" : "");
       button.setAttribute("aria-haspopup", "dialog");
       const label = appendText(button, "span", name);
       if (!group) appendText(label, "small", ability.slice(0, 3).toUpperCase()).className = "skillAbility";
@@ -172,7 +208,7 @@ function renderSkills(profile, session) {
         mark.setAttribute("aria-hidden", "true");
       }
       const roll = appendText(button, "b", automatic ? "Fails" : signed(value));
-      if (manualMod) {
+      if (isSkillAdjusted) {
         const mark = appendText(roll, "span", "*");
         mark.className = "adjustedMark";
         mark.setAttribute("aria-hidden", "true");
@@ -187,20 +223,21 @@ function renderSkills(profile, session) {
         tf.className = "skillFloorPill";
       }
       button.setAttribute("aria-label", name + " " + (automatic ? "automatically fails" : signed(value)) +
-        (rank ? rank === 2 ? " Expertise" : " Proficient" : "") +
+        (rank ? (rank === 2 ? " Expertise" : " Proficient") : (ledByForceBonus > 0 ? " Half proficient" : "")) +
         (rollFloor > 0 ? " minimum d20 " + rollFloor : "") +
         (totalFloor > 0 ? " minimum total " + totalFloor : ""));
+      const getLiveVal = (p, s) => {
+        const mNow = Number(s?.statModifiers?.["skill:" + name]) || 0;
+        const twNow = typeof resolveImportTweakStatDelta === "function" ? resolveImportTweakStatDelta(p, s, "skill:" + name) : { bonus: 0, override: null, hasActive: false };
+        return (twNow.override !== null && twNow.override !== undefined) ? (twNow.override + mNow) : (baseSkillVal + (twNow.bonus || 0) + mNow);
+      };
       const getLiveFacts = () => {
         const p = app.character.profile, s = app.character.session;
-        const mNow = Number(s?.statModifiers?.["skill:" + name]) || 0;
-        const vNow = value - manualMod + mNow;
-        return skillFactsList(name, ability, effAb, p, s, rank, vNow, mode, {ledByForceBonus, effectBonus, rollFloor, rollFloorSource, totalFloor, totalFloorSource});
+        return skillFactsList(name, ability, effAb, p, s, rank, getLiveVal(p, s), mode, {ledByForceBonus, effectBonus, rollFloor, rollFloorSource, totalFloor, totalFloorSource});
       };
       const getLiveFormula = () => {
         const p = app.character.profile, s = app.character.session;
-        const mNow = Number(s?.statModifiers?.["skill:" + name]) || 0;
-        const vNow = value - manualMod + mNow;
-        return skillFormulaSpec(name, ability, effAb, p, s, rank, vNow, {ledByForceBonus, effectBonus});
+        return skillFormulaSpec(name, ability, effAb, p, s, rank, getLiveVal(p, s), {ledByForceBonus, effectBonus, sbSkillDelta});
       };
       button.addEventListener("click", ev => {
         if (typeof openStatModifierModal === "function") {

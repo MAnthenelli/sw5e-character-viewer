@@ -6,16 +6,139 @@ function isDroidOrConstruct(profile) {
   return false;
 }
 
+function dominantHitDieSize(profile, session = null) {
+  if (profile && typeof hitDiceState === "function") {
+    const hd = hitDiceState(profile, session);
+    if (Array.isArray(hd?.pools) && hd.pools.length) {
+      let best = hd.pools[0];
+      for (const p of hd.pools) {
+        if ((p.max || 0) > (best.max || 0) || ((p.max || 0) === (best.max || 0) && (p.die || 0) > (best.die || 0))) {
+          best = p;
+        }
+      }
+      if (best?.die > 0) return best.die;
+    }
+  }
+  return profile?.hitDie || 8;
+}
+
+function isWeaponCompatibleWithPoison(wRule, params = null, item = null) {
+  if (!wRule || wRule.category !== "Weapon") return false;
+  const cls = String(wRule.classification || "");
+  if (/vibroweapon/i.test(cls)) return true;
+  const props = Array.isArray(wRule.properties) ? wRule.properties : [];
+  if (params?.allowSlugCartridge && props.some(p => /slug\s*cartridge/i.test(String(p || "")))) return true;
+  const effs = Array.isArray(wRule.effects) ? wRule.effects : [];
+  const hasProj = kind => effs.some(e => e && e.type === "weaponRule" && e.kind === "projectileTypes" && Array.isArray(e.params?.types) && e.params.types.some(t => String(t).toLowerCase() === kind));
+  if (params?.allowWristLauncher && hasProj("dart")) return true;
+  if (params?.allowArrow !== false && hasProj("arrow")) return true;
+  // Modal weapons with a vibroweapon mode (e.g., Bo-rifle -> Techstaff, Saberstaff -> Tech-staff)
+  if (typeof parseModalModes === "function" && typeof itemRule === "function") {
+    const baseRule = item ? itemRule(item.name, item) : null;
+    const modalModes = parseModalModes([...props, ...((baseRule && Array.isArray(baseRule.properties)) ? baseRule.properties : [])]);
+    for (const modeName of modalModes) {
+      const mRule = itemRule(modeName);
+      if (mRule && /vibroweapon/i.test(String(mRule.classification || ""))) return true;
+    }
+  }
+  return false;
+}
+
+function buildSubstanceEffects(sub, phase) {
+  if (!sub) return [];
+  const isHigh = phase !== "low";
+  const phaseLabel = isHigh ? "substance high" : "substance low";
+  if ((sub.effectKind === "abilityDie" || sub.effectKind === "conTempHp") && sub.ability) {
+    const dieVal = sub.highDie || "1d3";
+    const signedDie = isHigh ? ("+" + dieVal) : ("−" + dieVal);
+    const out = [
+      { type: "saveMod", abilities: [sub.ability], mode: "die", value: isHigh ? dieVal : ("−" + dieVal), condition: phaseLabel },
+      { type: "conditionalCheckMod", ability: sub.ability, mode: "note", condition: signedDie + " to " + sub.ability + " checks" + (sub.includesAttacks ? " and attack rolls" : "") + " (" + phaseLabel + ")" }
+    ];
+    if (sub.includesAttacks) {
+      out.push({
+        type: "contextualNote",
+        surface: "attacks",
+        ability: sub.ability,
+        text: signedDie + " to " + sub.ability + " attack rolls (" + phaseLabel + ")."
+      });
+    }
+    return out;
+  }
+  if (sub.effectKind === "forcePoints" || sub.effectKind === "techPoints") {
+    const dieVal = sub.highDie || "2d3";
+    const poolLabel = sub.effectKind === "forcePoints" ? "Force" : "Tech";
+    const signedDie = isHigh ? ("+" + dieVal) : ("−" + dieVal);
+    return [
+      {
+        type: "contextualNote",
+        surface: "casting",
+        text: signedDie + " current & maximum " + poolLabel + " points (" + phaseLabel + ")."
+      }
+    ];
+  }
+  return [];
+}
+
 function consumableSpec(rule) {
   if (!rule) return null;
   const name = String(rule.name || "").trim();
   const cat = rule.category;
 
-  // Standard and enhanced Medpacs (1 to 6 Hit Dice + Constitution modifier, min 1 HP)
-  const medpacMatch = name.match(/^medpac(?:\s*\((fine|improved|superior|exceptional|champion)\))?$/i);
+  // Resolve full catalog record if caller passed a minimal { name, category } stub without effects[]
+  let resolvedRule = rule;
+  if (!Array.isArray(rule.effects) && name && typeof itemRule === "function") {
+    const catalogRec = itemRule(name);
+    if (catalogRec && Array.isArray(catalogRec.effects)) resolvedRule = catalogRec;
+  }
+  const ruleEffects = Array.isArray(resolvedRule.effects) ? resolvedRule.effects : [];
+
+  // 1. Structured consumableRule primitive (Medical, Poison, Spice, AlcoholicBeverage, Rations)
+  const consRule = ruleEffects.find(e => e && e.type === "consumableRule" && e.kind !== "traumakitEnhancement");
+  if (consRule) {
+    const p = consRule.params || {};
+    if (consRule.kind === "substance") {
+      return {
+        verb: p.verb || "Use",
+        combat: p.combatZone === undefined ? "action" : p.combatZone,
+        selfAllowed: p.selfAllowed !== false,
+        maxUses: p.maxUses || 1,
+        duration: p.highDuration || "1 minute",
+        durationSpec: consRule.durationSpec || { anchor: "timed", value: 1, unit: "minute" },
+        turnTriggers: Array.isArray(consRule.turnTriggers) ? consRule.turnTriggers : [],
+        timedEffect: true,
+        substance: p,
+        note: "High (" + (p.highDuration || "1 minute") + "): " + (p.highSummary || "") + ". End of high: DC " + (p.lowSaveDC || 14) + " " + (p.lowSaveAbility || "Wisdom") + " save or " + (p.lowDuration || "10 minutes") + " Low (" + (p.lowSummary || "") + "). End of low: DC " + (p.addictionSaveDC || 14) + " " + (p.addictionSaveAbility || "Constitution") + " save to resist addiction."
+      };
+    }
+    return {
+      verb: p.verb || "Use",
+      combat: p.combatZone === undefined ? "action" : p.combatZone,
+      selfAllowed: Boolean(p.selfAllowed),
+      maxUses: p.maxUses || 1,
+      ...(p.useLabel ? { useLabel: p.useLabel } : {}),
+      ...(p.healing ? { healing: true } : {}),
+      ...(p.hitDieHealing ? { hitDieHealing: true, hitDice: p.hitDice || 1 } : {}),
+      ...(p.creatureRestriction ? { creatureRestriction: p.creatureRestriction } : {}),
+      ...(p.curesPoison ? { curesPoison: true } : {}),
+      ...(p.antitoxModes ? { antitoxModes: true } : {}),
+      ...(p.stabilizes ? { stabilizes: true } : {}),
+      ...(p.traumakit ? { traumakit: true } : {}),
+      ...(p.weaponTarget ? { weaponTarget: true } : {}),
+      ...(p.poisonEligible ? { poisonEligible: true, poison: p } : {}),
+      ...(p.duration ? { duration: p.duration } : {}),
+      durationSpec: consRule.durationSpec || null,
+      ...(p.advantageDurationSpec ? { advantageDurationSpec: p.advantageDurationSpec } : {}),
+      turnTriggers: Array.isArray(consRule.turnTriggers) ? consRule.turnTriggers : [],
+      note: p.note || ""
+    };
+  }
+
+  // Enhanced Medpacs (Phase 4 enhanced items: 2 to 6 Hit Dice + Constitution modifier, min 1 HP)
+  const medpacMatch = name.match(/^medpac\s*\((fine|improved|superior|exceptional|champion)\)$/i);
   if (medpacMatch) {
     const tierDice = { fine: 2, improved: 3, superior: 4, exceptional: 5, champion: 6 };
-    const hitDice = medpacMatch[1] ? (tierDice[medpacMatch[1].toLowerCase()] || 1) : 1;
+    const hitDice = tierDice[medpacMatch[1].toLowerCase()] || 1;
     return {
       verb: "Use",
       combat: "action",
@@ -25,118 +148,108 @@ function consumableSpec(rule) {
       creatureRestriction: "living",
       selfAllowed: true,
       maxUses: 1,
+      durationSpec: { anchor: "instant" },
       note: "As an action, restore hit points to a beast or humanoid within 5 feet: roll " +
-        (hitDice === 1 ? "1 Hit Die" : hitDice + " Hit Dice") +
-        " + Constitution modifier (minimum 1 HP)."
+        hitDice + " Hit Dice + Constitution modifier (minimum 1 HP)."
     };
   }
 
-  if (cat === "Medical") {
-    if (/prosthesis/i.test(name)) return null;
-    if (/^traumakit$/i.test(name)) {
-      return {
-        verb: "Use",
-        combat: "action",
-        selfAllowed: false,
-        maxUses: 5,
-        useLabel: "uses",
-        note: "Expend 1 use (5 per kit) as an action to stabilize a creature at 0 HP without a Wisdom (Medicine) check."
-      };
-    }
-    if (/^antitoxkit$/i.test(name)) {
-      return {
-        verb: "Use",
-        combat: "action",
-        selfAllowed: true,
-        curesPoison: true,
-        antitoxModes: true,
-        creatureRestriction: "living",
-        maxUses: 5,
-        useLabel: "charges",
-        duration: "1 hour",
-        note: "Expend 1 charge (5 per kit) as an action to cure one poison affecting a target or grant advantage on saving throws against poison for 1 hour. No benefit to droids or constructs."
-      };
-    }
-    if (/^poison$/i.test(name)) {
-      return {
-        verb: "Apply",
-        combat: "action",
-        selfAllowed: false,
-        weaponTarget: true,
-        maxUses: 1,
-        duration: "1 minute",
-        note: "As an action, coat one vibroweapon, slug cartridge, or wrist launcher dart for 1 minute (DC 14 Constitution save or 2d4 poison damage, half on success)."
-      };
-    }
-    if (/^repair kit$/i.test(name)) {
-      return {
-        verb: "Use",
-        combat: "action",
-        healing: true,
-        hitDieHealing: true,
-        hitDice: 1,
-        creatureRestriction: "droid",
-        selfAllowed: true,
-        maxUses: 3,
-        useLabel: "uses",
-        note: "Expend 1 use (3 per kit) as an action to restore hit points to a droid or construct within 5 feet: roll 1 Hit Die + Constitution modifier (minimum 1 HP)."
-      };
-    }
-    if (/^emergency battery$/i.test(name)) {
-      return {
-        verb: "Use",
-        combat: "action",
-        selfAllowed: false,
-        creatureRestriction: "droid",
-        maxUses: 10,
-        useLabel: "uses",
-        note: "Expend 1 use (10 per battery) as an action to stabilize a droid at 0 HP without an Intelligence (Technology) check."
-      };
-    }
-    return { verb: "Use", combat: "action", selfAllowed: true, maxUses: 1, note: "" };
-  }
-  if (cat === "Explosive") {
-    const isThrow = /^grenade|^thermal detonator/i.test(name);
+  // 2. Structured weaponRule consumables (Explosives, Weapon Enhancements, Specialized Ammo, Area Ammo)
+  const explosiveRule = ruleEffects.find(e => e && e.type === "weaponRule" && e.kind === "explosive");
+  if (explosiveRule) {
+    const ep = explosiveRule.params || {};
     return {
-      verb: isThrow ? "Throw" : "Set",
-      combat: "action",
+      verb: ep.verb || "Use",
+      combat: ep.combatZone === undefined ? "action" : ep.combatZone,
       selfAllowed: false,
       maxUses: 1,
-      note: isThrow
-        ? "Resolve throw range, saving throw DC, and area effect at the table."
-        : "Place or arm the device and resolve trigger and DC at the table."
+      explosive: ep,
+      durationSpec: explosiveRule.durationSpec || null,
+      turnTriggers: Array.isArray(explosiveRule.turnTriggers) ? explosiveRule.turnTriggers : [],
+      note: [
+        ep.area || "",
+        ep.saveDC && ep.saveAbility ? ("DC " + ep.saveDC + " " + ep.saveAbility + " save") : "",
+        ep.damage ? (ep.damage + (ep.halfOnSuccess ? " (half on pass)" : "")) : "",
+        ep.onFailNote || ""
+      ].filter(Boolean).join(" · ")
     };
   }
-  if (cat === "Spice") {
+  if (cat === "Explosive") {
     return {
       verb: "Use",
       combat: "action",
-      selfAllowed: true,
+      selfAllowed: false,
       maxUses: 1,
-      duration: "1 hour",
-      timedEffect: true,
-      note: "Track active spice duration and withdrawal saving throw at the table."
+      note: "Resolve range, saving throw DC, and area effect at the table."
     };
   }
-  if (cat === "Ammunition" && /^projector canister\b/i.test(name)) {
+  const wepEnh = ruleEffects.find(e => e && e.type === "weaponRule" && e.kind === "weaponEnhancement");
+  if (wepEnh) {
+    const p = wepEnh.params || {};
+    const gp = p.grantProperty;
+    const targetTxt = (p.targetClassifications || []).includes("Lightweapon")
+      ? "one lightweapon"
+      : "one vibroweapon or pair of handwraps";
+    const propTxt = gp?.name
+      ? (" and gains " + gp.name + " " + (gp.baseNumber || 13) + " (or +" + (gp.increment || 1) + ", max " + (gp.maxNumber || 18) + ")")
+      : "";
+    return {
+      verb: "Apply",
+      combat: "action",
+      selfAllowed: false,
+      weaponTarget: true,
+      targetClassifications: p.targetClassifications || [],
+      enhancement: p,
+      maxUses: 1,
+      duration: "1 minute",
+      durationSpec: wepEnh.durationSpec || { anchor: "timed", value: 1, unit: "minute" },
+      timedEffect: true,
+      note: "As an action, apply to " + targetTxt + " within 5 feet: +" + (p.damageBonus || 1) + " damage" + propTxt + " for 1 minute."
+    };
+  }
+  const specAmmo = ruleEffects.find(e => e && e.type === "weaponRule" && e.kind === "specializedAmmo");
+  if (specAmmo) {
+    const p = specAmmo.params || {};
+    const ammoNote = p.projectileType
+      ? (p.note || ("Load into a compatible " + p.projectileType + " weapon or launcher" +
+          (p.overrideDice && p.overrideDie ? (" (" + p.overrideDice + "d" + p.overrideDie + " " + (p.overrideDamageType || "kinetic") + " on hit)") : "") + "."))
+      : p.ammoFamily === "powerCell"
+        ? ("Load into a compatible power-cell blaster" + (p.overrideDamageType ? " (deals " + p.overrideDamageType + " damage)" : "") + ".")
+        : "Load into a compatible kinetic slug-cartridge blaster.";
+    return {
+      verb: "Load",
+      combat: null,
+      selfAllowed: false,
+      weaponTarget: true,
+      specializedAmmo: p,
+      durationSpec: specAmmo.durationSpec || null,
+      maxUses: 1,
+      note: ammoNote
+    };
+  }
+  const areaAmmo = ruleEffects.find(e => e && e.type === "weaponRule" && e.kind === "areaAmmo");
+  if (areaAmmo) {
+    const p = areaAmmo.params || {};
     return {
       verb: "Fire",
       combat: "action",
       selfAllowed: false,
-      maxUses: 3,
-      useLabel: "line uses",
-      note: "Wrist launcher projector canister (3 line attacks or 1 cone attack per canister)."
+      maxUses: p.maxUses || 3,
+      useLabel: p.useLabel || "line uses",
+      fireModes: Array.isArray(p.fireModes) ? p.fireModes : [],
+      areaAmmo: p,
+      durationSpec: areaAmmo.durationSpec || null,
+      note: (p.launcher || "Launcher") + " ammunition: DC " + (p.saveDC || 14) + " " + (p.saveAbility || "Dexterity") + " save (" + (p.damage || "") + ", half on pass)."
     };
   }
-  if (cat === "AlcoholicBeverage") {
+  if (cat === "Utility" && /^fire extinguisher$/i.test(name)) {
     return {
-      verb: "Drink",
-      combat: null,
-      selfAllowed: true,
-      maxUses: 1,
-      duration: "1 hour",
-      timedEffect: true,
-      note: "Track beverage effects at the table."
+      verb: "Use",
+      combat: "action",
+      selfAllowed: false,
+      maxUses: 5,
+      useLabel: "uses",
+      note: "Expend 1 use (5 per extinguisher) as an action to create a 15-foot cone of misty air for 6 seconds, extinguishing unenhanced fires; creatures in the cone must make a DC 14 Constitution saving throw or be blinded until the start of their next turn (immune on success)."
     };
   }
   return null;
@@ -157,52 +270,143 @@ function useConsumableItem(itemId, options = {}) {
   if (!spec) return;
   const target = options.target || (spec.selfAllowed ? "self" : "other");
   const targetLabel = options.targetLabel || (target === "self" ? profile.name : "Another creature");
+  const targetItemId = options.targetItemId || "";
+  const useCost = Math.max(1, Math.floor(Number(options.useCost) || 1));
+  const fireModeLabel = String(options.fireModeLabel || "").trim();
   const healing = Math.max(0, Math.floor(Number(options.healing) || 0));
   const mode = options.mode || (spec.antitoxModes ? "cure" : "");
   const note = (options.note || "").trim();
+  const shouldConsume = options.consumeInventory !== undefined
+    ? Boolean(options.consumeInventory)
+    : (typeof isEquipmentConsumptionTracked === "function" ? isEquipmentConsumptionTracked(session) : true);
   const label = spec.verb + " " + item.name;
 
   update(label, (next, prof) => {
     const found = next.equipped.find(entry => entry.id === itemId);
     if (!found) return;
-    if (spec.maxUses > 1) {
-      const curUses = Number.isInteger(found.uses) && found.uses > 0 ? found.uses : spec.maxUses;
-      if (curUses > 1) {
-        found.uses = curUses - 1;
+    if (shouldConsume) {
+      if (spec.maxUses > 1) {
+        const curUses = Number.isInteger(found.uses) && found.uses > 0 ? found.uses : spec.maxUses;
+        if (curUses > useCost) {
+          found.uses = curUses - useCost;
+        } else if (found.quantity > 1) {
+          found.quantity--;
+          found.uses = spec.maxUses;
+        } else {
+          next.equipped = next.equipped.filter(entry => entry.id !== itemId);
+        }
       } else if (found.quantity > 1) {
         found.quantity--;
-        found.uses = spec.maxUses;
       } else {
         next.equipped = next.equipped.filter(entry => entry.id !== itemId);
       }
-    } else if (found.quantity > 1) {
-      found.quantity--;
-    } else {
-      next.equipped = next.equipped.filter(entry => entry.id !== itemId);
     }
 
-    if (target === "self") {
-      if (spec.healing && healing > 0) {
+    if (spec.enhancement && targetItemId) {
+      const targetWep = next.equipped.find(entry => entry.id === targetItemId);
+      if (targetWep) {
+        next.consumableEffects = (next.consumableEffects || []).filter(ce => !(ce.targetItemId === targetWep.id && normalizeName(ce.name) === normalizeName(item.name)));
+        const gp = spec.enhancement.grantProperty;
+        const enhSummary = [
+          spec.enhancement.damageBonus ? ("+" + spec.enhancement.damageBonus + " damage") : "",
+          gp?.name ? (gp.name + " " + (gp.baseNumber || 13) + " (or +" + (gp.increment || 1) + ", max " + (gp.maxNumber || 18) + ")") : ""
+        ].filter(Boolean).join(" · ");
+        next.consumableEffects.push({
+          id: newID(),
+          name: item.name,
+          duration: spec.duration || "1 minute",
+          durationSpec: spec.durationSpec || { anchor: "timed", value: 1, unit: "minute" },
+          source: { kind: "equipment", name: item.name },
+          targetItemId: targetWep.id,
+          targetWeaponName: targetWep.name,
+          enhancement: { ...spec.enhancement },
+          note: note || (targetWep.name + ": " + enhSummary),
+          rules: rule?.description || ""
+        });
+      }
+    } else if (spec.poisonEligible && targetItemId) {
+      const targetWep = next.equipped.find(entry => entry.id === targetItemId);
+      if (targetWep) {
+        next.consumableEffects = (next.consumableEffects || []).filter(ce => !(ce.targetItemId === targetWep.id && normalizeName(ce.name) === normalizeName(item.name)));
+        const pp = spec.poison || {};
+        const targetWepRule = typeof activeWeaponRule === "function" ? activeWeaponRule(targetWep).rule : itemRule(targetWep.name, targetWep);
+        const comp = typeof weaponPoisonCompartmentSpec === "function" ? weaponPoisonCompartmentSpec(targetWepRule) : null;
+        const effDur = comp?.duration || spec.duration || "1 minute";
+        const effDurSpec = comp?.durationSpec || spec.durationSpec || { anchor: "timed", value: 1, unit: "minute" };
+        const shotsMax = Number(comp?.shots) || 0;
+        next.consumableEffects.push({
+          id: newID(),
+          name: item.name,
+          duration: effDur,
+          durationSpec: effDurSpec,
+          source: { kind: "equipment", name: item.name },
+          targetItemId: targetWep.id,
+          targetWeaponName: targetWep.name,
+          poison: {
+            saveDC: Number(pp.saveDC) || 14,
+            saveAbility: pp.saveAbility || "Constitution",
+            damage: pp.damage || "2d4 poison",
+            halfOnSuccess: pp.halfOnSuccess !== false,
+            ...(shotsMax > 0 ? { shotsMax, shotsRemaining: shotsMax } : {})
+          },
+          note: note || (targetWep.name + ": DC " + (pp.saveDC || 14) + " " + (pp.saveAbility || "Constitution") + " save or " + (pp.damage || "2d4 poison") + " (half on success)." + (shotsMax > 0 ? (" " + shotsMax + " shots (" + effDur + ").") : (" Retains potency for " + effDur + "."))),
+          rules: rule?.description || ""
+        });
+      }
+    } else if (spec.specializedAmmo && targetItemId) {
+      const targetWep = next.equipped.find(entry => entry.id === targetItemId);
+      if (targetWep) {
+        targetWep.loadedAmmo = item.name;
+        if ((spec.specializedAmmo.ammoFamily === "powerCell" || spec.specializedAmmo.projectileType) && typeof activeWeaponRule === "function" && typeof weaponPropertyProfile === "function" && typeof setWeaponLoadedShots === "function") {
+          const aw = activeWeaponRule(targetWep);
+          const wp = aw.rule ? weaponPropertyProfile(aw.rule.properties) : null;
+          if (wp?.reload > 0) setWeaponLoadedShots(targetWep, aw.modalModeName, wp.reload);
+        }
+      }
+    } else if (target === "self") {
+      if ((spec.healing || (spec.traumakit && mode === "tend")) && healing > 0) {
         recoverHP(next, healing, hitPointMaximum(prof, next));
       }
       if (spec.curesPoison && (!spec.antitoxModes || mode === "cure")) {
         next.effects = next.effects.filter(e => e.name !== "Poisoned");
       }
-      if (spec.timedEffect || (spec.curesPoison && (!spec.antitoxModes || mode === "advantage"))) {
+      if (spec.substance) {
+        const sub = spec.substance;
         next.consumableEffects = next.consumableEffects || [];
         next.consumableEffects.push({
           id: newID(),
           name: item.name,
+          duration: sub.highDuration || "1 minute",
+          durationSpec: spec.durationSpec || { anchor: "timed", value: 1, unit: "minute" },
+          turnTriggers: Array.isArray(spec.turnTriggers) ? spec.turnTriggers : [],
+          source: { kind: "equipment", name: item.name },
+          substance: { ...sub, phase: "high" },
+          effects: buildSubstanceEffects(sub, "high"),
+          note: note || ("High: " + sub.highSummary + ". At end of high: DC " + sub.lowSaveDC + " " + sub.lowSaveAbility + " save or " + sub.lowDuration + " Low."),
+          rules: rule?.description || ""
+        });
+      } else if (spec.timedEffect || (spec.curesPoison && (!spec.antitoxModes || mode === "advantage"))) {
+        next.consumableEffects = next.consumableEffects || [];
+        const isAntitoxAdv = Boolean(spec.antitoxModes && mode === "advantage");
+        next.consumableEffects.push({
+          id: newID(),
+          name: item.name,
           duration: spec.duration || "Active",
+          durationSpec: (isAntitoxAdv && spec.advantageDurationSpec) || spec.durationSpec || null,
+          source: { kind: "equipment", name: item.name },
+          ...(isAntitoxAdv ? { effects: [{ type: "saveMod", abilities: ["all"], mode: "advantage", condition: "against poison" }] } : {}),
           note: note || (spec.antitoxModes ? "Advantage on saving throws against poison (1 hour)" : (spec.note || (rule?.description || "").split("\n")[0])),
           rules: rule?.description || ""
         });
       }
     }
     const parts = [item.name + " (" + spec.verb.toLowerCase() + ")"];
-    if (target === "self" && spec.healing && healing > 0) parts.push("+" + healing + " HP");
+    if (fireModeLabel) parts.push(fireModeLabel);
+    if (target === "self" && (spec.healing || (spec.traumakit && mode === "tend")) && healing > 0) parts.push("+" + healing + " HP");
     else if (target !== "self") parts.push("Target: " + targetLabel + (healing > 0 ? " (+" + healing + " HP)" : ""));
     if (spec.antitoxModes) parts.push(mode === "advantage" ? "Advantage on poison saves (1 hour)" : "Cured Poisoned");
+    if (spec.traumakit && mode === "tend") parts.push("Tended wounds (Healer)");
+    if (spec.substance && target === "self") parts.push("High (" + (spec.substance.highDuration || "1 minute") + ")");
     if (note) parts.push(note);
     next.lastRoll = parts.join(" · ");
   });
@@ -218,9 +422,12 @@ function openConsumableDialog(itemId, trigger) {
   const droidSelf = isDroidOrConstruct(profile);
   const scores = effectiveScores(profile, session);
   const conMod = modifier(scores.Constitution || 10);
-  const hitDieSides = profile.hitDie || 8;
+  const hitDieSides = dominantHitDieSize(profile, session);
   const hitDiceCount = spec.hitDice || 1;
   const usesInfo = consumableUsesRemaining(item, spec);
+  const consRules = typeof resolveConsumableRules === "function" ? resolveConsumableRules(profile, session) : null;
+  const traumakitEnhList = (spec.traumakit && consRules?.traumakitEnhancements?.length) ? consRules.traumakitEnhancements : [];
+  const traumakitEnh = traumakitEnhList.find(e => e.params?.tendDice) || traumakitEnhList[0] || null;
 
   const { dialog, form, body, field, note, confirm } = createModalFrame(item.name, trigger);
   confirm.textContent = spec.verb + " " + item.name;
@@ -231,25 +438,168 @@ function openConsumableDialog(itemId, trigger) {
     usesMeta.className = "muted";
   }
 
+  // Substance High / Low / Addiction structured readout
+  if (spec.substance) {
+    const sub = spec.substance;
+    const highMeta = appendText(body, "p", "High (" + sub.highDuration + "): " + sub.highSummary + ".");
+    highMeta.className = "muted";
+    const lowMeta = appendText(body, "p", "End of high: DC " + sub.lowSaveDC + " " + sub.lowSaveAbility + " save or Low (" + sub.lowDuration + "): " + sub.lowSummary + ".");
+    lowMeta.className = "muted";
+    const addMeta = appendText(body, "p", "End of low: DC " + sub.addictionSaveDC + " " + sub.addictionSaveAbility + " save to resist addiction.");
+    addMeta.className = "muted";
+  }
+
+  // Traumakit enhancement readouts (Healer feat, Swift Surgery, etc.)
+  for (const enh of traumakitEnhList) {
+    const tp = enh.params || {};
+    const srcN = enh.source?.name || "Traumakit";
+    const msg = tp.stabilizeRestoresAbility
+      ? (srcN + ": Stabilizing a dying creature also restores " + Math.max(0, modifier(scores[tp.stabilizeRestoresAbility] || 10)) + " HP (" + tp.stabilizeRestoresAbility + " modifier).")
+      : (srcN + ": Stabilizing restores " + (tp.stabilizeRestoresHp || 1) + " HP · Tend wounds restores " + (tp.tendDice || "1d6") + " + " + (tp.tendFlat || 4) + " + target's max Hit Dice HP (1/short or long rest per target).");
+    const hNote = appendText(body, "p", msg);
+    hNote.className = "muted";
+  }
+
   // Live Explosives Mastery / Poisoner Mastery / Area Mastery combat modifiers
   if (typeof resolveCombatEffects === "function") {
     const cEff = resolveCombatEffects(profile, session);
     const prof = profile.proficiency || 2;
     const itemDcInt = 8 + prof + modifier(scores.Intelligence || 10);
-    const isExplosive = rule?.category === "Explosive";
-    const isPoison = Boolean(/^poison\b/i.test(item.name || "") || (spec?.weaponTarget && /poison/i.test(spec.note || "")));
-    if (isExplosive && cEff?.attackDamageMods?.some(am => String(am.scope || "").toLowerCase() === "explosive" && am.tradeoff)) {
-      const mNote = appendText(body, "p", "Explosives Mastery: Save DC " + itemDcInt + " (if higher than item DC) · Advantage on saves vs own explosives · −" + prof + " DC for +" + prof + " damage.");
+    const isExplosive = Boolean(spec?.explosive ? spec.explosive.explosiveEligible : rule?.category === "Explosive");
+    const expDealsDamage = Boolean(spec?.explosive ? spec.explosive.damage : true);
+    const isExplosiveAmmo = Boolean(spec?.specializedAmmo?.explosiveEligible);
+    const isCanister = Boolean(spec?.areaAmmo?.areaScope === "canister");
+    const isPoison = Boolean(spec?.poisonEligible);
+    const isGunningAmmo = Boolean(spec?.specializedAmmo?.gunningEligible);
+    const rEff = typeof resolveResourceEffects === "function" ? resolveResourceEffects(profile, session) : null;
+    const expBonusUpg = (rEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "throw grenades and set mines" && u.newZone === "bonus");
+    const grenadeBonusUpg = (rEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "throw grenades" && u.newZone === "bonus");
+    const isGrenade = Boolean(spec?.explosive && (spec.explosive.explosiveKind === "grenade" || spec.explosive.explosiveKind === "thermalDetonator"));
+    const expReactUpg = (rEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "throw grenades and set mines" && u.newZone === "reaction");
+    const hasExpReact = Boolean(expReactUpg && typeof hasBonusAction === "function" && hasBonusAction(profile, session, "throw grenades and set mines", expReactUpg.source?.name || ""));
+    const hasExpBonus = Boolean(expBonusUpg || (isGrenade && grenadeBonusUpg));
+    const hasExpMax1 = Boolean(cEff?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "explosive" && Array.isArray(cm.maxDamageOnSaveRoll)));
+    const hasExpMastery = Boolean(cEff?.attackDamageMods?.some(am => String(am.scope || "").toLowerCase() === "explosive" && am.tradeoff));
+    if (spec.explosive) {
+      const ep = spec.explosive;
+      let throwAb = "Strength";
+      let throwMod = modifier(scores.Strength || 10);
+      if (ep.usesStrengthThrowRange && isGrenade) {
+        for (const wr of (cEff?.weaponRules || [])) {
+          if (wr.kind !== "grenadeThrowAbility" || !Array.isArray(wr.params?.abilities)) continue;
+          for (const ab of wr.params.abilities) {
+            const m = modifier(scores[ab] || 10);
+            if (m > throwMod) { throwMod = m; throwAb = ab; }
+          }
+        }
+      }
+      const throwFt = ep.usesStrengthThrowRange ? Math.max(5, 30 + throwMod * 5) : 0;
+      const baseExpDc = ep.saveDC || 14;
+      let effExpDc = (isExplosive && hasExpMastery) ? Math.max(baseExpDc, itemDcInt) : baseExpDc;
+      let expDcSource = (isExplosive && hasExpMastery && itemDcInt > baseExpDc) ? "Explosives Mastery" : "";
+      const castEffExp = typeof resolveCastingEffects === "function" ? resolveCastingEffects(profile, session) : null;
+      const castStatsExp = typeof castingStats === "function" ? castingStats(profile, session) : null;
+      for (const im of (castEffExp?.itemDCMods || [])) {
+        const sc = String(im.scope || "").toLowerCase();
+        if (sc && sc !== "explosive") continue;
+        if (im.dcFormula === "forceDC" && Number.isFinite(castStatsExp?.forceDC) && castStatsExp.forceDC > effExpDc) {
+          effExpDc = castStatsExp.forceDC;
+          expDcSource = im.label || im.sourceName || "Universal Force DC";
+        }
+      }
+      const deliveryLine = [
+        throwFt ? ("Throw range: " + throwFt + " ft (30 + 5 × " + throwAb + " mod)") : (ep.armingNote || ""),
+        ep.area || "",
+        ep.triggerNote || ""
+      ].filter(Boolean).join(" · ");
+      if (deliveryLine) {
+        const dMeta = appendText(body, "p", deliveryLine);
+        dMeta.className = "muted";
+      }
+      const effectLine = [
+        ep.saveAbility ? ("DC " + effExpDc + " " + ep.saveAbility + " save" + (expDcSource ? (" (" + expDcSource + ")") : "")) : "",
+        ep.damage ? (ep.damage + (ep.halfOnSuccess ? " (half on pass)" : "")) : "",
+        ep.onFailNote || "",
+        ep.areaHazard || "",
+        ep.specialNote || "",
+        ep.zeroHpEffect ? ("0 HP: " + ep.zeroHpEffect) : ""
+      ].filter(Boolean).join(" · ");
+      if (effectLine) {
+        const eMeta = appendText(body, "p", effectLine);
+        eMeta.className = "muted";
+      }
+    }
+    if (isExplosive && (hasExpBonus || hasExpReact || (hasExpMax1 && expDealsDamage))) {
+      const esSource = expReactUpg?.source?.name || expBonusUpg?.source?.name || (isGrenade ? grenadeBonusUpg?.source?.name : "") || "Explosives Style";
+      const esParts = [
+        hasExpReact ? "Reaction on your turn (upgraded from bonus action)" : (expBonusUpg ? "Bonus action (or reaction on your turn if already a bonus action)" : (isGrenade && grenadeBonusUpg ? "Throw grenades as a bonus action" : "")),
+        (hasExpMax1 && expDealsDamage) ? "Natural 1 save = max damage" : ""
+      ].filter(Boolean).join(" · ");
+      if (esParts) {
+        const esNote = appendText(body, "p", esSource + ": " + esParts + ".");
+        esNote.className = "muted";
+      }
+    } else if (isExplosiveAmmo && hasExpMax1) {
+      const esAmmoNote = appendText(body, "p", "Explosives Style: Natural 1 save = max damage" + (spec?.specializedAmmo?.projectileType === "rocket" ? " (Wretched Hives rocket extension)." : "."));
+      esAmmoNote.className = "muted";
+    }
+    if ((isExplosive || isExplosiveAmmo) && hasExpMastery) {
+      const baseExpDc = spec?.explosive?.saveDC || spec?.specializedAmmo?.saveDC || 14;
+      const mParts = [
+        "Save DC " + Math.max(baseExpDc, itemDcInt) + " (if higher than item DC)",
+        "Advantage on saves vs own explosives",
+        (isExplosiveAmmo || expDealsDamage) ? ("−" + prof + " DC for +" + prof + " damage") : ""
+      ].filter(Boolean).join(" · ");
+      const mNote = appendText(body, "p", "Explosives Mastery: " + mParts + ".");
       mNote.className = "muted";
     }
-    const hasPoisonStyle = (session.fightingStyles || []).some(s => normalizeName(s) === "poisoner style");
+    if (spec?.explosive?.explosiveKind === "grenade") {
+      const seenGrenadeLaunchers = new Set();
+      for (const wr of (cEff?.weaponRules || [])) {
+        if (wr.kind !== "grenadeRange" || !wr.params) continue;
+        const src = wr.sourceName || wr.source?.name || "Launcher";
+        const key = normalizeName(src);
+        if (seenGrenadeLaunchers.has(key)) continue;
+        seenGrenadeLaunchers.add(key);
+        const gp = wr.params;
+        const rangeTxt = gp.short && gp.long ? (gp.short + "/" + gp.long + " ft") : "";
+        const extras = [
+          gp.minRange ? ("minimum range " + gp.minRange + " ft") : "",
+          gp.longRangeSaveAdv ? "targets have advantage on saves at long range" : ""
+        ].filter(Boolean);
+        const gNote = appendText(body, "p", src + " (grenade range): " + rangeTxt + (extras.length ? " (" + extras.join("; ") + ")" : "") + ".");
+        gNote.className = "muted";
+      }
+    }
+    if (isCanister && cEff?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "canister" && Array.isArray(cm.maxDamageOnSaveRoll))) {
+      const asNote = appendText(body, "p", "Area Style: Natural 1 save = max damage · Bonus action to force a repeat save on success.");
+      asNote.className = "muted";
+    }
+    if (isCanister && cEff?.attackDamageMods?.some(am => String(am.scope || "").toLowerCase() === "canister" && am.tradeoff)) {
+      const baseDc = spec?.areaAmmo?.saveDC || 14;
+      const amNote = appendText(body, "p", "Area Mastery: Save DC " + Math.max(baseDc, itemDcInt) + " (if higher) · Cover −1 step (ignore 1/4) · −" + prof + " DC for +" + prof + " damage.");
+      amNote.className = "muted";
+    }
+    if (isGunningAmmo && cEff?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "burstrapid" && Array.isArray(cm.maxDamageOnSaveRoll))) {
+      const gsNote = appendText(body, "p", "Gunning Style: Natural 1 save = max damage (Wretched Hives specialized ammunition extension).");
+      gsNote.className = "muted";
+    }
+    if (isGunningAmmo && cEff?.attackDamageMods?.some(am => String(am.scope || "").toLowerCase() === "burstrapid" && am.tradeoff)) {
+      const gmNote = appendText(body, "p", "Gunning Mastery: Extends to specialized power cells and slug cartridges (Wretched Hives).");
+      gmNote.className = "muted";
+    }
+    const poisonBonusUpg = (rEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "apply poison" && u.newZone === "bonus");
+    const poisonReactUpg = (rEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "apply poison" && u.newZone === "reaction");
+    const hasPoisonReact = Boolean(poisonReactUpg && typeof hasBonusAction === "function" && hasBonusAction(profile, session, "apply poison", poisonReactUpg.source?.name || ""));
+    const hasPoisonBonus = Boolean(poisonBonusUpg);
     const hasPoisonMax1 = Boolean(cEff?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "poison" && Array.isArray(cm.maxDamageOnSaveRoll)));
-    if (isPoison && (hasPoisonStyle || hasPoisonMax1)) {
+    if (isPoison && (hasPoisonBonus || hasPoisonReact || hasPoisonMax1)) {
+      const psSource = poisonReactUpg?.source?.name || poisonBonusUpg?.source?.name || "Poisoner Style";
       const psParts = [
-        hasPoisonStyle ? "Bonus action to apply (or reaction on your turn if already a bonus action)" : "",
+        hasPoisonReact ? "Reaction on your turn to apply (upgraded from bonus action)" : (hasPoisonBonus ? "Bonus action to apply (or reaction on your turn if already a bonus action)" : ""),
         hasPoisonMax1 ? "Natural 1 save = max damage" : ""
       ].filter(Boolean).join(" · ");
-      const psNote = appendText(body, "p", "Poisoner Style: " + psParts + ".");
+      const psNote = appendText(body, "p", psSource + ": " + psParts + ".");
       psNote.className = "muted";
     }
     if (isPoison && cEff?.attackDamageMods?.some(am => String(am.scope || "").toLowerCase() === "poison" && am.tradeoff)) {
@@ -258,25 +608,107 @@ function openConsumableDialog(itemId, trigger) {
     }
   }
 
-  // Direct target selection chips (no clunky <select>)
-  const targetOptions = [];
-  if (spec.selfAllowed) targetOptions.push({ value: "self", label: profile.name + " (self)" });
-  if (spec.weaponTarget) {
-    for (const eq of session.equipped) {
-      if (itemRule(eq.name, eq)?.category === "Weapon") {
-        targetOptions.push({ value: "weapon:" + eq.name, label: eq.name });
+  // Area ammunition combat readout + launcher proficiency check
+  if (spec.areaAmmo) {
+    const aa = spec.areaAmmo;
+    const aaReadout = [
+      aa.saveDC && aa.saveAbility ? ("DC " + aa.saveDC + " " + aa.saveAbility + " save") : "",
+      aa.damage ? (aa.damage + (aa.halfOnSuccess ? " (half on pass)" : "")) : "",
+      aa.onFailNote || "",
+      aa.specialNote || "",
+      aa.zeroHpEffect ? ("0 HP: " + aa.zeroHpEffect) : ""
+    ].filter(Boolean).join(" · ");
+    if (aaReadout) {
+      const aaMeta = appendText(body, "p", aaReadout);
+      aaMeta.className = "muted";
+    }
+    if (aa.proficiencyWeapon && typeof isWeaponProficient === "function") {
+      const launcherRule = itemRule(aa.proficiencyWeapon);
+      if (launcherRule && !isWeaponProficient(profile, session, launcherRule)) {
+        const profWarn = appendText(body, "p", "Not proficient with " + aa.proficiencyWeapon + ": disadvantage on damage rolls.");
+        profWarn.className = "importWarning";
       }
     }
   }
+
+  // Firing mode chips for multi-mode area ammunition (e.g., 1-use Line vs 3-use Cone / Long line)
+  let selectedFireMode = Array.isArray(spec.fireModes) && spec.fireModes.length ? spec.fireModes[0] : null;
+  if (Array.isArray(spec.fireModes) && spec.fireModes.length) {
+    const fmSec = appendText(body, "div", "");
+    appendText(fmSec, "strong", "Fire mode");
+    const fmChips = appendText(fmSec, "div", "");
+    fmChips.className = "directChips";
+    const curAvail = usesInfo ? usesInfo.current : spec.maxUses;
+    for (const fm of spec.fireModes) {
+      const btn = appendText(fmChips, "button", fm.label);
+      btn.type = "button";
+      const tooExpensive = fm.cost > curAvail;
+      btn.disabled = tooExpensive;
+      if (tooExpensive) {
+        btn.title = "Requires a full " + (usesInfo?.max || spec.maxUses) + "/" + (usesInfo?.max || spec.maxUses) + " unit";
+      }
+      btn.setAttribute("aria-pressed", String(selectedFireMode === fm));
+      btn.addEventListener("click", () => {
+        if (btn.disabled) return;
+        selectedFireMode = fm;
+        for (const b of fmChips.querySelectorAll("button")) {
+          b.setAttribute("aria-pressed", String(b === btn));
+        }
+      });
+    }
+  }
+
+  // Direct target selection chips (no clunky <select>)
+  const targetOptions = [];
+  const allowSelf = Boolean(spec.selfAllowed || traumakitEnh);
+  if (allowSelf) targetOptions.push({ value: "self", label: profile.name + " (self)" });
+  if (spec.weaponTarget) {
+    for (const eq of session.equipped) {
+      if (eq.stored) continue;
+      const wRule = typeof activeWeaponRule === "function" ? activeWeaponRule(eq).rule : itemRule(eq.name, eq);
+      if (spec.enhancement) {
+        if (typeof isWeaponCompatibleWithEnhancement === "function" ? isWeaponCompatibleWithEnhancement(wRule, eq, spec.enhancement) : (wRule?.category === "Weapon")) {
+          targetOptions.push({ value: "weapon:" + eq.id, itemId: eq.id, label: eq.name });
+        }
+      } else if (spec.specializedAmmo) {
+        if (typeof isWeaponCompatibleWithSpecializedAmmo === "function" && isWeaponCompatibleWithSpecializedAmmo(wRule, spec.specializedAmmo)) {
+          targetOptions.push({ value: "weapon:" + eq.id, itemId: eq.id, label: eq.name });
+        }
+      } else if (spec.poisonEligible) {
+        if (isWeaponCompatibleWithPoison(wRule, spec.poison, eq)) {
+          targetOptions.push({ value: "weapon:" + eq.id, itemId: eq.id, label: eq.name });
+        }
+      } else if (wRule?.category === "Weapon") {
+        targetOptions.push({ value: "weapon:" + eq.id, itemId: eq.id, label: eq.name });
+      }
+    }
+  }
+  const otherTargetLabel = spec.verb === "Throw"
+    ? "Target / area"
+    : spec.verb === "Set"
+      ? "Surface / area"
+      : spec.verb === "Install"
+        ? "Object / surface / creature"
+        : spec.enhancement
+      ? ((spec.targetClassifications || []).includes("Lightweapon") ? "Other lightweapon" : "Other vibroweapon / handwraps")
+      : spec.specializedAmmo
+        ? (spec.specializedAmmo.projectileType ? "Other compatible weapon / launcher" : "Other compatible blaster")
+        : spec.areaAmmo
+          ? "Area / targets"
+          : spec.poisonEligible
+            ? "Other vibroweapon / slug / dart / arrow"
+            : spec.weaponTarget
+              ? "Other weapon / ammo"
+              : "Another creature";
   targetOptions.push({
     value: "other",
-    label: spec.verb === "Throw" ? "Target / area" : spec.weaponTarget ? "Other weapon / ammo" : "Another creature"
+    label: otherTargetLabel
   });
 
   // Default to "other" if self is incompatible by creature type (e.g., Droid using Medpac or humanoid using Repair kit)
   const selfMismatch = (spec.creatureRestriction === "living" && droidSelf) ||
     (spec.creatureRestriction === "droid" && !droidSelf);
-  let targetVal = spec.selfAllowed && !selfMismatch ? "self" : (targetOptions.find(o => o.value !== "self")?.value || targetOptions[0].value);
+  let targetVal = (spec.selfAllowed && !selfMismatch) ? "self" : (targetOptions.find(o => o.value !== "self")?.value || targetOptions[0].value);
 
   const targetSec = appendText(body, "div", "");
   appendText(targetSec, "strong", "Target");
@@ -308,6 +740,33 @@ function openConsumableDialog(itemId, trigger) {
     }
   }
 
+  // Traumakit Healer mode selection (Stabilize vs Tend wounds)
+  let traumakitMode = traumakitEnh ? "stabilize" : "";
+  if (traumakitEnh) {
+    const tkSec = appendText(body, "div", "");
+    appendText(tkSec, "strong", "Effect");
+    const tkChips = appendText(tkSec, "div", "");
+    tkChips.className = "directChips";
+    const tp = traumakitEnh.params || {};
+    const flatMod = (tp.tendFlat || 4) + (profile.level || 1);
+    for (const [val, label] of [
+      ["stabilize", "Stabilize dying creature (0 HP → " + (tp.stabilizeRestoresHp || 1) + " HP)"],
+      ["tend", "Tend wounds (1d6 + 4 + max Hit Dice HP)"]
+    ]) {
+      const btn = appendText(tkChips, "button", label);
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", String(traumakitMode === val));
+      btn.addEventListener("click", () => {
+        traumakitMode = val;
+        for (const b of tkChips.querySelectorAll("button")) {
+          b.setAttribute("aria-pressed", String(b === btn));
+        }
+        syncUI();
+        if (traumakitMode === "tend" && targetVal === "self" && tendDieField) tendDieField.input.focus();
+      });
+    }
+  }
+
   // Raw Hit Die roll input (blank by default, automatic CON mod + min 1 HP + live preview)
   let dieFieldWrap = null;
   let dieField = null;
@@ -332,9 +791,44 @@ function openConsumableDialog(itemId, trigger) {
     allyHint.hidden = true;
   }
 
+  // Healer feat Traumakit Tend Wounds roll input (1d6 + 4 + total Hit Dice)
+  let tendFieldWrap = null;
+  let tendDieField = null;
+  let tendAllyHint = null;
+  if (traumakitEnh) {
+    const tp = traumakitEnh.params || {};
+    const selfTendMod = (tp.tendFlat || 4) + (profile.level || 1);
+    tendFieldWrap = appendText(body, "div", "");
+    tendFieldWrap.className = "modalFormFields";
+    const cMaxHP = hitPointMaximum(profile, session);
+    tendDieField = createDieRollField(tendFieldWrap, {
+      diceCount: 1,
+      dieSides: 6,
+      modifier: selfTendMod,
+      modifierLabel: "4 + " + (profile.level || 1) + " max Hit Dice",
+      minFloor: 1,
+      unit: "HP",
+      label: "Tend wounds roll (1d6)",
+      impactPreview: (raw, total) => targetVal === "self" ? (total ? ("HP " + session.hp + " → " + Math.min(cMaxHP, session.hp + total) + " / " + cMaxHP) : ("Current HP " + session.hp + "/" + cMaxHP)) : "Applied to selected target"
+    });
+    tendAllyHint = appendText(body, "p", "The target regains 1d6 + 4 + their maximum number of Hit Dice HP (1/short or long rest per target).");
+    tendAllyHint.className = "muted";
+    tendAllyHint.hidden = true;
+  }
+
   const recipientInput = field("input", "Recipient or note (optional)");
   recipientInput.maxLength = 120;
-  recipientInput.placeholder = spec.verb === "Throw" ? "Area or target note" : "Optional note";
+  recipientInput.placeholder = (spec.verb === "Throw" || spec.verb === "Set" || spec.verb === "Install") ? "Area or target note" : "Optional note";
+
+  const trackDefault = typeof isEquipmentConsumptionTracked === "function" ? isEquipmentConsumptionTracked(session) : true;
+  const consumeRow = appendText(body, "label", "");
+  consumeRow.className = "row";
+  const consumeInput = document.createElement("input");
+  consumeInput.type = "checkbox";
+  consumeInput.id = "consumableDeductToggle";
+  consumeInput.checked = trackDefault;
+  consumeRow.append(consumeInput);
+  appendText(consumeRow, "span", "Deduct from inventory");
 
   const syncUI = () => {
     const isSelf = targetVal === "self";
@@ -349,11 +843,31 @@ function openConsumableDialog(itemId, trigger) {
     }
 
     if (dieFieldWrap && dieField) {
+      if (typeof dieField.syncPreview === "function") dieField.syncPreview();
       dieFieldWrap.hidden = !isSelf;
       dieField.input.required = isSelf;
       if (allyHint) allyHint.hidden = isSelf;
       if (isSelf) {
         const total = dieField.getTotal();
+        confirm.disabled = !Number.isFinite(total);
+        confirm.textContent = Number.isFinite(total)
+          ? spec.verb + " " + item.name + " (+" + total + " HP)"
+          : spec.verb + " " + item.name;
+      } else {
+        confirm.disabled = false;
+        confirm.textContent = spec.verb + " " + item.name;
+      }
+    }
+
+    if (tendFieldWrap && tendDieField) {
+      if (typeof tendDieField.syncPreview === "function") tendDieField.syncPreview();
+      const showSelfTend = traumakitMode === "tend" && isSelf;
+      const showAllyTend = traumakitMode === "tend" && !isSelf;
+      tendFieldWrap.hidden = !showSelfTend;
+      tendDieField.input.required = showSelfTend;
+      if (tendAllyHint) tendAllyHint.hidden = !showAllyTend;
+      if (showSelfTend) {
+        const total = tendDieField.getTotal();
         confirm.disabled = !Number.isFinite(total);
         confirm.textContent = Number.isFinite(total)
           ? spec.verb + " " + item.name + " (+" + total + " HP)"
@@ -376,6 +890,7 @@ function openConsumableDialog(itemId, trigger) {
       }
       syncUI();
       if (targetVal === "self" && dieField) dieField.input.focus();
+      if (targetVal === "self" && traumakitMode === "tend" && tendDieField) tendDieField.input.focus();
     });
   }
 
@@ -383,10 +898,14 @@ function openConsumableDialog(itemId, trigger) {
     dieField.input.addEventListener("input", syncUI);
     dieField.rollBtn.addEventListener("click", syncUI);
   }
+  if (tendDieField) {
+    tendDieField.input.addEventListener("input", syncUI);
+    tendDieField.rollBtn.addEventListener("click", syncUI);
+  }
 
-  // Verbatim rules excerpt (no contradictory hardcoded summary)
+  // Verbatim rules excerpt
   const rawDesc = String(rule?.description || "").replace(/\r/g, "").trim();
-  const displayRules = (rawDesc && !/equal\s*$/.test(rawDesc)) ? rawDesc : spec.note;
+  const displayRules = rawDesc || spec.note;
   if (displayRules) {
     renderRules(body, displayRules);
   }
@@ -397,20 +916,202 @@ function openConsumableDialog(itemId, trigger) {
     event.preventDefault();
     if (confirm.disabled) return;
     const isSelf = targetVal === "self";
-    const healing = (isSelf && dieField) ? dieField.getTotal() : 0;
-    if (isSelf && spec.hitDieHealing && !Number.isFinite(healing)) return;
+    const activeDieField = (spec.traumakit && traumakitMode === "tend") ? tendDieField : dieField;
+    const healing = (isSelf && activeDieField) ? activeDieField.getTotal() : 0;
+    if (isSelf && (spec.hitDieHealing || (spec.traumakit && traumakitMode === "tend")) && !Number.isFinite(healing)) return;
     const selectedOpt = targetOptions.find(o => o.value === targetVal);
     const targetLabel = recipientInput.value.trim() || selectedOpt?.label || "Another creature";
     dialog.close();
     useConsumableItem(itemId, {
       target: isSelf ? "self" : "other",
       targetLabel,
+      targetItemId: selectedOpt?.itemId || "",
+      useCost: selectedFireMode?.cost || 1,
+      fireModeLabel: selectedFireMode?.label || "",
       healing: Number.isFinite(healing) ? healing : 0,
-      mode: antitoxMode,
-      note: recipientInput.value.trim()
+      mode: spec.antitoxModes ? antitoxMode : (spec.traumakit ? traumakitMode : ""),
+      note: recipientInput.value.trim(),
+      consumeInventory: consumeInput.checked
     });
   });
 
   dialog.showModal();
   if (targetVal === "self" && dieField) dieField.input.focus();
+}
+
+function openPoisonApplyDialog(poisonApplySpec, ag, linkedRes, trigger) {
+  if (!poisonApplySpec || !app?.character) return;
+  const { profile, session } = app.character;
+
+  if (poisonApplySpec.mode === "carriedPoison") {
+    const carriedPoisons = (session.equipped || []).filter(eq => {
+      if (!eq || eq.stored) return false;
+      const spec = consumableSpec(itemRule(eq.name, eq));
+      return Boolean(spec?.poisonEligible);
+    });
+    if (carriedPoisons.length === 1) {
+      openConsumableDialog(carriedPoisons[0].id, trigger);
+      return;
+    }
+    const { dialog, form, body, confirm } = createModalFrame(ag?.name || "Apply Poison", trigger);
+    if (!carriedPoisons.length) {
+      const emptyMsg = appendText(body, "p", "No poison items are currently in your inventory. Add Poison from Inventory to coat a weapon.");
+      emptyMsg.className = "muted";
+      confirm.textContent = "Done";
+      form.addEventListener("submit", e => { e.preventDefault(); dialog.close(); });
+      dialog.showModal();
+      return;
+    }
+    let pickedId = carriedPoisons[0].id;
+    const sec = appendText(body, "div", "");
+    appendText(sec, "strong", "Choose poison");
+    const chips = appendText(sec, "div", "");
+    chips.className = "directChips";
+    for (const cp of carriedPoisons) {
+      const btn = appendText(chips, "button", cp.name + " (×" + (cp.quantity || 1) + ")");
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", String(cp.id === pickedId));
+      btn.addEventListener("click", () => {
+        pickedId = cp.id;
+        for (const b of chips.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b === btn));
+      });
+    }
+    confirm.textContent = "Choose weapon";
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      dialog.close();
+      openConsumableDialog(pickedId, trigger);
+    });
+    dialog.showModal();
+    return;
+  }
+
+  // Feature-sourced poison (e.g., Shadow Killer Venomous) — always spends class resource
+  const scores = effectiveScores(profile, session);
+  const prof = profile.proficiency || 2;
+  const abName = poisonApplySpec.damageAbility || "Intelligence";
+  const abMod = modifier(scores[abName] || 10);
+  const saveDC = 8 + prof + abMod;
+  const clsLvl = poisonApplySpec.className && typeof classLevelOf === "function"
+    ? (classLevelOf(profile, poisonApplySpec.className) || profile.level || 1)
+    : (profile.level || 1);
+  let dmgDice = "1d4";
+  if (poisonApplySpec.diceByLevel && typeof poisonApplySpec.diceByLevel === "object") {
+    const thresholds = Object.keys(poisonApplySpec.diceByLevel).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+    for (const th of thresholds) {
+      if (clsLvl >= th) dmgDice = poisonApplySpec.diceByLevel[String(th)];
+    }
+  }
+  const modPart = abMod !== 0 ? (" " + (abMod > 0 ? "+ " + abMod : "− " + Math.abs(abMod))) : "";
+  const damageTypeChoices = Array.isArray(poisonApplySpec.damageTypeChoices) && poisonApplySpec.damageTypeChoices.length
+    ? poisonApplySpec.damageTypeChoices.map(t => String(t).trim().toLowerCase()).filter(Boolean)
+    : [];
+  let chosenDamageType = String(poisonApplySpec.damageType || damageTypeChoices[0] || "poison").toLowerCase();
+  const buildDmgText = () => dmgDice + modPart + " " + chosenDamageType;
+  const buildReadoutText = () => "DC " + saveDC + " " + (poisonApplySpec.saveAbility || "Constitution") + " save or " + buildDmgText() + " damage (half on success). Retains potency for " + (poisonApplySpec.duration || "1 minute") + ".";
+  const poisonName = poisonApplySpec.name || ag?.name || "Poison";
+
+  const { dialog, form, body, field, confirm } = createModalFrame("Apply " + poisonName, trigger);
+  confirm.textContent = "Apply " + poisonName;
+
+  const readout = appendText(body, "p", buildReadoutText());
+  readout.className = "muted";
+  if (linkedRes) {
+    const resLine = appendText(body, "p", "Doses remaining: " + linkedRes.value + " / " + linkedRes.max + " (class resource — always tracked).");
+    resLine.className = "muted";
+  }
+
+  if (damageTypeChoices.length > 1) {
+    const dtSec = appendText(body, "div", "");
+    appendText(dtSec, "strong", "Damage type");
+    const dtChips = appendText(dtSec, "div", "");
+    dtChips.className = "directChips";
+    for (const dt of damageTypeChoices) {
+      const label = dt.charAt(0).toUpperCase() + dt.slice(1);
+      const btn = appendText(dtChips, "button", label);
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", String(chosenDamageType === dt));
+      btn.addEventListener("click", () => {
+        chosenDamageType = dt;
+        for (const b of dtChips.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b === btn));
+        readout.textContent = buildReadoutText();
+      });
+    }
+  }
+
+  const targetOptions = [];
+  for (const eq of session.equipped || []) {
+    if (!eq || eq.stored) continue;
+    const wRule = typeof activeWeaponRule === "function" ? activeWeaponRule(eq).rule : itemRule(eq.name, eq);
+    if (isWeaponCompatibleWithPoison(wRule, poisonApplySpec, eq)) {
+      targetOptions.push({ value: "weapon:" + eq.id, itemId: eq.id, label: eq.name });
+    }
+  }
+  targetOptions.push({ value: "other", itemId: "", label: "Other vibroweapon / slug / dart / arrow" });
+
+  let targetVal = targetOptions[0].value;
+  const targetSec = appendText(body, "div", "");
+  appendText(targetSec, "strong", "Target weapon");
+  const targetChips = appendText(targetSec, "div", "");
+  targetChips.className = "directChips";
+  for (const opt of targetOptions) {
+    const btn = appendText(targetChips, "button", opt.label);
+    btn.type = "button";
+    btn.setAttribute("aria-pressed", String(targetVal === opt.value));
+    btn.addEventListener("click", () => {
+      targetVal = opt.value;
+      for (const b of targetChips.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b === btn));
+    });
+  }
+
+  const noteInput = field("input", "Note (optional)");
+  noteInput.maxLength = 120;
+  noteInput.placeholder = "Optional note";
+
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    const dmgText = buildDmgText();
+    const selectedOpt = targetOptions.find(o => o.value === targetVal);
+    const targetItemId = selectedOpt?.itemId || "";
+    const noteText = noteInput.value.trim();
+    dialog.close();
+    update("Applied " + poisonName + (selectedOpt?.itemId ? (" to " + selectedOpt.label) : ""), next => {
+      if (linkedRes?.id) {
+        next.spent = next.spent || {};
+        next.spent[linkedRes.id] = (next.spent[linkedRes.id] || 0) + 1;
+      }
+      if (targetItemId) {
+        const targetWep = next.equipped.find(entry => entry.id === targetItemId);
+        if (targetWep) {
+          next.consumableEffects = (next.consumableEffects || []).filter(ce => !(ce.targetItemId === targetWep.id && normalizeName(ce.name) === normalizeName(poisonName)));
+          const targetWepRule = typeof activeWeaponRule === "function" ? activeWeaponRule(targetWep).rule : itemRule(targetWep.name, targetWep);
+          const comp = typeof weaponPoisonCompartmentSpec === "function" ? weaponPoisonCompartmentSpec(targetWepRule) : null;
+          const effDur = comp?.duration || poisonApplySpec.duration || "1 minute";
+          const effDurSpec = comp?.durationSpec || poisonApplySpec.durationSpec || { anchor: "timed", value: 1, unit: "minute" };
+          const shotsMax = Number(comp?.shots) || 0;
+          next.consumableEffects.push({
+            id: newID(),
+            name: poisonName,
+            duration: effDur,
+            durationSpec: effDurSpec,
+            source: ag?.source || { kind: "archetypeFeature", name: poisonName },
+            targetItemId: targetWep.id,
+            targetWeaponName: targetWep.name,
+            poison: {
+              saveDC,
+              saveAbility: poisonApplySpec.saveAbility || "Constitution",
+              damage: dmgText,
+              halfOnSuccess: true,
+              ...(shotsMax > 0 ? { shotsMax, shotsRemaining: shotsMax } : {})
+            },
+            note: noteText || (targetWep.name + ": DC " + saveDC + " " + (poisonApplySpec.saveAbility || "Constitution") + " save or " + dmgText + " (half on success)."),
+            rules: ag?.summary || ""
+          });
+        }
+      }
+      next.lastRoll = poisonName + " (DC " + saveDC + " " + (poisonApplySpec.saveAbility || "Constitution") + " · " + dmgText + ")" + (selectedOpt?.label ? (" · " + selectedOpt.label) : "");
+    });
+  });
+
+  dialog.showModal();
 }

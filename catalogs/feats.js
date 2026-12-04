@@ -293,9 +293,16 @@ const SW5E_FEATS = [
         "type": "contextualNote",
         "surface": "defenses",
         "title": "Battle Scarred",
-        "text": "Rolling 19 or 20 on a death saving throw regains 1 HP."
+        "text": "Rolling 19 or 20 on a death saving throw regains 1 HP.",
+        "pillLabel": "Death save 19–20: regain 1 HP"
       },
-      {"type": "zeroHpStopper", "name": "Relentless Endurance (Battle Scarred)", "mode": "auto", "resourceId": "battle_scarred_drop1", "note": "When reduced to 0 HP (not killed outright), drop to 1 HP instead (1/long rest)."},
+      {
+        "type": "zeroHpStopper",
+        "name": "Relentless Endurance (Battle Scarred)",
+        "mode": "auto",
+        "resourceId": "battle_scarred_drop1",
+        "note": "When reduced to 0 HP (not killed outright), drop to 1 HP instead (1/long rest)."
+      },
       {
         "type": "resourcePool",
         "id": "battle_scarred_drop1",
@@ -1043,7 +1050,8 @@ const SW5E_FEATS = [
         "type": "contextualNote",
         "surface": "defenses",
         "title": "Electrical Grounding",
-        "text": "While shocked, at the start of your turn choose to keep your reaction or take both an action and a bonus action."
+        "text": "While shocked, at the start of your turn choose to keep your reaction or take both an action and a bonus action.",
+        "pillLabel": "Shocked: keep reaction or action+BA"
       }
     ]
   },
@@ -1437,7 +1445,8 @@ const SW5E_FEATS = [
           "Wisdom"
         ],
         "title": "Force of Personality",
-        "text": "You may make a Charisma saving throw instead of a Wisdom saving throw ({prof} uses per long rest)."
+        "text": "You may make a Charisma saving throw instead of a Wisdom saving throw ({prof} uses per long rest).",
+        "pillLabel": "Use CHA for WIS save ({prof}/LR)"
       }
     ]
   },
@@ -1722,6 +1731,17 @@ const SW5E_FEATS = [
         "durationSpec": {
           "anchor": "instant"
         }
+      },
+      {
+        "type": "consumableRule",
+        "kind": "traumakitEnhancement",
+        "params": {
+          "stabilizeRestoresHp": 1,
+          "tendDice": "1d6",
+          "tendFlat": 4,
+          "plusTargetMaxHitDice": true,
+          "perTargetRecharge": "shortOrLongRest"
+        }
       }
     ]
   },
@@ -1926,6 +1946,12 @@ const SW5E_FEATS = [
         "durationSpec": {
           "anchor": "instant"
         }
+      },
+      {
+        "type": "actionUpgrade",
+        "targetAction": "Search",
+        "newZone": "bonus",
+        "summary": "Take the Search action as a bonus action."
       }
     ]
   },
@@ -2014,7 +2040,8 @@ const SW5E_FEATS = [
         "type": "rerollRule",
         "scope": "d20",
         "trigger": "spend 1 luck point",
-        "condition": "roll extra d20 on your attack/check/save or against an attack targeting you"
+        "condition": "roll extra d20 on your attack/check/save or against an attack targeting you",
+        "pillLabel": "Extra d20 (1 Luck)"
       }
     ],
     "minLevel": 4
@@ -2392,7 +2419,8 @@ const SW5E_FEATS = [
             "Unconscious",
             "Dead"
           ]
-        }
+        },
+        "pillLabel": "Allies +{chaMod} INT/WIS/CHA save"
       },
       {
         "type": "actionGrant",
@@ -2745,7 +2773,8 @@ const SW5E_FEATS = [
           "Dexterity"
         ],
         "title": "Quick-Witted",
-        "text": "You may make an Intelligence saving throw instead of a Dexterity saving throw ({prof} uses per long rest)."
+        "text": "You may make an Intelligence saving throw instead of a Dexterity saving throw ({prof} uses per long rest).",
+        "pillLabel": "Use INT for DEX save ({prof}/LR)"
       }
     ]
   },
@@ -3136,7 +3165,8 @@ const SW5E_FEATS = [
           "Dexterity",
           "Constitution",
           "Intelligence"
-        ]
+        ],
+        "pillLabel": "Reroll 1 adv die (STR/DEX/CON/INT)"
       }
     ],
     "minLevel": 4
@@ -3163,7 +3193,8 @@ const SW5E_FEATS = [
           "Constitution",
           "Wisdom",
           "Charisma"
-        ]
+        ],
+        "pillLabel": "Reroll 1 adv die (STR/CON/WIS/CHA)"
       }
     ],
     "minLevel": 4
@@ -3459,7 +3490,10 @@ const SW5E_FEATS = [
         "cadence": "unlimited",
         "durationSpec": {
           "anchor": "instant"
-        }
+        },
+        "modifiesActions": [
+          "Dodge"
+        ]
       }
     ],
     "minLevel": 4
@@ -3615,7 +3649,10 @@ const SW5E_FEATS = [
         "name": "Opportunity Cast",
         "reactionKind": "standard",
         "cadence": "oncePerRound",
-        "summary": "When a hostile creature provokes an opportunity attack from you, cast a 1-action power targeting only that creature instead of making an opportunity attack."
+        "summary": "When a hostile creature provokes an opportunity attack from you, cast a 1-action power targeting only that creature instead of making an opportunity attack.",
+        "modifiesActions": [
+          "Opportunity Attack"
+        ]
       }
     ],
     "minLevel": 4

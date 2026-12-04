@@ -1,0 +1,6195 @@
+/* ============================================================================
+   Phase 6.1–6.2: Lazy-Loaded Statblock Creator, Actions, Casting & Export (v181)
+   Dedicated form-based Statblock Creator & Editor (separate from PC Creator)
+   for both PC Companions and GM homebrew statblocks.
+   Matches the Pass 5.1 unified statblock schema and preserves Pass 6.2 fields
+   (actions, bonusActions, reactions, legendary, lair, casting, components)
+   losslessly when editing existing statblocks.
+   Loaded strictly on demand via loadLazyScript() and precached in sw.js shell.
+   Zero runtime prose regex scraping; zero hardcoded monster/rule-element names;
+   full sourcebook names only; pure, null-safe builder & validation helpers.
+   ============================================================================ */
+
+const SB_CREATOR_SIZES = Object.freeze([
+  "Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan"
+]);
+
+const SB_CREATOR_SIZE_DIE = Object.freeze({
+  Tiny: 4, Small: 6, Medium: 8, Large: 10, Huge: 12, Gargantuan: 20
+});
+
+const SB_CREATOR_ENCOUNTER_FORMS = Object.freeze([
+  "Humanoids",
+  "Droids",
+  "Beasts and Monstrosities",
+  "Vehicles and Emplacements",
+  "Units and Swarms",
+  "Force Manifestations"
+]);
+
+const SB_CREATOR_CREATURE_TYPES = Object.freeze([
+  "humanoid",
+  "droid",
+  "beast",
+  "monstrosity",
+  "construct",
+  "aberration",
+  "undead",
+  "elemental",
+  "plant",
+  "force-entity",
+  "swarm",
+  "vehicle"
+]);
+
+const SB_CREATOR_ALIGNMENTS = Object.freeze([
+  "unaligned",
+  "any alignment",
+  "lawful light",
+  "neutral light",
+  "chaotic light",
+  "lawful balanced",
+  "balanced",
+  "chaotic balanced",
+  "lawful dark",
+  "neutral dark",
+  "chaotic dark"
+]);
+
+const SB_CREATOR_SOURCES = Object.freeze([
+  "Homebrew",
+  "Scum and Villainy",
+  "Fisto's Codex",
+  "Player's Handbook",
+  "Wretched Hives",
+  "Expanded Content",
+  "Starships of the Galaxy"
+]);
+
+const SB_CREATOR_SOURCE_ALIASES = Object.freeze({
+  homebrew: "Homebrew",
+  snv: "Scum and Villainy",
+  "scum & villainy": "Scum and Villainy",
+  "scum and villainy": "Scum and Villainy",
+  fc: "Fisto's Codex",
+  "fisto's codex": "Fisto's Codex",
+  "fistos codex": "Fisto's Codex",
+  phb: "Player's Handbook",
+  "player's handbook": "Player's Handbook",
+  wh: "Wretched Hives",
+  "wretched hives": "Wretched Hives",
+  ec: "Expanded Content",
+  "expanded content": "Expanded Content",
+  sotg: "Starships of the Galaxy",
+  "starships of the galaxy": "Starships of the Galaxy"
+});
+
+const SB_CREATOR_CR_TABLE = Object.freeze([
+  { cr: "0", crNumeric: 0, xp: 10, proficiencyBonus: 2, ac: 11, hp: 4, attackBonus: 2, damagePerRound: 1, saveDC: 11 },
+  { cr: "1/8", crNumeric: 0.125, xp: 25, proficiencyBonus: 2, ac: 12, hp: 11, attackBonus: 3, damagePerRound: 3, saveDC: 12 },
+  { cr: "1/4", crNumeric: 0.25, xp: 50, proficiencyBonus: 2, ac: 12, hp: 15, attackBonus: 4, damagePerRound: 5, saveDC: 12 },
+  { cr: "1/2", crNumeric: 0.5, xp: 100, proficiencyBonus: 2, ac: 13, hp: 22, attackBonus: 4, damagePerRound: 7, saveDC: 13 },
+  { cr: "1", crNumeric: 1, xp: 200, proficiencyBonus: 2, ac: 13, hp: 32, attackBonus: 4, damagePerRound: 10, saveDC: 13 },
+  { cr: "2", crNumeric: 2, xp: 450, proficiencyBonus: 2, ac: 13, hp: 45, attackBonus: 5, damagePerRound: 15, saveDC: 13 },
+  { cr: "3", crNumeric: 3, xp: 700, proficiencyBonus: 2, ac: 14, hp: 58, attackBonus: 5, damagePerRound: 20, saveDC: 13 },
+  { cr: "4", crNumeric: 4, xp: 1100, proficiencyBonus: 2, ac: 15, hp: 70, attackBonus: 6, damagePerRound: 26, saveDC: 14 },
+  { cr: "5", crNumeric: 5, xp: 1800, proficiencyBonus: 3, ac: 15, hp: 84, attackBonus: 7, damagePerRound: 32, saveDC: 14 },
+  { cr: "6", crNumeric: 6, xp: 2300, proficiencyBonus: 3, ac: 16, hp: 98, attackBonus: 7, damagePerRound: 38, saveDC: 15 },
+  { cr: "7", crNumeric: 7, xp: 2900, proficiencyBonus: 3, ac: 16, hp: 112, attackBonus: 7, damagePerRound: 44, saveDC: 15 },
+  { cr: "8", crNumeric: 8, xp: 3900, proficiencyBonus: 3, ac: 16, hp: 125, attackBonus: 8, damagePerRound: 50, saveDC: 16 },
+  { cr: "9", crNumeric: 9, xp: 5000, proficiencyBonus: 4, ac: 17, hp: 138, attackBonus: 8, damagePerRound: 56, saveDC: 16 },
+  { cr: "10", crNumeric: 10, xp: 5900, proficiencyBonus: 4, ac: 17, hp: 150, attackBonus: 9, damagePerRound: 62, saveDC: 16 },
+  { cr: "11", crNumeric: 11, xp: 7200, proficiencyBonus: 4, ac: 17, hp: 162, attackBonus: 9, damagePerRound: 68, saveDC: 17 },
+  { cr: "12", crNumeric: 12, xp: 8400, proficiencyBonus: 4, ac: 18, hp: 174, attackBonus: 10, damagePerRound: 74, saveDC: 17 },
+  { cr: "13", crNumeric: 13, xp: 10000, proficiencyBonus: 5, ac: 18, hp: 186, attackBonus: 10, damagePerRound: 80, saveDC: 17 },
+  { cr: "14", crNumeric: 14, xp: 11500, proficiencyBonus: 5, ac: 18, hp: 198, attackBonus: 10, damagePerRound: 86, saveDC: 18 },
+  { cr: "15", crNumeric: 15, xp: 13000, proficiencyBonus: 5, ac: 18, hp: 210, attackBonus: 10, damagePerRound: 92, saveDC: 18 },
+  { cr: "16", crNumeric: 16, xp: 15000, proficiencyBonus: 5, ac: 19, hp: 224, attackBonus: 11, damagePerRound: 98, saveDC: 18 },
+  { cr: "17", crNumeric: 17, xp: 18000, proficiencyBonus: 6, ac: 19, hp: 238, attackBonus: 11, damagePerRound: 106, saveDC: 19 },
+  { cr: "18", crNumeric: 18, xp: 20000, proficiencyBonus: 6, ac: 19, hp: 252, attackBonus: 11, damagePerRound: 114, saveDC: 19 },
+  { cr: "19", crNumeric: 19, xp: 22000, proficiencyBonus: 6, ac: 19, hp: 266, attackBonus: 12, damagePerRound: 122, saveDC: 19 },
+  { cr: "20", crNumeric: 20, xp: 25000, proficiencyBonus: 6, ac: 19, hp: 280, attackBonus: 12, damagePerRound: 132, saveDC: 20 },
+  { cr: "21", crNumeric: 21, xp: 33000, proficiencyBonus: 7, ac: 20, hp: 300, attackBonus: 13, damagePerRound: 144, saveDC: 20 },
+  { cr: "22", crNumeric: 22, xp: 41000, proficiencyBonus: 7, ac: 20, hp: 325, attackBonus: 13, damagePerRound: 158, saveDC: 21 },
+  { cr: "23", crNumeric: 23, xp: 50000, proficiencyBonus: 7, ac: 20, hp: 355, attackBonus: 14, damagePerRound: 172, saveDC: 21 },
+  { cr: "24", crNumeric: 24, xp: 62000, proficiencyBonus: 7, ac: 20, hp: 385, attackBonus: 14, damagePerRound: 186, saveDC: 22 },
+  { cr: "25", crNumeric: 25, xp: 75000, proficiencyBonus: 8, ac: 21, hp: 420, attackBonus: 15, damagePerRound: 202, saveDC: 22 },
+  { cr: "26", crNumeric: 26, xp: 90000, proficiencyBonus: 8, ac: 21, hp: 460, attackBonus: 15, damagePerRound: 218, saveDC: 23 },
+  { cr: "27", crNumeric: 27, xp: 105000, proficiencyBonus: 8, ac: 21, hp: 500, attackBonus: 16, damagePerRound: 234, saveDC: 23 },
+  { cr: "28", crNumeric: 28, xp: 120000, proficiencyBonus: 8, ac: 21, hp: 545, attackBonus: 16, damagePerRound: 250, saveDC: 24 },
+  { cr: "29", crNumeric: 29, xp: 135000, proficiencyBonus: 9, ac: 22, hp: 590, attackBonus: 17, damagePerRound: 265, saveDC: 24 },
+  { cr: "30", crNumeric: 30, xp: 155000, proficiencyBonus: 9, ac: 22, hp: 640, attackBonus: 17, damagePerRound: 280, saveDC: 25 }
+]);
+
+const SB_CREATOR_ABILITIES = Object.freeze([
+  { key: "Strength", short: "STR" },
+  { key: "Dexterity", short: "DEX" },
+  { key: "Constitution", short: "CON" },
+  { key: "Intelligence", short: "INT" },
+  { key: "Wisdom", short: "WIS" },
+  { key: "Charisma", short: "CHA" }
+]);
+
+const SB_CREATOR_SKILLS = Object.freeze([
+  { name: "Acrobatics", ability: "Dexterity" },
+  { name: "Animal Handling", ability: "Wisdom" },
+  { name: "Athletics", ability: "Strength" },
+  { name: "Deception", ability: "Charisma" },
+  { name: "Insight", ability: "Wisdom" },
+  { name: "Intimidation", ability: "Charisma" },
+  { name: "Investigation", ability: "Intelligence" },
+  { name: "Lore", ability: "Intelligence" },
+  { name: "Medicine", ability: "Wisdom" },
+  { name: "Nature", ability: "Intelligence" },
+  { name: "Perception", ability: "Wisdom" },
+  { name: "Performance", ability: "Charisma" },
+  { name: "Persuasion", ability: "Charisma" },
+  { name: "Piloting", ability: "Intelligence" },
+  { name: "Sleight of Hand", ability: "Dexterity" },
+  { name: "Stealth", ability: "Dexterity" },
+  { name: "Survival", ability: "Wisdom" },
+  { name: "Technology", ability: "Intelligence" }
+]);
+
+const SB_CREATOR_DAMAGE_TYPES = Object.freeze([
+  "acid", "cold", "energy", "fire", "force", "ion",
+  "kinetic", "lightning", "necrotic", "poison", "psychic", "sonic"
+]);
+
+const SB_CREATOR_CONDITIONS = Object.freeze([
+  "blinded", "charmed", "corroded", "deafened", "diseased",
+  "exhaustion", "frightened", "grappled", "ignited", "incapacitated",
+  "invisible", "paralyzed", "petrified", "poisoned", "prone",
+  "restrained", "shocked", "slowed", "stunned", "unconscious", "weakened"
+]);
+
+const SB_CREATOR_COMMON_LANGUAGES = Object.freeze([
+  "Galactic Basic", "Binary", "Bocce", "Bothese", "Durese",
+  "Huttese", "Mando'a", "Rodese", "Shyriiwook", "Sith", "Twi'leki"
+]);
+
+const SB_CREATOR_TRAIT_CADENCES = Object.freeze([
+  { value: "unlimited", label: "Passive / Unlimited" },
+  { value: "perDay", label: "Uses / Day" },
+  { value: "oncePerShortRest", label: "Uses / Short Rest" },
+  { value: "oncePerLongRest", label: "Uses / Long Rest" },
+  { value: "oncePerTurn", label: "Once per turn" },
+  { value: "oncePerRound", label: "Once per round" },
+  { value: "recharge", label: "Recharge (d6)" }
+]);
+
+const SB_CREATOR_REACTION_KINDS = Object.freeze([
+  { value: "standard", label: "Standard Reaction" },
+  { value: "special", label: "Special Reaction" }
+]);
+
+const SB_CREATOR_ALL_REACTION_KINDS = Object.freeze([
+  "standard", "special", "legendary", "lair"
+]);
+
+const SB_CREATOR_DURATION_ANCHORS = Object.freeze([
+  { value: "", label: "None / Unspecified" },
+  { value: "instant", label: "Instantaneous" },
+  { value: "onUse", label: "On use" },
+  { value: "concentration", label: "Concentration" },
+  { value: "permanent", label: "Permanent" },
+  { value: "endOfOwnTurn", label: "End of own turn" },
+  { value: "startOfOwnNextTurn", label: "Start of own next turn" },
+  { value: "endOfOwnNextTurn", label: "End of own next turn" },
+  { value: "endOfTargetTurn", label: "End of target's turn" },
+  { value: "startOfTargetNextTurn", label: "Start of target's next turn" },
+  { value: "endOfTargetNextTurn", label: "End of target's next turn" },
+  { value: "startOfSourceNextTurn", label: "Start of source's next turn" },
+  { value: "endOfSourceNextTurn", label: "End of source's next turn" },
+  { value: "untilShortRest", label: "Until short rest" },
+  { value: "untilShortOrLongRest", label: "Until short or long rest" },
+  { value: "untilLongRest", label: "Until long rest" },
+  { value: "timed", label: "Timed (rounds / min / hr / day)" }
+]);
+
+const SB_CREATOR_DURATION_UNITS = Object.freeze([
+  { value: "round", label: "round(s)" },
+  { value: "minute", label: "minute(s)" },
+  { value: "hour", label: "hour(s)" },
+  { value: "day", label: "day(s)" }
+]);
+
+const SB_CREATOR_TRIGGER_TIMINGS = Object.freeze([
+  { value: "startOfTurn", label: "Start of turn" },
+  { value: "endOfTurn", label: "End of turn" },
+  { value: "enterArea", label: "Enter area" }
+]);
+
+const SB_CREATOR_TRIGGER_ACTORS = Object.freeze([
+  { value: "target", label: "Target" },
+  { value: "self", label: "Self" },
+  { value: "source", label: "Source" }
+]);
+
+const SB_CREATOR_TRIGGER_KINDS = Object.freeze([
+  { value: "repeatSave", label: "Repeat save" },
+  { value: "damage", label: "Damage" },
+  { value: "tempHP", label: "Temp HP" },
+  { value: "heal", label: "Heal" },
+  { value: "check", label: "Ability check" },
+  { value: "condition", label: "Condition" },
+  { value: "choice", label: "Choice" },
+  { value: "prompt", label: "Prompt" }
+]);
+
+const SB_CREATOR_EFFECT_TYPES = Object.freeze([
+  { value: "zeroHpStopper", label: "0 HP Stopper" },
+  { value: "conditionRule", label: "Condition Rule" },
+  { value: "saveMod", label: "Saving Throw Modifier" },
+  { value: "conditionalCheckMod", label: "Skill Check Modifier" },
+  { value: "acBonus", label: "AC Bonus" },
+  { value: "damageReduction", label: "Damage Reduction" },
+  { value: "actionGrant", label: "Action Economy Grant" },
+  { value: "resourcePool", label: "Tracked Resource Pool" },
+  { value: "contextualNote", label: "Contextual Surface Note" }
+]);
+
+const SB_CREATOR_EDITABLE_EFFECT_TYPE_SET = new Set(SB_CREATOR_EFFECT_TYPES.map(e => e.value));
+
+const SB_CREATOR_EFFECT_TYPE_PREVIEWS = Object.freeze({
+  zeroHpStopper: "Prevents dropping to 0 hit points (auto-drops to 1 HP or prompts for a save). Renders as a disappearing bonus pill in Defenses.",
+  conditionRule: "Inflicts a SW5e condition, grants immunity/advantage/disadvantage against it, or attaches a save DC and aura range.",
+  saveMod: "Grants advantage, disadvantage, or a flat bonus to one or all saving throws (hoists broad modifiers into Situational Modifiers).",
+  conditionalCheckMod: "Grants advantage, disadvantage, or a flat bonus to a specific SW5e skill check or all skills under a stated condition.",
+  acBonus: "Adds a flat or conditional Armor Class bonus surfaced live in AC math and Defenses.",
+  damageReduction: "Reduces incoming damage of specified damage types by a flat value or formula (e.g., PB).",
+  actionGrant: "Exposes an executable action, bonus action, reaction, or special toggle in Combat with optional Self/Allies targeting.",
+  resourcePool: "Adds a tracked pip/charge pool in Resources that resets on short rest, long rest, turn, initiative, or trigger.",
+  contextualNote: "Surfaces a concise effect-first pill or contextual rule reminder on a specific sheet surface (Defenses, Saves, Skills, Attacks, Combat, Rests, or Casting)."
+});
+
+const SB_CREATOR_CONTEXTUAL_SURFACES = Object.freeze([
+  "skills", "saves", "attacks",
+  "combat.action", "combat.bonus", "combat.reaction", "combat.special",
+  "defenses", "rests", "casting"
+]);
+
+const SB_CREATOR_ACTION_ZONES = Object.freeze([
+  { value: "action", label: "Action" },
+  { value: "bonus", label: "Bonus action" },
+  { value: "reaction", label: "Reaction" },
+  { value: "special", label: "No Action / Special" }
+]);
+
+const SB_CREATOR_RESOURCE_RECHARGES = Object.freeze([
+  { value: "long", label: "Long Rest / Day" },
+  { value: "short", label: "Short or Long Rest" },
+  { value: "turn", label: "Each Turn" },
+  { value: "initiative", label: "Initiative" },
+  { value: "trigger", label: "Trigger / Recharge" }
+]);
+
+const SB_CREATOR_ATTACK_KINDS = Object.freeze([
+  { value: "meleeWeapon", label: "Melee Weapon Attack" },
+  { value: "rangedWeapon", label: "Ranged Weapon Attack" },
+  { value: "meleeOrRangedWeapon", label: "Melee or Ranged Weapon Attack" },
+  { value: "meleeForce", label: "Melee Force Attack" },
+  { value: "rangedForce", label: "Ranged Force Attack" },
+  { value: "meleeTech", label: "Melee Tech Attack" },
+  { value: "rangedTech", label: "Ranged Tech Attack" }
+]);
+
+const SB_CREATOR_POWER_TIERS = Object.freeze([
+  "At will", "1st level", "2nd level", "3rd level", "4th level",
+  "5th level", "6th level", "7th level", "8th level", "9th level"
+]);
+
+const SB_CREATOR_INNATE_TIERS = Object.freeze([
+  { tier: "At will", level: 0 },
+  { tier: "5/day", perDay: 5 },
+  { tier: "3/day", perDay: 3 },
+  { tier: "2/day", perDay: 2 },
+  { tier: "1/day", perDay: 1 }
+]);
+
+const SB_CREATOR_FORCE_ALIGNMENTS = Object.freeze([
+  { value: "all", label: "All alignments" },
+  { value: "Universal", label: "Universal" },
+  { value: "Light", label: "Light" },
+  { value: "Dark", label: "Dark" }
+]);
+
+const SB_CREATOR_TABS = Object.freeze([
+  { id: "identity", label: "Identity & CR" },
+  { id: "combat", label: "Combat" },
+  { id: "savesSkills", label: "Saves & Skills" },
+  { id: "defenses", label: "Defenses" },
+  { id: "actions", label: "Actions" },
+  { id: "legendaryLair", label: "Legendary & Lair" },
+  { id: "casting", label: "Casting" },
+  { id: "traits", label: "Traits & Export" }
+]);
+
+/* ── Pure Math, Normalization & Schema Helpers ───────────────────────────── */
+
+function sbCreatorNormalizeSource(rawSource) {
+  const cleaned = String(rawSource || "").trim();
+  if (!cleaned) return "Homebrew";
+  return SB_CREATOR_SOURCE_ALIASES[cleaned.toLowerCase()] || cleaned;
+}
+
+function sbCreatorSlug(name) {
+  return String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "custom-statblock";
+}
+
+function sbCreatorAbilityMod(score) {
+  const n = Number(score);
+  return Math.floor(((Number.isFinite(n) ? n : 10) - 10) / 2);
+}
+
+function sbCreatorSigned(n) {
+  const v = Number(n) || 0;
+  return v >= 0 ? "+" + v : "\u2212" + Math.abs(v);
+}
+
+function sbCreatorFormatFormulaDisplay(formula) {
+  return String(formula || "").trim().replace(/\s*-\s*/g, " \u2212 ");
+}
+
+function sbCreatorNormalizeFormulaData(formula) {
+  return String(formula || "").trim().replace(/\u2212/g, "-").replace(/\s*([+-])\s*/g, " $1 ");
+}
+
+function _sbParseSenseNotes(rawNotes) {
+  if (Array.isArray(rawNotes)) {
+    return rawNotes.map(s => String(s || "").trim()).filter(Boolean);
+  }
+  return String(rawNotes || "").split(/;\s*/).map(s => s.trim()).filter(Boolean);
+}
+
+function sbCreatorCrMeta(crStr) {
+  const key = String(crStr ?? "1").trim();
+  const found = SB_CREATOR_CR_TABLE.find(r => r.cr === key);
+  if (found) return { ...found };
+  if (key.includes("/")) {
+    const [num, den] = key.split("/").map(Number);
+    const crNumeric = den ? Math.round((num / den) * 1000) / 1000 : 0;
+    return { cr: key, crNumeric, xp: 10, proficiencyBonus: 2 };
+  }
+  const n = Number(key);
+  const crNumeric = Number.isFinite(n) && n >= 0 ? n : 0;
+  const pb = crNumeric >= 1 ? Math.max(2, Math.ceil(crNumeric / 4) + 1) : 2;
+  return { cr: String(crNumeric), crNumeric, xp: 0, proficiencyBonus: pb };
+}
+
+function sbCreatorCrBenchmark(crStr) {
+  const s = String(crStr ?? "0").trim();
+  const exact = SB_CREATOR_CR_TABLE.find(r => r.cr === s);
+  if (exact) return exact;
+  const meta = sbCreatorCrMeta(s);
+  let best = SB_CREATOR_CR_TABLE[0];
+  let bestDist = Infinity;
+  for (const row of SB_CREATOR_CR_TABLE) {
+    const dist = Math.abs(row.crNumeric - meta.crNumeric);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = row;
+    }
+  }
+  return best;
+}
+
+function sbCreatorNextCrStep(crStr) {
+  const cur = sbCreatorCrBenchmark(crStr);
+  const idx = SB_CREATOR_CR_TABLE.findIndex(r => r.cr === cur.cr);
+  if (idx >= 0 && idx < SB_CREATOR_CR_TABLE.length - 1) return SB_CREATOR_CR_TABLE[idx + 1].cr;
+  if (idx > 0) return SB_CREATOR_CR_TABLE[idx - 1].cr;
+  return "1";
+}
+
+function _sbClampInt(v, min, max) {
+  return Math.max(min, Math.min(max, Math.round(Number(v) || 0)));
+}
+
+function _sbParseStructuredDiceTerms(formula) {
+  const clean = String(formula || "").trim().replace(/−/g, "-").replace(/\s+/g, "");
+  if (!clean) return { dice: [], flat: 0, valid: false };
+  const parts = clean.match(/[+-]?[^+-]+/g);
+  if (!parts || !parts.length) return { dice: [], flat: 0, valid: false };
+  const dice = [];
+  let flat = 0;
+  for (const part of parts) {
+    const dm = part.match(/^([+-]?)(\d+)d(\d+)$/i);
+    if (dm) {
+      const sign = dm[1] === "-" ? -1 : 1;
+      const count = parseInt(dm[2], 10) || 0;
+      const die = parseInt(dm[3], 10) || 0;
+      if (count > 0 && die > 0) dice.push({ sign, count, die });
+      continue;
+    }
+    const fm = part.match(/^([+-]?\d+)$/);
+    if (fm) {
+      flat += parseInt(fm[1], 10) || 0;
+      continue;
+    }
+    return { dice: [], flat: 0, valid: false };
+  }
+  return { dice, flat, valid: dice.length > 0 || flat !== 0 };
+}
+
+function _sbFormatStructuredDiceTerms(dice, flat) {
+  const segs = [];
+  for (const d of dice) {
+    const term = `${d.count}d${d.die}`;
+    if (!segs.length) segs.push(d.sign < 0 ? `-${term}` : term);
+    else segs.push(d.sign < 0 ? `- ${term}` : `+ ${term}`);
+  }
+  if (flat !== 0 || !segs.length) {
+    if (!segs.length) segs.push(String(flat));
+    else segs.push(flat > 0 ? `+ ${flat}` : `- ${Math.abs(flat)}`);
+  }
+  return segs.join(" ");
+}
+
+function _sbAverageStructuredDiceTerms(dice, flat) {
+  let sum = 0;
+  for (const d of dice) {
+    sum += d.sign * d.count * ((d.die + 1) / 2);
+  }
+  return Math.max(1, Math.floor(sum) + flat);
+}
+
+function sbCreatorScaleDiceFormula(formula, ratio, fallbackAverage = 0) {
+  const raw = sbCreatorNormalizeFormulaData(formula);
+  const parsed = _sbParseStructuredDiceTerms(raw);
+  const origAvg = parsed.valid
+    ? _sbAverageStructuredDiceTerms(parsed.dice, parsed.flat)
+    : Math.max(0, Math.round(Number(fallbackAverage) || sbCreatorComputeDiceAverage(raw)));
+  if (origAvg <= 0 || !Number.isFinite(ratio) || ratio <= 0 || Math.abs(ratio - 1) < 1e-6) {
+    return { formula: raw || (origAvg > 0 ? String(origAvg) : ""), average: origAvg };
+  }
+  const targetAvg = Math.max(1, Math.round(origAvg * ratio));
+  if (!parsed.valid || !parsed.dice.length) {
+    return { formula: String(targetAvg), average: targetAvg };
+  }
+  const scaledDice = parsed.dice.map(d => ({
+    sign: d.sign,
+    die: d.die,
+    count: Math.max(1, Math.round(d.count * ratio))
+  }));
+  let scaledFlat = parsed.flat !== 0 ? Math.round(parsed.flat * ratio) : 0;
+  let curAvg = _sbAverageStructuredDiceTerms(scaledDice, scaledFlat);
+
+  const primary = scaledDice.find(d => d.sign > 0) || scaledDice[0];
+  const stepAvg = (primary.die + 1) / 2;
+  let guard = 0;
+  while (Math.abs(targetAvg - curAvg) >= stepAvg && guard < 40) {
+    if (targetAvg > curAvg) primary.count += 1;
+    else if (primary.count > 1) primary.count -= 1;
+    else break;
+    curAvg = _sbAverageStructuredDiceTerms(scaledDice, scaledFlat);
+    guard += 1;
+  }
+
+  const residual = targetAvg - curAvg;
+  if (residual !== 0) {
+    if (parsed.flat !== 0 || Math.abs(residual) >= 2) {
+      scaledFlat += residual;
+      curAvg = _sbAverageStructuredDiceTerms(scaledDice, scaledFlat);
+    }
+  }
+  const nextFormula = _sbFormatStructuredDiceTerms(scaledDice, scaledFlat);
+  return { formula: nextFormula, average: Math.max(1, curAvg) };
+}
+
+function _sbCollectScalableItemBuckets(draft) {
+  const out = [];
+  const pushBucket = (bucketKey, list) => {
+    if (!Array.isArray(list)) return;
+    list.forEach((item, index) => {
+      if (item && typeof item === "object") out.push({ bucketKey, index, item });
+    });
+  };
+  pushBucket("actions", draft?.actions);
+  pushBucket("bonusActions", draft?.bonusActions);
+  pushBucket("reactions", draft?.reactions);
+  pushBucket("traits", draft?.traits);
+  if (draft?.legendary?.enabled) pushBucket("legendary", draft.legendary.actions);
+  if (draft?.lair?.enabled) pushBucket("lair", draft.lair.actions);
+  return out;
+}
+
+function sbCreatorPreviewCrScale(draft, targetCr, opts = {}) {
+  const d = draft && typeof draft === "object" ? draft : createStatblockCreatorDraft();
+  const fromBench = sbCreatorCrBenchmark(opts.fromCr ?? d.cr ?? "1");
+  const toBench = sbCreatorCrBenchmark(targetCr ?? d.cr ?? "1");
+  const sameCr = fromBench.cr === toBench.cr;
+  const direction = sameCr ? "same" : (toBench.crNumeric > fromBench.crNumeric ? "up" : "down");
+
+  const deltaPB = toBench.proficiencyBonus - fromBench.proficiencyBonus;
+  const deltaAC = toBench.ac - fromBench.ac;
+  const hpRatio = sameCr ? 1 : (toBench.hp / Math.max(1, fromBench.hp));
+  const deltaAtk = toBench.attackBonus - fromBench.attackBonus;
+  const dmgRatio = sameCr ? 1 : (toBench.damagePerRound / Math.max(1, fromBench.damagePerRound));
+  const deltaDC = toBench.saveDC - fromBench.saveDC;
+
+  const beforePb = sbCreatorEffectivePb(d);
+  const afterPb = sameCr
+    ? beforePb
+    : (d.manualPb ? _sbClampInt(beforePb + deltaPB, 1, 12) : toBench.proficiencyBonus);
+  const beforeXp = sbCreatorEffectiveXp(d);
+  const afterXp = sameCr ? beforeXp : (d.manualXp ? beforeXp : toBench.xp);
+
+  const beforeAc = _sbClampInt(d.acValue || 10, 1, 30);
+  const afterAc = sameCr ? beforeAc : _sbClampInt(beforeAc + deltaAC, 5, 30);
+
+  const beforeHp = Math.max(1, Math.round(Number(d.hpAverage) || 1));
+  const beforeHpFormula = String(d.hpFormula || "").trim();
+  const beforeDiceCount = Math.max(0, Math.round(Number(d.hpDiceCount) || 0));
+  const hpDieSize = Math.max(4, Math.round(Number(d.hpDieSize) || SB_CREATOR_SIZE_DIE[d.size] || 8));
+  let afterHp = beforeHp;
+  let afterHpFormula = beforeHpFormula;
+  let afterDiceCount = beforeDiceCount;
+
+  if (!sameCr) {
+    const rawTargetHp = Math.max(1, Math.round(beforeHp * hpRatio));
+    const conScore = Number(d.scores?.Constitution ?? 10);
+    const conMod = sbCreatorAbilityMod(conScore);
+    const avgPerDie = (hpDieSize + 1) / 2 + conMod;
+    if ((beforeHpFormula || d.hpAutoSync) && beforeDiceCount > 0 && avgPerDie >= 1) {
+      afterDiceCount = Math.max(1, Math.round(rawTargetHp / avgPerDie));
+      const calc = sbCreatorComputeHitDice(d.size, afterDiceCount, conScore, hpDieSize);
+      afterHp = calc.average;
+      afterHpFormula = calc.formula;
+    } else {
+      afterHp = rawTargetHp;
+    }
+  }
+
+  const attacks = [];
+  const actionSaves = [];
+  for (const { bucketKey, index, item } of _sbCollectScalableItemBuckets(d)) {
+    const itemName = String(item.name || "Unnamed").trim() || "Unnamed";
+    if (item.hasAttack && item.attack) {
+      const beforeToHit = Number.isFinite(Number(item.attack.toHit)) ? Math.round(Number(item.attack.toHit)) : 0;
+      const afterToHit = sameCr ? beforeToHit : _sbClampInt(beforeToHit + deltaAtk, -5, 25);
+      const hits = (Array.isArray(item.attack.hits) ? item.attack.hits : []).map((h, hitIdx) => {
+        const bForm = String(h?.formula || "").trim();
+        const bAvg = Number.isFinite(Number(h?.average)) && Number(h.average) > 0
+          ? Math.round(Number(h.average))
+          : sbCreatorComputeDiceAverage(bForm);
+        const scaled = sameCr
+          ? { formula: bForm, average: bAvg }
+          : sbCreatorScaleDiceFormula(bForm, dmgRatio, bAvg);
+        return {
+          hitIndex: hitIdx,
+          damageType: String(h?.damageType || "").trim().toLowerCase(),
+          beforeAverage: bAvg,
+          afterAverage: scaled.average,
+          beforeFormula: bForm,
+          afterFormula: scaled.formula
+        };
+      });
+      attacks.push({
+        bucketKey,
+        index,
+        name: itemName,
+        beforeToHit,
+        afterToHit,
+        hits
+      });
+    }
+
+    if (Number.isFinite(Number(item.saveDC)) && Number(item.saveDC) > 0) {
+      const bDc = Math.round(Number(item.saveDC));
+      actionSaves.push({
+        bucketKey,
+        index,
+        targetKind: "itemSaveDC",
+        name: itemName,
+        beforeDC: bDc,
+        afterDC: sameCr ? bDc : _sbClampInt(bDc + deltaDC, 8, 30)
+      });
+    }
+    (Array.isArray(item.effects) ? item.effects : []).forEach((eff, effIdx) => {
+      if (eff && eff.save && Number.isFinite(Number(eff.save.dc)) && Number(eff.save.dc) > 0) {
+        const bDc = Math.round(Number(eff.save.dc));
+        actionSaves.push({
+          bucketKey,
+          index,
+          effectIndex: effIdx,
+          targetKind: "effectSave",
+          name: itemName,
+          ability: eff.save.ability || "",
+          beforeDC: bDc,
+          afterDC: sameCr ? bDc : _sbClampInt(bDc + deltaDC, 8, 30)
+        });
+      }
+    });
+    (Array.isArray(item.turnTriggers) ? item.turnTriggers : []).forEach((tr, trIdx) => {
+      const rawDc = String(tr?.save?.dcFormula || "").trim();
+      if (/^\d+$/.test(rawDc)) {
+        const bDc = parseInt(rawDc, 10);
+        actionSaves.push({
+          bucketKey,
+          index,
+          triggerIndex: trIdx,
+          targetKind: "triggerSave",
+          name: itemName,
+          ability: tr.save.ability || "",
+          beforeDC: bDc,
+          afterDC: sameCr ? bDc : _sbClampInt(bDc + deltaDC, 8, 30)
+        });
+      }
+    });
+  }
+
+  const casting = (Array.isArray(d.casting) ? d.casting : []).map((blk, castIdx) => {
+    const stats = sbCreatorComputeCastingStats(blk, d.scores, beforePb);
+    const label = `${blk.innate ? "Innate " : ""}${blk.kind === "tech" ? "Techcasting" : "Forcecasting"}`;
+    const beforeDC = stats.saveDC;
+    const afterDC = sameCr ? beforeDC : _sbClampInt(beforeDC + deltaDC, 8, 30);
+    const beforeAttack = stats.attackBonus;
+    const afterAttack = sameCr ? beforeAttack : _sbClampInt(beforeAttack + deltaAtk, -5, 25);
+    return {
+      index: castIdx,
+      label,
+      kind: blk.kind === "tech" ? "tech" : "force",
+      innate: Boolean(blk.innate),
+      beforeDC,
+      afterDC,
+      beforeAttack,
+      afterAttack
+    };
+  });
+
+  const hasChanges = !sameCr && (
+    fromBench.cr !== toBench.cr ||
+    beforeAc !== afterAc ||
+    beforeHp !== afterHp ||
+    beforePb !== afterPb ||
+    attacks.some(a => a.beforeToHit !== a.afterToHit || a.hits.some(h => h.beforeAverage !== h.afterAverage || h.beforeFormula !== h.afterFormula)) ||
+    actionSaves.some(s => s.beforeDC !== s.afterDC) ||
+    casting.some(c => c.beforeDC !== c.afterDC || c.beforeAttack !== c.afterAttack)
+  );
+
+  return {
+    fromCr: fromBench.cr,
+    toCr: toBench.cr,
+    direction,
+    hasChanges,
+    benchmarks: { from: fromBench, to: toBench },
+    deltas: { pb: deltaPB, ac: deltaAC, hpRatio, atk: deltaAtk, dmgRatio, dc: deltaDC },
+    cr: { before: fromBench.cr, after: toBench.cr },
+    xp: { before: beforeXp, after: afterXp },
+    pb: { before: beforePb, after: afterPb },
+    ac: { before: beforeAc, after: afterAc },
+    hp: {
+      before: beforeHp,
+      after: afterHp,
+      beforeFormula: beforeHpFormula,
+      afterFormula: afterHpFormula,
+      beforeDiceCount,
+      afterDiceCount
+    },
+    attacks,
+    actionSaves,
+    casting
+  };
+}
+
+function _sbCloneDraftForScaleRevert(draft) {
+  const copy = {};
+  for (const [k, v] of Object.entries(draft || {})) {
+    if (k === "_crScaleRevert") continue;
+    copy[k] = structuredClone(v);
+  }
+  return copy;
+}
+
+function sbCreatorApplyCrScale(draft, targetCr, opts = {}) {
+  if (!draft || typeof draft !== "object") return { applied: false, preview: null };
+  const preview = sbCreatorPreviewCrScale(draft, targetCr, opts);
+  if (!preview.hasChanges) return { applied: false, preview };
+
+  const snapshot = _sbCloneDraftForScaleRevert(draft);
+  draft._crScaleRevert = {
+    fromCr: preview.fromCr,
+    toCr: preview.toCr,
+    snapshot
+  };
+
+  draft.cr = preview.cr.after;
+  draft._crBaselineCr = preview.cr.after;
+  if (!draft.manualXp) draft.xp = preview.xp.after;
+  draft.proficiencyBonus = preview.pb.after;
+  draft.acValue = preview.ac.after;
+  draft.hpAverage = preview.hp.after;
+  draft.hpFormula = preview.hp.afterFormula;
+  draft.hpDiceCount = preview.hp.afterDiceCount;
+
+  const getBucket = (key) => {
+    if (key === "legendary") return draft.legendary?.actions;
+    if (key === "lair") return draft.lair?.actions;
+    return draft[key];
+  };
+
+  for (const atk of preview.attacks) {
+    const bucket = getBucket(atk.bucketKey);
+    const item = Array.isArray(bucket) ? bucket[atk.index] : null;
+    if (!item || !item.hasAttack || !item.attack) continue;
+    item.attack.toHit = atk.afterToHit;
+    for (const h of atk.hits) {
+      if (item.attack.hits && item.attack.hits[h.hitIndex]) {
+        item.attack.hits[h.hitIndex].average = h.afterAverage;
+        item.attack.hits[h.hitIndex].formula = h.afterFormula;
+      }
+    }
+    item.text = sbCreatorComposeAttackText(item);
+    item._edited = true;
+    if (atk.bucketKey === "legendary" && draft.legendary) draft.legendary._edited = true;
+    if (atk.bucketKey === "lair" && draft.lair) draft.lair._edited = true;
+  }
+
+  for (const sv of preview.actionSaves) {
+    const bucket = getBucket(sv.bucketKey);
+    const item = Array.isArray(bucket) ? bucket[sv.index] : null;
+    if (!item) continue;
+    if (sv.targetKind === "itemSaveDC") {
+      item.saveDC = String(sv.afterDC);
+      if (item.hasAttack) item.text = sbCreatorComposeAttackText(item);
+    } else if (sv.targetKind === "effectSave" && item.effects?.[sv.effectIndex]?.save) {
+      item.effects[sv.effectIndex].save.dc = sv.afterDC;
+    } else if (sv.targetKind === "triggerSave" && item.turnTriggers?.[sv.triggerIndex]?.save) {
+      item.turnTriggers[sv.triggerIndex].save.dcFormula = String(sv.afterDC);
+    }
+    item._edited = true;
+    if (sv.bucketKey === "legendary" && draft.legendary) draft.legendary._edited = true;
+    if (sv.bucketKey === "lair" && draft.lair) draft.lair._edited = true;
+  }
+
+  for (const c of preview.casting) {
+    const blk = Array.isArray(draft.casting) ? draft.casting[c.index] : null;
+    if (!blk) continue;
+    const mod = sbCreatorAbilityMod(draft.scores?.[blk.ability] ?? 10);
+    const autoDC = 8 + preview.pb.after + mod;
+    const autoAtk = preview.pb.after + mod;
+    blk.saveDC = c.afterDC;
+    blk.manualDC = c.afterDC !== autoDC;
+    blk.attackBonus = c.afterAttack;
+    blk.manualAttack = c.afterAttack !== autoAtk;
+    if (!blk._noteEdited) {
+      blk.note = sbCreatorFormatCastingNote(blk, draft.name, draft.scores, preview.pb.after);
+    }
+    blk._edited = true;
+  }
+
+  return { applied: true, preview };
+}
+
+function sbCreatorRevertCrScale(draft) {
+  if (!draft || typeof draft !== "object" || !draft._crScaleRevert || !draft._crScaleRevert.snapshot) {
+    return false;
+  }
+  const snap = structuredClone(draft._crScaleRevert.snapshot);
+  const currentTab = draft.tab;
+  for (const k of Object.keys(draft)) {
+    delete draft[k];
+  }
+  Object.assign(draft, snap);
+  draft.tab = currentTab || snap.tab || "identity";
+  draft._crScaleRevert = null;
+  return true;
+}
+
+function sbCreatorComputeHitDice(size, diceCount, conScore, overrideDieSize = null) {
+  const count = Math.max(1, Math.min(99, Math.round(Number(diceCount) || 1)));
+  const die = Number.isInteger(Number(overrideDieSize)) && Number(overrideDieSize) >= 4
+    ? Number(overrideDieSize)
+    : (SB_CREATOR_SIZE_DIE[size] || 8);
+  const conMod = sbCreatorAbilityMod(conScore);
+  const flat = count * conMod;
+  const avg = Math.max(1, Math.floor(count * ((die + 1) / 2)) + flat);
+  const formula = flat === 0
+    ? `${count}d${die}`
+    : (flat > 0 ? `${count}d${die} + ${flat}` : `${count}d${die} - ${Math.abs(flat)}`);
+  return { count, die, flat, average: avg, formula };
+}
+
+function sbCreatorParseHitDiceFormula(formula, fallbackSize = "Medium") {
+  const txt = String(formula || "").trim();
+  const m = txt.match(/^(\d+)\s*d\s*(\d+)/i);
+  if (m) {
+    return {
+      count: Math.max(1, Math.min(99, parseInt(m[1], 10) || 1)),
+      die: Math.max(4, parseInt(m[2], 10) || (SB_CREATOR_SIZE_DIE[fallbackSize] || 8))
+    };
+  }
+  return { count: 4, die: SB_CREATOR_SIZE_DIE[fallbackSize] || 8 };
+}
+
+function sbCreatorEffectivePb(draft) {
+  const meta = sbCreatorCrMeta(draft?.cr);
+  if (draft?.manualPb && Number.isInteger(Number(draft.proficiencyBonus)) && Number(draft.proficiencyBonus) >= 1) {
+    return Number(draft.proficiencyBonus);
+  }
+  return meta.proficiencyBonus;
+}
+
+function sbCreatorEffectiveXp(draft) {
+  const meta = sbCreatorCrMeta(draft?.cr);
+  if (draft?.manualXp && Number.isFinite(Number(draft.xp)) && Number(draft.xp) >= 0) {
+    return Math.round(Number(draft.xp));
+  }
+  return meta.xp;
+}
+
+function sbCreatorComputeSaveBonus(ability, entry, scores, pb) {
+  if (!entry || entry.mode === "none") return null;
+  const mod = sbCreatorAbilityMod(scores?.[ability] ?? 10);
+  if (entry.mode === "proficient") return mod + pb;
+  if (entry.mode === "custom") {
+    const v = Number(entry.custom);
+    return Number.isFinite(v) ? Math.round(v) : mod + pb;
+  }
+  return null;
+}
+
+function sbCreatorComputeSkillBonus(skillName, entry, scores, pb) {
+  if (!entry || entry.mode === "none") return null;
+  const sk = SB_CREATOR_SKILLS.find(s => s.name === skillName);
+  const mod = sbCreatorAbilityMod(scores?.[sk?.ability || "Wisdom"] ?? 10);
+  if (entry.mode === "proficient") return mod + pb;
+  if (entry.mode === "expertise") return mod + pb * 2;
+  if (entry.mode === "custom") {
+    const v = Number(entry.custom);
+    return Number.isFinite(v) ? Math.round(v) : mod + pb;
+  }
+  return null;
+}
+
+function sbCreatorComputePassivePerception(draft) {
+  const pb = sbCreatorEffectivePb(draft);
+  const percEntry = draft?.skills?.Perception;
+  const percBonus = sbCreatorComputeSkillBonus("Perception", percEntry, draft?.scores, pb);
+  const effectiveMod = percBonus !== null
+    ? percBonus
+    : sbCreatorAbilityMod(draft?.scores?.Wisdom ?? 10);
+  const autoVal = 10 + effectiveMod;
+  const rawOverride = draft?.senses?.passivePerceptionOverride;
+  if (rawOverride !== "" && rawOverride !== null && rawOverride !== undefined && Number.isFinite(Number(rawOverride))) {
+    return { value: Math.round(Number(rawOverride)), auto: autoVal, isManual: true };
+  }
+  return { value: autoVal, auto: autoVal, isManual: false };
+}
+
+function sbCreatorFormatSpeedRaw(speed) {
+  const parts = [];
+  const walk = Number(speed?.walk);
+  if (Number.isFinite(walk) && walk >= 0) {
+    if (walk > 0 || (!speed?.climb && !speed?.swim && !speed?.fly && !speed?.burrow && !speed?.crawl)) {
+      parts.push(`${Math.round(walk)} ft.`);
+    } else if (walk === 0) {
+      parts.push("0 ft.");
+    }
+  } else {
+    parts.push("30 ft.");
+  }
+  for (const mode of ["climb", "swim", "fly", "burrow", "crawl"]) {
+    const v = Number(speed?.[mode]);
+    if (Number.isFinite(v) && v > 0) {
+      const hoverSuffix = mode === "fly" && speed?.hover ? " (hover)" : "";
+      parts.push(`${mode} ${Math.round(v)} ft.${hoverSuffix}`);
+    }
+  }
+  return parts.join(", ");
+}
+
+function sbCreatorFormatSensesRaw(senses, passivePerception) {
+  const parts = [];
+  for (const [key, label] of [
+    ["blindsight", "blindsight"],
+    ["darkvision", "darkvision"],
+    ["tremorsense", "tremorsense"],
+    ["truesight", "truesight"],
+    ["telepathy", "telepathy"]
+  ]) {
+    const v = Number(senses?.[key]);
+    if (Number.isFinite(v) && v > 0) {
+      parts.push(`${label} ${Math.round(v)} ft.`);
+    }
+  }
+  const notesList = _sbParseSenseNotes(senses?.notes);
+  if (notesList.length) {
+    const first = notesList[0];
+    if (parts.length && /^blind beyond\b/i.test(first)) {
+      const targetIdx = parts.findIndex(p => /^blindsight\b/i.test(p));
+      const idx = targetIdx >= 0 ? targetIdx : 0;
+      parts[idx] += ` (${first})`;
+      for (let i = 1; i < notesList.length; i++) parts.push(notesList[i]);
+    } else {
+      for (const n of notesList) parts.push(n);
+    }
+  }
+  parts.push(`passive Perception ${passivePerception}`);
+  return parts.join(", ");
+}
+
+function _sbSplitDefenses(list, standardPool) {
+  const stdSet = new Set(standardPool.map(x => x.toLowerCase()));
+  const selected = [];
+  const custom = [];
+  for (const raw of (Array.isArray(list) ? list : [])) {
+    const cleaned = String(raw || "").trim();
+    if (!cleaned) continue;
+    const low = cleaned.toLowerCase();
+    if (stdSet.has(low)) {
+      if (!selected.includes(low)) selected.push(low);
+    } else if (!custom.includes(cleaned)) {
+      custom.push(cleaned);
+    }
+  }
+  return { selected, customText: custom.join("; ") };
+}
+
+function _sbMergeDefenses(selected, customText) {
+  const out = [];
+  for (const s of (Array.isArray(selected) ? selected : [])) {
+    const c = String(s || "").trim();
+    if (c && !out.includes(c)) out.push(c);
+  }
+  for (const piece of String(customText || "").split(/;\s*/)) {
+    const c = piece.trim();
+    if (c && !out.some(x => x.toLowerCase() === c.toLowerCase())) out.push(c);
+  }
+  return out;
+}
+
+function sbCreatorComputeDiceAverage(formula) {
+  const txt = String(formula || "").trim().replace(/\u2212/g, "-");
+  if (!txt) return 0;
+  const m = txt.match(/^(\d+)\s*d\s*(\d+)(?:\s*([+-])\s*(\d+))?$/i);
+  if (m) {
+    const cnt = parseInt(m[1], 10) || 0;
+    const die = parseInt(m[2], 10) || 0;
+    const sign = m[3] === "-" ? -1 : 1;
+    const mod = m[4] ? sign * (parseInt(m[4], 10) || 0) : 0;
+    return Math.max(0, Math.floor(cnt * ((die + 1) / 2)) + mod);
+  }
+  const flat = parseInt(txt, 10);
+  return Number.isFinite(flat) ? Math.max(0, flat) : 0;
+}
+
+function sbCreatorAttackKindLabel(kind) {
+  const found = SB_CREATOR_ATTACK_KINDS.find(k => k.value === kind);
+  return found ? found.label : "Melee Weapon Attack";
+}
+
+function sbCreatorComposeAttackText(act) {
+  if (!act || !act.hasAttack || !act.attack) return String(act?.text || "").trim();
+  const a = act.attack;
+  const kindLabel = sbCreatorAttackKindLabel(a.kind);
+  const hitNum = Number(a.toHit);
+  const hitStr = Number.isFinite(hitNum) ? (hitNum >= 0 ? "+" + hitNum : "-" + Math.abs(hitNum)) : "+0";
+  const parts = [`*${kindLabel}:* ${hitStr} to hit`];
+  if (String(a.reach || "").trim()) parts.push("reach " + String(a.reach).trim());
+  if (String(a.range || "").trim()) parts.push("range " + String(a.range).trim());
+  parts.push(String(a.target || "").trim() || "one target");
+  let out = parts.join(", ") + ".";
+
+  const validHits = (Array.isArray(a.hits) ? a.hits : []).filter(h => String(h?.formula || "").trim() || Number(h?.average) > 0);
+  if (validHits.length) {
+    const hitParts = validHits.map(h => {
+      const form = String(h.formula || "").trim();
+      const avg = Number.isFinite(Number(h.average)) && Number(h.average) > 0
+        ? Math.round(Number(h.average))
+        : sbCreatorComputeDiceAverage(form);
+      const dtype = String(h.damageType || "").trim().toLowerCase();
+      return `${avg}${form ? ` (${form})` : ""}${dtype ? " " + dtype : ""} damage`;
+    });
+    out += " *Hit:* " + hitParts.join(" plus ") + ".";
+  }
+  if (Number.isFinite(Number(act.saveDC)) && Number(act.saveDC) > 0 && act.saveAbility) {
+    out += ` The target must make a DC ${Math.round(Number(act.saveDC))} ${act.saveAbility} saving throw.`;
+  }
+  return out;
+}
+
+function sbCreatorOrdinal(n) {
+  const v = Math.max(1, Math.round(Number(n) || 1));
+  const mod100 = v % 100;
+  if (mod100 >= 11 && mod100 <= 13) return v + "th";
+  if (v % 10 === 1) return v + "st";
+  if (v % 10 === 2) return v + "nd";
+  if (v % 10 === 3) return v + "rd";
+  return v + "th";
+}
+
+function sbCreatorCanonicalPowers(kind) {
+  const targetType = String(kind || "force").toLowerCase() === "tech" ? "tech" : "force";
+  if (typeof SW5E_POWERS === "undefined" || !SW5E_POWERS) return [];
+  return Object.values(SW5E_POWERS)
+    .filter(p => p && p.name && String(p.type || "").toLowerCase() === targetType)
+    .sort((a, b) => (Number(a.level) || 0) - (Number(b.level) || 0) || String(a.name).localeCompare(String(b.name)));
+}
+
+function _sbCanonicalPowerName(rawName) {
+  const cleaned = String(rawName || "").trim();
+  if (!cleaned) return "";
+  if (typeof SW5E_POWERS !== "undefined" && SW5E_POWERS) {
+    const key = cleaned.toLowerCase().replace(/[^a-z0-9]+/g, "");
+    for (const p of Object.values(SW5E_POWERS)) {
+      if (p && p.name && String(p.name).toLowerCase().replace(/[^a-z0-9]+/g, "") === key) {
+        return p.name;
+      }
+    }
+  }
+  return cleaned;
+}
+
+function _sbSortCastingPowers(powers, innate) {
+  if (!Array.isArray(powers)) return [];
+  return [...powers].sort((a, b) => {
+    const aWill = /at[- ]will/i.test(String(a?.tier || "")) || Number(a?.level) === 0;
+    const bWill = /at[- ]will/i.test(String(b?.tier || "")) || Number(b?.level) === 0;
+    if (aWill !== bWill) return aWill ? -1 : 1;
+    if (innate) {
+      const aPd = Number.isFinite(Number(a?.perDay)) ? Number(a.perDay) : -1;
+      const bPd = Number.isFinite(Number(b?.perDay)) ? Number(b.perDay) : -1;
+      if (aPd !== bPd) return bPd - aPd;
+    }
+    const aLv = Number.isFinite(Number(a?.level)) ? Number(a.level) : 99;
+    const bLv = Number.isFinite(Number(b?.level)) ? Number(b.level) : 99;
+    return aLv - bLv;
+  });
+}
+
+function sbCreatorComputeCastingStats(blk, scores, pb) {
+  const ab = blk?.ability || (blk?.kind === "tech" ? "Intelligence" : "Wisdom");
+  const mod = sbCreatorAbilityMod(scores?.[ab] ?? 10);
+  const autoDC = 8 + pb + mod;
+  const autoAttack = pb + mod;
+  const saveDC = blk?.manualDC && Number.isFinite(Number(blk.saveDC)) ? Math.round(Number(blk.saveDC)) : autoDC;
+  const attackBonus = blk?.manualAttack && Number.isFinite(Number(blk.attackBonus)) ? Math.round(Number(blk.attackBonus)) : autoAttack;
+  let derivedMax = 0;
+  for (const t of (blk?.powers || [])) {
+    if (Number.isFinite(Number(t.level)) && Number(t.level) > derivedMax) derivedMax = Number(t.level);
+  }
+  const maxPowerLevel = blk?.innate ? derivedMax : Math.max(derivedMax, Math.max(0, Math.min(9, Math.round(Number(blk?.maxPowerLevel) || 0))));
+  return { saveDC, attackBonus, autoDC, autoAttack, maxPowerLevel };
+}
+
+function sbCreatorFormatCastingNote(blk, sbName, scores, pb) {
+  const stats = sbCreatorComputeCastingStats(blk, scores, pb);
+  const actor = String(sbName || "").trim() || "The creature";
+  const isTech = blk.kind === "tech";
+  const label = isTech ? "tech" : "force";
+  const capLabel = isTech ? "Tech" : "Force";
+  const atkStr = stats.attackBonus >= 0 ? "+" + stats.attackBonus : "-" + Math.abs(stats.attackBonus);
+  if (blk.innate) {
+    return `${actor}'s innate ${label}casting ability is ${blk.ability} (power save DC ${stats.saveDC}, ${atkStr} to hit with ${label} attacks). It can innately cast the following ${label} powers:`;
+  }
+  const clPart = Number(blk.casterLevel) > 0 ? `${actor} is a ${sbCreatorOrdinal(blk.casterLevel)}-level ${label}caster. Its ` : `${actor}'s `;
+  const ptsPart = Number(blk.points) > 0 ? `, ${Math.round(Number(blk.points))} ${label} points` : "";
+  return `${clPart}${capLabel}casting ability is ${blk.ability} (power save DC ${stats.saveDC}, ${atkStr} to hit with ${label} attacks${ptsPart}). It knows the following ${label} powers:`;
+}
+
+function _sbDefaultDurationSpec() {
+  return { anchor: "", value: 1, unit: "minute" };
+}
+
+function _sbHydrateDurationSpec(raw) {
+  if (!raw || typeof raw !== "object" || !raw.anchor) return _sbDefaultDurationSpec();
+  const anchor = String(raw.anchor);
+  const val = Number.isFinite(Number(raw.value)) && Number(raw.value) > 0 ? Math.round(Number(raw.value)) : 1;
+  const unit = SB_CREATOR_DURATION_UNITS.some(u => u.value === raw.unit) ? raw.unit : "minute";
+  return { anchor, value: val, unit };
+}
+
+function _sbSerializeDurationSpec(ds) {
+  if (!ds || !ds.anchor) return null;
+  const anchor = String(ds.anchor).trim();
+  if (!anchor) return null;
+  if (anchor === "timed") {
+    const val = Math.max(1, Math.round(Number(ds.value) || 1));
+    const unit = SB_CREATOR_DURATION_UNITS.some(u => u.value === ds.unit) ? ds.unit : "minute";
+    return { anchor: "timed", value: val, unit };
+  }
+  return { anchor };
+}
+
+function _sbDefaultTurnTrigger() {
+  return {
+    timing: "endOfTurn",
+    actor: "target",
+    kind: "repeatSave",
+    inArea: false,
+    saveAbility: "Constitution",
+    saveDcFormula: "13",
+    endOnSuccess: true,
+    formula: "",
+    note: "",
+    _raw: null,
+    _edited: true
+  };
+}
+
+function _sbHydrateTurnTriggers(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  return rawList.filter(t => t && typeof t === "object").map(t => ({
+    timing: SB_CREATOR_TRIGGER_TIMINGS.some(x => x.value === t.timing) ? t.timing : "endOfTurn",
+    actor: SB_CREATOR_TRIGGER_ACTORS.some(x => x.value === t.actor) ? t.actor : "target",
+    kind: SB_CREATOR_TRIGGER_KINDS.some(x => x.value === t.kind) ? t.kind : "prompt",
+    inArea: Boolean(t.inArea),
+    saveAbility: String(t.save?.ability || ""),
+    saveDcFormula: t.save?.dcFormula !== undefined && t.save?.dcFormula !== null
+      ? String(t.save.dcFormula)
+      : (Number.isFinite(Number(t.save?.dc)) ? String(t.save.dc) : ""),
+    endOnSuccess: Boolean(t.endOnSuccess),
+    formula: String(t.formula || ""),
+    note: String(t.note || ""),
+    _raw: structuredClone(t),
+    _edited: false
+  }));
+}
+
+function _sbSerializeTurnTriggers(list) {
+  if (!Array.isArray(list) || !list.length) return [];
+  const out = [];
+  for (const t of list) {
+    if (!t) continue;
+    if (!t._edited && t._raw) {
+      out.push(structuredClone(t._raw));
+      continue;
+    }
+    const note = String(t.note || "").trim();
+    if (!note) continue;
+    const rec = {
+      timing: t.timing || "endOfTurn",
+      actor: t.actor || "target",
+      kind: t.kind || "prompt"
+    };
+    if (t.inArea) rec.inArea = true;
+    if (t.saveAbility) {
+      const saveObj = { ability: t.saveAbility };
+      if (String(t.saveDcFormula || "").trim()) saveObj.dcFormula = String(t.saveDcFormula).trim();
+      rec.save = saveObj;
+    }
+    if (String(t.formula || "").trim()) rec.formula = sbCreatorNormalizeFormulaData(t.formula);
+    if (t.endOnSuccess) rec.endOnSuccess = true;
+    rec.note = note;
+    out.push(rec);
+  }
+  return out;
+}
+
+function _sbDefaultEffectDraft(type, parentItem = null) {
+  const baseName = String(parentItem?.name || "").trim();
+  const baseSlug = sbCreatorSlug(baseName || "ability");
+  if (type === "zeroHpStopper") {
+    return {
+      type: "zeroHpStopper",
+      name: baseName,
+      mode: "auto",
+      resourceId: "",
+      saveAbility: "",
+      saveDCBase: "",
+      saveDCIncrement: "",
+      saveCountKey: "",
+      allowMassiveDamage: false,
+      note: "Drops to 1 hit point instead of 0 hit points when not killed outright.",
+      _raw: null,
+      _edited: true
+    };
+  }
+  if (type === "conditionRule") {
+    return {
+      type: "conditionRule",
+      condition: "stunned",
+      mode: "inflict",
+      saveAbility: "Constitution",
+      saveDC: "13",
+      auraRadius: "",
+      note: "",
+      _raw: null,
+      _edited: true
+    };
+  }
+  if (type === "saveMod") {
+    return {
+      type: "saveMod",
+      abilities: "all",
+      mode: "advantage",
+      value: "",
+      condition: "against Force powers and other magical effects",
+      note: "",
+      _raw: null,
+      _edited: true
+    };
+  }
+  if (type === "conditionalCheckMod") {
+    return {
+      type: "conditionalCheckMod",
+      skills: "Perception",
+      mode: "advantage",
+      value: "",
+      condition: "relying on sight or hearing",
+      note: "",
+      _raw: null,
+      _edited: true
+    };
+  }
+  if (type === "acBonus") {
+    return {
+      type: "acBonus",
+      value: 2,
+      condition: "",
+      note: "",
+      _raw: null,
+      _edited: true
+    };
+  }
+  if (type === "damageReduction") {
+    return {
+      type: "damageReduction",
+      amount: "3",
+      damageTypes: "kinetic",
+      minDamage: 0,
+      condition: "",
+      note: "",
+      _raw: null,
+      _edited: true
+    };
+  }
+  if (type === "actionGrant") {
+    return {
+      type: "actionGrant",
+      zone: "special",
+      name: baseName,
+      summary: "",
+      targetScope: "",
+      auraRadius: "",
+      resourceId: "",
+      toggleName: "",
+      _raw: null,
+      _edited: true
+    };
+  }
+  if (type === "resourcePool") {
+    return {
+      type: "resourcePool",
+      id: "sb_" + baseSlug,
+      name: baseName || "Custom Pool",
+      max: "1",
+      recharge: "long",
+      rechargeNote: "",
+      _raw: null,
+      _edited: true
+    };
+  }
+  return {
+    type: "contextualNote",
+    surface: "defenses",
+    title: baseName || "Special Rule",
+    pillLabel: "",
+    pillTone: "",
+    text: "",
+    _raw: null,
+    _edited: true
+  };
+}
+
+function _sbHydrateEffects(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  return rawList.filter(ef => ef && typeof ef === "object" && ef.type).map(ef => {
+    const raw = structuredClone(ef);
+    if (!SB_CREATOR_EDITABLE_EFFECT_TYPE_SET.has(ef.type)) {
+      return { type: ef.type, _passthrough: true, _raw: raw, _edited: false };
+    }
+    if (ef.type === "zeroHpStopper") {
+      return {
+        type: "zeroHpStopper",
+        name: String(ef.name || ""),
+        mode: ef.mode === "prompt" ? "prompt" : "auto",
+        resourceId: String(ef.resourceId || ""),
+        saveAbility: String(ef.saveAbility || ""),
+        saveDCBase: Number.isFinite(Number(ef.saveDCBase)) ? String(ef.saveDCBase) : "",
+        saveDCIncrement: Number.isFinite(Number(ef.saveDCIncrement)) ? String(ef.saveDCIncrement) : "",
+        saveCountKey: String(ef.saveCountKey || ""),
+        allowMassiveDamage: Boolean(ef.allowMassiveDamage),
+        note: String(ef.note || ""),
+        _raw: raw,
+        _edited: false
+      };
+    }
+    if (ef.type === "conditionRule") {
+      const condStr = Array.isArray(ef.condition) ? String(ef.condition[0] || "stunned") : String(ef.condition || "stunned");
+      return {
+        type: "conditionRule",
+        condition: condStr.toLowerCase(),
+        mode: String(ef.mode || "inflict"),
+        saveAbility: String(ef.save?.ability || ""),
+        saveDC: Number.isFinite(Number(ef.save?.dc)) ? String(ef.save.dc) : String(ef.save?.dcFormula || ""),
+        auraRadius: String(ef.auraRadius || ""),
+        note: String(ef.note || ""),
+        _raw: raw,
+        _edited: false
+      };
+    }
+    if (ef.type === "saveMod") {
+      const ab = ef.abilities === "all" ? "all" : (Array.isArray(ef.abilities) && ef.abilities.length === 1 ? String(ef.abilities[0]) : "all");
+      return {
+        type: "saveMod",
+        abilities: ab,
+        mode: String(ef.mode || "advantage"),
+        value: ef.value !== undefined && ef.value !== null ? String(ef.value) : "",
+        condition: String(ef.condition || ""),
+        note: String(ef.note || ""),
+        _raw: raw,
+        _edited: false
+      };
+    }
+    if (ef.type === "conditionalCheckMod") {
+      const sk = ef.skills === "all" ? "all" : (Array.isArray(ef.skills) && ef.skills.length === 1 ? String(ef.skills[0]) : "all");
+      return {
+        type: "conditionalCheckMod",
+        skills: sk,
+        mode: String(ef.mode || "advantage"),
+        value: ef.value !== undefined && ef.value !== null ? String(ef.value) : "",
+        condition: String(ef.condition || ""),
+        note: String(ef.note || ""),
+        _raw: raw,
+        _edited: false
+      };
+    }
+    if (ef.type === "acBonus") {
+      return {
+        type: "acBonus",
+        value: Number.isFinite(Number(ef.value)) ? Number(ef.value) : 1,
+        condition: String(ef.condition || ""),
+        note: String(ef.note || ""),
+        _raw: raw,
+        _edited: false
+      };
+    }
+    if (ef.type === "damageReduction") {
+      return {
+        type: "damageReduction",
+        amount: ef.amount !== undefined && ef.amount !== null ? String(ef.amount) : "1",
+        damageTypes: Array.isArray(ef.damageTypes) ? ef.damageTypes.join(", ") : String(ef.damageTypes || "kinetic"),
+        minDamage: Number.isFinite(Number(ef.minDamage)) ? Math.max(0, Math.round(Number(ef.minDamage))) : 0,
+        condition: String(ef.condition || ""),
+        note: String(ef.note || ""),
+        _raw: raw,
+        _edited: false
+      };
+    }
+    if (ef.type === "actionGrant") {
+      return {
+        type: "actionGrant",
+        zone: SB_CREATOR_ACTION_ZONES.some(z => z.value === ef.zone) ? ef.zone : "special",
+        name: String(ef.name || ""),
+        summary: String(ef.summary || ""),
+        targetScope: ef.targetScope === "selfOrAllies" ? "selfOrAllies" : "",
+        auraRadius: String(ef.auraRadius || ""),
+        resourceId: String(ef.resourceId || ""),
+        toggleName: String(ef.toggleEffect?.name || ""),
+        _raw: raw,
+        _edited: false
+      };
+    }
+    if (ef.type === "resourcePool") {
+      return {
+        type: "resourcePool",
+        id: String(ef.id || ""),
+        name: String(ef.name || ""),
+        max: ef.max !== undefined && ef.max !== null ? String(ef.max) : "1",
+        recharge: SB_CREATOR_RESOURCE_RECHARGES.some(r => r.value === ef.recharge) ? ef.recharge : "long",
+        rechargeNote: String(ef.rechargeNote || ""),
+        _raw: raw,
+        _edited: false
+      };
+    }
+    return {
+      type: "contextualNote",
+      surface: SB_CREATOR_CONTEXTUAL_SURFACES.includes(ef.surface) ? ef.surface : "defenses",
+      title: String(ef.title || ""),
+      pillLabel: String(ef.pillLabel || ""),
+      pillTone: String(ef.pillTone || ""),
+      text: String(ef.text || ""),
+      _raw: raw,
+      _edited: false
+    };
+  });
+}
+
+function _sbSerializeEffects(list, parentItem = null) {
+  if (!Array.isArray(list) || !list.length) return [];
+  const out = [];
+  for (const ef of list) {
+    if (!ef || !ef.type) continue;
+    if (ef._passthrough || (!ef._edited && ef._raw)) {
+      if (ef._raw) out.push(structuredClone(ef._raw));
+      continue;
+    }
+    const preservedMeta = {};
+    if (ef._raw && typeof ef._raw === "object") {
+      for (const k of ["when", "modifiesActions", "durationSpec", "turnTriggers", "cadence", "reactionKind", "rechargeMin", "priority", "consumeEffect", "pointPool", "pointCost"]) {
+        if (ef._raw[k] !== undefined) preservedMeta[k] = structuredClone(ef._raw[k]);
+      }
+    }
+    if (ef.type === "zeroHpStopper") {
+      const rec = {
+        ...preservedMeta,
+        type: "zeroHpStopper",
+        name: String(ef.name || parentItem?.name || "0 HP Stopper").trim(),
+        mode: ef.mode === "prompt" ? "prompt" : "auto",
+        note: String(ef.note || "").trim() || "Drops to 1 hit point instead of 0 hit points."
+      };
+      if (String(ef.resourceId || "").trim()) rec.resourceId = String(ef.resourceId).trim();
+      if (String(ef.saveAbility || "").trim()) {
+        rec.saveAbility = String(ef.saveAbility).trim();
+        const dcBase = Number(ef.saveDCBase);
+        if (Number.isFinite(dcBase) && dcBase > 0) rec.saveDCBase = Math.round(dcBase);
+        const dcInc = Number(ef.saveDCIncrement);
+        if (Number.isFinite(dcInc) && dcInc > 0) rec.saveDCIncrement = Math.round(dcInc);
+        if (String(ef.saveCountKey || "").trim()) rec.saveCountKey = String(ef.saveCountKey).trim();
+        else rec.saveCountKey = "sb_" + sbCreatorSlug(rec.name) + "_saves";
+      }
+      if (ef.allowMassiveDamage) rec.allowMassiveDamage = true;
+      out.push(rec);
+    } else if (ef.type === "conditionRule") {
+      const condRaw = String(ef.condition || "stunned").trim();
+      const condCap = condRaw ? condRaw.charAt(0).toUpperCase() + condRaw.slice(1) : "Stunned";
+      const rec = {
+        ...preservedMeta,
+        type: "conditionRule",
+        condition: Array.isArray(ef._raw?.condition) && ef._raw.condition.length > 1 ? structuredClone(ef._raw.condition) : condCap,
+        mode: String(ef.mode || "inflict")
+      };
+      if (String(ef.saveAbility || "").trim()) {
+        const saveObj = { ability: String(ef.saveAbility).trim() };
+        const dcStr = String(ef.saveDC || "").trim();
+        if (dcStr) {
+          const num = Number(dcStr);
+          if (Number.isFinite(num) && /^\d+$/.test(dcStr)) saveObj.dc = Math.round(num);
+          else saveObj.dcFormula = dcStr;
+        }
+        rec.save = saveObj;
+      }
+      if (String(ef.auraRadius || "").trim()) rec.auraRadius = String(ef.auraRadius).trim();
+      if (String(ef.note || "").trim()) rec.note = String(ef.note).trim();
+      out.push(rec);
+    } else if (ef.type === "saveMod") {
+      const rec = {
+        ...preservedMeta,
+        type: "saveMod",
+        abilities: ef.abilities === "all" ? "all" : [String(ef.abilities || "Wisdom")],
+        mode: String(ef.mode || "advantage")
+      };
+      const numVal = Number(ef.value);
+      if (String(ef.value || "").trim() !== "" && Number.isFinite(numVal)) rec.value = Math.round(numVal);
+      if (String(ef.condition || "").trim()) rec.condition = String(ef.condition).trim();
+      if (String(ef.note || "").trim()) rec.note = String(ef.note).trim();
+      out.push(rec);
+    } else if (ef.type === "conditionalCheckMod") {
+      const rec = {
+        ...preservedMeta,
+        type: "conditionalCheckMod",
+        skills: ef.skills === "all" ? "all" : [String(ef.skills || "Perception")],
+        mode: String(ef.mode || "advantage"),
+        condition: String(ef.condition || "").trim() || "under the specified condition"
+      };
+      const numVal = Number(ef.value);
+      if (String(ef.value || "").trim() !== "" && Number.isFinite(numVal)) rec.value = Math.round(numVal);
+      if (String(ef.note || "").trim()) rec.note = String(ef.note).trim();
+      out.push(rec);
+    } else if (ef.type === "acBonus") {
+      const rec = {
+        ...preservedMeta,
+        type: "acBonus",
+        value: Number.isFinite(Number(ef.value)) ? Math.round(Number(ef.value)) : 1
+      };
+      if (String(ef.condition || "").trim()) rec.condition = String(ef.condition).trim();
+      if (String(ef.note || "").trim()) rec.note = String(ef.note).trim();
+      out.push(rec);
+    } else if (ef.type === "damageReduction") {
+      const amtStr = String(ef.amount || "1").trim();
+      const amtNum = Number(amtStr);
+      const types = String(ef.damageTypes || "kinetic").split(/[,;]/).map(s => s.trim().toLowerCase()).filter(Boolean);
+      const rec = {
+        ...preservedMeta,
+        type: "damageReduction",
+        amount: /^\d+$/.test(amtStr) && Number.isFinite(amtNum) ? Math.round(amtNum) : amtStr,
+        damageTypes: types.length ? types : ["kinetic"],
+        minDamage: Math.max(0, Math.round(Number(ef.minDamage) || 0))
+      };
+      if (String(ef.condition || "").trim()) rec.condition = String(ef.condition).trim();
+      if (String(ef.note || "").trim()) rec.note = String(ef.note).trim();
+      out.push(rec);
+    } else if (ef.type === "actionGrant") {
+      const rec = {
+        ...preservedMeta,
+        type: "actionGrant",
+        zone: SB_CREATOR_ACTION_ZONES.some(z => z.value === ef.zone) ? ef.zone : "special",
+        name: String(ef.name || parentItem?.name || "Action").trim(),
+        summary: String(ef.summary || parentItem?.text || "").trim()
+      };
+      if (ef.targetScope === "selfOrAllies") rec.targetScope = "selfOrAllies";
+      if (String(ef.auraRadius || "").trim()) rec.auraRadius = String(ef.auraRadius).trim();
+      if (String(ef.resourceId || "").trim()) rec.resourceId = String(ef.resourceId).trim();
+      if (String(ef.toggleName || "").trim()) {
+        rec.toggleEffect = ef._raw?.toggleEffect
+          ? { ...structuredClone(ef._raw.toggleEffect), name: String(ef.toggleName).trim() }
+          : { name: String(ef.toggleName).trim(), note: rec.summary || rec.name };
+      }
+      out.push(rec);
+    } else if (ef.type === "resourcePool") {
+      const maxStr = String(ef.max || "1").trim();
+      const maxNum = Number(maxStr);
+      const rec = {
+        ...preservedMeta,
+        type: "resourcePool",
+        id: String(ef.id || ("sb_" + sbCreatorSlug(ef.name || parentItem?.name || "pool"))).trim(),
+        name: String(ef.name || parentItem?.name || "Resource Pool").trim(),
+        max: /^\d+$/.test(maxStr) && Number.isFinite(maxNum) ? Math.max(1, Math.round(maxNum)) : (maxStr || 1),
+        recharge: SB_CREATOR_RESOURCE_RECHARGES.some(r => r.value === ef.recharge) ? ef.recharge : "long"
+      };
+      if (String(ef.rechargeNote || "").trim()) rec.rechargeNote = String(ef.rechargeNote).trim();
+      out.push(rec);
+    } else if (ef.type === "contextualNote") {
+      const rec = {
+        ...preservedMeta,
+        type: "contextualNote",
+        surface: SB_CREATOR_CONTEXTUAL_SURFACES.includes(ef.surface) ? ef.surface : "defenses",
+        title: String(ef.title || parentItem?.name || "Special Rule").trim(),
+        text: String(ef.text || parentItem?.text || "").trim()
+      };
+      if (String(ef.pillLabel || "").trim()) rec.pillLabel = String(ef.pillLabel).trim();
+      if (String(ef.pillTone || "").trim()) rec.pillTone = String(ef.pillTone).trim();
+      out.push(rec);
+    }
+  }
+  return out;
+}
+
+function sbCreatorFormatDurationLabel(ds) {
+  if (!ds || !ds.anchor) return "";
+  if (ds.anchor === "timed") {
+    const v = Math.max(1, Math.round(Number(ds.value) || 1));
+    const u = ds.unit || "minute";
+    return `${v} ${u}${v === 1 ? "" : "s"}`;
+  }
+  const found = SB_CREATOR_DURATION_ANCHORS.find(a => a.value === ds.anchor);
+  return found ? found.label : ds.anchor;
+}
+
+function sbCreatorSummarizeStructuredMechanics(item) {
+  const chips = [];
+  if (!item || typeof item !== "object") return chips;
+  if (item.durationSpec?.anchor) {
+    chips.push("Duration: " + sbCreatorFormatDurationLabel(item.durationSpec));
+  }
+  if (Array.isArray(item.turnTriggers)) {
+    for (const tr of item.turnTriggers) {
+      if (!tr) continue;
+      const tLbl = SB_CREATOR_TRIGGER_TIMINGS.find(x => x.value === tr.timing)?.label || tr.timing;
+      const kLbl = SB_CREATOR_TRIGGER_KINDS.find(x => x.value === tr.kind)?.label || tr.kind;
+      chips.push(`Trigger: ${tLbl} (${tr.actor || "target"}) · ${kLbl}`);
+    }
+  }
+  if (Array.isArray(item.effects)) {
+    for (const ef of item.effects) {
+      if (!ef || !ef.type) continue;
+      if (ef.type === "zeroHpStopper") {
+        chips.push(`0 HP Stopper (${ef.mode === "prompt" ? "Prompt" : "Auto"})`);
+      } else if (ef.type === "conditionRule") {
+        const cond = Array.isArray(ef.condition) ? ef.condition.join("/") : (ef.condition || "condition");
+        const saveBit = ef.saveAbility ? ` · DC ${ef.saveDC || "?"} ${ef.saveAbility}` : "";
+        chips.push(`Condition: ${cond} (${ef.mode || "inflict"}${saveBit})`);
+      } else if (ef.type === "saveMod") {
+        chips.push(`Save: ${ef.mode || "mod"} (${ef.abilities === "all" ? "all" : ef.abilities})`);
+      } else if (ef.type === "conditionalCheckMod") {
+        chips.push(`Skill: ${ef.mode || "mod"} (${ef.skills === "all" ? "all" : ef.skills})`);
+      } else if (ef.type === "acBonus") {
+        chips.push(`AC ${sbCreatorSigned(ef.value || 0)}`);
+      } else if (ef.type === "damageReduction") {
+        chips.push(`DR ${ef.amount || 0}`);
+      } else if (ef.type === "actionGrant") {
+        chips.push(`Grant: ${ef.zone || "special"}${ef.targetScope === "selfOrAllies" ? " (Self/Allies)" : ""}`);
+      } else if (ef.type === "resourcePool") {
+        chips.push(`Pool: ${ef.name || ef.id || "resource"} (${ef.max || 1})`);
+      } else if (ef.type === "contextualNote") {
+        chips.push(`Note: ${ef.surface || "defenses"}${ef.pillLabel ? " · " + ef.pillLabel : ""}`);
+      } else {
+        chips.push(`Effect: ${ef.type}`);
+      }
+    }
+  }
+  return chips;
+}
+
+function _sbCountStructuredMechanics(item) {
+  if (!item || typeof item !== "object") return 0;
+  return (item.durationSpec?.anchor ? 1 : 0)
+    + (Array.isArray(item.turnTriggers) ? item.turnTriggers.length : 0)
+    + (Array.isArray(item.effects) ? item.effects.length : 0);
+}
+
+function _sbHydrateTraitItem(tr) {
+  const cadence = tr.rechargeMin ? "recharge"
+    : (tr.usesPerDay ? "perDay" : (tr.cadence || "unlimited"));
+  const uses = tr.usesPerDay || tr.uses || 1;
+  const rechargeMin = tr.rechargeMin || 5;
+  return {
+    name: String(tr.name || ""),
+    text: String(tr.text || ""),
+    cadence,
+    uses: Number.isInteger(uses) && uses > 0 ? uses : 1,
+    rechargeMin: Number.isInteger(rechargeMin) && rechargeMin >= 2 && rechargeMin <= 6 ? rechargeMin : 5,
+    reactionKind: String(tr.reactionKind || ""),
+    durationSpec: _sbHydrateDurationSpec(tr.durationSpec),
+    turnTriggers: _sbHydrateTurnTriggers(tr.turnTriggers),
+    effects: _sbHydrateEffects(tr.effects),
+    _showMechanics: false,
+    _newEffectType: "zeroHpStopper",
+    _raw: structuredClone(tr),
+    _edited: false
+  };
+}
+
+function _sbSerializeTraitItem(tr) {
+  if (!tr._edited && tr._raw) return structuredClone(tr._raw);
+  const entry = {
+    name: String(tr.name || "").trim(),
+    text: String(tr.text || "").trim()
+  };
+  if (tr.reactionKind && SB_CREATOR_ALL_REACTION_KINDS.includes(tr.reactionKind)) {
+    entry.reactionKind = tr.reactionKind;
+  }
+  if (tr.cadence === "recharge") {
+    entry.cadence = "recharge";
+    entry.rechargeMin = Math.max(2, Math.min(6, Math.round(Number(tr.rechargeMin) || 5)));
+  } else if (tr.cadence === "perDay") {
+    entry.cadence = "perDay";
+    entry.usesPerDay = Math.max(1, Math.min(20, Math.round(Number(tr.uses) || 1)));
+  } else if (tr.cadence === "oncePerShortRest" || tr.cadence === "oncePerLongRest") {
+    entry.cadence = tr.cadence;
+    entry.uses = Math.max(1, Math.min(20, Math.round(Number(tr.uses) || 1)));
+  } else if (tr.cadence === "oncePerTurn" || tr.cadence === "oncePerRound") {
+    entry.cadence = tr.cadence;
+  }
+  const ds = _sbSerializeDurationSpec(tr.durationSpec);
+  if (ds) entry.durationSpec = ds;
+  const triggers = _sbSerializeTurnTriggers(tr.turnTriggers);
+  if (triggers.length) entry.turnTriggers = triggers;
+  const effs = _sbSerializeEffects(tr.effects, entry);
+  if (effs.length) entry.effects = effs;
+  return entry;
+}
+
+function _sbHydrateLegendaryAction(la) {
+  const cadence = la.rechargeMin ? "recharge"
+    : (la.usesPerDay ? "perDay" : (la.cadence || "unlimited"));
+  const uses = la.usesPerDay || la.uses || 1;
+  const rechargeMin = la.rechargeMin || 5;
+  return {
+    name: String(la.name || ""),
+    cost: Math.max(1, Math.min(3, Number(la.cost) || 1)),
+    reactionKind: "legendary",
+    cadence,
+    uses: Number.isInteger(uses) && uses > 0 ? uses : 1,
+    rechargeMin: Number.isInteger(rechargeMin) && rechargeMin >= 2 && rechargeMin <= 6 ? rechargeMin : 5,
+    durationSpec: _sbHydrateDurationSpec(la.durationSpec),
+    turnTriggers: _sbHydrateTurnTriggers(la.turnTriggers),
+    effects: _sbHydrateEffects(la.effects),
+    text: String(la.text || ""),
+    _showMechanics: false,
+    _newEffectType: "conditionRule",
+    _raw: structuredClone(la),
+    _edited: false
+  };
+}
+
+function _sbSerializeLegendaryAction(la) {
+  if (!la._edited && la._raw) return structuredClone(la._raw);
+  const entry = {
+    name: String(la.name || "").trim(),
+    cost: Math.max(1, Math.min(3, Math.round(Number(la.cost) || 1))),
+    reactionKind: "legendary",
+    text: String(la.text || "").trim()
+  };
+  if (la.cadence === "recharge") {
+    entry.cadence = "recharge";
+    entry.rechargeMin = Math.max(2, Math.min(6, Math.round(Number(la.rechargeMin) || 5)));
+  } else if (la.cadence === "perDay") {
+    entry.cadence = "perDay";
+    entry.usesPerDay = Math.max(1, Math.min(20, Math.round(Number(la.uses) || 1)));
+  } else if (la.cadence === "oncePerShortRest" || la.cadence === "oncePerLongRest") {
+    entry.cadence = la.cadence;
+    entry.uses = Math.max(1, Math.min(20, Math.round(Number(la.uses) || 1)));
+  } else if (la.cadence === "oncePerTurn" || la.cadence === "oncePerRound") {
+    entry.cadence = la.cadence;
+  }
+  const ds = _sbSerializeDurationSpec(la.durationSpec);
+  if (ds) entry.durationSpec = ds;
+  const triggers = _sbSerializeTurnTriggers(la.turnTriggers);
+  if (triggers.length) entry.turnTriggers = triggers;
+  const effs = _sbSerializeEffects(la.effects, entry);
+  if (effs.length) entry.effects = effs;
+  return entry;
+}
+
+function _sbHydrateLairAction(la) {
+  const cadence = la.rechargeMin ? "recharge"
+    : (la.usesPerDay ? "perDay" : (la.cadence || "oncePerRound"));
+  const uses = la.usesPerDay || la.uses || 1;
+  const rechargeMin = la.rechargeMin || 5;
+  return {
+    name: String(la.name || ""),
+    reactionKind: "lair",
+    cadence,
+    uses: Number.isInteger(uses) && uses > 0 ? uses : 1,
+    rechargeMin: Number.isInteger(rechargeMin) && rechargeMin >= 2 && rechargeMin <= 6 ? rechargeMin : 5,
+    durationSpec: _sbHydrateDurationSpec(la.durationSpec),
+    turnTriggers: _sbHydrateTurnTriggers(la.turnTriggers),
+    effects: _sbHydrateEffects(la.effects),
+    text: String(la.text || ""),
+    _showMechanics: false,
+    _newEffectType: "conditionRule",
+    _raw: structuredClone(la),
+    _edited: false
+  };
+}
+
+function _sbSerializeLairAction(la) {
+  if (!la._edited && la._raw) return structuredClone(la._raw);
+  const entry = {
+    ...(String(la.name || "").trim() ? { name: String(la.name).trim() } : {}),
+    reactionKind: "lair",
+    text: String(la.text || "").trim()
+  };
+  if (la.cadence === "recharge") {
+    entry.cadence = "recharge";
+    entry.rechargeMin = Math.max(2, Math.min(6, Math.round(Number(la.rechargeMin) || 5)));
+  } else if (la.cadence === "perDay") {
+    entry.cadence = "perDay";
+    entry.usesPerDay = Math.max(1, Math.min(20, Math.round(Number(la.uses) || 1)));
+  } else if (la.cadence === "oncePerShortRest" || la.cadence === "oncePerLongRest") {
+    entry.cadence = la.cadence;
+    entry.uses = Math.max(1, Math.min(20, Math.round(Number(la.uses) || 1)));
+  } else if (la.cadence === "oncePerTurn" || la.cadence === "oncePerRound") {
+    entry.cadence = la.cadence;
+  }
+  const ds = _sbSerializeDurationSpec(la.durationSpec);
+  if (ds) entry.durationSpec = ds;
+  const triggers = _sbSerializeTurnTriggers(la.turnTriggers);
+  if (triggers.length) entry.turnTriggers = triggers;
+  const effs = _sbSerializeEffects(la.effects, entry);
+  if (effs.length) entry.effects = effs;
+  return entry;
+}
+
+function _sbHydrateActionItem(item, defaultReactionKind = "") {
+  const cadence = item.rechargeMin ? "recharge"
+    : (item.usesPerDay ? "perDay" : (item.cadence || "unlimited"));
+  const uses = item.usesPerDay || item.uses || 1;
+  const rechargeMin = item.rechargeMin || 5;
+  const hasAttack = Boolean(item.attack && typeof item.attack === "object");
+  const atk = hasAttack ? {
+    kind: item.attack.kind || "meleeWeapon",
+    toHit: Number.isFinite(Number(item.attack.toHit)) ? Math.round(Number(item.attack.toHit)) : 0,
+    reach: String(item.attack.reach || ""),
+    range: String(item.attack.range || ""),
+    target: String(item.attack.target || "one target"),
+    hits: Array.isArray(item.attack.hits) && item.attack.hits.length
+      ? item.attack.hits.map(h => ({
+        average: Number.isFinite(Number(h.average)) ? Math.round(Number(h.average)) : sbCreatorComputeDiceAverage(h.formula),
+        formula: String(h.formula || ""),
+        damageType: String(h.damageType || "energy").toLowerCase()
+      }))
+      : [{ average: 5, formula: "1d6 + 2", damageType: "energy" }]
+  } : {
+    kind: "meleeWeapon",
+    toHit: 4,
+    reach: "5 ft.",
+    range: "",
+    target: "one target",
+    hits: [{ average: 6, formula: "1d8 + 2", damageType: "energy" }]
+  };
+  return {
+    name: String(item.name || ""),
+    text: String(item.text || ""),
+    isMultiattack: Boolean(item.isMultiattack),
+    cadence,
+    uses: Number.isInteger(uses) && uses > 0 ? uses : 1,
+    rechargeMin: Number.isInteger(rechargeMin) && rechargeMin >= 2 && rechargeMin <= 6 ? rechargeMin : 5,
+    reactionKind: item.reactionKind || defaultReactionKind,
+    hasAttack,
+    attack: atk,
+    saveDC: "",
+    saveAbility: "",
+    durationSpec: _sbHydrateDurationSpec(item.durationSpec),
+    turnTriggers: _sbHydrateTurnTriggers(item.turnTriggers),
+    effects: _sbHydrateEffects(item.effects),
+    _showMechanics: false,
+    _newEffectType: defaultReactionKind ? "acBonus" : "conditionRule",
+    _raw: structuredClone(item),
+    _edited: false
+  };
+}
+
+function _sbHydrateCastingBlock(blk, scores, pb) {
+  const kind = blk.kind === "tech" ? "tech" : "force";
+  const innate = Boolean(blk.innate);
+  const ability = blk.ability || (kind === "tech" ? "Intelligence" : "Wisdom");
+  const mod = sbCreatorAbilityMod(scores?.[ability] ?? 10);
+  const autoDC = 8 + pb + mod;
+  const autoAtk = pb + mod;
+  const saveDC = Number.isFinite(Number(blk.saveDC)) ? Math.round(Number(blk.saveDC)) : autoDC;
+  const attackBonus = Number.isFinite(Number(blk.attackBonus)) ? Math.round(Number(blk.attackBonus)) : autoAtk;
+  return {
+    kind,
+    innate,
+    casterLevel: Number.isFinite(Number(blk.casterLevel)) ? Math.round(Number(blk.casterLevel)) : (innate ? 0 : 1),
+    ability,
+    manualDC: Number.isFinite(Number(blk.saveDC)) && saveDC !== autoDC,
+    saveDC,
+    manualAttack: Number.isFinite(Number(blk.attackBonus)) && attackBonus !== autoAtk,
+    attackBonus,
+    points: Number.isFinite(Number(blk.points)) ? Math.round(Number(blk.points)) : (innate ? 0 : 8),
+    maxPowerLevel: Number.isFinite(Number(blk.maxPowerLevel)) ? Math.round(Number(blk.maxPowerLevel)) : 0,
+    note: String(blk.note || "").trim().replace(/^(?:Innate\s+)?(?:Force|Tech)[- ]?casting\.\s*/i, ""),
+    powers: Array.isArray(blk.powers) ? blk.powers.map(t => ({
+      tier: String(t.tier || "At will"),
+      ...(Number.isFinite(Number(t.level)) ? { level: Number(t.level) } : {}),
+      ...(Number.isFinite(Number(t.perDay)) ? { perDay: Number(t.perDay) } : {}),
+      list: Array.isArray(t.list) ? t.list.map(_sbCanonicalPowerName).filter(Boolean) : []
+    })) : [],
+    _pickerSearch: "",
+    _pickerLevel: "all",
+    _pickerAlignment: "all",
+    _innateTier: "At will",
+    _noteEdited: false,
+    _raw: structuredClone(blk),
+    _edited: false
+  };
+}
+
+function _sbSerializeActionItem(item, opts = {}) {
+  if (!item._edited && item._raw) {
+    return structuredClone(item._raw);
+  }
+  const entry = {
+    name: String(item.name || "").trim(),
+    text: String(item.text || "").trim() || (item.hasAttack ? sbCreatorComposeAttackText(item) : "")
+  };
+  if (opts.allowMultiattack && item.isMultiattack) entry.isMultiattack = true;
+  if (opts.reactionKind) entry.reactionKind = item.reactionKind || opts.reactionKind;
+  if (item.cadence === "recharge") {
+    entry.cadence = "recharge";
+    entry.rechargeMin = Math.max(2, Math.min(6, Math.round(Number(item.rechargeMin) || 5)));
+  } else if (item.cadence === "perDay") {
+    entry.cadence = "perDay";
+    entry.usesPerDay = Math.max(1, Math.min(20, Math.round(Number(item.uses) || 1)));
+  } else if (item.cadence === "oncePerShortRest" || item.cadence === "oncePerLongRest") {
+    entry.cadence = item.cadence;
+    entry.uses = Math.max(1, Math.min(20, Math.round(Number(item.uses) || 1)));
+  } else if (item.cadence === "oncePerTurn" || item.cadence === "oncePerRound") {
+    entry.cadence = item.cadence;
+  }
+  if (opts.allowAttack && item.hasAttack && item.attack) {
+    const a = item.attack;
+    const hits = (Array.isArray(a.hits) ? a.hits : [])
+      .filter(h => String(h?.formula || "").trim() || Number(h?.average) > 0)
+      .map(h => {
+        const form = sbCreatorNormalizeFormulaData(h.formula);
+        const avg = Number.isFinite(Number(h.average)) && Number(h.average) > 0
+          ? Math.round(Number(h.average))
+          : sbCreatorComputeDiceAverage(form);
+        return {
+          average: avg,
+          formula: form || String(avg),
+          damageType: String(h.damageType || "").trim().toLowerCase() || null
+        };
+      });
+    const atkOut = {
+      kind: a.kind || "meleeWeapon",
+      toHit: Number.isFinite(Number(a.toHit)) ? Math.round(Number(a.toHit)) : 0
+    };
+    if (String(a.reach || "").trim()) atkOut.reach = String(a.reach).trim();
+    if (String(a.range || "").trim()) atkOut.range = String(a.range).trim();
+    if (String(a.target || "").trim()) atkOut.target = String(a.target).trim();
+    if (hits.length) atkOut.hits = hits;
+    entry.attack = atkOut;
+  }
+  const ds = _sbSerializeDurationSpec(item.durationSpec);
+  if (ds) entry.durationSpec = ds;
+  const triggers = _sbSerializeTurnTriggers(item.turnTriggers);
+  if (triggers.length) entry.turnTriggers = triggers;
+  const effs = _sbSerializeEffects(item.effects, entry);
+  if (effs.length) entry.effects = effs;
+  return entry;
+}
+
+function normalizeStatblockParserWarnings(warnings) {
+  if (!Array.isArray(warnings)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const w of warnings) {
+    const text = String(w || "").trim();
+    if (!text) continue;
+    const key = text.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(text);
+  }
+  return out;
+}
+
+function createStatblockCreatorDraft(existingStatblock = null, opts = {}) {
+  if (!existingStatblock || typeof existingStatblock !== "object") {
+    const defaultHp = sbCreatorComputeHitDice("Medium", 4, 10, 8);
+    return {
+      mode: "create",
+      tab: "identity",
+      id: "",
+      name: "",
+      source: "Homebrew",
+      encounterForm: "Humanoids",
+      functionalFamily: "Homebrew",
+      subFamily: "Custom",
+      size: "Medium",
+      creatureType: "humanoid",
+      subtype: "",
+      alignment: "unaligned",
+      cr: "1",
+      manualXp: false,
+      xp: 200,
+      manualPb: false,
+      proficiencyBonus: 2,
+      acValue: 12,
+      acSource: "",
+      hpAverage: defaultHp.average,
+      hpFormula: defaultHp.formula,
+      hpDiceCount: defaultHp.count,
+      hpDieSize: defaultHp.die,
+      hpAutoSync: true,
+      speed: { walk: 30, climb: 0, swim: 0, fly: 0, hover: false, burrow: 0, crawl: 0 },
+      scores: { Strength: 10, Dexterity: 10, Constitution: 10, Intelligence: 10, Wisdom: 10, Charisma: 10 },
+      saves: {},
+      skills: {},
+      damageVulnerabilities: [],
+      damageVulnerabilitiesCustom: "",
+      damageResistances: [],
+      damageResistancesCustom: "",
+      damageImmunities: [],
+      damageImmunitiesCustom: "",
+      conditionImmunities: [],
+      conditionImmunitiesCustom: "",
+      senses: { blindsight: 0, darkvision: 0, tremorsense: 0, truesight: 0, telepathy: 0, passivePerceptionOverride: "", notes: "" },
+      languages: ["Galactic Basic"],
+      traits: [],
+      actions: [],
+      bonusActions: [],
+      reactions: [],
+      legendary: {
+        enabled: false,
+        count: 3,
+        intro: "",
+        actions: [],
+        _raw: null,
+        _edited: false
+      },
+      lair: {
+        enabled: false,
+        initiativeCount: 20,
+        crInLairNote: "",
+        intro: "",
+        actions: [],
+        regionalEffects: [],
+        fadeNote: "",
+        _raw: null,
+        _edited: false
+      },
+      casting: [],
+      notes: "",
+      _taxonomyEdited: false,
+      _crBaselineCr: "1",
+      _crScaleRevert: null,
+      _preserved: null
+    };
+  }
+
+  const sb = existingStatblock;
+  const crMeta = sbCreatorCrMeta(sb.cr ?? "0");
+  const pb = Number.isInteger(sb.proficiencyBonus) ? sb.proficiencyBonus : crMeta.proficiencyBonus;
+  const xp = Number.isInteger(sb.xp) ? sb.xp : crMeta.xp;
+  const manualPb = pb !== crMeta.proficiencyBonus;
+  const manualXp = xp !== crMeta.xp;
+
+  const scores = {};
+  for (const { key } of SB_CREATOR_ABILITIES) {
+    const v = Number(sb.scores?.[key]);
+    scores[key] = Number.isFinite(v) && v >= 1 ? Math.min(30, Math.round(v)) : 10;
+  }
+
+  const size = SB_CREATOR_SIZES.includes(sb.size) ? sb.size : "Medium";
+  const parsedHd = sbCreatorParseHitDiceFormula(sb.hp?.formula, size);
+  const hpAvg = Math.max(1, Number(sb.hp?.average) || 10);
+  const hpFormula = String(sb.hp?.formula || "").trim();
+
+  const saves = {};
+  if (sb.saves && typeof sb.saves === "object") {
+    for (const { key } of SB_CREATOR_ABILITIES) {
+      if (Number.isFinite(sb.saves[key])) {
+        const val = Math.round(sb.saves[key]);
+        const profExpected = sbCreatorAbilityMod(scores[key]) + pb;
+        saves[key] = val === profExpected
+          ? { mode: "proficient", custom: val }
+          : { mode: "custom", custom: val };
+      }
+    }
+  }
+
+  const skills = {};
+  if (sb.skills && typeof sb.skills === "object") {
+    for (const sk of SB_CREATOR_SKILLS) {
+      if (Number.isFinite(sb.skills[sk.name])) {
+        const val = Math.round(sb.skills[sk.name]);
+        const mod = sbCreatorAbilityMod(scores[sk.ability]);
+        if (val === mod + pb) skills[sk.name] = { mode: "proficient", custom: val };
+        else if (val === mod + pb * 2) skills[sk.name] = { mode: "expertise", custom: val };
+        else skills[sk.name] = { mode: "custom", custom: val };
+      }
+    }
+  }
+
+  const vuln = _sbSplitDefenses(sb.damageVulnerabilities, SB_CREATOR_DAMAGE_TYPES);
+  const res = _sbSplitDefenses(sb.damageResistances, SB_CREATOR_DAMAGE_TYPES);
+  const imm = _sbSplitDefenses(sb.damageImmunities, SB_CREATOR_DAMAGE_TYPES);
+  const condImm = _sbSplitDefenses(sb.conditionImmunities, SB_CREATOR_CONDITIONS);
+
+  const percExpected = 10 + (skills.Perception
+    ? sbCreatorComputeSkillBonus("Perception", skills.Perception, scores, pb)
+    : sbCreatorAbilityMod(scores.Wisdom));
+  const rawPp = Number.isFinite(sb.senses?.passivePerception) ? Math.round(sb.senses.passivePerception) : null;
+  const ppOverride = (rawPp !== null && rawPp !== percExpected) ? String(rawPp) : "";
+
+  const traits = Array.isArray(sb.traits) ? sb.traits.map(tr => _sbHydrateTraitItem(tr)) : [];
+
+  const actions = Array.isArray(sb.actions) ? sb.actions.map(a => _sbHydrateActionItem(a)) : [];
+  const bonusActions = Array.isArray(sb.bonusActions) ? sb.bonusActions.map(a => _sbHydrateActionItem(a)) : [];
+  const reactions = Array.isArray(sb.reactions) ? sb.reactions.map(a => _sbHydrateActionItem(a, "standard")) : [];
+  const casting = Array.isArray(sb.casting) ? sb.casting.map(c => _sbHydrateCastingBlock(c, scores, pb)) : [];
+
+  const legendary = sb.legendary ? {
+    enabled: true,
+    count: Math.max(1, Math.min(10, Number(sb.legendary.count) || 3)),
+    intro: String(sb.legendary.intro || ""),
+    actions: Array.isArray(sb.legendary.actions) ? sb.legendary.actions.map(la => _sbHydrateLegendaryAction(la)) : [],
+    _raw: structuredClone(sb.legendary),
+    _edited: false
+  } : {
+    enabled: false, count: 3, intro: "", actions: [], _raw: null, _edited: false
+  };
+
+  const lair = sb.lair ? {
+    enabled: true,
+    initiativeCount: Math.max(1, Math.min(30, Number(sb.lair.initiativeCount) || 20)),
+    crInLairNote: String(sb.lair.crInLairNote || ""),
+    intro: String(sb.lair.intro || ""),
+    actions: Array.isArray(sb.lair.actions) ? sb.lair.actions.map(la => _sbHydrateLairAction(la)) : [],
+    regionalEffects: Array.isArray(sb.lair.regionalEffects) ? [...sb.lair.regionalEffects] : [],
+    fadeNote: String(sb.lair.fadeNote || ""),
+    _raw: structuredClone(sb.lair),
+    _edited: false
+  } : {
+    enabled: false, initiativeCount: 20, crInLairNote: "", intro: "", actions: [], regionalEffects: [], fadeNote: "", _raw: null, _edited: false
+  };
+
+  const preserved = {
+    components: Array.isArray(sb.components) && sb.components.length ? structuredClone(sb.components) : undefined,
+    taxonomyPath: Array.isArray(sb.taxonomyPath) && sb.taxonomyPath.length ? [...sb.taxonomyPath] : undefined,
+    imageUrl: typeof sb.imageUrl === "string" && sb.imageUrl.trim() ? sb.imageUrl.trim() : undefined,
+    imageUrls: Array.isArray(sb.imageUrls) && sb.imageUrls.length ? [...sb.imageUrls] : undefined,
+    effects: Array.isArray(sb.effects) && sb.effects.length ? structuredClone(sb.effects) : undefined,
+    audited: sb.audited === true ? true : undefined
+  };
+
+  const draftMode = opts && (opts.mode === "import" || opts.mode === "customize" || opts.mode === "create" || opts.mode === "edit")
+    ? opts.mode
+    : "edit";
+
+  let draftId = String(sb.id || sbCreatorSlug(sb.name));
+  if (draftMode === "customize") {
+    const baseId = String(opts?.baseStatblockId || "");
+    if (!draftId || draftId === baseId || !draftId.startsWith("custom-")) {
+      const cleanBase = sbCreatorSlug(sb.id || sb.name).replace(/^custom-/, "") || "statblock";
+      const suffix = typeof newID === "function"
+        ? String(newID()).replace(/[^a-z0-9]+/gi, "").slice(0, 8).toLowerCase()
+        : Date.now().toString(36);
+      draftId = `custom-${cleanBase}-${suffix || Date.now().toString(36)}`;
+    }
+  }
+
+  return {
+    mode: draftMode,
+    tab: "identity",
+    id: draftId,
+    name: String(sb.name || ""),
+    source: sbCreatorNormalizeSource(sb.source || "Homebrew"),
+    encounterForm: sb.encounterForm || "Humanoids",
+    functionalFamily: String(sb.functionalFamily || "Homebrew"),
+    subFamily: String(sb.subFamily || "Custom"),
+    size,
+    creatureType: String(sb.creatureType || "humanoid"),
+    subtype: String(sb.subtype || ""),
+    alignment: String(sb.alignment || "unaligned"),
+    cr: crMeta.cr,
+    manualXp,
+    xp,
+    manualPb,
+    proficiencyBonus: pb,
+    acValue: Number.isFinite(Number(sb.ac?.value)) ? Math.round(Number(sb.ac.value)) : 10,
+    acSource: String(sb.ac?.source || ""),
+    hpAverage: hpAvg,
+    hpFormula,
+    hpDiceCount: parsedHd.count,
+    hpDieSize: parsedHd.die,
+    hpAutoSync: false,
+    speed: {
+      walk: Number.isFinite(Number(sb.speed?.walk)) ? Math.round(Number(sb.speed.walk)) : 30,
+      climb: Number.isFinite(Number(sb.speed?.climb)) ? Math.round(Number(sb.speed.climb)) : 0,
+      swim: Number.isFinite(Number(sb.speed?.swim)) ? Math.round(Number(sb.speed.swim)) : 0,
+      fly: Number.isFinite(Number(sb.speed?.fly)) ? Math.round(Number(sb.speed.fly)) : 0,
+      hover: Boolean(sb.speed?.hover),
+      burrow: Number.isFinite(Number(sb.speed?.burrow)) ? Math.round(Number(sb.speed.burrow)) : 0,
+      crawl: Number.isFinite(Number(sb.speed?.crawl)) ? Math.round(Number(sb.speed.crawl)) : 0
+    },
+    scores,
+    saves,
+    skills,
+    damageVulnerabilities: vuln.selected,
+    damageVulnerabilitiesCustom: vuln.customText,
+    damageResistances: res.selected,
+    damageResistancesCustom: res.customText,
+    damageImmunities: imm.selected,
+    damageImmunitiesCustom: imm.customText,
+    conditionImmunities: condImm.selected,
+    conditionImmunitiesCustom: condImm.customText,
+    senses: {
+      blindsight: Number.isFinite(Number(sb.senses?.blindsight)) ? Math.round(Number(sb.senses.blindsight)) : 0,
+      darkvision: Number.isFinite(Number(sb.senses?.darkvision)) ? Math.round(Number(sb.senses.darkvision)) : 0,
+      tremorsense: Number.isFinite(Number(sb.senses?.tremorsense)) ? Math.round(Number(sb.senses.tremorsense)) : 0,
+      truesight: Number.isFinite(Number(sb.senses?.truesight)) ? Math.round(Number(sb.senses.truesight)) : 0,
+      telepathy: Number.isFinite(Number(sb.senses?.telepathy)) ? Math.round(Number(sb.senses.telepathy)) : 0,
+      passivePerceptionOverride: ppOverride,
+      notes: _sbParseSenseNotes(sb.senses?.notes).join("; ")
+    },
+    languages: Array.isArray(sb.languages) ? [...sb.languages] : [],
+    traits,
+    actions,
+    bonusActions,
+    reactions,
+    legendary,
+    lair,
+    casting,
+    notes: String(sb.notes || ""),
+    _taxonomyEdited: false,
+    _crBaselineCr: crMeta.cr,
+    _crScaleRevert: null,
+    _preserved: preserved
+  };
+}
+
+function validateStatblockCreatorDraft(draft) {
+  const errors = [];
+  if (!draft || typeof draft !== "object") {
+    return { valid: false, errors: [{ field: "name", tab: "identity", message: "Statblock draft is missing." }] };
+  }
+  if (!String(draft.name || "").trim()) {
+    errors.push({ field: "name", tab: "identity", message: "Enter a statblock name." });
+  }
+  const ac = Number(draft.acValue);
+  if (!Number.isFinite(ac) || ac < 1 || ac > 40) {
+    errors.push({ field: "acValue", tab: "combat", message: "Armor Class must be between 1 and 40." });
+  }
+  const hp = Number(draft.hpAverage);
+  if (!Number.isFinite(hp) || hp < 1) {
+    errors.push({ field: "hpAverage", tab: "combat", message: "Hit Points must be at least 1." });
+  }
+  for (const { key } of SB_CREATOR_ABILITIES) {
+    const sc = Number(draft.scores?.[key]);
+    if (!Number.isFinite(sc) || sc < 1 || sc > 30) {
+      errors.push({ field: "score:" + key, tab: "combat", message: `${key} score must be between 1 and 30.` });
+    }
+  }
+  if (Array.isArray(draft.actions)) {
+    draft.actions.forEach((a, idx) => {
+      if (!String(a?.name || "").trim()) {
+        errors.push({ field: "action:" + idx, tab: "actions", message: `Action #${idx + 1} needs a name.` });
+      }
+    });
+  }
+  if (Array.isArray(draft.bonusActions)) {
+    draft.bonusActions.forEach((a, idx) => {
+      if (!String(a?.name || "").trim()) {
+        errors.push({ field: "bonus:" + idx, tab: "actions", message: `Bonus Action #${idx + 1} needs a name.` });
+      }
+    });
+  }
+  if (Array.isArray(draft.reactions)) {
+    draft.reactions.forEach((a, idx) => {
+      if (!String(a?.name || "").trim()) {
+        errors.push({ field: "reaction:" + idx, tab: "actions", message: `Reaction #${idx + 1} needs a name.` });
+      }
+    });
+  }
+  if (draft.legendary?.enabled && Array.isArray(draft.legendary.actions)) {
+    draft.legendary.actions.forEach((la, idx) => {
+      if (!String(la?.name || "").trim()) {
+        errors.push({ field: "legendary:" + idx, tab: "legendaryLair", message: `Legendary Action #${idx + 1} needs a name.` });
+      }
+    });
+  }
+  if (Array.isArray(draft.casting)) {
+    const validAbSet = new Set(SB_CREATOR_ABILITIES.map(a => a.key));
+    draft.casting.forEach((blk, idx) => {
+      if (!blk || typeof blk !== "object") return;
+      const label = (blk.innate ? "Innate " : "") + (blk.kind === "tech" ? "Techcasting" : "Forcecasting") + ` #${idx + 1}`;
+      if (blk.ability && !validAbSet.has(blk.ability)) {
+        errors.push({ field: "casting:ab:" + idx, tab: "casting", message: `${label}: invalid casting ability "${blk.ability}".` });
+      }
+      if (blk.manualDC) {
+        const dc = Number(blk.saveDC);
+        if (!Number.isFinite(dc) || dc < 1 || dc > 40) {
+          errors.push({ field: "casting:dc:" + idx, tab: "casting", message: `${label}: manual Save DC must be between 1 and 40.` });
+        }
+      }
+      if (blk.manualAttack) {
+        const atk = Number(blk.attackBonus);
+        if (!Number.isFinite(atk) || atk < -10 || atk > 30) {
+          errors.push({ field: "casting:atk:" + idx, tab: "casting", message: `${label}: manual Attack Bonus must be between −10 and +30.` });
+        }
+      }
+      if (!blk.innate) {
+        const cl = Number(blk.casterLevel);
+        if (blk.casterLevel !== undefined && blk.casterLevel !== "" && (!Number.isFinite(cl) || cl < 0 || cl > 20)) {
+          errors.push({ field: "casting:lvl:" + idx, tab: "casting", message: `${label}: caster level must be between 0 and 20.` });
+        }
+        const pts = Number(blk.points);
+        if (blk.points !== undefined && blk.points !== "" && (!Number.isFinite(pts) || pts < 0 || pts > 500)) {
+          errors.push({ field: "casting:pts:" + idx, tab: "casting", message: `${label}: power points must be between 0 and 500.` });
+        }
+      }
+    });
+  }
+  if (Array.isArray(draft.traits)) {
+    draft.traits.forEach((tr, idx) => {
+      if (!String(tr?.name || "").trim()) {
+        errors.push({ field: "trait:" + idx, tab: "traits", message: `Trait #${idx + 1} needs a name.` });
+      }
+    });
+  }
+  const validSurfaceSet = typeof VALID_CONTEXTUAL_SURFACES !== "undefined"
+    ? new Set(VALID_CONTEXTUAL_SURFACES)
+    : new Set(SB_CREATOR_CONTEXTUAL_SURFACES);
+  const validPrimSet = typeof SUPPORTED_PRIMITIVE_TYPES !== "undefined"
+    ? new Set(SUPPORTED_PRIMITIVE_TYPES)
+    : null;
+  const checkStructured = (list, sectionLabel, tabId) => {
+    if (!Array.isArray(list)) return;
+    list.forEach((item, idx) => {
+      if (!item || typeof item !== "object") return;
+      const itemLabel = String(item.name || "").trim() || `${sectionLabel} #${idx + 1}`;
+      if (item.durationSpec?.anchor === "timed") {
+        const dv = Number(item.durationSpec.value);
+        if (!Number.isFinite(dv) || dv < 1) {
+          errors.push({ field: `${tabId}:dur:${idx}`, tab: tabId, message: `${itemLabel}: timed duration value must be at least 1.` });
+        }
+      }
+      if (Array.isArray(item.turnTriggers)) {
+        item.turnTriggers.forEach((tr, tIdx) => {
+          if (tr && !String(tr.note || "").trim()) {
+            errors.push({ field: `${tabId}:trig:${idx}:${tIdx}`, tab: tabId, message: `${itemLabel}: turn trigger #${tIdx + 1} needs a note.` });
+          }
+        });
+      }
+      if (Array.isArray(item.effects)) {
+        item.effects.forEach((ef, eIdx) => {
+          if (!ef || !ef.type) return;
+          if (validPrimSet && !validPrimSet.has(ef.type)) {
+            errors.push({ field: `${tabId}:eff:${idx}:${eIdx}`, tab: tabId, message: `${itemLabel}: unsupported effect type "${ef.type}".` });
+          }
+          if (ef.type === "contextualNote" && ef._edited && !validSurfaceSet.has(ef.surface)) {
+            errors.push({ field: `${tabId}:eff:${idx}:${eIdx}`, tab: tabId, message: `${itemLabel}: invalid contextual note surface "${ef.surface}".` });
+          }
+          if (ef.type === "zeroHpStopper" && ef._edited && !String(ef.note || "").trim()) {
+            errors.push({ field: `${tabId}:eff:${idx}:${eIdx}`, tab: tabId, message: `${itemLabel}: 0 HP Stopper needs a note.` });
+          }
+        });
+      }
+    });
+  };
+  checkStructured(draft.actions, "Action", "actions");
+  checkStructured(draft.bonusActions, "Bonus Action", "actions");
+  checkStructured(draft.reactions, "Reaction", "actions");
+  if (draft.legendary?.enabled) checkStructured(draft.legendary.actions, "Legendary Action", "legendaryLair");
+  if (draft.lair?.enabled) checkStructured(draft.lair.actions, "Lair Action", "legendaryLair");
+  checkStructured(draft.traits, "Trait", "traits");
+  return { valid: errors.length === 0, errors };
+}
+
+function buildStatblockFromDraft(draft) {
+  const validation = validateStatblockCreatorDraft(draft);
+  if (!validation.valid) {
+    throw new Error(validation.errors[0].message);
+  }
+
+  const name = String(draft.name).trim();
+  const crMeta = sbCreatorCrMeta(draft.cr);
+  const pb = sbCreatorEffectivePb(draft);
+  const xp = sbCreatorEffectiveXp(draft);
+
+  const scores = {};
+  for (const { key } of SB_CREATOR_ABILITIES) {
+    scores[key] = Math.max(1, Math.min(30, Math.round(Number(draft.scores?.[key]) || 10)));
+  }
+
+  const savesOut = {};
+  for (const { key } of SB_CREATOR_ABILITIES) {
+    const b = sbCreatorComputeSaveBonus(key, draft.saves?.[key], scores, pb);
+    if (b !== null) savesOut[key] = b;
+  }
+
+  const skillsOut = {};
+  for (const sk of SB_CREATOR_SKILLS) {
+    const b = sbCreatorComputeSkillBonus(sk.name, draft.skills?.[sk.name], scores, pb);
+    if (b !== null) skillsOut[sk.name] = b;
+  }
+
+  const speedOut = {};
+  const walk = Number(draft.speed?.walk);
+  speedOut.walk = Number.isFinite(walk) && walk >= 0 ? Math.round(walk) : 30;
+  for (const mode of ["climb", "swim", "fly", "burrow", "crawl"]) {
+    const v = Number(draft.speed?.[mode]);
+    if (Number.isFinite(v) && v > 0) speedOut[mode] = Math.round(v);
+  }
+  if (speedOut.fly && draft.speed?.hover) speedOut.hover = true;
+  speedOut.raw = sbCreatorFormatSpeedRaw(speedOut);
+
+  const ppInfo = sbCreatorComputePassivePerception(draft);
+  const sensesOut = { passivePerception: ppInfo.value };
+  for (const key of ["blindsight", "darkvision", "tremorsense", "truesight", "telepathy"]) {
+    const v = Number(draft.senses?.[key]);
+    if (Number.isFinite(v) && v > 0) sensesOut[key] = Math.round(v);
+  }
+  const senseNotes = _sbParseSenseNotes(draft.senses?.notes);
+  if (senseNotes.length) sensesOut.notes = senseNotes;
+  sensesOut.raw = sbCreatorFormatSensesRaw(sensesOut, ppInfo.value);
+
+  const damageVulnerabilities = _sbMergeDefenses(draft.damageVulnerabilities, draft.damageVulnerabilitiesCustom);
+  const damageResistances = _sbMergeDefenses(draft.damageResistances, draft.damageResistancesCustom);
+  const damageImmunities = _sbMergeDefenses(draft.damageImmunities, draft.damageImmunitiesCustom);
+  const conditionImmunities = _sbMergeDefenses(draft.conditionImmunities, draft.conditionImmunitiesCustom);
+  const languages = (Array.isArray(draft.languages) ? draft.languages : [])
+    .map(l => String(l || "").trim())
+    .filter(Boolean);
+
+  const traits = (Array.isArray(draft.traits) ? draft.traits : [])
+    .filter(tr => tr && String(tr.name || "").trim())
+    .map(tr => _sbSerializeTraitItem(tr));
+
+  // Actions, Bonus Actions, Reactions
+  const actionsOut = (Array.isArray(draft.actions) ? draft.actions : [])
+    .filter(a => a && String(a.name || "").trim())
+    .map(a => _sbSerializeActionItem(a, { allowMultiattack: true, allowAttack: true }));
+
+  const bonusOut = (Array.isArray(draft.bonusActions) ? draft.bonusActions : [])
+    .filter(a => a && String(a.name || "").trim())
+    .map(a => _sbSerializeActionItem(a, { allowAttack: true }));
+
+  const reactionsOut = (Array.isArray(draft.reactions) ? draft.reactions : [])
+    .filter(a => a && String(a.name || "").trim())
+    .map(a => _sbSerializeActionItem(a, { reactionKind: "standard" }));
+
+  // Legendary Actions
+  let legendaryOut = undefined;
+  if (draft.legendary?.enabled) {
+    if (!draft.legendary._edited && draft.legendary._raw) {
+      legendaryOut = structuredClone(draft.legendary._raw);
+    } else {
+      const legActs = (Array.isArray(draft.legendary.actions) ? draft.legendary.actions : [])
+        .filter(la => la && String(la.name || "").trim())
+        .map(la => _sbSerializeLegendaryAction(la));
+      if (legActs.length) {
+        const count = Math.max(1, Math.min(10, Math.round(Number(draft.legendary.count) || 3)));
+        const intro = String(draft.legendary.intro || "").trim() ||
+          `${name} can take ${count} legendary action${count === 1 ? "" : "s"}, choosing from the options below. Only one legendary action option can be used at a time and only at the end of another creature's turn. ${name} regains spent legendary actions at the start of its turn.`;
+        legendaryOut = { count, intro, actions: legActs };
+      }
+    }
+  }
+
+  // Lair Actions & Regional Effects
+  let lairOut = undefined;
+  if (draft.lair?.enabled) {
+    if (!draft.lair._edited && draft.lair._raw) {
+      lairOut = structuredClone(draft.lair._raw);
+    } else {
+      const lairActs = (Array.isArray(draft.lair.actions) ? draft.lair.actions : [])
+        .filter(la => la && (String(la.text || "").trim() || String(la.name || "").trim()))
+        .map(la => _sbSerializeLairAction(la));
+      const regEffects = (Array.isArray(draft.lair.regionalEffects) ? draft.lair.regionalEffects : [])
+        .map(s => String(s || "").trim())
+        .filter(Boolean);
+      if (lairActs.length || regEffects.length) {
+        const initCount = Math.max(1, Math.min(30, Math.round(Number(draft.lair.initiativeCount) || 20)));
+        lairOut = {
+          initiativeCount: initCount,
+          ...(String(draft.lair.crInLairNote || "").trim() ? { crInLairNote: String(draft.lair.crInLairNote).trim() } : {}),
+          intro: String(draft.lair.intro || "").trim() ||
+            `On initiative count ${initCount} (losing initiative ties), ${name} can take a lair action to cause one of the following effects; it can't use the same effect two rounds in a row:`,
+          actions: lairActs,
+          ...(regEffects.length ? { regionalEffects: regEffects } : {}),
+          ...(String(draft.lair.fadeNote || "").trim() ? { fadeNote: String(draft.lair.fadeNote).trim() } : {})
+        };
+      }
+    }
+  }
+
+  // Force & Tech Casting Blocks
+  const castingOut = (Array.isArray(draft.casting) ? draft.casting : []).map(blk => {
+    if (!blk._edited && blk._raw) {
+      const cloned = structuredClone(blk._raw);
+      if (cloned.note) {
+        cloned.note = String(cloned.note).trim().replace(/^(?:Innate\s+)?(?:Force|Tech)[- ]?casting\.\s*/i, "");
+      }
+      return cloned;
+    }
+    const kind = blk.kind === "tech" ? "tech" : "force";
+    const innate = Boolean(blk.innate);
+    const stats = sbCreatorComputeCastingStats(blk, scores, pb);
+    const powers = _sbSortCastingPowers(
+      (Array.isArray(blk.powers) ? blk.powers : [])
+        .filter(t => Array.isArray(t.list) && t.list.length > 0)
+        .map(t => ({
+          tier: String(t.tier || "At will"),
+          list: [...new Set(t.list.map(_sbCanonicalPowerName).filter(Boolean))],
+          ...(Number.isFinite(Number(t.level)) ? { level: Number(t.level) } : {}),
+          ...(Number.isFinite(Number(t.perDay)) ? { perDay: Number(t.perDay) } : {})
+        })),
+      innate
+    );
+    const customNote = blk._noteEdited ? String(blk.note || "").trim() : "";
+    const out = {
+      kind,
+      innate,
+      ...(!innate && Number(blk.casterLevel) > 0 ? { casterLevel: Math.max(1, Math.min(20, Math.round(Number(blk.casterLevel)))) } : {}),
+      ability: blk.ability || (kind === "tech" ? "Intelligence" : "Wisdom"),
+      saveDC: stats.saveDC,
+      attackBonus: stats.attackBonus,
+      ...(!innate && Number(blk.points) > 0 ? { points: Math.max(1, Math.round(Number(blk.points))) } : {}),
+      ...(stats.maxPowerLevel > 0 ? { maxPowerLevel: stats.maxPowerLevel } : {}),
+      note: customNote || sbCreatorFormatCastingNote(blk, name, scores, pb),
+      powers
+    };
+    return out;
+  });
+
+  const preserved = draft._preserved || {};
+  const acOut = { value: Math.max(1, Math.round(Number(draft.acValue) || 10)) };
+  if (String(draft.acSource || "").trim()) acOut.source = String(draft.acSource).trim();
+
+  const hpOut = { average: Math.max(1, Math.round(Number(draft.hpAverage) || 1)) };
+  const normHpFormula = sbCreatorNormalizeFormulaData(draft.hpFormula);
+  if (normHpFormula) hpOut.formula = normHpFormula;
+
+  const sb = {
+    id: (draft.mode === "edit" || draft.mode === "customize") && draft.id ? draft.id : sbCreatorSlug(name),
+    name,
+    source: sbCreatorNormalizeSource(draft.source),
+    encounterForm: draft.encounterForm || "Humanoids",
+    functionalFamily: String(draft.functionalFamily || "Homebrew").trim() || "Homebrew",
+    subFamily: String(draft.subFamily || "Custom").trim() || "Custom",
+    ...(!draft._taxonomyEdited && preserved.taxonomyPath?.length ? { taxonomyPath: [...preserved.taxonomyPath] } : {}),
+    size: SB_CREATOR_SIZES.includes(draft.size) ? draft.size : "Medium",
+    creatureType: String(draft.creatureType || "humanoid").trim() || "humanoid",
+    ...(String(draft.subtype || "").trim() ? { subtype: String(draft.subtype).trim() } : {}),
+    alignment: String(draft.alignment || "unaligned").trim() || "unaligned",
+    ac: acOut,
+    hp: hpOut,
+    speed: speedOut,
+    ...(Object.keys(savesOut).length ? { saves: savesOut } : {}),
+    ...(Object.keys(skillsOut).length ? { skills: skillsOut } : {}),
+    ...(damageVulnerabilities.length ? { damageVulnerabilities } : {}),
+    ...(damageResistances.length ? { damageResistances } : {}),
+    ...(damageImmunities.length ? { damageImmunities } : {}),
+    ...(conditionImmunities.length ? { conditionImmunities } : {}),
+    senses: sensesOut,
+    ...(languages.length ? { languages } : {}),
+    cr: crMeta.cr,
+    crNumeric: crMeta.crNumeric,
+    xp,
+    proficiencyBonus: pb,
+    scores,
+    ...(castingOut.length ? { casting: castingOut } : {}),
+    ...(traits.length ? { traits } : {}),
+    actions: actionsOut,
+    ...(bonusOut.length ? { bonusActions: bonusOut } : {}),
+    ...(reactionsOut.length ? { reactions: reactionsOut } : {}),
+    ...(legendaryOut ? { legendary: legendaryOut } : {}),
+    ...(lairOut ? { lair: lairOut } : {}),
+    ...(preserved.audited === true ? { audited: true } : {}),
+    ...(preserved.effects?.length ? { effects: structuredClone(preserved.effects) } : {}),
+    ...(preserved.components?.length ? { components: structuredClone(preserved.components) } : {}),
+    ...(preserved.imageUrl ? { imageUrl: preserved.imageUrl } : {}),
+    ...(preserved.imageUrls?.length ? { imageUrls: [...preserved.imageUrls] } : {}),
+    ...(String(draft.notes || "").trim() ? { notes: String(draft.notes).trim() } : {})
+  };
+
+  return sb;
+}
+
+/* ── Homebrew Statblock JSON & Markdown Exporters (Lossless Roundtrip) ───── */
+
+function _sbAsciiSigned(n) {
+  const v = Math.round(Number(n) || 0);
+  return v >= 0 ? "+" + v : "-" + Math.abs(v);
+}
+
+function _sbMdNameWithCadence(item) {
+  let name = String(item?.name || "").trim();
+  if (!name) return "Ability";
+  if (item.rechargeMin && !/recharge\s+\d/i.test(name)) {
+    name += item.rechargeMin === 6 ? " (Recharge 6)" : ` (Recharge ${item.rechargeMin}-6)`;
+  } else if (item.cadence === "perDay" && item.usesPerDay && !/\d+\s*\/\s*day/i.test(name)) {
+    name += ` (${item.usesPerDay}/Day)`;
+  } else if (item.cadence === "oncePerShortRest" && !/short(?:\s+or\s+long)?\s+rest|\/rest/i.test(name)) {
+    name += ` (${item.uses || 1}/Short Rest)`;
+  } else if (item.cadence === "oncePerLongRest" && !/long\s+rest/i.test(name)) {
+    name += ` (${item.uses || 1}/Long Rest)`;
+  } else if (item.cadence === "oncePerTurn" && !/1\s*\/\s*turn/i.test(name)) {
+    name += " (1/Turn)";
+  } else if (item.cadence === "oncePerRound" && !/1\s*\/\s*round/i.test(name)) {
+    name += " (1/Round)";
+  }
+  return name;
+}
+
+function _sbCompactEntryMeta(item) {
+  if (!item || typeof item !== "object") return null;
+  const ov = {};
+  if (item.name) ov.name = item.name;
+  if (item.text) ov.text = item.text;
+  if (item.cadence) ov.cadence = item.cadence;
+  if (item.rechargeMin !== undefined) ov.rechargeMin = item.rechargeMin;
+  if (item.uses !== undefined) ov.uses = item.uses;
+  if (item.usesPerDay !== undefined) ov.usesPerDay = item.usesPerDay;
+  if (item.reactionKind) ov.reactionKind = item.reactionKind;
+  if (item.isMultiattack !== undefined) ov.isMultiattack = item.isMultiattack;
+  if (item.cost !== undefined) ov.cost = item.cost;
+  if (item.attack) ov.attack = item.attack;
+  if (item.durationSpec) ov.durationSpec = item.durationSpec;
+  if (Array.isArray(item.turnTriggers) && item.turnTriggers.length) ov.turnTriggers = item.turnTriggers;
+  if (Array.isArray(item.effects) && item.effects.length) ov.effects = item.effects;
+  if (Array.isArray(item.referencedPowers) && item.referencedPowers.length) ov.referencedPowers = item.referencedPowers;
+  return Object.keys(ov).length > 1 ? ov : null;
+}
+
+function _sbBuildMarkdownMeta(sb) {
+  const meta = {};
+  if (sb.id) meta.id = sb.id;
+  if (sb.encounterForm) meta.encounterForm = sb.encounterForm;
+  if (sb.functionalFamily) meta.functionalFamily = sb.functionalFamily;
+  if (sb.subFamily) meta.subFamily = sb.subFamily;
+  if (Array.isArray(sb.taxonomyPath) && sb.taxonomyPath.length) meta.taxonomyPath = sb.taxonomyPath;
+  if (Number.isInteger(sb.proficiencyBonus)) meta.proficiencyBonus = sb.proficiencyBonus;
+  if (sb.audited === true) meta.audited = true;
+  if (sb.imageUrl) meta.imageUrl = sb.imageUrl;
+  if (Array.isArray(sb.imageUrls) && sb.imageUrls.length) meta.imageUrls = sb.imageUrls;
+  if (sb.notes) meta.notes = sb.notes;
+  if (Array.isArray(sb.effects) && sb.effects.length) meta.effects = sb.effects;
+  if (Array.isArray(sb.casting) && sb.casting.length) {
+    meta.casting = sb.casting.map(c => ({
+      ...(c.ability ? { ability: c.ability } : {}),
+      ...(Number.isInteger(c.casterLevel) ? { casterLevel: c.casterLevel } : {}),
+      ...(Number.isFinite(c.saveDC) ? { saveDC: c.saveDC } : {}),
+      ...(Number.isFinite(c.attackBonus) ? { attackBonus: c.attackBonus } : {}),
+      ...(Number.isFinite(c.points) ? { points: c.points } : {}),
+      ...(Number.isFinite(c.maxPowerLevel) ? { maxPowerLevel: c.maxPowerLevel } : {}),
+      innate: Boolean(c.innate)
+    }));
+  }
+  const mapList = arr => (Array.isArray(arr) ? arr.map(_sbCompactEntryMeta).filter(Boolean) : []);
+  const traits = mapList(sb.traits);
+  if (traits.length) meta.traits = traits;
+  const actions = mapList(sb.actions);
+  if (actions.length) meta.actions = actions;
+  const bonusActions = mapList(sb.bonusActions);
+  if (bonusActions.length) meta.bonusActions = bonusActions;
+  const reactions = mapList(sb.reactions);
+  if (reactions.length) meta.reactions = reactions;
+  const legendaryActions = mapList(sb.legendary?.actions);
+  if (legendaryActions.length) meta.legendaryActions = legendaryActions;
+  const lairActions = mapList(sb.lair?.actions);
+  if (lairActions.length) meta.lairActions = lairActions;
+  if (Array.isArray(sb.components) && sb.components.length) {
+    meta.components = sb.components.map(comp => ({
+      ...(Array.isArray(comp.effects) && comp.effects.length ? { effects: comp.effects } : {}),
+      ...(mapList(comp.traits).length ? { traits: mapList(comp.traits) } : {}),
+      ...(mapList(comp.actions).length ? { actions: mapList(comp.actions) } : {})
+    }));
+  }
+  return Object.keys(meta).length ? meta : null;
+}
+
+function exportStatblockToJson(statblock) {
+  if (!statblock || typeof statblock !== "object") throw new Error("Invalid statblock for JSON export.");
+  return JSON.stringify(statblock, null, 2);
+}
+
+function exportStatblockToMarkdown(statblock) {
+  if (!statblock || typeof statblock !== "object" || !statblock.name) {
+    throw new Error("Invalid statblock for Markdown export.");
+  }
+  const sb = statblock;
+  const lines = [];
+  lines.push(`##### ${sb.name}`);
+  const subType = sb.subtype ? ` (${sb.subtype})` : "";
+  lines.push(`*${sb.size || "Medium"} ${sb.creatureType || "humanoid"}${subType}, ${sb.alignment || "unaligned"}*`);
+  lines.push("___");
+  lines.push(`- **Armor Class** ${sb.ac?.value ?? 10}${sb.ac?.source ? ` (${sb.ac.source})` : ""}`);
+  lines.push(`- **Hit Points** ${sb.hp?.average ?? 10}${sb.hp?.formula ? ` (${sb.hp.formula})` : ""}`);
+  lines.push(`- **Speed** ${sb.speed?.raw || sbCreatorFormatSpeedRaw(sb.speed || { walk: 30 })}`);
+  lines.push("___");
+  lines.push("|STR|DEX|CON|INT|WIS|CHA|");
+  lines.push("|:---:|:---:|:---:|:---:|:---:|:---:|");
+  const scoreCells = SB_CREATOR_ABILITIES.map(({ key }) => {
+    const sc = Number(sb.scores?.[key]) || 10;
+    const mod = sbCreatorAbilityMod(sc);
+    return `${sc} (${_sbAsciiSigned(mod)})`;
+  });
+  lines.push(`|${scoreCells.join("|")}|`);
+  lines.push("___");
+
+  if (sb.saves && Object.keys(sb.saves).length) {
+    const saveParts = SB_CREATOR_ABILITIES
+      .filter(({ key }) => Number.isFinite(sb.saves[key]))
+      .map(({ key, short }) => `${short.charAt(0) + short.slice(1).toLowerCase()} ${_sbAsciiSigned(sb.saves[key])}`);
+    if (saveParts.length) lines.push(`- **Saving Throws** ${saveParts.join(", ")}`);
+  }
+  if (sb.skills && Object.keys(sb.skills).length) {
+    const skillParts = Object.entries(sb.skills)
+      .filter(([, v]) => Number.isFinite(v))
+      .map(([k, v]) => `${k} ${_sbAsciiSigned(v)}`);
+    if (skillParts.length) lines.push(`- **Skills** ${skillParts.join(", ")}`);
+  }
+  if (sb.damageVulnerabilities?.length) lines.push(`- **Damage Vulnerabilities** ${sb.damageVulnerabilities.join("; ")}`);
+  if (sb.damageResistances?.length) lines.push(`- **Damage Resistances** ${sb.damageResistances.join("; ")}`);
+  if (sb.damageImmunities?.length) lines.push(`- **Damage Immunities** ${sb.damageImmunities.join("; ")}`);
+  if (sb.conditionImmunities?.length) lines.push(`- **Condition Immunities** ${sb.conditionImmunities.join(", ")}`);
+  if (sb.senses?.raw) lines.push(`- **Senses** ${sb.senses.raw}`);
+  lines.push(`- **Languages** ${sb.languages?.length ? sb.languages.join(", ") : "—"}`);
+  if (sb.source) lines.push(`- **Source** ${sbCreatorNormalizeSource(sb.source)}`);
+  lines.push(`- **Challenge** ${sb.cr ?? "0"} (${(sb.xp || 0).toLocaleString("en-US")} XP)`);
+  lines.push("___");
+
+  // Traits
+  for (const tr of (sb.traits || [])) {
+    lines.push(`***${_sbMdNameWithCadence(tr)}.*** ${tr.text || ""}`.trim());
+    lines.push("");
+  }
+
+  // Casting blocks (Forcecasting / Techcasting)
+  for (const blk of (sb.casting || [])) {
+    const title = (blk.innate ? "Innate " : "") + (blk.kind === "tech" ? "Techcasting" : "Forcecasting");
+    const intro = String(blk.note || "").trim() ||
+      sbCreatorFormatCastingNote(blk, sb.name, sb.scores || {}, sb.proficiencyBonus || 2);
+    lines.push(`***${title}.*** ${intro}`);
+    for (const tier of (blk.powers || [])) {
+      if (Array.isArray(tier.list) && tier.list.length) {
+        lines.push(`- ${tier.tier}: ${tier.list.join(", ")}`);
+      }
+    }
+    lines.push("");
+  }
+
+  // Actions (Multiattack first)
+  if (Array.isArray(sb.actions) && sb.actions.length) {
+    lines.push("### Actions");
+    const sorted = [
+      ...sb.actions.filter(a => a.isMultiattack),
+      ...sb.actions.filter(a => !a.isMultiattack)
+    ];
+    for (const act of sorted) {
+      lines.push(`***${_sbMdNameWithCadence(act)}.*** ${act.text || ""}`.trim());
+      lines.push("");
+    }
+  }
+
+  // Bonus Actions
+  if (Array.isArray(sb.bonusActions) && sb.bonusActions.length) {
+    lines.push("### Bonus Actions");
+    for (const ba of sb.bonusActions) {
+      lines.push(`***${_sbMdNameWithCadence(ba)}.*** ${ba.text || ""}`.trim());
+      lines.push("");
+    }
+  }
+
+  // Reactions
+  if (Array.isArray(sb.reactions) && sb.reactions.length) {
+    lines.push("### Reactions");
+    for (const rx of sb.reactions) {
+      let rxName = _sbMdNameWithCadence(rx);
+      if (rx.reactionKind === "special" && !/special\s+reaction/i.test(rxName)) {
+        rxName += " (Special Reaction)";
+      }
+      lines.push(`***${rxName}.*** ${rx.text || ""}`.trim());
+      lines.push("");
+    }
+  }
+
+  // Legendary Actions
+  if (sb.legendary && Array.isArray(sb.legendary.actions) && sb.legendary.actions.length) {
+    lines.push("### Legendary Actions");
+    const count = Math.max(1, Number(sb.legendary.count) || 3);
+    const intro = String(sb.legendary.intro || "").trim() ||
+      `${sb.name} can take ${count} legendary actions, choosing from the options below. Only one legendary action option can be used at a time and only at the end of another creature's turn. ${sb.name} regains spent legendary actions at the start of its turn.`;
+    lines.push(intro);
+    lines.push("");
+    for (const la of sb.legendary.actions) {
+      let laName = _sbMdNameWithCadence(la);
+      const cost = Math.max(1, Number(la.cost) || 1);
+      if (cost > 1 && !/costs?\s+\d+\s+actions?/i.test(laName)) {
+        laName += ` (Costs ${cost} Actions)`;
+      }
+      lines.push(`***${laName}.*** ${la.text || ""}`.trim());
+      lines.push("");
+    }
+  }
+
+  // Lair Actions & Regional Effects
+  if (sb.lair && ((sb.lair.actions && sb.lair.actions.length) || (sb.lair.regionalEffects && sb.lair.regionalEffects.length))) {
+    lines.push("### Lair Actions");
+    if (sb.lair.crInLairNote) {
+      lines.push(`*CR in Lair:* ${sb.lair.crInLairNote}`);
+    }
+    const initCount = sb.lair.initiativeCount || 20;
+    const lairIntro = String(sb.lair.intro || "").trim() ||
+      `On initiative count ${initCount} (losing initiative ties), ${sb.name} can take a lair action to cause one of the following effects; it can't use the same effect two rounds in a row:`;
+    lines.push(lairIntro);
+    lines.push("");
+    for (const la of (sb.lair.actions || [])) {
+      if (la.name) {
+        lines.push(`***${_sbMdNameWithCadence(la)}.*** ${la.text || ""}`.trim());
+      } else {
+        lines.push(`- ${la.text || ""}`.trim());
+      }
+    }
+    lines.push("");
+    if (Array.isArray(sb.lair.regionalEffects) && sb.lair.regionalEffects.length) {
+      lines.push("### Regional Effects");
+      for (const eff of sb.lair.regionalEffects) {
+        lines.push(`- ${eff}`);
+      }
+      if (sb.lair.fadeNote) {
+        lines.push("");
+        lines.push(sb.lair.fadeNote);
+      }
+      lines.push("");
+    }
+  }
+
+  // Vehicle & Emplacement Components
+  if (Array.isArray(sb.components) && sb.components.length) {
+    for (const comp of sb.components) {
+      if (!comp || !comp.name) continue;
+      lines.push(`### ${comp.name}`);
+      if (comp.ac && Number.isFinite(Number(comp.ac.value))) {
+        lines.push(`- **Armor Class** ${comp.ac.value}${comp.ac.source ? ` (${comp.ac.source})` : ""}`);
+      }
+      if (comp.hp && Number.isFinite(Number(comp.hp.average))) {
+        lines.push(`- **Hit Points** ${comp.hp.average}${comp.hp.formula ? ` (${comp.hp.formula})` : ""}`);
+      }
+      if (comp.speed && (comp.speed.raw || Number.isFinite(Number(comp.speed.walk)))) {
+        lines.push(`- **Speed** ${comp.speed.raw || sbCreatorFormatSpeedRaw(comp.speed)}`);
+      }
+      for (const tr of (comp.traits || [])) {
+        lines.push(`***${_sbMdNameWithCadence(tr)}.*** ${tr.text || ""}`.trim());
+        lines.push("");
+      }
+      for (const act of (comp.actions || [])) {
+        lines.push(`***${_sbMdNameWithCadence(act)}.*** ${act.text || ""}`.trim());
+        lines.push("");
+      }
+      lines.push("");
+    }
+  }
+
+  // Lossless structured metadata comment (invisible in Markdown / GMBinder renderers)
+  const metaPayload = _sbBuildMarkdownMeta(sb);
+  if (metaPayload) {
+    const safeJson = JSON.stringify(metaPayload).replace(/-->/g, "--\\u003e");
+    lines.push(`<!-- sw5e-statblock-meta:v1 ${safeJson} -->`);
+  }
+
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+}
+
+function _sbTriggerFileDownload(content, filename, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function downloadStatblockJson(statblock) {
+  const json = exportStatblockToJson(statblock);
+  const filename = sbCreatorSlug(statblock.name) + ".statblock.json";
+  _sbTriggerFileDownload(json, filename, "application/json");
+  if (typeof notice !== "undefined") notice = "Exported JSON: " + filename;
+  if (typeof render === "function") render();
+  return json;
+}
+
+function downloadStatblockMarkdown(statblock) {
+  const md = exportStatblockToMarkdown(statblock);
+  const filename = sbCreatorSlug(statblock.name) + ".statblock.md";
+  _sbTriggerFileDownload(md, filename, "text/markdown;charset=utf-8");
+  if (typeof notice !== "undefined") notice = "Exported Markdown: " + filename;
+  if (typeof render === "function") render();
+  return md;
+}
+
+function copyStatblockExport(text, label) {
+  if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    return navigator.clipboard.writeText(text).then(() => true).catch(() => false);
+  }
+  return Promise.resolve(false);
+}
+
+function saveStatblockDraftToState(draft, opts = {}) {
+  const sb = buildStatblockFromDraft(draft);
+  const ensureDeps = [];
+  if (typeof statblockToCharacter !== "function" && typeof loadLazyScript === "function") {
+    ensureDeps.push(loadLazyScript("application/importers/statblock-importer.js"));
+  }
+  if (typeof renderStatblockSheet !== "function" && typeof loadLazyScript === "function") {
+    ensureDeps.push(loadLazyScript("application/statblock-sheet.js"));
+  }
+
+  return Promise.all(ensureDeps).then(() => {
+    if (typeof statblockToCharacter !== "function") {
+      throw new Error("Statblock converter failed to load.");
+    }
+    const freshChar = statblockToCharacter(sb, { filename: sb.id + ".statblock" });
+    const isEditingActive = draft.mode === "edit" && !opts.asNewSlot &&
+      typeof app !== "undefined" && app.character?.profile?.isStatblock;
+
+    if (isEditingActive && typeof transact === "function") {
+      const prevSession = app.character.session || {};
+      const nextChar = structuredClone(freshChar);
+      nextChar.profile.id = app.character.profile.id || freshChar.profile.id;
+      nextChar.session.hp = Math.max(0, Math.min(sb.hp.average, Number.isFinite(prevSession.hp) ? prevSession.hp : sb.hp.average));
+      nextChar.session.temp = Number(prevSession.temp) || 0;
+      if (Array.isArray(prevSession.effects)) nextChar.session.effects = structuredClone(prevSession.effects);
+      if (prevSession.statblockState && typeof prevSession.statblockState === "object") {
+        nextChar.session.statblockState = {
+          ...nextChar.session.statblockState,
+          ...structuredClone(prevSession.statblockState)
+        };
+      }
+      transact("Updated statblock: " + sb.name, () => nextChar);
+      return nextChar;
+    }
+
+    const hasCurrent = Boolean(typeof app !== "undefined" && app.character);
+    const useNewSlot = !hasCurrent || Boolean(opts.asNewSlot) || draft.mode === "create";
+    const saveNotice = draft.mode === "import"
+      ? "Imported statblock: " + sb.name
+      : (draft.mode === "customize"
+        ? "Customized statblock: " + sb.name
+        : (draft.mode === "edit" ? "Saved statblock copy: " + sb.name : "Created statblock: " + sb.name));
+    if (useNewSlot && typeof createCharacterSlot === "function") {
+      createCharacterSlot(freshChar, {
+        activate: true,
+        notice: saveNotice
+      });
+    } else if (typeof transact === "function") {
+      transact(saveNotice, () => freshChar);
+    }
+    return freshChar;
+  });
+}
+
+/* ── Lazy-Loaded Modal Controller & DOM Rendering ────────────────────────── */
+
+let _sbCreatorDraft = null;
+let _sbCreatorError = "";
+let _sbCreatorSkillFilter = "";
+let _sbCreatorParserWarnings = [];
+let _sbCreatorParserWarningsDismissed = false;
+let _sbCreatorScaleOpen = false;
+let _sbCreatorScaleTarget = "";
+
+function _ensureStatblockCreatorModal() {
+  let dlg = getElementById("statblockCreatorModal");
+  if (dlg) return dlg;
+  dlg = document.createElement("dialog");
+  dlg.id = "statblockCreatorModal";
+  dlg.className = "sheetDialog modalCatalog creatorModal statblockCreatorModal";
+  dlg.setAttribute("aria-labelledby", "statblockCreatorTitle");
+  dlg.innerHTML = `
+    <header class="top dialogHeader">
+      <div class="sbCreatorHeadTitle">
+        <h2 id="statblockCreatorTitle" tabindex="-1">New statblock</h2>
+        <span id="sbCreatorSub" class="muted sbCreatorSub"></span>
+      </div>
+      <button type="button" id="closeStatblockCreator" class="dialogClose" aria-label="Close statblock creator">×</button>
+    </header>
+    <nav id="sbCreatorTabs" class="sbCreatorTabs" role="tablist" aria-label="Statblock creator sections"></nav>
+    <section id="sbCreatorParserWarnings" class="importWarning sbCreatorWarnings" role="status" aria-live="polite" aria-label="Parser warnings" hidden></section>
+    <div id="sbCreatorBody" class="dialogBody sbCreatorBody"></div>
+    <p id="sbCreatorError" class="danger sbCreatorError" role="alert" hidden></p>
+    <footer class="row wrap dialogFooter sbCreatorFooter">
+      <label id="sbCreatorNewSlotWrap" class="sbImportCheck" hidden>
+        <input type="checkbox" id="sbCreatorNewSlot">
+        <span id="sbCreatorNewSlotLabel">Save as a new local slot</span>
+      </label>
+      <div class="row wrap sbCreatorFooterActions">
+        <button type="button" id="sbCreatorPrevBtn">Back</button>
+        <button type="button" id="sbCreatorNextBtn">Next</button>
+        <button type="button" id="cancelStatblockCreator">Cancel</button>
+        <button type="button" id="saveStatblockCreator" class="restPrimary">Save statblock</button>
+      </div>
+    </footer>
+  `;
+  document.body.append(dlg);
+
+  if (typeof wireDialogDismissal === "function") {
+    wireDialogDismissal(dlg, getElementById("closeStatblockCreator"));
+  }
+  getElementById("cancelStatblockCreator").addEventListener("click", () => dlg.close());
+  dlg.addEventListener("close", () => {
+    const onCancel = _sbCreatorOnCancel;
+    _sbCreatorOnSave = null;
+    _sbCreatorOnCancel = null;
+    _sbCreatorActionLabel = "";
+    _sbCreatorParserWarnings = [];
+    _sbCreatorParserWarningsDismissed = false;
+    _updateSbCreatorWarningsBanner();
+    const skip = Boolean(dlg._skipTriggerFocus);
+    dlg._skipTriggerFocus = false;
+    const trig = dlg._trigger;
+    dlg._trigger = null;
+    if (!skip && typeof onCancel === "function") { onCancel(); return; }
+    if (!skip && trig && trig.isConnected && typeof trig.focus === "function") trig.focus({ preventScroll: true });
+  });
+
+  getElementById("sbCreatorPrevBtn").addEventListener("click", () => {
+    if (!_sbCreatorDraft) return;
+    const idx = SB_CREATOR_TABS.findIndex(t => t.id === _sbCreatorDraft.tab);
+    if (idx > 0) {
+      _sbCreatorDraft.tab = SB_CREATOR_TABS[idx - 1].id;
+      _renderStatblockCreator();
+      getElementById("sbCreatorBody")?.scrollTo({ top: 0 });
+    }
+  });
+  getElementById("sbCreatorNextBtn").addEventListener("click", () => {
+    if (!_sbCreatorDraft) return;
+    const idx = SB_CREATOR_TABS.findIndex(t => t.id === _sbCreatorDraft.tab);
+    if (idx >= 0 && idx < SB_CREATOR_TABS.length - 1) {
+      _sbCreatorDraft.tab = SB_CREATOR_TABS[idx + 1].id;
+      _renderStatblockCreator();
+      getElementById("sbCreatorBody")?.scrollTo({ top: 0 });
+    }
+  });
+
+  getElementById("saveStatblockCreator").addEventListener("click", () => {
+    if (!_sbCreatorDraft) return;
+    const v = validateStatblockCreatorDraft(_sbCreatorDraft);
+    if (!v.valid) {
+      _sbCreatorError = v.errors[0].message;
+      if (v.errors[0].tab && v.errors[0].tab !== _sbCreatorDraft.tab) {
+        _sbCreatorDraft.tab = v.errors[0].tab;
+      }
+      _renderStatblockCreator();
+      return;
+    }
+    _sbCreatorError = "";
+    const asNewSlot = Boolean(getElementById("sbCreatorNewSlot")?.checked);
+    const customSave = _sbCreatorOnSave;
+    _sbCreatorOnSave = null;
+    _sbCreatorOnCancel = null;
+    _sbCreatorActionLabel = "";
+    dlg._skipTriggerFocus = true;
+    dlg.close();
+    if (typeof customSave === "function") {
+      customSave(buildStatblockFromDraft(_sbCreatorDraft));
+      return;
+    }
+    saveStatblockDraftToState(_sbCreatorDraft, { asNewSlot })
+      .then(() => {
+        getElementById("characterName")?.focus();
+      })
+      .catch(err => {
+        if (typeof notice !== "undefined") notice = err?.message || "Could not save statblock.";
+        if (typeof render === "function") render();
+      });
+  });
+
+  return dlg;
+}
+
+function _sbCreatorLabeledField(parent, labelText, controlEl, extraClass = "") {
+  const wrap = document.createElement("label");
+  wrap.className = "sbCreatorField" + (extraClass ? " " + extraClass : "");
+  appendText(wrap, "span", labelText).className = "sbCreatorLabel";
+  wrap.append(controlEl);
+  parent.append(wrap);
+  return wrap;
+}
+
+function _sbCreatorMakeInput(type, value, attrs = {}) {
+  const el = document.createElement("input");
+  el.type = type;
+  el.value = value ?? "";
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v !== undefined && v !== null && v !== false) el.setAttribute(k, String(v));
+  }
+  return el;
+}
+
+const _sbCreatorExpandedPickers = new Set();
+
+function _sbCreatorOptionPreview(value, kind) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  if (kind === "effectType") {
+    return SB_CREATOR_EFFECT_TYPE_PREVIEWS[raw] || "";
+  }
+  if (kind === "condition") {
+    const condMap = typeof SW5E_CONDITIONS !== "undefined" && SW5E_CONDITIONS ? SW5E_CONDITIONS : {};
+    const titleKey = raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
+    const direct = condMap[raw] || condMap[titleKey];
+    if (direct) return String(direct).trim();
+    const norm = raw.toLowerCase();
+    for (const [k, v] of Object.entries(condMap)) {
+      if (k.toLowerCase() === norm) return String(v).trim();
+    }
+    return "";
+  }
+  if (kind === "skill") {
+    if (raw.toLowerCase() === "all") return "Applies to all 18 SW5e skill checks.";
+    const rec = SB_CREATOR_SKILLS.find(s => s.name.toLowerCase() === raw.toLowerCase());
+    if (!rec) return "";
+    return `${rec.name} (${rec.ability}) — SW5e skill check governed by ${rec.ability}.`;
+  }
+  return "";
+}
+
+function _sbCreatorFirstLine(text) {
+  const clean = String(text || "").split(/\r?\n/).map(s => s.trim()).find(Boolean) || "";
+  const stripped = clean.replace(/^[-•*]\s+/, "");
+  return stripped.length > 110 ? stripped.slice(0, 107).trimEnd() + "…" : stripped;
+}
+
+function _sbCreatorChoicePicker({
+  id = "",
+  label = "",
+  options = [],
+  value = "",
+  kind = "",
+  placeholder = "Search options…",
+  expandKey = "",
+  getLabel = null,
+  getCategory = null,
+  getPreview = null,
+  extraActionBtn = null,
+  onSelect
+}) {
+  const wrap = document.createElement("div");
+  wrap.className = "creatorChoicePicker sbCreatorChoicePicker";
+  if (id) wrap.id = id;
+  wrap.dataset.sbPickerKind = kind;
+  wrap.dataset.selectedValue = String(value || "");
+
+  const resolvedLabel = opt => (getLabel ? getLabel(opt) : String(opt || ""));
+  const resolvedPreview = opt => (getPreview ? getPreview(opt) : _sbCreatorOptionPreview(opt, kind));
+  const isOpen = expandKey ? _sbCreatorExpandedPickers.has(expandKey) : false;
+
+  const card = document.createElement("div");
+  card.className = "choiceRowCard sbCreatorChoiceCard";
+  const infoCol = document.createElement("div");
+  appendText(infoCol, "strong", (label ? label + ": " : "") + (resolvedLabel(value) || "None"));
+  const summaryLine = _sbCreatorFirstLine(resolvedPreview(value));
+  if (summaryLine) {
+    appendText(infoCol, "p", summaryLine).className = "muted";
+  }
+
+  const actions = document.createElement("div");
+  actions.className = "sbCreatorPickerActions";
+  const toggleBtn = appendText(actions, "button", isOpen ? "Hide" : (value ? "Change" : "Choose"));
+  toggleBtn.type = "button";
+  toggleBtn.className = "creatorChoiceToggleBtn";
+  toggleBtn.setAttribute("aria-expanded", String(isOpen));
+  if (id) toggleBtn.id = id + "_toggle";
+  toggleBtn.addEventListener("click", () => {
+    if (expandKey) {
+      if (_sbCreatorExpandedPickers.has(expandKey)) _sbCreatorExpandedPickers.delete(expandKey);
+      else _sbCreatorExpandedPickers.add(expandKey);
+    }
+    _renderStatblockCreator();
+  });
+  if (extraActionBtn) actions.append(extraActionBtn);
+  card.append(infoCol, actions);
+  wrap.append(card);
+
+  if (isOpen) {
+    const bodyWrap = document.createElement("div");
+    bodyWrap.className = "creatorInlinePickerBody";
+    if (options.length <= 14 && typeof createChoiceChipGroup === "function") {
+      const chips = createChoiceChipGroup({
+        options,
+        selected: value ? [value] : [],
+        multi: false,
+        getLabel: resolvedLabel,
+        getPreview: resolvedPreview,
+        onToggle: opt => {
+          if (expandKey) _sbCreatorExpandedPickers.delete(expandKey);
+          if (onSelect) onSelect(opt);
+        }
+      });
+      bodyWrap.append(chips.element || chips);
+    } else if (typeof createSearchablePicker === "function") {
+      const picker = createSearchablePicker({
+        options,
+        value: value || "",
+        placeholder,
+        getLabel: resolvedLabel,
+        getCategory,
+        getPreview: resolvedPreview,
+        onSelect: opt => {
+          if (expandKey) _sbCreatorExpandedPickers.delete(expandKey);
+          if (onSelect) onSelect(opt);
+        }
+      });
+      bodyWrap.append(picker.element || picker);
+    }
+    wrap.append(bodyWrap);
+  }
+  return wrap;
+}
+
+function _sbCreatorMakeSelect(options, value, attrs = {}) {
+  const sel = document.createElement("select");
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v !== undefined && v !== null && v !== false) sel.setAttribute(k, String(v));
+  }
+  for (const optData of options) {
+    const opt = document.createElement("option");
+    if (typeof optData === "string") {
+      opt.value = optData;
+      opt.textContent = optData;
+    } else {
+      opt.value = optData.value;
+      opt.textContent = optData.label;
+    }
+    sel.append(opt);
+  }
+  sel.value = value ?? "";
+  return sel;
+}
+
+function _renderSbTabIdentity(body, d) {
+  const grid = appendText(body, "div", "");
+  grid.className = "sbCreatorGrid";
+
+  // Name
+  const nameIn = _sbCreatorMakeInput("text", d.name, {
+    id: "sbCrName",
+    placeholder: "e.g., Astromech Companion, Mandalorian Commando",
+    maxlength: "120",
+    autocomplete: "off"
+  });
+  nameIn.addEventListener("input", () => {
+    d.name = nameIn.value;
+    if (_sbCreatorError && d.name.trim()) {
+      _sbCreatorError = "";
+      _updateSbCreatorErrorBanner();
+    }
+    _updateSbCreatorHeader();
+  });
+  _sbCreatorLabeledField(grid, "Statblock name *", nameIn, "is-wide");
+
+  // Source (full sourcebook names, default Homebrew)
+  const isCustomSrc = !SB_CREATOR_SOURCES.includes(d.source);
+  const srcOpts = [...SB_CREATOR_SOURCES, ...(isCustomSrc && d.source ? [d.source] : [])];
+  const srcSel = _sbCreatorMakeSelect(srcOpts, d.source, { id: "sbCrSource" });
+  srcSel.addEventListener("change", () => {
+    d.source = sbCreatorNormalizeSource(srcSel.value);
+    _updateSbCreatorHeader();
+  });
+  _sbCreatorLabeledField(grid, "Source", srcSel);
+
+  // Encounter Form
+  const formSel = _sbCreatorMakeSelect(SB_CREATOR_ENCOUNTER_FORMS, d.encounterForm, { id: "sbCrEncounterForm" });
+  formSel.addEventListener("change", () => { d.encounterForm = formSel.value; d._taxonomyEdited = true; });
+  _sbCreatorLabeledField(grid, "Encounter form", formSel);
+
+  // Functional Family
+  const famIn = _sbCreatorMakeInput("text", d.functionalFamily, {
+    id: "sbCrFamily",
+    placeholder: "e.g., Homebrew, Companions, Bounty Hunters",
+    maxlength: "80"
+  });
+  famIn.addEventListener("input", () => { d.functionalFamily = famIn.value; d._taxonomyEdited = true; });
+  _sbCreatorLabeledField(grid, "Functional family", famIn);
+
+  // Sub-Family
+  const subFamIn = _sbCreatorMakeInput("text", d.subFamily, {
+    id: "sbCrSubFamily",
+    placeholder: "e.g., Custom, Droid Companion",
+    maxlength: "80"
+  });
+  subFamIn.addEventListener("input", () => { d.subFamily = subFamIn.value; d._taxonomyEdited = true; });
+  _sbCreatorLabeledField(grid, "Sub-family", subFamIn);
+
+  // Size
+  const sizeSel = _sbCreatorMakeSelect(SB_CREATOR_SIZES, d.size, { id: "sbCrSize" });
+  sizeSel.addEventListener("change", () => {
+    d.size = sizeSel.value;
+    if (d.hpAutoSync) {
+      const nextDie = SB_CREATOR_SIZE_DIE[d.size] || 8;
+      d.hpDieSize = nextDie;
+      const calc = sbCreatorComputeHitDice(d.size, d.hpDiceCount, d.scores.Constitution, nextDie);
+      d.hpAverage = calc.average;
+      d.hpFormula = calc.formula;
+    }
+    _updateSbCreatorHeader();
+  });
+  _sbCreatorLabeledField(grid, "Size", sizeSel);
+
+  // Creature Type
+  const typeIn = _sbCreatorMakeInput("text", d.creatureType, {
+    id: "sbCrCreatureType",
+    list: "sbCrCreatureTypeList",
+    placeholder: "humanoid, droid, beast...",
+    maxlength: "60"
+  });
+  typeIn.addEventListener("input", () => { d.creatureType = typeIn.value; _updateSbCreatorHeader(); });
+  _sbCreatorLabeledField(grid, "Creature type", typeIn);
+
+  const typeDl = document.createElement("datalist");
+  typeDl.id = "sbCrCreatureTypeList";
+  for (const t of SB_CREATOR_CREATURE_TYPES) {
+    const o = document.createElement("option");
+    o.value = t;
+    typeDl.append(o);
+  }
+  grid.append(typeDl);
+
+  // Subtype / Tag
+  const tagIn = _sbCreatorMakeInput("text", d.subtype, {
+    id: "sbCrSubtype",
+    placeholder: "e.g., human, Class IV, Mandalorian",
+    maxlength: "60"
+  });
+  tagIn.addEventListener("input", () => { d.subtype = tagIn.value; _updateSbCreatorHeader(); });
+  _sbCreatorLabeledField(grid, "Subtype / Tag (optional)", tagIn);
+
+  // Alignment
+  const alignIn = _sbCreatorMakeInput("text", d.alignment, {
+    id: "sbCrAlignment",
+    list: "sbCrAlignmentList",
+    placeholder: "unaligned, balanced, chaotic dark...",
+    maxlength: "60"
+  });
+  alignIn.addEventListener("input", () => { d.alignment = alignIn.value; _updateSbCreatorHeader(); });
+  _sbCreatorLabeledField(grid, "Alignment", alignIn);
+
+  const alignDl = document.createElement("datalist");
+  alignDl.id = "sbCrAlignmentList";
+  for (const a of SB_CREATOR_ALIGNMENTS) {
+    const o = document.createElement("option");
+    o.value = a;
+    alignDl.append(o);
+  }
+  grid.append(alignDl);
+
+  // Challenge Rating / XP / PB Card
+  const crCard = appendText(body, "div", "");
+  crCard.className = "sbCreatorCard";
+  appendText(crCard, "h3", "Challenge Rating, XP & Proficiency Bonus");
+
+  const crGrid = appendText(crCard, "div", "");
+  crGrid.className = "sbCreatorGrid sbCreatorCrGrid";
+
+  const crOpts = SB_CREATOR_CR_TABLE.map(r => ({
+    value: r.cr,
+    label: `CR ${r.cr} (${r.xp.toLocaleString()} XP · PB +${r.proficiencyBonus})`
+  }));
+  if (d.cr && !SB_CREATOR_CR_TABLE.some(r => r.cr === d.cr)) {
+    const cm = sbCreatorCrMeta(d.cr);
+    crOpts.push({ value: d.cr, label: `CR ${d.cr} (${cm.xp.toLocaleString()} XP · PB +${cm.proficiencyBonus})` });
+  }
+  const crSel = _sbCreatorMakeSelect(crOpts, d.cr, { id: "sbCrChallenge" });
+  crSel.addEventListener("change", () => {
+    d.cr = crSel.value;
+    const m = sbCreatorCrMeta(d.cr);
+    if (!d.manualXp) d.xp = m.xp;
+    if (!d.manualPb) d.proficiencyBonus = m.proficiencyBonus;
+    _renderStatblockCreator();
+  });
+  _sbCreatorLabeledField(crGrid, "Challenge Rating", crSel);
+
+  // XP with manual override
+  const xpWrap = document.createElement("div");
+  xpWrap.className = "sbCreatorOverrideField";
+  const xpIn = _sbCreatorMakeInput("number", sbCreatorEffectiveXp(d), {
+    id: "sbCrXp", min: "0", max: "999999", step: "10"
+  });
+  xpIn.disabled = !d.manualXp;
+  if (!d.manualXp) xpIn.title = "Enable manual XP override to edit";
+  xpIn.addEventListener("input", () => {
+    d.xp = Math.max(0, Math.round(Number(xpIn.value) || 0));
+    _updateSbCreatorHeader();
+  });
+  const xpChkLabel = document.createElement("label");
+  xpChkLabel.className = "sbCreatorInlineCheck";
+  const xpChk = _sbCreatorMakeInput("checkbox", "", { id: "sbCrManualXp" });
+  xpChk.checked = Boolean(d.manualXp);
+  xpChk.addEventListener("change", () => {
+    d.manualXp = xpChk.checked;
+    if (!d.manualXp) d.xp = sbCreatorCrMeta(d.cr).xp;
+    _renderStatblockCreator();
+  });
+  xpChkLabel.append(xpChk, document.createTextNode("Manual XP"));
+  xpWrap.append(xpIn, xpChkLabel);
+  _sbCreatorLabeledField(crGrid, "Experience Points", xpWrap);
+
+  // PB with manual override
+  const pbWrap = document.createElement("div");
+  pbWrap.className = "sbCreatorOverrideField";
+  const pbIn = _sbCreatorMakeInput("number", sbCreatorEffectivePb(d), {
+    id: "sbCrPb", min: "1", max: "12", step: "1"
+  });
+  pbIn.disabled = !d.manualPb;
+  if (!d.manualPb) pbIn.title = "Enable manual Proficiency Bonus override to edit";
+  pbIn.addEventListener("input", () => {
+    d.proficiencyBonus = Math.max(1, Math.min(12, Math.round(Number(pbIn.value) || 2)));
+  });
+  const pbChkLabel = document.createElement("label");
+  pbChkLabel.className = "sbCreatorInlineCheck";
+  const pbChk = _sbCreatorMakeInput("checkbox", "", { id: "sbCrManualPb" });
+  pbChk.checked = Boolean(d.manualPb);
+  pbChk.addEventListener("change", () => {
+    d.manualPb = pbChk.checked;
+    if (!d.manualPb) d.proficiencyBonus = sbCreatorCrMeta(d.cr).proficiencyBonus;
+    _renderStatblockCreator();
+  });
+  pbChkLabel.append(pbChk, document.createTextNode("Manual PB"));
+  pbWrap.append(pbIn, pbChkLabel);
+  _sbCreatorLabeledField(crGrid, "Proficiency Bonus", pbWrap);
+
+  // Opt-In CR Re-Scaling Assistant (Pass 6R.7c: non-destructive preview + apply + revert)
+  const scaleBar = appendText(crCard, "div", "");
+  scaleBar.className = "sbCreatorCrScaleBar";
+
+  const scaleToggleBtn = appendText(scaleBar, "button", _sbCreatorScaleOpen ? "Hide CR scaler" : "Scale stats to CR");
+  scaleToggleBtn.type = "button";
+  scaleToggleBtn.id = "sbCrScaleToggleBtn";
+  scaleToggleBtn.className = "sbCreatorMiniBtn";
+  scaleToggleBtn.setAttribute("aria-expanded", String(_sbCreatorScaleOpen));
+  scaleToggleBtn.addEventListener("click", () => {
+    _sbCreatorScaleOpen = !_sbCreatorScaleOpen;
+    if (_sbCreatorScaleOpen) {
+      const baseCr = d._crBaselineCr || d.cr;
+      _sbCreatorScaleTarget = (d.cr && d.cr !== baseCr) ? d.cr : sbCreatorNextCrStep(d.cr);
+    }
+    _renderStatblockCreator();
+    if (_sbCreatorScaleOpen) getElementById("sbCrScaleTarget")?.focus({ preventScroll: true });
+  });
+
+  if (d._crScaleRevert) {
+    const badge = appendText(scaleBar, "span", `Scaled CR ${d._crScaleRevert.fromCr} → ${d._crScaleRevert.toCr}`);
+    badge.id = "sbCrScaleStatusBadge";
+    badge.className = "sbCreatorCrScaleBadge";
+
+    const revertBtn = appendText(scaleBar, "button", "Revert scale");
+    revertBtn.type = "button";
+    revertBtn.id = "sbCrScaleRevertBtn";
+    revertBtn.className = "sbCreatorMiniBtn";
+    revertBtn.addEventListener("click", () => {
+      sbCreatorRevertCrScale(d);
+      _sbCreatorScaleOpen = false;
+      _sbCreatorScaleTarget = "";
+      _renderStatblockCreator();
+      getElementById("sbCrScaleToggleBtn")?.focus({ preventScroll: true });
+    });
+  }
+
+  if (_sbCreatorScaleOpen) {
+    const baseCr = (d._crBaselineCr && d._crBaselineCr !== d.cr) ? d._crBaselineCr : d.cr;
+    const targetCr = _sbCreatorScaleTarget || sbCreatorNextCrStep(baseCr);
+    const preview = sbCreatorPreviewCrScale(d, targetCr, { fromCr: baseCr });
+
+    const panel = appendText(crCard, "section", "");
+    panel.id = "sbCrScalePanel";
+    panel.className = "sbCreatorCrScalePanel";
+    panel.setAttribute("aria-label", "Scale stats to Challenge Rating");
+
+    const pHead = appendText(panel, "div", "");
+    pHead.className = "sbCreatorCrScaleHead";
+    const pTitle = appendText(pHead, "strong", `Proportional SW5e CR Scaling (from CR ${preview.fromCr})`);
+    pTitle.className = "sbCreatorCrScaleTitle";
+
+    const targetSel = _sbCreatorMakeSelect(crOpts, preview.toCr, { id: "sbCrScaleTarget", "aria-label": "Target Challenge Rating" });
+    targetSel.addEventListener("change", () => {
+      _sbCreatorScaleTarget = targetSel.value;
+      _renderStatblockCreator();
+      getElementById("sbCrScaleTarget")?.focus({ preventScroll: true });
+    });
+    _sbCreatorLabeledField(panel, "Target Challenge Rating", targetSel);
+
+    const fmtDelta = (n) => (n > 0 ? `+${n}` : (n < 0 ? `−${Math.abs(n)}` : "0"));
+    const previewGrid = appendText(panel, "div", "");
+    previewGrid.id = "sbCrScalePreview";
+    previewGrid.className = "sbCreatorCrScaleGrid";
+
+    const addPreviewRow = (label, beforeStr, afterStr, deltaNum) => {
+      const row = appendText(previewGrid, "div", "");
+      row.className = "sbCreatorCrScaleRow";
+      const lbl = appendText(row, "span", label);
+      lbl.className = "sbCreatorCrScaleLabel";
+      const val = appendText(row, "span", `${beforeStr} → ${afterStr}`);
+      val.className = "sbCreatorCrScaleVal";
+      if (deltaNum !== null && deltaNum !== undefined) {
+        const dEl = appendText(row, "span", fmtDelta(deltaNum));
+        dEl.className = "sbCreatorCrScaleDelta" + (deltaNum > 0 ? " is-up" : (deltaNum < 0 ? " is-down" : ""));
+      }
+    };
+
+    addPreviewRow("Proficiency Bonus", `+${preview.pb.before}`, `+${preview.pb.after}`, preview.pb.after - preview.pb.before);
+    addPreviewRow("Armor Class", String(preview.ac.before), String(preview.ac.after), preview.ac.after - preview.ac.before);
+    const hpBeforeTxt = preview.hp.beforeFormula
+      ? `${preview.hp.before} (${sbCreatorFormatFormulaDisplay(preview.hp.beforeFormula)})`
+      : String(preview.hp.before);
+    const hpAfterTxt = preview.hp.afterFormula
+      ? `${preview.hp.after} (${sbCreatorFormatFormulaDisplay(preview.hp.afterFormula)})`
+      : String(preview.hp.after);
+    addPreviewRow("Hit Points", hpBeforeTxt, hpAfterTxt, preview.hp.after - preview.hp.before);
+
+    if (preview.attacks.length) {
+      for (const a of preview.attacks) {
+        const hitBefore = a.hits.map(h => `${h.beforeAverage}${h.beforeFormula ? ` (${sbCreatorFormatFormulaDisplay(h.beforeFormula)})` : ""}`).join(" + ");
+        const hitAfter = a.hits.map(h => `${h.afterAverage}${h.afterFormula ? ` (${sbCreatorFormatFormulaDisplay(h.afterFormula)})` : ""}`).join(" + ");
+        const bTxt = `${sbCreatorSigned(a.beforeToHit)} to hit${hitBefore ? ` · ${hitBefore}` : ""}`;
+        const aTxt = `${sbCreatorSigned(a.afterToHit)} to hit${hitAfter ? ` · ${hitAfter}` : ""}`;
+        addPreviewRow(`Attack · ${a.name}`, bTxt, aTxt, a.afterToHit - a.beforeToHit);
+      }
+    } else {
+      const noAtk = appendText(previewGrid, "div", "Attacks: none on this statblock yet");
+      noAtk.className = "sbCreatorCrScaleMuted";
+    }
+
+    if (preview.actionSaves.length) {
+      for (const sv of preview.actionSaves) {
+        const lbl = sv.ability ? `Save DC · ${sv.name} (${sv.ability})` : `Save DC · ${sv.name}`;
+        addPreviewRow(lbl, `DC ${sv.beforeDC}`, `DC ${sv.afterDC}`, sv.afterDC - sv.beforeDC);
+      }
+    }
+
+    if (preview.casting.length) {
+      for (const c of preview.casting) {
+        addPreviewRow(
+          c.label,
+          `DC ${c.beforeDC}, ${sbCreatorSigned(c.beforeAttack)}`,
+          `DC ${c.afterDC}, ${sbCreatorSigned(c.afterAttack)}`,
+          c.afterDC - c.beforeDC
+        );
+      }
+    } else if (!preview.actionSaves.length) {
+      const noDc = appendText(previewGrid, "div", "Save DCs & Casting: none on this statblock yet");
+      noDc.className = "sbCreatorCrScaleMuted";
+    }
+
+    const note = appendText(panel, "p", "Preview only until applied. Every field stays freely editable afterward, and you can revert in one click.");
+    note.className = "sbCreatorCrScaleNote";
+
+    const actions = appendText(panel, "div", "");
+    actions.className = "sbCreatorCrScaleActions";
+
+    const applyBtn = appendText(actions, "button", `Apply CR ${preview.toCr} scaling`);
+    applyBtn.type = "button";
+    applyBtn.id = "sbCrScaleApplyBtn";
+    applyBtn.className = "primary";
+    applyBtn.disabled = !preview.hasChanges;
+    if (!preview.hasChanges) applyBtn.title = "Choose a different target CR to preview scaling changes";
+    applyBtn.addEventListener("click", () => {
+      const res = sbCreatorApplyCrScale(d, preview.toCr, { fromCr: baseCr });
+      if (res.applied) {
+        _sbCreatorScaleOpen = false;
+        _sbCreatorScaleTarget = "";
+        _renderStatblockCreator();
+        getElementById("sbCrScaleRevertBtn")?.focus({ preventScroll: true });
+      }
+    });
+
+    const cancelBtn = appendText(actions, "button", "Cancel");
+    cancelBtn.type = "button";
+    cancelBtn.id = "sbCrScaleCancelBtn";
+    cancelBtn.addEventListener("click", () => {
+      _sbCreatorScaleOpen = false;
+      _sbCreatorScaleTarget = "";
+      _renderStatblockCreator();
+      getElementById("sbCrScaleToggleBtn")?.focus({ preventScroll: true });
+    });
+  }
+
+  // Notes
+  const notesTa = document.createElement("textarea");
+  notesTa.id = "sbCrNotes";
+  notesTa.rows = 3;
+  notesTa.className = "sbCreatorTextarea";
+  notesTa.placeholder = "Optional lore, tactics, or companion scaling notes...";
+  notesTa.value = d.notes || "";
+  notesTa.addEventListener("input", () => { d.notes = notesTa.value; });
+  _sbCreatorLabeledField(body, "Notes (optional)", notesTa, "is-wide");
+}
+
+function _renderSbTabCombat(body, d) {
+  // AC & HP row
+  const topGrid = appendText(body, "div", "");
+  topGrid.className = "sbCreatorSplitCards";
+
+  // AC Card
+  const acCard = appendText(topGrid, "div", "");
+  acCard.className = "sbCreatorCard";
+  appendText(acCard, "h3", "Armor Class");
+  const acRow = appendText(acCard, "div", "");
+  acRow.className = "sbCreatorGrid";
+  const acValIn = _sbCreatorMakeInput("number", d.acValue, { id: "sbCrAc", min: "1", max: "40" });
+  acValIn.addEventListener("input", () => {
+    const raw = Number(acValIn.value);
+    d.acValue = acValIn.value.trim() !== "" && Number.isFinite(raw) ? Math.round(raw) : 0;
+  });
+  _sbCreatorLabeledField(acRow, "AC value *", acValIn);
+  const acSrcIn = _sbCreatorMakeInput("text", d.acSource, {
+    id: "sbCrAcSource",
+    placeholder: "e.g., natural armor, composite armor",
+    maxlength: "80"
+  });
+  acSrcIn.addEventListener("input", () => { d.acSource = acSrcIn.value; });
+  _sbCreatorLabeledField(acRow, "Armor / Source note", acSrcIn);
+
+  // HP Card with Hit-Dice Calculator
+  const hpCard = appendText(topGrid, "div", "");
+  hpCard.className = "sbCreatorCard";
+  appendText(hpCard, "h3", "Hit Points & Hit-Dice Calculator");
+  const hpRow = appendText(hpCard, "div", "");
+  hpRow.className = "sbCreatorGrid";
+  const hpAvgIn = _sbCreatorMakeInput("number", d.hpAverage, { id: "sbCrHpAverage", min: "1", max: "9999" });
+  hpAvgIn.addEventListener("input", () => {
+    const raw = Number(hpAvgIn.value);
+    d.hpAverage = hpAvgIn.value.trim() !== "" && Number.isFinite(raw) ? Math.round(raw) : 0;
+    d.hpAutoSync = false;
+  });
+  _sbCreatorLabeledField(hpRow, "Average / Max HP *", hpAvgIn);
+  const hpFormIn = _sbCreatorMakeInput("text", d.hpFormula, {
+    id: "sbCrHpFormula",
+    placeholder: "e.g., 8d8 + 16",
+    maxlength: "40"
+  });
+  hpFormIn.addEventListener("input", () => {
+    d.hpFormula = hpFormIn.value;
+    d.hpAutoSync = false;
+  });
+  _sbCreatorLabeledField(hpRow, "Hit-dice formula", hpFormIn);
+
+  const hdCalcRow = appendText(hpCard, "div", "");
+  hdCalcRow.className = "sbCreatorHdCalc";
+  const hdCountIn = _sbCreatorMakeInput("number", d.hpDiceCount, { id: "sbCrHdCount", min: "1", max: "99" });
+  const hdDieSel = _sbCreatorMakeSelect(
+    [4, 6, 8, 10, 12, 20].map(n => ({ value: String(n), label: "d" + n })),
+    String(d.hpDieSize || SB_CREATOR_SIZE_DIE[d.size] || 8),
+    { id: "sbCrHdDie" }
+  );
+  const hdPreview = appendText(hdCalcRow, "span", "");
+  hdPreview.id = "sbCrHdPreview";
+  hdPreview.className = "muted sbCreatorHdPreview";
+
+  const refreshHdCalc = (applyToHp) => {
+    d.hpDiceCount = Math.max(1, Math.min(99, Math.round(Number(hdCountIn.value) || 1)));
+    d.hpDieSize = Number(hdDieSel.value) || 8;
+    const calc = sbCreatorComputeHitDice(d.size, d.hpDiceCount, d.scores.Constitution, d.hpDieSize);
+    const flatDisp = calc.flat === 0 ? "" : (calc.flat > 0 ? ` + ${calc.flat}` : ` \u2212 ${Math.abs(calc.flat)}`);
+    hdPreview.textContent = `${calc.count}d${calc.die}${flatDisp} = ${calc.average} HP`;
+    if (applyToHp) {
+      d.hpAverage = calc.average;
+      d.hpFormula = calc.formula;
+      d.hpAutoSync = true;
+      hpAvgIn.value = String(calc.average);
+      hpFormIn.value = calc.formula;
+    }
+  };
+
+  hdCountIn.addEventListener("input", () => refreshHdCalc(true));
+  hdDieSel.addEventListener("change", () => refreshHdCalc(true));
+  const applyHdBtn = appendText(hdCalcRow, "button", "Apply formula");
+  applyHdBtn.type = "button";
+  applyHdBtn.id = "sbCrApplyHdBtn";
+  applyHdBtn.addEventListener("click", () => refreshHdCalc(true));
+
+  hdCalcRow.prepend(
+    (() => { const w = document.createElement("label"); w.className = "sbCreatorMiniField"; appendText(w, "span", "Dice"); w.append(hdCountIn); return w; })(),
+    (() => { const w = document.createElement("label"); w.className = "sbCreatorMiniField"; appendText(w, "span", "Die"); w.append(hdDieSel); return w; })()
+  );
+  refreshHdCalc(false);
+
+  // Speeds Card
+  const spdCard = appendText(body, "div", "");
+  spdCard.className = "sbCreatorCard";
+  const spdHead = appendText(spdCard, "div", "");
+  spdHead.className = "sbCreatorCardHead";
+  appendText(spdHead, "h3", "Speeds (ft.)");
+  const spdPreview = appendText(spdHead, "span", sbCreatorFormatSpeedRaw(d.speed));
+  spdPreview.id = "sbCrSpeedPreview";
+  spdPreview.className = "muted";
+
+  const spdGrid = appendText(spdCard, "div", "");
+  spdGrid.className = "sbCreatorSpeedGrid";
+  for (const [key, label] of [["walk", "Walk"], ["climb", "Climb"], ["swim", "Swim"], ["fly", "Fly"], ["burrow", "Burrow"], ["crawl", "Crawl"]]) {
+    const inp = _sbCreatorMakeInput("number", d.speed[key] ?? 0, {
+      id: "sbCrSpeed_" + key, min: "0", max: "300", step: "5"
+    });
+    inp.addEventListener("input", () => {
+      d.speed[key] = Math.max(0, Math.round(Number(inp.value) || 0));
+      if (key === "fly" && d.speed.fly === 0) d.speed.hover = false;
+      const hoverChk = getElementById("sbCrSpeedHover");
+      if (hoverChk) {
+        hoverChk.disabled = !(d.speed.fly > 0);
+        hoverChk.checked = Boolean(d.speed.hover && d.speed.fly > 0);
+        if (hoverChk.disabled) hoverChk.title = "Set a fly speed above 0 ft. to enable hover";
+        else hoverChk.removeAttribute("title");
+      }
+      spdPreview.textContent = sbCreatorFormatSpeedRaw(d.speed);
+    });
+    _sbCreatorLabeledField(spdGrid, label, inp);
+  }
+  const hoverLabel = document.createElement("label");
+  hoverLabel.className = "sbCreatorInlineCheck sbCreatorHoverCheck";
+  const hoverChk = _sbCreatorMakeInput("checkbox", "", { id: "sbCrSpeedHover" });
+  hoverChk.checked = Boolean(d.speed.hover && d.speed.fly > 0);
+  hoverChk.disabled = !(d.speed.fly > 0);
+  if (hoverChk.disabled) hoverChk.title = "Set a fly speed above 0 ft. to enable hover";
+  hoverChk.addEventListener("change", () => {
+    d.speed.hover = hoverChk.checked;
+    spdPreview.textContent = sbCreatorFormatSpeedRaw(d.speed);
+  });
+  hoverLabel.append(hoverChk, document.createTextNode("Hover"));
+  spdGrid.append(hoverLabel);
+
+  // 6 Ability Scores Card
+  const abCard = appendText(body, "div", "");
+  abCard.className = "sbCreatorCard";
+  appendText(abCard, "h3", "Ability Scores");
+  const abGrid = appendText(abCard, "div", "");
+  abGrid.className = "sbCreatorAbilityGrid";
+  for (const { key, short } of SB_CREATOR_ABILITIES) {
+    const cell = appendText(abGrid, "div", "");
+    cell.className = "sbCreatorAbTile";
+    appendText(cell, "label", short).setAttribute("for", "sbCrScore_" + key);
+    const modEl = appendText(cell, "strong", sbCreatorSigned(sbCreatorAbilityMod(d.scores[key])));
+    modEl.className = "sbCreatorAbMod";
+    modEl.id = "sbCrMod_" + key;
+    const scIn = _sbCreatorMakeInput("number", d.scores[key], {
+      id: "sbCrScore_" + key, min: "1", max: "30", "aria-label": key + " score"
+    });
+    scIn.addEventListener("input", () => {
+      const raw = Number(scIn.value);
+      const val = scIn.value.trim() !== "" && Number.isFinite(raw) ? Math.max(1, Math.min(30, Math.round(raw))) : 10;
+      d.scores[key] = val;
+      modEl.textContent = sbCreatorSigned(sbCreatorAbilityMod(val));
+      if (key === "Constitution") {
+        refreshHdCalc(Boolean(d.hpAutoSync));
+      }
+    });
+    cell.append(scIn);
+  }
+}
+
+function _renderSbTabSavesSkills(body, d) {
+  const pb = sbCreatorEffectivePb(d);
+
+  // Saving Throws Card
+  const savesCard = appendText(body, "div", "");
+  savesCard.className = "sbCreatorCard";
+  const savesHead = appendText(savesCard, "div", "");
+  savesHead.className = "sbCreatorCardHead";
+  appendText(savesHead, "h3", "Saving Throws");
+  appendText(savesHead, "span", `Proficiency Bonus +${pb}`).className = "muted";
+
+  const saveGrid = appendText(savesCard, "div", "");
+  saveGrid.className = "sbCreatorSaveRows";
+  for (const { key } of SB_CREATOR_ABILITIES) {
+    const entry = d.saves[key] || { mode: "none", custom: sbCreatorAbilityMod(d.scores[key]) + pb };
+    const row = appendText(saveGrid, "div", "");
+    row.className = "sbCreatorSkillRow";
+    appendText(row, "span", key).className = "sbCreatorSkillName";
+
+    const modeSel = _sbCreatorMakeSelect([
+      { value: "none", label: "Not proficient" },
+      { value: "proficient", label: "Proficient" },
+      { value: "custom", label: "Custom" }
+    ], entry.mode, { id: "sbCrSaveMode_" + key, "aria-label": key + " saving throw proficiency" });
+
+    const customIn = _sbCreatorMakeInput("number", entry.custom ?? (sbCreatorAbilityMod(d.scores[key]) + pb), {
+      id: "sbCrSaveCustom_" + key, min: "-20", max: "40", "aria-label": key + " custom saving throw bonus"
+    });
+    customIn.hidden = entry.mode !== "custom";
+    customIn.className = "sbCreatorCustomBonus";
+
+    const bonus = sbCreatorComputeSaveBonus(key, entry, d.scores, pb);
+    const totalVal = bonus !== null ? bonus : sbCreatorAbilityMod(d.scores[key]);
+    const totalEl = appendText(row, "strong", sbCreatorSigned(totalVal));
+    totalEl.className = "sbCreatorBonusReadout" + (bonus !== null ? " is-proficient" : " muted");
+
+    const syncRow = () => {
+      const next = { mode: modeSel.value, custom: Math.round(Number(customIn.value) || 0) };
+      if (next.mode === "none") delete d.saves[key];
+      else d.saves[key] = next;
+      customIn.hidden = next.mode !== "custom";
+      const nb = sbCreatorComputeSaveBonus(key, next, d.scores, pb);
+      totalEl.textContent = sbCreatorSigned(nb !== null ? nb : sbCreatorAbilityMod(d.scores[key]));
+      totalEl.className = "sbCreatorBonusReadout" + (nb !== null ? " is-proficient" : " muted");
+    };
+    modeSel.addEventListener("change", () => {
+      if (modeSel.value === "custom") {
+        const prev = sbCreatorComputeSaveBonus(key, d.saves[key], d.scores, pb);
+        const fallback = prev !== null ? prev : (sbCreatorAbilityMod(d.scores[key]) + pb);
+        if (customIn.value.trim() === "" || !Number.isFinite(Number(customIn.value))) {
+          customIn.value = String(fallback);
+        }
+      }
+      syncRow();
+    });
+    customIn.addEventListener("input", syncRow);
+
+    row.append(modeSel, customIn, totalEl);
+  }
+
+  // Skills Card
+  const skillsCard = appendText(body, "div", "");
+  skillsCard.className = "sbCreatorCard";
+  const skillsHead = appendText(skillsCard, "div", "");
+  skillsHead.className = "sbCreatorCardHead";
+  appendText(skillsHead, "h3", "Skills");
+  const filterIn = _sbCreatorMakeInput("search", _sbCreatorSkillFilter, {
+    id: "sbCrSkillSearch",
+    placeholder: "Filter skills...",
+    "aria-label": "Filter skills",
+    autocomplete: "off"
+  });
+  filterIn.className = "sbCreatorSkillFilter";
+  skillsHead.append(filterIn);
+
+  const skillList = appendText(skillsCard, "div", "");
+  skillList.className = "sbCreatorSkillRows";
+
+  const renderSkillRows = () => {
+    skillList.replaceChildren();
+    const q = _sbCreatorSkillFilter.trim().toLowerCase();
+    for (const sk of SB_CREATOR_SKILLS) {
+      if (q && !sk.name.toLowerCase().includes(q) && !sk.ability.toLowerCase().includes(q)) continue;
+      const entry = d.skills[sk.name] || { mode: "none", custom: sbCreatorAbilityMod(d.scores[sk.ability]) + pb };
+      const row = appendText(skillList, "div", "");
+      row.className = "sbCreatorSkillRow";
+      const lbl = appendText(row, "span", "");
+      lbl.className = "sbCreatorSkillName";
+      appendText(lbl, "span", sk.name);
+      appendText(lbl, "small", ` (${sk.ability})`).className = "muted";
+
+      const modeSel = _sbCreatorMakeSelect([
+        { value: "none", label: "None" },
+        { value: "proficient", label: "Proficient" },
+        { value: "expertise", label: "Expertise" },
+        { value: "custom", label: "Custom" }
+      ], entry.mode, { id: "sbCrSkillMode_" + sk.name.replace(/\s+/g, ""), "aria-label": sk.name + " proficiency" });
+
+      const customIn = _sbCreatorMakeInput("number", entry.custom ?? (sbCreatorAbilityMod(d.scores[sk.ability]) + pb), {
+        id: "sbCrSkillCustom_" + sk.name.replace(/\s+/g, ""), min: "-20", max: "40", "aria-label": sk.name + " custom bonus"
+      });
+      customIn.hidden = entry.mode !== "custom";
+      customIn.className = "sbCreatorCustomBonus";
+
+      const bonus = sbCreatorComputeSkillBonus(sk.name, entry, d.scores, pb);
+      const totalVal = bonus !== null ? bonus : sbCreatorAbilityMod(d.scores[sk.ability]);
+      const totalEl = appendText(row, "strong", sbCreatorSigned(totalVal));
+      totalEl.className = "sbCreatorBonusReadout" + (bonus !== null ? " is-proficient" : " muted");
+
+      const syncSk = () => {
+        const next = { mode: modeSel.value, custom: Math.round(Number(customIn.value) || 0) };
+        if (next.mode === "none") delete d.skills[sk.name];
+        else d.skills[sk.name] = next;
+        customIn.hidden = next.mode !== "custom";
+        const nb = sbCreatorComputeSkillBonus(sk.name, next, d.scores, pb);
+        totalEl.textContent = sbCreatorSigned(nb !== null ? nb : sbCreatorAbilityMod(d.scores[sk.ability]));
+        totalEl.className = "sbCreatorBonusReadout" + (nb !== null ? " is-proficient" : " muted");
+      };
+      modeSel.addEventListener("change", () => {
+        if (modeSel.value === "custom") {
+          const prev = sbCreatorComputeSkillBonus(sk.name, d.skills[sk.name], d.scores, pb);
+          const fallback = prev !== null ? prev : (sbCreatorAbilityMod(d.scores[sk.ability]) + pb);
+          if (prev !== null || customIn.value.trim() === "" || !Number.isFinite(Number(customIn.value))) {
+            customIn.value = String(fallback);
+          }
+        }
+        syncSk();
+      });
+      customIn.addEventListener("input", syncSk);
+
+      row.append(modeSel, customIn, totalEl);
+    }
+  };
+  filterIn.addEventListener("input", () => {
+    _sbCreatorSkillFilter = filterIn.value;
+    renderSkillRows();
+  });
+  renderSkillRows();
+}
+
+function _renderSbChipPickerCard(parent, title, pool, selectedList, customKey, draft, placeholder, idPrefix) {
+  const card = appendText(parent, "div", "");
+  card.className = "sbCreatorCard";
+  appendText(card, "h3", title);
+  const chips = appendText(card, "div", "");
+  chips.className = "pickerChips";
+  chips.setAttribute("role", "group");
+  chips.setAttribute("aria-label", title);
+
+  for (const item of pool) {
+    const label = item.charAt(0).toUpperCase() + item.slice(1);
+    const btn = appendText(chips, "button", label);
+    btn.type = "button";
+    btn.className = "pickerChip";
+    btn.dataset.val = item;
+    btn.id = `${idPrefix}_${item}`;
+    const isSelected = selectedList.includes(item);
+    btn.setAttribute("aria-pressed", String(isSelected));
+    btn.addEventListener("click", () => {
+      const idx = selectedList.indexOf(item);
+      if (idx >= 0) selectedList.splice(idx, 1);
+      else selectedList.push(item);
+      btn.setAttribute("aria-pressed", String(selectedList.includes(item)));
+    });
+  }
+
+  const customIn = _sbCreatorMakeInput("text", draft[customKey] || "", {
+    id: idPrefix + "_custom",
+    placeholder,
+    maxlength: "180"
+  });
+  customIn.addEventListener("input", () => { draft[customKey] = customIn.value; });
+  _sbCreatorLabeledField(card, "Custom / conditional entries (semicolon-separated)", customIn, "is-wide");
+}
+
+function _renderSbTabDefenses(body, d) {
+  _renderSbChipPickerCard(
+    body, "Damage Vulnerabilities", SB_CREATOR_DAMAGE_TYPES,
+    d.damageVulnerabilities, "damageVulnerabilitiesCustom", d,
+    "e.g., ion from heavy weapons", "sbCrVuln"
+  );
+  _renderSbChipPickerCard(
+    body, "Damage Resistances", SB_CREATOR_DAMAGE_TYPES,
+    d.damageResistances, "damageResistancesCustom", d,
+    "e.g., kinetic and energy from nonenhanced weapons", "sbCrRes"
+  );
+  _renderSbChipPickerCard(
+    body, "Damage Immunities", SB_CREATOR_DAMAGE_TYPES,
+    d.damageImmunities, "damageImmunitiesCustom", d,
+    "e.g., necrotic while in shadow", "sbCrImm"
+  );
+  _renderSbChipPickerCard(
+    body, "Condition Immunities", SB_CREATOR_CONDITIONS,
+    d.conditionImmunities, "conditionImmunitiesCustom", d,
+    "e.g., custom condition", "sbCrCondImm"
+  );
+
+  // Senses Card
+  const senseCard = appendText(body, "div", "");
+  senseCard.className = "sbCreatorCard";
+  const senseHead = appendText(senseCard, "div", "");
+  senseHead.className = "sbCreatorCardHead";
+  appendText(senseHead, "h3", "Senses & Passive Perception");
+  const ppInfo = sbCreatorComputePassivePerception(d);
+  const sensePreview = appendText(senseHead, "span", sbCreatorFormatSensesRaw(d.senses, ppInfo.value));
+  sensePreview.id = "sbCrSensesPreview";
+  sensePreview.className = "muted";
+
+  const senseGrid = appendText(senseCard, "div", "");
+  senseGrid.className = "sbCreatorSpeedGrid";
+  const updateSensePreview = () => {
+    const pp = sbCreatorComputePassivePerception(d);
+    sensePreview.textContent = sbCreatorFormatSensesRaw(d.senses, pp.value);
+  };
+  for (const [key, label] of [
+    ["darkvision", "Darkvision (ft.)"],
+    ["blindsight", "Blindsight (ft.)"],
+    ["tremorsense", "Tremorsense (ft.)"],
+    ["truesight", "Truesight (ft.)"],
+    ["telepathy", "Telepathy (ft.)"]
+  ]) {
+    const inp = _sbCreatorMakeInput("number", d.senses[key] || 0, {
+      id: "sbCrSense_" + key, min: "0", max: "5280", step: "5"
+    });
+    inp.addEventListener("input", () => {
+      d.senses[key] = Math.max(0, Math.round(Number(inp.value) || 0));
+      updateSensePreview();
+    });
+    _sbCreatorLabeledField(senseGrid, label, inp);
+  }
+  const ppIn = _sbCreatorMakeInput("number", d.senses.passivePerceptionOverride, {
+    id: "sbCrPassivePerception",
+    min: "1", max: "40",
+    placeholder: "Auto (" + ppInfo.auto + ")"
+  });
+  ppIn.addEventListener("input", () => {
+    d.senses.passivePerceptionOverride = ppIn.value.trim();
+    updateSensePreview();
+  });
+  _sbCreatorLabeledField(senseGrid, `Passive Perception (auto ${ppInfo.auto})`, ppIn);
+
+  const senseNotesIn = _sbCreatorMakeInput("text", d.senses.notes || "", {
+    id: "sbCrSenseNotes",
+    placeholder: "e.g., blind beyond this radius",
+    maxlength: "160"
+  });
+  senseNotesIn.addEventListener("input", () => {
+    d.senses.notes = senseNotesIn.value;
+    updateSensePreview();
+  });
+  _sbCreatorLabeledField(senseCard, "Sense notes (optional, semicolon-separated)", senseNotesIn, "is-wide");
+
+  // Languages Card
+  const langCard = appendText(body, "div", "");
+  langCard.className = "sbCreatorCard";
+  appendText(langCard, "h3", "Languages");
+  const langChips = appendText(langCard, "div", "");
+  langChips.className = "pickerChips";
+  langChips.setAttribute("role", "group");
+  langChips.setAttribute("aria-label", "Common languages");
+
+  const renderLangList = () => {
+    langChips.replaceChildren();
+    const allChoices = [...new Set([...SB_CREATOR_COMMON_LANGUAGES, ...d.languages])];
+    for (const lang of allChoices) {
+      const btn = appendText(langChips, "button", lang);
+      btn.type = "button";
+      btn.className = "pickerChip";
+      const active = d.languages.includes(lang);
+      btn.setAttribute("aria-pressed", String(active));
+      btn.addEventListener("click", () => {
+        const idx = d.languages.indexOf(lang);
+        if (idx >= 0) d.languages.splice(idx, 1);
+        else d.languages.push(lang);
+        renderLangList();
+      });
+    }
+  };
+  renderLangList();
+
+  const langAddRow = appendText(langCard, "div", "");
+  langAddRow.className = "sbCreatorAddRow";
+  const langIn = _sbCreatorMakeInput("text", "", {
+    id: "sbCrLangInput",
+    placeholder: "Add custom language (e.g., understands Galactic Basic but can't speak)",
+    maxlength: "120"
+  });
+  const langAddBtn = appendText(langAddRow, "button", "Add language");
+  langAddBtn.type = "button";
+  langAddBtn.id = "sbCrAddLangBtn";
+  const addCustomLang = () => {
+    const val = langIn.value.trim();
+    if (!val) return;
+    if (!d.languages.includes(val)) d.languages.push(val);
+    langIn.value = "";
+    renderLangList();
+  };
+  langAddBtn.addEventListener("click", addCustomLang);
+  langIn.addEventListener("keydown", ev => {
+    if (ev.key === "Enter") { ev.preventDefault(); addCustomLang(); }
+  });
+  langAddRow.append(langIn, langAddBtn);
+}
+
+let _sbCreatorExportFormat = "json";
+let _sbCreatorExportStatus = "";
+
+function _sbSwapArray(arr, i, j) {
+  const tmp = arr[i];
+  arr[i] = arr[j];
+  arr[j] = tmp;
+}
+
+function _renderSbStructuredMechanicsSection(row, item, opts) {
+  const { idPrefix, idx, onMutate } = opts;
+  if (!item.durationSpec) item.durationSpec = _sbDefaultDurationSpec();
+  if (!Array.isArray(item.turnTriggers)) item.turnTriggers = [];
+  if (!Array.isArray(item.effects)) item.effects = [];
+
+  const bar = appendText(row, "div", "");
+  bar.className = "sbCreatorMechBar";
+
+  const toggleBtn = appendText(bar, "button", "Structured mechanics");
+  toggleBtn.type = "button";
+  toggleBtn.id = `${idPrefix}MechToggle_${idx}`;
+  toggleBtn.setAttribute("aria-expanded", String(Boolean(item._showMechanics)));
+  toggleBtn.addEventListener("click", () => {
+    item._showMechanics = !item._showMechanics;
+    _renderStatblockCreator();
+  });
+
+  const chipsWrap = appendText(bar, "div", "");
+  chipsWrap.className = "sbCreatorMechChips";
+
+  const syncMechSummary = () => {
+    const count = _sbCountStructuredMechanics(item);
+    const summaryChips = sbCreatorSummarizeStructuredMechanics(item);
+    toggleBtn.textContent = count > 0 ? `Structured mechanics (${count})` : "Structured mechanics";
+    toggleBtn.className = "sbCreatorMechToggle" + (count > 0 || item._showMechanics ? " is-active" : "");
+    chipsWrap.replaceChildren();
+    chipsWrap.hidden = !summaryChips.length;
+    for (const label of summaryChips) {
+      const chip = appendText(chipsWrap, "span", label);
+      chip.className = "sbCreatorMechChip";
+    }
+  };
+  syncMechSummary();
+
+  const markDirty = () => {
+    item._edited = true;
+    syncMechSummary();
+    if (typeof onMutate === "function") onMutate();
+  };
+
+  if (!item._showMechanics) return;
+
+  const panel = appendText(row, "div", "");
+  panel.className = "sbCreatorMechPanel";
+  panel.id = `${idPrefix}MechPanel_${idx}`;
+
+  // A. Duration (durationSpec)
+  const durGrid = appendText(panel, "div", "");
+  durGrid.className = "sbCreatorGrid";
+  const anchorSel = _sbCreatorMakeSelect(SB_CREATOR_DURATION_ANCHORS, item.durationSpec.anchor || "", {
+    id: `${idPrefix}DurAnchor_${idx}`,
+    "aria-label": "Duration anchor"
+  });
+  anchorSel.addEventListener("change", () => {
+    item.durationSpec.anchor = anchorSel.value;
+    markDirty();
+    _renderStatblockCreator();
+  });
+  _sbCreatorLabeledField(durGrid, "Duration (durationSpec)", anchorSel);
+
+  if (item.durationSpec.anchor === "timed") {
+    const valIn = _sbCreatorMakeInput("number", item.durationSpec.value || 1, {
+      id: `${idPrefix}DurVal_${idx}`, min: "1", max: "999", "aria-label": "Duration value"
+    });
+    valIn.addEventListener("input", () => {
+      const raw = Number(valIn.value);
+      item.durationSpec.value = valIn.value.trim() !== "" && Number.isFinite(raw) ? Math.round(raw) : 0;
+      markDirty();
+    });
+    _sbCreatorLabeledField(durGrid, "Duration amount", valIn);
+
+    const unitSel = _sbCreatorMakeSelect(SB_CREATOR_DURATION_UNITS, item.durationSpec.unit || "minute", {
+      id: `${idPrefix}DurUnit_${idx}`, "aria-label": "Duration unit"
+    });
+    unitSel.addEventListener("change", () => {
+      item.durationSpec.unit = unitSel.value;
+      markDirty();
+    });
+    _sbCreatorLabeledField(durGrid, "Duration unit", unitSel);
+  }
+
+  // B. Turn Triggers (turnTriggers[])
+  const trigHead = appendText(panel, "div", "");
+  trigHead.className = "sbCreatorMechSubHead";
+  appendText(trigHead, "span", `Turn Triggers (${item.turnTriggers.length})`).className = "sbCreatorLabel";
+  const addTrigBtn = appendText(trigHead, "button", "+ Add turn trigger");
+  addTrigBtn.type = "button";
+  addTrigBtn.id = `${idPrefix}AddTrig_${idx}`;
+  addTrigBtn.addEventListener("click", () => {
+    item.turnTriggers.push(_sbDefaultTurnTrigger());
+    markDirty();
+    _renderStatblockCreator();
+  });
+
+  item.turnTriggers.forEach((tr, tIdx) => {
+    const tRow = appendText(panel, "div", "");
+    tRow.className = "sbCreatorMechRow";
+
+    const tHead = appendText(tRow, "div", "");
+    tHead.className = "sbCreatorMechRowHead";
+    appendText(tHead, "strong", `Turn Trigger #${tIdx + 1}`);
+    const rmTrig = appendText(tHead, "button", "Remove");
+    rmTrig.type = "button";
+    rmTrig.className = "sbCreatorRemoveBtn";
+    rmTrig.id = `${idPrefix}RmTrig_${idx}_${tIdx}`;
+    rmTrig.addEventListener("click", () => {
+      item.turnTriggers.splice(tIdx, 1);
+      markDirty();
+      _renderStatblockCreator();
+    });
+
+    const tGrid = appendText(tRow, "div", "");
+    tGrid.className = "sbCreatorGrid";
+
+    const timingSel = _sbCreatorMakeSelect(SB_CREATOR_TRIGGER_TIMINGS, tr.timing || "endOfTurn", {
+      id: `${idPrefix}TrigTiming_${idx}_${tIdx}`
+    });
+    timingSel.addEventListener("change", () => { tr.timing = timingSel.value; tr._edited = true; markDirty(); });
+    _sbCreatorLabeledField(tGrid, "Timing", timingSel);
+
+    const actorSel = _sbCreatorMakeSelect(SB_CREATOR_TRIGGER_ACTORS, tr.actor || "target", {
+      id: `${idPrefix}TrigActor_${idx}_${tIdx}`
+    });
+    actorSel.addEventListener("change", () => { tr.actor = actorSel.value; tr._edited = true; markDirty(); });
+    _sbCreatorLabeledField(tGrid, "Actor", actorSel);
+
+    const kindSel = _sbCreatorMakeSelect(SB_CREATOR_TRIGGER_KINDS, tr.kind || "repeatSave", {
+      id: `${idPrefix}TrigKind_${idx}_${tIdx}`
+    });
+    kindSel.addEventListener("change", () => { tr.kind = kindSel.value; tr._edited = true; markDirty(); _renderStatblockCreator(); });
+    _sbCreatorLabeledField(tGrid, "Trigger kind", kindSel);
+
+    if (tr.kind === "repeatSave" || tr.kind === "condition") {
+      const saveAbSel = _sbCreatorMakeSelect(
+        [{ value: "", label: "None" }, ...SB_CREATOR_ABILITIES.map(a => ({ value: a.key, label: a.key }))],
+        tr.saveAbility || "",
+        { id: `${idPrefix}TrigSaveAb_${idx}_${tIdx}` }
+      );
+      saveAbSel.addEventListener("change", () => { tr.saveAbility = saveAbSel.value; tr._edited = true; markDirty(); });
+      _sbCreatorLabeledField(tGrid, "Save ability", saveAbSel);
+
+      const dcIn = _sbCreatorMakeInput("text", tr.saveDcFormula || "", {
+        id: `${idPrefix}TrigSaveDC_${idx}_${tIdx}`, placeholder: "e.g., 13", maxlength: "24"
+      });
+      dcIn.addEventListener("input", () => { tr.saveDcFormula = dcIn.value; tr._edited = true; markDirty(); });
+      _sbCreatorLabeledField(tGrid, "Save DC", dcIn);
+    }
+
+    if (tr.kind === "damage" || tr.kind === "tempHP" || tr.kind === "heal" || tr.kind === "check") {
+      const formIn = _sbCreatorMakeInput("text", tr.formula || "", {
+        id: `${idPrefix}TrigFormula_${idx}_${tIdx}`, placeholder: "e.g., 2d6 or 10", maxlength: "40"
+      });
+      formIn.addEventListener("input", () => { tr.formula = formIn.value; tr._edited = true; markDirty(); });
+      _sbCreatorLabeledField(tGrid, "Formula (optional)", formIn);
+    }
+
+    const chkRow = appendText(tRow, "div", "");
+    chkRow.className = "sbCreatorActionToggles";
+    const areaLbl = document.createElement("label");
+    areaLbl.className = "sbCreatorInlineCheck";
+    const areaChk = _sbCreatorMakeInput("checkbox", "", { id: `${idPrefix}TrigArea_${idx}_${tIdx}` });
+    areaChk.checked = Boolean(tr.inArea);
+    areaChk.addEventListener("change", () => { tr.inArea = areaChk.checked; tr._edited = true; markDirty(); });
+    areaLbl.append(areaChk, document.createTextNode("Only while in area/aura"));
+    chkRow.append(areaLbl);
+
+    if (tr.kind === "repeatSave" || tr.kind === "condition") {
+      const endLbl = document.createElement("label");
+      endLbl.className = "sbCreatorInlineCheck";
+      const endChk = _sbCreatorMakeInput("checkbox", "", { id: `${idPrefix}TrigEnd_${idx}_${tIdx}` });
+      endChk.checked = Boolean(tr.endOnSuccess);
+      endChk.addEventListener("change", () => { tr.endOnSuccess = endChk.checked; tr._edited = true; markDirty(); });
+      endLbl.append(endChk, document.createTextNode("Ends effect on success"));
+      chkRow.append(endLbl);
+    }
+
+    const noteIn = _sbCreatorMakeInput("text", tr.note || "", {
+      id: `${idPrefix}TrigNote_${idx}_${tIdx}`,
+      placeholder: "e.g., Target repeats the DC 13 Constitution saving throw at the end of its turn.",
+      maxlength: "240"
+    });
+    noteIn.addEventListener("input", () => { tr.note = noteIn.value; tr._edited = true; markDirty(); });
+    _sbCreatorLabeledField(tRow, "Trigger note *", noteIn, "is-wide");
+  });
+
+  // C. Structured Effects (effects[])
+  const effHead = appendText(panel, "div", "");
+  effHead.className = "sbCreatorMechSubHead";
+  appendText(effHead, "span", `Structured Effects (${item.effects.length})`).className = "sbCreatorLabel";
+
+  const selectedEffType = item._newEffectType || "conditionRule";
+  const addEffBtn = document.createElement("button");
+  addEffBtn.type = "button";
+  addEffBtn.textContent = "+ Add effect";
+  addEffBtn.id = `${idPrefix}AddEff_${idx}`;
+  addEffBtn.addEventListener("click", () => {
+    item.effects.push(_sbDefaultEffectDraft(item._newEffectType || "conditionRule", item));
+    markDirty();
+    _renderStatblockCreator();
+  });
+  const newEffPicker = _sbCreatorChoicePicker({
+    id: `${idPrefix}NewEffType_${idx}`,
+    label: "Effect type",
+    options: SB_CREATOR_EFFECT_TYPES.map(t => t.value),
+    value: selectedEffType,
+    kind: "effectType",
+    expandKey: `${idPrefix}NewEffType_${idx}`,
+    getLabel: val => SB_CREATOR_EFFECT_TYPES.find(t => t.value === val)?.label || val,
+    extraActionBtn: addEffBtn,
+    onSelect: val => {
+      item._newEffectType = val;
+      _renderStatblockCreator();
+    }
+  });
+  panel.append(newEffPicker);
+
+  item.effects.forEach((ef, eIdx) => {
+    const eRow = appendText(panel, "div", "");
+    eRow.className = "sbCreatorMechRow";
+
+    const eHead = appendText(eRow, "div", "");
+    eHead.className = "sbCreatorMechRowHead";
+    const typeLabel = SB_CREATOR_EFFECT_TYPES.find(t => t.value === ef.type)?.label || ef.type;
+    appendText(eHead, "strong", typeLabel + (ef._passthrough ? " (preserved)" : ""));
+    const rmEff = appendText(eHead, "button", "Remove");
+    rmEff.type = "button";
+    rmEff.className = "sbCreatorRemoveBtn";
+    rmEff.id = `${idPrefix}RmEff_${idx}_${eIdx}`;
+    rmEff.addEventListener("click", () => {
+      item.effects.splice(eIdx, 1);
+      markDirty();
+      _renderStatblockCreator();
+    });
+
+    if (ef._passthrough) {
+      const summary = ef._raw?.note || ef._raw?.text || ef._raw?.summary || JSON.stringify(ef._raw).slice(0, 140);
+      appendText(eRow, "p", summary).className = "muted sbCreatorEmptyHint";
+      return;
+    }
+
+    const eGrid = appendText(eRow, "div", "");
+    eGrid.className = "sbCreatorGrid";
+    const touch = () => { ef._edited = true; markDirty(); };
+
+    if (ef.type === "zeroHpStopper") {
+      const zName = _sbCreatorMakeInput("text", ef.name || "", {
+        id: `${idPrefix}EffName_${idx}_${eIdx}`, placeholder: "e.g., Second Heart, Relentless", maxlength: "80"
+      });
+      zName.addEventListener("input", () => { ef.name = zName.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Stopper name", zName);
+
+      const zMode = _sbCreatorMakeSelect([
+        { value: "auto", label: "Auto (drops to 1 HP)" },
+        { value: "prompt", label: "Prompt (confirm / save)" }
+      ], ef.mode || "auto", { id: `${idPrefix}EffMode_${idx}_${eIdx}` });
+      zMode.addEventListener("change", () => { ef.mode = zMode.value; touch(); _renderStatblockCreator(); });
+      _sbCreatorLabeledField(eGrid, "Trigger mode", zMode);
+
+      const zRes = _sbCreatorMakeInput("text", ef.resourceId || "", {
+        id: `${idPrefix}EffResId_${idx}_${eIdx}`, placeholder: "Optional resourcePool ID", maxlength: "80"
+      });
+      zRes.addEventListener("input", () => { ef.resourceId = zRes.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Linked resource ID (optional)", zRes);
+
+      const zSaveAb = _sbCreatorMakeSelect(
+        [{ value: "", label: "None" }, ...SB_CREATOR_ABILITIES.map(a => ({ value: a.key, label: a.key }))],
+        ef.saveAbility || "",
+        { id: `${idPrefix}EffSaveAb_${idx}_${eIdx}` }
+      );
+      zSaveAb.addEventListener("change", () => { ef.saveAbility = zSaveAb.value; touch(); _renderStatblockCreator(); });
+      _sbCreatorLabeledField(eGrid, "Save ability (optional)", zSaveAb);
+
+      if (ef.saveAbility) {
+        const zDcBase = _sbCreatorMakeInput("number", ef.saveDCBase || "10", {
+          id: `${idPrefix}EffDcBase_${idx}_${eIdx}`, min: "1", max: "35"
+        });
+        zDcBase.addEventListener("input", () => { ef.saveDCBase = zDcBase.value; touch(); });
+        _sbCreatorLabeledField(eGrid, "Base save DC", zDcBase);
+
+        const zDcInc = _sbCreatorMakeInput("number", ef.saveDCIncrement || "5", {
+          id: `${idPrefix}EffDcInc_${idx}_${eIdx}`, min: "0", max: "10"
+        });
+        zDcInc.addEventListener("input", () => { ef.saveDCIncrement = zDcInc.value; touch(); });
+        _sbCreatorLabeledField(eGrid, "DC increment per use", zDcInc);
+      }
+
+      const zMassLbl = document.createElement("label");
+      zMassLbl.className = "sbCreatorInlineCheck";
+      const zMassChk = _sbCreatorMakeInput("checkbox", "", { id: `${idPrefix}EffMass_${idx}_${eIdx}` });
+      zMassChk.checked = Boolean(ef.allowMassiveDamage);
+      zMassChk.addEventListener("change", () => { ef.allowMassiveDamage = zMassChk.checked; touch(); });
+      zMassLbl.append(zMassChk, document.createTextNode("Triggers even on massive damage"));
+      eRow.append(zMassLbl);
+
+      const zNote = _sbCreatorMakeInput("text", ef.note || "", {
+        id: `${idPrefix}EffNote_${idx}_${eIdx}`, placeholder: "Drops to 1 hit point instead of 0 hit points.", maxlength: "240"
+      });
+      zNote.addEventListener("input", () => { ef.note = zNote.value; touch(); });
+      _sbCreatorLabeledField(eRow, "Stopper rule note *", zNote, "is-wide");
+    } else if (ef.type === "conditionRule") {
+      const condValues = [...SB_CREATOR_CONDITIONS];
+      if (ef.condition && !condValues.includes(ef.condition)) condValues.push(ef.condition);
+      const condPicker = _sbCreatorChoicePicker({
+        id: `${idPrefix}EffCond_${idx}_${eIdx}`,
+        label: "Condition",
+        options: condValues,
+        value: ef.condition || "stunned",
+        kind: "condition",
+        placeholder: "Search SW5e conditions…",
+        expandKey: `${idPrefix}EffCond_${idx}_${eIdx}`,
+        getLabel: c => c.charAt(0).toUpperCase() + c.slice(1),
+        onSelect: val => {
+          ef.condition = val;
+          touch();
+          _renderStatblockCreator();
+        }
+      });
+      eRow.insertBefore(condPicker, eGrid);
+
+      const mSel = _sbCreatorMakeSelect([
+        { value: "inflict", label: "Inflict" },
+        { value: "immunity", label: "Immunity" },
+        { value: "advantage", label: "Advantage vs" },
+        { value: "disadvantage", label: "Disadvantage vs" },
+        { value: "ignore", label: "Ignore" },
+        { value: "endTrigger", label: "End trigger" },
+        { value: "note", label: "Note" }
+      ], ef.mode || "inflict", { id: `${idPrefix}EffMode_${idx}_${eIdx}` });
+      mSel.addEventListener("change", () => { ef.mode = mSel.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Mode", mSel);
+
+      const sAb = _sbCreatorMakeSelect(
+        [{ value: "", label: "None" }, ...SB_CREATOR_ABILITIES.map(a => ({ value: a.key, label: a.key }))],
+        ef.saveAbility || "",
+        { id: `${idPrefix}EffSaveAb_${idx}_${eIdx}` }
+      );
+      sAb.addEventListener("change", () => { ef.saveAbility = sAb.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Save ability", sAb);
+
+      const sDc = _sbCreatorMakeInput("text", ef.saveDC || "", {
+        id: `${idPrefix}EffSaveDC_${idx}_${eIdx}`, placeholder: "e.g., 15", maxlength: "24"
+      });
+      sDc.addEventListener("input", () => { ef.saveDC = sDc.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Save DC", sDc);
+
+      const auraIn = _sbCreatorMakeInput("text", ef.auraRadius || "", {
+        id: `${idPrefix}EffAura_${idx}_${eIdx}`, placeholder: "e.g., 30 ft.", maxlength: "30"
+      });
+      auraIn.addEventListener("input", () => { ef.auraRadius = auraIn.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Aura / range (optional)", auraIn);
+
+      const cNote = _sbCreatorMakeInput("text", ef.note || "", {
+        id: `${idPrefix}EffNote_${idx}_${eIdx}`, placeholder: "Rule summary...", maxlength: "240"
+      });
+      cNote.addEventListener("input", () => { ef.note = cNote.value; touch(); });
+      _sbCreatorLabeledField(eRow, "Rule note", cNote, "is-wide");
+    } else if (ef.type === "saveMod") {
+      const abSel = _sbCreatorMakeSelect(
+        [{ value: "all", label: "All saving throws" }, ...SB_CREATOR_ABILITIES.map(a => ({ value: a.key, label: a.key }))],
+        ef.abilities || "all",
+        { id: `${idPrefix}EffAb_${idx}_${eIdx}` }
+      );
+      abSel.addEventListener("change", () => { ef.abilities = abSel.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Abilities", abSel);
+
+      const mSel = _sbCreatorMakeSelect([
+        { value: "advantage", label: "Advantage" },
+        { value: "disadvantage", label: "Disadvantage" },
+        { value: "bonus", label: "Flat bonus" }
+      ], ef.mode || "advantage", { id: `${idPrefix}EffMode_${idx}_${eIdx}` });
+      mSel.addEventListener("change", () => { ef.mode = mSel.value; touch(); _renderStatblockCreator(); });
+      _sbCreatorLabeledField(eGrid, "Modifier mode", mSel);
+
+      if (ef.mode === "bonus") {
+        const vIn = _sbCreatorMakeInput("number", ef.value || "2", {
+          id: `${idPrefix}EffVal_${idx}_${eIdx}`, min: "-20", max: "20"
+        });
+        vIn.addEventListener("input", () => { ef.value = vIn.value; touch(); });
+        _sbCreatorLabeledField(eGrid, "Bonus value", vIn);
+      }
+
+      const condIn = _sbCreatorMakeInput("text", ef.condition || "", {
+        id: `${idPrefix}EffCond_${idx}_${eIdx}`, placeholder: "e.g., against Force powers", maxlength: "160"
+      });
+      condIn.addEventListener("input", () => { ef.condition = condIn.value; touch(); });
+      _sbCreatorLabeledField(eRow, "Condition (optional)", condIn, "is-wide");
+    } else if (ef.type === "conditionalCheckMod") {
+      const skillValues = ["all", ...SB_CREATOR_SKILLS.map(s => s.name)];
+      if (ef.skills && !skillValues.includes(ef.skills)) skillValues.push(ef.skills);
+      const skillPicker = _sbCreatorChoicePicker({
+        id: `${idPrefix}EffSkill_${idx}_${eIdx}`,
+        label: "Skill(s)",
+        options: skillValues,
+        value: ef.skills || "Perception",
+        kind: "skill",
+        placeholder: "Search SW5e skills…",
+        expandKey: `${idPrefix}EffSkill_${idx}_${eIdx}`,
+        getLabel: val => val === "all" ? "All skills" : val,
+        getCategory: val => {
+          if (val === "all") return "All";
+          return SB_CREATOR_SKILLS.find(s => s.name === val)?.ability || "Other";
+        },
+        onSelect: val => {
+          ef.skills = val;
+          touch();
+          _renderStatblockCreator();
+        }
+      });
+      eRow.insertBefore(skillPicker, eGrid);
+
+      const mSel = _sbCreatorMakeSelect([
+        { value: "advantage", label: "Advantage" },
+        { value: "disadvantage", label: "Disadvantage" },
+        { value: "bonus", label: "Flat bonus" }
+      ], ef.mode || "advantage", { id: `${idPrefix}EffMode_${idx}_${eIdx}` });
+      mSel.addEventListener("change", () => { ef.mode = mSel.value; touch(); _renderStatblockCreator(); });
+      _sbCreatorLabeledField(eGrid, "Modifier mode", mSel);
+
+      if (ef.mode === "bonus") {
+        const vIn = _sbCreatorMakeInput("number", ef.value || "2", {
+          id: `${idPrefix}EffVal_${idx}_${eIdx}`, min: "-20", max: "20"
+        });
+        vIn.addEventListener("input", () => { ef.value = vIn.value; touch(); });
+        _sbCreatorLabeledField(eGrid, "Bonus value", vIn);
+      }
+
+      const condIn = _sbCreatorMakeInput("text", ef.condition || "", {
+        id: `${idPrefix}EffCond_${idx}_${eIdx}`, placeholder: "e.g., relying on sight or smell", maxlength: "160"
+      });
+      condIn.addEventListener("input", () => { ef.condition = condIn.value; touch(); });
+      _sbCreatorLabeledField(eRow, "Condition", condIn, "is-wide");
+    } else if (ef.type === "acBonus") {
+      const vIn = _sbCreatorMakeInput("number", ef.value ?? 2, {
+        id: `${idPrefix}EffVal_${idx}_${eIdx}`, min: "-10", max: "20"
+      });
+      vIn.addEventListener("input", () => { ef.value = Math.round(Number(vIn.value) || 0); touch(); });
+      _sbCreatorLabeledField(eGrid, "AC bonus", vIn);
+
+      const condIn = _sbCreatorMakeInput("text", ef.condition || "", {
+        id: `${idPrefix}EffCond_${idx}_${eIdx}`, placeholder: "e.g., against one melee attack", maxlength: "160"
+      });
+      condIn.addEventListener("input", () => { ef.condition = condIn.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Condition (optional)", condIn);
+    } else if (ef.type === "damageReduction") {
+      const amtIn = _sbCreatorMakeInput("text", ef.amount || "3", {
+        id: `${idPrefix}EffAmt_${idx}_${eIdx}`, placeholder: "e.g., 3 or PB", maxlength: "24"
+      });
+      amtIn.addEventListener("input", () => { ef.amount = amtIn.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Reduction amount", amtIn);
+
+      const dtIn = _sbCreatorMakeInput("text", ef.damageTypes || "kinetic", {
+        id: `${idPrefix}EffDtypes_${idx}_${eIdx}`, placeholder: "e.g., kinetic, energy", maxlength: "120"
+      });
+      dtIn.addEventListener("input", () => { ef.damageTypes = dtIn.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Damage types", dtIn);
+
+      const minIn = _sbCreatorMakeInput("number", ef.minDamage ?? 0, {
+        id: `${idPrefix}EffMin_${idx}_${eIdx}`, min: "0", max: "20"
+      });
+      minIn.addEventListener("input", () => { ef.minDamage = Math.max(0, Math.round(Number(minIn.value) || 0)); touch(); });
+      _sbCreatorLabeledField(eGrid, "Minimum damage", minIn);
+
+      const condIn = _sbCreatorMakeInput("text", ef.condition || "", {
+        id: `${idPrefix}EffCond_${idx}_${eIdx}`, placeholder: "e.g., from nonenhanced weapons", maxlength: "160"
+      });
+      condIn.addEventListener("input", () => { ef.condition = condIn.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Condition (optional)", condIn);
+    } else if (ef.type === "actionGrant") {
+      const zSel = _sbCreatorMakeSelect(SB_CREATOR_ACTION_ZONES, ef.zone || "special", {
+        id: `${idPrefix}EffZone_${idx}_${eIdx}`
+      });
+      zSel.addEventListener("change", () => { ef.zone = zSel.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Action zone", zSel);
+
+      const nIn = _sbCreatorMakeInput("text", ef.name || "", {
+        id: `${idPrefix}EffName_${idx}_${eIdx}`, placeholder: "Action label", maxlength: "80"
+      });
+      nIn.addEventListener("input", () => { ef.name = nIn.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Grant name", nIn);
+
+      const scopeSel = _sbCreatorMakeSelect([
+        { value: "", label: "Default (self / target)" },
+        { value: "selfOrAllies", label: "Self or Allies" }
+      ], ef.targetScope || "", { id: `${idPrefix}EffScope_${idx}_${eIdx}` });
+      scopeSel.addEventListener("change", () => { ef.targetScope = scopeSel.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Target scope", scopeSel);
+
+      const auraIn = _sbCreatorMakeInput("text", ef.auraRadius || "", {
+        id: `${idPrefix}EffAura_${idx}_${eIdx}`, placeholder: "e.g., 10 ft.", maxlength: "30"
+      });
+      auraIn.addEventListener("input", () => { ef.auraRadius = auraIn.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Aura / range (optional)", auraIn);
+
+      const sumIn = _sbCreatorMakeInput("text", ef.summary || "", {
+        id: `${idPrefix}EffSum_${idx}_${eIdx}`, placeholder: "Concise combat summary...", maxlength: "240"
+      });
+      sumIn.addEventListener("input", () => { ef.summary = sumIn.value; touch(); });
+      _sbCreatorLabeledField(eRow, "Summary", sumIn, "is-wide");
+    } else if (ef.type === "resourcePool") {
+      const idIn = _sbCreatorMakeInput("text", ef.id || "", {
+        id: `${idPrefix}EffId_${idx}_${eIdx}`, placeholder: "e.g., sb_second_heart", maxlength: "80"
+      });
+      idIn.addEventListener("input", () => { ef.id = idIn.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Pool ID", idIn);
+
+      const nameIn = _sbCreatorMakeInput("text", ef.name || "", {
+        id: `${idPrefix}EffName_${idx}_${eIdx}`, placeholder: "Pool display name", maxlength: "80"
+      });
+      nameIn.addEventListener("input", () => { ef.name = nameIn.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Pool name", nameIn);
+
+      const maxIn = _sbCreatorMakeInput("text", ef.max || "1", {
+        id: `${idPrefix}EffMax_${idx}_${eIdx}`, placeholder: "e.g., 1 or 3", maxlength: "24"
+      });
+      maxIn.addEventListener("input", () => { ef.max = maxIn.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Max uses", maxIn);
+
+      const rechSel = _sbCreatorMakeSelect(SB_CREATOR_RESOURCE_RECHARGES, ef.recharge || "long", {
+        id: `${idPrefix}EffRech_${idx}_${eIdx}`
+      });
+      rechSel.addEventListener("change", () => { ef.recharge = rechSel.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Recharge", rechSel);
+    } else if (ef.type === "contextualNote") {
+      const surfSel = _sbCreatorMakeSelect(
+        SB_CREATOR_CONTEXTUAL_SURFACES.map(s => ({ value: s, label: s })),
+        ef.surface || "defenses",
+        { id: `${idPrefix}EffSurf_${idx}_${eIdx}` }
+      );
+      surfSel.addEventListener("change", () => { ef.surface = surfSel.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Surface", surfSel);
+
+      const titleIn = _sbCreatorMakeInput("text", ef.title || "", {
+        id: `${idPrefix}EffTitle_${idx}_${eIdx}`, placeholder: "Rule title", maxlength: "80"
+      });
+      titleIn.addEventListener("input", () => { ef.title = titleIn.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Title", titleIn);
+
+      const pillIn = _sbCreatorMakeInput("text", ef.pillLabel || "", {
+        id: `${idPrefix}EffPill_${idx}_${eIdx}`, placeholder: "Effect-first pill label (optional)", maxlength: "60"
+      });
+      pillIn.addEventListener("input", () => { ef.pillLabel = pillIn.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Pill label (effect-first)", pillIn);
+
+      const toneSel = _sbCreatorMakeSelect([
+        { value: "", label: "Default" },
+        { value: "bonus", label: "Bonus" },
+        { value: "resistance", label: "Resistance" },
+        { value: "vulnerability", label: "Vulnerability" },
+        { value: "concentration", label: "Concentration" }
+      ], ef.pillTone || "", { id: `${idPrefix}EffTone_${idx}_${eIdx}` });
+      toneSel.addEventListener("change", () => { ef.pillTone = toneSel.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Pill tone", toneSel);
+
+      const txtIn = _sbCreatorMakeInput("text", ef.text || "", {
+        id: `${idPrefix}EffText_${idx}_${eIdx}`, placeholder: "Concise rule text...", maxlength: "240"
+      });
+      txtIn.addEventListener("input", () => { ef.text = txtIn.value; touch(); });
+      _sbCreatorLabeledField(eRow, "Rule text", txtIn, "is-wide");
+    }
+  });
+}
+
+function _renderSbActionEditorCard(parent, opts) {
+  const { title, list, addButtons, idPrefix, allowMultiattack, allowAttack, allowReactionKind, emptyHint } = opts;
+  const card = appendText(parent, "div", "");
+  card.className = "sbCreatorCard";
+  const head = appendText(card, "div", "");
+  head.className = "sbCreatorCardHead";
+  appendText(head, "h3", `${title} (${list.length})`);
+  const btnGroup = appendText(head, "div", "");
+  btnGroup.className = "sbCreatorHeadBtns";
+  for (const cfg of addButtons) {
+    const b = appendText(btnGroup, "button", cfg.label);
+    b.type = "button";
+    b.id = cfg.id;
+    if (cfg.primary) b.className = "restPrimary";
+    b.addEventListener("click", () => {
+      cfg.onAdd();
+      _renderStatblockCreator();
+      const targetIdx = cfg.insertTop ? 0 : (list.length - 1);
+      getElementById(`${idPrefix}Name_${targetIdx}`)?.focus();
+    });
+  }
+
+  if (!list.length) {
+    appendText(card, "p", emptyHint).className = "muted sbCreatorEmptyHint";
+    return;
+  }
+
+  const listWrap = appendText(card, "div", "");
+  listWrap.className = "sbCreatorTraitList";
+
+  list.forEach((item, idx) => {
+    const row = appendText(listWrap, "div", "");
+    row.className = "sbCreatorTraitItem";
+
+    const topRow = appendText(row, "div", "");
+    topRow.className = "sbCreatorTraitTop";
+
+    const nameIn = _sbCreatorMakeInput("text", item.name, {
+      id: `${idPrefix}Name_${idx}`,
+      placeholder: allowMultiattack ? "Action name (e.g., Vibroblade, Thermal Detonator)" : "Name",
+      maxlength: "100",
+      "aria-label": `${title} ${idx + 1} name`
+    });
+    nameIn.addEventListener("input", () => { item.name = nameIn.value; item._edited = true; });
+    topRow.append(nameIn);
+
+    const ctrlBtns = appendText(topRow, "div", "");
+    ctrlBtns.className = "sbCreatorTraitBtns";
+
+    const upBtn = appendText(ctrlBtns, "button", "Up");
+    upBtn.type = "button";
+    upBtn.disabled = idx === 0;
+    if (idx === 0) upBtn.title = "Already first";
+    upBtn.setAttribute("aria-label", `Move ${title} ${idx + 1} up`);
+    upBtn.addEventListener("click", () => {
+      if (idx > 0) {
+        _sbSwapArray(list, idx - 1, idx);
+        _renderStatblockCreator();
+      }
+    });
+
+    const downBtn = appendText(ctrlBtns, "button", "Down");
+    downBtn.type = "button";
+    downBtn.disabled = idx === list.length - 1;
+    if (idx === list.length - 1) downBtn.title = "Already last";
+    downBtn.setAttribute("aria-label", `Move ${title} ${idx + 1} down`);
+    downBtn.addEventListener("click", () => {
+      if (idx < list.length - 1) {
+        _sbSwapArray(list, idx, idx + 1);
+        _renderStatblockCreator();
+      }
+    });
+
+    const rmBtn = appendText(ctrlBtns, "button", "Remove");
+    rmBtn.type = "button";
+    rmBtn.className = "sbCreatorRemoveBtn";
+    rmBtn.setAttribute("aria-label", `Remove ${title} ${idx + 1}`);
+    rmBtn.addEventListener("click", () => {
+      list.splice(idx, 1);
+      _renderStatblockCreator();
+    });
+
+    // Toggles row (Multiattack / Structured Attack)
+    if (allowMultiattack || allowAttack) {
+      const toggleRow = appendText(row, "div", "");
+      toggleRow.className = "sbCreatorActionToggles";
+      if (allowMultiattack) {
+        const mLbl = document.createElement("label");
+        mLbl.className = "sbCreatorInlineCheck";
+        const mChk = _sbCreatorMakeInput("checkbox", "", { id: `${idPrefix}Multi_${idx}` });
+        mChk.checked = Boolean(item.isMultiattack);
+        mChk.addEventListener("change", () => {
+          item.isMultiattack = mChk.checked;
+          if (item.isMultiattack) item.hasAttack = false;
+          item._edited = true;
+          _renderStatblockCreator();
+        });
+        mLbl.append(mChk, document.createTextNode("Multiattack"));
+        toggleRow.append(mLbl);
+      }
+      if (allowAttack && !item.isMultiattack) {
+        const aLbl = document.createElement("label");
+        aLbl.className = "sbCreatorInlineCheck";
+        const aChk = _sbCreatorMakeInput("checkbox", "", { id: `${idPrefix}HasAtk_${idx}` });
+        aChk.checked = Boolean(item.hasAttack);
+        aChk.addEventListener("change", () => {
+          item.hasAttack = aChk.checked;
+          item._edited = true;
+          _renderStatblockCreator();
+        });
+        aLbl.append(aChk, document.createTextNode("Weapon / Special Attack"));
+        toggleRow.append(aLbl);
+      }
+    }
+
+    // Usage Cadence & Recharge row
+    const metaRow = appendText(row, "div", "");
+    metaRow.className = "sbCreatorTraitMeta";
+    const cadSel = _sbCreatorMakeSelect(SB_CREATOR_TRAIT_CADENCES, item.cadence || "unlimited", {
+      id: `${idPrefix}Cadence_${idx}`,
+      "aria-label": `${title} ${idx + 1} cadence`
+    });
+    cadSel.addEventListener("change", () => {
+      item.cadence = cadSel.value;
+      item._edited = true;
+      _renderStatblockCreator();
+    });
+    _sbCreatorLabeledField(metaRow, "Usage cadence", cadSel);
+
+    if (item.cadence === "perDay" || item.cadence === "oncePerShortRest" || item.cadence === "oncePerLongRest") {
+      const usesIn = _sbCreatorMakeInput("number", item.uses || 1, {
+        id: `${idPrefix}Uses_${idx}`, min: "1", max: "20"
+      });
+      usesIn.addEventListener("input", () => {
+        item.uses = Math.max(1, Math.min(20, Math.round(Number(usesIn.value) || 1)));
+        item._edited = true;
+      });
+      _sbCreatorLabeledField(metaRow, "Uses", usesIn);
+    } else if (item.cadence === "recharge") {
+      const rechSel = _sbCreatorMakeSelect(
+        [2, 3, 4, 5, 6].map(n => ({ value: String(n), label: n === 6 ? "Recharge 6" : `Recharge ${n}–6` })),
+        String(item.rechargeMin || 5),
+        { id: `${idPrefix}Recharge_${idx}` }
+      );
+      rechSel.addEventListener("change", () => {
+        item.rechargeMin = Math.max(2, Math.min(6, parseInt(rechSel.value, 10) || 5));
+        item._edited = true;
+      });
+      _sbCreatorLabeledField(metaRow, "Recharge roll", rechSel);
+    }
+
+    if (allowReactionKind) {
+      const rkSel = _sbCreatorMakeSelect(SB_CREATOR_REACTION_KINDS, item.reactionKind === "special" ? "special" : "standard", {
+        id: `${idPrefix}ReactionKind_${idx}`,
+        "aria-label": `${title} ${idx + 1} reaction kind`
+      });
+      rkSel.addEventListener("change", () => {
+        item.reactionKind = rkSel.value;
+        item._edited = true;
+      });
+      _sbCreatorLabeledField(metaRow, "Reaction type", rkSel);
+    }
+
+    // Structured Attack Builder
+    if (allowAttack && item.hasAttack && !item.isMultiattack) {
+      const atkBox = appendText(row, "div", "");
+      atkBox.className = "sbCreatorAttackBox";
+
+      const atkGrid = appendText(atkBox, "div", "");
+      atkGrid.className = "sbCreatorGrid";
+
+      const kindSel = _sbCreatorMakeSelect(SB_CREATOR_ATTACK_KINDS, item.attack.kind || "meleeWeapon", {
+        id: `${idPrefix}AtkKind_${idx}`
+      });
+      kindSel.addEventListener("change", () => { item.attack.kind = kindSel.value; item._edited = true; });
+      _sbCreatorLabeledField(atkGrid, "Attack type", kindSel);
+
+      const toHitIn = _sbCreatorMakeInput("number", item.attack.toHit ?? 4, {
+        id: `${idPrefix}AtkHit_${idx}`, min: "-10", max: "30"
+      });
+      toHitIn.addEventListener("input", () => { item.attack.toHit = Math.round(Number(toHitIn.value) || 0); item._edited = true; });
+      _sbCreatorLabeledField(atkGrid, "To-hit bonus", toHitIn);
+
+      const reachIn = _sbCreatorMakeInput("text", item.attack.reach || "", {
+        id: `${idPrefix}AtkReach_${idx}`, placeholder: "e.g., 5 ft., 10 ft.", maxlength: "30"
+      });
+      reachIn.addEventListener("input", () => { item.attack.reach = reachIn.value; item._edited = true; });
+      _sbCreatorLabeledField(atkGrid, "Reach", reachIn);
+
+      const rangeIn = _sbCreatorMakeInput("text", item.attack.range || "", {
+        id: `${idPrefix}AtkRange_${idx}`, placeholder: "e.g., 80/320 ft.", maxlength: "30"
+      });
+      rangeIn.addEventListener("input", () => { item.attack.range = rangeIn.value; item._edited = true; });
+      _sbCreatorLabeledField(atkGrid, "Range", rangeIn);
+
+      const targetIn = _sbCreatorMakeInput("text", item.attack.target || "one target", {
+        id: `${idPrefix}AtkTarget_${idx}`, placeholder: "one target", maxlength: "50"
+      });
+      targetIn.addEventListener("input", () => { item.attack.target = targetIn.value; item._edited = true; });
+      _sbCreatorLabeledField(atkGrid, "Target", targetIn);
+
+      // Optional Save DC + Ability
+      const saveWrap = appendText(atkBox, "div", "");
+      saveWrap.className = "sbCreatorGrid";
+      const saveDcIn = _sbCreatorMakeInput("number", item.saveDC || "", {
+        id: `${idPrefix}SaveDC_${idx}`, min: "1", max: "35", placeholder: "Optional"
+      });
+      saveDcIn.addEventListener("input", () => { item.saveDC = saveDcIn.value.trim(); item._edited = true; });
+      _sbCreatorLabeledField(saveWrap, "Optional Save DC", saveDcIn);
+
+      const saveAbOpts = [{ value: "", label: "None" }, ...SB_CREATOR_ABILITIES.map(a => ({ value: a.key, label: a.key }))];
+      const saveAbSel = _sbCreatorMakeSelect(saveAbOpts, item.saveAbility || "", { id: `${idPrefix}SaveAb_${idx}` });
+      saveAbSel.addEventListener("change", () => { item.saveAbility = saveAbSel.value; item._edited = true; });
+      _sbCreatorLabeledField(saveWrap, "Save ability", saveAbSel);
+
+      // Multi-hit Damage Rolls
+      const hitsHead = appendText(atkBox, "div", "");
+      hitsHead.className = "sbCreatorCardHead";
+      appendText(hitsHead, "span", "Damage rolls").className = "sbCreatorLabel";
+      const addHitBtn = appendText(hitsHead, "button", "+ Add damage roll");
+      addHitBtn.type = "button";
+      addHitBtn.id = `${idPrefix}AddHit_${idx}`;
+      addHitBtn.addEventListener("click", () => {
+        item.attack.hits.push({ average: 7, formula: "2d6", damageType: "energy" });
+        item._edited = true;
+        _renderStatblockCreator();
+      });
+
+      const hitsWrap = appendText(atkBox, "div", "");
+      hitsWrap.className = "sbCreatorHitsList";
+      (item.attack.hits || []).forEach((h, hIdx) => {
+        const hRow = appendText(hitsWrap, "div", "");
+        hRow.className = "sbCreatorHitRow";
+
+        const formIn = _sbCreatorMakeInput("text", h.formula || "", {
+          id: `${idPrefix}HitForm_${idx}_${hIdx}`,
+          placeholder: "e.g., 2d6 + 4",
+          "aria-label": `Damage roll ${hIdx + 1} dice`
+        });
+        const avgIn = _sbCreatorMakeInput("number", h.average ?? 0, {
+          id: `${idPrefix}HitAvg_${idx}_${hIdx}`,
+          min: "0", max: "999",
+          "aria-label": `Damage roll ${hIdx + 1} average`
+        });
+        formIn.addEventListener("input", () => {
+          h.formula = formIn.value;
+          const autoAvg = sbCreatorComputeDiceAverage(h.formula);
+          if (autoAvg > 0) {
+            h.average = autoAvg;
+            avgIn.value = String(autoAvg);
+          }
+          item._edited = true;
+        });
+        avgIn.addEventListener("input", () => {
+          h.average = Math.max(0, Math.round(Number(avgIn.value) || 0));
+          item._edited = true;
+        });
+
+        const dmgOpts = SB_CREATOR_DAMAGE_TYPES.map(dt => ({ value: dt, label: dt.charAt(0).toUpperCase() + dt.slice(1) }));
+        if (h.damageType && !SB_CREATOR_DAMAGE_TYPES.includes(h.damageType)) {
+          dmgOpts.push({ value: h.damageType, label: h.damageType });
+        }
+        const dmgSel = _sbCreatorMakeSelect(dmgOpts, h.damageType || "energy", {
+          id: `${idPrefix}HitType_${idx}_${hIdx}`,
+          "aria-label": `Damage roll ${hIdx + 1} type`
+        });
+        dmgSel.addEventListener("change", () => { h.damageType = dmgSel.value; item._edited = true; });
+
+        const rmHit = appendText(hRow, "button", "×");
+        rmHit.type = "button";
+        rmHit.className = "sbCreatorRemoveBtn sbCreatorMiniRemove";
+        rmHit.disabled = item.attack.hits.length <= 1;
+        if (item.attack.hits.length <= 1) rmHit.title = "Keep at least one damage roll";
+        rmHit.setAttribute("aria-label", `Remove damage roll ${hIdx + 1}`);
+        rmHit.addEventListener("click", () => {
+          if (item.attack.hits.length > 1) {
+            item.attack.hits.splice(hIdx, 1);
+            item._edited = true;
+            _renderStatblockCreator();
+          }
+        });
+
+        hRow.prepend(formIn, avgIn, dmgSel);
+      });
+
+      const genRow = appendText(atkBox, "div", "");
+      genRow.className = "sbCreatorAttackGenRow";
+      const genBtn = appendText(genRow, "button", "Auto-fill attack description");
+      genBtn.type = "button";
+      genBtn.id = `${idPrefix}GenText_${idx}`;
+      genBtn.addEventListener("click", () => {
+        item.text = sbCreatorComposeAttackText(item);
+        item._edited = true;
+        const ta = getElementById(`${idPrefix}Text_${idx}`);
+        if (ta) ta.value = item.text;
+      });
+    }
+
+    const descTa = document.createElement("textarea");
+    descTa.id = `${idPrefix}Text_${idx}`;
+    descTa.rows = 2;
+    descTa.className = "sbCreatorTextarea";
+    descTa.placeholder = item.isMultiattack
+      ? "e.g., The creature makes two weapon attacks."
+      : "Describe the attack, save DC, or effect...";
+    descTa.setAttribute("aria-label", `${title} ${idx + 1} description`);
+    descTa.value = item.text || "";
+    descTa.addEventListener("input", () => { item.text = descTa.value; item._edited = true; });
+    row.append(descTa);
+
+    _renderSbStructuredMechanicsSection(row, item, { idPrefix, idx });
+  });
+}
+
+function _renderSbTabActions(body, d) {
+  const pb = sbCreatorEffectivePb(d);
+  const bestMod = Math.max(sbCreatorAbilityMod(d.scores.Strength), sbCreatorAbilityMod(d.scores.Dexterity));
+  const defaultHit = pb + bestMod;
+
+  // 1. Actions (Multiattack + Attacks + Recharge / Special Actions)
+  _renderSbActionEditorCard(body, {
+    title: "Actions",
+    list: d.actions,
+    idPrefix: "sbCrAct",
+    allowMultiattack: true,
+    allowAttack: true,
+    emptyHint: "No actions yet. Add Multiattack, weapon or special attacks, or Recharge abilities.",
+    addButtons: [
+      {
+        id: "sbCrAddMultiattackBtn",
+        label: "+ Multiattack",
+        insertTop: true,
+        onAdd: () => {
+          d.actions.unshift({
+            name: "Multiattack",
+            isMultiattack: true,
+            text: `${d.name.trim() || "The creature"} makes two weapon attacks.`,
+            cadence: "unlimited",
+            uses: 1,
+            rechargeMin: 5,
+            reactionKind: "",
+            hasAttack: false,
+            attack: { kind: "meleeWeapon", toHit: defaultHit, reach: "5 ft.", range: "", target: "one target", hits: [{ average: 7, formula: "1d8 + 3", damageType: "energy" }] },
+            saveDC: "",
+            saveAbility: "",
+            _raw: null,
+            _edited: true
+          });
+        }
+      },
+      {
+        id: "sbCrAddActionBtn",
+        label: "+ Add action",
+        primary: true,
+        onAdd: () => {
+          d.actions.push({
+            name: "",
+            isMultiattack: false,
+            text: "",
+            cadence: "unlimited",
+            uses: 1,
+            rechargeMin: 5,
+            reactionKind: "",
+            hasAttack: true,
+            attack: { kind: "meleeWeapon", toHit: defaultHit, reach: "5 ft.", range: "", target: "one target", hits: [{ average: 7, formula: "1d8 + 3", damageType: "energy" }] },
+            saveDC: "",
+            saveAbility: "",
+            _raw: null,
+            _edited: true
+          });
+        }
+      }
+    ]
+  });
+
+  // 2. Bonus Actions
+  _renderSbActionEditorCard(body, {
+    title: "Bonus Actions",
+    list: d.bonusActions,
+    idPrefix: "sbCrBonus",
+    allowMultiattack: false,
+    allowAttack: true,
+    emptyHint: "No bonus actions yet.",
+    addButtons: [
+      {
+        id: "sbCrAddBonusBtn",
+        label: "+ Add bonus action",
+        onAdd: () => {
+          d.bonusActions.push({
+            name: "",
+            isMultiattack: false,
+            text: "",
+            cadence: "unlimited",
+            uses: 1,
+            rechargeMin: 5,
+            reactionKind: "",
+            hasAttack: false,
+            attack: { kind: "meleeWeapon", toHit: defaultHit, reach: "5 ft.", range: "", target: "one target", hits: [{ average: 5, formula: "1d6 + 2", damageType: "energy" }] },
+            saveDC: "",
+            saveAbility: "",
+            _raw: null,
+            _edited: true
+          });
+        }
+      }
+    ]
+  });
+
+  // 3. Reactions (reactionKind: "standard" | "special")
+  _renderSbActionEditorCard(body, {
+    title: "Reactions",
+    list: d.reactions,
+    idPrefix: "sbCrReact",
+    allowMultiattack: false,
+    allowAttack: false,
+    allowReactionKind: true,
+    emptyHint: "No reactions yet. Reactions automatically enforce reaction-blocking conditions.",
+    addButtons: [
+      {
+        id: "sbCrAddReactionBtn",
+        label: "+ Add reaction",
+        onAdd: () => {
+          d.reactions.push({
+            name: "",
+            isMultiattack: false,
+            text: "",
+            cadence: "unlimited",
+            uses: 1,
+            rechargeMin: 5,
+            reactionKind: "standard",
+            hasAttack: false,
+            attack: null,
+            saveDC: "",
+            saveAbility: "",
+            durationSpec: _sbDefaultDurationSpec(),
+            turnTriggers: [],
+            effects: [],
+            _showMechanics: false,
+            _newEffectType: "acBonus",
+            _raw: null,
+            _edited: true
+          });
+        }
+      }
+    ]
+  });
+}
+
+function _renderSbTabLegendaryLair(body, d) {
+  // 1. Legendary Actions Card
+  const legCard = appendText(body, "div", "");
+  legCard.className = "sbCreatorCard";
+  const legHead = appendText(legCard, "div", "");
+  legHead.className = "sbCreatorCardHead";
+  appendText(legHead, "h3", "Legendary Actions");
+  const legEnLbl = document.createElement("label");
+  legEnLbl.className = "sbCreatorInlineCheck";
+  const legEnChk = _sbCreatorMakeInput("checkbox", "", { id: "sbCrLegEnabled" });
+  legEnChk.checked = Boolean(d.legendary.enabled);
+  legEnChk.addEventListener("change", () => {
+    d.legendary.enabled = legEnChk.checked;
+    d.legendary._edited = true;
+    _renderStatblockCreator();
+  });
+  legEnLbl.append(legEnChk, document.createTextNode("Enable Legendary Actions"));
+  legHead.append(legEnLbl);
+
+  if (!d.legendary.enabled) {
+    appendText(legCard, "p", "Enable Legendary Actions to configure a per-round Legendary Action pool and 1–3 action options.").className = "muted sbCreatorEmptyHint";
+  } else {
+    const legTop = appendText(legCard, "div", "");
+    legTop.className = "sbCreatorGrid";
+    const cntIn = _sbCreatorMakeInput("number", d.legendary.count || 3, { id: "sbCrLegCount", min: "1", max: "10" });
+    cntIn.addEventListener("input", () => {
+      d.legendary.count = Math.max(1, Math.min(10, Math.round(Number(cntIn.value) || 3)));
+      d.legendary._edited = true;
+    });
+    _sbCreatorLabeledField(legTop, "Actions per round (default 3)", cntIn);
+
+    const addLegWrap = appendText(legTop, "div", "");
+    addLegWrap.className = "sbCreatorField sbCreatorAlignEnd";
+    const addLegBtn = appendText(addLegWrap, "button", "+ Add legendary action");
+    addLegBtn.type = "button";
+    addLegBtn.id = "sbCrAddLegBtn";
+    addLegBtn.className = "restPrimary";
+    addLegBtn.addEventListener("click", () => {
+      d.legendary.actions.push({
+        name: "", cost: 1, reactionKind: "legendary", cadence: "unlimited", uses: 1, rechargeMin: 5,
+        durationSpec: _sbDefaultDurationSpec(), turnTriggers: [], effects: [],
+        text: "", _showMechanics: false, _newEffectType: "conditionRule", _raw: null, _edited: true
+      });
+      d.legendary._edited = true;
+      _renderStatblockCreator();
+      getElementById("sbCrLegName_" + (d.legendary.actions.length - 1))?.focus();
+    });
+
+    const introTa = document.createElement("textarea");
+    introTa.id = "sbCrLegIntro";
+    introTa.rows = 2;
+    introTa.className = "sbCreatorTextarea";
+    introTa.placeholder = "Optional intro text (leave blank for standard SW5e Legendary Actions intro)...";
+    introTa.value = d.legendary.intro || "";
+    introTa.addEventListener("input", () => { d.legendary.intro = introTa.value; d.legendary._edited = true; });
+    _sbCreatorLabeledField(legCard, "Legendary Actions intro", introTa, "is-wide");
+
+    const legList = appendText(legCard, "div", "");
+    legList.className = "sbCreatorTraitList";
+    d.legendary.actions.forEach((la, idx) => {
+      const row = appendText(legList, "div", "");
+      row.className = "sbCreatorTraitItem";
+      const topRow = appendText(row, "div", "");
+      topRow.className = "sbCreatorTraitTop";
+
+      const nameIn = _sbCreatorMakeInput("text", la.name, {
+        id: "sbCrLegName_" + idx,
+        placeholder: "Legendary action name (e.g., Move, Strike)",
+        maxlength: "100",
+        "aria-label": `Legendary action ${idx + 1} name`
+      });
+      nameIn.addEventListener("input", () => { la.name = nameIn.value; la._edited = true; d.legendary._edited = true; });
+      topRow.append(nameIn);
+
+      const costSel = _sbCreatorMakeSelect([
+        { value: "1", label: "Cost 1" },
+        { value: "2", label: "Cost 2" },
+        { value: "3", label: "Cost 3" }
+      ], String(la.cost || 1), { id: "sbCrLegCost_" + idx, "aria-label": `Legendary action ${idx + 1} cost` });
+      costSel.className = "sbCreatorCompactSelect";
+      costSel.addEventListener("change", () => {
+        la.cost = Math.max(1, Math.min(3, parseInt(costSel.value, 10) || 1));
+        la._edited = true;
+        d.legendary._edited = true;
+      });
+      topRow.append(costSel);
+
+      const ctrlBtns = appendText(topRow, "div", "");
+      ctrlBtns.className = "sbCreatorTraitBtns";
+      const upBtn = appendText(ctrlBtns, "button", "Up");
+      upBtn.type = "button";
+      upBtn.disabled = idx === 0;
+      if (idx === 0) upBtn.title = "Already first";
+      upBtn.addEventListener("click", () => {
+        if (idx > 0) { _sbSwapArray(d.legendary.actions, idx - 1, idx); d.legendary._edited = true; _renderStatblockCreator(); }
+      });
+      const downBtn = appendText(ctrlBtns, "button", "Down");
+      downBtn.type = "button";
+      downBtn.disabled = idx === d.legendary.actions.length - 1;
+      if (idx === d.legendary.actions.length - 1) downBtn.title = "Already last";
+      downBtn.addEventListener("click", () => {
+        if (idx < d.legendary.actions.length - 1) { _sbSwapArray(d.legendary.actions, idx, idx + 1); d.legendary._edited = true; _renderStatblockCreator(); }
+      });
+      const rmBtn = appendText(ctrlBtns, "button", "Remove");
+      rmBtn.type = "button";
+      rmBtn.className = "sbCreatorRemoveBtn";
+      rmBtn.addEventListener("click", () => {
+        d.legendary.actions.splice(idx, 1);
+        d.legendary._edited = true;
+        _renderStatblockCreator();
+      });
+
+      const ta = document.createElement("textarea");
+      ta.id = "sbCrLegText_" + idx;
+      ta.rows = 2;
+      ta.className = "sbCreatorTextarea";
+      ta.placeholder = "Describe the legendary action effect...";
+      ta.value = la.text || "";
+      ta.addEventListener("input", () => { la.text = ta.value; la._edited = true; d.legendary._edited = true; });
+      row.append(ta);
+
+      const legMeta = appendText(row, "div", "");
+      legMeta.className = "sbCreatorTraitMeta";
+      const legCad = _sbCreatorMakeSelect(SB_CREATOR_TRAIT_CADENCES, la.cadence || "unlimited", {
+        id: "sbCrLegCadence_" + idx, "aria-label": `Legendary action ${idx + 1} cadence`
+      });
+      legCad.addEventListener("change", () => {
+        la.cadence = legCad.value;
+        la._edited = true;
+        d.legendary._edited = true;
+        _renderStatblockCreator();
+      });
+      _sbCreatorLabeledField(legMeta, "Usage cadence", legCad);
+      if (la.cadence === "perDay" || la.cadence === "oncePerShortRest" || la.cadence === "oncePerLongRest") {
+        const usesIn = _sbCreatorMakeInput("number", la.uses || 1, { id: "sbCrLegUses_" + idx, min: "1", max: "20" });
+        usesIn.addEventListener("input", () => { la.uses = Math.max(1, Math.min(20, Math.round(Number(usesIn.value) || 1))); la._edited = true; d.legendary._edited = true; });
+        _sbCreatorLabeledField(legMeta, "Uses", usesIn);
+      } else if (la.cadence === "recharge") {
+        const rechSel = _sbCreatorMakeSelect(
+          [2, 3, 4, 5, 6].map(n => ({ value: String(n), label: n === 6 ? "Recharge 6" : `Recharge ${n}–6` })),
+          String(la.rechargeMin || 5),
+          { id: "sbCrLegRecharge_" + idx }
+        );
+        rechSel.addEventListener("change", () => { la.rechargeMin = Math.max(2, Math.min(6, parseInt(rechSel.value, 10) || 5)); la._edited = true; d.legendary._edited = true; });
+        _sbCreatorLabeledField(legMeta, "Recharge roll", rechSel);
+      }
+
+      _renderSbStructuredMechanicsSection(row, la, {
+        idPrefix: "sbCrLeg",
+        idx,
+        onMutate: () => { d.legendary._edited = true; }
+      });
+    });
+  }
+
+  // 2. Lair Actions & Regional Effects Card
+  const lairCard = appendText(body, "div", "");
+  lairCard.className = "sbCreatorCard";
+  const lairHead = appendText(lairCard, "div", "");
+  lairHead.className = "sbCreatorCardHead";
+  appendText(lairHead, "h3", "Lair Actions & Regional Effects");
+  const lairEnLbl = document.createElement("label");
+  lairEnLbl.className = "sbCreatorInlineCheck";
+  const lairEnChk = _sbCreatorMakeInput("checkbox", "", { id: "sbCrLairEnabled" });
+  lairEnChk.checked = Boolean(d.lair.enabled);
+  lairEnChk.addEventListener("change", () => {
+    d.lair.enabled = lairEnChk.checked;
+    d.lair._edited = true;
+    _renderStatblockCreator();
+  });
+  lairEnLbl.append(lairEnChk, document.createTextNode("Enable Lair Actions"));
+  lairHead.append(lairEnLbl);
+
+  if (!d.lair.enabled) {
+    appendText(lairCard, "p", "Enable Lair Actions to add initiative-count lair effects and regional effects.").className = "muted sbCreatorEmptyHint";
+  } else {
+    const lairTop = appendText(lairCard, "div", "");
+    lairTop.className = "sbCreatorGrid";
+    const initIn = _sbCreatorMakeInput("number", d.lair.initiativeCount || 20, { id: "sbCrLairInit", min: "1", max: "30" });
+    initIn.addEventListener("input", () => {
+      d.lair.initiativeCount = Math.max(1, Math.min(30, Math.round(Number(initIn.value) || 20)));
+      d.lair._edited = true;
+    });
+    _sbCreatorLabeledField(lairTop, "Initiative count (default 20)", initIn);
+
+    const crLairIn = _sbCreatorMakeInput("text", d.lair.crInLairNote || "", {
+      id: "sbCrLairCrNote", placeholder: "e.g., CR increases by 1 while in its lair", maxlength: "160"
+    });
+    crLairIn.addEventListener("input", () => { d.lair.crInLairNote = crLairIn.value; d.lair._edited = true; });
+    _sbCreatorLabeledField(lairTop, "CR in lair note (optional)", crLairIn);
+
+    const lairActHead = appendText(lairCard, "div", "");
+    lairActHead.className = "sbCreatorCardHead";
+    appendText(lairActHead, "span", `Lair Actions (${d.lair.actions.length})`).className = "sbCreatorLabel";
+    const addLairActBtn = appendText(lairActHead, "button", "+ Add lair action");
+    addLairActBtn.type = "button";
+    addLairActBtn.id = "sbCrAddLairActBtn";
+    addLairActBtn.addEventListener("click", () => {
+      d.lair.actions.push({
+        name: "", reactionKind: "lair", cadence: "oncePerRound", uses: 1, rechargeMin: 5,
+        durationSpec: _sbDefaultDurationSpec(), turnTriggers: [], effects: [],
+        text: "", _showMechanics: false, _newEffectType: "conditionRule", _raw: null, _edited: true
+      });
+      d.lair._edited = true;
+      _renderStatblockCreator();
+      getElementById("sbCrLairActText_" + (d.lair.actions.length - 1))?.focus();
+    });
+
+    const lairList = appendText(lairCard, "div", "");
+    lairList.className = "sbCreatorTraitList";
+    d.lair.actions.forEach((la, idx) => {
+      const row = appendText(lairList, "div", "");
+      row.className = "sbCreatorTraitItem";
+      const topRow = appendText(row, "div", "");
+      topRow.className = "sbCreatorTraitTop";
+      const nameIn = _sbCreatorMakeInput("text", la.name || "", {
+        id: "sbCrLairActName_" + idx, placeholder: "Optional lair action title", maxlength: "100"
+      });
+      nameIn.addEventListener("input", () => { la.name = nameIn.value; la._edited = true; d.lair._edited = true; });
+      topRow.append(nameIn);
+      const rmBtn = appendText(topRow, "button", "Remove");
+      rmBtn.type = "button";
+      rmBtn.className = "sbCreatorRemoveBtn";
+      rmBtn.addEventListener("click", () => {
+        d.lair.actions.splice(idx, 1);
+        d.lair._edited = true;
+        _renderStatblockCreator();
+      });
+      const ta = document.createElement("textarea");
+      ta.id = "sbCrLairActText_" + idx;
+      ta.rows = 2;
+      ta.className = "sbCreatorTextarea";
+      ta.placeholder = "Describe the lair action effect...";
+      ta.value = la.text || "";
+      ta.addEventListener("input", () => { la.text = ta.value; la._edited = true; d.lair._edited = true; });
+      row.append(ta);
+
+      const lairMeta = appendText(row, "div", "");
+      lairMeta.className = "sbCreatorTraitMeta";
+      const lairCad = _sbCreatorMakeSelect(SB_CREATOR_TRAIT_CADENCES, la.cadence || "oncePerRound", {
+        id: "sbCrLairCadence_" + idx, "aria-label": `Lair action ${idx + 1} cadence`
+      });
+      lairCad.addEventListener("change", () => {
+        la.cadence = lairCad.value;
+        la._edited = true;
+        d.lair._edited = true;
+        _renderStatblockCreator();
+      });
+      _sbCreatorLabeledField(lairMeta, "Usage cadence", lairCad);
+      if (la.cadence === "perDay" || la.cadence === "oncePerShortRest" || la.cadence === "oncePerLongRest") {
+        const usesIn = _sbCreatorMakeInput("number", la.uses || 1, { id: "sbCrLairUses_" + idx, min: "1", max: "20" });
+        usesIn.addEventListener("input", () => { la.uses = Math.max(1, Math.min(20, Math.round(Number(usesIn.value) || 1))); la._edited = true; d.lair._edited = true; });
+        _sbCreatorLabeledField(lairMeta, "Uses", usesIn);
+      } else if (la.cadence === "recharge") {
+        const rechSel = _sbCreatorMakeSelect(
+          [2, 3, 4, 5, 6].map(n => ({ value: String(n), label: n === 6 ? "Recharge 6" : `Recharge ${n}–6` })),
+          String(la.rechargeMin || 5),
+          { id: "sbCrLairRecharge_" + idx }
+        );
+        rechSel.addEventListener("change", () => { la.rechargeMin = Math.max(2, Math.min(6, parseInt(rechSel.value, 10) || 5)); la._edited = true; d.lair._edited = true; });
+        _sbCreatorLabeledField(lairMeta, "Recharge roll", rechSel);
+      }
+
+      _renderSbStructuredMechanicsSection(row, la, {
+        idPrefix: "sbCrLair",
+        idx,
+        onMutate: () => { d.lair._edited = true; }
+      });
+    });
+
+    const regHead = appendText(lairCard, "div", "");
+    regHead.className = "sbCreatorCardHead";
+    appendText(regHead, "span", `Regional Effects (${d.lair.regionalEffects.length})`).className = "sbCreatorLabel";
+    const addRegBtn = appendText(regHead, "button", "+ Add regional effect");
+    addRegBtn.type = "button";
+    addRegBtn.id = "sbCrAddRegionalBtn";
+    addRegBtn.addEventListener("click", () => {
+      d.lair.regionalEffects.push("");
+      d.lair._edited = true;
+      _renderStatblockCreator();
+      getElementById("sbCrRegional_" + (d.lair.regionalEffects.length - 1))?.focus();
+    });
+
+    const regList = appendText(lairCard, "div", "");
+    regList.className = "sbCreatorTraitList";
+    d.lair.regionalEffects.forEach((eff, idx) => {
+      const row = appendText(regList, "div", "");
+      row.className = "sbCreatorAddRow";
+      const inp = _sbCreatorMakeInput("text", eff, {
+        id: "sbCrRegional_" + idx,
+        placeholder: "Describe a regional effect around the lair...",
+        maxlength: "300"
+      });
+      inp.addEventListener("input", () => { d.lair.regionalEffects[idx] = inp.value; d.lair._edited = true; });
+      const rmBtn = appendText(row, "button", "Remove");
+      rmBtn.type = "button";
+      rmBtn.className = "sbCreatorRemoveBtn";
+      rmBtn.addEventListener("click", () => {
+        d.lair.regionalEffects.splice(idx, 1);
+        d.lair._edited = true;
+        _renderStatblockCreator();
+      });
+      row.append(inp, rmBtn);
+    });
+
+    const fadeIn = _sbCreatorMakeInput("text", d.lair.fadeNote || "", {
+      id: "sbCrLairFade",
+      placeholder: "e.g., If the creature dies, these effects fade over 1d10 days.",
+      maxlength: "200"
+    });
+    fadeIn.addEventListener("input", () => { d.lair.fadeNote = fadeIn.value; d.lair._edited = true; });
+    _sbCreatorLabeledField(lairCard, "Regional effects fade note (optional)", fadeIn, "is-wide");
+  }
+}
+
+function _sbAddPowerToBlock(blk, powerRecord) {
+  if (!blk || !powerRecord || !powerRecord.name) return;
+  const pName = powerRecord.name;
+  const pLvl = Math.max(0, Math.min(9, Number(powerRecord.level) || 0));
+
+  if (blk.innate) {
+    const tierName = blk._innateTier || "At will";
+    const meta = SB_CREATOR_INNATE_TIERS.find(t => t.tier === tierName) || { tier: tierName };
+    let bucket = blk.powers.find(t => t.tier.toLowerCase() === tierName.toLowerCase());
+    if (!bucket) {
+      bucket = { tier: meta.tier, ...(meta.level !== undefined ? { level: meta.level } : {}), ...(meta.perDay ? { perDay: meta.perDay } : {}), list: [] };
+      blk.powers.push(bucket);
+      blk.powers = _sbSortCastingPowers(blk.powers, true);
+    }
+    if (!bucket.list.includes(pName)) bucket.list.push(pName);
+  } else {
+    const tierName = SB_CREATOR_POWER_TIERS[pLvl] || (sbCreatorOrdinal(pLvl) + " level");
+    let bucket = blk.powers.find(t => Number(t.level) === pLvl || t.tier.toLowerCase() === tierName.toLowerCase());
+    if (!bucket) {
+      bucket = { tier: tierName, level: pLvl, list: [] };
+      blk.powers.push(bucket);
+      blk.powers.sort((a, b) => (Number(a.level) ?? 99) - (Number(b.level) ?? 99));
+    }
+    if (!bucket.list.includes(pName)) bucket.list.push(pName);
+    if (pLvl > (Number(blk.maxPowerLevel) || 0)) blk.maxPowerLevel = pLvl;
+  }
+  blk._edited = true;
+}
+
+function _sbRemovePowerFromBlock(blk, pName) {
+  if (!blk || !Array.isArray(blk.powers)) return;
+  for (let i = blk.powers.length - 1; i >= 0; i--) {
+    const t = blk.powers[i];
+    const idx = t.list.indexOf(pName);
+    if (idx >= 0) t.list.splice(idx, 1);
+    if (!t.list.length) blk.powers.splice(i, 1);
+  }
+  blk._edited = true;
+}
+
+function _sbBlockHasPower(blk, pName) {
+  return (blk.powers || []).some(t => (t.list || []).includes(pName));
+}
+
+function _renderSbTabCasting(body, d) {
+  const pb = sbCreatorEffectivePb(d);
+
+  const addCard = appendText(body, "div", "");
+  addCard.className = "sbCreatorCard";
+  const addHead = appendText(addCard, "div", "");
+  addHead.className = "sbCreatorCardHead";
+  appendText(addHead, "h3", `Force & Tech Casting Blocks (${d.casting.length})`);
+  const addBtns = appendText(addHead, "div", "");
+  addBtns.className = "sbCreatorHeadBtns";
+
+  const addBlock = (kind, innate) => {
+    const ability = kind === "tech" ? "Intelligence" : "Wisdom";
+    const mod = sbCreatorAbilityMod(d.scores[ability]);
+    d.casting.push({
+      kind,
+      innate,
+      casterLevel: innate ? 0 : Math.max(1, Math.min(20, Math.round(sbCreatorCrMeta(d.cr).crNumeric) || 1)),
+      ability,
+      manualDC: false,
+      saveDC: 8 + pb + mod,
+      manualAttack: false,
+      attackBonus: pb + mod,
+      points: innate ? 0 : 12,
+      maxPowerLevel: 0,
+      note: "",
+      powers: [],
+      _pickerSearch: "",
+      _pickerLevel: "all",
+      _pickerAlignment: "all",
+      _innateTier: "At will",
+      _noteEdited: false,
+      _raw: null,
+      _edited: true
+    });
+    _renderStatblockCreator();
+  };
+
+  for (const [id, label, kind, innate] of [
+    ["sbCrAddForceCastBtn", "+ Forcecasting", "force", false],
+    ["sbCrAddTechCastBtn", "+ Techcasting", "tech", false],
+    ["sbCrAddInnateForceBtn", "+ Innate Force", "force", true],
+    ["sbCrAddInnateTechBtn", "+ Innate Tech", "tech", true]
+  ]) {
+    const b = appendText(addBtns, "button", label);
+    b.type = "button";
+    b.id = id;
+    if (!innate) b.className = "restPrimary";
+    b.addEventListener("click", () => addBlock(kind, innate));
+  }
+
+  if (!d.casting.length) {
+    appendText(addCard, "p", "No casting blocks yet. Add a Forcecasting or Techcasting block to configure Save DC, Attack Bonus, Force/Tech Points, and canonical powers from the SW5e power catalog.").className = "muted sbCreatorEmptyHint";
+    return;
+  }
+
+  d.casting.forEach((blk, bIdx) => {
+    const card = appendText(body, "div", "");
+    card.className = "sbCreatorCard sbCreatorCastingCard";
+    const stats = sbCreatorComputeCastingStats(blk, d.scores, pb);
+
+    const head = appendText(card, "div", "");
+    head.className = "sbCreatorCardHead";
+    const title = (blk.innate ? "Innate " : "") + (blk.kind === "tech" ? "Techcasting" : "Forcecasting");
+    const powerCount = (blk.powers || []).reduce((acc, t) => acc + (Array.isArray(t.list) ? t.list.length : 0), 0);
+    appendText(head, "h3", powerCount ? `${title} · ${powerCount} power${powerCount === 1 ? "" : "s"}` : title);
+    const rmBtn = appendText(head, "button", "Remove block");
+    rmBtn.type = "button";
+    rmBtn.className = "sbCreatorRemoveBtn";
+    rmBtn.id = "sbCrRmCast_" + bIdx;
+    rmBtn.addEventListener("click", () => {
+      d.casting.splice(bIdx, 1);
+      _renderStatblockCreator();
+    });
+
+    const grid = appendText(card, "div", "");
+    grid.className = "sbCreatorGrid sbCreatorCrGrid";
+
+    const abSel = _sbCreatorMakeSelect(
+      SB_CREATOR_ABILITIES.map(a => ({ value: a.key, label: a.key })),
+      blk.ability || (blk.kind === "tech" ? "Intelligence" : "Wisdom"),
+      { id: "sbCrCastAb_" + bIdx }
+    );
+    abSel.addEventListener("change", () => {
+      blk.ability = abSel.value;
+      blk._edited = true;
+      _renderStatblockCreator();
+    });
+    _sbCreatorLabeledField(grid, "Casting ability", abSel);
+
+    // Save DC (auto/manual)
+    const dcWrap = document.createElement("div");
+    dcWrap.className = "sbCreatorOverrideField";
+    const dcIn = _sbCreatorMakeInput("number", stats.saveDC, { id: "sbCrCastDC_" + bIdx, min: "1", max: "40" });
+    dcIn.disabled = !blk.manualDC;
+    if (!blk.manualDC) dcIn.title = "Enable manual Save DC override to edit";
+    dcIn.addEventListener("input", () => { blk.saveDC = Math.round(Number(dcIn.value) || stats.autoDC); blk._edited = true; });
+    const dcChkLbl = document.createElement("label");
+    dcChkLbl.className = "sbCreatorInlineCheck";
+    const dcChk = _sbCreatorMakeInput("checkbox", "", { id: "sbCrCastManualDC_" + bIdx });
+    dcChk.checked = Boolean(blk.manualDC);
+    dcChk.addEventListener("change", () => {
+      blk.manualDC = dcChk.checked;
+      if (!blk.manualDC) blk.saveDC = stats.autoDC;
+      blk._edited = true;
+      _renderStatblockCreator();
+    });
+    dcChkLbl.append(dcChk, document.createTextNode(`Manual DC (auto ${stats.autoDC})`));
+    dcWrap.append(dcIn, dcChkLbl);
+    _sbCreatorLabeledField(grid, "Power Save DC", dcWrap);
+
+    // Attack Bonus (auto/manual)
+    const atkWrap = document.createElement("div");
+    atkWrap.className = "sbCreatorOverrideField";
+    const atkIn = _sbCreatorMakeInput("number", stats.attackBonus, { id: "sbCrCastAtk_" + bIdx, min: "-10", max: "30" });
+    atkIn.disabled = !blk.manualAttack;
+    if (!blk.manualAttack) atkIn.title = "Enable manual Attack Bonus override to edit";
+    atkIn.addEventListener("input", () => { blk.attackBonus = Math.round(Number(atkIn.value) || stats.autoAttack); blk._edited = true; });
+    const atkChkLbl = document.createElement("label");
+    atkChkLbl.className = "sbCreatorInlineCheck";
+    const atkChk = _sbCreatorMakeInput("checkbox", "", { id: "sbCrCastManualAtk_" + bIdx });
+    atkChk.checked = Boolean(blk.manualAttack);
+    atkChk.addEventListener("change", () => {
+      blk.manualAttack = atkChk.checked;
+      if (!blk.manualAttack) blk.attackBonus = stats.autoAttack;
+      blk._edited = true;
+      _renderStatblockCreator();
+    });
+    atkChkLbl.append(atkChk, document.createTextNode(`Manual Attack (auto ${sbCreatorSigned(stats.autoAttack)})`));
+    atkWrap.append(atkIn, atkChkLbl);
+    _sbCreatorLabeledField(grid, "Power Attack Bonus", atkWrap);
+
+    if (!blk.innate) {
+      const clIn = _sbCreatorMakeInput("number", blk.casterLevel || 1, { id: "sbCrCastLvl_" + bIdx, min: "1", max: "20" });
+      clIn.addEventListener("input", () => { blk.casterLevel = Math.max(1, Math.min(20, Math.round(Number(clIn.value) || 1))); blk._edited = true; });
+      _sbCreatorLabeledField(grid, "Caster level", clIn);
+
+      const ptsIn = _sbCreatorMakeInput("number", blk.points || 0, { id: "sbCrCastPts_" + bIdx, min: "0", max: "500" });
+      ptsIn.addEventListener("input", () => { blk.points = Math.max(0, Math.round(Number(ptsIn.value) || 0)); blk._edited = true; });
+      _sbCreatorLabeledField(grid, blk.kind === "tech" ? "Tech Points" : "Force Points", ptsIn);
+
+      const maxLvlSel = _sbCreatorMakeSelect(
+        [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => ({ value: String(n), label: n === 0 ? "At-Will only" : `${sbCreatorOrdinal(n)} level` })),
+        String(stats.maxPowerLevel),
+        { id: "sbCrCastMaxLvl_" + bIdx }
+      );
+      maxLvlSel.addEventListener("change", () => { blk.maxPowerLevel = parseInt(maxLvlSel.value, 10) || 0; blk._edited = true; });
+      _sbCreatorLabeledField(grid, "Max Power Level", maxLvlSel);
+    }
+
+    // Optional Casting Intro Note (auto-generated when left blank)
+    const noteWrap = appendText(card, "div", "");
+    noteWrap.className = "sbCreatorCastNoteRow";
+    const noteHead = appendText(noteWrap, "div", "");
+    noteHead.className = "sbCreatorCastNoteHead";
+    appendText(noteHead, "label", "Casting intro note (optional — auto-updates from stats when blank)").setAttribute("for", "sbCrCastNote_" + bIdx);
+    const resetNoteBtn = appendText(noteHead, "button", "Reset auto");
+    resetNoteBtn.type = "button";
+    resetNoteBtn.id = "sbCrCastNoteReset_" + bIdx;
+    resetNoteBtn.className = "sbCreatorMiniBtn";
+    resetNoteBtn.hidden = !blk._noteEdited && !String(blk.note || "").trim();
+    const noteTa = document.createElement("textarea");
+    noteTa.id = "sbCrCastNote_" + bIdx;
+    noteTa.rows = 2;
+    noteTa.className = "sbCreatorTextarea";
+    noteTa.placeholder = sbCreatorFormatCastingNote(blk, d.name, d.scores, pb);
+    noteTa.value = blk._noteEdited ? String(blk.note || "") : "";
+    noteTa.addEventListener("input", () => {
+      blk.note = noteTa.value;
+      blk._noteEdited = Boolean(noteTa.value.trim());
+      blk._edited = true;
+      resetNoteBtn.hidden = !blk._noteEdited;
+    });
+    resetNoteBtn.addEventListener("click", () => {
+      blk.note = "";
+      blk._noteEdited = false;
+      blk._edited = true;
+      _renderStatblockCreator();
+    });
+    noteWrap.append(noteTa);
+
+    // Selected Powers by Tier (click name to inspect in #infoModal, × to remove)
+    const selBox = appendText(card, "div", "");
+    selBox.className = "sbCreatorSelectedPowers";
+    if (!blk.powers.length) {
+      appendText(selBox, "p", "No powers selected yet. Use the canonical power picker below to add powers.").className = "muted sbCreatorEmptyHint";
+    } else {
+      for (const tier of blk.powers) {
+        const tRow = appendText(selBox, "div", "");
+        tRow.className = "sbPowerTierRow";
+        appendText(tRow, "span", tier.tier + ":").className = "sbPowerTierLabel muted";
+        const chips = appendText(tRow, "div", "");
+        chips.className = "sbPowerChips";
+        for (const pName of tier.list) {
+          const grp = appendText(chips, "span", "");
+          grp.className = "sbPowerChipGroup";
+          const nameBtn = appendText(grp, "button", pName);
+          nameBtn.type = "button";
+          nameBtn.className = "sbPowerChipName";
+          nameBtn.addEventListener("click", () => {
+            if (typeof openRuleElement === "function") {
+              openRuleElement({ kind: "power", name: pName }, { trigger: nameBtn, readOnly: true });
+            }
+          });
+          const rmPBtn = appendText(grp, "button", "×");
+          rmPBtn.type = "button";
+          rmPBtn.className = "sbPowerChipRemove";
+          rmPBtn.setAttribute("aria-label", `Remove ${pName}`);
+          rmPBtn.addEventListener("click", () => {
+            _sbRemovePowerFromBlock(blk, pName);
+            _renderStatblockCreator();
+          });
+        }
+      }
+    }
+
+    // Searchable Canonical Power Picker (backed by SW5E_POWERS, click-to-inspect + explicit Add/Added)
+    const pickerBox = appendText(card, "div", "");
+    pickerBox.className = "sbCreatorPowerPicker";
+    const pickerBar = appendText(pickerBox, "div", "");
+    pickerBar.className = "sbCreatorPowerPickerBar";
+
+    const searchIn = _sbCreatorMakeInput("search", blk._pickerSearch || "", {
+      id: "sbCrCastSearch_" + bIdx,
+      placeholder: `Search canonical ${blk.kind === "tech" ? "tech" : "force"} powers...`,
+      "aria-label": `Search ${title} powers`,
+      autocomplete: "off"
+    });
+    const lvlFilter = _sbCreatorMakeSelect(
+      [{ value: "all", label: "All levels" }, ...SB_CREATOR_POWER_TIERS.map((lbl, lv) => ({ value: String(lv), label: lbl }))],
+      String(blk._pickerLevel || "all"),
+      { id: "sbCrCastLvlFilter_" + bIdx, "aria-label": "Filter power level" }
+    );
+    pickerBar.append(searchIn, lvlFilter);
+
+    let alignFilter = null;
+    if (blk.kind !== "tech") {
+      alignFilter = _sbCreatorMakeSelect(
+        SB_CREATOR_FORCE_ALIGNMENTS,
+        String(blk._pickerAlignment || "all"),
+        { id: "sbCrCastAlignFilter_" + bIdx, "aria-label": "Filter Force alignment" }
+      );
+      pickerBar.append(alignFilter);
+    }
+
+    if (blk.innate) {
+      const tierSel = _sbCreatorMakeSelect(
+        SB_CREATOR_INNATE_TIERS.map(t => ({ value: t.tier, label: "Add as " + t.tier })),
+        blk._innateTier || "At will",
+        { id: "sbCrCastInnateTier_" + bIdx, "aria-label": "Innate usage tier" }
+      );
+      tierSel.addEventListener("change", () => { blk._innateTier = tierSel.value; });
+      pickerBar.append(tierSel);
+    }
+
+    const resultsWrap = appendText(pickerBox, "div", "");
+    resultsWrap.className = "sbCreatorPowerResults";
+    resultsWrap.id = "sbCrCastResults_" + bIdx;
+
+    const allPowers = sbCreatorCanonicalPowers(blk.kind);
+    const renderPowerResults = () => {
+      resultsWrap.replaceChildren();
+      const q = String(blk._pickerSearch || "").trim().toLowerCase();
+      const lv = blk._pickerLevel || "all";
+      const al = blk.kind !== "tech" ? (blk._pickerAlignment || "all") : "all";
+      const filtered = allPowers.filter(p => {
+        if (lv !== "all" && String(p.level) !== lv) return false;
+        if (al !== "all" && String(p.alignment || "") !== al) return false;
+        if (q) {
+          const hay = [
+            p.name,
+            p.alignment || "",
+            ...(Array.isArray(p.roles) ? p.roles : [])
+          ].join(" ").toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      const shown = filtered.slice(0, 24);
+      if (!shown.length) {
+        appendText(resultsWrap, "p", "No matching canonical powers found.").className = "muted sbCreatorEmptyHint";
+        return;
+      }
+      for (const p of shown) {
+        const row = appendText(resultsWrap, "div", "");
+        row.className = "sbCreatorPowerResultRow";
+
+        const infoBtn = appendText(row, "button", "");
+        infoBtn.type = "button";
+        infoBtn.className = "rowTrigger sbCreatorPowerInfoBtn";
+        appendText(infoBtn, "strong", p.name);
+        const lvlLbl = p.level === 0 ? "At-Will" : sbCreatorOrdinal(p.level) + " level";
+        const metaParts = [lvlLbl];
+        if (p.alignment) metaParts.push(p.alignment);
+        if (p.castingPeriod) metaParts.push(p.castingPeriod);
+        if (p.concentration) metaParts.push("Concentration");
+        appendText(infoBtn, "small", metaParts.join(" · ")).className = "muted";
+        infoBtn.addEventListener("click", () => {
+          if (typeof openRuleElement === "function") {
+            openRuleElement({ kind: "power", name: p.name }, { trigger: infoBtn, readOnly: true });
+          }
+        });
+
+        const added = _sbBlockHasPower(blk, p.name);
+        const btn = appendText(row, "button", added ? "Added" : "Add");
+        btn.type = "button";
+        btn.className = added ? "pickerSelectBtn sbCreatorPowerAddBtn is-selected" : "pickerSelectBtn sbCreatorPowerAddBtn";
+        btn.setAttribute("aria-pressed", String(added));
+        btn.dataset.powerName = p.name;
+        btn.addEventListener("click", () => {
+          if (_sbBlockHasPower(blk, p.name)) _sbRemovePowerFromBlock(blk, p.name);
+          else _sbAddPowerToBlock(blk, p);
+          _renderStatblockCreator();
+        });
+      }
+      if (filtered.length > shown.length) {
+        appendText(resultsWrap, "p", `Showing ${shown.length} of ${filtered.length} powers — refine search to see more.`).className = "muted sbCreatorEmptyHint";
+      }
+    };
+
+    searchIn.addEventListener("input", () => {
+      blk._pickerSearch = searchIn.value;
+      renderPowerResults();
+    });
+    lvlFilter.addEventListener("change", () => {
+      blk._pickerLevel = lvlFilter.value;
+      renderPowerResults();
+    });
+    if (alignFilter) {
+      alignFilter.addEventListener("change", () => {
+        blk._pickerAlignment = alignFilter.value;
+        renderPowerResults();
+      });
+    }
+    renderPowerResults();
+  });
+}
+
+function _renderSbTabTraits(body, d) {
+  // Structured Traits Card
+  const traitsCard = appendText(body, "div", "");
+  traitsCard.className = "sbCreatorCard";
+  const traitsHead = appendText(traitsCard, "div", "");
+  traitsHead.className = "sbCreatorCardHead";
+  appendText(traitsHead, "h3", `Structured Traits (${d.traits.length})`);
+  const addTraitBtn = appendText(traitsHead, "button", "+ Add trait");
+  addTraitBtn.type = "button";
+  addTraitBtn.id = "sbCrAddTraitBtn";
+  addTraitBtn.className = "restPrimary";
+  addTraitBtn.addEventListener("click", () => {
+    d.traits.push({
+      name: "", text: "", cadence: "unlimited", uses: 1, rechargeMin: 5, reactionKind: "",
+      durationSpec: _sbDefaultDurationSpec(), turnTriggers: [], effects: [],
+      _showMechanics: false, _newEffectType: "zeroHpStopper", _raw: null, _edited: true
+    });
+    _renderStatblockCreator();
+    const lastInput = getElementById("sbCrTraitName_" + (d.traits.length - 1));
+    lastInput?.focus();
+  });
+
+  if (!d.traits.length) {
+    appendText(traitsCard, "p", "No traits yet. Add passive traits or limited-use traits (such as per-day, rest-based, or recharge abilities).").className = "muted sbCreatorEmptyHint";
+  } else {
+    const listWrap = appendText(traitsCard, "div", "");
+    listWrap.className = "sbCreatorTraitList";
+    d.traits.forEach((tr, idx) => {
+      const row = appendText(listWrap, "div", "");
+      row.className = "sbCreatorTraitItem";
+
+      const topRow = appendText(row, "div", "");
+      topRow.className = "sbCreatorTraitTop";
+
+      const nameIn = _sbCreatorMakeInput("text", tr.name, {
+        id: "sbCrTraitName_" + idx,
+        placeholder: "Trait name (e.g., Pack Tactics, Magic Resistance)",
+        maxlength: "100",
+        "aria-label": `Trait ${idx + 1} name`
+      });
+      nameIn.addEventListener("input", () => { tr.name = nameIn.value; tr._edited = true; });
+      topRow.append(nameIn);
+
+      const ctrlBtns = appendText(topRow, "div", "");
+      ctrlBtns.className = "sbCreatorTraitBtns";
+      const upBtn = appendText(ctrlBtns, "button", "Up");
+      upBtn.type = "button";
+      upBtn.disabled = idx === 0;
+      if (idx === 0) upBtn.title = "Already first";
+      upBtn.setAttribute("aria-label", `Move trait ${idx + 1} up`);
+      upBtn.addEventListener("click", () => {
+        if (idx > 0) {
+          _sbSwapArray(d.traits, idx - 1, idx);
+          _renderStatblockCreator();
+        }
+      });
+
+      const downBtn = appendText(ctrlBtns, "button", "Down");
+      downBtn.type = "button";
+      downBtn.disabled = idx === d.traits.length - 1;
+      if (idx === d.traits.length - 1) downBtn.title = "Already last";
+      downBtn.setAttribute("aria-label", `Move trait ${idx + 1} down`);
+      downBtn.addEventListener("click", () => {
+        if (idx < d.traits.length - 1) {
+          _sbSwapArray(d.traits, idx, idx + 1);
+          _renderStatblockCreator();
+        }
+      });
+
+      const rmBtn = appendText(ctrlBtns, "button", "Remove");
+      rmBtn.type = "button";
+      rmBtn.className = "sbCreatorRemoveBtn";
+      rmBtn.setAttribute("aria-label", `Remove trait ${idx + 1}`);
+      rmBtn.addEventListener("click", () => {
+        d.traits.splice(idx, 1);
+        _renderStatblockCreator();
+      });
+
+      const metaRow = appendText(row, "div", "");
+      metaRow.className = "sbCreatorTraitMeta";
+      const cadSel = _sbCreatorMakeSelect(SB_CREATOR_TRAIT_CADENCES, tr.cadence || "unlimited", {
+        id: "sbCrTraitCadence_" + idx,
+        "aria-label": `Trait ${idx + 1} cadence`
+      });
+      cadSel.addEventListener("change", () => {
+        tr.cadence = cadSel.value;
+        tr._edited = true;
+        _renderStatblockCreator();
+      });
+      _sbCreatorLabeledField(metaRow, "Usage cadence", cadSel);
+
+      if (tr.cadence === "perDay" || tr.cadence === "oncePerShortRest" || tr.cadence === "oncePerLongRest") {
+        const usesIn = _sbCreatorMakeInput("number", tr.uses || 1, {
+          id: "sbCrTraitUses_" + idx, min: "1", max: "20"
+        });
+        usesIn.addEventListener("input", () => {
+          tr.uses = Math.max(1, Math.min(20, Math.round(Number(usesIn.value) || 1)));
+          tr._edited = true;
+        });
+        _sbCreatorLabeledField(metaRow, "Uses", usesIn);
+      } else if (tr.cadence === "recharge") {
+        const rechSel = _sbCreatorMakeSelect(
+          [2, 3, 4, 5, 6].map(n => ({ value: String(n), label: n === 6 ? "Recharge 6" : `Recharge ${n}–6` })),
+          String(tr.rechargeMin || 5),
+          { id: "sbCrTraitRecharge_" + idx }
+        );
+        rechSel.addEventListener("change", () => {
+          tr.rechargeMin = Math.max(2, Math.min(6, parseInt(rechSel.value, 10) || 5));
+          tr._edited = true;
+        });
+        _sbCreatorLabeledField(metaRow, "Recharge roll", rechSel);
+      }
+
+      const descTa = document.createElement("textarea");
+      descTa.id = "sbCrTraitText_" + idx;
+      descTa.rows = 2;
+      descTa.className = "sbCreatorTextarea";
+      descTa.placeholder = "Describe how this trait works...";
+      descTa.setAttribute("aria-label", `Trait ${idx + 1} description`);
+      descTa.value = tr.text || "";
+      descTa.addEventListener("input", () => { tr.text = descTa.value; tr._edited = true; });
+      row.append(descTa);
+
+      _renderSbStructuredMechanicsSection(row, tr, { idPrefix: "sbCrTrait", idx });
+    });
+  }
+
+  // Live Summary Card
+  const revCard = appendText(body, "div", "");
+  revCard.className = "sbCreatorCard";
+  appendText(revCard, "h3", "Live Summary");
+  const dl = appendText(revCard, "dl", "");
+  dl.className = "infoFacts";
+  const pb = sbCreatorEffectivePb(d);
+  const xp = sbCreatorEffectiveXp(d);
+  const pp = sbCreatorComputePassivePerception(d);
+  const featureBits = [];
+  if (d.actions.length) featureBits.push(`${d.actions.length} action${d.actions.length === 1 ? "" : "s"}`);
+  if (d.bonusActions.length) featureBits.push(`${d.bonusActions.length} bonus`);
+  if (d.reactions.length) featureBits.push(`${d.reactions.length} reaction${d.reactions.length === 1 ? "" : "s"}`);
+  if (d.legendary?.enabled && d.legendary.actions.length) featureBits.push(`${d.legendary.actions.length} legendary`);
+  if (d.lair?.enabled && (d.lair.actions.length || d.lair.regionalEffects.length)) featureBits.push(`${d.lair.actions.length} lair`);
+  if (d.casting.length) featureBits.push(`${d.casting.length} casting`);
+  if (d.traits.length) featureBits.push(`${d.traits.length} trait${d.traits.length === 1 ? "" : "s"}`);
+
+  const allEntries = [
+    ...d.traits,
+    ...d.actions,
+    ...d.bonusActions,
+    ...d.reactions,
+    ...(d.legendary?.enabled ? d.legendary.actions : []),
+    ...(d.lair?.enabled ? d.lair.actions : [])
+  ];
+  const structuredCounts = { effects: 0, durations: 0, triggers: 0, zeroHp: 0 };
+  for (const it of allEntries) {
+    if (it?.durationSpec?.anchor) structuredCounts.durations++;
+    if (Array.isArray(it?.turnTriggers)) structuredCounts.triggers += it.turnTriggers.length;
+    if (Array.isArray(it?.effects)) {
+      structuredCounts.effects += it.effects.length;
+      structuredCounts.zeroHp += it.effects.filter(e => e?.type === "zeroHpStopper").length;
+    }
+  }
+  const structBits = [];
+  if (structuredCounts.effects) structBits.push(`${structuredCounts.effects} effect${structuredCounts.effects === 1 ? "" : "s"}`);
+  if (structuredCounts.zeroHp) structBits.push(`${structuredCounts.zeroHp} 0 HP stopper${structuredCounts.zeroHp === 1 ? "" : "s"}`);
+  if (structuredCounts.durations) structBits.push(`${structuredCounts.durations} duration${structuredCounts.durations === 1 ? "" : "s"}`);
+  if (structuredCounts.triggers) structBits.push(`${structuredCounts.triggers} turn trigger${structuredCounts.triggers === 1 ? "" : "s"}`);
+
+  const facts = [
+    ["Name", d.name.trim() || "(Unnamed statblock)"],
+    ["Creature", [d.size, d.creatureType + (d.subtype ? ` (${d.subtype})` : ""), d.alignment].filter(Boolean).join(" · ")],
+    ["Challenge", `CR ${d.cr} (${xp.toLocaleString()} XP) · PB +${pb}`],
+    ["AC / HP", `AC ${d.acValue}${d.acSource ? ` (${d.acSource})` : ""} · HP ${d.hpAverage}${d.hpFormula ? ` (${sbCreatorFormatFormulaDisplay(d.hpFormula)})` : ""}`],
+    ["Speed", sbCreatorFormatSpeedRaw(d.speed)],
+    ["Senses", sbCreatorFormatSensesRaw(d.senses, pp.value)],
+    ["Features", featureBits.length ? featureBits.join(" · ") : "None yet"],
+    ...(structBits.length ? [["Structured rules", structBits.join(" · ")]] : []),
+    ["Source", sbCreatorNormalizeSource(d.source)]
+  ];
+  for (const [k, v] of facts) {
+    const row = appendText(dl, "div", "");
+    if (String(v).length > 34) row.className = "is-wide";
+    appendText(row, "dt", k);
+    appendText(row, "dd", v);
+  }
+
+  // Homebrew Export Card (JSON & Markdown)
+  const expCard = appendText(body, "div", "");
+  expCard.className = "sbCreatorCard sbCreatorExportCard";
+  const expHead = appendText(expCard, "div", "");
+  expHead.className = "sbCreatorCardHead";
+  appendText(expHead, "h3", "Homebrew Export (JSON & Markdown)");
+  const validNow = validateStatblockCreatorDraft(d);
+  let builtSb = null;
+  if (validNow.valid) {
+    try { builtSb = buildStatblockFromDraft(d); } catch { builtSb = null; }
+  }
+
+  const expBtns = appendText(expCard, "div", "");
+  expBtns.className = "row wrap sbCreatorExportBtns";
+
+  const makeExpBtn = (id, label, onClick, primary = false) => {
+    const b = appendText(expBtns, "button", label);
+    b.type = "button";
+    b.id = id;
+    if (primary) b.className = "restPrimary";
+    b.disabled = !builtSb;
+    if (!builtSb) b.title = validNow.errors[0]?.message || "Complete required fields to export";
+    b.addEventListener("click", onClick);
+    return b;
+  };
+
+  makeExpBtn("sbCrExportJsonBtn", "Download JSON", () => {
+    if (!builtSb) return;
+    downloadStatblockJson(builtSb);
+    _sbCreatorExportStatus = "Downloaded " + sbCreatorSlug(builtSb.name) + ".statblock.json";
+    const stEl = getElementById("sbCrExportStatus");
+    if (stEl) { stEl.textContent = _sbCreatorExportStatus; stEl.hidden = false; }
+  }, true);
+
+  makeExpBtn("sbCrCopyJsonBtn", "Copy JSON", () => {
+    if (!builtSb) return;
+    copyStatblockExport(exportStatblockToJson(builtSb), "JSON").then(ok => {
+      _sbCreatorExportStatus = ok ? "Copied JSON to clipboard." : "JSON ready in preview below.";
+      const stEl = getElementById("sbCrExportStatus");
+      if (stEl) { stEl.textContent = _sbCreatorExportStatus; stEl.hidden = false; }
+    });
+  });
+
+  makeExpBtn("sbCrExportMdBtn", "Download Markdown", () => {
+    if (!builtSb) return;
+    downloadStatblockMarkdown(builtSb);
+    _sbCreatorExportStatus = "Downloaded " + sbCreatorSlug(builtSb.name) + ".statblock.md";
+    const stEl = getElementById("sbCrExportStatus");
+    if (stEl) { stEl.textContent = _sbCreatorExportStatus; stEl.hidden = false; }
+  });
+
+  makeExpBtn("sbCrCopyMdBtn", "Copy Markdown", () => {
+    if (!builtSb) return;
+    copyStatblockExport(exportStatblockToMarkdown(builtSb), "Markdown").then(ok => {
+      _sbCreatorExportStatus = ok ? "Copied Markdown to clipboard." : "Markdown ready in preview below.";
+      const stEl = getElementById("sbCrExportStatus");
+      if (stEl) { stEl.textContent = _sbCreatorExportStatus; stEl.hidden = false; }
+    });
+  });
+
+  const stMsg = appendText(expCard, "p", _sbCreatorExportStatus);
+  stMsg.id = "sbCrExportStatus";
+  stMsg.className = "muted sbCreatorEmptyHint";
+  stMsg.hidden = !_sbCreatorExportStatus;
+
+  if (builtSb) {
+    const det = appendText(expCard, "details", "");
+    det.className = "featureAccordion sbCreatorExportPreviewDetails";
+    appendText(det, "summary", "Preview exported JSON / Markdown");
+    const fmtRow = appendText(det, "div", "");
+    fmtRow.className = "pickerChips sbCreatorExportFmtToggle";
+    const pre = appendText(det, "pre", "");
+    pre.id = "sbCrExportPreview";
+    pre.className = "sbCreatorExportPre";
+
+    const updatePreview = () => {
+      pre.textContent = _sbCreatorExportFormat === "markdown"
+        ? exportStatblockToMarkdown(builtSb)
+        : exportStatblockToJson(builtSb);
+      for (const b of fmtRow.querySelectorAll("button")) {
+        b.setAttribute("aria-pressed", String(b.dataset.fmt === _sbCreatorExportFormat));
+      }
+    };
+    for (const [fmt, lbl] of [["json", "JSON"], ["markdown", "Markdown"]]) {
+      const fb = appendText(fmtRow, "button", lbl);
+      fb.type = "button";
+      fb.className = "pickerChip";
+      fb.dataset.fmt = fmt;
+      fb.id = "sbCrPreviewFmt_" + fmt;
+      fb.addEventListener("click", () => {
+        _sbCreatorExportFormat = fmt;
+        updatePreview();
+      });
+    }
+    updatePreview();
+  }
+}
+
+function _updateSbCreatorHeader() {
+  if (!_sbCreatorDraft) return;
+  const titleEl = getElementById("statblockCreatorTitle");
+  const subEl = getElementById("sbCreatorSub");
+  const d = _sbCreatorDraft;
+  if (titleEl) {
+    titleEl.textContent = d.mode === "import"
+      ? "Edit imported statblock"
+      : (d.mode === "customize"
+        ? "Customize statblock copy"
+        : (d.mode === "edit" ? "Edit statblock" : "New statblock"));
+  }
+  if (subEl) {
+    const bits = [
+      d.name.trim() || "Untitled",
+      `CR ${d.cr}`,
+      sbCreatorNormalizeSource(d.source)
+    ];
+    subEl.textContent = bits.join(" · ");
+  }
+}
+
+function _updateSbCreatorErrorBanner() {
+  const errEl = getElementById("sbCreatorError");
+  if (!errEl) return;
+  if (_sbCreatorError) {
+    errEl.textContent = _sbCreatorError;
+    errEl.hidden = false;
+  } else {
+    errEl.hidden = true;
+    errEl.textContent = "";
+  }
+}
+
+function _updateSbCreatorWarningsBanner() {
+  const warnEl = getElementById("sbCreatorParserWarnings");
+  if (!warnEl) return;
+  if (!_sbCreatorParserWarnings.length || _sbCreatorParserWarningsDismissed) {
+    warnEl.hidden = true;
+    warnEl.replaceChildren();
+    return;
+  }
+  warnEl.hidden = false;
+  warnEl.replaceChildren();
+  const head = appendText(warnEl, "div", "");
+  head.className = "sbCreatorWarnHead";
+  const title = appendText(head, "strong", `Parser warnings (${_sbCreatorParserWarnings.length})`);
+  title.className = "sbCreatorWarnTitle";
+  const dismissBtn = appendText(head, "button", "Dismiss");
+  dismissBtn.type = "button";
+  dismissBtn.id = "sbCreatorDismissWarnings";
+  dismissBtn.className = "sbCreatorWarnDismiss";
+  dismissBtn.addEventListener("click", () => {
+    _sbCreatorParserWarningsDismissed = true;
+    _updateSbCreatorWarningsBanner();
+    getElementById("statblockCreatorTitle")?.focus({ preventScroll: true });
+  });
+  const list = appendText(warnEl, "ul", "");
+  list.className = "sbCreatorWarnList";
+  for (const w of _sbCreatorParserWarnings) {
+    appendText(list, "li", w);
+  }
+}
+
+function _renderStatblockCreator() {
+  const d = _sbCreatorDraft;
+  if (!d) return;
+  _updateSbCreatorHeader();
+  _updateSbCreatorWarningsBanner();
+  _updateSbCreatorErrorBanner();
+
+  // Tabs
+  const tabsEl = getElementById("sbCreatorTabs");
+  if (tabsEl) {
+    tabsEl.replaceChildren();
+    SB_CREATOR_TABS.forEach((tab, idx) => {
+      const btn = appendText(tabsEl, "button", `${idx + 1}. ${tab.label}`);
+      btn.type = "button";
+      btn.role = "tab";
+      btn.className = "sbCreatorTab";
+      btn.dataset.tab = tab.id;
+      btn.setAttribute("aria-selected", String(d.tab === tab.id));
+      btn.addEventListener("click", () => {
+        d.tab = tab.id;
+        _renderStatblockCreator();
+        getElementById("sbCreatorBody")?.scrollTo({ top: 0 });
+      });
+    });
+  }
+
+  // Body
+  const body = getElementById("sbCreatorBody");
+  if (body) {
+    body.replaceChildren();
+    if (d.tab === "identity") _renderSbTabIdentity(body, d);
+    else if (d.tab === "combat") _renderSbTabCombat(body, d);
+    else if (d.tab === "savesSkills") _renderSbTabSavesSkills(body, d);
+    else if (d.tab === "defenses") _renderSbTabDefenses(body, d);
+    else if (d.tab === "actions") _renderSbTabActions(body, d);
+    else if (d.tab === "legendaryLair") _renderSbTabLegendaryLair(body, d);
+    else if (d.tab === "casting") _renderSbTabCasting(body, d);
+    else _renderSbTabTraits(body, d);
+  }
+
+  // Footer controls
+  const idx = SB_CREATOR_TABS.findIndex(t => t.id === d.tab);
+  const prevBtn = getElementById("sbCreatorPrevBtn");
+  const nextBtn = getElementById("sbCreatorNextBtn");
+  if (prevBtn) prevBtn.hidden = idx <= 0;
+  if (nextBtn) nextBtn.hidden = idx >= SB_CREATOR_TABS.length - 1;
+
+  const newSlotWrap = getElementById("sbCreatorNewSlotWrap");
+  const newSlotChk = getElementById("sbCreatorNewSlot");
+  const newSlotLbl = getElementById("sbCreatorNewSlotLabel");
+  const hasCurrent = Boolean(typeof app !== "undefined" && app.character);
+  if (newSlotWrap && newSlotChk && newSlotLbl) {
+    if (_sbCreatorOnSave) {
+      newSlotWrap.hidden = true;
+    } else if (d.mode === "edit") {
+      newSlotWrap.hidden = false;
+      newSlotLbl.textContent = "Save as a new local slot (keep original)";
+    } else if (hasCurrent) {
+      newSlotWrap.hidden = false;
+      newSlotLbl.textContent = "Save as new slot (keep " + (app.character.profile?.name || "current sheet") + ")";
+    } else {
+      newSlotWrap.hidden = true;
+    }
+  }
+  const saveSbBtn = getElementById("saveStatblockCreator");
+  if (saveSbBtn) saveSbBtn.textContent = _sbCreatorActionLabel || "Save statblock";
+}
+
+let _sbCreatorOnSave = null;
+let _sbCreatorOnCancel = null;
+let _sbCreatorActionLabel = "";
+
+function openStatblockCreatorModal(trigger = null, opts = {}) {
+  _sbCreatorExpandedPickers.clear();
+  const dlg = _ensureStatblockCreatorModal();
+  dlg._trigger = trigger || document.activeElement || null;
+  _sbCreatorOnSave = typeof opts?.onSave === "function" ? opts.onSave : null;
+  _sbCreatorOnCancel = typeof opts?.onCancel === "function" ? opts.onCancel : null;
+  _sbCreatorActionLabel = typeof opts?.actionLabel === "string" ? opts.actionLabel : "";
+  _sbCreatorError = "";
+  _sbCreatorSkillFilter = "";
+  _sbCreatorExportStatus = "";
+  _sbCreatorParserWarnings = normalizeStatblockParserWarnings(opts?.parserWarnings);
+  _sbCreatorParserWarningsDismissed = false;
+  _sbCreatorScaleOpen = false;
+  _sbCreatorScaleTarget = "";
+  const existing = opts && opts.statblock ? opts.statblock : null;
+  _sbCreatorDraft = createStatblockCreatorDraft(existing, { mode: opts?.mode, baseStatblockId: opts?.baseStatblockId });
+  if (opts && opts.tab && SB_CREATOR_TABS.some(t => t.id === opts.tab)) {
+    _sbCreatorDraft.tab = opts.tab;
+  }
+
+  const newSlotChk = getElementById("sbCreatorNewSlot");
+  if (newSlotChk) {
+    newSlotChk.checked = typeof opts?.asNewSlot === "boolean"
+      ? opts.asNewSlot
+      : _sbCreatorDraft.mode !== "edit";
+  }
+
+  _renderStatblockCreator();
+  if (!dlg.open) dlg.showModal();
+  getElementById("statblockCreatorTitle")?.focus();
+}

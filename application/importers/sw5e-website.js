@@ -38,6 +38,359 @@ function detectArchetype(className, baseClass, rawFeatures) {
   return bestScore >= 3 ? bestName : "";
 }
 
+
+function extractWebsiteImportTweaks(raw, allEquipment = []) {
+  const out = [];
+  if (!raw || typeof raw !== "object") return out;
+  const fmtSigned = n => (n >= 0 ? ("+" + n) : ("−" + Math.abs(n)));
+  const push = rec => {
+    out.push({
+      status: "pending",
+      matchKind: "manual",
+      matchSummary: "",
+      matchedSources: [],
+      statKey: "",
+      itemId: "",
+      elementKey: "",
+      ...rec
+    });
+  };
+
+  // 1. Ability score, saving throw, and skill numeric tweaks (individual records, never grouped)
+  for (const ability of abilities) {
+    const abNode = raw.tweaks?.abilityScores?.[ability];
+    if (!abNode || typeof abNode !== "object") continue;
+    const scoreNode = abNode.score || abNode;
+    const scBonus = finiteOr(scoreNode?.bonus, 0);
+    const scOverride = finiteOrNull(scoreNode?.override);
+    if (scBonus !== 0) {
+      push({
+        id: "tweak:ability:" + ability + ":bonus",
+        category: "ability",
+        target: ability,
+        field: "bonus",
+        mode: "bonus",
+        value: scBonus,
+        statKey: "ability:" + ability,
+        label: ability + " " + fmtSigned(scBonus)
+      });
+    }
+    if (scOverride !== null) {
+      push({
+        id: "tweak:ability:" + ability + ":override",
+        category: "ability",
+        target: ability,
+        field: "override",
+        mode: "override",
+        value: scOverride,
+        statKey: "ability:" + ability,
+        label: ability + " override " + scOverride
+      });
+    }
+    const svNode = abNode.savingThrow;
+    if (svNode && typeof svNode === "object") {
+      const svBonus = finiteOr(svNode.bonus, 0);
+      const svOverride = finiteOrNull(svNode.override);
+      if (svBonus !== 0) {
+        push({
+          id: "tweak:save:" + ability + ":bonus",
+          category: "save",
+          target: ability,
+          field: "bonus",
+          mode: "bonus",
+          value: svBonus,
+          statKey: "save:" + ability,
+          label: ability + " Save " + fmtSigned(svBonus)
+        });
+      }
+      if (svOverride !== null) {
+        push({
+          id: "tweak:save:" + ability + ":override",
+          category: "save",
+          target: ability,
+          field: "override",
+          mode: "override",
+          value: svOverride,
+          statKey: "save:" + ability,
+          label: ability + " Save override " + fmtSigned(svOverride)
+        });
+      }
+    }
+  }
+
+  for (const [skillName, ability] of Object.entries(skills)) {
+    const skNode = raw.tweaks?.abilityScores?.[ability]?.skills?.[skillName];
+    if (!skNode || typeof skNode !== "object") continue;
+    const skBonus = finiteOr(skNode.bonus, 0);
+    const skOverride = finiteOrNull(skNode.override);
+    if (skBonus !== 0) {
+      push({
+        id: "tweak:skill:" + skillName + ":bonus",
+        category: "skill",
+        target: skillName,
+        field: "bonus",
+        mode: "bonus",
+        value: skBonus,
+        statKey: "skill:" + skillName,
+        label: skillName + " " + fmtSigned(skBonus)
+      });
+    }
+    if (skOverride !== null) {
+      push({
+        id: "tweak:skill:" + skillName + ":override",
+        category: "skill",
+        target: skillName,
+        field: "override",
+        mode: "override",
+        value: skOverride,
+        statKey: "skill:" + skillName,
+        label: skillName + " override " + fmtSigned(skOverride)
+      });
+    }
+  }
+
+  // 2. Hit Points maximum tweaks
+  const hpBonus = finiteOr(raw.tweaks?.hitPoints?.maximum?.bonus, 0);
+  const hpOverride = finiteOrNull(raw.tweaks?.hitPoints?.maximum?.override);
+  if (hpBonus !== 0) {
+    push({
+      id: "tweak:hpMax:bonus",
+      category: "hpMax",
+      target: "Max HP",
+      field: "bonus",
+      mode: "bonus",
+      value: hpBonus,
+      statKey: "hpMax",
+      label: "Max HP " + fmtSigned(hpBonus)
+    });
+  }
+  if (hpOverride !== null) {
+    push({
+      id: "tweak:hpMax:override",
+      category: "hpMax",
+      target: "Max HP",
+      field: "override",
+      mode: "override",
+      value: hpOverride,
+      statKey: "hpMax",
+      label: "Max HP override " + hpOverride
+    });
+  }
+
+  // 3. Armor Class tweaks
+  const acBonus = finiteOr(raw.tweaks?.armorClass?.bonus, 0);
+  const acOverride = finiteOrNull(raw.tweaks?.armorClass?.override);
+  if (acBonus !== 0) {
+    push({
+      id: "tweak:ac:bonus",
+      category: "ac",
+      target: "Armor Class",
+      field: "bonus",
+      mode: "bonus",
+      value: acBonus,
+      statKey: "ac",
+      label: "Armor Class " + fmtSigned(acBonus)
+    });
+  }
+  if (acOverride !== null) {
+    push({
+      id: "tweak:ac:override",
+      category: "ac",
+      target: "Armor Class",
+      field: "override",
+      mode: "override",
+      value: acOverride,
+      statKey: "ac",
+      label: "Armor Class override " + acOverride
+    });
+  }
+
+  // 4. Initiative tweaks
+  const initBonus = finiteOr(raw.tweaks?.initiative?.bonus, 0);
+  const initOverride = finiteOrNull(raw.tweaks?.initiative?.override);
+  if (initBonus !== 0) {
+    push({
+      id: "tweak:initiative:bonus",
+      category: "initiative",
+      target: "Initiative",
+      field: "bonus",
+      mode: "bonus",
+      value: initBonus,
+      statKey: "initiative",
+      label: "Initiative " + fmtSigned(initBonus)
+    });
+  }
+  if (initOverride !== null) {
+    push({
+      id: "tweak:initiative:override",
+      category: "initiative",
+      target: "Initiative",
+      field: "override",
+      mode: "override",
+      value: initOverride,
+      statKey: "initiative",
+      label: "Initiative override " + fmtSigned(initOverride)
+    });
+  }
+
+  // 5. Unarmed strike tweaks (individual records per field)
+  const uRaw = raw.tweaks?.unarmed;
+  if (uRaw && typeof uRaw === "object") {
+    const uDie = nonnegative(uRaw.damageDice?.dieSize);
+    const uHitB = finiteOr(uRaw.toHit?.bonus, 0);
+    const uHitOv = finiteOrNull(uRaw.toHit?.override);
+    const uDmgB = finiteOr(uRaw.damage?.bonus, 0);
+    const uDmgOv = typeof uRaw.damage?.override === "string" && uRaw.damage.override.trim() ? uRaw.damage.override.trim() : null;
+    if (uDie > 0) {
+      push({
+        id: "tweak:unarmed:dieSize",
+        category: "unarmed",
+        target: "Unarmed strike",
+        field: "dieSize",
+        mode: "override",
+        value: "1d" + uDie,
+        rawValue: uDie,
+        elementKey: "weapon:unarmed",
+        label: "Unarmed strike die 1d" + uDie
+      });
+    }
+    if (uHitB !== 0) {
+      push({
+        id: "tweak:unarmed:toHitBonus",
+        category: "unarmed",
+        target: "Unarmed strike",
+        field: "toHitBonus",
+        mode: "bonus",
+        value: uHitB,
+        elementKey: "weapon:unarmed",
+        label: "Unarmed strike to-hit " + fmtSigned(uHitB)
+      });
+    }
+    if (uHitOv !== null) {
+      push({
+        id: "tweak:unarmed:toHitOverride",
+        category: "unarmed",
+        target: "Unarmed strike",
+        field: "toHitOverride",
+        mode: "override",
+        value: uHitOv,
+        elementKey: "weapon:unarmed",
+        label: "Unarmed strike to-hit override " + fmtSigned(uHitOv)
+      });
+    }
+    if (uDmgB !== 0) {
+      push({
+        id: "tweak:unarmed:damageBonus",
+        category: "unarmed",
+        target: "Unarmed strike",
+        field: "damageBonus",
+        mode: "bonus",
+        value: uDmgB,
+        elementKey: "weapon:unarmed",
+        label: "Unarmed strike damage " + fmtSigned(uDmgB)
+      });
+    }
+    if (uDmgOv !== null) {
+      push({
+        id: "tweak:unarmed:damageOverride",
+        category: "unarmed",
+        target: "Unarmed strike",
+        field: "damageOverride",
+        mode: "override",
+        value: uDmgOv,
+        elementKey: "weapon:unarmed",
+        label: "Unarmed strike damage override " + uDmgOv
+      });
+    }
+  }
+
+  // 6. Equipment & custom equipment item tweaks (individual records per item × field)
+  for (const eq of (Array.isArray(allEquipment) ? allEquipment : [])) {
+    if (!eq || !eq.id) continue;
+    const storeKind = typeof itemOverrideKindFor === "function" ? itemOverrideKindFor(eq) : "equipment";
+    const elKey = storeKind + ":" + eq.id;
+    if (eq.attackBonus) {
+      push({
+        id: "tweak:item:" + eq.id + ":attackBonus",
+        category: "item",
+        target: eq.name,
+        itemId: eq.id,
+        elementKey: elKey,
+        field: "attackBonus",
+        mode: "bonus",
+        value: eq.attackBonus,
+        label: eq.name + " to-hit " + fmtSigned(eq.attackBonus)
+      });
+    }
+    if (eq.toHitOverride !== null && eq.toHitOverride !== undefined) {
+      push({
+        id: "tweak:item:" + eq.id + ":toHitOverride",
+        category: "item",
+        target: eq.name,
+        itemId: eq.id,
+        elementKey: elKey,
+        field: "toHitOverride",
+        mode: "override",
+        value: eq.toHitOverride,
+        label: eq.name + " to-hit override " + fmtSigned(eq.toHitOverride)
+      });
+    }
+    if (eq.damageBonus) {
+      push({
+        id: "tweak:item:" + eq.id + ":damageBonus",
+        category: "item",
+        target: eq.name,
+        itemId: eq.id,
+        elementKey: elKey,
+        field: "damageBonus",
+        mode: "bonus",
+        value: eq.damageBonus,
+        label: eq.name + " damage " + fmtSigned(eq.damageBonus)
+      });
+    }
+    if (typeof eq.damageOverride === "string" && eq.damageOverride.trim()) {
+      push({
+        id: "tweak:item:" + eq.id + ":damageOverride",
+        category: "item",
+        target: eq.name,
+        itemId: eq.id,
+        elementKey: elKey,
+        field: "damageOverride",
+        mode: "override",
+        value: eq.damageOverride.trim(),
+        label: eq.name + " damage override " + eq.damageOverride.trim()
+      });
+    }
+    if (eq.acBonus) {
+      push({
+        id: "tweak:item:" + eq.id + ":acBonus",
+        category: "item",
+        target: eq.name,
+        itemId: eq.id,
+        elementKey: elKey,
+        field: "acBonus",
+        mode: "bonus",
+        value: eq.acBonus,
+        label: eq.name + " AC " + fmtSigned(eq.acBonus)
+      });
+    }
+    if (eq.saveBonus) {
+      push({
+        id: "tweak:item:" + eq.id + ":saveBonus",
+        category: "item",
+        target: eq.name,
+        itemId: eq.id,
+        elementKey: elKey,
+        field: "saveBonus",
+        mode: "bonus",
+        value: eq.saveBonus,
+        label: eq.name + " saves " + fmtSigned(eq.saveBonus)
+      });
+    }
+  }
+  return out;
+}
+
 function readWebsiteExport(raw, filename) {
   if (!raw || raw.builderVersion !== supportedBuilder || typeof raw.name !== "string" || !raw.name.trim()) {
     throw new Error("Choose a character JSON export from SW5e website builder " + supportedBuilder + ".");
@@ -146,8 +499,7 @@ function readWebsiteExport(raw, filename) {
     const chosenSpeciesDelta = finiteOr(selectedIncreases[ability], 0);
     const tweakNode = raw.tweaks?.abilityScores?.[ability];
     const scoreTweak = tweakNode?.score || tweakNode;
-    const tweakBonus = finiteOr(scoreTweak?.bonus, 0);
-    baseScores[ability] = base + fixedSpeciesDelta + chosenSpeciesDelta + (asiBonuses[ability] || 0) + tweakBonus;
+    baseScores[ability] = base + fixedSpeciesDelta + chosenSpeciesDelta + (asiBonuses[ability] || 0);
     scoreOverrides[ability] = finiteOrNull(scoreTweak?.override);
   }
 
@@ -187,7 +539,9 @@ function readWebsiteExport(raw, filename) {
     damageBonus: finiteOr(entry.tweaks?.damage?.bonus),
     damageOverride: entry.tweaks?.damage?.override ?? null,
     attackBonus: finiteOr(entry.tweaks?.toHit?.bonus ?? entry.tweaks?.attack?.bonus),
-    toHitOverride: finiteOrNull(entry.tweaks?.toHit?.override ?? entry.tweaks?.attack?.override)
+    toHitOverride: finiteOrNull(entry.tweaks?.toHit?.override ?? entry.tweaks?.attack?.override),
+    acBonus: finiteOr(entry.tweaks?.armorClass?.bonus ?? entry.tweaks?.ac?.bonus),
+    saveBonus: finiteOr(entry.tweaks?.savingThrow?.bonus ?? entry.tweaks?.save?.bonus)
   }));
 
   const customEquipment = (raw.customEquipment || []).filter(entry => typeof entry?.name === "string" && entry.name.trim()).map((entry, index) => ({
@@ -199,6 +553,8 @@ function readWebsiteExport(raw, filename) {
     damageOverride: entry.tweaks?.damage?.override ?? null,
     attackBonus: finiteOr(entry.tweaks?.toHit?.bonus ?? entry.tweaks?.attack?.bonus),
     toHitOverride: finiteOrNull(entry.tweaks?.toHit?.override ?? entry.tweaks?.attack?.override),
+    acBonus: finiteOr(entry.tweaks?.armorClass?.bonus ?? entry.tweaks?.ac?.bonus),
+    saveBonus: finiteOr(entry.tweaks?.savingThrow?.bonus ?? entry.tweaks?.save?.bonus),
     customRule: {
       name: entry.name.trim(),
       category: entry.equipmentCategory || "Gear",
@@ -232,12 +588,17 @@ function readWebsiteExport(raw, filename) {
     if (bonus !== 0 || override !== null || proficiency) saveTweaks[ability] = { proficiency, bonus, override };
   }
 
-  const characteristics = {};
-  if (raw.characteristics && typeof raw.characteristics === "object") {
-    for (const [k, v] of Object.entries(raw.characteristics)) {
-      if (typeof v === "string" && v.trim()) characteristics[k] = v.trim();
-    }
-  }
+  const characteristics = typeof normalizeCharacteristics === "function"
+    ? normalizeCharacteristics(raw.characteristics)
+    : (() => {
+        const out = {};
+        if (raw.characteristics && typeof raw.characteristics === "object") {
+          for (const [k, v] of Object.entries(raw.characteristics)) {
+            if (typeof v === "string" && v.trim()) out[k] = v.trim();
+          }
+        }
+        return out;
+      })();
 
   const bgRec = backgroundRecord(raw.background?.name);
   const backgroundFeature = bgRec?.featureName
@@ -375,37 +736,27 @@ function readWebsiteExport(raw, filename) {
   const temp = nonnegative(current.temporaryHitPoints);
   const suggestedTempSource = temp > 0 && selectedFeats.some(f => normalizeName(f.name) === "fanatic") ? "Fanatic" : "";
 
+  const hitDiceTotals = {};
+  for (const pc of parsedClasses) {
+    const key = "d" + pc.hitDie;
+    hitDiceTotals[key] = (hitDiceTotals[key] || 0) + pc.levels;
+  }
+  const hitDiceByDie = {};
+  let hitDiceTotal = 0;
+  for (const [dieKey, maxDice] of Object.entries(hitDiceTotals)) {
+    const rem = clamp(maxDice - nonnegative(current.hitDiceUsed?.[dieKey]), 0, maxDice);
+    hitDiceByDie[dieKey] = rem;
+    hitDiceTotal += rem;
+  }
+
   const hlc = current.highLevelCasting || {};
-  const session = {
-    hp: 0,
+  const session = applySharedSessionDefaults({
     temp,
     tempSource: suggestedTempSource,
     inspiration: Boolean(current.hasInspiration),
     credits: nonnegative(raw.credits),
-    hitDiceByDie: (() => {
-      const totals = {};
-      for (const pc of parsedClasses) {
-        const key = "d" + pc.hitDie;
-        totals[key] = (totals[key] || 0) + pc.levels;
-      }
-      const rem = {};
-      for (const [dieKey, maxDice] of Object.entries(totals)) {
-        rem[dieKey] = clamp(maxDice - nonnegative(current.hitDiceUsed?.[dieKey]), 0, maxDice);
-      }
-      return rem;
-    })(),
-    hitDice: (() => {
-      const totals = {};
-      for (const pc of parsedClasses) {
-        const key = "d" + pc.hitDie;
-        totals[key] = (totals[key] || 0) + pc.levels;
-      }
-      let sum = 0;
-      for (const [dieKey, maxDice] of Object.entries(totals)) {
-        sum += clamp(maxDice - nonnegative(current.hitDiceUsed?.[dieKey]), 0, maxDice);
-      }
-      return sum;
-    })(),
+    hitDiceByDie,
+    hitDice: hitDiceTotal,
     equipped: allEquipment,
     feats: [...selectedFeats],
     powers: [...new Set([...forcePowers, ...customForcePowers, ...techPowers, ...customTechPowers])],
@@ -453,6 +804,21 @@ function readWebsiteExport(raw, filename) {
       }
       return "";
     })(),
+    channelForceChoice: (() => {
+      const rawCf = String(raw.channelForceChoice || "").trim();
+      if (/^cause\s+harm$/i.test(rawCf)) return "Cause Harm";
+      if (/^lend\s+aid$/i.test(rawCf)) return "Lend Aid";
+      const cfPool = [
+        ...rawFeatures,
+        ...parsedClasses.flatMap(pc => Array.isArray(pc.raw.features) ? pc.raw.features : [])
+      ];
+      for (const f of cfPool) {
+        const nm = typeof f === "string" ? f : String(f?.name || "");
+        const m = nm.match(/(?:channel\s+the\s+force\s*[:·\-–]\s*)?(cause\s+harm|lend\s+aid)$/i);
+        if (m) return /^cause/i.test(m[1]) ? "Cause Harm" : "Lend Aid";
+      }
+      return "";
+    })(),
     classImprovementEnabled: parsedClasses.some(pc => pc.levels >= 3) && (selectedFeats.some(f => normalizeName(f.name) === "class improvement") || Boolean(raw.classImprovementEnabled)),
     multiclassImprovements: (() => {
       const validMc = new Map((typeof SW5E_MULTICLASS_IMPROVEMENTS !== "undefined" ? SW5E_MULTICLASS_IMPROVEMENTS : []).map(x => [normalizeName(x.className), x.className]));
@@ -482,32 +848,25 @@ function readWebsiteExport(raw, filename) {
       const value = nonnegative(condition?.value ?? condition?.level ?? Number(match?.[2] || match?.[3])) || 1;
       return [conditionEntry(name, value, Boolean(condition?.context), {id: "import-" + index, note: "", persistent: true})];
     }),
-    consumableEffects: [],
-    concentration: "",
     death: {
       successes: clamp(nonnegative(current.deathSaves?.successes), 0, 3),
       failures: clamp(nonnegative(current.deathSaves?.failures), 0, 3)
     },
-    reckless: false,
-    rage: null,
     forceUsed: nonnegative(current.forcePointsUsed),
     techUsed: nonnegative(current.techPointsUsed),
     superiorityUsed: nonnegative(current.superiorityDiceUsed),
-    highLevelCasting: {
-      level6: Boolean(hlc.level6),
-      level7: Boolean(hlc.level7),
-      level8: Boolean(hlc.level8),
-      level9: Boolean(hlc.level9)
-    }
-  };
+    highLevelCasting: defaultHighLevelCasting(hlc)
+  });
   const exhaustionEntries = session.effects.filter(effect => effect.name === "Exhaustion");
   session.exhaustion = Math.max(session.exhaustion, ...exhaustionEntries.map(effect => Math.min(6, effect.value)));
   session.effects = session.effects.filter(effect => effect.name !== "Exhaustion");
-  if (typeof reconcileCharacterChoices === "function") reconcileCharacterChoices(profile, session);
+  session.importTweaks = extractWebsiteImportTweaks(raw, allEquipment);
+  if (typeof reconcileCharacterChoices === "function") reconcileCharacterChoices(profile, session, { markReconciled: true });
+  if (typeof analyzeImportTweaks === "function") analyzeImportTweaks(profile, session);
   const maxHP = hitPointMaximum(profile, session);
   session.hp = clamp(maxHP - nonnegative(current.hitPointsLost), 0, maxHP);
   profile.hpMax = maxHP;
-  return {character: {profile, session}, suggestedApproach, suggestedApproaches, suggestions, suggestedTempSource};
+  return {character: {profile, session}, suggestedApproach, suggestedApproaches, suggestions, suggestedTempSource, importTweaks: session.importTweaks};
 }
 
 function confirmWebsiteImport(draft, choices = {}) {
@@ -544,6 +903,22 @@ function confirmWebsiteImport(draft, choices = {}) {
   }
   if (profile.rageMax) session.spent.rage = clamp(session.spent.rage || 0, 0, profile.rageMax);
   if (profile.leapMax) session.spent.leap = clamp(session.spent.leap || 0, 0, profile.leapMax);
-  if (typeof reconcileCharacterChoices === "function") reconcileCharacterChoices(profile, session);
+  if (typeof reconcileCharacterChoices === "function") reconcileCharacterChoices(profile, session, { reconcileArchetypeChoices: true, markReconciled: true });
+  if (typeof analyzeImportTweaks === "function") analyzeImportTweaks(profile, session);
+  if (typeof setImportTweakStatus === "function" && choices && typeof choices === "object") {
+    if (choices.tweakDecisions && typeof choices.tweakDecisions === "object") {
+      for (const [twId, decision] of Object.entries(choices.tweakDecisions)) {
+        setImportTweakStatus(profile, session, twId, decision);
+      }
+    }
+    for (const [key, val] of Object.entries(choices)) {
+      if (key.startsWith("tweakDecision:") && typeof val === "string") {
+        setImportTweakStatus(profile, session, key.slice("tweakDecision:".length), val);
+      }
+    }
+  }
+  const confirmedMaxHP = hitPointMaximum(profile, session);
+  profile.hpMax = confirmedMaxHP;
+  session.hp = clamp(session.hp, 0, confirmedMaxHP);
   return character;
 }

@@ -1,12 +1,12 @@
 let importDraft;
 let importRequest = 0;
 
-function importCheckbox(parent, key, text) {
+function importCheckbox(parent, key, text, checked = true) {
   const label = appendText(parent, "label", "");
   const input = appendText(label, "input", "");
   input.type = "checkbox";
   input.name = key;
-  input.checked = true;
+  input.checked = Boolean(checked);
   appendText(label, "span", text);
   return input;
 }
@@ -16,15 +16,36 @@ function renderImport(draft) {
   const {profile, session} = draft.character;
   const root = getElementById("importReview");
   root.replaceChildren();
-  getElementById("importTitle").textContent = app.character ? "Replace character?" : "Review character import";
+  const hasCurrent = Boolean(app.character);
+  getElementById("importTitle").textContent = hasCurrent ? "Import character" : "Review character import";
   const current = app.character?.profile;
+  let newSlotCheck = null;
   if (current) {
-    appendText(root, "p", "Loaded: " + current.name + " · Level " + current.level);
-    if (profile.level < current.level && (current.id === profile.id || current.name === profile.name)) {
-      appendText(root, "p", "This export is from an earlier level. Replacing it loads the export’s HP, resources, equipment, and choices.").className = "importWarning";
-    } else {
-      appendText(root, "p", "Replacing the current sheet loads the state from this export.");
-    }
+    const curSub = typeof formatCharacterSlotSubtitle === "function"
+      ? formatCharacterSlotSubtitle(app.character)
+      : (current.level ? "Level " + current.level : "");
+    appendText(root, "p", "Currently open: " + (current.name || "Unnamed character") + (curSub ? " · " + curSub : ""));
+    newSlotCheck = importCheckbox(root, "saveAsNewSlot", "Save as a new character slot (keep " + current.name + ")", true);
+    const modeNote = appendText(root, "p", "");
+    modeNote.className = "muted";
+    const syncImportMode = () => {
+      const asNew = Boolean(newSlotCheck?.checked);
+      if (asNew) {
+        modeNote.className = "muted";
+        modeNote.textContent = "Adds this character as a separate local slot so you can switch between them anytime.";
+        getElementById("confirmImport").textContent = "Import as new character";
+      } else if (profile.level < current.level && (current.id === profile.id || current.name === profile.name)) {
+        modeNote.className = "importWarning";
+        modeNote.textContent = "This export is from an earlier level. Replacing the active slot loads the export’s HP, resources, equipment, and choices.";
+        getElementById("confirmImport").textContent = "Replace active character";
+      } else {
+        modeNote.className = "muted";
+        modeNote.textContent = "Replaces the active character slot with this export.";
+        getElementById("confirmImport").textContent = "Replace active character";
+      }
+    };
+    newSlotCheck.addEventListener("change", syncImportMode);
+    syncImportMode();
   }
   const previewApproaches = {...(session.approaches || {}), ...(draft.suggestedApproaches || {})};
   const previewSessionForPowers = {...session, approach: draft.suggestedApproach || session.approach, approaches: previewApproaches};
@@ -95,10 +116,59 @@ function renderImport(draft) {
       if (key === "frenzy" && approach) approach.addEventListener("change", () => { carry.disabled = !approach.checked; });
     }
   }
+  const previewSession = {...session, approach: draft.suggestedApproach || session.approach, approaches: previewApproaches};
+  const rawTweaks = Array.isArray(draft.importTweaks) ? draft.importTweaks : (Array.isArray(session.importTweaks) ? session.importTweaks : []);
+  const analyzedTweaks = (rawTweaks.length && typeof analyzeImportTweaks === "function")
+    ? analyzeImportTweaks(profile, previewSession, rawTweaks)
+    : rawTweaks;
+  if (analyzedTweaks.length) {
+    const twGroup = appendText(root, "fieldset", "");
+    twGroup.className = "importTweakSection";
+    appendText(twGroup, "legend", "Imported website tweaks (" + analyzedTweaks.length + ")");
+    appendText(twGroup, "p", "Choose Keep or Remove for each modifier, or leave on Later to review in Setup.").className = "muted importTweakIntro";
+    for (const tw of analyzedTweaks) {
+      const isWarn = tw.matchKind === "already_calculated" || tw.matchKind === "possible_rule_match";
+      const card = appendText(twGroup, "div", "");
+      card.className = "importTweakCard" + (isWarn ? " is-warn" : "");
+      card.dataset.tweakId = tw.id;
+      card.dataset.matchKind = tw.matchKind || "manual";
+      const head = appendText(card, "div", "");
+      head.className = "importTweakHead";
+      appendText(head, "strong", tw.label || tw.target || tw.id);
+      const badgeTxt = tw.matchKind === "already_calculated"
+        ? "Already calculated"
+        : tw.matchKind === "possible_rule_match"
+          ? "Matches feature"
+          : "Custom modifier";
+      const badge = appendText(head, "span", badgeTxt);
+      badge.className = "importTweakBadge " + (isWarn ? "is-warn" : "is-custom");
+      appendText(card, "p", tw.matchSummary || ("Imported website modifier (" + (tw.label || tw.target || tw.id) + ").")).className = "muted importTweakSummary";
+      const choicesWrap = appendText(card, "div", "");
+      choicesWrap.className = "importTweakChoices";
+      choicesWrap.setAttribute("role", "radiogroup");
+      choicesWrap.setAttribute("aria-label", "Decision for " + (tw.label || tw.target || tw.id));
+      const initialVal = (tw.status === "kept" || tw.status === "removed") ? tw.status : "pending";
+      const opts = [
+        ["kept", "Keep"],
+        ["removed", "Remove"],
+        ["pending", "Later"]
+      ];
+      for (const [val, lbl] of opts) {
+        const optLbl = appendText(choicesWrap, "label", "");
+        optLbl.className = "importTweakOption" + (val === "removed" ? " is-remove" : val === "kept" ? " is-keep" : "");
+        const radio = document.createElement("input");
+        radio.type = "radio";
+        radio.name = "tweakDecision:" + tw.id;
+        radio.value = val;
+        radio.checked = initialVal === val;
+        optLbl.append(radio);
+        appendText(optLbl, "span", lbl);
+      }
+    }
+  }
   if (typeof auditCharacterCompleteness === "function") {
-    const previewSession = {...session, approach: draft.suggestedApproach || session.approach, approaches: previewApproaches};
     const auditItems = auditCharacterCompleteness(profile, previewSession, {suggestedApproach: draft.suggestedApproach})
-      .filter(it => it.severity !== "info");
+      .filter(it => it.severity !== "info" && it.kind !== "importTweak");
     if (auditItems.length) {
       const box = appendText(root, "div", "");
       box.className = "importAuditPreview";
@@ -114,7 +184,11 @@ function renderImport(draft) {
     }
   }
   for (const warning of profile.warnings || []) appendText(root, "p", warning).className = "importWarning";
-  getElementById("confirmImport").textContent = app.character ? "Replace character" : "Import character";
+  if (!hasCurrent) getElementById("confirmImport").textContent = "Import character";
+  importDialog._submitted = false;
+  importDialog._trigger = (document.activeElement && document.activeElement !== document.body)
+    ? document.activeElement
+    : (app.character ? getElementById("sheetMenuBtn") : getElementById("emptyImportBtn"));
   importDialog.showModal();
   getElementById("cancelImport").focus();
 }
@@ -134,7 +208,13 @@ async function onImportFile(event) {
     if (parsedJson?.format === "sw5e-character-viewer-backup" && parsedJson.character?.profile && parsedJson.character?.session) {
       const restored = normalizeLoadedCharacter(parsedJson.character);
       if (!restored) throw new Error("This backup file could not be restored.");
-      transact("Restored backup: " + (restored.profile.name || file.name), () => restored);
+      if (typeof createCharacterSlot === "function" && app.character) {
+        createCharacterSlot(restored, { activate: true, notice: "Imported backup into new slot: " + (restored.profile.name || file.name) });
+      } else if (typeof createCharacterSlot === "function") {
+        createCharacterSlot(restored, { activate: true, notice: "Restored backup: " + (restored.profile.name || file.name) });
+      } else {
+        transact("Restored backup: " + (restored.profile.name || file.name), () => restored);
+      }
       getElementById("characterName").focus();
       return;
     }
@@ -149,17 +229,36 @@ async function onImportFile(event) {
 
 function wireImportDialog() {
   const importDialog = getElementById("importDialog");
-  wireDialogDismissal(importDialog, getElementById("cancelImport"));
+  wireDialogDismissal(importDialog, getElementById("closeImport"));
+  importDialog.addEventListener("close", () => {
+    const submitted = Boolean(importDialog._submitted);
+    const trig = importDialog._trigger;
+    importDialog._submitted = false;
+    importDialog._trigger = null;
+    if (!submitted && typeof restoreDialogFocus === "function") {
+      restoreDialogFocus(trig, app.character ? getElementById("sheetMenuBtn") : getElementById("emptyImportBtn"));
+    }
+  });
+  getElementById("cancelImport")?.addEventListener("click", () => importDialog.close());
   getElementById("importButton").addEventListener("click", () => getElementById("characterFile").click());
   getElementById("characterFile").addEventListener("change", onImportFile);
   getElementById("importForm").addEventListener("submit", event => {
     event.preventDefault();
     const choices = Object.fromEntries(new FormData(event.target));
-    const replacing = Boolean(app.character);
+    const hasCurrent = Boolean(app.character);
+    const asNewSlot = !hasCurrent || Boolean(choices.saveAsNewSlot);
+    importDialog._submitted = true;
     importDialog.close();
     const imported = confirmWebsiteImport(importDraft, choices);
-    transact((replacing ? "Replaced character with " : "Imported ") + imported.profile.name,
-      () => imported);
+    if (asNewSlot && typeof createCharacterSlot === "function") {
+      createCharacterSlot(imported, {
+        activate: true,
+        notice: "Imported " + imported.profile.name
+      });
+    } else {
+      transact((hasCurrent ? "Replaced character with " : "Imported ") + imported.profile.name,
+        () => imported);
+    }
     const pendingAudit = typeof auditCharacterCompleteness === "function"
       ? auditCharacterCompleteness(app.character.profile, app.character.session).filter(it => it.severity !== "info")
       : [];

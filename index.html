@@ -23,28 +23,70 @@
       <div class="top wrap">
         <div><h1 id="characterName" tabindex="-1">SW5e Character Viewer</h1><div id="characterSubtitle" class="muted"></div></div>
         <div class="row wrap">
+          <button type="button" id="openGlobalSearchBtn" class="globalSearchBtn" aria-haspopup="dialog" aria-label="Search SW5e rules"><span class="searchIcon" aria-hidden="true"></span><span>Search</span></button>
           <button type="button" id="setupAuditBtn" class="setupAuditBtn" hidden aria-haspopup="dialog">Setup</button>
           <button type="button" id="undo" disabled>Undo</button>
           <div class="sheetMenuWrap">
             <button type="button" id="sheetMenuBtn" class="sheetMenuBtn" aria-haspopup="true" aria-expanded="false" aria-controls="sheetMenuPanel">Sheet <span aria-hidden="true">▾</span></button>
-            <div id="sheetMenuPanel" class="sheetMenuPanel" role="menu" hidden>
-              <button type="button" id="importButton" role="menuitem" aria-haspopup="dialog">Import character</button>
-              <button type="button" id="openQuickRefBtn" role="menuitem" aria-haspopup="dialog">SW5e quick reference<small class="menuSub">Cover, Size, Rests, TWF &amp; Concentration</small></button>
-              <button type="button" id="openAuditMenuBtn" role="menuitem" aria-haspopup="dialog" disabled>Review missing features<small class="menuSub">Check unresolved choices &amp; import gaps</small></button>
-              <button type="button" id="exportBackup" role="menuitem" disabled>Export backup<small class="menuSub">Save character &amp; session state as JSON</small></button>
-              <button type="button" id="theme" class="themeToggle" role="switch" aria-checked="true">Dark mode <span id="themeState" aria-hidden="true">On</span></button>
+            <div id="sheetMenuPanel" class="sheetMenuPanel" role="menu" aria-label="Sheet actions" hidden>
+              <section id="sheetMenuActiveGroup" class="sheetMenuGroup sheetMenuActiveGroup" role="group" aria-labelledby="sheetMenuActiveLabel" hidden>
+                <p id="sheetMenuActiveLabel" class="sheetMenuLabel">Active sheet</p>
+                <button type="button" id="levelUpBtn" role="menuitem" aria-haspopup="dialog" disabled hidden><span>Level up / Multiclass</span></button>
+                <button type="button" id="sheetCompanionsBtn" role="menuitem" aria-haspopup="dialog" disabled hidden><span>Companions</span><span class="tabCount" id="sheetCompanionsCount">0</span></button>
+                <button type="button" id="editStatblockBtn" role="menuitem" aria-haspopup="dialog" disabled hidden><span>Edit statblock</span></button>
+                <button type="button" id="exportBackup" role="menuitem" disabled hidden><span>Export character</span></button>
+              </section>
+              <hr id="sheetMenuActiveDivider" class="sheetMenuDivider" role="separator" hidden>
+              <section class="sheetMenuColumns" role="none">
+                <section class="sheetMenuGroup" role="group" aria-labelledby="sheetMenuCharactersLabel">
+                  <p id="sheetMenuCharactersLabel" class="sheetMenuLabel">Characters</p>
+                  <button type="button" id="openCharacterManagerBtn" role="menuitem" aria-haspopup="dialog"><span>Characters</span><span class="tabCount" id="characterSlotsCount">0</span></button>
+                  <button type="button" id="newCharacterBtn" role="menuitem" aria-haspopup="dialog"><span>New character</span></button>
+                  <button type="button" id="importButton" role="menuitem" aria-haspopup="dialog"><span>Import character</span></button>
+                </section>
+                <section class="sheetMenuGroup" role="group" aria-labelledby="sheetMenuStatblocksLabel">
+                  <p id="sheetMenuStatblocksLabel" class="sheetMenuLabel">Statblocks</p>
+                  <button type="button" id="browseStatblocksBtn" role="menuitem" aria-haspopup="dialog"><span>Browse statblocks</span></button>
+                  <button type="button" id="newStatblockBtn" role="menuitem" aria-haspopup="dialog"><span>New statblock</span></button>
+                  <button type="button" id="importStatblockBtn" role="menuitem" aria-haspopup="dialog"><span>Import statblock</span></button>
+                </section>
+              </section>
+              <hr class="sheetMenuDivider" role="separator">
+              <div class="sheetMenuFooter">
+                <button type="button" id="appearanceBtn" class="sheetMenuFooterBtn" role="menuitem" aria-haspopup="dialog"><span>Appearance</span></button>
+                <button type="button" id="theme" class="themeToggle sheetMenuFooterBtn" role="switch" aria-checked="true"><span>Dark mode</span><span id="themeState" aria-hidden="true">On</span></button>
+                <button type="button" id="aboutBtn" class="sheetMenuFooterBtn" role="menuitem" aria-haspopup="dialog"><span>About &amp; credits</span></button>
+                <button type="button" id="feedbackBtn" class="sheetMenuFooterBtn" role="menuitem" aria-haspopup="dialog"><span>Send Feedback</span></button>
+              </div>
             </div>
           </div>
           <input id="characterFile" type="file" accept=".json,application/json" hidden>
         </div>
       </div>
         <p id="loadError" class="danger" role="alert" hidden></p>
-      <section class="panel" id="emptySheet">
-        <h2>Open a character</h2>
-        <p style="margin:6px 0 12px" class="muted">Choose a JSON export from the SW5e character builder.</p>
-        <button type="button" id="emptyImportBtn">Import character JSON</button>
+      <section class="panel emptySheet" id="emptySheet">
+        <div class="emptyHero">
+          <span class="swUiIcon swEmptyLogo" id="emptySheetLogo" data-ui-icon="sw5eLogo" aria-hidden="true"></span>
+          <h2>SW5e Character Sheet</h2>
+          <p class="muted emptyLead">Create a new character, import an SW5e builder JSON or viewer backup, or open one of your locally saved characters.</p>
+          <div class="row wrap emptyActions">
+            <button type="button" id="emptyNewCharacterBtn" class="restPrimary" aria-haspopup="dialog">New character</button>
+            <button type="button" id="emptyImportBtn" aria-haspopup="dialog">Import character</button>
+            <button type="button" id="emptyBrowseStatblocksBtn" aria-haspopup="dialog">Browse statblocks</button>
+            <button type="button" id="emptyImportStatblockBtn" aria-haspopup="dialog">Import statblock</button>
+            <button type="button" id="emptyNewStatblockBtn" aria-haspopup="dialog">New statblock</button>
+          </div>
+        </div>
+        <div id="emptySavedWrap" class="emptySavedWrap" hidden>
+          <div class="emptySavedHead">
+            <h3>Saved characters</h3>
+            <span id="emptySavedCount" class="muted"></span>
+          </div>
+          <div id="emptySavedList" class="library"></div>
+        </div>
       </section>
       <div id="playSheet" hidden>
+      <section id="companionBar" class="panel companionBar" aria-label="Companions" hidden></section>
       <section id="dashboard" class="panel sectionAnchor">
         <div class="dashboardGrid">
           <div class="dashboardMain">
@@ -121,14 +163,31 @@
           <div class="actionColHead"><h2><button type="button" id="openResourcesInfo" class="headingTrigger" aria-label="Resource recharge and rest rules">Resources</button></h2></div>
           <div id="resourceRows"></div>
           <div class="restRow">
-            <button type="button" id="shortRest" aria-haspopup="dialog">Short rest</button>
-            <button type="button" id="longRest" aria-haspopup="dialog">Long rest</button>
+            <button type="button" id="shortRest" aria-haspopup="dialog"><span class="swUiIcon swUiIcon--btn" data-ui-icon="shortRest" aria-hidden="true"></span>Short rest</button>
+            <button type="button" id="longRest" aria-haspopup="dialog"><span class="swUiIcon swUiIcon--btn" data-ui-icon="longRest" aria-hidden="true"></span>Long rest</button>
           </div>
         </section>
       </div>
       <section id="info" class="panel sectionAnchor">
-        <details id="binderDetails"><summary>Manage character</summary>
-          <div class="binderLayout">
+        <div id="binderDetails" class="binderShell" data-open="false">
+          <header class="binderHeader">
+            <div class="binderHeaderLead">
+              <h2 id="binderTitle">Manage character</h2>
+              <p id="binderHeaderMeta" class="binderHeaderMeta muted"></p>
+            </div>
+            <div class="binderHeaderActions">
+              <button type="button" id="binderToggleBtn" class="binderToggleBtn" aria-expanded="false" aria-controls="binderBody">
+                <span class="binderToggleLabel">Expand</span>
+                <span class="binderToggleChevron" aria-hidden="true">▾</span>
+              </button>
+            </div>
+          </header>
+          <div id="binderBody" class="binderBody" hidden>
+            <div class="binderLayout">
+            <div id="binderMobilePicker" class="binderMobilePicker">
+              <label class="binderMobileLabel" for="binderMobileSelect">Section</label>
+              <select id="binderMobileSelect" class="binderMobileSelect" aria-label="Manage character section"></select>
+            </div>
             <nav id="binderNav" class="binderNav" role="tablist" aria-label="Character binder">
               <div class="binderGroup" id="binderCharGroup">
                 <div class="binderGroupLabel">Character</div>
@@ -158,8 +217,8 @@
                   <div id="classImprovementBox" class="library"></div>
                   <div id="classOptionsWrap" class="binderCard" hidden>
                     <div class="managerTools row wrap">
-                      <div id="classOptionsMeta" class="inventoryMeta muted"></div>
                       <input id="classOptionsSearch" class="librarySearch" type="search" placeholder="Filter customizations" aria-label="Filter customizations" autocomplete="off">
+                      <div id="classOptionsMeta" class="inventoryMeta muted"></div>
                     </div>
                     <div id="ownedClassOptionsList" class="library"></div>
                     <div id="availableClassOptionsList" class="library"></div>
@@ -255,8 +314,9 @@
                 </div>
               </div>
             </div>
+            </div>
           </div>
-        </details>
+        </div>
       </section>
       </div>
       <dialog id="restDialog" class="sheetDialog" aria-labelledby="restTitle">
@@ -267,7 +327,7 @@
         <div class="dialogBody restBody">
           <label class="row" id="restProvisionsField" hidden><input type="checkbox" id="restProvisions"> Had food and drink</label>
           <label class="row" id="restForceRecoveryField" hidden><input type="checkbox" id="restForceRecovery"><span id="restForceRecoveryLabel">Use Force Recovery</span></label>
-          <label class="row" id="restTimelessVesselField" hidden><input type="checkbox" id="restTimelessVessel"><span id="restTimelessVesselLabel">Use Timeless Vessel</span></label>
+          <div class="row wrap restOptionRow" id="restTimelessVesselField" hidden><label class="row"><input type="checkbox" id="restTimelessVessel"><span id="restTimelessVesselLabel">Use Timeless Vessel</span></label><select id="restTimelessVesselTarget" hidden aria-label="Timeless Vessel condition to reduce"><option value="exhaustion">Remove 1 Exhaustion</option><option value="slowed">Remove 1 Slowed</option></select></div>
     <label class="row" id="restVigorousVirilityField" hidden><input type="checkbox" id="restVigorousVirility"><span id="restVigorousVirilityLabel">Use Vigorous Virility (spend 1 Hit Die to remove 1 Exhaustion · 1/long rest)</span></label>
           <ul id="restSummary" class="restSummary" aria-label="Recovery preview"></ul>
           <p id="restNoRecovery" class="muted" hidden>HP and tracked resources are already full.</p>
@@ -371,8 +431,9 @@
                 <option value="">All roles</option>
                 <option value="Damage">Damage</option>
                 <option value="Control">Control</option>
-                <option value="Utility">Utility</option>
+                <option value="Defense">Defense</option>
                 <option value="Mobility">Mobility</option>
+                <option value="Utility">Utility</option>
                 <option value="Healing">Healing</option>
               </select>
               <select id="powerSort" aria-label="Sort powers">
@@ -486,7 +547,8 @@
         </header>
         <nav id="infoBreadcrumbs" class="infoBreadcrumbs" aria-label="Rule navigation history" hidden></nav>
         <div id="infoBody" class="dialogBody modalBody"></div>
-        <footer class="dialogFooter">
+        <footer class="dialogFooter dialogFooterSplit">
+          <button type="button" id="infoReportIssueBtn" class="dialogFooterGhost" aria-haspopup="dialog">Report issue</button>
           <button type="button" id="closeInfoDone" class="restPrimary">Done</button>
         </footer>
       </dialog>
@@ -534,12 +596,40 @@
           <footer class="row wrap dialogFooter restFooter"><button type="button" id="cancelImport">Cancel</button><button id="confirmImport" class="restPrimary">Import character</button></footer>
         </form>
       </dialog>
+      <dialog id="portraitModal" class="sheetDialog modalCompact" aria-labelledby="portraitModalTitle">
+        <header class="top dialogHeader">
+          <h2 id="portraitModalTitle" tabindex="-1">Character portrait</h2>
+          <button type="button" id="closePortraitModal" class="dialogClose" aria-label="Close character portrait dialog">×</button>
+        </header>
+        <div id="portraitModalBody" class="dialogBody portraitModalBody"></div>
+        <footer class="row wrap dialogFooter portraitModalFooter">
+          <button type="button" id="portraitResetBtn">Reset crop</button>
+          <button type="button" id="portraitCancelBtn">Cancel</button>
+          <button type="button" id="portraitSaveBtn" class="portraitPrimaryBtn">Save portrait</button>
+        </footer>
+      </dialog>
+      <dialog id="characterManagerModal" class="sheetDialog modalReading" aria-labelledby="characterManagerTitle">
+        <header class="top dialogHeader">
+          <h2 id="characterManagerTitle" tabindex="-1">Characters</h2>
+          <button type="button" id="closeCharacterManager" class="dialogClose" aria-label="Close characters dialog">×</button>
+        </header>
+        <div id="characterManagerBody" class="dialogBody"></div>
+        <footer class="row wrap dialogFooter">
+          <button type="button" id="cmNewCharacterBtn" aria-haspopup="dialog">New character</button>
+          <button type="button" id="cmImportCharacterBtn" aria-haspopup="dialog">Import character</button>
+          <button type="button" id="cmBrowseStatblocksBtn" aria-haspopup="dialog">Browse statblocks</button>
+          <button type="button" id="cmImportStatblockBtn" aria-haspopup="dialog">Import statblock</button>
+          <button type="button" id="cmNewStatblockBtn" aria-haspopup="dialog">New statblock</button>
+          <button type="button" id="closeCharacterManagerDone" class="restPrimary">Done</button>
+        </footer>
+      </dialog>
       <aside id="feedback" hidden="">
         <div id="notice" class="notice" role="status" aria-live="polite" aria-atomic="true"></div>
         <button id="feedbackUndo">Undo</button>
         <button id="dismissFeedback" aria-label="Dismiss message">Dismiss</button>
       </aside>
     </main>
+    <script src="assets/svg-bundle.js"></script>
     <script src="application/document.js"></script>
     <script src="catalogs/classes.js"></script>
     <script src="catalogs/class-options.js"></script>

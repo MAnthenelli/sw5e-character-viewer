@@ -1,8 +1,10 @@
 // Generated from sw5e_source/maneuvers.json, fightingStyle.json, fightingMastery.json, lightsaberForm.json (100% verbatim-verified)
+
 const SW5E_MANEUVERS = [
   {
     "name": "Administer Aid",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Medicine",
     "description": "As an action, you can expend a superiority die to tend to a creature you can touch. The creature regains a number of hit points equal to the number rolled + your maneuver ability modifier.",
     "mechanics": {
@@ -20,11 +22,15 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support"
+    ]
   },
   {
     "name": "Administer Aid (Greater)",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "Administer Aid (Improved) maneuver",
     "description": "You can use your Administer Aid maneuver as an action, bonus action, or reaction on your turn.",
     "mechanics": {
@@ -43,11 +49,15 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "quickBuildTags": [
+      "support"
+    ]
   },
   {
     "name": "Administer Aid (Improved)",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "Administer Aid maneuver",
     "description": "You can use your Administer Aid maneuver as an action or bonus action.",
     "mechanics": {
@@ -65,11 +75,15 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "quickBuildTags": [
+      "support"
+    ]
   },
   {
     "name": "Adrenaline Hit",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Medicine",
     "description": "You can use an action and expend one superiority die to inject a creature with regenerative medication that temporarily enhances their agility. When you do so, a creature you can touch regains hit points equal to the superiority die roll. Additionally, until the start of your next turn, when that creature would take damage, the amount is reduced by an amount equal to your maneuver ability modifier.",
     "mechanics": {
@@ -87,7 +101,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "startOfSourceNextTurn"
-    }
+    },
+    "quickBuildTags": [
+      "support",
+      "defense"
+    ]
   },
   {
     "name": "Agonizing Lethargy",
@@ -110,11 +128,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "startOfSourceNextTurn"
-    }
+    },
+    "source": "Expanded Content",
+    "quickBuildTags": [
+      "control"
+    ]
   },
   {
     "name": "Assess the Situation",
     "type": "General",
+    "source": "Expanded Content",
     "prerequisite": "",
     "description": "You can expend one superiority die to make a Wisdom (Perception) or Intelligence (Investigation) check as a bonus action, adding the superiority die to the check.",
     "mechanics": {
@@ -142,11 +165,15 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support"
+    ]
   },
   {
     "name": "Assist",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Medicine",
     "description": "When you make an Medicine check, you can expend a superiority die, rolling the die and adding it to the d20 roll. You can wait until after rolling the d20 before doing so, but you must decide before the GM says whether the roll succeeds or fails.",
     "mechanics": {
@@ -166,7 +193,10 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support"
+    ]
   },
   {
     "name": "Automatic Startup Sequence",
@@ -193,7 +223,12 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "tech",
+      "control"
+    ]
   },
   {
     "name": "Befogging Ichor",
@@ -224,6 +259,11 @@ const SW5E_MANEUVERS = [
         "kind": "prompt",
         "note": "Target must use its movement to move half its speed in a random d8 direction (if blocked, it doesn't move)."
       }
+    ],
+    "source": "Expanded Content",
+    "quickBuildTags": [
+      "control",
+      "damage"
     ]
   },
   {
@@ -249,11 +289,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "defense"
+    ]
   },
   {
     "name": "Call the Guards",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Persuasion",
     "description": "When a creature makes an attack roll against you, you can use your reaction and expend a superiority die and command a willing ally within 5 feet of that creature to use their reaction to intercede. The creature is then forced to make an attack on the ally instead. If the attack misses, the ally can immediately make a weapon attack against that creature as a part of that same reaction. Roll the superiority die, and add the result to the ally's attack roll.",
     "mechanics": {
@@ -272,11 +317,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support",
+      "defense"
+    ]
   },
   {
     "name": "Call to Arms",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Persuasion",
     "description": "If you are surprised at the start of combat and aren't incapacitated, you can expend one superiority die to act normally.",
     "mechanics": {
@@ -294,11 +344,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support",
+      "mobility"
+    ]
   },
   {
     "name": "Call to Arms (Improved)",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "Call to Arms maneuver",
     "description": "When you use your Call to Arms maneuver, you can roll the superiority die and extend the benefits of the maneuver to a number of allies up to the result of the roll, provided those allies can see or hear you.",
     "mechanics": {
@@ -316,7 +371,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support",
+      "mobility"
+    ]
   },
   {
     "name": "Calling Card",
@@ -339,7 +398,13 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "ranged",
+      "explosive",
+      "control"
+    ]
   },
   {
     "name": "Chains of Transfixing",
@@ -362,11 +427,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "startOfSourceNextTurn"
-    }
+    },
+    "source": "Expanded Content",
+    "quickBuildTags": [
+      "control"
+    ]
   },
   {
     "name": "Charge",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Persuasion",
     "description": "As a bonus action on your turn, you can expend one superiority die to spur your allies to move. Until the start of your next turn, creatures you choose within 10 feet of you who can see or hear you can move an additional distance equal to 5 times the superiority die rolled on their turn and ignore unenhanced difficult terrain.",
     "mechanics": {
@@ -384,7 +454,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "startOfSourceNextTurn"
-    }
+    },
+    "quickBuildTags": [
+      "support",
+      "mobility"
+    ]
   },
   {
     "name": "Charging Attack",
@@ -407,7 +481,13 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "mobility",
+      "damage"
+    ]
   },
   {
     "name": "Charming Presence",
@@ -438,7 +518,12 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "endOfSourceNextTurn"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "control",
+      "support"
+    ]
   },
   {
     "name": "Commander's Strike",
@@ -460,7 +545,12 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "support",
+      "damage"
+    ]
   },
   {
     "name": "Commander's Strike (Greater)",
@@ -482,7 +572,12 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "support",
+      "damage"
+    ]
   },
   {
     "name": "Commander's Strike (Improved)",
@@ -504,11 +599,17 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "support",
+      "damage"
+    ]
   },
   {
     "name": "Conceal",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Stealth",
     "description": "When you make an Stealth check, you can expend a superiority die, rolling the die and adding it to the d20 roll. You can wait until after rolling the d20 before doing so, but you must decide before the GM says whether the roll succeeds or fails.",
     "mechanics": {
@@ -528,7 +629,10 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "stealth"
+    ]
   },
   {
     "name": "Crippling Blow",
@@ -550,11 +654,17 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "endOfTargetNextTurn"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "damage",
+      "control"
+    ]
   },
   {
     "name": "Daring Escape",
     "type": "General",
+    "source": "Expanded Content",
     "prerequisite": "",
     "description": "You can expend one superiority die to take the Disengage action as a bonus action on your turn. Until the end of this turn, you have advantage on ability checks and saving throws to break effects that would grapple, restrain or slow you.",
     "mechanics": {
@@ -572,7 +682,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "endOfOwnTurn"
-    }
+    },
+    "quickBuildTags": [
+      "mobility",
+      "defense"
+    ]
   },
   {
     "name": "Dark Transference",
@@ -595,7 +709,13 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Expanded Content",
+    "quickBuildTags": [
+      "force",
+      "damage",
+      "defense"
+    ]
   },
   {
     "name": "Deathseek",
@@ -619,11 +739,17 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Expanded Content",
+    "quickBuildTags": [
+      "damage",
+      "support"
+    ]
   },
   {
     "name": "Deceive",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Deception",
     "description": "When you make an Deception check, you can expend a superiority die, rolling the die and adding it to the d20 roll. You can wait until after rolling the d20 before doing so, but you must decide before the GM says whether the roll succeeds or fails.",
     "mechanics": {
@@ -643,11 +769,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "stealth",
+      "support"
+    ]
   },
   {
     "name": "Deliberate Movement",
     "type": "General",
+    "source": "Expanded Content",
     "prerequisite": "",
     "description": "You can expend one superiority die to take the Dash action as a bonus action and ignore the effects of unenhanced difficult terrain until the end of your turn.",
     "mechanics": {
@@ -665,7 +796,10 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "endOfOwnTurn"
-    }
+    },
+    "quickBuildTags": [
+      "mobility"
+    ]
   },
   {
     "name": "Disarming Blow",
@@ -688,11 +822,17 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "control",
+      "damage"
+    ]
   },
   {
     "name": "Distracting Blow",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "",
     "description": "When you hit a creature with a weapon attack, you can expend one superiority die to distract the creature, giving your allies an opening. You add the superiority die to the attack's damage roll. The next attack roll against the target by an attacker other than you has advantage if the attack is made before the start of your next turn.",
     "mechanics": {
@@ -710,11 +850,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "startOfSourceNextTurn"
-    }
+    },
+    "quickBuildTags": [
+      "support",
+      "damage"
+    ]
   },
   {
     "name": "Effective Flanking",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "",
     "description": "As a bonus action, you choose a target within 30 feet that you can see to make a Wisdom saving throw. On a failed save, roll a superiority die; the result is added to the first attack roll against the creature before the start of your next turn.",
     "mechanics": {
@@ -733,11 +878,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "startOfSourceNextTurn"
-    }
+    },
+    "quickBuildTags": [
+      "support",
+      "control"
+    ]
   },
   {
     "name": "Effective Flanking (Greater)",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "Effective Flanking (Improved) maneuver",
     "description": "When you use the Effective Flanking maneuver, you add your maneuver ability modifier to both the attack and damage roll for the first attack against the creature before the start of your next turn.",
     "mechanics": {
@@ -755,11 +905,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "quickBuildTags": [
+      "support",
+      "damage"
+    ]
   },
   {
     "name": "Effective Flanking (Improved)",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "Effective Flanking maneuver",
     "description": "When you use the Effective Flanking maneuver, you add the result of the superiority die to both the attack and damage roll for the first attack against the creature before the start of your next turn.",
     "mechanics": {
@@ -777,11 +932,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "quickBuildTags": [
+      "support",
+      "damage"
+    ]
   },
   {
     "name": "Empathize",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Insight",
     "description": "When you make an Insight check, you can expend a superiority die, rolling the die and adding it to the d20 roll. You can wait until after rolling the d20 before doing so, but you must decide before the GM says whether the roll succeeds or fails.",
     "mechanics": {
@@ -801,11 +961,15 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support"
+    ]
   },
   {
     "name": "Encouraging Pace",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "",
     "description": "You can use a bonus action to expend and roll a superiority die. When you do so, a number of friendly creatures equal to your maneuver ability modifier can immediately use their reaction to move a number of feet equal to 5 times the number rolled on the superiority die.",
     "mechanics": {
@@ -823,11 +987,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support",
+      "mobility"
+    ]
   },
   {
     "name": "Encouraging Speech",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Persuasion",
     "description": "You can expend a superiority die to give an encouraging speech, spending the next minute rallying your allies. You grant two allies temporary hit points equal to the amount rolled on the superiority die + your maneuver ability modifier.\n\nThis increases to three allies at 5th level, four allies at 9th level, five allies at 13th level, and six allies at 17th level.",
     "mechanics": {
@@ -839,19 +1008,22 @@ const SW5E_MANEUVERS = [
         "type": "actionGrant",
         "zone": "special",
         "name": "Encouraging Speech",
-        "summary": "1 minute (1 superiority die): grant {encouragingSpeechAllies} allies temporary HP equal to {supDie}{mentalManeuverModTerm}.",
+        "summary": "1 minute (1 superiority die): grant scaling allies (2-6 by level) temporary HP equal to superiority die + maneuver ability modifier.",
         "cadence": "unlimited"
       }
     ],
     "durationSpec": {
-      "anchor": "timed",
-      "value": 1,
-      "unit": "minute"
-    }
+      "anchor": "instant"
+    },
+    "quickBuildTags": [
+      "support",
+      "defense"
+    ]
   },
   {
     "name": "Enhancement Injection",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Medicine",
     "description": "As an action, you can expend one superiority die to inject a creature you can touch with enhancements, granting them temporary hit points equal to the superiority die roll + your maneuver ability modifier, which last for 1 minute. Additionally, when the target makes a Strength or Constitution check or saving throw while it has these temporary hit points, it gains a bonus equal to your maneuver ability modifier.",
     "mechanics": {
@@ -871,11 +1043,16 @@ const SW5E_MANEUVERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "minute"
-    }
+    },
+    "quickBuildTags": [
+      "support",
+      "damage"
+    ]
   },
   {
     "name": "Evasive Footwork",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "",
     "description": "When you move, you can expend one superiority die, rolling the die and adding the number rolled to your AC until you stop moving.",
     "mechanics": {
@@ -893,7 +1070,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "onUse"
-    }
+    },
+    "quickBuildTags": [
+      "mobility",
+      "defense"
+    ]
   },
   {
     "name": "Exploit Weakness",
@@ -915,7 +1096,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "damage"
+    ]
   },
   {
     "name": "Fast Access Programs",
@@ -941,11 +1126,17 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "tech",
+      "damage"
+    ]
   },
   {
     "name": "Feinting Attack",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "",
     "description": "You can expend one superiority die and use a bonus action on your turn to feint, choosing one creature within 5 feet of you as your target. You have advantage on your next attack roll against that creature this turn. If that attack hits, add the superiority die to the attack's damage roll.",
     "mechanics": {
@@ -963,11 +1154,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "endOfOwnTurn"
-    }
+    },
+    "quickBuildTags": [
+      "melee",
+      "damage"
+    ]
   },
   {
     "name": "Firewall",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "The ability to cast tech powers",
     "description": "When you or an ally you can see within 60 feet make a saving throw against a tech power, you can use your reaction to expend a superiority die, adding the number rolled to the result of that saving throw.",
     "mechanics": {
@@ -981,23 +1177,31 @@ const SW5E_MANEUVERS = [
         "name": "Firewall",
         "summary": "Reaction (1 superiority die) when you or an ally within 60 ft makes a save against a tech power: add die to the save.",
         "cadence": "unlimited",
-        "reactionKind": "standard"
+        "reactionKind": "standard",
+        "targetScope": "selfOrAllies",
+        "auraRadius": "60 ft."
       },
       {
         "type": "saveMod",
         "abilities": "all",
         "mode": "die",
-        "condition": "reaction + 1 superiority die against a tech power",
+        "condition": "tech power (reaction, 1 superiority die)",
         "value": "{supDie}"
       }
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "tech",
+      "defense",
+      "support"
+    ]
   },
   {
     "name": "Flex",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Athletics",
     "description": "When you make an Athletics check, you can expend a superiority die, rolling the die and adding it to the d20 roll. You can wait until after rolling the d20 before doing so, but you must decide before the GM says whether the roll succeeds or fails.",
     "mechanics": {
@@ -1017,11 +1221,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "melee",
+      "mobility"
+    ]
   },
   {
     "name": "Flourish",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Sleight of Hand",
     "description": "When you make an Sleight of Hand check, you can expend a superiority die, rolling the die and adding it to the d20 roll. You can wait until after rolling the d20 before doing so, but you must decide before the GM says whether the roll succeeds or fails.",
     "mechanics": {
@@ -1041,7 +1250,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "finesse",
+      "stealth"
+    ]
   },
   {
     "name": "Force Resonance",
@@ -1063,13 +1276,19 @@ const SW5E_MANEUVERS = [
           "delivery": [
             "attack"
           ],
-          "hasDamage": true
+          "hasDamage": true,
+          "attackKind": "force"
         }
       }
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "force",
+      "damage"
+    ]
   },
   {
     "name": "Fortune and Glory",
@@ -1100,11 +1319,18 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "force",
+      "ranged",
+      "damage"
+    ]
   },
   {
     "name": "Go Get 'Em",
     "type": "General",
+    "source": "Expanded Content",
     "prerequisite": "Companion",
     "description": "While your companion is moving, you can expend a superiority die and add 5 times the number rolled to its movement speed.",
     "mechanics": {
@@ -1122,7 +1348,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "onUse"
-    }
+    },
+    "quickBuildTags": [
+      "companion",
+      "mobility"
+    ]
   },
   {
     "name": "Goading Attack",
@@ -1144,8 +1374,13 @@ const SW5E_MANEUVERS = [
       }
     ],
     "durationSpec": {
-      "anchor": "endOfOwnNextTurn"
-    }
+      "anchor": "endOfSourceNextTurn"
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "control",
+      "defense"
+    ]
   },
   {
     "name": "Hacked Communications",
@@ -1168,11 +1403,18 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "tech",
+      "support",
+      "control"
+    ]
   },
   {
     "name": "Handle Animal",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Animal Handling",
     "description": "When you make an Animal Handling check, you can expend a superiority die, rolling the die and adding it to the d20 roll. You can wait until after rolling the d20 before doing so, but you must decide before the GM says whether the roll succeeds or fails.",
     "mechanics": {
@@ -1192,11 +1434,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "companion",
+      "support"
+    ]
   },
   {
     "name": "Heads Up",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "",
     "description": "When a friendly creature who can see or hear you makes a saving throw, you can use your reaction and expend a superiority die, adding the number rolled to the result of the saving throw.",
     "mechanics": {
@@ -1215,11 +1462,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support",
+      "defense"
+    ]
   },
   {
     "name": "Incite",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Persuasion",
     "description": "On your turn, you can use an action and expend one superiority die to bolster the resolve of one of an ally within 30 feet who can see or hear you. The ally can add your maneuver ability modifier to every damage roll they make until the start of your next turn.",
     "mechanics": {
@@ -1236,12 +1488,16 @@ const SW5E_MANEUVERS = [
       }
     ],
     "durationSpec": {
-      "anchor": "startOfOwnNextTurn"
-    }
+      "anchor": "startOfSourceNextTurn"
+    },
+    "quickBuildTags": [
+      "support"
+    ]
   },
   {
     "name": "Inner Strength",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "",
     "description": "As an action, you can expend and roll one superiority die, gaining temporary hit points equal to the result of the roll + your maneuver ability modifier.",
     "mechanics": {
@@ -1259,7 +1515,10 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "defense"
+    ]
   },
   {
     "name": "Intimidating Presence",
@@ -1289,12 +1548,17 @@ const SW5E_MANEUVERS = [
       }
     ],
     "durationSpec": {
-      "anchor": "endOfOwnNextTurn"
-    }
+      "anchor": "endOfSourceNextTurn"
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "control"
+    ]
   },
   {
     "name": "Investigate",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Investigation",
     "description": "When you make an Investigation check, you can expend a superiority die, rolling the die and adding it to the d20 roll. You can wait until after rolling the d20 before doing so, but you must decide before the GM says whether the roll succeeds or fails.",
     "mechanics": {
@@ -1314,11 +1578,15 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support"
+    ]
   },
   {
     "name": "Loyal Bond",
     "type": "General",
+    "source": "Expanded Content",
     "prerequisite": "Companion",
     "description": "Whenever you are hit with an attack, you can expend one superiority die to command your companion to immediately use its reaction and move up to its speed directly towards you. If it ends this movement within 5 feet of you, roll the superiority die. Your companion takes the damage instead of you, subtracting the amount you rolled from the total.",
     "mechanics": {
@@ -1336,7 +1604,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "companion",
+      "defense"
+    ]
   },
   {
     "name": "Lunging Attack",
@@ -1358,11 +1630,17 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "damage"
+    ]
   },
   {
     "name": "Maneuvering Attack",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "",
     "description": "When you hit a creature with a weapon attack, you can expend one superiority die to maneuver one of your comrades into a more advantageous position. You add the superiority die to the attack's damage roll, and you choose a friendly creature who can see or hear you. \n\nThat creature can use its reaction to move up to half its speed without provoking opportunity attacks from the target of your attack.",
     "mechanics": {
@@ -1380,7 +1658,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support",
+      "mobility"
+    ]
   },
   {
     "name": "Menacing Attack",
@@ -1402,8 +1684,13 @@ const SW5E_MANEUVERS = [
       }
     ],
     "durationSpec": {
-      "anchor": "endOfOwnNextTurn"
-    }
+      "anchor": "endOfSourceNextTurn"
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "control",
+      "damage"
+    ]
   },
   {
     "name": "Mind Over Matter",
@@ -1428,11 +1715,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "defense"
+    ]
   },
   {
     "name": "Naturalize",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Nature",
     "description": "When you make an Nature check, you can expend a superiority die, rolling the die and adding it to the d20 roll. You can wait until after rolling the d20 before doing so, but you must decide before the GM says whether the roll succeeds or fails.",
     "mechanics": {
@@ -1452,7 +1744,10 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support"
+    ]
   },
   {
     "name": "Neuroblock",
@@ -1473,8 +1768,13 @@ const SW5E_MANEUVERS = [
       }
     ],
     "durationSpec": {
-      "anchor": "startOfOwnNextTurn"
-    }
+      "anchor": "startOfSourceNextTurn"
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "control",
+      "damage"
+    ]
   },
   {
     "name": "No Escape",
@@ -1483,7 +1783,7 @@ const SW5E_MANEUVERS = [
     "description": "Whenever you or an ally you can see makes an opportunity attack, you can expend a superiority die. If the attack hits, roll the superiority die and add the result to the damage roll. Additionally, the affected creature gains 4 slowed levels until the start of its next turn.",
     "mechanics": {
       "timing": "free",
-      "summary": "On opportunity attack by you or ally: +{supDie} damage & 4 slowed levels until target's next turn"
+      "summary": "On opportunity attack by you or ally: +{supDie} damage & 4 slowed levels until start of target's next turn"
     },
     "effects": [
       {
@@ -1496,7 +1796,12 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "startOfTargetNextTurn"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "control"
+    ]
   },
   {
     "name": "One Step Ahead",
@@ -1515,11 +1820,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "mobility"
+    ]
   },
   {
     "name": "One With Shadows",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Stealth",
     "description": "When you are in an area of dim light or darkness, you can use your action and expend one superiority die to become invisible until you move or take a hostile action.",
     "mechanics": {
@@ -1537,7 +1847,10 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "onUse"
-    }
+    },
+    "quickBuildTags": [
+      "stealth"
+    ]
   },
   {
     "name": "One with the Force",
@@ -1556,7 +1869,13 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "cadence": "oncePerTurn",
+    "quickBuildTags": [
+      "force",
+      "defense"
+    ]
   },
   {
     "name": "Overcapacity Powers",
@@ -1581,7 +1900,12 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "tech",
+      "damage"
+    ]
   },
   {
     "name": "Overwhelming Wit",
@@ -1609,7 +1933,13 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "cadence": "oncePerRound",
+    "quickBuildTags": [
+      "force",
+      "control"
+    ]
   },
   {
     "name": "Parry",
@@ -1632,11 +1962,17 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "defense"
+    ]
   },
   {
     "name": "Parry (Improved)",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Parry maneuver",
     "description": "Parry becomes a general maneuver for you.",
     "mechanics": {
@@ -1655,7 +1991,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "quickBuildTags": [
+      "melee",
+      "defense"
+    ]
   },
   {
     "name": "Penetrating Shot",
@@ -1677,11 +2017,18 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "ranged",
+      "blaster",
+      "damage"
+    ]
   },
   {
     "name": "Perceive",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Perception",
     "description": "When you make an Perception check, you can expend a superiority die, rolling the die and adding it to the d20 roll. You can wait until after rolling the d20 before doing so, but you must decide before the GM says whether the roll succeeds or fails.",
     "mechanics": {
@@ -1701,11 +2048,15 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support"
+    ]
   },
   {
     "name": "Perform",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Performance",
     "description": "When you make an Performance check, you can expend a superiority die, rolling the die and adding it to the d20 roll. You can wait until after rolling the d20 before doing so, but you must decide before the GM says whether the roll succeeds or fails.",
     "mechanics": {
@@ -1725,11 +2076,15 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support"
+    ]
   },
   {
     "name": "Persuade",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Persuasion",
     "description": "When you make an Persuasion check, you can expend a superiority die, rolling the die and adding it to the d20 roll. You can wait until after rolling the d20 before doing so, but you must decide before the GM says whether the roll succeeds or fails.",
     "mechanics": {
@@ -1749,11 +2104,15 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support"
+    ]
   },
   {
     "name": "Pilot",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Piloting",
     "description": "When you make an Piloting check, you can expend a superiority die, rolling the die and adding it to the d20 roll. You can wait until after rolling the d20 before doing so, but you must decide before the GM says whether the roll succeeds or fails.",
     "mechanics": {
@@ -1773,11 +2132,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "mobility",
+      "tech"
+    ]
   },
   {
     "name": "Pin Down",
     "type": "General",
+    "source": "Expanded Content",
     "prerequisite": "Companion",
     "description": "When your companion attempts to grapple or knock a creature prone, you can expend a superiority die to give it direction as long as it can see or hear you. Roll a superiority die and add it to your companion's Strength (Athletics) check.",
     "mechanics": {
@@ -1795,11 +2159,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "companion",
+      "control"
+    ]
   },
   {
     "name": "Precise Movements",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "",
     "description": "When you or a friendly creature you can see that can see or hear you moves, you can expend a superiority die to give them verbal guidance and encouragement. \n\nRoll a superiority die. The creature's speed increases by 5 times the number rolled, and they can move through the space of hostile creatures as if it were difficult terrain.",
     "mechanics": {
@@ -1812,16 +2181,23 @@ const SW5E_MANEUVERS = [
         "zone": "special",
         "name": "Precise Movements",
         "summary": "When you or an ally moves (1 superiority die): +5 × die ft speed and move through hostile spaces as difficult terrain.",
-        "cadence": "unlimited"
+        "cadence": "unlimited",
+        "targetScope": "selfOrAllies",
+        "auraRadius": "Sight"
       }
     ],
     "durationSpec": {
       "anchor": "onUse"
-    }
+    },
+    "quickBuildTags": [
+      "mobility",
+      "support"
+    ]
   },
   {
     "name": "Precision Attack",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "",
     "description": "When you make a weapon attack roll against a creature, you can expend one superiority die to add it to the roll. You can use this maneuver before or after making the attack roll, but before any effects of the attack are applied.",
     "mechanics": {
@@ -1839,11 +2215,15 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "damage"
+    ]
   },
   {
     "name": "Primal Endurance",
     "type": "General",
+    "source": "Expanded Content",
     "prerequisite": "Companion",
     "description": "As an action, you can expend a superiority die to improve your companion's defense. Roll the die and add it to your companion's AC until the beginning of your next turn.",
     "mechanics": {
@@ -1861,11 +2241,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "startOfOwnNextTurn"
-    }
+    },
+    "quickBuildTags": [
+      "companion",
+      "defense"
+    ]
   },
   {
     "name": "Program",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Technology",
     "description": "When you make an Technology check, you can expend a superiority die, rolling the die and adding it to the d20 roll. You can wait until after rolling the d20 before doing so, but you must decide before the GM says whether the roll succeeds or fails.",
     "mechanics": {
@@ -1885,7 +2270,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "tech",
+      "support"
+    ]
   },
   {
     "name": "Pure Sabacc",
@@ -1907,7 +2296,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "damage"
+    ]
   },
   {
     "name": "Pushing Attack",
@@ -1930,11 +2323,17 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "control",
+      "damage"
+    ]
   },
   {
     "name": "Rally",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "",
     "description": "On your turn, you can use a bonus action and expend one superiority die to bolster the resolve of one of your companions. When you do so, choose a friendly creature who can see or hear you. That creature gains temporary hit points equal to the superiority die roll + your maneuver ability modifier.",
     "mechanics": {
@@ -1952,7 +2351,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support",
+      "defense"
+    ]
   },
   {
     "name": "Rampage",
@@ -1974,7 +2377,13 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "mobility",
+      "damage"
+    ]
   },
   {
     "name": "Rattle",
@@ -1997,11 +2406,17 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "endOfOwnNextTurn"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "control",
+      "damage"
+    ]
   },
   {
     "name": "Reassure",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Medicine",
     "description": "As an action, you can expend a superiority die and call out to a creature within 60 feet that can see or hear you that is charmed, frightened, or stunned. When you do so, that creature immediately makes another saving throw, adding the amount rolled to the save.",
     "mechanics": {
@@ -2019,11 +2434,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support",
+      "defense"
+    ]
   },
   {
     "name": "Remove Toxins",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Medicine",
     "description": "As an action, you can expend a superiority die to purge the toxins from a creature you can touch. The target regains hit points equal to the number rolled and, if it is poisoned or diseased, you neutralize the poison or disease. If more than one poison or disease afflicts the target, you neutralize one poison or disease that you know is present, or you neutralize one at random.",
     "mechanics": {
@@ -2041,7 +2461,10 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support"
+    ]
   },
   {
     "name": "Return Fire",
@@ -2064,7 +2487,13 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "ranged",
+      "blaster",
+      "damage"
+    ]
   },
   {
     "name": "Reverse Curse",
@@ -2083,12 +2512,19 @@ const SW5E_MANEUVERS = [
         "name": "Reverse Curse",
         "summary": "Reaction (1 superiority die) when a creature tries to charm/frighten you or an ally within 15 ft: Wisdom save or attacker is charmed/frightened by you for die rounds (or until damaged).",
         "cadence": "unlimited",
-        "reactionKind": "standard"
+        "reactionKind": "standard",
+        "targetScope": "selfOrAllies",
+        "auraRadius": "15 ft."
       }
     ],
     "durationSpec": {
       "anchor": "onUse"
-    }
+    },
+    "source": "Expanded Content",
+    "quickBuildTags": [
+      "defense",
+      "support"
+    ]
   },
   {
     "name": "Riposte",
@@ -2111,7 +2547,13 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "damage",
+      "defense"
+    ]
   },
   {
     "name": "Riposte (Improved)",
@@ -2127,13 +2569,19 @@ const SW5E_MANEUVERS = [
         "type": "actionGrant",
         "zone": "special",
         "name": "Riposte (Improved)",
-        "summary": "No action (1 superiority die) when an ally within 30 ft is missed by a melee attack: ally uses its reaction to make a melee weapon attack (+{supDie} damage on hit).",
+        "summary": "No action (1 superiority die) when an ally within 30 ft is missed by a melee attack: ally uses its reaction to make a melee weapon attack (+superiority die damage on hit).",
         "cadence": "unlimited"
       }
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "support",
+      "damage"
+    ]
   },
   {
     "name": "Runtime Extension",
@@ -2158,11 +2606,17 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "onUse"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "tech",
+      "support"
+    ]
   },
   {
     "name": "Self-Preservation",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "",
     "description": "As a reaction when you make a saving throw against an effect you can see, you can expend a superiority die and add it to the result. You can use this maneuver before or after making the saving throw, but before any effects of the saving throw are determined.",
     "mechanics": {
@@ -2182,17 +2636,21 @@ const SW5E_MANEUVERS = [
         "type": "saveMod",
         "abilities": "all",
         "mode": "die",
-        "condition": "reaction + 1 superiority die against an effect you can see",
+        "condition": "seen effect (reaction, 1 superiority die)",
         "value": "{supDie}"
       }
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "defense"
+    ]
   },
   {
     "name": "Shadow Puppetry",
     "type": "Mental",
+    "source": "Expanded Content",
     "prerequisite": "",
     "description": "When a creature you can see within 30 feet of you is reduced to 0 hit points, you can use your reaction and expend a superiority die to give that creature a final act of aggression. That creature can immediately move a number of feet equal to 5 times the result of the die and make a single weapon attack against a target of your choice within its attack range, adding the die to the attack roll.",
     "mechanics": {
@@ -2211,7 +2669,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "control",
+      "damage"
+    ]
   },
   {
     "name": "Short Round",
@@ -2237,11 +2699,17 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "force",
+      "damage"
+    ]
   },
   {
     "name": "Sic 'Em",
     "type": "General",
+    "source": "Expanded Content",
     "prerequisite": "Companion",
     "description": "As an action, you can expend a superiority die and command your companion to savage a nearby enemy. Your companion can use its reaction to immediately move up to 10 feet and make one attack, adding the superiority dice to the damage roll on a hit.",
     "mechanics": {
@@ -2259,11 +2727,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "companion",
+      "damage"
+    ]
   },
   {
     "name": "Spine-Chilling Howls",
     "type": "General",
+    "source": "Expanded Content",
     "prerequisite": "Companion",
     "description": "As an action, you can expend one superiority die to command your companion to frighten another creature. The target must then succeed on a Wisdom saving throw against your Maneuver save DC or become frightened of both you and your companion for 1 minute. The frightened target can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success.",
     "mechanics": {
@@ -2276,7 +2749,7 @@ const SW5E_MANEUVERS = [
         "type": "actionGrant",
         "zone": "action",
         "name": "Spine-Chilling Howls",
-        "summary": "Action (1 superiority die): companion forces target to make Wisdom save against Maneuver DC {maneuverDC} or be frightened of both of you for 1 minute (repeat save end of turn).",
+        "summary": "Action (1 superiority die): companion forces target to make a Wisdom save against your Maneuver DC or be frightened of both of you for 1 minute (repeat save end of turn).",
         "cadence": "unlimited"
       }
     ],
@@ -2297,11 +2770,16 @@ const SW5E_MANEUVERS = [
         "endOnSuccess": true,
         "note": "Repeat Wisdom save against Maneuver DC {generalManeuverDC} to end frightened."
       }
+    ],
+    "quickBuildTags": [
+      "companion",
+      "control"
     ]
   },
   {
     "name": "Steady the Nerves",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Persuasion",
     "description": "As an action, you can expend one superiority die to strengthen your allies' defenses. Roll a superiority die. Until the end of your next turn, you and all allies within 5 feet of you when you use this action has a bonus to any saving throws they make equal to the amount rolled.",
     "mechanics": {
@@ -2319,7 +2797,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "endOfOwnNextTurn"
-    }
+    },
+    "quickBuildTags": [
+      "support",
+      "defense"
+    ]
   },
   {
     "name": "Strikeforce",
@@ -2341,11 +2823,17 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "damage"
+    ]
   },
   {
     "name": "Study",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Lore",
     "description": "When you make an Lore check, you can expend a superiority die, rolling the die and adding it to the d20 roll. You can wait until after rolling the d20 before doing so, but you must decide before the GM says whether the roll succeeds or fails.",
     "mechanics": {
@@ -2365,7 +2853,10 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support"
+    ]
   },
   {
     "name": "Subtle Execution",
@@ -2389,11 +2880,17 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "tech",
+      "stealth"
+    ]
   },
   {
     "name": "Survive",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Survival",
     "description": "When you make an Survival check, you can expend a superiority die, rolling the die and adding it to the d20 roll. You can wait until after rolling the d20 before doing so, but you must decide before the GM says whether the roll succeeds or fails.",
     "mechanics": {
@@ -2413,7 +2910,10 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support"
+    ]
   },
   {
     "name": "Sweeping Attack",
@@ -2435,7 +2935,12 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "damage"
+    ]
   },
   {
     "name": "Sweeping Attack (Improved)",
@@ -2457,11 +2962,17 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "damage"
+    ]
   },
   {
     "name": "Targeted Strike",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "",
     "description": "When an ally who can see or hear you makes an attack against a creature, you can use your reaction to expend a superiority die. You add the superiority die to the attack roll, and the damage roll if it hits. You can use this maneuver before or after the attack roll, but before the GM determines whether or not the attack hits.",
     "mechanics": {
@@ -2480,7 +2991,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support",
+      "damage"
+    ]
   },
   {
     "name": "Tenacity",
@@ -2502,11 +3017,17 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "mobility",
+      "defense"
+    ]
   },
   {
     "name": "Threaten",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Intimidation",
     "description": "When you make an Intimidation check, you can expend a superiority die, rolling the die and adding it to the d20 roll. You can wait until after rolling the d20 before doing so, but you must decide before the GM says whether the roll succeeds or fails.",
     "mechanics": {
@@ -2526,7 +3047,10 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "control"
+    ]
   },
   {
     "name": "Trip Attack",
@@ -2549,11 +3073,17 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "control",
+      "damage"
+    ]
   },
   {
     "name": "Tumble",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "Proficiency in Acrobatics",
     "description": "When you make an Acrobatics check, you can expend a superiority die, rolling the die and adding it to the d20 roll. You can wait until after rolling the d20 before doing so, but you must decide before the GM says whether the roll succeeds or fails.",
     "mechanics": {
@@ -2573,7 +3103,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "finesse",
+      "mobility"
+    ]
   },
   {
     "name": "Tyrannical Strike",
@@ -2597,7 +3131,12 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "endOfTargetNextTurn"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "control",
+      "damage"
+    ]
   },
   {
     "name": "Unrelenting Grasp",
@@ -2619,11 +3158,17 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "control"
+    ]
   },
   {
     "name": "Vanity",
     "type": "General",
+    "source": "Player's Handbook",
     "prerequisite": "",
     "description": "When you reduce a hostile creature to 0 hit points, you can expend and roll a superiority die (no action required), regaining a number of hit points equal to the result of the roll + your maneuver ability modifier.",
     "mechanics": {
@@ -2641,11 +3186,16 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "defense",
+      "damage"
+    ]
   },
   {
     "name": "Water of Life",
     "type": "Mental",
+    "source": "Expanded Content",
     "prerequisite": "",
     "description": "When an allied creature within 30 feet that you can see takes damage, you can use a reaction to expend a superiority die and roll it. The ally regains a number of hit points equal to the roll + your maneuver modifier.",
     "mechanics": {
@@ -2664,7 +3214,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support",
+      "defense"
+    ]
   },
   {
     "name": "Weak Point Strike",
@@ -2687,11 +3241,17 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "endOfTargetNextTurn"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "control",
+      "damage"
+    ]
   },
   {
     "name": "Wild Senses",
     "type": "General",
+    "source": "Expanded Content",
     "prerequisite": "Companion",
     "description": "Whenever you make a Wisdom (Perception) or a Wisdom (Survival) check, you can request the aid of your companion by expending a superiority die, adding the number rolled to the check. You can use this maneuver before or after making the ability check, but before the results of the ability check are determined.",
     "mechanics": {
@@ -2712,7 +3272,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "companion",
+      "support"
+    ]
   },
   {
     "name": "World on Fire",
@@ -2734,7 +3298,11 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "endOfOwnNextTurn"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "damage"
+    ]
   },
   {
     "name": "Wracking Torment",
@@ -2757,7 +3325,12 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "endOfOwnTurn"
-    }
+    },
+    "source": "Expanded Content",
+    "quickBuildTags": [
+      "damage",
+      "control"
+    ]
   },
   {
     "name": "Wrestle and Drag",
@@ -2779,11 +3352,17 @@ const SW5E_MANEUVERS = [
     ],
     "durationSpec": {
       "anchor": "endOfOwnTurn"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "control"
+    ]
   },
   {
     "name": "You Call This Archaeology?",
     "type": "Mental",
+    "source": "Player's Handbook",
     "prerequisite": "The ability to cast force powers",
     "description": "When you or a friendly creature that you can see reduces a hostile creature to 0 hit points, you can use your reaction and expend a superiority die to give yourself or that friendly creature temporary hit points equal to the number rolled + your universal forcecasting modifier.",
     "mechanics": {
@@ -2797,14 +3376,21 @@ const SW5E_MANEUVERS = [
         "name": "You Call This Archaeology?",
         "summary": "Reaction (1 superiority die) when you or a visible ally reduces a foe to 0 HP: grant self or that ally temporary HP = die + universal forcecasting modifier.",
         "cadence": "unlimited",
-        "reactionKind": "standard"
+        "reactionKind": "standard",
+        "targetScope": "selfOrAllies",
+        "auraRadius": "Sight"
       }
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "quickBuildTags": [
+      "support",
+      "mobility"
+    ]
   }
 ];
+
 const SW5E_FIGHTING_STYLES = [
   {
     "name": "Area Style",
@@ -2831,7 +3417,15 @@ const SW5E_FIGHTING_STYLES = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "correspondingMastery": "Area Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "ranged",
+      "blaster",
+      "explosive",
+      "damage"
+    ]
   },
   {
     "name": "Assisting Style",
@@ -2849,15 +3443,33 @@ const SW5E_FIGHTING_STYLES = [
         "cadence": "unlimited"
       },
       {
+        "type": "actionUpgrade",
+        "targetAction": "help",
+        "newZone": "reaction",
+        "reactionKind": "standard",
+        "summary": "Take the Help action as a reaction on your turn (upgraded from bonus action); helped creatures can't have disadvantage."
+      },
+      {
         "type": "contextualNote",
         "surface": "combat.bonus",
         "title": "Assisting Style",
         "text": "Creatures benefiting from your Help action cannot have disadvantage on the affected ability check or attack roll."
+      },
+      {
+        "type": "actionUpgrade",
+        "targetAction": "help",
+        "newZone": "bonus",
+        "summary": "Take the Help action as a bonus action; helped creature adds half your proficiency bonus to its roll."
       }
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "correspondingMastery": "Assisting Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "support"
+    ]
   },
   {
     "name": "Berserk Style",
@@ -2871,7 +3483,7 @@ const SW5E_FIGHTING_STYLES = [
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Berserk Style",
-        "text": "Melee Strength weapon hits deal +{strModFloor0} extra damage against creatures that damaged you since the start of your last turn; letting a missed attack hit you rolls normal damage instead of maximum."
+        "text": "Melee Strength weapon hits deal +{strModFloor0} extra damage against creatures that damaged you since the start of your last turn."
       },
       {
         "type": "contextualNote",
@@ -2882,7 +3494,13 @@ const SW5E_FIGHTING_STYLES = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "source": "Player's Handbook",
+    "correspondingMastery": "Berserk Mastery",
+    "quickBuildTags": [
+      "melee",
+      "damage"
+    ]
   },
   {
     "name": "Blindfighting Style",
@@ -2903,12 +3521,21 @@ const SW5E_FIGHTING_STYLES = [
         "zone": "bonus",
         "name": "Focus Senses (Blindfighting Style)",
         "summary": "Bonus action: double your blindsight range until the start of your next turn.",
-        "cadence": "unlimited"
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        }
       }
     ],
     "durationSpec": {
       "anchor": "startOfOwnNextTurn"
-    }
+    },
+    "correspondingMastery": "Blindfighting Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "defense"
+    ]
   },
   {
     "name": "Brawler Style",
@@ -2936,12 +3563,22 @@ const SW5E_FIGHTING_STYLES = [
         "zone": "bonus",
         "name": "Brawler Follow-Up",
         "summary": "After Attack action (grapple, shove, trip, unarmed strike, or one-handed weapon attack), bonus action to unarmed strike, grapple, shove, or trip the same creature.",
-        "cadence": "unlimited"
+        "cadence": "unlimited",
+        "modifiesActions": [
+          "Grapple & Shove"
+        ]
       }
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "correspondingMastery": "Brawler Mastery",
+    "quickBuildTags": [
+      "melee",
+      "unarmed",
+      "control"
+    ]
   },
   {
     "name": "Counterstrike Style",
@@ -2974,7 +3611,13 @@ const SW5E_FIGHTING_STYLES = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "correspondingMastery": "Counterstrike Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "damage"
+    ]
   },
   {
     "name": "Covert Style",
@@ -2992,6 +3635,13 @@ const SW5E_FIGHTING_STYLES = [
         "cadence": "unlimited"
       },
       {
+        "type": "actionUpgrade",
+        "targetAction": "hide",
+        "newZone": "reaction",
+        "reactionKind": "standard",
+        "summary": "Take the Hide action as a reaction on your turn (upgraded from bonus action)."
+      },
+      {
         "type": "contextualNote",
         "surface": "skills",
         "skills": [
@@ -2999,11 +3649,24 @@ const SW5E_FIGHTING_STYLES = [
         ],
         "title": "Covert Style",
         "text": "Creatures you damaged since start of your last turn have disadvantage on Perception checks to find you."
+      },
+      {
+        "type": "actionUpgrade",
+        "targetAction": "hide",
+        "newZone": "bonus",
+        "summary": "Take the Hide action as a bonus action; creatures you damaged since start of your last turn have disadvantage spotting you."
       }
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "correspondingMastery": "Covert Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "stealth",
+      "finesse",
+      "ranged"
+    ]
   },
   {
     "name": "Defense Style",
@@ -3018,7 +3681,10 @@ const SW5E_FIGHTING_STYLES = [
         "zone": "bonus",
         "name": "Defensive Mark (Defense Style)",
         "summary": "Proficient medium/heavy armor: mark 1 visible target within 30 ft until end of next turn to reduce damage from it by {halfStrConMod} (min 1 reduction, floor 1 damage).",
-        "cadence": "unlimited"
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        }
       },
       {
         "type": "conditionalCheckMod",
@@ -3037,7 +3703,13 @@ const SW5E_FIGHTING_STYLES = [
     ],
     "durationSpec": {
       "anchor": "endOfOwnNextTurn"
-    }
+    },
+    "correspondingMastery": "Defense Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "heavyArmor",
+      "defense"
+    ]
   },
   {
     "name": "Disruption Style",
@@ -3066,12 +3738,19 @@ const SW5E_FIGHTING_STYLES = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Disruption Style (Adjacent Cast)",
-        "text": "Once per round when a hostile creature casts a {choice} power within 5 ft, it must pass a Constitution save (DC 10 + power level) or the cast fails and points are wasted."
+        "text": "Once per round when a hostile creature casts a {choice} power within 5 ft, it must pass a Constitution save (DC 10 + power level) or the cast fails and points are wasted.",
+        "cadence": "oncePerRound"
       }
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "correspondingMastery": "Disruption Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "control",
+      "defense"
+    ]
   },
   {
     "name": "Dual Wield Style",
@@ -3095,7 +3774,15 @@ const SW5E_FIGHTING_STYLES = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "source": "Player's Handbook",
+    "correspondingMastery": "Dual Wield Mastery",
+    "quickBuildTags": [
+      "dualWield",
+      "melee",
+      "finesse",
+      "damage"
+    ]
   },
   {
     "name": "Duelist Style",
@@ -3110,18 +3797,29 @@ const SW5E_FIGHTING_STYLES = [
         "zone": "bonus",
         "name": "Duelist Feint / Riposte Repeat",
         "summary": "Wielding 1 proficient one-handed weapon (no other weapons): bonus action Sleight of Hand/Deception vs Insight for advantage on first attack before next turn; OR on miss, bonus action to repeat the attack.",
-        "cadence": "unlimited"
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        }
       },
       {
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Duelist Style (Quick Draw)",
-        "text": "Once per turn, drawing or stowing a one-handed weapon requires no object interaction."
+        "text": "Once per turn, drawing or stowing a one-handed weapon requires no object interaction.",
+        "cadence": "oncePerTurn"
       }
     ],
     "durationSpec": {
       "anchor": "startOfOwnNextTurn"
-    }
+    },
+    "source": "Player's Handbook",
+    "correspondingMastery": "Duelist Mastery",
+    "quickBuildTags": [
+      "melee",
+      "finesse",
+      "damage"
+    ]
   },
   {
     "name": "Equilibrium Style",
@@ -3155,7 +3853,14 @@ const SW5E_FIGHTING_STYLES = [
     ],
     "durationSpec": {
       "anchor": "endOfOwnNextTurn"
-    }
+    },
+    "correspondingMastery": "Equilibrium Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "lightArmor",
+      "defense",
+      "mobility"
+    ]
   },
   {
     "name": "Explosives Style",
@@ -3173,6 +3878,19 @@ const SW5E_FIGHTING_STYLES = [
         "cadence": "unlimited"
       },
       {
+        "type": "actionUpgrade",
+        "targetAction": "throw grenades and set mines",
+        "newZone": "bonus",
+        "summary": "Throw grenades and set mines as a bonus action instead of an action."
+      },
+      {
+        "type": "actionUpgrade",
+        "targetAction": "throw grenades and set mines",
+        "newZone": "reaction",
+        "reactionKind": "standard",
+        "summary": "Throw grenades and set mines as a reaction on your turn (upgraded from bonus action)."
+      },
+      {
         "type": "critMod",
         "scope": "explosive",
         "maxDamageOnSaveRoll": [
@@ -3182,21 +3900,48 @@ const SW5E_FIGHTING_STYLES = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "correspondingMastery": "Explosives Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "explosive",
+      "ranged",
+      "damage"
+    ]
   },
   {
     "name": "Formation Style",
     "description": "You are skilled at fighting with a partner. You gain the following benefits:\n- You can take the Guard action as a bonus action. If you could already take the Guard action as a bonus action, you can instead take it as a reaction on your turn.\n- When you move on your turn, you can use a bonus action to allow a willing ally within 5 feet of you to move with you (no action required by the ally). The ally must end this movement within 5 feet of you, and this movement can't exceed the ally's speed.\n- When you choose to let an attack that would hit a guarded ally hit you instead, the creature rolls the damage as normal instead of choosing the maximum.",
     "mechanics": {
       "timing": "bonus",
-      "summary": "Guard as bonus action (or reaction on your turn); bonus action move adjacent ally with you; taking a hit for a guarded ally rolls normal damage"
+      "summary": "Guard as bonus action (or reaction on your turn); taking a hit for a guarded ally rolls normal damage",
+      "secondaryAction": {
+        "zone": "bonus",
+        "name": "Formation Escort Move",
+        "cadence": "unlimited",
+        "summary": "When moving on your turn, allow a willing ally within 5 ft to move with you (ending within 5 ft, up to ally's speed)"
+      }
     },
     "effects": [
       {
         "type": "actionGrant",
         "zone": "bonus",
-        "name": "Guard / Escort Move (Formation Style)",
-        "summary": "Take Guard as a bonus action (or reaction on your turn if already a bonus action); or when moving, let a willing ally within 5 ft move with you (ending within 5 ft).",
+        "name": "Guard (Formation Style)",
+        "summary": "Take the Guard action as a bonus action (or reaction on your turn if already a bonus action).",
+        "cadence": "unlimited"
+      },
+      {
+        "type": "actionUpgrade",
+        "targetAction": "guard",
+        "newZone": "reaction",
+        "reactionKind": "standard",
+        "summary": "Take the Guard action as a reaction on your turn (upgraded from bonus action); taking a hit for a guarded ally rolls normal damage."
+      },
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Formation Escort Move",
+        "summary": "When you move on your turn, use a bonus action to allow a willing ally within 5 ft to move with you (ending within 5 ft, up to ally's speed).",
         "cadence": "unlimited"
       },
       {
@@ -3204,11 +3949,23 @@ const SW5E_FIGHTING_STYLES = [
         "surface": "defenses",
         "title": "Formation Style",
         "text": "When letting an attack targeting a guarded ally hit you instead, attacker rolls damage normally instead of max."
+      },
+      {
+        "type": "actionUpgrade",
+        "targetAction": "guard",
+        "newZone": "bonus",
+        "summary": "Take the Guard action as a bonus action."
       }
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "correspondingMastery": "Formation Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "defense",
+      "support"
+    ]
   },
   {
     "name": "Formfighting Style",
@@ -3228,12 +3985,20 @@ const SW5E_FIGHTING_STYLES = [
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Formfighting Style",
-        "text": "Once per turn, draw or stow a lightweapon without using your object interaction."
+        "text": "Once per turn, draw or stow a lightweapon without using your object interaction.",
+        "cadence": "oncePerTurn"
       }
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "correspondingMastery": "Formfighting Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "lightweapon",
+      "melee",
+      "force"
+    ]
   },
   {
     "name": "Great Weapon Style",
@@ -3257,7 +4022,14 @@ const SW5E_FIGHTING_STYLES = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "source": "Player's Handbook",
+    "correspondingMastery": "Great Weapon Mastery",
+    "quickBuildTags": [
+      "twoHanded",
+      "melee",
+      "damage"
+    ]
   },
   {
     "name": "Guerrilla Style",
@@ -3272,7 +4044,22 @@ const SW5E_FIGHTING_STYLES = [
         "zone": "bonus",
         "name": "Disengage (Guerrilla Style)",
         "summary": "Take Disengage as a bonus action (or reaction on your turn if already a bonus action); ignores unenhanced difficult terrain and grants advantage on the first check or save against speed impairment or forced movement before start of next turn.",
-        "cadence": "unlimited"
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        }
+      },
+      {
+        "type": "actionUpgrade",
+        "targetAction": "disengage",
+        "newZone": "reaction",
+        "reactionKind": "standard",
+        "summary": "Take Disengage as a reaction on your turn (upgraded from bonus action); ignores unenhanced difficult terrain and grants advantage on the first check or save against speed impairment or forced movement before start of next turn."
+      },
+      {
+        "type": "speed",
+        "mode": "walk",
+        "note": "When taking the Disengage action, ignore unenhanced difficult terrain"
       },
       {
         "type": "conditionalCheckMod",
@@ -3285,11 +4072,23 @@ const SW5E_FIGHTING_STYLES = [
         "abilities": "all",
         "mode": "advantage",
         "condition": "first save after Disengaging to avoid speed impairment or forced movement before start of next turn"
+      },
+      {
+        "type": "actionUpgrade",
+        "targetAction": "disengage",
+        "newZone": "bonus",
+        "summary": "Take the Disengage action as a bonus action; ignore unenhanced difficult terrain and gain advantage on the first check/save vs forced movement."
       }
     ],
     "durationSpec": {
       "anchor": "startOfOwnNextTurn"
-    }
+    },
+    "correspondingMastery": "Guerrilla Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "mobility",
+      "finesse"
+    ]
   },
   {
     "name": "Gunning Style",
@@ -3317,7 +4116,14 @@ const SW5E_FIGHTING_STYLES = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "correspondingMastery": "Gunning Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "ranged",
+      "blaster",
+      "damage"
+    ]
   },
   {
     "name": "Mounted Style",
@@ -3341,7 +4147,13 @@ const SW5E_FIGHTING_STYLES = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "correspondingMastery": "Mounted Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "mobility",
+      "companion"
+    ]
   },
   {
     "name": "Onslaught Style",
@@ -3362,12 +4174,35 @@ const SW5E_FIGHTING_STYLES = [
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Onslaught Style (Shove/Trip)",
-        "text": "Replace shove/trip check with a melee weapon attack vs AC (with advantage if wielding weapon in two hands)."
+        "text": "Replace shove/trip check with a melee weapon attack vs AC (with advantage if wielding weapon in two hands).",
+        "modifiesActions": [
+          "Grapple & Shove"
+        ]
+      },
+      {
+        "type": "actionUpgrade",
+        "targetAction": "dash",
+        "newZone": "reaction",
+        "reactionKind": "standard",
+        "summary": "Take the Dash action as a reaction on your turn (upgraded from bonus action)."
+      },
+      {
+        "type": "actionUpgrade",
+        "targetAction": "dash",
+        "newZone": "bonus",
+        "summary": "Take the Dash action as a bonus action."
       }
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "correspondingMastery": "Onslaught Mastery",
+    "quickBuildTags": [
+      "melee",
+      "mobility",
+      "damage"
+    ]
   },
   {
     "name": "Poisoner Style",
@@ -3382,7 +4217,23 @@ const SW5E_FIGHTING_STYLES = [
         "zone": "bonus",
         "name": "Apply Poison (Poisoner Style)",
         "summary": "Apply poisons as a bonus action (or reaction on your turn if already a bonus action).",
-        "cadence": "unlimited"
+        "cadence": "unlimited",
+        "poisonApply": {
+          "mode": "carriedPoison"
+        }
+      },
+      {
+        "type": "actionUpgrade",
+        "targetAction": "apply poison",
+        "newZone": "bonus",
+        "summary": "Apply poisons as a bonus action instead of an action."
+      },
+      {
+        "type": "actionUpgrade",
+        "targetAction": "apply poison",
+        "newZone": "reaction",
+        "reactionKind": "standard",
+        "summary": "Apply poisons as a reaction on your turn (upgraded from bonus action)."
       },
       {
         "type": "critMod",
@@ -3394,7 +4245,14 @@ const SW5E_FIGHTING_STYLES = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "correspondingMastery": "Poisoner Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "finesse",
+      "stealth",
+      "damage"
+    ]
   },
   {
     "name": "Secured Style",
@@ -3404,6 +4262,23 @@ const SW5E_FIGHTING_STYLES = [
       "summary": "Start of turn: treat fixed weapon as light shield; benefit from fixed weapons with full hand"
     },
     "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Secured: Light Shield",
+        "summary": "Start of turn: treat a fixed weapon as a light shield (+1 AC; cannot attack with it) until start of next turn.",
+        "cadence": "oncePerTurn",
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        }
+      },
+      {
+        "type": "weaponRule",
+        "kind": "fixedIgnoreFullHand",
+        "params": {
+          "ignoreFullHand": true
+        }
+      },
       {
         "type": "contextualNote",
         "surface": "defenses",
@@ -3421,6 +4296,12 @@ const SW5E_FIGHTING_STYLES = [
         "kind": "choice",
         "note": "While wielding a fixed weapon, choose whether to treat it as a light shield (+1 AC; cannot attack with it) until the start of your next turn."
       }
+    ],
+    "correspondingMastery": "Secured Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "defense"
     ]
   },
   {
@@ -3437,12 +4318,22 @@ const SW5E_FIGHTING_STYLES = [
         "name": "Sentinel Opportunity Attack",
         "summary": "Creatures provoke opportunity attacks when entering your reach or moving 5+ ft inside your reach; hitting a creature up to 1 size larger inflicts 4 slowed levels until end of turn.",
         "cadence": "unlimited",
-        "reactionKind": "standard"
+        "reactionKind": "standard",
+        "modifiesActions": [
+          "Opportunity Attack"
+        ]
       }
     ],
     "durationSpec": {
       "anchor": "endOfTargetTurn"
-    }
+    },
+    "correspondingMastery": "Sentinel Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "control",
+      "defense"
+    ]
   },
   {
     "name": "Sharpshooter Style",
@@ -3457,7 +4348,10 @@ const SW5E_FIGHTING_STYLES = [
         "zone": "bonus",
         "name": "Sharpshooter Mark (>30 ft)",
         "summary": "Mark 1 visible target >30 ft away; if it moves 5+ ft before start of next turn, make a ranged blaster opportunity attack.",
-        "cadence": "unlimited"
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        }
       },
       {
         "type": "combatTrait",
@@ -3475,7 +4369,14 @@ const SW5E_FIGHTING_STYLES = [
     ],
     "durationSpec": {
       "anchor": "startOfOwnNextTurn"
-    }
+    },
+    "correspondingMastery": "Sharpshooter Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "ranged",
+      "blaster",
+      "damage"
+    ]
   },
   {
     "name": "Shield Style",
@@ -3495,7 +4396,10 @@ const SW5E_FIGHTING_STYLES = [
         "zone": "bonus",
         "name": "Shield Shove / Trip",
         "summary": "Bonus action: shove or trip a creature within 5 ft with your shield.",
-        "cadence": "unlimited"
+        "cadence": "unlimited",
+        "modifiesActions": [
+          "Grapple & Shove"
+        ]
       },
       {
         "type": "weaponRule",
@@ -3514,7 +4418,14 @@ const SW5E_FIGHTING_STYLES = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "correspondingMastery": "Shield Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "shield",
+      "melee",
+      "defense"
+    ]
   },
   {
     "name": "Snapshot Style",
@@ -3550,7 +4461,14 @@ const SW5E_FIGHTING_STYLES = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "correspondingMastery": "Snapshot Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "ranged",
+      "blaster",
+      "mobility"
+    ]
   },
   {
     "name": "Split Style",
@@ -3573,7 +4491,14 @@ const SW5E_FIGHTING_STYLES = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "correspondingMastery": "Split Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "dualWield",
+      "melee",
+      "damage"
+    ]
   },
   {
     "name": "Spotting Style",
@@ -3591,6 +4516,13 @@ const SW5E_FIGHTING_STYLES = [
         "cadence": "unlimited"
       },
       {
+        "type": "actionUpgrade",
+        "targetAction": "search",
+        "newZone": "reaction",
+        "reactionKind": "standard",
+        "summary": "Take Search as a reaction on your turn (upgraded from bonus action)."
+      },
+      {
         "type": "conditionalCheckMod",
         "skills": "all",
         "mode": "advantage",
@@ -3601,11 +4533,23 @@ const SW5E_FIGHTING_STYLES = [
         "abilities": "all",
         "mode": "advantage",
         "condition": "determining the nature of illusions (reroll 1 die if already have advantage)"
+      },
+      {
+        "type": "actionUpgrade",
+        "targetAction": "search",
+        "newZone": "bonus",
+        "summary": "Take the Search action as a bonus action."
       }
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "correspondingMastery": "Spotting Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "ranged",
+      "support"
+    ]
   },
   {
     "name": "Superiority Style",
@@ -3626,21 +4570,27 @@ const SW5E_FIGHTING_STYLES = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "correspondingMastery": "Superiority Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "damage",
+      "control"
+    ]
   },
   {
     "name": "Throwing Style",
     "description": "You are skilled with the techniques of throwing weapons. You gain the following benefits:\n- Whenever you make a ranged attack with a thrown weapon, you can immediately draw another weapon.\n- Whenever you make a ranged attack with a thrown weapon, you can move up to 5 feet without provoking opportunity attacks.\n- When you miss with a ranged attack with a thrown weapon, you can use your bonus action to repeat the attack against a creature within 15 feet and behind your initial target. Any modifications to the original attack roll, such as advantage, disadvantage, or without your proficiency bonus, also affect this attack roll.",
     "mechanics": {
       "timing": "bonus",
-      "summary": "Free draw & 5 ft step on thrown attack; bonus action repeat miss at target 15 ft behind"
+      "summary": "Free draw & 5 ft step on thrown attack; bonus action repeat miss at target 15 ft behind (preserving roll modifiers)"
     },
     "effects": [
       {
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Ricochet Throw (Throwing Style)",
-        "summary": "On a missed ranged thrown attack, bonus action to repeat the attack against a creature within 15 ft behind initial target.",
+        "summary": "On a missed ranged thrown attack, bonus action to repeat the attack against a creature within 15 ft behind initial target (preserving original attack roll modifiers).",
         "cadence": "unlimited"
       },
       {
@@ -3657,7 +4607,14 @@ const SW5E_FIGHTING_STYLES = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "correspondingMastery": "Throwing Mastery",
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "ranged",
+      "finesse",
+      "damage"
+    ]
   },
   {
     "name": "Twin-Blade Style",
@@ -3681,7 +4638,15 @@ const SW5E_FIGHTING_STYLES = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "source": "Player's Handbook",
+    "correspondingMastery": "Twin-Blade Mastery",
+    "quickBuildTags": [
+      "twoHanded",
+      "dualWield",
+      "melee",
+      "damage"
+    ]
   },
   {
     "name": "Versatile Style",
@@ -3707,9 +4672,16 @@ const SW5E_FIGHTING_STYLES = [
     ],
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "source": "Player's Handbook",
+    "correspondingMastery": "Versatile Mastery",
+    "quickBuildTags": [
+      "melee",
+      "damage"
+    ]
   }
 ];
+
 const SW5E_FIGHTING_MASTERIES = [
   {
     "name": "Area Mastery",
@@ -3741,6 +4713,16 @@ const SW5E_FIGHTING_MASTERIES = [
           "damageBonus": "PB"
         }
       }
+    ],
+    "source": "Player's Handbook",
+    "durationSpec": {
+      "anchor": "permanent"
+    },
+    "quickBuildTags": [
+      "ranged",
+      "blaster",
+      "explosive",
+      "damage"
     ]
   },
   {
@@ -3757,6 +4739,10 @@ const SW5E_FIGHTING_MASTERIES = [
         "title": "Assisting Mastery",
         "text": "Help range is {5xProf} ft; forgo up to half your speed (if you haven't moved more than half) so the helped ally's advantaged check or attack can reroll one die once."
       }
+    ],
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "support"
     ]
   },
   {
@@ -3785,8 +4771,19 @@ const SW5E_FIGHTING_MASTERIES = [
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Berserk Mastery (Crit Revenge)",
-        "text": "When critically hit, gain advantage (or reroll 1 die if already advantage) on your first attack against that creature before end of next turn."
+        "text": "When critically hit, gain advantage (or reroll 1 die if already advantage) on your first attack against that creature before end of next turn.",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        }
       }
+    ],
+    "source": "Player's Handbook",
+    "durationSpec": {
+      "anchor": "permanent"
+    },
+    "quickBuildTags": [
+      "melee",
+      "damage"
     ]
   },
   {
@@ -3808,8 +4805,14 @@ const SW5E_FIGHTING_MASTERIES = [
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Blindfighting Mastery",
-        "text": "Once per round force a blinded attacker with disadvantage against you to reroll 1 die; once per round reroll 1 die when attacking a blinded target with advantage."
+        "text": "Once per round force a blinded attacker with disadvantage against you to reroll 1 die; once per round reroll 1 die when attacking a blinded target with advantage.",
+        "cadence": "oncePerRound"
       }
+    ],
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "defense"
     ]
   },
   {
@@ -3841,6 +4844,15 @@ const SW5E_FIGHTING_MASTERIES = [
         "summary": "Once per turn on hitting with an unarmed strike or one-handed weapon, make 1 additional unarmed strike against the same target without proficiency (−{prof}, no action).",
         "cadence": "oncePerTurn"
       }
+    ],
+    "source": "Player's Handbook",
+    "durationSpec": {
+      "anchor": "permanent"
+    },
+    "quickBuildTags": [
+      "melee",
+      "unarmed",
+      "control"
     ]
   },
   {
@@ -3848,16 +4860,37 @@ const SW5E_FIGHTING_MASTERIES = [
     "description": "You've mastered returning attacks at those who dare strike you, effortless turning aside their blades while striking them with your own. You gain the following benefits:\n- Creatures have disadvantage on damage rolls from opportunity attacks they make that hit you, and you have advantage on damage roll for opportunity attacks you make that hit.\n- When you roll a die to reduce the damage you take from a weapon, you have advantage on the die roll.\n- Once per round, when a creature provokes an opportunity attack from you, you can choose to gain a special reaction which you can only use to make that opportunity attack. If you do so, you make the opportunity attack without the aid of your proficiency bonus.\n- When you would be the target of a weapon attack, you can immediately use your reaction to make an opportunity attack against the target without your proficiency bonus. On a hit, the target suffers the attack's normal effects, and you impose disadvantage on the triggering roll.",
     "mechanics": {
       "timing": "reaction",
-      "summary": "Reaction opportunity attack (−{prof}) when targeted to impose disadvantage; once per round special opportunity attack (−{prof})"
+      "summary": "Reaction when targeted by a weapon attack: opportunity attack (−{prof}); on hit impose disadvantage on triggering roll",
+      "secondaryAction": {
+        "zone": "reaction",
+        "name": "Counterstrike: Special OA",
+        "reactionKind": "special",
+        "cadence": "oncePerRound",
+        "summary": "Once per round when a creature provokes an opportunity attack, gain a special reaction to make it without proficiency (−{prof})"
+      }
     },
     "effects": [
       {
         "type": "actionGrant",
         "zone": "reaction",
-        "name": "Counterstrike Parry-Riposte",
-        "summary": "Once per round special reaction for an opportunity attack without proficiency (−{prof}); or reaction when targeted by a weapon attack to make an opportunity attack (−{prof}) imposing disadvantage on the triggering attack on hit.",
+        "name": "Counterstrike Riposte",
+        "summary": "Reaction when targeted by a weapon attack: make an opportunity attack without proficiency (−{prof}); on hit impose disadvantage on the triggering roll.",
+        "cadence": "unlimited",
+        "reactionKind": "standard",
+        "modifiesActions": [
+          "Opportunity Attack"
+        ]
+      },
+      {
+        "type": "actionGrant",
+        "zone": "reaction",
+        "name": "Counterstrike: Special OA",
+        "summary": "Once per round when a creature provokes an opportunity attack, gain a special reaction to make that opportunity attack without proficiency (−{prof}).",
         "cadence": "oncePerRound",
-        "reactionKind": "special"
+        "reactionKind": "special",
+        "modifiesActions": [
+          "Opportunity Attack"
+        ]
       },
       {
         "type": "contextualNote",
@@ -3865,6 +4898,11 @@ const SW5E_FIGHTING_MASTERIES = [
         "title": "Counterstrike Mastery",
         "text": "Incoming opportunity attack damage has disadvantage; your opportunity attack damage has advantage; advantage on dice rolled to reduce weapon damage."
       }
+    ],
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "damage"
     ]
   },
   {
@@ -3884,6 +4922,13 @@ const SW5E_FIGHTING_MASTERIES = [
         "condition": "relying on sight in dim light"
       },
       {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Covert Strike (Covert Mastery)",
+        "cadence": "oncePerTurn",
+        "summary": "Once per turn, when you deal damage to a creature with an unarmed strike or weapon attack while hidden from it, deal +{prof} additional damage."
+      },
+      {
         "type": "contextualNote",
         "surface": "skills",
         "skills": [
@@ -3891,7 +4936,23 @@ const SW5E_FIGHTING_MASTERIES = [
         ],
         "title": "Covert Mastery",
         "text": "Hide when lightly obscured; missing while hidden doesn't reveal you; once per turn +{prof} damage when dealing weapon or unarmed damage while hidden."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "attacks",
+        "title": "Covert Mastery",
+        "cadence": "oncePerTurn",
+        "text": "Missing an unarmed strike or weapon attack while hidden doesn't automatically reveal your position; once per turn deal +{prof} damage when dealing weapon or unarmed damage while hidden."
       }
+    ],
+    "source": "Player's Handbook",
+    "durationSpec": {
+      "anchor": "permanent"
+    },
+    "quickBuildTags": [
+      "stealth",
+      "finesse",
+      "ranged"
     ]
   },
   {
@@ -3929,6 +4990,11 @@ const SW5E_FIGHTING_MASTERIES = [
         "title": "Defense Mastery (Don/Doff)",
         "text": "Armor don and doff times are halved."
       }
+    ],
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "heavyArmor",
+      "defense"
     ]
   },
   {
@@ -3959,7 +5025,10 @@ const SW5E_FIGHTING_MASTERIES = [
         "name": "Disrupting Opportunity Attack",
         "summary": "Creatures within 30 ft that you can see provoke an opportunity attack when casting a chosen-type power.",
         "cadence": "unlimited",
-        "reactionKind": "standard"
+        "reactionKind": "standard",
+        "modifiesActions": [
+          "Opportunity Attack"
+        ]
       },
       {
         "type": "contextualNote",
@@ -3967,6 +5036,14 @@ const SW5E_FIGHTING_MASTERIES = [
         "title": "Disruption Mastery (Concentration)",
         "text": "Concentration save DCs you force increase by +{prof}."
       }
+    ],
+    "source": "Player's Handbook",
+    "durationSpec": {
+      "anchor": "instant"
+    },
+    "quickBuildTags": [
+      "control",
+      "defense"
     ]
   },
   {
@@ -3986,11 +5063,38 @@ const SW5E_FIGHTING_MASTERIES = [
         }
       },
       {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Dual Wield TWF Options",
+        "summary": "When using your bonus action for Two-Weapon Fighting, forgo 1+ attacks for +1 AC each until the start of your next turn, or forgo proficiency (−{prof}) on 1 attack to make an additional attack without proficiency.",
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        }
+      },
+      {
         "type": "contextualNote",
         "surface": "attacks",
-        "title": "Dual Wield Mastery (Reload & OA)",
-        "text": "Reload two weapons at once with no free hand while wielding separate weapons; once per round make an opportunity attack with both weapons."
+        "title": "Dual Wield Mastery (Dual Reload)",
+        "text": "Reload two weapons at once with no free hand while wielding separate weapons in each hand."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "combat.reaction",
+        "title": "Dual Wield Mastery (Dual Opportunity Attack)",
+        "cadence": "oncePerRound",
+        "text": "Once per round, when you make an opportunity attack while wielding separate weapons in each hand, you can attack with both weapons (separate attack rolls)."
       }
+    ],
+    "source": "Player's Handbook",
+    "durationSpec": {
+      "anchor": "startOfOwnNextTurn"
+    },
+    "quickBuildTags": [
+      "dualWield",
+      "melee",
+      "finesse",
+      "damage"
     ]
   },
   {
@@ -4019,8 +5123,20 @@ const SW5E_FIGHTING_MASTERIES = [
         "name": "Duelist Parry / Hasty Strike",
         "summary": "Wielding 1 proficient one-handed weapon: reaction on melee hit to add +{prof} AC for that attack; or forgo proficiency (−{prof}) on 1 Attack-action strike for a reaction attack (−{prof}).",
         "cadence": "unlimited",
-        "reactionKind": "standard"
+        "reactionKind": "standard",
+        "durationSpec": {
+          "anchor": "onUse"
+        }
       }
+    ],
+    "source": "Player's Handbook",
+    "durationSpec": {
+      "anchor": "onUse"
+    },
+    "quickBuildTags": [
+      "melee",
+      "finesse",
+      "damage"
     ]
   },
   {
@@ -4042,6 +5158,12 @@ const SW5E_FIGHTING_MASTERIES = [
         "reactionKind": "standard",
         "summary": "Reaction to catch weapon if disarmed; in light/no armor without shield, reaction on weapon miss for a counterattack (−{prof}) or on weapon hit to impose −{prof} to the attack roll."
       }
+    ],
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "lightArmor",
+      "defense",
+      "mobility"
     ]
   },
   {
@@ -4077,6 +5199,12 @@ const SW5E_FIGHTING_MASTERIES = [
           "damageBonus": "PB"
         }
       }
+    ],
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "explosive",
+      "ranged",
+      "damage"
     ]
   },
   {
@@ -4105,6 +5233,11 @@ const SW5E_FIGHTING_MASTERIES = [
         "reactionKind": "standard",
         "summary": "Reaction when a weapon misses an ally within 5 ft for a weapon attack (−{prof}), or when it hits to impose −{prof} to the attack roll."
       }
+    ],
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "defense",
+      "support"
     ]
   },
   {
@@ -4134,6 +5267,12 @@ const SW5E_FIGHTING_MASTERIES = [
         "cadence": "oncePerTurn",
         "text": "Once per turn forgo proficiency (−{prof}) on a melee attack to adopt a lightsaber form without your bonus action; once per turn forgo proficiency (−{prof}) to cleave an adjacent foe within 5 ft for {2xProf} weapon-type damage."
       }
+    ],
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "lightweapon",
+      "melee",
+      "force"
     ]
   },
   {
@@ -4176,6 +5315,12 @@ const SW5E_FIGHTING_MASTERIES = [
         "cadence": "unlimited",
         "summary": "Bonus action melee attack on critical hit or 0-HP kill; or on miss with a proficient two-handed light- or vibroweapon, bonus action repeat attack dealing {strModFloor0} kinetic damage on hit."
       }
+    ],
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "twoHanded",
+      "melee",
+      "damage"
     ]
   },
   {
@@ -4209,6 +5354,11 @@ const SW5E_FIGHTING_MASTERIES = [
         "cadence": "oncePerTurn",
         "text": "On opportunity attack hit, move up to half speed without provoking from that target; once per turn on weapon hit, deal +{2xProf} damage if another non-incapacitated enemy of the target is within 5 ft."
       }
+    ],
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "mobility",
+      "finesse"
     ]
   },
   {
@@ -4248,6 +5398,12 @@ const SW5E_FIGHTING_MASTERIES = [
         "cadence": "unlimited",
         "text": "Creatures succeeding on your burst or rapid save still take damage equal to the weapon's governing ability modifier."
       }
+    ],
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "ranged",
+      "blaster",
+      "damage"
     ]
   },
   {
@@ -4282,12 +5438,43 @@ const SW5E_FIGHTING_MASTERIES = [
         "summary": "Bonus action (or reaction on your turn if already a bonus action): controlled beast makes 1 melee attack, or take a vehicle action (no duplicate action per turn)."
       },
       {
+        "type": "actionUpgrade",
+        "targetAction": "controlled beast melee attack",
+        "newZone": "bonus",
+        "summary": "Command your controlled beast mount to make a melee attack as a bonus action."
+      },
+      {
+        "type": "actionUpgrade",
+        "targetAction": "controlled beast melee attack",
+        "newZone": "reaction",
+        "reactionKind": "standard",
+        "summary": "Command your controlled beast mount to make a melee attack as a reaction on your turn (upgraded from bonus action)."
+      },
+      {
+        "type": "actionUpgrade",
+        "targetAction": "vehicle action",
+        "newZone": "bonus",
+        "summary": "Take a vehicle action as a bonus action instead of an action."
+      },
+      {
+        "type": "actionUpgrade",
+        "targetAction": "vehicle action",
+        "newZone": "reaction",
+        "reactionKind": "standard",
+        "summary": "Take a vehicle action as a reaction on your turn (upgraded from bonus action)."
+      },
+      {
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Mounted Mastery (Charge)",
         "cadence": "oncePerTurn",
         "text": "Once per turn, gain advantage on a melee weapon attack against an unmounted creature smaller than your mount and deal +{prof} damage on hit."
       }
+    ],
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "mobility",
+      "companion"
     ]
   },
   {
@@ -4307,7 +5494,10 @@ const SW5E_FIGHTING_MASTERIES = [
         "name": "Onslaught Opportunity Attack",
         "cadence": "unlimited",
         "reactionKind": "standard",
-        "summary": "Creatures falling prone or standing from prone within 5 ft provoke opportunity attacks."
+        "summary": "Creatures falling prone or standing from prone within 5 ft provoke opportunity attacks.",
+        "modifiesActions": [
+          "Opportunity Attack"
+        ]
       },
       {
         "type": "rerollRule",
@@ -4322,6 +5512,12 @@ const SW5E_FIGHTING_MASTERIES = [
         "cadence": "oncePerTurn",
         "text": "Once per turn, after moving at least 10 ft straight toward a creature immediately before hitting it with a melee weapon attack, deal +{prof} damage."
       }
+    ],
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "mobility",
+      "damage"
     ]
   },
   {
@@ -4358,6 +5554,12 @@ const SW5E_FIGHTING_MASTERIES = [
         "cadence": "unlimited",
         "text": "Applied poison lasts +1 extra hit/ammo; poisoned creatures have disadvantage on saves vs your poisons."
       }
+    ],
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "finesse",
+      "stealth",
+      "damage"
     ]
   },
   {
@@ -4372,12 +5574,27 @@ const SW5E_FIGHTING_MASTERIES = [
     },
     "effects": [
       {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Secured Mastery (+prof AC)",
+        "summary": "Once per turn forgo a fixed weapon attack to add +{prof} AC against 1 attack that would hit before start of next turn.",
+        "cadence": "oncePerTurn",
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        }
+      },
+      {
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Secured Mastery",
         "cadence": "oncePerTurn",
         "text": "Wield up to {strMod} item(s) per forearm; reload fixed weapons via reaction or object interaction (or free once per turn if already; requires 1 free hand); once per turn free fixed attack (−{prof}) on non-fixed miss; once per turn forgo fixed attack for +{prof} AC against 1 hit before start of next turn."
       }
+    ],
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "defense"
     ]
   },
   {
@@ -4408,8 +5625,14 @@ const SW5E_FIGHTING_MASTERIES = [
       }
     ],
     "durationSpec": {
-      "anchor": "permanent"
-    }
+      "anchor": "startOfOwnNextTurn"
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "control",
+      "defense"
+    ]
   },
   {
     "name": "Sharpshooter Mastery",
@@ -4443,7 +5666,13 @@ const SW5E_FIGHTING_MASTERIES = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "ranged",
+      "blaster",
+      "damage"
+    ]
   },
   {
     "name": "Shield Mastery",
@@ -4473,7 +5702,13 @@ const SW5E_FIGHTING_MASTERIES = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "shield",
+      "melee",
+      "defense"
+    ]
   },
   {
     "name": "Snapshot Mastery",
@@ -4513,7 +5748,13 @@ const SW5E_FIGHTING_MASTERIES = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "ranged",
+      "blaster",
+      "mobility"
+    ]
   },
   {
     "name": "Split Mastery",
@@ -4557,7 +5798,13 @@ const SW5E_FIGHTING_MASTERIES = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "dualWield",
+      "melee",
+      "damage"
+    ]
   },
   {
     "name": "Spotting Mastery",
@@ -4597,7 +5844,12 @@ const SW5E_FIGHTING_MASTERIES = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "ranged",
+      "support"
+    ]
   },
   {
     "name": "Superiority Mastery",
@@ -4631,11 +5883,24 @@ const SW5E_FIGHTING_MASTERIES = [
         "max": "proficiency",
         "die": "d4",
         "recharge": "long"
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Superiority Mastery (Free d4 Maneuver)",
+        "resourceId": "superiority_mastery_d4",
+        "summary": "When using your chosen maneuver, roll a d4 instead of expending a superiority die ({prof} uses per long rest).",
+        "cadence": "unlimited"
       }
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "damage",
+      "control"
+    ]
   },
   {
     "name": "Throwing Mastery",
@@ -4659,11 +5924,26 @@ const SW5E_FIGHTING_MASTERIES = [
         "durationSpec": {
           "anchor": "endOfOwnNextTurn"
         }
+      },
+      {
+        "type": "contextualNote",
+        "surface": "attacks",
+        "title": "Throwing Mastery",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
+        "text": "When you hit a creature with a ranged attack with a thrown weapon, you have advantage on your next melee weapon attack against that creature before the end of your next turn."
       }
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "ranged",
+      "finesse",
+      "damage"
+    ]
   },
   {
     "name": "Twin-Blade Mastery",
@@ -4702,7 +5982,14 @@ const SW5E_FIGHTING_MASTERIES = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "twoHanded",
+      "dualWield",
+      "melee",
+      "damage"
+    ]
   },
   {
     "name": "Versatile Mastery",
@@ -4732,8 +6019,856 @@ const SW5E_FIGHTING_MASTERIES = [
     ],
     "durationSpec": {
       "anchor": "permanent"
-    }
+    },
+    "source": "Player's Handbook",
+    "quickBuildTags": [
+      "melee",
+      "damage"
+    ]
   }
 ];
 
-const SW5E_LIGHTSABER_FORMS = [{"name":"Aqinos Form","description":"As a part of the bonus action to adopt this form, if you cast a tech power of 1st level or higher as your action, but no higher than half your Max Power Level, you can make one melee weapon attack.","mechanics":{"timing":"bonus","summary":"Make 1 melee weapon attack after casting a 1st+ level tech power (≤ {halfMaxTechPowerLevel})","duration":"Instant (on adopt)"},"prerequisite":"The ability to cast tech powers","effects":[{"type":"actionGrant","zone":"bonus","name":"Aqinos Form","summary":"If you cast a 1st+ level tech power (≤ {halfMaxTechPowerLevel}) as your action, make one melee weapon attack.","durationSpec":{"anchor":"instant"},"cadence":"unlimited"}],"durationSpec":{"anchor":"instant"},"cadence":"unlimited"},{"name":"Ataru Form","description":"As a part of the bonus action to adopt this form, you can leap up to 15 feet to an unoccupied space you can see.","mechanics":{"timing":"bonus","summary":"Leap up to 15 ft to an unoccupied space you can see","duration":"Instant (on adopt)"},"effects":[{"type":"actionGrant","zone":"bonus","name":"Ataru Form","summary":"Bonus action: leap up to 15 feet to an unoccupied space you can see.","durationSpec":{"anchor":"instant"},"cadence":"unlimited"}],"durationSpec":{"anchor":"instant"},"cadence":"unlimited"},{"name":"Bakuuni Hand Form","description":"As a part of the bonus action to adopt this form, if you took the Attack action and would be able to use your bonus action to make an unarmed strike, you can do so as a part of this bonus action.\n\nUntil the start of your next turn, when a creature enters your reach or moves while within your reach, you can use your reaction to attempt to shove the creature. On a success, you can choose shove the target an additional 5 feet.","mechanics":{"timing":"bonus","activeReaction":"Shove creature entering/moving in reach (+5 ft push)","summary":"Unarmed strike as part of bonus action; reaction shove (+5 ft) when foe enters/moves in reach","duration":"Until start of next turn"},"effects":[{"type":"actionGrant","zone":"bonus","name":"Bakuuni Hand Form","summary":"Bonus action: include a bonus-action unarmed strike (if eligible from Attack action); until start of next turn, reaction when creature enters/moves in reach to shove (+5 ft extra push on success).","durationSpec":{"anchor":"startOfOwnNextTurn"},"cadence":"unlimited"},{"type":"actionGrant","zone":"reaction","name":"Bakuuni Hand Form (Reaction)","summary":"Until start of next turn, when a creature enters or moves within your reach, use your reaction to shove it (+5 ft extra push on success).","when":{"activeEffect":"Bakuuni Hand Form"},"durationSpec":{"anchor":"startOfOwnNextTurn"},"reactionKind":"standard","cadence":"unlimited"}],"durationSpec":{"anchor":"startOfOwnNextTurn"},"cadence":"unlimited"},{"name":"Djem So Form","description":"Before the end of your next turn, you can add half your Wisdom or Charisma modifier (your choice, minimum of +1) to one ability check or attack roll you make using Strength.","mechanics":{"timing":"bonus","summary":"Add +{halfForceMod} to one Strength check or attack roll before end of next turn","duration":"Before end of next turn"},"effects":[{"type":"actionGrant","zone":"bonus","name":"Djem So Form","summary":"Before end of next turn, add +{halfForceMod} to one Strength ability check or attack roll.","durationSpec":{"anchor":"endOfOwnNextTurn"},"cadence":"unlimited"},{"type":"weaponRule","kind":"djemSoStrBonus","durationSpec":{"anchor":"endOfOwnNextTurn"},"when":{"activeEffect":"Djem So Form"}},{"type":"conditionalCheckMod","ability":"Strength","mode":"bonus","valueFormula":"halfForceMod","condition":"one Strength ability check before end of next turn","durationSpec":{"anchor":"endOfOwnNextTurn"},"when":{"activeEffect":"Djem So Form"}},{"type":"contextualNote","surface":"attacks","title":"Djem So Form","text":"Add +{halfForceMod} to one Strength attack roll before end of next turn.","durationSpec":{"anchor":"endOfOwnNextTurn"},"when":{"activeEffect":"Djem So Form"}}],"durationSpec":{"anchor":"endOfOwnNextTurn"},"cadence":"unlimited"},{"name":"Drallig Form","description":"Until the start of your next turn, you gain a special reaction. When a creature enters your reach or moves while within your reach, you can use this special reaction to leap to an unoccupied space you can see within 10 feet without provoking opportunity attacks from that creature.","mechanics":{"timing":"bonus","activeReaction":"Special reaction: leap 10 ft without opportunity attack when creature enters or moves in reach","summary":"Special reaction: leap 10 ft without opportunity attack when creature enters or moves in reach","duration":"Until start of next turn","specialReaction":true},"effects":[{"type":"actionGrant","zone":"bonus","name":"Drallig Form","summary":"Bonus action: until start of next turn, gain a special reaction to leap 10 ft without provoking opportunity attacks when a creature enters or moves in reach.","durationSpec":{"anchor":"startOfOwnNextTurn"},"cadence":"unlimited"},{"type":"actionGrant","zone":"reaction","name":"Drallig Form (Special Reaction)","summary":"Until start of next turn, special reaction when a creature enters or moves in reach: leap up to 10 ft without provoking opportunity attacks from it.","when":{"activeEffect":"Drallig Form"},"durationSpec":{"anchor":"startOfOwnNextTurn"},"reactionKind":"special","cadence":"unlimited"}],"durationSpec":{"anchor":"startOfOwnNextTurn"},"cadence":"unlimited"},{"name":"Ishu Form","description":"If there is a friendly creature within 15 feet of you, you can move up to 10 feet without provoking opportunity attacks. You must end this movement within 5 feet of the friendly creature.","mechanics":{"timing":"bonus","summary":"Move 10 ft without opportunity attack, ending within 5 ft of an ally within 15 ft","duration":"Instant (on adopt)"},"effects":[{"type":"actionGrant","zone":"bonus","name":"Ishu Form","summary":"If an ally is within 15 ft, move up to 10 ft without provoking opportunity attacks, ending within 5 ft of that ally.","durationSpec":{"anchor":"instant"},"cadence":"unlimited"}],"durationSpec":{"anchor":"instant"},"cadence":"unlimited"},{"name":"Jar'Kai Form","description":"As a part of the bonus action to adopt this form, if you took the Attack action, you can engage in Double- or Two-Weapon Fighting. \n\nEach time you hit with an attack on this turn, you can move up to 5 feet without provoking opportunity attacks from the creature you hit.","mechanics":{"timing":"bonus","summary":"Engage Double-Weapon / Two-Weapon Fighting on adopt; move 5 ft without opportunity attack each time you hit this turn","duration":"This turn"},"effects":[{"type":"actionGrant","zone":"bonus","name":"Jar'Kai Form","summary":"Engage in Double- or Two-Weapon Fighting (if you took the Attack action); each hit this turn lets you move 5 ft without provoking opportunity attacks from the hit creature.","durationSpec":{"anchor":"endOfOwnTurn"},"cadence":"unlimited"},{"type":"contextualNote","surface":"attacks","title":"Jar'Kai Form","text":"Each time you hit with an attack this turn, move up to 5 ft without provoking opportunity attacks from the creature you hit.","when":{"activeEffect":"Jar'Kai Form"},"durationSpec":{"anchor":"endOfOwnTurn"}}],"durationSpec":{"anchor":"endOfOwnTurn"},"cadence":"unlimited"},{"name":"Juyo Form","description":"Until the start of your next turn, your critical hit range with weapons increases by 1.","mechanics":{"timing":"bonus","summary":"Weapon critical hit range increases by 1 until start of next turn","duration":"Until start of next turn"},"effects":[{"type":"actionGrant","zone":"bonus","name":"Juyo Form","summary":"Bonus action: until start of next turn, your critical hit range with weapons increases by 1.","durationSpec":{"anchor":"startOfOwnNextTurn"},"cadence":"unlimited"},{"type":"critMod","critRangeDelta":1,"when":{"activeEffect":"Juyo Form"},"durationSpec":{"anchor":"startOfOwnNextTurn"}}],"durationSpec":{"anchor":"startOfOwnNextTurn"},"cadence":"unlimited"},{"name":"Makashi Form","description":"Until the start of your next turn, you gain a special reaction. When a creature makes a melee weapon attack against you and misses, you can use this special reaction to make an opportunity attack against that creature.","mechanics":{"timing":"bonus","activeReaction":"Special reaction: opportunity attack when a melee weapon attack misses you","summary":"Special reaction: opportunity attack when a melee weapon attack misses you","duration":"Until start of next turn","specialReaction":true},"effects":[{"type":"actionGrant","zone":"bonus","name":"Makashi Form","summary":"Bonus action: until start of next turn, gain a special reaction to make an opportunity attack when a melee weapon attack misses you.","durationSpec":{"anchor":"startOfOwnNextTurn"},"cadence":"unlimited"},{"type":"actionGrant","zone":"reaction","name":"Makashi Form (Special Reaction)","summary":"Until start of next turn, special reaction when a melee weapon attack misses you to make an opportunity attack against the attacker.","when":{"activeEffect":"Makashi Form"},"durationSpec":{"anchor":"startOfOwnNextTurn"},"reactionKind":"special","cadence":"unlimited"}],"durationSpec":{"anchor":"startOfOwnNextTurn"},"cadence":"unlimited"},{"name":"Niman Form","description":"As a part of the bonus action to adopt this form, if you took the Attack action, you can engage in Double- or Two-Weapon Fighting. \n\nUntil the end of your next turn, you can use Wisdom or Charisma instead of Strength or Dexterity for the attack and damage rolls of your melee weapon attacks. You must use the same modifier for both rolls.","mechanics":{"timing":"bonus","summary":"Engage Double-Weapon / Two-Weapon Fighting on adopt; use Wisdom/Charisma for melee weapon attack & damage until end of next turn","duration":"Until end of next turn"},"effects":[{"type":"actionGrant","zone":"bonus","name":"Niman Form","summary":"Engage in Double- or Two-Weapon Fighting (if you took the Attack action); until end of next turn, use Wisdom or Charisma instead of Strength or Dexterity for melee weapon attack and damage rolls.","durationSpec":{"anchor":"endOfOwnNextTurn"},"cadence":"unlimited"},{"type":"weaponRule","kind":"nimanForceMelee","when":{"activeEffect":"Niman Form"},"durationSpec":{"anchor":"endOfOwnNextTurn"}}],"durationSpec":{"anchor":"endOfOwnNextTurn"},"cadence":"unlimited"},{"name":"Shien Form","description":"Before the end of your next turn, you can add half your Wisdom or Charisma modifier (your choice, minimum of +1) to your AC against one attack.","mechanics":{"timing":"bonus","summary":"Add +{halfForceMod} to AC against one attack before end of next turn","duration":"Before end of next turn"},"effects":[{"type":"actionGrant","zone":"bonus","name":"Shien Form","summary":"Before end of next turn, add +{halfForceMod} to AC against one attack.","durationSpec":{"anchor":"endOfOwnNextTurn"},"cadence":"unlimited"},{"type":"acBonus","formula":"halfForceMod","when":{"activeEffect":"Shien Form"},"durationSpec":{"anchor":"endOfOwnNextTurn"}}],"durationSpec":{"anchor":"endOfOwnNextTurn"},"cadence":"unlimited"},{"name":"Shii-Cho Form","description":"As a part of the bonus action to adopt this form, if you took the Attack action, you can engage in Double- or Two-Weapon Fighting.\n\nAdditionally, the first time you hit a Large or smaller creature within 5 feet of you with a weapon attack before the end of your next turn, you can force the target to make a Strength saving throw (DC = 8 + your bonus to attacks with the weapon). On a failed save, it is pushed back 5 feet, and you can immediately move into the space it just vacated without provoking opportunity attacks.","mechanics":{"timing":"bonus","summary":"Engage Double-Weapon / Two-Weapon Fighting on adopt; first hit forces Strength save (DC 8 + attack bonus) or push 5 ft + step in","duration":"Before end of next turn"},"effects":[{"type":"actionGrant","zone":"bonus","name":"Shii-Cho Form","summary":"Engage in Double- or Two-Weapon Fighting (if you took the Attack action); first hit on a Large or smaller foe within 5 ft forces a Strength save (DC 8 + weapon attack bonus) or push 5 ft and step in without provoking.","durationSpec":{"anchor":"endOfOwnNextTurn"},"cadence":"unlimited"},{"type":"weaponRule","kind":"shiiChoPush","when":{"activeEffect":"Shii-Cho Form"},"durationSpec":{"anchor":"endOfOwnNextTurn"}},{"type":"contextualNote","surface":"attacks","title":"Shii-Cho Form","text":"First hit on a Large or smaller creature within 5 ft before end of next turn forces a Strength save (DC 8 + weapon attack bonus) or push 5 ft and step into vacated space without provoking.","when":{"activeEffect":"Shii-Cho Form"},"durationSpec":{"anchor":"endOfOwnNextTurn"}}],"durationSpec":{"anchor":"endOfOwnNextTurn"},"cadence":"unlimited"},{"name":"Sokan Form","description":"Until the start of your next turn, you ignore difficult terrain. Additionally, when a hostile creature makes a melee weapon attack against you, you can use your reaction to move to another space within 5 feet of that creature without provoking opportunity attacks, imposing disadvantage on the triggering roll.","mechanics":{"timing":"bonus","activeReaction":"Sidestep within 5 ft of melee attacker without opportunity attack, imposing disadvantage","summary":"Ignore difficult terrain; reaction sidestep within 5 ft of melee attacker to impose disadvantage","duration":"Until start of next turn"},"effects":[{"type":"actionGrant","zone":"bonus","name":"Sokan Form","summary":"Bonus action: until start of next turn, ignore difficult terrain and gain a reaction to sidestep within 5 ft of a melee attacker without provoking to impose disadvantage.","durationSpec":{"anchor":"startOfOwnNextTurn"},"cadence":"unlimited"},{"type":"speed","mode":"walk","ignoreDifficultTerrain":true,"when":{"activeEffect":"Sokan Form"},"durationSpec":{"anchor":"startOfOwnNextTurn"}},{"type":"actionGrant","zone":"reaction","name":"Sokan Form (Reaction)","summary":"Reaction when targeted by a melee weapon attack: move to another space within 5 ft of the attacker without provoking opportunity attacks and impose disadvantage on that roll.","when":{"activeEffect":"Sokan Form"},"durationSpec":{"anchor":"startOfOwnNextTurn"},"reactionKind":"standard","cadence":"unlimited"}],"durationSpec":{"anchor":"startOfOwnNextTurn"},"cadence":"unlimited"},{"name":"Soresu Form","description":"The first time you take kinetic, energy, or ion damage from a weapon before the end of your next turn, that damage is reduced by half.","mechanics":{"timing":"bonus","summary":"First kinetic, energy, or ion weapon damage taken before end of next turn is halved","duration":"Before end of next turn"},"effects":[{"type":"actionGrant","zone":"bonus","name":"Soresu Form","summary":"Bonus action: halve the first kinetic, energy, or ion weapon damage you take before the end of your next turn.","durationSpec":{"anchor":"endOfOwnNextTurn"},"cadence":"unlimited"},{"type":"contextualNote","surface":"defenses","title":"Soresu Form","text":"First kinetic, energy, or ion weapon damage taken before end of next turn is halved.","when":{"activeEffect":"Soresu Form"},"durationSpec":{"anchor":"endOfOwnNextTurn"}}],"durationSpec":{"anchor":"endOfOwnNextTurn"},"cadence":"unlimited"},{"name":"Trakata Form","description":"As a part of the bonus action to adopt this form, you can flourish your weapon to attempt to distract an enemy you can see. Make a Dexterity (Sleight of Hand) or Charisma (Deception) check (your choice) contested by a Wisdom (Perception) check of one creature that you can see within 5 feet of you. On a success, that creature has disadvantage on the next attack roll it makes against you.","mechanics":{"timing":"bonus","summary":"Sleight of Hand/Deception against Perception (5 ft) → target's next attack against you has disadvantage","duration":"Instant (on adopt)"},"effects":[{"type":"actionGrant","zone":"bonus","name":"Trakata Form","summary":"Bonus action: Sleight of Hand or Deception vs Perception of visible enemy within 5 ft; on success, target has disadvantage on its next attack roll against you.","durationSpec":{"anchor":"instant"},"cadence":"unlimited"}],"durationSpec":{"anchor":"instant"},"cadence":"unlimited"},{"name":"Trispzest Form","description":"Once before the start of your next turn, you have advantage on a melee weapon attack against a creature that is frightened of you.","mechanics":{"timing":"bonus","summary":"Once before next turn: advantage on a melee weapon attack against a creature frightened of you","duration":"Before start of next turn"},"effects":[{"type":"actionGrant","zone":"bonus","name":"Trispzest Form","summary":"Bonus action: once before start of next turn, gain advantage on a melee weapon attack against a creature frightened of you.","durationSpec":{"anchor":"startOfOwnNextTurn"},"cadence":"unlimited"},{"type":"contextualNote","surface":"attacks","title":"Trispzest Form","text":"Once before start of next turn, gain advantage on a melee weapon attack against a creature frightened of you.","when":{"activeEffect":"Trispzest Form"},"durationSpec":{"anchor":"startOfOwnNextTurn"}}],"durationSpec":{"anchor":"startOfOwnNextTurn"},"cadence":"unlimited"},{"name":"Twilight Form","description":"As a part of the bonus action to adopt this form, you can mask yourself with the force to attempt to hide from an enemy you can see. Make a Dexterity (Stealth) check contested by a Wisdom (Perception) check of one creature that you can see within 5 feet of you. On a success, you become invisible to that creature until the start of your next turn, or until you attack, cast a power, or otherwise take a hostile action against it.","mechanics":{"timing":"bonus","summary":"Stealth against Perception (5 ft) → invisible to target until start of next turn or hostile action","duration":"Until start of next turn"},"effects":[{"type":"actionGrant","zone":"bonus","name":"Twilight Form","summary":"Bonus action: Stealth vs Perception of visible enemy within 5 ft; on success, invisible to it until start of next turn or until you attack/cast/act hostilely.","durationSpec":{"anchor":"startOfOwnNextTurn"},"cadence":"unlimited"},{"type":"contextualNote","surface":"defenses","title":"Twilight Form","text":"Invisible to the target until the start of your next turn, or until you attack, cast a power, or otherwise take a hostile action against it.","when":{"activeEffect":"Twilight Form"},"durationSpec":{"anchor":"startOfOwnNextTurn"}}],"durationSpec":{"anchor":"startOfOwnNextTurn"},"cadence":"unlimited"},{"name":"Vaapad Form","description":"Once before the start of your next turn, if you would have advantage on a melee weapon attack, you can choose to forgo the advantage. If you do so, you can make one melee weapon attack against the same target (no action required), also without advantage.","mechanics":{"timing":"bonus","summary":"Once before next turn: forgo advantage on a melee attack to make 1 free melee attack (no advantage)","duration":"Before start of next turn"},"effects":[{"type":"actionGrant","zone":"bonus","name":"Vaapad Form","summary":"Bonus action: once before start of next turn, forgo advantage on a melee weapon attack to make one extra melee weapon attack against the same target (no action, without advantage).","durationSpec":{"anchor":"startOfOwnNextTurn"},"cadence":"unlimited"},{"type":"contextualNote","surface":"attacks","title":"Vaapad Form","text":"Once before start of next turn, forgo advantage on a melee weapon attack to make one extra melee weapon attack against the same target without advantage (no action).","when":{"activeEffect":"Vaapad Form"},"durationSpec":{"anchor":"startOfOwnNextTurn"}}],"durationSpec":{"anchor":"startOfOwnNextTurn"},"cadence":"unlimited"},{"name":"Vonil Form","description":"If you took the Attack action before adopting this form, you can direct one of your allies to strike a creature you hit with an attack. Choose a friendly creature that can see or hear you and is within 5 feet of the creature you hit with an attack. That creature can immediately use its reaction to make one weapon attack against the same creature.","mechanics":{"timing":"bonus","summary":"After Attack action: ally within 5 ft of hit target uses reaction to make 1 weapon attack","duration":"Instant (after Attack action)"},"effects":[{"type":"actionGrant","zone":"bonus","name":"Vonil Form","summary":"Bonus action (after Attack action): an ally within 5 ft of a creature you hit can use its reaction to make one weapon attack against that creature.","durationSpec":{"anchor":"instant"},"cadence":"unlimited"}],"durationSpec":{"anchor":"instant"},"cadence":"unlimited"},{"name":"Ysannanite Form","description":"As a part of the bonus action to adopt this form, if you took the Attack action, you can engage in Double- or Two-Weapon Fighting. \n\nAdditionally, until the end of your next turn, when making a ranged weapon attack while you are within 5 feet of a hostile creature, you do not have disadvantage on the attack roll.","mechanics":{"timing":"bonus","summary":"Engage Double-Weapon / Two-Weapon Fighting on adopt; no disadvantage on ranged weapon attacks within 5 ft","duration":"Until end of next turn"},"effects":[{"type":"actionGrant","zone":"bonus","name":"Ysannanite Form","summary":"Engage in Double- or Two-Weapon Fighting (if you took the Attack action); until end of next turn, no disadvantage on ranged weapon attacks within 5 ft of a hostile creature.","durationSpec":{"anchor":"endOfOwnNextTurn"},"cadence":"unlimited"},{"type":"combatTrait","kind":"noCloseRangedDisadv","note":"No disadvantage on ranged weapon attacks within 5 ft of a hostile creature","when":{"activeEffect":"Ysannanite Form"},"durationSpec":{"anchor":"endOfOwnNextTurn"}}],"durationSpec":{"anchor":"endOfOwnNextTurn"},"cadence":"unlimited"}];
+const SW5E_LIGHTSABER_FORMS = [
+  {
+    "name": "Aqinos Form",
+    "description": "As a part of the bonus action to adopt this form, if you cast a tech power of 1st level or higher as your action, but no higher than half your Max Power Level, you can make one melee weapon attack.",
+    "mechanics": {
+      "timing": "bonus",
+      "summary": "Make 1 melee weapon attack after casting a 1st+ level tech power (≤ {halfMaxTechPowerLevel})",
+      "duration": "Instant (on adopt)"
+    },
+    "prerequisite": "The ability to cast tech powers",
+    "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Aqinos Form",
+        "summary": "If you cast a 1st+ level tech power (≤ {halfMaxTechPowerLevel}) as your action, make one melee weapon attack.",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "cadence": "unlimited"
+      }
+    ],
+    "durationSpec": {
+      "anchor": "instant"
+    },
+    "cadence": "unlimited",
+    "quickBuildTags": [
+      "tech",
+      "lightweapon",
+      "damage"
+    ]
+  },
+  {
+    "name": "Ataru Form",
+    "description": "As a part of the bonus action to adopt this form, you can leap up to 15 feet to an unoccupied space you can see.",
+    "mechanics": {
+      "timing": "bonus",
+      "summary": "Leap up to 15 ft to an unoccupied space you can see",
+      "duration": "Instant (on adopt)"
+    },
+    "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Ataru Form",
+        "summary": "Bonus action: leap up to 15 feet to an unoccupied space you can see.",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "cadence": "unlimited"
+      }
+    ],
+    "durationSpec": {
+      "anchor": "instant"
+    },
+    "cadence": "unlimited",
+    "quickBuildTags": [
+      "mobility",
+      "melee",
+      "finesse",
+      "lightweapon"
+    ]
+  },
+  {
+    "name": "Bakuuni Hand Form",
+    "description": "As a part of the bonus action to adopt this form, if you took the Attack action and would be able to use your bonus action to make an unarmed strike, you can do so as a part of this bonus action.\n\nUntil the start of your next turn, when a creature enters your reach or moves while within your reach, you can use your reaction to attempt to shove the creature. On a success, you can choose shove the target an additional 5 feet.",
+    "mechanics": {
+      "timing": "bonus",
+      "activeReaction": "Shove creature entering/moving in reach (+5 ft push)",
+      "summary": "Unarmed strike as part of bonus action; reaction shove (+5 ft) when foe enters/moves in reach",
+      "duration": "Until start of next turn"
+    },
+    "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Bakuuni Hand Form",
+        "summary": "Bonus action: include a bonus-action unarmed strike (if eligible from Attack action); until start of next turn, reaction when creature enters/moves in reach to shove (+5 ft extra push on success).",
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        },
+        "cadence": "unlimited"
+      },
+      {
+        "type": "actionGrant",
+        "zone": "reaction",
+        "name": "Bakuuni Hand Form (Reaction)",
+        "summary": "Until start of next turn, when a creature enters or moves within your reach, use your reaction to shove it (+5 ft extra push on success).",
+        "when": {
+          "activeEffect": "Bakuuni Hand Form"
+        },
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        },
+        "reactionKind": "standard",
+        "cadence": "unlimited"
+      }
+    ],
+    "durationSpec": {
+      "anchor": "startOfOwnNextTurn"
+    },
+    "cadence": "unlimited",
+    "quickBuildTags": [
+      "unarmed",
+      "melee",
+      "lightweapon"
+    ]
+  },
+  {
+    "name": "Djem So Form",
+    "description": "Before the end of your next turn, you can add half your Wisdom or Charisma modifier (your choice, minimum of +1) to one ability check or attack roll you make using Strength.",
+    "mechanics": {
+      "timing": "bonus",
+      "summary": "Add +{halfForceMod} to one Strength check or attack roll before end of next turn",
+      "duration": "Before end of next turn"
+    },
+    "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Djem So Form",
+        "summary": "Before end of next turn, add +{halfForceMod} to one Strength ability check or attack roll.",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
+        "cadence": "unlimited"
+      },
+      {
+        "type": "weaponRule",
+        "kind": "djemSoStrBonus",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
+        "when": {
+          "activeEffect": "Djem So Form"
+        }
+      },
+      {
+        "type": "conditionalCheckMod",
+        "ability": "Strength",
+        "mode": "bonus",
+        "valueFormula": "halfForceMod",
+        "condition": "one Strength ability check before end of next turn",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
+        "when": {
+          "activeEffect": "Djem So Form"
+        }
+      },
+      {
+        "type": "contextualNote",
+        "surface": "attacks",
+        "title": "Djem So Form",
+        "text": "Add +{halfForceMod} to one Strength attack roll before end of next turn.",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
+        "when": {
+          "activeEffect": "Djem So Form"
+        }
+      }
+    ],
+    "durationSpec": {
+      "anchor": "endOfOwnNextTurn"
+    },
+    "cadence": "unlimited",
+    "quickBuildTags": [
+      "melee",
+      "damage",
+      "lightweapon"
+    ]
+  },
+  {
+    "name": "Drallig Form",
+    "description": "Until the start of your next turn, you gain a special reaction. When a creature enters your reach or moves while within your reach, you can use this special reaction to leap to an unoccupied space you can see within 10 feet without provoking opportunity attacks from that creature.",
+    "mechanics": {
+      "timing": "bonus",
+      "activeReaction": "Special reaction: leap 10 ft without opportunity attack when creature enters or moves in reach",
+      "summary": "Special reaction: leap 10 ft without opportunity attack when creature enters or moves in reach",
+      "duration": "Until start of next turn",
+      "specialReaction": true
+    },
+    "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Drallig Form",
+        "summary": "Bonus action: until start of next turn, gain a special reaction to leap 10 ft without provoking opportunity attacks when a creature enters or moves in reach.",
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        },
+        "cadence": "unlimited"
+      },
+      {
+        "type": "actionGrant",
+        "zone": "reaction",
+        "name": "Drallig Form (Special Reaction)",
+        "summary": "Until start of next turn, special reaction when a creature enters or moves in reach: leap up to 10 ft without provoking opportunity attacks from it.",
+        "when": {
+          "activeEffect": "Drallig Form"
+        },
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        },
+        "reactionKind": "special",
+        "cadence": "unlimited"
+      }
+    ],
+    "durationSpec": {
+      "anchor": "startOfOwnNextTurn"
+    },
+    "cadence": "unlimited",
+    "quickBuildTags": [
+      "melee",
+      "control",
+      "defense",
+      "lightweapon"
+    ]
+  },
+  {
+    "name": "Ishu Form",
+    "description": "If there is a friendly creature within 15 feet of you, you can move up to 10 feet without provoking opportunity attacks. You must end this movement within 5 feet of the friendly creature.",
+    "mechanics": {
+      "timing": "bonus",
+      "summary": "Move 10 ft without opportunity attack, ending within 5 ft of a friendly creature within 15 ft",
+      "duration": "Instant (on adopt)"
+    },
+    "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Ishu Form",
+        "summary": "If a friendly creature is within 15 ft, move up to 10 ft without provoking opportunity attacks, ending within 5 ft of it.",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "cadence": "unlimited"
+      }
+    ],
+    "durationSpec": {
+      "anchor": "instant"
+    },
+    "cadence": "unlimited",
+    "quickBuildTags": [
+      "mobility",
+      "support",
+      "lightweapon"
+    ]
+  },
+  {
+    "name": "Jar'Kai Form",
+    "description": "As a part of the bonus action to adopt this form, if you took the Attack action, you can engage in Double- or Two-Weapon Fighting. \n\nEach time you hit with an attack on this turn, you can move up to 5 feet without provoking opportunity attacks from the creature you hit.",
+    "mechanics": {
+      "timing": "bonus",
+      "summary": "Engage Double-Weapon / Two-Weapon Fighting on adopt; move 5 ft without opportunity attack each time you hit this turn",
+      "duration": "This turn"
+    },
+    "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Jar'Kai Form",
+        "summary": "Engage in Double- or Two-Weapon Fighting (if you took the Attack action); each hit this turn lets you move 5 ft without provoking opportunity attacks from the hit creature.",
+        "durationSpec": {
+          "anchor": "endOfOwnTurn"
+        },
+        "cadence": "unlimited"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "attacks",
+        "title": "Jar'Kai Form",
+        "text": "Each time you hit with an attack this turn, move up to 5 ft without provoking opportunity attacks from the creature you hit.",
+        "when": {
+          "activeEffect": "Jar'Kai Form"
+        },
+        "durationSpec": {
+          "anchor": "endOfOwnTurn"
+        }
+      }
+    ],
+    "durationSpec": {
+      "anchor": "endOfOwnTurn"
+    },
+    "cadence": "unlimited",
+    "quickBuildTags": [
+      "dualWield",
+      "melee",
+      "finesse",
+      "lightweapon"
+    ]
+  },
+  {
+    "name": "Juyo Form",
+    "description": "Until the start of your next turn, your critical hit range with weapons increases by 1.",
+    "mechanics": {
+      "timing": "bonus",
+      "summary": "Weapon critical hit range increases by 1 until start of next turn",
+      "duration": "Until start of next turn"
+    },
+    "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Juyo Form",
+        "summary": "Bonus action: until start of next turn, your critical hit range with weapons increases by 1.",
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        },
+        "cadence": "unlimited"
+      },
+      {
+        "type": "critMod",
+        "critRangeDelta": 1,
+        "when": {
+          "activeEffect": "Juyo Form"
+        },
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        }
+      }
+    ],
+    "durationSpec": {
+      "anchor": "startOfOwnNextTurn"
+    },
+    "cadence": "unlimited",
+    "quickBuildTags": [
+      "melee",
+      "damage",
+      "lightweapon"
+    ]
+  },
+  {
+    "name": "Makashi Form",
+    "description": "Until the start of your next turn, you gain a special reaction. When a creature makes a melee weapon attack against you and misses, you can use this special reaction to make an opportunity attack against that creature.",
+    "mechanics": {
+      "timing": "bonus",
+      "activeReaction": "Special reaction: opportunity attack when a melee weapon attack misses you",
+      "summary": "Special reaction: opportunity attack when a melee weapon attack misses you",
+      "duration": "Until start of next turn",
+      "specialReaction": true
+    },
+    "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Makashi Form",
+        "summary": "Bonus action: until start of next turn, gain a special reaction to make an opportunity attack when a melee weapon attack misses you.",
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        },
+        "cadence": "unlimited"
+      },
+      {
+        "type": "actionGrant",
+        "zone": "reaction",
+        "name": "Makashi Form (Special Reaction)",
+        "summary": "Until start of next turn, special reaction when a melee weapon attack misses you to make an opportunity attack against the attacker.",
+        "when": {
+          "activeEffect": "Makashi Form"
+        },
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        },
+        "reactionKind": "special",
+        "cadence": "unlimited"
+      }
+    ],
+    "durationSpec": {
+      "anchor": "startOfOwnNextTurn"
+    },
+    "cadence": "unlimited",
+    "quickBuildTags": [
+      "melee",
+      "finesse",
+      "defense",
+      "lightweapon"
+    ]
+  },
+  {
+    "name": "Niman Form",
+    "description": "As a part of the bonus action to adopt this form, if you took the Attack action, you can engage in Double- or Two-Weapon Fighting. \n\nUntil the end of your next turn, you can use Wisdom or Charisma instead of Strength or Dexterity for the attack and damage rolls of your melee weapon attacks. You must use the same modifier for both rolls.",
+    "mechanics": {
+      "timing": "bonus",
+      "summary": "Engage Double-Weapon / Two-Weapon Fighting on adopt; use Wisdom/Charisma for melee weapon attack & damage until end of next turn",
+      "duration": "Until end of next turn"
+    },
+    "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Niman Form",
+        "summary": "Engage in Double- or Two-Weapon Fighting (if you took the Attack action); until end of next turn, use Wisdom or Charisma instead of Strength or Dexterity for melee weapon attack and damage rolls.",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
+        "cadence": "unlimited"
+      },
+      {
+        "type": "weaponRule",
+        "kind": "nimanForceMelee",
+        "when": {
+          "activeEffect": "Niman Form"
+        },
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        }
+      }
+    ],
+    "durationSpec": {
+      "anchor": "endOfOwnNextTurn"
+    },
+    "cadence": "unlimited",
+    "quickBuildTags": [
+      "force",
+      "melee",
+      "lightweapon"
+    ]
+  },
+  {
+    "name": "Shien Form",
+    "description": "Before the end of your next turn, you can add half your Wisdom or Charisma modifier (your choice, minimum of +1) to your AC against one attack.",
+    "mechanics": {
+      "timing": "bonus",
+      "summary": "Add +{halfForceMod} to AC against one attack before end of next turn",
+      "duration": "Before end of next turn"
+    },
+    "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Shien Form",
+        "summary": "Before end of next turn, add +{halfForceMod} to AC against one attack.",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
+        "cadence": "unlimited"
+      },
+      {
+        "type": "acBonus",
+        "formula": "halfForceMod",
+        "when": {
+          "activeEffect": "Shien Form"
+        },
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        }
+      }
+    ],
+    "durationSpec": {
+      "anchor": "endOfOwnNextTurn"
+    },
+    "cadence": "unlimited",
+    "quickBuildTags": [
+      "defense",
+      "melee",
+      "force",
+      "lightweapon"
+    ]
+  },
+  {
+    "name": "Shii-Cho Form",
+    "description": "As a part of the bonus action to adopt this form, if you took the Attack action, you can engage in Double- or Two-Weapon Fighting.\n\nAdditionally, the first time you hit a Large or smaller creature within 5 feet of you with a weapon attack before the end of your next turn, you can force the target to make a Strength saving throw (DC = 8 + your bonus to attacks with the weapon). On a failed save, it is pushed back 5 feet, and you can immediately move into the space it just vacated without provoking opportunity attacks.",
+    "mechanics": {
+      "timing": "bonus",
+      "summary": "Engage Double-Weapon / Two-Weapon Fighting on adopt; first hit forces Strength save (DC 8 + attack bonus) or push 5 ft + step in",
+      "duration": "Before end of next turn"
+    },
+    "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Shii-Cho Form",
+        "summary": "Engage in Double- or Two-Weapon Fighting (if you took the Attack action); first hit on a Large or smaller foe within 5 ft forces a Strength save (DC 8 + weapon attack bonus) or push 5 ft and step in without provoking.",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
+        "cadence": "unlimited"
+      },
+      {
+        "type": "weaponRule",
+        "kind": "shiiChoPush",
+        "when": {
+          "activeEffect": "Shii-Cho Form"
+        },
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        }
+      },
+      {
+        "type": "contextualNote",
+        "surface": "attacks",
+        "title": "Shii-Cho Form",
+        "text": "First hit on a Large or smaller creature within 5 ft before end of next turn forces a Strength save (DC 8 + weapon attack bonus) or push 5 ft and step into vacated space without provoking.",
+        "when": {
+          "activeEffect": "Shii-Cho Form"
+        },
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        }
+      }
+    ],
+    "durationSpec": {
+      "anchor": "endOfOwnNextTurn"
+    },
+    "cadence": "unlimited",
+    "quickBuildTags": [
+      "melee",
+      "control",
+      "lightweapon"
+    ]
+  },
+  {
+    "name": "Sokan Form",
+    "description": "Until the start of your next turn, you ignore difficult terrain. Additionally, when a hostile creature makes a melee weapon attack against you, you can use your reaction to move to another space within 5 feet of that creature without provoking opportunity attacks, imposing disadvantage on the triggering roll.",
+    "mechanics": {
+      "timing": "bonus",
+      "activeReaction": "Sidestep within 5 ft of melee attacker without opportunity attack, imposing disadvantage",
+      "summary": "Ignore difficult terrain; reaction sidestep within 5 ft of melee attacker to impose disadvantage",
+      "duration": "Until start of next turn"
+    },
+    "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Sokan Form",
+        "summary": "Bonus action: until start of next turn, ignore difficult terrain and gain a reaction to sidestep within 5 ft of a melee attacker without provoking to impose disadvantage.",
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        },
+        "cadence": "unlimited"
+      },
+      {
+        "type": "speed",
+        "mode": "walk",
+        "ignoreDifficultTerrain": true,
+        "when": {
+          "activeEffect": "Sokan Form"
+        },
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        }
+      },
+      {
+        "type": "actionGrant",
+        "zone": "reaction",
+        "name": "Sokan Form (Reaction)",
+        "summary": "Reaction when targeted by a melee weapon attack: move to another space within 5 ft of the attacker without provoking opportunity attacks and impose disadvantage on that roll.",
+        "when": {
+          "activeEffect": "Sokan Form"
+        },
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        },
+        "reactionKind": "standard",
+        "cadence": "unlimited"
+      }
+    ],
+    "durationSpec": {
+      "anchor": "startOfOwnNextTurn"
+    },
+    "cadence": "unlimited",
+    "quickBuildTags": [
+      "mobility",
+      "defense",
+      "lightweapon"
+    ]
+  },
+  {
+    "name": "Soresu Form",
+    "description": "The first time you take kinetic, energy, or ion damage from a weapon before the end of your next turn, that damage is reduced by half.",
+    "mechanics": {
+      "timing": "bonus",
+      "summary": "First kinetic, energy, or ion weapon damage taken before end of next turn is halved",
+      "duration": "Before end of next turn"
+    },
+    "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Soresu Form",
+        "summary": "Bonus action: halve the first kinetic, energy, or ion weapon damage you take before the end of your next turn.",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
+        "cadence": "unlimited"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Soresu Form",
+        "text": "First kinetic, energy, or ion weapon damage taken before end of next turn is halved.",
+        "when": {
+          "activeEffect": "Soresu Form"
+        },
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
+        "pillLabel": "Halve 1st weapon hit",
+        "pillTone": "resistance"
+      }
+    ],
+    "durationSpec": {
+      "anchor": "endOfOwnNextTurn"
+    },
+    "cadence": "unlimited",
+    "quickBuildTags": [
+      "defense",
+      "melee",
+      "lightweapon"
+    ]
+  },
+  {
+    "name": "Trakata Form",
+    "description": "As a part of the bonus action to adopt this form, you can flourish your weapon to attempt to distract an enemy you can see. Make a Dexterity (Sleight of Hand) or Charisma (Deception) check (your choice) contested by a Wisdom (Perception) check of one creature that you can see within 5 feet of you. On a success, that creature has disadvantage on the next attack roll it makes against you.",
+    "mechanics": {
+      "timing": "bonus",
+      "summary": "Sleight of Hand/Deception against Perception (5 ft) → target's next attack against you has disadvantage",
+      "duration": "Instant (on adopt)"
+    },
+    "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Trakata Form",
+        "summary": "Bonus action: Sleight of Hand or Deception vs Perception of visible enemy within 5 ft; on success, target has disadvantage on its next attack roll against you.",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "cadence": "unlimited"
+      }
+    ],
+    "durationSpec": {
+      "anchor": "instant"
+    },
+    "cadence": "unlimited",
+    "quickBuildTags": [
+      "finesse",
+      "control",
+      "lightweapon"
+    ]
+  },
+  {
+    "name": "Trispzest Form",
+    "description": "Once before the start of your next turn, you have advantage on a melee weapon attack against a creature that is frightened of you.",
+    "mechanics": {
+      "timing": "bonus",
+      "summary": "Once before next turn: advantage on a melee weapon attack against a creature frightened of you",
+      "duration": "Before start of next turn"
+    },
+    "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Trispzest Form",
+        "summary": "Bonus action: once before start of next turn, gain advantage on a melee weapon attack against a creature frightened of you.",
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        },
+        "cadence": "unlimited"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "attacks",
+        "title": "Trispzest Form",
+        "text": "Once before start of next turn, gain advantage on a melee weapon attack against a creature frightened of you.",
+        "when": {
+          "activeEffect": "Trispzest Form"
+        },
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        }
+      }
+    ],
+    "durationSpec": {
+      "anchor": "startOfOwnNextTurn"
+    },
+    "cadence": "unlimited",
+    "quickBuildTags": [
+      "melee",
+      "control",
+      "damage",
+      "lightweapon"
+    ]
+  },
+  {
+    "name": "Twilight Form",
+    "description": "As a part of the bonus action to adopt this form, you can mask yourself with the force to attempt to hide from an enemy you can see. Make a Dexterity (Stealth) check contested by a Wisdom (Perception) check of one creature that you can see within 5 feet of you. On a success, you become invisible to that creature until the start of your next turn, or until you attack, cast a power, or otherwise take a hostile action against it.",
+    "mechanics": {
+      "timing": "bonus",
+      "summary": "Stealth against Perception (5 ft) → invisible to target until start of next turn or hostile action",
+      "duration": "Until start of next turn"
+    },
+    "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Twilight Form",
+        "summary": "Bonus action: Stealth vs Perception of visible enemy within 5 ft; on success, invisible to it until start of next turn or until you attack/cast/act hostilely.",
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        },
+        "cadence": "unlimited"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Twilight Form",
+        "text": "Invisible to the target until the start of your next turn, or until you attack, cast a power, or otherwise take a hostile action against it.",
+        "when": {
+          "activeEffect": "Twilight Form"
+        },
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        },
+        "pillLabel": "Invisible to target"
+      }
+    ],
+    "durationSpec": {
+      "anchor": "startOfOwnNextTurn"
+    },
+    "cadence": "unlimited",
+    "quickBuildTags": [
+      "stealth",
+      "finesse",
+      "force",
+      "lightweapon"
+    ]
+  },
+  {
+    "name": "Vaapad Form",
+    "description": "Once before the start of your next turn, if you would have advantage on a melee weapon attack, you can choose to forgo the advantage. If you do so, you can make one melee weapon attack against the same target (no action required), also without advantage.",
+    "mechanics": {
+      "timing": "bonus",
+      "summary": "Once before next turn: forgo advantage on a melee attack to make 1 free melee attack (no advantage)",
+      "duration": "Before start of next turn"
+    },
+    "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Vaapad Form",
+        "summary": "Bonus action: once before start of next turn, forgo advantage on a melee weapon attack to make one extra melee weapon attack against the same target (no action, without advantage).",
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        },
+        "cadence": "unlimited"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "attacks",
+        "title": "Vaapad Form",
+        "text": "Once before start of next turn, forgo advantage on a melee weapon attack to make one extra melee weapon attack against the same target without advantage (no action).",
+        "when": {
+          "activeEffect": "Vaapad Form"
+        },
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        }
+      }
+    ],
+    "durationSpec": {
+      "anchor": "startOfOwnNextTurn"
+    },
+    "cadence": "unlimited",
+    "quickBuildTags": [
+      "melee",
+      "damage",
+      "lightweapon"
+    ]
+  },
+  {
+    "name": "Vonil Form",
+    "description": "If you took the Attack action before adopting this form, you can direct one of your allies to strike a creature you hit with an attack. Choose a friendly creature that can see or hear you and is within 5 feet of the creature you hit with an attack. That creature can immediately use its reaction to make one weapon attack against the same creature.",
+    "mechanics": {
+      "timing": "bonus",
+      "summary": "After Attack action: ally within 5 ft of hit target uses reaction to make 1 weapon attack",
+      "duration": "Instant (after Attack action)"
+    },
+    "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Vonil Form",
+        "summary": "Bonus action (after Attack action): an ally within 5 ft of a creature you hit can use its reaction to make one weapon attack against that creature.",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "cadence": "unlimited"
+      }
+    ],
+    "durationSpec": {
+      "anchor": "instant"
+    },
+    "cadence": "unlimited",
+    "quickBuildTags": [
+      "support",
+      "melee",
+      "lightweapon"
+    ]
+  },
+  {
+    "name": "Ysannanite Form",
+    "description": "As a part of the bonus action to adopt this form, if you took the Attack action, you can engage in Double- or Two-Weapon Fighting. \n\nAdditionally, until the end of your next turn, when making a ranged weapon attack while you are within 5 feet of a hostile creature, you do not have disadvantage on the attack roll.",
+    "mechanics": {
+      "timing": "bonus",
+      "summary": "Engage Double-Weapon / Two-Weapon Fighting on adopt; no disadvantage on ranged weapon attacks within 5 ft",
+      "duration": "Until end of next turn"
+    },
+    "effects": [
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Ysannanite Form",
+        "summary": "Engage in Double- or Two-Weapon Fighting (if you took the Attack action); until end of next turn, no disadvantage on ranged weapon attacks within 5 ft of a hostile creature.",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
+        "cadence": "unlimited"
+      },
+      {
+        "type": "combatTrait",
+        "kind": "noCloseRangedDisadv",
+        "note": "No disadvantage on ranged weapon attacks within 5 ft of a hostile creature",
+        "when": {
+          "activeEffect": "Ysannanite Form"
+        },
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        }
+      }
+    ],
+    "durationSpec": {
+      "anchor": "endOfOwnNextTurn"
+    },
+    "cadence": "unlimited",
+    "quickBuildTags": [
+      "ranged",
+      "blaster",
+      "lightweapon"
+    ]
+  }
+];

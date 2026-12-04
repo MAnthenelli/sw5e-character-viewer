@@ -1,6 +1,28 @@
 // Kincaid-parity progressive cast chooser, separated Force/Tech Power lists, and Force/Tech Power Library.
-const POWER_ROLES = ["Damage", "Control", "Utility", "Mobility", "Healing"];
-const powerRoleIcons = {Damage: "✦", Control: "⊞", Utility: "◇", Mobility: "↗", Healing: "+"};
+const POWER_ROLES = ["Damage", "Control", "Defense", "Mobility", "Utility", "Healing"];
+const powerRoleIcons = {Damage: "✦", Control: "⊞", Defense: "◈", Mobility: "↗", Utility: "◇", Healing: "+"};
+
+function powerRolesOf(power) {
+  if (!power || typeof power !== "object") return [];
+  const set = new Set(Array.isArray(power.roles) ? power.roles.filter(Boolean) : []);
+  if (!set.has("Defense")) {
+    const e = power.effects && typeof power.effects === "object" && !Array.isArray(power.effects) ? power.effects : null;
+    const isPosMod = v => { if (typeof v === "number") return v > 0; if (typeof v === "string") { const t = v.trim(); return t !== "" && !t.startsWith("-") && !t.startsWith("\u2212"); } return false; };
+    const hasDefEffect = Boolean(e && !e.targetDebuff && (
+      isPosMod(e.acBonus) || isPosMod(e.acBase) ||
+      isPosMod(e.saveBonus) || isPosMod(e.dexSaveBonus) || Boolean(e.dexSaveAdv) ||
+      Boolean(e.incomingDisadvantage) ||
+      (Array.isArray(e.resistances) && e.resistances.length > 0) ||
+      (Array.isArray(e.immunities) && e.immunities.length > 0) ||
+      isPosMod(e.tempHPBase) || isPosMod(e.tempHPPerLevel) || isPosMod(e.maxHPBase)
+    ));
+    const hasDefRoll = Boolean(Array.isArray(power.combat?.rolls) && power.combat.rolls.some(r =>
+      r && (r.kind === "reduction" || r.kind === "tempHP" || r.kind === "maxHP")
+    ));
+    if (hasDefEffect || hasDefRoll) set.add("Defense");
+  }
+  return [...set];
+}
 const powerCastContexts = {
   all: "Cast a power",
   Action: "Action powers",
@@ -11,13 +33,18 @@ const powerCastContexts = {
 
 const POWER_CHOICE_CONFIGS = {
   energyDamageType: {label: "Choose damage type", options: ["acid", "cold", "fire", "lightning", "sonic"]},
-  disperseDamageType: {label: "Choose damage type", options: ["acid", "cold", "energy", "fire", "force", "ion", "kinetic", "lightning", "necrotic", "sonic"]},
+  absorbEnergyDamageType: {label: "Choose damage type", options: ["acid", "cold", "energy", "fire", "ion", "kinetic", "lightning", "sonic"]},
+  enhanceWeaponDamageType: {label: "Choose damage type", options: ["acid", "cold", "energy", "fire", "ion", "kinetic", "lightning"]},
+  spectrumDischargeDamageType: {label: "Choose damage type", options: ["acid", "cold", "fire", "lightning", "poison", "sonic"]},
+  fabricateMinorTrap: {label: "Choose trap type", options: ["Blaster", "Pitfall", "Snare"]},
+  disperseDamageType: {label: "Choose damage type", options: ["cold", "energy", "fire", "ion", "lightning", "sonic"]},
   forceEnlightenment: {label: "Choose Force Enlightenment aspect", options: ["Strength (2× carry)", "Dexterity (no 20ft fall)", "Constitution (2d6 temporary HP)", "Intelligence", "Wisdom", "Charisma"]},
-  enhanceDroid: {label: "Choose Enhance Droid aspect", options: ["Servomotor (Strength · 2× carry)", "Motivator (Dexterity · no 20ft fall)", "Power Core (Constitution · 2d6 temporary HP)", "Databanks (Intelligence)", "Sensors (Wisdom)", "Relations (Charisma)"]},
+  enhanceDroid: {label: "Choose Enhance Droid aspect", options: ["Servomotor (Strength · 2× carry)", "Motivator (Dexterity · no 20ft fall)", "Power Core (Constitution · 2d6 temporary HP)", "Databanks (Intelligence)", "Sensors (Wisdom)", "Relations Protocols (Charisma)"]},
   alterSelf: {label: "Choose Alter Self form", options: ["Aquatic Adaptation (Swim)", "Natural Weapons (+1 & die step)", "Change Appearance"]},
   constructDroid: {label: "Choose Constructed Droid design", options: ["Probe (Fly 60 ft)", "Pyro (15-ft Flamethrower)", "Battle (1d12 Vibroweapon)"]},
-  mutateAugment: {label: "Choose augmentations (select 1 or more)", multi: true, options: ["Hardened Flesh (Minimum AC 16)", "Tremorsense (30 ft)", "Burrow Speed", "Climb Speed", "Reach (+5 ft)", "Flexible (Advantage vs. Grapple/Restrain)"]},
+  mutateAugment: {label: "Choose augmentations (3 at 3rd level, +1/slot)", multi: true, options: ["Hardened Flesh (Minimum AC 16)", "Additional Appendage (Extra Arm)", "Tremorsense (30 ft)", "Burrow Speed", "Climb Speed", "Reach (+5 ft)", "Flexible (Advantage vs. Grapple/Restrain)"]},
   bestowCurse: {label: "Choose curse effect", options: ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma", "Attack disadvantage vs caster", "Wisdom save or lose action", "+1d8 necrotic from caster"]},
+  bestowVirus: {label: "Choose virus effect", options: ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma", "Attack disadvantage vs caster", "Intelligence save or lose action", "+1d8 lightning from caster"]},
   abilityCheckDisadv: {label: "Choose penalized ability", options: ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"]},
   blindOrDeafen: {label: "Choose condition", options: ["Blinded", "Deafened"]},
   skillExpertise: {label: "Choose proficient skill for Expertise", dynamicSkills: true},
@@ -95,8 +122,22 @@ function knownPowerRecords(profile, powerType = "", session = null) {
   return records.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
 }
 
-function powerCastingNumbers(casting, power) {
-  if (power?.type === "Tech") return {dc: casting.techDC, attack: casting.techAttack, ability: casting.techAbility};
+function powerCastingNumbers(casting, power, profile = null, session = null) {
+  if (power?.type === "Tech") {
+    if (casting?.techUsesForcePoints && !casting?.techMax) {
+      return {dc: casting.forceDC, attack: casting.forceAttack, ability: casting.forceAbility};
+    }
+    return {dc: casting.techDC, attack: casting.techAttack, ability: casting.techAbility};
+  }
+  if (casting?.forceUsesTechPoints && !casting?.forceMax) {
+    return {dc: casting.techDC, attack: casting.techAttack, ability: casting.techAbility};
+  }
+  if (profile && typeof resolveGrantedPowers === "function" && power?.name) {
+    const gp = resolveGrantedPowers(profile, session).byName?.get(normalizeName(power.name));
+    if (gp?.castingAbility === "Wisdom") return {dc: casting.lightDC, attack: casting.lightAttack, ability: "Wisdom"};
+    if (gp?.castingAbility === "Charisma") return {dc: casting.darkDC, attack: casting.darkAttack, ability: "Charisma"};
+    if (gp?.castingAbility === "Wisdom or Charisma") return {dc: casting.forceDC, attack: casting.forceAttack, ability: casting.forceAbility};
+  }
   const al = String(power?.alignment || "").toLowerCase();
   if (al === "light") return {dc: casting.lightDC, attack: casting.lightAttack, ability: casting.lightAbility};
   if (al === "dark") return {dc: casting.darkDC, attack: casting.darkAttack, ability: casting.darkAbility};
@@ -109,27 +150,129 @@ function powerPointCost(castLevel) {
 
 function powerPoolType(power, casting) {
   if (power?.type === "Tech") return casting?.techUsesForcePoints ? "Force" : "Tech";
+  if (casting?.forceUsesFocusPoints) return "Focus";
   return casting?.forceUsesTechPoints ? "Tech" : "Force";
+}
+
+function resolveCastSlotPool(profile, session, powerType, castLevel) {
+  if (!profile || !castLevel || typeof resolveResourceEffects !== "function") return null;
+  const pools = resolveResourceEffects(profile, session).pools || [];
+  const wantType = normalizeName(powerType || "");
+  for (const p of pools) {
+    if (!p || !p.id || Number(p.castSlotLevel) !== Number(castLevel)) continue;
+    if (p.powerType && wantType && normalizeName(p.powerType) !== wantType) continue;
+    const maxVal = Number.isFinite(Number(p.max)) ? Number(p.max) : 1;
+    const spent = Math.max(0, Number(session?.spent?.[p.id]) || 0);
+    return {
+      id: p.id,
+      name: p.name || p.id,
+      max: maxVal,
+      spent,
+      remaining: Math.max(0, maxVal - spent),
+      recharge: p.recharge || "long"
+    };
+  }
+  return null;
+}
+
+function castingPoolState(profile, session, power, casting) {
+  const poolType = powerPoolType(power, casting);
+  if (poolType === "Focus") {
+    const focusRes = typeof characterResources === "function"
+      ? characterResources(profile, session).find(r => r.id === "focus")
+      : null;
+    const poolMax = focusRes ? (Number(focusRes.max) || 0) : 0;
+    const remaining = focusRes ? (Number(focusRes.value) || 0) : 0;
+    return {
+      poolType,
+      poolMax,
+      remaining,
+      baseRemaining: remaining,
+      tempPoints: 0,
+      costForLevel: lvl => (lvl <= 0 ? 0 : lvl)
+    };
+  }
+  const usesTechPool = poolType === "Tech";
+  return {
+    poolType,
+    poolMax: usesTechPool ? (casting?.techMax || 0) : (casting?.forceMax || 0),
+    remaining: usesTechPool ? (casting?.techTotalRemaining || 0) : (casting?.forceTotalRemaining || 0),
+    baseRemaining: usesTechPool ? (casting?.techRemaining || 0) : (casting?.forceRemaining || 0),
+    tempPoints: usesTechPool ? (casting?.tempTech || 0) : (casting?.tempForce || 0),
+    costForLevel: powerPointCost
+  };
 }
 
 function powerCastOptions(profile, session, power) {
   const casting = castingStats(profile, session);
-  const poolType = powerPoolType(power, casting);
-  const usesTechPool = poolType === "Tech";
-  const remaining = usesTechPool ? casting.techTotalRemaining : casting.forceTotalRemaining;
-  const poolMax = usesTechPool ? casting.techMax : casting.forceMax;
+  const poolState = castingPoolState(profile, session, power, casting);
+  const poolType = poolState.poolType;
+  const remaining = poolState.remaining;
+  const poolMax = poolState.poolMax;
   const maxLevel = power.type === "Tech" ? casting.maxTechLevel : casting.maxForceLevel;
-  const blockedByRage = Boolean(session?.rage) || (casting.castingRestrictions || []).some(r => r.kind === "noCastOrConcWhileRaging" || r.kind === "noCasting");
-  const blockedByTechImpaired = Boolean(power.type === "Tech" && (casting.castingRestrictions || []).some(r => r.kind === "techInsensitive" || r.kind === "techImpaired"));
+  const castModEffs = (typeof resolveCastingEffects === "function" ? resolveCastingEffects(profile, session).castingModifiers : []) || [];
+  const rageAllowsThisPower = Boolean(session?.rage) && castModEffs.some(cm => {
+    if (cm.kind !== "castWhileRaging") return false;
+    if (cm.powerType && normalizeName(cm.powerType) !== normalizeName(power.type)) return false;
+    if (cm.noConcentration && power.concentration) return false;
+    if (cm.maxCastingPeriod === "Action" && !["Action", "BonusAction", "Reaction"].includes(power.castingPeriod)) return false;
+    if (cm.noHeavyArmor && typeof armorStats === "function" && armorStats(profile, session)?.armor?.armor === "Heavy") return false;
+    return true;
+  });
+  const blockedByRage = (Boolean(session?.rage) && !rageAllowsThisPower) || (casting.castingRestrictions || []).some(r => r.kind === "noCasting" || (r.kind === "noCastOrConcWhileRaging" && !rageAllowsThisPower));
+  const blockedByTechImpaired = Boolean(power.type === "Tech" && (casting.castingRestrictions || []).some(r => r.kind === "techInsensitive"));
   const blockedByForceInsensitive = Boolean(power.type === "Force" && (casting.castingRestrictions || []).some(r => r.kind === "forceInsensitive"));
+  const isStatblock = Boolean(typeof isStatblockProfile === "function" && isStatblockProfile(profile));
+  const blockedByArmor = Boolean(!isStatblock && typeof armorStats === "function" && armorStats(profile, session)?.nonproficient);
+  const prereqName = String(power?.prerequisite || "").trim();
+  const isBonusGrantedPower = Boolean(casting?.nonCountingPowerSet?.has(normalizeName(power?.name)));
+  const blockedByMissingPrereq = Boolean(
+    !isStatblock &&
+    !isBonusGrantedPower &&
+    prereqName &&
+    !activePowerNames(profile, session).some(n => normalizeName(n) === normalizeName(prereqName))
+  );
   const blockReason = blockedByForceInsensitive
     ? "Force-Insensitive: cannot cast force powers"
-    : (blockedByTechImpaired ? "Tech-Impaired: cannot cast tech powers" : (blockedByRage ? "Cannot cast or concentrate on powers while raging" : ""));
-  const castBlocked = blockedByRage || blockedByTechImpaired || blockedByForceInsensitive;
-  if (power.level === 0) {
+    : (blockedByTechImpaired ? "Tech-Impaired: cannot cast tech powers"
+      : (blockedByArmor ? "Cannot cast powers while wearing armor or a shield you are not proficient with"
+        : (blockedByRage ? "Cannot cast or concentrate on powers while raging"
+          : (blockedByMissingPrereq ? ("Missing prerequisite power: " + prereqName) : ""))));
+  const castBlocked = blockedByRage || blockedByTechImpaired || blockedByForceInsensitive || blockedByArmor || blockedByMissingPrereq;
+  const innateInfo = (isStatblock && typeof statblockInnateCastingUses === "function")
+    ? statblockInnateCastingUses(profile, session)
+    : null;
+  const pKey = normalizeName(power.name);
+  const innateEntry = innateInfo?.byName?.get(pKey) || null;
+  const isInnateAtWill = Boolean(innateInfo?.atWillSet?.has(pKey));
+
+  if (power.level === 0 && !innateEntry) {
     return [{level: 0, cost: 0, disabled: castBlocked, reason: blockReason}];
   }
   const options = [];
+  if (innateEntry) {
+    const iReason = blockReason || (innateEntry.remaining <= 0 ? "Innate uses spent (long rest)" : "");
+    options.push({
+      level: power.level || 0,
+      cost: 0,
+      freeCastId: innateEntry.id,
+      freeLeft: innateEntry.remaining,
+      freeMax: innateEntry.max,
+      labelOverride: "Cast innate",
+      disabled: Boolean(iReason),
+      reason: iReason
+    });
+  } else if (isInnateAtWill) {
+    options.push({
+      level: power.level || 0,
+      cost: 0,
+      costOverride: 0,
+      isInnateAtWill: true,
+      labelOverride: "Cast innate (At-will)",
+      disabled: castBlocked,
+      reason: blockReason
+    });
+  }
   const consularLvlForSig = typeof classLevelOf === "function" ? classLevelOf(profile, "Consular") : (normalizeName(profile?.className) === "consular" ? (profile?.level || 1) : 0);
   if (power.type === "Force" && power.level === 3 && consularLvlForSig >= 20 && session?.signaturePower && normalizeName(session.signaturePower) === normalizeName(power.name)) {
     const sigLeft = Math.max(0, 1 - (session?.spent?.signaturePower || 0));
@@ -193,7 +336,6 @@ function powerCastOptions(profile, session, power) {
     });
   }
   // Structured castingModifiers: freeBonusActionCast and channelHalfCost
-  const castModEffs = (typeof resolveCastingEffects === "function" ? resolveCastingEffects(profile, session).castingModifiers : []) || [];
   for (const cm of castModEffs) {
     if (cm.kind === "freeBonusActionCast") {
       const maxLvl = cm.maxLevelFormula === "proficiency" ? (profile?.proficiency || 2) : (Number(cm.maxLevel) || (profile?.proficiency || 2));
@@ -235,18 +377,20 @@ function powerCastOptions(profile, session, power) {
     }
   }
   const hlcMin = typeof highLevelCastingMinLevel === "function" ? highLevelCastingMinLevel(profile, session) : 6;
-  const skipPaidForNonCaster = poolMax <= 0 && options.some(o => o.freeCastId);
+  const skipPaidForNonCaster = poolMax <= 0 && options.some(o => o.freeCastId || o.isInnateAtWill);
   const top = Math.max(power.level, maxLevel || power.level);
   for (let lvl = power.level; !skipPaidForNonCaster && lvl <= top; lvl++) {
-    const cost = powerPointCost(lvl);
+    const cost = poolState.costForLevel(lvl);
     const hlcKey = (hlcMin > 0 && lvl >= hlcMin && lvl <= 9) ? "level" + lvl : "";
-    const hlcUsed = Boolean(hlcKey && session.highLevelCasting?.[hlcKey]);
+    const slotPool = resolveCastSlotPool(profile, session, power.type, lvl);
+    const slotPoolUsed = Boolean(slotPool && slotPool.remaining <= 0);
+    const hlcUsed = Boolean((hlcKey && session.highLevelCasting?.[hlcKey]) || slotPoolUsed);
     const overMax = maxLevel > 0 && lvl > maxLevel;
     const lackPoints = poolMax > 0 && cost > remaining;
     const reason = blockReason || (overMax ? "Above maximum power level" :
       hlcUsed ? (lvl + "th-level slot already used (long rest)") :
       lackPoints ? "Needs " + cost + " " + poolType + " points (" + remaining + " left)" : "");
-    options.push({level: lvl, cost, hlcKey, disabled: Boolean(reason), reason});
+    options.push({level: lvl, cost, hlcKey, ...(slotPool ? { slotPoolId: slotPool.id } : {}), disabled: Boolean(reason), reason});
   }
   return options;
 }
@@ -261,6 +405,7 @@ function showPowerInfo(power, opts = {}) {
     ["Range", power.range],
     ["Duration", (power.concentration ? "Concentration, " : "") + power.duration],
     ["Prerequisite", power.prerequisite],
+    ["Source", power.source ? (typeof formatSourceBook === "function" ? formatSourceBook(power.source) : power.source) : ""],
     ["Sheet effects", summarizePowerEffects(power.effects)]
   ];
   const profile = typeof app !== "undefined" ? app?.character?.profile : null;
@@ -280,6 +425,13 @@ function spendForcePoints(next, amount) {
   const fromTemp = Math.min(cost, next.tempForce || 0);
   next.tempForce = Math.max(0, (next.tempForce || 0) - fromTemp);
   next.forceUsed = (next.forceUsed || 0) + (cost - fromTemp);
+}
+
+function spendTechPoints(next, amount) {
+  const cost = Math.max(0, Number(amount) || 0);
+  const fromTemp = Math.min(cost, next.tempTech || 0);
+  next.tempTech = Math.max(0, (next.tempTech || 0) - fromTemp);
+  next.techUsed = (next.techUsed || 0) + (cost - fromTemp);
 }
 
 function activeConcentrations(session) {
@@ -316,7 +468,9 @@ function endConcentration(session, targetName = "") {
 }
 
 function buildPowerEffectEntry(power, castLevel, choice = "", choices = null, fromConcentration = false, profile = null, session = null) {
-  const noteParts = [power.duration, power.concentration ? "Concentration" : ""].filter(Boolean);
+  const hasActiveDurationSpec = Boolean(power.durationSpec?.anchor && !["instant", "onUse", "permanent"].includes(power.durationSpec.anchor));
+  const durNote = (hasActiveDurationSpec && String(power.duration || "").trim().toLowerCase() === "instantaneous") ? "" : power.duration;
+  const noteParts = [durNote, power.concentration ? "Concentration" : ""].filter(Boolean);
   const extra = {
     id: newID(),
     note: noteParts.join(" · "),
@@ -426,10 +580,12 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
   const fecCost = Math.max(0, Number(extra?.fecCost) || 0);
   const fecNames = Array.isArray(extra?.fecNames) ? extra.fecNames : [];
   const castingNow = castingStats(profile, session);
-  const poolType = powerPoolType(power, castingNow);
+  const poolStateNow = castingPoolState(profile, session, power, castingNow);
+  const poolType = poolStateNow.poolType;
   const isTech = poolType === "Tech";
+  const isFocus = poolType === "Focus";
   const freeCastId = extra?.freeCastId || "";
-  const cost = (freeCastId ? 0 : (Number.isFinite(extra?.costOverride) ? extra.costOverride : powerPointCost(castLevel))) + fecCost;
+  const cost = (freeCastId ? 0 : (Number.isFinite(extra?.costOverride) ? extra.costOverride : poolStateNow.costForLevel(castLevel))) + fecCost;
   const choiceTag = Array.isArray(choices) && choices.length ? " · " + choices.join(", ") : (choice ? " · " + choice : "");
   const fecTag = fecNames.length ? " · " + fecNames.join(" + ") : "";
   const costSummary = freeCastId
@@ -441,7 +597,10 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
       next.spent[freeCastId] = (next.spent[freeCastId] || 0) + 1;
     }
     if (cost > 0) {
-      if (isTech) {
+      if (isFocus) {
+        if (!next.spent) next.spent = {};
+        next.spent.focus = Math.min(poolStateNow.poolMax || 999, (next.spent.focus || 0) + cost);
+      } else if (isTech) {
         const fromTemp = Math.min(cost, next.tempTech || 0);
         next.tempTech = Math.max(0, (next.tempTech || 0) - fromTemp);
         next.techUsed = (next.techUsed || 0) + (cost - fromTemp);
@@ -458,10 +617,17 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
         next.spent.splash_consular_fec = Math.min(fecCapNow.max, (next.spent.splash_consular_fec || 0) + fecCost);
       }
     }
-    const hlcMinCast = typeof highLevelCastingMinLevel === "function" ? highLevelCastingMinLevel(profile, session) : 6;
-    if (!freeCastId && hlcMinCast > 0 && castLevel >= hlcMinCast && castLevel <= 9) {
-      if (!next.highLevelCasting) next.highLevelCasting = {level4: false, level5: false, level6: false, level7: false, level8: false, level9: false};
-      next.highLevelCasting["level" + castLevel] = true;
+    if (!freeCastId) {
+      const slotPool = resolveCastSlotPool(profile, next, power.type, castLevel);
+      if (slotPool) {
+        if (!next.spent) next.spent = {};
+        next.spent[slotPool.id] = Math.min(slotPool.max, (next.spent[slotPool.id] || 0) + 1);
+      }
+      const hlcMinCast = typeof highLevelCastingMinLevel === "function" ? highLevelCastingMinLevel(profile, session) : 6;
+      if ((!slotPool || !isFocus) && hlcMinCast > 0 && castLevel >= hlcMinCast && castLevel <= 9) {
+        if (!next.highLevelCasting) next.highLevelCasting = {level4: false, level5: false, level6: false, level7: false, level8: false, level9: false};
+        next.highLevelCasting["level" + castLevel] = true;
+      }
     }
     if (power.concentration) {
       const castEffConc = typeof resolveCastingEffects === "function" ? resolveCastingEffects(profile, next) : null;
@@ -499,10 +665,8 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
       }
     }
     if (trackEffect && power.ongoing) {
-      const hasTriggerPool = Array.isArray(power.activeEffects) && power.activeEffects.some(e => e && e.type === "resourcePool" && e.recharge === "trigger");
-      if (power.effects?.charges || hasTriggerPool || power.effects?.maxHPBase || power.effects?.choiceKind) {
-        next.effects = next.effects.filter(e => normalizeName(e.name) !== normalizeName(power.name));
-      }
+      // Player's Handbook Ch. 10 §Combining Effects: effects of the same power cast multiple times do not combine.
+      next.effects = (next.effects || []).filter(e => normalizeName(e.name) !== normalizeName(power.name));
       next.effects.push(buildPowerEffectEntry(power, castLevel, choice, choices, Boolean(power.concentration), profile, next));
       if (power.effects?.maxHPBase) {
         const gain = power.effects.maxHPBase + Math.max(0, castLevel - (power.effects.baseLevel || 1)) * (power.effects.maxHPPerUpcast || 0);
@@ -524,7 +688,7 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
         note: "+" + castLevel + " maximum & current HP (1 minute)",
         persistent: false,
         durationSpec: { anchor: "timed", value: 1, unit: "minute" },
-        source: { kind: "classOption", name: "Force Affinity: Ashla" }
+        source: { kind: "classFeature", name: "Force Affinity", className: "Consular" }
       }));
       const newMax = hitPointMaximum(profile, next);
       const delta = castLevel - prev;
@@ -542,6 +706,20 @@ function addKnownPower(powerName) {
   });
 }
 
+function addKnownPowerChain(chainRes) {
+  if (!chainRes || !Array.isArray(chainRes.chain) || !chainRes.chain.length) return;
+  const notice = chainRes.unlockNotice || (typeof formatPrerequisiteChainNotice === "function" ? formatPrerequisiteChainNotice(chainRes) : "");
+  const label = notice ? ("Added " + chainRes.target + " · " + notice) : ("Added power · " + chainRes.target);
+  update(label, (next, prof) => {
+    if (!Array.isArray(next.powers)) next.powers = [...activePowerNames(prof, next)];
+    for (const pName of chainRes.chain) {
+      if (!next.powers.some(n => normalizeName(n) === normalizeName(pName))) {
+        next.powers.push(pName);
+      }
+    }
+  });
+}
+
 function removeKnownPower(powerName) {
   update("Removed power · " + powerName, (next, prof) => {
     if (!Array.isArray(next.powers)) next.powers = [...activePowerNames(prof, next)];
@@ -549,24 +727,63 @@ function removeKnownPower(powerName) {
   });
 }
 
-function openCastChooser(kind = "all", trigger = null, powerName = "") {
+function openCastChooser(kind = "all", trigger = null, powerName = "", opts = null) {
   const dialog = getElementById("castDialog");
   if (!dialog || dialog.open) return;
   castDraft = {
     trigger,
     kind,
+    powerType: opts?.powerType || "",
     role: "",
     powerName,
-    stage: powerName ? "options" : "roles"
+    stage: powerName ? "options" : "roles",
+    companionActor: opts?.companionActor || null
   };
   renderCastChooser();
   dialog.showModal();
 }
 
-function filteredCastPowers(profile, kind, session = null) {
-  const all = knownPowerRecords(profile, "", session);
+function formatPowerCompactSummary(power, stats = null) {
+  if (!power || typeof power !== "object") return "";
+  const parts = [];
+  if (stats?.delivery) parts.push(stats.delivery);
+  if (stats?.rolls?.length) {
+    const rollStr = stats.rolls.map(r => formatPowerRollText(r, 0)).filter(Boolean).join(" + ");
+    if (rollStr) parts.push(rollStr);
+  } else if (power.combat) {
+    const c = power.combat;
+    if (!parts.length && c.delivery === "save" && c.saveAbility) {
+      parts.push(c.saveAbility + " save");
+    } else if (!parts.length && c.delivery === "attack" && c.attackMode && c.attackKind) {
+      const m = c.attackMode.charAt(0).toUpperCase() + c.attackMode.slice(1);
+      const k = c.attackKind === "tech" ? "Tech" : "Force";
+      parts.push(m + " " + k + " attack");
+    }
+    if (Array.isArray(c.rolls) && c.rolls.length) {
+      const rawRolls = c.rolls.map(r => {
+        if (r.diceCount && r.dieSize) return r.diceCount + "d" + r.dieSize + (r.damageType ? " " + r.damageType : (r.kind === "healing" ? " healing" : (r.kind === "tempHP" ? " temp HP" : "")));
+        if (r.flat) return String(r.flat) + (r.damageType ? " " + r.damageType : "");
+        return "";
+      }).filter(Boolean);
+      if (rawRolls.length) parts.push(rawRolls.join(" + "));
+    }
+  }
+  const effSum = typeof summarizePowerEffects === "function" ? summarizePowerEffects(power.effects) : "";
+  if (effSum && !parts.some(p => p.toLowerCase().includes(effSum.toLowerCase()))) parts.push(effSum);
+  if (!parts.length && Array.isArray(power.roles) && power.roles.length) {
+    parts.push(power.roles.join(" · "));
+  }
+  return parts.join(" · ");
+}
+
+function isLongerOrSpecialCastingPeriod(power) {
+  return Boolean(power && !["Action", "BonusAction", "Reaction"].includes(power.castingPeriod));
+}
+
+function filteredCastPowers(profile, kind, session = null, powerType = "") {
+  const all = knownPowerRecords(profile, powerType || "", session);
   if (kind === "all") return all;
-  if (kind === "Special") return all.filter(p => p.castingPeriod === "None" || p.castingPeriod === "Special");
+  if (kind === "Special") return all.filter(isLongerOrSpecialCastingPeriod);
   if (kind === "BonusAction" && typeof resolveCastingEffects === "function" && (resolveCastingEffects(profile, session).castingModifiers || []).some(m => m.enablesBonusActionCast)) {
     return all.filter(p => p.castingPeriod === "BonusAction" || (p.type === "Force" && p.castingPeriod === "Action"));
   }
@@ -601,7 +818,11 @@ function matchesCastingScope(scope, power, rolls, castLevel) {
   if (scope.minLevel !== undefined && Math.max(effLvl, baseLvl) < scope.minLevel) return false;
   if (scope.maxLevel !== undefined && baseLvl > scope.maxLevel) return false;
   if (scope.castingPeriod && power.castingPeriod !== scope.castingPeriod) return false;
+  if (scope.range && String(power.range || "").toLowerCase() !== String(scope.range).toLowerCase()) return false;
+  if (scope.hasArea && !combat.hasArea) return false;
   if (scope.canExtend && !combat.canExtend) return false;
+  if (scope.concentration && !power.concentration) return false;
+  if (scope.isSingleTarget && !combat.isSingleTarget) return false;
   if (Array.isArray(scope.powerNames) && scope.powerNames.length) {
     const pNorm = normalizeName(power.name);
     if (!scope.powerNames.some(n => normalizeName(n) === pNorm)) return false;
@@ -628,7 +849,8 @@ function matchesCastingScope(scope, power, rolls, castLevel) {
     });
     if (!matchedDelivery) return false;
   }
-  if (Array.isArray(scope.saveAbilities) && scope.saveAbilities.length) {
+  if (scope.attackKind && String(combat.attackKind || "").toLowerCase() !== String(scope.attackKind).toLowerCase()) return false;
+    if (Array.isArray(scope.saveAbilities) && scope.saveAbilities.length) {
     const sAb = String(combat.saveAbility || "").toLowerCase();
     if (!scope.saveAbilities.some(a => String(a).toLowerCase() === sAb)) return false;
   }
@@ -638,7 +860,8 @@ function matchesCastingScope(scope, power, rolls, castLevel) {
 function _scalePowerRoll(rawRoll, power, castLevel, charLvl, scores, pNums) {
   let diceCount = Number(rawRoll.diceCount) || 0;
   const baseDiceCount = diceCount;
-  const dieSize = Number(rawRoll.dieSize) || 0;
+  let dieSize = Number(rawRoll.dieSize) || 0;
+  const baseDieSize = dieSize;
   let flat = Number(rawRoll.flat) || 0;
   const baseFlat = flat;
   const sc = rawRoll.scaling || null;
@@ -673,14 +896,34 @@ function _scalePowerRoll(rawRoll, power, castLevel, charLvl, scores, pNums) {
         const steps = charLvl >= 17 ? 3 : charLvl >= 11 ? 2 : charLvl >= 5 ? 1 : 0;
         diceCount = baseDiceCount + steps * sc.perTierAdd;
       }
+    } else if (sc.mode === "cantrip_flat") {
+      if (Array.isArray(sc.tiers)) {
+        for (const [thr, val] of sc.tiers) {
+          if (charLvl >= thr) flat = val;
+        }
+      } else if (sc.perTierAdd) {
+        const steps = charLvl >= 17 ? 3 : charLvl >= 11 ? 2 : charLvl >= 5 ? 1 : 0;
+        flat = baseFlat + steps * sc.perTierAdd;
+      }
+    } else if (sc.mode === "cantrip_die" && Array.isArray(sc.tiers)) {
+      for (const [thr, size] of sc.tiers) {
+        if (charLvl >= thr) dieSize = size;
+      }
+    } else if (sc.mode === "upcast_die" && Array.isArray(sc.tiers)) {
+      hasScaling = true;
+      for (const [thr, size] of sc.tiers) {
+        if (castLevel >= thr) dieSize = size;
+      }
     }
   }
 
   let modAdd = 0;
   let modLabel = "";
   if (rawRoll.addCastingMod) {
-    modAdd = modifier(scores[pNums.ability] || 10);
-    modLabel = signed(modAdd) + " " + pNums.ability.slice(0, 3).toUpperCase();
+    const ab = pNums?.ability || (power?.type === "Tech" ? "Intelligence" : "Wisdom");
+    const mult = Number.isFinite(rawRoll.castingModMultiplier) && rawRoll.castingModMultiplier > 0 ? rawRoll.castingModMultiplier : 1;
+    modAdd = modifier(scores?.[ab] || 10) * mult;
+    modLabel = signed(modAdd) + (mult !== 1 ? (" (" + mult + "×" + ab.slice(0, 3).toUpperCase() + ")") : (" " + ab.slice(0, 3).toUpperCase()));
   }
 
   return {
@@ -688,6 +931,7 @@ function _scalePowerRoll(rawRoll, power, castLevel, charLvl, scores, pNums) {
     diceCount,
     baseDiceCount,
     dieSize,
+    baseDieSize,
     flat,
     baseFlat,
     modAdd,
@@ -705,7 +949,7 @@ function formatPowerRollText(r, extraFlat = 0) {
   if (r.diceCount > 0 && r.dieSize > 0) {
     const diceStr = (r.minPerDie > 0 && typeof formatDiceWithMin === "function")
       ? formatDiceWithMin(r.diceCount, r.dieSize, r.minPerDie)
-      : (r.diceCount + "d" + r.dieSize);
+      : ((r.kind === "penalty" ? "\u2212" : (r.kind === "bonus" ? "+" : "")) + r.diceCount + "d" + r.dieSize);
     parts.push(diceStr);
   }
   const totalFlat = (r.flat || 0) + (r.extraBonus || 0) + (extraFlat || 0);
@@ -718,27 +962,78 @@ function formatPowerRollText(r, extraFlat = 0) {
     if (combined !== 0) parts.push(String(combined));
     else if (r.label) return r.label;
   }
-  const typeLabel = r.kind === "healing" ? "healing" : (r.kind === "tempHP" ? "temp HP" : (r.damageType === "weapon" ? "weapon damage" : (r.damageType === "chosen" ? "chosen damage" : r.damageType)));
+  const typeLabel = r.kind === "healing" ? "healing" : (r.kind === "tempHP" ? "temp HP" : (r.kind === "reduction" ? "damage reduction" : (r.kind === "hpPool" ? "HP pool" : (r.kind === "maxHP" ? (r.damageType || "max & current HP") : ((r.kind === "penalty" || r.kind === "bonus") ? (r.damageType || "") : (r.damageType === "weapon" ? "weapon damage" : (r.damageType === "chosen" ? "chosen damage" : r.damageType)))))));
   return (parts.join(" ") + (typeLabel ? " " + typeLabel : "")).trim();
 }
 
 function resolvePowerCombatStats(power, castLevel, casting, profile, session) {
   const combat = power.combat || {};
-  const pNums = powerCastingNumbers(casting, power);
+  let pNums = powerCastingNumbers(casting, power, profile, session);
   const lvl = Number.isFinite(castLevel) ? castLevel : (power.level || 0);
   const charLvl = profile?.level || 1;
   const scores = effectiveScores(profile, session);
   const castEff = typeof resolveCastingEffects === "function" ? resolveCastingEffects(profile, session) : { castingModifiers: [], notes: [] };
+  const rawCombatRolls = combat.rolls || [];
+  for (const mod of (castEff.castingModifiers || [])) {
+    if (!Array.isArray(mod.abilityChoice) || !mod.abilityChoice.length) continue;
+    if (!matchesCastingScope(mod.castingScope, power, rawCombatRolls, lvl)) continue;
+    const baseAb = pNums?.ability || "Wisdom";
+    const baseMod = modifier(scores?.[baseAb] || 10);
+    let bestAb = baseAb;
+    let bestMod = baseMod;
+    for (const cand of mod.abilityChoice) {
+      const m = modifier(scores?.[cand] || 10);
+      if (m > bestMod) { bestMod = m; bestAb = cand; }
+    }
+    if (bestAb !== baseAb) {
+      const delta = bestMod - baseMod;
+      pNums = { ...pNums, ability: bestAb, dc: (pNums.dc || 0) + delta, attack: (pNums.attack || 0) + delta };
+    }
+  }
 
+  const powOv = typeof getElementOverride === "function" ? getElementOverride(session, "power", power.name, power.name) : null;
+  let hasManualOverride = false;
+  if (powOv) {
+    pNums = { ...pNums };
+    if (powOv.dcOverride !== null && powOv.dcOverride !== undefined && Number.isFinite(Number(powOv.dcOverride))) {
+      pNums.dc = Number(powOv.dcOverride);
+      hasManualOverride = true;
+    } else if (Number.isFinite(Number(powOv.dcBonus)) && Number(powOv.dcBonus) !== 0) {
+      pNums.dc = (pNums.dc || 0) + Number(powOv.dcBonus);
+      hasManualOverride = true;
+    }
+    if (powOv.toHitOverride !== null && powOv.toHitOverride !== undefined && Number.isFinite(Number(powOv.toHitOverride))) {
+      pNums.attack = Number(powOv.toHitOverride);
+      hasManualOverride = true;
+    } else if (Number.isFinite(Number(powOv.toHitBonus)) && Number(powOv.toHitBonus) !== 0) {
+      pNums.attack = (pNums.attack || 0) + Number(powOv.toHitBonus);
+      hasManualOverride = true;
+    }
+  }
+  const saveEffectOverrideMod = (typeof resolveCastingEffects === "function")
+    ? (resolveCastingEffects(profile, session)?.castingModifiers || []).find(m => m.saveEffectOverride && matchesCastingScope(m.castingScope, power, combat.rolls || [], lvl))
+    : null;
+  const effSaveEffect = saveEffectOverrideMod?.saveEffectOverride || combat.saveEffect;
   let delivery = "";
   let deliverySub = "";
   let deliveryLabel = "";
   if (combat.delivery === "save" && combat.saveAbility) {
-    const abShort = ABILITY_SHORT_MAP[combat.saveAbility.toLowerCase()] || combat.saveAbility.slice(0, 3).toUpperCase();
+    const abShort = combat.saveAbility.split(/\s+or\s+/i)
+      .map(a => ABILITY_SHORT_MAP[a.trim().toLowerCase()] || a.trim().slice(0, 3).toUpperCase())
+      .join(" or ");
     delivery = abShort + " Save DC " + pNums.dc;
     deliveryLabel = "Saving throw";
-    if (combat.saveEffect === "half") deliverySub = "Half damage on success";
-    else if (combat.saveEffect === "none") deliverySub = "No damage on success";
+    const saveParts = [];
+    if (Number.isFinite(combat.hpThreshold) && combat.hpThreshold > 0) saveParts.push("≤" + combat.hpThreshold + " HP threshold");
+    if (effSaveEffect === "half") saveParts.push("Half damage on success");
+    else if (effSaveEffect === "none") saveParts.push("No damage on success");
+    else if (effSaveEffect === "full") saveParts.push("Full damage on success");
+    if (combat.hasAttack && combat.attackMode && combat.attackKind) {
+      const mode = combat.attackMode.charAt(0).toUpperCase() + combat.attackMode.slice(1);
+      const kindLbl = combat.attackKind === "tech" ? "Tech" : "Force";
+      saveParts.push(mode + " " + kindLbl + " Attack " + signed(pNums.attack));
+    }
+    deliverySub = saveParts.join(" · ");
   } else if (combat.delivery === "attack" && combat.attackMode && combat.attackKind) {
     const mode = combat.attackMode.charAt(0).toUpperCase() + combat.attackMode.slice(1);
     const kindLbl = combat.attackKind === "tech" ? "Tech" : "Force";
@@ -749,6 +1044,7 @@ function resolvePowerCombatStats(power, castLevel, casting, profile, session) {
     const atkDisadv = [];
     if (cPow) {
       if (cPow.invisible) atkAdv.push("Invisible");
+      if (cPow.hidden) atkAdv.push("Hidden");
       if (cPow.exhaustion >= 3) atkDisadv.push("Exhaustion");
       if (cPow.blinded) atkDisadv.push("Blinded");
       if (cPow.poisoned) atkDisadv.push("Poisoned");
@@ -768,8 +1064,12 @@ function resolvePowerCombatStats(power, castLevel, casting, profile, session) {
         ? ""
         : "Prone: disadvantage within 30 ft")
       : "";
+    const riderSaveNote = combat.saveAbility
+      ? ((ABILITY_SHORT_MAP[combat.saveAbility.toLowerCase()] || combat.saveAbility.slice(0, 3).toUpperCase()) + " Save DC " + pNums.dc + (combat.saveEffect === "half" ? " (half on success)" : ""))
+      : "";
     deliverySub = [
       pNums.ability + " (" + (power.type === "Force" ? (power.alignment || "Universal") : "Tech") + ")",
+      riderSaveNote,
       modeNote,
       proneRangedNote
     ].filter(Boolean).join(" · ");
@@ -784,11 +1084,23 @@ function resolvePowerCombatStats(power, castLevel, casting, profile, session) {
     delivery = "Automatic Hit";
     deliveryLabel = "Delivery";
     deliverySub = "No attack roll or saving throw";
+  } else if (combat.delivery === "none" && Number.isFinite(combat.hpThreshold) && combat.hpThreshold > 0) {
+    delivery = "≤" + combat.hpThreshold + " HP";
+    deliveryLabel = "Threshold";
+    deliverySub = "No attack roll or saving throw";
   }
 
   const rolls = (combat.rolls || [])
     .map(r => _scalePowerRoll(r, power, lvl, charLvl, scores, pNums))
-    .filter(r => r.diceCount > 0 || r.flat > 0 || r.label);
+    .filter(r => r.diceCount > 0 || r.flat > 0 || r.modAdd > 0 || r.label);
+  if (powOv) {
+    if (Number.isFinite(Number(powOv.damageBonus)) && Number(powOv.damageBonus) !== 0 && rolls.length) {
+      rolls[0].extraBonus = (rolls[0].extraBonus || 0) + Number(powOv.damageBonus);
+      hasManualOverride = true;
+    }
+    if (typeof powOv.damageOverride === "string" && powOv.damageOverride.trim()) hasManualOverride = true;
+    if (typeof powOv.note === "string" && powOv.note.trim()) hasManualOverride = true;
+  }
 
   const hasScaling = rolls.some(r => r.hasScaling);
 
@@ -809,12 +1121,15 @@ function resolvePowerCombatStats(power, castLevel, casting, profile, session) {
     } else if (mod.kind === "powerSurge") {
       const surgeRes = characterResources(profile, session).find(r => r.id === (mod.resourceId || "power_surge"));
       const primaryDmgType = rolls.find(r => r.kind === "damage")?.damageType || "force";
+      const surgeLvl = (mod.source?.className && typeof classLevelOf === "function")
+        ? (classLevelOf(profile, mod.source.className) || charLvl)
+        : charLvl;
       powerSurge = {
-        bonus: Math.max(1, Math.floor(charLvl / 2)),
+        bonus: Math.max(1, Math.floor(surgeLvl / 2)),
         left: surgeRes ? surgeRes.value : 0,
         max: surgeRes ? surgeRes.max : Math.max(1, modifier(scores[casting.forceAbility || "Wisdom"])),
         damageType: primaryDmgType,
-        hasTutaminis: Boolean(mod.tutaminisMinLevel && charLvl >= mod.tutaminisMinLevel)
+        hasTutaminis: Boolean(mod.tutaminisMinLevel && surgeLvl >= mod.tutaminisMinLevel)
       };
     } else if (mod.kind === "dieFloor") {
       powerAdept = {
@@ -836,11 +1151,26 @@ function resolvePowerCombatStats(power, castLevel, casting, profile, session) {
     } else if (mod.kind === "damageModBonus") {
       const bonusVal = mod.bonusFormula === "max(1, intMod)"
         ? Math.max(1, modifier(scores.Intelligence || 10))
-        : Math.max(1, modifier(scores[pNums.ability] || 10));
-      const firstDmg = rolls.find(r => r.kind === "damage");
-      if (firstDmg) {
-        firstDmg.extraBonus += bonusVal;
-        firstDmg.extraLabels.push("+" + bonusVal + " " + (mod.label || mod.sourceName));
+        : mod.bonusFormula === "halfForceMod"
+          ? Math.max(1, Math.floor(Math.max(modifier(scores.Wisdom || 10), modifier(scores.Charisma || 10)) / 2))
+          : (mod.bonusFormula === "rageDamage"
+            ? Number((typeof effectiveRageStats === "function" ? effectiveRageStats(profile, session).rageDamage : profile?.rageDamage) || 2)
+            : Math.max(1, modifier(scores[pNums.ability] || 10)));
+      const wantTypes = Array.isArray(mod.castingScope?.damageTypes)
+        ? mod.castingScope.damageTypes.map(t => String(t).toLowerCase())
+        : [];
+      const matchFn = r => wantTypes.length
+        ? ((r.kind === "tempHP" && wantTypes.includes("temphp")) || (r.kind === "damage" && wantTypes.includes(String(r.damageType || "").toLowerCase())))
+        : (r.kind === "damage" || (mod.includeHealing && r.kind === "healing"));
+      const targetRolls = mod.allDamageRolls
+        ? rolls.filter(matchFn)
+        : [(wantTypes.length ? rolls.find(matchFn) : null) || rolls.find(r => r.kind === "damage" || (mod.includeHealing && r.kind === "healing"))].filter(Boolean);
+      const targetNote = (!power?.combat?.isSingleTarget && mod.singleTargetNote) ? (" (" + mod.singleTargetNote + ")") : "";
+      for (const dmgRoll of targetRolls) {
+        if (bonusVal > 0 && !(mod.onlyIfNoMod && (dmgRoll.modAdd || 0) > 0)) {
+          dmgRoll.extraBonus += bonusVal;
+          dmgRoll.extraLabels.push("+" + bonusVal + " " + (mod.label || mod.sourceName) + targetNote);
+        }
       }
     } else if (mod.kind === "maxDamageOnNat1Save" || mod.kind === "note") {
       const mTitle = mod.label || mod.sourceName;
@@ -883,9 +1213,15 @@ function resolvePowerCombatStats(power, castLevel, casting, profile, session) {
     }
   }
 
+  const manualDamageOverride = (powOv && typeof powOv.damageOverride === "string" && powOv.damageOverride.trim()) ? powOv.damageOverride.trim() : "";
+  const manualNote = (powOv && typeof powOv.note === "string" && powOv.note.trim()) ? powOv.note.trim() : "";
+  if (manualNote) activeModifierNotes.push({ title: "Manual Override", text: manualNote });
   // Back-compat convenience fields for primary roll
   const primary = rolls[0] || null;
   return {
+    hasManualOverride,
+    manualDamageOverride,
+    manualNote,
     pNums,
     delivery,
     deliveryLabel,
@@ -933,22 +1269,83 @@ function relevantCastingNotes(profile, session, power, stats, castLevel = null) 
 }
 
 function renderCastChooser() {
-  const {profile, session} = app.character;
+  const compActor = castDraft?.companionActor || null;
+  const resolvedActor = compActor && typeof compActor.getActor === "function"
+    ? compActor.getActor()
+    : app.character;
+  if (!resolvedActor || !resolvedActor.profile) return;
+  const {profile, session} = resolvedActor;
   const title = getElementById("castTitle");
   const body = getElementById("castBody");
   const back = getElementById("castBack");
-  const {kind, role, powerName, stage} = castDraft;
+  const {kind, powerType = "", role, powerName, stage} = castDraft;
+  const dialogEl = getElementById("castDialog");
+  if (dialogEl) dialogEl.dataset.stage = stage;
   back.hidden = stage === "roles" || (stage === "options" && !role);
+  const timingShort = { Action: "Action", BonusAction: "Bonus Action", Reaction: "Reaction", Special: "Special" }[kind] || "";
+  const rolesHeading = powerType
+    ? ("Cast a " + powerType + " Power" + (timingShort ? " · " + timingShort : ""))
+    : (powerCastContexts[kind] || "Cast a power");
   title.textContent = stage === "options" ? powerName :
-    stage === "list" ? role : (powerCastContexts[kind] || "Cast a power");
+    stage === "list" ? role : rolesHeading;
   body.replaceChildren();
 
-  const records = filteredCastPowers(profile, kind, session);
+  const records = filteredCastPowers(profile, kind, session, powerType);
+  const renderCastPoolStatus = () => {
+    const cStats = typeof castingStats === "function" ? castingStats(profile, session) : null;
+    if (!cStats) return;
+    const showForce = (!powerType || powerType === "Force") && cStats.hasForce;
+    const showTech = (!powerType || powerType === "Tech") && cStats.hasTech;
+    const concs = typeof activeConcentrations === "function" ? activeConcentrations(session) : [];
+    if (!showForce && !showTech && !concs.length) return;
+    const strip = appendText(body, "div", "");
+    strip.className = "castStatusStrip";
+    if (showForce) {
+      const focusRes = (cStats.forceUsesFocusPoints && typeof characterResources === "function")
+        ? characterResources(profile, session).find(r => r.id === "focus")
+        : null;
+      const fBits = cStats.forceUsesFocusPoints && focusRes
+        ? [focusRes.value + "/" + focusRes.max + " Focus Points", "DC " + cStats.forceDC, signed(cStats.forceAttack) + " to hit"]
+        : cStats.forceMax > 0
+          ? [cStats.forceRemaining + "/" + cStats.forceMax + " Force Points" + (cStats.tempForce ? " (+" + cStats.tempForce + " temp)" : ""), "DC " + cStats.forceDC, signed(cStats.forceAttack) + " to hit"]
+          : ["Innate Forcecasting", "DC " + cStats.forceDC, signed(cStats.forceAttack) + " to hit"];
+      const badge = appendText(strip, "span", fBits.join(" · "));
+      badge.className = "sbCastPoolBadge is-force";
+    }
+    if (showTech) {
+      const tBits = cStats.techMax > 0
+        ? [cStats.techRemaining + "/" + cStats.techMax + " Tech Points" + (cStats.tempTech ? " (+" + cStats.tempTech + " temp)" : ""), "DC " + cStats.techDC, signed(cStats.techAttack) + " to hit"]
+        : ["Innate Techcasting", "DC " + cStats.techDC, signed(cStats.techAttack) + " to hit"];
+      const badge = appendText(strip, "span", tBits.join(" · "));
+      badge.className = "sbCastPoolBadge is-tech";
+    }
+    if (concs.length) {
+      const concBar = appendText(strip, "div", "");
+      concBar.className = "sbCastConcBar";
+      appendText(concBar, "span", "Concentrating: " + concs.join(" & ")).className = "sbCastConcLabel";
+      const endBtn = appendText(concBar, "button", "End");
+      endBtn.type = "button";
+      endBtn.className = "sbResetBtn";
+      endBtn.addEventListener("click", () => {
+        if (compActor && typeof compActor.onEndConcentration === "function") {
+          compActor.onEndConcentration();
+        } else {
+          update("Ended concentration", next => {
+            if (typeof endConcentration === "function") endConcentration(next);
+            else { next.concentration = ""; next.concentration2 = ""; }
+          });
+        }
+        renderCastChooser();
+      });
+    }
+  };
+
   if (stage === "roles") {
+    renderCastPoolStatus();
     const grid = appendText(body, "div", "");
     grid.className = "castRoleGrid";
     for (const r of [...POWER_ROLES, "All powers"]) {
-      const count = records.filter(p => r === "All powers" || (p.roles || []).includes(r)).length;
+      const count = records.filter(p => r === "All powers" || powerRolesOf(p).includes(r)).length;
       const btn = collectionButton(grid, "", r + " (" + count + ")", "castRole", r);
       if (powerRoleIcons[r]) appendText(btn, "span", powerRoleIcons[r]).setAttribute("aria-hidden", "true");
       appendText(btn, "span", r);
@@ -957,26 +1354,46 @@ function renderCastChooser() {
     }
     if (!records.length) appendText(body, "p", "No powers match this timing.").className = "muted";
   } else if (stage === "list") {
+    renderCastPoolStatus();
     const list = appendText(body, "div", "");
     list.className = "castSpellList";
-    const subset = records.filter(p => role === "All powers" || (p.roles || []).includes(role));
+    const subset = records.filter(p => role === "All powers" || powerRolesOf(p).includes(role));
+    const isSb = Boolean(typeof isStatblockProfile === "function" && isStatblockProfile(profile));
+    const innateInfo = (isSb && typeof statblockInnateCastingUses === "function")
+      ? statblockInnateCastingUses(profile, session)
+      : null;
+    const cStats = typeof castingStats === "function" ? castingStats(profile, session) : null;
     let currentLvl = -1;
     for (const p of subset) {
       if (p.level !== currentLvl) {
         currentLvl = p.level;
-        appendText(list, "h3", currentLvl ? "Level " + currentLvl + " (" + powerPointCost(currentLvl) + " points)" : "At-will");
+        const poolMaxForType = cStats ? (p.type === "Tech" ? cStats.techMax : cStats.forceMax) : 0;
+        const lvlHead = currentLvl
+          ? (poolMaxForType > 0 ? ("Level " + currentLvl + " (" + powerPointCost(currentLvl) + " points)") : ("Level " + currentLvl + " (Innate)"))
+          : "At-will";
+        appendText(list, "h3", lvlHead);
       }
       const row = collectionButton(list, "", p.name, "castChoose", p.name);
       row.className = "castSpellRow";
       row.replaceChildren();
-      appendText(row, "span", p.name);
+      const nameSpan = appendText(row, "span", p.name);
+      const schoolKey = typeof resolvePowerSchoolIconKey === "function" ? resolvePowerSchoolIconKey(p) : "";
+      if (schoolKey && typeof prependUiIcon === "function") {
+        prependUiIcon(nameSpan, schoolKey, { className: "swUiIcon--inline", hostClass: "has-ui-icon" });
+      }
       if (p.concentration) {
         const mark = appendText(row, "span", "C");
         mark.className = "spellProperty castMark";
         mark.title = "Concentration";
       }
+      const pKey = normalizeName(p.name);
+      const innateEntry = innateInfo?.byName?.get(pKey) || null;
+      const isInnateAtWill = Boolean(innateInfo?.atWillSet?.has(pKey));
       const qTag = (kind === "BonusAction" && p.castingPeriod === "Action" && p.type === "Force") ? "Quickened (+2) · " : "";
-      appendText(row, "small", qTag + p.type);
+      const innateTag = innateEntry
+        ? (innateEntry.remaining + "/" + innateEntry.max + " innate" + (innateEntry.remaining <= 0 ? " · spent" : "") + " · ")
+        : (isInnateAtWill ? "Innate · " : "");
+      appendText(row, "small", qTag + innateTag + p.type);
     }
   } else {
     const power = knownPowerRecords(profile, "", session).find(p => normalizeName(p.name) === normalizeName(powerName)) || powerRule(powerName);
@@ -988,9 +1405,25 @@ function renderCastChooser() {
       power.range,
       (power.concentration ? "Concentration, " : "") + power.duration
     ].filter(Boolean).join(" · ");
-    appendText(body, "p", metaLine).className = "muted";
+    const metaEl = appendText(body, "p", metaLine);
+    metaEl.className = "muted castMetaLine";
+    const selSchoolKey = typeof resolvePowerSchoolIconKey === "function" ? resolvePowerSchoolIconKey(power) : "";
+    if (selSchoolKey && typeof prependUiIcon === "function") {
+      prependUiIcon(metaEl, selSchoolKey, { className: "swUiIcon--inline", hostClass: "has-ui-icon" });
+    }
     const controlsTop = appendText(body, "div", "");
     controlsTop.className = "castControlsTop";
+
+    const isLongerCast = power.castingPeriod === "Minute" || power.castingPeriod === "Hour";
+    if (isLongerCast) {
+      appendText(body, "p", "Longer casting time (" + power.castingPeriodText + "): spend your action each turn and maintain Concentration while casting (if broken, the power fails without spending points).").className = "muted";
+      if (!power.concentration) {
+        const curConcsLong = activeConcentrations(session);
+        if (curConcsLong.length) {
+          appendText(body, "p", "Starting this casting ends Concentration on " + curConcsLong.join(" and ") + ".").className = "importWarning";
+        }
+      }
+    }
 
     if (power.concentration) {
       const castEffDlg = typeof resolveCastingEffects === "function" ? resolveCastingEffects(profile, session) : null;
@@ -1094,7 +1527,7 @@ function renderCastChooser() {
 
     const _populateCombatStrip = (container, stats, withSurge, isResolved = false) => {
       container.replaceChildren();
-      const hasAny = Boolean(stats.delivery || stats.rolls.length || stats.hasBogan || stats.powerAdept || stats.maxHealingDice);
+      const hasAny = Boolean(stats.delivery || stats.rolls.length || stats.manualDamageOverride || stats.hasBogan || stats.powerAdept || stats.maxHealingDice);
       container.hidden = !hasAny;
       if (!hasAny) return;
       if (stats.delivery) {
@@ -1104,20 +1537,27 @@ function renderCastChooser() {
         appendText(c, "span", stats.delivery).className = "castCombatVal";
         if (stats.deliverySub) appendText(c, "span", stats.deliverySub).className = "castCombatSub";
       }
-      if (stats.rolls.length) {
+      if (stats.rolls.length || stats.manualDamageOverride) {
         const c = appendText(container, "div", "");
         c.className = "castCombatCell";
-        const firstKind = stats.rolls[0].kind;
+        const firstKind = stats.rolls[0]?.kind || "damage";
         const lbl = firstKind === "healing" ? (isResolved ? "Healing roll" : "Healing")
           : firstKind === "tempHP" ? "Temporary HP"
+          : firstKind === "reduction" ? "Damage reduction"
+          : firstKind === "hpPool" ? "HP pool"
+          : firstKind === "penalty" ? "Penalty"
+          : firstKind === "bonus" ? "Bonus"
+          : firstKind === "maxHP" ? "Max & current HP"
           : (isResolved ? "Damage roll" : "Damage");
         appendText(c, "span", lbl).className = "castCombatLabel";
         const surgeBonus = (withSurge && stats.powerSurge) ? stats.powerSurge.bonus : 0;
-        const rollTexts = stats.rolls.map((r, idx) => formatPowerRollText(r, idx === 0 && r.kind === "damage" ? surgeBonus : 0));
+        const rollTexts = stats.manualDamageOverride
+          ? [stats.manualDamageOverride]
+          : stats.rolls.map((r, idx) => formatPowerRollText(r, idx === 0 && r.kind === "damage" ? surgeBonus : 0));
         appendText(c, "span", rollTexts.join(" + ")).className = "castCombatVal";
-        const subParts = [];
+        const subParts = stats.manualDamageOverride ? ["Manual override"] : [];
         for (const r of stats.rolls) {
-          if (r.label && r.diceCount > 0) subParts.push(r.label);
+          if (r.label && (r.diceCount > 0 || r.modAdd !== 0)) subParts.push(r.label);
           for (const ex of (r.extraLabels || [])) subParts.push(ex);
         }
         if (withSurge && stats.powerSurge) {
@@ -1125,7 +1565,7 @@ function renderCastChooser() {
             ? ("Power Surge applied (" + stats.powerSurge.left + "/" + stats.powerSurge.max + " left)")
             : ("Includes +" + stats.powerSurge.bonus + " Power Surge"));
         }
-        if (!isResolved && stats.hasScaling && stats.diceCount === stats.baseDiceCount) subParts.push("Scales with cast level");
+        if (!isResolved && stats.hasScaling && stats.diceCount === stats.baseDiceCount && stats.dieSize === (stats.rolls[0]?.baseDieSize || stats.dieSize)) subParts.push("Scales with cast level");
         if (stats.maxHealingDice && firstKind === "healing" && stats.rolls[0].diceCount > 0) {
           const r0 = stats.rolls[0];
           const maxTotal = r0.diceCount * r0.dieSize + (r0.flat || 0) + (r0.modAdd || 0) + (r0.extraBonus || 0);
@@ -1156,6 +1596,17 @@ function renderCastChooser() {
     };
     const renderCombatStrip = (stats, withSurge) => _populateCombatStrip(combatStrip, stats, withSurge, false);
     renderCombatStrip(baseStats, false);
+    if (typeof openElementOverrideDialog === "function") {
+      const ovBar = appendText(body, "div", "");
+      ovBar.className = "row wrap";
+      ovBar.style.marginTop = "6px";
+      const ovBtn = appendText(ovBar, "button", baseStats.hasManualOverride ? "Override *" : "Override");
+      ovBtn.type = "button";
+      ovBtn.className = "swPropChip" + (baseStats.hasManualOverride ? " is-adjusted" : "");
+      ovBtn.addEventListener("click", ev => {
+        openElementOverrideDialog("power", power.name, power.name, ev.currentTarget, { onSave: () => renderCastChooser() });
+      });
+    }
 
     if (baseStats.powerSurge) {
       const ps = baseStats.powerSurge;
@@ -1218,17 +1669,18 @@ function renderCastChooser() {
       const hasChoice = choiceCfg?.multi ? selectedChoices.size > 0 : Boolean(selectedChoice);
       const reasons = [];
       if (needsChoice && !hasChoice) reasons.push(choiceCfg.label + " to enable casting.");
-      const poolType = powerPoolType(power, casting);
+      const pState = castingPoolState(profile, session, power, casting);
+      const poolType = pState.poolType;
       const usesTechPool = poolType === "Tech";
-      const remPoints = usesTechPool ? casting.techTotalRemaining : casting.forceTotalRemaining;
-      const poolMax = usesTechPool ? casting.techMax : casting.forceMax;
+      const remPoints = pState.remaining;
+      const poolMax = pState.poolMax;
       for (const {btn, opt} of castButtons) {
         const extraC = extraFecCostForLevel(opt.level);
         const totalCost = opt.cost + extraC;
         const lvlStats = baseStats.hasScaling ? resolvePowerCombatStats(power, opt.level, casting, profile, session) : null;
         const diceParts = (lvlStats?.rolls || [])
           .map(r => r.diceCount && r.dieSize
-            ? ((r.minPerDie > 0 && typeof formatDiceWithMin === "function") ? formatDiceWithMin(r.diceCount, r.dieSize, r.minPerDie) : (r.diceCount + "d" + r.dieSize))
+            ? ((r.minPerDie > 0 && typeof formatDiceWithMin === "function") ? formatDiceWithMin(r.diceCount, r.dieSize, r.minPerDie) : ((r.kind === "penalty" ? "\u2212" : (r.kind === "bonus" ? "+" : "")) + r.diceCount + "d" + r.dieSize))
             : (r.flat > 0 ? String(r.flat + (r.extraBonus || 0)) : ""))
           .filter(Boolean);
         const diceSuffix = diceParts.length ? (" · " + diceParts.join("+")) : "";
@@ -1239,6 +1691,9 @@ function renderCastChooser() {
             : (opt.labelOverride || ("Cast Level " + opt.level)) + " (" + totalCost + " " + (totalCost === 1 ? "point" : "points") + diceSuffix + ")";
         const lackTotal = totalCost > 0 && poolMax > 0 && totalCost > remPoints;
         const lackFecCap = !usesTechPool && fecCap.active && extraC > fecCap.remaining;
+        if (opt.isInnateAtWill) {
+          btn.textContent = (opt.labelOverride || "Cast innate (At-will)") + diceSuffix;
+        }
         const reason = opt.reason || (lackFecCap ? "Exceeds Splashclass Force-Empowered Casting cap (" + fecCap.remaining + "/" + fecCap.max + " Force points left)" : (lackTotal ? "Needs " + totalCost + " " + poolType + " points (" + remPoints + " left)" : ""));
         btn.disabled = Boolean(reason) || (needsChoice && !hasChoice);
         if (reason) {
@@ -1285,14 +1740,23 @@ function renderCastChooser() {
     row.style.marginTop = "12px";
 
     const showResolvedCast = (opt, extraC, usedSurge, usedFec) => {
-      const curChar = app.character;
+      const curChar = (compActor && typeof compActor.getActor === "function") ? compActor.getActor() : app.character;
       const postCasting = curChar ? castingStats(curChar.profile, curChar.session) : casting;
       const postStats = parsePowerCombatStats(power, opt.level, postCasting, curChar?.profile || profile, curChar?.session || session);
-      const pType = powerPoolType(power, postCasting);
+      const postPool = castingPoolState(curChar?.profile || profile, curChar?.session || session, power, postCasting);
+      const pType = postPool.poolType;
       const totalSpent = opt.freeCastId ? extraC : (opt.cost + extraC);
-      const remStr = pType === "Tech"
-        ? (postCasting.techRemaining + "/" + postCasting.techMax + " Tech Points left")
-        : (postCasting.forceRemaining + "/" + postCasting.forceMax + " Force Points left");
+      const activeMax = postPool.poolMax;
+      let remStr = "";
+      if (opt.freeCastId && opt.freeCastId.startsWith("sbInnate:")) {
+        const postSpent = Number(curChar?.session?.spent?.[opt.freeCastId]) || 0;
+        const postLeft = Math.max(0, (opt.freeMax || 1) - postSpent);
+        remStr = postLeft + "/" + (opt.freeMax || 1) + " innate uses left";
+      } else if (activeMax > 0) {
+        remStr = postPool.baseRemaining + "/" + postPool.poolMax + " " + pType + " Points left";
+      } else {
+        remStr = "Innate casting";
+      }
 
       for (const el of body.querySelectorAll(".castPreControl")) el.hidden = true;
       controlsTop.replaceChildren();
@@ -1317,12 +1781,58 @@ function renderCastChooser() {
         appendText(banner, "small", notes.join(" · ")).className = "muted";
       }
 
+      const resolvedTriggers = (!compActor && typeof resolveCrossFeatureTriggers === "function")
+        ? resolveCrossFeatureTriggers(curChar?.profile || profile, curChar?.session || session, power.name)
+        : [];
+      if (resolvedTriggers.length) {
+        const tStrip = appendText(banner, "div", "");
+        tStrip.className = "castTriggerStrip";
+        for (const trig of resolvedTriggers) {
+          const tItem = appendText(tStrip, "div", "");
+          tItem.className = "castTriggerItem";
+          const tText = typeof interpolateRuleTokens === "function"
+            ? interpolateRuleTokens(trig.prompt || trig.note || "", app.character.profile, app.character.session)
+            : (trig.prompt || trig.note || "");
+          appendText(tItem, "small", (trig.label || trig.sourceName) + ": " + tText).className = "muted";
+          if (trig.kind === "gainResource" && trig.resourceId) {
+            const amt = Math.max(1, Number(trig.amount) || 1);
+            const gBtn = appendText(tItem, "button", "");
+            gBtn.type = "button";
+            gBtn.className = "swPropChip";
+            const syncGainBtn = () => {
+              const resNow = characterResources(app.character.profile, app.character.session).find(r => r.id === trig.resourceId);
+              const cVal = resNow ? resNow.value : 0;
+              const mVal = resNow ? resNow.max : 1;
+              const atMax = cVal >= mVal;
+              gBtn.textContent = atMax
+                ? ((trig.label || "Resource") + " at max (" + cVal + "/" + mVal + ")")
+                : ("Gain +" + amt + " " + (trig.label || "Resource") + " (" + cVal + "/" + mVal + ")");
+              gBtn.disabled = atMax;
+              if (atMax) gBtn.title = "Already at maximum";
+              else gBtn.removeAttribute("title");
+            };
+            syncGainBtn();
+            gBtn.addEventListener("click", () => {
+              update("Gained +" + amt + " " + (trig.label || trig.resourceId) + " (" + power.name + ")", (next, prof) => {
+                const resNow = characterResources(prof, next).find(r => r.id === trig.resourceId);
+                const maxNow = resNow ? resNow.max : 1;
+                const curVal = resNow ? resNow.value : 0;
+                const curSpent = Math.max(0, maxNow - curVal);
+                next.spent = next.spent || {};
+                next.spent[trig.resourceId] = Math.max(0, curSpent - amt);
+              });
+              syncGainBtn();
+            });
+          }
+        }
+      }
       const actRow = appendText(banner, "div", "");
       actRow.className = "castResolvedActions";
       const undoBtn = appendText(actRow, "button", "Undo");
       undoBtn.type = "button";
       undoBtn.addEventListener("click", () => {
         if (typeof undo === "function") undo();
+        if (compActor && typeof compActor.onAfterUndo === "function") compActor.onAfterUndo();
         renderCastChooser();
       });
       const againBtn = appendText(actRow, "button", "Cast again");
@@ -1346,23 +1856,42 @@ function renderCastChooser() {
         const extraC = extraFecCostForLevel(opt.level);
         const usedSurge = Boolean(usePowerSurge && baseStats.powerSurge && baseStats.powerSurge.left > 0);
         const usedFec = [...selectedFec];
-        castPower(power.name, opt.level, track, selectedChoice, choiceCfg?.multi ? [...selectedChoices] : null, {
-          fecNames: usedFec,
-          fecCost: extraC,
-          freeCastId: opt.freeCastId || "",
-          costOverride: Number.isFinite(opt.costOverride) ? opt.costOverride : undefined,
-          applyAshlaSelf: hasAshla && ashlaTarget === "self",
-          usePowerSurge: usedSurge
-        });
+        if (compActor && typeof compActor.onCast === "function") {
+          compActor.onCast(power, opt.level, {
+            freeCastId: opt.freeCastId || "",
+            freeMax: opt.freeMax || 0,
+            costOverride: Number.isFinite(opt.costOverride) ? opt.costOverride : undefined,
+            isInnateAtWill: Boolean(opt.isInnateAtWill),
+            poolType: powerPoolType(power, casting)
+          });
+        } else {
+          castPower(power.name, opt.level, track, selectedChoice, choiceCfg?.multi ? [...selectedChoices] : null, {
+            fecNames: usedFec,
+            fecCost: extraC,
+            freeCastId: opt.freeCastId || "",
+            costOverride: Number.isFinite(opt.costOverride) ? opt.costOverride : undefined,
+            applyAshlaSelf: hasAshla && ashlaTarget === "self",
+            usePowerSurge: usedSurge
+          });
+        }
         showResolvedCast(opt, extraC, usedSurge, usedFec);
       });
     }
     syncCastDisabled();
-    const pNums = powerCastingNumbers(casting, power);
-    const activePoolType = powerPoolType(power, casting);
-    const pool = activePoolType === "Tech"
-      ? "Tech Points: " + casting.techRemaining + "/" + casting.techMax + (casting.tempTech ? " (+" + casting.tempTech + " temporary)" : "") + " · DC " + pNums.dc + " · " + signed(pNums.attack) + " to hit (" + pNums.ability + ")"
-      : "Force Points: " + casting.forceRemaining + "/" + casting.forceMax + (casting.tempForce ? " (+" + casting.tempForce + " temporary)" : "") + " · " + (power.alignment || "Universal") + " DC " + pNums.dc + " · " + signed(pNums.attack) + " to hit (" + pNums.ability + ")";
+    const pNums = powerCastingNumbers(casting, power, profile, session);
+    const activePool = castingPoolState(profile, session, power, casting);
+    const activePoolType = activePool.poolType;
+    const pool = activePoolType === "Focus"
+      ? (activePool.poolMax > 0
+        ? "Focus Points: " + activePool.baseRemaining + "/" + activePool.poolMax + " (1 per power level) · " + (power.alignment || "Universal") + " DC " + pNums.dc + " · " + signed(pNums.attack) + " to hit (" + pNums.ability + ")"
+        : "Innate Forcecasting · " + (power.alignment || "Universal") + " DC " + pNums.dc + " · " + signed(pNums.attack) + " to hit (" + pNums.ability + ")")
+      : activePoolType === "Tech"
+        ? (casting.techMax > 0
+          ? "Tech Points: " + casting.techRemaining + "/" + casting.techMax + (casting.tempTech ? " (+" + casting.tempTech + " temporary)" : "") + " · DC " + pNums.dc + " · " + signed(pNums.attack) + " to hit (" + pNums.ability + ")"
+          : "Innate Techcasting · DC " + pNums.dc + " · " + signed(pNums.attack) + " to hit (" + pNums.ability + ")")
+        : (casting.forceMax > 0
+          ? "Force Points: " + casting.forceRemaining + "/" + casting.forceMax + (casting.tempForce ? " (+" + casting.tempForce + " temporary)" : "") + " · " + (power.alignment || "Universal") + " DC " + pNums.dc + " · " + signed(pNums.attack) + " to hit (" + pNums.ability + ")"
+          : "Innate Forcecasting · " + (power.alignment || "Universal") + " DC " + pNums.dc + " · " + signed(pNums.attack) + " to hit (" + pNums.ability + ")");
     appendText(controlsTop, "small", pool).className = "muted";
     const effSummary = summarizePowerEffects(power.effects);
     if (effSummary) appendText(controlsTop, "small", "Sheet effects: " + effSummary).className = "muted";
@@ -1389,12 +1918,14 @@ function renderTypedPowerList(profile, session, powerType, listId, metaId, searc
         : "";
       const knownLabel = casting.forceKnownCap > 0
         ? (casting.forceKnownUsed + " / " + casting.forceKnownCap + " known" + (casting.forceBonusKnown > 0 ? " (+" + casting.forceBonusKnown + " bonus)" : "") + byCls)
-        : (records.length + " known");
-      const dcLabel = casting.lightDC !== casting.darkDC
-        ? "Light DC " + casting.lightDC + " (" + signed(casting.lightAttack) + " " + casting.lightAbility + ") · Dark DC " + casting.darkDC + " (" + signed(casting.darkAttack) + " " + casting.darkAbility + ")"
-        : "DC " + casting.forceDC + " (" + signed(casting.forceAttack) + " · " + casting.forceAbility + ")";
+        : (records.length + " known" + (casting.forceBonusKnown > 0 ? " (" + casting.forceBonusKnown + " bonus)" : ""));
+      const dcLabel = (casting.forceUsesTechPoints && !casting.forceMax)
+        ? "DC " + casting.techDC + " (" + signed(casting.techAttack) + " · " + casting.techAbility + ")"
+        : (casting.lightDC !== casting.darkDC
+          ? "Light DC " + casting.lightDC + " (" + signed(casting.lightAttack) + " " + casting.lightAbility + ") · Dark DC " + casting.darkDC + " (" + signed(casting.darkAttack) + " " + casting.darkAbility + ")"
+          : "DC " + casting.forceDC + " (" + signed(casting.forceAttack) + " · " + casting.forceAbility + ")");
       meta.textContent = knownLabel + " · " + dcLabel +
-        (casting.forceMax ? " · " + casting.forceRemaining + "/" + casting.forceMax + (casting.tempForce ? " (+" + casting.tempForce + " temporary)" : "") + " points" : "");
+        (casting.forceMax ? " · " + casting.forceRemaining + "/" + casting.forceMax + (casting.tempForce ? " (+" + casting.tempForce + " temporary)" : "") + " points" : (casting.forceUsesTechPoints ? " · Uses Tech Points" : ""));
     } else {
       const byCls = Array.isArray(casting.techKnownByClass) && casting.techKnownByClass.length > 1
         ? (" (" + casting.techKnownByClass.map(c => c.className + " " + c.levels + ": " + c.knownCap).join(", ") + ")")
@@ -1402,7 +1933,10 @@ function renderTypedPowerList(profile, session, powerType, listId, metaId, searc
       const knownLabel = casting.techKnownCap > 0
         ? (casting.techKnownUsed + " / " + casting.techKnownCap + " known" + (casting.techBonusKnown > 0 ? " (+" + casting.techBonusKnown + " bonus)" : "") + byCls)
         : (records.length + " known" + (casting.techBonusKnown > 0 ? " (" + casting.techBonusKnown + " bonus)" : ""));
-      meta.textContent = knownLabel + " · DC " + casting.techDC + " (" + signed(casting.techAttack) + " · " + casting.techAbility + ")" +
+      const techDcLabel = (casting.techUsesForcePoints && !casting.techMax)
+        ? "DC " + casting.forceDC + " (" + signed(casting.forceAttack) + " · " + casting.forceAbility + ")"
+        : "DC " + casting.techDC + " (" + signed(casting.techAttack) + " · " + casting.techAbility + ")";
+      meta.textContent = knownLabel + " · " + techDcLabel +
         (casting.techMax ? " · " + casting.techRemaining + "/" + casting.techMax + " points" : (casting.techUsesForcePoints ? " · Uses Force Points" : ""));
     }
   }
@@ -1434,7 +1968,8 @@ function renderTypedPowerList(profile, session, powerType, listId, metaId, searc
       (p.concentration ? "Concentration, " : "") + p.duration,
       summarizePowerEffects(p.effects)
     ].filter(Boolean).join(" · ");
-    const controls = collectionRow(root, p.name, summary, () => showPowerInfo(p));
+    const pSchoolKey = typeof resolvePowerSchoolIconKey === "function" ? resolvePowerSchoolIconKey(p) : "";
+    const controls = collectionRow(root, p.name, summary, () => showPowerInfo(p), pSchoolKey ? { leadingIcon: pSchoolKey } : null);
     const castBtn = ownedControl(controls, "Cast", p.name, event => openCastChooser("all", event.currentTarget, p.name));
     const isReactionPower = normalizeName(p.castingPeriod) === "reaction" || normalizeName(p.castingPeriodText).startsWith("1 reaction");
     const reactionBlocked = isReactionPower && typeof canReact === "function" && !canReact(session);
@@ -1492,6 +2027,11 @@ function _renderPowerLibraryInner() {
   const sortMode = getElementById("powerSort")?.value || "available";
   const availOnly = getElementById("powerAvailableOnly")?.getAttribute("aria-pressed") === "true";
 
+  const casting = typeof castingStats === "function" ? castingStats(profile, session) : null;
+  const knownCap = casting ? (powerLibraryType === "Tech" ? (casting.techKnownCap || 0) : (casting.forceKnownCap || 0)) : 0;
+  const knownUsed = casting ? (powerLibraryType === "Tech" ? (casting.techKnownUsed || 0) : (casting.forceKnownUsed || 0)) : 0;
+  const remainingPowerBudget = knownCap > 0 ? Math.max(0, knownCap - knownUsed) : Infinity;
+
   const matches = SW5E_POWERS.filter(p => {
     if (p.type !== powerLibraryType) return false;
     if (levelFilter !== "" && String(p.level) !== levelFilter) return false;
@@ -1501,7 +2041,7 @@ function _renderPowerLibraryInner() {
       } else if (p.castingPeriod !== timingFilter) return false;
     }
     if (alignFilter && p.alignment !== alignFilter) return false;
-    if (roleFilter && !(p.roles || []).includes(roleFilter)) return false;
+    if (roleFilter && !powerRolesOf(p).includes(roleFilter)) return false;
     if (!query) return true;
     return _powerSearchText(p).includes(query);
   }).map(p => {
@@ -1509,11 +2049,15 @@ function _renderPowerLibraryInner() {
     const prereq = typeof checkPowerPrerequisite === "function"
       ? checkPowerPrerequisite(profile, session, p)
       : {met: true, reason: ""};
-    return {p, owned, prereq};
-  }).filter(item => !availOnly || item.owned || item.prereq.met);
+    const chain = (!owned && !prereq.met && typeof resolvePrerequisiteChain === "function")
+      ? resolvePrerequisiteChain("power", p.name, profile, session, { remainingBudget: remainingPowerBudget, powerType: powerLibraryType })
+      : null;
+    const canAutoUnlock = Boolean(chain && chain.canAutoUnlock);
+    return {p, owned, prereq, chain, canAutoUnlock};
+  }).filter(item => !availOnly || item.owned || item.prereq.met || item.canAutoUnlock);
 
   const byName = (a, b) => a.p.name.localeCompare(b.p.name);
-  const byAvail = (a, b) => Number(b.owned || b.prereq.met) - Number(a.owned || a.prereq.met);
+  const byAvail = (a, b) => Number(b.owned || b.prereq.met || b.canAutoUnlock) - Number(a.owned || a.prereq.met || a.canAutoUnlock);
   matches.sort((a, b) => {
     if (sortMode === "level-asc") return a.p.level - b.p.level || byName(a, b);
     if (sortMode === "level-desc") return b.p.level - a.p.level || byName(a, b);
@@ -1534,26 +2078,30 @@ function _renderPowerLibraryInner() {
   if (!slice.length) appendText(list, "p", "No matching powers found.").className = "muted";
 
   let showedLockedHeader = false;
-  for (const {p, owned, prereq} of slice) {
-    if (sortMode === "available" && !owned && !prereq.met && !showedLockedHeader) {
+  for (const {p, owned, prereq, chain, canAutoUnlock} of slice) {
+    if (sortMode === "available" && !owned && !prereq.met && !canAutoUnlock && !showedLockedHeader) {
       showedLockedHeader = true;
       appendText(list, "h3", "Prerequisites Not Met");
     }
+    const statusReason = !owned && !prereq.met ? (chain?.reason || prereq.reason) : "";
     const summary = [
-      !owned && !prereq.met ? prereq.reason : "",
+      statusReason,
       p.alignment,
       p.level ? "Level " + p.level + " (" + powerPointCost(p.level) + " pts)" : "At-will",
       p.castingPeriodText,
       (p.concentration ? "Concentration, " : "") + p.duration
     ].filter(Boolean).join(" · ");
-    const actions = collectionRow(list, p.name, summary, () => showPowerInfo(p));
-    const btn = ownedControl(actions, owned ? "Remove" : (!prereq.met ? "Locked" : "Add"), p.name, () => {
+    const libSchoolKey = typeof resolvePowerSchoolIconKey === "function" ? resolvePowerSchoolIconKey(p) : "";
+    const actions = collectionRow(list, p.name, summary, () => showPowerInfo(p), libSchoolKey ? { leadingIcon: libSchoolKey } : null);
+    const btnLabel = owned ? "Remove" : (canAutoUnlock ? "Add + Prereq" : (!prereq.met ? "Locked" : "Add"));
+    const btn = ownedControl(actions, btnLabel, p.name, () => {
       if (owned) removeKnownPower(p.name);
+      else if (canAutoUnlock) addKnownPowerChain(chain);
       else if (prereq.met) addKnownPower(p.name);
     });
-    if (!owned && !prereq.met) {
+    if (!owned && !prereq.met && !canAutoUnlock) {
       btn.disabled = true;
-      btn.title = prereq.reason;
+      btn.title = statusReason;
     }
   }
 

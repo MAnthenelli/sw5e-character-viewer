@@ -55,19 +55,28 @@ const SW5E_SPECIES = [
         "zone": "bonus",
         "name": "Rapidly Regenerative",
         "summary": "Bonus action: spend 1 Hit Die ({conModSigned}) to regain HP.",
-        "effect": "spendHitDie"
+        "effect": "spendHitDie",
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "actionGrant",
         "zone": "reaction",
+        "reactionKind": "standard",
         "name": "Rapidly Regenerative (Reaction)",
-        "summary": "Reaction on taking non-lethal damage: spend 1 Hit Die ({conModSigned}) to regain HP.",
-        "effect": "spendHitDie"
+        "summary": "Reaction on taking damage (not reduced to 0 HP): spend 1 Hit Die ({conModSigned}) to regain HP.",
+        "effect": "spendHitDie",
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "castingRestriction",
         "kind": "techInsensitive",
-        "note": "Cannot use tech powers or take levels in techcasting classes"
+        "note": "Cannot use tech powers or take levels in techcasting classes (Tech-Impaired)."
       },
       {
         "type": "critMod",
@@ -77,9 +86,16 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "hotAdapted",
-        "note": "Naturally adapted to hot climates"
+        "note": "Naturally adapted to hot climates (Rugged Survivalist)."
       }
-    ]
+    ],
+    "skills": [
+      "Survival"
+    ],
+    "source": "Expanded Content",
+    "language": "Abyssin",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Advozse",
@@ -180,8 +196,9 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "special",
         "name": "Vigilant",
-        "summary": "When rolling initiative, gain advantage on the roll (1/short or long rest).",
-        "resourceId": "advozse_vigilant"
+        "summary": "When rolling initiative, gain advantage on the roll.",
+        "resourceId": "advozse_vigilant",
+        "cadence": "oncePerShortRest"
       },
       {
         "type": "resourcePool",
@@ -190,7 +207,11 @@ const SW5E_SPECIES = [
         "max": 1,
         "recharge": "short"
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Advb",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Aing-Tii",
@@ -283,7 +304,11 @@ const SW5E_SPECIES = [
         "kind": "prehensileTail",
         "note": "Prehensile tail can manipulate objects like hands; cannot speak or make noise verbally"
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Non-verbal communication via taste, smell, and touch",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Aleena",
@@ -356,14 +381,15 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Bite (Temporary HP)",
-        "summary": "Bonus action special bite: on hit, gain {conModMin1} temporary HP (1/short or long rest).",
+        "summary": "Bonus action special bite: on hit, gain {conModMin1} temporary HP.",
         "resourceId": "aleena_bite",
-        "effect": "applyTempHPCon"
+        "effect": "applyTempHPCon",
+        "cadence": "oncePerShortRest"
       },
       {
         "type": "resourcePool",
         "id": "aleena_bite",
-        "name": "Aleena Bite",
+        "name": "Bite (Temporary HP)",
         "max": 1,
         "recharge": "short"
       },
@@ -378,7 +404,18 @@ const SW5E_SPECIES = [
         "zone": "bonus",
         "name": "Nimble Escape",
         "summary": "Bonus action: take the Disengage or Hide action.",
-        "effect": "Hidden"
+        "effect": "Hidden",
+        "cadence": "unlimited"
+      },
+      {
+        "type": "actionUpgrade",
+        "targetAction": "disengage",
+        "newZone": "bonus"
+      },
+      {
+        "type": "actionUpgrade",
+        "targetAction": "hide",
+        "newZone": "bonus"
       },
       {
         "type": "speed",
@@ -389,13 +426,14 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "special",
         "name": "Racer's Reflexes",
-        "summary": "Add 1d4 to a Dexterity check, attack roll, or saving throw after rolling (1/short or long rest).",
-        "resourceId": "aleena_racers_reflexes"
+        "summary": "Add 1d4 to a Dexterity ability check, attack roll, or saving throw after rolling.",
+        "resourceId": "aleena_racers_reflexes",
+        "cadence": "oncePerShortRest"
       },
       {
         "type": "resourcePool",
         "id": "aleena_racers_reflexes",
-        "name": "Racer's Reflexes (+1d4 DEX)",
+        "name": "Racer's Reflexes (+1d4 Dexterity)",
         "max": 1,
         "die": "d4",
         "recharge": "short"
@@ -403,9 +441,13 @@ const SW5E_SPECIES = [
       {
         "type": "combatTrait",
         "kind": "undersized",
-        "note": "Undersized: no heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands"
+        "note": "Cannot use heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands (Undersized)."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Aleena",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Anomid",
@@ -469,7 +511,7 @@ const SW5E_SPECIES = [
           "Technology"
         ],
         "mode": "expertise",
-        "condition": "related to food, agriculture, or agricultural technology"
+        "condition": "related to food, agriculture, or agricultural technology (Agricultural Exports)"
       },
       {
         "type": "grantPower",
@@ -504,6 +546,12 @@ const SW5E_SPECIES = [
         }
       },
       {
+        "type": "contextualNote",
+        "surface": "casting",
+        "title": "Tech Dabbler",
+        "text": "Intelligence is your techcasting ability for Minor Hologram (at-will), Repair Droid (3rd level, 1/long rest), and Hold Droid (5th level, 1/long rest); requires a wristpad."
+      },
+      {
         "type": "saveMod",
         "abilities": [
           "Dexterity",
@@ -521,9 +569,13 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "vocalizer",
-        "note": "Requires vocalizer to speak; starts with +level × PB × 1,000 cr"
+        "note": "No vocal cords; relies on a vocalizer to speak (cannot speak if removed or destroyed) (Vocalizer)."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Anomid Sign Language",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Anx",
@@ -581,7 +633,7 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "expertise",
-        "condition": "involving smell"
+        "condition": "involving smell (Acute Smell)"
       },
       {
         "type": "proficiency",
@@ -593,8 +645,11 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "action",
         "name": "Subsonic Bellow",
-        "summary": "Action (15-ft cone): WIS save (DC {dcCON}) or 2d6 sonic damage (4d6@L5, 6d6@L11, 8d6@L17; half on save; no effect on constructs).",
-        "resourceId": "anx_subsonic_bellow"
+        "summary": "15-ft cone: Wisdom save (DC {dcCON}) or 2d6 sonic damage (4d6 at 5th, 6d6 at 11th, 8d6 at 17th; half on success; no effect on constructs).",
+        "resourceId": "anx_subsonic_bellow",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "resourcePool",
@@ -615,8 +670,12 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Surgical Strikes (Stun)",
-        "summary": "Bonus action pressure-point strike: on hit, CON save (DC {dcCON}) or stunned until end of next turn (1/short or long rest).",
-        "resourceId": "anx_surgical_strikes"
+        "summary": "Bonus action pressure-point strike: on hit, Constitution save (DC {dcCON}) or stunned until the end of its next turn.",
+        "resourceId": "anx_surgical_strikes",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        }
       },
       {
         "type": "resourcePool",
@@ -625,7 +684,11 @@ const SW5E_SPECIES = [
         "max": 1,
         "recharge": "short"
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Anx",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Anzellan",
@@ -698,7 +761,7 @@ const SW5E_SPECIES = [
       {
         "type": "combatTrait",
         "kind": "pintsized",
-        "note": "Pintsized: no medium/heavy shields, no two-handed/versatile weapons, non-light 1H weapons require two hands"
+        "note": "Cannot use medium or heavy shields, or two-handed/versatile weapons; non-light one-handed weapons require two hands (Pintsized)."
       },
       {
         "type": "saveMod",
@@ -710,7 +773,7 @@ const SW5E_SPECIES = [
       {
         "type": "combatTrait",
         "kind": "puny",
-        "note": "Puny: max +3 STR bonus to weapon attack and damage rolls"
+        "note": "Maximum +3 Strength bonus to weapon attack and damage rolls (Puny)."
       },
       {
         "type": "acBonus",
@@ -732,13 +795,36 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "hotAdapted",
-        "note": "Naturally adapted to hot climates; Tinker tiny devices (up to PB)"
+        "note": "Naturally adapted to hot climates (Tanned)."
       },
       {
         "type": "proficiency",
         "kind": "tool",
         "target": "Tinker's implements",
         "rank": 1
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "cadence": "unlimited",
+        "name": "Tinker (Tiny Device)",
+        "summary": "Use an Object: activate a Tiny Device (AC 5, 1 HP; maintain up to {prof}; 1 hr + 100 cr to build) for a small explosion, repeating loud noise (1 minute), smoke (1 minute), or a soothing melody (1 minute).",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        }
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Anzellan",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Crafters",
+        "kind": "allTools",
+        "count": 1,
+        "label": "Crafters — 1 tool"
       }
     ]
   },
@@ -791,9 +877,6 @@ const SW5E_SPECIES = [
     "senses": [
       "Darkvision 60 ft"
     ],
-    "speeds": {
-      "swim": 30
-    },
     "skills": [
       "Intimidation"
     ],
@@ -805,13 +888,14 @@ const SW5E_SPECIES = [
           "Persuasion"
         ],
         "mode": "expertise",
-        "condition": "buying or selling weapons"
+        "condition": "buying or selling weapons (Arms Dealers)"
       },
       {
         "type": "actionGrant",
         "zone": "bonus",
+        "cadence": "unlimited",
         "name": "Aggressive",
-        "summary": "Bonus action: move up to your speed toward a hostile creature you can see or hear."
+        "summary": "Bonus action: move up to your speed toward an enemy you can see or hear (must end closer than you started)."
       },
       {
         "type": "sense",
@@ -829,7 +913,11 @@ const SW5E_SPECIES = [
         "mode": "swim",
         "base": 30
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Aqualish",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Arcona",
@@ -911,7 +999,7 @@ const SW5E_SPECIES = [
         "type": "conditionalCheckMod",
         "skills": "all",
         "mode": "advantage",
-        "condition": "identifying salt or spice or checking whether something contains them"
+        "condition": "identifying salt or spice or seeing whether something contains salt or spice (Easily Addicted)"
       },
       {
         "type": "acFormula",
@@ -928,7 +1016,7 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "involving smell"
+        "condition": "involving smell (Keen Smell)"
       },
       {
         "type": "conditionalCheckMod",
@@ -936,12 +1024,23 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "expertise",
-        "condition": "sensing heat"
+        "condition": "sensing heat (Reptilian Senses)"
       },
       {
         "type": "biologyRule",
         "kind": "hotAdapted",
-        "note": "Naturally adapted to hot climates; Clever (1 INT skill choice)"
+        "note": "Naturally adapted to hot climates (Hide)."
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Arconese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Clever",
+        "kind": "intSkills",
+        "count": 1,
+        "label": "Clever — 1 Intelligence skill"
       }
     ]
   },
@@ -1002,9 +1101,6 @@ const SW5E_SPECIES = [
     "senses": [
       "Darkvision 60 ft"
     ],
-    "speeds": {
-      "climb": 25
-    },
     "languagesText": "Galactic Basic and Ardennian",
     "effects": [
       {
@@ -1015,14 +1111,20 @@ const SW5E_SPECIES = [
       {
         "type": "combatTrait",
         "kind": "fourArmed",
-        "note": "Four arms (benefit from 2 at a time; Once per round free switch); prehensile feet"
+        "cadence": "oncePerRound",
+        "note": "Four arms (benefit from 2 at a time; once per round free switch); prehensile feet can manipulate objects."
+      },
+      {
+        "type": "speed",
+        "mode": "walk",
+        "jumpMultiplier": 2,
+        "ignoreDifficultTerrain": "jungle",
+        "note": "Ignore jungle difficult terrain; long jump up to twice your Strength score, high jump 3 + twice your Strength modifier."
       },
       {
         "type": "speed",
         "mode": "climb",
-        "base": 25,
-        "jumpMultiplier": 2,
-        "note": "Ignore jungle difficult terrain; long jump 2×STR, high jump 3+2×STR mod"
+        "base": 25
       },
       {
         "type": "conditionalCheckMod",
@@ -1030,7 +1132,7 @@ const SW5E_SPECIES = [
           "Athletics"
         ],
         "mode": "advantage",
-        "condition": "involving climbing"
+        "condition": "involving climbing (Treeclimber)"
       },
       {
         "type": "saveMod",
@@ -1038,7 +1140,7 @@ const SW5E_SPECIES = [
           "Strength"
         ],
         "mode": "advantage",
-        "condition": "involving climbing"
+        "condition": "involving climbing (Treeclimber)"
       },
       {
         "type": "contextualNote",
@@ -1047,9 +1149,13 @@ const SW5E_SPECIES = [
           "Stealth"
         ],
         "title": "Mask of the Wild",
-        "text": "Attempt to hide when lightly obscured by natural phenomena."
+        "text": "Attempt to hide when lightly obscured by foliage, heavy rain, falling snow, mist, and other natural phenomena."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Adrennian",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Arkanian",
@@ -1110,13 +1216,17 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "special",
         "name": "Arkanian Brilliance",
-        "summary": "Add 1d4 to an Intelligence check, attack roll, or saving throw after rolling (1/short or long rest).",
-        "resourceId": "arkanian_brilliance"
+        "summary": "Add 1d4 to an Intelligence ability check, attack roll, or saving throw after rolling.",
+        "resourceId": "arkanian_brilliance",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "resourcePool",
         "id": "arkanian_brilliance",
-        "name": "Arkanian Brilliance (+1d4 INT)",
+        "name": "Arkanian Brilliance (+1d4 Intelligence)",
         "max": 1,
         "die": "d4",
         "recharge": "short"
@@ -1161,7 +1271,18 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "sunlightSensitivity",
-        "note": "Disadvantage on attacks and sight-based Perception in direct sunlight; 1 tool proficiency"
+        "note": "Disadvantage on attack rolls and sight-based Perception checks in direct sunlight."
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Arkanian",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Crafters",
+        "kind": "allTools",
+        "count": 1,
+        "label": "Crafters — 1 tool"
       }
     ]
   },
@@ -1218,19 +1339,23 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "based on hearing"
+        "condition": "based on hearing (Keen Hearing)"
       },
       {
         "type": "actionGrant",
         "zone": "special",
         "name": "Snap Senses",
-        "summary": "Gain advantage on an Initiative roll, or act normally on your first turn if surprised (1/short or long rest).",
-        "resourceId": "balosar_snap_senses"
+        "summary": "Gain advantage on an Initiative roll, or act normally on your first turn if surprised.",
+        "resourceId": "balosar_snap_senses",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "resourcePool",
         "id": "balosar_snap_senses",
-        "name": "Snap Senses (Init Advantage / Ignore Surprise)",
+        "name": "Snap Senses (Initiative Advantage / Ignore Surprise)",
         "max": 1,
         "recharge": "short"
       },
@@ -1244,7 +1369,7 @@ const SW5E_SPECIES = [
         "type": "saveMod",
         "abilities": "all",
         "mode": "advantage",
-        "condition": "against poison"
+        "condition": "against poison (Toxin Resistance)"
       },
       {
         "type": "defense",
@@ -1255,7 +1380,11 @@ const SW5E_SPECIES = [
         "type": "initiativeMod",
         "note": "Snap Senses (1/SR): gain advantage on an Initiative roll, or act normally on your first turn if surprised."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Balosur",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Barabel",
@@ -1350,9 +1479,10 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Tooth and Nail (Temporary HP)",
-        "summary": "Bonus action special claw attack: on hit, gain {conModMin1} temporary HP (1/short or long rest).",
+        "summary": "Bonus action special claw attack: on hit, gain {conModMin1} temporary HP.",
         "resourceId": "barabel_claw",
-        "effect": "applyTempHPCon"
+        "effect": "applyTempHPCon",
+        "cadence": "oncePerShortRest"
       },
       {
         "type": "resourcePool",
@@ -1364,9 +1494,18 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "coldAdapted",
-        "note": "Naturally adapted to cold climates; prehensile tail"
+        "note": "Naturally adapted to cold climates (Hide)."
+      },
+      {
+        "type": "biologyRule",
+        "kind": "other",
+        "note": "Prehensile Tail: can manipulate objects with your tail as well as your hands."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Barabel",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Baragwin",
@@ -1434,7 +1573,7 @@ const SW5E_SPECIES = [
           "Persuasion"
         ],
         "mode": "expertise",
-        "condition": "buying or selling weapons"
+        "condition": "buying or selling weapons (Arms Dealers)"
       },
       {
         "type": "acFormula",
@@ -1451,7 +1590,7 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "involving smell"
+        "condition": "involving smell (Keen Smell)"
       },
       {
         "type": "conditionalCheckMod",
@@ -1459,7 +1598,7 @@ const SW5E_SPECIES = [
           "Insight"
         ],
         "mode": "advantage",
-        "condition": "determining emotions of humanoids/beasts within 10 feet"
+        "condition": "determining emotions against humanoids and beasts within 10 ft (Natural Empathy)"
       },
       {
         "type": "proficiency",
@@ -1493,7 +1632,19 @@ const SW5E_SPECIES = [
         "Munitions kit",
         "Two weapons of your choice"
       ]
-    }
+    },
+    "source": "Expanded Content",
+    "language": "Baragwinian",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Weapon Developers (Weapons)",
+        "kind": "allWeapons",
+        "count": 2,
+        "label": "Weapon Developers — 2 weapons of your choice",
+        "whenSpeciesChoice": "Two weapons of your choice"
+      }
+    ]
   },
   {
     "name": "Besalisk",
@@ -1538,7 +1689,8 @@ const SW5E_SPECIES = [
       {
         "type": "combatTrait",
         "kind": "fourArmed",
-        "note": "Four arms (benefit from 2 at a time; Once per round free switch)"
+        "cadence": "oncePerRound",
+        "note": "Four arms (benefit from 2 at a time; once per round free switch)."
       },
       {
         "type": "weaponRule",
@@ -1551,9 +1703,13 @@ const SW5E_SPECIES = [
       {
         "type": "sizeMod",
         "carryMultiplier": 2,
-        "note": "Powerful Build: doubles carrying capacity (triples if already doubled)"
+        "note": "Powerful Build: carrying capacity and push/drag/lift doubles (or triples if already doubled)."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Besalisk",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Bith",
@@ -1613,7 +1769,7 @@ const SW5E_SPECIES = [
           "Investigation"
         ],
         "mode": "advantage",
-        "condition": "within 5 feet"
+        "condition": "within 5 feet (Detail Oriented)"
       },
       {
         "type": "conditionalCheckMod",
@@ -1621,7 +1777,7 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "involving hearing or smell"
+        "condition": "involving hearing or smell (Keen Hearing and Smell)"
       },
       {
         "type": "conditionalCheckMod",
@@ -1629,7 +1785,7 @@ const SW5E_SPECIES = [
           "Technology"
         ],
         "mode": "expertise",
-        "condition": "related to computers"
+        "condition": "related to computers (Programmer)"
       },
       {
         "type": "saveMod",
@@ -1640,10 +1796,34 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "trance",
-        "note": "3-hour sleep long rest; interrupted long rest resumes without restarting; 1 musical instrument"
+        "note": "3-hour sleep long rest; interrupted long rest resumes without restarting."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "rests",
+        "restKind": "long",
+        "title": "Trance",
+        "text": "Only need 3 hours of sleep during a long rest (instead of 6); an interrupted long rest can be resumed rather than restarted."
       }
     ],
-    "extraLanguages": 1
+    "extraLanguages": 1,
+    "source": "Player's Handbook",
+    "language": "Bith",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Musician",
+        "kind": "musicalInstrument",
+        "count": 1,
+        "label": "Musician — 1 musical instrument"
+      },
+      {
+        "traitName": "Languages",
+        "kind": "languages",
+        "count": 1,
+        "label": "Languages — 1 extra language"
+      }
+    ]
   },
   {
     "name": "Bothan",
@@ -1692,14 +1872,28 @@ const SW5E_SPECIES = [
           "Stealth"
         ],
         "title": "Naturally Stealthy",
-        "text": "Attempt to hide when obscured only by a creature your size or larger."
+        "text": "Attempt to hide even when obscured only by a creature your size or larger."
       },
       {
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Nimble Escape",
-        "summary": "Bonus action: take the Disengage or Hide action.",
-        "effect": "Hidden"
+        "summary": "Take the Disengage or Hide action.",
+        "effect": "Hidden",
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "instant"
+        }
+      },
+      {
+        "type": "actionUpgrade",
+        "targetAction": "disengage",
+        "newZone": "bonus"
+      },
+      {
+        "type": "actionUpgrade",
+        "targetAction": "hide",
+        "newZone": "bonus"
       },
       {
         "type": "proficiency",
@@ -1713,6 +1907,14 @@ const SW5E_SPECIES = [
         "target": "Deception",
         "rank": 1
       }
+    ],
+    "source": "Player's Handbook",
+    "language": "Bothese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [],
+    "skills": [
+      "Insight",
+      "Deception"
     ]
   },
   {
@@ -1771,8 +1973,16 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "action",
         "name": "Call for Peace",
-        "summary": "Action: until end of next turn, enemies within 10 ft seeing you have disadvantage on attacks vs allies (1/short or long rest).",
-        "resourceId": "caamasi_peace"
+        "summary": "Until the end of your next turn, enemies within 10 feet of you that can see you gain disadvantage on attack rolls against your allies.",
+        "resourceId": "caamasi_peace",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
+        "toggleEffect": {
+          "name": "Call for Peace",
+          "note": "Enemies within 10 feet that can see you have disadvantage on attack rolls against your allies."
+        }
       },
       {
         "type": "resourcePool",
@@ -1799,14 +2009,37 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "relying on smell"
+        "condition": "relying on smell (Keen Smell)"
       },
       {
         "type": "actionGrant",
         "zone": "action",
         "name": "Memnii Transfer",
-        "summary": "Action (touch, concentration 1 minute): Intelligence save (DC {dcINT}) or stunned and share vivid memories (1/long rest; no effect on droids, constructs, or Force-Insensitive creatures).",
-        "resourceId": "caamasi_memnii"
+        "summary": "Touch a creature: Intelligence save (DC {dcINT}; may choose to fail) or stunned and share vivid memories for 1 minute (concentration; ends if touch breaks; no effect on droids, constructs, or Force-Insensitive creatures).",
+        "resourceId": "caamasi_memnii",
+        "cadence": "oncePerLongRest",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        },
+        "turnTriggers": [
+          {
+            "timing": "endOfTurn",
+            "actor": "target",
+            "kind": "repeatSave",
+            "save": {
+              "ability": "Intelligence",
+              "dcFormula": "{dcINT}"
+            },
+            "endOnSuccess": true,
+            "note": "Target repeats Intelligence save (DC {dcINT}) to end Memnii Transfer."
+          }
+        ],
+        "toggleEffect": {
+          "name": "Memnii Transfer",
+          "note": "Concentration (touch, up to 1 minute): target is stunned and shares vivid memories (Intelligence save DC {dcINT}; ends if touch breaks or on successful repeat save)."
+        }
       },
       {
         "type": "resourcePool",
@@ -1815,7 +2048,11 @@ const SW5E_SPECIES = [
         "max": 1,
         "recharge": "long"
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Caamasi",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Cathar",
@@ -1870,9 +2107,6 @@ const SW5E_SPECIES = [
       "die": 6,
       "finesse": true
     },
-    "speeds": {
-      "climb": 30
-    },
     "skills": [
       "Stealth"
     ],
@@ -1898,7 +2132,22 @@ const SW5E_SPECIES = [
         "zone": "special",
         "name": "Leonine Agility",
         "summary": "When you move on your turn in combat, double your speed until the end of the turn (recharges when you move 0 ft on one of your turns).",
-        "resourceId": "cathar_leonine_agility"
+        "resourceId": "cathar_leonine_agility",
+        "durationSpec": {
+          "anchor": "endOfOwnTurn"
+        },
+        "toggleEffect": {
+          "name": "Leonine Agility",
+          "note": "Double speed until end of turn (recharges when you move 0 ft on one of your turns)"
+        }
+      },
+      {
+        "type": "speed",
+        "mode": "walk",
+        "multiplier": 2,
+        "when": {
+          "activeEffect": "Leonine Agility"
+        }
       },
       {
         "type": "resourcePool",
@@ -1925,7 +2174,7 @@ const SW5E_SPECIES = [
           "Athletics"
         ],
         "mode": "advantage",
-        "condition": "involving climbing"
+        "condition": "involving climbing (Treeclimber)"
       },
       {
         "type": "saveMod",
@@ -1933,9 +2182,13 @@ const SW5E_SPECIES = [
           "Strength"
         ],
         "mode": "advantage",
-        "condition": "involving climbing"
+        "condition": "involving climbing (Treeclimber)"
       }
-    ]
+    ],
+    "source": "Player's Handbook",
+    "language": "Catharese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Cerean",
@@ -1983,10 +2236,6 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Cerean. Cerean is characterized by its gravelly sounds."
       }
     ],
-    "skills": [
-      "Nature",
-      "Perception"
-    ],
     "languagesText": "Galactic Basic and Cerean",
     "effects": [
       {
@@ -1997,9 +2246,16 @@ const SW5E_SPECIES = [
         "type": "rerollRule",
         "scope": "d20",
         "trigger": "nat1",
-        "condition": "reroll 1 on attack roll, ability check, or saving throw (Prediction)"
+        "condition": "reroll 1 on attack roll, ability check, or saving throw (Prediction)",
+        "pillLabel": "Reroll nat 1"
       },
-      {"type":"zeroHpStopper","name":"Second Heart","mode":"auto","resourceId":"cerean_second_heart","note":"When reduced to 0 HP (not killed outright), drop to 1 HP instead (1/long rest)."},
+      {
+        "type": "zeroHpStopper",
+        "name": "Second Heart",
+        "mode": "auto",
+        "resourceId": "cerean_second_heart",
+        "note": "When reduced to 0 HP (not killed outright), drop to 1 HP instead (1/long rest)."
+      },
       {
         "type": "resourcePool",
         "id": "cerean_second_heart",
@@ -2010,7 +2266,29 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "trance",
-        "note": "3-hour sleep long rest; interrupted long rest resumes without restarting"
+        "note": "3-hour sleep long rest; interrupted long rest resumes without restarting (Trance)."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "rests",
+        "restKind": "long",
+        "title": "Trance",
+        "text": "Only 3 hours of sleep needed during a long rest (instead of 6); if interrupted, resume without restarting."
+      }
+    ],
+    "source": "Player's Handbook",
+    "language": "Cerean",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Natural Instinct",
+        "kind": "explicitSkills",
+        "options": [
+          "Nature",
+          "Perception"
+        ],
+        "count": 1,
+        "label": "Natural Instinct — Nature or Perception"
       }
     ]
   },
@@ -2064,9 +2342,6 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Chadra-Fan. The Chadra-Fan language is characterized as being nasally and squeaky."
       }
     ],
-    "speeds": {
-      "climb": 25
-    },
     "languagesText": "Galactic Basic and Chadra-Fan",
     "effects": [
       {
@@ -2082,7 +2357,13 @@ const SW5E_SPECIES = [
         "mode": "advantage",
         "condition": "involving hearing or smell"
       },
-      {"type":"zeroHpStopper","name":"Second Heart","mode":"auto","resourceId":"chadrafan_second_heart","note":"When reduced to 0 HP (not killed outright), drop to 1 HP instead (1/long rest)."},
+      {
+        "type": "zeroHpStopper",
+        "name": "Second Heart",
+        "mode": "auto",
+        "resourceId": "chadrafan_second_heart",
+        "note": "When reduced to 0 HP (not killed outright), drop to 1 HP instead (1/long rest)."
+      },
       {
         "type": "resourcePool",
         "id": "chadrafan_second_heart",
@@ -2097,16 +2378,39 @@ const SW5E_SPECIES = [
         "rank": 1
       },
       {
+        "type": "actionGrant",
+        "zone": "special",
+        "cadence": "unlimited",
+        "name": "Tinker (Tiny Device)",
+        "summary": "Use an Object: activate a Tiny Device (AC 5, 1 HP; maintain up to {prof}; 1 hr + 100 cr to build) for a small explosion, repeating loud noise (1 minute), smoke (1 minute), or an onerous smell (1 minute).",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        }
+      },
+      {
         "type": "biologyRule",
         "kind": "trance",
-        "note": "3-hour sleep long rest; interrupted long rest resumes without restarting; Tinker devices (up to {prof})"
+        "note": "3-hour sleep long rest; interrupted long rest resumes without restarting (Trance)."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "rests",
+        "restKind": "long",
+        "title": "Trance",
+        "text": "Only 3 hours of sleep needed during a long rest (instead of 6); if interrupted, resume without restarting."
       },
       {
         "type": "combatTrait",
         "kind": "undersized",
-        "note": "Undersized: no heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands"
+        "note": "Cannot use heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands (Undersized)."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Chadra-Fan",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Chagrian",
@@ -2153,9 +2457,6 @@ const SW5E_SPECIES = [
     "senses": [
       "Darkvision 60 ft"
     ],
-    "speeds": {
-      "swim": 30
-    },
     "languagesText": "Galactic Basic and Chagri",
     "resistances": [
       "poison"
@@ -2164,7 +2465,7 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "amphibious",
-        "note": "Breathe air and water"
+        "note": "Breathe air and water."
       },
       {
         "type": "sense",
@@ -2175,7 +2476,7 @@ const SW5E_SPECIES = [
         "type": "saveMod",
         "abilities": "all",
         "mode": "advantage",
-        "condition": "against poison"
+        "condition": "against poison (Natural Resistance)"
       },
       {
         "type": "defense",
@@ -2187,7 +2488,11 @@ const SW5E_SPECIES = [
         "mode": "swim",
         "base": 30
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Chagri",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Chevin",
@@ -2257,7 +2562,7 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "relying on hearing"
+        "condition": "relying on hearing (Keen Hearing)"
       },
       {
         "type": "proficiency",
@@ -2277,9 +2582,13 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "climateAdapted",
-        "note": "Naturally adapted to both hot and cold climates"
+        "note": "Naturally adapted to both hot and cold climates (Hide)."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Chevin",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Chironian",
@@ -2355,8 +2664,9 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "special",
         "name": "Powerful Charge",
-        "summary": "Move at least 10 ft in a straight line before hitting with a melee weapon attack to attempt to trip the target prone as part of the same attack (1/short or long rest).",
-        "resourceId": "chironian_charge"
+        "summary": "Move at least 10 ft in a straight line before hitting with a melee weapon attack to attempt to trip the target prone as part of the same attack.",
+        "resourceId": "chironian_charge",
+        "cadence": "oncePerShortRest"
       },
       {
         "type": "resourcePool",
@@ -2365,7 +2675,11 @@ const SW5E_SPECIES = [
         "max": 1,
         "recharge": "short"
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Chironan",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Chiss",
@@ -2420,7 +2734,7 @@ const SW5E_SPECIES = [
       "heavy pistol",
       "sniper rifle"
     ],
-    "languagesText": "Galactic Basic and Cheunh",
+    "languagesText": "Galactic Basic, Cheunh, and your choice of Minnisiat or Sy Bisti",
     "effects": [
       {
         "type": "proficiency",
@@ -2467,13 +2781,21 @@ const SW5E_SPECIES = [
         "range": 120
       }
     ],
-    "languageChoice": {
-      "count": 1,
-      "options": [
-        "Minnisiat",
-        "Sy Bisti"
-      ]
-    }
+    "source": "Player's Handbook",
+    "language": "Cheunh",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Languages",
+        "kind": "languages",
+        "options": [
+          "Minnisiat",
+          "Sy Bisti"
+        ],
+        "count": 1,
+        "label": "Languages — 1 of Minnisiat or Sy Bisti"
+      }
+    ]
   },
   {
     "name": "Clawdite",
@@ -2513,26 +2835,33 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic, Clawdite, and one more language of your choice. Clawdite is characterized by its rolling sounds paired with hissing sibilants."
       }
     ],
-    "skills": [
-      "Deception",
-      "Intimidation",
-      "Insight",
-      "Persuasion"
-    ],
     "languagesText": "Galactic Basic, Clawdite, and one more language of your choice",
     "effects": [
       {
         "type": "actionGrant",
         "zone": "action",
         "name": "Shapechanger",
-        "summary": "Action: change appearance and voice (same size and limb arrangement; gear unchanged)."
+        "summary": "Change your appearance and voice (same size and limb arrangement; clothing and equipment unchanged; lasts until you use an action to revert or die).",
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "permanent"
+        },
+        "toggleEffect": {
+          "name": "Shapechanger",
+          "note": "Altered appearance and voice (same size and limb arrangement; revert as an action or on death)."
+        }
       },
       {
         "type": "actionGrant",
         "zone": "reaction",
+        "reactionKind": "standard",
         "name": "Unsettling Visage",
-        "summary": "Reaction when attacked by a visible creature: impose disadvantage on the roll (reveals shapeshifting within 30 ft; 1/short or long rest).",
-        "resourceId": "clawdite_visage"
+        "summary": "When a creature you can see makes an attack roll against you, impose disadvantage on the roll (before knowing hit or miss; reveals shapeshifting within 30 feet).",
+        "resourceId": "clawdite_visage",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "resourcePool",
@@ -2540,6 +2869,29 @@ const SW5E_SPECIES = [
         "name": "Unsettling Visage",
         "max": 1,
         "recharge": "short"
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Clawdite",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Changeling Instincts",
+        "kind": "explicitSkills",
+        "options": [
+          "Deception",
+          "Intimidation",
+          "Insight",
+          "Persuasion"
+        ],
+        "count": 2,
+        "label": "Changeling Instincts — 2 skills (Deception, Intimidation, Insight, or Persuasion)"
+      },
+      {
+        "traitName": "Languages",
+        "kind": "languages",
+        "count": 1,
+        "label": "Languages — 1 extra language"
       }
     ],
     "extraLanguages": 1
@@ -2600,7 +2952,8 @@ const SW5E_SPECIES = [
       {
         "type": "combatTrait",
         "kind": "fourArmed",
-        "note": "Four arms (benefit from 2 at a time; Once per round free switch)"
+        "cadence": "oncePerRound",
+        "note": "Four arms (benefit from 2 at a time; once per round free switch)"
       },
       {
         "type": "acFormula",
@@ -2618,7 +2971,7 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "relying on hearing"
+        "condition": "relying on hearing (Keen Hearing)"
       },
       {
         "type": "conditionalCheckMod",
@@ -2626,14 +2979,25 @@ const SW5E_SPECIES = [
           "Athletics"
         ],
         "mode": "expertise",
-        "condition": "grappling"
+        "condition": "grappling (Natural Grappler)"
       },
       {
         "type": "biologyRule",
         "kind": "trance",
-        "note": "3-hour sleep long rest; interrupted long rest resumes without restarting"
+        "note": "3-hour sleep long rest; interrupted long rest resumes without restarting (Trance)."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "rests",
+        "restKind": "long",
+        "title": "Trance",
+        "text": "Only 3 hours of sleep needed during a long rest (instead of 6); if interrupted, resume without restarting."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Codruese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Colicoid",
@@ -2686,7 +3050,6 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Colicoid. The Colicoid language uses sounds produced by the antennae and jointed legs of the colicoids, including humming sounds and clicks, which makes it difficult for other species to speak."
       }
     ],
-    "defensiveBall": true,
     "naturalArmor": {
       "base": 17,
       "addDex": false,
@@ -2711,9 +3074,10 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "special",
         "name": "Cannibalize",
-        "summary": "Spend 1 minute devouring a beast or humanoid corpse to gain {conModMin1} temporary HP (1/short or long rest).",
+        "summary": "Spend 1 minute devouring a beast or humanoid corpse to gain {conModMin1} temporary HP.",
         "resourceId": "colicoid_cannibalize",
-        "effect": "applyTempHPCon"
+        "effect": "applyTempHPCon",
+        "cadence": "oncePerShortRest"
       },
       {
         "type": "resourcePool",
@@ -2732,10 +3096,28 @@ const SW5E_SPECIES = [
         "condition": "against force powers (Closed Mind)"
       },
       {
-        "type": "contextualNote",
-        "surface": "defenses",
-        "title": "Defensive Ball",
-        "text": "When taking the Dash action without wielding a shield, gain +{halfProf} AC until the start of your next turn."
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Defensive Ball",
+        "summary": "On Dash without wielding a shield, gain +{halfProf} AC until the start of your next turn.",
+        "blockedByShield": true,
+        "toggleEffect": {
+          "name": "Defensive Ball",
+          "note": "+{halfProf} AC until the start of your next turn (requires no shield)"
+        },
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        },
+        "cadence": "unlimited"
+      },
+      {
+        "type": "acBonus",
+        "label": "Defensive Ball",
+        "formula": "halfProf",
+        "when": {
+          "activeEffect": "Defensive Ball",
+          "noShield": true
+        }
       },
       {
         "type": "acFormula",
@@ -2743,7 +3125,8 @@ const SW5E_SPECIES = [
         "base": 17,
         "abilities": [],
         "requiresUnarmored": true,
-        "allowShield": true
+        "allowShield": true,
+        "noArmorBenefit": true
       },
       {
         "type": "weaponRule",
@@ -2754,7 +3137,11 @@ const SW5E_SPECIES = [
           "damageType": "kinetic"
         }
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Colicoid",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Culisetto",
@@ -2818,18 +3205,16 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Culisetto. Culisetto is composed of high pitched whines made from the snout."
       }
     ],
-    "speeds": {
-      "climb": 25
-    },
     "languagesText": "Galactic Basic and Culisetto",
     "effects": [
       {
         "type": "actionGrant",
         "zone": "special",
         "name": "Cannibalize",
-        "summary": "Spend 1 minute devouring a beast or humanoid corpse to gain {conModMin1} temporary HP (1/short or long rest).",
+        "summary": "Spend 1 minute devouring a beast or humanoid corpse to gain {conModMin1} temporary HP.",
         "resourceId": "culisetto_cannibalize",
-        "effect": "applyTempHPCon"
+        "effect": "applyTempHPCon",
+        "cadence": "oncePerShortRest"
       },
       {
         "type": "resourcePool",
@@ -2856,8 +3241,12 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "special",
         "name": "Powerful Leap",
-        "summary": "Jump at least 10 ft in a straight line before hitting with a melee weapon attack to attempt to trip the target as part of the same attack (1/short or long rest).",
-        "resourceId": "culisetto_leap"
+        "summary": "Jump at least 10 ft in a straight line before hitting with a melee weapon attack to attempt to trip the target as part of the same attack.",
+        "resourceId": "culisetto_leap",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "resourcePool",
@@ -2875,17 +3264,24 @@ const SW5E_SPECIES = [
       {
         "type": "combatTrait",
         "kind": "surpriseAttack",
-        "note": "Surprise Attack: +2d6 damage on first-turn hit against a surprised creature (1/combat)"
+        "note": "Surprise Attack: +2d6 damage on first-turn hit against a surprised creature (1/combat)."
       },
       {
         "type": "biologyRule",
         "kind": "trance",
-        "note": "Torpor (3-hour sleep long rest); prehensile feet"
+        "note": "Torpor (3-hour sleep long rest; interrupted long rest resumes without restarting); prehensile feet."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "rests",
+        "restKind": "long",
+        "title": "Torpor",
+        "text": "Only 3 hours of sleep needed during a long rest (instead of 6); if interrupted, resume without restarting."
       },
       {
         "type": "combatTrait",
         "kind": "undersized",
-        "note": "Undersized weapon/shield restrictions"
+        "note": "Cannot use heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands (Undersized)."
       },
       {
         "type": "contextualNote",
@@ -2893,7 +3289,11 @@ const SW5E_SPECIES = [
         "title": "Strong-Legged",
         "text": "Long jump up to twice your Strength score; high jump up to 3 + twice your Strength modifier feet."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Culisetto",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Dashade",
@@ -2976,7 +3376,7 @@ const SW5E_SPECIES = [
           "Stealth"
         ],
         "mode": "expertise",
-        "condition": "avoiding detection by electronic sensors and cameras"
+        "condition": "avoiding detection by electronic sensors and cameras (Heat Dissipation)"
       },
       {
         "type": "proficiency",
@@ -2989,7 +3389,11 @@ const SW5E_SPECIES = [
         "kind": "resistance",
         "damageType": "necrotic"
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Dashadi",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Defel",
@@ -3077,9 +3481,13 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Hidden Step",
-        "summary": "Bonus action: turn invisible until start of next turn or until you attack/damage/force a save (1/short or long rest).",
+        "summary": "Bonus action: turn invisible until start of next turn or until you attack, make a damage roll, or force a saving throw.",
         "resourceId": "defel_hidden_step",
-        "effect": "Invisible"
+        "effect": "Invisible",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        }
       },
       {
         "type": "resourcePool",
@@ -3116,7 +3524,7 @@ const SW5E_SPECIES = [
       {
         "type": "combatTrait",
         "kind": "undersized",
-        "note": "Undersized weapon/shield restrictions"
+        "note": "Cannot use heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands (Undersized)."
       },
       {
         "type": "contextualNote",
@@ -3129,11 +3537,20 @@ const SW5E_SPECIES = [
         "zone": "special",
         "name": "Surprise Attack",
         "summary": "First turn vs surprised creature: deal +2d6 extra damage on hit (1/combat)."
+      },
+      {
+        "type": "biologyRule",
+        "kind": "sunlightSensitivity",
+        "note": "Disadvantage on attack rolls and sight-based Perception checks in direct sunlight (Sunlight Sensitivity)."
       }
     ],
     "skills": [
       "Stealth"
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Defel",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Devaronian",
@@ -3185,12 +3602,6 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Devaronese. Devaronese is characterized by grunts and grumbles. It is rare to hear a Devaronian speak it anywhere other than their homeworld of Devaron."
       }
     ],
-    "skills": [
-      "Survival",
-      "Investigation",
-      "Deception",
-      "Persuasion"
-    ],
     "languagesText": "Galactic Basic and Devaronese",
     "resistances": [
       "poison"
@@ -3202,12 +3613,12 @@ const SW5E_SPECIES = [
           "Constitution"
         ],
         "mode": "advantage",
-        "condition": "avoiding exhaustion due to extreme heat"
+        "condition": "avoiding exhaustion due to extreme heat (Heat Adaptation)"
       },
       {
         "type": "speed",
         "mode": "walk",
-        "note": "Jungle Dweller: ignore jungle difficult terrain"
+        "note": "Ignore jungle difficult terrain (Jungle Dweller)"
       },
       {
         "type": "saveMod",
@@ -3222,12 +3633,37 @@ const SW5E_SPECIES = [
         "type": "saveMod",
         "abilities": "all",
         "mode": "advantage",
-        "condition": "against poison"
+        "condition": "against poison (Two Livered)"
       },
       {
         "type": "defense",
         "kind": "resistance",
         "damageType": "poison"
+      }
+    ],
+    "source": "Player's Handbook",
+    "language": "Devaronese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Curiosity",
+        "kind": "explicitSkills",
+        "options": [
+          "Survival",
+          "Investigation"
+        ],
+        "count": 1,
+        "label": "Curiosity — Survival or Investigation"
+      },
+      {
+        "traitName": "Silver Tongue",
+        "kind": "explicitSkills",
+        "options": [
+          "Deception",
+          "Persuasion"
+        ],
+        "count": 1,
+        "label": "Silver Tongue — Deception or Persuasion"
       }
     ]
   },
@@ -3281,30 +3717,37 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and one extra language of your choice."
       }
     ],
-    "speeds": {
-      "fly": "walk",
-      "flyArmorHalved": true
-    },
     "languagesText": "Galactic Basic and one extra language of your choice",
     "effects": [
       {
         "type": "biologyRule",
         "kind": "spaceSurvival",
-        "note": "Type aberration and humanoid; survive 1 day in vacuum of space"
+        "note": "Creature type is both aberration and humanoid; survive for 1 day in the vacuum of space (Celestial Physiology)."
       },
       {
         "type": "rerollRule",
         "scope": "skill",
         "trigger": "nat1",
-        "condition": "Persuasion checks (Enthralling Hypnosis; no effect on droids/constructs)",
+        "condition": "Persuasion checks (Enthralling Hypnosis; no effect on droids or constructs)",
         "skills": [
           "Persuasion"
         ]
       },
       {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Enthralling Hypnosis",
+        "summary": "Treat a d20 roll of 9 or lower on a Charisma check as a 10 (no effect on droids or constructs).",
+        "resourceId": "diathim_hypnosis_floor",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        }
+      },
+      {
         "type": "resourcePool",
         "id": "diathim_hypnosis_floor",
-        "name": "Enthralling Hypnosis (Min 10 CHA)",
+        "name": "Enthralling Hypnosis (Min 10 Charisma)",
         "max": 1,
         "recharge": "short"
       },
@@ -3312,6 +3755,7 @@ const SW5E_SPECIES = [
         "type": "speed",
         "mode": "fly",
         "base": "walk",
+        "armorHalved": true,
         "note": "Flying speed halved in medium or heavy armor"
       },
       {
@@ -3324,24 +3768,36 @@ const SW5E_SPECIES = [
       {
         "type": "combatTrait",
         "kind": "fragile",
-        "note": "Fragile: max +3 STR bonus to weapon attack and damage rolls"
+        "note": "Maximum +3 Strength bonus to weapon attack and damage rolls (Fragile)."
       },
       {
         "type": "actionGrant",
         "zone": "action",
         "name": "Luminescent Aura",
-        "summary": "L3+ Action (1 min, end as bonus action): 10-ft bright light + 10-ft dim light; end of each turn you & creatures within 10 ft take {ceilHalfLevel} psychic damage; once per turn deal +{level} extra psychic damage on attack or power hit (1/long rest).",
+        "summary": "Level 3+ Action (1 minute, end as bonus action): shed 10-ft bright light + 10-ft dim light; at the end of each of your turns, you and each creature within 10 feet take {ceilHalfLevel} psychic damage; once per turn deal +{level} extra psychic damage on an attack or power hit.",
         "when": {
           "minLevel": 3
         },
-        "resourceId": "diathim_luminescent_aura"
-      },
-      {
-        "type": "actionGrant",
-        "zone": "special",
-        "name": "Enthralling Hypnosis",
-        "summary": "Treat a d20 roll of 9 or lower on a Charisma check as a 10 (no effect on droids or constructs; 1/short or long rest).",
-        "resourceId": "diathim_hypnosis_floor"
+        "resourceId": "diathim_luminescent_aura",
+        "cadence": "oncePerLongRest",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        },
+        "toggleEffect": {
+          "name": "Luminescent Aura",
+          "note": "10-ft bright light + 10-ft dim light; once per turn deal +{level} extra psychic damage on an attack or power hit."
+        },
+        "turnTriggers": [
+          {
+            "timing": "endOfTurn",
+            "actor": "self",
+            "kind": "damage",
+            "formula": "{ceilHalfLevel}",
+            "note": "You and each creature within 10 feet take {ceilHalfLevel} psychic damage."
+          }
+        ]
       },
       {
         "type": "resourcePool",
@@ -3352,6 +3808,17 @@ const SW5E_SPECIES = [
         "when": {
           "minLevel": 3
         }
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Galactic Basic",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Languages",
+        "kind": "languages",
+        "count": 1,
+        "label": "Languages — 1 extra language"
       }
     ],
     "extraLanguages": 1
@@ -3440,7 +3907,7 @@ const SW5E_SPECIES = [
           "Constitution"
         ],
         "mode": "advantage",
-        "condition": "avoiding exhaustion due to extreme cold"
+        "condition": "avoiding exhaustion due to extreme cold (Hide)"
       },
       {
         "type": "proficiency",
@@ -3454,14 +3921,18 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "involving hearing or smell"
+        "condition": "involving hearing or smell (Keen Hearing and Smell)"
       },
       {
         "type": "sizeMod",
         "carryMultiplier": 2,
         "note": "Powerful Build: doubles carrying capacity (triples if already doubled)"
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Dowuta",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Draethos",
@@ -3524,7 +3995,7 @@ const SW5E_SPECIES = [
         "type": "sense",
         "kind": "telepathy",
         "range": 30,
-        "note": "Must share a language"
+        "note": "Must share a language with the target"
       },
       {
         "type": "proficiency",
@@ -3550,7 +4021,11 @@ const SW5E_SPECIES = [
         "target": "Vibrosword",
         "rank": 1
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Draethos",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Droid, Class I",
@@ -3624,22 +4099,6 @@ const SW5E_SPECIES = [
       "Poisoned",
       "Diseased"
     ],
-    "skills": [
-      "Deception",
-      "Insight",
-      "Intimidation",
-      "Investigation",
-      "Lore",
-      "Medicine",
-      "Nature",
-      "Perception",
-      "Performance",
-      "Persuasion",
-      "Piloting",
-      "Survival",
-      "Technology",
-      "Animal Handling"
-    ],
     "languagesText": "Galactic Basic and one language of your choice; understands Binary",
     "vulnerabilities": [
       "ion"
@@ -3684,14 +4143,18 @@ const SW5E_SPECIES = [
       {
         "type": "castingRestriction",
         "kind": "forceInsensitive",
-        "note": "Cannot use force powers or take levels in forcecasting classes"
+        "note": "Cannot use force powers or take levels in forcecasting classes (Force-Insensitive)."
       },
       {
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Rapid Reconstruction",
+        "cadence": "unlimited",
         "summary": "Bonus action: spend 1 Hit Die to recover hit points.",
-        "effect": "spendHitDie"
+        "effect": "spendHitDie",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "conditionalCheckMod",
@@ -3702,12 +4165,42 @@ const SW5E_SPECIES = [
         "condition": "during 3-hour Maintenance Mode"
       },
       {
+        "type": "contextualNote",
+        "surface": "rests",
+        "restKind": "long",
+        "title": "Maintenance Mode",
+        "text": "Spend 3 hours performing routine maintenance during a long rest (disadvantage on Wisdom (Perception) checks); if interrupted, resume without restarting."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "casting",
+        "title": "Droid Systems",
+        "text": "You do not require a tech focus to cast tech powers."
+      },
+      {
         "type": "biologyRule",
         "kind": "droid",
-        "note": "Type droid; no eat/drink/breathe; no tech focus needed; armor requires astrotech integration"
+        "note": "Creature type is droid; no eat, drink, or breathe; no tech focus required; armor must be integrated over a long rest with astrotech's implements."
       }
     ],
-    "extraLanguages": 1
+    "extraLanguages": 1,
+    "source": "Player's Handbook",
+    "language": "Varies based on location",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Languages",
+        "kind": "languages",
+        "count": 1,
+        "label": "Languages — 1 extra language"
+      },
+      {
+        "traitName": "Knowledge Protocol",
+        "kind": "mentalSkills",
+        "count": 2,
+        "label": "Knowledge Protocol — 2 Intelligence, Wisdom, or Charisma skills"
+      }
+    ]
   },
   {
     "name": "Droid, Class II",
@@ -3789,9 +4282,6 @@ const SW5E_SPECIES = [
       "Poisoned",
       "Diseased"
     ],
-    "skills": [
-      "Any"
-    ],
     "languagesText": "Binary; understands Galactic Basic and one language of your choice",
     "vulnerabilities": [
       "ion"
@@ -3836,14 +4326,18 @@ const SW5E_SPECIES = [
       {
         "type": "castingRestriction",
         "kind": "forceInsensitive",
-        "note": "Cannot use force powers or take levels in forcecasting classes"
+        "note": "Cannot use force powers or take levels in forcecasting classes (Force-Insensitive)."
       },
       {
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Rapid Reconstruction",
+        "cadence": "unlimited",
         "summary": "Bonus action: spend 1 Hit Die to recover hit points.",
-        "effect": "spendHitDie"
+        "effect": "spendHitDie",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "conditionalCheckMod",
@@ -3854,17 +4348,53 @@ const SW5E_SPECIES = [
         "condition": "during 3-hour Maintenance Mode"
       },
       {
+        "type": "contextualNote",
+        "surface": "rests",
+        "restKind": "long",
+        "title": "Maintenance Mode",
+        "text": "Spend 3 hours performing routine maintenance during a long rest (disadvantage on Wisdom (Perception) checks); if interrupted, resume without restarting."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "casting",
+        "title": "Droid Systems",
+        "text": "You do not require a tech focus to cast tech powers."
+      },
+      {
         "type": "biologyRule",
         "kind": "droid",
-        "note": "Type droid; no eat/drink/breathe; no tech focus needed; armor requires astrotech integration"
+        "note": "Creature type is droid; no eat, drink, or breathe; no tech focus required; armor must be integrated over a long rest with astrotech's implements."
       },
       {
         "type": "combatTrait",
         "kind": "undersized",
-        "note": "Undersized weapon/shield restrictions; 1 integrated specialist's kit + 2 chosen skills"
+        "note": "Cannot use heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands (Undersized)."
       }
     ],
-    "extraLanguages": 1
+    "extraLanguages": 1,
+    "source": "Player's Handbook",
+    "language": "Binary",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Languages",
+        "kind": "languages",
+        "count": 1,
+        "label": "Languages — 1 extra language"
+      },
+      {
+        "traitName": "Integrated Engineering",
+        "kind": "specialistKit",
+        "count": 1,
+        "label": "Integrated Engineering — 1 specialist's kit"
+      },
+      {
+        "traitName": "Skill Protocol",
+        "kind": "skills",
+        "count": 2,
+        "label": "Skill Protocol — 2 skills"
+      }
+    ]
   },
   {
     "name": "Droid, Class III",
@@ -3985,14 +4515,18 @@ const SW5E_SPECIES = [
       {
         "type": "castingRestriction",
         "kind": "forceInsensitive",
-        "note": "Cannot use force powers or take levels in forcecasting classes"
+        "note": "Cannot use force powers or take levels in forcecasting classes (Force-Insensitive)."
       },
       {
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Rapid Reconstruction",
+        "cadence": "unlimited",
         "summary": "Bonus action: spend 1 Hit Die to recover hit points.",
-        "effect": "spendHitDie"
+        "effect": "spendHitDie",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "conditionalCheckMod",
@@ -4003,9 +4537,22 @@ const SW5E_SPECIES = [
         "condition": "during 3-hour Maintenance Mode"
       },
       {
+        "type": "contextualNote",
+        "surface": "rests",
+        "restKind": "long",
+        "title": "Maintenance Mode",
+        "text": "Spend 3 hours performing routine maintenance during a long rest (disadvantage on Wisdom (Perception) checks); if interrupted, resume without restarting."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "casting",
+        "title": "Droid Systems",
+        "text": "You do not require a tech focus to cast tech powers."
+      },
+      {
         "type": "biologyRule",
         "kind": "droid",
-        "note": "Type droid; no eat/drink/breathe; no tech focus needed; armor requires astrotech integration"
+        "note": "Creature type is droid; no eat, drink, or breathe; no tech focus required; armor must be integrated over a long rest with astrotech's implements."
       },
       {
         "type": "proficiency",
@@ -4013,7 +4560,11 @@ const SW5E_SPECIES = [
         "target": "Lore",
         "rank": 1
       }
-    ]
+    ],
+    "source": "Player's Handbook",
+    "language": "Varies based on location",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Droid, Class IV",
@@ -4135,14 +4686,18 @@ const SW5E_SPECIES = [
       {
         "type": "castingRestriction",
         "kind": "forceInsensitive",
-        "note": "Cannot use force powers or take levels in forcecasting classes"
+        "note": "Cannot use force powers or take levels in forcecasting classes (Force-Insensitive)."
       },
       {
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Rapid Reconstruction",
+        "cadence": "unlimited",
         "summary": "Bonus action: spend 1 Hit Die to recover hit points.",
-        "effect": "spendHitDie"
+        "effect": "spendHitDie",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "conditionalCheckMod",
@@ -4153,9 +4708,22 @@ const SW5E_SPECIES = [
         "condition": "during 3-hour Maintenance Mode"
       },
       {
+        "type": "contextualNote",
+        "surface": "rests",
+        "restKind": "long",
+        "title": "Maintenance Mode",
+        "text": "Spend 3 hours performing routine maintenance during a long rest (disadvantage on Wisdom (Perception) checks); if interrupted, resume without restarting."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "casting",
+        "title": "Droid Systems",
+        "text": "You do not require a tech focus to cast tech powers."
+      },
+      {
         "type": "biologyRule",
         "kind": "droid",
-        "note": "Type droid; no eat/drink/breathe; no tech focus needed; armor requires astrotech integration"
+        "note": "Creature type is droid; no eat, drink, or breathe; no tech focus required; armor must be integrated over a long rest with astrotech's implements."
       },
       {
         "type": "proficiency",
@@ -4170,7 +4738,24 @@ const SW5E_SPECIES = [
         "rank": 1
       }
     ],
-    "extraLanguages": 1
+    "extraLanguages": 1,
+    "source": "Player's Handbook",
+    "language": "Galactic Basic",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Languages",
+        "kind": "languages",
+        "count": 1,
+        "label": "Languages — 1 extra language"
+      },
+      {
+        "traitName": "Martial Protocol",
+        "kind": "blastersOrVibro",
+        "count": 2,
+        "label": "Martial Protocol — 2 simple or martial blasters or vibroweapons"
+      }
+    ]
   },
   {
     "name": "Droid, Class V",
@@ -4295,14 +4880,18 @@ const SW5E_SPECIES = [
       {
         "type": "castingRestriction",
         "kind": "forceInsensitive",
-        "note": "Cannot use force powers or take levels in forcecasting classes"
+        "note": "Cannot use force powers or take levels in forcecasting classes (Force-Insensitive)."
       },
       {
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Rapid Reconstruction",
+        "cadence": "unlimited",
         "summary": "Bonus action: spend 1 Hit Die to recover hit points.",
-        "effect": "spendHitDie"
+        "effect": "spendHitDie",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "conditionalCheckMod",
@@ -4313,9 +4902,22 @@ const SW5E_SPECIES = [
         "condition": "during 3-hour Maintenance Mode"
       },
       {
+        "type": "contextualNote",
+        "surface": "rests",
+        "restKind": "long",
+        "title": "Maintenance Mode",
+        "text": "Spend 3 hours performing routine maintenance during a long rest (disadvantage on Wisdom (Perception) checks); if interrupted, resume without restarting."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "casting",
+        "title": "Droid Systems",
+        "text": "You do not require a tech focus to cast tech powers."
+      },
+      {
         "type": "biologyRule",
         "kind": "droid",
-        "note": "Type droid; no eat/drink/breathe; no tech focus needed; armor requires astrotech integration"
+        "note": "Creature type is droid; no eat, drink, or breathe; no tech focus required; armor must be integrated over a long rest with astrotech's implements."
       },
       {
         "type": "proficiency",
@@ -4326,10 +4928,27 @@ const SW5E_SPECIES = [
       {
         "type": "sizeMod",
         "carryMultiplier": 2,
-        "note": "Powerful Build: 2×/3× carry capacity"
+        "note": "Powerful Build: carrying capacity and push/drag/lift doubles (or triples if already doubled)."
       }
     ],
-    "extraLanguages": 1
+    "extraLanguages": 1,
+    "source": "Player's Handbook",
+    "language": "Binary",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Languages",
+        "kind": "languages",
+        "count": 1,
+        "label": "Languages — 1 extra language"
+      },
+      {
+        "traitName": "Manual Laborer",
+        "kind": "artisanImplements",
+        "count": 1,
+        "label": "Manual Laborer — 1 artisan's implements"
+      }
+    ]
   },
   {
     "name": "Dug",
@@ -4389,9 +5008,6 @@ const SW5E_SPECIES = [
       "die": 4,
       "finesse": true
     },
-    "speeds": {
-      "climb": 25
-    },
     "skills": [
       "Intimidation"
     ],
@@ -4411,6 +5027,14 @@ const SW5E_SPECIES = [
           "damageType": "kinetic",
           "finesse": true
         }
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Fury of the Small",
+        "summary": "When you damage a larger creature with an attack or power: deal +{level} extra damage.",
+        "resourceId": "dug_fury",
+        "cadence": "oncePerShortRest"
       },
       {
         "type": "resourcePool",
@@ -4438,16 +5062,13 @@ const SW5E_SPECIES = [
       {
         "type": "combatTrait",
         "kind": "undersized",
-        "note": "Undersized weapon/shield restrictions"
-      },
-      {
-        "type": "actionGrant",
-        "zone": "special",
-        "name": "Fury of the Small",
-        "summary": "When you damage a larger creature with an attack or power: deal +{level} extra damage (1/short or long rest).",
-        "resourceId": "dug_fury"
+        "note": "Cannot use heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands (Undersized)."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Dug",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Duros",
@@ -4544,7 +5165,11 @@ const SW5E_SPECIES = [
         "mode": "advantage",
         "condition": "against tech powers (Tech Resistance)"
       }
-    ]
+    ],
+    "source": "Player's Handbook",
+    "language": "Durese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Echani",
@@ -4625,6 +5250,8 @@ const SW5E_SPECIES = [
       {
         "type": "actionGrant",
         "zone": "reaction",
+        "reactionKind": "standard",
+        "cadence": "unlimited",
         "name": "Echani Art",
         "summary": "Reaction on visible humanoid's melee weapon attack: Insight vs Deception to learn physical score, physical save bonus, AC, or current HP.",
         "resourceId": "echani_art"
@@ -4655,7 +5282,24 @@ const SW5E_SPECIES = [
         "rank": 1
       }
     ],
-    "extraLanguages": 1
+    "extraLanguages": 1,
+    "source": "Expanded Content",
+    "language": "Galactic Basic",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Languages",
+        "kind": "languages",
+        "count": 1,
+        "label": "Languages — 1 extra language"
+      },
+      {
+        "traitName": "Martial Upbringing",
+        "kind": "martialVibro",
+        "count": 2,
+        "label": "Martial Upbringing — 2 martial vibroweapons"
+      }
+    ]
   },
   {
     "name": "Esh-Kha",
@@ -4712,8 +5356,7 @@ const SW5E_SPECIES = [
       "Darkvision 60 ft"
     ],
     "skills": [
-      "Investigation",
-      "Any"
+      "Investigation"
     ],
     "languagesText": "Galactic Basic and Kharan",
     "effects": [
@@ -4743,6 +5386,12 @@ const SW5E_SPECIES = [
         "when": {
           "hasChoice": true
         }
+      },
+      {
+        "type": "contextualNote",
+        "surface": "casting",
+        "title": "Force-Sensitive",
+        "text": "Your forcecasting ability for your chosen at-will force power is Wisdom or Charisma (depending on power alignment)."
       }
     ],
     "choiceSpec": {
@@ -4752,7 +5401,24 @@ const SW5E_SPECIES = [
         "Force Disarm",
         "Slow"
       ]
-    }
+    },
+    "source": "Expanded Content",
+    "language": "Kharan",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Skill Versatility",
+        "kind": "skills",
+        "count": 1,
+        "label": "Skill Versatility — 1 skill"
+      },
+      {
+        "traitName": "Weapon Training",
+        "kind": "blastersOrVibro",
+        "count": 2,
+        "label": "Weapon Training — 2 vibroweapons or blasters"
+      }
+    ]
   },
   {
     "name": "Ewok",
@@ -4808,15 +5474,19 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Ewokese. You can understand spoken and written Galactic Basic, but your vocal cords do not allow you to speak it."
       }
     ],
-    "speeds": {
-      "climb": 25
-    },
     "skills": [
       "Nature",
       "Survival"
     ],
     "languagesText": "Ewokese; understands Galactic Basic",
     "effects": [
+      {
+        "type": "contextualNote",
+        "surface": "rests",
+        "restKind": "short",
+        "title": "Crude Weapon Specialists",
+        "text": "Spend 1 hour (or over a short rest) crafting any simple kinetic weapon out of loose materials (−1 damage penalty)."
+      },
       {
         "type": "conditionalCheckMod",
         "skills": [
@@ -4832,7 +5502,7 @@ const SW5E_SPECIES = [
           "Stealth"
         ],
         "title": "Mask of the Wild",
-        "text": "Attempt to hide when lightly obscured by natural phenomena."
+        "text": "Attempt to hide when lightly obscured by foliage, heavy rain, falling snow, mist, and other natural phenomena."
       },
       {
         "type": "proficiency",
@@ -4870,7 +5540,18 @@ const SW5E_SPECIES = [
       {
         "type": "combatTrait",
         "kind": "undersized",
-        "note": "Undersized; 1-hr crude simple kinetic weapon (-1 damage); 1 musical instrument"
+        "note": "Cannot use heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands (Undersized)."
+      }
+    ],
+    "source": "Player's Handbook",
+    "language": "Ewokese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Musical Culture",
+        "kind": "musicalInstrument",
+        "count": 1,
+        "label": "Musical Culture — 1 musical instrument"
       }
     ]
   },
@@ -4931,22 +5612,33 @@ const SW5E_SPECIES = [
         "type": "rerollRule",
         "scope": "skill",
         "trigger": "nat1",
-        "condition": "Persuasion checks (Enthralling Pheromones; no effect on droids/constructs)",
+        "condition": "Persuasion checks (Enthralling Pheromones; no effect on droids or constructs)",
         "skills": [
           "Persuasion"
         ]
       },
       {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Enthralling Pheromones",
+        "summary": "Treat a d20 roll of 9 or lower on a Charisma check as a 10 (no effect on droids or constructs).",
+        "resourceId": "falleen_pheromones",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        }
+      },
+      {
         "type": "resourcePool",
         "id": "falleen_pheromones",
-        "name": "Enthralling Pheromones (Min 10 CHA)",
+        "name": "Enthralling Pheromones (Min 10 Charisma)",
         "max": 1,
         "recharge": "short"
       },
       {
         "type": "biologyRule",
         "kind": "holdBreath",
-        "note": "Hold breath up to 1 hour"
+        "note": "Hold breath up to 1 hour (Hold Breath)."
       },
       {
         "type": "contextualNote",
@@ -4955,16 +5647,13 @@ const SW5E_SPECIES = [
           "Stealth"
         ],
         "title": "Mask of the Wild",
-        "text": "Attempt to hide when lightly obscured by natural phenomena."
-      },
-      {
-        "type": "actionGrant",
-        "zone": "special",
-        "name": "Enthralling Pheromones",
-        "summary": "Treat a d20 roll of 9 or lower on a Charisma check as a 10 (no effect on droids or constructs; 1/short or long rest).",
-        "resourceId": "falleen_pheromones"
+        "text": "Attempt to hide when lightly obscured by foliage, heavy rain, falling snow, mist, and other natural phenomena."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Falleen",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Felucian",
@@ -5043,9 +5732,15 @@ const SW5E_SPECIES = [
         }
       },
       {
+        "type": "contextualNote",
+        "surface": "casting",
+        "title": "Force-Sensitive",
+        "text": "Wisdom is your forcecasting ability for Burst (at-will), Beast Trick (3rd level, 1/day), and Plant Surge (5th level, 1/day)."
+      },
+      {
         "type": "biologyRule",
         "kind": "amphibious",
-        "note": "Breathe air and water"
+        "note": "Breathe air and water (Amphibious)."
       },
       {
         "type": "proficiency",
@@ -5060,13 +5755,24 @@ const SW5E_SPECIES = [
           "Stealth"
         ],
         "title": "Mask of the Wild",
-        "text": "Attempt to hide when lightly obscured by natural phenomena."
+        "text": "Attempt to hide when lightly obscured by foliage, heavy rain, falling snow, mist, and other natural phenomena."
       }
     ],
-    "extraLanguages": 1,
     "skills": [
       "Stealth"
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Felucianese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Languages",
+        "kind": "languages",
+        "count": 1,
+        "label": "Languages — 1 extra language"
+      }
+    ],
+    "extraLanguages": 1
   },
   {
     "name": "Flesh Raider",
@@ -5131,7 +5837,11 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Aggressive",
-        "summary": "Bonus action: move up to your speed toward a hostile creature you can see or hear."
+        "summary": "Bonus action: move up to your speed toward a hostile creature you can see or hear.",
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "resourcePool",
@@ -5166,17 +5876,25 @@ const SW5E_SPECIES = [
           "Survival"
         ],
         "mode": "expertise",
-        "condition": "hunting for food"
+        "condition": "hunting for food (Hunters)"
       },
       {
         "type": "actionGrant",
         "zone": "special",
         "name": "Cannibalize",
-        "summary": "Spend 1 minute devouring a beast or humanoid corpse to gain {conModMin1} temporary HP (1/short or long rest).",
+        "summary": "Spend 1 minute devouring a beast or humanoid corpse to gain {conModMin1} temporary HP.",
         "resourceId": "fleshraider_cannibalize",
-        "effect": "applyTempHPCon"
+        "effect": "applyTempHPCon",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Rakata",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Gamorrean",
@@ -5217,7 +5935,6 @@ const SW5E_SPECIES = [
       }
     ],
     "hpPerLevel": 1,
-    "conSaveAdv": true,
     "weaponProficiencies": [
       "vibroaxe",
       "vibromace",
@@ -5257,9 +5974,14 @@ const SW5E_SPECIES = [
       {
         "type": "critMod",
         "scope": "melee",
-        "brutalDice": 1
+        "brutalDice": 1,
+        "note": "Savage Attacks: roll 1 additional weapon damage die on a melee critical hit"
       }
-    ]
+    ],
+    "source": "Player's Handbook",
+    "language": "Gamorrese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Gand",
@@ -5308,18 +6030,9 @@ const SW5E_SPECIES = [
       "addDex": true,
       "allowLightArmor": true
     },
-    "poisonSaveAdv": true,
     "languagesText": "Galactic Basic and Gand",
     "resistances": [
       "poison"
-    ],
-    "combatTraits": [
-      {
-        "name": "Regenerative",
-        "timing": "reaction",
-        "summary": "Reaction (on taking damage) · Spend 1 Hit Die ({conModSigned}) to regain HP",
-        "effect": "spendHitDie"
-      }
     ],
     "effects": [
       {
@@ -5329,13 +6042,14 @@ const SW5E_SPECIES = [
         "abilities": [
           "Dexterity"
         ],
-        "requiresUnarmored": false
+        "requiresUnarmored": true,
+        "allowLightArmor": true
       },
       {
         "type": "saveMod",
         "abilities": "all",
         "mode": "advantage",
-        "condition": "against poison"
+        "condition": "against poison (Gand Resilience)"
       },
       {
         "type": "defense",
@@ -5345,15 +6059,22 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "noBreathe",
-        "note": "Lungless: do not need to breathe"
+        "note": "Lungless: do not need to breathe."
       },
       {
         "type": "actionGrant",
         "zone": "reaction",
+        "reactionKind": "standard",
+        "cadence": "unlimited",
         "name": "Regenerative",
-        "summary": "Reaction on taking non-lethal damage: spend 1 Hit Die to regain HP."
+        "summary": "Reaction on taking damage (not reduced to 0 HP): spend 1 Hit Die ({conModSigned}) to regain HP.",
+        "effect": "spendHitDie"
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Gand",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Gank",
@@ -5398,32 +6119,26 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Gank. You can communicate with other ganks within 30 feet without speaking through use of cybernetic implants. Tech casters can detect the communication but can't understand it."
       }
     ],
-    "ignoreHeavyArmorStr": true,
     "armorProficiencies": [
       "Light",
       "Medium"
     ],
     "skills": [
-      "Athletics",
-      "Intimidation",
-      "Persuasion",
-      "Stealth",
-      "Perception"
+      "Athletics"
     ],
     "languagesText": "Galactic Basic and Gank",
-    "combatTraits": [
-      {
-        "name": "Aggressive",
-        "timing": "bonus",
-        "summary": "Bonus action · Move up to your speed toward a hostile creature you can see or hear"
-      }
-    ],
     "effects": [
+      {
+        "type": "combatTrait",
+        "kind": "ignoreHeavyArmorStr",
+        "note": "Ignore the Strength property of heavy armor."
+      },
       {
         "type": "actionGrant",
         "zone": "bonus",
+        "cadence": "unlimited",
         "name": "Aggressive",
-        "summary": "Bonus action: move up to your speed toward a hostile creature you can see or hear."
+        "summary": "Move up to your speed toward an enemy you can see or hear (must end closer than you started)."
       },
       {
         "type": "proficiency",
@@ -5442,6 +6157,35 @@ const SW5E_SPECIES = [
         "kind": "armor",
         "target": "Medium Armor",
         "rank": 1
+      },
+      {
+        "type": "sense",
+        "kind": "telepathy",
+        "range": 30,
+        "note": "Cybernetic communication with other ganks within 30 ft (tech casters can detect but cannot understand)."
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Gank",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Gank Training",
+        "kind": "blastersOrVibro",
+        "count": 2,
+        "label": "Gank Training — 2 vibroweapons or blasters"
+      },
+      {
+        "traitName": "Mercenary Specialization",
+        "kind": "explicitSkills",
+        "options": [
+          "Intimidation",
+          "Persuasion",
+          "Stealth",
+          "Perception"
+        ],
+        "count": 1,
+        "label": "Mercenary Specialization — 1 skill (Intimidation, Persuasion, Stealth, or Perception)"
       }
     ]
   },
@@ -5493,10 +6237,6 @@ const SW5E_SPECIES = [
       "addDex": true,
       "allowLightArmor": true
     },
-    "speeds": {
-      "fly": "walk",
-      "flyArmorHalved": true
-    },
     "languagesText": "Galactic Basic and Geonosian",
     "effects": [
       {
@@ -5506,19 +6246,32 @@ const SW5E_SPECIES = [
         "abilities": [
           "Dexterity"
         ],
-        "requiresUnarmored": false
+        "requiresUnarmored": true,
+        "allowLightArmor": true
       },
       {
         "type": "speed",
         "mode": "fly",
         "base": "walk",
-        "note": "Flying speed halved in medium or heavy armor"
+        "note": "Flying speed halved in medium or heavy armor",
+        "armorHalved": true
       },
       {
         "type": "proficiency",
         "kind": "weapon",
         "target": "Sonic Blasters",
         "rank": 1
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Geonosian",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Crafter",
+        "kind": "artisanImplements",
+        "count": 1,
+        "label": "Crafter — Artisan's implements"
       }
     ]
   },
@@ -5585,7 +6338,8 @@ const SW5E_SPECIES = [
         "abilities": [
           "Dexterity"
         ],
-        "requiresUnarmored": false
+        "requiresUnarmored": true,
+        "allowLightArmor": true
       },
       {
         "type": "conditionalCheckMod",
@@ -5593,7 +6347,7 @@ const SW5E_SPECIES = [
           "Technology"
         ],
         "mode": "expertise",
-        "condition": "involving mathematics"
+        "condition": "involving mathematics (Mathematical Savants)"
       },
       {
         "type": "proficiency",
@@ -5615,9 +6369,13 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "spaceSurvival",
-        "note": "Survive 1 day in vacuum of space (still requires oxygen)"
+        "note": "Survive 1 day in vacuum of space (still requires oxygen) (Vacuum Sealed)."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Givin",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Gormak",
@@ -5668,13 +6426,6 @@ const SW5E_SPECIES = [
       "Technology"
     ],
     "languagesText": "Galactic Basic and Gormak",
-    "combatTraits": [
-      {
-        "name": "Aggressive",
-        "timing": "bonus",
-        "summary": "Bonus action · Move up to your speed toward a hostile creature you can see or hear"
-      }
-    ],
     "effects": [
       {
         "type": "saveMod",
@@ -5689,7 +6440,8 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Aggressive",
-        "summary": "Bonus action: move up to your speed toward a hostile creature you can see or hear."
+        "summary": "Bonus action: move up to your speed toward an enemy you can see or hear (must end closer).",
+        "cadence": "unlimited"
       },
       {
         "type": "weaponRule",
@@ -5712,7 +6464,37 @@ const SW5E_SPECIES = [
           "Technology"
         ],
         "mode": "advantage",
-        "condition": "understanding, utilizing, or modifying unfamiliar technology"
+        "condition": "understanding, utilizing, or modifying unfamiliar technology (Technological Affinity)"
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Gormak",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Technological Affinity (Vibroweapon)",
+        "kind": "vibro",
+        "count": 1,
+        "label": "Technological Affinity — 1 Vibroweapon"
+      },
+      {
+        "traitName": "Technological Affinity (Blaster)",
+        "kind": "blasters",
+        "count": 1,
+        "label": "Technological Affinity — 1 Blaster"
+      },
+      {
+        "traitName": "Technological Affinity (Tool)",
+        "kind": "explicitTools",
+        "options": [
+          "Armstech's implements",
+          "Biotech's implements",
+          "Constructor's implements",
+          "Mechanic's kit",
+          "Tinker's implements"
+        ],
+        "count": 1,
+        "label": "Technological Affinity — Tool"
       }
     ]
   },
@@ -5763,7 +6545,8 @@ const SW5E_SPECIES = [
         "type": "sense",
         "kind": "blindsight",
         "range": 30,
-        "note": "Energy Sensors: 30 ft blindsight (+half of any additional blindsight range)"
+        "halfStack": true,
+        "note": "Energy Sensors: 30 ft blindsight (another blindsight trait increases range by half as many feet)"
       },
       {
         "type": "proficiency",
@@ -5777,8 +6560,15 @@ const SW5E_SPECIES = [
           "Insight"
         ],
         "mode": "advantage",
-        "condition": "determining emotions of humanoids/beasts within 10 feet"
+        "condition": "determining emotions of humanoids and beasts within 10 feet (Natural Empathy)"
       }
+    ],
+    "source": "Expanded Content",
+    "language": "Antarian",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [],
+    "skills": [
+      "Survival"
     ]
   },
   {
@@ -5847,8 +6637,15 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "slowMetabolism",
-        "note": "Go 3 + 2×CON mod days without food before exhaustion"
+        "note": "Go 3 + twice your Constitution modifier days without food before suffering exhaustion (Slow Metabolism)."
       }
+    ],
+    "source": "Expanded Content",
+    "language": "Gran",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [],
+    "skills": [
+      "Insight"
     ]
   },
   {
@@ -5908,9 +6705,6 @@ const SW5E_SPECIES = [
     "senses": [
       "Darkvision 60 ft"
     ],
-    "speeds": {
-      "swim": 30
-    },
     "armorProficiencies": [
       "Light",
       "Medium"
@@ -5924,7 +6718,7 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "amphibious",
-        "note": "Breathe air and water"
+        "note": "Breathe air and water."
       },
       {
         "type": "sense",
@@ -5937,7 +6731,7 @@ const SW5E_SPECIES = [
           "Acrobatics"
         ],
         "mode": "advantage",
-        "condition": "involving flexibility"
+        "condition": "involving flexibility (Flexible)"
       },
       {
         "type": "saveMod",
@@ -5973,11 +6767,20 @@ const SW5E_SPECIES = [
       },
       {
         "type": "speed",
+        "mode": "walk",
+        "jumpMultiplier": 2,
+        "note": "Strong-Legged: long jump up to twice your Strength score; high jump 3 + twice your Strength modifier."
+      },
+      {
+        "type": "speed",
         "mode": "swim",
-        "base": 30,
-        "jumpMultiplier": 2
+        "base": 30
       }
-    ]
+    ],
+    "source": "Player's Handbook",
+    "language": "Gungan",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Half-human",
@@ -5998,15 +6801,6 @@ const SW5E_SPECIES = [
       }
     ],
     "languagesText": "Galactic Basic, regardless of whether or not the non-human half can speak it, and the language(s) associated with your non-human half",
-    "combatTraits": [
-      {
-        "name": "Defiant",
-        "timing": "free",
-        "summary": "Add 1d4 to a failed ability check, attack roll, or saving throw",
-        "uses": 1,
-        "resetOn": "short"
-      }
-    ],
     "effects": [
       {
         "type": "resourcePool",
@@ -6015,8 +6809,151 @@ const SW5E_SPECIES = [
         "max": 1,
         "die": "d4",
         "recharge": "short"
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Defiant",
+        "summary": "No action required: roll 1d4 and add it to an ability check, attack roll, or saving throw (before the outcome is determined) made by you or a creature you can see that can see and understand you.",
+        "resourceId": "halfhuman_defiant",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "targetScope": "selfOrAllies",
+        "auraRadius": "Sight"
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Galactic Basic",
+    "halfHumanTableEntries": {
+      "Abyssin": "Savage Attacks",
+      "Advosze": "Darkvision",
+      "Aing-Tii": "Armored Plates",
+      "Aleena": "Racer's Reflexes",
+      "Anomid": "Tech Resistance",
+      "Anx": "Acute Smell",
+      "Aqualish": "Darkvision",
+      "Arcona": "Keen Smell",
+      "Ardennian": "Darkvision",
+      "Arkanian": "Darkvision Infrared Sight Sunlight Sensitivity",
+      "Barabel": "Darkvision",
+      "Baragwin": "Keen Smell",
+      "Besalisk": "Powerful Build",
+      "Bith": "Detail Oriented",
+      "Bothan": "Naturally Stealth",
+      "Caamasi": "Keen Smell",
+      "Cathar": "Leonine Agility",
+      "Cerean": "Closed Mind",
+      "Chadra-Fan": "Second Heart",
+      "Chagrian": "Darkvision",
+      "Chevin": "Keen Hearing",
+      "Chiss": "Darkvision",
+      "Clawdite": "Unsettling Visage",
+      "Codru-Ji": "Keen Hearing",
+      "Dashade": "Force Contention",
+      "Defel": "Hidden Step",
+      "Devaronian": "Two Livered",
+      "Diathim": "Luminescent Aura",
+      "Dowutin": "Hide",
+      "Draethos": "Darkvision",
+      "Dug": "Fury of the Small",
+      "Duros": "Darkvision",
+      "Echani": "Combative Culture",
+      "Esh-Kha": "Darkvision",
+      "Ewok": "Mask of the Wild",
+      "Falleen": "Closed Mind",
+      "Flesh Raider": "Darkvision",
+      "Gamorrean": "Savage Attacks",
+      "Gand": "Lungless",
+      "Gank": "Aggressive",
+      "Geonosian": "Geonosian Weaponry",
+      "Givin": "Vacuum Sealed",
+      "Gormak": "Adaptive Resilience",
+      "Gotal": "Natural Empathy",
+      "Gran": "Keen Sight",
+      "Gungan": "Martial Proficiency",
+      "Harch": "Venomous Fangs",
+      "Herglic": "Toughness",
+      "Ho'Din": "Second Heart",
+      "Houk": "Toughness",
+      "Iktotchi": "Precognition",
+      "Ithorian": "Hold Breath",
+      "Jawa": "Grovel, Cower, and Beg",
+      "Kage": "Superior Darkvision",
+      "Kaleesh": "Darkvision",
+      "Kalloran": "Keen Hearing",
+      "Kaminoan": "Geneticist Ultraviolet Sight",
+      "Karkarodon": "Aggressive",
+      "Kel Dor": "Darkvision",
+      "Kiffar": "Nimble Reflexes",
+      "Killik": "Carapace",
+      "Klatooinian": "Wisdom of the Elders",
+      "Kubaz": "Darkvision",
+      "Kushiban": "Grovel, Cower, and Beg",
+      "Kyuzo": "Darkvision",
+      "Lannik": "Closed Mind",
+      "Lasat": "Powerful Build",
+      "Lurmen": "Rolling Agility",
+      "Massassi": "Darkvision",
+      "Mikkian": "Keen Hearing",
+      "Miraluka": "Force Sight",
+      "Mirialan": "Spiritual",
+      "Mon Calamari": "Darkvision",
+      "Mustafarian": "Darkvision",
+      "Muun": "Second Heart",
+      "Nautolan": "Darkvision",
+      "Neimoidian": "Darkvision",
+      "Nikto": "Adaptation",
+      "Noghri": "Keen Smell",
+      "Nothoiin": "Heightened Reflexes",
+      "Ortolan": "Grovel, Cower, and Beg",
+      "Quarren": "Keen Hearing",
+      "Pa'lowick": "Hold Breath Snout",
+      "Pantoran": "Cold Adaptation",
+      "Patrolian": "Darkvision",
+      "Pau'an": "Darkvision",
+      "Pyke": "Mercantile Notorious Slavers",
+      "Quermian": "Two Brains",
+      "Rakata": "Darkvision",
+      "Rattataki": "Surprise Attack",
+      "Rishii": "Keen Hearing and Sight",
+      "Rodian": "Darkvision",
+      "Ryn": "Darkvision",
+      "Selkath": "Venomous Claws",
+      "Selonian": "Darkvision",
+      "Shistavanen": "Darkvision Forced March",
+      "Ssi Ruu": "Keen Smell Sunlight Sensitivity Tooth and Nail",
+      "Sith": "Darkvision",
+      "Squib": "Keen Smell",
+      "Sullustan": "Darkvision",
+      "Talz": "Darkvision",
+      "Tarasin": "Sa'tosin Sense",
+      "Taung": "Toughness Force-Insensitive",
+      "Theelin": "Mutation",
+      "Thisspiasian": "Prehensile Tail",
+      "Tiss'shar": "Darkvision",
+      "Tognath": "Hide",
+      "Togorian": "Toughness",
+      "Togruta": "Darkvision",
+      "Toydarian": "Closed Mind",
+      "Trandoshan": "Saving Face",
+      "Tusken": "Aggressive",
+      "Twi'lek": "Darkvision",
+      "Ugnaught": "Darkvision",
+      "Umbaran": "Darkvision",
+      "Verpine": "Hardened Carapace",
+      "Voss": "Darkvision",
+      "Vurk": "Darkvision",
+      "Weequay": "Darkvision",
+      "Wookiee": "Darkvision",
+      "Xexto": "Split Mind",
+      "Yevetha": "Aggressive",
+      "Zabrak": "Darkvision",
+      "Zeltron": "Two Livered",
+      "Zygerrian": "Darkvision"
+    },
+    "choiceSpecs": []
   },
   {
     "name": "Harch",
@@ -6061,21 +6998,11 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Harchese. Harchese is discernible from other insectoid languages by a noticeable emphasis on consonants, especially the \"ch\" sound."
       }
     ],
-    "climbAdv": true,
-    "specialAttack": {
-      "name": "Bite (Special)",
-      "timing": "bonus",
-      "saveConCondition": "Poisoned",
-      "resetOn": "short"
-    },
     "senses": [
       "Darkvision 60 ft"
     ],
     "unarmed": {
       "die": 4
-    },
-    "speeds": {
-      "climb": 30
     },
     "languagesText": "Galactic Basic and Harchese",
     "effects": [
@@ -6096,21 +7023,26 @@ const SW5E_SPECIES = [
       {
         "type": "actionGrant",
         "zone": "bonus",
-        "name": "Venomous Bite (Harch)",
-        "summary": "Bonus action special bite: CON save (DC {dcCON}) or poisoned until end of next turn (1/short or long rest).",
-        "resourceId": "harch_bite"
+        "name": "Bite (Poison)",
+        "summary": "Bonus action special bite: on hit, Constitution save (DC {dcCON}) or poisoned until the end of its next turn.",
+        "resourceId": "harch_bite",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        }
       },
       {
         "type": "resourcePool",
         "id": "harch_bite",
-        "name": "Harch Venomous Bite",
+        "name": "Bite (Poison)",
         "max": 1,
         "recharge": "short"
       },
       {
         "type": "combatTrait",
         "kind": "sixArmed",
-        "note": "Six arms (benefit from 2 at a time; Once per round free switch); 2 hands always free while climbing"
+        "cadence": "oncePerRound",
+        "note": "Six arms (benefit from 2 at a time; once per round free switch); 2 hands always free while climbing"
       },
       {
         "type": "speed",
@@ -6123,7 +7055,7 @@ const SW5E_SPECIES = [
           "Athletics"
         ],
         "mode": "advantage",
-        "condition": "involving climbing"
+        "condition": "involving climbing (Spider Climb)"
       },
       {
         "type": "saveMod",
@@ -6131,9 +7063,13 @@ const SW5E_SPECIES = [
           "Strength"
         ],
         "mode": "advantage",
-        "condition": "involving climbing"
+        "condition": "involving climbing (Spider Climb)"
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Harchese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Herglic",
@@ -6181,22 +7117,18 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Herglese. Herglese has a clear and commanding cadence, drawing the attention of those who hear it."
       }
     ],
-    "powerfulBuild": true,
-    "speeds": {
-      "swim": 30
-    },
     "hpPerLevel": 1,
     "languagesText": "Galactic Basic and Herglese",
     "effects": [
       {
         "type": "biologyRule",
         "kind": "holdBreath",
-        "note": "Hold breath up to 1 hour"
+        "note": "Hold breath up to 1 hour (Hold Breath)."
       },
       {
         "type": "sizeMod",
         "carryMultiplier": 2,
-        "note": "Powerful Build: 2×/3× carry capacity"
+        "note": "Powerful Build: carrying capacity and push/drag/lift doubles (or triples if already doubled)."
       },
       {
         "type": "speed",
@@ -6213,6 +7145,13 @@ const SW5E_SPECIES = [
         "type": "hpMod",
         "perLevel": 1
       }
+    ],
+    "source": "Expanded Content",
+    "language": "Herglese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [],
+    "skills": [
+      "Technology"
     ]
   },
   {
@@ -6273,26 +7212,10 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic, and Ho'Din. Ho'Din consists of croaks and hisses. Its written form includes characters derived from the shapes of Moltok flora. The Ho'Din lexicon includes a great amount of plant-based idioms and metaphors."
       }
     ],
-    "climbAdv": true,
-    "speeds": {
-      "climb": 30
-    },
     "skills": [
-      "Medicine",
-      "Survival",
       "Nature"
     ],
     "languagesText": "Galactic Basic, and Ho'Din",
-    "combatTraits": [
-      {
-        "name": "Second Heart",
-        "timing": "free",
-        "summary": "When reduced to 0 HP (not killed outright), drop to 1 HP instead",
-        "uses": 1,
-        "resetOn": "long",
-        "effect": "dropTo1HP"
-      }
-    ],
     "effects": [
       {
         "type": "saveMod",
@@ -6310,9 +7233,14 @@ const SW5E_SPECIES = [
       },
       {
         "type": "speed",
+        "mode": "walk",
+        "ignoreDifficultTerrain": "forest",
+        "note": "Do not treat forest terrain as difficult terrain (Rain Forest Dweller)."
+      },
+      {
+        "type": "speed",
         "mode": "climb",
-        "base": 30,
-        "note": "Ignore forest difficult terrain"
+        "base": 30
       },
       {
         "type": "conditionalCheckMod",
@@ -6329,14 +7257,20 @@ const SW5E_SPECIES = [
         "max": 1,
         "recharge": "long"
       },
-      {"type":"zeroHpStopper","name":"Second Heart","mode":"auto","resourceId":"hodin_second_heart","note":"When reduced to 0 HP (not killed outright), drop to 1 HP instead (1/long rest)."},
+      {
+        "type": "zeroHpStopper",
+        "name": "Second Heart",
+        "mode": "auto",
+        "resourceId": "hodin_second_heart",
+        "note": "When reduced to 0 hit points (not killed outright), drop to 1 hit point instead (1/long rest)."
+      },
       {
         "type": "conditionalCheckMod",
         "skills": [
           "Athletics"
         ],
         "mode": "advantage",
-        "condition": "involving climbing"
+        "condition": "involving climbing (Treeclimber)"
       },
       {
         "type": "saveMod",
@@ -6344,7 +7278,28 @@ const SW5E_SPECIES = [
           "Strength"
         ],
         "mode": "advantage",
-        "condition": "involving climbing"
+        "condition": "involving climbing (Treeclimber)"
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Ho'Din",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Biological Specialists",
+        "kind": "explicitSkills",
+        "options": [
+          "Medicine",
+          "Survival"
+        ],
+        "count": 1,
+        "label": "Biological Specialists — Medicine or Survival"
+      },
+      {
+        "traitName": "Crafters",
+        "kind": "artisanImplements",
+        "count": 1,
+        "label": "Crafters — 1 artisan's implements"
       }
     ]
   },
@@ -6390,19 +7345,11 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Houkese. Houkese is mainly formed by grunts, with subtle tonal inflections to differentiate words that would otherwise sound the same. Written Houkese uses primitive ideograms with one letter to represent each simple verb, and complex pictograms to represent nouns."
       }
     ],
-    "powerfulBuild": true,
     "hpPerLevel": 1,
     "skills": [
       "Stealth"
     ],
     "languagesText": "Galactic Basic and Houkese",
-    "combatTraits": [
-      {
-        "name": "Surprise Attack",
-        "timing": "free",
-        "summary": "First turn against surprised creature · Deal +2d6 extra damage on hit"
-      }
-    ],
     "effects": [
       {
         "type": "proficiency",
@@ -6413,7 +7360,7 @@ const SW5E_SPECIES = [
       {
         "type": "sizeMod",
         "carryMultiplier": 2,
-        "note": "Powerful Build: 2×/3× carry capacity"
+        "note": "Powerful Build: carrying capacity and push/drag/lift doubles (or triples if already doubled)."
       },
       {
         "type": "combatTrait",
@@ -6421,10 +7368,23 @@ const SW5E_SPECIES = [
         "note": "Surprise Attack: +2d6 damage on first-turn hit against a surprised creature (1/combat)"
       },
       {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Surprise Attack",
+        "summary": "First turn against a surprised creature: deal +2d6 extra damage on hit (1/combat).",
+        "durationSpec": {
+          "anchor": "instant"
+        }
+      },
+      {
         "type": "hpMod",
         "perLevel": 1
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Houkese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Human",
@@ -6468,19 +7428,7 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and one extra language of your choice. Humans typically learn the languages of other peoples they deal with, including obscure dialects. They are fond of sprinkling their speech with words borrowed from other tongues: trandoshan curses, twi'lek musical expressions, chiss military phrases, and so on."
       }
     ],
-    "skills": [
-      "Any"
-    ],
     "languagesText": "Galactic Basic and one extra language of your choice",
-    "combatTraits": [
-      {
-        "name": "Defiant",
-        "timing": "free",
-        "summary": "Add 1d4 to a failed ability check, attack roll, or saving throw",
-        "uses": 1,
-        "resetOn": "short"
-      }
-    ],
     "effects": [
       {
         "type": "resourcePool",
@@ -6489,6 +7437,48 @@ const SW5E_SPECIES = [
         "max": 1,
         "die": "d4",
         "recharge": "short"
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Defiant",
+        "summary": "No action required: roll 1d4 and add it to an ability check, attack roll, or saving throw made by you or a creature you can see that can see and understand you.",
+        "resourceId": "human_defiant",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "targetScope": "selfOrAllies",
+        "auraRadius": "30 ft."
+      }
+    ],
+    "source": "Player's Handbook",
+    "language": "Galactic Basic",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Human Versatility (Skill)",
+        "kind": "skills",
+        "count": 1,
+        "label": "Human Versatility — 1 skill"
+      },
+      {
+        "traitName": "Human Versatility (Tool)",
+        "kind": "allTools",
+        "count": 1,
+        "label": "Human Versatility — 1 tool"
+      },
+      {
+        "traitName": "Human Versatility (Weapon)",
+        "kind": "allWeapons",
+        "count": 1,
+        "label": "Human Versatility — 1 weapon"
+      },
+      {
+        "traitName": "Languages",
+        "kind": "languages",
+        "count": 1,
+        "label": "Languages — 1 extra language"
       }
     ]
   },
@@ -6546,27 +7536,6 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Huttese. Hutts rarely speak Galactic Basic, even though they are perfectly able; if the person with whom they are speaking doesn't understand Huttese, they are more likely to use an interpretor than deign to speak the language of lesser species."
       }
     ],
-    "powerfulBuild": true,
-    "dexSaveDisadv": true,
-    "maxDexAC": 3,
-    "skills": [
-      "Deception",
-      "Insight",
-      "Intimidation",
-      "Investigation",
-      "Lore",
-      "Medicine",
-      "Nature",
-      "Perception",
-      "Performance",
-      "Persuasion",
-      "Piloting",
-      "Survival",
-      "Technology",
-      "Animal Handling"
-    ],
-    "closedMind": true,
-    "poisonSaveAdv": true,
     "languagesText": "Galactic Basic and Huttese",
     "resistances": [
       "poison"
@@ -6585,7 +7554,7 @@ const SW5E_SPECIES = [
         "type": "saveMod",
         "abilities": "all",
         "mode": "advantage",
-        "condition": "against poison"
+        "condition": "against poison (Natural Resistance)"
       },
       {
         "type": "defense",
@@ -6595,19 +7564,42 @@ const SW5E_SPECIES = [
       {
         "type": "sizeMod",
         "carryMultiplier": 2,
-        "note": "Powerful Build: 2×/3× carry capacity"
+        "note": "Powerful Build: carrying capacity and push/drag/lift doubles (or triples if already doubled)."
+      },
+      {
+        "type": "biologyRule",
+        "kind": "other",
+        "note": "Prehensile tail can manipulate objects as well as your hands (Prehensile Tail)."
       },
       {
         "type": "saveMod",
         "abilities": [
           "Dexterity"
         ],
-        "mode": "disadvantage"
+        "mode": "disadvantage",
+        "note": "Slow and Lethargic"
       },
       {
         "type": "combatTrait",
-        "kind": "slowLethargic",
-        "note": "Slow and Lethargic: max +3 DEX bonus to AC; prehensile tail; Wealthy starting credits"
+        "kind": "maxDexAC",
+        "value": 3,
+        "note": "Slow and Lethargic: max +3 Dexterity bonus to AC"
+      },
+      {
+        "type": "biologyRule",
+        "kind": "other",
+        "note": "Wealthy: start with additional credits equal to level × proficiency bonus × 1,000 cr."
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Huttese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Shrewd Demeanor",
+        "kind": "mentalSkills",
+        "count": 2,
+        "label": "Shrewd Demeanor — 2 Intelligence, Wisdom, or Charisma skills"
       }
     ]
   },
@@ -6663,19 +7655,13 @@ const SW5E_SPECIES = [
     "senses": [
       "Telepathy 30 ft"
     ],
-    "combatTraits": [
-      {
-        "name": "Telepathy",
-        "timing": "free",
-        "summary": "30 ft · Communicate telepathically with creatures that share a language"
-      }
-    ],
     "effects": [
       {
         "type": "rerollRule",
         "scope": "d20",
         "trigger": "nat1",
-        "condition": "reroll 1 on attack roll, ability check, or saving throw (Precognition)"
+        "condition": "reroll 1 on attack roll, ability check, or saving throw (Precognition)",
+        "pillLabel": "Reroll nat 1"
       },
       {
         "type": "sense",
@@ -6698,7 +7684,11 @@ const SW5E_SPECIES = [
         "target": "Piloting",
         "rank": 1
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Iktotchese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Ithorian",
@@ -6745,30 +7735,22 @@ const SW5E_SPECIES = [
     "skills": [
       "Nature"
     ],
-    "languagesText": "Ithorese; understands Galactic Basic",
-    "combatTraits": [
-      {
-        "name": "Call for Peace",
-        "timing": "action",
-        "summary": "Action · Distract foes within 10 ft; allies have advantage on attacks against them until end of next turn",
-        "uses": 1,
-        "resetOn": "short"
-      },
-      {
-        "name": "Sonic Scream",
-        "timing": "action",
-        "summary": "Action · 15-ft cone sonic blast; Constitution save (half on pass)",
-        "uses": 1,
-        "resetOn": "long"
-      }
-    ],
+    "languagesText": "Ithorese; understands Galactic Basic (cannot speak it)",
     "effects": [
       {
         "type": "actionGrant",
         "zone": "action",
         "name": "Call for Peace",
-        "summary": "Action: until end of next turn, enemies within 10 ft seeing you have disadvantage on attacks vs allies (1/short or long rest).",
-        "resourceId": "ithorian_peace"
+        "summary": "Action: until the end of your next turn, enemies within 10 feet of you that can see you gain disadvantage on attack rolls against your allies.",
+        "resourceId": "ithorian_peace",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
+        "toggleEffect": {
+          "name": "Call for Peace",
+          "note": "Enemies within 10 feet that can see you have disadvantage on attack rolls against your allies."
+        }
       },
       {
         "type": "resourcePool",
@@ -6780,7 +7762,7 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "holdBreath",
-        "note": "Hold breath up to 15 minutes"
+        "note": "Hold breath up to 15 minutes (Hold Breath)."
       },
       {
         "type": "proficiency",
@@ -6798,8 +7780,11 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "action",
         "name": "Sonic Scream",
-        "summary": "Action (15-ft cone): WIS save (DC {dcCON}) or 2d6 sonic damage (4d6@L5, 6d6@L11, 8d6@L17; half on save; no effect on constructs).",
-        "resourceId": "ithorian_scream"
+        "summary": "15-ft cone: Wisdom save (DC {dcCON}) or 2d6 sonic damage (4d6 at 5th, 6d6 at 11th, 8d6 at 17th; half on success; no effect on constructs).",
+        "resourceId": "ithorian_scream",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "resourcePool",
@@ -6808,7 +7793,11 @@ const SW5E_SPECIES = [
         "max": "proficiency",
         "recharge": "long"
       }
-    ]
+    ],
+    "source": "Player's Handbook",
+    "language": "Ithorese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Jawa",
@@ -6870,16 +7859,7 @@ const SW5E_SPECIES = [
     "skills": [
       "Sleight of Hand"
     ],
-    "languagesText": "Jawaese (and the Jawa Trade Language); understands Galactic Basic",
-    "combatTraits": [
-      {
-        "name": "Grovel, Cower, and Beg",
-        "timing": "action",
-        "summary": "Action · Distract foes within 10 ft; allies have advantage on attacks against them until end of next turn",
-        "uses": 1,
-        "resetOn": "short"
-      }
-    ],
+    "languagesText": "Jawaese (and the Jawa Trade Language); understands Galactic Basic (cannot speak it)",
     "effects": [
       {
         "type": "sense",
@@ -6890,8 +7870,12 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "action",
         "name": "Grovel, Cower, and Beg",
-        "summary": "Action: until end of next turn, allies have advantage on attacks vs enemies within 10 ft that see you (1/short or long rest).",
-        "resourceId": "jawa_cower"
+        "summary": "Action: until end of next turn, allies have advantage on attacks vs enemies within 10 ft seeing you.",
+        "resourceId": "jawa_cower",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        }
       },
       {
         "type": "resourcePool",
@@ -6906,7 +7890,7 @@ const SW5E_SPECIES = [
           "Constitution"
         ],
         "mode": "advantage",
-        "condition": "avoiding exhaustion due to extreme heat"
+        "condition": "avoiding exhaustion due to extreme heat (Heat Adaptation)"
       },
       {
         "type": "grantPower",
@@ -6941,6 +7925,12 @@ const SW5E_SPECIES = [
         }
       },
       {
+        "type": "contextualNote",
+        "surface": "casting",
+        "title": "Tech Dabbler",
+        "text": "Intelligence is your techcasting ability for Ion Blast (at-will), Repair Droid (3rd level, 1/long rest), and Hold Droid (5th level, 1/long rest); no wristpad required."
+      },
+      {
         "type": "proficiency",
         "kind": "skill",
         "target": "Sleight of Hand",
@@ -6953,11 +7943,27 @@ const SW5E_SPECIES = [
         "rank": 1
       },
       {
+        "type": "actionGrant",
+        "zone": "special",
+        "cadence": "unlimited",
+        "name": "Tinker (Tiny Device)",
+        "summary": "Use an Object: activate a Tiny Device (AC 5, 1 HP; maintain up to {prof}; 1 hr + 100 cr to build) for a small explosion, repeating loud noise (1 minute), smoke (1 minute), or a small electrical fire.",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        }
+      },
+      {
         "type": "combatTrait",
         "kind": "undersized",
-        "note": "Undersized weapon/shield restrictions; Tinker devices (up to PB)"
+        "note": "Cannot use heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands (Undersized)."
       }
-    ]
+    ],
+    "source": "Player's Handbook",
+    "language": "Jawaese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Kage",
@@ -7018,6 +8024,7 @@ const SW5E_SPECIES = [
       "finesse": true
     },
     "skills": [
+      "Animal Handling",
       "Athletics"
     ],
     "languagesText": "Galactic Basic and one language of your choice",
@@ -7048,6 +8055,17 @@ const SW5E_SPECIES = [
         "condition": "relying on sight in direct sunlight (Sunlight Sensitivity)"
       },
       {
+        "type": "contextualNote",
+        "surface": "attacks",
+        "title": "Sunlight Sensitivity",
+        "text": "Disadvantage on attack rolls when you or your target is in direct sunlight."
+      },
+      {
+        "type": "biologyRule",
+        "kind": "sunlightSensitivity",
+        "note": "Disadvantage on attack rolls and sight-based Perception checks in direct sunlight (Sunlight Sensitivity)."
+      },
+      {
         "type": "sense",
         "kind": "darkvision",
         "range": 120
@@ -7072,6 +8090,17 @@ const SW5E_SPECIES = [
         "kind": "weapon",
         "target": "Electrostaff",
         "rank": 1
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Galactic Basic",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Languages",
+        "kind": "languages",
+        "count": 1,
+        "label": "Languages — 1 extra language"
       }
     ]
   },
@@ -7160,7 +8189,7 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "relying on smell"
+        "condition": "relying on smell (Keen Smell)"
       },
       {
         "type": "proficiency",
@@ -7174,9 +8203,13 @@ const SW5E_SPECIES = [
           "Survival"
         ],
         "mode": "expertise",
-        "condition": "tracking a creature that has a scent"
+        "condition": "tracking a creature that has a scent (Tracker)"
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Kaleesh",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Kalleran",
@@ -7228,24 +8261,17 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Kall. Kall depends upon distinct antenna movements communicate correctly. This leads to this characteristic antenna movement when kallerans speak Galactic Basic. Because antenna movement is an integral part of Kall, it is difficult for most other species to master."
       }
     ],
-    "speeds": {
-      "swim": 30
-    },
     "languagesText": "Galactic Basic and Kall",
-    "combatTraits": [
-      {
-        "name": "Snap Senses",
-        "timing": "free",
-        "summary": "Gain advantage on an Initiative roll",
-        "uses": 1,
-        "resetOn": "short"
-      }
-    ],
     "effects": [
       {
         "type": "biologyRule",
         "kind": "amphibious",
-        "note": "Breathe air and water; prehensile feet"
+        "note": "Breathe air and water."
+      },
+      {
+        "type": "biologyRule",
+        "kind": "other",
+        "note": "Prehensile feet can manipulate objects as well as your hands (Prehensile Feet)."
       },
       {
         "type": "conditionalCheckMod",
@@ -7253,7 +8279,7 @@ const SW5E_SPECIES = [
           "Acrobatics"
         ],
         "mode": "advantage",
-        "condition": "involving flexibility"
+        "condition": "involving flexibility (Flexible)"
       },
       {
         "type": "conditionalCheckMod",
@@ -7261,25 +8287,40 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "involving hearing"
+        "condition": "involving hearing (Keen Hearing)"
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Snap Senses",
+        "summary": "Gain advantage on an Initiative roll, or act normally on your first turn if surprised.",
+        "resourceId": "kalleran_snap_senses",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "resourcePool",
         "id": "kalleran_snap_senses",
-        "name": "Snap Senses (Init Advantage / Ignore Surprise)",
+        "name": "Snap Senses (Initiative Advantage / Ignore Surprise)",
         "max": 1,
         "recharge": "short"
+      },
+      {
+        "type": "initiativeMod",
+        "note": "Snap Senses (1/short or long rest): gain advantage on an Initiative roll, or act normally on your first turn if surprised."
       },
       {
         "type": "speed",
         "mode": "swim",
         "base": 30
-      },
-      {
-        "type": "initiativeMod",
-        "note": "Antennapalps (1/LR): gain advantage on an Initiative roll (or act normally on first turn if surprised)."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Kall",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Kaminoan",
@@ -7327,13 +8368,6 @@ const SW5E_SPECIES = [
       "Medicine"
     ],
     "languagesText": "Galactic Basic and Kaminoan",
-    "combatTraits": [
-      {
-        "name": "Long-Limbed",
-        "timing": "free",
-        "summary": "On your turn · Melee attack reach increases by +5 feet"
-      }
-    ],
     "effects": [
       {
         "type": "proficiency",
@@ -7358,6 +8392,12 @@ const SW5E_SPECIES = [
         "castingAbility": "Intelligence"
       },
       {
+        "type": "contextualNote",
+        "surface": "casting",
+        "title": "Tech Dabbler",
+        "text": "Intelligence is your techcasting ability for Temporary Boost (at-will); no wristpad required."
+      },
+      {
         "type": "conditionalCheckMod",
         "skills": [
           "Perception"
@@ -7365,7 +8405,11 @@ const SW5E_SPECIES = [
         "mode": "expertise",
         "condition": "related to sight (Ultraviolet Sight)"
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Kaminoan, Galactic Basic",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Karkarodon",
@@ -7409,32 +8453,17 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Karkaran. Karkaran is characterized by its fierce sounds."
       }
     ],
-    "specialAttack": {
-      "name": "Bite (Special)",
-      "timing": "bonus",
-      "tempHPCon": true,
-      "resetOn": "short"
-    },
     "unarmed": {
       "die": 6
     },
-    "speeds": {
-      "swim": 30
-    },
     "languagesText": "Galactic Basic and Karkaran",
-    "combatTraits": [
-      {
-        "name": "Aggressive",
-        "timing": "bonus",
-        "summary": "Bonus action · Move up to your speed toward a hostile creature you can see or hear"
-      }
-    ],
     "effects": [
       {
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Aggressive",
-        "summary": "Bonus action: move up to your speed toward a hostile creature you can see or hear."
+        "summary": "Bonus action: move up to your speed toward an enemy you can see or hear (must end closer).",
+        "cadence": "unlimited"
       },
       {
         "type": "biologyRule",
@@ -7454,13 +8483,15 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Bite (Temporary HP)",
-        "summary": "Bonus action special bite: on hit, gain {conModMin1} temporary HP (1/short or long rest).",
-        "resourceId": "karkarodon_bite"
+        "summary": "Bonus action special bite: on hit, gain {conModMin1} temporary HP.",
+        "resourceId": "karkarodon_bite",
+        "effect": "applyTempHPCon",
+        "cadence": "oncePerShortRest"
       },
       {
         "type": "resourcePool",
         "id": "karkarodon_bite",
-        "name": "Karkarodon Bite",
+        "name": "Bite (Temporary HP)",
         "max": 1,
         "recharge": "short"
       },
@@ -7469,7 +8500,11 @@ const SW5E_SPECIES = [
         "mode": "swim",
         "base": 30
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Karkaran",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Kel Dor",
@@ -7521,13 +8556,6 @@ const SW5E_SPECIES = [
       "necrotic"
     ],
     "languagesText": "Galactic Basic and Kel Dor",
-    "combatTraits": [
-      {
-        "name": "Telepathy",
-        "timing": "free",
-        "summary": "30 ft · Communicate telepathically with creatures that share a language"
-      }
-    ],
     "effects": [
       {
         "type": "sense",
@@ -7543,14 +8571,23 @@ const SW5E_SPECIES = [
         "type": "sense",
         "kind": "telepathy",
         "range": 30,
-        "note": "Must share a language"
+        "note": "Must share a language."
       },
       {
         "type": "biologyRule",
         "kind": "foreignBiology",
-        "note": "Cannot breathe oxygen (requires mask); survive max(1, CON mod) hours in vacuum of space"
+        "note": "Cannot breathe oxygen (requires breathing mask; lose consciousness if removed in an oxygen-rich environment)."
+      },
+      {
+        "type": "biologyRule",
+        "kind": "spaceSurvival",
+        "note": "Survive up to {conModMin1} hour(s) in the vacuum of space instead of rounds (Life in the Void)."
       }
-    ]
+    ],
+    "source": "Player's Handbook",
+    "language": "Kel Dor",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Kiffar",
@@ -7613,6 +8650,23 @@ const SW5E_SPECIES = [
         "mode": "advantage",
         "condition": "against force powers (Nimble Reflexes)"
       }
+    ],
+    "source": "Expanded Content",
+    "language": "Galactic Basic",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Tribal Warrior",
+        "kind": "vibro",
+        "count": 2,
+        "label": "Tribal Warrior — 2 vibroweapons"
+      },
+      {
+        "traitName": "Languages",
+        "kind": "languages",
+        "count": 1,
+        "label": "Languages — 1 extra language"
+      }
     ]
   },
   {
@@ -7666,18 +8720,12 @@ const SW5E_SPECIES = [
     "senses": [
       "Telepathy 30 ft"
     ],
-    "combatTraits": [
-      {
-        "name": "Telepathy",
-        "timing": "free",
-        "summary": "30 ft · Communicate telepathically with creatures that share a language"
-      }
-    ],
     "effects": [
       {
         "type": "combatTrait",
         "kind": "fourArmed",
-        "note": "Four arms (benefit from 2 at a time; Once per round free switch)"
+        "cadence": "oncePerRound",
+        "note": "Four arms (benefit from 2 at a time; once per round free switch)"
       },
       {
         "type": "acFormula",
@@ -7686,12 +8734,14 @@ const SW5E_SPECIES = [
         "abilities": [
           "Dexterity"
         ],
-        "requiresUnarmored": false
+        "requiresUnarmored": true,
+        "allowLightArmor": true
       },
       {
         "type": "speed",
         "mode": "walk",
-        "jumpMultiplier": 2
+        "jumpMultiplier": 2,
+        "note": "Long jump up to 2× Strength score; high jump 3 + 2× Strength modifier (Strong-Legged)"
       },
       {
         "type": "sense",
@@ -7699,7 +8749,11 @@ const SW5E_SPECIES = [
         "range": 30,
         "note": "Must share a language"
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Killik",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Klatooinian",
@@ -7760,7 +8814,7 @@ const SW5E_SPECIES = [
           "Intimidation"
         ],
         "title": "Enforcer",
-        "text": "When using Help to give an ally advantage on an Intimidation check, they also add your PB."
+        "text": "When you take the Help action to give an ally advantage on an Intimidation check, they gain a bonus equal to your proficiency bonus (+{prof})."
       },
       {
         "type": "hpMod",
@@ -7772,6 +8826,21 @@ const SW5E_SPECIES = [
         "target": "Lore",
         "rank": 1
       }
+    ],
+    "source": "Expanded Content",
+    "language": "Huttese, Klatooinian",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Weapon Training",
+        "kind": "martialVibro",
+        "count": 2,
+        "label": "Weapon Training — 2 martial vibroweapons"
+      }
+    ],
+    "skills": [
+      "Intimidation",
+      "Lore"
     ]
   },
   {
@@ -7828,9 +8897,6 @@ const SW5E_SPECIES = [
       "Darkvision 120 ft"
     ],
     "skills": [
-      "Deception",
-      "Sleight of Hand",
-      "Stealth",
       "Technology"
     ],
     "languagesText": "Galactic Basic and Kubazian",
@@ -7839,7 +8905,7 @@ const SW5E_SPECIES = [
         "type": "conditionalCheckMod",
         "skills": "all",
         "mode": "expertise",
-        "condition": "acquiring or locating art or valuables (proficient, or expertise if already proficient)"
+        "condition": "acquiring or locating art or valuables — proficient, or expertise if already proficient (Art Obsession)"
       },
       {
         "type": "sense",
@@ -7852,7 +8918,7 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "relying on smell"
+        "condition": "relying on smell (Keen Smell)"
       },
       {
         "type": "proficiency",
@@ -7873,6 +8939,33 @@ const SW5E_SPECIES = [
         ],
         "mode": "disadvantage",
         "condition": "relying on sight in direct sunlight (Sunlight Sensitivity)"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "attacks",
+        "title": "Sunlight Sensitivity",
+        "text": "Disadvantage on attack rolls when you or your target is in direct sunlight."
+      },
+      {
+        "type": "biologyRule",
+        "kind": "sunlightSensitivity",
+        "note": "Disadvantage on attack rolls and sight-based Perception checks in direct sunlight."
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Kubazian",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Deft Hand",
+        "kind": "explicitSkills",
+        "options": [
+          "Deception",
+          "Sleight of Hand",
+          "Stealth"
+        ],
+        "count": 1,
+        "label": "Deft Hand — 1 skill"
       }
     ]
   },
@@ -7932,22 +9025,17 @@ const SW5E_SPECIES = [
       "allowLightArmor": true
     },
     "languagesText": "Galactic Basic and Kushiban",
-    "combatTraits": [
-      {
-        "name": "Grovel, Cower, and Beg",
-        "timing": "action",
-        "summary": "Action · Distract foes within 10 ft; allies have advantage on attacks against them until end of next turn",
-        "uses": 1,
-        "resetOn": "short"
-      }
-    ],
     "effects": [
       {
         "type": "actionGrant",
         "zone": "action",
         "name": "Grovel, Cower, and Beg",
-        "summary": "Action: until end of next turn, allies have advantage on attacks vs enemies within 10 ft seeing you (1/short or long rest).",
-        "resourceId": "kushiban_cower"
+        "summary": "Action: until end of next turn, allies have advantage on attacks vs enemies within 10 ft seeing you.",
+        "resourceId": "kushiban_cower",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        }
       },
       {
         "type": "resourcePool",
@@ -7963,7 +9051,13 @@ const SW5E_SPECIES = [
         "abilities": [
           "Dexterity"
         ],
-        "requiresUnarmored": false
+        "requiresUnarmored": true,
+        "allowLightArmor": true
+      },
+      {
+        "type": "biologyRule",
+        "kind": "coldAdapted",
+        "note": "Thick hide naturally adapted to cold climates (Hide)."
       },
       {
         "type": "contextualNote",
@@ -7972,14 +9066,37 @@ const SW5E_SPECIES = [
           "Stealth"
         ],
         "title": "Mask of the Wild",
-        "text": "Attempt to hide when lightly obscured by natural phenomena."
+        "text": "Attempt to hide when lightly obscured by foliage, heavy rain, falling snow, mist, and other natural phenomena."
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Nimble Agility",
+        "summary": "When you move on your turn in combat, double your speed until the end of the turn (recharges when you move 0 ft on one of your turns).",
+        "resourceId": "kushiban_agility",
+        "durationSpec": {
+          "anchor": "endOfOwnTurn"
+        },
+        "toggleEffect": {
+          "name": "Nimble Agility",
+          "note": "Double speed until end of turn (recharges when you move 0 ft on one of your turns)"
+        }
+      },
+      {
+        "type": "speed",
+        "mode": "walk",
+        "multiplier": 2,
+        "when": {
+          "activeEffect": "Nimble Agility"
+        }
       },
       {
         "type": "resourcePool",
         "id": "kushiban_agility",
         "name": "Nimble Agility (2× Speed)",
         "max": 1,
-        "recharge": "zeroMove"
+        "recharge": "zeroMove",
+        "rechargeNote": "Recharges when you move 0 feet on one of your turns"
       },
       {
         "type": "proficiency",
@@ -7990,9 +9107,13 @@ const SW5E_SPECIES = [
       {
         "type": "combatTrait",
         "kind": "undersized",
-        "note": "Undersized; cold-adapted hide"
+        "note": "Cannot use heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands (Undersized)."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Kushiban",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Kyuzo",
@@ -8040,13 +9161,6 @@ const SW5E_SPECIES = [
       "Darkvision 60 ft"
     ],
     "languagesText": "Galactic Basic and Kyuzo",
-    "combatTraits": [
-      {
-        "name": "Long-Limbed",
-        "timing": "free",
-        "summary": "On your turn · Melee attack reach increases by +5 feet"
-      }
-    ],
     "effects": [
       {
         "type": "sense",
@@ -8056,7 +9170,7 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "foreignBiology",
-        "note": "Requires filter mask outside Phatrong atmosphere"
+        "note": "Requires filter mask outside Phatrong atmosphere; lose consciousness if removed."
       },
       {
         "type": "weaponRule",
@@ -8069,9 +9183,14 @@ const SW5E_SPECIES = [
       {
         "type": "speed",
         "mode": "walk",
-        "jumpMultiplier": 2
+        "jumpMultiplier": 2,
+        "note": "Strong-Legged: long jump up to twice your Strength score; high jump 3 + twice your Strength modifier."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Kyuzo",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Lannik",
@@ -8119,7 +9238,6 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Lannik. Due to their large ears, the Lannik language is spoken softly, and it is considered insulting to shout."
       }
     ],
-    "closedMind": true,
     "languagesText": "Galactic Basic and Lannik",
     "effects": [
       {
@@ -8164,17 +9282,23 @@ const SW5E_SPECIES = [
         }
       },
       {
+        "type": "contextualNote",
+        "surface": "casting",
+        "title": "Force-Sensitive",
+        "text": "Wisdom is your forcecasting ability for Guidance (at-will), Valor (3rd level, 1/day), and Force Enlightenment (5th level, 1/day)."
+      },
+      {
         "type": "conditionalCheckMod",
         "skills": [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "relying on hearing"
+        "condition": "relying on hearing (Keen Hearing)"
       },
       {
         "type": "combatTrait",
         "kind": "undersized",
-        "note": "Undersized weapon/shield restrictions"
+        "note": "Cannot use heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands (Undersized)."
       },
       {
         "type": "proficiency",
@@ -8182,6 +9306,13 @@ const SW5E_SPECIES = [
         "target": "Lore",
         "rank": 1
       }
+    ],
+    "source": "Expanded Content",
+    "language": "Lannik",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [],
+    "skills": [
+      "Lore"
     ]
   },
   {
@@ -8233,16 +9364,12 @@ const SW5E_SPECIES = [
     "senses": [
       "Darkvision 60 ft"
     ],
-    "speeds": {
-      "climb": 30
-    },
-    "powerfulBuild": true,
     "weaponProficiencies": [
       "blaster rifle",
       "bo-rifle",
       "vibrostaff"
     ],
-    "languagesText": "Galactic Basic and Lasat, a language whose *r*'s are difficult to replicate by most other species",
+    "languagesText": "Galactic Basic and Lasat",
     "effects": [
       {
         "type": "proficiency",
@@ -8283,9 +9410,13 @@ const SW5E_SPECIES = [
       {
         "type": "sizeMod",
         "carryMultiplier": 2,
-        "note": "Powerful Build: 2×/3× carry capacity"
+        "note": "Powerful Build: carrying capacity and push/drag/lift doubles (or triples if already doubled)."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Lasat",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Lurmen",
@@ -8337,13 +9468,9 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Lurmese. Lurmese is a name collectively given to the various tribal languages spoken by the lurmen people. While each language is distinct, shared phrases allow translation between dialects."
       }
     ],
-    "climbAdv": true,
     "senses": [
       "Darkvision 60 ft"
     ],
-    "speeds": {
-      "climb": 25
-    },
     "skills": [
       "Medicine",
       "Nature"
@@ -8372,6 +9499,28 @@ const SW5E_SPECIES = [
         "kind": "tool",
         "target": "Bioanalysis kit",
         "rank": 1
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Rolling Agility",
+        "summary": "When you move on your turn in combat, double your speed until the end of the turn (recharges when you move 0 ft on one of your turns).",
+        "resourceId": "lurmen_rolling",
+        "durationSpec": {
+          "anchor": "endOfOwnTurn"
+        },
+        "toggleEffect": {
+          "name": "Rolling Agility",
+          "note": "Double speed until end of turn (recharges when you move 0 ft on one of your turns)"
+        }
+      },
+      {
+        "type": "speed",
+        "mode": "walk",
+        "multiplier": 2,
+        "when": {
+          "activeEffect": "Rolling Agility"
+        }
       },
       {
         "type": "resourcePool",
@@ -8404,9 +9553,13 @@ const SW5E_SPECIES = [
       {
         "type": "combatTrait",
         "kind": "undersized",
-        "note": "Undersized; prehensile tail and feet"
+        "note": "Cannot use heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands (Undersized); prehensile tail and feet."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Lurmese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Massassi",
@@ -8466,9 +9619,13 @@ const SW5E_SPECIES = [
       "addDex": true,
       "allowLightArmor": true
     },
-    "powerfulBuild": true,
     "languagesText": "Galactic Basic and Sith",
     "effects": [
+      {
+        "type": "biologyRule",
+        "kind": "other",
+        "note": "Creature type is both aberration and humanoid (Type)."
+      },
       {
         "type": "sense",
         "kind": "darkvision",
@@ -8481,12 +9638,13 @@ const SW5E_SPECIES = [
         "abilities": [
           "Dexterity"
         ],
-        "requiresUnarmored": false
+        "requiresUnarmored": true,
+        "allowLightArmor": true
       },
       {
         "type": "combatTrait",
         "kind": "oversized",
-        "note": "Oversized: non-dex/non-light melee weapons count as Heavy; blaster STR req reduced by 1 step (ignore 11)"
+        "note": "Oversized: non-Dexterity/non-light melee weapons count as Heavy; blaster Strength requirement reduced by 1 step (ignore 11)"
       },
       {
         "type": "sizeMod",
@@ -8509,12 +9667,17 @@ const SW5E_SPECIES = [
     ],
     "choiceSpec": {
       "label": "Force Symbiosis power (L3+)",
+      "minLevel": 3,
       "options": [
         "Curse",
         "Dun Moch",
         "Hex"
       ]
-    }
+    },
+    "source": "Expanded Content",
+    "language": "Sith",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Mikkian",
@@ -8557,17 +9720,14 @@ const SW5E_SPECIES = [
     "senses": [
       "Blindsight 30 ft"
     ],
-    "skills": [
-      "Persuasion",
-      "Intimidation"
-    ],
     "languagesText": "Galactic Basic and Mikkian",
     "effects": [
       {
         "type": "sense",
         "kind": "blindsight",
         "range": 30,
-        "note": "30 ft blindsight (+half of any additional blindsight range)"
+        "halfStack": true,
+        "note": "30 ft blindsight (another blindsight trait increases range by half as many feet)"
       },
       {
         "type": "conditionalCheckMod",
@@ -8575,7 +9735,22 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "involving hearing"
+        "condition": "involving hearing (Keen Hearing)"
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Mikkian",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Bureaucratic",
+        "kind": "explicitSkills",
+        "options": [
+          "Persuasion",
+          "Intimidation"
+        ],
+        "count": 1,
+        "label": "Bureaucratic — Persuasion or Intimidation"
       }
     ]
   },
@@ -8648,12 +9823,22 @@ const SW5E_SPECIES = [
         }
       },
       {
+        "type": "contextualNote",
+        "surface": "casting",
+        "title": "Force-Sensitive",
+        "text": "Wisdom or Charisma (your choice) is your forcecasting ability for Mind Trick (at-will), Sanctuary (3rd level, 1/day), and Force Confusion (5th level, 1/day)."
+      },
+      {
         "type": "innateActiveEffect",
         "power": "Force Sight",
         "permanent": true,
         "noConcentration": true
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Miralukese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Mirialan",
@@ -8701,13 +9886,6 @@ const SW5E_SPECIES = [
       "Lore"
     ],
     "languagesText": "Galactic Basic and Mirialan",
-    "combatTraits": [
-      {
-        "name": "Surprise Attack",
-        "timing": "free",
-        "summary": "First turn against surprised creature · Deal +2d6 extra damage on hit"
-      }
-    ],
     "effects": [
       {
         "type": "proficiency",
@@ -8729,6 +9907,12 @@ const SW5E_SPECIES = [
         "note": "Surprise Attack: +2d6 damage on first-turn hit against a surprised creature (1/combat)"
       },
       {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Surprise Attack",
+        "summary": "First turn against a surprised creature: deal +2d6 extra damage on hit (1/combat)."
+      },
+      {
         "type": "weaponRule",
         "kind": "unarmedDie",
         "params": {
@@ -8737,7 +9921,11 @@ const SW5E_SPECIES = [
           "finesse": true
         }
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Mirialan",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Mon Calamari",
@@ -8789,15 +9977,12 @@ const SW5E_SPECIES = [
     "senses": [
       "Darkvision 60 ft"
     ],
-    "speeds": {
-      "swim": 30
-    },
     "languagesText": "Galactic Basic, Mon Cal, and one language of your choice",
     "effects": [
       {
         "type": "biologyRule",
         "kind": "amphibious",
-        "note": "Breathe air and water; 1 musical instrument"
+        "note": "Breathe air and water."
       },
       {
         "type": "sense",
@@ -8808,7 +9993,7 @@ const SW5E_SPECIES = [
         "type": "saveMod",
         "abilities": "all",
         "mode": "advantage",
-        "condition": "against effects that grant the slowed condition"
+        "condition": "against effects that grant the slowed condition (Mon Calamari Resistance)"
       },
       {
         "type": "defense",
@@ -8819,6 +10004,23 @@ const SW5E_SPECIES = [
         "type": "speed",
         "mode": "swim",
         "base": 30
+      }
+    ],
+    "source": "Player's Handbook",
+    "language": "Mon Cal",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Musical",
+        "kind": "musicalInstrument",
+        "count": 1,
+        "label": "Musical — 1 musical instrument"
+      },
+      {
+        "traitName": "Languages",
+        "kind": "languages",
+        "count": 1,
+        "label": "Languages — 1 extra language"
       }
     ]
   },
@@ -8876,7 +10078,6 @@ const SW5E_SPECIES = [
     "resistances": [
       "fire"
     ],
-    "ignoreHeavyArmorStr": true,
     "languagesText": "Galactic Basic and Mustafarian",
     "effects": [
       {
@@ -8891,7 +10092,8 @@ const SW5E_SPECIES = [
         "abilities": [
           "Dexterity"
         ],
-        "requiresUnarmored": false
+        "requiresUnarmored": true,
+        "allowLightArmor": true
       },
       {
         "type": "defense",
@@ -8909,7 +10111,23 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "hotAdapted",
-        "note": "Naturally adapted to hot climates; tool choice"
+        "note": "Naturally adapted to hot climates (Lava Dweller)."
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Mustafarian",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Refinery Specialist",
+        "kind": "explicitTools",
+        "options": [
+          "Constructor's implements",
+          "Scavenging kit",
+          "Surveyor's implements"
+        ],
+        "count": 1,
+        "label": "Refinery Specialist — Tool"
       }
     ]
   },
@@ -8952,21 +10170,6 @@ const SW5E_SPECIES = [
       }
     ],
     "languagesText": "Galactic Basic and Muun",
-    "combatTraits": [
-      {
-        "name": "Long-Limbed",
-        "timing": "free",
-        "summary": "On your turn · Melee attack reach increases by +5 feet"
-      },
-      {
-        "name": "Three Hearts",
-        "timing": "free",
-        "summary": "When reduced to 0 HP (not killed outright), drop to 1 HP instead",
-        "uses": 1,
-        "resetOn": "long",
-        "effect": "dropTo1HP"
-      }
-    ],
     "effects": [
       {
         "type": "conditionalCheckMod",
@@ -8991,8 +10194,18 @@ const SW5E_SPECIES = [
         "max": 1,
         "recharge": "long"
       },
-      {"type":"zeroHpStopper","name":"Three Hearts","mode":"auto","resourceId":"muun_three_hearts","note":"When reduced to 0 HP (not killed outright), drop to 1 HP instead (1/long rest)."}
-    ]
+      {
+        "type": "zeroHpStopper",
+        "name": "Three Hearts",
+        "mode": "auto",
+        "resourceId": "muun_three_hearts",
+        "note": "When reduced to 0 HP (not killed outright), drop to 1 HP instead (1/long rest)."
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Muun",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Nautolan",
@@ -9044,7 +10257,6 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Nautila. Nautila is unique in that it can only be properly pronounced underwater due to its use of pheromones in addition to spoken sounds. In any other environment, the language loses a great amount of detail; that nautolans find this annoying."
       }
     ],
-    "insightAdv": "Emotions of humanoids/beasts within 10 ft (Natural Empathy)",
     "senses": [
       "Darkvision 60 ft"
     ],
@@ -9069,7 +10281,7 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "amphibious",
-        "note": "Breathe air and water"
+        "note": "Breathe air and water (Amphibious)."
       },
       {
         "type": "sense",
@@ -9083,7 +10295,8 @@ const SW5E_SPECIES = [
         "abilities": [
           "Dexterity"
         ],
-        "requiresUnarmored": false
+        "requiresUnarmored": true,
+        "allowLightArmor": true
       },
       {
         "type": "conditionalCheckMod",
@@ -9091,14 +10304,18 @@ const SW5E_SPECIES = [
           "Insight"
         ],
         "mode": "advantage",
-        "condition": "determining emotions of humanoids/beasts within 10 feet"
+        "condition": "determining emotions against humanoids and beasts within 10 ft (Natural Empathy)"
       },
       {
         "type": "speed",
         "mode": "swim",
         "base": 30
       }
-    ]
+    ],
+    "source": "Player's Handbook",
+    "language": "Nautila",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Neimoidian",
@@ -9150,15 +10367,6 @@ const SW5E_SPECIES = [
       "Persuasion"
     ],
     "languagesText": "Galactic Basic and Pak Pak",
-    "combatTraits": [
-      {
-        "name": "Grovel, Cower, and Beg",
-        "timing": "action",
-        "summary": "Action · Distract foes within 10 ft; allies have advantage on attacks against them until end of next turn",
-        "uses": 1,
-        "resetOn": "short"
-      }
-    ],
     "effects": [
       {
         "type": "sense",
@@ -9169,8 +10377,16 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "action",
         "name": "Grovel, Cower, and Beg",
-        "summary": "Action: until end of next turn, allies have advantage on attacks vs enemies within 10 ft seeing you (1/short or long rest).",
-        "resourceId": "neimoidian_cower"
+        "summary": "Action: until the end of your next turn, allies have advantage on attack rolls against enemies within 10 feet that can see you.",
+        "resourceId": "neimoidian_cower",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
+        "toggleEffect": {
+          "name": "Grovel, Cower, and Beg",
+          "note": "Allies gain advantage on attack rolls against enemies within 10 feet that can see you."
+        }
       },
       {
         "type": "resourcePool",
@@ -9191,7 +10407,11 @@ const SW5E_SPECIES = [
         "target": "Persuasion",
         "rank": 1
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Pak Pak",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Nikto",
@@ -9252,7 +10472,8 @@ const SW5E_SPECIES = [
         "abilities": [
           "Dexterity"
         ],
-        "requiresUnarmored": false
+        "requiresUnarmored": true,
+        "allowLightArmor": true
       },
       {
         "type": "saveMod",
@@ -9265,7 +10486,11 @@ const SW5E_SPECIES = [
         "kind": "resistance",
         "damageType": "necrotic"
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Nikto, Huttese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Noghri",
@@ -9318,15 +10543,6 @@ const SW5E_SPECIES = [
       "finesse": true
     },
     "languagesText": "Galactic Basic and Honorghran",
-    "combatTraits": [
-      {
-        "name": "Powerful Leap",
-        "timing": "free",
-        "summary": "Jump 10+ ft straight before melee hit · Attempt to trip target prone",
-        "uses": 1,
-        "resetOn": "short"
-      }
-    ],
     "effects": [
       {
         "type": "proficiency",
@@ -9346,7 +10562,15 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "relying on smell"
+        "condition": "relying on smell (Keen Smell)"
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Powerful Leap",
+        "summary": "Jump at least 10 ft in a straight line before hitting with a melee weapon attack to attempt to trip the target prone as part of the same attack.",
+        "resourceId": "noghri_leap",
+        "cadence": "oncePerShortRest"
       },
       {
         "type": "resourcePool",
@@ -9369,7 +10593,15 @@ const SW5E_SPECIES = [
           "finesse": true
         }
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Honoghran",
+    "halfHumanTableEntries": {},
+    "skills": [
+      "Survival",
+      "Stealth"
+    ],
+    "choiceSpecs": []
   },
   {
     "name": "Nothoiin",
@@ -9425,16 +10657,7 @@ const SW5E_SPECIES = [
       "Piloting",
       "Lore"
     ],
-    "languagesText": "Galactic Basic and one language of your choice",
-    "combatTraits": [
-      {
-        "name": "Heightened Reflexes",
-        "timing": "free",
-        "summary": "Add 1d4 to a Dexterity check, attack roll, or saving throw",
-        "uses": 1,
-        "resetOn": "short"
-      }
-    ],
+    "languagesText": "Galactic Basic, Notho (hand language), and one language of your choice",
     "effects": [
       {
         "type": "proficiency",
@@ -9457,9 +10680,20 @@ const SW5E_SPECIES = [
         "rank": 1
       },
       {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Heightened Reflexes",
+        "summary": "Add 1d4 to a Dexterity ability check, attack roll, or saving throw (before or after rolling, before GM determines outcome).",
+        "resourceId": "nothoiin_reflexes",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        }
+      },
+      {
         "type": "resourcePool",
         "id": "nothoiin_reflexes",
-        "name": "Heightened Reflexes (+1d4 DEX)",
+        "name": "Heightened Reflexes (+1d4 Dexterity)",
         "max": 1,
         "die": "d4",
         "recharge": "short"
@@ -9471,6 +10705,28 @@ const SW5E_SPECIES = [
         ],
         "mode": "expertise",
         "condition": "related to starships (Starship Specialists)"
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Notho",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Major Miners",
+        "kind": "explicitTools",
+        "options": [
+          "Jeweler's implements",
+          "Scavenging kit",
+          "Archaeologist kit"
+        ],
+        "count": 1,
+        "label": "Major Miners — Jeweler's implements, Scavenging kit, or Archaeologist kit"
+      },
+      {
+        "traitName": "Languages",
+        "kind": "languages",
+        "count": 1,
+        "label": "Languages — 1 extra language"
       }
     ]
   },
@@ -9528,15 +10784,6 @@ const SW5E_SPECIES = [
       "Performance"
     ],
     "languagesText": "Galactic Basic and Ortolan",
-    "combatTraits": [
-      {
-        "name": "Grovel, Cower, and Beg",
-        "timing": "action",
-        "summary": "Action · Distract foes within 10 ft; allies have advantage on attacks against them until end of next turn",
-        "uses": 1,
-        "resetOn": "short"
-      }
-    ],
     "effects": [
       {
         "type": "conditionalCheckMod",
@@ -9550,8 +10797,16 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "action",
         "name": "Grovel, Cower, and Beg",
-        "summary": "Action: until end of next turn, allies have advantage on attacks vs enemies within 10 ft seeing you (1/short or long rest).",
-        "resourceId": "ortolan_cower"
+        "summary": "Action: until the end of your next turn, allies have advantage on attack rolls against enemies within 10 feet that can see you.",
+        "resourceId": "ortolan_cower",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
+        "toggleEffect": {
+          "name": "Grovel, Cower, and Beg",
+          "note": "Allies gain advantage on attack rolls against enemies within 10 feet that can see you."
+        }
       },
       {
         "type": "resourcePool",
@@ -9563,7 +10818,7 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "coldAdapted",
-        "note": "Naturally adapted to cold climates"
+        "note": "Naturally adapted to cold climates (Hide)."
       },
       {
         "type": "conditionalCheckMod",
@@ -9582,7 +10837,18 @@ const SW5E_SPECIES = [
       {
         "type": "combatTrait",
         "kind": "undersized",
-        "note": "Undersized weapon/shield restrictions; 1 musical instrument"
+        "note": "Cannot use heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands (Undersized)."
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Ortolan",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Musical",
+        "kind": "musicalInstrument",
+        "count": 1,
+        "label": "Musical — 1 musical instrument"
       }
     ]
   },
@@ -9635,24 +10901,17 @@ const SW5E_SPECIES = [
     "unarmed": {
       "die": 4
     },
-    "speeds": {
-      "swim": 30
-    },
     "languagesText": "Galactic Basic and Lowickese",
-    "combatTraits": [
-      {
-        "name": "Sonic Scream",
-        "timing": "action",
-        "summary": "Action · 15-ft cone sonic blast; Constitution save (half on pass)",
-        "uses": 1,
-        "resetOn": "long"
-      }
-    ],
     "effects": [
       {
         "type": "biologyRule",
         "kind": "holdBreath",
-        "note": "Hold breath up to 15 minutes; prehensile snout"
+        "note": "Hold breath up to 15 minutes (Hold Breath)."
+      },
+      {
+        "type": "biologyRule",
+        "kind": "other",
+        "note": "Prehensile snout can manipulate objects as well as hands (Snout)."
       },
       {
         "type": "conditionalCheckMod",
@@ -9675,8 +10934,11 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "action",
         "name": "Sonic Scream",
-        "summary": "Action (15-ft cone): WIS save (DC {dcCON}) or 2d6 sonic damage (4d6@L5, 6d6@L11, 8d6@L17; half on save; no effect on constructs).",
-        "resourceId": "palowick_scream"
+        "summary": "15-ft cone: Wisdom save (DC {dcCON}) or 2d6 sonic damage (4d6 at 5th, 6d6 at 11th, 8d6 at 17th; half on success; no effect on constructs).",
+        "resourceId": "palowick_scream",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "resourcePool",
@@ -9690,7 +10952,11 @@ const SW5E_SPECIES = [
         "mode": "swim",
         "base": 30
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Lowickese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Pantoran",
@@ -9747,15 +11013,6 @@ const SW5E_SPECIES = [
       "Lore"
     ],
     "languagesText": "Galactic Basic and Pantoran",
-    "combatTraits": [
-      {
-        "name": "Impose Order",
-        "timing": "bonus",
-        "summary": "Bonus action · Allies within 15 ft may use reaction to move up to half speed",
-        "uses": 1,
-        "resetOn": "short"
-      }
-    ],
     "effects": [
       {
         "type": "saveMod",
@@ -9763,7 +11020,7 @@ const SW5E_SPECIES = [
           "Constitution"
         ],
         "mode": "advantage",
-        "condition": "avoiding exhaustion due to extreme cold"
+        "condition": "avoiding exhaustion due to extreme cold (Cold Adaptation)"
       },
       {
         "type": "proficiency",
@@ -9775,8 +11032,12 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Impose Order",
-        "summary": "Bonus action: each ally within 15 ft may use its reaction to move up to half its speed without provoking OAs (1/short or long rest).",
-        "resourceId": "pantoran_order"
+        "summary": "Bonus action: each ally within 15 feet may use its reaction to move up to half its speed without provoking attacks of opportunity.",
+        "resourceId": "pantoran_order",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "resourcePool",
@@ -9791,7 +11052,22 @@ const SW5E_SPECIES = [
           "Persuasion"
         ],
         "mode": "advantage",
-        "condition": "negotiating terms or agreements between parties"
+        "condition": "negotiating terms or agreements between parties (Negotiators)"
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Pantoran",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Political Guile",
+        "kind": "explicitSkills",
+        "options": [
+          "Persuasion",
+          "Deception"
+        ],
+        "count": 1,
+        "label": "Political Guile — Persuasion or Deception"
       }
     ]
   },
@@ -9857,22 +11133,18 @@ const SW5E_SPECIES = [
     "senses": [
       "Darkvision 60 ft"
     ],
-    "speeds": {
-      "swim": 25
-    },
     "resistances": [
       "lightning"
     ],
     "skills": [
-      "Deception",
-      "Stealth"
+      "Technology"
     ],
     "languagesText": "Galactic Basic and Patrolian",
     "effects": [
       {
         "type": "biologyRule",
         "kind": "amphibious",
-        "note": "Breathe air and water"
+        "note": "Breathe air and water."
       },
       {
         "type": "sense",
@@ -9898,7 +11170,28 @@ const SW5E_SPECIES = [
       {
         "type": "combatTrait",
         "kind": "undersized",
-        "note": "Undersized; Deception/Stealth choice; 1 specialist's kit"
+        "note": "Cannot use heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands (Undersized)."
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Patrolian",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Conniving",
+        "kind": "explicitSkills",
+        "options": [
+          "Deception",
+          "Stealth"
+        ],
+        "count": 1,
+        "label": "Conniving — Deception or Stealth"
+      },
+      {
+        "traitName": "Specialist",
+        "kind": "specialistKit",
+        "count": 1,
+        "label": "Specialist — 1 specialist's kit"
       }
     ]
   },
@@ -9952,20 +11245,9 @@ const SW5E_SPECIES = [
       "Darkvision 120 ft"
     ],
     "skills": [
-      "Persuasion",
-      "Intimidation",
       "Lore"
     ],
     "languagesText": "Galactic Basic and Utapese",
-    "combatTraits": [
-      {
-        "name": "Vigilant",
-        "timing": "free",
-        "summary": "Gain advantage on an Initiative roll",
-        "uses": 1,
-        "resetOn": "short"
-      }
-    ],
     "effects": [
       {
         "type": "proficiency",
@@ -9990,7 +11272,7 @@ const SW5E_SPECIES = [
         "type": "saveMod",
         "abilities": "all",
         "mode": "disadvantage",
-        "condition": "against sonic damage if hearing covers are removed"
+        "condition": "against sonic damage if hearing covers are removed (Hypersensitive Hearing)"
       },
       {
         "type": "resourcePool",
@@ -10000,8 +11282,34 @@ const SW5E_SPECIES = [
         "recharge": "short"
       },
       {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Vigilant",
+        "summary": "Gain advantage on your next Initiative check.",
+        "resourceId": "pauan_vigilant",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        }
+      },
+      {
         "type": "initiativeMod",
-        "note": "Foresight (1/SR): gain advantage on your next Initiative check."
+        "note": "Vigilant: gain advantage on your next Initiative check (1/short or long rest)."
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Utapese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Authoritative",
+        "kind": "explicitSkills",
+        "options": [
+          "Persuasion",
+          "Intimidation"
+        ],
+        "count": 1,
+        "label": "Authoritative — Persuasion or Intimidation"
       }
     ]
   },
@@ -10047,19 +11355,7 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Pyke. The Pyke language is characterized by its multisyllable grunts."
       }
     ],
-    "skills": [
-      "Deception",
-      "Persuasion",
-      "Intimidation"
-    ],
     "languagesText": "Galactic Basic and Pyke",
-    "combatTraits": [
-      {
-        "name": "Long-Limbed",
-        "timing": "free",
-        "summary": "On your turn · Melee attack reach increases by +5 feet"
-      }
-    ],
     "effects": [
       {
         "type": "weaponRule",
@@ -10073,13 +11369,29 @@ const SW5E_SPECIES = [
         "type": "conditionalCheckMod",
         "skills": "all",
         "mode": "expertise",
-        "condition": "buying, selling, or controlling slaves (proficient, or expertise if already proficient)"
+        "condition": "buying, selling, or controlling slaves (proficient, or expertise if already proficient) (Notorious Slavers)"
       },
       {
         "type": "proficiency",
         "kind": "tool",
         "target": "Spicer's kit",
         "rank": 1
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Pyke",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Mercantile",
+        "kind": "explicitSkills",
+        "options": [
+          "Deception",
+          "Persuasion",
+          "Intimidation"
+        ],
+        "count": 1,
+        "label": "Mercantile — Deception, Persuasion, or Intimidation"
       }
     ]
   },
@@ -10136,25 +11448,12 @@ const SW5E_SPECIES = [
     "senses": [
       "Darkvision 60 ft"
     ],
-    "speeds": {
-      "climb": 30,
-      "swim": 30
-    },
     "languagesText": "Galactic Basic and Quarrenese",
-    "combatTraits": [
-      {
-        "name": "Ink Cloud",
-        "timing": "action",
-        "summary": "Action · 10-ft cone of ink; Constitution save or blinded until end of your next turn",
-        "uses": 1,
-        "resetOn": "long"
-      }
-    ],
     "effects": [
       {
         "type": "biologyRule",
         "kind": "amphibious",
-        "note": "Breathe air and water"
+        "note": "Breathe air and water."
       },
       {
         "type": "speed",
@@ -10170,8 +11469,11 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "action",
         "name": "Ink Cloud",
-        "summary": "Action (10-ft cone): CON save (DC {dcCON}) or blinded until end of target's next turn (no effect on constructs).",
-        "resourceId": "quarren_ink"
+        "summary": "10-ft cone: Constitution save (DC {dcCON}) or blinded until the end of its next turn (no effect on constructs).",
+        "resourceId": "quarren_ink",
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        }
       },
       {
         "type": "resourcePool",
@@ -10186,14 +11488,18 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "relying on hearing"
+        "condition": "relying on hearing (Keen Hearing)"
       },
       {
         "type": "speed",
         "mode": "swim",
         "base": 30
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Quarrenese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Quermian",
@@ -10242,25 +11548,15 @@ const SW5E_SPECIES = [
       }
     ],
     "skills": [
-      "Insight",
-      "Persuasion",
       "Perception"
     ],
     "languagesText": "Galactic Basic and Quermian",
-    "combatTraits": [
-      {
-        "name": "Two Brains",
-        "timing": "reaction",
-        "summary": "Reaction · Gain advantage on a Wisdom saving throw",
-        "uses": 1,
-        "resetOn": "short"
-      }
-    ],
     "effects": [
       {
         "type": "combatTrait",
         "kind": "fourArmed",
-        "note": "Four arms (benefit from 2 at a time; Once per round free switch)"
+        "cadence": "oncePerRound",
+        "note": "Four arms (benefit from 2 at a time; once per round free switch)."
       },
       {
         "type": "conditionalCheckMod",
@@ -10268,19 +11564,24 @@ const SW5E_SPECIES = [
           "Insight"
         ],
         "mode": "advantage",
-        "condition": "determining emotions of humanoids/beasts within 10 feet"
+        "condition": "determining emotions of humanoids and beasts within 10 feet (Natural Empathy)"
       },
       {
         "type": "actionGrant",
         "zone": "reaction",
+        "reactionKind": "standard",
         "name": "Two Brains",
-        "summary": "Reaction: gain advantage on a Wisdom saving throw (1/short or long rest).",
-        "resourceId": "quermian_two_brains"
+        "summary": "Gain advantage on a Wisdom saving throw.",
+        "resourceId": "quermian_two_brains",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "resourcePool",
         "id": "quermian_two_brains",
-        "name": "Two Brains (WIS Save Advantage)",
+        "name": "Two Brains (Wisdom Save Advantage)",
         "max": 1,
         "recharge": "short"
       },
@@ -10289,6 +11590,21 @@ const SW5E_SPECIES = [
         "kind": "skill",
         "target": "Perception",
         "rank": 1
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Quermian",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Diplomatic",
+        "kind": "explicitSkills",
+        "options": [
+          "Insight",
+          "Persuasion"
+        ],
+        "count": 1,
+        "label": "Diplomatic — Insight or Persuasion"
       }
     ]
   },
@@ -10356,19 +11672,7 @@ const SW5E_SPECIES = [
     "unarmed": {
       "die": 6
     },
-    "speeds": {
-      "swim": 30
-    },
     "languagesText": "Galactic Basic and Rakata",
-    "combatTraits": [
-      {
-        "name": "Cannibalize",
-        "timing": "free",
-        "summary": "1 minute devouring corpse · Gain temporary HP equal to {levelPlusCon}",
-        "uses": 1,
-        "resetOn": "short"
-      }
-    ],
     "effects": [
       {
         "type": "saveMod",
@@ -10382,7 +11686,16 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "amphibious",
-        "note": "Breathe air and water"
+        "note": "Breathe air and water (Amphibious)."
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Cannibalize",
+        "summary": "Spend 1 minute devouring a beast or humanoid corpse to gain {conModMin1} temporary HP.",
+        "resourceId": "rakata_cannibalize",
+        "effect": "applyTempHPCon",
+        "cadence": "oncePerShortRest"
       },
       {
         "type": "resourcePool",
@@ -10408,7 +11721,7 @@ const SW5E_SPECIES = [
       {
         "type": "castingRestriction",
         "kind": "forceInsensitive",
-        "note": "Cannot use force powers or take levels in forcecasting classes"
+        "note": "Cannot use force powers or take levels in forcecasting classes (Force-Insensitive)."
       },
       {
         "type": "speed",
@@ -10421,7 +11734,11 @@ const SW5E_SPECIES = [
         "target": "Technology",
         "rank": 1
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Rakata",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Rattataki",
@@ -10475,13 +11792,6 @@ const SW5E_SPECIES = [
       "Intimidation"
     ],
     "languagesText": "Galactic Basic and Rattataki",
-    "combatTraits": [
-      {
-        "name": "Surprise Attack",
-        "timing": "free",
-        "summary": "First turn against surprised creature · Deal +2d6 extra damage on hit"
-      }
-    ],
     "effects": [
       {
         "type": "proficiency",
@@ -10501,6 +11811,12 @@ const SW5E_SPECIES = [
         "note": "Surprise Attack: +2d6 damage on first-turn hit against a surprised creature (1/combat)"
       },
       {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Surprise Attack",
+        "summary": "First turn against a surprised creature: deal +2d6 extra damage on hit (1/combat)."
+      },
+      {
         "type": "weaponRule",
         "kind": "unarmedDie",
         "params": {
@@ -10509,7 +11825,11 @@ const SW5E_SPECIES = [
           "finesse": true
         }
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Rattataki",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Rishii",
@@ -10549,16 +11869,13 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Rishii. Rishii's clicks, trills, and whistles are difficult for outsiders to learn without the aid of a protocol droid, and so Rishii often feel comfortable speaking to eachother in the language in front of others."
       }
     ],
-    "speeds": {
-      "fly": "walk",
-      "flyArmorHalved": true
-    },
     "languagesText": "Galactic Basic and Rishii",
     "effects": [
       {
         "type": "speed",
         "mode": "fly",
         "base": "walk",
+        "armorHalved": true,
         "note": "Flying speed halved in medium or heavy armor"
       },
       {
@@ -10576,9 +11893,13 @@ const SW5E_SPECIES = [
           "Deception"
         ],
         "title": "Mimicry",
-        "text": "Mimic sounds and voices you have heard (Insight vs Deception to detect)."
+        "text": "Mimic sounds and voices you have heard (Wisdom (Insight) opposed by your Charisma (Deception) to detect)."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Rishii",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Rodian",
@@ -10625,9 +11946,6 @@ const SW5E_SPECIES = [
     "senses": [
       "Darkvision 60 ft"
     ],
-    "speeds": {
-      "climb": 30
-    },
     "skills": [
       "Survival",
       "Stealth"
@@ -10650,7 +11968,7 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "relying on hearing or smell"
+        "condition": "involving hearing or smell (Keen Hearing and Smell)"
       },
       {
         "type": "proficiency",
@@ -10664,7 +11982,11 @@ const SW5E_SPECIES = [
         "target": "Stealth",
         "rank": 1
       }
-    ]
+    ],
+    "source": "Player's Handbook",
+    "language": "Rodese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Ryn",
@@ -10721,8 +12043,6 @@ const SW5E_SPECIES = [
       "Darkvision 60 ft"
     ],
     "skills": [
-      "Lore",
-      "Survival",
       "Performance"
     ],
     "languagesText": "Galactic Basic and Ryn",
@@ -10733,9 +12053,11 @@ const SW5E_SPECIES = [
         "range": 60
       },
       {
-        "type": "combatTrait",
-        "kind": "lucky",
-        "note": "Divination: reroll natural 1s on attack rolls, ability checks, or saving throws"
+        "type": "rerollRule",
+        "scope": "d20",
+        "trigger": "nat1",
+        "condition": "reroll 1 on attack roll, ability check, or saving throw (Divination)",
+        "pillLabel": "Reroll nat 1"
       },
       {
         "type": "proficiency",
@@ -10746,7 +12068,34 @@ const SW5E_SPECIES = [
       {
         "type": "combatTrait",
         "kind": "prehensileTail",
-        "note": "Prehensile tail; gaming set choice, Lore or Survival choice, 1 musical instrument"
+        "note": "Manipulate objects with your tail as well as your hands (Prehensile Tail)."
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Ryn",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Con Artist",
+        "kind": "gamingSet",
+        "count": 1,
+        "label": "Con Artist — 1 gaming set"
+      },
+      {
+        "traitName": "Eternal Nomads",
+        "kind": "explicitSkills",
+        "options": [
+          "Lore",
+          "Survival"
+        ],
+        "count": 1,
+        "label": "Eternal Nomads — Lore or Survival"
+      },
+      {
+        "traitName": "Musical",
+        "kind": "musicalInstrument",
+        "count": 1,
+        "label": "Musical — 1 musical instrument"
       }
     ]
   },
@@ -10792,25 +12141,16 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Selkatha. Selkatha has a very moist and gurgling tone to it."
       }
     ],
-    "specialAttack": {
-      "name": "Claws (Special)",
-      "timing": "bonus",
-      "saveConCondition": "Poisoned",
-      "resetOn": "short"
-    },
     "unarmed": {
       "die": 4,
       "finesse": true
-    },
-    "speeds": {
-      "swim": 30
     },
     "languagesText": "Galactic Basic and Selkatha",
     "effects": [
       {
         "type": "biologyRule",
         "kind": "amphibious",
-        "note": "Breathe air and water"
+        "note": "Breathe air and water (Amphibious)."
       },
       {
         "type": "weaponRule",
@@ -10825,14 +12165,18 @@ const SW5E_SPECIES = [
       {
         "type": "actionGrant",
         "zone": "bonus",
-        "name": "Venomous Claws",
-        "summary": "Bonus action: poison target hit by claws (CON save DC {dcCON}; 1/short or long rest).",
-        "resourceId": "selkath_venom"
+        "name": "Claws (Poison)",
+        "summary": "Bonus action special claw attack: on hit, Constitution save (DC {dcCON}) or poisoned until the end of its next turn.",
+        "resourceId": "selkath_venom",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        }
       },
       {
         "type": "resourcePool",
         "id": "selkath_venom",
-        "name": "Venomous Claws",
+        "name": "Claws (Poison)",
         "max": 1,
         "recharge": "short"
       },
@@ -10869,11 +12213,21 @@ const SW5E_SPECIES = [
         }
       },
       {
+        "type": "contextualNote",
+        "surface": "casting",
+        "title": "Gift of the Progenitor",
+        "text": "Innate tech powers (Temporary Boost, Kolto Pack at 3rd, Kolto Cloud at 5th) use Intelligence and do not require a wristpad."
+      },
+      {
         "type": "speed",
         "mode": "swim",
         "base": 30
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Selkatha",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Selonian",
@@ -10927,10 +12281,6 @@ const SW5E_SPECIES = [
     "unarmed": {
       "die": 6
     },
-    "speeds": {
-      "climb": 35,
-      "swim": 35
-    },
     "languagesText": "Galactic Basic and Mandaba",
     "effects": [
       {
@@ -10949,11 +12299,34 @@ const SW5E_SPECIES = [
         "range": 60
       },
       {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Nimble Agility",
+        "summary": "When you move on your turn in combat, double your speed until the end of the turn (recharges when you move 0 ft on one of your turns).",
+        "resourceId": "selonian_agility",
+        "durationSpec": {
+          "anchor": "endOfOwnTurn"
+        },
+        "toggleEffect": {
+          "name": "Nimble Agility",
+          "note": "Double speed until end of turn (recharges when you move 0 ft on one of your turns)"
+        }
+      },
+      {
+        "type": "speed",
+        "mode": "walk",
+        "multiplier": 2,
+        "when": {
+          "activeEffect": "Nimble Agility"
+        }
+      },
+      {
         "type": "resourcePool",
         "id": "selonian_agility",
         "name": "Nimble Agility (2× Speed)",
         "max": 1,
-        "recharge": "zeroMove"
+        "recharge": "zeroMove",
+        "rechargeNote": "Recharges when you move 0 feet on one of your turns"
       },
       {
         "type": "weaponRule",
@@ -10964,7 +12337,11 @@ const SW5E_SPECIES = [
           "damageType": "kinetic"
         }
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Mandaba",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Shistavanen",
@@ -11019,14 +12396,6 @@ const SW5E_SPECIES = [
       "die": 6
     },
     "languagesText": "Galactic Basic and Shistavanen",
-    "combatTraits": [
-      {
-        "name": "Regenerative",
-        "timing": "reaction",
-        "summary": "Reaction (on taking damage) · Spend 1 Hit Die ({conModSigned}) to regain HP",
-        "effect": "spendHitDie"
-      }
-    ],
     "effects": [
       {
         "type": "sense",
@@ -11039,7 +12408,7 @@ const SW5E_SPECIES = [
           "Constitution"
         ],
         "mode": "advantage",
-        "condition": "against exhaustion from forced march"
+        "condition": "to avoid exhaustion from prolonged travel (Forced March)"
       },
       {
         "type": "conditionalCheckMod",
@@ -11047,13 +12416,16 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "relying on hearing or smell"
+        "condition": "involving hearing or smell (Keen Hearing and Smell)"
       },
       {
         "type": "actionGrant",
         "zone": "reaction",
+        "reactionKind": "standard",
+        "cadence": "unlimited",
         "name": "Regenerative",
-        "summary": "Reaction on taking damage (not reduced to 0 HP): spend 1 Hit Die to regain HP."
+        "summary": "Reaction on taking damage (not reduced to 0 HP): spend 1 Hit Die ({conModSigned}) to regain HP.",
+        "effect": "spendHitDie"
       },
       {
         "type": "weaponRule",
@@ -11064,7 +12436,11 @@ const SW5E_SPECIES = [
           "damageType": "kinetic"
         }
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Shistavanen",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Sith Pureblood",
@@ -11156,6 +12532,12 @@ const SW5E_SPECIES = [
         }
       },
       {
+        "type": "contextualNote",
+        "surface": "casting",
+        "title": "Force-Sensitive",
+        "text": "Charisma is your forcecasting ability for Denounce (at-will), Curse (3rd level, 1/long rest), and Bestow Curse (5th level, 1/long rest)."
+      },
+      {
         "type": "proficiency",
         "kind": "skill",
         "target": "Perception",
@@ -11167,7 +12549,11 @@ const SW5E_SPECIES = [
         "target": "Intimidation",
         "rank": 1
       }
-    ]
+    ],
+    "source": "Player's Handbook",
+    "language": "Sith",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Squib",
@@ -11223,7 +12609,6 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Squibbian. The Squibbian language originated as a secret form of communication for Squibs to convey information without being understood."
       }
     ],
-    "investigationAdv": "Relying on touch (Sensitive Fur)",
     "unarmed": {
       "die": 4
     },
@@ -11244,7 +12629,7 @@ const SW5E_SPECIES = [
           "Persuasion"
         ],
         "mode": "expertise",
-        "condition": "when haggling or bartering (Business Savvy)"
+        "condition": "involving haggling (Business Savvy)"
       },
       {
         "type": "conditionalCheckMod",
@@ -11252,7 +12637,12 @@ const SW5E_SPECIES = [
           "Sleight of Hand"
         ],
         "mode": "advantage",
-        "condition": "concealing up to 2 small items (<=2 lb total) in cheeks"
+        "condition": "concealing up to 2 items (≤ 2 lb total) stored in cheeks (Flexible Cheeks)"
+      },
+      {
+        "type": "biologyRule",
+        "kind": "coldAdapted",
+        "note": "Thick hide naturally adapted to cold climates (Hide)."
       },
       {
         "type": "conditionalCheckMod",
@@ -11260,7 +12650,7 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "relying on smell"
+        "condition": "relying on smell (Keen Smell)"
       },
       {
         "type": "conditionalCheckMod",
@@ -11273,9 +12663,13 @@ const SW5E_SPECIES = [
       {
         "type": "combatTrait",
         "kind": "undersized",
-        "note": "Undersized; cold-adapted hide"
+        "note": "Cannot use heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands (Undersized)."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Squibbian",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Ssi-Ruu",
@@ -11347,8 +12741,13 @@ const SW5E_SPECIES = [
     "effects": [
       {
         "type": "biologyRule",
+        "kind": "other",
+        "note": "Creature type is both beast and humanoid (Type)."
+      },
+      {
+        "type": "castingRestriction",
         "kind": "forceInsensitive",
-        "note": "Beast & humanoid; Force-Insensitive"
+        "note": "Cannot use force powers or take levels in forcecasting classes (Force-Insensitive)."
       },
       {
         "type": "proficiency",
@@ -11362,7 +12761,7 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "relying on smell"
+        "condition": "relying on smell (Keen Smell)"
       },
       {
         "type": "conditionalCheckMod",
@@ -11370,7 +12769,12 @@ const SW5E_SPECIES = [
           "Insight"
         ],
         "mode": "advantage",
-        "condition": "regarding creatures within 10 ft (Natural Empathy)"
+        "condition": "to determine emotions against humanoids and beasts within 10 ft (Natural Empathy)"
+      },
+      {
+        "type": "biologyRule",
+        "kind": "sunlightSensitivity",
+        "note": "Disadvantage on attack rolls and sight-based Perception checks in direct sunlight (Sunlight Sensitivity)."
       },
       {
         "type": "conditionalCheckMod",
@@ -11381,13 +12785,20 @@ const SW5E_SPECIES = [
         "condition": "relying on sight in direct sunlight (Sunlight Sensitivity)"
       },
       {
+        "type": "contextualNote",
+        "surface": "attacks",
+        "title": "Sunlight Sensitivity",
+        "text": "Disadvantage on attack rolls when you or your target is in direct sunlight."
+      },
+      {
         "type": "acFormula",
         "label": "Thick Skin (13 + DEX)",
         "base": 13,
         "abilities": [
           "Dexterity"
         ],
-        "requiresUnarmored": false
+        "requiresUnarmored": true,
+        "allowLightArmor": true
       },
       {
         "type": "weaponRule",
@@ -11398,7 +12809,11 @@ const SW5E_SPECIES = [
           "damageType": "kinetic"
         }
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Ssi-ruuvi",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Sullustan",
@@ -11461,7 +12876,7 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "relying on hearing"
+        "condition": "relying on hearing (Keen Hearing)"
       },
       {
         "type": "conditionalCheckMod",
@@ -11469,13 +12884,25 @@ const SW5E_SPECIES = [
           "Persuasion"
         ],
         "mode": "expertise",
-        "condition": "when conducting business (Mercantile)"
+        "condition": "conducting business (Mercantile)"
       },
       {
         "type": "proficiency",
         "kind": "skill",
         "target": "Piloting",
         "rank": 1
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Sullestese",
+    "halfHumanTableEntries": {},
+    "extraLanguages": 1,
+    "choiceSpecs": [
+      {
+        "traitName": "Languages",
+        "kind": "languages",
+        "count": 1,
+        "label": "Languages — 1 extra language"
       }
     ]
   },
@@ -11526,13 +12953,6 @@ const SW5E_SPECIES = [
       "allowLightArmor": true
     },
     "languagesText": "Talzzi; understands Galactic Basic",
-    "combatTraits": [
-      {
-        "name": "Long-Limbed",
-        "timing": "free",
-        "summary": "On your turn · Melee attack reach increases by +5 feet"
-      }
-    ],
     "effects": [
       {
         "type": "sense",
@@ -11546,12 +12966,13 @@ const SW5E_SPECIES = [
         "abilities": [
           "Dexterity"
         ],
-        "requiresUnarmored": false
+        "requiresUnarmored": true,
+        "allowLightArmor": true
       },
       {
         "type": "biologyRule",
         "kind": "coldAdapted",
-        "note": "Naturally adapted to cold climates"
+        "note": "Naturally adapted to cold climates (Hide)."
       },
       {
         "type": "weaponRule",
@@ -11561,7 +12982,11 @@ const SW5E_SPECIES = [
           "onYourTurnOnly": true
         }
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Talzzi",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Tarasin",
@@ -11624,12 +13049,13 @@ const SW5E_SPECIES = [
           "Stealth"
         ],
         "title": "Chameleon Skin",
-        "text": "Attempt to hide when only lightly obscured by natural phenomena."
+        "text": "Attempt to hide even when only lightly obscured by foliage, heavy rain, falling snow, mist, or other natural phenomena."
       },
       {
-        "type": "combatTrait",
-        "kind": "jungleDweller",
-        "note": "Ignore difficult terrain in jungle environments"
+        "type": "speed",
+        "mode": "walk",
+        "ignoreDifficultTerrain": "jungle",
+        "note": "Do not treat jungle terrain as difficult terrain (Jungle Dweller)."
       },
       {
         "type": "proficiency",
@@ -11643,7 +13069,11 @@ const SW5E_SPECIES = [
         "permanent": true,
         "noConcentration": true
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Tarasinese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Taung",
@@ -11703,16 +13133,6 @@ const SW5E_SPECIES = [
       "Intimidation"
     ],
     "languagesText": "Galactic Basic and Mando'a",
-    "combatTraits": [
-      {
-        "name": "Relentless Endurance",
-        "timing": "free",
-        "summary": "When reduced to 0 HP (not killed outright), drop to 1 HP instead",
-        "uses": 1,
-        "resetOn": "long",
-        "effect": "dropTo1HP"
-      }
-    ],
     "effects": [
       {
         "type": "weaponRule",
@@ -11734,7 +13154,13 @@ const SW5E_SPECIES = [
         "max": 1,
         "recharge": "long"
       },
-      {"type":"zeroHpStopper","name":"Relentless Endurance","mode":"auto","resourceId":"taung_relentless","note":"When reduced to 0 HP (not killed outright), drop to 1 HP instead (1/long rest)."},
+      {
+        "type": "zeroHpStopper",
+        "name": "Relentless Endurance",
+        "mode": "auto",
+        "resourceId": "taung_relentless",
+        "note": "When reduced to 0 HP (not killed outright), drop to 1 HP instead (1/long rest)."
+      },
       {
         "type": "proficiency",
         "kind": "skill",
@@ -11742,9 +13168,26 @@ const SW5E_SPECIES = [
         "rank": 1
       },
       {
-        "type": "biologyRule",
+        "type": "castingRestriction",
         "kind": "forceInsensitive",
-        "note": "Force-Insensitive; 1 vibroweapon & 1 blaster choice"
+        "note": "Cannot use force powers or take levels in forcecasting classes (Force Insensitive)."
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Mando'a",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Taung Weapon Training (Vibroweapon)",
+        "kind": "vibro",
+        "count": 1,
+        "label": "Taung Weapon Training — 1 Vibroweapon"
+      },
+      {
+        "traitName": "Taung Weapon Training (Blaster)",
+        "kind": "blasters",
+        "count": 1,
+        "label": "Taung Weapon Training — 1 Blaster"
       }
     ]
   },
@@ -11791,8 +13234,7 @@ const SW5E_SPECIES = [
       }
     ],
     "skills": [
-      "Performance",
-      "Any"
+      "Performance"
     ],
     "languagesText": "Galactic Basic and one extra language of your choice",
     "effects": [
@@ -11801,6 +13243,50 @@ const SW5E_SPECIES = [
         "kind": "skill",
         "target": "Performance",
         "rank": 1
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Galactic Basic",
+    "halfHumanTableEntries": {},
+    "extraLanguages": 1,
+    "choiceSpecs": [
+      {
+        "traitName": "Expressive",
+        "kind": "explicitTools",
+        "options": [
+          "Artist's implements",
+          "Disguise kit",
+          "Synthweaver's implements",
+          "Bandfill",
+          "Chindinkalu horn",
+          "Drum",
+          "Fanfar",
+          "Fizzz",
+          "Flute",
+          "Kloo horn",
+          "Lute",
+          "Mandoviol",
+          "Ommni box",
+          "Shawm",
+          "Slitherhorn",
+          "Traz",
+          "Valahorn",
+          "Xantha"
+        ],
+        "count": 1,
+        "label": "Expressive — 1 tool or musical instrument"
+      },
+      {
+        "traitName": "Skill Versatility",
+        "kind": "skills",
+        "count": 1,
+        "label": "Skill Versatility — 1 skill"
+      },
+      {
+        "traitName": "Languages",
+        "kind": "languages",
+        "count": 1,
+        "label": "Languages — 1 extra language"
       }
     ]
   },
@@ -11880,15 +13366,44 @@ const SW5E_SPECIES = [
       {
         "type": "combatTrait",
         "kind": "fourArmed",
-        "note": "Four-Armed; Prehensile Tail; Trance (3-hr sleep)"
+        "cadence": "oncePerRound",
+        "note": "Four arms (benefit from 2 at a time; once per round free switch)"
       },
       {
         "type": "saveMod",
         "abilities": "all",
         "mode": "advantage",
-        "condition": "against mind-reading effects (Inscrutable; Insight checks vs you have disadvantage)"
+        "condition": "against effects that would read your thoughts (Inscrutable)"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Inscrutable",
+        "text": "Wisdom (Insight) checks made against you have disadvantage.",
+        "pillLabel": "Disadv on Insight vs you"
+      },
+      {
+        "type": "biologyRule",
+        "kind": "other",
+        "note": "Prehensile tail can manipulate objects as well as hands (Prehensile Tail)."
+      },
+      {
+        "type": "biologyRule",
+        "kind": "trance",
+        "note": "3-hour sleep long rest; interrupted long rest resumes without restarting (Trance)."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "rests",
+        "restKind": "long",
+        "title": "Trance",
+        "text": "Only 3 hours of sleep needed during a long rest (instead of 6); if interrupted, resume without restarting."
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Thisspiasian",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Tiss'shar",
@@ -11934,32 +13449,13 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Tiss'shar. Tiss'shar is mainly formed of hisses, shrieks, and lisping vocalizations. As a written language, it has a violent-looking calligraphy of curves and sharp lines."
       }
     ],
-    "specialAttack": {
-      "name": "Tooth and Nail (Special)",
-      "timing": "bonus",
-      "tempHPCon": true,
-      "resetOn": "short"
-    },
     "senses": [
       "Darkvision 60 ft"
     ],
     "unarmed": {
       "die": 6
     },
-    "skills": [
-      "Acrobatics",
-      "Sleight of Hand",
-      "Stealth",
-      "Technology"
-    ],
     "languagesText": "Galactic Basic and Tiss'shar",
-    "combatTraits": [
-      {
-        "name": "Surprise Attack",
-        "timing": "free",
-        "summary": "First turn against surprised creature · Deal +2d6 extra damage on hit"
-      }
-    ],
     "effects": [
       {
         "type": "sense",
@@ -11970,6 +13466,12 @@ const SW5E_SPECIES = [
         "type": "combatTrait",
         "kind": "surpriseAttack",
         "note": "Surprise Attack: +2d6 damage on first-turn hit against a surprised creature (1/combat)"
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Surprise Attack",
+        "summary": "First turn against a surprised creature: deal +2d6 extra damage on hit (1/combat)."
       },
       {
         "type": "weaponRule",
@@ -11984,15 +13486,34 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Bite (Temporary HP)",
-        "summary": "Bonus action special bite: on hit, gain {conModMin1} temporary HP (1/short or long rest).",
-        "resourceId": "tissshar_bite"
+        "summary": "Bonus action special bite: on hit, gain {conModMin1} temporary HP.",
+        "resourceId": "tissshar_bite",
+        "effect": "applyTempHPCon",
+        "cadence": "oncePerShortRest"
       },
       {
         "type": "resourcePool",
         "id": "tissshar_bite",
-        "name": "Tiss'shar Bite",
+        "name": "Bite (Temporary HP)",
         "max": 1,
         "recharge": "short"
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Tiss'shar",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Predatory Talents",
+        "kind": "explicitSkills",
+        "options": [
+          "Acrobatics",
+          "Sleight of Hand",
+          "Stealth",
+          "Technology"
+        ],
+        "count": 1,
+        "label": "Predatory Talents — 1 skill"
       }
     ]
   },
@@ -12047,7 +13568,6 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Tognath. You can understand spoken and written Galactic Basic, but your vocal cords do not allow you to speak it."
       }
     ],
-    "primitiveNerves": true,
     "naturalArmor": {
       "base": 13,
       "addDex": true,
@@ -12065,12 +13585,13 @@ const SW5E_SPECIES = [
         "abilities": [
           "Dexterity"
         ],
-        "requiresUnarmored": false
+        "requiresUnarmored": true,
+        "allowLightArmor": true
       },
       {
         "type": "biologyRule",
         "kind": "foreignBiology",
-        "note": "Requires breathing mask; vocalizer; survive max(1, CON mod) hours in vacuum"
+        "note": "Cannot breathe oxygen; requires breathing mask (unconscious if removed in oxygen-rich environment) and vocalizer; survive max(1, Constitution modifier) hours in vacuum."
       },
       {
         "type": "defense",
@@ -12080,8 +13601,10 @@ const SW5E_SPECIES = [
       {
         "type": "actionGrant",
         "zone": "reaction",
+        "reactionKind": "standard",
+        "cadence": "oncePerShortRest",
         "name": "Primitive Nerves",
-        "summary": "Reaction on taking damage: reduce damage by 1d12 {conModSigned} (1/short or long rest).",
+        "summary": "Reaction on taking damage: reduce damage by 1d12 {conModSigned}.",
         "resourceId": "tognath_nerves"
       },
       {
@@ -12090,6 +13613,17 @@ const SW5E_SPECIES = [
         "name": "Primitive Nerves",
         "max": 1,
         "recharge": "short"
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Tognath",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Crafters",
+        "kind": "artisanImplements",
+        "count": 1,
+        "label": "Crafters — Artisan's implements"
       }
     ]
   },
@@ -12156,9 +13690,9 @@ const SW5E_SPECIES = [
         }
       },
       {
-        "type": "combatTrait",
-        "kind": "savageAttacks",
-        "note": "Savage Attacks: roll 1 additional weapon damage die on a melee critical hit"
+        "type": "critMod",
+        "scope": "melee",
+        "brutalDice": 1
       },
       {
         "type": "proficiency",
@@ -12176,7 +13710,11 @@ const SW5E_SPECIES = [
         "type": "hpMod",
         "perLevel": 1
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Togorese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Togruta",
@@ -12232,12 +13770,13 @@ const SW5E_SPECIES = [
           "Stealth"
         ],
         "title": "Mask of the Wild",
-        "text": "Attempt to hide when lightly obscured by natural phenomena."
+        "text": "Attempt to hide even when only lightly obscured by foliage, heavy rain, falling snow, mist, or other natural phenomena."
       },
       {
         "type": "sense",
         "kind": "tremorsense",
-        "range": 30
+        "range": 30,
+        "note": "Detect and pinpoint vibrations through shared ground or substance; cannot detect flying or incorporeal creatures."
       },
       {
         "type": "proficiency",
@@ -12245,7 +13784,11 @@ const SW5E_SPECIES = [
         "target": "Survival",
         "rank": 1
       }
-    ]
+    ],
+    "source": "Player's Handbook",
+    "language": "Togruti",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Toydarian",
@@ -12293,27 +13836,6 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic, Huttese, and Toydarian."
       }
     ],
-    "speeds": {
-      "fly": "walk",
-      "flyArmorHalved": true
-    },
-    "skills": [
-      "Deception",
-      "Insight",
-      "Intimidation",
-      "Investigation",
-      "Lore",
-      "Medicine",
-      "Nature",
-      "Perception",
-      "Performance",
-      "Persuasion",
-      "Piloting",
-      "Survival",
-      "Technology",
-      "Animal Handling"
-    ],
-    "closedMind": true,
     "languagesText": "Galactic Basic, Huttese, and Toydarian",
     "effects": [
       {
@@ -12322,7 +13844,7 @@ const SW5E_SPECIES = [
           "Persuasion"
         ],
         "mode": "expertise",
-        "condition": "when haggling or bartering (Business Savvy)"
+        "condition": "involving haggling (Business Savvy)"
       },
       {
         "type": "saveMod",
@@ -12336,13 +13858,25 @@ const SW5E_SPECIES = [
       {
         "type": "speed",
         "mode": "fly",
-        "equalsWalk": true,
-        "note": "Halved in medium or heavy armor"
+        "base": "walk",
+        "armorHalved": true,
+        "note": "Flying speed halved in medium or heavy armor"
       },
       {
         "type": "combatTrait",
         "kind": "undersized",
-        "note": "Undersized; 2 INT/WIS/CHA skill choices"
+        "note": "Cannot use heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands (Undersized)."
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Toydarian",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Shrewd Demeanor",
+        "kind": "mentalSkills",
+        "count": 2,
+        "label": "Shrewd Demeanor — 2 Intelligence, Wisdom, or Charisma skills"
       }
     ]
   },
@@ -12404,21 +13938,6 @@ const SW5E_SPECIES = [
       "die": 4
     },
     "languagesText": "Galactic Basic and Dosh",
-    "combatTraits": [
-      {
-        "name": "Regenerative",
-        "timing": "reaction",
-        "summary": "Reaction (on taking damage) · Spend 1 Hit Die ({conModSigned}) to regain HP",
-        "effect": "spendHitDie"
-      },
-      {
-        "name": "Saving Face",
-        "timing": "free",
-        "summary": "On missed attack or failed check/save, add +1 per ally within 30 ft (maximum +5)",
-        "uses": 1,
-        "resetOn": "short"
-      }
-    ],
     "effects": [
       {
         "type": "weaponRule",
@@ -12441,13 +13960,25 @@ const SW5E_SPECIES = [
         "abilities": [
           "Dexterity"
         ],
-        "requiresUnarmored": false
+        "requiresUnarmored": true,
+        "allowLightArmor": true
       },
       {
         "type": "actionGrant",
         "zone": "reaction",
+        "reactionKind": "standard",
+        "cadence": "unlimited",
         "name": "Regenerative",
-        "summary": "Reaction on taking damage (not reduced to 0 HP): spend 1 Hit Die to regain HP."
+        "summary": "Reaction on taking damage (not reduced to 0 HP): spend 1 Hit Die ({conModSigned}) to regain HP.",
+        "effect": "spendHitDie"
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Saving Face",
+        "summary": "On missed attack or failed check/save, add +1 per ally you can see within 30 ft (maximum +5).",
+        "resourceId": "trandoshan_saving_face",
+        "cadence": "oncePerShortRest"
       },
       {
         "type": "resourcePool",
@@ -12456,7 +13987,11 @@ const SW5E_SPECIES = [
         "max": 1,
         "recharge": "short"
       }
-    ]
+    ],
+    "source": "Player's Handbook",
+    "language": "Dosh",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Tusken",
@@ -12513,7 +14048,6 @@ const SW5E_SPECIES = [
         "description": "You can speak Tusken, and speak, read, and write Galactic Basic. Tusken is a guttural language characterized by its barks, growls, and roars. While Tuskens typically understand Galactic Basic, it is rare to hear them speak anything but Tusken. Tusken has no written form. Tuskens also know a complex sign language used to communicate with other tuskens silently."
       }
     ],
-    "heatSaveAdv": true,
     "skills": [
       "Animal Handling",
       "Survival"
@@ -12522,20 +14056,14 @@ const SW5E_SPECIES = [
       "cycler rifle",
       "vibroaxe"
     ],
-    "languagesText": "Galactic Basic",
-    "combatTraits": [
-      {
-        "name": "Aggressive",
-        "timing": "bonus",
-        "summary": "Bonus action · Move up to your speed toward a hostile creature you can see or hear"
-      }
-    ],
+    "languagesText": "Galactic Basic, Tusken (spoken only; no written form), and Tusken sign language",
     "effects": [
       {
         "type": "actionGrant",
         "zone": "bonus",
+        "cadence": "unlimited",
         "name": "Aggressive",
-        "summary": "Bonus action: move up to your speed toward a hostile creature you can see or hear."
+        "summary": "Bonus action: move up to your speed toward an enemy you can see or hear (must end closer than you started)."
       },
       {
         "type": "proficiency",
@@ -12559,10 +14087,21 @@ const SW5E_SPECIES = [
         "castingAbility": "Charisma"
       },
       {
+        "type": "contextualNote",
+        "surface": "casting",
+        "title": "Fearsome Roar",
+        "text": "Charisma is your forcecasting ability for Fear (1/day)."
+      },
+      {
         "type": "proficiency",
         "kind": "skill",
         "target": "Survival",
         "rank": 1
+      },
+      {
+        "type": "speed",
+        "mode": "walk",
+        "note": "Ignore desert difficult terrain (Survivors of the Sands)"
       },
       {
         "type": "saveMod",
@@ -12570,7 +14109,12 @@ const SW5E_SPECIES = [
           "Constitution"
         ],
         "mode": "advantage",
-        "condition": "against exhaustion from extreme heat (Survivors of the Sands; ignore desert difficult terrain)"
+        "condition": "avoiding exhaustion due to extreme heat (Survivors of the Sands)"
+      },
+      {
+        "type": "castingRestriction",
+        "kind": "techInsensitive",
+        "note": "Cannot use tech powers or take levels in techcasting classes (Tech-Impaired)."
       },
       {
         "type": "proficiency",
@@ -12583,13 +14127,12 @@ const SW5E_SPECIES = [
         "kind": "weapon",
         "target": "Vibroaxe",
         "rank": 1
-      },
-      {
-        "type": "biologyRule",
-        "kind": "techImpaired",
-        "note": "Tech-Impaired"
       }
-    ]
+    ],
+    "source": "Player's Handbook",
+    "language": "Tusken",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Twi'lek",
@@ -12645,11 +14188,8 @@ const SW5E_SPECIES = [
       "finesse": true
     },
     "skills": [
-      "Deception",
-      "Persuasion",
       "Performance"
     ],
-    "poisonSaveAdv": true,
     "languagesText": "Galactic Basic and Twi’leki",
     "resistances": [
       "poison"
@@ -12685,6 +14225,21 @@ const SW5E_SPECIES = [
           "damageType": "kinetic",
           "finesse": true
         }
+      }
+    ],
+    "source": "Player's Handbook",
+    "language": "Twi'leki",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Charismatic",
+        "kind": "explicitSkills",
+        "options": [
+          "Deception",
+          "Persuasion"
+        ],
+        "count": 1,
+        "label": "Charismatic — Deception or Persuasion"
       }
     ]
   },
@@ -12805,15 +14360,44 @@ const SW5E_SPECIES = [
         }
       },
       {
+        "type": "contextualNote",
+        "surface": "casting",
+        "title": "Tech Dabbler",
+        "text": "Intelligence is your techcasting ability for Mending (at-will), Analyze (3rd level, 1/day), and Overheat (5th level, 1/day); no wristpad required."
+      },
+      {
         "type": "proficiency",
         "kind": "tool",
         "target": "Tinker's implements",
         "rank": 1
       },
       {
+        "type": "actionGrant",
+        "zone": "special",
+        "cadence": "unlimited",
+        "name": "Tinker (Tiny Device)",
+        "summary": "Use an Object: activate a Tiny Device (AC 5, 1 HP; maintain up to {prof}; 1 hr + 100 cr to build) for a small explosion, loud noise, smoke, or harmless tremors (1 minute).",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        }
+      },
+      {
         "type": "combatTrait",
         "kind": "undersized",
-        "note": "Undersized; Tinker (PB tiny devices); 1 tool choice"
+        "note": "Cannot use heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands (Undersized)."
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Ugnaught",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Crafters",
+        "kind": "allTools",
+        "count": 1,
+        "label": "Crafters — 1 tool"
       }
     ]
   },
@@ -12863,21 +14447,13 @@ const SW5E_SPECIES = [
         "description": "You can speak, read and write in Galactic Basic and Ugor. Additionally, Your vocal range allows you to speak languages other species might have difficulty with."
       }
     ],
-    "poisonSaveAdv": true,
     "senses": [
       "Darkvision 60 ft"
     ],
     "resistances": [
       "poison"
     ],
-    "languagesText": "You can speak, read and write in Galactic Basic and Ugor.",
-    "combatTraits": [
-      {
-        "name": "Shape Self",
-        "timing": "bonus",
-        "summary": "Bonus action · Reshape your body (limbs, pseudopod, or squeeze)"
-      }
-    ],
+    "languagesText": "Galactic Basic and Ugor",
     "effects": [
       {
         "type": "conditionalCheckMod",
@@ -12886,7 +14462,12 @@ const SW5E_SPECIES = [
           "Acrobatics"
         ],
         "mode": "advantage",
-        "condition": "initiating or escaping a grapple (Amorphous Form; squeeze through 1-inch space)"
+        "condition": "initiating or escaping a grapple (Amorphous Form)"
+      },
+      {
+        "type": "biologyRule",
+        "kind": "other",
+        "note": "Squeeze through spaces as narrow as 1 inch wide while wearing and carrying nothing (Amorphous Form)."
       },
       {
         "type": "sense",
@@ -12907,8 +14488,29 @@ const SW5E_SPECIES = [
       {
         "type": "actionGrant",
         "zone": "bonus",
+        "cadence": "unlimited",
         "name": "Shape Self (Pseudopod)",
-        "summary": "Bonus action: extend a 10-ft pseudopod to manipulate objects; no-action reshape."
+        "summary": "Extrude or reabsorb a 10-ft pseudopod to manipulate objects (max 10 lb; cannot attack or activate enhanced items); no-action body reshape while not incapacitated.",
+        "when": {
+          "notConditions": [
+            "Incapacitated"
+          ]
+        }
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Ugor",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Galactic Scavengers",
+        "kind": "explicitTools",
+        "options": [
+          "Mechanic's kit",
+          "Scavenging kit"
+        ],
+        "count": 1,
+        "label": "Galactic Scavengers — Mechanic's kit or Scavenging kit"
       }
     ]
   },
@@ -12959,12 +14561,6 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Umbaran. Umbaran is characterized by its blending of technical jargon with informal language. It is rarely spoken off Umbara."
       }
     ],
-    "skills": [
-      "Insight",
-      "Technology",
-      "Deception",
-      "Perception"
-    ],
     "languagesText": "Galactic Basic and Umbaran",
     "effects": [
       {
@@ -13006,12 +14602,18 @@ const SW5E_SPECIES = [
       },
       {
         "type": "contextualNote",
+        "surface": "casting",
+        "title": "Tech Dabbler",
+        "text": "Intelligence is your techcasting ability for Ward (at-will), Analyze (3rd level, 1/day), and Infiltrate (5th level, 1/day); no wristpad required."
+      },
+      {
+        "type": "contextualNote",
         "surface": "skills",
         "skills": [
           "Stealth"
         ],
         "title": "Shadow People",
-        "text": "Attempt to hide when only lightly obscured by dim light."
+        "text": "Attempt to hide even when only lightly obscured by dim light."
       },
       {
         "type": "conditionalCheckMod",
@@ -13020,6 +14622,34 @@ const SW5E_SPECIES = [
         ],
         "mode": "disadvantage",
         "condition": "relying on sight in direct sunlight (Sunlight Sensitivity)"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "attacks",
+        "title": "Sunlight Sensitivity",
+        "text": "Disadvantage on attack rolls when you or your target is in direct sunlight."
+      },
+      {
+        "type": "biologyRule",
+        "kind": "sunlightSensitivity",
+        "note": "Disadvantage on attack rolls and sight-based Perception checks in direct sunlight (Sunlight Sensitivity)."
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Umbaran",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Umbaran Specilization",
+        "kind": "explicitSkills",
+        "options": [
+          "Insight",
+          "Technology",
+          "Deception",
+          "Perception"
+        ],
+        "count": 1,
+        "label": "Umbaran Specilization — 1 of Insight, Technology, Deception, or Perception"
       }
     ]
   },
@@ -13078,12 +14708,24 @@ const SW5E_SPECIES = [
         "abilities": [
           "Dexterity"
         ],
-        "requiresUnarmored": false
+        "requiresUnarmored": true,
+        "allowLightArmor": true
       },
       {
         "type": "sense",
         "kind": "tremorsense",
         "range": 30
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Verpine",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Crafters",
+        "kind": "allTools",
+        "count": 1,
+        "label": "Crafters — Tool proficiency"
       }
     ]
   },
@@ -13151,9 +14793,11 @@ const SW5E_SPECIES = [
         "range": 60
       },
       {
-        "type": "combatTrait",
-        "kind": "lucky",
-        "note": "Precognition: reroll natural 1s on attack rolls, ability checks, or saving throws"
+        "type": "rerollRule",
+        "scope": "d20",
+        "trigger": "nat1",
+        "condition": "reroll 1 on attack roll, ability check, or saving throw (Precognition)",
+        "pillLabel": "Reroll nat 1"
       },
       {
         "type": "proficiency",
@@ -13177,9 +14821,20 @@ const SW5E_SPECIES = [
         "type": "saveMod",
         "abilities": "all",
         "mode": "advantage",
-        "condition": "against mind-reading effects (Inscrutable; Insight checks vs you have disadvantage)"
+        "condition": "against effects that would read your thoughts (Inscrutable)"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Inscrutable",
+        "text": "Wisdom (Insight) checks made against you have disadvantage.",
+        "pillLabel": "Disadv on Insight vs you"
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Voss",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Vurk",
@@ -13233,9 +14888,6 @@ const SW5E_SPECIES = [
     "unarmed": {
       "die": 6
     },
-    "speeds": {
-      "swim": 30
-    },
     "skills": [
       "Athletics"
     ],
@@ -13271,7 +14923,11 @@ const SW5E_SPECIES = [
         "mode": "swim",
         "base": 30
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Semblan",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Weequay",
@@ -13329,11 +14985,12 @@ const SW5E_SPECIES = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "relying on smell"
+        "condition": "relying on smell (Keen Smell)"
       },
       {
-        "type": "combatTrait",
-        "kind": "savageAttacks",
+        "type": "critMod",
+        "scope": "melee",
+        "brutalDice": 1,
         "note": "Savage Attacks: roll 1 additional weapon damage die on a melee critical hit"
       },
       {
@@ -13343,7 +15000,8 @@ const SW5E_SPECIES = [
         "abilities": [
           "Dexterity"
         ],
-        "requiresUnarmored": false
+        "requiresUnarmored": true,
+        "allowLightArmor": true
       },
       {
         "type": "saveMod",
@@ -13351,7 +15009,18 @@ const SW5E_SPECIES = [
           "Constitution"
         ],
         "mode": "advantage",
-        "condition": "against exhaustion from extreme heat (Tanned)"
+        "condition": "to avoid exhaustion due to extreme heat (Tanned)"
+      }
+    ],
+    "source": "Player's Handbook",
+    "language": "Sriluurian",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Weapon Training",
+        "kind": "blastersOrVibro",
+        "count": 2,
+        "label": "Weapon Training — 2 blasters or vibroweapons"
       }
     ]
   },
@@ -13405,8 +15074,6 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Shyriiwook. You can understand spoken and written Galactic Basic, but your vocal cords do not allow you to speak it."
       }
     ],
-    "climbAdv": true,
-    "coldSaveAdv": true,
     "senses": [
       "Darkvision 60 ft"
     ],
@@ -13421,7 +15088,6 @@ const SW5E_SPECIES = [
     "speeds": {
       "climb": 30
     },
-    "powerfulBuild": true,
     "skills": [
       "Intimidation"
     ],
@@ -13448,7 +15114,8 @@ const SW5E_SPECIES = [
         "abilities": [
           "Dexterity"
         ],
-        "requiresUnarmored": false
+        "requiresUnarmored": true,
+        "allowLightArmor": true
       },
       {
         "type": "saveMod",
@@ -13456,7 +15123,7 @@ const SW5E_SPECIES = [
           "Constitution"
         ],
         "mode": "advantage",
-        "condition": "against exhaustion from extreme cold (Hide)"
+        "condition": "avoiding exhaustion due to extreme cold (Hide)"
       },
       {
         "type": "proficiency",
@@ -13467,7 +15134,7 @@ const SW5E_SPECIES = [
       {
         "type": "sizeMod",
         "carryMultiplier": 2,
-        "note": "Powerful Build: 2×/3× carry capacity"
+        "note": "Powerful Build: doubles carrying capacity (triples if already doubled)"
       },
       {
         "type": "speed",
@@ -13490,7 +15157,11 @@ const SW5E_SPECIES = [
         "mode": "advantage",
         "condition": "involving climbing (Treeclimber)"
       }
-    ]
+    ],
+    "source": "Player's Handbook",
+    "language": "Shyriiwook",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Xexto",
@@ -13550,32 +15221,7 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Xextese. Xextese is a blubbering sort of language, with many metaphors for natural phenomenon found in its vocabulary."
       }
     ],
-    "climbAdv": true,
-    "speeds": {
-      "climb": "walk"
-    },
-    "skills": [
-      "Acrobatics",
-      "Piloting",
-      "Sleight of Hand"
-    ],
     "languagesText": "Galactic Basic and Xextese",
-    "combatTraits": [
-      {
-        "name": "Racer's Reflexes",
-        "timing": "free",
-        "summary": "Add 1d4 to a Dexterity check, attack roll, or saving throw",
-        "uses": 1,
-        "resetOn": "short"
-      },
-      {
-        "name": "Split Mind",
-        "timing": "reaction",
-        "summary": "Reaction · Gain advantage on a Wisdom saving throw",
-        "uses": 1,
-        "resetOn": "short"
-      }
-    ],
     "effects": [
       {
         "type": "saveMod",
@@ -13586,33 +15232,57 @@ const SW5E_SPECIES = [
       {
         "type": "combatTrait",
         "kind": "fourArmed",
-        "note": "Four-Armed; Jungle Dweller; Undersized; 1 of Acrobatics/Piloting/Sleight of Hand"
+        "cadence": "oncePerRound",
+        "note": "Four arms (benefit from 2 at a time; once per round free switch)."
+      },
+      {
+        "type": "speed",
+        "mode": "walk",
+        "ignoreDifficultTerrain": "jungle",
+        "note": "Do not treat jungle terrain as difficult terrain (Jungle Dweller)."
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Racer's Reflexes",
+        "summary": "Add 1d4 to a Dexterity ability check, attack roll, or saving throw.",
+        "resourceId": "xexto_racers_reflexes",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "resourcePool",
         "id": "xexto_racers_reflexes",
-        "name": "Racer's Reflexes (+1d4 DEX roll)",
+        "name": "Racer's Reflexes (+1d4 Dexterity)",
         "max": 1,
+        "die": "d4",
         "recharge": "short"
       },
       {
         "type": "actionGrant",
         "zone": "reaction",
+        "reactionKind": "standard",
         "name": "Split Mind",
-        "summary": "Reaction: gain advantage on a Wisdom saving throw (1/short or long rest).",
-        "resourceId": "xexto_split_mind"
+        "summary": "Reaction: gain advantage on a Wisdom saving throw.",
+        "resourceId": "xexto_split_mind",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "resourcePool",
         "id": "xexto_split_mind",
-        "name": "Split Mind (WIS Save Advantage)",
+        "name": "Split Mind (Wisdom Save Advantage)",
         "max": 1,
         "recharge": "short"
       },
       {
         "type": "speed",
         "mode": "climb",
-        "equalsWalk": true
+        "base": "walk"
       },
       {
         "type": "conditionalCheckMod",
@@ -13629,6 +15299,27 @@ const SW5E_SPECIES = [
         ],
         "mode": "advantage",
         "condition": "involving climbing (Treeclimber)"
+      },
+      {
+        "type": "combatTrait",
+        "kind": "undersized",
+        "note": "Cannot use heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands (Undersized)."
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Xextese",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Dexterous",
+        "kind": "explicitSkills",
+        "options": [
+          "Acrobatics",
+          "Piloting",
+          "Sleight of Hand"
+        ],
+        "count": 1,
+        "label": "Dexterous — Acrobatics, Piloting, or Sleight of Hand"
       }
     ]
   },
@@ -13679,19 +15370,13 @@ const SW5E_SPECIES = [
     },
     "hpPerLevel": 1,
     "languagesText": "Galactic Basic and Yevethan",
-    "combatTraits": [
-      {
-        "name": "Aggressive",
-        "timing": "bonus",
-        "summary": "Bonus action · Move up to your speed toward a hostile creature you can see or hear"
-      }
-    ],
     "effects": [
       {
         "type": "actionGrant",
         "zone": "bonus",
+        "cadence": "unlimited",
         "name": "Aggressive",
-        "summary": "Bonus action: move up to your speed toward a hostile creature you can see or hear."
+        "summary": "Bonus action: move up to your speed toward an enemy you can see or hear (must end closer than you started)."
       },
       {
         "type": "weaponRule",
@@ -13714,7 +15399,11 @@ const SW5E_SPECIES = [
         "mode": "expertise",
         "condition": "memorizing or duplicating mechanical readouts (Mechanical Memory)"
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Yevethan",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Zabrak",
@@ -13768,21 +15457,7 @@ const SW5E_SPECIES = [
       "finesse": true
     },
     "hpPerLevel": 1,
-    "skills": [
-      "Persuasion",
-      "Intimidation"
-    ],
     "languagesText": "Galactic Basic and Zabraki",
-    "combatTraits": [
-      {
-        "name": "Second Heart",
-        "timing": "free",
-        "summary": "When reduced to 0 HP (not killed outright), drop to 1 HP instead",
-        "uses": 1,
-        "resetOn": "long",
-        "effect": "dropTo1HP"
-      }
-    ],
     "effects": [
       {
         "type": "resourcePool",
@@ -13791,7 +15466,13 @@ const SW5E_SPECIES = [
         "max": 1,
         "recharge": "long"
       },
-      {"type":"zeroHpStopper","name":"Second Heart","mode":"auto","resourceId":"zabrak_second_heart","note":"When reduced to 0 HP (not killed outright), drop to 1 HP instead (1/long rest)."},
+      {
+        "type": "zeroHpStopper",
+        "name": "Second Heart",
+        "mode": "auto",
+        "resourceId": "zabrak_second_heart",
+        "note": "When reduced to 0 HP (not killed outright), drop to 1 HP instead (1/long rest)."
+      },
       {
         "type": "hpMod",
         "perLevel": 1
@@ -13804,6 +15485,27 @@ const SW5E_SPECIES = [
           "damageType": "kinetic",
           "finesse": true
         }
+      }
+    ],
+    "source": "Player's Handbook",
+    "language": "Zabraki",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Coercive",
+        "kind": "explicitSkills",
+        "options": [
+          "Persuasion",
+          "Intimidation"
+        ],
+        "count": 1,
+        "label": "Coercive — Persuasion or Intimidation"
+      },
+      {
+        "traitName": "Crafters",
+        "kind": "artisanImplements",
+        "count": 1,
+        "label": "Crafters — 1 artisan's implements"
       }
     ]
   },
@@ -13849,38 +15551,35 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and one language of your choice."
       }
     ],
-    "skills": [
-      "Deception",
-      "Persuasion"
-    ],
-    "poisonSaveAdv": true,
     "languagesText": "Galactic Basic and one language of your choice",
     "resistances": [
       "poison"
     ],
-    "combatTraits": [
-      {
-        "name": "Enthralling Pheromones",
-        "timing": "free",
-        "summary": "Reroll a natural 1 on a Charisma (Persuasion) check",
-        "uses": 1,
-        "resetOn": "short"
-      }
-    ],
     "effects": [
       {
-        "type": "contextualNote",
-        "surface": "skills",
+        "type": "rerollRule",
+        "scope": "skill",
+        "trigger": "nat1",
+        "condition": "Persuasion checks (Enthralling Pheromones; no effect on droids or constructs)",
         "skills": [
           "Persuasion"
-        ],
-        "title": "Enthralling Pheromones",
-        "text": "Reroll 1s on Persuasion checks; 1/short rest treat a Charisma check roll of 9 or lower as 10."
+        ]
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Enthralling Pheromones",
+        "summary": "Treat a d20 roll of 9 or lower on a Charisma check as a 10 (no effect on droids or constructs).",
+        "resourceId": "zeltron_pheromones",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "resourcePool",
         "id": "zeltron_pheromones",
-        "name": "Enthralling Pheromones (Min 10 CHA)",
+        "name": "Enthralling Pheromones (Min 10 Charisma)",
         "max": 1,
         "recharge": "short"
       },
@@ -13890,7 +15589,7 @@ const SW5E_SPECIES = [
           "Insight"
         ],
         "mode": "advantage",
-        "condition": "regarding creatures within 10 ft (Natural Empathy)"
+        "condition": "determining emotions of humanoids and beasts within 10 ft (Natural Empathy)"
       },
       {
         "type": "defense",
@@ -13902,6 +15601,27 @@ const SW5E_SPECIES = [
         "abilities": "all",
         "mode": "advantage",
         "condition": "against poison (Two Livered)"
+      }
+    ],
+    "source": "Expanded Content",
+    "language": "Galactic Basic",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": [
+      {
+        "traitName": "Charismatic",
+        "kind": "explicitSkills",
+        "options": [
+          "Deception",
+          "Persuasion"
+        ],
+        "count": 1,
+        "label": "Charismatic — Deception or Persuasion"
+      },
+      {
+        "traitName": "Languages",
+        "kind": "languages",
+        "count": 1,
+        "label": "Languages — 1 extra language"
       }
     ]
   },
@@ -13966,17 +15686,12 @@ const SW5E_SPECIES = [
     "senses": [
       "Darkvision 60 ft"
     ],
-    "speeds": {
-      "swim": 20
-    },
-    "acBonus": 1,
-    "dexSaveAdv": true,
     "languagesText": "Galactic Basic and Zilkin",
     "effects": [
       {
         "type": "biologyRule",
         "kind": "amphibious",
-        "note": "Breathe air and water; Pintsized; Quick Learner (half downtime time/cost for language/tool)"
+        "note": "Breathe air and water."
       },
       {
         "type": "sense",
@@ -13984,12 +15699,27 @@ const SW5E_SPECIES = [
         "range": 60
       },
       {
+        "type": "combatTrait",
+        "kind": "pintsized",
+        "note": "Cannot use medium or heavy shields, or two-handed/versatile weapons; non-light one-handed weapons require two hands (Pintsized)."
+      },
+      {
         "type": "saveMod",
         "abilities": [
           "Strength"
         ],
-        "mode": "disadvantage",
-        "condition": "Puny (also +3 STR requirement cap for weapons)"
+        "mode": "disadvantage"
+      },
+      {
+        "type": "combatTrait",
+        "kind": "puny",
+        "note": "Maximum +3 Strength bonus to weapon attack and damage rolls (Puny)."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "rests",
+        "title": "Quick Learner",
+        "text": "Downtime training for a new language or set of tools takes half the normal time and credits."
       },
       {
         "type": "acBonus",
@@ -14001,20 +15731,24 @@ const SW5E_SPECIES = [
         "abilities": [
           "Dexterity"
         ],
-        "mode": "advantage",
-        "condition": "Small and Nimble"
+        "mode": "advantage"
       },
       {
         "type": "speed",
         "mode": "walk",
-        "jumpMultiplier": 2
+        "jumpMultiplier": 2,
+        "note": "Long jump up to twice your Strength score; high jump 3 + twice your Strength modifier (Strong-Legged)."
       },
       {
         "type": "speed",
         "mode": "swim",
         "base": 20
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Zilkin",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   },
   {
     "name": "Zygerrian",
@@ -14070,7 +15804,8 @@ const SW5E_SPECIES = [
       "finesse": true
     },
     "skills": [
-      "Acrobatics"
+      "Acrobatics",
+      "Intimidation"
     ],
     "languagesText": "Galactic Basic and Zygerrian",
     "effects": [
@@ -14099,7 +15834,7 @@ const SW5E_SPECIES = [
         "type": "conditionalCheckMod",
         "skills": "all",
         "mode": "expertise",
-        "condition": "buying, selling, or controlling slaves (Notorious Slavers)"
+        "condition": "buying, selling, or controlling slaves — proficient, or expertise if already proficient (Notorious Slavers)"
       },
       {
         "type": "proficiency",
@@ -14119,6 +15854,10 @@ const SW5E_SPECIES = [
         "target": "Vibrowhip",
         "rank": 1
       }
-    ]
+    ],
+    "source": "Expanded Content",
+    "language": "Zygerrian",
+    "halfHumanTableEntries": {},
+    "choiceSpecs": []
   }
 ];

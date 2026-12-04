@@ -6,7 +6,16 @@ const managerPageSize = 20;
 const categoryOf = (key, row) => key === "item" ? formatCategory(row.category) : (row.source === "PHB" || row.source === "Player's Handbook") ? "Core" : "Expanded";
 const currency = cost => Number.isFinite(cost) && cost > 0 ? cost.toLocaleString() + " credits" : "";
 const cleanClassification = cls => { const h = humanizeEnum(cls); return h && !/^(unknown|none)$/i.test(h) ? h : ""; };
-const itemSummary = rule => rule ? [formatCategory(rule.category), cleanClassification(rule.classification), currency(rule.cost), rule.weight && rule.weight !== "0" && rule.weight + " lb"].filter(Boolean).join(" · ") : "Imported item";
+const armorTierLabel = rule => (rule?.armor && !/^(unknown|none)$/i.test(rule.armor)) ? rule.armor : "";
+const isEquippableItem = rule => {
+  if (!rule) return false;
+  if (rule.category === "Ammunition" || rule.category === "Explosive" || rule.category === "Medical" || rule.category === "Spice" || rule.category === "AlcoholicBeverage" || rule.category === "Kit" || rule.category === "Tool") return false;
+  if (rule.category === "Weapon" || rule.category === "Armor" || rule.armor === "Shield") return true;
+  if (rule.category === "WeaponOrArmorAccessory" || rule.category === "Clothing") return true;
+  if (Array.isArray(rule.effects) && rule.effects.some(e => e && e.when?.carried !== true)) return true;
+  return false;
+};
+const itemSummary = rule => rule ? [formatCategory(rule.category), cleanClassification(rule.classification) || armorTierLabel(rule), currency(rule.cost), rule.weight && rule.weight !== "0" && rule.weight + " lb"].filter(Boolean).join(" · ") : "Imported item";
 const featSummary = rule => rule ? [categoryOf("feat", rule), rule.prerequisite].filter(Boolean).join(" · ") : "Custom feat";
 
 function buildPropertyChips(properties, category, detailHost, illuminationOverride = null) {
@@ -55,7 +64,8 @@ function buildPropertyChips(properties, category, detailHost, illuminationOverri
 }
 
 function showItem(name, item, opts = {}) {
-  const rule = item ? activeWeaponRule(item).rule : itemRule(name);
+  const activeInfo = item ? activeWeaponRule(item) : { rule: itemRule(name), modalModeName: "" };
+  const rule = activeInfo.rule;
   const character = app.character;
   const stats = item && character && weaponStats(character.profile, item, Boolean(character.session.rage), character.session);
   const propDetail = typeof document !== "undefined" ? document.createElement("div") : null;
@@ -64,25 +74,50 @@ function showItem(name, item, opts = {}) {
     propDetail.hidden = true;
   }
   const propCategory = rule?.armor === "Shield" ? "Shield" : (rule?.category || "");
-  const propValue = typeof document !== "undefined" && rule?.properties?.length
-    ? buildPropertyChips(rule.properties, propCategory, propDetail, stats?.weaponProperties.light)
-    : rule?.properties?.join(", ");
+  const removedOnDetach = (item?.detached && stats?.weaponProperties?.interlocking?.removesProperties)
+    ? new Set(stats.weaponProperties.interlocking.removesProperties.map(normalizeName))
+    : null;
+  const rawDisplayProps = (stats?.effectiveProperties?.length ? stats.effectiveProperties : rule?.properties) || [];
+  const displayProps = rawDisplayProps.filter(p => !removedOnDetach || !removedOnDetach.has(normalizeName(parsePropertySpec(p).name)));
+  const propValue = typeof document !== "undefined" && displayProps.length
+    ? buildPropertyChips(displayProps, propCategory, propDetail, stats?.weaponProperties.light)
+    : displayProps.join(", ");
+  const displayClass = rule?.baseClassification || rule?.classification;
+  const displayCost = rule?.baseCost ?? rule?.cost;
+  const displayWeight = rule?.baseWeight ?? rule?.weight;
+  const displaySource = rule?.baseSource || rule?.source;
+  const itemTw = (item && character?.session && typeof resolveItemMathTweaks === "function")
+    ? resolveItemMathTweaks(item, character.session, rule)
+    : null;
+  const itemTweakSum = itemTw?.hasAny && typeof formatItemTweakSummary === "function" ? formatItemTweakSummary(itemTw) : "";
+  const acFactVal = rule?.ac
+    ? (itemTw?.acBonus ? (String(rule.ac) + " (" + signed(itemTw.acBonus) + " item *)") : rule.ac)
+    : (itemTw?.acBonus ? (signed(itemTw.acBonus) + " AC (item *)") : "");
   showInfo(name, [
     ["Kind", "Equipment"],
     ["Category", formatCategory(rule?.category)],
-    ["Classification", cleanClassification(rule?.classification)],
+    ["Classification", cleanClassification(displayClass) || armorTierLabel(rule)],
+    ["Mode", activeInfo.modalModeName || ""],
     ["Attack", stats && (stats.weaponProperties.restriction
       ? weaponAttackOptions(stats).map(option => option.label).join(" / ") || "No compatible firing mode"
-      : signed(stats.toHit) + " to hit") + (stats.proficient ? "" : " (not proficient)")],
-    ["Damage", stats ? damageNotation(stats) : (rule?.dice && rule.die ? rule.dice + "d" + rule.die + " " + (rule.damage || "").toLowerCase() : "")],
-    ["Armor Class", rule?.ac],
+      : stats.noAttackRoll
+        ? (stats.noAttackRollLabel || "No attack roll")
+        : signed(stats.toHit) + " to hit") + (stats.proficient ? "" : " (not proficient)") + (stats.hasManualOverride ? " *" : "")],
+    ["Damage", stats ? (damageNotation(stats) + (stats.hasManualOverride ? " *" : "")) : (rule?.dice && rule.die ? rule.dice + "d" + rule.die + " " + (rule.damage || "").toLowerCase() : "")],
+    ["Loaded ammo", stats?.loadedAmmo || ""],
+    ["Enhancement", stats?.activeEnhancements?.length ? stats.activeEnhancements.map(e => e.name + " (" + [e.damageBonus ? "+" + e.damageBonus + " dmg" : "", e.grantedLabel || "", e.duration || ""].filter(Boolean).join(", ") + ")").join("; ") : ""],
+    ["Applied poison", stats?.activePoisons?.length ? stats.activePoisons.map(p => p.name + " (DC " + p.saveDC + " " + p.saveAbility + " · " + p.damage + (p.shotsMax > 0 ? (" · " + p.shotsRemaining + "/" + p.shotsMax + " shots") : "") + ")").join("; ") : ""],
+    ["Armor Class", acFactVal],
+    ["Item tweaks", itemTweakSum ? (itemTweakSum + " *") : ""],
     ["Properties", propValue],
-    ["Cost", currency(rule?.cost)],
-    ["Weight", rule?.weight && rule.weight + " lb"],
-    ["Source", typeof formatSourceBook === "function" ? formatSourceBook(rule?.source) : rule?.source]
+    ["Cost", currency(displayCost)],
+    ["Weight", Number(displayWeight) > 0 ? displayWeight + " lb" : ""],
+    ["Source", typeof formatSourceBook === "function" ? formatSourceBook(displaySource) : displaySource]
   ], rule?.description || "", {
     push: opts?.push,
     navKey: "equipment:" + normalizeName(name),
+    ruleKind: rule?.category === "Weapon" ? "weapon" : "equipment",
+    ruleKey: item?.id || name,
     afterRender: (propDetail && rule?.properties?.length) ? (body => {
       const factsEl = body?.querySelector(".infoFacts");
       if (factsEl) factsEl.after(propDetail);
@@ -121,12 +156,13 @@ function showFeat(name, selection, opts = {}) {
   ], body, { push: opts?.push, navKey: "feat:" + normalizeName(name) });
 }
 
-function collectionRow(root, name, summary, details) {
+function collectionRow(root, name, summary, details, opts = null) {
   const isOwnedList = ["carriedItemList", "ownedFeatList", "knownForcePowerList", "knownTechPowerList", "ownedManeuversList", "ownedFightingStylesList", "ownedFightingMasteriesList", "ownedLightsaberFormsList"].includes(root.id);
   const { actions } = createRuleElementRow(root, {
     name,
     summary: summary || "",
     details: details || null,
+    leadingIcon: opts?.leadingIcon || "",
     rowClass: isOwnedList ? "item inventoryItem" : "item catalogItem",
     actionsClass: "row inventoryControls",
     alwaysCreateActions: true
@@ -155,7 +191,7 @@ function featNeedsChoice(rule) {
   if (!rule) return false;
   if (featAbilityOptions(rule).length > 1) return true;
   if (typeof extraFeatChoiceSpec === "function" && extraFeatChoiceSpec(rule)) return true;
-  return Boolean(rule.mechanics?.choiceKind || rule.choiceSpec);
+  return Boolean((typeof featChoiceKind === "function" && featChoiceKind(rule)) || rule.choiceSpec);
 }
 
 function choiceOptionsForKind(kind) {
@@ -168,7 +204,7 @@ function choiceOptionsForKind(kind) {
   if (kind === "weaponSupremacy") return (typeof SW5E_WEAPON_SUPREMACIES !== "undefined" ? SW5E_WEAPON_SUPREMACIES : []).map(x => x.name);
   if (kind === "weaponCategory") return ["Simple Vibroweapons", "Martial Vibroweapons", "Simple Blasters", "Martial Blasters", "Simple Lightweapons", "Martial Lightweapons"];
   if (kind === "weapon") return (typeof SW5E_EQUIPMENT !== "undefined" ? SW5E_EQUIPMENT : []).filter(e => e.category === "Weapon").map(e => e.name).sort();
-  if (kind === "companion") return ["Beast", "Droid", "Turret", "Tracker Droid"];
+  if (kind === "companion") return typeof SW5E_COMPANION_NATURES !== "undefined" ? [...SW5E_COMPANION_NATURES] : ["Beast", "Droid", "Humanoid", "Tracker Droid", "Turret"];
   if (kind === "class") return (typeof SW5E_CLASSES !== "undefined" ? SW5E_CLASSES : []).map(c => c.name);
   return [];
 }
@@ -191,7 +227,7 @@ function choiceLabelForKind(kind) {
 
 function _featCombatOptionListKey(rule) {
   const map = { fightingStyle: "fightingStyles", fightingMastery: "fightingMasteries", lightsaberForm: "lightsaberForms" };
-  const ck = typeof featChoiceKind === "function" ? featChoiceKind(rule) : (rule?.mechanics?.choiceKind || "");
+  const ck = typeof featChoiceKind === "function" ? featChoiceKind(rule) : "";
   if (map[ck]) return map[ck];
   const cg = (rule?.effects || []).find(e => e.type === "combatOptionGrant" && map[e.kind]);
   return cg ? map[cg.kind] : "";
@@ -226,6 +262,36 @@ function previewForChoiceKind(kind, optName) {
     const p = powerRule(optName);
     return p ? [p.castingPeriodText + " · " + p.range + " · " + p.duration, p.description].filter(Boolean).join("\n\n") : "";
   }
+  if (kind === "powerType") {
+    if (normalizeName(optName) === "force") return "Force powers draw upon the Force, using Wisdom (Light) or Charisma (Dark) as your Forcecasting ability.";
+    if (normalizeName(optName) === "tech") return "Tech powers use wristpads and technological devices, with Intelligence as your Techcasting ability.";
+  }
+  if (kind === "companion") {
+    if (typeof companionNatureSpec === "function") {
+      const spec = companionNatureSpec(optName);
+      if (spec) return `Prerequisite: ${spec.prerequisite}. ${spec.summary}`;
+    }
+    const compMap = {
+      beast: "A living beast companion that fights alongside you and scales with your proficiency bonus and class features.",
+      droid: "A loyal droid companion constructed or bonded to assist you in combat and exploration.",
+      humanoid: "A loyal humanoid companion (Tiny, Small, or Medium) that fights alongside you and scales with your level and proficiency bonus.",
+      turret: "A deployable automated turret that provides ranged fire support or battlefield control.",
+      "tracker droid": "A specialized reconnaissance and tracking droid companion."
+    };
+    if (compMap[normalizeName(optName)]) return compMap[normalizeName(optName)];
+  }
+  if (kind === "droidClass") {
+    const sp = typeof speciesRecord === "function" ? speciesRecord(optName) : null;
+    if (sp) return (sp.traits || []).slice(0, 3).map(t => "**" + t.name + ":** " + (t.description || "")).join("\n\n");
+  }
+  if (kind === "weaponCategory" && typeof SW5E_PROFICIENCY_CATEGORY_RULES !== "undefined") {
+    const wk = Object.keys(SW5E_PROFICIENCY_CATEGORY_RULES).find(k => normalizeName(k) === normalizeName(optName));
+    if (wk) return SW5E_PROFICIENCY_CATEGORY_RULES[wk];
+  }
+  if (typeof previewForGrantKind === "function") {
+    const fallback = previewForGrantKind(kind, optName);
+    if (fallback) return fallback;
+  }
   return "";
 }
 
@@ -251,15 +317,37 @@ function choiceSpecOptions(spec, profile = null, session = null, currentSelectio
   return [];
 }
 
+function resolveChoiceWithAutoUnlock(kind, targetName, profile = null, session = null, opts = {}) {
+  if (typeof resolvePrerequisiteChain === "function") {
+    return resolvePrerequisiteChain(kind, targetName, profile, session, opts);
+  }
+  return {
+    kind: String(kind || ""),
+    target: String(targetName || ""),
+    alreadyOwned: false,
+    chain: targetName ? [targetName] : [],
+    missingPrereqs: [],
+    totalCost: targetName ? 1 : 0,
+    remainingBudget: Infinity,
+    budgetSufficient: true,
+    nonChainUnmet: [],
+    canAutoUnlock: false,
+    metDirectly: Boolean(targetName),
+    canSelect: Boolean(targetName),
+    reason: "",
+    unlockNotice: ""
+  };
+}
+
 function openFeatChoiceDialog(rule, trigger, onConfirm, existing = null) {
   const abOpts = featAbilityOptions(rule);
-  const choiceKind = typeof featChoiceKind === "function" ? featChoiceKind(rule) : (rule?.mechanics?.choiceKind || "");
+  const choiceKind = typeof featChoiceKind === "function" ? featChoiceKind(rule) : "";
   const choiceSpec = (rule?.choiceSpec && (rule.choiceSpec.count || 1) <= 1) ? rule.choiceSpec : null;
   const _initProf = typeof app !== "undefined" ? app?.character?.profile : null;
   const _initSess = typeof app !== "undefined" ? app?.character?.session : null;
   const extraSpec = typeof extraFeatChoiceSpec === "function" ? extraFeatChoiceSpec(rule, _initProf, _initSess) : null;
   const isPowerChoice = choiceKind === "forcePowers" || choiceKind === "techPowers";
-  const hasMainChoice = Boolean((choiceKind && !isPowerChoice) || choiceSpec);
+  const hasMainChoice = !isPowerChoice && Boolean(choiceKind || choiceSpec);
 
   if (abOpts.length <= 1 && !choiceKind && !choiceSpec && !extraSpec) {
     onConfirm({abilityChoice: abOpts[0] || "", choice: "", powersChoice: [], multiChoice: []});
@@ -317,16 +405,22 @@ function openFeatChoiceDialog(rule, trigger, onConfirm, existing = null) {
     const atWillKind = pType === "Force" ? "forceAtWill" : "techAtWill";
     const leveledKind = pType === "Force" ? "forceLeveled" : "techLeveled";
     const csPow = rule?.choiceSpec || {};
-    const atWillCount = csPow.atWillCount || mech.atWillCount || 1;
+    const atWillCount = csPow.atWillCount || 1;
     for (let i = 0; i < atWillCount; i++) {
       const idx = i;
       chosenPowers.push(existing?.powersChoice?.[idx] || "");
       const res = typeof contextualizeChoiceOptions === "function"
-        ? contextualizeChoiceOptions({ kind: atWillKind, count: 1 }, _prof, _sess, { currentSelection: chosenPowers[idx] })
+        ? contextualizeChoiceOptions({
+            kind: atWillKind,
+            count: 1,
+            ...(Array.isArray(csPow.options) ? { options: csPow.options } : {}),
+            ...(csPow.alignmentFilter ? { alignmentFilter: csPow.alignmentFilter } : {}),
+            ...(csPow.damageType ? { damageType: csPow.damageType } : {})
+          }, _prof, _sess, { currentSelection: chosenPowers[idx] })
         : { options: (typeof SW5E_POWERS !== "undefined" ? SW5E_POWERS : []).filter(p => p.type === pType && p.level === 0).map(p => p.name).sort(), contextNote: "" };
       const sec = appendText(body, "div", "");
       appendText(sec, "strong", pType + " at-will " + (atWillCount > 1 ? idx + 1 : ""));
-      if (res.contextNote) appendText(sec, "small", res.contextNote).className = "muted";
+      if (res.contextNote) appendText(sec, "small", res.contextNote).className = "muted pickerContextNote";
       const picker = createSearchablePicker({
         options: res.options,
         value: chosenPowers[idx],
@@ -339,23 +433,49 @@ function openFeatChoiceDialog(rule, trigger, onConfirm, existing = null) {
     const charLvl = Number(_prof?.level || 1);
     const lvlSlots = Array.isArray(csPow.leveledSlots)
       ? csPow.leveledSlots.filter(le => charLvl >= (le.minLevel || 1))
-      : (Array.isArray(mech.leveledLevels)
-        ? mech.leveledLevels.filter(le => charLvl >= (le.minLevel || 1))
-        : (mech.leveledLevel ? [{ level: mech.leveledLevel }] : []));
+      : [];
+    const autoNoticeEl = appendText(body, "small", "");
+    autoNoticeEl.className = "muted pickerContextNote";
+    autoNoticeEl.hidden = true;
     lvlSlots.forEach((le, li) => {
       const lvlIdx = atWillCount + li;
       chosenPowers.push(existing?.powersChoice?.[lvlIdx] || "");
       const lvlRes = typeof contextualizeChoiceOptions === "function"
-        ? contextualizeChoiceOptions({ kind: leveledKind, powerLevel: le.level, count: 1 }, _prof, _sess, { currentSelection: chosenPowers[lvlIdx] })
+        ? contextualizeChoiceOptions({
+            kind: leveledKind,
+            powerLevel: le.level,
+            count: 1,
+            ...(Array.isArray(csPow.options) ? { options: csPow.options } : {}),
+            ...(csPow.alignmentFilter ? { alignmentFilter: csPow.alignmentFilter } : {}),
+            ...(csPow.damageType ? { damageType: csPow.damageType } : {})
+          }, _prof, _sess, { currentSelection: chosenPowers[lvlIdx] })
         : { options: (typeof SW5E_POWERS !== "undefined" ? SW5E_POWERS : []).filter(p => p.type === pType && p.level === le.level).map(p => p.name).sort(), contextNote: "" };
       const sec = appendText(body, "div", "");
       appendText(sec, "strong", "Level " + le.level + " " + pType + " power");
-      if (lvlRes.contextNote) appendText(sec, "small", lvlRes.contextNote).className = "muted";
+      if (lvlRes.contextNote) appendText(sec, "small", lvlRes.contextNote).className = "muted pickerContextNote";
       const picker = createSearchablePicker({
         options: lvlRes.options,
         value: chosenPowers[lvlIdx],
         placeholder: "Search Level " + le.level + " " + pType + " powers",
-        onSelect: val => { chosenPowers[lvlIdx] = val; syncConfirm(); },
+        onSelect: val => {
+          chosenPowers[lvlIdx] = val;
+          const emptyAtWillIdxs = [];
+          for (let ai = 0; ai < atWillCount; ai++) { if (!chosenPowers[ai]) emptyAtWillIdxs.push(ai); }
+          const ch = resolveChoiceWithAutoUnlock("power", val, _prof, _sess, {
+            ownedNames: [...(typeof activePowerNames === "function" && _prof ? activePowerNames(_prof, _sess) : []), ...chosenPowers.filter(Boolean)],
+            remainingBudget: 1 + emptyAtWillIdxs.length,
+            maxLevel: le.level,
+            powerType: pType
+          });
+          if (ch.canAutoUnlock && ch.missingPrereqs.length <= emptyAtWillIdxs.length) {
+            ch.missingPrereqs.forEach((pre, pi) => { chosenPowers[emptyAtWillIdxs[pi]] = pre; });
+            autoNoticeEl.textContent = ch.unlockNotice;
+            autoNoticeEl.hidden = false;
+          } else {
+            autoNoticeEl.hidden = true;
+          }
+          syncConfirm();
+        },
         getPreview: opt => previewForChoiceKind("power", opt)
       });
       sec.append(picker.element);
@@ -364,7 +484,7 @@ function openFeatChoiceDialog(rule, trigger, onConfirm, existing = null) {
   } else if (hasMainChoice) {
     let mainRes = { options: [], contextNote: "" };
     if (typeof contextualizeChoiceOptions === "function") {
-      if (mech.saveChoice || /saving throw/i.test(choiceSpec?.label || "")) {
+      if (choiceSpec?.kind === "savingThrow" || choiceKind === "savingThrow" || /saving throw/i.test(choiceSpec?.label || "")) {
         mainRes = contextualizeChoiceOptions({ kind: "savingThrow", count: 1 }, _prof, _sess, { currentSelection: chosenMain });
       } else if (choiceSpec?.options === "proficientSkillsOrTools") {
         mainRes = contextualizeChoiceOptions({ kind: "proficientSkillsOrTools", count: 1 }, _prof, _sess, { currentSelection: chosenMain });
@@ -389,8 +509,23 @@ function openFeatChoiceDialog(rule, trigger, onConfirm, existing = null) {
     const mainLabel = choiceKind ? choiceLabelForKind(choiceKind) : (choiceSpec?.label || "Selection");
     const sec = appendText(body, "div", "");
     appendText(sec, "strong", mainLabel);
-    if (mainRes.contextNote) appendText(sec, "small", mainRes.contextNote).className = "muted";
-    if (opts.length <= 6) {
+    if (mainRes.contextNote) appendText(sec, "small", mainRes.contextNote).className = "muted pickerContextNote";
+    const mainPreviewKind = choiceKind || (choiceSpec?.options === "skills" || choiceSpec?.options === "proficientSkillsOrTools" ? choiceSpec.options : (/saving throw/i.test(choiceSpec?.label || "") ? "savingThrow" : (/casting type/i.test(choiceSpec?.label || "") ? "powerType" : "")));
+    if (opts.length <= 14 && typeof createChoiceChipGroup === "function") {
+      const chipGroup = createChoiceChipGroup({
+        options: opts,
+        selected: chosenMain ? [chosenMain] : [],
+        multi: false,
+        getPreview: opt => previewForChoiceKind(mainPreviewKind, opt),
+        getSummary: typeof summaryForGrantKind === "function" ? (opt => summaryForGrantKind(mainPreviewKind, opt)) : null,
+        onToggle: opt => {
+          chosenMain = opt;
+          chipGroup.sync([chosenMain]);
+          syncConfirm();
+        }
+      });
+      sec.append(chipGroup.element);
+    } else if (opts.length <= 14) {
       const chips = appendText(sec, "div", "");
       chips.className = "directChips";
       for (const opt of opts) {
@@ -410,7 +545,8 @@ function openFeatChoiceDialog(rule, trigger, onConfirm, existing = null) {
         placeholder: "Search " + mainLabel.toLowerCase(),
         onSelect: val => { chosenMain = val; syncConfirm(); },
         getCategory: choiceKind === "weapon" ? opt => humanizeEnum(itemRule(opt)?.classification || "") : null,
-        getPreview: opt => previewForChoiceKind(choiceKind, opt)
+        getPreview: opt => previewForChoiceKind(mainPreviewKind, opt),
+        getSummary: typeof summaryForGrantKind === "function" ? (opt => summaryForGrantKind(mainPreviewKind, opt)) : null
       });
       sec.append(picker.element);
     }
@@ -435,11 +571,11 @@ function openFeatChoiceDialog(rule, trigger, onConfirm, existing = null) {
     appendText(head, "strong", extraSpec.label);
     const countEl = appendText(head, "span", "");
     countEl.className = "muted";
-    if (extraRes.contextNote) appendText(sec, "small", extraRes.contextNote).className = "muted";
+    if (extraRes.contextNote) appendText(sec, "small", extraRes.contextNote).className = "muted pickerContextNote";
     const pills = appendText(sec, "div", "");
     pills.className = "directChips";
 
-    let extraChipBtns = [];
+    let extraChipGroup = null;
     let extraPicker = null;
 
     const syncExtra = () => {
@@ -456,10 +592,8 @@ function openFeatChoiceDialog(rule, trigger, onConfirm, existing = null) {
           syncExtra();
         });
       }
-      for (const b of extraChipBtns) {
-        b.setAttribute("aria-pressed", String(chosenMulti.some(x => normalizeName(x) === normalizeName(b.dataset.opt))));
-      }
-      if (extraPicker) extraPicker.setValue(chosenMulti[chosenMulti.length - 1] || "");
+      if (extraChipGroup) extraChipGroup.sync(chosenMulti);
+      if (extraPicker) extraPicker.setValue(chosenMulti);
       syncConfirm();
     };
 
@@ -472,41 +606,25 @@ function openFeatChoiceDialog(rule, trigger, onConfirm, existing = null) {
       syncExtra();
     };
 
-    if (opts.length <= 8) {
-      const chips = appendText(sec, "div", "");
-      chips.className = "directChips";
-      let extraChipPreview = null;
-      const showExtraPreview = opt => {
-        if (!extraChipPreview || typeof previewForGrantKind !== "function") return;
-        const txt = opt ? previewForGrantKind(extraSpec.kind, opt) : "";
-        extraChipPreview.replaceChildren();
-        if (!txt) { extraChipPreview.hidden = true; return; }
-        appendText(extraChipPreview, "strong", opt);
-        renderRules(extraChipPreview, txt);
-        extraChipPreview.hidden = false;
-      };
-      for (const opt of opts) {
-        const btn = appendText(chips, "button", opt);
-        btn.type = "button";
-        btn.dataset.opt = opt;
-        btn.addEventListener("click", () => { toggleExtra(opt); showExtraPreview(opt); });
-        btn.addEventListener("focus", () => showExtraPreview(opt));
-        extraChipBtns.push(btn);
-      }
-      if (typeof previewForGrantKind === "function" && opts.some(o => previewForGrantKind(extraSpec.kind, o))) {
-        extraChipPreview = appendText(sec, "div", "");
-        extraChipPreview.className = "pickerPreview";
-        extraChipPreview.hidden = true;
-        showExtraPreview(chosenMulti[0] || opts.find(o => previewForGrantKind(extraSpec.kind, o)) || "");
-      }
+    if (opts.length <= 14 && typeof createChoiceChipGroup === "function") {
+      extraChipGroup = createChoiceChipGroup({
+        options: opts,
+        selected: chosenMulti,
+        multi: false,
+        getPreview: typeof previewForGrantKind === "function" ? (opt => previewForGrantKind(extraSpec.kind, opt)) : null,
+        getSummary: typeof summaryForGrantKind === "function" ? (opt => summaryForGrantKind(extraSpec.kind, opt)) : null,
+        onToggle: val => toggleExtra(val)
+      });
+      sec.append(extraChipGroup.element);
     } else {
       extraPicker = createSearchablePicker({
         options: opts,
-        value: chosenMulti[0] || "",
+        selected: chosenMulti,
         placeholder: "Search " + extraSpec.label.toLowerCase(),
         onSelect: val => toggleExtra(val),
         getCategory: opt => categoryForGrantKind(extraSpec.kind, opt),
-        getPreview: opt => previewForGrantKind(extraSpec.kind, opt)
+        getPreview: opt => previewForGrantKind(extraSpec.kind, opt),
+        getSummary: typeof summaryForGrantKind === "function" ? (opt => summaryForGrantKind(extraSpec.kind, opt)) : null
       });
       sec.append(extraPicker.element);
     }
@@ -531,6 +649,57 @@ function openFeatChoiceDialog(rule, trigger, onConfirm, existing = null) {
   dialog.showModal();
 }
 
+function addFeatChain(rule, chainRes, picked, source = "Added in viewer", onDone = null, trigger = null) {
+  if (!rule || !chainRes || !Array.isArray(chainRes.chain) || !chainRes.chain.length) {
+    return addFeatWithChoices(rule, picked, source, onDone, trigger);
+  }
+  const noticeTxt = chainRes.unlockNotice || (typeof formatPrerequisiteChainNotice === "function" ? formatPrerequisiteChainNotice(chainRes) : "");
+  const label = noticeTxt ? ("Added " + rule.name + " · " + noticeTxt) : ("Added " + rule.name);
+  update(label, (next, prof) => {
+    if (!Array.isArray(next.feats)) next.feats = [];
+    for (const prName of (chainRes.missingPrereqs || [])) {
+      if (next.feats.some(f => normalizeName(f?.name) === normalizeName(prName))) continue;
+      const prRule = typeof featRule === "function" ? featRule(prName) : null;
+      const prAbOpts = prRule && typeof featAbilityOptions === "function" ? featAbilityOptions(prRule) : [];
+      next.feats.push({
+        name: prRule?.name || prName,
+        source,
+        abilityChoice: prAbOpts.length === 1 ? prAbOpts[0] : "",
+        choice: "",
+        powersChoice: [],
+        multiChoice: []
+      });
+      if (prRule?.extraChoiceSpec?.kind === "classImprovement") next.classImprovementEnabled = true;
+    }
+    next.feats.push({
+      name: rule.name,
+      source,
+      abilityChoice: picked.abilityChoice,
+      choice: picked.choice,
+      powersChoice: picked.powersChoice || [],
+      multiChoice: picked.multiChoice || []
+    });
+    syncFeatChoiceOption(next, rule, picked.choice, picked.multiChoice);
+    if (rule?.extraChoiceSpec?.kind === "classImprovement") next.classImprovementEnabled = true;
+    if (picked.powersChoice?.length) {
+      if (!Array.isArray(next.powers)) next.powers = [...activePowerNames(prof, next)];
+      for (const pName of picked.powersChoice) {
+        if (!next.powers.some(n => normalizeName(n) === normalizeName(pName))) next.powers.push(pName);
+      }
+    }
+  });
+  if (getElementById("featCatalog")?.open) {
+    const featCfg = managerDefinitions.find(c => c.key === "feat");
+    if (featCfg) renderCatalog(featCfg);
+  }
+  const ck = typeof featChoiceKind === "function" ? featChoiceKind(rule) : "";
+  if ((ck === "fightingStyle" || ck === "fightingMastery") && picked.choice && typeof promptCombatOptionGrant === "function" && combatOptionGrantSpec(picked.choice)) {
+    promptCombatOptionGrant(picked.choice, trigger, onDone);
+  } else if (onDone) {
+    onDone();
+  }
+}
+
 function addFeatWithChoices(rule, picked, source = "Added in viewer", onDone = null, trigger = null) {
   update("Added " + rule.name, (next, prof) => {
     next.feats.push({
@@ -550,7 +719,7 @@ function addFeatWithChoices(rule, picked, source = "Added in viewer", onDone = n
       }
     }
   });
-  const ck = typeof featChoiceKind === "function" ? featChoiceKind(rule) : (rule?.mechanics?.choiceKind || "");
+  const ck = typeof featChoiceKind === "function" ? featChoiceKind(rule) : "";
   if ((ck === "fightingStyle" || ck === "fightingMastery") && picked.choice && typeof promptCombatOptionGrant === "function" && combatOptionGrantSpec(picked.choice)) {
     promptCombatOptionGrant(picked.choice, trigger, onDone);
   } else if (onDone) {
@@ -598,7 +767,7 @@ function applyFeatChoiceUpdate(idx, rule, picked, onDone = null, trigger = null)
       }
     }
   });
-  const ck = typeof featChoiceKind === "function" ? featChoiceKind(rule) : (rule?.mechanics?.choiceKind || "");
+  const ck = typeof featChoiceKind === "function" ? featChoiceKind(rule) : "";
   if ((ck === "fightingStyle" || ck === "fightingMastery") && picked.choice && typeof promptCombatOptionGrant === "function" && combatOptionGrantSpec(picked.choice)) {
     promptCombatOptionGrant(picked.choice, trigger, onDone);
   } else if (onDone) {
@@ -629,6 +798,15 @@ function renderCollections(profile, session) {
     encBtn.addEventListener("click", () => update("Switched encumbrance mode", next => {
       next.encumbranceMode = next.encumbranceMode === "standard" ? "variant" : "standard";
     }));
+    const trackEq = typeof isEquipmentConsumptionTracked === "function" ? isEquipmentConsumptionTracked(session) : true;
+    const trackBtn = appendText(meta, "button", trackEq ? "Consume gear: On" : "Consume gear: Off");
+    trackBtn.type = "button";
+    trackBtn.id = "equipmentConsumptionToggle";
+    trackBtn.className = "swWeaponToggle";
+    trackBtn.setAttribute("aria-pressed", String(trackEq));
+    trackBtn.addEventListener("click", () => update(trackEq ? "Disabled equipment resource consumption" : "Enabled equipment resource consumption", next => {
+      next.trackEquipmentConsumption = !(next.trackEquipmentConsumption !== false);
+    }));
     if (typeof attunementStats === "function") {
       const att = attunementStats(profile, session);
       const attunedCount = (session.equipped || []).filter(it => it.attuned).length;
@@ -649,6 +827,10 @@ function renderCollections(profile, session) {
       });
     }
     const credWrap = appendText(meta, "label", "Credits");
+    credWrap.className = "creditsLabel";
+    if (typeof prependUiIcon === "function") {
+      prependUiIcon(credWrap, "creditSw5e", { className: "swUiIcon--inline", hostClass: "has-ui-icon" });
+    }
     const credInput = document.createElement("input");
     credInput.type = "number";
     credInput.min = "0";
@@ -674,18 +856,46 @@ function renderCollections(profile, session) {
     const rule = itemRule(item.name, item);
     const spec = consumableSpec(rule);
     const usesInfo = typeof consumableUsesRemaining === "function" ? consumableUsesRemaining(item, spec) : null;
+    const impSpec = typeof impermeableSuitChoiceSpec === "function" ? impermeableSuitChoiceSpec(item, rule) : null;
+    const itemTw = typeof resolveItemMathTweaks === "function" ? resolveItemMathTweaks(item, session, rule) : null;
+    const tweakSummary = itemTw?.hasAny && typeof formatItemTweakSummary === "function" ? formatItemTweakSummary(itemTw) : "";
     const summary = [
       itemSummary(rule),
+      tweakSummary && (tweakSummary + " *"),
       item.quantity > 1 && "×" + item.quantity,
       usesInfo && (usesInfo.current + "/" + usesInfo.max + " " + usesInfo.label),
+      impSpec && (impSpec.selected.length ? ("Suits: " + impSpec.selected.join(", ")) : ("Choose " + impSpec.count + " environmental suit" + (impSpec.count === 1 ? "" : "s"))),
       item.attuned && "Attuned",
       item.stored ? "Stored" : (item.equipped && "Equipped")
     ].filter(Boolean).join(" · ");
     const controls = collectionRow(inventory, item.name, summary, () => showItem(item.name, item));
+    if (itemTw?.hasAny && typeof controls.closest === "function") {
+      const rowEl = controls.closest(".inventoryItem");
+      if (rowEl) {
+        rowEl.classList.add("is-adjusted");
+        const titleB = typeof rowEl.querySelector === "function" ? rowEl.querySelector(".rowTrigger b") : null;
+        if (titleB) {
+          const mark = appendText(titleB, "span", " *");
+          mark.className = "adjustedMark";
+          mark.setAttribute("aria-hidden", "true");
+        }
+      }
+    }
+    if (!profile?.isStatblock && typeof openElementOverrideDialog === "function") {
+      const ovLabel = itemTw?.hasAny ? "Override *" : "Override";
+      const ovBtn = ownedControl(controls, ovLabel, item.name, event => {
+        openElementOverrideDialog(itemTw?.storeKind || (rule?.category === "Weapon" ? "weapon" : "equipment"), item.id || item.name, item.name, event.currentTarget);
+      }, undefined, "swItemOverrideBtn" + (itemTw?.hasAny ? " is-adjusted" : ""));
+      ovBtn.dataset.itemOverrideId = item.id || item.name;
+      ovBtn.setAttribute("aria-label", (itemTw?.hasAny ? "Edit math tweaks for " : "Tweak math for ") + item.name);
+    }
+    if (impSpec && typeof openImpermeableSuitPicker === "function") {
+      ownedControl(controls, "Suits (" + impSpec.selected.length + "/" + impSpec.count + ")", item.name, event => openImpermeableSuitPicker(item.id, event.currentTarget));
+    }
     if (spec) {
       ownedControl(controls, spec.verb, item.name, event => openConsumableDialog(item.id, event.currentTarget));
     }
-    if (item.equipped || rule?.category === "Weapon" || rule?.category === "Armor" || rule?.armor === "Shield") {
+    if (item.equipped || isEquippableItem(rule)) {
       const label = item.equipped ? "Unequip" : "Equip";
       ownedControl(controls, label, item.name, () => update(label === "Equip" ? "Equipped " + item.name : "Unequipped " + item.name, next => {
         const group = equipmentGroup(rule);
@@ -694,7 +904,11 @@ function renderCollections(profile, session) {
             if (equipmentGroup(itemRule(entry.name, entry)) === group) entry.equipped = false;
           }
         }
-        next.equipped.find(entry => entry.id === item.id).equipped = !item.equipped;
+        const targetEntry = next.equipped.find(entry => entry.id === item.id);
+        if (targetEntry) {
+          targetEntry.equipped = !item.equipped;
+          if (targetEntry.equipped) targetEntry.stored = false;
+        }
         if (!item.equipped && rule?.armor === "Heavy") endRage(next);
       }));
     }
@@ -727,7 +941,7 @@ function renderCollections(profile, session) {
   }
 
   const spRec = typeof speciesRecord === "function" ? speciesRecord(profile?.species) : null;
-  if (spRec?.choiceSpec) {
+  if (spRec?.choiceSpec && (Number(profile?.level) || 1) >= (Number(spRec.choiceSpec.minLevel) || 1)) {
     const spSub = session.speciesChoice ? `${spRec.choiceSpec.label}: ${session.speciesChoice}` : `Select ${spRec.choiceSpec.label}`;
     const spControls = collectionRow(feats, `${spRec.name} Trait Choice`, spSub, () => showInfo(spRec.name, [spRec.choiceSpec.label], spSub));
     ownedControl(spControls, session.speciesChoice ? "Edit choice" : "Choose", spRec.name, event => {
@@ -861,7 +1075,12 @@ function _renderCatalogInner(config) {
   const availOnly = key === "feat" && getElementById("featAvailableOnly")?.getAttribute("aria-pressed") === "true";
   const asiOnly = key === "feat" && getElementById("featAsiOnly")?.getAttribute("aria-pressed") === "true";
 
-  // Precompute feat prerequisites ONCE per item in O(N) instead of O(N log N) inside sort()
+  const fb = key === "feat" && typeof featBudgetStats === "function" ? featBudgetStats(profile, session) : null;
+  const remainingFeatBudget = (fb && fb.hasBudget && fb.expected > 0)
+    ? Math.max(0, fb.expected - fb.counted)
+    : Infinity;
+
+  // Precompute feat prerequisites & prerequisite chains ONCE per item in O(N) instead of O(N log N) inside sort()
   const prereqMap = key === "feat" && typeof checkFeatPrerequisite === "function" ? new Map() : null;
   const getFeatPrereq = row => {
     if (!prereqMap) return {met: true, reason: ""};
@@ -872,20 +1091,28 @@ function _renderCatalogInner(config) {
     }
     return res;
   };
+  const chainMap = key === "feat" && typeof resolvePrerequisiteChain === "function" ? new Map() : null;
+  const getFeatChain = row => {
+    if (!chainMap || has(row.name) || getFeatPrereq(row).met) return null;
+    if (!chainMap.has(row.name)) {
+      chainMap.set(row.name, resolvePrerequisiteChain("feat", row.name, profile, session, { remainingBudget: remainingFeatBudget }));
+    }
+    return chainMap.get(row.name);
+  };
 
   const baseResults = config.source.filter(row => {
     if (category && categoryOf(key, row) !== category) return false;
     if (asiOnly && !(row.attributes && row.attributes.length)) return false;
     if (search && !_catalogSearchText(key, row).includes(search)) return false;
-    if (availOnly && !has(row.name) && !getFeatPrereq(row).met) return false;
+    if (availOnly && !has(row.name) && !getFeatPrereq(row).met && !getFeatChain(row)?.canAutoUnlock) return false;
     return true;
   });
   const cmp = comparators[sort] || names;
   const results = key === "feat"
     ? baseResults.sort((a, b) => {
         if (sort === "name") {
-          const aOk = has(a.name) || getFeatPrereq(a).met;
-          const bOk = has(b.name) || getFeatPrereq(b).met;
+          const aOk = has(a.name) || getFeatPrereq(a).met || Boolean(getFeatChain(a)?.canAutoUnlock);
+          const bOk = has(b.name) || getFeatPrereq(b).met || Boolean(getFeatChain(b)?.canAutoUnlock);
           if (aOk !== bOk) return Number(bOk) - Number(aOk);
         }
         return cmp(a, b);
@@ -900,28 +1127,35 @@ function _renderCatalogInner(config) {
   for (const row of results.slice(start, start + managerPageSize)) {
     const present = has(row.name);
     const prereq = getFeatPrereq(row);
-    if (key === "feat" && !present && !prereq.met && sort === "name" && !showedLockedHeader) {
+    const chain = key === "feat" ? getFeatChain(row) : null;
+    const canAutoUnlock = Boolean(chain && chain.canAutoUnlock);
+    if (key === "feat" && !present && !prereq.met && !canAutoUnlock && sort === "name" && !showedLockedHeader) {
       showedLockedHeader = true;
       appendText(root, "h3", "Prerequisites Not Met");
     }
+    const statusReason = (!present && !prereq.met) ? (chain?.reason || prereq.reason) : "";
     const summaryText = key === "item"
       ? itemSummary(row)
-      : [!present && !prereq.met ? prereq.reason : "", categoryOf("feat", row)].filter(Boolean).join(" · ");
+      : [statusReason, categoryOf("feat", row)].filter(Boolean).join(" · ");
     const controls = collectionRow(root, row.name, summaryText,
       () => key === "item" ? showItem(row.name) : showFeat(row.name));
     const repeatable = key === "feat" && isRepeatableFeat(row);
     const ownedCount = key === "feat" ? (session.feats || []).filter(f => normalizeName(f.name) === normalizeName(row.name)).length : 0;
     const atMaxRepeats = Boolean(row.maxCount && ownedCount >= row.maxCount);
     const ownedBlocked = key === "feat" && ((present && !repeatable) || atMaxRepeats);
-    const prereqBlocked = key === "feat" && !present && !prereq.met;
+    const prereqBlocked = key === "feat" && !present && !prereq.met && !canAutoUnlock;
     const disabled = ownedBlocked || prereqBlocked;
-    const label = ownedBlocked ? "Owned" : prereqBlocked ? "Locked" : (present && key === "item" ? "Add another" : "Add");
+    const label = ownedBlocked ? "Owned" : canAutoUnlock ? "Add + Prereq" : prereqBlocked ? "Locked" : (present && key === "item" ? "Add another" : "Add");
     const button = ownedControl(controls, label, row.name, event => {
       if (key === "item") {
         update("Added " + row.name, next => {
           const current = next.equipped.find(entry => entry.name === row.name);
           if (current) current.quantity++;
           else next.equipped.push({id: newID(), name: row.name, quantity: 1, equipped: false, damageBonus: 0, attackBonus: 0});
+        });
+      } else if (canAutoUnlock) {
+        openFeatChoiceDialog(row, event.currentTarget, picked => {
+          addFeatChain(row, chain, picked, "Added in viewer", null, event.currentTarget);
         });
       } else {
         openFeatChoiceDialog(row, event.currentTarget, picked => {
@@ -930,7 +1164,7 @@ function _renderCatalogInner(config) {
       }
     });
     button.disabled = disabled;
-    if (prereqBlocked) button.title = prereq.reason;
+    if (prereqBlocked) button.title = statusReason;
   }
   getElementById(key + "PageStatus").textContent = results.length ?
     "Showing " + (start + 1) + "–" + Math.min(start + managerPageSize, results.length) + " of " + results.length + " (page " + (config.page + 1) + "/" + pages + ")" : "0 matches";

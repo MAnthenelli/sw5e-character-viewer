@@ -1,0 +1,1437 @@
+/* ============================================================================
+   Phase 5.2 / Pass 5R.0: Lazy-Loaded Standalone Statblock Sheet Mode Renderer
+   Renders imported or catalog SW5e statblocks through the null-safe
+   (profile, session) engine with structured effects[] evaluation and zero
+   startup overhead for PC sheets.
+   Loaded strictly on demand via loadLazyScript() and precached in sw.js shell.
+   ============================================================================ */
+
+function _sbKey(prefix, name, idx) {
+  const slug = String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  return `${prefix}:${slug || idx}:${idx}`;
+}
+
+function _sbState(session) {
+  if (!session.statblockState || typeof session.statblockState !== "object") {
+    session.statblockState = { rechargeSpent: {}, legendaryUsed: 0, limitedSpent: {}, componentHp: {} };
+  }
+  const st = session.statblockState;
+  if (!st.rechargeSpent || typeof st.rechargeSpent !== "object") st.rechargeSpent = {};
+  if (!Number.isFinite(st.legendaryUsed)) st.legendaryUsed = 0;
+  if (!st.limitedSpent || typeof st.limitedSpent !== "object") st.limitedSpent = {};
+  if (!st.componentHp || typeof st.componentHp !== "object") st.componentHp = {};
+  return st;
+}
+
+function _sbSigned(n) {
+  const v = Number(n) || 0;
+  return v >= 0 ? "+" + v : "−" + Math.abs(v);
+}
+
+function _sbInterp(str, profile, session) {
+  const s = String(str || "").trim();
+  if (!s) return "";
+  return typeof interpolateRuleTokens === "function" ? interpolateRuleTokens(s, profile, session) : s;
+}
+
+function _sbComputeAttackStats(item, profile, session) {
+  const a = item?.attack;
+  if (!a || typeof a !== "object") return null;
+  const kindLow = String(a.kind || "").toLowerCase();
+  const isPower = kindLow.includes("force") || kindLow.includes("tech") || kindLow.includes("power");
+  const isMelee = kindLow.includes("melee") || (Boolean(a.reach) && !kindLow.includes("ranged"));
+  const isRanged = kindLow.includes("ranged") || (Boolean(a.range) && !a.reach);
+  const isWeapon = !isPower;
+
+  let attackBonus = 0;
+  let damageBonus = 0;
+  const extraDice = [];
+  let critMin = 20;
+  const modifiers = [];
+  const attackBreakdown = [];
+  const damageBreakdown = [];
+
+  if (profile && typeof resolveCombatEffects === "function") {
+    const ce = resolveCombatEffects(profile, session);
+    for (const m of (ce.attackDamageMods || [])) {
+      const sc = String(m.scope || "all").toLowerCase();
+      const matches = sc === "all"
+        || (sc === "melee" && isMelee)
+        || (sc === "ranged" && isRanged)
+        || (sc === "weapon" && isWeapon)
+        || (sc === "power" && isPower);
+      if (!matches) continue;
+      if (Number.isFinite(m.attackBonus) && m.attackBonus !== 0) {
+        attackBonus += m.attackBonus;
+        attackBreakdown.push({ label: m.sourceName || "Effect", value: m.attackBonus, ...(m.source ? { source: m.source } : {}) });
+        modifiers.push(`${_sbSigned(m.attackBonus)} to hit (${m.sourceName || "Effect"})`);
+      }
+      if (Number.isFinite(m.damageBonus) && m.damageBonus !== 0) {
+        damageBonus += m.damageBonus;
+        damageBreakdown.push({ label: m.sourceName || "Effect", value: m.damageBonus, ...(m.source ? { source: m.source } : {}) });
+        modifiers.push(`${_sbSigned(m.damageBonus)} damage (${m.sourceName || "Effect"})`);
+      }
+      if (m.extraDice) {
+        extraDice.push({ dice: String(m.extraDice), damageType: m.damageType || "", source: m.sourceName || "Effect", ...(m.source ? { sourceObj: m.source } : {}) });
+        modifiers.push(`+${m.extraDice}${m.damageType ? " " + m.damageType : ""} (${m.sourceName || "Effect"})`);
+      }
+    }
+    for (const cm of (ce.critMods || [])) {
+      if (Number.isFinite(cm.critMin) && cm.critMin >= 16 && cm.critMin < critMin) {
+        critMin = Math.max(16, cm.critMin);
+        modifiers.push(`Crit ${critMin}–20 (${cm.sourceName || "Effect"})`);
+      }
+    }
+  }
+
+  const baseToHit = Number.isFinite(a.toHit) ? a.toHit : null;
+  const toHit = baseToHit !== null ? baseToHit + attackBonus : null;
+  return {
+    baseToHit,
+    toHit,
+    attackBonus,
+    damageBonus,
+    extraDice,
+    critMin,
+    modifiers,
+    attackBreakdown,
+    damageBreakdown
+  };
+}
+
+function _sbEntryEffectsMeta(item, profile, session) {
+  const effs = Array.isArray(item?.effects) ? item.effects : [];
+  const activeEffs = [];
+  for (const ef of effs) {
+    if (!ef || !ef.type) continue;
+    if (typeof evaluateEffectWhen === "function" && !evaluateEffectWhen(ef.when, profile, session, { statblock: profile?.statblock, statblockEntry: item })) {
+      continue;
+    }
+    activeEffs.push(ef);
+  }
+  const actionGrant = activeEffs.find(e => e.type === "actionGrant") || null;
+  const resourcePool = activeEffs.find(e => e.type === "resourcePool" && e.id) || null;
+  const conditionRules = activeEffs.filter(e => e.type === "conditionRule" && e.condition);
+  const zeroHpStoppers = activeEffs.filter(e => e.type === "zeroHpStopper");
+  const toggleEffect = actionGrant?.toggleEffect?.name ? actionGrant.toggleEffect : null;
+  const activeEffect = actionGrant?.activeEffect?.name ? actionGrant.activeEffect : null;
+  const resourceId = actionGrant?.resourceId || resourcePool?.id || "";
+  const targetScope = actionGrant?.targetScope || conditionRules.find(c => c.targetScope)?.targetScope || "";
+  const auraRadius = _sbInterp(actionGrant?.auraRadius || conditionRules.find(c => c.auraRadius)?.auraRadius || "", profile, session);
+  const durationSpec = actionGrant?.durationSpec || item?.durationSpec || conditionRules.find(c => c.durationSpec)?.durationSpec || null;
+
+  const turnTriggers = [];
+  const seenTrig = new Set();
+  const addTrigs = list => {
+    for (const t of (Array.isArray(list) ? list : [])) {
+      if (!t || !t.timing || !t.note) continue;
+      const k = `${t.timing}|${t.actor || ""}|${t.note}`;
+      if (seenTrig.has(k)) continue;
+      seenTrig.add(k);
+      turnTriggers.push(t);
+    }
+  };
+  addTrigs(actionGrant?.turnTriggers);
+  addTrigs(item?.turnTriggers);
+  for (const cr of conditionRules) addTrigs(cr.turnTriggers);
+
+  const cadence = actionGrant?.cadence || item?.cadence || "";
+  const reactionKind = actionGrant?.reactionKind || item?.reactionKind || "";
+  const rechargeMin = Number(actionGrant?.rechargeMin || item?.rechargeMin) || 0;
+
+  return {
+    activeEffs,
+    actionGrant,
+    resourcePool,
+    conditionRules,
+    zeroHpStoppers,
+    toggleEffect,
+    activeEffect,
+    resourceId,
+    targetScope,
+    auraRadius,
+    durationSpec,
+    turnTriggers,
+    cadence,
+    reactionKind,
+    rechargeMin
+  };
+}
+
+function _sbFormatConditionRuleTag(cr, profile, session) {
+  if (!cr || !cr.condition) return "";
+  const condStr = Array.isArray(cr.condition) ? cr.condition.join(", ") : String(cr.condition);
+  if (cr.mode === "immunity") return `Immune: ${condStr}`;
+  if (cr.mode === "advantage") return `Advantage vs ${condStr}`;
+  if (cr.mode === "disadvantage") return `Disadvantage vs ${condStr}`;
+  if (cr.mode === "inflict") {
+    const saveBit = cr.save?.ability
+      ? (cr.save.dc ? `DC ${cr.save.dc} ${cr.save.ability}` : (cr.save.dcFormula ? `DC ${_sbInterp(cr.save.dcFormula, profile, session)} ${cr.save.ability}` : cr.save.ability))
+      : "";
+    return saveBit ? `${saveBit} · ${condStr}` : `Inflicts ${condStr}`;
+  }
+  return cr.note ? _sbInterp(cr.note, profile, session) : condStr;
+}
+
+function _sbFormatAttackSummary(item, profile = null, session = null) {
+  const parts = [];
+  const meta = _sbEntryEffectsMeta(item, profile, session);
+  const atkStats = item?.attack ? _sbComputeAttackStats(item, profile, session) : null;
+  if (item.attack) {
+    const a = item.attack;
+    const toHitVal = atkStats && Number.isFinite(atkStats.toHit) ? atkStats.toHit : a.toHit;
+    const hitStr = Number.isFinite(toHitVal) ? (_sbSigned(toHitVal) + " to hit") : "";
+    const rngStr = a.reach ? ("reach " + a.reach) : (a.range ? ("range " + a.range) : "");
+    const hits = Array.isArray(a.hits) ? a.hits : [];
+    const dmgParts = hits.map((h, i) => {
+      if (i === 0 && atkStats && atkStats.damageBonus !== 0) {
+        const adjAvg = Number.isFinite(Number(h.average)) ? Math.max(0, Number(h.average) + atkStats.damageBonus) : h.average;
+        const adjFormula = `${h.formula} ${_sbSigned(atkStats.damageBonus)}`;
+        return `${adjAvg} (${adjFormula})${h.damageType ? " " + h.damageType : ""}`;
+      }
+      return `${h.average} (${h.formula})${h.damageType ? " " + h.damageType : ""}`;
+    });
+    if (atkStats && atkStats.extraDice.length) {
+      for (const xd of atkStats.extraDice) {
+        dmgParts.push(`${xd.dice}${xd.damageType ? " " + xd.damageType : ""}`);
+      }
+    }
+    const dmgStr = dmgParts.join(" + ");
+    if (hitStr) parts.push(hitStr);
+    if (rngStr) parts.push(rngStr);
+    if (dmgStr) parts.push(dmgStr);
+    if (atkStats && atkStats.critMin < 20) parts.push(`Crit ${atkStats.critMin}–20`);
+  }
+  if (!parts.length && meta.actionGrant?.summary) {
+    parts.push(_sbInterp(meta.actionGrant.summary, profile, session));
+  }
+  if (!parts.length && typeof formatStatblockTraitSummary === "function") {
+    const tSum = formatStatblockTraitSummary(item, profile, session);
+    if (tSum) parts.push(tSum);
+  }
+  if (!parts.length && item.text) {
+    const clean = String(item.text).replace(/\*+/g, "").trim();
+    parts.push(clean.length > 160 ? clean.slice(0, 157) + "…" : clean);
+  }
+  if (meta.auraRadius && !parts.some(p => p.toLowerCase().includes(meta.auraRadius.toLowerCase()))) {
+    parts.push(meta.auraRadius);
+  }
+  if (meta.durationSpec && typeof formatDurationSpec === "function") {
+    const durText = formatDurationSpec(meta.durationSpec);
+    const dup = typeof isDurationDuplicated === "function" ? isDurationDuplicated(durText, parts) : false;
+    if (durText && !dup) parts.push(durText);
+  }
+  if (meta.conditionRules.length) {
+    const cr0 = meta.conditionRules[0];
+    const crTag = _sbFormatConditionRuleTag(cr0, profile, session);
+    const condNames = Array.isArray(cr0.condition) ? cr0.condition : [cr0.condition];
+    const joinedLow = parts.join(" ").toLowerCase();
+    const alreadyCovered = condNames.every(cn => cn && joinedLow.includes(String(cn).toLowerCase()));
+    if (crTag && !alreadyCovered && !joinedLow.includes(crTag.toLowerCase())) {
+      parts.push(crTag);
+    }
+  }
+  let summary = parts.join(" · ");
+  if (meta.rechargeMin) {
+    const rTag = `Recharge ${meta.rechargeMin}–6`;
+    if (!/recharge\s+\d/i.test(item.name || "") && !/recharge\s+\d/i.test(summary)) {
+      summary = summary ? `${rTag} · ${summary}` : rTag;
+    }
+  } else if (meta.cadence && meta.cadence !== "unlimited") {
+    if (meta.cadence === "perDay") {
+      if (item.usesPerDay && !/\d+\s*\/\s*day/i.test(item.name || "") && !/\d+\s*\/\s*day/i.test(summary)) {
+        summary = summary ? `${item.usesPerDay}/day · ${summary}` : `${item.usesPerDay}/day`;
+      }
+    } else if (typeof appendCadenceIfMissing === "function") {
+      const cLabel = typeof formatCadenceLabel === "function" ? formatCadenceLabel(meta.cadence, meta.rechargeMin) : "";
+      if (cLabel) summary = appendCadenceIfMissing(summary, cLabel);
+    }
+  }
+  return summary;
+}
+
+function _sbOpenEntryModal(title, item, categoryLabel, trigger, profile = null, session = null) {
+  const facts = [];
+  const meta = _sbEntryEffectsMeta(item, profile, session);
+  const atkStats = item?.attack ? _sbComputeAttackStats(item, profile, session) : null;
+  if (categoryLabel) facts.push(["Type", categoryLabel]);
+  if (meta.reactionKind) {
+    const rLabel = typeof formatReactionKindTiming === "function"
+      ? formatReactionKindTiming(meta.reactionKind)
+      : meta.reactionKind;
+    facts.push(["Timing", rLabel]);
+  }
+  if (meta.rechargeMin) {
+    facts.push(["Recharge", `Roll d6 at start of turn; recharges on ${meta.rechargeMin}–6`]);
+  } else if (meta.cadence && meta.cadence !== "unlimited") {
+    const cLabel = typeof formatCadenceLabel === "function"
+      ? formatCadenceLabel(meta.cadence, meta.rechargeMin)
+      : meta.cadence;
+    if (cLabel) facts.push(["Cadence", cLabel]);
+  }
+  if (item.cost && item.cost > 1) facts.push(["Cost", `${item.cost} Legendary Actions`]);
+  if (meta.durationSpec && typeof formatDurationSpec === "function") {
+    const durLabel = formatDurationSpec(meta.durationSpec);
+    if (durLabel) facts.push(["Duration", durLabel]);
+  }
+  if (meta.auraRadius || meta.targetScope) {
+    const scopeText = meta.targetScope === "selfOrAllies" ? "Self or Allies" : meta.targetScope;
+    facts.push(["Area / Target", [scopeText, meta.auraRadius].filter(Boolean).join(" · ")]);
+  }
+  if (item.attack) {
+    const a = item.attack;
+    const toHitVal = atkStats && Number.isFinite(atkStats.toHit) ? atkStats.toHit : a.toHit;
+    if (Number.isFinite(toHitVal)) {
+      const modSuffix = atkStats && atkStats.attackBonus !== 0 ? ` (base ${_sbSigned(atkStats.baseToHit)})` : "";
+      facts.push(["Attack", _sbSigned(toHitVal) + " to hit" + modSuffix]);
+    }
+    if (a.reach) facts.push(["Reach", a.reach]);
+    if (a.range) facts.push(["Range", a.range]);
+    if (a.target) facts.push(["Target", a.target]);
+    if (Array.isArray(a.hits) && a.hits.length) {
+      const hitList = a.hits.map((h, i) => {
+        if (i === 0 && atkStats && atkStats.damageBonus !== 0) {
+          const adjAvg = Number.isFinite(Number(h.average)) ? Math.max(0, Number(h.average) + atkStats.damageBonus) : h.average;
+          return `${adjAvg} (${h.formula} ${_sbSigned(atkStats.damageBonus)})${h.damageType ? " " + h.damageType + " damage" : ""}`;
+        }
+        return `${h.average} (${h.formula})${h.damageType ? " " + h.damageType + " damage" : ""}`;
+      });
+      if (atkStats && atkStats.extraDice.length) {
+        for (const xd of atkStats.extraDice) {
+          hitList.push(`${xd.dice}${xd.damageType ? " " + xd.damageType + " damage" : ""}`);
+        }
+      }
+      facts.push(["Hit", hitList.join(" plus ")]);
+    }
+    if (atkStats && atkStats.critMin < 20) facts.push(["Critical Range", `${atkStats.critMin}–20`]);
+    if (atkStats && atkStats.modifiers.length) {
+      if (typeof createRuleLink === "function") {
+        const modWrap = document.createElement("span");
+        const modEntries = [
+          ...(atkStats.attackBreakdown || []).map(b => ({ prefix: `${_sbSigned(b.value)} to hit (`, label: b.label, source: b.source, suffix: ")" })),
+          ...(atkStats.damageBreakdown || []).map(b => ({ prefix: `${_sbSigned(b.value)} damage (`, label: b.label, source: b.source, suffix: ")" })),
+          ...(atkStats.extraDice || []).map(x => ({ prefix: `+${x.dice}${x.damageType ? " " + x.damageType : ""} (`, label: x.source, source: x.sourceObj, suffix: ")" }))
+        ];
+        if (modEntries.length) {
+          modEntries.forEach((me, idx) => {
+            if (idx > 0) modWrap.append(document.createTextNode("; "));
+            modWrap.append(
+              document.createTextNode(me.prefix),
+              me.source ? createRuleLink(me.label, me.source, { profile, session, push: true }) : document.createTextNode(me.label),
+              document.createTextNode(me.suffix)
+            );
+          });
+          facts.push(["Active Modifiers", modWrap]);
+        } else {
+          facts.push(["Active Modifiers", atkStats.modifiers.join("; ")]);
+        }
+      } else {
+        facts.push(["Active Modifiers", atkStats.modifiers.join("; ")]);
+      }
+    }
+  }
+  if (meta.conditionRules.length) {
+    const crNode = typeof renderConditionRuleLinks === "function"
+      ? renderConditionRuleLinks(meta.conditionRules, { profile, session, push: true })
+      : null;
+    if (crNode) {
+      facts.push(["Condition Rule", crNode]);
+    } else {
+      const crText = meta.conditionRules.map(cr => _sbFormatConditionRuleTag(cr, profile, session)).filter(Boolean).join("; ");
+      if (crText) facts.push(["Condition Rule", crText]);
+    }
+  }
+  if (meta.turnTriggers.length && typeof formatTurnTriggerCue === "function") {
+    const cues = meta.turnTriggers.map(t => {
+      const c = formatTurnTriggerCue(t, profile, session);
+      return c ? `${c.label}: ${c.note}` : "";
+    }).filter(Boolean);
+    if (cues.length) facts.push(["Turn Triggers", cues.join(" · ")]);
+  }
+  if (meta.zeroHpStoppers.length) {
+    const zText = meta.zeroHpStoppers.map(z => `${z.name || title} (${z.mode === "prompt" ? "Prompt" : "Auto"} at 0 HP)`).join("; ");
+    facts.push(["0 HP Stopper", zText]);
+  }
+  const sbObj = profile?.statblock || null;
+  if (sbObj?.name && typeof createRuleLink === "function") {
+    facts.push(["Granted by", createRuleLink(sbObj.name, { kind: "statblock", name: sbObj.name, statblockId: sbObj.id || "", section: "statblock" }, { profile, session, push: true })]);
+  }
+  const cleanText = String(item.text || "").replace(/\*+/g, "").trim();
+  if (typeof showInfo === "function") {
+    showInfo(title, facts, cleanText, { readOnly: true, navKey: "statblock:" + normalizeName(title) });
+  }
+}
+
+function showStatblockInfo(profile, session, trigger = null) {
+  const sb = profile?.statblock;
+  if (!sb || typeof showInfo !== "function") return;
+  const typeLine = [
+    sb.size,
+    sb.creatureType + (sb.subtype ? ` (${sb.subtype})` : ""),
+    sb.alignment
+  ].filter(Boolean).join(" · ");
+  const condImmNode = (Array.isArray(sb.conditionImmunities) && sb.conditionImmunities.length && typeof renderSourceLinks === "function")
+    ? renderSourceLinks(sb.conditionImmunities.map(ci => {
+        const cap = String(ci || "").trim();
+        const titled = cap ? cap.charAt(0).toUpperCase() + cap.slice(1) : "";
+        return { label: cap, source: { kind: "condition", name: titled || cap } };
+      }), { profile, session, push: true })
+    : "";
+  const facts = [
+    ["Challenge", `CR ${sb.cr} (${(sb.xp || 0).toLocaleString()} XP)`],
+    ["Proficiency Bonus", `+${sb.proficiencyBonus || profile.proficiency || 2}`],
+    ["Creature", typeLine],
+    ["Armor Class", sb.ac?.value + (sb.ac?.source ? ` (${sb.ac.source})` : "")],
+    ["Hit Points", sb.hp?.average + (sb.hp?.formula ? ` (${sb.hp.formula})` : "")],
+    ["Speed", sb.speed?.raw || "30 ft."],
+    ["Senses", sb.senses?.raw || "—"],
+    ["Languages", (sb.languages && sb.languages.length) ? sb.languages.join(", ") : "—"],
+    ["Condition Immunities", condImmNode],
+    ["Encounter Form", [sb.encounterForm, sb.functionalFamily, sb.subFamily].filter(Boolean).join(" › ")],
+    ["Source", sb.source || "Homebrew"]
+  ].filter(([, v]) => Boolean(v));
+  const sbArt = typeof resolveStatblockArtwork === "function" ? resolveStatblockArtwork(sb) : null;
+  showInfo(sb.name, facts, sb.notes || "", {
+    readOnly: true,
+    navKey: "statblock:" + normalizeName(sb.name),
+    artwork: sbArt,
+    afterRender: typeof renderStatblockTraitsList === "function"
+      ? body => renderStatblockTraitsList(body, sb, profile, session)
+      : null
+  });
+}
+
+function _sbLimitedMax(item) {
+  if (Number.isInteger(item.usesPerDay) && item.usesPerDay > 0) return item.usesPerDay;
+  if (Number.isInteger(item.uses) && item.uses > 0) return item.uses;
+  if (item.cadence === "oncePerShortRest" || item.cadence === "oncePerLongRest") return 1;
+  return 0;
+}
+
+
+function _sbPushActiveEffect(next, spec, meta, item, sb, profile, session, chosenScope = "") {
+  if (!spec || !spec.name || typeof conditionEntry !== "function") return;
+  const effName = spec.name;
+  const effNames = [effName, ...(spec.aliases || [])].map(normalizeName);
+  next.effects = Array.isArray(next.effects) ? next.effects : [];
+  next.effects = next.effects.filter(e => !effNames.includes(normalizeName(e.name)));
+  if (spec.exclusiveGroup) {
+    next.effects = next.effects.filter(e => e.exclusiveGroup !== spec.exclusiveGroup);
+  }
+  if (spec.concentration) {
+    if (typeof endConcentration === "function") endConcentration(next);
+    else next.concentration = "";
+    next.concentration = effName;
+  }
+  const tHp = Number(spec.tempHP);
+  if (Number.isFinite(tHp) && tHp > 0 && (Number(next.temp) || 0) < tHp) {
+    next.temp = tHp;
+    next.tempSource = effName;
+  }
+  const resolvedScope = chosenScope || (meta.targetScope === "selfOrAllies" ? "self" : (meta.targetScope || ""));
+  const noteRaw = resolvedScope === "allies" && meta.actionGrant?.allyNote
+    ? meta.actionGrant.allyNote
+    : (resolvedScope === "self" && meta.actionGrant?.selfNote ? meta.actionGrant.selfNote : (spec.note || item.name));
+  const note = _sbInterp(noteRaw, profile, session);
+  const entry = conditionEntry(effName, 1, false, {
+    id: typeof newID === "function" ? newID() : ("sb-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6)),
+    note,
+    persistent: false,
+    fromActionGrant: true,
+    ...(meta.durationSpec ? { durationSpec: meta.durationSpec } : {}),
+    ...(meta.turnTriggers.length ? { turnTriggers: meta.turnTriggers } : {}),
+    ...(resolvedScope ? { targetScope: resolvedScope } : {}),
+    ...(meta.auraRadius ? { auraRadius: meta.auraRadius } : {}),
+    ...(spec.exclusiveGroup ? { exclusiveGroup: spec.exclusiveGroup } : {}),
+    ...(spec.concentration ? { fromConcentration: true } : {}),
+    source: {
+      kind: "statblock",
+      name: item.name || sb.name,
+      statblockId: sb.id || "",
+      statblockName: sb.name || "",
+      section: "feature"
+    }
+  });
+  next.effects.push(entry);
+}
+
+function _sbRemoveActiveEffect(next, spec) {
+  if (!spec || !spec.name) return;
+  const effNames = [spec.name, ...(spec.aliases || [])].map(normalizeName);
+  next.effects = (next.effects || []).filter(e => !effNames.includes(normalizeName(e.name)));
+  if (spec.concentration) {
+    if (typeof endConcentration === "function") endConcentration(next, spec.name);
+    else if (effNames.includes(normalizeName(next.concentration))) next.concentration = "";
+  }
+}
+
+function _sbRenderActionRow(parent, opts) {
+  const { title, summary, item, categoryLabel, controlBuilder, rowClass = "", profile = null, session = null } = opts;
+  const hasAttackMath = Boolean(
+    item?.attack &&
+    (Number.isFinite(Number(item.attack.toHit)) || (Array.isArray(item.attack.hits) && item.attack.hits.length)) &&
+    typeof showStatblockAttackMathPopover === "function"
+  );
+  const openFullRules = triggerEl => _sbOpenEntryModal(title, item, categoryLabel, triggerEl, profile, session);
+  const onSummaryClick = hasAttackMath
+    ? ev => {
+        const meta = _sbEntryEffectsMeta(item, profile, session);
+        const condText = meta.conditionRules.length
+          ? meta.conditionRules.map(cr => _sbFormatConditionRuleTag(cr, profile, session)).filter(Boolean).join("; ")
+          : "";
+        showStatblockAttackMathPopover(ev.currentTarget, title, item, {
+          profile,
+          session,
+          attackStats: _sbComputeAttackStats(item, profile, session),
+          conditionRuleText: condText,
+          onFullRules: () => openFullRules(ev.currentTarget)
+        });
+      }
+    : null;
+
+  const entry = appendText(parent, "div", "");
+  entry.className = "swAction" + (rowClass ? " " + rowClass : "");
+  const { actions: right } = createRuleElementRow(entry, {
+    name: title,
+    summary: summary || "",
+    details: ev => openFullRules(ev.currentTarget),
+    onSummaryClick,
+    summaryTitle: "View attack & damage formula",
+    rowClass: "swActionRow",
+    actionsClass: "rowActions swActionRight",
+    alwaysCreateActions: typeof controlBuilder === "function"
+  });
+  if (typeof controlBuilder === "function" && right) {
+    controlBuilder(right);
+  }
+  return entry;
+}
+
+function _sbBuildEffectControls(right, opts) {
+  const {
+    item, meta, sb, profile, session, key,
+    blocked, zoneBlocked, blockReason,
+    resById, spendFn, limMax, limRem, isRech, rechSpent
+  } = opts;
+
+  const linkedRes = meta.resourceId ? resById.get(meta.resourceId) : null;
+  const hasLinkedRes = Boolean(linkedRes);
+  const linkedRem = hasLinkedRes ? Math.max(0, Number(linkedRes.value) || 0) : null;
+
+  const spendCost = next => {
+    if (hasLinkedRes) {
+      next.spent = next.spent || {};
+      next.spent[meta.resourceId] = Math.min(linkedRes.max, (Number(next.spent[meta.resourceId]) || 0) + 1);
+    }
+    if (typeof spendFn === "function") spendFn(next);
+  };
+
+  // 1. Executable toggleEffect (standard Activate/End or Self/Allies for targetScope: "selfOrAllies")
+  if (meta.toggleEffect) {
+    const te = meta.toggleEffect;
+    const tNames = [te.name, ...(te.aliases || [])].map(normalizeName);
+    const activeEntry = (session.effects || []).find(e => tNames.includes(normalizeName(e.name))) || null;
+    const isActive = Boolean(activeEntry);
+    const noUses = (hasLinkedRes && linkedRem <= 0) || (!hasLinkedRes && limMax > 0 && limRem <= 0) || (isRech && rechSpent);
+
+    if (meta.targetScope === "selfOrAllies") {
+      const curScope = isActive ? (activeEntry.targetScope || "self") : "";
+      for (const [scopeKey, scopeLabel] of [["self", "Self"], ["allies", "Allies"]]) {
+        const btn = appendText(right, "button", scopeLabel);
+        btn.type = "button";
+        const pressed = isActive && curScope === scopeKey;
+        btn.setAttribute("aria-pressed", String(pressed));
+        if (pressed) btn.className = "is-active";
+        const dis = !pressed && (zoneBlocked || (!isActive && noUses));
+        btn.disabled = dis;
+        if (dis) btn.title = zoneBlocked ? blockReason : "No uses remaining";
+        btn.addEventListener("click", () => {
+          if (pressed) {
+            update("Ended " + te.name, next => _sbRemoveActiveEffect(next, te));
+          } else {
+            update(`Activated ${te.name} (${scopeLabel})`, next => {
+              if (!isActive) spendCost(next);
+              _sbPushActiveEffect(next, te, meta, item, sb, profile, session, scopeKey);
+            });
+          }
+        });
+      }
+      return;
+    }
+
+    if (isRech && rechSpent && !isActive) {
+      const rollBtn = appendText(right, "button", `Roll d6 (${meta.rechargeMin}–6)`);
+      rollBtn.type = "button";
+      rollBtn.className = "restPrimary sbRechargeBtn";
+      rollBtn.dataset.rechargeKey = key;
+      rollBtn.addEventListener("click", () => {
+        const roll = Math.floor(Math.random() * 6) + 1;
+        const ok = roll >= meta.rechargeMin;
+        update(
+          ok ? `Recharged ${item.name} (rolled ${roll})` : `${item.name} did not recharge (rolled ${roll}, needs ${meta.rechargeMin}+)`,
+          s => { if (ok) delete _sbState(s).rechargeSpent[key]; }
+        );
+      });
+      return;
+    }
+
+    const btn = appendText(right, "button", isActive ? "End" : "Activate");
+    btn.type = "button";
+    btn.setAttribute("aria-pressed", String(isActive));
+    btn.className = "swActionUseBtn" + (isActive ? " is-active" : "");
+    const dis = !isActive && (zoneBlocked || noUses);
+    btn.disabled = dis;
+    if (dis) btn.title = zoneBlocked ? blockReason : "No uses remaining";
+    btn.addEventListener("click", () => {
+      if (isActive) {
+        update("Ended " + te.name, next => _sbRemoveActiveEffect(next, te));
+      } else {
+        update("Activated " + te.name, next => {
+          spendCost(next);
+          _sbPushActiveEffect(next, te, meta, item, sb, profile, session);
+        });
+      }
+    });
+    return;
+  }
+
+  // 2. Recharge action (with optional one-shot activeEffect push)
+  if (isRech) {
+    if (!rechSpent) {
+      const useBtn = appendText(right, "button", "Use");
+      useBtn.type = "button";
+      useBtn.className = "swActionUseBtn";
+      useBtn.disabled = zoneBlocked;
+      if (zoneBlocked) useBtn.title = blockReason;
+      useBtn.addEventListener("click", () => {
+        update("Used " + item.name, s => {
+          _sbState(s).rechargeSpent[key] = true;
+          if (hasLinkedRes) {
+            s.spent = s.spent || {};
+            s.spent[meta.resourceId] = Math.min(linkedRes.max, (Number(s.spent[meta.resourceId]) || 0) + 1);
+          }
+          if (meta.activeEffect) _sbPushActiveEffect(s, meta.activeEffect, meta, item, sb, profile, session);
+        });
+      });
+    } else {
+      const rollBtn = appendText(right, "button", `Roll d6 (${meta.rechargeMin}–6)`);
+      rollBtn.type = "button";
+      rollBtn.className = "restPrimary sbRechargeBtn";
+      rollBtn.dataset.rechargeKey = key;
+      rollBtn.addEventListener("click", () => {
+        const roll = Math.floor(Math.random() * 6) + 1;
+        const ok = roll >= meta.rechargeMin;
+        update(
+          ok ? `Recharged ${item.name} (rolled ${roll})` : `${item.name} did not recharge (rolled ${roll}, needs ${meta.rechargeMin}+)`,
+          s => { if (ok) delete _sbState(s).rechargeSpent[key]; }
+        );
+      });
+    }
+    return;
+  }
+
+  // 3. Linked resourcePool or limited-use or one-shot activeEffect
+  const noUses = (hasLinkedRes && linkedRem <= 0) || (!hasLinkedRes && limMax > 0 && limRem <= 0);
+  const useBtn = appendText(right, "button", opts.useLabel || "Use");
+  useBtn.type = "button";
+  useBtn.className = "swActionUseBtn";
+  useBtn.disabled = zoneBlocked || noUses;
+  if (zoneBlocked) useBtn.title = blockReason;
+  else if (noUses) useBtn.title = "No uses remaining";
+  useBtn.addEventListener("click", () => {
+    update((opts.toastPrefix || "Used ") + item.name, s => {
+      spendCost(s);
+      if (meta.activeEffect) _sbPushActiveEffect(s, meta.activeEffect, meta, item, sb, profile, session);
+    });
+  });
+}
+
+
+function _sbTimingBucket(power) {
+  const cp = String(power?.castingPeriod || "");
+  if (cp === "Action") return "Action";
+  if (cp === "BonusAction") return "BonusAction";
+  if (cp === "Reaction") return "Reaction";
+  return "Special";
+}
+
+function renderStatblockPowerCastingActions(zones, sb, profile, session, ctx = {}) {
+  const blocks = Array.isArray(sb?.casting) ? sb.casting : [];
+  if (!blocks.length || typeof knownPowerRecords !== "function") return;
+  const { actionCol, bonusCol, reactionCol, freeCol } = zones || {};
+  const casting = typeof castingStats === "function" ? castingStats(profile, session) : null;
+  if (!casting) return;
+  const innateInfo = typeof statblockInnateCastingUses === "function"
+    ? statblockInnateCastingUses(profile, session)
+    : { byName: new Map(), pools: [], atWillSet: new Set() };
+  const blocked = Boolean(ctx.blocked);
+  const canDoReact = ctx.canDoReact !== undefined ? Boolean(ctx.canDoReact) : !blocked;
+
+  const showSbCastingTimingInfo = (title, timingLabel, powersList, timingRule, filterKey, powerType, isBlocked) => {
+    const isTech = powerType === "Tech";
+    const dc = isTech ? casting.techDC : casting.forceDC;
+    const atk = isTech ? casting.techAttack : casting.forceAttack;
+    const poolMax = isTech ? casting.techMax : casting.forceMax;
+    const poolRem = isTech ? casting.techRemaining : casting.forceRemaining;
+    const maxLvl = isTech ? casting.maxTechLevel : casting.maxForceLevel;
+    const poolLabel = poolMax > 0
+      ? (poolRem + "/" + poolMax + " " + powerType + " Points" + (maxLvl > 0 ? " (max L" + maxLvl + ")" : ""))
+      : "Innate casting";
+    const facts = [
+      ["Casting Time", timingLabel],
+      [powerType + "casting", "DC " + dc + " · " + _sbSigned(atk) + " attack · " + poolLabel]
+    ];
+    const sorted = [...powersList].sort((a, b) => (a.level || 0) - (b.level || 0) || a.name.localeCompare(b.name));
+    showInfo(title, facts, timingRule, {
+      readOnly: true,
+      afterRender: body => {
+        if (sorted.length) {
+          const h3 = appendText(body, "h3", "Known " + title + " (" + sorted.length + ")");
+          h3.className = "infoSubHead";
+          const ul = appendText(body, "ul", "");
+          ul.className = "infoLinkList";
+          for (const p of sorted) {
+            const li = appendText(ul, "li", "");
+            const pKey = normalizeName(p.name);
+            const innateEntry = innateInfo.byName.get(pKey);
+            const isInnateAtWill = innateInfo.atWillSet.has(pKey);
+            const lvl = p.level ? "L" + p.level : "At-will";
+            const conc = p.concentration ? " · Concentration" : "";
+            const cost = innateEntry
+              ? (" · " + innateEntry.remaining + "/" + innateEntry.max + " innate")
+              : (isInnateAtWill ? " · Innate" : (p.level && poolMax > 0 ? (" · " + powerPointCost(p.level) + " points") : ""));
+            if (typeof createRuleLink === "function") {
+              li.append(createRuleLink(p.name, { kind: "power", name: p.name }, { profile, session, push: true }));
+            } else {
+              appendText(li, "strong", p.name);
+            }
+            li.append(document.createTextNode(" (" + lvl + cost + conc + ")"));
+          }
+        }
+        if (!isBlocked) {
+          const bar = appendText(body, "div", "");
+          bar.className = "row wrap";
+          bar.style.marginTop = "12px";
+          const castNow = appendText(bar, "button", "Open Cast dialog");
+          castNow.type = "button";
+          castNow.className = "primary";
+          castNow.addEventListener("click", () => {
+            getElementById("infoModal")?.close();
+            if (typeof openCastChooser === "function") {
+              openCastChooser(filterKey, document.activeElement, "", { powerType });
+            }
+          });
+        }
+      }
+    });
+  };
+
+  const timingDefs = [
+    {
+      zone: "Action",
+      col: actionCol,
+      timingLabel: "1 Action",
+      rule: "At-will powers cost 0 points. Leveled powers spend Force or Tech Points equal to **1 + power level** (or innate per-day uses when listed as Innate).",
+      isBlocked: blocked,
+      blockReason: "Cannot cast powers while Incapacitated"
+    },
+    {
+      zone: "BonusAction",
+      col: bonusCol,
+      timingLabel: "1 Bonus Action",
+      rule: "**SW5e Bonus Action Rule (Player's Handbook Ch. 10):** You can only cast one 1st-level or higher power using your action or bonus action on each of your turns. Once you've done so, you can only cast **at-will** powers with your action or bonus action on that turn.",
+      isBlocked: blocked,
+      blockReason: "Cannot cast powers while Incapacitated"
+    },
+    {
+      zone: "Reaction",
+      col: reactionCol,
+      timingLabel: "1 Reaction",
+      rule: "Cast immediately in response to the power's stated trigger (on your turn or another creature's). You regain your reaction at the start of your next turn.",
+      isBlocked: !canDoReact,
+      blockReason: blocked ? "Cannot cast powers while Incapacitated" : "Cannot take reactions right now"
+    },
+    {
+      zone: "Special",
+      col: freeCol,
+      timingLabel: "Special / Longer",
+      rule: "Powers with longer casting times (1 minute, 10 minutes, 1 hour) or special triggers. Casting a power with a casting time longer than 1 action requires your action and concentration each turn until complete.",
+      isBlocked: blocked,
+      blockReason: "Cannot cast powers while Incapacitated"
+    }
+  ];
+
+  for (const powerType of ["Force", "Tech"]) {
+    const typedPowers = knownPowerRecords(profile, powerType, session);
+    if (!typedPowers.length) continue;
+    const isTech = powerType === "Tech";
+    const dc = isTech ? casting.techDC : casting.forceDC;
+    const atk = isTech ? casting.techAttack : casting.forceAttack;
+    const poolMax = isTech ? casting.techMax : casting.forceMax;
+    const poolRem = isTech ? casting.techRemaining : casting.forceRemaining;
+    const poolSummary = poolMax > 0
+      ? (poolRem + "/" + poolMax + (isTech ? " TP" : " FP"))
+      : "Innate";
+    const triggerTitle = "Cast a " + powerType + " Power";
+
+    for (const def of timingDefs) {
+      if (!def.col) continue;
+      const bucket = typedPowers.filter(p => _sbTimingBucket(p) === def.zone);
+      if (!bucket.length) continue;
+
+      const emptyP = def.col.querySelector(":scope > p.muted");
+      if (emptyP && /^No (actions|bonus actions|reactions) listed\.$/.test(emptyP.textContent.trim())) {
+        emptyP.remove();
+      }
+
+      const innateInBucket = bucket
+        .map(p => innateInfo.byName.get(normalizeName(p.name)))
+        .filter(Boolean);
+      const summaryParts = [
+        bucket.length + " known",
+        "DC " + dc + " · " + _sbSigned(atk),
+        poolSummary
+      ];
+      if (innateInBucket.length) {
+        const remSum = innateInBucket.reduce((s, e) => s + e.remaining, 0);
+        const maxSum = innateInBucket.reduce((s, e) => s + e.max, 0);
+        summaryParts.push(remSum + "/" + maxSum + " innate");
+      }
+
+      const entry = actionEntry(def.col, triggerTitle, summaryParts.join(" · "), {
+        use: ev => {
+          if (typeof openCastChooser === "function") {
+            openCastChooser(def.zone, ev.currentTarget, "", { powerType });
+          }
+        },
+        useLabel: "Cast",
+        disabled: def.isBlocked,
+        disabledTitle: def.isBlocked ? def.blockReason : "",
+        details: () => showSbCastingTimingInfo(
+          triggerTitle + " (" + def.timingLabel + ")",
+          def.timingLabel,
+          bucket,
+          def.rule,
+          def.zone,
+          powerType,
+          def.isBlocked
+        )
+      });
+      if (entry) {
+        entry.dataset.sbCastZone = def.zone;
+        entry.dataset.sbCastType = powerType;
+      }
+    }
+  }
+}
+
+function renderStatblockActions(profile, session) {
+  const sb = profile?.statblock;
+  if (!sb) return;
+  const actionCol = getElementById("actions");
+  const bonusCol = getElementById("bonus");
+  const reactionCol = getElementById("reaction");
+  const freeCol = getElementById("freeTriggers");
+  const freeWrap = getElementById("freeTriggersWrap");
+  const restrictionEl = getElementById("actionRestriction");
+  for (const node of [actionCol, bonusCol, reactionCol, freeCol].filter(Boolean)) node.replaceChildren();
+
+  const c = typeof conditionState === "function" ? conditionState(session, profile) : {};
+  const blocked = typeof canAct === "function" ? !canAct(session, profile) : false;
+  const canDoReact = typeof canReact === "function" ? canReact(session, profile) : !blocked;
+  if (restrictionEl && typeof _actionRestrictionText === "function") {
+    restrictionEl.textContent = _actionRestrictionText(profile, session, c, blocked);
+  }
+
+  const st = _sbState(session);
+  const resList = typeof characterResources === "function" ? characterResources(profile, session) : [];
+  const resById = new Map(resList.map(r => [r.id, r]));
+  const renderedEntryNames = new Set();
+
+  const _prefixUsage = (summary, meta, limMax, limRem, isRech, rechSpent) => {
+    const linkedRes = meta.resourceId ? resById.get(meta.resourceId) : null;
+    if (isRech && rechSpent) {
+      const stripped = summary.replace(/^Recharge\s+\d+(?:[–-]6)?\s*·\s*/i, "");
+      return `Spent · Recharges on ${meta.rechargeMin}–6` + (stripped ? " · " + stripped : "");
+    }
+    if (linkedRes) {
+      return `${linkedRes.value}/${linkedRes.max} left` + (summary ? " · " + summary : "");
+    }
+    if (limMax > 0) {
+      return `${limRem}/${limMax} left` + (summary ? " · " + summary : "");
+    }
+    return summary;
+  };
+
+  // ── 1. Action Column (Multiattack first, then Attacks / Recharge / Actions) ──
+  const sortedActions = [
+    ...(sb.actions || []).filter(a => a.isMultiattack),
+    ...(sb.actions || []).filter(a => !a.isMultiattack)
+  ];
+  sortedActions.forEach((act, idx) => {
+    renderedEntryNames.add(normalizeName(act.name));
+    const key = _sbKey("act", act.name, idx);
+    const meta = _sbEntryEffectsMeta(act, profile, session);
+    const limMax = meta.resourceId ? 0 : _sbLimitedMax(act);
+    const limSpent = Number(st.limitedSpent[key]) || 0;
+    const limRem = Math.max(0, limMax - limSpent);
+    const isRech = Boolean(meta.rechargeMin);
+    const rechSpent = Boolean(st.rechargeSpent[key]);
+    const needsControl = Boolean(isRech || limMax > 0 || meta.toggleEffect || meta.activeEffect || meta.resourceId);
+
+    const summary = _prefixUsage(_sbFormatAttackSummary(act, profile, session), meta, limMax, limRem, isRech, rechSpent);
+    _sbRenderActionRow(actionCol, {
+      title: act.name,
+      summary,
+      item: act,
+      categoryLabel: act.isMultiattack ? "Multiattack" : "Action",
+      rowClass: act.isMultiattack ? "sbMultiattackRow" : "",
+      profile,
+      session,
+      controlBuilder: needsControl ? right => _sbBuildEffectControls(right, {
+        item: act, meta, sb, profile, session, key,
+        blocked, zoneBlocked: blocked, blockReason: "Cannot take actions right now",
+        resById, limMax, limRem, isRech, rechSpent,
+        spendFn: (!meta.resourceId && !isRech && limMax > 0) ? s => {
+          const cur = _sbState(s);
+          cur.limitedSpent[key] = Math.min(limMax, (Number(cur.limitedSpent[key]) || 0) + 1);
+        } : (isRech && meta.toggleEffect ? s => { _sbState(s).rechargeSpent[key] = true; } : null)
+      }) : null
+    });
+  });
+
+  if (!sortedActions.length) {
+    appendText(actionCol, "p", "No actions listed.").className = "muted";
+  }
+
+  // ── 2. Bonus Action Column ──
+  const bonusList = sb.bonusActions || [];
+  bonusList.forEach((ba, idx) => {
+    renderedEntryNames.add(normalizeName(ba.name));
+    const key = _sbKey("bonus", ba.name, idx);
+    const meta = _sbEntryEffectsMeta(ba, profile, session);
+    const limMax = meta.resourceId ? 0 : _sbLimitedMax(ba);
+    const limSpent = Number(st.limitedSpent[key]) || 0;
+    const limRem = Math.max(0, limMax - limSpent);
+    const isRech = Boolean(meta.rechargeMin);
+    const rechSpent = Boolean(st.rechargeSpent[key]);
+    const needsControl = Boolean(isRech || limMax > 0 || meta.toggleEffect || meta.activeEffect || meta.resourceId);
+
+    const summary = _prefixUsage(_sbFormatAttackSummary(ba, profile, session), meta, limMax, limRem, isRech, rechSpent);
+    _sbRenderActionRow(bonusCol, {
+      title: ba.name,
+      summary,
+      item: ba,
+      categoryLabel: "Bonus Action",
+      profile,
+      session,
+      controlBuilder: needsControl ? right => _sbBuildEffectControls(right, {
+        item: ba, meta, sb, profile, session, key,
+        blocked, zoneBlocked: blocked, blockReason: "Cannot take bonus actions right now",
+        resById, limMax, limRem, isRech, rechSpent,
+        spendFn: (!meta.resourceId && !isRech && limMax > 0) ? s => {
+          const cur = _sbState(s);
+          cur.limitedSpent[key] = Math.min(limMax, (Number(cur.limitedSpent[key]) || 0) + 1);
+        } : (isRech && meta.toggleEffect ? s => { _sbState(s).rechargeSpent[key] = true; } : null)
+      }) : null
+    });
+  });
+  if (!bonusList.length) {
+    appendText(bonusCol, "p", "No bonus actions listed.").className = "muted";
+  }
+
+  // ── 3. Reaction Column (Standard Reactions + Legendary Actions + Lair Actions) ──
+  const reactList = sb.reactions || [];
+  reactList.forEach((rx, idx) => {
+    renderedEntryNames.add(normalizeName(rx.name));
+    const key = _sbKey("react", rx.name, idx);
+    const meta = _sbEntryEffectsMeta(rx, profile, session);
+    const limMax = meta.resourceId ? 0 : _sbLimitedMax(rx);
+    const limSpent = Number(st.limitedSpent[key]) || 0;
+    const limRem = Math.max(0, limMax - limSpent);
+    const isRech = Boolean(meta.rechargeMin);
+    const rechSpent = Boolean(st.rechargeSpent[key]);
+    const rTag = typeof formatReactionKindTag === "function" ? formatReactionKindTag(meta.reactionKind || "standard") : "(Reaction)";
+    const title = rx.name.includes("(") && /reaction/i.test(rx.name) ? rx.name : `${rx.name} ${rTag}`;
+    const summary = _prefixUsage(_sbFormatAttackSummary(rx, profile, session), meta, limMax, limRem, isRech, rechSpent);
+
+    _sbRenderActionRow(reactionCol, {
+      title,
+      summary,
+      item: rx,
+      categoryLabel: "Reaction",
+      profile,
+      session,
+      controlBuilder: right => _sbBuildEffectControls(right, {
+        item: rx, meta, sb, profile, session, key,
+        blocked, zoneBlocked: !canDoReact, blockReason: "Cannot take reactions right now",
+        resById, limMax, limRem, isRech, rechSpent,
+        toastPrefix: "Used reaction: ",
+        spendFn: (!meta.resourceId && !isRech && limMax > 0) ? s => {
+          const cur = _sbState(s);
+          cur.limitedSpent[key] = Math.min(limMax, (Number(cur.limitedSpent[key]) || 0) + 1);
+        } : (isRech && meta.toggleEffect ? s => { _sbState(s).rechargeSpent[key] = true; } : null)
+      })
+    });
+  });
+
+  // Legendary Actions block
+  if (sb.legendary && Array.isArray(sb.legendary.actions) && sb.legendary.actions.length) {
+    const legMax = Math.max(1, Number(sb.legendary.count) || 3);
+    const legRem = Math.max(0, legMax - (Number(st.legendaryUsed) || 0));
+    const legWrap = appendText(reactionCol, "div", "");
+    legWrap.className = "sbSubSection";
+    const legHead = appendText(legWrap, "div", "");
+    legHead.className = "sbSubHead";
+    const legTitle = appendText(legHead, "div", "");
+    const legBold = appendText(legTitle, "b", "");
+    const legTrigger = appendText(legBold, "button", "Legendary Actions");
+    legTrigger.type = "button";
+    legTrigger.className = "headingTrigger";
+    legTrigger.setAttribute("aria-haspopup", "dialog");
+    legTrigger.setAttribute("aria-label", "Legendary Actions rules");
+    legTrigger.addEventListener("click", ev => {
+      if (typeof showMathPopover !== "function") return;
+      const introText = sb.legendary.intro || `The creature can take ${legMax} legendary actions, choosing from the options below. Only one legendary action option can be used at a time and only at the end of another creature's turn. The creature regains spent legendary actions at the start of its turn.`;
+      showMathPopover(ev.currentTarget, "Legendary Actions", [
+        ["Actions per round", String(legMax)],
+        ["Remaining", `${legRem} / ${legMax}`],
+        ["Timing", "End of another creature's turn"]
+      ], introText);
+    });
+    appendText(legTitle, "small", ` · ${legRem} / ${legMax} left`).className = "muted";
+    const resetBtn = appendText(legHead, "button", "Reset");
+    resetBtn.type = "button";
+    resetBtn.className = "sbResetBtn";
+    resetBtn.disabled = legRem >= legMax;
+    if (legRem >= legMax) resetBtn.title = "Legendary actions already full";
+    resetBtn.addEventListener("click", () => {
+      update("Reset Legendary Actions", s => { _sbState(s).legendaryUsed = 0; });
+    });
+
+    sb.legendary.actions.forEach((la, idx) => {
+      renderedEntryNames.add(normalizeName(la.name));
+      const cost = Math.max(1, Number(la.cost) || 1);
+      const meta = _sbEntryEffectsMeta(la, profile, session);
+      const rTag = typeof formatReactionKindTag === "function" ? formatReactionKindTag(meta.reactionKind || "legendary") : "(Legendary Action)";
+      const title = `${la.name} ${rTag}`;
+      _sbRenderActionRow(legWrap, {
+        title,
+        summary: _sbFormatAttackSummary(la, profile, session),
+        item: la,
+        categoryLabel: "Legendary Action",
+        profile,
+        session,
+        controlBuilder: right => {
+          const legBlocked = !canDoReact || legRem < cost;
+          const legReason = !canDoReact
+            ? "Cannot take legendary actions right now"
+            : `Requires ${cost} legendary action${cost === 1 ? "" : "s"} (${legRem} remaining)`;
+          if (meta.toggleEffect) {
+            _sbBuildEffectControls(right, {
+              item: la, meta, sb, profile, session, key: _sbKey("leg", la.name, idx),
+              blocked, zoneBlocked: legBlocked, blockReason: legReason,
+              resById, limMax: 0, limRem: 0, isRech: false, rechSpent: false,
+              spendFn: s => {
+                const cur = _sbState(s);
+                cur.legendaryUsed = Math.min(legMax, (Number(cur.legendaryUsed) || 0) + cost);
+              }
+            });
+            return;
+          }
+          const useBtn = appendText(right, "button", cost > 1 ? `Use (${cost})` : "Use");
+          useBtn.type = "button";
+          useBtn.className = "swActionUseBtn";
+          useBtn.disabled = legBlocked;
+          if (legBlocked) useBtn.title = legReason;
+          useBtn.addEventListener("click", () => {
+            update(`Used Legendary Action: ${la.name}`, s => {
+              const cur = _sbState(s);
+              cur.legendaryUsed = Math.min(legMax, (Number(cur.legendaryUsed) || 0) + cost);
+              if (meta.activeEffect) _sbPushActiveEffect(s, meta.activeEffect, meta, la, sb, profile, session);
+            });
+          });
+        }
+      });
+    });
+  }
+
+  // Lair Actions block
+  if (sb.lair && Array.isArray(sb.lair.actions) && sb.lair.actions.length) {
+    const lairWrap = appendText(reactionCol, "div", "");
+    lairWrap.className = "sbSubSection";
+    const lairHead = appendText(lairWrap, "div", "");
+    lairHead.className = "sbSubHead";
+    const initCount = sb.lair.initiativeCount || 20;
+    const lairTitle = appendText(lairHead, "div", "");
+    const lairBold = appendText(lairTitle, "b", "");
+    const lairTrigger = appendText(lairBold, "button", "Lair Actions");
+    lairTrigger.type = "button";
+    lairTrigger.className = "headingTrigger";
+    lairTrigger.setAttribute("aria-haspopup", "dialog");
+    lairTrigger.setAttribute("aria-label", "Lair Actions rules");
+    lairTrigger.addEventListener("click", ev => {
+      if (typeof showMathPopover !== "function") return;
+      showMathPopover(ev.currentTarget, "Lair Actions", [
+        ["Initiative count", `${initCount} (losing initiative ties)`],
+        ...(sb.lair.crInLairNote ? [["Challenge in lair", sb.lair.crInLairNote]] : [])
+      ], `On initiative count ${initCount} (losing initiative ties), the creature takes a lair action to cause one of its listed effects. It can't use the same effect two rounds in a row.`);
+    });
+    appendText(lairTitle, "small", ` · Initiative ${initCount}`).className = "muted";
+    if (sb.lair.crInLairNote) {
+      appendText(lairWrap, "p", sb.lair.crInLairNote).className = "muted sbSubNote";
+    }
+    sb.lair.actions.forEach((la, idx) => {
+      const baseName = la.name || `Lair Action ${idx + 1}`;
+      renderedEntryNames.add(normalizeName(baseName));
+      const meta = _sbEntryEffectsMeta(la, profile, session);
+      const rTag = typeof formatReactionKindTag === "function" ? formatReactionKindTag(meta.reactionKind || "lair") : "(Lair Action)";
+      const hasCtrl = Boolean(meta.toggleEffect || meta.activeEffect || meta.resourceId);
+      _sbRenderActionRow(lairWrap, {
+        title: `${baseName} ${rTag}`,
+        summary: _sbFormatAttackSummary(la, profile, session),
+        item: la,
+        categoryLabel: "Lair Action",
+        profile,
+        session,
+        controlBuilder: hasCtrl ? right => _sbBuildEffectControls(right, {
+          item: { ...la, name: baseName }, meta, sb, profile, session, key: _sbKey("lair", baseName, idx),
+          blocked: false, zoneBlocked: false, blockReason: "",
+          resById, limMax: 0, limRem: 0, isRech: false, rechSpent: false,
+          toastPrefix: "Used Lair Action: "
+        }) : null
+      });
+    });
+    if (Array.isArray(sb.lair.regionalEffects) && sb.lair.regionalEffects.length) {
+      const regText = sb.lair.regionalEffects.map((eff, i) => `${i + 1}. ${eff}`).join("\n\n");
+      const firstEff = String(sb.lair.regionalEffects[0] || "").trim();
+      const regSummary = sb.lair.regionalEffects.length === 1
+        ? (firstEff.length > 130 ? firstEff.slice(0, 127) + "…" : firstEff)
+        : `${sb.lair.regionalEffects.length} regional effects active around the lair — click to inspect`;
+      _sbRenderActionRow(lairWrap, {
+        title: `Regional Effects (${sb.lair.regionalEffects.length})`,
+        summary: regSummary,
+        item: { name: "Regional Effects", text: regText },
+        categoryLabel: "Lair Regional Effects",
+        profile,
+        session
+      });
+    }
+  }
+
+  if (!reactionCol.childElementCount) {
+    appendText(reactionCol, "p", "No reactions listed.").className = "muted";
+  }
+
+  // ── 4. Casting Triggers (Exact PC Procedure across Action / Bonus / Reaction / Special) ──
+  if (Array.isArray(sb.casting) && sb.casting.length) {
+    renderStatblockPowerCastingActions({ actionCol, bonusCol, reactionCol, freeCol }, sb, profile, session, { blocked, canDoReact });
+  }
+
+  // Traits: PC-parity display routing via structured effects[] (Pass 5R.69g)
+  // 1. Route actionGrant(action/bonus/reaction) traits into their declared action-economy column
+  // 2. Suppress passive traits already 100% surfaced on Saves/Skills/#defense/Dashboard/.headingTrigger
+  // 3. Render remaining combat-relevant traits as legible at-a-glance .swAction rows (zero collapsed trait accordions)
+  if (Array.isArray(sb.traits) && sb.traits.length) {
+    let traitBox = null;
+    const ensureTraitBox = () => {
+      if (!traitBox && freeCol) {
+        traitBox = appendText(freeCol, "div", "");
+        traitBox.className = "sbTraitsBox";
+      }
+      return traitBox;
+    };
+    const clearEmptyPlaceholder = col => {
+      if (!col) return;
+      const emptyP = col.querySelector(":scope > p.muted");
+      if (emptyP && /^No (actions|bonus actions|reactions) listed\.$/.test(emptyP.textContent.trim())) {
+        emptyP.remove();
+      }
+    };
+
+    sb.traits.forEach((tr, idx) => {
+      const normTr = normalizeName(tr.name);
+      if (renderedEntryNames.has(normTr)) return;
+      renderedEntryNames.add(normTr);
+
+      const key = _sbKey("trait", tr.name, idx);
+      const meta = _sbEntryEffectsMeta(tr, profile, session);
+      if (meta.actionGrant?.name) renderedEntryNames.add(normalizeName(meta.actionGrant.name));
+
+      const route = typeof classifyStatblockTrait === "function"
+        ? classifyStatblockTrait(tr, profile, session)
+        : { placement: "special" };
+
+      if (route.placement === "suppressed") return;
+
+      const limMax = meta.resourceId ? 0 : _sbLimitedMax(tr);
+      const limSpent = Number(st.limitedSpent[key]) || 0;
+      const limRem = Math.max(0, limMax - limSpent);
+      const isRech = Boolean(meta.rechargeMin);
+      const rechSpent = Boolean(st.rechargeSpent[key]);
+      const isRoutedReaction = route.placement === "reaction";
+      const hasInteractiveControl = Boolean(isRech || limMax > 0 || meta.toggleEffect || meta.activeEffect || meta.resourceId || isRoutedReaction);
+
+      let targetCol = null;
+      let catLabel = "Trait";
+      let displayTitle = tr.name;
+      let zoneBlocked = false;
+      let blockReason = "";
+      let toastPrefix = "Used ";
+
+      if (route.placement === "action") {
+        targetCol = actionCol;
+        catLabel = "Action (Trait)";
+        zoneBlocked = blocked;
+        blockReason = "Cannot take actions right now";
+        clearEmptyPlaceholder(actionCol);
+      } else if (route.placement === "bonus") {
+        targetCol = bonusCol;
+        catLabel = "Bonus Action (Trait)";
+        zoneBlocked = blocked;
+        blockReason = "Cannot take bonus actions right now";
+        clearEmptyPlaceholder(bonusCol);
+      } else if (route.placement === "reaction") {
+        targetCol = reactionCol;
+        catLabel = "Reaction (Trait)";
+        zoneBlocked = !canDoReact;
+        blockReason = "Cannot take reactions right now";
+        toastPrefix = "Used reaction: ";
+        const rTag = typeof formatReactionKindTag === "function" ? formatReactionKindTag(meta.reactionKind || "standard") : "(Reaction)";
+        displayTitle = tr.name.includes("(") && /reaction/i.test(tr.name) ? tr.name : `${tr.name} ${rTag}`;
+        clearEmptyPlaceholder(reactionCol);
+      } else {
+        targetCol = ensureTraitBox();
+      }
+
+      if (!targetCol) return;
+      const summary = _prefixUsage(_sbFormatAttackSummary(tr, profile, session), meta, limMax, limRem, isRech, rechSpent);
+      const row = _sbRenderActionRow(targetCol, {
+        title: displayTitle,
+        summary,
+        item: tr,
+        categoryLabel: catLabel,
+        rowClass: "sbTraitRow",
+        profile,
+        session,
+        controlBuilder: hasInteractiveControl ? right => _sbBuildEffectControls(right, {
+          item: tr, meta, sb, profile, session, key,
+          blocked, zoneBlocked, blockReason, toastPrefix,
+          resById, limMax, limRem, isRech, rechSpent,
+          spendFn: (!meta.resourceId && !isRech && limMax > 0) ? s => {
+            const cur = _sbState(s);
+            cur.limitedSpent[key] = Math.min(limMax, (Number(cur.limitedSpent[key]) || 0) + 1);
+          } : (isRech && meta.toggleEffect ? s => { _sbState(s).rechargeSpent[key] = true; } : null)
+        }) : null
+      });
+      if (row) row.dataset.sbTraitZone = route.placement;
+    });
+  }
+
+  // Active structured contextualNotes for combat zones (e.g., active-toggle-gated notes)
+  if (typeof resolveContextualNotes === "function") {
+    const surfaceTargets = [
+      ["combat.action", actionCol, "Action Note"],
+      ["combat.bonus", bonusCol, "Bonus Action Note"],
+      ["combat.reaction", reactionCol, "Reaction Note"],
+      ["combat.special", freeCol, "Special Note"]
+    ];
+    for (const [surf, col, catLabel] of surfaceTargets) {
+      if (!col) continue;
+      const notes = resolveContextualNotes(profile, session, surf);
+      for (const cn of notes) {
+        const tNorm = normalizeName(cn.title);
+        if (renderedEntryNames.has(tNorm)) continue;
+        renderedEntryNames.add(tNorm);
+        const emptyP = col.querySelector(":scope > p.muted");
+        if (emptyP && /^No (actions|bonus actions|reactions) listed\.$/.test(emptyP.textContent.trim())) {
+          emptyP.remove();
+        }
+        _sbRenderActionRow(col, {
+          title: cn.title,
+          summary: cn.text,
+          item: { name: cn.title, text: cn.text, durationSpec: cn.durationSpec, turnTriggers: cn.turnTriggers, cadence: cn.cadence, rechargeMin: cn.rechargeMin },
+          categoryLabel: catLabel,
+          profile,
+          session
+        });
+      }
+    }
+  }
+
+  // Vehicle Components (e.g., Landspeeder, Cargo Skiff)
+  if (Array.isArray(sb.components) && sb.components.length) {
+    const compBox = appendText(freeCol, "div", "");
+    compBox.className = "sbComponentsBox";
+    appendText(compBox, "b", "Vehicle Components").className = "sbComponentsTitle";
+    for (const comp of sb.components) {
+      const card = appendText(compBox, "div", "");
+      card.className = "sbComponentCard";
+      const head = appendText(card, "div", "");
+      head.className = "sbComponentHead";
+      appendText(head, "strong", comp.name);
+      const statsBits = [];
+      if (comp.ac?.value) statsBits.push("AC " + comp.ac.value + (comp.ac.source ? ` (${comp.ac.source})` : ""));
+      if (comp.speed?.raw) statsBits.push("Speed " + comp.speed.raw);
+      if (statsBits.length) appendText(head, "span", statsBits.join(" · ")).className = "muted";
+
+      if (comp.hp?.average) {
+        const maxHp = comp.hp.average;
+        const curHp = st.componentHp[comp.name] !== undefined ? st.componentHp[comp.name] : maxHp;
+        const hpRow = appendText(card, "div", "");
+        hpRow.className = "sbComponentHpRow";
+        appendText(hpRow, "span", `HP ${curHp} / ${maxHp}`).className = "sbComponentHpVal";
+        const btns = appendText(hpRow, "div", "");
+        btns.className = "resourcePoolControls";
+        for (const delta of [-5, -1, 1, 5]) {
+          const next = clamp(curHp + delta, 0, maxHp);
+          const b = appendText(btns, "button", delta > 0 ? "+" + delta : "−" + Math.abs(delta));
+          b.type = "button";
+          b.disabled = next === curHp;
+          b.setAttribute("aria-label", `${delta > 0 ? "Heal" : "Damage"} ${comp.name} by ${Math.abs(delta)}`);
+          b.addEventListener("click", () => {
+            update(`Updated ${comp.name} HP`, s => { _sbState(s).componentHp[comp.name] = next; });
+          });
+        }
+      }
+      for (const tr of (comp.traits || [])) {
+        _sbRenderActionRow(card, {
+          title: tr.name,
+          summary: _sbFormatAttackSummary(tr, profile, session),
+          item: tr,
+          categoryLabel: `${comp.name} Trait`,
+          rowClass: "sbTraitRow",
+          profile,
+          session
+        });
+      }
+      for (const act of (comp.actions || [])) {
+        _sbRenderActionRow(card, {
+          title: act.name,
+          summary: _sbFormatAttackSummary(act, profile, session),
+          item: act,
+          categoryLabel: `${comp.name} Action`,
+          profile,
+          session
+        });
+      }
+    }
+  }
+
+  if (freeWrap && freeCol) {
+    freeWrap.hidden = !freeCol.childElementCount;
+  }
+}
+
+function renderStatblockBinder(profile, session) {
+  const sb = profile?.statblock;
+  const details = getElementById("binderDetails");
+  const titleEl = getElementById("binderTitle") || details?.querySelector("summary");
+  if (!sb || !details) return;
+  if (titleEl) titleEl.textContent = "Statblock details";
+
+  const charGrp = getElementById("binderCharGroup");
+  const gearGrp = getElementById("binderGearGroup");
+  const binderHost = getElementById("binderBody") || details;
+  const binderLayout = binderHost.querySelector(".binderLayout");
+  if (charGrp) charGrp.hidden = true;
+  if (gearGrp) gearGrp.hidden = true;
+  if (binderLayout) binderLayout.hidden = true;
+
+  let sbPanel = getElementById("statblockBinderSummary");
+  if (!sbPanel) {
+    sbPanel = document.createElement("div");
+    sbPanel.id = "statblockBinderSummary";
+    sbPanel.className = "binderCard sbBinderSummary";
+  }
+  if (binderLayout && sbPanel.parentNode !== binderHost) {
+    binderHost.insertBefore(sbPanel, binderLayout);
+  } else if (!sbPanel.parentNode) {
+    binderHost.append(sbPanel);
+  }
+  sbPanel.hidden = false;
+  sbPanel.replaceChildren();
+
+  const headBar = appendText(sbPanel, "div", "");
+  headBar.className = "sbBinderHeadBar";
+  appendText(headBar, "strong", sb.name);
+  const headActions = appendText(headBar, "div", "");
+  headActions.className = "sbBinderHeadActions";
+
+  const exportJsonBtn = appendText(headActions, "button", "Export JSON");
+  exportJsonBtn.type = "button";
+  exportJsonBtn.id = "sbBinderExportJsonBtn";
+  exportJsonBtn.addEventListener("click", () => {
+    const run = () => {
+      if (typeof downloadStatblockJson === "function") downloadStatblockJson(sb);
+    };
+    if (typeof downloadStatblockJson === "function") run();
+    else if (typeof loadLazyScript === "function") loadLazyScript("application/statblock-creator.js").then(run).catch(() => {});
+  });
+
+  const exportMdBtn = appendText(headActions, "button", "Export Markdown");
+  exportMdBtn.type = "button";
+  exportMdBtn.id = "sbBinderExportMdBtn";
+  exportMdBtn.addEventListener("click", () => {
+    const run = () => {
+      if (typeof downloadStatblockMarkdown === "function") downloadStatblockMarkdown(sb);
+    };
+    if (typeof downloadStatblockMarkdown === "function") run();
+    else if (typeof loadLazyScript === "function") loadLazyScript("application/statblock-creator.js").then(run).catch(() => {});
+  });
+
+  const editBtn = appendText(headActions, "button", "Edit statblock");
+  editBtn.type = "button";
+  editBtn.id = "sbBinderEditBtn";
+  editBtn.setAttribute("aria-haspopup", "dialog");
+  editBtn.addEventListener("click", ev => {
+    if (typeof openStatblockCreatorShell === "function") {
+      openStatblockCreatorShell(ev.currentTarget, { statblock: sb });
+    }
+  });
+
+  const dl = appendText(sbPanel, "dl", "");
+  dl.className = "infoFacts";
+  const facts = [
+    ["Challenge", `CR ${sb.cr} (${(sb.xp || 0).toLocaleString()} XP) · Prof +${sb.proficiencyBonus || profile.proficiency || 2}`],
+    ["Creature", [sb.size, sb.creatureType + (sb.subtype ? ` (${sb.subtype})` : ""), sb.alignment].filter(Boolean).join(" · ")],
+    ["Senses", sb.senses?.raw || "—"],
+    ["Languages", (sb.languages && sb.languages.length) ? sb.languages.join(", ") : "—"],
+    ...(Array.isArray(sb.casting) && sb.casting.length ? [["Casting", sb.casting.map(b => {
+      const k = (b.innate ? "Innate " : "") + (b.kind === "tech" ? "Techcasting" : "Forcecasting");
+      const pts = (!b.innate && Number(b.points) > 0) ? (" · " + b.points + " pts") : "";
+      const dc = Number.isFinite(b.saveDC) ? (" · DC " + b.saveDC) : "";
+      return k + dc + pts;
+    }).join("; ")]] : []),
+    ["Category", [sb.encounterForm, sb.functionalFamily, sb.subFamily].filter(Boolean).join(" › ")],
+    ["Source", sb.source || "Homebrew"]
+  ];
+  for (const [k, v] of facts) {
+    const row = appendText(dl, "div", "");
+    if (String(v).length > 34) row.className = "is-wide";
+    appendText(row, "dt", k);
+    appendText(row, "dd", v);
+  }
+  if (sb.notes) {
+    appendText(sbPanel, "p", sb.notes).className = "infoRules";
+  }
+}
+
+function restorePcBinderChrome() {
+  const details = getElementById("binderDetails");
+  const titleEl = getElementById("binderTitle") || details?.querySelector("summary");
+  if (titleEl) titleEl.textContent = "Manage character";
+  const charGrp = getElementById("binderCharGroup");
+  const gearGrp = getElementById("binderGearGroup");
+  const binderLayout = details?.querySelector(".binderLayout");
+  if (charGrp) charGrp.hidden = false;
+  if (gearGrp) gearGrp.hidden = false;
+  if (binderLayout) binderLayout.hidden = false;
+  const sbPanel = getElementById("statblockBinderSummary");
+  if (sbPanel) sbPanel.hidden = true;
+}
+
+function renderStatblockSheet(profile, session) {
+  renderStatblockActions(profile, session);
+  renderStatblockBinder(profile, session);
+}

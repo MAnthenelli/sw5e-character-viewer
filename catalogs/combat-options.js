@@ -678,6 +678,26 @@ const SW5E_MANEUVERS = [
         "name": "Daring Escape",
         "summary": "Bonus action (1 superiority die): Disengage and gain advantage on checks/saves to break grapple, restrain, or slow until end of turn.",
         "cadence": "unlimited"
+      },
+      {
+        "type": "saveMod",
+        "abilities": "all",
+        "mode": "advantage",
+        "condition": "to break effects that would grapple, restrain, or slow you",
+        "pillLabel": "Adv vs grapple/restrain/slow",
+        "when": {
+          "activeEffect": "Daring Escape"
+        }
+      },
+      {
+        "type": "conditionalCheckMod",
+        "skills": "all",
+        "mode": "advantage",
+        "condition": "to break effects that would grapple, restrain, or slow you",
+        "pillLabel": "Adv vs grapple/restrain/slow",
+        "when": {
+          "activeEffect": "Daring Escape"
+        }
       }
     ],
     "durationSpec": {
@@ -5879,7 +5899,7 @@ const SW5E_FIGHTING_MASTERIES = [
       {
         "type": "resourcePool",
         "id": "superiority_mastery_d4",
-        "name": "Superiority Mastery (Free d4 Maneuver)",
+        "name": "Superiority Mastery (d4)",
         "max": "proficiency",
         "die": "d4",
         "recharge": "long"

@@ -2934,6 +2934,73 @@ let _sbCreatorParserWarningsDismissed = false;
 let _sbCreatorScaleOpen = false;
 let _sbCreatorScaleTarget = "";
 
+function _captureSbCreatorFocus() {
+  const dlg = getElementById("statblockCreatorModal");
+  const active = typeof document !== "undefined" ? document.activeElement : null;
+  if (!dlg || !active || !dlg.contains(active)) return null;
+  if (active.classList?.contains("sbCreatorTab") && active.dataset?.tab) {
+    return { kind: "tab", tab: active.dataset.tab };
+  }
+  if (active.dataset?.sbLang) {
+    return { kind: "langChip", lang: active.dataset.sbLang };
+  }
+  if (active.classList?.contains("sbCreatorPowerAddBtn") && active.dataset?.powerName) {
+    return { kind: "castPowerAdd", block: active.dataset.castBlock || "0", power: active.dataset.powerName };
+  }
+  if (active.classList?.contains("sbPowerChipRemove") && active.dataset?.powerName) {
+    return { kind: "castPowerRemove", block: active.dataset.castBlock || "0", power: active.dataset.powerName };
+  }
+  if (active.id) {
+    return { kind: "id", id: active.id };
+  }
+  const pickerWrap = active.closest?.(".sbCreatorChoicePicker[id]");
+  if (pickerWrap?.id) {
+    return { kind: "id", id: pickerWrap.id + "_toggle" };
+  }
+  return null;
+}
+
+function _restoreSbCreatorFocus(snap) {
+  if (!snap) return;
+  const dlg = getElementById("statblockCreatorModal");
+  if (!dlg || !dlg.open) return;
+  const focusEl = (el) => {
+    if (typeof focusVisibleElement === "function") return focusVisibleElement(el);
+    if (el && el.isConnected && !el.disabled && !el.hidden && typeof el.focus === "function") {
+      el.focus({ preventScroll: true });
+      return true;
+    }
+    return false;
+  };
+  const esc = (v) => (typeof escapeCssAttrValue === "function" ? escapeCssAttrValue(v) : String(v ?? "").replace(/["\\]/g, "\\$&"));
+  if (snap.kind === "tab") {
+    const tabBtn = dlg.querySelector(`.sbCreatorTab[data-tab="${esc(snap.tab)}"]`);
+    if (focusEl(tabBtn)) {
+      try { tabBtn.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch {}
+      return;
+    }
+  } else if (snap.kind === "langChip") {
+    const chip = dlg.querySelector(`.pickerChip[data-sb-lang="${esc(snap.lang)}"]`);
+    if (focusEl(chip)) return;
+  } else if (snap.kind === "castPowerAdd") {
+    const addBtn = dlg.querySelector(`.sbCreatorPowerAddBtn[data-cast-block="${esc(snap.block)}"][data-power-name="${esc(snap.power)}"]`);
+    if (focusEl(addBtn)) return;
+    if (focusEl(getElementById("sbCrCastSearch_" + snap.block))) return;
+  } else if (snap.kind === "castPowerRemove") {
+    const nextChipRm = dlg.querySelector(`.sbPowerChipRemove[data-cast-block="${esc(snap.block)}"]`);
+    if (focusEl(nextChipRm)) return;
+    if (focusEl(getElementById("sbCrCastSearch_" + snap.block))) return;
+  } else if (snap.kind === "id") {
+    if (focusEl(getElementById(snap.id))) return;
+    if (snap.fallbackId && focusEl(getElementById(snap.fallbackId))) return;
+    if (snap.id === "sbCreatorPrevBtn" && focusEl(getElementById("sbCreatorNextBtn"))) return;
+    if (snap.id === "sbCreatorNextBtn" && focusEl(getElementById("sbCreatorPrevBtn"))) return;
+    if ((snap.id === "sbCrScaleApplyBtn" || snap.id === "sbCrScaleCancelBtn" || snap.id === "sbCrScaleRevertBtn" || snap.id === "sbCrScaleTarget")
+      && focusEl(getElementById("sbCrScaleToggleBtn"))) return;
+  }
+  focusEl(getElementById("statblockCreatorTitle"));
+}
+
 function _ensureStatblockCreatorModal() {
   let dlg = getElementById("statblockCreatorModal");
   if (dlg) return dlg;
@@ -2951,7 +3018,7 @@ function _ensureStatblockCreatorModal() {
     </header>
     <nav id="sbCreatorTabs" class="sbCreatorTabs" role="tablist" aria-label="Statblock creator sections"></nav>
     <section id="sbCreatorParserWarnings" class="importWarning sbCreatorWarnings" role="status" aria-live="polite" aria-label="Parser warnings" hidden></section>
-    <div id="sbCreatorBody" class="dialogBody sbCreatorBody"></div>
+    <div id="sbCreatorBody" class="dialogBody sbCreatorBody" role="tabpanel"></div>
     <p id="sbCreatorError" class="danger sbCreatorError" role="alert" hidden></p>
     <footer class="row wrap dialogFooter sbCreatorFooter">
       <label id="sbCreatorNewSlotWrap" class="sbImportCheck" hidden>
@@ -2985,15 +3052,35 @@ function _ensureStatblockCreatorModal() {
     const trig = dlg._trigger;
     dlg._trigger = null;
     if (!skip && typeof onCancel === "function") { onCancel(); return; }
-    if (!skip && trig && trig.isConnected && typeof trig.focus === "function") trig.focus({ preventScroll: true });
+    if (!skip) {
+      const fallback = getElementById("characterName") || getElementById("emptyNewStatblockBtn") || getElementById("sheetMenuBtn");
+      if (typeof restoreDialogFocus === "function") restoreDialogFocus(trig, fallback);
+      else if (trig && trig.isConnected && typeof trig.focus === "function") trig.focus({ preventScroll: true });
+    }
   });
+
+  if (typeof wireRovingKeyNav === "function") {
+    wireRovingKeyNav(getElementById("sbCreatorTabs"), {
+      itemSelector: ".sbCreatorTab",
+      orientation: "horizontal",
+      wrap: true,
+      isActiveTarget: el => Boolean(el?.classList?.contains("sbCreatorTab")),
+      onSelect: target => {
+        const nextTab = target?.dataset?.tab;
+        if (!nextTab || !_sbCreatorDraft) return;
+        _sbCreatorDraft.tab = nextTab;
+        _renderStatblockCreator({ preserveScroll: false, focusOverride: { kind: "tab", tab: nextTab } });
+        getElementById("sbCreatorBody")?.scrollTo({ top: 0 });
+      }
+    });
+  }
 
   getElementById("sbCreatorPrevBtn").addEventListener("click", () => {
     if (!_sbCreatorDraft) return;
     const idx = SB_CREATOR_TABS.findIndex(t => t.id === _sbCreatorDraft.tab);
     if (idx > 0) {
       _sbCreatorDraft.tab = SB_CREATOR_TABS[idx - 1].id;
-      _renderStatblockCreator();
+      _renderStatblockCreator({ preserveScroll: false });
       getElementById("sbCreatorBody")?.scrollTo({ top: 0 });
     }
   });
@@ -3002,7 +3089,7 @@ function _ensureStatblockCreatorModal() {
     const idx = SB_CREATOR_TABS.findIndex(t => t.id === _sbCreatorDraft.tab);
     if (idx >= 0 && idx < SB_CREATOR_TABS.length - 1) {
       _sbCreatorDraft.tab = SB_CREATOR_TABS[idx + 1].id;
-      _renderStatblockCreator();
+      _renderStatblockCreator({ preserveScroll: false });
       getElementById("sbCreatorBody")?.scrollTo({ top: 0 });
     }
   });
@@ -3989,6 +4076,7 @@ function _renderSbTabDefenses(body, d) {
       const btn = appendText(langChips, "button", lang);
       btn.type = "button";
       btn.className = "pickerChip";
+      btn.dataset.sbLang = lang;
       const active = d.languages.includes(lang);
       btn.setAttribute("aria-pressed", String(active));
       btn.addEventListener("click", () => {
@@ -3996,6 +4084,10 @@ function _renderSbTabDefenses(body, d) {
         if (idx >= 0) d.languages.splice(idx, 1);
         else d.languages.push(lang);
         renderLangList();
+        const esc = typeof escapeCssAttrValue === "function" ? escapeCssAttrValue(lang) : String(lang).replace(/["\\]/g, "\\$&");
+        const nextBtn = langChips.querySelector(`.pickerChip[data-sb-lang="${esc}"]`);
+        if (typeof focusVisibleElement === "function") focusVisibleElement(nextBtn);
+        else nextBtn?.focus({ preventScroll: true });
       });
     }
   };
@@ -4143,7 +4235,10 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
     rmTrig.addEventListener("click", () => {
       item.turnTriggers.splice(tIdx, 1);
       markDirty();
-      _renderStatblockCreator();
+      const nextId = item.turnTriggers.length
+        ? `${idPrefix}RmTrig_${idx}_${Math.min(tIdx, item.turnTriggers.length - 1)}`
+        : `${idPrefix}AddTrig_${idx}`;
+      _renderStatblockCreator({ focusOverride: { kind: "id", id: nextId, fallbackId: `${idPrefix}AddTrig_${idx}` } });
     });
 
     const tGrid = appendText(tRow, "div", "");
@@ -4266,7 +4361,10 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
     rmEff.addEventListener("click", () => {
       item.effects.splice(eIdx, 1);
       markDirty();
-      _renderStatblockCreator();
+      const nextId = item.effects.length
+        ? `${idPrefix}RmEff_${idx}_${Math.min(eIdx, item.effects.length - 1)}`
+        : `${idPrefix}AddEff_${idx}`;
+      _renderStatblockCreator({ focusOverride: { kind: "id", id: nextId, fallbackId: `${idPrefix}AddEff_${idx}` } });
     });
 
     if (ef._passthrough) {
@@ -4648,35 +4746,44 @@ function _renderSbActionEditorCard(parent, opts) {
 
     const upBtn = appendText(ctrlBtns, "button", "Up");
     upBtn.type = "button";
+    upBtn.id = `${idPrefix}Up_${idx}`;
     upBtn.disabled = idx === 0;
     if (idx === 0) upBtn.title = "Already first";
     upBtn.setAttribute("aria-label", `Move ${title} ${idx + 1} up`);
     upBtn.addEventListener("click", () => {
       if (idx > 0) {
         _sbSwapArray(list, idx - 1, idx);
-        _renderStatblockCreator();
+        const nextIdx = idx - 1;
+        const nextId = nextIdx > 0 ? `${idPrefix}Up_${nextIdx}` : `${idPrefix}Down_0`;
+        _renderStatblockCreator({ focusOverride: { kind: "id", id: nextId, fallbackId: `${idPrefix}Name_${nextIdx}` } });
       }
     });
 
     const downBtn = appendText(ctrlBtns, "button", "Down");
     downBtn.type = "button";
+    downBtn.id = `${idPrefix}Down_${idx}`;
     downBtn.disabled = idx === list.length - 1;
     if (idx === list.length - 1) downBtn.title = "Already last";
     downBtn.setAttribute("aria-label", `Move ${title} ${idx + 1} down`);
     downBtn.addEventListener("click", () => {
       if (idx < list.length - 1) {
         _sbSwapArray(list, idx, idx + 1);
-        _renderStatblockCreator();
+        const nextIdx = idx + 1;
+        const nextId = nextIdx < list.length - 1 ? `${idPrefix}Down_${nextIdx}` : `${idPrefix}Up_${nextIdx}`;
+        _renderStatblockCreator({ focusOverride: { kind: "id", id: nextId, fallbackId: `${idPrefix}Name_${nextIdx}` } });
       }
     });
 
     const rmBtn = appendText(ctrlBtns, "button", "Remove");
     rmBtn.type = "button";
+    rmBtn.id = `${idPrefix}Rm_${idx}`;
     rmBtn.className = "sbCreatorRemoveBtn";
     rmBtn.setAttribute("aria-label", `Remove ${title} ${idx + 1}`);
     rmBtn.addEventListener("click", () => {
       list.splice(idx, 1);
-      _renderStatblockCreator();
+      const fallbackAddId = addButtons[addButtons.length - 1]?.id || "statblockCreatorTitle";
+      const nextId = list.length ? `${idPrefix}Name_${Math.min(idx, list.length - 1)}` : fallbackAddId;
+      _renderStatblockCreator({ focusOverride: { kind: "id", id: nextId, fallbackId: fallbackAddId } });
     });
 
     // Toggles row (Multiattack / Structured Attack)
@@ -5136,25 +5243,46 @@ function _renderSbTabLegendaryLair(body, d) {
       ctrlBtns.className = "sbCreatorTraitBtns";
       const upBtn = appendText(ctrlBtns, "button", "Up");
       upBtn.type = "button";
+      upBtn.id = "sbCrLegUp_" + idx;
       upBtn.disabled = idx === 0;
       if (idx === 0) upBtn.title = "Already first";
+      upBtn.setAttribute("aria-label", `Move legendary action ${idx + 1} up`);
       upBtn.addEventListener("click", () => {
-        if (idx > 0) { _sbSwapArray(d.legendary.actions, idx - 1, idx); d.legendary._edited = true; _renderStatblockCreator(); }
+        if (idx > 0) {
+          _sbSwapArray(d.legendary.actions, idx - 1, idx);
+          d.legendary._edited = true;
+          const nextIdx = idx - 1;
+          const nextId = nextIdx > 0 ? "sbCrLegUp_" + nextIdx : "sbCrLegDown_0";
+          _renderStatblockCreator({ focusOverride: { kind: "id", id: nextId, fallbackId: "sbCrLegName_" + nextIdx } });
+        }
       });
       const downBtn = appendText(ctrlBtns, "button", "Down");
       downBtn.type = "button";
+      downBtn.id = "sbCrLegDown_" + idx;
       downBtn.disabled = idx === d.legendary.actions.length - 1;
       if (idx === d.legendary.actions.length - 1) downBtn.title = "Already last";
+      downBtn.setAttribute("aria-label", `Move legendary action ${idx + 1} down`);
       downBtn.addEventListener("click", () => {
-        if (idx < d.legendary.actions.length - 1) { _sbSwapArray(d.legendary.actions, idx, idx + 1); d.legendary._edited = true; _renderStatblockCreator(); }
+        if (idx < d.legendary.actions.length - 1) {
+          _sbSwapArray(d.legendary.actions, idx, idx + 1);
+          d.legendary._edited = true;
+          const nextIdx = idx + 1;
+          const nextId = nextIdx < d.legendary.actions.length - 1 ? "sbCrLegDown_" + nextIdx : "sbCrLegUp_" + nextIdx;
+          _renderStatblockCreator({ focusOverride: { kind: "id", id: nextId, fallbackId: "sbCrLegName_" + nextIdx } });
+        }
       });
       const rmBtn = appendText(ctrlBtns, "button", "Remove");
       rmBtn.type = "button";
+      rmBtn.id = "sbCrLegRm_" + idx;
       rmBtn.className = "sbCreatorRemoveBtn";
+      rmBtn.setAttribute("aria-label", `Remove legendary action ${idx + 1}`);
       rmBtn.addEventListener("click", () => {
         d.legendary.actions.splice(idx, 1);
         d.legendary._edited = true;
-        _renderStatblockCreator();
+        const nextId = d.legendary.actions.length
+          ? "sbCrLegName_" + Math.min(idx, d.legendary.actions.length - 1)
+          : "sbCrAddLegBtn";
+        _renderStatblockCreator({ focusOverride: { kind: "id", id: nextId, fallbackId: "sbCrAddLegBtn" } });
       });
 
       const ta = document.createElement("textarea");
@@ -5162,6 +5290,7 @@ function _renderSbTabLegendaryLair(body, d) {
       ta.rows = 2;
       ta.className = "sbCreatorTextarea";
       ta.placeholder = "Describe the legendary action effect...";
+      ta.setAttribute("aria-label", `Legendary action ${idx + 1} description`);
       ta.value = la.text || "";
       ta.addEventListener("input", () => { la.text = ta.value; la._edited = true; d.legendary._edited = true; });
       row.append(ta);
@@ -5261,23 +5390,30 @@ function _renderSbTabLegendaryLair(body, d) {
       const topRow = appendText(row, "div", "");
       topRow.className = "sbCreatorTraitTop";
       const nameIn = _sbCreatorMakeInput("text", la.name || "", {
-        id: "sbCrLairActName_" + idx, placeholder: "Optional lair action title", maxlength: "100"
+        id: "sbCrLairActName_" + idx, placeholder: "Optional lair action title", maxlength: "100",
+        "aria-label": `Lair action ${idx + 1} title`
       });
       nameIn.addEventListener("input", () => { la.name = nameIn.value; la._edited = true; d.lair._edited = true; });
       topRow.append(nameIn);
       const rmBtn = appendText(topRow, "button", "Remove");
       rmBtn.type = "button";
+      rmBtn.id = "sbCrLairActRm_" + idx;
       rmBtn.className = "sbCreatorRemoveBtn";
+      rmBtn.setAttribute("aria-label", `Remove lair action ${idx + 1}`);
       rmBtn.addEventListener("click", () => {
         d.lair.actions.splice(idx, 1);
         d.lair._edited = true;
-        _renderStatblockCreator();
+        const nextId = d.lair.actions.length
+          ? "sbCrLairActName_" + Math.min(idx, d.lair.actions.length - 1)
+          : "sbCrAddLairActBtn";
+        _renderStatblockCreator({ focusOverride: { kind: "id", id: nextId, fallbackId: "sbCrAddLairActBtn" } });
       });
       const ta = document.createElement("textarea");
       ta.id = "sbCrLairActText_" + idx;
       ta.rows = 2;
       ta.className = "sbCreatorTextarea";
       ta.placeholder = "Describe the lair action effect...";
+      ta.setAttribute("aria-label", `Lair action ${idx + 1} description`);
       ta.value = la.text || "";
       ta.addEventListener("input", () => { la.text = ta.value; la._edited = true; d.lair._edited = true; });
       row.append(ta);
@@ -5336,16 +5472,22 @@ function _renderSbTabLegendaryLair(body, d) {
       const inp = _sbCreatorMakeInput("text", eff, {
         id: "sbCrRegional_" + idx,
         placeholder: "Describe a regional effect around the lair...",
-        maxlength: "300"
+        maxlength: "300",
+        "aria-label": `Regional effect ${idx + 1}`
       });
       inp.addEventListener("input", () => { d.lair.regionalEffects[idx] = inp.value; d.lair._edited = true; });
       const rmBtn = appendText(row, "button", "Remove");
       rmBtn.type = "button";
+      rmBtn.id = "sbCrRegionalRm_" + idx;
       rmBtn.className = "sbCreatorRemoveBtn";
+      rmBtn.setAttribute("aria-label", `Remove regional effect ${idx + 1}`);
       rmBtn.addEventListener("click", () => {
         d.lair.regionalEffects.splice(idx, 1);
         d.lair._edited = true;
-        _renderStatblockCreator();
+        const nextId = d.lair.regionalEffects.length
+          ? "sbCrRegional_" + Math.min(idx, d.lair.regionalEffects.length - 1)
+          : "sbCrAddRegionalBtn";
+        _renderStatblockCreator({ focusOverride: { kind: "id", id: nextId, fallbackId: "sbCrAddRegionalBtn" } });
       });
       row.append(inp, rmBtn);
     });
@@ -5439,7 +5581,7 @@ function _renderSbTabCasting(body, d) {
       _raw: null,
       _edited: true
     });
-    _renderStatblockCreator();
+    _renderStatblockCreator({ focusOverride: { kind: "id", id: "sbCrCastAb_" + (d.casting.length - 1) } });
   };
 
   for (const [id, label, kind, innate] of [
@@ -5476,7 +5618,10 @@ function _renderSbTabCasting(body, d) {
     rmBtn.id = "sbCrRmCast_" + bIdx;
     rmBtn.addEventListener("click", () => {
       d.casting.splice(bIdx, 1);
-      _renderStatblockCreator();
+      const nextId = d.casting.length
+        ? "sbCrRmCast_" + Math.min(bIdx, d.casting.length - 1)
+        : "sbCrAddForceCastBtn";
+      _renderStatblockCreator({ focusOverride: { kind: "id", id: nextId, fallbackId: "sbCrAddForceCastBtn" } });
     });
 
     const grid = appendText(card, "div", "");
@@ -5611,10 +5756,12 @@ function _renderSbTabCasting(body, d) {
           const rmPBtn = appendText(grp, "button", "×");
           rmPBtn.type = "button";
           rmPBtn.className = "sbPowerChipRemove";
+          rmPBtn.dataset.castBlock = String(bIdx);
+          rmPBtn.dataset.powerName = pName;
           rmPBtn.setAttribute("aria-label", `Remove ${pName}`);
           rmPBtn.addEventListener("click", () => {
             _sbRemovePowerFromBlock(blk, pName);
-            _renderStatblockCreator();
+            _renderStatblockCreator({ focusOverride: { kind: "castPowerRemove", block: String(bIdx), power: pName } });
           });
         }
       }
@@ -5698,7 +5845,7 @@ function _renderSbTabCasting(body, d) {
         const lvlLbl = p.level === 0 ? "At-Will" : sbCreatorOrdinal(p.level) + " level";
         const metaParts = [lvlLbl];
         if (p.alignment) metaParts.push(p.alignment);
-        if (p.castingPeriod) metaParts.push(p.castingPeriod);
+        if (p.castingPeriodText || p.castingPeriod) metaParts.push(p.castingPeriodText || p.castingPeriod);
         if (p.concentration) metaParts.push("Concentration");
         appendText(infoBtn, "small", metaParts.join(" · ")).className = "muted";
         infoBtn.addEventListener("click", () => {
@@ -5712,11 +5859,12 @@ function _renderSbTabCasting(body, d) {
         btn.type = "button";
         btn.className = added ? "pickerSelectBtn sbCreatorPowerAddBtn is-selected" : "pickerSelectBtn sbCreatorPowerAddBtn";
         btn.setAttribute("aria-pressed", String(added));
+        btn.dataset.castBlock = String(bIdx);
         btn.dataset.powerName = p.name;
         btn.addEventListener("click", () => {
           if (_sbBlockHasPower(blk, p.name)) _sbRemovePowerFromBlock(blk, p.name);
           else _sbAddPowerToBlock(blk, p);
-          _renderStatblockCreator();
+          _renderStatblockCreator({ focusOverride: { kind: "castPowerAdd", block: String(bIdx), power: p.name } });
         });
       }
       if (filtered.length > shown.length) {
@@ -5789,35 +5937,45 @@ function _renderSbTabTraits(body, d) {
       ctrlBtns.className = "sbCreatorTraitBtns";
       const upBtn = appendText(ctrlBtns, "button", "Up");
       upBtn.type = "button";
+      upBtn.id = "sbCrTraitUp_" + idx;
       upBtn.disabled = idx === 0;
       if (idx === 0) upBtn.title = "Already first";
       upBtn.setAttribute("aria-label", `Move trait ${idx + 1} up`);
       upBtn.addEventListener("click", () => {
         if (idx > 0) {
           _sbSwapArray(d.traits, idx - 1, idx);
-          _renderStatblockCreator();
+          const nextIdx = idx - 1;
+          const nextId = nextIdx > 0 ? "sbCrTraitUp_" + nextIdx : "sbCrTraitDown_0";
+          _renderStatblockCreator({ focusOverride: { kind: "id", id: nextId, fallbackId: "sbCrTraitName_" + nextIdx } });
         }
       });
 
       const downBtn = appendText(ctrlBtns, "button", "Down");
       downBtn.type = "button";
+      downBtn.id = "sbCrTraitDown_" + idx;
       downBtn.disabled = idx === d.traits.length - 1;
       if (idx === d.traits.length - 1) downBtn.title = "Already last";
       downBtn.setAttribute("aria-label", `Move trait ${idx + 1} down`);
       downBtn.addEventListener("click", () => {
         if (idx < d.traits.length - 1) {
           _sbSwapArray(d.traits, idx, idx + 1);
-          _renderStatblockCreator();
+          const nextIdx = idx + 1;
+          const nextId = nextIdx < d.traits.length - 1 ? "sbCrTraitDown_" + nextIdx : "sbCrTraitUp_" + nextIdx;
+          _renderStatblockCreator({ focusOverride: { kind: "id", id: nextId, fallbackId: "sbCrTraitName_" + nextIdx } });
         }
       });
 
       const rmBtn = appendText(ctrlBtns, "button", "Remove");
       rmBtn.type = "button";
+      rmBtn.id = "sbCrTraitRm_" + idx;
       rmBtn.className = "sbCreatorRemoveBtn";
       rmBtn.setAttribute("aria-label", `Remove trait ${idx + 1}`);
       rmBtn.addEventListener("click", () => {
         d.traits.splice(idx, 1);
-        _renderStatblockCreator();
+        const nextId = d.traits.length
+          ? "sbCrTraitName_" + Math.min(idx, d.traits.length - 1)
+          : "sbCrAddTraitBtn";
+        _renderStatblockCreator({ focusOverride: { kind: "id", id: nextId, fallbackId: "sbCrAddTraitBtn" } });
       });
 
       const metaRow = appendText(row, "div", "");
@@ -5934,11 +6092,12 @@ function _renderSbTabTraits(body, d) {
   const expHead = appendText(expCard, "div", "");
   expHead.className = "sbCreatorCardHead";
   appendText(expHead, "h3", "Homebrew Export (JSON & Markdown)");
-  const validNow = validateStatblockCreatorDraft(d);
-  let builtSb = null;
-  if (validNow.valid) {
-    try { builtSb = buildStatblockFromDraft(d); } catch { builtSb = null; }
-  }
+  const getLiveBuiltSb = () => {
+    const v = validateStatblockCreatorDraft(d);
+    if (!v.valid) return { sb: null, errors: v.errors };
+    try { return { sb: buildStatblockFromDraft(d), errors: [] }; } catch { return { sb: null, errors: v.errors }; }
+  };
+  const initialBuild = getLiveBuiltSb();
 
   const expBtns = appendText(expCard, "div", "");
   expBtns.className = "row wrap sbCreatorExportBtns";
@@ -5948,23 +6107,25 @@ function _renderSbTabTraits(body, d) {
     b.type = "button";
     b.id = id;
     if (primary) b.className = "restPrimary";
-    b.disabled = !builtSb;
-    if (!builtSb) b.title = validNow.errors[0]?.message || "Complete required fields to export";
+    b.disabled = !initialBuild.sb;
+    if (!initialBuild.sb) b.title = initialBuild.errors[0]?.message || "Complete required fields to export";
     b.addEventListener("click", onClick);
     return b;
   };
 
   makeExpBtn("sbCrExportJsonBtn", "Download JSON", () => {
-    if (!builtSb) return;
-    downloadStatblockJson(builtSb);
-    _sbCreatorExportStatus = "Downloaded " + sbCreatorSlug(builtSb.name) + ".statblock.json";
+    const liveSb = getLiveBuiltSb().sb;
+    if (!liveSb) return;
+    downloadStatblockJson(liveSb);
+    _sbCreatorExportStatus = "Downloaded " + sbCreatorSlug(liveSb.name) + ".statblock.json";
     const stEl = getElementById("sbCrExportStatus");
     if (stEl) { stEl.textContent = _sbCreatorExportStatus; stEl.hidden = false; }
   }, true);
 
   makeExpBtn("sbCrCopyJsonBtn", "Copy JSON", () => {
-    if (!builtSb) return;
-    copyStatblockExport(exportStatblockToJson(builtSb), "JSON").then(ok => {
+    const liveSb = getLiveBuiltSb().sb;
+    if (!liveSb) return;
+    copyStatblockExport(exportStatblockToJson(liveSb), "JSON").then(ok => {
       _sbCreatorExportStatus = ok ? "Copied JSON to clipboard." : "JSON ready in preview below.";
       const stEl = getElementById("sbCrExportStatus");
       if (stEl) { stEl.textContent = _sbCreatorExportStatus; stEl.hidden = false; }
@@ -5972,16 +6133,18 @@ function _renderSbTabTraits(body, d) {
   });
 
   makeExpBtn("sbCrExportMdBtn", "Download Markdown", () => {
-    if (!builtSb) return;
-    downloadStatblockMarkdown(builtSb);
-    _sbCreatorExportStatus = "Downloaded " + sbCreatorSlug(builtSb.name) + ".statblock.md";
+    const liveSb = getLiveBuiltSb().sb;
+    if (!liveSb) return;
+    downloadStatblockMarkdown(liveSb);
+    _sbCreatorExportStatus = "Downloaded " + sbCreatorSlug(liveSb.name) + ".statblock.md";
     const stEl = getElementById("sbCrExportStatus");
     if (stEl) { stEl.textContent = _sbCreatorExportStatus; stEl.hidden = false; }
   });
 
   makeExpBtn("sbCrCopyMdBtn", "Copy Markdown", () => {
-    if (!builtSb) return;
-    copyStatblockExport(exportStatblockToMarkdown(builtSb), "Markdown").then(ok => {
+    const liveSb = getLiveBuiltSb().sb;
+    if (!liveSb) return;
+    copyStatblockExport(exportStatblockToMarkdown(liveSb), "Markdown").then(ok => {
       _sbCreatorExportStatus = ok ? "Copied Markdown to clipboard." : "Markdown ready in preview below.";
       const stEl = getElementById("sbCrExportStatus");
       if (stEl) { stEl.textContent = _sbCreatorExportStatus; stEl.hidden = false; }
@@ -5993,8 +6156,9 @@ function _renderSbTabTraits(body, d) {
   stMsg.className = "muted sbCreatorEmptyHint";
   stMsg.hidden = !_sbCreatorExportStatus;
 
-  if (builtSb) {
+  if (initialBuild.sb) {
     const det = appendText(expCard, "details", "");
+    det.id = "sbCrExportPreviewDetails";
     det.className = "featureAccordion sbCreatorExportPreviewDetails";
     appendText(det, "summary", "Preview exported JSON / Markdown");
     const fmtRow = appendText(det, "div", "");
@@ -6004,13 +6168,15 @@ function _renderSbTabTraits(body, d) {
     pre.className = "sbCreatorExportPre";
 
     const updatePreview = () => {
+      const liveSb = getLiveBuiltSb().sb || initialBuild.sb;
       pre.textContent = _sbCreatorExportFormat === "markdown"
-        ? exportStatblockToMarkdown(builtSb)
-        : exportStatblockToJson(builtSb);
+        ? exportStatblockToMarkdown(liveSb)
+        : exportStatblockToJson(liveSb);
       for (const b of fmtRow.querySelectorAll("button")) {
         b.setAttribute("aria-pressed", String(b.dataset.fmt === _sbCreatorExportFormat));
       }
     };
+    det.addEventListener("toggle", () => { if (det.open) updatePreview(); });
     for (const [fmt, lbl] of [["json", "JSON"], ["markdown", "Markdown"]]) {
       const fb = appendText(fmtRow, "button", lbl);
       fb.type = "button";
@@ -6090,9 +6256,13 @@ function _updateSbCreatorWarningsBanner() {
   }
 }
 
-function _renderStatblockCreator() {
+function _renderStatblockCreator(opts = {}) {
   const d = _sbCreatorDraft;
   if (!d) return;
+  const focusSnap = opts.focusOverride || _captureSbCreatorFocus();
+  const bodyBefore = getElementById("sbCreatorBody");
+  const prevScrollTop = opts.preserveScroll === false ? 0 : (bodyBefore ? bodyBefore.scrollTop : 0);
+
   _updateSbCreatorHeader();
   _updateSbCreatorWarningsBanner();
   _updateSbCreatorErrorBanner();
@@ -6103,22 +6273,29 @@ function _renderStatblockCreator() {
     tabsEl.replaceChildren();
     SB_CREATOR_TABS.forEach((tab, idx) => {
       const btn = appendText(tabsEl, "button", `${idx + 1}. ${tab.label}`);
+      const isSelected = d.tab === tab.id;
       btn.type = "button";
+      btn.id = "sbCreatorTab_" + tab.id;
       btn.role = "tab";
       btn.className = "sbCreatorTab";
       btn.dataset.tab = tab.id;
-      btn.setAttribute("aria-selected", String(d.tab === tab.id));
+      btn.tabIndex = isSelected ? 0 : -1;
+      btn.setAttribute("aria-selected", String(isSelected));
+      btn.setAttribute("aria-controls", "sbCreatorBody");
       btn.addEventListener("click", () => {
         d.tab = tab.id;
-        _renderStatblockCreator();
+        _renderStatblockCreator({ preserveScroll: false, focusOverride: { kind: "tab", tab: tab.id } });
         getElementById("sbCreatorBody")?.scrollTo({ top: 0 });
       });
     });
+    const activeTabBtn = tabsEl.querySelector('.sbCreatorTab[aria-selected="true"]');
+    try { activeTabBtn?.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch {}
   }
 
   // Body
   const body = getElementById("sbCreatorBody");
   if (body) {
+    body.setAttribute("aria-labelledby", "sbCreatorTab_" + d.tab);
     body.replaceChildren();
     if (d.tab === "identity") _renderSbTabIdentity(body, d);
     else if (d.tab === "combat") _renderSbTabCombat(body, d);
@@ -6128,6 +6305,7 @@ function _renderStatblockCreator() {
     else if (d.tab === "legendaryLair") _renderSbTabLegendaryLair(body, d);
     else if (d.tab === "casting") _renderSbTabCasting(body, d);
     else _renderSbTabTraits(body, d);
+    if (prevScrollTop > 0) body.scrollTop = prevScrollTop;
   }
 
   // Footer controls
@@ -6156,6 +6334,7 @@ function _renderStatblockCreator() {
   }
   const saveSbBtn = getElementById("saveStatblockCreator");
   if (saveSbBtn) saveSbBtn.textContent = _sbCreatorActionLabel || "Save statblock";
+  if (focusSnap) _restoreSbCreatorFocus(focusSnap);
 }
 
 let _sbCreatorOnSave = null;

@@ -1215,22 +1215,57 @@ function contextualizeChoiceOptions(spec, profile = null, session = null, opts =
     return filtered.length ? filtered : [...spec.options];
   };
   if (kind === "fightingStyles" || kind === "fightingStyle") {
-    const owned = new Set((session?.fightingStyles || []).map(normalizeName));
+    const unattr = _unattributedOwnedPoolEntries(profile, session, "fightingStyle");
+    const owned = new Set((session?.fightingStyles || []).map(s => normalizeName((typeof fightingStyleRule === "function" && fightingStyleRule(s, { allowBare: true })?.name) || s)));
+    const allowLink = unattr.excessCount > 0 ? unattr.unattributedSet : null;
     const raw = _applySpecAllowlist((typeof SW5E_FIGHTING_STYLES !== "undefined" ? SW5E_FIGHTING_STYLES : []).filter(_coPrereqOk).map(x => x.name).sort());
-    return filterOut(raw, n => owned.has(normalizeName(n)), { scopedLabel: "Fighting Styles", ownedReason: "already known" });
+    const res = filterOut(raw, n => {
+      const nk = normalizeName(n);
+      if (allowLink && allowLink.has(nk)) return false;
+      return owned.has(nk);
+    }, { scopedLabel: "Fighting Styles", ownedReason: "already known" });
+    if (allowLink && allowLink.size) {
+      res.unattributedOwned = unattr.unattributed;
+      res.contextNote = (res.contextNote ? res.contextNote + " · " : "") + "Includes unattributed owned Fighting Style(s) you can link to this feature";
+    }
+    return res;
   }
   if (kind === "fightingMasteries" || kind === "fightingMastery") {
-    const owned = new Set((session?.fightingMasteries || []).map(normalizeName));
+    const unattr = _unattributedOwnedPoolEntries(profile, session, "fightingMastery");
+    const owned = new Set((session?.fightingMasteries || []).map(m => normalizeName((typeof fightingMasteryRule === "function" && fightingMasteryRule(m, { allowBare: true })?.name) || m)));
+    const allowLink = unattr.excessCount > 0 ? unattr.unattributedSet : null;
     const raw = _applySpecAllowlist((typeof SW5E_FIGHTING_MASTERIES !== "undefined" ? SW5E_FIGHTING_MASTERIES : []).filter(_coPrereqOk).map(x => x.name).sort());
-    return filterOut(raw, n => owned.has(normalizeName(n)), { scopedLabel: "Fighting Masteries", ownedReason: "already known" });
+    const res = filterOut(raw, n => {
+      const nk = normalizeName(n);
+      if (allowLink && allowLink.has(nk)) return false;
+      return owned.has(nk);
+    }, { scopedLabel: "Fighting Masteries", ownedReason: "already known" });
+    if (allowLink && allowLink.size) {
+      res.unattributedOwned = unattr.unattributed;
+      res.contextNote = (res.contextNote ? res.contextNote + " · " : "") + "Includes unattributed owned Fighting Mastery(ies) you can link to this feature";
+    }
+    return res;
   }
   if (kind === "lightsaberForms" || kind === "lightsaberForm") {
-    const owned = new Set((session?.lightsaberForms || []).map(normalizeName));
+    const unattr = _unattributedOwnedPoolEntries(profile, session, "lightsaberForm");
+    const owned = new Set((session?.lightsaberForms || []).map(f => normalizeName((typeof lightsaberFormRule === "function" && lightsaberFormRule(f)?.name) || f)));
+    const allowLink = unattr.excessCount > 0 ? unattr.unattributedSet : null;
     const raw = _applySpecAllowlist((typeof SW5E_LIGHTSABER_FORMS !== "undefined" ? SW5E_LIGHTSABER_FORMS : []).filter(_coPrereqOk).map(x => x.name).sort());
-    return filterOut(raw, n => owned.has(normalizeName(n)), { scopedLabel: "Lightsaber Forms", ownedReason: "already known" });
+    const res = filterOut(raw, n => {
+      const nk = normalizeName(n);
+      if (allowLink && allowLink.has(nk)) return false;
+      return owned.has(nk);
+    }, { scopedLabel: "Lightsaber Forms", ownedReason: "already known" });
+    if (allowLink && allowLink.size) {
+      res.unattributedOwned = unattr.unattributed;
+      res.contextNote = (res.contextNote ? res.contextNote + " · " : "") + "Includes unattributed owned Lightsaber Form(s) you can link to this feature";
+    }
+    return res;
   }
   if (kind === "maneuvers") {
-    const owned = new Set((session?.maneuvers || []).map(normalizeName));
+    const unattr = _unattributedOwnedPoolEntries(profile, session, "maneuver");
+    const owned = new Set((session?.maneuvers || []).map(m => normalizeName((typeof maneuverRule === "function" && maneuverRule(m)?.name) || m)));
+    const allowLink = unattr.excessCount > 0 ? unattr.unattributedSet : null;
     const remBudget = Number.isFinite(Number(opts?.remainingBudget)) ? Number(opts.remainingBudget) : count;
     const autoUnlockMap = {};
     const allM = typeof SW5E_MANEUVERS !== "undefined" ? SW5E_MANEUVERS : [];
@@ -1247,7 +1282,15 @@ function contextualizeChoiceOptions(spec, profile = null, session = null, opts =
       }
     }
     raw.sort();
-    const res = filterOut(raw, n => owned.has(normalizeName(n)), { scopedLabel: "Maneuvers", ownedReason: "already known" });
+    const res = filterOut(raw, n => {
+      const nk = normalizeName(n);
+      if (allowLink && allowLink.has(nk)) return false;
+      return owned.has(nk);
+    }, { scopedLabel: "Maneuvers", ownedReason: "already known" });
+    if (allowLink && allowLink.size) {
+      res.unattributedOwned = unattr.unattributed;
+      res.contextNote = (res.contextNote ? res.contextNote + " · " : "") + "Includes unattributed owned Maneuver(s) you can link to this feature";
+    }
     res.autoUnlockMap = autoUnlockMap;
     return res;
   }
@@ -1822,7 +1865,9 @@ function openMultiChoiceDialog({ title, label, contextNote = "", count = 1, maxS
       onSelect: opt => toggleOption(opt),
       getCategory,
       getPreview,
-      getSummary
+      getSummary,
+      multi: count > 1,
+      maxSelect: count
     });
     body.append(picker.element);
   }
@@ -1849,6 +1894,11 @@ function resolveRuleElementChoices(element, { trigger = null, onComplete = null,
   if (!element || !app.character) {
     if (onComplete) onComplete();
     return;
+  }
+  if (typeof ensureLazyCatalogs === "function" && (typeof SW5E_ARCHETYPES === "undefined" || typeof SW5E_POWERS === "undefined" || typeof SW5E_SPECIES === "undefined" || typeof SW5E_EQUIPMENT === "undefined")) {
+    return ensureLazyCatalogs(["archetypes", "powers", "species", "equipment"]).then(() =>
+      resolveRuleElementChoices(element, { trigger, onComplete, visited, forceEdit })
+    );
   }
   const visitKey = element.kind + ":" + normalizeName(element.name || "") + (element.instanceIndex !== undefined ? "#" + element.instanceIndex : "");
   if (visited.has(visitKey)) {
@@ -1942,10 +1992,14 @@ function resolveRuleElementChoices(element, { trigger = null, onComplete = null,
         getSummary: opt => summaryForGrantKind(spec.kind, opt),
       trigger,
       onConfirm: picked => {
-        update("Selected " + element.name + " choices", next => {
-          if (!Array.isArray(next[spec.kind])) next[spec.kind] = [];
-          for (const val of picked) {
-            if (!next[spec.kind].some(x => normalizeName(x) === normalizeName(val))) next[spec.kind].push(val);
+        update("Selected " + element.name + " choices", (next, prof) => {
+          if (typeof syncGrantedRuleElementPool === "function" && typeof ruleElementGrantSpecInfo === "function" && ruleElementGrantSpecInfo(spec)) {
+            syncGrantedRuleElementPool(next, initial, picked, spec, { profile: prof });
+          } else {
+            if (!Array.isArray(next[spec.kind])) next[spec.kind] = [];
+            for (const val of picked) {
+              if (!next[spec.kind].some(x => normalizeName(x) === normalizeName(val))) next[spec.kind].push(val);
+            }
           }
         });
         drainChildren(followUp);
@@ -1981,33 +2035,21 @@ function resolveRuleElementChoices(element, { trigger = null, onComplete = null,
       trigger,
       onConfirm: picked => {
         update("Selected " + element.name + " · " + picked.join(", "), (next, prof) => {
+          const optRule = typeof classOptionRule === "function" ? classOptionRule(element.name) : null;
+          const canonKey = optRule?.name || element.name;
           next.classOptionChoices = next.classOptionChoices || {};
-          next.classOptionChoices[element.name] = picked;
-          if (spec.kind === "fightingStyles") {
-            next.fightingStyles = next.fightingStyles || [];
-            for (const v of picked) {
-              if (!next.fightingStyles.some(x => normalizeName(x) === normalizeName(v))) next.fightingStyles.push(v);
-            }
-          } else if (spec.kind === "fightingMasteries") {
-            next.fightingMasteries = next.fightingMasteries || [];
-            for (const v of picked) {
-              if (!next.fightingMasteries.some(x => normalizeName(x) === normalizeName(v))) next.fightingMasteries.push(v);
-            }
-          } else if (spec.kind === "maneuvers") {
-            next.maneuvers = next.maneuvers || [];
-            for (const v of picked) {
-              if (!next.maneuvers.some(x => normalizeName(x) === normalizeName(v))) next.maneuvers.push(v);
-            }
-          } else if (spec.kind === "lightsaberForms") {
-            next.lightsaberForms = next.lightsaberForms || [];
-            for (const v of picked) {
-              if (!next.lightsaberForms.some(x => normalizeName(x) === normalizeName(v))) next.lightsaberForms.push(v);
-            }
-          } else if (spec.kind === "forcePowers" || spec.kind === "forceAtWill" || spec.kind === "techPowerLevel1") {
-            if (!Array.isArray(next.powers)) next.powers = [...activePowerNames(prof, next)];
-            for (const v of picked) {
-              if (!next.powers.some(x => normalizeName(x) === normalizeName(v))) next.powers.push(v);
-            }
+          const prevPicks = Array.isArray(next.classOptionChoices[canonKey])
+            ? [...next.classOptionChoices[canonKey]]
+            : (Array.isArray(next.classOptionChoices[element.name]) ? [...next.classOptionChoices[element.name]] : [...saved]);
+          if (canonKey !== element.name && Object.prototype.hasOwnProperty.call(next.classOptionChoices, element.name)) {
+            delete next.classOptionChoices[element.name];
+          }
+          next.classOptionChoices[canonKey] = picked;
+          if (typeof syncGrantedRuleElementPool === "function" && typeof ruleElementGrantSpecInfo === "function" && ruleElementGrantSpecInfo(spec)) {
+            syncGrantedRuleElementPool(next, prevPicks, picked, spec, {
+              profile: prof,
+              excludeSource: { type: "classOption", name: canonKey }
+            });
           } else if (spec.kind === "damageTypes" && normalizeName(element.name) === "dewback's instinct") {
             prof.dewback = picked.map(x => String(x).toLowerCase());
           }
@@ -2073,15 +2115,15 @@ function resolveRuleElementChoices(element, { trigger = null, onComplete = null,
       },
       trigger,
       onConfirm: picked => {
-        update("Updated " + spec.featureName + " (" + picked.join(", ") + ")", next => {
+        update("Updated " + spec.featureName + " (" + picked.join(", ") + ")", (next, prof) => {
           next.archetypeFeatureChoices = next.archetypeFeatureChoices || {};
+          const prevPicks = Array.isArray(next.archetypeFeatureChoices[spec.featureName]) ? [...next.archetypeFeatureChoices[spec.featureName]] : [];
           next.archetypeFeatureChoices[spec.featureName] = picked;
-          if (spec.grantsRuleElementKind === "lightsaberForm") {
-            next.lightsaberForms = next.lightsaberForms || [];
-            for (const v of picked) {
-              const canon = (typeof lightsaberFormRule === "function" && lightsaberFormRule(v)?.name) || v;
-              if (!next.lightsaberForms.some(x => normalizeName(x) === normalizeName(canon))) next.lightsaberForms.push(canon);
-            }
+          if (spec.grantsRuleElementKind && typeof syncGrantedRuleElementPool === "function" && typeof ruleElementGrantSpecInfo === "function" && ruleElementGrantSpecInfo(spec)) {
+            syncGrantedRuleElementPool(next, prevPicks, picked, spec, {
+              profile: prof,
+              excludeSource: { type: "archetypeFeature", name: spec.featureName }
+            });
           }
         });
         drainChildren([]);
@@ -2113,6 +2155,37 @@ function resolveRuleElementChoices(element, { trigger = null, onComplete = null,
         update("Updated " + profile.species + " (" + spec.traitName + ")", next => {
           next.speciesTraitChoices = next.speciesTraitChoices || {};
           next.speciesTraitChoices[spec.traitName] = picked;
+        });
+        drainChildren([]);
+      }
+    });
+    return;
+  }
+
+  if (element.kind === "startingClassTool" && element.spec) {
+    const spec = element.spec;
+    const saved = session.startingClassToolChoice ? [session.startingClassToolChoice] : [];
+    if (!forceEdit && saved.length >= 1) return drainChildren([]);
+    const { options, contextNote } = contextualizeChoiceOptions(
+      { kind: spec.kind, count: 1, label: spec.label, sourceLabel: spec.className || profile.className || "Class" },
+      profile, session, { currentSelection: saved }
+    );
+    const fixedNorm = new Set((spec.fixedTools || []).map(_choiceNorm));
+    const filteredOptions = options.filter(o => !fixedNorm.has(_choiceNorm(o)));
+    openMultiChoiceDialog({
+      title: (spec.className || profile.className || "Class") + " — Tool Proficiency",
+      label: spec.label,
+      contextNote,
+      count: 1,
+      options: filteredOptions,
+      initial: saved,
+      getCategory: opt => categoryForGrantKind(spec.kind, opt),
+      getPreview: opt => previewForGrantKind(spec.kind, opt),
+      getSummary: opt => summaryForGrantKind(spec.kind, opt),
+      trigger,
+      onConfirm: picked => {
+        update("Updated " + (spec.className || profile.className || "Class") + " starting tool proficiency", next => {
+          next.startingClassToolChoice = picked[0] || "";
         });
         drainChildren([]);
       }
@@ -2631,6 +2704,223 @@ function openSkillProficiencyEditorModal(trigger = null, onDone = null) {
 // slot is automatically linked instead of falsely flagging as "not chosen".
 // ============================================================================
 
+function _unattributedOwnedPoolEntries(profile, session, grantKind) {
+  const info = typeof ruleElementGrantSpecInfo === "function" ? ruleElementGrantSpecInfo(grantKind) : null;
+  if (!info || !session) return { unattributed: [], unattributedSet: new Set(), nativeSlots: 0, excessCount: 0, usedSet: new Set() };
+  const canon = info.canonicalize;
+  const canonNorm = v => normalizeName(canon(v));
+  const usedSet = new Set();
+  const ownedClassOptNorms = new Set((Array.isArray(session.classOptions) ? session.classOptions : []).map(normalizeName));
+
+  for (const feat of (session.feats || [])) {
+    if (!feat || typeof feat !== "object") continue;
+    const rule = typeof featRule === "function" ? featRule(feat.name) : null;
+    if (!rule) continue;
+    const ck = typeof featChoiceKind === "function" ? featChoiceKind(rule) : "";
+    const fInfo = typeof ruleElementGrantSpecInfo === "function"
+      ? (ruleElementGrantSpecInfo(ck) || ruleElementGrantSpecInfo(rule.choiceSpec) || ruleElementGrantSpecInfo(rule.extraChoiceSpec))
+      : null;
+    const hasUpgradeFormGrant = info.grantKind === "lightsaberForm" && Array.isArray(rule.effects)
+      && rule.effects.some(e => e?.type === "combatOptionGrant" && e.kind === "lightsaberForm");
+    if ((fInfo && fInfo.grantKind === info.grantKind) || hasUpgradeFormGrant) {
+      if (feat.choice) usedSet.add(canonNorm(feat.choice));
+      for (const mc of (Array.isArray(feat.multiChoice) ? feat.multiChoice : [])) if (mc) usedSet.add(canonNorm(mc));
+      if (info.grantKind === "power") {
+        for (const pc of (Array.isArray(feat.powersChoice) ? feat.powersChoice : [])) if (pc) usedSet.add(canonNorm(pc));
+      }
+    }
+  }
+  for (const [optName, picks] of Object.entries(session.classOptionChoices || {})) {
+    if (!ownedClassOptNorms.has(normalizeName(optName))) continue;
+    const spec = classOptionGrantSpec(optName, profile, session);
+    const oInfo = typeof ruleElementGrantSpecInfo === "function" ? ruleElementGrantSpecInfo(spec) : null;
+    if (!oInfo || oInfo.grantKind !== info.grantKind || !Array.isArray(picks)) continue;
+    for (const p of picks) if (p) usedSet.add(canonNorm(p));
+  }
+  if (info.grantKind === "lightsaberForm" || info.grantKind === "power") {
+    for (const picks of Object.values(session.archetypeFeatureChoices || {})) {
+      if (!Array.isArray(picks)) continue;
+      for (const p of picks) if (p) usedSet.add(canonNorm(p));
+    }
+  }
+
+  const lvl = Number(profile?.level) || 1;
+  const recClasses = (profile && typeof characterClasses === "function")
+    ? characterClasses(profile, session)
+    : (profile?.className ? [{ name: profile.className, levels: lvl }] : []);
+  let nativeSlots = 0;
+  if (info.grantKind === "fightingStyle") {
+    nativeSlots = recClasses.reduce((sum, ce) => {
+      const cn = normalizeName(ce.name);
+      if (cn === "fighter" && ce.levels >= 1) return sum + 1;
+      if ((cn === "guardian" || cn === "scout") && ce.levels >= 2) return sum + 1;
+      return sum;
+    }, 0);
+  } else if (info.grantKind === "lightsaberForm") {
+    const hasGuardianForm = recClasses.some(ce => normalizeName(ce.name) === "guardian" && ce.levels >= 3);
+    const hasFormStyle = (session.fightingStyles || []).some(s => normalizeName(s) === "formfighting style");
+    const hasFormMastery = (session.fightingMasteries || []).some(m => normalizeName(m) === "formfighting mastery");
+    nativeSlots = (hasGuardianForm ? 1 : 0) + (hasFormStyle ? 3 : 0);
+    if (hasFormMastery) nativeSlots += (nativeSlots >= 3 ? 7 : 3);
+  } else if (info.grantKind === "maneuver") {
+    const totalSupCap = (profile && typeof superiorityStats === "function") ? Number(superiorityStats(profile, session)?.knownCap || 0) : 0;
+    let choiceOptManeuvers = 0;
+    for (const optName of (session.classOptions || [])) {
+      const spec = classOptionGrantSpec(optName, profile, session);
+      const oInfo = typeof ruleElementGrantSpecInfo === "function" ? ruleElementGrantSpecInfo(spec) : null;
+      if (oInfo?.grantKind === "maneuver") choiceOptManeuvers += Number(spec.count || 1);
+    }
+    nativeSlots = Math.max(0, totalSupCap - choiceOptManeuvers);
+  }
+
+  const rawPool = Array.isArray(session[info.poolKey]) ? session[info.poolKey] : [];
+  const unattributed = [];
+  const unattributedSet = new Set();
+  for (const entry of rawPool) {
+    const cName = canon(entry);
+    const nk = normalizeName(cName);
+    if (!nk || usedSet.has(nk) || unattributedSet.has(nk)) continue;
+    unattributed.push(cName);
+    unattributedSet.add(nk);
+  }
+  const excessCount = Math.max(0, unattributed.length - nativeSlots);
+  return { unattributed, unattributedSet, nativeSlots, excessCount, usedSet };
+}
+
+function reconcileOwnedRuleElementChoices(profile, session) {
+  if (!profile || !session) return { availStyles: [], nativeStyleSlots: 0 };
+  const stInfo = _unattributedOwnedPoolEntries(profile, session, "fightingStyle");
+  const maInfo = _unattributedOwnedPoolEntries(profile, session, "fightingMastery");
+  const fmInfo = _unattributedOwnedPoolEntries(profile, session, "lightsaberForm");
+  const mnInfo = _unattributedOwnedPoolEntries(profile, session, "maneuver");
+  const availStyles = [...stInfo.unattributed];
+  const availMasteries = [...maInfo.unattributed];
+  const availForms = [...fmInfo.unattributed];
+  const availManeuvers = [...mnInfo.unattributed];
+  const nativeStyleSlots = stInfo.nativeSlots;
+  const nativeMasterySlots = maInfo.nativeSlots;
+  const nativeFormSlots = fmInfo.nativeSlots;
+  const nativeManeuverSlots = mnInfo.nativeSlots;
+
+  // Reconcile Feats (Fighting Master, Fighting Stylist, Formfighting Dabbler, Resilient)
+  const clsRec = typeof classRecord === "function" ? classRecord(profile.className) : null;
+  const nativeSaves = new Set((clsRec?.savingThrows || []).map(normalizeName));
+  const usedResilientSaves = new Set((session.feats || []).filter(f => (typeof featRule === "function" ? featRule(f.name) : null)?.choiceSpec?.kind === "savingThrow" && f.choice).map(f => normalizeName(f.choice)));
+  const extraSaves = (profile.saveProficiencies || []).filter(ab => !nativeSaves.has(normalizeName(ab)) && !usedResilientSaves.has(normalizeName(ab)));
+
+  for (const feat of (session.feats || [])) {
+    const rule = typeof featRule === "function" ? featRule(feat.name) : null;
+    if (!rule) continue;
+    const ck = featChoiceKind(rule);
+    if (!feat.choice) {
+      if (ck === "fightingMastery" && availMasteries.length > nativeMasterySlots) {
+        feat.choice = availMasteries.shift();
+      } else if (ck === "fightingStyle" && availStyles.length > nativeStyleSlots) {
+        feat.choice = availStyles.pop();
+      } else if (ck === "lightsaberForm" && availForms.length > nativeFormSlots) {
+        feat.choice = availForms.pop();
+      } else if (rule.choiceSpec?.kind === "savingThrow" && extraSaves.length) {
+        feat.choice = extraSaves.shift();
+        usedResilientSaves.add(normalizeName(feat.choice));
+      }
+    }
+    const extraSpec = extraFeatChoiceSpec(rule, profile, session);
+    if (extraSpec && extraSpec.kind === "lightsaberForms" && availForms.length > nativeFormSlots) {
+      const cgForm = (rule.effects || []).find(e => e.type === "combatOptionGrant" && e.kind === "lightsaberForm" && Array.isArray(e.upgradeThresholds));
+      let effectiveCount = Number(extraSpec.count || 1);
+      if (cgForm) {
+        const otherOwnedCount = Math.min((session.lightsaberForms || []).length, nativeFormSlots + fmInfo.usedSet.size);
+        const totalForms = typeof SW5E_LIGHTSABER_FORMS !== "undefined" ? SW5E_LIGHTSABER_FORMS.length : 20;
+        effectiveCount = Number(cgForm.count) || 1;
+        for (const th of cgForm.upgradeThresholds) {
+          if (otherOwnedCount >= Number(th.ownedAtLeast || 0)) {
+            effectiveCount = th.count === "remaining" ? Math.max(1, totalForms - otherOwnedCount) : Number(th.count);
+          }
+        }
+      }
+      const curMulti = Array.isArray(feat.multiChoice) ? feat.multiChoice.filter(Boolean) : [];
+      const curTotal = effectiveCount > 1 ? curMulti.length : ((feat.choice || curMulti.length) ? 1 : 0);
+      const need = Math.max(0, effectiveCount - curTotal);
+      if (need > 0) {
+        const take = Math.min(need, availForms.length - nativeFormSlots);
+        if (effectiveCount > 1) {
+          feat.multiChoice = [...curMulti];
+          for (let i = 0; i < take; i++) feat.multiChoice.push(availForms.pop());
+        } else if (take > 0) {
+          feat.choice = availForms.pop();
+        }
+      }
+    }
+  }
+
+  // Reconcile Customizations declaring grantsRuleElementKind or combat-option/power choiceSpec
+  const seenOpt = new Set();
+  for (const optName of (session.classOptions || [])) {
+    const optRule = typeof classOptionRule === "function" ? classOptionRule(optName) : null;
+    const canonOptName = optRule?.name || optName;
+    const optKey = normalizeName(canonOptName);
+    if (seenOpt.has(optKey)) continue;
+    seenOpt.add(optKey);
+    const spec = classOptionGrantSpec(canonOptName, profile, session);
+    if (!spec) continue;
+    const gInfo = typeof ruleElementGrantSpecInfo === "function" ? ruleElementGrantSpecInfo(spec) : null;
+    if (!gInfo) continue;
+    const rawSaved = session.classOptionChoices?.[canonOptName] ?? session.classOptionChoices?.[optName];
+    const existing = Array.isArray(rawSaved) ? rawSaved.filter(Boolean) : [];
+    const need = Math.max(0, Number(spec.count || 1) - existing.length);
+    if (need <= 0) continue;
+    const setChoices = (picks) => {
+      session.classOptionChoices = session.classOptionChoices || {};
+      session.classOptionChoices[canonOptName] = picks;
+    };
+    if (gInfo.grantKind === "fightingStyle" && availStyles.length > nativeStyleSlots) {
+      const take = Math.min(need, availStyles.length - nativeStyleSlots);
+      const nextPicks = [...existing];
+      for (let i = 0; i < take; i++) nextPicks.push(availStyles.pop());
+      setChoices(nextPicks);
+    } else if (gInfo.grantKind === "fightingMastery" && availMasteries.length > nativeMasterySlots) {
+      const take = Math.min(need, availMasteries.length - nativeMasterySlots);
+      const nextPicks = [...existing];
+      for (let i = 0; i < take; i++) nextPicks.push(availMasteries.shift());
+      setChoices(nextPicks);
+    } else if (gInfo.grantKind === "lightsaberForm" && availForms.length > nativeFormSlots) {
+      const take = Math.min(need, availForms.length - nativeFormSlots);
+      const nextPicks = [...existing];
+      for (let i = 0; i < take; i++) nextPicks.push(availForms.pop());
+      setChoices(nextPicks);
+    } else if (gInfo.grantKind === "maneuver" && availManeuvers.length > nativeManeuverSlots) {
+      const take = Math.min(need, availManeuvers.length - nativeManeuverSlots);
+      const nextPicks = [...existing];
+      for (let i = 0; i < take; i++) nextPicks.push(availManeuvers.pop());
+      setChoices(nextPicks);
+    } else if (gInfo.grantKind === "power" && Array.isArray(session.powers) && session.powers.length) {
+      const existingNorms = new Set(existing.map(normalizeName));
+      const matching = session.powers.filter(pn => {
+        if (existingNorms.has(normalizeName(pn))) return false;
+        const pRule = typeof powerRule === "function" ? powerRule(pn) : null;
+        if (!pRule) return false;
+        if (spec.kind === "forcePowers") {
+          if (normalizeName(pRule.type) !== "force") return false;
+          if (spec.alignmentFilter && normalizeName(pRule.alignment) !== normalizeName(spec.alignmentFilter)) return false;
+          return true;
+        }
+        if (spec.kind === "forceAtWill") {
+          return normalizeName(pRule.type) === "force" && Number(pRule.level) === 0;
+        }
+        if (spec.kind === "techPowerLevel1") {
+          return normalizeName(pRule.type) === "tech" && Number(pRule.level) === 1;
+        }
+        return false;
+      });
+      if (matching.length) {
+        setChoices([...existing, ...matching.slice(0, need)]);
+      }
+    }
+  }
+
+  return { availStyles, nativeStyleSlots };
+}
+
 function reconcileCharacterChoices(profile, session, opts = {}) {
   if (!profile || !session) return;
   const runImportPromotion = Boolean(opts.forceImportPromotion || !session._importReconciled);
@@ -2724,115 +3014,13 @@ function reconcileCharacterChoices(profile, session, opts = {}) {
     }
   }
 
-  // B. Track already-attributed Fighting Masteries, Fighting Styles, Lightsaber Forms
-  const usedMasteries = new Set();
-  const usedStyles = new Set();
-  const usedForms = new Set();
-
-  for (const feat of (session.feats || [])) {
-    const rule = typeof featRule === "function" ? featRule(feat.name) : null;
-    const ck = featChoiceKind(rule);
-    if (!feat.choice) continue;
-    if (ck === "fightingMastery") usedMasteries.add(normalizeName(feat.choice));
-    if (ck === "fightingStyle") usedStyles.add(normalizeName(feat.choice));
-    if (ck === "lightsaberForm") usedForms.add(normalizeName(feat.choice));
-  }
-  for (const [optName, picks] of Object.entries(session.classOptionChoices || {})) {
-    const spec = classOptionGrantSpec(optName);
-    if (!spec || !Array.isArray(picks)) continue;
-    for (const p of picks) {
-      if (spec.kind === "fightingMasteries") usedMasteries.add(normalizeName(p));
-      if (spec.kind === "fightingStyles") usedStyles.add(normalizeName(p));
-      if (spec.kind === "lightsaberForms") usedForms.add(normalizeName(p));
-    }
-  }
-
-  // Reserve native class Fighting Style / Lightsaber Form slots (multiclass-safe) so we don't steal them for feats/customizations
-  const clsNorm = normalizeName(profile.className || "");
-  const lvl = Number(profile.level) || 1;
-  const recClasses = typeof characterClasses === "function"
-    ? characterClasses(profile, session)
-    : (profile.className ? [{ name: profile.className, levels: lvl }] : []);
-  const nativeStyleSlots = recClasses.reduce((sum, ce) => {
-    const cn = normalizeName(ce.name);
-    if (cn === "fighter" && ce.levels >= 1) return sum + 1;
-    if ((cn === "guardian" || cn === "scout") && ce.levels >= 2) return sum + 1;
-    return sum;
-  }, 0);
-  const nativeFormSlots = recClasses.some(ce => normalizeName(ce.name) === "guardian" && ce.levels >= 3) ? 1 : 0;
-
-  const availMasteries = (session.fightingMasteries || []).filter(m => !usedMasteries.has(normalizeName(m)));
-  const availStyles = (session.fightingStyles || []).filter(s => !usedStyles.has(normalizeName(s)));
-  const availForms = (session.lightsaberForms || []).filter(f => !usedForms.has(normalizeName(f)));
-
-  // C. Reconcile Feats (Fighting Master, Fighting Stylist, Formfighting Dabbler, Resilient)
-  const clsRec = typeof classRecord === "function" ? classRecord(profile.className) : null;
-  const nativeSaves = new Set((clsRec?.savingThrows || []).map(normalizeName));
-  const usedResilientSaves = new Set((session.feats || []).filter(f => (typeof featRule === "function" ? featRule(f.name) : null)?.choiceSpec?.kind === "savingThrow" && f.choice).map(f => normalizeName(f.choice)));
-  const extraSaves = (profile.saveProficiencies || []).filter(ab => !nativeSaves.has(normalizeName(ab)) && !usedResilientSaves.has(normalizeName(ab)));
-
-  for (const feat of (session.feats || [])) {
-    const rule = typeof featRule === "function" ? featRule(feat.name) : null;
-    if (!rule || feat.choice) continue;
-    const ck = featChoiceKind(rule);
-    if (ck === "fightingMastery" && availMasteries.length) {
-      feat.choice = availMasteries.shift();
-      usedMasteries.add(normalizeName(feat.choice));
-    } else if (ck === "fightingStyle" && availStyles.length > nativeStyleSlots) {
-      feat.choice = availStyles.pop();
-      usedStyles.add(normalizeName(feat.choice));
-    } else if (ck === "lightsaberForm" && availForms.length > nativeFormSlots) {
-      feat.choice = availForms.pop();
-      usedForms.add(normalizeName(feat.choice));
-    } else if (rule.choiceSpec?.kind === "savingThrow" && extraSaves.length) {
-      feat.choice = extraSaves.shift();
-      usedResilientSaves.add(normalizeName(feat.choice));
-    }
-  }
-
-  // D. Reconcile Customizations that grant Styles / Masteries / Forms
-  session.classOptionChoices = session.classOptionChoices || {};
-  for (const optName of (session.classOptions || [])) {
-    const spec = classOptionGrantSpec(optName, profile, session);
-    if (!spec) continue;
-    const existing = session.classOptionChoices[optName] || [];
-    if (existing.length >= spec.count) continue;
-    if (spec.kind === "fightingStyles" && availStyles.length > nativeStyleSlots) {
-      const pick = availStyles.pop();
-      session.classOptionChoices[optName] = [pick];
-      usedStyles.add(normalizeName(pick));
-    } else if (spec.kind === "fightingMasteries" && availMasteries.length) {
-      const pick = availMasteries.shift();
-      session.classOptionChoices[optName] = [pick];
-      usedMasteries.add(normalizeName(pick));
-    } else if (spec.kind === "lightsaberForms" && availForms.length > nativeFormSlots) {
-      const pick = availForms.pop();
-      session.classOptionChoices[optName] = [pick];
-      usedForms.add(normalizeName(pick));
-    } else if (spec.kind === "forcePowers" && Array.isArray(session.powers) && session.powers.length) {
-      const matching = session.powers.filter(pn => {
-        const pRule = typeof powerRule === "function" ? powerRule(pn) : null;
-        if (!pRule || normalizeName(pRule.type) !== "force") return false;
-        if (spec.alignmentFilter && normalizeName(pRule.alignment) !== normalizeName(spec.alignmentFilter)) return false;
-        return true;
-      });
-      if (matching.length) {
-        session.classOptionChoices[optName] = matching.slice(0, spec.count);
-      }
-    } else if (spec.kind === "techPowerLevel1" && Array.isArray(session.powers) && session.powers.length) {
-      const matching = session.powers.filter(pn => {
-        const pRule = typeof powerRule === "function" ? powerRule(pn) : null;
-        return pRule && normalizeName(pRule.type) === "tech" && Number(pRule.level) === 1;
-      });
-      if (matching.length) {
-        session.classOptionChoices[optName] = matching.slice(0, spec.count);
-      }
-    }
-  }
+  // B-D. Link already-owned unattributed pool entries to already-owned Feats & Customizations
+  const { availStyles, nativeStyleSlots } = reconcileOwnedRuleElementChoices(profile, session);
 
   // E. Infer style-granting Customization when a non-style class owns an unattributed Fighting Style (once on import/migration)
+  const clsNorm = normalizeName(profile.className || "");
   const styleGrantOpt = (runImportPromotion && typeof SW5E_CLASS_OPTIONS !== "undefined")
-    ? SW5E_CLASS_OPTIONS.find(o => normalizeName(o.className) === clsNorm && (o.choiceSpec?.kind === "fightingStyles" || (o.effects || []).some(e => e.type === "combatOptionGrant" && e.kind === "fightingStyle")) && (typeof checkClassOptionPrerequisite !== "function" || checkClassOptionPrerequisite(profile, session, o).met))
+    ? SW5E_CLASS_OPTIONS.find(o => normalizeName(o.className) === clsNorm && (o.choiceSpec?.grantsRuleElementKind === "fightingStyle" || o.choiceSpec?.kind === "fightingStyles" || (o.effects || []).some(e => e.type === "combatOptionGrant" && e.kind === "fightingStyle")) && (typeof checkClassOptionPrerequisite !== "function" || checkClassOptionPrerequisite(profile, session, o).met))
     : null;
   const inferredOptName = styleGrantOpt?.name || "";
   if (inferredOptName && availStyles.length > nativeStyleSlots) {
@@ -2844,8 +3032,8 @@ function reconcileCharacterChoices(profile, session, opts = {}) {
       const pick = availStyles.pop();
       session.classOptions = session.classOptions || [];
       session.classOptions.push(inferredOptName);
+      session.classOptionChoices = session.classOptionChoices || {};
       session.classOptionChoices[inferredOptName] = [pick];
-      usedStyles.add(normalizeName(pick));
     }
   }
 
@@ -2918,6 +3106,7 @@ function auditArchetypeChecks(profile, session, ctx = _buildAuditContext(profile
         className: cEntry.name,
         archetypeFlavor: cEntry.archetypeFlavor || "Archetype",
         severity: "missing",
+        badgeType: "needsChoice",
         title: (isMultiClass ? (cEntry.name + " · ") : "") + (cEntry.archetypeFlavor || "Archetype") + " not selected",
         detail: (() => { const sf = _singularArchetypeFlavor(cEntry.archetypeFlavor || "Archetype"); return cEntry.name + " chooses " + (/^[aeiou]/i.test(sf) ? "an " : "a ") + sf + " at Level " + archUnlock + "."; })() +
           (sugForCls ? " Detected from export: " + sugForCls + "." : ""),
@@ -2927,12 +3116,15 @@ function auditArchetypeChecks(profile, session, ctx = _buildAuditContext(profile
     const _archRec = cEntry.archetypeRecord || (cEntry.archetype && typeof archetypeRecord === "function" ? archetypeRecord(cEntry.archetype, cEntry.name) : null);
     if (_archRec) {
       for (const aSpec of archetypeFeatureChoiceSpecs(_archRec, cEntry.levels, session)) {
-        const saved = session.archetypeFeatureChoices?.[aSpec.featureName] || [];
+        const _rawSaved = session.archetypeFeatureChoices?.[aSpec.featureName];
+        const saved = Array.isArray(_rawSaved) ? _rawSaved : (typeof _rawSaved === "string" && _rawSaved.trim() ? [_rawSaved.trim()] : []);
         if (saved.length < aSpec.count) {
           items.push({
             id: "archFeat-" + normalizeName(aSpec.featureName),
             kind: "archetypeFeature",
             severity: "choice",
+            badgeType: "remaining",
+            badgeCount: aSpec.count - saved.length,
             archName: _archRec.name,
             spec: aSpec,
             title: _archRec.name + " · " + aSpec.featureName,
@@ -2943,6 +3135,8 @@ function auditArchetypeChecks(profile, session, ctx = _buildAuditContext(profile
             id: "archFeatOver-" + normalizeName(aSpec.featureName),
             kind: "archetypeFeature",
             severity: "over",
+            badgeType: "overCap",
+            badgeCount: saved.length - aSpec.count,
             archName: _archRec.name,
             spec: aSpec,
             title: _archRec.name + " · " + aSpec.featureName + " (" + saved.length + " / " + aSpec.count + " chosen)",
@@ -2969,6 +3163,7 @@ function auditArchetypeChecks(profile, session, ctx = _buildAuditContext(profile
               kind: "archetypeFeature",
               severity: "choice",
               overCap: true,
+              badgeType: "invalid",
               archName: _archRec.name,
               spec: aSpec,
               title: _archRec.name + " · " + aSpec.featureName + " — invalid selection (" + invalid.join(", ") + ")",
@@ -2991,6 +3186,7 @@ function auditArchetypeChecks(profile, session, ctx = _buildAuditContext(profile
               id: "archFeatPrereq-" + normalizeName(aSpec.featureName),
               kind: "archetypeFeature",
               severity: "over",
+              badgeType: "unmetPrereq",
               archName: _archRec.name,
               spec: aSpec,
               title: _archRec.name + " · " + aSpec.featureName + " (unmet prerequisite)",
@@ -3017,6 +3213,7 @@ function auditClassFeatureChoices(profile, session, ctx = _buildAuditContext(pro
       id: "forceAffinity",
       kind: "forceAffinity",
       severity: "choice",
+      badgeType: badAff ? "invalid" : "needsChoice",
       title: badAff ? ("Force Affinity invalid (" + session.forceAffinity + ")") : "Force Affinity not chosen",
       detail: "Choose your 3rd-level Consular Force Affinity (Ashla, Bendu, or Bogan).",
       options: ["Ashla", "Bendu", "Bogan"]
@@ -3030,6 +3227,7 @@ function auditClassFeatureChoices(profile, session, ctx = _buildAuditContext(pro
       id: "channelForceChoice",
       kind: "channelForceChoice",
       severity: "choice",
+      badgeType: badCf ? "invalid" : "needsChoice",
       title: badCf ? ("Channel the Force effect invalid (" + session.channelForceChoice + ")") : "Channel the Force effect not chosen",
       detail: "Choose your starting 1st-level Guardian Channel the Force effect (Cause Harm or Lend Aid).",
       options: ["Cause Harm", "Lend Aid"]
@@ -3045,6 +3243,7 @@ function auditClassFeatureChoices(profile, session, ctx = _buildAuditContext(pro
       id: "classCapstoneChoice",
       kind: "classCapstoneChoice",
       severity: "choice",
+      badgeType: badChoice ? "invalid" : "needsChoice",
       title: badChoice ? ("Primal Champion ability invalid (" + session.classChoice + ")") : "Primal Champion ability not chosen",
       detail: "Choose Strength or Dexterity to increase by 2 (maximum 22) alongside +2 Constitution.",
       options: ["Strength", "Dexterity"]
@@ -3056,6 +3255,7 @@ function auditClassFeatureChoices(profile, session, ctx = _buildAuditContext(pro
       id: "classCapstoneChoice",
       kind: "classCapstoneChoice",
       severity: "choice",
+      badgeType: badChoice ? "invalid" : "needsChoice",
       title: badChoice ? ("One with the Force ability invalid (" + session.classChoice + ")") : "One with the Force ability not chosen",
       detail: "Choose Wisdom or Charisma to increase by 4 (maximum 24).",
       options: ["Wisdom", "Charisma"]
@@ -3074,6 +3274,7 @@ function auditClassFeatureChoices(profile, session, ctx = _buildAuditContext(pro
         id: "signaturePower",
         kind: "signaturePower",
         severity: "choice",
+        badgeType: curSig ? "invalid" : "needsChoice",
         title: curSig ? ("Signature 3rd-level Force power invalid (" + curSig + ")") : "Signature 3rd-level Force power not chosen",
         detail: "Choose one known 3rd-level Force power to cast once per short or long rest without expending Force Points."
       });
@@ -3085,6 +3286,7 @@ function auditClassFeatureChoices(profile, session, ctx = _buildAuditContext(pro
       id: "classCapstoneChoice",
       kind: "classCapstoneChoice",
       severity: "choice",
+      badgeType: badChoice ? "invalid" : "needsChoice",
       title: badChoice ? ("Master of Combat ability invalid (" + session.classChoice + ")") : "Master of Combat ability not chosen",
       detail: "Choose Strength or Dexterity to increase by 2 (maximum 22) alongside +2 Constitution.",
       options: ["Strength", "Dexterity"]
@@ -3101,6 +3303,7 @@ function auditClassFeatureChoices(profile, session, ctx = _buildAuditContext(pro
         id: "classCapstoneChoice",
         kind: "classCapstoneChoice",
         severity: "choice",
+        badgeType: badChoice ? "invalid" : "needsChoice",
         title: badChoice ? ("Perfect Self ability invalid (" + session.classChoice + ")") : "Perfect Self ability not chosen",
         detail: "Choose " + monkCapOpts.join(", ") + " to increase by 2 (maximum 22) alongside +2 Dexterity.",
         options: monkCapOpts
@@ -3113,6 +3316,7 @@ function auditClassFeatureChoices(profile, session, ctx = _buildAuditContext(pro
       id: "classCapstoneChoice",
       kind: "classCapstoneChoice",
       severity: "choice",
+      badgeType: badChoice ? "invalid" : "needsChoice",
       title: badChoice ? ("Foe Slayer ability invalid (" + session.classChoice + ")") : "Foe Slayer ability not chosen",
       detail: "Choose Strength or Dexterity to increase by 2 (maximum 22) alongside +2 Intelligence.",
       options: ["Strength", "Dexterity"]
@@ -3124,6 +3328,7 @@ function auditClassFeatureChoices(profile, session, ctx = _buildAuditContext(pro
       id: "classCapstoneChoice",
       kind: "classCapstoneChoice",
       severity: "choice",
+      badgeType: badChoice ? "invalid" : "needsChoice",
       title: badChoice ? ("Center of the Force ability invalid (" + session.classChoice + ")") : "Center of the Force ability not chosen",
       detail: "Choose Wisdom or Charisma to increase by 2 (maximum 22) alongside +2 Dexterity.",
       options: ["Wisdom", "Charisma"]
@@ -3166,6 +3371,7 @@ function auditFeatBudgetAndChoices(profile, session, ctx = _buildAuditContext(pr
         id: "backgroundFeat",
         kind: "backgroundFeat",
         severity: "missing",
+        badgeType: "needsChoice",
         title: "Background feat not selected",
         detail: profile.background + " grants a starting feat from its background list.",
         options: bgFeats,
@@ -3180,6 +3386,8 @@ function auditFeatBudgetAndChoices(profile, session, ctx = _buildAuditContext(pr
         id: "featBudgetUnder",
         kind: "featBudgetUnder",
         severity: "missing",
+        badgeType: "remaining",
+        badgeCount: remainingFeats,
         remaining: remainingFeats,
         title: "Feats remaining (" + featBudget.counted + " / " + featBudget.expected + ")",
         detail: "You can select " + remainingFeats + " more feat" + (remainingFeats === 1 ? "" : "s") + " from your character's feat budget."
@@ -3191,6 +3399,8 @@ function auditFeatBudgetAndChoices(profile, session, ctx = _buildAuditContext(pr
         kind: "featBudgetOver",
         severity: "choice",
         overCap: true,
+        badgeType: "overCap",
+        badgeCount: overBy,
         overBy,
         title: "Too many feats selected (" + featBudget.counted + " / " + featBudget.expected + ")",
         detail: "You have " + overBy + " more feat" + (overBy === 1 ? "" : "s") + " than your expected budget (background + advancement slots)."
@@ -3226,6 +3436,7 @@ function auditFeatBudgetAndChoices(profile, session, ctx = _buildAuditContext(pr
         id: "feat-" + idx + "-" + feat.name,
         kind: "featChoice",
         severity: "choice",
+        badgeType: "needsChoice",
         featIndex: idx,
         featName: feat.name,
         needsAbility,
@@ -3265,6 +3476,7 @@ function auditFeatOverChecks(profile, session, ctx = _buildAuditContext(profile,
           kind: "featOver",
           overCap: true,
           severity: "missing",
+          badgeType: "duplicate",
           featName: "Weapon Focused",
           title: "Duplicate Weapon Focus (" + canon + ")",
           detail: "You can't take a Weapon Focus option more than once. Remove the duplicate selection."
@@ -3293,6 +3505,7 @@ function auditFeatOverChecks(profile, session, ctx = _buildAuditContext(profile,
           kind: "featOver",
           overCap: true,
           severity: "missing",
+          badgeType: "duplicate",
           featName: "Weapon Supremacist",
           title: "Duplicate Weapon Supremacy (" + canon + ")",
           detail: "You can't take a Weapon Supremacy option more than once. Remove the duplicate selection."
@@ -3315,6 +3528,8 @@ function auditFeatOverChecks(profile, session, ctx = _buildAuditContext(profile,
         kind: "featOver",
         overCap: true,
         severity: "missing",
+        badgeType: rule.repeatable ? "overCap" : "duplicate",
+        ...(rule.repeatable ? { badgeCount: count - maxAllowed } : {}),
         featIndex: idx,
         featName: rule.name,
         title: rule.repeatable
@@ -3336,6 +3551,7 @@ function auditFeatOverChecks(profile, session, ctx = _buildAuditContext(profile,
           kind: "featOver",
           overCap: true,
           severity: "missing",
+          badgeType: "duplicate",
           featIndex: idx,
           featName: rule.name,
           title: rule.name + " duplicate choice (" + distinctPick + ")",
@@ -3353,6 +3569,8 @@ function auditFeatOverChecks(profile, session, ctx = _buildAuditContext(profile,
         kind: "featOver",
         overCap: true,
         severity: "missing",
+        badgeType: "overCap",
+        badgeCount: curCnt - extraSpecOver.count,
         featIndex: idx,
         featName: rule.name,
         title: rule.name + " has too many selections (" + curCnt + "/" + extraSpecOver.count + ")",
@@ -3367,6 +3585,7 @@ function auditFeatOverChecks(profile, session, ctx = _buildAuditContext(profile,
           kind: "featOver",
           overCap: true,
           severity: "missing",
+          badgeType: "unmetPrereq",
           featIndex: idx,
           featName: rule.name,
           title: rule.name + " prerequisite not met",
@@ -3382,6 +3601,7 @@ function auditFeatOverChecks(profile, session, ctx = _buildAuditContext(profile,
           kind: "featOver",
           overCap: true,
           severity: "choice",
+          badgeType: "invalid",
           featIndex: idx,
           featName: rule.name,
           title: rule.name + " — invalid selection (" + feat.choice + ")",
@@ -3425,6 +3645,7 @@ function auditFeatOverChecks(profile, session, ctx = _buildAuditContext(profile,
           kind: "featOver",
           overCap: true,
           severity: "choice",
+          badgeType: "invalid",
           featIndex: idx,
           featName: rule.name,
           title: rule.name + " — invalid power selection (" + invalidPowers.join(", ") + ")",
@@ -3453,6 +3674,7 @@ function auditFeatOverChecks(profile, session, ctx = _buildAuditContext(profile,
             kind: "featOver",
             overCap: true,
             severity: "missing",
+            badgeType: "duplicate",
             featIndex: idx,
             featName: rule.name,
             title: rule.name + " duplicate selection (" + pk + ")",
@@ -3468,6 +3690,7 @@ function auditFeatOverChecks(profile, session, ctx = _buildAuditContext(profile,
             kind: "featOver",
             overCap: true,
             severity: "missing",
+            badgeType: "invalid",
             featIndex: idx,
             featName: rule.name,
             title: rule.name + " invalid selection (" + pk + ")",
@@ -3495,6 +3718,7 @@ function auditFeatOverChecks(profile, session, ctx = _buildAuditContext(profile,
               kind: "featOver",
               overCap: true,
               severity: "missing",
+              badgeType: "unmetPrereq",
               featIndex: idx,
               featName: rule.name,
               title: rule.name + " (" + wepRec.name + ") prerequisite not met",
@@ -3517,6 +3741,7 @@ function auditFeatOverChecks(profile, session, ctx = _buildAuditContext(profile,
               kind: "featOver",
               overCap: true,
               severity: "missing",
+              badgeType: "unmetPrereq",
               featIndex: idx,
               featName: rule.name,
               title: rule.name + " (" + ciRec.label + ") prerequisite not met",
@@ -3538,6 +3763,7 @@ function auditFeatOverChecks(profile, session, ctx = _buildAuditContext(profile,
             kind: "featOver",
             overCap: true,
             severity: "missing",
+            badgeType: "duplicate",
             featIndex: idx,
             featName: rule.name,
             title: rule.name + " duplicate selection (" + pk + ")",
@@ -3555,6 +3781,7 @@ function auditFeatOverChecks(profile, session, ctx = _buildAuditContext(profile,
               kind: "featOver",
               overCap: true,
               severity: "missing",
+              badgeType: "unmetPrereq",
               featIndex: idx,
               featName: rule.name,
               title: rule.name + " (" + mcRec.className + ") prerequisite not met",
@@ -3576,6 +3803,7 @@ function auditFeatOverChecks(profile, session, ctx = _buildAuditContext(profile,
             kind: "featOver",
             overCap: true,
             severity: "missing",
+            badgeType: "unmetPrereq",
             featIndex: idx,
             featName: rule.name,
             title: rule.name + " (" + scRec.className + ") prerequisite not met",
@@ -3623,6 +3851,7 @@ function auditImprovementChecks(profile, session, ctx = _buildAuditContext(profi
           kind: "classOptions",
           overCap: true,
           severity: "missing",
+          badgeType: "duplicate",
           poolName: "Class Improvement",
           title: "Duplicate Class Improvement (" + ciRec.label + ")",
           detail: ciRec.label + " is enabled more than once. Disable the duplicate in the Class tab."
@@ -3638,6 +3867,7 @@ function auditImprovementChecks(profile, session, ctx = _buildAuditContext(profi
             kind: "classOptions",
             overCap: true,
             severity: "missing",
+            badgeType: "unmetPrereq",
             poolName: "Class Improvement",
             title: "Class Improvement (" + ciRec.label + ") prerequisite not met",
             detail: (cpr.missing.join("; ") || ciRec.prerequisite) + ". Disable it in the Class tab."
@@ -3657,6 +3887,7 @@ function auditImprovementChecks(profile, session, ctx = _buildAuditContext(profi
           kind: "featOver",
           overCap: true,
           severity: "missing",
+          badgeType: "duplicate",
           featName: "Multiclass Improvement",
           title: "Duplicate Multiclass Improvement (" + pk + ")",
           detail: "Remove the duplicate Multiclass Improvement entry."
@@ -3673,6 +3904,7 @@ function auditImprovementChecks(profile, session, ctx = _buildAuditContext(profi
             kind: "featOver",
             overCap: true,
             severity: "missing",
+            badgeType: "unmetPrereq",
             featName: "Multiclass Improvement",
             title: mcRec.className + " Multiclass Improvement prerequisite not met",
             detail: (mpr.missing.join("; ") || mcRec.prerequisite) + "."
@@ -3692,6 +3924,7 @@ function auditImprovementChecks(profile, session, ctx = _buildAuditContext(profi
           kind: "featOver",
           overCap: true,
           severity: "missing",
+          badgeType: "duplicate",
           featName: "Splashclass Improvement",
           title: "Duplicate Splashclass Improvement (" + pk + ")",
           detail: "Remove the duplicate Splashclass Improvement entry."
@@ -3708,6 +3941,7 @@ function auditImprovementChecks(profile, session, ctx = _buildAuditContext(profi
             kind: "featOver",
             overCap: true,
             severity: "missing",
+            badgeType: "unmetPrereq",
             featName: "Splashclass Improvement",
             title: scRec.className + " Splashclass Improvement prerequisite not met",
             detail: (spr.missing.join("; ") || scRec.prerequisite) + "."
@@ -3734,6 +3968,7 @@ function auditSpeciesAndBackgroundChoices(profile, session, ctx = _buildAuditCon
       id: "speciesChoice",
       kind: "speciesChoice",
       severity: "choice",
+      badgeType: "needsChoice",
       title: sp.name + " trait choice needed",
       detail: "Select " + sp.choiceSpec.label + ".",
       choiceSpec: sp.choiceSpec
@@ -3744,6 +3979,7 @@ function auditSpeciesAndBackgroundChoices(profile, session, ctx = _buildAuditCon
       kind: "speciesChoice",
       severity: "choice",
       overCap: true,
+      badgeType: "invalid",
       title: sp.name + " · " + sp.choiceSpec.label + " — invalid selection (" + session.speciesChoice + ")",
       detail: "Select a valid option for " + sp.choiceSpec.label + ".",
       choiceSpec: sp.choiceSpec
@@ -3769,6 +4005,8 @@ function auditSpeciesAndBackgroundChoices(profile, session, ctx = _buildAuditCon
         kind: "speciesTrait",
         severity: "choice",
         overCap: true,
+        badgeType: "overCap",
+        badgeCount: rawSaved.length - tSpec.count,
         spec: tSpec,
         title: sp.name + " · " + tSpec.traitName + " — too many selections (" + rawSaved.length + " / " + tSpec.count + ")",
         detail: sp.name + " grants only " + tSpec.count + " selection" + (tSpec.count === 1 ? "" : "s") + " for " + tSpec.traitName + "."
@@ -3779,6 +4017,7 @@ function auditSpeciesAndBackgroundChoices(profile, session, ctx = _buildAuditCon
         kind: "speciesTrait",
         severity: "choice",
         overCap: true,
+        badgeType: "duplicate",
         spec: tSpec,
         title: sp.name + " · " + tSpec.traitName + " — duplicate selection (" + dupPicks.join(", ") + ")",
         detail: "Choose distinct options for " + sp.name + " · " + tSpec.traitName + "."
@@ -3790,6 +4029,8 @@ function auditSpeciesAndBackgroundChoices(profile, session, ctx = _buildAuditCon
         id: "speciesTrait-" + tSpec.traitName,
         kind: "speciesTrait",
         severity: "choice",
+        badgeType: "remaining",
+        badgeCount: tSpec.count - rawSaved.length,
         spec: tSpec,
         title: sp.name + " · " + tSpec.traitName,
         detail: "Choose " + tSpec.label.toLowerCase() + "."
@@ -3805,11 +4046,71 @@ function auditSpeciesAndBackgroundChoices(profile, session, ctx = _buildAuditCon
         kind: "speciesTraitStale",
         severity: "choice",
         overCap: true,
+        badgeType: "stale",
         traitKey,
         title: sp.name + " — stale species choice (" + list.join(", ") + ")",
         detail: sp.name + " does not have a matching trait choice slot for \"" + traitKey + "\"."
       });
     }
+  }
+
+  // 5a-2. Starting Class Tool Proficiency Choice (Engineer, Operative, Scholar, Sentinel)
+  const startClsEntry = typeof characterClasses === "function" ? characterClasses(profile, session).find(e => e.isStarting) : null;
+  const startToolSpec = (startClsEntry?.record && typeof startingClassToolChoiceSpec === "function")
+    ? startingClassToolChoiceSpec(startClsEntry.record)
+    : null;
+  const savedStartTool = String(session.startingClassToolChoice || "").trim();
+  const _startToolAllowedPool = spec => (spec?.kind === "specialistKit" ? SW5E_SPECIALIST_KITS : SW5E_ALL_TOOLS);
+  let consumedCustomToolForClass = 0;
+  if (startToolSpec) {
+    const allowedPool = _startToolAllowedPool(startToolSpec);
+    const allowedNorm = new Set(allowedPool.map(_choiceNorm));
+    const fixedNorm = new Set((startToolSpec.fixedTools || []).map(_choiceNorm));
+    if (savedStartTool) {
+      const ns = _choiceNorm(savedStartTool);
+      if (fixedNorm.has(ns) || !allowedNorm.has(ns)) {
+        items.push({
+          id: "startingClassToolInvalid-" + normalizeName(startToolSpec.className),
+          kind: "startingClassTool",
+          severity: "choice",
+          overCap: true,
+          badgeType: "invalid",
+          spec: startToolSpec,
+          title: startToolSpec.label + " — invalid selection (" + savedStartTool + ")",
+          detail: fixedNorm.has(ns)
+            ? (startToolSpec.className + " already grants " + savedStartTool + "; choose a different tool.")
+            : ("Selected tool is not in " + startToolSpec.className + "'s allowed starting tool options.")
+        });
+      }
+    } else {
+      const legacyCustomMatch = (profile.customProficiencies || []).some(cp => {
+        const ncp = _choiceNorm(cp);
+        return ncp && allowedNorm.has(ncp) && !fixedNorm.has(ncp);
+      });
+      if (legacyCustomMatch) {
+        consumedCustomToolForClass = 1;
+      } else {
+        items.push({
+          id: "startingClassTool-" + normalizeName(startToolSpec.className),
+          kind: "startingClassTool",
+          severity: "choice",
+          badgeType: "needsChoice",
+          spec: startToolSpec,
+          title: startToolSpec.label,
+          detail: startToolSpec.className + " grants proficiency with " + (startToolSpec.kind === "specialistKit" ? "one specialist's kit" : "one tool") + " of your choice."
+        });
+      }
+    }
+  } else if (savedStartTool) {
+    items.push({
+      id: "startingClassToolStale",
+      kind: "startingClassToolStale",
+      severity: "choice",
+      overCap: true,
+      badgeType: "stale",
+      title: (profile.className || "Class") + " — stale starting tool selection (" + savedStartTool + ")",
+      detail: (profile.className || "This class") + " does not grant a starting tool proficiency choice."
+    });
   }
 
   // 5b. Background Tool & Language Choices (under-assigned, over-assigned, duplicate, invalid, and stale-slot parity)
@@ -3820,7 +4121,7 @@ function auditSpeciesAndBackgroundChoices(profile, session, ctx = _buildAuditCon
     return low && !/armor|shield|blaster|vibro|light|saber|sword|pistol|rifle|axe|spear|whip|weapon/.test(low);
   }).length;
   const bgCustomLangsCount = (profile.customLanguages || []).filter(Boolean).length;
-  let remCustomBgTools = bgCustomToolsCount;
+  let remCustomBgTools = Math.max(0, bgCustomToolsCount - consumedCustomToolForClass);
   let remCustomBgLangs = bgCustomLangsCount;
   const seenBgPicksByCat = { tool: new Set(), language: new Set() };
   const _bgSlotAllowedPool = bSpec => {
@@ -3860,6 +4161,8 @@ function auditSpeciesAndBackgroundChoices(profile, session, ctx = _buildAuditCon
         kind: "backgroundChoice",
         severity: "choice",
         overCap: true,
+        badgeType: "overCap",
+        badgeCount: rawSaved.length - bSpec.count,
         spec: bSpec,
         title: bSpec.label + " — too many selections (" + rawSaved.length + " / " + bSpec.count + ")",
         detail: (profile.background || "Background") + " grants only " + bSpec.count + " " + bSpec.category + (bSpec.count === 1 ? "" : "s") + " for this slot."
@@ -3870,6 +4173,7 @@ function auditSpeciesAndBackgroundChoices(profile, session, ctx = _buildAuditCon
         kind: "backgroundChoice",
         severity: "choice",
         overCap: true,
+        badgeType: "duplicate",
         spec: bSpec,
         title: bSpec.label + " — duplicate selection (" + dupPicks.join(", ") + ")",
         detail: "Choose distinct " + bSpec.category + " proficiencies for " + (profile.background || "Background") + "."
@@ -3880,6 +4184,7 @@ function auditSpeciesAndBackgroundChoices(profile, session, ctx = _buildAuditCon
         kind: "backgroundChoice",
         severity: "choice",
         overCap: true,
+        badgeType: "invalid",
         spec: bSpec,
         title: bSpec.label + " — invalid selection (" + invalidPicks.join(", ") + ")",
         detail: "Selected " + bSpec.category + " is not in " + (profile.background || "Background") + "'s allowed options."
@@ -3892,6 +4197,8 @@ function auditSpeciesAndBackgroundChoices(profile, session, ctx = _buildAuditCon
         id: "bgChoice-" + bSpec.slotKey,
         kind: "backgroundChoice",
         severity: "choice",
+        badgeType: "remaining",
+        badgeCount: missingCount,
         spec: bSpec,
         title: bSpec.label,
         detail: (profile.background || "Background") + " grants " + bSpec.count + " " + bSpec.category + (bSpec.count === 1 ? "" : "s") + " from its background options."
@@ -3907,6 +4214,7 @@ function auditSpeciesAndBackgroundChoices(profile, session, ctx = _buildAuditCon
         kind: "backgroundChoiceStale",
         severity: "choice",
         overCap: true,
+        badgeType: "stale",
         slotKey,
         title: (profile.background || "Background") + " — stale background choice (" + list.join(", ") + ")",
         detail: (profile.background || "Background") + " does not have a matching choice slot for \"" + slotKey + "\"."
@@ -3931,6 +4239,7 @@ function auditCustomizationChoices(profile, session, ctx = _buildAuditContext(pr
           kind: "classOptions",
           overCap: true,
           severity: "choice",
+          badgeType: "duplicate",
           poolName: optRule?.poolName || "Customizations",
           title: "Duplicate customization: " + (optRule?.name || optName),
           detail: "Remove the duplicate entry in the Class tab."
@@ -3947,6 +4256,7 @@ function auditCustomizationChoices(profile, session, ctx = _buildAuditContext(pr
           kind: "classOptions",
           overCap: true,
           severity: "choice",
+          badgeType: "unmetPrereq",
           poolName: optRule.poolName || "Customizations",
           title: optRule.name + " — Prerequisite not met",
           detail: (prereq.reason || "Prerequisite not met") + ". Remove or replace in the Class tab."
@@ -3961,11 +4271,16 @@ function auditCustomizationChoices(profile, session, ctx = _buildAuditContext(pr
     const satisfied = saved.length >= spec.count ||
       (spec.kind === "damageTypes" && (profile.dewback?.length || 0) >= spec.count);
     if (!satisfied) {
+      const _gInfo = typeof ruleElementGrantSpecInfo === "function" ? ruleElementGrantSpecInfo(spec) : null;
       items.push({
         id: "classOptChoice-" + optName,
         kind: "classOptionGrant",
         severity: "choice",
-        optionName: optName,
+        badgeType: "remaining",
+        badgeCount: Math.max(1, Number(spec.count || 1) - saved.length),
+        optionName: optRule?.name || optName,
+        grantsRuleElementKind: spec.grantsRuleElementKind || _gInfo?.grantKind || "",
+        pendingCount: Math.max(1, Number(spec.count || 1) - saved.length),
         title: optName + " needs a selection",
         detail: "Choose " + spec.label.toLowerCase() + "."
       });
@@ -3975,6 +4290,8 @@ function auditCustomizationChoices(profile, session, ctx = _buildAuditContext(pr
         kind: "classOptionGrant",
         overCap: true,
         severity: "choice",
+        badgeType: "overCap",
+        badgeCount: saved.length - spec.count,
         optionName: optName,
         title: optName + " — Too many selections (" + saved.length + " of " + spec.count + ")",
         detail: "Remove " + (saved.length - spec.count) + " selection" + ((saved.length - spec.count) === 1 ? "" : "s") + " for " + optName + "."
@@ -4015,6 +4332,7 @@ function auditCustomizationChoices(profile, session, ctx = _buildAuditContext(pr
             kind: "classOptionGrant",
             overCap: true,
             severity: "choice",
+            badgeType: "invalid",
             optionName: optName,
             title: optName + " — Invalid selection (" + invalid.join(", ") + ")",
             detail: "Selected option is not in " + optName + "'s allowed choices."
@@ -4029,6 +4347,7 @@ function auditCustomizationChoices(profile, session, ctx = _buildAuditContext(pr
           id: "classOptInvalid-" + optName,
           kind: "classOptionGrant",
           severity: "choice",
+          badgeType: "invalid",
           optionName: optName,
           title: optName + " — Invalid selection",
           detail: "Select at most " + spec.maxSkills + " skill" + (spec.maxSkills === 1 ? "" : "s") + " (" + spec.label.toLowerCase() + ")."
@@ -4043,6 +4362,7 @@ function auditCustomizationChoices(profile, session, ctx = _buildAuditContext(pr
           kind: "classOptionGrant",
           overCap: true,
           severity: "choice",
+          badgeType: "duplicate",
           optionName: optName,
           title: optName + " — Duplicate selection",
           detail: "Choose distinct options for " + optName + "."
@@ -4060,6 +4380,7 @@ function auditCustomizationChoices(profile, session, ctx = _buildAuditContext(pr
           id: "classOptNonProf-" + optName,
           kind: "classOptionGrant",
           severity: "choice",
+          badgeType: "unmetPrereq",
           optionName: optName,
           title: optName + " — Non-proficient skill selected",
           detail: "Requires proficiency in " + nonProf.join(", ") + ". Choose a proficient skill for " + optName + "."
@@ -4086,6 +4407,8 @@ function auditCombatOptionGrantChecks(profile, session, ctx = _buildAuditContext
           id: "combatOptGrant-" + styleName,
           kind: "combatOptionGrant",
           severity: "choice",
+          badgeType: spec.count > 1 ? "remaining" : "needsChoice",
+          ...(spec.count > 1 ? { badgeCount: spec.count - saved.length } : {}),
           optionName: styleName,
           title: styleName + " — " + spec.label,
           detail: "Choose Force-casting or Tech-casting for " + styleName + "."
@@ -4096,6 +4419,8 @@ function auditCombatOptionGrantChecks(profile, session, ctx = _buildAuditContext
           kind: "combatOptionGrant",
           severity: "choice",
           overCap: true,
+          badgeType: invalidSaved.length > 0 ? "invalid" : "overCap",
+          ...(invalidSaved.length > 0 ? {} : { badgeCount: saved.length - spec.count }),
           optionName: styleName,
           title: styleName + " — invalid or over-assigned choice",
           detail: invalidSaved.length > 0
@@ -4112,6 +4437,8 @@ function auditCombatOptionGrantChecks(profile, session, ctx = _buildAuditContext
           id: "combatOptGrant-" + styleName,
           kind: "combatOptionGrant",
           severity: "choice",
+          badgeType: "remaining",
+          badgeCount: spec.count - ownedCount,
           optionName: styleName,
           title: styleName + " grants " + spec.label.toLowerCase(),
           detail: "Currently " + ownedCount + " of " + spec.count + " selected."
@@ -4129,6 +4456,8 @@ function auditCombatOptionGrantChecks(profile, session, ctx = _buildAuditContext
           id: "combatOptGrant-" + styleName + "-followup",
           kind: "combatOptionGrant",
           severity: "choice",
+          badgeType: spec.followUpChoice.count > 1 ? "remaining" : "needsChoice",
+          ...(spec.followUpChoice.count > 1 ? { badgeCount: spec.followUpChoice.count - fSaved.length } : {}),
           optionName: styleName,
           title: styleName + " — " + spec.followUpChoice.label,
           detail: "Choose 1 known maneuver to use with a free d4 (" + (profile.proficiency || 2) + "/long rest)."
@@ -4139,6 +4468,8 @@ function auditCombatOptionGrantChecks(profile, session, ctx = _buildAuditContext
           kind: "combatOptionGrant",
           severity: "choice",
           overCap: true,
+          badgeType: unknownSaved.length > 0 ? "invalid" : "overCap",
+          ...(unknownSaved.length > 0 ? {} : { badgeCount: fSaved.length - spec.followUpChoice.count }),
           optionName: styleName,
           title: styleName + " — " + (unknownSaved.length > 0 ? "chosen maneuver not known" : "over-assigned free d4 maneuver"),
           detail: unknownSaved.length > 0
@@ -4168,6 +4499,8 @@ function auditCustomizationPoolCaps(profile, session, ctx = _buildAuditContext(p
         kind: "classOptions",
         className: "Consular",
         severity: "missing",
+        badgeType: "remaining",
+        badgeCount: splashFecCount - ownedFec,
         title: "Force-Empowered Castings (" + ownedFec + " of " + splashFecCount + ")",
         detail: "Choose " + (splashFecCount - ownedFec) + " Force-Empowered Casting option" + ((splashFecCount - ownedFec) === 1 ? "" : "s") + " from Consular Splashclass Improvement.",
         current: ownedFec,
@@ -4183,6 +4516,8 @@ function auditCustomizationPoolCaps(profile, session, ctx = _buildAuditContext(p
         className: "Consular",
         overCap: true,
         severity: "choice",
+        badgeType: "overCap",
+        badgeCount: excess,
         title: "Force-Empowered Castings (" + ownedFec + " of " + splashFecCount + " · " + excess + " over cap)",
         detail: "Remove " + excess + " Force-Empowered Casting option" + (excess === 1 ? "" : "s") + " to match your allowed pool.",
         current: ownedFec,
@@ -4210,6 +4545,8 @@ function auditCustomizationPoolCaps(profile, session, ctx = _buildAuditContext(p
         kind: "classOptions",
         className: cEntry.name,
         severity: "missing",
+        badgeType: "remaining",
+        badgeCount: remaining,
         title: poolMeta.poolName + " (" + currentPool + " of " + expectedPool + ")",
         detail: "Choose " + remaining + " more eligible " + poolMeta.poolName.toLowerCase() + " for Level " + cEntry.levels + " " + cEntry.name + ".",
         current: currentPool,
@@ -4225,6 +4562,8 @@ function auditCustomizationPoolCaps(profile, session, ctx = _buildAuditContext(p
         className: cEntry.name,
         overCap: true,
         severity: "choice",
+        badgeType: "overCap",
+        badgeCount: excess,
         title: poolMeta.poolName + " (" + currentPool + " of " + expectedPool + " · " + excess + " over cap)",
         detail: "Remove " + excess + " " + poolMeta.poolName.toLowerCase() + " in the Class tab to match your Level " + cEntry.levels + " " + cEntry.name + " cap.",
         current: currentPool,
@@ -4242,7 +4581,19 @@ function auditFightingStyleChecks(profile, session, ctx = _buildAuditContext(pro
   const items = [];
   if (!profile || !session) return items;
   const { lvl, clsName, auditClasses, getCombatOptionGrants } = ctx;
-  const ownedStylesCount = Array.isArray(session.fightingStyles) ? session.fightingStyles.length : 0;
+  const rawStylesList = Array.isArray(session.fightingStyles) ? session.fightingStyles : [];
+  const permStyleSet = new Set(rawStylesList.map(s => normalizeName((typeof fightingStyleRule === "function" && fightingStyleRule(s, { allowBare: true })?.name) || s)).filter(Boolean));
+  const ownedClassOptSet = new Set((Array.isArray(session.classOptions) ? session.classOptions : []).map(normalizeName));
+  for (const [optName, picks] of Object.entries(session.classOptionChoices || {})) {
+    if (!ownedClassOptSet.has(normalizeName(optName)) || !Array.isArray(picks)) continue;
+    const gInfo = typeof ruleElementGrantSpecInfo === "function" ? ruleElementGrantSpecInfo(classOptionGrantSpec(optName, profile, session)) : null;
+    if (gInfo?.grantKind !== "fightingStyle") continue;
+    for (const p of picks) {
+      const nk = normalizeName(gInfo.canonicalize(p));
+      if (nk) permStyleSet.add(nk);
+    }
+  }
+  const ownedStylesCount = Math.max(rawStylesList.length, permStyleSet.size);
   const baseStyleSlots = auditClasses.reduce((sum, cEntry) => {
     const cn = normalizeName(cEntry.name);
     if (cn === "fighter" && cEntry.levels >= 1) return sum + 1;
@@ -4251,13 +4602,14 @@ function auditFightingStyleChecks(profile, session, ctx = _buildAuditContext(pro
   }, 0);
   const styleGrants = getCombatOptionGrants().filter(cg => cg.kind === "fightingStyle" && !cg.temporary);
   const expectedStyles = baseStyleSlots + styleGrants.reduce((sum, cg) => sum + (Number(cg.count) > 0 ? Number(cg.count) : 1), 0);
-  const styleOptSet = new Set(
-    typeof SW5E_CLASS_OPTIONS !== "undefined" ? SW5E_CLASS_OPTIONS.filter(o => o.choiceSpec?.kind === "fightingStyles").map(o => normalizeName(o.name)) : []
-  );
-  const pendingStyleChoices = (priorItems || []).filter(it =>
-    (it.kind === "featChoice" && featChoiceKind(featRule(it.featName)) === "fightingStyle" && it.needsMain) ||
-    (it.kind === "classOptionChoice" && styleOptSet.has(normalizeName(it.optionName || "")))
-  ).length;
+  const pendingStyleChoices = (priorItems || []).reduce((sum, it) => {
+    if (it.kind === "featChoice" && featChoiceKind(featRule(it.featName)) === "fightingStyle" && it.needsMain) return sum + 1;
+    if (it.kind === "classOptionGrant" || it.kind === "classOptionChoice") {
+      const gKind = it.grantsRuleElementKind || (typeof ruleElementGrantSpecInfo === "function" ? ruleElementGrantSpecInfo(classOptionGrantSpec(it.optionName || "", profile, session))?.grantKind : "");
+      if (gKind === "fightingStyle") return sum + (Number(it.pendingCount) > 0 ? Number(it.pendingCount) : 1);
+    }
+    return sum;
+  }, 0);
   if (expectedStyles > 0 && ownedStylesCount + pendingStyleChoices < expectedStyles) {
     const need = expectedStyles - ownedStylesCount - pendingStyleChoices;
     items.push({
@@ -4266,6 +4618,8 @@ function auditFightingStyleChecks(profile, session, ctx = _buildAuditContext(pro
       optionKey: "fightingStyles",
       count: need,
       severity: "missing",
+      badgeType: "remaining",
+      badgeCount: need,
       title: expectedStyles > 1 ? ("Fighting Styles (" + ownedStylesCount + " of " + expectedStyles + ")") : "Fighting Style not selected",
       detail: expectedStyles > 1
         ? ("Choose " + need + " more Fighting Style" + (need === 1 ? "" : "s") + " granted by your class, feats, or class options.")
@@ -4280,6 +4634,8 @@ function auditFightingStyleChecks(profile, session, ctx = _buildAuditContext(pro
       overCap: true,
       count: excess,
       severity: "choice",
+      badgeType: "overCap",
+      badgeCount: excess,
       title: "Fighting Styles (" + ownedStylesCount + " of " + expectedStyles + " known · " + excess + " over cap)",
       detail: "Remove " + excess + " Fighting Style" + (excess === 1 ? "" : "s") + " to match your allowed styles."
     });
@@ -4305,6 +4661,7 @@ function auditFightingStyleChecks(profile, session, ctx = _buildAuditContext(pro
         overCap: true,
         count: dupStyleNames.length,
         severity: "choice",
+        badgeType: "duplicate",
         title: "Duplicate Fighting Style" + (dupStyleNames.length === 1 ? "" : "s"),
         detail: "Each Fighting Style can only be learned once. Remove duplicate " + dupStyleNames.join(", ") + "."
       });
@@ -4327,6 +4684,7 @@ function auditFightingStyleChecks(profile, session, ctx = _buildAuditContext(pro
           overCap: true,
           count: 1,
           severity: "choice",
+          badgeType: "unmetPrereq",
           title: sRule.name + " — prerequisite not met",
           detail: (chk.reason || ("Requires " + sRule.prerequisite)) + ". Remove " + sRule.name + " or satisfy its prerequisite."
         });
@@ -4341,13 +4699,29 @@ function auditFightingMasteryChecks(profile, session, ctx = _buildAuditContext(p
   const items = [];
   if (!profile || !session) return items;
   const { getCombatOptionGrants } = ctx;
-  const ownedMasteriesCount = Array.isArray(session.fightingMasteries) ? session.fightingMasteries.length : 0;
+  const rawMasteriesList = Array.isArray(session.fightingMasteries) ? session.fightingMasteries : [];
+  const permMasterySet = new Set(rawMasteriesList.map(m => normalizeName((typeof fightingMasteryRule === "function" && fightingMasteryRule(m, { allowBare: true })?.name) || m)).filter(Boolean));
+  const ownedClassOptSet = new Set((Array.isArray(session.classOptions) ? session.classOptions : []).map(normalizeName));
+  for (const [optName, picks] of Object.entries(session.classOptionChoices || {})) {
+    if (!ownedClassOptSet.has(normalizeName(optName)) || !Array.isArray(picks)) continue;
+    const gInfo = typeof ruleElementGrantSpecInfo === "function" ? ruleElementGrantSpecInfo(classOptionGrantSpec(optName, profile, session)) : null;
+    if (gInfo?.grantKind !== "fightingMastery") continue;
+    for (const p of picks) {
+      const nk = normalizeName(gInfo.canonicalize(p));
+      if (nk) permMasterySet.add(nk);
+    }
+  }
+  const ownedMasteriesCount = Math.max(rawMasteriesList.length, permMasterySet.size);
   const masteryGrants = getCombatOptionGrants().filter(cg => cg.kind === "fightingMastery" && !cg.temporary);
   const expectedMasteries = masteryGrants.reduce((sum, cg) => sum + (Number(cg.count) > 0 ? Number(cg.count) : 1), 0);
-  const pendingMasteryChoices = (priorItems || []).filter(it =>
-    (it.kind === "featChoice" && featChoiceKind(featRule(it.featName)) === "fightingMastery") ||
-    (it.kind === "classOptionChoice" && normalizeName(it.optionName || "") === "mastery strategist")
-  ).length;
+  const pendingMasteryChoices = (priorItems || []).reduce((sum, it) => {
+    if (it.kind === "featChoice" && featChoiceKind(featRule(it.featName)) === "fightingMastery" && it.needsMain) return sum + 1;
+    if (it.kind === "classOptionGrant" || it.kind === "classOptionChoice") {
+      const gKind = it.grantsRuleElementKind || (typeof ruleElementGrantSpecInfo === "function" ? ruleElementGrantSpecInfo(classOptionGrantSpec(it.optionName || "", profile, session))?.grantKind : "");
+      if (gKind === "fightingMastery") return sum + (Number(it.pendingCount) > 0 ? Number(it.pendingCount) : 1);
+    }
+    return sum;
+  }, 0);
   if (expectedMasteries > 0 && ownedMasteriesCount + pendingMasteryChoices < expectedMasteries) {
     const need = expectedMasteries - ownedMasteriesCount - pendingMasteryChoices;
     items.push({
@@ -4356,6 +4730,8 @@ function auditFightingMasteryChecks(profile, session, ctx = _buildAuditContext(p
       optionKey: "fightingMasteries",
       count: need,
       severity: "missing",
+      badgeType: "remaining",
+      badgeCount: need,
       title: expectedMasteries > 1 ? ("Fighting Masteries (" + ownedMasteriesCount + " of " + expectedMasteries + ")") : "Fighting Mastery not selected",
       detail: "Choose " + need + " Fighting Master" + (need === 1 ? "y" : "ies") + " granted by your feats or class options."
     });
@@ -4368,6 +4744,8 @@ function auditFightingMasteryChecks(profile, session, ctx = _buildAuditContext(p
       overCap: true,
       count: excess,
       severity: "choice",
+      badgeType: "overCap",
+      badgeCount: excess,
       title: "Fighting Masteries (" + ownedMasteriesCount + " of " + expectedMasteries + " known · " + excess + " over cap)",
       detail: "Remove " + excess + " Fighting Master" + (excess === 1 ? "y" : "ies") + " to match your allowed masteries."
     });
@@ -4393,6 +4771,7 @@ function auditFightingMasteryChecks(profile, session, ctx = _buildAuditContext(p
         overCap: true,
         count: dupMasteryNames.length,
         severity: "choice",
+        badgeType: "duplicate",
         title: "Duplicate Fighting Master" + (dupMasteryNames.length === 1 ? "y" : "ies"),
         detail: "Each Fighting Mastery can only be learned once. Remove duplicate " + dupMasteryNames.join(", ") + "."
       });
@@ -4415,6 +4794,7 @@ function auditFightingMasteryChecks(profile, session, ctx = _buildAuditContext(p
           overCap: true,
           count: 1,
           severity: "choice",
+          badgeType: "unmetPrereq",
           title: mRule.name + " — prerequisite not met",
           detail: (chk.reason || ("Requires " + mRule.prerequisite)) + ". Remove " + mRule.name + " or satisfy its prerequisite."
         });
@@ -4425,7 +4805,7 @@ function auditFightingMasteryChecks(profile, session, ctx = _buildAuditContext(p
 }
 
 // 10. Missing or Over-Assigned Lightsaber Forms (Guardian L3+, archetype/class-option grants, Formfighting Style/Mastery/Dabbler)
-function auditLightsaberFormChecks(profile, session, ctx = _buildAuditContext(profile, session)) {
+function auditLightsaberFormChecks(profile, session, ctx = _buildAuditContext(profile, session), priorItems = []) {
   const items = [];
   if (!profile || !session) return items;
   const { guardianLvl, getCombatOptionGrants } = ctx;
@@ -4463,14 +4843,32 @@ function auditLightsaberFormChecks(profile, session, ctx = _buildAuditContext(pr
     expectedForms = setRemaining ? totalForms : (expectedForms + add);
   }
   expectedForms = Math.min(totalForms, expectedForms);
-  if (expectedForms > 0 && ownedFormsCount < expectedForms) {
-    const need = expectedForms - ownedFormsCount;
+  const pendingFormChoices = (priorItems || []).reduce((sum, it) => {
+    if (it.kind === "featChoice") {
+      const fRule = featRule(it.featName);
+      if (featChoiceKind(fRule) === "lightsaberForm" && it.needsMain) return sum + 1;
+      const ex = extraFeatChoiceSpec(fRule, profile, session);
+      if (ex && ex.kind === "lightsaberForms") return sum + Math.max(1, Number(ex.count || 1));
+    }
+    if (it.kind === "classOptionGrant" || it.kind === "classOptionChoice") {
+      const gKind = it.grantsRuleElementKind || (typeof ruleElementGrantSpecInfo === "function" ? ruleElementGrantSpecInfo(classOptionGrantSpec(it.optionName || "", profile, session))?.grantKind : "");
+      if (gKind === "lightsaberForm") return sum + (Number(it.pendingCount) > 0 ? Number(it.pendingCount) : 1);
+    }
+    if (it.kind === "archetypeFeature" && it.spec?.grantsRuleElementKind === "lightsaberForm") {
+      return sum + Math.max(1, Number(it.spec.count || 1));
+    }
+    return sum;
+  }, 0);
+  if (expectedForms > 0 && ownedFormsCount + pendingFormChoices < expectedForms) {
+    const need = expectedForms - ownedFormsCount - pendingFormChoices;
     items.push({
       id: "lightsaberForms",
       kind: "combatOption",
       optionKey: "lightsaberForms",
       count: need,
       severity: "missing",
+      badgeType: "remaining",
+      badgeCount: need,
       title: expectedForms > 1 ? ("Lightsaber Forms (" + ownedFormsCount + " of " + expectedForms + ")") : "Lightsaber Form not selected",
       detail: "Choose " + need + " Lightsaber Form" + (need === 1 ? "" : "s") + " granted by your class, archetype, or features."
     });
@@ -4483,6 +4881,8 @@ function auditLightsaberFormChecks(profile, session, ctx = _buildAuditContext(pr
       overCap: true,
       count: excess,
       severity: "choice",
+      badgeType: "overCap",
+      badgeCount: excess,
       title: "Lightsaber Forms (" + ownedFormsCount + " of " + expectedForms + " known · " + excess + " over cap)",
       detail: "Remove " + excess + " Lightsaber Form" + (excess === 1 ? "" : "s") + " to match your allowed forms."
     });
@@ -4503,6 +4903,7 @@ function auditLightsaberFormChecks(profile, session, ctx = _buildAuditContext(pr
           optionKey: "lightsaberForms",
           overCap: true,
           severity: "choice",
+          badgeType: "unmetPrereq",
           title: fRule.name + " prerequisite not met",
           detail: (chk.reason || "Prerequisite not met") + ". Remove " + fRule.name + " or satisfy its prerequisite."
         });
@@ -4530,6 +4931,7 @@ function auditLightsaberFormChecks(profile, session, ctx = _buildAuditContext(pr
         overCap: true,
         count: dupNames.length,
         severity: "choice",
+        badgeType: "duplicate",
         title: "Duplicate Lightsaber Form" + (dupNames.length === 1 ? "" : "s"),
         detail: "Each Lightsaber Form can only be learned once. Remove duplicate " + dupNames.join(", ") + "."
       });
@@ -4539,22 +4941,32 @@ function auditLightsaberFormChecks(profile, session, ctx = _buildAuditContext(pr
 }
 
 // 11. Missing, Excess, Duplicate, or Unmet-Prerequisite Maneuvers
-function auditManeuverChecks(profile, session, ctx = _buildAuditContext(profile, session)) {
+function auditManeuverChecks(profile, session, ctx = _buildAuditContext(profile, session), priorItems = []) {
   const items = [];
   if (!profile || !session || typeof superiorityStats !== "function") return items;
   const { lvl } = ctx;
   const sup = superiorityStats(profile, session);
   const ownedManList = Array.isArray(session.maneuvers) ? session.maneuvers : [];
   const ownedMan = ownedManList.length;
-  if (sup.knownCap > 0 && ownedMan < sup.knownCap) {
+  const pendingManeuverChoices = (priorItems || []).reduce((sum, it) => {
+    if (it.kind === "classOptionGrant" || it.kind === "classOptionChoice") {
+      const gKind = it.grantsRuleElementKind || (typeof ruleElementGrantSpecInfo === "function" ? ruleElementGrantSpecInfo(classOptionGrantSpec(it.optionName || "", profile, session))?.grantKind : "");
+      if (gKind === "maneuver") return sum + (Number(it.pendingCount) > 0 ? Number(it.pendingCount) : 1);
+    }
+    return sum;
+  }, 0);
+  if (sup.knownCap > 0 && ownedMan + pendingManeuverChoices < sup.knownCap) {
+    const needMan = sup.knownCap - ownedMan - pendingManeuverChoices;
     items.push({
       id: "maneuvers",
       kind: "combatOption",
       optionKey: "maneuvers",
-      count: sup.knownCap - ownedMan,
+      count: needMan,
       severity: "missing",
+      badgeType: "remaining",
+      badgeCount: needMan,
       title: "Maneuvers (" + ownedMan + " of " + sup.knownCap + " known)",
-      detail: "Choose " + (sup.knownCap - ownedMan) + " more maneuver" + (sup.knownCap - ownedMan === 1 ? "" : "s") + "."
+      detail: "Choose " + needMan + " more maneuver" + (needMan === 1 ? "" : "s") + "."
     });
   } else if (sup.knownCap > 0 && ownedMan > sup.knownCap) {
     const excess = ownedMan - sup.knownCap;
@@ -4565,6 +4977,8 @@ function auditManeuverChecks(profile, session, ctx = _buildAuditContext(profile,
       count: excess,
       overCap: true,
       severity: "choice",
+      badgeType: "overCap",
+      badgeCount: excess,
       title: "Maneuvers (" + ownedMan + " of " + sup.knownCap + " known · " + excess + " over cap)",
       detail: "Remove " + excess + " maneuver" + (excess === 1 ? "" : "s") + " to match your Level " + lvl + " cap."
     });
@@ -4589,6 +5003,7 @@ function auditManeuverChecks(profile, session, ctx = _buildAuditContext(profile,
         count: dupManNames.length,
         overCap: true,
         severity: "choice",
+        badgeType: "duplicate",
         title: "Duplicate Maneuver" + (dupManNames.length === 1 ? "" : "s"),
         detail: "Each maneuver can only be learned once. Remove duplicate " + dupManNames.join(", ") + "."
       });
@@ -4610,6 +5025,7 @@ function auditManeuverChecks(profile, session, ctx = _buildAuditContext(profile,
           optionKey: "maneuvers",
           overCap: true,
           severity: "choice",
+          badgeType: "unmetPrereq",
           title: mRule.name + " — prerequisite not met",
           detail: (chk.reason || ("Requires " + mRule.prerequisite)) + ". Remove or replace this maneuver."
         });
@@ -4638,6 +5054,8 @@ function auditPowerPoolChecks(profile, session, ctx = _buildAuditContext(profile
         kind: "powers",
         powerType: "Force",
         severity: "missing",
+        badgeType: "remaining",
+        badgeCount: diff,
         title: "Force Powers (" + forceUsed + " of " + cs.forceKnownCap + " known)",
         detail: "Add " + diff + " more Force power" + (diff === 1 ? "" : "s") + " for Level " + lvl + byClsNote + bonusNote + "."
       });
@@ -4649,6 +5067,8 @@ function auditPowerPoolChecks(profile, session, ctx = _buildAuditContext(profile
         powerType: "Force",
         overCap: true,
         severity: "choice",
+        badgeType: "overCap",
+        badgeCount: excess,
         title: "Force Powers (" + forceUsed + " of " + cs.forceKnownCap + " known · " + excess + " over cap)",
         detail: "Remove " + excess + " Force power" + (excess === 1 ? "" : "s") + " to match your Level " + lvl + " cap" + byClsNote + bonusNote + "."
       });
@@ -4667,6 +5087,8 @@ function auditPowerPoolChecks(profile, session, ctx = _buildAuditContext(profile
         kind: "powers",
         powerType: "Tech",
         severity: "missing",
+        badgeType: "remaining",
+        badgeCount: diff,
         title: "Tech Powers (" + techUsed + " of " + cs.techKnownCap + " known)",
         detail: "Add " + diff + " more Tech power" + (diff === 1 ? "" : "s") + " for Level " + lvl + byClsNote + bonusNote + "."
       });
@@ -4678,6 +5100,8 @@ function auditPowerPoolChecks(profile, session, ctx = _buildAuditContext(profile
         powerType: "Tech",
         overCap: true,
         severity: "choice",
+        badgeType: "overCap",
+        badgeCount: excess,
         title: "Tech Powers (" + techUsed + " of " + cs.techKnownCap + " known · " + excess + " over cap)",
         detail: "Remove " + excess + " Tech power" + (excess === 1 ? "" : "s") + " to match your Level " + lvl + " cap" + byClsNote + bonusNote + "."
       });
@@ -4698,6 +5122,7 @@ function auditSkillAndExpertiseChecks(profile, session, ctx = _buildAuditContext
         id: src.id,
         kind: "fixedSkill",
         severity: "missing",
+        badgeType: "needsChoice",
         skillName: src.options[0],
         sourceLabel: src.sourceLabel,
         title: src.title + " proficiency missing",
@@ -4713,6 +5138,8 @@ function auditSkillAndExpertiseChecks(profile, session, ctx = _buildAuditContext
         id: src.id,
         kind: "skillSource",
         severity: src.sourceType === "speciesTrait" ? "choice" : "missing",
+        badgeType: "remaining",
+        badgeCount: src.missingCount,
         spec: {
           kind: src.kind,
           options: src.options,
@@ -4754,6 +5181,8 @@ function auditSkillAndExpertiseChecks(profile, session, ctx = _buildAuditContext
       id: "missingExpertise",
       kind: "skillExpertise",
       severity: "missing",
+      badgeType: "remaining",
+      badgeCount: remainingExp,
       count: remainingExp,
       title: expLabel + " · Skill expertise (" + expCount + " of " + minExp + ")",
       detail: "Choose " + remainingExp + " of your proficient skill" + (remainingExp === 1 ? "" : "s") + " (or tool proficiencies) to upgrade to Expertise."
@@ -4784,6 +5213,8 @@ function auditEquipmentAndWarningChecks(profile, session, ctx = _buildAuditConte
           itemId: eq.id,
           itemName: eq.name,
           severity: "choice",
+          badgeType: "remaining",
+          badgeCount: rem,
           remaining: rem,
           title: "Impermeable (" + eq.name + ") · " + spec.selected.length + " of " + spec.count + " suits",
           detail: "Choose " + rem + " environmental suit function" + (rem === 1 ? "" : "s") + " for " + eq.name + "."
@@ -4797,6 +5228,8 @@ function auditEquipmentAndWarningChecks(profile, session, ctx = _buildAuditConte
           itemName: eq.name,
           overCap: true,
           severity: "choice",
+          badgeType: hasDup && !excess ? "duplicate" : "overCap",
+          ...(hasDup && !excess ? {} : { badgeCount: excess }),
           title: hasDup && !excess
             ? ("Impermeable (" + eq.name + ") · duplicate environmental suit")
             : ("Impermeable (" + eq.name + ") · " + spec.selected.length + " of " + spec.count + " (" + excess + " over cap)"),
@@ -4814,6 +5247,7 @@ function auditEquipmentAndWarningChecks(profile, session, ctx = _buildAuditConte
       id: "warn-" + w,
       kind: "warning",
       severity: "info",
+      badgeType: "info",
       title: "Unrecognized export item",
       detail: w
     });
@@ -4837,6 +5271,7 @@ function auditImportTweakChecks(profile, session, ctx = null) {
       id: "importTweak-" + tw.id,
       kind: "importTweak",
       severity: "choice",
+      badgeType: "importTweak",
       tweakId: tw.id,
       tweakCategory: tw.category,
       tweakTarget: tw.target,
@@ -4852,9 +5287,60 @@ function auditImportTweakChecks(profile, session, ctx = null) {
   return items;
 }
 
+let _characterAuditDirty = true;
+let _characterAuditRunCount = 0;
+let _characterAuditCache = { charRef: null, catalogStamp: -1, items: [], pending: [] };
+
+function _currentAuditCatalogStamp() {
+  return (typeof SW5E_SPECIES !== "undefined" ? 1 : 0)
+    | (typeof SW5E_ARCHETYPES !== "undefined" ? 2 : 0)
+    | (typeof SW5E_POWERS !== "undefined" ? 4 : 0)
+    | (typeof SW5E_EQUIPMENT !== "undefined" ? 8 : 0);
+}
+
+function markCharacterAuditDirty() {
+  _characterAuditDirty = true;
+}
+
+function carryForwardCharacterAuditCache(prevChar, nextChar) {
+  if (!_characterAuditDirty && prevChar && nextChar && _characterAuditCache.charRef === prevChar) {
+    _characterAuditCache.charRef = nextChar;
+  }
+}
+
+function getCharacterAuditRunCount() {
+  return _characterAuditRunCount;
+}
+
+function isCharacterAuditDirty() {
+  return Boolean(_characterAuditDirty);
+}
+
+function getCachedCharacterAuditPending(character, opts = {}) {
+  if (!character || !character.profile || !character.session || character.profile.isStatblock) {
+    return [];
+  }
+  const stamp = _currentAuditCatalogStamp();
+  if (
+    !_characterAuditDirty &&
+    !opts.force &&
+    _characterAuditCache.charRef === character &&
+    _characterAuditCache.catalogStamp === stamp
+  ) {
+    return _characterAuditCache.pending;
+  }
+  const items = auditCharacterCompleteness(character.profile, character.session, opts);
+  const pending = items.filter(it => it.severity !== "info");
+  _characterAuditCache = { charRef: character, catalogStamp: stamp, items, pending };
+  _characterAuditDirty = false;
+  return pending;
+}
+
 function auditCharacterCompleteness(profile, session, opts = {}) {
   if (!profile || !session || profile.isStatblock) return [];
+  _characterAuditRunCount++;
   if (!session._importReconciled) reconcileCharacterChoices(profile, session);
+  else reconcileOwnedRuleElementChoices(profile, session);
   const ctx = _buildAuditContext(profile, session, opts);
   const items = [
     ...auditArchetypeChecks(profile, session, ctx),
@@ -4870,8 +5356,8 @@ function auditCharacterCompleteness(profile, session, opts = {}) {
   items.push(...auditFightingStyleChecks(profile, session, ctx, items));
   items.push(...auditFightingMasteryChecks(profile, session, ctx, items));
   items.push(
-    ...auditLightsaberFormChecks(profile, session, ctx),
-    ...auditManeuverChecks(profile, session, ctx),
+    ...auditLightsaberFormChecks(profile, session, ctx, items),
+    ...auditManeuverChecks(profile, session, ctx, items),
     ...auditPowerPoolChecks(profile, session, ctx),
     ...auditSkillAndExpertiseChecks(profile, session, ctx),
     ...auditEquipmentAndWarningChecks(profile, session, ctx),
@@ -4882,6 +5368,9 @@ function auditCharacterCompleteness(profile, session, opts = {}) {
 
 function openArchetypePickerModal(trigger, onDone = null, targetClassName = null) {
   if (!app.character) return;
+  if (typeof SW5E_ARCHETYPES === "undefined" && typeof ensureLazyCatalogs === "function") {
+    return ensureLazyCatalogs(["archetypes"]).then(() => openArchetypePickerModal(trigger, onDone, targetClassName));
+  }
   const { profile, session } = app.character;
   const clsEntries = typeof characterClasses === "function" ? characterClasses(profile, session) : [];
   const targetEntry = (targetClassName ? clsEntries.find(c => normalizeName(c.name) === normalizeName(targetClassName)) : clsEntries[0]) || null;
@@ -4985,8 +5474,59 @@ function buildSetupAuditFeedbackContext(profile, session, items = null) {
   };
 }
 
+function isAuditItemActionable(item) {
+  return Boolean(item && item.severity !== "info");
+}
+
+var AUDIT_BADGE_TYPES = Object.freeze([
+  "overCap",
+  "duplicate",
+  "unmetPrereq",
+  "invalid",
+  "stale",
+  "remaining",
+  "needsChoice",
+  "importTweak",
+  "info"
+]);
+
+function resolveAuditItemBadgeLabel(item) {
+  if (!isAuditItemActionable(item) || item?.badgeType === "info") return "Note";
+  const bType = item.badgeType || (item.kind === "importTweak" ? "importTweak" : "");
+  const count = Number.isFinite(Number(item.badgeCount)) && Number(item.badgeCount) > 0
+    ? Math.floor(Number(item.badgeCount))
+    : 0;
+  switch (bType) {
+    case "importTweak":
+      return item.matchKind === "already_calculated"
+        ? "Already calculated"
+        : item.matchKind === "possible_rule_match"
+          ? "Matches feature"
+          : "Imported tweak";
+    case "overCap":
+      return count > 0 ? (count + " over cap") : "Over cap";
+    case "duplicate":
+      return "Duplicate";
+    case "unmetPrereq":
+      return "Unmet prereq";
+    case "invalid":
+      return "Invalid choice";
+    case "stale":
+      return "Stale choice";
+    case "remaining":
+      return count > 0 ? (count + " remaining") : "Needs choice";
+    case "needsChoice":
+      return "Needs choice";
+    default:
+      return (item.overCap || item.severity === "over") ? "Over cap" : "Needs choice";
+  }
+}
+
 function openCharacterAuditModal(trigger = null) {
   if (!app.character) return;
+  if (typeof ensureLazyCatalogs === "function" && (typeof SW5E_ARCHETYPES === "undefined" || typeof SW5E_POWERS === "undefined" || typeof SW5E_SPECIES === "undefined" || typeof SW5E_EQUIPMENT === "undefined")) {
+    return ensureLazyCatalogs(["archetypes", "powers", "species", "equipment"]).then(() => openCharacterAuditModal(trigger));
+  }
   const { dialog, form, body, actions, cancel, confirm } = createModalFrame("Character setup & missing features", trigger, { size: "reading" });
   dialog.id = "setupAuditModal";
   cancel.hidden = true;
@@ -5009,12 +5549,30 @@ function openCharacterAuditModal(trigger = null) {
   });
   actions.prepend(reportBtn);
 
-  const renderAuditBody = () => {
+  const renderAuditBody = (focusHint = null) => {
+    const wasOpen = Boolean(dialog.open);
+    const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+    const prevAuditId = typeof focusHint === "string"
+      ? focusHint
+      : (activeEl && body.contains(activeEl) ? (activeEl.closest(".auditCard")?.dataset?.auditId || "") : "");
+    const restoreAuditFocus = () => {
+      if (!wasOpen || !dialog.open) return;
+      if (document.querySelector("dialog[open]:not(#setupAuditModal)")) return;
+      if (document.activeElement && dialog.contains(document.activeElement)) return;
+      const sameCardBtn = prevAuditId
+        ? [...body.querySelectorAll(".auditCard")].find(c => c.dataset.auditId === prevAuditId)?.querySelector("button:not(:disabled)")
+        : null;
+      const firstActionBtn = body.querySelector(".auditCard.is-actionable button:not(:disabled)") || body.querySelector("button:not(:disabled)");
+      restoreDialogFocus(sameCardBtn || firstActionBtn || confirm, confirm);
+    };
+
     body.replaceChildren();
     if (!app.character) return;
     const { profile, session } = app.character;
     const items = auditCharacterCompleteness(profile, session);
     const actionable = items.filter(i => i.severity !== "info");
+    _characterAuditCache = { charRef: app.character, catalogStamp: _currentAuditCatalogStamp(), items, pending: actionable };
+    _characterAuditDirty = false;
 
     const intro = appendText(body, "p", actionable.length
       ? profile.name + " has " + actionable.length + " item" + (actionable.length === 1 ? "" : "s") + " you can populate or specify now. Everything updates live on your sheet."
@@ -5026,27 +5584,22 @@ function openCharacterAuditModal(trigger = null) {
       doneCard.className = "auditCard is-complete";
       appendText(doneCard, "strong", "Character sheet is ready");
       appendText(doneCard, "p", "No missing features, archetypes, or unresolved choices were detected.").className = "muted";
+      restoreAuditFocus();
       return;
     }
 
     const scores = typeof effectiveScores === "function" ? effectiveScores(profile, session) : {};
 
     for (const item of items) {
-      const isActionable = item.severity === "choice" || item.severity === "missing";
+      const isActionable = isAuditItemActionable(item);
       const card = appendText(body, "div", "");
       card.className = "auditCard " + (isActionable ? "is-actionable" : "is-info");
+      if (item.id) card.dataset.auditId = item.id;
 
       const head = appendText(card, "div", "");
       head.className = "auditCardHead";
       appendText(head, "strong", item.title);
-      const countMatch = String(item.detail || "").match(/\b(?:Choose|Add)\s+(\d+)\s+more\b/i);
-      const badgeLabel = !isActionable
-        ? "Note"
-        : item.kind === "importTweak"
-          ? (item.matchKind === "already_calculated" ? "Already calculated" : item.matchKind === "possible_rule_match" ? "Matches feature" : "Imported tweak")
-          : countMatch
-            ? (countMatch[1] + " remaining")
-            : "Needs choice";
+      const badgeLabel = resolveAuditItemBadgeLabel(item);
       const badge = appendText(head, "span", badgeLabel);
       badge.className = "auditBadge " + (isActionable ? "is-actionable" : "is-info");
 
@@ -5059,10 +5612,11 @@ function openCharacterAuditModal(trigger = null) {
           for (const ab of item.abOpts) {
             const cur = scores[ab];
             const atCap = Number.isFinite(cur) && cur >= 20;
-            const lbl = Number.isFinite(cur) ? `+1 ${ab} (${cur} → ${Math.min(20, cur + 1)})` : `+1 ${ab}`;
+            const lbl = Number.isFinite(cur)
+              ? (atCap ? `+1 ${ab} (${cur}, at cap)` : `+1 ${ab} (${cur} → ${Math.min(20, cur + 1)})`)
+              : `+1 ${ab}`;
             const btn = appendText(chips, "button", lbl);
             btn.type = "button";
-            if (atCap) btn.title = ab + " is already at 20";
             btn.addEventListener("click", () => {
               update("Set " + item.featName + " ability to +1 " + ab, next => {
                 if (next.feats[item.featIndex]) next.feats[item.featIndex].abilityChoice = ab;
@@ -5204,6 +5758,28 @@ function openCharacterAuditModal(trigger = null) {
         btn.addEventListener("click", () => {
           update("Removed stale species selection", next => {
             if (next.speciesTraitChoices) delete next.speciesTraitChoices[item.traitKey];
+          });
+          renderAuditBody();
+        });
+      } else if (item.kind === "startingClassTool") {
+        const row = appendText(card, "div", "");
+        row.className = "row wrap";
+        const btn = appendText(row, "button", item.overCap ? "Edit tool" : "Choose tool");
+        btn.type = "button";
+        btn.addEventListener("click", ev => {
+          resolveRuleElementChoices(
+            { kind: "startingClassTool", name: item.spec.className, spec: item.spec },
+            { trigger: ev.currentTarget, onComplete: renderAuditBody, forceEdit: true }
+          );
+        });
+      } else if (item.kind === "startingClassToolStale") {
+        const row = appendText(card, "div", "");
+        row.className = "row wrap";
+        const btn = appendText(row, "button", "Remove stale selection");
+        btn.type = "button";
+        btn.addEventListener("click", () => {
+          update("Removed stale starting class tool selection", next => {
+            next.startingClassToolChoice = "";
           });
           renderAuditBody();
         });
@@ -5400,6 +5976,7 @@ function openCharacterAuditModal(trigger = null) {
         });
       }
     }
+    restoreAuditFocus();
   };
 
   renderAuditBody();
@@ -5566,6 +6143,9 @@ function openClassCapstonePicker(trigger, onComplete) {
 
 function openSignaturePowerPicker(trigger, onComplete) {
   if (!app.character) return;
+  if (typeof SW5E_POWERS === "undefined" && typeof ensureLazyCatalogs === "function") {
+    return ensureLazyCatalogs(["powers"]).then(() => openSignaturePowerPicker(trigger, onComplete));
+  }
   const { profile, session } = app.character;
   const cur = session.signaturePower || "";
   const known3rd = typeof knownPowerRecords === "function"
@@ -5664,6 +6244,8 @@ function openImpermeableSuitPicker(itemId, trigger, onDone = null) {
       btn.type = "button";
       btn.setAttribute("aria-pressed", String(isOn));
       btn.disabled = !isOn && picked.length >= spec.count;
+      if (btn.disabled) btn.title = "Selection limit reached";
+      else btn.removeAttribute("title");
       btn.addEventListener("click", () => {
         if (picked.includes(opt.name)) picked = picked.filter(x => x !== opt.name);
         else if (picked.length < spec.count) picked.push(opt.name);

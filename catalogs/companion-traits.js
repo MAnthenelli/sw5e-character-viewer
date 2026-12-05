@@ -197,7 +197,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "resourcePool",
         "id": "comp:force-adept",
-        "name": "Force Adept (2nd-level)",
+        "name": "Force Adept",
         "max": "1",
         "recharge": "long"
       },
@@ -246,7 +246,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "resourcePool",
         "id": "comp:force-sensitive",
-        "name": "Force-Sensitive (1st-level)",
+        "name": "Force-Sensitive",
         "max": "1",
         "recharge": "long"
       },
@@ -1419,7 +1419,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "resourcePool",
         "id": "comp:shard-sense-force",
-        "name": "Sense Force (Shard)",
+        "name": "Sense Force",
         "max": "1",
         "recharge": "long"
       },
@@ -1471,7 +1471,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "resourcePool",
         "id": "comp:techcasting-protocol",
-        "name": "Techcasting Protocol (1st)",
+        "name": "Techcasting Protocol",
         "max": "1",
         "recharge": "long"
       },
@@ -1495,7 +1495,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "resourcePool",
         "id": "comp:techcasting-mk2",
-        "name": "Techcasting Mk II (2nd)",
+        "name": "Techcasting Mk II",
         "max": "1",
         "recharge": "long"
       },
@@ -1729,7 +1729,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "resourcePool",
         "id": "comp:defiant",
-        "name": "Defiant (1d4)",
+        "name": "Defiant",
         "max": "1",
         "die": "d4",
         "recharge": "short"
@@ -1813,7 +1813,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "resourcePool",
         "id": "comp:pheromones",
-        "name": "Enthralling Pheromones (min 10)",
+        "name": "Enthralling Pheromones",
         "max": "1",
         "recharge": "short"
       }
@@ -1868,7 +1868,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "resourcePool",
         "id": "comp:force-adept",
-        "name": "Force Adept (2nd-level)",
+        "name": "Force Adept",
         "max": "1",
         "recharge": "long"
       },
@@ -1917,7 +1917,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "resourcePool",
         "id": "comp:force-sensitive",
-        "name": "Force-Sensitive (1st-level)",
+        "name": "Force-Sensitive",
         "max": "1",
         "recharge": "long"
       },
@@ -2478,7 +2478,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "resourcePool",
         "id": "comp:tech-adept",
-        "name": "Tech Adept (2nd-level)",
+        "name": "Tech Adept",
         "max": "1",
         "recharge": "long"
       },
@@ -2506,7 +2506,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "resourcePool",
         "id": "comp:tech-dabbler",
-        "name": "Tech Dabbler (1st-level)",
+        "name": "Tech Dabbler",
         "max": "1",
         "recharge": "long"
       },
@@ -3082,7 +3082,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "resourcePool",
         "id": "comp:sentry-dish",
-        "name": "Alarm (Sentry Dish)",
+        "name": "Alarm",
         "max": "1",
         "recharge": "long"
       },

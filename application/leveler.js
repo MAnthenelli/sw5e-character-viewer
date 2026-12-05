@@ -845,7 +845,7 @@ function buildLevelUpPreviewCharacter(profile, session, draft = null) {
     if (Array.isArray(val)) {
       if (val.length) nextSession.archetypeFeatureChoices[k] = [...val];
     } else if (val) {
-      nextSession.archetypeFeatureChoices[k] = val;
+      nextSession.archetypeFeatureChoices[k] = [val];
     }
   }
 
@@ -892,8 +892,10 @@ function buildLevelUpPreviewCharacter(profile, session, draft = null) {
     pruneStaleEffects(nextProfile, nextSession);
   }
 
-  const maxHpBefore = typeof hitPointMaximum === "function" ? hitPointMaximum(profile, session) : (Number(profile.hpDice) || 1);
-  const maxHpAfter = typeof hitPointMaximum === "function" ? hitPointMaximum(nextProfile, nextSession) : (Number(nextProfile.hpDice) || 1);
+  const rawMaxBefore = typeof hitPointMaximum === "function" ? hitPointMaximum(profile, session) : Number(profile.hpDice);
+  const rawMaxAfter = typeof hitPointMaximum === "function" ? hitPointMaximum(nextProfile, nextSession) : Number(nextProfile.hpDice);
+  const maxHpBefore = Number.isFinite(rawMaxBefore) ? rawMaxBefore : Math.max(1, Number(profile.hpDice) || 1);
+  const maxHpAfter = Number.isFinite(rawMaxAfter) ? rawMaxAfter : Math.max(1, maxHpBefore + effectiveDieGain + conModAfter);
   const totalHpGain = Math.max(1, maxHpAfter - maxHpBefore);
   const retroactiveCon = (conModAfter - conModBefore) * fromLevel;
   const conThisLevel = conModAfter;
@@ -1091,6 +1093,18 @@ function computeLevelUpPlan(profile, session, draft = null) {
     newExpertiseSkills: []
   };
   const baseSim = buildLevelUpPreviewCharacter(profile, session, baselineDraft);
+  const preAsiSim = hasAsi
+    ? buildLevelUpPreviewCharacter(profile, session, {
+        ...baselineDraft,
+        asiMode: "asi",
+        asiPicks: [],
+        featName: "",
+        featAbilityChoice: "",
+        featChoice: "",
+        featMultiChoice: [],
+        featPowersChoice: []
+      })
+    : baseSim;
   const fullSim = buildLevelUpPreviewCharacter(profile, session, d);
   if (!baseSim || !fullSim) {
     return {
@@ -1229,6 +1243,9 @@ function computeLevelUpPlan(profile, session, draft = null) {
     if (d.asiMode === "asi") return Array.isArray(d.asiPicks) && d.asiPicks.length === 2;
     if (d.asiMode === "feat") {
       if (!featRuleObj) return false;
+      if (typeof checkFeatPrerequisite === "function" && !checkFeatPrerequisite((preAsiSim || baseSim).profile, (preAsiSim || baseSim).session, featRuleObj).met) {
+        return false;
+      }
       const abOpts = _lvlFeatAbilityOptions(featRuleObj);
       if (abOpts.length > 1 && !d.featAbilityChoice) return false;
       const ck = typeof featChoiceKind === "function" ? featChoiceKind(featRuleObj) : "";
@@ -1500,6 +1517,7 @@ function computeLevelUpPlan(profile, session, draft = null) {
     visibleSteps,
     allComplete: hpComplete && archetypeComplete && asiComplete && powersComplete && combatComplete && customizationsComplete && choicesComplete,
     baseSim,
+    preAsiSim: preAsiSim || baseSim,
     preview: fullSim,
     auditItems
   };
@@ -1806,7 +1824,7 @@ function _ensureLevelerModal() {
       </div>
       <div class="row levelerHeaderActions">
         <button type="button" id="levelerEditBuildBtn" class="levelerSecondaryBtn">Edit build in Manage character</button>
-        <button type="button" id="closeLeveler" class="dialogClose" aria-label="Close character leveler">×</button>
+        <button type="button" id="closeLeveler" class="dialogClose" aria-label="Close character leveler"><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       </div>
     </header>
     <nav id="levelerStepper" class="creatorStepper" aria-label="Level-up steps"></nav>
@@ -2811,6 +2829,7 @@ function _renderLevelerAsiStep(body, plan, draft) {
       const btns = _lvlEl("div", "row levelerAsiControls");
       const subBtn = _lvlEl("button", "creatorStepperBtn", "−1");
       subBtn.type = "button";
+      subBtn.dataset.asiDec = ab;
       subBtn.disabled = !canSub;
       if (!canSub) subBtn.title = "No points assigned to " + ab;
       subBtn.setAttribute("aria-label", "Decrease " + ab);
@@ -2822,6 +2841,7 @@ function _renderLevelerAsiStep(body, plan, draft) {
 
       const addBtn = _lvlEl("button", "creatorStepperBtn", "+1");
       addBtn.type = "button";
+      addBtn.dataset.asiInc = ab;
       addBtn.disabled = !canAdd;
       if (!canAdd) addBtn.title = remaining === 0 ? "All 2 ASI points assigned" : (ab + " is at the 20 cap");
       addBtn.setAttribute("aria-label", "Increase " + ab);
@@ -2836,8 +2856,11 @@ function _renderLevelerAsiStep(body, plan, draft) {
     }
     card.append(grid);
   } else {
-    // Feat picker
-    const ownedFeats = new Set((plan.baseSim.session.feats || []).map(f => _lvlNorm(f?.name)));
+    // Feat picker (evaluate owned feats, prerequisites, and +1 ASI cap against preAsiSim: target level applied, current ASI/feat excluded)
+    const preFeatSim = plan.preAsiSim || plan.baseSim;
+    const preFeatProf = preFeatSim.profile;
+    const preFeatSess = preFeatSim.session;
+    const ownedFeats = new Set((preFeatSess.feats || []).map(f => _lvlNorm(f?.name)));
     const allFeats = _lvlFeatCatalog().slice().sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
     const sources = [...new Set(allFeats.map(f => _lvlSource(f.source)).filter(Boolean))].sort();
 
@@ -2875,7 +2898,7 @@ function _renderLevelerAsiStep(body, plan, draft) {
     const filtered = allFeats.filter(f => {
       if (srcFilter !== "all" && _lvlSource(f.source) !== srcFilter) return false;
       if (!q) return true;
-      return _lvlNorm(f.name).includes(q) || _lvlNorm(f.summary || f.description || "").includes(q);
+      return _lvlNorm(f.name).includes(q) || _lvlNorm(f.rules || f.summary || f.description || "").includes(q);
     });
 
     const list = _lvlEl("div", "levelerOptionList levelerScrollList");
@@ -2884,12 +2907,12 @@ function _renderLevelerAsiStep(body, plan, draft) {
       const isSel = _lvlNorm(draft.featName) === _lvlNorm(f.name);
       const alreadyOwned = ownedFeats.has(_lvlNorm(f.name)) && !(typeof isRepeatableFeat === "function" && isRepeatableFeat(f));
       const featChain = (!alreadyOwned && typeof resolvePrerequisiteChain === "function")
-        ? resolvePrerequisiteChain("feat", f.name, plan.baseSim.profile, plan.baseSim.session, { remainingBudget: 1 })
+        ? resolvePrerequisiteChain("feat", f.name, preFeatProf, preFeatSess, { remainingBudget: 1 })
         : null;
       const prereq = featChain
         ? { met: featChain.canSelect, reason: featChain.reason }
         : (typeof checkFeatPrerequisite === "function"
-            ? checkFeatPrerequisite(plan.baseSim.profile, plan.baseSim.session, f)
+            ? checkFeatPrerequisite(preFeatProf, preFeatSess, f)
             : { met: true, reason: "" });
       const blockedReason = alreadyOwned ? "Already owned" : (!prereq.met ? (prereq.reason || "Prerequisite not met") : "");
 
@@ -2931,13 +2954,13 @@ function _renderLevelerAsiStep(body, plan, draft) {
       detail.id = "levelerFeatDetail";
       detail.append(
         _lvlEl("h4", "", fRule.name + " (" + _lvlSource(fRule.source) + ")"),
-        _lvlEl("p", "levelerProse", _lvlInterp(fRule.description || fRule.summary || "", plan.preview))
+        _lvlEl("p", "levelerProse", _lvlInterp(fRule.rules || fRule.description || fRule.summary || "", plan.preview))
       );
 
-      // +1 Ability Increase preview & picker (with cap-20 status)
+      // +1 Ability Increase preview & picker (with cap-20 status against pre-feat scores)
       const abOpts = _lvlFeatAbilityOptions(fRule);
       if (abOpts.length === 1) {
-        const st = _lvlFeatAbilityCapStatus(abOpts[0], plan.baseSim.profile, plan.baseSim.session);
+        const st = _lvlFeatAbilityCapStatus(abOpts[0], preFeatProf, preFeatSess);
         const capTxt = st.atCap
           ? (st.ability + " is already at the maximum score of " + LEVELER_ASI_CAP + ".")
           : (st.ability + " +1 (" + st.current + " → " + st.next + ", " + _lvlSigned(_lvlMod(st.next)) + ")");
@@ -2949,7 +2972,7 @@ function _renderLevelerAsiStep(body, plan, draft) {
         let anyAtCap = false;
         for (const ab of abOpts) {
           const isPick = draft.featAbilityChoice === ab;
-          const st = _lvlFeatAbilityCapStatus(ab, plan.baseSim.profile, plan.baseSim.session);
+          const st = _lvlFeatAbilityCapStatus(ab, preFeatProf, preFeatSess);
           if (st.atCap) anyAtCap = true;
           const lbl = st.atCap
             ? (ab + " (" + st.current + " · at cap)")
@@ -3100,6 +3123,7 @@ function _renderLevelerPowerPool(container, title, powerType, maxPowerLevel, bud
 
   if (powerType === "Force") {
     const alignSel = document.createElement("select");
+    alignSel.id = "levelerPowerAlign-" + poolKind;
     alignSel.setAttribute("aria-label", "Filter Force powers by alignment");
     for (const [val, lbl] of [["all", "All alignments"], ["Universal", "Universal"], ["Light", "Light"], ["Dark", "Dark"]]) {
       alignSel.append(new Option(lbl, val));
@@ -3113,6 +3137,7 @@ function _renderLevelerPowerPool(container, title, powerType, maxPowerLevel, bud
   }
 
   const lvlSel = document.createElement("select");
+  lvlSel.id = "levelerPowerLevel-" + poolKind;
   lvlSel.setAttribute("aria-label", "Filter powers by level");
   lvlSel.append(new Option("All levels", "all"));
   lvlSel.append(new Option("At-will (L0)", "0"));
@@ -3222,6 +3247,7 @@ function _renderLevelerSwapCard(container, opts) {
   const fromWrap = _lvlEl("div", "levelerSwapField");
   fromWrap.append(_createLevelerChoicePicker({
     id: "levelerSwapFromPicker-" + kind,
+    toggleButtonId: "levelerSwapFromToggle-" + kind,
     ariaLabel: title + " — replace known",
     label: "Replace known",
     options: fromCandidates.map(c => c.name),
@@ -3252,6 +3278,7 @@ function _renderLevelerSwapCard(container, opts) {
   const toWrap = _lvlEl("div", "levelerSwapField");
   toWrap.append(_createLevelerChoicePicker({
     id: "levelerSwapToPicker-" + kind,
+    toggleButtonId: "levelerSwapToToggle-" + kind,
     ariaLabel: title + " — replacement",
     label: "With eligible replacement",
     options: toCandidates.map(c => c.name),
@@ -3620,6 +3647,8 @@ function _renderLevelerChoicesStep(body, plan, draft) {
       const subTxt = hasSkillOpts && typeof skillSummaryLine === "function" ? skillSummaryLine(lbl) : "";
       const b = _lvlEl("button", "creatorChoiceBtn" + (isSel ? " is-selected" : ""), subTxt ? "" : lbl);
       b.type = "button";
+      b.dataset.archChoiceKey = ac.key;
+      b.dataset.archChoiceValue = lbl;
       if (subTxt) {
         b.append(_lvlEl("span", "pickerChipLabel", lbl), _lvlEl("span", "pickerRowSub", subTxt));
       }
@@ -3655,6 +3684,7 @@ function _renderLevelerChoicesStep(body, plan, draft) {
       const isSel = draft.newExpertiseSkills.includes(sk);
       const b = _lvlEl("button", "creatorChoiceBtn" + (isSel ? " is-selected" : ""), "");
       b.type = "button";
+      b.dataset.expertiseSkill = sk;
       b.append(_lvlEl("span", "pickerChipLabel", sk));
       const subTxt = typeof skillSummaryLine === "function" ? skillSummaryLine(sk) : "";
       if (subTxt) b.append(_lvlEl("span", "pickerRowSub", subTxt));
@@ -3681,12 +3711,15 @@ function _renderLevelerReviewStep(body, plan, draft) {
   card.append(_lvlEl("h3", "", "Level " + plan.toLevel + " Summary"));
 
   const facts = _lvlEl("dl", "infoFacts levelerReviewFacts");
-  const addFact = (k, v) => {
+  const addFact = (k, v, wide = false) => {
+    const cell = document.createElement("div");
+    if (wide) cell.className = "is-wide";
     const dt = document.createElement("dt");
     dt.textContent = k;
     const dd = document.createElement("dd");
     dd.textContent = v;
-    facts.append(dt, dd);
+    cell.append(dt, dd);
+    facts.append(cell);
   };
 
   const clsLabel = plan.isNewMulticlass
@@ -3732,7 +3765,7 @@ function _renderLevelerReviewStep(body, plan, draft) {
     addFact("Superiority Dice", beforeStr + " → " + plan.supAfter.qty + (plan.supAfter.size || ""));
   }
   for (const notice of (plan.nonStackingNotices || [])) {
-    addFact(notice.title, notice.note);
+    addFact(notice.title, notice.note, true);
   }
 
   if (plan.needsArchetype) {
@@ -3749,19 +3782,19 @@ function _renderLevelerReviewStep(body, plan, draft) {
     }
   }
   const allNewPowers = [...(draft.newForcePowers || []), ...(draft.newTechPowers || []), ...(draft.featPowersChoice || [])];
-  if (allNewPowers.length) addFact("New Powers", allNewPowers.join(", "));
+  if (allNewPowers.length) addFact("New Powers", allNewPowers.join(", "), true);
   const swappedPowerLabels = [
     ...(draft.swapForcePower?.from && draft.swapForcePower?.to ? [draft.swapForcePower.from + " → " + draft.swapForcePower.to] : []),
     ...(draft.swapTechPower?.from && draft.swapTechPower?.to ? [draft.swapTechPower.from + " → " + draft.swapTechPower.to] : [])
   ];
-  if (swappedPowerLabels.length) addFact("Swapped Powers", swappedPowerLabels.join("; "));
-  if (draft.newClassOptions.length) addFact(plan.customizationPoolName, draft.newClassOptions.join(", "));
+  if (swappedPowerLabels.length) addFact("Swapped Powers", swappedPowerLabels.join("; "), true);
+  if (draft.newClassOptions.length) addFact(plan.customizationPoolName, draft.newClassOptions.join(", "), true);
   if (draft.swapClassOption?.from && draft.swapClassOption?.to) {
-    addFact("Swapped " + plan.customizationPoolName, draft.swapClassOption.from + " → " + draft.swapClassOption.to);
+    addFact("Swapped " + plan.customizationPoolName, draft.swapClassOption.from + " → " + draft.swapClassOption.to, true);
   }
-  if (draft.newManeuvers.length) addFact("New Maneuvers", draft.newManeuvers.join(", "));
+  if (draft.newManeuvers.length) addFact("New Maneuvers", draft.newManeuvers.join(", "), true);
   if (draft.swapManeuver?.from && draft.swapManeuver?.to) {
-    addFact("Swapped Maneuver", draft.swapManeuver.from + " → " + draft.swapManeuver.to);
+    addFact("Swapped Maneuver", draft.swapManeuver.from + " → " + draft.swapManeuver.to, true);
   }
   if (draft.newFightingStyles.length) addFact("Fighting Style", draft.newFightingStyles.join(", "));
   if (draft.newFightingMasteries.length) addFact("Fighting Mastery", draft.newFightingMasteries.join(", "));
@@ -3775,7 +3808,7 @@ function _renderLevelerReviewStep(body, plan, draft) {
   const auditHead = _lvlEl("div", "levelerBannerHead");
   auditHead.append(
     _lvlEl("h3", "", "Pre-Flight Check"),
-    _lvlEl("span", "levelerPill" + (plan.auditItems.length === 0 ? " is-complete" : ""), plan.auditItems.length === 0 ? "0 issues" : (plan.auditItems.length + " open item" + (plan.auditItems.length === 1 ? "" : "s")))
+    _lvlEl("span", "levelerPill" + (plan.auditItems.length === 0 ? " is-complete" : " is-warning"), plan.auditItems.length === 0 ? "0 issues" : (plan.auditItems.length + " open item" + (plan.auditItems.length === 1 ? "" : "s")))
   );
   auditHead.lastChild.id = "levelerAuditBadge";
   auditCard.append(auditHead);
@@ -3791,10 +3824,99 @@ function _renderLevelerReviewStep(body, plan, draft) {
   body.append(auditCard);
 }
 
+function _captureLevelerFocus(dlg) {
+  if (!dlg || !dlg.open || typeof document === "undefined") return null;
+  const active = document.activeElement;
+  if (!active || !dlg.contains(active)) return null;
+  const rowEl = typeof active.closest === "function" ? active.closest(".levelerSelectRow") : null;
+  const pickerEl = typeof active.closest === "function" ? active.closest(".levelerChoicePicker") : null;
+  const isRowSelect = Boolean(rowEl && active.classList?.contains("pickerSelectBtn"));
+  const isRowInspect = Boolean(rowEl && active.classList?.contains("levelerSelectMain"));
+  return {
+    id: active.id || "",
+    selStart: typeof active.selectionStart === "number" ? active.selectionStart : null,
+    selEnd: typeof active.selectionEnd === "number" ? active.selectionEnd : null,
+    stepId: active.classList?.contains("creatorStepBtn") ? (active.dataset?.stepId || "") : "",
+    existingClass: active.dataset?.levelerExistingClass || "",
+    hpMode: active.dataset?.hpMode || "",
+    dieValue: active.dataset?.dieValue || "",
+    asiMode: active.dataset?.asiMode || "",
+    asiInc: active.dataset?.asiInc || "",
+    asiDec: active.dataset?.asiDec || "",
+    featAbility: active.dataset?.featAbility || "",
+    featExtraRemove: active.dataset?.featExtraRemove || "",
+    multiclassOption: rowEl?.dataset?.multiclassOption || "",
+    featOption: rowEl?.dataset?.feat || "",
+    archetypeOption: rowEl?.dataset?.archetype || "",
+    powerOption: rowEl?.dataset?.power || "",
+    powerPoolKind: rowEl?.dataset?.poolKind || "",
+    combatOption: rowEl?.dataset?.combatOption || "",
+    combatKind: rowEl?.dataset?.combatKind || "",
+    classOption: rowEl?.dataset?.classOption || "",
+    mcSkill: active.dataset?.mcSkill || "",
+    mcTool: active.dataset?.mcTool || "",
+    classChoiceKind: active.dataset?.classChoiceKind || "",
+    classChoiceValue: active.dataset?.classChoiceValue || "",
+    archChoiceKey: active.dataset?.archChoiceKey || "",
+    archChoiceValue: active.dataset?.archChoiceValue || "",
+    expertiseSkill: active.dataset?.expertiseSkill || "",
+    pickerId: pickerEl?.id || "",
+    isRowSelect,
+    isRowInspect
+  };
+}
+
+function _restoreLevelerFocus(dlg, snap) {
+  if (!dlg || !dlg.open || !snap || typeof document === "undefined") return;
+  const active = document.activeElement;
+  if (active && dlg.contains(active) && !active.disabled && !active.hidden) return;
+  const focusOpts = snap.selStart !== null ? { selectionStart: snap.selStart, selectionEnd: snap.selEnd } : {};
+  const tryFocus = (el) => (typeof focusVisibleElement === "function")
+    ? focusVisibleElement(el, focusOpts)
+    : Boolean(el && el.isConnected && !el.disabled && !el.hidden && typeof el.focus === "function" && (el.focus({ preventScroll: true }), true));
+  const esc = (v) => (typeof escapeCssAttrValue === "function") ? escapeCssAttrValue(v) : String(v).replace(/["\\]/g, "\\$&");
+  const focusRow = (selector) => {
+    const row = dlg.querySelector(selector);
+    if (!row) return false;
+    if (snap.isRowSelect && tryFocus(row.querySelector(".pickerSelectBtn"))) return true;
+    if (snap.isRowInspect && tryFocus(row.querySelector(".levelerSelectMain"))) return true;
+    return tryFocus(row.querySelector(".levelerSelectMain"));
+  };
+  if (snap.asiInc && (tryFocus(dlg.querySelector(`[data-asi-inc="${esc(snap.asiInc)}"]`)) || tryFocus(dlg.querySelector(`[data-asi-dec="${esc(snap.asiInc)}"]`)))) return;
+  if (snap.asiDec && (tryFocus(dlg.querySelector(`[data-asi-dec="${esc(snap.asiDec)}"]`)) || tryFocus(dlg.querySelector(`[data-asi-inc="${esc(snap.asiDec)}"]`)))) return;
+  if (snap.existingClass && tryFocus(dlg.querySelector(`[data-leveler-existing-class="${esc(snap.existingClass)}"]`))) return;
+  if (snap.hpMode && tryFocus(dlg.querySelector(`[data-hp-mode="${esc(snap.hpMode)}"]`))) return;
+  if (snap.dieValue && tryFocus(dlg.querySelector(`[data-die-value="${esc(snap.dieValue)}"]`))) return;
+  if (snap.asiMode && tryFocus(dlg.querySelector(`[data-asi-mode="${esc(snap.asiMode)}"]`))) return;
+  if (snap.featAbility && tryFocus(dlg.querySelector(`[data-feat-ability="${esc(snap.featAbility)}"]`))) return;
+  if (snap.featExtraRemove && tryFocus(dlg.querySelector(`[data-feat-extra-remove="${esc(snap.featExtraRemove)}"]`))) return;
+  if (snap.multiclassOption && focusRow(`[data-multiclass-option="${esc(snap.multiclassOption)}"]`)) return;
+  if (snap.featOption && focusRow(`[data-feat="${esc(snap.featOption)}"]`)) return;
+  if (snap.archetypeOption && focusRow(`[data-archetype="${esc(snap.archetypeOption)}"]`)) return;
+  if (snap.powerOption && focusRow(snap.powerPoolKind ? `[data-power="${esc(snap.powerOption)}"][data-pool-kind="${esc(snap.powerPoolKind)}"]` : `[data-power="${esc(snap.powerOption)}"]`)) return;
+  if (snap.combatOption && focusRow(snap.combatKind ? `[data-combat-option="${esc(snap.combatOption)}"][data-combat-kind="${esc(snap.combatKind)}"]` : `[data-combat-option="${esc(snap.combatOption)}"]`)) return;
+  if (snap.classOption && focusRow(`[data-class-option="${esc(snap.classOption)}"]`)) return;
+  if (snap.mcSkill && tryFocus(dlg.querySelector(`[data-mc-skill="${esc(snap.mcSkill)}"]`))) return;
+  if (snap.mcTool && tryFocus(dlg.querySelector(`[data-mc-tool="${esc(snap.mcTool)}"]`))) return;
+  if (snap.classChoiceKind && snap.classChoiceValue && tryFocus(dlg.querySelector(`[data-class-choice-kind="${esc(snap.classChoiceKind)}"][data-class-choice-value="${esc(snap.classChoiceValue)}"]`))) return;
+  if (snap.archChoiceKey && snap.archChoiceValue && tryFocus(dlg.querySelector(`[data-arch-choice-key="${esc(snap.archChoiceKey)}"][data-arch-choice-value="${esc(snap.archChoiceValue)}"]`))) return;
+  if (snap.expertiseSkill && tryFocus(dlg.querySelector(`[data-expertise-skill="${esc(snap.expertiseSkill)}"]`))) return;
+  if (snap.pickerId) {
+    const pEl = document.getElementById(snap.pickerId);
+    if (pEl && (tryFocus(pEl.querySelector(".creatorChoiceToggleBtn")) || tryFocus(pEl.querySelector("input, button")))) return;
+  }
+  if (snap.stepId && tryFocus(dlg.querySelector(`#levelerStepper .creatorStepBtn[data-step-id="${esc(snap.stepId)}"]`))) return;
+  if (snap.id && tryFocus(document.getElementById(snap.id))) return;
+  tryFocus(document.getElementById("levelerModalTitle"));
+}
+
 function renderLevelerModal() {
   const ch = typeof app !== "undefined" ? app?.character : null;
   if (!ch) return;
   const dlg = _ensureLevelerModal();
+  const focusSnap = _captureLevelerFocus(dlg);
+  const prevBody = document.getElementById("levelerBody");
+  const prevScroll = prevBody ? prevBody.scrollTop : 0;
   const draft = getLevelerDraft();
   const plan = computeLevelUpPlan(ch.profile, ch.session, draft);
 
@@ -3895,4 +4017,7 @@ function renderLevelerModal() {
     }
     statusEl.textContent = "Step " + (idx + 1) + " of " + plan.visibleSteps.length + " · " + (plan.visibleSteps[idx]?.title || "");
   }
+
+  if (body) body.scrollTop = prevScroll;
+  _restoreLevelerFocus(dlg, focusSnap);
 }

@@ -124,6 +124,7 @@ const classCombatStates = [
     name: "Aura of Conviction",
     group: "classStates",
     kind: "state",
+    saveConditional: { abilities: "all", text: "Advantage on saves against Charmed or Frightened (Aura of Conviction).", local: false },
     preview: "Guardian Aura: advantage on saving throws against being charmed or frightened.",
     rules: "You and friendly creatures within the Guardian Aura have advantage on saving throws against effects that would cause you to be charmed or frightened."
   },
@@ -140,6 +141,7 @@ const classCombatStates = [
     name: "Aura of Vigor (Guardian)",
     group: "classStates",
     kind: "state",
+    tempHPAction: { mode: "entryValue", sourceName: "Aura of Vigor" },
     turnTriggers: [
       { timing: "startOfTurn", actor: "self", kind: "tempHP", inArea: true, note: "Gain temporary HP equal to the Guardian's Wisdom or Charisma modifier (minimum 1)." }
     ],
@@ -189,6 +191,7 @@ const classCombatStates = [
     group: "classStates",
     kind: "state",
     durationSpec: { anchor: "startOfSourceNextTurn" },
+    saveConditional: { abilities: "all", text: "Advantage on saves against being Incapacitated or put to sleep (Mesmer's Routine).", local: false },
     preview: "Scout Routine: advantage on saving throws against being incapacitated or put to sleep.",
     rules: "While within the Scout's routine radius, you have advantage on saving throws against effects that would incapacitate you or put you to sleep."
   },
@@ -198,6 +201,7 @@ const classCombatStates = [
     group: "classStates",
     kind: "state",
     durationSpec: { anchor: "startOfSourceNextTurn" },
+    saveConditional: { abilities: ["Constitution"], text: "Advantage on Constitution saves against unenhanced exhaustion (Nomad's Routine).", local: true },
     preview: "Scout Routine: advantage on Constitution saves against unenhanced exhaustion and extreme environments.",
     rules: "While within the Scout's routine radius, you have advantage on Constitution saving throws to avoid exhaustion from unenhanced sources."
   },
@@ -335,27 +339,30 @@ const classCombatStates = [
   }
 ];
 
-const ongoingPowerEffects = (typeof SW5E_POWERS !== "undefined" ? SW5E_POWERS : [])
-  .filter(p => p.ongoing)
-  .map(p => {
-    const firstSentence = (p.description || "").split(/\n+/)[0].replace(/\s+/g, " ").trim();
-    const preview = [
-      p.type + (p.level ? " Level " + p.level : " At-will"),
-      p.duration,
-      p.concentration ? "Concentration" : "",
-      firstSentence
-    ].filter(Boolean).join(" · ");
-    return {
-      id: "power:" + normalizeName(p.name),
-      name: p.name,
-      group: "powers",
-      kind: "power",
-      concentration: p.concentration,
-      duration: p.duration,
-      preview,
-      rules: p.description + (p.higherLevel ? "\n\nAt Higher Levels: " + p.higherLevel : "")
-    };
-  });
+function _buildOngoingPowerEffects() {
+  return (typeof SW5E_POWERS !== "undefined" ? SW5E_POWERS : [])
+    .filter(p => p.ongoing)
+    .map(p => {
+      const firstSentence = (p.description || "").split(/\n+/)[0].replace(/\s+/g, " ").trim();
+      const preview = [
+        p.type + (p.level ? " Level " + p.level : " At-will"),
+        p.duration,
+        p.concentration ? "Concentration" : "",
+        firstSentence
+      ].filter(Boolean).join(" · ");
+      return {
+        id: "power:" + normalizeName(p.name),
+        name: p.name,
+        group: "powers",
+        kind: "power",
+        concentration: p.concentration,
+        duration: p.duration,
+        preview,
+        rules: p.description + (p.higherLevel ? "\n\nAt Higher Levels: " + p.higherLevel : "")
+      };
+    });
+}
+const ongoingPowerEffects = _buildOngoingPowerEffects();
 
 const ongoingManeuverEffects = [
   {id: "man:body-over-bother", name: "Body Over Bother", group: "maneuvers", kind: "maneuver", preview: "Strength, Dexterity, or Constitution saving throws use your highest physical ability modifier.", rules: "When you are forced to make a Strength, Dexterity, or Constitution saving throw, you can expend a superiority die to change the saving throw ability to your maneuver ability modifier."},
@@ -459,6 +466,18 @@ const effectCatalog = [
 ];
 
 const effectCatalogByName = new Map(effectCatalog.map(item => [item.name.toLowerCase(), item]));
+function refreshConditionCatalogs() {
+  if (ongoingPowerEffects.length > 0 || typeof SW5E_POWERS === "undefined" || !Array.isArray(SW5E_POWERS) || !SW5E_POWERS.length) return;
+  const built = _buildOngoingPowerEffects();
+  for (const item of built) {
+    ongoingPowerEffects.push(item);
+    const k = item.name.toLowerCase();
+    if (!effectCatalogByName.has(k)) {
+      effectCatalog.push(item);
+      effectCatalogByName.set(k, item);
+    }
+  }
+}
 const effectGroupLabels = {
   conditions: "Conditions",
   classStates: "Class, style & species states",
@@ -677,7 +696,7 @@ function _conditionStateUncached(session, profile = null) {
     powerIncomingDisadv && "Active power"
   ].filter(Boolean);
   return {
-    dead, unconscious, incapacitated, prone, petrified, paralyzed, stunned, dodging,
+    dead, unconscious, incapacitated, prone, petrified, paralyzed, stunned, dodging, controlPain,
     charmed, grappled, ignited,
     poisoned: has("Poisoned") && !petrified,
     diseased: has("Diseased") && !petrified,
@@ -769,17 +788,13 @@ function checkMode(profile, session, ability, skill, armor) {
     const carry = carryingStats(profile, session);
     if (carry.hasDisadvantage) disSources.push(carry.overloaded ? "Overloaded" : carry.overCapacity ? "Over carrying capacity" : "Heavily encumbered");
   }
-  const hasUnifiedQuarryCond = Boolean(skillEff?.conditional?.some(x => /ranger['’]s quarry/i.test(x)));
   const localSkillCond = [
-    !hasUnifiedQuarryCond && (skill === "Perception" || skill === "Survival") && (session?.effects || []).some(e => normalizeName(e.name) === "ranger's quarry" || normalizeName(e.name) === "ranger’s quarry") && "Advantage to find your Ranger’s Quarry (same planet)",
     ...(skillEff && Array.isArray(skillEff.localConditional) ? skillEff.localConditional : (skillEff ? skillEff.conditional : []))
   ].filter(Boolean);
   const fullSkillCond = [
     c.sightBlocked && "Checks requiring sight automatically fail",
     c.deafened && "Checks requiring hearing automatically fail",
-    (session?.effects || []).some(e => normalizeName(e.name) === "daring escape") && "Advantage to break grapple, restrain, or slow (Daring Escape)",
     classLevelOf(profile, "Berserker") >= 18 && ability === "Strength" && ("Indomitable Might: minimum total " + (effectiveScores(profile, session).Strength || 10)),
-    !hasUnifiedQuarryCond && (skill === "Perception" || skill === "Survival") && (session?.effects || []).some(e => normalizeName(e.name) === "ranger's quarry" || normalizeName(e.name) === "ranger’s quarry") && "Advantage to find your Ranger’s Quarry (same planet)",
     ...(skillEff ? skillEff.conditional : [])
   ].filter(Boolean);
   return {
@@ -832,24 +847,22 @@ function saveMode(profile, session, ability, armor) {
   if (ability === "Dexterity" && armor?.shieldAnchored && armor?.anchorCoverAC > 0) {
     pushLocal("Anchored shield cover: +" + armor.anchorCoverAC + " to Dexterity saving throws.");
   }
-  if ((session?.effects || []).some(e => normalizeName(e.name) === "daring escape")) {
-    condParts.push("Advantage on saves to break grapple, restrain, or slow (Daring Escape).");
-  }
   const hasEvasionLvl = typeof classLevelOf === "function"
     ? (classLevelOf(profile, "Operative") >= 7 || classLevelOf(profile, "Monk") >= 7)
     : ((traits.isMonk || traits.isOperative) && (profile.level || 1) >= 7);
   if (ability === "Dexterity" && hasEvasionLvl && !hasCond(/evasion/i)) {
     pushLocal("Evasion: take 0 damage on pass, half damage on fail.");
   }
-  const isConscious = !c.unconscious && !c.dead;
-  if ((session?.effects || []).some(e => normalizeName(e.name) === "aura of conviction") && !hasCond(/aura of conviction/i)) {
-    condParts.push("Advantage on saves against Charmed or Frightened (Aura of Conviction).");
-  }
-  if ((session?.effects || []).some(e => normalizeName(e.name) === "mesmer's routine") && !hasCond(/mesmer's routine/i)) {
-    condParts.push("Advantage on saves against being Incapacitated or put to sleep (Mesmer's Routine).");
-  }
-  if (ability === "Constitution" && (session?.effects || []).some(e => normalizeName(e.name) === "nomad's routine") && !hasCond(/nomad's routine/i)) {
-    pushLocal("Advantage on Constitution saves against unenhanced exhaustion (Nomad's Routine).");
+  for (const eff of (session?.effects || [])) {
+    if (!eff?.name || eff.targetScope === "allies") continue;
+    const effKey = normalizeName(eff.name);
+    const stateDef = classCombatStates.find(d => d.saveConditional && normalizeName(d.name) === effKey);
+    if (!stateDef) continue;
+    const sc = stateDef.saveConditional;
+    if (sc.abilities !== "all" && (!Array.isArray(sc.abilities) || !sc.abilities.includes(ability))) continue;
+    if (condParts.some(p => normalizeName(p).includes(effKey))) continue;
+    if (sc.local) pushLocal(sc.text);
+    else condParts.push(sc.text);
   }
   const dedupedCond = dedupeSources(condParts);
   const conditional = dedupedCond.join(" ");
@@ -872,8 +885,3 @@ function saveMode(profile, session, ability, armor) {
   };
 }
 
-function rollD20(advantage, disadvantage) {
-  const dice = [rollDie(20)];
-  if (Boolean(advantage) !== Boolean(disadvantage)) dice.push(rollDie(20));
-  return {dice, value: advantage && !disadvantage ? Math.max(...dice) : disadvantage && !advantage ? Math.min(...dice) : dice[0]};
-}

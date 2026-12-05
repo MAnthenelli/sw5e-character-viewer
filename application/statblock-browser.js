@@ -997,14 +997,29 @@ function _ensureStatblockBrowserModal() {
     return true;
   };
 
-  getElementById("sbMobileTabList").addEventListener("click", () => {
+  const sbMobileTabs = getElementById("sbBrowserMobileTabs");
+  const sbMobileTabList = getElementById("sbMobileTabList");
+  const sbMobileTabPreview = getElementById("sbMobileTabPreview");
+  sbMobileTabList.addEventListener("click", () => {
     _sbBrowserState.mobilePane = "list";
     _syncMobilePaneTabs();
   });
-  getElementById("sbMobileTabPreview").addEventListener("click", () => {
+  sbMobileTabPreview.addEventListener("click", () => {
     _sbBrowserState.mobilePane = "preview";
     _syncMobilePaneTabs();
   });
+  if (typeof wireRovingKeyNav === "function") {
+    wireRovingKeyNav(sbMobileTabs, {
+      orientation: "horizontal",
+      wrap: true,
+      getItems: () => [sbMobileTabList, sbMobileTabPreview].filter(t => t && !t.disabled),
+      onSelect: target => {
+        _sbBrowserState.mobilePane = target === sbMobileTabPreview ? "preview" : "list";
+        _syncMobilePaneTabs();
+        target.focus({ preventScroll: true });
+      }
+    });
+  }
 
   getElementById("sbBrowserSearch").addEventListener("input", ev => {
     _sbBrowserState.query = ev.target.value;
@@ -1557,7 +1572,72 @@ function _renderStatblockTreeNav(fullTree, filteredTree, hasNonPathFilters) {
   return resolved;
 }
 
+function _captureStatblockBrowserFocus() {
+  const dlg = getElementById("statblockBrowserModal");
+  const ae = typeof document !== "undefined" ? document.activeElement : null;
+  if (!dlg || !dlg.open || !ae || !dlg.contains(ae)) return null;
+  if (ae.classList?.contains("sbTreeBranchBtn")) {
+    return { kind: "treeBranch", path: ae.dataset.treePath || "", leaf: ae.dataset.treeLeaf === "true" };
+  }
+  if (ae.classList?.contains("sbTreeCrumbBtn")) {
+    return { kind: "treeCrumb", path: ae.dataset.crumbPath || "" };
+  }
+  if (ae.classList?.contains("sbBrowserSelectBtn")) {
+    const row = ae.closest(".sbBrowserRow");
+    return { kind: "listRow", id: row?.dataset?.statblockId || "" };
+  }
+  if (ae.id) {
+    return { kind: "id", id: ae.id };
+  }
+  return null;
+}
+
+function _restoreStatblockBrowserFocus(focusInfo) {
+  if (!focusInfo) return;
+  const dlg = getElementById("statblockBrowserModal");
+  if (!dlg || !dlg.open) return;
+  const tryFocus = el => (typeof focusVisibleElement === "function")
+    ? focusVisibleElement(el)
+    : Boolean(el && el.isConnected && !el.hidden && !el.disabled && typeof el.focus === "function" && (el.focus({ preventScroll: true }), document.activeElement === el));
+  const esc = v => (typeof escapeCssAttrValue === "function") ? escapeCssAttrValue(v) : String(v);
+  if (focusInfo.kind === "treeBranch") {
+    const escaped = esc(focusInfo.path);
+    if (focusInfo.leaf && tryFocus(dlg.querySelector(`.sbTreeBranchBtn[data-tree-path="${escaped}"]`))) return;
+    if (tryFocus(dlg.querySelector(".sbTreeBranchBtn"))) return;
+    if (tryFocus(dlg.querySelector(".sbTreeCrumbBtn.is-current"))) return;
+    tryFocus(getElementById("sbBrowserSearch"));
+    return;
+  }
+  if (focusInfo.kind === "treeCrumb") {
+    const escaped = esc(focusInfo.path);
+    if (tryFocus(dlg.querySelector(`.sbTreeCrumbBtn[data-crumb-path="${escaped}"]`))) return;
+    if (tryFocus(dlg.querySelector(".sbTreeCrumbBtn.is-current"))) return;
+    tryFocus(getElementById("sbBrowserSearch"));
+    return;
+  }
+  if (focusInfo.kind === "listRow" && focusInfo.id) {
+    const escaped = esc(focusInfo.id);
+    const rowBtn = dlg.querySelector(`.sbBrowserRow[data-statblock-id="${escaped}"] .sbBrowserSelectBtn`);
+    if (tryFocus(rowBtn)) return;
+  }
+  if (focusInfo.kind === "id") {
+    const el = getElementById(focusInfo.id);
+    if (tryFocus(el)) return;
+    if (focusInfo.id === "sbBrowserUpBtn") {
+      if (tryFocus(dlg.querySelector(".sbTreeCrumbBtn.is-current"))) return;
+    } else if (focusInfo.id === "sbBrowserPrevPage") {
+      if (tryFocus(getElementById("sbBrowserNextPage"))) return;
+    } else if (focusInfo.id === "sbBrowserNextPage") {
+      if (tryFocus(getElementById("sbBrowserPrevPage"))) return;
+    } else if (focusInfo.id === "sbBrowserWidenSearchBtn") {
+      if (tryFocus(dlg.querySelector(".sbTreeCrumbBtn.is-current"))) return;
+    }
+    tryFocus(getElementById("sbBrowserSearch"));
+  }
+}
+
 function _renderStatblockBrowser(renderOpts = {}) {
+  const savedFocus = renderOpts.restoreListFocus ? null : _captureStatblockBrowserFocus();
   const indexed = buildStatblockBrowserIndex();
   const opts = getStatblockFilterOptions(indexed, _sbBrowserState.taxonomyPath[0] || "");
   const hasNonPathFilters = _sbBrowserHasNonPathFilters();
@@ -1625,7 +1705,11 @@ function _renderStatblockBrowser(renderOpts = {}) {
   if (pagesNav && prevBtn && nextBtn) {
     pagesNav.hidden = matches.length <= SB_BROWSER_PAGE_SIZE;
     prevBtn.disabled = _sbBrowserState.page <= 0;
+    if (prevBtn.disabled) prevBtn.title = "Already on first page";
+    else prevBtn.removeAttribute("title");
     nextBtn.disabled = _sbBrowserState.page >= totalPages - 1;
+    if (nextBtn.disabled) nextBtn.title = "Already on last page";
+    else nextBtn.removeAttribute("title");
   }
 
   // New slot checkbox (hidden in companion attach mode)
@@ -1718,6 +1802,8 @@ function _renderStatblockBrowser(renderOpts = {}) {
     if (activeRow && typeof activeRow.scrollIntoView === "function") {
       activeRow.scrollIntoView({ block: "nearest" });
     }
+  } else if (savedFocus) {
+    _restoreStatblockBrowserFocus(savedFocus);
   }
 }
 

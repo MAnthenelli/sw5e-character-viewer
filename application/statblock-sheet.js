@@ -7,6 +7,7 @@
    ============================================================================ */
 
 function _sbKey(prefix, name, idx) {
+  if (typeof statblockItemKey === "function") return statblockItemKey(prefix, name, idx);
   const slug = String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
   return `${prefix}:${slug || idx}:${idx}`;
 }
@@ -420,7 +421,6 @@ function _sbPushActiveEffect(next, spec, meta, item, sb, profile, session, chose
   }
   if (spec.concentration) {
     if (typeof endConcentration === "function") endConcentration(next);
-    else next.concentration = "";
     next.concentration = effName;
   }
   const tHp = Number(spec.tempHP);
@@ -459,9 +459,8 @@ function _sbRemoveActiveEffect(next, spec) {
   if (!spec || !spec.name) return;
   const effNames = [spec.name, ...(spec.aliases || [])].map(normalizeName);
   next.effects = (next.effects || []).filter(e => !effNames.includes(normalizeName(e.name)));
-  if (spec.concentration) {
-    if (typeof endConcentration === "function") endConcentration(next, spec.name);
-    else if (effNames.includes(normalizeName(next.concentration))) next.concentration = "";
+  if (spec.concentration && typeof endConcentration === "function") {
+    endConcentration(next, spec.name);
   }
 }
 
@@ -1288,6 +1287,7 @@ function renderStatblockActions(profile, session) {
           const b = appendText(btns, "button", delta > 0 ? "+" + delta : "−" + Math.abs(delta));
           b.type = "button";
           b.disabled = next === curHp;
+          if (b.disabled) b.title = delta < 0 ? "Already at 0 HP" : "Already at max HP";
           b.setAttribute("aria-label", `${delta > 0 ? "Heal" : "Damage"} ${comp.name} by ${Math.abs(delta)}`);
           b.addEventListener("click", () => {
             update(`Updated ${comp.name} HP`, s => { _sbState(s).componentHp[comp.name] = next; });

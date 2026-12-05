@@ -70,6 +70,7 @@ function powerChoiceConfig(choiceKind, profile = null, session = null) {
 const powerLibraryPageSize = 20;
 let castDraft = null;
 let powerLibraryType = "Force";
+let _powerLibraryTrigger = null;
 let powerLibraryPage = 0;
 let powerLevelFilterVal = "";
 
@@ -417,7 +418,7 @@ function showPowerInfo(power, opts = {}) {
     }
   }
   const body = power.description + (power.higherLevel ? "\n\nAt Higher Levels: " + power.higherLevel : "");
-  showInfo(power.name, meta, body, { push: opts?.push, navKey: "power:" + normalizeName(power.name) });
+  showInfo(power.name, meta, body, { push: opts?.push, returnTo: opts?.returnTo || null, trigger: opts?.trigger || null, navKey: "power:" + normalizeName(power.name) });
 }
 
 function spendForcePoints(next, amount) {
@@ -441,19 +442,25 @@ function activeConcentrations(session) {
 
 function endConcentration(session, targetName = "") {
   if (!session) return;
+  const hasConc2 = Boolean(session.concentration2) || Object.prototype.hasOwnProperty.call(session, "concentration2");
   if (targetName) {
     const tKey = normalizeName(targetName);
     if (normalizeName(session.concentration) === tKey) {
-      session.concentration = session.concentration2 || "";
-      session.concentration2 = "";
+      const nextPrimary = (session.concentration2 && normalizeName(session.concentration2) !== tKey)
+        ? session.concentration2
+        : "";
+      session.concentration = nextPrimary;
+      if (hasConc2) session.concentration2 = "";
     } else if (normalizeName(session.concentration2) === tKey) {
       session.concentration2 = "";
     }
-    session.effects = (session.effects || []).filter(e => !(e.fromConcentration && normalizeName(e.name) === tKey));
-    if (activeConcentrations(session).length < 2) {
-      for (const ef of (session.effects || [])) {
-        if (Array.isArray(ef.turnTriggers) && ef.turnTriggers.some(t => t && t.fromDualConcentration)) {
-          ef.turnTriggers = ef.turnTriggers.filter(t => !(t && t.fromDualConcentration));
+    if (Array.isArray(session.effects)) {
+      session.effects = session.effects.filter(e => !(e && e.fromConcentration && normalizeName(e.name) === tKey));
+      if (activeConcentrations(session).length < 2) {
+        for (const ef of session.effects) {
+          if (Array.isArray(ef.turnTriggers) && ef.turnTriggers.some(t => t && t.fromDualConcentration)) {
+            ef.turnTriggers = ef.turnTriggers.filter(t => !(t && t.fromDualConcentration));
+          }
         }
       }
     }
@@ -461,10 +468,65 @@ function endConcentration(session, targetName = "") {
   }
   const olds = activeConcentrations(session);
   session.concentration = "";
-  session.concentration2 = "";
-  if (!olds.length) return;
-  const oldKeys = new Set(olds.map(normalizeName));
-  session.effects = (session.effects || []).filter(e => !(e.fromConcentration && oldKeys.has(normalizeName(e.name))));
+  if (hasConc2) session.concentration2 = "";
+  if (!Array.isArray(session.effects)) return;
+  if (!olds.length && !session.effects.some(e => e && e.fromConcentration)) return;
+  session.effects = session.effects.filter(e => !(e && e.fromConcentration));
+  for (const ef of session.effects) {
+    if (Array.isArray(ef.turnTriggers) && ef.turnTriggers.some(t => t && t.fromDualConcentration)) {
+      ef.turnTriggers = ef.turnTriggers.filter(t => !(t && t.fromDualConcentration));
+    }
+  }
+}
+
+function removeSessionEffect(session, effectId) {
+  if (!session || !Array.isArray(session.effects)) return null;
+  const target = session.effects.find(item => item && item.id === effectId) || null;
+  if (!target) return null;
+  session.effects = session.effects.filter(item => item && item.id !== effectId);
+  const tKey = normalizeName(target.name);
+  if (target.fromConcentration || (tKey && activeConcentrations(session).some(c => normalizeName(c) === tKey))) {
+    endConcentration(session, target.name);
+  }
+  return target;
+}
+
+function endEffectTurnSurge(session, effectId) {
+  if (!session || !Array.isArray(session.effects)) return null;
+  const target = session.effects.find(item => item && item.id === effectId) || null;
+  if (!target) return null;
+  if ((Number(target.charges) || 0) <= 0) {
+    session.effects = session.effects.filter(item => item && item.id !== effectId);
+    const tKey = normalizeName(target.name);
+    if (target.fromConcentration || activeConcentrations(session).some(c => normalizeName(c) === tKey)) {
+      endConcentration(session, target.name);
+    }
+  } else {
+    target.surgeActive = false;
+  }
+  return target;
+}
+
+function setEffectChargeCount(session, effectId, value) {
+  if (!session || !Array.isArray(session.effects)) return null;
+  const target = session.effects.find(item => item && item.id === effectId) || null;
+  if (!target) return null;
+  const prev = Number(target.charges) || 0;
+  const maxC = Number(target.chargesMax) || 1;
+  const clamped = typeof clamp === "function" ? clamp(value, 0, maxC) : Math.max(0, Math.min(maxC, Number(value) || 0));
+  target.charges = clamped;
+  if (target.perTurnCharges) {
+    if (target.charges < prev) target.surgeActive = true;
+    else if (target.charges >= maxC) target.surgeActive = false;
+  }
+  if (!target.perTurnCharges && target.charges <= 0) {
+    session.effects = session.effects.filter(item => item && item.id !== effectId);
+    const tKey = normalizeName(target.name);
+    if (target.fromConcentration || activeConcentrations(session).some(c => normalizeName(c) === tKey)) {
+      endConcentration(session, target.name);
+    }
+  }
+  return target;
 }
 
 function buildPowerEffectEntry(power, castLevel, choice = "", choices = null, fromConcentration = false, profile = null, session = null) {
@@ -573,8 +635,44 @@ function applicableForceEmpoweredOptions(profile, session, power) {
   return out;
 }
 
+function resolveCastActorAdapter(rawAdapter) {
+  const src = rawAdapter && typeof rawAdapter === "object" ? rawAdapter : null;
+  if (!src) {
+    return {
+      isCustom: false,
+      raw: null,
+      trackReaction: false,
+      getActor: () => app.character,
+      update: (label, mutator) => update(label, mutator),
+      undo: typeof undo === "function" ? () => undo() : null,
+      onCast: null,
+      onAfterCast: null,
+      onEndConcentration: null,
+      onAfterUndo: null
+    };
+  }
+  const hasUpdate = typeof src.update === "function";
+  const hasLegacyOnCast = !hasUpdate && typeof src.onCast === "function";
+  return {
+    isCustom: true,
+    raw: src,
+    trackReaction: Boolean(src.trackReaction),
+    getActor: typeof src.getActor === "function" ? () => src.getActor() : () => null,
+    update: hasUpdate ? (label, mutator) => src.update(label, mutator) : null,
+    undo: typeof src.undo === "function" ? () => src.undo() : (hasLegacyOnCast && typeof undo === "function" ? () => undo() : null),
+    onCast: hasLegacyOnCast ? (...args) => src.onCast(...args) : null,
+    onAfterCast: typeof src.onAfterCast === "function" ? meta => src.onAfterCast(meta) : null,
+    onEndConcentration: typeof src.onEndConcentration === "function" ? targetName => src.onEndConcentration(targetName) : null,
+    onAfterUndo: typeof src.onAfterUndo === "function" ? () => src.onAfterUndo() : null
+  };
+}
+
 function castPower(powerName, castLevel, trackEffect = false, choice = "", choices = null, extra = {}) {
-  const {profile, session} = app.character;
+  const rawAdapter = extra?.actorAdapter || extra?.companionActor || castDraft?.actorAdapter || castDraft?.companionActor || null;
+  const adapter = resolveCastActorAdapter(rawAdapter);
+  const actor = adapter.getActor();
+  if (!actor || !actor.profile || !actor.session) return;
+  const {profile, session} = actor;
   const power = knownPowerRecords(profile, "", session).find(p => normalizeName(p.name) === normalizeName(powerName)) || powerRule(powerName);
   if (!power) return;
   const fecCost = Math.max(0, Number(extra?.fecCost) || 0);
@@ -585,16 +683,38 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
   const isTech = poolType === "Tech";
   const isFocus = poolType === "Focus";
   const freeCastId = extra?.freeCastId || "";
-  const cost = (freeCastId ? 0 : (Number.isFinite(extra?.costOverride) ? extra.costOverride : poolStateNow.costForLevel(castLevel))) + fecCost;
+  const isInnateAtWill = Boolean(extra?.isInnateAtWill);
+  if (adapter.onCast) {
+    adapter.onCast(power, castLevel, {
+      freeCastId,
+      freeMax: extra?.freeMax || 0,
+      costOverride: Number.isFinite(extra?.costOverride) ? extra.costOverride : undefined,
+      isInnateAtWill,
+      poolType,
+      choice,
+      choices,
+      trackEffect
+    });
+    if (adapter.onAfterCast) {
+      adapter.onAfterCast({ power, castLevel, cost: 0, poolType, freeCastId, trackEffect, choice, choices, extra });
+    }
+    return;
+  }
+  if (!adapter.update) return;
+  const cost = (freeCastId || isInnateAtWill ? 0 : (Number.isFinite(extra?.costOverride) ? extra.costOverride : poolStateNow.costForLevel(castLevel))) + fecCost;
   const choiceTag = Array.isArray(choices) && choices.length ? " · " + choices.join(", ") : (choice ? " · " + choice : "");
   const fecTag = fecNames.length ? " · " + fecNames.join(" + ") : "";
   const costSummary = freeCastId
     ? (cost > 0 ? "Free cast + " + cost + " " + poolType + " points" : "Free cast")
     : (cost + " " + poolType + " points");
   const label = "Cast " + power.name + (castLevel ? " (Level " + castLevel + " · " + costSummary + ")" : (cost ? " (At-will · " + costSummary + ")" : " (At-will)")) + fecTag + choiceTag;
-  update(label, next => {
+  adapter.update(label, (next, prof) => {
+    const activeProfile = prof || profile;
     if (freeCastId) {
-      next.spent[freeCastId] = (next.spent[freeCastId] || 0) + 1;
+      if (!next.spent || typeof next.spent !== "object") next.spent = {};
+      const nextSpent = (next.spent[freeCastId] || 0) + 1;
+      const freeMax = Number(extra?.freeMax) || 0;
+      next.spent[freeCastId] = freeMax > 0 ? Math.min(freeMax, nextSpent) : nextSpent;
     }
     if (cost > 0) {
       if (isFocus) {
@@ -611,26 +731,26 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
       }
     }
     if (fecCost > 0 && !isTech) {
-      const fecCapNow = splashFecCapStats(profile, next);
+      const fecCapNow = splashFecCapStats(activeProfile, next);
       if (fecCapNow.active) {
         if (!next.spent) next.spent = {};
         next.spent.splash_consular_fec = Math.min(fecCapNow.max, (next.spent.splash_consular_fec || 0) + fecCost);
       }
     }
     if (!freeCastId) {
-      const slotPool = resolveCastSlotPool(profile, next, power.type, castLevel);
+      const slotPool = resolveCastSlotPool(activeProfile, next, power.type, castLevel);
       if (slotPool) {
         if (!next.spent) next.spent = {};
         next.spent[slotPool.id] = Math.min(slotPool.max, (next.spent[slotPool.id] || 0) + 1);
       }
-      const hlcMinCast = typeof highLevelCastingMinLevel === "function" ? highLevelCastingMinLevel(profile, session) : 6;
+      const hlcMinCast = typeof highLevelCastingMinLevel === "function" ? highLevelCastingMinLevel(activeProfile, next) : 6;
       if ((!slotPool || !isFocus) && hlcMinCast > 0 && castLevel >= hlcMinCast && castLevel <= 9) {
         if (!next.highLevelCasting) next.highLevelCasting = {level4: false, level5: false, level6: false, level7: false, level8: false, level9: false};
         next.highLevelCasting["level" + castLevel] = true;
       }
     }
     if (power.concentration) {
-      const castEffConc = typeof resolveCastingEffects === "function" ? resolveCastingEffects(profile, next) : null;
+      const castEffConc = typeof resolveCastingEffects === "function" ? resolveCastingEffects(activeProfile, next) : null;
       const maxConc = castEffConc?.maxConcurrentConcentration || 1;
       const curList = activeConcentrations(next);
       if (maxConc >= 2 && curList.length === 1 && normalizeName(curList[0]) !== normalizeName(power.name)) {
@@ -653,13 +773,13 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
     }
     if (power.effects?.tempHPPerLevel && castLevel > 0) {
       const gained = power.effects.tempHPPerLevel * castLevel;
-      if (gained > next.temp) {
+      if (gained > (next.temp || 0)) {
         next.temp = gained;
         next.tempSource = power.name;
       }
     } else if (power.effects?.tempHPBase) {
       const gained = power.effects.tempHPBase + Math.max(0, castLevel - (power.effects.baseLevel || power.level || 1)) * (power.effects.tempHPPerUpcast || 0);
-      if (gained > next.temp) {
+      if (gained > (next.temp || 0)) {
         next.temp = gained;
         next.tempSource = power.name;
       }
@@ -667,15 +787,16 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
     if (trackEffect && power.ongoing) {
       // Player's Handbook Ch. 10 §Combining Effects: effects of the same power cast multiple times do not combine.
       next.effects = (next.effects || []).filter(e => normalizeName(e.name) !== normalizeName(power.name));
-      next.effects.push(buildPowerEffectEntry(power, castLevel, choice, choices, Boolean(power.concentration), profile, next));
+      next.effects.push(buildPowerEffectEntry(power, castLevel, choice, choices, Boolean(power.concentration), activeProfile, next));
       if (power.effects?.maxHPBase) {
         const gain = power.effects.maxHPBase + Math.max(0, castLevel - (power.effects.baseLevel || 1)) * (power.effects.maxHPPerUpcast || 0);
         next.hp += gain;
       }
     }
     if (extra?.usePowerSurge && !isTech) {
-      const surgeRes = characterResources(profile, next).find(r => r.id === "power_surge");
+      const surgeRes = characterResources(activeProfile, next).find(r => r.id === "power_surge");
       if (surgeRes && surgeRes.value > 0) {
+        if (!next.spent || typeof next.spent !== "object") next.spent = {};
         const curSpent = next.spent.power_surge !== undefined ? next.spent.power_surge : Math.max(0, surgeRes.max - 1);
         next.spent.power_surge = Math.min(surgeRes.max, curSpent + 1);
       }
@@ -690,12 +811,18 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
         durationSpec: { anchor: "timed", value: 1, unit: "minute" },
         source: { kind: "classFeature", name: "Force Affinity", className: "Consular" }
       }));
-      const newMax = hitPointMaximum(profile, next);
+      const newMax = hitPointMaximum(activeProfile, next);
       const delta = castLevel - prev;
       if (delta > 0) next.hp = Math.min(newMax, (next.hp || 0) + delta);
       else if ((next.hp || 0) > newMax) next.hp = newMax;
     }
+    if ((adapter.trackReaction || extra?.trackReaction) && power.castingPeriod === "Reaction") {
+      next.reactionUsed = true;
+    }
   });
+  if (adapter.onAfterCast) {
+    adapter.onAfterCast({ power, castLevel, cost, poolType, freeCastId, trackEffect, choice, choices, extra });
+  }
 }
 function addKnownPower(powerName) {
   update("Added power · " + powerName, (next, prof) => {
@@ -730,6 +857,7 @@ function removeKnownPower(powerName) {
 function openCastChooser(kind = "all", trigger = null, powerName = "", opts = null) {
   const dialog = getElementById("castDialog");
   if (!dialog || dialog.open) return;
+  const rawActorAdapter = opts?.actorAdapter || opts?.companionActor || null;
   castDraft = {
     trigger,
     kind,
@@ -737,7 +865,8 @@ function openCastChooser(kind = "all", trigger = null, powerName = "", opts = nu
     role: "",
     powerName,
     stage: powerName ? "options" : "roles",
-    companionActor: opts?.companionActor || null
+    actorAdapter: rawActorAdapter,
+    companionActor: opts?.companionActor || rawActorAdapter
   };
   renderCastChooser();
   dialog.showModal();
@@ -1269,10 +1398,8 @@ function relevantCastingNotes(profile, session, power, stats, castLevel = null) 
 }
 
 function renderCastChooser() {
-  const compActor = castDraft?.companionActor || null;
-  const resolvedActor = compActor && typeof compActor.getActor === "function"
-    ? compActor.getActor()
-    : app.character;
+  const adapter = resolveCastActorAdapter(castDraft?.actorAdapter || castDraft?.companionActor);
+  const resolvedActor = adapter.getActor();
   if (!resolvedActor || !resolvedActor.profile) return;
   const {profile, session} = resolvedActor;
   const title = getElementById("castTitle");
@@ -1327,12 +1454,11 @@ function renderCastChooser() {
       endBtn.type = "button";
       endBtn.className = "sbResetBtn";
       endBtn.addEventListener("click", () => {
-        if (compActor && typeof compActor.onEndConcentration === "function") {
-          compActor.onEndConcentration();
-        } else {
-          update("Ended concentration", next => {
-            if (typeof endConcentration === "function") endConcentration(next);
-            else { next.concentration = ""; next.concentration2 = ""; }
+        if (adapter.onEndConcentration) {
+          adapter.onEndConcentration();
+        } else if (adapter.update) {
+          adapter.update("Ended concentration", next => {
+            endConcentration(next);
           });
         }
         renderCastChooser();
@@ -1596,7 +1722,7 @@ function renderCastChooser() {
     };
     const renderCombatStrip = (stats, withSurge) => _populateCombatStrip(combatStrip, stats, withSurge, false);
     renderCombatStrip(baseStats, false);
-    if (typeof openElementOverrideDialog === "function") {
+    if (!adapter.isCustom && typeof openElementOverrideDialog === "function") {
       const ovBar = appendText(body, "div", "");
       ovBar.className = "row wrap";
       ovBar.style.marginTop = "6px";
@@ -1740,7 +1866,7 @@ function renderCastChooser() {
     row.style.marginTop = "12px";
 
     const showResolvedCast = (opt, extraC, usedSurge, usedFec) => {
-      const curChar = (compActor && typeof compActor.getActor === "function") ? compActor.getActor() : app.character;
+      const curChar = adapter.getActor();
       const postCasting = curChar ? castingStats(curChar.profile, curChar.session) : casting;
       const postStats = parsePowerCombatStats(power, opt.level, postCasting, curChar?.profile || profile, curChar?.session || session);
       const postPool = castingPoolState(curChar?.profile || profile, curChar?.session || session, power, postCasting);
@@ -1781,7 +1907,7 @@ function renderCastChooser() {
         appendText(banner, "small", notes.join(" · ")).className = "muted";
       }
 
-      const resolvedTriggers = (!compActor && typeof resolveCrossFeatureTriggers === "function")
+      const resolvedTriggers = typeof resolveCrossFeatureTriggers === "function"
         ? resolveCrossFeatureTriggers(curChar?.profile || profile, curChar?.session || session, power.name)
         : [];
       if (resolvedTriggers.length) {
@@ -1790,17 +1916,19 @@ function renderCastChooser() {
         for (const trig of resolvedTriggers) {
           const tItem = appendText(tStrip, "div", "");
           tItem.className = "castTriggerItem";
+          const trigActor = adapter.getActor() || curChar || { profile, session };
           const tText = typeof interpolateRuleTokens === "function"
-            ? interpolateRuleTokens(trig.prompt || trig.note || "", app.character.profile, app.character.session)
+            ? interpolateRuleTokens(trig.prompt || trig.note || "", trigActor.profile, trigActor.session)
             : (trig.prompt || trig.note || "");
           appendText(tItem, "small", (trig.label || trig.sourceName) + ": " + tText).className = "muted";
-          if (trig.kind === "gainResource" && trig.resourceId) {
+          if (trig.kind === "gainResource" && trig.resourceId && adapter.update) {
             const amt = Math.max(1, Number(trig.amount) || 1);
             const gBtn = appendText(tItem, "button", "");
             gBtn.type = "button";
             gBtn.className = "swPropChip";
             const syncGainBtn = () => {
-              const resNow = characterResources(app.character.profile, app.character.session).find(r => r.id === trig.resourceId);
+              const latest = adapter.getActor() || trigActor;
+              const resNow = characterResources(latest.profile, latest.session).find(r => r.id === trig.resourceId);
               const cVal = resNow ? resNow.value : 0;
               const mVal = resNow ? resNow.max : 1;
               const atMax = cVal >= mVal;
@@ -1813,8 +1941,9 @@ function renderCastChooser() {
             };
             syncGainBtn();
             gBtn.addEventListener("click", () => {
-              update("Gained +" + amt + " " + (trig.label || trig.resourceId) + " (" + power.name + ")", (next, prof) => {
-                const resNow = characterResources(prof, next).find(r => r.id === trig.resourceId);
+              adapter.update("Gained +" + amt + " " + (trig.label || trig.resourceId) + " (" + power.name + ")", (next, prof) => {
+                const activeProf = prof || adapter.getActor()?.profile || profile;
+                const resNow = characterResources(activeProf, next).find(r => r.id === trig.resourceId);
                 const maxNow = resNow ? resNow.max : 1;
                 const curVal = resNow ? resNow.value : 0;
                 const curSpent = Math.max(0, maxNow - curVal);
@@ -1828,13 +1957,15 @@ function renderCastChooser() {
       }
       const actRow = appendText(banner, "div", "");
       actRow.className = "castResolvedActions";
-      const undoBtn = appendText(actRow, "button", "Undo");
-      undoBtn.type = "button";
-      undoBtn.addEventListener("click", () => {
-        if (typeof undo === "function") undo();
-        if (compActor && typeof compActor.onAfterUndo === "function") compActor.onAfterUndo();
-        renderCastChooser();
-      });
+      if (adapter.undo) {
+        const undoBtn = appendText(actRow, "button", "Undo");
+        undoBtn.type = "button";
+        undoBtn.addEventListener("click", () => {
+          adapter.undo();
+          if (adapter.onAfterUndo) adapter.onAfterUndo();
+          renderCastChooser();
+        });
+      }
       const againBtn = appendText(actRow, "button", "Cast again");
       againBtn.type = "button";
       againBtn.addEventListener("click", () => renderCastChooser());
@@ -1856,24 +1987,17 @@ function renderCastChooser() {
         const extraC = extraFecCostForLevel(opt.level);
         const usedSurge = Boolean(usePowerSurge && baseStats.powerSurge && baseStats.powerSurge.left > 0);
         const usedFec = [...selectedFec];
-        if (compActor && typeof compActor.onCast === "function") {
-          compActor.onCast(power, opt.level, {
-            freeCastId: opt.freeCastId || "",
-            freeMax: opt.freeMax || 0,
-            costOverride: Number.isFinite(opt.costOverride) ? opt.costOverride : undefined,
-            isInnateAtWill: Boolean(opt.isInnateAtWill),
-            poolType: powerPoolType(power, casting)
-          });
-        } else {
-          castPower(power.name, opt.level, track, selectedChoice, choiceCfg?.multi ? [...selectedChoices] : null, {
-            fecNames: usedFec,
-            fecCost: extraC,
-            freeCastId: opt.freeCastId || "",
-            costOverride: Number.isFinite(opt.costOverride) ? opt.costOverride : undefined,
-            applyAshlaSelf: hasAshla && ashlaTarget === "self",
-            usePowerSurge: usedSurge
-          });
-        }
+        castPower(power.name, opt.level, track, selectedChoice, choiceCfg?.multi ? [...selectedChoices] : null, {
+          actorAdapter: adapter.isCustom ? (adapter.raw || adapter) : null,
+          fecNames: usedFec,
+          fecCost: extraC,
+          freeCastId: opt.freeCastId || "",
+          freeMax: opt.freeMax || 0,
+          isInnateAtWill: Boolean(opt.isInnateAtWill),
+          costOverride: Number.isFinite(opt.costOverride) ? opt.costOverride : undefined,
+          applyAshlaSelf: hasAshla && ashlaTarget === "self",
+          usePowerSurge: usedSurge
+        });
         showResolvedCast(opt, extraC, usedSurge, usedFec);
       });
     }
@@ -2138,7 +2262,12 @@ function renderPowerLevelChips() {
   }
 }
 
-function openPowerLibrary(type) {
+function openPowerLibrary(type, trigger = null) {
+  const capturedTrigger = trigger || (typeof document !== "undefined" ? document.activeElement : null) || null;
+  if (typeof SW5E_POWERS === "undefined" && typeof ensureLazyCatalogs === "function") {
+    return ensureLazyCatalogs(["powers"]).then(() => openPowerLibrary(type, capturedTrigger));
+  }
+  _powerLibraryTrigger = capturedTrigger;
   powerLibraryType = type;
   powerLibraryPage = 0;
   const search = getElementById("powerSearch");
@@ -2169,8 +2298,14 @@ function wireCasting() {
     });
     dialog.addEventListener("close", () => {
       const trigger = castDraft?.trigger;
+      const adapterFallback = typeof castDraft?.actorAdapter?.getCloseFocusFallback === "function"
+        ? castDraft.actorAdapter.getCloseFocusFallback(castDraft.kind, castDraft.powerType)
+        : null;
       castDraft = null;
-      trigger?.isConnected && trigger.focus({preventScroll: true});
+      const fallback = adapterFallback || getElementById("actionsTab") || null;
+      if (typeof restoreDialogFocus === "function") restoreDialogFocus(trigger, fallback);
+      else if (trigger?.isConnected) trigger.focus({preventScroll: true});
+      else if (fallback?.isConnected) fallback.focus({preventScroll: true});
     });
     dialog.addEventListener("click", event => {
       const button = event.target.closest("button");
@@ -2190,8 +2325,15 @@ function wireCasting() {
   const libDialog = getElementById("powerCatalog");
   if (libDialog) {
     wireDialogDismissal(libDialog, getElementById("closePowerCatalog"));
-    getElementById("openForcePowerCatalog")?.addEventListener("click", () => openPowerLibrary("Force"));
-    getElementById("openTechPowerCatalog")?.addEventListener("click", () => openPowerLibrary("Tech"));
+    libDialog.addEventListener("close", () => {
+      const trig = _powerLibraryTrigger;
+      _powerLibraryTrigger = null;
+      const fallback = getElementById(powerLibraryType === "Tech" ? "openTechPowerCatalog" : "openForcePowerCatalog") || null;
+      if (typeof restoreDialogFocus === "function") restoreDialogFocus(trig, fallback);
+      else (trig || fallback)?.focus?.({ preventScroll: true });
+    });
+    getElementById("openForcePowerCatalog")?.addEventListener("click", ev => openPowerLibrary("Force", ev.currentTarget));
+    getElementById("openTechPowerCatalog")?.addEventListener("click", ev => openPowerLibrary("Tech", ev.currentTarget));
     renderPowerLevelChips();
     getElementById("powerAvailableOnly")?.addEventListener("click", ev => { const b = ev.currentTarget; b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true")); powerLibraryPage = 0; renderPowerLibrary(); });
     const onPowerSearch = typeof _debounceFn === "function"

@@ -5476,7 +5476,7 @@ const SW5E_STATBLOCKS = [
           {
             "type": "resourcePool",
             "id": "sb_jedi_commander_saber_reflect",
-            "name": "Saber Reflect (Free)",
+            "name": "Saber Reflect",
             "max": 6,
             "recharge": "turn",
             "rechargeNote": "Up to 6 times per round (max 1/turn) without expending a reaction"

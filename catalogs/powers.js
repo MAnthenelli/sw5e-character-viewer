@@ -3752,7 +3752,8 @@ const SW5E_POWERS = [
       },
       {
         "type": "hpMod",
-        "tempHPFormula": "forcecasting mod at start of each turn (lost when power ends)"
+        "tempHPFormula": "forcecasting mod at start of each turn (lost when power ends)",
+        "tempHPGrantKind": "forceModMin1"
       }
     ],
     "combat": {
@@ -3995,7 +3996,7 @@ const SW5E_POWERS = [
       {
         "type": "resourcePool",
         "id": "pw_instinctive_movement",
-        "name": "Speed Points (Instinctive Movement)",
+        "name": "Instinctive Movement · Speed Points",
         "max": 2,
         "recharge": "trigger"
       }
@@ -7125,6 +7126,16 @@ const SW5E_POWERS = [
         ],
         "mode": "advantage",
         "condition": "while you have Vitality Shield temporary HP"
+      },
+      {
+        "type": "hpMod",
+        "tempHPGrantKind": "selfDamageMultiplier",
+        "selfDamageDiceCount": 2,
+        "selfDamageDieSize": 8,
+        "selfDamageDicePerUpcast": 1,
+        "baseLevel": 2,
+        "tempHPMultiplier": 2,
+        "failAtZeroHP": true
       },
       {
         "type": "contextualNote",
@@ -24324,7 +24335,7 @@ const SW5E_POWERS = [
       {
         "type": "resourcePool",
         "id": "pw_kolto_reserve",
-        "name": "Kolto Reserve (Drop to 1 HP)",
+        "name": "Kolto Reserve",
         "max": 1,
         "recharge": "trigger"
       },

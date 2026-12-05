@@ -1,10 +1,41 @@
 const managerDefinitions = [
-  {key: "item", source: SW5E_EQUIPMENT, owner: "equipped", ownedRoot: "carriedItemList", results: "itemCatalogList", feedback: "catalogFeedback", notice: "catalogNotice", undo: "catalogUndo"},
+  {key: "item", get source() { return typeof SW5E_EQUIPMENT !== "undefined" ? SW5E_EQUIPMENT : []; }, owner: "equipped", ownedRoot: "carriedItemList", results: "itemCatalogList", feedback: "catalogFeedback", notice: "catalogNotice", undo: "catalogUndo"},
   {key: "feat", source: SW5E_FEATS, owner: "feats", ownedRoot: "ownedFeatList", results: "featCatalogList", feedback: "featCatalogFeedback", notice: "featCatalogNotice", undo: "featCatalogUndo"}
 ];
 const managerPageSize = 20;
 const categoryOf = (key, row) => key === "item" ? formatCategory(row.category) : (row.source === "PHB" || row.source === "Player's Handbook") ? "Core" : "Expanded";
 const currency = cost => Number.isFinite(cost) && cost > 0 ? cost.toLocaleString() + " credits" : "";
+function itemPurchaseState(row, credits) {
+  const cost = (row && Number.isFinite(row.cost) && row.cost > 0) ? row.cost : 0;
+  if (!cost) {
+    return { showBuy: false, cost: 0, affordable: false, shortfall: 0, label: "", disabledReason: "" };
+  }
+  const available = Number.isFinite(credits) && credits > 0 ? credits : 0;
+  const affordable = available >= cost;
+  const shortfall = affordable ? 0 : (cost - available);
+  return {
+    showBuy: true,
+    cost,
+    affordable,
+    shortfall,
+    label: "Buy (" + cost.toLocaleString() + " cr)",
+    disabledReason: affordable ? "" : ("Need " + shortfall.toLocaleString() + " more credits")
+  };
+}
+function addEquipmentEntry(next, rowName) {
+  if (!next || !rowName) return;
+  if (!Array.isArray(next.equipped)) next.equipped = [];
+  const current = next.equipped.find(entry => entry.name === rowName);
+  if (current) current.quantity++;
+  else next.equipped.push({id: newID(), name: rowName, quantity: 1, equipped: false, damageBonus: 0, attackBonus: 0});
+}
+function applyItemPurchase(next, row) {
+  const state = itemPurchaseState(row, next?.credits);
+  if (!state.showBuy || !state.affordable) return false;
+  addEquipmentEntry(next, row.name);
+  next.credits = Math.max(0, (Number.isFinite(next.credits) ? next.credits : 0) - state.cost);
+  return true;
+}
 const cleanClassification = cls => { const h = humanizeEnum(cls); return h && !/^(unknown|none)$/i.test(h) ? h : ""; };
 const armorTierLabel = rule => (rule?.armor && !/^(unknown|none)$/i.test(rule.armor)) ? rule.armor : "";
 const isEquippableItem = rule => {
@@ -115,6 +146,8 @@ function showItem(name, item, opts = {}) {
     ["Source", typeof formatSourceBook === "function" ? formatSourceBook(displaySource) : displaySource]
   ], rule?.description || "", {
     push: opts?.push,
+    returnTo: opts?.returnTo || null,
+    trigger: opts?.trigger || null,
     navKey: "equipment:" + normalizeName(name),
     ruleKind: rule?.category === "Weapon" ? "weapon" : "equipment",
     ruleKey: item?.id || name,
@@ -153,7 +186,7 @@ function showFeat(name, selection, opts = {}) {
     ["Chosen powers", pwrVal],
     ["Prerequisite", rule?.prerequisite],
     ["Source", typeof formatSourceBook === "function" ? formatSourceBook(rule?.source) : rule?.source]
-  ], body, { push: opts?.push, navKey: "feat:" + normalizeName(name) });
+  ], body, { push: opts?.push, returnTo: opts?.returnTo || null, trigger: opts?.trigger || null, navKey: "feat:" + normalizeName(name) });
 }
 
 function collectionRow(root, name, summary, details, opts = null) {
@@ -348,6 +381,21 @@ function openFeatChoiceDialog(rule, trigger, onConfirm, existing = null) {
   const extraSpec = typeof extraFeatChoiceSpec === "function" ? extraFeatChoiceSpec(rule, _initProf, _initSess) : null;
   const isPowerChoice = choiceKind === "forcePowers" || choiceKind === "techPowers";
   const hasMainChoice = !isPowerChoice && Boolean(choiceKind || choiceSpec);
+  if (typeof ensureLazyCatalogs === "function") {
+    const needLazy = [];
+    if ((isPowerChoice || ["anyAtWillPower", "anyAtWillAttackPower", "anyAtWillSavePower"].includes(extraSpec?.kind)) && typeof SW5E_POWERS === "undefined") {
+      needLazy.push("powers");
+    }
+    if ((choiceKind === "weapon" || extraSpec?.kind === "exoticWeapons" || extraSpec?.kind === "weapons") && typeof SW5E_EQUIPMENT === "undefined") {
+      needLazy.push("equipment");
+    }
+    if (choiceKind === "droidClass" && typeof SW5E_SPECIES === "undefined") {
+      needLazy.push("species");
+    }
+    if (needLazy.length) {
+      return ensureLazyCatalogs(needLazy).then(() => openFeatChoiceDialog(rule, trigger, onConfirm, existing));
+    }
+  }
 
   if (abOpts.length <= 1 && !choiceKind && !choiceSpec && !extraSpec) {
     onConfirm({abilityChoice: abOpts[0] || "", choice: "", powersChoice: [], multiChoice: []});
@@ -386,11 +434,13 @@ function openFeatChoiceDialog(rule, trigger, onConfirm, existing = null) {
     chips.className = "directChips";
     for (const ab of abOpts) {
       const cur = _scores[ab];
-      const lbl = Number.isFinite(cur) ? `${ab} (${cur} → ${Math.min(20, cur + 1)})` : ab;
+      const atCap = Number.isFinite(cur) && cur >= 20;
+      const lbl = Number.isFinite(cur)
+        ? (atCap ? `${ab} (${cur}, at cap)` : `${ab} (${cur} → ${Math.min(20, cur + 1)})`)
+        : ab;
       const btn = appendText(chips, "button", lbl);
       btn.type = "button";
       btn.dataset.ab = ab;
-      if (Number.isFinite(cur) && cur >= 20) btn.title = ab + " is already at 20";
       btn.setAttribute("aria-pressed", String(chosenAbility === ab));
       btn.addEventListener("click", () => {
         chosenAbility = ab;
@@ -794,9 +844,13 @@ function renderCollections(profile, session) {
     appendText(meta, "span", "Weight: " + capText + loadTag);
     const encBtn = appendText(meta, "button", cs.mode === "variant" ? "Encumbrance: Variant" : "Encumbrance: Standard");
     encBtn.type = "button";
+    encBtn.id = "encumbranceModeToggle";
     encBtn.className = "swWeaponToggle";
     encBtn.addEventListener("click", () => update("Switched encumbrance mode", next => {
-      next.encumbranceMode = next.encumbranceMode === "standard" ? "variant" : "standard";
+      const curMode = typeof normalizeEncumbranceMode === "function"
+        ? normalizeEncumbranceMode(next.encumbranceMode)
+        : (next.encumbranceMode === "variant" ? "variant" : "standard");
+      next.encumbranceMode = curMode === "variant" ? "standard" : "variant";
     }));
     const trackEq = typeof isEquipmentConsumptionTracked === "function" ? isEquipmentConsumptionTracked(session) : true;
     const trackBtn = appendText(meta, "button", trackEq ? "Consume gear: On" : "Consume gear: Off");
@@ -943,7 +997,12 @@ function renderCollections(profile, session) {
   const spRec = typeof speciesRecord === "function" ? speciesRecord(profile?.species) : null;
   if (spRec?.choiceSpec && (Number(profile?.level) || 1) >= (Number(spRec.choiceSpec.minLevel) || 1)) {
     const spSub = session.speciesChoice ? `${spRec.choiceSpec.label}: ${session.speciesChoice}` : `Select ${spRec.choiceSpec.label}`;
-    const spControls = collectionRow(feats, `${spRec.name} Trait Choice`, spSub, () => showInfo(spRec.name, [spRec.choiceSpec.label], spSub));
+    const spControls = collectionRow(feats, `${spRec.name} Trait Choice`, spSub, () => showInfo(
+      spRec.name,
+      [["Choice", spRec.choiceSpec.label], ["Selected", session.speciesChoice || "Not selected"]],
+      spSub,
+      { readOnly: true, navKey: "species:" + normalizeName(spRec.name) }
+    ));
     ownedControl(spControls, session.speciesChoice ? "Edit choice" : "Choose", spRec.name, event => {
       const fakeRule = { name: spRec.name, choiceSpec: spRec.choiceSpec, attributes: [] };
       openFeatChoiceDialog(fakeRule, event.currentTarget, picked => {
@@ -951,7 +1010,7 @@ function renderCollections(profile, session) {
           next.speciesChoice = picked.choice || "";
         });
       }, { choice: session.speciesChoice || "" });
-    });
+    }, undefined, session.speciesChoice ? "" : "needsChoiceBtn");
   }
 
   const featMeta = getElementById("featMeta");
@@ -1121,6 +1180,20 @@ function _renderCatalogInner(config) {
   const pages = Math.max(1, Math.ceil(results.length / managerPageSize));
   config.page = clamp(config.page || 0, 0, pages - 1);
   const start = config.page * managerPageSize;
+  if (key === "item") {
+    const creditsEl = getElementById("itemCatalogCredits");
+    if (creditsEl) {
+      const balance = Number.isFinite(session?.credits) && session.credits > 0 ? session.credits : 0;
+      creditsEl.replaceChildren();
+      if (typeof prependUiIcon === "function") {
+        prependUiIcon(creditsEl, "creditSw5e", { className: "swUiIcon--inline", hostClass: "has-ui-icon" });
+      }
+      const valSpan = document.createElement("span");
+      valSpan.textContent = balance.toLocaleString() + " credits";
+      creditsEl.append(valSpan);
+      creditsEl.setAttribute("aria-label", "Available credits: " + balance.toLocaleString());
+    }
+  }
   const root = getElementById(config.results);
   root.replaceChildren();
   let showedLockedHeader = false;
@@ -1145,13 +1218,30 @@ function _renderCatalogInner(config) {
     const ownedBlocked = key === "feat" && ((present && !repeatable) || atMaxRepeats);
     const prereqBlocked = key === "feat" && !present && !prereq.met && !canAutoUnlock;
     const disabled = ownedBlocked || prereqBlocked;
+    if (key === "item") {
+      const buyState = itemPurchaseState(row, session.credits);
+      if (buyState.showBuy) {
+        const buyBtn = appendText(controls, "button", buyState.label);
+        buyBtn.type = "button";
+        buyBtn.className = "catalogBuyBtn";
+        buyBtn.setAttribute("aria-label", "Buy " + row.name + " for " + buyState.cost.toLocaleString() + " credits");
+        buyBtn.disabled = !buyState.affordable;
+        if (!buyState.affordable) buyBtn.title = buyState.disabledReason;
+        buyBtn.addEventListener("click", () => {
+          const liveCredits = Number.isFinite(app.character?.session?.credits) ? app.character.session.credits : 0;
+          const liveBuy = itemPurchaseState(row, liveCredits);
+          if (!liveBuy.showBuy || !liveBuy.affordable) return;
+          update("Bought " + row.name + " (" + liveBuy.cost.toLocaleString() + " cr)", next => {
+            applyItemPurchase(next, row);
+          });
+        });
+      }
+    }
     const label = ownedBlocked ? "Owned" : canAutoUnlock ? "Add + Prereq" : prereqBlocked ? "Locked" : (present && key === "item" ? "Add another" : "Add");
     const button = ownedControl(controls, label, row.name, event => {
       if (key === "item") {
         update("Added " + row.name, next => {
-          const current = next.equipped.find(entry => entry.name === row.name);
-          if (current) current.quantity++;
-          else next.equipped.push({id: newID(), name: row.name, quantity: 1, equipped: false, damageBonus: 0, attackBonus: 0});
+          addEquipmentEntry(next, row.name);
         });
       } else if (canAutoUnlock) {
         openFeatChoiceDialog(row, event.currentTarget, picked => {
@@ -1186,12 +1276,20 @@ function wireCollections() {
     const chipWrap = getElementById(key + "CategoryChips");
     const search = getElementById(key + "Search");
     const sort = getElementById(key + "Sort");
-    const categories = [...new Set(config.source.map(entry => categoryOf(key, entry)))].filter(Boolean).sort();
+    const getCategories = () => [...new Set(config.source.map(entry => categoryOf(key, entry)))].filter(Boolean).sort();
     config.category = "";
+    const syncCategoryFilter = () => {
+      const cats = getCategories();
+      if (filter && filter.options.length <= 1 && cats.length) {
+        for (const category of cats) filter.add(new Option(category, category));
+      }
+      return cats;
+    };
     const renderItemChips = () => {
+      const cats = syncCategoryFilter();
       if (!chipWrap) return;
       chipWrap.replaceChildren();
-      for (const cat of ["", ...categories]) {
+      for (const cat of ["", ...cats]) {
         const btn = appendText(chipWrap, "button", cat || "All");
         btn.type = "button";
         btn.className = "pickerChip";
@@ -1204,9 +1302,7 @@ function wireCollections() {
         });
       }
     };
-    if (filter) {
-      for (const category of categories) filter.add(new Option(category, category));
-    }
+    syncCategoryFilter();
     if (chipWrap) renderItemChips();
     if (key === "feat") {
       for (const toggleId of ["featAvailableOnly", "featAsiOnly"]) {
@@ -1218,21 +1314,37 @@ function wireCollections() {
         });
       }
     }
-    getElementById("open" + cap + "Catalog").addEventListener("click", () => {
-      search.value = "";
-      config.category = "";
-      config.page = 0;
-      if (chipWrap) renderItemChips();
-      if (key === "feat") {
-        for (const toggleId of ["featAvailableOnly", "featAsiOnly"]) {
-          getElementById(toggleId)?.setAttribute("aria-pressed", "false");
+    let _catalogTrigger = null;
+    getElementById("open" + cap + "Catalog").addEventListener("click", event => {
+      _catalogTrigger = event?.currentTarget || getElementById("open" + cap + "Catalog");
+      const openNow = () => {
+        search.value = "";
+        config.category = "";
+        config.page = 0;
+        if (chipWrap) renderItemChips();
+        if (key === "feat") {
+          for (const toggleId of ["featAvailableOnly", "featAsiOnly"]) {
+            getElementById(toggleId)?.setAttribute("aria-pressed", "false");
+          }
         }
+        if (!dialog.open) dialog.showModal();
+        renderCatalog(config);
+        search.focus();
+      };
+      if (key === "item" && typeof SW5E_EQUIPMENT === "undefined" && typeof ensureLazyCatalogs === "function") {
+        ensureLazyCatalogs(["equipment"]).then(openNow).catch(openNow);
+        return;
       }
-      dialog.showModal();
-      renderCatalog(config);
-      search.focus();
+      openNow();
     });
     wireDialogDismissal(dialog, getElementById("close" + cap + "Catalog"));
+    dialog?.addEventListener("close", () => {
+      const trig = _catalogTrigger;
+      _catalogTrigger = null;
+      const fallback = getElementById("open" + cap + "Catalog") || null;
+      if (typeof restoreDialogFocus === "function") restoreDialogFocus(trig, fallback);
+      else (trig || fallback)?.focus?.({ preventScroll: true });
+    });
     const onSearchInput = typeof _debounceFn === "function"
       ? _debounceFn(() => { config.page = 0; renderCatalog(config); }, 120)
       : () => { config.page = 0; renderCatalog(config); };

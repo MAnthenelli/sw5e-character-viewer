@@ -129,67 +129,6 @@ function _compLookupTraitById(traitId, kind = "", snapshots = null) {
   return null;
 }
 
-function resolveSelectedCompanionTraits(companion) {
-  if (!companion || typeof companion !== "object") return [];
-  const ids = Array.isArray(companion.selectedTraits) ? companion.selectedTraits : [];
-  if (!ids.length) return [];
-  const snaps = (companion.selectedTraitSnapshots && typeof companion.selectedTraitSnapshots === "object")
-    ? companion.selectedTraitSnapshots
-    : null;
-  const out = [];
-  for (let i = 0; i < ids.length; i++) {
-    const tr = _compLookupTraitById(ids[i], companion.kind, snaps);
-    if (!tr) continue;
-    out.push({
-      ...structuredClone(tr),
-      _selectedTraitId: tr.id || ids[i],
-      _selectedInstanceIdx: i
-    });
-  }
-  return out;
-}
-
-function _compFormatPenaltyLabel(overPbCount, pen) {
-  if (!overPbCount || !pen || !pen.pool) return "";
-  const per = Math.max(0, Number(pen.amountPerTrait) || 0);
-  const total = overPbCount * per;
-  if (total <= 0) return "";
-  if (pen.pool === "forcePoints") return `−${total} Max Force Point${total === 1 ? "" : "s"}`;
-  if (pen.pool === "techPoints") return `−${total} Max Tech Point${total === 1 ? "" : "s"}`;
-  if (pen.pool === "hitDice") return `−${total} Available Hit Di${total === 1 ? "e" : "ce"}`;
-  return "";
-}
-
-function computeCompanionTraitBudget(companion, progression, effectivePb) {
-  const selectedIds = Array.isArray(companion?.selectedTraits) ? companion.selectedTraits : [];
-  const selectedCount = selectedIds.length;
-  const baseTraits = Number(progression?.baseTraits) || Math.max(2, Number(effectivePb) || 2);
-  const extraTraits = Math.max(0, Number(progression?.extraTraits) || 0);
-  const totalTraits = Math.max(1, Number(progression?.totalTraits) || (baseTraits + extraTraits));
-  const pb = Math.max(2, Number(effectivePb) || 2);
-  const overPbCount = Math.max(0, selectedCount - pb);
-  const overPbPenalty = (companion?.overPbPenalty && typeof companion.overPbPenalty === "object" && companion.overPbPenalty.pool)
-    ? companion.overPbPenalty
-    : null;
-  const overPbPenaltyTotal = (overPbCount > 0 && overPbPenalty)
-    ? overPbCount * Math.max(0, Number(overPbPenalty.amountPerTrait) || 0)
-    : 0;
-  const overPbPenaltyLabel = _compFormatPenaltyLabel(overPbCount, overPbPenalty);
-  return {
-    selectedCount,
-    baseTraits,
-    extraTraits,
-    totalTraits,
-    remaining: Math.max(0, totalTraits - selectedCount),
-    overBudget: Math.max(0, selectedCount - totalTraits),
-    pb,
-    overPbCount,
-    overPbPenalty,
-    overPbPenaltyTotal,
-    overPbPenaltyLabel
-  };
-}
-
 function checkCompanionTraitPrerequisite(trait, companion, live) {
   if (!trait || typeof trait !== "object") return { met: false, reason: "Invalid trait" };
   const pre = trait.prerequisite;
@@ -224,7 +163,7 @@ function checkCompanionTraitPrerequisite(trait, companion, live) {
     const reqTier = String(pre.requiresArmorProf).trim().toLowerCase();
     const allTraits = [
       ...(Array.isArray(companion?.statblock?.traits) ? companion.statblock.traits : []),
-      ...resolveSelectedCompanionTraits(companion)
+      ...(typeof resolveCompanionSelectedTraits === "function" ? resolveCompanionSelectedTraits(companion) : [])
     ];
     const armorProfs = new Set();
     for (const tr of allTraits) {
@@ -362,20 +301,14 @@ function _compAdjustHitDamage(hit, modDelta) {
   const baseAvg = Number(hit.average);
   if (Number.isFinite(baseAvg)) next.average = Math.max(1, baseAvg + modDelta);
   const f = String(hit.formula || "").trim();
-  const m = f.match(/^(\d+d\d+|\d+)(?:\s*([+\-\u2212])\s*(\d+))?$/);
-  if (m) {
-    const dicePart = m[1];
-    const sign = m[2] ? (m[2] === "+" ? 1 : -1) : 1;
-    const oldBonus = m[3] ? sign * Number(m[3]) : 0;
-    if (/^\d+$/.test(dicePart) && !m[3]) {
-      const flatVal = Math.max(1, Number(dicePart) + modDelta);
-      next.formula = String(flatVal);
+  if (f) {
+    const parsed = parseDiceFormula(f);
+    if (parsed.count === 0) {
+      parsed.bonus = Math.max(1, parsed.bonus + modDelta);
     } else {
-      const newBonus = oldBonus + modDelta;
-      next.formula = newBonus === 0
-        ? dicePart
-        : `${dicePart} ${newBonus > 0 ? "+" : "\u2212"} ${Math.abs(newBonus)}`;
+      parsed.bonus += modDelta;
     }
+    next.formula = formatDiceFormula(parsed);
   }
   return next;
 }
@@ -872,7 +805,7 @@ function buildCompanionTemplateFromGrant(grant, profile, session) {
     xp: 0,
     proficiencyBonus: pcPb,
     ac: { value: baseAcVal, source: preset.acSource },
-    hp: { average: initHp, formula: `${pcLevel}d${hitDieSize}${conMod ? ` ${conMod > 0 ? "+" : "\u2212"} ${Math.abs(conMod * pcLevel)}` : ""}` },
+    hp: { average: initHp, formula: formatDiceFormula({ count: pcLevel, die: hitDieSize, bonus: conMod * pcLevel }) },
     speed: { ...preset.speed },
     scores,
     saves: { ...preset.saves },
@@ -992,7 +925,10 @@ function createCompanionRecord(statblock, opts = {}) {
     forceUsed: Math.max(0, Number(opts.forceUsed) || 0),
     techUsed: Math.max(0, Number(opts.techUsed) || 0),
     concentration: String(opts.concentration || ""),
-    notes: String(opts.notes || "")
+    notes: String(opts.notes || ""),
+    portrait: typeof normalizePortraitConfig === "function"
+      ? normalizePortraitConfig(opts.portrait)
+      : { source: "auto", shape: "circle", zoom: 1, focalX: 50, focalY: 20, imageIndex: 0, presetId: "", artworkUrl: "", artworkLabel: "", customDataUrl: "" }
   };
 }
 
@@ -1000,119 +936,62 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
   if (!companion || typeof companion !== "object") return null;
   const sb = companion.statblock || {};
   const isPc = Boolean(profile && !profile.isStatblock);
-  const pcLevel = isPc ? Math.max(1, Math.min(20, Number(profile.level) || 1)) : 1;
-  const pcPb = isPc
-    ? (Number(profile.proficiency) || (Math.floor((pcLevel - 1) / 4) + 2))
-    : (Number(sb.proficiencyBonus) || 2);
-  const basePb = Number(sb.proficiencyBonus) || 2;
-  const scaleWithPc = Boolean(companion.scaleWithPc && isPc);
-  const pbDelta = scaleWithPc ? (pcPb - basePb) : 0;
-  const effectivePb = scaleWithPc ? pcPb : basePb;
-  const acMode = (companion.acMode === "pcIntelligence" || companion.acMode === "unarmored") ? companion.acMode : "statblock";
-  const hpScalingMode = companion.hpScalingMode === "hitDie" ? "hitDie" : "flat";
+  const core = typeof computeCompanionCoreStats === "function"
+    ? computeCompanionCoreStats(companion, profile, session)
+    : null;
+  if (!core) return null;
 
-  const pcScores = (isPc && typeof effectiveScores === "function")
-    ? effectiveScores(profile, session)
-    : (profile?.scores || {});
-  const pcInt = Number.isFinite(Number(pcScores?.Intelligence)) ? Math.max(1, Number(pcScores.Intelligence)) : null;
+  const {
+    pcLevel,
+    pcPb,
+    basePb,
+    effectivePb,
+    pbDelta,
+    scaleWithPc,
+    acMode,
+    hpScalingMode,
+    sm,
+    baseScores,
+    effectiveScores: effectiveScoresMap,
+    effectAbilityBonus,
+    abModDelta,
+    selectedTraits: selectedTraitList,
+    effectiveSize,
+    effectiveHitDieSize,
+    sizeWalkOverride,
+    naturalWeaponDieOverride,
+    shockprodDieOverride,
+    turretVibroDieOverride,
+    turretBlasterDieOverride,
+    effSynSb,
+    effSynProfile,
+    effSynSession,
+    allEff,
+    defEff,
+    effectAcBonus,
+    baseAc,
+    effectiveAcSource,
+    acDelta,
+    manualAc,
+    effectiveAc,
+    effectHpBonus,
+    hpInfo,
+    baseHp,
+    hpPerPcLevel,
+    manualHpMax,
+    effectiveMaxHp,
+    hpFormulaNote,
+    baseWalk,
+    effectSpeedBonus,
+    manualSpeed,
+    effectiveWalk,
+    effectiveSpeedText,
+    effectSenses,
+    progression: coreProgression,
+    traitBudget: coreTraitBudget
+  } = core;
+  const mergedTraitsForEff = Array.isArray(effSynSb?.traits) ? effSynSb.traits : [];
 
-  const sm = (companion.statModifiers && typeof companion.statModifiers === "object") ? companion.statModifiers : {};
-  const baseScores = {};
-  const effectiveScoresMap = {};
-  const abModDelta = {};
-  for (const ab of COMPANION_ABILITIES) {
-    const sbVal = Number(sb.scores?.[ab]) || 10;
-    const bVal = (ab === "Intelligence" && acMode === "pcIntelligence" && scaleWithPc && pcInt !== null)
-      ? pcInt
-      : sbVal;
-    const mAdj = Number(sm["ability:" + ab]) || 0;
-    const effVal = Math.max(1, bVal + mAdj);
-    baseScores[ab] = bVal;
-    effectiveScoresMap[ab] = effVal;
-    abModDelta[ab] = companionAbilityMod(effVal) - companionAbilityMod(sbVal);
-  }
-
-  const condsPre = Array.isArray(companion.conditions) ? companion.conditions : [];
-  const synEffList = (() => {
-    const merged = [];
-    const seenN = new Set();
-    for (const ef of (Array.isArray(companion.effects) ? companion.effects : [])) {
-      if (!ef || !ef.name) continue;
-      merged.push(ef);
-      seenN.add(_compNormName(ef.name));
-    }
-    for (const cn of condsPre) {
-      const nk = _compNormName(cn);
-      if (!nk || seenN.has(nk)) continue;
-      seenN.add(nk);
-      merged.push({ name: cn, value: 1 });
-    }
-    return merged;
-  })();
-  const selectedTraitList = resolveSelectedCompanionTraits(companion);
-  const sizeOrder = ["Tiny", "Small", "Medium", "Large", "Huge"];
-  let effectiveSize = String(sb.size || "Medium");
-  let effectiveHitDieSize = Number(companion.hitDieSize) || 0;
-  let sizeWalkOverride = null;
-  let naturalWeaponDieOverride = 0;
-  let shockprodDieOverride = 0;
-  let turretVibroDieOverride = 0;
-  let turretBlasterDieOverride = 0;
-  let hitDieStepUps = 0;
-  for (const st of selectedTraitList) {
-    if (st.sizeStep && typeof st.sizeStep === "object") {
-      const curIdx = sizeOrder.indexOf(effectiveSize);
-      const nextIdx = sizeOrder.indexOf(st.sizeStep.size);
-      if (nextIdx >= curIdx) {
-        if (st.sizeStep.size) effectiveSize = st.sizeStep.size;
-        if (Number(st.sizeStep.hitDieSize) > 0) effectiveHitDieSize = Math.max(effectiveHitDieSize, Number(st.sizeStep.hitDieSize));
-        if (Number.isFinite(Number(st.sizeStep.walkSpeed))) sizeWalkOverride = Number(st.sizeStep.walkSpeed);
-        if (Number(st.sizeStep.naturalWeaponDie) > 0) naturalWeaponDieOverride = Math.max(naturalWeaponDieOverride, Number(st.sizeStep.naturalWeaponDie));
-        if (Number(st.sizeStep.shockprodDie) > 0) shockprodDieOverride = Math.max(shockprodDieOverride, Number(st.sizeStep.shockprodDie));
-        if (Number(st.sizeStep.turretVibroDie) > 0) turretVibroDieOverride = Math.max(turretVibroDieOverride, Number(st.sizeStep.turretVibroDie));
-        if (Number(st.sizeStep.turretBlasterDie) > 0) turretBlasterDieOverride = Math.max(turretBlasterDieOverride, Number(st.sizeStep.turretBlasterDie));
-      }
-    }
-    if (st.hitDieStepUp) hitDieStepUps++;
-  }
-  if (hpScalingMode === "hitDie" && hitDieStepUps > 0) {
-    const baseDie = effectiveHitDieSize || Number(companion.hitDieSize) || 6;
-    effectiveHitDieSize = Math.min(12, baseDie + hitDieStepUps * 2);
-  }
-  const mergedTraitsForEff = [
-    ...(Array.isArray(sb.traits) ? sb.traits : []),
-    ...selectedTraitList
-  ];
-  const effSynSb = { ...sb, size: effectiveSize, traits: mergedTraitsForEff };
-  const effSynProfile = {
-    isStatblock: true,
-    name: companion.name || sb.name || "Companion",
-    level: pcLevel,
-    proficiency: effectivePb,
-    scores: baseScores,
-    statblock: effSynSb
-  };
-  const effSynSession = {
-    effects: synEffList,
-    statModifiers: sm,
-    spent: companion.spent || {},
-    concentration: String(companion.concentration || ""),
-    statblockState: {
-      rechargeSpent: { ...(companion.rechargeSpent || {}) },
-      legendaryUsed: 0,
-      limitedSpent: { ...(companion.limitedSpent || {}) },
-      componentHp: {}
-    }
-  };
-
-  let effectAcBonus = 0;
-  let bestAcFormulaVal = 0;
-  let bestAcFormulaLabel = "";
-  let effectHpBonus = 0;
-  let effectSpeedBonus = 0;
-  let effectSpeedMultiplier = 1;
-  const extraSpeedModes = {};
-  const effectSenses = [];
   let effectInitBonus = 0;
   const effectSaveBonus = {};
   const effectSaveProfs = new Set();
@@ -1127,38 +1006,7 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
   let effectAttackRanged = 0;
   let effectDamageRanged = 0;
   const structuredPoolMap = new Map();
-  if (typeof resolveDefenseEffects === "function") {
-    const defEff = resolveDefenseEffects(effSynProfile, effSynSession);
-    for (const f of (defEff?.acFormulas || [])) {
-      if (!f || !Number.isFinite(Number(f.base))) continue;
-      let val = Number(f.base);
-      for (const ab of (Array.isArray(f.abilities) ? f.abilities : [])) {
-        let mod = companionAbilityMod(effectiveScoresMap[ab] ?? 10);
-        if (ab === "Dexterity" && Number.isFinite(Number(f.maxDex))) mod = Math.min(mod, Number(f.maxDex));
-        val += mod;
-      }
-      if (val > bestAcFormulaVal) {
-        bestAcFormulaVal = val;
-        bestAcFormulaLabel = String(f.label || f.sourceName || "");
-      }
-    }
-    for (const b of (defEff?.acBonuses || [])) {
-      if (b && !b.condition && Number.isFinite(Number(b.value))) effectAcBonus += Number(b.value);
-    }
-    for (const sp of (defEff?.speeds || [])) {
-      if (!sp) continue;
-      const mode = sp.mode || "walk";
-      if (mode === "walk") {
-        if (Number.isFinite(Number(sp.bonus))) effectSpeedBonus += Number(sp.bonus);
-        if (Number.isFinite(Number(sp.multiplier)) && Number(sp.multiplier) > 0) effectSpeedMultiplier *= Number(sp.multiplier);
-      } else {
-        extraSpeedModes[mode] = sp.base;
-      }
-    }
-    for (const sn of (defEff?.senses || [])) {
-      if (sn && sn.kind) effectSenses.push(sn);
-    }
-  }
+
   if (typeof resolveInitiativeEffects === "function") {
     const initEff = resolveInitiativeEffects(effSynProfile, effSynSession);
     if (Number.isFinite(Number(initEff?.bonus))) effectInitBonus += Number(initEff.bonus);
@@ -1181,30 +1029,24 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
       else if (sc === "ranged") { effectAttackRanged += atkB; effectDamageRanged += dmgB; }
     }
   }
-  if (typeof collectCharacterEffects === "function") {
-    const allEff = collectCharacterEffects(effSynProfile, effSynSession);
-    for (const ef of allEff) {
-      if (!ef || !ef.type) continue;
-      if (ef.type === "hpMod") {
-        if (Number.isFinite(Number(ef.flat))) effectHpBonus += Number(ef.flat);
-        if (Number.isFinite(Number(ef.perLevel))) effectHpBonus += Number(ef.perLevel) * (scaleWithPc ? pcLevel : 1);
-      } else if (ef.type === "saveMod" && ef.mode === "halfProficiency" && !ef.condition) {
-        hasHalfProfNonProfSaves = true;
-      } else if (ef.type === "proficiency" && ef.kind === "save" && ef.target) {
-        for (const ab of COMPANION_ABILITIES) {
-          if (_compNormName(ab) === _compNormName(ef.target)) effectSaveProfs.add(ab);
-        }
-      } else if (ef.type === "proficiency" && ef.kind === "skill" && ef.target) {
-        const rank = Math.max(1, Number(ef.rank) || 1);
-        const cur = effectSkillProfs.get(ef.target) || 0;
-        if (rank > cur) effectSkillProfs.set(ef.target, rank);
-      } else if (ef.type === "conditionalCheckMod" && ef.mode === "bonus" && !ef.condition && Number.isFinite(Number(ef.value))) {
-        const val = Number(ef.value);
-        if (ef.skills === "all") effectAllSkillsBonus += val;
-        else if (Array.isArray(ef.skills)) {
-          for (const skName of ef.skills) {
-            effectSkillBonuses[skName] = (effectSkillBonuses[skName] || 0) + val;
-          }
+  for (const ef of (Array.isArray(allEff) ? allEff : [])) {
+    if (!ef || !ef.type) continue;
+    if (ef.type === "saveMod" && ef.mode === "halfProficiency" && !ef.condition) {
+      hasHalfProfNonProfSaves = true;
+    } else if (ef.type === "proficiency" && ef.kind === "save" && ef.target) {
+      for (const ab of COMPANION_ABILITIES) {
+        if (_compNormName(ab) === _compNormName(ef.target)) effectSaveProfs.add(ab);
+      }
+    } else if (ef.type === "proficiency" && ef.kind === "skill" && ef.target) {
+      const rank = Math.max(1, Number(ef.rank) || 1);
+      const cur = effectSkillProfs.get(ef.target) || 0;
+      if (rank > cur) effectSkillProfs.set(ef.target, rank);
+    } else if (ef.type === "conditionalCheckMod" && ef.mode === "bonus" && !ef.condition && Number.isFinite(Number(ef.value))) {
+      const val = Number(ef.value);
+      if (ef.skills === "all") effectAllSkillsBonus += val;
+      else if (Array.isArray(ef.skills)) {
+        for (const skName of ef.skills) {
+          effectSkillBonuses[skName] = (effectSkillBonuses[skName] || 0) + val;
         }
       }
     }
@@ -1216,45 +1058,11 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
     }
   }
 
-  const rawSbAc = Number(sb.ac?.value) || 10;
-  const unadjBaseAc = acMode === "pcIntelligence"
-    ? effectiveScoresMap.Intelligence
-    : (acMode === "unarmored" ? (10 + companionAbilityMod(effectiveScoresMap.Dexterity)) : rawSbAc);
-  const baseAc = (acMode !== "pcIntelligence" && bestAcFormulaVal > unadjBaseAc) ? bestAcFormulaVal : unadjBaseAc;
-  const effectiveAcSource = (acMode !== "pcIntelligence" && bestAcFormulaVal > unadjBaseAc && bestAcFormulaLabel)
-    ? bestAcFormulaLabel
-    : (sb.ac?.source || "");
-  const acDelta = (acMode !== "pcIntelligence" && scaleWithPc && companion.scaleAcWithPb) ? pbDelta : 0;
-  const manualAc = Number(sm.ac) || 0;
-  const effectiveAc = Math.max(1, baseAc + acDelta + effectAcBonus + manualAc);
-
-  const hpCompArg = (hpScalingMode === "hitDie" && effectiveHitDieSize > 0 && effectiveHitDieSize !== companion.hitDieSize)
-    ? { ...companion, hitDieSize: effectiveHitDieSize }
-    : companion;
-  const hpInfo = _compComputeMaxHp(hpCompArg, profile, { effectiveCon: effectiveScoresMap.Constitution, effectHpBonus });
-  const baseHp = hpInfo.baseHp;
-  const hpPerPcLevel = scaleWithPc && hpScalingMode !== "hitDie" ? Math.max(0, Number(companion.hpPerPcLevel) || 0) : 0;
-  const manualHpMax = hpInfo.manualHpMax;
-  const effectiveMaxHp = hpInfo.maxHp;
-  const hpFormulaNote = hpInfo.formulaNote;
-
-  const progression = _compFollowerProgression(scaleWithPc ? pcLevel : 1, {
+  const progression = coreProgression || _compFollowerProgression(scaleWithPc ? pcLevel : 1, {
     extraTraits: companion.extraTraits || 0,
     bondRadius: companion.bondRadius || 0
   });
-  const traitBudget = computeCompanionTraitBudget(companion, progression, effectivePb);
-
-  const baseWalk = sizeWalkOverride !== null
-    ? sizeWalkOverride
-    : (Number.isFinite(Number(sb.speed?.walk)) ? Number(sb.speed.walk) : 30);
-  const manualSpeed = Number(sm.speed) || 0;
-  const effectiveWalk = Math.max(0, Math.round((baseWalk + effectSpeedBonus + manualSpeed) * effectSpeedMultiplier));
-  const speedParts = [`${effectiveWalk} ft.`];
-  for (const [m, rawB] of Object.entries(extraSpeedModes)) {
-    const mv = rawB === "walk" ? effectiveWalk : (rawB === "halfWalk" ? Math.floor(effectiveWalk / 2) : Number(rawB));
-    if (Number.isFinite(mv) && mv > 0) speedParts.push(`${m} ${mv} ft.`);
-  }
-  const effectiveSpeedText = speedParts.join(", ");
+  const traitBudget = coreTraitBudget;
   const baseInit = companionAbilityMod(effectiveScoresMap.Dexterity);
   const manualInit = Number(sm.initiative) || 0;
   const effectiveInit = baseInit + effectInitBonus + manualInit;
@@ -1393,12 +1201,15 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
   const upgradeHitDie = (act, newDie) => {
     if (!act?.attack?.hits?.length || !newDie) return;
     const h0 = act.attack.hits[0];
-    const modM = String(h0.formula || "").match(/([+-−])\s*(\d+)\s*$/);
-    const modSign = modM ? (modM[1] === "+" ? 1 : -1) : 1;
-    const modVal = modM ? modSign * Number(modM[2]) : 0;
-    const avgBase = Math.floor(newDie / 2) + 1;
-    h0.average = Math.max(1, avgBase + modVal);
-    h0.formula = modVal === 0 ? `1d${newDie}` : `1d${newDie} ${modVal > 0 ? "+" : "−"} ${Math.abs(modVal)}`;
+    const parsed = parseDiceFormula(String(h0.formula || ""));
+    const count = parsed.count > 0 ? parsed.count : 1;
+    const terms = parsed.terms.length > 1
+      ? [{ count, die: newDie }, ...parsed.terms.slice(1)]
+      : [{ count, die: newDie }];
+    const upgraded = { ...parsed, count, die: newDie, terms };
+    const avgDice = Math.ceil(terms.reduce((sum, t) => sum + (t.count * (t.die + 1)) / 2, 0));
+    h0.average = Math.max(1, avgDice + upgraded.bonus);
+    h0.formula = formatDiceFormula(upgraded);
   };
   for (const act of rawActionsList) {
     const nm = String(act?.name || "").toLowerCase();
@@ -1437,8 +1248,8 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
       const dmgType = natRangedRule.params?.damageType || "kinetic";
       const rng = `${natRangedRule.params?.rangeNormal || 30}/${natRangedRule.params?.rangeLong || 90} ft.`;
       const hitObj = die > 0
-        ? { average: Math.max(1, Math.floor(die / 2) + 1 + dexMod), formula: dexMod === 0 ? `1d${die}` : `1d${die} ${dexMod > 0 ? "+" : "−"} ${Math.abs(dexMod)}`, damageType: dmgType }
-        : { average: Math.max(1, 1 + dexMod), formula: String(Math.max(1, 1 + dexMod)), damageType: dmgType };
+        ? { average: Math.max(1, Math.floor(die / 2) + 1 + dexMod), formula: formatDiceFormula({ count: 1, die, bonus: dexMod }), damageType: dmgType }
+        : { average: Math.max(1, 1 + dexMod), formula: formatDiceFormula({ count: 0, die: 0, bonus: Math.max(1, 1 + dexMod) }), damageType: dmgType };
       rawActionsList.push({
         name: rName,
         text: `Ranged Weapon Attack: ${companionSigned(dexMod + basePb)} to hit, range ${rng}, one target. Hit: ${hitObj.average} (${hitObj.formula}) ${dmgType} damage.`,
@@ -1499,6 +1310,8 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
     statModifiers: sm,
     baseScores,
     effectiveScores: effectiveScoresMap,
+    effectAbilityBonus,
+    defEff,
     baseAc,
     acDelta,
     effectAcBonus,
@@ -1580,15 +1393,8 @@ function removeCompanionFromSession(session, companionId) {
 
 function _compEndConcentration(companion, targetName = "") {
   if (!companion) return;
-  const tKey = targetName ? normalizeName(targetName) : "";
-  if (!tKey || normalizeName(companion.concentration) === tKey) {
-    companion.concentration = "";
-  }
-  if (Array.isArray(companion.effects)) {
-    companion.effects = companion.effects.filter(e => {
-      if (!e || !e.fromConcentration) return true;
-      return tKey ? normalizeName(e.name) !== tKey : false;
-    });
+  if (typeof endConcentration === "function") {
+    endConcentration(companion, targetName);
   }
 }
 
@@ -1701,6 +1507,147 @@ let _activeCompanionId = "";
 let _compHpAmountVal = "5";
 let _compOriginTrigger = null;
 let _compOriginTriggerId = "";
+let _compOriginCompanionId = "";
+let _compScalingSetupOpen = false;
+
+function _compSafeId(id) {
+  return String(id || "").replace(/[^a-zA-Z0-9_-]/g, "_");
+}
+
+function _compEscAttr(val) {
+  return typeof escapeCssAttrValue === "function"
+    ? escapeCssAttrValue(val)
+    : String(val ?? "").replace(/["\\]/g, "\\$&");
+}
+
+function _compFocusEl(el, opts = {}) {
+  if (typeof focusVisibleElement === "function") return focusVisibleElement(el, opts);
+  if (!el || !el.isConnected || el.disabled || el.hidden || typeof el.focus !== "function") return false;
+  try { el.focus({ preventScroll: opts.preventScroll !== false }); return true; } catch { return false; }
+}
+
+function _captureCompanionModalFocus(body) {
+  const active = typeof document !== "undefined" ? document.activeElement : null;
+  if (!body || !active || !body.contains(active)) return null;
+  const resRow = active.closest ? active.closest("[data-comp-resource-id]") : null;
+  if (resRow) {
+    const resId = resRow.dataset.compResourceId || "";
+    if (active.classList.contains("pip")) {
+      const pips = [...resRow.querySelectorAll(".pip")];
+      return { kind: "resourcePip", resId, index: pips.indexOf(active) };
+    }
+    if (active.closest(".resourcePoolControls")) {
+      const btns = [...resRow.querySelectorAll(".resourcePoolControls button")];
+      return { kind: "resourcePoolBtn", resId, index: btns.indexOf(active) };
+    }
+  }
+  if (active.id) {
+    return {
+      kind: "id",
+      id: active.id,
+      selectionStart: typeof active.selectionStart === "number" ? active.selectionStart : undefined,
+      selectionEnd: typeof active.selectionEnd === "number" ? active.selectionEnd : undefined
+    };
+  }
+  if (active.dataset?.companionId && active.classList.contains("compSwitchTab")) {
+    return { kind: "switchTab", companionId: active.dataset.companionId };
+  }
+  if (active.dataset?.condition) {
+    return { kind: "condition", condition: active.dataset.condition };
+  }
+  if (active.dataset?.compStat) {
+    return { kind: "compStat", stat: active.dataset.compStat };
+  }
+  if (active.dataset?.removeTraitId) {
+    return { kind: "removeTrait", traitId: active.dataset.removeTraitId };
+  }
+  if (active.dataset?.grantId) {
+    return { kind: "grant", grantId: active.dataset.grantId };
+  }
+  if (active.dataset?.compActionKey) {
+    return { kind: "compAction", key: active.dataset.compActionKey, role: active.dataset.compActionRole || "use" };
+  }
+  if (active.dataset?.compEffectKey) {
+    return { kind: "compEffect", key: active.dataset.compEffectKey, action: active.dataset.compEffectAction || "remove" };
+  }
+  return null;
+}
+
+function _restoreCompanionModalFocus(body, captured, renderOpts = {}) {
+  if (!body) return false;
+  if (renderOpts?.focusTabId) {
+    const tab = body.querySelector(`.compSwitchTab[data-companion-id="${_compEscAttr(renderOpts.focusTabId)}"]`);
+    if (_compFocusEl(tab)) return true;
+  }
+  if (renderOpts?.focusFallbackId) {
+    if (_compFocusEl(getElementById(renderOpts.focusFallbackId))) return true;
+  }
+  if (!captured) return false;
+  if (captured.kind === "id") {
+    const el = getElementById(captured.id);
+    if (_compFocusEl(el, { selectionStart: captured.selectionStart, selectionEnd: captured.selectionEnd })) return true;
+    if (captured.id === "compClearTempBtn") return _compFocusEl(getElementById("compTempBtn"));
+    if (captured.id === "compScaleAcToggle" || captured.id === "compHpPerLevelInput") return _compFocusEl(getElementById("compScalePbToggle"));
+    if (captured.id === "compResetCastingBtn") {
+      return _compFocusEl(body.querySelector(".compCastTriggerRow .swActionUseBtn:not([disabled])"))
+        || _compFocusEl(getElementById("compShortRestBtn"))
+        || _compFocusEl(getElementById("companionModalTitle"));
+    }
+    if (captured.id === "compRemoveBtn") {
+      return _compFocusEl(body.querySelector(".compSwitchTab.is-selected"))
+        || _compFocusEl(getElementById("compBrowseStatblocksBtn"))
+        || _compFocusEl(getElementById("companionModalTitle"));
+    }
+    return false;
+  }
+  if (captured.kind === "switchTab") {
+    return _compFocusEl(body.querySelector(`.compSwitchTab[data-companion-id="${_compEscAttr(captured.companionId)}"]`))
+      || _compFocusEl(body.querySelector(".compSwitchTab.is-selected"));
+  }
+  if (captured.kind === "condition") {
+    return _compFocusEl(body.querySelector(`#compConditionChips [data-condition="${_compEscAttr(captured.condition)}"]`));
+  }
+  if (captured.kind === "compStat") {
+    return _compFocusEl(body.querySelector(`[data-comp-stat="${_compEscAttr(captured.stat)}"]`));
+  }
+  if (captured.kind === "removeTrait") {
+    return _compFocusEl(body.querySelector(`.compTraitRemoveBtn[data-remove-trait-id="${_compEscAttr(captured.traitId)}"]`))
+      || _compFocusEl(body.querySelector(".compTraitRemoveBtn"))
+      || _compFocusEl(getElementById("compChooseTraitsBtn"));
+  }
+  if (captured.kind === "grant") {
+    return _compFocusEl(body.querySelector(`[data-grant-id="${_compEscAttr(captured.grantId)}"]`));
+  }
+  if (captured.kind === "resourcePip") {
+    const row = body.querySelector(`[data-comp-resource-id="${_compEscAttr(captured.resId)}"]`);
+    const pips = row ? [...row.querySelectorAll(".pip")] : [];
+    return _compFocusEl(pips[captured.index] || pips[0]);
+  }
+  if (captured.kind === "resourcePoolBtn") {
+    const row = body.querySelector(`[data-comp-resource-id="${_compEscAttr(captured.resId)}"]`);
+    const btns = row ? [...row.querySelectorAll(".resourcePoolControls button")] : [];
+    return _compFocusEl(btns[captured.index]) || _compFocusEl(btns.find(b => !b.disabled));
+  }
+  if (captured.kind === "compAction") {
+    const keySel = _compEscAttr(captured.key);
+    const roleSel = _compEscAttr(captured.role);
+    return _compFocusEl(body.querySelector(`button[data-comp-action-key="${keySel}"][data-comp-action-role="${roleSel}"]`))
+      || _compFocusEl(body.querySelector(`button[data-comp-action-key="${keySel}"]`))
+      || _compFocusEl(body.querySelector(`.compActionRow[data-comp-action-key="${keySel}"] .rowTrigger`))
+      || _compFocusEl(body.querySelector("#compCombatSection .rowTrigger"))
+      || _compFocusEl(getElementById("companionModalTitle"));
+  }
+  if (captured.kind === "compEffect") {
+    const keySel = _compEscAttr(captured.key);
+    const actSel = _compEscAttr(captured.action);
+    return _compFocusEl(body.querySelector(`[data-comp-effect-key="${keySel}"][data-comp-effect-action="${actSel}"]`))
+      || _compFocusEl(body.querySelector(`[data-comp-effect-key="${keySel}"]`))
+      || _compFocusEl(body.querySelector("#compActiveStatus .effectActions button:not([disabled])"))
+      || _compFocusEl(body.querySelector("#compCombatSection .compCastTriggerRow .swActionUseBtn:not([disabled])"))
+      || _compFocusEl(getElementById("companionModalTitle"));
+  }
+  return false;
+}
 
 function _compFormatActionSummary(entry, profile = null, session = null) {
   const item = entry.item || {};
@@ -1811,7 +1758,7 @@ function _compOpenDetailModal(title, item, categoryLabel, trigger, opts = {}) {
     facts.push(["Granted by", createRuleLink(synProfile.name || sbObj.name, { kind: "statblock", name: sbObj.name, statblockId: sbObj.id || "", section: "statblock" }, { profile: synProfile, session: synSession, push: true })]);
   }
   const cleanText = String(item.text || "").replace(/\*+/g, "").trim();
-  showInfo(title, facts, cleanText, { readOnly: true, navKey: "statblock:" + normalizeName(title) });
+  showInfo(title, facts, cleanText, { readOnly: true, navKey: "statblock:" + normalizeName(title), trigger: trigger || null });
 }
 
 function _ensureCompanionModal() {
@@ -1854,11 +1801,20 @@ function _ensureCompanionModal() {
     dlg._trigger = null;
     if (!skip) {
       const fallbackId = _compOriginTriggerId;
+      const fallbackCompId = _compOriginCompanionId;
       _compOriginTrigger = null;
       _compOriginTriggerId = "";
-      const focusTarget = (trig && trig.isConnected) ? trig : (fallbackId ? getElementById(fallbackId) : null);
-      if (focusTarget && focusTarget.isConnected && typeof focusTarget.focus === "function") {
-        focusTarget.focus({ preventScroll: true });
+      _compOriginCompanionId = "";
+      _compScalingSetupOpen = false;
+      const fallbackEl =
+        (fallbackId ? getElementById(fallbackId) : null) ||
+        (fallbackCompId ? document.querySelector(`#companionBar .compBarChip[data-companion-id="${_compEscAttr(fallbackCompId)}"]`) : null) ||
+        getElementById("openCompanionBarBtn") ||
+        getElementById("sheetMenuBtn");
+      if (typeof restoreDialogFocus === "function") {
+        restoreDialogFocus(trig, fallbackEl);
+      } else {
+        _compFocusEl(trig) || _compFocusEl(fallbackEl);
       }
     }
   });
@@ -1936,6 +1892,7 @@ function _compRenderActionSection(parent, heading, entries, comp, live, opts = {
 
     const wrap = appendText(sec, "div", "");
     wrap.className = "swAction compActionRow";
+    wrap.dataset.compActionKey = entry.key;
     const { actions: right } = createRuleElementRow(wrap, {
       name: displayTitle,
       summary: summary || "",
@@ -1953,6 +1910,8 @@ function _compRenderActionSection(parent, heading, entries, comp, live, opts = {
           const useBtn = appendText(right, "button", "Use");
           useBtn.type = "button";
           useBtn.className = "swActionUseBtn";
+          useBtn.dataset.compActionKey = entry.key;
+          useBtn.dataset.compActionRole = "use";
           useBtn.disabled = !live.canAct;
           if (!live.canAct) useBtn.title = live.incapacitatedReason || "Cannot act right now";
           useBtn.addEventListener("click", () => {
@@ -1967,6 +1926,8 @@ function _compRenderActionSection(parent, heading, entries, comp, live, opts = {
           rollBtn.type = "button";
           rollBtn.className = "restPrimary sbRechargeBtn";
           rollBtn.dataset.compRechargeKey = entry.key;
+          rollBtn.dataset.compActionKey = entry.key;
+          rollBtn.dataset.compActionRole = "recharge";
           rollBtn.addEventListener("click", () => {
             const roll = Math.floor(Math.random() * 6) + 1;
             const ok = roll >= rMin;
@@ -1983,6 +1944,8 @@ function _compRenderActionSection(parent, heading, entries, comp, live, opts = {
         const useBtn = appendText(right, "button", "Use");
         useBtn.type = "button";
         useBtn.className = "swActionUseBtn";
+        useBtn.dataset.compActionKey = entry.key;
+        useBtn.dataset.compActionRole = "use";
         const blocked = isReaction ? !live.canReact : !live.canAct;
         useBtn.disabled = blocked || entry.limRem <= 0;
         if (blocked) useBtn.title = isReaction ? live.reactionBlockedReason : live.incapacitatedReason;
@@ -1999,6 +1962,8 @@ function _compRenderActionSection(parent, heading, entries, comp, live, opts = {
         if (entry.limSpent > 0) {
           const rstBtn = appendText(right, "button", "Reset");
           rstBtn.type = "button";
+          rstBtn.dataset.compActionKey = entry.key;
+          rstBtn.dataset.compActionRole = "reset";
           rstBtn.addEventListener("click", () => {
             update(`Restored ${comp.name}: ${item.name}`, s => {
               updateCompanionInSession(s, comp.id, c => restoreCompanionLimited(c, entry.key));
@@ -2011,6 +1976,8 @@ function _compRenderActionSection(parent, heading, entries, comp, live, opts = {
         const togBtn = appendText(right, "button", isActive ? "End" : "Activate");
         togBtn.type = "button";
         togBtn.className = isActive ? "swActionUseBtn is-active" : "swActionUseBtn";
+        togBtn.dataset.compActionKey = entry.key;
+        togBtn.dataset.compActionRole = "toggle";
         togBtn.setAttribute("aria-pressed", String(isActive));
         const blocked = !isActive && (isReaction ? !live.canReact : !live.canAct);
         togBtn.disabled = blocked;
@@ -2023,7 +1990,7 @@ function _compRenderActionSection(parent, heading, entries, comp, live, opts = {
               if (!Array.isArray(c.effects)) c.effects = [];
               if (isActive) {
                 c.effects = c.effects.filter(e => e && normalizeName(e.name) !== normEff);
-                if (normalizeName(c.concentration) === normEff) c.concentration = "";
+                if (typeof endConcentration === "function") endConcentration(c, effName);
               } else {
                 const isConc = Boolean(entry.toggleEffect.concentration);
                 if (isConc) {
@@ -2057,6 +2024,8 @@ function _compRenderActionSection(parent, heading, entries, comp, live, opts = {
         const useBtn = appendText(right, "button", "Use");
         useBtn.type = "button";
         useBtn.className = "swActionUseBtn";
+        useBtn.dataset.compActionKey = entry.key;
+        useBtn.dataset.compActionRole = "use";
         const blocked = isReaction ? !live.canReact : !live.canAct;
         useBtn.disabled = blocked || entry.resRem <= 0;
         if (blocked) useBtn.title = isReaction ? live.reactionBlockedReason : live.incapacitatedReason;
@@ -2075,6 +2044,8 @@ function _compRenderActionSection(parent, heading, entries, comp, live, opts = {
         const useBtn = appendText(right, "button", "Use");
         useBtn.type = "button";
         useBtn.className = "swActionUseBtn";
+        useBtn.dataset.compActionKey = entry.key;
+        useBtn.dataset.compActionRole = "use";
         useBtn.disabled = !live.canReact;
         if (!live.canReact) useBtn.title = live.reactionBlockedReason || "Cannot take reactions right now";
         useBtn.addEventListener("click", () => {
@@ -2093,7 +2064,7 @@ function _compRenderActionSection(parent, heading, entries, comp, live, opts = {
       useLabel: "Cast",
       disabled: Boolean(ct.disabled),
       disabledTitle: ct.disabledReason || "",
-      details: () => ct.onInspect()
+      details: ev => ct.onInspect(ev?.currentTarget || null)
     });
     if (entry) {
       entry.classList.add("compActionRow", "compCastTriggerRow");
@@ -2165,7 +2136,7 @@ function _compBuildSyntheticActor(comp, pcProfile, pcSession) {
         const nk = _compNormName(cn);
         if (!nk || seenNames.has(nk)) continue;
         seenNames.add(nk);
-        merged.push({ name: cn, value: 1 });
+        merged.push({ name: cn, value: 1, _syntheticCompCondition: true });
       }
       return merged;
     })(),
@@ -2185,63 +2156,66 @@ function _compBuildSyntheticActor(comp, pcProfile, pcSession) {
 function _compMakeActorBridge(comp, pcProfile, pcSession) {
   return {
     companionId: comp.id,
+    trackReaction: true,
     getActor: () => {
       const curPc = app?.character;
       const curComp = (curPc?.session?.companions || []).find(c => c && c.id === comp.id) || comp;
       const built = _compBuildSyntheticActor(curComp, curPc?.profile || pcProfile, curPc?.session || pcSession);
       return { profile: built.profile, session: built.session };
     },
-    onCast: (powerObj, castLevel, extra) => {
-      const isTech = (extra?.poolType || powerObj.type) === "Tech";
-      const freeCastId = extra?.freeCastId || "";
-      const cost = (freeCastId || extra?.isInnateAtWill)
-        ? 0
-        : (Number.isFinite(extra?.costOverride) ? extra.costOverride : (typeof powerPointCost === "function" ? powerPointCost(castLevel) : (castLevel > 0 ? castLevel + 1 : 0)));
-      const label = `${comp.name} cast ${powerObj.name}` + (castLevel > 0 ? ` (Level ${castLevel})` : " (At-will)");
-      update(label, s => {
+    update: (label, mutator) => {
+      const actorLabel = label && !String(label).startsWith(comp.name) ? `${comp.name}: ${label}` : (label || `${comp.name} updated`);
+      update(actorLabel, s => {
         updateCompanionInSession(s, comp.id, c => {
-          if (freeCastId) {
+          const curPc = app?.character;
+          const syn = _compBuildSyntheticActor(c, curPc?.profile || pcProfile, s || curPc?.session || pcSession);
+          const next = syn.session;
+          mutator(next, syn.profile);
+          c.hp = next.hp;
+          c.temp = next.temp;
+          if (next.tempSource !== undefined) c.tempSource = next.tempSource;
+          c.forceUsed = Number(next.forceUsed) || 0;
+          c.techUsed = Number(next.techUsed) || 0;
+          c.concentration = next.concentration || "";
+          if (next.reactionUsed !== undefined) c.reactionUsed = Boolean(next.reactionUsed);
+          if (next.spent && typeof next.spent === "object") {
             if (!c.limitedSpent || typeof c.limitedSpent !== "object") c.limitedSpent = {};
-            const curS = Math.max(0, Number(c.limitedSpent[freeCastId]) || 0);
-            c.limitedSpent[freeCastId] = Math.min(Math.max(1, Number(extra?.freeMax) || 1), curS + 1);
-          } else if (cost > 0) {
-            if (isTech) c.techUsed = (Number(c.techUsed) || 0) + cost;
-            else c.forceUsed = (Number(c.forceUsed) || 0) + cost;
+            if (!c.spent || typeof c.spent !== "object") c.spent = {};
+            for (const [k, v] of Object.entries(next.spent)) {
+              if (k.startsWith("sbInnate:")) c.limitedSpent[k] = Math.max(0, Number(v) || 0);
+              else c.spent[k] = Math.max(0, Number(v) || 0);
+            }
           }
-          if (powerObj.concentration) {
-            _compEndConcentration(c);
-            c.concentration = powerObj.name;
+          if (Array.isArray(next.effects)) {
+            c.effects = next.effects.filter(ef => ef && ef.name && !ef._syntheticCompCondition);
           }
-          if (powerObj.ongoing || powerObj.concentration) {
-            if (!Array.isArray(c.effects)) c.effects = [];
-            c.effects = c.effects.filter(e => normalizeName(e?.name) !== normalizeName(powerObj.name));
-            const curPc = app?.character;
-            const synNow = _compBuildSyntheticActor(c, curPc?.profile || pcProfile, curPc?.session || pcSession);
-            const effEntry = typeof buildPowerEffectEntry === "function"
-              ? buildPowerEffectEntry(powerObj, castLevel, extra?.choice || "", extra?.choices || null, Boolean(powerObj.concentration), synNow.profile, synNow.session)
-              : {
-                  id: "comp-eff-" + Date.now(),
-                  name: powerObj.name,
-                  value: 1,
-                  note: [powerObj.duration, powerObj.concentration ? "Concentration" : ""].filter(Boolean).join(" · "),
-                  castLevel,
-                  fromConcentration: Boolean(powerObj.concentration),
-                  source: { kind: "power", name: powerObj.name }
-                };
-            c.effects.push(effEntry);
-          }
-          if (powerObj.castingPeriod === "Reaction") c.reactionUsed = true;
         });
       });
-      _renderCompanionModal();
     },
+    undo: () => { if (typeof undo === "function") undo(); },
+    onAfterCast: () => _renderCompanionModal(),
     onEndConcentration: (targetName = "") => {
       update(`Ended ${comp.name} concentration`, s => {
         updateCompanionInSession(s, comp.id, c => _compEndConcentration(c, targetName));
       });
       _renderCompanionModal();
     },
-    onAfterUndo: () => _renderCompanionModal()
+    onAfterUndo: () => _renderCompanionModal(),
+    getCloseFocusFallback: (zone = "", powerType = "") => {
+      const modal = getElementById("companionModal");
+      if (!modal || !modal.open) return null;
+      if (zone && powerType) {
+        const exact = modal.querySelector(`.compCastTriggerRow[data-comp-cast-zone="${_compEscAttr(zone)}"][data-comp-cast-type="${_compEscAttr(powerType)}"] .swActionUseBtn:not([disabled])`);
+        if (exact) return exact;
+      }
+      if (zone) {
+        const byZone = modal.querySelector(`.compCastTriggerRow[data-comp-cast-zone="${_compEscAttr(zone)}"] .swActionUseBtn:not([disabled])`);
+        if (byZone) return byZone;
+      }
+      return modal.querySelector(".compCastTriggerRow .swActionUseBtn:not([disabled])")
+        || modal.querySelector(".compCastTriggerRow .rowTrigger")
+        || getElementById("companionModalTitle");
+    }
   };
 }
 
@@ -2380,10 +2354,10 @@ function _compBuildCastingTriggers(comp, live, pcProfile, pcSession) {
         disabledReason: def.disabledReason,
         onCast: triggerEl => {
           if (typeof openCastChooser === "function") {
-            openCastChooser(def.zone, triggerEl, "", { powerType, companionActor: bridge });
+            openCastChooser(def.zone, triggerEl, "", { powerType, actorAdapter: bridge });
           }
         },
-        onInspect: () => {
+        onInspect: (triggerEl = null) => {
           const poolLabel = poolMax > 0 ? (poolRem + "/" + poolMax + " " + powerType + " Points") : "Innate casting";
           const facts = [
             ["Companion", comp.name],
@@ -2393,6 +2367,7 @@ function _compBuildCastingTriggers(comp, live, pcProfile, pcSession) {
           const sorted = [...bucket].sort((a, b) => (a.level || 0) - (b.level || 0) || a.name.localeCompare(b.name));
           showInfo(comp.name + " — " + title, facts, def.rule, {
             readOnly: true,
+            trigger: triggerEl || null,
             afterRender: body => {
               if (sorted.length) {
                 const h3 = appendText(body, "h3", "Known " + title + " (" + sorted.length + ")");
@@ -2426,7 +2401,7 @@ function _compBuildCastingTriggers(comp, live, pcProfile, pcSession) {
                 castNow.addEventListener("click", () => {
                   getElementById("infoModal")?.close();
                   if (typeof openCastChooser === "function") {
-                    openCastChooser(def.zone, document.activeElement, "", { powerType, companionActor: bridge });
+                    openCastChooser(def.zone, document.activeElement, "", { powerType, actorAdapter: bridge });
                   }
                 });
               }
@@ -2480,7 +2455,7 @@ function _compRenderActiveStatus(runner, comp, live, syn) {
     b.type = "button";
     b.className = "fullRulesBtn";
     b.setAttribute("aria-label", "Full rules for " + labelName);
-    b.addEventListener("click", cb);
+    b.addEventListener("click", ev => cb(ev.currentTarget));
     return b;
   };
 
@@ -2493,10 +2468,12 @@ function _compRenderActiveStatus(runner, comp, live, syn) {
     const bar = appendText(det, "div", "");
     bar.className = "row wrap effectActions";
     if (pRule && typeof showPowerInfo === "function") {
-      addFullRules(bar, pRule.name, () => showPowerInfo(pRule));
+      addFullRules(bar, pRule.name, trig => showPowerInfo(pRule, { trigger: trig }));
     }
     const dropBtn = appendText(bar, "button", "Drop concentration");
     dropBtn.type = "button";
+    dropBtn.dataset.compEffectKey = "concentration";
+    dropBtn.dataset.compEffectAction = "drop";
     dropBtn.addEventListener("click", () => {
       update(`Ended ${comp.name} concentration on ${concName}`, s => {
         updateCompanionInSession(s, comp.id, c => _compEndConcentration(c, concName));
@@ -2536,13 +2513,15 @@ function _compRenderActiveStatus(runner, comp, live, syn) {
     const bar = appendText(det, "div", "");
     bar.className = "row wrap effectActions";
     if (pRule && typeof showPowerInfo === "function") {
-      addFullRules(bar, ef.name, () => showPowerInfo(pRule));
+      addFullRules(bar, ef.name, trig => showPowerInfo(pRule, { trigger: trig }));
     } else if (ef.source && typeof openRuleElement === "function" && typeof resolveRuleElement === "function" && resolveRuleElement(ef.source, syn.profile, syn.session, { skipChain: true })) {
-      addFullRules(bar, ef.name, () => openRuleElement(ef.source, { profile: syn.profile, session: syn.session }));
+      addFullRules(bar, ef.name, trig => openRuleElement(ef.source, { profile: syn.profile, session: syn.session, trigger: trig }));
     }
     if (isConcRow) {
       const dropBtn = appendText(bar, "button", "Drop concentration");
       dropBtn.type = "button";
+      dropBtn.dataset.compEffectKey = "eff:" + efNorm;
+      dropBtn.dataset.compEffectAction = "drop";
       dropBtn.addEventListener("click", () => {
         update(`Ended ${comp.name} concentration on ${ef.name}`, s => {
           updateCompanionInSession(s, comp.id, c => _compEndConcentration(c, ef.name));
@@ -2552,6 +2531,8 @@ function _compRenderActiveStatus(runner, comp, live, syn) {
     }
     const remBtn = appendText(bar, "button", "Remove");
     remBtn.type = "button";
+    remBtn.dataset.compEffectKey = "eff:" + efNorm;
+    remBtn.dataset.compEffectAction = "remove";
     remBtn.setAttribute("aria-label", "Remove " + ef.name);
     remBtn.addEventListener("click", () => {
       update(`Removed ${ef.name} from ${comp.name}`, s => {
@@ -2559,8 +2540,8 @@ function _compRenderActiveStatus(runner, comp, live, syn) {
           if (Array.isArray(c.effects)) {
             c.effects = c.effects.filter(item => item.id !== ef.id && normalizeName(item.name) !== efNorm);
           }
-          if (ef.fromConcentration && normalizeName(c.concentration) === efNorm) {
-            c.concentration = "";
+          if (ef.fromConcentration && typeof endConcentration === "function") {
+            endConcentration(c, ef.name);
           }
         });
       });
@@ -2580,11 +2561,13 @@ function _compRenderActiveStatus(runner, comp, live, syn) {
     const bar = appendText(det, "div", "");
     bar.className = "row wrap effectActions";
     if (typeof SW5E_CONDITIONS !== "undefined" && SW5E_CONDITIONS[cond] && typeof openRuleElement === "function") {
-      addFullRules(bar, cond, () => openRuleElement({ kind: "condition", name: cond }, { profile: syn.profile, session: syn.session }));
+      addFullRules(bar, cond, trig => openRuleElement({ kind: "condition", name: cond }, { profile: syn.profile, session: syn.session, trigger: trig }));
     }
     if (cond === "Prone" && !suppressed) {
       const standBtn = appendText(bar, "button", "Stand up");
       standBtn.type = "button";
+      standBtn.dataset.compEffectKey = "cond:" + cNorm;
+      standBtn.dataset.compEffectAction = "stand";
       standBtn.addEventListener("click", () => {
         update(`${comp.name} stood up`, s => {
           updateCompanionInSession(s, comp.id, c => toggleCompanionCondition(c, "Prone"));
@@ -2594,6 +2577,8 @@ function _compRenderActiveStatus(runner, comp, live, syn) {
     }
     const remBtn = appendText(bar, "button", "Remove");
     remBtn.type = "button";
+    remBtn.dataset.compEffectKey = "cond:" + cNorm;
+    remBtn.dataset.compEffectAction = "remove";
     remBtn.setAttribute("aria-label", "Remove " + cond);
     remBtn.addEventListener("click", () => {
       update(`Removed ${cond} from ${comp.name}`, s => {
@@ -2697,12 +2682,21 @@ function _compRenderResources(runner, comp, live, syn, pcProfile, pcSession) {
   let renderedCount = 0;
 
   // 1. Continuous --mana-* bars for Force Points and Tech Points (exact PC #resources parity)
+  const compForceTone = typeof resolveActorForceAlignmentTone === "function"
+    ? resolveActorForceAlignmentTone({
+        characteristics: {
+          alignment: comp?.statblock?.alignment || syn?.profile?.statblock?.alignment || syn?.profile?.characteristics?.alignment || ""
+        }
+      }, null)
+    : "light";
   const renderManaBar = (kind, label, value, max) => {
     const isForce = kind === "force";
     const unit = isForce ? "FP" : "TP";
     const block = appendText(rowsWrap, "div", "");
     block.className = "resourceManaBlock " + (isForce ? "is-force" : "is-tech");
     block.dataset.compResourceBlock = isForce ? "forcePoints" : "techPoints";
+    block.dataset.compResourceId = isForce ? "forcePoints" : "techPoints";
+    if (isForce && compForceTone) block.dataset.forceAlignment = compForceTone;
 
     const head = appendText(block, "div", "");
     head.className = "resourceManaHead";
@@ -2715,6 +2709,7 @@ function _compRenderResources(runner, comp, live, syn, pcProfile, pcSession) {
 
     const bar = appendText(block, "div", "");
     bar.className = "manaBar " + (isForce ? "is-force" : "is-tech");
+    if (isForce && compForceTone) bar.dataset.forceAlignment = compForceTone;
     const fill = appendText(bar, "i", "");
     fill.style.width = (max > 0 ? Math.min(100, (value / max) * 100) : 0) + "%";
 
@@ -2903,7 +2898,7 @@ function _compRenderResources(runner, comp, live, syn, pcProfile, pcSession) {
   lrBtn.addEventListener("click", () => {
     update(`${comp.name} took a long rest`, s => {
       updateCompanionInSession(s, comp.id, c => {
-        if (typeof longRestCompanion === "function") longRestCompanion(c, pcProfile);
+        if (typeof longRestCompanion === "function") longRestCompanion(c, pcProfile, s);
       });
     });
     _renderCompanionModal();
@@ -2918,7 +2913,7 @@ function _compOpenCompanionRules(trigger = null) {
       const entry = list.find(e => e && e.id === "ec:customization:companions:overview-and-progression")
         || list.find(e => e && String(e.id || "").startsWith("ec:customization:companions:"));
       if (entry && typeof openSourcebookSection === "function") {
-        openSourcebookSection(entry, { push: false });
+        openSourcebookSection(entry, { push: false, trigger: trigger || null });
         return true;
       }
       return false;
@@ -2972,6 +2967,9 @@ function _renderCompanionModal(renderOpts = {}) {
   } else if (!companions.length) {
     _activeCompanionId = "";
   }
+
+  const prevFocus = dlg.open ? _captureCompanionModalFocus(body) : null;
+  const prevScrollTop = (dlg.open && !renderOpts?.focusTabId) ? body.scrollTop : 0;
 
   body.replaceChildren();
 
@@ -3099,43 +3097,53 @@ function _renderCompanionModal(renderOpts = {}) {
   switcher.setAttribute("role", "tablist");
   switcher.setAttribute("aria-label", "Attached companions");
 
+  let activeSwitchTabId = "";
   for (const c of companions) {
     const cLive = computeCompanionLiveStats(c, profile, session);
     const isSel = c.id === activeComp.id;
+    const tabId = "compSwitchTab_" + _compSafeId(c.id);
+    if (isSel) activeSwitchTabId = tabId;
     const tab = appendText(switcher, "button", "");
     tab.type = "button";
+    tab.id = tabId;
     tab.className = "compSwitchTab" + (isSel ? " is-selected" : "");
     tab.setAttribute("role", "tab");
     tab.setAttribute("aria-selected", String(isSel));
+    tab.setAttribute("aria-controls", "compRunner");
+    tab.tabIndex = isSel ? 0 : -1;
     tab.dataset.companionId = c.id;
-    if (typeof resolveCompanionArtwork === "function" && typeof createArtworkFigure === "function") {
+    if (typeof resolveCompanionArtwork === "function") {
       const tabArt = resolveCompanionArtwork(c);
-      const tabFig = tabArt ? createArtworkFigure(tabArt, { variant: "companionChip", decorative: true }) : null;
-      if (tabFig) tab.append(tabFig);
+      const tabVisual = (tabArt && tabArt.isPortraitConfigured && typeof createPortraitElement === "function")
+        ? createPortraitElement(tabArt, { variant: "companionChip", decorative: true })
+        : (tabArt && typeof createArtworkFigure === "function"
+            ? createArtworkFigure(tabArt, { variant: "companionChip", decorative: true })
+            : null);
+      if (tabVisual) tab.append(tabVisual);
     }
     appendText(tab, "span", c.name).className = "compSwitchName";
     appendText(tab, "span", `${cLive.hp}/${cLive.effectiveMaxHp} HP`).className = "compSwitchHp";
     tab.addEventListener("click", () => {
+      _compScalingSetupOpen = false;
       _activeCompanionId = c.id;
       _renderCompanionModal({ focusTabId: c.id });
     });
   }
-  switcher.addEventListener("keydown", ev => {
-    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(ev.key)) return;
-    const tabs = [...switcher.querySelectorAll(".compSwitchTab")];
-    if (tabs.length < 2) return;
-    const curIdx = tabs.findIndex(t => t === document.activeElement || t.getAttribute("aria-selected") === "true");
-    let nextIdx = curIdx;
-    if (ev.key === "ArrowRight") nextIdx = (curIdx + 1) % tabs.length;
-    else if (ev.key === "ArrowLeft") nextIdx = (curIdx - 1 + tabs.length) % tabs.length;
-    else if (ev.key === "Home") nextIdx = 0;
-    else if (ev.key === "End") nextIdx = tabs.length - 1;
-    const nextId = tabs[nextIdx]?.dataset.companionId;
+  const selectSwitchTab = (tab) => {
+    const nextId = tab?.dataset?.companionId;
     if (!nextId) return;
-    ev.preventDefault();
+    _compScalingSetupOpen = false;
     _activeCompanionId = nextId;
     _renderCompanionModal({ focusTabId: nextId });
-  });
+  };
+  if (typeof wireRovingKeyNav === "function") {
+    wireRovingKeyNav(switcher, {
+      itemSelector: ".compSwitchTab",
+      orientation: "horizontal",
+      wrap: true,
+      onSelect: selectSwitchTab
+    });
+  }
 
   // ── 4. Active Companion Runner ──
   const comp = activeComp;
@@ -3146,23 +3154,44 @@ function _renderCompanionModal(renderOpts = {}) {
   const runner = appendText(body, "div", "");
   runner.id = "compRunner";
   runner.className = "compRunner";
+  runner.setAttribute("role", "tabpanel");
+  if (activeSwitchTabId) runner.setAttribute("aria-labelledby", activeSwitchTabId);
 
   // 4a. Identity & actions header
   const head = appendText(runner, "div", "");
   head.className = "compRunnerHead";
   const identityWrap = appendText(head, "div", "");
   identityWrap.className = "compRunnerIdentity";
-  if (typeof resolveCompanionArtwork === "function" && typeof createArtworkFigure === "function") {
+  if (typeof resolveCompanionArtwork === "function") {
     const compArt = resolveCompanionArtwork(comp);
     const artSlot = appendText(identityWrap, "div", "");
     artSlot.id = "compRunnerArtwork";
     artSlot.className = "compRunnerArt";
-    const artFig = compArt ? createArtworkFigure(compArt, {
-      variant: "companionSheet",
-      onAllFailed: () => { artSlot.hidden = true; }
-    }) : null;
-    if (artFig) artSlot.append(artFig);
-    else artSlot.hidden = true;
+    const portraitBtn = document.createElement("button");
+    portraitBtn.type = "button";
+    portraitBtn.id = "compSheetPortraitBtn";
+    portraitBtn.className = "pcPortraitTrigger compPortraitTrigger";
+    portraitBtn.setAttribute("aria-haspopup", "dialog");
+    portraitBtn.setAttribute("aria-label", "Customize " + (comp.name || "companion") + " portrait");
+    const artVisual = (compArt && compArt.isPortraitConfigured && typeof createPortraitElement === "function")
+      ? createPortraitElement(compArt, { variant: "companionSheet", decorative: true })
+      : (compArt && typeof createArtworkFigure === "function"
+          ? createArtworkFigure(compArt, {
+              variant: "companionSheet",
+              onAllFailed: () => { artSlot.hidden = true; }
+            })
+          : null);
+    if (artVisual) {
+      portraitBtn.append(artVisual);
+      portraitBtn.addEventListener("click", ev => {
+        if (typeof openPortraitModal === "function") {
+          openPortraitModal(ev.currentTarget, { actorType: "companion", companionId: comp.id });
+        }
+      });
+      artSlot.append(portraitBtn);
+    } else {
+      artSlot.hidden = true;
+    }
   }
   const idBlock = appendText(identityWrap, "div", "");
   idBlock.className = "compIdentityBlock";
@@ -3190,11 +3219,11 @@ function _renderCompanionModal(renderOpts = {}) {
     const infoFacts = [
       ["Challenge", sb.cr !== undefined ? `CR ${sb.cr} (${(sb.xp || 0).toLocaleString()} XP)` : ""],
       ["Proficiency Bonus", companionSigned(live.effectivePb) + (live.scaleWithPc ? " (Synced to PC)" : "")],
-      ["Creature", [sb.size, sb.creatureType + (sb.subtype ? ` (${sb.subtype})` : ""), sb.alignment].filter(Boolean).join(" · ")],
+      ["Creature", [live.effectiveSize || sb.size, sb.creatureType + (sb.subtype ? ` (${sb.subtype})` : ""), sb.alignment].filter(Boolean).join(" · ")],
       ["Armor Class", String(live.effectiveAc) + (live.acSource ? ` (${live.acSource})` : "")],
       ["Hit Points", `${live.hp} / ${live.effectiveMaxHp} (${live.hpFormulaNote})`],
-      ["Speed", sb.speed?.raw || "30 ft."],
-      ["Senses", sb.senses?.raw || "—"],
+      ["Speed", live.effectiveSpeedText || sb.speed?.raw || "30 ft."],
+      ["Senses", _compFormatMergedSenses(sb, live) || "—"],
       ["Languages", (sb.languages && sb.languages.length) ? sb.languages.join(", ") : "—"],
       ["Condition Immunities", condImmNode],
       ["Granted by", grantedByNode],
@@ -3211,7 +3240,7 @@ function _renderCompanionModal(renderOpts = {}) {
   });
   appendText(nameLine, "span", _compKindDisplayLabel(comp.kind)).className = "compKindBadge";
   const metaParts = [
-    [sb.size, sb.creatureType + (sb.subtype ? ` (${sb.subtype})` : "")].filter(Boolean).join(" "),
+    [live.effectiveSize || sb.size, sb.creatureType + (sb.subtype ? ` (${sb.subtype})` : "")].filter(Boolean).join(" "),
     sb.cr !== undefined ? `CR ${sb.cr}` : "",
     _compNormalizeSource(sb.source)
   ].filter(Boolean);
@@ -3312,20 +3341,21 @@ function _renderCompanionModal(renderOpts = {}) {
   const setupDrawer = appendText(runner, "div", "");
   setupDrawer.id = "compScalingSetup";
   setupDrawer.className = "compScalingSetup";
-  const setupSum = appendText(setupDrawer, "button", "Scaling & Setup ▾");
+  const setupSum = appendText(setupDrawer, "button", _compScalingSetupOpen ? "Scaling & Setup ▴" : "Scaling & Setup ▾");
   setupSum.type = "button";
   setupSum.id = "compScalingSetupBtn";
   setupSum.className = "compScalingSetupSummary";
-  setupSum.setAttribute("aria-expanded", "false");
+  setupSum.setAttribute("aria-expanded", String(Boolean(_compScalingSetupOpen)));
   setupSum.setAttribute("aria-controls", "compScalingSetupBody");
 
   const scaleBar = appendText(setupDrawer, "div", "");
   scaleBar.id = "compScalingSetupBody";
   scaleBar.className = "compScalingSetupBody";
-  scaleBar.hidden = true;
+  scaleBar.hidden = !_compScalingSetupOpen;
 
   setupSum.addEventListener("click", () => {
     const nextOpen = scaleBar.hidden;
+    _compScalingSetupOpen = nextOpen;
     scaleBar.hidden = !nextOpen;
     setupSum.setAttribute("aria-expanded", String(nextOpen));
     setupSum.textContent = nextOpen ? "Scaling & Setup ▴" : "Scaling & Setup ▾";
@@ -4137,9 +4167,9 @@ function _renderCompanionModal(renderOpts = {}) {
 
   // 4g. Companion Resources & Rests (#compResources — Exact PC #resources Parity)
   _compRenderResources(runner, comp, live, syn, profile, session);
-  if (renderOpts?.focusTabId) {
-    const targetTab = switcher.querySelector(`.compSwitchTab[data-companion-id="${CSS.escape(renderOpts.focusTabId)}"]`);
-    if (targetTab) targetTab.focus({ preventScroll: true });
+  if (prevScrollTop > 0) body.scrollTop = prevScrollTop;
+  if (dlg.open) {
+    _restoreCompanionModalFocus(body, prevFocus, renderOpts);
   }
 }
 
@@ -4159,6 +4189,7 @@ function _ensureCompanionTraitPickerModal() {
       <button type="button" id="closeCompTraitPicker" class="dialogClose" aria-label="Close Companion Traits picker">×</button>
     </header>
     <div id="compTraitPickerBudget" class="compTraitPickerBudget"></div>
+    <div id="compTraitPickerPreview" class="compTraitPickerPreview" role="status" aria-live="polite"></div>
     <div id="compTraitPickerBody" class="dialogBody compTraitPickerBody"></div>
     <footer class="row wrap dialogFooter companionFooter">
       <span id="compTraitPickerFooterHint" class="muted">Click any trait to inspect its rules.</span>
@@ -4174,14 +4205,132 @@ function _ensureCompanionTraitPickerModal() {
   dlg.addEventListener("close", () => {
     const trig = dlg._trigger;
     dlg._trigger = null;
-    if (trig && trig.isConnected && typeof trig.focus === "function") {
-      trig.focus({ preventScroll: true });
+    const fallback = getElementById("compChooseTraitsBtn") || getElementById("companionModalTitle");
+    if (typeof restoreDialogFocus === "function") {
+      restoreDialogFocus(trig, fallback);
     } else {
-      getElementById("compChooseTraitsBtn")?.focus({ preventScroll: true });
+      _compFocusEl(trig) || _compFocusEl(fallback);
     }
   });
   document.body.append(dlg);
   return dlg;
+}
+
+function _compFormatMergedSenses(sb, live) {
+  const parts = [];
+  const seen = new Set();
+  const rawSenses = String(sb?.senses?.raw || "").trim();
+  if (rawSenses) {
+    for (const seg of rawSenses.split(",").map(s => s.trim()).filter(Boolean)) {
+      const k = seg.toLowerCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        parts.push(seg);
+      }
+    }
+  }
+  const senseLabels = {
+    darkvision: "Darkvision",
+    enhancedDarkvision: "Enhanced Darkvision",
+    blindsight: "Blindsight",
+    blindsense: "Blindsense",
+    tremorsense: "Tremorsense",
+    truesight: "Truesight",
+    telepathy: "Telepathy",
+    senseInvisible: "Sense Invisible"
+  };
+  for (const sn of (Array.isArray(live?.effectSenses) ? live.effectSenses : [])) {
+    if (!sn || !sn.kind) continue;
+    const lbl = senseLabels[sn.kind] || sn.kind;
+    const txt = Number(sn.range) > 0 ? `${lbl} ${sn.range} ft.` : lbl;
+    const k = txt.toLowerCase();
+    if (!seen.has(k)) {
+      seen.add(k);
+      parts.push(txt);
+    }
+  }
+  return parts.join(", ");
+}
+
+function _compRenderTraitPickerPreview(previewEl, comp, live, profile, session) {
+  if (!previewEl || !comp || !live) return;
+  previewEl.innerHTML = "";
+  const baseCore = typeof computeCompanionCoreStats === "function"
+    ? computeCompanionCoreStats({ ...comp, selectedTraits: [], selectedTraitSnapshots: {} }, profile, session)
+    : null;
+
+  const addChip = (label, value, boosted = false, id = "") => {
+    const chip = document.createElement("span");
+    chip.className = "compTraitPreviewChip" + (boosted ? " is-boosted" : "");
+    if (id) chip.id = id;
+    const lbl = appendText(chip, "span", label);
+    lbl.className = "compTraitPreviewLabel";
+    const val = appendText(chip, "strong", value);
+    val.className = "compTraitPreviewVal";
+    previewEl.append(chip);
+  };
+
+  const acBoosted = Boolean(baseCore && live.effectiveAc !== baseCore.effectiveAc);
+  addChip("AC", String(live.effectiveAc), acBoosted, "compPreviewAc");
+
+  const hpVal = live.hpScalingMode === "hitDie" && live.hitDiceNotation
+    ? `${live.hp}/${live.effectiveMaxHp} (${live.hitDiceNotation})`
+    : `${live.hp}/${live.effectiveMaxHp}`;
+  const hpBoosted = Boolean(baseCore && (live.effectiveMaxHp !== baseCore.effectiveMaxHp || live.hitDieSize !== baseCore.hpInfo?.hitDieSize));
+  addChip("HP", hpVal, hpBoosted, "compPreviewHp");
+
+  const sizeBoosted = Boolean(baseCore && live.effectiveSize !== baseCore.effectiveSize);
+  addChip("Size", live.effectiveSize || "Medium", sizeBoosted, "compPreviewSize");
+
+  const speedBoosted = Boolean(baseCore && live.effectiveSpeedText !== baseCore.effectiveSpeedText);
+  addChip("Speed", live.effectiveSpeedText || "30 ft.", speedBoosted, "compPreviewSpeed");
+
+  // Ability score boosts from selected traits
+  const abShort = { Strength: "STR", Dexterity: "DEX", Constitution: "CON", Intelligence: "INT", Wisdom: "WIS", Charisma: "CHA" };
+  const abChanged = [];
+  if (baseCore && live.effectiveScores) {
+    for (const ab of COMPANION_ABILITIES) {
+      if (live.effectiveScores[ab] !== baseCore.effectiveScores?.[ab]) {
+        abChanged.push(`${abShort[ab]} ${live.effectiveScores[ab]}`);
+      }
+    }
+  }
+  if (abChanged.length) {
+    addChip("Abilities", abChanged.join(", "), true, "compPreviewAbilities");
+  }
+
+  // Senses (merged base + trait)
+  const sensesTxt = _compFormatMergedSenses(comp.statblock, live);
+  const baseSensesCount = Array.isArray(baseCore?.effectSenses) ? baseCore.effectSenses.length : 0;
+  const curSensesCount = Array.isArray(live.effectSenses) ? live.effectSenses.length : 0;
+  if (sensesTxt) {
+    addChip("Senses", sensesTxt, curSensesCount > baseSensesCount, "compPreviewSenses");
+  }
+
+  // Defenses (resistances / immunities from trait effects)
+  const defItems = [];
+  const resList = Array.isArray(live.defEff?.resistances) ? live.defEff.resistances : [];
+  const immList = Array.isArray(live.defEff?.immunities) ? live.defEff.immunities : [];
+  const condImmList = Array.isArray(live.defEff?.conditionImmunities) ? live.defEff.conditionImmunities : [];
+  const baseResCount = Array.isArray(baseCore?.defEff?.resistances) ? baseCore.defEff.resistances.length : 0;
+  const baseImmCount = Array.isArray(baseCore?.defEff?.immunities) ? baseCore.defEff.immunities.length : 0;
+  const baseCondImmCount = Array.isArray(baseCore?.defEff?.conditionImmunities) ? baseCore.defEff.conditionImmunities.length : 0;
+  if (resList.length) defItems.push(`Resist: ${resList.map(r => r.damageType || r).join(", ")}`);
+  if (immList.length) defItems.push(`Immune: ${immList.map(r => r.damageType || r).join(", ")}`);
+  if (condImmList.length) defItems.push(`Cond Imm: ${condImmList.map(c => c.condition || c).join(", ")}`);
+  if (defItems.length) {
+    const defBoosted = (resList.length > baseResCount) || (immList.length > baseImmCount) || (condImmList.length > baseCondImmCount);
+    addChip("Defenses", defItems.join(" · "), defBoosted, "compPreviewDefenses");
+  }
+
+  // Trait-granted actions count
+  const traitActionCount = (Array.isArray(live.selectedTraits) ? live.selectedTraits : []).reduce((acc, tr) => {
+    const cnt = (Array.isArray(tr?.effects) ? tr.effects : []).filter(ef => ef && ef.type === "actionGrant").length;
+    return acc + cnt;
+  }, 0);
+  if (traitActionCount > 0) {
+    addChip("Trait actions", `+${traitActionCount}`, true, "compPreviewActions");
+  }
 }
 
 function _renderCompanionTraitPicker(compId) {
@@ -4222,7 +4371,31 @@ function _renderCompanionTraitPicker(compId) {
     appendText(budgetBar, "span", `Traits above PB (${tb.pb}) apply ${unitLbl} each`).className = "muted compTraitPickerHint";
   }
 
+  _compRenderTraitPickerPreview(getElementById("compTraitPickerPreview"), comp, live, profile, session);
+
   const body = getElementById("compTraitPickerBody");
+  const prevSearchEl = body.querySelector(".pickerSearch");
+  const prevSearchQuery = prevSearchEl?.value || "";
+  const prevActiveCat = body.querySelector('.pickerChip[aria-pressed="true"]')?.textContent || "";
+  const prevListScroll = body.querySelector(".pickerList")?.scrollTop || 0;
+  const prevInspectOpt = body.querySelector(".pickerRow.is-inspecting")?.dataset?.opt || "";
+  const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+  let prevPickerFocus = null;
+  if (dlg.open && activeEl && body.contains(activeEl)) {
+    if (activeEl.classList.contains("pickerSelectBtn")) {
+      prevPickerFocus = { kind: "select", opt: activeEl.dataset?.opt || activeEl.closest(".pickerRow")?.dataset?.opt || "" };
+    } else if (activeEl.classList.contains("pickerOptionBtn")) {
+      prevPickerFocus = { kind: "option", opt: activeEl.closest(".pickerRow")?.dataset?.opt || "" };
+    } else if (activeEl.classList.contains("pickerSearch")) {
+      prevPickerFocus = {
+        kind: "search",
+        selectionStart: typeof activeEl.selectionStart === "number" ? activeEl.selectionStart : undefined,
+        selectionEnd: typeof activeEl.selectionEnd === "number" ? activeEl.selectionEnd : undefined
+      };
+    } else if (activeEl.classList.contains("pickerChip")) {
+      prevPickerFocus = { kind: "chip", text: activeEl.textContent || "" };
+    }
+  }
   body.innerHTML = "";
 
   const catalogTraits = typeof companionTraitsForKind === "function" ? companionTraitsForKind(comp.kind) : [];
@@ -4320,6 +4493,42 @@ function _renderCompanionTraitPicker(compId) {
       onSelect: id => toggleTrait(id)
     });
     body.append(picker.element || picker);
+    if (prevActiveCat && prevActiveCat !== "All") {
+      const matchChip = [...body.querySelectorAll(".pickerChip")].find(c => c.textContent === prevActiveCat);
+      if (matchChip) matchChip.click();
+    }
+    if (prevSearchQuery) {
+      const nextSearch = body.querySelector(".pickerSearch");
+      if (nextSearch) {
+        nextSearch.value = prevSearchQuery;
+        nextSearch.dispatchEvent(new Event("input"));
+      }
+    }
+    if (prevInspectOpt) {
+      const inspBtn = body.querySelector(`.pickerRow[data-opt="${_compEscAttr(prevInspectOpt)}"] .pickerOptionBtn`);
+      if (inspBtn) inspBtn.click();
+    }
+    const nextList = body.querySelector(".pickerList");
+    if (nextList && prevListScroll > 0) nextList.scrollTop = prevListScroll;
+    if (prevPickerFocus) {
+      if (prevPickerFocus.kind === "select" && prevPickerFocus.opt) {
+        const esc = _compEscAttr(prevPickerFocus.opt);
+        const selBtn = body.querySelector(`.pickerSelectBtn[data-opt="${esc}"]`);
+        const optBtn = body.querySelector(`.pickerRow[data-opt="${esc}"] .pickerOptionBtn`);
+        _compFocusEl(selBtn) || _compFocusEl(optBtn) || _compFocusEl(body.querySelector(".pickerSearch"));
+      } else if (prevPickerFocus.kind === "option" && prevPickerFocus.opt) {
+        const optBtn = body.querySelector(`.pickerRow[data-opt="${_compEscAttr(prevPickerFocus.opt)}"] .pickerOptionBtn`);
+        _compFocusEl(optBtn) || _compFocusEl(body.querySelector(".pickerSearch"));
+      } else if (prevPickerFocus.kind === "search") {
+        _compFocusEl(body.querySelector(".pickerSearch"), {
+          selectionStart: prevPickerFocus.selectionStart,
+          selectionEnd: prevPickerFocus.selectionEnd
+        });
+      } else if (prevPickerFocus.kind === "chip") {
+        const chip = [...body.querySelectorAll(".pickerChip")].find(c => c.textContent === prevPickerFocus.text);
+        _compFocusEl(chip);
+      }
+    }
   }
 }
 
@@ -4343,6 +4552,7 @@ function openCompanionsModal(trigger = null, opts = {}) {
     dlg._trigger = resolvedTrig;
     _compOriginTrigger = resolvedTrig;
     _compOriginTriggerId = resolvedTrig?.id || "";
+    _compOriginCompanionId = resolvedTrig?.dataset?.companionId || "";
   }
   if (opts?.companionId) {
     _activeCompanionId = String(opts.companionId);

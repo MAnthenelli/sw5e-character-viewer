@@ -306,7 +306,7 @@ const SW5E_FEATS = [
       {
         "type": "resourcePool",
         "id": "battle_scarred_drop1",
-        "name": "Battle Scarred (Drop to 1 HP)",
+        "name": "Battle Scarred",
         "max": 1,
         "recharge": "long"
       }
@@ -1163,7 +1163,7 @@ const SW5E_FEATS = [
       {
         "type": "resourcePool",
         "id": "exalted_awareness_sense",
-        "name": "Exalted Awareness (Sense Illusions)",
+        "name": "Exalted Awareness",
         "max": 1,
         "recharge": "short"
       }
@@ -1434,7 +1434,7 @@ const SW5E_FEATS = [
       {
         "type": "resourcePool",
         "id": "force_of_personality_save",
-        "name": "Force of Personality (Charisma for Wisdom Save)",
+        "name": "Force of Personality",
         "max": "proficiency",
         "recharge": "long"
       },
@@ -1539,7 +1539,7 @@ const SW5E_FEATS = [
       {
         "type": "resourcePool",
         "id": "forceful_vigor_save",
-        "name": "Forceful Vigor (Strength for Constitution Save)",
+        "name": "Forceful Vigor",
         "max": "proficiency",
         "recharge": "long"
       }
@@ -1628,7 +1628,7 @@ const SW5E_FEATS = [
       {
         "type": "resourcePool",
         "id": "feat_gtr_force_sensitive_l4",
-        "name": "Greater Force-Sensitive (4th-Level Cast)",
+        "name": "Greater Force-Sensitive",
         "max": 1,
         "recharge": "long"
       }
@@ -1665,7 +1665,7 @@ const SW5E_FEATS = [
       {
         "type": "resourcePool",
         "id": "feat_gtr_tech_dabbler_l4",
-        "name": "Greater Tech Dabbler (4th-Level Cast)",
+        "name": "Greater Tech Dabbler",
         "max": 1,
         "recharge": "long"
       }
@@ -1805,7 +1805,7 @@ const SW5E_FEATS = [
       {
         "type": "resourcePool",
         "id": "feat_imp_force_sensitive_l3",
-        "name": "Improved Force-Sensitive (3rd-Level Cast)",
+        "name": "Improved Force-Sensitive",
         "max": 1,
         "recharge": "long"
       }
@@ -1842,7 +1842,7 @@ const SW5E_FEATS = [
       {
         "type": "resourcePool",
         "id": "feat_imp_tech_dabbler_l3",
-        "name": "Improved Tech Dabbler (3rd-Level Cast)",
+        "name": "Improved Tech Dabbler",
         "max": 1,
         "recharge": "long"
       }
@@ -1914,7 +1914,7 @@ const SW5E_FEATS = [
       {
         "type": "resourcePool",
         "id": "investigative_attunement",
-        "name": "Investigative Attunement (Identify)",
+        "name": "Investigative Attunement",
         "max": 1,
         "recharge": "long"
       }
@@ -2098,7 +2098,7 @@ const SW5E_FEATS = [
       {
         "type": "resourcePool",
         "id": "feat_mst_force_sensitive_l5",
-        "name": "Master Force-Sensitive (5th-Level Cast)",
+        "name": "Master Force-Sensitive",
         "max": 1,
         "recharge": "long"
       }
@@ -2135,7 +2135,7 @@ const SW5E_FEATS = [
       {
         "type": "resourcePool",
         "id": "feat_mst_tech_dabbler_l5",
-        "name": "Master Tech Dabbler (5th-Level Cast)",
+        "name": "Master Tech Dabbler",
         "max": 1,
         "recharge": "long"
       }
@@ -2699,7 +2699,7 @@ const SW5E_FEATS = [
       {
         "type": "resourcePool",
         "id": "quick_caster_free_ba",
-        "name": "Quick Caster (Free Bonus-Action Power)",
+        "name": "Quick Caster",
         "max": 1,
         "recharge": "long"
       }
@@ -2762,7 +2762,7 @@ const SW5E_FEATS = [
       {
         "type": "resourcePool",
         "id": "quick_witted_save",
-        "name": "Quick-Witted (Intelligence for Dexterity Save)",
+        "name": "Quick-Witted",
         "max": "proficiency",
         "recharge": "long"
       },
@@ -3626,9 +3626,10 @@ const SW5E_FEATS = [
       {
         "type": "resourcePool",
         "id": "feat_vigorous_virility_exhaustion",
-        "name": "Vigorous Virility (Remove Exhaustion)",
+        "name": "Vigorous Virility",
         "max": 1,
-        "recharge": "long"
+        "recharge": "long",
+        "restOnly": true
       }
     ]
   },

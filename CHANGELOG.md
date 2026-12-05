@@ -1,5 +1,12 @@
 # SW5e Character Viewer — Patch Notes
 
+## Maintenance M7 — Final App-Wide Refactor, Performance & Polish Audit (Player Sheet v1.0 Release Gate) — v646 (2026-12-05)
+
+- Completed Pass M7c Player Sheet v1.0 Release Gate across all 26 unit/smoke scripts, 368 invariant modules, 219/219 Chromium E2E modules, 752/752 offline sw.js precache entries, and 1280px/430px/360px dark, .light, and Star Wars theme visual sign-off.
+- Fixed Leveler & Setup Audit scalar-string archetypeFeatureChoices crash and centralized choice-map array normalization at character load (normalizeLoadedCharacter) for full pre-v645 save compatibility.
+- Fixed partial-render action-economy invalidation when toggling fightingStyle/fightingMastery effects whose toggleEffect name differs from source.name (e.g., Sentinel Mastery -> Defensive Stance).
+- Player Sheet v1.0 signed off and ready to start Phase 7 (Pass 7.0 — Integrated GM Mode & Multi-Actor Combat Tracker).
+
 ## Phase 6T — Star Wars Themes, Faction Skins & Visual Customization — v527 (2026-12-03)
 
 - Completed Phase 6T two-layer visual customization system (Star Wars base themes + faction skins) while keeping clean Dark and Light themes untouched.

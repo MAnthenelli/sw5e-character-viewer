@@ -1,17 +1,111 @@
 /* ============================================================================
-   Pass 6T.1 + Pass 6T.7c + Pass 6T.30b.2:
-   Two-Layer Theme Architecture, Class Presets & 3-Axis Sheet Decorators
+   Pass 6T.1 + Pass 6T.7c + Pass 6T.30b.2 + Pass M7u.14b + Pass M7u.14c + Pass M7u.26a:
+   Unobstructed Live-Preview Docked Global Preferences Drawer (#preferencesModal)
+   with 1-Tap Peek Sheet Mode & 6 Dedicated Pages (Base Themes, Color Palette,
+   Symbol / Crest, Decorators, Display, Inventory & Rules), Pinned Live Preview
+   + Atomic Undo, Shared wireRovingKeyNav(), and Zero Nested Scrollboxes.
    Lazy-loaded via loadLazyScript("application/appearance.js"); precached in sw.js.
-   Separates global base theme (data-theme) from per-character faction skin (data-faction)
-   and 3-axis sheet-wide UI decorators (session.uiDecorators: headerAccent, panelFlair,
-   portraitFrame), with 1-click SW5e class-based theme presets backed by frozen registries
-   in application/state.js.
+   Preserves backward-compatible openAppearanceModal() / renderAppearanceModal()
+   and { tab: "theme" } -> "themes" entry points (2-way synced with #inventoryPane
+   and #abilitiesPane).
    Zero external CDN dependencies; strict docs/ui-style-guide.md compliance.
    ============================================================================ */
+
+const PREFERENCES_TABS = Object.freeze(["themes", "palette", "symbol", "decorators", "display", "inventory"]);
+const PREFERENCES_APPEARANCE_TABS = Object.freeze(["themes", "palette", "symbol", "decorators"]);
+const BASE_THEME_DISPLAY_ORDER = Object.freeze(["starfield", "dark", "light", "holopad", "ship-hud"]);
+const SYMBOL_CATEGORIES = Object.freeze([
+  Object.freeze({ id: "all", label: "All" }),
+  Object.freeze({ id: "faction", label: "Factions" }),
+  Object.freeze({ id: "faction-bonus", label: "Bonus Crests" }),
+  Object.freeze({ id: "class", label: "Classes" })
+]);
+const SYMBOL_CATEGORY_LABELS = Object.freeze({
+  "faction": "Faction",
+  "faction-bonus": "Bonus Crest",
+  "class": "Class"
+});
+
+let _activePreferencesTab = "themes";
+let _activeSymbolCategory = "all";
 
 function _disableAppearanceButton(btn, reason) {
   btn.disabled = true;
   btn.title = reason;
+}
+
+function _enableAppearanceButton(btn) {
+  btn.disabled = false;
+  btn.removeAttribute("title");
+}
+
+function normalizePreferencesTab(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  if (s === "theme") return "themes";
+  return PREFERENCES_TABS.includes(s) ? s : "themes";
+}
+
+function setPreferencesPeek(peek, opts = {}) {
+  const dlg = document.getElementById("preferencesModal");
+  if (!dlg) return false;
+  const next = Boolean(peek);
+  const wasPeek = dlg.dataset.prefPeek === "true";
+  const body = dlg.querySelector(".prefBody");
+  const peekBtn = dlg.querySelector("#prefPeekBtn");
+  const peekBar = dlg.querySelector("#prefPeekBar");
+  const restoreBtn = dlg.querySelector("#prefRestoreBtn");
+  if (next && !wasPeek && body) {
+    dlg._savedPrefScrollTop = body.scrollTop || 0;
+  }
+  if (next) {
+    dlg.dataset.prefPeek = "true";
+  } else {
+    delete dlg.dataset.prefPeek;
+  }
+  if (peekBtn) peekBtn.setAttribute("aria-pressed", String(next));
+  if (peekBar) peekBar.hidden = !next;
+  if (!next && wasPeek && body && typeof dlg._savedPrefScrollTop === "number") {
+    body.scrollTop = dlg._savedPrefScrollTop;
+  }
+  if (opts.focus !== false && dlg.open) {
+    if (next && restoreBtn) restoreBtn.focus();
+    else if (!next && peekBtn) peekBtn.focus();
+  }
+  return next;
+}
+
+function setPreferencesTab(tabId, opts = {}) {
+  const prev = _activePreferencesTab;
+  const next = normalizePreferencesTab(tabId);
+  _activePreferencesTab = next;
+  const dlg = document.getElementById("preferencesModal");
+  if (!dlg) return next;
+  const tabs = dlg.querySelectorAll('[role="tab"][data-pref-tab]');
+  for (const tab of tabs) {
+    const isActive = tab.dataset.prefTab === next;
+    tab.setAttribute("aria-selected", String(isActive));
+    tab.tabIndex = isActive ? 0 : -1;
+    tab.classList.toggle("is-active", isActive);
+    if (isActive) {
+      if (typeof tab.scrollIntoView === "function") {
+        tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+      if (opts.focus) tab.focus();
+    }
+  }
+  const panels = dlg.querySelectorAll('[role="tabpanel"][data-pref-panel]');
+  for (const panel of panels) {
+    panel.hidden = panel.dataset.prefPanel !== next;
+  }
+  const livePreview = dlg.querySelector("#appearanceLivePreview");
+  if (livePreview) {
+    livePreview.hidden = !PREFERENCES_APPEARANCE_TABS.includes(next);
+  }
+  if (prev !== next && !opts.preserveScroll) {
+    const body = dlg.querySelector(".prefBody");
+    if (body) body.scrollTop = 0;
+  }
+  return next;
 }
 
 function applyClassThemePreset(presetId) {
@@ -26,13 +120,23 @@ function applyClassThemePreset(presetId) {
     : "";
   const activeDec = typeof normalizeUiDecorators === "function"
     ? normalizeUiDecorators(app.character.session.uiDecorators)
-    : { headerAccent: "none", panelFlair: "none", portraitFrame: "none" };
+    : { headerAccents: [], panelFlairs: [], portraitFrames: [], headerAccent: "none", panelFlair: "none", portraitFrame: "none" };
+  const presetDec = typeof normalizeUiDecorators === "function"
+    ? normalizeUiDecorators({ headerAccent: preset.headerAccent, panelFlair: preset.panelFlair, portraitFrame: preset.portraitFrame })
+    : {
+        headerAccents: preset.headerAccent && preset.headerAccent !== "none" ? [preset.headerAccent] : [],
+        panelFlairs: preset.panelFlair && preset.panelFlair !== "none" ? [preset.panelFlair] : [],
+        portraitFrames: preset.portraitFrame && preset.portraitFrame !== "none" ? [preset.portraitFrame] : [],
+        headerAccent: preset.headerAccent || "none",
+        panelFlair: preset.panelFlair || "none",
+        portraitFrame: preset.portraitFrame || "none"
+      };
   if (
     activeTheme === preset.baseTheme &&
     activeFaction === preset.faction &&
-    activeDec.headerAccent === preset.headerAccent &&
-    activeDec.panelFlair === (preset.panelFlair || "none") &&
-    activeDec.portraitFrame === preset.portraitFrame
+    activeDec.headerAccents.join(" ") === presetDec.headerAccents.join(" ") &&
+    activeDec.panelFlairs.join(" ") === presetDec.panelFlairs.join(" ") &&
+    activeDec.portraitFrames.join(" ") === presetDec.portraitFrames.join(" ")
   ) {
     return false;
   }
@@ -45,7 +149,7 @@ function applyClassThemePreset(presetId) {
       session.faction = preset.faction;
       session.uiDecorators = typeof normalizeUiDecorators === "function"
         ? normalizeUiDecorators({ headerAccent: preset.headerAccent, panelFlair: preset.panelFlair, portraitFrame: preset.portraitFrame })
-        : { headerAccent: preset.headerAccent, panelFlair: preset.panelFlair || "none", portraitFrame: preset.portraitFrame };
+        : presetDec;
     });
     if (Array.isArray(app.history) && app.history.length) {
       const top = app.history[app.history.length - 1];
@@ -55,74 +159,263 @@ function applyClassThemePreset(presetId) {
     }
   } else {
     app.character.session.faction = preset.faction;
-    app.character.session.uiDecorators = { headerAccent: preset.headerAccent, panelFlair: preset.panelFlair || "none", portraitFrame: preset.portraitFrame };
+    app.character.session.uiDecorators = presetDec;
     if (typeof save === "function") save();
     if (typeof render === "function") render();
   }
   return true;
 }
 
-function _ensureAppearanceModal() {
-  let dlg = document.getElementById("appearanceModal");
+function _ensurePreferencesModal() {
+  let dlg = document.getElementById("preferencesModal");
   if (dlg) return dlg;
   dlg = document.createElement("dialog");
-  dlg.id = "appearanceModal";
-  dlg.className = "sheetDialog modalCatalog";
-  dlg.setAttribute("aria-labelledby", "appearanceModalTitle");
+  dlg.id = "preferencesModal";
+  dlg.className = "sheetDialog modalCatalog prefModal";
+  dlg.setAttribute("aria-labelledby", "preferencesModalTitle");
   dlg.innerHTML = [
-    '<div class="dialogHeader">',
-    '  <div><h2 id="appearanceModalTitle" tabindex="-1">Appearance</h2><div id="appearanceModalSub" class="muted">Global base theme, class presets, decorators &amp; faction skin</div></div>',
-    '  <button type="button" id="closeAppearanceModal" class="dialogClose" aria-label="Close">×</button>',
+    '<div class="dialogHeader prefDrawerHeader">',
+    '  <div class="prefHeaderTitleGroup"><h2 id="preferencesModalTitle" tabindex="-1">Preferences</h2><div id="preferencesModalSub" class="muted">Live sheet preview · Themes, display &amp; rules</div></div>',
+    '  <div class="prefHeaderActions">',
+    '    <button type="button" id="prefPeekBtn" class="prefPeekBtn" aria-pressed="false">Peek sheet</button>',
+    '    <button type="button" id="closePreferencesModal" class="dialogClose" aria-label="Close"><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>',
+    '  </div>',
     '</div>',
-    '<div class="dialogBody appearanceBody">',
-    '  <section class="appearanceSection" aria-labelledby="appearanceBaseThemeHeading">',
-    '    <div class="appearanceSectionHead">',
-    '      <h3 id="appearanceBaseThemeHeading">Base Theme</h3>',
-    '      <span id="appearanceBaseThemeActive" class="muted"></span>',
+    '<div id="prefPeekBar" class="prefPeekBar" hidden>',
+    '  <span class="prefPeekLabel">Previewing sheet</span>',
+    '  <button type="button" id="prefRestoreBtn" class="prefRestoreBtn">Restore preferences</button>',
+    '</div>',
+    '<div id="preferencesTablist" class="prefTablist" role="tablist" aria-label="Preferences sections">',
+    '  <button type="button" id="prefTabThemes" class="prefTabBtn is-active" role="tab" aria-selected="true" aria-controls="prefPanelThemes" data-pref-tab="themes" tabindex="0">Base Themes</button>',
+    '  <button type="button" id="prefTabPalette" class="prefTabBtn" role="tab" aria-selected="false" aria-controls="prefPanelPalette" data-pref-tab="palette" tabindex="-1">Color Palette</button>',
+    '  <button type="button" id="prefTabSymbol" class="prefTabBtn" role="tab" aria-selected="false" aria-controls="prefPanelSymbol" data-pref-tab="symbol" tabindex="-1">Symbol / Crest</button>',
+    '  <button type="button" id="prefTabDecorators" class="prefTabBtn" role="tab" aria-selected="false" aria-controls="prefPanelDecorators" data-pref-tab="decorators" tabindex="-1">Decorators</button>',
+    '  <button type="button" id="prefTabDisplay" class="prefTabBtn" role="tab" aria-selected="false" aria-controls="prefPanelDisplay" data-pref-tab="display" tabindex="-1">Display</button>',
+    '  <button type="button" id="prefTabInventory" class="prefTabBtn" role="tab" aria-selected="false" aria-controls="prefPanelInventory" data-pref-tab="inventory" tabindex="-1">Inventory &amp; Rules</button>',
+    '</div>',
+    '<div id="appearanceLivePreview" class="appearanceLivePreview prefPinnedPreview" aria-live="polite">',
+    '  <div class="appearancePreviewVisual">',
+    '    <span id="appearancePreviewCrest" class="appearancePreviewCrest" aria-hidden="true"></span>',
+    '    <div class="appearancePreviewCopy">',
+    '      <div id="appearancePreviewTitle" class="appearancePreviewTitle"></div>',
+    '      <div id="appearancePreviewDetail" class="appearancePreviewDetail muted"></div>',
     '    </div>',
-    '    <div id="appearanceThemeGrid" class="appearanceGrid" role="group" aria-labelledby="appearanceBaseThemeHeading"></div>',
-    '  </section>',
-    '  <section class="appearanceSection" aria-labelledby="appearanceClassPresetHeading">',
-    '    <div class="appearanceSectionHead">',
-    '      <h3 id="appearanceClassPresetHeading">Class Theme Presets</h3>',
-    '      <span id="appearanceClassPresetActive" class="muted"></span>',
-    '    </div>',
-    '    <p id="appearanceClassPresetNote" class="muted appearanceNote" hidden></p>',
-    '    <div id="appearanceClassPresetGrid" class="appearanceGrid" role="group" aria-labelledby="appearanceClassPresetHeading"></div>',
-    '  </section>',
-    '  <section class="appearanceSection" aria-labelledby="appearanceDecoratorHeading">',
-    '    <div class="appearanceSectionHead">',
-    '      <h3 id="appearanceDecoratorHeading">Sheet Decorators &amp; Flair</h3>',
-    '      <span id="appearanceDecoratorActive" class="muted"></span>',
-    '    </div>',
-    '    <p id="appearanceDecoratorNote" class="muted appearanceNote" hidden></p>',
-    '    <div class="appearanceSubGroup">',
-    '      <span id="appearanceHeaderDecoratorLabel" class="appearanceSubLabel muted">Header &amp; Banner</span>',
-    '      <div id="appearanceHeaderDecoratorGrid" class="appearanceGrid" role="group" aria-labelledby="appearanceHeaderDecoratorLabel"></div>',
-    '    </div>',
-    '    <div class="appearanceSubGroup">',
-    '      <span id="appearancePanelDecoratorLabel" class="appearanceSubLabel muted">Panels &amp; Dividers</span>',
-    '      <div id="appearancePanelDecoratorGrid" class="appearanceGrid" role="group" aria-labelledby="appearancePanelDecoratorLabel"></div>',
-    '    </div>',
-    '    <div class="appearanceSubGroup">',
-    '      <span id="appearancePortraitDecoratorLabel" class="appearanceSubLabel muted">Portrait Frame</span>',
-    '      <div id="appearancePortraitDecoratorGrid" class="appearanceGrid" role="group" aria-labelledby="appearancePortraitDecoratorLabel"></div>',
-    '    </div>',
-    '  </section>',
-    '  <section class="appearanceSection" aria-labelledby="appearanceFactionHeading">',
-    '    <div class="appearanceSectionHead">',
-    '      <h3 id="appearanceFactionHeading">Faction Skin</h3>',
-    '      <span id="appearanceFactionActive" class="muted"></span>',
-    '    </div>',
-    '    <p id="appearanceFactionNote" class="muted appearanceNote" hidden></p>',
-    '    <div class="appearanceFilterRow">',
-    '      <input type="search" id="appearanceFactionSearch" class="appearanceSearch" placeholder="Filter factions..." aria-label="Filter faction skins" autocomplete="off">',
-    '    </div>',
-    '    <div id="appearanceFactionGrid" class="appearanceGrid" role="group" aria-labelledby="appearanceFactionHeading"></div>',
-    '  </section>',
+    '  </div>',
+    '  <button type="button" id="appearanceUndoBtn" class="appearanceUndoBtn">Undo</button>',
+    '</div>',
+    '<div class="dialogBody appearanceBody prefBody">',
+    '  <div id="prefPanelThemes" class="prefPanel" role="tabpanel" aria-labelledby="prefTabThemes" data-pref-panel="themes">',
+    '    <section class="appearanceSection" aria-labelledby="appearanceBaseThemeHeading">',
+    '      <div class="appearanceSectionHead">',
+    '        <h3 id="appearanceBaseThemeHeading">Base Theme</h3>',
+    '        <span id="appearanceBaseThemeActive" class="muted"></span>',
+    '      </div>',
+    '      <div id="appearanceThemeGrid" class="appearanceGrid appearanceThemeGrid" role="group" aria-labelledby="appearanceBaseThemeHeading"></div>',
+    '    </section>',
+    '    <section class="appearanceSection" aria-labelledby="appearanceClassPresetHeading">',
+    '      <div class="appearanceSectionHead">',
+    '        <h3 id="appearanceClassPresetHeading">Class Theme Presets</h3>',
+    '        <span id="appearanceClassPresetActive" class="muted"></span>',
+    '      </div>',
+    '      <p id="appearanceClassPresetNote" class="muted appearanceNote" hidden></p>',
+    '      <div id="appearanceClassPresetGrid" class="appearanceGrid" role="group" aria-labelledby="appearanceClassPresetHeading"></div>',
+    '    </section>',
+    '  </div>',
+    '  <div id="prefPanelPalette" class="prefPanel" role="tabpanel" aria-labelledby="prefTabPalette" data-pref-panel="palette" hidden>',
+    '    <section class="appearanceSection" aria-labelledby="appearanceFactionHeading">',
+    '      <div class="appearanceSectionHead">',
+    '        <h3 id="appearanceFactionHeading">Color Palette</h3>',
+    '        <span id="appearanceFactionActive" class="muted"></span>',
+    '      </div>',
+    '      <p id="appearanceFactionNote" class="muted appearanceNote"></p>',
+    '      <div class="appearanceFilterRow">',
+    '        <input type="search" id="appearanceFactionSearch" class="appearanceSearch" placeholder="Filter color palettes..." aria-label="Filter color palettes" autocomplete="off">',
+    '      </div>',
+    '      <div id="appearanceFactionGrid" class="appearanceGrid appearancePaletteGrid" role="group" aria-labelledby="appearanceFactionHeading"></div>',
+    '    </section>',
+    '    <section id="prefCustomPaletteSection" class="appearanceSection prefCustomPaletteSection" aria-labelledby="prefCustomPaletteHeading">',
+    '      <div class="appearanceSectionHead">',
+    '        <h3 id="prefCustomPaletteHeading">Custom Accent Slots</h3>',
+    '        <button type="button" id="prefResetCustomPaletteBtn" class="prefCustomResetBtn">Reset all slots</button>',
+    '      </div>',
+    '      <p id="prefCustomPaletteNote" class="muted appearanceNote"></p>',
+    '      <div id="prefCustomPaletteSlots" class="prefCustomPaletteSlots"></div>',
+    '    </section>',
+    '  </div>',
+    '  <div id="prefPanelSymbol" class="prefPanel" role="tabpanel" aria-labelledby="prefTabSymbol" data-pref-panel="symbol" hidden>',
+    '    <section class="appearanceSection" aria-labelledby="appearanceSymbolHeading">',
+    '      <div class="appearanceSectionHead">',
+    '        <h3 id="appearanceSymbolHeading">Symbol / Crest</h3>',
+    '        <span id="appearanceSymbolActive" class="muted"></span>',
+    '      </div>',
+    '      <p id="appearanceSymbolNote" class="muted appearanceNote" hidden></p>',
+    '      <div id="appearanceSymbolModeGrid" class="appearanceGrid prefTwoColGrid" role="group" aria-label="Symbol mode"></div>',
+    '      <div id="prefSymbolLayoutSection" class="prefSymbolLayoutSection" aria-labelledby="prefSymbolLayoutHeading">',
+    '        <div class="appearanceSectionHead">',
+    '          <h4 id="prefSymbolLayoutHeading" class="prefSymbolLayoutHeading">Crest Placement &amp; Size</h4>',
+    '          <span id="prefSymbolLayoutActive" class="muted"></span>',
+    '        </div>',
+    '        <p id="prefSymbolLayoutNote" class="muted appearanceNote" hidden></p>',
+    '        <div class="prefSymbolLayoutGroup">',
+    '          <span id="prefSymbolPosLabel" class="appearanceSubLabel muted">Position</span>',
+    '          <div id="prefSymbolPosGroup" class="prefSymbolLayoutBtnRow" role="group" aria-labelledby="prefSymbolPosLabel"></div>',
+    '        </div>',
+    '        <div class="prefSymbolLayoutGroup">',
+    '          <span id="prefSymbolSizeLabel" class="appearanceSubLabel muted">Size</span>',
+    '          <div id="prefSymbolSizeGroup" class="prefSymbolLayoutBtnRow" role="group" aria-labelledby="prefSymbolSizeLabel"></div>',
+    '        </div>',
+    '      </div>',
+    '      <div class="appearanceSymbolFilterBar">',
+    '        <div id="appearanceSymbolCategoryBar" class="appearanceSymbolCats" role="group" aria-label="Symbol category"></div>',
+    '        <input type="search" id="appearanceSymbolSearch" class="appearanceSearch" placeholder="Filter symbols &amp; crests..." aria-label="Filter symbols and crests" autocomplete="off">',
+    '      </div>',
+    '      <div id="appearanceSymbolGrid" class="appearanceGrid appearanceSymbolGrid" role="group" aria-labelledby="appearanceSymbolHeading"></div>',
+    '    </section>',
+    '  </div>',
+    '  <div id="prefPanelDecorators" class="prefPanel" role="tabpanel" aria-labelledby="prefTabDecorators" data-pref-panel="decorators" hidden>',
+    '    <section class="appearanceSection" aria-labelledby="appearanceDecoratorHeading">',
+    '      <div class="appearanceSectionHead">',
+    '        <h3 id="appearanceDecoratorHeading">Sheet Decorators &amp; Flair</h3>',
+    '        <div class="appearanceDecHeadRight">',
+    '          <span id="appearanceDecoratorActive" class="muted"></span>',
+    '          <button type="button" id="appearanceDecoratorResetAllBtn" class="appearanceDecResetBtn">Reset all</button>',
+    '        </div>',
+    '      </div>',
+    '      <p id="appearanceDecoratorNote" class="muted appearanceNote" hidden></p>',
+    '      <div class="appearanceSubGroup">',
+    '        <div class="appearanceSubHead">',
+    '          <span id="appearanceHeaderDecoratorLabel" class="appearanceSubLabel muted">Header &amp; Banner</span>',
+    '          <button type="button" id="appearanceHeaderDecoratorClearBtn" class="appearanceDecClearBtn" data-decorator-clear="header">Clear</button>',
+    '        </div>',
+    '        <div id="appearanceHeaderDecoratorGrid" class="appearanceGrid" role="group" aria-labelledby="appearanceHeaderDecoratorLabel"></div>',
+    '      </div>',
+    '      <div class="appearanceSubGroup">',
+    '        <div class="appearanceSubHead">',
+    '          <span id="appearancePanelDecoratorLabel" class="appearanceSubLabel muted">Panels &amp; Dividers</span>',
+    '          <button type="button" id="appearancePanelDecoratorClearBtn" class="appearanceDecClearBtn" data-decorator-clear="panel">Clear</button>',
+    '        </div>',
+    '        <div id="appearancePanelDecoratorGrid" class="appearanceGrid" role="group" aria-labelledby="appearancePanelDecoratorLabel"></div>',
+    '      </div>',
+    '      <div class="appearanceSubGroup">',
+    '        <div class="appearanceSubHead">',
+    '          <span id="appearancePortraitDecoratorLabel" class="appearanceSubLabel muted">Portrait Frame</span>',
+    '          <button type="button" id="appearancePortraitDecoratorClearBtn" class="appearanceDecClearBtn" data-decorator-clear="portrait">Clear</button>',
+    '        </div>',
+    '        <div id="appearancePortraitDecoratorGrid" class="appearanceGrid" role="group" aria-labelledby="appearancePortraitDecoratorLabel"></div>',
+    '        <p id="appearancePortraitDecoratorNote" class="muted appearanceSubNote">Reticle Brackets combines freely with either ring style.</p>',
+    '      </div>',
+    '    </section>',
+    '  </div>',
+    '  <div id="prefPanelDisplay" class="prefPanel" role="tabpanel" aria-labelledby="prefTabDisplay" data-pref-panel="display" hidden>',
+    '    <section class="appearanceSection" aria-labelledby="prefConditionalActionsHeading">',
+    '      <div class="appearanceSectionHead">',
+    '        <h3 id="prefConditionalActionsHeading">Combat Actions</h3>',
+    '        <span id="prefHideConditionalActionsActive" class="muted"></span>',
+    '      </div>',
+    '      <button type="button" id="prefHideConditionalActionsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="true">',
+    '        <span class="appearanceToggleCopy">',
+    '          <span class="appearanceOptionTitle">Hide unavailable conditional actions</span>',
+    '          <span class="appearanceOptionSummary muted">Hide combat actions whose runtime condition is unmet (such as Rage-only actions). Turn off to show them disabled with requirement cues.</span>',
+    '        </span>',
+    '        <span id="prefHideConditionalActionsState" class="appearanceToggleState" aria-hidden="true">On</span>',
+    '      </button>',
+    '    </section>',
+    '    <section class="appearanceSection" aria-labelledby="prefAbilityModeHeading">',
+    '      <div class="appearanceSectionHead">',
+    '        <h3 id="prefAbilityModeHeading">Ability Display Mode</h3>',
+    '        <span id="prefAbilityModeActive" class="muted"></span>',
+    '      </div>',
+    '      <div id="prefAbilityModeGrid" class="appearanceGrid prefTwoColGrid" role="group" aria-labelledby="prefAbilityModeHeading">',
+    '        <button type="button" id="prefAbilityModeModBtn" class="appearanceOptionBtn" data-pref-ability-mode="mod-first" aria-pressed="true">',
+    '          <span class="appearanceOptionTitle">Modifier-first</span>',
+    '          <span class="appearanceOptionSummary muted">Large modifier (+4) with compact ability score (18) on the Abilities tab</span>',
+    '        </button>',
+    '        <button type="button" id="prefAbilityModeScoreBtn" class="appearanceOptionBtn" data-pref-ability-mode="score-first" aria-pressed="false">',
+    '          <span class="appearanceOptionTitle">Score-first</span>',
+    '          <span class="appearanceOptionSummary muted">Large ability score (18) with compact modifier (+4) on the Abilities tab</span>',
+    '        </button>',
+    '      </div>',
+    '    </section>',
+    '    <section class="appearanceSection" aria-labelledby="appearanceForceColorHeading">',
+    '      <div class="appearanceSectionHead">',
+    '        <h3 id="appearanceForceColorHeading">Force Point Meter</h3>',
+    '        <span id="appearanceForceColorActive" class="muted"></span>',
+    '      </div>',
+    '      <button type="button" id="appearanceAlignmentForceColorToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="true">',
+    '        <span class="appearanceToggleCopy">',
+    '          <span class="appearanceOptionTitle">Alignment-reactive Force Point meter</span>',
+    '          <span class="appearanceOptionSummary muted">Light: Blue · Dark: Crimson · Balanced: Silver-Grey (unset defaults to Blue)</span>',
+    '          <span class="appearanceToggleSwatches" aria-hidden="true">',
+    '            <span class="appearanceForceSwatch is-light">Light</span>',
+    '            <span class="appearanceForceSwatch is-dark">Dark</span>',
+    '            <span class="appearanceForceSwatch is-neutral">Balanced</span>',
+    '          </span>',
+    '        </span>',
+    '        <span id="appearanceAlignmentForceColorState" class="appearanceToggleState" aria-hidden="true">On</span>',
+    '      </button>',
+    '    </section>',
+    '    <section id="prefSheetWidthSection" class="appearanceSection" aria-labelledby="prefSheetWidthHeading">',
+    '      <div class="appearanceSectionHead">',
+    '        <h3 id="prefSheetWidthHeading">Desktop Layout Width</h3>',
+    '        <span id="prefSheetWidthActive" class="muted"></span>',
+    '      </div>',
+    '      <div id="prefSheetWidthGrid" class="appearanceGrid prefTwoColGrid" role="group" aria-labelledby="prefSheetWidthHeading">',
+    '        <button type="button" id="prefSheetWidthCompactBtn" class="appearanceOptionBtn" data-pref-sheet-width="compact" aria-pressed="false">',
+    '          <span class="appearanceOptionTitle">Compact</span>',
+    '          <span class="appearanceOptionSummary muted">Narrower 980px reading column for focused play</span>',
+    '        </button>',
+    '        <button type="button" id="prefSheetWidthStandardBtn" class="appearanceOptionBtn" data-pref-sheet-width="standard" aria-pressed="true">',
+    '          <span class="appearanceOptionTitle">Standard</span>',
+    '          <span class="appearanceOptionSummary muted">Balanced 1190px layout (default)</span>',
+    '        </button>',
+    '        <button type="button" id="prefSheetWidthWideBtn" class="appearanceOptionBtn" data-pref-sheet-width="wide" aria-pressed="false">',
+    '          <span class="appearanceOptionTitle">Wide</span>',
+    '          <span class="appearanceOptionSummary muted">Roomier 1440px canvas for wide desktop monitors</span>',
+    '        </button>',
+    '        <button type="button" id="prefSheetWidthFullBtn" class="appearanceOptionBtn" data-pref-sheet-width="full" aria-pressed="false">',
+    '          <span class="appearanceOptionTitle">Full</span>',
+    '          <span class="appearanceOptionSummary muted">Edge-to-edge desktop width with minimal side margins</span>',
+    '        </button>',
+    '      </div>',
+    '      <p id="prefSheetWidthNote" class="muted appearanceNote">Applies on desktop and wide screens; phones always use full viewport width.</p>',
+    '    </section>',
+    '  </div>',
+    '  <div id="prefPanelInventory" class="prefPanel" role="tabpanel" aria-labelledby="prefTabInventory" data-pref-panel="inventory" hidden>',
+    '    <p id="prefInventoryNote" class="muted appearanceNote" hidden></p>',
+    '    <section class="appearanceSection" aria-labelledby="prefEncumbranceHeading">',
+    '      <div class="appearanceSectionHead">',
+    '        <h3 id="prefEncumbranceHeading">Encumbrance Mode</h3>',
+    '        <span id="prefEncumbranceActive" class="muted"></span>',
+    '      </div>',
+    '      <div id="prefEncumbranceGrid" class="appearanceGrid prefTwoColGrid" role="group" aria-labelledby="prefEncumbranceHeading">',
+    '        <button type="button" id="prefEncumbranceStandardBtn" class="appearanceOptionBtn" data-pref-encumbrance="standard" aria-pressed="true">',
+    '          <span class="appearanceOptionTitle">Standard</span>',
+    '          <span class="appearanceOptionSummary muted">Carry up to 15 × Strength lb without speed penalties (default)</span>',
+    '        </button>',
+    '        <button type="button" id="prefEncumbranceVariantBtn" class="appearanceOptionBtn" data-pref-encumbrance="variant" aria-pressed="false">',
+    '          <span class="appearanceOptionTitle">Variant</span>',
+    '          <span class="appearanceOptionSummary muted">Encumbered at 5 × Strength (−10 ft); heavily encumbered at 10 × Strength (−20 ft)</span>',
+    '        </button>',
+    '      </div>',
+    '    </section>',
+    '    <section class="appearanceSection" aria-labelledby="prefConsumeGearHeading">',
+    '      <div class="appearanceSectionHead">',
+    '        <h3 id="prefConsumeGearHeading">Equipment &amp; Ammo Consumption</h3>',
+    '        <span id="prefConsumeGearActive" class="muted"></span>',
+    '      </div>',
+    '      <button type="button" id="prefConsumeGearToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="true">',
+    '        <span class="appearanceToggleCopy">',
+    '          <span class="appearanceOptionTitle">Consume gear &amp; ammo automatically</span>',
+    '          <span class="appearanceOptionSummary muted">Deduct ammo, power cells, and consumables when used in combat (never affects class or casting pools).</span>',
+    '        </span>',
+    '        <span id="prefConsumeGearState" class="appearanceToggleState" aria-hidden="true">On</span>',
+    '      </button>',
+    '    </section>',
+    '    <p class="muted appearanceNote">Changes stay live-synced with the controls in Inventory.</p>',
+    '  </div>',
     '</div>',
     '<footer class="row wrap dialogFooter">',
-    '  <button type="button" id="closeAppearanceDone" class="restPrimary">Done</button>',
+    '  <button type="button" id="closePreferencesDone" class="restPrimary">Done</button>',
     '</footer>'
   ].join("\n");
   document.body.appendChild(dlg);
@@ -130,27 +423,230 @@ function _ensureAppearanceModal() {
   const closeDlg = () => {
     if (dlg.open) dlg.close();
   };
-  dlg.querySelector("#closeAppearanceModal").addEventListener("click", closeDlg);
-  dlg.querySelector("#closeAppearanceDone").addEventListener("click", closeDlg);
+  dlg.querySelector("#closePreferencesModal").addEventListener("click", closeDlg);
+  dlg.querySelector("#closePreferencesDone").addEventListener("click", closeDlg);
+  dlg.querySelector("#prefPeekBtn").addEventListener("click", () => {
+    setPreferencesPeek(dlg.dataset.prefPeek !== "true");
+  });
+  dlg.querySelector("#prefRestoreBtn").addEventListener("click", () => {
+    setPreferencesPeek(false);
+  });
   dlg.addEventListener("click", ev => {
     if (ev.target === dlg) closeDlg();
   });
   dlg.addEventListener("close", () => {
-    if (typeof restoreDialogFocus === "function") restoreDialogFocus(dlg);
+    setPreferencesPeek(false, { focus: false });
+    const trig = dlg._trigger || null;
+    dlg._trigger = null;
+    if (typeof restoreDialogFocus === "function") restoreDialogFocus(trig, document.getElementById("appearanceBtn") || document.getElementById("sheetMenuBtn"));
+  });
+
+  // Tablist click & WAI-ARIA keyboard navigation via shared wireRovingKeyNav()
+  const tablist = dlg.querySelector("#preferencesTablist");
+  tablist.addEventListener("click", ev => {
+    const tabBtn = ev.target?.closest?.('[role="tab"][data-pref-tab]');
+    if (!tabBtn) return;
+    setPreferencesTab(tabBtn.dataset.prefTab);
+  });
+  if (typeof wireRovingKeyNav === "function") {
+    wireRovingKeyNav(tablist, {
+      itemSelector: '[role="tab"][data-pref-tab]',
+      orientation: "horizontal",
+      wrap: true,
+      onSelect: tabEl => {
+        setPreferencesTab(tabEl.dataset.prefTab, { focus: true });
+      }
+    });
+  }
+
+  // Theme tab live Undo & search inputs
+  dlg.querySelector("#prefResetCustomPaletteBtn").addEventListener("click", () => {
+    if (!app.character || !app.character.session) return;
+    if (typeof resetCustomPalette === "function") {
+      resetCustomPalette();
+    } else if (typeof update === "function") {
+      update("Reset custom palette slots", session => {
+        session.customPalette = { primary: "", trim: "", secondary: "" };
+      });
+    }
+    renderPreferencesModal();
+  });
+    dlg.querySelector("#appearanceUndoBtn").addEventListener("click", () => {
+    if (typeof undo === "function" && Array.isArray(app.history) && app.history.length) {
+      undo();
+      renderPreferencesModal();
+    }
   });
   dlg.querySelector("#appearanceFactionSearch").addEventListener("input", () => {
-    renderAppearanceModal();
+    renderPreferencesModal();
   });
+  dlg.querySelector("#appearanceSymbolSearch").addEventListener("input", () => {
+    renderPreferencesModal();
+  });
+
+  // Display tab controls
+  dlg.querySelector("#prefHideConditionalActionsToggle").addEventListener("click", () => {
+    const cur = typeof getHideUnavailableConditionalActions === "function"
+      ? getHideUnavailableConditionalActions()
+      : true;
+    if (typeof setHideUnavailableConditionalActions === "function") {
+      setHideUnavailableConditionalActions(!cur);
+    } else if (typeof app === "object" && app) {
+      app.hideUnavailableConditionalActions = !cur;
+      if (typeof save === "function") save();
+      if (typeof render === "function") render();
+    }
+    renderPreferencesModal();
+  });
+
+  for (const btn of dlg.querySelectorAll("[data-pref-ability-mode]")) {
+    btn.addEventListener("click", () => {
+      const targetMode = btn.dataset.prefAbilityMode;
+      const curMode = typeof getAbilityDisplayMode === "function" ? getAbilityDisplayMode() : "mod-first";
+      if (targetMode === curMode) return;
+      if (typeof setAbilityDisplayMode === "function") {
+        setAbilityDisplayMode(targetMode);
+      } else if (typeof app === "object" && app) {
+        app.abilityDisplayMode = targetMode;
+        if (typeof save === "function") save();
+        if (typeof render === "function") render();
+      }
+      renderPreferencesModal();
+    });
+  }
+
+  dlg.querySelector("#appearanceAlignmentForceColorToggle").addEventListener("click", () => {
+    const cur = typeof getAlignmentForceColor === "function" ? getAlignmentForceColor() : true;
+    if (typeof setAlignmentForceColor === "function") {
+      setAlignmentForceColor(!cur);
+    } else if (typeof app === "object" && app) {
+      app.alignmentForceColor = !cur;
+      if (typeof save === "function") save();
+      if (typeof render === "function") render();
+    }
+    renderPreferencesModal();
+  });
+
+  for (const btn of dlg.querySelectorAll("[data-pref-sheet-width]")) {
+    btn.addEventListener("click", () => {
+      const targetWidth = btn.dataset.prefSheetWidth;
+      const curWidth = typeof getSheetWidth === "function" ? getSheetWidth() : "standard";
+      if (targetWidth === curWidth) return;
+      if (typeof setSheetWidth === "function") {
+        setSheetWidth(targetWidth);
+      } else if (typeof app === "object" && app) {
+        app.sheetWidth = targetWidth;
+        if (typeof save === "function") save();
+        if (typeof render === "function") render();
+      }
+      renderPreferencesModal();
+    });
+  }
+
+  // Inventory & Rules tab controls (2-way synced with #inventoryPane)
+  for (const btn of dlg.querySelectorAll("[data-pref-encumbrance]")) {
+    btn.addEventListener("click", () => {
+      if (!app.character || !app.character.session) return;
+      const targetMode = btn.dataset.prefEncumbrance === "variant" ? "variant" : "standard";
+      const curMode = typeof normalizeEncumbranceMode === "function"
+        ? normalizeEncumbranceMode(app.character.session.encumbranceMode)
+        : (app.character.session.encumbranceMode === "variant" ? "variant" : "standard");
+      if (targetMode === curMode) return;
+      if (typeof update === "function") {
+        update("Switched encumbrance mode", next => {
+          next.encumbranceMode = targetMode;
+        });
+      } else {
+        app.character.session.encumbranceMode = targetMode;
+        if (typeof save === "function") save();
+        if (typeof render === "function") render();
+      }
+      renderPreferencesModal();
+    });
+  }
+
+  dlg.querySelector("#prefConsumeGearToggle").addEventListener("click", () => {
+    if (!app.character || !app.character.session) return;
+    const curTrack = typeof isEquipmentConsumptionTracked === "function"
+      ? isEquipmentConsumptionTracked(app.character.session)
+      : (app.character.session.trackEquipmentConsumption !== false);
+    const nextTrack = !curTrack;
+    if (typeof update === "function") {
+      update(nextTrack ? "Enabled equipment resource consumption" : "Disabled equipment resource consumption", next => {
+        next.trackEquipmentConsumption = nextTrack;
+      });
+    } else {
+      app.character.session.trackEquipmentConsumption = nextTrack;
+      if (typeof save === "function") save();
+      if (typeof render === "function") render();
+    }
+    renderPreferencesModal();
+  });
+
+  dlg.querySelector("#appearanceDecoratorResetAllBtn")?.addEventListener("click", () => {
+    if (!app.character || !app.character.session) return;
+    const cur = typeof normalizeUiDecorators === "function"
+      ? normalizeUiDecorators(app.character.session.uiDecorators)
+      : { headerAccents: [], panelFlairs: [], portraitFrames: [] };
+    if (!cur.headerAccents.length && !cur.panelFlairs.length && !cur.portraitFrames.length) return;
+    const emptyDec = typeof normalizeUiDecorators === "function"
+      ? normalizeUiDecorators(null)
+      : { headerAccents: [], panelFlairs: [], portraitFrames: [], headerAccent: "none", panelFlair: "none", portraitFrame: "none" };
+    if (typeof update === "function") {
+      update("Reset all sheet decorators", session => {
+        session.uiDecorators = emptyDec;
+      });
+    } else {
+      app.character.session.uiDecorators = emptyDec;
+      if (typeof save === "function") save();
+      if (typeof render === "function") render();
+    }
+    renderPreferencesModal();
+  });
+
+  for (const clearBtn of dlg.querySelectorAll("[data-decorator-clear]")) {
+    clearBtn.addEventListener("click", () => {
+      if (!app.character || !app.character.session) return;
+      const axis = clearBtn.dataset.decoratorClear;
+      const cur = typeof normalizeUiDecorators === "function"
+        ? normalizeUiDecorators(app.character.session.uiDecorators)
+        : { headerAccents: [], panelFlairs: [], portraitFrames: [] };
+      const arr = axis === "header" ? cur.headerAccents : (axis === "panel" ? cur.panelFlairs : cur.portraitFrames);
+      if (!arr || !arr.length) return;
+      const label = axis === "header" ? "Cleared header decorators" : (axis === "panel" ? "Cleared panel decorators" : "Cleared portrait decorators");
+      if (typeof update === "function") {
+        update(label, session => {
+          session.uiDecorators = typeof toggleUiDecorator === "function"
+            ? toggleUiDecorator(session.uiDecorators, axis, "none")
+            : normalizeUiDecorators(null);
+        });
+      } else {
+        app.character.session.uiDecorators = typeof toggleUiDecorator === "function"
+          ? toggleUiDecorator(app.character.session.uiDecorators, axis, "none")
+          : normalizeUiDecorators(null);
+        if (typeof save === "function") save();
+        if (typeof render === "function") render();
+      }
+      renderPreferencesModal();
+    });
+  }
+
   return dlg;
+}
+
+function _ensureAppearanceModal() {
+  return _ensurePreferencesModal();
 }
 
 function _renderDecoratorSubGroup(gridEl, items, opts) {
   if (!gridEl) return;
   gridEl.textContent = "";
-  for (const d of items) {
+  const activeSet = new Set(Array.isArray(opts.activeIds) ? opts.activeIds : []);
+  const selectable = items.filter(d => d && d.id !== "none");
+  for (const d of selectable) {
     const btn = document.createElement("button");
     btn.type = "button";
-    const selected = opts.hasChar ? (d.id === opts.activeId) : (d.id === "none");
+    const selected = opts.hasChar ? activeSet.has(d.id) : false;
     btn.className = "appearanceOptionBtn appearanceDecBtn" + (selected ? " is-selected" : "");
     btn.setAttribute(opts.dataAttr, d.id);
     btn.setAttribute("aria-pressed", String(selected));
@@ -174,37 +670,706 @@ function _renderDecoratorSubGroup(gridEl, items, opts) {
     btn.append(headRow, sumSpan);
     btn.addEventListener("click", () => {
       if (!app.character || !app.character.session) return;
-      if (d.id === opts.activeId) return;
+      const actionVerb = selected ? "Removed " : "Added ";
+      const undoText = actionVerb + d.label + " decorator";
       if (typeof update === "function") {
-        update(opts.undoLabel, session => {
-          const cur = typeof normalizeUiDecorators === "function"
-            ? normalizeUiDecorators(session.uiDecorators)
-            : { headerAccent: "none", panelFlair: "none", portraitFrame: "none" };
-          session.uiDecorators = { ...cur, [opts.axisKey]: d.id };
+        update(undoText, session => {
+          session.uiDecorators = typeof toggleUiDecorator === "function"
+            ? toggleUiDecorator(session.uiDecorators, opts.kind, d.id)
+            : normalizeUiDecorators(session.uiDecorators);
         });
       } else {
-        const cur = typeof normalizeUiDecorators === "function"
-          ? normalizeUiDecorators(app.character.session.uiDecorators)
-          : { headerAccent: "none", panelFlair: "none", portraitFrame: "none" };
-        app.character.session.uiDecorators = { ...cur, [opts.axisKey]: d.id };
+        app.character.session.uiDecorators = typeof toggleUiDecorator === "function"
+          ? toggleUiDecorator(app.character.session.uiDecorators, opts.kind, d.id)
+          : normalizeUiDecorators(app.character.session.uiDecorators);
         if (typeof save === "function") save();
         if (typeof render === "function") render();
       }
-      renderAppearanceModal();
+      renderPreferencesModal();
     });
     gridEl.appendChild(btn);
   }
 }
 
-function renderAppearanceModal() {
-  const dlg = _ensureAppearanceModal();
-  const baseThemes = typeof BASE_THEMES !== "undefined" ? BASE_THEMES : [
-    { id: "dark", label: "Dark", summary: "Clean high-contrast dark slate", ready: true },
-    { id: "light", label: "Light", summary: "Clean high-contrast daylight paper", ready: true },
-    { id: "starfield", label: "Default", summary: "Deep-space starfield & translucent panels", ready: true }
+function _renderLiveThemePreview(dlg, ctx) {
+  const { activeThemeMeta, activeFactionMeta, activeSymbol, resolvedSymbol, hasChar, activeDecoratorLabels } = ctx;
+  const crestBox = dlg.querySelector("#appearancePreviewCrest");
+  if (crestBox) {
+    crestBox.textContent = "";
+    if (hasChar && resolvedSymbol && resolvedSymbol.url && typeof applySvgMaskIcon === "function") {
+      const iconSpan = document.createElement("span");
+      iconSpan.className = "swUiIcon appearancePreviewCrestIcon";
+      iconSpan.setAttribute("aria-hidden", "true");
+      applySvgMaskIcon(iconSpan, "./" + resolvedSymbol.url);
+      crestBox.classList.remove("is-empty");
+      crestBox.appendChild(iconSpan);
+    } else {
+      crestBox.classList.add("is-empty");
+      crestBox.textContent = "—";
+    }
+  }
+  const titleEl = dlg.querySelector("#appearancePreviewTitle");
+  if (titleEl) {
+    const baseLabel = activeThemeMeta?.label || "Default";
+    const palLabel = hasChar ? (activeFactionMeta?.label || "None (Default)") : "Global base theme";
+    titleEl.textContent = baseLabel + " · " + palLabel;
+  }
+  const detailEl = dlg.querySelector("#appearancePreviewDetail");
+  if (detailEl) {
+    if (!hasChar) {
+      detailEl.textContent = "Open or create a character to customize per-character palette, symbol & decorators.";
+    } else {
+      let symText = "None";
+      if (activeSymbol === "match") {
+        symText = resolvedSymbol && resolvedSymbol.url
+          ? ("Match palette (" + resolvedSymbol.label + ")")
+          : "Match palette (None)";
+      } else if (activeSymbol !== "none" && resolvedSymbol && resolvedSymbol.label) {
+        symText = resolvedSymbol.label;
+      }
+      const decNames = Array.isArray(activeDecoratorLabels) ? activeDecoratorLabels.filter(Boolean) : [];
+      const decText = decNames.length ? decNames.join(" · ") : "Clean";
+      const customNote = (typeof hasCustomPalette === "function" && hasCustomPalette(app.character?.session?.customPalette))
+        ? " · Custom accents"
+        : "";
+      detailEl.textContent = "Symbol: " + symText + " · Decorators: " + decText + customNote;
+    }
+  }
+  const undoBtn = dlg.querySelector("#appearanceUndoBtn");
+  if (undoBtn) {
+    const canUndo = Boolean(hasChar && Array.isArray(app.history) && app.history.length > 0);
+    if (canUndo) {
+      _enableAppearanceButton(undoBtn);
+    } else {
+      _disableAppearanceButton(undoBtn, hasChar ? "No recent character changes to undo" : "Open a character to undo changes");
+    }
+  }
+}
+
+function _renderPaletteSwatch(factionMetaOrId, isLight) {
+  const factionMeta = factionMetaOrId && typeof factionMetaOrId === "object"
+    ? factionMetaOrId
+    : (typeof getFactionSkinById === "function" ? getFactionSkinById(factionMetaOrId) : null);
+  const tuple = factionMeta && factionMeta.swatches
+    ? (isLight ? factionMeta.swatches.light : factionMeta.swatches.dark)
+    : (typeof getFactionSwatchTuple === "function"
+      ? getFactionSwatchTuple(typeof factionMetaOrId === "string" ? factionMetaOrId : "", isLight)
+      : (isLight ? ["#ffffff", "#0c5f96", "#8a5e00"] : ["#141c23", "#76c1f8", "#eab95c"]));
+  const swatch = document.createElement("span");
+  swatch.className = "appearancePaletteSwatch";
+  swatch.setAttribute("aria-hidden", "true");
+  swatch.style.setProperty("--swatch-bg", tuple[0]);
+  swatch.style.setProperty("--swatch-primary", tuple[1]);
+  swatch.style.setProperty("--swatch-trim", tuple[2]);
+  for (const role of ["is-bg", "is-primary", "is-trim"]) {
+    const dot = document.createElement("span");
+    dot.className = "appearanceSwatchDot " + role;
+    swatch.appendChild(dot);
+  }
+  return swatch;
+}
+
+function _getCuratedPaletteChips(slotKey, isLight) {
+  const skins = typeof FACTION_SKINS !== "undefined" ? FACTION_SKINS : [];
+  const indices = slotKey === "primary" ? [1, 2] : [2, 1];
+  const minDist = isLight ? 28 : 42;
+  const seen = new Set();
+  const chips = [];
+  for (const idx of indices) {
+    for (const f of skins) {
+      const tuple = f && f.swatches ? (isLight ? f.swatches.light : f.swatches.dark) : null;
+      if (!tuple || !tuple[idx]) continue;
+      const hex = typeof normalizeHexColor === "function" ? normalizeHexColor(tuple[idx]) : String(tuple[idx]).toLowerCase();
+      if (!hex || seen.has(hex)) continue;
+      const rgb = typeof hexToRgb === "function" ? hexToRgb(hex) : null;
+      if (rgb && chips.some(c => {
+        const o = typeof hexToRgb === "function" ? hexToRgb(c.hex) : null;
+        if (!o) return false;
+        const dist = Math.abs(rgb.r - o.r) + Math.abs(rgb.g - o.g) + Math.abs(rgb.b - o.b);
+        return dist < minDist;
+      })) continue;
+      seen.add(hex);
+      chips.push({ hex, label: f.label });
+      if (chips.length >= 10) return chips;
+    }
+    if (chips.length >= 8) break;
+  }
+  return chips;
+}
+
+function _commitCustomPaletteSlot(slotKey, hex) {
+  if (!app.character || !app.character.session) return;
+  if (typeof setCustomPaletteSlot === "function") {
+    setCustomPaletteSlot(slotKey, hex);
+  } else if (typeof update === "function") {
+    const norm = typeof normalizeHexColor === "function" ? normalizeHexColor(hex) : "";
+    update("Custom palette " + slotKey, session => {
+      const cur = typeof normalizeCustomPalette === "function"
+        ? normalizeCustomPalette(session.customPalette)
+        : { primary: "", trim: "", secondary: "" };
+      cur[slotKey] = norm;
+      session.customPalette = cur;
+    });
+  }
+  renderPreferencesModal();
+}
+
+function _renderCustomPaletteSection(dlg, ctx) {
+  const { hasChar, activeFaction, isLight } = ctx;
+  const slotsWrap = dlg.querySelector("#prefCustomPaletteSlots");
+  const noteEl = dlg.querySelector("#prefCustomPaletteNote");
+  const resetBtn = dlg.querySelector("#prefResetCustomPaletteBtn");
+  if (!slotsWrap) return;
+  const customPalette = hasChar && typeof normalizeCustomPalette === "function"
+    ? normalizeCustomPalette(app.character.session.customPalette)
+    : { primary: "", trim: "", secondary: "" };
+  const anyActive = Boolean(customPalette.primary || customPalette.trim || customPalette.secondary);
+  if (noteEl) {
+    noteEl.textContent = hasChar
+      ? "Optional per-character overrides guarded automatically for WCAG AA readability."
+      : "Open or create a character to customize accent color slots.";
+  }
+  if (resetBtn) {
+    if (hasChar && anyActive) {
+      _enableAppearanceButton(resetBtn);
+    } else {
+      _disableAppearanceButton(resetBtn, hasChar ? "All custom accent slots are using palette defaults" : "Open or create a character to reset custom slots");
+    }
+  }
+  const surfaces = typeof resolvePaletteSurfaceHexes === "function"
+    ? resolvePaletteSurfaceHexes(activeFaction, isLight)
+    : (isLight ? ["#ffffff", "#f5f8fa"] : ["#141c23", "#19232c"]);
+  const baseTuple = typeof getFactionSwatchTuple === "function"
+    ? getFactionSwatchTuple(activeFaction, isLight)
+    : (isLight ? ["#ffffff", "#0c5f96", "#8a5e00"] : ["#141c23", "#76c1f8", "#eab95c"]);
+  const slotDefs = typeof CUSTOM_PALETTE_SLOTS !== "undefined" ? CUSTOM_PALETTE_SLOTS : [
+    { key: "primary", label: "Interactive Accent", summary: "Links, active tabs, focus rings & primary buttons", minRatio: 4.5, ratioLabel: "4.5:1 AA text" },
+    { key: "trim", label: "Trim & Crest", summary: "Header borders, faction watermark & decorative accents", minRatio: 3.0, ratioLabel: "3.0:1 AA UI" },
+    { key: "secondary", label: "Secondary Highlight", summary: "Theme chrome highlights, reticles & secondary accents", minRatio: 3.0, ratioLabel: "3.0:1 AA UI" }
   ];
+
+  slotsWrap.textContent = "";
+  for (const slot of slotDefs) {
+    const rawHex = customPalette[slot.key] || "";
+    const defaultHex = slot.key === "primary" ? baseTuple[1] : baseTuple[2];
+    const guarded = rawHex && typeof enforceWcagContrast === "function"
+      ? enforceWcagContrast(rawHex, surfaces, slot.minRatio)
+      : { hex: rawHex || defaultHex, adjusted: false, ratio: typeof wcagContrastRatio === "function" ? Number(Math.min(...surfaces.map(bg => wcagContrastRatio(defaultHex, bg))).toFixed(2)) : 7.0 };
+
+    const card = document.createElement("div");
+    card.className = "prefCustomSlotCard" + (rawHex ? " is-customized" : "");
+    card.dataset.customSlotCard = slot.key;
+
+    const head = document.createElement("div");
+    head.className = "prefCustomSlotHead";
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "prefCustomSlotTitleWrap";
+    const title = document.createElement("span");
+    title.className = "prefCustomSlotTitle";
+    title.textContent = slot.label;
+    const badge = document.createElement("span");
+    badge.className = "prefCustomContrastBadge" + (rawHex ? " is-active" : "");
+    badge.dataset.customContrastBadge = slot.key;
+    badge.textContent = "AA " + guarded.ratio.toFixed(1) + ":1";
+    titleWrap.append(title, badge);
+    if (rawHex && guarded.adjusted) {
+      const adjBadge = document.createElement("span");
+      adjBadge.className = "prefCustomAdjustedBadge";
+      adjBadge.dataset.customAdjusted = slot.key;
+      adjBadge.textContent = "Auto-adjusted";
+      titleWrap.appendChild(adjBadge);
+    }
+
+    const clearBtn = document.createElement("button");
+    clearBtn.type = "button";
+    clearBtn.className = "prefCustomSlotClearBtn";
+    clearBtn.dataset.customClearSlot = slot.key;
+    clearBtn.textContent = "Clear";
+    if (!hasChar || !rawHex) {
+      _disableAppearanceButton(clearBtn, !hasChar ? "Open or create a character to clear custom colors" : ("Using palette default for " + slot.label));
+    }
+    clearBtn.addEventListener("click", () => _commitCustomPaletteSlot(slot.key, ""));
+    head.append(titleWrap, clearBtn);
+
+    const summary = document.createElement("p");
+    summary.className = "prefCustomSlotSummary muted";
+    summary.textContent = slot.summary + " (" + slot.ratioLabel + ")";
+
+    const chipRow = document.createElement("div");
+    chipRow.className = "prefCustomChipRow";
+    chipRow.setAttribute("role", "group");
+    chipRow.setAttribute("aria-label", slot.label + " Star Wars color chips");
+    const chips = _getCuratedPaletteChips(slot.key, isLight);
+    for (const chip of chips) {
+      const chipBtn = document.createElement("button");
+      chipBtn.type = "button";
+      const isSelected = Boolean(hasChar && rawHex && rawHex === chip.hex);
+      chipBtn.className = "prefCustomChip" + (isSelected ? " is-selected" : "");
+      chipBtn.dataset.customSlot = slot.key;
+      chipBtn.dataset.customHex = chip.hex;
+      chipBtn.setAttribute("aria-pressed", String(isSelected));
+      chipBtn.setAttribute("aria-label", slot.label + ": " + chip.label + " (" + chip.hex.toUpperCase() + ")");
+      chipBtn.style.setProperty("--chip-color", chip.hex);
+      if (!hasChar) {
+        _disableAppearanceButton(chipBtn, "Open or create a character to choose custom colors");
+      }
+      const dot = document.createElement("span");
+      dot.className = "prefCustomChipDot";
+      dot.setAttribute("aria-hidden", "true");
+      chipBtn.appendChild(dot);
+      chipBtn.addEventListener("click", () => _commitCustomPaletteSlot(slot.key, chip.hex));
+      chipRow.appendChild(chipBtn);
+    }
+
+    const pickerRow = document.createElement("div");
+    pickerRow.className = "prefCustomPickerRow";
+    const pickerLabel = document.createElement("label");
+    pickerLabel.className = "prefCustomPickerLabel";
+    const inputId = "prefCustomColor_" + slot.key;
+    pickerLabel.setAttribute("for", inputId);
+    pickerLabel.textContent = "Custom color";
+    const colorInput = document.createElement("input");
+    colorInput.type = "color";
+    colorInput.id = inputId;
+    colorInput.className = "prefCustomColorInput";
+    colorInput.dataset.customColorInput = slot.key;
+    colorInput.value = guarded.hex || defaultHex;
+    colorInput.setAttribute("aria-label", "Pick custom " + slot.label + " color");
+    if (!hasChar) {
+      colorInput.disabled = true;
+      colorInput.setAttribute("title", "Open or create a character to pick a custom color");
+    }
+    colorInput.addEventListener("change", e => {
+      _commitCustomPaletteSlot(slot.key, e.target.value);
+    });
+    const hexReadout = document.createElement("span");
+    hexReadout.className = "prefCustomHexReadout";
+    hexReadout.dataset.customHexReadout = slot.key;
+    hexReadout.textContent = rawHex
+      ? (guarded.adjusted ? (guarded.hex.toUpperCase() + " (from " + rawHex.toUpperCase() + ")") : guarded.hex.toUpperCase())
+      : ("Default (" + defaultHex.toUpperCase() + ")");
+    pickerRow.append(pickerLabel, colorInput, hexReadout);
+
+    card.append(head, summary, chipRow, pickerRow);
+    slotsWrap.appendChild(card);
+  }
+}
+
+function _selectSymbol(symbolId) {
+  if (!app.character || !app.character.session) return;
+  if (typeof setFactionSymbol === "function") {
+    setFactionSymbol(symbolId);
+  } else {
+    const nextSym = typeof normalizeFactionSymbol === "function" ? normalizeFactionSymbol(symbolId) : symbolId;
+    if (nextSym === app.character.session.factionSymbol) return;
+    if (typeof update === "function") {
+      update("Symbol: " + nextSym, session => {
+        session.factionSymbol = nextSym;
+      });
+    } else {
+      app.character.session.factionSymbol = nextSym;
+      if (typeof save === "function") save();
+      if (typeof render === "function") render();
+    }
+  }
+  renderPreferencesModal();
+}
+
+function _renderSymbolLayoutControls(dlg, ctx) {
+  const { hasChar, resolvedSymbol } = ctx;
+  const positions = typeof SW5E_SYMBOL_POSITIONS !== "undefined" ? SW5E_SYMBOL_POSITIONS : [
+    { id: "top-left", label: "Top left" },
+    { id: "top-right", label: "Top right" },
+    { id: "center", label: "Center" },
+    { id: "bottom-left", label: "Bottom left" },
+    { id: "bottom-right", label: "Bottom right" }
+  ];
+  const sizes = typeof SW5E_SYMBOL_SIZES !== "undefined" ? SW5E_SYMBOL_SIZES : [
+    { id: "sm", label: "Small" },
+    { id: "md", label: "Medium" },
+    { id: "lg", label: "Large" },
+    { id: "xl", label: "Extra Large" }
+  ];
+  const activeLayout = hasChar && typeof normalizeFactionSymbolLayout === "function"
+    ? normalizeFactionSymbolLayout(app.character.session.factionSymbolLayout)
+    : { position: "top-right", size: "md" };
+  const hasActiveCrest = Boolean(hasChar && resolvedSymbol && resolvedSymbol.id && resolvedSymbol.url);
+  const disabledReason = !hasChar
+    ? "Open or create a character to adjust crest placement and size"
+    : (!hasActiveCrest ? "Select a crest or faction palette to adjust placement and size" : "");
+
+  const posMeta = positions.find(p => p.id === activeLayout.position) || positions[1];
+  const sizeMeta = sizes.find(s => s.id === activeLayout.size) || sizes[1];
+  const activeLabel = dlg.querySelector("#prefSymbolLayoutActive");
+  if (activeLabel) {
+    activeLabel.textContent = hasActiveCrest
+      ? ((posMeta?.label || activeLayout.position) + " · " + (sizeMeta?.label || activeLayout.size))
+      : (hasChar ? "No active crest" : "Per-character");
+  }
+  const noteEl = dlg.querySelector("#prefSymbolLayoutNote");
+  if (noteEl) {
+    noteEl.hidden = hasActiveCrest;
+    if (!hasActiveCrest) {
+      noteEl.textContent = !hasChar
+        ? "Open or create a character to adjust crest placement and size."
+        : "Select a crest or active faction palette to position and size the watermark.";
+    }
+  }
+
+  const posGroup = dlg.querySelector("#prefSymbolPosGroup");
+  if (posGroup) {
+    posGroup.textContent = "";
+    for (const pos of positions) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const selected = activeLayout.position === pos.id;
+      btn.className = "prefSymbolLayoutBtn" + (selected ? " is-selected" : "");
+      btn.dataset.symbolPos = pos.id;
+      btn.setAttribute("aria-pressed", String(selected));
+      btn.textContent = pos.label;
+      if (!hasActiveCrest) {
+        _disableAppearanceButton(btn, disabledReason);
+      }
+      btn.addEventListener("click", () => {
+        if (!hasActiveCrest || activeLayout.position === pos.id) return;
+        if (typeof setFactionSymbolLayout === "function") {
+          setFactionSymbolLayout({ position: pos.id });
+        }
+        renderPreferencesModal();
+      });
+      posGroup.appendChild(btn);
+    }
+  }
+
+  const sizeGroup = dlg.querySelector("#prefSymbolSizeGroup");
+  if (sizeGroup) {
+    sizeGroup.textContent = "";
+    for (const sz of sizes) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const selected = activeLayout.size === sz.id;
+      btn.className = "prefSymbolLayoutBtn" + (selected ? " is-selected" : "");
+      btn.dataset.symbolSize = sz.id;
+      btn.setAttribute("aria-pressed", String(selected));
+      btn.textContent = sz.label;
+      if (!hasActiveCrest) {
+        _disableAppearanceButton(btn, disabledReason);
+      }
+      btn.addEventListener("click", () => {
+        if (!hasActiveCrest || activeLayout.size === sz.id) return;
+        if (typeof setFactionSymbolLayout === "function") {
+          setFactionSymbolLayout({ size: sz.id });
+        }
+        renderPreferencesModal();
+      });
+      sizeGroup.appendChild(btn);
+    }
+  }
+}
+
+function _renderSymbolPickerSection(dlg, ctx) {
+  const { hasChar, activeFaction, activeSymbol, resolvedSymbol, symbols } = ctx;
+  const activeSymbolLabel = dlg.querySelector("#appearanceSymbolActive");
+  if (activeSymbolLabel) {
+    if (!hasChar) {
+      activeSymbolLabel.textContent = "Per-character";
+    } else if (activeSymbol === "match") {
+      activeSymbolLabel.textContent = "This character · Match palette" + (resolvedSymbol?.url ? (" (" + resolvedSymbol.label + ")") : "");
+    } else if (activeSymbol === "none") {
+      activeSymbolLabel.textContent = "This character · None";
+    } else {
+      activeSymbolLabel.textContent = "This character · " + (resolvedSymbol?.label || activeSymbol);
+    }
+  }
+  const symNote = dlg.querySelector("#appearanceSymbolNote");
+  if (symNote) {
+    symNote.hidden = hasChar;
+    if (!hasChar) symNote.textContent = "Open or create a character to choose a per-character sheet symbol or crest.";
+  }
+
+  // Pinned special modes: Match palette & None
+  const modeGrid = dlg.querySelector("#appearanceSymbolModeGrid");
+  if (modeGrid) {
+    modeGrid.textContent = "";
+    const paletteCrestMeta = hasChar && activeFaction && typeof getFactionSkinById === "function"
+      ? getFactionSkinById(activeFaction)
+      : null;
+    const modeOptions = [
+      {
+        id: "match",
+        label: "Match palette",
+        summary: paletteCrestMeta && paletteCrestMeta.crestUrl
+          ? ("Uses " + paletteCrestMeta.label + " crest automatically")
+          : "Follows the active color palette's crest",
+        iconUrl: paletteCrestMeta && paletteCrestMeta.crestUrl ? paletteCrestMeta.crestUrl : ""
+      },
+      {
+        id: "none",
+        label: "None",
+        summary: "Hide the background crest watermark completely",
+        iconUrl: ""
+      }
+    ];
+    for (const opt of modeOptions) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const selected = hasChar ? (activeSymbol === opt.id) : (opt.id === "match");
+      btn.className = "appearanceOptionBtn appearanceSymbolModeBtn" + (selected ? " is-selected" : "");
+      btn.dataset.appearanceSymbol = opt.id;
+      btn.setAttribute("aria-pressed", String(selected));
+      if (!hasChar) {
+        _disableAppearanceButton(btn, "Open or create a character to set a sheet symbol");
+      }
+      const head = document.createElement("span");
+      head.className = "appearanceSymbolHead";
+      const iconBadge = document.createElement("span");
+      iconBadge.className = "appearanceSymbolBadge" + (opt.iconUrl ? "" : " is-empty");
+      iconBadge.setAttribute("aria-hidden", "true");
+      if (opt.iconUrl && typeof applySvgMaskIcon === "function") {
+        const iconSpan = document.createElement("span");
+        iconSpan.className = "swUiIcon appearanceSymbolIcon";
+        applySvgMaskIcon(iconSpan, "./" + opt.iconUrl);
+        iconBadge.appendChild(iconSpan);
+      } else {
+        iconBadge.textContent = opt.id === "none" ? "∅" : "◎";
+      }
+      const titleSpan = document.createElement("span");
+      titleSpan.className = "appearanceOptionTitle";
+      titleSpan.textContent = opt.label;
+      head.append(iconBadge, titleSpan);
+      const sumSpan = document.createElement("span");
+      sumSpan.className = "appearanceOptionSummary muted";
+      sumSpan.textContent = opt.summary;
+      btn.append(head, sumSpan);
+      btn.addEventListener("click", () => {
+        if (!app.character || !app.character.session) return;
+        if (activeSymbol === opt.id) return;
+        _selectSymbol(opt.id);
+      });
+      modeGrid.appendChild(btn);
+    }
+  }
+
+  // Crest Placement & Size controls (Pass M7u.26c)
+  _renderSymbolLayoutControls(dlg, { hasChar, resolvedSymbol });
+
+  // Category filter pills
+  const catBar = dlg.querySelector("#appearanceSymbolCategoryBar");
+  if (catBar) {
+    catBar.textContent = "";
+    for (const cat of SYMBOL_CATEGORIES) {
+      const cbtn = document.createElement("button");
+      cbtn.type = "button";
+      const active = _activeSymbolCategory === cat.id;
+      cbtn.className = "appearanceSymbolCatBtn" + (active ? " is-active" : "");
+      cbtn.dataset.symbolCategory = cat.id;
+      cbtn.setAttribute("aria-pressed", String(active));
+      cbtn.textContent = cat.label;
+      cbtn.addEventListener("click", () => {
+        if (_activeSymbolCategory === cat.id) return;
+        _activeSymbolCategory = cat.id;
+        renderPreferencesModal();
+      });
+      catBar.appendChild(cbtn);
+    }
+  }
+
+  // Filterable SVG emblem grid (47 bundled faction, bonus crest & class emblems)
+  const symSearch = dlg.querySelector("#appearanceSymbolSearch");
+  const symQuery = String(symSearch?.value || "").trim().toLowerCase();
+  const symGrid = dlg.querySelector("#appearanceSymbolGrid");
+  if (!symGrid) return;
+  symGrid.textContent = "";
+  const emblemList = symbols.filter(s => s.id !== "match" && s.id !== "none");
+  const filteredSymbols = emblemList.filter(s => {
+    if (_activeSymbolCategory !== "all" && s.category !== _activeSymbolCategory) return false;
+    if (!symQuery) return true;
+    const catLabel = (SYMBOL_CATEGORY_LABELS[s.category] || s.category || "").toLowerCase();
+    return s.label.toLowerCase().includes(symQuery) || s.id.toLowerCase().includes(symQuery) || catLabel.includes(symQuery);
+  });
+  if (!filteredSymbols.length) {
+    const emptyMsg = document.createElement("p");
+    emptyMsg.className = "muted appearanceEmpty";
+    emptyMsg.textContent = "No symbols match \"" + (symSearch?.value || "").trim() + "\".";
+    symGrid.appendChild(emptyMsg);
+    return;
+  }
+  for (const sym of filteredSymbols) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    const selected = hasChar && activeSymbol === sym.id;
+    btn.className = "appearanceOptionBtn appearanceSymbolBtn" + (selected ? " is-selected" : "");
+    btn.dataset.appearanceSymbol = sym.id;
+    btn.setAttribute("aria-pressed", String(selected));
+    if (!hasChar) {
+      _disableAppearanceButton(btn, "Open or create a character to set a sheet symbol");
+    }
+    const iconBadge = document.createElement("span");
+    iconBadge.className = "appearanceSymbolBadge";
+    iconBadge.setAttribute("aria-hidden", "true");
+    if (sym.url && typeof applySvgMaskIcon === "function") {
+      const iconSpan = document.createElement("span");
+      iconSpan.className = "swUiIcon appearanceSymbolIcon";
+      applySvgMaskIcon(iconSpan, "./" + sym.url);
+      iconBadge.appendChild(iconSpan);
+    }
+    const meta = document.createElement("span");
+    meta.className = "appearanceSymbolMeta";
+    const titleSpan = document.createElement("span");
+    titleSpan.className = "appearanceOptionTitle";
+    titleSpan.textContent = sym.label;
+    const catSpan = document.createElement("span");
+    catSpan.className = "appearanceSymbolCat muted";
+    catSpan.textContent = SYMBOL_CATEGORY_LABELS[sym.category] || "";
+    meta.append(titleSpan, catSpan);
+    btn.append(iconBadge, meta);
+    btn.addEventListener("click", () => {
+      if (!app.character || !app.character.session) return;
+      if (activeSymbol === sym.id) return;
+      _selectSymbol(sym.id);
+    });
+    symGrid.appendChild(btn);
+  }
+}
+
+function _renderDisplayTab(dlg) {
+  // 1. Hide unavailable conditional actions
+  const hideCond = typeof getHideUnavailableConditionalActions === "function"
+    ? getHideUnavailableConditionalActions()
+    : true;
+  const hideActiveLabel = dlg.querySelector("#prefHideConditionalActionsActive");
+  if (hideActiveLabel) {
+    hideActiveLabel.textContent = hideCond ? "Global · Hidden when unmet" : "Global · Shown disabled";
+  }
+  const hideToggle = dlg.querySelector("#prefHideConditionalActionsToggle");
+  if (hideToggle) {
+    hideToggle.setAttribute("aria-checked", String(hideCond));
+    hideToggle.classList.toggle("is-selected", hideCond);
+  }
+  const hideState = dlg.querySelector("#prefHideConditionalActionsState");
+  if (hideState) {
+    hideState.textContent = hideCond ? "On" : "Off";
+  }
+
+  // 2. Ability display mode (Modifier-first / Score-first)
+  const abMode = typeof getAbilityDisplayMode === "function" ? getAbilityDisplayMode() : "mod-first";
+  const abActiveLabel = dlg.querySelector("#prefAbilityModeActive");
+  if (abActiveLabel) {
+    abActiveLabel.textContent = abMode === "score-first" ? "Global · Score-first" : "Global · Modifier-first";
+  }
+  for (const btn of dlg.querySelectorAll("[data-pref-ability-mode]")) {
+    const selected = btn.dataset.prefAbilityMode === abMode;
+    btn.setAttribute("aria-pressed", String(selected));
+    btn.classList.toggle("is-selected", selected);
+  }
+
+  // 3. Alignment-Reactive Force Point Meter
+  const forceColorOn = typeof getAlignmentForceColor === "function" ? getAlignmentForceColor() : true;
+  const forceColorActiveLabel = dlg.querySelector("#appearanceForceColorActive");
+  if (forceColorActiveLabel) {
+    forceColorActiveLabel.textContent = forceColorOn ? "Global · Alignment-reactive" : "Global · Classic Force Blue";
+  }
+  const forceColorToggle = dlg.querySelector("#appearanceAlignmentForceColorToggle");
+  if (forceColorToggle) {
+    forceColorToggle.setAttribute("aria-checked", String(forceColorOn));
+    forceColorToggle.classList.toggle("is-selected", forceColorOn);
+  }
+  const forceColorState = dlg.querySelector("#appearanceAlignmentForceColorState");
+  if (forceColorState) {
+    forceColorState.textContent = forceColorOn ? "On" : "Off";
+  }
+
+  // 4. Desktop Layout Width (Compact / Standard / Wide / Full)
+  const sheetWidth = typeof getSheetWidth === "function" ? getSheetWidth() : "standard";
+  const preset = typeof getSheetWidthPreset === "function" ? getSheetWidthPreset(sheetWidth) : null;
+  const widthActiveLabel = dlg.querySelector("#prefSheetWidthActive");
+  if (widthActiveLabel) {
+    const lbl = preset ? (preset.label + " (" + preset.maxWidth + ")") : "Standard (1190px)";
+    widthActiveLabel.textContent = "Desktop · " + lbl;
+  }
+  for (const btn of dlg.querySelectorAll("[data-pref-sheet-width]")) {
+    const selected = btn.dataset.prefSheetWidth === sheetWidth;
+    btn.setAttribute("aria-pressed", String(selected));
+    btn.classList.toggle("is-selected", selected);
+  }
+}
+
+function _renderInventoryRulesTab(dlg, hasChar) {
+  const note = dlg.querySelector("#prefInventoryNote");
+  if (note) {
+    note.hidden = hasChar;
+    if (!hasChar) note.textContent = "Open or create a character to adjust per-character inventory and rules settings.";
+  }
+
+  // 1. Encumbrance Mode
+  const encMode = hasChar
+    ? (typeof normalizeEncumbranceMode === "function"
+      ? normalizeEncumbranceMode(app.character.session.encumbranceMode)
+      : (app.character.session.encumbranceMode === "variant" ? "variant" : "standard"))
+    : "standard";
+  const encActiveLabel = dlg.querySelector("#prefEncumbranceActive");
+  if (encActiveLabel) {
+    encActiveLabel.textContent = hasChar
+      ? ("This character · " + (encMode === "variant" ? "Variant" : "Standard"))
+      : "Per-character";
+  }
+  for (const btn of dlg.querySelectorAll("[data-pref-encumbrance]")) {
+    const selected = btn.dataset.prefEncumbrance === encMode;
+    btn.setAttribute("aria-pressed", String(selected));
+    btn.classList.toggle("is-selected", selected);
+    if (!hasChar) {
+      _disableAppearanceButton(btn, "Open or create a character to set encumbrance mode");
+    } else {
+      _enableAppearanceButton(btn);
+    }
+  }
+
+  // 2. Consume gear & ammo automatically
+  const trackEq = hasChar
+    ? (typeof isEquipmentConsumptionTracked === "function"
+      ? isEquipmentConsumptionTracked(app.character.session)
+      : (app.character.session.trackEquipmentConsumption !== false))
+    : true;
+  const trackActiveLabel = dlg.querySelector("#prefConsumeGearActive");
+  if (trackActiveLabel) {
+    trackActiveLabel.textContent = hasChar
+      ? ("This character · " + (trackEq ? "On" : "Off"))
+      : "Per-character";
+  }
+  const trackToggle = dlg.querySelector("#prefConsumeGearToggle");
+  if (trackToggle) {
+    trackToggle.setAttribute("aria-checked", String(trackEq));
+    trackToggle.classList.toggle("is-selected", trackEq);
+    if (!hasChar) {
+      _disableAppearanceButton(trackToggle, "Open or create a character to toggle gear consumption");
+    } else {
+      _enableAppearanceButton(trackToggle);
+    }
+  }
+  const trackState = dlg.querySelector("#prefConsumeGearState");
+  if (trackState) {
+    trackState.textContent = trackEq ? "On" : "Off";
+  }
+}
+
+function renderPreferencesModal() {
+  const dlg = _ensurePreferencesModal();
+  const baseThemesRaw = typeof BASE_THEMES !== "undefined" ? BASE_THEMES : [
+    { id: "starfield", label: "Default", summary: "Deep-space starfield & translucent panels", ready: true },
+    { id: "dark", label: "Dark", summary: "Clean high-contrast dark slate", ready: true },
+    { id: "light", label: "Light", summary: "Clean high-contrast daylight paper", ready: true }
+  ];
+  const baseThemes = [...baseThemesRaw].sort((a, b) => {
+    const ia = BASE_THEME_DISPLAY_ORDER.indexOf(a.id);
+    const ib = BASE_THEME_DISPLAY_ORDER.indexOf(b.id);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
   const factionSkins = typeof FACTION_SKINS !== "undefined" ? FACTION_SKINS : [
     { id: "", label: "None (Default)", summary: "No faction skin overlay", ready: true }
+  ];
+  const symbols = typeof SW5E_FACTION_SYMBOLS !== "undefined" ? SW5E_FACTION_SYMBOLS : [
+    { id: "match", label: "Match palette", category: "special", url: "" },
+    { id: "none", label: "None", category: "special", url: "" }
   ];
   const classPresets = typeof SW5E_CLASS_THEME_PRESETS !== "undefined" ? SW5E_CLASS_THEME_PRESETS : [];
   const headerDecorators = typeof SW5E_HEADER_DECORATORS !== "undefined" ? SW5E_HEADER_DECORATORS : [
@@ -219,19 +1384,49 @@ function renderAppearanceModal() {
   const activeTheme = typeof normalizeBaseTheme === "function"
     ? normalizeBaseTheme(app.theme, Boolean(app.light))
     : (app.light ? "light" : "dark");
+  const isLight = activeTheme === "light";
   const hasChar = Boolean(app.character && app.character.session);
   const activeFaction = hasChar && typeof normalizeFactionSkin === "function"
     ? normalizeFactionSkin(app.character.session.faction)
     : "";
+  const activeSymbol = hasChar && typeof normalizeFactionSymbol === "function"
+    ? normalizeFactionSymbol(app.character.session.factionSymbol)
+    : "match";
+  const resolvedSymbol = hasChar && typeof resolveFactionSymbol === "function"
+    ? resolveFactionSymbol(activeFaction, activeSymbol)
+    : null;
   const activeDecorators = hasChar && typeof normalizeUiDecorators === "function"
     ? normalizeUiDecorators(app.character.session.uiDecorators)
-    : { headerAccent: "none", panelFlair: "none", portraitFrame: "none" };
+    : { headerAccents: [], panelFlairs: [], portraitFrames: [], headerAccent: "none", panelFlair: "none", portraitFrame: "none" };
   const suggestedPreset = hasChar && typeof resolveClassThemePreset === "function"
     ? resolveClassThemePreset(app.character.profile, app.character.session)
     : null;
 
-  // 1. Base Theme
   const activeThemeMeta = baseThemes.find(t => t.id === activeTheme) || baseThemes[0];
+  const activeFactionMeta = factionSkins.find(f => f.id === activeFaction) || factionSkins[0];
+  const headerLabelMap = new Map(headerDecorators.map(d => [d.id, d.label]));
+  const panelLabelMap = new Map(panelDecorators.map(d => [d.id, d.label]));
+  const portraitLabelMap = new Map(portraitDecorators.map(d => [d.id, d.label]));
+  const activeHeaderLabels = activeDecorators.headerAccents.map(id => headerLabelMap.get(id)).filter(Boolean);
+  const activePanelLabels = activeDecorators.panelFlairs.map(id => panelLabelMap.get(id)).filter(Boolean);
+  const activePortraitLabels = activeDecorators.portraitFrames.map(id => portraitLabelMap.get(id)).filter(Boolean);
+  const activeDecoratorLabels = [...activeHeaderLabels, ...activePanelLabels, ...activePortraitLabels];
+
+  // Render Display & Inventory tabs (always live-synced even while another tab is active)
+  _renderDisplayTab(dlg);
+  _renderInventoryRulesTab(dlg, hasChar);
+
+  // Theme tab — 0. Live Preview Strip
+  _renderLiveThemePreview(dlg, {
+    activeThemeMeta,
+    activeFactionMeta,
+    activeSymbol,
+    resolvedSymbol,
+    hasChar,
+    activeDecoratorLabels
+  });
+
+  // Theme tab — 1. Base Theme Cards (Default, Dark, Light, Holopad, Ship HUD)
   const activeThemeLabel = dlg.querySelector("#appearanceBaseThemeActive");
   if (activeThemeLabel) activeThemeLabel.textContent = "Global · " + (activeThemeMeta?.label || activeTheme);
 
@@ -241,16 +1436,23 @@ function renderAppearanceModal() {
     const btn = document.createElement("button");
     btn.type = "button";
     const selected = t.id === activeTheme;
-    btn.className = "appearanceOptionBtn" + (selected ? " is-selected" : "");
+    btn.className = "appearanceOptionBtn appearanceThemeBtn" + (selected ? " is-selected" : "");
     btn.dataset.appearanceTheme = t.id;
     btn.setAttribute("aria-pressed", String(selected));
+    const headRow = document.createElement("span");
+    headRow.className = "appearanceThemeHead";
+    const swatch = document.createElement("span");
+    swatch.className = "appearanceThemeSwatch";
+    swatch.setAttribute("aria-hidden", "true");
+    swatch.dataset.themeSwatch = t.id;
     const titleSpan = document.createElement("span");
     titleSpan.className = "appearanceOptionTitle";
     titleSpan.textContent = t.label;
+    headRow.append(swatch, titleSpan);
     const sumSpan = document.createElement("span");
     sumSpan.className = "appearanceOptionSummary muted";
     sumSpan.textContent = t.summary;
-    btn.append(titleSpan, sumSpan);
+    btn.append(headRow, sumSpan);
     btn.addEventListener("click", () => {
       if (t.id === activeTheme) return;
       if (typeof setBaseTheme === "function") {
@@ -261,22 +1463,167 @@ function renderAppearanceModal() {
         if (typeof save === "function") save();
         if (typeof render === "function") render();
       }
-      renderAppearanceModal();
+      renderPreferencesModal();
     });
     themeGrid.appendChild(btn);
   }
 
-  // 2. Class Theme Presets
+  // Theme tab — 2. Independent Color Palette Picker (color swatches without forced crest coupling)
+  const activeFactionLabel = dlg.querySelector("#appearanceFactionActive");
+  if (activeFactionLabel) {
+    activeFactionLabel.textContent = hasChar
+      ? ("This character · " + (activeFactionMeta?.label || "None"))
+      : "Per-character";
+  }
+  const factionNote = dlg.querySelector("#appearanceFactionNote");
+  if (factionNote) {
+    factionNote.hidden = false;
+    factionNote.textContent = hasChar
+      ? "Colors, borders & trim only — pair freely with any Symbol / Crest."
+      : "Open or create a character to choose a per-character color palette.";
+  }
+
+  const searchInput = dlg.querySelector("#appearanceFactionSearch");
+  const query = String(searchInput?.value || "").trim().toLowerCase();
+  const factionGrid = dlg.querySelector("#appearanceFactionGrid");
+  factionGrid.textContent = "";
+  const filteredFactions = factionSkins.filter(f => {
+    if (!query) return true;
+    return f.label.toLowerCase().includes(query) || f.id.toLowerCase().includes(query) || f.summary.toLowerCase().includes(query);
+  });
+  if (!filteredFactions.length) {
+    const emptyMsg = document.createElement("p");
+    emptyMsg.className = "muted appearanceEmpty";
+    emptyMsg.textContent = "No color palettes match \"" + searchInput.value.trim() + "\".";
+    factionGrid.appendChild(emptyMsg);
+  } else {
+    for (const f of filteredFactions) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const selected = hasChar ? (f.id === activeFaction) : (f.id === "");
+      btn.className = "appearanceOptionBtn appearancePaletteBtn" + (selected ? " is-selected" : "");
+      btn.dataset.appearanceFaction = f.id;
+      btn.setAttribute("aria-pressed", String(selected));
+      if (!hasChar) {
+        _disableAppearanceButton(btn, "Open or create a character to set a color palette");
+      }
+      const headRow = document.createElement("span");
+      headRow.className = "appearancePaletteHead";
+      const swatch = _renderPaletteSwatch(f, isLight);
+      const titleSpan = document.createElement("span");
+      titleSpan.className = "appearanceOptionTitle";
+      titleSpan.textContent = f.label;
+      headRow.append(swatch, titleSpan);
+      const sumSpan = document.createElement("span");
+      sumSpan.className = "appearanceOptionSummary muted";
+      sumSpan.textContent = f.summary;
+      btn.append(headRow, sumSpan);
+      btn.addEventListener("click", () => {
+        if (!app.character || !app.character.session) return;
+        if (f.id === activeFaction) return;
+        if (typeof update === "function") {
+          update("Color palette: " + f.label, session => {
+            session.faction = f.id;
+          });
+        } else {
+          app.character.session.faction = f.id;
+          if (typeof save === "function") save();
+          if (typeof render === "function") render();
+        }
+        renderPreferencesModal();
+      });
+      factionGrid.appendChild(btn);
+    }
+  }
+
+  // Color Palette tab — Custom Accent Slots (WCAG-safe)
+  _renderCustomPaletteSection(dlg, { hasChar, activeFaction, isLight });
+
+  // Theme tab — 3. Independent Symbol / Crest Picker
+  _renderSymbolPickerSection(dlg, {
+    hasChar,
+    activeFaction,
+    activeSymbol,
+    resolvedSymbol,
+    symbols
+  });
+
+  // Decorators tab — 4. Combinable Sheet Decorators & Flair (3 Axes with Pure-CSS Swatches)
+  const decActiveLabel = dlg.querySelector("#appearanceDecoratorActive");
+  if (decActiveLabel) {
+    const hdrSum = activeHeaderLabels.length ? activeHeaderLabels.join(" + ") : "Clean";
+    const pnlSum = activePanelLabels.length ? activePanelLabels.join(" + ") : "Clean";
+    const prtSum = activePortraitLabels.length ? activePortraitLabels.join(" + ") : "Clean";
+    decActiveLabel.textContent = hasChar
+      ? ("This character · " + hdrSum + " / " + pnlSum + " / " + prtSum)
+      : "Per-character";
+  }
+  const resetAllBtn = dlg.querySelector("#appearanceDecoratorResetAllBtn");
+  if (resetAllBtn) {
+    if (hasChar && activeDecoratorLabels.length > 0) {
+      _enableAppearanceButton(resetAllBtn);
+    } else {
+      _disableAppearanceButton(resetAllBtn, hasChar ? "No active decorators to reset" : "Open or create a character to reset decorators");
+    }
+  }
+  const clearStates = [
+    ["#appearanceHeaderDecoratorClearBtn", activeDecorators.headerAccents.length, "No active header decorators to clear"],
+    ["#appearancePanelDecoratorClearBtn", activeDecorators.panelFlairs.length, "No active panel decorators to clear"],
+    ["#appearancePortraitDecoratorClearBtn", activeDecorators.portraitFrames.length, "No active portrait decorators to clear"]
+  ];
+  for (const [sel, count, emptyReason] of clearStates) {
+    const cBtn = dlg.querySelector(sel);
+    if (!cBtn) continue;
+    if (hasChar && count > 0) _enableAppearanceButton(cBtn);
+    else _disableAppearanceButton(cBtn, hasChar ? emptyReason : "Open or create a character to clear decorators");
+  }
+  const decNote = dlg.querySelector("#appearanceDecoratorNote");
+  if (decNote) {
+    decNote.hidden = hasChar;
+    if (!hasChar) decNote.textContent = "Open or create a character to customize sheet decorators and flair.";
+  }
+
+  _renderDecoratorSubGroup(dlg.querySelector("#appearanceHeaderDecoratorGrid"), headerDecorators, {
+    kind: "header",
+    activeIds: activeDecorators.headerAccents,
+    hasChar,
+    dataAttr: "data-appearance-header-decorator",
+    disabledReason: "Open or create a character to set header decorators"
+  });
+
+  _renderDecoratorSubGroup(dlg.querySelector("#appearancePanelDecoratorGrid"), panelDecorators, {
+    kind: "panel",
+    activeIds: activeDecorators.panelFlairs,
+    hasChar,
+    dataAttr: "data-appearance-panel-decorator",
+    disabledReason: "Open or create a character to set panel decorators"
+  });
+
+  _renderDecoratorSubGroup(dlg.querySelector("#appearancePortraitDecoratorGrid"), portraitDecorators, {
+    kind: "portrait",
+    activeIds: activeDecorators.portraitFrames,
+    hasChar,
+    dataAttr: "data-appearance-portrait-decorator",
+    disabledReason: "Open or create a character to set portrait decorators"
+  });
+
+  // Theme tab — 5. Optional 1-Click Class Theme Presets
   const orderedPresets = suggestedPreset
     ? [suggestedPreset, ...classPresets.filter(p => p.id !== suggestedPreset.id)]
     : [...classPresets];
   const matchedPreset = hasChar
-    ? classPresets.find(p =>
-        p.baseTheme === activeTheme &&
-        p.faction === activeFaction &&
-        p.headerAccent === activeDecorators.headerAccent &&
-        (p.panelFlair || "none") === activeDecorators.panelFlair &&
-        p.portraitFrame === activeDecorators.portraitFrame)
+    ? classPresets.find(p => {
+        const pd = typeof normalizeUiDecorators === "function"
+          ? normalizeUiDecorators({ headerAccent: p.headerAccent, panelFlair: p.panelFlair, portraitFrame: p.portraitFrame })
+          : { headerAccents: [], panelFlairs: [], portraitFrames: [] };
+        return (
+          p.baseTheme === activeTheme &&
+          p.faction === activeFaction &&
+          pd.headerAccents.join(" ") === activeDecorators.headerAccents.join(" ") &&
+          pd.panelFlairs.join(" ") === activeDecorators.panelFlairs.join(" ") &&
+          pd.portraitFrames.join(" ") === activeDecorators.portraitFrames.join(" ")
+        );
+      })
     : null;
   const presetActiveLabel = dlg.querySelector("#appearanceClassPresetActive");
   if (presetActiveLabel) {
@@ -326,127 +1673,35 @@ function renderAppearanceModal() {
     btn.append(headRow, sumSpan);
     btn.addEventListener("click", () => {
       if (!app.character || !app.character.session) return;
-      if (applyClassThemePreset(p.id)) renderAppearanceModal();
+      if (applyClassThemePreset(p.id)) renderPreferencesModal();
     });
     presetGrid.appendChild(btn);
   }
-
-  // 3. Sheet Decorators & Flair (3 Orthogonal Axes with Pure-CSS Swatches)
-  const activeHeaderMeta = headerDecorators.find(d => d.id === activeDecorators.headerAccent) || headerDecorators[0];
-  const activePanelMeta = panelDecorators.find(d => d.id === activeDecorators.panelFlair) || panelDecorators[0];
-  const activePortraitMeta = portraitDecorators.find(d => d.id === activeDecorators.portraitFrame) || portraitDecorators[0];
-  const decActiveLabel = dlg.querySelector("#appearanceDecoratorActive");
-  if (decActiveLabel) {
-    decActiveLabel.textContent = hasChar
-      ? ("This character · " + (activeHeaderMeta?.label || "Clean") + " / " + (activePanelMeta?.label || "Clean") + " / " + (activePortraitMeta?.label || "Clean"))
-      : "Per-character";
-  }
-  const decNote = dlg.querySelector("#appearanceDecoratorNote");
-  if (decNote) {
-    decNote.hidden = hasChar;
-    if (!hasChar) decNote.textContent = "Open or create a character to customize sheet decorators and flair.";
-  }
-
-  _renderDecoratorSubGroup(dlg.querySelector("#appearanceHeaderDecoratorGrid"), headerDecorators, {
-    kind: "header",
-    activeId: activeDecorators.headerAccent,
-    hasChar,
-    dataAttr: "data-appearance-header-decorator",
-    disabledReason: "Open or create a character to set header decorators",
-    undoLabel: "Changed header decorator",
-    axisKey: "headerAccent"
-  });
-
-  _renderDecoratorSubGroup(dlg.querySelector("#appearancePanelDecoratorGrid"), panelDecorators, {
-    kind: "panel",
-    activeId: activeDecorators.panelFlair,
-    hasChar,
-    dataAttr: "data-appearance-panel-decorator",
-    disabledReason: "Open or create a character to set panel decorators",
-    undoLabel: "Changed panel decorator",
-    axisKey: "panelFlair"
-  });
-
-  _renderDecoratorSubGroup(dlg.querySelector("#appearancePortraitDecoratorGrid"), portraitDecorators, {
-    kind: "portrait",
-    activeId: activeDecorators.portraitFrame,
-    hasChar,
-    dataAttr: "data-appearance-portrait-decorator",
-    disabledReason: "Open or create a character to set portrait decorators",
-    undoLabel: "Changed portrait decorator",
-    axisKey: "portraitFrame"
-  });
-
-  // 4. Faction Skin
-  const activeFactionMeta = factionSkins.find(f => f.id === activeFaction) || factionSkins[0];
-  const activeFactionLabel = dlg.querySelector("#appearanceFactionActive");
-  if (activeFactionLabel) {
-    activeFactionLabel.textContent = hasChar
-      ? ("This character · " + (activeFactionMeta?.label || "None"))
-      : "Per-character";
-  }
-  const factionNote = dlg.querySelector("#appearanceFactionNote");
-  if (factionNote) {
-    factionNote.hidden = hasChar;
-    if (!hasChar) factionNote.textContent = "Open or create a character to choose a per-character faction skin.";
-  }
-
-  const searchInput = dlg.querySelector("#appearanceFactionSearch");
-  const query = String(searchInput?.value || "").trim().toLowerCase();
-  const factionGrid = dlg.querySelector("#appearanceFactionGrid");
-  factionGrid.textContent = "";
-  const filteredFactions = factionSkins.filter(f => {
-    if (!query) return true;
-    return f.label.toLowerCase().includes(query) || f.id.toLowerCase().includes(query) || f.summary.toLowerCase().includes(query);
-  });
-  if (!filteredFactions.length) {
-    const emptyMsg = document.createElement("p");
-    emptyMsg.className = "muted appearanceEmpty";
-    emptyMsg.textContent = "No faction skins match \"" + searchInput.value.trim() + "\".";
-    factionGrid.appendChild(emptyMsg);
-    return;
-  }
-  for (const f of filteredFactions) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    const selected = hasChar ? (f.id === activeFaction) : (f.id === "");
-    btn.className = "appearanceOptionBtn" + (selected ? " is-selected" : "");
-    btn.dataset.appearanceFaction = f.id;
-    btn.setAttribute("aria-pressed", String(selected));
-    if (!hasChar) {
-      _disableAppearanceButton(btn, "Open or create a character to set a faction skin");
-    }
-    const titleSpan = document.createElement("span");
-    titleSpan.className = "appearanceOptionTitle";
-    titleSpan.textContent = f.label;
-    const sumSpan = document.createElement("span");
-    sumSpan.className = "appearanceOptionSummary muted";
-    sumSpan.textContent = f.summary;
-    btn.append(titleSpan, sumSpan);
-    btn.addEventListener("click", () => {
-      if (!app.character || !app.character.session) return;
-      if (f.id === activeFaction) return;
-      if (typeof update === "function") {
-        update("Changed faction skin", session => {
-          session.faction = f.id;
-        });
-      } else {
-        app.character.session.faction = f.id;
-        if (typeof save === "function") save();
-        if (typeof render === "function") render();
-      }
-      renderAppearanceModal();
-    });
-    factionGrid.appendChild(btn);
-  }
 }
 
-function openAppearanceModal(trigger) {
-  const dlg = _ensureAppearanceModal();
+function renderAppearanceModal() {
+  return renderPreferencesModal();
+}
+
+function openPreferencesModal(trigger, opts = {}) {
+  const dlg = _ensurePreferencesModal();
   if (!dlg.open) dlg._trigger = trigger || document.activeElement || null;
+  setPreferencesPeek(false, { focus: false });
   const searchInput = dlg.querySelector("#appearanceFactionSearch");
   if (searchInput) searchInput.value = "";
-  renderAppearanceModal();
+  const symSearch = dlg.querySelector("#appearanceSymbolSearch");
+  if (symSearch) symSearch.value = "";
+  _activeSymbolCategory = "all";
+  setPreferencesTab(opts?.tab || "themes");
+  renderPreferencesModal();
   if (!dlg.open) dlg.showModal();
-  dlg.querySelector("#appearanceModalTitle")?.focus();
+  const activeTabBtn = dlg.querySelector('#preferencesTablist [role="tab"][aria-selected="true"]');
+  if (activeTabBtn && typeof activeTabBtn.scrollIntoView === "function") {
+    activeTabBtn.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  dlg.querySelector("#preferencesModalTitle")?.focus();
+}
+
+function openAppearanceModal(trigger, opts = {}) {
+  return openPreferencesModal(trigger, { tab: "theme", ...(opts || {}) });
 }

@@ -5,14 +5,11 @@
  *   - Single collector `collectCharacterEffects(profile, session)` across all character sources
  *   - Automatic expansion of `innateActiveEffect` powers without concentration or point cost
  *   - Generic subsystem resolvers consumed by rules.js, conditions.js, casting.js, and skills.js
- *   - Backward-compatible with legacy v37 catalog fields during Chunks 1-10 migration
+ *   - Unified structured effects[] collector across all 22 rule-element kinds
  */
 
 let _inEvaluateMinAbility = false;
 function _resolveScoresForWhen(profile, session, ctx = {}) {
-  const base = profile?.baseScores || profile?.scores || {};
-  const overrides = profile?.scoreOverrides || {};
-  const abilityNames = typeof abilities !== "undefined" ? abilities : ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"];
   if (!ctx?.collectedEffects && !_inEvaluateMinAbility && typeof effectiveScores === "function") {
     _inEvaluateMinAbility = true;
     try {
@@ -21,59 +18,12 @@ function _resolveScoresForWhen(profile, session, ctx = {}) {
       _inEvaluateMinAbility = false;
     }
   }
-  const bonuses = {};
-  const floors = {};
-  const caps = {};
-  const capDeltas = {};
-  for (const e of (ctx?.collectedEffects || [])) {
-    if (!e || !e.type) continue;
-    if (e.type === "abilityBonus" && e.ability && Number.isFinite(Number(e.value))) {
-      bonuses[e.ability] = (bonuses[e.ability] || 0) + Number(e.value);
-    } else if (e.type === "abilityFloor" && e.ability && Number.isFinite(Number(e.floor))) {
-      floors[e.ability] = Math.max(floors[e.ability] || 0, Number(e.floor));
-    } else if (e.type === "abilityCapRaise") {
-      if (Number.isFinite(Number(e.cap))) {
-        if (e.ability === "all") {
-          for (const ab of abilityNames) caps[ab] = Math.max(caps[ab] || 20, Number(e.cap));
-        } else if (e.ability) {
-          caps[e.ability] = Math.max(caps[e.ability] || 20, Number(e.cap));
-        }
-      }
-      if (Number.isFinite(Number(e.capDelta))) {
-        if (e.ability === "all") {
-          for (const ab of abilityNames) capDeltas[ab] = (capDeltas[ab] || 0) + Number(e.capDelta);
-        } else if (e.ability) {
-          capDeltas[e.ability] = (capDeltas[e.ability] || 0) + Number(e.capDelta);
-        }
-      }
-    }
+  if (typeof computeEffectiveScores === "function") {
+    return computeEffectiveScores(profile, session, {
+      collectedEffects: Array.isArray(ctx?.collectedEffects) ? ctx.collectedEffects : []
+    }) || {};
   }
-  for (const ab of Object.keys(capDeltas)) {
-    caps[ab] = (caps[ab] || 20) + capDeltas[ab];
-  }
-  const out = {};
-  for (const ab of abilityNames) {
-    if (overrides[ab] !== null && overrides[ab] !== undefined) {
-      out[ab] = Number(overrides[ab]);
-      continue;
-    }
-    const raw = base[ab];
-    let score = (raw !== null && raw !== undefined && raw !== "" && Number.isFinite(Number(raw))) ? Number(raw) : 10;
-    const cap = caps[ab] || 20;
-    for (const feat of session?.feats || []) {
-      const rule = typeof featRule === "function" ? featRule(feat.name) : null;
-      const hasAbilityBonusEff = Array.isArray(rule?.effects) && rule.effects.some(ef => ef.type === "abilityBonus");
-      if (hasAbilityBonusEff) continue;
-      const chosen = feat.abilityChoice || (rule?.attributes?.length === 1 ? rule.attributes[0] : "");
-      if (chosen === ab && score < cap) score = Math.min(cap, score + 1);
-    }
-    if (bonuses[ab]) score = Math.min(cap, score + bonuses[ab]);
-    if (floors[ab] && score < floors[ab]) score = floors[ab];
-    const manualAdj = (Number(session?.statModifiers?.["ability:" + ab]) || 0) + (Number(session?.abilityAdjustments?.[ab]) || 0);
-    if (manualAdj) score = Math.max(1, Math.min(30, score + manualAdj));
-    out[ab] = score;
-  }
-  return out;
+  return profile?.baseScores || profile?.scores || {};
 }
 
 
@@ -117,9 +67,14 @@ function _hasToolProficiencyForWhen(toolName, profile, session, ctx = {}) {
     if (cEntry.isStarting) {
       const clsTools = Array.isArray(cRec.toolProficiencies) ? cRec.toolProficiencies
         : (Array.isArray(cRec.toolProficienciesList) ? cRec.toolProficienciesList : (cRec.toolProficiencies ? [cRec.toolProficiencies] : []));
-      if (checkList(clsTools)) return true;
-    } else if (checkList(cRec.multiclassProficiencies)) {
-      return true;
+      const concreteClsTools = clsTools.filter(t => typeof isRawProficiencyPlaceholder !== "function" || !isRawProficiencyPlaceholder(t));
+      if (checkList(concreteClsTools)) return true;
+      if (session?.startingClassToolChoice && checkList([session.startingClassToolChoice])) return true;
+    } else {
+      if (checkList(cRec.multiclassProficiencies)) return true;
+      const mcMap = session?.multiclassProficiencyChoices || {};
+      const mcKey = Object.keys(mcMap).find(k => _effNorm(k) === _effNorm(cRec.name));
+      if (mcKey && Array.isArray(mcMap[mcKey]?.tools) && checkList(mcMap[mcKey].tools)) return true;
     }
   }
   // 3. Background choices & fixed tool proficiencies
@@ -331,6 +286,18 @@ function evaluateEffectWhen(when, profile, session, ctx = {}) {
   const choiceList = [];
   if (ctx.choice) choiceList.push(String(ctx.choice));
   if (Array.isArray(ctx.choices)) for (const ch of ctx.choices) if (ch) choiceList.push(String(ch));
+  if (when.activeEffect && Array.isArray(session?.effects) && session.effects.length) {
+    const canonOf = n => (typeof lightsaberFormRule === "function" && lightsaberFormRule(n)?.name) || n;
+    const required = Array.isArray(when.activeEffect) ? when.activeEffect : [when.activeEffect];
+    for (const reqName of required) {
+      const target = normalizeName(canonOf(reqName));
+      const matchedEff = session.effects.find(e =>
+        normalizeName(canonOf(e?.name)) === target &&
+        (!when.activeEffectTarget || (e.targetScope || "self") === when.activeEffectTarget)
+      );
+      if (matchedEff?.choice) choiceList.push(String(matchedEff.choice));
+    }
+  }
   if (when.hasChoice === true && choiceList.length === 0) return false;
   if (when.choice) {
     const want = normalizeName(when.choice);
@@ -358,6 +325,43 @@ function _substituteChoice(val, choiceStr) {
   return val;
 }
 
+const RUNTIME_ACTION_WHEN_KEYS = Object.freeze([
+  "state",
+  "activeEffect",
+  "activeEffectTarget",
+  "notActiveEffect",
+  "notConditions",
+  "noHeavyArmor",
+  "noShield",
+  "noArmor",
+  "noMediumOrHeavyArmor",
+  "noMediumOrHeavyShield",
+  "monkMartialArts"
+]);
+const _RUNTIME_ACTION_WHEN_SET = new Set(RUNTIME_ACTION_WHEN_KEYS);
+let _unavailableActionGrantSink = null;
+let _deferredMinAbilitySink = null;
+
+function _hasRuntimeActionWhenKeys(when) {
+  if (!when || typeof when !== "object") return false;
+  for (const k of RUNTIME_ACTION_WHEN_KEYS) {
+    if (when[k] !== undefined) return true;
+  }
+  return false;
+}
+
+function _stripRuntimeActionWhenKeys(when) {
+  if (!when || typeof when !== "object") return null;
+  const out = {};
+  let hasAny = false;
+  for (const [k, v] of Object.entries(when)) {
+    if (_RUNTIME_ACTION_WHEN_SET.has(k)) continue;
+    out[k] = v;
+    hasAny = true;
+  }
+  return hasAny ? out : null;
+}
+
 function _pushEffects(out, effects, source, profile, session, ctx = {}) {
   if (!Array.isArray(effects) || !effects.length) return;
   const choiceList = [];
@@ -366,7 +370,25 @@ function _pushEffects(out, effects, source, profile, session, ctx = {}) {
   for (const eff of effects) {
     if (!eff || !eff.type) continue;
     const evalCtx = ctx.collectedEffects ? ctx : { ...ctx, collectedEffects: out };
-    if (!evaluateEffectWhen(eff.when, profile, session, evalCtx)) continue;
+    let targetOut = out;
+    let runtimeGateUnmet = false;
+    if (!evaluateEffectWhen(eff.when, profile, session, evalCtx)) {
+      if (_deferredMinAbilitySink && eff.when?.minAbilityScore) {
+        _deferredMinAbilitySink.push({ eff, source, ctx });
+        continue;
+      }
+      if (_unavailableActionGrantSink && eff.type === "actionGrant" && _hasRuntimeActionWhenKeys(eff.when)) {
+        const structuralWhen = _stripRuntimeActionWhenKeys(eff.when);
+        if (evaluateEffectWhen(structuralWhen, profile, session, evalCtx)) {
+          targetOut = _unavailableActionGrantSink;
+          runtimeGateUnmet = true;
+        } else {
+          continue;
+        }
+      } else {
+        continue;
+      }
+    }
     if (eff.when?.choicePrefix && choiceList.length) {
       const pref = String(eff.when.choicePrefix).toLowerCase();
       const matched = choiceList.filter(c => c.toLowerCase().startsWith(pref));
@@ -380,7 +402,7 @@ function _pushEffects(out, effects, source, profile, session, ctx = {}) {
             const isSkill = typeof skills !== "undefined" && Object.keys(skills).some(sk => normalizeName(sk) === chKey);
             resolved.kind = isSkill ? "skill" : (resolved.kind === "skillOrLanguage" ? "language" : "tool");
           }
-          out.push({ ...resolved, source });
+          targetOut.push(runtimeGateUnmet ? { ...resolved, source, _runtimeGateUnmet: true } : { ...resolved, source });
         }
         continue;
       }
@@ -399,7 +421,7 @@ function _pushEffects(out, effects, source, profile, session, ctx = {}) {
         if (resolved.type === "defense" && typeof resolved.damageType === "string") {
           resolved.damageType = resolved.damageType.toLowerCase();
         }
-        out.push({ ...resolved, source });
+        targetOut.push(runtimeGateUnmet ? { ...resolved, source, _runtimeGateUnmet: true } : { ...resolved, source });
       }
       continue;
     }
@@ -412,8 +434,15 @@ function _pushEffects(out, effects, source, profile, session, ctx = {}) {
     if (resolved.type === "combatOptionGrant") {
       if (resolved.fromChoiceCorrespondingMastery) {
         let grantedMastery = "";
-        const gateName = eff.when?.activeEffect ? normalizeName(eff.when.activeEffect) : "";
-        const activeEff = gateName ? (session?.effects || []).find(e => normalizeName(e?.name) === gateName) : null;
+        const gateNames = Array.isArray(eff.when?.activeEffect)
+          ? eff.when.activeEffect.map(normalizeName).filter(Boolean)
+          : (eff.when?.activeEffect ? [normalizeName(eff.when.activeEffect)] : []);
+        const activeEff = gateNames.length
+          ? (session?.effects || []).find(e =>
+              gateNames.includes(normalizeName(e?.name)) &&
+              (!eff.when?.activeEffectTarget || (e.targetScope || "self") === eff.when.activeEffectTarget)
+            )
+          : null;
         if (activeEff?.choice && typeof fightingMasteryRule === "function") {
           const fallbackRule = fightingMasteryRule(activeEff.choice, { allowBare: true });
           if (fallbackRule) grantedMastery = fallbackRule.name;
@@ -422,7 +451,8 @@ function _pushEffects(out, effects, source, profile, session, ctx = {}) {
           const styleRule = fightingStyleRule(ctx.choice, { allowBare: true });
           if (styleRule?.correspondingMastery) grantedMastery = styleRule.correspondingMastery;
         }
-        if (grantedMastery) resolved.option = grantedMastery;
+        if (!grantedMastery) continue;
+        resolved.option = grantedMastery;
       } else if (!resolved.option && ctx.choice) {
         if (resolved.kind === "fightingStyle" && typeof fightingStyleRule === "function") {
           const r = fightingStyleRule(ctx.choice, { allowBare: true });
@@ -436,7 +466,7 @@ function _pushEffects(out, effects, source, profile, session, ctx = {}) {
         }
       }
     }
-    out.push({ ...resolved, source });
+    targetOut.push(runtimeGateUnmet ? { ...resolved, source, _runtimeGateUnmet: true } : { ...resolved, source });
   }
 }
 
@@ -483,6 +513,10 @@ function collectCharacterEffects(profile, session = null) {
 function _collectCharacterEffectsUncached(profile, session = null) {
   const out = [];
   if (!profile) return out;
+  const _prevDeferredMinAbility = _deferredMinAbilitySink;
+  let _deferredMinAbility = [];
+  _deferredMinAbilitySink = _deferredMinAbility;
+  try {
 
   const _flattenChoiceMap = map => {
     const res = [];
@@ -768,6 +802,7 @@ function _collectCharacterEffectsUncached(profile, session = null) {
     const styleMap = new Map((co?.styles || []).map(x => [normalizeName(x.name), x]));
     const masteryMap = new Map((co?.masteries || []).map(x => [normalizeName(x.name), x]));
     const formMap = new Map((co?.forms || []).map(x => [normalizeName(x.name), x]));
+    const tempCombatOptKeys = new Set();
     for (const e of out) {
       if (e?.type !== "combatOptionGrant" || !e.option) continue;
       const optName = String(e.option).trim();
@@ -777,21 +812,36 @@ function _collectCharacterEffectsUncached(profile, session = null) {
         const r = fightingStyleRule(optName, { allowBare: true });
         if (r) {
           const nk = normalizeName(r.name);
-          if (!styleMap.has(nk)) styleMap.set(nk, r);
+          if (!styleMap.has(nk)) {
+            styleMap.set(nk, r);
+            if (e.temporary) tempCombatOptKeys.add("fightingStyle:" + nk);
+          } else if (!e.temporary) {
+            tempCombatOptKeys.delete("fightingStyle:" + nk);
+          }
           if (grantParent && !combatOptParents.has("fightingStyle:" + nk)) combatOptParents.set("fightingStyle:" + nk, grantParent);
         }
       } else if (e.kind === "fightingMastery" && typeof fightingMasteryRule === "function") {
         const r = fightingMasteryRule(optName, { allowBare: true });
         if (r) {
           const nk = normalizeName(r.name);
-          if (!masteryMap.has(nk)) masteryMap.set(nk, r);
+          if (!masteryMap.has(nk)) {
+            masteryMap.set(nk, r);
+            if (e.temporary) tempCombatOptKeys.add("fightingMastery:" + nk);
+          } else if (!e.temporary) {
+            tempCombatOptKeys.delete("fightingMastery:" + nk);
+          }
           if (grantParent && !combatOptParents.has("fightingMastery:" + nk)) combatOptParents.set("fightingMastery:" + nk, grantParent);
         }
       } else if (e.kind === "lightsaberForm" && typeof lightsaberFormRule === "function") {
         const r = lightsaberFormRule(optName, { allowBare: true });
         if (r) {
           const nk = normalizeName(r.name);
-          if (!formMap.has(nk)) formMap.set(nk, r);
+          if (!formMap.has(nk)) {
+            formMap.set(nk, r);
+            if (e.temporary) tempCombatOptKeys.add("lightsaberForm:" + nk);
+          } else if (!e.temporary) {
+            tempCombatOptKeys.delete("lightsaberForm:" + nk);
+          }
           if (grantParent && !combatOptParents.has("lightsaberForm:" + nk)) combatOptParents.set("lightsaberForm:" + nk, grantParent);
         }
       }
@@ -804,8 +854,13 @@ function _collectCharacterEffectsUncached(profile, session = null) {
     ]) {
       for (const item of list) {
         if (item?.effects) {
-          const coParent = combatOptParents.get(kind + ":" + normalizeName(item.name)) || null;
-          _pushEffects(out, item.effects, { kind, name: item.name, detail: kind, ...(coParent ? { parent: coParent } : {}) }, profile, session);
+          const itemKey = kind + ":" + normalizeName(item.name);
+          const coParent = combatOptParents.get(itemKey) || null;
+          const isTempOpt = tempCombatOptKeys.has(itemKey);
+          const effList = isTempOpt
+            ? item.effects.map(ef => (ef?.type === "combatOptionGrant" && !ef.temporary) ? { ...ef, temporary: true } : ef)
+            : item.effects;
+          _pushEffects(out, effList, { kind, name: item.name, detail: kind, ...(coParent ? { parent: coParent } : {}) }, profile, session);
         }
       }
     }
@@ -931,16 +986,22 @@ function _collectCharacterEffectsUncached(profile, session = null) {
     const sb = profile.statblock;
     const sbName = sb.name || profile.name || "Statblock";
     const sbId = sb.id || "";
-    const pushSbEntry = (entry, sectionKey, sectionLabel) => {
+    const pushSbEntry = (entry, sectionKey, sectionLabel, sbPrefix = "", idx = -1) => {
       if (!entry || !Array.isArray(entry.effects) || !entry.effects.length) return;
       const entryName = entry.name || sbName;
+      const sbKey = (sbPrefix && idx >= 0)
+        ? (typeof statblockItemKey === "function"
+          ? statblockItemKey(sbPrefix, entry.name, idx)
+          : `${sbPrefix}:${String(entry.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || idx}:${idx}`)
+        : "";
       const src = {
         kind: "statblock",
         name: entryName,
         detail: `${sectionLabel} (${sbName})`,
         statblockId: sbId,
         statblockName: sbName,
-        section: sectionKey
+        section: sectionKey,
+        ...(sbKey ? { sbKey } : {})
       };
       const normalized = entry.effects.map(ef => {
         if (!ef || typeof ef !== "object") return ef;
@@ -968,12 +1029,12 @@ function _collectCharacterEffectsUncached(profile, session = null) {
         { statblock: sb, section: "statblock" }
       );
     }
-    for (const tr of (sb.traits || [])) pushSbEntry(tr, "trait", "Trait");
-    for (const act of (sb.actions || [])) pushSbEntry(act, "action", "Action");
-    for (const ba of (sb.bonusActions || [])) pushSbEntry(ba, "bonusAction", "Bonus Action");
-    for (const rx of (sb.reactions || [])) pushSbEntry(rx, "reaction", "Reaction");
-    for (const la of (sb.legendary?.actions || [])) pushSbEntry(la, "legendary", "Legendary Action");
-    for (const lr of (sb.lair?.actions || [])) pushSbEntry(lr, "lair", "Lair Action");
+    (sb.traits || []).forEach((tr, idx) => pushSbEntry(tr, "trait", "Trait", "trait", idx));
+    (sb.actions || []).forEach((act, idx) => pushSbEntry(act, "action", "Action", "act", idx));
+    (sb.bonusActions || []).forEach((ba, idx) => pushSbEntry(ba, "bonusAction", "Bonus Action", "bonus", idx));
+    (sb.reactions || []).forEach((rx, idx) => pushSbEntry(rx, "reaction", "Reaction", "react", idx));
+    (sb.legendary?.actions || []).forEach((la, idx) => pushSbEntry(la, "legendary", "Legendary Action", "leg", idx));
+    (sb.lair?.actions || []).forEach((lr, idx) => pushSbEntry(lr, "lair", "Lair Action", "lair", idx));
     for (const comp of (sb.components || [])) {
       if (Array.isArray(comp?.effects) && comp.effects.length) {
         pushSbEntry(comp, "component", "Component");
@@ -983,11 +1044,24 @@ function _collectCharacterEffectsUncached(profile, session = null) {
     }
   }
 
-  // 8. Active Effects (manual/cast ongoing powers)
+  // 8. Active Effects (manual/cast ongoing powers and active-effect-gated maneuvers)
   const expandedPowers = new Set();
+  const ownedManeuverSet = new Set(
+    (Array.isArray(session?.maneuvers) ? session.maneuvers : (profile?.maneuvers || [])).map(n => normalizeName(n))
+  );
   if (Array.isArray(session?.effects) && typeof powerRule === "function") {
     for (const e of session.effects) {
       const p = powerRule(e.name);
+      if (!p && typeof maneuverRule === "function") {
+        const mn = maneuverRule(e.name);
+        if (mn && Array.isArray(mn.effects) && !ownedManeuverSet.has(normalizeName(mn.name))) {
+          const activeOnly = mn.effects.filter(ef => ef && ef.type !== "actionGrant" && ef.when?.activeEffect);
+          if (activeOnly.length) {
+            _pushEffects(out, activeOnly, { kind: "maneuver", name: mn.name, detail: "maneuver" }, profile, session);
+          }
+        }
+        continue;
+      }
       const rawEffs = Array.isArray(p?.activeEffects) ? p.activeEffects : (Array.isArray(p?.effects) ? p.effects : null);
       if (rawEffs) {
         const isStandby = Boolean((e.perTurnCharges || p?.effects?.charges?.perTurn) && e.surgeActive === false);
@@ -1054,7 +1128,29 @@ function _collectCharacterEffectsUncached(profile, session = null) {
     }
   }
 
+  // 11. Re-evaluate any minAbilityScore-gated effects that failed before later abilityFloor/abilityBonus/active-effect sources were collected
+  if (_deferredMinAbility.length) {
+    let pending = _deferredMinAbility;
+    for (let pass = 0; pass < 2 && pending.length; pass++) {
+      const nextPending = [];
+      const beforeLen = out.length;
+      _deferredMinAbilitySink = pass === 0 ? nextPending : null;
+      for (const item of pending) {
+        _pushEffects(out, [item.eff], item.source, profile, session, item.ctx);
+      }
+      if (!nextPending.length) break;
+      const addedAbilityEff = out.slice(beforeLen).some(e =>
+        e && (e.type === "abilityBonus" || e.type === "abilityFloor" || e.type === "abilityCapRaise" || (e.type === "combatTrait" && e.kind === "scholarAbilityOverride"))
+      );
+      if (!addedAbilityEff && !_unavailableActionGrantSink) break;
+      pending = nextPending;
+    }
+  }
+
   return out;
+  } finally {
+    _deferredMinAbilitySink = _prevDeferredMinAbility;
+  }
 }
 
 function resolveInnateActiveEffects(profile, session = null) {
@@ -1140,42 +1236,46 @@ function resolveGrantedPowers(profile, session = null) {
   return { force, tech, all: [...force, ...tech], nonCountingSet, byName };
 }
 
-function resolveAbilityEffects(profile, session = null) {
-  const all = collectCharacterEffects(profile, session);
+function resolveAbilityEffectsFromList(effectsList) {
+  const all = Array.isArray(effectsList) ? effectsList : [];
+  const abilityNames = typeof abilities !== "undefined" ? abilities : ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"];
+  const normFn = typeof normalizeName === "function" ? normalizeName : (s => String(s || "").trim().toLowerCase());
+  const isNum = v => v !== null && v !== undefined && v !== "" && typeof v !== "boolean" && Number.isFinite(Number(v));
   const bonuses = {};
   const floors = {};
   const scoreOverrides = {};
   const caps = {};
   const capDeltas = {};
   let scholarRancorAb = "";
-  const _schOverride = all.find(e => e.type === "combatTrait" && e.kind === "scholarAbilityOverride" && e.ability);
+  const _schOverride = all.find(e => e && e.type === "combatTrait" && e.kind === "scholarAbilityOverride" && e.ability);
   if (_schOverride) {
-    const normAb = normalizeName(_schOverride.ability);
+    const normAb = normFn(_schOverride.ability);
     if (normAb === "wisdom") scholarRancorAb = "Wisdom";
     else if (normAb === "charisma") scholarRancorAb = "Charisma";
   }
-  const mapAb = (e, ab) => (scholarRancorAb && ab === "Intelligence" && e.source?.kind === "class" && normalizeName(e.source?.name) === "scholar")
+  const mapAb = (e, ab) => (scholarRancorAb && ab === "Intelligence" && e.source?.kind === "class" && normFn(e.source?.name) === "scholar")
     ? scholarRancorAb : ab;
   for (const e of all) {
-    if (e.type === "abilityBonus" && e.ability && Number.isFinite(e.value)) {
+    if (!e || !e.type) continue;
+    if (e.type === "abilityBonus" && e.ability && isNum(e.value)) {
       const ab = mapAb(e, e.ability);
-      bonuses[ab] = (bonuses[ab] || 0) + e.value;
-    } else if (e.type === "abilityFloor" && e.ability && Number.isFinite(e.floor)) {
+      bonuses[ab] = (bonuses[ab] || 0) + Number(e.value);
+    } else if (e.type === "abilityFloor" && e.ability && isNum(e.floor)) {
       const ab = mapAb(e, e.ability);
-      floors[ab] = Math.max(floors[ab] || 0, e.floor);
+      floors[ab] = Math.max(floors[ab] || 0, Number(e.floor));
     } else if (e.type === "abilityFloor" && e.ability && e.floor === "$caScore") {
       const ab = mapAb(e, e.ability);
       scoreOverrides[ab] = { target: "$caScore", exact: Boolean(e.exact) };
     } else if (e.type === "abilityCapRaise") {
-      const targets = e.ability === "all" ? abilities : [mapAb(e, e.ability)];
-      if (Number.isFinite(e.cap)) {
+      const targets = e.ability === "all" ? abilityNames : (e.ability ? [mapAb(e, e.ability)] : []);
+      if (isNum(e.cap)) {
         for (const ab of targets) {
-          caps[ab] = Math.max(caps[ab] || 20, e.cap);
+          caps[ab] = Math.max(caps[ab] || 20, Number(e.cap));
         }
       }
-      if (Number.isFinite(e.capDelta)) {
+      if (isNum(e.capDelta)) {
         for (const ab of targets) {
-          capDeltas[ab] = (capDeltas[ab] || 0) + e.capDelta;
+          capDeltas[ab] = (capDeltas[ab] || 0) + Number(e.capDelta);
         }
       }
     }
@@ -1183,7 +1283,11 @@ function resolveAbilityEffects(profile, session = null) {
   for (const ab of Object.keys(capDeltas)) {
     caps[ab] = (caps[ab] || 20) + capDeltas[ab];
   }
-  return { bonuses, floors, scoreOverrides, caps };
+  return { bonuses, floors, scoreOverrides, caps, scholarAbilityOverride: _schOverride ? _schOverride.ability : null };
+}
+
+function resolveAbilityEffects(profile, session = null) {
+  return resolveAbilityEffectsFromList(collectCharacterEffects(profile, session));
 }
 
 function resolveSkillEffects(profile, session, skillName, defaultAbility, conditions = null) {
@@ -1712,6 +1816,489 @@ function resolveResourceEffects(profile, session = null) {
   return { pools, multiclassScales, actionGrants, actionUpgrades, pointPoolMods };
 }
 
+function _formatRuntimeStateRequirement(stateKey) {
+  switch (String(stateKey || "").trim()) {
+    case "raging": return "Requires Rage";
+    case "concentrating": return "Requires Concentration";
+    case "concentratingForce": return "Requires Force Concentration";
+    case "hasTempHp": return "Requires Temp HP";
+    case "substanceHigh": return "Requires Substance High";
+    case "ragingOrSubstanceHigh": return "Requires Rage or Substance High";
+    case "ragingXorSubstanceHigh": return "Requires Rage or Substance High (not both)";
+    case "ragingAndSubstanceHigh": return "Requires Rage and Substance High";
+    default: return stateKey ? ("Requires " + stateKey) : "";
+  }
+}
+
+function evaluateActionGrantRuntimeGate(ag, profile, session = null, ctx = {}) {
+  const reasons = [];
+  const addReason = msg => {
+    const s = String(msg || "").trim();
+    if (s && !reasons.includes(s)) reasons.push(s);
+  };
+  if (!ag || typeof ag !== "object") return { met: true, reasons, reason: "" };
+  const when = ag.when && typeof ag.when === "object" ? ag.when : {};
+
+  const reqStates = [];
+  if (ag.requiresState) reqStates.push(String(ag.requiresState).trim());
+  if (when.state && !reqStates.includes(String(when.state).trim())) reqStates.push(String(when.state).trim());
+  for (const st of reqStates) {
+    if (!st) continue;
+    if (!evaluateEffectWhen({ state: st }, profile, session, ctx)) {
+      addReason(_formatRuntimeStateRequirement(st));
+    }
+  }
+
+  if (when.activeEffect) {
+    const reqList = Array.isArray(when.activeEffect) ? when.activeEffect : [when.activeEffect];
+    for (const reqName of reqList) {
+      if (!reqName) continue;
+      const singleWhen = when.activeEffectTarget
+        ? { activeEffect: reqName, activeEffectTarget: when.activeEffectTarget }
+        : { activeEffect: reqName };
+      if (!evaluateEffectWhen(singleWhen, profile, session, ctx)) {
+        addReason("Requires " + String(reqName));
+      }
+    }
+  }
+
+  if (when.notActiveEffect) {
+    const blockedList = Array.isArray(when.notActiveEffect) ? when.notActiveEffect : [when.notActiveEffect];
+    const activeBlocking = blockedList.filter(name => name && !evaluateEffectWhen({ notActiveEffect: name }, profile, session, ctx));
+    if (activeBlocking.length) {
+      addReason("Unavailable while " + activeBlocking.join(" / ") + " is active");
+    }
+  }
+
+  if (Array.isArray(when.notConditions) && when.notConditions.length) {
+    if (!evaluateEffectWhen({ notConditions: when.notConditions }, profile, session, ctx)) {
+      const blocking = when.notConditions.filter(nc => !evaluateEffectWhen({ notConditions: [nc] }, profile, session, ctx));
+      addReason("Unavailable while " + (blocking.length ? blocking.join(" / ") : when.notConditions.join(" / ")));
+    }
+  }
+
+  if (ag.blockedByHeavyArmor || when.noHeavyArmor === true) {
+    const allowsHeavyRage = ag.toggleMode === "rage" && Boolean(
+      profile && session && typeof resolveDefenseEffects === "function" &&
+      resolveDefenseEffects(profile, session).combatTraits.some(ct => ct.kind === "rageInHeavyArmor")
+    );
+    if (!allowsHeavyRage && !evaluateEffectWhen({ noHeavyArmor: true }, profile, session, ctx)) {
+      addReason("Blocked by heavy armor");
+    }
+  }
+
+  if (ag.blockedByShield || when.noShield === true) {
+    if (!evaluateEffectWhen({ noShield: true }, profile, session, ctx)) {
+      addReason("Blocked by equipped shield");
+    }
+  }
+
+  if (when.noArmor === true && !evaluateEffectWhen({ noArmor: true }, profile, session, ctx)) {
+    addReason("Requires no armor");
+  }
+  if (when.noMediumOrHeavyArmor === true && !evaluateEffectWhen({ noMediumOrHeavyArmor: true }, profile, session, ctx)) {
+    addReason("Requires light or no armor");
+  }
+  if (when.noMediumOrHeavyShield === true && !evaluateEffectWhen({ noMediumOrHeavyShield: true }, profile, session, ctx)) {
+    addReason("Blocked by medium or heavy shield");
+  }
+  if (when.monkMartialArts === true && !evaluateEffectWhen({ monkMartialArts: true }, profile, session, ctx)) {
+    addReason("Requires Martial Arts");
+  }
+
+  return {
+    met: reasons.length === 0,
+    reasons,
+    reason: reasons.join(" · ")
+  };
+}
+
+function _isActionGrantActiveToggle(ag, session) {
+  if (!ag || !session) return false;
+  if (ag.toggleMode === "rage") return Boolean(session.rage);
+  if (ag.toggleEffect && typeof ag.toggleEffect === "object" && ag.toggleEffect.name) {
+    const names = [ag.toggleEffect.name, ...(Array.isArray(ag.toggleEffect.aliases) ? ag.toggleEffect.aliases : [])]
+      .map(n => normalizeName(n))
+      .filter(Boolean);
+    return (session.effects || []).some(e => names.includes(normalizeName(e?.name)));
+  }
+  return false;
+}
+
+function collectUnavailableConditionalActionGrants(profile, session = null) {
+  if (!profile) return [];
+  return _cachedFor("unavailActionGrants", profile, session, () => {
+    const sink = [];
+    const prev = _unavailableActionGrantSink;
+    _unavailableActionGrantSink = sink;
+    try {
+      _collectCharacterEffectsUncached(profile, session);
+    } finally {
+      _unavailableActionGrantSink = prev;
+    }
+    return sink;
+  });
+}
+
+function resolveDisplayActionGrants(profile, session = null, opts = {}) {
+  if (!profile) return [];
+  const hideUnavailable = opts.hideUnavailable !== undefined
+    ? Boolean(opts.hideUnavailable)
+    : (typeof getHideUnavailableConditionalActions === "function" ? getHideUnavailableConditionalActions() : true);
+  const resEff = resolveResourceEffects(profile, session);
+  const activeGrants = resEff.actionGrants || [];
+  const out = [];
+  const seenKeys = new Set();
+  const grantKey = ag => normalizeName(ag?.name || ag?.source?.name || "") + "::" + _normalizeGrantedActionZone(ag?.zone);
+
+  for (const ag of activeGrants) {
+    const gate = evaluateActionGrantRuntimeGate(ag, profile, session);
+    const activeToggle = _isActionGrantActiveToggle(ag, session);
+    if (!gate.met && !activeToggle && hideUnavailable) continue;
+    const key = grantKey(ag);
+    seenKeys.add(key);
+    out.push({
+      ...ag,
+      _runtimeGate: gate,
+      _conditionalUnavailable: Boolean(!gate.met && !activeToggle)
+    });
+  }
+
+  if (!hideUnavailable) {
+    const unavail = collectUnavailableConditionalActionGrants(profile, session);
+    for (const ag of unavail) {
+      const key = grantKey(ag);
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      const gate = evaluateActionGrantRuntimeGate(ag, profile, session);
+      const activeToggle = _isActionGrantActiveToggle(ag, session);
+      out.push({
+        ...ag,
+        _runtimeGate: gate,
+        _conditionalUnavailable: Boolean(!gate.met && !activeToggle)
+      });
+    }
+  }
+
+  return out;
+}
+
+function canonicalActionKey(name) {
+  return normalizeName(String(name || "").replace(/\s*\[[^\]]+\]\s*$/, ""));
+}
+
+function canonicalActionBaseKey(name) {
+  return normalizeName(
+    String(name || "")
+      .replace(/\s*·.*$/g, "")
+      .replace(/\s*\[[^\]]*\]/g, "")
+      .replace(/\s*\([^)]*\)/g, "")
+  );
+}
+
+function _slugActionToken(value) {
+  return normalizeName(value)
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function _normalizeGrantedActionZone(rawZone) {
+  const z = normalizeName(rawZone);
+  if (z === "action") return "action";
+  if (z === "bonus" || z === "bonusaction" || z === "bonus action") return "bonus";
+  if (z === "reaction") return "reaction";
+  return "free";
+}
+
+function _cleanGrantedActionTitle(rawTitle, srcName) {
+  let t = String(rawTitle || srcName || "Action").trim();
+  if (srcName) {
+    const esc = String(srcName).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    t = t.replace(new RegExp("\\s*\\(" + esc + "\\)\\s*$", "i"), "").trim();
+  }
+  return t || srcName || "Action";
+}
+
+function buildGrantedActionId(grant, effectiveZone = "") {
+  const src = grant?.source && typeof grant.source === "object" ? grant.source : {};
+  const srcKind = _slugActionToken(src.kind || "feature") || "feature";
+  const srcToken = _slugActionToken(src.statblockId || src.name || grant?.name || "action") || "action";
+  const nameToken = _slugActionToken(grant?.name || src.name || "action") || "action";
+  const zone = _normalizeGrantedActionZone(effectiveZone || grant?.zone);
+  const resToken = grant?.resourceId ? (":" + _slugActionToken(grant.resourceId)) : "";
+  return `grant:${srcKind}:${srcToken}:${nameToken}:${zone}${resToken}`;
+}
+
+function resolveGrantedActions(profile, session = null, opts = {}) {
+  if (!profile || typeof profile !== "object") return [];
+  const sess = (session && typeof session === "object") ? session : {};
+  const resEff = resolveResourceEffects(profile, sess);
+  const displayGrants = resolveDisplayActionGrants(profile, sess, opts);
+  const allResList = typeof characterResources === "function" ? characterResources(profile, sess) : [];
+  const cond = typeof conditionState === "function" ? conditionState(sess) : { incapacitated: false };
+  const blocked = Boolean(cond?.incapacitated);
+  const canReactNow = typeof canReact === "function" ? canReact(sess) : !blocked;
+  const armor = typeof armorStats === "function" ? armorStats(profile, sess) : { heavy: false, shield: false, shieldAnchored: false };
+  const casting = typeof castingStats === "function"
+    ? castingStats(profile, sess)
+    : { forceTotalRemaining: 0, forceMax: 0, techTotalRemaining: 0, techMax: 0 };
+  const focusPoolRes = allResList.find(r => r && r.id === "focus") || null;
+  const allowsHeavyRage = Boolean(
+    typeof resolveDefenseEffects === "function" &&
+    (resolveDefenseEffects(profile, sess).combatTraits || []).some(ct => ct.kind === "rageInHeavyArmor")
+  );
+  const hasUnanchoredShield = typeof equippedUnanchoredShield === "function"
+    ? equippedUnanchoredShield(sess)
+    : Boolean(armor.shield && !armor.shieldAnchored);
+
+  const wsUpgradeMap = new Map();
+  for (const au of (resEff.actionUpgrades || [])) {
+    if (au.source?.kind === "weaponSupremacy" && au.targetAction && au.newZone) {
+      wsUpgradeMap.set(normalizeName(au.targetAction), au);
+    }
+  }
+
+  const out = [];
+  const seenIds = new Set();
+
+  for (const ag of displayGrants) {
+    if (!ag || typeof ag !== "object") continue;
+    const srcName = ag.source?.name || "";
+    const rawName = ag.name || srcName || "";
+    const canonicalKey = canonicalActionKey(rawName);
+    if (!canonicalKey) continue;
+    const baseKey = canonicalActionBaseKey(rawName);
+    const wsUpgrade = (ag.source?.kind === "weaponFocus" && baseKey) ? (wsUpgradeMap.get(baseKey) || null) : null;
+    const rawZone = wsUpgrade ? wsUpgrade.newZone : (ag.zone || "special");
+    const zone = _normalizeGrantedActionZone(rawZone);
+    const id = buildGrantedActionId(ag, zone);
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+
+    let linkedRes = ag.resourceId ? (allResList.find(r => r && r.id === ag.resourceId) || null) : null;
+    let linkedEff = null;
+    if (!linkedRes && srcName) {
+      linkedEff = (sess.effects || []).find(e => normalizeName(e?.name) === normalizeName(srcName) && Number(e?.chargesMax) > 0) || null;
+      if (linkedEff) {
+        linkedRes = allResList.find(r => r && r.id === "effCharge:" + linkedEff.id) || {
+          id: "effCharge:" + linkedEff.id,
+          value: Number(linkedEff.charges) || 0,
+          max: Number(linkedEff.chargesMax) || 1
+        };
+      }
+    }
+    const secondaryRes = ag.secondaryResourceId ? (allResList.find(r => r && r.id === ag.secondaryResourceId) || null) : null;
+
+    const agCostPool = ag.cost && typeof ag.cost === "object" ? String(ag.cost.pool || "").toLowerCase() : "";
+    const agCostAmt = ag.cost && typeof ag.cost === "object" ? (Number(ag.cost.amount) || 0) : 0;
+    const agCostMaxAmt = ag.cost && typeof ag.cost === "object" ? Math.max(agCostAmt, Number(ag.cost.maxAmount) || agCostAmt) : agCostAmt;
+    const hasPointCost = (agCostPool === "force" || agCostPool === "tech" || agCostPool === "focus") && agCostAmt > 0;
+    const hasVariablePointCost = hasPointCost && agCostMaxAmt > agCostAmt;
+    const pointPoolRem = agCostPool === "force"
+      ? (Number(casting.forceTotalRemaining) || 0)
+      : (agCostPool === "tech"
+        ? (Number(casting.techTotalRemaining) || 0)
+        : (agCostPool === "focus" ? (Number(focusPoolRes?.value) || 0) : 0));
+    const pointPoolMax = agCostPool === "force"
+      ? (Number(casting.forceMax) || 0)
+      : (agCostPool === "tech"
+        ? (Number(casting.techMax) || 0)
+        : (agCostPool === "focus" ? (Number(focusPoolRes?.max) || 0) : 0));
+
+    const canSpend = Boolean(linkedRes && linkedRes.id);
+    const isSpendHitDieClear = ag.effect === "spendHitDieClear";
+    const isSpendHitDie = ag.effect === "spendHitDie";
+    const isApplyTempHP = ag.effect === "applyTempHP";
+    const isRegainForce = ag.effect === "regainForce";
+    const isRollHeal = ag.effect === "rollHeal";
+    const isRollTempExhaust = ag.effect === "rollTempHPAndReduceExhaustion";
+    const isHiddenToggle = ag.effect === "Hidden";
+    const clearConds = Array.isArray(ag.clearConditions) ? ag.clearConditions : [];
+    const isFreeClearConds = ag.effect === "clearConditions" && !canSpend && clearConds.length > 0;
+    const isPickNonProfSave = ag.effect === "pickNonProfSave";
+
+    const cleanTitleBase = _cleanGrantedActionTitle(rawName, srcName);
+    const title = typeof appendReactionKindToTitle === "function"
+      ? appendReactionKindToTitle(cleanTitleBase, ag.reactionKind, false)
+      : cleanTitleBase;
+    const activePickSaveEff = isPickNonProfSave
+      ? ((sess.effects || []).find(e => normalizeName(e?.name) === normalizeName(title)) || null)
+      : null;
+    const isSurgeActive = Boolean(linkedEff?.perTurnCharges && linkedEff.surgeActive);
+
+    const isToggleRage = ag.toggleMode === "rage";
+    const toggleEffNames = ag.toggleEffect?.name
+      ? [ag.toggleEffect.name, ...(ag.toggleEffect.aliases || [])].map(normalizeName)
+      : [];
+    const isToggleEffect = toggleEffNames.length > 0;
+    const toggleActive = _isActionGrantActiveToggle(ag, sess);
+    const isResourceToggle = canSpend && (isToggleRage || isToggleEffect);
+    const isFreeToggle = !canSpend && isToggleEffect;
+
+    const itemBlockReason = (!toggleActive && ag.consumesItem?.name && typeof missingRequiredItemReason === "function")
+      ? missingRequiredItemReason(sess, ag.consumesItem.name, ag.consumesItem.count || 1)
+      : "";
+    const poisonBlockReason = (ag.poisonApply?.mode === "carriedPoison" && typeof missingPoisonItemReason === "function")
+      ? missingPoisonItemReason(sess)
+      : "";
+    const missingItemBlocked = Boolean(itemBlockReason || poisonBlockReason);
+
+    const heavyArmorBlocked = Boolean(ag.blockedByHeavyArmor && armor.heavy && !(isToggleRage && allowsHeavyRage));
+    const shieldBlocked = Boolean(ag.blockedByShield && hasUnanchoredShield);
+    const rechargeMinVal = Number(ag.rechargeMin) || 0;
+    const rechargeSpent = (() => {
+      if (!(rechargeMinVal > 0)) return false;
+      const rMap = sess.statblockState?.rechargeSpent;
+      if (!rMap || typeof rMap !== "object") return false;
+      const sbKey = ag.source?.sbKey || "";
+      if (sbKey && rMap[sbKey]) return true;
+      if (rMap[id] || rMap[rawName] || rMap[canonicalKey]) return true;
+      return false;
+    })();
+    const rechargeBlocked = Boolean(rechargeSpent && !toggleActive);
+    const runtimeGate = ag._runtimeGate || evaluateActionGrantRuntimeGate(ag, profile, sess);
+    const runtimeGateBlocked = Boolean(ag._conditionalUnavailable || (!runtimeGate.met && !toggleActive));
+    const runtimeGateCue = runtimeGateBlocked ? (runtimeGate.reason || "") : "";
+    const zoneBlocked = zone === "reaction" ? !canReactNow : (zone === "free" ? false : blocked);
+    const hasClearableCond = isFreeClearConds
+      ? (sess.effects || []).some(e => clearConds.some(c => normalizeName(c) === normalizeName(e?.name)))
+      : true;
+
+    const isDisabled = (isSpendHitDie || isSpendHitDieClear)
+      ? (zoneBlocked || (sess.hitDice || 0) <= 0)
+      : (isFreeClearConds ? (zoneBlocked || !hasClearableCond)
+      : (isPickNonProfSave ? blocked
+      : (isRollHeal ? (zoneBlocked || rechargeBlocked || (canSpend && linkedRes.value <= 0) || (hasPointCost && pointPoolRem < agCostAmt) || missingItemBlocked)
+      : (isRollTempExhaust ? (zoneBlocked || rechargeBlocked || (canSpend && linkedRes.value <= 0) || missingItemBlocked)
+      : ((isApplyTempHP || isRegainForce) ? (zoneBlocked || rechargeBlocked || (canSpend && linkedRes.value <= 0) || (ag.secondaryResourceId && (!secondaryRes || secondaryRes.value <= 0)) || missingItemBlocked)
+      : (isFreeToggle ? (toggleActive ? false : (zoneBlocked || rechargeBlocked || shieldBlocked || missingItemBlocked || (hasPointCost && pointPoolRem < agCostAmt)))
+      : (isResourceToggle
+        ? (toggleActive ? zoneBlocked : (zoneBlocked || rechargeBlocked || heavyArmorBlocked || shieldBlocked || missingItemBlocked || linkedRes.value <= 0))
+      : (hasPointCost && canSpend && !isResourceToggle ? (zoneBlocked || rechargeBlocked || missingItemBlocked || linkedRes.value < agCostAmt || pointPoolRem < agCostAmt)
+      : (hasPointCost && !canSpend ? (zoneBlocked || rechargeBlocked || missingItemBlocked || pointPoolRem < agCostAmt)
+      : (isHiddenToggle && !canSpend ? (zoneBlocked || rechargeBlocked || missingItemBlocked || runtimeGateBlocked)
+        : (canSpend ? (isSurgeActive ? false : (zoneBlocked || rechargeBlocked || missingItemBlocked || runtimeGateBlocked || linkedRes.value <= 0))
+          : ((zone === "free" ? false : zoneBlocked) || rechargeBlocked || missingItemBlocked || runtimeGateBlocked))))))))))));
+
+    const available = !(isDisabled || runtimeGateBlocked);
+    let disabledReason = "";
+    if (!available) {
+      if (runtimeGateCue) disabledReason = runtimeGateCue;
+      else if (itemBlockReason) disabledReason = itemBlockReason;
+      else if (poisonBlockReason) disabledReason = poisonBlockReason;
+      else if (zoneBlocked) disabledReason = zone === "reaction" ? (blocked ? "Incapacitated" : "Reaction unavailable") : "Incapacitated";
+      else if (rechargeBlocked) disabledReason = `Spent (Recharge ${rechargeMinVal >= 6 ? "6" : (rechargeMinVal + "–6")})`;
+      else if (heavyArmorBlocked) disabledReason = "Blocked by heavy armor";
+      else if (shieldBlocked) disabledReason = "Blocked by equipped shield";
+      else if ((isSpendHitDie || isSpendHitDieClear) && (sess.hitDice || 0) <= 0) disabledReason = "No Hit Dice remaining";
+      else if (isFreeClearConds && !hasClearableCond) disabledReason = "No matching condition active";
+      else if (hasPointCost && pointPoolRem < agCostAmt) {
+        const poolWord = agCostPool === "force" ? "Force" : (agCostPool === "tech" ? "Tech" : "Focus");
+        disabledReason = `Needs ${agCostAmt} ${poolWord} ${agCostAmt === 1 ? "point" : "points"} (${pointPoolRem} left)`;
+      } else if (canSpend && linkedRes.value < (hasPointCost && !isResourceToggle ? agCostAmt : 1)) {
+        disabledReason = "No uses remaining";
+      } else if (ag.secondaryResourceId && (!secondaryRes || secondaryRes.value <= 0)) {
+        disabledReason = "No secondary uses remaining";
+      } else {
+        disabledReason = "Unavailable";
+      }
+    }
+
+    let remaining = null;
+    let max = null;
+    let spent = 0;
+    if (canSpend) {
+      remaining = Math.max(0, Number(linkedRes.value) || 0);
+      max = Math.max(0, Number(linkedRes.max) || 0);
+      spent = Math.max(0, max - remaining);
+    } else if (hasPointCost) {
+      remaining = Math.max(0, Number(pointPoolRem) || 0);
+      max = Math.max(0, Number(pointPoolMax) || 0);
+      spent = Math.max(0, max - remaining);
+    } else if (isSpendHitDie || isSpendHitDieClear) {
+      remaining = Math.max(0, Number(sess.hitDice) || 0);
+      max = Math.max(0, Number(profile.level) || 0);
+      spent = Math.max(0, max - remaining);
+    } else if (rechargeMinVal > 0) {
+      max = 1;
+      remaining = rechargeSpent ? 0 : 1;
+      spent = rechargeSpent ? 1 : 0;
+    }
+
+    const active = Boolean(
+      toggleActive ||
+      isSurgeActive ||
+      activePickSaveEff ||
+      (isHiddenToggle && !canSpend && (sess.effects || []).some(e => normalizeName(e?.name) === "hidden"))
+    );
+
+    const cost = {
+      pool: hasPointCost ? agCostPool : (canSpend ? linkedRes.id : ((isSpendHitDie || isSpendHitDieClear) ? "hitDice" : null)),
+      pointPool: hasPointCost ? agCostPool : null,
+      amount: hasPointCost ? agCostAmt : (canSpend ? 1 : ((isSpendHitDie || isSpendHitDieClear) ? 1 : 0)),
+      maxAmount: hasPointCost ? agCostMaxAmt : (canSpend ? 1 : ((isSpendHitDie || isSpendHitDieClear) ? 1 : 0)),
+      variable: hasVariablePointCost,
+      dicePerPoint: ag.cost?.dicePerPoint || null,
+      resourceId: linkedRes?.id || ag.resourceId || null,
+      secondaryResourceId: ag.secondaryResourceId || null,
+      cadence: ag.cadence || null,
+      recharge: linkedRes?.resetOn || linkedRes?.recharge || (ag.rechargeMin ? ("recharge:" + ag.rechargeMin) : null),
+      rechargeMin: Number(ag.rechargeMin) || 0,
+      charges: linkedRes ? {
+        id: linkedRes.id,
+        remaining: Math.max(0, Number(linkedRes.value) || 0),
+        max: Math.max(0, Number(linkedRes.max) || 0),
+        spent: Math.max(0, (Number(linkedRes.max) || 0) - (Number(linkedRes.value) || 0)),
+        perTurn: Boolean(linkedEff?.perTurnCharges)
+      } : null,
+      consumesItem: ag.consumesItem?.name
+        ? { name: ag.consumesItem.name, count: Math.max(1, Number(ag.consumesItem.count) || 1) }
+        : null
+    };
+
+    out.push({
+      id,
+      canonicalKey,
+      baseKey,
+      sourceKey: normalizeName(srcName),
+      name: rawName,
+      title,
+      zone,
+      rawZone,
+      source: ag.source ? { ...ag.source } : { kind: "feature", name: rawName, detail: "" },
+      summary: String(ag.summary || ""),
+      cost,
+      available,
+      disabledReason,
+      remaining,
+      max,
+      spent,
+      active,
+      conditionalUnavailable: runtimeGateBlocked,
+      requirementCue: runtimeGateCue,
+      itemBlockReason,
+      poisonBlockReason,
+      zoneBlocked,
+      heavyArmorBlocked,
+      shieldBlocked,
+      reactionKind: ag.reactionKind || (zone === "reaction" ? "standard" : ""),
+      durationSpec: ag.durationSpec || null,
+      turnTriggers: Array.isArray(ag.turnTriggers) ? ag.turnTriggers : [],
+      targetScope: ag.targetScope || null,
+      auraRadius: ag.auraRadius || null,
+      upgradedBy: wsUpgrade,
+      linkedRes,
+      linkedEff,
+      secondaryRes,
+      pointPoolRem,
+      runtimeGate,
+      grant: ag
+    });
+  }
+
+  return out;
+}
+
 // ============================================================================
 // Step 0B Full Resolver Coverage & Surface / Primitive Registry
 // ============================================================================
@@ -2109,16 +2696,6 @@ function resolveBroadSaveModifiers(profile, session = null) {
       });
     }
   }
-  if ((session?.effects || []).some(e => normalizeName(e.name) === "daring escape")) {
-    _pushMergedSituational(out, {
-      id: "save:" + out.length,
-      label: "Adv vs grapple/restrain/slow",
-      tone: "adv",
-      appliesTo: "All saving throws",
-      detail: "Advantage on saving throws to break grapple, restrain, or slow.",
-      sources: [{ name: "Daring Escape", kind: "maneuver" }]
-    });
-  }
   return out.map(({ _key, ...rest }) => rest);
 }
 
@@ -2223,16 +2800,6 @@ function resolveBroadSkillModifiers(profile, session = null) {
       appliesTo: "All hearing-based checks",
       detail: "Checks requiring hearing automatically fail.",
       sources: [{ name: "Deafened", kind: "condition" }]
-    });
-  }
-  if ((session?.effects || []).some(e => normalizeName(e.name) === "daring escape")) {
-    _pushMergedSituational(out, {
-      id: "skill:" + out.length,
-      label: "Adv vs grapple/restrain/slow",
-      tone: "adv",
-      appliesTo: "All skill checks",
-      detail: "Advantage on checks to break grapple, restrain, or slow.",
-      sources: [{ name: "Daring Escape", kind: "maneuver" }]
     });
   }
   return out.map(({ _key, ...rest }) => rest);
@@ -2414,7 +2981,12 @@ function resolveCombatEffects(profile, session = null) {
           if (Number.isFinite(modItem.attackBonus)) modItem.attackBonus = stepVal;
           if (Number.isFinite(modItem.damageBonus)) modItem.damageBonus = stepVal;
           if (Number.isFinite(e.upcastExtraDiceSize) && e.upcastExtraDiceSize > 0 && typeof modItem.extraDice === "string") {
-            modItem.extraDice = modItem.extraDice.replace(/^\d+d\d+/, stepVal + "d" + e.upcastExtraDiceSize);
+            const parsedExtra = parseDiceFormula(modItem.extraDice, { allowSuffix: true });
+            modItem.extraDice = formatDiceFormula({
+              ...parsedExtra,
+              count: stepVal,
+              die: e.upcastExtraDiceSize
+            });
           }
         }
       }

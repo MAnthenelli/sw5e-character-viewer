@@ -9,19 +9,25 @@
   "background_color": "#111619",
   "icons": [
     {
-      "src": "./icons/sw5e-d20-192.png",
+      "src": "./icons/sw5e-logo-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/sw5e-logo-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./icons/sw5e-d20-512.png",
+      "src": "./icons/sw5e-logo-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./icons/sw5e-d20-512-maskable.png",
+      "src": "./icons/sw5e-logo-512-maskable.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

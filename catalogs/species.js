@@ -203,7 +203,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "advozse_vigilant",
-        "name": "Vigilant (Initiative Advantage)",
+        "name": "Vigilant",
         "max": 1,
         "recharge": "short"
       }
@@ -389,7 +389,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "aleena_bite",
-        "name": "Bite (Temporary HP)",
+        "name": "Bite",
         "max": 1,
         "recharge": "short"
       },
@@ -433,7 +433,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "aleena_racers_reflexes",
-        "name": "Racer's Reflexes (+1d4 Dexterity)",
+        "name": "Racer's Reflexes",
         "max": 1,
         "die": "d4",
         "recharge": "short"
@@ -1226,7 +1226,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "arkanian_brilliance",
-        "name": "Arkanian Brilliance (+1d4 Intelligence)",
+        "name": "Arkanian Brilliance",
         "max": 1,
         "die": "d4",
         "recharge": "short"
@@ -1355,7 +1355,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "balosar_snap_senses",
-        "name": "Snap Senses (Initiative Advantage / Ignore Surprise)",
+        "name": "Snap Senses",
         "max": 1,
         "recharge": "short"
       },
@@ -2152,7 +2152,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "cathar_leonine_agility",
-        "name": "Leonine Agility (2× Speed)",
+        "name": "Leonine Agility",
         "max": 1,
         "recharge": "zeroMove",
         "rechargeNote": "Recharges when you move 0 feet on one of your turns"
@@ -2259,7 +2259,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "cerean_second_heart",
-        "name": "Second Heart (Drop to 1 HP)",
+        "name": "Second Heart",
         "max": 1,
         "recharge": "long"
       },
@@ -2367,7 +2367,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "chadrafan_second_heart",
-        "name": "Second Heart (Drop to 1 HP)",
+        "name": "Second Heart",
         "max": 1,
         "recharge": "long"
       },
@@ -2671,7 +2671,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "chironian_charge",
-        "name": "Powerful Charge (Trip)",
+        "name": "Powerful Charge",
         "max": 1,
         "recharge": "short"
       }
@@ -3082,7 +3082,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "colicoid_cannibalize",
-        "name": "Cannibalize (Temporary HP)",
+        "name": "Cannibalize",
         "max": 1,
         "recharge": "short"
       },
@@ -3219,7 +3219,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "culisetto_cannibalize",
-        "name": "Cannibalize (Temporary HP)",
+        "name": "Cannibalize",
         "max": 1,
         "recharge": "short"
       },
@@ -3251,7 +3251,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "culisetto_leap",
-        "name": "Powerful Leap (Trip)",
+        "name": "Powerful Leap",
         "max": 1,
         "recharge": "short"
       },
@@ -3747,7 +3747,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "diathim_hypnosis_floor",
-        "name": "Enthralling Hypnosis (Min 10 Charisma)",
+        "name": "Enthralling Hypnosis",
         "max": 1,
         "recharge": "short"
       },
@@ -5039,7 +5039,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "dug_fury",
-        "name": "Fury of the Small (+level damage)",
+        "name": "Fury of the Small",
         "max": 1,
         "recharge": "short"
       },
@@ -5631,7 +5631,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "falleen_pheromones",
-        "name": "Enthralling Pheromones (Min 10 Charisma)",
+        "name": "Enthralling Pheromones",
         "max": 1,
         "recharge": "short"
       },
@@ -5846,7 +5846,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "fleshraider_cannibalize",
-        "name": "Cannibalize (Temporary HP)",
+        "name": "Cannibalize",
         "max": 1,
         "recharge": "short"
       },
@@ -6805,7 +6805,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "halfhuman_defiant",
-        "name": "Defiant (+1d4 to Roll)",
+        "name": "Defiant",
         "max": 1,
         "die": "d4",
         "recharge": "short"
@@ -7034,7 +7034,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "harch_bite",
-        "name": "Bite (Poison)",
+        "name": "Bite",
         "max": 1,
         "recharge": "short"
       },
@@ -7253,7 +7253,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "hodin_second_heart",
-        "name": "Second Heart (Drop to 1 HP)",
+        "name": "Second Heart",
         "max": 1,
         "recharge": "long"
       },
@@ -7433,7 +7433,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "human_defiant",
-        "name": "Defiant (+1d4 to Roll)",
+        "name": "Defiant",
         "max": 1,
         "die": "d4",
         "recharge": "short"
@@ -8303,7 +8303,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "kalleran_snap_senses",
-        "name": "Snap Senses (Initiative Advantage / Ignore Surprise)",
+        "name": "Snap Senses",
         "max": 1,
         "recharge": "short"
       },
@@ -8491,7 +8491,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "karkarodon_bite",
-        "name": "Bite (Temporary HP)",
+        "name": "Bite",
         "max": 1,
         "recharge": "short"
       },
@@ -9093,7 +9093,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "kushiban_agility",
-        "name": "Nimble Agility (2× Speed)",
+        "name": "Nimble Agility",
         "max": 1,
         "recharge": "zeroMove",
         "rechargeNote": "Recharges when you move 0 feet on one of your turns"
@@ -9525,7 +9525,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "lurmen_rolling",
-        "name": "Rolling Agility (2× Speed)",
+        "name": "Rolling Agility",
         "max": 1,
         "recharge": "zeroMove"
       },
@@ -10190,7 +10190,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "muun_three_hearts",
-        "name": "Three Hearts (Drop to 1 HP)",
+        "name": "Three Hearts",
         "max": 1,
         "recharge": "long"
       },
@@ -10575,7 +10575,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "noghri_leap",
-        "name": "Powerful Leap (Trip)",
+        "name": "Powerful Leap",
         "max": 1,
         "recharge": "short"
       },
@@ -10693,7 +10693,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "nothoiin_reflexes",
-        "name": "Heightened Reflexes (+1d4 Dexterity)",
+        "name": "Heightened Reflexes",
         "max": 1,
         "die": "d4",
         "recharge": "short"
@@ -11277,7 +11277,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "pauan_vigilant",
-        "name": "Vigilant (Initiative Advantage)",
+        "name": "Vigilant",
         "max": 1,
         "recharge": "short"
       },
@@ -11581,7 +11581,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "quermian_two_brains",
-        "name": "Two Brains (Wisdom Save Advantage)",
+        "name": "Two Brains",
         "max": 1,
         "recharge": "short"
       },
@@ -11700,7 +11700,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "rakata_cannibalize",
-        "name": "Cannibalize (Temporary HP)",
+        "name": "Cannibalize",
         "max": 1,
         "recharge": "short"
       },
@@ -12176,7 +12176,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "selkath_venom",
-        "name": "Claws (Poison)",
+        "name": "Claws",
         "max": 1,
         "recharge": "short"
       },
@@ -12323,7 +12323,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "selonian_agility",
-        "name": "Nimble Agility (2× Speed)",
+        "name": "Nimble Agility",
         "max": 1,
         "recharge": "zeroMove",
         "rechargeNote": "Recharges when you move 0 feet on one of your turns"
@@ -13150,7 +13150,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "taung_relentless",
-        "name": "Relentless Endurance (Drop to 1 HP)",
+        "name": "Relentless Endurance",
         "max": 1,
         "recharge": "long"
       },
@@ -13494,7 +13494,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "tissshar_bite",
-        "name": "Bite (Temporary HP)",
+        "name": "Bite",
         "max": 1,
         "recharge": "short"
       }
@@ -13983,7 +13983,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "trandoshan_saving_face",
-        "name": "Saving Face (+1/ally, max +5)",
+        "name": "Saving Face",
         "max": 1,
         "recharge": "short"
       }
@@ -15255,7 +15255,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "xexto_racers_reflexes",
-        "name": "Racer's Reflexes (+1d4 Dexterity)",
+        "name": "Racer's Reflexes",
         "max": 1,
         "die": "d4",
         "recharge": "short"
@@ -15275,7 +15275,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "xexto_split_mind",
-        "name": "Split Mind (Wisdom Save Advantage)",
+        "name": "Split Mind",
         "max": 1,
         "recharge": "short"
       },
@@ -15462,7 +15462,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "zabrak_second_heart",
-        "name": "Second Heart (Drop to 1 HP)",
+        "name": "Second Heart",
         "max": 1,
         "recharge": "long"
       },
@@ -15579,7 +15579,7 @@ const SW5E_SPECIES = [
       {
         "type": "resourcePool",
         "id": "zeltron_pheromones",
-        "name": "Enthralling Pheromones (Min 10 Charisma)",
+        "name": "Enthralling Pheromones",
         "max": 1,
         "recharge": "short"
       },

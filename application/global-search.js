@@ -1412,6 +1412,8 @@ function openSourcebookSection(entry, opts = {}) {
   const useStructured = Boolean(entry.audited && Array.isArray(entry.blocks) && entry.blocks.length);
   showInfo(entry.title, facts, useStructured ? "" : (entry.text || ""), {
     push: Boolean(opts?.push),
+    returnTo: opts?.returnTo || null,
+    trigger: opts?.trigger || null,
     navKey: "sourcebook:" + entry.id,
     readOnly: true,
     afterRender: body => {
@@ -1511,7 +1513,25 @@ function _renderGlobalSearchCategoryChips() {
   const row = getElementById("globalSearchCategoryRow");
   if (!row) return;
   const isBooks = _gsState.mode === "sourcebooks";
+  const modeKey = isBooks ? "sourcebooks" : "rules";
+  const activeId = isBooks ? _gsState.bookCategory : _gsState.category;
+
+  // In-place sync when already rendered for the active mode: preserves keyboard focus and avoids DOM thrashing.
+  if (row.dataset.renderedMode === modeKey) {
+    const existing = row.querySelectorAll("button[data-gs-category]");
+    if (existing.length > 0) {
+      for (const btn of existing) {
+        btn.setAttribute("aria-pressed", String(btn.dataset.gsCategory === activeId));
+      }
+      return;
+    }
+  }
+
+  const hadFocusInRow = Boolean(document.activeElement && row.contains(document.activeElement));
+  const focusedCat = hadFocusInRow ? document.activeElement?.dataset?.gsCategory : null;
+
   row.replaceChildren();
+  row.dataset.renderedMode = modeKey;
   const lbl = appendText(row, "span", "Category:");
   lbl.className = "muted globalSearchFieldLabel";
 
@@ -1533,7 +1553,7 @@ function _renderGlobalSearchCategoryChips() {
       )
     : GLOBAL_SEARCH_RULE_CATEGORIES;
 
-  const activeId = isBooks ? _gsState.bookCategory : _gsState.category;
+  let refocusBtn = null;
   for (const item of items) {
     const btn = appendText(row, "button", item.label);
     btn.type = "button";
@@ -1548,7 +1568,11 @@ function _renderGlobalSearchCategoryChips() {
       _renderGlobalSearchCategoryChips();
       _renderGlobalSearchResults();
     });
+    if (hadFocusInRow && focusedCat !== null && item.id === focusedCat) refocusBtn = btn;
     row.append(btn);
+  }
+  if (refocusBtn && typeof refocusBtn.focus === "function") {
+    refocusBtn.focus({ preventScroll: true });
   }
 }
 
@@ -1941,8 +1965,13 @@ function _ensureGlobalSearchModal() {
     }
     const trig = _gsTrigger;
     _gsTrigger = null;
-    if (trig && trig.isConnected && typeof trig.focus === "function") {
+    const fallback = getElementById("openGlobalSearchBtn");
+    if (typeof restoreDialogFocus === "function") {
+      restoreDialogFocus(trig, fallback);
+    } else if (trig && trig !== document.body && trig !== document.documentElement && trig.isConnected && typeof trig.focus === "function") {
       trig.focus({ preventScroll: true });
+    } else if (fallback && fallback.isConnected && typeof fallback.focus === "function") {
+      fallback.focus({ preventScroll: true });
     }
   });
 
@@ -1971,15 +2000,29 @@ function _syncGlobalSearchActiveRow() {
 
 function _openGlobalSearchEntry(entry) {
   if (!entry) return;
-  const savedTrigger = _gsTrigger;
+  const rawTrigger = _gsTrigger;
+  const savedTrigger = (rawTrigger && rawTrigger !== document.body && rawTrigger !== document.documentElement && rawTrigger.isConnected)
+    ? rawTrigger
+    : getElementById("openGlobalSearchBtn");
+  const savedPage = _gsState.page;
+  const savedActiveIndex = _gsState.activeIndex;
+  const returnTo = {
+    label: "Search",
+    originDialogId: "globalSearchModal",
+    reopen: () => {
+      _gsState.page = savedPage;
+      _gsState.activeIndex = savedActiveIndex;
+      openGlobalSearchModal(savedTrigger, { preserveState: true });
+    }
+  };
   _gsSkipFocusRestore = true;
   if (_gsDialog && _gsDialog.open) _gsDialog.close();
   if (entry.isSourcebook) {
-    openSourcebookSection(entry, { push: false });
+    openSourcebookSection(entry, { push: false, returnTo });
   } else if (typeof openRuleElement === "function") {
     const profile = typeof app !== "undefined" ? app?.character?.profile : null;
     const session = typeof app !== "undefined" ? app?.character?.session : null;
-    openRuleElement(entry.resolveSource, { push: false, profile, session });
+    openRuleElement(entry.resolveSource, { push: false, profile, session, returnTo });
   }
   const infoDialog = getElementById("infoModal");
   if (infoDialog && savedTrigger && savedTrigger.isConnected) {
@@ -2085,7 +2128,10 @@ function _renderSourcebookSearchResults(list, status, pages, prevBtn, nextBtn) {
       _gsState.activeIndex = idx;
       _syncGlobalSearchActiveRow();
     });
-    btn.addEventListener("click", () => _openGlobalSearchEntry(entry));
+    btn.addEventListener("click", () => {
+      _gsState.activeIndex = idx;
+      _openGlobalSearchEntry(entry);
+    });
     list.append(btn);
   });
 
@@ -2202,7 +2248,10 @@ function _renderGlobalSearchResults() {
       _gsState.activeIndex = idx;
       _syncGlobalSearchActiveRow();
     });
-    btn.addEventListener("click", () => _openGlobalSearchEntry(entry));
+    btn.addEventListener("click", () => {
+      _gsState.activeIndex = idx;
+      _openGlobalSearchEntry(entry);
+    });
     list.append(btn);
   });
 
@@ -2216,7 +2265,7 @@ function _renderGlobalSearchResults() {
   _syncGlobalSearchActiveRow();
 }
 
-function openGlobalSearchModal(trigger = null) {
+function openGlobalSearchModal(trigger = null, opts = {}) {
   const dialog = _ensureGlobalSearchModal();
   if (!dialog) return;
   if (typeof closeMathPopover === "function" && typeof activeMathPopover !== "undefined" && activeMathPopover) {
@@ -2225,13 +2274,23 @@ function openGlobalSearchModal(trigger = null) {
   if (!dialog.open) {
     _gsTrigger = trigger || document.activeElement || null;
   }
-  _gsState.page = 0;
-  _gsState.activeIndex = 0;
+  const preserve = Boolean(opts?.preserveState);
+  if (!preserve) {
+    _gsState.page = 0;
+    _gsState.activeIndex = 0;
+  }
   _renderGlobalSearchResults();
   if (!dialog.open) dialog.showModal();
   const input = getElementById("globalSearchInput");
   if (input) {
     input.focus({ preventScroll: true });
-    input.select();
+    if (preserve) {
+      const len = input.value.length;
+      if (typeof input.setSelectionRange === "function") {
+        try { input.setSelectionRange(len, len); } catch {}
+      }
+    } else {
+      input.select();
+    }
   }
 }

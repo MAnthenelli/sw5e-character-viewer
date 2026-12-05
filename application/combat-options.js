@@ -60,6 +60,7 @@ const combatOptionDefs = [
 
 const optionLibraryPageSize = 20;
 let activeOptionDef = null;
+let _optionLibraryTrigger = null;
 let optionLibraryPage = 0;
 
 function conditionalOptionVisibility(profile, session) {
@@ -172,7 +173,40 @@ function formatTimingLabel(timing) {
   return h ? h.charAt(0).toUpperCase() + h.slice(1) : "";
 }
 
-function showCombatOptionInfo(def, name) {
+function temporaryCombatOptionGrants(profile, session, defKey) {
+  const kindMap = { fightingStyles: "fightingStyle", fightingMasteries: "fightingMastery", lightsaberForms: "lightsaberForm" };
+  const targetKind = kindMap[defKey];
+  if (!targetKind || !profile || typeof resolveCombatEffects !== "function") return [];
+  const permanentSet = new Set((Array.isArray(session?.[defKey]) ? session[defKey] : []).map(n => {
+    const r = defKey === "fightingStyles" ? fightingStyleRule(n, { allowBare: true })
+      : defKey === "fightingMasteries" ? fightingMasteryRule(n, { allowBare: true })
+      : lightsaberFormRule(n, { allowBare: true });
+    return normalizeName(r?.name || n);
+  }));
+  const seen = new Set();
+  const out = [];
+  for (const cg of (resolveCombatEffects(profile, session).combatOptionGrants || [])) {
+    if (!cg || !cg.temporary || cg.kind !== targetKind) continue;
+    const rawOpt = String(cg.option || "").trim();
+    if (!rawOpt) continue;
+    const rule = defKey === "fightingStyles" ? fightingStyleRule(rawOpt, { allowBare: true })
+      : defKey === "fightingMasteries" ? fightingMasteryRule(rawOpt, { allowBare: true })
+      : lightsaberFormRule(rawOpt, { allowBare: true });
+    const canonName = rule?.name || rawOpt;
+    const norm = normalizeName(canonName);
+    if (!norm || permanentSet.has(norm) || seen.has(norm)) continue;
+    seen.add(norm);
+    out.push({
+      name: canonName,
+      rule: rule || null,
+      sourceName: cg.sourceName || cg.source?.name || "Active effect",
+      source: cg.source || null
+    });
+  }
+  return out;
+}
+
+function showCombatOptionInfo(def, name, opts = null) {
   const rule = def.lookup(name);
   const meta = [["Kind", def.singular]];
   if (rule?.type) meta.push(["Category", rule.type]);
@@ -192,7 +226,7 @@ function showCombatOptionInfo(def, name) {
   if (coKind && typeof buildProvenanceChain === "function" && typeof renderSourceLinks === "function" && typeof document !== "undefined") {
     const profile = typeof app !== "undefined" ? app?.character?.profile : null;
     const session = typeof app !== "undefined" ? app?.character?.session : null;
-    const chain = buildProvenanceChain({ kind: coKind, name: rule?.name || name }, profile, session);
+    const chain = buildProvenanceChain({ kind: coKind, name: rule?.name || name, ...(opts?.tempSource ? { parent: opts.tempSource } : {}) }, profile, session);
     if (chain.length) {
       meta.push(["Granted by", renderSourceLinks(chain, { separator: " › ", className: "ruleLinkChain", push: true, profile, session })]);
     }
@@ -204,12 +238,15 @@ function renderCombatOptionsManager(profile, session) {
   const vis = conditionalOptionVisibility(profile, session);
   const step = classLevelStep(profile);
 
+  const tempCountByKey = new Map();
   for (const def of combatOptionDefs) {
     const tab = getElementById(def.tabId);
     if (tab) tab.hidden = !vis[def.key];
 
     const root = getElementById(def.listId);
     const meta = getElementById(def.metaId);
+    const tempItems = temporaryCombatOptionGrants(profile, session, def.key);
+    tempCountByKey.set(def.key, tempItems.length);
     if (!root) continue;
     root.replaceChildren();
 
@@ -219,6 +256,10 @@ function renderCombatOptionsManager(profile, session) {
       if (!query) return true;
       const rule = def.lookup(name);
       return (name + " " + (rule?.type || "") + " " + (rule?.description || "")).toLowerCase().includes(query);
+    });
+    const filteredTemp = tempItems.filter(item => {
+      if (!query) return true;
+      return (item.name + " " + item.sourceName + " temporary " + (item.rule?.type || "") + " " + (item.rule?.description || "")).toLowerCase().includes(query);
     });
 
     if (meta) {
@@ -230,12 +271,12 @@ function renderCombatOptionsManager(profile, session) {
           "DC " + sup.physicalDC + " Physical / " + sup.mentalDC + " Mental / " + sup.generalDC + " General"
         ].filter(Boolean).join(" · ");
       } else {
-        meta.textContent = owned.length + " selected";
+        meta.textContent = owned.length + " selected" + (tempItems.length ? (" · +" + tempItems.length + " temporary") : "");
       }
     }
 
-    if (!filtered.length) {
-      appendText(root, "p", owned.length ? "No matching " + def.label.toLowerCase() + "." : "No " + def.label.toLowerCase() + " selected yet.").className = "muted";
+    if (!filtered.length && !filteredTemp.length) {
+      appendText(root, "p", (owned.length || tempItems.length) ? "No matching " + def.label.toLowerCase() + "." : "No " + def.label.toLowerCase() + " selected yet.").className = "muted";
       continue;
     }
 
@@ -264,11 +305,28 @@ function renderCombatOptionsManager(profile, session) {
       }
       ownedControl(controls, "Remove", name, () => removeCombatOption(def.key, name));
     }
+
+    for (const item of filteredTemp) {
+      const rule = item.rule;
+      const evalSummary = rule?.mechanics?.summary && typeof interpolateRuleTokens === "function"
+        ? interpolateRuleTokens(rule.mechanics.summary, profile, session)
+        : rule?.mechanics?.summary;
+      const summary = [
+        rule?.type,
+        rule?.mechanics?.timing ? formatTimingLabel(rule.mechanics.timing) : "",
+        evalSummary
+      ].filter(Boolean).join(" · ") || def.singular;
+      const controls = collectionRow(root, item.name, summary, () => showCombatOptionInfo(def, item.name, { tempSource: item.source }), null);
+      const badge = appendText(controls, "span", "Temporary · " + item.sourceName);
+      badge.className = "combatOptTempBadge";
+      badge.dataset.tempCombatOption = item.name;
+    }
   }
 
   for (const def of combatOptionDefs) {
     const badge = getElementById(def.tabId + "Count");
-    if (badge) badge.textContent = String((session[def.key] || []).length);
+    const tempCount = tempCountByKey.has(def.key) ? tempCountByKey.get(def.key) : temporaryCombatOptionGrants(profile, session, def.key).length;
+    if (badge) badge.textContent = String((session[def.key] || []).length + tempCount);
   }
 
   renderClassOptionsManager(profile, session);
@@ -402,8 +460,9 @@ function _renderOptionLibraryInner() {
   }
 }
 
-function openOptionLibrary(def) {
+function openOptionLibrary(def, trigger = null) {
   activeOptionDef = def;
+  _optionLibraryTrigger = trigger || (typeof document !== "undefined" ? document.activeElement : null) || null;
   optionLibraryPage = 0;
   const search = getElementById("optionSearch");
   for (const id of ["optionSearch", "optionTypeFilter", "optionTimingFilter"]) {
@@ -423,6 +482,13 @@ function wireCombatOptions() {
   const dialog = getElementById("optionCatalog");
   if (dialog) {
     wireDialogDismissal(dialog, getElementById("closeOptionCatalog"));
+    dialog.addEventListener("close", () => {
+      const trig = _optionLibraryTrigger;
+      _optionLibraryTrigger = null;
+      const fallback = activeOptionDef?.openBtnId ? getElementById(activeOptionDef.openBtnId) : null;
+      if (typeof restoreDialogFocus === "function") restoreDialogFocus(trig, fallback);
+      else (trig || fallback)?.focus?.({ preventScroll: true });
+    });
     getElementById("optionAvailableOnly")?.addEventListener("click", ev => { const b = ev.currentTarget; b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true")); optionLibraryPage = 0; renderOptionLibrary(); });
     const onOptionSearch = typeof _debounceFn === "function"
       ? _debounceFn(() => { optionLibraryPage = 0; renderOptionLibrary(); }, 120)
@@ -441,7 +507,7 @@ function wireCombatOptions() {
     ? _debounceFn(() => { if (app.character) withEffectCache(() => renderClassOptionsManager(app.character.profile, app.character.session)); }, 120)
     : () => { if (app.character) renderClassOptionsManager(app.character.profile, app.character.session); };
   for (const def of combatOptionDefs) {
-    getElementById(def.openBtnId)?.addEventListener("click", () => openOptionLibrary(def));
+    getElementById(def.openBtnId)?.addEventListener("click", ev => openOptionLibrary(def, ev.currentTarget));
     getElementById(def.searchId)?.addEventListener("input", onOwnedOptSearch);
   }
   getElementById("classOptionsSearch")?.addEventListener("input", onClassOptSearch);
@@ -495,7 +561,13 @@ function removeClassOption(name) {
     const stillOwned = next.classOptions.some(x => normalizeName(x) === normalizeName(name));
     if (!stillOwned && next.classOptionChoices && typeof next.classOptionChoices === "object") {
       for (const k of Object.keys(next.classOptionChoices)) {
-        if (normalizeName(k) === normalizeName(name)) delete next.classOptionChoices[k];
+        if (normalizeName(k) === normalizeName(name)) {
+          const prevPicks = next.classOptionChoices[k];
+          delete next.classOptionChoices[k];
+          if (rule?.choiceSpec && typeof syncGrantedRuleElementPool === "function" && typeof ruleElementGrantSpecInfo === "function" && ruleElementGrantSpecInfo(rule.choiceSpec)) {
+            syncGrantedRuleElementPool(next, prevPicks, [], rule.choiceSpec, { excludeSource: { type: "classOption", name: k } });
+          }
+        }
       }
     }
   });
@@ -730,9 +802,9 @@ function renderClassOptionsManager(profile, session) {
       const lockedList = appendText(lockedDetails, "div", "");
       lockedList.className = "library";
       for (const {opt, prereq} of locked) {
-        const summary = [prereq.reason, opt.summary || (opt.description || "").split(/\n+/)[0]].filter(Boolean).join(" · ");
+        const summary = [prereq.reason, _interpOpt(opt.summary || (opt.description || "").split(/\n+/)[0])].filter(Boolean).join(" · ");
         const controls = collectionRow(lockedList, opt.name, summary, () =>
-          showInfo(opt.name, [["Kind", "Customization"], ["Pool", p.meta.poolName || ""], ["Prerequisite", opt.prerequisite || ""]], opt.description));
+          showInfo(opt.name, _optInfoFacts(opt, null, p.meta.poolName), opt.description));
         const addBtn = ownedControl(controls, "Locked", opt.name, () => {});
         addBtn.disabled = true;
         addBtn.title = prereq.reason;

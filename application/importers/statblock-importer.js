@@ -2162,6 +2162,39 @@ function _handoffStatblockImportToCreator(targetIdx) {
   }
 }
 
+function _captureStatblockImportFocus() {
+  const dlg = getElementById("statblockImportModal");
+  const active = document.activeElement;
+  if (!dlg || !active || !dlg.contains(active)) return null;
+  if (active.dataset?.sbImportIdx != null) return { kind: "pickBtn", idx: String(active.dataset.sbImportIdx) };
+  if (active.dataset?.sbCheckIdx != null) return { kind: "rowCheck", idx: String(active.dataset.sbCheckIdx) };
+  if (active.dataset?.sbEditIdx != null) return { kind: "rowEditBtn", idx: String(active.dataset.sbEditIdx) };
+  if (active.id) return { kind: "id", id: active.id };
+  return null;
+}
+
+function _restoreStatblockImportFocus(focusState) {
+  if (!focusState) return;
+  const dlg = getElementById("statblockImportModal");
+  if (!dlg || !dlg.open) return;
+  const tryFocus = el => (typeof focusVisibleElement === "function")
+    ? focusVisibleElement(el)
+    : Boolean(el && !el.disabled && el.offsetParent !== null && typeof el.focus === "function" && (el.focus({ preventScroll: true }), true));
+  const esc = v => (typeof escapeCssAttrValue === "function") ? escapeCssAttrValue(v) : String(v);
+  if (focusState.kind === "pickBtn") {
+    if (tryFocus(dlg.querySelector(`.sbImportPickBtn[data-sb-import-idx="${esc(focusState.idx)}"]`)) || tryFocus(dlg.querySelector(".sbImportPickBtn"))) return;
+  } else if (focusState.kind === "rowCheck") {
+    if (tryFocus(dlg.querySelector(`.sbImportRowCheck[data-sb-check-idx="${esc(focusState.idx)}"]`)) || tryFocus(dlg.querySelector(".sbImportRowCheck"))) return;
+  } else if (focusState.kind === "rowEditBtn") {
+    if (tryFocus(dlg.querySelector(`.sbImportRowEditBtn[data-sb-edit-idx="${esc(focusState.idx)}"]`)) || tryFocus(dlg.querySelector(".sbImportRowEditBtn"))) return;
+  } else if (focusState.kind === "id") {
+    if (tryFocus(getElementById(focusState.id))) return;
+    if (focusState.id === "sbImportSelectAllBtn" && tryFocus(getElementById("sbImportSelectNoneBtn"))) return;
+    if (focusState.id === "sbImportSelectNoneBtn" && tryFocus(getElementById("sbImportSelectAllBtn"))) return;
+  }
+  tryFocus(getElementById("statblockImportTitle"));
+}
+
 function _ensureStatblockImportModal() {
   let dlg = getElementById("statblockImportModal");
   if (dlg) return dlg;
@@ -2187,7 +2220,7 @@ function _ensureStatblockImportModal() {
         <span>Statblock text or JSON</span>
         <textarea id="sbImportTextarea" class="sbImportTextarea" rows="8" placeholder="Paste SW5e monster JSON, Markdown statblock (##### Name ...), or Fisto's Codex blockquote text here..."></textarea>
       </label>
-      <p id="sbImportError" class="danger" role="alert" hidden></p>
+      <p id="sbImportError" class="danger sbImportError" role="alert" hidden></p>
       <div id="sbImportWarnings" class="importWarning sbImportWarnings" role="status" hidden></div>
       <div id="sbImportMultiWrap" class="sbImportMultiWrap" hidden>
         <div class="sbImportMultiHeader">
@@ -2228,7 +2261,17 @@ function _ensureStatblockImportModal() {
     const trig = dlg._trigger;
     dlg._trigger = null;
     if (!skip && typeof onCancel === "function") { onCancel(); return; }
-    if (!skip && trig && trig.isConnected && typeof trig.focus === "function") trig.focus({ preventScroll: true });
+    if (!skip) {
+      const emptyEl = getElementById("emptySheet");
+      const fallback = (emptyEl && !emptyEl.hidden)
+        ? (getElementById("emptyImportStatblockBtn") || getElementById("sheetMenuBtn"))
+        : getElementById("sheetMenuBtn");
+      if (typeof restoreDialogFocus === "function") {
+        restoreDialogFocus(trig, fallback);
+      } else if (trig && trig.isConnected && typeof trig.focus === "function") {
+        trig.focus({ preventScroll: true });
+      }
+    }
   });
 
   const fileInput = getElementById("sbImportFileInput");
@@ -2297,17 +2340,30 @@ function _ensureStatblockImportModal() {
     });
   }
 
+  if (typeof wireRovingKeyNav === "function") {
+    wireRovingKeyNav(getElementById("sbImportMultiList"), {
+      itemSelector: ".sbImportPickBtn",
+      orientation: "vertical",
+      wrap: false,
+      isActiveTarget: el => Boolean(el?.classList?.contains("sbImportPickBtn"))
+    });
+  }
+
   getElementById("sbImportSelectAllBtn")?.addEventListener("click", () => {
     if (!_sbImportDraft?.statblocks?.length) return;
+    const focusState = _captureStatblockImportFocus();
     _sbImportCheckedSet = new Set(_sbImportDraft.statblocks.map((_, i) => i));
     _renderStatblockImportMultiList();
     _updateStatblockImportActionBar();
+    _restoreStatblockImportFocus(focusState);
   });
 
   getElementById("sbImportSelectNoneBtn")?.addEventListener("click", () => {
+    const focusState = _captureStatblockImportFocus();
     _sbImportCheckedSet = new Set();
     _renderStatblockImportMultiList();
     _updateStatblockImportActionBar();
+    _restoreStatblockImportFocus(focusState);
   });
 
   getElementById("importAndEditStatblock").addEventListener("click", () => {
@@ -2521,6 +2577,7 @@ function _renderStatblockImportMultiList() {
       || (srcFile && srcFile.includes(q));
   });
 
+  const prevScrollTop = multiList.scrollTop;
   multiList.replaceChildren();
   const limit = 80;
   const slice = indexed.slice(0, limit);
@@ -2580,8 +2637,10 @@ function _renderStatblockImportMultiList() {
     }
     btn.append(titleSpan, metaWrap);
     btn.addEventListener("click", () => {
+      const focusState = _captureStatblockImportFocus();
       _sbImportSelectedIdx = idx;
       _renderStatblockImportPreview();
+      _restoreStatblockImportFocus(focusState);
     });
     row.append(btn);
 
@@ -2603,6 +2662,7 @@ function _renderStatblockImportMultiList() {
     const more = appendText(multiList, "p", `Showing first ${limit} of ${indexed.length} matches. Narrow your search above.`);
     more.className = "muted sbImportMultiEmpty";
   }
+  if (prevScrollTop > 0) multiList.scrollTop = prevScrollTop;
 }
 
 function _renderStatblockImportPreview(errorMsg = "") {

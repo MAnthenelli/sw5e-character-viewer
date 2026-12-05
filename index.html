@@ -5,10 +5,11 @@
     <link rel="manifest" href="./manifest.webmanifest">
     <meta name="theme-color" content="#111619">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <link rel="apple-touch-icon" href="./icons/sw5e-d20-180.png">
-    <link rel="icon" type="image/x-icon" href="./icons/sw5e-d20.ico">
-    <link rel="icon" type="image/png" sizes="32x32" href="./icons/sw5e-d20-32.png">
-    <link rel="icon" type="image/png" sizes="16x16" href="./icons/sw5e-d20-16.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/sw5e-logo-180.png">
+    <link rel="icon" type="image/svg+xml" href="./icons/sw5e-logo-icon.svg">
+    <link rel="icon" type="image/png" sizes="32x32" href="./icons/sw5e-logo-32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="./icons/sw5e-logo-16.png">
+    <link rel="icon" type="image/x-icon" href="./icons/sw5e-logo.ico">
     <title>SW5e Character Viewer</title>
     <link rel="stylesheet" href="styles/sheet.css">
   </head><body>
@@ -21,11 +22,11 @@
     <div id="stickyState" class="stickyState"></div>
     <main>
       <div class="top wrap">
-        <div><h1 id="characterName" tabindex="-1">SW5e Character Viewer</h1><div id="characterSubtitle" class="muted"></div></div>
+        <div class="topBrand"><h1 id="characterName" class="is-brand-logo" tabindex="-1"><span class="swUiIcon swTopLogo" id="topBrandLogo" data-ui-icon="sw5eLogo" aria-hidden="true"></span><span class="srOnly">SW5e Character Viewer</span></h1><div id="characterSubtitle" class="muted"></div></div>
         <div class="row wrap">
           <button type="button" id="openGlobalSearchBtn" class="globalSearchBtn" aria-haspopup="dialog" aria-label="Search SW5e rules"><span class="searchIcon" aria-hidden="true"></span><span>Search</span></button>
           <button type="button" id="setupAuditBtn" class="setupAuditBtn" hidden aria-haspopup="dialog">Setup</button>
-          <button type="button" id="undo" disabled>Undo</button>
+          <button type="button" id="undo" disabled hidden>Undo</button>
           <div class="sheetMenuWrap">
             <button type="button" id="sheetMenuBtn" class="sheetMenuBtn" aria-haspopup="true" aria-expanded="false" aria-controls="sheetMenuPanel">Sheet <span aria-hidden="true">▾</span></button>
             <div id="sheetMenuPanel" class="sheetMenuPanel" role="menu" aria-label="Sheet actions" hidden>
@@ -35,6 +36,7 @@
                 <button type="button" id="sheetCompanionsBtn" role="menuitem" aria-haspopup="dialog" disabled hidden><span>Companions</span><span class="tabCount" id="sheetCompanionsCount">0</span></button>
                 <button type="button" id="editStatblockBtn" role="menuitem" aria-haspopup="dialog" disabled hidden><span>Edit statblock</span></button>
                 <button type="button" id="exportBackup" role="menuitem" disabled hidden><span>Export character</span></button>
+                <button type="button" id="closeSheetBtn" role="menuitem" disabled hidden><span>Character Hub</span></button>
               </section>
               <hr id="sheetMenuActiveDivider" class="sheetMenuDivider" role="separator" hidden>
               <section class="sheetMenuColumns" role="none">
@@ -51,30 +53,78 @@
                   <button type="button" id="importStatblockBtn" role="menuitem" aria-haspopup="dialog"><span>Import statblock</span></button>
                 </section>
               </section>
-              <hr class="sheetMenuDivider" role="separator">
-              <div class="sheetMenuFooter">
-                <button type="button" id="appearanceBtn" class="sheetMenuFooterBtn" role="menuitem" aria-haspopup="dialog"><span>Appearance</span></button>
-                <button type="button" id="theme" class="themeToggle sheetMenuFooterBtn" role="switch" aria-checked="true"><span>Dark mode</span><span id="themeState" aria-hidden="true">On</span></button>
-                <button type="button" id="aboutBtn" class="sheetMenuFooterBtn" role="menuitem" aria-haspopup="dialog"><span>About &amp; credits</span></button>
-                <button type="button" id="feedbackBtn" class="sheetMenuFooterBtn" role="menuitem" aria-haspopup="dialog"><span>Send Feedback</span></button>
-              </div>
             </div>
           </div>
+          <button type="button" id="appearanceBtn" class="topPrefsBtn" aria-haspopup="dialog">Preferences</button>
           <input id="characterFile" type="file" accept=".json,application/json" hidden>
         </div>
       </div>
         <p id="loadError" class="danger" role="alert" hidden></p>
-      <section class="panel emptySheet" id="emptySheet">
+      <section class="panel emptySheet" id="emptySheet" data-empty-mode="first-run">
         <div class="emptyHero">
-          <span class="swUiIcon swEmptyLogo" id="emptySheetLogo" data-ui-icon="sw5eLogo" aria-hidden="true"></span>
-          <h2>SW5e Character Sheet</h2>
-          <p class="muted emptyLead">Create a new character, import an SW5e builder JSON or viewer backup, or open one of your locally saved characters.</p>
-          <div class="row wrap emptyActions">
-            <button type="button" id="emptyNewCharacterBtn" class="restPrimary" aria-haspopup="dialog">New character</button>
-            <button type="button" id="emptyImportBtn" aria-haspopup="dialog">Import character</button>
-            <button type="button" id="emptyBrowseStatblocksBtn" aria-haspopup="dialog">Browse statblocks</button>
-            <button type="button" id="emptyImportStatblockBtn" aria-haspopup="dialog">Import statblock</button>
-            <button type="button" id="emptyNewStatblockBtn" aria-haspopup="dialog">New statblock</button>
+          <div class="emptyBrandRow">
+            <span class="swUiIcon swEmptyLogo" id="emptySheetLogo" data-ui-icon="sw5eLogo" aria-hidden="true"></span>
+          </div>
+          <h2 id="emptyHeroHeading">Character &amp; Encounter Hub</h2>
+          <p class="muted emptyLead">Create a hero, import a sheet, or run any statblock.</p>
+          <div class="emptyActionGroups">
+            <div class="row wrap emptyActions emptyActionsPrimary">
+              <button type="button" id="emptyNewCharacterBtn" class="emptyPrimaryBtn" aria-haspopup="dialog">New character</button>
+              <button type="button" id="emptyImportBtn" class="emptySecondaryBtn" aria-haspopup="dialog">Import character</button>
+            </div>
+            <div class="emptyActionsSecondaryWrap">
+              <span class="muted emptyActionsLabel">Statblocks &amp; rules</span>
+              <div class="row wrap emptyActionsSecondary">
+                <button type="button" id="emptyBrowseStatblocksBtn" aria-haspopup="dialog">Browse statblocks</button>
+                <button type="button" id="emptyImportStatblockBtn" aria-haspopup="dialog">Import statblock</button>
+                <button type="button" id="emptyNewStatblockBtn" aria-haspopup="dialog">New statblock</button>
+                <button type="button" id="emptyGlobalSearchBtn" aria-haspopup="dialog">Search rules</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div id="emptySheetPreview" class="emptyPreviewFrame" aria-hidden="true">
+          <div class="emptyPreviewHeader">
+            <div class="emptyPreviewIdentityWrap">
+              <span class="swUiIcon emptyPreviewEmblem" data-ui-icon="holocronJedi" aria-hidden="true"></span>
+              <div class="emptyPreviewIdentity">
+                <span class="emptyPreviewName">Guardian · Level 5</span>
+                <span class="emptyPreviewMeta">Soresu Form · Human</span>
+              </div>
+            </div>
+            <div class="emptyPreviewStats">
+              <div class="emptyPreviewStat"><span class="emptyPreviewStatLabel">AC</span><span class="emptyPreviewStatVal">18</span></div>
+              <div class="emptyPreviewStat"><span class="emptyPreviewStatLabel">Init</span><span class="emptyPreviewStatVal">+3</span></div>
+              <div class="emptyPreviewStat"><span class="emptyPreviewStatLabel">Speed</span><span class="emptyPreviewStatVal">30 ft</span></div>
+            </div>
+          </div>
+          <div class="emptyPreviewMeters">
+            <div class="emptyPreviewMeterRow">
+              <div class="emptyPreviewMeterHead"><span>Hit Points</span><span class="emptyPreviewMeterVal">44 / 44 HP</span></div>
+              <div class="bar"><i style="width:100%"></i></div>
+            </div>
+            <div class="emptyPreviewMeterRow">
+              <div class="emptyPreviewMeterHead"><span>Force Points</span><span class="emptyPreviewMeterVal is-force">14 / 14 FP</span></div>
+              <div class="manaBar is-force"><i style="width:86%"></i></div>
+            </div>
+          </div>
+          <div class="emptyPreviewActions">
+            <div class="emptyPreviewActionRow">
+              <span class="emptyPreviewActionLeft"><span class="swUiIcon emptyPreviewRowIcon" data-ui-icon="lightsaber" aria-hidden="true"></span><span class="emptyPreviewActionName">Lightsaber</span></span>
+              <span class="emptyPreviewActionMeta">+7 · 1d8 + 4 energy</span>
+            </div>
+            <div class="emptyPreviewActionRow">
+              <span class="emptyPreviewActionLeft"><span class="swUiIcon emptyPreviewRowIcon" data-ui-icon="schoolUniversal" aria-hidden="true"></span><span class="emptyPreviewActionName">Force Push</span></span>
+              <span class="emptyPreviewActionMeta">DC 15 · 15 ft</span>
+            </div>
+            <div class="emptyPreviewActionRow">
+              <span class="emptyPreviewActionLeft"><span class="swUiIcon emptyPreviewRowIcon" data-ui-icon="shieldAc" aria-hidden="true"></span><span class="emptyPreviewActionName">Soresu Stance</span></span>
+              <span class="emptyPreviewStateTag">Active</span>
+            </div>
+          </div>
+          <div class="emptyPreviewFormula">
+            <span class="emptyPreviewFormulaRule">Armor Class · Base + Dexterity + Medium Armor</span>
+            <span class="emptyPreviewFormulaEq">10 + 3 + 5 = <strong>18 AC</strong></span>
           </div>
         </div>
         <div id="emptySavedWrap" class="emptySavedWrap" hidden>
@@ -96,7 +146,7 @@
             <div class="dashboardHealth">
               <div class="healthLine"><div class="statRowInline"><button type="button" id="hpMathTrigger" class="detailName hpReadoutBtn" aria-label="View HP breakdown"><span id="hp" class="big"></span> / <span id="maximumHP" data-character-limit="maximumHitPoints"></span> HP</button></div><div class="bars"><div class="bar"><i id="hpbar"></i></div></div></div>
               <div class="healthLine tempLine"><div>Temporary HP <b id="temp"></b> <small id="tempSource" class="muted"></small></div><div class="bars"><div class="bar temp"><i id="tempbar"></i></div></div></div>
-              <div class="row wrap healthControls"><label class="hpAmount">HP amount<input id="amount" type="number" min="0" value="1"></label><button id="damage" class="hpDamage">Damage</button><button type="button" id="damageResisted" class="pillToggle" aria-pressed="false" hidden>Resisted (½)</button><button type="button" id="damageCorroded" class="pillToggle" aria-pressed="false" hidden>Weapon (+Corroded)</button><button id="heal" class="hpHeal">Heal</button><button id="addTemp">+ Temp HP</button><button type="button" id="fanaticTempBtn" hidden aria-haspopup="dialog">Fanatic temporary HP</button><details class="tempCorrection"><summary>Edit temp</summary><div class="row wrap"><button id="setTemp">Set temp</button><button id="clearTemp">Clear temp</button></div></details></div>
+              <div class="row wrap healthControls"><label class="hpAmount">HP amount<input id="amount" type="number" min="0" value="1"></label><button id="damage" class="hpDamage">Damage</button><button type="button" id="damageResisted" class="pillToggle" aria-pressed="false" hidden>Resisted (½)</button><button type="button" id="damageCorroded" class="pillToggle" aria-pressed="false" hidden>Weapon (+Corroded)</button><button id="heal" class="hpHeal">Heal</button><button id="addTemp">+ Temp HP</button><button type="button" id="clearTemp" hidden>Clear temp</button><button type="button" id="fanaticTempBtn" hidden aria-haspopup="dialog">Fanatic temporary HP</button></div>
               <div id="death" class="hidden" style="margin-top: 8px"><div class="actionColHead"><b class="danger"><button type="button" id="openDeathSaveInfo" class="headingTrigger is-danger" aria-label="Death saving throw rules">Death Saves</button></b></div><div id="deathPips"></div></div>
             </div>
           </div>
@@ -156,7 +206,14 @@
             </div>
           </div>
           <div id="abilitiesPane" class="abilitiesPanel" role="tabpanel" aria-labelledby="abilitiesTab" hidden>
-            <div id="abilityScores" class="abilityTabGrid"></div>
+            <div class="abilityPaneToolbar">
+              <span class="abilityModeLabel" id="abilityModeLabel">Show large</span>
+              <div class="abilityModeToggle" role="group" aria-labelledby="abilityModeLabel">
+                <button type="button" id="abilityModeModBtn" class="abilityModeBtn is-active" data-ability-mode="mod-first" aria-pressed="true">Modifier</button>
+                <button type="button" id="abilityModeScoreBtn" class="abilityModeBtn" data-ability-mode="score-first" aria-pressed="false">Score</button>
+              </div>
+            </div>
+            <div id="abilityScores" class="abilityTabGrid" data-display-mode="mod-first"></div>
           </div>
         </section>
         <section id="resources" class="panel sectionAnchor">
@@ -322,13 +379,14 @@
       <dialog id="restDialog" class="sheetDialog" aria-labelledby="restTitle">
         <header class="top dialogHeader">
           <h2 id="restTitle" tabindex="-1"></h2>
-          <button type="button" id="closeRest" class="dialogClose" aria-label="Close rest dialog">×</button>
+          <button type="button" id="closeRest" class="dialogClose" aria-label="Close rest dialog"><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
         </header>
         <div class="dialogBody restBody">
           <label class="row" id="restProvisionsField" hidden><input type="checkbox" id="restProvisions"> Had food and drink</label>
           <label class="row" id="restForceRecoveryField" hidden><input type="checkbox" id="restForceRecovery"><span id="restForceRecoveryLabel">Use Force Recovery</span></label>
-          <div class="row wrap restOptionRow" id="restTimelessVesselField" hidden><label class="row"><input type="checkbox" id="restTimelessVessel"><span id="restTimelessVesselLabel">Use Timeless Vessel</span></label><select id="restTimelessVesselTarget" hidden aria-label="Timeless Vessel condition to reduce"><option value="exhaustion">Remove 1 Exhaustion</option><option value="slowed">Remove 1 Slowed</option></select></div>
+          <div class="row wrap restOptionRow" id="restTimelessVesselField" hidden><label class="row"><input type="checkbox" id="restTimelessVessel"><span id="restTimelessVesselLabel">Use Timeless Vessel</span></label><div id="restTimelessVesselTarget" class="directChips restChoiceChips" role="group" aria-label="Timeless Vessel condition to reduce" data-value="exhaustion" hidden><button type="button" class="restChoiceBtn" data-value="exhaustion" aria-pressed="true">Remove 1 Exhaustion</button><button type="button" class="restChoiceBtn" data-value="slowed" aria-pressed="false">Remove 1 Slowed</button></div></div>
     <label class="row" id="restVigorousVirilityField" hidden><input type="checkbox" id="restVigorousVirility"><span id="restVigorousVirilityLabel">Use Vigorous Virility (spend 1 Hit Die to remove 1 Exhaustion · 1/long rest)</span></label>
+          <div id="restOnlyPools" class="restOnlyPools" hidden aria-label="Rest resources"></div>
           <ul id="restSummary" class="restSummary" aria-label="Recovery preview"></ul>
           <p id="restNoRecovery" class="muted" hidden>HP and tracked resources are already full.</p>
           <section id="shortRestHealing" class="dieRollBox" aria-labelledby="hitDiceTitle" hidden>
@@ -363,7 +421,7 @@
       <dialog id="optionCatalog" class="sheetDialog modalCatalog" aria-labelledby="optionCatalogTitle">
         <header class="top dialogHeader">
           <h2 id="optionCatalogTitle">Library</h2>
-          <button type="button" id="closeOptionCatalog" class="dialogClose" aria-label="Close library" autofocus>×</button>
+          <button type="button" id="closeOptionCatalog" class="dialogClose" aria-label="Close library" autofocus><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
         </header>
         <div id="optionCatalogResults" class="dialogBody catalogBody">
           <div class="catalogToolbar">
@@ -408,7 +466,7 @@
       <dialog id="powerCatalog" class="sheetDialog modalCatalog" aria-labelledby="powerCatalogTitle">
         <header class="top dialogHeader">
           <h2 id="powerCatalogTitle">Power library</h2>
-          <button type="button" id="closePowerCatalog" class="dialogClose" aria-label="Close power library" autofocus>×</button>
+          <button type="button" id="closePowerCatalog" class="dialogClose" aria-label="Close power library" autofocus><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
         </header>
         <div id="powerCatalogResults" class="dialogBody catalogBody">
           <div class="catalogToolbar">
@@ -465,7 +523,7 @@
       <dialog id="featCatalog" class="sheetDialog modalCatalog" aria-labelledby="featCatalogTitle">
         <header class="top dialogHeader">
           <h2 id="featCatalogTitle">Feat library</h2>
-          <button type="button" id="closeFeatCatalog" class="dialogClose" aria-label="Close feat library" autofocus>×</button>
+          <button type="button" id="closeFeatCatalog" class="dialogClose" aria-label="Close feat library" autofocus><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
         </header>
         <div id="featCatalogResults" class="dialogBody catalogBody">
           <div class="catalogToolbar">
@@ -502,8 +560,11 @@
       </dialog>
       <dialog id="itemCatalog" class="sheetDialog modalCatalog" aria-labelledby="itemCatalogTitle">
         <header class="top dialogHeader">
-          <h2 id="itemCatalogTitle">Item library</h2>
-          <button type="button" id="closeItemCatalog" class="dialogClose" aria-label="Close item library" autofocus>×</button>
+          <div class="catalogHeaderStart">
+            <h2 id="itemCatalogTitle">Item library</h2>
+            <span id="itemCatalogCredits" class="catalogCreditsPill" aria-live="polite"></span>
+          </div>
+          <button type="button" id="closeItemCatalog" class="dialogClose" aria-label="Close item library" autofocus><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
         </header>
         <div id="itemCatalogResults" class="dialogBody catalogBody">
           <div class="catalogToolbar">
@@ -540,10 +601,13 @@
       <dialog id="infoModal" class="sheetDialog modalReading" role="dialog" aria-modal="true" aria-labelledby="infoTitle">
         <header class="top dialogHeader">
           <div class="infoHeaderStart">
-            <button type="button" id="infoBack" class="infoBackBtn" hidden aria-label="Back to previous rule element">← Back</button>
+            <div class="infoHeaderNav" id="infoHeaderNav" hidden>
+              <button type="button" id="infoOriginBack" class="infoBackBtn infoOriginBackBtn" hidden></button>
+              <button type="button" id="infoBack" class="infoBackBtn" hidden aria-label="Back to previous rule element">← Back</button>
+            </div>
             <h2 id="infoTitle"></h2>
           </div>
-          <button type="button" id="closeInfo" class="dialogClose" aria-label="Close details" autofocus>×</button>
+          <button type="button" id="closeInfo" class="dialogClose" aria-label="Close details" autofocus><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
         </header>
         <nav id="infoBreadcrumbs" class="infoBreadcrumbs" aria-label="Rule navigation history" hidden></nav>
         <div id="infoBody" class="dialogBody modalBody"></div>
@@ -556,7 +620,7 @@
         <form id="conditionForm">
           <header class="top dialogHeader">
             <h2 id="pickerTitle">Add effect</h2>
-            <button type="button" id="closeEffects" class="dialogClose" aria-label="Close effects">×</button>
+            <button type="button" id="closeEffects" class="dialogClose" aria-label="Close effects"><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
           </header>
           <div class="dialogBody effectFields">
             <div class="catalogToolbar">
@@ -585,21 +649,21 @@
             <button type="button" id="castBack" hidden>Back</button>
             <h2 id="castTitle" tabindex="-1">Cast a power</h2>
           </div>
-          <button type="button" id="castClose" class="dialogClose" aria-label="Close power chooser">×</button>
+          <button type="button" id="castClose" class="dialogClose" aria-label="Close power chooser"><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
         </header>
         <div id="castBody" class="dialogBody"></div>
       </dialog>
-      <dialog id="importDialog" class="sheetDialog" aria-labelledby="importTitle">
+      <dialog id="importDialog" class="sheetDialog" aria-modal="true" aria-labelledby="importTitle">
         <form id="importForm">
-          <header class="top dialogHeader"><h2 id="importTitle">Review character import</h2><button type="button" id="closeImport" class="dialogClose" aria-label="Close import review">×</button></header>
+          <header class="top dialogHeader"><h2 id="importTitle">Review character import</h2><button type="button" id="closeImport" class="dialogClose" aria-label="Close import review"><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></header>
           <div class="dialogBody importReview" id="importReview"></div>
           <footer class="row wrap dialogFooter restFooter"><button type="button" id="cancelImport">Cancel</button><button id="confirmImport" class="restPrimary">Import character</button></footer>
         </form>
       </dialog>
-      <dialog id="portraitModal" class="sheetDialog modalCompact" aria-labelledby="portraitModalTitle">
+      <dialog id="portraitModal" class="sheetDialog modalCompact" aria-modal="true" aria-labelledby="portraitModalTitle">
         <header class="top dialogHeader">
           <h2 id="portraitModalTitle" tabindex="-1">Character portrait</h2>
-          <button type="button" id="closePortraitModal" class="dialogClose" aria-label="Close character portrait dialog">×</button>
+          <button type="button" id="closePortraitModal" class="dialogClose" aria-label="Close character portrait dialog"><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
         </header>
         <div id="portraitModalBody" class="dialogBody portraitModalBody"></div>
         <footer class="row wrap dialogFooter portraitModalFooter">
@@ -611,7 +675,7 @@
       <dialog id="characterManagerModal" class="sheetDialog modalReading" aria-labelledby="characterManagerTitle">
         <header class="top dialogHeader">
           <h2 id="characterManagerTitle" tabindex="-1">Characters</h2>
-          <button type="button" id="closeCharacterManager" class="dialogClose" aria-label="Close characters dialog">×</button>
+          <button type="button" id="closeCharacterManager" class="dialogClose" aria-label="Close characters dialog"><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
         </header>
         <div id="characterManagerBody" class="dialogBody"></div>
         <footer class="row wrap dialogFooter">
@@ -623,6 +687,13 @@
           <button type="button" id="closeCharacterManagerDone" class="restPrimary">Done</button>
         </footer>
       </dialog>
+      <footer class="appFooter" aria-label="Application information">
+        <span id="appFooterVersion" class="muted appFooterVersion"></span>
+        <nav class="appFooterLinks" aria-label="Application links">
+          <button type="button" id="aboutBtn" class="appFooterLink" aria-haspopup="dialog">About &amp; credits</button>
+          <button type="button" id="feedbackBtn" class="appFooterLink" aria-haspopup="dialog">Send Feedback</button>
+        </nav>
+      </footer>
       <aside id="feedback" hidden="">
         <div id="notice" class="notice" role="status" aria-live="polite" aria-atomic="true"></div>
         <button id="feedbackUndo">Undo</button>
@@ -633,12 +704,8 @@
     <script src="application/document.js"></script>
     <script src="catalogs/classes.js"></script>
     <script src="catalogs/class-options.js"></script>
-    <script src="catalogs/archetypes.js"></script>
-    <script src="catalogs/species.js"></script>
     <script src="catalogs/backgrounds.js"></script>
-    <script src="catalogs/powers.js"></script>
     <script src="catalogs/combat-options.js"></script>
-    <script src="catalogs/equipment.js"></script>
     <script src="catalogs/properties.js"></script>
     <script src="catalogs/feats.js"></script>
     <script src="catalogs/conditions.js"></script>
@@ -649,7 +716,6 @@
     <script src="application/consumables.js"></script>
     <script src="application/casting.js"></script>
     <script src="application/combat-options.js"></script>
-    <script src="application/importers/sw5e-website.js"></script>
     <script src="application/state.js"></script>
     <script src="application/active-effects.js"></script>
     <script src="application/dashboard.js"></script>
@@ -658,7 +724,6 @@
     <script src="application/collections.js"></script>
     <script src="application/rests.js"></script>
     <script src="application/character-audit.js"></script>
-    <script src="application/import-dialog.js"></script>
     <script src="application/viewer.js"></script>
     <script src="pwa.js"></script>
   </body></html>

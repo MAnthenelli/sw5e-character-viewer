@@ -24,13 +24,195 @@ function loadLazyScript(src) {
   return _lazyScriptPromises[src];
 }
 
+const _lazyStylePromises = Object.create(null);
+function loadLazyStyle(href) {
+  const cleanHref = String(href || "").trim();
+  if (!cleanHref) return Promise.reject(new Error("Invalid stylesheet href"));
+  if (_lazyStylePromises[cleanHref]) return _lazyStylePromises[cleanHref];
+  if (typeof window !== "undefined" && window.__SW5E_LAZY_STYLES__ && typeof window.__SW5E_LAZY_STYLES__[cleanHref] === "string") {
+    _lazyStylePromises[cleanHref] = Promise.resolve().then(() => {
+      const st = document.createElement("style");
+      st.setAttribute("data-lazy-href", cleanHref);
+      st.textContent = window.__SW5E_LAZY_STYLES__[cleanHref];
+      (document.head || document.body || document.documentElement).appendChild(st);
+    });
+    return _lazyStylePromises[cleanHref];
+  }
+  _lazyStylePromises[cleanHref] = new Promise((resolve, reject) => {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = cleanHref;
+    link.setAttribute("data-lazy-href", cleanHref);
+    link.onload = () => resolve();
+    link.onerror = () => {
+      delete _lazyStylePromises[cleanHref];
+      if (typeof link.remove === "function") link.remove();
+      reject(new Error("Failed to load " + cleanHref));
+    };
+    (document.head || document.body || document.documentElement).appendChild(link);
+  });
+  return _lazyStylePromises[cleanHref];
+}
+
+const SW5E_LAZY_CATALOGS = {
+  archetypes: { src: "catalogs/archetypes.js", isLoaded: () => typeof SW5E_ARCHETYPES !== "undefined" },
+  powers: { src: "catalogs/powers.js", isLoaded: () => typeof SW5E_POWERS !== "undefined" },
+  species: { src: "catalogs/species.js", isLoaded: () => typeof SW5E_SPECIES !== "undefined" },
+  speciesFlavor: { src: "catalogs/species-flavor.js", isLoaded: () => typeof SW5E_SPECIES_FLAVOR !== "undefined" },
+  equipment: { src: "catalogs/equipment.js", isLoaded: () => typeof SW5E_EQUIPMENT !== "undefined" },
+  statblocks: { src: "catalogs/statblocks.js", isLoaded: () => typeof SW5E_STATBLOCKS !== "undefined" },
+  sourcebooks: { src: "catalogs/sourcebooks.js", isLoaded: () => typeof SW5E_SOURCEBOOK_SECTIONS !== "undefined" },
+  companionTraits: { src: "catalogs/companion-traits.js", isLoaded: () => typeof SW5E_COMPANION_TRAITS !== "undefined" },
+  artworkIndex: { src: "catalogs/artwork-index.js", isLoaded: () => typeof SW5E_ARTWORK_INDEX !== "undefined" }
+};
+const _failedLazyCatalogs = new Set();
+
+function registerLazyCatalog(key, spec) {
+  const cleanKey = String(key || "").trim();
+  if (!cleanKey || !spec || typeof spec !== "object") return false;
+  const src = String(spec.src || "").trim();
+  const isLoaded = typeof spec.isLoaded === "function" ? spec.isLoaded : null;
+  if (!src || !isLoaded) return false;
+  SW5E_LAZY_CATALOGS[cleanKey] = Object.freeze({ src, isLoaded });
+  _failedLazyCatalogs.delete(cleanKey);
+  return true;
+}
+
+function isLazyCatalogLoaded(key) {
+  const entry = SW5E_LAZY_CATALOGS[key];
+  return Boolean(entry && entry.isLoaded());
+}
+
+function ensureLazyCatalogs(keys) {
+  const unique = [...new Set(Array.isArray(keys) ? keys : [keys])].filter(k => SW5E_LAZY_CATALOGS[k]);
+  const pending = unique.filter(k => !SW5E_LAZY_CATALOGS[k].isLoaded());
+  if (!pending.length) {
+    if (typeof refreshCatalogCaches === "function") refreshCatalogCaches();
+    if (typeof refreshConditionCatalogs === "function") refreshConditionCatalogs();
+    return Promise.resolve();
+  }
+  return Promise.all(pending.map(k =>
+    loadLazyScript(SW5E_LAZY_CATALOGS[k].src).then(() => {
+      _failedLazyCatalogs.delete(k);
+    }).catch(err => {
+      _failedLazyCatalogs.add(k);
+      throw err;
+    })
+  )).then(() => {
+    if (typeof refreshCatalogCaches === "function") refreshCatalogCaches();
+    if (typeof refreshConditionCatalogs === "function") refreshConditionCatalogs();
+  });
+}
+
+function requiredCatalogsForCharacter(character) {
+  if (!character || !character.profile) return [];
+  const profile = character.profile;
+  const session = character.session || {};
+  const needed = [];
+  if (!profile.isStatblock && String(profile.species || "").trim()) needed.push("species");
+  const clsList = Array.isArray(profile.classes) ? profile.classes : [];
+  const hasArchetype = Boolean(
+    String(profile.archetype || "").trim() ||
+    clsList.some(c => c && String(c.archetype || "").trim())
+  );
+  if (!profile.isStatblock && hasArchetype) needed.push("archetypes");
+  const hasPowers = Boolean(
+    (Array.isArray(session.forcePowers) && session.forcePowers.length) ||
+    (Array.isArray(session.techPowers) && session.techPowers.length) ||
+    (Array.isArray(profile.forcePowers) && profile.forcePowers.length) ||
+    (Array.isArray(profile.techPowers) && profile.techPowers.length) ||
+    clsList.some(c => c && ((Array.isArray(c.forcePowers) && c.forcePowers.length) || (Array.isArray(c.techPowers) && c.techPowers.length))) ||
+    (Array.isArray(profile.statblock?.casting) && profile.statblock.casting.length) ||
+    (Array.isArray(profile.statblock?.spellcasting) && profile.statblock.spellcasting.length) ||
+    (Array.isArray(session.effects) && session.effects.some(e => e && (e.kind === "power" || String(e.id || "").startsWith("power:"))))
+  );
+  const isCastingClassName = name => {
+    const clean = String(name || "").trim();
+    if (!clean || typeof classRecord !== "function") return false;
+    const rec = classRecord(clean);
+    const ct = String(rec?.casterType || "").trim().toLowerCase();
+    return Boolean((ct && ct !== "none") || Number(rec?.casterRatio) > 0);
+  };
+  const hasCastingClass = !profile.isStatblock && (
+    isCastingClassName(profile.className) ||
+    clsList.some(c => c && isCastingClassName(c.name))
+  );
+  if (hasPowers || hasCastingClass) needed.push("powers");
+  const hasEquipment = Boolean(
+    (Array.isArray(session.equipped) && session.equipped.length) ||
+    (Array.isArray(profile.equipment) && profile.equipment.length)
+  );
+  if (hasEquipment) needed.push("equipment");
+  return needed;
+}
+
+const _characterHydrationInFlightByKey = new Map();
+function ensureCharacterCatalogs(character) {
+  const needed = requiredCatalogsForCharacter(character).filter(k => !isLazyCatalogLoaded(k) && !_failedLazyCatalogs.has(k));
+  if (!needed.length) return Promise.resolve(false);
+  const reqKey = needed.slice().sort().join(",");
+  if (_characterHydrationInFlightByKey.has(reqKey)) return _characterHydrationInFlightByKey.get(reqKey);
+  const p = ensureLazyCatalogs(needed)
+    .then(() => true)
+    .catch(() => false)
+    .finally(() => { _characterHydrationInFlightByKey.delete(reqKey); });
+  _characterHydrationInFlightByKey.set(reqKey, p);
+  return p;
+}
+
+function ensureWebsiteImporterLoaded() {
+  const tasks = [
+    ensureLazyCatalogs(["archetypes", "species", "powers", "equipment"]),
+    typeof readWebsiteExport === "function" ? Promise.resolve() : loadLazyScript("application/importers/sw5e-website.js"),
+    typeof wireImportDialog === "function" ? Promise.resolve() : loadLazyScript("application/import-dialog.js")
+  ];
+  return Promise.all(tasks).then(() => {
+    if (typeof wireImportDialog === "function") wireImportDialog();
+  });
+}
+
+function wireImportDialogShell() {
+  if (typeof wireImportDialog === "function") {
+    wireImportDialog();
+    return;
+  }
+  const impBtn = getElementById("importButton");
+  const fileInput = getElementById("characterFile");
+  if (impBtn && !impBtn._sw5eImportWired) {
+    impBtn._sw5eImportWired = true;
+    impBtn.addEventListener("click", () => getElementById("characterFile")?.click());
+  }
+  if (fileInput && !fileInput._sw5eLazyImportWired) {
+    fileInput._sw5eLazyImportWired = true;
+    const onFirstImport = event => {
+      if (typeof onImportFile === "function") return;
+      ensureWebsiteImporterLoaded()
+        .then(() => {
+          if (typeof onImportFile === "function") onImportFile(event);
+        })
+        .catch(() => {
+          const err = getElementById("loadError");
+          if (err) {
+            err.textContent = "Could not load Character Importer module.";
+            err.hidden = false;
+          }
+        });
+    };
+    fileInput.addEventListener("change", onFirstImport);
+  }
+}
+
 function openGlobalSearch(trigger = null) {
   const trig = trigger || document.activeElement || null;
-  if (typeof openGlobalSearchModal === "function") {
+  const need = ["archetypes", "powers", "species", "equipment"];
+  if (typeof openGlobalSearchModal === "function" && need.every(isLazyCatalogLoaded)) {
     openGlobalSearchModal(trig);
     return Promise.resolve();
   }
-  return loadLazyScript("application/global-search.js")
+  return Promise.all([
+    ensureLazyCatalogs(need),
+    typeof openGlobalSearchModal === "function" ? Promise.resolve() : loadLazyScript("application/global-search.js")
+  ])
     .then(() => {
       if (typeof openGlobalSearchModal === "function") openGlobalSearchModal(trig);
     })
@@ -47,15 +229,14 @@ function loadSpeciesFlavorCatalog() {
 
 function openCharacterCreatorShell(trigger = null) {
   const trig = trigger || document.activeElement || null;
-  if (typeof openCharacterCreator === "function") {
-    if (typeof SW5E_SPECIES_FLAVOR === "undefined") {
-      return loadSpeciesFlavorCatalog().then(() => openCharacterCreator(trig));
-    }
+  const need = ["species", "archetypes", "powers", "equipment"];
+  if (typeof openCharacterCreator === "function" && need.every(isLazyCatalogLoaded) && typeof SW5E_SPECIES_FLAVOR !== "undefined") {
     openCharacterCreator(trig);
     return Promise.resolve();
   }
   return Promise.all([
-    loadLazyScript("application/creator.js"),
+    ensureLazyCatalogs(need),
+    typeof openCharacterCreator === "function" ? Promise.resolve() : loadLazyScript("application/creator.js"),
     loadSpeciesFlavorCatalog()
   ])
     .then(() => {
@@ -69,11 +250,14 @@ function openCharacterCreatorShell(trigger = null) {
 
 function openStatblockImportShell(trigger = null, opts = {}) {
   const trig = trigger || document.activeElement || null;
-  if (typeof openStatblockImportModal === "function") {
+  if (typeof openStatblockImportModal === "function" && isLazyCatalogLoaded("powers")) {
     openStatblockImportModal(trig, opts);
     return Promise.resolve();
   }
-  return loadLazyScript("application/importers/statblock-importer.js")
+  return Promise.all([
+    ensureLazyCatalogs(["powers"]),
+    typeof openStatblockImportModal === "function" ? Promise.resolve() : loadLazyScript("application/importers/statblock-importer.js")
+  ])
     .then(() => {
       if (typeof openStatblockImportModal === "function") openStatblockImportModal(trig, opts);
     })
@@ -85,12 +269,12 @@ function openStatblockImportShell(trigger = null, opts = {}) {
 
 function openStatblockBrowserShell(trigger = null, opts = {}) {
   const trig = trigger || document.activeElement || null;
-  if (typeof openStatblockBrowserModal === "function" && typeof SW5E_STATBLOCKS !== "undefined") {
+  if (typeof openStatblockBrowserModal === "function" && isLazyCatalogLoaded("statblocks") && isLazyCatalogLoaded("powers")) {
     openStatblockBrowserModal(trig, opts);
     return Promise.resolve();
   }
   return Promise.all([
-    typeof SW5E_STATBLOCKS !== "undefined" ? Promise.resolve() : loadLazyScript("catalogs/statblocks.js"),
+    ensureLazyCatalogs(["statblocks", "powers"]),
     typeof openStatblockBrowserModal === "function" ? Promise.resolve() : loadLazyScript("application/statblock-browser.js")
   ])
     .then(() => {
@@ -105,11 +289,15 @@ function openStatblockBrowserShell(trigger = null, opts = {}) {
 function openCompanionsShell(trigger = null, opts = {}) {
   if (!app.character || app.character.profile?.isStatblock) return Promise.resolve();
   const trig = trigger || document.activeElement || null;
-  if (typeof openCompanionsModal === "function") {
+  const need = ["archetypes", "powers", "equipment"];
+  if (typeof openCompanionsModal === "function" && need.every(isLazyCatalogLoaded)) {
     openCompanionsModal(trig, opts);
     return Promise.resolve();
   }
-  return loadLazyScript("application/companions.js")
+  return Promise.all([
+    ensureLazyCatalogs(need),
+    typeof openCompanionsModal === "function" ? Promise.resolve() : loadLazyScript("application/companions.js")
+  ])
     .then(() => {
       if (typeof openCompanionsModal === "function") openCompanionsModal(trig, opts);
     })
@@ -121,11 +309,14 @@ function openCompanionsShell(trigger = null, opts = {}) {
 
 function openStatblockCreatorShell(trigger = null, opts = {}) {
   const trig = trigger || document.activeElement || null;
-  if (typeof openStatblockCreatorModal === "function") {
+  if (typeof openStatblockCreatorModal === "function" && isLazyCatalogLoaded("powers")) {
     openStatblockCreatorModal(trig, opts);
     return Promise.resolve();
   }
-  return loadLazyScript("application/statblock-creator.js")
+  return Promise.all([
+    ensureLazyCatalogs(["powers"]),
+    typeof openStatblockCreatorModal === "function" ? Promise.resolve() : loadLazyScript("application/statblock-creator.js")
+  ])
     .then(() => {
       if (typeof openStatblockCreatorModal === "function") openStatblockCreatorModal(trig, opts);
     })
@@ -136,27 +327,37 @@ function openStatblockCreatorShell(trigger = null, opts = {}) {
 }
 
 let _appearanceLoadPromise = null;
-function openAppearanceShell(trigger) {
+function openPreferencesShell(trigger, opts = {}) {
+  closeAllTopBarMenus();
   const trig = trigger || document.activeElement || null;
+  if (typeof openPreferencesModal === "function") {
+    openPreferencesModal(trig, opts);
+    return Promise.resolve();
+  }
   if (typeof openAppearanceModal === "function") {
-    openAppearanceModal(trig);
+    openAppearanceModal(trig, opts);
     return Promise.resolve();
   }
   if (_appearanceLoadPromise) return _appearanceLoadPromise;
   _appearanceLoadPromise = loadLazyScript("application/appearance.js")
     .then(() => {
-      if (typeof openAppearanceModal === "function") openAppearanceModal(trig);
+      if (typeof openPreferencesModal === "function") openPreferencesModal(trig, opts);
+      else if (typeof openAppearanceModal === "function") openAppearanceModal(trig, opts);
     })
     .catch(() => {
-      notice = "Unable to load Appearance picker offline.";
+      notice = "Unable to load Preferences offline.";
       render();
     })
     .finally(() => { _appearanceLoadPromise = null; });
   return _appearanceLoadPromise;
 }
+function openAppearanceShell(trigger, opts = {}) {
+  return openPreferencesShell(trigger, { tab: "theme", ...(opts || {}) });
+}
 
 let _aboutLoadPromise = null;
 function openAboutShell(trigger) {
+  closeAllTopBarMenus();
   const trig = trigger || document.activeElement || null;
   if (typeof openAboutModal === "function") {
     openAboutModal(trig);
@@ -177,6 +378,7 @@ function openAboutShell(trigger) {
 
 let _feedbackLoadPromise = null;
 function openFeedbackShell(trigger, opts = {}) {
+  closeAllTopBarMenus();
   const trig = trigger || document.activeElement || null;
   if (typeof openFeedbackModal === "function") {
     openFeedbackModal(trig, opts);
@@ -204,6 +406,142 @@ function setBaseTheme(themeId) {
   app.light = nextTheme === "light";
   save();
   render();
+}
+
+function setFactionSymbol(symbolId) {
+  if (!app.character || !app.character.session) return;
+  const nextSym = typeof normalizeFactionSymbol === "function"
+    ? normalizeFactionSymbol(symbolId)
+    : "match";
+  const curSym = typeof normalizeFactionSymbol === "function"
+    ? normalizeFactionSymbol(app.character.session.factionSymbol)
+    : "match";
+  if (nextSym === curSym) return;
+  const label = typeof getFactionSymbolById === "function"
+    ? (getFactionSymbolById(nextSym)?.label || nextSym)
+    : nextSym;
+  update("Symbol: " + label, session => {
+    session.factionSymbol = nextSym;
+  });
+}
+
+function setFactionSymbolLayout(patch) {
+  if (!app.character || !app.character.session) return;
+  const cur = typeof normalizeFactionSymbolLayout === "function"
+    ? normalizeFactionSymbolLayout(app.character.session.factionSymbolLayout)
+    : { position: "top-right", size: "md" };
+  const next = typeof normalizeFactionSymbolLayout === "function"
+    ? normalizeFactionSymbolLayout({ ...cur, ...(patch && typeof patch === "object" ? patch : {}) })
+    : { ...cur };
+  if (next.position === cur.position && next.size === cur.size) return;
+  const posMeta = typeof SW5E_SYMBOL_POSITIONS !== "undefined"
+    ? SW5E_SYMBOL_POSITIONS.find(p => p.id === next.position)
+    : null;
+  const sizeMeta = typeof SW5E_SYMBOL_SIZES !== "undefined"
+    ? SW5E_SYMBOL_SIZES.find(s => s.id === next.size)
+    : null;
+  const changedLabel = next.position !== cur.position
+    ? ("Crest position: " + (posMeta?.label || next.position))
+    : ("Crest size: " + (sizeMeta?.label || next.size));
+  update(changedLabel, session => {
+    session.factionSymbolLayout = next;
+  });
+}
+
+const _CUSTOM_PALETTE_CSS_PROPS = Object.freeze([
+  "--blue",
+  "--blue-soft",
+  "--theme-chrome-accent",
+  "--faction-trim",
+  "--faction-watermark-color",
+  "--theme-chrome-secondary"
+]);
+
+function setCustomPaletteSlot(slotKey, hex) {
+  if (!app.character || !app.character.session) return;
+  if (slotKey !== "primary" && slotKey !== "trim" && slotKey !== "secondary") return;
+  const normHex = typeof normalizeHexColor === "function" ? normalizeHexColor(hex) : "";
+  const cur = typeof normalizeCustomPalette === "function"
+    ? normalizeCustomPalette(app.character.session.customPalette)
+    : { primary: "", trim: "", secondary: "" };
+  if (cur[slotKey] === normHex) return;
+  const slotMeta = typeof CUSTOM_PALETTE_SLOTS !== "undefined"
+    ? CUSTOM_PALETTE_SLOTS.find(s => s.key === slotKey)
+    : null;
+  const label = slotMeta ? slotMeta.label : slotKey;
+  const actionLabel = normHex ? ("Custom " + label + ": " + normHex.toUpperCase()) : ("Cleared custom " + label);
+  update(actionLabel, session => {
+    const next = typeof normalizeCustomPalette === "function"
+      ? normalizeCustomPalette(session.customPalette)
+      : { primary: "", trim: "", secondary: "" };
+    next[slotKey] = normHex;
+    session.customPalette = next;
+  });
+}
+
+function resetCustomPalette() {
+  if (!app.character || !app.character.session) return;
+  if (typeof hasCustomPalette === "function" && !hasCustomPalette(app.character.session.customPalette)) return;
+  update("Reset custom palette slots", session => {
+    session.customPalette = { primary: "", trim: "", secondary: "" };
+  });
+}
+
+function applyCustomPaletteTokens(customPalette, faction, isLight) {
+  const targets = [document.documentElement?.style, document.body?.style].filter(Boolean);
+  if (!targets.length) return;
+  const clearProp = prop => {
+    for (const st of targets) st.removeProperty(prop);
+  };
+  const setProp = (prop, val) => {
+    for (const st of targets) st.setProperty(prop, val);
+  };
+  const cp = typeof normalizeCustomPalette === "function"
+    ? normalizeCustomPalette(customPalette)
+    : { primary: "", trim: "", secondary: "" };
+  if (!app.character || !(cp.primary || cp.trim || cp.secondary)) {
+    for (const prop of _CUSTOM_PALETTE_CSS_PROPS) clearProp(prop);
+    return;
+  }
+  const surfaces = typeof resolvePaletteSurfaceHexes === "function"
+    ? resolvePaletteSurfaceHexes(faction, isLight)
+    : (isLight ? ["#ffffff", "#f5f8fa"] : ["#141c23", "#19232c"]);
+
+  if (cp.primary) {
+    const guarded = typeof enforceWcagContrast === "function"
+      ? enforceWcagContrast(cp.primary, surfaces, 4.5)
+      : { hex: cp.primary };
+    const rgb = typeof hexToRgb === "function" ? hexToRgb(guarded.hex) : null;
+    setProp("--blue", guarded.hex);
+    if (rgb) {
+      setProp("--blue-soft", "rgba(" + rgb.r + ", " + rgb.g + ", " + rgb.b + ", " + (isLight ? "0.10" : "0.13") + ")");
+    }
+  } else {
+    clearProp("--blue");
+    clearProp("--blue-soft");
+  }
+
+  if (cp.trim) {
+    const guarded = typeof enforceWcagContrast === "function"
+      ? enforceWcagContrast(cp.trim, surfaces, 3.0)
+      : { hex: cp.trim };
+    setProp("--theme-chrome-accent", guarded.hex);
+    setProp("--faction-trim", guarded.hex);
+    setProp("--faction-watermark-color", guarded.hex);
+  } else {
+    clearProp("--theme-chrome-accent");
+    clearProp("--faction-trim");
+    clearProp("--faction-watermark-color");
+  }
+
+  if (cp.secondary) {
+    const guarded = typeof enforceWcagContrast === "function"
+      ? enforceWcagContrast(cp.secondary, surfaces, 3.0)
+      : { hex: cp.secondary };
+    setProp("--theme-chrome-secondary", guarded.hex);
+  } else {
+    clearProp("--theme-chrome-secondary");
+  }
 }
 
 let _holoPhaseSeed = null;
@@ -236,6 +574,10 @@ function applyThemeAttributes() {
   document.documentElement.setAttribute("data-theme", baseTheme);
   document.body.setAttribute("data-theme", baseTheme);
   document.body.classList.toggle("light", isLight);
+  const sheetWidth = typeof getSheetWidth === "function" ? getSheetWidth() : "standard";
+  app.sheetWidth = sheetWidth;
+  document.documentElement.setAttribute("data-sheet-width", sheetWidth);
+  document.body.setAttribute("data-sheet-width", sheetWidth);
   const faction = app.character && typeof normalizeFactionSkin === "function"
     ? normalizeFactionSkin(app.character.session?.faction)
     : "";
@@ -246,68 +588,116 @@ function applyThemeAttributes() {
     document.documentElement.removeAttribute("data-faction");
     document.body.removeAttribute("data-faction");
   }
+  const factionSymbol = app.character && typeof normalizeFactionSymbol === "function"
+    ? normalizeFactionSymbol(app.character.session?.factionSymbol)
+    : "match";
+  const resolvedSymbol = app.character && typeof resolveFactionSymbol === "function"
+    ? resolveFactionSymbol(faction, factionSymbol)
+    : null;
+  if (app.character && factionSymbol === "none") {
+    document.documentElement.setAttribute("data-faction-symbol", "none");
+    document.body.setAttribute("data-faction-symbol", "none");
+  } else if (resolvedSymbol && resolvedSymbol.id && resolvedSymbol.url) {
+    document.documentElement.setAttribute("data-faction-symbol", resolvedSymbol.id);
+    document.body.setAttribute("data-faction-symbol", resolvedSymbol.id);
+  } else {
+    document.documentElement.removeAttribute("data-faction-symbol");
+    document.body.removeAttribute("data-faction-symbol");
+  }
   const uiDec = app.character && typeof normalizeUiDecorators === "function"
     ? normalizeUiDecorators(app.character.session?.uiDecorators)
-    : { headerAccent: "none", panelFlair: "none", portraitFrame: "none" };
-  if (uiDec.headerAccent && uiDec.headerAccent !== "none") {
-    document.documentElement.setAttribute("data-header-decorator", uiDec.headerAccent);
-    document.body.setAttribute("data-header-decorator", uiDec.headerAccent);
+    : { headerAccents: [], panelFlairs: [], portraitFrames: [], headerAccent: "none", panelFlair: "none", portraitFrame: "none" };
+  const headerTokens = Array.isArray(uiDec.headerAccents) ? uiDec.headerAccents : [];
+  const panelTokens = Array.isArray(uiDec.panelFlairs) ? uiDec.panelFlairs : [];
+  const portraitTokens = Array.isArray(uiDec.portraitFrames) ? uiDec.portraitFrames : [];
+  if (headerTokens.length) {
+    const val = headerTokens.join(" ");
+    document.documentElement.setAttribute("data-header-decorators", val);
+    document.body.setAttribute("data-header-decorators", val);
   } else {
-    document.documentElement.removeAttribute("data-header-decorator");
-    document.body.removeAttribute("data-header-decorator");
+    document.documentElement.removeAttribute("data-header-decorators");
+    document.body.removeAttribute("data-header-decorators");
   }
-  if (uiDec.panelFlair && uiDec.panelFlair !== "none") {
-    document.documentElement.setAttribute("data-panel-decorator", uiDec.panelFlair);
-    document.body.setAttribute("data-panel-decorator", uiDec.panelFlair);
+  if (panelTokens.length) {
+    const val = panelTokens.join(" ");
+    document.documentElement.setAttribute("data-panel-decorators", val);
+    document.body.setAttribute("data-panel-decorators", val);
   } else {
-    document.documentElement.removeAttribute("data-panel-decorator");
-    document.body.removeAttribute("data-panel-decorator");
+    document.documentElement.removeAttribute("data-panel-decorators");
+    document.body.removeAttribute("data-panel-decorators");
   }
-  if (uiDec.portraitFrame && uiDec.portraitFrame !== "none") {
-    document.documentElement.setAttribute("data-portrait-decorator", uiDec.portraitFrame);
-    document.body.setAttribute("data-portrait-decorator", uiDec.portraitFrame);
+  if (portraitTokens.length) {
+    const val = portraitTokens.join(" ");
+    document.documentElement.setAttribute("data-portrait-decorators", val);
+    document.body.setAttribute("data-portrait-decorators", val);
   } else {
-    document.documentElement.removeAttribute("data-portrait-decorator");
-    document.body.removeAttribute("data-portrait-decorator");
+    document.documentElement.removeAttribute("data-portrait-decorators");
+    document.body.removeAttribute("data-portrait-decorators");
   }
-  syncFactionWatermark(faction);
-  syncHeaderClassEmblem(uiDec.headerAccent);
-  const themeBtn = getElementById("theme");
-  const themeState = getElementById("themeState");
-  if (themeBtn) themeBtn.setAttribute("aria-checked", String(!isLight));
-  if (themeState) themeState.textContent = isLight ? "Off" : "On";
+  applyCustomPaletteTokens(app.character?.session?.customPalette, faction, isLight);
+  syncFactionWatermark(faction, factionSymbol);
+  syncHeaderClassEmblem(headerTokens.includes("class-emblem") ? "class-emblem" : "none");
   syncHolopadPhaseSeed(baseTheme);
   syncStarfieldShell(baseTheme);
 }
 
-function syncFactionWatermark(faction) {
+function syncFactionWatermark(faction, factionSymbol = "match", factionSymbolLayout = undefined) {
   const dashboard = getElementById("dashboard");
+  let stage = dashboard ? dashboard.querySelector(":scope > .factionWatermarkStage") : null;
   let el = getElementById("factionWatermark");
-  const meta = faction && typeof getFactionSkinById === "function"
-    ? getFactionSkinById(faction)
-    : null;
-  if (!dashboard || !meta || !meta.id || !meta.ready || !meta.crestUrl) {
+  const rawLayout = factionSymbolLayout !== undefined
+    ? factionSymbolLayout
+    : app.character?.session?.factionSymbolLayout;
+  const layout = typeof normalizeFactionSymbolLayout === "function"
+    ? normalizeFactionSymbolLayout(rawLayout)
+    : { position: "top-right", size: "md" };
+  let resolved = null;
+  if (typeof resolveFactionSymbol === "function") {
+    resolved = resolveFactionSymbol(faction, factionSymbol);
+  } else {
+    const meta = faction && typeof getFactionSkinById === "function" ? getFactionSkinById(faction) : null;
+    if (meta && meta.id && meta.ready && meta.crestUrl) {
+      resolved = { mode: "match", id: meta.id, label: meta.label, url: meta.crestUrl, aurebeshDecode: Boolean(meta.aurebeshDecode) };
+    }
+  }
+  if (!dashboard || !resolved || !resolved.id || !resolved.url) {
     if (el) {
       el.hidden = true;
       el.removeAttribute("data-faction-crest");
+      el.dataset.symbolPos = layout.position;
+      el.dataset.symbolSize = layout.size;
       if (typeof applySvgMaskIcon === "function") applySvgMaskIcon(el, "");
     }
+    if (stage) stage.hidden = true;
     return;
   }
+  if (!stage) {
+    stage = document.createElement("div");
+    stage.className = "factionWatermarkStage";
+    stage.setAttribute("aria-hidden", "true");
+    dashboard.insertBefore(stage, dashboard.firstChild);
+  } else if (stage !== dashboard.firstChild) {
+    dashboard.insertBefore(stage, dashboard.firstChild);
+  }
+  stage.hidden = false;
   if (!el) {
     el = document.createElement("span");
     el.id = "factionWatermark";
     el.className = "factionWatermark";
     el.setAttribute("aria-hidden", "true");
-    dashboard.insertBefore(el, dashboard.firstChild);
+    stage.appendChild(el);
+  } else if (el.parentElement !== stage) {
+    stage.appendChild(el);
   }
   el.hidden = false;
-  if (el.dataset.factionCrest !== meta.id) {
-    el.dataset.factionCrest = meta.id;
+  el.dataset.symbolPos = layout.position;
+  el.dataset.symbolSize = layout.size;
+  if (el.dataset.factionCrest !== resolved.id) {
+    el.dataset.factionCrest = resolved.id;
     if (typeof applySvgMaskIcon === "function") {
-      applySvgMaskIcon(el, "./" + meta.crestUrl);
+      applySvgMaskIcon(el, "./" + resolved.url);
     }
-    if (meta.aurebeshDecode && typeof triggerAurebeshDecodeFlash === "function") {
+    if (resolved.aurebeshDecode && typeof triggerAurebeshDecodeFlash === "function") {
       const sub = getElementById("characterSubtitle");
       if (sub) triggerAurebeshDecodeFlash(sub, { cooldownMs: 0 });
     }
@@ -321,7 +711,10 @@ const _CLASS_EMBLEM_SLOTS = Object.freeze([
 ]);
 
 function syncHeaderClassEmblem(headerAccent) {
-  const preset = (headerAccent === "class-emblem" && app.character && typeof resolveClassThemePreset === "function")
+  const hasClassEmblem = Array.isArray(headerAccent)
+    ? headerAccent.includes("class-emblem")
+    : headerAccent === "class-emblem";
+  const preset = (hasClassEmblem && app.character && typeof resolveClassThemePreset === "function")
     ? resolveClassThemePreset(app.character.profile, app.character.session)
     : null;
   for (const slot of _CLASS_EMBLEM_SLOTS) {
@@ -395,11 +788,15 @@ function syncStarfieldShell(baseTheme) {
 function openLevelUpShell(trigger = null) {
   if (!app.character || app.character.profile?.isStatblock) return Promise.resolve();
   const trig = trigger || document.activeElement || null;
-  if (typeof openCharacterLeveler === "function") {
+  const need = ["archetypes", "powers", "equipment"];
+  if (typeof openCharacterLeveler === "function" && need.every(isLazyCatalogLoaded)) {
     openCharacterLeveler(trig);
     return Promise.resolve();
   }
-  return loadLazyScript("application/leveler.js")
+  return Promise.all([
+    ensureLazyCatalogs(need),
+    typeof openCharacterLeveler === "function" ? Promise.resolve() : loadLazyScript("application/leveler.js")
+  ])
     .then(() => {
       if (typeof openCharacterLeveler === "function") openCharacterLeveler(trig);
     })
@@ -538,7 +935,7 @@ function _renderSlotRows(container, opts = {}) {
       if (!slot.active) {
         const openBtn = document.createElement("button");
         openBtn.type = "button";
-        openBtn.className = "restPrimary";
+        openBtn.className = "slotOpenBtn";
         openBtn.textContent = inModal ? "Switch" : "Open";
         openBtn.addEventListener("click", () => {
           _cmEditingSlotId = null;
@@ -584,11 +981,15 @@ function _renderSlotRows(container, opts = {}) {
 }
 
 function renderEmptySavedCharacters() {
+  const emptySheet = getElementById("emptySheet");
+  const preview = getElementById("emptySheetPreview");
   const wrap = getElementById("emptySavedWrap");
   const list = getElementById("emptySavedList");
   const countEl = getElementById("emptySavedCount");
-  if (!wrap || !list) return;
   const slots = typeof listCharacterSlots === "function" ? listCharacterSlots() : [];
+  if (emptySheet) emptySheet.dataset.emptyMode = slots.length > 0 ? "returning" : "first-run";
+  if (preview) preview.hidden = slots.length > 0;
+  if (!wrap || !list) return;
   wrap.hidden = slots.length === 0;
   if (countEl) countEl.textContent = slots.length + " saved locally";
   if (slots.length) _renderSlotRows(list, { inModal: false });
@@ -603,7 +1004,7 @@ function renderCharacterManagerModal() {
   intro.className = "muted slotIntro";
   intro.textContent = slots.length
     ? ("Saved locally in this browser (" + slots.length + " character" + (slots.length === 1 ? "" : "s") + "). Switching characters preserves each slot’s HP, resources, and active effects.")
-    : "Characters are saved locally in your browser so you can switch between campaigns and builds offline.";
+    : "Characters are saved locally in your browser so you can switch between campaigns and builds anytime.";
   const listWrap = document.createElement("div");
   listWrap.className = "library slotList";
   body.replaceChildren(intro, listWrap);
@@ -621,22 +1022,199 @@ function openCharacterManagerModal(trigger = null) {
   getElementById("characterManagerTitle")?.focus();
 }
 
-function render() {
-  const run = () => _renderInner();
+let _lastRenderedCharacterKey = "";
+let _lastEffectCount = 0;
+const _renderStats = {
+  fullRenders: 0,
+  partialRenders: 0,
+  panels: { healthBar: 0, health: 0, deathPips: 0, effects: 0, actions: 0, resources: 0, skills: 0, binder: 0, companions: 0 }
+};
+
+function getRenderStats() {
+  return {
+    fullRenders: _renderStats.fullRenders,
+    partialRenders: _renderStats.partialRenders,
+    panels: { ..._renderStats.panels }
+  };
+}
+
+function resetRenderStats() {
+  _renderStats.fullRenders = 0;
+  _renderStats.partialRenders = 0;
+  for (const k of Object.keys(_renderStats.panels)) _renderStats.panels[k] = 0;
+}
+
+function render(scope = null) {
+  const run = () => _renderInner(scope);
   if (typeof withEffectCache === "function") return withEffectCache(run);
   return run();
 }
 
-function _renderInner() {
+function _syncTopFeedbackUndoAndAudit(character) {
+  getElementById("loadError").hidden = true;
+  getElementById("notice").textContent = notice;
+  getElementById("feedback").hidden = !notice;
+  if (getElementById("characterManagerModal")?.open) {
+    renderCharacterManagerModal();
+  }
+  if (getElementById("companionModal")?.open && typeof _renderCompanionModal === "function") {
+    _renderCompanionModal();
+  }
+  if (getElementById("compTraitPickerModal")?.open && typeof _renderCompanionTraitPicker === "function" && typeof _activeCompanionId !== "undefined" && _activeCompanionId) {
+    _renderCompanionTraitPicker(_activeCompanionId);
+  }
+  if (getElementById("preferencesModal")?.open && typeof renderPreferencesModal === "function") {
+    renderPreferencesModal();
+  }
+  const setupBtn = getElementById("setupAuditBtn");
+  if (setupBtn) {
+    const pending = character
+      ? (typeof getCachedCharacterAuditPending === "function"
+        ? getCachedCharacterAuditPending(character)
+        : (typeof auditCharacterCompleteness === "function"
+          ? auditCharacterCompleteness(character.profile, character.session).filter(it => it.severity !== "info")
+          : []))
+      : [];
+    setupBtn.hidden = !pending.length;
+    if (pending.length) {
+      setupBtn.textContent = "Setup · " + pending.length;
+      setupBtn.title = pending.length + " missing feature" + (pending.length === 1 ? "" : "s") + " or unresolved choice" + (pending.length === 1 ? "" : "s");
+    }
+  }
+  for (const id of ["undo", "feedbackUndo"]) {
+    const button = getElementById(id);
+    if (!button) continue;
+    if (id === "undo") {
+      button.hidden = !character && !app.history.length;
+    }
+    button.disabled = !app.history.length;
+    button.title = app.history.length ? "Undo · " + app.history.at(-1).label : "Undo";
+  }
+}
+
+function _renderPartialInner(character, scope) {
+  _renderStats.partialRenders++;
+  _syncTopFeedbackUndoAndAudit(character);
+  const active = document.activeElement;
+  const identity = active?.dataset?.skill ? ["data-skill", active.dataset.skill] :
+    active?.ariaLabel ? ["aria-label", active.ariaLabel] : null;
+  const { profile, session } = character;
+
+  if (scope.companions) {
+    renderCompanionBar(profile, session);
+    _renderStats.panels.companions++;
+  }
+  let effectCount = _lastEffectCount;
+  if (scope.effects) {
+    effectCount = renderEffects(profile, session);
+    _lastEffectCount = effectCount;
+    _renderStats.panels.effects++;
+  }
+  if (scope.health) {
+    renderHealth(profile, session, effectCount);
+    _renderStats.panels.health++;
+  } else if (scope.healthOnly && typeof renderHealthBarOnly === "function") {
+    renderHealthBarOnly(profile, session);
+    _renderStats.panels.healthBar++;
+  }
+  if (scope.actions) {
+    renderActions(profile, session);
+    _renderStats.panels.actions++;
+  }
+  if (scope.resources) {
+    renderResources(profile, session);
+    _renderStats.panels.resources++;
+  } else if (scope.deathPips && typeof renderDeathPips === "function") {
+    renderDeathPips(profile, session);
+    _renderStats.panels.deathPips++;
+  }
+  if (scope.skills) {
+    renderSkills(profile, session);
+    _renderStats.panels.skills++;
+  }
+  if (scope.binder) {
+    _binderDirty = true;
+    const binderOpen = Boolean(getElementById("binderDetails")?.open);
+    const anyCatalogOpen = Boolean(
+      getElementById("itemCatalog")?.open || getElementById("featCatalog")?.open ||
+      getElementById("powerCatalog")?.open || getElementById("optionCatalog")?.open
+    );
+    if (profile.isStatblock && typeof renderStatblockBinder === "function") {
+      renderStatblockBinder(profile, session);
+      _syncBinderTabBadges(profile, session);
+    } else if (binderOpen || anyCatalogOpen) {
+      _renderBinderNow(profile, session);
+    } else {
+      _syncBinderTabBadges(profile, session);
+    }
+    _renderStats.panels.binder++;
+  }
+  if (identity && active && !active.isConnected) {
+    const [key, value] = identity;
+    [...document.querySelectorAll("button[" + key + "]")].find(button =>
+      button.getAttribute(key) === value && !button.disabled && button.getClientRects().length)?.focus({ preventScroll: true });
+  }
+}
+
+function _renderTopBrand(character) {
+  const nameEl = getElementById("characterName");
+  if (!nameEl) return;
+  const displayName = character?.profile?.name ? String(character.profile.name).trim() : "";
+  if (character) {
+    nameEl.classList.remove("is-brand-logo");
+    nameEl.textContent = displayName || "Unnamed character";
+    return;
+  }
+  nameEl.classList.add("is-brand-logo");
+  let logo = getElementById("topBrandLogo");
+  if (!logo || !nameEl.contains(logo)) {
+    nameEl.replaceChildren();
+    logo = document.createElement("span");
+    logo.id = "topBrandLogo";
+    logo.className = "swUiIcon swTopLogo";
+    logo.dataset.uiIcon = "sw5eLogo";
+    logo.setAttribute("aria-hidden", "true");
+    nameEl.appendChild(logo);
+    const sr = document.createElement("span");
+    sr.className = "srOnly";
+    sr.textContent = "SW5e Character Viewer";
+    nameEl.appendChild(sr);
+  }
+  if (typeof applySvgMaskIcon === "function" && typeof resolveUiIconUrl === "function") {
+    const url = resolveUiIconUrl("sw5eLogo");
+    if (url) applySvgMaskIcon(logo, url);
+  }
+}
+
+function _renderInner(scope = null) {
+  const character = app.character;
+  const charKey = character?.profile ? (String(character.profile.id || "") + "|" + String(character.profile.name || "") + "|" + (character.profile.isStatblock ? "sb" : "pc")) : "";
+  if (scope && !scope.full && character && charKey && charKey === _lastRenderedCharacterKey && !getElementById("playSheet")?.hidden) {
+    return _renderPartialInner(character, scope);
+  }
+  _renderStats.fullRenders++;
+  _lastRenderedCharacterKey = charKey;
   getElementById("loadError").hidden = true;
   applyThemeAttributes();
-  const character = app.character;
+  if (character) {
+    const missingCatalogs = requiredCatalogsForCharacter(character).filter(k => !isLazyCatalogLoaded(k) && !_failedLazyCatalogs.has(k));
+    if (missingCatalogs.length) {
+      ensureCharacterCatalogs(character).then(didLoad => {
+        const stillSameChar = app.character === character ||
+          Boolean(character.profile?.id && app.character?.profile?.id === character.profile.id);
+        if (didLoad && stillSameChar) {
+          if (typeof markCharacterAuditDirty === "function") markCharacterAuditDirty();
+          render();
+        }
+      });
+    }
+  }
   const slots = typeof listCharacterSlots === "function" ? listCharacterSlots() : [];
   getElementById("playSheet").hidden = !character;
   getElementById("emptySheet").hidden = Boolean(character);
   getElementById("stickyState").hidden = !character;
   document.querySelector(".mobileNav").hidden = !character;
-  getElementById("characterName").textContent = character?.profile.name || "SW5e Character Viewer";
+  _renderTopBrand(character);
   const _mcList = character && typeof characterClasses === "function" ? characterClasses(character.profile, character.session) : [];
   const _clsDisp = character && typeof formatClassSummary === "function" ? formatClassSummary(character.profile, character.session) : (character?.profile.className || "");
   getElementById("characterSubtitle").textContent = character
@@ -702,30 +1280,15 @@ function _renderInner() {
     if (!canEditSb) editSbBtn.title = "Load a statblock to edit";
     else editSbBtn.removeAttribute("title");
   }
+  const closeSheetBtn = getElementById("closeSheetBtn");
+  if (closeSheetBtn) {
+    closeSheetBtn.hidden = !hasChar;
+    closeSheetBtn.disabled = !hasChar;
+    closeSheetBtn.removeAttribute("title");
+  }
   const slotsCountEl = getElementById("characterSlotsCount");
   if (slotsCountEl) slotsCountEl.textContent = String(slots.length);
-  if (getElementById("characterManagerModal")?.open) {
-    renderCharacterManagerModal();
-  }
-  if (getElementById("companionModal")?.open && typeof _renderCompanionModal === "function") {
-    _renderCompanionModal();
-  }
-  const setupBtn = getElementById("setupAuditBtn");
-  if (setupBtn) {
-    const pending = (character && typeof auditCharacterCompleteness === "function")
-      ? auditCharacterCompleteness(character.profile, character.session).filter(it => it.severity !== "info")
-      : [];
-    setupBtn.hidden = !pending.length;
-    if (pending.length) {
-      setupBtn.textContent = "Setup · " + pending.length;
-      setupBtn.title = pending.length + " missing feature" + (pending.length === 1 ? "" : "s") + " or unresolved choice" + (pending.length === 1 ? "" : "s");
-    }
-  }
-  for (const id of ["undo", "feedbackUndo"]) {
-    const button = getElementById(id);
-    button.disabled = !app.history.length;
-    button.title = app.history.length ? "Undo · " + app.history.at(-1).label : "Undo";
-  }
+  _syncTopFeedbackUndoAndAudit(character);
   if (!character) {
     renderEmptySavedCharacters();
     return;
@@ -738,11 +1301,19 @@ function _renderInner() {
     loadLazyScript("application/statblock-sheet.js").then(() => render()).catch(() => {});
   }
   renderCompanionBar(profile, session);
+  _renderStats.panels.companions++;
   const effects = renderEffects(profile, session);
+  _lastEffectCount = effects;
+  _renderStats.panels.effects++;
   renderHealth(profile, session, effects);
+  _renderStats.panels.health++;
   renderActions(profile, session);
+  _renderStats.panels.actions++;
   renderResources(profile, session);
+  _renderStats.panels.resources++;
   renderSkills(profile, session);
+  _renderStats.panels.skills++;
+  _renderStats.panels.binder++;
   const binderHeaderMeta = getElementById("binderHeaderMeta");
   if (binderHeaderMeta) binderHeaderMeta.textContent = _formatBinderHeaderMeta(profile, session);
   const binderOpen = Boolean(getElementById("binderDetails")?.open);
@@ -1095,34 +1666,61 @@ function createTabController(ids, onSelect = null) {
 }
 
 
-function wireSheetMenu() {
-  const btn = getElementById("sheetMenuBtn");
-  const panel = getElementById("sheetMenuPanel");
-  if (!btn || !panel) return;
+const _topBarMenuControllers = [];
+
+function closeAllTopBarMenus(exceptController = null) {
+  for (const ctrl of _topBarMenuControllers) {
+    if (ctrl !== exceptController && !ctrl.panel.hidden) ctrl.setOpen(false);
+  }
+}
+
+function wireTopBarMenu(btnId, panelId, opts = {}) {
+  const btn = getElementById(btnId);
+  const panel = getElementById(panelId);
+  if (!btn || !panel) return null;
+  const maxRefWidth = opts.maxWidth || 440;
+  const keepOpenIds = new Set(opts.keepOpenIds || []);
   const enabledMenuItems = () => [...panel.querySelectorAll("button")].filter(b => !b.disabled && !b.hidden && !b.closest("[hidden]"));
+  const controller = { btn, panel, setOpen: null };
   const setOpen = (open, focusMode = null) => {
+    if (open) closeAllTopBarMenus(controller);
     panel.style.transform = "";
+    panel.style.left = "";
+    panel.style.right = "";
+    panel.style.maxHeight = "";
     if (open) {
       const rect = btn.getBoundingClientRect();
-      const vw = window.innerWidth || document.documentElement.clientWidth || 1280;
-      const alignLeft = rect.right < Math.min(440, vw - 24) && (vw - rect.left >= rect.right);
+      const vw = document.documentElement.clientWidth || window.innerWidth || 1280;
+      const alignLeft = rect.right < Math.min(maxRefWidth, vw - 24) && (vw - rect.left >= rect.right);
       panel.classList.toggle("align-left", alignLeft);
     }
     panel.hidden = !open;
     btn.setAttribute("aria-expanded", String(open));
     if (open) {
       const pr = panel.getBoundingClientRect();
-      const vw = window.innerWidth || document.documentElement.clientWidth || 1280;
+      const vw = document.documentElement.clientWidth || window.innerWidth || 1280;
+      const vh = document.documentElement.clientHeight || window.innerHeight || 900;
+      const availH = Math.floor(vh - pr.top - 14);
+      if (availH > 0) panel.style.maxHeight = Math.max(180, availH) + "px";
       let shiftX = 0;
       if (pr.right > vw - 12) shiftX = (vw - 12) - pr.right;
       else if (pr.left < 12) shiftX = 12 - pr.left;
-      if (Math.abs(shiftX) >= 1) panel.style.transform = "translateX(" + Math.round(shiftX) + "px)";
+      if (Math.abs(shiftX) >= 1) {
+        if (panel.classList.contains("align-left")) {
+          panel.style.left = Math.round(shiftX) + "px";
+        } else {
+          panel.style.right = Math.round(-shiftX) + "px";
+        }
+      }
       if (focusMode) {
         const items = enabledMenuItems();
         if (items.length) (focusMode === "last" ? items[items.length - 1] : items[0]).focus();
       }
     }
   };
+  controller.setOpen = setOpen;
+  _topBarMenuControllers.push(controller);
+
   btn.addEventListener("click", event => {
     event.stopPropagation();
     setOpen(panel.hidden);
@@ -1137,6 +1735,10 @@ function wireSheetMenu() {
     }
   });
   panel.addEventListener("keydown", event => {
+    if (event.key === "Tab") {
+      setOpen(false);
+      return;
+    }
     const items = enabledMenuItems();
     if (!items.length) return;
     const idx = items.indexOf(document.activeElement);
@@ -1156,10 +1758,10 @@ function wireSheetMenu() {
   });
   panel.addEventListener("click", event => {
     const item = event.target.closest("button");
-    if (item && item.id !== "theme") setOpen(false);
+    if (item && !keepOpenIds.has(item.id) && item.getAttribute("role") !== "switch") setOpen(false);
   });
   document.addEventListener("click", event => {
-    if (!panel.hidden && !panel.contains(event.target) && event.target !== btn) setOpen(false);
+    if (!panel.hidden && !panel.contains(event.target) && event.target !== btn && !btn.contains(event.target)) setOpen(false);
   });
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && !panel.hidden) {
@@ -1167,11 +1769,24 @@ function wireSheetMenu() {
       btn.focus();
     }
   });
+  return controller;
+}
+
+function wireSheetMenu() {
+  const sheetMenu = wireTopBarMenu("sheetMenuBtn", "sheetMenuPanel", { maxWidth: 440 });
+  const btn = sheetMenu?.btn || getElementById("sheetMenuBtn");
+
+  const footerVer = getElementById("appFooterVersion");
+  if (footerVer && typeof SW5E_APP_VERSION !== "undefined" && SW5E_APP_VERSION) {
+    footerVer.textContent = String(SW5E_APP_VERSION);
+  }
+
   getElementById("emptyImportBtn")?.addEventListener("click", () => getElementById("importButton")?.click());
   getElementById("emptyBrowseStatblocksBtn")?.addEventListener("click", ev => openStatblockBrowserShell(ev.currentTarget));
   getElementById("emptyImportStatblockBtn")?.addEventListener("click", ev => openStatblockImportShell(ev.currentTarget));
   getElementById("emptyNewStatblockBtn")?.addEventListener("click", ev => openStatblockCreatorShell(ev.currentTarget));
   getElementById("emptyNewCharacterBtn")?.addEventListener("click", ev => openCharacterCreatorShell(ev.currentTarget));
+  getElementById("emptyGlobalSearchBtn")?.addEventListener("click", ev => openGlobalSearch(ev.currentTarget));
   getElementById("newCharacterBtn")?.addEventListener("click", () => openCharacterCreatorShell(btn));
   getElementById("levelUpBtn")?.addEventListener("click", () => openLevelUpShell(btn));
   getElementById("browseStatblocksBtn")?.addEventListener("click", () => openStatblockBrowserShell(btn));
@@ -1182,11 +1797,15 @@ function wireSheetMenu() {
       openStatblockCreatorShell(btn, { statblock: app.character.profile.statblock });
     }
   });
+  getElementById("closeSheetBtn")?.addEventListener("click", () => {
+    if (typeof closeActiveCharacter === "function") closeActiveCharacter();
+    getElementById("characterName")?.focus();
+  });
   getElementById("sheetCompanionsBtn")?.addEventListener("click", () => openCompanionsShell(btn));
   getElementById("openCharacterManagerBtn")?.addEventListener("click", () => openCharacterManagerModal(btn));
-  getElementById("appearanceBtn")?.addEventListener("click", () => openAppearanceShell(btn));
-  getElementById("aboutBtn")?.addEventListener("click", () => openAboutShell(btn));
-  getElementById("feedbackBtn")?.addEventListener("click", () => openFeedbackShell(btn));
+  getElementById("appearanceBtn")?.addEventListener("click", ev => openPreferencesShell(ev.currentTarget));
+  getElementById("aboutBtn")?.addEventListener("click", ev => openAboutShell(ev.currentTarget));
+  getElementById("feedbackBtn")?.addEventListener("click", ev => openFeedbackShell(ev.currentTarget));
 }
 
 function renderCompanionBar(profile, session) {
@@ -1215,6 +1834,22 @@ function renderCompanionBar(profile, session) {
   const list = appendText(bar, "div", "");
   list.className = "compBarChips";
 
+  if (typeof SW5E_COMPANION_TRAITS === "undefined" && typeof loadLazyScript === "function") {
+    const needsTraitCatalog = companions.some(c =>
+      Array.isArray(c?.selectedTraits) && c.selectedTraits.some(id => !c.selectedTraitSnapshots?.[id])
+    );
+    if (needsTraitCatalog && !renderCompanionBar._traitsLoading) {
+      renderCompanionBar._traitsLoading = true;
+      loadLazyScript("catalogs/companion-traits.js")
+        .then(() => {
+          renderCompanionBar._traitsLoading = false;
+          if (app?.character?.profile && app?.character?.session) {
+            renderCompanionBar(app.character.profile, app.character.session);
+          }
+        })
+        .catch(() => { renderCompanionBar._traitsLoading = false; });
+    }
+  }
   for (const c of companions) {
     if (!c || typeof c !== "object") continue;
     const barStats = typeof computeCompanionBarStats === "function"
@@ -1232,10 +1867,14 @@ function renderCompanionBar(profile, session) {
     chip.className = "compBarChip" + (barStats?.isZeroHp ? " is-zero" : (barStats?.isLowHp ? " is-low" : ""));
     chip.dataset.companionId = c.id;
     chip.setAttribute("aria-haspopup", "dialog");
-    if (typeof resolveCompanionArtwork === "function" && typeof createArtworkFigure === "function") {
+    if (typeof resolveCompanionArtwork === "function") {
       const compArt = resolveCompanionArtwork(c);
-      const barFig = compArt ? createArtworkFigure(compArt, { variant: "companionBar", decorative: true }) : null;
-      if (barFig) chip.append(barFig);
+      const barVisual = (compArt && compArt.isPortraitConfigured && typeof createPortraitElement === "function")
+        ? createPortraitElement(compArt, { variant: "companionBar", decorative: true })
+        : (compArt && typeof createArtworkFigure === "function"
+            ? createArtworkFigure(compArt, { variant: "companionBar", decorative: true })
+            : null);
+      if (barVisual) chip.append(barVisual);
     }
     appendText(chip, "strong", c.name || "Companion");
     const statsTxt = `${curHp}/${maxHp} HP${temp > 0 ? " (+" + temp + ")" : ""} · AC ${effAc}` + (condCount ? ` · ${condCount} cond` : "");
@@ -1263,11 +1902,21 @@ function wirePortraitModal() {
   getElementById("portraitCancelBtn")?.addEventListener("click", () => dlg.close());
   dlg.addEventListener("close", () => {
     const trig = dlg._trigger;
+    const actorType = dlg._actorType;
     dlg._trigger = null;
+    dlg._actorType = null;
+    let targetTrig = trig;
+    if (targetTrig && !targetTrig.isConnected) {
+      if (actorType === "companion") {
+        targetTrig = getElementById("compSheetPortraitBtn") || getElementById("compIdentityTitleBtn") || null;
+      } else if (actorType === "pc") {
+        targetTrig = getElementById("pcSheetPortraitBtn") || null;
+      }
+    }
     if (typeof restoreDialogFocus === "function") {
-      restoreDialogFocus(trig);
-    } else if (trig && trig.isConnected && typeof trig.focus === "function") {
-      trig.focus({ preventScroll: true });
+      restoreDialogFocus(targetTrig);
+    } else if (targetTrig && targetTrig.isConnected && typeof targetTrig.focus === "function") {
+      targetTrig.focus({ preventScroll: true });
     }
   });
 }
@@ -1343,11 +1992,12 @@ function wireViewer() {
     openFeedbackShell(ev.currentTarget, ctx);
   });
   getElementById("infoBack")?.addEventListener("click", () => { if (typeof popInfoModal === "function") popInfoModal(); });
+  getElementById("infoOriginBack")?.addEventListener("click", () => { if (typeof returnToInfoOrigin === "function") returnToInfoOrigin(); });
   wireSheetMenu();
   wireCharacterManagerModal();
 wirePortraitModal();
   wireMobileNav();
-  wireImportDialog();
+  wireImportDialogShell();
   getElementById("formTitle")?.addEventListener("click", showCharacterInfo);
   getElementById("setupAuditBtn")?.addEventListener("click", ev => { if (typeof openCharacterAuditModal === "function") openCharacterAuditModal(ev.currentTarget); });
   getElementById("openGlobalSearchBtn")?.addEventListener("click", ev => { openGlobalSearch(ev.currentTarget); });
@@ -1423,7 +2073,7 @@ wirePortraitModal();
       hpTerms.push({ label: "Override", value: String(profile.hpOverride) });
     } else {
       if (profile.hpDice) hpTerms.push({ label: "Hit Dice", value: String(profile.hpDice) });
-      hpTerms.push({ label: profile.level + "×CON", value: signed(conTotal), signed: true });
+      hpTerms.push({ label: profile.level + "×Constitution", value: signed(conTotal), signed: true });
       if (spHp) hpTerms.push({ label: profile.species || "Species", value: signed(spHp), signed: true, source: profile.species ? { kind: "species", name: profile.species } : null });
       const hpEffPop = typeof resolveHpEffects === "function" ? resolveHpEffects(profile, session) : null;
       const featHpSrcs = (hpEffPop?.sources || []).filter(s => s.kind === "feat").map(s => ({ label: s.name, source: s.sourceObj || { kind: "feat", name: s.name } }));
@@ -1533,7 +2183,6 @@ wirePortraitModal();
       ["Damage at 0 HP", "1 failure (2 failures on a critical hit)"]
     ], "SW5e Player's Handbook Ch. 9 · Any healing immediately resets death saves and wakes you up.");
   });
-  getElementById("theme").addEventListener("click", () => { const fallbackTheme = typeof DEFAULT_BASE_THEME === "string" ? DEFAULT_BASE_THEME : "starfield"; const cur = typeof normalizeBaseTheme === "function" ? normalizeBaseTheme(app.theme, Boolean(app.light)) : (app.light ? "light" : fallbackTheme); setBaseTheme(cur === "light" ? "dark" : "light"); });
   getElementById("exportBackup")?.addEventListener("click", () => {
     const json = exportStateJSON();
     if (!json) return;
@@ -1575,7 +2224,6 @@ wirePortraitModal();
     ["addTemp", "Gained temporary HP", (session, profile, amount) => {
       if (amount > session.temp) { session.temp = amount; session.tempSource = ""; }
     }],
-    ["setTemp", "Set temporary HP", (session, profile, amount) => { session.temp = amount; session.tempSource = ""; }],
     ["clearTemp", "Cleared temporary HP", session => { session.temp = 0; session.tempSource = ""; }]
   ]) {
     getElementById(id).addEventListener("click", event => {

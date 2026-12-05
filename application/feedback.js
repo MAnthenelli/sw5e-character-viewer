@@ -511,7 +511,7 @@ function _ensureFeedbackModal() {
   dlg.addEventListener("close", () => {
     const trig = dlg._trigger || null;
     dlg._trigger = null;
-    if (typeof restoreDialogFocus === "function") restoreDialogFocus(trig, document.getElementById("sheetMenuBtn"));
+    if (typeof restoreDialogFocus === "function") restoreDialogFocus(trig, document.getElementById("feedbackBtn") || document.getElementById("sheetMenuBtn"));
   });
 
   // Build category chips

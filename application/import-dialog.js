@@ -228,6 +228,8 @@ async function onImportFile(event) {
 }
 
 function wireImportDialog() {
+  if (wireImportDialog._wired) return;
+  wireImportDialog._wired = true;
   const importDialog = getElementById("importDialog");
   wireDialogDismissal(importDialog, getElementById("closeImport"));
   importDialog.addEventListener("close", () => {
@@ -240,7 +242,11 @@ function wireImportDialog() {
     }
   });
   getElementById("cancelImport")?.addEventListener("click", () => importDialog.close());
-  getElementById("importButton").addEventListener("click", () => getElementById("characterFile").click());
+  const impBtn = getElementById("importButton");
+  if (impBtn && !impBtn._sw5eImportWired) {
+    impBtn._sw5eImportWired = true;
+    impBtn.addEventListener("click", () => getElementById("characterFile").click());
+  }
   getElementById("characterFile").addEventListener("change", onImportFile);
   getElementById("importForm").addEventListener("submit", event => {
     event.preventDefault();

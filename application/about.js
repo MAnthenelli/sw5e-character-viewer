@@ -1,5 +1,5 @@
 /* ============================================================================
-   Pass 6T.7a.2 & Pass 6T.30c: Exhaustive Researched About/Credits Attribution Modal
+   Pass 6T.7a.2, Pass 6T.30c & Pass M7u.22: Exhaustive Researched About/Credits Attribution Modal
    Lazy-loaded via loadLazyScript("application/about.js"); precached in sw.js.
    Offline-first app/PWA info, named SW5e creators/Jedi Council/website/contributors,
    per-author Game-icons.net CC BY 3.0 attribution (Lorc & Delapouite), verified
@@ -13,6 +13,7 @@ const SW5E_ABOUT_CREDITS = Object.freeze({
     summary: "Offline-first Progressive Web App for Star Wars 5th Edition character sheets, statblocks, and companions.",
     facts: Object.freeze([
       Object.freeze({ label: "Architecture", value: "Vanilla HTML, CSS, and JavaScript PWA — zero external CDNs or telemetry" }),
+      Object.freeze({ label: "Development", value: "Built using Google Neon for coding only — all artwork is gathered from existing SW5e projects" }),
       Object.freeze({ label: "Storage & Backups", value: "Saved locally in your browser with portable JSON export and import" }),
       Object.freeze({ label: "Import Support", value: "Compatible with SW5e Website Builder 0.7.6 JSON exports and Markdown statblocks" })
     ])
@@ -160,7 +161,7 @@ const SW5E_ABOUT_CREDITS = Object.freeze({
         Object.freeze({
           name: "Rulebook, Character & Statblock Artwork",
           credit: "SW5e Credited Illustrators & Community Artists",
-          detail: "Offline species, class, archetype, statblock, and companion artwork sourced from SW5e rulebooks and community art assets, crediting illustrators and references on sw5e.com/credits including Darren Tan, Chris Trevas, Brian Rood, Dave Seeley, Jake Murray, Terryl Whitlatch, Cristi Balanescu, Jacob Blackmon, Jason Edmiston, David Kegg, Anna Christenson, Arden Beckwith, William O'Connor, Sam Wood, Fantasy Flight Games, Playking57, Karbacca, Zodd, and additional credited artists.",
+          detail: "All artwork is gathered from existing SW5e projects (SW5e rulebooks, website assets, and community art packs — never AI-generated), crediting illustrators and references on sw5e.com/credits including Darren Tan, Chris Trevas, Brian Rood, Dave Seeley, Jake Murray, Terryl Whitlatch, Cristi Balanescu, Jacob Blackmon, Jason Edmiston, David Kegg, Anna Christenson, Arden Beckwith, William O'Connor, Sam Wood, Fantasy Flight Games, Playking57, Karbacca, Zodd, and additional credited artists.",
           url: "https://sw5e.com/credits",
           urlLabel: "Full SW5e Art Credits"
         })
@@ -186,11 +187,12 @@ function _ensureAboutModal() {
   dlg = document.createElement("dialog");
   dlg.id = "aboutModal";
   dlg.className = "sheetDialog modalReading";
+  dlg.setAttribute("aria-modal", "true");
   dlg.setAttribute("aria-labelledby", "aboutModalTitle");
   dlg.innerHTML = [
     '<div class="dialogHeader">',
     '  <div><h2 id="aboutModalTitle" tabindex="-1">About &amp; credits</h2><div id="aboutModalSub" class="muted">Offline-first SW5e Character Viewer PWA</div></div>',
-    '  <button type="button" id="closeAboutModal" class="dialogClose" aria-label="Close">×</button>',
+    '  <button type="button" id="closeAboutModal" class="dialogClose" aria-label="Close"><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>',
     '</div>',
     '<div id="aboutModalBody" class="dialogBody aboutBody"></div>',
     '<footer class="row wrap dialogFooter">',
@@ -210,7 +212,7 @@ function _ensureAboutModal() {
   dlg.addEventListener("close", () => {
     const trig = dlg._trigger || null;
     dlg._trigger = null;
-    if (typeof restoreDialogFocus === "function") restoreDialogFocus(trig, document.getElementById("sheetMenuBtn"));
+    if (typeof restoreDialogFocus === "function") restoreDialogFocus(trig, document.getElementById("aboutBtn") || document.getElementById("sheetMenuBtn"));
   });
   return dlg;
 }
@@ -350,5 +352,7 @@ function openAboutModal(trigger) {
   if (!dlg.open) dlg._trigger = trigger || document.activeElement || null;
   renderAboutModal();
   if (!dlg.open) dlg.showModal();
+  const body = dlg.querySelector("#aboutModalBody");
+  if (body) body.scrollTop = 0;
   dlg.querySelector("#aboutModalTitle")?.focus();
 }

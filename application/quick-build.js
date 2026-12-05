@@ -256,7 +256,10 @@ function _qbCollectSelectedStyleNames(draft) {
   for (const nm of (draft?.powersAndOptions?.fightingStyles || [])) {
     if (nm) names.add(_qbNorm(nm));
   }
-  const coChoices = draft?.progression?.classOptionChoices || {};
+  const coChoices = {
+    ...(draft?.progression?.classOptionChoices || {}),
+    ...(draft?.powersAndOptions?.classOptionChoices || {})
+  };
   const styleCatalog = typeof _crFightingStylesCatalog === "function" ? _crFightingStylesCatalog() : [];
   const styleSet = new Set(styleCatalog.map(s => _qbNorm(s.name)));
   for (const vals of Object.values(coChoices)) {
@@ -676,8 +679,8 @@ function _qbFillIdentity(draft, sp, rng) {
   }
   if (!String(draft.identity?.alignment || "").trim()) {
     const aligns = typeof CREATOR_ALIGNMENTS !== "undefined" && Array.isArray(CREATOR_ALIGNMENTS) ? CREATOR_ALIGNMENTS : [];
-    const bal = aligns.find(a => _qbNorm(a) === "balanced");
-    draft.identity.alignment = bal || aligns[0] || "Balanced";
+    const bal = aligns.find(a => _qbNorm(a) === "neutral balanced") || aligns.find(a => _qbNorm(a) === "balanced");
+    draft.identity.alignment = bal || aligns.find(Boolean) || "Neutral Balanced";
   }
 }
 
@@ -1977,22 +1980,40 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
     }
 
     // Resolve any nested classOptionGrantSpec choices on selected classOptions using synergy scorers
-    const previewAfterOpts = typeof buildCreatorCharacter === "function" ? buildCreatorCharacter(draft) : null;
+    const buildStep5Preview = () => (typeof _buildCreatorStep5Preview === "function"
+      ? _buildCreatorStep5Preview(draft)
+      : (typeof buildCreatorCharacter === "function" ? buildCreatorCharacter(draft) : null));
+    let previewAfterOpts = buildStep5Preview();
     if (previewAfterOpts && typeof classOptionGrantSpec === "function") {
       const styleMap = new Map((typeof _crFightingStylesCatalog === "function" ? _crFightingStylesCatalog() : []).map(x => [_qbNorm(x.name), x]));
       const masteryMap = new Map((typeof _crFightingMasteriesCatalog === "function" ? _crFightingMasteriesCatalog() : []).map(x => [_qbNorm(x.name), x]));
       const formMap = new Map((typeof _crLightsaberFormsCatalog === "function" ? _crLightsaberFormsCatalog() : []).map(x => [_qbNorm(x.name), x]));
       const manMap = new Map((typeof _crManeuversCatalog === "function" ? _crManeuversCatalog() : []).map(x => [_qbNorm(x.name), x]));
+      const seenOptNorms = new Set();
 
       for (const optName of pState.classOptions) {
-        const gSpec = classOptionGrantSpec(optName, previewAfterOpts.profile, previewAfterOpts.session);
+        const optRule = typeof classOptionRule === "function" ? classOptionRule(optName) : null;
+        const canonName = optRule?.name || optName;
+        const optNorm = _qbNorm(canonName);
+        if (!optNorm || seenOptNorms.has(optNorm)) continue;
+        seenOptNorms.add(optNorm);
+        const gSpec = classOptionGrantSpec(canonName, previewAfterOpts.profile, previewAfterOpts.session);
         if (!gSpec) continue;
-        if (!prog.classOptionChoices || typeof prog.classOptionChoices !== "object") prog.classOptionChoices = {};
-        const cur = Array.isArray(prog.classOptionChoices[optName]) ? prog.classOptionChoices[optName].filter(Boolean) : [];
-        if (cur.length >= gSpec.count) continue;
-        const cOpts = typeof optionsForGrantKind === "function"
-          ? optionsForGrantKind(gSpec.kind, previewAfterOpts.profile, previewAfterOpts.session, gSpec.options)
-          : (Array.isArray(gSpec.options) ? gSpec.options : []);
+        if (!pState.classOptionChoices || typeof pState.classOptionChoices !== "object") pState.classOptionChoices = {};
+        const curRaw = Array.isArray(pState.classOptionChoices[canonName])
+          ? pState.classOptionChoices[canonName]
+          : (Array.isArray(prog.classOptionChoices?.[canonName]) ? prog.classOptionChoices[canonName] : []);
+        const cur = curRaw.filter(Boolean);
+        if (cur.length >= gSpec.count) {
+          pState.classOptionChoices[canonName] = cur.slice(0, gSpec.count);
+          continue;
+        }
+        const ctxOpts = typeof contextualizeChoiceOptions === "function"
+          ? contextualizeChoiceOptions(gSpec, previewAfterOpts.profile, previewAfterOpts.session, { currentSelection: cur }).options
+          : (typeof optionsForGrantKind === "function"
+              ? optionsForGrantKind(gSpec.kind, previewAfterOpts.profile, previewAfterOpts.session, gSpec.options)
+              : (Array.isArray(gSpec.options) ? gSpec.options : []));
+        const cOpts = Array.isArray(ctxOpts) ? ctxOpts : [];
         const valid = [...new Set(cur)];
         const remaining = cOpts.filter(cand => !valid.some(x => _qbNorm(x) === _qbNorm(cand)));
 
@@ -2011,7 +2032,7 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
           } else if (gSpec.kind === "maneuvers" || gSpec.kind === "maneuver") {
             const rec = manMap.get(k);
             sc = rec ? _qbScoreManeuver(rec, draft, buildProfile, loadoutSummary, priority) : 0;
-          } else if (gSpec.kind === "skills" || gSpec.kind === "skill" || gSpec.kind === "skillsOrTools") {
+          } else if (gSpec.kind === "skills" || gSpec.kind === "skill" || gSpec.kind === "skillsOrTools" || gSpec.kind === "proficientSkills" || gSpec.kind === "proficientSkillsOrTools") {
             const sMap = _qbSkillAbilityMap();
             const ab = sMap[cand] || "";
             const idx = priority.indexOf(ab);
@@ -2036,13 +2057,22 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
           const idx = poolRem.indexOf(picked);
           if (idx >= 0) poolRem.splice(idx, 1);
         }
-        prog.classOptionChoices[optName] = valid.slice(0, gSpec.count);
+        const finalPicks = valid.slice(0, gSpec.count);
+        if (typeof setCreatorClassOptionChoices === "function") {
+          setCreatorClassOptionChoices(draft, canonName, finalPicks);
+        } else {
+          pState.classOptionChoices[canonName] = finalPicks;
+        }
+        previewAfterOpts = buildStep5Preview() || previewAfterOpts;
       }
     }
   }
 
   // Recompute Step 5 spec after class options (some options grant styles/masteries/forms/maneuvers)
   spec = creatorStep5Spec(draft);
+  const grantedPoolFor = poolKey => (typeof _creatorGrantedPoolValuesFromClassOptionChoices === "function"
+    ? _creatorGrantedPoolValuesFromClassOptionChoices(draft, poolKey)
+    : []);
 
   // 3. Fighting Styles (loadout-coupled + seeded top-K tie-breaking)
   if (spec.fightingStyleCap > 0 && pState.fightingStyles.length < spec.fightingStyleCap) {
@@ -2050,16 +2080,18 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
     const scored = styles
       .map(st => ({ st, sc: _qbScoreFightingStyle(st, draft, buildProfile, loadoutSummary) }))
       .sort((a, b) => b.sc - a.sc || a.st.name.localeCompare(b.st.name));
+    const grantedStyles = grantedPoolFor("fightingStyles");
 
     const tried = new Set();
     while (pState.fightingStyles.length < spec.fightingStyleCap) {
+      const ownedStyles = [...new Set([...pState.fightingStyles, ...grantedStyles])];
       const eligible = [];
       for (const item of scored) {
         if (tried.has(item.st.name)) continue;
-        if (pState.fightingStyles.some(x => _qbNorm(x) === _qbNorm(item.st.name))) continue;
+        if (ownedStyles.some(x => _qbNorm(x) === _qbNorm(item.st.name))) continue;
         const ev = typeof resolvePrerequisiteChain === "function"
           ? resolvePrerequisiteChain("fightingStyle", item.st.name, null, null, {
-              ownedNames: pState.fightingStyles,
+              ownedNames: ownedStyles,
               remainingBudget: Math.max(0, spec.fightingStyleCap - pState.fightingStyles.length),
               checkNonChain: typeof _checkCreatorCombatOptionNonChain === "function" ? (entry => _checkCreatorCombatOptionNonChain(draft, spec, entry)) : undefined
             })
@@ -2080,16 +2112,18 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
     const scored = masteries
       .map(fm => ({ fm, sc: _qbScoreFightingMastery(fm, draft, buildProfile, loadoutSummary) }))
       .sort((a, b) => b.sc - a.sc || a.fm.name.localeCompare(b.fm.name));
+    const grantedMasteries = grantedPoolFor("fightingMasteries");
 
     const tried = new Set();
     while (pState.fightingMasteries.length < spec.fightingMasteryCap) {
+      const ownedMasteries = [...new Set([...pState.fightingMasteries, ...grantedMasteries])];
       const eligible = [];
       for (const item of scored) {
         if (tried.has(item.fm.name)) continue;
-        if (pState.fightingMasteries.some(x => _qbNorm(x) === _qbNorm(item.fm.name))) continue;
+        if (ownedMasteries.some(x => _qbNorm(x) === _qbNorm(item.fm.name))) continue;
         const ev = typeof resolvePrerequisiteChain === "function"
           ? resolvePrerequisiteChain("fightingMastery", item.fm.name, null, null, {
-              ownedNames: pState.fightingMasteries,
+              ownedNames: ownedMasteries,
               remainingBudget: Math.max(0, spec.fightingMasteryCap - pState.fightingMasteries.length),
               checkNonChain: typeof _checkCreatorCombatOptionNonChain === "function" ? (entry => _checkCreatorCombatOptionNonChain(draft, spec, entry)) : undefined
             })
@@ -2110,16 +2144,18 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
     const scored = forms
       .map(lf => ({ lf, sc: _qbScoreLightsaberForm(lf, draft, buildProfile, loadoutSummary) }))
       .sort((a, b) => b.sc - a.sc || a.lf.name.localeCompare(b.lf.name));
+    const grantedForms = grantedPoolFor("lightsaberForms");
 
     const tried = new Set();
     while (pState.lightsaberForms.length < spec.lightsaberFormCap) {
+      const ownedForms = [...new Set([...pState.lightsaberForms, ...grantedForms])];
       const eligible = [];
       for (const item of scored) {
         if (tried.has(item.lf.name)) continue;
-        if (pState.lightsaberForms.some(x => _qbNorm(x) === _qbNorm(item.lf.name))) continue;
+        if (ownedForms.some(x => _qbNorm(x) === _qbNorm(item.lf.name))) continue;
         const ev = typeof resolvePrerequisiteChain === "function"
           ? resolvePrerequisiteChain("lightsaberForm", item.lf.name, null, null, {
-              ownedNames: pState.lightsaberForms,
+              ownedNames: ownedForms,
               remainingBudget: Math.max(0, spec.lightsaberFormCap - pState.lightsaberForms.length),
               checkNonChain: typeof _checkCreatorCombatOptionNonChain === "function" ? (entry => _checkCreatorCombatOptionNonChain(draft, spec, entry)) : undefined
             })
@@ -2139,23 +2175,25 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
     const scored = mans
       .map(mn => ({ mn, sc: _qbScoreManeuver(mn, draft, buildProfile, loadoutSummary, priority) }))
       .sort((a, b) => b.sc - a.sc || a.mn.name.localeCompare(b.mn.name));
+    const grantedManeuvers = grantedPoolFor("maneuvers");
 
     const tried = new Set();
     while (pState.maneuvers.length < spec.maneuverCap) {
+      const ownedManeuvers = [...new Set([...pState.maneuvers, ...grantedManeuvers])];
       const eligible = [];
       for (const item of scored) {
         if (tried.has(item.mn.name)) continue;
-        if (pState.maneuvers.some(x => _qbNorm(x) === _qbNorm(item.mn.name))) continue;
+        if (ownedManeuvers.some(x => _qbNorm(x) === _qbNorm(item.mn.name))) continue;
         const ev = typeof resolvePrerequisiteChain === "function"
           ? resolvePrerequisiteChain("maneuver", item.mn.name, null, null, {
-              ownedNames: pState.maneuvers,
+              ownedNames: ownedManeuvers,
               remainingBudget: Math.max(0, spec.maneuverCap - pState.maneuvers.length),
               checkNonChain: typeof _checkCreatorCombatOptionNonChain === "function" ? (entry => _checkCreatorCombatOptionNonChain(draft, spec, entry)) : undefined
             })
           : { canSelect: true, chain: [item.mn.name] };
         if (!ev.canSelect) continue;
         const toAdd = Array.isArray(ev.chain) && ev.chain.length ? ev.chain : [item.mn.name];
-        const fresh = toAdd.filter(nm => !pState.maneuvers.some(x => _qbNorm(x) === _qbNorm(nm)));
+        const fresh = toAdd.filter(nm => !ownedManeuvers.some(x => _qbNorm(x) === _qbNorm(nm)));
         if (fresh.length && pState.maneuvers.length + fresh.length <= spec.maneuverCap) {
           eligible.push({ ...item, fresh });
         }
@@ -2164,6 +2202,35 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
       const chosen = _qbPickTopK(eligible, rng, hasExplicitSeed, 2);
       tried.add(chosen.mn.name);
       for (const nm of chosen.fresh) pState.maneuvers.push(nm);
+    }
+  }
+
+  // 6b. Resolve any nested combatOptionChoices via combatOptionGrantSpec
+  if (typeof creatorStep5NestedCombatOptionSpecs === "function") {
+    const nestedCombat = creatorStep5NestedCombatOptionSpecs(draft);
+    const manMap = new Map((typeof _crManeuversCatalog === "function" ? _crManeuversCatalog() : []).map(x => [_qbNorm(x.name), x]));
+    for (const item of nestedCombat) {
+      if (item.isComplete || !item.pool.length) continue;
+      const cur = [...item.picks];
+      const remPool = item.pool.filter(opt => !cur.some(x => _qbNorm(x) === _qbNorm(opt)));
+      if (item.spec?.kind === "knownManeuvers") {
+        remPool.sort((a, b) => {
+          const rA = manMap.get(_qbNorm(a));
+          const rB = manMap.get(_qbNorm(b));
+          const sA = rA ? _qbScoreManeuver(rA, draft, buildProfile, loadoutSummary, priority) : 0;
+          const sB = rB ? _qbScoreManeuver(rB, draft, buildProfile, loadoutSummary, priority) : 0;
+          return sB - sA || a.localeCompare(b);
+        });
+      }
+      while (cur.length < item.count && remPool.length) {
+        cur.push(remPool.shift());
+      }
+      if (typeof setCreatorCombatOptionChoices === "function") {
+        setCreatorCombatOptionChoices(draft, item.storageKey, cur);
+      } else {
+        if (!pState.combatOptionChoices || typeof pState.combatOptionChoices !== "object") pState.combatOptionChoices = {};
+        pState.combatOptionChoices[item.storageKey] = cur;
+      }
     }
   }
 
@@ -2633,28 +2700,6 @@ function _qbFillPowerBucket(draft, bucket, cap, maxLevel, cls, prog, spec, build
   }
 }
 
-function _qbTryAddPower(draft, powerName, bucket, cap, maxLevel, spec) {
-  const arr = bucket === "force" ? draft.powersAndOptions.forcePowers : draft.powersAndOptions.techPowers;
-  if (arr.length >= cap) return false;
-  if (arr.some(x => _qbNorm(x) === _qbNorm(powerName))) return false;
-  const pType = bucket === "tech" ? "Tech" : "Force";
-  const ownedNames = typeof creatorKnownPowerNames === "function" ? creatorKnownPowerNames(draft, pType) : arr;
-  const ev = typeof resolvePrerequisiteChain === "function"
-    ? resolvePrerequisiteChain("power", powerName, null, null, {
-        ownedNames,
-        remainingBudget: Math.max(0, cap - arr.length),
-        maxLevel,
-        powerType: pType,
-        castingRestrictions: spec?.restrictions || []
-      })
-    : { canSelect: true, chain: [powerName] };
-  if (!ev.canSelect) return false;
-  const toAdd = Array.isArray(ev.chain) && ev.chain.length ? ev.chain : [powerName];
-  const fresh = toAdd.filter(nm => !arr.some(x => _qbNorm(x) === _qbNorm(nm)));
-  if (!fresh.length || arr.length + fresh.length > cap) return false;
-  for (const nm of fresh) arr.push(nm);
-  return true;
-}
 
 /**
  * Pure, deterministic, null-safe Quick Build Auto-Complete Engine.
@@ -2786,6 +2831,382 @@ function quickBuildCharacter(partialDraft = null, options = {}) {
     character,
     validation: { valid: issues.length === 0, issues },
     audit,
+    buildProfile,
+    loadoutSummary
+  };
+}
+
+/* ============================================================================
+   Pass M7u.15 — Step-Scoped Page Quick-Fill ("Quick-fill this page")
+   Pure, deterministic, null-safe API reusing buildProfile coherence without
+   mutating or overwriting untouched or previously edited sibling pages.
+   ============================================================================ */
+
+const _QB_PAGE_TITLES = Object.freeze({
+  1: "Identity & Species",
+  2: "Class & Level",
+  3: "Ability Scores",
+  4: "Background",
+  5: "Powers & Options",
+  6: "Starting Gear",
+  7: "Archetype",
+  8: "ASI & Feats"
+});
+
+function _qbExtractDraftLoadoutSummary(draft, cls) {
+  if (!draft || !cls) return null;
+  if (typeof resolveCreatorStartingGear !== "function" || typeof _crFindEquipment !== "function") return null;
+  const gear = draft.gear || {};
+  const isWealth = draft.background?.equipmentMode === "wealth";
+  const hasExplicitGear = isWealth
+    ? (Object.values(gear.shopCart || {}).some(q => Number(q) > 0) || Object.values(gear.shopPacks || {}).some(q => Number(q) > 0))
+    : (Object.keys(gear.packChoices || {}).length > 0 || Object.keys(gear.subChoices || {}).length > 0);
+  if (!hasExplicitGear) return null;
+  const resolved = resolveCreatorStartingGear(draft);
+  const chosenItems = [];
+  for (const entry of (resolved?.items || [])) {
+    if (!entry || !entry.name || entry.customRule) continue;
+    const item = _crFindEquipment(entry.name);
+    if (item) chosenItems.push({ item, quantity: entry.quantity || 1 });
+  }
+  return chosenItems.length ? _qbExtractLoadoutSummary(chosenItems) : null;
+}
+
+function _qbFillSpeciesAsiOnly(draft, sp, buildProfile) {
+  if (!sp || typeof resolveSpeciesAsiBonuses !== "function") return;
+  const asiRes = resolveSpeciesAsiBonuses(draft);
+  if (asiRes.complete) return;
+  const effPriority = [...(buildProfile?.statPriority || _QB_ABILITIES)];
+  const mcPrereqGroups = [];
+  if (typeof creatorIsMulticlass === "function" && creatorIsMulticlass(draft)) {
+    const entries = creatorClassEntries(draft);
+    for (const e of entries) {
+      for (const req of (e.record?.multiclassPrerequisites || [])) {
+        const abs = Array.isArray(req.abilities) ? req.abilities.filter(a => _QB_ABILITIES.includes(a)) : [];
+        if (abs.length) mcPrereqGroups.push(abs);
+      }
+    }
+  }
+  const asiCandidates = _qbEnumerateSpeciesAsiCandidates(draft, sp, effPriority);
+  if (!asiCandidates.length) return;
+
+  // Use user's existing base scores if present, otherwise a read-only priority template
+  const mode = draft.abilities?.mode || "pointBuy";
+  let baseMap = {};
+  if (_qbHasUserAbilityScores(draft) && draft.abilities?.[mode]) {
+    for (const ab of _QB_ABILITIES) {
+      const raw = Number(draft.abilities[mode][ab]);
+      baseMap[ab] = Number.isFinite(raw) ? raw : 10;
+    }
+  } else {
+    const refVals = [15, 14, 13, 12, 10, 8];
+    for (let i = 0; i < 6; i++) baseMap[effPriority[i]] = refVals[i];
+  }
+
+  let best = null;
+  for (const cand of asiCandidates) {
+    const ev = _qbScoreAbilityCombo(baseMap, cand.bonuses, effPriority, mcPrereqGroups);
+    const isBetter = !best
+      || ev.score > best.score
+      || (ev.score === best.score && ev.final[effPriority[0]] > best.final[effPriority[0]]);
+    if (isBetter) best = { cand, ...ev };
+  }
+  if (best) {
+    draft.species.asiOptionIndex = best.cand.optIndex;
+    draft.species.asiPicks = { ...best.cand.picks };
+  }
+}
+
+function _qbSummarizePageFill(beforeDraft, afterDraft, stepNum) {
+  const filled = [];
+  const stepTitle = _QB_PAGE_TITLES[stepNum] || ("Step " + stepNum);
+
+  if (stepNum === 1) {
+    if (String(beforeDraft.identity?.name || "").trim() !== String(afterDraft.identity?.name || "").trim() && afterDraft.identity?.name) {
+      filled.push(afterDraft.identity.name);
+    }
+    if (String(beforeDraft.species?.name || "") !== String(afterDraft.species?.name || "") && afterDraft.species?.name) {
+      let spLabel = afterDraft.species.name;
+      if (afterDraft.species.halfHumanParent) spLabel += " (" + afterDraft.species.halfHumanParent + " heritage)";
+      filled.push(spLabel);
+    } else if (String(beforeDraft.species?.halfHumanParent || "") !== String(afterDraft.species?.halfHumanParent || "") && afterDraft.species?.halfHumanParent) {
+      filled.push(afterDraft.species.halfHumanParent + " heritage");
+    }
+    if (JSON.stringify(beforeDraft.species?.asiPicks || {}) !== JSON.stringify(afterDraft.species?.asiPicks || {})
+        || beforeDraft.species?.asiOptionIndex !== afterDraft.species?.asiOptionIndex) {
+      const asiRes = typeof resolveSpeciesAsiBonuses === "function" ? resolveSpeciesAsiBonuses(afterDraft) : null;
+      const bonuses = asiRes?.bonuses || {};
+      const parts = Object.entries(bonuses).filter(([, v]) => Number(v) > 0).map(([ab, v]) => "+" + v + " " + ab);
+      if (parts.length) filled.push("Species ASI (" + parts.join(", ") + ")");
+    }
+    if (String(beforeDraft.species?.speciesChoice || "") !== String(afterDraft.species?.speciesChoice || "") && afterDraft.species?.speciesChoice) {
+      filled.push(afterDraft.species.speciesChoice);
+    }
+    if (JSON.stringify(beforeDraft.species?.traitChoices || {}) !== JSON.stringify(afterDraft.species?.traitChoices || {})) {
+      const vals = Object.values(afterDraft.species?.traitChoices || {}).flat().filter(Boolean);
+      if (vals.length) filled.push("Trait choice" + (vals.length === 1 ? "" : "s") + " (" + vals.slice(0, 3).join(", ") + (vals.length > 3 ? ", …" : "") + ")");
+    }
+    if (String(beforeDraft.identity?.alignment || "").trim() !== String(afterDraft.identity?.alignment || "").trim() && afterDraft.identity?.alignment) {
+      filled.push(afterDraft.identity.alignment + " alignment");
+    }
+  } else if (stepNum === 2) {
+    if (String(beforeDraft.classL1?.name || "") !== String(afterDraft.classL1?.name || "") && afterDraft.classL1?.name) {
+      const totLvl = typeof creatorTotalLevel === "function" ? creatorTotalLevel(afterDraft) : 1;
+      filled.push(afterDraft.classL1.name + (totLvl > 1 ? (" (Level " + totLvl + ")") : ""));
+    }
+    const prevSkills = new Set(beforeDraft.classL1?.skills || []);
+    const addedSkills = (afterDraft.classL1?.skills || []).filter(s => !prevSkills.has(s));
+    if (addedSkills.length) {
+      filled.push(addedSkills.length + " class skill" + (addedSkills.length === 1 ? "" : "s") + " (" + addedSkills.join(", ") + ")");
+    }
+    if (String(beforeDraft.classL1?.toolChoice || "") !== String(afterDraft.classL1?.toolChoice || "") && afterDraft.classL1?.toolChoice) {
+      filled.push(afterDraft.classL1.toolChoice);
+    }
+    const beforeMc = JSON.stringify((beforeDraft.progression?.classes || []).map(c => [c.name, c.multiclassSkill, c.multiclassTool]));
+    const afterMc = JSON.stringify((afterDraft.progression?.classes || []).map(c => [c.name, c.multiclassSkill, c.multiclassTool]));
+    if (beforeMc !== afterMc) {
+      const mcPicks = (afterDraft.progression?.classes || [])
+        .filter(c => !c.isStarting)
+        .flatMap(c => [c.multiclassSkill, c.multiclassTool].filter(Boolean));
+      if (mcPicks.length) filled.push("Multiclass proficiencies (" + mcPicks.join(", ") + ")");
+    }
+  } else if (stepNum === 3) {
+    if (JSON.stringify(beforeDraft.abilities) !== JSON.stringify(afterDraft.abilities)) {
+      const mode = afterDraft.abilities?.mode || "pointBuy";
+      const modeLabel = mode === "standardArray" ? "Standard Array" : (mode === "manual" ? "Manual" : "Point Buy");
+      const scores = afterDraft.abilities?.[mode] || {};
+      const top3 = _QB_ABILITIES
+        .map(ab => ({ ab, val: Number(scores[ab]) || 0 }))
+        .sort((a, b) => b.val - a.val)
+        .slice(0, 3)
+        .map(x => x.ab + " " + x.val);
+      filled.push(modeLabel + " (" + top3.join(", ") + ", …)");
+    }
+  } else if (stepNum === 4) {
+    const bBg = beforeDraft.background || {};
+    const aBg = afterDraft.background || {};
+    if (String(bBg.name || "") !== String(aBg.name || "") && aBg.name) {
+      filled.push(aBg.name);
+    }
+    const prevBgSkills = new Set(bBg.skills || []);
+    const addedBgSkills = (aBg.skills || []).filter(s => !prevBgSkills.has(s));
+    if (addedBgSkills.length) {
+      filled.push(addedBgSkills.length + " background skill" + (addedBgSkills.length === 1 ? "" : "s") + " (" + addedBgSkills.join(", ") + ")");
+    }
+    if (JSON.stringify(bBg.skillReplacements || {}) !== JSON.stringify(aBg.skillReplacements || {})) {
+      const reps = Object.values(aBg.skillReplacements || {}).filter(Boolean);
+      if (reps.length) filled.push("Skill replacement" + (reps.length === 1 ? "" : "s") + " (" + reps.join(", ") + ")");
+    }
+    if (JSON.stringify(bBg.selectedTools || {}) !== JSON.stringify(aBg.selectedTools || {})
+        || JSON.stringify(bBg.fixedToolReplacements || {}) !== JSON.stringify(aBg.fixedToolReplacements || {})) {
+      const tools = [...Object.values(aBg.selectedTools || {}).flat(), ...Object.values(aBg.fixedToolReplacements || {})].filter(Boolean);
+      if (tools.length) filled.push("Tool" + (tools.length === 1 ? "" : "s") + " (" + tools.slice(0, 2).join(", ") + (tools.length > 2 ? ", …" : "") + ")");
+    }
+    if (JSON.stringify(bBg.selectedLanguages || {}) !== JSON.stringify(aBg.selectedLanguages || {})
+        || JSON.stringify(bBg.fixedLanguageReplacements || {}) !== JSON.stringify(aBg.fixedLanguageReplacements || {})) {
+      const langs = [...Object.values(aBg.selectedLanguages || {}).flat(), ...Object.values(aBg.fixedLanguageReplacements || {})].filter(Boolean);
+      if (langs.length) filled.push("Language" + (langs.length === 1 ? "" : "s") + " (" + langs.slice(0, 2).join(", ") + (langs.length > 2 ? ", …" : "") + ")");
+    }
+    if (String(bBg.featName || "") !== String(aBg.featName || "") && aBg.featName) {
+      filled.push(aBg.featName + " feat");
+    } else if (String(bBg.featAbilityChoice || "") !== String(aBg.featAbilityChoice || "")
+        || String(bBg.featChoice || "") !== String(aBg.featChoice || "")
+        || JSON.stringify(bBg.featMultiChoice || []) !== JSON.stringify(aBg.featMultiChoice || [])) {
+      filled.push((aBg.featName || "Background feat") + " choices");
+    }
+  } else if (stepNum === 5) {
+    const bP = beforeDraft.powersAndOptions || {};
+    const aP = afterDraft.powersAndOptions || {};
+    const diffCount = (key, sing, plur) => {
+      const added = Math.max(0, (aP[key]?.length || 0) - (bP[key]?.length || 0));
+      if (added > 0) filled.push(added + " " + (added === 1 ? sing : plur));
+    };
+    diffCount("forcePowers", "Force power", "Force powers");
+    diffCount("techPowers", "Tech power", "Tech powers");
+    diffCount("featPowers", "feat power", "feat powers");
+    diffCount("fightingStyles", "Fighting Style", "Fighting Styles");
+    diffCount("fightingMasteries", "Fighting Mastery", "Fighting Masteries");
+    diffCount("lightsaberForms", "Lightsaber Form", "Lightsaber Forms");
+    diffCount("maneuvers", "Maneuver", "Maneuvers");
+    diffCount("classOptions", "Customization", "Customizations");
+    const countNestedMap = obj => Object.values(obj || {}).reduce((sum, arr) => sum + (Array.isArray(arr) ? arr.filter(Boolean).length : 0), 0);
+    const addedNested = Math.max(0, (countNestedMap(aP.classOptionChoices) + countNestedMap(aP.combatOptionChoices)) - (countNestedMap(bP.classOptionChoices) + countNestedMap(bP.combatOptionChoices)));
+    if (addedNested > 0) filled.push(addedNested + " nested option choice" + (addedNested === 1 ? "" : "s"));
+    diffCount("skillExpertise", "Expertise skill", "Expertise skills");
+    const bCc = beforeDraft.progression?.classChoices || {};
+    const aCc = afterDraft.progression?.classChoices || {};
+    for (const key of ["forceAffinity", "channelForceChoice", "classChoice", "signaturePower"]) {
+      if (String(bCc[key] || "") !== String(aCc[key] || "") && aCc[key]) {
+        filled.push(aCc[key]);
+      }
+    }
+  } else if (stepNum === 6) {
+    const bG = beforeDraft.gear || {};
+    const aG = afterDraft.gear || {};
+    const addedPackKeys = Object.keys(aG.packChoices || {}).filter(k => bG.packChoices?.[k] !== aG.packChoices[k]);
+    const addedSubVals = Object.keys(aG.subChoices || {})
+      .filter(k => bG.subChoices?.[k] !== aG.subChoices[k])
+      .map(k => aG.subChoices[k])
+      .filter(Boolean);
+    const totalAdded = addedPackKeys.length + addedSubVals.length;
+    if (totalAdded > 0) {
+      const sample = addedSubVals.slice(0, 3).join(", ");
+      filled.push(
+        totalAdded + " equipment choice" + (totalAdded === 1 ? "" : "s")
+        + (sample ? (" (" + sample + (addedSubVals.length > 3 ? ", …" : "") + ")") : "")
+      );
+    }
+  } else if (stepNum === 7) {
+    const bA = beforeDraft.progression?.archetypes || {};
+    const aA = afterDraft.progression?.archetypes || {};
+    for (const [clsName, archName] of Object.entries(aA)) {
+      if (archName && bA[clsName] !== archName) filled.push(archName);
+    }
+    if (JSON.stringify(beforeDraft.progression?.archetypeChoices || {}) !== JSON.stringify(afterDraft.progression?.archetypeChoices || {})) {
+      filled.push("Archetype feature choices");
+    }
+  } else if (stepNum === 8) {
+    const bS = beforeDraft.progression?.asiSlots || {};
+    const aS = afterDraft.progression?.asiSlots || {};
+    for (const [k, slot] of Object.entries(aS)) {
+      if (!slot || JSON.stringify(bS[k]) === JSON.stringify(slot)) continue;
+      if (slot.mode === "feat" && slot.featName) {
+        filled.push(slot.featName + " feat");
+      } else if (slot.asiSplit === "plus1" && slot.plus1a && slot.plus1b) {
+        filled.push("+1 " + slot.plus1a + " / +1 " + slot.plus1b);
+      } else if (slot.plus2) {
+        filled.push("+2 " + slot.plus2);
+      }
+    }
+  }
+
+  const changed = JSON.stringify(beforeDraft) !== JSON.stringify(afterDraft);
+  const summary = changed
+    ? ("Quick-filled " + stepTitle + ": " + (filled.length ? filled.join(" · ") : "completed missing fields") + ".")
+    : (stepTitle + " is already complete — no changes made.");
+  return { changed, filled, summary };
+}
+
+/**
+ * Pure, deterministic, step-scoped Quick-Fill API ("Quick-fill this page").
+ * Auto-completes ONLY the requested Creator step (1..8) using the shared
+ * metadata-driven buildProfile coherence engine without modifying any sibling
+ * Creator pages.
+ *
+ * @param {object|null|undefined} partialDraft
+ * @param {number} [stepNum] - Canonical Creator step number (1..8). Defaults to draft.step || 1.
+ * @param {object} [options] - Optional { seed, species, className, level, background, archetype, name, abilityMode }
+ * @returns {{ draft: object, step: number, changed: boolean, filled: string[], summary: string, buildProfile: object, loadoutSummary: object|null }|null}
+ */
+function quickBuildFillPage(partialDraft = null, stepNum = null, options = {}) {
+  if (typeof createEmptyCreatorDraft !== "function") return null;
+  const opts = options && typeof options === "object" ? options : {};
+  const draft = _qbCloneDraft(partialDraft);
+  if (!draft) return null;
+
+  const targetStep = Number.isInteger(Number(stepNum)) && Number(stepNum) >= 1 && Number(stepNum) <= 8
+    ? Number(stepNum)
+    : (Number.isInteger(Number(draft.step)) && Number(draft.step) >= 1 && Number(draft.step) <= 8 ? Number(draft.step) : 1);
+
+  const beforeSnapshot = _qbCloneDraft(draft);
+  const hasExplicitSeed = opts.seed !== undefined && opts.seed !== null;
+  const rng = _qbCreateRng(hasExplicitSeed ? opts.seed : 1138);
+
+  const rawClasses = Array.isArray(partialDraft?.progression?.classes)
+    ? partialDraft.progression.classes.filter(e => e && e.name)
+    : [];
+  const internalOpts = { ...opts, _rawClasses: rawClasses };
+
+  // Resolve existing class & archetype read-only to derive buildProfile without mutating sibling pages
+  let cls = typeof _crFindClass === "function" ? _crFindClass(draft.classL1?.name) : null;
+  if (!cls && rawClasses.length && typeof _crFindClass === "function") {
+    const startRaw = rawClasses.find(e => e.isStarting) || rawClasses[0];
+    cls = _crFindClass(startRaw?.name);
+  }
+  let primaryArch = (cls && typeof _crFindArchetype === "function")
+    ? _crFindArchetype(draft.progression?.archetypes?.[cls.name], cls.name)
+    : null;
+  let buildProfile = _qbDeriveBuildProfile(draft, cls, primaryArch, rng, hasExplicitSeed);
+  let loadoutSummary = null;
+
+  if (targetStep === 1) {
+    if (opts.name && !String(draft.identity.name || "").trim()) draft.identity.name = String(opts.name).trim();
+    if (opts.species && !String(draft.species.name || "").trim()) draft.species.name = String(opts.species).trim();
+    const totalLevel = typeof creatorTotalLevel === "function" ? creatorTotalLevel(draft) : 1;
+    const sp = _qbPickSpecies(draft, buildProfile, rng, hasExplicitSeed);
+    _qbFillSpeciesHeritageAndTraits(draft, sp, buildProfile.statPriority, totalLevel, rng);
+    _qbFillIdentity(draft, sp, rng);
+    _qbFillSpeciesAsiOnly(draft, sp, buildProfile);
+  } else if (targetStep === 2) {
+    if (opts.className && !String(draft.classL1.name || "").trim()) draft.classL1.name = String(opts.className).trim();
+    const classCatalog = typeof _crClassCatalog === "function" ? _crClassCatalog() : [];
+    cls = typeof _crFindClass === "function" ? _crFindClass(draft.classL1?.name) : null;
+    if (!cls && rawClasses.length && typeof _crFindClass === "function") {
+      const startRaw = rawClasses.find(e => e.isStarting) || rawClasses[0];
+      cls = _crFindClass(startRaw?.name);
+    }
+    if (!cls && classCatalog.length) {
+      cls = classCatalog[hasExplicitSeed ? _qbPickIndex(classCatalog.length, rng) : 0];
+    }
+    if (cls) {
+      draft.classL1.name = cls.name;
+      primaryArch = typeof _crFindArchetype === "function"
+        ? _crFindArchetype(draft.progression?.archetypes?.[cls.name], cls.name)
+        : null;
+      buildProfile = _qbDeriveBuildProfile(draft, cls, primaryArch, rng, hasExplicitSeed);
+      _qbFillClassAndSkills(draft, cls, buildProfile.statPriority, internalOpts);
+    }
+  } else if (targetStep === 3) {
+    const sp = typeof _crFindSpecies === "function" ? _crFindSpecies(draft.species?.name) : null;
+    // Preserve draft.species verbatim so Step 3 never mutates sibling Step 1 state
+    const speciesSnap = _qbCloneDraft({ species: draft.species }).species;
+    const prevMode = draft.abilities?.mode || "pointBuy";
+    if (prevMode === "manual") {
+      const step3Check = typeof creatorStepValidation === "function" ? creatorStepValidation(draft, 3) : { valid: false };
+      if (!step3Check.valid || !_qbHasUserAbilityScores(draft)) {
+        const tmp = _qbCloneDraft(draft);
+        tmp.abilities.mode = "pointBuy";
+        _qbSolveAbilities(tmp, sp, buildProfile, { ...internalOpts, abilityMode: "pointBuy" });
+        draft.abilities.mode = "manual";
+        for (const ab of _QB_ABILITIES) draft.abilities.manual[ab] = tmp.abilities.pointBuy[ab];
+      }
+    } else {
+      _qbSolveAbilities(draft, sp, buildProfile, internalOpts);
+    }
+    draft.species = speciesSnap;
+  } else if (targetStep === 4) {
+    if (opts.background && !String(draft.background.name || "").trim()) draft.background.name = String(opts.background).trim();
+    _qbFillBackground(draft, cls, buildProfile, rng, hasExplicitSeed);
+  } else if (targetStep === 7) {
+    if (opts.archetype && cls) {
+      const prog = typeof _ensureProgressionDraft === "function" ? _ensureProgressionDraft(draft) : draft.progression;
+      if (!prog.archetypes[cls.name]) prog.archetypes[cls.name] = String(opts.archetype).trim();
+    }
+    const chosenArchs = _qbPickArchetypes(draft, rng, hasExplicitSeed);
+    primaryArch = (cls && chosenArchs[cls.name]) || primaryArch;
+    buildProfile = _qbDeriveBuildProfile(draft, cls, primaryArch, rng, hasExplicitSeed);
+    _qbFillArchetypeChoices(draft, buildProfile.statPriority);
+  } else if (targetStep === 8) {
+    _qbFillAsiSlots(draft, buildProfile, rng, hasExplicitSeed);
+  } else if (targetStep === 5) {
+    loadoutSummary = _qbExtractDraftLoadoutSummary(draft, cls);
+    _qbFillStep5PowersAndOptions(draft, cls, buildProfile.statPriority, buildProfile, loadoutSummary, rng, hasExplicitSeed);
+  } else if (targetStep === 6) {
+    if (cls && draft.background?.equipmentMode !== "wealth") {
+      loadoutSummary = _qbFillEquipment(draft, cls, buildProfile);
+    }
+  }
+
+  // Always remain on the requested step
+  draft.step = targetStep;
+
+  const { changed, filled, summary } = _qbSummarizePageFill(beforeSnapshot, draft, targetStep);
+  return {
+    draft,
+    step: targetStep,
+    changed,
+    filled,
+    summary,
     buildProfile,
     loadoutSummary
   };

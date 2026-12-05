@@ -7,21 +7,206 @@ function appendText(parent, tag, value) {
   return element;
 }
 
+function createDialogCloseIcon() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "dialogCloseIcon");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("width", "16");
+  svg.setAttribute("height", "16");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", "M4 4L12 12M12 4L4 12");
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", "1.8");
+  path.setAttribute("stroke-linecap", "round");
+  svg.appendChild(path);
+  return svg;
+}
+
+function upgradeDialogCloseButton(btn) {
+  if (!btn || !btn.classList || !btn.classList.contains("dialogClose")) return btn;
+  if (!btn.getAttribute("aria-label")) btn.setAttribute("aria-label", "Close");
+  if (btn.querySelector && btn.querySelector("svg.dialogCloseIcon")) return btn;
+  const txt = (btn.textContent || "").trim();
+  if (txt === "" || txt === "×" || txt === "x" || txt === "X" || txt === "✕") {
+    btn.textContent = "";
+    btn.appendChild(createDialogCloseIcon());
+  }
+  return btn;
+}
+
+function upgradeDialogCloseButtons(root) {
+  const scope = root || (typeof document !== "undefined" ? document : null);
+  if (!scope) return;
+  if (scope.classList && scope.classList.contains("dialogClose")) {
+    upgradeDialogCloseButton(scope);
+  }
+  if (typeof scope.querySelectorAll === "function") {
+    for (const btn of scope.querySelectorAll("button.dialogClose")) {
+      upgradeDialogCloseButton(btn);
+    }
+  }
+}
+
+(function installDialogCloseIconHook() {
+  if (typeof HTMLDialogElement !== "undefined" && HTMLDialogElement.prototype && !HTMLDialogElement.prototype.__sw5eDialogClosePatched) {
+    for (const method of ["showModal", "show"]) {
+      const orig = HTMLDialogElement.prototype[method];
+      if (typeof orig === "function") {
+        HTMLDialogElement.prototype[method] = function(...args) {
+          upgradeDialogCloseButtons(this);
+          return orig.apply(this, args);
+        };
+      }
+    }
+    HTMLDialogElement.prototype.__sw5eDialogClosePatched = true;
+  }
+  if (typeof document !== "undefined") {
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", () => upgradeDialogCloseButtons(document), { once: true });
+    } else {
+      upgradeDialogCloseButtons(document);
+    }
+  }
+})();
+
+function getDialogTabbables(dialog) {
+  if (!dialog || typeof dialog.querySelectorAll !== "function") return [];
+  const selector = [
+    'button:not([disabled]):not([tabindex="-1"])',
+    'a[href]:not([tabindex="-1"])',
+    'input:not([disabled]):not([type="hidden"]):not([tabindex="-1"])',
+    'select:not([disabled]):not([tabindex="-1"])',
+    'textarea:not([disabled]):not([tabindex="-1"])',
+    'summary:not([tabindex="-1"])',
+    '[tabindex]:not([tabindex="-1"])'
+  ].join(", ");
+  return [...dialog.querySelectorAll(selector)].filter(el => isElementFocusableVisible(el));
+}
+
+(function installModalFocusTrap() {
+  if (typeof document === "undefined" || document.__sw5eModalFocusTrapInstalled) return;
+  document.__sw5eModalFocusTrapInstalled = true;
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return;
+    const openDialogs = [...document.querySelectorAll("dialog[open]")];
+    if (!openDialogs.length) return;
+    const topDialog = openDialogs[openDialogs.length - 1];
+    if (!topDialog || (typeof topDialog.matches === "function" && !topDialog.matches(":modal") && topDialog.getAttribute("aria-modal") !== "true")) return;
+    const tabbables = getDialogTabbables(topDialog);
+    if (!tabbables.length) {
+      event.preventDefault();
+      if (typeof topDialog.focus === "function") topDialog.focus({ preventScroll: true });
+      return;
+    }
+    const first = tabbables[0];
+    const last = tabbables[tabbables.length - 1];
+    const active = document.activeElement;
+    const sameRadioGroup = (a, b) => Boolean(a && b && a.tagName === "INPUT" && b.tagName === "INPUT" && a.type === "radio" && b.type === "radio" && a.name && a.name === b.name);
+    if (event.shiftKey) {
+      if (!topDialog.contains(active) || active === first || sameRadioGroup(active, first)) {
+        event.preventDefault();
+        last.focus({ preventScroll: true });
+      }
+    } else if (!topDialog.contains(active) || active === last || sameRadioGroup(active, last)) {
+      event.preventDefault();
+      first.focus({ preventScroll: true });
+    }
+  });
+})();
+
 function wireDialogDismissal(dialog, closeButton) {
-  if (closeButton) closeButton.addEventListener("click", () => dialog.close());
+  upgradeDialogCloseButtons(dialog);
+  if (closeButton) {
+    upgradeDialogCloseButton(closeButton);
+    closeButton.addEventListener("click", () => dialog.close());
+  }
   dialog.addEventListener("click", event => {
     if (event.target === dialog) dialog.close();
   });
 }
 
-function restoreDialogFocus(trigger, fallback = null) {
+function escapeCssAttrValue(value) {
+  const str = String(value ?? "");
+  return (typeof CSS !== "undefined" && typeof CSS.escape === "function")
+    ? CSS.escape(str)
+    : str.replace(/["\\]/g, "\\$&");
+}
+
+function isElementFocusableVisible(el) {
   if (typeof document === "undefined") return false;
-  const isFocusableVisible = el => Boolean(
-    el && el.isConnected && !el.disabled && !el.hidden &&
+  return Boolean(
+    el && el !== document.body && el !== document.documentElement &&
+    el.isConnected && !el.disabled && !el.hidden &&
     typeof el.focus === "function" &&
     (!el.closest || !el.closest("[hidden]")) &&
     (el.offsetParent !== null || (typeof el.getClientRects === "function" && el.getClientRects().length > 0))
   );
+}
+
+function focusVisibleElement(el, opts = {}) {
+  if (!isElementFocusableVisible(el)) return false;
+  try {
+    el.focus({ preventScroll: opts.preventScroll !== false });
+    if (typeof opts.selectionStart === "number" && typeof el.setSelectionRange === "function") {
+      try { el.setSelectionRange(opts.selectionStart, opts.selectionEnd ?? opts.selectionStart); } catch { /* ignore */ }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function wireRovingKeyNav(container, opts = {}) {
+  if (!container || typeof container.addEventListener !== "function") return;
+  const {
+    itemSelector = "",
+    orientation = "vertical",
+    wrap = false,
+    getItems = null,
+    isActiveTarget = null,
+    onSelect = null
+  } = opts;
+  const prevKey = orientation === "horizontal" ? "ArrowLeft" : "ArrowUp";
+  const nextKey = orientation === "horizontal" ? "ArrowRight" : "ArrowDown";
+  container.addEventListener("keydown", ev => {
+    if (ev.key !== prevKey && ev.key !== nextKey && ev.key !== "Home" && ev.key !== "End") return;
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    if (typeof isActiveTarget === "function" && !isActiveTarget(active, ev)) return;
+    const items = typeof getItems === "function"
+      ? getItems(container)
+      : (itemSelector ? [...container.querySelectorAll(itemSelector)].filter(el => !el.disabled && !el.hidden) : []);
+    if (!items.length) return;
+    const cur = items.indexOf(active);
+    if (cur < 0 && typeof isActiveTarget === "function") return;
+    let next = cur;
+    if (ev.key === "Home") next = 0;
+    else if (ev.key === "End") next = items.length - 1;
+    else if (ev.key === nextKey) next = wrap ? (cur + 1) % items.length : Math.min(items.length - 1, cur + 1);
+    else if (ev.key === prevKey) next = wrap ? (cur - 1 + items.length) % items.length : Math.max(0, cur <= 0 ? 0 : cur - 1);
+    const target = items[next];
+    if (!target) return;
+    ev.preventDefault();
+    if (typeof onSelect === "function") onSelect(target, next, ev);
+    else if (typeof target.focus === "function") target.focus({ preventScroll: true });
+  });
+}
+
+function restoreDialogFocus(trigger, fallback = null) {
+  if (typeof document === "undefined") return false;
+  const canFocus = el => (typeof focusVisibleElement === "function")
+    ? (el && el !== document.body && el !== document.documentElement && focusVisibleElement(el))
+    : Boolean(
+        el && el !== document.body && el !== document.documentElement &&
+        el.isConnected && !el.disabled && !el.hidden &&
+        typeof el.focus === "function" &&
+        (!el.closest || !el.closest("[hidden]")) &&
+        (el.offsetParent !== null || (typeof el.getClientRects === "function" && el.getClientRects().length > 0)) &&
+        (() => { try { el.focus({ preventScroll: true }); return true; } catch { return false; } })()
+      );
   const candidates = [
     trigger,
     fallback,
@@ -30,12 +215,7 @@ function restoreDialogFocus(trigger, fallback = null) {
     document.getElementById("emptyNewCharacterBtn")
   ];
   for (const el of candidates) {
-    if (isFocusableVisible(el)) {
-      try {
-        el.focus({ preventScroll: true });
-        return true;
-      } catch { /* try next */ }
-    }
+    if (canFocus(el)) return true;
   }
   return false;
 }
@@ -384,16 +564,148 @@ function renderFactGrid(parent, facts, { compact = false } = {}) {
 }
 
 let _infoNavStack = [];
+let _infoReturnOrigin = null;
+let _infoReturningToOrigin = false;
+
+const INFO_ORIGIN_DIALOG_LABELS = {
+  globalSearchModal: "Search",
+  setupAuditModal: "Setup Audit",
+  featCatalog: "Feats",
+  itemCatalog: "Equipment",
+  powerCatalog: "Powers",
+  optionCatalog: "Combat Options",
+  statblockBrowserModal: "Statblocks",
+  statblockImportModal: "Statblock Import",
+  statblockCreatorModal: "Statblock Creator",
+  companionModal: "Companion",
+  compTraitPickerModal: "Companion Traits",
+  characterCreatorModal: "Character Creator",
+  characterLevelerModal: "Level Up",
+  castDialog: "Cast Power",
+  importDialog: "Import",
+  restDialog: "Rest",
+  characterManagerModal: "Characters",
+  preferencesModal: "Preferences"
+};
+
+function registerInfoOriginDialogLabel(dialogId, label) {
+  const cleanId = String(dialogId || "").trim();
+  const cleanLabel = String(label || "").trim();
+  if (!cleanId || !cleanLabel) return false;
+  INFO_ORIGIN_DIALOG_LABELS[cleanId] = cleanLabel;
+  return true;
+}
+
+function normalizeInfoReturnOrigin(returnTo) {
+  if (!returnTo || typeof returnTo !== "object") return null;
+  const label = String(returnTo.label || "").trim();
+  const reopen = typeof returnTo.reopen === "function" ? returnTo.reopen : null;
+  if (!label || !reopen) return null;
+  return {
+    label,
+    reopen,
+    originDialogId: String(returnTo.originDialogId || "").trim()
+  };
+}
+
+function resolveInfoOriginLabel(dialogEl) {
+  if (!dialogEl) return "";
+  const id = String(dialogEl.id || "").trim();
+  if (id && INFO_ORIGIN_DIALOG_LABELS[id]) return INFO_ORIGIN_DIALOG_LABELS[id];
+  const labelledBy = dialogEl.getAttribute?.("aria-labelledby");
+  let headingText = "";
+  if (labelledBy && typeof getElementById === "function") {
+    headingText = String(getElementById(labelledBy)?.textContent || "").trim();
+  }
+  if (!headingText && typeof dialogEl.querySelector === "function") {
+    headingText = String(dialogEl.querySelector("h2, h1")?.textContent || "").trim();
+  }
+  if (headingText) {
+    return headingText.length > 24 ? headingText.slice(0, 23).trimEnd() + "…" : headingText;
+  }
+  return "Previous Modal";
+}
+
+function detectOpenOriginModal(infoDialog, triggerEl) {
+  if (typeof document === "undefined") return null;
+  let originDlg = null;
+  if (triggerEl && typeof triggerEl.closest === "function") {
+    const candidate = triggerEl.closest("dialog[open]");
+    if (candidate && candidate !== infoDialog) originDlg = candidate;
+  }
+  if (!originDlg && typeof document.querySelectorAll === "function") {
+    const openDialogs = [...document.querySelectorAll("dialog[open]")].filter(d => d !== infoDialog);
+    if (openDialogs.length) originDlg = openDialogs[openDialogs.length - 1];
+  }
+  if (!originDlg) return null;
+  const label = resolveInfoOriginLabel(originDlg);
+  if (!label) return null;
+  const savedTrigger = triggerEl && originDlg.contains?.(triggerEl) ? triggerEl : null;
+  return {
+    label,
+    originDialogId: String(originDlg.id || "").trim(),
+    reopen: () => {
+      if (!originDlg.open && typeof originDlg.showModal === "function") {
+        try { originDlg.showModal(); } catch {}
+      }
+      if (savedTrigger && savedTrigger.isConnected && typeof savedTrigger.focus === "function") {
+        savedTrigger.focus({ preventScroll: true });
+      } else if (typeof originDlg.querySelector === "function") {
+        const fallback = originDlg.querySelector("input:not([disabled]):not([hidden]), button:not([disabled]):not([hidden])");
+        if (fallback && typeof fallback.focus === "function") fallback.focus({ preventScroll: true });
+      }
+    }
+  };
+}
+
+function getInfoReturnOrigin() {
+  return _infoReturnOrigin ? { ..._infoReturnOrigin } : null;
+}
+
+function _syncInfoNavChrome() {
+  const navWrap = typeof getElementById === "function" ? getElementById("infoHeaderNav") : null;
+  const originBtn = typeof getElementById === "function" ? getElementById("infoOriginBack") : null;
+  const backBtn = typeof getElementById === "function" ? getElementById("infoBack") : null;
+  const hasOrigin = Boolean(_infoReturnOrigin && _infoReturnOrigin.label);
+  const hasStackBack = _infoNavStack.length > 1;
+  if (originBtn) {
+    originBtn.hidden = !hasOrigin;
+    if (hasOrigin) {
+      originBtn.textContent = "← Back to " + _infoReturnOrigin.label;
+      originBtn.setAttribute("aria-label", "Back to " + _infoReturnOrigin.label);
+    } else {
+      originBtn.textContent = "";
+      originBtn.removeAttribute("aria-label");
+    }
+  }
+  if (backBtn) backBtn.hidden = !hasStackBack;
+  if (navWrap) navWrap.hidden = !hasOrigin && !hasStackBack;
+}
 
 function clearInfoNavStack() {
   _infoNavStack = [];
-  const backBtn = typeof getElementById === "function" ? getElementById("infoBack") : null;
+  _infoReturnOrigin = null;
+  _syncInfoNavChrome();
   const crumbsEl = typeof getElementById === "function" ? getElementById("infoBreadcrumbs") : null;
-  if (backBtn) backBtn.hidden = true;
   if (crumbsEl) {
     crumbsEl.replaceChildren();
     crumbsEl.hidden = true;
   }
+}
+
+function returnToInfoOrigin() {
+  const origin = _infoReturnOrigin;
+  if (!origin || typeof origin.reopen !== "function") return false;
+  const infoDialog = typeof getElementById === "function" ? getElementById("infoModal") : null;
+  _infoReturningToOrigin = true;
+  try {
+    if (infoDialog && infoDialog.open) infoDialog.close();
+    else clearInfoNavStack();
+  } finally {
+    _infoReturningToOrigin = false;
+  }
+  origin.reopen();
+  return true;
 }
 
 
@@ -617,7 +929,7 @@ function resolveCompanionFallbackIcon(companion) {
   };
 }
 
-function resolveCompanionArtwork(companion) {
+function resolveCompanionArtwork(companion, opts = {}) {
   if (!companion || typeof companion !== "object") return null;
   const kind = _normalizeCompanionArtKind(companion.kind);
   const sb = (companion.statblock && typeof companion.statblock === "object") ? companion.statblock : null;
@@ -628,6 +940,10 @@ function resolveCompanionArtwork(companion) {
   };
   const natureArt = SW5E_COMPANION_ARTWORK[kind] || null;
   const name = String(companion.name || sb?.name || natureArt?.label || "Companion").trim() || "Companion";
+  const cfg = _portraitDefaultsFallback(opts.portrait !== undefined ? opts.portrait : companion.portrait);
+  const isPortraitConfigured = typeof hasCustomPortraitConfig === "function"
+    ? hasCustomPortraitConfig(cfg)
+    : Boolean(cfg.customDataUrl || cfg.presetId || cfg.artworkUrl || cfg.source !== "auto" || cfg.shape !== "circle" || cfg.zoom !== 1 || cfg.focalX !== 50 || cfg.focalY !== 20 || cfg.imageIndex !== 0);
 
   const rawUrls = [];
   if (Array.isArray(companion.imageUrls)) rawUrls.push(...companion.imageUrls);
@@ -637,55 +953,128 @@ function resolveCompanionArtwork(companion) {
     else if (sb.imageUrl) rawUrls.push(sb.imageUrl);
   }
   const seen = new Set();
-  const urls = [];
+  const baseUrls = [];
   for (const u of rawUrls) {
     const s = typeof u === "string" ? u.trim() : "";
     if (!s || seen.has(s) || !_isValidStatblockArtUrl(s)) continue;
     seen.add(s);
-    urls.push(s);
+    baseUrls.push(s);
   }
-  if (urls.length) {
-    return {
-      kind: "companion",
-      companionKind: kind,
-      name,
+
+  let baseArt;
+  if (baseUrls.length) {
+    baseArt = {
       sourceName: name,
-      url: urls[0],
-      urls,
-      fallbackUrl: fb.url,
-      fallbackLabel: fb.label,
-      fallbackKey: fb.iconKey,
+      url: baseUrls[0],
+      urls: baseUrls,
       isFallback: false,
       alt: name + " artwork"
     };
-  }
-  if (natureArt && companion.sourceType !== "library") {
-    return {
-      kind: "companion",
-      companionKind: kind,
-      name,
+  } else if (natureArt && companion.sourceType !== "library") {
+    baseArt = {
       sourceName: natureArt.label,
       url: natureArt.url,
       urls: [natureArt.url],
-      fallbackUrl: fb.url,
-      fallbackLabel: fb.label,
-      fallbackKey: fb.iconKey,
       isFallback: false,
       alt: name + " (" + natureArt.label + " artwork)"
     };
+  } else {
+    baseArt = {
+      sourceName: fb.label,
+      url: fb.url,
+      urls: [fb.url],
+      isFallback: true,
+      alt: name + " (" + fb.label + " icon)"
+    };
   }
+
+  const presetMeta = cfg.presetId && typeof getPortraitPresetById === "function"
+    ? getPortraitPresetById(cfg.presetId)
+    : null;
+  const hasArtwork = Boolean(cfg.artworkUrl);
+  const artworkLabel = hasArtwork ? (cfg.artworkLabel || _deriveArtworkLabelFromUrl(cfg.artworkUrl)) : "";
+  const hasCustom = Boolean(cfg.customDataUrl);
+
+  const availableSources = [
+    { key: "auto", label: "Auto", detail: baseArt.sourceName || "Companion artwork", available: true },
+    { key: "preset", label: "SVG Preset", detail: presetMeta ? presetMeta.label : "Faction crest or class icon", available: true }
+  ];
+  if (hasArtwork) {
+    availableSources.push({ key: "artwork", label: "Library art", detail: artworkLabel, available: true });
+  }
+  if (hasCustom) {
+    availableSources.push({ key: "custom", label: "Custom", detail: "Uploaded image", available: true });
+  }
+
+  let resolvedSource = baseArt.isFallback ? "fallback" : "companion";
+  let activeUrl = baseArt.url;
+  let activeUrls = baseArt.urls;
+  let activeSourceName = baseArt.sourceName;
+  let isFallback = baseArt.isFallback;
+  let isSvgPreset = false;
+  let presetId = "";
+  let presetCategory = "";
+  let alt = baseArt.alt;
+
+  if (cfg.source === "custom" && hasCustom) {
+    resolvedSource = "custom";
+    activeUrl = cfg.customDataUrl;
+    activeUrls = [cfg.customDataUrl];
+    activeSourceName = "Custom";
+    isFallback = false;
+    alt = name + " custom portrait";
+  } else if (cfg.source === "artwork" && hasArtwork) {
+    resolvedSource = "artwork";
+    activeUrl = cfg.artworkUrl;
+    activeUrls = [cfg.artworkUrl];
+    activeSourceName = artworkLabel;
+    isFallback = false;
+    alt = name + " — " + artworkLabel + " artwork";
+  } else if (cfg.source === "preset" && presetMeta) {
+    resolvedSource = "preset";
+    activeUrl = presetMeta.url;
+    activeUrls = [presetMeta.url];
+    activeSourceName = presetMeta.label;
+    isFallback = false;
+    isSvgPreset = true;
+    presetId = presetMeta.id;
+    presetCategory = presetMeta.category;
+    alt = name + " — " + presetMeta.label + " crest";
+  } else if (hasCustom && cfg.source === "auto") {
+    resolvedSource = "custom";
+    activeUrl = cfg.customDataUrl;
+    activeUrls = [cfg.customDataUrl];
+    activeSourceName = "Custom";
+    isFallback = false;
+    alt = name + " custom portrait";
+  } else {
+    const safeIdx = baseArt.urls.length ? (cfg.imageIndex % baseArt.urls.length) : 0;
+    activeUrl = baseArt.urls[safeIdx] || fb.url;
+    activeUrls = baseArt.urls;
+  }
+
   return {
     kind: "companion",
     companionKind: kind,
+    source: cfg.source,
+    resolvedSource,
     name,
-    sourceName: fb.label,
-    url: fb.url,
-    urls: [fb.url],
+    sourceName: activeSourceName,
+    url: activeUrl,
+    urls: activeUrls,
     fallbackUrl: fb.url,
+    finalFallbackUrl: fb.url,
     fallbackLabel: fb.label,
     fallbackKey: fb.iconKey,
-    isFallback: true,
-    alt: name + " (" + fb.label + " icon)"
+    isFallback,
+    isSvgPreset,
+    presetId,
+    presetCategory,
+    isPortraitConfigured,
+    portrait: cfg,
+    availableSources,
+    pendingSpeciesLoad: false,
+    alt
   };
 }
 
@@ -869,10 +1258,125 @@ function mountSpeciesArtworkAsync(host, speciesName, heritageParent = "", opts =
 /* ============================================================================
    Head-and-Shoulders Character Portraits & Focal Pan/Zoom (Pass 6U.6a)
    ============================================================================ */
+function _deriveArtworkLabelFromUrl(url) {
+  const s = String(url || "").trim();
+  if (!s) return "Library artwork";
+  const base = s.split("/").pop() || "";
+  const stem = base.replace(/\.[a-z0-9]+$/i, "");
+  if (!stem) return "Library artwork";
+  return stem
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}
+
+function filterArtworkIndex(entries, opts = {}) {
+  const list = Array.isArray(entries) ? entries : [];
+  if (!list.length) return [];
+  const category = typeof opts.category === "string" ? opts.category.trim().toLowerCase() : "all";
+  const activeTags = [];
+  if (Array.isArray(opts.tags)) {
+    for (const t of opts.tags) {
+      const n = String(t || "").trim().toLowerCase();
+      if (n && !activeTags.includes(n)) activeTags.push(n);
+    }
+  } else if (opts.tags instanceof Set) {
+    for (const t of opts.tags) {
+      const n = String(t || "").trim().toLowerCase();
+      if (n && !activeTags.includes(n)) activeTags.push(n);
+    }
+  } else if (typeof opts.tag === "string" && opts.tag.trim()) {
+    activeTags.push(opts.tag.trim().toLowerCase());
+  }
+
+  const rawQuery = typeof opts.query === "string" ? opts.query.trim().toLowerCase() : "";
+  const queryTokens = rawQuery
+    ? rawQuery
+        .split(/\s+/)
+        .map(tok => tok.replace(/[^a-z0-9'-]+/g, "").trim())
+        .filter(Boolean)
+    : [];
+
+  const scored = [];
+  for (let i = 0; i < list.length; i++) {
+    const entry = list[i];
+    if (!entry || typeof entry !== "object") continue;
+    if (category && category !== "all" && entry.category !== category) continue;
+    const entryTags = Array.isArray(entry.tags) ? entry.tags : [];
+    if (activeTags.length) {
+      let allTagsPresent = true;
+      for (const reqTag of activeTags) {
+        if (!entryTags.includes(reqTag)) {
+          allTagsPresent = false;
+          break;
+        }
+      }
+      if (!allTagsPresent) continue;
+    }
+
+    if (!queryTokens.length) {
+      scored.push({ entry, score: 0, idx: i });
+      continue;
+    }
+
+    const labelLow = String(entry.label || "").toLowerCase();
+    const labelFlat = labelLow.replace(/['’]/g, "");
+    const subLow = String(entry.subtitle || "").toLowerCase();
+    const catLow = String(entry.category || "").toLowerCase();
+    const idLow = String(entry.id || "").toLowerCase();
+
+    let totalScore = 0;
+    let matchedAll = true;
+    for (const tok of queryTokens) {
+      const tokFlat = tok.replace(/['’]/g, "");
+      let tokScore = 0;
+      if (labelLow === tok || labelFlat === tokFlat) {
+        tokScore = 100;
+      } else if (labelLow.startsWith(tok) || labelFlat.startsWith(tokFlat)) {
+        tokScore = 80;
+      } else if (entryTags.includes(tok) || (tokFlat && entryTags.includes(tokFlat))) {
+        tokScore = 70;
+      } else if (labelLow.includes(tok) || (tokFlat && labelFlat.includes(tokFlat))) {
+        tokScore = 50;
+      } else if (entryTags.some(t => t.startsWith(tok) || (tokFlat && t.startsWith(tokFlat)))) {
+        tokScore = 40;
+      } else if (subLow.includes(tok) || catLow.includes(tok) || idLow.includes(tok) || entryTags.some(t => t.includes(tok) || (tokFlat && t.includes(tokFlat)))) {
+        tokScore = 20;
+      }
+      if (!tokScore) {
+        matchedAll = false;
+        break;
+      }
+      totalScore += tokScore;
+    }
+    if (matchedAll) {
+      scored.push({ entry, score: totalScore, idx: i });
+    }
+  }
+
+  if (queryTokens.length) {
+    scored.sort((a, b) => (b.score - a.score) || (a.idx - b.idx));
+  }
+  return scored.map(s => s.entry);
+}
+
+function ensureArtworkIndexCatalog() {
+  if (typeof SW5E_ARTWORK_INDEX !== "undefined" && Array.isArray(SW5E_ARTWORK_INDEX)) {
+    return Promise.resolve(SW5E_ARTWORK_INDEX);
+  }
+  if (typeof loadLazyScript === "function") {
+    return loadLazyScript("catalogs/artwork-index.js").then(() =>
+      (typeof SW5E_ARTWORK_INDEX !== "undefined" && Array.isArray(SW5E_ARTWORK_INDEX)) ? SW5E_ARTWORK_INDEX : []
+    );
+  }
+  return Promise.resolve([]);
+}
+
 function _portraitDefaultsFallback(raw) {
   if (typeof normalizePortraitConfig === "function") return normalizePortraitConfig(raw);
   const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
-  const validSources = ["auto", "archetype", "class", "species", "preset", "custom"];
+  const validSources = ["auto", "archetype", "class", "species", "preset", "artwork", "custom"];
   const validShapes = ["circle", "rounded"];
   const maxChars = (typeof SW5E_PORTRAIT_LIMITS !== "undefined" && SW5E_PORTRAIT_LIMITS.maxDataUrlChars) || 160000;
   const rawCustom = typeof src.customDataUrl === "string" ? src.customDataUrl.trim() : "";
@@ -883,11 +1387,17 @@ function _portraitDefaultsFallback(raw) {
   const presetId = typeof normalizePortraitPresetId === "function"
     ? normalizePortraitPresetId(src.presetId)
     : (typeof src.presetId === "string" ? src.presetId.trim().toLowerCase() : "");
+  const artworkUrl = typeof normalizePortraitArtworkUrl === "function"
+    ? normalizePortraitArtworkUrl(src.artworkUrl)
+    : (typeof src.artworkUrl === "string" && !src.artworkUrl.includes("..") && /^assets\/artwork\/[a-z0-9_-]+\/[a-z0-9_.-]+\.(?:webp|png|jpe?g)$/i.test(src.artworkUrl.trim()) ? src.artworkUrl.trim() : "");
+  const rawArtLabel = typeof src.artworkLabel === "string" ? src.artworkLabel.trim() : "";
+  const artworkLabel = artworkUrl && rawArtLabel ? rawArtLabel.slice(0, 80) : "";
   let source = validSources.includes(String(src.source || "").trim().toLowerCase())
     ? String(src.source).trim().toLowerCase()
     : "auto";
   if (source === "custom" && !customDataUrl) source = "auto";
   if (source === "preset" && !presetId) source = "auto";
+  if (source === "artwork" && !artworkUrl) source = "auto";
   const shape = validShapes.includes(String(src.shape || "").trim().toLowerCase())
     ? String(src.shape).trim().toLowerCase()
     : "circle";
@@ -899,7 +1409,7 @@ function _portraitDefaultsFallback(raw) {
   const focalY = Number.isFinite(y) ? Math.round(Math.min(100, Math.max(0, y))) : 20;
   const idx = Number(src.imageIndex);
   const imageIndex = Number.isInteger(idx) && idx >= 0 ? idx : 0;
-  return { source, shape, zoom, focalX, focalY, imageIndex, presetId, customDataUrl };
+  return { source, shape, zoom, focalX, focalY, imageIndex, presetId, artworkUrl, artworkLabel, customDataUrl };
 }
 
 function portraitUrlFingerprint(url) {
@@ -1128,6 +1638,17 @@ function resolveCharacterPortrait(profile, session = null, opts = {}) {
     isSvgPreset: true,
     alt: (profile.name || "Character") + " — " + presetMeta.label + " crest"
   } : null;
+  const libraryArtLabel = cfg.artworkUrl ? (cfg.artworkLabel || _deriveArtworkLabelFromUrl(cfg.artworkUrl)) : "";
+  const libraryArt = cfg.artworkUrl ? {
+    kind: "artwork",
+    name: String(profile.name || "Character").trim() || "Character",
+    sourceName: libraryArtLabel,
+    url: cfg.artworkUrl,
+    urls: [cfg.artworkUrl],
+    fallbackUrl: fbEntry.url,
+    isFallback: false,
+    alt: (profile.name || "Character") + " — " + libraryArtLabel + " artwork"
+  } : null;
   const archArt = primaryArch ? resolveArchetypeArtwork(primaryArch, primaryClass) : null;
   const clsArt = primaryClass ? resolveClassArtwork(primaryClass) : null;
   const spArt = (spName || spHeritage) ? resolveSpeciesArtworkInfo(spName, spHeritage) : null;
@@ -1166,6 +1687,14 @@ function resolveCharacterPortrait(profile, session = null, opts = {}) {
     detail: presetMeta ? presetMeta.label : "Faction crest or class icon",
     available: true
   });
+  if (libraryArt) {
+    availableSources.push({
+      key: "artwork",
+      label: "Library art",
+      detail: libraryArt.sourceName,
+      available: true
+    });
+  }
   if (customArt) {
     availableSources.push({
       key: "custom",
@@ -1193,6 +1722,9 @@ function resolveCharacterPortrait(profile, session = null, opts = {}) {
   if (cfg.source === "custom" && customArt) {
     chosen = customArt;
     resolvedSource = "custom";
+  } else if (cfg.source === "artwork" && libraryArt) {
+    chosen = libraryArt;
+    resolvedSource = "artwork";
   } else if (cfg.source === "preset" && presetArt) {
     chosen = presetArt;
     resolvedSource = "preset";
@@ -1641,7 +2173,8 @@ const SW5E_INFO_VIEW_KIND_LABELS = Object.freeze({
   condition: "Condition",
   sourcebook: "Sourcebook",
   statblock: "Statblock",
-  companion: "Companion"
+  companion: "Companion",
+  skill: "Skill"
 });
 
 function extractInfoModalFeedbackContext(entry, renderedFacts = null) {
@@ -1698,8 +2231,7 @@ function _renderInfoEntry(entry) {
   if (!entry) return;
   const titleEl = getElementById("infoTitle");
   if (titleEl) titleEl.textContent = entry.name;
-  const backBtn = getElementById("infoBack");
-  if (backBtn) backBtn.hidden = _infoNavStack.length <= 1;
+  _syncInfoNavChrome();
   const crumbsEl = getElementById("infoBreadcrumbs");
   if (crumbsEl) {
     crumbsEl.replaceChildren();
@@ -1733,12 +2265,15 @@ function _renderInfoEntry(entry) {
     if (entry.artwork && entry.artwork.url) {
       const slot = document.createElement("div");
       slot.className = "swArtModalSlot";
-      const fig = createArtworkFigure(entry.artwork, {
-        variant: "modal",
-        onAllFailed: () => { slot.hidden = true; }
-      });
-      if (fig) {
-        slot.append(fig);
+      const usePortrait = Boolean(entry.artwork.isPortraitConfigured && typeof createPortraitElement === "function");
+      const visual = usePortrait
+        ? createPortraitElement(entry.artwork, { variant: "companionInfo", loading: "eager" })
+        : createArtworkFigure(entry.artwork, {
+            variant: "modal",
+            onAllFailed: () => { slot.hidden = true; }
+          });
+      if (visual) {
+        slot.append(visual);
         body.append(slot);
       }
     } else if (entry.artworkSpecies) {
@@ -1823,10 +2358,31 @@ function _renderInfoEntry(entry) {
   body.scrollTop = 0;
 }
 
+function _focusInfoModalNavTarget() {
+  if (typeof document === "undefined" || typeof getElementById !== "function") return;
+  const dlg = getElementById("infoModal");
+  if (!dlg || !dlg.open) return;
+  const ae = document.activeElement;
+  const aeValid = Boolean(
+    ae && ae !== document.body && ae !== document.documentElement &&
+    ae.isConnected && dlg.contains(ae) && !ae.hidden && !ae.disabled &&
+    (!ae.closest || !ae.closest("[hidden]"))
+  );
+  if (aeValid) return;
+  const backBtn = getElementById("infoBack");
+  const originBtn = getElementById("infoOriginBack");
+  const closeBtn = getElementById("closeInfo");
+  const target = [backBtn, originBtn, closeBtn].find(
+    el => el && el.isConnected && !el.hidden && !el.disabled && typeof el.focus === "function"
+  );
+  if (target) target.focus({ preventScroll: true });
+}
+
 function popInfoModal() {
   if (_infoNavStack.length <= 1) return false;
   _infoNavStack.pop();
   _renderInfoEntry(_infoNavStack[_infoNavStack.length - 1]);
+  _focusInfoModalNavTarget();
   return true;
 }
 
@@ -1835,6 +2391,7 @@ function jumpInfoModal(index) {
   if (!Number.isInteger(idx) || idx < 0 || idx >= _infoNavStack.length - 1) return false;
   _infoNavStack = _infoNavStack.slice(0, idx + 1);
   _renderInfoEntry(_infoNavStack[_infoNavStack.length - 1]);
+  _focusInfoModalNavTarget();
   return true;
 }
 
@@ -1844,15 +2401,27 @@ function showInfo(name, facts, rulesText, opts = {}) {
     infoDialog._focusRestoreWired = true;
     infoDialog.addEventListener("close", () => {
       if (infoDialog.open) return;
+      const returning = _infoReturningToOrigin;
       clearInfoNavStack();
       infoDialog._feedbackContext = null;
       const trig = infoDialog._trigger;
       infoDialog._trigger = null;
-      if (trig && trig.isConnected && typeof trig.focus === "function") trig.focus({preventScroll: true});
+      let targetTrig = trig;
+      if (targetTrig && !targetTrig.isConnected && targetTrig.dataset?.skill && typeof document !== "undefined") {
+        targetTrig = document.querySelector('#skillList button.skillCell[data-skill="' + targetTrig.dataset.skill.replace(/"/g, '\\"') + '"]');
+      }
+      if (!returning) {
+        if (typeof restoreDialogFocus === "function") {
+          restoreDialogFocus(targetTrig);
+        } else if (targetTrig && targetTrig !== document.body && targetTrig !== document.documentElement && targetTrig.isConnected && typeof targetTrig.focus === "function") {
+          targetTrig.focus({preventScroll: true});
+        }
+      }
     });
   }
   const wasOpen = Boolean(infoDialog && infoDialog.open);
-  if (infoDialog && !wasOpen) infoDialog._trigger = document.activeElement;
+  const activeTrig = opts?.trigger || (typeof document !== "undefined" ? document.activeElement : null);
+  if (infoDialog && !wasOpen) infoDialog._trigger = activeTrig;
   const entry = {
     name: String(name || ""),
     facts: facts || [],
@@ -1861,6 +2430,7 @@ function showInfo(name, facts, rulesText, opts = {}) {
     navKey: opts?.navKey || String(name || "").trim().toLowerCase(),
     ruleKind: opts?.ruleKind || "",
     ruleKey: opts?.ruleKey || "",
+    sourcebook: opts?.sourcebook || "",
     readOnly: Boolean(opts?.readOnly),
     artwork: opts?.artwork || null,
     artworkSpecies: opts?.artworkSpecies || "",
@@ -1872,9 +2442,12 @@ function showInfo(name, facts, rulesText, opts = {}) {
     else _infoNavStack[_infoNavStack.length - 1] = entry;
   } else {
     _infoNavStack = [entry];
+    const explicitOrigin = normalizeInfoReturnOrigin(opts?.returnTo);
+    _infoReturnOrigin = explicitOrigin || detectOpenOriginModal(infoDialog, activeTrig);
   }
   _renderInfoEntry(entry);
   if (infoDialog && !wasOpen) infoDialog.showModal();
+  else if (wasOpen) _focusInfoModalNavTarget();
 }
 
 /* Lightweight non-blocking Popover for read-only math breakdowns */
@@ -1888,8 +2461,12 @@ function closeMathPopover(restoreFocus = true) {
     try { if (typeof pop.hidePopover === "function" && pop.matches(":popover-open")) pop.hidePopover(); } catch {}
     pop.remove();
   }
-  if (restoreFocus && trig && trig.isConnected && typeof trig.focus === "function") {
-    trig.focus({preventScroll: true});
+  if (restoreFocus) {
+    if (typeof restoreDialogFocus === "function") {
+      restoreDialogFocus(trig);
+    } else if (trig && trig.isConnected && typeof trig.focus === "function") {
+      trig.focus({preventScroll: true});
+    }
   }
 }
 
@@ -1976,11 +2553,13 @@ function showMathPopover(trigger, title, facts, noteText = "", actions = [], for
   const head = appendText(pop, "div", "");
   head.className = "mathPopoverHead";
   appendText(head, "h3", title);
-  const closeBtn = appendText(head, "button", "×");
+  const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.className = "mathPopoverClose";
   closeBtn.setAttribute("aria-label", "Close " + title);
-  closeBtn.addEventListener("click", closeMathPopover);
+  closeBtn.appendChild(createDialogCloseIcon());
+  closeBtn.addEventListener("click", () => closeMathPopover(true));
+  head.append(closeBtn);
 
   if (formula) {
     renderFormulaBanner(pop, formula);
@@ -2040,14 +2619,18 @@ function showMathPopover(trigger, title, facts, noteText = "", actions = [], for
   document.body.append(pop);
   activeMathPopover = pop;
 
+  pop.tabIndex = -1;
   if (supportsPopover) {
     pop.addEventListener("toggle", ev => {
       if (ev.newState === "closed") {
         const wasActive = activeMathPopover === pop;
         if (wasActive) activeMathPopover = null;
         pop.remove();
-        if (wasActive && pop._trigger && pop._trigger.isConnected && typeof pop._trigger.focus === "function") {
-          pop._trigger.focus({preventScroll: true});
+        if (wasActive) {
+          if (typeof restoreDialogFocus === "function") restoreDialogFocus(pop._trigger);
+          else if (pop._trigger && pop._trigger.isConnected && typeof pop._trigger.focus === "function") {
+            pop._trigger.focus({preventScroll: true});
+          }
         }
       }
     });
@@ -2068,6 +2651,8 @@ function showMathPopover(trigger, title, facts, noteText = "", actions = [], for
   pop.style.position = "fixed";
   pop.style.left = Math.round(left) + "px";
   pop.style.top = Math.round(top) + "px";
+  if (typeof focusVisibleElement === "function") focusVisibleElement(pop);
+  else try { pop.focus({preventScroll: true}); } catch {}
 }
 
 if (typeof document !== "undefined") {
@@ -2094,10 +2679,12 @@ function createModalFrame(title, trigger, opts = {}) {
   const heading = appendText(header, "h2", title);
   heading.id = "modalFrameTitle_" + Math.random().toString(36).slice(2, 8);
   dialog.setAttribute("aria-labelledby", heading.id);
-  const closeBtn = appendText(header, "button", "×");
+  const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.className = "dialogClose";
   closeBtn.setAttribute("aria-label", "Close " + title);
+  closeBtn.appendChild(createDialogCloseIcon());
+  header.append(closeBtn);
 
   const body = appendText(form, "div", "");
   body.className = "dialogBody modalFormFields";
@@ -2111,7 +2698,7 @@ function createModalFrame(title, trigger, opts = {}) {
 
   dialog.addEventListener("close", () => {
     dialog.remove();
-    if (trigger && trigger.isConnected) trigger.focus({preventScroll: true});
+    restoreDialogFocus(trigger, opts.fallbackFocus || getElementById("actionsTab") || null);
   });
   wireDialogDismissal(dialog, closeBtn);
   cancel.addEventListener("click", () => dialog.close());
@@ -2249,6 +2836,9 @@ function createSearchablePicker({
   };
 
   const renderList = () => {
+    const activeInList = typeof document !== "undefined" && document.activeElement && list.contains(document.activeElement) ? document.activeElement : null;
+    const focusOpt = activeInList ? (activeInList.closest(".pickerRow")?.dataset?.opt || "") : "";
+    const focusCls = activeInList ? (activeInList.classList.contains("pickerSelectBtn") ? ".pickerSelectBtn" : ".pickerOptionBtn") : "";
     list.replaceChildren();
     const q = search.value.trim().toLowerCase();
     const filtered = options.filter(opt => {
@@ -2322,6 +2912,11 @@ function createSearchablePicker({
       const more = appendText(list, "p", "Showing first 80 of " + filtered.length + " — type to narrow.");
       more.className = "muted";
       more.style.padding = "6px 10px";
+    }
+    if (focusOpt) {
+      const targetRow = [...list.querySelectorAll(".pickerRow")].find(r => r.dataset.opt === focusOpt);
+      const targetBtn = targetRow?.querySelector(focusCls) || targetRow?.querySelector("button:not(:disabled)");
+      if (targetBtn && !targetBtn.disabled) targetBtn.focus({ preventScroll: true });
     }
   };
 
@@ -3437,11 +4032,53 @@ function renderStatblockTraitsList(body, sb, profile = null, session = null) {
   }
 }
 
+const RULE_KIND_LAZY_CATALOGS = {
+  power: "powers",
+  species: "species",
+  speciesTrait: "species",
+  archetype: "archetypes",
+  archetypeFeature: "archetypes",
+  equipment: "equipment",
+  weapon: "equipment",
+  armor: "equipment",
+  item: "equipment",
+  statblock: "statblocks"
+};
+
+function registerRuleKindLazyCatalog(kind, catalogKey) {
+  const cleanKind = String(kind || "").trim();
+  const cleanKey = String(catalogKey || "").trim();
+  if (!cleanKind || !cleanKey) return false;
+  RULE_KIND_LAZY_CATALOGS[cleanKind] = cleanKey;
+  return true;
+}
+
 function openRuleElement(source, opts = {}) {
+  if (!opts._hydrated && typeof ensureLazyCatalogs === "function" && typeof isLazyCatalogLoaded === "function") {
+    const srcKind = typeof source === "object" && source ? String(source.kind || "").trim() : "";
+    const needKey = RULE_KIND_LAZY_CATALOGS[srcKind] || "";
+    if (needKey && !isLazyCatalogLoaded(needKey)) {
+      ensureLazyCatalogs([needKey])
+        .then(() => openRuleElement(source, { ...opts, _hydrated: true }))
+        .catch(() => openRuleElement(source, { ...opts, _hydrated: true }));
+      return true;
+    }
+  }
   const profile = opts.profile ?? (typeof app !== "undefined" ? app?.character?.profile : null);
   const session = opts.session ?? (typeof app !== "undefined" ? app?.character?.session : null);
   const resolved = resolveRuleElement(source, profile, session);
-  if (!resolved) return false;
+  if (!resolved) {
+    if (!opts._hydrated && typeof ensureLazyCatalogs === "function" && typeof isLazyCatalogLoaded === "function") {
+      const unloaded = ["archetypes", "powers", "species", "equipment"].filter(k => !isLazyCatalogLoaded(k));
+      if (unloaded.length) {
+        ensureLazyCatalogs(unloaded)
+          .then(() => openRuleElement(source, { ...opts, _hydrated: true }))
+          .catch(() => {});
+        return true;
+      }
+    }
+    return false;
+  }
 
   const infoDialog = typeof getElementById === "function" ? getElementById("infoModal") : null;
   const shouldPush = opts.push ?? Boolean(infoDialog && infoDialog.open);
@@ -3451,7 +4088,7 @@ function openRuleElement(source, opts = {}) {
 
   // Equipment uses showItem for full weapon stats + interactive property chips
   if (resolved.kind === "equipment" && typeof showItem === "function") {
-    showItem(resolved.name, resolved.equippedItem || null, { push: shouldPush });
+    showItem(resolved.name, resolved.equippedItem || null, { push: shouldPush, returnTo: opts?.returnTo || null, trigger: opts?.trigger || null });
     return true;
   }
 
@@ -3475,7 +4112,7 @@ function openRuleElement(source, opts = {}) {
       renderSourceLinks(resolved.provenanceChain, { separator: " › ", className: "ruleLinkChain", push: true, profile, session })
     ]);
   }
-  showInfo(opts.title || resolved.name, facts, opts.rulesText || resolved.rulesText, { push: shouldPush, navKey: resolved.navKey, ruleKind: opts.ruleKind || resolved.kind, ruleKey: opts.ruleKey || resolved.name, readOnly: Boolean(opts.readOnly || resolved.readOnly), artwork: resolved.artwork || null, artworkSpecies: resolved.artworkSpecies || "", artworkHeritage: resolved.artworkHeritage || "", afterRender: opts.afterRender || resolved.afterRender || null });
+  showInfo(opts.title || resolved.name, facts, opts.rulesText || resolved.rulesText, { push: shouldPush, returnTo: opts?.returnTo || null, trigger: opts?.trigger || null, navKey: resolved.navKey, ruleKind: opts.ruleKind || resolved.kind, ruleKey: opts.ruleKey || resolved.name, readOnly: Boolean(opts.readOnly || resolved.readOnly), artwork: resolved.artwork || null, artworkSpecies: resolved.artworkSpecies || "", artworkHeritage: resolved.artworkHeritage || "", afterRender: opts.afterRender || resolved.afterRender || null });
   return true;
 }
 

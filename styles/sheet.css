@@ -3068,10 +3068,9 @@ button.abilityTile:focus-visible { outline: 2.5px solid var(--blue); outline-off
   overflow: hidden;
 }
 
-/* Pass 4.1, M7u.18b & M7u.24b: Visual-First Empty State / Character Hub, Multi-Character Slot Manager & Shell Modals */
+/* Pass 4.1, M7u.18b, M7u.24b & M7u.27: Visual-First Empty State / Character Hub, Multi-Character Slot Manager & Shell Modals */
 .emptySheet { display: grid; gap: 20px }
-.emptyHero { display: grid; gap: 12px; align-content: center; order: 1; min-width: 0 }
-.emptyBrandRow { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap }
+.emptyHero { display: grid; gap: 10px; align-content: center; order: 1; min-width: 0 }
 #emptyHeroHeading { margin: 0; font-size: var(--fs-xl); font-weight: 750; line-height: 1.2; color: var(--text) }
 .emptyLead { margin: 0; max-width: 48ch; font-size: var(--fs-base); line-height: 1.45 }
 .emptyActionGroups { display: grid; gap: 14px; margin-top: 4px }
@@ -3184,9 +3183,8 @@ button.abilityTile:focus-visible { outline: 2.5px solid var(--blue); outline-off
 }
 .emptySheet[data-empty-mode="returning"] { grid-template-columns: minmax(0, 1fr); gap: 16px }
 .emptySheet[data-empty-mode="returning"] #emptySheetPreview { display: none }
-.emptySheet[data-empty-mode="returning"] .emptyHero { gap: 8px }
+.emptySheet[data-empty-mode="returning"] .emptyHero { gap: 6px }
 .emptySheet[data-empty-mode="returning"] #emptyHeroHeading { font-size: var(--fs-lg) }
-.emptySheet[data-empty-mode="returning"] .swEmptyLogo { width: 112px; height: 46px }
 .emptySheet[data-empty-mode="returning"] .emptyLead { font-size: var(--fs-sm) }
 .slotOpenBtn {
   background: var(--blue-soft); border-color: var(--blue); color: var(--blue);
@@ -8368,51 +8366,74 @@ dialog.statblockBrowserModal {
 }
 
 /* Pass M7u.14b: Tabbed Global Preferences Modal Shell (#preferencesModal) */
+/* Pass M7u.28: Always-visible 2-group Preferences navigation (Appearance | Sheet & Rules) */
 .prefTablist {
   flex: 0 0 auto;
   display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 18px 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--line);
   background: var(--overlay-surface, var(--surface));
-  overflow-x: auto;
-  scrollbar-width: none;
+  overflow: visible;
 }
-.prefTablist::-webkit-scrollbar {
-  display: none;
+.prefTabGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.prefTabGroup + .prefTabGroup {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.prefTabGroupLabel {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  line-height: 1.2;
+}
+.prefTabGroupRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  min-width: 0;
 }
 .prefTabBtn {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 40px;
-  padding: 8px 14px;
-  border: 1px solid transparent;
-  border-bottom: none;
-  border-radius: var(--r-sm) var(--r-sm) 0 0;
-  background: transparent;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--control);
   color: var(--muted);
-  font-size: var(--fs-base);
+  font-size: var(--fs-sm);
   font-weight: 600;
+  line-height: 1.25;
   white-space: nowrap;
+  word-break: normal;
+  overflow-wrap: normal;
+  text-align: center;
   cursor: pointer;
-  margin-bottom: -1px;
 }
 .prefTabBtn:hover {
   color: var(--text);
-  background: var(--hover);
+  background: var(--control-hover);
+  border-color: var(--edge);
 }
 .prefTabBtn:focus-visible {
   outline: 2.5px solid var(--blue);
-  outline-offset: -2px;
+  outline-offset: 1px;
 }
 .prefTabBtn.is-active {
   color: var(--blue);
-  background: var(--overlay-panel, var(--panel));
-  border-color: var(--line);
-  border-bottom: 2px solid var(--blue);
+  background: var(--blue-soft);
+  border-color: var(--blue);
   font-weight: 700;
 }
 .prefPanel {
@@ -8428,12 +8449,18 @@ dialog.statblockBrowserModal {
 }
 @media (max-width: 520px) {
   .prefTablist {
-    padding: 8px 12px 0;
-    gap: 4px;
+    padding: 8px 12px;
+    gap: 6px;
+  }
+  .prefTabGroup + .prefTabGroup {
+    padding-top: 6px;
+  }
+  .prefTabGroupRow {
+    gap: 5px;
   }
   .prefTabBtn {
-    min-height: 44px;
-    padding: 8px 10px;
+    min-height: 40px;
+    padding: 6px 8px;
     font-size: var(--fs-sm);
   }
   .prefTwoColGrid {
@@ -10004,21 +10031,6 @@ body[data-theme="ship-hud"]::before {
   mask-size: contain;
   vertical-align: -0.15em;
   pointer-events: none;
-}
-.swEmptyLogo {
-  display: block;
-  width: 136px;
-  height: 56px;
-  color: var(--theme-chrome-accent, var(--blue));
-  -webkit-mask-position: left center;
-  mask-position: left center;
-  margin: 0;
-}
-@media (max-width: 520px) {
-  .swEmptyLogo {
-    width: 112px;
-    height: 46px;
-  }
 }
 #formData dt.has-ui-icon {
   display: inline-flex;
@@ -18241,14 +18253,12 @@ dialog#preferencesModal.prefModal .prefDrawerHeader {
   outline-offset: 2px;
 }
 dialog#preferencesModal.prefModal .prefTablist {
-  padding: 8px 12px 0;
-  gap: 4px;
-  flex-wrap: nowrap;
+  padding: 10px 14px;
+  gap: 8px;
 }
 dialog#preferencesModal.prefModal .prefTabBtn {
-  flex: 0 0 auto;
-  min-height: 40px;
-  padding: 8px 11px;
+  min-height: 36px;
+  padding: 6px 10px;
   font-size: var(--fs-sm);
 }
 .prefPinnedPreview {
@@ -18319,9 +18329,13 @@ dialog#preferencesModal.prefModal .prefTwoColGrid {
 }
 
 @media (max-width: 520px) {
+  dialog#preferencesModal.prefModal .prefTablist {
+    padding: 8px 12px;
+    gap: 6px;
+  }
   dialog#preferencesModal.prefModal .prefTabBtn {
-    min-height: 44px;
-    padding: 8px 11px;
+    min-height: 40px;
+    padding: 6px 8px;
   }
   dialog#preferencesModal.prefModal .prefDrawerHeader {
     padding: 10px 12px;

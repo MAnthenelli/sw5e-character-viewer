@@ -1,5 +1,10 @@
 # SW5e Character Viewer — Patch Notes
 
+## Pre-Phase 7 UX Polish Checkpoint (M7u.27–M7u.28) — v649 (2026-12-05)
+
+- Landing page now displays a single SW5e brand logo in the top header (#topBrandLogo) instead of repeating it in the hero banner.
+- Preferences drawer tabs are now organized into two always-visible groups (Appearance: Base Themes, Color Palette, Symbol / Crest, Decorators; Sheet & Rules: Display, Inventory & Rules) so Desktop Layout Width and Hide Unavailable Conditional Actions are immediately discoverable with zero hidden horizontal scrolling.
+
 ## Maintenance M7 — Final App-Wide Refactor, Performance & Polish Audit (Player Sheet v1.0 Release Gate) — v646 (2026-12-05)
 
 - Completed Pass M7c Player Sheet v1.0 Release Gate across all 26 unit/smoke scripts, 368 invariant modules, 219/219 Chromium E2E modules, 752/752 offline sw.js precache entries, and 1280px/430px/360px dark, .light, and Star Wars theme visual sign-off.

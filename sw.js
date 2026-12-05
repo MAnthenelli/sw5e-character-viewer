@@ -1,4 +1,4 @@
-const cacheName = "sw5e-character-viewer-v646";
+const cacheName = "sw5e-character-viewer-v649";
 const shell = [
   "./index.html", "./styles/sheet.css", "./manifest.webmanifest",
   "./icons/sw5e-logo-icon.svg", "./icons/sw5e-logo.ico", "./icons/sw5e-logo-16.png", "./icons/sw5e-logo-32.png",

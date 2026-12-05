@@ -1,5 +1,5 @@
 /* ============================================================================
-   Pass 6T.1 + Pass 6T.7c + Pass 6T.30b.2 + Pass M7u.14b + Pass M7u.14c + Pass M7u.26a:
+   Pass 6T.1 + Pass 6T.7c + Pass 6T.30b.2 + Pass M7u.14b + Pass M7u.14c + Pass M7u.26a + Pass M7u.28:
    Unobstructed Live-Preview Docked Global Preferences Drawer (#preferencesModal)
    with 1-Tap Peek Sheet Mode & 6 Dedicated Pages (Base Themes, Color Palette,
    Symbol / Crest, Decorators, Display, Inventory & Rules), Pinned Live Preview
@@ -186,12 +186,22 @@ function _ensurePreferencesModal() {
     '  <button type="button" id="prefRestoreBtn" class="prefRestoreBtn">Restore preferences</button>',
     '</div>',
     '<div id="preferencesTablist" class="prefTablist" role="tablist" aria-label="Preferences sections">',
-    '  <button type="button" id="prefTabThemes" class="prefTabBtn is-active" role="tab" aria-selected="true" aria-controls="prefPanelThemes" data-pref-tab="themes" tabindex="0">Base Themes</button>',
-    '  <button type="button" id="prefTabPalette" class="prefTabBtn" role="tab" aria-selected="false" aria-controls="prefPanelPalette" data-pref-tab="palette" tabindex="-1">Color Palette</button>',
-    '  <button type="button" id="prefTabSymbol" class="prefTabBtn" role="tab" aria-selected="false" aria-controls="prefPanelSymbol" data-pref-tab="symbol" tabindex="-1">Symbol / Crest</button>',
-    '  <button type="button" id="prefTabDecorators" class="prefTabBtn" role="tab" aria-selected="false" aria-controls="prefPanelDecorators" data-pref-tab="decorators" tabindex="-1">Decorators</button>',
-    '  <button type="button" id="prefTabDisplay" class="prefTabBtn" role="tab" aria-selected="false" aria-controls="prefPanelDisplay" data-pref-tab="display" tabindex="-1">Display</button>',
-    '  <button type="button" id="prefTabInventory" class="prefTabBtn" role="tab" aria-selected="false" aria-controls="prefPanelInventory" data-pref-tab="inventory" tabindex="-1">Inventory &amp; Rules</button>',
+    '  <div class="prefTabGroup" role="presentation" data-pref-group="appearance">',
+    '    <span class="prefTabGroupLabel" aria-hidden="true">Appearance</span>',
+    '    <div class="prefTabGroupRow" role="presentation">',
+    '      <button type="button" id="prefTabThemes" class="prefTabBtn is-active" role="tab" aria-selected="true" aria-controls="prefPanelThemes" data-pref-tab="themes" tabindex="0">Base Themes</button>',
+    '      <button type="button" id="prefTabPalette" class="prefTabBtn" role="tab" aria-selected="false" aria-controls="prefPanelPalette" data-pref-tab="palette" tabindex="-1">Color Palette</button>',
+    '      <button type="button" id="prefTabSymbol" class="prefTabBtn" role="tab" aria-selected="false" aria-controls="prefPanelSymbol" data-pref-tab="symbol" tabindex="-1">Symbol / Crest</button>',
+    '      <button type="button" id="prefTabDecorators" class="prefTabBtn" role="tab" aria-selected="false" aria-controls="prefPanelDecorators" data-pref-tab="decorators" tabindex="-1">Decorators</button>',
+    '    </div>',
+    '  </div>',
+    '  <div class="prefTabGroup" role="presentation" data-pref-group="sheet-rules">',
+    '    <span class="prefTabGroupLabel" aria-hidden="true">Sheet &amp; Rules</span>',
+    '    <div class="prefTabGroupRow" role="presentation">',
+    '      <button type="button" id="prefTabDisplay" class="prefTabBtn" role="tab" aria-selected="false" aria-controls="prefPanelDisplay" data-pref-tab="display" tabindex="-1">Display</button>',
+    '      <button type="button" id="prefTabInventory" class="prefTabBtn" role="tab" aria-selected="false" aria-controls="prefPanelInventory" data-pref-tab="inventory" tabindex="-1">Inventory &amp; Rules</button>',
+    '    </div>',
+    '  </div>',
     '</div>',
     '<div id="appearanceLivePreview" class="appearanceLivePreview prefPinnedPreview" aria-live="polite">',
     '  <div class="appearancePreviewVisual">',

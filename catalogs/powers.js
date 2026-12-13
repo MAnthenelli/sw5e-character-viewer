@@ -43,11 +43,21 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any",
+    "effects": {
+      "notes": [
+        "Advantage on all Charisma checks directed at the non-hostile target (excludes droids/constructs; on a successful save, target is unaware and immune to this power for 1 day)"
+      ]
     }
   },
   {
@@ -69,10 +79,72 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "activeEffects": [
       {
+        "type": "attackDamageMod",
+        "scope": "all",
+        "alsoAppliesToPowers": true,
+        "castingScope": {
+          "delivery": [
+            "attack",
+            "weapon_attack"
+          ]
+        },
+        "nextAttackMod": {
+          "trigger": "onNextTurn",
+          "target": "selfAgainstTarget",
+          "mode": "advantage",
+          "uses": 1,
+          "cantripTiers": [
+            [
+              1,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              11,
+              3
+            ],
+            [
+              17,
+              4
+            ]
+          ],
+          "durationSpec": {
+            "anchor": "endOfOwnNextTurn"
+          }
+        }
+      },
+      {
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Battle Insight",
-        "text": "Advantage on your first attack roll against the target on your next turn (2 attacks at 5th level, 3 at 11th, 4 at 17th)."
+        "text": "Advantage on your first attack roll against the target on your next turn (2 attacks at 5th level, 3 at 11th, 4 at 17th).",
+        "castScaling": {
+          "attackPhrase": {
+            "mode": "cantrip_tiers",
+            "tiers": [
+              [
+                1,
+                "first attack roll"
+              ],
+              [
+                5,
+                "first 2 attack rolls"
+              ],
+              [
+                11,
+                "first 3 attack rolls"
+              ],
+              [
+                17,
+                "first 4 attack rolls"
+              ]
+            ]
+          }
+        },
+        "scaledText": "Advantage on your {attackPhrase} against the target on your next turn."
       }
     ],
     "combat": {
@@ -89,7 +161,40 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "round"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "effects": {
+      "notes": [
+        "Advantage on your first attack roll against the target on your next turn (2/3/4 attacks at 5th/11th/17th level)"
+      ],
+      "castScaling": {
+        "attackPhrase": {
+          "mode": "cantrip_tiers",
+          "tiers": [
+            [
+              1,
+              "first attack roll"
+            ],
+            [
+              5,
+              "first 2 attack rolls"
+            ],
+            [
+              11,
+              "first 3 attack rolls"
+            ],
+            [
+              17,
+              "first 4 attack rolls"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Advantage on your {attackPhrase} against the target on your next turn."
     }
   },
   {
@@ -153,7 +258,7 @@ const SW5E_POWERS = [
           "dieSize": 0,
           "flat": 10,
           "damageType": "force",
-          "label": "to unworn/uncarried object (no save)",
+          "label": "to unworn/uncarried object (no save; audible 100 ft)",
           "scaling": {
             "mode": "cantrip_flat",
             "tiers": [
@@ -179,6 +284,13 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any",
+    "aoe": {
+      "shape": "radius",
+      "size": 5,
+      "origin": "target"
     }
   },
   {
@@ -242,6 +354,14 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 5,
+      "origin": "self",
+      "excludesSelf": true
     }
   },
   {
@@ -258,6 +378,7 @@ const SW5E_POWERS = [
     "prerequisite": "",
     "roles": [
       "Damage",
+      "Defense",
       "Utility"
     ],
     "description": "As part of the action used to cast this power, you must make a melee weapon attack against one creature within your reach, otherwise the power fails. On a hit, the target suffers the attack's normal effects, and you ward yourself from it through the Force.\n\nIf the target forces you to make a saving throw before the start of your next turn, the target takes an additional 1d6 psychic damage, and you can roll 1d4 and add the number rolled to your saving throw. The power then ends.\n\nThe power's damage increases when you reach higher levels. At 5th level, the melee attack deals an extra 1d6 psychic damage to the target, and the psychic damage the target takes for forcing you to make a saving throw increases to 2d6. Both damage rolls increase by 1d6 at 11th level and 17th level.",
@@ -266,7 +387,33 @@ const SW5E_POWERS = [
       "saveBonus": "+1d4",
       "notes": [
         "If hit target forces a saving throw before start of your next turn: add 1d4 to save and target takes 1d6/2d6/3d6/4d6 psychic (power ends)"
-      ]
+      ],
+      "castScaling": {
+        "retaliateDice": {
+          "mode": "cantrip_dice",
+          "baseCount": 1,
+          "dieSize": 6,
+          "tiers": [
+            [
+              1,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              11,
+              3
+            ],
+            [
+              17,
+              4
+            ]
+          ]
+        }
+      },
+      "activeNote": "If hit target forces a saving throw before start of your next turn: add 1d4 to save and target takes {retaliateDice} psychic (power ends)."
     },
     "activeEffects": [
       {
@@ -274,13 +421,68 @@ const SW5E_POWERS = [
         "abilities": "all",
         "mode": "die",
         "value": "1d4",
-        "condition": "when the hit target forces you to make a saving throw before the start of your next turn (Defensive Technique; ends power & deals 1d6–4d6 psychic)"
+        "condition": "when the hit target forces you to make a saving throw before the start of your next turn (Defensive Technique; ends power & deals 1d6–4d6 psychic)",
+        "castScaling": {
+          "retaliateDice": {
+            "mode": "cantrip_dice",
+            "baseCount": 1,
+            "dieSize": 6,
+            "tiers": [
+              [
+                1,
+                1
+              ],
+              [
+                5,
+                2
+              ],
+              [
+                11,
+                3
+              ],
+              [
+                17,
+                4
+              ]
+            ]
+          }
+        },
+        "scaledCondition": "when the hit target forces you to make a saving throw before the start of your next turn (ends power & deals {retaliateDice} psychic)",
+        "scaledPillLabel": "+1d4 save vs target ({retaliateDice} psychic)"
       },
       {
         "type": "contextualNote",
         "surface": "saves",
         "title": "Defensive Technique",
-        "text": "If the hit target forces you to make a saving throw before the start of your next turn, add 1d4 to your save and the target takes 1d6 psychic damage (2d6/3d6/4d6 at L5/11/17); power then ends."
+        "text": "If the hit target forces you to make a saving throw before the start of your next turn, add 1d4 to your save and the target takes 1d6 psychic damage (2d6/3d6/4d6 at L5/11/17); power then ends.",
+        "pillLabel": "+1d4 save vs target",
+        "castScaling": {
+          "retaliateDice": {
+            "mode": "cantrip_dice",
+            "baseCount": 1,
+            "dieSize": 6,
+            "tiers": [
+              [
+                1,
+                1
+              ],
+              [
+                5,
+                2
+              ],
+              [
+                11,
+                3
+              ],
+              [
+                17,
+                4
+              ]
+            ]
+          }
+        },
+        "scaledText": "If the hit target forces you to make a saving throw before the start of your next turn, add 1d4 to your save and the target takes {retaliateDice} psychic damage; power then ends.",
+        "scaledPillLabel": "+1d4 save vs target ({retaliateDice} psychic)"
       }
     ],
     "combat": {
@@ -317,7 +519,8 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "scaledLabel": "extra on melee hit"
         },
         {
           "kind": "damage",
@@ -351,7 +554,22 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "startOfOwnNextTurn"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "diceCount": 1,
+        "dieSize": 6,
+        "damageType": "psychic",
+        "doublesOnCrit": false,
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "note": "If target forces you to make a saving throw before start of your next turn, it takes 1d6 psychic (2d6/3d6/4d6 at L5/11/17), you add 1d4 to the save, and the power ends."
+      }
+    ]
   },
   {
     "name": "Denounce",
@@ -372,11 +590,37 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "effects": {
       "targetDebuff": true,
-      "attackBonus": "-1d4",
-      "saveBonus": "-1d4",
+      "attackBonus": "−1d4",
+      "saveBonus": "−1d4",
       "notes": [
         "Debuff: subtract 1d4 (d6 at 5th, d8 at 11th, d10 at 17th) from next attack roll or saving throw (power then ends)"
-      ]
+      ],
+      "castScaling": {
+        "die": {
+          "mode": "cantrip_die",
+          "baseCount": 1,
+          "dieSize": 4,
+          "tiers": [
+            [
+              1,
+              4
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              11,
+              8
+            ],
+            [
+              17,
+              10
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff: subtract {die} from target's next attack roll or saving throw (power then ends)."
     },
     "activeEffects": [],
     "combat": {
@@ -415,12 +659,17 @@ const SW5E_POWERS = [
           }
         }
       ],
-      "saveAbility": "Charisma"
+      "saveAbility": "Charisma",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
-    }
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Enfeeble",
@@ -508,7 +757,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Feedback",
@@ -563,7 +814,7 @@ const SW5E_POWERS = [
               ]
             ]
           },
-          "label": "disadvantage on next attack before end of its next turn"
+          "label": "target must hear you; disadvantage on next attack before end of its next turn"
         }
       ],
       "saveAbility": "Intelligence",
@@ -572,7 +823,18 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        },
+        "note": "Target has disadvantage on the next attack roll it makes before the end of its next turn."
+      }
+    ]
   },
   {
     "name": "Force Disarm",
@@ -603,12 +865,15 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": false,
       "rolls": [],
-      "saveAbility": "Strength or Dexterity"
+      "saveAbility": "Strength or Dexterity",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Force Imbuement",
@@ -631,15 +896,27 @@ const SW5E_POWERS = [
     "effects": {
       "meleeUsesForceMod": true,
       "notes": [
-        "Simple lightweapon/vibroweapon/improvised weapon uses forcecasting mod, 1d8 damage, proficient"
+        "Simple lightweapon/vibroweapon/improvised weapon uses {forceAbility} ({forceModSigned}), 1d8 damage, enhanced, proficient"
       ]
     },
     "activeEffects": [
       {
+        "type": "weaponRule",
+        "kind": "nimanForceMelee",
+        "params": {
+          "dieSize": 8,
+          "enhanced": true,
+          "proficient": true,
+          "scope": "simpleLightOrVibroOrImprovised",
+          "label": "Force Imbuement"
+        },
+        "note": "Imbued simple lightweapon, simple vibroweapon, or improvised weapon uses {forceAbility} ({forceModSigned}), 1d8 damage die, enhanced, and proficient while held."
+      },
+      {
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Force Imbuement",
-        "text": "Imbued simple lightweapon, simple vibroweapon, or improvised weapon: use forcecasting ability for melee attack and damage rolls, 1d8 damage die, enhanced, and proficient while held."
+        "text": "Imbued simple lightweapon, simple vibroweapon, or improvised weapon: use {forceAbility} ({forceModSigned}) for melee attack and damage rolls, 1d8 damage die, enhanced, and proficient while held. Ends if recast or you let go."
       }
     ],
     "combat": {
@@ -649,7 +926,7 @@ const SW5E_POWERS = [
       "hasArea": false,
       "hasDamage": true,
       "hasHealing": false,
-      "isSingleTarget": true,
+      "isSingleTarget": false,
       "isSelfRange": false,
       "canExtend": true,
       "rolls": []
@@ -659,7 +936,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "minute"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Force Leap",
@@ -680,15 +959,20 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "effects": {
       "notes": [
-        "Use forcecasting ability instead of Strength for jumping; always count as running start"
+        "Use {forceAbility} instead of Strength for jumping; always count as running start"
       ]
     },
     "activeEffects": [
       {
+        "type": "speed",
+        "mode": "walk",
+        "note": "Use {forceAbility} score instead of Strength for jumping; always count as having made a running start."
+      },
+      {
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Force Leap",
-        "text": "Use forcecasting ability score instead of Strength for jumping; always count as having a running start."
+        "text": "Use {forceAbility} score instead of Strength for jumping; always count as having a running start."
       }
     ],
     "combat": {
@@ -706,7 +990,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "endOfOwnNextTurn"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Force Push/Pull",
@@ -770,7 +1056,23 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any",
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "diceCount": 1,
+        "dieSize": 4,
+        "damageType": "kinetic",
+        "doublesOnCrit": false,
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "none"
+        },
+        "note": "Moves Medium or smaller unworn/uncarried target (5/10/20 ft by size, scales at L5/11/17; objects auto-fail); if it strikes a creature or object, Dexterity save (objects auto-fail) or both take 1d4–4d4 kinetic."
+      }
+    ]
   },
   {
     "name": "Force Shunt",
@@ -785,11 +1087,26 @@ const SW5E_POWERS = [
     "ongoing": false,
     "prerequisite": "",
     "roles": [
+      "Damage",
       "Control"
     ],
     "description": "You use the Force to thrust a creature you can see to the ground. The target must make a Strength saving throw. On a failed save, a creature takes 1d4 kinetic damage and falls prone. \n\nThis power's damage increases by 1d4 when you reach 5th level (2d4), 11th level (3d4), and 17th level (4d4).",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Prone",
+        "save": {
+          "ability": "Strength",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "note": "On a failed Strength save, target falls prone."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -833,7 +1150,16 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "condition": "Prone",
+        "note": "Target falls prone."
+      }
+    ]
   },
   {
     "name": "Force Technique",
@@ -848,7 +1174,8 @@ const SW5E_POWERS = [
     "ongoing": true,
     "prerequisite": "",
     "roles": [
-      "Damage"
+      "Damage",
+      "Control"
     ],
     "description": "You imbue your weapon with the purifying light of the Force. As part of the action used to cast this power, you must make a melee weapon attack against one creature within your reach, otherwise the power fails. On a hit, the target suffers the attack's normal effects, and it becomes wreathed in a glowing barrier of force energy until the start of your next turn. If the target willingly moves before then, it immediately takes 1d8 force damage, and the power ends.\n\nThis power's damage increases when you reach higher levels. At 5th level, the melee attack deals an extra 1d8 force damage to the target, and the damage the target takes for moving increases to 2d8. Both damage rolls increase by 1d8 at 11th level and 17th level.",
     "higherLevel": "",
@@ -887,7 +1214,8 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "scaledLabel": "extra on melee hit"
         },
         {
           "kind": "damage",
@@ -921,6 +1249,53 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "startOfOwnNextTurn"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "diceCount": 1,
+        "dieSize": 8,
+        "damageType": "force",
+        "doublesOnCrit": false,
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "note": "If target willingly moves before start of your next turn, it takes 1d8 force (2d8/3d8/4d8 at L5/11/17) and the power ends."
+      }
+    ],
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Debuff: Wreathed in force energy until start of caster's next turn; if target willingly moves before then, takes 1d8 force (2d8/3d8/4d8 at L5/11/17) and power ends"
+      ],
+      "castScaling": {
+        "moveDice": {
+          "mode": "cantrip_dice",
+          "baseCount": 1,
+          "dieSize": 8,
+          "tiers": [
+            [
+              1,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              11,
+              3
+            ],
+            [
+              17,
+              4
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff: Wreathed in force energy until start of your next turn; if target willingly moves before then, takes {moveDice} force and power ends."
     }
   },
   {
@@ -958,6 +1333,13 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "round"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "any",
+    "effects": {
+      "notes": [
+        "Private Force-carried voice message to 1 creature within 120 ft (target can reply in a whisper only you hear); travels around corners and through solid objects if familiar with target (blocked by enhanced silence, 1 ft stone, 1 in common metal, thin lead, or 3 ft wood)"
+      ]
     }
   },
   {
@@ -1002,7 +1384,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "allies"
   },
   {
     "name": "Guidance",
@@ -1025,7 +1409,33 @@ const SW5E_POWERS = [
       "checkBonus": "+1d4",
       "notes": [
         "Add 1d4 (scales to 1d6/1d8/1d10 at 5th/11th/17th level) to one ability check; power then ends"
-      ]
+      ],
+      "castScaling": {
+        "die": {
+          "mode": "cantrip_die",
+          "baseCount": 1,
+          "dieSize": 4,
+          "tiers": [
+            [
+              1,
+              4
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              11,
+              8
+            ],
+            [
+              17,
+              10
+            ]
+          ]
+        }
+      },
+      "activeNote": "Add {die} to one ability check before the power ends (power then ends)."
     },
     "activeEffects": [
       {
@@ -1033,7 +1443,56 @@ const SW5E_POWERS = [
         "skills": "all",
         "mode": "die",
         "value": "1d4",
-        "condition": "once before Guidance ends (d6/d8/d10 at L5/11/17)"
+        "condition": "once before Guidance ends (d6/d8/d10 at L5/11/17)",
+        "scaling": {
+          "mode": "cantrip_die",
+          "tiers": [
+            [
+              1,
+              4
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              11,
+              8
+            ],
+            [
+              17,
+              10
+            ]
+          ]
+        },
+        "castScaling": {
+          "die": {
+            "mode": "cantrip_die",
+            "baseCount": 1,
+            "dieSize": 4,
+            "tiers": [
+              [
+                1,
+                4
+              ],
+              [
+                5,
+                6
+              ],
+              [
+                11,
+                8
+              ],
+              [
+                17,
+                10
+              ]
+            ]
+          }
+        },
+        "scaledValue": "{die}",
+        "scaledCondition": "once before Guidance ends",
+        "scaledPillLabel": "+{die} one ability check"
       }
     ],
     "combat": {
@@ -1080,7 +1539,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Lightning Charge",
@@ -1107,7 +1568,7 @@ const SW5E_POWERS = [
       "hasArea": false,
       "hasDamage": true,
       "hasHealing": false,
-      "isSingleTarget": true,
+      "isSingleTarget": false,
       "isSelfRange": false,
       "canExtend": false,
       "rolls": [
@@ -1134,7 +1595,8 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "scaledLabel": "extra on melee hit"
         },
         {
           "kind": "damage",
@@ -1169,7 +1631,17 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "damageType": "lightning",
+        "doublesOnCrit": false,
+        "note": "Lightning leaps to a different creature of your choice you can see within 5 ft for {forceMod} lightning (+1d8/2d8/3d8 at L5/11/17)."
+      }
+    ]
   },
   {
     "name": "Mind Trick",
@@ -1192,7 +1664,7 @@ const SW5E_POWERS = [
     "effects": {
       "targetDebuff": true,
       "notes": [
-        "Debuff (excludes droids/constructs): disadvantage on Wisdom (Perception) and Intelligence (Investigation) checks (target becomes hostile on success)"
+        "Debuff (non-hostile target; excludes droids/constructs): disadvantage on Wisdom (Perception) and Intelligence (Investigation) checks (realizes attempt and becomes hostile on success)"
       ]
     },
     "activeEffects": [
@@ -1217,12 +1689,17 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
-    }
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any"
   },
   {
     "name": "Necrotic Charge",
@@ -1276,7 +1753,8 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "scaledLabel": "extra on melee hit"
         },
         {
           "kind": "damage",
@@ -1312,6 +1790,49 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "round"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "diceCount": 1,
+        "dieSize": 8,
+        "damageType": "necrotic",
+        "doublesOnCrit": false,
+        "note": "Optional secondary up to 1d8 necrotic (2d8/3d8/4d8 at L5/11/17) dealt to both target and caster (cannot be reduced or negated)."
+      }
+    ],
+    "effects": {
+      "notes": [
+        "On hit: optional up to 1d8 necrotic (2d8/3d8/4d8 at L5/11/17) dealt to both target and caster (cannot be reduced or negated)"
+      ],
+      "castScaling": {
+        "secondaryDice": {
+          "mode": "cantrip_dice",
+          "baseCount": 1,
+          "dieSize": 8,
+          "tiers": [
+            [
+              1,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              11,
+              3
+            ],
+            [
+              17,
+              4
+            ]
+          ]
+        }
+      },
+      "activeNote": "On hit: optional up to {secondaryDice} necrotic dealt to both target and caster (cannot be reduced or negated)."
     }
   },
   {
@@ -1332,9 +1853,16 @@ const SW5E_POWERS = [
     ],
     "description": "You attempt to drain the essence from a creature. Make a melee force attack against the target. If the attack hits, the creature takes 1d6 necrotic damage, and you gain temporary hit points equal to the damage dealt until the end of your next turn.\n\nThis power's damage increases by 1d6 when you reach 5th level (2d6), 11th level (3d6), and 17th level (4d6).",
     "higherLevel": "",
+    "effects": {
+      "notes": [
+        "Gain temporary hit points equal to the necrotic damage dealt until the end of your next turn"
+      ]
+    },
     "activeEffects": [
       {
         "type": "hpMod",
+        "tempHPDurationBound": true,
+        "endsWhenTempHpDepleted": true,
         "tempHPFormula": "Equal to necrotic damage dealt (until end of your next turn)"
       }
     ],
@@ -1381,7 +1909,18 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "endOfOwnNextTurn"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "durationSpec": {
+          "anchor": "endOfSourceNextTurn"
+        },
+        "note": "Gain temporary hit points equal to the necrotic damage dealt until the end of your next turn."
+      }
+    ]
   },
   {
     "name": "Phaseshift",
@@ -1416,7 +1955,10 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "delegated",
+    "delegateTo": "move",
+    "targetScope": "self"
   },
   {
     "name": "Psychic Charge",
@@ -1431,7 +1973,8 @@ const SW5E_POWERS = [
     "ongoing": true,
     "prerequisite": "",
     "roles": [
-      "Damage"
+      "Damage",
+      "Control"
     ],
     "description": "As part of the action used to cast this power, you must make a melee weapon attack against one creature within your reach, otherwise the power fails. On a hit, the target suffers the attack's normal effects, and its mouth is covered by a violet veil until the start of your next turn. If the target willingly speaks before then, it immediately takes 1d8 psychic damage, and the power ends.\n\nThis power's damage increases when you reach higher levels. At 5th level, the melee attack deals an extra 1d8 psychic damage to the target, and the damage the target takes for speaking increases to 2d8. Both damage rolls increase by 1d8 at 11th level and 17th level.",
     "higherLevel": "",
@@ -1470,7 +2013,8 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "scaledLabel": "extra on melee hit"
         },
         {
           "kind": "damage",
@@ -1504,6 +2048,53 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "startOfOwnNextTurn"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "diceCount": 1,
+        "dieSize": 8,
+        "damageType": "psychic",
+        "doublesOnCrit": false,
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "note": "If target willingly speaks before start of your next turn, it takes 1d8 psychic (2d8/3d8/4d8 at L5/11/17) and the power ends."
+      }
+    ],
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Debuff: Mouth veiled until start of caster's next turn; if target willingly speaks before then, takes 1d8 psychic (2d8/3d8/4d8 at L5/11/17) and power ends"
+      ],
+      "castScaling": {
+        "speakDice": {
+          "mode": "cantrip_dice",
+          "baseCount": 1,
+          "dieSize": 8,
+          "tiers": [
+            [
+              1,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              11,
+              3
+            ],
+            [
+              17,
+              4
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff: Mouth veiled until start of your next turn; if target willingly speaks before then, takes {speakDice} psychic and power ends."
     }
   },
   {
@@ -1566,7 +2157,9 @@ const SW5E_POWERS = [
     },
     "source": "Expanded Content",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -1578,7 +2171,33 @@ const SW5E_POWERS = [
           "ability": "Dexterity"
         },
         "formula": "1d8",
-        "note": "Creature moving into the 5-ft fire cube for the first time on a turn must succeed on a Dexterity saving throw or take 1d8 energy damage (2d8/3d8/4d8 at 5th/11th/17th level)."
+        "note": "Creature moving into the 5-ft fire cube for the first time on a turn must succeed on a Dexterity saving throw or take 1d8 energy damage (2d8/3d8/4d8 at 5th/11th/17th level).",
+        "castScaling": {
+          "dmgDice": {
+            "mode": "cantrip_dice",
+            "baseCount": 1,
+            "dieSize": 8,
+            "tiers": [
+              [
+                1,
+                1
+              ],
+              [
+                5,
+                2
+              ],
+              [
+                11,
+                3
+              ],
+              [
+                17,
+                4
+              ]
+            ]
+          }
+        },
+        "scaledNote": "Creature moving into the 5-ft fire cube for the first time on a turn must make a DC {forceDC} Dexterity save or take {dmgDice} energy damage."
       },
       {
         "timing": "endOfTurn",
@@ -1589,9 +2208,73 @@ const SW5E_POWERS = [
           "ability": "Dexterity"
         },
         "formula": "1d8",
-        "note": "Creature ending its turn in the 5-ft fire cube must succeed on a Dexterity saving throw or take 1d8 energy damage (2d8/3d8/4d8 at 5th/11th/17th level)."
+        "note": "Creature ending its turn in the 5-ft fire cube must succeed on a Dexterity saving throw or take 1d8 energy damage (2d8/3d8/4d8 at 5th/11th/17th level).",
+        "castScaling": {
+          "dmgDice": {
+            "mode": "cantrip_dice",
+            "baseCount": 1,
+            "dieSize": 8,
+            "tiers": [
+              [
+                1,
+                1
+              ],
+              [
+                5,
+                2
+              ],
+              [
+                11,
+                3
+              ],
+              [
+                17,
+                4
+              ]
+            ]
+          }
+        },
+        "scaledNote": "Creature ending its turn in the 5-ft fire cube must make a DC {forceDC} Dexterity save or take {dmgDice} energy damage."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cube",
+      "size": 5,
+      "origin": "point"
+    },
+    "effects": {
+      "notes": [
+        "5-ft cube of Force-enhanced fire on ground: Dexterity saving throw on cast, first entry on a turn, or end of turn for 1d8 energy damage (2d8/3d8/4d8 at 5th/11th/17th level; 0 on success); ignites unworn/uncarried flammable objects."
+      ],
+      "castScaling": {
+        "dmgDice": {
+          "mode": "cantrip_dice",
+          "baseCount": 1,
+          "dieSize": 8,
+          "tiers": [
+            [
+              1,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              11,
+              3
+            ],
+            [
+              17,
+              4
+            ]
+          ]
+        }
+      },
+      "activeNote": "5-ft cube of Force-enhanced fire (DC {forceDC} Dexterity save for {dmgDice} energy damage on entry or end of turn; ignites unattended flammables)."
+    }
   },
   {
     "name": "Rebuke",
@@ -1645,7 +2328,56 @@ const SW5E_POWERS = [
                 4
               ]
             ]
-          }
+          },
+          "castScaling": {
+            "balancedDice": {
+              "mode": "cantrip_dice",
+              "baseCount": 1,
+              "dieSize": 10,
+              "tiers": [
+                [
+                  1,
+                  1
+                ],
+                [
+                  5,
+                  2
+                ],
+                [
+                  11,
+                  3
+                ],
+                [
+                  17,
+                  4
+                ]
+              ]
+            },
+            "lightDice": {
+              "mode": "cantrip_dice",
+              "baseCount": 1,
+              "dieSize": 8,
+              "tiers": [
+                [
+                  1,
+                  1
+                ],
+                [
+                  5,
+                  2
+                ],
+                [
+                  11,
+                  3
+                ],
+                [
+                  17,
+                  4
+                ]
+              ]
+            }
+          },
+          "scaledLabel": "vs dark-aligned ({balancedDice} balanced/unaligned, {lightDice} light)"
         }
       ],
       "attackMode": "melee",
@@ -1654,7 +2386,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Resistance",
@@ -1677,7 +2411,33 @@ const SW5E_POWERS = [
       "saveBonus": "+1d4",
       "notes": [
         "Add d4 (d6 at 5th, d8 at 11th, d10 at 17th) to one saving throw; power then ends"
-      ]
+      ],
+      "castScaling": {
+        "die": {
+          "mode": "cantrip_die",
+          "baseCount": 1,
+          "dieSize": 4,
+          "tiers": [
+            [
+              1,
+              4
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              11,
+              8
+            ],
+            [
+              17,
+              10
+            ]
+          ]
+        }
+      },
+      "activeNote": "Add {die} to one saving throw before the power ends (power then ends)."
     },
     "activeEffects": [
       {
@@ -1685,7 +2445,56 @@ const SW5E_POWERS = [
         "abilities": "all",
         "mode": "die",
         "value": "1d4",
-        "condition": "once to one saving throw before Resistance ends (d6 at 5th, d8 at 11th, d10 at 17th)"
+        "condition": "once to one saving throw before Resistance ends (d6 at 5th, d8 at 11th, d10 at 17th)",
+        "scaling": {
+          "mode": "cantrip_die",
+          "tiers": [
+            [
+              1,
+              4
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              11,
+              8
+            ],
+            [
+              17,
+              10
+            ]
+          ]
+        },
+        "castScaling": {
+          "die": {
+            "mode": "cantrip_die",
+            "baseCount": 1,
+            "dieSize": 4,
+            "tiers": [
+              [
+                1,
+                4
+              ],
+              [
+                5,
+                6
+              ],
+              [
+                11,
+                8
+              ],
+              [
+                17,
+                10
+              ]
+            ]
+          }
+        },
+        "scaledValue": "{die}",
+        "scaledCondition": "once to one saving throw before Resistance ends",
+        "scaledPillLabel": "+{die} one saving throw"
       }
     ],
     "combat": {
@@ -1726,14 +2535,17 @@ const SW5E_POWERS = [
                 10
               ]
             ]
-          }
+          },
+          "scaledLabel": "Once before power ends"
         }
       ]
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Saber Reflect",
@@ -1741,6 +2553,11 @@ const SW5E_POWERS = [
     "level": 0,
     "alignment": "Universal",
     "castingPeriod": "Reaction",
+    "triggerEvent": "onTakeDamage",
+    "triggerScope": "ranged",
+    "reactionPhase": "damagePhase",
+    "reactionModifierKind": "damageReflect",
+    "canReflectOnZero": true,
     "castingPeriodText": "1 reaction, which you take in response to being dealt damage by a ranged attack",
     "range": "Self",
     "duration": "Instantaneous",
@@ -1798,7 +2615,11 @@ const SW5E_POWERS = [
     "durationSpec": {
       "anchor": "instant"
     },
-    "reactionKind": "standard"
+    "reactionKind": "standard",
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "singleAttack": true,
+    "reflectMultiplier": 1
   },
   {
     "name": "Saber Throw",
@@ -1835,7 +2656,31 @@ const SW5E_POWERS = [
           "dieSize": 8,
           "flat": 0,
           "damageType": "weapon",
-          "label": "per target (1/2/3/4 targets at L1/5/11/17, light-/vibroweapon returns)"
+          "label": "per target (1/2/3/4 targets at L1/5/11/17, light-/vibroweapon returns)",
+          "castScaling": {
+            "targetPhrase": {
+              "mode": "cantrip_tiers",
+              "tiers": [
+                [
+                  1,
+                  "1 target"
+                ],
+                [
+                  5,
+                  "2 targets, per target (chain ≤30 ft, no consecutive repeat)"
+                ],
+                [
+                  11,
+                  "3 targets, per target (chain ≤30 ft, no consecutive repeat)"
+                ],
+                [
+                  17,
+                  "4 targets, per target (chain ≤30 ft, no consecutive repeat)"
+                ]
+              ]
+            }
+          },
+          "scaledLabel": "{targetPhrase}; light-/vibroweapon returns"
         }
       ],
       "attackMode": "ranged",
@@ -1844,6 +2689,25 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "projectileCount": {
+      "base": 1,
+      "cantripTiers": [
+        [
+          5,
+          2
+        ],
+        [
+          11,
+          3
+        ],
+        [
+          17,
+          4
+        ]
+      ]
     }
   },
   {
@@ -1864,11 +2728,6 @@ const SW5E_POWERS = [
     "description": "You take a defensive stance. Until the end of your next turn, you have resistance against kinetic, energy, and ion damage dealt by weapons.",
     "higherLevel": "",
     "effects": {
-      "resistances": [
-        "kinetic",
-        "energy",
-        "ion"
-      ],
       "notes": [
         "Resistance to kinetic, energy, and ion damage dealt by weapons until end of next turn"
       ]
@@ -1878,19 +2737,22 @@ const SW5E_POWERS = [
         "type": "defense",
         "kind": "resistance",
         "damageType": "kinetic",
-        "condition": "dealt by weapons"
+        "condition": "dealt by weapons",
+        "sourceFilter": "weapons"
       },
       {
         "type": "defense",
         "kind": "resistance",
         "damageType": "energy",
-        "condition": "dealt by weapons"
+        "condition": "dealt by weapons",
+        "sourceFilter": "weapons"
       },
       {
         "type": "defense",
         "kind": "resistance",
         "damageType": "ion",
-        "condition": "dealt by weapons"
+        "condition": "dealt by weapons",
+        "sourceFilter": "weapons"
       }
     ],
     "combat": {
@@ -1908,7 +2770,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "endOfOwnNextTurn"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Seethe",
@@ -1953,7 +2817,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "utility",
+    "targetScope": "self"
   },
   {
     "name": "Shock",
@@ -2006,7 +2872,8 @@ const SW5E_POWERS = [
                 4
               ]
             ]
-          }
+          },
+          "label": "ignites unworn/uncarried flammable objects"
         }
       ],
       "attackMode": "ranged",
@@ -2015,7 +2882,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Slow",
@@ -2039,9 +2908,49 @@ const SW5E_POWERS = [
       "slowedLevels": 1,
       "notes": [
         "Debuff: 1 slowed level for up to 1 hour (Constitution saving throw at end of each turn; 2/3/4 targets at 5th/11th/17th level)"
-      ]
+      ],
+      "castScaling": {
+        "targetPhrase": {
+          "mode": "cantrip_tiers",
+          "tiers": [
+            [
+              1,
+              "1 target"
+            ],
+            [
+              5,
+              "up to 2 targets"
+            ],
+            [
+              11,
+              "up to 3 targets"
+            ],
+            [
+              17,
+              "up to 4 targets"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff ({targetPhrase}): 1 slowed level for up to 1 hour (DC {forceDC} Constitution save at end of each turn ends)."
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Slowed",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "hour"
+        },
+        "note": "Target gains 1 slowed level (end-of-turn Constitution saving throw ends)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -2053,7 +2962,8 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Constitution"
+      "saveAbility": "Constitution",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -2072,7 +2982,9 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Target repeats Constitution saving throw at the end of each of its turns, ending the slowed level on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Sonic Charge",
@@ -2099,7 +3011,7 @@ const SW5E_POWERS = [
       "hasArea": false,
       "hasDamage": true,
       "hasHealing": false,
-      "isSingleTarget": true,
+      "isSingleTarget": false,
       "isSelfRange": false,
       "canExtend": false,
       "rolls": [
@@ -2126,7 +3038,8 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "scaledLabel": "extra on melee hit"
         },
         {
           "kind": "damage",
@@ -2168,9 +3081,69 @@ const SW5E_POWERS = [
         "kind": "damage",
         "inArea": true,
         "formula": "1d4",
-        "note": "Hostile creature ending its turn within 5 ft of you takes 1d4 sonic damage (2d4/3d4/4d4 at L5/11/17)."
+        "note": "Hostile creature ending its turn within 5 ft of you takes 1d4 sonic damage (2d4/3d4/4d4 at L5/11/17).",
+        "castScaling": {
+          "humDice": {
+            "mode": "cantrip_dice",
+            "baseCount": 1,
+            "dieSize": 4,
+            "tiers": [
+              [
+                1,
+                1
+              ],
+              [
+                5,
+                2
+              ],
+              [
+                11,
+                3
+              ],
+              [
+                17,
+                4
+              ]
+            ]
+          }
+        },
+        "scaledNote": "Hostile creature ending its turn within 5 ft of you takes {humDice} sonic damage."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "auraRadius": "5 feet",
+    "effects": {
+      "castScaling": {
+        "humDice": {
+          "mode": "cantrip_dice",
+          "baseCount": 1,
+          "dieSize": 4,
+          "tiers": [
+            [
+              1,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              11,
+              3
+            ],
+            [
+              17,
+              4
+            ]
+          ]
+        }
+      },
+      "activeNote": "Disturbing hum (5-ft aura) until start of your next turn; hostile creatures ending their turn within 5 ft take {humDice} sonic damage.",
+      "notes": [
+        "Disturbing hum (5-ft aura) until start of your next turn; hostile creatures ending their turn within 5 ft take 1d4 sonic damage (scales at higher levels)."
+      ]
+    }
   },
   {
     "name": "Sound Trick",
@@ -2207,6 +3180,13 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "minute"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none",
+    "effects": {
+      "notes": [
+        "1 minor Force effect within 30 ft: 3× louder/altered voice (1 min), harmless ground tremors (1 min), instantaneous sound, speak like another species in a known language (1 min), or instantaneous harmless sensory effect; up to 3 active 1-min effects (action to dismiss); wary creature can use its action for Intelligence (Investigation) vs DC {forceDC} to discern illusion"
+      ]
     }
   },
   {
@@ -2242,7 +3222,10 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "standardAction",
+    "standardActionId": "stabilize",
+    "targetScope": "allies"
   },
   {
     "name": "Spirit Blade",
@@ -2279,7 +3262,31 @@ const SW5E_POWERS = [
           "dieSize": 10,
           "flat": 0,
           "damageType": "necrotic",
-          "label": "per attack (1/2/3/4 attacks at L1/5/11/17)"
+          "label": "per attack (1/2/3/4 attacks at L1/5/11/17)",
+          "castScaling": {
+            "attackPhrase": {
+              "mode": "cantrip_tiers",
+              "tiers": [
+                [
+                  1,
+                  "1 attack"
+                ],
+                [
+                  5,
+                  "2 attacks (per attack, same or different targets)"
+                ],
+                [
+                  11,
+                  "3 attacks (per attack, same or different targets)"
+                ],
+                [
+                  17,
+                  "4 attacks (per attack, same or different targets)"
+                ]
+              ]
+            }
+          },
+          "scaledLabel": "{attackPhrase}"
         }
       ],
       "attackMode": "melee",
@@ -2288,6 +3295,25 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "projectileCount": {
+      "base": 1,
+      "cantripTiers": [
+        [
+          5,
+          2
+        ],
+        [
+          11,
+          3
+        ],
+        [
+          17,
+          4
+        ]
+      ]
     }
   },
   {
@@ -2351,7 +3377,10 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "targetMultiplier": 2
   },
   {
     "name": "Wall Run",
@@ -2421,7 +3450,9 @@ const SW5E_POWERS = [
         "kind": "prompt",
         "note": "If you are on a vertical surface when you no longer have a climbing speed, you immediately fall unless you have some other means of remaining there."
       }
-    ]
+    ],
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Agile Defense",
@@ -2456,7 +3487,10 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "standardAction",
+    "standardActionId": "dodge",
+    "targetScope": "self"
   },
   {
     "name": "Armor of Abeloth",
@@ -2481,18 +3515,74 @@ const SW5E_POWERS = [
       "tempHPPerLevel": 5,
       "notes": [
         "5 temporary HP (+5/slot above 1st); melee attackers take matching psychic damage while temporary HP lasts"
-      ]
+      ],
+      "castScaling": {
+        "tempHp": {
+          "mode": "upcast_flat",
+          "base": 5,
+          "baseLevel": 1,
+          "everyLevels": 1,
+          "perStep": 5
+        },
+        "retaliationDamage": {
+          "mode": "upcast_flat",
+          "base": 5,
+          "baseLevel": 1,
+          "everyLevels": 1,
+          "perStep": 5
+        }
+      },
+      "activeNote": "{tempHp} temporary HP; melee attackers take {retaliationDamage} psychic damage while temporary HP lasts"
     },
     "activeEffects": [
       {
         "type": "hpMod",
-        "tempHPFormula": "5 × slot level"
+        "tempHPDurationBound": true,
+        "endsWhenTempHpDepleted": true,
+        "tempHPFormula": "5 × slot level",
+        "tempHPFlat": 5,
+        "tempHPFlatPerUpcast": 5,
+        "baseLevel": 1
       },
       {
         "type": "contextualNote",
         "surface": "defenses",
         "title": "Armor of Abeloth",
-        "text": "While these temporary HP remain, creatures hitting you with a melee attack take 5 × slot level psychic damage."
+        "text": "While these temporary HP remain, creatures hitting you with a melee attack take 5 × slot level psychic damage.",
+        "pillLabel": "5 psychic/slot to melee attacker",
+        "when": {
+          "state": "hasTempHp"
+        },
+        "castScaling": {
+          "retaliationDamage": {
+            "mode": "upcast_flat",
+            "base": 5,
+            "baseLevel": 1,
+            "everyLevels": 1,
+            "perStep": 5
+          }
+        },
+        "scaledPillLabel": "{retaliationDamage} psychic to melee attacker",
+        "scaledText": "While these temporary HP remain, creatures hitting you with a melee attack take {retaliationDamage} psychic damage."
+      },
+      {
+        "type": "passiveRetaliation",
+        "trigger": "meleeHit",
+        "damage": {
+          "flat": 5,
+          "damageType": "psychic",
+          "scaling": {
+            "mode": "upcast_flat",
+            "baseLevel": 1,
+            "everyLevels": 1,
+            "flatPerLevel": 5
+          }
+        },
+        "when": {
+          "state": "hasTempHp"
+        },
+        "note": "Melee attackers take 5 psychic damage (+5 per slot above 1st) while these temporary HP remain.",
+        "scaledNote": "Melee attackers take {retaliationDamage} psychic damage while these temporary HP remain."
       }
     ],
     "combat": {
@@ -2540,7 +3630,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Battle Precognition",
@@ -2562,7 +3654,7 @@ const SW5E_POWERS = [
     "effects": {
       "acBase": 13,
       "notes": [
-        "Unarmored base AC becomes 13 + Dexterity modifier"
+        "Unarmored base AC becomes 13 + Dexterity ({dexModSigned})"
       ]
     },
     "activeEffects": [
@@ -2593,7 +3685,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 8,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Beast Trick",
@@ -2613,7 +3707,23 @@ const SW5E_POWERS = [
     ],
     "description": "This power lets you distract a beast. Choose a beast that you can see within range. If the beast's Intelligence is 4 or higher, the power fails. Otherwise, the beast must succeed on a Wisdom saving throw or be charmed by you for the power's duration. If you or one of your companions harms the target, the power ends.\n\n***Force Potency.*** When you cast this power using a force slot of 2nd level or higher, you can affect one additional beast for each slot level above 1st.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Charmed",
+        "save": {
+          "ability": "Wisdom",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 24,
+          "unit": "hour"
+        },
+        "note": "Beast (Intelligence 3 or lower) is Charmed for 24 hours; ends if you or companions harm it."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -2623,9 +3733,10 @@ const SW5E_POWERS = [
       "hasHealing": false,
       "isSingleTarget": true,
       "isSelfRange": false,
-      "canExtend": true,
+      "canExtend": false,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -2640,8 +3751,55 @@ const SW5E_POWERS = [
       ],
       "notes": [
         "Debuff (beast, Intelligence 3 or lower): Charmed for 24 hours (ends if harmed by you or companions; +1 beast per slot above 1st)"
-      ]
-    }
+      ],
+      "castScaling": {
+        "targets": {
+          "mode": "upcast_tiers",
+          "baseLevel": 1,
+          "tiers": [
+            [
+              1,
+              "1 beast"
+            ],
+            [
+              2,
+              "up to 2 beasts"
+            ],
+            [
+              3,
+              "up to 3 beasts"
+            ],
+            [
+              4,
+              "up to 4 beasts"
+            ],
+            [
+              5,
+              "up to 5 beasts"
+            ],
+            [
+              6,
+              "up to 6 beasts"
+            ],
+            [
+              7,
+              "up to 7 beasts"
+            ],
+            [
+              8,
+              "up to 8 beasts"
+            ],
+            [
+              9,
+              "up to 9 beasts"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff ({targets}, Intelligence 3 or lower): Charmed for 24 hours (ends if harmed by you or companions)"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any"
   },
   {
     "name": "Breath Control",
@@ -2666,7 +3824,7 @@ const SW5E_POWERS = [
         "poison"
       ],
       "notes": [
-        "Resistance to poison damage; advantage on saves vs poisoned; cures 1 poison"
+        "Resistance to poison damage; advantage on saves vs poisoned; no longer need to breathe; cures 1 poison"
       ]
     },
     "activeEffects": [
@@ -2679,7 +3837,14 @@ const SW5E_POWERS = [
         "type": "saveMod",
         "abilities": "all",
         "mode": "advantage",
-        "condition": "against being poisoned (Breath Control)"
+        "condition": "against being poisoned",
+        "pillLabel": "Adv vs Poisoned"
+      },
+      {
+        "type": "conditionRule",
+        "condition": "Poisoned",
+        "mode": "advantage",
+        "note": "Advantage on saving throws against being poisoned."
       },
       {
         "type": "biologyRule",
@@ -2704,7 +3869,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 10,
       "unit": "minute"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Burst of Speed",
@@ -2724,7 +3891,55 @@ const SW5E_POWERS = [
     "description": "You touch a creature. The target's speed increases by 10 feet until the power ends.\n\n***Force Potency.*** When you cast this power using a force slot of 2nd level or higher, you can target one additional creature for each slot level above 1st.",
     "higherLevel": "",
     "effects": {
-      "speedBonus": 10
+      "speedBonus": 10,
+      "notes": [
+        "Force Potency: +1 target per slot level above 1st"
+      ],
+      "castScaling": {
+        "targets": {
+          "mode": "upcast_tiers",
+          "baseLevel": 1,
+          "tiers": [
+            [
+              1,
+              "1 creature"
+            ],
+            [
+              2,
+              "up to 2 creatures"
+            ],
+            [
+              3,
+              "up to 3 creatures"
+            ],
+            [
+              4,
+              "up to 4 creatures"
+            ],
+            [
+              5,
+              "up to 5 creatures"
+            ],
+            [
+              6,
+              "up to 6 creatures"
+            ],
+            [
+              7,
+              "up to 7 creatures"
+            ],
+            [
+              8,
+              "up to 8 creatures"
+            ],
+            [
+              9,
+              "up to 9 creatures"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Speed +10 ft ({targets})"
     },
     "activeEffects": [
       {
@@ -2750,7 +3965,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Cloud Mind",
@@ -2811,6 +4028,13 @@ const SW5E_POWERS = [
       "notes": [
         "Debuff (excludes droids/constructs): Unconscious for 1 minute (ends on damage or action to wake)"
       ]
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any",
+    "aoe": {
+      "shape": "radius",
+      "size": 20,
+      "origin": "point"
     }
   },
   {
@@ -2855,6 +4079,13 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "effects": {
+      "notes": [
+        "Understand the literal meaning of any spoken language you hear."
+      ]
     }
   },
   {
@@ -2876,11 +4107,45 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "effects": {
       "targetDebuff": true,
-      "attackBonus": "-1d4",
-      "saveBonus": "-1d4",
+      "attackBonus": "−1d4",
+      "saveBonus": "−1d4",
       "notes": [
         "Debuff: subtract 1d4 (d6 at 3rd, d8 at 6th, d10 at 9th) from first attack roll or saving throw each turn (up to 3 creatures; +1 per 2 slots above 1st)"
-      ]
+      ],
+      "castScaling": {
+        "die": {
+          "mode": "upcast_die",
+          "baseCount": 1,
+          "dieSize": 4,
+          "baseLevel": 1,
+          "tiers": [
+            [
+              1,
+              4
+            ],
+            [
+              3,
+              6
+            ],
+            [
+              6,
+              8
+            ],
+            [
+              9,
+              10
+            ]
+          ]
+        },
+        "targets": {
+          "mode": "upcast_flat",
+          "base": 3,
+          "baseLevel": 1,
+          "everyLevels": 2,
+          "perStep": 1
+        }
+      },
+      "activeNote": "Debuff (up to {targets} creatures): subtract {die} from first attack roll or saving throw each turn"
     },
     "activeEffects": [],
     "combat": {
@@ -2899,7 +4164,7 @@ const SW5E_POWERS = [
           "diceCount": 1,
           "dieSize": 4,
           "flat": 0,
-          "label": "first attack roll or saving throw each turn (up to 3 creatures; +1 per 2 slots above 1st)",
+          "label": "first attack roll or saving throw each turn (up to 3 creatures)",
           "scaling": {
             "mode": "upcast_die",
             "tiers": [
@@ -2916,15 +4181,30 @@ const SW5E_POWERS = [
                 10
               ]
             ]
-          }
+          },
+          "castScaling": {
+            "targets": {
+              "mode": "upcast_flat",
+              "base": 3,
+              "baseLevel": 1,
+              "everyLevels": 2,
+              "perStep": 1
+            }
+          },
+          "scaledLabel": "first attack roll or saving throw each turn (up to {targets} creatures)"
         }
       ],
-      "saveAbility": "Charisma"
+      "saveAbility": "Charisma",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
-    }
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Dark Side Tendrils",
@@ -2977,7 +4257,24 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "radius",
+      "size": 10,
+      "origin": "self",
+      "excludesSelf": true
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "durationSpec": {
+          "anchor": "startOfTargetNextTurn"
+        },
+        "note": "Target cannot take reactions until its next turn."
+      }
+    ]
   },
   {
     "name": "Disperse Force",
@@ -2985,6 +4282,9 @@ const SW5E_POWERS = [
     "level": 1,
     "alignment": "Universal",
     "castingPeriod": "Reaction",
+    "triggerEvent": "onTakeDamage",
+    "reactionPhase": "damagePhase",
+    "reactionModifierKind": "damageMitigation",
     "castingPeriodText": "1 reaction, which you take when you take cold, energy, fire, ion, lightning, or sonic damage",
     "range": "Self",
     "duration": "1 round",
@@ -3002,7 +4302,17 @@ const SW5E_POWERS = [
       "tempHPPerLevel": 5,
       "notes": [
         "Reaction: resistance to chosen damage type until start of next turn + 5 temporary HP (+5/slot above 1st)"
-      ]
+      ],
+      "castScaling": {
+        "tempHp": {
+          "mode": "upcast_flat",
+          "base": 5,
+          "baseLevel": 1,
+          "everyLevels": 1,
+          "perStep": 5
+        }
+      },
+      "activeNote": "Reaction: resistance to chosen damage type until start of next turn + {tempHp} temporary HP"
     },
     "activeEffects": [
       {
@@ -3015,7 +4325,11 @@ const SW5E_POWERS = [
       },
       {
         "type": "hpMod",
-        "tempHPFormula": "5 × slot level (until start of next turn)"
+        "tempHPDurationBound": true,
+        "tempHPFormula": "5 × slot level (until start of next turn)",
+        "tempHPFlat": 5,
+        "tempHPFlatPerUpcast": 5,
+        "baseLevel": 1
       }
     ],
     "combat": {
@@ -3048,7 +4362,9 @@ const SW5E_POWERS = [
     "durationSpec": {
       "anchor": "startOfOwnNextTurn"
     },
-    "reactionKind": "standard"
+    "reactionKind": "standard",
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Dun Moch",
@@ -3070,7 +4386,7 @@ const SW5E_POWERS = [
     "effects": {
       "targetDebuff": true,
       "notes": [
-        "Debuff (excludes droids/constructs): disadvantage on attack rolls against creatures other than the caster; Wisdom saving throw to move more than 30 feet away"
+        "Debuff (excludes droids/constructs): disadvantage on attack rolls against creatures other than the caster; Wisdom saving throw to move more than 30 feet away (unrestricted for that turn on success); ends if you attack or cast a power targeting another hostile creature, an ally damages/harms the target, or you end your turn more than 30 feet away"
       ]
     },
     "activeEffects": [],
@@ -3085,12 +4401,25 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
-    }
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "turnTriggers": [
+      {
+        "timing": "endOfTurn",
+        "actor": "source",
+        "kind": "prompt",
+        "note": "Power ends if you end your turn more than 30 feet away from the target."
+      }
+    ]
   },
   {
     "name": "Fear",
@@ -3109,7 +4438,23 @@ const SW5E_POWERS = [
     ],
     "description": "You awaken the sense of mortality in one creature you can see within range. The target must succeed on a Wisdom saving throw or become frightened for the duration. A target with 25 hit points or fewer makes the saving throw with disadvantage. A frightened creature can repeat this save at the end of each of its turns, ending this effect on a success. This power has no effect on constructs or droids.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Frightened",
+        "save": {
+          "ability": "Wisdom",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Target is Frightened (no effect on constructs or droids; disadvantage on initial save if 25 HP or fewer; end-of-turn Wisdom saving throw ends)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -3121,11 +4466,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -3147,7 +4495,9 @@ const SW5E_POWERS = [
       "notes": [
         "Debuff (excludes droids/constructs): Frightened (disadvantage on initial save if 25 HP or fewer; Wisdom saving throw at end of each turn)"
       ]
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Force Blinding",
@@ -3172,7 +4522,7 @@ const SW5E_POWERS = [
         "Blinded"
       ],
       "notes": [
-        "Debuff: Blinded for 1 round (15-ft cone, ascending current HP)"
+        "Debuff: Blinded for 1 round (15-ft cone, ascending current HP, ignores unconscious and creatures that can't see)"
       ]
     },
     "activeEffects": [],
@@ -3207,6 +4557,13 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "round"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any",
+    "aoe": {
+      "shape": "cone",
+      "size": 15,
+      "origin": "self"
     }
   },
   {
@@ -3228,15 +4585,25 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "effects": {
       "notes": [
-        "May pay up to half a force power's point cost using HP (also reduces maximum HP until long rest)"
+        "May pay up to half a force power's point cost using HP (also reduces maximum HP until long rest); may end at any time; if HP would drop to 0, the power fails and Force Body ends"
       ]
     },
     "activeEffects": [
       {
+        "type": "castingModifier",
+        "kind": "note",
+        "label": "Force Body",
+        "castingScope": {
+          "powerType": "Force",
+          "minLevel": 1
+        },
+        "text": "Pay up to half a force power's point cost in HP instead of force points (reduces maximum HP by the same amount until long rest); may end at any time; if HP would drop to 0, the power fails and Force Body ends."
+      },
+      {
         "type": "contextualNote",
         "surface": "casting",
         "title": "Force Body",
-        "text": "Pay up to half a force power's point cost in HP instead of force points (reduces maximum HP by same amount until long rest).",
+        "text": "Pay up to half a force power's point cost in HP instead of force points (reduces maximum HP by the same amount until long rest); may end at any time; if HP would drop to 0, the power fails and Force Body ends.",
         "castingScope": {
           "powerType": "Force",
           "minLevel": 1
@@ -3260,7 +4627,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Force Current",
@@ -3313,7 +4682,20 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cone",
+      "size": 15,
+      "origin": "self"
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "note": "Large or smaller creature is pushed back 5 feet (+5 ft per 2 slots above 1st); unworn/uncarried Medium or smaller objects in area are also pushed 5 feet."
+      }
+    ]
   },
   {
     "name": "Force Focus",
@@ -3342,7 +4724,9 @@ const SW5E_POWERS = [
       {
         "type": "attackDamageMod",
         "scope": "weapon",
-        "extraDice": "1d4 force"
+        "extraDice": "1d4",
+        "damageType": "force",
+        "doublesOnCrit": true
       }
     ],
     "combat": {
@@ -3369,7 +4753,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Force Intuition",
@@ -3390,7 +4776,7 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "effects": {
       "notes": [
-        "Use forcecasting ability modifier instead of Dexterity for Initiative"
+        "Use {forceAbility} ({forceModSigned}) instead of Dexterity for Initiative"
       ]
     },
     "activeEffects": [
@@ -3403,7 +4789,7 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Force Intuition",
-        "text": "Use forcecasting ability modifier instead of Dexterity for initiative (if not already included)."
+        "text": "Use {forceAbility} ({forceModSigned}) instead of Dexterity for initiative (if not already included)."
       },
       {
         "type": "combatTrait",
@@ -3428,7 +4814,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 8,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Force Jump",
@@ -3463,7 +4851,10 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "delegated",
+    "delegateTo": "move",
+    "targetScope": "self"
   },
   {
     "name": "Force Mask",
@@ -3487,7 +4878,7 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "skills",
         "title": "Force Mask",
-        "text": "Visual disguise (±1 ft height, body/gear appearance; Investigation vs force save DC to detect)."
+        "text": "Visual disguise (±1 ft height, body/gear appearance; visual only; action to dismiss; Intelligence (Investigation) vs DC {forceDC} to detect)."
       }
     ],
     "combat": {
@@ -3507,6 +4898,13 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "effects": {
+      "notes": [
+        "Visual disguise (±1 ft height, body/gear; visual only; action to dismiss; Investigation vs DC {forceDC} to detect)"
+      ]
     }
   },
   {
@@ -3535,7 +4933,7 @@ const SW5E_POWERS = [
       "hasArea": false,
       "hasDamage": true,
       "hasHealing": false,
-      "isSingleTarget": true,
+      "isSingleTarget": false,
       "isSelfRange": false,
       "canExtend": false,
       "rolls": [
@@ -3550,7 +4948,18 @@ const SW5E_POWERS = [
             "baseLevel": 1,
             "stepLevels": 1,
             "perStepDice": 1
-          }
+          },
+          "label": "on collision (both targets; ≤15 lbs moved 60 ft, +15 lbs/slot)",
+          "castScaling": {
+            "maxWeight": {
+              "mode": "upcast_flat",
+              "base": 15,
+              "baseLevel": 1,
+              "everyLevels": 1,
+              "perStep": 15
+            }
+          },
+          "scaledLabel": "on collision (both targets; ≤{maxWeight} lbs moved 60 ft)"
         }
       ],
       "saveAbility": "Dexterity",
@@ -3559,7 +4968,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any"
   },
   {
     "name": "Force Reflect",
@@ -3567,6 +4978,11 @@ const SW5E_POWERS = [
     "level": 1,
     "alignment": "Universal",
     "castingPeriod": "Reaction",
+    "triggerEvent": "onTakeDamage",
+    "triggerScope": "ranged",
+    "reactionPhase": "damagePhase",
+    "reactionModifierKind": "damageReflect",
+    "canReflectOnZero": true,
     "castingPeriodText": "1 reaction, which you take in response to being hit by a ranged attack",
     "range": "Self",
     "duration": "Instantaneous",
@@ -3613,7 +5029,11 @@ const SW5E_POWERS = [
     "durationSpec": {
       "anchor": "instant"
     },
-    "reactionKind": "standard"
+    "reactionKind": "standard",
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "singleAttack": true,
+    "reflectMultiplier": 1
   },
   {
     "name": "Heal",
@@ -3656,14 +5076,17 @@ const SW5E_POWERS = [
             "baseLevel": 1,
             "stepLevels": 1,
             "perStepDice": 1
-          }
+          },
+          "label": "No effect on droids or constructs"
         }
       ]
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Heighten Senses",
@@ -3716,7 +5139,10 @@ const SW5E_POWERS = [
     "durationSpec": {
       "anchor": "endOfOwnTurn"
     },
-    "reactionKind": "standard"
+    "reactionKind": "standard",
+    "triggerEvent": "onRollInitiative",
+    "targetScope": "self",
+    "resolutionKind": "selfToggle"
   },
   {
     "name": "Heroism",
@@ -3741,8 +5167,53 @@ const SW5E_POWERS = [
         "Frightened"
       ],
       "notes": [
-        "Gain temporary HP equal to forcecasting modifier at start of each turn"
-      ]
+        "Gain {forceModMin1} temporary HP at start of each turn (lost when power ends; no effect on droids or constructs)"
+      ],
+      "castScaling": {
+        "targets": {
+          "mode": "upcast_tiers",
+          "baseLevel": 1,
+          "tiers": [
+            [
+              1,
+              "1 willing creature"
+            ],
+            [
+              2,
+              "up to 2 willing creatures"
+            ],
+            [
+              3,
+              "up to 3 willing creatures"
+            ],
+            [
+              4,
+              "up to 4 willing creatures"
+            ],
+            [
+              5,
+              "up to 5 willing creatures"
+            ],
+            [
+              6,
+              "up to 6 willing creatures"
+            ],
+            [
+              7,
+              "up to 7 willing creatures"
+            ],
+            [
+              8,
+              "up to 8 willing creatures"
+            ],
+            [
+              9,
+              "up to 9 willing creatures"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Immune to Frightened; {forceModMin1} temporary HP at start of each turn, lost when power ends ({targets}; no droids or constructs)"
     },
     "activeEffects": [
       {
@@ -3752,6 +5223,7 @@ const SW5E_POWERS = [
       },
       {
         "type": "hpMod",
+        "tempHPDurationBound": true,
         "tempHPFormula": "forcecasting mod at start of each turn (lost when power ends)",
         "tempHPGrantKind": "forceModMin1"
       }
@@ -3774,7 +5246,8 @@ const SW5E_POWERS = [
           "flat": 0,
           "damageType": "tempHP",
           "addCastingMod": true,
-          "label": "At start of each turn (+1 target/slot above 1st)"
+          "label": "At start of each turn (+1 target/slot above 1st)",
+          "scaledLabel": "At start of each turn ({targets}; no droids or constructs)"
         }
       ]
     },
@@ -3788,9 +5261,11 @@ const SW5E_POWERS = [
         "actor": "target",
         "kind": "tempHP",
         "formula": "{wisChaMod}",
-        "note": "Gain temporary HP equal to caster's forcecasting ability modifier (lost when power ends)"
+        "note": "Gain {forceModMin1} temporary HP (lost when power ends)"
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Hex",
@@ -3814,22 +5289,57 @@ const SW5E_POWERS = [
       "targetDebuff": true,
       "choiceKind": "abilityCheckDisadv",
       "notes": [
-        "+1d6 necrotic damage on hits vs target; target has disadvantage on chosen ability checks"
-      ]
+        "+1d6 necrotic damage on hits vs cursed target; target has disadvantage on chosen ability checks; bonus action on subsequent turn to transfer after 0 HP (Force Potency: 3rd–4th 8 hr, 5th+ 24 hr)"
+      ],
+      "castScaling": {
+        "duration": {
+          "mode": "upcast_tiers",
+          "baseLevel": 1,
+          "tiers": [
+            [
+              1,
+              "up to 1 hour"
+            ],
+            [
+              3,
+              "up to 8 hours"
+            ],
+            [
+              5,
+              "up to 24 hours"
+            ]
+          ]
+        }
+      },
+      "activeNote": "+1d6 necrotic damage on hits vs cursed target; target has disadvantage on chosen ability checks (concentration, {duration})"
     },
     "activeEffects": [
       {
         "type": "attackDamageMod",
         "scope": "all",
-        "extraDice": "1d6 necrotic",
-        "condition": "against cursed target (Hex; target has disadvantage on $choice ability checks)"
+        "extraDice": "1d6",
+        "condition": "against cursed target (Hex; target has disadvantage on $choice ability checks)",
+        "damageType": "necrotic",
+        "doublesOnCrit": true,
+        "alsoAppliesToPowers": true,
+        "castingScope": {
+          "delivery": [
+            "attack",
+            "weapon_attack"
+          ]
+        }
       },
       {
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Transfer Hex",
         "cadence": "unlimited",
-        "summary": "Bonus action on a subsequent turn after the cursed target drops to 0 HP: curse a new creature within 90 ft."
+        "summary": "On a subsequent turn after the cursed target drops to 0 HP, curse a new creature within 90 ft.",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       }
     ],
     "combat": {
@@ -3854,8 +5364,12 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
-    }
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "hour"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Improved Feedback",
@@ -3899,7 +5413,7 @@ const SW5E_POWERS = [
             "stepLevels": 1,
             "perStepDice": 1
           },
-          "label": "target uses reaction to flee (deafened auto-succeeds)"
+          "label": "target must hear you (deafened auto-succeeds); failed save uses reaction to flee"
         }
       ],
       "saveAbility": "Intelligence",
@@ -3908,7 +5422,15 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "note": "Target must immediately use its reaction, if available, to move as far as its speed allows away from you (won't move into obviously dangerous ground such as a fire or pit; doesn't move on a successful save)."
+      }
+    ]
   },
   {
     "name": "Instinctive Movement",
@@ -3939,8 +5461,9 @@ const SW5E_POWERS = [
         "Ignore difficult terrain",
         "+10 ft long jump / +3 ft high jump",
         "Move on vertical surfaces & ceilings hands-free",
-        "Do not sink on soft/brittle terrain",
-        "+1d4 melee damage after moving 20 ft straight (+1d4/slot above 1st)"
+        "Do not sink on soft/brittle terrain (not liquid surfaces)",
+        "+1d4 melee damage after moving ≥20 ft straight (+1d4/slot above 1st)",
+        "Ends early if recast or all speed points are spent (unspent lost)"
       ],
       "charges": {
         "label": "Speed points",
@@ -3949,7 +5472,25 @@ const SW5E_POWERS = [
         "upcastStart": 3,
         "trigger": "Bonus action",
         "perTurn": true
-      }
+      },
+      "castScaling": {
+        "chargeDice": {
+          "mode": "upcast_dice",
+          "baseCount": 1,
+          "dieSize": 4,
+          "baseLevel": 1,
+          "everyLevels": 1,
+          "dicePerStep": 1
+        },
+        "speedPoints": {
+          "mode": "upcast_flat",
+          "base": 2,
+          "baseLevel": 1,
+          "everyLevels": 2,
+          "perStep": 1
+        }
+      },
+      "activeNote": "{speedPoints} speed points (ends when all spent or recast); active surge adds +{chargeDice} weapon damage on first melee hit after moving ≥20 ft straight, +10 ft long / +3 ft high jump, vertical/ceiling movement, and no sinking on soft terrain"
     },
     "activeEffects": [
       {
@@ -3975,13 +5516,33 @@ const SW5E_POWERS = [
       {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Instinctive Movement (surge): +10 ft long jump, +3 ft high jump; move on vertical surfaces/ceilings hands-free; do not sink on soft/brittle terrain"
+        "note": "Instinctive Movement (surge): +10 ft long jump, +3 ft high jump; move on vertical surfaces/ceilings hands-free; do not sink on soft/brittle terrain (not liquid surfaces)"
       },
       {
         "type": "attackDamageMod",
         "scope": "melee",
-        "extraDice": "1d4 weapon",
-        "condition": "first melee weapon hit on turn after moving >=20 ft straight (+1d4/slot above 1st)"
+        "extraDice": "1d4",
+        "condition": "first melee weapon hit on turn after moving ≥20 ft straight",
+        "damageType": "weapon",
+        "doublesOnCrit": true,
+        "cadence": "oncePerTurn",
+        "scaling": {
+          "mode": "upcast",
+          "baseLevel": 1,
+          "everyLevels": 1,
+          "dicePerLevel": 1
+        },
+        "castScaling": {
+          "chargeDice": {
+            "mode": "upcast_dice",
+            "baseCount": 1,
+            "dieSize": 4,
+            "baseLevel": 1,
+            "everyLevels": 1,
+            "dicePerStep": 1
+          }
+        },
+        "scaledCondition": "first melee weapon hit on turn after moving ≥20 ft straight (+{chargeDice})"
       },
       {
         "type": "actionGrant",
@@ -3991,7 +5552,32 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "endOfOwnTurn"
         },
-        "summary": "Bonus action (2 pts +1/2 slots above 1st): until end of turn +5 ft speed, climb=walk, fall resistance, ignore difficult terrain, +10/+3 ft jump, +1d4 melee charge damage (+1d4/slot)."
+        "summary": "Spend 1 speed point: until end of turn +5 ft speed, climb = walk, fall resistance, ignore difficult terrain, +10/+3 ft jump, and +1d4 melee charge damage after moving ≥20 ft straight.",
+        "resolutionKind": "selfToggle",
+        "targetScope": "self",
+        "cost": {
+          "pool": "resource",
+          "amount": 1,
+          "resourceId": "pw_instinctive_movement"
+        },
+        "castScaling": {
+          "chargeDice": {
+            "mode": "upcast_dice",
+            "baseCount": 1,
+            "dieSize": 4,
+            "baseLevel": 1,
+            "everyLevels": 1,
+            "dicePerStep": 1
+          },
+          "speedPoints": {
+            "mode": "upcast_flat",
+            "base": 2,
+            "baseLevel": 1,
+            "everyLevels": 2,
+            "perStep": 1
+          }
+        },
+        "scaledSummary": "Spend 1 speed point ({speedPoints} total): until end of turn +5 ft speed, climb = walk, fall resistance, ignore difficult terrain, +10/+3 ft jump, and +{chargeDice} melee charge damage after moving ≥20 ft straight."
       },
       {
         "type": "resourcePool",
@@ -4043,7 +5629,9 @@ const SW5E_POWERS = [
         "kind": "prompt",
         "note": "Instinctive Movement surge benefits fade at the end of your turn until you spend another speed point (you fall/sink if still on a vertical or soft surface)."
       }
-    ]
+    ],
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Land Stride",
@@ -4071,13 +5659,15 @@ const SW5E_POWERS = [
       {
         "type": "speed",
         "mode": "walk",
-        "ignoreDifficultTerrain": true
+        "ignoreDifficultTerrain": true,
+        "note": "Natural difficult terrain only (climbing still costs double movement)."
       },
       {
         "type": "contextualNote",
         "surface": "defenses",
         "title": "Land Stride",
-        "text": "8 hrs, 40-ft radius: natural difficult terrain does not slow chosen creatures, and they leave no traces."
+        "text": "8 hrs, 40-ft radius: natural difficult terrain does not slow chosen creatures, and they leave no traces.",
+        "pillLabel": "Ignore natural difficult terrain"
       }
     ],
     "combat": {
@@ -4097,6 +5687,14 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 8,
       "unit": "hour"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "selfAndAllies",
+    "auraRadius": "40 feet",
+    "aoe": {
+      "shape": "radius",
+      "size": 40,
+      "origin": "self"
     }
   },
   {
@@ -4126,7 +5724,26 @@ const SW5E_POWERS = [
         "Debuff (excludes droids/constructs): Prone, Incapacitated, unable to stand up (Wisdom saving throw at end of each turn or with advantage on damage)"
       ]
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": [
+          "Prone",
+          "Incapacitated"
+        ],
+        "save": {
+          "ability": "Wisdom",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Target (no droids/constructs) falls Prone, is Incapacitated, and cannot stand up (repeats Wisdom saving throw at end of turn or on damage with advantage)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -4138,11 +5755,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -4155,7 +5775,9 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Target repeats Wisdom saving throw at the end of each of its turns (and with advantage whenever it takes damage), ending the power on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Phasestrike",
@@ -4190,7 +5812,24 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Phasestrike",
-        "text": "Once before power ends: gain advantage + 1d8 force damage on 1 weapon attack, and +30 ft walking speed until end of that turn."
+        "text": "Once before power ends: gain advantage and +1d8 force damage on one weapon attack on your turn, and +30 ft walking speed until the end of that turn whether you hit or miss."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Phasestrike",
+        "text": "Until the power ends, your movement doesn't provoke opportunity attacks.",
+        "pillLabel": "No opportunity attacks",
+        "pillTone": "bonus"
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "weapon",
+        "extraDice": "1d8",
+        "damageType": "force",
+        "doublesOnCrit": true,
+        "cadence": "oncePerTurn",
+        "condition": "once before power ends on one weapon attack on your turn (grants advantage; +30 ft walking speed until end of that turn whether you hit or miss)"
       }
     ],
     "combat": {
@@ -4217,7 +5856,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Project",
@@ -4238,7 +5879,7 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "activeEffects": [],
     "combat": {
-      "delivery": "none",
+      "delivery": "auto",
       "hasSave": false,
       "hasAttack": false,
       "hasArea": false,
@@ -4254,13 +5895,29 @@ const SW5E_POWERS = [
           "dieSize": 4,
           "flat": 1,
           "damageType": "force",
-          "label": "per pile (3 piles, +1/slot)"
+          "label": "per pile (3 piles, +1 pile/slot above 1st)",
+          "castScaling": {
+            "piles": {
+              "mode": "upcast_flat",
+              "base": 3,
+              "baseLevel": 1,
+              "everyLevels": 1,
+              "perStep": 1
+            }
+          },
+          "scaledLabel": "per pile ({piles} piles)"
         }
       ]
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "projectileCount": {
+      "base": 3,
+      "upcastPerSlot": 1
     }
   },
   {
@@ -4283,15 +5940,101 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "effects": {
       "notes": [
-        "Cast with Attack action: 1st hit 1 slowed, 2nd hit no reactions, 3rd hit no bonus actions (DEX save)"
-      ]
+        "Cast with Attack action (ends after 3 weapon attacks; Dexterity save per melee hit): 1st hit 1 slowed; 2nd hit 1d6 kinetic (+1d6/2 slots) & no reactions; 3rd hit 2d6 kinetic (+1d6/2 slots) & no bonus actions"
+      ],
+      "castScaling": {
+        "hit2Dice": {
+          "mode": "upcast_dice",
+          "baseCount": 1,
+          "dieSize": 6,
+          "baseLevel": 1,
+          "everyLevels": 2,
+          "dicePerStep": 1
+        },
+        "hit3Dice": {
+          "mode": "upcast_dice",
+          "baseCount": 2,
+          "dieSize": 6,
+          "baseLevel": 1,
+          "everyLevels": 2,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "Ends after 3 melee attacks (Dexterity save DC {forceDC} per hit): 1st hit 1 slowed; 2nd hit {hit2Dice} kinetic & no reactions; 3rd hit {hit3Dice} kinetic & no bonus actions"
     },
     "activeEffects": [
       {
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Saber Assault",
-        "text": "Ends after 3 melee weapon attacks (Dexterity save on each hit): 1st hit 1 slowed level; 2nd hit 1d6 kinetic (+1d6/2 slots) & no reactions; 3rd hit 2d6 kinetic (+1d6/2 slots) & no bonus actions."
+        "text": "Ends after 3 melee weapon attacks (Dexterity save on each hit): 1st hit 1 slowed level; 2nd hit 1d6 kinetic & no reactions; 3rd hit 2d6 kinetic & no bonus actions.",
+        "castScaling": {
+          "hit2Dice": {
+            "mode": "upcast_dice",
+            "baseCount": 1,
+            "dieSize": 6,
+            "baseLevel": 1,
+            "everyLevels": 2,
+            "dicePerStep": 1
+          },
+          "hit3Dice": {
+            "mode": "upcast_dice",
+            "baseCount": 2,
+            "dieSize": 6,
+            "baseLevel": 1,
+            "everyLevels": 2,
+            "dicePerStep": 1
+          }
+        },
+        "scaledText": "Ends after 3 melee attacks (Dexterity save per hit): 1st hit 1 slowed level; 2nd hit {hit2Dice} kinetic & no reactions; 3rd hit {hit3Dice} kinetic & no bonus actions."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Slowed",
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        },
+        "note": "1st hit failed Dexterity save: target gains 1 slowed level until the end of its next turn."
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "melee",
+        "extraDice": "1d6",
+        "damageType": "kinetic",
+        "doublesOnCrit": false,
+        "cadence": "oncePerTurn",
+        "scaling": {
+          "mode": "upcast",
+          "baseLevel": 1,
+          "everyLevels": 2,
+          "dicePerLevel": 1,
+          "dieSize": 6
+        },
+        "note": "Saber Assault (Dexterity save per melee hit: 1st slowed; 2nd +1d6 kinetic & no reactions; 3rd +2d6 kinetic & no bonus actions)",
+        "castScaling": {
+          "hit2Dice": {
+            "mode": "upcast_dice",
+            "baseCount": 1,
+            "dieSize": 6,
+            "baseLevel": 1,
+            "everyLevels": 2,
+            "dicePerStep": 1
+          },
+          "hit3Dice": {
+            "mode": "upcast_dice",
+            "baseCount": 2,
+            "dieSize": 6,
+            "baseLevel": 1,
+            "everyLevels": 2,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "Saber Assault (Dexterity save per melee hit: 1st slowed; 2nd +{hit2Dice} kinetic & no reactions; 3rd +{hit3Dice} kinetic & no bonus actions)"
       }
     ],
     "combat": {
@@ -4334,14 +6077,31 @@ const SW5E_POWERS = [
           }
         }
       ],
-      "saveAbility": "Dexterity"
+      "saveAbility": "Dexterity",
+      "saveEffect": "none"
     },
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "timed",
       "value": 1,
       "unit": "round"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "riders": [
+      {
+        "timing": "onHit",
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "none"
+        },
+        "condition": "Slowed",
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        },
+        "note": "1st hit: Dexterity save or 1 slowed level; 2nd hit: bonus kinetic damage & no reactions; 3rd hit: bonus kinetic damage & no bonus actions."
+      }
+    ]
   },
   {
     "name": "Sanctuary",
@@ -4369,7 +6129,7 @@ const SW5E_POWERS = [
       {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Sanctuary (1 min): attackers/hostile powers must pass Wisdom saving throw or pick new target / lose action; ends if you attack or cast hostile power"
+        "note": "Sanctuary (1 min): attackers/harmful powers/hostile actions (not area effects) must pass Wisdom saving throw or pick new target / lose action; ends if you attack, cast hostile power, or take a hostile action"
       }
     ],
     "combat": {
@@ -4383,14 +6143,17 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "timed",
       "value": 1,
       "unit": "minute"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Sap Vitality",
@@ -4441,7 +6204,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Sense Emotion",
@@ -4467,14 +6232,19 @@ const SW5E_POWERS = [
           "Insight"
         ],
         "mode": "advantage",
-        "condition": "against the focused humanoid within 30 ft (Sense Emotion)"
+        "condition": "against the focused humanoid within 30 ft"
       },
       {
         "type": "actionGrant",
         "zone": "action",
         "name": "Sense Emotion: Focus",
         "cadence": "oncePerTurn",
-        "summary": "Focus on a humanoid within 30 ft to learn its prevailing emotion and gain advantage on Wisdom (Insight) checks against it."
+        "summary": "Focus on a humanoid within 30 ft to learn its prevailing emotion and gain advantage on Wisdom (Insight) checks against it. Non-humanoids and charm-immune targets read as calm.",
+        "resolutionKind": "targeted",
+        "targetScope": "any",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       }
     ],
     "combat": {
@@ -4492,7 +6262,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Sense Force",
@@ -4519,14 +6291,77 @@ const SW5E_POWERS = [
           "Perception"
         ],
         "title": "Sense Force",
-        "text": "Sense Force use or Force presence in inanimate objects within 30 ft (60 ft/500 ft/1 mi/10 mi at L3/5/7/9); action to pinpoint direction and faint aura."
+        "text": "Sense Force use or Force presence in inanimate objects within 30 ft (60 ft/500 ft/1 mi/10 mi at L3/5/7/9); action to pinpoint direction and faint aura.",
+        "castScaling": {
+          "senseRange": {
+            "mode": "upcast_tiers",
+            "baseLevel": 1,
+            "tiers": [
+              [
+                1,
+                "30 ft"
+              ],
+              [
+                3,
+                "60 ft"
+              ],
+              [
+                5,
+                "500 ft"
+              ],
+              [
+                7,
+                "1 mile"
+              ],
+              [
+                9,
+                "10 miles"
+              ]
+            ]
+          }
+        },
+        "scaledText": "Sense Force use or Force presence in inanimate objects within {senseRange}; action to pinpoint direction and faint aura."
       },
       {
         "type": "actionGrant",
         "zone": "action",
         "name": "Sense Force: Pinpoint",
         "cadence": "oncePerTurn",
-        "summary": "Determine the direction of sensed Force use or presence and see a faint aura if in line of sight."
+        "summary": "Determine the direction of sensed Force use or presence and see a faint aura if in line of sight.",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "castScaling": {
+          "senseRange": {
+            "mode": "upcast_tiers",
+            "baseLevel": 1,
+            "tiers": [
+              [
+                1,
+                "30 ft"
+              ],
+              [
+                3,
+                "60 ft"
+              ],
+              [
+                5,
+                "500 ft"
+              ],
+              [
+                7,
+                "1 mile"
+              ],
+              [
+                9,
+                "10 miles"
+              ]
+            ]
+          }
+        },
+        "scaledSummary": "Determine the direction of sensed Force use or presence within {senseRange} and see a faint aura if in line of sight."
       }
     ],
     "combat": {
@@ -4543,7 +6378,50 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 10,
+      "unit": "minute"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "aoe": {
+      "shape": "radius",
+      "size": 30,
+      "origin": "self"
+    },
+    "effects": {
+      "notes": [
+        "Sense Force use or presence in inanimate objects within 30 ft (60 ft/500 ft/1 mi/10 mi at L3/5/7/9); action to pinpoint direction and faint aura in line of sight"
+      ],
+      "castScaling": {
+        "senseRange": {
+          "mode": "upcast_tiers",
+          "baseLevel": 1,
+          "tiers": [
+            [
+              1,
+              "30 ft"
+            ],
+            [
+              3,
+              "60 ft"
+            ],
+            [
+              5,
+              "500 ft"
+            ],
+            [
+              7,
+              "1 mile"
+            ],
+            [
+              9,
+              "10 miles"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Sense Force use or presence in inanimate objects within {senseRange}; action to pinpoint direction and faint aura in line of sight"
     }
   },
   {
@@ -4592,7 +6470,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Slow Descent",
@@ -4600,6 +6480,7 @@ const SW5E_POWERS = [
     "level": 1,
     "alignment": "Universal",
     "castingPeriod": "Reaction",
+    "triggerEvent": "onFall",
     "castingPeriodText": "1 reaction, which you take when you or a creature within 60 feet of you falls",
     "range": "60 feet",
     "duration": "1 minute",
@@ -4617,7 +6498,7 @@ const SW5E_POWERS = [
         "falling"
       ],
       "notes": [
-        "Descend 60 ft/round safely; take no falling damage on landing"
+        "Up to 5 falling creatures descend 60 ft/round safely; no falling damage and land on feet (ends on landing)"
       ]
     },
     "activeEffects": [
@@ -4630,7 +6511,7 @@ const SW5E_POWERS = [
       {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Slow Descent (1 min): fall 60 ft/rd and land on feet without falling damage"
+        "note": "Fall 60 ft/rd and land on feet without falling damage (ends on landing)"
       }
     ],
     "combat": {
@@ -4651,7 +6532,9 @@ const SW5E_POWERS = [
       "value": 1,
       "unit": "minute"
     },
-    "reactionKind": "standard"
+    "reactionKind": "standard",
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies"
   },
   {
     "name": "Sustained Lightning",
@@ -4676,7 +6559,17 @@ const SW5E_POWERS = [
         "zone": "action",
         "name": "Sustained Lightning Sustain",
         "cadence": "oncePerTurn",
-        "summary": "Action (must use exclusively): automatically deal 1d12 lightning damage to the tethered target within 30 ft (ends if target has total cover or leaves range)."
+        "summary": "Automatically deal 1d12 lightning damage to the tethered target within 30 ft (ends if you use your action for anything else, or if target leaves 30 ft or has total cover).",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "formula": "1d12",
+          "damageType": "lightning",
+          "kind": "damage"
+        }
       },
       {
         "type": "contextualNote",
@@ -4716,7 +6609,31 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "sustainActionZone": "action",
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "sustainedAutoHit": {
+      "actionType": "action",
+      "damageFormula": "1d12",
+      "damageType": "lightning"
+    },
+    "turnTriggers": [
+      {
+        "timing": "startOfTurn",
+        "actor": "self",
+        "kind": "damage",
+        "formula": "1d12",
+        "note": "Action (must use exclusively): automatically deal 1d12 lightning damage to the tethered target within 30 ft (ends if you use your action for anything else, target leaves 30 ft, or has total cover)."
+      }
+    ],
+    "effects": {
+      "notes": [
+        "Each turn, use your action to automatically deal 1d12 lightning damage to the tethered target within 30 ft (ends if you use your action for anything else, target leaves 30 ft, or target has total cover)."
+      ]
     }
   },
   {
@@ -4743,9 +6660,16 @@ const SW5E_POWERS = [
     },
     "activeEffects": [
       {
+        "type": "biologyRule",
+        "kind": "restMod",
+        "note": "Adapted to hot and cold climates for 24 hours."
+      },
+      {
         "type": "contextualNote",
         "surface": "defenses",
         "title": "Tapas",
+        "pillLabel": "Adapted to hot & cold climates",
+        "pillTone": "bonus",
         "text": "Adapted to hot and cold climates for 24 hours."
       }
     ],
@@ -4758,7 +6682,7 @@ const SW5E_POWERS = [
       "hasHealing": false,
       "isSingleTarget": false,
       "isSelfRange": true,
-      "canExtend": true,
+      "canExtend": false,
       "rolls": []
     },
     "source": "Expanded Content",
@@ -4766,7 +6690,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 24,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Telemetry",
@@ -4793,7 +6719,7 @@ const SW5E_POWERS = [
       "hasArea": false,
       "hasDamage": false,
       "hasHealing": false,
-      "isSingleTarget": true,
+      "isSingleTarget": false,
       "isSelfRange": false,
       "canExtend": false,
       "rolls": []
@@ -4801,7 +6727,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none"
   },
   {
     "name": "Telepathic Link",
@@ -4822,10 +6750,78 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "activeEffects": [
       {
+        "type": "sense",
+        "kind": "telepathy",
+        "range": 0,
+        "note": "Telepathic communication with one touched willing creature while you can see each other (no shared language needed to understand you; target needs a language to reply; excludes droids/constructs; 3rd+ level: 1 hour, act normally on turn 1 if the other isn't surprised while visible).",
+        "castScaling": {
+          "duration": {
+            "mode": "upcast_tiers",
+            "baseLevel": 1,
+            "tiers": [
+              [
+                1,
+                "concentration, up to 10 minutes"
+              ],
+              [
+                3,
+                "concentration, up to 1 hour"
+              ]
+            ]
+          },
+          "surpriseClause": {
+            "mode": "upcast_tiers",
+            "baseLevel": 1,
+            "tiers": [
+              [
+                1,
+                ""
+              ],
+              [
+                3,
+                "; if one of you is surprised while the other isn't and both can see each other, the surprised creature acts normally on its first turn"
+              ]
+            ]
+          }
+        },
+        "scaledNote": "Telepathic link with one touched willing creature while visible to each other ({duration}; target understands without a shared language, needs a language to reply; no effect on droids/constructs{surpriseClause})."
+      },
+      {
         "type": "contextualNote",
         "surface": "skills",
         "title": "Telepathic Link",
-        "text": "Telepathic communication with one touched willing creature while you can see each other (at 3rd+ level: 1 hour, neither surprised if the other isn't)."
+        "text": "Telepathic communication with one touched willing creature while you can see each other (no shared language needed to understand you; target needs a language to reply; excludes droids/constructs; 3rd+ level: 1 hour, act normally on turn 1 if the other isn't surprised while visible).",
+        "castScaling": {
+          "duration": {
+            "mode": "upcast_tiers",
+            "baseLevel": 1,
+            "tiers": [
+              [
+                1,
+                "concentration, up to 10 minutes"
+              ],
+              [
+                3,
+                "concentration, up to 1 hour"
+              ]
+            ]
+          },
+          "surpriseClause": {
+            "mode": "upcast_tiers",
+            "baseLevel": 1,
+            "tiers": [
+              [
+                1,
+                ""
+              ],
+              [
+                3,
+                "; if one of you is surprised while the other isn't and both can see each other, the surprised creature acts normally on its first turn"
+              ]
+            ]
+          }
+        },
+        "scaledText": "Telepathic link with one touched willing creature while visible to each other ({duration}; target understands without a shared language, needs a language to reply; no effect on droids/constructs{surpriseClause})."
       }
     ],
     "combat": {
@@ -4835,14 +6831,54 @@ const SW5E_POWERS = [
       "hasArea": false,
       "hasDamage": false,
       "hasHealing": false,
-      "isSingleTarget": true,
+      "isSingleTarget": false,
       "isSelfRange": false,
       "canExtend": true,
       "rolls": []
     },
     "source": "Expanded Content",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 10,
+      "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies",
+    "effects": {
+      "notes": [
+        "Telepathic communication with one touched willing creature while you can see each other (no shared language needed to understand you; target needs a language to reply; excludes droids/constructs; 3rd+ level: 1 hour, act normally on turn 1 if the other isn't surprised while visible)."
+      ],
+      "castScaling": {
+        "duration": {
+          "mode": "upcast_tiers",
+          "baseLevel": 1,
+          "tiers": [
+            [
+              1,
+              "concentration, up to 10 minutes"
+            ],
+            [
+              3,
+              "concentration, up to 1 hour"
+            ]
+          ]
+        },
+        "surpriseClause": {
+          "mode": "upcast_tiers",
+          "baseLevel": 1,
+          "tiers": [
+            [
+              1,
+              ""
+            ],
+            [
+              3,
+              "; if one of you is surprised while the other isn't and both can see each other, the surprised creature acts normally on its first turn"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Telepathic link with one touched willing creature while visible to each other ({duration}; target understands without a shared language, needs a language to reply; no effect on droids/constructs{surpriseClause})"
     }
   },
   {
@@ -4863,7 +6899,21 @@ const SW5E_POWERS = [
     ],
     "description": "You cause a tremor in the ground within range. Each creature other than you in a 5-foot-radius sphere centered on that point must make a Dexterity saving throw. On a failed save, a creature takes 1d8 kinetic damage and is knocked prone. On a successful save, the creature takes half as much damage and isn't knocked prone. If the ground in that area is loose earth or stone, it becomes difficult terrain until cleared, with each 5-foot-diameter portion requiring at least 1 minute to clear by hand.\n\n***Force Potency.*** When you cast this power using a force slot of 2nd level or higher, the damage increases by 1d8 for each slot level above 1st.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Prone",
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "half"
+        },
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "note": "On a failed Dexterity save, target takes 1d8 kinetic damage and is knocked prone (half damage and not prone on success); loose earth/stone becomes difficult terrain (1 min/5-ft portion to clear by hand)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -4896,7 +6946,22 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 5,
+      "origin": "point",
+      "excludesSelf": true
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "condition": "Prone",
+        "note": "Target is knocked prone."
+      }
+    ]
   },
   {
     "name": "Valor",
@@ -4917,7 +6982,41 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "effects": {
       "attackBonus": "+1d4",
-      "saveBonus": "+1d4"
+      "saveBonus": "+1d4",
+      "castScaling": {
+        "die": {
+          "mode": "upcast_die",
+          "baseCount": 1,
+          "dieSize": 4,
+          "baseLevel": 1,
+          "tiers": [
+            [
+              1,
+              4
+            ],
+            [
+              3,
+              6
+            ],
+            [
+              6,
+              8
+            ],
+            [
+              9,
+              10
+            ]
+          ]
+        },
+        "targets": {
+          "mode": "upcast_flat",
+          "base": 3,
+          "baseLevel": 1,
+          "everyLevels": 2,
+          "perStep": 1
+        }
+      },
+      "activeNote": "Up to {targets} creatures add +{die} to attack rolls and saving throws"
     },
     "activeEffects": [
       {
@@ -4925,12 +7024,86 @@ const SW5E_POWERS = [
         "abilities": "all",
         "mode": "die",
         "value": "1d4",
-        "condition": "on saving throws while Valor is active (d6 at 3rd, d8 at 6th, d10 at 9th)"
+        "condition": "on saving throws while Valor is active",
+        "scaling": {
+          "mode": "upcast_die",
+          "tiers": [
+            [
+              1,
+              4
+            ],
+            [
+              3,
+              6
+            ],
+            [
+              6,
+              8
+            ],
+            [
+              9,
+              10
+            ]
+          ]
+        },
+        "castScaling": {
+          "die": {
+            "mode": "upcast_die",
+            "baseCount": 1,
+            "dieSize": 4,
+            "baseLevel": 1,
+            "tiers": [
+              [
+                1,
+                4
+              ],
+              [
+                3,
+                6
+              ],
+              [
+                6,
+                8
+              ],
+              [
+                9,
+                10
+              ]
+            ]
+          }
+        },
+        "scaledValue": "{die}",
+        "scaledCondition": "on saving throws while Valor is active",
+        "pillLabel": "+1d4 saves",
+        "scaledPillLabel": "+{die} saves"
       },
       {
-        "type": "contextualNote",
-        "surface": "attacks",
-        "text": "Add +1d4 to attack rolls while Valor is active (d6 at 3rd, d8 at 6th, d10 at 9th)."
+        "type": "attackDamageMod",
+        "scope": "all",
+        "attackBonusDie": "1d4",
+        "alsoAppliesToPowers": true,
+        "scaling": {
+          "mode": "upcast_die",
+          "tiers": [
+            [
+              1,
+              4
+            ],
+            [
+              3,
+              6
+            ],
+            [
+              6,
+              8
+            ],
+            [
+              9,
+              10
+            ]
+          ]
+        },
+        "condition": "while Valor is active"
       }
     ],
     "combat": {
@@ -4950,7 +7123,7 @@ const SW5E_POWERS = [
           "dieSize": 4,
           "flat": 0,
           "damageType": "to attacks & saves",
-          "label": "Up to 3 targets (+1 per 2 slots; d6/d8/d10 at L3/6/9)",
+          "label": "Up to 3 targets",
           "scaling": {
             "mode": "upcast_die",
             "tiers": [
@@ -4971,14 +7144,26 @@ const SW5E_POWERS = [
                 10
               ]
             ]
-          }
+          },
+          "castScaling": {
+            "targets": {
+              "mode": "upcast_flat",
+              "base": 3,
+              "baseLevel": 1,
+              "everyLevels": 2,
+              "perStep": 1
+            }
+          },
+          "scaledLabel": "Up to {targets} targets"
         }
       ]
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies"
   },
   {
     "name": "Wound",
@@ -4998,7 +7183,21 @@ const SW5E_POWERS = [
     ],
     "description": "You make a piercing gesture at a creature within range. Make a ranged force attack against the target. On a hit, the target takes 2d8 necrotic damage and must make a Constitution saving throw. On a failed save, it is also poisoned until the end of your next turn.\n\n***Force Potency.*** When you cast this power using a force slot of 2nd level or higher, the damage increases by 1d8 for each slot level above 1st.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Poisoned",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "endOfSourceNextTurn"
+        },
+        "note": "On hit + failed Constitution save, target is poisoned until the end of your next turn."
+      }
+    ],
     "combat": {
       "delivery": "attack",
       "hasSave": true,
@@ -5027,11 +7226,34 @@ const SW5E_POWERS = [
       ],
       "saveAbility": "Constitution",
       "attackMode": "ranged",
-      "attackKind": "force"
+      "attackKind": "force",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "condition": "Poisoned",
+        "durationSpec": {
+          "anchor": "endOfSourceNextTurn"
+        },
+        "note": "Target must make a Constitution save or be poisoned until the end of your next turn."
+      }
+    ],
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Debuff: Poisoned until the end of caster's next turn (on hit + failed Constitution saving throw)"
+      ]
     }
   },
   {
@@ -5061,7 +7283,39 @@ const SW5E_POWERS = [
         "Debuff: 1 slowed level, −2 AC, −2 Dexterity saving throws, no reactions, action or bonus action only (max 1 attack; 1-action powers delayed on d20 ≥ 11)"
       ]
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Slowed",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Target gains 1 slowed level, −2 AC and Dexterity saves, no reactions, action or bonus action only, max 1 attack/turn, 1-action powers delayed on d20 ≥ 11 (end-of-turn Constitution saving throw ends)."
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "power",
+        "targetDebuff": {
+          "acPenalty": 2,
+          "savePenalty": 2,
+          "saveAbilities": [
+            "Dexterity"
+          ],
+          "durationSpec": {
+            "anchor": "concentration",
+            "value": 1,
+            "unit": "minute"
+          }
+        }
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -5073,11 +7327,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Constitution"
+      "saveAbility": "Constitution",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -5090,7 +7347,9 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Target repeats Constitution saving throw at the end of each of its turns, ending the effect on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Animate Weapon",
@@ -5115,7 +7374,37 @@ const SW5E_POWERS = [
         "zone": "bonus",
         "name": "Animate Weapon",
         "cadence": "oncePerTurn",
-        "summary": "Bonus action: move animated light-/vibroweapon up to 20 ft and make melee force attack (1d8 + casting mod; +1d8 per 2 slots above 2nd)."
+        "summary": "Move animated light-/vibroweapon up to 20 ft and make a melee force attack against a creature within 5 ft ({forceAttack}, 1d8{forceModTerm}; +1d8 per 2 slots above 2nd).",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "formula": "1d8",
+          "damageType": "weapon",
+          "kind": "damage",
+          "addAbilityMod": true,
+          "doublesOnCrit": true,
+          "scaling": {
+            "mode": "upcast",
+            "baseLevel": 2,
+            "everyLevels": 2,
+            "dicePerLevel": 1,
+            "dieSize": 8
+          }
+        },
+        "castScaling": {
+          "dice": {
+            "mode": "upcast",
+            "baseLevel": 2,
+            "everyLevels": 2,
+            "baseCount": 1,
+            "dieSize": 8,
+            "dicePerStep": 1
+          }
+        },
+        "scaledSummary": "Move animated light-/vibroweapon up to 20 ft and make a melee force attack within 5 ft ({forceAttack}, {dice}{forceModTerm})."
       }
     ],
     "combat": {
@@ -5153,6 +7442,70 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "minute"
+    },
+    "sustainActionZone": "bonus",
+    "weaponSelectSpec": {
+      "filter": "lightOrVibro",
+      "minCount": 1,
+      "maxCount": 1,
+      "rangeFeet": 60,
+      "moveRangeFeet": 20,
+      "attackReachFeet": 5,
+      "allowAdHoc": true,
+      "persistDefaultSet": false,
+      "attackKind": "force",
+      "attackMode": "melee",
+      "actionZone": "bonus",
+      "damage": {
+        "diceCount": 1,
+        "dieSize": 8,
+        "addAbilityMod": true,
+        "doublesOnCrit": true,
+        "scaling": {
+          "mode": "upcast",
+          "baseLevel": 2,
+          "stepLevels": 2,
+          "perStepDice": 1
+        }
+      }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "turnTriggers": [
+      {
+        "timing": "startOfTurn",
+        "actor": "self",
+        "kind": "prompt",
+        "formula": "1d8",
+        "castScaling": {
+          "dice": {
+            "mode": "upcast",
+            "baseLevel": 2,
+            "everyLevels": 2,
+            "baseCount": 1,
+            "dieSize": 8,
+            "dicePerStep": 1
+          }
+        },
+        "note": "Bonus action: move animated light-/vibroweapon up to 20 ft and repeat melee force attack within 5 ft (1d8{forceModTerm}; +1d8 per 2 slots above 2nd).",
+        "scaledNote": "Bonus action: move {animatedWeaponName} up to 20 ft and repeat melee force attack within 5 ft ({dice}{forceModTerm} {animatedWeaponDamageType})."
+      }
+    ],
+    "effects": {
+      "castScaling": {
+        "dice": {
+          "mode": "upcast",
+          "baseLevel": 2,
+          "everyLevels": 2,
+          "baseCount": 1,
+          "dieSize": 8,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "Animating {animatedWeaponName} ({dice}{forceModTerm} {animatedWeaponDamageType}); end any time to return to hand; enemy action Athletics vs DC {forceDC} to seize and end.",
+      "notes": [
+        "Animated light-/vibroweapon (end any time to return to hand; enemy action Athletics vs DC {forceDC} to seize and end)."
+      ]
     }
   },
   {
@@ -5177,7 +7530,7 @@ const SW5E_POWERS = [
       "attackBonus": "+1d4",
       "saveBonus": "+1d4",
       "notes": [
-        "5-ft aura boosting allies and hampering hostiles"
+        "5-foot aura boosting allies (+1d4) and hampering hostiles (−1d4) on attack rolls and saving throws"
       ]
     },
     "activeEffects": [
@@ -5193,6 +7546,24 @@ const SW5E_POWERS = [
         "mode": "die",
         "value": "1d4",
         "condition": "Battle Meditation (5-ft aura)"
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "all",
+        "attackBonusDie": "1d4",
+        "alsoAppliesToPowers": true,
+        "condition": "within 5-ft Battle Meditation aura"
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "power",
+        "targetDebuff": {
+          "savePenaltyDie": "1d4",
+          "saveAbilities": "all",
+          "durationSpec": {
+            "anchor": "endOfSourceNextTurn"
+          }
+        }
       }
     ],
     "combat": {
@@ -5206,7 +7577,8 @@ const SW5E_POWERS = [
       "isSelfRange": true,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Charisma"
+      "saveAbility": "Charisma",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -5235,7 +7607,15 @@ const SW5E_POWERS = [
         "formula": "-1d4",
         "note": "Hostile creature starting its turn in your 5-foot aura makes a Charisma saving throw or subtracts 1d4 from attack rolls and saving throws until the end of your next turn (immune 1 day on success)."
       }
-    ]
+    ],
+    "resolutionKind": "selfToggle",
+    "targetScope": "any",
+    "auraRadius": "5 feet",
+    "aoe": {
+      "shape": "radius",
+      "size": 5,
+      "origin": "self"
+    }
   },
   {
     "name": "Battlemind",
@@ -5264,9 +7644,22 @@ const SW5E_POWERS = [
         "type": "acBonus",
         "value": 2,
         "when": {
+          "noArmor": true,
           "noShield": true
         },
         "condition": "against melee attacks (+3 against ranged) while unarmored and without a shield; excludes droids, constructs, or psychic-resistant/immune creatures"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Battlemind",
+        "pillLabel": "+2 melee / +3 ranged AC",
+        "pillTone": "bonus",
+        "when": {
+          "noArmor": true,
+          "noShield": true
+        },
+        "text": "+2 AC against melee attacks and +3 AC against ranged attacks while unarmored and without a shield (excludes droids, constructs, or creatures resistant/immune to psychic damage)."
       }
     ],
     "combat": {
@@ -5284,7 +7677,9 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Calm Emotions",
@@ -5303,7 +7698,26 @@ const SW5E_POWERS = [
     ],
     "description": "You attempt to suppress strong emotions in a group of people. Each humanoid in a 20-foot-radius sphere centered on a point you choose within range must make a Charisma saving throw a creature can choose to fail this saving throw if it wishes. If a creature fails its saving throw, choose one of the following two effects.\n\n- You can suppress any effect causing a target to be charmed or frightened. When this power ends, any suppressed effect resumes, provided that its duration has not expired in the meantime. \n- You can make a target indifferent about creatures of your choice that it is hostile toward. This indifference ends if the target is attacked or harmed by a power or if it witnesses any of its friends being harmed. \n\nWhen the power ends, the creature becomes hostile again, unless the GM rules otherwise.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "suppress",
+        "condition": [
+          "Charmed",
+          "Frightened"
+        ],
+        "save": {
+          "ability": "Charisma",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Suppresses Charmed and Frightened on affected humanoids (may choose to fail; suppressed effects resume if duration remains) or renders hostile humanoids indifferent (ends if target is attacked/harmed by a power or witnesses friends harmed; hostility resumes when power ends)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -5315,11 +7729,30 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Charisma"
+      "saveAbility": "Charisma",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any",
+    "aoe": {
+      "shape": "sphere",
+      "size": 20,
+      "origin": "point"
+    },
+    "effects": {
+      "notes": [
+        "20-ft-radius sphere of humanoids (Charisma save; may choose to fail): suppress Charmed/Frightened (resumes when power ends if time remains) or render hostile targets indifferent (ends if target is attacked/harmed by a power or witnesses friends harmed; hostility resumes when power ends)"
+      ]
+    },
+    "onEnd": {
+      "target": "affected",
+      "note": "Any suppressed Charmed or Frightened effect resumes if its duration has not expired, and any creature made indifferent becomes hostile again unless the GM rules otherwise."
     }
   },
   {
@@ -5351,18 +7784,23 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 8,
+      "unit": "hour"
     },
     "effects": {
       "targetDebuff": true,
       "notes": [
-        "Debuff (excludes droids/constructs and creatures immune to charmed): pursues reasonable suggested course of activity (ends if damaged by you or companions)"
+        "Debuff (creature that can hear/understand you; excludes droids/constructs and charm-immune): pursues reasonable suggested course of activity (self-harm negates; ends when completed or if you or companions damage target)"
       ]
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any"
   },
   {
     "name": "Danger Sense",
@@ -5397,7 +7835,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "utility",
+    "targetScope": "self"
   },
   {
     "name": "Dark Shear",
@@ -5417,19 +7857,66 @@ const SW5E_POWERS = [
     "description": "You create a weapon of imperceptible Force energy that lasts until the power ends. It counts as a simple lightweapon with which you are proficient. It deals 2d6 psychic damage, and has the finesse, light, and thrown properties (range 20/60). When you attack while within dim light or darkness, you have advantage.\n\nIf you drop the weapon or throw it, it disappears at the end of the turn. While the power lasts, you can use a bonus action to make the weapon reappear in your hand.\n\n***Force Potency.*** When you cast this power using a 3rd or 4th level force slot, the damage increases by 1d6 (3d6). At 5th or 6th level, the damage increases by 2d6 (4d6). At 7th level or higher, the damage increases by 3d6 (5d6).",
     "higherLevel": "",
     "effects": {
+      "castScaling": {
+        "dice": {
+          "mode": "upcast_tiers",
+          "baseLevel": 2,
+          "base": "2d6",
+          "tiers": [
+            [
+              3,
+              "3d6"
+            ],
+            [
+              5,
+              "4d6"
+            ],
+            [
+              7,
+              "5d6"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Conjured {dice} psychic lightweapon (advantage in dim light/darkness; disappears at end of turn if dropped or thrown).",
       "notes": [
-        "Conjured finesse light thrown (20/60) weapon dealing 2d6 psychic damage (advantage in dim light/darkness)"
+        "Conjured 2d6 psychic lightweapon (advantage in dim light/darkness; disappears at end of turn if dropped or thrown)."
       ]
     },
     "activeEffects": [
       {
         "type": "weaponRule",
-        "kind": "naturalWeapon",
+        "kind": "conjuredWeapon",
         "params": {
-          "name": "Dark Shear (2d6 psychic, finesse/light/thrown 20/60)",
+          "id": "dark_shear",
+          "name": "Dark Shear",
+          "classification": "Simple Lightweapon",
+          "proficient": true,
           "die": "2d6",
+          "upcastSteps": [
+            [
+              3,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              7,
+              5
+            ]
+          ],
           "damageType": "psychic",
-          "finesse": true
+          "properties": [
+            "finesse",
+            "light",
+            "thrown (range 20/60)"
+          ],
+          "notes": [
+            "Advantage on attacks while within dim light or darkness",
+            "Disappears at end of turn if dropped or thrown (bonus action to resummon)"
+          ]
         }
       },
       {
@@ -5437,13 +7924,40 @@ const SW5E_POWERS = [
         "zone": "bonus",
         "name": "Resummon Dark Shear",
         "cadence": "unlimited",
-        "summary": "Make the dropped or thrown Dark Shear weapon reappear in your hand."
+        "summary": "Make the dropped or thrown Dark Shear weapon reappear in your hand.",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Dark Shear",
-        "text": "Simple lightweapon (proficient); advantage on attacks in dim light or darkness; 3d6/4d6/5d6 at 3rd/5th/7th-level slots."
+        "text": "Simple lightweapon (proficient; finesse, light, thrown 20/60); advantage on attacks in dim light or darkness; disappears at end of turn if dropped or thrown (bonus action to resummon); 3d6/4d6/5d6 at 3rd/5th/7th-level slots.",
+        "castScaling": {
+          "dice": {
+            "mode": "upcast_tiers",
+            "baseLevel": 2,
+            "base": "2d6",
+            "tiers": [
+              [
+                3,
+                "3d6"
+              ],
+              [
+                5,
+                "4d6"
+              ],
+              [
+                7,
+                "5d6"
+              ]
+            ]
+          }
+        },
+        "scaledText": "Simple lightweapon ({dice} psychic; proficient; finesse, light, thrown 20/60); advantage on attacks in dim light or darkness; disappears at end of turn if dropped or thrown (bonus action to resummon)."
       }
     ],
     "combat": {
@@ -5486,7 +8000,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Darkness",
@@ -5521,7 +8037,21 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 10,
+      "unit": "minute"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none",
+    "aoe": {
+      "shape": "sphere",
+      "size": 15,
+      "origin": "point"
+    },
+    "effects": {
+      "notes": [
+        "15-ft-radius sphere of enhanced darkness (spreads around corners; blocks darkvision & unenhanced light); moves with held/unattended object (opaque cover blocks); dispels overlapping light from a 2nd-level or lower power"
+      ]
     }
   },
   {
@@ -5545,7 +8075,7 @@ const SW5E_POWERS = [
     "effects": {
       "targetDebuff": true,
       "notes": [
-        "Debuff: deal only half damage with weapon attacks that use Strength"
+        "Debuff: target deals only half damage with weapon attacks that use Strength until it succeeds on an end-of-turn Constitution saving throw."
       ]
     },
     "activeEffects": [
@@ -5584,11 +8114,14 @@ const SW5E_POWERS = [
       ],
       "saveAbility": "Constitution",
       "attackMode": "ranged",
-      "attackKind": "force"
+      "attackKind": "force",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -5600,6 +8133,19 @@ const SW5E_POWERS = [
         },
         "endOnSuccess": true,
         "note": "Target repeats Constitution saving throw at the end of each of its turns, ending Drain Vitality on a success."
+      }
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Target deals only half damage with weapon attacks that use Strength until it succeeds on an end-of-turn Constitution saving throw."
       }
     ]
   },
@@ -5627,7 +8173,17 @@ const SW5E_POWERS = [
       "baseLevel": 2,
       "notes": [
         "Increases maximum HP and current HP by 5 (+5/slot above 2nd) for 8 hours"
-      ]
+      ],
+      "castScaling": {
+        "hpBonus": {
+          "mode": "upcast_flat",
+          "base": 5,
+          "baseLevel": 2,
+          "everyLevels": 1,
+          "perStep": 5
+        }
+      },
+      "activeNote": "Increases maximum HP and current HP by {hpBonus} for 8 hours"
     },
     "activeEffects": [
       {
@@ -5669,7 +8225,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 8,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies"
   },
   {
     "name": "Force Blind/Deafen",
@@ -5693,9 +8251,69 @@ const SW5E_POWERS = [
       "choiceKind": "blindOrDeafen",
       "notes": [
         "Debuff: Blinded or Deafened (Constitution saving throw at end of each turn; +1 target per slot above 2nd)"
-      ]
+      ],
+      "castScaling": {
+        "targets": {
+          "mode": "upcast_tiers",
+          "baseLevel": 2,
+          "tiers": [
+            [
+              2,
+              "1 creature"
+            ],
+            [
+              3,
+              "up to 2 creatures"
+            ],
+            [
+              4,
+              "up to 3 creatures"
+            ],
+            [
+              5,
+              "up to 4 creatures"
+            ],
+            [
+              6,
+              "up to 5 creatures"
+            ],
+            [
+              7,
+              "up to 6 creatures"
+            ],
+            [
+              8,
+              "up to 7 creatures"
+            ],
+            [
+              9,
+              "up to 8 creatures"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff ({targets}): Blinded or Deafened for 1 minute (end-of-turn Constitution save ends)"
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": [
+          "Blinded",
+          "Deafened"
+        ],
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Target is Blinded or Deafened (your choice) for 1 minute (end-of-turn Constitution saving throw ends)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -5707,7 +8325,8 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Constitution"
+      "saveAbility": "Constitution",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -5726,7 +8345,9 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Target repeats Constitution saving throw at the end of each of its turns, ending the blinded or deafened condition on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Force Blur",
@@ -5748,7 +8369,7 @@ const SW5E_POWERS = [
     "effects": {
       "incomingDisadvantage": true,
       "notes": [
-        "Attackers relying on sight have disadvantage against you"
+        "Attackers relying on sight have disadvantage against you (blindsight/truesight immune)"
       ]
     },
     "activeEffects": [
@@ -5773,7 +8394,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Force Camouflage",
@@ -5797,7 +8420,7 @@ const SW5E_POWERS = [
         "Invisible"
       ],
       "notes": [
-        "Invisible until you attack or cast a power"
+        "Invisible (and worn/carried gear) until you attack, cast a power, or take a hostile action"
       ]
     },
     "activeEffects": [
@@ -5822,7 +8445,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Force Concealment",
@@ -5846,7 +8471,9 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "defenses",
         "title": "Force Concealment",
-        "text": "False Aura fools Sense Force; Cloak alters Force alignment/strength seen by Force Sight (24 hrs; permanent after 30 daily casts)."
+        "pillLabel": "Force aura & alignment masked",
+        "pillTone": "bonus",
+        "text": "Willing creature or unattended object: False Aura fools Sense Force (and Force-aura detection); Cloak alters Force affinity/strength seen by Force Sight (24 hours; lasts until dispelled after 30 daily casts)."
       }
     ],
     "combat": {
@@ -5858,7 +8485,7 @@ const SW5E_POWERS = [
       "hasHealing": false,
       "isSingleTarget": true,
       "isSelfRange": false,
-      "canExtend": true,
+      "canExtend": false,
       "rolls": []
     },
     "source": "Player's Handbook",
@@ -5866,6 +8493,13 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 24,
       "unit": "hour"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies",
+    "effects": {
+      "notes": [
+        "False Aura fools Sense Force; Cloak masks Force affinity/strength from Force Sight (24 hours; lasts until dispelled after 30 daily casts)"
+      ]
     }
   },
   {
@@ -5885,7 +8519,23 @@ const SW5E_POWERS = [
     ],
     "description": "One humanoid of your choice that you can see within range must succeed on a Wisdom saving throw or become charmed by you for the duration. The \n\ncharmed target must use its action before moving on each of its turns to make a melee attack against a creature other than itself that you mentally choose.\n\nThe target can act normally on its turn if you choose no creature or if none are within its reach.\n\nOn your subsequent turns, you must use your action to maintain control over the target, or the power ends. Also, the target can make a Wisdom saving throw at the end of each of its turns. On a success, the power ends.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Charmed",
+        "save": {
+          "ability": "Wisdom",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Charmed humanoid must use its action before moving to make a melee attack against a creature you choose (acts normally if none chosen or in reach; action to maintain; end-of-turn Wisdom saving throw ends)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -5897,11 +8547,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -5921,9 +8574,12 @@ const SW5E_POWERS = [
         "Charmed"
       ],
       "notes": [
-        "Debuff (humanoid): Charmed; uses action before moving to make a melee attack against your chosen creature (your action to maintain; Wisdom saving throw at end of each turn)"
+        "Debuff (humanoid): Charmed; uses action before moving to make a melee attack against your chosen creature, or acts normally if none chosen or in reach (your action to maintain; Wisdom saving throw at end of each turn)"
       ]
-    }
+    },
+    "sustainActionZone": "action",
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Force Enlightenment",
@@ -5945,8 +8601,49 @@ const SW5E_POWERS = [
     "effects": {
       "choiceKind": "forceEnlightenment",
       "notes": [
-        "Advantage on chosen ability checks + secondary bonus (carry ×2, no 20ft fall damage, or 2d6 temporary HP)"
-      ]
+        "Advantage on chosen ability checks + secondary bonus (Strength: 2× carry; Dexterity: no ≤20 ft fall damage while not incapacitated; Endurance/Constitution: 2d6 temp HP lost on end). No effect on droids or constructs. Force Potency: +1 creature/slot above 2nd."
+      ],
+      "castScaling": {
+        "targets": {
+          "mode": "upcast_tiers",
+          "baseLevel": 2,
+          "tiers": [
+            [
+              2,
+              "1 creature"
+            ],
+            [
+              3,
+              "up to 2 creatures"
+            ],
+            [
+              4,
+              "up to 3 creatures"
+            ],
+            [
+              5,
+              "up to 4 creatures"
+            ],
+            [
+              6,
+              "up to 5 creatures"
+            ],
+            [
+              7,
+              "up to 6 creatures"
+            ],
+            [
+              8,
+              "up to 7 creatures"
+            ],
+            [
+              9,
+              "up to 8 creatures"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Advantage on chosen ability checks + bonus ({targets}; Strength: 2× carry; Dexterity: no ≤20 ft fall damage while not incapacitated; Endurance: 2d6 temp HP lost on end; no droids or constructs)"
     },
     "activeEffects": [
       {
@@ -5993,6 +8690,7 @@ const SW5E_POWERS = [
       },
       {
         "type": "hpMod",
+        "tempHPDurationBound": true,
         "tempHPFormula": "2d6 (ends when power ends)",
         "when": {
           "choicePrefix": "Constitution"
@@ -6041,14 +8739,57 @@ const SW5E_POWERS = [
           "diceCount": 2,
           "dieSize": 6,
           "flat": 0,
-          "label": "2d6 temporary HP (Endurance)"
+          "label": "2d6 temporary HP (Endurance)",
+          "scaledLabel": "2d6 temporary HP (Endurance{extraTargets})",
+          "castScaling": {
+            "extraTargets": {
+              "mode": "upcast_tiers",
+              "baseLevel": 2,
+              "tiers": [
+                [
+                  2,
+                  ""
+                ],
+                [
+                  3,
+                  "; up to 2 creatures"
+                ],
+                [
+                  4,
+                  "; up to 3 creatures"
+                ],
+                [
+                  5,
+                  "; up to 4 creatures"
+                ],
+                [
+                  6,
+                  "; up to 5 creatures"
+                ],
+                [
+                  7,
+                  "; up to 6 creatures"
+                ],
+                [
+                  8,
+                  "; up to 7 creatures"
+                ],
+                [
+                  9,
+                  "; up to 8 creatures"
+                ]
+              ]
+            }
+          }
         }
       ]
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Force Sight",
@@ -6087,7 +8828,7 @@ const SW5E_POWERS = [
           "Perception"
         ],
         "mode": "advantage",
-        "condition": "relying on sight against living targets within 30 ft (Force Sight)"
+        "condition": "relying on sight against living targets within 30 ft"
       },
       {
         "type": "contextualNote",
@@ -6114,7 +8855,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Force Throw",
@@ -6158,7 +8901,34 @@ const SW5E_POWERS = [
             "baseLevel": 2,
             "stepLevels": 1,
             "perStepDice": 1
-          }
+          },
+          "castScaling": {
+            "largeFt": {
+              "mode": "upcast_flat",
+              "base": 10,
+              "baseLevel": 2,
+              "everyLevels": 1,
+              "perStep": 10,
+              "max": 90
+            },
+            "mediumFt": {
+              "mode": "upcast_flat",
+              "base": 30,
+              "baseLevel": 2,
+              "everyLevels": 1,
+              "perStep": 10,
+              "max": 90
+            },
+            "smallFt": {
+              "mode": "upcast_flat",
+              "base": 60,
+              "baseLevel": 2,
+              "everyLevels": 1,
+              "perStep": 10,
+              "max": 90
+            }
+          },
+          "scaledLabel": "on collision (both targets; Large {largeFt} ft / Medium {mediumFt} ft / Small {smallFt} ft / Tiny 90 ft)"
         }
       ],
       "saveAbility": "Strength",
@@ -6167,7 +8937,15 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any",
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "note": "Moves Large or smaller unworn/uncarried target (Large 10 ft, Medium 30 ft, Small 60 ft, Tiny 90 ft; +10 ft/slot above 2nd, max 90 ft; objects auto-fail); if it strikes a creature or object, both take the force damage."
+      }
+    ]
   },
   {
     "name": "Force Vision",
@@ -6191,7 +8969,10 @@ const SW5E_POWERS = [
         "type": "rerollRule",
         "scope": "d20",
         "trigger": "dismiss",
-        "condition": "Dismiss Force Vision to roll an additional d20 on an ability check, attack, save, or incoming attack and choose which to use"
+        "condition": "Dismiss Force Vision to roll an additional d20 on an ability check, attack, save, or incoming attack (rolled after adv/disadv) and choose which to use",
+        "rerollKind": "checkReroll",
+        "rerollLimit": 1,
+        "cadence": "unlimited"
       }
     ],
     "combat": {
@@ -6211,7 +8992,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Hallucination",
@@ -6226,6 +9009,7 @@ const SW5E_POWERS = [
     "ongoing": true,
     "prerequisite": "",
     "roles": [
+      "Damage",
       "Control",
       "Utility"
     ],
@@ -6236,7 +9020,7 @@ const SW5E_POWERS = [
       "delivery": "save",
       "hasSave": true,
       "hasAttack": false,
-      "hasArea": true,
+      "hasArea": false,
       "hasDamage": true,
       "hasHealing": false,
       "isSingleTarget": true,
@@ -6249,7 +9033,8 @@ const SW5E_POWERS = [
           "dieSize": 6,
           "flat": 0,
           "damageType": "psychic",
-          "label": "once per round on your turn if in/within 5 ft of damaging illusion (10-ft cube; +20 ft range, +5 ft cube, +1 target per 2 slots above 2nd)"
+          "label": "once per round on your turn if in/within 5 ft of damaging illusion (10-ft cube; +20 ft range, +5 ft cube, +1 target per 2 slots above 2nd)",
+          "scaledLabel": "once per round on your turn if in/within 5 ft of damaging illusion ({cubeSize}, {targets}, {range} range)"
         }
       ],
       "saveAbility": "Wisdom",
@@ -6257,7 +9042,9 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -6265,9 +9052,63 @@ const SW5E_POWERS = [
         "actor": "source",
         "kind": "damage",
         "formula": "1d6",
-        "note": "Once per round on your turn, a damaging hallucination can deal 1d6 psychic damage to a target in its area or within 5 feet (target can use its action for an Intelligence (Investigation) check vs your Force save DC to end)."
+        "note": "Once per round on your turn, a damaging hallucination can deal 1d6 psychic damage to a target in its area or within 5 feet (target can use its action for an Intelligence (Investigation) check vs DC {forceDC} to end)."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cube",
+      "size": 10,
+      "origin": "point"
+    },
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "≤10-ft cube illusion perceivable only to target (no droids/constructs); 1d6 psychic once/round on your turn if in or within 5 ft of damaging illusion; target action Intelligence (Investigation) vs DC {forceDC} ends (Force Potency: +20 ft range, +5 ft cube, +1 target per 2 slots above 2nd)."
+      ],
+      "castScaling": {
+        "range": {
+          "mode": "upcast_flat",
+          "baseLevel": 2,
+          "everyLevels": 2,
+          "base": 60,
+          "perStep": 20,
+          "suffix": " ft"
+        },
+        "cubeSize": {
+          "mode": "upcast_flat",
+          "baseLevel": 2,
+          "everyLevels": 2,
+          "base": 10,
+          "perStep": 5,
+          "suffix": "-ft cube"
+        },
+        "targets": {
+          "mode": "upcast_tiers",
+          "baseLevel": 2,
+          "tiers": [
+            [
+              2,
+              "1 creature"
+            ],
+            [
+              4,
+              "up to 2 creatures"
+            ],
+            [
+              6,
+              "up to 3 creatures"
+            ],
+            [
+              8,
+              "up to 4 creatures"
+            ]
+          ]
+        }
+      },
+      "activeNote": "≤{cubeSize} illusion ({targets}, {range} range; no droids/constructs), perceivable only to target; 1d6 psychic once/round on your turn if in or within 5 ft of damaging illusion; target action Intelligence (Investigation) vs DC {forceDC} ends"
+    }
   },
   {
     "name": "Improved Force Intuition",
@@ -6290,7 +9131,7 @@ const SW5E_POWERS = [
     "effects": {
       "acBonus": 2,
       "notes": [
-        "Advantage on initiative; +10 ft speed and +1d4 attacks on first turn"
+        "+2 AC (ends early if you fail a save or are hit); advantage on initiative; +10 ft speed and +1d4 to attack rolls until end of first turn"
       ]
     },
     "activeEffects": [
@@ -6307,6 +9148,16 @@ const SW5E_POWERS = [
         "surface": "attacks",
         "title": "Improved Force Intuition",
         "text": "Until end of first turn: +10 ft speed and +1d4 to attack rolls (power ends early if you fail a save or are hit)."
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "all",
+        "attackBonusDie": "1d4",
+        "alsoAppliesToPowers": true,
+        "durationSpec": {
+          "anchor": "endOfOwnTurn"
+        },
+        "condition": "until end of your first turn in combat"
       }
     ],
     "combat": {
@@ -6323,9 +9174,13 @@ const SW5E_POWERS = [
     },
     "source": "Expanded Content",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "reactionKind": "standard",
+    "triggerEvent": "onRollInitiative",
+    "targetScope": "self",
     "turnTriggers": [
       {
         "timing": "endOfTurn",
@@ -6333,7 +9188,8 @@ const SW5E_POWERS = [
         "kind": "prompt",
         "note": "First-turn +10 ft speed and +1d4 to attack rolls expire at the end of your first turn; +2 AC continues until concentration ends, you fail a saving throw, or you are hit by an attack."
       }
-    ]
+    ],
+    "resolutionKind": "selfToggle"
   },
   {
     "name": "Improved Pyrokinesis",
@@ -6385,6 +9241,14 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "line",
+      "size": 30,
+      "width": 5,
+      "origin": "self"
     }
   },
   {
@@ -6405,7 +9269,21 @@ const SW5E_POWERS = [
     ],
     "description": "As a part of the action used to cast this power, you must make a ranged force attack with a lightweapon or vibroweapon against one target within the power's range, otherwise the power fails. On a hit, the target takes 2d8 damage of the same type as the weapon's damage and must make a Constitution saving throw. On a failed save, the target gains 1 slowed level until the end of its next turn and the weapon then immediately returns to your hand. The next attack made against the target that hits it before the end of the target's next turn deals an additional 1d10 force damage. On a successful save, the target takes half as much additional force damage on the next attack that hits it, and suffers no additional effect. The weapon then immediately returns to your hand.\n\n***Force Potency.*** When you cast this power using a force slot of 3rd level or higher, the force damage increases by 1d10 for each slot level above 2nd.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Slowed",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "half"
+        },
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        },
+        "note": "On hit + failed Constitution save, target gains 1 slowed level until the end of its next turn."
+      }
+    ],
     "combat": {
       "delivery": "attack",
       "hasSave": true,
@@ -6448,7 +9326,26 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "diceCount": 1,
+        "dieSize": 10,
+        "damageType": "force",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "half"
+        },
+        "condition": "Slowed",
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        },
+        "note": "Constitution save: fail = 1 slowed level + next hit before end of target's next turn deals +1d10 force (+1d10/slot above 2nd); success = half extra force damage, not slowed."
+      }
+    ]
   },
   {
     "name": "Kinetite",
@@ -6473,7 +9370,47 @@ const SW5E_POWERS = [
         "zone": "bonus",
         "name": "Move Kinetite",
         "cadence": "unlimited",
-        "summary": "Move the sphere up to 30 ft (20/20 ft light); ram a creature for 2d6 kinetic (+1d6/slot above 2nd, Dexterity save half)."
+        "summary": "Move the sphere up to 30 ft (over ≤5-ft barriers, across ≤10-ft pits); ram a creature for 2d6 kinetic (+1d6/slot above 2nd, Dexterity save half; sphere stops moving this turn).",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "half"
+        },
+        "damage": {
+          "diceCount": 2,
+          "dieSize": 6,
+          "damageType": "kinetic",
+          "scaling": {
+            "mode": "upcast",
+            "baseLevel": 2,
+            "everyLevels": 1,
+            "dicePerLevel": 1
+          }
+        },
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 2,
+            "everyLevels": 1,
+            "baseCount": 2,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledSummary": "Move the sphere up to 30 ft (over ≤5-ft barriers, across ≤10-ft pits); ram a creature for {damage} kinetic (Dexterity save half; sphere stops moving this turn)."
+      },
+      {
+        "type": "weaponRule",
+        "kind": "illumination",
+        "params": {
+          "bright": 20,
+          "dim": 20
+        },
+        "note": "5-ft-diameter sphere sheds bright light in a 20-foot radius and dim light for an additional 20 feet; ignites flammable objects not being worn or carried."
       }
     ],
     "combat": {
@@ -6521,7 +9458,9 @@ const SW5E_POWERS = [
     },
     "source": "Expanded Content",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -6533,9 +9472,43 @@ const SW5E_POWERS = [
           "ability": "Dexterity"
         },
         "formula": "2d6",
-        "note": "Creature ending its turn within 5 ft of the sphere makes a Dexterity saving throw or takes 2d6 lightning damage (+1d6/slot above 2nd; half on success)."
+        "note": "Creature ending its turn within 5 ft of the sphere makes a Dexterity saving throw or takes 2d6 lightning damage (+1d6/slot above 2nd; half on success).",
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 2,
+            "everyLevels": 1,
+            "baseCount": 2,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "Dexterity save within 5 ft of the sphere for {damage} lightning (half on success)."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 5,
+      "origin": "point"
+    },
+    "effects": {
+      "notes": [
+        "5-ft-diameter lightning sphere (bright light 20 ft, dim +20 ft; ignites unworn/uncarried flammable objects): creatures ending their turn within 5 ft make a Dexterity saving throw for 2d6 lightning damage (+1d6/slot above 2nd, half on success). Bonus action: move up to 30 ft (over ≤5-ft barriers, across ≤10-ft pits); ramming a creature forces a Dexterity saving throw for 2d6 kinetic damage (+1d6/slot above 2nd, half on success) and stops the sphere's movement this turn."
+      ],
+      "castScaling": {
+        "damage": {
+          "mode": "upcast_dice",
+          "baseLevel": 2,
+          "everyLevels": 1,
+          "baseCount": 2,
+          "dieSize": 6,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "5-ft lightning sphere (20-ft bright / +20-ft dim light; ignites unworn flammable objects). Ends turn within 5 ft: {damage} lightning; bonus action ram: {damage} kinetic (Dexterity save half)."
+    }
   },
   {
     "name": "Locate Object",
@@ -6559,7 +9532,7 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "skills",
         "title": "Locate Object",
-        "text": "Sense direction (and movement) of named object or nearest of kind within 1,000 ft (blocked by lead)."
+        "text": "Sense direction (and movement) of a known object (seen within 30 ft) or nearest of a kind within 1,000 ft (blocked by any thickness of lead)."
       }
     ],
     "combat": {
@@ -6577,6 +9550,13 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "self",
+    "effects": {
+      "notes": [
+        "Sense direction (and movement) of a known object (seen within 30 ft) or nearest of a kind within 1,000 ft (blocked by any thickness of lead)."
+      ]
     }
   },
   {
@@ -6630,7 +9610,28 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "hour"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "hour"
+        },
+        "note": "Know target's location on the same planet; target cannot hide from you or benefit from invisibility against you (no effect on droids or constructs)."
+      }
+    ],
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "On failed save, you always know the target's location while on the same planet; target cannot become hidden from you and gains no benefit from invisibility against you (no effect on droids or constructs)."
+      ]
     }
   },
   {
@@ -6666,7 +9667,10 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "delegated",
+    "delegateTo": "move",
+    "targetScope": "self"
   },
   {
     "name": "Probe Mind",
@@ -6681,6 +9685,7 @@ const SW5E_POWERS = [
     "ongoing": true,
     "prerequisite": "Sense Emotion",
     "roles": [
+      "Damage",
       "Utility"
     ],
     "description": "For the duration, you can read the thoughts of certain creatures. When you cast the power and as your action on each turn until the power ends, you can focus your mind on any one creature that you can see within 30 feet of you. If the creature you choose has an Intelligence of 3 or lower or doesn’t speak any language, the creature is unaffected. \n\nYou initially learn the surface thoughts of the creature—what is most on its mind in that moment. As an action, you can either shift your attention to another creature’s thoughts or attempt to probe deeper into the same creature’s mind. If you probe deeper, the target must make a Wisdom saving throw. If it fails, it takes 1d6 psychic damage as you gain insight into its reasoning (if any), its emotional state, and something that looms large in its mind (such as something it worries over, loves, or hates). If it succeeds, the power ends. Either way, the target knows that you are probing into its mind, and unless you shift your attention to another creature’s thoughts, the creature can use its action on its turn to make an Intelligence check contested by your forcecasting ability check; if it succeeds, the power ends.\n\nOn subsequent turns after probing deeper, you can use your action to deal 1d6 psychic damage to the target automatically.\n\nQuestions verbally directed at the target creature naturally shape the course of its thoughts, so this power is particularly effective as part of an interrogation.\n\nYou can also use this power to detect the presence of thinking creatures you can’t see. When you cast the power or as your action during the duration, you can search for thoughts within 30 feet of you. The power can penetrate barriers. You can’t detect a creature with an Intelligence of 3 or lower or one that doesn’t speak any language. \n\nOnce you detect the presence of a creature in this way, you can read its thoughts for the rest of the duration as described above, even if you can’t see it, but it must still be within range.\n\nThis power has no effect on droids or constructs.\n\n***Force Potency.*** When you cast this power using a force slot of 3rd level or higher, the initial psychic damage a target takes the first time you probe deeper into its mind increases by 1d6 for each slot level above 2nd.",
@@ -6691,7 +9696,38 @@ const SW5E_POWERS = [
         "zone": "action",
         "name": "Probe Mind",
         "cadence": "oncePerTurn",
-        "summary": "Read surface thoughts of a creature within 30 feet (Intelligence 4+, speaks a language), search for unseen thoughts within 30 feet, probe deeper (Wisdom saving throw or 1d6 psychic damage, +1d6 per slot above 2nd), or automatically deal 1d6 psychic damage on subsequent turns after probing deeper."
+        "summary": "Read surface thoughts of a creature within 30 feet (Intelligence 4+, speaks a language; no effect on droids or constructs), search for unseen thoughts within 30 feet (penetrates barriers), shift target, probe deeper (Wisdom saving throw or 1d6 psychic damage, +1d6 per slot above 2nd, and deeper insight; success ends power), or automatically deal 1d6 psychic damage on subsequent turns after probing deeper. Target knows when probed and can use its action for an Intelligence check contested by your {forceAbility} ({forceModSigned}) check to end the power.",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "save": {
+          "ability": "Wisdom",
+          "saveEffect": "none"
+        },
+        "damage": {
+          "formula": "1d6",
+          "damageType": "psychic",
+          "kind": "damage",
+          "scaling": {
+            "mode": "upcast",
+            "baseLevel": 2,
+            "everyLevels": 1,
+            "dicePerLevel": 1,
+            "dieSize": 6
+          }
+        },
+        "castScaling": {
+          "deepDamage": {
+            "mode": "upcast_dice",
+            "baseLevel": 2,
+            "baseCount": 1,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledSummary": "Read surface thoughts of a creature within 30 feet (Intelligence 4+, speaks a language; no effect on droids or constructs), search for unseen thoughts within 30 feet (penetrates barriers), shift target, probe deeper (DC {forceDC} Wisdom saving throw or {deepDamage} psychic damage and deeper insight; success ends power), or automatically deal 1d6 psychic damage on subsequent turns after probing deeper. Target knows when probed and can use its action for an Intelligence check contested by your {forceAbility} ({forceModSigned}) check to end the power."
       }
     ],
     "combat": {
@@ -6711,7 +9747,7 @@ const SW5E_POWERS = [
           "dieSize": 6,
           "flat": 0,
           "damageType": "psychic",
-          "label": "initial deep probe",
+          "label": "initial deep probe (Intelligence 4+, speaks a language, no droids/constructs; save ends power)",
           "scaling": {
             "mode": "upcast",
             "baseLevel": 2,
@@ -6733,8 +9769,44 @@ const SW5E_POWERS = [
     },
     "source": "Expanded Content",
     "durationSpec": {
-      "anchor": "concentration"
-    }
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Action each turn: read surface thoughts (30 ft, Intelligence 4+, speaks a language; no effect on droids or constructs), search for unseen thoughts (30 ft, penetrates barriers), shift target, or probe deeper (Wisdom save or 1d6 psychic [+1d6/slot above 2nd] + deeper insight; success ends power). Subsequent turns after deep probe: action deals 1d6 psychic automatically. Target knows when probed and can use its action for an Intelligence check contested by your {forceAbility} ({forceModSigned}) check to end the power."
+      ],
+      "castScaling": {
+        "deepDamage": {
+          "mode": "upcast_dice",
+          "baseLevel": 2,
+          "baseCount": 1,
+          "dieSize": 6,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "Action each turn (30 ft; Intelligence 4+, speaks a language, no droids/constructs): read surface thoughts, detect unseen thoughts through barriers, shift target, or probe deeper (DC {forceDC} Wisdom save or {deepDamage} psychic + deeper insight; success ends power). Subsequent turns after deep probe: action deals 1d6 psychic automatically; target action Intelligence check vs your {forceAbility} ({forceModSigned}) check ends power"
+    },
+    "sustainedAutoHit": {
+      "actionType": "action",
+      "damageFormula": "1d6",
+      "damageType": "psychic"
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Gain insight into target's reasoning, emotional state, and something looming large in its mind; on subsequent turns, use your action to deal 1d6 psychic damage automatically. On a successful Wisdom save, the power ends. Either way, target knows it is being probed and can use its action for an Intelligence check contested by your {forceAbility} ({forceModSigned}) check to end the power (Intelligence 4+, speaks a language; no effect on droids or constructs)."
+      }
+    ]
   },
   {
     "name": "Pull Earthward",
@@ -6772,12 +9844,17 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Strength"
+      "saveAbility": "Strength",
+      "saveEffect": "none"
     },
     "source": "Expanded Content",
     "durationSpec": {
-      "anchor": "concentration"
-    }
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Rescue",
@@ -6813,7 +9890,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "allies"
   },
   {
     "name": "Restoration",
@@ -6832,7 +9911,20 @@ const SW5E_POWERS = [
     ],
     "description": "You touch a creature and end either one disease or one condition afflicting it. The condition can be blinded, deafened, paralyzed, or poisoned. This power has no effect on droids or constructs.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "condition": [
+          "Blinded",
+          "Deafened",
+          "Diseased",
+          "Paralyzed",
+          "Poisoned"
+        ],
+        "mode": "endTrigger",
+        "note": "Ends one disease or one of: blinded, deafened, paralyzed, or poisoned (excludes droids/constructs)."
+      }
+    ],
     "combat": {
       "delivery": "none",
       "hasSave": false,
@@ -6848,7 +9940,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Saber Strike",
@@ -6864,11 +9958,26 @@ const SW5E_POWERS = [
     "prerequisite": "Saber Assault",
     "roles": [
       "Damage",
-      "Mobility"
+      "Mobility",
+      "Control"
     ],
     "description": "As part of the action used to cast the power, you can move up to your speed and make one melee weapon attack. On a hit, the attack deals an extra 1d10 damage of the weapon's type. In addition, if you hit with the attack, the target must succeed on a Strength saving throw or be knocked prone.\n\n***Force Potency.*** When you cast this power using a force slot of 4th level or higher, the bonus weapon damage increases by 1d10 for every two slot levels above 2nd.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Prone",
+        "save": {
+          "ability": "Strength",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "note": "On hit + failed Strength save, target is knocked prone."
+      }
+    ],
     "combat": {
       "delivery": "weapon_attack",
       "hasSave": true,
@@ -6897,12 +10006,26 @@ const SW5E_POWERS = [
       ],
       "saveAbility": "Strength",
       "attackMode": "melee",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "saveEffect": "none"
     },
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "save": {
+          "ability": "Strength",
+          "saveEffect": "none"
+        },
+        "condition": "Prone",
+        "note": "Target must succeed on a Strength save or be knocked prone."
+      }
+    ]
   },
   {
     "name": "Sense Shatterpoint",
@@ -6923,10 +10046,30 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "activeEffects": [
       {
+        "type": "attackDamageMod",
+        "scope": "all",
+        "alsoAppliesToPowers": true,
+        "castingScope": {
+          "delivery": [
+            "attack",
+            "weapon_attack"
+          ]
+        },
+        "nextAttackMod": {
+          "trigger": "onUse",
+          "target": "selfAgainstTarget",
+          "mode": "advantage",
+          "uses": 2,
+          "durationSpec": {
+            "anchor": "endOfOwnNextTurn"
+          }
+        }
+      },
+      {
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Sense Shatterpoint",
-        "text": "Advantage on your next two attack rolls against the target before the end of your next turn."
+        "text": "Advantage on your next two attack rolls against the target until the end of your next turn."
       }
     ],
     "combat": {
@@ -6943,7 +10086,16 @@ const SW5E_POWERS = [
     },
     "source": "Expanded Content",
     "durationSpec": {
-      "anchor": "endOfOwnNextTurn"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "round"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "effects": {
+      "notes": [
+        "Advantage on your next two attack rolls against the target until the end of your next turn"
+      ]
     }
   },
   {
@@ -6978,6 +10130,21 @@ const SW5E_POWERS = [
         "surface": "combat.special",
         "title": "Stun",
         "text": "Target humanoid debuff (Wisdom saving throw): Paralyzed for duration (repeat Wisdom saving throw at end of each turn)."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Paralyzed",
+        "save": {
+          "ability": "Wisdom",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Target humanoid is Paralyzed (end-of-turn Wisdom saving throw ends)."
       }
     ],
     "combat": {
@@ -6991,11 +10158,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -7008,7 +10178,9 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Paralyzed target repeats Wisdom saving throw at the end of each of its turns, ending the power on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Stun Droid",
@@ -7033,7 +10205,7 @@ const SW5E_POWERS = [
         "Paralyzed"
       ],
       "notes": [
-        "Debuff (droid/construct): Paralyzed; takes energy damage equal to forcecasting modifier at start of each turn (Constitution saving throw at end of each turn)"
+        "Debuff (droid/construct): Paralyzed; takes {forceMod} energy damage at start of each turn (Constitution saving throw at end of each turn)"
       ]
     },
     "activeEffects": [
@@ -7041,7 +10213,22 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Stun Droid",
-        "text": "Target droid or construct debuff (Constitution saving throw): Paralyzed and takes energy damage equal to your forcecasting ability modifier at the start of each turn (repeat Constitution saving throw at end of each turn)."
+        "text": "Target droid or construct debuff (Constitution saving throw): Paralyzed and takes {forceMod} energy damage at the start of each turn (repeat Constitution saving throw at end of each turn)."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Paralyzed",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Droid or construct is Paralyzed and takes {forceMod} energy damage at start of turn (end-of-turn Constitution saving throw ends)."
       }
     ],
     "combat": {
@@ -7070,7 +10257,9 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -7078,7 +10267,7 @@ const SW5E_POWERS = [
         "actor": "target",
         "kind": "damage",
         "formula": "{forceMod}",
-        "note": "Paralyzed droid or construct takes energy damage equal to your forcecasting ability modifier at the start of each of its turns."
+        "note": "Paralyzed droid or construct takes {forceMod} energy damage at the start of each of its turns."
       },
       {
         "timing": "endOfTurn",
@@ -7090,7 +10279,9 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Paralyzed target repeats Constitution saving throw at the end of each of its turns, ending the power on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Vitality Shield",
@@ -7111,10 +10302,20 @@ const SW5E_POWERS = [
     "description": "You siphon some of your own vitality to create a barrier in the Force around yourself. You take 2d8 true damage, and gain a number of temporary hit points equal to twice the amount of damage you took. If this damage would reduce your hit points to 0, the power fails. While you have these temporary hit points, you have advantage on Strength, Dexterity and Constitution saving throws. Any remaining temporary hit points are lost when this power ends.\n\n***Force Potency.*** When you cast this power using a force slot of 3rd level or higher, the true damage increases by 1d8 for each slot level above 2nd.",
     "higherLevel": "",
     "effects": {
-      "strDexConSaveAdvWhileTemp": true,
       "notes": [
         "Take 2d8 true damage (+1d8/slot above 2nd) to gain 2× temporary HP; advantage on Strength, Dexterity, and Constitution saves while temporary HP lasts"
-      ]
+      ],
+      "castScaling": {
+        "selfDamageDice": {
+          "mode": "upcast_dice",
+          "baseCount": 2,
+          "dieSize": 8,
+          "baseLevel": 2,
+          "everyLevels": 1,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "Take {selfDamageDice} true damage to gain 2× temporary HP; advantage on Strength, Dexterity, and Constitution saves while temporary HP lasts"
     },
     "activeEffects": [
       {
@@ -7125,10 +10326,14 @@ const SW5E_POWERS = [
           "Constitution"
         ],
         "mode": "advantage",
-        "condition": "while you have Vitality Shield temporary HP"
+        "when": {
+          "state": "hasTempHp"
+        }
       },
       {
         "type": "hpMod",
+        "tempHPDurationBound": true,
+        "endsWhenTempHpDepleted": true,
         "tempHPGrantKind": "selfDamageMultiplier",
         "selfDamageDiceCount": 2,
         "selfDamageDieSize": 8,
@@ -7140,7 +10345,22 @@ const SW5E_POWERS = [
       {
         "type": "contextualNote",
         "surface": "defenses",
-        "text": "Take 2d8 true damage (+1d8/slot above 2nd) to gain twice that amount as temporary HP for 1 hour."
+        "title": "Vitality Shield",
+        "pillLabel": "2d8 true dmg → 2× temp HP",
+        "pillTone": "bonus",
+        "text": "Take 2d8 true damage (+1d8/slot above 2nd) to gain twice that amount as temporary HP for 1 hour (power fails if damage reduces HP to 0; remaining temporary HP lost when power ends).",
+        "castScaling": {
+          "selfDamageDice": {
+            "mode": "upcast_dice",
+            "baseCount": 2,
+            "dieSize": 8,
+            "baseLevel": 2,
+            "everyLevels": 1,
+            "dicePerStep": 1
+          }
+        },
+        "scaledPillLabel": "{selfDamageDice} true dmg → 2× temp HP",
+        "scaledText": "Take {selfDamageDice} true damage to gain twice that amount as temporary HP for 1 hour (power fails if damage reduces HP to 0; remaining temporary HP lost when power ends)."
       }
     ],
     "combat": {
@@ -7175,7 +10395,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Wakefulness",
@@ -7202,20 +10424,34 @@ const SW5E_POWERS = [
     },
     "activeEffects": [
       {
-        "type": "conditionImmunity",
-        "condition": "Exhaustion",
-        "mode": "immune"
-      },
-      {
         "type": "biologyRule",
         "kind": "noSleep",
         "note": "Wakefulness: no need to eat, drink, or sleep; cannot be forced to sleep; 8 hours of light activity suffices for a long rest."
+      },
+      {
+        "type": "biologyRule",
+        "kind": "noEat",
+        "note": "No need to eat or drink while Wakefulness is active."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Wakefulness",
+        "pillLabel": "Suppresses Exhaustion; can't be forced to sleep",
+        "pillTone": "bonus",
+        "text": "Ignore the effects of any levels of exhaustion while active; cannot be forced to sleep by any means. When the power ends, if you still have exhaustion levels, make a DC 15 Constitution saving throw or gain 1 additional level."
       },
       {
         "type": "contextualNote",
         "surface": "rests",
         "title": "Wakefulness",
         "text": "Ignore exhaustion effects; no need to eat, drink, or sleep (cannot be forced to sleep); 8 hours of light activity suffices for a long rest. If you still have any levels of exhaustion when this power ends, make a DC 15 Constitution saving throw or gain 1 additional level of exhaustion."
+      },
+      {
+        "type": "conditionRule",
+        "condition": "Exhaustion",
+        "mode": "suppress",
+        "note": "Ignore the effects of any levels of exhaustion while active."
       }
     ],
     "combat": {
@@ -7233,6 +10469,18 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "onEnd": {
+      "target": "self",
+      "savePrompt": {
+        "ability": "Constitution",
+        "dc": 15,
+        "onlyIfExhausted": true,
+        "onFailExhaustionDelta": 1,
+        "note": "Still exhausted when Wakefulness ended — fail to gain 1 additional level of exhaustion."
+      }
     }
   },
   {
@@ -7255,11 +10503,14 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "effects": {
       "speedBonus": 10,
+      "climbSpeed": "walk",
       "resistances": [
         "falling"
       ],
       "notes": [
-        "Acrobatic wall/obstacle traversal for up to 10 minutes"
+        "Jump distance tripled; climb vertical surfaces & ceilings hands-free (fall at end of turn if not using hands)",
+        "Ignore difficult terrain, squeezing, and slowed levels under 3",
+        "1/cast on your turn: advantage on 1 weapon attack (+1d10 force on hit); hit or miss, fly = walk speed until end of turn"
       ]
     },
     "activeEffects": [
@@ -7286,11 +10537,41 @@ const SW5E_POWERS = [
         "note": "Art of Movement: climb vertical surfaces and ceilings hands-free; ignore difficult terrain, squeezing, and slowed levels under 3"
       },
       {
+        "type": "conditionRule",
+        "condition": "Slowed",
+        "mode": "ignore",
+        "maxLevel": 2,
+        "note": "Art of Movement: ignore the effects of slowed levels under 3"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Art of Movement",
+        "pillLabel": "Ignore Slowed < 3",
+        "pillTone": "bonus",
+        "text": "Ignore the effects of slowed levels under 3; movement is unaffected by difficult terrain or squeezing."
+      },
+      {
         "type": "actionGrant",
         "zone": "special",
         "name": "Art of Movement Strike",
         "cadence": "oncePerTurn",
-        "summary": "Once before the power ends: gain advantage on one weapon attack (+1d10 force on hit) and flying speed equal to walking speed until the end of that turn."
+        "summary": "Once before the power ends (on your turn): gain advantage on one weapon attack (+1d10 force on hit); hit or miss, gain flying speed equal to walking speed until the end of that turn.",
+        "resolutionKind": "delegated",
+        "targetScope": "hostile",
+        "delegateTo": "weaponAttack",
+        "durationSpec": {
+          "anchor": "endOfOwnTurn"
+        },
+        "damage": {
+          "diceCount": 1,
+          "dieSize": 10,
+          "damageType": "force",
+          "doublesOnCrit": true
+        },
+        "onMiss": {
+          "note": "Gain a flying speed equal to your walking speed until the end of that turn."
+        }
       }
     ],
     "combat": {
@@ -7324,7 +10605,9 @@ const SW5E_POWERS = [
         "kind": "prompt",
         "note": "If on a vertical surface without using your hands to climb, you fall unless you have another means of remaining there."
       }
-    ]
+    ],
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Aura of Vigor",
@@ -7354,7 +10637,8 @@ const SW5E_POWERS = [
       {
         "type": "attackDamageMod",
         "scope": "weapon",
-        "extraDice": "1d4"
+        "extraDice": "1d4",
+        "doublesOnCrit": true
       }
     ],
     "combat": {
@@ -7381,6 +10665,14 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "selfAndAllies",
+    "auraRadius": "30 feet",
+    "aoe": {
+      "shape": "radius",
+      "size": 30,
+      "origin": "self"
     }
   },
   {
@@ -7418,10 +10710,20 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "saves",
         "title": "Beacon of Hope",
+        "pillLabel": "Adv on death saves",
         "text": "Advantage on death saving throws."
       },
       {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Beacon of Hope",
+        "pillLabel": "Max HP from any healing",
+        "pillTone": "bonus",
+        "text": "Regain the maximum number of hit points possible from any healing while active."
+      },
+      {
         "type": "hpMod",
+        "deathSaveAdvantage": true,
         "healingMod": "Regain maximum HP possible from any healing"
       }
     ],
@@ -7440,7 +10742,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies"
   },
   {
     "name": "Bestow Curse",
@@ -7464,8 +10768,37 @@ const SW5E_POWERS = [
       "targetDebuff": true,
       "choiceKind": "bestowCurse",
       "notes": [
-        "Debuff (no droids/constructs): chosen curse effect (disadvantage on chosen ability checks and saving throws, attack disadvantage against caster, Wisdom saving throw at start of turn or lose action, or +1d8 necrotic from caster's attacks and powers; 5th-level+ slot removes concentration)"
-      ]
+        "Debuff (no droids/constructs): chosen curse effect (disadvantage on chosen ability checks and saving throws, attack disadvantage against caster, Wisdom saving throw at start of turn or lose action, or +1d8 necrotic from caster's attacks and powers; ended by remove curse; Force Potency: 4th 10 min, 5th 8 hr, 7th 24 hr, 9th until dispelled; 5th+ no concentration)"
+      ],
+      "castScaling": {
+        "duration": {
+          "mode": "upcast_tiers",
+          "baseLevel": 3,
+          "tiers": [
+            [
+              3,
+              "concentration, up to 1 minute"
+            ],
+            [
+              4,
+              "concentration, up to 10 minutes"
+            ],
+            [
+              5,
+              "8 hours, no concentration"
+            ],
+            [
+              7,
+              "24 hours, no concentration"
+            ],
+            [
+              9,
+              "until dispelled, no concentration"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff (no droids/constructs; {duration}): chosen curse effect (ability check/save disadvantage, attack disadvantage vs you, start-of-turn DC {forceDC} Wisdom save or lose action, or +1d8 necrotic from your attacks and powers; ended by Remove Curse)"
     },
     "activeEffects": [],
     "combat": {
@@ -7493,7 +10826,9 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -7505,7 +10840,9 @@ const SW5E_POWERS = [
         },
         "note": "If the lose-action curse was chosen, the cursed target makes a Wisdom saving throw at the start of each of its turns or wastes its action doing nothing."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Call Lightning",
@@ -7530,7 +10867,52 @@ const SW5E_POWERS = [
         "zone": "action",
         "name": "Call Lightning",
         "cadence": "oncePerTurn",
-        "summary": "Strike a point under the storm cloud within 120 ft (5-ft radius, Dexterity save for half): 3d10 lightning (+1d10 outdoors in a storm, +1d10/slot above 3rd)."
+        "summary": "Strike a point under the storm cloud within 120 ft (5-ft radius, Dexterity save for half): 3d10 lightning (+1d10 outdoors in a storm, +1d10/slot above 3rd).",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "aoe": {
+          "shape": "radius",
+          "size": 5,
+          "origin": "point"
+        },
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "half"
+        },
+        "damage": {
+          "formula": "3d10",
+          "damageType": "lightning",
+          "kind": "damage",
+          "scaling": {
+            "mode": "upcast",
+            "baseLevel": 3,
+            "everyLevels": 1,
+            "dicePerLevel": 1,
+            "dieSize": 10
+          }
+        },
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 3,
+            "everyLevels": 1,
+            "baseCount": 3,
+            "dieSize": 10,
+            "dicePerStep": 1
+          },
+          "stormDamage": {
+            "mode": "upcast_dice",
+            "baseLevel": 3,
+            "everyLevels": 1,
+            "baseCount": 4,
+            "dieSize": 10,
+            "dicePerStep": 1
+          }
+        },
+        "scaledSummary": "Strike a point under the storm cloud within 120 ft (5-ft radius, Dexterity save for half): {damage} lightning ({stormDamage} outdoors in a storm)."
       }
     ],
     "combat": {
@@ -7564,7 +10946,41 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 10,
+      "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cylinder",
+      "size": 60,
+      "height": 10,
+      "origin": "point"
+    },
+    "effects": {
+      "notes": [
+        "10-ft-tall, 60-ft-radius storm cloud cylinder centered above you (fails if location can't accommodate cloud; outdoors in a storm, takes control of existing storm for +1d10 damage). Action: strike a point under the cloud within 120 ft (5-ft radius, Dexterity save for half) for 3d10 lightning damage (+1d10/slot above 3rd)."
+      ],
+      "castScaling": {
+        "damage": {
+          "mode": "upcast_dice",
+          "baseLevel": 3,
+          "everyLevels": 1,
+          "baseCount": 3,
+          "dieSize": 10,
+          "dicePerStep": 1
+        },
+        "stormDamage": {
+          "mode": "upcast_dice",
+          "baseLevel": 3,
+          "everyLevels": 1,
+          "baseCount": 4,
+          "dieSize": 10,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "10-ft-tall, 60-ft-radius storm cloud above you; action to strike a 5-ft radius under the cloud (Dexterity save half) for {damage} lightning ({stormDamage} outdoors in a storm)."
     }
   },
   {
@@ -7591,7 +11007,25 @@ const SW5E_POWERS = [
         "zone": "bonus",
         "name": "Choke: Move Target",
         "cadence": "unlimited",
-        "summary": "Bonus action while the target is restrained by Choke (until end of your next turn): move the target up to 5 feet in any direction."
+        "summary": "While the target is restrained by Choke (until end of your next turn), move the target up to 5 feet in any direction.",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        }
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Restrained",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "half"
+        },
+        "durationSpec": {
+          "anchor": "endOfSourceNextTurn"
+        },
+        "note": "On a failed Constitution save, target is restrained until the end of your next turn."
       }
     ],
     "combat": {
@@ -7626,6 +11060,23 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "endOfOwnNextTurn"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "condition": "Restrained",
+        "durationSpec": {
+          "anchor": "endOfSourceNextTurn"
+        },
+        "note": "Target is restrained until the end of your next turn."
+      }
+    ],
+    "effects": {
+      "notes": [
+        "Target restrained until end of your next turn (bonus action to move target up to 5 ft in any direction)"
+      ]
     }
   },
   {
@@ -7670,7 +11121,7 @@ const SW5E_POWERS = [
             "stepLevels": 1,
             "perStepDice": 1
           },
-          "label": "20-ft cube; creates difficult terrain"
+          "label": "20-ft cube; ground becomes difficult terrain (1 min/5-ft square to clear)"
         }
       ],
       "saveAbility": "Dexterity",
@@ -7679,6 +11130,13 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cube",
+      "size": 20,
+      "origin": "point"
     }
   },
   {
@@ -7703,20 +11161,58 @@ const SW5E_POWERS = [
       "weaponDamageDice": "+1d8 necrotic",
       "notes": [
         "+1d8 necrotic damage (+1d8 per 2 slots above 3rd) on attacks hitting within 10 feet; damaged creatures cannot regain hit points until the start of your next turn; chosen visible creatures starting their turn within 10 feet gain 1 slowed level"
-      ]
+      ],
+      "castScaling": {
+        "extraDice": {
+          "mode": "upcast_dice",
+          "baseLevel": 3,
+          "everyLevels": 2,
+          "baseCount": 1,
+          "dieSize": 8,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "+{extraDice} necrotic on attacks hitting within 10 ft; damaged targets cannot regain HP until start of your next turn."
     },
     "activeEffects": [
       {
         "type": "attackDamageMod",
         "scope": "all",
-        "extraDice": "1d8 necrotic (+1d8/2 slots above 3rd)",
-        "condition": "against creatures within 10 feet; damaged target cannot regain hit points until the start of your next turn"
+        "extraDice": "1d8",
+        "condition": "against creatures within 10 feet; damaged target cannot regain hit points until the start of your next turn",
+        "damageType": "necrotic",
+        "doublesOnCrit": true,
+        "scaling": {
+          "mode": "upcast",
+          "baseLevel": 3,
+          "everyLevels": 2,
+          "dicePerLevel": 1,
+          "dieSize": 8
+        },
+        "alsoAppliesToPowers": true,
+        "castingScope": {
+          "delivery": [
+            "attack",
+            "weapon_attack"
+          ]
+        }
       },
       {
         "type": "contextualNote",
         "surface": "defenses",
         "title": "Dark Aura",
-        "text": "Chosen visible creatures starting their turn within 10 feet gain 1 slowed level until the start of your next turn."
+        "text": "Chosen visible creatures starting their turn within 10 feet gain 1 slowed level until the start of your next turn.",
+        "pillLabel": "10-ft slowed aura"
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Slowed",
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "auraRadius": "10 feet",
+        "note": "Chosen visible creatures starting their turn within 10 feet gain 1 slowed level until the start of your next turn."
       }
     ],
     "combat": {
@@ -7758,7 +11254,15 @@ const SW5E_POWERS = [
         "inArea": true,
         "note": "Chosen visible creature starting its turn within 10 feet gains 1 slowed level until the start of your next turn."
       }
-    ]
+    ],
+    "resolutionKind": "selfToggle",
+    "targetScope": "hostile",
+    "auraRadius": "10 feet",
+    "aoe": {
+      "shape": "radius",
+      "size": 10,
+      "origin": "self"
+    }
   },
   {
     "name": "Force Lightning",
@@ -7801,7 +11305,7 @@ const SW5E_POWERS = [
             "stepLevels": 1,
             "perStepDice": 1
           },
-          "label": "100-ft × 5-ft line; ignites flammable objects"
+          "label": "100-ft × 5-ft line; ignites unworn/uncarried flammable objects"
         }
       ],
       "saveAbility": "Dexterity",
@@ -7810,6 +11314,14 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "line",
+      "size": 100,
+      "width": 5,
+      "origin": "self"
     }
   },
   {
@@ -7863,7 +11375,21 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "radius",
+      "size": 20,
+      "origin": "self",
+      "excludesSelf": true
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "note": "Target is pushed back 5 feet."
+      }
+    ]
   },
   {
     "name": "Force Scream",
@@ -7883,7 +11409,21 @@ const SW5E_POWERS = [
     ],
     "description": "You emit a scream imbued with the power of the Force. Each creature you choose within 15 feet of you must succeed on a Constitution saving throw. On a failed save, a creature take 4d6 psychic damage, 4d6 sonic damage, and is deafened until the end of its next turn. On a successful save, it takes half as much damage and isn't deafened.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Deafened",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "half"
+        },
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        },
+        "note": "On a failed Constitution save, target is deafened until the end of its next turn."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -7918,6 +11458,30 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "radius",
+      "size": 15,
+      "origin": "self",
+      "excludesSelf": true
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "condition": "Deafened",
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        },
+        "note": "Target is deafened until the end of its next turn."
+      }
+    ],
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Deafened until the end of its next turn on a failed Constitution saving throw (chosen creatures within 15 feet)."
+      ]
     }
   },
   {
@@ -7954,7 +11518,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any"
   },
   {
     "name": "Force Trance",
@@ -7980,15 +11546,53 @@ const SW5E_POWERS = [
         "Unconscious"
       ],
       "notes": [
-        "Up to 3 willing creatures (+1 per slot above 3rd) fall Unconscious for 10 minutes; full duration grants short rest benefits (1/long rest each; no droids/constructs)"
-      ]
+        "Up to 3 willing creatures (+1 per slot above 3rd) fall Unconscious for 10 minutes (ends early on damage or action to shake/slap awake); full duration grants short rest benefits (1/long rest each; excludes droids/constructs)"
+      ],
+      "castScaling": {
+        "targets": {
+          "mode": "upcast_flat",
+          "baseLevel": 3,
+          "base": 3,
+          "perStep": 1
+        }
+      },
+      "activeNote": "Up to {targets} willing creatures fall Unconscious 10 min (ends on damage or shake/slap awake) for short rest benefits (1/long rest each; excludes droids or constructs)"
     },
     "activeEffects": [
+      {
+        "type": "conditionRule",
+        "condition": "Unconscious",
+        "mode": "inflict",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 10,
+          "unit": "minute"
+        },
+        "note": "Up to 3 willing creatures (+1/slot above 3rd) fall unconscious 10 min (ends early on damage or action to shake/slap awake) to gain short rest benefits.",
+        "castScaling": {
+          "targets": {
+            "mode": "upcast_flat",
+            "baseLevel": 3,
+            "base": 3,
+            "perStep": 1
+          }
+        },
+        "scaledNote": "Up to {targets} willing creatures fall unconscious 10 min (ends early on damage or action to shake/slap awake) to gain short rest benefits."
+      },
       {
         "type": "contextualNote",
         "surface": "rests",
         "title": "Force Trance",
-        "text": "Up to 3 willing creatures (+1/slot above 3rd) fall unconscious 10 min to gain short rest benefits (1/long rest each; no droids/constructs)."
+        "text": "Up to 3 willing creatures (+1/slot above 3rd) fall unconscious 10 min (ends early on damage or action to shake/slap awake) to gain short rest benefits (1/long rest each; excludes droids/constructs).",
+        "castScaling": {
+          "targets": {
+            "mode": "upcast_flat",
+            "baseLevel": 3,
+            "base": 3,
+            "perStep": 1
+          }
+        },
+        "scaledText": "Up to {targets} willing creatures fall unconscious 10 min (ends early on damage or action to shake/slap awake) to gain short rest benefits (1/long rest each; excludes droids/constructs)."
       }
     ],
     "combat": {
@@ -8008,7 +11612,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 10,
       "unit": "minute"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies"
   },
   {
     "name": "Force Weapon",
@@ -8049,8 +11655,30 @@ const SW5E_POWERS = [
           ]
         ]
       },
+      "castScaling": {
+        "bonus": {
+          "mode": "upcast_tiers",
+          "baseLevel": 3,
+          "base": "+1",
+          "tiers": [
+            [
+              3,
+              "+1"
+            ],
+            [
+              5,
+              "+2"
+            ],
+            [
+              7,
+              "+3"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Touched unenhanced proficient weapon is enhanced ({bonus} attack & damage; may use {forceAbility} {forceModSigned}).",
       "notes": [
-        "+1/+2/+3 attack & damage (3rd/5th/7th level) and use forcecasting ability modifier on touched unenhanced proficient weapon"
+        "Touched unenhanced proficient weapon is enhanced (+1/+2/+3 at 3rd/5th/7th level; may use {forceAbility} {forceModSigned})."
       ]
     },
     "activeEffects": [
@@ -8075,10 +11703,42 @@ const SW5E_POWERS = [
         ]
       },
       {
+        "type": "weaponRule",
+        "kind": "nimanForceMelee",
+        "params": {
+          "label": "Force Weapon",
+          "enhanced": true,
+          "scope": "unenhancedProficient"
+        },
+        "note": "Touched unenhanced proficient weapon becomes enhanced and can use {forceAbility} ({forceModSigned}) instead of Strength or Dexterity for attack and damage rolls."
+      },
+      {
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Force Weapon",
-        "text": "Touched unenhanced proficient weapon becomes enhanced (+1/+2/+3 at 3rd/5th/7th level) and can use your forcecasting ability modifier for attack and damage rolls."
+        "text": "Touched unenhanced proficient weapon becomes enhanced (+1/+2/+3 at 3rd/5th/7th level).",
+        "castScaling": {
+          "bonus": {
+            "mode": "upcast_tiers",
+            "baseLevel": 3,
+            "base": "+1",
+            "tiers": [
+              [
+                3,
+                "+1"
+              ],
+              [
+                5,
+                "+2"
+              ],
+              [
+                7,
+                "+3"
+              ]
+            ]
+          }
+        },
+        "scaledText": "Touched unenhanced proficient weapon becomes enhanced ({bonus} attack & damage)."
       }
     ],
     "combat": {
@@ -8088,7 +11748,7 @@ const SW5E_POWERS = [
       "hasArea": false,
       "hasDamage": true,
       "hasHealing": false,
-      "isSingleTarget": true,
+      "isSingleTarget": false,
       "isSelfRange": false,
       "canExtend": true,
       "rolls": []
@@ -8096,7 +11756,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Horror",
@@ -8124,7 +11786,23 @@ const SW5E_POWERS = [
         "Debuff (no droids/constructs): drops held items, Frightened, and must take the Dash action to move away; repeats Wisdom saving throw at end of turn if out of line of sight"
       ]
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Frightened",
+        "save": {
+          "ability": "Wisdom",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Target drops held items, is Frightened (no constructs or droids), and must Dash away by the safest available route each turn unless nowhere to move (repeats Wisdom saving throw at end of turn without line of sight)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -8136,11 +11814,14 @@ const SW5E_POWERS = [
       "isSelfRange": true,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -8153,7 +11834,14 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "If the frightened target ends its turn without line of sight to you, it can make a Wisdom saving throw, ending the power on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cone",
+      "size": 30,
+      "origin": "self"
+    }
   },
   {
     "name": "Improved Dark Side Tendrils",
@@ -8178,7 +11866,18 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Improved Dark Side Tendrils",
-        "text": "20-ft-radius sphere of magical darkness (difficult terrain; creatures fully inside are blinded; start of turn 2d6 necrotic, end of turn Strength save or 2d6 poison)."
+        "text": "20-ft-radius sphere of inky blackness (no light, enhanced or otherwise, illuminates it; difficult terrain; creatures fully inside are blinded; start of turn 2d6 necrotic, end of turn Strength save or 2d6 poison)."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Blinded",
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Creatures fully inside the 20-ft-radius sphere of inky blackness are Blinded."
       }
     ],
     "combat": {
@@ -8214,7 +11913,9 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -8236,7 +11937,20 @@ const SW5E_POWERS = [
         "formula": "2d6",
         "note": "Creature ending its turn in the 20-ft-radius sphere must succeed on a Strength saving throw or take 2d6 poison damage."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 20,
+      "origin": "point"
+    },
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "20-ft-radius sphere of inky blackness (no light, enhanced or otherwise; difficult terrain; creatures fully inside are blinded); start of turn 2d6 necrotic, end of turn Strength save or 2d6 poison."
+      ]
+    }
   },
   {
     "name": "Knight Speed",
@@ -8259,7 +11973,6 @@ const SW5E_POWERS = [
     "effects": {
       "acBonus": 2,
       "speedMultiplier": 2,
-      "dexSaveAdv": true,
       "notes": [
         "Additional action (Attack 1, Dash, Disengage, Hide, Use an Object)"
       ]
@@ -8286,7 +11999,19 @@ const SW5E_POWERS = [
         "zone": "action",
         "name": "Knight Speed Extra Action",
         "cadence": "oncePerTurn",
-        "summary": "Additional action each turn: Attack (1 weapon attack only), Dash, Disengage, Hide, or Use an Object (lethargy 1 turn when power ends)."
+        "summary": "Additional action each turn: Attack (1 weapon attack only), Dash, Disengage, Hide, or Use an Object (lethargy 1 turn when power ends).",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "modifiesActions": [
+          "Attack",
+          "Dash",
+          "Disengage",
+          "Hide",
+          "Use an Object"
+        ]
       }
     ],
     "combat": {
@@ -8304,6 +12029,33 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies",
+    "onEnd": {
+      "target": "affected",
+      "applyEffect": {
+        "name": "Lethargy",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
+        "blocksActions": true,
+        "note": "Can't move or take actions until after your next turn.",
+        "effects": [
+          {
+            "type": "speed",
+            "mode": "walk",
+            "multiplier": 0,
+            "note": "Speed 0 (Lethargy)"
+          },
+          {
+            "type": "contextualNote",
+            "surface": "combat.action",
+            "title": "Lethargy",
+            "text": "Can't move or take actions until after your next turn."
+          }
+        ]
+      }
     }
   },
   {
@@ -8334,7 +12086,26 @@ const SW5E_POWERS = [
         "Debuff (30-ft cube, no droids/constructs): Charmed, Incapacitated, and speed 0; ends on taking damage or an action to shake awake"
       ]
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": [
+          "Charmed",
+          "Incapacitated"
+        ],
+        "save": {
+          "ability": "Wisdom",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Target (no droids/constructs) is Charmed, Incapacitated, and speed 0; ends on any damage or another creature's action to shake awake."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -8346,11 +12117,21 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cube",
+      "size": 30,
+      "origin": "point"
     }
   },
   {
@@ -8392,9 +12173,38 @@ const SW5E_POWERS = [
         "damageType": "all (except psychic)"
       },
       {
+        "type": "conditionRule",
+        "condition": [
+          "Blinded",
+          "Incapacitated"
+        ],
+        "mode": "inflict",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "hour"
+        },
+        "note": "Target is blinded and incapacitated while in the cataleptic state."
+      },
+      {
+        "type": "conditionRule",
+        "condition": [
+          "Poisoned",
+          "Diseased"
+        ],
+        "mode": "suppress",
+        "note": "Disease and poison have no effect until the power ends."
+      },
+      {
+        "type": "speed",
+        "mode": "walk",
+        "multiplier": 0,
+        "note": "Speed drops to 0 while in the cataleptic state."
+      },
+      {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Morichro (1 hr): cataleptic state (appears dead, blinded, incapacitated, speed 0, poison/disease suspended)"
+        "note": "Cataleptic state indistinguishable from death to outward inspection and status powers; action to touch target and dismiss (excludes droids/constructs)."
       }
     ],
     "combat": {
@@ -8414,7 +12224,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Plague",
@@ -8443,7 +12255,39 @@ const SW5E_POWERS = [
         "Debuff (up to 6 creatures in 40-ft cube): 1 slowed level, −2 AC, −2 Dexterity saving throws, no reactions, action or bonus action only (max 1 attack; 1-action powers delayed on d20 ≥ 11)"
       ]
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Slowed",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Up to 6 targets gain 1 slowed level, −2 AC and Dexterity saves, no reactions, action or bonus action only, max 1 attack/turn, 1-action powers delayed on d20 ≥ 11 (end-of-turn Constitution saving throw ends)."
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "power",
+        "targetDebuff": {
+          "acPenalty": 2,
+          "savePenalty": 2,
+          "saveAbilities": [
+            "Dexterity"
+          ],
+          "durationSpec": {
+            "anchor": "concentration",
+            "value": 1,
+            "unit": "minute"
+          }
+        }
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -8455,11 +12299,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Constitution"
+      "saveAbility": "Constitution",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -8472,7 +12319,14 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Target repeats Constitution saving throw at the end of each of its turns, ending the effect on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cube",
+      "size": 40,
+      "origin": "point"
+    }
   },
   {
     "name": "Plant Surge",
@@ -8508,6 +12362,13 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none",
+    "aoe": {
+      "shape": "radius",
+      "size": 100,
+      "origin": "point"
     }
   },
   {
@@ -8532,7 +12393,7 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "skills",
         "title": "Psychometry",
-        "text": "Ask up to 5 questions of inanimate objects you touch about their past."
+        "text": "Telepathically communicate with inanimate objects you touch: ask up to 5 questions about their past (answers arrive as auditory or visual hallucinations)."
       }
     ],
     "combat": {
@@ -8552,6 +12413,13 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 10,
       "unit": "minute"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "self",
+    "effects": {
+      "notes": [
+        "Telepathically communicate with inanimate objects you touch: ask up to 5 questions about their past (answers arrive as auditory or visual hallucinations)."
+      ]
     }
   },
   {
@@ -8588,7 +12456,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any"
   },
   {
     "name": "Saber Slash",
@@ -8641,7 +12511,9 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Sever Force",
@@ -8649,6 +12521,9 @@ const SW5E_POWERS = [
     "level": 3,
     "alignment": "Universal",
     "castingPeriod": "Reaction",
+    "triggerEvent": "onPowerCast",
+    "reactionPhase": "preDamage",
+    "reactionModifierKind": "counterCast",
     "castingPeriodText": "1 reaction, which you take when you see a creature within 60 feet of you casting a force power",
     "range": "60 feet",
     "duration": "Instantaneous",
@@ -8678,7 +12553,11 @@ const SW5E_POWERS = [
     "durationSpec": {
       "anchor": "instant"
     },
-    "reactionKind": "standard"
+    "reactionKind": "standard",
+    "counterPowerType": "Force",
+    "autoCounterMaxLevel": 3,
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Share Life",
@@ -8721,14 +12600,16 @@ const SW5E_POWERS = [
             "stepLevels": 1,
             "perStepDice": 1
           },
-          "label": "Self necrotic damage (target heals 2× damage taken)"
+          "label": "Self necrotic damage (target heals 2× damage taken; excludes droids/constructs)"
         }
       ]
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "allies"
   },
   {
     "name": "Telekinetic Shield",
@@ -8758,8 +12639,17 @@ const SW5E_POWERS = [
         "dynamicCover": true
       },
       "notes": [
-        "3+ piles = three-quarters cover (+5 AC/Dexterity saves), 2 piles = half cover (+3), 1 pile = one-quarter cover (+2); action to throw up to 2 piles"
-      ]
+        "3+ piles = three-quarters cover (+5 AC/Dexterity saves), 2 piles = half cover (+3), 1 pile = one-quarter cover (+2); piles don't hinder your attacks; action to throw up to 2 piles (+1 pile/slot above 3rd)"
+      ],
+      "castScaling": {
+        "piles": {
+          "mode": "upcast_flat",
+          "baseLevel": 3,
+          "base": 3,
+          "perStep": 1
+        }
+      },
+      "activeNote": "{piles} debris piles total (3+ = three-quarters cover +5, 2 = half cover +3, 1 = one-quarter cover +2; don't hinder your attacks). Action: throw up to 2 piles (30 ft, {forceAttack}, 2d6 kinetic + 1d10 force each)."
     },
     "activeEffects": [
       {
@@ -8774,13 +12664,54 @@ const SW5E_POWERS = [
         "zone": "action",
         "name": "Throw Debris Piles",
         "cadence": "unlimited",
-        "summary": "Direct up to 2 piles to attack targets within 30 ft (ranged force attack, 2d6 kinetic + 1d10 force each; pile is destroyed hit or miss)."
+        "summary": "Direct up to 2 piles to attack targets within 30 ft (ranged force attack {forceAttack}, 2d6 kinetic + 1d10 force each; pile is destroyed hit or miss).",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "cost": {
+          "pool": "resource",
+          "amount": 1,
+          "maxAmount": 2,
+          "resourceId": "pw_telekinetic_shield"
+        },
+        "damage": {
+          "formula": "2d6",
+          "damageType": "kinetic",
+          "kind": "damage",
+          "doublesOnCrit": true
+        },
+        "riders": [
+          {
+            "timing": "onHit",
+            "diceCount": 1,
+            "dieSize": 10,
+            "damageType": "force",
+            "doublesOnCrit": true,
+            "note": "Each debris pile also deals 1d10 force damage on a hit."
+          }
+        ],
+        "onMiss": {
+          "note": "The debris pile is destroyed whether it hits or misses."
+        }
       },
       {
         "type": "contextualNote",
         "surface": "defenses",
         "title": "Telekinetic Shield",
-        "text": "3+ piles: three-quarters cover (+5 AC/Dexterity saves); 2 piles: half cover (+3); 1 pile: one-quarter cover (+2). Action: throw up to 2 piles (30 ft ranged force attack, 2d6 kinetic + 1d10 force each; +1 pile/slot above 3rd)."
+        "text": "3+ piles: three-quarters cover (+5 AC/Dexterity saves); 2 piles: half cover (+3); 1 pile: one-quarter cover (+2). Piles don't hinder your attacks. Action: throw up to 2 piles (30 ft ranged force attack, 2d6 kinetic + 1d10 force each; +1 pile/slot above 3rd).",
+        "pillLabel": "Cover: 3+ = ¾, 2 = ½, 1 = ¼",
+        "pillTone": "bonus",
+        "castScaling": {
+          "piles": {
+            "mode": "upcast_flat",
+            "baseLevel": 3,
+            "base": 3,
+            "perStep": 1
+          }
+        },
+        "scaledText": "{piles} debris piles total: 3+ piles = three-quarters cover (+5 AC/Dexterity saves); 2 piles = half cover (+3); 1 pile = one-quarter cover (+2). Piles don't hinder your attacks. Action: throw up to 2 piles (30 ft ranged force attack {forceAttack}, 2d6 kinetic + 1d10 force each)."
       }
     ],
     "combat": {
@@ -8800,7 +12731,16 @@ const SW5E_POWERS = [
           "dieSize": 6,
           "flat": 0,
           "damageType": "kinetic",
-          "label": "per debris pile"
+          "label": "per debris pile",
+          "castScaling": {
+            "piles": {
+              "mode": "upcast_flat",
+              "baseLevel": 3,
+              "base": 3,
+              "perStep": 1
+            }
+          },
+          "scaledLabel": "per debris pile ({piles} piles)"
         },
         {
           "kind": "damage",
@@ -8808,7 +12748,16 @@ const SW5E_POWERS = [
           "dieSize": 10,
           "flat": 0,
           "damageType": "force",
-          "label": "per debris pile"
+          "label": "per debris pile",
+          "castScaling": {
+            "piles": {
+              "mode": "upcast_flat",
+              "baseLevel": 3,
+              "base": 3,
+              "perStep": 1
+            }
+          },
+          "scaledLabel": "per debris pile ({piles} piles)"
         }
       ],
       "attackMode": "ranged",
@@ -8817,7 +12766,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Telekinetic Storm",
@@ -8842,7 +12793,27 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Telekinetic Storm",
-        "text": "15-ft aura: affected creatures gain 1 slowed level in the area and make a Constitution save when entering or starting their turn there for 3d8 force (+1d8/slot above 3rd, half on success)."
+        "text": "15-ft aura: affected creatures gain 1 slowed level in the area and make a Constitution save when entering or starting their turn there for 3d8 force (+1d8/slot above 3rd, half on success).",
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 3,
+            "baseCount": 3,
+            "dieSize": 8,
+            "dicePerStep": 1
+          }
+        },
+        "scaledText": "15-ft aura (designated creatures unaffected): affected creatures gain 1 slowed level and make a DC {forceDC} Constitution save on first entry or start of turn for {damage} force (half on success)."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Slowed",
+        "durationSpec": {
+          "anchor": "concentration"
+        },
+        "auraRadius": "15 feet",
+        "note": "Affected creatures gain 1 slowed level while in the 15-ft radius."
       }
     ],
     "combat": {
@@ -8888,7 +12859,17 @@ const SW5E_POWERS = [
           "ability": "Constitution"
         },
         "formula": "3d8",
-        "note": "Affected creature entering the 15-ft aura for the first time on a turn makes a Constitution saving throw for 3d8 force damage (+1d8/slot above 3rd, half on success)."
+        "note": "Affected creature entering the 15-ft aura for the first time on a turn makes a Constitution saving throw for 3d8 force damage (+1d8/slot above 3rd, half on success).",
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 3,
+            "baseCount": 3,
+            "dieSize": 8,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "Affected creature entering the 15-ft aura for the first time on a turn: DC {forceDC} Constitution save for {damage} force (half on success)."
       },
       {
         "timing": "startOfTurn",
@@ -8899,9 +12880,40 @@ const SW5E_POWERS = [
           "ability": "Constitution"
         },
         "formula": "3d8",
-        "note": "Affected creature starting its turn in the 15-ft aura makes a Constitution saving throw for 3d8 force damage (+1d8/slot above 3rd, half on success)."
+        "note": "Affected creature starting its turn in the 15-ft aura makes a Constitution saving throw for 3d8 force damage (+1d8/slot above 3rd, half on success).",
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 3,
+            "baseCount": 3,
+            "dieSize": 8,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "Affected creature starting its turn in the 15-ft aura: DC {forceDC} Constitution save for {damage} force (half on success)."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "radius",
+      "size": 15,
+      "origin": "self",
+      "excludesSelf": true
+    },
+    "auraRadius": "15 feet",
+    "effects": {
+      "castScaling": {
+        "damage": {
+          "mode": "upcast_dice",
+          "baseLevel": 3,
+          "baseCount": 3,
+          "dieSize": 8,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "15-ft aura (designated creatures unaffected): affected creatures gain 1 slowed level; DC {forceDC} Constitution save for {damage} force (half on success)."
+    }
   },
   {
     "name": "Aura of Purity",
@@ -8946,7 +12958,22 @@ const SW5E_POWERS = [
         "type": "saveMod",
         "abilities": "all",
         "mode": "advantage",
-        "condition": "against blinded, charmed, deafened, frightened, paralyzed, poisoned, and stunned (Aura of Purity 30-ft aura)"
+        "condition": "against blinded, charmed, deafened, frightened, paralyzed, poisoned, or stunned",
+        "pillLabel": "Adv vs 7 conditions"
+      },
+      {
+        "type": "conditionRule",
+        "condition": [
+          "Blinded",
+          "Charmed",
+          "Deafened",
+          "Frightened",
+          "Paralyzed",
+          "Poisoned",
+          "Stunned"
+        ],
+        "mode": "advantage",
+        "note": "Advantage on saving throws against effects that cause blinded, charmed, deafened, frightened, paralyzed, poisoned, or stunned."
       }
     ],
     "combat": {
@@ -8964,6 +12991,14 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "selfAndAllies",
+    "auraRadius": "30 feet",
+    "aoe": {
+      "shape": "radius",
+      "size": 30,
+      "origin": "self"
     }
   },
   {
@@ -8989,7 +13024,7 @@ const SW5E_POWERS = [
         "Paralyzed"
       ],
       "notes": [
-        "Debuff (15-ft cube, droids/constructs only): Paralyzed; at start of each turn takes energy damage equal to forcecasting ability modifier and repeats Constitution saving throw"
+        "Debuff (15-ft cube, droids/constructs only): Paralyzed; at start of each turn takes {forceMod} energy damage and repeats Constitution saving throw"
       ]
     },
     "activeEffects": [
@@ -8997,7 +13032,22 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Disable Droid",
-        "text": "Target droids and constructs in 15-foot cube (Constitution saving throw): Paralyzed; at the start of each turn takes energy damage equal to your forcecasting ability modifier and repeats the Constitution saving throw."
+        "text": "Target droids and constructs in 15-foot cube (Constitution saving throw): Paralyzed; at the start of each turn takes {forceMod} energy damage and repeats the Constitution saving throw."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Paralyzed",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Droids and constructs in 15-ft cube are Paralyzed; take {forceMod} energy damage and repeat Constitution save at start of each turn."
       }
     ],
     "combat": {
@@ -9026,7 +13076,9 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -9034,7 +13086,7 @@ const SW5E_POWERS = [
         "actor": "target",
         "kind": "damage",
         "formula": "{forceMod}",
-        "note": "Paralyzed droid or construct takes energy damage equal to your forcecasting ability modifier at the start of each of its turns."
+        "note": "Paralyzed droid or construct takes {forceMod} energy damage at the start of each of its turns."
       },
       {
         "timing": "startOfTurn",
@@ -9046,7 +13098,14 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "After taking start-of-turn energy damage, paralyzed droid or construct repeats its Constitution saving throw, ending the power on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cube",
+      "size": 15,
+      "origin": "point"
+    }
   },
   {
     "name": "Dominate Beast",
@@ -9074,14 +13133,62 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "endOfOwnNextTurn"
         },
-        "cadence": "oncePerTurn"
+        "cadence": "oncePerTurn",
+        "resolutionKind": "utility",
+        "targetScope": "hostile"
       },
       {
         "type": "actionGrant",
         "zone": "reaction",
         "reactionKind": "standard",
         "name": "Dominate Beast: Command Reaction",
-        "summary": "While maintaining total control of the charmed beast, spend your reaction to have it use its reaction."
+        "summary": "While maintaining total control of the charmed beast, spend your reaction to have it use its reaction.",
+        "resolutionKind": "utility",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "triggerEvent": "onActionUse"
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Charmed",
+        "save": {
+          "ability": "Wisdom",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Beast is Charmed under telepathic command (advantage on save if fighting you; repeats Wisdom saving throw on damage).",
+        "castScaling": {
+          "duration": {
+            "mode": "upcast_tiers",
+            "baseLevel": 4,
+            "tiers": [
+              [
+                4,
+                "concentration, up to 1 minute"
+              ],
+              [
+                5,
+                "concentration, up to 10 minutes"
+              ],
+              [
+                6,
+                "concentration, up to 1 hour"
+              ],
+              [
+                7,
+                "concentration, up to 8 hours"
+              ]
+            ]
+          }
+        },
+        "scaledNote": "Beast is Charmed under telepathic command ({duration}; advantage on save if fighting you or companions; repeats DC {forceDC} Wisdom save on damage)."
       }
     ],
     "combat": {
@@ -9095,11 +13202,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "effects": {
       "targetDebuff": true,
@@ -9107,9 +13217,36 @@ const SW5E_POWERS = [
         "Charmed"
       ],
       "notes": [
-        "Debuff (beast): Charmed (advantage on Wisdom saving throw if fighting you); telepathic commands on same planet; repeats Wisdom saving throw when taking damage"
-      ]
-    }
+        "Debuff (beast): Charmed (advantage on Wisdom saving throw if fighting you or companions); telepathic commands on same planet; repeats Wisdom saving throw when taking damage (Force Potency: 5th 10 min, 6th 1 hr, 7th+ 8 hr)"
+      ],
+      "castScaling": {
+        "duration": {
+          "mode": "upcast_tiers",
+          "baseLevel": 4,
+          "tiers": [
+            [
+              4,
+              "concentration, up to 1 minute"
+            ],
+            [
+              5,
+              "concentration, up to 10 minutes"
+            ],
+            [
+              6,
+              "concentration, up to 1 hour"
+            ],
+            [
+              7,
+              "concentration, up to 8 hours"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Beast is Charmed ({duration}; advantage on save if fighting you or companions): planet-wide telepathic commands while conscious; repeats DC {forceDC} Wisdom save on damage"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Drain Life",
@@ -9162,7 +13299,15 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "note": "If this reduces a hostile creature to 0 HP (including on a successful save), gain temporary hit points equal to half the damage dealt (no effect on droids or constructs)."
+      }
+    ]
   },
   {
     "name": "Force Immunity",
@@ -9183,14 +13328,56 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "effects": {
       "notes": [
-        "Force powers of 3rd level or lower (+1 level/slot above 4th) cast from outside barrier cannot affect you"
-      ]
+        "Barrier moves with you: Force powers of 3rd level or lower (+1 level/slot above 4th) cast from outside cannot affect you, even if upcast; your space is excluded from their areas"
+      ],
+      "castScaling": {
+        "maxBlockedLevel": {
+          "mode": "upcast_ordinal",
+          "base": 3,
+          "baseLevel": 4,
+          "everyLevels": 1,
+          "perStep": 1,
+          "max": 9
+        }
+      },
+      "activeNote": "Barrier moves with you: Force powers of {maxBlockedLevel} level or lower cast from outside cannot affect you, even if upcast; your space is excluded from their areas"
     },
     "activeEffects": [
       {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Force Immunity: force powers of 3rd level or lower (+1 level/slot above 4th) cast from outside barrier cannot affect you"
+        "note": "Force Immunity (moves with you): Force powers of 3rd level or lower (+1 level/slot above 4th) cast from outside cannot affect you, even if upcast; your space is excluded from their areas",
+        "castScaling": {
+          "maxBlockedLevel": {
+            "mode": "upcast_ordinal",
+            "base": 3,
+            "baseLevel": 4,
+            "everyLevels": 1,
+            "perStep": 1,
+            "max": 9
+          }
+        },
+        "scaledNote": "Force Immunity (moves with you): Force powers of {maxBlockedLevel} level or lower cast from outside cannot affect you, even if upcast; your space is excluded from their areas"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Force Immunity",
+        "pillLabel": "Blocks Force powers ≤3rd (+1/upcast)",
+        "pillTone": "immunity",
+        "text": "Force powers of 3rd level or lower (+1 level per slot above 4th) cast from outside the barrier cannot affect you, even if upcast, and your space is excluded from their areas.",
+        "castScaling": {
+          "maxBlockedLevel": {
+            "mode": "upcast_ordinal",
+            "base": 3,
+            "baseLevel": 4,
+            "everyLevels": 1,
+            "perStep": 1,
+            "max": 9
+          }
+        },
+        "scaledPillLabel": "Blocks Force powers ≤{maxBlockedLevel}",
+        "scaledText": "Force powers of {maxBlockedLevel} level or lower cast from outside the barrier cannot affect you, even if upcast, and your space is excluded from their areas."
       }
     ],
     "combat": {
@@ -9208,7 +13395,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Freedom of Movement",
@@ -9234,7 +13423,7 @@ const SW5E_POWERS = [
         "Restrained"
       ],
       "notes": [
-        "Ignore difficult terrain and magical/force speed reduction; spend 5 ft to escape grapple/restraints"
+        "Ignore difficult terrain; powers and enhanced effects can't reduce speed or cause Paralyzed/Restrained; spend 5 ft to escape unenhanced restraints; no underwater movement or attack penalties"
       ]
     },
     "activeEffects": [
@@ -9256,7 +13445,15 @@ const SW5E_POWERS = [
       {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Freedom of Movement: ignore difficult terrain, speed reduction, paralyzed, and restrained; spend 5 ft to escape unenhanced restraints; no underwater penalties"
+        "note": "Freedom of Movement: ignore difficult terrain; powers and enhanced effects can't reduce speed or cause Paralyzed or Restrained; spend 5 ft of movement to escape unenhanced restraints; no underwater movement or attack penalties"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Freedom of Movement",
+        "pillLabel": "Ignore difficult terrain; 5 ft escape; no underwater penalty",
+        "pillTone": "bonus",
+        "text": "Movement is unaffected by difficult terrain; powers and enhanced effects can't reduce speed or cause Paralyzed or Restrained; spend 5 ft of movement to escape unenhanced restraints; no underwater movement or attack penalties."
       }
     ],
     "combat": {
@@ -9276,7 +13473,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Grasping Vine",
@@ -9301,7 +13500,16 @@ const SW5E_POWERS = [
         "zone": "bonus",
         "name": "Grasping Vine Lash",
         "summary": "Whip a creature within 30 feet of the vine (Dexterity saving throw or pulled 20 feet toward the vine).",
-        "cadence": "oncePerTurn"
+        "cadence": "oncePerTurn",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "none"
+        }
       }
     ],
     "combat": {
@@ -9315,11 +13523,22 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Dexterity"
+      "saveAbility": "Dexterity",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "sustainActionZone": "bonus",
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "effects": {
+      "notes": [
+        "Bonus action each turn: vine whips a creature you can see within 30 ft of it (Dexterity save or pulled 20 ft directly toward the vine)"
+      ]
     }
   },
   {
@@ -9345,7 +13564,17 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Greater Pyrokinesis",
-        "text": "Opaque fire wall (60×20×1 ft or 20-ft-diameter ring): chosen hot side deals 5d8 energy (+1d8/slot above 4th) to creatures ending their turn within 10 ft or inside/entering the wall."
+        "text": "Opaque fire wall on solid surface (60×20×1 ft or 20-ft-diameter ring): chosen hot side deals 5d8 energy damage (+1d8/slot above 4th, no save) to creatures ending their turn within 10 ft of that side or inside/entering the wall for the first time on a turn; other side deals no damage.",
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 4,
+            "baseCount": 5,
+            "dieSize": 8,
+            "dicePerStep": 1
+          }
+        },
+        "scaledText": "Opaque fire wall (60×20×1 ft or 20-ft-diameter ring): chosen hot side deals {damage} energy (no save) to creatures entering the wall or ending their turn inside it or within 10 ft of the hot side; other side deals no damage."
       }
     ],
     "combat": {
@@ -9379,7 +13608,9 @@ const SW5E_POWERS = [
     },
     "source": "Expanded Content",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -9388,7 +13619,17 @@ const SW5E_POWERS = [
         "kind": "damage",
         "inArea": true,
         "formula": "5d8",
-        "note": "Creature entering the fire wall for the first time on a turn takes 5d8 energy damage (+1d8/slot above 4th)."
+        "note": "Creature entering the fire wall for the first time on a turn takes 5d8 energy damage (+1d8/slot above 4th).",
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 4,
+            "baseCount": 5,
+            "dieSize": 8,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "Creature entering the fire wall for the first time on a turn takes {damage} energy damage."
       },
       {
         "timing": "endOfTurn",
@@ -9396,9 +13637,43 @@ const SW5E_POWERS = [
         "kind": "damage",
         "inArea": true,
         "formula": "5d8",
-        "note": "Creature ending its turn inside the wall or within 10 ft of the chosen hot side takes 5d8 energy damage (+1d8/slot above 4th)."
+        "note": "Creature ending its turn inside the wall or within 10 ft of the chosen hot side takes 5d8 energy damage (+1d8/slot above 4th).",
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 4,
+            "baseCount": 5,
+            "dieSize": 8,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "Creature ending its turn inside the wall or within 10 ft of the chosen hot side takes {damage} energy damage."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "line",
+      "size": 60,
+      "width": 1,
+      "height": 20,
+      "origin": "point"
+    },
+    "effects": {
+      "notes": [
+        "Opaque fire wall on solid surface (60×20×1 ft or 20-ft-diameter ring): chosen hot side deals 5d8 energy damage (+1d8/slot above 4th, no save) to creatures ending their turn within 10 ft of that side or inside/entering the wall for the first time on a turn; other side deals no damage."
+      ],
+      "castScaling": {
+        "damage": {
+          "mode": "upcast_dice",
+          "baseLevel": 4,
+          "baseCount": 5,
+          "dieSize": 8,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "Opaque fire wall (60×20×1 ft or 20-ft-diameter ring): chosen hot side deals {damage} energy (no save); other side deals no damage."
+    }
   },
   {
     "name": "Hysteria",
@@ -9425,9 +13700,45 @@ const SW5E_POWERS = [
       ],
       "notes": [
         "Debuff (no droids/constructs): Frightened; at end of each turn makes a Wisdom saving throw or takes 4d10 psychic damage (+1d10 per slot above 4th), ending on a success"
-      ]
+      ],
+      "castScaling": {
+        "damage": {
+          "mode": "upcast_dice",
+          "baseLevel": 4,
+          "baseCount": 4,
+          "dieSize": 10,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "Debuff (no droids/constructs): Frightened; end-of-turn DC {forceDC} Wisdom save or {damage} psychic damage (ends on success)"
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Frightened",
+        "save": {
+          "ability": "Wisdom",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Target is Frightened (no droids or constructs); at end of each turn makes Wisdom saving throw or takes 4d10 psychic (+1d10/slot above 4th), ending on success.",
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 4,
+            "baseCount": 4,
+            "dieSize": 10,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "Target is Frightened (no droids or constructs); end-of-turn DC {forceDC} Wisdom save or {damage} psychic damage (ends on success)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -9458,7 +13769,9 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -9470,9 +13783,21 @@ const SW5E_POWERS = [
         },
         "formula": "4d10",
         "endOnSuccess": true,
-        "note": "Target makes a Wisdom saving throw at the end of each of its turns, taking 4d10 psychic damage (+1d10 per slot above 4th) on a failure or ending the power on a success."
+        "note": "Target makes a Wisdom saving throw at the end of each of its turns, taking 4d10 psychic damage (+1d10 per slot above 4th) on a failure or ending the power on a success.",
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 4,
+            "baseCount": 4,
+            "dieSize": 10,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "Target makes a DC {forceDC} Wisdom saving throw at the end of each of its turns, taking {damage} psychic damage on a failure or ending the power on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Improved Force Camouflage",
@@ -9503,7 +13828,7 @@ const SW5E_POWERS = [
       {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Improved Force Camouflage: invisible (you and carried gear) for duration even while attacking or casting"
+        "note": "Improved Force Camouflage: invisible (target and worn/carried gear) for duration even while attacking or casting"
       }
     ],
     "combat": {
@@ -9521,7 +13846,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Improved Kinetite",
@@ -9546,7 +13873,35 @@ const SW5E_POWERS = [
         "zone": "bonus",
         "name": "Kinetite Lightning Bolt",
         "cadence": "oncePerTurn",
-        "summary": "Ranged force attack within 60 ft of the sphere's center (advantage if target is inside) for 4d6 lightning (+1d6/slot above 4th)."
+        "summary": "Ranged force attack {forceAttack} within 60 ft of the sphere's center (advantage if target is inside) for 4d6 lightning (+1d6/slot above 4th).",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "diceCount": 4,
+          "dieSize": 6,
+          "damageType": "lightning",
+          "doublesOnCrit": true,
+          "scaling": {
+            "mode": "upcast",
+            "baseLevel": 4,
+            "everyLevels": 1,
+            "dicePerLevel": 1
+          }
+        },
+        "castScaling": {
+          "boltDamage": {
+            "mode": "upcast_dice",
+            "baseLevel": 4,
+            "everyLevels": 1,
+            "baseCount": 4,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledSummary": "Ranged force attack {forceAttack} within 60 ft of the sphere's center (advantage if target is inside) for {boltDamage} lightning."
       }
     ],
     "combat": {
@@ -9596,7 +13951,9 @@ const SW5E_POWERS = [
     },
     "source": "Expanded Content",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -9608,9 +13965,52 @@ const SW5E_POWERS = [
           "ability": "Strength"
         },
         "formula": "2d6",
-        "note": "Creature in the 20-ft-radius sphere when it appears or ending its turn there makes a Strength saving throw or takes 2d6 kinetic damage (+1d6/slot above 4th)."
+        "note": "Creature in the 20-ft-radius sphere when it appears or ending its turn there makes a Strength saving throw or takes 2d6 kinetic damage (+1d6/slot above 4th).",
+        "castScaling": {
+          "sphereDamage": {
+            "mode": "upcast_dice",
+            "baseLevel": 4,
+            "everyLevels": 1,
+            "baseCount": 2,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "Strength save in the 20-ft-radius sphere or take {sphereDamage} kinetic damage."
       }
-    ]
+    ],
+    "sustainActionZone": "bonus",
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 20,
+      "origin": "point"
+    },
+    "effects": {
+      "notes": [
+        "20-ft-radius sphere of compressed lightning (difficult terrain): creatures in the sphere on cast or ending their turn there must succeed on a Strength saving throw or take 2d6 kinetic damage (+1d6/slot above 4th; 0 on success). Bonus action each turn: ranged force attack within 60 ft of center (advantage if target is in the sphere) for 4d6 lightning damage (+1d6/slot above 4th). Creatures within 30 ft of the sphere have disadvantage on Wisdom (Perception) checks made to listen."
+      ],
+      "castScaling": {
+        "sphereDamage": {
+          "mode": "upcast_dice",
+          "baseLevel": 4,
+          "everyLevels": 1,
+          "baseCount": 2,
+          "dieSize": 6,
+          "dicePerStep": 1
+        },
+        "boltDamage": {
+          "mode": "upcast_dice",
+          "baseLevel": 4,
+          "everyLevels": 1,
+          "baseCount": 4,
+          "dieSize": 6,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "20-ft-radius lightning sphere (difficult terrain; disadvantage on listening Perception within 30 ft). End of turn inside: Strength save or {sphereDamage} kinetic; bonus action bolt ({forceAttack}, adv. inside): {boltDamage} lightning."
+    }
   },
   {
     "name": "Locate Creature",
@@ -9634,7 +14034,7 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "skills",
         "title": "Locate Creature",
-        "text": "Sense direction (and movement) of named familiar creature or nearest of kind within 1,000 ft (blocked by 10-ft running water)."
+        "text": "Sense direction (and movement) of a familiar creature or nearest of a kind (seen within 30 ft) within 1,000 ft (fails if in a different form or blocked by 10-ft-wide running water)."
       }
     ],
     "combat": {
@@ -9652,6 +14052,13 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "self",
+    "effects": {
+      "notes": [
+        "Sense direction (and movement) of a familiar creature or nearest of a kind (seen within 30 ft) within 1,000 ft (fails if in a different form or blocked by 10-ft-wide running water)."
+      ]
     }
   },
   {
@@ -9677,10 +14084,60 @@ const SW5E_POWERS = [
         "Incapacitated"
       ],
       "notes": [
-        "Debuff (no droids/constructs): Incapacitated and trapped in a psychic cage; repeats Charisma saving throw when taking damage (6th-level+ slot becomes 24 hours with no concentration after 1 minute)"
-      ]
+        "Debuff (no droids/constructs): Incapacitated and trapped in a psychic cage (can't contact or perceive outside world); repeats Charisma saving throw when taking damage (Force Potency: 6th-level+ slot becomes 24 hours with no concentration after 1 minute)"
+      ],
+      "castScaling": {
+        "duration": {
+          "mode": "upcast_tiers",
+          "baseLevel": 4,
+          "tiers": [
+            [
+              4,
+              "concentration, up to 1 minute"
+            ],
+            [
+              6,
+              "24 hours without concentration after 1 minute of concentration"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff (no droids/constructs; {duration}): Incapacitated in a psychic cage (cannot contact or perceive outside world; repeats DC {forceDC} Charisma save when taking damage)"
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Incapacitated",
+        "save": {
+          "ability": "Charisma",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Target (no droids/constructs) is Incapacitated inside a psychic cage and cannot contact or perceive the outside world (repeats Charisma saving throw whenever it takes damage).",
+        "castScaling": {
+          "duration": {
+            "mode": "upcast_tiers",
+            "baseLevel": 4,
+            "tiers": [
+              [
+                4,
+                "concentration, up to 1 minute"
+              ],
+              [
+                6,
+                "24 hours without concentration after 1 minute of concentration"
+              ]
+            ]
+          }
+        },
+        "scaledNote": "Target (no droids/constructs) is Incapacitated inside a psychic cage ({duration}) and cannot contact or perceive the outside world (repeats DC {forceDC} Charisma save whenever it takes damage)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -9692,12 +14149,17 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Charisma"
+      "saveAbility": "Charisma",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
-    }
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Saber Dance",
@@ -9718,8 +14180,30 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "effects": {
       "speedMultiplier": 0.5,
+      "castScaling": {
+        "dice": {
+          "mode": "upcast",
+          "baseLevel": 4,
+          "everyLevels": 1,
+          "baseCount": 4,
+          "dieSize": 10,
+          "dicePerStep": 1
+        },
+        "radius": {
+          "mode": "upcast_tiers",
+          "baseLevel": 4,
+          "base": "10-ft",
+          "tiers": [
+            [
+              5,
+              "15-ft"
+            ]
+          ]
+        }
+      },
+      "activeNote": "{radius} spinning aura around you ({animatedWeaponName}); recall weapon when power ends.",
       "notes": [
-        "Speed halved while controlling floating light- or vibro-weapon"
+        "10-ft spinning aura (15-ft at 5th+): Dexterity save DC {forceDC} for 4d10 weapon damage (half on success); recall when power ends."
       ]
     },
     "activeEffects": [
@@ -9731,7 +14215,29 @@ const SW5E_POWERS = [
       {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Saber Dance (10-ft radius, 15 ft at 5th+ level): creatures entering or starting their turn in area make a Dexterity save for 4d10 weapon damage (+1d10/slot above 4th, half on success); recall weapon when power ends"
+        "note": "Saber Dance (10-ft radius, 15 ft at 5th+ level): creatures entering or starting their turn in area make a Dexterity save for 4d10 weapon damage (+1d10/slot above 4th, half on success); recall weapon when power ends",
+        "castScaling": {
+          "dice": {
+            "mode": "upcast",
+            "baseLevel": 4,
+            "everyLevels": 1,
+            "baseCount": 4,
+            "dieSize": 10,
+            "dicePerStep": 1
+          },
+          "radius": {
+            "mode": "upcast_tiers",
+            "baseLevel": 4,
+            "base": "10-ft",
+            "tiers": [
+              [
+                5,
+                "15-ft"
+              ]
+            ]
+          }
+        },
+        "scaledNote": "Saber Dance ({radius} radius): creatures entering or starting their turn in area make a Dexterity save DC {forceDC} for {dice} weapon damage (half on success); recall weapon when power ends."
       }
     ],
     "combat": {
@@ -9757,7 +14263,8 @@ const SW5E_POWERS = [
             "stepLevels": 1,
             "perStepDice": 1
           },
-          "label": "10-ft radius (15 ft at 5th+ level); weapon's damage type"
+          "label": "10-ft radius (15 ft at 5th+ level); weapon's damage type",
+          "scaledLabel": "{radius} radius; weapon's damage type"
         }
       ],
       "saveAbility": "Dexterity",
@@ -9777,7 +14284,29 @@ const SW5E_POWERS = [
           "ability": "Dexterity"
         },
         "formula": "4d10",
-        "note": "Creature entering the Saber Dance radius for the first time on a turn makes a Dexterity saving throw for 4d10 weapon damage (+1d10/slot above 4th, half on success)."
+        "castScaling": {
+          "dice": {
+            "mode": "upcast",
+            "baseLevel": 4,
+            "everyLevels": 1,
+            "baseCount": 4,
+            "dieSize": 10,
+            "dicePerStep": 1
+          },
+          "radius": {
+            "mode": "upcast_tiers",
+            "baseLevel": 4,
+            "base": "10-ft",
+            "tiers": [
+              [
+                5,
+                "15-ft"
+              ]
+            ]
+          }
+        },
+        "note": "Dexterity save DC {forceDC} or 4d10 weapon damage (+1d10/slot above 4th, half on success).",
+        "scaledNote": "Dexterity save DC {forceDC} or {dice} {animatedWeaponDamageType} damage in {radius} radius (half on success)."
       },
       {
         "timing": "startOfTurn",
@@ -9788,9 +14317,71 @@ const SW5E_POWERS = [
           "ability": "Dexterity"
         },
         "formula": "4d10",
-        "note": "Creature starting its turn in the Saber Dance radius makes a Dexterity saving throw for 4d10 weapon damage (+1d10/slot above 4th, half on success)."
+        "castScaling": {
+          "dice": {
+            "mode": "upcast",
+            "baseLevel": 4,
+            "everyLevels": 1,
+            "baseCount": 4,
+            "dieSize": 10,
+            "dicePerStep": 1
+          },
+          "radius": {
+            "mode": "upcast_tiers",
+            "baseLevel": 4,
+            "base": "10-ft",
+            "tiers": [
+              [
+                5,
+                "15-ft"
+              ]
+            ]
+          }
+        },
+        "note": "Dexterity save DC {forceDC} or 4d10 weapon damage (+1d10/slot above 4th, half on success).",
+        "scaledNote": "Dexterity save DC {forceDC} or {dice} {animatedWeaponDamageType} damage in {radius} radius (half on success)."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "any",
+    "aoe": {
+      "shape": "radius",
+      "size": 10,
+      "origin": "self",
+      "excludesSelf": true
+    },
+    "auraRadius": "10 feet",
+    "weaponSelectSpec": {
+      "filter": "lightOrVibro",
+      "minCount": 1,
+      "maxCount": 1,
+      "rangeFeet": 0,
+      "auraRadiusFeet": 10,
+      "upcastAuraRadiusFeet": 15,
+      "upcastAuraMinLevel": 5,
+      "allowAdHoc": false,
+      "persistDefaultSet": false,
+      "attackKind": "force",
+      "attackMode": "save",
+      "saveAbility": "Dexterity",
+      "saveEffect": "half",
+      "damage": {
+        "diceCount": 4,
+        "dieSize": 10,
+        "addAbilityMod": false,
+        "doublesOnCrit": false,
+        "scaling": {
+          "mode": "upcast",
+          "baseLevel": 4,
+          "stepLevels": 1,
+          "perStepDice": 1
+        }
+      }
+    },
+    "onEnd": {
+      "target": "self",
+      "note": "You can immediately recall the animated weapon to your hand."
+    }
   },
   {
     "name": "Saber Onslaught",
@@ -9812,10 +14403,74 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "activeEffects": [
       {
+        "type": "combatTrait",
+        "kind": "other",
+        "note": "Saber Onslaught: movement doesn't provoke opportunity attacks"
+      },
+      {
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Saber Onslaught",
-        "text": "Until the end of your turn: movement provokes no opportunity attacks; make one melee weapon attack (+1d6 weapon damage, +1d6/slot above 4th; Strength save or knock prone/push 5 ft) against each creature you move within 5 ft of for the first time this turn."
+        "text": "Until the end of your turn: movement provokes no opportunity attacks; make one melee weapon attack (+1d6 weapon damage, +1d6/slot above 4th; Strength save or knock prone/push 5 ft) against each creature you move within 5 ft of for the first time this turn.",
+        "castScaling": {
+          "extraDice": {
+            "mode": "upcast_dice",
+            "baseLevel": 4,
+            "everyLevels": 1,
+            "baseCount": 1,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledText": "Until the end of your turn: movement provokes no opportunity attacks; make one melee weapon attack (+{extraDice} weapon damage; Strength save or knock prone/push 5 ft) against each creature you move within 5 ft of for the first time this turn."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Prone",
+        "save": {
+          "ability": "Strength",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "note": "On hit + failed Strength save, knock target prone (or push it 5 feet away)."
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "melee",
+        "extraDice": "1d6",
+        "damageType": "weapon",
+        "doublesOnCrit": true,
+        "cadence": "unlimited",
+        "scaling": {
+          "mode": "upcast",
+          "baseLevel": 4,
+          "everyLevels": 1,
+          "dicePerLevel": 1,
+          "dieSize": 6
+        },
+        "note": "Saber Onslaught (+1d6 weapon damage per melee hit while moving; +1d6/slot above 4th; Strength save or prone/push 5 ft)",
+        "castScaling": {
+          "extraDice": {
+            "mode": "upcast_dice",
+            "baseLevel": 4,
+            "everyLevels": 1,
+            "baseCount": 1,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "+{extraDice} weapon damage per melee hit while moving (Strength save DC {forceDC} or prone/push 5 ft)."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Saber Onslaught",
+        "text": "Until the end of your turn, your movement does not provoke opportunity attacks.",
+        "pillLabel": "No opportunity attacks",
+        "pillTone": "bonus"
       }
     ],
     "combat": {
@@ -9846,11 +14501,47 @@ const SW5E_POWERS = [
       ],
       "saveAbility": "Strength",
       "attackMode": "melee",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "saveEffect": "none"
     },
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "endOfOwnTurn"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "aoe": {
+      "shape": "radius",
+      "size": 5,
+      "origin": "self",
+      "excludesSelf": true
+    },
+    "riders": [
+      {
+        "timing": "onHit",
+        "save": {
+          "ability": "Strength",
+          "saveEffect": "none"
+        },
+        "condition": "Prone",
+        "note": "On failed Strength save, knock target prone or push it 5 feet away."
+      }
+    ],
+    "effects": {
+      "notes": [
+        "Until end of turn: no opportunity attacks; 1 melee attack (+1d6 weapon damage, +1d6/slot above 4th; Strength save or knock prone/push 5 ft) per creature moved within 5 ft of"
+      ],
+      "castScaling": {
+        "extraDice": {
+          "mode": "upcast_dice",
+          "baseLevel": 4,
+          "everyLevels": 1,
+          "baseCount": 1,
+          "dieSize": 6,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "No opportunity attacks this turn; 1 melee attack (+{extraDice} weapon damage; Strength save DC {forceDC} or prone/push 5 ft) per creature you first move within 5 ft of."
     }
   },
   {
@@ -9880,7 +14571,25 @@ const SW5E_POWERS = [
       {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Shocking Shield (10 min): sheds 10/10 ft light; creatures within 5 ft hitting you with melee attack take 2d8 lightning"
+        "note": "Shocking Shield (10 min): sheds 10-ft bright / 10-ft dim light; action to end early; creatures within 5 ft hitting you with a melee attack take 2d8 lightning damage"
+      },
+      {
+        "type": "passiveRetaliation",
+        "trigger": "meleeHit",
+        "maxRangeFeet": 5,
+        "damage": {
+          "diceCount": 2,
+          "dieSize": 8,
+          "damageType": "lightning"
+        },
+        "note": "Creatures within 5 ft hitting you with a melee attack take 2d8 lightning damage."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Shocking Shield",
+        "pillLabel": "2d8 lightning to melee attacker (≤5 ft)",
+        "text": "Creatures within 5 feet hitting you with a melee attack take 2d8 lightning damage. Sheds 10-ft bright / 10-ft dim light; action to end early."
       }
     ],
     "combat": {
@@ -9909,7 +14618,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 10,
       "unit": "minute"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Shroud of Darkness",
@@ -9946,6 +14657,24 @@ const SW5E_POWERS = [
         "type": "combatTrait",
         "kind": "other",
         "note": "Shroud of Darkness (concentration 1 min): heavily obscured; dim→dark & bright→dim within 10 ft; attackers within 10 ft take 2d8 necrotic"
+      },
+      {
+        "type": "passiveRetaliation",
+        "trigger": "anyHit",
+        "maxRangeFeet": 10,
+        "damage": {
+          "diceCount": 2,
+          "dieSize": 8,
+          "damageType": "necrotic"
+        },
+        "note": "Creatures within 10 ft hitting you with an attack take 2d8 necrotic damage."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Shroud of Darkness",
+        "pillLabel": "Heavily obscured; 2d8 necrotic to attackers (≤10 ft)",
+        "text": "Heavily obscured to others; dim light within 10 feet becomes darkness and bright light becomes dim light. Creatures within 10 feet hitting you with an attack take 2d8 necrotic damage."
       }
     ],
     "combat": {
@@ -9972,7 +14701,10 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "auraRadius": "10 feet"
   },
   {
     "name": "Control Pain",
@@ -9999,8 +14731,8 @@ const SW5E_POWERS = [
     "activeEffects": [
       {
         "type": "combatTrait",
-        "kind": "other",
-        "note": "Control Pain: cannot die from damage/failed death saves; stay conscious at 0 HP (death save start of turn; each fail adds −1 to attacks/checks/saves until healed; die instantly if at 0 HP when power ends)"
+        "kind": "noZeroHpUnconscious",
+        "note": "Cannot die from damage or failed death saves; stay conscious and act normally at 0 HP (death save at start of turn; each fail adds −1 to attacks, checks, and saves until healed; successful saves have no effect; natural 20 restores 1 HP; die instantly if at 0 HP when power ends)."
       }
     ],
     "combat": {
@@ -10024,9 +14756,18 @@ const SW5E_POWERS = [
         "timing": "startOfTurn",
         "actor": "self",
         "kind": "prompt",
-        "note": "While at 0 HP: make a death saving throw (each failure imposes cumulative −1 to attacks, checks, and saves until healed; natural 20 restores 1 HP; die instantly if at 0 HP when power ends)"
+        "note": "While at 0 HP: make a death saving throw (each failure imposes cumulative −1 to attacks, checks, and saves until healed; successful saves have no effect; natural 20 restores 1 HP; die instantly if at 0 HP when power ends)"
       }
-    ]
+    ],
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "onEnd": {
+      "target": "self",
+      "zeroHpCheck": {
+        "mode": "instantDeath",
+        "note": "At 0 HP when Control Pain ended — you die instantly."
+      }
+    }
   },
   {
     "name": "Dominate Mind",
@@ -10054,14 +14795,62 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "endOfOwnNextTurn"
         },
-        "cadence": "oncePerTurn"
+        "cadence": "oncePerTurn",
+        "resolutionKind": "utility",
+        "targetScope": "hostile"
       },
       {
         "type": "actionGrant",
         "zone": "reaction",
         "reactionKind": "standard",
         "name": "Dominate Mind: Command Reaction",
-        "summary": "While maintaining total control of the charmed humanoid, spend your reaction to have it use its reaction."
+        "summary": "While maintaining total control of the charmed humanoid, spend your reaction to have it use its reaction.",
+        "resolutionKind": "utility",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "triggerEvent": "onActionUse"
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Charmed",
+        "save": {
+          "ability": "Wisdom",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Humanoid is Charmed under telepathic command (advantage on save if fighting you; repeats Wisdom saving throw on damage).",
+        "castScaling": {
+          "duration": {
+            "mode": "upcast_tiers",
+            "baseLevel": 5,
+            "tiers": [
+              [
+                5,
+                "concentration, up to 1 minute"
+              ],
+              [
+                6,
+                "concentration, up to 10 minutes"
+              ],
+              [
+                7,
+                "concentration, up to 1 hour"
+              ],
+              [
+                8,
+                "concentration, up to 8 hours"
+              ]
+            ]
+          }
+        },
+        "scaledNote": "Humanoid is Charmed under telepathic command ({duration}; advantage on save if fighting you or allies; repeats DC {forceDC} Wisdom save on damage)."
       }
     ],
     "combat": {
@@ -10075,11 +14864,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "effects": {
       "targetDebuff": true,
@@ -10087,9 +14879,36 @@ const SW5E_POWERS = [
         "Charmed"
       ],
       "notes": [
-        "Debuff (humanoid): Charmed (advantage on Wisdom saving throw if fighting you); telepathic commands within 1 mile; repeats Wisdom saving throw when taking damage"
-      ]
-    }
+        "Debuff (humanoid): Charmed (advantage on Wisdom saving throw if fighting you or allies); telepathic commands within 1 mile; repeats Wisdom saving throw when taking damage (Force Potency: 6th 10 min, 7th 1 hr, 8th+ 8 hr)"
+      ],
+      "castScaling": {
+        "duration": {
+          "mode": "upcast_tiers",
+          "baseLevel": 5,
+          "tiers": [
+            [
+              5,
+              "concentration, up to 1 minute"
+            ],
+            [
+              6,
+              "concentration, up to 10 minutes"
+            ],
+            [
+              7,
+              "concentration, up to 1 hour"
+            ],
+            [
+              8,
+              "concentration, up to 8 hours"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Humanoid is Charmed ({duration}; advantage on save if fighting you or allies): telepathic commands within 1 mile while conscious; repeats DC {forceDC} Wisdom save on damage"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Force Breach",
@@ -10125,6 +14944,13 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any",
+    "aoe": {
+      "shape": "cube",
+      "size": 20,
+      "origin": "point"
     }
   },
   {
@@ -10149,7 +14975,7 @@ const SW5E_POWERS = [
         "type": "sense",
         "kind": "telepathy",
         "range": 0,
-        "note": "Planet-wide telepathic link among up to 8 willing creatures (Force Meld, 1 hour; excludes droids, constructs, and Intelligence 2 or less)"
+        "note": "Planet-wide telepathic link among up to 8 willing creatures (1 hour; excludes droids, constructs, and Intelligence 2 or less)"
       }
     ],
     "combat": {
@@ -10169,7 +14995,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies"
   },
   {
     "name": "Greater Feedback",
@@ -10237,6 +15065,30 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Target repeats Intelligence saving throw at the end of each of its turns, ending muddled thoughts (−1d6 to attacks, ability checks, and concentration saves) on a success."
       }
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 20,
+      "origin": "point"
+    },
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Debuff (20-ft-radius sphere, Intelligence 3+): muddled thoughts for 1 minute — subtracts 1d6 from attack rolls, ability checks, and Constitution concentration saves (end-of-turn Intelligence save ends)"
+      ]
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Muddled thoughts for 1 minute: target subtracts 1d6 from attack rolls, ability checks, and Constitution concentration saves (end-of-turn Intelligence save ends)."
+      }
     ]
   },
   {
@@ -10262,7 +15114,39 @@ const SW5E_POWERS = [
         "zone": "bonus",
         "name": "Move Greater Kinetite",
         "cadence": "oncePerTurn",
-        "summary": "Move the lightning sphere up to 30 ft vertically or horizontally; ram a creature for 5d8 kinetic (+1d8/slot above 5th, Dexterity save half; sphere stops moving this turn)."
+        "summary": "Move the lightning sphere up to 30 ft vertically or horizontally; ram a creature for 5d8 kinetic (+1d8/slot above 5th, Dexterity save half; sphere stops moving this turn).",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "half"
+        },
+        "damage": {
+          "formula": "5d8",
+          "damageType": "kinetic",
+          "kind": "damage",
+          "scaling": {
+            "mode": "upcast",
+            "baseLevel": 5,
+            "everyLevels": 1,
+            "dicePerLevel": 1,
+            "dieSize": 8
+          }
+        },
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 5,
+            "everyLevels": 1,
+            "baseCount": 5,
+            "dieSize": 8,
+            "dicePerStep": 1
+          }
+        },
+        "scaledSummary": "Move the lightning sphere up to 30 ft vertically or horizontally; ram a creature for {damage} kinetic (Dexterity save half; sphere stops moving this turn)."
       }
     ],
     "combat": {
@@ -10310,7 +15194,56 @@ const SW5E_POWERS = [
     },
     "source": "Expanded Content",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "sustainActionZone": "bonus",
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "radius",
+      "size": 5,
+      "origin": "point"
+    },
+    "turnTriggers": [
+      {
+        "timing": "startOfTurn",
+        "actor": "self",
+        "kind": "damage",
+        "save": {
+          "ability": "Dexterity"
+        },
+        "formula": "5d8",
+        "note": "Bonus action: move the sphere up to 30 ft vertically or horizontally; ramming a creature forces a Dexterity saving throw for 5d8 kinetic damage (+1d8/slot above 5th, half on success) and stops the sphere's movement this turn.",
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 5,
+            "everyLevels": 1,
+            "baseCount": 5,
+            "dieSize": 8,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "Bonus action: move sphere up to 30 ft (vertically/horizontally); ram for {damage} kinetic (Dexterity save half; stops moving this turn)."
+      }
+    ],
+    "effects": {
+      "notes": [
+        "5-ft-diameter lightning sphere (5d8 lightning +1d8/slot above 5th within 5 ft on cast, Dexterity save half). Bonus action each turn: move up to 30 ft vertically or horizontally; ramming a creature forces a Dexterity saving throw for 5d8 kinetic damage (+1d8/slot above 5th, half on success) and stops the sphere's movement this turn."
+      ],
+      "castScaling": {
+        "damage": {
+          "mode": "upcast_dice",
+          "baseLevel": 5,
+          "everyLevels": 1,
+          "baseCount": 5,
+          "dieSize": 8,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "5-ft lightning sphere active. Bonus action: move up to 30 ft (vertically/horizontally) and ram for {damage} kinetic (Dexterity save half; stops moving this turn)."
     }
   },
   {
@@ -10326,11 +15259,26 @@ const SW5E_POWERS = [
     "ongoing": false,
     "prerequisite": "Improved Saber Throw",
     "roles": [
-      "Damage"
+      "Damage",
+      "Control"
     ],
     "description": "As a part of the action used to cast this power, you must make a ranged force attack with a lightweapon or vibroweapon against one target within the power's range, otherwise the power fails. On a hit, the target takes 6d8 damage of the same type as the weapon's damage and must make a Constitution saving throw against an additional effect depending on your choice of casting ability:\n\n***Wisdom.*** The target takes an additional 4d6 force damage and it gains four levels of slowed until the end of its next turn. On a success, the target takes half as much damage and its speed isn't reduced.\n\n***Charisma.*** The target takes an additional 4d6 necrotic damage and cannot regain hit points until the end of its next turn. On a success, the target takes half as much damage and its healing capability is unaffected.\n\nThe weapon then immediately returns to your hand.\n\n***Force Potency.*** When you cast this power using a force slot of 6th level or higher, the force or necrotic damage increases by 1d6 for each slot above 5th.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Slowed",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "half"
+        },
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        },
+        "note": "Wisdom casting: on hit + failed Constitution save, target gains 4 slowed levels until the end of its next turn."
+      }
+    ],
     "combat": {
       "delivery": "attack",
       "hasSave": true,
@@ -10347,7 +15295,8 @@ const SW5E_POWERS = [
           "diceCount": 6,
           "dieSize": 8,
           "flat": 0,
-          "damageType": "weapon"
+          "damageType": "weapon",
+          "label": "on hit (light-/vibroweapon returns)"
         },
         {
           "kind": "damage",
@@ -10372,7 +15321,26 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "diceCount": 4,
+        "dieSize": 6,
+        "damageType": "force",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "half"
+        },
+        "condition": "Slowed",
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        },
+        "note": "Constitution save (half damage, no rider on success): Wisdom = +4d6 force (+1d6/slot above 5th) & 4 slowed levels until end of its next turn; Charisma = +4d6 necrotic (+1d6/slot above 5th) & cannot regain HP until end of its next turn."
+      }
+    ]
   },
   {
     "name": "Improved Battle Meditation",
@@ -10412,6 +15380,24 @@ const SW5E_POWERS = [
         "mode": "die",
         "value": "1d6",
         "condition": "Improved Battle Meditation (15-ft aura)"
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "all",
+        "attackBonusDie": "1d6",
+        "alsoAppliesToPowers": true,
+        "condition": "within 15-ft Improved Battle Meditation aura"
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "power",
+        "targetDebuff": {
+          "savePenaltyDie": "1d6",
+          "saveAbilities": "all",
+          "durationSpec": {
+            "anchor": "endOfSourceNextTurn"
+          }
+        }
       }
     ],
     "combat": {
@@ -10425,7 +15411,8 @@ const SW5E_POWERS = [
       "isSelfRange": true,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Charisma"
+      "saveAbility": "Charisma",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -10454,7 +15441,15 @@ const SW5E_POWERS = [
         "formula": "-1d6",
         "note": "Hostile creature starting its turn in your 15-foot aura makes a Charisma saving throw or subtracts 1d6 from attack rolls and saving throws until the end of your next turn (immune 1 day on success)."
       }
-    ]
+    ],
+    "resolutionKind": "selfToggle",
+    "targetScope": "any",
+    "auraRadius": "15 feet",
+    "aoe": {
+      "shape": "radius",
+      "size": 15,
+      "origin": "self"
+    }
   },
   {
     "name": "Improved Force Barrier",
@@ -10491,9 +15486,18 @@ const SW5E_POWERS = [
         "mode": "immune"
       },
       {
-        "type": "conditionImmunity",
+        "type": "conditionRule",
         "condition": "Frightened",
-        "mode": "immune"
+        "mode": "note",
+        "note": "Immune to being frightened by powers."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Improved Force Barrier",
+        "pillLabel": "Immune: Frightened (powers)",
+        "pillTone": "immunity",
+        "text": "Immune to being frightened by powers (24 hours or until the end of your next long rest; existing poisons and diseases are not removed)."
       },
       {
         "type": "hpMod",
@@ -10526,6 +15530,13 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 24,
       "unit": "hour"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies",
+    "effects": {
+      "notes": [
+        "Up to 12 creatures: immune to poison/disease (existing remain) and being frightened by powers; +2d10 max & current HP for 24 hrs or until long rest"
+      ]
     }
   },
   {
@@ -10546,7 +15557,24 @@ const SW5E_POWERS = [
     ],
     "description": "You emit a violent scream imbued with the power of the Force. Each creature you choose within 30 feet of you must succeed on a Constitution saving throw. On a \n\nfailed save, a creature take 5d6 psychic damage, 5d6 sonic damage, is deafened until the end of its next turn, and is knocked prone. On a successful save, it takes half as much damage and isn't deafened or knocked prone.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": [
+          "Deafened",
+          "Prone"
+        ],
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "half"
+        },
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        },
+        "note": "On a failed Constitution save, target is deafened until the end of its next turn and knocked prone."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -10581,6 +15609,35 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "radius",
+      "size": 30,
+      "origin": "self",
+      "excludesSelf": true
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "condition": "Deafened",
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        },
+        "note": "Target is deafened until the end of its next turn."
+      },
+      {
+        "timing": "onFailedSave",
+        "condition": "Prone",
+        "note": "Target is knocked prone."
+      }
+    ],
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Deafened until the end of its next turn and knocked prone on a failed Constitution saving throw (chosen creatures within 30 feet)."
+      ]
     }
   },
   {
@@ -10624,13 +15681,21 @@ const SW5E_POWERS = [
             "baseLevel": 5,
             "stepLevels": 1,
             "perStepDice": 1
-          }
+          },
+          "label": "Up to 6 creatures; no effect on droids or constructs"
         }
       ]
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies",
+    "aoe": {
+      "shape": "sphere",
+      "size": 30,
+      "origin": "point"
     }
   },
   {
@@ -10669,7 +15734,7 @@ const SW5E_POWERS = [
           "dieSize": 10,
           "flat": 0,
           "damageType": "force",
-          "label": "up to 5 targets"
+          "label": "up to 5 targets (then teleport within 5 ft of one)"
         }
       ],
       "attackMode": "melee",
@@ -10678,7 +15743,10 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "targetMultiplier": 5
   },
   {
     "name": "Improved Phasewalk",
@@ -10703,7 +15771,13 @@ const SW5E_POWERS = [
         "zone": "bonus",
         "name": "Improved Phasewalk",
         "cadence": "oncePerTurn",
-        "summary": "Teleport up to 60 ft to an unoccupied space you can see."
+        "summary": "Teleport up to 60 ft to an unoccupied space you can see.",
+        "resolutionKind": "delegated",
+        "targetScope": "self",
+        "delegateTo": "move",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       }
     ],
     "combat": {
@@ -10721,6 +15795,14 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "sustainActionZone": "bonus",
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "effects": {
+      "notes": [
+        "Teleport up to 60 ft to an unoccupied space you can see (on cast and as a bonus action on each turn)"
+      ]
     }
   },
   {
@@ -10740,7 +15822,17 @@ const SW5E_POWERS = [
     ],
     "description": "You imbue a creature you touch with positive energy to undo a debilitating effect. You can reduce the target's exhaustion level by one, or end one of the following effects on the target:\n- One effect that charmed the target.\n- One curse, including the target's attunement to a cursed item.\n- Any reduction to one of the target's ability scores.\n- One effect reducing the target's hit point maximum.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "condition": [
+          "Charmed",
+          "Exhaustion"
+        ],
+        "mode": "endTrigger",
+        "note": "Reduces exhaustion by 1, or ends charmed, one curse, ability score reduction, or max HP reduction."
+      }
+    ],
     "combat": {
       "delivery": "none",
       "hasSave": false,
@@ -10756,7 +15848,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Insanity",
@@ -10787,18 +15881,32 @@ const SW5E_POWERS = [
       "isSelfRange": true,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "effects": {
       "targetDebuff": true,
       "noReactions": true,
       "notes": [
-        "Debuff (30-ft sphere, no droids/constructs): cannot take reactions; rolls 1d8 at start of each turn for random behavior; repeats Wisdom saving throw at end of each turn"
-      ]
+        "Debuff (30-ft sphere, no droids/constructs): cannot take reactions; rolls 1d8 at start of each turn for random behavior; repeats Wisdom saving throw at end of each turn (Force Potency: +5 ft radius/slot above 5th)"
+      ],
+      "castScaling": {
+        "radius": {
+          "mode": "upcast_flat",
+          "baseLevel": 5,
+          "everyLevels": 1,
+          "base": 30,
+          "perStep": 5,
+          "suffix": "-ft"
+        }
+      },
+      "activeNote": "Debuff ({radius} sphere, no droids/constructs): cannot take reactions; rolls 1d8 at start of each turn for random behavior; repeats DC {forceDC} Wisdom saving throw at end of each turn to end"
     },
     "turnTriggers": [
       {
@@ -10818,7 +15926,15 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Affected creature repeats Wisdom saving throw at the end of each of its turns, ending the effect on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 30,
+      "origin": "self",
+      "excludesSelf": true
+    }
   },
   {
     "name": "Mass Animation",
@@ -10847,7 +15963,19 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Direct up to 10 animated objects (+2 per slot above 5th; fly 30 ft, Tiny–Huge construct stats) within 100 ft."
+        "summary": "Mentally direct any or all animated objects within 100 ft (act at end of your turn; fly 30 ft, Tiny–Huge construct stats; +2 objects per slot above 5th).",
+        "resolutionKind": "utility",
+        "targetScope": "none",
+        "castScaling": {
+          "objects": {
+            "mode": "upcast_flat",
+            "baseLevel": 5,
+            "base": 10,
+            "everyLevels": 1,
+            "perStep": 2
+          }
+        },
+        "scaledSummary": "Mentally direct up to {objects} animated objects within 100 ft (act at end of your turn; 30-ft fly)."
       }
     ],
     "combat": {
@@ -10864,16 +15992,35 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
         "timing": "endOfTurn",
         "actor": "self",
         "kind": "prompt",
-        "note": "Animated objects act at the end of your turn (Tiny +6/1d4+3, Small +6/1d8+2, Medium +5/2d6+1, Large +6/2d10+2, Huge +8/2d12+4 kinetic)"
+        "note": "Animated objects act at the end of your turn (Tiny +6/1d4+3, Small +6/1d8+2, Medium +5/2d6+1, Large +6/2d10+2, Huge +8/2d12+4 kinetic)."
       }
-    ]
+    ],
+    "resolutionKind": "utility",
+    "targetScope": "none",
+    "effects": {
+      "castScaling": {
+        "objects": {
+          "mode": "upcast_flat",
+          "baseLevel": 5,
+          "base": 10,
+          "everyLevels": 1,
+          "perStep": 2
+        }
+      },
+      "activeNote": "Up to {objects} animated objects within 100 ft (30-ft fly; Medium = 2, Large = 4, Huge = 8); bonus action to direct.",
+      "notes": [
+        "Up to 10 animated objects within 100 ft (+2/slot above 5th; 30-ft fly; Medium = 2, Large = 4, Huge = 8); bonus action to direct."
+      ]
+    }
   },
   {
     "name": "Reveal Shatterpoint",
@@ -10895,7 +16042,7 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "effects": {
       "notes": [
-        "Caster has advantage on attacks vs target; target has disadvantage on attacks vs caster"
+        "Caster has advantage on attack rolls against target and target has disadvantage on attack rolls against caster (on successful save, next 1 attack each; power ends once both attacks are made)"
       ]
     },
     "activeEffects": [
@@ -10909,7 +16056,8 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "defenses",
         "title": "Reveal Shatterpoint",
-        "text": "Target has disadvantage on attack rolls against you (1 attack only if target succeeded on its Charisma saving throw)."
+        "text": "Target has disadvantage on attack rolls against you (1 attack only if target succeeded on its Charisma saving throw).",
+        "pillLabel": "Target attacks at disadv"
       }
     ],
     "combat": {
@@ -10923,12 +16071,17 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Charisma"
+      "saveAbility": "Charisma",
+      "saveEffect": "none"
     },
     "source": "Expanded Content",
     "durationSpec": {
-      "anchor": "concentration"
-    }
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Revitalize",
@@ -10947,7 +16100,17 @@ const SW5E_POWERS = [
     ],
     "description": "You return a dead creature you touch to life, provided that it has been dead no longer than 10 minutes. If the creature's soul is both willing and at liberty to rejoin the body, the creature returns to life with 1 hit point. This power has no effect on droids or constructs.\n\nThis power also neutralizes any poisons and cures diseases that affected the creature at the time it died. \n\nThis power closes all mortal wounds, but it doesn't restore missing body parts. If the creature is lacking body parts or organs integral for its survival—its head, for instance—the power automatically fails.\n\nComing back from the dead is an ordeal. The target takes a -4 penalty to all attack rolls, saving throws, and ability checks. Every time the target finishes a long rest, the penalty is reduced by 1 until it disappears.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "condition": [
+          "Poisoned",
+          "Diseased"
+        ],
+        "mode": "endTrigger",
+        "note": "Neutralizes any poisons and cures diseases affecting the creature at death; revived target takes −4 to attack rolls, saving throws, and ability checks (−1 per long rest until gone; excludes droids/constructs)."
+      }
+    ],
     "combat": {
       "delivery": "none",
       "hasSave": false,
@@ -10963,7 +16126,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "allies"
   },
   {
     "name": "Siphon Life",
@@ -10989,7 +16154,35 @@ const SW5E_POWERS = [
         "zone": "action",
         "name": "Siphon Life Sustain",
         "cadence": "oncePerTurn",
-        "summary": "Action (must use exclusively): automatically deal 4d8 necrotic (+1d8/slot above 5th) within 60 ft (without total cover) and regain HP equal to half necrotic damage taken."
+        "summary": "Automatically deal 4d8 necrotic damage (+1d8/slot above 5th) to the tethered target within 60 ft without total cover and regain HP equal to half the necrotic damage taken (ends if you use your action for anything else, or if target leaves 60 ft or has total cover).",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "formula": "4d8",
+          "damageType": "necrotic",
+          "kind": "damage",
+          "scaling": {
+            "mode": "upcast",
+            "baseLevel": 5,
+            "everyLevels": 1,
+            "dicePerLevel": 1,
+            "dieSize": 8
+          }
+        },
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 5,
+            "everyLevels": 1,
+            "baseCount": 4,
+            "dieSize": 8,
+            "dicePerStep": 1
+          }
+        },
+        "scaledSummary": "Automatically deal {damage} necrotic to the tethered target within 60 ft (no total cover) and regain half the damage taken as HP; ends if you use your action for anything else."
       }
     ],
     "combat": {
@@ -11032,11 +16225,71 @@ const SW5E_POWERS = [
           }
         }
       ],
-      "saveAbility": "Dexterity"
+      "saveAbility": "Dexterity",
+      "saveEffect": "half"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "sustainActionZone": "action",
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "note": "Regain hit points equal to half the necrotic damage the target takes whenever this power deals damage (including on a successful save)."
+      }
+    ],
+    "sustainedAutoHit": {
+      "actionType": "action",
+      "damageFormula": "4d8",
+      "damageType": "necrotic",
+      "scaling": {
+        "mode": "upcast",
+        "baseLevel": 5,
+        "everyLevels": 1,
+        "dicePerLevel": 1,
+        "dieSize": 8
+      }
+    },
+    "turnTriggers": [
+      {
+        "timing": "startOfTurn",
+        "actor": "self",
+        "kind": "damage",
+        "formula": "4d8",
+        "note": "Action (must use exclusively): automatically deal 4d8 necrotic damage (+1d8/slot above 5th) to the tethered target within 60 ft without total cover, and regain HP equal to half the necrotic damage taken.",
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 5,
+            "everyLevels": 1,
+            "baseCount": 4,
+            "dieSize": 8,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "Action (exclusive): auto-deal {damage} necrotic to tethered target within 60 ft (no total cover) and heal half damage taken."
+      }
+    ],
+    "effects": {
+      "notes": [
+        "Each turn, use your action to automatically deal 4d8 necrotic damage (+1d8/slot above 5th) to the tethered target within 60 ft without total cover, and regain HP equal to half the necrotic damage taken (ends if you use your action for anything else, target leaves 60 ft, or target has total cover)."
+      ],
+      "castScaling": {
+        "damage": {
+          "mode": "upcast_dice",
+          "baseLevel": 5,
+          "everyLevels": 1,
+          "baseCount": 4,
+          "dieSize": 8,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "Tethered within 60 ft (no total cover): must spend action each turn to auto-deal {damage} necrotic and heal half damage taken, or power ends."
     }
   },
   {
@@ -11059,7 +16312,7 @@ const SW5E_POWERS = [
     "effects": {
       "choiceKind": "skillExpertise",
       "notes": [
-        "Double proficiency bonus (Expertise) on one chosen proficient skill"
+        "Double proficiency bonus (Expertise) on one chosen proficient skill without existing Expertise."
       ]
     },
     "activeEffects": [
@@ -11088,7 +16341,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Stasis",
@@ -11113,15 +16368,88 @@ const SW5E_POWERS = [
         "Paralyzed"
       ],
       "notes": [
-        "Debuff: Paralyzed"
-      ]
+        "Debuff (no droids/constructs): Paralyzed (Wisdom saving throw at end of each turn; +1 creature/slot above 5th within 30 ft)"
+      ],
+      "castScaling": {
+        "targets": {
+          "mode": "upcast_tiers",
+          "baseLevel": 5,
+          "tiers": [
+            [
+              5,
+              "1 creature"
+            ],
+            [
+              6,
+              "up to 2 creatures within 30 ft of each other"
+            ],
+            [
+              7,
+              "up to 3 creatures within 30 ft of each other"
+            ],
+            [
+              8,
+              "up to 4 creatures within 30 ft of each other"
+            ],
+            [
+              9,
+              "up to 5 creatures within 30 ft of each other"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff ({targets}; no droids/constructs): Paralyzed (end-of-turn Wisdom save ends)"
     },
     "activeEffects": [
       {
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Stasis",
-        "text": "Target debuff (Wisdom saving throw): Paralyzed for the duration (repeat Wisdom saving throw at end of each turn; no effect on droids/constructs)."
+        "text": "Target debuff (Wisdom saving throw): Paralyzed for the duration (repeat Wisdom saving throw at end of each turn; no effect on droids/constructs; Force Potency: +1 creature per slot above 5th within 30 ft).",
+        "castScaling": {
+          "targets": {
+            "mode": "upcast_tiers",
+            "baseLevel": 5,
+            "tiers": [
+              [
+                5,
+                "1 creature"
+              ],
+              [
+                6,
+                "up to 2 creatures within 30 ft of each other"
+              ],
+              [
+                7,
+                "up to 3 creatures within 30 ft of each other"
+              ],
+              [
+                8,
+                "up to 4 creatures within 30 ft of each other"
+              ],
+              [
+                9,
+                "up to 5 creatures within 30 ft of each other"
+              ]
+            ]
+          }
+        },
+        "scaledText": "Target debuff ({targets}; no droids/constructs): DC {forceDC} Wisdom save or Paralyzed for the duration (end-of-turn Wisdom save ends)."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Paralyzed",
+        "save": {
+          "ability": "Wisdom",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Target creature (non-droid/construct) is Paralyzed (end-of-turn Wisdom saving throw ends)."
       }
     ],
     "combat": {
@@ -11135,11 +16463,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -11152,7 +16483,9 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Paralyzed target repeats Wisdom saving throw at the end of each of its turns, ending the power on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Telekinesis",
@@ -11181,7 +16514,65 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "endOfOwnNextTurn"
         },
-        "summary": "Move a Huge or smaller creature up to 30 feet and restrain it until the end of your next turn (Strength saving throw), or move an unattended object up to 2,500 lbs (+2,500 lbs per slot above 5th)."
+        "summary": "Move a Huge or smaller creature up to 30 feet and restrain it until the end of your next turn (Strength saving throw), or move an unattended object up to 2,500 lbs (+2,500 lbs per slot above 5th).",
+        "resolutionKind": "targeted",
+        "targetScope": "any",
+        "save": {
+          "ability": "Strength",
+          "saveEffect": "none"
+        },
+        "riders": [
+          {
+            "timing": "onFailedSave",
+            "condition": "Restrained",
+            "durationSpec": {
+              "anchor": "endOfSourceNextTurn"
+            },
+            "note": "Moved up to 30 ft and Restrained until end of your next turn."
+          }
+        ],
+        "castScaling": {
+          "maxWeight": {
+            "mode": "upcast_tiers",
+            "baseLevel": 5,
+            "tiers": [
+              [
+                5,
+                "2,500 lbs"
+              ],
+              [
+                6,
+                "5,000 lbs"
+              ],
+              [
+                7,
+                "7,500 lbs"
+              ],
+              [
+                8,
+                "10,000 lbs"
+              ],
+              [
+                9,
+                "12,500 lbs"
+              ]
+            ]
+          }
+        },
+        "scaledSummary": "Move a Huge or smaller creature up to 30 ft and Restrain it until the end of your next turn (DC {forceDC} Strength save), or move/manipulate an unattended object up to {maxWeight}."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Restrained",
+        "save": {
+          "ability": "Strength",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "endOfSourceNextTurn"
+        },
+        "note": "Huge or smaller creature failing Strength saving throw is moved up to 30 ft and Restrained until the end of your next turn."
       }
     ],
     "combat": {
@@ -11195,11 +16586,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Strength"
+      "saveAbility": "Strength",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 10,
+      "unit": "minute"
     },
     "effects": {
       "targetDebuff": true,
@@ -11207,9 +16601,40 @@ const SW5E_POWERS = [
         "Restrained"
       ],
       "notes": [
-        "Debuff (Huge or smaller creature): Restrained in telekinetic grip until the end of caster's next turn (Strength saving throw; moved up to 30 feet in any direction)"
-      ]
-    }
+        "Action each round (90 ft; switching releases prior target): move Huge or smaller creature up to 30 ft (suspended if lifted) and Restrained until end of your next turn (Strength save), or move/manipulate unattended object ≤2,500 lbs (+2,500 lbs/slot above 5th)"
+      ],
+      "castScaling": {
+        "maxWeight": {
+          "mode": "upcast_tiers",
+          "baseLevel": 5,
+          "tiers": [
+            [
+              5,
+              "2,500 lbs"
+            ],
+            [
+              6,
+              "5,000 lbs"
+            ],
+            [
+              7,
+              "7,500 lbs"
+            ],
+            [
+              8,
+              "10,000 lbs"
+            ],
+            [
+              9,
+              "12,500 lbs"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Action each round (90 ft; switching releases prior target): move Huge or smaller creature up to 30 ft (suspended if lifted) and Restrain until end of next turn (DC {forceDC} Strength save), or move/manipulate unattended object up to {maxWeight}"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any"
   },
   {
     "name": "Crush",
@@ -11235,7 +16660,25 @@ const SW5E_POWERS = [
         "zone": "bonus",
         "name": "Crush: Move Target",
         "cadence": "unlimited",
-        "summary": "Bonus action while the target is paralyzed by Crush (until end of your next turn): move the target up to 10 feet in any direction."
+        "summary": "While the target is paralyzed by Crush (until end of your next turn), move the target up to 10 feet in any direction.",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        }
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Paralyzed",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "half"
+        },
+        "durationSpec": {
+          "anchor": "endOfSourceNextTurn"
+        },
+        "note": "On a failed Constitution save, target is paralyzed until the end of your next turn."
       }
     ],
     "combat": {
@@ -11270,6 +16713,23 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "endOfOwnNextTurn"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "condition": "Paralyzed",
+        "durationSpec": {
+          "anchor": "endOfSourceNextTurn"
+        },
+        "note": "Target is paralyzed until the end of your next turn."
+      }
+    ],
+    "effects": {
+      "notes": [
+        "Target paralyzed until end of your next turn (bonus action to move target up to 10 ft in any direction)"
+      ]
     }
   },
   {
@@ -11290,7 +16750,21 @@ const SW5E_POWERS = [
     ],
     "description": "You cause up to six pillars of stone to burst from places on the ground that you can see within range. Each pillar is a cylinder that has a diameter of 5 feet and a height of up to 30 feet. The ground where a pillar appears must be wide enough for its diameter, and you can target the ground under a creature if that creature is Medium or smaller. Each pillar has AC 5 and 30 hit points. When reduced to 0 hit points, a pillar crumbles into rubble, which creates an area of difficult terrain with a 10 - foot radius that lasts until the rubble is cleared. Each 5-foot-diameter portion of the area requires at least 1 minute to clear by hand.\n\nIf a pillar is created under a creature, that creature must succeed on a Dexterity saving throw or be lifted by the pillar. A creature can choose to fail the save. \n\nIf a pillar is prevented from reaching its full height because of a ceiling or other obstacle, a creature on the pillar takes 6d6 kinetic damage and is restrained, pinched between the pillar and the obstacle. The restrained creature can use an action to make a Strength or Dexterity check (the creature's choice) against the power's save DC. On a success, the creature is no longer restrained and must either move off the pillar or fall off it.\n\n***Force Potency.*** When you cast this power using a force slot of 7th level or higher, you can create two additional pillars for each slot level above 6th.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Restrained",
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "permanent"
+        },
+        "note": "Medium or smaller creature on a pillar (can choose to fail Dexterity save) pinned against a ceiling or obstacle takes 6d6 kinetic damage and is Restrained until it escapes (action Strength or Dexterity check vs DC {forceDC}; must move off or fall off pillar on success)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -11308,7 +16782,17 @@ const SW5E_POWERS = [
           "dieSize": 6,
           "flat": 0,
           "damageType": "kinetic",
-          "label": "if crushed against ceiling/obstacle (restrained; up to 6 pillars, +2/slot)"
+          "label": "if crushed against ceiling/obstacle (restrained; up to 6 pillars, +2/slot)",
+          "castScaling": {
+            "pillars": {
+              "mode": "upcast_flat",
+              "base": 6,
+              "baseLevel": 6,
+              "everyLevels": 1,
+              "perStep": 2
+            }
+          },
+          "scaledLabel": "if crushed against ceiling/obstacle (restrained; up to {pillars} pillars)"
         }
       ],
       "saveAbility": "Dexterity",
@@ -11317,7 +16801,22 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any",
+    "aoe": {
+      "shape": "cylinder",
+      "size": 5,
+      "height": 30,
+      "origin": "point"
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "condition": "Restrained",
+        "note": "If pinned against a ceiling or obstacle on a failed Dexterity save (Medium or smaller; can choose to fail), target takes 6d6 kinetic and is Restrained until it escapes (action Strength or Dexterity check vs DC {forceDC}; must move off or fall off pillar)."
+      }
+    ]
   },
   {
     "name": "Force Chain Lightning",
@@ -11354,7 +16853,17 @@ const SW5E_POWERS = [
           "dieSize": 8,
           "flat": 0,
           "damageType": "lightning",
-          "label": "primary + 3 leaping bolts within 30 ft (+1 bolt/slot)"
+          "label": "primary + 3 leaping bolts within 30 ft (creature or object, max 1 bolt/target; +1 bolt/slot above 6th)",
+          "castScaling": {
+            "leapingBolts": {
+              "mode": "upcast_flat",
+              "base": 3,
+              "baseLevel": 6,
+              "everyLevels": 1,
+              "perStep": 1
+            }
+          },
+          "scaledLabel": "primary + {leapingBolts} leaping bolts within 30 ft (creature or object, max 1 bolt/target)"
         }
       ],
       "saveAbility": "Dexterity",
@@ -11363,7 +16872,14 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "projectileCount": {
+      "base": 4,
+      "upcastPerSlot": 1
+    },
+    "targetMultiplier": 4
   },
   {
     "name": "Greater Heal",
@@ -11382,7 +16898,18 @@ const SW5E_POWERS = [
     ],
     "description": "Choose a creature that you can see within range. A surge of positive energy washes through the creature, causing it to regain 70 hit points. This power also ends blindness, deafness, and any diseases affecting the target. This power has no effect on droids or constructs.\n\n***Force Potency.*** When you cast this power using a force slot of 7th level or higher, the healing increases by 10 for each slot level above 6th.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "condition": [
+          "Blinded",
+          "Deafened",
+          "Diseased"
+        ],
+        "mode": "endTrigger",
+        "note": "Also ends blindness, deafness, and any diseases affecting the target (excludes droids/constructs)."
+      }
+    ],
     "combat": {
       "delivery": "none",
       "hasSave": false,
@@ -11412,7 +16939,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Improved Force Immunity",
@@ -11433,14 +16962,56 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "effects": {
       "notes": [
-        "Immune to Force powers of 5th level or lower"
-      ]
+        "15-foot-radius barrier moving with you: blocks Force powers of 5th level or lower (+1 level per slot above 6th) cast from outside from affecting creatures or objects inside, even if upcast; area excluded"
+      ],
+      "castScaling": {
+        "maxBlockedLevel": {
+          "mode": "upcast_ordinal",
+          "base": 5,
+          "baseLevel": 6,
+          "everyLevels": 1,
+          "perStep": 1,
+          "max": 9
+        }
+      },
+      "activeNote": "15-foot-radius barrier moving with you: blocks Force powers of {maxBlockedLevel} level or lower cast from outside from affecting creatures or objects inside, even if upcast; area excluded"
     },
     "activeEffects": [
       {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Improved Force Immunity (15-ft radius): force powers of 5th level or lower (+1 level/slot above 6th) cast from outside barrier cannot affect creatures/objects inside"
+        "note": "Improved Force Immunity (15-ft radius, moves with you): Force powers of 5th level or lower (+1 level/slot above 6th) cast from outside cannot affect creatures or objects inside, even if upcast; area excluded",
+        "castScaling": {
+          "maxBlockedLevel": {
+            "mode": "upcast_ordinal",
+            "base": 5,
+            "baseLevel": 6,
+            "everyLevels": 1,
+            "perStep": 1,
+            "max": 9
+          }
+        },
+        "scaledNote": "Improved Force Immunity (15-ft radius, moves with you): Force powers of {maxBlockedLevel} level or lower cast from outside cannot affect creatures or objects inside, even if upcast; area excluded"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Improved Force Immunity",
+        "pillLabel": "15-ft: blocks Force ≤5th (+1/upcast)",
+        "pillTone": "immunity",
+        "text": "15-foot-radius barrier moving with you: Force powers of 5th level or lower (+1 level per slot above 6th) cast from outside cannot affect creatures or objects inside, even if upcast, and the area inside is excluded from their areas.",
+        "castScaling": {
+          "maxBlockedLevel": {
+            "mode": "upcast_ordinal",
+            "base": 5,
+            "baseLevel": 6,
+            "everyLevels": 1,
+            "perStep": 1,
+            "max": 9
+          }
+        },
+        "scaledPillLabel": "15-ft: blocks Force ≤{maxBlockedLevel}",
+        "scaledText": "15-foot-radius barrier moving with you: Force powers of {maxBlockedLevel} level or lower cast from outside cannot affect creatures or objects inside, even if upcast, and the area inside is excluded from their areas."
       }
     ],
     "combat": {
@@ -11458,6 +17029,14 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "any",
+    "auraRadius": "15 feet",
+    "aoe": {
+      "shape": "radius",
+      "size": 15,
+      "origin": "self"
     }
   },
   {
@@ -11487,9 +17066,10 @@ const SW5E_POWERS = [
       "hasHealing": false,
       "isSingleTarget": false,
       "isSelfRange": false,
-      "canExtend": true,
+      "canExtend": false,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -11500,9 +17080,36 @@ const SW5E_POWERS = [
     "effects": {
       "targetDebuff": true,
       "notes": [
-        "Debuff (up to 12 creatures; excludes droids/constructs and creatures immune to charmed): pursues reasonable suggested course of activity (ends for a creature if damaged by you or companions)"
-      ]
-    }
+        "Debuff (up to 12 creatures that can hear/understand you; excludes droids/constructs and charm-immune): pursues reasonable suggested course of activity (self-harm negates; ends for a creature when completed or if damaged by you or companions; Force Potency: 7th 10 days, 8th 30 days, 9th 1 year and 1 day)"
+      ],
+      "castScaling": {
+        "duration": {
+          "mode": "upcast_tiers",
+          "baseLevel": 6,
+          "tiers": [
+            [
+              6,
+              "24 hours"
+            ],
+            [
+              7,
+              "10 days"
+            ],
+            [
+              8,
+              "30 days"
+            ],
+            [
+              9,
+              "1 year and 1 day"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Up to 12 creatures (hear/understand you; no droids/constructs or charm-immune) pursue reasonable suggested activity ({duration}; self-harm negates; ends per creature when completed or if damaged by you or companions)"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any"
   },
   {
     "name": "Master Malacia",
@@ -11527,7 +17134,7 @@ const SW5E_POWERS = [
       "allAttackDisadv": true,
       "incomingAdvantage": true,
       "notes": [
-        "Debuff (excludes droids/constructs and creatures immune to charmed): must spend all movement writhing in place; disadvantage on Dexterity saving throws and attack rolls; attacks against target have advantage; action to make a Wisdom saving throw to end"
+        "Debuff (no initial save; excludes droids/constructs and creatures immune to charmed): must spend all movement writhing in place; disadvantage on Dexterity saving throws and attack rolls; attacks against target have advantage; action to make a Wisdom saving throw to end"
       ]
     },
     "activeEffects": [],
@@ -11542,11 +17149,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -11559,7 +17169,9 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Affected creature can use its action to make a Wisdom saving throw to regain control, ending the power on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Mind Prison",
@@ -11588,7 +17200,23 @@ const SW5E_POWERS = [
         "Debuff (excludes droids/constructs and creatures immune to charmed): Restrained in illusory cell and cannot see or hear beyond it; takes 10d10 psychic damage and power ends if moved out or reaching/attacking through it"
       ]
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Restrained",
+        "save": {
+          "ability": "Intelligence",
+          "saveEffect": "custom"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "On a failed Intelligence save, target (excludes droids/constructs and creatures immune to charmed) is Restrained and cannot see or hear beyond the illusion for the duration (takes 10d10 psychic and power ends if moved out or making a melee attack/reaching through)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -11622,8 +17250,27 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
-    }
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "diceCount": 10,
+        "dieSize": 10,
+        "damageType": "psychic",
+        "condition": "Restrained",
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Restrained inside illusion (can't see or hear beyond it); takes 10d10 psychic and power ends if moved out of or making a melee attack/reaching through the illusion."
+      }
+    ]
   },
   {
     "name": "Rage",
@@ -11650,7 +17297,7 @@ const SW5E_POWERS = [
       "weaponDamageDice": "+2d12 force",
       "strConSaveProf": true,
       "notes": [
-        "+50 temporary HP, advantage on lightweapon/vibroweapon attacks, +2d12 force damage, Strength/Constitution save proficiency, Extra Attack; cannot cast powers"
+        "+50 temporary HP (lost when power ends), advantage on lightweapon/vibroweapon attacks, +2d12 force damage, proficiency with all armor/lightweapons/vibroweapons and Strength/Constitution saves, Extra Attack; cannot cast powers; DC 15 Constitution save or 1 level of exhaustion when power ends"
       ]
     },
     "activeEffects": [
@@ -11661,13 +17308,17 @@ const SW5E_POWERS = [
       },
       {
         "type": "hpMod",
-        "tempHPFormula": "50 (lost when power ends)"
+        "tempHPDurationBound": true,
+        "tempHPFormula": "50 (lost when power ends)",
+        "tempHPFlat": 50
       },
       {
         "type": "attackDamageMod",
         "scope": "weapon",
-        "extraDice": "2d12 force",
-        "condition": "advantage on lightweapon and vibroweapon attacks"
+        "extraDice": "2d12",
+        "condition": "advantage on lightweapon and vibroweapon attacks",
+        "damageType": "force",
+        "doublesOnCrit": true
       },
       {
         "type": "proficiency",
@@ -11701,8 +17352,14 @@ const SW5E_POWERS = [
       },
       {
         "type": "combatTrait",
+        "kind": "extraAttack",
+        "value": 2,
+        "note": "Force Rage: attack twice per Attack action (ignored if you already have Extra Attack)."
+      },
+      {
+        "type": "combatTrait",
         "kind": "other",
-        "note": "Force Rage: Extra Attack (2 attacks per Attack action); DC 15 Constitution save or 1 level of exhaustion when power ends"
+        "note": "Force Rage: immediately after the power ends, DC 15 Constitution save or suffer 1 level of exhaustion."
       }
     ],
     "combat": {
@@ -11736,7 +17393,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Scourge",
@@ -11761,7 +17420,36 @@ const SW5E_POWERS = [
         "zone": "action",
         "name": "Scourge Gaze",
         "cadence": "oncePerTurn",
-        "summary": "Target a creature within 60 ft (Constitution save): Asleep (unconscious), Panicked (frightened, must Dash away), or Sickened (disadvantage on attacks & ability checks; end-of-turn Constitution save ends)."
+        "summary": "Target a creature within 60 ft (Constitution save; can't re-target creatures that succeed): Asleep (Unconscious; wakes on damage or action to shake awake), Panicked (Frightened, must Dash away by safest/shortest route; ends if ≥60 ft away and out of sight), or Sickened (disadvantage on attacks & ability checks; end-of-turn Constitution save ends).",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        }
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": [
+          "Unconscious",
+          "Frightened"
+        ],
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Asleep inflicts Unconscious (wakes on damage or action to shake awake); Panicked inflicts Frightened (must Dash away by safest/shortest route; ends if ≥60 ft away and out of sight); Sickened imposes disadvantage on attacks and ability checks (end-of-turn Constitution save ends)."
       }
     ],
     "combat": {
@@ -11775,11 +17463,14 @@ const SW5E_POWERS = [
       "isSelfRange": true,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Constitution"
+      "saveAbility": "Constitution",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -11792,7 +17483,16 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Sickened target repeats Constitution saving throw at the end of each of its turns, ending the effect on a success."
       }
-    ]
+    ],
+    "sustainActionZone": "action",
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Sustained action (60 ft, Constitution save; can't re-target creatures that succeed): Asleep (Unconscious; wakes on damage or action to shake awake), Panicked (Frightened; must Dash away by safest/shortest route, ends if ≥60 ft away and out of sight), or Sickened (disadvantage on attacks & ability checks; end-of-turn Constitution save ends)"
+      ]
+    }
   },
   {
     "name": "Telekinetic Burst",
@@ -11818,7 +17518,65 @@ const SW5E_POWERS = [
         "zone": "action",
         "name": "Telekinetic Burst Gust",
         "cadence": "oncePerTurn",
-        "summary": "Create a new 5-by-60-ft line: Constitution save for 8d6 force (+2d6/slot above 6th) and knocked prone (half damage and not prone on success)."
+        "summary": "Create a new 5-by-60-ft line: Constitution save for 8d6 force (+2d6/slot above 6th) and knocked prone (half damage and not prone on success).",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "aoe": {
+          "shape": "line",
+          "size": 60,
+          "width": 5,
+          "origin": "self"
+        },
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "half"
+        },
+        "damage": {
+          "formula": "8d6",
+          "damageType": "force",
+          "kind": "damage",
+          "scaling": {
+            "mode": "upcast",
+            "baseLevel": 6,
+            "everyLevels": 1,
+            "dicePerLevel": 2,
+            "dieSize": 6
+          }
+        },
+        "riders": [
+          {
+            "timing": "onFailedSave",
+            "condition": "Prone",
+            "note": "Target is knocked prone on a failed save."
+          }
+        ],
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 6,
+            "everyLevels": 1,
+            "baseCount": 8,
+            "dieSize": 6,
+            "dicePerStep": 2
+          }
+        },
+        "scaledSummary": "Create a new 5-by-60-ft line: Constitution save for {damage} force and knocked prone (half damage and not prone on success)."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Prone",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "half"
+        },
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "note": "On a failed Constitution save, target is knocked prone."
       }
     ],
     "combat": {
@@ -11852,7 +17610,41 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "line",
+      "size": 60,
+      "width": 5,
+      "origin": "self"
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "condition": "Prone",
+        "note": "Target is knocked prone."
+      }
+    ],
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Action on your turn: create a new 5-ft-wide, 60-ft-long line; creatures make a Constitution saving throw for 8d6 force damage (+2d6 per slot above 6th) and are knocked prone (half damage and not prone on success)."
+      ],
+      "castScaling": {
+        "damage": {
+          "mode": "upcast_dice",
+          "baseLevel": 6,
+          "everyLevels": 1,
+          "baseCount": 8,
+          "dieSize": 6,
+          "dicePerStep": 2
+        }
+      },
+      "activeNote": "Action on your turn: unleash a 5×60-ft line (Constitution save) for {damage} force and knocked prone (half damage, not prone on success)."
     }
   },
   {
@@ -11907,7 +17699,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Wall of Light",
@@ -11932,7 +17726,7 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Wall of Light",
-        "text": "Conjured wall (100×20×5 ft or 60-ft-diameter ring): three-quarters cover, difficult terrain, and 6d10 force on enter/start of turn (Dexterity save half)."
+        "text": "Conjured wall (up to 100×20×5 ft straight or 60-ft-diameter × 20×5 ft ring): three-quarters cover, difficult terrain, and 6d10 force on first entry/turn or start of turn (Dexterity save half)."
       }
     ],
     "combat": {
@@ -11960,7 +17754,9 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 10,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -11985,7 +17781,22 @@ const SW5E_POWERS = [
         "formula": "6d10",
         "note": "Creature starting its turn in the Wall of Light makes a Dexterity saving throw for 6d10 force damage (half on success)."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "line",
+      "size": 100,
+      "width": 5,
+      "height": 20,
+      "origin": "point"
+    },
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Wall up to 100×20×5 ft (or 60-ft-diameter × 20×5 ft ring): three-quarters cover, difficult terrain; entering first time on a turn or starting turn inside requires Dexterity save for 6d10 force (half on success)."
+      ]
+    }
   },
   {
     "name": "Wrack",
@@ -12038,7 +17849,20 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "hour"
+        },
+        "note": "Target's HP maximum is reduced for 1 hour by the necrotic damage taken (damage cannot drop target below 1 HP; restored immediately by any effect that removes a disease)."
+      }
+    ]
   },
   {
     "name": "Destroy Droid",
@@ -12064,7 +17888,7 @@ const SW5E_POWERS = [
         "Paralyzed"
       ],
       "notes": [
-        "Debuff (30-ft cube, droids/constructs only): Paralyzed; at start of each turn takes energy damage equal to twice your forcecasting ability modifier and repeats Constitution saving throw"
+        "Debuff (30-ft cube, droids/constructs only): Paralyzed; at start of each turn takes {2xForceMod} energy damage and repeats Constitution saving throw"
       ]
     },
     "activeEffects": [
@@ -12072,7 +17896,22 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Destroy Droid",
-        "text": "Target droids and constructs in 30-foot cube (Constitution saving throw): Paralyzed; at the start of each turn takes energy damage equal to twice your forcecasting ability modifier and repeats the Constitution saving throw."
+        "text": "Target droids and constructs in 30-foot cube (Constitution saving throw): Paralyzed; at the start of each turn takes {2xForceMod} energy damage and repeats the Constitution saving throw."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Paralyzed",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Droids and constructs in 30-ft cube are Paralyzed; take {2xForceMod} energy damage and repeat Constitution save at start of each turn."
       }
     ],
     "combat": {
@@ -12102,7 +17941,9 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -12110,7 +17951,7 @@ const SW5E_POWERS = [
         "actor": "target",
         "kind": "damage",
         "formula": "2×{forceMod}",
-        "note": "Paralyzed droid or construct takes energy damage equal to twice your forcecasting ability modifier at the start of each of its turns."
+        "note": "Paralyzed droid or construct takes {2xForceMod} energy damage at the start of each of its turns."
       },
       {
         "timing": "startOfTurn",
@@ -12122,7 +17963,14 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "After taking start-of-turn energy damage, paralyzed droid or construct repeats its Constitution saving throw, ending the power on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cube",
+      "size": 30,
+      "origin": "point"
+    }
   },
   {
     "name": "Force Lightning Cone",
@@ -12174,6 +18022,13 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cone",
+      "size": 60,
+      "origin": "self"
     }
   },
   {
@@ -12196,7 +18051,7 @@ const SW5E_POWERS = [
     "activeEffects": [
       {
         "type": "hpMod",
-        "healingMod": "Regain 1 HP at start of each turn (10 HP/min) for 1 hr after initial 4d8+15 heal; knits severed limbs"
+        "healingMod": "Regain 1 HP at start of each turn (10 HP/min) for 1 hr after initial 4d8+15 heal; knits severed limbs held to stump (excludes droids/constructs)"
       }
     ],
     "combat": {
@@ -12231,9 +18086,11 @@ const SW5E_POWERS = [
         "actor": "target",
         "kind": "heal",
         "formula": "1",
-        "note": "Regain 1 HP at start of each turn (10 HP/min for 1 hour)"
+        "note": "Regain 1 HP at start of each turn (10 HP/min for 1 hour; excludes droids/constructs)"
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Force Project",
@@ -12252,6 +18109,11 @@ const SW5E_POWERS = [
     ],
     "description": "You create an illusory copy of yourself that lasts for the duration. The copy can appear at any location that you have seen before, regardless of intervening obstacles. The illusion looks and sounds like you but is intangible. If the illusion takes any damage, it disappears, and the power ends. \n\nYou can use your action to move this illusion up to twice your speed, and make it gesture, speak, and behave in whatever way you choose. It mimics your mannerisms perfectly.\n\nYou can see through its eyes and hear through its ears as if you were in its space. On your turn as a bonus action, you can switch from using its senses to using your own, or back again. While you are using its senses, you are blinded and deafened in regard to your own surroundings.\n\nPhysical interaction with the image reveals it to be an illusion, because things can pass through it. A creature that uses its action to examine the image can determine that it is an illusion with a successful Intelligence (Investigation) check against your force save DC. If a creature discerns the illusion for what it is, the creature can see through the image, and any noise it makes sounds hollow to the creature.",
     "higherLevel": "",
+    "effects": {
+      "notes": [
+        "Intangible illusory copy at any seen location (disappears and power ends if it takes any damage; physical interaction or action Intelligence (Investigation) check vs DC {forceDC} reveals it; action to move up to 2× speed; bonus action to switch senses)"
+      ]
+    },
     "activeEffects": [
       {
         "type": "actionGrant",
@@ -12261,7 +18123,9 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Move your intangible illusory copy up to twice your speed and make it speak, gesture, and behave as you choose."
+        "summary": "Move your intangible illusory copy up to twice your speed and make it speak, gesture, and behave as you choose.",
+        "resolutionKind": "utility",
+        "targetScope": "none"
       },
       {
         "type": "actionGrant",
@@ -12271,7 +18135,9 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Switch between your illusory copy's senses and your own (blinded and deafened to your own surroundings while using its senses)."
+        "summary": "Switch between your illusory copy's senses and your own (blinded and deafened to your own surroundings while using its senses).",
+        "resolutionKind": "selfToggle",
+        "targetScope": "self"
       }
     ],
     "combat": {
@@ -12283,13 +18149,15 @@ const SW5E_POWERS = [
       "hasHealing": false,
       "isSingleTarget": false,
       "isSelfRange": true,
-      "canExtend": true,
+      "canExtend": false,
       "rolls": []
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "utility",
+    "targetScope": "self"
   },
   {
     "name": "Improved Revitalize",
@@ -12308,7 +18176,17 @@ const SW5E_POWERS = [
     ],
     "description": "You return a dead creature you touch to life, provided that it has been dead no longer than 1 hour. If the creature's soul is both willing and at liberty to rejoin the body, the creature returns to life with all its hit points. This power has no effect on droids or constructs.\t\n\nThis power also neutralizes any poisons and cures diseases that affected the creature at the time it died. \n\nThis power closes all mortal wounds and restores any missing body parts.\t\n\nComing back from the dead is an ordeal. The target takes a -4 penalty to all attack rolls, saving throws, and ability checks. Every time the target finishes a long rest, the penalty is reduced by 1 until it disappears.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "condition": [
+          "Poisoned",
+          "Diseased"
+        ],
+        "mode": "endTrigger",
+        "note": "Neutralizes any poisons and cures diseases affecting the creature at death and restores missing body parts; revived target takes −4 to attack rolls, saving throws, and ability checks (−1 per long rest until gone; excludes droids/constructs)."
+      }
+    ],
     "combat": {
       "delivery": "none",
       "hasSave": false,
@@ -12324,7 +18202,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "allies"
   },
   {
     "name": "Master Pyrokinesis",
@@ -12361,7 +18241,7 @@ const SW5E_POWERS = [
           "dieSize": 10,
           "flat": 0,
           "damageType": "energy",
-          "label": "up to ten adjacent 10-ft cubes (affected once)"
+          "label": "up to ten adjacent 10-ft cubes (affected once); damages objects & ignites unworn/uncarried flammable objects"
         }
       ],
       "saveAbility": "Dexterity",
@@ -12370,6 +18250,13 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cube",
+      "size": 10,
+      "origin": "point"
     }
   },
   {
@@ -12412,7 +18299,8 @@ const SW5E_POWERS = [
             "baseLevel": 7,
             "stepLevels": 1,
             "perStepDice": 1
-          }
+          },
+          "label": "two 90-ft × 5-ft lines, overlap once (light-/vibroweapon returns)"
         },
         {
           "kind": "damage",
@@ -12434,6 +18322,14 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "line",
+      "size": 90,
+      "width": 5,
+      "origin": "self"
     }
   },
   {
@@ -12457,10 +18353,18 @@ const SW5E_POWERS = [
     "effects": {
       "acBonus": 2,
       "speedMultiplier": 2,
-      "dexSaveAdv": true,
       "notes": [
-        "Additional action (Attack 1, Dash, Disengage, Hide, Use an Object)"
-      ]
+        "Up to 2 willing targets (+1/slot above 7th): additional action (Attack 1, Dash, Disengage, Hide, Use an Object)"
+      ],
+      "castScaling": {
+        "targets": {
+          "mode": "upcast_flat",
+          "baseLevel": 7,
+          "base": 2,
+          "perStep": 1
+        }
+      },
+      "activeNote": "Up to {targets} willing creatures: extra action (1 weapon attack, Dash, Disengage, Hide, or Use an Object); 1-turn lethargy when ended"
     },
     "activeEffects": [
       {
@@ -12484,7 +18388,19 @@ const SW5E_POWERS = [
         "zone": "action",
         "name": "Master Speed Extra Action",
         "cadence": "oncePerTurn",
-        "summary": "Additional action each turn: Attack (1 weapon attack only), Dash, Disengage, Hide, or Use an Object (1-turn lethargy when ended)."
+        "summary": "Additional action each turn: Attack (1 weapon attack only), Dash, Disengage, Hide, or Use an Object (1-turn lethargy when ended).",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "modifiesActions": [
+          "Attack",
+          "Dash",
+          "Disengage",
+          "Hide",
+          "Use an Object"
+        ]
       }
     ],
     "combat": {
@@ -12502,6 +18418,33 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies",
+    "onEnd": {
+      "target": "affected",
+      "applyEffect": {
+        "name": "Lethargy",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
+        "blocksActions": true,
+        "note": "Can't move or take actions until after your next turn.",
+        "effects": [
+          {
+            "type": "speed",
+            "mode": "walk",
+            "multiplier": 0,
+            "note": "Speed 0 (Lethargy)"
+          },
+          {
+            "type": "contextualNote",
+            "surface": "combat.action",
+            "title": "Lethargy",
+            "text": "Can't move or take actions until after your next turn."
+          }
+        ]
+      }
     }
   },
   {
@@ -12517,7 +18460,6 @@ const SW5E_POWERS = [
     "ongoing": true,
     "prerequisite": "Wound",
     "roles": [
-      "Damage",
       "Control"
     ],
     "description": "You channel the dark side of the Force to desecrate a creature you can see within range, causing waves of intense pain to assail it. If the target has 100 hit points or fewer, it is subject to crippling pain. Otherwise, the power has no effect on it. \n\nWhile the target is affected by crippling pain, any speed it has can be no higher than 10 feet. The target also has disadvantage on attack rolls, ability checks, and saving throws, other than Constitution saving throws. Finally, if the target tries to cast a power, it must first succeed on a Constitution saving throw, or the casting fails and the power is wasted.\n\nA target suffering this pain can make a Constitution saving throw at the end of each of its turns. On a successful save, the pain ends.",
@@ -12535,7 +18477,8 @@ const SW5E_POWERS = [
       "canExtend": false,
       "rolls": [],
       "saveAbility": "Constitution",
-      "hpThreshold": 100
+      "hpThreshold": 100,
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -12554,7 +18497,7 @@ const SW5E_POWERS = [
         "Charisma"
       ],
       "notes": [
-        "Debuff (≤100 HP): speed capped at 10 feet; disadvantage on attack rolls, ability checks, and non-Constitution saving throws; Constitution saving throw required to cast a power; repeats Constitution saving throw at end of each turn"
+        "Debuff (≤100 HP): speed capped at 10 feet; disadvantage on attack rolls, ability checks, and non-Constitution saving throws; Constitution saving throw required to cast a power (or casting fails and power is wasted); repeats Constitution saving throw at end of each turn."
       ]
     },
     "turnTriggers": [
@@ -12568,7 +18511,9 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Target suffering crippling pain makes a Constitution saving throw at the end of each of its turns, ending the pain on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Whirlwind",
@@ -12594,7 +18539,58 @@ const SW5E_POWERS = [
         "zone": "action",
         "name": "Move Whirlwind",
         "cadence": "oncePerTurn",
-        "summary": "Move the 10-ft-radius, 30-ft-high whirlwind up to 30 ft along the ground; creatures entering or entered make a Dexterity save for 10d6 kinetic (half on success) and Large or smaller targets failing must make a Strength save or be restrained."
+        "summary": "Move the 10-ft-radius, 30-ft-high whirlwind up to 30 ft along the ground; creatures entering or entered make a Dexterity save for 10d6 kinetic (half on success) and Large or smaller targets failing must make a Strength save or be restrained.",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "aoe": {
+          "shape": "cylinder",
+          "size": 10,
+          "height": 30,
+          "origin": "point"
+        },
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "half"
+        },
+        "damage": {
+          "diceCount": 10,
+          "dieSize": 6,
+          "damageType": "kinetic"
+        },
+        "riders": [
+          {
+            "timing": "onFailedSave",
+            "save": {
+              "ability": "Strength",
+              "saveEffect": "none"
+            },
+            "condition": "Restrained",
+            "note": "Large or smaller target failing Dexterity save must pass a Strength save or be Restrained.",
+            "durationSpec": {
+              "anchor": "concentration",
+              "value": 1,
+              "unit": "minute"
+            }
+          }
+        ]
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Restrained",
+        "save": {
+          "ability": "Strength",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Large or smaller creature failing the Dexterity saving throw must succeed on a Strength saving throw or become Restrained inside the whirlwind."
       }
     ],
     "combat": {
@@ -12622,7 +18618,9 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -12641,9 +18639,28 @@ const SW5E_POWERS = [
         "actor": "target",
         "kind": "prompt",
         "inArea": true,
-        "note": "Restrained creature is pulled 5 ft higher inside the whirlwind (Action: Strength or Dexterity check vs Force save DC to escape and be hurled 3d6×10 ft)."
+        "note": "Restrained creature is pulled 5 ft higher inside the whirlwind unless at top; moves with whirlwind and falls when power ends unless able to stay aloft (Action: Strength or Dexterity check vs DC {forceDC} to escape and be hurled 3d6×10 ft in a random direction)."
       }
-    ]
+    ],
+    "sustainActionZone": "action",
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cylinder",
+      "size": 10,
+      "height": 30,
+      "origin": "point"
+    },
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "10-ft-radius, 30-ft-high cylinder (sucks up unsecured Medium or smaller objects not worn/carried); action to move up to 30 ft along ground. First time on a turn a creature enters or is entered: Dexterity save for 10d6 kinetic (half on success); Large or smaller target that fails must pass a Strength save or be Restrained (pulled 5 ft higher at start of its turn unless at top; moves with whirlwind and falls when power ends unless able to stay aloft; action Strength or Dexterity check vs DC {forceDC} to escape and be hurled 3d6×10 ft in a random direction)."
+      ]
+    },
+    "onEnd": {
+      "target": "affected",
+      "note": "Any creature restrained in the whirlwind is released and falls unless it has some means to stay aloft."
+    }
   },
   {
     "name": "Death Field",
@@ -12690,7 +18707,20 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cube",
+      "size": 30,
+      "origin": "point"
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "note": "If this reduces a hostile creature to 0 HP (including on a successful save), gain temporary hit points equal to half the damage dealt (no effect on droids or constructs)."
+      }
+    ]
   },
   {
     "name": "Dominate Monster",
@@ -12718,14 +18748,54 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "endOfOwnNextTurn"
         },
-        "cadence": "oncePerTurn"
+        "cadence": "oncePerTurn",
+        "resolutionKind": "utility",
+        "targetScope": "hostile"
       },
       {
         "type": "actionGrant",
         "zone": "reaction",
         "reactionKind": "standard",
         "name": "Dominate Monster: Command Reaction",
-        "summary": "While maintaining total control of the charmed creature, spend your reaction to have it use its reaction."
+        "summary": "While maintaining total control of the charmed creature, spend your reaction to have it use its reaction.",
+        "resolutionKind": "utility",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "triggerEvent": "onActionUse"
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Charmed",
+        "save": {
+          "ability": "Wisdom",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "hour"
+        },
+        "note": "Creature (no droids/constructs) is Charmed under telepathic command (advantage on save if fighting you or allies; repeats Wisdom saving throw on damage).",
+        "castScaling": {
+          "duration": {
+            "mode": "upcast_tiers",
+            "baseLevel": 8,
+            "tiers": [
+              [
+                8,
+                "concentration, up to 1 hour"
+              ],
+              [
+                9,
+                "concentration, up to 8 hours"
+              ]
+            ]
+          }
+        },
+        "scaledNote": "Creature (no droids/constructs) is Charmed under telepathic command ({duration}; advantage on save if fighting you or allies; repeats DC {forceDC} Wisdom save on damage)."
       }
     ],
     "combat": {
@@ -12739,11 +18809,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "hour"
     },
     "effects": {
       "targetDebuff": true,
@@ -12751,9 +18824,28 @@ const SW5E_POWERS = [
         "Charmed"
       ],
       "notes": [
-        "Debuff (no droids/constructs): Charmed (advantage on Wisdom saving throw if fighting you); telepathic commands within 1 mile; repeats Wisdom saving throw when taking damage"
-      ]
-    }
+        "Debuff (no droids/constructs): Charmed (advantage on Wisdom saving throw if fighting you or allies); telepathic commands within 1 mile; repeats Wisdom saving throw when taking damage (Force Potency: 9th 8 hr)"
+      ],
+      "castScaling": {
+        "duration": {
+          "mode": "upcast_tiers",
+          "baseLevel": 8,
+          "tiers": [
+            [
+              8,
+              "concentration, up to 1 hour"
+            ],
+            [
+              9,
+              "concentration, up to 8 hours"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Creature (no droids/constructs) is Charmed ({duration}; advantage on save if fighting you or allies): telepathic commands within 1 mile while conscious; repeats DC {forceDC} Wisdom save on damage"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Earthquake",
@@ -12778,7 +18870,22 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Earthquake",
-        "text": "100-foot-radius difficult terrain: concentrating creatures on the ground make a Constitution saving throw or lose concentration; creatures on the ground make a Dexterity saving throw on cast and at end of each turn concentrating or fall prone; 1d6 fissures open at start of next turn; structures take 50 kinetic damage on cast and at start of each of your turns (collapse: Dexterity saving throw for 5d6 kinetic damage, half on success, plus prone and buried)."
+        "text": "100-foot-radius difficult terrain: concentrating creatures on the ground make a Constitution saving throw or lose concentration; creatures on the ground make a Dexterity saving throw on cast and at end of each turn concentrating or fall prone; 1d6 fissures (1d10×10 ft deep, 10 ft wide) open at start of next turn (Dexterity save or fall in; auto-collapses structures beneath); structures take 50 kinetic damage on cast and at start of each of your turns (collapse within half height: Dexterity saving throw for 5d6 kinetic damage, half on success, plus prone and buried, action DC 20 Strength [Athletics] to escape)."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Prone",
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Creatures on the ground in the 100-ft radius make a Dexterity saving throw on cast and at end of each concentrating turn or fall Prone."
       }
     ],
     "combat": {
@@ -12814,7 +18921,9 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -12833,9 +18942,22 @@ const SW5E_POWERS = [
         "kind": "damage",
         "inArea": true,
         "formula": "50",
-        "note": "At the start of each of your turns, tremor deals 50 kinetic damage to structures in contact with the ground in the area (collapsing structures force a Dexterity saving throw for 5d6 kinetic damage, half on success, plus prone and buried)."
+        "note": "At the start of each of your turns, tremor deals 50 kinetic damage to structures in contact with the ground in the area (collapsing structures force creatures within half height to make a Dexterity saving throw for 5d6 kinetic damage, half on success, plus prone and buried, requiring an action DC 20 Strength [Athletics] check to escape). On your first turn after casting, 1d6 fissures (1d10×10 ft deep, 10 ft wide) also open (Dexterity save or fall in; auto-collapses structures beneath)."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "radius",
+      "size": 100,
+      "origin": "point"
+    },
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "100-ft-radius difficult terrain: concentrating creatures on the ground make a Constitution save or lose concentration; creatures on the ground make a Dexterity save on cast and at end of each concentrating turn or fall Prone; 1d6 fissures (1d10×10 ft deep, 10 ft wide) open at start of next turn (Dexterity save or fall in; auto-collapses structures beneath); structures take 50 kinetic on cast and start of each of your turns (collapse within half height: Dexterity save for 5d6 kinetic, half on success, plus Prone and buried; action DC 20 Strength [Athletics] to escape)."
+      ]
+    }
   },
   {
     "name": "Force Link",
@@ -12859,7 +18981,7 @@ const SW5E_POWERS = [
         "type": "sense",
         "kind": "telepathy",
         "range": 0,
-        "note": "Unlimited telepathic link with one familiar willing creature (Force Link, 24 hours; excludes droids and constructs)"
+        "note": "Unlimited telepathic link with one familiar willing creature (24 hours; Intelligence 1+ understands; excludes droids and constructs)"
       }
     ],
     "combat": {
@@ -12869,9 +18991,9 @@ const SW5E_POWERS = [
       "hasArea": false,
       "hasDamage": false,
       "hasHealing": false,
-      "isSingleTarget": true,
+      "isSingleTarget": false,
       "isSelfRange": false,
-      "canExtend": true,
+      "canExtend": false,
       "rolls": []
     },
     "source": "Player's Handbook",
@@ -12879,7 +19001,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 24,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies"
   },
   {
     "name": "Maddening Darkness",
@@ -12904,7 +19028,7 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Maddening Darkness",
-        "text": "60-ft-radius sphere of darkness (blocks darkvision and light from powers of 8th level or lower): creatures starting their turn inside make a Wisdom save for 8d8 psychic (half on success)."
+        "text": "60-ft-radius sphere of darkness (spreads around corners; blocks darkvision, unenhanced light, and light from powers of 8th level or lower): creatures starting their turn inside make a Wisdom save for 8d8 psychic (half on success)."
       }
     ],
     "combat": {
@@ -12932,7 +19056,9 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 10,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -12946,7 +19072,20 @@ const SW5E_POWERS = [
         "formula": "8d8",
         "note": "Creature starting its turn in the 60-ft-radius sphere makes a Wisdom saving throw for 8d8 psychic damage (half on success)."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 60,
+      "origin": "point"
+    },
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "60-ft-radius sphere of darkness (spreads around corners; blocks darkvision, unenhanced light, and light from powers of 8th level or lower); start of turn Wisdom save for 8d8 psychic (half on success)."
+      ]
+    }
   },
   {
     "name": "Master Force Barrier",
@@ -12982,6 +19121,26 @@ const SW5E_POWERS = [
         "type": "combatTrait",
         "kind": "other",
         "note": "Master Force Barrier (30-foot aura): shed 5-foot dim light, attacks against you have disadvantage, and dark side melee attackers must make a Constitution saving throw or be blinded until the power ends."
+      },
+      {
+        "type": "passiveRetaliation",
+        "trigger": "meleeHit",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "condition": "Blinded",
+        "note": "Dark side melee attackers must make a Constitution saving throw or be blinded until the power ends.",
+        "durationSpec": {
+          "anchor": "concentration"
+        }
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Master Force Barrier",
+        "pillLabel": "Dark side melee hit: CON save or Blinded",
+        "text": "Sheds 5-foot dim light. When a dark side creature hits you with a melee attack, it must make a Constitution saving throw or be blinded until the power ends."
       }
     ],
     "combat": {
@@ -13000,6 +19159,14 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "selfAndAllies",
+    "auraRadius": "30 feet",
+    "aoe": {
+      "shape": "radius",
+      "size": 30,
+      "origin": "self"
     }
   },
   {
@@ -13015,20 +19182,34 @@ const SW5E_POWERS = [
     "ongoing": true,
     "prerequisite": "Improved Force Immunity",
     "roles": [
+      "Control",
       "Utility"
     ],
     "description": "A 10-foot-radius faintly shimmering barrier surrounds you. Within the sphere, powers can't be cast and enhanced items become mundane. Until the power ends, the sphere moves with you, centered on you.\n\nPowers and other enhanced effects are suppressed in the sphere and can't protrude into it. A slot expended to cast a suppressed power is consumed. While an effect is suppressed, it doesn't function, but the time it spends suppressed counts against its duration.\n\n***Targeted Effects.*** Powers and other enhanced effects that target a creature or an object in the sphere have no effect on that target.\n\n***Enhanced Areas.*** The area of another power or enhanced effect, such as _force storm_, can't extend into the sphere. If the sphere overlaps an enhanced area, the part of the area that is covered by the sphere is suppressed.\n\n***Powers.*** Any active power or other enhanced effect on a creature or an object in the sphere is suppressed while the creature or object is in it.\n\n***Enhanced Items.*** The properties and powers of enhanced items are suppressed in the sphere. For example, a +1 vibrosword in the sphere functions as an unenhanced vibrosword.\n\nAn enhanced weapon's properties and powers are suppressed if it is used against a target in the sphere or wielded by an attacker in the sphere. If an enhanced weapon or a piece of enhanced ammunition fully leaves the sphere (for example, if you fire an enhanced shot or throw an enhanced saberspear at a target outside the sphere), the enhancement of the item ceases to be suppressed as soon as it exits.\n\n***Enhanced Travel.*** Teleportation fails to work in the sphere, whether the sphere is the destination or the departure point for such enhanced travel. A portal to another location temporarily closes while in the sphere.\n\n***Creatures and Objects.*** A creature or object summoned or created by powers temporarily winks out of existence in the sphere. Such a creature instantly reappears once the space the creature occupied is no longer within the sphere.\n\n***Tech Override/Sever Force.*** Powers and enhanced effects such as *sever force* have no effect on the sphere. Likewise, the spheres created by different scrambling field powers don't nullify each other.",
     "higherLevel": "",
     "effects": {
       "notes": [
-        "10-ft sphere: powers cannot be cast; active powers, enhanced items, and teleportation are suppressed inside"
+        "10-foot-radius sphere moving with you: powers cannot be cast; active powers, enhanced items, enhanced travel/teleportation, and summoned creatures/objects are suppressed inside; unaffected by Sever Force or Tech Override"
       ]
     },
     "activeEffects": [
       {
+        "type": "castingRestriction",
+        "kind": "noCasting",
+        "note": "Master Force Immunity: powers cannot be cast inside the 10-foot sphere"
+      },
+      {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Master Force Immunity (10-ft sphere): antimagic/power-suppression field; powers can't be cast, enhanced items & active powers suppressed inside"
+        "note": "Master Force Immunity (10-ft sphere, moves with you): powers cannot be cast; active powers, enhanced items, teleportation/portals, and summoned creatures/objects are suppressed inside; unaffected by Sever Force or Tech Override"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Master Force Immunity",
+        "pillLabel": "10-ft sphere: suppresses powers & enhanced items",
+        "pillTone": "immunity",
+        "text": "10-foot-radius sphere moving with you: powers cannot be cast; active powers, enhanced items (projectiles re-activate upon exiting), teleportation/portals, and summoned creatures/objects are suppressed inside; unaffected by Sever Force or Tech Override."
       }
     ],
     "combat": {
@@ -13046,6 +19227,14 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "any",
+    "auraRadius": "10 feet",
+    "aoe": {
+      "shape": "sphere",
+      "size": 10,
+      "origin": "self"
     }
   },
   {
@@ -13072,6 +19261,25 @@ const SW5E_POWERS = [
         "surface": "combat.special",
         "title": "Master Force Scream",
         "text": "Failed-save targets within 60 ft are deafened and blinded for 1 minute and knocked prone (end-of-turn Constitution save ends blinded)."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": [
+          "Deafened",
+          "Blinded",
+          "Prone"
+        ],
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "half"
+        },
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Failed-save targets are Deafened and Blinded for 1 minute and knocked Prone (end-of-turn Constitution saving throw ends Blinded)."
       }
     ],
     "combat": {
@@ -13121,6 +19329,47 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Blinded target repeats Constitution saving throw at the end of each of its turns, ending the blinded condition on a success (deafened lasts 1 minute)."
       }
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "radius",
+      "size": 60,
+      "origin": "self",
+      "excludesSelf": true
+    },
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Debuff (chosen creatures within 60 feet): Deafened and Blinded for 1 minute and knocked Prone on a failed Constitution saving throw (end-of-turn Constitution saving throw ends Blinded; Deafened lasts 1 minute)."
+      ]
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "condition": "Deafened",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Target is deafened for 1 minute."
+      },
+      {
+        "timing": "onFailedSave",
+        "condition": "Blinded",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Target is blinded for 1 minute (end-of-turn Constitution saving throw ends Blinded)."
+      },
+      {
+        "timing": "onFailedSave",
+        "condition": "Prone",
+        "note": "Target is knocked prone."
+      }
     ]
   },
   {
@@ -13166,7 +19415,15 @@ const SW5E_POWERS = [
       {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Mind Blank (24 hrs): immune to mind-reading, emotion-sensing, and mind-affecting/divination powers"
+        "note": "Mind Blank (24 hrs): immune to emotion-sensing, thought-reading, and mind-affecting or information-gathering powers/effects"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Mind Blank",
+        "pillLabel": "Immune: mind-reading & emotion-sensing",
+        "pillTone": "immunity",
+        "text": "Immune to any effect that would sense emotions or read thoughts; foils powers or effects of similar power used to affect the target's mind or gain information about it."
       }
     ],
     "combat": {
@@ -13178,7 +19435,7 @@ const SW5E_POWERS = [
       "hasHealing": false,
       "isSingleTarget": true,
       "isSelfRange": false,
-      "canExtend": true,
+      "canExtend": false,
       "rolls": []
     },
     "source": "Player's Handbook",
@@ -13186,7 +19443,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 24,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Stasis Field",
@@ -13212,14 +19471,80 @@ const SW5E_POWERS = [
       ],
       "notes": [
         "Debuff (30-foot cube, 40-foot cube at 9th level; no droids/constructs): Paralyzed; repeats Wisdom saving throw at end of each turn"
-      ]
+      ],
+      "castScaling": {
+        "cubeSize": {
+          "mode": "upcast_tiers",
+          "baseLevel": 8,
+          "tiers": [
+            [
+              8,
+              "30-foot cube"
+            ],
+            [
+              9,
+              "40-foot cube"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Area debuff ({cubeSize}; no droids/constructs): Paralyzed (end-of-turn Wisdom save ends)"
     },
     "activeEffects": [
       {
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Stasis Field",
-        "text": "Area debuff in 30-foot cube (Wisdom saving throw; 40-foot cube at 9th level): Paralyzed for the duration (repeat Wisdom saving throw at end of each turn; no effect on droids/constructs)."
+        "text": "Area debuff in 30-foot cube (Wisdom saving throw; 40-foot cube at 9th level): Paralyzed for the duration (repeat Wisdom saving throw at end of each turn; no effect on droids/constructs).",
+        "castScaling": {
+          "cubeSize": {
+            "mode": "upcast_tiers",
+            "baseLevel": 8,
+            "tiers": [
+              [
+                8,
+                "30-foot cube"
+              ],
+              [
+                9,
+                "40-foot cube"
+              ]
+            ]
+          }
+        },
+        "scaledText": "Area debuff ({cubeSize}; no droids/constructs): DC {forceDC} Wisdom save or Paralyzed for the duration (end-of-turn Wisdom save ends)."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Paralyzed",
+        "save": {
+          "ability": "Wisdom",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Creatures in 30-ft cube (40-ft at 9th level; non-droid/construct) are Paralyzed (end-of-turn Wisdom saving throw ends).",
+        "castScaling": {
+          "cubeSize": {
+            "mode": "upcast_tiers",
+            "baseLevel": 8,
+            "tiers": [
+              [
+                8,
+                "30-foot cube"
+              ],
+              [
+                9,
+                "40-foot cube"
+              ]
+            ]
+          }
+        },
+        "scaledNote": "Creatures in {cubeSize} (no droids/constructs) are Paralyzed (end-of-turn Wisdom save ends)."
       }
     ],
     "combat": {
@@ -13233,11 +19558,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -13250,7 +19578,14 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Paralyzed target repeats Wisdom saving throw at the end of each of its turns, ending the power on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cube",
+      "size": 30,
+      "origin": "point"
+    }
   },
   {
     "name": "Telekinetic Wave",
@@ -13270,7 +19605,21 @@ const SW5E_POWERS = [
     ],
     "description": "You manipulate the Force in a 60-foot radius centered on a point you choose within range. Each creature in that area must make a Constitution saving throw. On a failed save, a creature takes 12d6 force damage, is knocked prone, and moved 5 feet in a direction of your choice. On a successful save, it takes half as much damage and isn't knocked prone or moved.\n\n***Force Potency.*** When you cast this power using a force slot of 9th level, the damage increases by 2d6.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Prone",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "half"
+        },
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "note": "On a failed Constitution save, target is knocked prone and moved 5 feet in a direction of your choice (not knocked prone or moved on success)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -13303,7 +19652,21 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "radius",
+      "size": 60,
+      "origin": "point"
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "condition": "Prone",
+        "note": "Target is knocked prone and moved 5 feet in a direction of your choice."
+      }
+    ]
   },
   {
     "name": "Force Storm",
@@ -13327,7 +19690,7 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Force Storm",
-        "text": "60-ft-diameter, 120-ft-high lightning storm: creatures entering or starting their turn inside make a Dexterity save for 30d6 lightning (half on success); damages objects and ignites flammables."
+        "text": "60-ft-diameter, 120-ft-high lightning storm: creatures entering or starting their turn inside make a Dexterity save for 30d6 lightning (half on success); damages objects and ignites unworn/uncarried flammable objects."
       }
     ],
     "combat": {
@@ -13355,7 +19718,9 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -13380,7 +19745,21 @@ const SW5E_POWERS = [
         "formula": "30d6",
         "note": "Creature starting its turn in the Force Storm makes a Dexterity saving throw for 30d6 lightning damage (half on success)."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cylinder",
+      "size": 30,
+      "height": 120,
+      "origin": "point"
+    },
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "60-ft-diameter, 120-ft-high lightning storm: entering or starting turn inside requires Dexterity save for 30d6 lightning (half on success); damages objects and ignites unworn/uncarried flammable objects."
+      ]
+    }
   },
   {
     "name": "Kill",
@@ -13416,7 +19795,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Mass Hysteria",
@@ -13442,10 +19823,26 @@ const SW5E_POWERS = [
         "Frightened"
       ],
       "notes": [
-        "Debuff (30-foot-radius sphere, no droids/constructs): Frightened; at end of each turn makes a Wisdom saving throw or takes 5d10 psychic damage, ending on a success"
+        "Debuff (30-foot-radius sphere, no initial save, no droids/constructs): Frightened; at end of each turn makes a Wisdom saving throw or takes 5d10 psychic damage, ending on a success"
       ]
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Frightened",
+        "save": {
+          "ability": "Wisdom",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Creatures in 30-ft-radius sphere are Frightened (no initial save; no droids or constructs); end-of-turn Wisdom saving throw or take 5d10 psychic damage, ending on success."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -13470,7 +19867,9 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -13484,7 +19883,14 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Frightened creature makes a Wisdom saving throw at the end of each of its turns, taking 5d10 psychic damage on a failure or ending the power on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 30,
+      "origin": "point"
+    }
   },
   {
     "name": "Master Battle Meditation",
@@ -13524,6 +19930,24 @@ const SW5E_POWERS = [
         "mode": "die",
         "value": "1d8",
         "condition": "Master Battle Meditation (30-ft aura)"
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "all",
+        "attackBonusDie": "1d8",
+        "alsoAppliesToPowers": true,
+        "condition": "within 30-ft Master Battle Meditation aura"
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "power",
+        "targetDebuff": {
+          "savePenaltyDie": "1d8",
+          "saveAbilities": "all",
+          "durationSpec": {
+            "anchor": "endOfSourceNextTurn"
+          }
+        }
       }
     ],
     "combat": {
@@ -13537,7 +19961,8 @@ const SW5E_POWERS = [
       "isSelfRange": true,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Charisma"
+      "saveAbility": "Charisma",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -13566,7 +19991,15 @@ const SW5E_POWERS = [
         "formula": "-1d8",
         "note": "Hostile creature starting its turn in your 30-foot aura makes a Charisma saving throw or subtracts 1d8 from attack rolls and saving throws until the end of your next turn (immune 1 day on success)."
       }
-    ]
+    ],
+    "resolutionKind": "selfToggle",
+    "targetScope": "any",
+    "auraRadius": "30 feet",
+    "aoe": {
+      "shape": "radius",
+      "size": 30,
+      "origin": "self"
+    }
   },
   {
     "name": "Master Feedback",
@@ -13592,6 +20025,19 @@ const SW5E_POWERS = [
         "surface": "combat.special",
         "title": "Master Feedback",
         "text": "Failed-save targets (up to 10 creatures with Intelligence 3+) are stunned until they succeed on an end-of-turn Wisdom saving throw."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Stunned",
+        "save": {
+          "ability": "Intelligence",
+          "saveEffect": "half"
+        },
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "note": "Up to 10 creatures (Intelligence 3+) failing Intelligence save are Stunned (end-of-turn Wisdom saving throw ends)."
       }
     ],
     "combat": {
@@ -13632,6 +20078,24 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Stunned target repeats Wisdom saving throw at the end of each of its turns, ending the stunned condition on a success."
       }
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Debuff (up to 10 creatures, Intelligence 3+): Stunned on failed Intelligence save (end-of-turn Wisdom saving throw ends)"
+      ]
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "condition": "Stunned",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "note": "Stunned until the target succeeds on an end-of-turn Wisdom saving throw."
+      }
     ]
   },
   {
@@ -13651,7 +20115,19 @@ const SW5E_POWERS = [
     ],
     "description": "A wave of healing energy washes over the creature you touch. The target regains all its hit points. If the creature is charmed, frightened, paralyzed, or stunned, the condition ends. If the creature is prone, it can use its reaction to stand up. This power has no effect on droids or constructs.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "condition": [
+          "Charmed",
+          "Frightened",
+          "Paralyzed",
+          "Stunned"
+        ],
+        "mode": "endTrigger",
+        "note": "Ends charmed, frightened, paralyzed, and stunned; prone target may use reaction to stand (excludes droids/constructs)."
+      }
+    ],
     "combat": {
       "delivery": "none",
       "hasSave": false,
@@ -13676,7 +20152,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Master Revitalize",
@@ -13695,7 +20173,17 @@ const SW5E_POWERS = [
     ],
     "description": "You return a dead creature you touch to life, provided that it has been dead no longer than 1 day. If the creature's soul is both willing and at liberty to rejoin the body, the creature returns to life with all its hit points. This power has no effect on droids or constructs.\n\nThis power closes all wounds, neutralizes any poison, cures all diseases, and lifts any curses affecting the creature when it died. The power replaces damaged or missing organs and limbs.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "condition": [
+          "Poisoned",
+          "Diseased"
+        ],
+        "mode": "endTrigger",
+        "note": "Neutralizes any poison, cures all diseases, and lifts any curses affecting the creature when it died; replaces damaged or missing organs and limbs (excludes droids/constructs)."
+      }
+    ],
     "combat": {
       "delivery": "none",
       "hasSave": false,
@@ -13711,7 +20199,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "allies"
   },
   {
     "name": "Precognition",
@@ -13777,7 +20267,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 8,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Will of the Force",
@@ -13812,7 +20304,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "utility",
+    "targetScope": "any"
   },
   {
     "name": "Acid Splash",
@@ -13865,7 +20359,8 @@ const SW5E_POWERS = [
                 4
               ]
             ]
-          }
+          },
+          "label": "1 creature, or 2 creatures within 5 ft"
         }
       ],
       "saveAbility": "Dexterity",
@@ -13874,7 +20369,10 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "targetMultiplier": 2
   },
   {
     "name": "Acidic Strike",
@@ -13929,7 +20427,8 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "scaledLabel": "extra on melee hit"
         },
         {
           "kind": "damage",
@@ -13963,6 +20462,53 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "startOfOwnNextTurn"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "diceCount": 1,
+        "dieSize": 8,
+        "damageType": "acid",
+        "doublesOnCrit": false,
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "note": "If target becomes grappled or succeeds in grappling or maintaining a grapple before start of your next turn, it takes 1d8 acid (2d8/3d8/4d8 at L5/11/17)."
+      }
+    ],
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Debuff: Sheathed in acidic slime until start of caster's next turn; if target becomes grappled or succeeds in grappling/maintaining a grapple before then, takes 1d8 acid (2d8/3d8/4d8 at L5/11/17)"
+      ],
+      "castScaling": {
+        "grappleDice": {
+          "mode": "cantrip_dice",
+          "baseCount": 1,
+          "dieSize": 8,
+          "tiers": [
+            [
+              1,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              11,
+              3
+            ],
+            [
+              17,
+              4
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff: Sheathed in acidic slime until start of your next turn; if target becomes grappled or succeeds in grappling/maintaining a grapple before then, takes {grappleDice} acid."
     }
   },
   {
@@ -13984,10 +20530,72 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "activeEffects": [
       {
+        "type": "attackDamageMod",
+        "scope": "all",
+        "alsoAppliesToPowers": true,
+        "castingScope": {
+          "delivery": [
+            "attack",
+            "weapon_attack"
+          ]
+        },
+        "nextAttackMod": {
+          "trigger": "onUse",
+          "target": "selfAgainstTarget",
+          "mode": "advantage",
+          "uses": 1,
+          "cantripTiers": [
+            [
+              1,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              11,
+              3
+            ],
+            [
+              17,
+              4
+            ]
+          ],
+          "durationSpec": {
+            "anchor": "endOfOwnNextTurn"
+          }
+        }
+      },
+      {
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Assess the Situation",
-        "text": "Advantage on next 1 attack roll against target before end of next turn (2/3/4 attacks at 5th/11th/17th level)."
+        "text": "Advantage on next 1 attack roll against target before end of next turn (2/3/4 attacks at 5th/11th/17th level).",
+        "castScaling": {
+          "attackPhrase": {
+            "mode": "cantrip_tiers",
+            "tiers": [
+              [
+                1,
+                "next attack roll"
+              ],
+              [
+                5,
+                "next 2 attack rolls"
+              ],
+              [
+                11,
+                "next 3 attack rolls"
+              ],
+              [
+                17,
+                "next 4 attack rolls"
+              ]
+            ]
+          }
+        },
+        "scaledText": "Advantage on your {attackPhrase} against the target before the end of your next turn."
       }
     ],
     "combat": {
@@ -14004,13 +20612,41 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "round"
     },
     "effects": {
       "notes": [
         "Advantage on next 1 attack roll against target before end of next turn (2/3/4 attacks at 5th/11th/17th level)"
-      ]
-    }
+      ],
+      "castScaling": {
+        "attackPhrase": {
+          "mode": "cantrip_tiers",
+          "tiers": [
+            [
+              1,
+              "next attack roll"
+            ],
+            [
+              5,
+              "next 2 attack rolls"
+            ],
+            [
+              11,
+              "next 3 attack rolls"
+            ],
+            [
+              17,
+              "next 4 attack rolls"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Advantage on your {attackPhrase} against the target before the end of your next turn."
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Combustive Shot",
@@ -14036,10 +20672,70 @@ const SW5E_POWERS = [
         "Ignited"
       ],
       "notes": [
-        "Debuff: Ignited (techcasting ability modifier fire damage at start of turn; +1d4/2d4/3d4 at L5/11/17)"
-      ]
+        "Debuff: Ignited ({techMod} fire damage at start of turn; +1d4/2d4/3d4 at L5/11/17)"
+      ],
+      "castScaling": {
+        "ignitedDmg": {
+          "mode": "cantrip_tiers",
+          "tiers": [
+            [
+              1,
+              "{techMod}"
+            ],
+            [
+              5,
+              "1d4{techModTerm}"
+            ],
+            [
+              11,
+              "2d4{techModTerm}"
+            ],
+            [
+              17,
+              "3d4{techModTerm}"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff: Ignited ({ignitedDmg} fire damage at start of target's turn until extinguished)."
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Ignited",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "round"
+        },
+        "note": "Target hit by ranged weapon attack becomes Ignited ({techMod} fire damage; +1d4/2d4/3d4 at L5/11/17).",
+        "castScaling": {
+          "ignitedDmg": {
+            "mode": "cantrip_tiers",
+            "tiers": [
+              [
+                1,
+                "{techMod}"
+              ],
+              [
+                5,
+                "1d4{techModTerm}"
+              ],
+              [
+                11,
+                "2d4{techModTerm}"
+              ],
+              [
+                17,
+                "3d4{techModTerm}"
+              ]
+            ]
+          }
+        },
+        "scaledNote": "Target hit by ranged weapon attack becomes Ignited ({ignitedDmg} fire damage at start of its turn until extinguished)."
+      }
+    ],
     "combat": {
       "delivery": "weapon_attack",
       "hasSave": false,
@@ -14074,7 +20770,8 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "scaledLabel": "extra on ranged hit"
         },
         {
           "kind": "damage",
@@ -14118,7 +20815,47 @@ const SW5E_POWERS = [
         "actor": "target",
         "kind": "damage",
         "formula": "{intMod}",
-        "note": "Ignited target takes fire damage equal to your techcasting ability modifier (+1d4/2d4/3d4 at L5/11/17) at the start of its turn until extinguished."
+        "note": "Ignited target takes {techMod} fire damage (+1d4/2d4/3d4 at L5/11/17) at the start of its turn until extinguished.",
+        "castScaling": {
+          "ignitedDmg": {
+            "mode": "cantrip_tiers",
+            "tiers": [
+              [
+                1,
+                "{techMod}"
+              ],
+              [
+                5,
+                "1d4{techModTerm}"
+              ],
+              [
+                11,
+                "2d4{techModTerm}"
+              ],
+              [
+                17,
+                "3d4{techModTerm}"
+              ]
+            ]
+          }
+        },
+        "scaledNote": "Ignited target takes {ignitedDmg} fire damage at the start of its turn until extinguished."
+      }
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "damageType": "fire",
+        "doublesOnCrit": false,
+        "condition": "Ignited",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "round"
+        },
+        "note": "Target becomes Ignited (takes {techMod} fire damage at start of its turn; +1d4/2d4/3d4 at L5/11/17 until extinguished)."
       }
     ]
   },
@@ -14135,11 +20872,22 @@ const SW5E_POWERS = [
     "ongoing": false,
     "prerequisite": "",
     "roles": [
-      "Damage"
+      "Damage",
+      "Control"
     ],
     "description": "You emit a burst of cold energy at a creature within range. Make a ranged tech attack against the target. On a hit, it takes 1d8 cold damage, and gains 1 slowed level until the start of your next turn.\n\nThe power's damage increases by 1d8 when you reach 5th level (2d8), 11th level (3d8), and 17th level (4d8).",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Slowed",
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "note": "On a hit, target gains 1 slowed level until the start of your next turn."
+      }
+    ],
     "combat": {
       "delivery": "attack",
       "hasSave": false,
@@ -14182,6 +20930,24 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "condition": "Slowed",
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "note": "Target gains 1 slowed level until the start of your next turn."
+      }
+    ],
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Hit: 1 slowed level until the start of your next turn"
+      ]
     }
   },
   {
@@ -14272,7 +21038,28 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "radius",
+      "size": 5,
+      "origin": "target"
+    },
+    "riders": [
+      {
+        "timing": "onHit",
+        "diceCount": 1,
+        "dieSize": 4,
+        "damageType": "fire",
+        "doublesOnCrit": false,
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "none"
+        },
+        "note": "Each creature within 5 feet of target makes a Dexterity save or takes 1d4 fire (2d4/3d4/4d4 at L5/11/17)."
+      }
+    ]
   },
   {
     "name": "Dismantle",
@@ -14336,7 +21123,9 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any"
   },
   {
     "name": "Echo Blast",
@@ -14373,7 +21162,31 @@ const SW5E_POWERS = [
           "dieSize": 8,
           "flat": 0,
           "damageType": "sonic",
-          "label": "per target (1/2/3/4 targets at L1/5/11/17)"
+          "label": "per target (1/2/3/4 targets at L1/5/11/17; chain ≤30 ft, no consecutive repeat)",
+          "castScaling": {
+            "targetPhrase": {
+              "mode": "cantrip_tiers",
+              "tiers": [
+                [
+                  1,
+                  "1 target"
+                ],
+                [
+                  5,
+                  "2 targets, per target (chain ≤30 ft, no consecutive repeat)"
+                ],
+                [
+                  11,
+                  "3 targets, per target (chain ≤30 ft, no consecutive repeat)"
+                ],
+                [
+                  17,
+                  "4 targets, per target (chain ≤30 ft, no consecutive repeat)"
+                ]
+              ]
+            }
+          },
+          "scaledLabel": "{targetPhrase}"
         }
       ],
       "saveAbility": "Wisdom",
@@ -14382,6 +21195,25 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "projectileCount": {
+      "base": 1,
+      "cantripTiers": [
+        [
+          5,
+          2
+        ],
+        [
+          11,
+          3
+        ],
+        [
+          17,
+          4
+        ]
+      ]
     }
   },
   {
@@ -14435,7 +21267,8 @@ const SW5E_POWERS = [
                 4
               ]
             ]
-          }
+          },
+          "label": "5-ft sphere around you (excludes you)"
         }
       ],
       "saveAbility": "Dexterity",
@@ -14444,6 +21277,14 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 5,
+      "origin": "self",
+      "excludesSelf": true
     }
   },
   {
@@ -14464,7 +21305,17 @@ const SW5E_POWERS = [
     ],
     "description": "Lightning springs from you to deliver a shock to a creature you try to touch. Make a melee tech attack against the target. You have advantage on the attack roll if the target is made of metal or wearing armor made of metal. On a hit, the target takes 1d8 lightning damage and becomes shocked until the start of its next turn.\n\nThis power's damage increases by 1d8 when you reach 5th level (2d8), 11th level (3d8), and 17th level (4d8).",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Shocked",
+        "durationSpec": {
+          "anchor": "startOfTargetNextTurn"
+        },
+        "note": "On a hit, target becomes shocked until the start of its next turn."
+      }
+    ],
     "combat": {
       "delivery": "attack",
       "hasSave": false,
@@ -14498,7 +21349,8 @@ const SW5E_POWERS = [
                 4
               ]
             ]
-          }
+          },
+          "label": "advantage on attack roll if target is made of metal or wearing metal armor"
         }
       ],
       "attackMode": "melee",
@@ -14507,7 +21359,19 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "condition": "Shocked",
+        "durationSpec": {
+          "anchor": "startOfTargetNextTurn"
+        },
+        "note": "Target becomes shocked until the start of its next turn."
+      }
+    ]
   },
   {
     "name": "Encrypted Message",
@@ -14544,6 +21408,13 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "round"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "any",
+    "effects": {
+      "notes": [
+        "Private encrypted commlink whisper to 1 creature within 120 ft with a commlink (target can send encrypted reply only you hear; uninterceptable by unenhanced means); travels around corners and through solid objects if familiar with target (blocked by 1 ft stone, 1 in common metal, thin lead, or 3 ft wood)"
+      ]
     }
   },
   {
@@ -14581,7 +21452,31 @@ const SW5E_POWERS = [
           "dieSize": 4,
           "flat": 0,
           "damageType": "cold",
-          "label": "5/10/15/20-ft cube at L1/5/11/17"
+          "label": "5/10/15/20-ft cube at L1/5/11/17; quenches flames & prevents object ignition for 1 min",
+          "castScaling": {
+            "cubeSize": {
+              "mode": "cantrip_tiers",
+              "tiers": [
+                [
+                  1,
+                  "5-foot cube"
+                ],
+                [
+                  5,
+                  "up to 10-foot cube"
+                ],
+                [
+                  11,
+                  "up to 15-foot cube"
+                ],
+                [
+                  17,
+                  "up to 20-foot cube"
+                ]
+              ]
+            }
+          },
+          "scaledLabel": "{cubeSize}; quenches flames & prevents object ignition for 1 min"
         }
       ],
       "saveAbility": "Constitution",
@@ -14590,6 +21485,13 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any",
+    "aoe": {
+      "shape": "cube",
+      "size": 5,
+      "origin": "point"
     }
   },
   {
@@ -14653,7 +21555,15 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "note": "Target moves 5 feet in a random direction (d4: 1 north, 2 south, 3 east, 4 west) if it can move and its speed is at least 5 feet (no opportunity attacks; doesn't move if blocked)."
+      }
+    ]
   },
   {
     "name": "Illusory Strike",
@@ -14691,7 +21601,69 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "startOfOwnNextTurn"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Debuff: Illusory duplicate in your space (only target can see); target has disadvantage on its next attack roll against you before start of caster's next turn (next 2/3/4 attacks at L5/11/17)"
+      ],
+      "castScaling": {
+        "dupPhrase": {
+          "mode": "cantrip_tiers",
+          "tiers": [
+            [
+              1,
+              "1 illusory duplicate"
+            ],
+            [
+              5,
+              "2 illusory duplicates"
+            ],
+            [
+              11,
+              "3 illusory duplicates"
+            ],
+            [
+              17,
+              "4 illusory duplicates"
+            ]
+          ]
+        },
+        "attackPhrase": {
+          "mode": "cantrip_tiers",
+          "tiers": [
+            [
+              1,
+              "next attack roll"
+            ],
+            [
+              5,
+              "next 2 attack rolls"
+            ],
+            [
+              11,
+              "next 3 attack rolls"
+            ],
+            [
+              17,
+              "next 4 attack rolls"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff: {dupPhrase} in your space (only target can see); target has disadvantage on its {attackPhrase} against you before start of your next turn."
+    },
+    "riders": [
+      {
+        "timing": "onHit",
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "note": "Illusory duplicate in your space (only target can see); target has disadvantage on its next attack roll against you before the start of your next turn (next 2/3/4 attacks at L5/11/17)."
+      }
+    ]
   },
   {
     "name": "Ion Blast",
@@ -14744,7 +21716,8 @@ const SW5E_POWERS = [
                 4
               ]
             ]
-          }
+          },
+          "label": "1 creature, or 2 creatures within 5 ft"
         }
       ],
       "saveAbility": "Dexterity",
@@ -14753,7 +21726,10 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "targetMultiplier": 2
   },
   {
     "name": "Ionic Strike",
@@ -14808,7 +21784,8 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "scaledLabel": "extra on melee hit"
         },
         {
           "kind": "damage",
@@ -14842,6 +21819,53 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "startOfOwnNextTurn"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "diceCount": 1,
+        "dieSize": 6,
+        "damageType": "ion",
+        "doublesOnCrit": false,
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "note": "If target willingly takes a reaction before start of your next turn, it takes 1d6 ion (2d6/3d6/4d6 at L5/11/17) and the power ends."
+      }
+    ],
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Debuff: Wreathed in ionic discharge until start of caster's next turn; if target willingly takes a reaction before then, takes 1d6 ion (2d6/3d6/4d6 at L5/11/17) and power ends"
+      ],
+      "castScaling": {
+        "reactionDice": {
+          "mode": "cantrip_dice",
+          "baseCount": 1,
+          "dieSize": 6,
+          "tiers": [
+            [
+              1,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              11,
+              3
+            ],
+            [
+              17,
+              4
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff: Wreathed in ionic discharge until start of your next turn; if target willingly takes a reaction before then, takes {reactionDice} ion and power ends."
     }
   },
   {
@@ -14877,7 +21901,9 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none"
   },
   {
     "name": "Jet of Flame",
@@ -14901,11 +21927,63 @@ const SW5E_POWERS = [
         "type": "actionGrant",
         "zone": "action",
         "name": "Hurl Jet of Flame",
-        "summary": "Action (ends power): ranged tech attack 30 ft for 1d8 fire (2d8/3d8/4d8 at L5/11/17); sheds 10/10 ft light while held.",
+        "summary": "Action (ends power): ranged tech attack {techAttack} (30 ft) for 1d8 fire (2d8/3d8/4d8 at L5/11/17), ignites unattended flammable objects; sheds 10/10 ft light while held.",
         "cadence": "unlimited",
         "durationSpec": {
           "anchor": "instant"
-        }
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "damage": {
+          "formula": "1d8",
+          "damageType": "fire",
+          "kind": "damage",
+          "doublesOnCrit": true,
+          "scaling": {
+            "mode": "cantrip",
+            "dicePerTier": 1,
+            "dieSize": 8
+          }
+        },
+        "onMiss": {
+          "endsEffect": "Jet of Flame",
+          "note": "Attacking with the flame ends the power hit or miss."
+        },
+        "castScaling": {
+          "fireDice": {
+            "mode": "cantrip_dice",
+            "baseCount": 1,
+            "dieSize": 8,
+            "tiers": [
+              [
+                1,
+                1
+              ],
+              [
+                5,
+                2
+              ],
+              [
+                11,
+                3
+              ],
+              [
+                17,
+                4
+              ]
+            ]
+          }
+        },
+        "scaledSummary": "Action (ends power): ranged tech attack {techAttack} (30 ft) for {fireDice} fire, ignites unattended flammable objects."
+      },
+      {
+        "type": "weaponRule",
+        "kind": "illumination",
+        "params": {
+          "bright": 10,
+          "dim": 10
+        },
+        "note": "10-foot bright light (+10-foot dim light); dismiss as an action or recast to end."
       }
     ],
     "combat": {
@@ -14952,6 +22030,39 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 10,
       "unit": "minute"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "effects": {
+      "notes": [
+        "10-foot bright light + 10-foot dim light; dismiss as an action, recast, or hurl (30-foot ranged tech attack, 1d8–4d8 fire, ignites unattended flammables) to end"
+      ],
+      "castScaling": {
+        "fireDice": {
+          "mode": "cantrip_dice",
+          "baseCount": 1,
+          "dieSize": 8,
+          "tiers": [
+            [
+              1,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              11,
+              3
+            ],
+            [
+              17,
+              4
+            ]
+          ]
+        }
+      },
+      "activeNote": "10-foot bright light + 10-foot dim light; dismiss as an action, recast, or hurl (30-foot ranged tech attack {techAttack}, {fireDice} fire, ignites unattended flammables) to end."
     }
   },
   {
@@ -14983,7 +22094,8 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Dexterity"
+      "saveAbility": "Dexterity",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -14993,9 +22105,11 @@ const SW5E_POWERS = [
     },
     "effects": {
       "notes": [
-        "Object sheds bright light in a 20-foot radius and dim light for an additional 20 feet (action to dismiss)"
+        "Object (≤10 ft) sheds bright light in a 20-foot radius and dim light for an additional 20 feet; opaque cover blocks light; ends if cast again or dismissed as an action (Dexterity saving throw if held/worn by hostile creature)"
       ]
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any"
   },
   {
     "name": "Mending",
@@ -15030,7 +22144,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any"
   },
   {
     "name": "Minor Defibrillation",
@@ -15094,7 +22210,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any"
   },
   {
     "name": "Minor Hologram",
@@ -15121,7 +22239,7 @@ const SW5E_POWERS = [
       "hasArea": false,
       "hasDamage": false,
       "hasHealing": false,
-      "isSingleTarget": true,
+      "isSingleTarget": false,
       "isSelfRange": false,
       "canExtend": true,
       "rolls": []
@@ -15131,6 +22249,13 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none",
+    "effects": {
+      "notes": [
+        "1 minor tech effect within 10 ft: instantaneous harmless sensory effect, light/snuff light source, or clean/soil ≤1-ft cube object; chill/warm/flavor ≤1-ft cube nonliving material (1 hr); color/mark/symbol on object or surface (1 hr); or handheld trinket/illusory image (until end of your next turn); up to 3 active non-instantaneous effects (action to dismiss)"
+      ]
     }
   },
   {
@@ -15159,7 +22284,18 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Move up to 4 dim-light orbs (10-foot radius each) up to 60 feet to a new spot within 120 feet."
+        "summary": "Move up to 4 dim-light orbs (or combined Medium form; 10-foot radius each) up to 60 feet to a new spot within 120 feet (must stay within 20 feet of another light; winks out beyond 120 feet).",
+        "resolutionKind": "utility",
+        "targetScope": "none"
+      },
+      {
+        "type": "weaponRule",
+        "kind": "illumination",
+        "params": {
+          "bright": 0,
+          "dim": 10
+        },
+        "note": "Up to 4 orbs (or 1 Medium humanoid form), each shedding 10-ft-radius dim light; must stay within 20 ft of another light and wink out beyond 120 ft."
       }
     ],
     "combat": {
@@ -15176,7 +22312,21 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none",
+    "aoe": {
+      "shape": "radius",
+      "size": 10,
+      "origin": "point"
+    },
+    "effects": {
+      "notes": [
+        "Up to 4 hovering orbs (or 1 Medium vaguely humanoid form), each shedding 10-ft dim light; each light must stay within 20 ft of another and winks out beyond 120 ft"
+      ]
     }
   },
   {
@@ -15212,7 +22362,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none"
   },
   {
     "name": "Pheromone Burst",
@@ -15227,11 +22379,26 @@ const SW5E_POWERS = [
     "ongoing": false,
     "prerequisite": "",
     "roles": [
+      "Damage",
       "Control"
     ],
     "description": "You expel a burst of mood-altering pheromones around you. Each creature within range other than you must succeed on a Charisma saving throw or take 1d4 poison damage and become frightened of you until the start of its next turn. A creature that is immune to the poisoned condition is not frightened.\n\nThis power's damage increases by 1d4 when you reach 5th level (2d4), 11th level (3d4), and 17th level (4d4).",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Frightened",
+        "save": {
+          "ability": "Charisma",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "startOfTargetNextTurn"
+        },
+        "note": "On a failed Charisma save, target is frightened of you until the start of its next turn (immune if immune to poisoned)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -15283,7 +22450,25 @@ const SW5E_POWERS = [
       "notes": [
         "Debuff: Frightened until start of target's next turn (creatures immune to Poisoned are not frightened)"
       ]
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 5,
+      "origin": "self",
+      "excludesSelf": true
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "condition": "Frightened",
+        "durationSpec": {
+          "anchor": "startOfTargetNextTurn"
+        },
+        "note": "Target is frightened of you until the start of its next turn (immune if immune to poisoned)."
+      }
+    ]
   },
   {
     "name": "Poison Spray",
@@ -15345,7 +22530,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Pressure Crush",
@@ -15398,7 +22585,8 @@ const SW5E_POWERS = [
                 4
               ]
             ]
-          }
+          },
+          "label": "target grappled/restrained by you or your effect has disadv on save"
         }
       ],
       "saveAbility": "Strength",
@@ -15407,7 +22595,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Production Values",
@@ -15444,6 +22634,43 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "minute"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none",
+    "aoe": {
+      "shape": "cube",
+      "size": 5,
+      "origin": "point"
+    },
+    "effects": {
+      "notes": [
+        "1 minor tech effect within 30 ft: 3× louder/altered voice (1 min), alter unenhanced electronic lights (1 min), harmless ground tremors (1 min), sound up to 1 min, open/shut unlocked door or window, alter eye appearance (1 min), or purely visual ≤5-ft cube illusory object; up to 3 active 1-min effects (6 at 5th, 9 at 11th, 12 at 17th; action to dismiss); witnessing creature can use its action for Intelligence (Investigation) vs DC {techDC} (becomes faint on success)"
+      ],
+      "castScaling": {
+        "maxActive": {
+          "mode": "cantrip_flat",
+          "base": 3,
+          "tiers": [
+            [
+              1,
+              3
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              11,
+              9
+            ],
+            [
+              17,
+              12
+            ]
+          ]
+        }
+      },
+      "activeNote": "Minor tech effect within 30 ft (up to {maxActive} active 1-min effects; action to dismiss; Intelligence (Investigation) vs DC {techDC} reveals illusion as faint)."
     }
   },
   {
@@ -15472,7 +22699,21 @@ const SW5E_POWERS = [
         "Debuff (droid/construct, Medium or smaller): Incapacitated until start of caster's next turn (repeats Charisma saving throw on damage or hostile power)"
       ]
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Incapacitated",
+        "save": {
+          "ability": "Charisma",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "note": "Medium or smaller droid/construct is Incapacitated until start of your next turn (repeats Charisma save on damage or hostile power)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -15484,12 +22725,15 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": false,
       "rolls": [],
-      "saveAbility": "Charisma"
+      "saveAbility": "Charisma",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "startOfOwnNextTurn"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Rime Shot",
@@ -15516,7 +22760,17 @@ const SW5E_POWERS = [
         "Debuff: 1 slowed level until end of target's turn"
       ]
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Slowed",
+        "durationSpec": {
+          "anchor": "endOfTargetTurn"
+        },
+        "note": "On a hit, target gains 1 slowed level until the end of its turn."
+      }
+    ],
     "combat": {
       "delivery": "weapon_attack",
       "hasSave": false,
@@ -15551,7 +22805,8 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "scaledLabel": "extra on ranged hit"
         }
       ],
       "attackMode": "ranged",
@@ -15560,7 +22815,19 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "endOfTargetTurn"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "condition": "Slowed",
+        "durationSpec": {
+          "anchor": "endOfTargetTurn"
+        },
+        "note": "Target gains 1 slowed level until the end of its turn."
+      }
+    ]
   },
   {
     "name": "Rime Strike",
@@ -15584,10 +22851,46 @@ const SW5E_POWERS = [
       "targetDebuff": true,
       "slowedLevels": 1,
       "notes": [
-        "Debuff: 1 slowed level until start of caster's next turn; takes 1d8 cold (2d8/3d8/4d8 at L5/11/17) if it does not move at least 5 ft before then"
-      ]
+        "Debuff: 1 slowed level until start of caster's next turn; takes 1d8 cold (2d8/3d8/4d8 at L5/11/17) if it does not move at least 5 ft before then, and power ends"
+      ],
+      "castScaling": {
+        "stillDice": {
+          "mode": "cantrip_dice",
+          "baseCount": 1,
+          "dieSize": 8,
+          "tiers": [
+            [
+              1,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              11,
+              3
+            ],
+            [
+              17,
+              4
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff: 1 slowed level until start of your next turn; takes {stillDice} cold if it does not move at least 5 ft before then, and power ends."
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Slowed",
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "note": "On a hit, target gains 1 slowed level until the start of your next turn."
+      }
+    ],
     "combat": {
       "delivery": "weapon_attack",
       "hasSave": false,
@@ -15622,7 +22925,8 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "scaledLabel": "extra on melee hit"
         },
         {
           "kind": "damage",
@@ -15656,7 +22960,23 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "startOfOwnNextTurn"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "diceCount": 1,
+        "dieSize": 8,
+        "damageType": "cold",
+        "doublesOnCrit": false,
+        "condition": "Slowed",
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "note": "Target gains 1 slowed level; if it does not move at least 5 feet before start of your next turn, it takes 1d8 cold (2d8/3d8/4d8 at L5/11/17), and the power ends."
+      }
+    ]
   },
   {
     "name": "Short Circuit",
@@ -15676,6 +22996,12 @@ const SW5E_POWERS = [
     ],
     "description": "You electrocute a creature within range. Make a ranged tech attack against the creature. On a hit, the target takes 1d8 lightning damage. If the target is a droid, construct, or has a tech focus, it has disadvantage on the first attack roll it makes against you until the end of your next turn. \n\nThis power's damage increases by 1d8 when you reach 5th level (2d8), 11th level (3d8), and 17th level (4d8).",
     "higherLevel": "",
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Debuff: if target is a droid, construct, or has a tech focus, it has disadvantage on its first attack roll against you until the end of your next turn"
+      ]
+    },
     "activeEffects": [],
     "combat": {
       "delivery": "attack",
@@ -15719,7 +23045,18 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "endOfOwnNextTurn"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "durationSpec": {
+          "anchor": "endOfSourceNextTurn"
+        },
+        "note": "If target is a droid, construct, or has a tech focus, it has disadvantage on its first attack roll against you until the end of your next turn."
+      }
+    ]
   },
   {
     "name": "Sonic Shot",
@@ -15734,11 +23071,22 @@ const SW5E_POWERS = [
     "ongoing": true,
     "prerequisite": "",
     "roles": [
-      "Damage"
+      "Damage",
+      "Control"
     ],
     "description": "As part of the action used to cast this power, you must make a ranged weapon attack against one creature within your weapon's range, otherwise the power fails. On a hit, the target suffers the attack's normal effects, and it becomes wreathed in a sonic barrier until the start of your next turn. If the target willingly moves before then, it immediately takes sonic damage equal to your techcasting ability modifier, becomes deafened until the start of your next turn, and the power ends.\n\nThis power's damage increases when you reach higher levels. At 5th level, the ranged attack deals an extra 1d6 sonic damage to the target, and the damage the target takes for moving increases to 1d6 + your techcasting ability modifier.  Both damage rolls increase by an additional 1d6 at 11th and 17th level.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Deafened",
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "note": "If the hit target willingly moves before the start of your next turn, it becomes deafened until the start of your next turn, and the power ends."
+      }
+    ],
     "combat": {
       "delivery": "weapon_attack",
       "hasSave": false,
@@ -15773,7 +23121,8 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "scaledLabel": "extra on ranged hit"
         },
         {
           "kind": "damage",
@@ -15808,6 +23157,50 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "startOfOwnNextTurn"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "damageType": "sonic",
+        "doublesOnCrit": false,
+        "condition": "Deafened",
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "note": "If target willingly moves before start of your next turn, it takes {techMod} sonic (+1d6/2d6/3d6 at L5/11/17), becomes deafened until start of your next turn, and the power ends."
+      }
+    ],
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Debuff: Wreathed in sonic barrier until start of caster's next turn; if target willingly moves before then, takes {techMod} sonic (+1d6/2d6/3d6 at L5/11/17), becomes Deafened until start of caster's next turn, and power ends"
+      ],
+      "castScaling": {
+        "moveDmg": {
+          "mode": "cantrip_tiers",
+          "tiers": [
+            [
+              1,
+              "{techMod}"
+            ],
+            [
+              5,
+              "1d6{techModTerm}"
+            ],
+            [
+              11,
+              "2d6{techModTerm}"
+            ],
+            [
+              17,
+              "3d6{techModTerm}"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff: Wreathed in sonic barrier until start of your next turn; if target willingly moves before then, takes {moveDmg} sonic, becomes Deafened until start of your next turn, and power ends."
     }
   },
   {
@@ -15835,7 +23228,7 @@ const SW5E_POWERS = [
       "hasArea": false,
       "hasDamage": true,
       "hasHealing": false,
-      "isSingleTarget": true,
+      "isSingleTarget": false,
       "isSelfRange": false,
       "canExtend": false,
       "rolls": [
@@ -15862,7 +23255,8 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "scaledLabel": "extra on melee hit"
         },
         {
           "kind": "damage",
@@ -15904,9 +23298,69 @@ const SW5E_POWERS = [
         "kind": "damage",
         "inArea": true,
         "formula": "1d4",
-        "note": "Hostile creature ending its turn within 5 ft of you takes 1d4 sonic damage (2d4/3d4/4d4 at L5/11/17)."
+        "note": "Hostile creature ending its turn within 5 ft of you takes 1d4 sonic damage (2d4/3d4/4d4 at L5/11/17).",
+        "castScaling": {
+          "humDice": {
+            "mode": "cantrip_dice",
+            "baseCount": 1,
+            "dieSize": 4,
+            "tiers": [
+              [
+                1,
+                1
+              ],
+              [
+                5,
+                2
+              ],
+              [
+                11,
+                3
+              ],
+              [
+                17,
+                4
+              ]
+            ]
+          }
+        },
+        "scaledNote": "Hostile creature ending its turn within 5 ft of you takes {humDice} sonic damage."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "auraRadius": "5 feet",
+    "effects": {
+      "castScaling": {
+        "humDice": {
+          "mode": "cantrip_dice",
+          "baseCount": 1,
+          "dieSize": 4,
+          "tiers": [
+            [
+              1,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              11,
+              3
+            ],
+            [
+              17,
+              4
+            ]
+          ]
+        }
+      },
+      "activeNote": "Disturbing hum (5-ft aura) until start of your next turn; hostile creatures ending their turn within 5 ft take {humDice} sonic damage.",
+      "notes": [
+        "Disturbing hum (5-ft aura) until start of your next turn; hostile creatures ending their turn within 5 ft take 1d4 sonic damage (scales at higher levels)."
+      ]
+    }
   },
   {
     "name": "Spectrum Ray",
@@ -15969,7 +23423,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Stinger",
@@ -16039,7 +23495,18 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "startOfOwnNextTurn"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "note": "If target is a humanoid or beast, it cannot regain hit points until the start of your next turn."
+      }
+    ]
   },
   {
     "name": "Storming Shot",
@@ -16065,10 +23532,46 @@ const SW5E_POWERS = [
         "Shocked"
       ],
       "notes": [
-        "Debuff: Shocked until end of caster's next turn"
-      ]
+        "Debuff: Shocked until end of caster's next turn; if another shocked creature is within 30 ft (closest if multiple), lightning arcs between both for 1d6 lightning (2d6/3d6/4d6 at L5/11/17)"
+      ],
+      "castScaling": {
+        "arcDice": {
+          "mode": "cantrip_dice",
+          "baseCount": 1,
+          "dieSize": 6,
+          "tiers": [
+            [
+              1,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              11,
+              3
+            ],
+            [
+              17,
+              4
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff: Shocked until end of your next turn; if another shocked creature is within 30 ft (closest if multiple), lightning arcs between both for {arcDice} lightning."
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Shocked",
+        "durationSpec": {
+          "anchor": "endOfSourceNextTurn"
+        },
+        "note": "On a hit, target becomes shocked until the end of your next turn."
+      }
+    ],
     "combat": {
       "delivery": "weapon_attack",
       "hasSave": false,
@@ -16103,7 +23606,8 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "scaledLabel": "extra on ranged hit"
         },
         {
           "kind": "damage",
@@ -16137,7 +23641,23 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "endOfOwnNextTurn"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "diceCount": 1,
+        "dieSize": 6,
+        "damageType": "lightning",
+        "doublesOnCrit": false,
+        "condition": "Shocked",
+        "durationSpec": {
+          "anchor": "endOfSourceNextTurn"
+        },
+        "note": "Target becomes shocked until end of your next turn; if another shocked creature is within 30 ft (closest if multiple), lightning arcs between both for 1d6–4d6 lightning."
+      }
+    ]
   },
   {
     "name": "Targeting Shot",
@@ -16192,7 +23712,8 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "scaledLabel": "extra on ranged hit"
         }
       ],
       "attackMode": "ranged",
@@ -16201,6 +23722,23 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "endOfOwnNextTurn"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "durationSpec": {
+          "anchor": "endOfSourceNextTurn"
+        },
+        "note": "Small target only visible to you marks the creature; your next attack roll against it before the end of your next turn can't suffer from disadvantage."
+      }
+    ],
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Target marked (visible only to you): your next attack roll against it before end of your next turn can't suffer from disadvantage"
+      ]
     }
   },
   {
@@ -16224,7 +23762,33 @@ const SW5E_POWERS = [
       "checkBonus": "+1d4",
       "notes": [
         "Add 1d4 (scales to 1d6/1d8/1d10 at 5th/11th/17th level) to one ability check; power then ends"
-      ]
+      ],
+      "castScaling": {
+        "die": {
+          "mode": "cantrip_die",
+          "baseCount": 1,
+          "dieSize": 4,
+          "tiers": [
+            [
+              1,
+              4
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              11,
+              8
+            ],
+            [
+              17,
+              10
+            ]
+          ]
+        }
+      },
+      "activeNote": "Add {die} to one ability check before the power ends (power then ends)."
     },
     "activeEffects": [
       {
@@ -16232,7 +23796,56 @@ const SW5E_POWERS = [
         "skills": "all",
         "mode": "die",
         "value": "1d4",
-        "condition": "once before Temporary Boost ends (d6/d8/d10 at 5th/11th/17th level)"
+        "condition": "once before Temporary Boost ends (d6/d8/d10 at 5th/11th/17th level)",
+        "scaling": {
+          "mode": "cantrip_die",
+          "tiers": [
+            [
+              1,
+              4
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              11,
+              8
+            ],
+            [
+              17,
+              10
+            ]
+          ]
+        },
+        "castScaling": {
+          "die": {
+            "mode": "cantrip_die",
+            "baseCount": 1,
+            "dieSize": 4,
+            "tiers": [
+              [
+                1,
+                4
+              ],
+              [
+                5,
+                6
+              ],
+              [
+                11,
+                8
+              ],
+              [
+                17,
+                10
+              ]
+            ]
+          }
+        },
+        "scaledValue": "{die}",
+        "scaledCondition": "once before Temporary Boost ends",
+        "scaledPillLabel": "+{die} one ability check"
       }
     ],
     "combat": {
@@ -16273,14 +23886,17 @@ const SW5E_POWERS = [
                 10
               ]
             ]
-          }
+          },
+          "scaledLabel": "Once before power ends"
         }
       ]
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Tri-Shot",
@@ -16317,7 +23933,7 @@ const SW5E_POWERS = [
           "dieSize": 8,
           "flat": 0,
           "damageType": "energy",
-          "label": "1 target (d6×2 / d4×3)",
+          "label": "1 target: d8 (or 2 targets: d6 each / 3 targets: d4 each; ≤10 ft apart)",
           "scaling": {
             "mode": "cantrip",
             "tiers": [
@@ -16334,7 +23950,56 @@ const SW5E_POWERS = [
                 4
               ]
             ]
-          }
+          },
+          "castScaling": {
+            "twoTargetDice": {
+              "mode": "cantrip_dice",
+              "baseCount": 1,
+              "dieSize": 6,
+              "tiers": [
+                [
+                  1,
+                  1
+                ],
+                [
+                  5,
+                  2
+                ],
+                [
+                  11,
+                  3
+                ],
+                [
+                  17,
+                  4
+                ]
+              ]
+            },
+            "threeTargetDice": {
+              "mode": "cantrip_dice",
+              "baseCount": 1,
+              "dieSize": 4,
+              "tiers": [
+                [
+                  1,
+                  1
+                ],
+                [
+                  5,
+                  2
+                ],
+                [
+                  11,
+                  3
+                ],
+                [
+                  17,
+                  4
+                ]
+              ]
+            }
+          },
+          "scaledLabel": "1 target: {rollDice} (or 2 targets: {twoTargetDice} each / 3 targets: {threeTargetDice} each; ≤10 ft apart)"
         }
       ],
       "saveAbility": "Dexterity",
@@ -16343,7 +24008,9 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Venomous Strike",
@@ -16397,7 +24064,8 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "scaledLabel": "extra on melee hit"
         },
         {
           "kind": "damage",
@@ -16431,7 +24099,19 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "diceCount": 1,
+        "dieSize": 4,
+        "damageType": "poison",
+        "doublesOnCrit": true,
+        "note": "If you were hidden from the target, it takes an additional 1d4 poison (2d4/3d4/4d4 at L5/11/17)."
+      }
+    ]
   },
   {
     "name": "Vortex Shot",
@@ -16486,17 +24166,31 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "scaledLabel": "extra on ranged hit (10-ft Strength save pull)"
         }
       ],
       "saveAbility": "Strength",
       "attackMode": "ranged",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "save": {
+          "ability": "Strength",
+          "saveEffect": "none"
+        },
+        "note": "Each Large or smaller creature within 10 feet of the target makes a Strength save or is pulled to the nearest unoccupied space adjacent to the target."
+      }
+    ]
   },
   {
     "name": "Ward",
@@ -16516,11 +24210,6 @@ const SW5E_POWERS = [
     "description": "You emit a powerful force field that deflects incoming attacks. Until the end of your next turn, you have resistance against kinetic, energy, and ion damage dealt by weapon attacks.",
     "higherLevel": "",
     "effects": {
-      "resistances": [
-        "kinetic",
-        "energy",
-        "ion"
-      ],
       "notes": [
         "Resistance to kinetic, energy, and ion damage dealt by weapons until end of next turn"
       ]
@@ -16530,19 +24219,22 @@ const SW5E_POWERS = [
         "type": "defense",
         "kind": "resistance",
         "damageType": "kinetic",
-        "condition": "from weapon attacks"
+        "condition": "from weapon attacks",
+        "sourceFilter": "weapons"
       },
       {
         "type": "defense",
         "kind": "resistance",
         "damageType": "energy",
-        "condition": "from weapon attacks"
+        "condition": "from weapon attacks",
+        "sourceFilter": "weapons"
       },
       {
         "type": "defense",
         "kind": "resistance",
         "damageType": "ion",
-        "condition": "from weapon attacks"
+        "condition": "from weapon attacks",
+        "sourceFilter": "weapons"
       }
     ],
     "combat": {
@@ -16560,7 +24252,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "endOfOwnNextTurn"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Warding Shot",
@@ -16584,7 +24278,33 @@ const SW5E_POWERS = [
       "targetDebuff": true,
       "notes": [
         "Debuff: first damage dealt before start of caster's next turn reduced by 1d6 (scales 2d6/3d6/4d6)"
-      ]
+      ],
+      "castScaling": {
+        "reductionDice": {
+          "mode": "cantrip_dice",
+          "baseCount": 1,
+          "dieSize": 6,
+          "tiers": [
+            [
+              1,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              11,
+              3
+            ],
+            [
+              17,
+              4
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff: first damage target deals before start of your next turn is reduced by {reductionDice}."
     },
     "activeEffects": [],
     "combat": {
@@ -16629,7 +24349,18 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "startOfOwnNextTurn"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "note": "Dim barrier surrounds target; the first time it would deal damage before the start of your next turn, that damage is reduced by 1d6 (2d6/3d6/4d6 at L5/11/17)."
+      }
+    ]
   },
   {
     "name": "Warp Strike",
@@ -16645,7 +24376,8 @@ const SW5E_POWERS = [
     "prerequisite": "",
     "roles": [
       "Damage",
-      "Control"
+      "Control",
+      "Mobility"
     ],
     "description": "As part of the action used to cast this power, you must make a melee weapon attack against one creature within your reach, otherwise the power fails. On a hit, the target suffers the attack’s normal effects, and you can teleport to an unoccupied space of your choice within 10 feet of you. If you teleport to a space within 5 feet of the target, the target cannot take reactions until the end of its next turn.\n\nThis power’s damage increases when you reach higher levels. At 5th level, the melee attack deals an extra 1d6 energy damage to the target. This extra energy damage increases to 2d6 at 11th level and 3d6 at 17th level.",
     "higherLevel": "",
@@ -16691,7 +24423,8 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "scaledLabel": "extra on melee hit"
         }
       ],
       "attackMode": "melee",
@@ -16700,7 +24433,18 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "endOfTargetNextTurn"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        },
+        "note": "You can teleport to an unoccupied space of your choice within 10 feet; if you land within 5 feet of the target, it cannot take reactions until the end of its next turn."
+      }
+    ]
   },
   {
     "name": "Wire Line",
@@ -16763,7 +24507,15 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "note": "If the target is Large or smaller, pull it up to 10 feet closer to you."
+      }
+    ]
   },
   {
     "name": "Absorb Energy",
@@ -16771,6 +24523,9 @@ const SW5E_POWERS = [
     "level": 1,
     "alignment": "",
     "castingPeriod": "Reaction",
+    "triggerEvent": "onTakeDamage",
+    "reactionPhase": "damagePhase",
+    "reactionModifierKind": "damageMitigation",
     "castingPeriodText": "1 reaction, which you take when you take acid, cold, energy, fire, ion, kinetic, lightning, or sonic damage",
     "range": "Self",
     "duration": "1 round",
@@ -16787,7 +24542,18 @@ const SW5E_POWERS = [
       "choiceKind": "absorbEnergyDamageType",
       "notes": [
         "Reaction: resistance to chosen damage type until start of next turn; next melee hit deals +1d6 (+1d6/upcast) of that type"
-      ]
+      ],
+      "castScaling": {
+        "extraDice": {
+          "mode": "upcast_dice",
+          "baseLevel": 1,
+          "everyLevels": 1,
+          "baseCount": 1,
+          "dieSize": 6,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "Resistance to chosen damage type until start of next turn; next melee hit deals +{extraDice} of that type, then power ends."
     },
     "activeEffects": [
       {
@@ -16802,7 +24568,44 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Absorb Energy",
-        "text": "First melee hit on next turn deals +1d6 $choice damage (+1d6/slot above 1st)."
+        "text": "First melee hit on next turn deals +1d6 $choice damage (+1d6/slot above 1st), then the power ends.",
+        "castScaling": {
+          "extraDice": {
+            "mode": "upcast_dice",
+            "baseLevel": 1,
+            "everyLevels": 1,
+            "baseCount": 1,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledText": "First melee hit on next turn deals +{extraDice} $choice damage, then the power ends."
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "melee",
+        "extraDice": "1d6",
+        "damageType": "$choice",
+        "doublesOnCrit": true,
+        "cadence": "oncePerTurn",
+        "scaling": {
+          "mode": "upcast",
+          "baseLevel": 1,
+          "everyLevels": 1,
+          "dicePerLevel": 1
+        },
+        "note": "First melee hit on next turn deals +1d6 $choice damage (+1d6/slot above 1st), then the power ends.",
+        "castScaling": {
+          "extraDice": {
+            "mode": "upcast_dice",
+            "baseLevel": 1,
+            "everyLevels": 1,
+            "baseCount": 1,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "First melee hit on next turn deals +{extraDice} $choice damage, then the power ends."
       }
     ],
     "combat": {
@@ -16836,7 +24639,9 @@ const SW5E_POWERS = [
     "durationSpec": {
       "anchor": "startOfOwnNextTurn"
     },
-    "reactionKind": "standard"
+    "reactionKind": "standard",
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Acid Wind",
@@ -16856,7 +24661,21 @@ const SW5E_POWERS = [
     ],
     "description": "You produce a breeze full of stinging acid droplets. Each creature in a 15-foot cube originating from you must make a Constitution saving throw. On a failed save, a creature takes 2d4 acid damage and is blinded until the end of your next turn. On a successful save, the creature takes half as much damage and isn't blinded.\n\n***Overcharge Tech.*** When you cast this power using a tech slot of 2nd level or higher, the damage increases by 1d4 for each slot level above 1st.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Blinded",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "half"
+        },
+        "durationSpec": {
+          "anchor": "endOfSourceNextTurn"
+        },
+        "note": "On a failed Constitution save, target is blinded until the end of your next turn."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -16897,7 +24716,24 @@ const SW5E_POWERS = [
       "notes": [
         "Blinded until the end of the caster's next turn on a failed Constitution save."
       ]
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cube",
+      "size": 15,
+      "origin": "self"
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "condition": "Blinded",
+        "durationSpec": {
+          "anchor": "endOfSourceNextTurn"
+        },
+        "note": "Target is blinded until the end of your next turn."
+      }
+    ]
   },
   {
     "name": "Adrenaline",
@@ -16938,7 +24774,10 @@ const SW5E_POWERS = [
     "durationSpec": {
       "anchor": "instant"
     },
-    "reactionKind": "standard"
+    "reactionKind": "standard",
+    "triggerEvent": "onRollInitiative",
+    "targetScope": "selfOrAllies",
+    "resolutionKind": "targeted"
   },
   {
     "name": "Aid Droid",
@@ -16989,7 +24828,9 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Alarm",
@@ -17013,9 +24854,14 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "rests",
         "title": "Alarm",
-        "text": "20-ft cube warded until next short/long rest: mental ping within 1 mile wakes you, or audible bell within 60 ft."
+        "text": "Door, window, or ≤20-ft cube warded until next short/long rest (designated creatures excluded): alerts when a Tiny or larger creature touches or enters — mental ping within 1 mile (awakens you if sleeping), or audible hand bell for 10 seconds within 60 ft."
       }
     ],
+    "effects": {
+      "notes": [
+        "Wards door, window, or ≤20-ft cube (designated creatures excluded): alerts when a Tiny or larger creature touches or enters — mental ping within 1 mile (wakes you if sleeping) or audible hand bell for 10 sec within 60 ft"
+      ]
+    },
     "combat": {
       "delivery": "none",
       "hasSave": false,
@@ -17031,6 +24877,13 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "untilShortOrLongRest"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none",
+    "aoe": {
+      "shape": "cube",
+      "size": 20,
+      "origin": "point"
     }
   },
   {
@@ -17066,7 +24919,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none"
   },
   {
     "name": "Bacta Pack",
@@ -17085,7 +24940,66 @@ const SW5E_POWERS = [
     ],
     "description": "You create a luminescent pack of bacta in any space, occupied or unoccupied, within range. The pack remains in its space until it is activated by any creature you choose. If the space you choose is occupied by a creature you have designated, it can use its reaction to immediately activate the pack; otherwise, a creature within 5 feet of the pack can use a bonus action to touch it and activate it.\n\nWhen the pack is activated by a designated creature, that creature regains hit points equal to 1d6 + your techcasting ability modifier, and the pack is consumed. If the power ends before the pack has been activated, it becomes useless and disintegrates. This power has no effect on droids or constructs.\n\n***Overcharge Tech.*** When you cast this power using a tech slot of 2nd level or higher, you may either increase the healing of a single pack by 1d6 for each slot level above 1st, or create another pack in a separate space, with one additional pack for each slot level above 1st.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "contextualNote",
+        "surface": "combat.bonus",
+        "title": "Bacta Pack",
+        "text": "Designated creature activates pack (reaction if in space, bonus action within 5 ft) for 1d6{techModTerm} HP and consumes pack (disintegrates when power ends; Overcharge Tech: +1d6/slot or +1 pack/slot; excludes droids/constructs).",
+        "castScaling": {
+          "healing": {
+            "mode": "upcast_dice",
+            "baseLevel": 1,
+            "baseCount": 1,
+            "dieSize": 6,
+            "dicePerStep": 1
+          },
+          "packOption": {
+            "mode": "upcast_tiers",
+            "baseLevel": 1,
+            "tiers": [
+              [
+                1,
+                ""
+              ],
+              [
+                2,
+                " (or 2 packs for 1d6{techModTerm} HP each)"
+              ],
+              [
+                3,
+                " (or 3 packs for 1d6{techModTerm} HP each)"
+              ],
+              [
+                4,
+                " (or 4 packs for 1d6{techModTerm} HP each)"
+              ],
+              [
+                5,
+                " (or 5 packs for 1d6{techModTerm} HP each)"
+              ],
+              [
+                6,
+                " (or 6 packs for 1d6{techModTerm} HP each)"
+              ],
+              [
+                7,
+                " (or 7 packs for 1d6{techModTerm} HP each)"
+              ],
+              [
+                8,
+                " (or 8 packs for 1d6{techModTerm} HP each)"
+              ],
+              [
+                9,
+                " (or 9 packs for 1d6{techModTerm} HP each)"
+              ]
+            ]
+          }
+        },
+        "scaledText": "Designated creature activates pack (reaction if in space, bonus action within 5 ft) for {healing}{techModTerm} HP{packOption}; pack is consumed (no droids/constructs)."
+      }
+    ],
     "combat": {
       "delivery": "none",
       "hasSave": false,
@@ -17110,7 +25024,52 @@ const SW5E_POWERS = [
             "baseLevel": 1,
             "stepLevels": 1,
             "perStepDice": 1
-          }
+          },
+          "castScaling": {
+            "packLabel": {
+              "mode": "upcast_tiers",
+              "baseLevel": 1,
+              "tiers": [
+                [
+                  1,
+                  "Single pack (no droids/constructs)"
+                ],
+                [
+                  2,
+                  "Single pack (or 2 packs at 1d6{techModTerm} each; no droids/constructs)"
+                ],
+                [
+                  3,
+                  "Single pack (or 3 packs at 1d6{techModTerm} each; no droids/constructs)"
+                ],
+                [
+                  4,
+                  "Single pack (or 4 packs at 1d6{techModTerm} each; no droids/constructs)"
+                ],
+                [
+                  5,
+                  "Single pack (or 5 packs at 1d6{techModTerm} each; no droids/constructs)"
+                ],
+                [
+                  6,
+                  "Single pack (or 6 packs at 1d6{techModTerm} each; no droids/constructs)"
+                ],
+                [
+                  7,
+                  "Single pack (or 7 packs at 1d6{techModTerm} each; no droids/constructs)"
+                ],
+                [
+                  8,
+                  "Single pack (or 8 packs at 1d6{techModTerm} each; no droids/constructs)"
+                ],
+                [
+                  9,
+                  "Single pack (or 9 packs at 1d6{techModTerm} each; no droids/constructs)"
+                ]
+              ]
+            }
+          },
+          "scaledLabel": "{packLabel}"
         }
       ]
     },
@@ -17122,9 +25081,63 @@ const SW5E_POWERS = [
     },
     "effects": {
       "notes": [
-        "Designated creature activates pack (reaction if in space, bonus action within 5 ft) for 1d6 + techcasting modifier HP (no effect on droids or constructs)"
-      ]
-    }
+        "Designated creature activates pack (reaction if in space, bonus action within 5 ft) for 1d6{techModTerm} HP and consumes pack (disintegrates when power ends; Overcharge Tech: +1d6/slot or +1 pack/slot; excludes droids/constructs)"
+      ],
+      "castScaling": {
+        "healing": {
+          "mode": "upcast_dice",
+          "baseLevel": 1,
+          "baseCount": 1,
+          "dieSize": 6,
+          "dicePerStep": 1
+        },
+        "packOption": {
+          "mode": "upcast_tiers",
+          "baseLevel": 1,
+          "tiers": [
+            [
+              1,
+              ""
+            ],
+            [
+              2,
+              " (or 2 packs for 1d6{techModTerm} HP each)"
+            ],
+            [
+              3,
+              " (or 3 packs for 1d6{techModTerm} HP each)"
+            ],
+            [
+              4,
+              " (or 4 packs for 1d6{techModTerm} HP each)"
+            ],
+            [
+              5,
+              " (or 5 packs for 1d6{techModTerm} HP each)"
+            ],
+            [
+              6,
+              " (or 6 packs for 1d6{techModTerm} HP each)"
+            ],
+            [
+              7,
+              " (or 7 packs for 1d6{techModTerm} HP each)"
+            ],
+            [
+              8,
+              " (or 8 packs for 1d6{techModTerm} HP each)"
+            ],
+            [
+              9,
+              " (or 9 packs for 1d6{techModTerm} HP each)"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Designated creature activates pack (reaction if in space, bonus action within 5 ft) for {healing}{techModTerm} HP{packOption}; consumed on use or disintegrates when power ends (no droids/constructs)."
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies"
   },
   {
     "name": "Barrage",
@@ -17161,7 +25174,17 @@ const SW5E_POWERS = [
           "dieSize": 6,
           "flat": 0,
           "damageType": "kinetic",
-          "label": "projectiles (1 dmg each)",
+          "label": "projectiles (1 dmg each, split among up to 4 targets; +1 target/slot above 1st)",
+          "castScaling": {
+            "targets": {
+              "mode": "upcast_flat",
+              "base": 4,
+              "baseLevel": 1,
+              "everyLevels": 1,
+              "perStep": 1
+            }
+          },
+          "scaledLabel": "projectiles (1 dmg each, split among up to {targets} targets)",
           "scaling": {
             "mode": "upcast",
             "baseLevel": 1,
@@ -17176,7 +25199,10 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "targetMultiplier": 1
   },
   {
     "name": "Buffer",
@@ -17199,11 +25225,26 @@ const SW5E_POWERS = [
     "effects": {
       "notes": [
         "Grants 1d4 + 4 temporary HP (+5/slot above 1st)"
-      ]
+      ],
+      "castScaling": {
+        "tempHpDice": {
+          "mode": "upcast_dice",
+          "baseCount": 1,
+          "dieSize": 4,
+          "flat": 4,
+          "baseLevel": 1,
+          "everyLevels": 1,
+          "dicePerStep": 0,
+          "flatPerStep": 5
+        }
+      },
+      "activeNote": "Grants {tempHpDice} temporary HP"
     },
     "activeEffects": [
       {
         "type": "hpMod",
+        "tempHPDurationBound": true,
+        "endsWhenTempHpDepleted": true,
         "tempHPFormula": "1d4 + 4 (+5/slot above 1st)",
         "tempHPDiceCount": 1,
         "tempHPDieSize": 4,
@@ -17243,7 +25284,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Condense/Vaporize",
@@ -17278,6 +25321,13 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none",
+    "aoe": {
+      "shape": "cube",
+      "size": 30,
+      "origin": "point"
     }
   },
   {
@@ -17313,7 +25363,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none"
   },
   {
     "name": "Countermeasures",
@@ -17342,6 +25394,14 @@ const SW5E_POWERS = [
         "type": "combatTrait",
         "kind": "other",
         "note": "Countermeasures: immune to Homing Rockets; hidden from location-revealing tech powers unless caster passes Intelligence saving throw; creatures have disadvantage on Wisdom (Survival) checks to track you"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Countermeasures",
+        "pillLabel": "Immune: Homing Rockets; anti-scan & tracking",
+        "pillTone": "immunity",
+        "text": "Immune to Homing Rockets; you and worn/carried objects cannot be detected by location-revealing tech powers (such as Scan Area or Frequency Scan) unless the caster succeeds on an Intelligence saving throw; creatures have disadvantage on Wisdom (Survival) checks to track you."
       }
     ],
     "combat": {
@@ -17355,14 +25415,17 @@ const SW5E_POWERS = [
       "isSelfRange": true,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Intelligence"
+      "saveAbility": "Intelligence",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "timed",
       "value": 10,
       "unit": "minute"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Cryogenic Blast",
@@ -17424,7 +25487,31 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "radius",
+      "size": 5,
+      "origin": "target"
+    },
+    "onMiss": {
+      "note": "Hit or miss, the shard explodes in a 5-foot radius (Dexterity save or 2d6 cold damage, +1d6/slot above 1st)."
+    },
+    "riders": [
+      {
+        "timing": "onHit",
+        "diceCount": 2,
+        "dieSize": 6,
+        "damageType": "cold",
+        "doublesOnCrit": false,
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "none"
+        },
+        "note": "Hit or miss, target and each creature within 5 ft must make a Dexterity saving throw or take 2d6 cold (+1d6/slot above 1st)."
+      }
+    ]
   },
   {
     "name": "Cryogenic Blow",
@@ -17448,15 +25535,88 @@ const SW5E_POWERS = [
       "targetDebuff": true,
       "slowedLevels": 1,
       "notes": [
-        "Debuff: 1 slowed level (Strength saving throw at start of each turn)"
-      ]
+        "Next weapon hit: +1d6 cold (+1d6/slot above 1st) and Strength saving throw or 1 slowed level (repeat Strength saving throw at start of each turn)"
+      ],
+      "castScaling": {
+        "extraDice": {
+          "mode": "upcast_dice",
+          "baseLevel": 1,
+          "everyLevels": 1,
+          "baseCount": 1,
+          "dieSize": 6,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "Next weapon hit deals +{extraDice} cold; Strength save DC {techDC} or 1 slowed level."
     },
     "activeEffects": [
       {
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Cryogenic Blow",
-        "text": "Next weapon hit deals +1d6 cold (+1d6/slot above 1st) and target makes a Strength saving throw or gains 1 level of slowed."
+        "text": "Next weapon hit deals +1d6 cold (+1d6/slot above 1st) and target makes a Strength saving throw or gains 1 level of slowed.",
+        "castScaling": {
+          "extraDice": {
+            "mode": "upcast_dice",
+            "baseLevel": 1,
+            "everyLevels": 1,
+            "baseCount": 1,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledText": "Next weapon hit deals +{extraDice} cold and target makes a Strength saving throw or gains 1 level of slowed."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Slowed",
+        "save": {
+          "ability": "Strength",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration"
+        },
+        "note": "Next weapon hit deals +1d6 cold (+1d6/slot above 1st) and inflicts 1 slowed level on failed Strength save (start-of-turn Strength saving throw ends).",
+        "castScaling": {
+          "extraDice": {
+            "mode": "upcast_dice",
+            "baseLevel": 1,
+            "everyLevels": 1,
+            "baseCount": 1,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "Next weapon hit deals +{extraDice} cold and inflicts 1 slowed level on failed Strength save DC {techDC}."
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "weapon",
+        "extraDice": "1d6",
+        "damageType": "cold",
+        "doublesOnCrit": true,
+        "cadence": "oncePerTurn",
+        "scaling": {
+          "mode": "upcast",
+          "baseLevel": 1,
+          "everyLevels": 1,
+          "dicePerLevel": 1,
+          "dieSize": 6
+        },
+        "condition": "next weapon hit (+1d6/slot above 1st; Strength saving throw or 1 slowed level)",
+        "castScaling": {
+          "extraDice": {
+            "mode": "upcast_dice",
+            "baseLevel": 1,
+            "everyLevels": 1,
+            "baseCount": 1,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledCondition": "next weapon hit (+{extraDice} cold; Strength saving throw or 1 slowed level)"
       }
     ],
     "combat": {
@@ -17485,7 +25645,8 @@ const SW5E_POWERS = [
           }
         }
       ],
-      "saveAbility": "Strength"
+      "saveAbility": "Strength",
+      "saveEffect": "none"
     },
     "source": "Expanded Content",
     "durationSpec": {
@@ -17501,6 +25662,22 @@ const SW5E_POWERS = [
         },
         "endOnSuccess": true,
         "note": "Target repeats Strength saving throw at the start of each of its turns, ending the slowed condition on a success."
+      }
+    ],
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "riders": [
+      {
+        "timing": "onHit",
+        "save": {
+          "ability": "Strength",
+          "saveEffect": "none"
+        },
+        "condition": "Slowed",
+        "durationSpec": {
+          "anchor": "concentration"
+        },
+        "note": "On failed Strength save, target gains 1 level of slowed for the duration (repeats Strength saving throw at the start of each of its turns to end)."
       }
     ]
   },
@@ -17522,7 +25699,45 @@ const SW5E_POWERS = [
     ],
     "description": "A wave of cold energy spreads out from you. Each creature in a 15-foot cone must make a Constitution saving throw. On a failed save, a creature takes 2d6 cold damage and gains 1 slowed level until the end of its next turn. On a success, it takes half as much damage, and suffers no additional effect.\n\n***Overcharge Tech.*** When you cast this power using a tech slot of 2nd level or higher, the damage increases by 1d6 for each slot level above 1st. At 3rd level or above, a creature gains 2 slowed levels on a failed save. At 5th level or above, a creature gains 3 slowed levels on a failed save. At 7th level or above, a creature gains 4 slowed levels on a failed save.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Slowed",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "half"
+        },
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        },
+        "note": "On a failed Constitution save, target gains 1 slowed level (+1 at 3rd/5th/7th slot, up to 4) until the end of its next turn.",
+        "castScaling": {
+          "slowedPhrase": {
+            "mode": "upcast_tiers",
+            "tiers": [
+              {
+                "minLevel": 1,
+                "value": "1 slowed level"
+              },
+              {
+                "minLevel": 3,
+                "value": "2 slowed levels"
+              },
+              {
+                "minLevel": 5,
+                "value": "3 slowed levels"
+              },
+              {
+                "minLevel": 7,
+                "value": "4 slowed levels"
+              }
+            ]
+          }
+        },
+        "scaledNote": "On a failed Constitution save, target gains {slowedPhrase} until the end of its next turn."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -17545,7 +25760,8 @@ const SW5E_POWERS = [
             "baseLevel": 1,
             "stepLevels": 1,
             "perStepDice": 1
-          }
+          },
+          "scaledLabel": "15-ft cone (failed save: {slowedPhrase} until end of next turn)"
         }
       ],
       "saveAbility": "Constitution",
@@ -17559,8 +25775,49 @@ const SW5E_POWERS = [
       "targetDebuff": true,
       "notes": [
         "Failed Constitution save: 1 slowed level until the end of the target's next turn (2 at 3rd+, 3 at 5th+, 4 at 7th+ level)."
-      ]
-    }
+      ],
+      "castScaling": {
+        "slowedPhrase": {
+          "mode": "upcast_tiers",
+          "tiers": [
+            {
+              "minLevel": 1,
+              "value": "1 slowed level"
+            },
+            {
+              "minLevel": 3,
+              "value": "2 slowed levels"
+            },
+            {
+              "minLevel": 5,
+              "value": "3 slowed levels"
+            },
+            {
+              "minLevel": 7,
+              "value": "4 slowed levels"
+            }
+          ]
+        }
+      },
+      "activeNote": "Failed Constitution save: {slowedPhrase} until the end of the target's next turn."
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cone",
+      "size": 15,
+      "origin": "self"
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "condition": "Slowed",
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        },
+        "note": "Target gains 1 slowed level (+1 at 3rd/5th/7th slot, up to 4) until the end of its next turn."
+      }
+    ]
   },
   {
     "name": "Decryption Program",
@@ -17602,7 +25859,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Delayed Detonator",
@@ -17631,7 +25890,64 @@ const SW5E_POWERS = [
           "anchor": "instant"
         },
         "name": "Detonate Delayed Detonator",
-        "summary": "Reaction: Detonate early (5-ft radius per detonator; Dexterity save for half of 1d8 fire + 1d8 kinetic damage), ending the power."
+        "summary": "Detonate early (5-ft radius per detonator; Dexterity save for half of 1d8 fire + 1d8 kinetic damage; overlapping areas affect a creature only once), ending the power.",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "triggerEvent": "onActionUse",
+        "aoe": {
+          "shape": "radius",
+          "size": 5,
+          "origin": "point"
+        },
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "half"
+        },
+        "castScaling": {
+          "detonatorLabel": {
+            "mode": "upcast_tiers",
+            "baseLevel": 1,
+            "tiers": [
+              [
+                1,
+                "1 detonator"
+              ],
+              [
+                2,
+                "2 detonators"
+              ],
+              [
+                3,
+                "3 detonators"
+              ],
+              [
+                4,
+                "4 detonators"
+              ],
+              [
+                5,
+                "5 detonators"
+              ],
+              [
+                6,
+                "6 detonators"
+              ],
+              [
+                7,
+                "7 detonators"
+              ],
+              [
+                8,
+                "8 detonators"
+              ],
+              [
+                9,
+                "9 detonators"
+              ]
+            ]
+          }
+        },
+        "scaledSummary": "Detonate {detonatorLabel} early (5-ft radius each; DC {techDC} Dexterity save for 1d8 fire + 1d8 kinetic, half on success; overlapping areas affect a creature only once), ending the power."
       }
     ],
     "combat": {
@@ -17650,14 +25966,104 @@ const SW5E_POWERS = [
           "diceCount": 1,
           "dieSize": 8,
           "flat": 0,
-          "damageType": "fire"
+          "damageType": "fire",
+          "castScaling": {
+            "detonatorLabel": {
+              "mode": "upcast_tiers",
+              "baseLevel": 1,
+              "tiers": [
+                [
+                  1,
+                  "1 detonator"
+                ],
+                [
+                  2,
+                  "2 detonators"
+                ],
+                [
+                  3,
+                  "3 detonators"
+                ],
+                [
+                  4,
+                  "4 detonators"
+                ],
+                [
+                  5,
+                  "5 detonators"
+                ],
+                [
+                  6,
+                  "6 detonators"
+                ],
+                [
+                  7,
+                  "7 detonators"
+                ],
+                [
+                  8,
+                  "8 detonators"
+                ],
+                [
+                  9,
+                  "9 detonators"
+                ]
+              ]
+            }
+          },
+          "scaledLabel": "{detonatorLabel} (5-ft radius each; no overlap)"
         },
         {
           "kind": "damage",
           "diceCount": 1,
           "dieSize": 8,
           "flat": 0,
-          "damageType": "kinetic"
+          "damageType": "kinetic",
+          "castScaling": {
+            "detonatorLabel": {
+              "mode": "upcast_tiers",
+              "baseLevel": 1,
+              "tiers": [
+                [
+                  1,
+                  "1 detonator"
+                ],
+                [
+                  2,
+                  "2 detonators"
+                ],
+                [
+                  3,
+                  "3 detonators"
+                ],
+                [
+                  4,
+                  "4 detonators"
+                ],
+                [
+                  5,
+                  "5 detonators"
+                ],
+                [
+                  6,
+                  "6 detonators"
+                ],
+                [
+                  7,
+                  "7 detonators"
+                ],
+                [
+                  8,
+                  "8 detonators"
+                ],
+                [
+                  9,
+                  "9 detonators"
+                ]
+              ]
+            }
+          },
+          "scaledLabel": "{detonatorLabel} (5-ft radius each; no overlap)"
         }
       ],
       "saveAbility": "Dexterity",
@@ -17676,9 +26082,157 @@ const SW5E_POWERS = [
           "ability": "Dexterity"
         },
         "formula": "1d8 fire + 1d8 kinetic",
-        "note": "Detonator(s) explode (5-ft radius; Dexterity save for half of 1d8 fire + 1d8 kinetic damage), ending the power."
+        "note": "Detonator(s) explode (5-ft radius per detonator; Dexterity save for half of 1d8 fire + 1d8 kinetic damage; overlapping areas affect a creature only once), ending the power.",
+        "castScaling": {
+          "detonatorSubject": {
+            "mode": "upcast_tiers",
+            "baseLevel": 1,
+            "tiers": [
+              [
+                1,
+                "1 detonator explodes"
+              ],
+              [
+                2,
+                "2 detonators explode"
+              ],
+              [
+                3,
+                "3 detonators explode"
+              ],
+              [
+                4,
+                "4 detonators explode"
+              ],
+              [
+                5,
+                "5 detonators explode"
+              ],
+              [
+                6,
+                "6 detonators explode"
+              ],
+              [
+                7,
+                "7 detonators explode"
+              ],
+              [
+                8,
+                "8 detonators explode"
+              ],
+              [
+                9,
+                "9 detonators explode"
+              ]
+            ]
+          }
+        },
+        "scaledNote": "{detonatorSubject} (5-ft radius each; DC {techDC} Dexterity save for 1d8 fire + 1d8 kinetic, half on success; overlapping areas affect a creature only once), ending the power."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "radius",
+      "size": 5,
+      "origin": "point"
+    },
+    "projectileCount": {
+      "base": 1,
+      "upcastPerSlot": 1
+    },
+    "effects": {
+      "notes": [
+        "Detonator(s) explode at the start of your next turn (or early as a reaction): 5-ft radius, Dexterity saving throw for 1d8 fire + 1d8 kinetic damage (half on success), ending the power. Overcharge Tech: +1 detonator per slot above 1st (explode simultaneously; overlapping areas affect a creature only once)."
+      ],
+      "castScaling": {
+        "detonatorLabel": {
+          "mode": "upcast_tiers",
+          "baseLevel": 1,
+          "tiers": [
+            [
+              1,
+              "1 detonator"
+            ],
+            [
+              2,
+              "2 detonators"
+            ],
+            [
+              3,
+              "3 detonators"
+            ],
+            [
+              4,
+              "4 detonators"
+            ],
+            [
+              5,
+              "5 detonators"
+            ],
+            [
+              6,
+              "6 detonators"
+            ],
+            [
+              7,
+              "7 detonators"
+            ],
+            [
+              8,
+              "8 detonators"
+            ],
+            [
+              9,
+              "9 detonators"
+            ]
+          ]
+        },
+        "detonatorSubject": {
+          "mode": "upcast_tiers",
+          "baseLevel": 1,
+          "tiers": [
+            [
+              1,
+              "1 detonator explodes"
+            ],
+            [
+              2,
+              "2 detonators explode"
+            ],
+            [
+              3,
+              "3 detonators explode"
+            ],
+            [
+              4,
+              "4 detonators explode"
+            ],
+            [
+              5,
+              "5 detonators explode"
+            ],
+            [
+              6,
+              "6 detonators explode"
+            ],
+            [
+              7,
+              "7 detonators explode"
+            ],
+            [
+              8,
+              "8 detonators explode"
+            ],
+            [
+              9,
+              "9 detonators explode"
+            ]
+          ]
+        }
+      },
+      "activeNote": "{detonatorSubject} at start of your next turn (or early as a reaction): 5-ft radius each, DC {techDC} Dexterity save for 1d8 fire + 1d8 kinetic (half on success; overlapping areas affect a creature only once)."
+    }
   },
   {
     "name": "Detect Enhancement",
@@ -17712,7 +26266,9 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "See a faint aura around any visible creature or object within 30 feet that bears an enhancement."
+        "summary": "See a faint aura around any visible creature or object within 30 feet that bears an enhancement.",
+        "resolutionKind": "utility",
+        "targetScope": "self"
       }
     ],
     "combat": {
@@ -17730,6 +26286,13 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "aoe": {
+      "shape": "radius",
+      "size": 30,
+      "origin": "self"
     }
   },
   {
@@ -17738,6 +26301,9 @@ const SW5E_POWERS = [
     "level": 1,
     "alignment": "",
     "castingPeriod": "Reaction",
+    "triggerEvent": "onTakeDamage",
+    "reactionPhase": "damagePhase",
+    "reactionModifierKind": "retaliate",
     "castingPeriodText": "1 reaction, which you take in response to being damaged by a creature within 60 feet of you that you can see",
     "range": "60 feet",
     "duration": "Instantaneous",
@@ -17782,7 +26348,9 @@ const SW5E_POWERS = [
     "durationSpec": {
       "anchor": "instant"
     },
-    "reactionKind": "standard"
+    "reactionKind": "standard",
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Energy Shield",
@@ -17790,6 +26358,9 @@ const SW5E_POWERS = [
     "level": 1,
     "alignment": "",
     "castingPeriod": "Reaction",
+    "triggerEvent": "onHit",
+    "reactionPhase": "preDamage",
+    "reactionModifierKind": "acBoost",
     "castingPeriodText": "1 reaction, which you take when you are hit by an attack",
     "range": "Self",
     "duration": "1 round",
@@ -17829,7 +26400,9 @@ const SW5E_POWERS = [
     "durationSpec": {
       "anchor": "startOfOwnNextTurn"
     },
-    "reactionKind": "standard"
+    "reactionKind": "standard",
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Execute Command",
@@ -17860,7 +26433,8 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": false,
       "rolls": [],
-      "saveAbility": "Intelligence"
+      "saveAbility": "Intelligence",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -17871,9 +26445,56 @@ const SW5E_POWERS = [
     "effects": {
       "targetDebuff": true,
       "notes": [
-        "Debuff (droid/construct): must follow one-word command on its next turn (Approach, Deactivate, Drop, Flee, or Halt); piloted constructs add non-incapacitated pilot's Intelligence modifier to Intelligence saving throw"
-      ]
-    }
+        "Debuff (droid/construct): must follow one-word command on its next turn (Approach, Deactivate [prone + end turn], Drop, Flee, or Halt; ends if unable to follow); piloted constructs add non-incapacitated pilot's Intelligence modifier to Intelligence saving throw (Overcharge Tech: +1 droid/construct per slot above 1st within 30 ft of each other)"
+      ],
+      "castScaling": {
+        "targets": {
+          "mode": "upcast_tiers",
+          "baseLevel": 1,
+          "tiers": [
+            [
+              1,
+              "1 droid or construct"
+            ],
+            [
+              2,
+              "up to 2 droids or constructs within 30 ft of each other"
+            ],
+            [
+              3,
+              "up to 3 droids or constructs within 30 ft of each other"
+            ],
+            [
+              4,
+              "up to 4 droids or constructs within 30 ft of each other"
+            ],
+            [
+              5,
+              "up to 5 droids or constructs within 30 ft of each other"
+            ],
+            [
+              6,
+              "up to 6 droids or constructs within 30 ft of each other"
+            ],
+            [
+              7,
+              "up to 7 droids or constructs within 30 ft of each other"
+            ],
+            [
+              8,
+              "up to 8 droids or constructs within 30 ft of each other"
+            ],
+            [
+              9,
+              "up to 9 droids or constructs within 30 ft of each other"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff ({targets}): must follow one-word command on its next turn (Approach, Deactivate [prone + end turn], Drop, Flee, or Halt; ends if unable to follow); piloted constructs add non-incapacitated pilot's Intelligence modifier to Intelligence save"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Expeditious Retreat",
@@ -17894,7 +26515,7 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "effects": {
       "notes": [
-        "Can take the Dash action as a bonus action on each turn"
+        "Take the Dash action when you cast this power and as a bonus action on each turn"
       ]
     },
     "activeEffects": [
@@ -17906,7 +26527,13 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Take the Dash action."
+        "summary": "Take the Dash action (also on cast).",
+        "resolutionKind": "standardAction",
+        "targetScope": "self",
+        "standardActionId": "dash",
+        "modifiesActions": [
+          "Dash"
+        ]
       }
     ],
     "combat": {
@@ -17924,7 +26551,10 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "sustainActionZone": "bonus",
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Fabricate Minor Trap",
@@ -17951,7 +26581,126 @@ const SW5E_POWERS = [
         "reactionKind": "standard",
         "cadence": "unlimited",
         "name": "Trigger Minor Trap ($choice)",
-        "summary": "When a creature you can see enters or moves within your warded 30-foot sphere, trigger your $choice trap (Blaster: Dexterity saving throw 2d10 energy [+1d10/slot] half; Pitfall: Dexterity saving throw 15-ft pit; Snare: Strength saving throw 1d6 kinetic [+1d6/slot] half and Restrained until start of its next turn)."
+        "summary": "When a creature you can see enters or moves within your warded 30-ft sphere, trigger your $choice trap (Blaster: Dexterity save 2d10 energy [+1d10/slot; 5-ft/2 slots ≥3rd sphere] half; Pitfall: Dexterity save or fall in 5-ft wide, 15-ft deep pit [+5 ft depth/slot, +5 ft width/2 slots ≥3rd; no manufactured terrain, flying avoids], success prone within 5 ft; Snare: Strength save [Large+ adv; shifts at 3rd+] 1d6 kinetic [+1d6/slot] half & Restrained until start of next turn, success ends movement).",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "triggerEvent": "onActionUse",
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "half"
+        },
+        "damage": {
+          "formula": "2d10",
+          "damageType": "energy",
+          "kind": "damage",
+          "scaling": {
+            "mode": "upcast",
+            "baseLevel": 1,
+            "everyLevels": 1,
+            "dicePerLevel": 1,
+            "dieSize": 10
+          }
+        },
+        "castScaling": {
+          "blasterDamage": {
+            "mode": "upcast_dice",
+            "baseLevel": 1,
+            "baseCount": 2,
+            "dieSize": 10,
+            "everyLevels": 1,
+            "dicePerStep": 1
+          },
+          "blasterArea": {
+            "mode": "upcast_tiers",
+            "baseLevel": 1,
+            "tiers": [
+              [
+                1,
+                ""
+              ],
+              [
+                3,
+                ", 5-ft-radius sphere"
+              ],
+              [
+                5,
+                ", 10-ft-radius sphere"
+              ],
+              [
+                7,
+                ", 15-ft-radius sphere"
+              ],
+              [
+                9,
+                ", 20-ft-radius sphere"
+              ]
+            ]
+          },
+          "pitDiameter": {
+            "mode": "upcast_flat",
+            "baseLevel": 1,
+            "base": 5,
+            "everyLevels": 2,
+            "perStep": 5
+          },
+          "pitDepth": {
+            "mode": "upcast_flat",
+            "baseLevel": 1,
+            "base": 15,
+            "everyLevels": 1,
+            "perStep": 5
+          },
+          "snareDamage": {
+            "mode": "upcast_dice",
+            "baseLevel": 1,
+            "baseCount": 1,
+            "dieSize": 6,
+            "everyLevels": 1,
+            "dicePerStep": 1
+          },
+          "snareSizeAdv": {
+            "mode": "upcast_tiers",
+            "baseLevel": 1,
+            "tiers": [
+              [
+                1,
+                "Large+ adv"
+              ],
+              [
+                3,
+                "Huge+ adv"
+              ],
+              [
+                5,
+                "Gargantuan adv"
+              ],
+              [
+                7,
+                "no size adv"
+              ]
+            ]
+          }
+        },
+        "scaledSummary": "When a creature you can see enters or moves within your warded 30-ft sphere, trigger your $choice trap (Blaster: DC {techDC} Dexterity save {blasterDamage} energy{blasterArea}, half; Pitfall: DC {techDC} Dexterity save or fall in {pitDiameter}-ft-wide, {pitDepth}-ft-deep pit [no manufactured terrain, flying avoids], success prone within 5 ft; Snare: DC {techDC} Strength save [{snareSizeAdv}] {snareDamage} kinetic, half & Restrained until start of next turn, success ends movement)."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": [
+          "Prone",
+          "Restrained"
+        ],
+        "save": {
+          "ability": "Strength",
+          "saveEffect": "half"
+        },
+        "durationSpec": {
+          "anchor": "startOfTargetNextTurn"
+        },
+        "note": "Pitfall success: prone within 5 ft; Snare failed Strength save: restrained until start of its next turn."
       }
     ],
     "combat": {
@@ -17977,7 +26726,36 @@ const SW5E_POWERS = [
             "baseLevel": 1,
             "stepLevels": 1,
             "perStepDice": 1
-          }
+          },
+          "castScaling": {
+            "blasterArea": {
+              "mode": "upcast_tiers",
+              "baseLevel": 1,
+              "tiers": [
+                [
+                  1,
+                  ""
+                ],
+                [
+                  3,
+                  ", 5-ft-radius sphere"
+                ],
+                [
+                  5,
+                  ", 10-ft-radius sphere"
+                ],
+                [
+                  7,
+                  ", 15-ft-radius sphere"
+                ],
+                [
+                  9,
+                  ", 20-ft-radius sphere"
+                ]
+              ]
+            }
+          },
+          "scaledLabel": "Blaster (Dexterity saving throw, half{blasterArea})"
         },
         {
           "kind": "damage",
@@ -17991,7 +26769,32 @@ const SW5E_POWERS = [
             "baseLevel": 1,
             "stepLevels": 1,
             "perStepDice": 1
-          }
+          },
+          "castScaling": {
+            "snareSizeAdv": {
+              "mode": "upcast_tiers",
+              "baseLevel": 1,
+              "tiers": [
+                [
+                  1,
+                  "Large+ adv"
+                ],
+                [
+                  3,
+                  "Huge+ adv"
+                ],
+                [
+                  5,
+                  "Gargantuan adv"
+                ],
+                [
+                  7,
+                  "no size adv"
+                ]
+              ]
+            }
+          },
+          "scaledLabel": "Snare (Strength saving throw, {snareSizeAdv}, half + restrained)"
         }
       ],
       "saveAbility": "Dexterity",
@@ -18004,8 +26807,96 @@ const SW5E_POWERS = [
     "effects": {
       "choiceKind": "fabricateMinorTrap",
       "notes": [
-        "Warded 30-ft radius sphere (max active traps equal to your techcasting ability modifier; Wisdom (Perception) check vs. tech save DC to notice); use reaction when a creature you can see enters or moves within to trigger"
-      ]
+        "Warded 30-ft radius sphere (max {techModMin1} active; Wisdom (Perception) vs. DC {techDC} to notice); reaction when seen creature enters/moves within to trigger $choice trap (Blaster 2d10 energy, Pitfall 15-ft pit [no manufactured terrain, flying avoids], Snare 1d6 kinetic + Restrained)"
+      ],
+      "castScaling": {
+        "blasterDamage": {
+          "mode": "upcast_dice",
+          "baseLevel": 1,
+          "baseCount": 2,
+          "dieSize": 10,
+          "everyLevels": 1,
+          "dicePerStep": 1
+        },
+        "blasterArea": {
+          "mode": "upcast_tiers",
+          "baseLevel": 1,
+          "tiers": [
+            [
+              1,
+              ""
+            ],
+            [
+              3,
+              ", 5-ft-radius sphere"
+            ],
+            [
+              5,
+              ", 10-ft-radius sphere"
+            ],
+            [
+              7,
+              ", 15-ft-radius sphere"
+            ],
+            [
+              9,
+              ", 20-ft-radius sphere"
+            ]
+          ]
+        },
+        "pitDiameter": {
+          "mode": "upcast_flat",
+          "baseLevel": 1,
+          "base": 5,
+          "everyLevels": 2,
+          "perStep": 5
+        },
+        "pitDepth": {
+          "mode": "upcast_flat",
+          "baseLevel": 1,
+          "base": 15,
+          "everyLevels": 1,
+          "perStep": 5
+        },
+        "snareDamage": {
+          "mode": "upcast_dice",
+          "baseLevel": 1,
+          "baseCount": 1,
+          "dieSize": 6,
+          "everyLevels": 1,
+          "dicePerStep": 1
+        },
+        "snareSizeAdv": {
+          "mode": "upcast_tiers",
+          "baseLevel": 1,
+          "tiers": [
+            [
+              1,
+              "Large+ adv"
+            ],
+            [
+              3,
+              "Huge+ adv"
+            ],
+            [
+              5,
+              "Gargantuan adv"
+            ],
+            [
+              7,
+              "no size adv"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Warded 30-ft radius sphere (max {techModMin1} active; Wisdom (Perception) vs. DC {techDC} to notice); reaction to trigger chosen trap (Blaster: {blasterDamage} energy{blasterArea}; Pitfall: {pitDiameter}-ft-wide, {pitDepth}-ft-deep pit [no manufactured terrain, flying avoids]; Snare: {snareDamage} kinetic + Restrained [{snareSizeAdv}])"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none",
+    "aoe": {
+      "shape": "sphere",
+      "size": 30,
+      "origin": "self"
     }
   },
   {
@@ -18048,7 +26939,8 @@ const SW5E_POWERS = [
             "baseLevel": 1,
             "stepLevels": 1,
             "perStepDice": 1
-          }
+          },
+          "label": "15-ft cone; ignites unworn/uncarried flammable objects"
         }
       ],
       "saveAbility": "Dexterity",
@@ -18057,6 +26949,13 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cone",
+      "size": 15,
+      "origin": "self"
     }
   },
   {
@@ -18115,6 +27014,13 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "endOfOwnNextTurn"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any",
+    "aoe": {
+      "shape": "radius",
+      "size": 20,
+      "origin": "point"
     }
   },
   {
@@ -18140,7 +27046,7 @@ const SW5E_POWERS = [
       "incomingAdvantage": true,
       "suppressInvisible": true,
       "notes": [
-        "Debuff: sheds 10-ft dim light; attack rolls against affected creature have advantage if attacker can see it; cannot benefit from being Invisible"
+        "Debuff (20-ft cube): outlined objects and failed-save creatures shed 10-ft dim light; attack rolls against them have advantage if attacker can see them; cannot benefit from being Invisible"
       ]
     },
     "activeEffects": [],
@@ -18155,11 +27061,21 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Dexterity"
+      "saveAbility": "Dexterity",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cube",
+      "size": 20,
+      "origin": "point"
     }
   },
   {
@@ -18188,7 +27104,9 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Move the 15-foot cube visual illusion to any spot within 60 feet and alter its appearance so its movements appear natural."
+        "summary": "Move the 15-foot cube visual illusion to any spot within 60 feet and alter its appearance so its movements appear natural.",
+        "resolutionKind": "utility",
+        "targetScope": "none"
       }
     ],
     "combat": {
@@ -18205,12 +27123,21 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 10,
+      "unit": "minute"
     },
     "effects": {
       "notes": [
-        "15-foot cube visual illusion (physical interaction or Intelligence (Investigation) check vs tech save DC reveals it)"
+        "Purely visual ≤15-ft cube illusion within 60 ft (action to move and animate within range; anything passing through or an action Intelligence (Investigation) check vs DC {techDC} reveals it, letting the creature see through it)"
       ]
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none",
+    "aoe": {
+      "shape": "cube",
+      "size": 15,
+      "origin": "point"
     }
   },
   {
@@ -18235,7 +27162,7 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "skills",
         "title": "Holographic Disguise",
-        "text": "Visual disguise (±1 ft height, body/gear appearance; Investigation vs tech save DC to detect)."
+        "text": "Visual disguise (±1 ft height, body/gear appearance; visual only; action to dismiss; Intelligence (Investigation) vs DC {techDC} to detect)."
       }
     ],
     "combat": {
@@ -18255,6 +27182,13 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "effects": {
+      "notes": [
+        "Visual disguise (±1 ft height, body/gear; visual only; action to dismiss; Investigation vs DC {techDC} to detect)"
+      ]
     }
   },
   {
@@ -18292,13 +27226,29 @@ const SW5E_POWERS = [
           "dieSize": 4,
           "flat": 1,
           "damageType": "fire",
-          "label": "per rocket (3 rockets, +1 rocket/slot above 1st)"
+          "label": "per rocket (3 rockets, +1 rocket/slot above 1st)",
+          "castScaling": {
+            "rockets": {
+              "mode": "upcast_flat",
+              "base": 3,
+              "baseLevel": 1,
+              "everyLevels": 1,
+              "perStep": 1
+            }
+          },
+          "scaledLabel": "per rocket ({rockets} rockets)"
         }
       ]
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "projectileCount": {
+      "base": 3,
+      "upcastPerSlot": 1
     }
   },
   {
@@ -18324,7 +27274,17 @@ const SW5E_POWERS = [
         "zone": "bonus",
         "name": "Ionic Bond Sustain",
         "cadence": "oncePerTurn",
-        "summary": "Bonus action (must use exclusively): automatically deal 1d8 ion damage to the tethered target within 30 ft (ends if target leaves range or has total cover)."
+        "summary": "Automatically deal 1d8 ion damage to the tethered target within 30 ft (ends if you use your bonus action for anything else, or if target leaves 30 ft or has total cover).",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "formula": "1d8",
+          "damageType": "ion",
+          "kind": "damage"
+        }
       }
     ],
     "combat": {
@@ -18358,7 +27318,31 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "sustainActionZone": "bonus",
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "sustainedAutoHit": {
+      "actionType": "bonus",
+      "damageFormula": "1d8",
+      "damageType": "ion"
+    },
+    "turnTriggers": [
+      {
+        "timing": "startOfTurn",
+        "actor": "self",
+        "kind": "damage",
+        "formula": "1d8",
+        "note": "Bonus action (must use exclusively): automatically deal 1d8 ion damage to the tethered target within 30 ft (ends if you use your bonus action for anything else, target leaves 30 ft, or has total cover)."
+      }
+    ],
+    "effects": {
+      "notes": [
+        "Each turn, use a bonus action to automatically deal 1d8 ion damage to the tethered target within 30 ft (ends if you use your bonus action for anything else, target leaves 30 ft, or target has total cover)."
+      ]
     }
   },
   {
@@ -18407,7 +27391,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "minute"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Jump Jet",
@@ -18442,7 +27428,10 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "delegated",
+    "delegateTo": "move",
+    "targetScope": "self"
   },
   {
     "name": "Kolto Pack",
@@ -18493,7 +27482,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Oil Slick",
@@ -18512,7 +27503,23 @@ const SW5E_POWERS = [
     ],
     "description": "You cover the ground in a 10-foot square within range in oil. For the duration, it is difficult terrain.\n\nWhen the oil appears, each creature standing in its area must succeed on a Dexterity saving throw or fall prone. A creature that enters the area or ends its turn there must also succeed on a Dexterity saving throw.\n\nThe oil is flammable. Any 5 foot square of the oil exposed to fire burns away in one round. Each creature who enters the fire or starts it turn there must make a Dexterity saving throw, taking 3d6 fire damage on a failed save, or half as much on a successful one. The fire ignites any flammable objects in the area that aren't being worn or carried.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Prone",
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Creatures in, entering, or ending their turn in the 10-ft oil square make a Dexterity saving throw or fall Prone."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -18544,7 +27551,7 @@ const SW5E_POWERS = [
     },
     "effects": {
       "notes": [
-        "10-ft square difficult terrain; Dexterity saving throw on appearance, entry, or end of turn or fall Prone; ignited 5-ft square deals 3d6 fire damage (Dexterity saving throw, half)"
+        "10-ft square difficult terrain; Dexterity saving throw on appearance, entry, or end of turn or fall Prone; ignited 5-ft square burns away in 1 round, deals 3d6 fire damage (Dexterity saving throw, half) on entry/start of turn, and ignites unworn/uncarried flammable objects"
       ]
     },
     "turnTriggers": [
@@ -18577,9 +27584,16 @@ const SW5E_POWERS = [
           "ability": "Dexterity"
         },
         "formula": "3d6",
-        "note": "If ignited, a creature starting its turn in or entering the burning oil makes a Dexterity saving throw, taking 3d6 fire damage on a failed save, or half on a success."
+        "note": "If ignited, a 5-ft square burns away in 1 round and ignites unworn/uncarried flammable objects; a creature entering or starting its turn in the fire makes a Dexterity saving throw, taking 3d6 fire damage on a failed save, or half on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "square",
+      "size": 10,
+      "origin": "point"
+    }
   },
   {
     "name": "Overload",
@@ -18594,7 +27608,8 @@ const SW5E_POWERS = [
     "ongoing": false,
     "prerequisite": "",
     "roles": [
-      "Damage"
+      "Damage",
+      "Control"
     ],
     "description": "You expel a burst of power. Each creature in a 15-foot cube originating from you must make a Dexterity saving throw. On a failed save, a creature takes 2d6 ion damage and is pushed 10 feet away from you. On a successful save, the creature takes half as much damage and isn't pushed.\n\n***Overcharge Tech.*** When you cast this power using a tech slot of 2nd level or higher, the damage increases by 1d6 for each slot level above 1st.",
     "higherLevel": "",
@@ -18621,7 +27636,8 @@ const SW5E_POWERS = [
             "baseLevel": 1,
             "stepLevels": 1,
             "perStepDice": 1
-          }
+          },
+          "label": "15-ft cube; failed save pushes 10 ft"
         }
       ],
       "saveAbility": "Dexterity",
@@ -18630,7 +27646,20 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cube",
+      "size": 15,
+      "origin": "self"
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "note": "Target is pushed 10 feet away from you (not pushed on a successful save)."
+      }
+    ]
   },
   {
     "name": "Poison Dart",
@@ -18650,7 +27679,21 @@ const SW5E_POWERS = [
     ],
     "description": "Make a ranged tech attack against a creature within range. On hit, the target takes 2d8 poison damage and must make a Constitution save. On a failed save, it is also poisoned until the end of your next turn.\n\n***Overcharge Tech.*** When you cast this power using a tech slot of 2nd level or higher, the damage increases by 1d8 for each slot level above 1st.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Poisoned",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "endOfSourceNextTurn"
+        },
+        "note": "On hit + failed Constitution save, target is poisoned until the end of your next turn."
+      }
+    ],
     "combat": {
       "delivery": "attack",
       "hasSave": true,
@@ -18679,7 +27722,8 @@ const SW5E_POWERS = [
       ],
       "saveAbility": "Constitution",
       "attackMode": "ranged",
-      "attackKind": "tech"
+      "attackKind": "tech",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -18693,7 +27737,23 @@ const SW5E_POWERS = [
       "notes": [
         "Debuff: Poisoned until the end of caster's next turn (Constitution saving throw)"
       ]
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "condition": "Poisoned",
+        "durationSpec": {
+          "anchor": "endOfSourceNextTurn"
+        },
+        "note": "Target must make a Constitution save or be poisoned until the end of your next turn."
+      }
+    ]
   },
   {
     "name": "Preparedness",
@@ -18747,7 +27807,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "untilShortOrLongRest"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Repair Droid",
@@ -18798,7 +27860,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Ring of Fire",
@@ -18818,7 +27882,24 @@ const SW5E_POWERS = [
     ],
     "description": "A wall of flames erupts out of the ground in a ring around you with a radius of 15 feet and a height of 10 feet. Creatures who start their turn in the ring of fire or pass through it on their turn take 1d6 fire damage. Creatures within the ring of fire who willingly try to move through the fire to escape must succeed on a Wisdom saving throw to do so. Creatures who are immune to fear or fire automatically succeed on this saving throw. \n\n***Overcharge Tech.*** When you cast this power using a tech slot of 2nd level or higher, the damage of the ring of fire increases by 1d6 for each slot level above 1st.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "contextualNote",
+        "surface": "combat.special",
+        "title": "Ring of Fire",
+        "text": "15-ft-radius, 10-ft-high ring of fire: creatures starting their turn in or passing through take 1d6 fire (+1d6/slot above 1st, no save); creatures inside trying to willingly cross to escape must succeed on a Wisdom save (auto-succeed if immune to Frightened or fire).",
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 1,
+            "baseCount": 1,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledText": "15-ft-radius, 10-ft-high ring of fire: {damage} fire (no save) on start of turn or passing through; DC {techDC} Wisdom save to willingly cross to escape (auto-succeed if immune to Frightened or fire)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -18860,7 +27941,17 @@ const SW5E_POWERS = [
         "kind": "damage",
         "inArea": true,
         "formula": "1d6",
-        "note": "Starts turn in the 15-ft-radius ring of fire: takes 1d6 fire damage (+1d6/slot above 1st)."
+        "note": "Starts turn in the 15-ft-radius ring of fire: takes 1d6 fire damage (+1d6/slot above 1st).",
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 1,
+            "baseCount": 1,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "Starts turn in the 15-ft-radius ring of fire: takes {damage} fire damage."
       },
       {
         "timing": "enterArea",
@@ -18871,9 +27962,41 @@ const SW5E_POWERS = [
           "ability": "Wisdom"
         },
         "formula": "1d6",
-        "note": "Passes through the ring: takes 1d6 fire damage (+1d6/slot above 1st). Creatures inside trying to willingly cross to escape must succeed on a Wisdom save (auto-succeed if immune to Frightened or fire)."
+        "note": "Passes through the ring: takes 1d6 fire damage (+1d6/slot above 1st). Creatures inside trying to willingly cross to escape must succeed on a Wisdom save (auto-succeed if immune to Frightened or fire).",
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 1,
+            "baseCount": 1,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "Passes through the ring: takes {damage} fire damage; DC {techDC} Wisdom save to willingly cross to escape (auto-succeed if immune to Frightened or fire)."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "any",
+    "aoe": {
+      "shape": "radius",
+      "size": 15,
+      "height": 10,
+      "origin": "self",
+      "excludesSelf": true
+    },
+    "auraRadius": "15 feet",
+    "effects": {
+      "castScaling": {
+        "damage": {
+          "mode": "upcast_dice",
+          "baseLevel": 1,
+          "baseCount": 1,
+          "dieSize": 6,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "15-ft-radius, 10-ft-high ring of fire: {damage} fire (no save); DC {techDC} Wisdom save to willingly cross to escape (auto-succeed if immune to Frightened or fire)."
+    }
   },
   {
     "name": "Smoke Cloud",
@@ -18908,12 +28031,31 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "hour"
     },
     "effects": {
       "notes": [
         "20-ft-radius heavily obscured sphere (+20 ft radius/slot above 1st); spreads around corners; dispersed by moderate wind (≥10 mph)"
-      ]
+      ],
+      "castScaling": {
+        "radius": {
+          "mode": "upcast_flat",
+          "baseLevel": 1,
+          "base": 20,
+          "perStep": 20,
+          "suffix": "-ft"
+        }
+      },
+      "activeNote": "{radius}-radius heavily obscured sphere; spreads around corners; dispersed by moderate wind (≥10 mph)."
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none",
+    "aoe": {
+      "shape": "sphere",
+      "size": 20,
+      "origin": "point"
     }
   },
   {
@@ -18943,10 +28085,16 @@ const SW5E_POWERS = [
         "type": "weaponRule",
         "kind": "naturalWeapon",
         "params": {
-          "name": "Sonic Fists (1d10 sonic, push 5 ft <=1 size larger)",
+          "name": "Sonic Fists (1d10 sonic, push 5 ft ≤1 size larger)",
           "die": "1d10",
           "damageType": "sonic"
         }
+      },
+      {
+        "type": "contextualNote",
+        "surface": "attacks",
+        "title": "Sonic Fists",
+        "text": "Natural weapon dealing 1d10 sonic damage; on a melee hit against a creature no more than one size larger than you, you can push it 5 feet away from you."
       }
     ],
     "combat": {
@@ -18975,7 +28123,15 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "minute"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "riders": [
+      {
+        "timing": "onHit",
+        "note": "On a melee hit against a creature no more than one size larger than you, you can push it 5 feet away from you."
+      }
+    ]
   },
   {
     "name": "Spectrum Bolt",
@@ -19012,7 +28168,7 @@ const SW5E_POWERS = [
           "dieSize": 8,
           "flat": 0,
           "damageType": "chosen",
-          "label": "choose 1 d8 for type; doubles leap 30 ft"
+          "label": "choose 1 d8 for type; doubles leap 30 ft (max 1×/target)"
         },
         {
           "kind": "damage",
@@ -19021,6 +28177,7 @@ const SW5E_POWERS = [
           "flat": 0,
           "damageType": "chosen",
           "label": "bonus damage (+1d6/slot above 1st)",
+          "scaledLabel": "bonus damage (rolled type)",
           "scaling": {
             "mode": "upcast",
             "baseLevel": 1,
@@ -19035,7 +28192,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Spot the Weakness",
@@ -19060,13 +28219,82 @@ const SW5E_POWERS = [
       "saveBonus": "−1d4",
       "notes": [
         "Debuff: subtract 1d4 (d6 at 3rd, d8 at 6th, d10 at 9th) from first attack roll or saving throw each turn (up to 3 creatures; +1 per 2 slots above 1st)"
-      ]
+      ],
+      "castScaling": {
+        "die": {
+          "mode": "upcast_die",
+          "baseCount": 1,
+          "dieSize": 4,
+          "baseLevel": 1,
+          "tiers": [
+            [
+              1,
+              4
+            ],
+            [
+              3,
+              6
+            ],
+            [
+              6,
+              8
+            ],
+            [
+              9,
+              10
+            ]
+          ]
+        },
+        "targets": {
+          "mode": "upcast_flat",
+          "base": 3,
+          "baseLevel": 1,
+          "everyLevels": 2,
+          "perStep": 1
+        }
+      },
+      "activeNote": "Debuff (up to {targets} creatures): subtract {die} from first attack roll or saving throw each turn"
     },
     "activeEffects": [
       {
         "type": "contextualNote",
         "surface": "combat.special",
-        "text": "Target debuff (Dexterity saving throw): first time each turn an affected target makes an attack roll or saving throw, subtract 1d4 (d6 at 3rd, d8 at 6th, d10 at 9th)."
+        "title": "Spot the Weakness",
+        "text": "Target debuff (Dexterity saving throw): first time each turn an affected target makes an attack roll or saving throw, subtract 1d4.",
+        "castScaling": {
+          "die": {
+            "mode": "upcast_die",
+            "baseCount": 1,
+            "dieSize": 4,
+            "baseLevel": 1,
+            "tiers": [
+              [
+                1,
+                4
+              ],
+              [
+                3,
+                6
+              ],
+              [
+                6,
+                8
+              ],
+              [
+                9,
+                10
+              ]
+            ]
+          },
+          "targets": {
+            "mode": "upcast_flat",
+            "base": 3,
+            "baseLevel": 1,
+            "everyLevels": 2,
+            "perStep": 1
+          }
+        },
+        "scaledText": "Target debuff (Dexterity save, up to {targets} creatures): subtract {die} from the first attack roll or saving throw each turn."
       }
     ],
     "combat": {
@@ -19085,7 +28313,7 @@ const SW5E_POWERS = [
           "diceCount": 1,
           "dieSize": 4,
           "flat": 0,
-          "label": "first attack roll or saving throw each turn (up to 3 creatures; +1 per 2 slots above 1st)",
+          "label": "first attack roll or saving throw each turn (up to 3 creatures)",
           "scaling": {
             "mode": "upcast_die",
             "tiers": [
@@ -19102,15 +28330,30 @@ const SW5E_POWERS = [
                 10
               ]
             ]
-          }
+          },
+          "castScaling": {
+            "targets": {
+              "mode": "upcast_flat",
+              "base": 3,
+              "baseLevel": 1,
+              "everyLevels": 2,
+              "perStep": 1
+            }
+          },
+          "scaledLabel": "first attack roll or saving throw each turn (up to {targets} creatures)"
         }
       ],
-      "saveAbility": "Dexterity"
+      "saveAbility": "Dexterity",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
-    }
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Stack the Deck",
@@ -19131,7 +28374,41 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "effects": {
       "attackBonus": "+1d4",
-      "saveBonus": "+1d4"
+      "saveBonus": "+1d4",
+      "castScaling": {
+        "die": {
+          "mode": "upcast_die",
+          "baseCount": 1,
+          "dieSize": 4,
+          "baseLevel": 1,
+          "tiers": [
+            [
+              1,
+              4
+            ],
+            [
+              3,
+              6
+            ],
+            [
+              6,
+              8
+            ],
+            [
+              9,
+              10
+            ]
+          ]
+        },
+        "targets": {
+          "mode": "upcast_flat",
+          "base": 3,
+          "baseLevel": 1,
+          "everyLevels": 2,
+          "perStep": 1
+        }
+      },
+      "activeNote": "Up to {targets} creatures add +{die} to attack rolls and saving throws"
     },
     "activeEffects": [
       {
@@ -19139,12 +28416,86 @@ const SW5E_POWERS = [
         "abilities": "all",
         "mode": "die",
         "value": "1d4",
-        "condition": "on saving throws while Stack the Deck is active (d6 at 3rd, d8 at 6th, d10 at 9th)"
+        "condition": "on saving throws while Stack the Deck is active",
+        "scaling": {
+          "mode": "upcast_die",
+          "tiers": [
+            [
+              1,
+              4
+            ],
+            [
+              3,
+              6
+            ],
+            [
+              6,
+              8
+            ],
+            [
+              9,
+              10
+            ]
+          ]
+        },
+        "castScaling": {
+          "die": {
+            "mode": "upcast_die",
+            "baseCount": 1,
+            "dieSize": 4,
+            "baseLevel": 1,
+            "tiers": [
+              [
+                1,
+                4
+              ],
+              [
+                3,
+                6
+              ],
+              [
+                6,
+                8
+              ],
+              [
+                9,
+                10
+              ]
+            ]
+          }
+        },
+        "scaledValue": "{die}",
+        "scaledCondition": "on saving throws while Stack the Deck is active",
+        "pillLabel": "+1d4 saves",
+        "scaledPillLabel": "+{die} saves"
       },
       {
-        "type": "contextualNote",
-        "surface": "attacks",
-        "text": "Add +1d4 to attack rolls while Stack the Deck is active (d6 at 3rd, d8 at 6th, d10 at 9th)."
+        "type": "attackDamageMod",
+        "scope": "all",
+        "attackBonusDie": "1d4",
+        "alsoAppliesToPowers": true,
+        "scaling": {
+          "mode": "upcast_die",
+          "tiers": [
+            [
+              1,
+              4
+            ],
+            [
+              3,
+              6
+            ],
+            [
+              6,
+              8
+            ],
+            [
+              9,
+              10
+            ]
+          ]
+        },
+        "condition": "while Stack the Deck is active"
       }
     ],
     "combat": {
@@ -19164,7 +28515,7 @@ const SW5E_POWERS = [
           "dieSize": 4,
           "flat": 0,
           "damageType": "to attacks & saves",
-          "label": "Up to 3 targets (+1 per 2 slots; d6/d8/d10 at L3/6/9)",
+          "label": "Up to 3 targets",
           "scaling": {
             "mode": "upcast_die",
             "tiers": [
@@ -19185,14 +28536,26 @@ const SW5E_POWERS = [
                 10
               ]
             ]
-          }
+          },
+          "castScaling": {
+            "targets": {
+              "mode": "upcast_flat",
+              "base": 3,
+              "baseLevel": 1,
+              "everyLevels": 2,
+              "perStep": 1
+            }
+          },
+          "scaledLabel": "Up to {targets} targets"
         }
       ]
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies"
   },
   {
     "name": "Tactical Barrier",
@@ -19235,7 +28598,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Target Lock",
@@ -19257,22 +28622,50 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "effects": {
       "notes": [
-        "+1d6 weapon damage vs. locked quarry; ignore 1/4, 1/2, and 3/4 cover; see quarry if invisible"
-      ]
+        "+1d6 weapon damage vs locked quarry; ignore 1/4, 1/2, and 3/4 cover; see quarry if invisible; bonus action on subsequent turn to transfer after 0 HP (Overcharge Tech: 3rd–4th 8 hr, 5th+ 24 hr)"
+      ],
+      "castScaling": {
+        "duration": {
+          "mode": "upcast_tiers",
+          "baseLevel": 1,
+          "tiers": [
+            [
+              1,
+              "up to 1 hour"
+            ],
+            [
+              3,
+              "up to 8 hours"
+            ],
+            [
+              5,
+              "up to 24 hours"
+            ]
+          ]
+        }
+      },
+      "activeNote": "+1d6 weapon damage vs locked quarry; ignore 1/4, 1/2, and 3/4 cover; see quarry if invisible (concentration, {duration})"
     },
     "activeEffects": [
       {
         "type": "attackDamageMod",
         "scope": "weapon",
-        "extraDice": "1d6 weapon",
-        "condition": "against locked quarry (Target Lock; ignore 1/4, 1/2, and 3/4 cover; see if invisible)"
+        "extraDice": "1d6",
+        "condition": "against locked quarry (Target Lock; ignore 1/4, 1/2, and 3/4 cover; see if invisible)",
+        "damageType": "weapon",
+        "doublesOnCrit": true
       },
       {
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Transfer Target Lock",
         "cadence": "unlimited",
-        "summary": "Bonus action on a subsequent turn after the locked quarry drops to 0 HP: mark a new creature within 90 ft."
+        "summary": "On a subsequent turn after the locked quarry drops to 0 HP, mark a new creature you can see within 90 ft.",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       }
     ],
     "combat": {
@@ -19298,8 +28691,12 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
-    }
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "hour"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Time Bomb",
@@ -19324,7 +28721,17 @@ const SW5E_POWERS = [
         "zone": "bonus",
         "name": "Detonate Time Bomb",
         "cadence": "unlimited",
-        "summary": "Bonus action (ends power): detonate planted charge for 1d8 fire damage same turn (+1d8/round up to 6d8). Target can use an action for a Strength or Dexterity check vs. your tech save DC to disarm."
+        "summary": "Ends power: detonate planted charge for 1d8 fire damage same turn (2d8 next turn, +1d8/round up to 6d8; no fire damage if power ends early). Target can use an action for a Strength or Dexterity check vs DC {techDC} to disarm.",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "formula": "1d8",
+          "damageType": "fire",
+          "kind": "damage"
+        }
       }
     ],
     "combat": {
@@ -19366,7 +28773,21 @@ const SW5E_POWERS = [
     },
     "source": "Expanded Content",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "onMiss": {
+      "endsEffect": true,
+      "note": "On a miss, this power ends."
+    },
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Planted charge: bonus action detonates and ends power for 1d8 fire same turn (2d8 next turn, +1d8/round up to 6d8; no fire damage if power ends early). Target can use an action for a Strength or Dexterity check vs DC {techDC} to disarm."
+      ]
     }
   },
   {
@@ -19390,6 +28811,7 @@ const SW5E_POWERS = [
       {
         "type": "contextualNote",
         "surface": "skills",
+        "title": "Toxin Scan",
         "text": "Sense presence, location, and kind of poisons and diseases within 30 ft."
       }
     ],
@@ -19408,6 +28830,13 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "aoe": {
+      "shape": "radius",
+      "size": 30,
+      "origin": "self"
     }
   },
   {
@@ -19432,7 +28861,7 @@ const SW5E_POWERS = [
       "targetDebuff": true,
       "incomingAdvantage": true,
       "notes": [
-        "Debuff: next attack roll against you has advantage until the end of caster's next turn"
+        "Debuff: next attack roll against target has advantage until the end of your next turn"
       ]
     },
     "activeEffects": [],
@@ -19467,7 +28896,18 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "endOfOwnNextTurn"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "durationSpec": {
+          "anchor": "endOfSourceNextTurn"
+        },
+        "note": "Next attack roll made against the target before the end of your next turn has advantage."
+      }
+    ]
   },
   {
     "name": "Tracker Droid Interface",
@@ -19479,19 +28919,133 @@ const SW5E_POWERS = [
     "range": "10 feet",
     "duration": "Instantaneous",
     "concentration": false,
-    "ongoing": false,
+    "ongoing": true,
     "prerequisite": "",
     "roles": [
       "Utility"
     ],
     "description": "You interface a tracker droid with your tech focus, creating a permanent link. \n\nYour tracker droid acts independently of you, but it always obeys your commands. In combat, it acts on your turn.\n\nWhile your tracker droid is within 100 feet of you, you can communicate with it via your tech focus. Additionally, as an action, you can see through your droid's vision and hear what it hears until the start of your next turn, gaining the benefits of any special senses that the droid has. During this time, you are deaf and blind with regard to your own senses.\n\nYou can't maintain an interface between more than one tracker droid and your tech focus at a time. \n\nFinally, when you cast a tech power with a range of touch, your tracker can deliver the power as if it had cast it. Your tracker droid must be within 100 feet of you, and it must use its reaction to deliver the power when you cast it. If the power requires an attack roll, you use your attack modifier for the roll.\n\n***Overcharge Tech.*** When you cast this power using a tech slot of 3rd level or higher, you can maintain a link with one more tracker droid for every two slot levels above 1st. Multiple tracker droids act on the same initiative. You can only see through one droid's vision at a time, but you can toggle between droids as a bonus action. Each droid must still be within 100 feet of you.",
     "higherLevel": "",
+    "effects": {
+      "notes": [
+        "Permanent link to 1 tracker droid (+1 per 2 slot levels above 1st; acts on your turn): within 100 ft, communicate via tech focus, action to see/hear through it until start of your next turn (bonus action to toggle among multiple droids), or deliver touch tech powers via its reaction using your attack modifier"
+      ],
+      "castScaling": {
+        "droidLabel": {
+          "mode": "upcast_tiers",
+          "tiers": [
+            [
+              1,
+              "1 tracker droid"
+            ],
+            [
+              3,
+              "up to 2 tracker droids"
+            ],
+            [
+              5,
+              "up to 3 tracker droids"
+            ],
+            [
+              7,
+              "up to 4 tracker droids"
+            ],
+            [
+              9,
+              "up to 5 tracker droids"
+            ]
+          ]
+        },
+        "toggleClause": {
+          "mode": "upcast_tiers",
+          "tiers": [
+            [
+              1,
+              ""
+            ],
+            [
+              3,
+              "; bonus action to toggle between droids"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Permanent link to {droidLabel} (within 100 ft, acts on your turn): communicate via tech focus, deliver touch tech powers via droid's reaction using your attack modifier{toggleClause}"
+    },
     "activeEffects": [
+      {
+        "type": "actionGrant",
+        "zone": "action",
+        "name": "Tracker Droid Senses",
+        "summary": "See and hear through your linked tracker droid (within 100 ft) until the start of your next turn, gaining its special senses while blind/deaf to your own.",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        },
+        "castScaling": {
+          "sensesTail": {
+            "mode": "upcast_tiers",
+            "tiers": [
+              [
+                1,
+                ""
+              ],
+              [
+                3,
+                " (1 droid at a time; bonus action to toggle)"
+              ]
+            ]
+          }
+        },
+        "scaledSummary": "See and hear through your linked tracker droid (within 100 ft) until the start of your next turn, gaining its special senses while blind/deaf to your own{sensesTail}."
+      },
       {
         "type": "contextualNote",
         "surface": "skills",
         "title": "Tracker Droid Interface",
-        "text": "Linked tracker droid (within 100 ft): communicate via tech focus, Action to see/hear through droid until start of next turn, deliver touch tech powers via droid reaction (+1 droid per 2 slot levels above 1st; bonus action to toggle)."
+        "text": "Linked tracker droid (acts on your turn; within 100 ft): communicate via tech focus, action to see/hear through it until start of your next turn, deliver touch tech powers via its reaction using your attack modifier (+1 droid per 2 slot levels above 1st; bonus action to toggle).",
+        "castScaling": {
+          "droidLabel": {
+            "mode": "upcast_tiers",
+            "tiers": [
+              [
+                1,
+                "1 linked tracker droid"
+              ],
+              [
+                3,
+                "Up to 2 linked tracker droids"
+              ],
+              [
+                5,
+                "Up to 3 linked tracker droids"
+              ],
+              [
+                7,
+                "Up to 4 linked tracker droids"
+              ],
+              [
+                9,
+                "Up to 5 linked tracker droids"
+              ]
+            ]
+          },
+          "toggleClause": {
+            "mode": "upcast_tiers",
+            "tiers": [
+              [
+                1,
+                ""
+              ],
+              [
+                3,
+                "; bonus action to toggle between droids"
+              ]
+            ]
+          }
+        },
+        "scaledText": "{droidLabel} (within 100 ft, acts on your turn): communicate via tech focus, action to see/hear through one droid until start of your next turn, deliver touch tech powers via its reaction using your attack modifier{toggleClause}."
       }
     ],
     "combat": {
@@ -19508,8 +29062,10 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "instant"
-    }
+      "anchor": "permanent"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "selfAndAllies"
   },
   {
     "name": "Tranquilizer",
@@ -19535,7 +29091,94 @@ const SW5E_POWERS = [
       ],
       "notes": [
         "Debuff (excludes droids/constructs): Unconscious for 1 minute (ends on damage or action to wake)"
-      ]
+      ],
+      "castScaling": {
+        "targets": {
+          "mode": "upcast_tiers",
+          "baseLevel": 1,
+          "tiers": [
+            [
+              1,
+              "1 creature"
+            ],
+            [
+              2,
+              "up to 2 creatures"
+            ],
+            [
+              3,
+              "up to 3 creatures"
+            ],
+            [
+              4,
+              "up to 4 creatures"
+            ],
+            [
+              5,
+              "up to 5 creatures"
+            ],
+            [
+              6,
+              "up to 6 creatures"
+            ],
+            [
+              7,
+              "up to 7 creatures"
+            ],
+            [
+              8,
+              "up to 8 creatures"
+            ],
+            [
+              9,
+              "up to 9 creatures"
+            ]
+          ]
+        },
+        "rollTargets": {
+          "mode": "upcast_tiers",
+          "baseLevel": 1,
+          "tiers": [
+            [
+              1,
+              "1 creature"
+            ],
+            [
+              2,
+              "up to 2 creatures, roll 5d8 separately per target"
+            ],
+            [
+              3,
+              "up to 3 creatures, roll 5d8 separately per target"
+            ],
+            [
+              4,
+              "up to 4 creatures, roll 5d8 separately per target"
+            ],
+            [
+              5,
+              "up to 5 creatures, roll 5d8 separately per target"
+            ],
+            [
+              6,
+              "up to 6 creatures, roll 5d8 separately per target"
+            ],
+            [
+              7,
+              "up to 7 creatures, roll 5d8 separately per target"
+            ],
+            [
+              8,
+              "up to 8 creatures, roll 5d8 separately per target"
+            ],
+            [
+              9,
+              "up to 9 creatures, roll 5d8 separately per target"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff ({targets}; no droids/constructs): Unconscious for 1 minute if remaining HP < 5d8 (ends on damage or action to wake)"
     },
     "activeEffects": [],
     "combat": {
@@ -19554,7 +29197,8 @@ const SW5E_POWERS = [
           "diceCount": 5,
           "dieSize": 8,
           "flat": 0,
-          "label": "target remaining HP < total (roll 5d8 separately per target; +1 target/slot above 1st; excludes droids/constructs)"
+          "label": "target remaining HP < total (roll 5d8 separately per target; +1 target/slot above 1st; excludes droids/constructs)",
+          "scaledLabel": "remaining HP < total ({rollTargets}; no droids/constructs)"
         }
       ]
     },
@@ -19563,7 +29207,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "minute"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Translation Program",
@@ -19587,7 +29233,7 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "skills",
         "title": "Translation Program",
-        "text": "Understand literal meaning of any spoken registered language you hear (with tech focus) and written language within reach (~1 min/page)."
+        "text": "Understand literal meaning of any spoken registered language you hear (with tech focus) and written language within reach (~1 min/page; doesn't decode secret messages or non-language glyphs)."
       }
     ],
     "combat": {
@@ -19607,6 +29253,13 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "effects": {
+      "notes": [
+        "Understand literal meaning of any spoken registered language you hear (with tech focus) and written language within reach (~1 min/page; doesn't decode secret messages or non-language glyphs)."
+      ]
     }
   },
   {
@@ -19632,17 +29285,81 @@ const SW5E_POWERS = [
       "tempHPPerLevel": 5,
       "notes": [
         "5 temporary HP (+5/slot above 1st); melee attackers take matching lightning damage while temporary HP lasts"
-      ]
+      ],
+      "castScaling": {
+        "tempHp": {
+          "mode": "upcast_flat",
+          "base": 5,
+          "baseLevel": 1,
+          "everyLevels": 1,
+          "perStep": 5
+        },
+        "retaliationDamage": {
+          "mode": "upcast_flat",
+          "base": 5,
+          "baseLevel": 1,
+          "everyLevels": 1,
+          "perStep": 5
+        }
+      },
+      "activeNote": "{tempHp} temporary HP; melee attackers take {retaliationDamage} lightning damage while temporary HP lasts"
     },
     "activeEffects": [
       {
         "type": "hpMod",
-        "tempHPFormula": "5 (+5/slot above 1st)"
+        "tempHPDurationBound": true,
+        "endsWhenTempHpDepleted": true,
+        "tempHPFormula": "5 (+5/slot above 1st)",
+        "tempHPFlat": 5,
+        "tempHPFlatPerUpcast": 5,
+        "baseLevel": 1
       },
       {
         "type": "contextualNote",
         "surface": "defenses",
-        "text": "Gain 5 temporary HP (+5/slot above 1st). Melee attackers take 5 lightning damage (+5/slot) while these temporary HP remain."
+        "text": "Gain 5 temporary HP (+5/slot above 1st). Melee attackers take 5 lightning damage (+5/slot) while these temporary HP remain.",
+        "title": "Voltaic Shielding",
+        "pillLabel": "5 lightning/slot to melee attacker",
+        "when": {
+          "state": "hasTempHp"
+        },
+        "castScaling": {
+          "tempHp": {
+            "mode": "upcast_flat",
+            "base": 5,
+            "baseLevel": 1,
+            "everyLevels": 1,
+            "perStep": 5
+          },
+          "retaliationDamage": {
+            "mode": "upcast_flat",
+            "base": 5,
+            "baseLevel": 1,
+            "everyLevels": 1,
+            "perStep": 5
+          }
+        },
+        "scaledPillLabel": "{retaliationDamage} lightning to melee attacker",
+        "scaledText": "Gain {tempHp} temporary HP. Melee attackers take {retaliationDamage} lightning damage while these temporary HP remain."
+      },
+      {
+        "type": "passiveRetaliation",
+        "trigger": "meleeHit",
+        "damage": {
+          "flat": 5,
+          "damageType": "lightning",
+          "scaling": {
+            "mode": "upcast_flat",
+            "baseLevel": 1,
+            "everyLevels": 1,
+            "flatPerLevel": 5
+          }
+        },
+        "when": {
+          "state": "hasTempHp"
+        },
+        "note": "Melee attackers take 5 lightning damage (+5 per slot above 1st) while these temporary HP remain.",
+        "scaledNote": "Melee attackers take {retaliationDamage} lightning damage while these temporary HP remain."
       }
     ],
     "combat": {
@@ -19690,7 +29407,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Acid Dart",
@@ -19756,7 +29475,28 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "endOfTargetNextTurn"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "onMiss": {
+      "halfDamage": true,
+      "rollIndex": 0,
+      "sameDamageType": true,
+      "note": "On a miss, splashes the target for half of the initial acid damage and no delayed damage."
+    },
+    "riders": [
+      {
+        "timing": "onHit",
+        "diceCount": 2,
+        "dieSize": 4,
+        "damageType": "acid",
+        "doublesOnCrit": false,
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        },
+        "note": "Target takes 2d4 acid (+1d4/slot above 2nd) at the end of its next turn."
+      }
+    ]
   },
   {
     "name": "Alter Self",
@@ -19779,7 +29519,7 @@ const SW5E_POWERS = [
     "effects": {
       "choiceKind": "alterSelf",
       "notes": [
-        "Aquatic Adaptation (swim speed), Change Appearance, or Natural Weapons (+1 die step & +1 hit/damage)"
+        "Aquatic Adaptation (breathe underwater & swim = walk), Change Appearance (same size/shape; speak known languages), or Natural Weapons (+1 unarmed die step, enhanced, +1 attack/damage); action to switch."
       ]
     },
     "activeEffects": [
@@ -19801,8 +29541,19 @@ const SW5E_POWERS = [
       },
       {
         "type": "weaponRule",
-        "kind": "unarmedDie",
+        "kind": "unarmedDieStepUp",
         "params": {
+          "steps": 1
+        },
+        "when": {
+          "choicePrefix": "Natural Weapons"
+        }
+      },
+      {
+        "type": "weaponRule",
+        "kind": "enhancedStrikes",
+        "params": {
+          "scope": "unarmed",
           "name": "Natural Weapons (+1 die step, +1 hit/damage, enhanced)"
         },
         "when": {
@@ -19811,8 +29562,9 @@ const SW5E_POWERS = [
       },
       {
         "type": "attackDamageMod",
-        "scope": "melee",
-        "condition": "unarmed strikes: +1 attack/damage, die +1 step, enhanced (Alter Self)",
+        "scope": "unarmed",
+        "attackBonus": 1,
+        "damageBonus": 1,
         "when": {
           "choicePrefix": "Natural Weapons"
         }
@@ -19821,7 +29573,7 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "skills",
         "title": "Alter Self (Change Appearance)",
-        "text": "Transformed appearance; can alter vocal cords to speak known languages.",
+        "text": "Transformed appearance (same size and basic shape; organic cannot appear as droid or vice versa); can alter vocal cords to speak known languages; action to change again.",
         "when": {
           "choicePrefix": "Change Appearance"
         }
@@ -19834,7 +29586,9 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "End your current Alter Self option to gain another, or change your appearance again (Change Appearance)."
+        "summary": "End your current Alter Self option to gain another, or change your appearance again (Change Appearance).",
+        "resolutionKind": "selfToggle",
+        "targetScope": "self"
       }
     ],
     "combat": {
@@ -19852,7 +29606,9 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Burst of Flame",
@@ -19894,7 +29650,8 @@ const SW5E_POWERS = [
             "baseLevel": 2,
             "stepLevels": 1,
             "perStepDice": 1
-          }
+          },
+          "label": "30-ft × 5-ft line"
         }
       ],
       "saveAbility": "Dexterity",
@@ -19903,6 +29660,14 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "line",
+      "size": 30,
+      "width": 5,
+      "origin": "self"
     }
   },
   {
@@ -19925,8 +29690,22 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "effects": {
       "notes": [
-        "Free reload and bonus-action blaster attack"
-      ]
+        "Free reload 1/turn and bonus-action blaster attack (2 attacks at 5th level or higher)"
+      ],
+      "castScaling": {
+        "attacks": {
+          "mode": "upcast_tiers",
+          "baseLevel": 2,
+          "base": "1 attack",
+          "tiers": [
+            [
+              5,
+              "2 attacks"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Empowered blaster: free reload 1/turn and bonus-action {attacks}."
     },
     "activeEffects": [
       {
@@ -19934,7 +29713,39 @@ const SW5E_POWERS = [
         "zone": "bonus",
         "name": "Capacity Boost Attack",
         "cadence": "oncePerTurn",
-        "summary": "Bonus action: make 1 attack with the empowered blaster (2 attacks if cast at 5th level or higher); free reload once per turn without using an action."
+        "summary": "Bonus action: make 1 attack with the empowered blaster (2 attacks if cast at 5th level or higher); free reload once per turn without using an action.",
+        "resolutionKind": "delegated",
+        "targetScope": "hostile",
+        "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "ranged",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "castScaling": {
+          "attacks": {
+            "mode": "upcast_tiers",
+            "baseLevel": 2,
+            "base": "1 attack",
+            "tiers": [
+              [
+                5,
+                "2 attacks"
+              ]
+            ]
+          }
+        },
+        "scaledSummary": "Bonus action: make {attacks} with the empowered blaster; free reload once per turn without using an action."
+      },
+      {
+        "type": "weaponRule",
+        "kind": "reloadMod",
+        "scope": "blaster",
+        "cadence": "oncePerTurn",
+        "params": {
+          "freeReload": true,
+          "actionCost": "none",
+          "note": "Reload the empowered blaster once on each of your turns without using an action."
+        }
       }
     ],
     "combat": {
@@ -19952,7 +29763,32 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "sustainActionZone": "bonus",
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "turnTriggers": [
+      {
+        "timing": "startOfTurn",
+        "actor": "self",
+        "kind": "prompt",
+        "note": "Reload the empowered blaster once on your turn without using an action, and use a bonus action to make 1 attack with it (2 attacks if cast using a 5th-level or higher tech slot).",
+        "castScaling": {
+          "attacks": {
+            "mode": "upcast_tiers",
+            "baseLevel": 2,
+            "base": "1 attack",
+            "tiers": [
+              [
+                5,
+                "2 attacks"
+              ]
+            ]
+          }
+        },
+        "scaledNote": "Free reload 1/turn and bonus-action {attacks} with the empowered blaster."
+      }
+    ]
   },
   {
     "name": "Concealed Caltrops",
@@ -19996,11 +29832,13 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "hour"
     },
     "effects": {
       "notes": [
-        "20-ft-radius difficult terrain; 2d4 kinetic damage per 5 ft traveled; Wisdom (Perception) check vs. tech save DC to notice"
+        "20-ft-radius difficult terrain; 2d4 kinetic damage per 5 ft traveled; Wisdom (Perception) check vs. DC {techDC} to notice if unable to see area when cast"
       ]
     },
     "turnTriggers": [
@@ -20010,9 +29848,16 @@ const SW5E_POWERS = [
         "kind": "damage",
         "inArea": true,
         "formula": "2d4",
-        "note": "Creature moving into or within the 20-foot-radius caltrops takes 2d4 kinetic damage for every 5 feet it travels (Wisdom (Perception) check vs. tech save DC to notice)."
+        "note": "Creature moving into or within the 20-foot-radius caltrops takes 2d4 kinetic damage for every 5 feet it travels (Wisdom (Perception) check vs. DC {techDC} to notice if unable to see area when cast)."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "radius",
+      "size": 20,
+      "origin": "point"
+    }
   },
   {
     "name": "Construct Droid",
@@ -20027,6 +29872,7 @@ const SW5E_POWERS = [
     "ongoing": true,
     "prerequisite": "",
     "roles": [
+      "Damage",
       "Utility"
     ],
     "description": "You construct a droid, which is deployed in an unoccupied space that you can see within range. This droid uses the Constructed Droid stat block. When you cast the power, choose a design: Probe, Pyro, or Battle. The droid resembles a Class IV droid, and the design determines certain traits in its stat block. The droid falls to pieces and disintegrates when it drops to 0 hit points or when the power ends.\n\nThe droid is an ally to you and your companions. In combat, the droid shares your initiative count, but it takes its turn immediately after yours. It obeys your commands you issue through your tech focus (no action required). If you don’t issue any, it takes the Dodge action and uses its movement to avoid danger.\n\nThe droid is a valid target for the _tracker droid interface_ power. If that power is cast targeting the constructed droid, it only takes 1 minute to synchronize with the droid.\n\n***Overcharge Tech.*** When you cast this power using a tech slot of 3rd level or higher, use the higher level wherever the power’s level appears in the stat block.\n\n___\n> ## Constructed Droid\n>_Medium droid, unaligned_\n> ___\n> - **Armor Class** 11 + the level of the power (natural armor)\n> - **Hit Points** 20 (Probe only) or 30 (Pyro and Battle only) + 10 for each slot level above 2nd\n> - **Speed** 30 ft. (Pyro and Battle only); 0 ft. and fly 60 ft. (Probe only)\n>___\n>|STR|DEX|CON|INT|WIS|CHA|\n>|:---:|:---:|:---:|:---:|:---:|:---:|\n>|18 (+4)| 14 (+2)| 16 (+3)| 18 (+4)| 14 (+2)| 8 (-1)|\n>___\n> - **Damage Vulnerabilities** ion\n> - **Damage Resistances** necrotic, poison, psychic\n> - **Condition Immunities** disease, poisoned\n> - **Senses** darkvision 60 ft, passive Perception 12\n> - **Languages** Galactic Basic, Binary, understands the languages you speak\n> - **Proficiency Bonus** equals your bonus\n> ___\n> ***Circuitry.*** The construct has disadvantage on saving throws against effects that would deal ion or lightning damage.\n> ***Surveillance (Probe Only).*** The probe is proficient in Perception and one other skill or tool of your choice.\n> ___\n> ### Actions\n> ***Multiattack.*** The droid makes a number of attacks equal to half this power’s level (rounded down).\n> ***Blaster.*** *Ranged Weapon Attack:* your tech attack modifier to hit, range 60/240 ft., one target. Hit: 1d6 + 3 + the power's level energy damage.\n> ***Vibroweapon. (Battle Only)*** *Melee Weapon Attack:* your tech attack modifier to hit, reach 5 ft., one target. Hit: 1d12 + 3 + the power's level kinetic damage.\n> ***Flamethrower. (Pyro Only)*** The droid shoots a stream of flame from itself in a 15-foot cone. Creatures in the cone must make a Dexterity saving throw (DC = your tech save DC). On a failure, the creature takes 1d8 fire damage + 1d8 fire damage for each power level above 2nd. On a success, the creature takes half as much damage. This cannot be used with Multiattack.",
@@ -20036,7 +29882,53 @@ const SW5E_POWERS = [
         "type": "companionGrant",
         "kind": "droid",
         "name": "Constructed Droid (Probe)",
-        "scalingNote": "AC 11+slot, HP 20+10/slot>2nd, Fly 60 ft, Darkvision 60 ft, Perception + 1 skill/tool.",
+        "scalingNote": "AC 13, HP 20, Speed 0 ft / Fly 60 ft, Darkvision 60 ft, Surveillance (Perception + 1 skill/tool), Multiattack (1 attack), Blaster (+tech attack to hit, 1d6 + 5 energy).",
+        "castScaling": {
+          "ac": {
+            "mode": "upcast_flat",
+            "baseLevel": 2,
+            "base": 13,
+            "perStep": 1
+          },
+          "hp": {
+            "mode": "upcast_flat",
+            "baseLevel": 2,
+            "base": 20,
+            "perStep": 10
+          },
+          "multiattack": {
+            "mode": "upcast_tiers",
+            "baseLevel": 2,
+            "tiers": [
+              [
+                2,
+                "1 attack"
+              ],
+              [
+                4,
+                "2 attacks"
+              ],
+              [
+                6,
+                "3 attacks"
+              ],
+              [
+                8,
+                "4 attacks"
+              ]
+            ]
+          },
+          "blaster": {
+            "mode": "upcast_dice",
+            "baseLevel": 2,
+            "baseCount": 1,
+            "dieSize": 6,
+            "flat": 5,
+            "dicePerStep": 0,
+            "flatPerStep": 1
+          }
+        },
+        "scaledScalingNote": "AC {ac}, HP {hp}, Speed 0 ft / Fly 60 ft, Darkvision 60 ft, Surveillance (Perception + 1 skill/tool), Multiattack ({multiattack}), Blaster ({techAttack} to hit, {blaster} energy).",
         "when": {
           "choicePrefix": "Probe"
         }
@@ -20045,7 +29937,60 @@ const SW5E_POWERS = [
         "type": "companionGrant",
         "kind": "droid",
         "name": "Constructed Droid (Pyro)",
-        "scalingNote": "AC 11+slot, HP 30+10/slot>2nd, Speed 30 ft, 15-ft cone Flamethrower (1d8+1d8/slot>2nd fire).",
+        "scalingNote": "AC 13, HP 30, Speed 30 ft, Darkvision 60 ft, Multiattack (1 attack), Blaster (+tech attack to hit, 1d6 + 5 energy), 15-ft cone Flamethrower (DC Tech DC Dex, 1d8 fire, half on success; no Multiattack).",
+        "castScaling": {
+          "ac": {
+            "mode": "upcast_flat",
+            "baseLevel": 2,
+            "base": 13,
+            "perStep": 1
+          },
+          "hp": {
+            "mode": "upcast_flat",
+            "baseLevel": 2,
+            "base": 30,
+            "perStep": 10
+          },
+          "multiattack": {
+            "mode": "upcast_tiers",
+            "baseLevel": 2,
+            "tiers": [
+              [
+                2,
+                "1 attack"
+              ],
+              [
+                4,
+                "2 attacks"
+              ],
+              [
+                6,
+                "3 attacks"
+              ],
+              [
+                8,
+                "4 attacks"
+              ]
+            ]
+          },
+          "blaster": {
+            "mode": "upcast_dice",
+            "baseLevel": 2,
+            "baseCount": 1,
+            "dieSize": 6,
+            "flat": 5,
+            "dicePerStep": 0,
+            "flatPerStep": 1
+          },
+          "flamethrower": {
+            "mode": "upcast_dice",
+            "baseLevel": 2,
+            "baseCount": 1,
+            "dieSize": 8,
+            "dicePerStep": 1
+          }
+        },
+        "scaledScalingNote": "AC {ac}, HP {hp}, Speed 30 ft, Darkvision 60 ft, Multiattack ({multiattack}), Blaster ({techAttack} to hit, {blaster} energy), 15-ft cone Flamethrower (DC {techDC} Dex, {flamethrower} fire, half on success; no Multiattack).",
         "when": {
           "choicePrefix": "Pyro"
         }
@@ -20054,7 +29999,62 @@ const SW5E_POWERS = [
         "type": "companionGrant",
         "kind": "droid",
         "name": "Constructed Droid (Battle)",
-        "scalingNote": "AC 11+slot, HP 30+10/slot>2nd, Speed 30 ft, 1d12+3+slot Vibroweapon, Multiattack floor(slot/2).",
+        "scalingNote": "AC 13, HP 30, Speed 30 ft, Darkvision 60 ft, Multiattack (1 attack), Blaster (+tech attack to hit, 1d6 + 5 energy), Vibroweapon (+tech attack to hit, 1d12 + 5 kinetic).",
+        "castScaling": {
+          "ac": {
+            "mode": "upcast_flat",
+            "baseLevel": 2,
+            "base": 13,
+            "perStep": 1
+          },
+          "hp": {
+            "mode": "upcast_flat",
+            "baseLevel": 2,
+            "base": 30,
+            "perStep": 10
+          },
+          "multiattack": {
+            "mode": "upcast_tiers",
+            "baseLevel": 2,
+            "tiers": [
+              [
+                2,
+                "1 attack"
+              ],
+              [
+                4,
+                "2 attacks"
+              ],
+              [
+                6,
+                "3 attacks"
+              ],
+              [
+                8,
+                "4 attacks"
+              ]
+            ]
+          },
+          "blaster": {
+            "mode": "upcast_dice",
+            "baseLevel": 2,
+            "baseCount": 1,
+            "dieSize": 6,
+            "flat": 5,
+            "dicePerStep": 0,
+            "flatPerStep": 1
+          },
+          "vibroweapon": {
+            "mode": "upcast_dice",
+            "baseLevel": 2,
+            "baseCount": 1,
+            "dieSize": 12,
+            "flat": 5,
+            "dicePerStep": 0,
+            "flatPerStep": 1
+          }
+        },
+        "scaledScalingNote": "AC {ac}, HP {hp}, Speed 30 ft, Darkvision 60 ft, Multiattack ({multiattack}), Blaster ({techAttack} to hit, {blaster} energy), Vibroweapon ({techAttack} to hit, {vibroweapon} kinetic).",
         "when": {
           "choicePrefix": "Battle"
         }
@@ -20121,13 +30121,90 @@ const SW5E_POWERS = [
     },
     "source": "Expanded Content",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "hour"
     },
     "effects": {
       "choiceKind": "constructDroid",
       "notes": [
-        "Constructed Droid (Probe, Pyro, or Battle): AC 11 + slot, HP 20 (Probe) or 30 (Pyro/Battle) + 10/slot above 2nd; obeys no-action commands"
-      ]
+        "Constructed Droid (Probe, Pyro, or Battle): AC 11 + slot, HP 20 (Probe) or 30 (Pyro/Battle) + 10/slot above 2nd; shares your initiative (acts right after your turn); no-action commands via tech focus (else Dodge & avoid danger); Multiattack floor(slot/2) (Flamethrower can't use Multiattack); Circuitry (disadvantage on saves vs ion/lightning); disintegrates at 0 HP or power end; valid target for tracker droid interface (1-min sync)"
+      ],
+      "castScaling": {
+        "ac": {
+          "mode": "upcast_flat",
+          "baseLevel": 2,
+          "base": 13,
+          "perStep": 1
+        },
+        "probeHp": {
+          "mode": "upcast_flat",
+          "baseLevel": 2,
+          "base": 20,
+          "perStep": 10
+        },
+        "heavyHp": {
+          "mode": "upcast_flat",
+          "baseLevel": 2,
+          "base": 30,
+          "perStep": 10
+        },
+        "multiattack": {
+          "mode": "upcast_tiers",
+          "baseLevel": 2,
+          "tiers": [
+            [
+              2,
+              "1 attack"
+            ],
+            [
+              4,
+              "2 attacks"
+            ],
+            [
+              6,
+              "3 attacks"
+            ],
+            [
+              8,
+              "4 attacks"
+            ]
+          ]
+        },
+        "blaster": {
+          "mode": "upcast_dice",
+          "baseLevel": 2,
+          "baseCount": 1,
+          "dieSize": 6,
+          "flat": 5,
+          "dicePerStep": 0,
+          "flatPerStep": 1
+        },
+        "flamethrower": {
+          "mode": "upcast_dice",
+          "baseLevel": 2,
+          "baseCount": 1,
+          "dieSize": 8,
+          "dicePerStep": 1
+        },
+        "vibroweapon": {
+          "mode": "upcast_dice",
+          "baseLevel": 2,
+          "baseCount": 1,
+          "dieSize": 12,
+          "flat": 5,
+          "dicePerStep": 0,
+          "flatPerStep": 1
+        }
+      },
+      "activeNote": "Constructed Droid (AC {ac}, HP {probeHp} Probe / {heavyHp} Pyro & Battle; Multiattack {multiattack}, Blaster {blaster} energy, Pyro Flamethrower DC {techDC} Dex {flamethrower} fire, Battle Vibroweapon {vibroweapon} kinetic): shares your initiative (acts right after your turn); no-action commands via tech focus (else Dodge & avoid danger); Circuitry (disadvantage on saves vs ion/lightning); disintegrates at 0 HP or power end; valid target for tracker droid interface (1-min sync)."
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none",
+    "aoe": {
+      "shape": "cone",
+      "size": 15,
+      "origin": "self"
     }
   },
   {
@@ -20143,11 +30220,26 @@ const SW5E_POWERS = [
     "ongoing": false,
     "prerequisite": "",
     "roles": [
-      "Damage"
+      "Damage",
+      "Control"
     ],
     "description": "An explosion of cold energy erupts from a point you choose within range. Each creature in a 5-foot-radius sphere centered on that point must make a Dexterity saving throw. On a failed save, a creature takes 3d6 cold damage, and gains 1 slowed level until the start of your next turn. On a successful save, a creature takes half as much damage and isn't slowed.\n\n***Overcharge Tech.*** When you cast this power using a tech slot of 3rd level or higher, the damage increases by 1d6 for each slot level above 2nd.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Slowed",
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "half"
+        },
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "note": "On a failed Dexterity save, target gains 1 slowed level until the start of your next turn."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -20179,6 +30271,29 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 5,
+      "origin": "point"
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "condition": "Slowed",
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "note": "Target gains 1 slowed level until the start of your next turn."
+      }
+    ],
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Failed Dexterity saving throw: 1 slowed level until the start of your next turn"
+      ]
     }
   },
   {
@@ -20225,7 +30340,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "untilShortOrLongRest"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Detect Invisibility",
@@ -20254,11 +30371,6 @@ const SW5E_POWERS = [
         "type": "sense",
         "kind": "senseInvisible",
         "note": "See invisible creatures and objects as if they were visible"
-      },
-      {
-        "type": "combatTrait",
-        "kind": "other",
-        "note": "Detect Invisibility: see invisible creatures and objects as if visible"
       }
     ],
     "combat": {
@@ -20278,7 +30390,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Detect Traps",
@@ -20328,6 +30442,13 @@ const SW5E_POWERS = [
       "notes": [
         "Sense traps within 120 ft (line of sight); advantage on Perception and Investigation checks to find traps"
       ]
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "aoe": {
+      "shape": "radius",
+      "size": 120,
+      "origin": "self"
     }
   },
   {
@@ -20347,7 +30468,23 @@ const SW5E_POWERS = [
     ],
     "description": "You expel a mass of thick, adhesive mesh at a point of your choice within range. The mesh fill a 20-foot cube from that point for the duration. The mesh is difficult terrain and lightly obscures their area.\n\nIf the mesh isn't anchored between two solid masses (such as walls) or layered across a floor, wall, or ceiling, the electromesh collapses on itself, and the power ends at the start of your next turn. Mesh layered over a flat surface has a depth of 5 feet.\n\nEach creature that starts its turn in the mesh or that enters it during its turn must make a Dexterity saving throw. On a failed save, the creature is restrained as long as it remains in the mesh or until it breaks free.\n\nA creature restrained by the mesh can use its action to make a Strength check against your tech save DC. If it succeeds, it is no longer restrained.\n\nThe mesh is flammable. Any 5-foot cube of electromesh exposed to fire burns away in 1 round, dealing 2d4 fire damage to any creature that starts its turn in the fire.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Restrained",
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "hour"
+        },
+        "note": "Creatures starting their turn in or entering the 20-ft cube make a Dexterity saving throw or become Restrained (Action Strength check vs DC {techDC} to break free)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -20368,11 +30505,14 @@ const SW5E_POWERS = [
           "label": "if ignited (5-ft cube burns 1 round, start of turn)"
         }
       ],
-      "saveAbility": "Dexterity"
+      "saveAbility": "Dexterity",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "hour"
     },
     "effects": {
       "targetDebuff": true,
@@ -20380,7 +30520,7 @@ const SW5E_POWERS = [
         "Restrained"
       ],
       "notes": [
-        "20-ft cube difficult terrain & lightly obscured; Dexterity saving throw on start of turn or entry or Restrained (action: Strength check vs. tech save DC to break free); ignited 5-ft cube deals 2d4 fire damage at start of turn"
+        "20-ft cube difficult terrain & lightly obscured (collapses at start of your next turn unless anchored between solid masses or layered across floor/wall/ceiling at 5-ft depth); Dexterity saving throw on start of turn or entry or Restrained (action: Strength check vs. DC {techDC} to break free); ignited 5-ft cube burns away in 1 round, dealing 2d4 fire damage at start of turn"
       ]
     },
     "turnTriggers": [
@@ -20392,7 +30532,7 @@ const SW5E_POWERS = [
         "save": {
           "ability": "Dexterity"
         },
-        "note": "Creature starting its turn in the electromesh makes a Dexterity saving throw or becomes Restrained (action: Strength check vs. tech save DC to break free)."
+        "note": "Creature starting its turn in the electromesh makes a Dexterity saving throw or becomes Restrained (action: Strength check vs. DC {techDC} to break free)."
       },
       {
         "timing": "enterArea",
@@ -20402,7 +30542,7 @@ const SW5E_POWERS = [
         "save": {
           "ability": "Dexterity"
         },
-        "note": "Creature entering the electromesh makes a Dexterity saving throw or becomes Restrained (action: Strength check vs. tech save DC to break free)."
+        "note": "Creature entering the electromesh makes a Dexterity saving throw or becomes Restrained (action: Strength check vs. DC {techDC} to break free)."
       },
       {
         "timing": "startOfTurn",
@@ -20412,7 +30552,14 @@ const SW5E_POWERS = [
         "formula": "2d4",
         "note": "If ignited, any 5-foot cube burns away in 1 round, dealing 2d4 fire damage to any creature that starts its turn in the fire."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cube",
+      "size": 20,
+      "origin": "point"
+    }
   },
   {
     "name": "Energetic Burst",
@@ -20436,22 +30583,93 @@ const SW5E_POWERS = [
       "tempHPBase": 10,
       "tempHPPerUpcast": 5,
       "baseLevel": 2,
-      "saveBonusWhileTemp": "+1d4",
       "notes": [
         "10 temporary HP (+5/slot above 2nd); add +1d4 (scales d6/d8/d10) to saving throws while temporary HP lasts"
-      ]
+      ],
+      "castScaling": {
+        "tempHp": {
+          "mode": "upcast_flat",
+          "base": 10,
+          "baseLevel": 2,
+          "everyLevels": 1,
+          "perStep": 5
+        },
+        "saveDie": {
+          "mode": "upcast_die",
+          "baseCount": 1,
+          "dieSize": 4,
+          "baseLevel": 2,
+          "tiers": [
+            [
+              2,
+              4
+            ],
+            [
+              4,
+              6
+            ],
+            [
+              6,
+              8
+            ],
+            [
+              8,
+              10
+            ]
+          ]
+        }
+      },
+      "activeNote": "{tempHp} temporary HP; add +{saveDie} to saving throws while temporary HP lasts"
     },
     "activeEffects": [
       {
         "type": "hpMod",
-        "tempHPFormula": "10 (+5/slot above 2nd)"
+        "tempHPDurationBound": true,
+        "endsWhenTempHpDepleted": true,
+        "tempHPFormula": "10 (+5/slot above 2nd)",
+        "tempHPFlat": 10,
+        "baseLevel": 2,
+        "tempHPFlatPerUpcast": 5
       },
       {
         "type": "saveMod",
         "abilities": "all",
         "mode": "die",
         "value": "1d4",
-        "condition": "while Energetic Burst temporary HP lasts (d6 at 4th, d8 at 6th, d10 at 8th level)"
+        "when": {
+          "state": "hasTempHp"
+        },
+        "condition": "while Energetic Burst temporary HP lasts",
+        "pillLabel": "+1d4 saves while temp HP",
+        "castScaling": {
+          "saveDie": {
+            "mode": "upcast_die",
+            "baseCount": 1,
+            "dieSize": 4,
+            "baseLevel": 2,
+            "tiers": [
+              [
+                2,
+                4
+              ],
+              [
+                4,
+                6
+              ],
+              [
+                6,
+                8
+              ],
+              [
+                8,
+                10
+              ]
+            ]
+          }
+        },
+        "scaledValue": "{saveDie}",
+        "scaledCondition": "while Energetic Burst temporary HP lasts",
+        "scaledPillLabel": "+{saveDie} saves while temp HP"
       }
     ],
     "combat": {
@@ -20484,7 +30702,7 @@ const SW5E_POWERS = [
           "dieSize": 4,
           "flat": 0,
           "damageType": "to saving throws",
-          "label": "While temporary HP lasts (d6/d8/d10 at 4th/6th/8th level)",
+          "label": "While temporary HP lasts",
           "scaling": {
             "mode": "upcast_die",
             "tiers": [
@@ -20514,7 +30732,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 10,
       "unit": "minute"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Enhance Droid",
@@ -20536,8 +30756,49 @@ const SW5E_POWERS = [
     "effects": {
       "choiceKind": "enhanceDroid",
       "notes": [
-        "Advantage on chosen ability checks + secondary bonus (carry ×2, no 20ft fall damage, or 2d6 temporary HP)"
-      ]
+        "Droids/constructs only. Advantage on chosen ability checks + secondary bonus (Servomotor/Strength: 2× carry; Motivator/Dexterity: no ≤20 ft fall damage while not incapacitated; Power Core/Constitution: 2d6 temp HP lost on end). Overcharge Tech: +1 droid/construct per slot above 2nd."
+      ],
+      "castScaling": {
+        "targets": {
+          "mode": "upcast_tiers",
+          "baseLevel": 2,
+          "tiers": [
+            [
+              2,
+              "1 droid or construct"
+            ],
+            [
+              3,
+              "up to 2 droids or constructs"
+            ],
+            [
+              4,
+              "up to 3 droids or constructs"
+            ],
+            [
+              5,
+              "up to 4 droids or constructs"
+            ],
+            [
+              6,
+              "up to 5 droids or constructs"
+            ],
+            [
+              7,
+              "up to 6 droids or constructs"
+            ],
+            [
+              8,
+              "up to 7 droids or constructs"
+            ],
+            [
+              9,
+              "up to 8 droids or constructs"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Advantage on chosen ability checks + bonus ({targets}; Servomotor: 2× carry; Motivator: no ≤20 ft fall damage while not incapacitated; Power Core: 2d6 temp HP lost on end)"
     },
     "activeEffects": [
       {
@@ -20584,6 +30845,7 @@ const SW5E_POWERS = [
       },
       {
         "type": "hpMod",
+        "tempHPDurationBound": true,
         "tempHPFormula": "2d6 (ends when power ends)",
         "when": {
           "choicePrefix": "Power Core"
@@ -20632,14 +30894,57 @@ const SW5E_POWERS = [
           "diceCount": 2,
           "dieSize": 6,
           "flat": 0,
-          "label": "2d6 temporary HP (Power Core)"
+          "label": "2d6 temporary HP (Power Core)",
+          "scaledLabel": "2d6 temporary HP (Power Core{extraTargets})",
+          "castScaling": {
+            "extraTargets": {
+              "mode": "upcast_tiers",
+              "baseLevel": 2,
+              "tiers": [
+                [
+                  2,
+                  ""
+                ],
+                [
+                  3,
+                  "; up to 2 droids or constructs"
+                ],
+                [
+                  4,
+                  "; up to 3 droids or constructs"
+                ],
+                [
+                  5,
+                  "; up to 4 droids or constructs"
+                ],
+                [
+                  6,
+                  "; up to 5 droids or constructs"
+                ],
+                [
+                  7,
+                  "; up to 6 droids or constructs"
+                ],
+                [
+                  8,
+                  "; up to 7 droids or constructs"
+                ],
+                [
+                  9,
+                  "; up to 8 droids or constructs"
+                ]
+              ]
+            }
+          }
         }
       ]
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Flaming Shots",
@@ -20669,13 +30974,25 @@ const SW5E_POWERS = [
       },
       "notes": [
         "+1d6 fire damage on blaster shots (12 shots; +2 shots per slot level above 3rd)"
-      ]
+      ],
+      "castScaling": {
+        "shots": {
+          "mode": "upcast_flat",
+          "baseLevel": 3,
+          "everyLevels": 1,
+          "base": 12,
+          "perStep": 2
+        }
+      },
+      "activeNote": "+1d6 fire damage on empowered blaster hits (ends after {shots} shots)."
     },
     "activeEffects": [
       {
         "type": "attackDamageMod",
         "scope": "ranged",
-        "extraDice": "1d6 fire (12 shots; +2 shots/slot above 3rd)"
+        "extraDice": "1d6",
+        "damageType": "fire",
+        "doublesOnCrit": true
       },
       {
         "type": "resourcePool",
@@ -20708,7 +31025,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Frequency Scan",
@@ -20727,12 +31046,17 @@ const SW5E_POWERS = [
     ],
     "description": "For the duration, you can detect electronic transmissions. When you cast the power and as your action on each turn until the power ends, you can focus on any one creature that you can see within 30 feet of you. If the creature you choose does not possess a commlink, or is not a droid or construct, the creature is unaffected.\n\nIf the creature possesses a commlink or other communications device, you receive any transmissions it broadcasts or receives for the duration.\n\nAdditionally, if the target is a droid or construct, you can read its \"thoughts.\" You initially learn the surface thoughts of the creature—what is most on its mind in that moment. As an action, you can either shift your attention to another creature's thoughts or attempt to probe deeper into the same creature's mind. If you probe deeper, the target must make a Wisdom saving throw. If it fails, you gain insight into its reasoning (if any), and something that looms large in its mind (such as its current objectives). If it succeeds, the power ends. Either way, the target (or its pilot, if it has one) knows that you are probing into its mind, and unless you shift your attention to another creature's thoughts, the creature can use its action on its turn to make an Intelligence check contested by your Intelligence check; if it succeeds, the power ends.\n\nQuestions verbally directed at the target creature naturally shape the course of its thoughts, so this power is particularly effective as part of an interrogation.\n\nYou can also use this power to detect the presence of droids, constructs, or creatures bearing communications devices you can't see. When you cast the power or as your action during the duration, you can search for transmissions within 30 feet of you. The power can penetrate barriers, but 2 feet of rock, 2 inches of any metal other than lead, or a thin sheet of lead blocks you.\n\nOnce you detect the presence of a creature in this way, you can read its thoughts or transmissions for the rest of the duration as described above, even if you can't see it, but it must still be within range.",
     "higherLevel": "",
+    "effects": {
+      "notes": [
+        "Detect electronic transmissions and commlinks/droids/constructs within 30 ft (blocked by 2 ft rock, 2 in non-lead metal, or thin lead); action to focus, search hidden transmissions, or probe droid/construct deeper (Wisdom save ends on success; target/pilot knows and can use its action for a contested Intelligence check to end)"
+      ]
+    },
     "activeEffects": [
       {
         "type": "contextualNote",
         "surface": "skills",
         "title": "Frequency Scan",
-        "text": "Detect commlinks/droids and read electronic transmissions within 30 ft; action to read droid surface thoughts or probe deeper (Wisdom saving throw)."
+        "text": "Detect commlinks, droids, and constructs within 30 ft (blocked by 2 ft rock, 2 in non-lead metal, or thin lead) and read electronic transmissions; action to read droid/construct surface thoughts or probe deeper (Wisdom save ends on success; target/pilot knows and can use its action for a contested Intelligence check to end)."
       },
       {
         "type": "actionGrant",
@@ -20742,7 +31066,13 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Focus on a creature within 30 ft, search for hidden transmissions, or probe deeper into a droid/construct's mind (Wisdom saving throw)."
+        "summary": "Focus on a creature within 30 ft, search for hidden transmissions (blocked by 2 ft rock, 2 in non-lead metal, or thin lead), or probe deeper into a droid/construct's mind (Wisdom saving throw ends power on success; target/pilot knows and can use its action for a contested Intelligence check to end).",
+        "resolutionKind": "targeted",
+        "targetScope": "any",
+        "save": {
+          "ability": "Wisdom",
+          "saveEffect": "none"
+        }
       }
     ],
     "combat": {
@@ -20762,7 +31092,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Glide",
@@ -20770,6 +31102,7 @@ const SW5E_POWERS = [
     "level": 2,
     "alignment": "",
     "castingPeriod": "Reaction",
+    "triggerEvent": "onFall",
     "castingPeriodText": "1 reaction, which you take when you or a creature within 30 feet of you falls",
     "range": "30 feet",
     "duration": "1 minute",
@@ -20787,7 +31120,7 @@ const SW5E_POWERS = [
         "falling"
       ],
       "notes": [
-        "Fall at 30 ft/round, move 30 ft horizontally, take no falling damage on landing"
+        "One willing falling creature falls 30 ft/round and moves up to 30 ft horizontally per turn; no falling damage and land on feet (ends on landing)"
       ]
     },
     "activeEffects": [
@@ -20800,7 +31133,7 @@ const SW5E_POWERS = [
       {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Glide (1 min): fall 30 ft/rd, move 30 ft horizontally per turn, land on feet without falling damage"
+        "note": "Fall 30 ft/rd, move up to 30 ft horizontally per turn, and land on feet without falling damage (ends on landing)"
       }
     ],
     "combat": {
@@ -20821,7 +31154,9 @@ const SW5E_POWERS = [
       "value": 1,
       "unit": "minute"
     },
-    "reactionKind": "standard"
+    "reactionKind": "standard",
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Greater Energy Shield",
@@ -20829,6 +31164,10 @@ const SW5E_POWERS = [
     "level": 2,
     "alignment": "",
     "castingPeriod": "Reaction",
+    "triggerEvent": "onHit",
+    "reactionPhase": "preDamage",
+    "reactionModifierKind": "acBoost",
+    "targetScope": "selfOrAllies",
     "castingPeriodText": "1 reaction, which you take when a creature you can see within range is hit by an attack or targeted by the *homing rockets* power",
     "range": "15 feet",
     "duration": "1 round",
@@ -20852,9 +31191,11 @@ const SW5E_POWERS = [
         "value": 5
       },
       {
-        "type": "combatTrait",
-        "kind": "other",
-        "note": "Greater Energy Shield: takes no damage from Homing Rockets until start of target's next turn"
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Greater Energy Shield",
+        "pillLabel": "Blocks Homing Rockets",
+        "text": "Target takes no damage from Homing Rockets until the start of its next turn."
       }
     ],
     "combat": {
@@ -20873,7 +31214,8 @@ const SW5E_POWERS = [
     "durationSpec": {
       "anchor": "startOfTargetNextTurn"
     },
-    "reactionKind": "standard"
+    "reactionKind": "standard",
+    "resolutionKind": "targeted"
   },
   {
     "name": "Hold Droid",
@@ -20898,10 +31240,67 @@ const SW5E_POWERS = [
         "Paralyzed"
       ],
       "notes": [
-        "Debuff (droid/construct): Paralyzed (Constitution saving throw at end of each turn)"
-      ]
+        "Debuff (droid/construct): Paralyzed (Constitution saving throw at end of each turn; +1 droid/construct per slot above 2nd within 30 ft)"
+      ],
+      "castScaling": {
+        "targets": {
+          "mode": "upcast_tiers",
+          "baseLevel": 2,
+          "tiers": [
+            [
+              2,
+              "1 droid or construct"
+            ],
+            [
+              3,
+              "up to 2 droids or constructs within 30 ft of each other"
+            ],
+            [
+              4,
+              "up to 3 droids or constructs within 30 ft of each other"
+            ],
+            [
+              5,
+              "up to 4 droids or constructs within 30 ft of each other"
+            ],
+            [
+              6,
+              "up to 5 droids or constructs within 30 ft of each other"
+            ],
+            [
+              7,
+              "up to 6 droids or constructs within 30 ft of each other"
+            ],
+            [
+              8,
+              "up to 7 droids or constructs within 30 ft of each other"
+            ],
+            [
+              9,
+              "up to 8 droids or constructs within 30 ft of each other"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff ({targets}): Paralyzed (end-of-turn Constitution save ends)"
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Paralyzed",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Droid or construct is Paralyzed (end-of-turn Constitution saving throw ends)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -20913,11 +31312,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Constitution"
+      "saveAbility": "Constitution",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -20930,7 +31332,9 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Paralyzed droid or construct repeats Constitution saving throw at the end of each of its turns, ending the power on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Implant Message",
@@ -20954,7 +31358,7 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "skills",
         "title": "Implant Message",
-        "text": "Implanted message (≤25 words) in an object within 30 ft plays in your voice when a visual or audible trigger occurs within 30 ft."
+        "text": "Implanted ≤25-word message (delivered over up to 10 min) in a seen unattended object within 30 ft plays in your voice and volume when a visual or audible trigger occurs within 30 ft (set at cast to end after delivery or repeat whenever triggered)."
       }
     ],
     "combat": {
@@ -20975,9 +31379,11 @@ const SW5E_POWERS = [
     },
     "effects": {
       "notes": [
-        "Implanted ≤25-word triggered audio message in object (30-ft visual/audible trigger)"
+        "Implanted ≤25-word message (up to 10-min delivery) in seen unattended object within 30 ft plays in your voice and volume on a 30-ft visual/audible trigger (set at cast to end after delivery or repeat)"
       ]
-    }
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none"
   },
   {
     "name": "Infiltrate",
@@ -21002,13 +31408,95 @@ const SW5E_POWERS = [
       ],
       "notes": [
         "Invisible until target attacks, casts a power, or takes a hostile action (+1 target/slot above 2nd)"
-      ]
+      ],
+      "castScaling": {
+        "targets": {
+          "mode": "upcast_tiers",
+          "baseLevel": 2,
+          "tiers": [
+            [
+              2,
+              "1 creature"
+            ],
+            [
+              3,
+              "up to 2 creatures"
+            ],
+            [
+              4,
+              "up to 3 creatures"
+            ],
+            [
+              5,
+              "up to 4 creatures"
+            ],
+            [
+              6,
+              "up to 5 creatures"
+            ],
+            [
+              7,
+              "up to 6 creatures"
+            ],
+            [
+              8,
+              "up to 7 creatures"
+            ],
+            [
+              9,
+              "up to 8 creatures"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Invisible with carried gear ({targets}); ends if target attacks, casts a power, or takes a hostile action"
     },
     "activeEffects": [
       {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Infiltrate: invisible (you and carried gear); ends on attack, casting, or hostile action"
+        "note": "Infiltrate: invisible (target and carried gear); ends if target attacks, casts a power, or takes a hostile action (+1 target/slot above 2nd)",
+        "castScaling": {
+          "targets": {
+            "mode": "upcast_tiers",
+            "baseLevel": 2,
+            "tiers": [
+              [
+                2,
+                "1 creature"
+              ],
+              [
+                3,
+                "up to 2 creatures"
+              ],
+              [
+                4,
+                "up to 3 creatures"
+              ],
+              [
+                5,
+                "up to 4 creatures"
+              ],
+              [
+                6,
+                "up to 5 creatures"
+              ],
+              [
+                7,
+                "up to 6 creatures"
+              ],
+              [
+                8,
+                "up to 7 creatures"
+              ],
+              [
+                9,
+                "up to 8 creatures"
+              ]
+            ]
+          }
+        },
+        "scaledNote": "Infiltrate: invisible with carried gear ({targets}); ends if target attacks, casts a power, or takes a hostile action"
       }
     ],
     "combat": {
@@ -21026,7 +31514,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Irradiate",
@@ -21053,7 +31543,23 @@ const SW5E_POWERS = [
         "Debuff: 1 level of exhaustion while active (Constitution saving throw at end of each turn)"
       ]
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Exhaustion",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "half"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Failed Constitution saving throw inflicts 1 level of Exhaustion for the duration (end-of-turn Constitution saving throw ends)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -21084,7 +31590,9 @@ const SW5E_POWERS = [
     },
     "source": "Expanded Content",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -21097,7 +31605,9 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Exhausted target repeats Constitution saving throw at the end of each of its turns, ending the power on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Jump Pad",
@@ -21136,11 +31646,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Dexterity"
+      "saveAbility": "Dexterity",
+      "saveEffect": "none"
     },
     "source": "Expanded Content",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -21153,7 +31666,19 @@ const SW5E_POWERS = [
         },
         "note": "Non-chosen creature entering the 5-foot square makes a Dexterity saving throw or is launched 10 feet upward and 5 feet horizontally in a random direction (d8)."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "any",
+    "aoe": {
+      "shape": "square",
+      "size": 5,
+      "origin": "point"
+    },
+    "effects": {
+      "notes": [
+        "5-ft square bouncy surface: non-chosen creatures entering make a Dexterity saving throw or are launched 10 ft upward and 5 ft horizontally in a random direction (d8); chosen or successful creatures in area can use reaction to jump with 5× distance"
+      ]
+    }
   },
   {
     "name": "Kolto Dispenser",
@@ -21177,8 +31702,23 @@ const SW5E_POWERS = [
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Move Kolto Dispenser",
-        "summary": "Bonus action: move 5-ft healing station 30 ft (heals 1d6, +1d6/slot above 2nd, up to max(2, 1+tech mod) charges).",
-        "cadence": "oncePerTurn"
+        "summary": "Move 5-ft healing station up to 30 ft to a space you can see (heals 1d6, +1d6/slot above 2nd, up to max(2, 1 + tech mod) charges; disintegrates when spent; excludes droids/constructs).",
+        "cadence": "oncePerTurn",
+        "resolutionKind": "utility",
+        "targetScope": "none",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "castScaling": {
+          "healing": {
+            "mode": "upcast_dice",
+            "baseLevel": 2,
+            "baseCount": 1,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledSummary": "Move 5-ft healing station up to 30 ft to a space you can see (restores {healing} HP on enter/start of turn; disintegrates when heals are spent; no droids/constructs)."
       },
       {
         "type": "resourcePool",
@@ -21226,7 +31766,17 @@ const SW5E_POWERS = [
         "kind": "heal",
         "inArea": true,
         "formula": "1d6",
-        "note": "First time entering 5-foot cube on a turn: station may restore 1d6 HP (+1d6/slot above 2nd; consumes 1 heal charge; no effect on droids or constructs)"
+        "note": "First time entering 5-foot cube on a turn: station may restore 1d6 HP (+1d6/slot above 2nd; consumes 1 heal charge; no effect on droids or constructs)",
+        "castScaling": {
+          "healing": {
+            "mode": "upcast_dice",
+            "baseLevel": 2,
+            "baseCount": 1,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "First time entering 5-ft cube on a turn: station may restore {healing} HP (consumes 1 heal charge; no droids/constructs)."
       },
       {
         "timing": "startOfTurn",
@@ -21234,9 +31784,38 @@ const SW5E_POWERS = [
         "kind": "heal",
         "inArea": true,
         "formula": "1d6",
-        "note": "Starts turn in 5-foot cube: station may restore 1d6 HP (+1d6/slot above 2nd; consumes 1 heal charge; no effect on droids or constructs)"
+        "note": "Starts turn in 5-foot cube: station may restore 1d6 HP (+1d6/slot above 2nd; consumes 1 heal charge; no effect on droids or constructs)",
+        "castScaling": {
+          "healing": {
+            "mode": "upcast_dice",
+            "baseLevel": 2,
+            "baseCount": 1,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "Starts turn in 5-ft cube: station may restore {healing} HP (consumes 1 heal charge; no droids/constructs)."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies",
+    "aoe": {
+      "shape": "cube",
+      "size": 5,
+      "origin": "point"
+    },
+    "effects": {
+      "castScaling": {
+        "healing": {
+          "mode": "upcast_dice",
+          "baseLevel": 2,
+          "baseCount": 1,
+          "dieSize": 6,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "5-ft kolto cube: restore {healing} HP (no action) when a creature you can see enters or starts its turn inside; disintegrates when heals are spent (no droids/constructs)."
+    }
   },
   {
     "name": "Lesser Mislead",
@@ -21260,14 +31839,14 @@ const SW5E_POWERS = [
         "Invisible"
       ],
       "notes": [
-        "Invisible until end of next turn (or until you attack/cast) with illusory double"
+        "Invisible until end of next turn (or until you attack/cast) with illusory double (dissipates if attacked or damaged)"
       ]
     },
     "activeEffects": [
       {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Lesser Mislead (1 rd): invisible until attack/cast; illusory double lasts until end of next turn (dissipates if attacked/damaged)"
+        "note": "Lesser Mislead (1 round): invisible until attack/cast; illusory double lasts until end of next turn (dissipates if attacked or damaged)"
       },
       {
         "type": "actionGrant",
@@ -21277,7 +31856,9 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Move your illusory double up to your speed and make it gesture, speak, and behave as you choose."
+        "summary": "Move your illusory double up to your speed and make it gesture, speak, and behave as you choose.",
+        "resolutionKind": "utility",
+        "targetScope": "none"
       }
     ],
     "combat": {
@@ -21295,7 +31876,9 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "endOfOwnNextTurn"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Lock",
@@ -21319,7 +31902,7 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "skills",
         "title": "Lock",
-        "text": "Touched entryway is locked (+10 DC to break or pick; optional password suppresses 1 min; Release suppresses 10 min)."
+        "text": "Touched closed entryway is locked until broken, dispelled, or suppressed (+10 DC to break or pick locks; you and designated creatures open normally; optional password spoken within 5 ft suppresses 1 min; Release suppresses 10 min)."
       }
     ],
     "combat": {
@@ -21340,9 +31923,11 @@ const SW5E_POWERS = [
     },
     "effects": {
       "notes": [
-        "Locked entryway (+10 DC to break or pick; password within 5 ft suppresses 1 min; Release suppresses 10 min)"
+        "Touched closed entryway locked until broken, dispelled, or suppressed (+10 DC to break or pick; you & designated creatures open normally; password within 5 ft suppresses 1 min; Release suppresses 10 min)"
       ]
-    }
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none"
   },
   {
     "name": "Magnetic Field",
@@ -21372,6 +31957,13 @@ const SW5E_POWERS = [
         "type": "combatTrait",
         "kind": "other",
         "note": "Magnetic Field (10-ft aura): difficult terrain for others; ranged kinetic/energy/ion weapon attacks passing in/out have disadvantage; blocks comms"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Magnetic Field",
+        "pillLabel": "Disadv on ranged kinetic/energy/ion",
+        "text": "10-foot aura: difficult terrain for other creatures; ranged weapon attacks dealing kinetic, energy, or ion damage passing in or out have disadvantage; blocks communications equipment."
       }
     ],
     "combat": {
@@ -21389,6 +31981,14 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "auraRadius": "10 feet",
+    "aoe": {
+      "shape": "radius",
+      "size": 10,
+      "origin": "self"
     }
   },
   {
@@ -21418,7 +32018,8 @@ const SW5E_POWERS = [
       {
         "type": "speed",
         "mode": "climb",
-        "equalsWalk": true
+        "equalsWalk": true,
+        "note": "Metallic surfaces only (vertical surfaces and ceilings hands-free)"
       },
       {
         "type": "combatTrait",
@@ -21441,7 +32042,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Mirror Image",
@@ -21467,7 +32070,7 @@ const SW5E_POWERS = [
         "perTurn": false
       },
       "notes": [
-        "3 illusory duplicates redirect incoming attacks (roll d20: 6+ / 8+ / 11+)"
+        "3 illusory duplicates redirect incoming attacks (d20: 6+ / 8+ / 11+; duplicate AC = 10 + Dexterity modifier; action to dismiss)"
       ]
     },
     "activeEffects": [
@@ -21481,7 +32084,15 @@ const SW5E_POWERS = [
       {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Mirror Image (1 minute): redirect attacks on d20 6+ (3 duplicates), 8+ (2), 11+ (1); duplicate AC = 10 + Dexterity modifier (blindsight/truesight unaffected)"
+        "note": "Mirror Image (1 minute): redirect attacks on d20 6+ (3 duplicates), 8+ (2), 11+ (1); duplicate AC = 10 + Dexterity ({dexModSigned}) (destroyed only by a hit; ignores other damage/effects; action to dismiss; blind/blindsight/truesight unaffected)"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Mirror Image",
+        "pillLabel": "Mirror Image: 6+/8+/11+ redirect",
+        "pillTone": "bonus",
+        "text": "Redirect incoming attacks to a duplicate on d20 6+ (3 duplicates), 8+ (2), or 11+ (1). Duplicate AC = 10 + Dexterity ({dexModSigned}) (destroyed only by a hit; ignores all other damage/effects; ends at 0 duplicates or as an action; blind/blindsight/truesight unaffected)."
       }
     ],
     "combat": {
@@ -21501,7 +32112,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "minute"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Motivator Boost",
@@ -21526,7 +32139,48 @@ const SW5E_POWERS = [
       "speedMultiplier": 2,
       "notes": [
         "Droid target: speed doubled, +2 AC, advantage on Dexterity saving throws (+1 droid/slot above 2nd)"
-      ]
+      ],
+      "castScaling": {
+        "targets": {
+          "mode": "upcast_tiers",
+          "baseLevel": 2,
+          "tiers": [
+            [
+              2,
+              "1 willing droid"
+            ],
+            [
+              3,
+              "up to 2 willing droids"
+            ],
+            [
+              4,
+              "up to 3 willing droids"
+            ],
+            [
+              5,
+              "up to 4 willing droids"
+            ],
+            [
+              6,
+              "up to 5 willing droids"
+            ],
+            [
+              7,
+              "up to 6 willing droids"
+            ],
+            [
+              8,
+              "up to 7 willing droids"
+            ],
+            [
+              9,
+              "up to 8 willing droids"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Speed doubled, +2 AC, advantage on Dexterity saves ({targets})"
     },
     "activeEffects": [
       {
@@ -21561,7 +32215,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Overheat",
@@ -21587,7 +32243,38 @@ const SW5E_POWERS = [
         "zone": "bonus",
         "cadence": "oncePerTurn",
         "name": "Overheat Pulse",
-        "summary": "Bonus action: deal 2d8 fire damage (+1d8/slot above 2nd) to creature in physical contact with heated metal; Constitution saving throw or drop object (disadvantage on attack rolls and ability checks until start of your next turn if held/worn/integrated)."
+        "summary": "Deal 2d8 fire damage (+1d8/slot above 2nd) to any creature in physical contact with the heated metal; if held, worn, or integrated, Constitution saving throw or drop object (disadvantage on attack rolls and ability checks until the start of your next turn if not dropped).",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "damage": {
+          "formula": "2d8",
+          "damageType": "fire",
+          "kind": "damage",
+          "scaling": {
+            "mode": "upcast",
+            "baseLevel": 2,
+            "everyLevels": 1,
+            "dicePerLevel": 1,
+            "dieSize": 8
+          }
+        },
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 2,
+            "baseCount": 2,
+            "dieSize": 8,
+            "dicePerStep": 1
+          }
+        },
+        "scaledSummary": "Deal {damage} fire damage to any creature in physical contact with the heated metal; if held, worn, or integrated, DC {techDC} Constitution save or drop object (disadvantage on attacks and ability checks until start of your next turn if not dropped)."
       }
     ],
     "combat": {
@@ -21616,11 +32303,54 @@ const SW5E_POWERS = [
           "label": "no save for damage; Constitution saving throw to avoid dropping/disadvantage"
         }
       ],
-      "saveAbility": "Constitution"
+      "saveAbility": "Constitution",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "sustainActionZone": "bonus",
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "note": "Target must drop the heated object if it can; if it doesn't or can't, it has disadvantage on attack rolls and ability checks until the start of your next turn."
+      }
+    ],
+    "sustainedAutoHit": {
+      "actionType": "bonus",
+      "damageFormula": "2d8",
+      "damageType": "fire",
+      "scaling": {
+        "mode": "upcast",
+        "baseLevel": 2,
+        "everyLevels": 1,
+        "dicePerLevel": 1,
+        "dieSize": 8
+      }
+    },
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "Red-hot manufactured metal object: bonus action on subsequent turns repeats 2d8 fire damage (+1d8/slot above 2nd) to any creature in physical contact. If held, worn, or integrated, creature taking damage makes a Constitution saving throw or drops it if it can (disadvantage on attack rolls and ability checks until the start of your next turn if not dropped)."
+      ],
+      "castScaling": {
+        "damage": {
+          "mode": "upcast_dice",
+          "baseLevel": 2,
+          "baseCount": 2,
+          "dieSize": 8,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "Red-hot metal object: bonus action repeats {damage} fire damage to creatures in contact; if held, worn, or integrated, DC {techDC} Constitution save or drop object (disadvantage on attacks and ability checks until start of your next turn if not dropped)."
     }
   },
   {
@@ -21647,10 +32377,70 @@ const SW5E_POWERS = [
         "Paralyzed"
       ],
       "notes": [
-        "Debuff (humanoid): Poisoned and Paralyzed (Constitution saving throw at end of each turn)"
-      ]
+        "Debuff (humanoid): Poisoned and Paralyzed while poisoned (Constitution saving throw at end of each turn; +1 humanoid per slot above 2nd within 30 ft)"
+      ],
+      "castScaling": {
+        "targets": {
+          "mode": "upcast_tiers",
+          "baseLevel": 2,
+          "tiers": [
+            [
+              2,
+              "1 humanoid"
+            ],
+            [
+              3,
+              "up to 2 humanoids within 30 ft of each other"
+            ],
+            [
+              4,
+              "up to 3 humanoids within 30 ft of each other"
+            ],
+            [
+              5,
+              "up to 4 humanoids within 30 ft of each other"
+            ],
+            [
+              6,
+              "up to 5 humanoids within 30 ft of each other"
+            ],
+            [
+              7,
+              "up to 6 humanoids within 30 ft of each other"
+            ],
+            [
+              8,
+              "up to 7 humanoids within 30 ft of each other"
+            ],
+            [
+              9,
+              "up to 8 humanoids within 30 ft of each other"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff ({targets}): Poisoned and Paralyzed while poisoned (end-of-turn Constitution save ends)"
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": [
+          "Poisoned",
+          "Paralyzed"
+        ],
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Humanoid is Poisoned and Paralyzed while poisoned (end-of-turn Constitution saving throw ends)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -21662,11 +32452,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Constitution"
+      "saveAbility": "Constitution",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -21679,7 +32472,9 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Paralyzed humanoid repeats Constitution saving throw at the end of each of its turns, ending the power on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Pyrotechnics",
@@ -21699,7 +32494,21 @@ const SW5E_POWERS = [
     ],
     "description": "Choose an area of unenhanced flame that you can see and that fits within a 5-foot cube within range. You can extinguish the fire in that area, and you create either fireworks or smoke when you do so.\n\n***Fireworks.*** The target explodes with a dazzling display of colors. Each creature within 10 feet of the target must succeed on a Constitution saving throw or become blinded until the end of your next turn.\n\n***Smoke.*** Thick black smoke spreads out from the target in a 20-foot radius, moving around corners. The area of the smoke is heavily obscured. The smoke persists for 1 minute or until a strong wind disperses it.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Blinded",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "endOfSourceNextTurn"
+        },
+        "note": "Fireworks mode: creatures within 10 ft failing Constitution saving throw are Blinded until the end of your next turn."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -21711,7 +32520,8 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": false,
       "rolls": [],
-      "saveAbility": "Constitution"
+      "saveAbility": "Constitution",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -21723,8 +32533,15 @@ const SW5E_POWERS = [
         "Blinded"
       ],
       "notes": [
-        "Fireworks: creatures within 10 feet fail Constitution saving throw or are Blinded until the end of caster's next turn; Smoke: 20-foot radius heavily obscured for 1 minute (dispersed by strong wind)"
+        "Extinguishes unenhanced flame in 5-ft cube; Fireworks: creatures within 10 ft fail Constitution saving throw or are Blinded until the end of caster's next turn; Smoke: 20-ft radius heavily obscured (spreads around corners) for 1 minute or until dispersed by strong wind."
       ]
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "radius",
+      "size": 10,
+      "origin": "point"
     }
   },
   {
@@ -21760,7 +32577,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none"
   },
   {
     "name": "Shared Shielding",
@@ -21808,7 +32627,15 @@ const SW5E_POWERS = [
       {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Shared Shielding (1 hr, within 60 ft): caster takes equal damage whenever warded target takes damage"
+        "note": "While within 60 ft of caster, caster takes equal damage whenever warded target takes damage; ends at 0 HP, >60 ft apart, if recast on either creature, or dismissed as an action."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Shared Shielding",
+        "pillLabel": "60-ft link: caster shares damage",
+        "pillTone": "bonus",
+        "text": "While within 60 ft of the caster, the caster takes equal damage whenever you take damage; ends at 0 HP, >60 ft apart, if recast on either creature, or dismissed as an action."
       }
     ],
     "combat": {
@@ -21828,7 +32655,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Shatter",
@@ -21870,7 +32699,8 @@ const SW5E_POWERS = [
             "baseLevel": 2,
             "stepLevels": 1,
             "perStepDice": 1
-          }
+          },
+          "label": "inorganic creatures (stone/crystal/metal) have disadv on save; damages unworn/uncarried unenhanced objects"
         }
       ],
       "saveAbility": "Constitution",
@@ -21879,6 +32709,13 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 10,
+      "origin": "point"
     }
   },
   {
@@ -21916,7 +32753,17 @@ const SW5E_POWERS = [
           "dieSize": 4,
           "flat": 0,
           "damageType": "ion",
-          "label": "per ray (3 rays, +1 ray/slot above 2nd)"
+          "label": "per ray (3 rays, +1 ray/slot above 2nd)",
+          "castScaling": {
+            "rays": {
+              "mode": "upcast_flat",
+              "base": 3,
+              "baseLevel": 2,
+              "everyLevels": 1,
+              "perStep": 1
+            }
+          },
+          "scaledLabel": "per ray ({rays} rays)"
         }
       ],
       "attackMode": "ranged",
@@ -21925,6 +32772,12 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "projectileCount": {
+      "base": 3,
+      "upcastPerSlot": 1
     }
   },
   {
@@ -21979,6 +32832,14 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "selfAndAllies",
+    "auraRadius": "30 feet",
+    "aoe": {
+      "shape": "radius",
+      "size": 30,
+      "origin": "self"
     }
   },
   {
@@ -22008,7 +32869,40 @@ const SW5E_POWERS = [
           "anchor": "instant"
         },
         "name": "Spectrum Discharge ($choice)",
-        "summary": "Action: 15-ft cone Dexterity save for 3d6 $choice damage (+1d6/slot above 2nd, half on success)."
+        "summary": "Action: 15-ft cone Dexterity save for 3d6 $choice damage (+1d6/slot above 2nd, half on success).",
+        "resolutionKind": "targeted",
+        "targetScope": "any",
+        "aoe": {
+          "shape": "cone",
+          "size": 15,
+          "origin": "self"
+        },
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "half"
+        },
+        "damage": {
+          "formula": "3d6",
+          "damageType": "$choice",
+          "kind": "damage",
+          "scaling": {
+            "mode": "upcast",
+            "baseLevel": 2,
+            "everyLevels": 1,
+            "dicePerLevel": 1,
+            "dieSize": 6
+          }
+        },
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 2,
+            "baseCount": 3,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledSummary": "Action: 15-ft cone (DC {techDC} Dexterity save, {damage} $choice damage, half on success)."
       }
     ],
     "combat": {
@@ -22046,7 +32940,27 @@ const SW5E_POWERS = [
       "unit": "minute"
     },
     "effects": {
-      "choiceKind": "spectrumDischargeDamageType"
+      "choiceKind": "spectrumDischargeDamageType",
+      "notes": [
+        "Action: expel 15-foot cone of chosen energy (Dexterity save, 3d6 damage, +1d6 per slot above 2nd, half on success)"
+      ],
+      "castScaling": {
+        "damage": {
+          "mode": "upcast_dice",
+          "baseLevel": 2,
+          "baseCount": 3,
+          "dieSize": 6,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "Charged creature can use an action to expel a 15-ft cone of chosen energy (DC {techDC} Dexterity save, {damage} damage, half on success)."
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies",
+    "aoe": {
+      "shape": "cone",
+      "size": 15,
+      "origin": "self"
     }
   },
   {
@@ -22085,7 +32999,17 @@ const SW5E_POWERS = [
         "type": "saveMod",
         "abilities": "all",
         "mode": "advantage",
-        "condition": "against being poisoned or diseased"
+        "condition": "against being poisoned or diseased",
+        "pillLabel": "Adv vs Poisoned & Diseased"
+      },
+      {
+        "type": "conditionRule",
+        "condition": [
+          "Poisoned",
+          "Diseased"
+        ],
+        "mode": "advantage",
+        "note": "Advantage on saving throws against being poisoned or diseased."
       }
     ],
     "combat": {
@@ -22105,7 +33029,9 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Translocate",
@@ -22140,7 +33066,10 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "delegated",
+    "delegateTo": "move",
+    "targetScope": "self"
   },
   {
     "name": "Transposition",
@@ -22172,12 +33101,15 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": false,
       "rolls": [],
-      "saveAbility": "Constitution"
+      "saveAbility": "Constitution",
+      "saveEffect": "none"
     },
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any"
   },
   {
     "name": "Truth Serum",
@@ -22209,7 +33141,8 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Constitution"
+      "saveAbility": "Constitution",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -22222,7 +33155,9 @@ const SW5E_POWERS = [
       "notes": [
         "Debuff (poison): target cannot speak a deliberate lie for 10 minutes (aware of effect and may be evasive)"
       ]
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any"
   },
   {
     "name": "Tune-up",
@@ -22265,14 +33200,17 @@ const SW5E_POWERS = [
             "baseLevel": 2,
             "stepLevels": 1,
             "perStepDice": 1
-          }
+          },
+          "label": "Up to 6 droids or constructs"
         }
       ]
     },
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies"
   },
   {
     "name": "Wire Tow",
@@ -22297,7 +33235,21 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Wire Tow",
-        "text": "Target pulled up to 25 ft (prone on crit); Grappled if ending within 5 ft and ≤1 size larger (Action Strength (Athletics) or Dexterity (Acrobatics) vs. tech save DC to escape)."
+        "text": "Target pulled up to 25 ft (prone on crit); Grappled if ending within 5 ft and ≤1 size larger (Action Strength (Athletics) or Dexterity (Acrobatics) vs. DC {techDC} to escape)."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": [
+          "Grappled",
+          "Prone"
+        ],
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Target is grappled if pulled within 5 feet (size ≤1 larger); knocked prone on a critical hit."
       }
     ],
     "combat": {
@@ -22331,7 +33283,9 @@ const SW5E_POWERS = [
     },
     "source": "Expanded Content",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "effects": {
       "targetDebuff": true,
@@ -22339,9 +33293,32 @@ const SW5E_POWERS = [
         "Grappled"
       ],
       "notes": [
-        "Debuff: Grappled if pulled within 5 ft (Action Strength (Athletics) or Dexterity (Acrobatics) vs. tech save DC)"
+        "Debuff: Pull up to 25 ft (Prone on crit); Grappled if ending within 5 ft and ≤1 size larger (Action Strength (Athletics) or Dexterity (Acrobatics) vs DC {techDC} to escape; ends if attack misses or grapple ends)"
       ]
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "onMiss": {
+      "endsEffect": true,
+      "note": "On a miss, this power ends."
+    },
+    "riders": [
+      {
+        "timing": "onHit",
+        "condition": "Grappled",
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Pull target up to 25 feet; grappled if ending within 5 feet and ≤1 size larger."
+      },
+      {
+        "timing": "onCrit",
+        "condition": "Prone",
+        "note": "On a critical hit, target is also knocked prone."
+      }
+    ]
   },
   {
     "name": "Autonomous Servant",
@@ -22356,6 +33333,7 @@ const SW5E_POWERS = [
     "ongoing": true,
     "prerequisite": "",
     "roles": [
+      "Damage",
       "Utility"
     ],
     "description": "You touch one Tiny, unenhanced object that isn't attached to another object or a surface and isn't being carried by another creature. The target animates and gains little arms and legs, becoming a creature under your control until the power ends or the creature drops to 0 hit points. See the stat block for its statistics. \n\n___\n> ## Servant\n>*Tiny construct, unaligned*\n> ___\n> - **Armor Class** 15 (natural armor)\n> - **Hit Points** 10 (4d4)\n> - **Speed** 30 feet, climb 30 feet\n>___\n>|STR|DEX|CON|INT|WIS|CHA|\n>|:---:|:---:|:---:|:---:|:---:|:---:|\n>|4 (-3)|16 (+3)|10 (+0)|2 (-4)|10 (+0)|1 (-5)|\n>___\n> - **Damage Vulnerabilities** ion\n> - **Damage Resistances** necrotic, poison, psychic\n> - **Condition Immunities** charmed, deafened, exhaustion, poisoned\n> - **Senses** blindsight 60 feet (blind beyond this radius), passive Perception 10\n> - **Languages** —\n> ___\n> **Circuitry.** The construct has disadvantage on saving throws against effects that would deal ion or lightning damage.\n> ### Actions\n> ***Slam.*** *Melee Weapon Attack:* +4 to hit, reach 5 feet, one target. *Hit* 5 (1d4 + 3) kinetic damage.\n\nAs a bonus action, you can nonverbally command the creature if it is within 120 feet of you. (If you control multiple creatures with this power, you can command any or all of them at the same time, issuing the same command to each one.) You decide what action the creature will take and where it will move during its next turn, or you can issue a simple, general command, such as to fetch a code cylinder, stand watch, or stack some small objects. If you issue no commands, the servant does nothing other than defend itself against hostile creatures. Once given an order, the servant continues to follow that order until its task is complete.\n\nWhen the creature drops to 0 hit points, it reverts to its original form, and any remaining damage carries over to that form.\n\nThe creature is considered a valid target for the *tracker droid interface* power.\n\n***Overcharge Tech.*** When you cast this power using a tech slot of 4th level or higher, you can animate two additional objects for each slot level above 3rd.",
@@ -22365,7 +33343,44 @@ const SW5E_POWERS = [
         "type": "companionGrant",
         "kind": "droid",
         "name": "Autonomous Servant",
-        "scalingNote": "AC 15, HP 10 (4d4), Speed 30 ft / Climb 30 ft, Blindsight 60 ft; bonus action command within 120 ft (+2 objects/slot above 3rd)."
+        "scalingNote": "1 Autonomous Servant: AC 15, HP 10 (4d4), Speed 30 ft / Climb 30 ft, Blindsight 60 ft (blind beyond), Slam +4 (1d4 + 3 kinetic), Circuitry (disadvantage on saves vs ion/lightning); bonus-action command within 120 ft.",
+        "castScaling": {
+          "servants": {
+            "mode": "upcast_tiers",
+            "baseLevel": 3,
+            "tiers": [
+              [
+                3,
+                "1 Autonomous Servant"
+              ],
+              [
+                4,
+                "up to 3 Autonomous Servants"
+              ],
+              [
+                5,
+                "up to 5 Autonomous Servants"
+              ],
+              [
+                6,
+                "up to 7 Autonomous Servants"
+              ],
+              [
+                7,
+                "up to 9 Autonomous Servants"
+              ],
+              [
+                8,
+                "up to 11 Autonomous Servants"
+              ],
+              [
+                9,
+                "up to 13 Autonomous Servants"
+              ]
+            ]
+          }
+        },
+        "scaledScalingNote": "{servants}: AC 15, HP 10 (4d4), Speed 30 ft / Climb 30 ft, Blindsight 60 ft (blind beyond), Slam +4 (1d4 + 3 kinetic), Circuitry (disadvantage on saves vs ion/lightning); bonus-action command within 120 ft."
       },
       {
         "type": "actionGrant",
@@ -22375,7 +33390,46 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Nonverbally command your Autonomous Servant(s) within 120 ft (action and movement for next turn, or a general task)."
+        "summary": "Nonverbally command any or all Autonomous Servants within 120 ft (same command: action and movement for next turn, or a general task until complete; defends itself if uncommanded).",
+        "castScaling": {
+          "servants": {
+            "mode": "upcast_tiers",
+            "baseLevel": 3,
+            "tiers": [
+              [
+                3,
+                "your Autonomous Servant"
+              ],
+              [
+                4,
+                "any or all of up to 3 Autonomous Servants"
+              ],
+              [
+                5,
+                "any or all of up to 5 Autonomous Servants"
+              ],
+              [
+                6,
+                "any or all of up to 7 Autonomous Servants"
+              ],
+              [
+                7,
+                "any or all of up to 9 Autonomous Servants"
+              ],
+              [
+                8,
+                "any or all of up to 11 Autonomous Servants"
+              ],
+              [
+                9,
+                "any or all of up to 13 Autonomous Servants"
+              ]
+            ]
+          }
+        },
+        "scaledSummary": "Nonverbally command {servants} within 120 ft (same command: action and movement for next turn, or a general task until complete; defends itself if uncommanded).",
+        "resolutionKind": "utility",
+        "targetScope": "allies"
       }
     ],
     "combat": {
@@ -22404,7 +33458,51 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "untilShortOrLongRest"
-    }
+    },
+    "effects": {
+      "notes": [
+        "Tiny unenhanced unattached/uncarried object (+2 objects/slot above 3rd): AC 15, HP 10 (4d4), Speed 30 ft / Climb 30 ft, Blindsight 60 ft, Slam +4 (1d4 + 3 kinetic), Circuitry (disadvantage on saves vs ion/lightning); bonus-action nonverbal command within 120 ft; reverts at 0 HP with remaining damage carrying over; valid target for tracker droid interface"
+      ],
+      "castScaling": {
+        "objects": {
+          "mode": "upcast_tiers",
+          "baseLevel": 3,
+          "tiers": [
+            [
+              3,
+              "1 Tiny unenhanced object"
+            ],
+            [
+              4,
+              "up to 3 Tiny unenhanced objects"
+            ],
+            [
+              5,
+              "up to 5 Tiny unenhanced objects"
+            ],
+            [
+              6,
+              "up to 7 Tiny unenhanced objects"
+            ],
+            [
+              7,
+              "up to 9 Tiny unenhanced objects"
+            ],
+            [
+              8,
+              "up to 11 Tiny unenhanced objects"
+            ],
+            [
+              9,
+              "up to 13 Tiny unenhanced objects"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Animate {objects} (AC 15, HP 10 [4d4], Speed 30 ft / Climb 30 ft, Blindsight 60 ft, Slam +4 [1d4 + 3 kinetic], Circuitry: disadvantage on saves vs ion/lightning); reverts at 0 HP with remaining damage carrying over; valid target for tracker droid interface."
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none"
   },
   {
     "name": "Bestow Virus",
@@ -22428,8 +33526,37 @@ const SW5E_POWERS = [
       "targetDebuff": true,
       "choiceKind": "bestowVirus",
       "notes": [
-        "Debuff (droid, construct, or creature with a tech focus): chosen virus effect (disadvantage on chosen ability checks and saving throws, attack disadvantage against caster, Intelligence saving throw at start of turn or lose action, or +1d8 lightning from caster's attacks and powers; 5th-level+ slot removes concentration)"
-      ]
+        "Debuff (droid, construct, or creature with a tech focus): chosen virus effect (disadvantage on chosen ability checks and saving throws, attack disadvantage against caster, Intelligence saving throw at start of turn or lose action, or +1d8 lightning from caster's attacks and powers; ended by remove virus; Overcharge Tech: 4th 10 min, 5th 8 hr, 7th 24 hr, 9th until dispelled; 5th+ no concentration)"
+      ],
+      "castScaling": {
+        "duration": {
+          "mode": "upcast_tiers",
+          "baseLevel": 3,
+          "tiers": [
+            [
+              3,
+              "concentration, up to 1 minute"
+            ],
+            [
+              4,
+              "concentration, up to 10 minutes"
+            ],
+            [
+              5,
+              "8 hours, no concentration"
+            ],
+            [
+              7,
+              "24 hours, no concentration"
+            ],
+            [
+              9,
+              "until dispelled, no concentration"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff (droid, construct, or creature with a tech focus; {duration}): chosen virus effect (ability check/save disadvantage, attack disadvantage vs you, start-of-turn DC {techDC} Intelligence save or lose action, or +1d8 lightning from your attacks and powers; ended by Remove Virus)"
     },
     "activeEffects": [],
     "combat": {
@@ -22457,7 +33584,9 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -22469,7 +33598,9 @@ const SW5E_POWERS = [
         },
         "note": "If the lose-action virus was chosen, the afflicted target makes an Intelligence saving throw at the start of each of its turns or wastes its action doing nothing."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Cryogenic Suspension",
@@ -22495,10 +33626,42 @@ const SW5E_POWERS = [
       "dexSaveBonus": -2,
       "noReactions": true,
       "notes": [
-        "Debuff: 1 slowed level, −2 AC, −2 Dexterity saving throws, no reactions, action or bonus action (not both), max 1 weapon attack per turn, 1-action powers delayed on d20 11+ (Constitution saving throw at end of turn)"
+        "Debuff (up to 6 creatures in 40-ft cube): 1 slowed level, −2 AC, −2 Dexterity saving throws, no reactions, action or bonus action (not both), max 1 weapon attack per turn, 1-action powers delayed on d20 ≥ 11 (Constitution saving throw at end of turn)"
       ]
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Slowed",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Up to 6 targets gain 1 slowed level, −2 AC and Dexterity saves, no reactions, action or bonus action only, max 1 attack/turn, 1-action powers delayed on d20 ≥ 11 (end-of-turn Constitution saving throw ends)."
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "power",
+        "targetDebuff": {
+          "acPenalty": 2,
+          "savePenalty": 2,
+          "saveAbilities": [
+            "Dexterity"
+          ],
+          "durationSpec": {
+            "anchor": "concentration",
+            "value": 1,
+            "unit": "minute"
+          }
+        }
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -22510,11 +33673,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Constitution"
+      "saveAbility": "Constitution",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -22527,7 +33693,14 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Affected creature repeats Constitution saving throw at the end of its turn, ending the effect on itself on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cube",
+      "size": 40,
+      "origin": "point"
+    }
   },
   {
     "name": "Debilitating Gas",
@@ -22558,11 +33731,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Constitution"
+      "saveAbility": "Constitution",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -22575,7 +33751,20 @@ const SW5E_POWERS = [
         },
         "note": "Creature completely in the 20-foot-radius gas cloud at the start of its turn makes a Constitution saving throw against poison or does nothing that turn (creatures that do not breathe or are immune to poison automatically succeed)."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 20,
+      "origin": "point"
+    },
+    "effects": {
+      "targetDebuff": true,
+      "notes": [
+        "20-ft-radius heavily obscured sphere (spreads around corners); creatures completely inside at start of turn make a Constitution save against poison or do nothing that turn (non-breathing or poison-immune auto-succeed); 10 mph wind disperses in 4 rounds, 20 mph in 1 round."
+      ]
+    }
   },
   {
     "name": "Destroy Tech",
@@ -22643,7 +33832,19 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onHit",
+        "save": {
+          "ability": "Intelligence",
+          "saveEffect": "none"
+        },
+        "note": "If target has tech points, Intelligence save or lose 5 tech points (+1/slot above 3rd) as though expending a tech slot."
+      }
+    ]
   },
   {
     "name": "Diminish Tech",
@@ -22679,7 +33880,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any"
   },
   {
     "name": "Enhance Weapon",
@@ -22720,15 +33923,57 @@ const SW5E_POWERS = [
         ]
       },
       "notes": [
-        "+1/+2/+3 attack and +1d4/+2d4/+3d4 chosen damage type on unenhanced weapon (3rd/5th/7th level)"
-      ]
+        "Unenhanced weapon becomes enhanced: +1/+2/+3 attack and +1d4/+2d4/+3d4 chosen damage type (3rd/5th/7th level)"
+      ],
+      "castScaling": {
+        "atkBonus": {
+          "mode": "upcast_tiers",
+          "baseLevel": 3,
+          "base": "+1",
+          "tiers": [
+            [
+              3,
+              "+1"
+            ],
+            [
+              5,
+              "+2"
+            ],
+            [
+              7,
+              "+3"
+            ]
+          ]
+        },
+        "extraDice": {
+          "mode": "upcast_tiers",
+          "baseLevel": 3,
+          "base": 1,
+          "dieSize": 4,
+          "tiers": [
+            [
+              3,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              7,
+              3
+            ]
+          ]
+        }
+      },
+      "activeNote": "Touched unenhanced weapon becomes enhanced: {atkBonus} to attack rolls and +{extraDice} chosen damage."
     },
     "activeEffects": [
       {
         "type": "attackDamageMod",
         "scope": "weapon",
         "attackBonus": 1,
-        "extraDice": "1d4 $choice",
+        "extraDice": "1d4",
         "upcastSteps": [
           [
             3,
@@ -22743,7 +33988,9 @@ const SW5E_POWERS = [
             3
           ]
         ],
-        "upcastExtraDiceSize": 4
+        "upcastExtraDiceSize": 4,
+        "damageType": "$choice",
+        "doublesOnCrit": true
       }
     ],
     "combat": {
@@ -22780,14 +34027,17 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "scaledLabel": "extra weapon damage ({atkBonus} attack)"
         }
       ]
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Explosion",
@@ -22829,7 +34079,8 @@ const SW5E_POWERS = [
             "baseLevel": 3,
             "stepLevels": 1,
             "perStepDice": 1
-          }
+          },
+          "label": "20-ft-radius sphere; spreads around corners; ignites unworn/uncarried flammable objects"
         }
       ],
       "saveAbility": "Dexterity",
@@ -22838,6 +34089,13 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 20,
+      "origin": "point"
     }
   },
   {
@@ -22876,7 +34134,7 @@ const SW5E_POWERS = [
           "dieSize": 8,
           "flat": 0,
           "damageType": "chosen",
-          "label": "explosive trap",
+          "label": "explosive trap (20-ft-radius sphere, spreads around corners; acid, cold, fire, lightning, or sonic)",
           "scaling": {
             "mode": "upcast",
             "baseLevel": 3,
@@ -22891,6 +34149,36 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "onUse"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none",
+    "aoe": {
+      "shape": "sphere",
+      "size": 20,
+      "origin": "point"
+    },
+    "effects": {
+      "notes": [
+        "Concealed trap (≤10-ft diameter on surface or closable/activatable object; max 1 active trap; Intelligence (Investigation) check vs DC {techDC} to find). Explosive Trap: 20-ft-radius sphere spreading around corners, Dexterity save for 5d8 (+1d8/slot above 3rd) acid, cold, fire, lightning, or sonic damage (half on success). Power Trap: stores a prepared tech power of ≤cast slot level targeting a single creature or area (triggers on/centered on triggerer; stored concentration lasts full duration)."
+      ],
+      "castScaling": {
+        "explosiveDamage": {
+          "mode": "upcast_dice",
+          "baseLevel": 3,
+          "baseCount": 5,
+          "dieSize": 8,
+          "everyLevels": 1,
+          "dicePerStep": 1
+        },
+        "maxStoredLevel": {
+          "mode": "upcast_ordinal",
+          "baseLevel": 3,
+          "base": 3,
+          "everyLevels": 1,
+          "perStep": 1
+        }
+      },
+      "activeNote": "Concealed trap (≤10-ft diameter on surface or closable/activatable object; max 1 active; Intelligence (Investigation) vs. DC {techDC} to find). Explosive Trap: 20-ft-radius sphere spreading around corners, DC {techDC} Dexterity save for {explosiveDamage} acid, cold, fire, lightning, or sonic damage (half on success). Power Trap: stores a prepared tech power of {maxStoredLevel} level or lower targeting a single creature or area (stored concentration lasts full duration)."
     }
   },
   {
@@ -22919,7 +34207,9 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Move the 20-foot cube illusion to another spot within 120 feet and alter its movements to appear natural."
+        "summary": "While within 120 feet of the illusion, move the 20-foot cube illusion to any other spot within 120 feet and alter its appearance so its movements appear natural.",
+        "resolutionKind": "utility",
+        "targetScope": "none"
       }
     ],
     "combat": {
@@ -22936,12 +34226,38 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 10,
+      "unit": "minute"
     },
     "effects": {
       "notes": [
-        "20-foot cube sensory illusion (physical interaction or Intelligence (Investigation) check reveals it); cast at 6th level or higher lasts until dispelled without concentration"
-      ]
+        "≤20-ft cube full-sensory illusion at a spot you can see within 120 ft (cannot cause damage or a condition; action to move/animate while within range; physical interaction or action Intelligence (Investigation) check vs DC {techDC} reveals it, letting the creature see through it with faint sensory qualities; Overcharge Tech at 6th+ lasts until dispelled without concentration)"
+      ],
+      "castScaling": {
+        "duration": {
+          "mode": "upcast_tiers",
+          "baseLevel": 3,
+          "tiers": [
+            [
+              3,
+              "concentration, up to 10 minutes"
+            ],
+            [
+              6,
+              "until dispelled, no concentration"
+            ]
+          ]
+        }
+      },
+      "activeNote": "≤20-ft cube full-sensory illusion within 120 ft ({duration}; cannot cause damage or a condition; physical interaction or action DC {techDC} Investigation check reveals it)"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none",
+    "aoe": {
+      "shape": "cube",
+      "size": 20,
+      "origin": "point"
     }
   },
   {
@@ -22963,10 +34279,19 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "activeEffects": [
       {
+        "type": "weaponRule",
+        "kind": "illumination",
+        "params": {
+          "bright": 60,
+          "dim": 60
+        },
+        "note": "60-ft-radius bright light (+60 ft dim light); moves with held/unattended object (opaque cover blocks); dispels overlapping enhanced darkness of 3rd level or lower."
+      },
+      {
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Greater Light",
-        "text": "60-ft-radius bright light (+60 ft dim light); dispels overlapping enhanced darkness made by a power of 3rd level or lower."
+        "text": "60-ft-radius bright light (+60 ft dim light); moves with held or unattended object (opaque cover blocks light); dispels overlapping enhanced darkness made by a power of 3rd level or lower."
       }
     ],
     "combat": {
@@ -22989,8 +34314,15 @@ const SW5E_POWERS = [
     },
     "effects": {
       "notes": [
-        "60-ft bright light + 60-ft dim light; dispels enhanced darkness of 3rd level or lower"
+        "60-ft bright light + 60-ft dim light; moves with held/unattended object (opaque cover blocks); dispels enhanced darkness of 3rd level or lower"
       ]
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none",
+    "aoe": {
+      "shape": "sphere",
+      "size": 60,
+      "origin": "point"
     }
   },
   {
@@ -23015,7 +34347,7 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "skills",
         "title": "Greater Translation Program",
-        "text": "Understand any spoken registered language and be understood by any listener who knows a registered language."
+        "text": "Understand any spoken registered language you hear, and be understood by any listener who knows at least one registered language."
       }
     ],
     "combat": {
@@ -23035,6 +34367,13 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "hour"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies",
+    "effects": {
+      "notes": [
+        "Understand any spoken registered language you hear, and be understood by any listener who knows at least one registered language."
+      ]
     }
   },
   {
@@ -23043,6 +34382,9 @@ const SW5E_POWERS = [
     "level": 3,
     "alignment": "",
     "castingPeriod": "Reaction",
+    "triggerEvent": "onHit",
+    "reactionPhase": "preDamage",
+    "reactionModifierKind": "acBoost",
     "castingPeriodText": "1 reaction, which you take when you are hit by an attack",
     "range": "Self",
     "duration": "Instantaneous",
@@ -23055,7 +34397,12 @@ const SW5E_POWERS = [
     ],
     "description": "Your form shimmers in a holographic configuration and collapses as an attack begins to hit you. You have a +5 bonus to AC against the triggering attack. As part of the same reaction, you can then teleport to an unoccupied space within 30 feet of you, and can make one weapon attack with advantage against the attacker.\n\n***Overcharge Tech.*** When you cast this power using a tech slot of 4th level or higher, the maximum teleport distance increases by 10 for each slot level above 3rd.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "acBonus",
+        "value": 5
+      }
+    ],
     "combat": {
       "delivery": "none",
       "hasSave": false,
@@ -23072,7 +34419,11 @@ const SW5E_POWERS = [
     "durationSpec": {
       "anchor": "instant"
     },
-    "reactionKind": "standard"
+    "reactionKind": "standard",
+    "resolutionKind": "delegated",
+    "delegateTo": "weaponAttack",
+    "targetScope": "hostile",
+    "singleAttack": true
   },
   {
     "name": "Invisibility to Cameras",
@@ -23095,7 +34446,15 @@ const SW5E_POWERS = [
       {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Invisibility to Cameras: undetectable to electronic sensors and cameras (still visible to regular vision)"
+        "note": "Invisibility to Cameras: up to 4 creatures (and worn/carried gear) undetectable to electronic sensors and cameras (still visible to regular vision)"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Invisibility to Cameras",
+        "pillLabel": "Undetectable to sensors & cameras",
+        "pillTone": "bonus",
+        "text": "You and worn/carried gear are undetectable to electronic sensors and cameras (still visible to regular vision; up to 4 creatures)."
       }
     ],
     "combat": {
@@ -23115,6 +34474,13 @@ const SW5E_POWERS = [
       "anchor": "concentration",
       "value": 1,
       "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies",
+    "effects": {
+      "notes": [
+        "Up to 4 creatures (and worn/carried gear) undetectable to electronic sensors and cameras (still visible to regular vision)"
+      ]
     }
   },
   {
@@ -23158,14 +34524,17 @@ const SW5E_POWERS = [
             "baseLevel": 3,
             "stepLevels": 1,
             "perStepDice": 1
-          }
+          },
+          "label": "Up to 6 creatures; no effect on droids or constructs"
         }
       ]
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies"
   },
   {
     "name": "Mutate/Augment",
@@ -23188,8 +34557,17 @@ const SW5E_POWERS = [
     "effects": {
       "choiceKind": "mutateAugment",
       "notes": [
-        "Select 3 properties (+1/slot above 3rd): Hardened Flesh (AC ≥16), Additional Appendage (extra arm, switch 1/round), Tremorsense 30 ft, Burrow, Climb (any surface), +5 ft Reach, Flexible, Alter Self, or Force Enlightenment."
-      ]
+        "Select 3 properties (+1/slot above 3rd): Hardened Flesh (AC ≥16), Additional Appendage (extra arm, up to 2×, switch 1/round), Tremorsense 30 ft, Burrow, Climb (any surface), +5 ft Reach (on turn), Flexible, Alter Self option (repeatable), or Force Enlightenment effect."
+      ],
+      "castScaling": {
+        "propertyCount": {
+          "mode": "upcast_flat",
+          "baseLevel": 3,
+          "base": 3,
+          "perStep": 1
+        }
+      },
+      "activeNote": "Up to {propertyCount} body augmentations active (Hardened Flesh AC ≥16, Additional Appendage up to 2×, Tremorsense 30 ft, Burrow, Climb on any surface, +5 ft Reach on turn, Flexible, Alter Self option, or Force Enlightenment effect)"
     },
     "activeEffects": [
       {
@@ -23205,7 +34583,7 @@ const SW5E_POWERS = [
       {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Mutate/Augment (Additional Appendage): extra arm/hand; benefit from items held by two arms at a time and switch once per round (no action)",
+        "note": "Mutate/Augment (Additional Appendage): extra arm/hand (selectable up to 2×); benefit from items held by two arms at a time and switch once per round (no action)",
         "when": {
           "choicePrefix": "Additional Appendage"
         }
@@ -23246,7 +34624,9 @@ const SW5E_POWERS = [
         "type": "weaponRule",
         "kind": "reach",
         "params": {
-          "name": "+5 ft melee reach on turn (Mutate/Augment)"
+          "bonusFeet": 5,
+          "onYourTurnOnly": true,
+          "name": "+5 ft melee reach (and grapple/shove/trip) on your turn (Mutate/Augment)"
         },
         "when": {
           "choicePrefix": "Reach"
@@ -23285,6 +34665,136 @@ const SW5E_POWERS = [
         "when": {
           "choicePrefix": "Flexible"
         }
+      },
+      {
+        "type": "speed",
+        "mode": "swim",
+        "equalsWalk": true,
+        "when": {
+          "choicePrefix": "Alter Self: Aquatic Adaptation"
+        }
+      },
+      {
+        "type": "biologyRule",
+        "kind": "amphibious",
+        "note": "Breathe underwater (Mutate/Augment: Alter Self — Aquatic Adaptation)",
+        "when": {
+          "choicePrefix": "Alter Self: Aquatic Adaptation"
+        }
+      },
+      {
+        "type": "weaponRule",
+        "kind": "unarmedDieStepUp",
+        "params": {
+          "steps": 1
+        },
+        "when": {
+          "choicePrefix": "Alter Self: Natural Weapons"
+        }
+      },
+      {
+        "type": "weaponRule",
+        "kind": "enhancedStrikes",
+        "params": {
+          "scope": "unarmed",
+          "name": "Natural Weapons (+1 die step, +1 hit/damage, enhanced)"
+        },
+        "when": {
+          "choicePrefix": "Alter Self: Natural Weapons"
+        }
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "unarmed",
+        "attackBonus": 1,
+        "damageBonus": 1,
+        "when": {
+          "choicePrefix": "Alter Self: Natural Weapons"
+        }
+      },
+      {
+        "type": "contextualNote",
+        "surface": "skills",
+        "title": "Mutate/Augment (Alter Self: Change Appearance)",
+        "text": "Transformed appearance (same size and basic shape; organic cannot appear as droid or vice versa); can alter vocal cords to speak known languages; action to change again.",
+        "when": {
+          "choicePrefix": "Alter Self: Change Appearance"
+        }
+      },
+      {
+        "type": "conditionalCheckMod",
+        "ability": "Strength",
+        "mode": "advantage",
+        "when": {
+          "choicePrefix": "Force Enlightenment: Strength"
+        }
+      },
+      {
+        "type": "sizeMod",
+        "carryMultiplier": 2,
+        "when": {
+          "choicePrefix": "Force Enlightenment: Strength"
+        }
+      },
+      {
+        "type": "conditionalCheckMod",
+        "ability": "Dexterity",
+        "mode": "advantage",
+        "when": {
+          "choicePrefix": "Force Enlightenment: Dexterity"
+        }
+      },
+      {
+        "type": "combatTrait",
+        "kind": "other",
+        "note": "No damage from falling 20 ft or less while not incapacitated (Mutate/Augment: Force Enlightenment — Dexterity)",
+        "when": {
+          "choicePrefix": "Force Enlightenment: Dexterity",
+          "notConditions": [
+            "Incapacitated"
+          ]
+        }
+      },
+      {
+        "type": "conditionalCheckMod",
+        "ability": "Constitution",
+        "mode": "advantage",
+        "when": {
+          "choicePrefix": "Force Enlightenment: Endurance"
+        }
+      },
+      {
+        "type": "hpMod",
+        "tempHPFormula": "2d6 (ends when power ends)",
+        "tempHPDiceCount": 2,
+        "tempHPDieSize": 6,
+        "when": {
+          "choicePrefix": "Force Enlightenment: Endurance"
+        }
+      },
+      {
+        "type": "conditionalCheckMod",
+        "ability": "Intelligence",
+        "mode": "advantage",
+        "when": {
+          "choicePrefix": "Force Enlightenment: Cunning"
+        }
+      },
+      {
+        "type": "conditionalCheckMod",
+        "ability": "Wisdom",
+        "mode": "advantage",
+        "when": {
+          "choicePrefix": "Force Enlightenment: Wisdom"
+        }
+      },
+      {
+        "type": "conditionalCheckMod",
+        "ability": "Charisma",
+        "mode": "advantage",
+        "when": {
+          "choicePrefix": "Force Enlightenment: Splendor"
+        }
       }
     ],
     "combat": {
@@ -23304,7 +34814,9 @@ const SW5E_POWERS = [
       "anchor": "concentration",
       "value": 10,
       "unit": "minute"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Protection from Energy",
@@ -23354,7 +34866,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Read Memory",
@@ -23394,9 +34908,11 @@ const SW5E_POWERS = [
     },
     "effects": {
       "notes": [
-        "Ask an incapacitated droid or construct with an intact memory core up to 5 questions over 10 minutes; cannot provide new information or speculate about future events"
+        "Ask an incapacitated droid or construct within 10 ft (intact memory core) up to 5 questions over 10 minutes; returns visual, audio, or text-based data of what it knows or has witnessed (cannot provide new information or speculate about future events)"
       ]
-    }
+    },
+    "resolutionKind": "utility",
+    "targetScope": "any"
   },
   {
     "name": "Remove Virus",
@@ -23432,7 +34948,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any"
   },
   {
     "name": "Sabotage Charges",
@@ -23462,7 +34980,16 @@ const SW5E_POWERS = [
       },
       "notes": [
         "Hurl up to 2 charges on cast and as a bonus action within 120 feet (5-foot radius, Dexterity saving throw for 2d6 fire damage, half on success; 6 charges, +2 per slot above 3rd)"
-      ]
+      ],
+      "castScaling": {
+        "charges": {
+          "mode": "upcast_flat",
+          "baseLevel": 3,
+          "base": 6,
+          "perStep": 2
+        }
+      },
+      "activeNote": "{charges} tiny sabotage charges created; bonus action to hurl up to 2 within 120 ft (5-ft radius, DC {techDC} Dexterity save, 2d6 fire, half on success)."
     },
     "activeEffects": [
       {
@@ -23480,7 +35007,38 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Hurl up to 2 tiny charges within 120 feet (5-foot radius, Dexterity saving throw or 2d6 fire damage, half on success; 6 charges, +2 per slot above 3rd)."
+        "summary": "Hurl up to 2 tiny charges within 120 feet (5-foot radius, Dexterity saving throw or 2d6 fire damage, half on success; 6 charges, +2 per slot above 3rd).",
+        "resolutionKind": "targeted",
+        "targetScope": "any",
+        "cost": {
+          "pool": "resource",
+          "amount": 1,
+          "maxAmount": 2,
+          "resourceId": "pw_sabotage_charges"
+        },
+        "aoe": {
+          "shape": "radius",
+          "size": 5,
+          "origin": "point"
+        },
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "half"
+        },
+        "damage": {
+          "formula": "2d6",
+          "damageType": "fire",
+          "kind": "damage"
+        },
+        "castScaling": {
+          "charges": {
+            "mode": "upcast_flat",
+            "baseLevel": 3,
+            "base": 6,
+            "perStep": 2
+          }
+        },
+        "scaledSummary": "Hurl up to 2 tiny charges within 120 ft (5-ft radius, DC {techDC} Dexterity save, 2d6 fire, half on success; {charges} charges total)."
       }
     ],
     "combat": {
@@ -23500,7 +35058,16 @@ const SW5E_POWERS = [
           "dieSize": 6,
           "flat": 0,
           "damageType": "fire",
-          "label": "per charge (5-ft radius; 6 charges, +2/slot)"
+          "label": "per charge (5-ft radius; 6 charges, +2/slot)",
+          "castScaling": {
+            "charges": {
+              "mode": "upcast_flat",
+              "baseLevel": 3,
+              "base": 6,
+              "perStep": 2
+            }
+          },
+          "scaledLabel": "per charge (5-ft radius; {charges} charges)"
         }
       ],
       "saveAbility": "Dexterity",
@@ -23509,6 +35076,13 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "aoe": {
+      "shape": "radius",
+      "size": 5,
+      "origin": "point"
     }
   },
   {
@@ -23540,18 +35114,23 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Intelligence"
+      "saveAbility": "Intelligence",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "effects": {
       "targetDebuff": true,
       "notes": [
         "Debuff (droid/construct): regards all seen creatures as enemies, targets at random, and must make opportunity attacks when able (repeats Intelligence saving throw each time it takes damage; Piloted constructs add pilot's Intelligence modifier)"
       ]
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Sending",
@@ -23588,6 +35167,13 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 1,
       "unit": "round"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "any",
+    "effects": {
+      "notes": [
+        "Send ≤25-word commlink message across any distance to a familiar creature with a commlink (5% failure chance if on a different planet); target recognizes you if known and can reply immediately in kind"
+      ]
     }
   },
   {
@@ -23621,6 +35207,14 @@ const SW5E_POWERS = [
         "cadence": "oncePerTurn",
         "durationSpec": {
           "anchor": "instant"
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "selfOrAllies",
+        "damage": {
+          "diceCount": 2,
+          "dieSize": 6,
+          "damageType": "healing",
+          "kind": "healing"
         }
       }
     ],
@@ -23648,6 +35242,14 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "selfAndAllies",
+    "auraRadius": "30 feet",
+    "aoe": {
+      "shape": "radius",
+      "size": 30,
+      "origin": "self"
     }
   },
   {
@@ -23693,9 +35295,23 @@ const SW5E_POWERS = [
         "mode": "advantage"
       },
       {
-        "type": "contextualNote",
-        "surface": "combat.special",
-        "text": "Gain an additional action each turn (Attack [1 weapon attack], Dash, Disengage, Hide, or Use an Object). Wave of lethargy when power ends."
+        "type": "actionGrant",
+        "zone": "action",
+        "name": "Tactical Advantage Extra Action",
+        "cadence": "oncePerTurn",
+        "summary": "Additional action each turn: Attack (1 weapon attack only), Dash, Disengage, Hide, or Use an Object (lethargy 1 turn when power ends).",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "modifiesActions": [
+          "Attack",
+          "Dash",
+          "Disengage",
+          "Hide",
+          "Use an Object"
+        ]
       }
     ],
     "combat": {
@@ -23715,6 +35331,33 @@ const SW5E_POWERS = [
       "anchor": "concentration",
       "value": 1,
       "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies",
+    "onEnd": {
+      "target": "affected",
+      "applyEffect": {
+        "name": "Lethargy",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
+        "blocksActions": true,
+        "note": "Can't move or take actions until after your next turn.",
+        "effects": [
+          {
+            "type": "speed",
+            "mode": "walk",
+            "multiplier": 0,
+            "note": "Speed 0 (Lethargy)"
+          },
+          {
+            "type": "contextualNote",
+            "surface": "combat.action",
+            "title": "Lethargy",
+            "text": "Can't move or take actions until after your next turn."
+          }
+        ]
+      }
     }
   },
   {
@@ -23723,6 +35366,9 @@ const SW5E_POWERS = [
     "level": 3,
     "alignment": "",
     "castingPeriod": "Reaction",
+    "triggerEvent": "onPowerCast",
+    "reactionPhase": "preDamage",
+    "reactionModifierKind": "counterCast",
     "castingPeriodText": "1 reaction, which you take when you see a creature within 60 feet of you casting a tech power",
     "range": "60 feet",
     "duration": "Instantaneous",
@@ -23752,7 +35398,11 @@ const SW5E_POWERS = [
     "durationSpec": {
       "anchor": "instant"
     },
-    "reactionKind": "standard"
+    "reactionKind": "standard",
+    "counterPowerType": "Tech",
+    "autoCounterMaxLevel": 3,
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Tonal Translocate",
@@ -23795,7 +35445,8 @@ const SW5E_POWERS = [
             "baseLevel": 3,
             "stepLevels": 1,
             "perStepDice": 1
-          }
+          },
+          "label": "10-ft radius at departure space (audible 300 ft; may bring 1 willing creature ≤your size within 5 ft)"
         }
       ],
       "saveAbility": "Constitution",
@@ -23804,6 +35455,14 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "radius",
+      "size": 10,
+      "origin": "self",
+      "excludesSelf": true
     }
   },
   {
@@ -23812,6 +35471,7 @@ const SW5E_POWERS = [
     "level": 3,
     "alignment": "",
     "castingPeriod": "Reaction",
+    "triggerEvent": "onFall",
     "castingPeriodText": "1 action; or 1 reaction, which you take when you are falling and within 30 feet of a solid surface",
     "range": "Self",
     "duration": "up to 1 hour",
@@ -23826,7 +35486,7 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "effects": {
       "notes": [
-        "Flying speed 40 ft while within 30 ft of a solid surface; cannot be knocked prone; advantage on saves vs. push/pull; gently lowered when power ends"
+        "Reaction stops fall; 40 ft flying speed within 30 ft of a solid surface; cannot be knocked prone; advantage on saves vs. push/pull; gently lowered if within 30 ft of ground when power ends"
       ]
     },
     "activeEffects": [
@@ -23845,6 +35505,12 @@ const SW5E_POWERS = [
         "abilities": "all",
         "mode": "advantage",
         "condition": "against effects that would push or pull you"
+      },
+      {
+        "type": "conditionRule",
+        "condition": "Prone",
+        "mode": "immunity",
+        "note": "Cannot be knocked prone while Vertical Maneuvering is active."
       }
     ],
     "combat": {
@@ -23865,7 +35531,13 @@ const SW5E_POWERS = [
       "value": 1,
       "unit": "hour"
     },
-    "reactionKind": "standard"
+    "reactionKind": "standard",
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "onEnd": {
+      "target": "self",
+      "note": "You are gently lowered to the ground if you are within 30 feet of it."
+    }
   },
   {
     "name": "Ballistic Shield",
@@ -23923,7 +35595,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Cloaking Screen",
@@ -23954,7 +35628,7 @@ const SW5E_POWERS = [
       {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Invisible (you and carried gear) until power ends"
+        "note": "Cloaking Screen: invisible (target and worn/carried gear) for duration even while attacking or casting"
       }
     ],
     "combat": {
@@ -23974,7 +35648,9 @@ const SW5E_POWERS = [
       "anchor": "concentration",
       "value": 1,
       "unit": "minute"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Corrosive Sphere",
@@ -24043,7 +35719,14 @@ const SW5E_POWERS = [
         "formula": "5d4",
         "note": "Failed Dexterity save: takes 5d4 acid damage at the end of its next turn."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 20,
+      "origin": "point"
+    }
   },
   {
     "name": "Cryogenic Storm",
@@ -24086,7 +35769,8 @@ const SW5E_POWERS = [
             "baseLevel": 4,
             "stepLevels": 1,
             "perStepDice": 1
-          }
+          },
+          "label": "20-ft-radius, 40-ft-high cylinder; area becomes difficult terrain until the end of your next turn"
         },
         {
           "kind": "damage",
@@ -24102,6 +35786,14 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cylinder",
+      "size": 20,
+      "height": 40,
+      "origin": "point"
     }
   },
   {
@@ -24137,7 +35829,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "allies"
   },
   {
     "name": "Elemental Accelerant",
@@ -24162,10 +35856,53 @@ const SW5E_POWERS = [
       "choiceKind": "energyDamageType",
       "removesChosenResistance": true,
       "notes": [
-        "Debuff: loses resistance to chosen damage type and takes +2d6 damage of that type the first time it takes that damage each turn"
-      ]
+        "Debuff: loses resistance to chosen damage type (acid, cold, fire, lightning, or sonic) and takes +2d6 damage of that type the first time each turn it takes that damage (+1 target/slot above 4th, within 30 ft of each other)"
+      ],
+      "castScaling": {
+        "targets": {
+          "mode": "upcast_tiers",
+          "baseLevel": 4,
+          "tiers": [
+            [
+              4,
+              "1 creature"
+            ],
+            [
+              5,
+              "up to 2 creatures within 30 ft of each other"
+            ],
+            [
+              6,
+              "up to 3 creatures within 30 ft of each other"
+            ],
+            [
+              7,
+              "up to 4 creatures within 30 ft of each other"
+            ],
+            [
+              8,
+              "up to 5 creatures within 30 ft of each other"
+            ],
+            [
+              9,
+              "up to 6 creatures within 30 ft of each other"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff ({targets}): loses resistance to chosen damage type (acid, cold, fire, lightning, or sonic) and takes +2d6 damage of that type the first time each turn it takes that damage"
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "castingModifier",
+        "kind": "note",
+        "label": "Elemental Accelerant",
+        "ignoresResistance": [
+          "$choice"
+        ],
+        "text": "On failed Constitution save, target loses resistance to chosen damage type (acid, cold, fire, lightning, or sonic) and takes an extra 2d6 damage the first time each turn it takes that damage type."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -24183,7 +35920,8 @@ const SW5E_POWERS = [
           "dieSize": 6,
           "flat": 0,
           "damageType": "chosen",
-          "label": "extra damage (first time each turn)"
+          "label": "extra damage (first time each turn; +1 target/slot above 4th within 30 ft)",
+          "scaledLabel": "extra damage, first time each turn ({targets})"
         }
       ],
       "saveAbility": "Constitution",
@@ -24191,8 +35929,26 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
-    }
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "diceCount": 2,
+        "dieSize": 6,
+        "damageType": "chosen",
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "First time each turn target takes damage of chosen type, it takes an extra 2d6 damage and loses resistance to that type for the duration."
+      }
+    ]
   },
   {
     "name": "Fabricate",
@@ -24227,6 +35983,13 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none",
+    "aoe": {
+      "shape": "cube",
+      "size": 10,
+      "origin": "point"
     }
   },
   {
@@ -24258,18 +36021,23 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Dexterity"
+      "saveAbility": "Dexterity",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "effects": {
       "targetDebuff": true,
       "notes": [
-        "Enclosed in weightless shimmering sphere (nothing passes in or out; sphere immune to damage; action to roll at up to half speed; destroyed by Disintegrate)"
+        "Large or smaller creature/object enclosed in weightless shimmering sphere (unwilling: Dexterity save; nothing passes in or out, can breathe, immune to damage; action to roll at up to half speed or picked up/moved by others; destroyed by Disintegrate)"
       ]
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any"
   },
   {
     "name": "Illusory Terrain",
@@ -24306,6 +36074,18 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 24,
       "unit": "hour"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none",
+    "aoe": {
+      "shape": "cube",
+      "size": 150,
+      "origin": "point"
+    },
+    "effects": {
+      "notes": [
+        "150-ft cube terrain within 300 ft looks, sounds, and smells like other terrain for 24 hr (tactile characteristics unchanged; if not obvious by touch, careful examination allows an Intelligence (Investigation) check vs DC {techDC} to disbelieve and see it as a vague superimposed image)"
+      ]
     }
   },
   {
@@ -24328,7 +36108,7 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "effects": {
       "notes": [
-        "Prevents dropping to 0 HP once (drops to 1 HP instead)"
+        "First time reduced to 0 HP from damage, drop to 1 HP instead and power ends; or negate 1 instant-death effect (power ends); excludes droids/constructs"
       ]
     },
     "activeEffects": [
@@ -24340,17 +36120,12 @@ const SW5E_POWERS = [
         "recharge": "trigger"
       },
       {
-        "type": "combatTrait",
-        "kind": "other",
-        "note": "Kolto Reserve (until short/long rest): first time reduced to 0 HP drop to 1 HP instead, or negate 1 instant-death effect"
-      },
-      {
         "type": "zeroHpStopper",
         "name": "Kolto Reserve",
         "mode": "auto",
         "priority": 10,
         "consumeEffect": "Kolto Reserve",
-        "note": "First time you would drop to 0 HP from damage, drop to 1 HP instead and Kolto Reserve ends."
+        "note": "First time you would drop to 0 HP from damage, drop to 1 HP instead and Kolto Reserve ends; or negate 1 instant-death effect (ends power; excludes droids/constructs)."
       }
     ],
     "combat": {
@@ -24368,7 +36143,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "untilShortOrLongRest"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Radiation",
@@ -24388,7 +36165,23 @@ const SW5E_POWERS = [
     ],
     "description": "Dim, greenish light spreads within a 30-foot-radius sphere centered on a point you choose within range. The light spreads around corners, and it lasts until the power ends.\n\nWhen a creature moves into the power's area for the first time on a turn or starts its turn there, that creature must succeed on a Constitution saving throw or take 4d10 necrotic damage, and it suffers one level of exhaustion and emits a dim, greenish light in a 5-foot radius. This light makes it impossible for the creature to benefit from being invisible. The light and any levels of exhaustion caused by this power go away when the power ends.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Exhaustion",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 10,
+          "unit": "minute"
+        },
+        "note": "Creatures entering or starting their turn in the 30-ft sphere fail Constitution save for 4d10 necrotic, 1 level of Exhaustion, and 5-ft dim light (cannot benefit from Invisible)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -24413,14 +36206,16 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 10,
+      "unit": "minute"
     },
     "effects": {
       "targetDebuff": true,
       "exhaustionLevels": 1,
       "suppressInvisible": true,
       "notes": [
-        "Debuff (30-foot-radius sphere): 1 level of exhaustion and 5-foot dim greenish light (cannot benefit from being Invisible) until power ends"
+        "Debuff (30-foot-radius sphere, spreads around corners): 1 level of exhaustion and 5-foot dim greenish light (cannot benefit from being Invisible) until power ends"
       ]
     },
     "turnTriggers": [
@@ -24446,7 +36241,18 @@ const SW5E_POWERS = [
         "formula": "4d10",
         "note": "Creature starting its turn in the 30-foot-radius sphere makes a Constitution saving throw or takes 4d10 necrotic damage, suffers 1 level of exhaustion, and emits 5-foot dim light (cannot benefit from being Invisible)."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 30,
+      "origin": "point"
+    },
+    "onEnd": {
+      "target": "affected",
+      "note": "Dim greenish light and any levels of exhaustion caused by Radiation end."
+    }
   },
   {
     "name": "Salvo",
@@ -24483,7 +36289,17 @@ const SW5E_POWERS = [
           "dieSize": 6,
           "flat": 0,
           "damageType": "fire",
-          "label": "per sphere (3 projectiles; 4 at 6th+, 5 at 8th+)"
+          "label": "per 10-ft sphere (3 projectiles, 4 at 6th+, 5 at 8th+; affected once; ignites unworn/uncarried flammables)",
+          "castScaling": {
+            "projectiles": {
+              "mode": "upcast_flat",
+              "base": 3,
+              "baseLevel": 4,
+              "everyLevels": 2,
+              "perStep": 1
+            }
+          },
+          "scaledLabel": "per 10-ft sphere ({projectiles} projectiles; affected once; ignites unworn/uncarried flammables)"
         },
         {
           "kind": "damage",
@@ -24499,6 +36315,17 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 10,
+      "origin": "point"
+    },
+    "projectileCount": {
+      "base": 3,
+      "upcastPerSlot": 0.5
     }
   },
   {
@@ -24523,7 +36350,7 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "skills",
         "title": "Scan Area",
-        "text": "Sonar scan locates named familiar creature/object or nearest of kind within 1,000 ft (and its movement direction)."
+        "text": "Sonar scan via tech focus locates a familiar creature/object or nearest of a kind (seen within 30 ft at least once) within 1,000 ft and tracks its movement direction."
       }
     ],
     "combat": {
@@ -24543,6 +36370,13 @@ const SW5E_POWERS = [
       "anchor": "concentration",
       "value": 10,
       "unit": "minute"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "self",
+    "effects": {
+      "notes": [
+        "Sonar scan via tech focus locates a familiar creature/object or nearest of a kind (seen within 30 ft at least once) within 1,000 ft and tracks its movement direction."
+      ]
     }
   },
   {
@@ -24571,7 +36405,9 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Action: move invisible 30-ft darkvision sensor probe up to 30 ft in any direction (passes 1-inch openings)."
+        "summary": "Move the invisible 30-ft darkvision sensor probe up to 30 feet in any direction with no distance limit (blocked by solid barriers; passes through 1-inch openings).",
+        "resolutionKind": "utility",
+        "targetScope": "none"
       }
     ],
     "combat": {
@@ -24581,7 +36417,7 @@ const SW5E_POWERS = [
       "hasArea": false,
       "hasDamage": false,
       "hasHealing": false,
-      "isSingleTarget": true,
+      "isSingleTarget": false,
       "isSelfRange": false,
       "canExtend": true,
       "rolls": []
@@ -24591,7 +36427,14 @@ const SW5E_POWERS = [
       "anchor": "concentration",
       "value": 1,
       "unit": "hour"
-    }
+    },
+    "effects": {
+      "notes": [
+        "Small invisible hovering probe within 30 ft; mentally receive visual feed (30-ft darkvision, sees in every direction); action to move up to 30 ft in any direction with no distance limit (blocked by solid barriers; passes ≥1-inch openings)"
+      ]
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none"
   },
   {
     "name": "Synchronicity",
@@ -24654,7 +36497,9 @@ const SW5E_POWERS = [
       "anchor": "concentration",
       "value": 1,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Wire Bind",
@@ -24680,14 +36525,33 @@ const SW5E_POWERS = [
         "Prone"
       ],
       "notes": [
-        "Debuff: Restrained and knocked Prone"
+        "Debuff (up to 4 wires; may target same creature): Dexterity save per wire or Restrained and Prone (Action Strength or Dexterity check vs DC {techDC} to escape a wire, or destroy wire: AC 15, 10 HP, immune to non-melee-weapon damage)"
       ]
     },
     "activeEffects": [
       {
         "type": "contextualNote",
         "surface": "combat.special",
-        "text": "Target debuff (up to 4 wires, Dexterity saving throw per wire): Restrained and knocked Prone (Action Strength or Dexterity check against tech save DC, or destroy wire: AC 15, 10 HP, immune to non-melee-weapon damage)."
+        "title": "Wire Bind",
+        "text": "Target debuff (up to 4 wires, Dexterity saving throw per wire): Restrained and knocked Prone (Action Strength or Dexterity check vs DC {techDC}, or destroy wire: AC 15, 10 HP, immune to non-melee-weapon damage)."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": [
+          "Restrained",
+          "Prone"
+        ],
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Target is Restrained and falls Prone (Action Strength/Dexterity check vs DC {techDC} or destroy wire)."
       }
     ],
     "combat": {
@@ -24701,14 +36565,17 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Dexterity"
+      "saveAbility": "Dexterity",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "timed",
       "value": 1,
       "unit": "minute"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Cryogenic Spray",
@@ -24728,7 +36595,21 @@ const SW5E_POWERS = [
     ],
     "description": "A blast of cold air erupts from you. Each creature in a 60-foot cone must make a Constitution saving throw. On a failed save, a creature takes 8d8 cold damage, and gains 1 slowed level until the start of your next turn. On a successful save, a creature takes half as much damage and isn't slowed.\n\nA creature killed by this power becomes frozen in carbonite.\n\n***Overcharge Tech.*** When you cast this power using a tech slot of 6th level or higher, the damage increases by 1d8 for each slot level above 5th.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Slowed",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "half"
+        },
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "note": "On a failed Constitution save, target gains 1 slowed level until the start of your next turn."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -24766,7 +36647,24 @@ const SW5E_POWERS = [
       "notes": [
         "Failed Constitution saving throw: 1 slowed level until the start of your next turn; creature killed becomes frozen in carbonite"
       ]
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cone",
+      "size": 60,
+      "origin": "self"
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "condition": "Slowed",
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "note": "Target gains 1 slowed level until the start of your next turn; creature killed is frozen in carbonite."
+      }
+    ]
   },
   {
     "name": "Friendly Fire",
@@ -24797,17 +36695,27 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Intelligence"
+      "saveAbility": "Intelligence",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "effects": {
       "targetDebuff": true,
       "notes": [
-        "Debuff (droids and constructs in 30-foot-radius sphere; Piloted adds pilot's Intelligence modifier to save): regards all visible creatures as enemies, chooses targets at random, must take provoked opportunity attacks; repeats Intelligence saving throw when taking damage"
+        "Debuff (droids and constructs in 30-foot-radius sphere; Piloted adds non-incapacitated pilot's Intelligence modifier to save): regards all visible creatures as enemies, chooses targets at random, must take provoked opportunity attacks; repeats Intelligence saving throw when taking damage"
       ]
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 30,
+      "origin": "point"
     }
   },
   {
@@ -24843,7 +36751,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none"
   },
   {
     "name": "Greater Translocate",
@@ -24871,7 +36781,10 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Bonus action: teleport up to 60 ft to an unoccupied space you can see."
+        "summary": "Teleport up to 60 ft to an unoccupied space you can see.",
+        "resolutionKind": "delegated",
+        "targetScope": "self",
+        "delegateTo": "move"
       }
     ],
     "combat": {
@@ -24891,6 +36804,14 @@ const SW5E_POWERS = [
       "anchor": "concentration",
       "value": 1,
       "unit": "minute"
+    },
+    "sustainActionZone": "bonus",
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "effects": {
+      "notes": [
+        "Teleport up to 60 ft to an unoccupied space you can see (on cast and as a bonus action on each turn)"
+      ]
     }
   },
   {
@@ -24910,7 +36831,14 @@ const SW5E_POWERS = [
     ],
     "description": "This power allows you to change the appearance of any number of creatures that you can see within range. You give each target you choose a new, illusory appearance. An unwilling target can make a Charisma saving throw, and if it succeeds, it is unaffected by this power.\n\nThe power disguises physical appearance as well as clothing, armor, weapons, and equipment. You can make each creature seem 1 foot shorter or taller and appear thin, fat, or in between. You can't change a target's body type, so you must choose a form that has the same basic arrangement of limbs. Otherwise, the extent of the illusion is up to you. The power lasts for the duration, unless you use your action to dismiss it sooner.\n\nThe changes wrought by this power fail to hold up to physical inspection. For example, if you use this power to add a hat to a creature's outfit, objects pass through the hat, and anyone who touches it would feel nothing or would feel the creature's head and hair. If you use this power to appear thinner than you are, the hand of someone who reaches out to touch you would bump into you while it was seemingly still in midair.\n\nA creature can use its action to inspect a target and make an Intelligence (Investigation) check against your tech save DC. If it succeeds, it becomes aware that the target is disguised.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "contextualNote",
+        "surface": "skills",
+        "title": "Group Hologram",
+        "text": "Visual disguise on any number of visible creatures within 30 ft (unwilling target makes Charisma saving throw; ±1 ft height, build, clothing/gear, same basic limb arrangement; fails physical inspection or action Intelligence (Investigation) check vs DC {techDC}; action to dismiss)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -24922,7 +36850,8 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": false,
       "rolls": [],
-      "saveAbility": "Charisma"
+      "saveAbility": "Charisma",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -24930,9 +36859,11 @@ const SW5E_POWERS = [
     },
     "effects": {
       "notes": [
-        "Disguises any number of visible creatures within 30 feet (unwilling target makes Charisma saving throw); fails physical inspection or Intelligence (Investigation) check vs tech save DC; action to dismiss"
+        "Disguises any number of visible creatures within 30 ft (unwilling target makes Charisma saving throw; ±1 ft height, build, clothing/gear, same basic limb arrangement); fails physical inspection or action Intelligence (Investigation) check vs DC {techDC}; action to dismiss"
       ]
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any"
   },
   {
     "name": "Immolate",
@@ -25005,9 +36936,11 @@ const SW5E_POWERS = [
     "effects": {
       "targetDebuff": true,
       "notes": [
-        "Burning target sheds bright light (30 ft) and dim light (+30 ft); end-of-turn Dexterity save or 4d6 fire damage (ends on success). Turns to ash if killed."
+        "Burning target sheds bright light (30 ft) and dim light (+30 ft), can't be extinguished by unenhanced means; end-of-turn Dexterity save or 4d6 fire damage (ends on success). Turns to ash if killed."
       ]
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Mass Repair Droid",
@@ -25050,13 +36983,21 @@ const SW5E_POWERS = [
             "baseLevel": 5,
             "stepLevels": 1,
             "perStepDice": 1
-          }
+          },
+          "label": "Up to 6 droids or constructs"
         }
       ]
     },
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies",
+    "aoe": {
+      "shape": "sphere",
+      "size": 30,
+      "origin": "point"
     }
   },
   {
@@ -25081,7 +37022,7 @@ const SW5E_POWERS = [
         "Invisible"
       ],
       "notes": [
-        "Invisible (ends if you attack or cast a power) with an illusory double for up to 1 hour"
+        "Invisible (ends if you attack or cast a power) with an illusory double (action to move up to 2× speed; bonus action to switch senses)"
       ]
     },
     "activeEffects": [
@@ -25093,7 +37034,9 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Move your illusory double up to twice your speed and make it gesture, speak, and behave as you choose."
+        "summary": "Move your illusory double up to twice your speed and make it gesture, speak, and behave as you choose.",
+        "resolutionKind": "utility",
+        "targetScope": "none"
       },
       {
         "type": "actionGrant",
@@ -25103,7 +37046,9 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Switch between your illusory double's senses and your own (blinded and deafened to your own surroundings while using its senses)."
+        "summary": "Switch between your illusory double's senses and your own (blinded and deafened to your own surroundings while using its senses).",
+        "resolutionKind": "selfToggle",
+        "targetScope": "self"
       },
       {
         "type": "combatTrait",
@@ -25126,7 +37071,10 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "sustainActionZone": "action",
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Override Interface",
@@ -25155,14 +37103,62 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "endOfOwnNextTurn"
         },
-        "summary": "Take total and precise control of the charmed droid or construct until the end of your next turn."
+        "summary": "Take total and precise control of the charmed droid or construct until the end of your next turn.",
+        "resolutionKind": "utility",
+        "targetScope": "hostile"
       },
       {
         "type": "actionGrant",
         "zone": "reaction",
         "reactionKind": "standard",
         "name": "Override Interface: Command Reaction",
-        "summary": "While maintaining total control of the charmed droid or construct, spend your reaction to have it use its reaction."
+        "summary": "While maintaining total control of the charmed droid or construct, spend your reaction to have it use its reaction.",
+        "resolutionKind": "utility",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "triggerEvent": "onActionUse"
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Charmed",
+        "save": {
+          "ability": "Intelligence",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Droid or construct is Charmed under wireless control (Piloted adds pilot's Intelligence modifier; advantage on save if fighting you or allies; repeats Intelligence saving throw on damage).",
+        "castScaling": {
+          "duration": {
+            "mode": "upcast_tiers",
+            "baseLevel": 5,
+            "tiers": [
+              [
+                5,
+                "concentration, up to 1 minute"
+              ],
+              [
+                6,
+                "concentration, up to 10 minutes"
+              ],
+              [
+                7,
+                "concentration, up to 1 hour"
+              ],
+              [
+                8,
+                "concentration, up to 8 hours"
+              ]
+            ]
+          }
+        },
+        "scaledNote": "Droid or construct is Charmed under wireless control ({duration}; Piloted adds pilot's Intelligence modifier; advantage on save if fighting you or allies; repeats DC {techDC} Intelligence save on damage)."
       }
     ],
     "combat": {
@@ -25176,11 +37172,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Intelligence"
+      "saveAbility": "Intelligence",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "effects": {
       "targetDebuff": true,
@@ -25188,9 +37187,36 @@ const SW5E_POWERS = [
         "Charmed"
       ],
       "notes": [
-        "Debuff (droid or construct; Piloted adds pilot's Intelligence modifier; advantage if fighting you): Charmed with planet-wide wireless commands; repeats Intelligence saving throw when taking damage"
-      ]
-    }
+        "Debuff (droid or construct; Piloted adds pilot's Intelligence modifier; advantage if fighting you or allies): Charmed with planet-wide wireless commands; repeats Intelligence saving throw when taking damage (Overcharge Tech: 6th 10 min, 7th 1 hr, 8th+ 8 hr)"
+      ],
+      "castScaling": {
+        "duration": {
+          "mode": "upcast_tiers",
+          "baseLevel": 5,
+          "tiers": [
+            [
+              5,
+              "concentration, up to 1 minute"
+            ],
+            [
+              6,
+              "concentration, up to 10 minutes"
+            ],
+            [
+              7,
+              "concentration, up to 1 hour"
+            ],
+            [
+              8,
+              "concentration, up to 8 hours"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Droid or construct is Charmed ({duration}; Piloted adds pilot's Intelligence modifier; advantage on save if fighting you or allies): planet-wide wireless commands via tech focus while conscious; repeats DC {techDC} Intelligence save on damage"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Paralyze Creature",
@@ -25216,10 +37242,58 @@ const SW5E_POWERS = [
         "Paralyzed"
       ],
       "notes": [
-        "Debuff: Poisoned and Paralyzed (Constitution saving throw at the end of each of its turns)"
-      ]
+        "Debuff: Poisoned and Paralyzed while poisoned (Constitution saving throw at end of each turn; +1 creature per slot above 5th within 30 ft)"
+      ],
+      "castScaling": {
+        "targets": {
+          "mode": "upcast_tiers",
+          "baseLevel": 5,
+          "tiers": [
+            [
+              5,
+              "1 creature"
+            ],
+            [
+              6,
+              "up to 2 creatures within 30 ft of each other"
+            ],
+            [
+              7,
+              "up to 3 creatures within 30 ft of each other"
+            ],
+            [
+              8,
+              "up to 4 creatures within 30 ft of each other"
+            ],
+            [
+              9,
+              "up to 5 creatures within 30 ft of each other"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Debuff ({targets}): Poisoned and Paralyzed while poisoned (end-of-turn Constitution save ends)"
     },
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": [
+          "Poisoned",
+          "Paralyzed"
+        ],
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Creature is Poisoned and Paralyzed while poisoned (end-of-turn Constitution saving throw ends)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -25231,11 +37305,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Constitution"
+      "saveAbility": "Constitution",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -25248,7 +37325,9 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Paralyzed creature repeats Constitution saving throw at the end of each of its turns, ending the power on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Reprogram Droid",
@@ -25267,7 +37346,44 @@ const SW5E_POWERS = [
     ],
     "description": "You alter the protocols of a droid that you can see within range, forcing it to carry out some service or refrain from some action or course of activity as you decide. The droid must succeed on a Wisdom saving throw or become charmed by you for the duration. While the droid is charmed by you, it takes 5d10 lightning damage each time it acts in a manner directly counter to your instructions, but it can only do so once each day.\n\nYou can issue any command you choose, short of an activity that would result in certain death. Should you issue a suicidal command, the power ends. You can end the power early by using an action to dismiss it. The *remove virus* power also ends it.\n\n***Overcharge Tech.*** When you cast this power using a tech slot of 7th or 8th level, the duration is 1 year. When you cast this power using a tech slot of 9th level, the power lasts until it is ended by *remove virus*.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Charmed",
+        "save": {
+          "ability": "Wisdom",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 30,
+          "unit": "day"
+        },
+        "note": "On a failed Wisdom save, droid is charmed for 30 days (1 year at 7th–8th, until remove virus at 9th); suicidal command ends power, action to dismiss, or ended by remove virus.",
+        "castScaling": {
+          "duration": {
+            "mode": "upcast_tiers",
+            "baseLevel": 5,
+            "tiers": [
+              [
+                5,
+                "for 30 days"
+              ],
+              [
+                7,
+                "for 1 year"
+              ],
+              [
+                9,
+                "until ended by remove virus"
+              ]
+            ]
+          }
+        },
+        "scaledNote": "Droid is Charmed {duration} on failed DC {techDC} Wisdom save; takes 5d10 lightning (max 1/day) on disobedience; suicidal command ends power, action to dismiss, or ended by remove virus."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -25303,9 +37419,47 @@ const SW5E_POWERS = [
         "Charmed"
       ],
       "notes": [
-        "Debuff (droid): Charmed for 30 days (1 year at 7th–8th, until remove virus at 9th); takes 5d10 lightning damage once per day if it acts directly counter to instructions"
-      ]
-    }
+        "Debuff (droid): Charmed for 30 days (1 year at 7th–8th, until remove virus at 9th); takes 5d10 lightning damage once per day if it acts directly counter to instructions (suicidal command ends power; action to dismiss; ended by remove virus)"
+      ],
+      "castScaling": {
+        "duration": {
+          "mode": "upcast_tiers",
+          "baseLevel": 5,
+          "tiers": [
+            [
+              5,
+              "for 30 days"
+            ],
+            [
+              7,
+              "for 1 year"
+            ],
+            [
+              9,
+              "until ended by remove virus"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Droid is Charmed {duration}: takes 5d10 lightning damage (max 1/day) when acting directly counter to instructions; suicidal command ends power, action to dismiss, or ended by remove virus"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "diceCount": 5,
+        "dieSize": 10,
+        "damageType": "lightning",
+        "condition": "Charmed",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 30,
+          "unit": "day"
+        },
+        "note": "Droid is charmed and takes 5d10 lightning damage (max 1/day) when acting directly counter to instructions."
+      }
+    ]
   },
   {
     "name": "Rewrite Memory",
@@ -25325,7 +37479,55 @@ const SW5E_POWERS = [
     ],
     "description": "You attempt to alter a droid or construct's memories. One droid or construct that you can see must make a Wisdom saving throw. If you are fighting the creature, it has advantage on the saving throw. On a failed save, the target becomes charmed by you for the duration. The charmed target is incapacitated and unaware of its surroundings, though it can still hear you. If it takes any damage or is targeted by another power, this power ends, and none of the target's memories are modified.\n\nWhile this charm lasts, you can affect the target's memory of an event that it experienced within the last 24 hours and that lasted no more than 10 minutes. You can permanently eliminate all memory of the event, allow the target to recall the event with perfect clarity and exacting detail, change its memory of the details of the event, or create a memory of some other event.\n\nThe target's mind fills in any gaps in the altered memory. If the power ends before you have finished prescribing the modified memories, the creature's memory isn't altered. Otherwise, the modified memories take hold when the power ends.\n\nA modified memory doesn't necessarily affect how the target behaves, particularly if the memory contradicts the target's core programming, alignment, or beliefs. An illogical modified memory, such as implanting a memory of how much the target enjoyed dousing itself in acid, is dismissed, perhaps as a glitch. The DM might deem a modified memory too nonsensical to affect a target in a significant manner.\n\nA *remove virus* or similar power cast on the target restores its true memory.\n\n***Overcharge Tech.*** If you cast this power using a tech slot of 6th level or higher, you can alter the target's memories of an event that took place up to 7 days ago (6th level), 30 days ago (7th level), 1 year ago (8th level), or any time in the creature's past (9th level).",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": [
+          "Charmed",
+          "Incapacitated"
+        ],
+        "save": {
+          "ability": "Wisdom",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Droid or construct is Charmed and Incapacitated while memories are altered; ends on damage or another power.",
+        "castScaling": {
+          "memoryWindow": {
+            "mode": "upcast_tiers",
+            "baseLevel": 5,
+            "tiers": [
+              [
+                5,
+                "within the last 24 hours"
+              ],
+              [
+                6,
+                "up to 7 days ago"
+              ],
+              [
+                7,
+                "up to 30 days ago"
+              ],
+              [
+                8,
+                "up to 1 year ago"
+              ],
+              [
+                9,
+                "at any time in its past"
+              ]
+            ]
+          }
+        },
+        "scaledNote": "Droid or construct is Charmed and Incapacitated while altering a ≤10-min memory from an event {memoryWindow}; ends with no change on damage or another power."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -25337,11 +37539,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "effects": {
       "targetDebuff": true,
@@ -25350,9 +37555,40 @@ const SW5E_POWERS = [
         "Incapacitated"
       ],
       "notes": [
-        "Debuff (droid or construct): Charmed, Incapacitated, and unaware of surroundings (advantage on Wisdom saving throw if fighting you); ends with no memory change if damaged or targeted by another power"
-      ]
-    }
+        "Debuff (droid or construct): Charmed, Incapacitated, and unaware of surroundings (advantage on Wisdom saving throw if fighting you); alter ≤10-min memory from last 24 hr (takes hold when power ends; ends with no change if damaged or targeted by another power; restored by remove virus; Overcharge Tech: 6th 7 days, 7th 30 days, 8th 1 yr, 9th any time)"
+      ],
+      "castScaling": {
+        "memoryWindow": {
+          "mode": "upcast_tiers",
+          "baseLevel": 5,
+          "tiers": [
+            [
+              5,
+              "within the last 24 hours"
+            ],
+            [
+              6,
+              "up to 7 days ago"
+            ],
+            [
+              7,
+              "up to 30 days ago"
+            ],
+            [
+              8,
+              "up to 1 year ago"
+            ],
+            [
+              9,
+              "at any time in its past"
+            ]
+          ]
+        }
+      },
+      "activeNote": "Droid or construct is Charmed, Incapacitated, and unaware of surroundings (advantage on save if fighting you): alter ≤10-min memory from an event {memoryWindow} (takes hold when power ends; ends with no change if damaged or targeted by another power; restored by remove virus)"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "any"
   },
   {
     "name": "Shutdown",
@@ -25384,16 +37620,27 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Intelligence"
+      "saveAbility": "Intelligence",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "effects": {
       "notes": [
-        "120-foot EMP: shuts down unattended electronic devices (Intelligence saving throw for held or controlled devices); no electronic device in range can be started or restarted while active"
+        "120-foot EMP: shuts down unattended electronic devices except your tech focus (Intelligence saving throw for held or controlled devices); no electronic device in range can be started or restarted while active"
       ]
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "radius",
+      "size": 120,
+      "origin": "self",
+      "excludesSelf": true
     }
   },
   {
@@ -25414,15 +37661,15 @@ const SW5E_POWERS = [
     "description": "You enhance a droid or construct's protocols. You touch one willing droid or construct and give it expertise in one tool or skill of your choice.\n\nYou must choose a tool or skill in which the target is proficient and that isn't already benefiting from an effect, such as expertise, that doubles its proficiency bonus.",
     "higherLevel": "",
     "effects": {
-      "choiceKind": "skillExpertise",
+      "choiceKind": "skillOrToolExpertise",
       "notes": [
-        "Grant a willing droid or construct Expertise (double proficiency bonus) in one proficient skill or tool"
+        "Grant a willing droid or construct Expertise (double proficiency bonus) in one proficient skill or tool without existing Expertise."
       ]
     },
     "activeEffects": [
       {
         "type": "proficiency",
-        "kind": "skill",
+        "kind": "skillOrTool",
         "target": "$choice",
         "rank": 2,
         "when": {
@@ -25447,7 +37694,9 @@ const SW5E_POWERS = [
       "anchor": "concentration",
       "value": 1,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Toxic Cloud",
@@ -25471,7 +37720,18 @@ const SW5E_POWERS = [
       {
         "type": "contextualNote",
         "surface": "combat.special",
-        "text": "20-foot-radius heavily obscured fog rolling 10 feet away at the start of each of your turns; Constitution saving throw for 5d8 poison damage (+1d8/slot above 5th), half on success."
+        "title": "Toxic Cloud",
+        "text": "20-foot-radius heavily obscured fog spreading around corners (dispersed by strong wind), rolling 10 feet away along the ground and sinking to the lowest level at the start of each of your turns; Constitution saving throw on first entry on a turn or start of turn for 5d8 poison damage (+1d8/slot above 5th), half on success (affects creatures holding breath or not needing to breathe).",
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 5,
+            "baseCount": 5,
+            "dieSize": 8,
+            "dicePerStep": 1
+          }
+        },
+        "scaledText": "20-ft-radius heavily obscured fog (spreads around corners, dispersed by strong wind; rolls 10 ft away at start of your turn): DC {techDC} Constitution saving throw on entry or start of turn for {damage} poison (half on success; affects creatures holding breath or not needing to breathe)."
       }
     ],
     "combat": {
@@ -25504,7 +37764,9 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 10,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -25516,7 +37778,17 @@ const SW5E_POWERS = [
           "ability": "Constitution"
         },
         "formula": "5d8",
-        "note": "Creature enters the 20-foot-radius toxic cloud for the first time on a turn: Constitution saving throw or 5d8 poison damage (+1d8/slot above 5th), half on success (affects creatures holding breath or not needing to breathe)."
+        "note": "Creature enters the 20-foot-radius toxic cloud for the first time on a turn: Constitution saving throw or 5d8 poison damage (+1d8/slot above 5th), half on success (affects creatures holding breath or not needing to breathe).",
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 5,
+            "baseCount": 5,
+            "dieSize": 8,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "Creature entering the toxic cloud for the first time on a turn: DC {techDC} Constitution save for {damage} poison (half on success; affects creatures holding breath or not needing to breathe)."
       },
       {
         "timing": "startOfTurn",
@@ -25527,7 +37799,17 @@ const SW5E_POWERS = [
           "ability": "Constitution"
         },
         "formula": "5d8",
-        "note": "Creature starts its turn in the 20-foot-radius toxic cloud: Constitution saving throw or 5d8 poison damage (+1d8/slot above 5th), half on success (affects creatures holding breath or not needing to breathe)."
+        "note": "Creature starts its turn in the 20-foot-radius toxic cloud: Constitution saving throw or 5d8 poison damage (+1d8/slot above 5th), half on success (affects creatures holding breath or not needing to breathe).",
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 5,
+            "baseCount": 5,
+            "dieSize": 8,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "Creature starting its turn in the toxic cloud: DC {techDC} Constitution save for {damage} poison (half on success; affects creatures holding breath or not needing to breathe)."
       },
       {
         "timing": "startOfTurn",
@@ -25535,7 +37817,29 @@ const SW5E_POWERS = [
         "kind": "prompt",
         "note": "Toxic Cloud rolls 10 feet away from you along the ground, sinking to the lowest level."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 20,
+      "origin": "point"
+    },
+    "effects": {
+      "notes": [
+        "20-foot-radius heavily obscured fog spreading around corners (dispersed by strong wind), rolling 10 feet away along the ground and sinking to the lowest level at the start of each of your turns; Constitution saving throw on first entry on a turn or start of turn for 5d8 poison damage (+1d8/slot above 5th), half on success (affects creatures holding breath or not needing to breathe)."
+      ],
+      "castScaling": {
+        "damage": {
+          "mode": "upcast_dice",
+          "baseLevel": 5,
+          "baseCount": 5,
+          "dieSize": 8,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "20-ft-radius heavily obscured fog (spreads around corners, dispersed by strong wind): DC {techDC} Constitution save for {damage} poison (half on success; affects creatures holding breath or not needing to breathe)."
+    }
   },
   {
     "name": "Carbon Fog",
@@ -25560,7 +37864,16 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Carbon Fog",
-        "text": "20-foot-radius heavily obscured difficult terrain sphere (dispersed by wind ≥10 mph): each creature entering for the first time on a turn or starting its turn there takes 4d6 cold damage and gains 1 slowed level until the end of its turn."
+        "text": "20-foot-radius heavily obscured difficult terrain sphere (extends around corners; dispersed by wind ≥10 mph): each creature entering for the first time on a turn or starting its turn there takes 4d6 cold damage and gains 1 slowed level until the end of its turn."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Slowed",
+        "durationSpec": {
+          "anchor": "endOfTargetTurn"
+        },
+        "note": "Creatures entering or starting their turn in the 20-ft sphere take 4d6 cold damage and gain 1 slowed level until the end of their turn."
       }
     ],
     "combat": {
@@ -25586,11 +37899,13 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "effects": {
       "notes": [
-        "20-foot-radius heavily obscured difficult terrain sphere (dispersed by moderate wind ≥10 mph); creatures entering or starting their turn inside take 4d6 cold damage and gain 1 slowed level until the end of their turn"
+        "20-foot-radius heavily obscured difficult terrain sphere (extends around corners; dispersed by moderate wind ≥10 mph); creatures entering or starting their turn inside take 4d6 cold damage and gain 1 slowed level until the end of their turn"
       ]
     },
     "turnTriggers": [
@@ -25610,7 +37925,14 @@ const SW5E_POWERS = [
         "formula": "4d6",
         "note": "Creature starts its turn in the 20-foot-radius carbon fog: takes 4d6 cold damage and gains 1 slowed level until the end of its turn."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 20,
+      "origin": "point"
+    }
   },
   {
     "name": "Carbonite",
@@ -25644,6 +37966,24 @@ const SW5E_POWERS = [
         "surface": "combat.special",
         "title": "Carbonite",
         "text": "Target debuff (Constitution saving throw): Restrained; repeats Constitution saving throw at the end of each of its turns (3 successes end the power; 3 failures inflict Petrified; full 1-minute concentration freezes target until removed)."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": [
+          "Restrained",
+          "Petrified"
+        ],
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "concentration",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Target is Restrained; end-of-turn Constitution saving throw (3 successes end, 3 failures inflict Petrified)."
       }
     ],
     "combat": {
@@ -25657,11 +37997,14 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Constitution"
+      "saveAbility": "Constitution",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "turnTriggers": [
       {
@@ -25673,7 +38016,9 @@ const SW5E_POWERS = [
         },
         "note": "Restrained target makes a Constitution saving throw at the end of each of its turns (3 total successes end the power; 3 total failures inflict Petrified for the duration)."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Contingency",
@@ -25694,10 +38039,20 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "activeEffects": [
       {
+        "type": "castingModifier",
+        "kind": "note",
+        "label": "Contingency",
+        "castingScope": {
+          "powerType": "Tech",
+          "hideInCastDialog": true
+        },
+        "text": "Stores one 5th-level or lower 1-action tech power (expending tech points for both) that triggers automatically on the declared circumstance, affects only you, and then ends; only one contingency at a time; ends if recast or tech focus leaves person."
+      },
+      {
         "type": "contextualNote",
         "surface": "casting",
         "title": "Contingency",
-        "text": "Stores one L5-or-lower 1-action self tech power that triggers automatically on declared circumstance; ends if tech focus leaves person.",
+        "text": "Stores one 5th-level or lower 1-action tech power that triggers automatically on the declared circumstance, affects only you, and then ends; only one contingency at a time; ends if recast or tech focus leaves person.",
         "castingScope": {
           "powerType": "Tech",
           "hideInCastDialog": true
@@ -25724,9 +38079,11 @@ const SW5E_POWERS = [
     },
     "effects": {
       "notes": [
-        "Stores one 5th-level or lower 1-action self tech power; triggers automatically on declared circumstance"
+        "Stores one 5th-level or lower 1-action tech power; triggers automatically on declared circumstance and affects only you; one contingency at a time; ends if recast or tech focus leaves person"
       ]
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Disintegrate",
@@ -25768,7 +38125,8 @@ const SW5E_POWERS = [
             "baseLevel": 6,
             "stepLevels": 1,
             "perStepDice": 3
-          }
+          },
+          "label": "0 HP disintegrates creature & unenhanced gear (or auto-disintegrates Large or smaller unenhanced object / 10-ft cube of Huge+)"
         }
       ],
       "saveAbility": "Dexterity",
@@ -25777,7 +38135,15 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "note": "If this damage reduces the target to 0 HP, it and everything unenhanced it is wearing or carrying are disintegrated to dust and it cannot be revitalized."
+      }
+    ]
   },
   {
     "name": "Disperse Energy",
@@ -25835,12 +38201,17 @@ const SW5E_POWERS = [
         "type": "actionGrant",
         "zone": "reaction",
         "name": "Disperse Energy Immunity",
-        "summary": "When you take acid, cold, fire, lightning, or sonic damage, end resistances to gain immunity to that type (including the triggering damage) until the end of your next turn.",
+        "summary": "When you take acid, cold, fire, lightning, or sonic damage, end resistances to gain immunity to that type (including the triggering damage) until the end of your next turn, then the power ends.",
         "reactionKind": "standard",
         "cadence": "unlimited",
         "durationSpec": {
           "anchor": "endOfOwnNextTurn"
-        }
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "triggerEvent": "onTakeDamage",
+        "reactionPhase": "damagePhase",
+        "reactionModifierKind": "damageMitigation"
       }
     ],
     "combat": {
@@ -25858,7 +38229,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Find the Path",
@@ -25882,7 +38255,7 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "skills",
         "title": "Find the Path",
-        "text": "Know distance, direction, and shortest physical route to named familiar fixed location on the same planet."
+        "text": "Know distance, direction, and shortest, most direct physical route (not necessarily safest) to a specific familiar fixed location on the same planet (fails for moving or non-specific destinations)."
       }
     ],
     "combat": {
@@ -25902,6 +38275,13 @@ const SW5E_POWERS = [
       "anchor": "concentration",
       "value": 1,
       "unit": "day"
+    },
+    "resolutionKind": "utility",
+    "targetScope": "self",
+    "effects": {
+      "notes": [
+        "Know distance, direction, and shortest, most direct physical route (not necessarily safest) to a specific familiar fixed location on the same planet (fails for moving or non-specific destinations)."
+      ]
     }
   },
   {
@@ -25917,11 +38297,26 @@ const SW5E_POWERS = [
     "ongoing": false,
     "prerequisite": "",
     "roles": [
-      "Damage"
+      "Damage",
+      "Control"
     ],
     "description": "Choose a point on the ground within range, incinerating everything in a 15-foot radius. All creatures must make a Dexterity saving throw, taking 8d8 fire damage on a failure or half as much on a success. All large or smaller creatures are pushed to the edge of the power's radius. You may choose one creature to be at the very center of the firestorm, if you do so that creature has disadvantage on its saving throw and is knocked prone on a failure.\n\n***Overcharge Tech.*** When you cast this power using a tech slot of 7th level or higher, the damage increases by 1d8 and the radius increases by 5 feet for each slot level above 6th.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Prone",
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "half"
+        },
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "note": "Chosen center creature has disadvantage on the Dexterity save and is knocked prone on a failure."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -25944,7 +38339,18 @@ const SW5E_POWERS = [
             "baseLevel": 6,
             "stepLevels": 1,
             "perStepDice": 1
-          }
+          },
+          "label": "15-ft radius (+5 ft radius/slot above 6th)",
+          "castScaling": {
+            "radiusFt": {
+              "mode": "upcast_flat",
+              "base": 15,
+              "baseLevel": 6,
+              "everyLevels": 1,
+              "perStep": 5
+            }
+          },
+          "scaledLabel": "{radiusFt}-ft radius"
         }
       ],
       "saveAbility": "Dexterity",
@@ -25953,7 +38359,21 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "radius",
+      "size": 15,
+      "origin": "point"
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "condition": "Prone",
+        "note": "All Large or smaller creatures pushed to radius edge; chosen center creature has disadvantage on Dexterity save and is knocked prone on failure."
+      }
+    ]
   },
   {
     "name": "Kolto Infusion",
@@ -25972,7 +38392,18 @@ const SW5E_POWERS = [
     ],
     "description": "Choose a creature that you can see within range. A surge of kolto energy washes over the creature, causing it to regain 70 hit points. This power also ends blindness, deafness, and any diseases affecting the target. This power has no effect on droids or constructs.\n\n***Overcharge Tech.*** When you cast this power using a tech slot of 7th level or higher, the amount of healing increases by 10 for each slot level above 6th.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "condition": [
+          "Blinded",
+          "Deafened",
+          "Diseased"
+        ],
+        "mode": "endTrigger",
+        "note": "Also ends blindness, deafness, and any diseases affecting the target (excludes droids/constructs)."
+      }
+    ],
     "combat": {
       "delivery": "none",
       "hasSave": false,
@@ -26002,7 +38433,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   },
   {
     "name": "Programmed Illusion",
@@ -26040,8 +38473,15 @@ const SW5E_POWERS = [
     },
     "effects": {
       "notes": [
-        "Scripted ≤30-ft cube illusion triggers within 30 ft (up to 5 min, 10 min dormant cooldown); Intelligence (Investigation) vs. tech save DC discerns it"
+        "Imperceptible scripted ≤30-ft cube sight-and-sound illusion within 120 ft triggered by a visual or audible condition within 30 ft (performs up to 5 min, then dormant 10 min before re-arming; physical interaction or action Intelligence (Investigation) check vs DC {techDC} reveals it, letting the creature see through it and hear hollow noise)"
       ]
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none",
+    "aoe": {
+      "shape": "cube",
+      "size": 30,
+      "origin": "point"
     }
   },
   {
@@ -26064,13 +38504,55 @@ const SW5E_POWERS = [
     "effects": {
       "notes": [
         "Immobile 10-foot-radius barrier: blocks tech powers of 5th level or lower (+1 level per slot above 6th) cast from outside, even if upcast"
-      ]
+      ],
+      "castScaling": {
+        "maxBlockedLevel": {
+          "mode": "upcast_ordinal",
+          "base": 5,
+          "baseLevel": 6,
+          "everyLevels": 1,
+          "perStep": 1,
+          "max": 9
+        }
+      },
+      "activeNote": "Immobile 10-foot-radius barrier: blocks tech powers of {maxBlockedLevel} level or lower cast from outside, even if upcast"
     },
     "activeEffects": [
       {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Scrambling Barrier (10-foot radius): tech powers of 5th level or lower (+1 level per slot above 6th) cast from outside cannot affect inside"
+        "note": "Scrambling Barrier (immobile 10-ft radius): Tech powers of 5th level or lower (+1 level/slot above 6th) cast from outside cannot affect creatures or objects inside, even if upcast; area excluded",
+        "castScaling": {
+          "maxBlockedLevel": {
+            "mode": "upcast_ordinal",
+            "base": 5,
+            "baseLevel": 6,
+            "everyLevels": 1,
+            "perStep": 1,
+            "max": 9
+          }
+        },
+        "scaledNote": "Scrambling Barrier (immobile 10-ft radius): Tech powers of {maxBlockedLevel} level or lower cast from outside cannot affect creatures or objects inside, even if upcast; area excluded"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Scrambling Barrier",
+        "pillLabel": "10-ft: blocks Tech ≤5th (+1/upcast)",
+        "pillTone": "immunity",
+        "text": "Immobile 10-foot-radius barrier: Tech powers of 5th level or lower (+1 level per slot above 6th) cast from outside cannot affect creatures or objects inside, even if upcast, and the area inside is excluded from their areas.",
+        "castScaling": {
+          "maxBlockedLevel": {
+            "mode": "upcast_ordinal",
+            "base": 5,
+            "baseLevel": 6,
+            "everyLevels": 1,
+            "perStep": 1,
+            "max": 9
+          }
+        },
+        "scaledPillLabel": "10-ft: blocks Tech ≤{maxBlockedLevel}",
+        "scaledText": "Immobile 10-foot-radius barrier: Tech powers of {maxBlockedLevel} level or lower cast from outside cannot affect creatures or objects inside, even if upcast, and the area inside is excluded from their areas."
       }
     ],
     "combat": {
@@ -26088,6 +38570,14 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "any",
+    "auraRadius": "10 feet",
+    "aoe": {
+      "shape": "radius",
+      "size": 10,
+      "origin": "self"
     }
   },
   {
@@ -26128,8 +38618,16 @@ const SW5E_POWERS = [
     },
     "effects": {
       "notes": [
-        "Ward up to 2,500 sq ft (20 ft tall) with password & exclusions: fog corridors, locked/illusory doors, electromesh stairs, plus 1 enhanced power effect"
+        "Ward up to 2,500 sq ft (20 ft tall; password & exclusions). When commanded (no action): heavily obscured fog corridors (50% opposite-direction illusion at intersections), Lock-sealed doors + up to 10 Minor Hologram wall-doors, Electromesh stairs (regrows in 10 min), and 1 enhanced effect (Mobile Lights in 4 corridors, Implant Message in 2 locations, or Debilitating Gas in 2 locations returning in 10 min). Diminish Tech removes 1 effect; daily for 1 year = permanent"
       ]
+    },
+    "resolutionKind": "utility",
+    "targetScope": "none",
+    "aoe": {
+      "shape": "square",
+      "size": 50,
+      "height": 20,
+      "origin": "point"
     }
   },
   {
@@ -26153,7 +38651,17 @@ const SW5E_POWERS = [
       {
         "type": "contextualNote",
         "surface": "skills",
-        "text": "Understand and speak any registered language you read or hear for 7 days."
+        "title": "Superior Translation Program",
+        "text": "Up to 4 willing creatures (+1/slot above 6th) understand any registered language they read or hear and can speak it (if physically capable) for 7 days.",
+        "castScaling": {
+          "targets": {
+            "mode": "upcast_flat",
+            "baseLevel": 6,
+            "base": 4,
+            "perStep": 1
+          }
+        },
+        "scaledText": "Up to {targets} willing creatures understand any registered language they read or hear and can speak it (if physically capable) for 7 days."
       }
     ],
     "combat": {
@@ -26173,6 +38681,22 @@ const SW5E_POWERS = [
       "anchor": "timed",
       "value": 7,
       "unit": "day"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies",
+    "effects": {
+      "notes": [
+        "Up to 4 willing creatures (+1/slot above 6th) understand any registered language they read or hear and can speak it (if physically capable) for 7 days."
+      ],
+      "castScaling": {
+        "targets": {
+          "mode": "upcast_flat",
+          "baseLevel": 6,
+          "base": 4,
+          "perStep": 1
+        }
+      },
+      "activeNote": "Up to {targets} willing creatures understand and speak any registered language (if physically capable) for 7 days"
     }
   },
   {
@@ -26197,7 +38721,7 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Cage",
-        "text": "Immobile invisible energy prison (20-foot-cube barred cage or 10-foot-cube solid box blocking matter and powers): trapped creatures must succeed on a Charisma saving throw to teleport out; cannot be dispelled."
+        "text": "Immobile invisible energy prison (20-foot-cube barred cage or 10-foot-cube solid box blocking matter and powers): partial/oversized creatures pushed outside; no unenhanced exit; trapped creatures must succeed on a Charisma saving throw to teleport out (failure wastes use); cannot be dispelled."
       }
     ],
     "combat": {
@@ -26211,7 +38735,8 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Charisma"
+      "saveAbility": "Charisma",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -26221,8 +38746,15 @@ const SW5E_POWERS = [
     },
     "effects": {
       "notes": [
-        "Immobile invisible energy prison (20-foot-cube barred cage or 10-foot-cube solid box blocking matter and powers); trapped creatures must succeed on a Charisma saving throw to teleport out; cannot be dispelled"
+        "Immobile invisible energy prison (20-foot-cube barred cage or 10-foot-cube solid box blocking matter and powers); partial/oversized creatures pushed outside; no unenhanced exit; Charisma saving throw to teleport out (failure wastes use); cannot be dispelled"
       ]
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "cube",
+      "size": 20,
+      "origin": "point"
     }
   },
   {
@@ -26283,9 +38815,50 @@ const SW5E_POWERS = [
         "actor": "self",
         "kind": "prompt",
         "formula": "+1d6",
-        "note": "If the explosion has not yet occurred, accumulated fire damage increases by 1d6 (base 12d6, +1d6/slot above 7th)."
+        "note": "If the explosion has not yet occurred, accumulated fire damage increases by 1d6 (base 12d6, +1d6/slot above 7th).",
+        "castScaling": {
+          "baseDamage": {
+            "mode": "upcast_dice",
+            "baseLevel": 7,
+            "baseCount": 12,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "If not yet detonated, accumulated fire damage increases by 1d6 (base {baseDamage})."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 20,
+      "origin": "point"
+    },
+    "effects": {
+      "notes": [
+        "Explodes when concentration ends (20-ft-radius sphere, spreads around corners, ignites unworn/uncarried flammable objects): Dexterity saving throw for accumulated fire damage (12d6 base + 1d6/slot above 7th, +1d6 at the end of each of your turns until detonation; half on success). Touching it before expiration forces a Dexterity saving throw or triggers immediate detonation."
+      ],
+      "castScaling": {
+        "baseDamage": {
+          "mode": "upcast_dice",
+          "baseLevel": 7,
+          "baseCount": 12,
+          "dieSize": 6,
+          "dicePerStep": 1
+        }
+      },
+      "activeNote": "Detonates when concentration ends (20-ft-radius sphere, spreads around corners, ignites unworn/uncarried flammable objects): DC {techDC} Dexterity save for {baseDamage} base fire (+1d6/turn elapsed; half on success). Touching it forces a DC {techDC} Dexterity save or immediate detonation."
+    },
+    "onEnd": {
+      "target": "self",
+      "savePrompt": {
+        "ability": "Dexterity",
+        "dcFormula": "{techDC}",
+        "onFailDamage": "12d6 fire (+1d6/turn + 1d6/slot above 7th; half on success)",
+        "note": "Detonates in a 20-ft-radius sphere (spreads around corners, ignites unworn/uncarried flammable objects): accumulated fire damage (12d6 base + 1d6 per turn elapsed + 1d6 per slot above 7th; half on success)."
+      }
+    }
   },
   {
     "name": "Disassemble",
@@ -26322,7 +38895,9 @@ const SW5E_POWERS = [
     "source": "Expanded Content",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Greater Sabotage Charges",
@@ -26352,7 +38927,16 @@ const SW5E_POWERS = [
       },
       "notes": [
         "Hurl up to 2 medium charges on cast and as a bonus action within 120 feet (10-foot radius, Dexterity saving throw for 4d6 fire damage, half on success; 6 charges, +2 per slot above 7th)"
-      ]
+      ],
+      "castScaling": {
+        "charges": {
+          "mode": "upcast_flat",
+          "baseLevel": 7,
+          "base": 6,
+          "perStep": 2
+        }
+      },
+      "activeNote": "{charges} medium sabotage charges created; bonus action to hurl up to 2 within 120 ft (10-ft radius, DC {techDC} Dexterity save, 4d6 fire, half on success)."
     },
     "activeEffects": [
       {
@@ -26370,7 +38954,38 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Hurl up to 2 medium charges within 120 feet (10-foot radius, Dexterity saving throw or 4d6 fire damage, half on success; 6 charges, +2 per slot above 7th)."
+        "summary": "Hurl up to 2 medium charges within 120 feet (10-foot radius, Dexterity saving throw or 4d6 fire damage, half on success; 6 charges, +2 per slot above 7th).",
+        "resolutionKind": "targeted",
+        "targetScope": "any",
+        "cost": {
+          "pool": "resource",
+          "amount": 1,
+          "maxAmount": 2,
+          "resourceId": "pw_greater_sabotage"
+        },
+        "aoe": {
+          "shape": "radius",
+          "size": 10,
+          "origin": "point"
+        },
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "half"
+        },
+        "damage": {
+          "formula": "4d6",
+          "damageType": "fire",
+          "kind": "damage"
+        },
+        "castScaling": {
+          "charges": {
+            "mode": "upcast_flat",
+            "baseLevel": 7,
+            "base": 6,
+            "perStep": 2
+          }
+        },
+        "scaledSummary": "Hurl up to 2 medium charges within 120 ft (10-ft radius, DC {techDC} Dexterity save, 4d6 fire, half on success; {charges} charges total)."
       }
     ],
     "combat": {
@@ -26390,7 +39005,16 @@ const SW5E_POWERS = [
           "dieSize": 6,
           "flat": 0,
           "damageType": "fire",
-          "label": "per charge (10-ft radius; 6 charges, +2/slot)"
+          "label": "per charge (10-ft radius; 6 charges, +2/slot)",
+          "castScaling": {
+            "charges": {
+              "mode": "upcast_flat",
+              "baseLevel": 7,
+              "base": 6,
+              "perStep": 2
+            }
+          },
+          "scaledLabel": "per charge (10-ft radius; {charges} charges)"
         }
       ],
       "saveAbility": "Dexterity",
@@ -26399,6 +39023,13 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self",
+    "aoe": {
+      "shape": "radius",
+      "size": 10,
+      "origin": "point"
     }
   },
   {
@@ -26419,7 +39050,26 @@ const SW5E_POWERS = [
     ],
     "description": "You release a series of darts filled with neurotoxin. Choose any number of creatures you can see within range. Each creature  must make a Constitution saving throw. On a failed save, a creature suffers an effect based on its current hit points:\n\n- 60 hit points or fewer: poisoned for 1 minute\n- 50 hit points or fewer: poisoned and deafened for 1 minute\n- 40 hit points or fewer: poisoned, deafened, and blinded for 10 minutes\n- 30 hit points or fewer: poisoned, blinded, deafened, and stunned for 1 hour\n- 20 hit points or fewer: killed instantly\n\nThis power has no effect on droids or constructs.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": [
+          "Poisoned",
+          "Deafened",
+          "Blinded",
+          "Stunned"
+        ],
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "note": "HP-threshold dart barrage (no droids/constructs; ≤60 Poisoned 1 min; ≤50 +Deafened 1 min; ≤40 +Blinded 10 min; ≤30 +Stunned 1 hr; ≤20 killed instantly)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -26432,7 +39082,8 @@ const SW5E_POWERS = [
       "canExtend": false,
       "rolls": [],
       "saveAbility": "Constitution",
-      "hpThreshold": 60
+      "hpThreshold": 60,
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -26443,6 +39094,14 @@ const SW5E_POWERS = [
       "notes": [
         "Debuff (any number of non-droid, non-construct creatures within 30 feet; Constitution saving throw): ≤60 HP Poisoned (1 minute), ≤50 HP +Deafened (1 minute), ≤40 HP +Blinded (10 minutes), ≤30 HP +Stunned (1 hour), ≤20 HP killed instantly"
       ]
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "radius",
+      "size": 30,
+      "origin": "self",
+      "excludesSelf": true
     }
   },
   {
@@ -26462,6 +39121,11 @@ const SW5E_POWERS = [
     ],
     "description": "You create an illusory copy of yourself that lasts for the duration. The copy can appear at any location within range that you have seen before, regardless of intervening obstacles. The illusion looks and sounds like you but is intangible. If the illusion takes any damage, it disappears, and the power ends.\n\nYou can use your action to move this illusion up to twice your speed, and make it gesture, speak, and behave in whatever way you choose. It mimics your mannerisms perfectly.\n\nYou can see through its eyes and hear through its ears as if you were in its space. On your turn as a bonus action, you can switch from using its senses to using your own, or back again. While you are using its senses, you are blinded and deafened in regard to your own surroundings.\n\nPhysical interaction with the image reveals it to be an illusion, because things can pass through it. A creature that uses its action to examine the image can determine that it is an illusion with a successful Intelligence (Investigation) check against your tech save DC. If a creature discerns the illusion for what it is, the creature can see through the image, and any noise it makes sounds hollow to the creature.",
     "higherLevel": "",
+    "effects": {
+      "notes": [
+        "Intangible holographic copy at any seen location within 500 miles (disappears and power ends if it takes any damage; physical interaction or action Intelligence (Investigation) check vs DC {techDC} reveals it; action to move up to 2× speed; bonus action to switch senses)"
+      ]
+    },
     "activeEffects": [
       {
         "type": "actionGrant",
@@ -26471,7 +39135,9 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Action: move your holographic copy up to twice your speed and direct its gestures, speech, and behavior."
+        "summary": "Move your intangible holographic copy up to twice your speed and direct its gestures, speech, and behavior.",
+        "resolutionKind": "utility",
+        "targetScope": "none"
       },
       {
         "type": "actionGrant",
@@ -26481,7 +39147,9 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "summary": "Bonus action: switch between the hologram’s senses and your own (blinded and deafened to your own surroundings while using its senses)."
+        "summary": "Switch between the hologram's senses and your own (blinded and deafened to your own surroundings while using its senses).",
+        "resolutionKind": "selfToggle",
+        "targetScope": "self"
       }
     ],
     "combat": {
@@ -26501,7 +39169,9 @@ const SW5E_POWERS = [
       "anchor": "concentration",
       "value": 24,
       "unit": "hour"
-    }
+    },
+    "resolutionKind": "utility",
+    "targetScope": "self"
   },
   {
     "name": "Squad Shield",
@@ -26509,6 +39179,10 @@ const SW5E_POWERS = [
     "level": 7,
     "alignment": "",
     "castingPeriod": "Reaction",
+    "triggerEvent": "onTakeDamage",
+    "reactionPhase": "damagePhase",
+    "reactionModifierKind": "damageMitigation",
+    "targetScope": "selfAndAllies",
     "castingPeriodText": "1 reaction, which you take in response to an incoming threat",
     "range": "Self (10-foot radius)",
     "duration": "up to 1 minute",
@@ -26523,13 +39197,127 @@ const SW5E_POWERS = [
     "effects": {
       "notes": [
         "10-ft sphere blocking tech/energy/lightning powers ≤7th level and physical/energy projectiles"
-      ]
+      ],
+      "castScaling": {
+        "maxBlockedLevel": {
+          "mode": "upcast_ordinal",
+          "base": 7,
+          "baseLevel": 7,
+          "everyLevels": 1,
+          "perStep": 1,
+          "max": 9
+        },
+        "barrierRadius": {
+          "mode": "upcast_flat",
+          "base": 10,
+          "baseLevel": 7,
+          "everyLevels": 1,
+          "perStep": 10
+        }
+      },
+      "activeNote": "{barrierRadius}-ft sphere blocking tech/energy/lightning powers ≤{maxBlockedLevel} level and physical/energy projectiles"
     },
     "activeEffects": [
       {
+        "type": "defense",
+        "kind": "immunity",
+        "damageType": "all",
+        "sourceFilter": "techPowers",
+        "condition": "tech powers <=7th level (+1/slot) cast from outside the 10-ft Squad Shield barrier",
+        "castScaling": {
+          "maxBlockedLevel": {
+            "mode": "upcast_ordinal",
+            "base": 7,
+            "baseLevel": 7,
+            "everyLevels": 1,
+            "perStep": 1,
+            "max": 9
+          },
+          "barrierRadius": {
+            "mode": "upcast_flat",
+            "base": 10,
+            "baseLevel": 7,
+            "everyLevels": 1,
+            "perStep": 10
+          }
+        },
+        "scaledCondition": "tech powers ≤{maxBlockedLevel} level cast from outside the {barrierRadius}-ft Squad Shield barrier"
+      },
+      {
+        "type": "defense",
+        "kind": "immunity",
+        "damageType": "energy",
+        "sourceFilter": "forcePowers",
+        "condition": "force powers <=7th level (+1/slot) cast from outside the 10-ft Squad Shield barrier",
+        "castScaling": {
+          "maxBlockedLevel": {
+            "mode": "upcast_ordinal",
+            "base": 7,
+            "baseLevel": 7,
+            "everyLevels": 1,
+            "perStep": 1,
+            "max": 9
+          },
+          "barrierRadius": {
+            "mode": "upcast_flat",
+            "base": 10,
+            "baseLevel": 7,
+            "everyLevels": 1,
+            "perStep": 10
+          }
+        },
+        "scaledCondition": "force powers ≤{maxBlockedLevel} level cast from outside the {barrierRadius}-ft Squad Shield barrier"
+      },
+      {
+        "type": "defense",
+        "kind": "immunity",
+        "damageType": "lightning",
+        "sourceFilter": "forcePowers",
+        "condition": "force powers <=7th level (+1/slot) cast from outside the 10-ft Squad Shield barrier",
+        "castScaling": {
+          "maxBlockedLevel": {
+            "mode": "upcast_ordinal",
+            "base": 7,
+            "baseLevel": 7,
+            "everyLevels": 1,
+            "perStep": 1,
+            "max": 9
+          },
+          "barrierRadius": {
+            "mode": "upcast_flat",
+            "base": 10,
+            "baseLevel": 7,
+            "everyLevels": 1,
+            "perStep": 10
+          }
+        },
+        "scaledCondition": "force powers ≤{maxBlockedLevel} level cast from outside the {barrierRadius}-ft Squad Shield barrier"
+      },
+      {
         "type": "contextualNote",
         "surface": "defenses",
-        "text": "10-ft-radius sphere (+10 ft/slot above 7th) blocking tech powers and energy/lightning force powers ≤7th level (+1/slot), projectiles, explosions, and environmental hazards."
+        "title": "Squad Shield",
+        "pillLabel": "Blocks ≤7th tech/energy/lightning & projectiles",
+        "text": "10-ft-radius sphere (+10 ft/slot above 7th) blocking tech powers and energy/lightning force powers ≤7th level (+1/slot), projectiles, explosions, and environmental hazards.",
+        "castScaling": {
+          "maxBlockedLevel": {
+            "mode": "upcast_ordinal",
+            "base": 7,
+            "baseLevel": 7,
+            "everyLevels": 1,
+            "perStep": 1,
+            "max": 9
+          },
+          "barrierRadius": {
+            "mode": "upcast_flat",
+            "base": 10,
+            "baseLevel": 7,
+            "everyLevels": 1,
+            "perStep": 10
+          }
+        },
+        "scaledPillLabel": "{barrierRadius}-ft: blocks ≤{maxBlockedLevel} tech/energy/lightning & projectiles",
+        "scaledText": "{barrierRadius}-ft-radius sphere blocking tech powers and energy/lightning force powers ≤{maxBlockedLevel} level, projectiles, explosions, and environmental hazards."
       }
     ],
     "combat": {
@@ -26546,9 +39334,18 @@ const SW5E_POWERS = [
     },
     "source": "Expanded Content",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
-    "reactionKind": "standard"
+    "reactionKind": "standard",
+    "resolutionKind": "selfToggle",
+    "auraRadius": "10 feet",
+    "aoe": {
+      "shape": "sphere",
+      "size": 10,
+      "origin": "self"
+    }
   },
   {
     "name": "Tactical Superiority",
@@ -26572,8 +39369,17 @@ const SW5E_POWERS = [
       "acBonus": 2,
       "speedMultiplier": 2,
       "notes": [
-        "Additional action (Attack 1, Dash, Disengage, Hide, Use an Object)"
-      ]
+        "Up to 2 willing targets (+1/slot above 7th): additional action (Attack 1, Dash, Disengage, Hide, Use an Object)"
+      ],
+      "castScaling": {
+        "targets": {
+          "mode": "upcast_flat",
+          "baseLevel": 7,
+          "base": 2,
+          "perStep": 1
+        }
+      },
+      "activeNote": "Up to {targets} willing creatures: extra action (1 weapon attack, Dash, Disengage, Hide, or Use an Object); 1-turn lethargy when ended"
     },
     "activeEffects": [
       {
@@ -26593,9 +39399,23 @@ const SW5E_POWERS = [
         "mode": "advantage"
       },
       {
-        "type": "contextualNote",
-        "surface": "combat.special",
-        "text": "Gain an additional action each turn (Attack [1 weapon attack], Dash, Disengage, Hide, or Use an Object). Wave of lethargy when power ends."
+        "type": "actionGrant",
+        "zone": "action",
+        "name": "Tactical Superiority Extra Action",
+        "cadence": "oncePerTurn",
+        "summary": "Additional action each turn: Attack (1 weapon attack only), Dash, Disengage, Hide, or Use an Object (1-turn lethargy when ended).",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "modifiesActions": [
+          "Attack",
+          "Dash",
+          "Disengage",
+          "Hide",
+          "Use an Object"
+        ]
       }
     ],
     "combat": {
@@ -26615,6 +39435,33 @@ const SW5E_POWERS = [
       "anchor": "concentration",
       "value": 1,
       "unit": "minute"
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies",
+    "onEnd": {
+      "target": "affected",
+      "applyEffect": {
+        "name": "Lethargy",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
+        "blocksActions": true,
+        "note": "Can't move or take actions until after your next turn.",
+        "effects": [
+          {
+            "type": "speed",
+            "mode": "walk",
+            "multiplier": 0,
+            "note": "Speed 0 (Lethargy)"
+          },
+          {
+            "type": "contextualNote",
+            "surface": "combat.action",
+            "title": "Lethargy",
+            "text": "Can't move or take actions until after your next turn."
+          }
+        ]
+      }
     }
   },
   {
@@ -26639,7 +39486,23 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Antipathy/Sympathy",
-        "text": "10-day aura on Huge-or-smaller target or up to 200-foot cube (Wisdom saving throw for chosen intelligent creature kind within 60 feet or sight): Antipathy inflicts Frightened and compels fleeing; Sympathy compels approaching; repeats Wisdom saving throw at end of turn out of range/sight, every 24 hours, or if harmed (immune 1 minute on success)."
+        "text": "10-day aura on Huge-or-smaller target or up to 200-foot cube (Wisdom saving throw for chosen intelligent creature kind within 60 feet or sight): Antipathy inflicts Frightened and compels fleeing; Sympathy compels approaching within reach and prevents willingly moving away; repeats Wisdom saving throw at end of turn out of range/sight, every 24 hours, or if harmed (immune 1 minute on success)."
+      },
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Frightened",
+        "save": {
+          "ability": "Wisdom",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 10,
+          "unit": "day"
+        },
+        "auraRadius": "60 feet",
+        "note": "Antipathy inflicts Frightened on chosen intelligent creature kind within 60 ft or sight (compels fleeing; resumes if sight/60 ft regained; immune 1 minute on save); Sympathy compels moving within reach and prevents willingly moving away."
       }
     ],
     "combat": {
@@ -26653,7 +39516,8 @@ const SW5E_POWERS = [
       "isSelfRange": false,
       "canExtend": true,
       "rolls": [],
-      "saveAbility": "Wisdom"
+      "saveAbility": "Wisdom",
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -26664,7 +39528,7 @@ const SW5E_POWERS = [
     "effects": {
       "targetDebuff": true,
       "notes": [
-        "10-day aura (Huge or smaller target or up to 200-foot cube; chosen intelligent creature kind within 60 feet or sight; Wisdom saving throw): Antipathy inflicts Frightened and compels fleeing; Sympathy compels moving within reach; repeats Wisdom saving throw at end of turn out of range/sight, every 24 hours, or if harmed (immune 1 minute on success)"
+        "10-day aura (Huge or smaller target or up to 200-foot cube; chosen intelligent creature kind within 60 feet or sight; Wisdom saving throw): Antipathy inflicts Frightened and compels fleeing; Sympathy compels moving within reach and prevents willingly moving away; repeats Wisdom saving throw at end of turn out of range/sight, every 24 hours, or if harmed (immune 1 minute on success)"
       ]
     },
     "turnTriggers": [
@@ -26678,7 +39542,15 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Affected creature ending its turn more than 60 feet from and unable to see the target makes a Wisdom saving throw to end the effect (also repeats every 24 hours or if harmed by the target; immune for 1 minute on success)."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "any",
+    "aoe": {
+      "shape": "cube",
+      "size": 200,
+      "origin": "point"
+    },
+    "auraRadius": "60 feet"
   },
   {
     "name": "Energizing Aura",
@@ -26698,6 +39570,7 @@ const SW5E_POWERS = [
     "description": "Energizing light radiates out from you in a 30-foot radius. Creatures of your choice in that radius when you cast this power have advantage on all saving throws, and other creatures have disadvantage on attack rolls against them until the power ends.",
     "higherLevel": "",
     "effects": {
+      "allSaveAdv": true,
       "incomingDisadvantage": true,
       "notes": [
         "30-ft aura: advantage on all saving throws and incoming attacks have disadvantage"
@@ -26730,6 +39603,14 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "selfAndAllies",
+    "auraRadius": "30 feet",
+    "aoe": {
+      "shape": "radius",
+      "size": 30,
+      "origin": "self"
     }
   },
   {
@@ -26755,7 +39636,7 @@ const SW5E_POWERS = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Incendiary Cloud",
-        "text": "20-foot-radius heavily obscured cloud moving 10 feet directly away at the start of each of your turns (dispersed by wind ≥10 mph); Dexterity saving throw on cast, entry, or end of turn for 10d8 fire damage, half on success."
+        "text": "20-foot-radius heavily obscured cloud spreading around corners, moving 10 feet directly away at the start of each of your turns (dispersed by wind ≥10 mph); Dexterity saving throw on cast, first entry on a turn, or end of turn for 10d8 fire damage, half on success."
       }
     ],
     "combat": {
@@ -26782,11 +39663,13 @@ const SW5E_POWERS = [
     },
     "source": "Player's Handbook",
     "durationSpec": {
-      "anchor": "concentration"
+      "anchor": "concentration",
+      "value": 1,
+      "unit": "minute"
     },
     "effects": {
       "notes": [
-        "20-foot-radius heavily obscured cloud moving 10 feet away at start of each of your turns (dispersed by wind ≥10 mph); Dexterity saving throw on cast, entry, or end of turn for 10d8 fire damage, half on success"
+        "20-foot-radius heavily obscured cloud spreading around corners, moving 10 feet directly away at start of each of your turns (dispersed by wind ≥10 mph); Dexterity saving throw on cast, first entry on a turn, or end of turn for 10d8 fire damage, half on success."
       ]
     },
     "turnTriggers": [
@@ -26818,7 +39701,14 @@ const SW5E_POWERS = [
         "kind": "prompt",
         "note": "Incendiary Cloud moves 10 feet directly away from you in a direction you choose."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 20,
+      "origin": "point"
+    }
   },
   {
     "name": "Scrambling Field",
@@ -26840,14 +39730,27 @@ const SW5E_POWERS = [
     "higherLevel": "",
     "effects": {
       "notes": [
-        "10-foot-radius sphere moving with you: suppresses powers, enhanced items, enhanced travel/teleportation, and summoned creatures/objects inside; unaffected by tech override or diminish tech"
+        "10-foot-radius sphere moving with you: powers cannot be cast; active powers, enhanced items, enhanced travel/teleportation, and summoned creatures/objects are suppressed inside; unaffected by Tech Override or Diminish Tech"
       ]
     },
     "activeEffects": [
       {
+        "type": "castingRestriction",
+        "kind": "noCasting",
+        "note": "Scrambling Field: powers cannot be cast inside the 10-foot sphere"
+      },
+      {
         "type": "combatTrait",
         "kind": "other",
-        "note": "Scrambling Field (10-foot sphere moving with you): suppresses powers, enhanced items, teleportation, and summoned creatures/objects inside"
+        "note": "Scrambling Field (10-ft sphere, moves with you): powers cannot be cast; active powers, enhanced items, teleportation/portals, and summoned creatures/objects are suppressed inside; unaffected by Tech Override or Diminish Tech"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Scrambling Field",
+        "pillLabel": "10-ft sphere: suppresses powers & enhanced items",
+        "pillTone": "immunity",
+        "text": "10-foot-radius sphere moving with you: powers cannot be cast; active powers, enhanced items (projectiles re-activate upon exiting), teleportation/portals, and summoned creatures/objects are suppressed inside; unaffected by Tech Override or Diminish Tech."
       }
     ],
     "combat": {
@@ -26865,6 +39768,14 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "any",
+    "auraRadius": "10 feet",
+    "aoe": {
+      "shape": "sphere",
+      "size": 10,
+      "origin": "self"
     }
   },
   {
@@ -26884,7 +39795,21 @@ const SW5E_POWERS = [
     ],
     "description": "You emit a tiny crippling dart at a target within range. If the target has 150 hit points or fewer, it is stunned. Otherwise, the power has no effect.\n\nThe stunned target must make a Constitution saving throw at the end of each of its turns. On a successful save, this stunning effect ends.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Stunned",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "note": "Target with 150 HP or fewer is Stunned (end-of-turn Constitution saving throw ends)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -26897,7 +39822,8 @@ const SW5E_POWERS = [
       "canExtend": false,
       "rolls": [],
       "saveAbility": "Constitution",
-      "hpThreshold": 150
+      "hpThreshold": 150,
+      "saveEffect": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -26923,7 +39849,9 @@ const SW5E_POWERS = [
         "endOnSuccess": true,
         "note": "Stunned target makes a Constitution saving throw at the end of each of its turns, ending the stunned effect on a success."
       }
-    ]
+    ],
+    "resolutionKind": "targeted",
+    "targetScope": "hostile"
   },
   {
     "name": "Carbonite Explosion",
@@ -26943,7 +39871,23 @@ const SW5E_POWERS = [
     ],
     "description": "You generate an explosion of cryogenic energy in a 60-foot-radius sphere centered on a point you can see \n\nwithin range. Each creature in the affected area must make a Constitution saving throw. On a failed save, the creature takes 8d6 + 20 cold damage and is restrained for 1 minute as it is encased in carbonite. On a successful save, the creature takes half damage and is restrained until the end of its next turn. \n\nAs an action, a restrained creature can make a Strength check against your tech save DC, ending this effect on itself on a success.\n\nA creature reduced to 0 hit points by this power dies instantly, as its body shatters into frozen chunks.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Restrained",
+        "save": {
+          "ability": "Constitution",
+          "saveEffect": "half"
+        },
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "On a failed Constitution save, target is restrained in carbonite for 1 minute (until end of next turn on success; action Strength check vs. DC {techDC} to break free)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -26976,9 +39920,36 @@ const SW5E_POWERS = [
         "Restrained"
       ],
       "notes": [
-        "Debuff (60-foot-radius sphere; Constitution saving throw): 8d6 + 20 cold damage and Restrained for 1 minute on failure (half damage and Restrained until end of its next turn on success); action Strength check against tech save DC to escape; 0 HP kills instantly"
+        "Debuff (60-foot-radius sphere; Constitution saving throw): 8d6 + 20 cold damage and Restrained for 1 minute on failure (half damage and Restrained until end of its next turn on success); action Strength check vs DC {techDC} to escape; 0 HP kills instantly"
       ]
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 60,
+      "origin": "point"
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "condition": "Restrained",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        },
+        "note": "Restrained in carbonite for 1 minute; creature reduced to 0 HP dies instantly."
+      },
+      {
+        "timing": "onSave",
+        "condition": "Restrained",
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        },
+        "note": "Restrained until the end of its next turn on a successful save."
+      }
+    ]
   },
   {
     "name": "Greater Explosion",
@@ -26993,11 +39964,26 @@ const SW5E_POWERS = [
     "ongoing": false,
     "prerequisite": "",
     "roles": [
-      "Damage"
+      "Damage",
+      "Control"
     ],
     "description": "You expell a massive explosion at a point within range. Each creature in a 40-foot-radius sphere centered on that point must make a Dexterity saving throw. A target takes 40d6 fire damage and is knocked prone on a failed save, or half as much damage on a successful one but remain standing.\n\nThe fire spreads around corners. It ignites flammable objects in the area that aren't being worn or carried.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "mode": "inflict",
+        "condition": "Prone",
+        "save": {
+          "ability": "Dexterity",
+          "saveEffect": "half"
+        },
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "note": "On a failed Dexterity save, target is knocked prone (half damage and remains standing on success)."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -27023,7 +40009,21 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 40,
+      "origin": "point"
+    },
+    "riders": [
+      {
+        "timing": "onFailedSave",
+        "condition": "Prone",
+        "note": "Target is knocked prone on failure (remains standing on success); fire spreads around corners and ignites unworn/uncarried flammable objects."
+      }
+    ]
   },
   {
     "name": "Greater Salvo",
@@ -27059,7 +40059,8 @@ const SW5E_POWERS = [
           "diceCount": 15,
           "dieSize": 6,
           "flat": 0,
-          "damageType": "fire"
+          "damageType": "fire",
+          "label": "per 20-ft sphere (4 projectiles; affected once; ignites unworn/uncarried flammables)"
         },
         {
           "kind": "damage",
@@ -27075,7 +40076,15 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "hostile",
+    "aoe": {
+      "shape": "sphere",
+      "size": 20,
+      "origin": "point"
+    },
+    "projectileCount": 4
   },
   {
     "name": "Invulnerability",
@@ -27121,7 +40130,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "concentration"
-    }
+    },
+    "resolutionKind": "selfToggle",
+    "targetScope": "self"
   },
   {
     "name": "Kolto Waves",
@@ -27140,7 +40151,18 @@ const SW5E_POWERS = [
     ],
     "description": "A flood of kolto energy flows from you into injured creatures around you. You restore up to 700 hit points, divided as you choose among any number of creatures that you can see within range. Creatures healed by this power are also cured of all diseases and any effect making them blinded or deafened. This power has no effect on droids or constructs.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "conditionRule",
+        "condition": [
+          "Blinded",
+          "Deafened",
+          "Diseased"
+        ],
+        "mode": "endTrigger",
+        "note": "Cures all diseases and ends blinded and deafened on healed creatures (excludes droids/constructs)."
+      }
+    ],
     "combat": {
       "delivery": "none",
       "hasSave": false,
@@ -27164,7 +40186,9 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "instant"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfAndAllies"
   },
   {
     "name": "Predictive AI",
@@ -27194,7 +40218,7 @@ const SW5E_POWERS = [
       {
         "type": "combatTrait",
         "kind": "noSurprise",
-        "note": "Predictive AI (until short/long rest): cannot be surprised; other creatures have disadvantage on attack rolls against you"
+        "note": "Predictive AI (until short/long rest): cannot be surprised; other creatures have disadvantage on attack rolls against you; ends if cast again"
       },
       {
         "type": "conditionalCheckMod",
@@ -27228,6 +40252,8 @@ const SW5E_POWERS = [
     "source": "Player's Handbook",
     "durationSpec": {
       "anchor": "untilShortOrLongRest"
-    }
+    },
+    "resolutionKind": "targeted",
+    "targetScope": "selfOrAllies"
   }
 ];

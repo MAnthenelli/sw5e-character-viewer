@@ -244,7 +244,14 @@ const SB_CREATOR_EFFECT_TYPES = Object.freeze([
   { value: "conditionalCheckMod", label: "Skill Check Modifier" },
   { value: "acBonus", label: "AC Bonus" },
   { value: "damageReduction", label: "Damage Reduction" },
+  { value: "defense", label: "Qualified Damage Defense" },
+  { value: "passiveRetaliation", label: "Passive Retaliation (Thorns)" },
+  { value: "attackDamageMod", label: "Attack / On-Miss Modifier" },
+  { value: "critMod", label: "Critical Hit / Auto-Crit" },
+  { value: "doubleRollTrigger", label: "Double-Roll Trigger" },
+  { value: "rerollRule", label: "Reroll Rule" },
   { value: "actionGrant", label: "Action Economy Grant" },
+  { value: "combatTrait", label: "Reaction / Combat Trait" },
   { value: "resourcePool", label: "Tracked Resource Pool" },
   { value: "contextualNote", label: "Contextual Surface Note" }
 ]);
@@ -253,15 +260,285 @@ const SB_CREATOR_EDITABLE_EFFECT_TYPE_SET = new Set(SB_CREATOR_EFFECT_TYPES.map(
 
 const SB_CREATOR_EFFECT_TYPE_PREVIEWS = Object.freeze({
   zeroHpStopper: "Prevents dropping to 0 hit points (auto-drops to 1 HP or prompts for a save). Renders as a disappearing bonus pill in Defenses.",
-  conditionRule: "Inflicts a SW5e condition, grants immunity/advantage/disadvantage against it, or attaches a save DC and aura range.",
+  conditionRule: "Inflicts a SW5e condition, grants immunity/advantage/disadvantage/suppress against it, or attaches a save DC, target scope, and aura range.",
   saveMod: "Grants advantage, disadvantage, or a flat bonus to one or all saving throws (hoists broad modifiers into Situational Modifiers).",
   conditionalCheckMod: "Grants advantage, disadvantage, or a flat bonus to a specific SW5e skill check or all skills under a stated condition.",
   acBonus: "Adds a flat or conditional Armor Class bonus surfaced live in AC math and Defenses.",
   damageReduction: "Reduces incoming damage of specified damage types by a flat value or formula (e.g., PB).",
-  actionGrant: "Exposes an executable action, bonus action, reaction, or special toggle in Combat with optional Self/Allies targeting.",
+  defense: "Grants qualified damage resistance, immunity, or vulnerability with sourceFilter (e.g., unenhancedWeapons) and bypass rules.",
+  passiveRetaliation: "Zero-action/zero-reaction thorns triggered when hit or touched (unaffected by Shocked or reaction economy).",
+  attackDamageMod: "Modifies attacks, damage bonuses, DPR overrides (maximize damage, auto-hit, damage multiplier, power carryover), bypass flags, on-miss damage, and HP/condition/creature-type predicates.",
+  critMod: "Expands critical hit range, adds brutal/extra crit dice, or grants auto-crit conditions (e.g., against surprised targets).",
+  doubleRollTrigger: "Triggers when advantage makes both rolls hit or disadvantage makes both rolls fail/miss (e.g., Weapon Supremacies, Teras Kasi Order).",
+  rerollRule: "Declares a structured reroll rule (dieThreshold, saveReroll, missReroll, checkReroll, etc.) surfaced on rolls and DPR.",
+  actionGrant: "Exposes an executable action, bonus action, reaction, or special interrupt (7-value targetScope, resolutionKind, unified cost, AoE/save/damage/riders/onMiss, triggerEvent, reflectMultiplier).",
+  combatTrait: "Declares a combat or reaction trait (Damage Threshold, Pack Tactics, Charge/Pounce, Evasion, Siege Monster, Flyby, Reckless, Special Reaction Pool, or Extra Reaction).",
   resourcePool: "Adds a tracked pip/charge pool in Resources that resets on short rest, long rest, turn, initiative, or trigger.",
   contextualNote: "Surfaces a concise effect-first pill or contextual rule reminder on a specific sheet surface (Defenses, Saves, Skills, Attacks, Combat, Rests, or Casting)."
 });
+
+const SB_CREATOR_TARGET_SCOPES = Object.freeze([
+  { value: "self", label: "Self" },
+  { value: "allies", label: "Allies" },
+  { value: "selfOrAllies", label: "Self or Allies" },
+  { value: "selfAndAllies", label: "Self & Allies" },
+  { value: "hostile", label: "Hostile" },
+  { value: "any", label: "Any" },
+  { value: "none", label: "None" }
+]);
+
+const SB_CREATOR_DOUBLE_ROLL_MODES = Object.freeze([
+  { value: "advDoubleHit", label: "Advantage: Both Hit" },
+  { value: "disadvDoubleFail", label: "Disadvantage: Both Fail" },
+  { value: "disadvDoubleMiss", label: "Disadvantage: Both Miss" }
+]);
+
+const SB_CREATOR_AUTO_HIT_MODES = Object.freeze([
+  { value: "", label: "Normal" },
+  { value: "true", label: "Auto-Hit" },
+  { value: "missToHit", label: "Miss → Hit" }
+]);
+
+const SB_CREATOR_TARGET_SCOPE_SET = new Set(SB_CREATOR_TARGET_SCOPES.map(s => s.value));
+
+const SB_CREATOR_RESOLUTION_KINDS = Object.freeze([
+  { value: "targeted", label: "Targeted" },
+  { value: "selfToggle", label: "Self Toggle" },
+  { value: "standardAction", label: "Standard Action" },
+  { value: "delegated", label: "Delegated" },
+  { value: "utility", label: "Utility" }
+]);
+
+const SB_CREATOR_RESOLUTION_KIND_SET = new Set(SB_CREATOR_RESOLUTION_KINDS.map(r => r.value));
+
+const SB_CREATOR_STANDARD_ACTION_IDS = Object.freeze([
+  { value: "dash", label: "Dash" },
+  { value: "disengage", label: "Disengage" },
+  { value: "dodge", label: "Dodge" },
+  { value: "guard", label: "Guard" },
+  { value: "help", label: "Help" },
+  { value: "hide", label: "Hide" },
+  { value: "grapple", label: "Grapple" },
+  { value: "shove", label: "Shove" },
+  { value: "escape-grapple", label: "Escape Grapple" },
+  { value: "search", label: "Search" },
+  { value: "useObject", label: "Use an Object" },
+  { value: "stabilize", label: "Stabilize" }
+]);
+
+const SB_CREATOR_DELEGATE_TARGETS = Object.freeze([
+  { value: "weaponAttack", label: "Weapon Attack" },
+  { value: "castPower", label: "Cast Power" },
+  { value: "move", label: "Move" },
+  { value: "actionName", label: "Named Action" },
+  { value: "multiattack", label: "Multiattack" }
+]);
+
+const SB_CREATOR_COST_POOLS = Object.freeze([
+  { value: "", label: "None" },
+  { value: "resource", label: "Resource Pool" },
+  { value: "force", label: "Force Points" },
+  { value: "tech", label: "Tech Points" },
+  { value: "focus", label: "Focus Points" },
+  { value: "superiority", label: "Superiority Die" },
+  { value: "hitDice", label: "Hit Dice" },
+  { value: "legendary", label: "Legendary Action" }
+]);
+
+const SB_CREATOR_AOE_SHAPES = Object.freeze([
+  { value: "", label: "None" },
+  { value: "cone", label: "Cone" },
+  { value: "cube", label: "Cube" },
+  { value: "cylinder", label: "Cylinder" },
+  { value: "line", label: "Line" },
+  { value: "sphere", label: "Sphere" },
+  { value: "radius", label: "Radius" },
+  { value: "square", label: "Square" }
+]);
+
+const SB_CREATOR_AOE_ORIGINS = Object.freeze([
+  { value: "", label: "Default" },
+  { value: "self", label: "Self" },
+  { value: "point", label: "Point" },
+  { value: "target", label: "Target" }
+]);
+
+const SB_CREATOR_SAVE_EFFECTS = Object.freeze([
+  { value: "half", label: "Half on save" },
+  { value: "none", label: "None on save" },
+  { value: "custom", label: "Custom" }
+]);
+
+const SB_CREATOR_DAMAGE_KINDS = Object.freeze([
+  { value: "damage", label: "Damage" },
+  { value: "healing", label: "Healing" },
+  { value: "tempHP", label: "Temp HP" }
+]);
+
+const SB_CREATOR_RIDER_TIMINGS = Object.freeze([
+  { value: "onHit", label: "On Hit" },
+  { value: "onCrit", label: "On Crit" },
+  { value: "onFailedSave", label: "On Failed Save" },
+  { value: "onSave", label: "On Save" },
+  { value: "onMiss", label: "On Miss" },
+  { value: "oncePerTurn", label: "Once / Turn" }
+]);
+
+const SB_CREATOR_REROLL_KINDS = Object.freeze([
+  { value: "dieThreshold", label: "Die Threshold" },
+  { value: "savageAttacker", label: "Best of Two (Savage)" },
+  { value: "elvenAccuracy", label: "Triple Advantage" },
+  { value: "missReroll", label: "Miss Reroll" },
+  { value: "saveReroll", label: "Save Reroll" },
+  { value: "poolReroll", label: "Pool Die Reroll" },
+  { value: "checkReroll", label: "Check Reroll" }
+]);
+
+const SB_CREATOR_REROLL_SCOPES = Object.freeze([
+  { value: "attack", label: "Attack" },
+  { value: "damage", label: "Damage" },
+  { value: "save", label: "Saving Throw" },
+  { value: "skill", label: "Skill Check" },
+  { value: "d20", label: "Any d20" },
+  { value: "pool", label: "Resource Die" }
+]);
+
+const SB_CREATOR_AUTO_CRIT_CONDITIONS = Object.freeze([
+  { value: "", label: "None" },
+  { value: "surprised", label: "Surprised" },
+  { value: "paralyzed", label: "Paralyzed" },
+  { value: "unconscious", label: "Unconscious" },
+  { value: "targetHasNotActed", label: "Target Has Not Acted" }
+]);
+
+const SB_CREATOR_RETALIATION_TRIGGERS = Object.freeze([
+  { value: "meleeHit", label: "Melee Hit" },
+  { value: "anyHit", label: "Any Hit" },
+  { value: "touch", label: "Touch" },
+  { value: "grappleEndOfTurn", label: "Grapple End of Turn" }
+]);
+
+const SB_CREATOR_DEFENSE_SOURCE_FILTERS = Object.freeze([
+  { value: "any", label: "Any Source" },
+  { value: "weapons", label: "Weapons" },
+  { value: "unenhancedWeapons", label: "Unenhanced Weapons" },
+  { value: "enhancedWeapons", label: "Enhanced Weapons" },
+  { value: "forcePowers", label: "Force Powers" },
+  { value: "techPowers", label: "Tech Powers" },
+  { value: "meleeWeapons", label: "Melee Weapons" },
+  { value: "traps", label: "Traps" }
+]);
+
+const SB_CREATOR_DEFENSE_BYPASSES = Object.freeze([
+  { value: "enhanced", label: "Enhanced" },
+  { value: "force", label: "Force" },
+  { value: "tech", label: "Tech" },
+  { value: "lightweapon", label: "Lightweapon" },
+  { value: "vibroweapon", label: "Vibroweapon" }
+]);
+
+const SB_CREATOR_TRIGGER_EVENTS = Object.freeze([
+  { value: "", label: "None (manual use)", preview: "Activated manually during the actor's turn without an automatic GM combat-step prompt." },
+  { value: "onAttack", label: "On Attack (targeted)", preview: "Prompts in Step 1 when an attack is declared against the actor or a nearby ally." },
+  { value: "onHit", label: "On Hit", preview: "Prompts when an attack hits (pre-damage AC boost/redirect or damage-phase mitigation/retaliation)." },
+  { value: "onMiss", label: "On Miss", preview: "Prompts when an attack misses (e.g., riposte or counter-strike)." },
+  { value: "onCrit", label: "On Critical Hit", preview: "Prompts when a critical hit is scored (e.g., crit downgrade or damage mitigation)." },
+  { value: "onDamage", label: "On Dealing Damage", preview: "Prompts in Step 2 when dealing damage (attacker-side rider or follow-up)." },
+  { value: "onTakeDamage", label: "On Taking Damage", preview: "Prompts in Step 2 when the actor takes damage (halve damage, deflect, or reflect)." },
+  { value: "onSave", label: "On Saving Throw", preview: "Prompts in Step 1 when making a saving throw (bonus die or modifier)." },
+  { value: "onFailedSave", label: "On Failed Save", preview: "Prompts in Step 1 when failing a saving throw (e.g., Legendary Resistance auto-succeed)." },
+  { value: "onPowerCast", label: "On Power Cast", preview: "Prompts in Step 1 when a creature casts a Force or Tech power (counter-casting)." },
+  { value: "onFall", label: "On Falling", preview: "Prompts in Step 2 when taking falling damage." },
+  { value: "onKill", label: "On Kill / 0 HP", preview: "Prompts after reducing a target to 0 hit points." },
+  { value: "onActionUse", label: "On Action / Movement", preview: "Off-turn trigger (such as Opportunity Attack or movement response); excluded from target-side attack prompts." },
+  { value: "onRollInitiative", label: "On Roll Initiative", preview: "Prompts when initiative is rolled at encounter start." },
+  { value: "onCombatStart", label: "On Combat Start", preview: "Prompts at the start of combat before Round 1 begins." },
+  { value: "onFirstTurn", label: "On First Turn", preview: "Prompts on the actor's first turn of combat." }
+]);
+
+const SB_CREATOR_REACTION_PHASES = Object.freeze([
+  { value: "", label: "None" },
+  { value: "preDamage", label: "Pre-Damage (Step 1)" },
+  { value: "damagePhase", label: "Damage Phase (Step 2)" }
+]);
+
+const SB_CREATOR_REACTION_MODIFIER_KINDS = Object.freeze([
+  { value: "", label: "None / General", preview: "No specialized GM resolution modifier; displays as a contextual prompt." },
+  { value: "acBoost", label: "AC Boost", preview: "Adds a flat number or die (e.g., 5 or 1d8) to AC in Step 1, potentially turning a hit into a miss." },
+  { value: "damageMitigation", label: "Damage Mitigation", preview: "Reduces or halves incoming damage in Step 2 (e.g., Uncanny Dodge, Deflect Missiles)." },
+  { value: "damageReflect", label: "Damage Reflect", preview: "Reduces incoming damage in Step 2 and can reflect damage back to the attacker." },
+  { value: "saveOverride", label: "Auto-Succeed Save", preview: "Overrides a failed saving throw into an automatic success (e.g., Legendary Resistance)." },
+  { value: "saveModifier", label: "Save Modifier", preview: "Adds a bonus, die, or reroll to a saving throw in Step 1." },
+  { value: "counterCast", label: "Counter-Cast", preview: "Counters or disrupts an incoming Force or Tech power in Step 1." },
+  { value: "imposeDisadvantage", label: "Impose Disadvantage", preview: "Imposes disadvantage on an incoming attack roll in Step 1." },
+  { value: "grantAdvantage", label: "Grant Advantage", preview: "Grants advantage on an attack or saving throw in Step 1." },
+  { value: "rollBonus", label: "Roll Bonus", preview: "Adds a bonus or die to an attack or save roll." },
+  { value: "rollPenalty", label: "Roll Penalty", preview: "Subtracts a penalty or die from an incoming roll." },
+  { value: "rollModifier", label: "Roll Modifier", preview: "General roll modification applied during resolution." },
+  { value: "forcedReroll", label: "Forced Reroll", preview: "Forces the attacker or target to reroll a d20 in Step 1." },
+  { value: "critDowngrade", label: "Crit Downgrade", preview: "Turns a critical hit into a normal hit." },
+  { value: "redirect", label: "Redirect Attack", preview: "Redirects an attack or swaps positions with a nearby creature." },
+  { value: "retaliate", label: "Retaliate", preview: "Makes a counter-attack or deals retaliation damage after an attack resolves." },
+  { value: "zeroHpStopper", label: "0 HP Stopper", preview: "Prevents dropping to 0 hit points as a reaction." }
+]);
+
+const SB_CREATOR_TRIGGER_SCOPES = Object.freeze([
+  { value: "", label: "Any" },
+  { value: "melee", label: "Melee" },
+  { value: "ranged", label: "Ranged" },
+  { value: "weapon", label: "Weapon" },
+  { value: "meleeWeapon", label: "Melee Weapon" },
+  { value: "rangedWeapon", label: "Ranged Weapon" }
+]);
+
+const SB_CREATOR_MULTIATTACK_CATEGORIES = Object.freeze([
+  { value: "melee", label: "Melee Attack" },
+  { value: "ranged", label: "Ranged Attack" },
+  { value: "forcePower", label: "Force Power" },
+  { value: "techPower", label: "Tech Power" },
+  { value: "anyPower", label: "Any Power" },
+  { value: "anyAttack", label: "Any Attack" }
+]);
+
+const SB_CREATOR_MULTIATTACK_CONDITIONALS = Object.freeze([
+  { value: "", label: "Always" },
+  { value: "ifBothHit", label: "If both hit" }
+]);
+
+const SB_CREATOR_COMBAT_TRAIT_KINDS = Object.freeze([
+  { value: "specialReactionPool", label: "Special Reaction Pool" },
+  { value: "extraReactionPerRound", label: "Extra General Reaction / Round" },
+  { value: "damageThreshold", label: "Damage Threshold" },
+  { value: "packTactics", label: "Pack Tactics" },
+  { value: "chargePounce", label: "Charge / Pounce" },
+  { value: "evasion", label: "Evasion" },
+  { value: "siegeMonster", label: "Siege Monster" },
+  { value: "flyby", label: "Flyby" },
+  { value: "reckless", label: "Reckless" },
+  { value: "extraFirstRoundTurn", label: "Extra First-Round Turn" }
+]);
+
+const SB_CREATOR_COMBAT_TRAIT_KIND_SET = new Set(SB_CREATOR_COMBAT_TRAIT_KINDS.map(k => k.value));
+
+const SB_CREATOR_SPECIAL_REACTION_SCOPES = Object.freeze([
+  { value: "opportunityAttack", label: "Opportunity Attacks" },
+  { value: "specificAction", label: "Specific Action(s)" },
+  { value: "triggerEvent", label: "Trigger Event(s)" }
+]);
+
+const SB_CREATOR_SPECIAL_REACTION_CADENCES = Object.freeze([
+  { value: "perRound", label: "Per Round" },
+  { value: "everyOtherTurn", label: "Every Other Turn" }
+]);
+
+const SB_CREATOR_SPECIAL_REACTION_TRIGGERS = Object.freeze([
+  { value: "onAttack", label: "On Attack" },
+  { value: "onHit", label: "On Hit" },
+  { value: "onMiss", label: "On Miss" },
+  { value: "onTakeDamage", label: "On Take Damage" },
+  { value: "onPowerCast", label: "On Power Cast" },
+  { value: "onFailedSave", label: "On Failed Save" }
+]);
 
 const SB_CREATOR_CONTEXTUAL_SURFACES = Object.freeze([
   "skills", "saves", "attacks",
@@ -273,7 +550,7 @@ const SB_CREATOR_ACTION_ZONES = Object.freeze([
   { value: "action", label: "Action" },
   { value: "bonus", label: "Bonus action" },
   { value: "reaction", label: "Reaction" },
-  { value: "special", label: "No Action / Special" }
+  { value: "special", label: "Free Action" }
 ]);
 
 const SB_CREATOR_RESOURCE_RECHARGES = Object.freeze([
@@ -1178,6 +1455,319 @@ function _sbSerializeTurnTriggers(list) {
   return out;
 }
 
+function _sbCreatorCanonicalTargetScope(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (SB_CREATOR_TARGET_SCOPE_SET.has(s)) return s;
+  const low = s.toLowerCase();
+  if (low === "enemies" || low === "enemy") return "hostile";
+  if (low === "target" || low === "area") return "any";
+  if (low === "selforallies" || low === "self_or_allies") return "selfOrAllies";
+  if (low === "selfandallies" || low === "self_and_allies" || low === "self+allies") return "selfAndAllies";
+  return "";
+}
+
+function _sbParseSimpleDamageString(rawFormula) {
+  const s = sbCreatorNormalizeFormulaData(rawFormula || "");
+  if (!s) return null;
+  const m = s.match(/^(\d+)d(\d+)(?:\s*([+-])\s*(\d+))?$/i);
+  if (m) {
+    const diceCount = parseInt(m[1], 10);
+    const dieSize = parseInt(m[2], 10);
+    const flat = m[4] ? (m[3] === "-" ? -parseInt(m[4], 10) : parseInt(m[4], 10)) : 0;
+    const out = { diceCount, dieSize };
+    if (flat !== 0) out.flat = flat;
+    return out;
+  }
+  if (/^-?\d+$/.test(s)) {
+    return { flat: parseInt(s, 10) };
+  }
+  return { formula: s };
+}
+
+function _sbFormatDamageObjToString(dmg) {
+  if (!dmg || typeof dmg !== "object") return "";
+  if (dmg.formula) return String(dmg.formula);
+  const dc = Number(dmg.diceCount);
+  const ds = Number(dmg.dieSize);
+  const fl = Number(dmg.flat);
+  if (Number.isFinite(dc) && dc > 0 && Number.isFinite(ds) && ds > 0) {
+    if (Number.isFinite(fl) && fl !== 0) return `${dc}d${ds} ${fl > 0 ? "+" : "-"} ${Math.abs(fl)}`;
+    return `${dc}d${ds}`;
+  }
+  if (Number.isFinite(fl) && fl !== 0) return String(fl);
+  return "";
+}
+
+function _sbDefaultCostDraft() {
+  return { pool: "", amount: "1", maxAmount: "", resourceId: "", perPowerLevel: false, dicePerPoint: "" };
+}
+
+function _sbHydrateCostDraft(raw) {
+  if (!raw || typeof raw !== "object") return _sbDefaultCostDraft();
+  return {
+    pool: SB_CREATOR_COST_POOLS.some(p => p.value === raw.pool) ? raw.pool : "",
+    amount: raw.amount !== undefined && raw.amount !== null ? String(raw.amount) : "1",
+    maxAmount: raw.maxAmount !== undefined && raw.maxAmount !== null ? String(raw.maxAmount) : "",
+    resourceId: String(raw.resourceId || ""),
+    perPowerLevel: Boolean(raw.perPowerLevel),
+    dicePerPoint: String(raw.dicePerPoint || "")
+  };
+}
+
+function _sbSerializeCostDraft(costDraft) {
+  if (!costDraft || !costDraft.pool) return null;
+  const amtNum = Number(costDraft.amount);
+  const out = {
+    pool: costDraft.pool,
+    amount: Number.isFinite(amtNum) && amtNum >= 0 ? Math.round(amtNum) : 1
+  };
+  const maxNum = Number(costDraft.maxAmount);
+  if (String(costDraft.maxAmount || "").trim() !== "" && Number.isFinite(maxNum) && maxNum >= out.amount) {
+    out.maxAmount = Math.round(maxNum);
+  }
+  if (String(costDraft.resourceId || "").trim()) out.resourceId = String(costDraft.resourceId).trim();
+  if (costDraft.perPowerLevel) out.perPowerLevel = true;
+  if (String(costDraft.dicePerPoint || "").trim()) out.dicePerPoint = String(costDraft.dicePerPoint).trim();
+  return out;
+}
+
+function _sbDefaultRiderDraft() {
+  return {
+    timing: "onHit",
+    formula: "",
+    damageType: "",
+    saveAbility: "",
+    saveDC: "",
+    condition: "",
+    note: "",
+    _raw: null
+  };
+}
+
+function _sbDefaultCombatResolution() {
+  return {
+    resolutionKind: "",
+    targetScope: "",
+    standardActionId: "",
+    delegateTo: "",
+    delegateActionName: "",
+    delegateActionNames: "",
+    delegatePowerType: "",
+    delegateMaxLevel: "",
+    aoe: { shape: "", size: "", width: "", height: "", origin: "", excludesSelf: false },
+    save: { ability: "", dc: "", saveEffect: "half" },
+    damage: { formula: "", damageType: "", kind: "damage" },
+    riders: [],
+    onMiss: { halfDamage: false, damageFormula: "", damageType: "", condition: "", note: "" }
+  };
+}
+
+function _sbHydrateCombatResolution(raw) {
+  const base = _sbDefaultCombatResolution();
+  if (!raw || typeof raw !== "object") return base;
+  base.resolutionKind = SB_CREATOR_RESOLUTION_KIND_SET.has(raw.resolutionKind) ? raw.resolutionKind : "";
+  base.targetScope = _sbCreatorCanonicalTargetScope(raw.targetScope);
+  base.standardActionId = String(raw.standardActionId || "");
+  base.delegateTo = String(raw.delegateTo || "");
+  base.delegateActionName = String(raw.delegateActionName || "");
+  base.delegateActionNames = Array.isArray(raw.delegateActionNames) ? raw.delegateActionNames.join(", ") : "";
+  base.delegatePowerType = String(raw.delegatePowerFilter?.powerType || "");
+  base.delegateMaxLevel = raw.delegatePowerFilter?.maxLevel !== undefined && raw.delegatePowerFilter?.maxLevel !== null
+    ? String(raw.delegatePowerFilter.maxLevel) : "";
+  if (raw.aoe && typeof raw.aoe === "object") {
+    base.aoe = {
+      shape: String(raw.aoe.shape || ""),
+      size: raw.aoe.size !== undefined && raw.aoe.size !== null ? String(raw.aoe.size) : "",
+      width: raw.aoe.width !== undefined && raw.aoe.width !== null ? String(raw.aoe.width) : "",
+      height: raw.aoe.height !== undefined && raw.aoe.height !== null ? String(raw.aoe.height) : "",
+      origin: String(raw.aoe.origin || ""),
+      excludesSelf: Boolean(raw.aoe.excludesSelf)
+    };
+  }
+  if (raw.save && typeof raw.save === "object") {
+    base.save = {
+      ability: String(raw.save.ability || ""),
+      dc: Number.isFinite(Number(raw.save.dc)) ? String(raw.save.dc) : String(raw.save.dcFormula || ""),
+      saveEffect: String(raw.save.saveEffect || "half")
+    };
+  }
+  if (raw.damage && typeof raw.damage === "object") {
+    base.damage = {
+      formula: _sbFormatDamageObjToString(raw.damage),
+      damageType: String(raw.damage.damageType || "").toLowerCase(),
+      kind: String(raw.damage.kind || "damage")
+    };
+  }
+  if (Array.isArray(raw.riders)) {
+    base.riders = raw.riders.filter(r => r && typeof r === "object").map(r => ({
+      timing: String(r.timing || "onHit"),
+      formula: _sbFormatDamageObjToString(r),
+      damageType: String(r.damageType || "").toLowerCase(),
+      saveAbility: String(r.save?.ability || ""),
+      saveDC: Number.isFinite(Number(r.save?.dc)) ? String(r.save.dc) : String(r.save?.dcFormula || ""),
+      condition: String(r.condition || ""),
+      note: String(r.note || ""),
+      _raw: structuredClone(r)
+    }));
+  }
+  if (raw.onMiss && typeof raw.onMiss === "object") {
+    base.onMiss = {
+      halfDamage: Boolean(raw.onMiss.halfDamage),
+      damageFormula: String(raw.onMiss.damageFormula || ""),
+      damageType: String(raw.onMiss.damageType || "").toLowerCase(),
+      condition: String(raw.onMiss.condition || ""),
+      note: String(raw.onMiss.note || "")
+    };
+  }
+  return base;
+}
+
+function _sbSerializeCombatResolution(src, targetObj) {
+  if (!src || !targetObj) return;
+  if (SB_CREATOR_RESOLUTION_KIND_SET.has(src.resolutionKind)) {
+    targetObj.resolutionKind = src.resolutionKind;
+  }
+  const scope = _sbCreatorCanonicalTargetScope(src.targetScope);
+  if (scope) targetObj.targetScope = scope;
+  if (src.resolutionKind === "standardAction" && String(src.standardActionId || "").trim()) {
+    targetObj.standardActionId = String(src.standardActionId).trim();
+  }
+  if (src.resolutionKind === "delegated" && String(src.delegateTo || "").trim()) {
+    targetObj.delegateTo = String(src.delegateTo).trim();
+    if (String(src.delegateActionName || "").trim()) {
+      targetObj.delegateActionName = String(src.delegateActionName).trim();
+    }
+    const dNames = String(src.delegateActionNames || "").split(/[,;]/).map(s => s.trim()).filter(Boolean);
+    if (dNames.length) targetObj.delegateActionNames = dNames;
+    const pType = String(src.delegatePowerType || "").trim();
+    const mLvl = String(src.delegateMaxLevel || "").trim();
+    if (pType || mLvl) {
+      const pf = {};
+      if (pType) pf.powerType = pType;
+      if (mLvl && Number.isFinite(Number(mLvl))) pf.maxLevel = Math.max(0, Math.min(9, Math.round(Number(mLvl))));
+      targetObj.delegatePowerFilter = pf;
+    }
+  }
+  if (src.aoe && String(src.aoe.shape || "").trim()) {
+    const sizeNum = Number(src.aoe.size);
+    const aoeOut = { shape: String(src.aoe.shape).trim(), size: Number.isFinite(sizeNum) && sizeNum > 0 ? Math.round(sizeNum) : 15 };
+    const wNum = Number(src.aoe.width);
+    if (String(src.aoe.width || "").trim() && Number.isFinite(wNum) && wNum > 0) aoeOut.width = Math.round(wNum);
+    const hNum = Number(src.aoe.height);
+    if (String(src.aoe.height || "").trim() && Number.isFinite(hNum) && hNum > 0) aoeOut.height = Math.round(hNum);
+    if (String(src.aoe.origin || "").trim()) aoeOut.origin = String(src.aoe.origin).trim();
+    if (src.aoe.excludesSelf) aoeOut.excludesSelf = true;
+    targetObj.aoe = aoeOut;
+  }
+  const saveAb = String(src.save?.ability || src.saveAbility || "").trim();
+  const saveDcStr = String(src.save?.dc || src.saveDC || "").trim();
+  if (saveAb) {
+    const saveOut = { ability: saveAb };
+    if (saveDcStr) {
+      const n = Number(saveDcStr);
+      if (/^\d+$/.test(saveDcStr) && Number.isFinite(n)) saveOut.dc = Math.round(n);
+      else saveOut.dcFormula = saveDcStr;
+    }
+    if (src.save?.saveEffect && ["half", "none", "custom"].includes(src.save.saveEffect)) {
+      saveOut.saveEffect = src.save.saveEffect;
+    }
+    targetObj.save = saveOut;
+  }
+  if (src.damage && (String(src.damage.formula || "").trim() || String(src.damage.damageType || "").trim())) {
+    const parsed = _sbParseSimpleDamageString(src.damage.formula);
+    if (parsed) {
+      const dmgOut = { ...parsed };
+      if (String(src.damage.damageType || "").trim()) dmgOut.damageType = String(src.damage.damageType).trim().toLowerCase();
+      if (src.damage.kind && src.damage.kind !== "damage") dmgOut.kind = src.damage.kind;
+      targetObj.damage = dmgOut;
+    }
+  }
+  if (Array.isArray(src.riders) && src.riders.length) {
+    const ridersOut = [];
+    for (const r of src.riders) {
+      if (!r) continue;
+      const parsed = _sbParseSimpleDamageString(r.formula);
+      const hasAny = Boolean(parsed || String(r.condition || "").trim() || String(r.saveAbility || "").trim() || String(r.note || "").trim());
+      if (!hasAny) continue;
+      const rOut = { timing: String(r.timing || "onHit") };
+      if (parsed) Object.assign(rOut, parsed);
+      if (String(r.damageType || "").trim()) rOut.damageType = String(r.damageType).trim().toLowerCase();
+      if (String(r.saveAbility || "").trim()) {
+        const rs = { ability: String(r.saveAbility).trim() };
+        const rdc = String(r.saveDC || "").trim();
+        if (rdc) {
+          const n = Number(rdc);
+          if (/^\d+$/.test(rdc) && Number.isFinite(n)) rs.dc = Math.round(n);
+          else rs.dcFormula = rdc;
+        }
+        rOut.save = rs;
+      }
+      if (String(r.condition || "").trim()) rOut.condition = String(r.condition).trim();
+      if (String(r.note || "").trim()) rOut.note = String(r.note).trim();
+      ridersOut.push(rOut);
+    }
+    if (ridersOut.length) targetObj.riders = ridersOut;
+  }
+  if (src.onMiss && (src.onMiss.halfDamage || String(src.onMiss.damageFormula || "").trim() || String(src.onMiss.condition || "").trim() || String(src.onMiss.note || "").trim())) {
+    const omOut = {};
+    if (src.onMiss.halfDamage) omOut.halfDamage = true;
+    if (String(src.onMiss.damageFormula || "").trim()) omOut.damageFormula = String(src.onMiss.damageFormula).trim();
+    if (String(src.onMiss.damageType || "").trim()) omOut.damageType = String(src.onMiss.damageType).trim().toLowerCase();
+    if (String(src.onMiss.condition || "").trim()) omOut.condition = String(src.onMiss.condition).trim();
+    if (String(src.onMiss.note || "").trim()) omOut.note = String(src.onMiss.note).trim();
+    targetObj.onMiss = omOut;
+  }
+}
+
+function _sbHydrateAttackModes(rawModes) {
+  if (!Array.isArray(rawModes)) return [];
+  return rawModes.filter(m => m && typeof m === "object").map((m, idx) => ({
+    id: String(m.id || `mode_${idx + 1}`),
+    label: String(m.label || `Mode ${idx + 1}`),
+    kind: String(m.kind || ""),
+    toHit: m.toHit !== undefined && m.toHit !== null ? String(m.toHit) : "",
+    reach: String(m.reach || ""),
+    range: String(m.range || ""),
+    formula: m.hits?.[0]?.formula ? String(m.hits[0].formula) : "",
+    damageType: m.hits?.[0]?.damageType ? String(m.hits[0].damageType).toLowerCase() : "energy",
+    condition: String(m.condition || ""),
+    note: String(m.note || ""),
+    _raw: structuredClone(m)
+  }));
+}
+
+function _sbSerializeAttackModes(modes) {
+  if (!Array.isArray(modes) || !modes.length) return [];
+  const out = [];
+  modes.forEach((m, idx) => {
+    if (!m || !String(m.label || "").trim()) return;
+    const label = String(m.label).trim();
+    const rec = {
+      id: String(m.id || sbCreatorSlug(label) || `mode_${idx + 1}`).trim(),
+      label
+    };
+    if (String(m.kind || "").trim()) rec.kind = String(m.kind).trim();
+    if (String(m.toHit || "").trim() !== "" && Number.isFinite(Number(m.toHit))) rec.toHit = Math.round(Number(m.toHit));
+    if (String(m.reach || "").trim()) rec.reach = String(m.reach).trim();
+    if (String(m.range || "").trim()) rec.range = String(m.range).trim();
+    const form = sbCreatorNormalizeFormulaData(m.formula || "");
+    if (form) {
+      rec.hits = [{
+        average: sbCreatorComputeDiceAverage(form),
+        formula: form,
+        damageType: String(m.damageType || "energy").trim().toLowerCase()
+      }];
+    } else if (Array.isArray(m._raw?.hits) && m._raw.hits.length) {
+      rec.hits = structuredClone(m._raw.hits);
+    }
+    if (String(m.condition || "").trim()) rec.condition = String(m.condition).trim();
+    if (String(m.note || "").trim()) rec.note = String(m.note).trim();
+    out.push(rec);
+  });
+  return out;
+}
+
 function _sbDefaultEffectDraft(type, parentItem = null) {
   const baseName = String(parentItem?.name || "").trim();
   const baseSlug = sbCreatorSlug(baseName || "ability");
@@ -1204,7 +1794,108 @@ function _sbDefaultEffectDraft(type, parentItem = null) {
       mode: "inflict",
       saveAbility: "Constitution",
       saveDC: "13",
+      targetScope: "",
       auraRadius: "",
+      note: "",
+      _raw: null,
+      _edited: true
+    };
+  }
+  if (type === "defense") {
+    return {
+      type: "defense",
+      kind: "resistance",
+      damageType: "kinetic",
+      sourceFilter: "unenhancedWeapons",
+      bypass: ["enhanced"],
+      condition: "",
+      note: "",
+      _raw: null,
+      _edited: true
+    };
+  }
+  if (type === "passiveRetaliation") {
+    return {
+      type: "passiveRetaliation",
+      trigger: "meleeHit",
+      maxRangeFeet: "5",
+      damageFormula: "1d6",
+      damageType: "energy",
+      reflectMultiplier: "",
+      saveAbility: "",
+      saveDC: "",
+      condition: "",
+      note: "",
+      _raw: null,
+      _edited: true
+    };
+  }
+  if (type === "attackDamageMod") {
+    return {
+      type: "attackDamageMod",
+      scope: "melee",
+      attackBonus: "",
+      damageBonus: "",
+      extraDamageFormula: "",
+      damageType: "energy",
+      cadence: "",
+      onMissHalfDamage: false,
+      onMissFormula: "",
+      onMissDamageType: "",
+      onMissNote: "",
+      ignoresResistance: false,
+      ignoresImmunity: false,
+      maximizeDamage: false,
+      autoHit: "",
+      damageMultiplier: "",
+      alsoAppliesToPowers: false,
+      when: _sbDefaultWhenDraft(),
+      note: "",
+      _raw: null,
+      _edited: true
+    };
+  }
+  if (type === "doubleRollTrigger") {
+    return {
+      type: "doubleRollTrigger",
+      mode: "advDoubleHit",
+      sizeLimit: "",
+      saveAbility: "",
+      saveDC: "",
+      condition: "",
+      when: _sbDefaultWhenDraft(),
+      note: "",
+      _raw: null,
+      _edited: true
+    };
+  }
+  if (type === "critMod") {
+    return {
+      type: "critMod",
+      autoCritCondition: "surprised",
+      critMin: "",
+      brutalDice: "",
+      maxRangeFeet: "",
+      critExtraDiceCount: "",
+      critExtraDieSize: "",
+      critExtraDamageType: "",
+      note: "",
+      _raw: null,
+      _edited: true
+    };
+  }
+  if (type === "rerollRule") {
+    return {
+      type: "rerollRule",
+      scope: "attack",
+      rerollKind: "dieThreshold",
+      trigger: "nat1",
+      rerollThreshold: "1",
+      rerollLimit: "",
+      mustUseNew: true,
+      cadence: "",
+      condition: "",
+      pillLabel: "",
       note: "",
       _raw: null,
       _edited: true
@@ -1262,10 +1953,43 @@ function _sbDefaultEffectDraft(type, parentItem = null) {
       zone: "special",
       name: baseName,
       summary: "",
-      targetScope: "",
+      ..._sbDefaultCombatResolution(),
+      cost: _sbDefaultCostDraft(),
       auraRadius: "",
       resourceId: "",
+      sharedResource: false,
       toggleName: "",
+      triggerEvent: "",
+      _extraTriggerEvents: [],
+      reactionPhase: "",
+      reactionModifierKind: "",
+      acBonus: "",
+      triggerScope: "",
+      damageMultiplier: "",
+      reflectMultiplier: "",
+      canReflectOnZero: false,
+      singleAttack: false,
+      autoSucceedSave: false,
+      _raw: null,
+      _edited: true
+    };
+  }
+  if (type === "combatTrait") {
+    return {
+      type: "combatTrait",
+      kind: "specialReactionPool",
+      id: "sb_" + baseSlug + "_sr",
+      label: baseName ? baseName + " (OA)" : "Special Reaction (OA)",
+      scope: "opportunityAttack",
+      allowedActions: "Opportunity Attack",
+      allowedTriggerEvents: [],
+      count: 1,
+      cadence: "perRound",
+      value: 1,
+      allyRadiusFeet: 5,
+      minMoveFeet: 20,
+      saveAbility: "Dexterity",
+      note: "",
       _raw: null,
       _edited: true
     };
@@ -1292,6 +2016,55 @@ function _sbDefaultEffectDraft(type, parentItem = null) {
     _raw: null,
     _edited: true
   };
+}
+
+function _sbDefaultWhenDraft() {
+  return {
+    targetHpBelowMax: false,
+    targetHpHalfOrLess: false,
+    selfHpHalfOrLess: false,
+    targetConditions: "",
+    targetCreatureTypes: ""
+  };
+}
+
+function _sbHydrateWhenDraft(rawWhen) {
+  const base = _sbDefaultWhenDraft();
+  if (!rawWhen || typeof rawWhen !== "object") return base;
+  base.targetHpBelowMax = Boolean(rawWhen.targetHpBelowMax);
+  base.targetHpHalfOrLess = Boolean(rawWhen.targetHpHalfOrLess);
+  base.selfHpHalfOrLess = Boolean(rawWhen.selfHpHalfOrLess);
+  if (Array.isArray(rawWhen.targetConditions)) {
+    base.targetConditions = rawWhen.targetConditions.map(s => String(s || "").trim()).filter(Boolean).join(", ");
+  } else if (typeof rawWhen.targetConditions === "string") {
+    base.targetConditions = rawWhen.targetConditions.trim();
+  }
+  if (Array.isArray(rawWhen.targetCreatureTypes)) {
+    base.targetCreatureTypes = rawWhen.targetCreatureTypes.map(s => String(s || "").trim()).filter(Boolean).join(", ");
+  } else if (typeof rawWhen.targetCreatureTypes === "string") {
+    base.targetCreatureTypes = rawWhen.targetCreatureTypes.trim();
+  }
+  return base;
+}
+
+function _sbSerializeWhenDraft(whenDraft, rawWhen) {
+  const out = {};
+  if (rawWhen && typeof rawWhen === "object") {
+    for (const [k, v] of Object.entries(rawWhen)) {
+      if (["targetHpBelowMax", "targetHpHalfOrLess", "selfHpHalfOrLess", "targetConditions", "targetCreatureTypes"].includes(k)) continue;
+      if (v !== undefined) out[k] = structuredClone(v);
+    }
+  }
+  if (whenDraft && typeof whenDraft === "object") {
+    if (whenDraft.targetHpBelowMax) out.targetHpBelowMax = true;
+    if (whenDraft.targetHpHalfOrLess) out.targetHpHalfOrLess = true;
+    if (whenDraft.selfHpHalfOrLess) out.selfHpHalfOrLess = true;
+    const conds = String(whenDraft.targetConditions || "").split(/[,;]/).map(s => s.trim()).filter(Boolean);
+    if (conds.length) out.targetConditions = [...new Set(conds)];
+    const types = String(whenDraft.targetCreatureTypes || "").split(/[,;]/).map(s => s.trim().toLowerCase()).filter(Boolean);
+    if (types.length) out.targetCreatureTypes = [...new Set(types)];
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 function _sbHydrateEffects(rawList) {
@@ -1325,7 +2098,108 @@ function _sbHydrateEffects(rawList) {
         mode: String(ef.mode || "inflict"),
         saveAbility: String(ef.save?.ability || ""),
         saveDC: Number.isFinite(Number(ef.save?.dc)) ? String(ef.save.dc) : String(ef.save?.dcFormula || ""),
+        targetScope: _sbCreatorCanonicalTargetScope(ef.targetScope),
         auraRadius: String(ef.auraRadius || ""),
+        note: String(ef.note || ""),
+        _raw: raw,
+        _edited: false
+      };
+    }
+    if (ef.type === "defense") {
+      return {
+        type: "defense",
+        kind: ["resistance", "immunity", "vulnerability"].includes(ef.kind) ? ef.kind : "resistance",
+        damageType: String(ef.damageType || "kinetic").toLowerCase(),
+        sourceFilter: String(ef.sourceFilter || "any"),
+        bypass: Array.isArray(ef.bypass) ? ef.bypass.map(b => String(b || "").trim()).filter(Boolean) : [],
+        condition: String(ef.condition || ""),
+        note: String(ef.note || ""),
+        _raw: raw,
+        _edited: false
+      };
+    }
+    if (ef.type === "passiveRetaliation") {
+      return {
+        type: "passiveRetaliation",
+        trigger: SB_CREATOR_RETALIATION_TRIGGERS.some(t => t.value === ef.trigger) ? ef.trigger : "meleeHit",
+        maxRangeFeet: ef.maxRangeFeet !== undefined && ef.maxRangeFeet !== null ? String(ef.maxRangeFeet) : "",
+        damageFormula: _sbFormatDamageObjToString(ef.damage),
+        damageType: String(ef.damage?.damageType || "").toLowerCase(),
+        reflectMultiplier: ef.reflectMultiplier !== undefined && ef.reflectMultiplier !== null ? String(ef.reflectMultiplier) : "",
+        saveAbility: String(ef.save?.ability || ""),
+        saveDC: Number.isFinite(Number(ef.save?.dc)) ? String(ef.save.dc) : String(ef.save?.dcFormula || ""),
+        condition: String(ef.condition || ""),
+        note: String(ef.note || ""),
+        _raw: raw,
+        _edited: false
+      };
+    }
+    if (ef.type === "attackDamageMod") {
+      return {
+        type: "attackDamageMod",
+        scope: String(ef.scope || "melee"),
+        attackBonus: ef.attackBonus !== undefined && ef.attackBonus !== null ? String(ef.attackBonus) : "",
+        damageBonus: ef.damageBonus !== undefined && ef.damageBonus !== null ? String(ef.damageBonus) : "",
+        extraDamageFormula: String(ef.extraDamageFormula || ef.extraDice || ""),
+        damageType: String(ef.damageType || "").toLowerCase(),
+        cadence: String(ef.cadence || ""),
+        onMissHalfDamage: Boolean(ef.onMiss?.halfDamage),
+        onMissFormula: String(ef.onMiss?.damageFormula || ""),
+        onMissDamageType: String(ef.onMiss?.damageType || "").toLowerCase(),
+        onMissNote: String(ef.onMiss?.note || ""),
+        ignoresResistance: Boolean(ef.ignoresResistance),
+        ignoresImmunity: Boolean(ef.ignoresImmunity),
+        maximizeDamage: Boolean(ef.maximizeDamage),
+        autoHit: ef.autoHit === "missToHit" ? "missToHit" : (ef.autoHit === true ? "true" : ""),
+        damageMultiplier: Number.isFinite(Number(ef.damageMultiplier)) && Number(ef.damageMultiplier) > 0 ? String(ef.damageMultiplier) : "",
+        alsoAppliesToPowers: Boolean(ef.alsoAppliesToPowers),
+        when: _sbHydrateWhenDraft(ef.when),
+        note: String(ef.note || ""),
+        _raw: raw,
+        _edited: false
+      };
+    }
+    if (ef.type === "doubleRollTrigger") {
+      return {
+        type: "doubleRollTrigger",
+        mode: SB_CREATOR_DOUBLE_ROLL_MODES.some(m => m.value === ef.mode) ? ef.mode : "advDoubleHit",
+        sizeLimit: String(ef.sizeLimit || ""),
+        saveAbility: String(ef.save?.ability || ""),
+        saveDC: Number.isFinite(Number(ef.save?.dc)) ? String(ef.save.dc) : String(ef.save?.dcFormula || ""),
+        condition: String(ef.condition || ""),
+        when: _sbHydrateWhenDraft(ef.when),
+        note: String(ef.note || ""),
+        _raw: raw,
+        _edited: false
+      };
+    }
+    if (ef.type === "critMod") {
+      return {
+        type: "critMod",
+        autoCritCondition: String(ef.autoCritCondition || ""),
+        critMin: ef.critMin !== undefined && ef.critMin !== null ? String(ef.critMin) : "",
+        brutalDice: ef.brutalDice !== undefined && ef.brutalDice !== null ? String(ef.brutalDice) : "",
+        maxRangeFeet: ef.maxRangeFeet !== undefined && ef.maxRangeFeet !== null ? String(ef.maxRangeFeet) : "",
+        critExtraDiceCount: ef.critExtraDice?.diceCount !== undefined ? String(ef.critExtraDice.diceCount) : "",
+        critExtraDieSize: ef.critExtraDice?.dieSize !== undefined ? String(ef.critExtraDice.dieSize) : "",
+        critExtraDamageType: String(ef.critExtraDice?.damageType || "").toLowerCase(),
+        note: String(ef.note || ""),
+        _raw: raw,
+        _edited: false
+      };
+    }
+    if (ef.type === "rerollRule") {
+      return {
+        type: "rerollRule",
+        scope: String(ef.scope || "attack"),
+        rerollKind: String(ef.rerollKind || "dieThreshold"),
+        trigger: String(ef.trigger || "nat1"),
+        rerollThreshold: ef.rerollThreshold !== undefined && ef.rerollThreshold !== null ? String(ef.rerollThreshold) : "",
+        rerollLimit: ef.rerollLimit !== undefined && ef.rerollLimit !== null ? String(ef.rerollLimit) : "",
+        mustUseNew: ef.mustUseNew !== undefined ? Boolean(ef.mustUseNew) : true,
+        cadence: String(ef.cadence || ""),
+        condition: String(ef.condition || ""),
+        pillLabel: String(ef.pillLabel || ""),
         note: String(ef.note || ""),
         _raw: raw,
         _edited: false
@@ -1380,15 +2254,56 @@ function _sbHydrateEffects(rawList) {
       };
     }
     if (ef.type === "actionGrant") {
+      const rawTrigArr = Array.isArray(ef.triggerEvent)
+        ? ef.triggerEvent.map(t => String(t || "").trim()).filter(Boolean)
+        : (String(ef.triggerEvent || "").trim() ? [String(ef.triggerEvent).trim()] : []);
+      const rawTrig = rawTrigArr[0] || "";
+      const extraTrigs = rawTrigArr.slice(1);
       return {
         type: "actionGrant",
         zone: SB_CREATOR_ACTION_ZONES.some(z => z.value === ef.zone) ? ef.zone : "special",
         name: String(ef.name || ""),
         summary: String(ef.summary || ""),
-        targetScope: ef.targetScope === "selfOrAllies" ? "selfOrAllies" : "",
+        ..._sbHydrateCombatResolution(ef),
+        cost: _sbHydrateCostDraft(ef.cost),
         auraRadius: String(ef.auraRadius || ""),
         resourceId: String(ef.resourceId || ""),
+        sharedResource: Boolean(ef.sharedResource),
         toggleName: String(ef.toggleEffect?.name || ""),
+        triggerEvent: rawTrig,
+        _extraTriggerEvents: extraTrigs,
+        reactionPhase: ef.reactionPhase === "preDamage" || ef.reactionPhase === "damagePhase" ? ef.reactionPhase : "",
+        reactionModifierKind: String(ef.reactionModifierKind || ""),
+        acBonus: ef.acBonus !== undefined && ef.acBonus !== null ? String(ef.acBonus) : "",
+        triggerScope: String(ef.triggerScope || ""),
+        damageMultiplier: Number.isFinite(Number(ef.damageMultiplier)) && Number(ef.damageMultiplier) > 0 && Number(ef.damageMultiplier) < 1 ? String(ef.damageMultiplier) : "",
+        reflectMultiplier: ef.reflectMultiplier !== undefined && ef.reflectMultiplier !== null ? String(ef.reflectMultiplier) : "",
+        canReflectOnZero: Boolean(ef.canReflectOnZero),
+        singleAttack: Boolean(ef.singleAttack),
+        autoSucceedSave: Boolean(ef.autoSucceedSave),
+        _raw: raw,
+        _edited: false
+      };
+    }
+    if (ef.type === "combatTrait") {
+      if (!SB_CREATOR_COMBAT_TRAIT_KIND_SET.has(ef.kind)) {
+        return { type: ef.type, _passthrough: true, _raw: raw, _edited: false };
+      }
+      return {
+        type: "combatTrait",
+        kind: ef.kind,
+        id: String(ef.id || ""),
+        label: String(ef.label || ""),
+        scope: SB_CREATOR_SPECIAL_REACTION_SCOPES.some(s => s.value === ef.scope) ? ef.scope : "opportunityAttack",
+        allowedActions: Array.isArray(ef.allowedActions) ? ef.allowedActions.join(", ") : "",
+        allowedTriggerEvents: Array.isArray(ef.allowedTriggerEvents) ? [...ef.allowedTriggerEvents] : [],
+        count: Number.isFinite(Number(ef.count)) ? Math.max(1, Math.round(Number(ef.count))) : 1,
+        cadence: ef.cadence === "everyOtherTurn" ? "everyOtherTurn" : "perRound",
+        value: Number.isFinite(Number(ef.value)) ? Math.max(1, Math.round(Number(ef.value))) : (ef.kind === "damageThreshold" ? 10 : 1),
+        allyRadiusFeet: Number.isFinite(Number(ef.allyRadiusFeet)) ? Math.max(5, Math.round(Number(ef.allyRadiusFeet))) : 5,
+        minMoveFeet: Number.isFinite(Number(ef.minMoveFeet)) ? Math.max(5, Math.round(Number(ef.minMoveFeet))) : 20,
+        saveAbility: String(ef.saveAbility || "Dexterity"),
+        note: String(ef.note || ""),
         _raw: raw,
         _edited: false
       };
@@ -1429,7 +2344,14 @@ function _sbSerializeEffects(list, parentItem = null) {
     }
     const preservedMeta = {};
     if (ef._raw && typeof ef._raw === "object") {
-      for (const k of ["when", "modifiesActions", "durationSpec", "turnTriggers", "cadence", "reactionKind", "rechargeMin", "priority", "consumeEffect", "pointPool", "pointCost"]) {
+      for (const k of [
+        "when", "modifiesActions", "durationSpec", "turnTriggers", "cadence", "reactionKind", "rechargeMin",
+        "priority", "consumeEffect", "pointPool", "pointCost",
+        "counterPowerType", "autoCounterMaxLevel", "sustainActionZone", "attackerOnly", "rerollRule",
+        "cost", "requiresState", "activeEffect", "selfNote", "allyNote", "consumesItem", "poisonApply", "blockedByShield",
+        "damageRollMode", "onMaxDamageDie", "downgradeImmunityToResistance", "ignoresShieldAC", "overrideDamageType",
+        "attackBonusDie", "nextAttackMod", "secondaryTarget", "targetDebuff", "tradeoff", "minDamageThreshold"
+      ]) {
         if (ef._raw[k] !== undefined) preservedMeta[k] = structuredClone(ef._raw[k]);
       }
     }
@@ -1472,7 +2394,165 @@ function _sbSerializeEffects(list, parentItem = null) {
         }
         rec.save = saveObj;
       }
+      const crScope = _sbCreatorCanonicalTargetScope(ef.targetScope);
+      if (crScope) rec.targetScope = crScope;
       if (String(ef.auraRadius || "").trim()) rec.auraRadius = String(ef.auraRadius).trim();
+      if (String(ef.note || "").trim()) rec.note = String(ef.note).trim();
+      out.push(rec);
+    } else if (ef.type === "defense") {
+      const rec = {
+        ...preservedMeta,
+        type: "defense",
+        kind: ["resistance", "immunity", "vulnerability"].includes(ef.kind) ? ef.kind : "resistance",
+        damageType: String(ef.damageType || "kinetic").trim().toLowerCase()
+      };
+      if (String(ef.sourceFilter || "").trim() && ef.sourceFilter !== "any") {
+        rec.sourceFilter = String(ef.sourceFilter).trim();
+      } else if (ef.sourceFilter === "any") {
+        rec.sourceFilter = "any";
+      }
+      if (Array.isArray(ef.bypass) && ef.bypass.length) {
+        rec.bypass = [...new Set(ef.bypass.map(b => String(b || "").trim()).filter(Boolean))];
+      }
+      if (String(ef.condition || "").trim()) rec.condition = String(ef.condition).trim();
+      if (String(ef.note || "").trim()) rec.note = String(ef.note).trim();
+      out.push(rec);
+    } else if (ef.type === "passiveRetaliation") {
+      const rec = {
+        ...preservedMeta,
+        type: "passiveRetaliation",
+        trigger: SB_CREATOR_RETALIATION_TRIGGERS.some(t => t.value === ef.trigger) ? ef.trigger : "meleeHit"
+      };
+      const mr = Number(ef.maxRangeFeet);
+      if (String(ef.maxRangeFeet || "").trim() && Number.isFinite(mr) && mr > 0) rec.maxRangeFeet = Math.round(mr);
+      const parsedDmg = _sbParseSimpleDamageString(ef.damageFormula);
+      if (parsedDmg) {
+        rec.damage = {
+          ...parsedDmg,
+          ...(String(ef.damageType || "").trim() ? { damageType: String(ef.damageType).trim().toLowerCase() } : {})
+        };
+      }
+      const rm = Number(ef.reflectMultiplier);
+      if (String(ef.reflectMultiplier || "").trim() && Number.isFinite(rm) && rm > 0) rec.reflectMultiplier = rm;
+      if (String(ef.saveAbility || "").trim()) {
+        const sv = { ability: String(ef.saveAbility).trim() };
+        const sdc = String(ef.saveDC || "").trim();
+        if (sdc) {
+          const n = Number(sdc);
+          if (/^\d+$/.test(sdc) && Number.isFinite(n)) sv.dc = Math.round(n);
+          else sv.dcFormula = sdc;
+        }
+        rec.save = sv;
+      }
+      if (String(ef.condition || "").trim()) rec.condition = String(ef.condition).trim();
+      if (String(ef.note || "").trim()) rec.note = String(ef.note).trim();
+      out.push(rec);
+    } else if (ef.type === "attackDamageMod") {
+      const rec = {
+        ...preservedMeta,
+        type: "attackDamageMod",
+        scope: String(ef.scope || "melee")
+      };
+      if (String(ef.attackBonus || "").trim() !== "" && Number.isFinite(Number(ef.attackBonus))) rec.attackBonus = Math.round(Number(ef.attackBonus));
+      if (String(ef.damageBonus || "").trim() !== "" && Number.isFinite(Number(ef.damageBonus))) rec.damageBonus = Math.round(Number(ef.damageBonus));
+      if (String(ef.extraDamageFormula || "").trim()) rec.extraDamageFormula = String(ef.extraDamageFormula).trim();
+      if (String(ef.damageType || "").trim()) rec.damageType = String(ef.damageType).trim().toLowerCase();
+      if (String(ef.cadence || "").trim()) rec.cadence = String(ef.cadence).trim();
+      if (ef.onMissHalfDamage || String(ef.onMissFormula || "").trim() || String(ef.onMissNote || "").trim()) {
+        const om = {};
+        if (ef.onMissHalfDamage) om.halfDamage = true;
+        if (String(ef.onMissFormula || "").trim()) om.damageFormula = String(ef.onMissFormula).trim();
+        if (String(ef.onMissDamageType || "").trim()) om.damageType = String(ef.onMissDamageType).trim().toLowerCase();
+        if (String(ef.onMissNote || "").trim()) om.note = String(ef.onMissNote).trim();
+        rec.onMiss = om;
+      }
+      if (ef.ignoresResistance) rec.ignoresResistance = true;
+      if (ef.ignoresImmunity) rec.ignoresImmunity = true;
+      if (ef.maximizeDamage) {
+        rec.maximizeDamage = (ef._raw?.maximizeDamage && typeof ef._raw.maximizeDamage === "object")
+          ? structuredClone(ef._raw.maximizeDamage)
+          : true;
+      } else {
+        delete rec.maximizeDamage;
+      }
+      if (ef.autoHit === "missToHit") rec.autoHit = "missToHit";
+      else if (ef.autoHit === "true" || ef.autoHit === true) rec.autoHit = true;
+      else delete rec.autoHit;
+      const admMult = Number(ef.damageMultiplier);
+      if (String(ef.damageMultiplier || "").trim() && Number.isFinite(admMult) && admMult > 0) {
+        rec.damageMultiplier = admMult;
+      } else {
+        delete rec.damageMultiplier;
+      }
+      if (ef.alsoAppliesToPowers) rec.alsoAppliesToPowers = true;
+      else delete rec.alsoAppliesToPowers;
+      const admWhen = _sbSerializeWhenDraft(ef.when, ef._raw?.when);
+      if (admWhen) rec.when = admWhen;
+      else delete rec.when;
+      if (String(ef.note || "").trim()) rec.note = String(ef.note).trim();
+      out.push(rec);
+    } else if (ef.type === "doubleRollTrigger") {
+      const rec = {
+        ...preservedMeta,
+        type: "doubleRollTrigger",
+        mode: SB_CREATOR_DOUBLE_ROLL_MODES.some(m => m.value === ef.mode) ? ef.mode : "advDoubleHit"
+      };
+      if (String(ef.sizeLimit || "").trim()) rec.sizeLimit = String(ef.sizeLimit).trim();
+      if (String(ef.saveAbility || "").trim()) {
+        const sv = { ability: String(ef.saveAbility).trim() };
+        const sdc = String(ef.saveDC || "").trim();
+        if (sdc) {
+          const n = Number(sdc);
+          if (/^\d+$/.test(sdc) && Number.isFinite(n)) sv.dc = Math.round(n);
+          else sv.dcFormula = sdc;
+        }
+        rec.save = sv;
+      }
+      if (String(ef.condition || "").trim()) rec.condition = String(ef.condition).trim();
+      const drtWhen = _sbSerializeWhenDraft(ef.when, ef._raw?.when);
+      if (drtWhen) rec.when = drtWhen;
+      else delete rec.when;
+      rec.note = String(ef.note || parentItem?.text || "Double-roll trigger.").trim();
+      out.push(rec);
+    } else if (ef.type === "critMod") {
+      const rec = {
+        ...preservedMeta,
+        type: "critMod"
+      };
+      if (String(ef.autoCritCondition || "").trim()) rec.autoCritCondition = String(ef.autoCritCondition).trim();
+      const cm = Number(ef.critMin);
+      if (String(ef.critMin || "").trim() && Number.isFinite(cm) && cm >= 16 && cm <= 20) rec.critMin = Math.round(cm);
+      const bd = Number(ef.brutalDice);
+      if (String(ef.brutalDice || "").trim() && Number.isFinite(bd) && bd > 0) rec.brutalDice = Math.round(bd);
+      const mrf = Number(ef.maxRangeFeet);
+      if (String(ef.maxRangeFeet || "").trim() && Number.isFinite(mrf) && mrf > 0) rec.maxRangeFeet = Math.round(mrf);
+      const cedc = Number(ef.critExtraDiceCount);
+      const ceds = Number(ef.critExtraDieSize);
+      if (Number.isFinite(cedc) && cedc > 0 && Number.isFinite(ceds) && ceds > 0) {
+        rec.critExtraDice = {
+          diceCount: Math.round(cedc),
+          dieSize: Math.round(ceds),
+          ...(String(ef.critExtraDamageType || "").trim() ? { damageType: String(ef.critExtraDamageType).trim().toLowerCase() } : {})
+        };
+      }
+      if (String(ef.note || "").trim()) rec.note = String(ef.note).trim();
+      out.push(rec);
+    } else if (ef.type === "rerollRule") {
+      const rec = {
+        ...preservedMeta,
+        type: "rerollRule",
+        scope: String(ef.scope || "attack"),
+        trigger: String(ef.trigger || "nat1").trim() || "nat1"
+      };
+      if (String(ef.rerollKind || "").trim()) rec.rerollKind = String(ef.rerollKind).trim();
+      const rt = Number(ef.rerollThreshold);
+      if (String(ef.rerollThreshold || "").trim() && Number.isFinite(rt) && rt > 0) rec.rerollThreshold = Math.round(rt);
+      const rl = Number(ef.rerollLimit);
+      if (String(ef.rerollLimit || "").trim() && Number.isFinite(rl) && rl > 0) rec.rerollLimit = Math.round(rl);
+      if (ef.mustUseNew) rec.mustUseNew = true;
+      if (String(ef.cadence || "").trim()) rec.cadence = String(ef.cadence).trim();
+      if (String(ef.condition || "").trim()) rec.condition = String(ef.condition).trim();
+      if (String(ef.pillLabel || "").trim()) rec.pillLabel = String(ef.pillLabel).trim();
       if (String(ef.note || "").trim()) rec.note = String(ef.note).trim();
       out.push(rec);
     } else if (ef.type === "saveMod") {
@@ -1530,15 +2610,128 @@ function _sbSerializeEffects(list, parentItem = null) {
         name: String(ef.name || parentItem?.name || "Action").trim(),
         summary: String(ef.summary || parentItem?.text || "").trim()
       };
-      if (ef.targetScope === "selfOrAllies") rec.targetScope = "selfOrAllies";
+      delete rec.cost;
+      _sbSerializeCombatResolution(ef, rec);
+      const serCost = _sbSerializeCostDraft(ef.cost);
+      if (serCost) rec.cost = serCost;
       if (String(ef.auraRadius || "").trim()) rec.auraRadius = String(ef.auraRadius).trim();
       if (String(ef.resourceId || "").trim()) rec.resourceId = String(ef.resourceId).trim();
+      if (ef.sharedResource && rec.resourceId) rec.sharedResource = true;
+      const primTrig = String(ef.triggerEvent || "").trim();
+      if (primTrig) {
+        const extra = Array.isArray(ef._extraTriggerEvents)
+          ? ef._extraTriggerEvents.map(t => String(t || "").trim()).filter(t => t && t !== primTrig)
+          : [];
+        rec.triggerEvent = extra.length ? [primTrig, ...new Set(extra)] : primTrig;
+      }
+      if (ef.reactionPhase === "preDamage" || ef.reactionPhase === "damagePhase") rec.reactionPhase = ef.reactionPhase;
+      if (String(ef.reactionModifierKind || "").trim()) rec.reactionModifierKind = String(ef.reactionModifierKind).trim();
+      const acBonusStr = String(ef.acBonus || "").trim();
+      if (acBonusStr) {
+        rec.acBonus = /^-?\d+$/.test(acBonusStr) ? parseInt(acBonusStr, 10) : acBonusStr;
+      }
+      if (String(ef.triggerScope || "").trim()) rec.triggerScope = String(ef.triggerScope).trim();
+      const dmNum = Number(ef.damageMultiplier);
+      if (String(ef.damageMultiplier || "").trim() && Number.isFinite(dmNum) && dmNum > 0 && dmNum < 1) {
+        rec.damageMultiplier = dmNum;
+      }
+      const rmNum = Number(ef.reflectMultiplier);
+      if (String(ef.reflectMultiplier || "").trim() && Number.isFinite(rmNum) && rmNum > 0) {
+        rec.reflectMultiplier = rmNum;
+      }
+      if (ef.canReflectOnZero) rec.canReflectOnZero = true;
+      if (ef.singleAttack) rec.singleAttack = true;
+      if (ef.autoSucceedSave) {
+        rec.autoSucceedSave = true;
+        if (!rec.triggerEvent) rec.triggerEvent = "onFailedSave";
+        if (!rec.reactionPhase) rec.reactionPhase = "preDamage";
+        if (!rec.reactionModifierKind) rec.reactionModifierKind = "saveOverride";
+      }
       if (String(ef.toggleName || "").trim()) {
         rec.toggleEffect = ef._raw?.toggleEffect
           ? { ...structuredClone(ef._raw.toggleEffect), name: String(ef.toggleName).trim() }
           : { name: String(ef.toggleName).trim(), note: rec.summary || rec.name };
       }
       out.push(rec);
+    } else if (ef.type === "combatTrait") {
+      if (ef.kind === "extraReactionPerRound") {
+        const rec = {
+          ...preservedMeta,
+          type: "combatTrait",
+          kind: "extraReactionPerRound",
+          value: Math.max(1, Math.min(5, Math.round(Number(ef.value) || 1))),
+          maxPerTurn: 1,
+          note: String(ef.note || parentItem?.text || "Can take an additional reaction each round (max 1 per turn).").trim()
+        };
+        out.push(rec);
+      } else if (ef.kind === "damageThreshold") {
+        out.push({
+          ...preservedMeta,
+          type: "combatTrait",
+          kind: "damageThreshold",
+          value: Math.max(1, Math.min(999, Math.round(Number(ef.value) || 10))),
+          note: String(ef.note || parentItem?.text || `Ignores damage below threshold (${Math.max(1, Math.round(Number(ef.value) || 10))}).`).trim()
+        });
+      } else if (ef.kind === "packTactics") {
+        out.push({
+          ...preservedMeta,
+          type: "combatTrait",
+          kind: "packTactics",
+          allyRadiusFeet: Math.max(5, Math.round(Number(ef.allyRadiusFeet) || 5)),
+          note: String(ef.note || parentItem?.text || "Advantage on attacks when an ally is within 5 ft. of the target.").trim()
+        });
+      } else if (ef.kind === "chargePounce") {
+        out.push({
+          ...preservedMeta,
+          type: "combatTrait",
+          kind: "chargePounce",
+          minMoveFeet: Math.max(5, Math.round(Number(ef.minMoveFeet) || 20)),
+          note: String(ef.note || parentItem?.text || "Bonus effect after moving straight toward the target.").trim()
+        });
+      } else if (ef.kind === "evasion") {
+        out.push({
+          ...preservedMeta,
+          type: "combatTrait",
+          kind: "evasion",
+          saveAbility: String(ef.saveAbility || "Dexterity"),
+          onSuccessMultiplier: 0,
+          onFailMultiplier: 0.5,
+          note: String(ef.note || parentItem?.text || "Takes no damage on a successful save and half damage on a failed save.").trim()
+        });
+      } else if (["siegeMonster", "flyby", "reckless", "extraFirstRoundTurn"].includes(ef.kind)) {
+        out.push({
+          ...preservedMeta,
+          type: "combatTrait",
+          kind: ef.kind,
+          note: String(ef.note || parentItem?.text || ef.kind).trim()
+        });
+      } else {
+        const scope = SB_CREATOR_SPECIAL_REACTION_SCOPES.some(s => s.value === ef.scope) ? ef.scope : "opportunityAttack";
+        const label = String(ef.label || parentItem?.name || "Special Reaction").trim();
+        const id = String(ef.id || ("sb_" + sbCreatorSlug(label) + "_sr")).trim();
+        const rec = {
+          ...preservedMeta,
+          type: "combatTrait",
+          kind: "specialReactionPool",
+          id,
+          label,
+          scope,
+          count: Math.max(1, Math.min(10, Math.round(Number(ef.count) || 1))),
+          cadence: ef.cadence === "everyOtherTurn" ? "everyOtherTurn" : "perRound",
+          maxPerTurn: 1,
+          note: String(ef.note || parentItem?.text || "Grants scoped special reactions (max 1 reaction per turn).").trim()
+        };
+        if (scope === "opportunityAttack") {
+          rec.allowedActions = ["Opportunity Attack"];
+        } else if (scope === "specificAction") {
+          const acts = String(ef.allowedActions || "").split(/[,;]/).map(s => s.trim()).filter(Boolean);
+          if (acts.length) rec.allowedActions = acts;
+        } else if (scope === "triggerEvent") {
+          const trigs = Array.isArray(ef.allowedTriggerEvents) ? ef.allowedTriggerEvents.filter(Boolean) : [];
+          if (trigs.length) rec.allowedTriggerEvents = [...new Set(trigs)];
+        }
+        out.push(rec);
+      }
     } else if (ef.type === "resourcePool") {
       const maxStr = String(ef.max || "1").trim();
       const maxNum = Number(maxStr);
@@ -1582,6 +2775,19 @@ function sbCreatorFormatDurationLabel(ds) {
 function sbCreatorSummarizeStructuredMechanics(item) {
   const chips = [];
   if (!item || typeof item !== "object") return chips;
+  if (item.resolutionKind) {
+    const rkLbl = SB_CREATOR_RESOLUTION_KINDS.find(r => r.value === item.resolutionKind)?.label || item.resolutionKind;
+    const scLbl = item.targetScope ? (SB_CREATOR_TARGET_SCOPES.find(s => s.value === item.targetScope)?.label || item.targetScope) : "";
+    chips.push(scLbl ? `${rkLbl} · ${scLbl}` : rkLbl);
+  } else if (item.targetScope) {
+    const scLbl = SB_CREATOR_TARGET_SCOPES.find(s => s.value === item.targetScope)?.label || item.targetScope;
+    chips.push(`Scope: ${scLbl}`);
+  }
+  if (item.aoe?.shape) chips.push(`AoE: ${item.aoe.size || 15} ft. ${item.aoe.shape}`);
+  if (item.save?.ability) chips.push(`Save: ${item.save.dc ? `DC ${item.save.dc} ` : ""}${item.save.ability}`);
+  if (item.damage?.formula) chips.push(`${item.damage.kind === "healing" ? "Heal" : item.damage.kind === "tempHP" ? "Temp HP" : "Dmg"}: ${item.damage.formula}${item.damage.damageType ? " " + item.damage.damageType : ""}`);
+  if (Array.isArray(item.riders) && item.riders.length) chips.push(`${item.riders.length} rider${item.riders.length === 1 ? "" : "s"}`);
+  if (item.onMiss && (item.onMiss.halfDamage || item.onMiss.damageFormula || item.onMiss.condition)) chips.push("On Miss");
   if (item.durationSpec?.anchor) {
     chips.push("Duration: " + sbCreatorFormatDurationLabel(item.durationSpec));
   }
@@ -1610,8 +2816,52 @@ function sbCreatorSummarizeStructuredMechanics(item) {
         chips.push(`AC ${sbCreatorSigned(ef.value || 0)}`);
       } else if (ef.type === "damageReduction") {
         chips.push(`DR ${ef.amount || 0}`);
+      } else if (ef.type === "defense") {
+        chips.push(`${ef.kind || "resistance"}: ${ef.damageType || "kinetic"}${ef.sourceFilter && ef.sourceFilter !== "any" ? " (" + ef.sourceFilter + ")" : ""}`);
+      } else if (ef.type === "passiveRetaliation") {
+        chips.push(`Retaliation: ${ef.trigger || "meleeHit"}${ef.damageFormula ? " · " + ef.damageFormula : ""}${ef.reflectMultiplier ? " · " + ef.reflectMultiplier + "×" : ""}`);
+      } else if (ef.type === "attackDamageMod") {
+        const admBits = [ef.scope || "melee"];
+        if (ef.maximizeDamage) admBits.push("Max Dmg");
+        if (ef.autoHit === "missToHit") admBits.push("Miss→Hit");
+        else if (ef.autoHit === "true" || ef.autoHit === true) admBits.push("Auto-Hit");
+        if (ef.damageMultiplier) admBits.push(`${ef.damageMultiplier}×`);
+        if (ef.alsoAppliesToPowers) admBits.push("+Powers");
+        if (ef.onMissHalfDamage || ef.onMissFormula) admBits.push("On Miss");
+        if (ef.when && (ef.when.targetHpBelowMax || ef.when.targetHpHalfOrLess || ef.when.selfHpHalfOrLess || ef.when.targetConditions || ef.when.targetCreatureTypes)) {
+          admBits.push("Conditional");
+        }
+        chips.push(`Attack Mod: ${admBits.join(" · ")}`);
+      } else if (ef.type === "doubleRollTrigger") {
+        const drtModeLbl = SB_CREATOR_DOUBLE_ROLL_MODES.find(m => m.value === ef.mode)?.label || ef.mode || "advDoubleHit";
+        chips.push(`Double-Roll: ${drtModeLbl}${ef.condition ? " · " + ef.condition : ""}`);
+      } else if (ef.type === "critMod") {
+        chips.push(`Crit: ${ef.autoCritCondition ? "Auto (" + ef.autoCritCondition + ")" : (ef.critMin ? ef.critMin + "–20" : "Mod")}`);
+      } else if (ef.type === "rerollRule") {
+        chips.push(`Reroll: ${ef.rerollKind || "dieThreshold"} (${ef.scope || "attack"})`);
       } else if (ef.type === "actionGrant") {
-        chips.push(`Grant: ${ef.zone || "special"}${ef.targetScope === "selfOrAllies" ? " (Self/Allies)" : ""}`);
+        const bits = [ef.zone || "special"];
+        if (ef.resolutionKind) bits.push(ef.resolutionKind);
+        if (ef.targetScope) bits.push(SB_CREATOR_TARGET_SCOPES.find(s => s.value === ef.targetScope)?.label || ef.targetScope);
+        if (ef.autoSucceedSave) bits.push("Auto-Succeed Save");
+        else if (ef.triggerEvent) bits.push(ef.triggerEvent);
+        if (ef.reactionPhase) bits.push(ef.reactionPhase === "preDamage" ? "Step 1" : "Step 2");
+        if (ef.cost?.pool) bits.push(`Cost: ${ef.cost.amount || 1} ${ef.cost.pool}`);
+        if (ef.reflectMultiplier) bits.push(`Reflect ${ef.reflectMultiplier}×`);
+        if (ef.sharedResource && ef.resourceId) bits.push("Shared pool");
+        chips.push(`Grant: ${bits.join(" · ")}`);
+      } else if (ef.type === "combatTrait") {
+        if (ef.kind === "extraReactionPerRound") {
+          chips.push(`+${ef.value || 1} Reaction / Round`);
+        } else if (ef.kind === "specialReactionPool") {
+          const scLbl = SB_CREATOR_SPECIAL_REACTION_SCOPES.find(s => s.value === ef.scope)?.label || "Opportunity Attacks";
+          chips.push(`Special Reactions: ${ef.count || 1} (${scLbl})`);
+        } else if (ef.kind === "damageThreshold") {
+          chips.push(`Damage Threshold ${ef.value || 10}`);
+        } else {
+          const kLbl = SB_CREATOR_COMBAT_TRAIT_KINDS.find(k => k.value === ef.kind)?.label || ef.kind || "trait";
+          chips.push(`Trait: ${kLbl}`);
+        }
       } else if (ef.type === "resourcePool") {
         chips.push(`Pool: ${ef.name || ef.id || "resource"} (${ef.max || 1})`);
       } else if (ef.type === "contextualNote") {
@@ -1626,7 +2876,13 @@ function sbCreatorSummarizeStructuredMechanics(item) {
 
 function _sbCountStructuredMechanics(item) {
   if (!item || typeof item !== "object") return 0;
-  return (item.durationSpec?.anchor ? 1 : 0)
+  return (item.resolutionKind ? 1 : 0)
+    + (item.aoe?.shape ? 1 : 0)
+    + (item.save?.ability ? 1 : 0)
+    + (item.damage?.formula ? 1 : 0)
+    + (Array.isArray(item.riders) ? item.riders.length : 0)
+    + (item.onMiss && (item.onMiss.halfDamage || item.onMiss.damageFormula || item.onMiss.condition) ? 1 : 0)
+    + (item.durationSpec?.anchor ? 1 : 0)
     + (Array.isArray(item.turnTriggers) ? item.turnTriggers.length : 0)
     + (Array.isArray(item.effects) ? item.effects.length : 0);
 }
@@ -1653,8 +2909,36 @@ function _sbHydrateTraitItem(tr) {
   };
 }
 
-function _sbSerializeTraitItem(tr) {
-  if (!tr._edited && tr._raw) return structuredClone(tr._raw);
+function _sbCanonicalTraitLimResourceId(name, idx = 0) {
+  if (typeof statblockItemKey === "function") {
+    return "statblock:lim:" + statblockItemKey("trait", name, idx);
+  }
+  const slug = String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  return `statblock:lim:trait:${slug || idx}:${idx}`;
+}
+
+function _sbSyncTraitLimResourceIds(entry, traitIdx = 0) {
+  if (!entry || !Array.isArray(entry.effects) || !entry.effects.length) return entry;
+  const hasOwnPool = entry.effects.some(ef => ef && ef.type === "resourcePool" && ef.id);
+  if (hasOwnPool) return entry;
+  const hasLimUses = (Number.isInteger(entry.usesPerDay) && entry.usesPerDay > 0)
+    || (Number.isInteger(entry.uses) && entry.uses > 0)
+    || entry.cadence === "oncePerShortRest"
+    || entry.cadence === "oncePerLongRest";
+  if (!hasLimUses) return entry;
+  const canonicalId = _sbCanonicalTraitLimResourceId(entry.name, traitIdx);
+  for (const ef of entry.effects) {
+    if (!ef || ef.type !== "actionGrant" || ef.sharedResource) continue;
+    const rid = String(ef.resourceId || "").trim();
+    if (rid.startsWith("statblock:lim:trait:") || (!rid && ef.autoSucceedSave)) {
+      ef.resourceId = canonicalId;
+    }
+  }
+  return entry;
+}
+
+function _sbSerializeTraitItem(tr, traitIdx = 0) {
+  if (!tr._edited && tr._raw) return _sbSyncTraitLimResourceIds(structuredClone(tr._raw), traitIdx);
   const entry = {
     name: String(tr.name || "").trim(),
     text: String(tr.text || "").trim()
@@ -1680,7 +2964,7 @@ function _sbSerializeTraitItem(tr) {
   if (triggers.length) entry.turnTriggers = triggers;
   const effs = _sbSerializeEffects(tr.effects, entry);
   if (effs.length) entry.effects = effs;
-  return entry;
+  return _sbSyncTraitLimResourceIds(entry, traitIdx);
 }
 
 function _sbHydrateLegendaryAction(la) {
@@ -1695,6 +2979,7 @@ function _sbHydrateLegendaryAction(la) {
     cadence,
     uses: Number.isInteger(uses) && uses > 0 ? uses : 1,
     rechargeMin: Number.isInteger(rechargeMin) && rechargeMin >= 2 && rechargeMin <= 6 ? rechargeMin : 5,
+    ..._sbHydrateCombatResolution(la),
     durationSpec: _sbHydrateDurationSpec(la.durationSpec),
     turnTriggers: _sbHydrateTurnTriggers(la.turnTriggers),
     effects: _sbHydrateEffects(la.effects),
@@ -1726,6 +3011,7 @@ function _sbSerializeLegendaryAction(la) {
   } else if (la.cadence === "oncePerTurn" || la.cadence === "oncePerRound") {
     entry.cadence = la.cadence;
   }
+  _sbSerializeCombatResolution(la, entry);
   const ds = _sbSerializeDurationSpec(la.durationSpec);
   if (ds) entry.durationSpec = ds;
   const triggers = _sbSerializeTurnTriggers(la.turnTriggers);
@@ -1746,6 +3032,7 @@ function _sbHydrateLairAction(la) {
     cadence,
     uses: Number.isInteger(uses) && uses > 0 ? uses : 1,
     rechargeMin: Number.isInteger(rechargeMin) && rechargeMin >= 2 && rechargeMin <= 6 ? rechargeMin : 5,
+    ..._sbHydrateCombatResolution(la),
     durationSpec: _sbHydrateDurationSpec(la.durationSpec),
     turnTriggers: _sbHydrateTurnTriggers(la.turnTriggers),
     effects: _sbHydrateEffects(la.effects),
@@ -1776,6 +3063,7 @@ function _sbSerializeLairAction(la) {
   } else if (la.cadence === "oncePerTurn" || la.cadence === "oncePerRound") {
     entry.cadence = la.cadence;
   }
+  _sbSerializeCombatResolution(la, entry);
   const ds = _sbSerializeDurationSpec(la.durationSpec);
   if (ds) entry.durationSpec = ds;
   const triggers = _sbSerializeTurnTriggers(la.turnTriggers);
@@ -1783,6 +3071,77 @@ function _sbSerializeLairAction(la) {
   const effs = _sbSerializeEffects(la.effects, entry);
   if (effs.length) entry.effects = effs;
   return entry;
+}
+
+function _sbDefaultMultiattackStep(defaultActionName = "") {
+  if (defaultActionName) {
+    return { targetKind: "actionName", actionName: defaultActionName, actionNames: [], category: "melee", count: 1, optional: false, conditional: "" };
+  }
+  return { targetKind: "category", actionName: "", actionNames: [], category: "melee", count: 2, optional: false, conditional: "" };
+}
+
+function _sbDefaultMultiattackMode(idx = 0, defaultActionName = "") {
+  return {
+    id: `mode_${idx + 1}`,
+    label: idx === 0 ? "Primary Routine" : `Routine ${idx + 1}`,
+    steps: [_sbDefaultMultiattackStep(defaultActionName)]
+  };
+}
+
+function _sbHydrateMultiattackSpec(rawSpec) {
+  if (!rawSpec || !Array.isArray(rawSpec.modes) || !rawSpec.modes.length) return [];
+  return rawSpec.modes.map((m, idx) => ({
+    id: String(m?.id || `mode_${idx + 1}`),
+    label: String(m?.label || `Routine ${idx + 1}`),
+    steps: Array.isArray(m?.steps) && m.steps.length
+      ? m.steps.map(st => {
+        const hasNames = Array.isArray(st?.actionNames) && st.actionNames.length > 0;
+        const hasName = !hasNames && Boolean(String(st?.actionName || "").trim());
+        const targetKind = hasNames ? "actionNames" : (hasName ? "actionName" : "category");
+        return {
+          targetKind,
+          actionName: hasName ? String(st.actionName).trim() : "",
+          actionNames: hasNames ? st.actionNames.map(s => String(s || "").trim()).filter(Boolean) : [],
+          category: String(st?.category || "melee"),
+          count: Number.isFinite(Number(st?.count)) ? Math.max(1, Math.min(10, Math.round(Number(st.count)))) : 1,
+          optional: Boolean(st?.optional),
+          conditional: String(st?.conditional || "")
+        };
+      })
+      : [_sbDefaultMultiattackStep()]
+  }));
+}
+
+function _sbSerializeMultiattackSpec(modes) {
+  if (!Array.isArray(modes) || !modes.length) return null;
+  const outModes = [];
+  modes.forEach((m, idx) => {
+    if (!m || !Array.isArray(m.steps)) return;
+    const stepsOut = [];
+    for (const st of m.steps) {
+      if (!st) continue;
+      const count = Math.max(1, Math.min(10, Math.round(Number(st.count) || 1)));
+      const rec = { count };
+      if (st.targetKind === "actionName" && String(st.actionName || "").trim()) {
+        rec.actionName = String(st.actionName).trim();
+      } else if (st.targetKind === "actionNames" && Array.isArray(st.actionNames) && st.actionNames.length) {
+        const cleaned = [...new Set(st.actionNames.map(s => String(s || "").trim()).filter(Boolean))];
+        if (cleaned.length === 1) rec.actionName = cleaned[0];
+        else if (cleaned.length > 1) rec.actionNames = cleaned;
+        else rec.category = "anyAttack";
+      } else {
+        rec.category = SB_CREATOR_MULTIATTACK_CATEGORIES.some(c => c.value === st.category) ? st.category : "melee";
+      }
+      if (st.optional) rec.optional = true;
+      if (String(st.conditional || "").trim()) rec.conditional = String(st.conditional).trim();
+      stepsOut.push(rec);
+    }
+    if (!stepsOut.length) return;
+    const label = String(m.label || "").trim() || `Routine ${idx + 1}`;
+    const id = String(m.id || sbCreatorSlug(label) || `mode_${idx + 1}`).trim();
+    outModes.push({ id, label, steps: stepsOut });
+  });
+  return outModes.length ? { modes: outModes } : null;
 }
 
 function _sbHydrateActionItem(item, defaultReactionKind = "") {
@@ -1803,27 +3162,37 @@ function _sbHydrateActionItem(item, defaultReactionKind = "") {
         formula: String(h.formula || ""),
         damageType: String(h.damageType || "energy").toLowerCase()
       }))
-      : [{ average: 5, formula: "1d6 + 2", damageType: "energy" }]
+      : [{ average: 5, formula: "1d6 + 2", damageType: "energy" }],
+    modes: _sbHydrateAttackModes(item.attack.modes),
+    versatileHits: Array.isArray(item.attack.versatileHits) ? structuredClone(item.attack.versatileHits) : []
   } : {
     kind: "meleeWeapon",
     toHit: 4,
     reach: "5 ft.",
     range: "",
     target: "one target",
-    hits: [{ average: 6, formula: "1d8 + 2", damageType: "energy" }]
+    hits: [{ average: 6, formula: "1d8 + 2", damageType: "energy" }],
+    modes: [],
+    versatileHits: []
   };
+  const hydratedMaModes = _sbHydrateMultiattackSpec(item.multiattackSpec);
+  const resMeta = _sbHydrateCombatResolution(item);
   return {
     name: String(item.name || ""),
     text: String(item.text || ""),
     isMultiattack: Boolean(item.isMultiattack),
+    multiattackMode: hydratedMaModes.length ? "structured" : "flat",
+    attackCount: Number.isFinite(Number(item.attackCount)) && Number(item.attackCount) >= 2 ? Math.min(10, Math.round(Number(item.attackCount))) : 2,
+    multiattackModes: hydratedMaModes,
     cadence,
     uses: Number.isInteger(uses) && uses > 0 ? uses : 1,
     rechargeMin: Number.isInteger(rechargeMin) && rechargeMin >= 2 && rechargeMin <= 6 ? rechargeMin : 5,
     reactionKind: item.reactionKind || defaultReactionKind,
     hasAttack,
     attack: atk,
-    saveDC: "",
-    saveAbility: "",
+    saveDC: resMeta.save.dc,
+    saveAbility: resMeta.save.ability,
+    ...resMeta,
     durationSpec: _sbHydrateDurationSpec(item.durationSpec),
     turnTriggers: _sbHydrateTurnTriggers(item.turnTriggers),
     effects: _sbHydrateEffects(item.effects),
@@ -1879,7 +3248,21 @@ function _sbSerializeActionItem(item, opts = {}) {
     name: String(item.name || "").trim(),
     text: String(item.text || "").trim() || (item.hasAttack ? sbCreatorComposeAttackText(item) : "")
   };
-  if (opts.allowMultiattack && item.isMultiattack) entry.isMultiattack = true;
+  if (opts.allowMultiattack && item.isMultiattack) {
+    entry.isMultiattack = true;
+    if (item.multiattackMode === "structured") {
+      const spec = _sbSerializeMultiattackSpec(item.multiattackModes);
+      if (spec) {
+        entry.multiattackSpec = spec;
+        const maxSteps = Math.max(...spec.modes.map(m => m.steps.reduce((acc, s) => acc + (Number(s.count) || 1), 0)));
+        if (maxSteps >= 2) entry.attackCount = maxSteps;
+      } else {
+        entry.attackCount = Math.max(2, Math.min(10, Math.round(Number(item.attackCount) || 2)));
+      }
+    } else {
+      entry.attackCount = Math.max(2, Math.min(10, Math.round(Number(item.attackCount) || 2)));
+    }
+  }
   if (opts.reactionKind) entry.reactionKind = item.reactionKind || opts.reactionKind;
   if (item.cadence === "recharge") {
     entry.cadence = "recharge";
@@ -1916,8 +3299,12 @@ function _sbSerializeActionItem(item, opts = {}) {
     if (String(a.range || "").trim()) atkOut.range = String(a.range).trim();
     if (String(a.target || "").trim()) atkOut.target = String(a.target).trim();
     if (hits.length) atkOut.hits = hits;
+    const serModes = _sbSerializeAttackModes(a.modes);
+    if (serModes.length) atkOut.modes = serModes;
+    if (Array.isArray(a.versatileHits) && a.versatileHits.length) atkOut.versatileHits = structuredClone(a.versatileHits);
     entry.attack = atkOut;
   }
+  _sbSerializeCombatResolution(item, entry);
   const ds = _sbSerializeDurationSpec(item.durationSpec);
   if (ds) entry.durationSpec = ds;
   const triggers = _sbSerializeTurnTriggers(item.turnTriggers);
@@ -2008,6 +3395,8 @@ function createStatblockCreatorDraft(existingStatblock = null, opts = {}) {
         _edited: false
       },
       casting: [],
+      sharedPools: [],
+      qualifiedDefenses: [],
       notes: "",
       _taxonomyEdited: false,
       _crBaselineCr: "1",
@@ -2103,12 +3492,37 @@ function createStatblockCreatorDraft(existingStatblock = null, opts = {}) {
     enabled: false, initiativeCount: 20, crInLairNote: "", intro: "", actions: [], regionalEffects: [], fadeNote: "", _raw: null, _edited: false
   };
 
+  const rawTopEffects = Array.isArray(sb.effects) ? sb.effects : [];
+  const sharedPools = rawTopEffects
+    .filter(e => e && e.type === "resourcePool")
+    .map(e => ({
+      id: String(e.id || ("sb_" + sbCreatorSlug(e.name || "pool"))),
+      name: String(e.name || "Shared Pool"),
+      max: e.max !== undefined && e.max !== null ? String(e.max) : "1",
+      recharge: SB_CREATOR_RESOURCE_RECHARGES.some(r => r.value === e.recharge) ? e.recharge : "long",
+      rechargeNote: String(e.rechargeNote || ""),
+      _raw: structuredClone(e),
+      _edited: false
+    }));
+  const qualifiedDefenses = rawTopEffects
+    .filter(e => e && e.type === "defense")
+    .map(e => ({
+      kind: ["resistance", "immunity", "vulnerability"].includes(e.kind) ? e.kind : "resistance",
+      damageType: String(e.damageType || "kinetic").toLowerCase(),
+      sourceFilter: String(e.sourceFilter || "any"),
+      bypass: Array.isArray(e.bypass) ? e.bypass.map(b => String(b || "").trim()).filter(Boolean) : [],
+      condition: String(e.condition || ""),
+      _raw: structuredClone(e),
+      _edited: false
+    }));
+  const otherTopEffects = rawTopEffects.filter(e => e && e.type !== "resourcePool" && e.type !== "defense").map(e => structuredClone(e));
+
   const preserved = {
     components: Array.isArray(sb.components) && sb.components.length ? structuredClone(sb.components) : undefined,
     taxonomyPath: Array.isArray(sb.taxonomyPath) && sb.taxonomyPath.length ? [...sb.taxonomyPath] : undefined,
     imageUrl: typeof sb.imageUrl === "string" && sb.imageUrl.trim() ? sb.imageUrl.trim() : undefined,
     imageUrls: Array.isArray(sb.imageUrls) && sb.imageUrls.length ? [...sb.imageUrls] : undefined,
-    effects: Array.isArray(sb.effects) && sb.effects.length ? structuredClone(sb.effects) : undefined,
+    otherEffects: otherTopEffects.length ? otherTopEffects : undefined,
     audited: sb.audited === true ? true : undefined
   };
 
@@ -2190,6 +3604,8 @@ function createStatblockCreatorDraft(existingStatblock = null, opts = {}) {
     legendary,
     lair,
     casting,
+    sharedPools,
+    qualifiedDefenses,
     notes: String(sb.notes || ""),
     _taxonomyEdited: false,
     _crBaselineCr: crMeta.cr,
@@ -2394,7 +3810,7 @@ function buildStatblockFromDraft(draft) {
 
   const traits = (Array.isArray(draft.traits) ? draft.traits : [])
     .filter(tr => tr && String(tr.name || "").trim())
-    .map(tr => _sbSerializeTraitItem(tr));
+    .map((tr, trIdx) => _sbSerializeTraitItem(tr, trIdx));
 
   // Actions, Bonus Actions, Reactions
   const actionsOut = (Array.isArray(draft.actions) ? draft.actions : [])
@@ -2537,7 +3953,52 @@ function buildStatblockFromDraft(draft) {
     ...(legendaryOut ? { legendary: legendaryOut } : {}),
     ...(lairOut ? { lair: lairOut } : {}),
     ...(preserved.audited === true ? { audited: true } : {}),
-    ...(preserved.effects?.length ? { effects: structuredClone(preserved.effects) } : {}),
+    ...((() => {
+      const topEffs = [];
+      for (const sp of (Array.isArray(draft.sharedPools) ? draft.sharedPools : [])) {
+        if (!sp) continue;
+        if (!sp._edited && sp._raw) {
+          topEffs.push(structuredClone(sp._raw));
+          continue;
+        }
+        const spName = String(sp.name || "").trim();
+        const spId = String(sp.id || (spName ? "sb_" + sbCreatorSlug(spName) : "")).trim();
+        if (!spName && !spId) continue;
+        const maxStr = String(sp.max || "1").trim();
+        const maxNum = Number(maxStr);
+        const rec = {
+          type: "resourcePool",
+          id: spId || ("sb_" + sbCreatorSlug(spName || "pool")),
+          name: spName || spId,
+          max: /^\d+$/.test(maxStr) && Number.isFinite(maxNum) ? Math.max(1, Math.round(maxNum)) : (maxStr || 1),
+          recharge: SB_CREATOR_RESOURCE_RECHARGES.some(r => r.value === sp.recharge) ? sp.recharge : "long"
+        };
+        if (String(sp.rechargeNote || "").trim()) rec.rechargeNote = String(sp.rechargeNote).trim();
+        topEffs.push(rec);
+      }
+      for (const qd of (Array.isArray(draft.qualifiedDefenses) ? draft.qualifiedDefenses : [])) {
+        if (!qd) continue;
+        if (!qd._edited && qd._raw) {
+          topEffs.push(structuredClone(qd._raw));
+          continue;
+        }
+        const rec = {
+          type: "defense",
+          kind: ["resistance", "immunity", "vulnerability"].includes(qd.kind) ? qd.kind : "resistance",
+          damageType: String(qd.damageType || "kinetic").trim().toLowerCase()
+        };
+        if (String(qd.sourceFilter || "").trim()) rec.sourceFilter = String(qd.sourceFilter).trim();
+        if (Array.isArray(qd.bypass) && qd.bypass.length) {
+          rec.bypass = [...new Set(qd.bypass.map(b => String(b || "").trim()).filter(Boolean))];
+        }
+        if (String(qd.condition || "").trim()) rec.condition = String(qd.condition).trim();
+        topEffs.push(rec);
+      }
+      if (Array.isArray(preserved.otherEffects) && preserved.otherEffects.length) {
+        for (const oe of preserved.otherEffects) topEffs.push(structuredClone(oe));
+      }
+      return topEffs.length ? { effects: topEffs } : {};
+    })()),
     ...(preserved.components?.length ? { components: structuredClone(preserved.components) } : {}),
     ...(preserved.imageUrl ? { imageUrl: preserved.imageUrl } : {}),
     ...(preserved.imageUrls?.length ? { imageUrls: [...preserved.imageUrls] } : {}),
@@ -2584,7 +4045,21 @@ function _sbCompactEntryMeta(item) {
   if (item.usesPerDay !== undefined) ov.usesPerDay = item.usesPerDay;
   if (item.reactionKind) ov.reactionKind = item.reactionKind;
   if (item.isMultiattack !== undefined) ov.isMultiattack = item.isMultiattack;
+  if (item.attackCount !== undefined) ov.attackCount = item.attackCount;
+  if (item.multiattackSpec) ov.multiattackSpec = item.multiattackSpec;
   if (item.cost !== undefined) ov.cost = item.cost;
+  if (item.resolutionKind) ov.resolutionKind = item.resolutionKind;
+  if (item.targetScope) ov.targetScope = item.targetScope;
+  if (item.standardActionId) ov.standardActionId = item.standardActionId;
+  if (item.delegateTo) ov.delegateTo = item.delegateTo;
+  if (item.delegateActionName) ov.delegateActionName = item.delegateActionName;
+  if (Array.isArray(item.delegateActionNames) && item.delegateActionNames.length) ov.delegateActionNames = item.delegateActionNames;
+  if (item.delegatePowerFilter) ov.delegatePowerFilter = item.delegatePowerFilter;
+  if (item.aoe) ov.aoe = item.aoe;
+  if (item.save) ov.save = item.save;
+  if (item.damage) ov.damage = item.damage;
+  if (Array.isArray(item.riders) && item.riders.length) ov.riders = item.riders;
+  if (item.onMiss) ov.onMiss = item.onMiss;
   if (item.attack) ov.attack = item.attack;
   if (item.durationSpec) ov.durationSpec = item.durationSpec;
   if (Array.isArray(item.turnTriggers) && item.turnTriggers.length) ov.turnTriggers = item.turnTriggers;
@@ -3157,6 +4632,12 @@ function _sbCreatorOptionPreview(value, kind) {
   if (kind === "effectType") {
     return SB_CREATOR_EFFECT_TYPE_PREVIEWS[raw] || "";
   }
+  if (kind === "triggerEvent") {
+    return SB_CREATOR_TRIGGER_EVENTS.find(t => t.value === raw)?.preview || "";
+  }
+  if (kind === "reactionModifierKind") {
+    return SB_CREATOR_REACTION_MODIFIER_KINDS.find(m => m.value === raw)?.preview || "";
+  }
   if (kind === "condition") {
     const condMap = typeof SW5E_CONDITIONS !== "undefined" && SW5E_CONDITIONS ? SW5E_CONDITIONS : {};
     const titleKey = raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
@@ -3268,6 +4749,98 @@ function _sbCreatorChoicePicker({
     wrap.append(bodyWrap);
   }
   return wrap;
+}
+
+function _sbCreatorPillGroup({
+  id = "",
+  label = "",
+  options = [],
+  value = "",
+  multi = false,
+  selected = [],
+  onSelect = null,
+  onToggle = null
+}) {
+  const wrap = document.createElement("div");
+  wrap.className = "sbCreatorPillField";
+  if (id) wrap.id = id;
+  if (label) {
+    const lbl = appendText(wrap, "span", label);
+    lbl.className = "sbCreatorLabel";
+  }
+  const group = document.createElement("div");
+  group.className = "pickerChips sbCreatorPillGroup";
+  group.setAttribute("role", "group");
+  if (label) group.setAttribute("aria-label", label);
+  const selSet = new Set(multi ? (Array.isArray(selected) ? selected : []) : [value]);
+  options.forEach((opt, idx) => {
+    const optVal = typeof opt === "string" ? opt : opt.value;
+    const optLabel = typeof opt === "string" ? opt : opt.label;
+    const isPressed = selSet.has(optVal);
+    const btn = appendText(group, "button", optLabel);
+    btn.type = "button";
+    btn.className = "pickerChip";
+    btn.dataset.value = String(optVal);
+    if (id) btn.id = `${id}_${idx}`;
+    btn.setAttribute("aria-pressed", String(isPressed));
+    btn.addEventListener("click", () => {
+      if (multi && typeof onToggle === "function") onToggle(optVal, !isPressed);
+      else if (typeof onSelect === "function") onSelect(optVal);
+    });
+    group.append(btn);
+  });
+  wrap.append(group);
+  return wrap;
+}
+
+function _sbCollectAvailableResourcePools(draft) {
+  const seen = new Map();
+  const addPool = (id, name, isShared = false) => {
+    const cleanId = String(id || "").trim();
+    if (!cleanId || seen.has(cleanId)) return;
+    seen.set(cleanId, { id: cleanId, name: String(name || cleanId).trim(), isShared });
+  };
+  for (const sp of (Array.isArray(draft?.sharedPools) ? draft.sharedPools : [])) {
+    const id = String(sp?.id || (sp?.name ? "sb_" + sbCreatorSlug(sp.name) : "")).trim();
+    addPool(id, sp?.name || id, true);
+  }
+  const allEntries = [
+    ...(Array.isArray(draft?.traits) ? draft.traits : []),
+    ...(Array.isArray(draft?.actions) ? draft.actions : []),
+    ...(Array.isArray(draft?.bonusActions) ? draft.bonusActions : []),
+    ...(Array.isArray(draft?.reactions) ? draft.reactions : [])
+  ];
+  for (const item of allEntries) {
+    for (const ef of (Array.isArray(item?.effects) ? item.effects : [])) {
+      if (ef?.type === "resourcePool") {
+        const id = String(ef.id || (ef.name ? "sb_" + sbCreatorSlug(ef.name) : "")).trim();
+        addPool(id, ef.name || id, false);
+      }
+    }
+  }
+  return [...seen.values()];
+}
+
+function _sbCollectSiblingActionNames(draft) {
+  const names = [];
+  const seen = new Set();
+  for (const act of (Array.isArray(draft?.actions) ? draft.actions : [])) {
+    const n = String(act?.name || "").trim();
+    if (!n || act.isMultiattack || seen.has(n)) continue;
+    seen.add(n);
+    names.push(n);
+  }
+  for (const blk of (Array.isArray(draft?.casting) ? draft.casting : [])) {
+    for (const tier of (Array.isArray(blk?.powers) ? blk.powers : [])) {
+      for (const pName of (Array.isArray(tier?.list) ? tier.list : [])) {
+        const n = String(pName || "").trim();
+        if (!n || seen.has(n)) continue;
+        seen.add(n);
+        names.push(n);
+      }
+    }
+  }
+  return names;
 }
 
 function _sbCreatorMakeSelect(options, value, attrs = {}) {
@@ -4005,6 +5578,108 @@ function _renderSbTabDefenses(body, d) {
     "e.g., custom condition", "sbCrCondImm"
   );
 
+  // Qualified Damage Defenses (8.0d defense.sourceFilter + bypass[])
+  if (!Array.isArray(d.qualifiedDefenses)) d.qualifiedDefenses = [];
+  const qdCard = appendText(body, "div", "");
+  qdCard.className = "sbCreatorCard";
+  qdCard.id = "sbCrQualifiedDefensesCard";
+  const qdHead = appendText(qdCard, "div", "");
+  qdHead.className = "sbCreatorCardHead";
+  appendText(qdHead, "h3", `Qualified Damage Defenses (${d.qualifiedDefenses.length})`);
+  const addQdBtn = appendText(qdHead, "button", "+ Add qualified defense");
+  addQdBtn.type = "button";
+  addQdBtn.id = "sbCrAddQualDefBtn";
+  addQdBtn.addEventListener("click", () => {
+    d.qualifiedDefenses.push({
+      kind: "resistance",
+      damageType: "kinetic",
+      sourceFilter: "unenhancedWeapons",
+      bypass: ["enhanced"],
+      condition: "",
+      _raw: null,
+      _edited: true
+    });
+    _renderStatblockCreator();
+  });
+
+  if (!d.qualifiedDefenses.length) {
+    appendText(qdCard, "p", "No qualified defenses yet. Add source-filtered defenses (e.g., kinetic resistance from unenhanced weapons, bypassed by enhanced weapons).").className = "muted sbCreatorEmptyHint";
+  } else {
+    const qdList = appendText(qdCard, "div", "");
+    qdList.className = "sbCreatorTraitList";
+    d.qualifiedDefenses.forEach((qd, qIdx) => {
+      const qRow = appendText(qdList, "div", "");
+      qRow.className = "sbCreatorMechRow";
+      const qTop = appendText(qRow, "div", "");
+      qTop.className = "sbCreatorMechRowHead";
+      appendText(qTop, "strong", `Qualified Defense #${qIdx + 1}`);
+      const rmQd = appendText(qTop, "button", "Remove");
+      rmQd.type = "button";
+      rmQd.className = "sbCreatorRemoveBtn";
+      rmQd.id = `sbCrQualDefRm_${qIdx}`;
+      rmQd.addEventListener("click", () => {
+        d.qualifiedDefenses.splice(qIdx, 1);
+        _renderStatblockCreator();
+      });
+
+      const qKindPills = _sbCreatorPillGroup({
+        id: `sbCrQualDefKind_${qIdx}`,
+        label: "Defense kind",
+        options: [
+          { value: "resistance", label: "Resistance" },
+          { value: "immunity", label: "Immunity" },
+          { value: "vulnerability", label: "Vulnerability" }
+        ],
+        value: qd.kind || "resistance",
+        onSelect: val => { qd.kind = val; qd._edited = true; _renderStatblockCreator(); }
+      });
+      qRow.append(qKindPills);
+
+      const qDtPills = _sbCreatorPillGroup({
+        id: `sbCrQualDefType_${qIdx}`,
+        label: "Damage type",
+        options: SB_CREATOR_DAMAGE_TYPES.map(dt => ({ value: dt, label: dt.charAt(0).toUpperCase() + dt.slice(1) })),
+        value: qd.damageType || "kinetic",
+        onSelect: val => { qd.damageType = val; qd._edited = true; _renderStatblockCreator(); }
+      });
+      qRow.append(qDtPills);
+
+      const qSfPills = _sbCreatorPillGroup({
+        id: `sbCrQualDefFilter_${qIdx}`,
+        label: "Source filter",
+        options: SB_CREATOR_DEFENSE_SOURCE_FILTERS,
+        value: qd.sourceFilter || "any",
+        onSelect: val => { qd.sourceFilter = val; qd._edited = true; _renderStatblockCreator(); }
+      });
+      qRow.append(qSfPills);
+
+      const qBypassPills = _sbCreatorPillGroup({
+        id: `sbCrQualDefBypass_${qIdx}`,
+        label: "Bypassed by",
+        options: SB_CREATOR_DEFENSE_BYPASSES,
+        multi: true,
+        selected: Array.isArray(qd.bypass) ? qd.bypass : [],
+        onToggle: (val, checked) => {
+          const cur = new Set(Array.isArray(qd.bypass) ? qd.bypass : []);
+          if (checked) cur.add(val);
+          else cur.delete(val);
+          qd.bypass = [...cur];
+          qd._edited = true;
+          _renderStatblockCreator();
+        }
+      });
+      qRow.append(qBypassPills);
+
+      const qCondIn = _sbCreatorMakeInput("text", qd.condition || "", {
+        id: `sbCrQualDefCond_${qIdx}`,
+        placeholder: "Optional condition (e.g., from nonenhanced attacks)",
+        maxlength: "160"
+      });
+      qCondIn.addEventListener("input", () => { qd.condition = qCondIn.value; qd._edited = true; });
+      _sbCreatorLabeledField(qRow, "Condition (optional)", qCondIn, "is-wide");
+    });
+  }
+
   // Senses Card
   const senseCard = appendText(body, "div", "");
   senseCard.className = "sbCreatorCard";
@@ -4126,6 +5801,347 @@ function _sbSwapArray(arr, i, j) {
   arr[j] = tmp;
 }
 
+function _renderSbCombatResolutionFields(container, target, opts) {
+  const { idPrefix, touch, isActionGrant } = opts;
+  if (!target.aoe) target.aoe = { shape: "", size: "", width: "", height: "", origin: "", excludesSelf: false };
+  if (!target.save) target.save = { ability: "", dc: "", saveEffect: "half" };
+  if (!target.damage) target.damage = { formula: "", damageType: "", kind: "damage" };
+  if (!Array.isArray(target.riders)) target.riders = [];
+  if (!target.onMiss) target.onMiss = { halfDamage: false, damageFormula: "", damageType: "", condition: "", note: "" };
+
+  const rkPills = _sbCreatorPillGroup({
+    id: `${idPrefix}ResKind`,
+    label: "Resolution kind",
+    options: [{ value: "", label: "Auto" }, ...SB_CREATOR_RESOLUTION_KINDS],
+    value: target.resolutionKind || "",
+    onSelect: val => { target.resolutionKind = val; touch(); _renderStatblockCreator(); }
+  });
+  container.append(rkPills);
+
+  const scopePills = _sbCreatorPillGroup({
+    id: `${idPrefix}Scope`,
+    label: "Target scope",
+    options: [{ value: "", label: "Auto" }, ...SB_CREATOR_TARGET_SCOPES],
+    value: target.targetScope || "",
+    onSelect: val => { target.targetScope = val; touch(); _renderStatblockCreator(); }
+  });
+  container.append(scopePills);
+
+  if (target.resolutionKind === "standardAction") {
+    const stdPicker = _sbCreatorChoicePicker({
+      id: `${idPrefix}StdAct`,
+      label: "Standard action ID",
+      options: SB_CREATOR_STANDARD_ACTION_IDS.map(s => s.value),
+      value: target.standardActionId || "dash",
+      kind: "standardActionId",
+      placeholder: "Search standard actions…",
+      expandKey: `${idPrefix}StdAct`,
+      getLabel: val => SB_CREATOR_STANDARD_ACTION_IDS.find(s => s.value === val)?.label || val,
+      onSelect: val => { target.standardActionId = val; touch(); _renderStatblockCreator(); }
+    });
+    container.append(stdPicker);
+  } else if (target.resolutionKind === "delegated") {
+    const delPills = _sbCreatorPillGroup({
+      id: `${idPrefix}DelTo`,
+      label: "Delegate to",
+      options: SB_CREATOR_DELEGATE_TARGETS,
+      value: target.delegateTo || "actionName",
+      onSelect: val => { target.delegateTo = val; touch(); _renderStatblockCreator(); }
+    });
+    container.append(delPills);
+
+    const delGrid = appendText(container, "div", "");
+    delGrid.className = "sbCreatorGrid";
+    if (target.delegateTo === "actionName" || target.delegateTo === "multiattack") {
+      const dnIn = _sbCreatorMakeInput("text", target.delegateActionName || "", {
+        id: `${idPrefix}DelName`, placeholder: "e.g., Proto-saber", maxlength: "80"
+      });
+      dnIn.addEventListener("input", () => { target.delegateActionName = dnIn.value; touch(); });
+      _sbCreatorLabeledField(delGrid, "Delegate action name", dnIn);
+
+      const dnsIn = _sbCreatorMakeInput("text", target.delegateActionNames || "", {
+        id: `${idPrefix}DelNames`, placeholder: "Comma-separated alternatives", maxlength: "160"
+      });
+      dnsIn.addEventListener("input", () => { target.delegateActionNames = dnsIn.value; touch(); });
+      _sbCreatorLabeledField(delGrid, "Delegate action choices", dnsIn);
+    }
+    if (target.delegateTo === "castPower" || target.delegateTo === "multiattack") {
+      const ptPills = _sbCreatorPillGroup({
+        id: `${idPrefix}DelPwrType`,
+        label: "Delegate power type",
+        options: [
+          { value: "", label: "Any" },
+          { value: "force", label: "Force" },
+          { value: "tech", label: "Tech" }
+        ],
+        value: target.delegatePowerType || "",
+        onSelect: val => { target.delegatePowerType = val; touch(); _renderStatblockCreator(); }
+      });
+      container.append(ptPills);
+
+      const mlIn = _sbCreatorMakeInput("number", target.delegateMaxLevel || "", {
+        id: `${idPrefix}DelMaxLvl`, min: "0", max: "9", placeholder: "Optional (0–9)"
+      });
+      mlIn.addEventListener("input", () => { target.delegateMaxLevel = mlIn.value.trim(); touch(); });
+      _sbCreatorLabeledField(delGrid, "Max power level", mlIn);
+    }
+  }
+
+  // Optional AoE
+  const aoePills = _sbCreatorPillGroup({
+    id: `${idPrefix}AoeShape`,
+    label: "Area of effect (aoe)",
+    options: SB_CREATOR_AOE_SHAPES,
+    value: target.aoe.shape || "",
+    onSelect: val => { target.aoe.shape = val; if (val && !target.aoe.size) target.aoe.size = "15"; touch(); _renderStatblockCreator(); }
+  });
+  container.append(aoePills);
+
+  if (target.aoe.shape) {
+    const aoeGrid = appendText(container, "div", "");
+    aoeGrid.className = "sbCreatorGrid";
+    const aoeSizeIn = _sbCreatorMakeInput("number", target.aoe.size || "15", {
+      id: `${idPrefix}AoeSize`, min: "5", max: "500", step: "5"
+    });
+    aoeSizeIn.addEventListener("input", () => { target.aoe.size = aoeSizeIn.value.trim(); touch(); });
+    _sbCreatorLabeledField(aoeGrid, "Size (ft.)", aoeSizeIn);
+
+    const aoeWIn = _sbCreatorMakeInput("number", target.aoe.width || "", {
+      id: `${idPrefix}AoeWidth`, min: "5", max: "200", step: "5", placeholder: "Optional"
+    });
+    aoeWIn.addEventListener("input", () => { target.aoe.width = aoeWIn.value.trim(); touch(); });
+    _sbCreatorLabeledField(aoeGrid, "Width (ft.)", aoeWIn);
+
+    const aoeOrigPills = _sbCreatorPillGroup({
+      id: `${idPrefix}AoeOrigin`,
+      label: "AoE origin",
+      options: SB_CREATOR_AOE_ORIGINS,
+      value: target.aoe.origin || "",
+      onSelect: val => { target.aoe.origin = val; touch(); _renderStatblockCreator(); }
+    });
+    container.append(aoeOrigPills);
+
+    const exLbl = document.createElement("label");
+    exLbl.className = "sbCreatorInlineCheck";
+    const exChk = _sbCreatorMakeInput("checkbox", "", { id: `${idPrefix}AoeExclSelf` });
+    exChk.checked = Boolean(target.aoe.excludesSelf);
+    exChk.addEventListener("change", () => { target.aoe.excludesSelf = exChk.checked; touch(); });
+    exLbl.append(exChk, document.createTextNode("Excludes self"));
+    container.append(exLbl);
+  }
+
+  // Optional Save & Structured Damage / Healing
+  const sdGrid = appendText(container, "div", "");
+  sdGrid.className = "sbCreatorGrid";
+
+  const saveAbPills = _sbCreatorPillGroup({
+    id: `${idPrefix}SaveAb`,
+    label: "Saving throw (save)",
+    options: [{ value: "", label: "None" }, ...SB_CREATOR_ABILITIES.map(a => ({ value: a.key, label: a.short }))],
+    value: target.save.ability || "",
+    onSelect: val => {
+      target.save.ability = val;
+      if (!isActionGrant) target.saveAbility = val;
+      touch();
+      _renderStatblockCreator();
+    }
+  });
+  container.append(saveAbPills);
+
+  if (target.save.ability) {
+    const sDcIn = _sbCreatorMakeInput("text", target.save.dc || "", {
+      id: `${idPrefix}SaveDc`, placeholder: "e.g., 16", maxlength: "24"
+    });
+    sDcIn.addEventListener("input", () => {
+      target.save.dc = sDcIn.value.trim();
+      if (!isActionGrant) target.saveDC = target.save.dc;
+      touch();
+    });
+    _sbCreatorLabeledField(sdGrid, "Save DC", sDcIn);
+
+    const sEffPills = _sbCreatorPillGroup({
+      id: `${idPrefix}SaveEff`,
+      label: "On successful save",
+      options: SB_CREATOR_SAVE_EFFECTS,
+      value: target.save.saveEffect || "half",
+      onSelect: val => { target.save.saveEffect = val; touch(); _renderStatblockCreator(); }
+    });
+    container.append(sEffPills);
+  }
+
+  const dmgKindPills = _sbCreatorPillGroup({
+    id: `${idPrefix}DmgKind`,
+    label: "Structured damage / healing",
+    options: SB_CREATOR_DAMAGE_KINDS,
+    value: target.damage.kind || "damage",
+    onSelect: val => { target.damage.kind = val; touch(); _renderStatblockCreator(); }
+  });
+  container.append(dmgKindPills);
+
+  const dmgFormIn = _sbCreatorMakeInput("text", target.damage.formula || "", {
+    id: `${idPrefix}DmgForm`, placeholder: "e.g., 5d8 or 9", maxlength: "32"
+  });
+  dmgFormIn.addEventListener("input", () => { target.damage.formula = dmgFormIn.value; touch(); });
+  _sbCreatorLabeledField(sdGrid, target.damage.kind === "healing" ? "Healing amount / dice" : target.damage.kind === "tempHP" ? "Temp HP amount / dice" : "Damage dice / flat", dmgFormIn);
+
+  if (target.damage.kind === "damage") {
+    const dmgTypeIn = _sbCreatorMakeInput("text", target.damage.damageType || "", {
+      id: `${idPrefix}DmgType`, placeholder: "e.g., psychic, kinetic, energy", maxlength: "32"
+    });
+    dmgTypeIn.addEventListener("input", () => { target.damage.damageType = dmgTypeIn.value; touch(); });
+    _sbCreatorLabeledField(sdGrid, "Damage type", dmgTypeIn);
+  }
+
+  // Riders[]
+  const rHead = appendText(container, "div", "");
+  rHead.className = "sbCreatorMechSubHead";
+  appendText(rHead, "span", `Riders (${target.riders.length})`).className = "sbCreatorLabel";
+  const addRiderBtn = appendText(rHead, "button", "+ Add rider");
+  addRiderBtn.type = "button";
+  addRiderBtn.id = `${idPrefix}AddRider`;
+  addRiderBtn.addEventListener("click", () => {
+    target.riders.push(_sbDefaultRiderDraft());
+    touch();
+    _renderStatblockCreator();
+  });
+
+  target.riders.forEach((r, rIdx) => {
+    const rBox = appendText(container, "div", "");
+    rBox.className = "sbCreatorMaStepRow";
+    const rTop = appendText(rBox, "div", "");
+    rTop.className = "sbCreatorMechRowHead";
+    appendText(rTop, "strong", `Rider #${rIdx + 1}`);
+    const rmR = appendText(rTop, "button", "Remove");
+    rmR.type = "button";
+    rmR.className = "sbCreatorRemoveBtn";
+    rmR.id = `${idPrefix}RmRider_${rIdx}`;
+    rmR.addEventListener("click", () => {
+      target.riders.splice(rIdx, 1);
+      touch();
+      _renderStatblockCreator();
+    });
+
+    const rtPills = _sbCreatorPillGroup({
+      id: `${idPrefix}RiderTiming_${rIdx}`,
+      label: "Timing",
+      options: SB_CREATOR_RIDER_TIMINGS,
+      value: r.timing || "onHit",
+      onSelect: val => { r.timing = val; touch(); _renderStatblockCreator(); }
+    });
+    rBox.append(rtPills);
+
+    const rGrid = appendText(rBox, "div", "");
+    rGrid.className = "sbCreatorGrid";
+    const rForm = _sbCreatorMakeInput("text", r.formula || "", {
+      id: `${idPrefix}RiderForm_${rIdx}`, placeholder: "e.g., 1d8 or 2d6", maxlength: "24"
+    });
+    rForm.addEventListener("input", () => { r.formula = rForm.value; touch(); });
+    _sbCreatorLabeledField(rGrid, "Extra damage", rForm);
+
+    const rDt = _sbCreatorMakeInput("text", r.damageType || "", {
+      id: `${idPrefix}RiderDt_${rIdx}`, placeholder: "e.g., sonic, poison", maxlength: "24"
+    });
+    rDt.addEventListener("input", () => { r.damageType = rDt.value; touch(); });
+    _sbCreatorLabeledField(rGrid, "Damage type", rDt);
+
+    const rCond = _sbCreatorMakeInput("text", r.condition || "", {
+      id: `${idPrefix}RiderCond_${rIdx}`, placeholder: "e.g., Prone, Poisoned", maxlength: "40"
+    });
+    rCond.addEventListener("input", () => { r.condition = rCond.value; touch(); });
+    _sbCreatorLabeledField(rGrid, "Condition", rCond);
+
+    const rSaveDc = _sbCreatorMakeInput("text", r.saveDC || "", {
+      id: `${idPrefix}RiderSaveDc_${rIdx}`, placeholder: "e.g., 13", maxlength: "16"
+    });
+    rSaveDc.addEventListener("input", () => { r.saveDC = rSaveDc.value.trim(); touch(); });
+    _sbCreatorLabeledField(rGrid, "Rider save DC", rSaveDc);
+
+    const rSaveAbPills = _sbCreatorPillGroup({
+      id: `${idPrefix}RiderSaveAb_${rIdx}`,
+      label: "Rider save ability",
+      options: [{ value: "", label: "None" }, ...SB_CREATOR_ABILITIES.map(a => ({ value: a.key, label: a.short }))],
+      value: r.saveAbility || "",
+      onSelect: val => { r.saveAbility = val; touch(); _renderStatblockCreator(); }
+    });
+    rBox.append(rSaveAbPills);
+
+    const rNote = _sbCreatorMakeInput("text", r.note || "", {
+      id: `${idPrefix}RiderNote_${rIdx}`, placeholder: "Optional rider note", maxlength: "160"
+    });
+    rNote.addEventListener("input", () => { r.note = rNote.value; touch(); });
+    _sbCreatorLabeledField(rBox, "Rider note", rNote, "is-wide");
+  });
+
+  // On Miss
+  const omWrap = appendText(container, "div", "");
+  omWrap.className = "sbCreatorActionToggles";
+  const omHalfLbl = document.createElement("label");
+  omHalfLbl.className = "sbCreatorInlineCheck";
+  const omHalfChk = _sbCreatorMakeInput("checkbox", "", { id: `${idPrefix}OnMissHalf` });
+  omHalfChk.checked = Boolean(target.onMiss.halfDamage);
+  omHalfChk.addEventListener("change", () => { target.onMiss.halfDamage = omHalfChk.checked; touch(); });
+  omHalfLbl.append(omHalfChk, document.createTextNode("On Miss: half damage"));
+  omWrap.append(omHalfLbl);
+
+  const omGrid = appendText(container, "div", "");
+  omGrid.className = "sbCreatorGrid";
+  const omFormIn = _sbCreatorMakeInput("text", target.onMiss.damageFormula || "", {
+    id: `${idPrefix}OnMissForm`, placeholder: "e.g., 5 or 1d4", maxlength: "24"
+  });
+  omFormIn.addEventListener("input", () => { target.onMiss.damageFormula = omFormIn.value; touch(); });
+  _sbCreatorLabeledField(omGrid, "On-miss damage formula", omFormIn);
+
+  const omDtIn = _sbCreatorMakeInput("text", target.onMiss.damageType || "", {
+    id: `${idPrefix}OnMissDt`, placeholder: "e.g., energy", maxlength: "24"
+  });
+  omDtIn.addEventListener("input", () => { target.onMiss.damageType = omDtIn.value; touch(); });
+  _sbCreatorLabeledField(omGrid, "On-miss damage type", omDtIn);
+}
+
+
+function _sbRenderEffectWhenEditor(eRow, ef, idPrefix, idx, eIdx, touch) {
+  if (!ef.when || typeof ef.when !== "object") ef.when = _sbDefaultWhenDraft();
+  const wrap = appendText(eRow, "div", "");
+  wrap.className = "sbCreatorSubSection";
+  const lbl = appendText(wrap, "div", "Activation conditions (optional)");
+  lbl.className = "sbCreatorSubHead";
+
+  const checks = appendText(wrap, "div", "");
+  checks.className = "sbCreatorActionToggles";
+  for (const [prop, text, suf] of [
+    ["targetHpBelowMax", "Target below max HP", "TgtBelow"],
+    ["targetHpHalfOrLess", "Target ≤ 50% HP", "TgtHalf"],
+    ["selfHpHalfOrLess", "Self ≤ 50% HP", "SelfHalf"]
+  ]) {
+    const l = document.createElement("label");
+    l.className = "sbCreatorInlineCheck";
+    const c = _sbCreatorMakeInput("checkbox", "", { id: `${idPrefix}EffWhen${suf}_${idx}_${eIdx}` });
+    c.checked = Boolean(ef.when[prop]);
+    c.addEventListener("change", () => { ef.when[prop] = c.checked; touch(); });
+    l.append(c, document.createTextNode(text));
+    checks.append(l);
+  }
+
+  const wGrid = appendText(wrap, "div", "");
+  wGrid.className = "sbCreatorGrid";
+
+  const wConds = _sbCreatorMakeInput("text", ef.when.targetConditions || "", {
+    id: `${idPrefix}EffWhenTgtConds_${idx}_${eIdx}`,
+    placeholder: "e.g., Prone, Frightened",
+    maxlength: "120"
+  });
+  wConds.addEventListener("input", () => { ef.when.targetConditions = wConds.value; touch(); });
+  _sbCreatorLabeledField(wGrid, "Target conditions", wConds);
+
+  const wTypes = _sbCreatorMakeInput("text", ef.when.targetCreatureTypes || "", {
+    id: `${idPrefix}EffWhenTgtTypes_${idx}_${eIdx}`,
+    placeholder: "e.g., droid, construct",
+    maxlength: "120"
+  });
+  wTypes.addEventListener("input", () => { ef.when.targetCreatureTypes = wTypes.value; touch(); });
+  _sbCreatorLabeledField(wGrid, "Target creature types", wTypes);
+}
+
 function _renderSbStructuredMechanicsSection(row, item, opts) {
   const { idPrefix, idx, onMutate } = opts;
   if (!item.durationSpec) item.durationSpec = _sbDefaultDurationSpec();
@@ -4172,6 +6188,20 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
   const panel = appendText(row, "div", "");
   panel.className = "sbCreatorMechPanel";
   panel.id = `${idPrefix}MechPanel_${idx}`;
+
+  // 0. Zone-Entry Action Capability & Resolution (8.0d Part 1-3)
+  if (opts.isZoneEntry) {
+    const capRow = appendText(panel, "div", "");
+    capRow.className = "sbCreatorMechRow";
+    const capHead = appendText(capRow, "div", "");
+    capHead.className = "sbCreatorMechRowHead";
+    appendText(capHead, "strong", "Action Capability & Resolution (8.0d)");
+    _renderSbCombatResolutionFields(capRow, item, {
+      idPrefix: `${idPrefix}Cap_${idx}_`,
+      touch: markDirty,
+      isActionGrant: false
+    });
+  }
 
   // A. Duration (durationSpec)
   const durGrid = appendText(panel, "div", "");
@@ -4458,6 +6488,7 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
         { value: "advantage", label: "Advantage vs" },
         { value: "disadvantage", label: "Disadvantage vs" },
         { value: "ignore", label: "Ignore" },
+        { value: "suppress", label: "Suppress" },
         { value: "endTrigger", label: "End trigger" },
         { value: "note", label: "Note" }
       ], ef.mode || "inflict", { id: `${idPrefix}EffMode_${idx}_${eIdx}` });
@@ -4484,11 +6515,308 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
       auraIn.addEventListener("input", () => { ef.auraRadius = auraIn.value; touch(); });
       _sbCreatorLabeledField(eGrid, "Aura / range (optional)", auraIn);
 
+      const crScopePills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffCrScope_${idx}_${eIdx}`,
+        label: "Target scope",
+        options: [{ value: "", label: "Default" }, ...SB_CREATOR_TARGET_SCOPES],
+        value: ef.targetScope || "",
+        onSelect: val => { ef.targetScope = val; touch(); _renderStatblockCreator(); }
+      });
+      eRow.append(crScopePills);
+
       const cNote = _sbCreatorMakeInput("text", ef.note || "", {
         id: `${idPrefix}EffNote_${idx}_${eIdx}`, placeholder: "Rule summary...", maxlength: "240"
       });
       cNote.addEventListener("input", () => { ef.note = cNote.value; touch(); });
       _sbCreatorLabeledField(eRow, "Rule note", cNote, "is-wide");
+    } else if (ef.type === "defense") {
+      const defKindPills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffDefKind_${idx}_${eIdx}`,
+        label: "Defense kind",
+        options: [
+          { value: "resistance", label: "Resistance" },
+          { value: "immunity", label: "Immunity" },
+          { value: "vulnerability", label: "Vulnerability" }
+        ],
+        value: ef.kind || "resistance",
+        onSelect: val => { ef.kind = val; touch(); _renderStatblockCreator(); }
+      });
+      eRow.insertBefore(defKindPills, eGrid);
+
+      const defDtPills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffDefDt_${idx}_${eIdx}`,
+        label: "Damage type",
+        options: SB_CREATOR_DAMAGE_TYPES.map(dt => ({ value: dt, label: dt.charAt(0).toUpperCase() + dt.slice(1) })),
+        value: ef.damageType || "kinetic",
+        onSelect: val => { ef.damageType = val; touch(); _renderStatblockCreator(); }
+      });
+      eRow.append(defDtPills);
+
+      const defSfPills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffDefSf_${idx}_${eIdx}`,
+        label: "Source filter",
+        options: SB_CREATOR_DEFENSE_SOURCE_FILTERS,
+        value: ef.sourceFilter || "any",
+        onSelect: val => { ef.sourceFilter = val; touch(); _renderStatblockCreator(); }
+      });
+      eRow.append(defSfPills);
+
+      const defBypassPills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffDefBypass_${idx}_${eIdx}`,
+        label: "Bypassed by",
+        options: SB_CREATOR_DEFENSE_BYPASSES,
+        multi: true,
+        selected: Array.isArray(ef.bypass) ? ef.bypass : [],
+        onToggle: (val, checked) => {
+          const cur = new Set(Array.isArray(ef.bypass) ? ef.bypass : []);
+          if (checked) cur.add(val);
+          else cur.delete(val);
+          ef.bypass = [...cur];
+          touch();
+          _renderStatblockCreator();
+        }
+      });
+      eRow.append(defBypassPills);
+
+      const defCond = _sbCreatorMakeInput("text", ef.condition || "", {
+        id: `${idPrefix}EffDefCond_${idx}_${eIdx}`, placeholder: "Optional condition...", maxlength: "160"
+      });
+      defCond.addEventListener("input", () => { ef.condition = defCond.value; touch(); });
+      _sbCreatorLabeledField(eRow, "Condition (optional)", defCond, "is-wide");
+    } else if (ef.type === "passiveRetaliation") {
+      const prTrigPills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffPrTrig_${idx}_${eIdx}`,
+        label: "Retaliation trigger",
+        options: SB_CREATOR_RETALIATION_TRIGGERS,
+        value: ef.trigger || "meleeHit",
+        onSelect: val => { ef.trigger = val; touch(); _renderStatblockCreator(); }
+      });
+      eRow.insertBefore(prTrigPills, eGrid);
+
+      const prRange = _sbCreatorMakeInput("number", ef.maxRangeFeet || "", {
+        id: `${idPrefix}EffPrRange_${idx}_${eIdx}`, min: "0", max: "500", step: "5", placeholder: "e.g., 5"
+      });
+      prRange.addEventListener("input", () => { ef.maxRangeFeet = prRange.value.trim(); touch(); });
+      _sbCreatorLabeledField(eGrid, "Max range (ft.)", prRange);
+
+      const prDmg = _sbCreatorMakeInput("text", ef.damageFormula || "", {
+        id: `${idPrefix}EffPrDmg_${idx}_${eIdx}`, placeholder: "e.g., 4 or 2d6", maxlength: "24"
+      });
+      prDmg.addEventListener("input", () => { ef.damageFormula = prDmg.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Retaliation damage", prDmg);
+
+      const prDt = _sbCreatorMakeInput("text", ef.damageType || "", {
+        id: `${idPrefix}EffPrDt_${idx}_${eIdx}`, placeholder: "e.g., psychic, energy", maxlength: "24"
+      });
+      prDt.addEventListener("input", () => { ef.damageType = prDt.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Damage type", prDt);
+
+      const prRefl = _sbCreatorMakeInput("text", ef.reflectMultiplier || "", {
+        id: `${idPrefix}EffPrRefl_${idx}_${eIdx}`, placeholder: "e.g., 0.5 or 1", maxlength: "12"
+      });
+      prRefl.addEventListener("input", () => { ef.reflectMultiplier = prRefl.value.trim(); touch(); });
+      _sbCreatorLabeledField(eGrid, "Reflect multiplier (optional)", prRefl);
+
+      const prNote = _sbCreatorMakeInput("text", ef.note || "", {
+        id: `${idPrefix}EffPrNote_${idx}_${eIdx}`, placeholder: "Concise thorns rule summary...", maxlength: "200"
+      });
+      prNote.addEventListener("input", () => { ef.note = prNote.value; touch(); });
+      _sbCreatorLabeledField(eRow, "Rule note", prNote, "is-wide");
+    } else if (ef.type === "attackDamageMod") {
+      const admScopePills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffAdmScope_${idx}_${eIdx}`,
+        label: "Attack scope",
+        options: [
+          { value: "melee", label: "Melee" },
+          { value: "ranged", label: "Ranged" },
+          { value: "weaponGroup", label: "Weapon" },
+          { value: "power", label: "Power" },
+          { value: "all", label: "All" }
+        ],
+        value: ef.scope || "melee",
+        onSelect: val => { ef.scope = val; touch(); _renderStatblockCreator(); }
+      });
+      eRow.insertBefore(admScopePills, eGrid);
+
+      const admAutoHitPills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffAdmAutoHit_${idx}_${eIdx}`,
+        label: "Hit override",
+        options: SB_CREATOR_AUTO_HIT_MODES,
+        value: ef.autoHit === "missToHit" ? "missToHit" : (ef.autoHit === "true" || ef.autoHit === true ? "true" : ""),
+        onSelect: val => { ef.autoHit = val; touch(); _renderStatblockCreator(); }
+      });
+      eRow.insertBefore(admAutoHitPills, eGrid);
+
+      const admAtk = _sbCreatorMakeInput("number", ef.attackBonus || "", {
+        id: `${idPrefix}EffAdmAtk_${idx}_${eIdx}`, min: "-10", max: "20", placeholder: "Optional"
+      });
+      admAtk.addEventListener("input", () => { ef.attackBonus = admAtk.value.trim(); touch(); });
+      _sbCreatorLabeledField(eGrid, "Attack bonus", admAtk);
+
+      const admDmg = _sbCreatorMakeInput("number", ef.damageBonus || "", {
+        id: `${idPrefix}EffAdmDmg_${idx}_${eIdx}`, min: "-10", max: "40", placeholder: "Optional"
+      });
+      admDmg.addEventListener("input", () => { ef.damageBonus = admDmg.value.trim(); touch(); });
+      _sbCreatorLabeledField(eGrid, "Damage bonus", admDmg);
+
+      const admMult = _sbCreatorMakeInput("number", ef.damageMultiplier || "", {
+        id: `${idPrefix}EffAdmDmgMult_${idx}_${eIdx}`, min: "0.5", max: "10", step: "0.5", placeholder: "e.g., 2"
+      });
+      admMult.addEventListener("input", () => { ef.damageMultiplier = admMult.value.trim(); touch(); });
+      _sbCreatorLabeledField(eGrid, "Damage multiplier", admMult);
+
+      const admOmForm = _sbCreatorMakeInput("text", ef.onMissFormula || "", {
+        id: `${idPrefix}EffAdmOmForm_${idx}_${eIdx}`, placeholder: "e.g., 5", maxlength: "24"
+      });
+      admOmForm.addEventListener("input", () => { ef.onMissFormula = admOmForm.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "On-miss damage formula", admOmForm);
+
+      const admOmDt = _sbCreatorMakeInput("text", ef.onMissDamageType || "", {
+        id: `${idPrefix}EffAdmOmDt_${idx}_${eIdx}`, placeholder: "e.g., energy", maxlength: "24"
+      });
+      admOmDt.addEventListener("input", () => { ef.onMissDamageType = admOmDt.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "On-miss damage type", admOmDt);
+
+      const admFlags = appendText(eRow, "div", "");
+      admFlags.className = "sbCreatorActionToggles";
+      for (const [prop, lbl, suf] of [
+        ["maximizeDamage", "Maximize damage", "MaxDmg"],
+        ["alsoAppliesToPowers", "Also applies to powers", "Powers"],
+        ["onMissHalfDamage", "Half damage on miss", "OmHalf"],
+        ["ignoresResistance", "Ignores resistance", "IgnRes"],
+        ["ignoresImmunity", "Ignores immunity", "IgnImm"]
+      ]) {
+        const l = document.createElement("label");
+        l.className = "sbCreatorInlineCheck";
+        const c = _sbCreatorMakeInput("checkbox", "", { id: `${idPrefix}EffAdm${suf}_${idx}_${eIdx}` });
+        c.checked = Boolean(ef[prop]);
+        c.addEventListener("change", () => { ef[prop] = c.checked; touch(); });
+        l.append(c, document.createTextNode(lbl));
+        admFlags.append(l);
+      }
+
+      const admNote = _sbCreatorMakeInput("text", ef.note || "", {
+        id: `${idPrefix}EffAdmNote_${idx}_${eIdx}`, placeholder: "Concise attack/damage rule summary...", maxlength: "200"
+      });
+      admNote.addEventListener("input", () => { ef.note = admNote.value; touch(); });
+      _sbCreatorLabeledField(eRow, "Rule note", admNote, "is-wide");
+
+      _sbRenderEffectWhenEditor(eRow, ef, idPrefix, idx, eIdx, touch);
+    } else if (ef.type === "doubleRollTrigger") {
+      const drtModePills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffDrtMode_${idx}_${eIdx}`,
+        label: "Double-roll mode",
+        options: SB_CREATOR_DOUBLE_ROLL_MODES,
+        value: ef.mode || "advDoubleHit",
+        onSelect: val => { ef.mode = val; touch(); _renderStatblockCreator(); }
+      });
+      eRow.insertBefore(drtModePills, eGrid);
+
+      const drtCond = _sbCreatorMakeInput("text", ef.condition || "", {
+        id: `${idPrefix}EffDrtCond_${idx}_${eIdx}`, placeholder: "e.g., Prone, Restrained", maxlength: "40"
+      });
+      drtCond.addEventListener("input", () => { ef.condition = drtCond.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Inflicted condition (optional)", drtCond);
+
+      const drtSize = _sbCreatorMakeInput("text", ef.sizeLimit || "", {
+        id: `${idPrefix}EffDrtSize_${idx}_${eIdx}`, placeholder: "e.g., Large or smaller", maxlength: "40"
+      });
+      drtSize.addEventListener("input", () => { ef.sizeLimit = drtSize.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Size limit (optional)", drtSize);
+
+      const drtSaveDc = _sbCreatorMakeInput("text", ef.saveDC || "", {
+        id: `${idPrefix}EffDrtSaveDc_${idx}_${eIdx}`, placeholder: "e.g., 15", maxlength: "24"
+      });
+      drtSaveDc.addEventListener("input", () => { ef.saveDC = drtSaveDc.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Save DC (optional)", drtSaveDc);
+
+      const drtSaveAbPills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffDrtSaveAb_${idx}_${eIdx}`,
+        label: "Save ability (optional)",
+        options: [{ value: "", label: "None" }, ...SB_CREATOR_ABILITIES.map(a => ({ value: a.key, label: a.key }))],
+        value: ef.saveAbility || "",
+        onSelect: val => { ef.saveAbility = val; touch(); _renderStatblockCreator(); }
+      });
+      eRow.append(drtSaveAbPills);
+
+      const drtNote = _sbCreatorMakeInput("text", ef.note || "", {
+        id: `${idPrefix}EffDrtNote_${idx}_${eIdx}`, placeholder: "e.g., Both rolls hit: target is knocked prone.", maxlength: "200"
+      });
+      drtNote.addEventListener("input", () => { ef.note = drtNote.value; touch(); });
+      _sbCreatorLabeledField(eRow, "Rule note *", drtNote, "is-wide");
+
+      _sbRenderEffectWhenEditor(eRow, ef, idPrefix, idx, eIdx, touch);
+    } else if (ef.type === "critMod") {
+      const acPills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffCritAuto_${idx}_${eIdx}`,
+        label: "Auto-crit condition",
+        options: SB_CREATOR_AUTO_CRIT_CONDITIONS,
+        value: ef.autoCritCondition || "",
+        onSelect: val => { ef.autoCritCondition = val; touch(); _renderStatblockCreator(); }
+      });
+      eRow.insertBefore(acPills, eGrid);
+
+      const cmMin = _sbCreatorMakeInput("number", ef.critMin || "", {
+        id: `${idPrefix}EffCritMin_${idx}_${eIdx}`, min: "16", max: "20", placeholder: "e.g., 19"
+      });
+      cmMin.addEventListener("input", () => { ef.critMin = cmMin.value.trim(); touch(); });
+      _sbCreatorLabeledField(eGrid, "Crit threshold (16–20)", cmMin);
+
+      const cmBrut = _sbCreatorMakeInput("number", ef.brutalDice || "", {
+        id: `${idPrefix}EffCritBrut_${idx}_${eIdx}`, min: "1", max: "6", placeholder: "Optional"
+      });
+      cmBrut.addEventListener("input", () => { ef.brutalDice = cmBrut.value.trim(); touch(); });
+      _sbCreatorLabeledField(eGrid, "Brutal extra dice", cmBrut);
+
+      const cmRange = _sbCreatorMakeInput("number", ef.maxRangeFeet || "", {
+        id: `${idPrefix}EffCritRange_${idx}_${eIdx}`, min: "5", max: "120", step: "5", placeholder: "Optional (ft.)"
+      });
+      cmRange.addEventListener("input", () => { ef.maxRangeFeet = cmRange.value.trim(); touch(); });
+      _sbCreatorLabeledField(eGrid, "Max range (ft.)", cmRange);
+    } else if (ef.type === "rerollRule") {
+      const rrKindPills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffRrKind_${idx}_${eIdx}`,
+        label: "Reroll kind",
+        options: SB_CREATOR_REROLL_KINDS,
+        value: ef.rerollKind || "dieThreshold",
+        onSelect: val => { ef.rerollKind = val; touch(); _renderStatblockCreator(); }
+      });
+      eRow.insertBefore(rrKindPills, eGrid);
+
+      const rrScopePills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffRrScope_${idx}_${eIdx}`,
+        label: "Roll scope",
+        options: SB_CREATOR_REROLL_SCOPES,
+        value: ef.scope || "attack",
+        onSelect: val => { ef.scope = val; touch(); _renderStatblockCreator(); }
+      });
+      eRow.append(rrScopePills);
+
+      const rrTrig = _sbCreatorMakeInput("text", ef.trigger || "nat1", {
+        id: `${idPrefix}EffRrTrig_${idx}_${eIdx}`, placeholder: "e.g., nat1, fail", maxlength: "32"
+      });
+      rrTrig.addEventListener("input", () => { ef.trigger = rrTrig.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Trigger", rrTrig);
+
+      const rrThresh = _sbCreatorMakeInput("number", ef.rerollThreshold || "", {
+        id: `${idPrefix}EffRrThresh_${idx}_${eIdx}`, min: "1", max: "12", placeholder: "e.g., 2"
+      });
+      rrThresh.addEventListener("input", () => { ef.rerollThreshold = rrThresh.value.trim(); touch(); });
+      _sbCreatorLabeledField(eGrid, "Die threshold (≤ N)", rrThresh);
+
+      const rrPill = _sbCreatorMakeInput("text", ef.pillLabel || "", {
+        id: `${idPrefix}EffRrPill_${idx}_${eIdx}`, placeholder: "Effect-first pill label", maxlength: "60"
+      });
+      rrPill.addEventListener("input", () => { ef.pillLabel = rrPill.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Pill label", rrPill);
+
+      const rrMustLbl = document.createElement("label");
+      rrMustLbl.className = "sbCreatorInlineCheck";
+      const rrMustChk = _sbCreatorMakeInput("checkbox", "", { id: `${idPrefix}EffRrMust_${idx}_${eIdx}` });
+      rrMustChk.checked = Boolean(ef.mustUseNew);
+      rrMustChk.addEventListener("change", () => { ef.mustUseNew = rrMustChk.checked; touch(); });
+      rrMustLbl.append(rrMustChk, document.createTextNode("Must use new roll"));
+      eRow.append(rrMustLbl);
     } else if (ef.type === "saveMod") {
       const abSel = _sbCreatorMakeSelect(
         [{ value: "all", label: "All saving throws" }, ...SB_CREATOR_ABILITIES.map(a => ({ value: a.key, label: a.key }))],
@@ -4601,11 +6929,14 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
       condIn.addEventListener("input", () => { ef.condition = condIn.value; touch(); });
       _sbCreatorLabeledField(eGrid, "Condition (optional)", condIn);
     } else if (ef.type === "actionGrant") {
-      const zSel = _sbCreatorMakeSelect(SB_CREATOR_ACTION_ZONES, ef.zone || "special", {
-        id: `${idPrefix}EffZone_${idx}_${eIdx}`
+      const zonePills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffZone_${idx}_${eIdx}`,
+        label: "Action zone",
+        options: SB_CREATOR_ACTION_ZONES,
+        value: ef.zone || "special",
+        onSelect: val => { ef.zone = val; touch(); _renderStatblockCreator(); }
       });
-      zSel.addEventListener("change", () => { ef.zone = zSel.value; touch(); });
-      _sbCreatorLabeledField(eGrid, "Action zone", zSel);
+      eRow.insertBefore(zonePills, eGrid);
 
       const nIn = _sbCreatorMakeInput("text", ef.name || "", {
         id: `${idPrefix}EffName_${idx}_${eIdx}`, placeholder: "Action label", maxlength: "80"
@@ -4613,24 +6944,351 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
       nIn.addEventListener("input", () => { ef.name = nIn.value; touch(); });
       _sbCreatorLabeledField(eGrid, "Grant name", nIn);
 
-      const scopeSel = _sbCreatorMakeSelect([
-        { value: "", label: "Default (self / target)" },
-        { value: "selfOrAllies", label: "Self or Allies" }
-      ], ef.targetScope || "", { id: `${idPrefix}EffScope_${idx}_${eIdx}` });
-      scopeSel.addEventListener("change", () => { ef.targetScope = scopeSel.value; touch(); });
-      _sbCreatorLabeledField(eGrid, "Target scope", scopeSel);
-
       const auraIn = _sbCreatorMakeInput("text", ef.auraRadius || "", {
         id: `${idPrefix}EffAura_${idx}_${eIdx}`, placeholder: "e.g., 10 ft.", maxlength: "30"
       });
       auraIn.addEventListener("input", () => { ef.auraRadius = auraIn.value; touch(); });
       _sbCreatorLabeledField(eGrid, "Aura / range (optional)", auraIn);
 
+      _renderSbCombatResolutionFields(eRow, ef, {
+        idPrefix: `${idPrefix}Eff_${idx}_${eIdx}_`,
+        touch,
+        isActionGrant: true
+      });
+
+      // Unified actionGrant.cost builder (zero <select>)
+      if (!ef.cost) ef.cost = _sbDefaultCostDraft();
+      const costPoolPills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffCostPool_${idx}_${eIdx}`,
+        label: "Unified cost pool",
+        options: SB_CREATOR_COST_POOLS,
+        value: ef.cost.pool || "",
+        onSelect: val => { ef.cost.pool = val; touch(); _renderStatblockCreator(); }
+      });
+      eRow.append(costPoolPills);
+      if (ef.cost.pool) {
+        const cGrid = appendText(eRow, "div", "");
+        cGrid.className = "sbCreatorGrid";
+        const cAmt = _sbCreatorMakeInput("number", ef.cost.amount || "1", {
+          id: `${idPrefix}EffCostAmt_${idx}_${eIdx}`, min: "0", max: "99"
+        });
+        cAmt.addEventListener("input", () => { ef.cost.amount = cAmt.value.trim(); touch(); });
+        _sbCreatorLabeledField(cGrid, "Cost amount", cAmt);
+
+        const cMax = _sbCreatorMakeInput("number", ef.cost.maxAmount || "", {
+          id: `${idPrefix}EffCostMax_${idx}_${eIdx}`, min: "0", max: "99", placeholder: "Optional"
+        });
+        cMax.addEventListener("input", () => { ef.cost.maxAmount = cMax.value.trim(); touch(); });
+        _sbCreatorLabeledField(cGrid, "Max amount", cMax);
+
+        if (ef.cost.pool === "resource") {
+          const cRid = _sbCreatorMakeInput("text", ef.cost.resourceId || "", {
+            id: `${idPrefix}EffCostRid_${idx}_${eIdx}`, placeholder: "Optional pool ID", maxlength: "80"
+          });
+          cRid.addEventListener("input", () => { ef.cost.resourceId = cRid.value; touch(); });
+          _sbCreatorLabeledField(cGrid, "Cost resource ID", cRid);
+        }
+      }
+
+      // Phase 7 GM Combat Trigger & Reaction Phase Authoring (zero <select>)
+      const trigPicker = _sbCreatorChoicePicker({
+        id: `${idPrefix}EffTrigEvent_${idx}_${eIdx}`,
+        label: "GM Trigger Event",
+        options: SB_CREATOR_TRIGGER_EVENTS.map(t => t.value),
+        value: ef.triggerEvent || "",
+        kind: "triggerEvent",
+        placeholder: "Search trigger events…",
+        expandKey: `${idPrefix}EffTrigEvent_${idx}_${eIdx}`,
+        getLabel: val => SB_CREATOR_TRIGGER_EVENTS.find(t => t.value === val)?.label || (val || "None (manual use)"),
+        onSelect: val => {
+          ef.triggerEvent = val;
+          if (!val) ef._extraTriggerEvents = [];
+          if (val && !ef.reactionPhase) {
+            ef.reactionPhase = (val === "onTakeDamage" || val === "onDamage" || val === "onFall" || val === "onCrit")
+              ? "damagePhase"
+              : "preDamage";
+          }
+          touch();
+          _renderStatblockCreator();
+        }
+      });
+      eRow.append(trigPicker);
+
+      const phasePills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffRxPhase_${idx}_${eIdx}`,
+        label: "Resolution phase",
+        options: SB_CREATOR_REACTION_PHASES,
+        value: ef.reactionPhase || "",
+        onSelect: val => { ef.reactionPhase = val; touch(); _renderStatblockCreator(); }
+      });
+      eRow.append(phasePills);
+
+      const modKindPicker = _sbCreatorChoicePicker({
+        id: `${idPrefix}EffRxModKind_${idx}_${eIdx}`,
+        label: "Reaction / Interrupt Modifier",
+        options: SB_CREATOR_REACTION_MODIFIER_KINDS.map(m => m.value),
+        value: ef.reactionModifierKind || "",
+        kind: "reactionModifierKind",
+        placeholder: "Search modifier kinds…",
+        expandKey: `${idPrefix}EffRxModKind_${idx}_${eIdx}`,
+        getLabel: val => SB_CREATOR_REACTION_MODIFIER_KINDS.find(m => m.value === val)?.label || (val || "None / General"),
+        onSelect: val => {
+          ef.reactionModifierKind = val;
+          if (val === "saveOverride") ef.autoSucceedSave = true;
+          touch();
+          _renderStatblockCreator();
+        }
+      });
+      eRow.append(modKindPicker);
+
+      const trigScopePills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffTrigScope_${idx}_${eIdx}`,
+        label: "Trigger attack scope",
+        options: SB_CREATOR_TRIGGER_SCOPES,
+        value: ef.triggerScope || "",
+        onSelect: val => { ef.triggerScope = val; touch(); _renderStatblockCreator(); }
+      });
+      eRow.append(trigScopePills);
+
+      // Conditional modifier details (AC boost, Damage Mitigation/Reflect, Auto-Succeed Save)
+      const modGrid = appendText(eRow, "div", "");
+      modGrid.className = "sbCreatorGrid";
+      if (ef.reactionModifierKind === "acBoost" || ef.acBonus) {
+        const acIn = _sbCreatorMakeInput("text", ef.acBonus || "", {
+          id: `${idPrefix}EffAcBonus_${idx}_${eIdx}`,
+          placeholder: "e.g., 5 or 1d8",
+          maxlength: "24"
+        });
+        acIn.addEventListener("input", () => { ef.acBonus = acIn.value; touch(); });
+        _sbCreatorLabeledField(modGrid, "AC bonus (number or dice)", acIn);
+      }
+
+      const flagRow = appendText(eRow, "div", "");
+      flagRow.className = "sbCreatorActionToggles";
+
+      const autoSaveLbl = document.createElement("label");
+      autoSaveLbl.className = "sbCreatorInlineCheck";
+      const autoSaveChk = _sbCreatorMakeInput("checkbox", "", { id: `${idPrefix}EffAutoSave_${idx}_${eIdx}` });
+      autoSaveChk.checked = Boolean(ef.autoSucceedSave);
+      autoSaveChk.addEventListener("change", () => {
+        ef.autoSucceedSave = autoSaveChk.checked;
+        if (ef.autoSucceedSave) {
+          if (!ef.triggerEvent) ef.triggerEvent = "onFailedSave";
+          if (!ef.reactionPhase) ef.reactionPhase = "preDamage";
+          if (!ef.reactionModifierKind) ef.reactionModifierKind = "saveOverride";
+        }
+        touch();
+        _renderStatblockCreator();
+      });
+      autoSaveLbl.append(autoSaveChk, document.createTextNode("Auto-succeed failed save (Legendary Resistance)"));
+      flagRow.append(autoSaveLbl);
+
+      if (ef.reactionModifierKind === "damageMitigation" || ef.reactionModifierKind === "damageReflect" || ef.damageMultiplier || ef.canReflectOnZero) {
+        const halfLbl = document.createElement("label");
+        halfLbl.className = "sbCreatorInlineCheck";
+        const halfChk = _sbCreatorMakeInput("checkbox", "", { id: `${idPrefix}EffHalfDmg_${idx}_${eIdx}` });
+        halfChk.checked = String(ef.damageMultiplier) === "0.5";
+        halfChk.addEventListener("change", () => {
+          ef.damageMultiplier = halfChk.checked ? "0.5" : "";
+          touch();
+        });
+        halfLbl.append(halfChk, document.createTextNode("Halve incoming damage (0.5×)"));
+        flagRow.append(halfLbl);
+
+        const reflLbl = document.createElement("label");
+        reflLbl.className = "sbCreatorInlineCheck";
+        const reflChk = _sbCreatorMakeInput("checkbox", "", { id: `${idPrefix}EffReflect_${idx}_${eIdx}` });
+        reflChk.checked = Boolean(ef.canReflectOnZero);
+        reflChk.addEventListener("change", () => {
+          ef.canReflectOnZero = reflChk.checked;
+          touch();
+        });
+        reflLbl.append(reflChk, document.createTextNode("Can reflect on 0 damage"));
+        flagRow.append(reflLbl);
+
+        const rmIn = _sbCreatorMakeInput("text", ef.reflectMultiplier || "", {
+          id: `${idPrefix}EffReflMult_${idx}_${eIdx}`, placeholder: "e.g., 0.5 or 1", maxlength: "12"
+        });
+        rmIn.addEventListener("input", () => { ef.reflectMultiplier = rmIn.value.trim(); touch(); });
+        _sbCreatorLabeledField(modGrid, "Reflect multiplier", rmIn);
+      }
+
+      if (ef.reactionModifierKind === "acBoost" || ef.singleAttack) {
+        const saLbl = document.createElement("label");
+        saLbl.className = "sbCreatorInlineCheck";
+        const saChk = _sbCreatorMakeInput("checkbox", "", { id: `${idPrefix}EffSingleAtk_${idx}_${eIdx}` });
+        saChk.checked = Boolean(ef.singleAttack);
+        saChk.addEventListener("change", () => { ef.singleAttack = saChk.checked; touch(); });
+        saLbl.append(saChk, document.createTextNode("Single-attack AC boost (does not persist)"));
+        flagRow.append(saLbl);
+      }
+
+      // Shared Resource Pool linking
+      const availPools = _sbCollectAvailableResourcePools(_sbCreatorDraft);
+      if (availPools.length) {
+        const poolPills = _sbCreatorPillGroup({
+          id: `${idPrefix}EffPoolPick_${idx}_${eIdx}`,
+          label: "Link resource pool",
+          options: [
+            { value: "", label: "None" },
+            ...availPools.map(pl => ({ value: pl.id, label: pl.name + (pl.isShared ? " (Shared)" : "") }))
+          ],
+          value: availPools.some(pl => pl.id === ef.resourceId) ? ef.resourceId : "",
+          onSelect: val => {
+            ef.resourceId = val;
+            const picked = availPools.find(pl => pl.id === val);
+            ef.sharedResource = Boolean(picked && picked.isShared);
+            touch();
+            _renderStatblockCreator();
+          }
+        });
+        eRow.append(poolPills);
+      }
+      const resGrid = appendText(eRow, "div", "");
+      resGrid.className = "sbCreatorGrid";
+      const resIdIn = _sbCreatorMakeInput("text", ef.resourceId || "", {
+        id: `${idPrefix}EffResId_${idx}_${eIdx}`,
+        placeholder: "Optional pool ID (e.g., sb_channel_the_force)",
+        maxlength: "80"
+      });
+      resIdIn.addEventListener("input", () => { ef.resourceId = resIdIn.value; touch(); });
+      _sbCreatorLabeledField(resGrid, "Linked resource ID", resIdIn);
+
+      const sharedLbl = document.createElement("label");
+      sharedLbl.className = "sbCreatorInlineCheck sbCreatorAlignEnd";
+      const sharedChk = _sbCreatorMakeInput("checkbox", "", { id: `${idPrefix}EffSharedRes_${idx}_${eIdx}` });
+      sharedChk.checked = Boolean(ef.sharedResource);
+      sharedChk.addEventListener("change", () => { ef.sharedResource = sharedChk.checked; touch(); });
+      sharedLbl.append(sharedChk, document.createTextNode("Shared resource pool"));
+      resGrid.append(sharedLbl);
+
       const sumIn = _sbCreatorMakeInput("text", ef.summary || "", {
         id: `${idPrefix}EffSum_${idx}_${eIdx}`, placeholder: "Concise combat summary...", maxlength: "240"
       });
       sumIn.addEventListener("input", () => { ef.summary = sumIn.value; touch(); });
       _sbCreatorLabeledField(eRow, "Summary", sumIn, "is-wide");
+    } else if (ef.type === "combatTrait") {
+      const kindPills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffCtKind_${idx}_${eIdx}`,
+        label: "Reaction trait type",
+        options: SB_CREATOR_COMBAT_TRAIT_KINDS,
+        value: ef.kind || "specialReactionPool",
+        onSelect: val => { ef.kind = val; touch(); _renderStatblockCreator(); }
+      });
+      eRow.insertBefore(kindPills, eGrid);
+
+      if (ef.kind === "extraReactionPerRound") {
+        const valIn = _sbCreatorMakeInput("number", ef.value ?? 1, {
+          id: `${idPrefix}EffCtVal_${idx}_${eIdx}`, min: "1", max: "5"
+        });
+        valIn.addEventListener("input", () => {
+          ef.value = Math.max(1, Math.min(5, Math.round(Number(valIn.value) || 1)));
+          touch();
+        });
+        _sbCreatorLabeledField(eGrid, "Extra reactions per round", valIn);
+      } else if (ef.kind === "damageThreshold") {
+        const dtValIn = _sbCreatorMakeInput("number", ef.value ?? 10, {
+          id: `${idPrefix}EffCtVal_${idx}_${eIdx}`, min: "1", max: "999"
+        });
+        dtValIn.addEventListener("input", () => {
+          ef.value = Math.max(1, Math.min(999, Math.round(Number(dtValIn.value) || 10)));
+          touch();
+        });
+        _sbCreatorLabeledField(eGrid, "Damage threshold", dtValIn);
+      } else if (ef.kind === "packTactics") {
+        const ptRadIn = _sbCreatorMakeInput("number", ef.allyRadiusFeet ?? 5, {
+          id: `${idPrefix}EffCtRad_${idx}_${eIdx}`, min: "5", max: "60", step: "5"
+        });
+        ptRadIn.addEventListener("input", () => {
+          ef.allyRadiusFeet = Math.max(5, Math.round(Number(ptRadIn.value) || 5));
+          touch();
+        });
+        _sbCreatorLabeledField(eGrid, "Ally radius (ft.)", ptRadIn);
+      } else if (ef.kind === "chargePounce") {
+        const cpMoveIn = _sbCreatorMakeInput("number", ef.minMoveFeet ?? 20, {
+          id: `${idPrefix}EffCtMove_${idx}_${eIdx}`, min: "5", max: "120", step: "5"
+        });
+        cpMoveIn.addEventListener("input", () => {
+          ef.minMoveFeet = Math.max(5, Math.round(Number(cpMoveIn.value) || 20));
+          touch();
+        });
+        _sbCreatorLabeledField(eGrid, "Minimum move (ft.)", cpMoveIn);
+      } else if (ef.kind === "evasion") {
+        const evAbPills = _sbCreatorPillGroup({
+          id: `${idPrefix}EffCtEvAb_${idx}_${eIdx}`,
+          label: "Evasion save ability",
+          options: SB_CREATOR_ABILITIES.map(a => ({ value: a.key, label: a.short })),
+          value: ef.saveAbility || "Dexterity",
+          onSelect: val => { ef.saveAbility = val; touch(); _renderStatblockCreator(); }
+        });
+        eRow.append(evAbPills);
+      } else if (["siegeMonster", "flyby", "reckless", "extraFirstRoundTurn"].includes(ef.kind)) {
+        // Pure flag combat traits: note field below captures any custom summary
+      } else {
+        const lblIn = _sbCreatorMakeInput("text", ef.label || "", {
+          id: `${idPrefix}EffCtLabel_${idx}_${eIdx}`, placeholder: "e.g., Sentinel Mastery (OA)", maxlength: "80"
+        });
+        lblIn.addEventListener("input", () => { ef.label = lblIn.value; touch(); });
+        _sbCreatorLabeledField(eGrid, "Pool label", lblIn);
+
+        const cntIn = _sbCreatorMakeInput("number", ef.count ?? 1, {
+          id: `${idPrefix}EffCtCount_${idx}_${eIdx}`, min: "1", max: "10"
+        });
+        cntIn.addEventListener("input", () => {
+          ef.count = Math.max(1, Math.min(10, Math.round(Number(cntIn.value) || 1)));
+          touch();
+        });
+        _sbCreatorLabeledField(eGrid, "Special reactions", cntIn);
+
+        const scopePills = _sbCreatorPillGroup({
+          id: `${idPrefix}EffCtScope_${idx}_${eIdx}`,
+          label: "Special reaction scope",
+          options: SB_CREATOR_SPECIAL_REACTION_SCOPES,
+          value: ef.scope || "opportunityAttack",
+          onSelect: val => { ef.scope = val; touch(); _renderStatblockCreator(); }
+        });
+        eRow.append(scopePills);
+
+        const cadPills = _sbCreatorPillGroup({
+          id: `${idPrefix}EffCtCadence_${idx}_${eIdx}`,
+          label: "Pool cadence",
+          options: SB_CREATOR_SPECIAL_REACTION_CADENCES,
+          value: ef.cadence || "perRound",
+          onSelect: val => { ef.cadence = val; touch(); _renderStatblockCreator(); }
+        });
+        eRow.append(cadPills);
+
+        if (ef.scope === "specificAction") {
+          const actIn = _sbCreatorMakeInput("text", ef.allowedActions || "", {
+            id: `${idPrefix}EffCtActions_${idx}_${eIdx}`, placeholder: "e.g., Opportunity Attack, Deflection", maxlength: "160"
+          });
+          actIn.addEventListener("input", () => { ef.allowedActions = actIn.value; touch(); });
+          _sbCreatorLabeledField(eRow, "Allowed action names (comma-separated)", actIn, "is-wide");
+        } else if (ef.scope === "triggerEvent") {
+          const trigMulti = _sbCreatorPillGroup({
+            id: `${idPrefix}EffCtTrigs_${idx}_${eIdx}`,
+            label: "Allowed trigger events",
+            options: SB_CREATOR_SPECIAL_REACTION_TRIGGERS,
+            multi: true,
+            selected: Array.isArray(ef.allowedTriggerEvents) ? ef.allowedTriggerEvents : [],
+            onToggle: (val, checked) => {
+              const cur = new Set(Array.isArray(ef.allowedTriggerEvents) ? ef.allowedTriggerEvents : []);
+              if (checked) cur.add(val);
+              else cur.delete(val);
+              ef.allowedTriggerEvents = [...cur];
+              touch();
+              _renderStatblockCreator();
+            }
+          });
+          eRow.append(trigMulti);
+        }
+      }
+
+      const ctNote = _sbCreatorMakeInput("text", ef.note || "", {
+        id: `${idPrefix}EffCtNote_${idx}_${eIdx}`, placeholder: "Rule summary (max 1 reaction per turn enforced automatically)...", maxlength: "240"
+      });
+      ctNote.addEventListener("input", () => { ef.note = ctNote.value; touch(); });
+      _sbCreatorLabeledField(eRow, "Rule note", ctNote, "is-wide");
     } else if (ef.type === "resourcePool") {
       const idIn = _sbCreatorMakeInput("text", ef.id || "", {
         id: `${idPrefix}EffId_${idx}_${eIdx}`, placeholder: "e.g., sb_second_heart", maxlength: "80"
@@ -4856,15 +7514,281 @@ function _renderSbActionEditorCard(parent, opts) {
     }
 
     if (allowReactionKind) {
-      const rkSel = _sbCreatorMakeSelect(SB_CREATOR_REACTION_KINDS, item.reactionKind === "special" ? "special" : "standard", {
+      const rkPills = _sbCreatorPillGroup({
         id: `${idPrefix}ReactionKind_${idx}`,
-        "aria-label": `${title} ${idx + 1} reaction kind`
+        label: "Reaction type",
+        options: SB_CREATOR_REACTION_KINDS,
+        value: item.reactionKind === "special" ? "special" : "standard",
+        onSelect: val => {
+          item.reactionKind = val;
+          item._edited = true;
+          _renderStatblockCreator();
+        }
       });
-      rkSel.addEventListener("change", () => {
-        item.reactionKind = rkSel.value;
-        item._edited = true;
+      row.append(rkPills);
+
+      const hasRxGrant = Array.isArray(item.effects) && item.effects.some(e => e && e.type === "actionGrant");
+      if (!hasRxGrant) {
+        const cfgRow = appendText(row, "div", "");
+        cfgRow.className = "sbCreatorActionToggles";
+        const cfgBtn = appendText(cfgRow, "button", "+ Configure GM reaction trigger");
+        cfgBtn.type = "button";
+        cfgBtn.id = `${idPrefix}CfgRxTrig_${idx}`;
+        cfgBtn.className = "sbCreatorMechToggle";
+        cfgBtn.addEventListener("click", () => {
+          if (!Array.isArray(item.effects)) item.effects = [];
+          const ag = _sbDefaultEffectDraft("actionGrant", item);
+          ag.zone = "reaction";
+          ag.triggerEvent = "onHit";
+          ag.reactionPhase = "preDamage";
+          ag.reactionModifierKind = "acBoost";
+          item.effects.push(ag);
+          item._showMechanics = true;
+          item._edited = true;
+          _renderStatblockCreator();
+        });
+      }
+    }
+
+    // Structured Multiattack Builder (attackCount / multiattackSpec — zero <select>)
+    if (allowMultiattack && item.isMultiattack) {
+      const maBox = appendText(row, "div", "");
+      maBox.className = "sbCreatorMultiattackBox";
+      maBox.id = `${idPrefix}MaBox_${idx}`;
+
+      const siblingActions = _sbCollectSiblingActionNames(_sbCreatorDraft);
+      const maModePills = _sbCreatorPillGroup({
+        id: `${idPrefix}MaMode_${idx}`,
+        label: "Multiattack structure",
+        options: [
+          { value: "flat", label: "Flat attack count" },
+          { value: "structured", label: "Composite / branching routines" }
+        ],
+        value: item.multiattackMode === "structured" ? "structured" : "flat",
+        onSelect: val => {
+          item.multiattackMode = val;
+          if (val === "structured" && (!Array.isArray(item.multiattackModes) || !item.multiattackModes.length)) {
+            item.multiattackModes = [_sbDefaultMultiattackMode(0, siblingActions[0] || "")];
+          }
+          item._edited = true;
+          _renderStatblockCreator();
+        }
       });
-      _sbCreatorLabeledField(metaRow, "Reaction type", rkSel);
+      maBox.append(maModePills);
+
+      if (item.multiattackMode !== "structured") {
+        const flatGrid = appendText(maBox, "div", "");
+        flatGrid.className = "sbCreatorGrid";
+        const cntIn = _sbCreatorMakeInput("number", item.attackCount || 2, {
+          id: `${idPrefix}MaCount_${idx}`, min: "2", max: "10", "aria-label": "Multiattack count"
+        });
+        cntIn.addEventListener("input", () => {
+          item.attackCount = Math.max(2, Math.min(10, Math.round(Number(cntIn.value) || 2)));
+          item._edited = true;
+        });
+        _sbCreatorLabeledField(flatGrid, "Attack count", cntIn);
+
+        const presetPills = _sbCreatorPillGroup({
+          id: `${idPrefix}MaPresets_${idx}`,
+          label: "Quick count",
+          options: [
+            { value: "2", label: "2×" },
+            { value: "3", label: "3×" },
+            { value: "4", label: "4×" }
+          ],
+          value: String(item.attackCount || 2),
+          onSelect: val => {
+            item.attackCount = parseInt(val, 10) || 2;
+            item._edited = true;
+            _renderStatblockCreator();
+          }
+        });
+        flatGrid.append(presetPills);
+      } else {
+        if (!Array.isArray(item.multiattackModes) || !item.multiattackModes.length) {
+          item.multiattackModes = [_sbDefaultMultiattackMode(0, siblingActions[0] || "")];
+        }
+        const modesHead = appendText(maBox, "div", "");
+        modesHead.className = "sbCreatorMechSubHead";
+        appendText(modesHead, "span", `Routines / Branches (${item.multiattackModes.length})`).className = "sbCreatorLabel";
+        const addModeBtn = appendText(modesHead, "button", "+ Add routine");
+        addModeBtn.type = "button";
+        addModeBtn.id = `${idPrefix}MaAddMode_${idx}`;
+        addModeBtn.addEventListener("click", () => {
+          item.multiattackModes.push(_sbDefaultMultiattackMode(item.multiattackModes.length, siblingActions[0] || ""));
+          item._edited = true;
+          _renderStatblockCreator();
+        });
+
+        item.multiattackModes.forEach((mode, mIdx) => {
+          const mCard = appendText(maBox, "div", "");
+          mCard.className = "sbCreatorMechRow sbCreatorMaModeCard";
+
+          const mHead = appendText(mCard, "div", "");
+          mHead.className = "sbCreatorMechRowHead";
+          appendText(mHead, "strong", `Routine #${mIdx + 1}`);
+          const rmModeBtn = appendText(mHead, "button", "Remove");
+          rmModeBtn.type = "button";
+          rmModeBtn.className = "sbCreatorRemoveBtn";
+          rmModeBtn.id = `${idPrefix}MaRmMode_${idx}_${mIdx}`;
+          rmModeBtn.disabled = item.multiattackModes.length <= 1;
+          if (item.multiattackModes.length <= 1) rmModeBtn.title = "Keep at least one routine";
+          rmModeBtn.addEventListener("click", () => {
+            if (item.multiattackModes.length > 1) {
+              item.multiattackModes.splice(mIdx, 1);
+              item._edited = true;
+              _renderStatblockCreator();
+            }
+          });
+
+          const mLblIn = _sbCreatorMakeInput("text", mode.label || "", {
+            id: `${idPrefix}MaModeLbl_${idx}_${mIdx}`,
+            placeholder: "e.g., Bite + 2× Claws",
+            maxlength: "80"
+          });
+          mLblIn.addEventListener("input", () => {
+            mode.label = mLblIn.value;
+            mode.id = sbCreatorSlug(mode.label) || `mode_${mIdx + 1}`;
+            item._edited = true;
+          });
+          _sbCreatorLabeledField(mCard, "Routine label", mLblIn, "is-wide");
+
+          if (!Array.isArray(mode.steps)) mode.steps = [_sbDefaultMultiattackStep(siblingActions[0] || "")];
+          mode.steps.forEach((st, sIdx) => {
+            const sBox = appendText(mCard, "div", "");
+            sBox.className = "sbCreatorMaStepRow";
+
+            const sHead = appendText(sBox, "div", "");
+            sHead.className = "sbCreatorMechRowHead";
+            appendText(sHead, "span", `Step ${sIdx + 1}`).className = "sbCreatorLabel";
+            const rmStepBtn = appendText(sHead, "button", "Remove step");
+            rmStepBtn.type = "button";
+            rmStepBtn.className = "sbCreatorRemoveBtn";
+            rmStepBtn.id = `${idPrefix}MaRmStep_${idx}_${mIdx}_${sIdx}`;
+            rmStepBtn.disabled = mode.steps.length <= 1;
+            if (mode.steps.length <= 1) rmStepBtn.title = "Keep at least one step";
+            rmStepBtn.addEventListener("click", () => {
+              if (mode.steps.length > 1) {
+                mode.steps.splice(sIdx, 1);
+                item._edited = true;
+                _renderStatblockCreator();
+              }
+            });
+
+            const tkPills = _sbCreatorPillGroup({
+              id: `${idPrefix}MaStepKind_${idx}_${mIdx}_${sIdx}`,
+              label: "Target type",
+              options: [
+                { value: "actionName", label: "Specific action" },
+                { value: "actionNames", label: "Choice of actions" },
+                { value: "category", label: "Category" }
+              ],
+              value: st.targetKind || "category",
+              onSelect: val => {
+                st.targetKind = val;
+                if (val === "actionName" && !st.actionName && siblingActions[0]) st.actionName = siblingActions[0];
+                if (val === "actionNames" && (!st.actionNames || !st.actionNames.length) && siblingActions.length) {
+                  st.actionNames = siblingActions.slice(0, 2);
+                }
+                item._edited = true;
+                _renderStatblockCreator();
+              }
+            });
+            sBox.append(tkPills);
+
+            if (st.targetKind === "actionName") {
+              if (siblingActions.length) {
+                const actPills = _sbCreatorPillGroup({
+                  id: `${idPrefix}MaStepActPick_${idx}_${mIdx}_${sIdx}`,
+                  label: "Action",
+                  options: siblingActions.map(n => ({ value: n, label: n })),
+                  value: st.actionName || "",
+                  onSelect: val => { st.actionName = val; item._edited = true; _renderStatblockCreator(); }
+                });
+                sBox.append(actPills);
+              }
+              const actIn = _sbCreatorMakeInput("text", st.actionName || "", {
+                id: `${idPrefix}MaStepAct_${idx}_${mIdx}_${sIdx}`, placeholder: "Exact action name", maxlength: "80"
+              });
+              actIn.addEventListener("input", () => { st.actionName = actIn.value; item._edited = true; });
+              _sbCreatorLabeledField(sBox, siblingActions.length ? "Custom / exact action name" : "Action name", actIn, "is-wide");
+            } else if (st.targetKind === "actionNames") {
+              if (siblingActions.length) {
+                const actMulti = _sbCreatorPillGroup({
+                  id: `${idPrefix}MaStepActsPick_${idx}_${mIdx}_${sIdx}`,
+                  label: "Allowed actions (pick 2+)",
+                  options: siblingActions.map(n => ({ value: n, label: n })),
+                  multi: true,
+                  selected: Array.isArray(st.actionNames) ? st.actionNames : [],
+                  onToggle: (val, checked) => {
+                    const cur = new Set(Array.isArray(st.actionNames) ? st.actionNames : []);
+                    if (checked) cur.add(val);
+                    else cur.delete(val);
+                    st.actionNames = [...cur];
+                    item._edited = true;
+                    _renderStatblockCreator();
+                  }
+                });
+                sBox.append(actMulti);
+              }
+              const actsIn = _sbCreatorMakeInput("text", (st.actionNames || []).join(", "), {
+                id: `${idPrefix}MaStepActs_${idx}_${mIdx}_${sIdx}`, placeholder: "Comma-separated action names", maxlength: "160"
+              });
+              actsIn.addEventListener("input", () => {
+                st.actionNames = actsIn.value.split(/[,;]/).map(s => s.trim()).filter(Boolean);
+                item._edited = true;
+              });
+              _sbCreatorLabeledField(sBox, "Choice action names", actsIn, "is-wide");
+            } else {
+              const catPills = _sbCreatorPillGroup({
+                id: `${idPrefix}MaStepCat_${idx}_${mIdx}_${sIdx}`,
+                label: "Action category",
+                options: SB_CREATOR_MULTIATTACK_CATEGORIES,
+                value: st.category || "melee",
+                onSelect: val => { st.category = val; item._edited = true; _renderStatblockCreator(); }
+              });
+              sBox.append(catPills);
+            }
+
+            const sGrid = appendText(sBox, "div", "");
+            sGrid.className = "sbCreatorGrid";
+            const sCntIn = _sbCreatorMakeInput("number", st.count || 1, {
+              id: `${idPrefix}MaStepCnt_${idx}_${mIdx}_${sIdx}`, min: "1", max: "10"
+            });
+            sCntIn.addEventListener("input", () => {
+              st.count = Math.max(1, Math.min(10, Math.round(Number(sCntIn.value) || 1)));
+              item._edited = true;
+            });
+            _sbCreatorLabeledField(sGrid, "Count", sCntIn);
+
+            const condPills = _sbCreatorPillGroup({
+              id: `${idPrefix}MaStepCond_${idx}_${mIdx}_${sIdx}`,
+              label: "Condition",
+              options: SB_CREATOR_MULTIATTACK_CONDITIONALS,
+              value: st.conditional || "",
+              onSelect: val => { st.conditional = val; item._edited = true; _renderStatblockCreator(); }
+            });
+            sGrid.append(condPills);
+
+            const optLbl = document.createElement("label");
+            optLbl.className = "sbCreatorInlineCheck";
+            const optChk = _sbCreatorMakeInput("checkbox", "", { id: `${idPrefix}MaStepOpt_${idx}_${mIdx}_${sIdx}` });
+            optChk.checked = Boolean(st.optional);
+            optChk.addEventListener("change", () => { st.optional = optChk.checked; item._edited = true; });
+            optLbl.append(optChk, document.createTextNode("Optional step (e.g., if recharge is available)"));
+            sBox.append(optLbl);
+          });
+
+          const addStepBtn = appendText(mCard, "button", "+ Add step");
+          addStepBtn.type = "button";
+          addStepBtn.id = `${idPrefix}MaAddStep_${idx}_${mIdx}`;
+          addStepBtn.addEventListener("click", () => {
+            mode.steps.push(_sbDefaultMultiattackStep(siblingActions[0] || ""));
+            item._edited = true;
+            _renderStatblockCreator();
+          });
+        });
+      }
     }
 
     // Structured Attack Builder
@@ -4908,15 +7832,25 @@ function _renderSbActionEditorCard(parent, opts) {
       // Optional Save DC + Ability
       const saveWrap = appendText(atkBox, "div", "");
       saveWrap.className = "sbCreatorGrid";
-      const saveDcIn = _sbCreatorMakeInput("number", item.saveDC || "", {
+      const saveDcIn = _sbCreatorMakeInput("number", item.save?.dc || item.saveDC || "", {
         id: `${idPrefix}SaveDC_${idx}`, min: "1", max: "35", placeholder: "Optional"
       });
-      saveDcIn.addEventListener("input", () => { item.saveDC = saveDcIn.value.trim(); item._edited = true; });
+      saveDcIn.addEventListener("input", () => {
+        item.saveDC = saveDcIn.value.trim();
+        if (!item.save) item.save = { ability: "", dc: "", saveEffect: "half" };
+        item.save.dc = item.saveDC;
+        item._edited = true;
+      });
       _sbCreatorLabeledField(saveWrap, "Optional Save DC", saveDcIn);
 
       const saveAbOpts = [{ value: "", label: "None" }, ...SB_CREATOR_ABILITIES.map(a => ({ value: a.key, label: a.key }))];
-      const saveAbSel = _sbCreatorMakeSelect(saveAbOpts, item.saveAbility || "", { id: `${idPrefix}SaveAb_${idx}` });
-      saveAbSel.addEventListener("change", () => { item.saveAbility = saveAbSel.value; item._edited = true; });
+      const saveAbSel = _sbCreatorMakeSelect(saveAbOpts, item.save?.ability || item.saveAbility || "", { id: `${idPrefix}SaveAb_${idx}` });
+      saveAbSel.addEventListener("change", () => {
+        item.saveAbility = saveAbSel.value;
+        if (!item.save) item.save = { ability: "", dc: "", saveEffect: "half" };
+        item.save.ability = item.saveAbility;
+        item._edited = true;
+      });
       _sbCreatorLabeledField(saveWrap, "Save ability", saveAbSel);
 
       // Multi-hit Damage Rolls
@@ -4989,6 +7923,75 @@ function _renderSbActionEditorCard(parent, opts) {
         hRow.prepend(formIn, avgIn, dmgSel);
       });
 
+      // Alternate Attack Modes (attack.modes[] — e.g., Two-Handed, Half-HP Swarm, Alternate Fire)
+      if (!Array.isArray(item.attack.modes)) item.attack.modes = [];
+      const modesHead = appendText(atkBox, "div", "");
+      modesHead.className = "sbCreatorMechSubHead";
+      appendText(modesHead, "span", `Alternate Attack Modes (${item.attack.modes.length})`).className = "sbCreatorLabel";
+      const addAtkModeBtn = appendText(modesHead, "button", "+ Add attack mode");
+      addAtkModeBtn.type = "button";
+      addAtkModeBtn.id = `${idPrefix}AddAtkMode_${idx}`;
+      addAtkModeBtn.addEventListener("click", () => {
+        item.attack.modes.push({
+          id: `mode_${item.attack.modes.length + 1}`,
+          label: item.attack.modes.length === 0 ? "Two-Handed" : `Mode ${item.attack.modes.length + 1}`,
+          kind: "",
+          toHit: "",
+          reach: "",
+          range: "",
+          formula: item.attack.hits?.[0]?.formula || "1d10 + 3",
+          damageType: item.attack.hits?.[0]?.damageType || "kinetic",
+          condition: "",
+          note: "",
+          _raw: null
+        });
+        item._edited = true;
+        _renderStatblockCreator();
+      });
+
+      item.attack.modes.forEach((m, mIdx) => {
+        const mRow = appendText(atkBox, "div", "");
+        mRow.className = "sbCreatorMaStepRow";
+        const mTop = appendText(mRow, "div", "");
+        mTop.className = "sbCreatorMechRowHead";
+        appendText(mTop, "strong", `Attack Mode #${mIdx + 1}`);
+        const rmMode = appendText(mTop, "button", "Remove");
+        rmMode.type = "button";
+        rmMode.className = "sbCreatorRemoveBtn";
+        rmMode.id = `${idPrefix}RmAtkMode_${idx}_${mIdx}`;
+        rmMode.addEventListener("click", () => {
+          item.attack.modes.splice(mIdx, 1);
+          item._edited = true;
+          _renderStatblockCreator();
+        });
+
+        const mGrid = appendText(mRow, "div", "");
+        mGrid.className = "sbCreatorGrid";
+        const mLbl = _sbCreatorMakeInput("text", m.label || "", {
+          id: `${idPrefix}AtkModeLbl_${idx}_${mIdx}`, placeholder: "e.g., Two-Handed, Half HP", maxlength: "60"
+        });
+        mLbl.addEventListener("input", () => { m.label = mLbl.value; m.id = sbCreatorSlug(m.label) || `mode_${mIdx + 1}`; item._edited = true; });
+        _sbCreatorLabeledField(mGrid, "Mode label", mLbl);
+
+        const mForm = _sbCreatorMakeInput("text", m.formula || "", {
+          id: `${idPrefix}AtkModeForm_${idx}_${mIdx}`, placeholder: "e.g., 1d10 + 3", maxlength: "24"
+        });
+        mForm.addEventListener("input", () => { m.formula = mForm.value; item._edited = true; });
+        _sbCreatorLabeledField(mGrid, "Damage formula", mForm);
+
+        const mDt = _sbCreatorMakeInput("text", m.damageType || "", {
+          id: `${idPrefix}AtkModeDt_${idx}_${mIdx}`, placeholder: "e.g., kinetic", maxlength: "24"
+        });
+        mDt.addEventListener("input", () => { m.damageType = mDt.value; item._edited = true; });
+        _sbCreatorLabeledField(mGrid, "Damage type", mDt);
+
+        const mCond = _sbCreatorMakeInput("text", m.condition || "", {
+          id: `${idPrefix}AtkModeCond_${idx}_${mIdx}`, placeholder: "e.g., two-handed, half HP or fewer", maxlength: "80"
+        });
+        mCond.addEventListener("input", () => { m.condition = mCond.value; item._edited = true; });
+        _sbCreatorLabeledField(mGrid, "Condition (optional)", mCond);
+      });
+
       const genRow = appendText(atkBox, "div", "");
       genRow.className = "sbCreatorAttackGenRow";
       const genBtn = appendText(genRow, "button", "Auto-fill attack description");
@@ -5014,7 +8017,7 @@ function _renderSbActionEditorCard(parent, opts) {
     descTa.addEventListener("input", () => { item.text = descTa.value; item._edited = true; });
     row.append(descTa);
 
-    _renderSbStructuredMechanicsSection(row, item, { idPrefix, idx });
+    _renderSbStructuredMechanicsSection(row, item, { idPrefix, idx, isZoneEntry: true });
   });
 }
 
@@ -5040,6 +8043,9 @@ function _renderSbTabActions(body, d) {
           d.actions.unshift({
             name: "Multiattack",
             isMultiattack: true,
+            multiattackMode: "flat",
+            attackCount: 2,
+            multiattackModes: [],
             text: `${d.name.trim() || "The creature"} makes two weapon attacks.`,
             cadence: "unlimited",
             uses: 1,
@@ -5150,6 +8156,85 @@ function _renderSbTabActions(body, d) {
       }
     ]
   });
+
+  // 4. Shared Resource Pools (top-level sb.effects[] resourcePools linked via sharedResource: true)
+  if (!Array.isArray(d.sharedPools)) d.sharedPools = [];
+  const spCard = appendText(body, "div", "");
+  spCard.className = "sbCreatorCard";
+  spCard.id = "sbCrSharedPoolsCard";
+  const spHead = appendText(spCard, "div", "");
+  spHead.className = "sbCreatorCardHead";
+  appendText(spHead, "h3", `Shared Resource Pools (${d.sharedPools.length})`);
+  const addSpBtn = appendText(spHead, "button", "+ Add shared pool");
+  addSpBtn.type = "button";
+  addSpBtn.id = "sbCrAddSharedPoolBtn";
+  addSpBtn.addEventListener("click", () => {
+    const baseSlug = sbCreatorSlug(d.name || "statblock");
+    const num = d.sharedPools.length + 1;
+    d.sharedPools.push({
+      id: `sb_${baseSlug}_shared_${num}`,
+      name: num === 1 ? "Channel the Force" : `Shared Pool ${num}`,
+      max: "2",
+      recharge: "long",
+      rechargeNote: "",
+      _raw: null,
+      _edited: true
+    });
+    _renderStatblockCreator();
+    getElementById(`sbCrSharedPoolName_${d.sharedPools.length - 1}`)?.focus();
+  });
+
+  if (!d.sharedPools.length) {
+    appendText(spCard, "p", "No shared pools yet. Add a shared pool (e.g., Channel the Force 2/Day) and link it from multiple actions, bonus actions, or reactions.").className = "muted sbCreatorEmptyHint";
+  } else {
+    const spList = appendText(spCard, "div", "");
+    spList.className = "sbCreatorTraitList";
+    d.sharedPools.forEach((sp, spIdx) => {
+      const spRow = appendText(spList, "div", "");
+      spRow.className = "sbCreatorTraitItem sbCreatorSharedPoolRow";
+
+      const spTop = appendText(spRow, "div", "");
+      spTop.className = "sbCreatorMechRowHead";
+      appendText(spTop, "strong", sp.name || `Shared Pool #${spIdx + 1}`);
+      const rmSp = appendText(spTop, "button", "Remove");
+      rmSp.type = "button";
+      rmSp.className = "sbCreatorRemoveBtn";
+      rmSp.id = `sbCrSharedPoolRm_${spIdx}`;
+      rmSp.addEventListener("click", () => {
+        d.sharedPools.splice(spIdx, 1);
+        _renderStatblockCreator();
+      });
+
+      const spGrid = appendText(spRow, "div", "");
+      spGrid.className = "sbCreatorGrid";
+      const spNameIn = _sbCreatorMakeInput("text", sp.name || "", {
+        id: `sbCrSharedPoolName_${spIdx}`, placeholder: "e.g., Channel the Force", maxlength: "80"
+      });
+      spNameIn.addEventListener("input", () => { sp.name = spNameIn.value; sp._edited = true; });
+      _sbCreatorLabeledField(spGrid, "Pool name", spNameIn);
+
+      const spIdIn = _sbCreatorMakeInput("text", sp.id || "", {
+        id: `sbCrSharedPoolId_${spIdx}`, placeholder: "e.g., sb_channel_the_force", maxlength: "80"
+      });
+      spIdIn.addEventListener("input", () => { sp.id = spIdIn.value; sp._edited = true; });
+      _sbCreatorLabeledField(spGrid, "Pool ID", spIdIn);
+
+      const spMaxIn = _sbCreatorMakeInput("text", sp.max || "2", {
+        id: `sbCrSharedPoolMax_${spIdx}`, placeholder: "e.g., 2", maxlength: "24"
+      });
+      spMaxIn.addEventListener("input", () => { sp.max = spMaxIn.value; sp._edited = true; });
+      _sbCreatorLabeledField(spGrid, "Max uses", spMaxIn);
+
+      const rechPills = _sbCreatorPillGroup({
+        id: `sbCrSharedPoolRech_${spIdx}`,
+        label: "Recharge",
+        options: SB_CREATOR_RESOURCE_RECHARGES,
+        value: sp.recharge || "long",
+        onSelect: val => { sp.recharge = val; sp._edited = true; _renderStatblockCreator(); }
+      });
+      spRow.append(rechPills);
+    });
+  }
 }
 
 function _renderSbTabLegendaryLair(body, d) {
@@ -5324,6 +8409,7 @@ function _renderSbTabLegendaryLair(body, d) {
       _renderSbStructuredMechanicsSection(row, la, {
         idPrefix: "sbCrLeg",
         idx,
+        isZoneEntry: true,
         onMutate: () => { d.legendary._edited = true; }
       });
     });
@@ -5447,6 +8533,7 @@ function _renderSbTabLegendaryLair(body, d) {
       _renderSbStructuredMechanicsSection(row, la, {
         idPrefix: "sbCrLair",
         idx,
+        isZoneEntry: true,
         onMutate: () => { d.lair._edited = true; }
       });
     });
@@ -5897,7 +8984,43 @@ function _renderSbTabTraits(body, d) {
   const traitsHead = appendText(traitsCard, "div", "");
   traitsHead.className = "sbCreatorCardHead";
   appendText(traitsHead, "h3", `Structured Traits (${d.traits.length})`);
-  const addTraitBtn = appendText(traitsHead, "button", "+ Add trait");
+  const traitsBtnGroup = appendText(traitsHead, "div", "");
+  traitsBtnGroup.className = "sbCreatorHeadBtns";
+
+  const addLrBtn = appendText(traitsBtnGroup, "button", "+ Legendary Resistance");
+  addLrBtn.type = "button";
+  addLrBtn.id = "sbCrAddLrPresetBtn";
+  addLrBtn.addEventListener("click", () => {
+    const lrGrant = _sbDefaultEffectDraft("actionGrant", { name: "Legendary Resistance" });
+    lrGrant.zone = "special";
+    lrGrant.name = "Legendary Resistance";
+    lrGrant.summary = "Choose to succeed on a failed saving throw.";
+    lrGrant.triggerEvent = "onFailedSave";
+    lrGrant.reactionPhase = "preDamage";
+    lrGrant.reactionModifierKind = "saveOverride";
+    lrGrant.autoSucceedSave = true;
+    const lrName = "Legendary Resistance (3/Day)";
+    lrGrant.resourceId = _sbCanonicalTraitLimResourceId(lrName, d.traits.length);
+    d.traits.push({
+      name: lrName,
+      text: `If ${d.name.trim() || "the creature"} fails a saving throw, it can choose to succeed instead.`,
+      cadence: "perDay",
+      uses: 3,
+      rechargeMin: 5,
+      reactionKind: "",
+      durationSpec: _sbDefaultDurationSpec(),
+      turnTriggers: [],
+      effects: [lrGrant],
+      _showMechanics: true,
+      _newEffectType: "combatTrait",
+      _raw: null,
+      _edited: true
+    });
+    _renderStatblockCreator();
+    getElementById("sbCrTraitName_" + (d.traits.length - 1))?.focus();
+  });
+
+  const addTraitBtn = appendText(traitsBtnGroup, "button", "+ Add trait");
   addTraitBtn.type = "button";
   addTraitBtn.id = "sbCrAddTraitBtn";
   addTraitBtn.className = "restPrimary";
@@ -6053,17 +9176,37 @@ function _renderSbTabTraits(body, d) {
     ...(d.legendary?.enabled ? d.legendary.actions : []),
     ...(d.lair?.enabled ? d.lair.actions : [])
   ];
-  const structuredCounts = { effects: 0, durations: 0, triggers: 0, zeroHp: 0 };
+  const structuredCounts = {
+    effects: 0, durations: 0, triggers: 0, zeroHp: 0,
+    multiattackSpecs: 0, gmTriggers: 0, autoSaves: 0, reactionTraits: 0,
+    sharedPools: Array.isArray(d.sharedPools) ? d.sharedPools.length : 0,
+    qualifiedDefenses: Array.isArray(d.qualifiedDefenses) ? d.qualifiedDefenses.length : 0,
+    capabilities: 0
+  };
   for (const it of allEntries) {
+    if (it?.isMultiattack && it.multiattackMode === "structured" && Array.isArray(it.multiattackModes) && it.multiattackModes.length) {
+      structuredCounts.multiattackSpecs++;
+    }
+    if (it?.resolutionKind) structuredCounts.capabilities++;
     if (it?.durationSpec?.anchor) structuredCounts.durations++;
     if (Array.isArray(it?.turnTriggers)) structuredCounts.triggers += it.turnTriggers.length;
     if (Array.isArray(it?.effects)) {
       structuredCounts.effects += it.effects.length;
       structuredCounts.zeroHp += it.effects.filter(e => e?.type === "zeroHpStopper").length;
+      structuredCounts.gmTriggers += it.effects.filter(e => e?.type === "actionGrant" && e.triggerEvent).length;
+      structuredCounts.autoSaves += it.effects.filter(e => e?.type === "actionGrant" && e.autoSucceedSave).length;
+      structuredCounts.reactionTraits += it.effects.filter(e => e?.type === "combatTrait" && (e.kind === "specialReactionPool" || e.kind === "extraReactionPerRound")).length;
     }
   }
   const structBits = [];
   if (structuredCounts.effects) structBits.push(`${structuredCounts.effects} effect${structuredCounts.effects === 1 ? "" : "s"}`);
+  if (structuredCounts.multiattackSpecs) structBits.push(`${structuredCounts.multiattackSpecs} multiattack spec`);
+  if (structuredCounts.gmTriggers) structBits.push(`${structuredCounts.gmTriggers} GM trigger${structuredCounts.gmTriggers === 1 ? "" : "s"}`);
+  if (structuredCounts.autoSaves) structBits.push(`${structuredCounts.autoSaves} auto-save`);
+  if (structuredCounts.reactionTraits) structBits.push(`${structuredCounts.reactionTraits} reaction pool`);
+  if (structuredCounts.capabilities) structBits.push(`${structuredCounts.capabilities} capability-tagged`);
+  if (structuredCounts.qualifiedDefenses) structBits.push(`${structuredCounts.qualifiedDefenses} qualified defense${structuredCounts.qualifiedDefenses === 1 ? "" : "s"}`);
+  if (structuredCounts.sharedPools) structBits.push(`${structuredCounts.sharedPools} shared pool${structuredCounts.sharedPools === 1 ? "" : "s"}`);
   if (structuredCounts.zeroHp) structBits.push(`${structuredCounts.zeroHp} 0 HP stopper${structuredCounts.zeroHp === 1 ? "" : "s"}`);
   if (structuredCounts.durations) structBits.push(`${structuredCounts.durations} duration${structuredCounts.durations === 1 ? "" : "s"}`);
   if (structuredCounts.triggers) structBits.push(`${structuredCounts.triggers} turn trigger${structuredCounts.triggers === 1 ? "" : "s"}`);
@@ -6371,4 +9514,9 @@ function openStatblockCreatorModal(trigger = null, opts = {}) {
   _renderStatblockCreator();
   if (!dlg.open) dlg.showModal();
   getElementById("statblockCreatorTitle")?.focus();
+}
+
+if (typeof globalThis !== "undefined") {
+  globalThis.SB_CREATOR_EFFECT_TYPES = SB_CREATOR_EFFECT_TYPES;
+  globalThis.SB_CREATOR_TARGET_SCOPES = SB_CREATOR_TARGET_SCOPES;
 }

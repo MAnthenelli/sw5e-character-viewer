@@ -1289,10 +1289,11 @@ function computeLevelUpPlan(profile, session, draft = null) {
     const fKey = _lvlNorm(fromName);
     postRemSession.powers = [...new Set([...(postRemSession.powers || []).filter(n => _lvlNorm(n) !== fKey), ...(newPicks || [])])];
     const knownAfterRem = new Set(postRemSession.powers.map(n => _lvlNorm(n)));
+    const bypassPrereqs = typeof isPrerequisitesDisabled === "function" && isPrerequisitesDisabled(baseSim.profile, postRemSession);
     return _lvlPowerCatalog()
       .filter(p => {
         if (p.type !== powerType) return false;
-        if ((Number(p.level) || 0) > maxLvl) return false;
+        if (!bypassPrereqs && (Number(p.level) || 0) > maxLvl) return false;
         const pk = _lvlNorm(p.name);
         if (pk === fKey || knownAfterRem.has(pk)) return false;
         if (typeof checkPowerPrerequisite === "function") {
@@ -2341,7 +2342,10 @@ function _renderLevelerHpStep(body, plan, draft) {
     _lvlEl("span", "levelerPill", "Total Level " + plan.fromLevel + " → " + plan.toLevel)
   );
   clsCard.append(clsHead);
-  clsCard.append(_lvlEl("p", "muted levelerMetaLine", "Advance an existing class or select Add another class (Multiclass) — Player's Handbook Ch. 6 ability prerequisites apply to both current and new classes."));
+  const prereqsBypassed = typeof isPrerequisitesDisabled === "function" && isPrerequisitesDisabled(plan.preview?.profile || app.character?.profile, plan.preview?.session || app.character?.session);
+  clsCard.append(_lvlEl("p", "muted levelerMetaLine", prereqsBypassed
+    ? "Advance an existing class or select Add another class (Multiclass) — prerequisites are currently bypassed (house rule)."
+    : "Advance an existing class or select Add another class (Multiclass) — Player's Handbook Ch. 6 ability prerequisites apply to both current and new classes."));
 
   const clsRow = _lvlEl("div", "row wrap levelerModeRow");
   for (const ex of plan.existingClasses) {
@@ -3139,9 +3143,11 @@ function _renderLevelerPowerPool(container, title, powerType, maxPowerLevel, bud
   const lvlSel = document.createElement("select");
   lvlSel.id = "levelerPowerLevel-" + poolKind;
   lvlSel.setAttribute("aria-label", "Filter powers by level");
+  const bypassPowerPrereqs = typeof isPrerequisitesDisabled === "function" && isPrerequisitesDisabled(plan.preview?.profile, plan.preview?.session);
+  const effectiveMaxPowerLevel = bypassPowerPrereqs ? 9 : maxPowerLevel;
   lvlSel.append(new Option("All levels", "all"));
   lvlSel.append(new Option("At-will (L0)", "0"));
-  for (let l = 1; l <= maxPowerLevel; l++) lvlSel.append(new Option("Level " + l, String(l)));
+  for (let l = 1; l <= effectiveMaxPowerLevel; l++) lvlSel.append(new Option("Level " + l, String(l)));
   lvlSel.value = draft.ui.powerLevel || "all";
   lvlSel.addEventListener("change", () => {
     draft.ui.powerLevel = lvlSel.value;
@@ -3159,7 +3165,7 @@ function _renderLevelerPowerPool(container, title, powerType, maxPowerLevel, bud
   const eligible = _lvlPowerCatalog()
     .filter(p => {
       if (p.type !== powerType) return false;
-      if ((Number(p.level) || 0) > maxPowerLevel) return false;
+      if ((Number(p.level) || 0) > effectiveMaxPowerLevel) return false;
       if (alreadyKnown.has(_lvlNorm(p.name)) && !selectedSet.has(_lvlNorm(p.name))) return false;
       if (powerType === "Force" && alignF !== "all" && p.alignment !== alignF) return false;
       if (lvlF !== "all" && String(Number(p.level) || 0) !== lvlF) return false;

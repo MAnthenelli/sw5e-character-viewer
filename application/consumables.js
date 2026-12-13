@@ -242,16 +242,6 @@ function consumableSpec(rule) {
       note: (p.launcher || "Launcher") + " ammunition: DC " + (p.saveDC || 14) + " " + (p.saveAbility || "Dexterity") + " save (" + (p.damage || "") + ", half on pass)."
     };
   }
-  if (cat === "Utility" && /^fire extinguisher$/i.test(name)) {
-    return {
-      verb: "Use",
-      combat: "action",
-      selfAllowed: false,
-      maxUses: 5,
-      useLabel: "uses",
-      note: "Expend 1 use (5 per extinguisher) as an action to create a 15-foot cone of misty air for 6 seconds, extinguishing unenhanced fires; creatures in the cone must make a DC 14 Constitution saving throw or be blinded until the start of their next turn (immune on success)."
-    };
-  }
   return null;
 }
 
@@ -262,8 +252,16 @@ function consumableUsesRemaining(item, spec) {
 }
 
 function useConsumableItem(itemId, options = {}) {
-  const { profile, session } = app.character;
-  const item = session.equipped.find(entry => entry.id === itemId);
+  const actor = (options && options.actor && options.actor.profile && options.actor.session)
+    ? options.actor
+    : (typeof app !== "undefined" ? app.character : null);
+  if (!actor || !actor.profile || !actor.session) return;
+  const { profile, session } = actor;
+  const hostAdapter = options?.hostAdapter || null;
+  if (hostAdapter && typeof hostAdapter.onUseConsumable === "function") {
+    return hostAdapter.onUseConsumable(itemId, options);
+  }
+  const item = (session.equipped || []).find(entry => entry.id === itemId);
   if (!item) return;
   const rule = itemRule(item.name, item);
   const spec = consumableSpec(rule);
@@ -281,7 +279,11 @@ function useConsumableItem(itemId, options = {}) {
     : (typeof isEquipmentConsumptionTracked === "function" ? isEquipmentConsumptionTracked(session) : true);
   const label = spec.verb + " " + item.name;
 
-  update(label, (next, prof) => {
+  const runMutation = (hostAdapter && typeof hostAdapter.mutate === "function")
+    ? (lbl, fn) => hostAdapter.mutate(lbl, fn, { turnSlot: options.turnSlot || null })
+    : (lbl, fn) => update(lbl, fn);
+
+  runMutation(label, (next, prof) => {
     const found = next.equipped.find(entry => entry.id === itemId);
     if (!found) return;
     if (shouldConsume) {
@@ -412,9 +414,15 @@ function useConsumableItem(itemId, options = {}) {
   });
 }
 
-function openConsumableDialog(itemId, trigger) {
-  const { profile, session } = app.character;
-  const item = session.equipped.find(entry => entry.id === itemId);
+function openConsumableDialog(itemId, trigger, options = {}) {
+  const actor = (options && options.actor && options.actor.profile && options.actor.session)
+    ? options.actor
+    : (typeof app !== "undefined" ? app.character : null);
+  if (!actor || !actor.profile || !actor.session) return;
+  const { profile, session } = actor;
+  const hostAdapter = options?.hostAdapter || null;
+  const encounterTargets = Array.isArray(options?.encounterTargets) ? options.encounterTargets : null;
+  const item = (session.equipped || []).find(entry => entry.id === itemId);
   const rule = item && itemRule(item.name, item);
   const spec = consumableSpec(rule);
   if (!item || !spec) return;
@@ -661,7 +669,25 @@ function openConsumableDialog(itemId, trigger) {
   // Direct target selection chips (no clunky <select>)
   const targetOptions = [];
   const allowSelf = Boolean(spec.selfAllowed || traumakitEnh);
-  if (allowSelf) targetOptions.push({ value: "self", label: profile.name + " (self)" });
+  const selfEncTarget = encounterTargets ? encounterTargets.find(t => t && t.isSelf) : null;
+  if (allowSelf) {
+    targetOptions.push({
+      value: "self",
+      combatantId: selfEncTarget?.id || options?.combatantId || "",
+      label: profile.name + " (self)"
+    });
+  }
+  if (encounterTargets && !spec.weaponTarget && !spec.explosive && !spec.areaAmmo) {
+    for (const et of encounterTargets) {
+      if (!et || et.isSelf) continue;
+      targetOptions.push({
+        value: "combatant:" + et.id,
+        combatantId: et.id,
+        isDroid: Boolean(et.isDroid),
+        label: et.name + (Number.isFinite(Number(et.hp)) && Number.isFinite(Number(et.maxHp)) ? (" (" + et.hp + "/" + et.maxHp + " HP)") : "")
+      });
+    }
+  }
   if (spec.weaponTarget) {
     for (const eq of session.equipped) {
       if (eq.stored) continue;
@@ -832,10 +858,14 @@ function openConsumableDialog(itemId, trigger) {
 
   const syncUI = () => {
     const isSelf = targetVal === "self";
-    if (spec.creatureRestriction === "living" && droidSelf && isSelf) {
+    const isEncCombatant = targetVal.startsWith("combatant:");
+    const selectedTargetOpt = targetOptions.find(o => o.value === targetVal) || null;
+    const targetIsDroid = isSelf ? droidSelf : Boolean(selectedTargetOpt?.isDroid);
+    const applyDirectHealing = isSelf || isEncCombatant;
+    if (spec.creatureRestriction === "living" && targetIsDroid && applyDirectHealing) {
       warningBox.textContent = "SW5e rule: " + item.name + " only works on beasts or humanoids (not droids or constructs). Switch target to Another creature or use a Repair kit.";
       warningBox.hidden = false;
-    } else if (spec.creatureRestriction === "droid" && !droidSelf && isSelf) {
+    } else if (spec.creatureRestriction === "droid" && !targetIsDroid && applyDirectHealing) {
       warningBox.textContent = "SW5e rule: " + item.name + " only works on droids or constructs. Switch target to Another creature or use a Medpac.";
       warningBox.hidden = false;
     } else {
@@ -844,10 +874,10 @@ function openConsumableDialog(itemId, trigger) {
 
     if (dieFieldWrap && dieField) {
       if (typeof dieField.syncPreview === "function") dieField.syncPreview();
-      dieFieldWrap.hidden = !isSelf;
-      dieField.input.required = isSelf;
-      if (allyHint) allyHint.hidden = isSelf;
-      if (isSelf) {
+      dieFieldWrap.hidden = !applyDirectHealing;
+      dieField.input.required = applyDirectHealing;
+      if (allyHint) allyHint.hidden = applyDirectHealing;
+      if (applyDirectHealing) {
         const total = dieField.getTotal();
         confirm.disabled = !Number.isFinite(total);
         confirm.textContent = Number.isFinite(total)
@@ -861,8 +891,8 @@ function openConsumableDialog(itemId, trigger) {
 
     if (tendFieldWrap && tendDieField) {
       if (typeof tendDieField.syncPreview === "function") tendDieField.syncPreview();
-      const showSelfTend = traumakitMode === "tend" && isSelf;
-      const showAllyTend = traumakitMode === "tend" && !isSelf;
+      const showSelfTend = traumakitMode === "tend" && applyDirectHealing;
+      const showAllyTend = traumakitMode === "tend" && !applyDirectHealing;
       tendFieldWrap.hidden = !showSelfTend;
       tendDieField.input.required = showSelfTend;
       if (tendAllyHint) tendAllyHint.hidden = !showAllyTend;
@@ -916,14 +946,17 @@ function openConsumableDialog(itemId, trigger) {
     event.preventDefault();
     if (confirm.disabled) return;
     const isSelf = targetVal === "self";
+    const isEncCombatant = targetVal.startsWith("combatant:");
+    const applyDirectHealing = isSelf || isEncCombatant;
     const activeDieField = (spec.traumakit && traumakitMode === "tend") ? tendDieField : dieField;
-    const healing = (isSelf && activeDieField) ? activeDieField.getTotal() : 0;
-    if (isSelf && (spec.hitDieHealing || (spec.traumakit && traumakitMode === "tend")) && !Number.isFinite(healing)) return;
+    const healing = (applyDirectHealing && activeDieField) ? activeDieField.getTotal() : 0;
+    if (applyDirectHealing && (spec.hitDieHealing || (spec.traumakit && traumakitMode === "tend")) && !Number.isFinite(healing)) return;
     const selectedOpt = targetOptions.find(o => o.value === targetVal);
     const targetLabel = recipientInput.value.trim() || selectedOpt?.label || "Another creature";
     dialog.close();
     useConsumableItem(itemId, {
       target: isSelf ? "self" : "other",
+      targetCombatantId: selectedOpt?.combatantId || "",
       targetLabel,
       targetItemId: selectedOpt?.itemId || "",
       useCost: selectedFireMode?.cost || 1,
@@ -931,7 +964,10 @@ function openConsumableDialog(itemId, trigger) {
       healing: Number.isFinite(healing) ? healing : 0,
       mode: spec.antitoxModes ? antitoxMode : (spec.traumakit ? traumakitMode : ""),
       note: recipientInput.value.trim(),
-      consumeInventory: consumeInput.checked
+      consumeInventory: consumeInput.checked,
+      ...(options?.actor ? { actor: options.actor } : {}),
+      ...(hostAdapter ? { hostAdapter } : {}),
+      ...(options?.turnSlot ? { turnSlot: options.turnSlot } : {})
     });
   });
 
@@ -939,9 +975,13 @@ function openConsumableDialog(itemId, trigger) {
   if (targetVal === "self" && dieField) dieField.input.focus();
 }
 
-function openPoisonApplyDialog(poisonApplySpec, ag, linkedRes, trigger) {
-  if (!poisonApplySpec || !app?.character) return;
-  const { profile, session } = app.character;
+function openPoisonApplyDialog(poisonApplySpec, ag, linkedRes, trigger, options = {}) {
+  const actor = (options && options.actor && options.actor.profile && options.actor.session)
+    ? options.actor
+    : (typeof app !== "undefined" ? app?.character : null);
+  if (!poisonApplySpec || !actor || !actor.profile || !actor.session) return;
+  const { profile, session } = actor;
+  const hostAdapter = options?.hostAdapter || null;
 
   if (poisonApplySpec.mode === "carriedPoison") {
     const carriedPoisons = (session.equipped || []).filter(eq => {
@@ -950,7 +990,7 @@ function openPoisonApplyDialog(poisonApplySpec, ag, linkedRes, trigger) {
       return Boolean(spec?.poisonEligible);
     });
     if (carriedPoisons.length === 1) {
-      openConsumableDialog(carriedPoisons[0].id, trigger);
+      openConsumableDialog(carriedPoisons[0].id, trigger, options);
       return;
     }
     const { dialog, form, body, confirm } = createModalFrame(ag?.name || "Apply Poison", trigger);
@@ -980,7 +1020,7 @@ function openPoisonApplyDialog(poisonApplySpec, ag, linkedRes, trigger) {
     form.addEventListener("submit", e => {
       e.preventDefault();
       dialog.close();
-      openConsumableDialog(pickedId, trigger);
+      openConsumableDialog(pickedId, trigger, options);
     });
     dialog.showModal();
     return;
@@ -1075,7 +1115,7 @@ function openPoisonApplyDialog(poisonApplySpec, ag, linkedRes, trigger) {
     const targetItemId = selectedOpt?.itemId || "";
     const noteText = noteInput.value.trim();
     dialog.close();
-    update("Applied " + poisonName + (selectedOpt?.itemId ? (" to " + selectedOpt.label) : ""), next => {
+    (hostAdapter && typeof hostAdapter.mutate === "function" ? (lbl, fn) => hostAdapter.mutate(lbl, fn, { turnSlot: options?.turnSlot || null }) : update)("Applied " + poisonName + (selectedOpt?.itemId ? (" to " + selectedOpt.label) : ""), next => {
       if (linkedRes?.id) {
         next.spent = next.spent || {};
         next.spent[linkedRes.id] = (next.spent[linkedRes.id] || 0) + 1;

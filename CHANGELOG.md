@@ -1,5 +1,12 @@
 # SW5e Character Viewer — Patch Notes
 
+## Phase 8 — Systemic Rule-Element Wiring & Higher-Order Interactions — v1503 (2026-12-13)
+
+- Complete Rule-Element Wiring Across Classes, Powers & Statblocks: All 3,943 executable action grants, Force/Tech powers, and NPC/companion statblock actions are wired into structured effect primitives with zero untagged rules, powering live roll bonuses, DCs, resource spends, and active-effect summaries.
+- Cleaner Combat Actions & Weapon Focus/Supremacy Upgrades: Weapon Focus and Weapon Supremacy grants interpolate live attack DCs and reload values cleanly, deduplicate superseded notes/upgrades without hiding sibling options, and disambiguate multi-grant bonus weapon actions.
+- Accurate Defenses, Active Effects & Companion Math: Conditional damage resistances surface directly in the Defense pill and source popover, duplicate active-effect choice tags are consolidated, and companion natural weapon attack bonuses no longer double-count active effect modifiers.
+- Statblock Resource Tracking & Play View Polish: Limited-use statblock abilities persist spend counts cleanly, and initial Play View loading avoids flashing empty-sheet previews or lagging top-bar audit state when switching characters.
+
 ## Pre-Phase 7 UX Polish Checkpoint (M7u.27–M7u.28) — v649 (2026-12-05)
 
 - Landing page now displays a single SW5e brand logo in the top header (#topBrandLogo) instead of repeating it in the hero banner.

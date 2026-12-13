@@ -1,15 +1,20 @@
 /* ============================================================================
-   Pass 6T.32a: Offline Send Feedback Modal & Diagnostic Snapshot
+   Pass 6T.32a / Pass 8.F1: One-Click Anonymous In-App Feedback Modal (GAS)
    Lazy-loaded via loadLazyScript("application/feedback.js"); precached in sw.js.
-   Offline-first feedback composer targeting sw5e.viewer.feedback@gmail.com with
-   3 plain-English category chips, pure null-safe diagnostic snapshot helper,
-   non-mutating personal-info stripping, collapsed preview disclosure, and
-   1-step mailto: (~1,500-char cap) / 2-step download + email + copy actions.
+   Offline-first feedback composer submitting anonymously via Google Apps Script
+   Web App (CORS-simple POST, credentials: "omit"), with recursive data:image/
+   wire scrubbing (180 KB cap), lightweight device-local offline/error draft
+   persistence, collapsed preview disclosure, and non-<details> manual
+   Download / mailto: / Copy fallbacks targeting sw5e.viewer.feedback@gmail.com.
    Zero external CDN dependencies; strict docs/ui-style-guide.md compliance.
    ============================================================================ */
 
 const SW5E_FEEDBACK_EMAIL = "sw5e.viewer.feedback@gmail.com";
 const SW5E_FEEDBACK_MAILTO_MAX = 1500;
+const SW5E_FEEDBACK_ENDPOINT = "https://script.google.com/macros/s/AKfycbx0ZLErfH8Gl2l_LCrSg4fl2VeZpkDVy-0mycNJYOgV3I50SLYbBIniUZXG1fqY8MvbbQ/exec";
+const SW5E_FEEDBACK_DRAFT_KEY = "sw5e.feedbackDraft.v1";
+const SW5E_FEEDBACK_WIRE_JSON_MAX = 180000;
+const SW5E_FEEDBACK_TIMEOUT_MS = 12000;
 
 const SW5E_FEEDBACK_CATEGORIES = Object.freeze([
   Object.freeze({
@@ -36,7 +41,7 @@ const SW5E_FEEDBACK_CATEGORIES = Object.freeze([
     subjectTag: "[SW5e Idea]",
     defaultSubject: "Feature suggestion",
     promptLabel: "What would make the sheet more useful?",
-    placeholder: "Example: A quick button to track temporary Force points separately during boss fights...",
+    placeholder: "Example: I wish I could import custom crests and move or resize them more precisely...",
     defaultIncludeBuild: false
   })
 ]);
@@ -337,6 +342,114 @@ function buildFeedbackExportPayload(character, opts = {}) {
   };
 }
 
+function _scrubImageDataUris(node, seen = new WeakSet()) {
+  if (!node || typeof node !== "object") return;
+  if (seen.has(node)) return;
+  seen.add(node);
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) {
+      const v = node[i];
+      if (typeof v === "string") {
+        if (v.startsWith("data:image/")) node[i] = "";
+      } else if (v && typeof v === "object") {
+        _scrubImageDataUris(v, seen);
+      }
+    }
+    return;
+  }
+  for (const key of Object.keys(node)) {
+    const v = node[key];
+    if (typeof v === "string") {
+      if (v.startsWith("data:image/")) node[key] = "";
+    } else if (v && typeof v === "object") {
+      _scrubImageDataUris(v, seen);
+    }
+  }
+}
+
+function buildFeedbackWirePayload(character, { stripPersonal = true } = {}) {
+  const exported = buildFeedbackExportPayload(character, { stripPersonal });
+  if (!exported) {
+    return { json: "", filename: "", omittedReason: "" };
+  }
+  _scrubImageDataUris(exported);
+  const filename = buildFeedbackFilename(character?.profile || null);
+  const json = JSON.stringify(exported);
+  if (json.length > SW5E_FEEDBACK_WIRE_JSON_MAX) {
+    return {
+      json: "",
+      filename,
+      omittedReason: `Build JSON omitted (${Math.ceil(json.length / 1024)} KB exceeded the 180 KB wire cap).`
+    };
+  }
+  return { json, filename, omittedReason: "" };
+}
+
+async function submitFeedbackPayload(
+  payload,
+  {
+    endpoint = SW5E_FEEDBACK_ENDPOINT,
+    fetchImpl = globalThis.fetch,
+    timeoutMs = SW5E_FEEDBACK_TIMEOUT_MS
+  } = {}
+) {
+  if (typeof navigator !== "undefined" && navigator && navigator.onLine === false) {
+    return { ok: false, error: "offline" };
+  }
+  if (typeof fetchImpl !== "function") {
+    return { ok: false, error: "network" };
+  }
+  const hasAbort = typeof AbortController === "function";
+  const controller = hasAbort ? new AbortController() : null;
+  let timedOut = false;
+  let timer = null;
+  if (controller && Number.isFinite(timeoutMs) && timeoutMs > 0) {
+    timer = setTimeout(() => {
+      timedOut = true;
+      try { controller.abort(); } catch {}
+    }, timeoutMs);
+  }
+  try {
+    const reqInit = {
+      method: "POST",
+      mode: "cors",
+      credentials: "omit",
+      redirect: "follow",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload)
+    };
+    if (controller) reqInit.signal = controller.signal;
+    const res = await fetchImpl(endpoint, reqInit);
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {}
+    if (res && res.ok && data && data.ok === true) {
+      return {
+        ok: true,
+        refId: String(data.refId || ""),
+        duplicate: Boolean(data.duplicate)
+      };
+    }
+    if (data && typeof data.error === "string" && data.error.trim()) {
+      return { ok: false, error: data.error.trim() };
+    }
+    if (res && res.status === 429) return { ok: false, error: "rate_limited" };
+    if (res && res.status === 413) return { ok: false, error: "payload_too_large" };
+    return { ok: false, error: "invalid_response" };
+  } catch (err) {
+    if (timedOut || err?.name === "AbortError") {
+      return { ok: false, error: "timeout" };
+    }
+    if (typeof navigator !== "undefined" && navigator && navigator.onLine === false) {
+      return { ok: false, error: "offline" };
+    }
+    return { ok: false, error: "network" };
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
 function buildFeedbackEmailContent(params = {}) {
   const cat = getFeedbackCategory(params.categoryId);
   const rawDesc = String(params.description || "").trim();
@@ -399,6 +512,94 @@ function buildFeedbackEmailContent(params = {}) {
   };
 }
 
+function _getFeedbackOrigin() {
+  try {
+    if (typeof window !== "undefined" && window.location) {
+      if (window.location.protocol === "file:") return "file://";
+      const orig = String(window.location.origin || "").trim();
+      if (orig && orig !== "null") return orig.slice(0, 200);
+    }
+  } catch {}
+  return "file://";
+}
+
+function _formatFeedbackContextLabel(contextOpts) {
+  const ctx = contextOpts && typeof contextOpts === "object" ? contextOpts : {};
+  const viewStr = String(ctx.activeView || "").trim();
+  const itemStr = String(ctx.itemName || "").trim();
+  const srcStr = String(ctx.sourcebook || "").trim();
+  if (!viewStr && !itemStr) return "";
+  const itemFull = itemStr ? (srcStr ? `${itemStr} (${srcStr})` : itemStr) : "";
+  if (viewStr && itemFull && itemStr.toLowerCase().startsWith(viewStr.toLowerCase())) {
+    return `From ${itemFull}`;
+  }
+  const parts = [];
+  if (viewStr) parts.push(`From ${viewStr}`);
+  if (itemFull) parts.push(itemFull);
+  return parts.join(" — ");
+}
+
+let _feedbackMemoryDraft = null;
+
+function _saveFeedbackDraft(draft) {
+  const payload = {
+    categoryId: getFeedbackCategory(draft?.categoryId).id,
+    description: String(draft?.description || "").slice(0, 4000),
+    contact: String(draft?.contact || "").slice(0, 200)
+  };
+  const serialized = JSON.stringify(payload);
+  if (serialized.length > 5120) return;
+  _feedbackMemoryDraft = payload;
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(SW5E_FEEDBACK_DRAFT_KEY, serialized);
+    }
+  } catch {}
+}
+
+function _loadFeedbackDraft() {
+  try {
+    if (typeof localStorage !== "undefined") {
+      const raw = localStorage.getItem(SW5E_FEEDBACK_DRAFT_KEY);
+      if (raw && raw.length <= 5120) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          return {
+            categoryId: getFeedbackCategory(parsed.categoryId).id,
+            description: typeof parsed.description === "string" ? parsed.description.slice(0, 4000) : "",
+            contact: typeof parsed.contact === "string" ? parsed.contact.slice(0, 200) : ""
+          };
+        }
+      }
+    }
+  } catch {}
+  return _feedbackMemoryDraft ? { ..._feedbackMemoryDraft } : null;
+}
+
+function _clearFeedbackDraft() {
+  _feedbackMemoryDraft = null;
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem(SW5E_FEEDBACK_DRAFT_KEY);
+    }
+  } catch {}
+}
+
+function _formatFeedbackErrorMessage(errorCode) {
+  switch (errorCode) {
+    case "offline":
+      return "You appear to be offline. Your draft is saved locally — use the manual Copy, Download, or Email options below.";
+    case "timeout":
+      return "Submission timed out. Your draft is saved locally — retry or use the manual Copy, Download, or Email options below.";
+    case "rate_limited":
+      return "Too many feedback requests right now. Your draft is saved locally — try again shortly or use the manual options below.";
+    case "payload_too_large":
+      return "Feedback payload was too large to send directly. Your draft is saved locally — use the manual Download and Email options below.";
+    default:
+      return "Could not reach the feedback service right now. Your draft is saved locally — use the manual Copy, Download, or Email options below.";
+  }
+}
+
 function _readFeedbackRuntimeEnv(opts = {}) {
   const theme = document.body?.dataset?.theme
     || (document.body?.classList?.contains("light") ? "light" : "dark");
@@ -449,7 +650,7 @@ function _ensureFeedbackModal() {
   dlg.setAttribute("aria-labelledby", "feedbackModalTitle");
   dlg.innerHTML = [
     '<div class="dialogHeader">',
-    '  <div><h2 id="feedbackModalTitle" tabindex="-1">Send Feedback</h2><div id="feedbackModalSub" class="muted">Offline-friendly report composer — nothing is sent automatically</div></div>',
+    '  <div><h2 id="feedbackModalTitle" tabindex="-1">Send Feedback</h2><div id="feedbackModalSub" class="muted">One-click anonymous feedback — offline &amp; email options below</div></div>',
     '  <button type="button" id="closeFeedbackModal" class="dialogClose" aria-label="Close">×</button>',
     '</div>',
     '<div id="feedbackModalBody" class="dialogBody feedbackBody">',
@@ -460,8 +661,17 @@ function _ensureFeedbackModal() {
     '  </section>',
     '  <section class="feedbackSection">',
     '    <label id="feedbackDescriptionLabel" class="feedbackFieldLabel" for="feedbackDescription">What happened, and what did you expect?</label>',
-    '    <textarea id="feedbackDescription" class="feedbackTextarea" rows="4" spellcheck="true"></textarea>',
+    '    <textarea id="feedbackDescription" class="feedbackTextarea" rows="4" maxlength="4000" spellcheck="true"></textarea>',
     '  </section>',
+    '  <section class="feedbackSection">',
+    '    <label class="feedbackFieldLabel" for="feedbackContact">Want a reply? (optional — email, Discord, or GitHub)</label>',
+    '    <input type="text" id="feedbackContact" class="feedbackInput" maxlength="200" autocomplete="off">',
+    '    <span class="feedbackCheckHint muted">Leave blank to stay completely anonymous.</span>',
+    '  </section>',
+    '  <div class="feedbackHpField" aria-hidden="true">',
+    '    <label for="feedbackWebsite">Website</label>',
+    '    <input type="text" id="feedbackWebsite" name="website" tabindex="-1" autocomplete="off" value="">',
+    '  </div>',
     '  <section class="feedbackSection feedbackOptionsBox" aria-label="Attachment and privacy options">',
     '    <label class="feedbackCheckRow">',
     '      <input type="checkbox" id="feedbackIncludeBuild">',
@@ -474,7 +684,7 @@ function _ensureFeedbackModal() {
     '      <input type="checkbox" id="feedbackStripPersonal" checked>',
     '      <span class="feedbackCheckText">',
     '        <span class="feedbackCheckTitle">Strip personal notes, backstory &amp; custom portrait</span>',
-    '        <span class="feedbackCheckHint muted">Only affects the downloaded file — your saved sheet stays untouched.</span>',
+    '        <span class="feedbackCheckHint muted">Only affects the attached or downloaded file — your saved sheet stays untouched.</span>',
     '      </span>',
     '    </label>',
     '  </section>',
@@ -483,15 +693,21 @@ function _ensureFeedbackModal() {
     '    <div id="feedbackPreviewContent" class="feedbackPreviewContent"></div>',
     '  </details>',
     '  <div class="feedbackActionsBlock">',
-    '    <div id="feedbackPrimaryActions" class="feedbackPrimaryActions">',
-    '      <button type="button" id="feedbackDownloadBtn" class="feedbackBtn feedbackBtnPrimary" hidden>1. Download character file</button>',
-    '      <a id="feedbackMailtoBtn" class="feedbackBtn feedbackBtnPrimary" href="mailto:sw5e.viewer.feedback@gmail.com">Open email draft</a>',
-    '    </div>',
-    '    <div class="feedbackSecondaryActions">',
-    '      <button type="button" id="feedbackCopyMsgBtn" class="feedbackBtn">Copy message</button>',
-    '      <button type="button" id="feedbackCopyEmailBtn" class="feedbackBtn">Copy email</button>',
+    '    <div class="feedbackSubmitRow">',
+    '      <button type="button" id="feedbackSubmitBtn" class="feedbackBtn feedbackBtnPrimary" disabled>Send feedback</button>',
     '    </div>',
     '    <p id="feedbackModalStatus" class="feedbackStatus muted" role="status" aria-live="polite"></p>',
+    '    <button type="button" id="feedbackFallbackToggle" class="feedbackFallbackToggle" aria-expanded="false" aria-controls="feedbackFallbackPanel">Offline or prefer email?</button>',
+    '    <div id="feedbackFallbackPanel" class="feedbackFallbackPanel" hidden>',
+    '      <div id="feedbackPrimaryActions" class="feedbackPrimaryActions">',
+    '        <button type="button" id="feedbackDownloadBtn" class="feedbackBtn feedbackBtnPrimary" hidden>1. Download character file</button>',
+    '        <a id="feedbackMailtoBtn" class="feedbackBtn feedbackBtnPrimary" href="mailto:sw5e.viewer.feedback@gmail.com">Open email draft</a>',
+    '      </div>',
+    '      <div class="feedbackSecondaryActions">',
+    '        <button type="button" id="feedbackCopyMsgBtn" class="feedbackBtn">Copy message</button>',
+    '        <button type="button" id="feedbackCopyEmailBtn" class="feedbackBtn">Copy email</button>',
+    '      </div>',
+    '    </div>',
     '  </div>',
     '</div>',
     '<footer class="row wrap dialogFooter">',
@@ -525,7 +741,7 @@ function _ensureFeedbackModal() {
     btn.textContent = cat.label;
     btn.addEventListener("click", () => {
       const st = dlg._feedbackState;
-      if (!st) return;
+      if (!st || st.submitting) return;
       st.categoryId = cat.id;
       if (!st.userToggledBuild) {
         st.includeBuild = Boolean(st.hasCharacter && cat.defaultIncludeBuild);
@@ -542,6 +758,12 @@ function _ensureFeedbackModal() {
     _syncFeedbackModalUI(dlg);
   });
 
+  dlg.querySelector("#feedbackContact").addEventListener("input", ev => {
+    if (!dlg._feedbackState) return;
+    dlg._feedbackState.contact = ev.target.value;
+    _syncFeedbackModalUI(dlg);
+  });
+
   dlg.querySelector("#feedbackIncludeBuild").addEventListener("change", ev => {
     if (!dlg._feedbackState) return;
     dlg._feedbackState.userToggledBuild = true;
@@ -554,6 +776,75 @@ function _ensureFeedbackModal() {
     if (!dlg._feedbackState) return;
     dlg._feedbackState.stripPersonal = Boolean(ev.target.checked);
     dlg._feedbackState.downloaded = false;
+    _syncFeedbackModalUI(dlg);
+  });
+
+  dlg.querySelector("#feedbackFallbackToggle").addEventListener("click", () => {
+    const st = dlg._feedbackState;
+    if (!st) return;
+    st.fallbackOpen = !st.fallbackOpen;
+    _syncFeedbackModalUI(dlg);
+  });
+
+  dlg.querySelector("#feedbackSubmitBtn").addEventListener("click", async () => {
+    const st = dlg._feedbackState;
+    if (!st || st.submitting) return;
+    const message = String(st.description || "").trim().slice(0, 4000);
+    if (!message) return;
+
+    st.submitting = true;
+    st.statusTone = "";
+    st.statusText = "";
+    _syncFeedbackModalUI(dlg);
+
+    const ch = typeof app !== "undefined" ? app.character : null;
+    const email = _computeCurrentFeedbackEmail(dlg);
+    const includeBuild = Boolean(st.hasCharacter && st.includeBuild);
+    const wire = includeBuild
+      ? buildFeedbackWirePayload(ch, { stripPersonal: st.stripPersonal })
+      : { json: "", filename: "", omittedReason: "" };
+
+    const diagLines = formatFeedbackDiagnosticLines(email.snapshot);
+    if (wire.omittedReason) diagLines.push(wire.omittedReason);
+    const diagnosticText = diagLines.join("\n").slice(0, 8000);
+    const contextLabel = _formatFeedbackContextLabel(st.contextOpts).slice(0, 200);
+    const hpInput = dlg.querySelector("#feedbackWebsite");
+
+    const wireBody = {
+      category: getFeedbackCategory(st.categoryId).id,
+      message,
+      contact: String(st.contact || "").trim().slice(0, 200),
+      contextLabel,
+      origin: _getFeedbackOrigin(),
+      appVersion: String(typeof SW5E_APP_VERSION !== "undefined" ? SW5E_APP_VERSION : "unknown").slice(0, 40),
+      diagnosticText,
+      buildJson: wire.json || "",
+      buildFilename: wire.json ? wire.filename : "",
+      dwellMs: Math.max(0, Date.now() - (Number(st.openedAt) || Date.now())),
+      website: hpInput ? String(hpInput.value || "") : ""
+    };
+
+    const result = await submitFeedbackPayload(wireBody);
+    st.submitting = false;
+
+    if (result.ok) {
+      _clearFeedbackDraft();
+      st.description = "";
+      st.contact = "";
+      st.statusTone = "success";
+      st.statusText = result.duplicate
+        ? `Already received (Reference: ${result.refId})`
+        : `Feedback sent! Reference: ${result.refId}`;
+    } else {
+      _saveFeedbackDraft({
+        categoryId: st.categoryId,
+        description: st.description,
+        contact: st.contact
+      });
+      st.fallbackOpen = true;
+      st.statusTone = "warn";
+      st.statusText = _formatFeedbackErrorMessage(result.error);
+    }
     _syncFeedbackModalUI(dlg);
   });
 
@@ -575,6 +866,7 @@ function _ensureFeedbackModal() {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     st.downloaded = true;
+    st.statusTone = "";
     st.statusText = `Downloaded ${filename} — attach it to your email in Step 2.`;
     _syncFeedbackModalUI(dlg);
   });
@@ -585,6 +877,7 @@ function _ensureFeedbackModal() {
     const email = _computeCurrentFeedbackEmail(dlg);
     const fullText = `To: ${email.to}\nSubject: ${email.subject}\n\n${email.body}`;
     const ok = await _copyFeedbackText(fullText);
+    st.statusTone = "";
     st.statusText = ok ? "Copied full feedback message to clipboard." : "Could not access clipboard — copy from the preview above.";
     _syncFeedbackModalUI(dlg);
   });
@@ -593,6 +886,7 @@ function _ensureFeedbackModal() {
     const st = dlg._feedbackState;
     if (!st) return;
     const ok = await _copyFeedbackText(SW5E_FEEDBACK_EMAIL);
+    st.statusTone = "";
     st.statusText = ok ? `Copied ${SW5E_FEEDBACK_EMAIL} to clipboard.` : `Email address: ${SW5E_FEEDBACK_EMAIL}`;
     _syncFeedbackModalUI(dlg);
   });
@@ -626,20 +920,9 @@ function _syncFeedbackModalUI(dlg) {
   // Contextual origin banner (shown when opened from #infoModal or Setup Audit)
   const ctxBanner = dlg.querySelector("#feedbackContextBanner");
   if (ctxBanner) {
-    const ctx = st.contextOpts || {};
-    const viewStr = String(ctx.activeView || "").trim();
-    const itemStr = String(ctx.itemName || "").trim();
-    const srcStr = String(ctx.sourcebook || "").trim();
-    if (viewStr || itemStr) {
-      const itemFull = itemStr ? (srcStr ? (itemStr + " (" + srcStr + ")") : itemStr) : "";
-      if (viewStr && itemFull && itemStr.toLowerCase().startsWith(viewStr.toLowerCase())) {
-        ctxBanner.textContent = "From " + itemFull;
-      } else {
-        const parts = [];
-        if (viewStr) parts.push("From " + viewStr);
-        if (itemFull) parts.push(itemFull);
-        ctxBanner.textContent = parts.join(" — ");
-      }
+    const label = _formatFeedbackContextLabel(st.contextOpts);
+    if (label) {
+      ctxBanner.textContent = label;
       ctxBanner.hidden = false;
     } else {
       ctxBanner.textContent = "";
@@ -654,13 +937,17 @@ function _syncFeedbackModalUI(dlg) {
     btn.classList.toggle("is-selected", active);
   }
 
-  // Adaptive description prompt
+  // Adaptive description prompt & optional contact input
   const descLabel = dlg.querySelector("#feedbackDescriptionLabel");
   const descArea = dlg.querySelector("#feedbackDescription");
   if (descLabel) descLabel.textContent = cat.promptLabel;
   if (descArea) {
     descArea.placeholder = cat.placeholder;
     if (descArea.value !== st.description) descArea.value = st.description;
+  }
+  const contactInput = dlg.querySelector("#feedbackContact");
+  if (contactInput && contactInput.value !== st.contact) {
+    contactInput.value = st.contact;
   }
 
   // Attachment & privacy checkboxes
@@ -677,14 +964,32 @@ function _syncFeedbackModalUI(dlg) {
   }
   if (incHint) {
     incHint.textContent = st.hasCharacter
-      ? `Downloads ${filename} so you can attach it to your email.`
+      ? `Includes ${filename} (up to 180 KB; image data URIs always stripped).`
       : "No character or statblock is currently loaded.";
   }
   const showStrip = Boolean(st.hasCharacter && st.includeBuild);
   if (stripRow) stripRow.hidden = !showStrip;
   if (stripBox) stripBox.checked = Boolean(st.stripPersonal);
 
-  // 1-step vs 2-step primary action controls
+  // Primary one-click submit button
+  const submitBtn = dlg.querySelector("#feedbackSubmitBtn");
+  if (submitBtn) {
+    const hasMessage = Boolean(String(st.description || "").trim());
+    submitBtn.disabled = !hasMessage || Boolean(st.submitting);
+    submitBtn.textContent = st.submitting ? "Sending…" : "Send feedback";
+  }
+
+  // Non-<details> manual fallback toggle & panel
+  const fallbackToggle = dlg.querySelector("#feedbackFallbackToggle");
+  const fallbackPanel = dlg.querySelector("#feedbackFallbackPanel");
+  if (fallbackToggle) {
+    fallbackToggle.setAttribute("aria-expanded", String(Boolean(st.fallbackOpen)));
+  }
+  if (fallbackPanel) {
+    fallbackPanel.hidden = !st.fallbackOpen;
+  }
+
+  // 1-step vs 2-step manual fallback controls (mailto always synced)
   const email = _computeCurrentFeedbackEmail(dlg);
   const dlBtn = dlg.querySelector("#feedbackDownloadBtn");
   const mailtoBtn = dlg.querySelector("#feedbackMailtoBtn");
@@ -708,12 +1013,13 @@ function _syncFeedbackModalUI(dlg) {
     metaDl.className = "feedbackPreviewMeta";
     const rows = [
       ["To", email.to],
-      ["Subject", email.subject]
+      ["Subject", email.subject],
+      ["Reply", String(st.contact || "").trim() || "Anonymous (none provided)"]
     ];
     if (showStrip) {
       rows.push([
         "Build file",
-        `${filename} (${st.stripPersonal ? "personal notes, backstory & custom portrait stripped" : "full character JSON"})`
+        `${filename} (${st.stripPersonal ? "personal notes, backstory & custom portrait stripped" : "full character JSON; image data URIs stripped over wire"})`
       ]);
     }
     for (const [k, v] of rows) {
@@ -735,9 +1041,11 @@ function _syncFeedbackModalUI(dlg) {
   // Live status text
   const statusEl = dlg.querySelector("#feedbackModalStatus");
   if (statusEl) {
+    statusEl.classList.toggle("is-success", st.statusTone === "success");
+    statusEl.classList.toggle("is-warn", st.statusTone === "warn");
     if (st.statusText) {
       statusEl.textContent = st.statusText;
-    } else if (email.truncated) {
+    } else if (st.fallbackOpen && email.truncated) {
       statusEl.textContent = "Long message will be trimmed in the mailto draft — use Copy message for the full text.";
     } else {
       statusEl.textContent = "";
@@ -750,16 +1058,38 @@ function openFeedbackModal(trigger, opts = {}) {
   dlg._trigger = trigger || document.activeElement || null;
   const ch = typeof app !== "undefined" ? app.character : null;
   const hasCharacter = Boolean(ch && ch.profile);
-  const initialCat = getFeedbackCategory(opts.category || "bug");
+  const draft = _loadFeedbackDraft();
+  const explicitCat = typeof opts.category === "string" && opts.category.trim() ? opts.category : "";
+  const initialCat = getFeedbackCategory(explicitCat || draft?.categoryId || "bug");
+  const initialDesc = typeof opts.description === "string" && opts.description
+    ? opts.description
+    : (draft?.description || "");
+  const initialContact = draft?.contact || "";
+  const isOffline = typeof navigator !== "undefined" && navigator && navigator.onLine === false;
+
+  if (isOffline && (initialDesc || initialContact)) {
+    _saveFeedbackDraft({ categoryId: initialCat.id, description: initialDesc, contact: initialContact });
+  }
+
+  const hpInput = dlg.querySelector("#feedbackWebsite");
+  if (hpInput) hpInput.value = "";
+
   dlg._feedbackState = {
     categoryId: initialCat.id,
-    description: typeof opts.description === "string" ? opts.description : "",
+    description: initialDesc,
+    contact: initialContact,
     hasCharacter,
     includeBuild: Boolean(hasCharacter && initialCat.defaultIncludeBuild),
     userToggledBuild: false,
     stripPersonal: true,
     downloaded: false,
-    statusText: "",
+    submitting: false,
+    openedAt: Date.now(),
+    fallbackOpen: Boolean(isOffline),
+    statusTone: isOffline ? "warn" : "",
+    statusText: isOffline
+      ? "You appear to be offline. Any draft is saved locally — manual Copy, Download, and Email options are ready below."
+      : "",
     contextOpts: {
       activeView: opts.activeView || "",
       itemName: opts.itemName || "",

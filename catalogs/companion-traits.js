@@ -27,7 +27,11 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "surface": "defenses",
         "title": "Aerial",
         "pillLabel": "Opp. attacks disadv.",
-        "text": "Opportunity attacks made against your companion have disadvantage."
+        "text": "Opportunity attacks made against your companion have disadvantage.",
+        "pillTone": "bonus",
+        "modifiesActions": [
+          "Opportunity Attack"
+        ]
       }
     ]
   },
@@ -83,10 +87,17 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "After moving at least half its speed straight toward a target before making a melee attack, deals an extra 1d8 damage on a hit.",
     "effects": [
       {
-        "type": "contextualNote",
-        "surface": "attacks",
-        "title": "Charger",
-        "text": "Move at least half speed straight toward target before melee attack: +1d8 damage on a hit."
+        "type": "combatTrait",
+        "kind": "chargePounce",
+        "note": "Move at least half speed straight toward a target before a melee attack: +1d8 damage on a hit."
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "melee",
+        "extraDice": "1d8",
+        "doublesOnCrit": true,
+        "conditionKind": "charge",
+        "note": "After moving at least half speed straight toward a target before a melee attack."
       }
     ]
   },
@@ -181,7 +192,16 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "zone": "bonus",
         "name": "Evasive (Disengage)",
         "cadence": "unlimited",
-        "summary": "Take the Disengage action as a bonus action."
+        "summary": "Take the Disengage action as a bonus action.",
+        "resolutionKind": "standardAction",
+        "targetScope": "self",
+        "standardActionId": "disengage",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "modifiesActions": [
+          "Disengage"
+        ]
       }
     ]
   },
@@ -202,9 +222,38 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "recharge": "long"
       },
       {
+        "type": "actionGrant",
+        "zone": "action",
+        "name": "Force Adept (2nd-Level Power)",
+        "resolutionKind": "delegated",
+        "delegateTo": "castPower",
+        "delegatePowerFilter": {
+          "powerType": "Force",
+          "maxLevel": 2
+        },
+        "targetScope": "any",
+        "resourceId": "comp:force-adept",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:force-adept",
+          "amount": 1
+        },
+        "cadence": "oncePerLongRest",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "modifiesActions": [
+          "Cast a Power"
+        ],
+        "summary": "Cast chosen 2nd-level force power at 2nd level without force points (1/LR; Wisdom or Charisma)."
+      },
+      {
         "type": "contextualNote",
         "surface": "casting",
         "title": "Force Adept",
+        "castingScope": {
+          "powerType": "Force"
+        },
         "text": "Cast chosen 2nd-level force power 1/LR without force points (Wisdom or Charisma)."
       }
     ],
@@ -251,9 +300,38 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "recharge": "long"
       },
       {
+        "type": "actionGrant",
+        "zone": "action",
+        "name": "Force-Sensitive (1st-Level Power)",
+        "resolutionKind": "delegated",
+        "delegateTo": "castPower",
+        "delegatePowerFilter": {
+          "powerType": "Force",
+          "maxLevel": 1
+        },
+        "targetScope": "any",
+        "resourceId": "comp:force-sensitive",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:force-sensitive",
+          "amount": 1
+        },
+        "cadence": "oncePerLongRest",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "modifiesActions": [
+          "Cast a Power"
+        ],
+        "summary": "Cast chosen 1st-level force power without force points (1/LR; Wisdom or Charisma by alignment)."
+      },
+      {
         "type": "contextualNote",
         "surface": "casting",
         "title": "Force-Sensitive",
+        "castingScope": {
+          "powerType": "Force"
+        },
         "text": "1 at-will force power (scales at 11th/17th) and 1st-level force power 1/LR (Wisdom or Charisma)."
       }
     ]
@@ -271,8 +349,23 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Grappler",
+        "resolutionKind": "standardAction",
+        "standardActionId": "grapple",
+        "targetScope": "hostile",
+        "triggerEvent": "onHit",
         "cadence": "unlimited",
-        "summary": "After a melee weapon hit, attempt to grapple; target is also restrained while held."
+        "modifiesActions": [
+          "Grapple & Shove"
+        ],
+        "riders": [
+          {
+            "timing": "onHit",
+            "condition": "Restrained",
+            "note": "Target is also restrained while grappled; companion cannot attack again while holding it."
+          }
+        ],
+        "summary": "After a melee weapon hit, attempt to grapple; target is also restrained while held.",
+        "attackerOnly": true
       }
     ]
   },
@@ -408,7 +501,10 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         ],
         "mode": "note",
         "condition": "when motionless while hiding",
-        "pillLabel": "Lightly obscured if motionless"
+        "pillLabel": "Lightly obscured if motionless",
+        "modifiesActions": [
+          "Hide"
+        ]
       }
     ]
   },
@@ -461,6 +557,12 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "Has advantage on attack rolls against a creature if at least one non-incapacitated ally is within 5 feet of the target.",
     "effects": [
       {
+        "type": "combatTrait",
+        "kind": "packTactics",
+        "allyRadiusFeet": 5,
+        "note": "Advantage on attack rolls against a creature if at least one non-incapacitated ally is within 5 feet of the target."
+      },
+      {
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Pack Tactics",
@@ -478,11 +580,34 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "After moving at least half its speed straight toward a creature and hitting with a melee attack, the target makes a Strength save (DC 8 + Proficiency Bonus + Strength modifier; advantage if larger) or falls prone, allowing a bonus-action attack.",
     "effects": [
       {
+        "type": "combatTrait",
+        "kind": "chargePounce",
+        "saveAbility": "Strength",
+        "note": "Move at least half speed straight toward target and hit in melee: DC {dcSTR} Strength save (advantage if larger) or prone, enabling a bonus-action attack."
+      },
+      {
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Pouncer Follow-Up",
+        "resolutionKind": "delegated",
+        "delegateTo": "weaponAttack",
+        "targetScope": "hostile",
+        "triggerEvent": "onHit",
         "cadence": "unlimited",
-        "summary": "When a charging melee hit knocks the target prone (Strength save), make one bonus-action attack."
+        "save": {
+          "ability": "Strength",
+          "dcFormula": "8 + PB + strMod",
+          "saveEffect": "none"
+        },
+        "riders": [
+          {
+            "timing": "onFailedSave",
+            "condition": "Prone",
+            "note": "Target has advantage on the save if larger than the companion."
+          }
+        ],
+        "summary": "When a charging melee hit knocks the target prone (Strength save), make one bonus-action attack.",
+        "attackerOnly": true
       }
     ]
   },
@@ -514,8 +639,13 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Rampager",
+        "resolutionKind": "delegated",
+        "delegateTo": "weaponAttack",
+        "targetScope": "hostile",
+        "triggerEvent": "onKill",
         "cadence": "unlimited",
-        "summary": "After dropping a foe to 0 HP in melee, move up to half speed and make a melee attack."
+        "summary": "After dropping a foe to 0 HP in melee, move up to half speed and make a melee attack.",
+        "attackerOnly": true
       }
     ]
   },
@@ -686,6 +816,11 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "Long jump is up to 20 feet and high jump up to 10 feet with or without a running start; advantage on Strength and Dexterity saves against being knocked prone.",
     "effects": [
       {
+        "type": "speed",
+        "mode": "walk",
+        "note": "Long jump up to 20 ft. and high jump up to 10 ft., with or without a running start."
+      },
+      {
         "type": "saveMod",
         "abilities": [
           "Strength",
@@ -717,7 +852,16 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "zone": "bonus",
         "name": "Swift (Dash)",
         "cadence": "unlimited",
-        "summary": "Take the Dash action as a bonus action."
+        "summary": "Take the Dash action as a bonus action.",
+        "resolutionKind": "standardAction",
+        "targetScope": "self",
+        "standardActionId": "dash",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "modifiesActions": [
+          "Dash"
+        ]
       }
     ]
   },
@@ -747,10 +891,35 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "On dealing damage with its natural weapon, the target must succeed on a Constitution save (DC 8 + Proficiency Bonus + Constitution modifier) or become poisoned until the end of its next turn.",
     "effects": [
       {
-        "type": "contextualNote",
-        "surface": "attacks",
-        "title": "Venomous Weapon",
-        "text": "Natural weapon hits: Constitution save (DC 8 + PB + Constitution modifier) or poisoned until end of next turn."
+        "type": "conditionRule",
+        "condition": "Poisoned",
+        "mode": "inflict",
+        "save": {
+          "ability": "Constitution",
+          "dcFormula": "8 + PB + conMod"
+        },
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        },
+        "targetScope": "hostile",
+        "note": "On dealing damage with its natural weapon, the target must succeed on a DC {dcCON} Constitution save or become poisoned until the end of its next turn."
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "melee",
+        "onHitDebuff": {
+          "condition": "Poisoned",
+          "save": {
+            "ability": "Constitution",
+            "dcFormula": "8 + PB + conMod",
+            "saveEffect": "none"
+          },
+          "durationSpec": {
+            "anchor": "endOfTargetNextTurn"
+          },
+          "note": "Natural weapon hits: Constitution save or poisoned until end of target's next turn."
+        },
+        "note": "Natural weapon hits: DC {dcCON} Constitution save or poisoned until the end of its next turn."
       }
     ]
   },
@@ -787,7 +956,17 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Analysis Protocol",
+        "resolutionKind": "targeted",
+        "targetScope": "any",
         "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        },
+        "modifiesActions": [
+          "Attack"
+        ],
         "summary": "Analyze target within 60 ft. (1 min): Intelligence attacks vs foe or +½ Intelligence mod to 1 ally roll."
       }
     ],
@@ -817,8 +996,26 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionGrant",
         "zone": "action",
         "name": "Arm Cannons (Overload)",
+        "resolutionKind": "delegated",
+        "delegateTo": "castPower",
+        "delegateActionName": "Overload",
+        "delegatePowerFilter": {
+          "powerType": "Tech",
+          "costPerPowerLevel": 1
+        },
+        "targetScope": "hostile",
         "resourceId": "comp:arm-cannons",
-        "cadence": "oncePerLongRest",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:arm-cannons",
+          "amount": 1,
+          "maxAmount": 4,
+          "perPowerLevel": true
+        },
+        "cadence": "unlimited",
+        "modifiesActions": [
+          "Cast a Power"
+        ],
         "summary": "Spend 1+ charges to cast Overload using companion tech save DC."
       }
     ],
@@ -887,8 +1084,25 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "zone": "reaction",
         "reactionKind": "standard",
         "name": "Charisma Chip",
+        "resolutionKind": "targeted",
+        "targetScope": "allies",
         "resourceId": "comp:charisma-chip",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:charisma-chip",
+          "amount": 1
+        },
         "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "triggerEvent": [
+          "onAttack",
+          "onSave"
+        ],
+        "reactionPhase": "preDamage",
+        "reactionModifierKind": "grantAdvantage",
+        "singleAttack": true,
         "summary": "Grant a visible ally advantage on one check, attack, or save."
       }
     ],
@@ -910,7 +1124,8 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "sense",
         "kind": "darkvision",
         "range": 60,
-        "extend": true
+        "extend": true,
+        "extendRange": 30
       }
     ]
   },
@@ -925,7 +1140,8 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "effects": [
       {
         "type": "hpMod",
-        "perLevel": 2
+        "perLevel": 2,
+        "hitDieMin": "max(2, 2*CON_mod)"
       }
     ]
   },
@@ -943,8 +1159,14 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "zone": "reaction",
         "reactionKind": "standard",
         "name": "Emergency Mode",
+        "resolutionKind": "delegated",
+        "delegateTo": "weaponAttack",
+        "targetScope": "hostile",
+        "triggerEvent": "onTakeDamage",
+        "reactionPhase": "damagePhase",
         "cadence": "unlimited",
-        "summary": "On Back-Up Protocol trigger, make 1 attack (advantage vs damage source)."
+        "summary": "On Back-Up Protocol trigger, make 1 attack (advantage vs damage source).",
+        "reactionModifierKind": "retaliate"
       }
     ],
     "prerequisite": {
@@ -972,8 +1194,23 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionGrant",
         "zone": "action",
         "name": "Energy Shield",
+        "resolutionKind": "delegated",
+        "delegateTo": "castPower",
+        "delegateActionName": "Energy Shield",
+        "delegatePowerFilter": {
+          "powerType": "Tech"
+        },
+        "targetScope": "self",
         "resourceId": "comp:energy-shield",
-        "cadence": "oncePerLongRest",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:energy-shield",
+          "amount": 1
+        },
+        "cadence": "unlimited",
+        "modifiesActions": [
+          "Cast a Power"
+        ],
         "summary": "Spend 1 charge to cast Energy Shield."
       }
     ],
@@ -994,7 +1231,17 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "zone": "reaction",
         "reactionKind": "standard",
         "name": "False Combustion",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "triggerEvent": "onTakeDamage",
+        "reactionPhase": "damagePhase",
+        "reactionModifierKind": "utility",
         "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        },
         "summary": "On taking damage, feign destruction for 1 minute (Investigation vs tech DC)."
       }
     ],
@@ -1039,8 +1286,29 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionGrant",
         "zone": "action",
         "name": "Flamethrower",
+        "resolutionKind": "delegated",
+        "delegateTo": "castPower",
+        "delegateActionNames": [
+          "Jet of Flame",
+          "Flame Sweep"
+        ],
+        "delegatePowerFilter": {
+          "powerType": "Tech",
+          "costPerPowerLevel": 1
+        },
+        "targetScope": "hostile",
         "resourceId": "comp:flamethrower",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:flamethrower",
+          "amount": 1,
+          "maxAmount": 3,
+          "perPowerLevel": true
+        },
         "cadence": "unlimited",
+        "modifiesActions": [
+          "Cast a Power"
+        ],
         "summary": "Cast Jet of Flame (at-will) or spend 1+ charges for Flame Sweep."
       }
     ],
@@ -1059,7 +1327,14 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "speed",
         "mode": "climb",
-        "base": "walk"
+        "base": "walk",
+        "note": "Requires at least 3 arms free."
+      },
+      {
+        "type": "combatTrait",
+        "kind": "fourArmed",
+        "cadence": "oncePerRound",
+        "note": "Four independent arms (benefit from items in 2 arms at a time; switch active pair once per round, no action)."
       }
     ],
     "prerequisite": {
@@ -1080,6 +1355,14 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "proficiency",
         "kind": "armor",
         "target": "Heavy"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Heavy Plating",
+        "pillLabel": "Crits become normal hits in heavy armor (if already prof.)",
+        "pillTone": "bonus",
+        "text": "If already proficient in heavy armor, critical hits against it become normal hits while heavy armor is integrated."
       }
     ],
     "prerequisite": {
@@ -1099,6 +1382,9 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "contextualNote",
         "surface": "casting",
+        "castingScope": {
+          "powerType": "Tech"
+        },
         "title": "Interface Protocol",
         "text": "Valid target for the Tracker Droid Interface tech power."
       }
@@ -1117,6 +1403,14 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "proficiency",
         "kind": "armor",
         "target": "Light"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Light Plating",
+        "pillLabel": "+5 ft speed in light armor (if already prof.)",
+        "pillTone": "bonus",
+        "text": "If already proficient in light armor, walking speed increases by 5 feet while light armor is integrated."
       }
     ]
   },
@@ -1163,6 +1457,14 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "proficiency",
         "kind": "armor",
         "target": "Medium"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Medium Plating",
+        "pillLabel": "Max +3 Dexterity to AC in medium armor (if already prof.)",
+        "pillTone": "bonus",
+        "text": "If already proficient in medium armor, maximum Dexterity bonus to AC increases to +3 while medium armor is integrated."
       }
     ],
     "prerequisite": {
@@ -1210,6 +1512,16 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "passiveMod",
         "skill": "Investigation",
         "bonus": 5
+      },
+      {
+        "type": "contextualNote",
+        "surface": "skills",
+        "skills": [
+          "Perception"
+        ],
+        "title": "Observant Protocol (Lip Reading)",
+        "pillLabel": "Read lips (known languages)",
+        "text": "Can read lips of any creature speaking a language it understands if it can see the creature's mouth."
       }
     ],
     "prerequisite": {
@@ -1235,11 +1547,46 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "pillLabel": "Adv Performance"
       },
       {
+        "type": "resourcePool",
+        "id": "comp:performance-protocol",
+        "name": "Performance Protocol",
+        "max": "max(1, chaMod)",
+        "recharge": "long"
+      },
+      {
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Performance Protocol",
-        "cadence": "oncePerLongRest",
-        "summary": "Motivate ally within 30 ft.: +Charisma modifier (min +1) to first roll before next turn."
+        "resolutionKind": "targeted",
+        "targetScope": "allies",
+        "auraRadius": "30 ft.",
+        "resourceId": "comp:performance-protocol",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:performance-protocol",
+          "amount": 1
+        },
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        },
+        "summary": "Motivate ally within 30 ft.: +{chaModMin1} to first roll before next turn.",
+        "nextAttackMod": {
+          "trigger": "onUse",
+          "target": "allyWithin30ft",
+          "mode": "bonus",
+          "bonusFormula": "max(1, chaMod)",
+          "appliesTo": [
+            "attack",
+            "check",
+            "save"
+          ],
+          "uses": 1,
+          "durationSpec": {
+            "anchor": "startOfOwnNextTurn"
+          },
+          "note": "Ally within 30 feet adds +{chaModMin1} to their first attack roll, ability check, or saving throw before the start of your next turn."
+        }
       }
     ],
     "prerequisite": {
@@ -1299,8 +1646,16 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Powerful Grip",
+        "resolutionKind": "standardAction",
+        "standardActionId": "grapple",
+        "targetScope": "hostile",
+        "triggerEvent": "onHit",
         "cadence": "unlimited",
-        "summary": "After melee hit with free hand, grapple target; free extra attack on success."
+        "modifiesActions": [
+          "Grapple & Shove"
+        ],
+        "summary": "After melee hit with free hand, grapple target; free extra attack on success.",
+        "attackerOnly": true
       }
     ],
     "prerequisite": {
@@ -1341,7 +1696,17 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Rapid Reconstructor",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "effect": "spendHitDie",
+        "cost": {
+          "pool": "hitDice",
+          "amount": 1
+        },
         "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "instant"
+        },
         "summary": "Spend 1 companion Hit Die to recover hit points."
       }
     ],
@@ -1363,7 +1728,8 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "speed",
         "mode": "fly",
         "base": "walk",
-        "armorHalved": true
+        "armorHalved": true,
+        "note": "Flying speed halved while medium or heavy armor is integrated."
       }
     ],
     "prerequisite": {
@@ -1399,11 +1765,21 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "pillLabel": "Adv secret doors"
       },
       {
+        "type": "defense",
+        "kind": "resistance",
+        "damageType": "all",
+        "condition": "damage dealt by traps",
+        "sourceFilter": "traps"
+      },
+      {
         "type": "contextualNote",
-        "surface": "defenses",
+        "surface": "skills",
+        "skills": [
+          "Perception"
+        ],
         "title": "Sensor Augmentation",
-        "pillLabel": "Resist trap damage",
-        "text": "Resistance to damage dealt by traps."
+        "pillLabel": "Trap search at normal pace",
+        "text": "Can search for traps while traveling at a normal pace."
       }
     ]
   },
@@ -1417,6 +1793,11 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "Houses a sentient Shard crystal: loses the Force Insensitive trait and can cast Sense Force once per day (Wisdom or Charisma).",
     "effects": [
       {
+        "type": "combatTrait",
+        "kind": "removeForceInsensitive",
+        "note": "Loses the Force Insensitive trait."
+      },
+      {
         "type": "resourcePool",
         "id": "comp:shard-sense-force",
         "name": "Sense Force",
@@ -1424,9 +1805,39 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "recharge": "long"
       },
       {
+        "type": "actionGrant",
+        "zone": "action",
+        "name": "Shard Modification (Sense Force)",
+        "resolutionKind": "delegated",
+        "delegateTo": "castPower",
+        "delegateActionName": "Sense Force",
+        "delegatePowerFilter": {
+          "powerType": "Force",
+          "maxLevel": 1
+        },
+        "targetScope": "self",
+        "resourceId": "comp:shard-sense-force",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:shard-sense-force",
+          "amount": 1
+        },
+        "cadence": "perDay",
+        "durationSpec": {
+          "anchor": "concentration"
+        },
+        "modifiesActions": [
+          "Cast a Power"
+        ],
+        "summary": "Cast Sense Force once per day (Wisdom or Charisma)."
+      },
+      {
         "type": "contextualNote",
         "surface": "casting",
         "title": "Shard Modification",
+        "castingScope": {
+          "powerType": "Force"
+        },
         "text": "Loses Force Insensitive; can cast Sense Force 1/day (Wisdom or Charisma)."
       }
     ]
@@ -1451,8 +1862,26 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionGrant",
         "zone": "action",
         "name": "Stun Ray",
+        "resolutionKind": "delegated",
+        "delegateTo": "castPower",
+        "delegateActionNames": [
+          "Hold Droid",
+          "Paralyze Humanoid"
+        ],
+        "delegatePowerFilter": {
+          "powerType": "Tech"
+        },
+        "targetScope": "hostile",
         "resourceId": "comp:stun-ray",
-        "cadence": "oncePerLongRest",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:stun-ray",
+          "amount": 1
+        },
+        "cadence": "unlimited",
+        "modifiesActions": [
+          "Cast a Power"
+        ],
         "summary": "Spend 1 charge to cast Hold Droid or Paralyze Humanoid (tech save DC)."
       }
     ],
@@ -1476,9 +1905,38 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "recharge": "long"
       },
       {
+        "type": "actionGrant",
+        "zone": "action",
+        "name": "Techcasting Protocol (1st-Level Power)",
+        "resolutionKind": "delegated",
+        "delegateTo": "castPower",
+        "delegatePowerFilter": {
+          "powerType": "Tech",
+          "maxLevel": 1
+        },
+        "targetScope": "any",
+        "resourceId": "comp:techcasting-protocol",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:techcasting-protocol",
+          "amount": 1
+        },
+        "cadence": "oncePerLongRest",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "modifiesActions": [
+          "Cast a Power"
+        ],
+        "summary": "Cast chosen 1st-level tech power without tech points (1/LR; Intelligence)."
+      },
+      {
         "type": "contextualNote",
         "surface": "casting",
         "title": "Techcasting Protocol",
+        "castingScope": {
+          "powerType": "Tech"
+        },
         "text": "1 at-will tech power (scales 11th/17th) and 1st-level tech power 1/LR (Intelligence)."
       }
     ]
@@ -1500,9 +1958,38 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "recharge": "long"
       },
       {
+        "type": "actionGrant",
+        "zone": "action",
+        "name": "Techcasting Protocol Mk II (2nd-Level Power)",
+        "resolutionKind": "delegated",
+        "delegateTo": "castPower",
+        "delegatePowerFilter": {
+          "powerType": "Tech",
+          "maxLevel": 2
+        },
+        "targetScope": "any",
+        "resourceId": "comp:techcasting-mk2",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:techcasting-mk2",
+          "amount": 1
+        },
+        "cadence": "oncePerLongRest",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "modifiesActions": [
+          "Cast a Power"
+        ],
+        "summary": "Cast chosen 2nd-level tech power at 2nd level without tech points (1/LR; Intelligence)."
+      },
+      {
         "type": "contextualNote",
         "surface": "casting",
         "title": "Techcasting Protocol Mark II",
+        "castingScope": {
+          "powerType": "Tech"
+        },
         "text": "Cast chosen 2nd-level tech power 1/LR without tech points (Intelligence)."
       }
     ],
@@ -1521,10 +2008,45 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "Whenever the companion takes the Dodge action in combat, it can spend one Hit Die to heal (roll + Constitution modifier, minimum 1).",
     "effects": [
       {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Toughness Module",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "effect": "spendHitDie",
+        "cost": {
+          "pool": "hitDice",
+          "amount": 1
+        },
+        "triggerEvent": "onActionUse",
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "modifiesActions": [
+          "Dodge"
+        ],
+        "summary": "When taking the Dodge action, spend 1 Hit Die to heal (roll{conModTerm}, minimum 1)."
+      },
+      {
+        "type": "crossFeatureTrigger",
+        "triggerOn": [
+          "Dodge"
+        ],
+        "triggerWhen": "onUse",
+        "kind": "prompt",
+        "label": "Toughness Module",
+        "prompt": "Spend 1 companion Hit Die to heal (roll{conModTerm}, minimum 1)?",
+        "note": "When taking Dodge, may spend 1 Hit Die to heal (roll{conModTerm}, minimum 1)."
+      },
+      {
         "type": "contextualNote",
         "surface": "combat.action",
         "title": "Toughness Module",
-        "text": "When taking Dodge, may spend 1 Hit Die to heal (die + Constitution modifier, min 1)."
+        "modifiesActions": [
+          "Dodge"
+        ],
+        "text": "When taking Dodge, may spend 1 Hit Die to heal (die{conModTerm}, min 1)."
       }
     ],
     "prerequisite": {
@@ -1588,7 +2110,13 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "zone": "bonus",
         "name": "Aggressive",
         "cadence": "unlimited",
-        "summary": "Move up to walking speed closer to a visible or audible enemy."
+        "summary": "Move up to walking speed closer to a visible or audible enemy.",
+        "resolutionKind": "delegated",
+        "targetScope": "self",
+        "delegateTo": "move",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       }
     ]
   },
@@ -1641,6 +2169,14 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "speed",
         "mode": "climb",
         "base": "walk"
+      },
+      {
+        "type": "speed",
+        "mode": "walk",
+        "standFromProneFeet": 5,
+        "climbNoExtraCost": true,
+        "runningJumpFeet": 5,
+        "note": "Standing from prone costs 5 ft.; climbing costs no extra movement; running long/high jump requires only 5 ft."
       }
     ]
   },
@@ -1659,6 +2195,29 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "name": "Cannibalize",
         "max": "1",
         "recharge": "short"
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Cannibalize",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "resourceId": "comp:cannibalize",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:cannibalize",
+          "amount": 1
+        },
+        "effect": "applyTempHPCon",
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "formula": "{conModMin1}",
+          "kind": "tempHP"
+        },
+        "summary": "Spend 1 minute devouring a beast or humanoid corpse to gain {conModMin1} temporary HP."
       }
     ]
   },
@@ -1709,11 +2268,48 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "When taking the Dash action while not wielding a shield, gains a bonus to Armor Class equal to half its Proficiency Bonus (rounded up) until the start of its next turn.",
     "effects": [
       {
-        "type": "contextualNote",
-        "surface": "defenses",
-        "title": "Defensive Ball",
-        "pillLabel": "+½ PB AC on Dash",
-        "text": "When Dashing without a shield, +½ Proficiency Bonus (rounded up) to AC until start of next turn."
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Defensive Ball",
+        "resolutionKind": "selfToggle",
+        "targetScope": "self",
+        "blockedByShield": true,
+        "triggerEvent": "onActionUse",
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        },
+        "modifiesActions": [
+          "Dash"
+        ],
+        "toggleEffect": {
+          "name": "Defensive Ball",
+          "note": "Requires Dash, no shield"
+        },
+        "summary": "When Dashing without a shield, gain +{halfProfUp} AC until the start of its next turn."
+      },
+      {
+        "type": "acBonus",
+        "label": "Defensive Ball",
+        "formula": "halfProfUp",
+        "when": {
+          "activeEffect": "Defensive Ball",
+          "noShield": true
+        }
+      },
+      {
+        "type": "crossFeatureTrigger",
+        "triggerOn": [
+          "Dash"
+        ],
+        "triggerWhen": "onUse",
+        "kind": "prompt",
+        "label": "Defensive Ball",
+        "prompt": "Activate Defensive Ball (+{halfProfUp} AC until start of next turn; requires no shield)?",
+        "note": "When Dashing without a shield, gain +{halfProfUp} AC until the start of its next turn.",
+        "when": {
+          "noShield": true
+        }
       }
     ]
   },
@@ -1738,8 +2334,18 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionGrant",
         "zone": "special",
         "name": "Defiant",
+        "resolutionKind": "utility",
+        "targetScope": "selfOrAllies",
         "resourceId": "comp:defiant",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:defiant",
+          "amount": 1
+        },
         "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        },
         "summary": "Add 1d4 to self or visible ally check, attack, or save."
       }
     ]
@@ -1771,11 +2377,21 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "pillLabel": "Adv secret doors"
       },
       {
+        "type": "defense",
+        "kind": "resistance",
+        "damageType": "all",
+        "condition": "damage dealt by traps",
+        "sourceFilter": "traps"
+      },
+      {
         "type": "contextualNote",
-        "surface": "defenses",
+        "surface": "skills",
+        "skills": [
+          "Perception"
+        ],
         "title": "Dungeon Delver",
-        "pillLabel": "Resist trap damage",
-        "text": "Resistance to damage dealt by traps."
+        "pillLabel": "Trap search at normal pace",
+        "text": "Can search for traps while traveling at a normal pace."
       }
     ]
   },
@@ -1790,7 +2406,8 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "effects": [
       {
         "type": "hpMod",
-        "perLevel": 2
+        "perLevel": 2,
+        "hitDieMin": "max(2, 2*CON_mod)"
       }
     ]
   },
@@ -1806,8 +2423,16 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "rerollRule",
         "scope": "skill",
+        "skills": [
+          "Persuasion"
+        ],
         "trigger": "nat1",
-        "condition": "Persuasion",
+        "rerollKind": "checkReroll",
+        "rerollThreshold": 1,
+        "rerollLimit": 1,
+        "mustUseNew": true,
+        "cadence": "unlimited",
+        "condition": "Persuasion checks (no effect on droids or constructs)",
         "pillLabel": "Reroll 1s on Persuasion"
       },
       {
@@ -1816,6 +2441,24 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "name": "Enthralling Pheromones",
         "max": "1",
         "recharge": "short"
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Enthralling Pheromones",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "resourceId": "comp:pheromones",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:pheromones",
+          "amount": 1
+        },
+        "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "summary": "Treat a d20 roll of 9 or lower on a Charisma check as 10 (no effect on droids or constructs)."
       }
     ]
   },
@@ -1848,7 +2491,8 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "speed",
         "mode": "fly",
         "base": "walk",
-        "armorHalved": true
+        "armorHalved": true,
+        "note": "Flying speed halved while wearing medium or heavy armor."
       }
     ],
     "prerequisite": {
@@ -1873,9 +2517,38 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "recharge": "long"
       },
       {
+        "type": "actionGrant",
+        "zone": "action",
+        "name": "Force Adept (2nd-Level Power)",
+        "resolutionKind": "delegated",
+        "delegateTo": "castPower",
+        "delegatePowerFilter": {
+          "powerType": "Force",
+          "maxLevel": 2
+        },
+        "targetScope": "any",
+        "resourceId": "comp:force-adept",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:force-adept",
+          "amount": 1
+        },
+        "cadence": "oncePerLongRest",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "modifiesActions": [
+          "Cast a Power"
+        ],
+        "summary": "Cast chosen 2nd-level force power at 2nd level without force points (1/LR; Wisdom or Charisma)."
+      },
+      {
         "type": "contextualNote",
         "surface": "casting",
         "title": "Force Adept",
+        "castingScope": {
+          "powerType": "Force"
+        },
         "text": "Cast chosen 2nd-level force power 1/LR without force points (Wisdom or Charisma)."
       }
     ],
@@ -1922,10 +2595,39 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "recharge": "long"
       },
       {
+        "type": "actionGrant",
+        "zone": "action",
+        "name": "Force-Sensitive (1st-Level Power)",
+        "resolutionKind": "delegated",
+        "delegateTo": "castPower",
+        "delegatePowerFilter": {
+          "powerType": "Force",
+          "maxLevel": 1
+        },
+        "targetScope": "any",
+        "resourceId": "comp:force-sensitive",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:force-sensitive",
+          "amount": 1
+        },
+        "cadence": "oncePerLongRest",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "modifiesActions": [
+          "Cast a Power"
+        ],
+        "summary": "Cast chosen 1st-level force power without force points (1/LR; Wisdom or Charisma by alignment)."
+      },
+      {
         "type": "contextualNote",
         "surface": "casting",
         "title": "Force-Sensitive",
-        "text": "1 at-will force power (scales 11th/17th) and 1st-level force power 1/LR (Wisdom or Charisma)."
+        "castingScope": {
+          "powerType": "Force"
+        },
+        "text": "1 at-will force power (scales at 11th/17th) and 1st-level force power 1/LR (Wisdom or Charisma)."
       }
     ]
   },
@@ -1938,6 +2640,12 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "summary": "Four independent arms (benefit from 2 at a time; switch 1/round no action).",
     "text": "Has four arms usable independently; gains the benefit of items held in two arms at a time and may switch active arms once per round without an action.",
     "effects": [
+      {
+        "type": "combatTrait",
+        "kind": "fourArmed",
+        "cadence": "oncePerRound",
+        "note": "Four independent arms (benefit from items in 2 arms at a time; switch active pair once per round, no action)."
+      },
       {
         "type": "contextualNote",
         "surface": "combat.special",
@@ -1966,8 +2674,25 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionGrant",
         "zone": "action",
         "name": "Grovel, Cower, and Beg",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "auraRadius": "10 ft.",
+        "aoe": {
+          "shape": "radius",
+          "size": 10,
+          "origin": "self",
+          "excludesSelf": true
+        },
         "resourceId": "comp:grovel",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:grovel",
+          "amount": 1
+        },
         "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
         "summary": "Allies gain advantage vs enemies within 10 ft. until end of next turn."
       }
     ],
@@ -2010,6 +2735,14 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "proficiency",
         "kind": "armor",
         "target": "Heavy"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Heavily Armored",
+        "pillLabel": "Crits become normal hits in heavy armor (if already prof.)",
+        "pillTone": "bonus",
+        "text": "If already proficient in heavy armor, critical hits against it are treated as normal hits."
       }
     ],
     "prerequisite": {
@@ -2038,8 +2771,19 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "zone": "bonus",
         "name": "Hidden Step",
         "resourceId": "comp:hidden-step",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:hidden-step",
+          "amount": 1
+        },
         "cadence": "oncePerShortRest",
-        "summary": "Turn invisible until start of next turn (or until attacking/forcing a save)."
+        "summary": "Turn invisible until start of next turn (or until attacking/forcing a save).",
+        "effect": "Invisible",
+        "resolutionKind": "selfToggle",
+        "targetScope": "self",
+        "durationSpec": {
+          "anchor": "startOfOwnNextTurn"
+        }
       }
     ]
   },
@@ -2136,6 +2880,14 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "proficiency",
         "kind": "armor",
         "target": "Light"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Lightly Armored",
+        "pillLabel": "+5 ft speed in light armor (if already prof.)",
+        "pillTone": "bonus",
+        "text": "If already proficient in light armor, walking speed increases by 5 feet while wearing light armor."
       }
     ]
   },
@@ -2154,6 +2906,13 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "target": "Three Languages",
         "rank": 1,
         "count": 3
+      },
+      {
+        "type": "contextualNote",
+        "surface": "skills",
+        "title": "Linguist (Written Ciphers)",
+        "pillLabel": "Written ciphers (DC {intScorePlusProf})",
+        "text": "Can craft written ciphers decipherable only via a DC {intScorePlusProf} Intelligence check or a power."
       }
     ]
   },
@@ -2186,6 +2945,14 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "proficiency",
         "kind": "armor",
         "target": "Medium"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Moderately Armored",
+        "pillLabel": "Max +3 Dexterity to AC in medium armor (if already prof.)",
+        "pillTone": "bonus",
+        "text": "If already proficient in medium armor, maximum Dexterity bonus to AC increases to +3 while wearing medium armor."
       }
     ],
     "prerequisite": {
@@ -2209,7 +2976,10 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         ],
         "mode": "note",
         "condition": "obscured by larger creature",
-        "pillLabel": "Hide behind larger creatures"
+        "pillLabel": "Hide behind larger creatures",
+        "modifiesActions": [
+          "Hide"
+        ]
       }
     ]
   },
@@ -2223,6 +2993,14 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "Can double its speed until the end of its turn in combat; recharges once it moves 0 feet on one of its turns.",
     "effects": [
       {
+        "type": "resourcePool",
+        "id": "comp:nimble-agility",
+        "name": "Nimble Agility",
+        "max": "1",
+        "recharge": "zeroMove",
+        "rechargeNote": "Recharges when it moves 0 feet on one of its turns."
+      },
+      {
         "type": "actionGrant",
         "zone": "special",
         "name": "Nimble Agility",
@@ -2230,7 +3008,18 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "summary": "Double speed until end of turn (recharges after moving 0 ft. on a turn).",
         "toggleEffect": {
           "name": "Nimble Agility",
-          "note": "2× walking speed until end of turn."
+          "note": "2× speed (recharges on 0 ft move)"
+        },
+        "resourceId": "comp:nimble-agility",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:nimble-agility",
+          "amount": 1
+        },
+        "resolutionKind": "selfToggle",
+        "targetScope": "self",
+        "durationSpec": {
+          "anchor": "endOfOwnTurn"
         }
       },
       {
@@ -2274,6 +3063,11 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "Can move through the space of any creature that is of a size larger than it.",
     "effects": [
       {
+        "type": "speed",
+        "mode": "walk",
+        "note": "Can move through the space of any creature larger than itself."
+      },
+      {
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Nimbleness",
@@ -2299,6 +3093,16 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "passiveMod",
         "skill": "Investigation",
         "bonus": 5
+      },
+      {
+        "type": "contextualNote",
+        "surface": "skills",
+        "skills": [
+          "Perception"
+        ],
+        "title": "Observant (Lip Reading)",
+        "pillLabel": "Read lips (known languages)",
+        "text": "Can read lips of any creature speaking a language it understands if it can see the creature's mouth."
       }
     ],
     "prerequisite": {
@@ -2351,7 +3155,17 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Rapid Regeneration",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "effect": "spendHitDie",
+        "cost": {
+          "pool": "hitDice",
+          "amount": 1
+        },
         "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "instant"
+        },
         "summary": "Spend 1 companion Hit Die to recover hit points."
       }
     ],
@@ -2374,7 +3188,20 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "zone": "reaction",
         "reactionKind": "standard",
         "name": "Regenerative",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "effect": "spendHitDie",
+        "cost": {
+          "pool": "hitDice",
+          "amount": 1
+        },
+        "triggerEvent": "onTakeDamage",
+        "reactionPhase": "damagePhase",
+        "reactionModifierKind": "damageMitigation",
         "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "instant"
+        },
         "summary": "On taking non-lethal damage, spend 1 Hit Die to heal."
       }
     ],
@@ -2394,6 +3221,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "effects": [
       {
         "type": "critMod",
+        "scope": "melee",
         "brutalDice": 1
       }
     ]
@@ -2411,6 +3239,11 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "speed",
         "mode": "walk",
         "bonus": 5
+      },
+      {
+        "type": "combatTrait",
+        "kind": "removeUndersized",
+        "note": "Loses the Undersized trait."
       }
     ],
     "prerequisite": {
@@ -2462,7 +3295,8 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "speed",
         "mode": "walk",
-        "jumpMultiplier": 2
+        "jumpMultiplier": 2,
+        "note": "Long jump up to {strScore2x} ft; high jump {highJump2x} ft."
       }
     ]
   },
@@ -2483,9 +3317,38 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "recharge": "long"
       },
       {
+        "type": "actionGrant",
+        "zone": "action",
+        "name": "Tech Adept (2nd-Level Power)",
+        "resolutionKind": "delegated",
+        "delegateTo": "castPower",
+        "delegatePowerFilter": {
+          "powerType": "Tech",
+          "maxLevel": 2
+        },
+        "targetScope": "any",
+        "resourceId": "comp:tech-adept",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:tech-adept",
+          "amount": 1
+        },
+        "cadence": "oncePerLongRest",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "modifiesActions": [
+          "Cast a Power"
+        ],
+        "summary": "Cast chosen 2nd-level tech power at 2nd level without tech points (1/LR; Intelligence; requires wristpad)."
+      },
+      {
         "type": "contextualNote",
         "surface": "casting",
         "title": "Tech Adept",
+        "castingScope": {
+          "powerType": "Tech"
+        },
         "text": "Cast chosen 2nd-level tech power 1/LR without tech points (Intelligence)."
       }
     ],
@@ -2511,10 +3374,39 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "recharge": "long"
       },
       {
+        "type": "actionGrant",
+        "zone": "action",
+        "name": "Tech Dabbler (1st-Level Power)",
+        "resolutionKind": "delegated",
+        "delegateTo": "castPower",
+        "delegatePowerFilter": {
+          "powerType": "Tech",
+          "maxLevel": 1
+        },
+        "targetScope": "any",
+        "resourceId": "comp:tech-dabbler",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:tech-dabbler",
+          "amount": 1
+        },
+        "cadence": "oncePerLongRest",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "modifiesActions": [
+          "Cast a Power"
+        ],
+        "summary": "Cast chosen 1st-level tech power without tech points (1/LR; Intelligence; requires wristpad)."
+      },
+      {
         "type": "contextualNote",
         "surface": "casting",
         "title": "Tech Dabbler",
-        "text": "1 at-will tech power (scales 11th/17th) and 1st-level tech power 1/LR (Intelligence)."
+        "castingScope": {
+          "powerType": "Tech"
+        },
+        "text": "1 at-will tech power (scales at 11th/17th) and 1st-level tech power 1/LR (Intelligence)."
       }
     ]
   },
@@ -2552,6 +3444,11 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "speed",
         "mode": "walk",
         "bonus": 5
+      },
+      {
+        "type": "combatTrait",
+        "kind": "tinyTerror",
+        "note": "Loses Pintsized and the +3 Strength weapon cap from Puny; gains Undersized instead."
       }
     ],
     "prerequisite": {
@@ -2572,10 +3469,45 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "Whenever the companion takes the Dodge action in combat, it can spend one Hit Die to heal (roll + Constitution modifier, minimum 1).",
     "effects": [
       {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Tough",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "effect": "spendHitDie",
+        "cost": {
+          "pool": "hitDice",
+          "amount": 1
+        },
+        "triggerEvent": "onActionUse",
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "modifiesActions": [
+          "Dodge"
+        ],
+        "summary": "When taking the Dodge action, spend 1 Hit Die to heal (roll{conModTerm}, minimum 1)."
+      },
+      {
+        "type": "crossFeatureTrigger",
+        "triggerOn": [
+          "Dodge"
+        ],
+        "triggerWhen": "onUse",
+        "kind": "prompt",
+        "label": "Tough",
+        "prompt": "Spend 1 companion Hit Die to heal (roll{conModTerm}, minimum 1)?",
+        "note": "When taking Dodge, may spend 1 Hit Die to heal (roll{conModTerm}, minimum 1)."
+      },
+      {
         "type": "contextualNote",
         "surface": "combat.action",
         "title": "Tough",
-        "text": "When taking Dodge, may spend 1 Hit Die to heal (die + Constitution modifier, min 1)."
+        "modifiesActions": [
+          "Dodge"
+        ],
+        "text": "When taking Dodge, may spend 1 Hit Die to heal (die{conModTerm}, min 1)."
       }
     ],
     "prerequisite": {
@@ -2596,6 +3528,13 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "biologyRule",
         "kind": "restMod",
         "note": "3-hour sleep for long rest; interrupted long rests do not restart."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "rests",
+        "restKind": "long",
+        "title": "Trance",
+        "text": "Requires only 3 hours of sleep during a long rest (instead of 6); interrupted long rests resume rather than restarting."
       }
     ]
   },
@@ -2637,7 +3576,10 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "rerollRule",
         "scope": "damage",
         "trigger": "oncePerTurn",
-        "condition": "already fully proficient weapon category",
+        "rerollKind": "savageAttacker",
+        "mustUseNew": false,
+        "cadence": "oncePerTurn",
+        "condition": "reroll weapon damage dice for an already fully proficient weapon category and use either total",
         "pillLabel": "1/turn damage reroll"
       }
     ]
@@ -2661,7 +3603,11 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "surface": "defenses",
         "title": "Aerial Travel Package",
         "pillLabel": "Opp. attacks disadv.",
-        "text": "Opportunity attacks made against your companion have disadvantage."
+        "text": "Opportunity attacks made against your companion have disadvantage.",
+        "pillTone": "bonus",
+        "modifiesActions": [
+          "Opportunity Attack"
+        ]
       }
     ]
   },
@@ -2678,12 +3624,40 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionGrant",
         "zone": "action",
         "name": "Camouflage Module",
+        "resolutionKind": "selfToggle",
+        "targetScope": "self",
         "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 2,
+          "unit": "hour"
+        },
         "summary": "Toggle invisibility (2 hr bank, 1-min increments; ends on attack/hostile action).",
         "toggleEffect": {
           "name": "Camouflage Module",
-          "note": "Invisible (gear included); ends on attack, cast, or hostile action."
+          "note": "Invisible (with gear); ends on attack, cast, or hostile action"
         }
+      },
+      {
+        "type": "conditionRule",
+        "condition": "Invisible",
+        "mode": "inflict",
+        "targetScope": "self",
+        "when": {
+          "activeEffect": "Camouflage Module"
+        },
+        "note": "Invisible along with worn and carried gear; ends early on attack, casting, or hostile action."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Camouflage Module (Invisible)",
+        "pillLabel": "Invisible (ends on attack/cast)",
+        "pillTone": "bonus",
+        "when": {
+          "activeEffect": "Camouflage Module"
+        },
+        "text": "Invisible along with worn and carried gear; attacks against the tracker droid have disadvantage and its attacks have advantage (ends on attack, casting, or hostile action)."
       }
     ]
   },
@@ -2700,7 +3674,8 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "sense",
         "kind": "darkvision",
         "range": 60,
-        "extend": true
+        "extend": true,
+        "extendRange": 30
       }
     ]
   },
@@ -2713,6 +3688,12 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "summary": "Adds two additional independent arms (benefit from 2 at a time; switch 1/round no action).",
     "text": "Gains two additional independent arms; benefits from items held in two arms at a time and may switch once per round without an action.",
     "effects": [
+      {
+        "type": "combatTrait",
+        "kind": "fourArmed",
+        "cadence": "oncePerRound",
+        "note": "Four independent arms (benefit from items in 2 arms at a time; switch active pair once per round, no action)."
+      },
       {
         "type": "contextualNote",
         "surface": "combat.special",
@@ -2758,7 +3739,25 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "rerollRule",
         "scope": "attack",
         "trigger": "onAdvantage",
-        "condition": "while interfaced + Help",
+        "rerollKind": "elvenAccuracy",
+        "rerollLimit": 1,
+        "mustUseNew": false,
+        "cadence": "unlimited",
+        "condition": "attack roll granted advantage by companion's Help while interfaced",
+        "pillLabel": "Reroll 1 die on Help adv.",
+        "modifiesActions": [
+          "Help"
+        ]
+      },
+      {
+        "type": "rerollRule",
+        "scope": "skill",
+        "trigger": "onAdvantage",
+        "rerollKind": "elvenAccuracy",
+        "rerollLimit": 1,
+        "mustUseNew": false,
+        "cadence": "unlimited",
+        "condition": "ability check granted advantage by companion's Help while interfaced",
         "pillLabel": "Reroll 1 die on Help adv."
       }
     ],
@@ -2781,7 +3780,18 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "surface": "skills",
         "title": "Interfaced Crafting Protocol",
         "pillLabel": "Adv artisan checks (interfaced)",
-        "text": "While interfaced, handler has advantage (or 1 reroll) on proficient artisan's implements checks."
+        "text": "While interfaced, handler has advantage (or reroll one die once if already at advantage) on proficient artisan's implements checks."
+      },
+      {
+        "type": "rerollRule",
+        "scope": "tool",
+        "trigger": "onAdvantage",
+        "rerollKind": "elvenAccuracy",
+        "rerollLimit": 1,
+        "mustUseNew": false,
+        "cadence": "unlimited",
+        "condition": "proficient artisan's implements check while interfaced",
+        "pillLabel": "Reroll 1 die (artisan adv.)"
       }
     ],
     "prerequisite": {
@@ -2799,10 +3809,22 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "While interfaced via Tracker Droid Interface, when your companion is within 5 feet of a creature, you do not provoke opportunity attacks moving out of that creature's reach.",
     "effects": [
       {
+        "type": "combatTrait",
+        "kind": "other",
+        "allyRadiusFeet": 5,
+        "modifiesActions": [
+          "Opportunity Attack"
+        ],
+        "note": "While interfaced, creatures within 5 feet of your companion cannot make opportunity attacks when you leave their reach."
+      },
+      {
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Interfaced Distraction Protocol",
-        "text": "While interfaced, targets within 5 ft. of companion cannot make opportunity attacks against you."
+        "modifiesActions": [
+          "Opportunity Attack"
+        ],
+        "text": "While interfaced, creatures within 5 feet of your companion cannot make opportunity attacks when you leave their reach."
       }
     ],
     "prerequisite": {
@@ -2820,10 +3842,44 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "While interfaced via Tracker Droid Interface, when you restore hit points to a creature within 5 feet of your companion, roll the healing dice twice and take either total.",
     "effects": [
       {
+        "type": "castingModifier",
+        "kind": "note",
+        "castingScope": {
+          "hasHealing": true
+        },
+        "label": "Interfaced Healing Protocol",
+        "text": "While interfaced, when you restore hit points to a creature within 5 feet of your companion, roll the healing dice twice and take either total."
+      },
+      {
+        "type": "rerollRule",
+        "scope": "power",
+        "trigger": "onHeal",
+        "rerollKind": "savageAttacker",
+        "rerollLimit": 1,
+        "mustUseNew": false,
+        "cadence": "unlimited",
+        "condition": "roll the healing dice twice and use either total when restoring hit points to a creature within 5 feet of your interfaced companion",
+        "pillLabel": "Roll healing dice twice (5 ft.)"
+      },
+      {
         "type": "contextualNote",
         "surface": "casting",
+        "castingScope": {
+          "hasHealing": true
+        },
         "title": "Interfaced Healing Protocol",
-        "text": "While interfaced, roll healing dice twice (take either) for targets within 5 ft. of companion."
+        "text": "While interfaced, roll healing dice twice (take either) for targets within 5 feet of your companion."
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "power",
+        "damageRollMode": "pmax",
+        "alsoAppliesToPowers": true,
+        "castingScope": {
+          "hasHealing": true
+        },
+        "condition": "while interfaced via Tracker Droid Interface, restoring hit points to a creature within 5 feet of your companion",
+        "note": "Roll healing dice twice and take either total."
       }
     ],
     "prerequisite": {
@@ -2848,6 +3904,20 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "mode": "advantage",
         "condition": "tracking while interfaced",
         "pillLabel": "Adv Survival tracking (interfaced)"
+      },
+      {
+        "type": "rerollRule",
+        "scope": "skill",
+        "skills": [
+          "Survival"
+        ],
+        "trigger": "onAdvantage",
+        "rerollKind": "elvenAccuracy",
+        "rerollLimit": 1,
+        "mustUseNew": false,
+        "cadence": "unlimited",
+        "condition": "tracking the same target while interfaced",
+        "pillLabel": "Reroll 1 die (Survival adv.)"
       }
     ],
     "prerequisite": {
@@ -2928,6 +3998,9 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Laser Cutter",
+        "modifiesActions": [
+          "Use an Object"
+        ],
         "text": "Cuts 1-inch-thick glass at 3 inches per round."
       }
     ]
@@ -2981,6 +4054,11 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "Adds two Tiny manipulator arms; cannot use medium or heavy shields or two-handed/versatile weapons, and non-light one-handed weapons require two hands.",
     "effects": [
       {
+        "type": "combatTrait",
+        "kind": "pintsized",
+        "note": "Adds two Tiny manipulator arms; cannot use medium or heavy shields or two-handed/versatile weapons, and non-light one-handed weapons require two hands."
+      },
+      {
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Pintsized Arms",
@@ -3021,8 +4099,11 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "contextualNote",
         "surface": "casting",
+        "castingScope": {
+          "powerType": "Tech"
+        },
         "title": "Ranged Interface Protocol",
-        "text": "+50 ft. interface range (+100 L5, +150 L9, +200 L13, +250 L17, +300 L20)."
+        "text": "+50 ft. interface range (+100 at 5th, +150 at 9th, +200 at 13th, +250 at 17th, +300 at 20th level)."
       }
     ]
   },
@@ -3060,8 +4141,15 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "rerollRule",
         "scope": "tool",
+        "abilities": [
+          "Intelligence"
+        ],
         "trigger": "any",
-        "condition": "Intelligence (slicer's kit) while interfaced",
+        "rerollKind": "checkReroll",
+        "rerollLimit": 1,
+        "mustUseNew": true,
+        "cadence": "unlimited",
+        "condition": "Intelligence (slicer's kit) check while interfaced",
         "pillLabel": "Reroll slicer's kit"
       }
     ],
@@ -3090,8 +4178,27 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionGrant",
         "zone": "action",
         "name": "Sentry Dish (Alarm)",
+        "resolutionKind": "delegated",
+        "delegateTo": "castPower",
+        "delegateActionName": "Alarm",
+        "delegatePowerFilter": {
+          "powerType": "Tech",
+          "maxLevel": 1
+        },
+        "targetScope": "none",
         "resourceId": "comp:sentry-dish",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:sentry-dish",
+          "amount": 1
+        },
         "cadence": "oncePerLongRest",
+        "durationSpec": {
+          "anchor": "untilShortOrLongRest"
+        },
+        "modifiesActions": [
+          "Cast a Power"
+        ],
         "summary": "Cast Alarm tech power without tech points (1/LR)."
       }
     ]
@@ -3169,6 +4276,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "contextualNote",
         "surface": "skills",
         "title": "Storage",
+        "pillLabel": "Hidden 1-lb. slot (DC 15)",
         "text": "Concealed 1-lb. storage compartment (DC 15 Investigation to find)."
       }
     ]
@@ -3183,10 +4291,22 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "Allows casting tech powers (range 5+ feet) through your interfaced companion while it is within 5 feet of the target (10 ft. at 5th, 20 ft. at 9th, 30 ft. at 13th, 60 ft. at 17th, 120 ft. at 20th).",
     "effects": [
       {
+        "type": "castingModifier",
+        "kind": "note",
+        "castingScope": {
+          "powerType": "Tech"
+        },
+        "label": "Techcasting Range Protocol",
+        "text": "Cast ranged (5+ ft.) tech powers through your interfaced companion when it is within 5 feet of the target (10 ft. at 5th, 20 ft. at 9th, 30 ft. at 13th, 60 ft. at 17th, 120 ft. at 20th level)."
+      },
+      {
         "type": "contextualNote",
         "surface": "casting",
+        "castingScope": {
+          "powerType": "Tech"
+        },
         "title": "Techcasting Range Protocol",
-        "text": "Cast ranged tech powers through interfaced companion near target (5→120 ft. by level)."
+        "text": "Cast ranged (5+ ft.) tech powers through your interfaced companion near the target (5 ft., scaling to 120 ft. at 20th level)."
       }
     ]
   },
@@ -3221,6 +4341,11 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "Adds two Small manipulator arms; cannot use heavy shields or non-light two-handed martial weapons, and versatile martial weapons require two hands.",
     "effects": [
       {
+        "type": "combatTrait",
+        "kind": "undersized",
+        "note": "Adds two Small manipulator arms; cannot use heavy shields or non-light two-handed martial weapons, and versatile martial weapons require two hands."
+      },
+      {
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Undersized Arms",
@@ -3252,13 +4377,58 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionGrant",
         "zone": "action",
         "name": "Augmenting Barrier",
+        "resolutionKind": "selfToggle",
+        "targetScope": "self",
+        "auraRadius": "5/10/15 ft.",
         "resourceId": "comp:augmenting-barrier",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:augmenting-barrier",
+          "amount": 1
+        },
         "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        },
         "summary": "1-min barrier (5/10/15 ft.): tech powers fired out deal +½ Intelligence mod (rounded up) damage.",
         "toggleEffect": {
           "name": "Augmenting Barrier",
-          "note": "Reduced speed; outgoing tech powers deal +½ Intelligence mod (rounded up) damage."
+          "note": "Speed 10/5/0 ft.; outgoing tech +½ Intelligence mod"
         }
+      },
+      {
+        "type": "castingModifier",
+        "kind": "damageModBonus",
+        "label": "Augmenting Barrier",
+        "castingScope": {
+          "powerType": "Tech"
+        },
+        "bonusFormula": "halfIntUp",
+        "when": {
+          "activeEffect": "Augmenting Barrier"
+        },
+        "text": "Tech powers cast from inside against targets outside gain +½ creator Intelligence modifier (rounded up) to damage."
+      },
+      {
+        "type": "speed",
+        "mode": "walk",
+        "note": "Speed reduced while Augmenting Barrier is active (10 ft. Small, 5 ft. Medium, 0 ft. Large; bonus action to end).",
+        "when": {
+          "activeEffect": "Augmenting Barrier"
+        }
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Augmenting Barrier (Active)",
+        "pillLabel": "Barrier: +½ Intelligence tech dmg",
+        "pillTone": "bonus",
+        "when": {
+          "activeEffect": "Augmenting Barrier"
+        },
+        "text": "Barrier active (5/10/15 ft. radius; speed reduced to 10/5/0 ft. by size; bonus action to end). Tech powers cast from inside against targets outside gain +½ creator Intelligence modifier (rounded up) to damage."
       }
     ],
     "prerequisite": {
@@ -3276,10 +4446,43 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "Preloads 2 additional power cells (or 20 slug cartridges each), allowing you to reload the turret's blaster once per turn without using an action until preloaded ammo is spent.",
     "effects": [
       {
-        "type": "contextualNote",
-        "surface": "attacks",
-        "title": "Autoreload",
-        "text": "2 preloaded cells (or 40 slugs); reload once per turn (no action)."
+        "type": "resourcePool",
+        "id": "comp:autoreload",
+        "name": "Preloaded Cells",
+        "max": "2",
+        "recharge": "trigger",
+        "rechargeNote": "Reloaded manually"
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Autoreload",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "resourceId": "comp:autoreload",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:autoreload",
+          "amount": 1
+        },
+        "cadence": "oncePerTurn",
+        "modifiesActions": [
+          "Use an Object"
+        ],
+        "summary": "Reload the turret's blaster once per turn without using an action (2 preloaded cells or 40 slugs)."
+      },
+      {
+        "type": "weaponRule",
+        "kind": "reloadMod",
+        "scope": "blaster",
+        "cadence": "oncePerTurn",
+        "params": {
+          "freeReload": true,
+          "actionCost": "none",
+          "preloadedCells": 2,
+          "slugCartridgesPerCell": 20,
+          "note": "Reload the turret's blaster once per turn without using an action until the 2 preloaded power cells (or 40 slug cartridges) are spent."
+        }
       }
     ]
   },
@@ -3337,13 +4540,45 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionGrant",
         "zone": "action",
         "name": "Cloaking Barrier",
+        "resolutionKind": "selfToggle",
+        "targetScope": "self",
+        "auraRadius": "5/10/15 ft.",
         "resourceId": "comp:cloaking-barrier",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:cloaking-barrier",
+          "amount": 1
+        },
         "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        },
         "summary": "1-min lightly obscured barrier (5/10/15 ft.); −10 Perception from outside.",
         "toggleEffect": {
           "name": "Cloaking Barrier",
-          "note": "Reduced speed; lightly obscured interior with −10 external Perception."
+          "note": "Speed 10/5/0 ft.; lightly obscured, −10 outside Perception"
         }
+      },
+      {
+        "type": "speed",
+        "mode": "walk",
+        "note": "Speed reduced while Cloaking Barrier is active (10 ft. Small, 5 ft. Medium, 0 ft. Large; bonus action to end).",
+        "when": {
+          "activeEffect": "Cloaking Barrier"
+        }
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Cloaking Barrier (Active)",
+        "pillLabel": "Lightly obscured (−10 Perception)",
+        "pillTone": "bonus",
+        "when": {
+          "activeEffect": "Cloaking Barrier"
+        },
+        "text": "Barrier active (5/10/15 ft. radius; speed reduced to 10/5/0 ft. by size; bonus action to end). Interior is lightly obscured; outside Wisdom (Perception) checks to detect anything inside take a −10 penalty."
       }
     ],
     "prerequisite": {
@@ -3361,10 +4596,16 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "Deploys and undeploys immediately instead of waiting until the start of your next turn (limit once per turn).",
     "effects": [
       {
-        "type": "contextualNote",
-        "surface": "combat.special",
-        "title": "Deployment Accelerator",
-        "text": "Deploy or undeploy instantly (1/turn)."
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Deployment Accelerator",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "cadence": "oncePerTurn",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "summary": "Deploy or undeploy immediately instead of waiting until the start of your next turn (1/turn)."
       }
     ]
   },
@@ -3416,7 +4657,8 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "speed",
         "mode": "walk",
-        "ignoreDifficultTerrain": true
+        "ignoreDifficultTerrain": true,
+        "note": "Hovers 5 feet above the ground while deployed and ignores difficult terrain while hovering."
       }
     ]
   },
@@ -3433,7 +4675,21 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Integrated Grenade Launcher",
+        "modifiesActions": [
+          "Throw Grenades and Set Mines"
+        ],
         "text": "Integrated grenade launcher (+1 reload per repeat pick)."
+      },
+      {
+        "type": "weaponRule",
+        "kind": "reloadMod",
+        "scope": "integratedGrenadeLauncher",
+        "params": {
+          "deltaPerAdditionalPick": 1,
+          "repeatable": true,
+          "maxCount": 4,
+          "note": "Each additional selection of Integrated Grenade Launcher increases the integrated grenade launcher's reload number by 1."
+        }
       }
     ],
     "repeatable": true,
@@ -3452,7 +4708,21 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Integrated Projector",
+        "modifiesActions": [
+          "Attack"
+        ],
         "text": "Integrated vapor projector (+1 reload per repeat pick)."
+      },
+      {
+        "type": "weaponRule",
+        "kind": "reloadMod",
+        "scope": "integratedProjector",
+        "params": {
+          "deltaPerAdditionalPick": 1,
+          "repeatable": true,
+          "maxCount": 4,
+          "note": "Each additional selection of Integrated Projector increases the integrated vapor projector's reload number by 1."
+        }
       }
     ],
     "repeatable": true,
@@ -3471,7 +4741,21 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Integrated Rocket Launcher",
+        "modifiesActions": [
+          "Attack"
+        ],
         "text": "Integrated rocket launcher (+1 reload per repeat pick)."
+      },
+      {
+        "type": "weaponRule",
+        "kind": "reloadMod",
+        "scope": "integratedRocketLauncher",
+        "params": {
+          "deltaPerAdditionalPick": 1,
+          "repeatable": true,
+          "maxCount": 4,
+          "note": "Each additional selection of Integrated Rocket Launcher increases the integrated rocket launcher's reload number by 1."
+        }
       }
     ],
     "repeatable": true,
@@ -3516,13 +4800,45 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionGrant",
         "zone": "action",
         "name": "Phalanx Barrier",
+        "resolutionKind": "selfToggle",
+        "targetScope": "self",
+        "auraRadius": "5/10/15 ft.",
         "resourceId": "comp:phalanx-barrier",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:phalanx-barrier",
+          "amount": 1
+        },
         "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        },
         "summary": "1-min barrier (5/10/15 ft.): incoming ranged weapon attacks have disadvantage.",
         "toggleEffect": {
           "name": "Phalanx Barrier",
-          "note": "Reduced speed; incoming ranged weapon attacks have disadvantage."
+          "note": "Speed 10/5/0 ft.; incoming ranged weapon attacks disadv"
         }
+      },
+      {
+        "type": "speed",
+        "mode": "walk",
+        "note": "Speed reduced while Phalanx Barrier is active (10 ft. Small, 5 ft. Medium, 0 ft. Large; bonus action to end).",
+        "when": {
+          "activeEffect": "Phalanx Barrier"
+        }
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Phalanx Barrier (Active)",
+        "pillLabel": "Incoming ranged attacks disadv.",
+        "pillTone": "bonus",
+        "when": {
+          "activeEffect": "Phalanx Barrier"
+        },
+        "text": "Barrier active (5/10/15 ft. radius; speed reduced to 10/5/0 ft. by size; bonus action to end). Ranged weapon attacks passing from outside through the barrier have disadvantage."
       }
     ],
     "prerequisite": {
@@ -3543,6 +4859,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "contextualNote",
         "surface": "skills",
         "title": "Ram Attachment",
+        "pillLabel": "+2/+3/+5 Strength vs doors",
         "text": "+2 (Small) / +3 (Medium) / +5 (Large) on Strength checks to break down physical doors."
       }
     ]
@@ -3567,13 +4884,63 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionGrant",
         "zone": "action",
         "name": "Rejuvenating Barrier",
+        "resolutionKind": "selfToggle",
+        "targetScope": "self",
+        "auraRadius": "5/10/15 ft.",
         "resourceId": "comp:rejuvenating-barrier",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp:rejuvenating-barrier",
+          "amount": 1
+        },
         "cadence": "oncePerShortRest",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        },
+        "turnTriggers": [
+          {
+            "timing": "startOfTurn",
+            "actor": "target",
+            "inArea": true,
+            "kind": "heal",
+            "formula": "intMod",
+            "note": "Friendly creature starting its turn inside regains HP equal to creator's Intelligence modifier (up to half max HP) and gains equal temporary HP."
+          },
+          {
+            "timing": "enterArea",
+            "actor": "target",
+            "inArea": true,
+            "kind": "heal",
+            "formula": "intMod",
+            "note": "Friendly creature entering the barrier regains HP equal to creator's Intelligence modifier (up to half max HP) and gains equal temporary HP."
+          }
+        ],
         "summary": "1-min barrier (5/10/15 ft.): allies heal (to ½ max) and gain temp HP = Intelligence mod.",
         "toggleEffect": {
           "name": "Rejuvenating Barrier",
-          "note": "Reduced speed; allies inside heal (to ½ max) & gain temp HP = Intelligence mod."
+          "note": "Speed 10/5/0 ft.; bonus action to end"
         }
+      },
+      {
+        "type": "speed",
+        "mode": "walk",
+        "note": "Speed reduced while Rejuvenating Barrier is active (10 ft. Small, 5 ft. Medium, 0 ft. Large; bonus action to end).",
+        "when": {
+          "activeEffect": "Rejuvenating Barrier"
+        }
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Rejuvenating Barrier (Active)",
+        "pillLabel": "Allies inside: heal + temp HP",
+        "pillTone": "bonus",
+        "when": {
+          "activeEffect": "Rejuvenating Barrier"
+        },
+        "text": "Barrier active (5/10/15 ft. radius; speed reduced to 10/5/0 ft. by size; bonus action to end). Friendly creatures entering or starting their turn inside regain HP (up to half max HP) and gain temporary HP equal to creator's Intelligence modifier."
       }
     ],
     "prerequisite": {
@@ -3591,10 +4958,14 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "Overwatch suite links to your Alarm tech power: when triggered, the turret immediately makes up to its Proficiency Bonus in weapon attacks against triggering creature(s).",
     "effects": [
       {
-        "type": "contextualNote",
-        "surface": "combat.reaction",
-        "title": "Sentry",
-        "text": "When linked Alarm triggers, turret makes up to Proficiency Bonus weapon attacks."
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Sentry Overwatch",
+        "resolutionKind": "delegated",
+        "delegateTo": "weaponAttack",
+        "targetScope": "hostile",
+        "cadence": "unlimited",
+        "summary": "When linked Alarm triggers, immediately make up to {prof} weapon attacks against triggering creature(s)."
       }
     ]
   },
@@ -3670,7 +5041,25 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "zone": "reaction",
         "reactionKind": "standard",
         "name": "Suppressing Fire",
+        "resolutionKind": "delegated",
+        "delegateTo": "weaponAttack",
+        "targetScope": "hostile",
         "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        },
+        "riders": [
+          {
+            "timing": "onHit",
+            "durationSpec": {
+              "anchor": "startOfSourceNextTurn"
+            },
+            "note": "Target's speed is halved until the start of your next turn."
+          }
+        ],
+        "modifiesActions": [
+          "Opportunity Attack"
+        ],
         "summary": "When a creature within 30 ft. moves 5+ ft., fire blaster; on hit, halve its speed."
       }
     ],
@@ -3692,11 +5081,25 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionGrant",
         "zone": "action",
         "name": "Turret Coverage",
+        "resolutionKind": "selfToggle",
+        "targetScope": "self",
+        "auraRadius": "5 ft.",
         "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "permanent"
+        },
         "summary": "Toggle anchored mode (0 ft. speed, resist energy/kinetic, ¼–¾ cover within 5 ft.).",
         "toggleEffect": {
           "name": "Turret Coverage",
-          "note": "Anchored: 0 ft. speed, resist energy & kinetic, grants cover within 5 ft."
+          "note": "Anchored: ¼–¾ cover within 5 ft. (absorbs misses)"
+        }
+      },
+      {
+        "type": "speed",
+        "mode": "walk",
+        "multiplier": 0,
+        "when": {
+          "activeEffect": "Turret Coverage"
         }
       },
       {
@@ -3711,6 +5114,17 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "defense",
         "kind": "resistance",
         "damageType": "kinetic",
+        "when": {
+          "activeEffect": "Turret Coverage"
+        }
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Turret Coverage (Anchored)",
+        "pillLabel": "5 ft: ¼–¾ cover (absorbs misses)",
+        "pillTone": "bonus",
+        "text": "While anchored, grants cover to creatures within 5 feet (¼ Small, ½ Medium, ¾ Large); turret absorbs attacks that miss only due to cover.",
         "when": {
           "activeEffect": "Turret Coverage"
         }

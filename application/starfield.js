@@ -42,6 +42,10 @@
   const HALO_SCALE = 2.15;
   const MAX_DRAW_RADIUS_PX = Number((MAX_CORE_RADIUS_PX * HALO_SCALE).toFixed(2));
   const COLOR_BUCKETS = 4;
+  const HYPER_DPR_CAP = 1;
+  const HYPER_MAX_STREAKS = 420;
+  const HYPER_MAX_TAIL_PX = 110;
+  const HYPER_MAX_HEAD_PX = 260;
 
   const BASE_PALETTE = [
     [204, 232, 255], // 0: cool starlight blue-white
@@ -87,18 +91,23 @@
   let aspectX = 0.8;
   let aspectY = 0.6;
   let dpr = 1;
+  let activeDpr = 1;
   let lastFrameTs = 0;
   let pointerX = -9999;
   let pointerY = -9999;
   let pointerGlowStarCount = 0;
   let maxPointerGlow = 0;
   let hyperspaceUntil = 0;
+  let hyperspacePending = false;
+  let hyperspaceDelayFrames = 0;
+  let hyperspaceBodyActive = false;
   let accentRgb = [118, 193, 248];
   let accentKey = "";
   let listenersBound = false;
   let inViewDespawns = 0;
   let totalRecycles = 0;
   let lastHyperspaceStrokeCalls = 0;
+  let lastHyperspaceStreakCount = 0;
   let observedMaxCoreRadiusPx = 0;
 
   const reducedMotionQuery = typeof window !== "undefined" && typeof window.matchMedia === "function"
@@ -270,6 +279,34 @@
     assignStarAppearance(i);
   }
 
+  function syncCanvasBackingDpr(forHyperspace) {
+    if (!canvas || !width || !height) return;
+    const targetDpr = forHyperspace ? Math.min(dpr, HYPER_DPR_CAP) : dpr;
+    const targetW = Math.round(width * targetDpr);
+    const targetH = Math.round(height * targetDpr);
+    if (targetDpr === activeDpr && canvas.width === targetW && canvas.height === targetH) return;
+    activeDpr = targetDpr;
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+
+  function setHyperspaceBodyClass(on) {
+    const next = Boolean(on);
+    if (next === hyperspaceBodyActive) return;
+    hyperspaceBodyActive = next;
+    if (document.body && document.body.classList) {
+      document.body.classList.toggle("is-hyperspace", next);
+    }
+    syncCanvasBackingDpr(next);
+  }
+
+  function cancelHyperspace() {
+    hyperspacePending = false;
+    hyperspaceDelayFrames = 0;
+    hyperspaceUntil = 0;
+    setHyperspaceBodyClass(false);
+  }
+
   function resizeCanvas() {
     if (!canvas) return;
     const prevAspectX = aspectX;
@@ -285,8 +322,9 @@
     aspectX = halfW / focal;
     aspectY = halfH / focal;
 
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
+    activeDpr = hyperspaceBodyActive ? Math.min(dpr, HYPER_DPR_CAP) : dpr;
+    canvas.width = Math.round(width * activeDpr);
+    canvas.height = Math.round(height * activeDpr);
 
     const target = computeTargetStarCount(width, height);
     if (starCount === 0) {
@@ -323,12 +361,26 @@
     const dt = lastFrameTs ? Math.min(64, Math.max(0, now - lastFrameTs)) : 16;
     lastFrameTs = now;
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, width, height);
+    if (animate && hyperspacePending) {
+      if (hyperspaceDelayFrames > 0) {
+        hyperspaceDelayFrames--;
+      } else {
+        hyperspacePending = false;
+        hyperspaceUntil = now + HYPERSPACE_MS;
+      }
+    }
 
     const hyperRemaining = animate && hyperspaceUntil > now ? (hyperspaceUntil - now) / HYPERSPACE_MS : 0;
     const hyperStrength = hyperRemaining > 0 ? Math.sin(hyperRemaining * Math.PI) : 0;
     const isHyper = hyperStrength > 0.015;
+    if (!isHyper && hyperspaceUntil > 0 && now >= hyperspaceUntil) {
+      hyperspaceUntil = 0;
+    }
+    setHyperspaceBodyClass(isHyper);
+
+    ctx.setTransform(activeDpr, 0, 0, activeDpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
     const hasPointer = !isHyper
       && pointerX >= -POINTER_RADIUS && pointerX <= width + POINTER_RADIUS
       && pointerY >= -POINTER_RADIUS && pointerY <= height + POINTER_RADIUS;
@@ -340,6 +392,11 @@
     maxPointerGlow = 0;
 
     if (isHyper) {
+      // Cap hyperspace stroke overdraw: prioritize crisp foreground stars and stride to <= HYPER_MAX_STREAKS
+      const fgApprox = Math.max(1, Math.round(starCount * (1 - DUST_LAYER_RATIO)));
+      const fgStride = fgApprox > HYPER_MAX_STREAKS ? Math.ceil(fgApprox / HYPER_MAX_STREAKS) : 1;
+      let streakCount = 0;
+
       for (let i = 0; i < starCount; i++) {
         if (animate) {
           zArr[i] *= Math.exp(-zRate * dt * speedMulArr[i]);
@@ -358,6 +415,11 @@
           sy = halfH + nyArr[i] * invZ * focal;
         }
 
+        if (layerArr[i] === 0 || (fgStride > 1 && (i % fgStride) !== 0) || streakCount >= HYPER_MAX_STREAKS) {
+          activeStreakArr[i] = 0;
+          continue;
+        }
+
         const dx = sx - halfW;
         const dy = sy - halfH;
         const dist = Math.hypot(dx, dy);
@@ -367,18 +429,18 @@
         }
         const rawDepth = 1 - (zArr[i] - Z_DEPTH_NEAR) * zSpanInv;
         const depthFactor = rawDepth < 0 ? 0 : rawDepth > 1 ? 1 : rawDepth;
-        const layerLenScale = layerArr[i] === 0 ? 0.62 : 1.0;
         const ux = dx / dist;
         const uy = dy / dist;
         const radialRatio = Math.min(1.25, dist / (focal * 0.42));
-        const tailLen = Math.min(dist * 0.9, (40 + depthFactor * 140) * hyperStrength * layerLenScale);
-        const headLen = (52 + depthFactor * maxDim * 0.42) * hyperStrength * (0.35 + 0.65 * radialRatio) * layerLenScale;
+        const tailLen = Math.min(HYPER_MAX_TAIL_PX, dist * 0.9, (36 + depthFactor * 110) * hyperStrength);
+        const headLen = Math.min(HYPER_MAX_HEAD_PX, (44 + depthFactor * maxDim * 0.32) * hyperStrength * (0.35 + 0.65 * radialRatio));
         x0Arr[i] = sx - ux * tailLen;
         y0Arr[i] = sy - uy * tailLen;
         x1Arr[i] = sx + ux * headLen;
         y1Arr[i] = sy + uy * headLen;
-        colorIdxArr[i] = (layerArr[i] === 1 && depthFactor > 0.62) ? 3 : spriteIdxArr[i];
+        colorIdxArr[i] = depthFactor > 0.62 ? 3 : spriteIdxArr[i];
         activeStreakArr[i] = 1;
+        streakCount++;
       }
 
       // Batched 2-pass hyperspace rendering: at most 4 color buckets x 2 passes = 8 ctx.stroke() calls
@@ -386,8 +448,8 @@
       let strokeCalls = 0;
 
       // Pass 1: Soft outer glow
-      ctx.lineWidth = 2.4;
-      ctx.globalAlpha = Math.min(0.68, 0.48 * hyperStrength + 0.10);
+      ctx.lineWidth = 2.1;
+      ctx.globalAlpha = Math.min(0.64, 0.44 * hyperStrength + 0.10);
       for (let b = 0; b < COLOR_BUCKETS; b++) {
         let count = 0;
         ctx.beginPath();
@@ -426,6 +488,7 @@
       }
 
       lastHyperspaceStrokeCalls = strokeCalls;
+      lastHyperspaceStreakCount = streakCount;
       ctx.globalAlpha = 1;
       return;
     }
@@ -505,7 +568,7 @@
     if (!active || document.hidden) return;
     refreshAccentRgb();
     if (isReducedMotion()) {
-      hyperspaceUntil = 0;
+      cancelHyperspace();
       stopLoop();
       drawFrame(performance.now(), false);
       return;
@@ -537,8 +600,12 @@
 
   function onVisibilityChange() {
     if (!active) return;
-    if (document.hidden) stopLoop();
-    else startLoop();
+    if (document.hidden) {
+      cancelHyperspace();
+      stopLoop();
+    } else {
+      startLoop();
+    }
   }
 
   function onResize() {
@@ -550,7 +617,7 @@
   function onReducedMotionChange() {
     if (!active) return;
     if (isReducedMotion()) {
-      hyperspaceUntil = 0;
+      cancelHyperspace();
       pointerX = -9999;
       pointerY = -9999;
       stopLoop();
@@ -610,7 +677,7 @@
       themeMode = document.documentElement.getAttribute("data-theme") || "starfield";
     }
     if (!active) {
-      hyperspaceUntil = 0;
+      cancelHyperspace();
       stopLoop();
       return;
     }
@@ -621,9 +688,25 @@
     startLoop();
   };
 
-  window.triggerStarfieldHyperspace = function triggerStarfieldHyperspace() {
-    if (!active || isReducedMotion() || document.hidden) return;
-    hyperspaceUntil = performance.now() + HYPERSPACE_MS;
+  window.triggerStarfieldHyperspace = function triggerStarfieldHyperspace(opts) {
+    if (!active || isReducedMotion() || document.hidden) {
+      cancelHyperspace();
+      return;
+    }
+    const deferFrames = opts && Number.isFinite(Number(opts.deferFrames))
+      ? Math.max(0, Math.min(4, Math.floor(Number(opts.deferFrames))))
+      : 0;
+    if (deferFrames > 0) {
+      hyperspacePending = true;
+      hyperspaceDelayFrames = deferFrames;
+      hyperspaceUntil = 0;
+      setHyperspaceBodyClass(false);
+    } else {
+      hyperspacePending = false;
+      hyperspaceDelayFrames = 0;
+      hyperspaceUntil = performance.now() + HYPERSPACE_MS;
+      setHyperspaceBodyClass(true);
+    }
     startLoop();
   };
 
@@ -649,8 +732,15 @@
       starCount,
       dustStarCount: cov.dustCount,
       foregroundStarCount: cov.foregroundCount,
-      hyperspaceActive: hyperspaceUntil > performance.now(),
+      hyperspacePending,
+      hyperspaceRunning: hyperspaceUntil > performance.now(),
+      hyperspaceActive: Boolean(hyperspacePending || hyperspaceUntil > performance.now()),
+      hyperspaceBodyClass: Boolean(document.body && document.body.classList && document.body.classList.contains("is-hyperspace")),
       hyperspaceMs: HYPERSPACE_MS,
+      hyperspaceDprCap: HYPER_DPR_CAP,
+      activeCanvasDpr: activeDpr,
+      hyperspaceMaxStreaks: HYPER_MAX_STREAKS,
+      lastHyperspaceStreakCount,
       baseZSpeed: BASE_Z_SPEED,
       pointerKernel: "gaussian",
       pointerSigma: POINTER_SIGMA,

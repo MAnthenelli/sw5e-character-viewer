@@ -58,285 +58,285 @@ const contextualConditions = {
 };
 
 const classCombatStates = [
-  {
-    id: "state:one-quarter-cover",
-    name: "One-quarter cover",
-    group: "classStates",
-    kind: "state",
-    preview: "+2 bonus to AC and Dexterity saving throws (SW5e one-quarter cover).",
-    rules: "A target with one-quarter cover has a +2 bonus to AC and Dexterity saving throws."
-  },
-  {
-    id: "state:half-cover",
-    name: "Half cover",
-    group: "classStates",
-    kind: "state",
-    preview: "+3 bonus to AC and Dexterity saving throws (SW5e half cover).",
-    rules: "A target with half cover has a +3 bonus to AC and Dexterity saving throws."
-  },
-  {
-    id: "state:guarded",
-    name: "Guarded",
-    group: "classStates",
-    kind: "state",
-    preview: "Ally within 5 ft took the Guard action: incoming attacks have disadvantage.",
-    rules: "Until the start of the guarding ally's next turn, any attack roll made against you has disadvantage while within 5 feet, and the ally can intercept a hit."
-  },
-  {
-    id: "state:steady-aim",
-    name: "Steady Aim",
-    group: "classStates",
-    kind: "state",
-    preview: "Operative Class Improvement: advantage on next attack roll this turn; speed becomes 0 until end of turn.",
-    rules: "As a bonus action (Cunning Action), you give yourself advantage on your next attack roll on the current turn. You can use this only if you haven't moved during this turn, and your speed becomes 0 until the end of the current turn."
-  },
-  {
-    id: "state:empty-body",
-    name: "Empty Body",
-    group: "classStates",
-    kind: "state",
-    durationSpec: { anchor: "timed", value: 1, unit: "minute" },
-    preview: "Monk L18 (4 Focus): Invisible and resistance to all damage except force damage for 1 minute.",
-    rules: "You become invisible for 1 minute. During that time, you also have resistance to all damage except force damage."
-  },
-  {
-    id: "state:step-of-the-wind",
-    name: "Step of the Wind",
-    group: "classStates",
-    kind: "state",
-    durationSpec: { anchor: "endOfOwnTurn" },
-    turnTriggers: [
-      { timing: "endOfTurn", actor: "self", kind: "prompt", note: "You fall if you end your turn in the air and nothing else is holding you aloft." }
-    ],
-    preview: "Monk L11 (2 Focus): Flying speed equal to your walking speed until the end of your turn.",
-    rules: "When you use your bonus action to Dash at 11th level or higher, you can spend 2 focus points to gain a flying speed equal to your walking speed until the end of your turn, though you fall if you end your speed in the air and nothing else is holding you aloft."
-  },
-  {
-    id: "state:aura-of-presence",
-    name: "Aura of Presence",
-    group: "classStates",
-    kind: "state",
-    preview: "Guardian Aura: add Wisdom modifier to all saving throws while within the aura.",
-    rules: "Whenever you or a friendly creature within the Guardian Aura makes a saving throw, the creature adds the Guardian's Wisdom modifier to the roll."
-  },
-  {
-    id: "state:aura-of-conviction",
-    name: "Aura of Conviction",
-    group: "classStates",
-    kind: "state",
-    saveConditional: { abilities: "all", text: "Advantage on saves against Charmed or Frightened (Aura of Conviction).", local: false },
-    preview: "Guardian Aura: advantage on saving throws against being charmed or frightened.",
-    rules: "You and friendly creatures within the Guardian Aura have advantage on saving throws against effects that would cause you to be charmed or frightened."
-  },
-  {
-    id: "state:aura-of-hatred",
-    name: "Aura of Hatred",
-    group: "classStates",
-    kind: "state",
-    preview: "Guardian Aura: add Charisma modifier (minimum +1) to first melee weapon damage roll each round.",
-    rules: "You and friendly creatures within the Guardian Aura gain a bonus to the first melee weapon damage roll each round equal to the Guardian's Charisma modifier (minimum +1)."
-  },
-  {
-    id: "state:aura-of-vigor-guard",
-    name: "Aura of Vigor (Guardian)",
-    group: "classStates",
-    kind: "state",
-    tempHPAction: { mode: "entryValue", sourceName: "Aura of Vigor" },
-    turnTriggers: [
-      { timing: "startOfTurn", actor: "self", kind: "tempHP", inArea: true, note: "Gain temporary HP equal to the Guardian's Wisdom or Charisma modifier (minimum 1)." }
-    ],
-    preview: "Guardian Aura: gain temporary HP equal to Wisdom or Charisma modifier at start of turn.",
-    rules: "Whenever a friendly creature starts its turn within the Guardian Aura, it gains temporary hit points equal to the Guardian's Wisdom or Charisma modifier (minimum 1)."
-  },
-  {
-    id: "state:aura-of-warding",
-    name: "Aura of Warding",
-    group: "classStates",
-    kind: "state",
-    preview: "Guardian Aura: resistance to damage from force powers.",
-    rules: "You and friendly creatures within the Guardian Aura have resistance to damage from force powers."
-  },
-  {
-    id: "state:sage-advice",
-    name: "Sage Advice",
-    group: "classStates",
-    kind: "state",
-    choiceKind: "anySkill",
-    durationSpec: { anchor: "timed", value: 1, unit: "hour" },
-    preview: "Scholar Sage Advice: gain proficiency in the chosen skill for 1 hour.",
-    rules: "A Scholar advised you on a chosen skill: you gain proficiency in that skill for 1 hour (or add half/full Critical Analysis ability modifier on first check with Expert's/Master's Advice)."
-  },
-  {
-    id: "state:adaptability-routine",
-    name: "Adaptability Routine",
-    group: "classStates",
-    kind: "state",
-    choiceKind: "anyAbility",
-    durationSpec: { anchor: "startOfSourceNextTurn" },
-    preview: "Scout Routine: add half proficiency bonus to a non-proficient saving throw until start of Scout's next turn.",
-    rules: "While within the Scout's routine radius, you add half your proficiency bonus to saving throws with the chosen ability if you are not already proficient."
-  },
-  {
-    id: "state:mavens-routine",
-    name: "Maven's Routine",
-    group: "classStates",
-    kind: "state",
-    durationSpec: { anchor: "startOfSourceNextTurn" },
-    preview: "Scout Routine: resistance to damage from tech powers.",
-    rules: "While within the Scout's routine radius, you have resistance to damage from tech powers."
-  },
-  {
-    id: "state:mesmers-routine",
-    name: "Mesmer's Routine",
-    group: "classStates",
-    kind: "state",
-    durationSpec: { anchor: "startOfSourceNextTurn" },
-    saveConditional: { abilities: "all", text: "Advantage on saves against being Incapacitated or put to sleep (Mesmer's Routine).", local: false },
-    preview: "Scout Routine: advantage on saving throws against being incapacitated or put to sleep.",
-    rules: "While within the Scout's routine radius, you have advantage on saving throws against effects that would incapacitate you or put you to sleep."
-  },
-  {
-    id: "state:nomads-routine",
-    name: "Nomad's Routine",
-    group: "classStates",
-    kind: "state",
-    durationSpec: { anchor: "startOfSourceNextTurn" },
-    saveConditional: { abilities: ["Constitution"], text: "Advantage on Constitution saves against unenhanced exhaustion (Nomad's Routine).", local: true },
-    preview: "Scout Routine: advantage on Constitution saves against unenhanced exhaustion and extreme environments.",
-    rules: "While within the Scout's routine radius, you have advantage on Constitution saving throws to avoid exhaustion from unenhanced sources."
-  },
-  {
-    id: "state:responders-routine",
-    name: "Responder's Routine",
-    group: "classStates",
-    kind: "state",
-    durationSpec: { anchor: "onUse" },
-    preview: "Scout Routine: add proficiency bonus to Initiative checks.",
-    rules: "While within the Scout's routine radius, you can add your proficiency bonus to your Initiative check."
-  },
-  {
-    id: "state:sharpshooters-routine",
-    name: "Sharpshooter's Routine",
-    group: "classStates",
-    kind: "state",
-    durationSpec: { anchor: "startOfSourceNextTurn" },
-    preview: "Scout Routine: +N (Scout Intelligence modifier) to your first weapon attack roll each turn.",
-    rules: "While within the Scout's routine radius, add the Scout's Intelligence modifier (minimum +1) to your first weapon attack roll before the start of your next turn."
-  },
-  {
-    id: "state:striders-routine",
-    name: "Strider's Routine",
-    group: "classStates",
-    kind: "state",
-    durationSpec: { anchor: "startOfSourceNextTurn" },
-    preview: "Scout Routine: each slowed level only reduces speed by 5 feet.",
-    rules: "While within the Scout's routine radius, each slowed level only reduces your speed by 5 feet (unless reduced to 0)."
-  },
-  {
-    id: "state:wardens-routine",
-    name: "Warden's Routine",
-    group: "classStates",
-    kind: "state",
-    durationSpec: { anchor: "startOfSourceNextTurn" },
-    preview: "Scout Routine: gain climbing and swimming speed equal to your walking speed.",
-    rules: "While within the Scout's routine radius, you gain a climbing, swimming, and crawling speed equal to your walking speed."
-  },
-  {
-    id: "state:three-quarters-cover",
-    name: "Three-quarters cover",
-    group: "classStates",
-    kind: "state",
-    preview: "+5 bonus to AC and Dexterity saving throws (applied automatically).",
-    rules: "A target with three-quarters cover has a +5 bonus to AC and Dexterity saving throws."
-  },
-  {
-    id: "state:dodging",
-    name: "Dodging",
-    group: "classStates",
-    kind: "state",
-    preview: "Incoming attacks have disadvantage; advantage on Dexterity saving throws.",
-    rules: "Until the start of your next turn, any attack roll made against you has disadvantage if you can see the attacker, and you make Dexterity saving throws with advantage."
-  },
-  {
-    id: "state:hidden",
-    name: "Hidden",
-    group: "classStates",
-    kind: "state",
-    preview: "Unseen and unheard; outgoing attacks have advantage and incoming attacks have disadvantage.",
-    rules: "When a creature can't see you, you have advantage on attack rolls against it, and attack rolls against you have disadvantage."
-  },
-  {
-    id: "state:force-shield",
-    name: "Force Shield",
-    group: "classStates",
-    kind: "state",
-    durationSpec: { anchor: "startOfOwnNextTurn" },
-    preview: "Consular Reaction: adds Wisdom or Charisma modifier (minimum +1) to AC until start of your next turn.",
-    rules: "When you are hit by an attack, you can use your reaction to shroud yourself in Force energy. Until the start of your next turn, you have a bonus to AC equal to your Wisdom or Charisma modifier (minimum +1)."
-  },
-  {
-    id: "state:fes-deflection",
-    name: "Force-Empowered Self: Deflection",
-    group: "classStates",
-    kind: "state",
-    durationSpec: { anchor: "startOfOwnNextTurn" },
-    preview: "Sentinel (no action, 1 Force Point): adds rolled Kinetic Combat die to AC.",
-    rules: "When you are the target of an attack, roll a Kinetic Combat die and add it to your AC (no action required)."
-  },
-  {
-    id: "state:force-affinity-ashla",
-    name: "Force Affinity: Ashla",
-    group: "classStates",
-    kind: "state",
-    durationSpec: { anchor: "timed", value: 1, unit: "minute" },
-    preview: "Consular Level 3 Ashla (self or ally, 1 minute): hit point maximum and current HP increase by the light side power's level (maximum 1 instance).",
-    rules: "Consular 3rd-level Force Affinity (Ashla): When you successfully cast a light side power, either your or the target's (your choice) hit point maximum and current hit points increase by an amount equal to the power's level. This effect lasts for 1 minute. You can only have one instance of this effect active at a time."
-  },
-  {
-    id: "state:fes-slow-time",
-    name: "Force-Empowered Self: Slow Time",
-    group: "classStates",
-    kind: "state",
-    durationSpec: { anchor: "endOfOwnTurn" },
-    preview: "Sentinel (no action when moving, 1 Force Point): increases speed by 5 × Kinetic Combat die until end of turn.",
-    rules: "When you move on your turn, roll a Kinetic Combat die to increase your speed by 5 × the amount rolled until the end of your turn."
-  },
-  {
-    id: "state:rangers-quarry",
-    name: "Ranger’s Quarry",
-    group: "classStates",
-    kind: "state",
-    durationSpec: { anchor: "timed", value: 1, unit: "hour" },
-    preview: "Marked target; add Quarry die once per turn on weapon attacks and track with advantage.",
-    rules: "Scout Ranger's Quarry: You have advantage on Wisdom (Perception) or Wisdom (Survival) checks to find the target, and once per turn you can apply your Ranger's Quarry bonus."
-  },
-  {
-    id: "state:critical-analysis",
-    name: "Critical Analysis",
-    group: "classStates",
-    kind: "state",
-    durationSpec: { anchor: "timed", value: 1, unit: "minute" },
-    preview: "Scholar (Hostile target): use Intelligence (or Rancor's Discipline) for finesse weapon and blaster attack/damage rolls.",
-    rules: "Scholar Critical Analysis (Hostile): Attack and damage rolls made with finesse weapons or blasters against the analyzed target may use Intelligence (or Wisdom or Charisma with Rancor's Discipline) instead of Strength or Dexterity."
-  },
-  {
-    id: "state:critical-analysis-ally",
-    name: "Critical Analysis (Ally)",
-    group: "classStates",
-    kind: "state",
-    durationSpec: { anchor: "timed", value: 1, unit: "minute" },
-    preview: "Scholar analyzed you (friendly): end this effect (no action) to add the Scholar's Intelligence modifier to one attack, check, or save.",
-    rules: "When a Scholar analyzes a friendly creature, you can end Critical Analysis on yourself (no action required) to add the Scholar's Intelligence modifier to one attack roll, ability check, or saving throw."
-  },
-  {
-    id: "state:potent-aptitude",
-    name: "Potent Aptitude",
-    group: "classStates",
-    kind: "state",
-    durationSpec: { anchor: "timed", value: 10, unit: "minute" },
-    preview: "Hold an Engineer Potent Aptitude die to add to an ability check, attack roll, or saving throw.",
-    rules: "Once within the next 10 minutes, you can roll your Potent Aptitude die and add the number rolled to one ability check, attack roll, or saving throw."
-  }
+{
+id: "state:one-quarter-cover",
+name: "One-quarter cover",
+group: "classStates",
+kind: "state",
+preview: "+2 bonus to AC and Dexterity saving throws (SW5e one-quarter cover).",
+rules: "A target with one-quarter cover has a +2 bonus to AC and Dexterity saving throws."
+},
+{
+id: "state:half-cover",
+name: "Half cover",
+group: "classStates",
+kind: "state",
+preview: "+3 bonus to AC and Dexterity saving throws (SW5e half cover).",
+rules: "A target with half cover has a +3 bonus to AC and Dexterity saving throws."
+},
+{
+id: "state:guarded",
+name: "Guarded",
+group: "classStates",
+kind: "state",
+preview: "Ally within 5 ft took the Guard action: incoming attacks have disadvantage.",
+rules: "Until the start of the guarding ally's next turn, any attack roll made against you has disadvantage while within 5 feet, and the ally can intercept a hit."
+},
+{
+id: "state:steady-aim",
+name: "Steady Aim",
+group: "classStates",
+kind: "state",
+preview: "Operative Class Improvement: advantage on next attack roll this turn; speed becomes 0 until end of turn.",
+rules: "As a bonus action (Cunning Action), you give yourself advantage on your next attack roll on the current turn. You can use this only if you haven't moved during this turn, and your speed becomes 0 until the end of the current turn."
+},
+{
+id: "state:empty-body",
+name: "Empty Body",
+group: "classStates",
+kind: "state",
+durationSpec: { anchor: "timed", value: 1, unit: "minute" },
+preview: "Monk L18 (4 Focus): Invisible and resistance to all damage except force damage for 1 minute.",
+rules: "You become invisible for 1 minute. During that time, you also have resistance to all damage except force damage."
+},
+{
+id: "state:step-of-the-wind",
+name: "Step of the Wind",
+group: "classStates",
+kind: "state",
+durationSpec: { anchor: "endOfOwnTurn" },
+turnTriggers: [
+{ timing: "endOfTurn", actor: "self", kind: "prompt", note: "You fall if you end your turn in the air and nothing else is holding you aloft." }
+],
+preview: "Monk L11 (2 Focus): Flying speed equal to your walking speed until the end of your turn.",
+rules: "When you use your bonus action to Dash at 11th level or higher, you can spend 2 focus points to gain a flying speed equal to your walking speed until the end of your turn, though you fall if you end your speed in the air and nothing else is holding you aloft."
+},
+{
+id: "state:aura-of-presence",
+name: "Aura of Presence",
+group: "classStates",
+kind: "state",
+preview: "Guardian Aura: add Wisdom modifier to all saving throws while within the aura.",
+rules: "Whenever you or a friendly creature within the Guardian Aura makes a saving throw, the creature adds the Guardian's Wisdom modifier to the roll."
+},
+{
+id: "state:aura-of-conviction",
+name: "Aura of Conviction",
+group: "classStates",
+kind: "state",
+saveConditional: { abilities: "all", text: "Advantage on saves against Charmed or Frightened (Aura of Conviction).", local: false },
+preview: "Guardian Aura: advantage on saving throws against being charmed or frightened.",
+rules: "You and friendly creatures within the Guardian Aura have advantage on saving throws against effects that would cause you to be charmed or frightened."
+},
+{
+id: "state:aura-of-hatred",
+name: "Aura of Hatred",
+group: "classStates",
+kind: "state",
+preview: "Guardian Aura: add Charisma modifier (minimum +1) to first melee weapon damage roll each round.",
+rules: "You and friendly creatures within the Guardian Aura gain a bonus to the first melee weapon damage roll each round equal to the Guardian's Charisma modifier (minimum +1)."
+},
+{
+id: "state:aura-of-vigor-guard",
+name: "Aura of Vigor (Guardian)",
+group: "classStates",
+kind: "state",
+tempHPAction: { mode: "entryValue", sourceName: "Aura of Vigor" },
+turnTriggers: [
+{ timing: "startOfTurn", actor: "self", kind: "tempHP", inArea: true, note: "Gain Guardian's forcecasting modifier (minimum +1) temporary HP at start of turn." }
+],
+preview: "Guardian Aura: gain Guardian's forcecasting modifier (minimum +1) temporary HP at start of turn.",
+rules: "Whenever a friendly creature starts its turn within the Guardian Aura, it gains temporary hit points equal to the Guardian's Wisdom or Charisma modifier (minimum 1)."
+},
+{
+id: "state:aura-of-warding",
+name: "Aura of Warding",
+group: "classStates",
+kind: "state",
+preview: "Guardian Aura: resistance to damage from force powers.",
+rules: "You and friendly creatures within the Guardian Aura have resistance to damage from force powers."
+},
+{
+id: "state:sage-advice",
+name: "Sage Advice",
+group: "classStates",
+kind: "state",
+choiceKind: "anySkill",
+durationSpec: { anchor: "timed", value: 1, unit: "hour" },
+preview: "Scholar Sage Advice: gain proficiency in the chosen skill for 1 hour.",
+rules: "A Scholar advised you on a chosen skill: you gain proficiency in that skill for 1 hour (or add half/full Critical Analysis ability modifier on first check with Expert's/Master's Advice)."
+},
+{
+id: "state:adaptability-routine",
+name: "Adaptability Routine",
+group: "classStates",
+kind: "state",
+choiceKind: "anyAbility",
+durationSpec: { anchor: "startOfSourceNextTurn" },
+preview: "Scout Routine: +{halfProf} to a non-proficient saving throw until start of Scout's next turn.",
+rules: "While within the Scout's routine radius, you add half your proficiency bonus to saving throws with the chosen ability if you are not already proficient."
+},
+{
+id: "state:mavens-routine",
+name: "Maven's Routine",
+group: "classStates",
+kind: "state",
+durationSpec: { anchor: "startOfSourceNextTurn" },
+preview: "Scout Routine: resistance to damage from tech powers.",
+rules: "While within the Scout's routine radius, you have resistance to damage from tech powers."
+},
+{
+id: "state:mesmers-routine",
+name: "Mesmer's Routine",
+group: "classStates",
+kind: "state",
+durationSpec: { anchor: "startOfSourceNextTurn" },
+saveConditional: { abilities: "all", text: "Advantage on saves against being Incapacitated or put to sleep (Mesmer's Routine).", local: false },
+preview: "Scout Routine: advantage on saving throws against being incapacitated or put to sleep.",
+rules: "While within the Scout's routine radius, you have advantage on saving throws against effects that would incapacitate you or put you to sleep."
+},
+{
+id: "state:nomads-routine",
+name: "Nomad's Routine",
+group: "classStates",
+kind: "state",
+durationSpec: { anchor: "startOfSourceNextTurn" },
+saveConditional: { abilities: ["Constitution"], text: "Advantage on Constitution saves against unenhanced exhaustion (Nomad's Routine).", local: true },
+preview: "Scout Routine: advantage on Constitution saves against unenhanced exhaustion and extreme environments.",
+rules: "While within the Scout's routine radius, you have advantage on Constitution saving throws to avoid exhaustion from unenhanced sources."
+},
+{
+id: "state:responders-routine",
+name: "Responder's Routine",
+group: "classStates",
+kind: "state",
+durationSpec: { anchor: "onUse" },
+preview: "Scout Routine: {profSigned} to Initiative checks.",
+rules: "While within the Scout's routine radius, you can add your proficiency bonus to your Initiative check."
+},
+{
+id: "state:sharpshooters-routine",
+name: "Sharpshooter's Routine",
+group: "classStates",
+kind: "state",
+durationSpec: { anchor: "startOfSourceNextTurn" },
+preview: "Scout Routine: +N (Scout Intelligence modifier) to your first weapon attack roll each turn.",
+rules: "While within the Scout's routine radius, add the Scout's Intelligence modifier (minimum +1) to your first weapon attack roll before the start of your next turn."
+},
+{
+id: "state:striders-routine",
+name: "Strider's Routine",
+group: "classStates",
+kind: "state",
+durationSpec: { anchor: "startOfSourceNextTurn" },
+preview: "Scout Routine: each slowed level only reduces speed by 5 feet.",
+rules: "While within the Scout's routine radius, each slowed level only reduces your speed by 5 feet (unless reduced to 0)."
+},
+{
+id: "state:wardens-routine",
+name: "Warden's Routine",
+group: "classStates",
+kind: "state",
+durationSpec: { anchor: "startOfSourceNextTurn" },
+preview: "Scout Routine: gain climbing and swimming speed equal to your walking speed.",
+rules: "While within the Scout's routine radius, you gain a climbing, swimming, and crawling speed equal to your walking speed."
+},
+{
+id: "state:three-quarters-cover",
+name: "Three-quarters cover",
+group: "classStates",
+kind: "state",
+preview: "+5 bonus to AC and Dexterity saving throws (applied automatically).",
+rules: "A target with three-quarters cover has a +5 bonus to AC and Dexterity saving throws."
+},
+{
+id: "state:dodging",
+name: "Dodging",
+group: "classStates",
+kind: "state",
+preview: "Incoming attacks have disadvantage; advantage on Dexterity saving throws.",
+rules: "Until the start of your next turn, any attack roll made against you has disadvantage if you can see the attacker, and you make Dexterity saving throws with advantage."
+},
+{
+id: "state:hidden",
+name: "Hidden",
+group: "classStates",
+kind: "state",
+preview: "Unseen and unheard; outgoing attacks have advantage and incoming attacks have disadvantage.",
+rules: "When a creature can't see you, you have advantage on attack rolls against it, and attack rolls against you have disadvantage."
+},
+{
+id: "state:force-shield",
+name: "Force Shield",
+group: "classStates",
+kind: "state",
+durationSpec: { anchor: "startOfOwnNextTurn" },
+preview: "Consular Reaction: +{forceModMin1} AC until start of your next turn.",
+rules: "When you are hit by an attack, you can use your reaction to shroud yourself in Force energy. Until the start of your next turn, you have a bonus to AC equal to your Wisdom or Charisma modifier (minimum +1)."
+},
+{
+id: "state:fes-deflection",
+name: "Force-Empowered Self: Deflection",
+group: "classStates",
+kind: "state",
+durationSpec: { anchor: "startOfOwnNextTurn" },
+preview: "Sentinel (no action, 1 Force Point): adds rolled Kinetic Combat die to AC.",
+rules: "When you are the target of an attack, roll a Kinetic Combat die and add it to your AC (no action required)."
+},
+{
+id: "state:force-affinity-ashla",
+name: "Force Affinity: Ashla",
+group: "classStates",
+kind: "state",
+durationSpec: { anchor: "timed", value: 1, unit: "minute" },
+preview: "Consular Level 3 Ashla (self or ally, 1 minute): hit point maximum and current HP increase by the light side power's level (maximum 1 instance).",
+rules: "Consular 3rd-level Force Affinity (Ashla): When you successfully cast a light side power, either your or the target's (your choice) hit point maximum and current hit points increase by an amount equal to the power's level. This effect lasts for 1 minute. You can only have one instance of this effect active at a time."
+},
+{
+id: "state:fes-slow-time",
+name: "Force-Empowered Self: Slow Time",
+group: "classStates",
+kind: "state",
+durationSpec: { anchor: "endOfOwnTurn" },
+preview: "Sentinel (no action when moving, 1 Force Point): increases speed by 5 × Kinetic Combat die until end of turn.",
+rules: "When you move on your turn, roll a Kinetic Combat die to increase your speed by 5 × the amount rolled until the end of your turn."
+},
+{
+id: "state:rangers-quarry",
+name: "Ranger’s Quarry",
+group: "classStates",
+kind: "state",
+durationSpec: { anchor: "timed", value: 1, unit: "hour" },
+preview: "Marked target; add Quarry die once per turn on weapon attacks and track with advantage.",
+rules: "Scout Ranger's Quarry: You have advantage on Wisdom (Perception) or Wisdom (Survival) checks to find the target, and once per turn you can apply your Ranger's Quarry bonus."
+},
+{
+id: "state:critical-analysis",
+name: "Critical Analysis",
+group: "classStates",
+kind: "state",
+durationSpec: { anchor: "timed", value: 1, unit: "minute" },
+preview: "Scholar: hostile/area targets use Critical Analysis ability for finesse & blaster rolls; ally targets can end it to add your modifier to 1 roll.",
+rules: "Scholar Critical Analysis: Choose a target mode (Hostile, Ally, Self, or archetype-unlocked Object/Area). Against a Hostile target (or Area via Surveyed Area), attack and damage rolls with finesse weapons or blasters may use Intelligence (or Wisdom or Charisma with Rancor's Discipline) instead of Strength or Dexterity. An analyzed Ally can end the effect (no action) to add your Critical Analysis modifier to one attack roll, ability check, or saving throw (once per rest per ally)."
+},
+{
+id: "state:critical-analysis-ally",
+name: "Critical Analysis (Ally)",
+group: "classStates",
+kind: "state",
+durationSpec: { anchor: "timed", value: 1, unit: "minute" },
+preview: "Scholar analyzed you (friendly): end this effect (no action) to add the Scholar's Intelligence modifier to one attack, check, or save.",
+rules: "When a Scholar analyzes a friendly creature, you can end Critical Analysis on yourself (no action required) to add the Scholar's Intelligence modifier to one attack roll, ability check, or saving throw."
+},
+{
+id: "state:potent-aptitude",
+name: "Potent Aptitude",
+group: "classStates",
+kind: "state",
+durationSpec: { anchor: "timed", value: 10, unit: "minute" },
+preview: "Hold an Engineer Potent Aptitude die to add to an ability check, attack roll, or saving throw.",
+rules: "Once within the next 10 minutes, you can roll your Potent Aptitude die and add the number rolled to one ability check, attack roll, or saving throw."
+}
 ];
 
 function _buildOngoingPowerEffects() {
@@ -419,15 +419,15 @@ const ongoingManeuverEffects = [
 
 const combatOptionEffects = [
   {id: "opt:blindfighting-doubled", name: "Blindfighting: Doubled", group: "classStates", kind: "state", durationSpec: {anchor: "startOfOwnNextTurn"}, preview: "Blindfighting Style: Blindsight range doubled until start of your next turn.", rules: "You used your bonus action to double the range of your blindsight until the start of your next turn."},
-  {id: "opt:equilibrium-mark", name: "Equilibrium Mark", group: "classStates", kind: "state", durationSpec: {anchor: "endOfOwnNextTurn"}, preview: "Equilibrium Style: +½ Dexterity modifier (minimum +1) to AC and Dexterity saves against marked target.", rules: "While wearing light or no armor and not wielding a shield, you gain a bonus to AC and Dexterity saving throws against effects the marked target controls equal to half your Dexterity modifier (minimum +1)."},
-  {id: "opt:defense-mark", name: "Defense Mark", group: "classStates", kind: "state", durationSpec: {anchor: "endOfOwnNextTurn"}, preview: "Defense Style: reduce damage from marked target by ½ Strength/Constitution modifier (minimum 1).", rules: "While wearing medium or heavy armor with which you are proficient, damage dealt to you by the marked target is reduced by half your Strength or Constitution modifier (minimum 1, floor 1 damage)."},
+  {id: "opt:equilibrium-mark", name: "Equilibrium Mark", group: "classStates", kind: "state", durationSpec: {anchor: "endOfOwnNextTurn"}, preview: "Equilibrium Style: +{halfDexMod} AC and Dexterity saves against marked target.", rules: "While wearing light or no armor and not wielding a shield, you gain a bonus to AC and Dexterity saving throws against effects the marked target controls equal to half your Dexterity modifier (minimum +1)."},
+  {id: "opt:defense-mark", name: "Defense Mark", group: "classStates", kind: "state", durationSpec: {anchor: "endOfOwnNextTurn"}, preview: "Defense Style: reduce damage from marked target by {halfStrConMod} (floor 1 damage).", rules: "While wearing medium or heavy armor with which you are proficient, damage dealt to you by the marked target is reduced by half your Strength or Constitution modifier (minimum 1, floor 1 damage)."},
   {id: "opt:sharpshooter-mark", name: "Sharpshooter Mark", group: "classStates", kind: "state", durationSpec: {anchor: "startOfOwnNextTurn"}, preview: "Sharpshooter Style: marked visible target >30 ft provokes a ranged blaster opportunity attack if it moves 5+ ft before start of next turn.", rules: "You marked a visible target greater than 30 feet from you. If that target moves at least 5 feet before the start of your next turn, it provokes an opportunity attack from you, and you can make a ranged weapon attack with a blaster weapon for that opportunity attack."},
   {id: "opt:secured-shield", name: "Secured: Light Shield", group: "classStates", kind: "state", durationSpec: {anchor: "startOfOwnNextTurn"}, preview: "Secured Style: treating fixed weapon as a light shield (+1 AC; cannot attack with it).", rules: "Until the start of your next turn, you treat your fixed weapon as a light shield (+1 AC) and cannot make attacks with it."},
   {id: "opt:dual-wield-ac", name: "Dual Wield AC", group: "classStates", kind: "state", durationSpec: {anchor: "startOfOwnNextTurn"}, preview: "Dual Wield Mastery: +1 AC per forgone Two-Weapon Fighting attack until next turn.", rules: "For each Two-Weapon Fighting attack you forgo, gain +1 AC until the start of your next turn."},
-  {id: "opt:defensive-stance", name: "Defensive Stance", group: "classStates", kind: "state", durationSpec: {anchor: "startOfOwnNextTurn"}, preview: "Sentinel Mastery: special opportunity attack reactions equal to proficiency bonus until start of next turn.", rules: "While in your defensive stance, you have a number of special reactions equal to your proficiency bonus that you can only use to make opportunity attacks."},
+  {id: "opt:defensive-stance", name: "Defensive Stance", group: "classStates", kind: "state", durationSpec: {anchor: "startOfOwnNextTurn"}, preview: "Sentinel Mastery: {prof} special opportunity attack reactions until start of next turn.", rules: "While in your defensive stance, you have a number of special reactions equal to your proficiency bonus that you can only use to make opportunity attacks."},
   {id: "opt:trakata-distracted", name: "Trakata Form (Distracted)", group: "maneuvers", kind: "state", preview: "Debuff: disadvantage on your next attack roll against the Trakata user.", rules: "A creature flourished its lightsaber with Trakata Form; you have disadvantage on the next attack roll you make against it."},
-  {id: "opt:duelist-mastery-ac", name: "Duelist Mastery (+prof AC)", group: "classStates", kind: "state", durationSpec: {anchor: "onUse"}, preview: "Duelist Mastery: +proficiency bonus to AC against one melee attack.", rules: "Reaction while wielding a one-handed weapon: add your proficiency bonus to your AC against one melee attack."},
-  {id: "opt:secured-mastery-ac", name: "Secured Mastery (+prof AC)", group: "classStates", kind: "state", durationSpec: {anchor: "startOfOwnNextTurn"}, preview: "Secured Mastery: +proficiency bonus to AC against one attack (forgo fixed weapon attack).", rules: "Forgo an attack with a fixed weapon to add your proficiency bonus to your AC against one attack."},
+  {id: "opt:duelist-mastery-ac", name: "Duelist Mastery (+prof AC)", displayName: "Duelist Mastery (+{prof} AC)", group: "classStates", kind: "state", durationSpec: {anchor: "onUse"}, preview: "Duelist Mastery: +{prof} AC against one melee attack.", rules: "Reaction while wielding a one-handed weapon: add your proficiency bonus to your AC against one melee attack."},
+  {id: "opt:secured-mastery-ac", name: "Secured Mastery (+prof AC)", displayName: "Secured Mastery (+{prof} AC)", group: "classStates", kind: "state", durationSpec: {anchor: "startOfOwnNextTurn"}, preview: "Secured Mastery: +{prof} AC against one attack (forgo fixed weapon attack).", rules: "Forgo an attack with a fixed weapon to add your proficiency bonus to your AC against one attack."},
   {id: "opt:blade-focus-parry", name: "Blade Focus: Parry", group: "classStates", kind: "state", durationSpec: {anchor: "startOfOwnNextTurn"}, preview: "Blade Focus: +1 AC per forgone attack until the start of your next turn.", rules: "When you take the Attack action while wielding a proficient blade weapon, forgo one or more attacks to gain +1 AC per forgone attack until the start of your next turn."},
   {id: "opt:polearm-focus-choke-up", name: "Polearm Focus: Choke Up", group: "classStates", kind: "state", durationSpec: {anchor: "startOfOwnNextTurn"}, preview: "Polearm Focus: +5 ft reach until the start of your next turn.", rules: "When you take the Attack action while wielding a proficient polearm weapon, forgo one attack to increase your reach by 5 feet until the start of your next turn."}
 ];
@@ -564,7 +564,7 @@ function _conditionStateUncached(session, profile = null) {
     if (def?.kind === "immunity") immunities.add(def.immuneTo);
     if (def?.kind === "resistance") resistances.add(def.damageType);
     const p = powerRule(entry.name);
-    if (p?.effects && !(p.effects.charges?.perTurn && entry.surgeActive === false)) {
+    if (p?.effects && !(p.effects.charges?.perTurn && entry.surgeActive === false) && !(entry.targetScope === "allies" && !entry.casterCombatantId)) {
       for (const im of p.effects.immunities || []) immunities.add(im);
       for (const r of p.effects.resistances || []) resistances.add(r);
       if ((p.effects.choiceKind === "energyDamageType" || p.effects.choiceKind === "absorbEnergyDamageType" || p.effects.choiceKind === "disperseDamageType") && entry.choice) {
@@ -581,15 +581,38 @@ function _conditionStateUncached(session, profile = null) {
   for (const dt of removedResistances) resistances.delete(dt);
 
   const immLower = new Set([...immunities].map(x => String(x || "").toLowerCase()));
+  const suppressedConditions = new Set();
+  const suppressedLower = new Set();
+  let maxIgnoredSlowed = 0;
   if (typeof resolveDefenseEffects === "function") {
-    for (const ci of resolveDefenseEffects(profile, session).conditionImmunities || []) {
+    const defEffCond = resolveDefenseEffects(prof, session);
+    for (const ci of defEffCond.conditionImmunities || []) {
       if (ci.mode === "advantage") continue;
       const cName = String(ci.condition || "");
       if (cName) { immunities.add(cName); immLower.add(cName.toLowerCase()); }
     }
+    for (const cr of defEffCond.conditionRules || []) {
+      if (!cr) continue;
+      const appliesToSelf = !cr.targetScope || cr.targetScope === "self" || cr.targetScope === "selfOrAllies" || cr.targetScope === "selfAndAllies";
+      if (!appliesToSelf) continue;
+      const cList = Array.isArray(cr.conditions) ? cr.conditions : (Array.isArray(cr.condition) ? cr.condition : (cr.condition ? [cr.condition] : []));
+      if (cr.mode === "suppress") {
+        for (const cName of cList) {
+          const clean = String(cName || "").trim();
+          if (clean) { suppressedConditions.add(clean); suppressedLower.add(clean.toLowerCase()); }
+        }
+      } else if (cr.mode === "ignore" && Number.isFinite(cr.maxLevel) && cr.maxLevel > 0) {
+        for (const cName of cList) {
+          if (String(cName || "").trim().toLowerCase() === "slowed") {
+            maxIgnoredSlowed = Math.max(maxIgnoredSlowed, Number(cr.maxLevel));
+          }
+        }
+      }
+    }
   }
   const isImmuneCond = name => immunities.has(name) || immLower.has(String(name || "").toLowerCase());
-  const activeEntries = entries.filter(entry => !isImmuneCond(entry.name));
+  const isSuppressedCond = name => suppressedLower.has("all") || suppressedLower.has(String(name || "").toLowerCase());
+  const activeEntries = entries.filter(entry => !isImmuneCond(entry.name) && !isSuppressedCond(entry.name));
   const powerConditions = new Set();
   let powerSlowed = 0;
   let powerSpeedZero = false;
@@ -606,10 +629,11 @@ function _conditionStateUncached(session, profile = null) {
     const eff = p?.effects;
     if (!eff || (eff.charges?.perTurn && entry.surgeActive === false)) continue;
     if (eff.targetDebuff && entry.fromConcentration) continue;
+    if (entry.targetScope === "allies" && !entry.casterCombatantId) continue;
     for (const cond of eff.appliesConditions || []) {
-      if (!isImmuneCond(cond)) powerConditions.add(cond);
+      if (!isImmuneCond(cond) && !isSuppressedCond(cond)) powerConditions.add(cond);
     }
-    if (eff.choiceKind === "blindOrDeafen" && entry.choice && !isImmuneCond(entry.choice)) {
+    if (eff.choiceKind === "blindOrDeafen" && entry.choice && !isImmuneCond(entry.choice) && !isSuppressedCond(entry.choice)) {
       powerConditions.add(entry.choice);
     }
     if (eff.slowedLevels) powerSlowed += eff.slowedLevels;
@@ -622,7 +646,7 @@ function _conditionStateUncached(session, profile = null) {
     if (eff.exhaustionLevels) powerExhaustion += eff.exhaustionLevels;
     if (eff.suppressInvisible) powerSuppressInvisible = true;
   }
-  if (isImmuneCond("Exhaustion")) ignoreExhaustion = true;
+  if (isImmuneCond("Exhaustion") || isSuppressedCond("Exhaustion")) ignoreExhaustion = true;
   let noZeroHpUnconscious = false;
   if (typeof resolveDefenseEffects === "function") {
     const defEff = resolveDefenseEffects(prof, session);
@@ -635,7 +659,7 @@ function _conditionStateUncached(session, profile = null) {
   }
 
   const has = name => activeEntries.some(entry => normalizeName(entry.name) === normalizeName(name)) || powerConditions.has(name);
-  const sum = (name, max) => Math.min(max, activeEntries.filter(entry => entry.name === name).reduce((n, entry) => n + (entry.value || 1), 0));
+  const sum = (name, max) => Math.min(max, activeEntries.filter(entry => normalizeName(entry.name) === normalizeName(name)).reduce((n, entry) => n + (Number(entry.value ?? entry.level) || 1), 0));
   const context = name => activeEntries.some(entry => entry.name === name && entry.context);
   const controlPain = has("Control Pain") || noZeroHpUnconscious;
   const rawExhaustion = session.exhaustion || 0;
@@ -650,14 +674,14 @@ function _conditionStateUncached(session, profile = null) {
   const invisible = !invisibleSuppressed && ((has("Invisible") && (powerConditions.has("Invisible") || activeEntries.some(entry => entry.name === "Invisible" && !entry.context))) || has("Empty Body"));
   const incapacitated = dead || unconscious || stunned || petrified || paralyzed || has("Incapacitated");
   const prone = unconscious || has("Prone");
-  const dodging = has("Dodging") && !incapacitated;
   const grappled = has("Grappled");
   const charmed = has("Charmed");
   const restrained = has("Restrained");
   const ignited = has("Ignited")
-    ? Math.max(1, ...activeEntries.filter(e => normalizeName(e.name) === "ignited").map(e => Number(e.value) || 1))
+    ? Math.max(1, ...activeEntries.filter(e => normalizeName(e.name) === "ignited").map(e => Number(e.value ?? e.level) || 1))
     : 0;
   if (petrified) {
+    resistances.add("all");
     immunities.add("poison");
     immunities.add("Poisoned");
     immunities.add("Diseased");
@@ -670,6 +694,10 @@ function _conditionStateUncached(session, profile = null) {
     grappled && "Grappled",
     powerSpeedZero && "Active power"
   ].filter(Boolean);
+  const speedZero = speedZeroSources.length > 0;
+  const rawSlowed = restrained || exhaustion >= 5 ? 4 : Math.min(4, sum("Slowed", 4) + powerSlowed + Number(exhaustion >= 2));
+  const slowed = (maxIgnoredSlowed > 0 && rawSlowed > 0 && rawSlowed <= maxIgnoredSlowed) ? 0 : rawSlowed;
+  const dodging = has("Dodging") && !incapacitated && !speedZero && slowed < 4;
   const operativeLevel = prof
     ? (typeof classLevelOf === "function" ? classLevelOf(prof, "Operative") : (normalizeName(prof.className) === "operative" ? (prof.level || 1) : 0))
     : 0;
@@ -707,11 +735,12 @@ function _conditionStateUncached(session, profile = null) {
     noHealing: powerNoHealing || activeEntries.some(e => normalizeName(e.name) === "neuroblock"),
     ignoreExhaustion,
     immunities,
+    suppressedConditions: [...suppressedConditions],
     resistances: [...resistances],
     automaticSaveFailure: unconscious || stunned || petrified || paralyzed,
-    speedZero: speedZeroSources.length > 0,
+    speedZero,
     speedZeroSources,
-    slowed: restrained || exhaustion >= 5 ? 4 : Math.min(4, sum("Slowed", 4) + powerSlowed + Number(exhaustion >= 2)),
+    slowed,
     corroded: Math.max(0, sum("Corroded", 3) - (prof && typeof characterTraits === "function" ? (characterTraits(prof, session).corrodedIgnore || 0) : 0)),
     exhaustion,
     incomingAdvantage: incomingAdvantageSources.length > 0,
@@ -815,9 +844,7 @@ function saveMode(profile, session, ability, armor) {
   if (ability === "Strength" && session?.rage) advSources.push("Rage");
   // Acklay's Instinct CON save advantage is collected via effect-engine saveMod
   if (ability === "Dexterity" && c.dodging) advSources.push("Dodging");
-  if (ability === "Dexterity" && effMods.dexSaveAdv) advSources.push("Active power");
   if (effMods.allSaveAdv) advSources.push("Active power");
-  if (effMods.strDexConSaveAdv && ["Strength", "Dexterity", "Constitution"].includes(ability)) advSources.push("Vitality Shield");
   const saveEff = typeof resolveSaveEffects === "function" ? resolveSaveEffects(profile, session, ability) : null;
   if (saveEff) {
     for (const s of saveEff.advantage) {
@@ -853,9 +880,11 @@ function saveMode(profile, session, ability, armor) {
   if (ability === "Dexterity" && hasEvasionLvl && !hasCond(/evasion/i)) {
     pushLocal("Evasion: take 0 damage on pass, half damage on fail.");
   }
+  const ownedClassOptKeys = new Set((Array.isArray(session?.classOptions) ? session.classOptions : []).map(n => normalizeName(typeof n === "string" ? n : n?.name)));
   for (const eff of (session?.effects || [])) {
     if (!eff?.name || eff.targetScope === "allies") continue;
     const effKey = normalizeName(eff.name);
+    if (ownedClassOptKeys.has(effKey)) continue;
     const stateDef = classCombatStates.find(d => d.saveConditional && normalizeName(d.name) === effKey);
     if (!stateDef) continue;
     const sc = stateDef.saveConditional;

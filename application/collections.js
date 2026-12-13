@@ -1,6 +1,6 @@
 const managerDefinitions = [
   {key: "item", get source() { return typeof SW5E_EQUIPMENT !== "undefined" ? SW5E_EQUIPMENT : []; }, owner: "equipped", ownedRoot: "carriedItemList", results: "itemCatalogList", feedback: "catalogFeedback", notice: "catalogNotice", undo: "catalogUndo"},
-  {key: "feat", source: SW5E_FEATS, owner: "feats", ownedRoot: "ownedFeatList", results: "featCatalogList", feedback: "featCatalogFeedback", notice: "featCatalogNotice", undo: "featCatalogUndo"}
+  {key: "feat", get source() { return typeof SW5E_FEATS !== "undefined" ? SW5E_FEATS : []; }, owner: "feats", ownedRoot: "ownedFeatList", results: "featCatalogList", feedback: "featCatalogFeedback", notice: "featCatalogNotice", undo: "featCatalogUndo"}
 ];
 const managerPageSize = 20;
 const categoryOf = (key, row) => key === "item" ? formatCategory(row.category) : (row.source === "PHB" || row.source === "Player's Handbook") ? "Core" : "Expanded";
@@ -391,6 +391,9 @@ function openFeatChoiceDialog(rule, trigger, onConfirm, existing = null) {
     }
     if (choiceKind === "droidClass" && typeof SW5E_SPECIES === "undefined") {
       needLazy.push("species");
+    }
+    if (typeof SW5E_FEATS === "undefined") {
+      needLazy.push("feats");
     }
     if (needLazy.length) {
       return ensureLazyCatalogs(needLazy).then(() => openFeatChoiceDialog(rule, trigger, onConfirm, existing));
@@ -1333,6 +1336,10 @@ function wireCollections() {
       };
       if (key === "item" && typeof SW5E_EQUIPMENT === "undefined" && typeof ensureLazyCatalogs === "function") {
         ensureLazyCatalogs(["equipment"]).then(openNow).catch(openNow);
+        return;
+      }
+      if (key === "feat" && typeof SW5E_FEATS === "undefined" && typeof ensureLazyCatalogs === "function") {
+        ensureLazyCatalogs(["feats"]).then(openNow).catch(openNow);
         return;
       }
       openNow();

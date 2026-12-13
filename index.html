@@ -24,6 +24,7 @@
       <div class="top wrap">
         <div class="topBrand"><h1 id="characterName" class="is-brand-logo" tabindex="-1"><span class="swUiIcon swTopLogo" id="topBrandLogo" data-ui-icon="sw5eLogo" aria-hidden="true"></span><span class="srOnly">SW5e Character Viewer</span></h1><div id="characterSubtitle" class="muted"></div></div>
         <div class="row wrap">
+          <div id="appModeSwitcher" class="appModeSwitcher" role="group" aria-label="Workspace mode"><button type="button" id="modePlayerBtn" class="appModeBtn is-active" data-app-mode="player" aria-pressed="true">Player</button><button type="button" id="modeGmBtn" class="appModeBtn" data-app-mode="gm" aria-pressed="false">GM</button></div>
           <button type="button" id="openGlobalSearchBtn" class="globalSearchBtn" aria-haspopup="dialog" aria-label="Search SW5e rules"><span class="searchIcon" aria-hidden="true"></span><span>Search</span></button>
           <button type="button" id="setupAuditBtn" class="setupAuditBtn" hidden aria-haspopup="dialog">Setup</button>
           <button type="button" id="undo" disabled hidden>Undo</button>
@@ -45,6 +46,7 @@
                   <button type="button" id="openCharacterManagerBtn" role="menuitem" aria-haspopup="dialog"><span>Characters</span><span class="tabCount" id="characterSlotsCount">0</span></button>
                   <button type="button" id="newCharacterBtn" role="menuitem" aria-haspopup="dialog"><span>New character</span></button>
                   <button type="button" id="importButton" role="menuitem" aria-haspopup="dialog"><span>Import character</span></button>
+                  <button type="button" id="exportFullLibraryBtn" role="menuitem"><span>Export full library</span></button>
                 </section>
                 <section class="sheetMenuGroup" role="group" aria-labelledby="sheetMenuStatblocksLabel">
                   <p id="sheetMenuStatblocksLabel" class="sheetMenuLabel">Statblocks</p>
@@ -80,48 +82,19 @@
             </div>
           </div>
         </div>
-        <div id="emptySheetPreview" class="emptyPreviewFrame" aria-hidden="true">
-          <div class="emptyPreviewHeader">
-            <div class="emptyPreviewIdentityWrap">
-              <span class="swUiIcon emptyPreviewEmblem" data-ui-icon="holocronJedi" aria-hidden="true"></span>
-              <div class="emptyPreviewIdentity">
-                <span class="emptyPreviewName">Guardian · Level 5</span>
-                <span class="emptyPreviewMeta">Soresu Form · Human</span>
-              </div>
+        <div id="emptySheetPreview" class="emptyPreviewFrame" role="region" aria-label="Interactive character sheet preview">
+          <div class="emptyPreviewSwitcherBar">
+            <div id="emptyPreviewTabs" class="emptyPreviewTabs" role="tablist" aria-label="Preview character">
+              <button type="button" id="emptyPreviewTabHan" class="emptyPreviewTab" role="tab" data-preview-actor="han" aria-selected="true" aria-controls="emptyPreviewPanel" tabindex="0">Han Solo</button>
+              <button type="button" id="emptyPreviewTabChewie" class="emptyPreviewTab" role="tab" data-preview-actor="chewie" aria-selected="false" aria-controls="emptyPreviewPanel" tabindex="-1">Chewbacca</button>
             </div>
-            <div class="emptyPreviewStats">
-              <div class="emptyPreviewStat"><span class="emptyPreviewStatLabel">AC</span><span class="emptyPreviewStatVal">18</span></div>
-              <div class="emptyPreviewStat"><span class="emptyPreviewStatLabel">Init</span><span class="emptyPreviewStatVal">+3</span></div>
-              <div class="emptyPreviewStat"><span class="emptyPreviewStatLabel">Speed</span><span class="emptyPreviewStatVal">30 ft</span></div>
+            <div class="emptyPreviewBarActions">
+              <button type="button" id="emptyPreviewResetBtn" class="emptyPreviewResetBtn" aria-label="Reset showcase character">Reset</button>
+              <span class="emptyPreviewHint">Live preview</span>
             </div>
           </div>
-          <div class="emptyPreviewMeters">
-            <div class="emptyPreviewMeterRow">
-              <div class="emptyPreviewMeterHead"><span>Hit Points</span><span class="emptyPreviewMeterVal">44 / 44 HP</span></div>
-              <div class="bar"><i style="width:100%"></i></div>
-            </div>
-            <div class="emptyPreviewMeterRow">
-              <div class="emptyPreviewMeterHead"><span>Force Points</span><span class="emptyPreviewMeterVal is-force">14 / 14 FP</span></div>
-              <div class="manaBar is-force"><i style="width:86%"></i></div>
-            </div>
-          </div>
-          <div class="emptyPreviewActions">
-            <div class="emptyPreviewActionRow">
-              <span class="emptyPreviewActionLeft"><span class="swUiIcon emptyPreviewRowIcon" data-ui-icon="lightsaber" aria-hidden="true"></span><span class="emptyPreviewActionName">Lightsaber</span></span>
-              <span class="emptyPreviewActionMeta">+7 · 1d8 + 4 energy</span>
-            </div>
-            <div class="emptyPreviewActionRow">
-              <span class="emptyPreviewActionLeft"><span class="swUiIcon emptyPreviewRowIcon" data-ui-icon="schoolUniversal" aria-hidden="true"></span><span class="emptyPreviewActionName">Force Push</span></span>
-              <span class="emptyPreviewActionMeta">DC 15 · 15 ft</span>
-            </div>
-            <div class="emptyPreviewActionRow">
-              <span class="emptyPreviewActionLeft"><span class="swUiIcon emptyPreviewRowIcon" data-ui-icon="shieldAc" aria-hidden="true"></span><span class="emptyPreviewActionName">Soresu Stance</span></span>
-              <span class="emptyPreviewStateTag">Active</span>
-            </div>
-          </div>
-          <div class="emptyPreviewFormula">
-            <span class="emptyPreviewFormulaRule">Armor Class · Base + Dexterity + Medium Armor</span>
-            <span class="emptyPreviewFormulaEq">10 + 3 + 5 = <strong>18 AC</strong></span>
+          <div id="emptyPreviewPanel" class="emptyPreviewPanel" role="tabpanel" aria-labelledby="emptyPreviewTabHan">
+            <div id="emptyPreviewPlaySurface" class="emptyPreviewPlaySurface"></div>
           </div>
         </div>
         <div id="emptySavedWrap" class="emptySavedWrap" hidden>
@@ -185,14 +158,17 @@
             </div>
           </div>
           <div id="freeTriggersWrap" class="freeTriggers" hidden>
-            <b>No Action / Special</b>
+            <b>Free Action</b>
             <div id="freeTriggers" class="freeTriggersGrid"></div>
           </div>
           </div>
           <div id="skillsPane" class="skillPanel" role="tabpanel" aria-labelledby="skillsTab" hidden>
             <div class="row wrap skillFilters">
               <label class="skillSearchField"><span class="searchIcon" aria-hidden="true"></span><span class="srOnly">Search skills</span><input id="skillSearch" type="search" placeholder="Search skills" autocomplete="off"></label>
-              <select id="skillSort" aria-label="Sort skills"><option value="name">A–Z</option><option value="ability">By ability</option></select>
+              <div id="skillSort" class="abilityModeToggle skillSortToggle" role="group" aria-label="Sort skills" data-sort-value="name">
+                <button type="button" class="abilityModeBtn is-active" data-sort-option="name" aria-pressed="true">A–Z</button>
+                <button type="button" class="abilityModeBtn" data-sort-option="ability" aria-pressed="false">By ability</button>
+              </div>
               <span class="muted skillLegend" aria-label="Proficiency key"><b>P</b> Proficient · <b>E</b> Expertise · <b>½</b> Half</span>
             </div>
             <div id="skillSituationalStrip" class="situationalStrip" hidden></div>
@@ -373,6 +349,7 @@
         </div>
       </section>
       </div>
+      <section id="gmWorkspace" class="gmWorkspace" aria-label="GM Combat Tracker" hidden></section>
       <dialog id="restDialog" class="sheetDialog" aria-labelledby="restTitle">
         <header class="top dialogHeader">
           <h2 id="restTitle" tabindex="-1"></h2>
@@ -650,6 +627,15 @@
         </header>
         <div id="castBody" class="dialogBody"></div>
       </dialog>
+      <dialog id="actionGroupDialog" class="sheetDialog" aria-modal="true" aria-labelledby="actionGroupTitle">
+        <header class="top dialogHeader">
+          <div class="row actionGroupHeaderTitle">
+            <h2 id="actionGroupTitle" tabindex="-1">Choose action</h2>
+          </div>
+          <button type="button" id="actionGroupClose" class="dialogClose" aria-label="Close action options"><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        </header>
+        <div id="actionGroupBody" class="dialogBody"></div>
+      </dialog>
       <dialog id="importDialog" class="sheetDialog" aria-modal="true" aria-labelledby="importTitle">
         <form id="importForm">
           <header class="top dialogHeader"><h2 id="importTitle">Review character import</h2><button type="button" id="closeImport" class="dialogClose" aria-label="Close import review"><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></header>
@@ -678,6 +664,7 @@
         <footer class="row wrap dialogFooter">
           <button type="button" id="cmNewCharacterBtn" aria-haspopup="dialog">New character</button>
           <button type="button" id="cmImportCharacterBtn" aria-haspopup="dialog">Import character</button>
+          <button type="button" id="cmExportFullLibraryBtn">Export full library</button>
           <button type="button" id="cmBrowseStatblocksBtn" aria-haspopup="dialog">Browse statblocks</button>
           <button type="button" id="cmImportStatblockBtn" aria-haspopup="dialog">Import statblock</button>
           <button type="button" id="cmNewStatblockBtn" aria-haspopup="dialog">New statblock</button>
@@ -700,11 +687,8 @@
     <script src="assets/svg-bundle.js"></script>
     <script src="application/document.js"></script>
     <script src="catalogs/classes.js"></script>
-    <script src="catalogs/class-options.js"></script>
-    <script src="catalogs/backgrounds.js"></script>
     <script src="catalogs/combat-options.js"></script>
     <script src="catalogs/properties.js"></script>
-    <script src="catalogs/feats.js"></script>
     <script src="catalogs/conditions.js"></script>
     <script src="application/symbols.js"></script>
     <script src="application/rules.js"></script>
@@ -718,9 +702,7 @@
     <script src="application/dashboard.js"></script>
     <script src="application/skills.js"></script>
     <script src="application/combat.js"></script>
-    <script src="application/collections.js"></script>
     <script src="application/rests.js"></script>
-    <script src="application/character-audit.js"></script>
     <script src="application/viewer.js"></script>
     <script src="pwa.js"></script>
   </body></html>

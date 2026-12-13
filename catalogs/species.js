@@ -59,6 +59,12 @@ const SW5E_SPECIES = [
         "cadence": "unlimited",
         "durationSpec": {
           "anchor": "instant"
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "cost": {
+          "pool": "hitDice",
+          "amount": 1
         }
       },
       {
@@ -71,7 +77,16 @@ const SW5E_SPECIES = [
         "cadence": "unlimited",
         "durationSpec": {
           "anchor": "instant"
-        }
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "cost": {
+          "pool": "hitDice",
+          "amount": 1
+        },
+        "triggerEvent": "onTakeDamage",
+        "reactionPhase": "damagePhase",
+        "reactionModifierKind": "damageMitigation"
       },
       {
         "type": "castingRestriction",
@@ -198,7 +213,13 @@ const SW5E_SPECIES = [
         "name": "Vigilant",
         "summary": "When rolling initiative, gain advantage on the roll.",
         "resourceId": "advozse_vigilant",
-        "cadence": "oncePerShortRest"
+        "cadence": "oncePerShortRest",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "triggerEvent": "onRollInitiative",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "resourcePool",
@@ -294,6 +315,12 @@ const SW5E_SPECIES = [
         "castingAbility": "Wisdom or Charisma"
       },
       {
+        "type": "contextualNote",
+        "surface": "casting",
+        "title": "Force-Sensitive",
+        "text": "Wisdom or Charisma (your choice) is your forcecasting ability for Force Push/Pull (at-will)."
+      },
+      {
         "type": "proficiency",
         "kind": "skill",
         "target": "Lore",
@@ -304,6 +331,9 @@ const SW5E_SPECIES = [
         "kind": "prehensileTail",
         "note": "Prehensile tail can manipulate objects like hands; cannot speak or make noise verbally"
       }
+    ],
+    "skills": [
+      "Lore"
     ],
     "source": "Expanded Content",
     "language": "Non-verbal communication via taste, smell, and touch",
@@ -381,10 +411,27 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Bite (Temporary HP)",
-        "summary": "Bonus action special bite: on hit, gain {conModMin1} temporary HP.",
+        "summary": "Bonus action special bite: on hit, gain {conModMin1} temporary HP (use expended only on hit).",
         "resourceId": "aleena_bite",
         "effect": "applyTempHPCon",
-        "cadence": "oncePerShortRest"
+        "cadence": "oncePerShortRest",
+        "resolutionKind": "delegated",
+        "targetScope": "hostile",
+        "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "unarmed",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "formula": "{conModMin1}",
+          "kind": "tempHP"
+        },
+        "riders": [
+          {
+            "timing": "onHit",
+            "note": "Gain {conModMin1} temporary HP on hit."
+          }
+        ]
       },
       {
         "type": "resourcePool",
@@ -405,7 +452,17 @@ const SW5E_SPECIES = [
         "name": "Nimble Escape",
         "summary": "Bonus action: take the Disengage or Hide action.",
         "effect": "Hidden",
-        "cadence": "unlimited"
+        "cadence": "unlimited",
+        "resolutionKind": "standardAction",
+        "targetScope": "self",
+        "standardActionId": "hide",
+        "modifiesActions": [
+          "Disengage",
+          "Hide"
+        ],
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "actionUpgrade",
@@ -428,7 +485,16 @@ const SW5E_SPECIES = [
         "name": "Racer's Reflexes",
         "summary": "Add 1d4 to a Dexterity ability check, attack roll, or saving throw after rolling.",
         "resourceId": "aleena_racers_reflexes",
-        "cadence": "oncePerShortRest"
+        "cadence": "oncePerShortRest",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "triggerEvent": [
+          "onAttack",
+          "onSave"
+        ],
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "resourcePool",
@@ -570,6 +636,11 @@ const SW5E_SPECIES = [
         "type": "biologyRule",
         "kind": "vocalizer",
         "note": "No vocal cords; relies on a vocalizer to speak (cannot speak if removed or destroyed) (Vocalizer)."
+      },
+      {
+        "type": "biologyRule",
+        "kind": "other",
+        "note": "Wealthy: start with {level} × {prof},000 additional credits."
       }
     ],
     "source": "Expanded Content",
@@ -649,6 +720,47 @@ const SW5E_SPECIES = [
         "resourceId": "anx_subsonic_bellow",
         "durationSpec": {
           "anchor": "instant"
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "cadence": "unlimited",
+        "aoe": {
+          "shape": "cone",
+          "size": 15,
+          "origin": "self",
+          "excludesSelf": true
+        },
+        "save": {
+          "ability": "Wisdom",
+          "dcFormula": "{dcCON}",
+          "saveEffect": "half"
+        },
+        "damage": {
+          "diceCount": 2,
+          "dieSize": 6,
+          "damageType": "sonic",
+          "kind": "damage"
+        },
+        "scaling": {
+          "mode": "characterLevel",
+          "tiers": [
+            {
+              "level": 1,
+              "formula": "2d6"
+            },
+            {
+              "level": 5,
+              "formula": "4d6"
+            },
+            {
+              "level": 11,
+              "formula": "6d6"
+            },
+            {
+              "level": 17,
+              "formula": "8d6"
+            }
+          ]
         }
       },
       {
@@ -670,12 +782,34 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Surgical Strikes (Stun)",
-        "summary": "Bonus action pressure-point strike: on hit, Constitution save (DC {dcCON}) or stunned until the end of its next turn.",
+        "summary": "Bonus action pressure-point strike: on hit, Constitution save (DC {dcCON}) or stunned until the end of its next turn (use expended only on failed save).",
         "resourceId": "anx_surgical_strikes",
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "endOfTargetNextTurn"
-        }
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "save": {
+          "ability": "Constitution",
+          "dcFormula": "{dcCON}",
+          "saveEffect": "none"
+        },
+        "riders": [
+          {
+            "timing": "onHit",
+            "save": {
+              "ability": "Constitution",
+              "dcFormula": "{dcCON}",
+              "saveEffect": "none"
+            },
+            "condition": "Stunned",
+            "durationSpec": {
+              "anchor": "endOfTargetNextTurn"
+            },
+            "note": "Constitution save (DC {dcCON}) or stunned until the end of its next turn."
+          }
+        ]
       },
       {
         "type": "resourcePool",
@@ -748,6 +882,9 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Anzellan. Anzellan is characterized by its bouncy sound and emphasis on alternating syllables."
       }
     ],
+    "skills": [
+      "Technology"
+    ],
     "languagesText": "Galactic Basic and Anzellan",
     "effects": [
       {
@@ -805,7 +942,7 @@ const SW5E_SPECIES = [
       },
       {
         "type": "actionGrant",
-        "zone": "special",
+        "zone": "action",
         "cadence": "unlimited",
         "name": "Tinker (Tiny Device)",
         "summary": "Use an Object: activate a Tiny Device (AC 5, 1 HP; maintain up to {prof}; 1 hr + 100 cr to build) for a small explosion, repeating loud noise (1 minute), smoke (1 minute), or a soothing melody (1 minute).",
@@ -813,7 +950,13 @@ const SW5E_SPECIES = [
           "anchor": "timed",
           "value": 1,
           "unit": "minute"
-        }
+        },
+        "resolutionKind": "standardAction",
+        "targetScope": "none",
+        "standardActionId": "useObject",
+        "modifiesActions": [
+          "Use an Object"
+        ]
       }
     ],
     "source": "Expanded Content",
@@ -895,7 +1038,13 @@ const SW5E_SPECIES = [
         "zone": "bonus",
         "cadence": "unlimited",
         "name": "Aggressive",
-        "summary": "Bonus action: move up to your speed toward an enemy you can see or hear (must end closer than you started)."
+        "summary": "Bonus action: move up to your speed toward an enemy you can see or hear (must end closer than you started).",
+        "resolutionKind": "delegated",
+        "targetScope": "self",
+        "delegateTo": "move",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "sense",
@@ -977,13 +1126,6 @@ const SW5E_SPECIES = [
     "unarmed": {
       "die": 4
     },
-    "skills": [
-      "Investigation",
-      "Lore",
-      "Nature",
-      "Piloting",
-      "Technology"
-    ],
     "languagesText": "Galactic Basic and Arconese",
     "effects": [
       {
@@ -1119,7 +1261,7 @@ const SW5E_SPECIES = [
         "mode": "walk",
         "jumpMultiplier": 2,
         "ignoreDifficultTerrain": "jungle",
-        "note": "Ignore jungle difficult terrain; long jump up to twice your Strength score, high jump 3 + twice your Strength modifier."
+        "note": "Ignore jungle difficult terrain; long jump up to {strScore2x} ft, high jump {highJump2x} ft."
       },
       {
         "type": "speed",
@@ -1149,11 +1291,14 @@ const SW5E_SPECIES = [
           "Stealth"
         ],
         "title": "Mask of the Wild",
-        "text": "Attempt to hide when lightly obscured by foliage, heavy rain, falling snow, mist, and other natural phenomena."
+        "text": "Attempt to hide when lightly obscured by foliage, heavy rain, falling snow, mist, and other natural phenomena.",
+        "modifiesActions": [
+          "Hide"
+        ]
       }
     ],
     "source": "Expanded Content",
-    "language": "Adrennian",
+    "language": "Ardennian",
     "halfHumanTableEntries": {},
     "choiceSpecs": []
   },
@@ -1221,7 +1366,13 @@ const SW5E_SPECIES = [
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "instant"
-        }
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "triggerEvent": [
+          "onAttack",
+          "onSave"
+        ]
       },
       {
         "type": "resourcePool",
@@ -1350,7 +1501,10 @@ const SW5E_SPECIES = [
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "instant"
-        }
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "triggerEvent": "onRollInitiative"
       },
       {
         "type": "resourcePool",
@@ -1435,6 +1589,9 @@ const SW5E_SPECIES = [
     "senses": [
       "Darkvision 60 ft"
     ],
+    "skills": [
+      "Survival"
+    ],
     "naturalArmor": {
       "base": 13,
       "addDex": true,
@@ -1479,10 +1636,27 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Tooth and Nail (Temporary HP)",
-        "summary": "Bonus action special claw attack: on hit, gain {conModMin1} temporary HP.",
+        "summary": "Bonus action special claw attack: on hit, gain {conModMin1} temporary HP (use expended only on hit).",
         "resourceId": "barabel_claw",
         "effect": "applyTempHPCon",
-        "cadence": "oncePerShortRest"
+        "cadence": "oncePerShortRest",
+        "resolutionKind": "delegated",
+        "targetScope": "hostile",
+        "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "unarmed",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "formula": "{conModMin1}",
+          "kind": "tempHP"
+        },
+        "riders": [
+          {
+            "timing": "onHit",
+            "note": "Gain {conModMin1} temporary HP on hit."
+          }
+        ]
       },
       {
         "type": "resourcePool",
@@ -1872,7 +2046,10 @@ const SW5E_SPECIES = [
           "Stealth"
         ],
         "title": "Naturally Stealthy",
-        "text": "Attempt to hide even when obscured only by a creature your size or larger."
+        "text": "Attempt to hide even when obscured only by a creature your size or larger.",
+        "modifiesActions": [
+          "Hide"
+        ]
       },
       {
         "type": "actionGrant",
@@ -1883,7 +2060,14 @@ const SW5E_SPECIES = [
         "cadence": "unlimited",
         "durationSpec": {
           "anchor": "instant"
-        }
+        },
+        "resolutionKind": "standardAction",
+        "targetScope": "self",
+        "standardActionId": "hide",
+        "modifiesActions": [
+          "Disengage",
+          "Hide"
+        ]
       },
       {
         "type": "actionUpgrade",
@@ -1981,8 +2165,18 @@ const SW5E_SPECIES = [
         },
         "toggleEffect": {
           "name": "Call for Peace",
-          "note": "Enemies within 10 feet that can see you have disadvantage on attack rolls against your allies."
-        }
+          "note": "Enemies within 10 ft that see you have disadvantage attacking allies"
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "auraRadius": "10 ft.",
+        "aoe": {
+          "shape": "radius",
+          "size": 10,
+          "origin": "self",
+          "excludesSelf": true
+        },
+        "traitName": "Call for Peace"
       },
       {
         "type": "resourcePool",
@@ -2038,8 +2232,29 @@ const SW5E_SPECIES = [
         ],
         "toggleEffect": {
           "name": "Memnii Transfer",
-          "note": "Concentration (touch, up to 1 minute): target is stunned and shares vivid memories (Intelligence save DC {dcINT}; ends if touch breaks or on successful repeat save)."
-        }
+          "note": "Touch: target Stunned & shares memories (DC {dcINT} Intelligence repeat save; ends if touch breaks)",
+          "concentration": true
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "any",
+        "save": {
+          "ability": "Intelligence",
+          "dcFormula": "{dcINT}",
+          "saveEffect": "none"
+        },
+        "riders": [
+          {
+            "timing": "onFailedSave",
+            "condition": "Stunned",
+            "durationSpec": {
+              "anchor": "timed",
+              "value": 1,
+              "unit": "minute"
+            },
+            "note": "Target is stunned and shares vivid memories (concentration, touch; no effect on droids, constructs, or Force-Insensitive creatures)."
+          }
+        ],
+        "traitName": "Memnii Transfer"
       },
       {
         "type": "resourcePool",
@@ -2047,6 +2262,35 @@ const SW5E_SPECIES = [
         "name": "Memnii Transfer",
         "max": 1,
         "recharge": "long"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Call for Peace",
+        "pillLabel": "Foes in 10 ft disadv vs allies",
+        "text": "Enemies within 10 feet of you that can see you have disadvantage on attack rolls against your allies until the end of your next turn.",
+        "when": {
+          "activeEffect": "Call for Peace"
+        }
+      },
+      {
+        "type": "conditionRule",
+        "condition": "Stunned",
+        "mode": "inflict",
+        "save": {
+          "ability": "Intelligence",
+          "dcFormula": "{dcINT}"
+        },
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        },
+        "targetScope": "any",
+        "note": "Target is stunned while Memnii Transfer is active (concentration, touch; repeat Intelligence save DC {dcINT} at end of each turn).",
+        "when": {
+          "activeEffect": "Memnii Transfer"
+        }
       }
     ],
     "source": "Expanded Content",
@@ -2138,8 +2382,12 @@ const SW5E_SPECIES = [
         },
         "toggleEffect": {
           "name": "Leonine Agility",
-          "note": "Double speed until end of turn (recharges when you move 0 ft on one of your turns)"
-        }
+          "note": "2× speed (recharges on 0 ft move)"
+        },
+        "resolutionKind": "selfToggle",
+        "targetScope": "self",
+        "cadence": "unlimited",
+        "traitName": "Leonine Agility"
       },
       {
         "type": "speed",
@@ -2246,8 +2494,14 @@ const SW5E_SPECIES = [
         "type": "rerollRule",
         "scope": "d20",
         "trigger": "nat1",
-        "condition": "reroll 1 on attack roll, ability check, or saving throw (Prediction)",
-        "pillLabel": "Reroll nat 1"
+        "condition": "attack roll, ability check, or saving throw",
+        "pillLabel": "Reroll nat 1",
+        "rerollKind": "dieThreshold",
+        "rerollThreshold": 1,
+        "rerollLimit": 1,
+        "mustUseNew": true,
+        "cadence": "unlimited",
+        "traitName": "Prediction"
       },
       {
         "type": "zeroHpStopper",
@@ -2274,6 +2528,19 @@ const SW5E_SPECIES = [
         "restKind": "long",
         "title": "Trance",
         "text": "Only 3 hours of sleep needed during a long rest (instead of 6); if interrupted, resume without restarting."
+      },
+      {
+        "type": "rerollRule",
+        "scope": "initiative",
+        "trigger": "initiative",
+        "triggerEvent": "onRollInitiative",
+        "rerollKind": "checkReroll",
+        "rerollLimit": 1,
+        "mustUseNew": true,
+        "cadence": "unlimited",
+        "condition": "reroll the initiative die",
+        "pillLabel": "Reroll Initiative",
+        "traitName": "Intuitive Initiative"
       }
     ],
     "source": "Player's Handbook",
@@ -2379,7 +2646,7 @@ const SW5E_SPECIES = [
       },
       {
         "type": "actionGrant",
-        "zone": "special",
+        "zone": "action",
         "cadence": "unlimited",
         "name": "Tinker (Tiny Device)",
         "summary": "Use an Object: activate a Tiny Device (AC 5, 1 HP; maintain up to {prof}; 1 hr + 100 cr to build) for a small explosion, repeating loud noise (1 minute), smoke (1 minute), or an onerous smell (1 minute).",
@@ -2387,7 +2654,13 @@ const SW5E_SPECIES = [
           "anchor": "timed",
           "value": 1,
           "unit": "minute"
-        }
+        },
+        "resolutionKind": "standardAction",
+        "targetScope": "none",
+        "standardActionId": "useObject",
+        "modifiesActions": [
+          "Use an Object"
+        ]
       },
       {
         "type": "biologyRule",
@@ -2544,6 +2817,9 @@ const SW5E_SPECIES = [
     "unarmed": {
       "die": 6
     },
+    "skills": [
+      "Survival"
+    ],
     "languagesText": "Galactic Basic and Chevin",
     "effects": [
       {
@@ -2652,6 +2928,11 @@ const SW5E_SPECIES = [
         "note": "Equine Build: 2×/3× carry capacity; hand-and-foot climbs cost +4 ft per ft; Medium-or-smaller rider allowed"
       },
       {
+        "type": "speed",
+        "mode": "climb",
+        "note": "Equine Build: hand-and-foot climbs cost 4 extra feet per foot instead of 1"
+      },
+      {
         "type": "weaponRule",
         "kind": "naturalWeapon",
         "params": {
@@ -2666,7 +2947,25 @@ const SW5E_SPECIES = [
         "name": "Powerful Charge",
         "summary": "Move at least 10 ft in a straight line before hitting with a melee weapon attack to attempt to trip the target prone as part of the same attack.",
         "resourceId": "chironian_charge",
-        "cadence": "oncePerShortRest"
+        "cadence": "oncePerShortRest",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "triggerEvent": "onHit",
+        "triggerScope": "meleeWeapon",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "modifiesActions": [
+          "Attack",
+          "Grapple & Shove"
+        ],
+        "riders": [
+          {
+            "timing": "onHit",
+            "condition": "Prone",
+            "note": "Attempt to trip the target prone as part of the same melee weapon attack."
+          }
+        ]
       },
       {
         "type": "resourcePool",
@@ -2722,6 +3021,9 @@ const SW5E_SPECIES = [
         "name": "Languages",
         "description": "You can speak, read, and write Galactic Basic, Cheunh, and your choice of Minnisiat or Sy Bisti. Cheunh is a complex language that is difficult for non-chiss to learn. Chiss take pride in this difficulty. Communications with outsiders are conducted through local trade-languages like Minnisiat or Sy Bisti."
       }
+    ],
+    "senses": [
+      "Darkvision 120 ft"
     ],
     "skills": [
       "Insight"
@@ -2848,8 +3150,11 @@ const SW5E_SPECIES = [
         },
         "toggleEffect": {
           "name": "Shapechanger",
-          "note": "Altered appearance and voice (same size and limb arrangement; revert as an action or on death)."
-        }
+          "note": "Altered appearance & voice (revert as action or on death)"
+        },
+        "resolutionKind": "selfToggle",
+        "targetScope": "self",
+        "traitName": "Shapechanger"
       },
       {
         "type": "actionGrant",
@@ -2861,7 +3166,13 @@ const SW5E_SPECIES = [
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "instant"
-        }
+        },
+        "resolutionKind": "utility",
+        "targetScope": "hostile",
+        "triggerEvent": "onAttack",
+        "reactionPhase": "preDamage",
+        "reactionModifierKind": "imposeDisadvantage",
+        "singleAttack": true
       },
       {
         "type": "resourcePool",
@@ -2869,6 +3180,19 @@ const SW5E_SPECIES = [
         "name": "Unsettling Visage",
         "max": 1,
         "recharge": "short"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "skills",
+        "skills": [
+          "Deception"
+        ],
+        "title": "Shapechanger",
+        "pillLabel": "Altered appearance & voice",
+        "text": "Altered appearance and voice (same size and limb arrangement; clothing and equipment unchanged; revert as an action or on death).",
+        "when": {
+          "activeEffect": "Shapechanger"
+        }
       }
     ],
     "source": "Expanded Content",
@@ -2979,7 +3303,10 @@ const SW5E_SPECIES = [
           "Athletics"
         ],
         "mode": "expertise",
-        "condition": "grappling (Natural Grappler)"
+        "condition": "grappling (Natural Grappler)",
+        "modifiesActions": [
+          "Grapple & Shove"
+        ]
       },
       {
         "type": "biologyRule",
@@ -3077,7 +3404,16 @@ const SW5E_SPECIES = [
         "summary": "Spend 1 minute devouring a beast or humanoid corpse to gain {conModMin1} temporary HP.",
         "resourceId": "colicoid_cannibalize",
         "effect": "applyTempHPCon",
-        "cadence": "oncePerShortRest"
+        "cadence": "oncePerShortRest",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "formula": "{conModMin1}",
+          "kind": "tempHP"
+        }
       },
       {
         "type": "resourcePool",
@@ -3103,12 +3439,18 @@ const SW5E_SPECIES = [
         "blockedByShield": true,
         "toggleEffect": {
           "name": "Defensive Ball",
-          "note": "+{halfProf} AC until the start of your next turn (requires no shield)"
+          "note": "+{halfProf} AC (no shield)"
         },
         "durationSpec": {
           "anchor": "startOfOwnNextTurn"
         },
-        "cadence": "unlimited"
+        "cadence": "unlimited",
+        "resolutionKind": "selfToggle",
+        "targetScope": "self",
+        "modifiesActions": [
+          "Dash"
+        ],
+        "traitName": "Defensive Ball"
       },
       {
         "type": "acBonus",
@@ -3135,6 +3477,20 @@ const SW5E_SPECIES = [
           "name": "Stinger",
           "die": "1d4",
           "damageType": "kinetic"
+        }
+      },
+      {
+        "type": "crossFeatureTrigger",
+        "triggerOn": [
+          "Dash"
+        ],
+        "triggerWhen": "onUse",
+        "kind": "prompt",
+        "label": "Defensive Ball",
+        "prompt": "Curl into Defensive Ball (+{halfProf} AC until start of next turn; requires no shield)?",
+        "note": "On Dash without a shield, gain +{halfProf} AC until the start of your next turn.",
+        "when": {
+          "noShield": true
         }
       }
     ],
@@ -3214,7 +3570,16 @@ const SW5E_SPECIES = [
         "summary": "Spend 1 minute devouring a beast or humanoid corpse to gain {conModMin1} temporary HP.",
         "resourceId": "culisetto_cannibalize",
         "effect": "applyTempHPCon",
-        "cadence": "oncePerShortRest"
+        "cadence": "oncePerShortRest",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "formula": "{conModMin1}",
+          "kind": "tempHP"
+        }
       },
       {
         "type": "resourcePool",
@@ -3246,7 +3611,22 @@ const SW5E_SPECIES = [
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "instant"
-        }
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "triggerEvent": "onHit",
+        "triggerScope": "meleeWeapon",
+        "modifiesActions": [
+          "Attack",
+          "Grapple & Shove"
+        ],
+        "riders": [
+          {
+            "timing": "onHit",
+            "condition": "Prone",
+            "note": "Attempt to trip the target prone as part of the same melee weapon attack."
+          }
+        ]
       },
       {
         "type": "resourcePool",
@@ -3259,7 +3639,21 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "special",
         "name": "Surprise Attack",
-        "summary": "Once per combat, deal an extra 2d6 damage on your first-turn hit against a surprised creature."
+        "summary": "Once per combat, deal an extra 2d6 damage on your first-turn hit against a surprised creature.",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "triggerEvent": "onHit",
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "diceCount": 2,
+          "dieSize": 6,
+          "damageType": "weapon",
+          "kind": "damage",
+          "doublesOnCrit": true
+        }
       },
       {
         "type": "combatTrait",
@@ -3287,7 +3681,7 @@ const SW5E_SPECIES = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Strong-Legged",
-        "text": "Long jump up to twice your Strength score; high jump up to 3 + twice your Strength modifier feet."
+        "text": "Long jump up to {strScore2x} ft; high jump up to {highJump2x} ft."
       }
     ],
     "source": "Expanded Content",
@@ -3487,7 +3881,9 @@ const SW5E_SPECIES = [
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "startOfOwnNextTurn"
-        }
+        },
+        "resolutionKind": "selfToggle",
+        "targetScope": "self"
       },
       {
         "type": "resourcePool",
@@ -3536,7 +3932,21 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "special",
         "name": "Surprise Attack",
-        "summary": "First turn vs surprised creature: deal +2d6 extra damage on hit (1/combat)."
+        "summary": "First turn vs surprised creature: deal +2d6 extra damage on hit (1/combat).",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "triggerEvent": "onHit",
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "diceCount": 2,
+          "dieSize": 6,
+          "damageType": "weapon",
+          "kind": "damage",
+          "doublesOnCrit": true
+        }
       },
       {
         "type": "biologyRule",
@@ -3618,6 +4028,7 @@ const SW5E_SPECIES = [
       {
         "type": "speed",
         "mode": "walk",
+        "ignoreDifficultTerrain": "jungle",
         "note": "Ignore jungle difficult terrain (Jungle Dweller)"
       },
       {
@@ -3728,10 +4139,16 @@ const SW5E_SPECIES = [
         "type": "rerollRule",
         "scope": "skill",
         "trigger": "nat1",
-        "condition": "Persuasion checks (Enthralling Hypnosis; no effect on droids or constructs)",
+        "condition": "Persuasion checks (no effect on droids or constructs)",
         "skills": [
           "Persuasion"
-        ]
+        ],
+        "rerollKind": "checkReroll",
+        "rerollThreshold": 1,
+        "rerollLimit": 1,
+        "mustUseNew": true,
+        "cadence": "unlimited",
+        "traitName": "Enthralling Hypnosis"
       },
       {
         "type": "actionGrant",
@@ -3742,7 +4159,9 @@ const SW5E_SPECIES = [
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "instant"
-        }
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self"
       },
       {
         "type": "resourcePool",
@@ -3787,7 +4206,7 @@ const SW5E_SPECIES = [
         },
         "toggleEffect": {
           "name": "Luminescent Aura",
-          "note": "10-ft bright light + 10-ft dim light; once per turn deal +{level} extra psychic damage on an attack or power hit."
+          "note": "10-ft bright / +10-ft dim light · 1/turn +{level} psychic on hit"
         },
         "turnTriggers": [
           {
@@ -3797,7 +4216,21 @@ const SW5E_SPECIES = [
             "formula": "{ceilHalfLevel}",
             "note": "You and each creature within 10 feet take {ceilHalfLevel} psychic damage."
           }
-        ]
+        ],
+        "resolutionKind": "selfToggle",
+        "targetScope": "self",
+        "auraRadius": "10 ft.",
+        "aoe": {
+          "shape": "radius",
+          "size": 10,
+          "origin": "self"
+        },
+        "damage": {
+          "formula": "{ceilHalfLevel}",
+          "damageType": "psychic",
+          "kind": "damage"
+        },
+        "traitName": "Luminescent Aura"
       },
       {
         "type": "resourcePool",
@@ -3806,6 +4239,31 @@ const SW5E_SPECIES = [
         "max": 1,
         "recharge": "long",
         "when": {
+          "minLevel": 3
+        }
+      },
+      {
+        "type": "contextualNote",
+        "surface": "attacks",
+        "title": "Luminescent Aura",
+        "pillLabel": "+{level} psychic (1/turn)",
+        "text": "Once per turn deal +{level} extra psychic damage to one target on an attack or power hit; shed 10-ft bright light + 10-ft dim light.",
+        "when": {
+          "activeEffect": "Luminescent Aura",
+          "minLevel": 3
+        }
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "all",
+        "alsoAppliesToPowers": true,
+        "extraDamageFormula": "{level}",
+        "damageType": "psychic",
+        "cadence": "oncePerTurn",
+        "label": "Luminescent Aura",
+        "note": "Once per turn deal +{level} extra psychic damage to one target on an attack or power hit.",
+        "when": {
+          "activeEffect": "Luminescent Aura",
           "minLevel": 3
         }
       }
@@ -4154,6 +4612,12 @@ const SW5E_SPECIES = [
         "effect": "spendHitDie",
         "durationSpec": {
           "anchor": "instant"
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "cost": {
+          "pool": "hitDice",
+          "amount": 1
         }
       },
       {
@@ -4185,7 +4649,7 @@ const SW5E_SPECIES = [
     ],
     "extraLanguages": 1,
     "source": "Player's Handbook",
-    "language": "Varies based on location",
+    "language": "Galactic Basic",
     "halfHumanTableEntries": {},
     "choiceSpecs": [
       {
@@ -4337,6 +4801,12 @@ const SW5E_SPECIES = [
         "effect": "spendHitDie",
         "durationSpec": {
           "anchor": "instant"
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "cost": {
+          "pool": "hitDice",
+          "amount": 1
         }
       },
       {
@@ -4526,6 +4996,12 @@ const SW5E_SPECIES = [
         "effect": "spendHitDie",
         "durationSpec": {
           "anchor": "instant"
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "cost": {
+          "pool": "hitDice",
+          "amount": 1
         }
       },
       {
@@ -4562,7 +5038,7 @@ const SW5E_SPECIES = [
       }
     ],
     "source": "Player's Handbook",
-    "language": "Varies based on location",
+    "language": "All registered languages",
     "halfHumanTableEntries": {},
     "choiceSpecs": []
   },
@@ -4697,6 +5173,12 @@ const SW5E_SPECIES = [
         "effect": "spendHitDie",
         "durationSpec": {
           "anchor": "instant"
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "cost": {
+          "pool": "hitDice",
+          "amount": 1
         }
       },
       {
@@ -4891,6 +5373,12 @@ const SW5E_SPECIES = [
         "effect": "spendHitDie",
         "durationSpec": {
           "anchor": "instant"
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "cost": {
+          "pool": "hitDice",
+          "amount": 1
         }
       },
       {
@@ -5034,7 +5522,19 @@ const SW5E_SPECIES = [
         "name": "Fury of the Small",
         "summary": "When you damage a larger creature with an attack or power: deal +{level} extra damage.",
         "resourceId": "dug_fury",
-        "cadence": "oncePerShortRest"
+        "cadence": "oncePerShortRest",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "triggerEvent": "onDamage",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "formula": "{level}",
+          "damageType": "weapon",
+          "kind": "damage",
+          "doublesOnCrit": false
+        }
       },
       {
         "type": "resourcePool",
@@ -5253,8 +5753,17 @@ const SW5E_SPECIES = [
         "reactionKind": "standard",
         "cadence": "unlimited",
         "name": "Echani Art",
-        "summary": "Reaction on visible humanoid's melee weapon attack: Insight vs Deception to learn physical score, physical save bonus, AC, or current HP.",
-        "resourceId": "echani_art"
+        "summary": "Reaction on visible humanoid's melee weapon attack: Insight vs Deception to learn physical score, physical save bonus, AC, or current HP (target immune for 1 day on failure).",
+        "resourceId": "echani_art",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "triggerEvent": "onAttack",
+        "triggerScope": "meleeWeapon",
+        "reactionPhase": "preDamage",
+        "reactionModifierKind": "utility",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "resourcePool",
@@ -5382,7 +5891,6 @@ const SW5E_SPECIES = [
         "powerType": "force",
         "countsAgainstKnown": false,
         "atWill": true,
-        "castingAbility": "Wisdom or Charisma",
         "when": {
           "hasChoice": true
         }
@@ -5502,7 +6010,10 @@ const SW5E_SPECIES = [
           "Stealth"
         ],
         "title": "Mask of the Wild",
-        "text": "Attempt to hide when lightly obscured by foliage, heavy rain, falling snow, mist, and other natural phenomena."
+        "text": "Attempt to hide when lightly obscured by foliage, heavy rain, falling snow, mist, and other natural phenomena.",
+        "modifiesActions": [
+          "Hide"
+        ]
       },
       {
         "type": "proficiency",
@@ -5612,10 +6123,16 @@ const SW5E_SPECIES = [
         "type": "rerollRule",
         "scope": "skill",
         "trigger": "nat1",
-        "condition": "Persuasion checks (Enthralling Pheromones; no effect on droids or constructs)",
+        "condition": "Persuasion checks (no effect on droids or constructs)",
         "skills": [
           "Persuasion"
-        ]
+        ],
+        "rerollKind": "checkReroll",
+        "rerollThreshold": 1,
+        "rerollLimit": 1,
+        "mustUseNew": true,
+        "cadence": "unlimited",
+        "traitName": "Enthralling Pheromones"
       },
       {
         "type": "actionGrant",
@@ -5626,7 +6143,9 @@ const SW5E_SPECIES = [
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "instant"
-        }
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self"
       },
       {
         "type": "resourcePool",
@@ -5647,7 +6166,10 @@ const SW5E_SPECIES = [
           "Stealth"
         ],
         "title": "Mask of the Wild",
-        "text": "Attempt to hide when lightly obscured by foliage, heavy rain, falling snow, mist, and other natural phenomena."
+        "text": "Attempt to hide when lightly obscured by foliage, heavy rain, falling snow, mist, and other natural phenomena.",
+        "modifiesActions": [
+          "Hide"
+        ]
       }
     ],
     "source": "Expanded Content",
@@ -5755,7 +6277,10 @@ const SW5E_SPECIES = [
           "Stealth"
         ],
         "title": "Mask of the Wild",
-        "text": "Attempt to hide when lightly obscured by foliage, heavy rain, falling snow, mist, and other natural phenomena."
+        "text": "Attempt to hide when lightly obscured by foliage, heavy rain, falling snow, mist, and other natural phenomena.",
+        "modifiesActions": [
+          "Hide"
+        ]
       }
     ],
     "skills": [
@@ -5837,11 +6362,14 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Aggressive",
-        "summary": "Bonus action: move up to your speed toward a hostile creature you can see or hear.",
+        "summary": "Bonus action: move up to your speed toward an enemy you can see or hear (must end closer).",
         "cadence": "unlimited",
         "durationSpec": {
           "anchor": "instant"
-        }
+        },
+        "resolutionKind": "delegated",
+        "targetScope": "self",
+        "delegateTo": "move"
       },
       {
         "type": "resourcePool",
@@ -5888,6 +6416,12 @@ const SW5E_SPECIES = [
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "instant"
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "damage": {
+          "formula": "{conModMin1}",
+          "kind": "tempHP"
         }
       }
     ],
@@ -6068,7 +6602,19 @@ const SW5E_SPECIES = [
         "cadence": "unlimited",
         "name": "Regenerative",
         "summary": "Reaction on taking damage (not reduced to 0 HP): spend 1 Hit Die ({conModSigned}) to regain HP.",
-        "effect": "spendHitDie"
+        "effect": "spendHitDie",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "cost": {
+          "pool": "hitDice",
+          "amount": 1
+        },
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "triggerEvent": "onTakeDamage",
+        "reactionPhase": "damagePhase",
+        "reactionModifierKind": "damageMitigation"
       }
     ],
     "source": "Expanded Content",
@@ -6123,6 +6669,9 @@ const SW5E_SPECIES = [
       "Light",
       "Medium"
     ],
+    "senses": [
+      "Telepathy 30 ft"
+    ],
     "skills": [
       "Athletics"
     ],
@@ -6138,7 +6687,13 @@ const SW5E_SPECIES = [
         "zone": "bonus",
         "cadence": "unlimited",
         "name": "Aggressive",
-        "summary": "Move up to your speed toward an enemy you can see or hear (must end closer than you started)."
+        "summary": "Move up to your speed toward an enemy you can see or hear (must end closer than you started).",
+        "resolutionKind": "delegated",
+        "targetScope": "self",
+        "delegateTo": "move",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "proficiency",
@@ -6441,7 +6996,13 @@ const SW5E_SPECIES = [
         "zone": "bonus",
         "name": "Aggressive",
         "summary": "Bonus action: move up to your speed toward an enemy you can see or hear (must end closer).",
-        "cadence": "unlimited"
+        "cadence": "unlimited",
+        "resolutionKind": "delegated",
+        "targetScope": "self",
+        "delegateTo": "move",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "weaponRule",
@@ -6637,7 +7198,7 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "slowMetabolism",
-        "note": "Go 3 + twice your Constitution modifier days without food before suffering exhaustion (Slow Metabolism)."
+        "note": "Go 3 + 2× Constitution ({conModSigned}) days without food before suffering exhaustion (Slow Metabolism)."
       }
     ],
     "source": "Expanded Content",
@@ -6769,7 +7330,7 @@ const SW5E_SPECIES = [
         "type": "speed",
         "mode": "walk",
         "jumpMultiplier": 2,
-        "note": "Strong-Legged: long jump up to twice your Strength score; high jump 3 + twice your Strength modifier."
+        "note": "Strong-Legged: long jump up to {strScore2x} ft; high jump {highJump2x} ft."
       },
       {
         "type": "speed",
@@ -6821,7 +7382,12 @@ const SW5E_SPECIES = [
           "anchor": "instant"
         },
         "targetScope": "selfOrAllies",
-        "auraRadius": "Sight"
+        "auraRadius": "Sight",
+        "resolutionKind": "utility",
+        "triggerEvent": [
+          "onAttack",
+          "onSave"
+        ]
       }
     ],
     "source": "Expanded Content",
@@ -6963,7 +7529,12 @@ const SW5E_SPECIES = [
       [
         {
           "abilities": [
-            "Strength",
+            "Strength"
+          ],
+          "amount": 1
+        },
+        {
+          "abilities": [
             "Constitution"
           ],
           "amount": 1
@@ -7024,12 +7595,34 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Bite (Poison)",
-        "summary": "Bonus action special bite: on hit, Constitution save (DC {dcCON}) or poisoned until the end of its next turn.",
+        "summary": "Bonus action special bite: on hit, Constitution save (DC {dcCON}) or poisoned until the end of its next turn (use expended only on failed save).",
         "resourceId": "harch_bite",
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "endOfTargetNextTurn"
-        }
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "save": {
+          "ability": "Constitution",
+          "dcFormula": "{dcCON}",
+          "saveEffect": "none"
+        },
+        "riders": [
+          {
+            "timing": "onHit",
+            "save": {
+              "ability": "Constitution",
+              "dcFormula": "{dcCON}",
+              "saveEffect": "none"
+            },
+            "condition": "Poisoned",
+            "durationSpec": {
+              "anchor": "endOfTargetNextTurn"
+            },
+            "note": "Constitution save (DC {dcCON}) or poisoned until the end of its next turn."
+          }
+        ]
       },
       {
         "type": "resourcePool",
@@ -7374,6 +7967,17 @@ const SW5E_SPECIES = [
         "summary": "First turn against a surprised creature: deal +2d6 extra damage on hit (1/combat).",
         "durationSpec": {
           "anchor": "instant"
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "triggerEvent": "onHit",
+        "cadence": "unlimited",
+        "damage": {
+          "diceCount": 2,
+          "dieSize": 6,
+          "damageType": "weapon",
+          "kind": "damage",
+          "doublesOnCrit": true
         }
       },
       {
@@ -7449,7 +8053,12 @@ const SW5E_SPECIES = [
           "anchor": "instant"
         },
         "targetScope": "selfOrAllies",
-        "auraRadius": "30 ft."
+        "auraRadius": "Sight",
+        "resolutionKind": "utility",
+        "triggerEvent": [
+          "onAttack",
+          "onSave"
+        ]
       }
     ],
     "source": "Player's Handbook",
@@ -7588,7 +8197,7 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "other",
-        "note": "Wealthy: start with additional credits equal to level × proficiency bonus × 1,000 cr."
+        "note": "Wealthy: start with {level} × {prof},000 additional credits."
       }
     ],
     "source": "Expanded Content",
@@ -7660,8 +8269,14 @@ const SW5E_SPECIES = [
         "type": "rerollRule",
         "scope": "d20",
         "trigger": "nat1",
-        "condition": "reroll 1 on attack roll, ability check, or saving throw (Precognition)",
-        "pillLabel": "Reroll nat 1"
+        "condition": "attack roll, ability check, or saving throw",
+        "pillLabel": "Reroll nat 1",
+        "rerollKind": "dieThreshold",
+        "rerollThreshold": 1,
+        "rerollLimit": 1,
+        "mustUseNew": true,
+        "cadence": "unlimited",
+        "traitName": "Precognition"
       },
       {
         "type": "sense",
@@ -7749,8 +8364,18 @@ const SW5E_SPECIES = [
         },
         "toggleEffect": {
           "name": "Call for Peace",
-          "note": "Enemies within 10 feet that can see you have disadvantage on attack rolls against your allies."
-        }
+          "note": "Enemies within 10 ft that see you have disadvantage attacking allies"
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "auraRadius": "10 ft.",
+        "aoe": {
+          "shape": "radius",
+          "size": 10,
+          "origin": "self",
+          "excludesSelf": true
+        },
+        "traitName": "Call for Peace"
       },
       {
         "type": "resourcePool",
@@ -7784,6 +8409,47 @@ const SW5E_SPECIES = [
         "resourceId": "ithorian_scream",
         "durationSpec": {
           "anchor": "instant"
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "cadence": "unlimited",
+        "aoe": {
+          "shape": "cone",
+          "size": 15,
+          "origin": "self",
+          "excludesSelf": true
+        },
+        "save": {
+          "ability": "Wisdom",
+          "dcFormula": "{dcCON}",
+          "saveEffect": "half"
+        },
+        "damage": {
+          "diceCount": 2,
+          "dieSize": 6,
+          "damageType": "sonic",
+          "kind": "damage"
+        },
+        "scaling": {
+          "mode": "characterLevel",
+          "tiers": [
+            {
+              "level": 1,
+              "formula": "2d6"
+            },
+            {
+              "level": 5,
+              "formula": "4d6"
+            },
+            {
+              "level": 11,
+              "formula": "6d6"
+            },
+            {
+              "level": 17,
+              "formula": "8d6"
+            }
+          ]
         }
       },
       {
@@ -7792,6 +8458,16 @@ const SW5E_SPECIES = [
         "name": "Sonic Scream",
         "max": "proficiency",
         "recharge": "long"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Call for Peace",
+        "pillLabel": "Foes in 10 ft disadv vs allies",
+        "text": "Enemies within 10 feet of you that can see you have disadvantage on attack rolls against your allies until the end of your next turn.",
+        "when": {
+          "activeEffect": "Call for Peace"
+        }
       }
     ],
     "source": "Player's Handbook",
@@ -7875,7 +8551,21 @@ const SW5E_SPECIES = [
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "endOfOwnNextTurn"
-        }
+        },
+        "toggleEffect": {
+          "name": "Grovel, Cower, and Beg",
+          "note": "Allies have advantage attacking enemies within 10 ft that see you"
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "auraRadius": "10 ft.",
+        "aoe": {
+          "shape": "radius",
+          "size": 10,
+          "origin": "self",
+          "excludesSelf": true
+        },
+        "traitName": "Grovel, Cower, and Beg"
       },
       {
         "type": "resourcePool",
@@ -7883,6 +8573,16 @@ const SW5E_SPECIES = [
         "name": "Grovel, Cower, and Beg",
         "max": 1,
         "recharge": "short"
+      },
+      {
+        "type": "contextualNote",
+        "surface": "attacks",
+        "title": "Grovel, Cower, and Beg",
+        "pillLabel": "Allies adv vs foes in 10 ft",
+        "text": "Allies gain advantage on attack rolls against enemies within 10 feet of you that can see you until the end of your next turn.",
+        "when": {
+          "activeEffect": "Grovel, Cower, and Beg"
+        }
       },
       {
         "type": "saveMod",
@@ -7944,7 +8644,7 @@ const SW5E_SPECIES = [
       },
       {
         "type": "actionGrant",
-        "zone": "special",
+        "zone": "action",
         "cadence": "unlimited",
         "name": "Tinker (Tiny Device)",
         "summary": "Use an Object: activate a Tiny Device (AC 5, 1 HP; maintain up to {prof}; 1 hr + 100 cr to build) for a small explosion, repeating loud noise (1 minute), smoke (1 minute), or a small electrical fire.",
@@ -7952,7 +8652,13 @@ const SW5E_SPECIES = [
           "anchor": "timed",
           "value": 1,
           "unit": "minute"
-        }
+        },
+        "resolutionKind": "standardAction",
+        "targetScope": "none",
+        "standardActionId": "useObject",
+        "modifiesActions": [
+          "Use an Object"
+        ]
       },
       {
         "type": "combatTrait",
@@ -8023,6 +8729,9 @@ const SW5E_SPECIES = [
       "die": 4,
       "finesse": true
     },
+    "senses": [
+      "Darkvision 120 ft"
+    ],
     "skills": [
       "Animal Handling",
       "Athletics"
@@ -8044,7 +8753,8 @@ const SW5E_SPECIES = [
       {
         "type": "speed",
         "mode": "walk",
-        "jumpMultiplier": 2
+        "jumpMultiplier": 2,
+        "note": "Strong-Legged: long jump up to {strScore2x} ft; high jump {highJump2x} ft."
       },
       {
         "type": "conditionalCheckMod",
@@ -8298,7 +9008,10 @@ const SW5E_SPECIES = [
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "instant"
-        }
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "triggerEvent": "onRollInitiative"
       },
       {
         "type": "resourcePool",
@@ -8463,7 +9176,13 @@ const SW5E_SPECIES = [
         "zone": "bonus",
         "name": "Aggressive",
         "summary": "Bonus action: move up to your speed toward an enemy you can see or hear (must end closer).",
-        "cadence": "unlimited"
+        "cadence": "unlimited",
+        "resolutionKind": "delegated",
+        "targetScope": "self",
+        "delegateTo": "move",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "biologyRule",
@@ -8483,10 +9202,27 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Bite (Temporary HP)",
-        "summary": "Bonus action special bite: on hit, gain {conModMin1} temporary HP.",
+        "summary": "Bonus action special bite: on hit, gain {conModMin1} temporary HP (use expended only on hit).",
         "resourceId": "karkarodon_bite",
         "effect": "applyTempHPCon",
-        "cadence": "oncePerShortRest"
+        "cadence": "oncePerShortRest",
+        "resolutionKind": "delegated",
+        "targetScope": "hostile",
+        "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "unarmed",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "formula": "{conModMin1}",
+          "kind": "tempHP"
+        },
+        "riders": [
+          {
+            "timing": "onHit",
+            "note": "Gain {conModMin1} temporary HP on hit."
+          }
+        ]
       },
       {
         "type": "resourcePool",
@@ -8741,7 +9477,7 @@ const SW5E_SPECIES = [
         "type": "speed",
         "mode": "walk",
         "jumpMultiplier": 2,
-        "note": "Long jump up to 2× Strength score; high jump 3 + 2× Strength modifier (Strong-Legged)"
+        "note": "Long jump up to {strScore2x} ft; high jump {highJump2x} ft (Strong-Legged)"
       },
       {
         "type": "sense",
@@ -8763,7 +9499,12 @@ const SW5E_SPECIES = [
       [
         {
           "abilities": [
-            "Strength",
+            "Strength"
+          ],
+          "amount": 1
+        },
+        {
+          "abilities": [
             "Constitution"
           ],
           "amount": 1
@@ -8814,7 +9555,10 @@ const SW5E_SPECIES = [
           "Intimidation"
         ],
         "title": "Enforcer",
-        "text": "When you take the Help action to give an ally advantage on an Intimidation check, they gain a bonus equal to your proficiency bonus (+{prof})."
+        "text": "When you take the Help action to give an ally advantage on an Intimidation check, they gain a +{prof} bonus.",
+        "modifiesActions": [
+          "Help"
+        ]
       },
       {
         "type": "hpMod",
@@ -9035,7 +9779,21 @@ const SW5E_SPECIES = [
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "endOfOwnNextTurn"
-        }
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "auraRadius": "10 ft.",
+        "aoe": {
+          "shape": "radius",
+          "size": 10,
+          "origin": "self",
+          "excludesSelf": true
+        },
+        "toggleEffect": {
+          "name": "Grovel, Cower, and Beg",
+          "note": "Allies have advantage attacking enemies within 10 ft that see you"
+        },
+        "traitName": "Grovel, Cower, and Beg"
       },
       {
         "type": "resourcePool",
@@ -9066,7 +9824,10 @@ const SW5E_SPECIES = [
           "Stealth"
         ],
         "title": "Mask of the Wild",
-        "text": "Attempt to hide when lightly obscured by foliage, heavy rain, falling snow, mist, and other natural phenomena."
+        "text": "Attempt to hide when lightly obscured by foliage, heavy rain, falling snow, mist, and other natural phenomena.",
+        "modifiesActions": [
+          "Hide"
+        ]
       },
       {
         "type": "actionGrant",
@@ -9079,8 +9840,12 @@ const SW5E_SPECIES = [
         },
         "toggleEffect": {
           "name": "Nimble Agility",
-          "note": "Double speed until end of turn (recharges when you move 0 ft on one of your turns)"
-        }
+          "note": "2× speed (recharges on 0 ft move)"
+        },
+        "resolutionKind": "selfToggle",
+        "targetScope": "self",
+        "cadence": "unlimited",
+        "traitName": "Nimble Agility"
       },
       {
         "type": "speed",
@@ -9108,12 +9873,25 @@ const SW5E_SPECIES = [
         "type": "combatTrait",
         "kind": "undersized",
         "note": "Cannot use heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands (Undersized)."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "attacks",
+        "title": "Grovel, Cower, and Beg",
+        "pillLabel": "Allies adv vs foes in 10 ft",
+        "text": "Allies gain advantage on attack rolls against enemies within 10 feet of you that can see you until the end of your next turn.",
+        "when": {
+          "activeEffect": "Grovel, Cower, and Beg"
+        }
       }
     ],
     "source": "Expanded Content",
     "language": "Kushiban",
     "halfHumanTableEntries": {},
-    "choiceSpecs": []
+    "choiceSpecs": [],
+    "skills": [
+      "Stealth"
+    ]
   },
   {
     "name": "Kyuzo",
@@ -9184,7 +9962,7 @@ const SW5E_SPECIES = [
         "type": "speed",
         "mode": "walk",
         "jumpMultiplier": 2,
-        "note": "Strong-Legged: long jump up to twice your Strength score; high jump 3 + twice your Strength modifier."
+        "note": "Strong-Legged: long jump up to {strScore2x} ft; high jump {highJump2x} ft."
       }
     ],
     "source": "Expanded Content",
@@ -9511,8 +10289,12 @@ const SW5E_SPECIES = [
         },
         "toggleEffect": {
           "name": "Rolling Agility",
-          "note": "Double speed until end of turn (recharges when you move 0 ft on one of your turns)"
-        }
+          "note": "2× speed (recharges on 0 ft move)"
+        },
+        "resolutionKind": "selfToggle",
+        "targetScope": "self",
+        "cadence": "unlimited",
+        "traitName": "Rolling Agility"
       },
       {
         "type": "speed",
@@ -9527,7 +10309,8 @@ const SW5E_SPECIES = [
         "id": "lurmen_rolling",
         "name": "Rolling Agility",
         "max": 1,
-        "recharge": "zeroMove"
+        "recharge": "zeroMove",
+        "rechargeNote": "Recharges when you move 0 feet on one of your turns"
       },
       {
         "type": "speed",
@@ -9649,7 +10432,7 @@ const SW5E_SPECIES = [
       {
         "type": "sizeMod",
         "carryMultiplier": 2,
-        "note": "Powerful Build: 2×/3× carry capacity; aberration & humanoid"
+        "note": "Powerful Build: carrying capacity and push/drag/lift doubles (or triples if already doubled)."
       },
       {
         "type": "grantPower",
@@ -9662,6 +10445,15 @@ const SW5E_SPECIES = [
         "when": {
           "minLevel": 3,
           "hasChoice": true
+        }
+      },
+      {
+        "type": "contextualNote",
+        "surface": "casting",
+        "title": "Force Symbiosis",
+        "text": "At 3rd level, cast your chosen power (Curse, Dun Moch, or Hex) once per day using Charisma.",
+        "when": {
+          "minLevel": 3
         }
       }
     ],
@@ -9910,7 +10702,21 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "special",
         "name": "Surprise Attack",
-        "summary": "First turn against a surprised creature: deal +2d6 extra damage on hit (1/combat)."
+        "summary": "First turn against a surprised creature: deal +2d6 extra damage on hit (1/combat).",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "triggerEvent": "onHit",
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "diceCount": 2,
+          "dieSize": 6,
+          "damageType": "weapon",
+          "kind": "damage",
+          "doublesOnCrit": true
+        }
       },
       {
         "type": "weaponRule",
@@ -9977,6 +10783,9 @@ const SW5E_SPECIES = [
     "senses": [
       "Darkvision 60 ft"
     ],
+    "resistances": [
+      "cold"
+    ],
     "languagesText": "Galactic Basic, Mon Cal, and one language of your choice",
     "effects": [
       {
@@ -9993,7 +10802,7 @@ const SW5E_SPECIES = [
         "type": "saveMod",
         "abilities": "all",
         "mode": "advantage",
-        "condition": "against effects that grant the slowed condition (Mon Calamari Resistance)"
+        "condition": "against being slowed (Mon Calamari Resistance)"
       },
       {
         "type": "defense",
@@ -10080,6 +10889,11 @@ const SW5E_SPECIES = [
     ],
     "languagesText": "Galactic Basic and Mustafarian",
     "effects": [
+      {
+        "type": "combatTrait",
+        "kind": "ignoreHeavyArmorStr",
+        "note": "Ignore the Strength property of heavy armor."
+      },
       {
         "type": "sense",
         "kind": "darkvision",
@@ -10265,9 +11079,6 @@ const SW5E_SPECIES = [
       "addDex": true,
       "allowLightArmor": true
     },
-    "speeds": {
-      "swim": 30
-    },
     "languagesText": "Galactic Basic and Nautila",
     "effects": [
       {
@@ -10385,8 +11196,18 @@ const SW5E_SPECIES = [
         },
         "toggleEffect": {
           "name": "Grovel, Cower, and Beg",
-          "note": "Allies gain advantage on attack rolls against enemies within 10 feet that can see you."
-        }
+          "note": "Allies have advantage attacking enemies within 10 ft that see you"
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "auraRadius": "10 ft.",
+        "aoe": {
+          "shape": "radius",
+          "size": 10,
+          "origin": "self",
+          "excludesSelf": true
+        },
+        "traitName": "Grovel, Cower, and Beg"
       },
       {
         "type": "resourcePool",
@@ -10406,6 +11227,21 @@ const SW5E_SPECIES = [
         "kind": "skill",
         "target": "Persuasion",
         "rank": 1
+      },
+      {
+        "type": "contextualNote",
+        "surface": "attacks",
+        "title": "Grovel, Cower, and Beg",
+        "pillLabel": "Allies adv vs foes in 10 ft",
+        "text": "Allies gain advantage on attack rolls against enemies within 10 feet of you that can see you until the end of your next turn.",
+        "when": {
+          "activeEffect": "Grovel, Cower, and Beg"
+        }
+      },
+      {
+        "type": "biologyRule",
+        "kind": "other",
+        "note": "Wealthy: start with {level} × {prof},000 additional credits."
       }
     ],
     "source": "Expanded Content",
@@ -10570,7 +11406,25 @@ const SW5E_SPECIES = [
         "name": "Powerful Leap",
         "summary": "Jump at least 10 ft in a straight line before hitting with a melee weapon attack to attempt to trip the target prone as part of the same attack.",
         "resourceId": "noghri_leap",
-        "cadence": "oncePerShortRest"
+        "cadence": "oncePerShortRest",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "triggerEvent": "onHit",
+        "triggerScope": "meleeWeapon",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "modifiesActions": [
+          "Attack",
+          "Grapple & Shove"
+        ],
+        "riders": [
+          {
+            "timing": "onHit",
+            "condition": "Prone",
+            "note": "Attempt to trip the target prone as part of the same melee weapon attack."
+          }
+        ]
       },
       {
         "type": "resourcePool",
@@ -10688,7 +11542,13 @@ const SW5E_SPECIES = [
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "instant"
-        }
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "triggerEvent": [
+          "onAttack",
+          "onSave"
+        ]
       },
       {
         "type": "resourcePool",
@@ -10805,8 +11665,18 @@ const SW5E_SPECIES = [
         },
         "toggleEffect": {
           "name": "Grovel, Cower, and Beg",
-          "note": "Allies gain advantage on attack rolls against enemies within 10 feet that can see you."
-        }
+          "note": "Allies have advantage attacking enemies within 10 ft that see you"
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "auraRadius": "10 ft.",
+        "aoe": {
+          "shape": "radius",
+          "size": 10,
+          "origin": "self",
+          "excludesSelf": true
+        },
+        "traitName": "Grovel, Cower, and Beg"
       },
       {
         "type": "resourcePool",
@@ -10838,6 +11708,16 @@ const SW5E_SPECIES = [
         "type": "combatTrait",
         "kind": "undersized",
         "note": "Cannot use heavy shields or non-light two-handed martial weapons; versatile martial weapons require two hands (Undersized)."
+      },
+      {
+        "type": "contextualNote",
+        "surface": "attacks",
+        "title": "Grovel, Cower, and Beg",
+        "pillLabel": "Allies adv vs foes in 10 ft",
+        "text": "Allies gain advantage on attack rolls against enemies within 10 feet of you that can see you until the end of your next turn.",
+        "when": {
+          "activeEffect": "Grovel, Cower, and Beg"
+        }
       }
     ],
     "source": "Expanded Content",
@@ -10938,6 +11818,47 @@ const SW5E_SPECIES = [
         "resourceId": "palowick_scream",
         "durationSpec": {
           "anchor": "instant"
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "cadence": "unlimited",
+        "aoe": {
+          "shape": "cone",
+          "size": 15,
+          "origin": "self",
+          "excludesSelf": true
+        },
+        "save": {
+          "ability": "Wisdom",
+          "dcFormula": "{dcCON}",
+          "saveEffect": "half"
+        },
+        "damage": {
+          "diceCount": 2,
+          "dieSize": 6,
+          "damageType": "sonic",
+          "kind": "damage"
+        },
+        "scaling": {
+          "mode": "characterLevel",
+          "tiers": [
+            {
+              "level": 1,
+              "formula": "2d6"
+            },
+            {
+              "level": 5,
+              "formula": "4d6"
+            },
+            {
+              "level": 11,
+              "formula": "6d6"
+            },
+            {
+              "level": 17,
+              "formula": "8d6"
+            }
+          ]
         }
       },
       {
@@ -11037,6 +11958,15 @@ const SW5E_SPECIES = [
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "instant"
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "allies",
+        "auraRadius": "15 ft.",
+        "aoe": {
+          "shape": "radius",
+          "size": 15,
+          "origin": "self",
+          "excludesSelf": true
         }
       },
       {
@@ -11290,7 +12220,10 @@ const SW5E_SPECIES = [
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "instant"
-        }
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "triggerEvent": "onRollInitiative"
       },
       {
         "type": "initiativeMod",
@@ -11473,7 +12406,31 @@ const SW5E_SPECIES = [
         "resourceId": "quarren_ink",
         "durationSpec": {
           "anchor": "endOfTargetNextTurn"
-        }
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "cadence": "unlimited",
+        "aoe": {
+          "shape": "cone",
+          "size": 10,
+          "origin": "self",
+          "excludesSelf": true
+        },
+        "save": {
+          "ability": "Constitution",
+          "dcFormula": "{dcCON}",
+          "saveEffect": "none"
+        },
+        "riders": [
+          {
+            "timing": "onFailedSave",
+            "condition": "Blinded",
+            "durationSpec": {
+              "anchor": "endOfTargetNextTurn"
+            },
+            "note": "Blinded until the end of its next turn (no effect on constructs)."
+          }
+        ]
       },
       {
         "type": "resourcePool",
@@ -11576,7 +12533,12 @@ const SW5E_SPECIES = [
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "instant"
-        }
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "triggerEvent": "onSave",
+        "reactionPhase": "preDamage",
+        "reactionModifierKind": "saveModifier"
       },
       {
         "type": "resourcePool",
@@ -11695,7 +12657,16 @@ const SW5E_SPECIES = [
         "summary": "Spend 1 minute devouring a beast or humanoid corpse to gain {conModMin1} temporary HP.",
         "resourceId": "rakata_cannibalize",
         "effect": "applyTempHPCon",
-        "cadence": "oncePerShortRest"
+        "cadence": "oncePerShortRest",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "formula": "{conModMin1}",
+          "kind": "tempHP"
+        }
       },
       {
         "type": "resourcePool",
@@ -11734,6 +12705,9 @@ const SW5E_SPECIES = [
         "target": "Technology",
         "rank": 1
       }
+    ],
+    "skills": [
+      "Technology"
     ],
     "source": "Expanded Content",
     "language": "Rakata",
@@ -11814,7 +12788,21 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "special",
         "name": "Surprise Attack",
-        "summary": "First turn against a surprised creature: deal +2d6 extra damage on hit (1/combat)."
+        "summary": "First turn against a surprised creature: deal +2d6 extra damage on hit (1/combat).",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "triggerEvent": "onHit",
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "diceCount": 2,
+          "dieSize": 6,
+          "damageType": "weapon",
+          "kind": "damage",
+          "doublesOnCrit": true
+        }
       },
       {
         "type": "weaponRule",
@@ -12056,8 +13044,14 @@ const SW5E_SPECIES = [
         "type": "rerollRule",
         "scope": "d20",
         "trigger": "nat1",
-        "condition": "reroll 1 on attack roll, ability check, or saving throw (Divination)",
-        "pillLabel": "Reroll nat 1"
+        "condition": "attack roll, ability check, or saving throw",
+        "pillLabel": "Reroll nat 1",
+        "rerollKind": "dieThreshold",
+        "rerollThreshold": 1,
+        "rerollLimit": 1,
+        "mustUseNew": true,
+        "cadence": "unlimited",
+        "traitName": "Divination"
       },
       {
         "type": "proficiency",
@@ -12066,8 +13060,8 @@ const SW5E_SPECIES = [
         "rank": 1
       },
       {
-        "type": "combatTrait",
-        "kind": "prehensileTail",
+        "type": "biologyRule",
+        "kind": "other",
         "note": "Manipulate objects with your tail as well as your hands (Prehensile Tail)."
       }
     ],
@@ -12171,7 +13165,29 @@ const SW5E_SPECIES = [
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "endOfTargetNextTurn"
-        }
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "save": {
+          "ability": "Constitution",
+          "dcFormula": "{dcCON}",
+          "saveEffect": "none"
+        },
+        "riders": [
+          {
+            "timing": "onHit",
+            "save": {
+              "ability": "Constitution",
+              "dcFormula": "{dcCON}",
+              "saveEffect": "none"
+            },
+            "condition": "Poisoned",
+            "durationSpec": {
+              "anchor": "endOfTargetNextTurn"
+            },
+            "note": "Constitution save (DC {dcCON}) or poisoned until the end of its next turn."
+          }
+        ]
       },
       {
         "type": "resourcePool",
@@ -12309,8 +13325,12 @@ const SW5E_SPECIES = [
         },
         "toggleEffect": {
           "name": "Nimble Agility",
-          "note": "Double speed until end of turn (recharges when you move 0 ft on one of your turns)"
-        }
+          "note": "2× speed (recharges on 0 ft move)"
+        },
+        "resolutionKind": "selfToggle",
+        "targetScope": "self",
+        "cadence": "unlimited",
+        "traitName": "Nimble Agility"
       },
       {
         "type": "speed",
@@ -12425,7 +13445,19 @@ const SW5E_SPECIES = [
         "cadence": "unlimited",
         "name": "Regenerative",
         "summary": "Reaction on taking damage (not reduced to 0 HP): spend 1 Hit Die ({conModSigned}) to regain HP.",
-        "effect": "spendHitDie"
+        "effect": "spendHitDie",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "cost": {
+          "pool": "hitDice",
+          "amount": 1
+        },
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "triggerEvent": "onTakeDamage",
+        "reactionPhase": "damagePhase",
+        "reactionModifierKind": "damageMitigation"
       },
       {
         "type": "weaponRule",
@@ -12810,6 +13842,9 @@ const SW5E_SPECIES = [
         }
       }
     ],
+    "skills": [
+      "Survival"
+    ],
     "source": "Expanded Content",
     "language": "Ssi-ruuvi",
     "halfHumanTableEntries": {},
@@ -13049,7 +14084,10 @@ const SW5E_SPECIES = [
           "Stealth"
         ],
         "title": "Chameleon Skin",
-        "text": "Attempt to hide even when only lightly obscured by foliage, heavy rain, falling snow, mist, or other natural phenomena."
+        "text": "Attempt to hide even when only lightly obscured by foliage, heavy rain, falling snow, mist, or other natural phenomena.",
+        "modifiesActions": [
+          "Hide"
+        ]
       },
       {
         "type": "speed",
@@ -13373,7 +14411,8 @@ const SW5E_SPECIES = [
         "type": "saveMod",
         "abilities": "all",
         "mode": "advantage",
-        "condition": "against effects that would read your thoughts (Inscrutable)"
+        "condition": "against effects that would read your thoughts (Inscrutable)",
+        "pillLabel": "Adv vs thought-reading"
       },
       {
         "type": "contextualNote",
@@ -13471,7 +14510,21 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "special",
         "name": "Surprise Attack",
-        "summary": "First turn against a surprised creature: deal +2d6 extra damage on hit (1/combat)."
+        "summary": "First turn against a surprised creature: deal +2d6 extra damage on hit (1/combat).",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "triggerEvent": "onHit",
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "diceCount": 2,
+          "dieSize": 6,
+          "damageType": "weapon",
+          "kind": "damage",
+          "doublesOnCrit": true
+        }
       },
       {
         "type": "weaponRule",
@@ -13486,10 +14539,27 @@ const SW5E_SPECIES = [
         "type": "actionGrant",
         "zone": "bonus",
         "name": "Bite (Temporary HP)",
-        "summary": "Bonus action special bite: on hit, gain {conModMin1} temporary HP.",
+        "summary": "Bonus action special bite: on hit, gain {conModMin1} temporary HP (use expended only on hit).",
         "resourceId": "tissshar_bite",
         "effect": "applyTempHPCon",
-        "cadence": "oncePerShortRest"
+        "cadence": "oncePerShortRest",
+        "resolutionKind": "delegated",
+        "targetScope": "hostile",
+        "delegateTo": "weaponAttack",
+        "delegateWeaponScope": "unarmed",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "formula": "{conModMin1}",
+          "kind": "tempHP"
+        },
+        "riders": [
+          {
+            "timing": "onHit",
+            "note": "Gain {conModMin1} temporary HP on hit."
+          }
+        ]
       },
       {
         "type": "resourcePool",
@@ -13525,7 +14595,12 @@ const SW5E_SPECIES = [
       [
         {
           "abilities": [
-            "Strength",
+            "Strength"
+          ],
+          "amount": 1
+        },
+        {
+          "abilities": [
             "Dexterity"
           ],
           "amount": 1
@@ -13591,7 +14666,7 @@ const SW5E_SPECIES = [
       {
         "type": "biologyRule",
         "kind": "foreignBiology",
-        "note": "Cannot breathe oxygen; requires breathing mask (unconscious if removed in oxygen-rich environment) and vocalizer; survive max(1, Constitution modifier) hours in vacuum."
+        "note": "Cannot breathe oxygen; requires breathing mask (unconscious if removed in oxygen-rich environment) and vocalizer; survive {conModMin1} hour(s) in vacuum."
       },
       {
         "type": "defense",
@@ -13605,7 +14680,21 @@ const SW5E_SPECIES = [
         "cadence": "oncePerShortRest",
         "name": "Primitive Nerves",
         "summary": "Reaction on taking damage: reduce damage by 1d12 {conModSigned}.",
-        "resourceId": "tognath_nerves"
+        "resourceId": "tognath_nerves",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "triggerEvent": "onTakeDamage",
+        "reactionPhase": "damagePhase",
+        "reactionModifierKind": "damageMitigation",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "damage": {
+          "diceCount": 1,
+          "dieSize": 12,
+          "formula": "1d12 {conModSigned}",
+          "kind": "damage"
+        }
       },
       {
         "type": "resourcePool",
@@ -13770,7 +14859,10 @@ const SW5E_SPECIES = [
           "Stealth"
         ],
         "title": "Mask of the Wild",
-        "text": "Attempt to hide even when only lightly obscured by foliage, heavy rain, falling snow, mist, or other natural phenomena."
+        "text": "Attempt to hide even when only lightly obscured by foliage, heavy rain, falling snow, mist, or other natural phenomena.",
+        "modifiesActions": [
+          "Hide"
+        ]
       },
       {
         "type": "sense",
@@ -13869,7 +14961,7 @@ const SW5E_SPECIES = [
       }
     ],
     "source": "Expanded Content",
-    "language": "Toydarian",
+    "language": "Huttese, Toydarian",
     "halfHumanTableEntries": {},
     "choiceSpecs": [
       {
@@ -13970,7 +15062,19 @@ const SW5E_SPECIES = [
         "cadence": "unlimited",
         "name": "Regenerative",
         "summary": "Reaction on taking damage (not reduced to 0 HP): spend 1 Hit Die ({conModSigned}) to regain HP.",
-        "effect": "spendHitDie"
+        "effect": "spendHitDie",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "cost": {
+          "pool": "hitDice",
+          "amount": 1
+        },
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "triggerEvent": "onTakeDamage",
+        "reactionPhase": "damagePhase",
+        "reactionModifierKind": "damageMitigation"
       },
       {
         "type": "actionGrant",
@@ -13978,7 +15082,16 @@ const SW5E_SPECIES = [
         "name": "Saving Face",
         "summary": "On missed attack or failed check/save, add +1 per ally you can see within 30 ft (maximum +5).",
         "resourceId": "trandoshan_saving_face",
-        "cadence": "oncePerShortRest"
+        "cadence": "oncePerShortRest",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "triggerEvent": [
+          "onMiss",
+          "onFailedSave"
+        ],
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "resourcePool",
@@ -14063,7 +15176,13 @@ const SW5E_SPECIES = [
         "zone": "bonus",
         "cadence": "unlimited",
         "name": "Aggressive",
-        "summary": "Bonus action: move up to your speed toward an enemy you can see or hear (must end closer than you started)."
+        "summary": "Bonus action: move up to your speed toward an enemy you can see or hear (must end closer than you started).",
+        "resolutionKind": "delegated",
+        "targetScope": "self",
+        "delegateTo": "move",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "proficiency",
@@ -14101,6 +15220,7 @@ const SW5E_SPECIES = [
       {
         "type": "speed",
         "mode": "walk",
+        "ignoreDifficultTerrain": "desert",
         "note": "Ignore desert difficult terrain (Survivors of the Sands)"
       },
       {
@@ -14373,15 +15493,21 @@ const SW5E_SPECIES = [
       },
       {
         "type": "actionGrant",
-        "zone": "special",
+        "zone": "action",
         "cadence": "unlimited",
         "name": "Tinker (Tiny Device)",
-        "summary": "Use an Object: activate a Tiny Device (AC 5, 1 HP; maintain up to {prof}; 1 hr + 100 cr to build) for a small explosion, loud noise, smoke, or harmless tremors (1 minute).",
+        "summary": "Use an Object: activate a Tiny Device (AC 5, 1 HP; maintain up to {prof}; 1 hr + 100 cr to build) for a small explosion, repeating loud noise (1 minute), smoke (1 minute), or harmless tremors (1 minute).",
         "durationSpec": {
           "anchor": "timed",
           "value": 1,
           "unit": "minute"
-        }
+        },
+        "resolutionKind": "standardAction",
+        "targetScope": "none",
+        "standardActionId": "useObject",
+        "modifiesActions": [
+          "Use an Object"
+        ]
       },
       {
         "type": "combatTrait",
@@ -14462,7 +15588,10 @@ const SW5E_SPECIES = [
           "Acrobatics"
         ],
         "mode": "advantage",
-        "condition": "initiating or escaping a grapple (Amorphous Form)"
+        "condition": "initiating or escaping a grapple (Amorphous Form)",
+        "modifiesActions": [
+          "Grapple & Shove"
+        ]
       },
       {
         "type": "biologyRule",
@@ -14495,6 +15624,11 @@ const SW5E_SPECIES = [
           "notConditions": [
             "Incapacitated"
           ]
+        },
+        "resolutionKind": "utility",
+        "targetScope": "none",
+        "durationSpec": {
+          "anchor": "instant"
         }
       }
     ],
@@ -14561,6 +15695,9 @@ const SW5E_SPECIES = [
         "description": "You can speak, read, and write Galactic Basic and Umbaran. Umbaran is characterized by its blending of technical jargon with informal language. It is rarely spoken off Umbara."
       }
     ],
+    "senses": [
+      "Darkvision 120 ft"
+    ],
     "languagesText": "Galactic Basic and Umbaran",
     "effects": [
       {
@@ -14613,7 +15750,10 @@ const SW5E_SPECIES = [
           "Stealth"
         ],
         "title": "Shadow People",
-        "text": "Attempt to hide even when only lightly obscured by dim light."
+        "text": "Attempt to hide even when only lightly obscured by dim light.",
+        "modifiesActions": [
+          "Hide"
+        ]
       },
       {
         "type": "conditionalCheckMod",
@@ -14796,8 +15936,14 @@ const SW5E_SPECIES = [
         "type": "rerollRule",
         "scope": "d20",
         "trigger": "nat1",
-        "condition": "reroll 1 on attack roll, ability check, or saving throw (Precognition)",
-        "pillLabel": "Reroll nat 1"
+        "condition": "attack roll, ability check, or saving throw",
+        "pillLabel": "Reroll nat 1",
+        "rerollKind": "dieThreshold",
+        "rerollThreshold": 1,
+        "rerollLimit": 1,
+        "mustUseNew": true,
+        "cadence": "unlimited",
+        "traitName": "Precognition"
       },
       {
         "type": "proficiency",
@@ -14821,7 +15967,8 @@ const SW5E_SPECIES = [
         "type": "saveMod",
         "abilities": "all",
         "mode": "advantage",
-        "condition": "against effects that would read your thoughts (Inscrutable)"
+        "condition": "against effects that would read your thoughts (Inscrutable)",
+        "pillLabel": "Adv vs thought-reading"
       },
       {
         "type": "contextualNote",
@@ -15085,9 +16232,6 @@ const SW5E_SPECIES = [
     "unarmed": {
       "die": 4
     },
-    "speeds": {
-      "climb": 30
-    },
     "skills": [
       "Intimidation"
     ],
@@ -15250,7 +16394,13 @@ const SW5E_SPECIES = [
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "instant"
-        }
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "triggerEvent": [
+          "onAttack",
+          "onSave"
+        ]
       },
       {
         "type": "resourcePool",
@@ -15270,7 +16420,12 @@ const SW5E_SPECIES = [
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "instant"
-        }
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "triggerEvent": "onSave",
+        "reactionPhase": "preDamage",
+        "reactionModifierKind": "saveModifier"
       },
       {
         "type": "resourcePool",
@@ -15376,7 +16531,13 @@ const SW5E_SPECIES = [
         "zone": "bonus",
         "cadence": "unlimited",
         "name": "Aggressive",
-        "summary": "Bonus action: move up to your speed toward an enemy you can see or hear (must end closer than you started)."
+        "summary": "Bonus action: move up to your speed toward an enemy you can see or hear (must end closer than you started).",
+        "resolutionKind": "delegated",
+        "targetScope": "self",
+        "delegateTo": "move",
+        "durationSpec": {
+          "anchor": "instant"
+        }
       },
       {
         "type": "weaponRule",
@@ -15560,10 +16721,16 @@ const SW5E_SPECIES = [
         "type": "rerollRule",
         "scope": "skill",
         "trigger": "nat1",
-        "condition": "Persuasion checks (Enthralling Pheromones; no effect on droids or constructs)",
+        "condition": "Persuasion checks (no effect on droids or constructs)",
         "skills": [
           "Persuasion"
-        ]
+        ],
+        "rerollKind": "checkReroll",
+        "rerollThreshold": 1,
+        "rerollLimit": 1,
+        "mustUseNew": true,
+        "cadence": "unlimited",
+        "traitName": "Enthralling Pheromones"
       },
       {
         "type": "actionGrant",
@@ -15574,7 +16741,9 @@ const SW5E_SPECIES = [
         "cadence": "oncePerShortRest",
         "durationSpec": {
           "anchor": "instant"
-        }
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self"
       },
       {
         "type": "resourcePool",
@@ -15737,7 +16906,7 @@ const SW5E_SPECIES = [
         "type": "speed",
         "mode": "walk",
         "jumpMultiplier": 2,
-        "note": "Long jump up to twice your Strength score; high jump 3 + twice your Strength modifier (Strong-Legged)."
+        "note": "Long jump up to {strScore2x} ft; high jump {highJump2x} ft (Strong-Legged)."
       },
       {
         "type": "speed",

@@ -96,13 +96,16 @@ function longRestCompanion(comp, profile = null, session = null) {
   }
   comp.hp = maxHp;
   comp.temp = 0;
+  comp.tempSource = "";
+  comp.tempHpSource = null;
   comp.reactionUsed = false;
   comp.rechargeSpent = {};
   comp.limitedSpent = {};
   comp.spent = {};
+  if (typeof clearTempMaxPoolReductionsForRest === "function") clearTempMaxPoolReductionsForRest(comp, "long");
   comp.forceUsed = 0;
   comp.techUsed = 0;
-  if (typeof endConcentration === "function") endConcentration(comp);
+  if (typeof endConcentration === "function") endConcentration(comp, "", { reason: "rest" });
   if (Array.isArray(comp.effects)) {
     comp.effects = comp.effects.filter(e => e && e.persistent);
   }
@@ -111,6 +114,7 @@ function longRestCompanion(comp, profile = null, session = null) {
 function shortRestCompanion(comp, profile = null) {
   if (!comp || typeof comp !== "object") return;
   comp.reactionUsed = false;
+  if (typeof clearTempMaxPoolReductionsForRest === "function") clearTempMaxPoolReductionsForRest(comp, "short");
   comp.rechargeSpent = {};
   comp.techUsed = 0;
   if (comp.limitedSpent && typeof comp.limitedSpent === "object") {
@@ -153,7 +157,7 @@ function shortRestCompanion(comp, profile = null) {
     });
     if (expiredConcNames.size && typeof endConcentration === "function") {
       for (const expName of expiredConcNames) {
-        endConcentration(comp, expName);
+        endConcentration(comp, expName, { reason: "rest" });
       }
     }
   }
@@ -330,8 +334,10 @@ function _applyRestChoicesMap(next, profile, restKind, restChoices) {
 function longRestOutcome(session, profile, provisions, restChoices = null) {
   const next = structuredClone(session);
   startWeaponTurn(next);
-  endRage(next);
-  if (typeof endConcentration === "function") endConcentration(next);
+  endRage(next, { profile, reason: "rest" });
+  if (typeof endConcentration === "function") endConcentration(next, "", { reason: "rest", profile });
+  delete next.innateConcentrationEnded;
+  delete next.endedInnateConcentrations;
   if (provisions && !conditionState(next).dead) {
     const exhStep = 1 + (typeof exhaustionReductionBonus === "function" ? exhaustionReductionBonus(profile, next) : 0);
     next.exhaustion = Math.max(0, next.exhaustion - exhStep);
@@ -341,8 +347,10 @@ function longRestOutcome(session, profile, provisions, restChoices = null) {
   recoverHP(next, hitPointMaximum(profile, next) - next.hp, hitPointMaximum(profile, next));
   next.temp = 0;
   next.tempSource = "";
+  next.tempHpSource = null;
   next.tempForce = 0;
   next.tempTech = 0;
+  if (typeof clearTempMaxPoolReductionsForRest === "function") clearTempMaxPoolReductionsForRest(next, "long");
   for (const res of characterResources(profile, next)) {
     if (res.id === "power_surge") {
       next.spent.power_surge = Math.max(0, res.max - 1);
@@ -385,7 +393,9 @@ function longRestOutcome(session, profile, provisions, restChoices = null) {
 function shortRestOutcome(session, profile, rolls, useForceRecovery = false, useTimelessVessel = false, useVigorousVirility = false, restChoices = null) {
   const next = structuredClone(session);
   startWeaponTurn(next);
-  endRage(next);
+  endRage(next, { profile, reason: "rest" });
+  delete next.innateConcentrationEnded;
+  delete next.endedInnateConcentrations;
   if (next.spent?.relentlessRage) next.spent.relentlessRage = 0;
   if (!profile?.isStatblock && Array.isArray(next.companions) && next.companions.length) {
     for (const comp of next.companions) shortRestCompanion(comp, profile);
@@ -438,6 +448,7 @@ function shortRestOutcome(session, profile, rolls, useForceRecovery = false, use
     next.exhaustion = Math.max(0, (next.exhaustion || 0) - exhStep);
     next.spent[exhPoolId] = 1;
   }
+  if (typeof clearTempMaxPoolReductionsForRest === "function") clearTempMaxPoolReductionsForRest(next, "short");
   for (const res of characterResources(profile, next)) {
     if (res.id === "power_surge") {
       if (res.value <= 0) next.spent.power_surge = Math.max(0, res.max - 1);
@@ -815,7 +826,8 @@ function restSummary() {
       if (normalizeName(cn.title) === "timeless vessel" && (long || rest.canTimelessVessel)) continue;
       if (restTriggerNames.has(normalizeName(cn.title))) continue;
       const txt = typeof interpolateRuleTokens === "function" ? interpolateRuleTokens(cn.text, profile, session) : cn.text;
-      summary(`${cn.title}: ${txt} (${cn.source})`);
+      const sameTitle = cn.title && cn.source && (normalizeName(cn.title) === normalizeName(cn.source) || normalizeName(cn.title).startsWith(normalizeName(cn.source) + " ("));
+      summary(sameTitle ? `${cn.title}: ${txt}` : `${cn.title}: ${txt} (${cn.source})`);
     }
   }
   return healing;
@@ -1128,6 +1140,7 @@ function openRestTriggerChoiceDialog(specs, idx = 0, restKind = "short", swapsRe
   if (typeof ensureLazyCatalogs === "function") {
     const needLazy = [];
     if (rt.pool === "techPowers" && typeof SW5E_POWERS === "undefined") needLazy.push("powers");
+    if (rt.pool === "classOptions" && typeof SW5E_CLASS_OPTIONS === "undefined") needLazy.push("classOptions");
     if ((spec.choicePool === "weapons" || spec.kind === "weapons" || rt.pool === "infuseItem") && typeof SW5E_EQUIPMENT === "undefined") needLazy.push("equipment");
     if (needLazy.length) {
       return ensureLazyCatalogs(needLazy).then(() => openRestTriggerChoiceDialog(specs, idx, restKind, swapsRemaining));

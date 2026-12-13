@@ -1,4 +1,4 @@
-const getElementById = id => document.getElementById(id);
+const getElementById = id => (typeof resolvePlaySurfaceNode === "function" ? resolvePlaySurfaceNode(id) : null) || document.getElementById(id);
 
 function appendText(parent, tag, value) {
   const element = document.createElement(tag);
@@ -2080,13 +2080,25 @@ function createPortraitElement(portraitData, opts = {}) {
   applyPortraitCropStyles(img, cfg, startsFallback);
   wrap.append(img);
 
+  const resolveImgSrc = raw => {
+    if (_isSvgPortraitUrl(raw) && typeof resolveSvgDataUri === "function") {
+      const dataUri = resolveSvgDataUri(raw);
+      if (dataUri) return dataUri;
+    }
+    return raw;
+  };
+
   let step = 0;
-  let currentUrl = portraitData.url;
+  let currentUrl = resolveImgSrc(portraitData.url);
   let settled = false;
   const fallbacks = [];
   if (portraitData.fallbackUrl && portraitData.fallbackUrl !== portraitData.url) fallbacks.push(portraitData.fallbackUrl);
   if (portraitData.finalFallbackUrl && portraitData.finalFallbackUrl !== portraitData.url && !fallbacks.includes(portraitData.finalFallbackUrl)) {
     fallbacks.push(portraitData.finalFallbackUrl);
+  }
+  const defaultFbUrl = SW5E_STATBLOCK_FALLBACK_ICONS?.humanoid?.url || "";
+  if (defaultFbUrl && defaultFbUrl !== portraitData.url && !fallbacks.includes(defaultFbUrl)) {
+    fallbacks.push(defaultFbUrl);
   }
 
   const markLoaded = () => {
@@ -2100,15 +2112,16 @@ function createPortraitElement(portraitData, opts = {}) {
   const advanceFallback = () => {
     if (step < fallbacks.length) {
       const nextUrl = fallbacks[step++];
-      currentUrl = nextUrl;
+      const resolvedNext = resolveImgSrc(nextUrl);
+      currentUrl = resolvedNext;
       settled = false;
-      const isFinalSvg = _isSvgPortraitUrl(nextUrl) || nextUrl === portraitData.finalFallbackUrl;
+      const isFinalSvg = _isSvgPortraitUrl(nextUrl) || _isSvgPortraitUrl(resolvedNext) || nextUrl === portraitData.finalFallbackUrl;
       if (isFinalSvg) {
         wrap.classList.add("is-fallback");
         wrap.dataset.portraitFallback = "true";
         applyPortraitCropStyles(img, cfg, true);
       }
-      img.src = nextUrl;
+      img.src = resolvedNext;
       checkComplete();
       return;
     }
@@ -2121,7 +2134,7 @@ function createPortraitElement(portraitData, opts = {}) {
 
   const checkComplete = () => {
     if (settled || !img.complete) return;
-    if (img.naturalWidth > 0 || _isSvgPortraitUrl(currentUrl)) {
+    if (img.naturalWidth > 0) {
       markLoaded();
     } else if (currentUrl) {
       advanceFallback();
@@ -2136,7 +2149,7 @@ function createPortraitElement(portraitData, opts = {}) {
     advanceFallback();
   });
 
-  img.src = portraitData.url;
+  img.src = currentUrl;
   checkComplete();
   if (!settled && typeof queueMicrotask === "function") {
     queueMicrotask(() => checkComplete());
@@ -2156,6 +2169,7 @@ const SW5E_INFO_VIEW_KIND_LABELS = Object.freeze({
   archetypeFeature: "Archetype Feature",
   species: "Species",
   speciesTrait: "Species Trait",
+  companionTrait: "Companion Trait",
   background: "Background",
   customization: "Customization",
   classOption: "Customization",
@@ -2314,9 +2328,13 @@ function _renderInfoEntry(entry) {
       const ovBan = appendText(body, "div", "");
       ovBan.className = "overrideBanner is-adjusted";
       const parts = [];
+      const bypassSum = (activeOv && typeof formatElementRestrictionBypassSummary === "function")
+        ? formatElementRestrictionBypassSummary(activeOv)
+        : "";
       if (itemTw && itemTw.hasAny) {
         const sum = typeof formatItemTweakSummary === "function" ? formatItemTweakSummary(itemTw) : "";
         if (sum) parts.push(sum);
+        if (bypassSum && !parts.some(p => p.includes(bypassSum))) parts.push(bypassSum);
         if (itemTw.note && !sum.includes(itemTw.note)) parts.push(itemTw.note);
       } else if (activeOv) {
         if (activeOv.toHitOverride != null) parts.push("To-Hit " + signed(activeOv.toHitOverride));
@@ -2327,13 +2345,14 @@ function _renderInfoEntry(entry) {
         else if (activeOv.damageBonus) parts.push("Damage " + signed(activeOv.damageBonus));
         if (activeOv.acBonus) parts.push("AC " + signed(activeOv.acBonus));
         if (activeOv.saveBonus) parts.push("Saves " + signed(activeOv.saveBonus));
+        if (bypassSum) parts.push(bypassSum);
         if (activeOv.note) parts.push(activeOv.note);
       }
-      const prefix = (itemTw && itemTw.hasImported && !itemTw.hasManual) ? "Imported item bonus: " : "Manual override: ";
+      const prefix = (itemTw && itemTw.hasImported && !itemTw.hasManual) ? "Imported item bonus *: " : "Manual override *: ";
       appendText(ovBan, "span", prefix + (parts.join(" · ") || "Active"));
-      const editOvBtn = appendText(ovBan, "button", "Edit override");
+      const editOvBtn = appendText(ovBan, "button", "Edit override *");
       editOvBtn.type = "button";
-      editOvBtn.className = "swPropChip";
+      editOvBtn.className = "swPropChip is-adjusted";
       editOvBtn.addEventListener("click", ev => {
         if (typeof openElementOverrideDialog === "function") {
           openElementOverrideDialog(ovKind, ovKey, entry.name, ev.currentTarget, { onSave: () => _renderInfoEntry(entry) });
@@ -2738,6 +2757,12 @@ function createSearchablePicker({
   maxSelect = 1,
   selectLabel = "Select",
   selectedLabel = "Selected",
+  onAdd = null,
+  onRemove = null,
+  getCount = null,
+  canAdd = null,
+  addLabel = "Add",
+  removeLabel = "Remove",
   profile = undefined,
   session = undefined
 }) {
@@ -2838,7 +2863,8 @@ function createSearchablePicker({
   const renderList = () => {
     const activeInList = typeof document !== "undefined" && document.activeElement && list.contains(document.activeElement) ? document.activeElement : null;
     const focusOpt = activeInList ? (activeInList.closest(".pickerRow")?.dataset?.opt || "") : "";
-    const focusCls = activeInList ? (activeInList.classList.contains("pickerSelectBtn") ? ".pickerSelectBtn" : ".pickerOptionBtn") : "";
+    const focusAction = activeInList ? (activeInList.dataset?.pickerAction || "") : "";
+    const focusCls = activeInList ? (activeInList.classList.contains("pickerSelectBtn") ? ".pickerSelectBtn" : (activeInList.classList.contains("pickerRemoveBtn") ? ".pickerRemoveBtn" : ".pickerOptionBtn")) : "";
     list.replaceChildren();
     const q = search.value.trim().toLowerCase();
     const filtered = options.filter(opt => {
@@ -2856,14 +2882,24 @@ function createSearchablePicker({
       empty.style.padding = "8px 10px";
       return;
     }
+    const useAddRemove = typeof onAdd === "function" && typeof onRemove === "function";
     const atCap = multi && selectedValues.length >= maxSelect;
     for (const opt of filtered.slice(0, 80)) {
       const hasPrev = Boolean(getPreview && getPreview(opt));
-      const sel = isSelected(opt);
+      const count = useAddRemove && typeof getCount === "function"
+        ? Math.max(0, Number(getCount(opt)) || 0)
+        : (isSelected(opt) ? 1 : 0);
+      const sel = useAddRemove ? count > 0 : isSelected(opt);
+      const allowAdd = useAddRemove
+        ? (typeof canAdd === "function" ? Boolean(canAdd(opt, count)) : !sel)
+        : false;
       const inspecting = hasPrev && previewName === opt;
       const displayLabel = getLabel ? (getLabel(opt) || opt) : opt;
-      const disReason = !sel && isDisabled ? isDisabled(opt) : false;
-      const isDis = Boolean(disReason) || Boolean(atCap && !sel);
+      const disReason = useAddRemove
+        ? (allowAdd && isDisabled ? isDisabled(opt) : false)
+        : (!sel && isDisabled ? isDisabled(opt) : false);
+      const isAddDis = Boolean(disReason) || Boolean(atCap && !sel);
+      const isDis = useAddRemove ? (!sel && isAddDis) : isAddDis;
       const row = appendText(list, "div", "");
       row.className = "pickerRow" + (sel ? " is-selected" : "") + (inspecting ? " is-inspecting" : "") + (isDis ? " is-disabled" : "");
       row.dataset.opt = opt;
@@ -2889,24 +2925,55 @@ function createSearchablePicker({
           previewName = previewName === opt ? "" : opt;
           renderPreview(previewName);
           renderList();
+        } else if (useAddRemove) {
+          if (allowAdd && !isAddDis) onAdd(opt);
         } else if (!isDis) {
           triggerSelect(opt);
         }
       });
 
-      const selectBtn = appendText(row, "button", sel ? selectedLabel : selectLabel);
-      selectBtn.type = "button";
-      selectBtn.className = "pickerSelectBtn";
-      selectBtn.dataset.opt = opt;
-      selectBtn.setAttribute("aria-pressed", String(sel));
-      selectBtn.setAttribute("aria-label", (sel ? selectedLabel : selectLabel) + " " + opt);
-      if (isDis) {
-        selectBtn.disabled = true;
-        selectBtn.title = typeof disReason === "string" && disReason ? disReason : "Selection limit reached";
+      if (useAddRemove) {
+        const actions = appendText(row, "div", "");
+        actions.className = "pickerRowActions rowActions";
+        if (allowAdd) {
+          const addBtn = appendText(actions, "button", addLabel);
+          addBtn.type = "button";
+          addBtn.className = "pickerSelectBtn pickerAddBtn";
+          addBtn.dataset.opt = opt;
+          addBtn.dataset.pickerAction = "add";
+          addBtn.setAttribute("aria-label", addLabel + " " + displayLabel);
+          if (isAddDis) {
+            addBtn.disabled = true;
+            addBtn.title = typeof disReason === "string" && disReason ? disReason : "Selection limit reached";
+          }
+          addBtn.addEventListener("click", () => {
+            if (!addBtn.disabled) onAdd(opt);
+          });
+        }
+        if (sel) {
+          const rmBtn = appendText(actions, "button", removeLabel);
+          rmBtn.type = "button";
+          rmBtn.className = allowAdd ? "pickerRemoveBtn" : "pickerSelectBtn pickerRemoveBtn";
+          rmBtn.dataset.opt = opt;
+          rmBtn.dataset.pickerAction = "remove";
+          rmBtn.setAttribute("aria-label", removeLabel + " " + displayLabel);
+          rmBtn.addEventListener("click", () => onRemove(opt));
+        }
+      } else {
+        const selectBtn = appendText(row, "button", sel ? selectedLabel : selectLabel);
+        selectBtn.type = "button";
+        selectBtn.className = "pickerSelectBtn";
+        selectBtn.dataset.opt = opt;
+        selectBtn.setAttribute("aria-pressed", String(sel));
+        selectBtn.setAttribute("aria-label", (sel ? selectedLabel : selectLabel) + " " + opt);
+        if (isDis) {
+          selectBtn.disabled = true;
+          selectBtn.title = typeof disReason === "string" && disReason ? disReason : "Selection limit reached";
+        }
+        selectBtn.addEventListener("click", () => {
+          if (!selectBtn.disabled) triggerSelect(opt);
+        });
       }
-      selectBtn.addEventListener("click", () => {
-        if (!selectBtn.disabled) triggerSelect(opt);
-      });
     }
     if (filtered.length > 80) {
       const more = appendText(list, "p", "Showing first 80 of " + filtered.length + " — type to narrow.");
@@ -2915,7 +2982,9 @@ function createSearchablePicker({
     }
     if (focusOpt) {
       const targetRow = [...list.querySelectorAll(".pickerRow")].find(r => r.dataset.opt === focusOpt);
-      const targetBtn = targetRow?.querySelector(focusCls) || targetRow?.querySelector("button:not(:disabled)");
+      const targetBtn = (focusAction ? targetRow?.querySelector(`button[data-picker-action="${focusAction}"]`) : null)
+        || targetRow?.querySelector(focusCls)
+        || targetRow?.querySelector("button:not(:disabled)");
       if (targetBtn && !targetBtn.disabled) targetBtn.focus({ preventScroll: true });
     }
   };
@@ -3225,6 +3294,8 @@ function _canonicalRuleKind(rawKind, sourceObj = null) {
   if (low === "activepower" || low === "innatepower" || low === "power") return "power";
   if (low === "shieldproperty" || low === "armorproperty") return "armorProperty";
   if (low === "weaponproperty") return "weaponProperty";
+  if (low === "speciestrait") return "speciesTrait";
+  if (low === "companiontrait") return "companionTrait";
   if (low === "property") {
     if (sourceObj?.propertyKind === "armorProperty") return "armorProperty";
     if (sourceObj?.propertyKind === "weaponProperty") return "weaponProperty";
@@ -3309,6 +3380,10 @@ function _inferRuleParent(kind, name, record, sourceObj, profile, session) {
     if (profile?.className) return { kind: "class", name: profile.className };
     return null;
   }
+  if (kind === "speciesTrait") {
+    const spName = record?.speciesName || sourceObj?.speciesName || sourceObj?.species || profile?.species || "";
+    return spName ? { kind: "species", name: spName } : null;
+  }
   if (kind === "classFeature") {
     const clsName = record?.className || sourceObj?.className || profile?.className || "";
     return clsName ? { kind: "class", name: clsName } : null;
@@ -3380,6 +3455,19 @@ function buildProvenanceChain(source, profile = null, session = null) {
     cur = { ...nextParent, kind: parentResolved.kind, name: parentResolved.name };
   }
   return chain;
+}
+
+function _resolveDocumentActor(explicitProfile = undefined, explicitSession = undefined) {
+  const surfaceActor = typeof resolvePlaySurfaceActor === "function"
+    ? resolvePlaySurfaceActor(explicitProfile ?? null, explicitSession ?? null)
+    : null;
+  const profile = explicitProfile !== undefined && explicitProfile !== null
+    ? explicitProfile
+    : (surfaceActor?.profile ?? (typeof app !== "undefined" ? app?.character?.profile : null));
+  const session = explicitSession !== undefined && explicitSession !== null
+    ? explicitSession
+    : (surfaceActor?.session ?? (typeof app !== "undefined" ? app?.character?.session : null));
+  return { profile, session };
 }
 
 function resolveRuleElement(source, profile = null, session = null, opts = {}) {
@@ -3768,6 +3856,26 @@ function resolveRuleElement(source, profile = null, session = null, opts = {}) {
           artwork: resolveSpeciesArtworkInfo(rec.name, spHeritage)
         });
       }
+      case "speciesTrait": {
+        const expSp = String(srcObj.speciesName || srcObj.species || (srcObj.parent?.kind === "species" ? srcObj.parent.name : "") || "").trim();
+        let fSp = null, fTr = null;
+        const trySp = sp => { const h = sp?.traits?.find(t => t && _normRuleKey(t.name) === nk); if (h) { fSp = sp; fTr = h; return true; } return false; };
+        if (expSp && typeof speciesRecord === "function") trySp(speciesRecord(expSp));
+        if (!fTr && profile?.species && typeof speciesRecord === "function") {
+          trySp(speciesRecord(profile.species));
+          if (!fTr && typeof resolveSpeciesHeritageName === "function") trySp(speciesRecord(resolveSpeciesHeritageName(profile)));
+        }
+        if (!fTr && typeof SW5E_SPECIES !== "undefined") for (const sp of SW5E_SPECIES) if (trySp(sp)) break;
+        if (!fTr || !fSp) return null;
+        return finalize("speciesTrait", fTr.name, [["Kind", "Species Trait"], ["Source", _fmtSrcBook(fSp.source)]], fTr.description || "", { ...fTr, speciesName: fSp.name });
+      }
+      case "companionTrait": {
+        if (typeof SW5E_COMPANION_TRAITS === "undefined") return null;
+        const wn = String(srcObj.nature || "").trim().toLowerCase();
+        const rec = (wn && SW5E_COMPANION_TRAITS.find(t => t && _normRuleKey(t.name) === nk && String(t.nature || "").toLowerCase() === wn)) || SW5E_COMPANION_TRAITS.find(t => t && _normRuleKey(t.name) === nk);
+        if (!rec) return null;
+        return finalize("companionTrait", rec.name, [["Kind", "Companion Trait"], ["Nature", rec.nature ? rec.nature[0].toUpperCase() + rec.nature.slice(1) : ""], ["Category", rec.category || ""], ["Source", _fmtSrcBook(rec.source || "Expanded Content")]], rec.text || rec.description || rec.summary || "", rec);
+      }
       case "background": {
         const rec = typeof backgroundRecord === "function" ? backgroundRecord(rawName) : (typeof SW5E_BACKGROUNDS !== "undefined" ? SW5E_BACKGROUNDS.find(b => _normRuleKey(b.name) === nk) : null);
         if (!rec) return null;
@@ -3908,7 +4016,7 @@ function resolveRuleElement(source, profile = null, session = null, opts = {}) {
     "classOption", "classImprovement", "multiclassImprovement", "splashclassImprovement",
     "fightingMastery", "fightingStyle", "lightsaberForm", "maneuver",
     "archetypeFeature", "classFeature", "archetype", "class",
-    "species", "background", "condition", "equipment", "weaponProperty", "armorProperty"
+    "species", "speciesTrait", "background", "condition", "equipment", "weaponProperty", "armorProperty", "companionTrait"
   ];
   for (const k of fallbackOrder) {
     const hit = tryKind(k);
@@ -3920,8 +4028,7 @@ function resolveRuleElement(source, profile = null, session = null, opts = {}) {
 function createRuleLink(label, source, opts = {}) {
   const display = String(label || (typeof source === "string" ? source : source?.name) || "").trim();
   if (!display) return document.createTextNode("");
-  const profile = opts.profile ?? (typeof app !== "undefined" ? app?.character?.profile : null);
-  const session = opts.session ?? (typeof app !== "undefined" ? app?.character?.session : null);
+  const { profile, session } = _resolveDocumentActor(opts.profile, opts.session);
   const resolved = resolveRuleElement(source || display, profile, session, { skipChain: true });
   if (!resolved) return document.createTextNode(display);
 
@@ -3971,8 +4078,7 @@ function renderSourceLinks(items, opts = {}) {
 function renderConditionRuleLinks(conditionRules, opts = {}) {
   const list = (Array.isArray(conditionRules) ? conditionRules : [conditionRules]).filter(cr => cr && cr.condition);
   if (!list.length) return null;
-  const profile = opts.profile ?? (typeof app !== "undefined" ? app?.character?.profile : null);
-  const session = opts.session ?? (typeof app !== "undefined" ? app?.character?.session : null);
+  const { profile, session } = _resolveDocumentActor(opts.profile, opts.session);
   const push = opts.push ?? true;
   const interp = str => {
     const s = String(str || "").trim();
@@ -4035,6 +4141,12 @@ function renderStatblockTraitsList(body, sb, profile = null, session = null) {
 const RULE_KIND_LAZY_CATALOGS = {
   power: "powers",
   species: "species",
+  background: "backgrounds",
+  feat: "feats",
+  classOption: "classOptions",
+  classImprovement: "classOptions",
+  multiclassImprovement: "classOptions",
+  splashclassImprovement: "classOptions",
   speciesTrait: "species",
   archetype: "archetypes",
   archetypeFeature: "archetypes",
@@ -4064,12 +4176,12 @@ function openRuleElement(source, opts = {}) {
       return true;
     }
   }
-  const profile = opts.profile ?? (typeof app !== "undefined" ? app?.character?.profile : null);
-  const session = opts.session ?? (typeof app !== "undefined" ? app?.character?.session : null);
+  const profile = opts.profile ?? (typeof _resolveDocumentActor === "function" ? _resolveDocumentActor(opts.profile, opts.session).profile : (typeof app !== "undefined" ? app?.character?.profile : null));
+  const session = opts.session ?? (typeof _resolveDocumentActor === "function" ? _resolveDocumentActor(opts.profile, opts.session).session : (typeof app !== "undefined" ? app?.character?.session : null));
   const resolved = resolveRuleElement(source, profile, session);
   if (!resolved) {
     if (!opts._hydrated && typeof ensureLazyCatalogs === "function" && typeof isLazyCatalogLoaded === "function") {
-      const unloaded = ["archetypes", "powers", "species", "equipment"].filter(k => !isLazyCatalogLoaded(k));
+      const unloaded = ["classOptions", "archetypes", "powers", "species", "backgrounds", "equipment", "feats"].filter(k => !isLazyCatalogLoaded(k));
       if (unloaded.length) {
         ensureLazyCatalogs(unloaded)
           .then(() => openRuleElement(source, { ...opts, _hydrated: true }))
@@ -4087,9 +4199,19 @@ function openRuleElement(source, opts = {}) {
   }
 
   // Equipment uses showItem for full weapon stats + interactive property chips
-  if (resolved.kind === "equipment" && typeof showItem === "function") {
-    showItem(resolved.name, resolved.equippedItem || null, { push: shouldPush, returnTo: opts?.returnTo || null, trigger: opts?.trigger || null });
-    return true;
+  if (resolved.kind === "equipment") {
+    if (typeof showItem === "function") {
+      showItem(resolved.name, resolved.equippedItem || null, { push: shouldPush, returnTo: opts?.returnTo || null, trigger: opts?.trigger || null });
+      return true;
+    }
+    if (typeof ensureCollectionsLoaded === "function") {
+      ensureCollectionsLoaded().then(loaded => {
+        if (loaded && typeof showItem === "function") {
+          showItem(resolved.name, resolved.equippedItem || null, { push: shouldPush, returnTo: opts?.returnTo || null, trigger: opts?.trigger || null });
+        }
+      });
+      return true;
+    }
   }
 
   const facts = [...resolved.facts];
@@ -4117,8 +4239,10 @@ function openRuleElement(source, opts = {}) {
 }
 
 function openElementOverrideDialog(kind, key, label, triggerEl = null, opts = {}) {
-  if (!app?.character?.session || app?.character?.profile?.isStatblock) return;
-  const sess = app.character.session;
+  const activeSurface = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
+  if (activeSurface && activeSurface.adapter?.readOnly) return;
+  const { profile: actorProfile, session: sess } = _resolveDocumentActor(opts.profile, opts.session);
+  if (!sess || !actorProfile || actorProfile.isStatblock) return;
   const normKind = String(kind || "element").trim();
   const isWeapon = normKind === "weapon";
   const isEquipment = normKind === "equipment";
@@ -4133,11 +4257,11 @@ function openElementOverrideDialog(kind, key, label, triggerEl = null, opts = {}
   const itemTw = (eqItem && typeof resolveItemMathTweaks === "function") ? resolveItemMathTweaks(eqItem, sess) : null;
   const { dialog, form, body, note, confirm } = createModalFrame("Override · " + (label || eqItem?.name || key), triggerEl);
   note("Manual overrides persist across reloads, apply live to calculations, and can be reset to calculated values at any time.");
-  const activeImportItemTweaks = (typeof getActiveImportTweaks === "function" && app.character?.profile)
+  const activeImportItemTweaks = (typeof getActiveImportTweaks === "function" && actorProfile)
     ? (eqItem?.id
-        ? getActiveImportTweaks(app.character.profile, sess, { category: "item", itemId: eqItem.id })
+        ? getActiveImportTweaks(actorProfile, sess, { category: "item", itemId: eqItem.id })
         : (isWeapon && String(key || "") === "unarmed"
-            ? getActiveImportTweaks(app.character.profile, sess, { category: "unarmed" })
+            ? getActiveImportTweaks(actorProfile, sess, { category: "unarmed" })
             : []))
     : [];
   if (activeImportItemTweaks.length) {
@@ -4163,7 +4287,7 @@ function openElementOverrideDialog(kind, key, label, triggerEl = null, opts = {}
       rmBtn.addEventListener("click", () => {
         dialog.close();
         update("Removed imported tweak: " + (tw.label || tw.target || tw.id), next => {
-          if (typeof setImportTweakStatus === "function") setImportTweakStatus(app.character.profile, next, tw.id, "removed");
+          if (typeof setImportTweakStatus === "function") setImportTweakStatus(actorProfile, next, tw.id, "removed");
         });
         if (typeof opts.onSave === "function") opts.onSave();
       });
@@ -4212,13 +4336,157 @@ function openElementOverrideDialog(kind, key, label, triggerEl = null, opts = {}
   }
   const initNote = itemTw ? (itemTw.note || "") : (cur.note ?? "");
   const noteIn = makeField("ovNote", "House rule / override note", "text", initNote, "Optional custom rule or adjustment note");
+  if (noteIn?.parentElement) noteIn.parentElement.classList.add("overrideField--full");
+
+  // Contextual per-element restriction bypass controls (Pass 8.F7a)
+  const initBypasses = typeof getElementRestrictionBypasses === "function"
+    ? getElementRestrictionBypasses(sess, normKind, effectiveKey, label || eqItem?.name || "")
+    : {
+        all: cur.bypassRestrictions === true,
+        prerequisites: cur.bypassRestrictions === true || cur.bypassPrerequisites === true,
+        casting: cur.bypassRestrictions === true || cur.bypassCastingRestrictions === true,
+        state: cur.bypassRestrictions === true || cur.bypassStateRestrictions === true,
+        resources: cur.bypassRestrictions === true || cur.bypassResourceRestrictions === true,
+        hasAny: Boolean(cur.bypassRestrictions || cur.bypassPrerequisites || cur.bypassCastingRestrictions || cur.bypassStateRestrictions || cur.bypassResourceRestrictions)
+      };
+  const bypassState = {
+    all: Boolean(initBypasses.all),
+    prerequisites: Boolean(!initBypasses.all && cur.bypassPrerequisites === true),
+    casting: Boolean(!initBypasses.all && cur.bypassCastingRestrictions === true),
+    state: Boolean(!initBypasses.all && cur.bypassStateRestrictions === true),
+    resources: Boolean(!initBypasses.all && cur.bypassResourceRestrictions === true)
+  };
+  const showCastingBypass = isPower || (!isWeapon && !isEquipment) || cur.bypassCastingRestrictions === true;
+  const bypassDefs = [
+    {
+      key: "prerequisites",
+      id: "ovBypassPrereq",
+      title: "Unmet prerequisites",
+      sub: "Ignore level, class, or prerequisite requirements"
+    },
+    ...(showCastingBypass ? [{
+      key: "casting",
+      id: "ovBypassCasting",
+      title: "Casting restrictions",
+      sub: "Ignore Force/Tech insensitivity & high-level caps"
+    }] : []),
+    {
+      key: "state",
+      id: "ovBypassState",
+      title: "Armor, shield & rage blocks",
+      sub: "Ignore armor, shield, rage, or runtime state gates"
+    },
+    {
+      key: "resources",
+      id: "ovBypassResource",
+      title: "Resource & eligibility gates",
+      sub: "Ignore point-pool, use-count, or action eligibility gates"
+    }
+  ];
+
+  const bypassSection = appendText(body, "div", "");
+  bypassSection.className = "overrideBypassSection";
+  bypassSection.dataset.overrideBypassSection = "true";
+  const bypassHeader = appendText(bypassSection, "div", "");
+  bypassHeader.className = "overrideBypassHeader";
+  appendText(bypassHeader, "span", "Restriction bypasses").className = "overrideBypassTitle";
+  const bypassBadge = appendText(bypassHeader, "span", "");
+  bypassBadge.className = "overrideBypassStatus";
+  bypassBadge.id = "ovBypassStatusBadge";
+
+  const makeBypassSwitch = (id, titleText, subText, isMaster = false) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = id;
+    btn.setAttribute("role", "switch");
+    btn.setAttribute("aria-checked", "false");
+    btn.className = "overrideBypassToggle" + (isMaster ? " overrideBypassToggle--master" : "");
+    const textWrap = appendText(btn, "span", "");
+    textWrap.className = "overrideBypassToggleText";
+    const tEl = appendText(textWrap, "span", titleText);
+    tEl.className = "overrideBypassToggleTitle";
+    const sEl = appendText(textWrap, "span", subText);
+    sEl.className = "overrideBypassToggleSub muted";
+    const statePill = appendText(btn, "span", "Off");
+    statePill.className = "overrideBypassState";
+    btn._statePill = statePill;
+    return btn;
+  };
+
+  const masterBypassBtn = makeBypassSwitch(
+    "ovBypassAll",
+    "Bypass all restrictions",
+    "Allow direct use even if prerequisites, casting rules, armor/rage, or resources would block it.",
+    true
+  );
+  bypassSection.append(masterBypassBtn);
+
+  const bypassGrid = appendText(bypassSection, "div", "");
+  bypassGrid.className = "overrideBypassGrid";
+  const subBypassBtns = {};
+  for (const def of bypassDefs) {
+    const btn = makeBypassSwitch(def.id, def.title, def.sub, false);
+    btn.dataset.bypassKey = def.key;
+    subBypassBtns[def.key] = btn;
+    bypassGrid.append(btn);
+  }
+
+  const syncBypassUI = () => {
+    const anyOn = Boolean(
+      bypassState.all ||
+      bypassState.prerequisites ||
+      bypassState.casting ||
+      bypassState.state ||
+      bypassState.resources
+    );
+    masterBypassBtn.setAttribute("aria-checked", String(bypassState.all));
+    masterBypassBtn.classList.toggle("is-adjusted", bypassState.all);
+    masterBypassBtn._statePill.textContent = bypassState.all ? "On *" : "Off";
+
+    for (const def of bypassDefs) {
+      const btn = subBypassBtns[def.key];
+      const effectiveOn = bypassState.all || Boolean(bypassState[def.key]);
+      btn.setAttribute("aria-checked", String(effectiveOn));
+      btn.classList.toggle("is-adjusted", effectiveOn);
+      btn.classList.toggle("is-included-by-all", bypassState.all);
+      btn._statePill.textContent = bypassState.all ? "All *" : (effectiveOn ? "On *" : "Off");
+    }
+    bypassBadge.hidden = !anyOn;
+    bypassBadge.classList.toggle("is-adjusted", anyOn);
+    bypassBadge.textContent = bypassState.all ? "* All restrictions bypassed" : (anyOn ? "* Bypass active" : "");
+  };
+
+  masterBypassBtn.addEventListener("click", () => {
+    bypassState.all = !bypassState.all;
+    if (bypassState.all) {
+      bypassState.prerequisites = false;
+      bypassState.casting = false;
+      bypassState.state = false;
+      bypassState.resources = false;
+    }
+    syncBypassUI();
+  });
+  for (const def of bypassDefs) {
+    subBypassBtns[def.key].addEventListener("click", () => {
+      if (bypassState.all) {
+        bypassState.all = false;
+        for (const other of bypassDefs) {
+          bypassState[other.key] = other.key !== def.key;
+        }
+      } else {
+        bypassState[def.key] = !bypassState[def.key];
+      }
+      syncBypassUI();
+    });
+  }
+  syncBypassUI();
 
   const clearItemImportedFields = next => {
-    if (Array.isArray(next.importTweaks) && typeof setImportTweakStatus === "function" && app.character?.profile) {
+    if (Array.isArray(next.importTweaks) && typeof setImportTweakStatus === "function" && actorProfile) {
       for (const tw of next.importTweaks) {
         if (!tw || tw.status === "removed") continue;
         if ((eqItem?.id && tw.category === "item" && tw.itemId === eqItem.id) || (isWeapon && String(key || "") === "unarmed" && tw.category === "unarmed")) {
-          setImportTweakStatus(app.character.profile, next, tw.id, "removed");
+          setImportTweakStatus(actorProfile, next, tw.id, "removed");
         }
       }
     }
@@ -4283,6 +4551,14 @@ function openElementOverrideDialog(kind, key, label, triggerEl = null, opts = {}
     }
     const nVal = (noteIn?.value || "").trim();
     if (nVal) nextOv.note = nVal;
+    if (bypassState.all) {
+      nextOv.bypassRestrictions = true;
+    } else {
+      if (bypassState.prerequisites) nextOv.bypassPrerequisites = true;
+      if (bypassState.casting) nextOv.bypassCastingRestrictions = true;
+      if (bypassState.state) nextOv.bypassStateRestrictions = true;
+      if (bypassState.resources) nextOv.bypassResourceRestrictions = true;
+    }
     dialog.close();
     update("Updated " + (label || eqItem?.name || key) + " override", next => {
       next.elementOverrides = next.elementOverrides || {};
@@ -4390,8 +4666,7 @@ function resolveProficiencyInfo(rawName, category = "proficiency", profile = nul
 }
 
 function openBinderProficiencyInfo(name, category = "proficiency", sourceText = "", opts = {}) {
-  const profile = opts.profile ?? (typeof app !== "undefined" ? app?.character?.profile : null);
-  const session = opts.session ?? (typeof app !== "undefined" ? app?.character?.session : null);
+  const { profile, session } = _resolveDocumentActor(opts.profile, opts.session);
   const info = resolveProficiencyInfo(name, category, profile, session);
   if (!info) return false;
   if (info.isRuleElement) {

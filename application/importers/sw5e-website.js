@@ -4,6 +4,51 @@ const noteResources = [["rage", "rage"], ["frenzy", "frenzy"], ["leap", "(?:jump
 const finiteOr = (value, fallback = 0) => typeof value === "number" && Number.isFinite(value) ? value : fallback;
 const finiteOrNull = value => typeof value === "number" && Number.isFinite(value) ? value : null;
 const nonnegative = value => Math.max(0, Math.floor(finiteOr(value)));
+const _nonnegCount = v => {
+  const n = typeof v === "number" ? v : (typeof v === "string" && v.trim() !== "" ? Number(v.trim()) : NaN);
+  return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+};
+function _applyWebsiteFeaturesTimesUsed(profile, session, rawFtu) {
+  if (!rawFtu || typeof rawFtu !== "object" || Array.isArray(rawFtu) || typeof characterResources !== "function") return;
+  const entries = Object.entries(rawFtu);
+  if (!entries.length) return;
+  const skip = new Set(["forcePoints", "techPoints", "tempForce", "tempTech", "superiority", "hitDice"]);
+  const byKey = new Map();
+  for (const r of characterResources(profile, session)) {
+    if (!r?.id || skip.has(r.id) || /^(hlc|hitDice|effCharge|statblock):/.test(r.id)) continue;
+    const base = normalizeName(String(r.label || "").replace(/\s*[\[\(][^\]\)]*[\]\)]/g, ""));
+    for (const k of [normalizeName(r.id), normalizeName(r.label || ""), base, r.id.includes(":") ? normalizeName(r.id.split(":").slice(1).join(":")) : ""]) {
+      if (k && !byKey.has(k)) byKey.set(k, r);
+    }
+  }
+  if (!session.spent || typeof session.spent !== "object") session.spent = {};
+  for (const [rk, rv] of entries) {
+    const used = _nonnegCount(rv);
+    const m = used > 0 ? byKey.get(normalizeName(rk)) : null;
+    if (!m) continue;
+    const val = m.max > 0 ? Math.min(used, m.max) : used;
+    session.spent[m.id] = val;
+    if (m.id === "calmAndCollected") session.spent.calm_and_collected = val;
+    if (m.id === "superiorityMasteryD4") session.spent.superiority_mastery_d4 = val;
+  }
+}
+function _clampWebsiteImportedResources(profile, session) {
+  if (!profile || !session) return;
+  session.highLevelCasting = defaultHighLevelCasting(session.highLevelCasting);
+  if (typeof castingStats === "function") {
+    const c = castingStats(profile, session);
+    session.forceUsed = clamp(_nonnegCount(session.forceUsed), 0, Math.max(0, Number(c.forceMax) || 0));
+    session.techUsed = clamp(_nonnegCount(session.techUsed), 0, Math.max(0, Number(c.techMax) || 0));
+  }
+  if (typeof superiorityStats === "function") {
+    session.superiorityUsed = clamp(_nonnegCount(session.superiorityUsed), 0, Math.max(0, Number(superiorityStats(profile, session).qty) || 0));
+  }
+  if (typeof characterResources === "function" && session.spent && typeof session.spent === "object") {
+    for (const r of characterResources(profile, session)) {
+      if (r?.id && (r.id in session.spent)) session.spent[r.id] = clamp(_nonnegCount(session.spent[r.id]), 0, Math.max(0, Number(r.max) || 0));
+    }
+  }
+}
 
 function detectArchetype(className, baseClass, rawFeatures) {
   if (typeof baseClass?.archetype === "string" && baseClass.archetype.trim()) {
@@ -724,7 +769,7 @@ function readWebsiteExport(raw, filename) {
       if (key === "frenzy" && !isFrenzied) continue;
       const saved = Object.entries(structured).find(([name]) =>
         new RegExp("^(?:" + pattern + (key === "leap" ? "|fyrnock.*" : "") + ")$", "i").test(name));
-      if (saved && typeof saved[1] === "number") spent[key] = nonnegative(saved[1]);
+      if (saved && (typeof saved[1] === "number" || (typeof saved[1] === "string" && saved[1].trim() !== ""))) spent[key] = _nonnegCount(saved[1]);
       else {
         spent[key] = 0;
         const note = profile.notes.match(new RegExp("^\\s*" + pattern + "\\s+used\\s+(\\d+)\\s+times?\\b", "im"));
@@ -733,7 +778,7 @@ function readWebsiteExport(raw, filename) {
     }
   }
 
-  const temp = nonnegative(current.temporaryHitPoints);
+  const temp = _nonnegCount(current.temporaryHitPoints);
   const suggestedTempSource = temp > 0 && selectedFeats.some(f => normalizeName(f.name) === "fanatic") ? "Fanatic" : "";
 
   const hitDiceTotals = {};
@@ -741,10 +786,19 @@ function readWebsiteExport(raw, filename) {
     const key = "d" + pc.hitDie;
     hitDiceTotals[key] = (hitDiceTotals[key] || 0) + pc.levels;
   }
+  const rawHitDiceUsed = {};
+  if (current.hitDiceUsed && typeof current.hitDiceUsed === "object" && !Array.isArray(current.hitDiceUsed)) {
+    for (const [rawDieKey, rawUsed] of Object.entries(current.hitDiceUsed)) {
+      const mDie = String(rawDieKey || "").trim().toLowerCase().match(/^d?(\d+)$/);
+      if (!mDie) continue;
+      const canonKey = "d" + mDie[1];
+      rawHitDiceUsed[canonKey] = (rawHitDiceUsed[canonKey] || 0) + _nonnegCount(rawUsed);
+    }
+  }
   const hitDiceByDie = {};
   let hitDiceTotal = 0;
   for (const [dieKey, maxDice] of Object.entries(hitDiceTotals)) {
-    const rem = clamp(maxDice - nonnegative(current.hitDiceUsed?.[dieKey]), 0, maxDice);
+    const rem = clamp(maxDice - (rawHitDiceUsed[dieKey] || 0), 0, maxDice);
     hitDiceByDie[dieKey] = rem;
     hitDiceTotal += rem;
   }
@@ -839,7 +893,7 @@ function readWebsiteExport(raw, filename) {
       if (pc.explicitArchetype) acc[pc.name] = pc.explicitArchetype;
       return acc;
     }, {}),
-    exhaustion: clamp(nonnegative(current.exhaustion), 0, 6),
+    exhaustion: clamp(_nonnegCount(current.exhaustion), 0, 6),
     effects: (Array.isArray(current.conditions) ? current.conditions : []).flatMap((condition, index) => {
       const text = typeof condition === "string" ? condition : condition?.name;
       if (typeof text !== "string") return [];
@@ -849,12 +903,12 @@ function readWebsiteExport(raw, filename) {
       return [conditionEntry(name, value, Boolean(condition?.context), {id: "import-" + index, note: "", persistent: true})];
     }),
     death: {
-      successes: clamp(nonnegative(current.deathSaves?.successes), 0, 3),
-      failures: clamp(nonnegative(current.deathSaves?.failures), 0, 3)
+      successes: clamp(_nonnegCount(current.deathSaves?.successes), 0, 3),
+      failures: clamp(_nonnegCount(current.deathSaves?.failures), 0, 3)
     },
-    forceUsed: nonnegative(current.forcePointsUsed),
-    techUsed: nonnegative(current.techPointsUsed),
-    superiorityUsed: nonnegative(current.superiorityDiceUsed),
+    forceUsed: _nonnegCount(current.forcePointsUsed),
+    techUsed: _nonnegCount(current.techPointsUsed),
+    superiorityUsed: _nonnegCount(current.superiorityDiceUsed),
     highLevelCasting: defaultHighLevelCasting(hlc)
   });
   const exhaustionEntries = session.effects.filter(effect => effect.name === "Exhaustion");
@@ -863,10 +917,13 @@ function readWebsiteExport(raw, filename) {
   session.importTweaks = extractWebsiteImportTweaks(raw, allEquipment);
   if (typeof reconcileCharacterChoices === "function") reconcileCharacterChoices(profile, session, { markReconciled: true });
   if (typeof analyzeImportTweaks === "function") analyzeImportTweaks(profile, session);
+  _applyWebsiteFeaturesTimesUsed(profile, session, structured);
+  _clampWebsiteImportedResources(profile, session);
+  const hitPointsLost = _nonnegCount(current.hitPointsLost);
   const maxHP = hitPointMaximum(profile, session);
-  session.hp = clamp(maxHP - nonnegative(current.hitPointsLost), 0, maxHP);
+  session.hp = clamp(maxHP - hitPointsLost, 0, maxHP);
   profile.hpMax = maxHP;
-  return {character: {profile, session}, suggestedApproach, suggestedApproaches, suggestions, suggestedTempSource, importTweaks: session.importTweaks};
+  return {character: {profile, session}, suggestedApproach, suggestedApproaches, suggestions, suggestedTempSource, importTweaks: session.importTweaks, hitPointsLost, rawFeaturesTimesUsed: structured};
 }
 
 function confirmWebsiteImport(draft, choices = {}) {
@@ -917,8 +974,14 @@ function confirmWebsiteImport(draft, choices = {}) {
       }
     }
   }
+  if (draft?.rawFeaturesTimesUsed) _applyWebsiteFeaturesTimesUsed(profile, session, draft.rawFeaturesTimesUsed);
+  _clampWebsiteImportedResources(profile, session);
   const confirmedMaxHP = hitPointMaximum(profile, session);
   profile.hpMax = confirmedMaxHP;
-  session.hp = clamp(session.hp, 0, confirmedMaxHP);
+  if (Number.isFinite(draft?.hitPointsLost)) {
+    session.hp = clamp(confirmedMaxHP - Math.max(0, Math.floor(draft.hitPointsLost)), 0, confirmedMaxHP);
+  } else {
+    session.hp = clamp(session.hp, 0, confirmedMaxHP);
+  }
   return character;
 }

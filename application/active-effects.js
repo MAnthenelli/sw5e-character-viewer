@@ -51,7 +51,42 @@ function isDurationDuplicated(durText, existingTexts) {
   return Boolean(stripped && combined.includes(stripped));
 }
 
-function formatTurnTriggerCue(trig, profile, session) {
+function isActiveEffectBodyDuplicated(bodyText, headerText) {
+  const nb = _normDurText(bodyText);
+  const nh = _normDurText(headerText);
+  if (!nb || !nh) return false;
+  return nh === nb || nh.includes(nb);
+}
+
+function _turnTriggerActionZone(noteText) {
+  const m = String(noteText || "").trim().match(/^(bonus action|action|reaction)\b/i);
+  if (!m) return "";
+  const low = m[1].toLowerCase();
+  return low === "bonus action" ? "bonus" : low;
+}
+
+function isTurnTriggerRedundantInActiveStatus(trig, cue, ctx = null) {
+  if (!trig || !cue || !cue.note) return true;
+  const existingBodyTexts = Array.isArray(ctx?.existingBodyTexts) ? ctx.existingBodyTexts : [];
+  const normNote = _normDurText(cue.note);
+  if (normNote && existingBodyTexts.some(t => {
+    const nt = _normDurText(t);
+    return Boolean(nt && nt.includes(normNote));
+  })) {
+    return true;
+  }
+  if (trig.actor === "self" && trig.timing === "startOfTurn") {
+    const zone = _turnTriggerActionZone(cue.note);
+    if (zone && ctx?.grantedZonesByEffect instanceof Map) {
+      const effKey = normalizeName(ctx.effectName || "");
+      const zones = effKey ? ctx.grantedZonesByEffect.get(effKey) : null;
+      if (zones && zones.has(zone)) return true;
+    }
+  }
+  return false;
+}
+
+function formatTurnTriggerCue(trig, profile, session, interpOpts = null) {
   if (!trig || typeof trig !== "object") return null;
   const baseTiming = trig.timing === "startOfTurn" ? "Start of turn"
     : trig.timing === "endOfTurn" ? "End of turn"
@@ -62,9 +97,11 @@ function formatTurnTriggerCue(trig, profile, session) {
   const areaSuffix = trig.inArea && trig.timing !== "enterArea" ? " (in area)" : "";
   const label = actorPrefix + baseTiming + areaSuffix;
   const rawNote = String(trig.note || "").trim();
-  const note = typeof interpolateRuleTokens === "function"
-    ? interpolateRuleTokens(rawNote, profile, session)
-    : rawNote;
+  const note = typeof resolveTurnTriggerText === "function"
+    ? resolveTurnTriggerText(trig, profile, session, interpOpts)
+    : (typeof interpolateRuleTokens === "function"
+      ? interpolateRuleTokens(rawNote, profile, session, interpOpts)
+      : rawNote);
   return { label, note };
 }
 
@@ -74,6 +111,9 @@ function renderEffects(profile, session) {
   root.replaceChildren();
   condRoot.replaceChildren();
   let count = 0;
+  const interp = (txt, iOpts = null) => (typeof interpolateRuleTokens === "function"
+    ? interpolateRuleTokens(txt || "", profile, session, iOpts)
+    : String(txt || ""));
 
   const makeEntry = (container, id, name, noteText, toneClass = "") => {
     const row = appendText(container, "article", "");
@@ -113,6 +153,24 @@ function renderEffects(profile, session) {
     return b;
   };
 
+  const grantedZonesByEffect = new Map();
+  const _addGrantedZone = (srcName, zone) => {
+    const k = normalizeName(srcName || "");
+    const z = String(zone || "").toLowerCase();
+    if (!k || !z) return;
+    if (!grantedZonesByEffect.has(k)) grantedZonesByEffect.set(k, new Set());
+    grantedZonesByEffect.get(k).add(z);
+  };
+  if (typeof resolveGrantedActions === "function") {
+    for (const ga of resolveGrantedActions(profile, session)) {
+      if (ga && ga.zone && ga.source?.name) _addGrantedZone(ga.source.name, ga.zone);
+    }
+  }
+  if (typeof resolveAnimatedWeaponAttacks === "function") {
+    for (const card of resolveAnimatedWeaponAttacks(profile, session)) {
+      if (card && card.actionZone && card.effectName) _addGrantedZone(card.effectName, card.actionZone);
+    }
+  }
   const concNames = typeof activeConcentrations === "function" ? activeConcentrations(session) : [session.concentration, session.concentration2].filter(Boolean);
   const concNormSet = new Set(concNames.map(normalizeName));
   const dualConcTrigs = concNames.length >= 2 && typeof resolveCastingEffects === "function"
@@ -138,8 +196,18 @@ function renderEffects(profile, session) {
     if (power) addFullRulesBtn(actRow, power.name, () => showPowerInfo(power));
     const dropBtn = appendText(actRow, "button", "Drop concentration");
     dropBtn.type = "button";
-    dropBtn.addEventListener("click", () =>
-      update("Ended concentration on " + cName, next => { endConcentration(next, cName); }));
+    dropBtn.addEventListener("click", () => {
+      let _onEndNote = "";
+      update("Ended concentration on " + cName, (next, prof) => {
+        const res = endConcentration(next, cName, { reason: "end", profile: prof || profile });
+        const sums = (res?.onEndResults || []).map(r => r.summary).filter(Boolean);
+        if (sums.length) _onEndNote = sums.join(" · ");
+      });
+      if (_onEndNote && typeof notice !== "undefined") {
+        notice = "Ended concentration on " + cName + " — " + _onEndNote;
+        if (typeof renderFeedback === "function") renderFeedback();
+      }
+    });
   }
 
   if (session.rage) {
@@ -190,7 +258,18 @@ function renderEffects(profile, session) {
     });
     const endRageBtn = appendText(actRow, "button", "End Rage");
     endRageBtn.type = "button";
-    endRageBtn.addEventListener("click", () => update("Ended Rage", endRage));
+    endRageBtn.addEventListener("click", () => {
+      let _onEndNote = "";
+      update("Ended Rage", (next, prof) => {
+        const res = endRage(next, { profile: prof || profile, reason: "end" });
+        const sums = (Array.isArray(res) ? res : []).map(r => r.summary).filter(Boolean);
+        if (sums.length) _onEndNote = sums.join(" · ");
+      });
+      if (_onEndNote && typeof notice !== "undefined") {
+        notice = "Ended Rage — " + _onEndNote;
+        if (typeof renderFeedback === "function") renderFeedback();
+      }
+    });
   }
 
   const conditions = conditionState(session, profile);
@@ -217,8 +296,9 @@ function renderEffects(profile, session) {
     const row = makeEntry(root, "consumable:" + ce.id, ce.name, ceSub);
     const ceBodyTexts = [];
     if (ce.note) {
-      appendText(row, "p", ce.note);
-      ceBodyTexts.push(ce.note);
+      const ceNoteTxt = interp(ce.note);
+      appendText(row, "p", ceNoteTxt);
+      ceBodyTexts.push(ceNoteTxt);
     }
     for (const trig of (Array.isArray(ce.turnTriggers) ? ce.turnTriggers : [])) {
       const cue = formatTurnTriggerCue(trig, profile, session);
@@ -277,7 +357,8 @@ function renderEffects(profile, session) {
       const firstNote = Array.isArray(pRule?.activeEffects)
         ? pRule.activeEffects.find(x => x.text || x.note)
         : null;
-      const summaryText = firstNote?.text || firstNote?.note || (pRule?.description ? String(pRule.description).split(/\n\n+/)[0] : "");
+      const rawSummaryText = firstNote?.text || firstNote?.note || (pRule?.description ? String(pRule.description).split(/\n\n+/)[0] : "");
+      const summaryText = interp(rawSummaryText, pRule ? { power: pRule, alignment: pRule.alignment || "" } : null);
       if (summaryText) appendText(row, "p", summaryText);
       if (pRule) {
         const actRow = appendText(row, "div", "");
@@ -336,7 +417,7 @@ function renderEffects(profile, session) {
     let def = effectCatalogByName.get(name.toLowerCase());
     if (!def) {
       if (!dynamicToggleByName) {
-        dynamicToggleByName = new Map(_characterToggleEffectEntries(app.character?.profile, app.character?.session).map(x => [x.name.toLowerCase(), x]));
+        dynamicToggleByName = new Map(_characterToggleEffectEntries(profile, session).map(x => [x.name.toLowerCase(), x]));
       }
       def = dynamicToggleByName.get(name.toLowerCase());
     }
@@ -346,6 +427,15 @@ function renderEffects(profile, session) {
     const suppressed = conditions.immunities.has(name) || [...conditions.immunities].some(im => String(im || "").toLowerCase() === name.toLowerCase());
     const suspendedByPetrified = Boolean(conditions.petrified && (normalizeName(name) === "poisoned" || normalizeName(name) === "diseased"));
     const formatDetail = entry => {
+      if (normalizeName(entry.name) === "critical analysis") {
+        const caMode = typeof normalizeCriticalAnalysisTargetMode === "function"
+          ? (normalizeCriticalAnalysisTargetMode(entry.targetMode) || "hostile")
+          : (String(entry.targetMode || "").trim().toLowerCase() || "hostile");
+        const caLbl = (typeof CA_TARGET_MODE_LABELS !== "undefined" && CA_TARGET_MODE_LABELS[caMode])
+          ? CA_TARGET_MODE_LABELS[caMode]
+          : (caMode.charAt(0).toUpperCase() + caMode.slice(1));
+        return caLbl + " target";
+      }
       if (entry.name === "Ignited") return (entry.value || 1) + " fire/turn";
       if (entry.name === "Force-Empowered Self: Slow Time") return "+" + (entry.value || 10) + " ft";
       if (entry.name === "Force-Empowered Self: Deflection") return "+" + (entry.value || 2) + " AC";
@@ -375,6 +465,10 @@ function renderEffects(profile, session) {
       if (entry.name === "Aura of Hatred") return "+" + (entry.value || 1) + " melee damage";
       if (entry.name === "Aura of Vigor (Guardian)") return "+" + (entry.value || 1) + " temporary HP per turn";
       if (entry.name === "Step of the Wind") return "Flying speed = walking speed";
+      if (entry.targetScope === "selfAndAllies") {
+        const rad = entry.auraRadius ? " within " + entry.auraRadius : "";
+        return "Self and Allies" + rad + (entry.choice ? " · " + entry.choice : "");
+      }
       if (entry.targetScope === "allies") {
         const rad = entry.auraRadius ? " within " + entry.auraRadius : "";
         return "Allies" + rad + (entry.choice ? " · " + entry.choice : "");
@@ -395,8 +489,13 @@ function renderEffects(profile, session) {
       return (conditionFields[entry.name] && entry.source?.kind !== "power") ? "Level " + (entry.value || 1) : "";
     };
 
+    const entryInterpOpts = (pRule || first.choice)
+      ? { ...(pRule ? { power: pRule, alignment: pRule.alignment || "" } : {}), ...(first.choice ? { choice: first.choice } : {}) }
+      : null;
     const isStandbyPower = Boolean((first.perTurnCharges || pRule?.effects?.charges?.perTurn) && first.surgeActive === false);
-    const powerSummary = (pRule?.effects && !isStandbyPower) ? summarizePowerEffects(pRule.effects, first.choice || (first.choices || []).join(", "), first.castLevel) : "";
+    const rawPowerSummary = (pRule?.effects && !isStandbyPower) ? summarizePowerEffects(pRule.effects, first.choice || (first.choices || []).join(", "), first.castLevel) : "";
+    const powerSummary = rawPowerSummary ? interp(rawPowerSummary, entryInterpOpts) : "";
+    const liveFirstNote = first.note ? interp(first.note, entryInterpOpts) : "";
     const firstDur = formatDurationSpec(first.durationSpec);
     let summaryNote = "";
     if (suspendedByPetrified) summaryNote = "Suspended (Petrified)";
@@ -406,12 +505,31 @@ function renderEffects(profile, session) {
       summaryNote = uniqDurs.length === 1 ? (groupEntries.length + " sources · " + uniqDurs[0]) : (groupEntries.length + " sources");
     } else {
       const firstDetail = formatDetail(first);
-      const firstNoteLow = String(first.note || "").trim().toLowerCase();
+      const firstNoteLow = String(liveFirstNote || "").trim().toLowerCase();
       const firstDetailLow = String(firstDetail || "").trim().toLowerCase();
-      const skipFirstNote = Boolean(firstDetail && firstNoteLow && (firstNoteLow.startsWith(firstDetailLow) || /^\+1 ac per forgone attack/i.test(firstNoteLow)));
+      const isDynamicCaRow = normalizeName(name) === "critical analysis" && !suppressed && !suspendedByPetrified && typeof resolveCriticalAnalysisContextSummary === "function";
+      const skipFirstNote = Boolean(isDynamicCaRow || (firstDetail && firstNoteLow && (firstNoteLow.startsWith(firstDetailLow) || /^\+1 ac per forgone attack/i.test(firstNoteLow))));
       const powerSummaryLow = String(powerSummary || "").trim().toLowerCase();
       const dedupFirstDetail = (firstDetailLow && (powerSummaryLow === firstDetailLow || powerSummaryLow.startsWith(firstDetailLow + " ·"))) ? "" : firstDetail;
-      const baseParts = [dedupFirstDetail, powerSummary, skipFirstNote ? "" : first.note].filter(Boolean);
+      const upcastTag = (pRule && Number.isFinite(first.castLevel) && Number.isFinite(pRule.level) && pRule.level > 0 && first.castLevel > pRule.level)
+        ? ((typeof formatOrdinalLevel === "function" ? formatOrdinalLevel(first.castLevel) : String(first.castLevel)) + " level")
+        : "";
+      const rawBaseParts = [upcastTag, dedupFirstDetail, powerSummary, skipFirstNote ? "" : liveFirstNote].filter(Boolean);
+      const baseParts = [];
+      const seenSegs = new Set();
+      for (const part of rawBaseParts) {
+        if (!String(part).trim()) continue;
+        if (baseParts.some(existing => isActiveEffectBodyDuplicated(part, existing))) continue;
+        const segs = String(part).split(/\s*·\s*/).map(s => s.trim()).filter(Boolean);
+        const kept = [];
+        for (const seg of segs) {
+          const sk = seg.toLowerCase();
+          if (seenSegs.has(sk)) continue;
+          seenSegs.add(sk);
+          kept.push(seg);
+        }
+        if (kept.length) baseParts.push(kept.join(" · "));
+      }
       if (concNormSet.has(normalizeName(name)) && !baseParts.some(p => /concentration/i.test(String(p)))) {
         baseParts.push("Concentration");
       }
@@ -420,26 +538,74 @@ function renderEffects(profile, session) {
     }
 
     const isConcRow = concNormSet.has(normalizeName(name));
-    const row = makeEntry(condRoot, key, name, summaryNote, isConcRow ? "is-concentration" : "");
+    const displayName = def?.displayName ? interp(def.displayName, entryInterpOpts) : name;
+    const row = makeEntry(condRoot, key, displayName, summaryNote, isConcRow ? "is-concentration" : "");
+    if (typeof renderActiveEffectAnimatedWeapons === "function") renderActiveEffectAnimatedWeapons(row, groupEntries);
+    else if (groupEntries.some(ge => ge?.animatedWeapons?.length)) ensureAnimatedWeaponPickerLoaded().then(() => typeof render === "function" && render());
     const existingBodyTexts = [];
-    if (pRule?.effects?.notes?.length) {
-      const pTxt = pRule.effects.notes.join(" · ");
-      appendText(row, "p", pTxt);
-      existingBodyTexts.push(pTxt);
+    const resolvedPowerNotes = (pRule && typeof resolvePowerActiveEffectReadout === "function")
+      ? resolvePowerActiveEffectReadout(pRule, first, profile, session)
+      : (Array.isArray(pRule?.effects?.notes) ? pRule.effects.notes.filter(Boolean).map(n => interp(n, entryInterpOpts)) : []);
+    if (resolvedPowerNotes.length) {
+      const unseenNotes = resolvedPowerNotes.filter(n => n && !isActiveEffectBodyDuplicated(n, summaryNote));
+      if (unseenNotes.length) {
+        const pTxt = unseenNotes.join(" · ");
+        appendText(row, "p", pTxt);
+        existingBodyTexts.push(pTxt);
+      }
+      for (const n of resolvedPowerNotes) if (n) existingBodyTexts.push(n);
+    } else if (normalizeName(name) === "critical analysis" && !suppressed && !suspendedByPetrified && typeof resolveCriticalAnalysisContextSummary === "function") {
+      const caMode = typeof normalizeCriticalAnalysisTargetMode === "function"
+        ? (normalizeCriticalAnalysisTargetMode(first.targetMode) || "hostile")
+        : (String(first.targetMode || "").trim().toLowerCase() || "hostile");
+      const caCtx = resolveCriticalAnalysisContextSummary(profile, session, caMode);
+      if (caCtx && (caCtx.baselineText || (Array.isArray(caCtx.items) && caCtx.items.length))) {
+        if (caCtx.baselineText && !isActiveEffectBodyDuplicated(caCtx.baselineText, summaryNote)) {
+          appendText(row, "p", caCtx.baselineText);
+          existingBodyTexts.push(caCtx.baselineText);
+        }
+        for (const item of (Array.isArray(caCtx.items) ? caCtx.items : [])) {
+          const itemText = String(item?.text || "").trim();
+          if (!itemText) continue;
+          const itemTitle = String(item?.title || "").trim();
+          if (isActiveEffectBodyDuplicated(itemText, summaryNote)) continue;
+          const tp = appendText(row, "p", "");
+          tp.className = "effectTrigger";
+          if (itemTitle) appendText(tp, "strong", itemTitle + ": ");
+          tp.appendChild(document.createTextNode(itemText));
+          existingBodyTexts.push(itemTitle ? (itemTitle + ": " + itemText) : itemText);
+        }
+      } else if (def?.preview) {
+        const livePreview = interp(def.preview, entryInterpOpts);
+        if (!isActiveEffectBodyDuplicated(livePreview, summaryNote)) appendText(row, "p", livePreview);
+        existingBodyTexts.push(livePreview);
+      }
     } else if (def?.preview) {
-      appendText(row, "p", def.preview);
-      existingBodyTexts.push(def.preview);
+      let livePreview = interp(def.preview, entryInterpOpts);
+      if (first.extendedDuration && first.duration && pRule?.duration && livePreview.includes(pRule.duration)) {
+        livePreview = livePreview.replace(pRule.duration, first.duration);
+      }
+      if (!isActiveEffectBodyDuplicated(livePreview, summaryNote)) {
+        appendText(row, "p", livePreview);
+      }
+      existingBodyTexts.push(livePreview);
     }
     const seenTrigs = new Set();
+    const dedupBodyTexts = [summaryNote, ...existingBodyTexts].filter(Boolean);
     for (const ge of groupEntries) {
+      const geOpts = {
+        ...(pRule ? { power: pRule, alignment: pRule.alignment || "" } : {}),
+        ...((ge.choice || first.choice) ? { choice: ge.choice || first.choice } : {}),
+        entry: ge,
+        castLevel: Number.isFinite(ge.castLevel) ? ge.castLevel : first.castLevel
+      };
       for (const trig of (Array.isArray(ge.turnTriggers) ? ge.turnTriggers : [])) {
-        const cue = formatTurnTriggerCue(trig, profile, session);
+        const cue = formatTurnTriggerCue(trig, profile, session, geOpts);
         if (!cue || !cue.note) continue;
         const trigKey = (cue.label + "|" + cue.note).toLowerCase();
         if (seenTrigs.has(trigKey)) continue;
         seenTrigs.add(trigKey);
-        const normNote = _normDurText(cue.note);
-        if (existingBodyTexts.some(t => _normDurText(t).includes(normNote))) continue;
+        if (isTurnTriggerRedundantInActiveStatus(trig, cue, { existingBodyTexts: dedupBodyTexts, grantedZonesByEffect, effectName: name })) continue;
         const tp = appendText(row, "p", "");
         tp.className = "effectTrigger";
         appendText(tp, "strong", cue.label + ": ");
@@ -447,7 +613,23 @@ function renderEffects(profile, session) {
       }
     }
     const formRuleTarget = fRule && typeof openRuleElement === "function" ? { kind: "lightsaberForm", name: fRule.name } : null;
-    const combatOptSourceTarget = first.source && (first.source.kind === "fightingStyle" || first.source.kind === "fightingMastery" || first.source.kind === "maneuver" || first.source.kind === "classFeature" || first.source.kind === "classOption" || first.source.kind === "equipment") && typeof openRuleElement === "function" && typeof resolveRuleElement === "function" && resolveRuleElement(first.source, profile, session) ? first.source : null;
+    const _resolveSpecificSourceTarget = (src) => {
+      if (!src || typeof openRuleElement !== "function" || typeof resolveRuleElement !== "function") return null;
+      const sk = String(src.kind || "").trim();
+      if (sk === "power" && pRule) return null;
+      if (sk === "species") {
+        const traitTarget = { kind: "speciesTrait", name: src.traitName || name, speciesName: src.speciesName || src.name };
+        if (resolveRuleElement(traitTarget, profile, session, { skipChain: true })) return traitTarget;
+      } else if (sk === "class") {
+        const featTarget = { kind: "classFeature", name: src.featureName || name, className: src.className || src.name };
+        if (resolveRuleElement(featTarget, profile, session, { skipChain: true })) return featTarget;
+      } else if (sk === "archetype") {
+        const archFeatTarget = { kind: "archetypeFeature", name: src.featureName || name, archetypeName: src.archetypeName || src.name, className: src.className || profile?.className || "" };
+        if (resolveRuleElement(archFeatTarget, profile, session, { skipChain: true })) return archFeatTarget;
+      }
+      return resolveRuleElement(src, profile, session, { skipChain: true }) ? src : null;
+    };
+    const combatOptSourceTarget = _resolveSpecificSourceTarget(first.source);
     const _classFeatureFallbackMap = {
       "force shield": { kind: "classFeature", name: "Force Shield", className: "Consular" },
       "force affinity: ashla": { kind: "classFeature", name: "Force Affinity", className: "Consular" },
@@ -487,16 +669,28 @@ function renderEffects(profile, session) {
     const classFeatureRuleTarget = _cfFallback && typeof openRuleElement === "function" && typeof resolveRuleElement === "function" && resolveRuleElement(_cfFallback, profile, session) ? _cfFallback : null;
     const mRule = !pRule && typeof maneuverRule === "function" ? maneuverRule(name) : null;
     const maneuverRuleTarget = mRule && typeof openRuleElement === "function" ? { kind: "maneuver", name: mRule.name } : null;
-    const sourceRuleTarget = !ruleText && first.source && typeof resolveRuleElement === "function" && resolveRuleElement(first.source, profile, session) ? first.source : null;
+    const sourceRuleTarget = (!combatOptSourceTarget && !SW5E_CONDITIONS[name] && typeof openRuleElement === "function" && typeof resolveRuleElement === "function")
+      ? (first.source && resolveRuleElement(first.source, profile, session, { skipChain: true })
+        ? first.source
+        : (!pRule && resolveRuleElement(name, profile, session, { skipChain: true }) ? { name } : null))
+      : null;
     const appendInstanceControls = (controls, entry) => {
       const cDef = typeof SW5E_CONDITION_DEFS_BY_NAME !== "undefined" ? SW5E_CONDITION_DEFS_BY_NAME.get(name.toLowerCase()) : null;
       const effMaxVal = Number(entry.maxValue) || (cDef?.leveled ? Number(cDef.maxLevel) || 0 : 0);
       if (entry.chargesMax > 0 && entry.perTurnCharges && entry.surgeActive) {
         const endTurnBtn = appendText(controls, "button", entry.charges > 0 ? "End turn surge" : "End turn (power ends)");
         endTurnBtn.type = "button";
-        endTurnBtn.addEventListener("click", () => update("Ended " + name + " turn surge", next => {
-          endEffectTurnSurge(next, entry.id);
-        }));
+        endTurnBtn.addEventListener("click", () => {
+          let _onEndNote = "";
+          update("Ended " + name + " turn surge", (next, prof) => {
+            const rem = endEffectTurnSurge(next, entry.id, { reason: "expired", profile: prof || profile });
+            if (rem?._onEndResult?.summary) _onEndNote = rem._onEndResult.summary;
+          });
+          if (_onEndNote && typeof notice !== "undefined") {
+            notice = "Ended " + name + " — " + _onEndNote;
+            if (typeof renderFeedback === "function") renderFeedback();
+          }
+        });
       }
       if (contextualConditions[name]) {
         const toggle = appendText(controls, "button", contextualConditions[name]);
@@ -529,31 +723,51 @@ function renderEffects(profile, session) {
       const removeBtn = appendText(controls, "button", "Remove");
       removeBtn.type = "button";
       removeBtn.setAttribute("aria-label", "Remove " + name + (entry.note ? " (" + entry.note + ")" : ""));
-      removeBtn.addEventListener("click", () => update("Removed " + name, next => {
-        removeSessionEffect(next, entry.id);
-      }));
+      removeBtn.addEventListener("click", () => {
+        let _onEndNote = "";
+        update("Removed " + name, (next, prof) => {
+          const rem = removeSessionEffect(next, entry.id, { reason: "end", profile: prof || profile });
+          if (rem?._onEndResult?.summary) _onEndNote = rem._onEndResult.summary;
+        });
+        if (_onEndNote && typeof notice !== "undefined") {
+          notice = "Removed " + name + " — " + _onEndNote;
+          if (typeof renderFeedback === "function") renderFeedback();
+        }
+      });
     };
 
     if (ruleText || formRuleTarget || combatOptSourceTarget || classFeatureRuleTarget || maneuverRuleTarget || sourceRuleTarget || isConcRow || groupEntries.length === 1) {
       const ruleRow = effectActionBar(row);
-      if (formRuleTarget) {
-        addFullRulesBtn(ruleRow, name, () => openRuleElement(formRuleTarget, { profile, session }));
+      if (first.source?.kind === "power" && pRule) {
+        addFullRulesBtn(ruleRow, name, () => showPowerInfo(pRule));
       } else if (combatOptSourceTarget) {
         addFullRulesBtn(ruleRow, name, () => openRuleElement(combatOptSourceTarget, { profile, session }));
+      } else if (formRuleTarget) {
+        addFullRulesBtn(ruleRow, name, () => openRuleElement(formRuleTarget, { profile, session }));
       } else if (classFeatureRuleTarget) {
         addFullRulesBtn(ruleRow, name, () => openRuleElement(classFeatureRuleTarget, { profile, session }));
       } else if (maneuverRuleTarget) {
         addFullRulesBtn(ruleRow, name, () => openRuleElement(maneuverRuleTarget, { profile, session }));
-      } else if (ruleText) {
-        addFullRulesBtn(ruleRow, name, () => pRule ? showPowerInfo(pRule) : showInfo(name, [["Kind", SW5E_CONDITIONS[name] ? "Condition" : "Active Effect"], ["Active instances", String(groupEntries.length)]], ruleText));
       } else if (sourceRuleTarget) {
         addFullRulesBtn(ruleRow, name, () => openRuleElement(sourceRuleTarget, { profile, session }));
+      } else if (ruleText) {
+        addFullRulesBtn(ruleRow, name, () => pRule ? showPowerInfo(pRule) : showInfo(name, [["Kind", SW5E_CONDITIONS[name] ? "Condition" : "Active Effect"], ["Active instances", String(groupEntries.length)]], ruleText));
       }
       if (isConcRow) {
         const dropBtn = appendText(ruleRow, "button", "Drop concentration");
         dropBtn.type = "button";
-        dropBtn.addEventListener("click", () =>
-          update("Ended concentration on " + name, next => { endConcentration(next, name); }));
+        dropBtn.addEventListener("click", () => {
+          let _onEndNote = "";
+          update("Ended concentration on " + name, (next, prof) => {
+            const res = endConcentration(next, name, { reason: "end", profile: prof || profile });
+            const sums = (res?.onEndResults || []).map(r => r.summary).filter(Boolean);
+            if (sums.length) _onEndNote = sums.join(" · ");
+          });
+          if (_onEndNote && typeof notice !== "undefined") {
+            notice = "Ended concentration on " + name + " — " + _onEndNote;
+            if (typeof renderFeedback === "function") renderFeedback();
+          }
+        });
       }
       if (groupEntries.length === 1) {
         appendInstanceControls(ruleRow, groupEntries[0]);
@@ -599,7 +813,8 @@ function renderEffects(profile, session) {
       const avBtn = appendText(effectActionBar(row), "button", "Gain temporary HP (+" + avMod + ")");
       avBtn.type = "button";
       avBtn.addEventListener("click", () => update(srcLabel + " · +" + avMod + " temporary HP", next => {
-        if (avMod > next.temp) { next.temp = avMod; next.tempSource = srcLabel; }
+        if (typeof setSessionTempHp === "function") setSessionTempHp(next, avMod, { name: srcLabel, effectName: name });
+        else if (avMod > next.temp) { next.temp = avMod; next.tempSource = srcLabel; }
       }));
     }
     const tempHpPowerRule = !suppressed && typeof powerRule === "function" ? powerRule(name) : null;
@@ -620,7 +835,8 @@ function renderEffects(profile, session) {
       const hBtn = appendText(effectActionBar(row), "button", "Gain temporary HP (+" + mod + ")");
       hBtn.type = "button";
       hBtn.addEventListener("click", () => update(name + " · +" + mod + " temporary HP", next => {
-        if (mod > next.temp) { next.temp = mod; next.tempSource = name; }
+        if (typeof setSessionTempHp === "function") setSessionTempHp(next, mod, { name, effectName: name, durationBound: Boolean(matchedTempHpMod.tempHPDurationBound), ...(typeof matchedTempHpMod.endsWhenTempHpDepleted === "boolean" ? { endsWhenTempHpDepleted: matchedTempHpMod.endsWhenTempHpDepleted } : {}), profile, suppressSessionNotice: true });
+        else if (mod > next.temp) { next.temp = mod; next.tempSource = name; }
       }));
     } else if (matchedTempHpMod?.tempHPGrantKind === "selfDamageMultiplier") {
       const baseLvl = Number.isFinite(matchedTempHpMod.baseLevel) ? matchedTempHpMod.baseLevel : (tempHpPowerRule.level || 2);
@@ -654,7 +870,8 @@ function renderEffects(profile, session) {
               return;
             }
             next.hp = Math.max(0, next.hp - dmg);
-            if (tempGain > next.temp) { next.temp = tempGain; next.tempSource = name; }
+            if (typeof setSessionTempHp === "function") setSessionTempHp(next, tempGain, { name, effectName: name, durationBound: Boolean(matchedTempHpMod.tempHPDurationBound), ...(typeof matchedTempHpMod.endsWhenTempHpDepleted === "boolean" ? { endsWhenTempHpDepleted: matchedTempHpMod.endsWhenTempHpDepleted } : {}), profile, suppressSessionNotice: true });
+            else if (tempGain > next.temp) { next.temp = tempGain; next.tempSource = name; }
           });
         });
         dialog.showModal();
@@ -689,12 +906,88 @@ function renderEffects(profile, session) {
           if (!Number.isFinite(gained)) return;
           dialog.close();
           update(name + " · +" + gained + " temporary HP", next => {
-            if (gained > next.temp) { next.temp = gained; next.tempSource = name; }
+            if (typeof setSessionTempHp === "function") setSessionTempHp(next, gained, { name, effectName: name, durationBound: Boolean(matchedTempHpMod.tempHPDurationBound), ...(typeof matchedTempHpMod.endsWhenTempHpDepleted === "boolean" ? { endsWhenTempHpDepleted: matchedTempHpMod.endsWhenTempHpDepleted } : {}), profile, suppressSessionNotice: true });
+            else if (gained > next.temp) { next.temp = gained; next.tempSource = name; }
           });
         });
         dialog.showModal();
         dieField.input.focus();
       });
+    }
+    if (!suppressed && !def?.tempHPAction && !matchedTempHpMod && typeof collectCharacterEffects === "function") {
+      const nameNorm = normalizeName(name);
+      const seenTempFormulaKeys = new Set();
+      const matchedFormulaMods = collectCharacterEffects(profile, session).filter(ef => {
+        if (!ef || ef.type !== "hpMod" || typeof ef.tempHPFormula !== "string" || !ef.tempHPFormula.trim()) return false;
+        const whenAe = ef.when?.activeEffect;
+        const matchesAe = Array.isArray(whenAe)
+          ? whenAe.some(a => normalizeName(a) === nameNorm)
+          : (typeof whenAe === "string" && normalizeName(whenAe) === nameNorm);
+        if (!matchesAe) return false;
+        const dedupKey = normalizeName(ef.source?.name || "") + "|" + ef.tempHPFormula.trim();
+        if (seenTempFormulaKeys.has(dedupKey)) return false;
+        seenTempFormulaKeys.add(dedupKey);
+        return true;
+      });
+      for (const ef of matchedFormulaMods) {
+        const resolvedFormula = String(interp(ef.tempHPFormula, entryInterpOpts) || "").trim();
+        if (!resolvedFormula) continue;
+        const srcLabel = ef.source?.name || name;
+        const thpOpts = {
+          name: srcLabel,
+          effectName: name,
+          durationBound: Boolean(ef.tempHPDurationBound),
+          ...(typeof ef.endsWhenTempHpDepleted === "boolean" ? { endsWhenTempHpDepleted: ef.endsWhenTempHpDepleted } : {}),
+          profile,
+          suppressSessionNotice: true
+        };
+        if (/^\+?\d+$/.test(resolvedFormula)) {
+          const flatAmt = Number(resolvedFormula);
+          if (flatAmt > 0) {
+            const fBtn = appendText(effectActionBar(row), "button", "+" + flatAmt + " temp HP");
+            fBtn.type = "button";
+            fBtn.setAttribute("aria-label", "Gain " + flatAmt + " temporary HP (" + srcLabel + ")");
+            fBtn.addEventListener("click", () => update(srcLabel + " · +" + flatAmt + " temporary HP", next => {
+              if (typeof setSessionTempHp === "function") setSessionTempHp(next, flatAmt, thpOpts);
+              else if (flatAmt > next.temp) { next.temp = flatAmt; next.tempSource = srcLabel; }
+            }));
+          }
+        } else if (typeof parseDiceFormula === "function") {
+          let parsed = null;
+          try { parsed = parseDiceFormula(resolvedFormula); } catch {}
+          if (parsed && parsed.count > 0 && parsed.die > 0) {
+            const diceExpr = parsed.count + "d" + parsed.die;
+            const modVal = Number.isFinite(parsed.bonus) ? parsed.bonus : 0;
+            const dBtn = appendText(effectActionBar(row), "button", "Gain " + resolvedFormula + " temp HP");
+            dBtn.type = "button";
+            dBtn.setAttribute("aria-label", "Gain " + resolvedFormula + " temporary HP (" + srcLabel + ")");
+            dBtn.addEventListener("click", event => {
+              const {dialog, form, body, note, confirm} = createModalFrame(srcLabel, event.currentTarget);
+              confirm.textContent = "Apply Temporary HP";
+              note(modVal > 0 ? ("Roll " + diceExpr + " and add " + modVal + " for temporary HP.") : ("Roll " + diceExpr + " temporary HP."));
+              const dieField = createDieRollField(body, {
+                diceCount: parsed.count,
+                dieSides: parsed.die,
+                modifier: modVal,
+                unit: "temporary HP",
+                label: "Die roll (" + diceExpr + ")"
+              });
+              form.addEventListener("submit", e => {
+                e.preventDefault();
+                const gained = dieField.getTotal();
+                if (!Number.isFinite(gained)) return;
+                dialog.close();
+                update(srcLabel + " · +" + gained + " temporary HP", next => {
+                  if (typeof setSessionTempHp === "function") setSessionTempHp(next, gained, thpOpts);
+                  else if (gained > next.temp) { next.temp = gained; next.tempSource = srcLabel; }
+                });
+              });
+              dialog.showModal();
+              dieField.input.focus();
+            });
+          }
+        }
+      }
     }
     if (name === "Ignited" && !suppressed) {
       const fire = Math.max(0, ...groupEntries.map(entry => entry.value || 1));
@@ -712,7 +1005,70 @@ function renderEffects(profile, session) {
     }
   }
 
-  const cntEl = getElementById("effectsCount");
+  // Render active temporary maximum pool reductions (e.g. fallbackCost Focus/Force/Tech/Hit Dice reductions)
+  const activeMaxReds = Array.isArray(session.tempMaxPoolReductions) ? session.tempMaxPoolReductions : [];
+  if (activeMaxReds.length) {
+    const redBuckets = new Map();
+    for (const r of activeMaxReds) {
+      if (!r || !r.pool || !(Number(r.amount) > 0)) continue;
+      const untilKey = r.until === "short" ? "short" : "long";
+      const bKey = r.pool + "::" + untilKey;
+      if (!redBuckets.has(bKey)) {
+        redBuckets.set(bKey, { pool: r.pool, until: untilKey, total: 0, sources: [], primarySourceKind: r.sourceKind || "" });
+      }
+      const b = redBuckets.get(bKey);
+      b.total += Number(r.amount) || 0;
+      if (r.source && !b.sources.includes(r.source)) b.sources.push(r.source);
+      if (!b.primarySourceKind && r.sourceKind) b.primarySourceKind = r.sourceKind;
+    }
+    const poolTitleMap = { focus: "Focus Points", force: "Force Points", tech: "Tech Points", hitDice: "Hit Dice" };
+    for (const [bKey, b] of redBuckets.entries()) {
+      const poolLabel = poolTitleMap[b.pool] || b.pool;
+      const restLabel = b.until === "short" ? "Until short rest" : "Until long rest";
+      const restLower = b.until === "short" ? "short or long rest" : "long rest";
+      let baseCurTxt = "";
+      if (b.pool === "focus" && typeof focusStats === "function") {
+        const fs = focusStats(profile, session);
+        const unred = fs.baseFocusMax > 0 ? Math.max(1, fs.baseFocusMax + (fs.manualFocusMax || 0)) : 0;
+        baseCurTxt = " (" + unred + " → " + fs.focusMax + ")";
+      } else if (b.pool === "force" && typeof castingStats === "function") {
+        const cs = castingStats(profile, session);
+        const unred = cs.baseForceMax > 0 ? Math.max(1, cs.baseForceMax + (cs.manualForceMax || 0)) : 0;
+        baseCurTxt = " (" + unred + " → " + cs.forceMax + ")";
+      } else if (b.pool === "tech" && typeof castingStats === "function") {
+        const cs = castingStats(profile, session);
+        const unred = cs.baseTechMax > 0 ? Math.max(1, cs.baseTechMax + (cs.manualTechMax || 0)) : 0;
+        baseCurTxt = " (" + unred + " → " + cs.techMax + ")";
+      } else if (b.pool === "hitDice" && typeof hitDiceState === "function") {
+        const hs = hitDiceState(profile, session);
+        const unred = Math.max(0, (Number(hs.totalMax) || 0) - (Number(hs.companionHitDicePenalty) || 0));
+        baseCurTxt = " (" + unred + " → " + hs.availableHitDiceMax + ")";
+      }
+      const row = makeEntry(root, "maxReduction:" + bKey, "Max " + poolLabel + " Reduced (−" + b.total + ")", restLabel, "is-warning");
+      const srcTxt = b.sources.length ? (" from " + b.sources.join(", ")) : "";
+      appendText(row, "p", poolLabel + " maximum reduced by " + b.total + baseCurTxt + srcTxt + ". Restores on " + restLower + ".");
+      const actBar = effectActionBar(row);
+      if (b.sources.length && typeof openRuleElement === "function") {
+        const srcName = b.sources[0];
+        const srcRef = { kind: b.primarySourceKind || "archetypeFeature", name: srcName };
+        addFullRulesBtn(actBar, srcName, ev => {
+          if (openRuleElement(srcRef, ev?.currentTarget || null)) return;
+          openRuleElement({ kind: "feature", name: srcName }, ev?.currentTarget || null);
+        });
+      }
+      const restoreBtn = appendText(actBar, "button", "Restore max");
+      restoreBtn.type = "button";
+      restoreBtn.setAttribute("aria-label", "Restore max " + poolLabel);
+      restoreBtn.addEventListener("click", () => {
+        update("Restored max " + poolLabel + " (+" + b.total + ")", next => {
+          const cur = Array.isArray(next.tempMaxPoolReductions) ? next.tempMaxPoolReductions : [];
+          next.tempMaxPoolReductions = cur.filter(x => !(x && x.pool === b.pool && (x.until === "short" ? "short" : "long") === b.until));
+        });
+      });
+    }
+  }
+
+    const cntEl = getElementById("effectsCount");
   if (cntEl) cntEl.textContent = count ? "(" + count + ")" : "";
   const emptyEl = getElementById("effectsEmpty");
   if (emptyEl) emptyEl.hidden = count > 0;
@@ -796,9 +1152,23 @@ function resolveToggleEffectChoiceFallback(ag, profile, session) {
   };
 }
 
+let _awpLoad = null;
+function ensureAnimatedWeaponPickerLoaded() {
+  return typeof buildAnimatedWeaponPicker === "function" ? Promise.resolve()
+    : (_awpLoad || (_awpLoad = typeof loadLazyScript === "function" ? loadLazyScript("application/animated-weapon-picker.js").catch(e => { _awpLoad = null; throw e; }) : Promise.resolve()));
+}
+
 function promptToggleEffectChoiceFallback(ag, profile, session, opts = {}) {
-  const res = resolveToggleEffectChoiceFallback(ag, profile, session);
   const onConfirm = typeof opts.onConfirm === "function" ? opts.onConfirm : () => {};
+  if (ag?.weaponSelectSpec) {
+    const go = () => typeof openAnimatedWeaponActivationDialog === "function"
+      ? openAnimatedWeaponActivationDialog(ag, profile, session, { trigger: opts.trigger || null, onConfirm: w => onConfirm("", null, w) })
+      : onConfirm("", null, null);
+    if (typeof openAnimatedWeaponActivationDialog === "function") return go();
+    ensureAnimatedWeaponPickerLoaded().then(go, () => onConfirm("", null, null));
+    return true;
+  }
+  const res = resolveToggleEffectChoiceFallback(ag, profile, session);
   if (res.needsPrompt && res.available.length && typeof openMultiChoiceDialog === "function") {
     openMultiChoiceDialog({
       title: res.title,
@@ -817,6 +1187,7 @@ function promptToggleEffectChoiceFallback(ag, profile, session, opts = {}) {
   return false;
 }
 
+function _mergeAgSource(s, ag) { return s ? { ...s, ...(ag?.traitName && !s.traitName ? { traitName: ag.traitName } : {}), ...(ag?.featureName && !s.featureName ? { featureName: ag.featureName } : {}) } : null; }
 function applyToggleEffectGrant(session, ag, opts = {}) {
   if (!session || !ag?.toggleEffect?.name) return null;
   const te = ag.toggleEffect;
@@ -832,18 +1203,47 @@ function applyToggleEffectGrant(session, ag, opts = {}) {
     : noteBase;
 
   session.effects = (session.effects || []).filter(e => !tNames.includes(normalizeName(e.name)));
-  const tHp = Number(te.tempHP);
-  if (Number.isFinite(tHp) && tHp > 0 && tHp > (session.temp || 0)) {
-    session.temp = tHp;
-    session.tempSource = effName || opts.fallbackTitle || ag.name || "";
-  }
   if (te.exclusiveGroup) {
-    session.effects = session.effects.filter(e => e.exclusiveGroup !== te.exclusiveGroup);
+    const replacedGroup = session.effects.filter(e => e && e.exclusiveGroup === te.exclusiveGroup);
+    session.effects = session.effects.filter(e => !e || e.exclusiveGroup !== te.exclusiveGroup);
+    for (const rem of replacedGroup) {
+      if (rem && rem.name && typeof clearDurationBoundTempHpIfMatching === "function") {
+        clearDurationBoundTempHpIfMatching(session, rem.name);
+      }
+      if (rem && typeof applyEffectOnEndTriggers === "function") {
+        applyEffectOnEndTriggers(profile || null, session, rem, { reason: "replaced" });
+      }
+    }
+  }
+  const tHp = Number(te.tempHP);
+  if (Number.isFinite(tHp) && tHp > 0) {
+    const srcLbl = effName || opts.fallbackTitle || ag.name || "";
+    const isDurBound = Boolean(
+      te.tempHPDurationBound ||
+      ag.damage?.tempHPDurationBound ||
+      (typeof isEffectTempHpDurationBound === "function" && isEffectTempHpDurationBound(effName || srcLbl))
+    );
+    const isDeplBound = Boolean(
+      te.endsWhenTempHpDepleted ||
+      ag.damage?.endsWhenTempHpDepleted ||
+      (typeof isEffectEndsWhenTempHpDepleted === "function" && isEffectEndsWhenTempHpDepleted(effName || srcLbl))
+    );
+    if (typeof setSessionTempHp === "function") {
+      setSessionTempHp(session, tHp, { name: srcLbl, effectName: effName || srcLbl, durationBound: isDurBound, endsWhenTempHpDepleted: isDeplBound, profile });
+    } else if (tHp > (session.temp || 0)) {
+      session.temp = tHp;
+      session.tempSource = srcLbl;
+    }
   }
   if (te.concentration) {
-    if (typeof endConcentration === "function") endConcentration(session);
+    const isSame = normalizeName(session.concentration) === normalizeName(effName);
+    if (typeof endConcentration === "function") endConcentration(session, "", { reason: isSame ? "replaced" : "concentrationBreak", profile });
     session.concentration = effName;
   }
+  const teScope = opts.targetScope || (ag.targetScope === "selfAndAllies" ? "selfAndAllies" : (te.targetScope === "selfAndAllies" ? "selfAndAllies" : ""));
+  const rawTeAura = opts.auraRadius || te.auraRadius || ag.auraRadius || "";
+  const teAura = rawTeAura ? interp(rawTeAura) : "";
+  const src = _mergeAgSource(opts.meta?.source || ag.source, ag);
   const entry = conditionEntry(effName, opts.level || 1, Boolean(opts.appliesContext), {
     id: newID(),
     note: noteText,
@@ -851,12 +1251,17 @@ function applyToggleEffectGrant(session, ag, opts = {}) {
     ...(Number(te.maxValue) > 1 ? { maxValue: Number(te.maxValue) } : {}),
     ...(te.exclusiveGroup ? { exclusiveGroup: te.exclusiveGroup } : {}),
     ...(te.concentration ? { fromConcentration: true } : {}),
-    ...(ag.source ? { source: ag.source } : {}),
+    ...(teScope ? { targetScope: teScope } : {}),
+    ...(teAura ? { auraRadius: teAura } : {}),
     ...(ag.durationSpec ? { durationSpec: ag.durationSpec } : {}),
     ...(Array.isArray(ag.turnTriggers) && ag.turnTriggers.length ? { turnTriggers: ag.turnTriggers } : {}),
+    ...(te.onEnd && typeof te.onEnd === "object" ? { onEnd: te.onEnd } : (ag.onEnd && typeof ag.onEnd === "object" ? { onEnd: ag.onEnd } : {})),
+    ...(opts.animatedWeapons?.length ? { animatedWeapons: normalizeAnimatedWeaponList(opts.animatedWeapons) } : {}),
     persistent: false,
-    ...(opts.meta && typeof opts.meta === "object" ? opts.meta : {})
+    ...(opts.meta && typeof opts.meta === "object" ? opts.meta : {}),
+    ...(src ? { source: src } : {})
   });
+  if (opts.saveAsDefaultSet && typeof saveAnimatedWeaponDefaultSet === "function") saveAnimatedWeaponDefaultSet(session, ag, opts.animatedWeapons);
   session.effects.push(entry);
   return entry;
 }
@@ -886,15 +1291,19 @@ function selectEffectChoice(name) {
   getElementById("conditionContextLabel").textContent = ctxLabel || "";
   ctxInput.checked = name === "Frightened";
 
+  const pRule = !custom ? powerRule(name) : null;
+  const rawPreview = def?.preview || "";
+  const livePreview = (rawPreview && typeof interpolateRuleTokens === "function")
+    ? interpolateRuleTokens(rawPreview, app.character?.profile, app.character?.session, pRule ? { power: pRule, alignment: pRule.alignment || "" } : null)
+    : rawPreview;
   getElementById("conditionPreview").textContent = custom
     ? "Track a custom reminder or table ruling."
-    : (def?.preview || "");
+    : livePreview;
 
   selectedEffectChoiceVal = "";
   selectedEffectChoicesMulti = new Set();
   const choiceField = getElementById("conditionChoiceField");
   const choicePills = getElementById("conditionChoicePills");
-  const pRule = !custom ? powerRule(name) : null;
   const effChoiceKind = pRule?.effects?.choiceKind || (!custom ? def?.choiceKind : null);
   const choiceCfg = (effChoiceKind && typeof powerChoiceConfig === "function")
     ? powerChoiceConfig(effChoiceKind, app.character?.profile, app.character?.session) : null;
@@ -945,7 +1354,10 @@ function renderEffectPickerChoices() {
   if (!limited.length) appendText(choices, "small", "No matching effects.").className = "muted";
 
   for (const item of limited) {
-    const button = appendText(choices, "button", item.name);
+    const btnLabel = (item.displayName && typeof interpolateRuleTokens === "function")
+      ? interpolateRuleTokens(item.displayName, app.character?.profile, app.character?.session)
+      : (item.displayName || item.name);
+    const button = appendText(choices, "button", btnLabel);
     button.type = "button";
     button.value = item.name;
     button.setAttribute("aria-pressed", "false");
@@ -1029,32 +1441,29 @@ function wireEffects() {
     const curProf = app.character?.profile || null;
     const curSess = app.character?.session || null;
     const matchedToggleAg = (!custom && name !== "Exhaustion" && curProf) ? findToggleEffectActionGrant(curProf, curSess, name) : null;
-    const useDynamicToggle = Boolean(matchedToggleAg && (matchedToggleAg.toggleEffect?.choiceFallback || !effectCatalogByName.has(name.toLowerCase())));
+    const useDynamicToggle = Boolean(matchedToggleAg && (matchedToggleAg.toggleEffect?.choiceFallback || matchedToggleAg.weaponSelectSpec || !effectCatalogByName.has(name.toLowerCase())));
     if (useDynamicToggle) {
-      const applyMatched = (pickedChoice = "", res = null) => {
+      const applyMatched = (pickedChoice = "", res = null, weaponRes = null) => {
         const effName = matchedToggleAg.toggleEffect.name || name;
         update("Applied " + effName, session => {
           applyToggleEffectGrant(session, matchedToggleAg, {
             profile: curProf,
             choice: pickedChoice,
             pairedMastery: res?.pairedMastery || "",
+            animatedWeapons: weaponRes?.animatedWeapons || null,
+            saveAsDefaultSet: Boolean(weaponRes?.saveAsDefaultSet),
             note,
             level,
             appliesContext
           });
         });
       };
-      if (matchedToggleAg.toggleEffect.choiceFallback) {
-        promptToggleEffectChoiceFallback(matchedToggleAg, curProf, curSess, {
-          trigger: getElementById("openEffects"),
-          onConfirm: (pickedChoice, res) => applyMatched(pickedChoice, res)
-        });
-      } else {
-        applyMatched("", null);
-      }
+      promptToggleEffectChoiceFallback(matchedToggleAg, curProf, curSess, { trigger: getElementById("openEffects"), onConfirm: applyMatched });
       return;
     }
-    update("Applied " + name, session => {
+    const appliedDispDef = effectCatalogByName.get(name.toLowerCase());
+    const appliedLabel = (appliedDispDef?.displayName && typeof interpolateRuleTokens === "function") ? interpolateRuleTokens(appliedDispDef.displayName, curProf, curSess) : (appliedDispDef?.displayName || name);
+    update("Applied " + appliedLabel, session => {
       if (name === "Exhaustion") session.exhaustion = level;
       else {
         const p = powerRule(name);
@@ -1072,10 +1481,12 @@ function wireEffects() {
         if (p?.effects?.maxHPBase) session.hp += p.effects.maxHPBase;
         if (p?.effects?.tempHPPerLevel && p.level > 0) {
           const g = p.effects.tempHPPerLevel * p.level;
-          if (g > session.temp) { session.temp = g; session.tempSource = p.name; }
+          if (typeof setSessionTempHp === "function") setSessionTempHp(session, g, { name: p.name, effectName: p.name, durationBound: typeof isEffectTempHpDurationBound === "function" ? isEffectTempHpDurationBound(p) : false, endsWhenTempHpDepleted: typeof isEffectEndsWhenTempHpDepleted === "function" ? isEffectEndsWhenTempHpDepleted(p) : false, profile: app.character?.profile || null, suppressSessionNotice: true });
+          else if (g > session.temp) { session.temp = g; session.tempSource = p.name; }
         } else if (p?.effects?.tempHPBase) {
           const g = p.effects.tempHPBase;
-          if (g > session.temp) { session.temp = g; session.tempSource = p.name; }
+          if (typeof setSessionTempHp === "function") setSessionTempHp(session, g, { name: p.name, effectName: p.name, durationBound: typeof isEffectTempHpDurationBound === "function" ? isEffectTempHpDurationBound(p) : false, endsWhenTempHpDepleted: typeof isEffectEndsWhenTempHpDepleted === "function" ? isEffectEndsWhenTempHpDepleted(p) : false, profile: app.character?.profile || null, suppressSessionNotice: true });
+          else if (g > session.temp) { session.temp = g; session.tempSource = p.name; }
         }
       }
       const appliedDef = typeof SW5E_CONDITION_DEFS_BY_NAME !== "undefined" ? SW5E_CONDITION_DEFS_BY_NAME.get(name.toLowerCase()) : null;
@@ -1083,10 +1494,10 @@ function wireEffects() {
       const isIncapApplied = name === "Incapacitated" || Boolean(appliedDef?.implies?.includes("Incapacitated"));
       const isImmuneApplied = Boolean(postCond && [...(postCond.immunities || [])].some(im => String(im || "").toLowerCase() === name.toLowerCase()));
       if (isIncapApplied && !isImmuneApplied && typeof endConcentration === "function") {
-        endConcentration(session);
+        endConcentration(session, "", { reason: "concentrationBreak", profile: app.character?.profile || null });
       }
       if (name === "Unconscious" && !isImmuneApplied) {
-        endRage(session);
+        endRage(session, { profile: app.character?.profile || null, reason: "end" });
       }
     });
   });

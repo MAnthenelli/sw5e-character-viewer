@@ -1155,11 +1155,11 @@ function contextualizeChoiceOptions(spec, profile = null, session = null, opts =
     let pool = allWep;
     let lbl = "Weapons";
     if (kind === "blastersOrVibro") {
-      pool = allWep.filter(e => /blaster|vibro/i.test(e.classification || ""));
+      pool = allWep.filter(e => /^(simple|martial)\s*(blaster|vibro)/i.test(e.classification || ""));
       lbl = "Blasters & vibroweapons";
     } else if (kind === "lightBlastersOrVibro") {
       pool = allWep.filter(e => {
-        if (!/blaster|vibro/i.test(e.classification || "")) return false;
+        if (!/^(simple|martial)\s*(blaster|vibro)/i.test(e.classification || "")) return false;
         const wp = weaponPropertyProfile(e.properties);
         return !wp.heavy && !wp.strengthMin;
       });
@@ -1168,10 +1168,10 @@ function contextualizeChoiceOptions(spec, profile = null, session = null, opts =
       pool = allWep.filter(e => /martial\s*vibro/i.test(e.classification || ""));
       lbl = "Martial vibroweapons";
     } else if (kind === "vibro") {
-      pool = allWep.filter(e => /vibro/i.test(e.classification || ""));
+      pool = allWep.filter(e => /^(simple|martial)\s*vibro/i.test(e.classification || ""));
       lbl = "Vibroweapons";
     } else if (kind === "blasters") {
-      pool = allWep.filter(e => /blaster/i.test(e.classification || ""));
+      pool = allWep.filter(e => /^(simple|martial)\s*blaster/i.test(e.classification || ""));
       lbl = "Blasters";
     }
     if (Array.isArray(spec.options) && spec.options.length) {
@@ -1571,7 +1571,8 @@ function contextualizeChoiceOptions(spec, profile = null, session = null, opts =
       }
       return [...cats];
     };
-    const eligible = wpSet ? allExotic.filter(e => {
+    const _bypassPrereq = typeof isPrerequisitesDisabled === "function" && isPrerequisitesDisabled(profile, session);
+    const eligible = (wpSet && !_bypassPrereq) ? allExotic.filter(e => {
       if (isKept(e.name)) return true;
       return _catsOfWeapon(e).every(_hasCat);
     }) : allExotic;
@@ -1635,6 +1636,7 @@ function contextualizeChoiceOptions(spec, profile = null, session = null, opts =
     const savedMap = session?.archetypeFeatureChoices || {};
     const ownedArchChoices = new Set(Object.values(savedMap).flat().map(normalizeName));
     const prereqMet = opt => {
+      if (typeof isPrerequisitesDisabled === "function" && isPrerequisitesDisabled(profile, session)) return true;
       const rule = spec.optionPrerequisites?.[opt];
       if (rule && Array.isArray(rule.anyOf) && rule.anyOf.length) {
         const pool = rule.featureName
@@ -1895,8 +1897,9 @@ function resolveRuleElementChoices(element, { trigger = null, onComplete = null,
     if (onComplete) onComplete();
     return;
   }
-  if (typeof ensureLazyCatalogs === "function" && (typeof SW5E_ARCHETYPES === "undefined" || typeof SW5E_POWERS === "undefined" || typeof SW5E_SPECIES === "undefined" || typeof SW5E_EQUIPMENT === "undefined")) {
-    return ensureLazyCatalogs(["archetypes", "powers", "species", "equipment"]).then(() =>
+  const _needCats = ["archetypes", "powers", "species", "backgrounds", "equipment", "feats", "classOptions"];
+  if (typeof ensureLazyCatalogs === "function" && (typeof isLazyCatalogLoaded === "function" ? _needCats.some(k => !isLazyCatalogLoaded(k)) : typeof SW5E_CLASS_OPTIONS === "undefined")) {
+    return ensureLazyCatalogs(_needCats).then(() =>
       resolveRuleElementChoices(element, { trigger, onComplete, visited, forceEdit })
     );
   }
@@ -3069,6 +3072,13 @@ function _singularArchetypeFlavor(flavor) {
   return s.replace(/s$/i, "");
 }
 
+function _hasAuditElementPrereqBypass(session, kind, name, fallbackName = "") {
+  if (!session || !session.elementOverrides || typeof hasElementRestrictionBypass !== "function") return false;
+  if (hasElementRestrictionBypass(session, kind, name, fallbackName || name, "prerequisites")) return true;
+  if (hasElementRestrictionBypass(session, "element", name, fallbackName || name, "prerequisites")) return true;
+  return false;
+}
+
 function _buildAuditContext(profile, session, opts = {}) {
   const lvl = profile?.level || 1;
   const clsName = profile?.className || "";
@@ -3171,9 +3181,10 @@ function auditArchetypeChecks(profile, session, ctx = _buildAuditContext(profile
             });
           }
         }
-        if (aSpec.optionPrerequisites && saved.length) {
+        if (aSpec.optionPrerequisites && saved.length && !(typeof isPrerequisitesDisabled === "function" && isPrerequisitesDisabled(profile, session))) {
           const savedMap = session.archetypeFeatureChoices || {};
           const unmet = saved.filter(opt => {
+            if (_hasAuditElementPrereqBypass(session, "archetypeFeature", opt, aSpec.featureName) || _hasAuditElementPrereqBypass(session, "archetype", _archRec.name, aSpec.featureName) || _hasAuditElementPrereqBypass(session, "classOption", opt, opt)) return false;
             const rule = aSpec.optionPrerequisites[opt];
             if (!rule || !Array.isArray(rule.anyOf) || !rule.anyOf.length) return false;
             const pool = rule.featureName
@@ -3577,7 +3588,7 @@ function auditFeatOverChecks(profile, session, ctx = _buildAuditContext(profile,
         detail: rule.name + " allows " + extraSpecOver.count + " " + String(extraSpecOver.label || "selections").replace(/\s*\(choose\s+\d+\)/i, "").toLowerCase() + ". Remove the extra selection."
       });
     }
-    if (typeof checkFeatPrerequisite === "function") {
+    if (typeof checkFeatPrerequisite === "function" && !_hasAuditElementPrereqBypass(session, "feat", rule.name, feat.name)) {
       const pr = checkFeatPrerequisite(profile, session, rule);
       if (!pr.met) {
         items.push({
@@ -3712,7 +3723,8 @@ function auditFeatOverChecks(profile, session, ctx = _buildAuditContext(profile,
             else if (/Lightweapon/i.test(mCls)) reqCats.add("Lightweapon");
           }
           const missingCats = [...reqCats].filter(cat => !_hasExCat(cat));
-          if (missingCats.length) {
+          const _exSubKind = extraSpecOver.kind === "weaponSupremacy" ? "weaponSupremacy" : "weaponFocus";
+          if (missingCats.length && !(typeof isPrerequisitesDisabled === "function" && isPrerequisitesDisabled(profile, session)) && !_hasAuditElementPrereqBypass(session, "feat", rule.name, feat.name) && !_hasAuditElementPrereqBypass(session, _exSubKind, wepRec.name, wepRec.name)) {
             items.push({
               id: "featExPrereq-" + idx + "-" + nk,
               kind: "featOver",
@@ -3735,7 +3747,7 @@ function auditFeatOverChecks(profile, session, ctx = _buildAuditContext(profile,
         const ciRec = SW5E_CLASS_IMPROVEMENTS.find(x => normalizeName(x.label) === normalizeName(pk) || normalizeName(x.className) === normalizeName(pk));
         if (ciRec) {
           const cpr = checkImprovementPrerequisite(profile, session, ciRec);
-          if (!cpr.met) {
+          if (!cpr.met && !_hasAuditElementPrereqBypass(session, "feat", rule.name, feat.name) && !_hasAuditElementPrereqBypass(session, "classImprovement", ciRec.label, ciRec.name || ciRec.label)) {
             items.push({
               id: "featCiPrereq-" + idx + "-" + normalizeName(ciRec.className),
               kind: "featOver",
@@ -3775,7 +3787,7 @@ function auditFeatOverChecks(profile, session, ctx = _buildAuditContext(profile,
         const mcRec = SW5E_MULTICLASS_IMPROVEMENTS.find(x => normalizeName(x.className || x.name) === nk);
         if (mcRec && typeof checkImprovementPrerequisite === "function") {
           const mpr = checkImprovementPrerequisite(profile, session, mcRec);
-          if (!mpr.met) {
+          if (!mpr.met && !_hasAuditElementPrereqBypass(session, "feat", rule.name, feat.name) && !_hasAuditElementPrereqBypass(session, "multiclassImprovement", mcRec.className, mcRec.name || mcRec.className)) {
             items.push({
               id: "featMcPrereq-" + idx + "-" + nk,
               kind: "featOver",
@@ -3797,7 +3809,7 @@ function auditFeatOverChecks(profile, session, ctx = _buildAuditContext(profile,
       const scRec = SW5E_SPLASHCLASS_IMPROVEMENTS.find(x => normalizeName(x.className || x.name) === nk);
       if (scRec) {
         const spr = checkImprovementPrerequisite(profile, session, scRec);
-        if (!spr.met) {
+        if (!spr.met && !_hasAuditElementPrereqBypass(session, "feat", rule.name, feat.name) && !_hasAuditElementPrereqBypass(session, "splashclassImprovement", scRec.className, scRec.name || scRec.className)) {
           items.push({
             id: "featScPrereq-" + idx + "-" + nk,
             kind: "featOver",
@@ -3859,7 +3871,7 @@ function auditImprovementChecks(profile, session, ctx = _buildAuditContext(profi
         continue;
       }
       seenStandaloneCi.add(ck);
-      if (typeof checkImprovementPrerequisite === "function") {
+      if (typeof checkImprovementPrerequisite === "function" && !_hasAuditElementPrereqBypass(session, "classImprovement", ciRec.label, ciRec.name || ciRec.label)) {
         const cpr = checkImprovementPrerequisite(profile, session, ciRec);
         if (!cpr.met) {
           items.push({
@@ -3896,7 +3908,7 @@ function auditImprovementChecks(profile, session, ctx = _buildAuditContext(profi
       }
       seenSessionMc.add(nk);
       const mcRec = SW5E_MULTICLASS_IMPROVEMENTS.find(x => normalizeName(x.className || x.name) === nk);
-      if (mcRec && typeof checkImprovementPrerequisite === "function") {
+      if (mcRec && typeof checkImprovementPrerequisite === "function" && !_hasAuditElementPrereqBypass(session, "multiclassImprovement", mcRec.className, mcRec.name || mcRec.className)) {
         const mpr = checkImprovementPrerequisite(profile, session, mcRec);
         if (!mpr.met) {
           items.push({
@@ -3933,7 +3945,7 @@ function auditImprovementChecks(profile, session, ctx = _buildAuditContext(profi
       }
       seenSessionSc.add(nk);
       const scRec = SW5E_SPLASHCLASS_IMPROVEMENTS.find(x => normalizeName(x.className || x.name) === nk);
-      if (scRec && typeof checkImprovementPrerequisite === "function") {
+      if (scRec && typeof checkImprovementPrerequisite === "function" && !_hasAuditElementPrereqBypass(session, "splashclassImprovement", scRec.className, scRec.name || scRec.className)) {
         const spr = checkImprovementPrerequisite(profile, session, scRec);
         if (!spr.met) {
           items.push({
@@ -4248,7 +4260,7 @@ function auditCustomizationChoices(profile, session, ctx = _buildAuditContext(pr
       continue;
     }
     _seenClassOpts.add(normO);
-    if (optRule && typeof checkClassOptionPrerequisite === "function") {
+    if (optRule && typeof checkClassOptionPrerequisite === "function" && !_hasAuditElementPrereqBypass(session, "classOption", optRule.name, optName)) {
       const prereq = checkClassOptionPrerequisite(profile, session, optRule);
       if (!prereq.met) {
         items.push({
@@ -4369,7 +4381,7 @@ function auditCustomizationChoices(profile, session, ctx = _buildAuditContext(pr
         });
       }
     }
-    if (spec.kind === "proficientSkills" && saved.length && typeof effectiveTraining === "function") {
+    if (spec.kind === "proficientSkills" && saved.length && typeof effectiveTraining === "function" && !(typeof isPrerequisitesDisabled === "function" && isPrerequisitesDisabled(profile, session)) && !_hasAuditElementPrereqBypass(session, "classOption", optRule?.name || optName, optName)) {
       const trMap = effectiveTraining(profile, session);
       const nonProf = saved.filter(sk => {
         const canonSk = Object.keys(skills || {}).find(k => normalizeName(k) === normalizeName(sk));
@@ -4676,7 +4688,7 @@ function auditFightingStyleChecks(profile, session, ctx = _buildAuditContext(pro
       if (seenPrereqStyles.has(sk)) continue;
       seenPrereqStyles.add(sk);
       const chk = checkCombatOptionPrerequisite(profile, session, null, sRule);
-      if (!chk.met) {
+      if (!chk.met && !_hasAuditElementPrereqBypass(session, "fightingStyle", sRule.name, sRule.name)) {
         items.push({
           id: "fightingStylePrereq:" + sk,
           kind: "combatOption",
@@ -4786,7 +4798,7 @@ function auditFightingMasteryChecks(profile, session, ctx = _buildAuditContext(p
       if (seenPrereqMasteries.has(mk)) continue;
       seenPrereqMasteries.add(mk);
       const chk = checkCombatOptionPrerequisite(profile, session, null, mRule);
-      if (!chk.met) {
+      if (!chk.met && !_hasAuditElementPrereqBypass(session, "fightingMastery", mRule.name, mRule.name)) {
         items.push({
           id: "fightingMasteryPrereq:" + mk,
           kind: "combatOption",
@@ -4896,7 +4908,7 @@ function auditLightsaberFormChecks(profile, session, ctx = _buildAuditContext(pr
       if (seenPrereqForms.has(fk)) continue;
       seenPrereqForms.add(fk);
       const chk = checkCombatOptionPrerequisite(profile, session, null, fRule);
-      if (!chk.met) {
+      if (!chk.met && !_hasAuditElementPrereqBypass(session, "lightsaberForm", fRule.name, fRule.name)) {
         items.push({
           id: "lightsaberFormPrereq:" + fk,
           kind: "combatOption",
@@ -5018,7 +5030,7 @@ function auditManeuverChecks(profile, session, ctx = _buildAuditContext(profile,
       if (seenPrereqMan.has(mk)) continue;
       seenPrereqMan.add(mk);
       const chk = checkCombatOptionPrerequisite(profile, session, null, mRule);
-      if (!chk.met) {
+      if (!chk.met && !_hasAuditElementPrereqBypass(session, "maneuver", mRule.name, mRule.name)) {
         items.push({
           id: "maneuverPrereq:" + mk,
           kind: "combatOption",
@@ -5159,12 +5171,13 @@ function auditSkillAndExpertiseChecks(profile, session, ctx = _buildAuditContext
   const skillExpCount = Object.values(tr).filter(r => r >= 2).length;
   const autoClassToolExp = new Set(
     (typeof resolveProficiencyEffects === "function" ? resolveProficiencyEffects(profile, session).tools : [])
-      .filter(tp => tp.upgradeToExpertise && tp.existingOnly)
+      .filter(tp => tp.upgradeToExpertise && tp.existingOnly && !tp.scope && tp.target)
       .map(tp => normalizeName(tp.target))
   );
   const toolExpCount = typeof characterProficiencies === "function"
     ? (characterProficiencies(profile, session).tools || []).filter(t => {
         if (!/\(expertise\)/i.test(t.name || "")) return false;
+        if (t.autoExpertise) return false;
         const baseTool = normalizeName(String(t.name || "").replace(/\s*\(expertise\)\s*$/i, ""));
         return !autoClassToolExp.has(baseTool);
       }).length
@@ -5295,7 +5308,10 @@ function _currentAuditCatalogStamp() {
   return (typeof SW5E_SPECIES !== "undefined" ? 1 : 0)
     | (typeof SW5E_ARCHETYPES !== "undefined" ? 2 : 0)
     | (typeof SW5E_POWERS !== "undefined" ? 4 : 0)
-    | (typeof SW5E_EQUIPMENT !== "undefined" ? 8 : 0);
+    | (typeof SW5E_EQUIPMENT !== "undefined" ? 8 : 0)
+    | (typeof SW5E_BACKGROUNDS !== "undefined" ? 16 : 0)
+    | (typeof SW5E_FEATS !== "undefined" ? 32 : 0)
+    | (typeof SW5E_CLASS_OPTIONS !== "undefined" ? 64 : 0);
 }
 
 function markCharacterAuditDirty() {
@@ -5336,6 +5352,177 @@ function getCachedCharacterAuditPending(character, opts = {}) {
   return pending;
 }
 
+function auditCompanionSetupChecks(profile, session, ctx = null) {
+  if (!profile || !session || profile.isStatblock) return [];
+  const items = [];
+  const norm = s => (typeof normalizeName === "function" ? normalizeName(s) : String(s || "").trim().toLowerCase());
+  const normKind = k => (typeof normalizeCompanionKind === "function" ? normalizeCompanionKind(k) : String(k || "custom").trim().toLowerCase());
+  const grants = typeof resolveBuildCompanionGrants === "function"
+    ? resolveBuildCompanionGrants(profile, session)
+    : [];
+  const companions = Array.isArray(session.companions) ? session.companions.filter(c => c && typeof c === "object") : [];
+
+  // 1-to-1 matching of build-granted companions against attached session.companions
+  const matchedCompIdx = new Set();
+  const grantByCompIdx = new Map();
+  for (const g of grants) {
+    if (!g || g.unresolvedGrantChoice) continue;
+    let foundIdx = -1;
+    for (let i = 0; i < companions.length; i++) {
+      if (matchedCompIdx.has(i)) continue;
+      const c = companions[i];
+      if (norm(c.grantSource) === norm(g.sourceName) && (g.kind === "custom" || normKind(c.kind) === g.kind)) {
+        foundIdx = i;
+        break;
+      }
+    }
+    if (foundIdx < 0) {
+      for (let i = 0; i < companions.length; i++) {
+        if (matchedCompIdx.has(i)) continue;
+        if (norm(companions[i].grantSource) === norm(g.sourceName)) {
+          foundIdx = i;
+          break;
+        }
+      }
+    }
+    if (foundIdx < 0) {
+      for (let i = 0; i < companions.length; i++) {
+        if (matchedCompIdx.has(i)) continue;
+        const c = companions[i];
+        const isFollowerLike = c.sourceType === "grant" || (c.scaleWithPc && c.hpScalingMode === "hitDie");
+        if (isFollowerLike && (g.kind === "custom" || normKind(c.kind) === g.kind)) {
+          foundIdx = i;
+          break;
+        }
+      }
+    }
+    if (foundIdx >= 0) {
+      matchedCompIdx.add(foundIdx);
+      grantByCompIdx.set(foundIdx, g);
+    } else {
+      items.push({
+        id: "companion-unattached:" + norm(g.sourceName) + ":" + g.kind,
+        kind: "companionUnattached",
+        badgeType: "needsChoice",
+        sourceName: g.sourceName,
+        companionKind: g.kind,
+        companionName: g.name,
+        grant: g,
+        title: g.name + " not attached",
+        detail: g.sourceName + " grants a " + g.kindLabel + " companion. Attach it in the Companions tab to track stats and Follower traits."
+      });
+    }
+  }
+
+  // Audit attached companions for Follower trait budgets and trait sub-choices
+  const pcLevel = Math.max(1, Math.min(20, Math.floor(Number(profile.level) || 1)));
+  const pcPb = Number.isFinite(Number(profile.proficiency))
+    ? Number(profile.proficiency)
+    : (Math.floor((pcLevel - 1) / 4) + 2);
+
+  for (let i = 0; i < companions.length; i++) {
+    const c = companions[i];
+    const matchedGrant = grantByCompIdx.get(i) || null;
+    const hasSelectedTraits = Array.isArray(c.selectedTraits) && c.selectedTraits.length > 0;
+    const isFollower = Boolean(matchedGrant || c.sourceType === "grant" || (c.scaleWithPc && c.hpScalingMode === "hitDie"));
+    if (!isFollower && !hasSelectedTraits) continue;
+
+    const compId = String(c.id || ("idx-" + i));
+    const compName = String(c.name || c.statblock?.name || "Companion").trim() || "Companion";
+    const scaleWithPc = Boolean(c.scaleWithPc);
+    const effPb = scaleWithPc ? pcPb : (Number(c.statblock?.proficiencyBonus) || 2);
+    const effExtraTraits = Math.max(Number(c.extraTraits) || 0, Number(matchedGrant?.extraTraits) || 0);
+    const progression = typeof computeCompanionFollowerProgression === "function"
+      ? computeCompanionFollowerProgression(scaleWithPc ? pcLevel : 1, {
+          extraTraits: effExtraTraits,
+          bondRadius: Math.max(Number(c.bondRadius) || 0, Number(matchedGrant?.bondRadius) || 0)
+        })
+      : { baseTraits: effPb, extraTraits: effExtraTraits, totalTraits: effPb + effExtraTraits };
+    const budget = typeof computeCompanionTraitBudget === "function"
+      ? computeCompanionTraitBudget(c, progression, effPb, { overPbPenalty: matchedGrant?.overPbPenalty || null })
+      : null;
+
+    if (budget) {
+      if (budget.overBudget > 0) {
+        items.push({
+          id: "companion-traits-over:" + compId,
+          kind: "companionTraits",
+          overCap: true,
+          badgeType: "overCap",
+          badgeCount: budget.overBudget,
+          companionId: compId,
+          companionName: compName,
+          companionKind: normKind(c.kind),
+          traitBudget: budget,
+          title: compName + " traits over cap",
+          detail: compName + " has " + budget.selectedCount + " traits selected, exceeding the maximum of " + budget.totalTraits + (budget.extraTraits > 0 ? (" (" + budget.baseTraits + " base + " + budget.extraTraits + " bond)") : "") + ". Remove " + budget.overBudget + " trait" + (budget.overBudget === 1 ? "" : "s") + "."
+        });
+      } else if (isFollower && budget.baseRemaining > 0) {
+        items.push({
+          id: "companion-traits-under:" + compId,
+          kind: "companionTraits",
+          overCap: false,
+          badgeType: "remaining",
+          badgeCount: budget.baseRemaining,
+          companionId: compId,
+          companionName: compName,
+          companionKind: normKind(c.kind),
+          traitBudget: budget,
+          title: compName + " needs " + budget.baseRemaining + " base trait" + (budget.baseRemaining === 1 ? "" : "s"),
+          detail: compName + " has " + budget.selectedCount + " of " + budget.baseTraits + " base Follower traits assigned" + (budget.extraTraits > 0 ? (" (up to " + budget.totalTraits + " total with " + budget.extraTraits + " optional over-PB bond slot" + (budget.extraTraits === 1 ? "" : "s") + ")") : "") + "."
+        });
+      }
+      // Legal PB-overflow tradeoff slots (baseTraits < selectedCount <= totalTraits) are intentionally valid and NOT flagged as errors.
+    }
+
+    if (typeof evaluateCompanionTraitSubChoices === "function") {
+      const subChoices = evaluateCompanionTraitSubChoices(c);
+      for (const sc of subChoices) {
+        if (sc.overCap > 0) {
+          items.push({
+            id: "companion-trait-choice-over:" + compId + ":" + sc.traitId,
+            kind: "companionTraitChoice",
+            overCap: true,
+            badgeType: "overCap",
+            badgeCount: sc.overCap,
+            companionId: compId,
+            companionName: compName,
+            companionKind: normKind(c.kind),
+            traitId: sc.traitId,
+            traitName: sc.traitName,
+            choiceKind: sc.kind,
+            requiredCount: sc.requiredCount,
+            selectedChoices: sc.selectedChoices,
+            remaining: 0,
+            title: compName + " · " + sc.traitName + " choices over cap",
+            detail: sc.traitName + " has " + sc.selectedChoices.length + " choices selected, exceeding the limit of " + sc.requiredCount + "."
+          });
+        } else if (sc.remaining > 0) {
+          items.push({
+            id: "companion-trait-choice:" + compId + ":" + sc.traitId,
+            kind: "companionTraitChoice",
+            overCap: false,
+            badgeType: "needsChoice",
+            badgeCount: sc.remaining,
+            companionId: compId,
+            companionName: compName,
+            companionKind: normKind(c.kind),
+            traitId: sc.traitId,
+            traitName: sc.traitName,
+            choiceKind: sc.kind,
+            requiredCount: sc.requiredCount,
+            selectedChoices: sc.selectedChoices,
+            remaining: sc.remaining,
+            title: compName + " · " + sc.traitName + " needs choice",
+            detail: sc.traitName + " requires " + sc.requiredCount + " " + sc.label.toLowerCase() + (sc.requiredCount === 1 ? "" : "s") + " (" + sc.selectedChoices.length + " selected)."
+          });
+        }
+      }
+    }
+  }
+  return items;
+}
+
 function auditCharacterCompleteness(profile, session, opts = {}) {
   if (!profile || !session || profile.isStatblock) return [];
   _characterAuditRunCount++;
@@ -5360,6 +5547,7 @@ function auditCharacterCompleteness(profile, session, opts = {}) {
     ...auditManeuverChecks(profile, session, ctx, items),
     ...auditPowerPoolChecks(profile, session, ctx),
     ...auditSkillAndExpertiseChecks(profile, session, ctx),
+    ...auditCompanionSetupChecks(profile, session, ctx),
     ...auditEquipmentAndWarningChecks(profile, session, ctx),
     ...auditImportTweakChecks(profile, session, ctx)
   );
@@ -5522,10 +5710,85 @@ function resolveAuditItemBadgeLabel(item) {
   }
 }
 
+function _ensureCompanionsModuleLoaded() {
+  const need = ["archetypes", "powers", "equipment"];
+  const catsReady = typeof ensureLazyCatalogs === "function"
+    ? ensureLazyCatalogs(need)
+    : Promise.resolve();
+  const scriptReady = typeof openCompanionsModal === "function"
+    ? Promise.resolve()
+    : (typeof loadLazyScript === "function" ? loadLazyScript("application/companions.js") : Promise.resolve());
+  return Promise.all([catsReady, scriptReady]);
+}
+
+function _formatCompanionAuditTradeoffCue(budget) {
+  if (!budget || typeof budget !== "object") return null;
+  if (budget.overPbPenaltyLabel) {
+    if (budget.overBudget > 0) {
+      return {
+        tone: "active",
+        text: "Active over-PB tradeoff: " + budget.overPbPenaltyLabel + " (also " + budget.overBudget + " over max bond limit)"
+      };
+    }
+    return {
+      tone: "active",
+      text: "Legal over-PB tradeoff (+" + budget.overPbCount + " above PB " + budget.pb + "): " + budget.overPbPenaltyLabel
+    };
+  }
+  if (budget.overPbPenalty && budget.extraTraits > 0) {
+    const unitLbl = typeof _formatCompanionOverPbPenaltyLabel === "function"
+      ? _formatCompanionOverPbPenaltyLabel(1, budget.overPbPenalty)
+      : "";
+    if (!unitLbl) return null;
+    return {
+      tone: "hint",
+      text: "Optional over-PB bond slots (" + budget.extraTraits + " above PB " + budget.pb + "): " + unitLbl + " each"
+    };
+  }
+  return null;
+}
+
+function _collectLegalOverPbCompanions(profile, session) {
+  if (!profile || !session || profile.isStatblock) return [];
+  const companions = Array.isArray(session.companions) ? session.companions.filter(c => c && typeof c === "object") : [];
+  if (!companions.length || typeof computeCompanionTraitBudget !== "function") return [];
+  const pcLevel = Math.max(1, Math.min(20, Math.floor(Number(profile.level) || 1)));
+  const pcPb = Number.isFinite(Number(profile.proficiency))
+    ? Number(profile.proficiency)
+    : (Math.floor((pcLevel - 1) / 4) + 2);
+  const grants = typeof resolveBuildCompanionGrants === "function"
+    ? resolveBuildCompanionGrants(profile, session)
+    : [];
+  const out = [];
+  for (let i = 0; i < companions.length; i++) {
+    const c = companions[i];
+    const matchedGrant = grants.length && typeof matchBuildCompanionGrant === "function"
+      ? matchBuildCompanionGrant(c, grants)
+      : null;
+    const scaleWithPc = Boolean(c.scaleWithPc);
+    const effPb = scaleWithPc ? pcPb : (Number(c.statblock?.proficiencyBonus) || 2);
+    const effExtraTraits = Math.max(Number(c.extraTraits) || 0, Number(matchedGrant?.extraTraits) || 0);
+    const progression = typeof computeCompanionFollowerProgression === "function"
+      ? computeCompanionFollowerProgression(scaleWithPc ? pcLevel : 1, {
+          extraTraits: effExtraTraits,
+          bondRadius: Math.max(Number(c.bondRadius) || 0, Number(matchedGrant?.bondRadius) || 0)
+        })
+      : { baseTraits: effPb, extraTraits: effExtraTraits, totalTraits: effPb + effExtraTraits };
+    const budget = computeCompanionTraitBudget(c, progression, effPb, { overPbPenalty: matchedGrant?.overPbPenalty || null });
+    if (budget && budget.isLegalOverPb && budget.overPbPenaltyLabel) {
+      const compId = String(c.id || ("idx-" + i));
+      const compName = String(c.name || c.statblock?.name || "Companion").trim() || "Companion";
+      out.push({ companionId: compId, companionName: compName, budget });
+    }
+  }
+  return out;
+}
+
 function openCharacterAuditModal(trigger = null) {
   if (!app.character) return;
-  if (typeof ensureLazyCatalogs === "function" && (typeof SW5E_ARCHETYPES === "undefined" || typeof SW5E_POWERS === "undefined" || typeof SW5E_SPECIES === "undefined" || typeof SW5E_EQUIPMENT === "undefined")) {
-    return ensureLazyCatalogs(["archetypes", "powers", "species", "equipment"]).then(() => openCharacterAuditModal(trigger));
+  const _needCats = ["archetypes", "powers", "species", "backgrounds", "equipment", "feats", "classOptions"];
+  if (typeof ensureLazyCatalogs === "function" && (typeof isLazyCatalogLoaded === "function" ? _needCats.some(k => !isLazyCatalogLoaded(k)) : typeof SW5E_CLASS_OPTIONS === "undefined")) {
+    return ensureLazyCatalogs(_needCats).then(() => openCharacterAuditModal(trigger));
   }
   const { dialog, form, body, actions, cancel, confirm } = createModalFrame("Character setup & missing features", trigger, { size: "reading" });
   dialog.id = "setupAuditModal";
@@ -5579,11 +5842,56 @@ function openCharacterAuditModal(trigger = null) {
       : "All detected rule elements and choices for " + profile.name + " are complete.");
     intro.className = "muted";
 
+    const legalOverPbCompanions = _collectLegalOverPbCompanions(profile, session);
+    const renderLegalOverPbCards = () => {
+      for (const entry of legalOverPbCompanions) {
+        const b = entry.budget;
+        const cardId = "companion-overpb-tradeoff:" + entry.companionId;
+        const card = appendText(body, "div", "");
+        card.className = "auditCard is-info auditTradeoffCard";
+        card.dataset.auditId = cardId;
+
+        const head = appendText(card, "div", "");
+        head.className = "auditCardHead";
+        appendText(head, "strong", entry.companionName + " · Over-PB trait tradeoff");
+        const badge = appendText(head, "span", "Valid tradeoff");
+        badge.className = "auditBadge is-info";
+
+        appendText(
+          card,
+          "p",
+          entry.companionName + " uses " + b.overPbCount + " optional over-PB bond slot" + (b.overPbCount === 1 ? "" : "s") +
+            " (" + b.selectedCount + " / " + b.totalTraits + " traits): " + b.overPbPenaltyLabel +
+            ". This is a legal tradeoff—no action needed unless you want to adjust traits."
+        ).className = "muted";
+
+        const cue = appendText(card, "div", "Active tradeoff: " + b.overPbPenaltyLabel);
+        cue.className = "auditTradeoffCue is-active-tradeoff";
+
+        const row = appendText(card, "div", "");
+        row.className = "row wrap";
+        const btn = appendText(row, "button", "Manage traits");
+        btn.type = "button";
+        btn.dataset.auditAction = "manageOverPbTraits";
+        btn.dataset.companionId = entry.companionId;
+        btn.setAttribute("aria-haspopup", "dialog");
+        btn.addEventListener("click", ev => {
+          const trig = ev.currentTarget;
+          _ensureCompanionsModuleLoaded().then(() => {
+            if (typeof openCompanionTraitPickerModal === "function") {
+              openCompanionTraitPickerModal(entry.companionId, trig, { onClose: () => renderAuditBody(cardId) });
+            }
+          });
+        });
+      }
+    };
+
     if (!items.length) {
       const doneCard = appendText(body, "div", "");
       doneCard.className = "auditCard is-complete";
       appendText(doneCard, "strong", "Character sheet is ready");
       appendText(doneCard, "p", "No missing features, archetypes, or unresolved choices were detected.").className = "muted";
+      renderLegalOverPbCards();
       restoreAuditFocus();
       return;
     }
@@ -5974,8 +6282,67 @@ function openCharacterAuditModal(trigger = null) {
           });
           renderAuditBody();
         });
+      } else if (item.kind === "companionUnattached") {
+        const row = appendText(card, "div", "");
+        row.className = "row wrap";
+        const btn = appendText(row, "button", "Attach companion");
+        btn.type = "button";
+        btn.dataset.auditAction = "attachCompanion";
+        btn.dataset.companionKind = item.companionKind || "";
+        btn.setAttribute("aria-haspopup", "dialog");
+        btn.addEventListener("click", ev => {
+          const trig = ev.currentTarget;
+          _ensureCompanionsModuleLoaded().then(() => {
+            if (typeof openCompanionsModal === "function") {
+              openCompanionsModal(trig, {
+                focusGrantSource: item.sourceName || "",
+                focusGrantKind: item.companionKind || "",
+                onClose: () => renderAuditBody(item.id)
+              });
+            }
+          });
+        });
+      } else if (item.kind === "companionTraits") {
+        const cueInfo = _formatCompanionAuditTradeoffCue(item.traitBudget);
+        if (cueInfo) {
+          const cueEl = appendText(card, "div", cueInfo.text);
+          cueEl.className = "auditTradeoffCue " + (cueInfo.tone === "active" ? "is-active-tradeoff" : "is-hint");
+        }
+        const row = appendText(card, "div", "");
+        row.className = "row wrap";
+        const btn = appendText(row, "button", item.overCap ? "Manage traits" : "Choose traits");
+        btn.type = "button";
+        btn.dataset.auditAction = "chooseCompanionTraits";
+        btn.dataset.companionId = item.companionId || "";
+        btn.setAttribute("aria-haspopup", "dialog");
+        btn.addEventListener("click", ev => {
+          const trig = ev.currentTarget;
+          _ensureCompanionsModuleLoaded().then(() => {
+            if (typeof openCompanionTraitPickerModal === "function") {
+              openCompanionTraitPickerModal(item.companionId, trig, { onClose: () => renderAuditBody(item.id) });
+            }
+          });
+        });
+      } else if (item.kind === "companionTraitChoice") {
+        const row = appendText(card, "div", "");
+        row.className = "row wrap";
+        const btn = appendText(row, "button", "Resolve trait choice");
+        btn.type = "button";
+        btn.dataset.auditAction = "resolveCompanionTraitChoice";
+        btn.dataset.companionId = item.companionId || "";
+        btn.dataset.traitId = item.traitId || "";
+        btn.setAttribute("aria-haspopup", "dialog");
+        btn.addEventListener("click", ev => {
+          const trig = ev.currentTarget;
+          _ensureCompanionsModuleLoaded().then(() => {
+            if (typeof openCompanionTraitChoicePicker === "function") {
+              openCompanionTraitChoicePicker(item.companionId, item.traitId, trig, { onComplete: () => renderAuditBody(item.id) });
+            }
+          });
+        });
       }
     }
+    renderLegalOverPbCards();
     restoreAuditFocus();
   };
 

@@ -589,8 +589,8 @@ function buildStatblockPreviewModel(sb) {
     if (e.type === "actionGrant") {
       if (e.toggleEffect?.concentration) {
         pushHighlight(5, "actionGrant", "Concentration", e.name || itemName || "", "gold");
-      } else if (e.targetScope === "selfOrAllies") {
-        pushHighlight(6, "actionGrant", "Self or Allies", e.name || itemName || "", "blue");
+      } else if (e.targetScope === "selfOrAllies" || e.targetScope === "selfAndAllies") {
+        pushHighlight(6, "actionGrant", e.targetScope === "selfAndAllies" ? "Self and Allies" : "Self or Allies", e.name || itemName || "", "blue");
       } else if (e.cadence && e.cadence !== "unlimited") {
         pushHighlight(7, "actionGrant", _sbBrowserFormatCadenceLabel(e.cadence, e.rechargeMin) || "Action", e.name || itemName || "", "blue");
       }

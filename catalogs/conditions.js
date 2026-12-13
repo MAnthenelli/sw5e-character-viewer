@@ -23,9 +23,9 @@ globalThis.SW5E_CONDITIONS = {
 };
 
 globalThis.SW5E_CONDITION_DEFS = [
-  { name: "Blinded", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: [], contextual: true, beneficial: false, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
+  { name: "Blinded", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: [], contextual: true, beneficial: false, attackersHaveAdvantage: true, attacksHaveDisadvantage: true, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
   { name: "Charmed", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: [], contextual: false, beneficial: false, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
-  { name: "Corroded", source: "Player's Handbook", leveled: true, maxLevel: 3, implies: [], contextual: false, beneficial: false, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
+  { name: "Corroded", source: "Player's Handbook", leveled: true, maxLevel: 3, implies: [], contextual: false, beneficial: false, corrodedWeaponDamagePerLevel: 1, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
   { name: "Deafened", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: [], contextual: false, beneficial: false, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
   { name: "Diseased", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: [], contextual: false, beneficial: false, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
   { name: "Exhaustion", source: "Player's Handbook", leveled: true, maxLevel: 6, implies: [], contextual: false, beneficial: false, durationSpec: { anchor: "untilLongRest" }, turnTriggers: [] },
@@ -39,6 +39,7 @@ globalThis.SW5E_CONDITION_DEFS = [
     implies: [],
     contextual: false,
     beneficial: false,
+    ignitedDotFormula: "1d4",
     durationSpec: { anchor: "onUse" },
     turnTriggers: [
       { timing: "endOfTurn", actor: "self", kind: "damage", note: "Take Ignited fire damage at the end of each turn until doused." }
@@ -46,16 +47,16 @@ globalThis.SW5E_CONDITION_DEFS = [
   },
   { name: "Incapacitated", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: [], contextual: false, beneficial: false, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
   { name: "Invisible", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: [], contextual: true, beneficial: true, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
-  { name: "Paralyzed", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: ["Incapacitated"], contextual: false, beneficial: false, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
-  { name: "Petrified", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: ["Incapacitated"], contextual: false, beneficial: false, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
-  { name: "Poisoned", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: [], contextual: false, beneficial: false, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
-  { name: "Prone", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: [], contextual: false, beneficial: false, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
-  { name: "Restrained", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: ["Slowed"], contextual: false, beneficial: false, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
-  { name: "Shocked", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: [], contextual: false, beneficial: false, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
+  { name: "Paralyzed", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: ["Incapacitated"], contextual: false, beneficial: false, autoFailSavesAsNat1: ["Strength", "Dexterity"], autoCritWithinFeet: 5, attackersHaveAdvantage: true, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
+  { name: "Petrified", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: ["Incapacitated"], contextual: false, beneficial: false, autoFailSavesAsNat1: ["Strength", "Dexterity"], damageResistance: "all", attackersHaveAdvantage: true, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
+  { name: "Poisoned", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: [], contextual: false, beneficial: false, attacksHaveDisadvantage: true, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
+  { name: "Prone", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: [], contextual: false, beneficial: false, attackersHaveAdvantage: "within5ft", attacksHaveDisadvantage: true, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
+  { name: "Restrained", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: ["Slowed"], contextual: false, beneficial: false, attackersHaveAdvantage: true, attacksHaveDisadvantage: true, saveDisadvantage: ["Dexterity"], durationSpec: { anchor: "onUse" }, turnTriggers: [] },
+  { name: "Shocked", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: [], contextual: false, beneficial: false, shockedActionRestriction: { noReactions: true, actionOrBonusOnly: true }, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
   { name: "Slowed", source: "Player's Handbook", leveled: true, maxLevel: 4, implies: [], contextual: false, beneficial: false, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
-  { name: "Stunned", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: ["Incapacitated"], contextual: false, beneficial: false, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
-  { name: "Unconscious", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: ["Incapacitated", "Prone"], contextual: false, beneficial: false, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
-  { name: "Weakened", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: [], contextual: false, beneficial: false, durationSpec: { anchor: "onUse" }, turnTriggers: [] }
+  { name: "Stunned", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: ["Incapacitated"], contextual: false, beneficial: false, autoFailSavesAsNat1: ["Strength", "Dexterity"], attackersHaveAdvantage: true, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
+  { name: "Unconscious", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: ["Incapacitated", "Prone"], contextual: false, beneficial: false, autoFailSavesAsNat1: ["Strength", "Dexterity"], autoCritWithinFeet: 5, attackersHaveAdvantage: true, durationSpec: { anchor: "onUse" }, turnTriggers: [] },
+  { name: "Weakened", source: "Player's Handbook", leveled: false, maxLevel: 1, implies: [], contextual: false, beneficial: false, weakenedHalfAbilityMod: true, weakenedHalveHealing: true, durationSpec: { anchor: "onUse" }, turnTriggers: [] }
 ].map(def => ({ ...def, rules: globalThis.SW5E_CONDITIONS[def.name] || "" }));
 
 globalThis.SW5E_CONDITION_DEFS_BY_NAME = new Map(globalThis.SW5E_CONDITION_DEFS.map(d => [d.name.toLowerCase(), d]));

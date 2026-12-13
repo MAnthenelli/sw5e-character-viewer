@@ -546,9 +546,16 @@ function _sbParseAttack(text) {
   // Scope hit-damage extraction strictly to the primary unconditional Hit clause
   const hitClauseM = txt.match(/(?<!to\s)\bHit\s*:?\s*(.+)$/i);
   if (hitClauseM) {
-    let primaryClause = hitClauseM[1];
+    const fullHitClause = hitClauseM[1];
+    let primaryClause = fullHitClause;
+    // Extract versatile 2H or half-HP swarm alternate damage before cutting primaryClause
+    const versatile2HM = fullHitClause.match(/\bor\s+(\d+)\s*\(([^)]+)\)\s*([a-z]+)?\s*damage\s+if\s+(?:used|wielded)\s+(?:with|in)\s+two\s+hands\b/i);
+    const halfHpModeM = !versatile2HM
+      ? fullHitClause.match(/\bor\s+(\d+)\s*\(([^)]+)\)\s*([a-z]+)?\s*damage\s+if\s+the\s+(?:swarm|creature|unit|mob|formation|uprising)\s+has\s+half\s+(?:of\s+)?its\s+hit\s+points\s+or\s+fewer\b/i)
+      : null;
+
     // Cut before save-gated, versatile-2H, half-HP, or start-of-turn secondary damage clauses
-    const stopIdx = primaryClause.search(/\b(?:or\s+\d+\s*\([^)]+\)\s*[a-z]*\s*damage\s+if\s+(?:used\s+with\s+two\s+hands|the\s+(?:swarm|creature|unit)\s+has\s+half)|if\s+the\s+target|on\s+a\s+failed\s+save|must\s+(?:make|succeed\s+on)\s+a\s+DC|and\s+(?:each|the)\s+(?:creature|target)\s+(?:within|must)|at\s+the\s+start\s+of\s+each|while\s+grappled|while\s+swallowed)\b/i);
+    const stopIdx = primaryClause.search(/\b(?:or\s+\d+\s*\([^)]+\)\s*[a-z]*\s*damage\s+if\s+(?:(?:used|wielded)\s+(?:with|in)\s+two\s+hands|the\s+(?:swarm|creature|unit|mob|formation|uprising)\s+has\s+half)|if\s+the\s+target|on\s+a\s+failed\s+save|must\s+(?:make|succeed\s+on)\s+a\s+DC|and\s+(?:each|the)\s+(?:creature|target)\s+(?:within|must)|at\s+the\s+start\s+of\s+each|while\s+grappled|while\s+swallowed|on\s+the\s+first\s+successful)\b/i);
     if (stopIdx > 0) primaryClause = primaryClause.slice(0, stopIdx);
     // Also stop at the first sentence boundary if the next sentence introduces a save or secondary rider
     const firstSentEnd = primaryClause.search(/\.\s+[A-Z]/);
@@ -576,7 +583,33 @@ function _sbParseAttack(text) {
         });
       }
     }
-    if (hits.length) atk.hits = hits;
+    if (hits.length) {
+      atk.hits = hits;
+      if (versatile2HM) {
+        const twoHandHit = {
+          average: parseInt(versatile2HM[1], 10),
+          formula: _sbClean(versatile2HM[2]).replace(/\s*([+-])\s*/g, " $1 "),
+          damageType: _sbNormalizeDamageType(versatile2HM[3]) || hits[0].damageType
+        };
+        const versatileHits = [twoHandHit, ...hits.slice(1).map(h => ({ ...h }))];
+        atk.versatileHits = versatileHits;
+        atk.modes = [
+          { id: "one-handed", label: "One-Handed", hits: hits.map(h => ({ ...h })) },
+          { id: "two-handed", label: "Two-Handed", hits: versatileHits.map(h => ({ ...h })), note: "Used with two hands." }
+        ];
+      } else if (halfHpModeM) {
+        const halfHit = {
+          average: parseInt(halfHpModeM[1], 10),
+          formula: _sbClean(halfHpModeM[2]).replace(/\s*([+-])\s*/g, " $1 "),
+          damageType: _sbNormalizeDamageType(halfHpModeM[3]) || hits[0].damageType
+        };
+        const halfHits = [halfHit, ...hits.slice(1).map(h => ({ ...h }))];
+        atk.modes = [
+          { id: "full", label: "Full Strength (> Half HP)", hits: hits.map(h => ({ ...h })) },
+          { id: "halfHp", label: "Half Strength (≤ Half HP)", hits: halfHits.map(h => ({ ...h })), note: "When at half HP or fewer." }
+        ];
+      }
+    }
   }
   return atk;
 }
@@ -777,10 +810,656 @@ function _sbParseDurationSpec(text, name = "") {
   return null;
 }
 
-function _sbDeriveEntryEffects(entry, sectionKey) {
+const SB_KNOWN_DAMAGE_TYPES = new Set([
+  "acid", "cold", "energy", "fire", "force", "ion",
+  "kinetic", "lightning", "necrotic", "poison", "psychic", "sonic", "true"
+]);
+
+function _sbExtractReactionAcBonus(text) {
+  const flatM = text.match(/(?:\+(\d+)\s+(?:bonus\s+)?(?:to\s+)?(?:its\s+|his\s+|her\s+|their\s+)?AC\b|\badds?\s+(\d+)\s+to\s+(?:its\s+|his\s+|her\s+|their\s+)?AC\b|\bgains?\s+\+(\d+)\s+(?:to\s+)?AC\b)/i);
+  if (flatM) {
+    const val = parseInt(flatM[1] || flatM[2] || flatM[3], 10);
+    if (Number.isFinite(val) && val > 0) return val;
+  }
+  const diceM = text.match(/\badds?\s+(\d*d\d+(?:\s*[+-]\s*\d+)?)\s+to\s+(?:its\s+|his\s+|her\s+|their\s+)?AC\b/i);
+  if (diceM) return _sbClean(diceM[1]);
+  return undefined;
+}
+
+function _sbExtractTriggerScope(text) {
+  const lead = String(text || "").slice(0, 150);
+  if (/\bmelee\s+weapon\s+attack\b/i.test(lead)) return "meleeWeapon";
+  if (/\branged\s+weapon\s+attack\b/i.test(lead)) return "rangedWeapon";
+  if (/\bmelee\s+attack\b/i.test(lead)) return "melee";
+  if (/\branged\s+attack\b/i.test(lead)) return "ranged";
+  if (/\bweapon\s+attack\b/i.test(lead)) return "weapon";
+  return "";
+}
+
+const SB_CANONICAL_TARGET_SCOPES = new Set(["self", "allies", "selfOrAllies", "selfAndAllies", "hostile", "any", "none"]);
+
+function _sbCanonicalTargetScope(rawScope, fallback = "hostile") {
+  const s = String(rawScope || "").trim();
+  if (SB_CANONICAL_TARGET_SCOPES.has(s)) return s;
+  const low = s.toLowerCase();
+  if (low === "selfandallies" || low === "self_and_allies" || low === "self+allies") return "selfAndAllies";
+  if (low === "selforallies" || low === "self_or_allies") return "selfOrAllies";
+  if (low === "area") return "any";
+  if (low === "target" || low === "enemies" || low === "enemy") return "hostile";
+  if (low === "ally") return "allies";
+  return fallback;
+}
+
+function _sbCapitalizeCondition(cond) {
+  const c = String(cond || "").trim().toLowerCase();
+  if (!c) return "";
+  return c.charAt(0).toUpperCase() + c.slice(1);
+}
+
+function _sbParseDiceStruct(rawFormula, damageType, kind = "damage", doublesOnCrit = false) {
+  const f = _sbClean(rawFormula || "").replace(/\s*([+-])\s*/g, " $1 ");
+  const dt = kind === "healing" ? "healing" : (kind === "tempHP" ? "tempHP" : (_sbNormalizeDamageType(damageType) || "kinetic"));
+  if (!f) return null;
+  const simpleDice = f.match(/^(\d+)d(\d+)(?:\s*([+-])\s*(\d+))?$/i);
+  if (simpleDice) {
+    const out = {
+      diceCount: parseInt(simpleDice[1], 10),
+      dieSize: parseInt(simpleDice[2], 10),
+      damageType: dt,
+      kind,
+      doublesOnCrit: Boolean(doublesOnCrit)
+    };
+    if (simpleDice[3] && simpleDice[4]) {
+      const flatVal = parseInt(simpleDice[4], 10) * (simpleDice[3] === "-" ? -1 : 1);
+      if (flatVal !== 0) out.flat = flatVal;
+    }
+    return out;
+  }
+  const flatOnly = f.match(/^(\d+)$/);
+  if (flatOnly) {
+    return {
+      flat: parseInt(flatOnly[1], 10),
+      damageType: dt,
+      kind,
+      doublesOnCrit: Boolean(doublesOnCrit)
+    };
+  }
+  return {
+    formula: f,
+    damageType: dt,
+    kind,
+    doublesOnCrit: Boolean(doublesOnCrit)
+  };
+}
+
+function _sbParseAoe(text) {
+  const txt = String(text || "");
+  if (!txt) return null;
+  const excludesSelf = /\b(?:each\s+other\s+creature|of\s+(?:its|his|her|their|[A-Z][a-z]+['’]s)\s+choice|cone|line)\b/i.test(txt);
+  const lineM = txt.match(/\b(\d+)[- ]?(?:foot|ft\.?)\s*(?:long|by|x|×)\s*(?:and\s+)?(\d+)[- ]?(?:foot|ft\.?)\s*wide\s+line\b/i) ||
+    txt.match(/\bline\s+(?:that\s+is\s+)?(\d+)\s*(?:feet|ft\.?)\s+long\s+and\s+(\d+)\s*(?:feet|ft\.?)\s+wide\b/i);
+  if (lineM) {
+    return {
+      shape: "line",
+      size: parseInt(lineM[1], 10),
+      width: parseInt(lineM[2], 10),
+      origin: "self",
+      excludesSelf: true
+    };
+  }
+  const radShapeM = txt.match(/\b(\d+)[- ]?(?:foot|ft\.?)[- ]radius\s+(sphere|cylinder)\b/i);
+  if (radShapeM) {
+    const origin = /\bcentered\s+on\s+(?:that|a|the)\s+point\b|\bpoint\s+(?:it|he|she|they|[A-Z][a-z]+)\s+can\s+see\b/i.test(txt)
+      ? "point"
+      : (/\bcentered\s+on\s+the\s+target\b/i.test(txt) ? "target" : "self");
+    return {
+      shape: radShapeM[2].toLowerCase(),
+      size: parseInt(radShapeM[1], 10),
+      origin,
+      ...(origin === "self" && excludesSelf ? { excludesSelf: true } : {})
+    };
+  }
+  const shapeM = txt.match(/\b(\d+)[- ]?(?:foot|ft\.?)[- ](cone|cube|line|sphere|radius|cylinder|square)\b/i);
+  if (shapeM) {
+    const shape = shapeM[2].toLowerCase();
+    const origin = (shape === "cone" || shape === "line")
+      ? "self"
+      : (/\b(?:that|a|the)\s+point\b|\bpoint\s+(?:it|he|she|they|[A-Z][a-z]+)\s+can\s+see\b/i.test(txt)
+        ? "point"
+        : (/\b(?:of|around)\s+the\s+target\b/i.test(txt) ? "target" : "self"));
+    return {
+      shape,
+      size: parseInt(shapeM[1], 10),
+      origin,
+      ...(origin === "self" && (excludesSelf || shape === "cone" || shape === "line") ? { excludesSelf: true } : {})
+    };
+  }
+  const eachWithinM = txt.match(/\beach\s+(?:other\s+)?(?:creature|enemy|hostile\s+creature|friendly\s+creature|ally)(?:\s+of\s+[^.,;]{1,35})?\s+within\s+(\d+)\s*(?:feet|ft\.?)\b/i);
+  if (eachWithinM) {
+    return {
+      shape: "radius",
+      size: parseInt(eachWithinM[1], 10),
+      origin: "self",
+      excludesSelf: true
+    };
+  }
+  return null;
+}
+
+function _sbParseSave(text) {
+  const txt = String(text || "");
+  const m = txt.match(/\bDC\s+(\d+)\s+(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)\s+saving\s+throw\b/i);
+  if (!m) return null;
+  const ability = SB_ABILITY_MAP[m[2].toLowerCase()];
+  const dc = parseInt(m[1], 10);
+  let saveEffect = "none";
+  if (/\b(?:half\s+as\s+much|takes?\s+half\s+(?:damage|the\s+damage)|half\s+damage\s+on\s+a\s+success)\b/i.test(txt)) {
+    saveEffect = "half";
+  } else if (/\bon\s+a\s+success(?:ful\s+save)?,\s+(?:it|the\s+target|a\s+creature)\s+(?!takes?\s+no|suffers?\s+no|is\s+not|isn['’]t)/i.test(txt)) {
+    saveEffect = "custom";
+  }
+  return { ability, dc, saveEffect };
+}
+
+function _sbParseDamageAndSecondary(text, hasAttack) {
+  const txt = String(text || "");
+  if (hasAttack || !txt) return { damage: null, secondaryRiders: [] };
+
+  // Healing / Temp HP
+  const healM = txt.match(/\b(?:regains?|restores?)\s+(\d+)(?:\s*\(([^)]+)\))?\s+(temporary\s+)?hit\s+points?\b/i);
+  if (healM) {
+    const isTemp = Boolean(healM[3]);
+    const formula = healM[2] ? _sbClean(healM[2]) : String(parseInt(healM[1], 10));
+    return {
+      damage: _sbParseDiceStruct(formula, isTemp ? "tempHP" : "healing", isTemp ? "tempHP" : "healing", false),
+      secondaryRiders: []
+    };
+  }
+
+  // Compound dual-type damage: e.g., "35 (5d6 psychic + 5d6 sonic) damage"
+  const compoundM = txt.match(/\b(?:takes?|taking|deals?)\s+\d+\s*\(\s*(\d+d\d+(?:\s*[+-]\s*\d+)?)\s+([a-z]+)\s*\+\s*(\d+d\d+(?:\s*[+-]\s*\d+)?)\s+([a-z]+)\s*\)\s*damage\b/i);
+  if (compoundM) {
+    const d1 = _sbParseDiceStruct(compoundM[1], compoundM[2], "damage", false);
+    const d2 = _sbParseDiceStruct(compoundM[3], compoundM[4], "damage", false);
+    const secondaryRiders = d2 ? [{
+      timing: "onFailedSave",
+      ...(d2.diceCount ? { diceCount: d2.diceCount, dieSize: d2.dieSize } : {}),
+      ...(d2.flat !== undefined ? { flat: d2.flat } : {}),
+      damageType: d2.damageType,
+      doublesOnCrit: false,
+      note: `Additional ${_sbClean(compoundM[3])} ${d2.damageType} damage on a failed save.`
+    }] : [];
+    return { damage: d1, secondaryRiders };
+  }
+
+  // Standard dice damage: e.g., "50 (10d8 + 5) lightning damage"
+  const diceM = txt.match(/\b(?:takes?|taking|deals?)\s+\d+\s*\(([^)]+)\)\s*([a-z]+)\s+damage\b/i);
+  if (diceM) {
+    const d1 = _sbParseDiceStruct(diceM[1], diceM[2], "damage", false);
+    return { damage: d1, secondaryRiders: [] };
+  }
+
+  // Flat damage fallback
+  const flatM = txt.match(/\b(?:takes?|taking|deals?)\s+(\d+)\s+([a-z]+)\s+damage\b/i);
+  if (flatM && SB_KNOWN_DAMAGE_TYPES.has(_sbNormalizeDamageType(flatM[2]))) {
+    return { damage: _sbParseDiceStruct(flatM[1], flatM[2], "damage", false), secondaryRiders: [] };
+  }
+
+  return { damage: null, secondaryRiders: [] };
+}
+
+function _sbParseOnMiss(text) {
+  const txt = String(text || "");
+  if (!txt) return null;
+  const flatMissM = txt.match(/\bwhen\s+(?:it|he|she|they|[A-Z][a-z]+)\s+misses?\s+with\s+[^.,;]+,\s*the\s+target\s+(?:still\s+)?takes?\s+(\d+)(?:\s*\(([^)]+)\))?\s*([a-z]+)?\s*damage\b/i);
+  if (flatMissM) {
+    return {
+      damageFormula: flatMissM[2] ? _sbClean(flatMissM[2]) : String(parseInt(flatMissM[1], 10)),
+      ...(flatMissM[3] ? { damageType: _sbNormalizeDamageType(flatMissM[3]) } : {}),
+      note: _sbClean(flatMissM[0])
+    };
+  }
+  if (/\bon\s+a\s+miss(?:ed\s+attack)?,\s*(?:the\s+target\s+)?(?:still\s+)?takes?\s+half\b/i.test(txt)) {
+    return { halfDamage: true, note: "Target takes half damage on a miss." };
+  }
+  const missNoteM = txt.match(/\bon\s+a\s+miss,\s*([^.]{5,140}\.?)/i);
+  if (missNoteM) {
+    return { note: _sbClean(missNoteM[1]) };
+  }
+  return null;
+}
+
+function _sbParseRiders(text, entry, saveObj, durationSpec, secondaryRiders = []) {
+  const riders = [...secondaryRiders];
+  const txt = String(text || "");
+  if (!txt) return riders;
+
+  if (entry.attack) {
+    // Once-per-turn extra weapon hit damage (e.g., "plus 4 (1d8) on the first successful weapon hit each turn")
+    const optHitM = txt.match(/\bplus\s+\d+\s*\(([^)]+)\)(?:\s+([a-z]+))?(?:\s+damage)?\s+on\s+the\s+first\s+(?:successful\s+)?(?:weapon\s+)?hit\s+each\s+(?:turn|round)\b/i);
+    if (optHitM) {
+      const primaryType = (entry.attack.hits && entry.attack.hits[0]?.damageType) || "energy";
+      const parsed = _sbParseDiceStruct(optHitM[1], optHitM[2] || primaryType, "damage", true);
+      if (parsed) {
+        riders.push({
+          timing: "oncePerTurn",
+          ...(parsed.diceCount ? { diceCount: parsed.diceCount, dieSize: parsed.dieSize } : {}),
+          ...(parsed.flat !== undefined ? { flat: parsed.flat } : {}),
+          damageType: parsed.damageType,
+          doublesOnCrit: true,
+          note: _sbClean(optHitM[0])
+        });
+      }
+    }
+    // On-hit save-gated condition or damage (e.g., "The target must succeed on a DC 13 Constitution saving throw or become poisoned.")
+    if (saveObj) {
+      const condRx = /\b(?:be|is|becomes?|falls?|knocked)\s+(?:also\s+)?(blinded|charmed|deafened|diseased|frightened|grappled|ignited|incapacitated|paralyzed|petrified|poisoned|prone|restrained|shocked|slowed|stunned|unconscious)\b/gi;
+      const seenCond = new Set();
+      let cm;
+      while ((cm = condRx.exec(txt))) {
+        const cond = SB_CONDITION_MAP[cm[1].toLowerCase()] || cm[1].toLowerCase();
+        if (seenCond.has(cond)) continue;
+        seenCond.add(cond);
+        riders.push({
+          timing: "onHit",
+          save: { ...saveObj },
+          condition: _sbCapitalizeCondition(cond),
+          ...(durationSpec ? { durationSpec } : {}),
+          note: `DC ${saveObj.dc} ${saveObj.ability} save or ${_sbCapitalizeCondition(cond)}.`
+        });
+      }
+    }
+  } else if (saveObj) {
+    // Non-attack save-gated conditions (e.g., "is deafened, and is knocked prone", "is restrained until...", "become frightened for 1 minute")
+    const condRx = /\b(?:be|is|becomes?|falls?|knocked)\s+(?:also\s+)?(blinded|charmed|deafened|diseased|frightened|grappled|ignited|incapacitated|paralyzed|petrified|poisoned|prone|restrained|shocked|slowed|stunned|unconscious)\b/gi;
+    const seenCond = new Set();
+    let cm;
+    while ((cm = condRx.exec(txt))) {
+      const cond = SB_CONDITION_MAP[cm[1].toLowerCase()] || cm[1].toLowerCase();
+      if (seenCond.has(cond)) continue;
+      seenCond.add(cond);
+      riders.push({
+        timing: "onFailedSave",
+        condition: _sbCapitalizeCondition(cond),
+        ...(durationSpec ? { durationSpec } : {}),
+        note: `On a failed DC ${saveObj.dc} ${saveObj.ability} save, target is ${_sbCapitalizeCondition(cond)}.`
+      });
+    }
+  }
+  return riders;
+}
+
+function _sbDetectStandardActionId(name, text) {
+  const nLow = String(name || "").toLowerCase().replace(/\s*\([^)]*\)\s*$/, "").trim();
+  const txt = String(text || "");
+  const stdMap = {
+    dash: "dash",
+    disengage: "disengage",
+    dodge: "dodge",
+    guard: "guard",
+    help: "help",
+    hide: "hide",
+    grapple: "grapple",
+    shove: "shove",
+    search: "search",
+    stabilize: "stabilize"
+  };
+  if (stdMap[nLow] && new RegExp(`\\b(?:takes?\\s+the\\s+${nLow}\\s+action|guards?\\s+one\\s+creature|helps?\\s+one)`, "i").test(txt)) {
+    return stdMap[nLow];
+  }
+  const takesM = txt.match(/\btakes?\s+the\s+(Dash|Disengage|Dodge|Guard|Help|Hide|Search|Use\s+an\s+Object)\s+action\b/i);
+  if (takesM) {
+    const k = takesM[1].toLowerCase().replace(/\s+/g, "");
+    if (k === "useanobject") return "useObject";
+    return stdMap[k] || "";
+  }
+  if (/^cunning\s+action$/i.test(nLow)) return "hide";
+  return "";
+}
+
+function _sbDeriveQualifiedDefenseEffects(dmgRes, dmgImm, dmgVuln, existingEffects = []) {
+  const out = [];
+  const exists = (kind, dt, sf) => existingEffects.some(e =>
+    e && e.type === "defense" && e.kind === kind && e.damageType === dt && (e.sourceFilter || "") === sf
+  ) || out.some(e => e.kind === kind && e.damageType === dt && (e.sourceFilter || "") === sf);
+
+  const pairs = [
+    ["resistance", dmgRes],
+    ["immunity", dmgImm],
+    ["vulnerability", dmgVuln]
+  ];
+  for (const [kind, list] of pairs) {
+    if (!Array.isArray(list)) continue;
+    for (const raw of list) {
+      const m = String(raw || "").match(/^([a-z]+)\s+from\s+(.+)$/i);
+      if (!m) continue;
+      const dt = _sbNormalizeDamageType(m[1]) || m[1].toLowerCase();
+      const qual = m[2].toLowerCase().trim();
+      let sourceFilter = "";
+      let bypass;
+      if (/\bunenhanced\s+(?:weapons?|attacks?)\b|\bnon-?enhanced\s+(?:weapons?|attacks?)\b|\bnon-?magical\s+(?:weapons?|attacks?)\b/i.test(qual)) {
+        sourceFilter = "unenhancedWeapons";
+        bypass = ["enhanced"];
+      } else if (/\bunenhanced\b|\bnon-?enhanced\b|\bnon-?magical\b/i.test(qual)) {
+        sourceFilter = "any";
+        bypass = ["enhanced"];
+      } else if (/\benhanced\s+weapons?\b/i.test(qual)) {
+        sourceFilter = "enhancedWeapons";
+      } else if (/\bmelee\s+weapons?\b/i.test(qual)) {
+        sourceFilter = "meleeWeapons";
+      } else if (/\bweapons?\b/i.test(qual)) {
+        sourceFilter = "weapons";
+      } else if (/\bforce\s+powers?\b/i.test(qual)) {
+        sourceFilter = "forcePowers";
+      } else if (/\btech\s+powers?\b/i.test(qual)) {
+        sourceFilter = "techPowers";
+      } else if (/\btraps?\b/i.test(qual)) {
+        sourceFilter = "traps";
+      }
+      if (sourceFilter && !exists(kind, dt, sourceFilter)) {
+        out.push({
+          type: "defense",
+          kind,
+          damageType: dt,
+          sourceFilter,
+          ...(bypass ? { bypass } : {}),
+          note: `${kind === "immunity" ? "Immune" : (kind === "vulnerability" ? "Vulnerable" : "Resistant")} to ${dt} damage from ${qual}.`
+        });
+      }
+    }
+  }
+  return out;
+}
+
+function _sbInferZoneCapabilities(entry, sectionKey, name, text, saveObj, aoeObj, damageObj, refs) {
+  const baseName = _sbClean(String(name || "").replace(/\s*\([^)]*\)\s*$/, ""));
+  // 1. Multiattack -> delegated / multiattack
+  if (entry.isMultiattack) {
+    const names = [];
+    let hasPower = false;
+    let powerType = "";
+    if (entry.multiattackSpec && Array.isArray(entry.multiattackSpec.modes)) {
+      for (const m of entry.multiattackSpec.modes) {
+        for (const st of (m.steps || [])) {
+          if (st.actionName && !names.includes(st.actionName)) names.push(st.actionName);
+          if (Array.isArray(st.actionNames)) {
+            for (const an of st.actionNames) if (an && !names.includes(an)) names.push(an);
+          }
+          if (st.category === "forcePower") { hasPower = true; powerType = "force"; }
+          else if (st.category === "techPower") { hasPower = true; powerType = "tech"; }
+          else if (st.category === "anyPower") { hasPower = true; }
+        }
+      }
+    } else if (refs) {
+      const matched = _sbMaMatchRefName(text, refs);
+      if (matched) names.push(matched);
+    }
+    const out = {
+      resolutionKind: "delegated",
+      delegateTo: "multiattack",
+      targetScope: hasPower ? "any" : "hostile"
+    };
+    if (names.length === 1) out.delegateActionName = names[0];
+    else if (names.length > 1) out.delegateActionNames = names;
+    if (hasPower) out.delegatePowerFilter = powerType ? { powerType } : {};
+    return out;
+  }
+
+  // 2. Standard Action (Hide, Dash, Disengage, Dodge, Guard, Help, Search, etc.)
+  const stdId = _sbDetectStandardActionId(baseName, text);
+  if (stdId) {
+    const ts = (stdId === "guard" || stdId === "help" || stdId === "stabilize") ? "allies"
+      : ((stdId === "grapple" || stdId === "shove") ? "hostile" : "self");
+    return { resolutionKind: "standardAction", standardActionId: stdId, targetScope: ts };
+  }
+
+  // 3. Direct attack roll -> targeted / hostile
+  if (entry.attack) {
+    return { resolutionKind: "targeted", targetScope: "hostile" };
+  }
+
+  // 4. Delegated weapon/named attack (e.g., Opportunity Attack, Kinetic Combat, Legendary Attack)
+  if (!saveObj && !damageObj && /\bmakes?\s+(?:one|a|an)\s+[^.]{1,50}?\battack\b/i.test(text) && !/\bwhen\s+another\s+creature\s+damages\b/i.test(text)) {
+    const matched = refs ? _sbMaMatchRefName(text, refs) : null;
+    if (matched) {
+      return { resolutionKind: "delegated", delegateTo: "actionName", delegateActionName: matched, targetScope: "hostile" };
+    }
+    return { resolutionKind: "delegated", delegateTo: "weaponAttack", targetScope: "hostile" };
+  }
+
+  // 5. Delegated power casting (e.g., Legendary Cast a Power / At-Will Power)
+  if (!saveObj && !damageObj && /\bcasts?\s+(?:a|an|one)\s+(?:at[- ]will\s+)?(?:(force|tech)\s+)?power\b/i.test(text)) {
+    const pm = text.match(/\bcasts?\s+(?:a|an|one)\s+(at[- ]will\s+)?(?:(force|tech)\s+)?power\b/i);
+    const filter = {};
+    if (pm && pm[2]) filter.powerType = pm[2].toLowerCase();
+    if (pm && pm[1]) filter.atWillOnly = true;
+    return { resolutionKind: "delegated", delegateTo: "castPower", delegatePowerFilter: filter, targetScope: "any" };
+  }
+
+  // 6. Delegated movement / teleport (without attack/damage/save)
+  if (!saveObj && !damageObj && /\b(?:teleports?\s+(?:up\s+to\s+)?\d+|moves?\s+(?:up\s+to\s+)?(?:its|his|her|their|half))\b/i.test(text)) {
+    return { resolutionKind: "delegated", delegateTo: "move", targetScope: "self" };
+  }
+
+  // 7. Healing / supportive single-target or ally action
+  const _isSimultaneousSelfAndAllies = /\b(?:(?:itself|himself|herself|themselves|it|he|she|they|you)\s+and\s+(?:each|all|every|any|up\s+to\s+\w+|its|his|her|their|your)\s+(?:friendly\s+creatures?|allies|ally|companion|companions)|(?:the\s+[\w'-]+(?:\s+[\w'-]+){0,2})\s+and\s+(?:each|all|every|any|its|his|her|their)\s+(?:friendly\s+creatures?|allies|ally|companion|companions))\b/i.test(text);
+  if (damageObj && (damageObj.kind === "healing" || damageObj.kind === "tempHP")) {
+    const selfOnly = !_isSimultaneousSelfAndAllies && /\b(?:regains?|gains?)\s+\d+[^.]*hit\s+points\b/i.test(text) && !/\b(?:touches?|target|creature|ally|humanoid|beast)\b/i.test(text);
+    const selfOrAllies = !_isSimultaneousSelfAndAllies && /\b(?:itself\s+or\s+an?\s+ally|willing\s+creature|one\s+creature)\b/i.test(text);
+    return {
+      resolutionKind: "targeted",
+      targetScope: _isSimultaneousSelfAndAllies ? "selfAndAllies" : (selfOnly ? "self" : (selfOrAllies ? "selfOrAllies" : "allies"))
+    };
+  }
+
+  // 7b. Simultaneous self + allies buff / aura / flat tempHP (runs before AoE hostile fallback)
+  if (_isSimultaneousSelfAndAllies && !saveObj && (!damageObj || damageObj.kind === "healing" || damageObj.kind === "tempHP") && /\b(?:gains?|regains?|have|has|add|adds|immune|resistance|advantage|cannot\s+be|can't\s+be|bonus|temporary\s+hit\s+points|hit\s+points)\b/i.test(text)) {
+    return { resolutionKind: "targeted", targetScope: "selfAndAllies" };
+  }
+
+  // 8. Save / AoE / Damaging action -> targeted
+  if (saveObj || damageObj || aoeObj) {
+    const isAny = /\beach\s+creature\s+within\b/i.test(text) && !/\bof\s+(?:its|his|her|their|[A-Z][a-z]+['’]s)\s+choice\b/i.test(text);
+    return { resolutionKind: "targeted", targetScope: isAny ? "any" : "hostile" };
+  }
+
+  // 9. Self-buff / stance (defensive stance, advantage on next roll)
+  if (/\b(?:enters?\s+a\s+[^.,;]*stance|gains?\s+(?:advantage|a\s+\+\d+)|reduces?\s+(?:its|his|her|their)\s+remaining\s+speed[^.]*gains?\s+advantage)\b/i.test(text)) {
+    return { resolutionKind: "selfToggle", targetScope: "self" };
+  }
+
+  // 10. Ally-targeted utility (e.g., Aura of Protection taking damage for an ally)
+  if (/\b(?:creature|ally)\s+within\s+\d+\s*(?:feet|ft\.?)\b/i.test(text) && /\b(?:takes?\s+that\s+damage\s+instead|gains?\s+advantage|regains?)\b/i.test(text)) {
+    return { resolutionKind: "targeted", targetScope: "allies" };
+  }
+
+  // 11. Fallback utility
+  const isSelf = /\b(?:itself|himself|herself|themselves|on\s+(?:itself|himself|herself|themselves))\b/i.test(text);
+  return { resolutionKind: "utility", targetScope: isSelf ? "self" : "none" };
+}
+
+function _sbDeriveReactionActionGrant(entry, name, text, durationSpec, turnTriggers, refs = null) {
+  let triggerEvent = "";
+  let reactionPhase = "";
+  let reactionModifierKind = "";
+  let acBonus;
+  let damageMultiplier;
+  let canReflectOnZero = false;
+  let reflectMultiplier;
+  let autoSucceedSave = false;
+  let singleAttack = false;
+
+  const extractedAc = _sbExtractReactionAcBonus(text);
+
+  if (/\b(?:casts?|casting)\s+(?:a\s+|an\s+)?(?:force\s+|tech\s+)?power\b|\bcounter(?:ing)?\s+(?:a\s+|the\s+)?(?:force\s+|tech\s+)?power\b/i.test(text)) {
+    triggerEvent = "onPowerCast";
+    reactionPhase = "preDamage";
+    reactionModifierKind = "counterCast";
+  } else if (/\b(?:falls?|falling)\b[\s\S]{0,80}\b(?:damage|feet|ft\.?)\b/i.test(text)) {
+    triggerEvent = "onFall";
+    reactionPhase = "damagePhase";
+    reactionModifierKind = "damageMitigation";
+  } else if (/\bfails?\s+(?:a|its|his|her|their)\s+saving\s+throw\b/i.test(text)) {
+    triggerEvent = "onFailedSave";
+    reactionPhase = "preDamage";
+    if (/\bsucceed\s+instead\b/i.test(text)) {
+      reactionModifierKind = "saveOverride";
+      autoSucceedSave = true;
+    } else {
+      reactionModifierKind = "saveModifier";
+    }
+  } else if (/\bmakes?\s+(?:a|its|his|her|their)\s+saving\s+throw\b/i.test(text)) {
+    triggerEvent = "onSave";
+    reactionPhase = "preDamage";
+    reactionModifierKind = "saveModifier";
+  } else if (/\bcritical\s+hit\b/i.test(text)) {
+    triggerEvent = "onCrit";
+    reactionPhase = "preDamage";
+    reactionModifierKind = "critDowngrade";
+  } else if (/\bmisses?\s+(?:(?:the|with|an?|its|his|her|their)\s+){0,3}(?:melee\s+|ranged\s+|weapon\s+)?attack\b/i.test(text)) {
+    triggerEvent = "onMiss";
+    reactionPhase = "preDamage";
+    reactionModifierKind = "rollModifier";
+  } else if (extractedAc !== undefined) {
+    acBonus = extractedAc;
+    triggerEvent = /\b(?:(?:when|is|are)\s+hit\s+by|hits?\s+(?:the\s+|it\b|him\b|her\b|them\b))\b/i.test(text) ? "onHit" : "onAttack";
+    reactionPhase = "preDamage";
+    reactionModifierKind = "acBoost";
+    if (/\bagainst\s+(?:that|the\s+triggering)\s+attack\b/i.test(text) && !/\buntil\s+the\s+start\s+of\b/i.test(text)) {
+      singleAttack = true;
+    }
+  } else if (/\bimposes?\s+disadvantage\s+on\s+(?:the\s+|that\s+)?attack|\bdisadvantage\s+on\s+(?:the\s+|that\s+)?attack\s+roll\b/i.test(text)) {
+    triggerEvent = "onAttack";
+    reactionPhase = "preDamage";
+    reactionModifierKind = "imposeDisadvantage";
+  } else if (/\b(?:must\s+)?reroll\s+(?:the\s+|that\s+)?attack\b/i.test(text)) {
+    triggerEvent = "onAttack";
+    reactionPhase = "preDamage";
+    reactionModifierKind = "forcedReroll";
+  } else if (/\bredirect(?:s)?\s+(?:the\s+|that\s+)?attack\b|\bchoose\s+a\s+new\s+target\b/i.test(text)) {
+    triggerEvent = "onAttack";
+    reactionPhase = "preDamage";
+    reactionModifierKind = "redirect";
+  } else if (/\breduced\s+to\s+0\s+hit\s+points\b[\s\S]{0,160}\b1\s+hit\s+point\s+instead\b/i.test(text)) {
+    triggerEvent = "onTakeDamage";
+    reactionPhase = "damagePhase";
+    reactionModifierKind = "zeroHpStopper";
+  } else if (/\breduces?\s+(?:the\s+(?:attack['’]?s\s+)?)?damage\b/i.test(text) && /\breflect\b/i.test(text)) {
+    triggerEvent = "onTakeDamage";
+    reactionPhase = "damagePhase";
+    reactionModifierKind = "damageReflect";
+    canReflectOnZero = true;
+    reflectMultiplier = 1;
+  } else if (/\b(?:takes?|deals?)\s+(?:[a-z]+\s+)?damage\s+equal\s+to\s+half\s+the\s+damage\b/i.test(text)) {
+    triggerEvent = "onTakeDamage";
+    reactionPhase = "damagePhase";
+    reactionModifierKind = "retaliate";
+    reflectMultiplier = 0.5;
+    singleAttack = true;
+  } else if (/\bhalves?\s+(?:the\s+(?:attack['’]?s\s+)?)?damage\b|\btakes?\s+half\s+(?:the\s+|that\s+|as\s+much\s+)?damage\b/i.test(text)) {
+    triggerEvent = /\b(?:hits?|hit\s+by)\b/i.test(text) ? "onHit" : "onTakeDamage";
+    reactionPhase = "damagePhase";
+    reactionModifierKind = "damageMitigation";
+    damageMultiplier = 0.5;
+  } else if (/\breduces?\s+(?:the\s+(?:attack['’]?s\s+)?)?damage\b|\btakes?\s+(?:that\s+|the\s+)?damage\s+instead\b/i.test(text)) {
+    triggerEvent = "onTakeDamage";
+    reactionPhase = "damagePhase";
+    reactionModifierKind = "damageMitigation";
+  } else if (/\bwhen\s+[^.,;]{0,70}\b(?:takes?\s+damage|damages?)\b/i.test(text)) {
+    triggerEvent = "onTakeDamage";
+    reactionPhase = "damagePhase";
+    reactionModifierKind = "damageMitigation";
+  } else if (/\bwhen\s+[^.,;]{0,70}\bhits?\b|\bwhen\s+hit\s+by\b/i.test(text)) {
+    triggerEvent = "onHit";
+    reactionPhase = "damagePhase";
+    reactionModifierKind = "damageMitigation";
+  } else if (/\b(?:when|in\s+response\s+to)\s+[^.,;]{0,70}\b(?:attacks?|attacked|targeted\s+by\s+an?\s+attack)\b/i.test(text)) {
+    triggerEvent = "onAttack";
+    reactionPhase = "preDamage";
+    reactionModifierKind = "rollModifier";
+  }
+
+  if (!triggerEvent && !entry.sharedResourceId) return null;
+
+  const triggerScope = triggerEvent ? _sbExtractTriggerScope(text) : "";
+  const saveObj = _sbParseSave(text);
+  const { damage: rxDamage, secondaryRiders } = _sbParseDamageAndSecondary(text, false);
+  const rxRiders = _sbParseRiders(text, entry, saveObj, durationSpec, secondaryRiders);
+  let resolutionKind = "utility";
+  let targetScope = "self";
+  if (reactionModifierKind === "acBoost" && !singleAttack && /\buntil\s+the\s+start\s+of\b/i.test(text)) {
+    resolutionKind = "selfToggle";
+    targetScope = "self";
+  } else if (reactionModifierKind === "retaliate" || saveObj || rxDamage) {
+    resolutionKind = "targeted";
+    targetScope = "hostile";
+  } else if (/\b(?:creature|ally)\s+within\s+\d+\s*(?:feet|ft\.?)\b/i.test(text) && /\btakes?\s+that\s+damage\s+instead\b/i.test(text)) {
+    resolutionKind = "targeted";
+    targetScope = "allies";
+  }
+  const cost = entry.sharedResourceId
+    ? { pool: "resource", amount: 1, resourceId: entry.sharedResourceId }
+    : undefined;
+  return {
+    type: "actionGrant",
+    zone: "reaction",
+    name: name || "Reaction",
+    summary: text,
+    resolutionKind,
+    targetScope,
+    reactionKind: entry.reactionKind || "standard",
+    ...(triggerEvent ? { triggerEvent } : {}),
+    ...(reactionPhase ? { reactionPhase } : {}),
+    ...(reactionModifierKind ? { reactionModifierKind } : {}),
+    ...(acBonus !== undefined ? { acBonus } : {}),
+    ...(singleAttack ? { singleAttack: true } : {}),
+    ...(damageMultiplier !== undefined ? { damageMultiplier } : {}),
+    ...(canReflectOnZero ? { canReflectOnZero: true } : {}),
+    ...(reflectMultiplier !== undefined ? { reflectMultiplier } : {}),
+    ...(autoSucceedSave ? { autoSucceedSave: true } : {}),
+    ...(triggerScope ? { triggerScope } : {}),
+    ...(saveObj ? { save: saveObj } : {}),
+    ...(rxDamage ? { damage: rxDamage } : {}),
+    ...(rxRiders.length ? { riders: rxRiders } : {}),
+    ...(cost ? { cost } : {}),
+    ...(entry.cadence ? { cadence: entry.cadence } : {}),
+    ...(entry.rechargeMin ? { rechargeMin: entry.rechargeMin } : {}),
+    ...(entry.sharedResourceId ? { resourceId: entry.sharedResourceId, sharedResource: true } : {}),
+    ...(durationSpec ? { durationSpec } : {}),
+    ...(turnTriggers.length ? { turnTriggers } : {})
+  };
+}
+
+function _sbParseDamageReductionTypes(rawChunk) {
+  const cleaned = String(rawChunk || "")
+    .replace(/\b(?:all|any|incoming|weapon|attacks?|from|unenhanced|non-?enhanced|non-?magical)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return [];
+  const out = [];
+  for (const tok of cleaned.split(/\s*(?:,|&|\band\b|\bor\b)\s*/i)) {
+    const dt = _sbNormalizeDamageType(tok);
+    if (dt && SB_KNOWN_DAMAGE_TYPES.has(dt) && !out.includes(dt)) out.push(dt);
+  }
+  return out;
+}
+
+function _sbDeriveEntryEffects(entry, sectionKey, sbSlug = "", entryIdx = 0, refs = null) {
   if (!entry || typeof entry !== "object") return;
-  if (Array.isArray(entry.effects) && entry.effects.length) return; // Preserve explicit audited effects[] verbatim
+  // Normalize any legacy targetScope values ("area"/"target"/"enemies") on pre-existing entries/effects
+  if (entry.targetScope && !SB_CANONICAL_TARGET_SCOPES.has(entry.targetScope)) {
+    entry.targetScope = _sbCanonicalTargetScope(entry.targetScope);
+  }
+  if (Array.isArray(entry.effects) && entry.effects.length) {
+    for (const ef of entry.effects) {
+      if (ef && ef.targetScope && !SB_CANONICAL_TARGET_SCOPES.has(ef.targetScope)) {
+        ef.targetScope = _sbCanonicalTargetScope(ef.targetScope);
+      }
+    }
+    return; // Preserve explicit audited effects[] verbatim
+  }
   const name = _sbClean(entry.name || "");
+  const baseName = _sbClean(name.replace(/\s*\([^)]*\)\s*$/, "")) || name;
   const text = _sbCleanProse(entry.text || "");
   if (!text) return;
 
@@ -789,10 +1468,13 @@ function _sbDeriveEntryEffects(entry, sectionKey) {
   const turnTriggers = Array.isArray(entry.turnTriggers) && entry.turnTriggers.length ? [...entry.turnTriggers] : [];
 
   // Save-based repeat save at end/start of turn
-  const saveM = text.match(/\bDC\s+(\d+)\s+(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)\s+saving\s+throw/i);
-  const saveObj = saveM ? { ability: SB_ABILITY_MAP[saveM[2].toLowerCase()], dc: parseInt(saveM[1], 10) } : null;
+  const saveObj = _sbParseSave(text);
+  const aoeObj = _sbParseAoe(text);
+  const { damage: parsedDamage, secondaryRiders } = _sbParseDamageAndSecondary(text, Boolean(entry.attack));
+  const parsedOnMiss = _sbParseOnMiss(text);
+  const parsedRiders = _sbParseRiders(text, entry, saveObj, durationSpec, secondaryRiders);
 
-  if (!turnTriggers.length && /\brepeat\s+the\s+saving\s+throw\s+at\s+the\s+(start|end)\s+of\s+each\s+of\s+(?:its|their|his|her)\s+turns\b/i.test(text)) {
+  if (!turnTriggers.length && /\brepeat(?:s)?\s+the\s+(?:saving\s+throw|save)\s+at\s+the\s+(start|end)\s+of\s+each\s+of\s+(?:its|their|his|her)\s+turns\b|\bat\s+the\s+(start|end)\s+of\s+each\s+of\s+(?:its|their|his|her)\s+turns\b[^.]{0,80}\brepeat(?:s)?\s+the\s+(?:saving\s+throw|save)\b/i.test(text)) {
     const tm = text.match(/\bat\s+the\s+(start|end)\s+of\s+each/i);
     turnTriggers.push({
       timing: tm && tm[1].toLowerCase() === "start" ? "startOfTurn" : "endOfTurn",
@@ -806,7 +1488,7 @@ function _sbDeriveEntryEffects(entry, sectionKey) {
 
   // Condition infliction via saving throw
   if (saveObj) {
-    const condRx = /\b(?:be|is|becomes?|falls?|knocked)\s+(blinded|charmed|deafened|diseased|frightened|grappled|ignited|incapacitated|paralyzed|petrified|poisoned|prone|restrained|shocked|slowed|stunned|unconscious)\b/i;
+    const condRx = /\b(?:be|is|becomes?|falls?|knocked)\s+(?:also\s+)?(blinded|charmed|deafened|diseased|frightened|grappled|ignited|incapacitated|paralyzed|petrified|poisoned|prone|restrained|shocked|slowed|stunned|unconscious)\b/i;
     const cm = text.match(condRx);
     if (cm) {
       const cond = SB_CONDITION_MAP[cm[1].toLowerCase()] || cm[1].toLowerCase();
@@ -820,6 +1502,109 @@ function _sbDeriveEntryEffects(entry, sectionKey) {
         note: `DC ${saveObj.dc} ${saveObj.ability} save or ${cond}.`
       });
     }
+  }
+
+  // Zone-entry top-level 8.0d capability & combat-resolution stamping (actions, bonusActions, reactions, legendary, lair)
+  const isZoneSection = sectionKey === "action" || sectionKey === "bonusAction" || sectionKey === "reaction" || sectionKey === "legendary" || sectionKey === "lair";
+  let zoneCap = null;
+  if (isZoneSection) {
+    zoneCap = _sbInferZoneCapabilities(entry, sectionKey, name, text, saveObj, aoeObj, parsedDamage, refs);
+  }
+
+  // Reaction-specific structured actionGrant (triggerEvent, reactionPhase, reactionModifierKind, acBonus, reflectMultiplier, 8.0d capability)
+  let rxGrant = null;
+  if (sectionKey === "reaction") {
+    rxGrant = _sbDeriveReactionActionGrant(entry, name, text, durationSpec, turnTriggers, refs);
+    if (rxGrant) {
+      derived.push(rxGrant);
+      zoneCap = {
+        resolutionKind: rxGrant.resolutionKind,
+        targetScope: rxGrant.targetScope
+      };
+    }
+  }
+
+  if (isZoneSection && zoneCap) {
+    if (!entry.resolutionKind) entry.resolutionKind = zoneCap.resolutionKind;
+    if (!entry.targetScope) entry.targetScope = _sbCanonicalTargetScope(zoneCap.targetScope);
+    if (zoneCap.standardActionId && !entry.standardActionId) entry.standardActionId = zoneCap.standardActionId;
+    if (zoneCap.delegateTo && !entry.delegateTo) entry.delegateTo = zoneCap.delegateTo;
+    if (zoneCap.delegateActionName && !entry.delegateActionName) entry.delegateActionName = zoneCap.delegateActionName;
+    if (zoneCap.delegateActionNames && !entry.delegateActionNames) entry.delegateActionNames = zoneCap.delegateActionNames;
+    if (zoneCap.delegatePowerFilter && !entry.delegatePowerFilter) entry.delegatePowerFilter = zoneCap.delegatePowerFilter;
+    if (aoeObj && !entry.aoe) entry.aoe = aoeObj;
+    if (saveObj && !entry.save) entry.save = saveObj;
+    if (parsedDamage && !entry.damage) entry.damage = parsedDamage;
+    if (parsedRiders.length && !entry.riders) entry.riders = parsedRiders;
+    if (parsedOnMiss && !entry.onMiss) entry.onMiss = parsedOnMiss;
+  }
+
+  // Innate active-at-combat-start power on bonusAction (e.g., "This power is already active at the beginning of the encounter")
+  if (sectionKey === "bonusAction" && /\b(?:already\s+active\s+at\s+the\s+(?:beginning|start)\s+of\s+(?:the\s+)?(?:encounter|combat)|begins?\s+(?:the\s+)?(?:encounter|combat)\s+with\s+this\s+power\s+active)\b/i.test(text)) {
+    const usesConc = /\bconcentration\b/i.test(name + " " + text);
+    const powNames = normalizeStatblockPowerNames(baseName);
+    derived.push({
+      type: "innateActiveEffect",
+      power: powNames[0] || baseName,
+      permanent: false,
+      noConcentration: !usesConc,
+      usesConcentration: usesConc,
+      activeAtCombatStart: true
+    });
+  }
+
+  // Legendary / Lair actionGrant with unified cost (keeping top-level numeric legendary.actions[].cost intact)
+  if ((sectionKey === "legendary" || sectionKey === "lair") && zoneCap) {
+    const legCost = sectionKey === "legendary" ? { pool: "legendary", amount: Number(entry.cost) || 1 } : undefined;
+    derived.push({
+      type: "actionGrant",
+      zone: "special",
+      name: name || (sectionKey === "legendary" ? "Legendary Action" : "Lair Action"),
+      summary: text,
+      resolutionKind: entry.resolutionKind || zoneCap.resolutionKind,
+      targetScope: entry.targetScope || _sbCanonicalTargetScope(zoneCap.targetScope),
+      reactionKind: sectionKey === "legendary" ? "legendary" : "lair",
+      ...(entry.standardActionId ? { standardActionId: entry.standardActionId } : {}),
+      ...(entry.delegateTo ? { delegateTo: entry.delegateTo } : {}),
+      ...(entry.delegateActionName ? { delegateActionName: entry.delegateActionName } : {}),
+      ...(entry.delegateActionNames ? { delegateActionNames: entry.delegateActionNames } : {}),
+      ...(entry.delegatePowerFilter ? { delegatePowerFilter: entry.delegatePowerFilter } : {}),
+      ...(legCost ? { cost: legCost } : {}),
+      ...(aoeObj ? { aoe: aoeObj } : {}),
+      ...(saveObj ? { save: saveObj } : {}),
+      ...(parsedDamage ? { damage: parsedDamage } : {}),
+      ...(parsedRiders.length ? { riders: parsedRiders } : {}),
+      ...(durationSpec ? { durationSpec } : {}),
+      ...(turnTriggers.length ? { turnTriggers } : {})
+    });
+  }
+
+  // Shared-resource actionGrant linking for non-reaction sections (actions, bonusActions, traits)
+  if (sectionKey !== "reaction" && sectionKey !== "legendary" && sectionKey !== "lair" && entry.sharedResourceId) {
+    const zone = sectionKey === "action" ? "action" : (sectionKey === "bonusAction" ? "bonus" : "special");
+    const cap = zoneCap || { resolutionKind: "utility", targetScope: "self" };
+    derived.push({
+      type: "actionGrant",
+      zone,
+      name: name || "Action",
+      summary: text,
+      resolutionKind: entry.resolutionKind || cap.resolutionKind,
+      targetScope: entry.targetScope || _sbCanonicalTargetScope(cap.targetScope),
+      ...(entry.standardActionId ? { standardActionId: entry.standardActionId } : {}),
+      ...(entry.delegateTo ? { delegateTo: entry.delegateTo } : {}),
+      ...(entry.delegateActionName ? { delegateActionName: entry.delegateActionName } : {}),
+      ...(entry.delegateActionNames ? { delegateActionNames: entry.delegateActionNames } : {}),
+      ...(aoeObj ? { aoe: aoeObj } : {}),
+      ...(saveObj ? { save: saveObj } : {}),
+      ...(parsedDamage ? { damage: parsedDamage } : {}),
+      ...(parsedRiders.length ? { riders: parsedRiders } : {}),
+      cost: { pool: "resource", amount: 1, resourceId: entry.sharedResourceId },
+      resourceId: entry.sharedResourceId,
+      sharedResource: true,
+      cadence: entry.cadence || "unlimited",
+      ...(durationSpec ? { durationSpec } : {}),
+      ...(turnTriggers.length ? { turnTriggers } : {})
+    });
   }
 
   // Trait-specific structured effects (import-time structured parsing)
@@ -849,15 +1634,108 @@ function _sbDeriveEntryEffects(entry, sectionKey) {
         condition: pm ? `relying on ${_sbClean(pm[1])}` : "Perception checks"
       });
     }
-    if (/\breduces?\s+(?:the\s+\w+\s+|it\s+)?to\s+0\s+hit\s+points\b[\s\S]{0,240}\b1\s+hit\s+point\s+instead\b/i.test(text)) {
+    const _sbLimTraitResId = () => {
+      const slug = String(entry.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+      return `statblock:lim:trait:${slug || entryIdx}:${entryIdx}`;
+    };
+    // Legendary Resistance / auto-succeed failed save trait
+    if (/\bfails?\s+a\s+saving\s+throw\b[\s\S]{0,120}\bchoose\s+to\s+succeed\s+instead\b/i.test(text)) {
+      const hasExplicitUses = (Number.isInteger(entry.usesPerDay) && entry.usesPerDay > 0) || (Number.isInteger(entry.uses) && entry.uses > 0);
+      let resId;
+      if (hasExplicitUses) {
+        resId = _sbLimTraitResId();
+      } else {
+        resId = "sb_" + (sbSlug || "statblock") + "_" + _sbSlug(baseName || "legendary-resistance");
+        derived.push({
+          type: "resourcePool",
+          id: resId,
+          name: baseName || "Legendary Resistance",
+          max: 3,
+          recharge: entry.cadence === "oncePerShortRest" ? "short" : "long"
+        });
+      }
+      derived.push({
+        type: "actionGrant",
+        zone: "special",
+        name: baseName || "Legendary Resistance",
+        resolutionKind: "utility",
+        targetScope: "self",
+        triggerEvent: "onFailedSave",
+        reactionPhase: "preDamage",
+        reactionModifierKind: "saveOverride",
+        autoSucceedSave: true,
+        summary: "Choose to succeed on a failed saving throw",
+        cost: { pool: "resource", amount: 1, resourceId: resId },
+        resourceId: resId,
+        cadence: entry.cadence || "perDay",
+        durationSpec: { anchor: "onUse" }
+      });
+    }
+    // Broadened 0-HP survival stopper (active & passive voice: "reduces ... to 0 hit points", "is reduced to 0 hit points", "would drop to 0 hit points")
+    if (/\b(?:reduces?(?:\s+[^.,;]{1,45})?|is\s+reduced|would\s+(?:be\s+reduced|drop))\s+to\s+0\s+hit\s+points\b[\s\S]{0,240}\b(?:drops?\s+to\s+|reduced\s+to\s+|with\s+|has\s+)?1\s+hit\s+point\s+instead\b/i.test(text)) {
       const hasSave = /\bConstitution\s+saving\s+throw\b/i.test(text);
+      const hasExplicitUses = (Number.isInteger(entry.usesPerDay) && entry.usesPerDay > 0) || (Number.isInteger(entry.uses) && entry.uses > 0);
+      const resId = hasExplicitUses ? _sbLimTraitResId() : "";
       derived.push({
         type: "zeroHpStopper",
-        name: name || "Drop to 1 HP",
+        name: baseName || "Drop to 1 HP",
         mode: hasSave ? "prompt" : "auto",
+        ...(resId ? { resourceId: resId } : {}),
         ...(hasSave ? { saveAbility: "Constitution" } : {}),
         note: text
       });
+    }
+    // Special Reaction Pool (e.g., "up to three special reactions, usable only for opportunity attacks")
+    const spRxM = text.match(/(?:take|gain|make)\s+(?:up\s+to\s+)?(a|an|one|two|three|four|five|\d+)\s+(?:additional\s+|extra\s+)?special\s+reactions?\b/i) ||
+      text.match(/(?:take|gain|make)\s+(?:up\s+to\s+)?(a|an|one|two|three|four|five|\d+)?\s*(?:additional\s+|extra\s+)?reactions?\b[\s\S]{0,80}\b(?:usable\s+)?only\s+for\s+opportunity\s+attacks?\b/i);
+    if (spRxM) {
+      const count = _sbMaCountToken(spRxM[1]) || 1;
+      const isOA = /\bopportunity\s+attacks?\b/i.test(text);
+      derived.push({
+        type: "combatTrait",
+        kind: "specialReactionPool",
+        id: "sb_" + (sbSlug || "statblock") + "_" + _sbSlug(baseName || "special-reaction"),
+        label: (baseName || "Special Reaction") + (isOA ? " (OA)" : ""),
+        scope: isOA ? "opportunityAttack" : "specificAction",
+        ...(isOA ? { allowedActions: ["Opportunity Attack"] } : {}),
+        count,
+        cadence: "perRound",
+        maxPerTurn: 1,
+        note: text
+      });
+    } else {
+      // Extra general reaction(s) per round (e.g., "can take a second reaction each round", "two reactions per round")
+      const exRxM = text.match(/(?:can\s+take|gains?|has)\s+(?:(a\s+second|an?\s+(?:additional|extra))|(one|two|three|four|\d+)\s+(?:additional|extra)|(two|three|four|\d+))\s+reactions?\s+(?:each|per)\s+round\b/i);
+      if (exRxM) {
+        let extraVal = 1;
+        if (exRxM[2]) extraVal = _sbMaCountToken(exRxM[2]) || 1;
+        else if (exRxM[3]) extraVal = Math.max(1, (_sbMaCountToken(exRxM[3]) || 2) - 1);
+        derived.push({
+          type: "combatTrait",
+          kind: "extraReactionPerRound",
+          value: extraVal,
+          maxPerTurn: 1,
+          note: text
+        });
+      }
+    }
+    // Passive flat damage reduction (e.g., "reduces incoming kinetic and energy damage by 2")
+    const drM = text.match(/\breduces?\s+(?:all\s+|any\s+|incoming\s+)?([a-z,\s&]+?)\s+damage(?:\s+(?:it\s+takes|taken|from\s+[^.,;]+))?\s+by\s+(\d+)\b/i);
+    const drSubM = !drM ? text.match(/\bsubtracts?\s+(\d+)\s+from\s+(?:any\s+|all\s+|incoming\s+)?([a-z,\s&]+?)\s+damage\b/i) : null;
+    if (drM || drSubM) {
+      const amount = parseInt(drM ? drM[2] : drSubM[1], 10);
+      const damageTypes = _sbParseDamageReductionTypes(drM ? drM[1] : drSubM[2]);
+      if (amount > 0 && damageTypes.length) {
+        const condM = text.match(/\b(while\s+wearing\s+[^.,;]+|from\s+(?:unenhanced|non-?enhanced|non-?magical)[^.,;]+)\b/i);
+        derived.push({
+          type: "damageReduction",
+          amount,
+          damageTypes,
+          minDamage: 0,
+          ...(condM ? { condition: _sbClean(condM[1]) } : {}),
+          note: text
+        });
+      }
     }
     if (/\bsunlight\s+sensitivity\b/i.test(name) || (/\bwhile\s+in\s+sunlight\b/i.test(text) && /\bdisadvantage\s+on\s+attack\s+rolls\b/i.test(text))) {
       derived.push({
@@ -868,21 +1746,188 @@ function _sbDeriveEntryEffects(entry, sectionKey) {
     }
     if (/\bdamage\s+threshold\s+of\s+(\d+)\b/i.test(text)) {
       const dtM = text.match(/\bdamage\s+threshold\s+of\s+(\d+)\b/i);
+      const dtVal = parseInt(dtM[1], 10);
+      derived.push({
+        type: "combatTrait",
+        kind: "damageThreshold",
+        value: dtVal,
+        note: `Damage threshold ${dtVal}: immune to damage unless a single attack or effect deals at least ${dtVal} damage.`
+      });
       derived.push({
         type: "contextualNote",
         surface: "defenses",
         title: name || "Damage Threshold",
-        pillLabel: `Damage threshold ${dtM[1]}`,
+        pillLabel: `Damage threshold ${dtVal}`,
         pillTone: "resistance",
-        text: `Damage threshold ${dtM[1]}: immune to damage unless a single attack or effect deals at least ${dtM[1]} damage.`
+        text: `Damage threshold ${dtVal}: immune to damage unless a single attack or effect deals at least ${dtVal} damage.`
       });
     }
-    if (/\bpack\s+tactics\b/i.test(name) || /\bsiege\s+monster\b/i.test(name) || /\bflyby\b/i.test(name)) {
+    if (/\bpack\s+tactics\b/i.test(name) || /\badvantage\s+on\s+(?:an\s+)?attack\s+rolls?\s+against\s+a\s+creature\s+if\s+at\s+least\s+one\s+of\s+[^.,;]{1,35}\s+allies\s+is\s+within\s+(\d+)\s*(?:feet|ft\.?)\b/i.test(text)) {
+      const radM = text.match(/\bwithin\s+(\d+)\s*(?:feet|ft\.?)\b/i);
+      derived.push({
+        type: "combatTrait",
+        kind: "packTactics",
+        allyRadiusFeet: radM ? parseInt(radM[1], 10) : 5,
+        note: text
+      });
+    }
+    if (/\bsiege\s+monster\b/i.test(name) || /\bdeals?\s+double\s+damage\s+to\s+objects\s+and\s+structures\b/i.test(text)) {
+      derived.push({
+        type: "combatTrait",
+        kind: "siegeMonster",
+        note: text
+      });
+    }
+    if (/\bflyby\b/i.test(name) || /\bdoesn['’]t\s+provoke\s+opportunity\s+attacks\s+when\s+(?:it|he|she|they)\s+fl(?:ies|y)\s+out\s+of\b/i.test(text)) {
+      derived.push({
+        type: "combatTrait",
+        kind: "flyby",
+        note: text
+      });
+    }
+    const chargeM = text.match(/\bmoves?\s+at\s+least\s+(\d+)\s*(?:feet|ft\.?)\s+straight\s+toward\b/i);
+    if (chargeM) {
+      derived.push({
+        type: "combatTrait",
+        kind: "chargePounce",
+        minMoveFeet: parseInt(chargeM[1], 10),
+        note: text
+      });
+    }
+    // Evasion / Avoidance
+    const evaM = text.match(/\bsubjected\s+to\s+an\s+effect\s+that\s+allows\s+[^.,;]{1,40}\s+to\s+make\s+a\s+(?:(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)\s+)?saving\s+throw\s+to\s+take\s+only\s+half\s+damage\b/i);
+    if (evaM) {
+      const saveAb = evaM[1] ? SB_ABILITY_MAP[evaM[1].toLowerCase()] : "all";
+      derived.push({
+        type: "combatTrait",
+        kind: "evasion",
+        saveAbility: saveAb,
+        onSuccessMultiplier: 0,
+        onFailMultiplier: 0.5,
+        note: text
+      });
       derived.push({
         type: "contextualNote",
-        surface: "attacks",
-        title: name,
+        surface: "defenses",
+        title: baseName || "Evasion",
+        pillLabel: "0 dmg on save, ½ on fail",
+        pillTone: "resistance",
         text
+      });
+    }
+    // Passive retaliation (zero-action/zero-reaction thorns)
+    const retM = text.match(/\b(?:whenever|when)\s+a\s+creature\s+(?:within\s+(\d+)\s*(?:feet|ft\.?)\s+)?(touches?\s+[^.,;]{1,30}\s+or\s+hits?\s+[^.,;]{1,30}\s+with\s+a\s+melee\s+attack|hits?\s+[^.,;]{1,30}\s+with\s+a\s+melee\s+attack|hits?\s+[^.,;]{1,30}\s+with\s+an\s+attack)\s*,\s*(?:it|the\s+attacker|the\s+creature)\s+takes?\s+(\d+)(?:\s*\(([^)]+)\))?\s*([a-z]+)\s+damage\b/i);
+    if (retM) {
+      const trigger = /touches?/i.test(retM[2]) ? "touch" : (/melee/i.test(retM[2]) ? "meleeHit" : "anyHit");
+      const maxRangeFeet = retM[1] ? parseInt(retM[1], 10) : undefined;
+      const dmgFormula = retM[4] ? _sbClean(retM[4]) : String(parseInt(retM[3], 10));
+      const dmgType = _sbNormalizeDamageType(retM[5]) || "psychic";
+      const dmgStruct = _sbParseDiceStruct(dmgFormula, dmgType, "damage", false);
+      if (dmgStruct) {
+        derived.push({
+          type: "passiveRetaliation",
+          trigger,
+          ...(maxRangeFeet ? { maxRangeFeet } : {}),
+          damage: dmgStruct,
+          note: text
+        });
+        derived.push({
+          type: "contextualNote",
+          surface: "defenses",
+          title: baseName || "Retaliation",
+          pillLabel: `${dmgFormula} ${dmgType} to attacker`,
+          pillTone: "bonus",
+          text
+        });
+      }
+    }
+    // Auto-crit condition (e.g., Assassinate: "any hit ... against a surprised creature is a critical hit")
+    const autoCritM = text.match(/\bany\s+hit\s+[^.,;]{1,35}\s+scores?\s+against\s+a\s+(surprised|paralyzed|unconscious)\s+creature\s+is\s+a\s+critical\s+hit\b/i);
+    if (autoCritM) {
+      derived.push({
+        type: "critMod",
+        autoCritCondition: autoCritM[1].toLowerCase(),
+        note: text
+      });
+    }
+    // Miss-damage trait (e.g., "When she misses with it, the target still takes 5 energy damage.")
+    if (parsedOnMiss) {
+      derived.push({
+        type: "attackDamageMod",
+        scope: "melee",
+        onMiss: parsedOnMiss,
+        note: text
+      });
+    }
+    // Pass 8.D2 DPR parity derivations (maximizeDamage, autoHit, offensive damageMultiplier, alsoAppliesToPowers, HP-threshold when predicates)
+    const dprWhen = {};
+    if (/\b(?:target|creature)\s+(?:has\s+half\s+(?:of\s+)?its\s+hit\s+points\s+or\s+(?:fewer|less)|is\s+(?:at\s+or\s+below\s+half|below\s+half)\s+(?:of\s+)?its\s+(?:maximum\s+)?hit\s+points)\b/i.test(text)) {
+      dprWhen.targetHpHalfOrLess = true;
+    } else if (/\b(?:has\s+half\s+(?:of\s+)?its\s+hit\s+points\s+or\s+(?:fewer|less)|at\s+half\s+(?:of\s+)?its\s+(?:maximum\s+)?hit\s+points\s+or\s+(?:fewer|less))\b/i.test(text)) {
+      dprWhen.selfHpHalfOrLess = true;
+    }
+    const dprAlsoPowers = /\b(?:also\s+applies?\s+to\s+(?:force|tech)?\s*powers?|weapon\s+attacks?\s+and\s+(?:force|tech)?\s*powers?|(?:force|tech)\s+powers?\s+(?:it|the\s+[a-z-]+)\s+casts?)\b/i.test(text);
+    const hasMaxDmg = /\b(?:deals?\s+maximum\s+damage|use\s+the\s+highest\s+number\s+possible\s+for\s+each\s+die|maximum\s+possible\s+damage)\b/i.test(text);
+    const hasMissToHit = /\bturn(?:s)?\s+a\s+miss(?:ed)?(?:\s+attack)?\s+into\s+a\s+hit\b/i.test(text);
+    const hasAutoHit = hasMissToHit || /\b(?:automatically\s+hits?|hits?\s+automatically)\b/i.test(text);
+    const doubleDmgM = text.match(/\bdeals?\s+double\s+damage(?:\s+to\s+([^.,;]+))?/i);
+    if (hasMaxDmg || hasAutoHit || doubleDmgM || (dprAlsoPowers && Object.keys(dprWhen).length > 0)) {
+      const adm = { type: "attackDamageMod", scope: "all", note: text };
+      if (hasMaxDmg) adm.maximizeDamage = true;
+      if (hasAutoHit) adm.autoHit = hasMissToHit ? "missToHit" : true;
+      if (doubleDmgM) {
+        adm.damageMultiplier = 2;
+        const tgtPhrase = String(doubleDmgM[1] || "").toLowerCase();
+        const cTypes = [];
+        if (/\bdroids?\b/.test(tgtPhrase)) cTypes.push("droid");
+        if (/\bconstructs?\b/.test(tgtPhrase)) cTypes.push("construct");
+        if (/\bstructures?\b|\bobjects?\b/.test(tgtPhrase)) cTypes.push("structure");
+        if (cTypes.length) dprWhen.targetCreatureTypes = cTypes;
+      }
+      if (dprAlsoPowers) adm.alsoAppliesToPowers = true;
+      if (Object.keys(dprWhen).length) adm.when = dprWhen;
+      derived.push(adm);
+    } else if (dprAlsoPowers) {
+      const existingAdm = derived.find(e => e.type === "attackDamageMod");
+      if (existingAdm) {
+        existingAdm.alsoAppliesToPowers = true;
+      } else if (/\b(?:extra|additional|bonus)\s+damage\b|\bdamage\s+rolls?\b/i.test(text)) {
+        derived.push({ type: "attackDamageMod", scope: "all", alsoAppliesToPowers: true, note: text });
+      }
+    }
+    // Innate active effect at combat start or permanently active
+    const innateStartM = text.match(/\b(?:begins?\s+(?:the\s+)?(?:encounter|combat)\s+with\s+([A-Z][A-Za-z' -]{2,35})\s+active|has\s+([A-Z][A-Za-z' -]{2,35})\s+permanently\s+active|is\s+permanently\s+under\s+the\s+effects?\s+of\s+([A-Z][A-Za-z' -]{2,35}))\b/i);
+    if (innateStartM) {
+      const rawPow = _sbClean(innateStartM[1] || innateStartM[2] || innateStartM[3]);
+      const isPerm = /\bpermanently\b/i.test(innateStartM[0]);
+      const usesConc = /\bconcentration\b/i.test(text) && !/\bwithout\s+(?:requiring\s+)?concentration\b/i.test(text);
+      const powNames = normalizeStatblockPowerNames(rawPow);
+      derived.push({
+        type: "innateActiveEffect",
+        power: powNames[0] || rawPow,
+        permanent: isPerm,
+        noConcentration: !usesConc,
+        usesConcentration: usesConc,
+        activeAtCombatStart: true
+      });
+    }
+    // Concentration advantage (e.g., War Caster)
+    if (/\badvantage\s+on\s+Constitution\s+saving\s+throws\s+(?:made\s+)?to\s+maintain\s+concentration\b/i.test(text)) {
+      derived.push({
+        type: "concentrationMod",
+        advantage: true,
+        note: text
+      });
+    }
+    // Condition save advantage (e.g., "advantage on saving throws against being frightened")
+    const condAdvM = text.match(/\badvantage\s+on\s+saving\s+throws\s+against\s+being\s+(charmed|frightened|poisoned|paralyzed|stunned|restrained)\b/i);
+    if (condAdvM) {
+      const cond = SB_CONDITION_MAP[condAdvM[1].toLowerCase()] || condAdvM[1].toLowerCase();
+      derived.push({
+        type: "conditionRule",
+        condition: cond,
+        mode: "advantage",
+        note: text
       });
     }
   }
@@ -891,7 +1936,6 @@ function _sbDeriveEntryEffects(entry, sectionKey) {
   if (turnTriggers.length && !entry.turnTriggers) entry.turnTriggers = turnTriggers;
   if (derived.length) entry.effects = derived;
 }
-
 function _sbNormalizeCastingArray(castingArr, warnings = null) {
   if (!Array.isArray(castingArr) || !castingArr.length) return undefined;
   const lookup = _sbPowerLookup();
@@ -936,6 +1980,525 @@ function _sbNormalizeCastingArray(castingArr, warnings = null) {
   });
 }
 
+
+const SB_MA_NUM_WORDS = Object.freeze({
+  a: 1, an: 1, one: 1, once: 1, single: 1,
+  two: 2, twice: 2,
+  three: 3, thrice: 3,
+  four: 4, five: 5, six: 6, seven: 7, eight: 8
+});
+
+function _sbMaCountToken(tok) {
+  if (tok === null || tok === undefined) return null;
+  const low = String(tok).trim().toLowerCase();
+  if (/^\d+$/.test(low)) return parseInt(low, 10);
+  return SB_MA_NUM_WORDS[low] || null;
+}
+
+function _sbMaNorm(s) {
+  return String(s || "")
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/['’`]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function _sbMaSingular(w) {
+  if (w.length <= 3) return w;
+  if (w.endsWith("ies")) return w.slice(0, -3) + "y";
+  if (w.endsWith("es") && /(sh|ch|x|z|s)es$/.test(w)) return w.slice(0, -2);
+  if (w.endsWith("s") && !w.endsWith("ss")) return w.slice(0, -1);
+  return w;
+}
+
+function _sbMaTokens(s) {
+  return _sbMaNorm(s).split(/\s+/).filter(Boolean).map(_sbMaSingular);
+}
+
+function _sbMaSlug(s, idx) {
+  const base = String(s || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 42);
+  return base || ("mode_" + (idx + 1));
+}
+
+function _sbMaStripLeadSubject(text) {
+  const m = String(text || "").match(/^[^,;:.]{0,65}?\b(?:can\s+|may\s+)?(?:makes?|make|uses?|use|casts?|cast|throws?|throw|fires?|fire|takes?|take|attacks?(?=\s+(?:twice|thrice)\b))\s+(.+)$/i);
+  return m ? m[1].trim() : String(text || "").trim();
+}
+
+function _sbMaCollectRefs(actions, bonusActions, casting) {
+  const actList = (Array.isArray(actions) ? actions : []).filter(a => a && !a.isMultiattack && a.name);
+  const bonusList = (Array.isArray(bonusActions) ? bonusActions : []).filter(a => a && a.name);
+  const powerList = [];
+  if (Array.isArray(casting)) {
+    for (const c of casting) {
+      for (const grp of (c && Array.isArray(c.powers) ? c.powers : [])) {
+        for (const p of (Array.isArray(grp.list) ? grp.list : [])) {
+          const pname = typeof p === "string" ? p : (p && p.name ? p.name : "");
+          if (pname) powerList.push({ name: pname, powerType: c.kind || "force" });
+        }
+      }
+    }
+  }
+  return { actions: actList, bonusActions: bonusList, powers: powerList };
+}
+
+function _sbMaMatchRefName(phrase, refs) {
+  const withoutSubj = _sbMaStripLeadSubject(phrase);
+  const rawNorm = _sbMaNorm(withoutSubj);
+  if (!rawNorm) return null;
+  const hasLiteralStrikeRef = refs.actions.some(a => _sbMaNorm(a.name) === "strike") || refs.bonusActions.some(b => _sbMaNorm(b.name) === "strike");
+  let protectedNorm = rawNorm.replace(/\bunarmed\s+strikes?\b/g, "unarmed_strike_tok");
+  if (hasLiteralStrikeRef) {
+    protectedNorm = protectedNorm.replace(/\bstrikes?\b/g, "literal_strike_tok");
+  }
+  const pClean = protectedNorm
+    .replace(/\b(attacks?|strikes?|weapon|melee|ranged|with|its|his|her|their|the|a|an|one|two|three|four|five|six|once|twice|thrice|additional|more|uses?|use|casts?|cast|throws?|throw|fires?|fire|makes?|make|takes?|take|action|of|either|each|can|may|if|available|per|round|while|it|is|only|form|as|bonus|then|and|or|he|she|they)\b/g, " ")
+    .replace(/unarmed_strike_tok/g, "unarmed strike")
+    .replace(/literal_strike_tok/g, "strike")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!pClean) return null;
+  if (/^(force|tech)?\s*power$/.test(pClean)) return null;
+
+  const pCompact = pClean.replace(/\s+/g, "");
+  const pToks = _sbMaTokens(pClean);
+  const pOff = /\boff\s*hand\b/.test(rawNorm) || pCompact.includes("offhand");
+
+  const candidates = [
+    ...refs.actions.map(a => ({ name: a.name, bonus: 20 })),
+    ...refs.powers.map(p => ({ name: p.name, bonus: 10 })),
+    ...refs.bonusActions.map(b => ({ name: b.name, bonus: 5 }))
+  ];
+
+  let best = null;
+  let bestScore = 0;
+
+  for (const cand of candidates) {
+    const cFull = String(cand.name || "").toLowerCase();
+    const cNorm = _sbMaNorm(cand.name);
+    const cCompact = cNorm.replace(/\s+/g, "");
+    const cToks = _sbMaTokens(cand.name);
+    if (!cNorm) continue;
+
+    const parenM = cFull.match(/\(([^)]+)\)/);
+    let parenBonus = 0;
+    if (parenM) {
+      const pInside = _sbMaNorm(parenM[1]);
+      if (pInside && rawNorm.includes(pInside)) parenBonus = 15;
+    }
+
+    const cOff = /\boff\s*hand\b/.test(cNorm) || cCompact.includes("offhand");
+    if (cOff !== pOff) continue;
+
+    let score = 0;
+    if (cNorm === pClean || cCompact === pCompact) {
+      score = 100 + cand.bonus + parenBonus;
+    } else if (cToks.join(" ") === pToks.join(" ")) {
+      score = 95 + cand.bonus + parenBonus;
+    } else if (cCompact.length >= 4 && pCompact.includes(cCompact)) {
+      score = 82 + cCompact.length + cand.bonus + parenBonus;
+    } else if (pCompact.length >= 4 && cCompact.includes(pCompact)) {
+      if (/\b(burst|barrage|volley|slam)\b/.test(cNorm) && !/\b(burst|barrage|volley|slam)\b/.test(rawNorm)) {
+        score = 45 + pCompact.length;
+      } else {
+        score = 72 + pCompact.length + cand.bonus + parenBonus;
+      }
+    } else {
+      const overlap = pToks.filter(t => cToks.includes(t) && t.length >= 3);
+      if (overlap.length > 0 && overlap.length === pToks.length) {
+        score = 68 + overlap.length * 5 + cand.bonus + parenBonus;
+      } else if (overlap.length > 0 && overlap.length === cToks.length) {
+        score = 62 + overlap.length * 5 + cand.bonus + parenBonus;
+      } else if (pClean.includes("fragmentation") && cNorm.includes("frag grenade")) {
+        score = 85 + cand.bonus;
+      } else if ((pClean === "fist" || pClean === "fists") && (cNorm === "claw" || cNorm === "unarmed strike" || cNorm === "slam")) {
+        score = 55;
+      } else if ((pClean === "leg" || pClean === "legs") && cNorm.includes("leg")) {
+        score = 65;
+      } else if (pClean === "sword" && cNorm.includes("sword")) {
+        score = 65;
+      } else if (pClean === "pistol" && cNorm.includes("pistol")) {
+        score = 65;
+      } else if (pClean === "blaster" && cNorm.includes("blaster")) {
+        score = 65;
+      } else if (pClean === "shield" && cNorm.includes("shield")) {
+        score = 65;
+      } else if (pClean === "detonator" && cNorm.includes("detonator")) {
+        score = 65;
+      } else if (pClean === "grenade" && cNorm.includes("grenade")) {
+        score = 60;
+      }
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      best = cand.name;
+    }
+  }
+  return bestScore >= 50 ? best : null;
+}
+
+function _sbMaCategoryFromPhrase(phrase) {
+  const low = String(phrase || "").toLowerCase();
+  if (/\bforce\s+power\b/.test(low)) return "forcePower";
+  if (/\btech\s+power\b/.test(low)) return "techPower";
+  if (/\bcasts?\s+(?:a|one|an)?\s*power\b/.test(low)) return "anyPower";
+  if (/\bmelee\b/.test(low)) return "melee";
+  if (/\branged\b/.test(low)) return "ranged";
+  if (/\b(weapon\s+attacks?|attacks?|strikes?)\b/.test(low)) return "anyAttack";
+  return null;
+}
+
+function _sbMaStepLabel(step) {
+  const c = step.count || 1;
+  const prefix = c > 1 ? c + "× " : "";
+  const base = step.actionName
+    ? step.actionName
+    : (Array.isArray(step.actionNames) && step.actionNames.length
+      ? step.actionNames.join(" / ")
+      : ({
+          melee: "Melee Attack",
+          ranged: "Ranged Attack",
+          forcePower: "Force Power",
+          techPower: "Tech Power",
+          anyPower: "Power",
+          anyAttack: "Attack"
+        }[step.category] || "Attack"));
+  return prefix + base + (step.optional ? " (opt.)" : "");
+}
+
+function _sbMaMergeDuplicateSteps(steps) {
+  const merged = [];
+  for (const st of steps) {
+    if (!st || !(st.count >= 1)) continue;
+    const prev = merged.find(m =>
+      Boolean(m.optional) === Boolean(st.optional) &&
+      (m.conditional || "") === (st.conditional || "") &&
+      ((m.actionName && m.actionName === st.actionName) ||
+       (m.category && m.category === st.category) ||
+       (Array.isArray(m.actionNames) && Array.isArray(st.actionNames) && m.actionNames.join("|") === st.actionNames.join("|")))
+    );
+    if (prev) prev.count += st.count;
+    else merged.push({ ...st });
+  }
+  return merged;
+}
+
+function _sbMaParseBranchSteps(branchText, refs) {
+  let cleaned = String(branchText || "").trim().replace(/[.;,]+$/, "").trim();
+  if (!cleaned) return [];
+
+  const enumM = cleaned.match(/^.*?\bmakes?\s+(?:one|two|three|four|five|six|seven|eight|\d+)\s+(?:(?:melee|ranged|weapon)\s+)?attacks?\s*[:,]\s*(.+)$/i);
+  if (enumM && /\b(one|two|three|four|five|once|twice|thrice|either|\d+)\b/i.test(enumM[1])) {
+    cleaned = enumM[1].trim();
+  }
+
+  const comboM = cleaned.match(/\bany\s+combination\s+of\s+(one|two|three|four|five|six|\d+)\s+(.+?)\s+and\s+(.+)$/i);
+  if (comboM) {
+    const cnt = _sbMaCountToken(comboM[1]) || 2;
+    const a1 = _sbMaMatchRefName(comboM[2], refs);
+    const a2 = _sbMaMatchRefName(comboM[3], refs);
+    if (a1 && a2 && a1 !== a2) {
+      return [{ actionNames: [a1, a2], count: cnt }];
+    }
+  }
+
+  const parts = cleaned
+    .split(/\s*(?:,\s*and\s+then\s+|\s+and\s+then\s+|,\s*and\s+|\s+and\s+|,\s*(?=(?:one|two|three|four|five|six|once|twice|thrice|a|an|\d+|uses?|casts?|makes?|throws?|fires?|takes?)\b))/i)
+    .map(p => p.trim())
+    .filter(Boolean);
+
+  const steps = [];
+  for (const rawPart of parts) {
+    if (/\bas\s+a\s+bonus\s+action\b/i.test(rawPart)) continue;
+    const isOpt = /\bif\s+(?:available|it\s+can)\b/i.test(rawPart);
+    const part = rawPart.replace(/,?\s*\bif\s+(?:available|it\s+can)\b/gi, "").trim();
+    if (!part) continue;
+
+    const afterSubj = _sbMaStripLeadSubject(part);
+    let count = null;
+    const cntM = afterSubj.match(/\b(one|two|three|four|five|six|seven|eight|once|twice|thrice|\d+)\b/i);
+    if (cntM) count = _sbMaCountToken(cntM[1]);
+    if (!count) count = 1;
+
+    const castPowerM = part.match(/\bcasts?\s+([A-Z][A-Za-z0-9/\-' ]+?)\s+(once|twice|thrice|\d+\s+times?)\b/);
+    if (castPowerM) {
+      const matchedPow = _sbMaMatchRefName(castPowerM[1], refs);
+      const cPow = _sbMaCountToken(castPowerM[2].replace(/\s+times?$/i, "")) || 1;
+      if (matchedPow) {
+        steps.push({ actionName: matchedPow, count: cPow, ...(isOpt ? { optional: true } : {}) });
+        continue;
+      }
+    }
+
+    if (/\bor\b/i.test(part)) {
+      const stripped = afterSubj
+        .replace(/^(?:(?:one|two|three|four|five|six|once|twice|thrice|a|an|\d+)\s+)?(?:(?:weapon|melee|ranged)\s+)?(?:attacks?\s+)?(?:with\s+)?(?:either\s+)?(?:of\s+)?/i, "");
+      const rawAlts = stripped.split(/\s*(?:,\s*or\s+|\s+or\s+|,\s*)/i).map(x => x.trim()).filter(Boolean);
+      const matchedAlts = [];
+      for (const alt of rawAlts) {
+        const m = _sbMaMatchRefName(alt, refs);
+        if (m && !matchedAlts.includes(m)) matchedAlts.push(m);
+      }
+      if (matchedAlts.length >= 2) {
+        steps.push({ actionNames: matchedAlts, count, ...(isOpt ? { optional: true } : {}) });
+        continue;
+      }
+      if (matchedAlts.length === 1 && /\bgrenade\b/i.test(part)) {
+        const allGrenades = refs.actions.filter(a => /\bgrenade\b/i.test(a.name)).map(a => a.name);
+        if (allGrenades.length >= 2) {
+          steps.push({ actionNames: allGrenades, count, ...(isOpt ? { optional: true } : {}) });
+          continue;
+        }
+      }
+      if (/\bmelee\b/i.test(part) && /\branged\b/i.test(part)) {
+        steps.push({ category: "anyAttack", count, ...(isOpt ? { optional: true } : {}) });
+        continue;
+      }
+    }
+
+    if (/\bcasts?\s+(?:a|one|an)?\s*force\s+power\b/i.test(part)) {
+      steps.push({ category: "forcePower", count, ...(isOpt ? { optional: true } : {}) });
+      continue;
+    }
+    if (/\bcasts?\s+(?:a|one|an)?\s*tech\s+power\b/i.test(part)) {
+      steps.push({ category: "techPower", count, ...(isOpt ? { optional: true } : {}) });
+      continue;
+    }
+    if (/\bcasts?\s+(?:a|one|an)?\s*power\b/i.test(part)) {
+      steps.push({ category: "anyPower", count, ...(isOpt ? { optional: true } : {}) });
+      continue;
+    }
+
+    const matched = _sbMaMatchRefName(part, refs);
+    if (matched) {
+      steps.push({ actionName: matched, count, ...(isOpt ? { optional: true } : {}) });
+      continue;
+    }
+
+    const cat = _sbMaCategoryFromPhrase(part);
+    if (cat) {
+      steps.push({ category: cat, count, ...(isOpt ? { optional: true } : {}) });
+    }
+  }
+
+  return _sbMaMergeDuplicateSteps(steps);
+}
+
+function _sbParseMultiattackSpec(rawText, actions, bonusActions, casting) {
+  const text = String(rawText || "").replace(/\s+/g, " ").trim();
+  if (!text) return { attackCount: 2, multiattackSpec: undefined };
+  const refs = _sbMaCollectRefs(actions, bonusActions, casting);
+  const cleanedFull = text.replace(/\bIt\s+can(?:'|’)?t\s+make\s+both\s+attacks\s+against\s+the\s+same\s+target\.?/i, "").trim();
+
+  let flatCount = 0;
+  const countMatches = [...cleanedFull.matchAll(/\b(one|two|three|four|five|six|seven|eight|twice|thrice|\d+)\s+(?:(?:melee|ranged|weapon|[A-Za-z0-9'\-]+\s+){0,3})?(?:attacks?|strikes?)\b/gi)];
+  for (const m of countMatches) {
+    const c = _sbMaCountToken(m[1]);
+    if (c && c > flatCount) flatCount = c;
+  }
+  if (!flatCount && /\battacks?\s+twice\b/i.test(cleanedFull)) flatCount = 2;
+  if (!flatCount && /\bcasts?\s+.+?\s+twice\b/i.test(cleanedFull)) flatCount = 2;
+
+  const withoutBonusNote = cleanedFull.replace(/\s+and\s+can\s+make\s+(?:one|two|three|\d+)\s+offhand[^.]*as\s+a\s+bonus\s+action\.?/i, ".").trim();
+  const isComplex = /\bor\b|\beither\b|\binstead\b|\bcan replace\b|\bmay replace\b|\balternatively\b|\band\b|\bplus\b|\bfollowed by\b|\bthen\b|:|\bforce power\b|\btech power\b|\bcast\b|\bcasts\b|\buse[sd]?\b|\bhalf\b/i.test(withoutBonusNote);
+
+  if (!isComplex) {
+    return { attackCount: Math.max(2, flatCount || 2), multiattackSpec: undefined };
+  }
+
+  const halfHpM = cleanedFull.match(/^(.+?)\s*(?:,\s*or\s+|\s+while\s+it\s+is\s+above\s+half\s+HP,?\s+and\s+)(.+?)(?:\s+if\s+it\s+has\s+half\s+its\s+hit\s+points\s+or\s+fewer|\s+while\s+below)\.?$/i);
+  if (halfHpM) {
+    const s1 = _sbMaParseBranchSteps(halfHpM[1], refs);
+    let s2 = _sbMaParseBranchSteps(halfHpM[2], refs);
+    if (s1.length && s2.length) {
+      if (s2.length === 1 && s2[0].category === "anyAttack" && s1.length === 1 && s1[0].actionName) {
+        s2 = [{ actionName: s1[0].actionName, count: s2[0].count, conditional: "halfHp" }];
+      } else {
+        s2 = s2.map(st => ({ ...st, conditional: "halfHp" }));
+      }
+      const modes = [
+        { id: "full_hp", label: s1.map(_sbMaStepLabel).join(" + ") + " (> Half HP)", steps: s1 },
+        { id: "half_hp", label: s2.map(_sbMaStepLabel).join(" + ") + " (≤ Half HP)", steps: s2 }
+      ];
+      const maxC = Math.max(flatCount, ...modes.map(m => m.steps.reduce((acc, st) => acc + st.count, 0)));
+      return { attackCount: Math.max(2, maxC), multiattackSpec: { modes } };
+    }
+  }
+
+  let preludeSteps = [];
+  let body = cleanedFull;
+  const preludeM = body.match(/^[^.]+?\b(can\s+use|uses?)\s+(?:its|his|her|their)\s+([^.]+?)\.\s*(?:It|He|She|They)\s+then\s+(.+)$/i);
+  if (preludeM) {
+    const preAct = _sbMaMatchRefName(preludeM[2], refs);
+    if (preAct) {
+      preludeSteps.push({ actionName: preAct, count: 1, optional: /^can\b/i.test(preludeM[1]) });
+      body = preludeM[3].trim();
+    }
+  }
+
+  let replaceSpec = null;
+  const insteadM = body.match(/\.\s*(?:It|He|She|They)\s+can\s+use\s+(?:its|his|her|their)\s+([^.]+?)\s+instead\s+of\s+(?:its|his|her|their)\s+([^.]+?)\.?$/i);
+  if (insteadM) {
+    const newAct = _sbMaMatchRefName(insteadM[1], refs);
+    const oldAct = _sbMaMatchRefName(insteadM[2], refs);
+    if (newAct && oldAct) {
+      replaceSpec = { kind: "insteadOf", newAct, oldAct };
+      body = body.slice(0, insteadM.index).trim();
+    }
+  } else {
+    const repOneM = body.match(/\.\s*(?:It|He|She|They)\s+can\s+replace\s+(?:one|a|an)\s+([^.]*?)\s*with\s+(?:a|an|one\s+use\s+of)?\s*([^.]+?)\.?$/i);
+    if (repOneM) {
+      const newAct = _sbMaMatchRefName(repOneM[2], refs);
+      const oldAct = _sbMaMatchRefName(repOneM[1], refs);
+      if (newAct) {
+        replaceSpec = { kind: "replaceOne", newAct, oldAct };
+        body = body.slice(0, repOneM.index).trim();
+      }
+    }
+  }
+
+  const eachRepM = body.match(/^(.+?),\s*each\s+of\s+which\s+(?:it|he|she|they)\s+can\s+replace\s+with\s+(?:one\s+use\s+of\s+|a\s+|an\s+)?([^.]+?)\.?$/i);
+  if (eachRepM) {
+    const baseSteps = _sbMaParseBranchSteps(eachRepM[1], refs);
+    const altAct = _sbMaMatchRefName(eachRepM[2], refs);
+    if (baseSteps.length === 1 && baseSteps[0].actionName && altAct && altAct !== baseSteps[0].actionName) {
+      const steps = [...preludeSteps, { actionNames: [baseSteps[0].actionName, altAct], count: baseSteps[0].count }];
+      const modes = [{ id: _sbMaSlug(steps.map(_sbMaStepLabel).join("_"), 0), label: steps.map(_sbMaStepLabel).join(" + "), steps }];
+      return { attackCount: Math.max(2, baseSteps[0].count), multiattackSpec: { modes } };
+    }
+  }
+
+  const choseM = body.match(/^(.+?)\s+and\s+can\s+choo?se\s+to\s+make\s+(.+?)\s+or\s+(.+?)\.?$/i);
+  if (choseM) {
+    const baseSteps = _sbMaParseBranchSteps(choseM[1], refs);
+    const opt1Steps = _sbMaParseBranchSteps(choseM[2], refs);
+    const opt2Steps = _sbMaParseBranchSteps(choseM[3], refs);
+    if (baseSteps.length && opt1Steps.length && opt2Steps.length) {
+      const m1Steps = _sbMaMergeDuplicateSteps([...preludeSteps, ...baseSteps, ...opt1Steps]);
+      const m2Steps = _sbMaMergeDuplicateSteps([...preludeSteps, ...baseSteps, ...opt2Steps]);
+      const modes = [
+        { id: _sbMaSlug(m1Steps.map(_sbMaStepLabel).join("_"), 0), label: m1Steps.map(_sbMaStepLabel).join(" + "), steps: m1Steps },
+        { id: _sbMaSlug(m2Steps.map(_sbMaStepLabel).join("_"), 1), label: m2Steps.map(_sbMaStepLabel).join(" + "), steps: m2Steps }
+      ];
+      if (modes[0].id === modes[1].id) modes[1].id += "_2";
+      const maxC = Math.max(flatCount, ...modes.map(m => m.steps.reduce((a, s) => a + s.count, 0)));
+      return { attackCount: Math.max(2, maxC), multiattackSpec: { modes } };
+    }
+  }
+
+  const thenOrM = body.match(/^(.+?)\s+and\s+then\s+can\s+make\s+(.+?)\s+or\s+(.+?)\.?$/i);
+  if (thenOrM) {
+    const baseSteps = _sbMaParseBranchSteps(thenOrM[1], refs);
+    const opt1Steps = _sbMaParseBranchSteps(thenOrM[2], refs);
+    const opt2Steps = _sbMaParseBranchSteps(thenOrM[3], refs);
+    if (baseSteps.length && opt1Steps.length && opt2Steps.length) {
+      const m1Steps = _sbMaMergeDuplicateSteps([...preludeSteps, ...baseSteps, ...opt1Steps]);
+      const m2Steps = _sbMaMergeDuplicateSteps([...preludeSteps, ...baseSteps, ...opt2Steps]);
+      const modes = [
+        { id: _sbMaSlug(m1Steps.map(_sbMaStepLabel).join("_"), 0), label: m1Steps.map(_sbMaStepLabel).join(" + "), steps: m1Steps },
+        { id: _sbMaSlug(m2Steps.map(_sbMaStepLabel).join("_"), 1), label: m2Steps.map(_sbMaStepLabel).join(" + "), steps: m2Steps }
+      ];
+      if (modes[0].id === modes[1].id) modes[1].id += "_2";
+      const maxC = Math.max(flatCount, ...modes.map(m => m.steps.reduce((a, s) => a + s.count, 0)));
+      return { attackCount: Math.max(2, maxC), multiattackSpec: { modes } };
+    }
+  }
+
+  const itThenM = body.match(/^([^.]+)\.\s*(?:It|He|She|They)\s+then\s+makes?\s+(.+?)\.?$/i);
+  if (itThenM) {
+    const baseSteps = _sbMaParseBranchSteps(itThenM[1], refs);
+    const tailSteps = _sbMaParseBranchSteps(itThenM[2], refs);
+    if (baseSteps.length && tailSteps.length) {
+      const merged = _sbMaMergeDuplicateSteps([...preludeSteps, ...baseSteps, ...tailSteps]);
+      const modes = [{ id: _sbMaSlug(merged.map(_sbMaStepLabel).join("_"), 0), label: merged.map(_sbMaStepLabel).join(" + "), steps: merged }];
+      const maxC = Math.max(flatCount, merged.reduce((a, s) => a + s.count, 0));
+      return { attackCount: Math.max(2, maxC), multiattackSpec: { modes } };
+    }
+  }
+
+  let rawBranches = body.split(/\s*(?:\.\s*Alternatively,?\s*|;\s*or\s+)/i).map(s => s.trim()).filter(Boolean);
+  const expandedBranches = [];
+  for (const rb of rawBranches) {
+    if (/:\s*/.test(rb) && !/\bor\s+(?:it|he|she|they|casts?|makes?|uses?|takes?|fires?)\b/i.test(rb)) {
+      expandedBranches.push(rb);
+      continue;
+    }
+    if (/\band\s+(?:uses?|fires?|throws?)\b/i.test(rb) && !/,\s*or\s+(?:it|he|she|they|casts?|makes?|fires?)\b/i.test(rb)) {
+      expandedBranches.push(rb);
+      continue;
+    }
+    const subParts = rb.split(/\s*,?\s+\bor\b\s+(?=(?:it|he|she|they|casts?|makes?|uses?|takes?|fires?|throws?|one|two|three|four|five|six|\d+)\b)/i);
+    if (subParts.length > 1) {
+      const looksLikeTopLevel = subParts.every(sp => sp.length >= 4) && !/\b(?:and|either)\s*$/i.test(subParts[0]);
+      if (looksLikeTopLevel) {
+        expandedBranches.push(...subParts.map(s => s.trim()));
+        continue;
+      }
+    }
+    expandedBranches.push(rb);
+  }
+
+  const modes = [];
+  const usedIds = new Set();
+  const pushMode = steps => {
+    const merged = _sbMaMergeDuplicateSteps(steps);
+    if (!merged.length) return;
+    const label = merged.map(_sbMaStepLabel).join(" + ");
+    let id = _sbMaSlug(label, modes.length);
+    let n = 2;
+    while (usedIds.has(id)) { id = _sbMaSlug(label, modes.length) + "_" + (n++); }
+    usedIds.add(id);
+    modes.push({ id, label, steps: merged });
+  };
+
+  for (const br of expandedBranches) {
+    const brSteps = _sbMaParseBranchSteps(br, refs);
+    if (!brSteps.length) continue;
+    const fullSteps = [...preludeSteps, ...brSteps];
+    pushMode(fullSteps);
+
+    if (replaceSpec) {
+      if (replaceSpec.kind === "insteadOf") {
+        const replaced = fullSteps.map(st =>
+          st.actionName === replaceSpec.oldAct ? { ...st, actionName: replaceSpec.newAct } : { ...st }
+        );
+        pushMode(replaced);
+      } else if (replaceSpec.kind === "replaceOne") {
+        const idx = fullSteps.findIndex(st =>
+          (replaceSpec.oldAct && st.actionName === replaceSpec.oldAct) ||
+          (!replaceSpec.oldAct && st.count >= 2 && (st.actionName || st.category))
+        );
+        if (idx >= 0) {
+          const nextSteps = fullSteps.map(st => ({ ...st }));
+          if (nextSteps[idx].count > 1) {
+            nextSteps[idx].count -= 1;
+            nextSteps.push({ actionName: replaceSpec.newAct, count: 1 });
+          } else {
+            nextSteps[idx] = { actionName: replaceSpec.newAct, count: 1 };
+          }
+          pushMode(nextSteps);
+        }
+      }
+    }
+  }
+
+  if (modes.length === 1 && modes[0].steps.length === 1 && !modes[0].steps[0].actionNames && !modes[0].steps[0].optional && !modes[0].steps[0].conditional && modes[0].steps[0].category !== "forcePower" && modes[0].steps[0].category !== "techPower" && modes[0].steps[0].category !== "anyPower") {
+    return { attackCount: Math.max(2, flatCount || modes[0].steps[0].count || 2), multiattackSpec: undefined };
+  }
+
+  const maxC = Math.max(flatCount || 0, ...modes.map(m => m.steps.reduce((a, s) => a + s.count, 0)));
+  return {
+    attackCount: Math.max(2, maxC || 2),
+    multiattackSpec: modes.length ? { modes } : undefined
+  };
+}
+
 function _sbNormalizeUnifiedRecord(raw, fallbackSource = "Homebrew", warnings = null) {
   if (!raw || typeof raw !== "object" || !raw.name) return null;
   const crInfo = typeof raw.cr === "string" || typeof raw.cr === "number"
@@ -963,15 +2526,37 @@ function _sbNormalizeUnifiedRecord(raw, fallbackSource = "Homebrew", warnings = 
     ? structuredClone(raw.reactions).map(r => ({ ...r, reactionKind: r.reactionKind || "standard" }))
     : undefined;
 
-  if (traits) traits.forEach(tr => _sbDeriveEntryEffects(tr, "trait"));
-  actions.forEach(act => {
+  const sbSlug = _sbSlug(raw.id || raw.name);
+  const maRefs = _sbMaCollectRefs(actions, bonusActions, normalizedCasting);
+  if (traits) traits.forEach((tr, idx) => _sbDeriveEntryEffects(tr, "trait", sbSlug, idx, maRefs));
+  actions.forEach((act, actIdx) => {
     if (/^multiattack\b/i.test(act?.name || "")) act.isMultiattack = true;
-    _sbDeriveEntryEffects(act, "action");
+    if (act && act.isMultiattack) {
+      const derivedMa = _sbParseMultiattackSpec(act.text || act.description || "", actions, bonusActions, normalizedCasting);
+      if (!(Number.isFinite(Number(act.attackCount)) && Number(act.attackCount) >= 1)) {
+        act.attackCount = derivedMa.attackCount;
+      }
+      if (!act.multiattackSpec && derivedMa.multiattackSpec) {
+        act.multiattackSpec = derivedMa.multiattackSpec;
+      }
+    }
+    _sbDeriveEntryEffects(act, "action", sbSlug, actIdx, maRefs);
   });
-  if (bonusActions) bonusActions.forEach(ba => _sbDeriveEntryEffects(ba, "bonusAction"));
-  if (reactions) reactions.forEach(rx => _sbDeriveEntryEffects(rx, "reaction"));
+  if (bonusActions) bonusActions.forEach((ba, idx) => _sbDeriveEntryEffects(ba, "bonusAction", sbSlug, idx, maRefs));
+  if (reactions) reactions.forEach((rx, idx) => _sbDeriveEntryEffects(rx, "reaction", sbSlug, idx, maRefs));
+
+  const legendaryNorm = raw.legendary ? structuredClone(raw.legendary) : undefined;
+  if (legendaryNorm && Array.isArray(legendaryNorm.actions)) {
+    legendaryNorm.actions.forEach((la, idx) => _sbDeriveEntryEffects(la, "legendary", sbSlug, idx, maRefs));
+  }
+  const lairNorm = raw.lair ? structuredClone(raw.lair) : undefined;
+  if (lairNorm && Array.isArray(lairNorm.actions)) {
+    lairNorm.actions.forEach((la, idx) => _sbDeriveEntryEffects(la, "lair", sbSlug, idx, maRefs));
+  }
 
   const topEffects = Array.isArray(raw.effects) && raw.effects.length ? structuredClone(raw.effects) : [];
+  const qualDefs = _sbDeriveQualifiedDefenseEffects(dmgRes, dmgImm, dmgVuln, topEffects);
+  if (qualDefs.length) topEffects.push(...qualDefs);
   const hasTraitBio = Array.isArray(traits) && traits.some(tr => Array.isArray(tr?.effects) && tr.effects.some(e => e?.type === "biologyRule"));
   const ctLow = String(raw.creatureType || "").toLowerCase();
   if (!hasTraitBio && !topEffects.some(e => e?.type === "biologyRule") && (/\bdroid\b/.test(ctLow) || /\bconstruct\b/.test(ctLow))) {
@@ -1017,8 +2602,8 @@ function _sbNormalizeUnifiedRecord(raw, fallbackSource = "Homebrew", warnings = 
     actions,
     ...(bonusActions?.length ? { bonusActions } : {}),
     ...(reactions?.length ? { reactions } : {}),
-    ...(raw.legendary ? { legendary: structuredClone(raw.legendary) } : {}),
-    ...(raw.lair ? { lair: structuredClone(raw.lair) } : {}),
+    ...(legendaryNorm ? { legendary: legendaryNorm } : {}),
+    ...(lairNorm ? { lair: lairNorm } : {}),
     ...(raw.audited === true ? { audited: true } : {}),
     ...(topEffects.length ? { effects: topEffects } : {}),
     ...(raw.components?.length ? { components: structuredClone(raw.components) } : {}),
@@ -1298,7 +2883,21 @@ function _sbApplyEntryOverlay(entries, overlayList) {
     if (ov.usesPerDay !== undefined) entry.usesPerDay = ov.usesPerDay;
     if (ov.reactionKind) entry.reactionKind = ov.reactionKind;
     if (ov.isMultiattack !== undefined) entry.isMultiattack = ov.isMultiattack;
+    if (ov.attackCount !== undefined) entry.attackCount = ov.attackCount;
+    if (ov.multiattackSpec) entry.multiattackSpec = structuredClone(ov.multiattackSpec);
     if (ov.cost !== undefined) entry.cost = ov.cost;
+    if (ov.resolutionKind) entry.resolutionKind = ov.resolutionKind;
+    if (ov.targetScope) entry.targetScope = _sbCanonicalTargetScope(ov.targetScope);
+    if (ov.standardActionId) entry.standardActionId = ov.standardActionId;
+    if (ov.delegateTo) entry.delegateTo = ov.delegateTo;
+    if (ov.delegateActionName) entry.delegateActionName = ov.delegateActionName;
+    if (Array.isArray(ov.delegateActionNames) && ov.delegateActionNames.length) entry.delegateActionNames = [...ov.delegateActionNames];
+    if (ov.delegatePowerFilter) entry.delegatePowerFilter = structuredClone(ov.delegatePowerFilter);
+    if (ov.aoe) entry.aoe = structuredClone(ov.aoe);
+    if (ov.save) entry.save = structuredClone(ov.save);
+    if (ov.damage) entry.damage = structuredClone(ov.damage);
+    if (Array.isArray(ov.riders) && ov.riders.length) entry.riders = structuredClone(ov.riders);
+    if (ov.onMiss) entry.onMiss = structuredClone(ov.onMiss);
     if (ov.attack) entry.attack = structuredClone(ov.attack);
     if (ov.durationSpec) entry.durationSpec = structuredClone(ov.durationSpec);
     if (Array.isArray(ov.turnTriggers) && ov.turnTriggers.length) entry.turnTriggers = structuredClone(ov.turnTriggers);
@@ -1395,6 +2994,7 @@ function _sbParseSingleMarkdownBlock(name, lines, fallbackSource = "Homebrew", w
   const standaloneCasting = { force: null, tech: null };
   const extraEffects = [];
   const sectionNotes = [];
+  let activeSharedPool = null;
 
   const flushPending = () => {
     if (pendingCasting) {
@@ -1407,6 +3007,9 @@ function _sbParseSingleMarkdownBlock(name, lines, fallbackSource = "Homebrew", w
     const cadenceMeta = _sbParseCadence(entryName);
     const isNoAction = /\(\s*no\s+action\s*\)/i.test(entryName);
     const targetSec = pendingEntry.forceSection || (isNoAction && (section === "actions" || section === "bonus") ? "traits" : section);
+    const sharedMeta = (activeSharedPool && activeSharedPool.section === targetSec && !cadenceMeta.usesPerDay && !cadenceMeta.uses && !cadenceMeta.rechargeMin)
+      ? { sharedResourceId: activeSharedPool.id }
+      : {};
 
     if (targetSec === "lair") {
       if (!lair) lair = { initiativeCount: 20, actions: [] };
@@ -1428,14 +3031,14 @@ function _sbParseSingleMarkdownBlock(name, lines, fallbackSource = "Homebrew", w
     } else if (targetSec === "reactions") {
       const isSpecialRx = /\(special\s+reaction\)/i.test(entryName);
       const cleanRxName = isSpecialRx ? _sbClean(entryName.replace(/\s*\(special\s+reaction\)/gi, "")) : entryName;
-      reactions.push({ name: cleanRxName, text, reactionKind: isSpecialRx ? "special" : "standard", ...cadenceMeta });
+      reactions.push({ name: cleanRxName, text, reactionKind: isSpecialRx ? "special" : "standard", ...cadenceMeta, ...sharedMeta });
     } else if (targetSec === "bonus") {
       const atk = _sbParseAttack(text);
-      bonusActions.push({ name: entryName, text, ...cadenceMeta, ...(atk ? { attack: atk } : {}) });
+      bonusActions.push({ name: entryName, text, ...cadenceMeta, ...sharedMeta, ...(atk ? { attack: atk } : {}) });
     } else if (targetSec === "actions") {
       const atk = _sbParseAttack(text);
       const isMulti = /^multiattack\b/i.test(entryName);
-      actions.push({ name: entryName, text, ...(isMulti ? { isMultiattack: true } : {}), ...cadenceMeta, ...(atk ? { attack: atk } : {}) });
+      actions.push({ name: entryName, text, ...(isMulti ? { isMultiattack: true } : {}), ...cadenceMeta, ...sharedMeta, ...(atk ? { attack: atk } : {}) });
     } else if (targetSec === "component" && curComp) {
       const atk = _sbParseAttack(text);
       if (atk || /attack|fire|move|action/i.test(text.slice(0, 80))) {
@@ -1444,7 +3047,7 @@ function _sbParseSingleMarkdownBlock(name, lines, fallbackSource = "Homebrew", w
         curComp.traits.push({ name: entryName, text, ...cadenceMeta });
       }
     } else {
-      traits.push({ name: entryName, text, ...cadenceMeta, ...(isNoAction ? { noAction: true } : {}) });
+      traits.push({ name: entryName, text, ...cadenceMeta, ...sharedMeta, ...(isNoAction ? { noAction: true } : {}) });
     }
     pendingEntry = null;
   };
@@ -1613,13 +3216,13 @@ function _sbParseSingleMarkdownBlock(name, lines, fallbackSource = "Homebrew", w
       const isHashHeading = secM[1].trim().startsWith("#");
       const secTitle = secM[2].trim();
       const secLow = secTitle.toLowerCase();
-      if (secLow === "traits" || secLow === "features" || secLow === "special traits") { flushPending(); section = "traits"; continue; }
-      if (secLow === "actions") { flushPending(); section = "actions"; continue; }
-      if (secLow === "bonus actions") { flushPending(); section = "bonus"; continue; }
-      if (secLow === "reactions") { flushPending(); section = "reactions"; continue; }
-      if (secLow === "legendary actions") { flushPending(); section = "legendary"; if (!legendary) legendary = { count: 3, intro: "", actions: [] }; continue; }
-      if (secLow === "lair actions") { flushPending(); section = "lair"; if (!lair) lair = { initiativeCount: 20, actions: [] }; continue; }
-      if (secLow === "regional effects") { flushPending(); section = "regional"; if (!lair) lair = { initiativeCount: 20, actions: [] }; continue; }
+      if (secLow === "traits" || secLow === "features" || secLow === "special traits") { flushPending(); activeSharedPool = null; section = "traits"; continue; }
+      if (secLow === "actions") { flushPending(); activeSharedPool = null; section = "actions"; continue; }
+      if (secLow === "bonus actions") { flushPending(); activeSharedPool = null; section = "bonus"; continue; }
+      if (secLow === "reactions") { flushPending(); activeSharedPool = null; section = "reactions"; continue; }
+      if (secLow === "legendary actions") { flushPending(); activeSharedPool = null; section = "legendary"; if (!legendary) legendary = { count: 3, intro: "", actions: [] }; continue; }
+      if (secLow === "lair actions") { flushPending(); activeSharedPool = null; section = "lair"; if (!lair) lair = { initiativeCount: 20, actions: [] }; continue; }
+      if (secLow === "regional effects") { flushPending(); activeSharedPool = null; section = "regional"; if (!lair) lair = { initiativeCount: 20, actions: [] }; continue; }
       if (/^(?:hull|control:|movement:|weapons?:|shields?:)/i.test(secTitle)) {
         flushPending();
         section = "component";
@@ -1679,9 +3282,22 @@ function _sbParseSingleMarkdownBlock(name, lines, fallbackSource = "Homebrew", w
       }
     } else if (section === "regional" && lair && Array.isArray(lair.regionalEffects) && lair.regionalEffects.length) {
       lair.fadeNote = _sbCleanProse((lair.fadeNote ? lair.fadeNote + " " : "") + line);
-    } else if ((section === "actions" || section === "bonus" || section === "reactions") && line) {
+    } else if ((section === "actions" || section === "bonus" || section === "reactions" || section === "traits") && line) {
       const cleanNote = _sbCleanProse(line);
-      if (cleanNote) sectionNotes.push(cleanNote);
+      const sharedM = cleanNote.match(/\b(\d+)\s+shared\s+uses?\s*(?:per\s+|\/\s*)?(day|long\s+rest|short\s+or\s+long\s+rest|short\s+rest|rest)\b(?:\s+of\s+([A-Z][A-Za-z0-9'’\- ]+?))?(?:\s+(?:for|between|among|across)\b|\s*[:.]|$)/i) ||
+        cleanNote.match(/\bshares?\s+(\d+)\s+uses?\s*(?:per\s+|\/\s*)?(day|long\s+rest|short\s+or\s+long\s+rest|short\s+rest|rest)\b(?:\s+of\s+([A-Z][A-Za-z0-9'’\- ]+?))?(?:\s+(?:for|between|among|across)\b|\s*[:.]|$)/i);
+      if (sharedM) {
+        const maxUses = parseInt(sharedM[1], 10);
+        const recharge = /short/i.test(sharedM[2]) ? "short" : "long";
+        const poolName = _sbClean((sharedM[3] || "").replace(/[:.]+$/, "")) || "Shared Uses";
+        const poolId = "sb_" + _sbSlug(sb.name) + "_" + _sbSlug(poolName);
+        if (maxUses > 0 && !extraEffects.some(e => e.type === "resourcePool" && e.id === poolId)) {
+          extraEffects.push({ type: "resourcePool", id: poolId, name: poolName, max: maxUses, recharge });
+        }
+        activeSharedPool = { id: poolId, name: poolName, max: maxUses, recharge, section };
+      } else if (cleanNote && section !== "traits") {
+        sectionNotes.push(cleanNote);
+      }
     }
   }
   flushPending();
@@ -1774,6 +3390,190 @@ function _sbParseSingleMarkdownBlock(name, lines, fallbackSource = "Homebrew", w
   return _sbNormalizeUnifiedRecord(sb, fallbackSource, warnings);
 }
 
+const SB_PDF_HEADER_LABELS = [
+  "Armor Class", "Hit Points", "Speed", "Saving Throws", "Skills",
+  "Damage Vulnerabilities", "Damage Resistances", "Damage Immunities",
+  "Condition Immunities", "Senses", "Languages", "Challenge", "Initiative"
+];
+const SB_PDF_HEADER_LABEL_RX = new RegExp("^(" + SB_PDF_HEADER_LABELS.map(l => l.replace(/\s+/g, "\\s+")).join("|") + ")\\s*:?\\s*(.*)$", "i");
+const SB_PDF_SECTION_RX = /^(Traits|Features|Special\s+Traits|Actions|Bonus\s+Actions|Reactions|Legendary\s+Actions|Lair\s+Actions|Regional\s+Effects)\s*:?$/i;
+const SB_PDF_ABILITY_RX = /^(STR|DEX|CON|INT|WIS|CHA)$/i;
+const SB_PDF_SUBTITLE_RX = /^(Tiny|Small|Medium|Large|Huge|Gargantuan)\s+[a-z]/i;
+
+function _sbLooksLikeVerticalPdfText(rawText) {
+  const txt = String(rawText || "").replace(/\r\n/g, "\n").trim();
+  if (!txt) return false;
+  // Already markdown or Fisto's Codex
+  if (/\*\*\s*(?:Armor\s+Class|Hit\s+Points)\s*\*\*/i.test(txt) || /^\|\s*STR\s*\|\s*DEX\s*\|/im.test(txt)) return false;
+  const hasAC = /^\s*Armor\s+Class\s*:?(?:\s+\d+|\s*\n\s*\d+)/im.test(txt);
+  const hasHP = /^\s*Hit\s+Points\s*:?(?:\s+\d+|\s*\n\s*\d+)/im.test(txt);
+  const hasVertStats = /^\s*STR\s*\n\s*\d+/im.test(txt) && /^\s*DEX\s*\n\s*\d+/im.test(txt) && /^\s*CON\s*\n\s*\d+/im.test(txt);
+  return Boolean((hasAC && hasHP) || (hasAC && hasVertStats) || (hasHP && hasVertStats));
+}
+
+function _sbTitleCaseAllCaps(line) {
+  const clean = _sbClean(line);
+  if (!clean) return clean;
+  if (clean === clean.toUpperCase() && /[A-Z]{3,}/.test(clean)) {
+    return clean.split(/\s+/).map(w => {
+      if (/[0-9\-]/.test(w) || w.length <= 2) return w;
+      return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+    }).join(" ");
+  }
+  return clean;
+}
+
+function _sbIsPdfEntryTitleLine(line) {
+  const s = _sbClean(line);
+  if (!s || s.length > 72) return false;
+  // Must end with period (standalone title line like "Force Resistance." or "Conquering Presence (1/Day).")
+  if (!/\.$/.test(s)) return false;
+  if (/^(?:Hit|Melee|Ranged|At|While|When|If|On|Each|One|The|It|He|She|They|A|An)\b/.test(s) && /\s/.test(s)) return false;
+  const core = s.replace(/\.$/, "").replace(/\s*\([^)]+\)\s*$/, "").trim();
+  if (!core || core.length > 52) return false;
+  const words = core.split(/\s+/);
+  if (words.length < 1 || words.length > 6) return false;
+  const smallWords = new Set(["of", "the", "a", "an", "in", "on", "to", "for", "and", "or", "with", "by", "from"]);
+  return words.every((w, idx) => {
+    if (idx > 0 && smallWords.has(w.toLowerCase())) return true;
+    return /^[A-Z][A-Za-z0-9'’\-]*$/.test(w);
+  });
+}
+
+function _sbSplitInlinePdfEntry(line) {
+  const s = _sbClean(line);
+  if (!s || s.length < 12) return null;
+  const m = s.match(/^([A-Z][A-Za-z0-9'’\-]+(?:\s+(?:[A-Z][A-Za-z0-9'’\-]+|of|the|a|an|in|on|to|for|and|or|with|by)){0,5}(?:\s*\([^)]+\))?)\.\s+([A-Z].+)$/);
+  if (!m) return null;
+  if (!_sbIsPdfEntryTitleLine(m[1] + ".")) return null;
+  return { title: _sbClean(m[1]), body: _sbClean(m[2]) };
+}
+
+function _sbNormalizeVerticalPdfText(rawText) {
+  const rawLines = String(rawText || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+  const lines = rawLines.map(l => _sbClean(l)).filter(Boolean);
+  if (!lines.length) return String(rawText || "");
+
+  const out = [];
+  let i = 0;
+
+  // 1. Header lines before first stat label (Title, optional role/descriptor, size/type/alignment subtitle)
+  const preHeader = [];
+  while (i < lines.length && !SB_PDF_HEADER_LABEL_RX.test(lines[i]) && !SB_PDF_ABILITY_RX.test(lines[i])) {
+    preHeader.push(lines[i]);
+    i++;
+  }
+  if (preHeader.length) {
+    const title = _sbTitleCaseAllCaps(preHeader[0]);
+    out.push("## " + title);
+    const subIdx = preHeader.findIndex((l, idx) => idx > 0 && SB_PDF_SUBTITLE_RX.test(l));
+    if (subIdx > 0) {
+      out.push("*" + preHeader[subIdx] + "*");
+    } else if (preHeader.length > 1) {
+      out.push("*" + preHeader[preHeader.length - 1] + "*");
+    }
+  } else {
+    out.push("## Imported Statblock");
+  }
+
+  // 2. Parse header stats, vertical ability table, sections, and entries
+  let inBody = false;
+  let curEntryTitle = "";
+  let curEntryTokens = [];
+  const flushPdfEntry = () => {
+    if (!curEntryTitle) return;
+    const body = curEntryTokens.join(" ").replace(/\s+/g, " ").trim();
+    out.push("***" + curEntryTitle + ".***" + (body ? " " + body : ""));
+    curEntryTitle = "";
+    curEntryTokens = [];
+  };
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    // Section heading (ACTIONS, BONUS ACTIONS, REACTIONS, LEGENDARY ACTIONS, etc.)
+    const secM = line.match(SB_PDF_SECTION_RX);
+    if (secM) {
+      flushPdfEntry();
+      inBody = true;
+      const rawSec = _sbClean(secM[1]).toLowerCase();
+      const canonSec = rawSec.replace(/\b\w/g, c => c.toUpperCase());
+      out.push("### " + canonSec);
+      i++;
+      continue;
+    }
+
+    // Vertical 6-ability block (STR / 20 (+5) / DEX / 11 (+0) ...)
+    if (!inBody && SB_PDF_ABILITY_RX.test(line)) {
+      const abVals = {};
+      let j = i;
+      while (j < lines.length && SB_PDF_ABILITY_RX.test(lines[j])) {
+        const ab = lines[j].toUpperCase();
+        j++;
+        if (j < lines.length && /^\d+(?:\s*\([+-]?\d+\))?$/.test(lines[j])) {
+          let val = lines[j];
+          j++;
+          if (j < lines.length && /^\([+-]?\d+\)$/.test(lines[j])) {
+            val += " " + lines[j];
+            j++;
+          }
+          abVals[ab] = val;
+        }
+      }
+      if (Object.keys(abVals).length >= 6) {
+        out.push("| STR | DEX | CON | INT | WIS | CHA |");
+        out.push("| --- | --- | --- | --- | --- | --- |");
+        out.push(`| ${abVals.STR || "10 (+0)"} | ${abVals.DEX || "10 (+0)"} | ${abVals.CON || "10 (+0)"} | ${abVals.INT || "10 (+0)"} | ${abVals.WIS || "10 (+0)"} | ${abVals.CHA || "10 (+0)"} |`);
+        i = j;
+        continue;
+      }
+    }
+
+    // Vertical or same-line header stat label
+    const hdrM = !inBody ? line.match(SB_PDF_HEADER_LABEL_RX) : null;
+    if (hdrM) {
+      const label = _sbClean(hdrM[1]).replace(/\b\w/g, c => c.toUpperCase());
+      let val = _sbClean(hdrM[2]);
+      i++;
+      if (!val && i < lines.length && !SB_PDF_HEADER_LABEL_RX.test(lines[i]) && !SB_PDF_ABILITY_RX.test(lines[i]) && !SB_PDF_SECTION_RX.test(lines[i])) {
+        val = lines[i];
+        i++;
+      }
+      out.push(`**${label}** ${val}`);
+      if (/^challenge$/i.test(label)) inBody = true;
+      continue;
+    }
+
+    // Body traits/actions: detect standalone title line ("Force Resistance.") or inline ("Force Resistance. the creature has...")
+    if (_sbIsPdfEntryTitleLine(line)) {
+      flushPdfEntry();
+      inBody = true;
+      curEntryTitle = line.replace(/\.$/, "").trim();
+      i++;
+      continue;
+    }
+    const inlineEnt = _sbSplitInlinePdfEntry(line);
+    if (inlineEnt) {
+      flushPdfEntry();
+      inBody = true;
+      curEntryTitle = inlineEnt.title;
+      curEntryTokens.push(inlineEnt.body);
+      i++;
+      continue;
+    }
+
+    inBody = true;
+    if (curEntryTitle) {
+      curEntryTokens.push(line);
+    } else {
+      out.push(line);
+    }
+    i++;
+  }
+  flushPdfEntry();
+  return out.join("\n");
+}
+
 function detectStatblockFormat(rawInput) {
   if (rawInput && typeof rawInput === "object") {
     const first = Array.isArray(rawInput) ? rawInput[0] : rawInput;
@@ -1797,6 +3597,9 @@ function detectStatblockFormat(rawInput) {
   }
   if (/\*\*\s*(?:Armor\s+Class|Hit\s+Points)\s*\*\*/i.test(txt) || /^\|\s*STR\s*\|\s*DEX\s*\|\s*CON\s*\|\s*INT\s*\|\s*WIS\s*\|\s*CHA\s*\|/im.test(txt)) {
     return "markdown";
+  }
+  if (_sbLooksLikeVerticalPdfText(txt)) {
+    return "pdf-text";
   }
   return "unknown";
 }
@@ -1840,7 +3643,8 @@ function parseStatblockInput(input, opts = {}) {
       }
     }
   } else {
-    const clean = _sbStripFistoMarkup(String(input || ""));
+    const rawStr = format === "pdf-text" ? _sbNormalizeVerticalPdfText(String(input || "")) : String(input || "");
+    const clean = _sbStripFistoMarkup(rawStr);
     const blocks = _sbSplitMarkdownBlocks(clean);
     const defaultSource = format === "fistos-codex" ? "Fisto's Codex" : _sbFullSource(opts.source, "Homebrew");
     for (const blk of blocks) {
@@ -1870,6 +3674,7 @@ function parseStatblockInput(input, opts = {}) {
     "sw5e-json": "SW5e Monster JSON",
     "unified-json": "SW5e Statblock JSON",
     "markdown": "Markdown Statblock",
+    "pdf-text": "PDF / Plain-Text Statblock",
     "fistos-codex": "Fisto's Codex Text"
   };
   return {
@@ -2129,6 +3934,44 @@ function _countStatblockStructuredEffects(sb) {
   return total;
 }
 
+function _isGmStatblockImportMode() {
+  return typeof getAppMode === "function" && getAppMode() === "gm" && !_sbImportOnImport;
+}
+
+function _finishGmStatblockSave(statblocks, sourceFilenames, opts = {}) {
+  const list = Array.isArray(statblocks) ? statblocks.filter(Boolean) : [];
+  if (!list.length) return { createdSlots: [], added: [] };
+  const charObjs = list.map((sb, i) => statblockToCharacter(sb, { filename: (sourceFilenames && sourceFilenames[i]) || "" }));
+  let createdSlots = [];
+  if (typeof createCharacterSlotsBatch === "function") {
+    createdSlots = createCharacterSlotsBatch(charObjs, {
+      activate: false,
+      render: false,
+      recordUndo: false
+    });
+  } else if (typeof createCharacterSlot === "function") {
+    for (const ch of charObjs) {
+      const rec = createCharacterSlot(ch, { activate: false, render: false });
+      if (rec) createdSlots.push(rec);
+    }
+  }
+  let addRes = { added: [], encounterName: "" };
+  if (opts.addToEncounter && typeof addImportedStatblocksToGmEncounter === "function") {
+    addRes = addImportedStatblocksToGmEncounter(list);
+  }
+  const count = list.length;
+  const label = count === 1 ? list[0].name : (count + " statblocks");
+  const msg = addRes.added.length
+    ? ("Imported " + label + " and added to " + (addRes.encounterName || "encounter") + ".")
+    : ("Imported " + label + " to library.");
+  if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+  if (typeof showGmWorkspaceNotice === "function") showGmWorkspaceNotice(msg);
+  if (typeof restoreDialogFocus === "function") {
+    restoreDialogFocus(opts.trigger || null, getElementById("gmImportStatblockBtn") || getElementById("modeGmBtn"));
+  }
+  return { createdSlots, added: addRes.added, message: msg };
+}
+
 function _isStatblockBatchMode() {
   return Boolean(_sbImportDraft && Array.isArray(_sbImportDraft.statblocks) && _sbImportDraft.statblocks.length > 1 && !_sbImportOnImport);
 }
@@ -2136,21 +3979,27 @@ function _isStatblockBatchMode() {
 function _handoffStatblockImportToCreator(targetIdx) {
   const dlg = getElementById("statblockImportModal");
   if (!dlg || !_sbImportDraft || !_sbImportDraft.statblocks[targetIdx]) return;
+  const gmMode = _isGmStatblockImportMode();
+  const addToEnc = gmMode && Boolean(getElementById("sbImportAddToEnc")?.checked && !getElementById("sbImportAddToEncWrap")?.hidden);
   const customImport = _sbImportOnImport;
   const customCancel = _sbImportOnCancel;
   const customActionLabel = _sbImportActionLabel;
   const origTrigger = dlg._trigger || document.activeElement || null;
+  const sourceFilename = _sbImportDraft.sourceFilenames?.[targetIdx] || _sbImportDraft.filename || "";
   _sbImportOnImport = null;
   _sbImportOnCancel = null;
   _sbImportActionLabel = "";
   const hasCurrent = Boolean(typeof app !== "undefined" && app.character);
   const newSlotEl = getElementById("sbImportNewSlot");
-  const asNewSlot = !hasCurrent || !newSlotEl || newSlotEl.closest("#sbImportNewSlotWrap")?.hidden || Boolean(newSlotEl.checked);
+  const asNewSlot = gmMode || !hasCurrent || !newSlotEl || newSlotEl.closest("#sbImportNewSlotWrap")?.hidden || Boolean(newSlotEl.checked);
+  const gmSaveCallback = gmMode
+    ? (savedSb => _finishGmStatblockSave([savedSb], [sourceFilename], { addToEncounter: addToEnc, trigger: origTrigger }))
+    : customImport;
   const handoff = buildStatblockImportEditHandoff(_sbImportDraft, targetIdx, {
     asNewSlot,
-    onSave: customImport,
+    onSave: gmSaveCallback,
     onCancel: customCancel,
-    actionLabel: customActionLabel
+    actionLabel: gmMode ? (addToEnc ? "Save & add to encounter" : "Save to library") : customActionLabel
   });
   if (!handoff) return;
   dlg._skipTriggerFocus = true;
@@ -2238,6 +4087,10 @@ function _ensureStatblockImportModal() {
         <input type="checkbox" id="sbImportNewSlot" checked>
         <span id="sbImportNewSlotLabel">Save as a new local slot</span>
       </label>
+      <label id="sbImportAddToEncWrap" class="sbImportCheck" hidden>
+        <input type="checkbox" id="sbImportAddToEnc" checked>
+        <span id="sbImportAddToEncLabel">Also add to active encounter</span>
+      </label>
     </div>
     <footer class="row wrap dialogFooter restFooter sbImportFooter">
       <button type="button" id="cancelStatblockImport">Cancel</button>
@@ -2262,10 +4115,13 @@ function _ensureStatblockImportModal() {
     dlg._trigger = null;
     if (!skip && typeof onCancel === "function") { onCancel(); return; }
     if (!skip) {
+      const isGm = typeof getAppMode === "function" && getAppMode() === "gm";
       const emptyEl = getElementById("emptySheet");
-      const fallback = (emptyEl && !emptyEl.hidden)
-        ? (getElementById("emptyImportStatblockBtn") || getElementById("sheetMenuBtn"))
-        : getElementById("sheetMenuBtn");
+      const fallback = isGm
+        ? (getElementById("gmImportStatblockBtn") || getElementById("modeGmBtn"))
+        : ((emptyEl && !emptyEl.hidden)
+          ? (getElementById("emptyImportStatblockBtn") || getElementById("sheetMenuBtn"))
+          : getElementById("sheetMenuBtn"));
       if (typeof restoreDialogFocus === "function") {
         restoreDialogFocus(trig, fallback);
       } else if (trig && trig.isConnected && typeof trig.focus === "function") {
@@ -2370,8 +4226,14 @@ function _ensureStatblockImportModal() {
     _handoffStatblockImportToCreator(_sbImportSelectedIdx);
   });
 
+  getElementById("sbImportAddToEnc")?.addEventListener("change", () => {
+    _updateStatblockImportActionBar();
+  });
+
   getElementById("confirmStatblockImport").addEventListener("click", () => {
     if (!_sbImportDraft || !_sbImportDraft.statblocks.length) return;
+    const gmMode = _isGmStatblockImportMode();
+    const origTrigger = dlg._trigger || null;
     const customImport = _sbImportOnImport;
     _sbImportOnImport = null;
     _sbImportOnCancel = null;
@@ -2387,6 +4249,26 @@ function _ensureStatblockImportModal() {
     }
 
     const list = _sbImportDraft.statblocks;
+    if (gmMode) {
+      const addToEnc = Boolean(getElementById("sbImportAddToEnc")?.checked && !getElementById("sbImportAddToEncWrap")?.hidden);
+      let selectedSbs = [];
+      let selectedFiles = [];
+      if (list.length > 1) {
+        const selection = buildStatblockBatchSelection(_sbImportDraft, _sbImportCheckedSet, _sbImportSelectedIdx);
+        if (!selection.statblocks.length) return;
+        selectedSbs = selection.statblocks;
+        selectedFiles = selection.sourceFilenames || [];
+      } else {
+        const sb = list[_sbImportSelectedIdx] || list[0];
+        if (!sb) return;
+        selectedSbs = [sb];
+        selectedFiles = [_sbImportDraft.filename || ""];
+      }
+      dlg._skipTriggerFocus = true;
+      dlg.close();
+      _finishGmStatblockSave(selectedSbs, selectedFiles, { addToEncounter: addToEnc, trigger: origTrigger });
+      return;
+    }
     const hasCurrent = Boolean(typeof app !== "undefined" && app.character);
 
     if (list.length > 1) {
@@ -2486,6 +4368,11 @@ function _updateStatblockImportActionBar() {
   const selectNoneBtn = getElementById("sbImportSelectNoneBtn");
   const newSlotWrap = getElementById("sbImportNewSlotWrap");
   const newSlotLbl = getElementById("sbImportNewSlotLabel");
+  const addToEncWrap = getElementById("sbImportAddToEncWrap");
+  const addToEncChk = getElementById("sbImportAddToEnc");
+  const addToEncLbl = getElementById("sbImportAddToEncLabel");
+  const gmMode = _isGmStatblockImportMode();
+  const activeEnc = gmMode && typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null;
 
   if (!_sbImportDraft || !_sbImportDraft.statblocks?.length) {
     if (confirmBtn) {
@@ -2500,6 +4387,7 @@ function _updateStatblockImportActionBar() {
     if (batchControls) batchControls.hidden = true;
     if (selectedMeta) selectedMeta.textContent = "";
     if (newSlotWrap) newSlotWrap.hidden = true;
+    if (addToEncWrap) addToEncWrap.hidden = true;
     return;
   }
 
@@ -2511,6 +4399,18 @@ function _updateStatblockImportActionBar() {
     editBtn.disabled = false;
     editBtn.removeAttribute("title");
   }
+
+  if (addToEncWrap) {
+    if (gmMode && activeEnc) {
+      addToEncWrap.hidden = false;
+      if (addToEncLbl) {
+        addToEncLbl.textContent = "Also add to active encounter (" + activeEnc.name + ") — stays in GM Mode";
+      }
+    } else {
+      addToEncWrap.hidden = true;
+    }
+  }
+  const willAddToEnc = Boolean(gmMode && activeEnc && addToEncChk?.checked);
 
   if (batchMode) {
     const count = _sbImportCheckedSet.size;
@@ -2527,13 +4427,13 @@ function _updateStatblockImportActionBar() {
       else selectNoneBtn.removeAttribute("title");
     }
     if (confirmBtn) {
-      confirmBtn.textContent = `Import selected (${count})`;
+      confirmBtn.textContent = willAddToEnc ? `Import & add (${count})` : `Import selected (${count})`;
       confirmBtn.disabled = count === 0;
       if (count === 0) confirmBtn.title = "Select at least one statblock to import";
       else confirmBtn.removeAttribute("title");
     }
     if (newSlotWrap) {
-      if (count === 1 && hasCurrent) {
+      if (!gmMode && count === 1 && hasCurrent) {
         newSlotWrap.hidden = false;
         if (newSlotLbl) newSlotLbl.textContent = "Save as a new local slot (keep " + (app.character.profile?.name || "current sheet") + ")";
       } else {
@@ -2544,12 +4444,12 @@ function _updateStatblockImportActionBar() {
     if (batchControls) batchControls.hidden = true;
     if (selectedMeta) selectedMeta.textContent = "";
     if (confirmBtn) {
-      confirmBtn.textContent = _sbImportActionLabel || "Import statblock";
+      confirmBtn.textContent = _sbImportActionLabel || (gmMode ? (willAddToEnc ? "Import & add to encounter" : "Import to library") : "Import statblock");
       confirmBtn.disabled = false;
       confirmBtn.removeAttribute("title");
     }
     if (newSlotWrap) {
-      if (hasCurrent && !_sbImportOnImport) {
+      if (!gmMode && hasCurrent && !_sbImportOnImport) {
         newSlotWrap.hidden = false;
         if (newSlotLbl) newSlotLbl.textContent = "Save as a new local slot (keep " + (app.character.profile?.name || "current sheet") + ")";
       } else {
@@ -2806,6 +4706,8 @@ function openStatblockImportModal(trigger = null, opts = {}) {
   if (ta) ta.value = "";
   const mf = getElementById("sbImportMultiFilter");
   if (mf) mf.value = "";
+  const addToEnc = getElementById("sbImportAddToEnc");
+  if (addToEnc) addToEnc.checked = true;
   _renderStatblockImportPreview();
   if (!dlg.open) dlg.showModal();
   getElementById("statblockImportTitle")?.focus();

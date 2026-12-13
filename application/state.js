@@ -1,4 +1,4 @@
-const SW5E_APP_VERSION = "v649";
+const SW5E_APP_VERSION = "v1503";
 const storageKey = "sw5e-character-viewer:v1";
 const historyLimit = 30;
 const SAVE_DEBOUNCE_MS = 180;
@@ -28,13 +28,13 @@ function _deepEqual(a, b) {
   return true;
 }
 
-const COMBAT_HP_KEYS = Object.freeze(new Set(["hp", "temp", "tempSource", "death"]));
+const COMBAT_HP_KEYS = Object.freeze(new Set(["hp", "temp", "tempSource", "tempHpSource", "death"]));
 const COMBAT_MANA_ONLY_KEYS = Object.freeze(new Set([
   "forceUsed", "techUsed", "tempForce", "tempTech", "tempForcePoints", "tempTechPoints",
   "highLevelCasting", "hitDice", "hitDiceByDie"
 ]));
 const COMBAT_ACTION_RESOURCE_KEYS = Object.freeze(new Set([
-  "spent", "focusUsed", "superiorityUsed", "statblockState"
+  "spent", "focusUsed", "superiorityUsed", "statblockState", "tempMaxPoolReductions"
 ]));
 const COMBAT_EFFECT_KEYS = Object.freeze(new Set([
   "effects", "concentration", "concentration2", "rage", "reckless"
@@ -59,11 +59,13 @@ const AUDIT_EXEMPT_SESSION_KEYS = Object.freeze(new Set([
   "factionSymbol",
   "factionSymbolLayout",
   "uiDecorators",
+  "appearanceOverrides",
   "portrait",
   "companions",
   "encumbranceMode",
   "consumeGear",
-  "combatTab"
+  "combatTab",
+  "animatedWeaponDefaults"
 ]));
 const _SKILL_AFFECTING_EFFECT_TYPES = Object.freeze(new Set([
   "abilityBonus", "abilityFloor", "abilityCapRaise", "proficiency",
@@ -236,7 +238,7 @@ function _actionsStateAffectedByEffectChange(prevChar, nextChar, changedKeys) {
 
   // Detect same-name effect mutations (e.g., selfOrAllies targetScope flip, pickNonProfSave choice change, charges/surgeActive)
   const mutatedNames = new Set();
-  const effMetaSig = e => JSON.stringify([e?.choice || "", e?.targetScope || "", e?.auraRadius || "", e?.charges ?? "", Boolean(e?.surgeActive)]);
+  const effMetaSig = e => JSON.stringify([e?.choice || "", e?.targetScope || "", e?.targetMode || "", e?.auraRadius || "", e?.charges ?? "", Boolean(e?.surgeActive), Array.isArray(e?.animatedWeapons) ? e.animatedWeapons : null]);
   const prevByName = new Map();
   for (const e of prevEffArr) {
     const nm = norm(e?.name);
@@ -265,6 +267,8 @@ function _actionsStateAffectedByEffectChange(prevChar, nextChar, changedKeys) {
     if (!en || !changedEffectNames.has(en)) continue;
     const sk = String(e?.source?.kind || "");
     if (sk === "fightingStyle" || sk === "fightingMastery") return true;
+    if (Array.isArray(e?.animatedWeapons) && e.animatedWeapons.length) return true;
+    if (typeof powerRule === "function" && Boolean(powerRule(e?.name)?.weaponSelectSpec)) return true;
     const sn = norm(e?.source?.name);
     if (sn) changedEffectNames.add(sn);
   }
@@ -379,6 +383,10 @@ function classifyRenderScope(prevChar, nextChar) {
     if (!scope.actions && touchedManaOnly && _actorHasActionAffordabilityBoundaryCrossing(nextChar.profile, prevSess, nextSess, changedKeys)) {
       scope.actions = true;
     }
+    if (changedKeys.has("tempMaxPoolReductions")) {
+      scope.effects = true;
+      scope.health = true;
+    }
     if (changedKeys.has("statblockState") && nextChar.profile.isStatblock) {
       scope.binder = true;
     }
@@ -477,8 +485,26 @@ function _compactHistoryForStorage(hist, activeChar) {
       out[i] = entry;
       continue;
     }
-    if (entry.slotUndo || !entry.character || !entry.character.profile || !entry.character.session || !refChar) {
+    if (entry.globalAppearanceUndo || entry.globalRulesUndo) {
       out[i] = entry;
+      continue;
+    }
+    if (entry.libraryUndo) {
+      out[i] = entry;
+      refChar = entry.libraryUndo.previousCharacter && entry.libraryUndo.previousCharacter.profile && entry.libraryUndo.previousCharacter.session
+        ? entry.libraryUndo.previousCharacter
+        : null;
+      continue;
+    }
+    if (entry.slotUndo || !entry.character || !entry.character.profile || !entry.character.session || !refChar) {
+      if (entry.gmStatblockUndo || entry.gmEncounterUndo) {
+        const cleaned = Object.assign({}, entry);
+        delete cleaned.gmStatblockUndo;
+        delete cleaned.gmEncounterUndo;
+        out[i] = cleaned;
+      } else {
+        out[i] = entry;
+      }
       refChar = entry.character && entry.character.profile && entry.character.session ? entry.character : null;
       continue;
     }
@@ -511,6 +537,17 @@ function _expandHistoryFromStorage(rawHist, activeChar) {
   for (let i = rawHist.length - 1; i >= 0; i--) {
     const entry = rawHist[i];
     if (!entry || typeof entry !== "object") continue;
+    if (entry.globalAppearanceUndo || entry.globalRulesUndo) {
+      out[i] = entry;
+      continue;
+    }
+    if (entry.libraryUndo) {
+      out[i] = entry;
+      refChar = entry.libraryUndo.previousCharacter && entry.libraryUndo.previousCharacter.profile && entry.libraryUndo.previousCharacter.session
+        ? entry.libraryUndo.previousCharacter
+        : null;
+      continue;
+    }
     if (entry.slotUndo) {
       out[i] = entry;
       refChar = entry.slotUndo.previousCharacter && entry.slotUndo.previousCharacter.profile && entry.slotUndo.previousCharacter.session
@@ -559,6 +596,7 @@ const DEFAULT_BASE_THEME = "starfield";
 const DEFAULT_ABILITY_DISPLAY_MODE = "mod-first";
 const ABILITY_DISPLAY_MODES = Object.freeze(["mod-first", "score-first"]);
 const DEFAULT_HIDE_UNAVAILABLE_CONDITIONAL_ACTIONS = true;
+const DEFAULT_HIDE_EXHAUSTED_RESOURCE_ACTIONS = false;
 const DEFAULT_ALIGNMENT_FORCE_COLOR = true;
 const DEFAULT_SHEET_WIDTH = "standard";
 const SHEET_WIDTH_PRESETS = Object.freeze([
@@ -596,31 +634,32 @@ const BASE_THEMES = Object.freeze([
   Object.freeze({ id: "ship-hud", label: "Ship HUD", summary: "Tactical cockpit wireframe display & targeting reticles", ready: true })
 ]);
 
+const _mkSkin = (id, label, summary, crest, dark, light, extra) => Object.freeze({ id, label, summary, crestUrl: crest ? "assets/factions/" + crest + ".svg" : "", ...(extra || {}), swatches: Object.freeze({ dark: Object.freeze(dark), light: Object.freeze(light) }), ready: true });
 const FACTION_SKINS = Object.freeze([
-  Object.freeze({ id: "", label: "None (Default)", summary: "No faction skin overlay", crestUrl: "", swatches: Object.freeze({ dark: Object.freeze(["#141c23", "#76c1f8", "#eab95c"]), light: Object.freeze(["#ffffff", "#0c5f96", "#8a5e00"]) }), ready: true }),
-  Object.freeze({ id: "old-republic", label: "Old Republic", summary: "Deep Coruscant navy, holo-blue & Senate gold", crestUrl: "assets/factions/old-republic.svg", swatches: Object.freeze({ dark: Object.freeze(["#0f1a2e", "#7ac7ff", "#ecc066"]), light: Object.freeze(["#fafcff", "#0b5a96", "#8f630c"]) }), ready: true }),
-  Object.freeze({ id: "galactic-republic", label: "Galactic Republic", summary: "Titanium slate, armor steel & Clone crimson", crestUrl: "assets/factions/galactic-republic.svg", swatches: Object.freeze({ dark: Object.freeze(["#161b22", "#76c4ff", "#c62e38"]), light: Object.freeze(["#fcfdff", "#0d5898", "#ac202a"]) }), ready: true }),
-  Object.freeze({ id: "sith-empire", label: "Sith Empire", summary: "Cold obsidian-gunmetal, Imperial red & steel-white", crestUrl: "assets/factions/sith-empire.svg", swatches: Object.freeze({ dark: Object.freeze(["#101217", "#92ccf8", "#d62630"]), light: Object.freeze(["#f9fafc", "#0e5492", "#b01822"]) }), ready: true }),
-  Object.freeze({ id: "jedi-order", label: "Jedi Order", summary: "Calm temple slate, parchment-gold & saber cyan/emerald", crestUrl: "assets/factions/jedi-order.svg", swatches: Object.freeze({ dark: Object.freeze(["#151b21", "#6ed6e8", "#daba72"]), light: Object.freeze(["#fcfbf7", "#0b667a", "#9a721c"]) }), ready: true }),
-  Object.freeze({ id: "sith", label: "Sith", summary: "Deep obsidian, Sith crimson & ember gold", crestUrl: "assets/factions/sith.svg", swatches: Object.freeze({ dark: Object.freeze(["#140c0f", "#ff8680", "#d82430"]), light: Object.freeze(["#fdfaf9", "#a21822", "#845208"]) }), ready: true }),
-  Object.freeze({ id: "mandalorian", label: "Mandalorian", summary: "Brushed beskar gunmetal, tarnished silver & forge-orange/sage-teal", crestUrl: "assets/factions/mandalorian.svg", swatches: Object.freeze({ dark: Object.freeze(["#171b1f", "#6ecac0", "#ec8436"]), light: Object.freeze(["#f6f8f9", "#126c66", "#9c480a"]) }), ready: true }),
-  Object.freeze({ id: "bounty-hunter", label: "Bounty Hunter / Guild", summary: "Weathered olive-charcoal, amber-ochre & rust with chain-code strip", crestUrl: "assets/factions/bounty-hunter-house-benelex.svg", aurebeshDecode: true, swatches: Object.freeze({ dark: Object.freeze(["#171a15", "#e8b858", "#e0a844"]), light: Object.freeze(["#f8f7f2", "#804e08", "#923e0e"]) }), ready: true }),
-  Object.freeze({ id: "hutt-cartel", label: "Hutt Cartel", summary: "Smoky plum-charcoal, tarnished gold & cantina-jade with credit-chip pips", crestUrl: "assets/factions/hutt-cartel.svg", swatches: Object.freeze({ dark: Object.freeze(["#1a121c", "#68d6b2", "#cea856"]), light: Object.freeze(["#faf6f8", "#106c56", "#84560c"]) }), ready: true }),
-  Object.freeze({ id: "galactic-empire", label: "Galactic Empire", summary: "Imperial gunmetal, crisp crimson & stark military corners with rank-plaque pips", crestUrl: "assets/factions/galactic-empire.svg", swatches: Object.freeze({ dark: Object.freeze(["#14171c", "#78c6fa", "#d0242e"]), light: Object.freeze(["#f8fafc", "#105c96", "#86560a"]) }), ready: true }),
-  Object.freeze({ id: "rebel-alliance", label: "Rebel Alliance", summary: "Olive-charcoal, flightsuit orange & field-stencil corners with domino pips", crestUrl: "assets/factions/rebel-alliance.svg", swatches: Object.freeze({ dark: Object.freeze(["#161b16", "#7cc8f8", "#e86c2a"]), light: Object.freeze(["#f9f9f4", "#0e5e94", "#865408"]) }), ready: true }),
-  Object.freeze({ id: "cis", label: "Confederacy of Independent Systems", summary: "Navy-slate, droid-console cyan & amber with angled separatist corners and 60° hex pips", crestUrl: "assets/factions/cis.svg", swatches: Object.freeze({ dark: Object.freeze(["#0f1724", "#5ed4f6", "#4acef2"]), light: Object.freeze(["#f6fafe", "#08608a", "#8a5204"]) }), ready: true }),
-  Object.freeze({ id: "new-republic", label: "New Republic", summary: "Midnight-navy, cobalt & gold with diplomatic corners and command-dot pips", crestUrl: "assets/factions/new-republic.svg", swatches: Object.freeze({ dark: Object.freeze(["#0d1528", "#76b2ff", "#5698f8"]), light: Object.freeze(["#f7faff", "#144ea6", "#865606"]) }), ready: true }),
-  Object.freeze({ id: "first-order", label: "First Order", summary: "Obsidian, crimson & chrome with razor-edged corners and cuff-bar pips", crestUrl: "assets/factions/first-order.svg", swatches: Object.freeze({ dark: Object.freeze(["#0e0f13", "#86c4fc", "#e01e2c"]), light: Object.freeze(["#fafbfd", "#124e98", "#885604"]) }), ready: true }),
-  Object.freeze({ id: "resistance", label: "Resistance", summary: "Weathered olive, burnt orange & patchwork-bracket corners with field-cell pips", crestUrl: "assets/factions/resistance.svg", swatches: Object.freeze({ dark: Object.freeze(["#1a1a13", "#7ecaf6", "#de5c22"]), light: Object.freeze(["#fbf9f2", "#105c92", "#865206"]) }), ready: true }),
-  Object.freeze({ id: "fulcrum", label: "Fulcrum", summary: "Indigo-slate, saber white & cyan with covert-ops corners and chevron-node pips", crestUrl: "assets/factions/fulcrum.svg", swatches: Object.freeze({ dark: Object.freeze(["#111523", "#68daf6", "#5cd4f2"]), light: Object.freeze(["#f8fafe", "#0a608a", "#845408"]) }), ready: true }),
-  Object.freeze({ id: "galactic-senate", label: "Galactic Senate", summary: "Midnight-blue, royal blue & bronze with classical architectural corners and rotunda-arc pips", crestUrl: "assets/factions/galactic-senate.svg", swatches: Object.freeze({ dark: Object.freeze(["#0e1526", "#78b8fc", "#ce985c"]), light: Object.freeze(["#f9fafd", "#1852a8", "#845212"]) }), ready: true }),
-  Object.freeze({ id: "black-sun", label: "Black Sun", summary: "Obsidian-indigo, emerald & gold with syndicate faceted corners and solar-ray pips", crestUrl: "assets/factions/black-sun.svg", swatches: Object.freeze({ dark: Object.freeze(["#100f1f", "#5ed6a8", "#2ecc8a"]), light: Object.freeze(["#f9f8fd", "#0c6c4c", "#84560c"]) }), ready: true }),
-  Object.freeze({ id: "crimson-dawn", label: "Crimson Dawn", summary: "Velvet-burgundy, blood-crimson & gold with luxe underworld corners and crescent-node pips", crestUrl: "assets/factions/crimson-dawn.svg", swatches: Object.freeze({ dark: Object.freeze(["#1c0c12", "#f492a0", "#ce243a"]), light: Object.freeze(["#fef9fa", "#9c1830", "#84540c"]) }), ready: true }),
-  Object.freeze({ id: "pyke-syndicate", label: "Pyke Syndicate", summary: "Mine-obsidian & amber-kessoline with mask-slit beveled corners and crystalline spice-cell pips", crestUrl: "assets/factions/pyke-syndicate.svg", swatches: Object.freeze({ dark: Object.freeze(["#16130f", "#f6b248", "#ec9a2a"]), light: Object.freeze(["#fdfbf6", "#924e0a", "#7c520a"]) }), ready: true }),
-  Object.freeze({ id: "chiss-ascendancy", label: "Chiss Ascendancy", summary: "Glacial-navy, ice-cyan & crimson with strict 90° minimalist corners and precision-grid pips", crestUrl: "assets/factions/chiss-ascendancy.svg", swatches: Object.freeze({ dark: Object.freeze(["#0d1522", "#66daf6", "#58d4f4"]), light: Object.freeze(["#f8fbff", "#065e86", "#7e5206"]) }), ready: true }),
-  Object.freeze({ id: "eternal-empire", label: "Eternal Empire", summary: "Spire-charcoal, royal gold & cyan with Zakuul art-deco filigree corners and gilded-spire pips", crestUrl: "assets/factions/eternal-empire.svg", swatches: Object.freeze({ dark: Object.freeze(["#12141a", "#58daee", "#e6ba4c"]), light: Object.freeze(["#fcfaf6", "#08627a", "#7c5408"]) }), ready: true }),
-  Object.freeze({ id: "inquisitorius", label: "Inquisitorius", summary: "Abyssal-black, crimson & chrome with gothic-cut corners and inquisitor-notch pips", crestUrl: "assets/factions/galactic-empire.svg", swatches: Object.freeze({ dark: Object.freeze(["#0f0e13", "#b8cee8", "#e02638"]), light: Object.freeze(["#fafafc", "#204a76", "#7c5006"]) }), ready: true }),
-  Object.freeze({ id: "trade-federation", label: "Trade Federation", summary: "Ledger-slate, bronze & teal with corporate-ledger corners and tally-bar pips", crestUrl: "assets/factions/trade-federation.svg", swatches: Object.freeze({ dark: Object.freeze(["#12181e", "#58d2cc", "#ce944c"]), light: Object.freeze(["#fbfcfb", "#0c6866", "#7e5210"]) }), ready: true })
+  _mkSkin("","None (Default)","No faction skin overlay","",["#141c23","#76c1f8","#eab95c"],["#ffffff","#0c5f96","#8a5e00"]),
+  _mkSkin("old-republic","Old Republic","Deep Coruscant navy, holo-blue & Senate gold","old-republic",["#0f1a2e","#7ac7ff","#ecc066"],["#fafcff","#0b5a96","#8f630c"]),
+  _mkSkin("galactic-republic","Galactic Republic","Titanium slate, armor steel & Clone crimson","galactic-republic",["#161b22","#76c4ff","#c62e38"],["#fcfdff","#0d5898","#ac202a"]),
+  _mkSkin("sith-empire","Sith Empire","Cold obsidian-gunmetal, Imperial red & steel-white","sith-empire",["#101217","#92ccf8","#d62630"],["#f9fafc","#0e5492","#b01822"]),
+  _mkSkin("jedi-order","Jedi Order","Calm temple slate, parchment-gold & saber cyan/emerald","jedi-order",["#151b21","#6ed6e8","#daba72"],["#fcfbf7","#0b667a","#9a721c"]),
+  _mkSkin("sith","Sith","Deep obsidian, Sith crimson & ember gold","sith",["#140c0f","#ff8680","#d82430"],["#fdfaf9","#a21822","#845208"]),
+  _mkSkin("mandalorian","Mandalorian","Brushed beskar gunmetal, tarnished silver & forge-orange/sage-teal","mandalorian",["#171b1f","#6ecac0","#ec8436"],["#f6f8f9","#126c66","#9c480a"]),
+  _mkSkin("bounty-hunter","Bounty Hunter / Guild","Weathered olive-charcoal, amber-ochre & rust with chain-code strip","bounty-hunter-house-benelex",["#171a15","#e8b858","#e0a844"],["#f8f7f2","#804e08","#923e0e"],{ aurebeshDecode: true }),
+  _mkSkin("hutt-cartel","Hutt Cartel","Smoky plum-charcoal, tarnished gold & cantina-jade with credit-chip pips","hutt-cartel",["#1a121c","#68d6b2","#cea856"],["#faf6f8","#106c56","#84560c"]),
+  _mkSkin("galactic-empire","Galactic Empire","Imperial gunmetal, crisp crimson & stark military corners with rank-plaque pips","galactic-empire",["#14171c","#78c6fa","#d0242e"],["#f8fafc","#105c96","#86560a"]),
+  _mkSkin("rebel-alliance","Rebel Alliance","Olive-charcoal, flightsuit orange & field-stencil corners with domino pips","rebel-alliance",["#161b16","#7cc8f8","#e86c2a"],["#f9f9f4","#0e5e94","#865408"]),
+  _mkSkin("cis","Confederacy of Independent Systems","Navy-slate, droid-console cyan & amber with angled separatist corners and 60° hex pips","cis",["#0f1724","#5ed4f6","#4acef2"],["#f6fafe","#08608a","#8a5204"]),
+  _mkSkin("new-republic","New Republic","Midnight-navy, cobalt & gold with diplomatic corners and command-dot pips","new-republic",["#0d1528","#76b2ff","#5698f8"],["#f7faff","#144ea6","#865606"]),
+  _mkSkin("first-order","First Order","Obsidian, crimson & chrome with razor-edged corners and cuff-bar pips","first-order",["#0e0f13","#86c4fc","#e01e2c"],["#fafbfd","#124e98","#885604"]),
+  _mkSkin("resistance","Resistance","Weathered olive, burnt orange & patchwork-bracket corners with field-cell pips","resistance",["#1a1a13","#7ecaf6","#de5c22"],["#fbf9f2","#105c92","#865206"]),
+  _mkSkin("fulcrum","Fulcrum","Indigo-slate, saber white & cyan with covert-ops corners and chevron-node pips","fulcrum",["#111523","#68daf6","#5cd4f2"],["#f8fafe","#0a608a","#845408"]),
+  _mkSkin("galactic-senate","Galactic Senate","Midnight-blue, royal blue & bronze with classical architectural corners and rotunda-arc pips","galactic-senate",["#0e1526","#78b8fc","#ce985c"],["#f9fafd","#1852a8","#845212"]),
+  _mkSkin("black-sun","Black Sun","Obsidian-indigo, emerald & gold with syndicate faceted corners and solar-ray pips","black-sun",["#100f1f","#5ed6a8","#2ecc8a"],["#f9f8fd","#0c6c4c","#84560c"]),
+  _mkSkin("crimson-dawn","Crimson Dawn","Velvet-burgundy, blood-crimson & gold with luxe underworld corners and crescent-node pips","crimson-dawn",["#1c0c12","#f492a0","#ce243a"],["#fef9fa","#9c1830","#84540c"]),
+  _mkSkin("pyke-syndicate","Pyke Syndicate","Mine-obsidian & amber-kessoline with mask-slit beveled corners and crystalline spice-cell pips","pyke-syndicate",["#16130f","#f6b248","#ec9a2a"],["#fdfbf6","#924e0a","#7c520a"]),
+  _mkSkin("chiss-ascendancy","Chiss Ascendancy","Glacial-navy, ice-cyan & crimson with strict 90° minimalist corners and precision-grid pips","chiss-ascendancy",["#0d1522","#66daf6","#58d4f4"],["#f8fbff","#065e86","#7e5206"]),
+  _mkSkin("eternal-empire","Eternal Empire","Spire-charcoal, royal gold & cyan with Zakuul art-deco filigree corners and gilded-spire pips","eternal-empire",["#12141a","#58daee","#e6ba4c"],["#fcfaf6","#08627a","#7c5408"]),
+  _mkSkin("inquisitorius","Inquisitorius","Abyssal-black, crimson & chrome with gothic-cut corners and inquisitor-notch pips","galactic-empire",["#0f0e13","#b8cee8","#e02638"],["#fafafc","#204a76","#7c5006"]),
+  _mkSkin("trade-federation","Trade Federation","Ledger-slate, bronze & teal with corporate-ledger corners and tally-bar pips","trade-federation",["#12181e","#58d2cc","#ce944c"],["#fbfcfb","#0c6866","#7e5210"])
 ]);
 
 const _BASE_THEME_SET = new Set(BASE_THEMES.map(t => t.id));
@@ -837,6 +876,27 @@ function setHideUnavailableConditionalActions(value, opts = {}) {
   const next = normalizeHideUnavailableConditionalActions(value);
   if (typeof app === "object" && app) {
     app.hideUnavailableConditionalActions = next;
+  }
+  if (opts.save !== false && typeof save === "function") save();
+  if (opts.render !== false && typeof render === "function") render();
+  return next;
+}
+
+function normalizeHideExhaustedResourceActions(raw) {
+  if (raw === true || raw === "true" || raw === 1) return true;
+  return DEFAULT_HIDE_EXHAUSTED_RESOURCE_ACTIONS;
+}
+
+function getHideExhaustedResourceActions() {
+  return normalizeHideExhaustedResourceActions(
+    typeof app === "object" && app ? app.hideExhaustedResourceActions : DEFAULT_HIDE_EXHAUSTED_RESOURCE_ACTIONS
+  );
+}
+
+function setHideExhaustedResourceActions(value, opts = {}) {
+  const next = normalizeHideExhaustedResourceActions(value);
+  if (typeof app === "object" && app) {
+    app.hideExhaustedResourceActions = next;
   }
   if (opts.save !== false && typeof save === "function") save();
   if (opts.render !== false && typeof render === "function") render();
@@ -1182,57 +1242,26 @@ const SW5E_PORTRAIT_PRESET_CATEGORIES = Object.freeze([
   Object.freeze({ id: "faction-bonus", label: "Bonus Crests" }),
   Object.freeze({ id: "class", label: "Classes" })
 ]);
+const _mkPresets = (cat, dir, pairs) => pairs.map(([s, l]) => Object.freeze({ id: cat + ":" + s, label: l, category: cat, url: dir + s + ".svg" }));
 const SW5E_PORTRAIT_PRESETS = Object.freeze([
-  // 23 Primary Faction Crests (assets/factions/)
-  Object.freeze({ id: "faction:black-sun", label: "Black Sun", category: "faction", url: "assets/factions/black-sun.svg" }),
-  Object.freeze({ id: "faction:bounty-hunter-batuu", label: "Bounty Hunters (Batuu)", category: "faction", url: "assets/factions/bounty-hunter-batuu.svg" }),
-  Object.freeze({ id: "faction:bounty-hunter-house-benelex", label: "House Benelex", category: "faction", url: "assets/factions/bounty-hunter-house-benelex.svg" }),
-  Object.freeze({ id: "faction:chiss-ascendancy", label: "Chiss Ascendancy", category: "faction", url: "assets/factions/chiss-ascendancy.svg" }),
-  Object.freeze({ id: "faction:cis", label: "CIS (Separatists)", category: "faction", url: "assets/factions/cis.svg" }),
-  Object.freeze({ id: "faction:crimson-dawn", label: "Crimson Dawn", category: "faction", url: "assets/factions/crimson-dawn.svg" }),
-  Object.freeze({ id: "faction:eternal-empire", label: "Eternal Empire", category: "faction", url: "assets/factions/eternal-empire.svg" }),
-  Object.freeze({ id: "faction:first-order", label: "First Order", category: "faction", url: "assets/factions/first-order.svg" }),
-  Object.freeze({ id: "faction:fulcrum", label: "Fulcrum", category: "faction", url: "assets/factions/fulcrum.svg" }),
-  Object.freeze({ id: "faction:galactic-empire", label: "Galactic Empire", category: "faction", url: "assets/factions/galactic-empire.svg" }),
-  Object.freeze({ id: "faction:galactic-republic", label: "Galactic Republic", category: "faction", url: "assets/factions/galactic-republic.svg" }),
-  Object.freeze({ id: "faction:galactic-senate", label: "Galactic Senate", category: "faction", url: "assets/factions/galactic-senate.svg" }),
-  Object.freeze({ id: "faction:hutt-cartel", label: "Hutt Cartel", category: "faction", url: "assets/factions/hutt-cartel.svg" }),
-  Object.freeze({ id: "faction:jedi-order", label: "Jedi Order", category: "faction", url: "assets/factions/jedi-order.svg" }),
-  Object.freeze({ id: "faction:mandalorian", label: "Mandalorian", category: "faction", url: "assets/factions/mandalorian.svg" }),
-  Object.freeze({ id: "faction:new-republic", label: "New Republic", category: "faction", url: "assets/factions/new-republic.svg" }),
-  Object.freeze({ id: "faction:old-republic", label: "Old Republic", category: "faction", url: "assets/factions/old-republic.svg" }),
-  Object.freeze({ id: "faction:pyke-syndicate", label: "Pyke Syndicate", category: "faction", url: "assets/factions/pyke-syndicate.svg" }),
-  Object.freeze({ id: "faction:rebel-alliance", label: "Rebel Alliance", category: "faction", url: "assets/factions/rebel-alliance.svg" }),
-  Object.freeze({ id: "faction:resistance", label: "Resistance", category: "faction", url: "assets/factions/resistance.svg" }),
-  Object.freeze({ id: "faction:sith", label: "Sith", category: "faction", url: "assets/factions/sith.svg" }),
-  Object.freeze({ id: "faction:sith-empire", label: "Sith Empire", category: "faction", url: "assets/factions/sith-empire.svg" }),
-  Object.freeze({ id: "faction:trade-federation", label: "Trade Federation", category: "faction", url: "assets/factions/trade-federation.svg" }),
-  // 14 Bonus Faction Crests (assets/factions/bonus/)
-  Object.freeze({ id: "faction-bonus:clan-mudhorn", label: "Clan Mudhorn", category: "faction-bonus", url: "assets/factions/bonus/clan-mudhorn.svg" }),
-  Object.freeze({ id: "faction-bonus:clan-vizsla", label: "Clan Vizsla", category: "faction-bonus", url: "assets/factions/bonus/clan-vizsla.svg" }),
-  Object.freeze({ id: "faction-bonus:clan-wren", label: "Clan Wren", category: "faction-bonus", url: "assets/factions/bonus/clan-wren.svg" }),
-  Object.freeze({ id: "faction-bonus:corporate-sector-authority", label: "Corporate Sector Authority", category: "faction-bonus", url: "assets/factions/bonus/corporate-sector-authority.svg" }),
-  Object.freeze({ id: "faction-bonus:czerka-corporation", label: "Czerka Corporation", category: "faction-bonus", url: "assets/factions/bonus/czerka-corporation.svg" }),
-  Object.freeze({ id: "faction-bonus:inferno-squad", label: "Inferno Squad", category: "faction-bonus", url: "assets/factions/bonus/inferno-squad.svg" }),
-  Object.freeze({ id: "faction-bonus:jedi-order-sw5e", label: "Jedi Order (SW5e)", category: "faction-bonus", url: "assets/factions/bonus/jedi-order-sw5e.svg" }),
-  Object.freeze({ id: "faction-bonus:nihil", label: "Nihil", category: "faction-bonus", url: "assets/factions/bonus/nihil.svg" }),
-  Object.freeze({ id: "faction-bonus:nite-owls", label: "Nite Owls", category: "faction-bonus", url: "assets/factions/bonus/nite-owls.svg" }),
-  Object.freeze({ id: "faction-bonus:rogue-squadron", label: "Rogue Squadron", category: "faction-bonus", url: "assets/factions/bonus/rogue-squadron.svg" }),
-  Object.freeze({ id: "faction-bonus:shadow-collective", label: "Shadow Collective", category: "faction-bonus", url: "assets/factions/bonus/shadow-collective.svg" }),
-  Object.freeze({ id: "faction-bonus:the-exchange", label: "The Exchange", category: "faction-bonus", url: "assets/factions/bonus/the-exchange.svg" }),
-  Object.freeze({ id: "faction-bonus:wolfpack", label: "Wolfpack", category: "faction-bonus", url: "assets/factions/bonus/wolfpack.svg" }),
-  Object.freeze({ id: "faction-bonus:zann-consortium", label: "Zann Consortium", category: "faction-bonus", url: "assets/factions/bonus/zann-consortium.svg" }),
-  // 10 SW5e Class Icons (assets/classes/)
-  Object.freeze({ id: "class:berserker", label: "Berserker", category: "class", url: "assets/classes/berserker.svg" }),
-  Object.freeze({ id: "class:consular", label: "Consular", category: "class", url: "assets/classes/consular.svg" }),
-  Object.freeze({ id: "class:engineer", label: "Engineer", category: "class", url: "assets/classes/engineer.svg" }),
-  Object.freeze({ id: "class:fighter", label: "Fighter", category: "class", url: "assets/classes/fighter.svg" }),
-  Object.freeze({ id: "class:guardian", label: "Guardian", category: "class", url: "assets/classes/guardian.svg" }),
-  Object.freeze({ id: "class:monk", label: "Monk", category: "class", url: "assets/classes/monk.svg" }),
-  Object.freeze({ id: "class:operative", label: "Operative", category: "class", url: "assets/classes/operative.svg" }),
-  Object.freeze({ id: "class:scholar", label: "Scholar", category: "class", url: "assets/classes/scholar.svg" }),
-  Object.freeze({ id: "class:scout", label: "Scout", category: "class", url: "assets/classes/scout.svg" }),
-  Object.freeze({ id: "class:sentinel", label: "Sentinel", category: "class", url: "assets/classes/sentinel.svg" })
+  ..._mkPresets("faction", "assets/factions/", [
+    ["black-sun","Black Sun"],["bounty-hunter-batuu","Bounty Hunters (Batuu)"],["bounty-hunter-house-benelex","House Benelex"],
+    ["chiss-ascendancy","Chiss Ascendancy"],["cis","CIS (Separatists)"],["crimson-dawn","Crimson Dawn"],["eternal-empire","Eternal Empire"],
+    ["first-order","First Order"],["fulcrum","Fulcrum"],["galactic-empire","Galactic Empire"],["galactic-republic","Galactic Republic"],
+    ["galactic-senate","Galactic Senate"],["hutt-cartel","Hutt Cartel"],["jedi-order","Jedi Order"],["mandalorian","Mandalorian"],
+    ["new-republic","New Republic"],["old-republic","Old Republic"],["pyke-syndicate","Pyke Syndicate"],["rebel-alliance","Rebel Alliance"],
+    ["resistance","Resistance"],["sith","Sith"],["sith-empire","Sith Empire"],["trade-federation","Trade Federation"]
+  ]),
+  ..._mkPresets("faction-bonus", "assets/factions/bonus/", [
+    ["clan-mudhorn","Clan Mudhorn"],["clan-vizsla","Clan Vizsla"],["clan-wren","Clan Wren"],["corporate-sector-authority","Corporate Sector Authority"],
+    ["czerka-corporation","Czerka Corporation"],["inferno-squad","Inferno Squad"],["jedi-order-sw5e","Jedi Order (SW5e)"],["nihil","Nihil"],
+    ["nite-owls","Nite Owls"],["rogue-squadron","Rogue Squadron"],["shadow-collective","Shadow Collective"],["the-exchange","The Exchange"],
+    ["wolfpack","Wolfpack"],["zann-consortium","Zann Consortium"]
+  ]),
+  ..._mkPresets("class", "assets/classes/", [
+    ["berserker","Berserker"],["consular","Consular"],["engineer","Engineer"],["fighter","Fighter"],["guardian","Guardian"],
+    ["monk","Monk"],["operative","Operative"],["scholar","Scholar"],["scout","Scout"],["sentinel","Sentinel"]
+  ])
 ]);
 const _SW5E_PORTRAIT_PRESET_MAP = new Map(SW5E_PORTRAIT_PRESETS.map(p => [p.id, p]));
 
@@ -1311,6 +1340,192 @@ function resolveFactionSymbol(faction, factionSymbol) {
     };
   }
   return { mode: "none", id: "", label: "None", url: "", aurebeshDecode: false };
+}
+
+const DEFAULT_GLOBAL_APPEARANCE = Object.freeze({
+  faction: "",
+  customPalette: Object.freeze({ primary: "", trim: "", secondary: "" }),
+  factionSymbol: DEFAULT_FACTION_SYMBOL,
+  factionSymbolLayout: DEFAULT_FACTION_SYMBOL_LAYOUT,
+  uiDecorators: Object.freeze({
+    headerAccents: Object.freeze([]),
+    panelFlairs: Object.freeze([]),
+    portraitFrames: Object.freeze([]),
+    headerAccent: "none",
+    panelFlair: "none",
+    portraitFrame: "none"
+  })
+});
+
+function normalizeGlobalAppearance(raw) {
+  const src = _isPlainSessionObj(raw) ? raw : {};
+  return {
+    faction: normalizeFactionSkin(src.faction),
+    customPalette: normalizeCustomPalette(src.customPalette),
+    factionSymbol: normalizeFactionSymbol(src.factionSymbol),
+    factionSymbolLayout: normalizeFactionSymbolLayout(src.factionSymbolLayout),
+    uiDecorators: normalizeUiDecorators(src.uiDecorators)
+  };
+}
+
+function normalizeAppearanceOverrides(raw) {
+  const src = _isPlainSessionObj(raw) ? raw : {};
+  return {
+    faction: Boolean(src.faction),
+    customPalette: Boolean(src.customPalette),
+    factionSymbol: Boolean(src.factionSymbol),
+    factionSymbolLayout: Boolean(src.factionSymbolLayout),
+    uiDecorators: Boolean(src.uiDecorators)
+  };
+}
+
+function resolveEffectiveAppearance(session, globalAppearance) {
+  const ga = normalizeGlobalAppearance(globalAppearance);
+  if (!session || typeof session !== "object") {
+    return { ...ga, source: "global" };
+  }
+  const ov = normalizeAppearanceOverrides(session.appearanceOverrides);
+  const sFaction = normalizeFactionSkin(session.faction);
+  const faction = sFaction || (ov.faction ? "" : ga.faction);
+
+  const sCP = normalizeCustomPalette(session.customPalette);
+  const customPalette = {
+    primary: sCP.primary || (ov.customPalette ? "" : ga.customPalette.primary),
+    trim: sCP.trim || (ov.customPalette ? "" : ga.customPalette.trim),
+    secondary: sCP.secondary || (ov.customPalette ? "" : ga.customPalette.secondary)
+  };
+
+  const sSym = normalizeFactionSymbol(session.factionSymbol);
+  const factionSymbol = sSym !== DEFAULT_FACTION_SYMBOL
+    ? sSym
+    : (ov.factionSymbol ? DEFAULT_FACTION_SYMBOL : ga.factionSymbol);
+
+  const sLayout = normalizeFactionSymbolLayout(session.factionSymbolLayout);
+  const hasCustomLayout = ov.factionSymbolLayout ||
+    sLayout.position !== DEFAULT_FACTION_SYMBOL_LAYOUT.position ||
+    sLayout.size !== DEFAULT_FACTION_SYMBOL_LAYOUT.size;
+  const factionSymbolLayout = hasCustomLayout ? sLayout : ga.factionSymbolLayout;
+
+  const sDec = normalizeUiDecorators(session.uiDecorators);
+  const hasCustomDec = ov.uiDecorators ||
+    sDec.headerAccents.length > 0 ||
+    sDec.panelFlairs.length > 0 ||
+    sDec.portraitFrames.length > 0;
+  const uiDecorators = hasCustomDec ? sDec : ga.uiDecorators;
+
+  return {
+    faction,
+    customPalette,
+    factionSymbol,
+    factionSymbolLayout,
+    uiDecorators,
+    source: "character"
+  };
+}
+
+function getGlobalAppearance() {
+  if (typeof app === "object" && app) {
+    app.globalAppearance = normalizeGlobalAppearance(app.globalAppearance);
+    return app.globalAppearance;
+  }
+  return normalizeGlobalAppearance(null);
+}
+
+function updateGlobalAppearance(label, mutator, opts = {}) {
+  const prevGa = normalizeGlobalAppearance(app.globalAppearance);
+  const nextGa = normalizeGlobalAppearance(structuredClone(prevGa));
+  const prevTheme = normalizeBaseTheme(app.theme, Boolean(app.light));
+  const prevLight = Boolean(app.light);
+  if (typeof mutator === "function") mutator(nextGa);
+  const normalizedNext = normalizeGlobalAppearance(nextGa);
+  if (typeof opts.theme === "string") {
+    app.theme = normalizeBaseTheme(opts.theme, opts.theme === "light");
+    app.light = app.theme === "light";
+  }
+  app.globalAppearance = normalizedNext;
+  if (!Array.isArray(app.history)) app.history = [];
+  app.history.push({
+    label: String(label || "Updated app appearance"),
+    globalAppearanceUndo: {
+      globalAppearance: prevGa,
+      theme: typeof opts.theme === "string" ? prevTheme : undefined,
+      light: typeof opts.theme === "string" ? prevLight : undefined
+    }
+  });
+  if (app.history.length > historyLimit) app.history.shift();
+  notice = String(label || "Updated app appearance");
+  save();
+  if (opts.render !== false && typeof render === "function") render({ full: true });
+  else if (typeof applyThemeAttributes === "function") applyThemeAttributes();
+  return app.globalAppearance;
+}
+
+function setGlobalAppearance(patch, opts = {}) {
+  const cur = getGlobalAppearance();
+  const next = normalizeGlobalAppearance({ ...cur, ...(patch && typeof patch === "object" ? patch : {}) });
+  if (_deepEqual(cur, next)) return cur;
+  return updateGlobalAppearance(opts.label || "Updated app appearance", ga => {
+    ga.faction = next.faction;
+    ga.customPalette = next.customPalette;
+    ga.factionSymbol = next.factionSymbol;
+    ga.factionSymbolLayout = next.factionSymbolLayout;
+    ga.uiDecorators = next.uiDecorators;
+  }, opts);
+}
+
+const DEFAULT_GLOBAL_RULES = Object.freeze({
+  ignorePrerequisites: false
+});
+
+function normalizeGlobalRules(raw) {
+  const src = _isPlainSessionObj(raw) ? raw : {};
+  return {
+    ignorePrerequisites: Boolean(src.ignorePrerequisites)
+  };
+}
+
+function normalizeIgnorePrerequisitesOverride(raw) {
+  if (raw === true) return true;
+  if (raw === false) return false;
+  return null;
+}
+
+function getGlobalRules() {
+  if (typeof app === "object" && app) {
+    app.globalRules = normalizeGlobalRules(app.globalRules);
+    return app.globalRules;
+  }
+  return normalizeGlobalRules(null);
+}
+
+function updateGlobalRules(label, mutator, opts = {}) {
+  const prevGr = normalizeGlobalRules(app.globalRules);
+  const nextGr = normalizeGlobalRules(structuredClone(prevGr));
+  if (typeof mutator === "function") mutator(nextGr);
+  const normalizedNext = normalizeGlobalRules(nextGr);
+  app.globalRules = normalizedNext;
+  if (!Array.isArray(app.history)) app.history = [];
+  app.history.push({
+    label: String(label || "Updated house rules"),
+    globalRulesUndo: {
+      globalRules: prevGr
+    }
+  });
+  if (app.history.length > historyLimit) app.history.shift();
+  if (typeof markCharacterAuditDirty === "function") markCharacterAuditDirty();
+  notice = String(label || "Updated house rules");
+  save();
+  if (opts.render !== false && typeof render === "function") render({ full: true });
+  return app.globalRules;
+}
+
+function setGlobalRules(patch, opts = {}) {
+  const cur = getGlobalRules();
+  const next = normalizeGlobalRules({ ...cur, ...(patch && typeof patch === "object" ? patch : {}) });
+  if (_deepEqual(cur, next)) return cur;
+  return updateGlobalRules(opts.label || "Updated house rules", gr => {
+    gr.ignorePrerequisites = next.ignorePrerequisites;
+  }, opts);
 }
 
 function normalizePortraitPresetId(raw) {
@@ -1457,38 +1672,485 @@ function normalizeImportTweakRecord(raw, idx = 0) {
   return out;
 }
 
+function normalizeAnimatedWeaponEntry(raw, idx = 0) {
+  if (!raw || typeof raw !== "object") return null;
+  const name = String(raw.name || "").trim();
+  if (!name) return null;
+  const source = raw.source === "adhoc" ? "adhoc" : "inventory";
+  const rawItemId = raw.itemId != null ? String(raw.itemId).trim() : "";
+  const rawId = raw.id != null ? String(raw.id).trim() : "";
+  const id = rawId || rawItemId || (source === "adhoc" ? ("adhoc:" + idx + ":" + name.toLowerCase().replace(/[^a-z0-9]+/g, "_")) : ("inv:" + idx));
+  const damageType = String(raw.damageType || raw.damage || "").trim().toLowerCase() || "kinetic";
+  const out = { id, name, damageType, source };
+  if (source === "inventory") {
+    out.itemId = rawItemId || id;
+  }
+  const cls = String(raw.classification || "").trim();
+  if (cls) out.classification = cls;
+  return out;
+}
+
+function normalizeAnimatedWeaponList(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (let i = 0; i < raw.length; i++) {
+    const entry = normalizeAnimatedWeaponEntry(raw[i], i);
+    if (entry) out.push(entry);
+  }
+  return out;
+}
+
+function normalizeAnimatedWeaponDefaults(raw) {
+  if (!_isPlainSessionObj(raw)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const key = String(k || "").trim();
+    if (!key) continue;
+    const list = normalizeAnimatedWeaponList(v);
+    if (list.length) out[key] = list;
+  }
+  return out;
+}
+
+const ELEMENT_OVERRIDE_BYPASS_FIELDS = [
+  "bypassRestrictions",
+  "bypassPrerequisites",
+  "bypassCastingRestrictions",
+  "bypassStateRestrictions",
+  "bypassResourceRestrictions"
+];
+
+function normalizeElementOverrideEntry(raw) {
+  if (!_isPlainSessionObj(raw)) return null;
+  const out = {};
+  const numBonusFields = ["toHitBonus", "damageBonus", "dcBonus", "acBonus", "saveBonus"];
+  const numExactFields = ["toHitOverride", "dcOverride"];
+  const strFields = ["damageOverride", "note"];
+  for (const k of numBonusFields) {
+    if (raw[k] !== null && raw[k] !== undefined && raw[k] !== "") {
+      const n = Number(raw[k]);
+      if (Number.isFinite(n) && n !== 0) out[k] = n;
+    }
+  }
+  for (const k of numExactFields) {
+    if (raw[k] !== null && raw[k] !== undefined && raw[k] !== "") {
+      const n = Number(raw[k]);
+      if (Number.isFinite(n)) out[k] = n;
+    }
+  }
+  for (const k of strFields) {
+    if (typeof raw[k] === "string") {
+      const s = raw[k].trim();
+      if (s) out[k] = s;
+    }
+  }
+  const nestedBypasses = _isPlainSessionObj(raw.restrictionBypasses) ? raw.restrictionBypasses : null;
+  const bypassAll = raw.bypassRestrictions === true || nestedBypasses?.all === true;
+  if (bypassAll) {
+    out.bypassRestrictions = true;
+  } else {
+    if (raw.bypassPrerequisites === true || nestedBypasses?.prerequisites === true) out.bypassPrerequisites = true;
+    if (raw.bypassCastingRestrictions === true || nestedBypasses?.casting === true) out.bypassCastingRestrictions = true;
+    if (raw.bypassStateRestrictions === true || nestedBypasses?.state === true) out.bypassStateRestrictions = true;
+    if (raw.bypassResourceRestrictions === true || nestedBypasses?.resources === true) out.bypassResourceRestrictions = true;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+function normalizeElementOverrides(raw) {
+  if (!_isPlainSessionObj(raw)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const key = String(k || "").trim();
+    if (!key) continue;
+    const entry = normalizeElementOverrideEntry(v);
+    if (entry) out[key] = entry;
+  }
+  return out;
+}
+
+function normalizeHighLevelSlotUsed(v) {
+  if (typeof v === "boolean") return v;
+  if (typeof v === "number") return Number.isFinite(v) && v > 0;
+  if (typeof v === "string") return /^(true|1|yes|used|expended|spent)$/i.test(v.trim());
+  if (_isPlainSessionObj(v)) {
+    for (const k of ["used", "expended", "spent"]) if (typeof v[k] === "boolean") return v[k];
+    if (typeof v.available === "boolean") return !v.available;
+    if (_isFiniteNum(v.used)) return v.used > 0;
+    if (_isFiniteNum(v.remaining)) return v.remaining <= 0;
+    if (typeof v.force === "boolean" || typeof v.tech === "boolean") return v.force === true || v.tech === true;
+  }
+  return false;
+}
+function _sanitizeSpentMap(raw) {
+  const out = {};
+  if (!_isPlainSessionObj(raw)) return out;
+  for (const [k, v] of Object.entries(raw)) {
+    if (!k) continue;
+    const n = typeof v === "number" ? v : (typeof v === "string" && v.trim() !== "" ? Number(v.trim()) : NaN);
+    if (Number.isFinite(n)) out[k] = Math.max(0, Math.trunc(n));
+  }
+  return out;
+}
 function defaultHighLevelCasting(raw) {
-  const src = _isPlainSessionObj(raw) ? raw : {};
+  const s = _isPlainSessionObj(raw) ? raw : {};
+  const t = n => normalizeHighLevelSlotUsed(s["level" + n] ?? s["level" + n + "Used"] ?? s[n]);
+  return { level4: t(4), level5: t(5), level6: t(6), level7: t(7), level8: t(8), level9: t(9) };
+}
+
+
+function _compStateNormName(name) {
+  if (typeof normalizeName === "function") return normalizeName(name);
+  return String(name || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function _normalizeStateTempHpSource(raw) {
+  if (typeof normalizeTempHpSource === "function") return normalizeTempHpSource(raw);
+  if (!raw) return null;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    return trimmed ? { name: trimmed, effectName: trimmed, durationBound: false, endsWhenTempHpDepleted: false } : null;
+  }
+  if (typeof raw !== "object") return null;
+  const name = String(raw.name || raw.effectName || "").trim();
+  if (!name) return null;
+  const effectName = String(raw.effectName || name).trim() || name;
   return {
-    level4: Boolean(src.level4),
-    level5: Boolean(src.level5),
-    level6: Boolean(src.level6),
-    level7: Boolean(src.level7),
-    level8: Boolean(src.level8),
-    level9: Boolean(src.level9)
+    name,
+    effectName,
+    durationBound: Boolean(raw.durationBound),
+    endsWhenTempHpDepleted: Boolean(raw.endsWhenTempHpDepleted)
   };
+}
+
+function normalizeUniversalForceAbility(raw) {
+  const norm = String(raw || "").trim().toLowerCase();
+  if (norm === "wisdom" || norm === "wis") return "Wisdom";
+  if (norm === "charisma" || norm === "cha") return "Charisma";
+  return "";
+}
+
+function normalizeCompanionSession(c, idx = 0, ownerProfile = null, ownerSession = null) {
+  if (!c || typeof c !== "object") return c;
+  if (!c.id || typeof c.id !== "string") c.id = "comp-" + idx;
+  if (typeof c.name !== "string" || !c.name.trim()) c.name = String(c.statblock?.name || "Companion");
+
+  // Canonical HP & Temp HP (migrate legacy tempHp -> temp, never keep tempHp)
+  if (_isFiniteNum(c.hp)) {
+    c.hp = Math.max(0, Math.trunc(c.hp));
+  } else {
+    let scaledFallback = NaN;
+    if (typeof computeCompanionCoreStats === "function") {
+      try {
+        const core = computeCompanionCoreStats(c, ownerProfile, ownerSession);
+        if (core && Number.isFinite(Number(core.effectiveMaxHp)) && Number(core.effectiveMaxHp) > 0) {
+          scaledFallback = Number(core.effectiveMaxHp);
+        }
+      } catch {}
+    }
+    const fallbackHp = Number.isFinite(scaledFallback) ? scaledFallback : Number(c.statblock?.hp?.average);
+    c.hp = Number.isFinite(fallbackHp) ? Math.max(0, Math.trunc(fallbackHp)) : 0;
+  }
+  const legacyTempHp = _isFiniteNum(c.tempHp) ? Math.max(0, Math.trunc(c.tempHp)) : 0;
+  if (!_isFiniteNum(c.temp)) {
+    c.temp = legacyTempHp;
+  } else {
+    c.temp = Math.max(0, Math.trunc(c.temp));
+    if (c.temp === 0 && legacyTempHp > 0) c.temp = legacyTempHp;
+  }
+  if ("tempHp" in c) delete c.tempHp;
+  if (typeof c.tempSource !== "string") c.tempSource = "";
+  c.tempHpSource = c.temp > 0 ? _normalizeStateTempHpSource(c.tempHpSource) : null;
+  if ("_lastTempHpEndedNotice" in c) delete c._lastTempHpEndedNotice;
+
+  // Canonical scalar session fields
+  if (typeof c.concentration !== "string") c.concentration = "";
+  if (typeof c.reactionUsed !== "boolean") c.reactionUsed = false;
+  if (!_isFiniteNum(c.forceUsed)) c.forceUsed = 0;
+  else c.forceUsed = Math.max(0, Math.trunc(c.forceUsed));
+  if (!_isFiniteNum(c.techUsed)) c.techUsed = 0;
+  else c.techUsed = Math.max(0, Math.trunc(c.techUsed));
+  if (!_isFiniteNum(c.tempForce)) c.tempForce = 0;
+  else c.tempForce = Math.max(0, Math.trunc(c.tempForce));
+  if (!_isFiniteNum(c.tempTech)) c.tempTech = 0;
+  else c.tempTech = Math.max(0, Math.trunc(c.tempTech));
+  if (typeof c.notes !== "string") c.notes = "";
+  c.universalForceAbility = normalizeUniversalForceAbility(c.universalForceAbility);
+
+  // Canonical highLevelCasting
+  c.highLevelCasting = defaultHighLevelCasting(c.highLevelCasting);
+
+  // Canonical maps
+  c.spent = _sanitizeSpentMap(c.spent);
+  if (!_isPlainSessionObj(c.statModifiers)) c.statModifiers = {};
+  c.elementOverrides = normalizeElementOverrides(c.elementOverrides);
+  c.animatedWeaponDefaults = normalizeAnimatedWeaponDefaults(c.animatedWeaponDefaults);
+  c.tempMaxPoolReductions = normalizeTempMaxPoolReductions(c.tempMaxPoolReductions);
+
+  // Canonical death saves
+  if (!_isPlainSessionObj(c.death)) {
+    c.death = { successes: 0, failures: 0 };
+  } else {
+    c.death.successes = _isFiniteNum(c.death.successes) ? Math.max(0, Math.min(3, Math.trunc(c.death.successes))) : 0;
+    c.death.failures = _isFiniteNum(c.death.failures) ? Math.max(0, Math.min(3, Math.trunc(c.death.failures))) : 0;
+  }
+
+  // Canonical effects[] with lossless migration of legacy conditions[] (isCondition: true)
+  if (!Array.isArray(c.conditions)) c.conditions = [];
+  else c.conditions = c.conditions.filter(x => typeof x === "string" && x.trim()).map(x => x.trim());
+  if (!Array.isArray(c.effects)) c.effects = [];
+  const seenEffectNames = new Set();
+  const cleanEffects = [];
+  for (const ef of c.effects) {
+    if (!ef || typeof ef !== "object" || !String(ef.name || "").trim()) continue;
+    const nk = _compStateNormName(ef.name);
+    if (!nk) continue;
+    if (seenEffectNames.has(nk)) continue;
+    if (ef.animatedWeapons !== undefined) ef.animatedWeapons = normalizeAnimatedWeaponList(ef.animatedWeapons);
+    seenEffectNames.add(nk);
+    cleanEffects.push(ef);
+  }
+  for (const cn of c.conditions) {
+    const nk = _compStateNormName(cn);
+    if (!nk) continue;
+    if (seenEffectNames.has(nk)) {
+      const existing = cleanEffects.find(e => _compStateNormName(e.name) === nk);
+      if (existing && existing.isCondition !== true) existing.isCondition = true;
+      continue;
+    }
+    seenEffectNames.add(nk);
+    cleanEffects.push({ name: cn, value: 1, isCondition: true });
+  }
+  c.effects = cleanEffects;
+
+  // Canonical exhaustion (0..6) synced with any Exhaustion entry in effects[]
+  const exIdx = c.effects.findIndex(e => _compStateNormName(e?.name) === "exhaustion");
+  const exFromEff = exIdx >= 0 && _isFiniteNum(c.effects[exIdx].value)
+    ? Math.max(0, Math.min(6, Math.trunc(c.effects[exIdx].value)))
+    : (exIdx >= 0 ? 1 : 0);
+  const hasExplicitExhaustion = _isFiniteNum(c.exhaustion);
+  const rawEx = hasExplicitExhaustion ? Math.max(0, Math.min(6, Math.trunc(c.exhaustion))) : exFromEff;
+  c.exhaustion = rawEx;
+  if (rawEx > 0) {
+    if (exIdx >= 0) {
+      c.effects[exIdx].value = rawEx;
+      c.effects[exIdx].isCondition = true;
+    } else {
+      c.effects.push({ name: "Exhaustion", value: rawEx, isCondition: true });
+    }
+  } else if (exIdx >= 0 && hasExplicitExhaustion) {
+    c.effects.splice(exIdx, 1);
+  }
+
+  // Canonical statblockState (migrate legacy top-level rechargeSpent / limitedSpent and keep shared refs)
+  const legacyRecharge = _isPlainSessionObj(c.rechargeSpent) ? c.rechargeSpent : {};
+  const legacyLimited = _isPlainSessionObj(c.limitedSpent) ? c.limitedSpent : {};
+  if (!_isPlainSessionObj(c.statblockState)) {
+    c.statblockState = {
+      rechargeSpent: { ...legacyRecharge },
+      legendaryUsed: 0,
+      limitedSpent: { ...legacyLimited },
+      componentHp: {}
+    };
+  } else {
+    const rawRecharge = { ...legacyRecharge, ...(_isPlainSessionObj(c.statblockState.rechargeSpent) ? c.statblockState.rechargeSpent : {}) };
+    const mergedRecharge = {};
+    for (const [rk, rv] of Object.entries(rawRecharge)) {
+      if (rk) mergedRecharge[rk] = normalizeHighLevelSlotUsed(rv);
+    }
+    const mergedLimited = _sanitizeSpentMap({ ...legacyLimited, ...(_isPlainSessionObj(c.statblockState.limitedSpent) ? c.statblockState.limitedSpent : {}) });
+    c.statblockState.rechargeSpent = mergedRecharge;
+    c.statblockState.limitedSpent = mergedLimited;
+    c.statblockState.legendaryUsed = _isFiniteNum(c.statblockState.legendaryUsed) ? Math.max(0, Math.trunc(c.statblockState.legendaryUsed)) : 0;
+    if (!_isPlainSessionObj(c.statblockState.componentHp)) c.statblockState.componentHp = {};
+  }
+  // Keep legacy aliases pointing at the exact same objects so companions.js stays 100% synced
+  c.rechargeSpent = c.statblockState.rechargeSpent;
+  c.limitedSpent = c.statblockState.limitedSpent;
+
+  // Companion-specific metadata
+  if (!Array.isArray(c.selectedTraits)) {
+    c.selectedTraits = [];
+  } else {
+    c.selectedTraits = c.selectedTraits.filter(x => typeof x === "string" && x.trim()).map(x => x.trim());
+  }
+  if (!_isPlainSessionObj(c.selectedTraitSnapshots)) c.selectedTraitSnapshots = {};
+  const normTraitChoices = {};
+  if (_isPlainSessionObj(c.traitChoices)) {
+    for (const [tk, tv] of Object.entries(c.traitChoices)) {
+      const k = String(tk || "").trim();
+      if (!k) continue;
+      const arr = Array.isArray(tv)
+        ? tv.map(x => String(x || "").trim()).filter(Boolean)
+        : (typeof tv === "string" && tv.trim() ? [tv.trim()] : []);
+      if (arr.length) normTraitChoices[k] = arr;
+    }
+  }
+  c.traitChoices = normTraitChoices;
+  if (c.overPbPenalty !== undefined && c.overPbPenalty !== null) {
+    if (!_isPlainSessionObj(c.overPbPenalty) || !c.overPbPenalty.pool || !_isFiniteNum(c.overPbPenalty.amountPerTrait)) {
+      c.overPbPenalty = null;
+    }
+  }
+  c.portrait = normalizePortraitConfig(c.portrait);
+  return c;
+}
+
+function buildCompanionActorProfile(companion, ownerProfile = null, ownerSession = null) {
+  if (!companion || typeof companion !== "object") return null;
+  const sb = _isPlainSessionObj(companion.statblock) ? companion.statblock : {};
+  const abList = ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"];
+  const fallbackScores = {};
+  for (const ab of abList) {
+    const v = Number(sb.scores?.[ab]);
+    fallbackScores[ab] = Number.isFinite(v) ? Math.max(1, Math.trunc(v)) : 10;
+  }
+
+  let core = null;
+  if (typeof computeCompanionCoreStats === "function") {
+    try {
+      core = computeCompanionCoreStats(companion, ownerProfile, ownerSession);
+    } catch {}
+  }
+
+  const pcLevel = core
+    ? core.pcLevel
+    : Math.max(1, Math.min(20, Math.floor(Number(ownerProfile?.level) || 1)));
+  const effectivePb = core
+    ? core.effectivePb
+    : Math.max(2, Math.trunc(Number(sb.proficiencyBonus) || 2));
+  const effectiveSize = core ? core.effectiveSize : String(sb.size || "Medium");
+  const effectiveScoresMap = core?.effectiveScores ? { ...core.effectiveScores } : { ...fallbackScores };
+  const baseScoresMap = core?.baseScores ? { ...core.baseScores } : { ...fallbackScores };
+  const effectiveMaxHp = core
+    ? Math.max(1, Math.trunc(core.effectiveMaxHp))
+    : Math.max(1, Math.trunc(Number(sb.hp?.average) || 10));
+  const effectiveAc = core
+    ? Math.max(1, Math.trunc(core.effectiveAc))
+    : Math.max(1, Math.trunc(Number(sb.ac?.value) || 10));
+  const effectiveAcSource = core ? String(core.effectiveAcSource || "") : String(sb.ac?.source || "");
+  const effectiveWalk = core
+    ? Math.max(0, Math.trunc(core.effectiveWalk))
+    : (Number.isFinite(Number(sb.speed?.walk)) ? Math.max(0, Math.trunc(Number(sb.speed.walk))) : 30);
+
+  const forcePowers = [];
+  const techPowers = [];
+  const castBlocks = Array.isArray(sb.casting) ? sb.casting : (sb.casting && typeof sb.casting === "object" ? [sb.casting] : []);
+  for (const blk of castBlocks) {
+    if (!blk || typeof blk !== "object") continue;
+    const tiers = Array.isArray(blk.powers)
+      ? blk.powers
+      : Object.entries(blk.groups || {}).map(([tier, list]) => ({ tier, list }));
+    for (const tier of tiers) {
+      for (const pn of (Array.isArray(tier?.list) ? tier.list : [])) {
+        if (!pn) continue;
+        if (blk.kind === "tech") techPowers.push(String(pn));
+        else forcePowers.push(String(pn));
+      }
+    }
+  }
+
+  const mergedTraits = core?.effSynSb?.traits
+    ? [...core.effSynSb.traits]
+    : [...(Array.isArray(sb.traits) ? sb.traits : [])];
+
+  const effectiveStatblock = {
+    ...sb,
+    name: String(companion.name || sb.name || "Companion").trim() || "Companion",
+    size: effectiveSize,
+    proficiencyBonus: effectivePb,
+    scores: { ...effectiveScoresMap },
+    ac: {
+      ...(_isPlainSessionObj(sb.ac) ? sb.ac : {}),
+      value: effectiveAc,
+      source: effectiveAcSource
+    },
+    hp: {
+      ...(_isPlainSessionObj(sb.hp) ? sb.hp : {}),
+      average: effectiveMaxHp,
+      formula: String(core?.hpFormulaNote || sb.hp?.formula || "")
+    },
+    speed: {
+      ...(_isPlainSessionObj(sb.speed) ? sb.speed : {}),
+      walk: effectiveWalk
+    },
+    traits: mergedTraits
+  };
+
+  return {
+    isStatblock: true,
+    isCompanion: true,
+    companionId: String(companion.id || ""),
+    companionKind: String(companion.kind || "custom"),
+    name: effectiveStatblock.name,
+    level: pcLevel,
+    proficiency: effectivePb,
+    size: effectiveSize,
+    hpOverride: effectiveMaxHp,
+    maxHP: effectiveMaxHp,
+    ac: effectiveAc,
+    scores: { ...effectiveScoresMap },
+    baseScores: { ...baseScoresMap },
+    forcePowers: [...new Set(forcePowers)],
+    techPowers: [...new Set(techPowers)],
+    statblock: effectiveStatblock,
+    species: String(sb.creatureType || ""),
+    className: "",
+    classes: [],
+    training: {},
+    expertise: {}
+  };
+}
+
+const VALID_TEMP_MAX_REDUCTION_POOLS = Object.freeze(["focus", "force", "tech", "hitDice"]);
+function normalizeTempMaxPoolReductions(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== "object") continue;
+    const rawPool = String(item.pool || "").trim().toLowerCase();
+    const pool = rawPool === "focus" ? "focus"
+      : (rawPool === "force" || rawPool === "forcepoints") ? "force"
+      : (rawPool === "tech" || rawPool === "techpoints") ? "tech"
+      : (rawPool === "hitdice") ? "hitDice"
+      : "";
+    if (!pool) continue;
+    const amount = _isFiniteNum(Number(item.amount)) ? Math.trunc(Number(item.amount)) : 0;
+    if (!(amount > 0)) continue;
+    const rawUntil = String(item.until || "long").trim().toLowerCase();
+    const until = rawUntil === "short" ? "short" : "long";
+    const source = String(item.source || "").trim() || "Feature";
+    const sourceKind = String(item.sourceKind || "").trim();
+    const id = String(item.id || "").trim() || ("tmpr_" + (out.length + 1));
+    out.push({
+      id,
+      pool,
+      amount,
+      until,
+      source,
+      ...(sourceKind ? { sourceKind } : {})
+    });
+  }
+  return out;
 }
 
 function applySharedSessionDefaults(session) {
   if (!session || typeof session !== "object") return session;
-  // Numeric counters & pools (preserve explicit 0)
-  if (!_isFiniteNum(session.hp)) session.hp = 0;
-  if (!_isFiniteNum(session.temp)) session.temp = 0;
-  if (!_isFiniteNum(session.credits)) session.credits = 0;
-  if (!_isFiniteNum(session.exhaustion)) session.exhaustion = 0;
-  if (!_isFiniteNum(session.forceUsed)) session.forceUsed = 0;
-  if (!_isFiniteNum(session.techUsed)) session.techUsed = 0;
-  if (!_isFiniteNum(session.tempForce)) session.tempForce = 0;
-  if (!_isFiniteNum(session.tempTech)) session.tempTech = 0;
-  if (!_isFiniteNum(session.superiorityUsed)) session.superiorityUsed = 0;
+  const _nn = v => _isFiniteNum(v) ? Math.max(0, Math.trunc(v)) : 0;
+  for (const k of ["hp", "temp", "credits", "forceUsed", "techUsed", "tempForce", "tempTech", "superiorityUsed"]) session[k] = _nn(session[k]);
+  session.exhaustion = Math.min(6, _nn(session.exhaustion));
   // Boolean flags (preserve explicit false)
   if (typeof session.inspiration !== "boolean") session.inspiration = false;
   if (typeof session.trackEquipmentConsumption !== "boolean") session.trackEquipmentConsumption = true;
   session.encumbranceMode = normalizeEncumbranceMode(session.encumbranceMode);
   if (typeof session.classImprovementEnabled !== "boolean") session.classImprovementEnabled = false;
   if (typeof session.reckless !== "boolean") session.reckless = false;
+  session.ignorePrerequisites = normalizeIgnorePrerequisitesOverride(session.ignorePrerequisites);
   // String choices & active labels (preserve explicit "")
   if (typeof session.tempSource !== "string") session.tempSource = "";
+  session.tempHpSource = session.temp > 0 ? _normalizeStateTempHpSource(session.tempHpSource) : null;
+  if ("_lastTempHpEndedNotice" in session) delete session._lastTempHpEndedNotice;
   if (typeof session.approach !== "string") session.approach = "";
   if (typeof session.concentration !== "string") session.concentration = "";
   if (typeof session.sizeOverride !== "string") session.sizeOverride = "";
@@ -1496,6 +2158,7 @@ function applySharedSessionDefaults(session) {
   if (typeof session.channelForceChoice !== "string") session.channelForceChoice = "";
   if (typeof session.signaturePower !== "string") session.signaturePower = "";
   if (typeof session.forceAffinity !== "string") session.forceAffinity = "";
+  session.universalForceAbility = normalizeUniversalForceAbility(session.universalForceAbility);
   // Nullable active state
   if (session.rage === undefined) session.rage = null;
   // Collections (arrays)
@@ -1535,7 +2198,15 @@ function applySharedSessionDefaults(session) {
   if (!Array.isArray(session.weaponSupremacies)) session.weaponSupremacies = [];
   if (!Array.isArray(session.classOptions)) session.classOptions = [];
   if (!Array.isArray(session.multiclassImprovements)) session.multiclassImprovements = [];
-  if (!Array.isArray(session.effects)) session.effects = [];
+  if (!Array.isArray(session.effects)) {
+    session.effects = [];
+  } else {
+    for (const ef of session.effects) {
+      if (ef && typeof ef === "object" && ef.animatedWeapons !== undefined) {
+        ef.animatedWeapons = normalizeAnimatedWeaponList(ef.animatedWeapons);
+      }
+    }
+  }
   if (!Array.isArray(session.consumableEffects)) session.consumableEffects = [];
   if (!Array.isArray(session.levelHistory)) session.levelHistory = [];
   session.faction = normalizeFactionSkin(session.faction);
@@ -1543,6 +2214,7 @@ function applySharedSessionDefaults(session) {
   session.factionSymbol = normalizeFactionSymbol(session.factionSymbol);
   session.factionSymbolLayout = normalizeFactionSymbolLayout(session.factionSymbolLayout);
   session.uiDecorators = normalizeUiDecorators(session.uiDecorators);
+  session.appearanceOverrides = normalizeAppearanceOverrides(session.appearanceOverrides);
   if (!Array.isArray(session.importTweaks)) {
     session.importTweaks = [];
   } else {
@@ -1553,38 +2225,11 @@ function applySharedSessionDefaults(session) {
   } else {
     session.companions = session.companions
       .filter(c => c && typeof c === "object")
-      .map((c, idx) => {
-        if (!c.id || typeof c.id !== "string") c.id = "comp-" + idx;
-        if (typeof c.name !== "string" || !c.name.trim()) c.name = String(c.statblock?.name || "Companion");
-        if (!Array.isArray(c.conditions)) c.conditions = [];
-        if (!Array.isArray(c.effects)) c.effects = [];
-        if (!_isPlainSessionObj(c.rechargeSpent)) c.rechargeSpent = {};
-        if (!_isPlainSessionObj(c.limitedSpent)) c.limitedSpent = {};
-        if (!_isPlainSessionObj(c.spent)) c.spent = {};
-        if (!_isPlainSessionObj(c.statModifiers)) c.statModifiers = {};
-        if (typeof c.reactionUsed !== "boolean") c.reactionUsed = false;
-        if (!_isFiniteNum(c.temp)) c.temp = 0;
-        if (!_isFiniteNum(c.forceUsed)) c.forceUsed = 0;
-        if (!_isFiniteNum(c.techUsed)) c.techUsed = 0;
-        if (typeof c.concentration !== "string") c.concentration = "";
-        if (!Array.isArray(c.selectedTraits)) {
-          c.selectedTraits = [];
-        } else {
-          c.selectedTraits = c.selectedTraits.filter(x => typeof x === "string" && x.trim()).map(x => x.trim());
-        }
-        if (!_isPlainSessionObj(c.selectedTraitSnapshots)) c.selectedTraitSnapshots = {};
-        if (c.overPbPenalty !== undefined && c.overPbPenalty !== null) {
-          if (!_isPlainSessionObj(c.overPbPenalty) || !c.overPbPenalty.pool || !_isFiniteNum(c.overPbPenalty.amountPerTrait)) {
-            c.overPbPenalty = null;
-          }
-        }
-        c.portrait = normalizePortraitConfig(c.portrait);
-        return c;
-      });
+      .map((c, idx) => normalizeCompanionSession(c, idx));
   }
   // Maps (plain objects)
   if (!_isPlainSessionObj(session.approaches)) session.approaches = {};
-  if (!_isPlainSessionObj(session.spent)) session.spent = {};
+  session.spent = _sanitizeSpentMap(session.spent);
   const _normalizeChoiceMapArrays = (raw) => {
     if (!_isPlainSessionObj(raw)) return {};
     for (const [k, v] of Object.entries(raw)) {
@@ -1609,8 +2254,10 @@ function applySharedSessionDefaults(session) {
   if (!_isPlainSessionObj(session.abilityAdjustments)) session.abilityAdjustments = {};
   if (!_isPlainSessionObj(session.skillOverrides)) session.skillOverrides = {};
   if (!_isPlainSessionObj(session.statModifiers)) session.statModifiers = {};
-  if (!_isPlainSessionObj(session.elementOverrides)) session.elementOverrides = {};
+  session.elementOverrides = normalizeElementOverrides(session.elementOverrides);
   if (!_isPlainSessionObj(session.restRollValues)) session.restRollValues = {};
+  session.animatedWeaponDefaults = normalizeAnimatedWeaponDefaults(session.animatedWeaponDefaults);
+  session.tempMaxPoolReductions = normalizeTempMaxPoolReductions(session.tempMaxPoolReductions);
   if (session.infusedItem !== undefined && session.infusedItem !== null && !_isPlainSessionObj(session.infusedItem)) {
     session.infusedItem = null;
   }
@@ -1621,16 +2268,10 @@ function applySharedSessionDefaults(session) {
   if (!_isPlainSessionObj(session.death)) {
     session.death = { successes: 0, failures: 0 };
   } else {
-    if (!_isFiniteNum(session.death.successes)) session.death.successes = 0;
-    if (!_isFiniteNum(session.death.failures)) session.death.failures = 0;
+    session.death.successes = _isFiniteNum(session.death.successes) ? Math.max(0, Math.min(3, Math.trunc(session.death.successes))) : 0;
+    session.death.failures = _isFiniteNum(session.death.failures) ? Math.max(0, Math.min(3, Math.trunc(session.death.failures))) : 0;
   }
-  if (!_isPlainSessionObj(session.highLevelCasting)) {
-    session.highLevelCasting = defaultHighLevelCasting();
-  } else {
-    for (const k of ["level4", "level5", "level6", "level7", "level8", "level9"]) {
-      if (typeof session.highLevelCasting[k] !== "boolean") session.highLevelCasting[k] = false;
-    }
-  }
+  session.highLevelCasting = defaultHighLevelCasting(session.highLevelCasting);
   session.portrait = normalizePortraitConfig(session.portrait);
   return session;
 }
@@ -1777,6 +2418,11 @@ function normalizeLoadedCharacter(character) {
     }
   }
 
+  if (Array.isArray(session.companions)) {
+    session.companions = session.companions
+      .filter(c => c && typeof c === "object")
+      .map((c, idx) => normalizeCompanionSession(c, idx, profile, session));
+  }
   // Apply shared session defaults (identical between fresh import and reload/restore)
   applySharedSessionDefaults(session);
 
@@ -1949,8 +2595,11 @@ function parseStoredState(raw) {
     const theme = normalizeBaseTheme(stored.theme, Boolean(stored.light));
     const abilityDisplayMode = normalizeAbilityDisplayMode(stored.abilityDisplayMode);
     const hideUnavailableConditionalActions = normalizeHideUnavailableConditionalActions(stored.hideUnavailableConditionalActions);
+    const hideExhaustedResourceActions = normalizeHideExhaustedResourceActions(stored.hideExhaustedResourceActions);
     const alignmentForceColor = normalizeAlignmentForceColor(stored.alignmentForceColor);
     const sheetWidth = normalizeSheetWidth(stored.sheetWidth);
+    const globalAppearance = normalizeGlobalAppearance(stored.globalAppearance);
+    const globalRules = normalizeGlobalRules(stored.globalRules);
     return {
       schema: 2,
       savedAt,
@@ -1961,8 +2610,11 @@ function parseStoredState(raw) {
       history: _expandHistoryFromStorage(stored.history, activeChar),
       theme,
       light: theme === "light",
+      globalAppearance,
+      globalRules,
       abilityDisplayMode,
       hideUnavailableConditionalActions,
+      hideExhaustedResourceActions,
       alignmentForceColor,
       sheetWidth
     };
@@ -1989,8 +2641,11 @@ function parseStoredState(raw) {
     const theme = normalizeBaseTheme(stored.theme, Boolean(stored.light));
     const abilityDisplayMode = normalizeAbilityDisplayMode(stored.abilityDisplayMode);
     const hideUnavailableConditionalActions = normalizeHideUnavailableConditionalActions(stored.hideUnavailableConditionalActions);
+    const hideExhaustedResourceActions = normalizeHideExhaustedResourceActions(stored.hideExhaustedResourceActions);
     const alignmentForceColor = normalizeAlignmentForceColor(stored.alignmentForceColor);
     const sheetWidth = normalizeSheetWidth(stored.sheetWidth);
+    const globalAppearance = normalizeGlobalAppearance(stored.globalAppearance);
+    const globalRules = normalizeGlobalRules(stored.globalRules);
     return {
       schema: 2,
       savedAt,
@@ -2001,8 +2656,11 @@ function parseStoredState(raw) {
       history: stored.history,
       theme,
       light: theme === "light",
+      globalAppearance,
+      globalRules,
       abilityDisplayMode,
       hideUnavailableConditionalActions,
+      hideExhaustedResourceActions,
       alignmentForceColor,
       sheetWidth
     };
@@ -2037,11 +2695,524 @@ function readSavedState() {
     _syncSaveFreshnessClock(best.state);
     return best.state;
   }
-  return { schema: 2, savedAt: "", saveSeq: 0, activeSlotId: null, slots: [], character: null, history: [], theme: DEFAULT_BASE_THEME, light: false, abilityDisplayMode: DEFAULT_ABILITY_DISPLAY_MODE, hideUnavailableConditionalActions: DEFAULT_HIDE_UNAVAILABLE_CONDITIONAL_ACTIONS, alignmentForceColor: DEFAULT_ALIGNMENT_FORCE_COLOR, sheetWidth: DEFAULT_SHEET_WIDTH };
+  return { schema: 2, savedAt: "", saveSeq: 0, activeSlotId: null, slots: [], character: null, history: [], theme: DEFAULT_BASE_THEME, light: false, globalAppearance: normalizeGlobalAppearance(null), globalRules: normalizeGlobalRules(null), abilityDisplayMode: DEFAULT_ABILITY_DISPLAY_MODE, hideUnavailableConditionalActions: DEFAULT_HIDE_UNAVAILABLE_CONDITIONAL_ACTIONS, hideExhaustedResourceActions: DEFAULT_HIDE_EXHAUSTED_RESOURCE_ACTIONS, alignmentForceColor: DEFAULT_ALIGNMENT_FORCE_COLOR, sheetWidth: DEFAULT_SHEET_WIDTH };
 }
 
 let app = readSavedState();
+if (app && typeof app === "object") app.mountedActorTarget = null;
 let notice = storageIssue;
+
+function getMountedActorTarget() {
+  return (app && app.mountedActorTarget && typeof app.mountedActorTarget === "object")
+    ? Object.assign({}, app.mountedActorTarget)
+    : null;
+}
+
+function setMountedActorTarget(target) {
+  if (!app || typeof app !== "object") return null;
+  app.mountedActorTarget = (target && typeof target === "object") ? Object.assign({}, target) : null;
+  return app.mountedActorTarget;
+}
+
+function clearMountedActorTarget() {
+  if (app && typeof app === "object") app.mountedActorTarget = null;
+}
+
+function restoreSlotSessionFromSnapshot(slotId, restoredSession) {
+  if (!slotId || !restoredSession || typeof restoredSession !== "object") return false;
+  if (!app || typeof app !== "object" || !Array.isArray(app.slots)) return false;
+  const slot = app.slots.find(s => s && s.id === slotId);
+  if (!slot || !slot.character) return false;
+  slot.character.session = restoredSession;
+  slot.updatedAt = new Date().toISOString();
+  if (!app.mountedActorTarget && app.activeSlotId === slot.id && app.character && typeof app.character === "object") {
+    app.character.session = slot.character.session;
+  } else if (
+    app.mountedActorTarget &&
+    app.mountedActorTarget.kind === "linked-companion" &&
+    app.mountedActorTarget.slotId === slot.id &&
+    app.mountedActorTarget.companionId &&
+    app.character &&
+    typeof app.character === "object"
+  ) {
+    const comps = slot.character.session?.companions;
+    if (Array.isArray(comps)) {
+      const restoredComp = comps.find(c => c && c.id === app.mountedActorTarget.companionId);
+      if (restoredComp) app.character.session = restoredComp;
+    }
+  }
+  return true;
+}
+
+function syncMountedEncounterFromGm(encounterId, restoredEncounter) {
+  if (!app || typeof app !== "object" || !app.mountedActorTarget || !app.character || typeof app.character !== "object") return false;
+  const mt = app.mountedActorTarget;
+  if ((mt.kind !== "statblock" && mt.kind !== "detached") || mt.encounterId !== encounterId || !mt.combatantId) return false;
+  const list = Array.isArray(restoredEncounter?.combatants) ? restoredEncounter.combatants : [];
+  const rc = list.find(c => c && c.id === mt.combatantId);
+  if (!rc) return false;
+  const nextSess = (mt.kind === "detached" && rc.detachedActor && rc.detachedActor.session)
+    ? rc.detachedActor.session
+    : rc.session;
+  if (nextSess && typeof nextSess === "object") {
+    app.character.session = nextSess;
+    return true;
+  }
+  return false;
+}
+
+function _notifyMountedActorConcentrationDelta(prevSession, nextSession) {
+  if (!prevSession || !nextSession || typeof notifyActorConcentrationEnded !== "function") return;
+  const prevNames = [];
+  if (typeof prevSession.concentration === "string" && prevSession.concentration.trim()) {
+    prevNames.push(prevSession.concentration.trim());
+  }
+  if (typeof prevSession.concentration2 === "string" && prevSession.concentration2.trim()) {
+    prevNames.push(prevSession.concentration2.trim());
+  }
+  if (!prevNames.length) return;
+  const nextSet = new Set();
+  if (typeof nextSession.concentration === "string" && nextSession.concentration.trim()) {
+    nextSet.add(nextSession.concentration.trim().toLowerCase());
+  }
+  if (typeof nextSession.concentration2 === "string" && nextSession.concentration2.trim()) {
+    nextSet.add(nextSession.concentration2.trim().toLowerCase());
+  }
+  const endedNames = prevNames.filter(n => !nextSet.has(n.toLowerCase()));
+  if (!endedNames.length) return;
+  try {
+    notifyActorConcentrationEnded(nextSession, endedNames.length === 1 ? endedNames[0] : "", { endedNames });
+  } catch {}
+}
+
+function _persistMountedActorTarget(target, nextChar, prevChar = null) {
+  if (!target || typeof target !== "object" || !nextChar || typeof nextChar !== "object") {
+    return { persisted: false, persistSlots: false, persistGm: false };
+  }
+  const kind = String(target.kind || "").trim().toLowerCase();
+  if (kind === "linked-companion") {
+    _ensureSlotsState();
+    const ownerSlot = target.slotId ? (app.slots.find(s => s && s.id === target.slotId) || null) : null;
+    const comps = ownerSlot?.character?.session?.companions;
+    if (Array.isArray(comps) && target.companionId) {
+      const idx = comps.findIndex(c => c && c.id === target.companionId);
+      if (idx >= 0) {
+        const prevComp = comps[idx];
+        const nextSess = nextChar.session && typeof nextChar.session === "object" ? nextChar.session : prevComp;
+        if (prevComp && typeof prevComp === "object" && nextSess && typeof nextSess === "object") {
+          if (!nextSess.id && prevComp.id) nextSess.id = prevComp.id;
+          if (!nextSess.nature && prevComp.nature) nextSess.nature = prevComp.nature;
+          if (!nextSess.name && prevComp.name) nextSess.name = prevComp.name;
+        }
+        comps[idx] = nextSess;
+        if (typeof normalizeCompanionSession === "function") {
+          normalizeCompanionSession(comps[idx]);
+        }
+        nextChar.session = comps[idx];
+        ownerSlot.updatedAt = new Date().toISOString();
+        _notifyMountedActorConcentrationDelta(prevChar?.session, nextChar.session);
+        return { persisted: true, persistSlots: true, persistGm: false };
+      }
+    }
+    return { persisted: false, persistSlots: false, persistGm: false };
+  }
+
+  if (kind === "statblock" || kind === "detached") {
+    const enc = target.encounterId && typeof getGmEncounterById === "function"
+      ? getGmEncounterById(target.encounterId)
+      : (typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null);
+    const cmb = enc && Array.isArray(enc.combatants) && target.combatantId
+      ? (enc.combatants.find(c => c && c.id === target.combatantId) || null)
+      : null;
+    if (cmb) {
+      const nextSess = nextChar.session && typeof nextChar.session === "object" ? nextChar.session : {};
+      if (kind === "detached" && cmb.detachedActor && typeof cmb.detachedActor === "object") {
+        cmb.detachedActor.session = nextSess;
+      } else {
+        cmb.session = nextSess;
+        // Strip stale legacy shadow scalars so reload normalization never overwrites canonical session edits
+        for (const k of ["hp", "tempHp", "concentration", "reactionUsed", "conditions", "effects", "deathSaves", "exhaustion", "rechargeSpent", "notes"]) {
+          if (k in cmb) delete cmb[k];
+        }
+      }
+      if (Number.isFinite(Number(nextSess.hp)) && Number(nextSess.hp) > 0 && cmb.defeated) {
+        cmb.defeated = false;
+      }
+      if (cmb.turnEconomy && typeof cmb.turnEconomy === "object") {
+        cmb.turnEconomy.reactionUsed = Boolean(nextSess.reactionUsed);
+      }
+      _notifyMountedActorConcentrationDelta(prevChar?.session, nextSess);
+      if (typeof saveGmState === "function") {
+        try { saveGmState(); } catch {}
+      }
+      return { persisted: true, persistSlots: false, persistGm: true };
+    }
+    return { persisted: false, persistSlots: false, persistGm: false };
+  }
+
+  return { persisted: false, persistSlots: false, persistGm: false };
+}
+
+function _capturePreTransactGmSnapshots(mountedTarget) {
+  const hasMounted = Boolean(mountedTarget && typeof mountedTarget === "object");
+  const hasGmStore = typeof gmStore === "object" && gmStore && Array.isArray(gmStore.encounters) && gmStore.encounters.length > 0;
+  if (!hasMounted && !hasGmStore) return null;
+
+  let mountedSnap = null;
+  if (hasMounted) {
+    const kind = String(mountedTarget.kind || "").trim().toLowerCase();
+    if ((kind === "statblock" || kind === "detached") && hasGmStore) {
+      const enc = mountedTarget.encounterId && typeof getGmEncounterById === "function"
+        ? getGmEncounterById(mountedTarget.encounterId)
+        : (typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null);
+      const cmb = enc && Array.isArray(enc.combatants) && mountedTarget.combatantId
+        ? (enc.combatants.find(c => c && c.id === mountedTarget.combatantId) || null)
+        : null;
+      if (enc && cmb) {
+        try {
+          mountedSnap = {
+            kind,
+            target: Object.assign({}, mountedTarget),
+            encounterId: enc.id,
+            combatantId: cmb.id,
+            prevCombatantJson: JSON.stringify(cmb)
+          };
+        } catch {}
+      }
+    } else if (kind === "linked-companion" && mountedTarget.slotId && mountedTarget.companionId) {
+      _ensureSlotsState();
+      const ownerSlot = app.slots.find(s => s && s.id === mountedTarget.slotId) || null;
+      const comps = ownerSlot?.character?.session?.companions;
+      const comp = Array.isArray(comps) ? (comps.find(c => c && c.id === mountedTarget.companionId) || null) : null;
+      if (comp) {
+        try {
+          mountedSnap = {
+            kind,
+            target: Object.assign({}, mountedTarget),
+            slotId: mountedTarget.slotId,
+            companionId: mountedTarget.companionId,
+            prevCompanionJson: JSON.stringify(comp)
+          };
+        } catch {}
+      }
+    }
+  }
+
+  const encounterPreJsons = new Map();
+  const slotPreJsons = new Map();
+  if (hasGmStore) {
+    const referencedSlotIds = new Set();
+    for (const enc of gmStore.encounters) {
+      if (!enc || typeof enc !== "object" || !enc.id) continue;
+      try {
+        encounterPreJsons.set(enc.id, JSON.stringify(enc));
+      } catch {}
+      const list = Array.isArray(enc.combatants) ? enc.combatants : [];
+      for (const c of list) {
+        if (!c || c.detached) continue;
+        const sid = typeof c.slotId === "string" ? c.slotId.trim() : "";
+        if (sid) referencedSlotIds.add(sid);
+      }
+    }
+    if (referencedSlotIds.size && Array.isArray(app.slots)) {
+      const skipOwnSlotId = (!hasMounted && app.activeSlotId) ? String(app.activeSlotId) : "";
+      for (const sid of referencedSlotIds) {
+        if (skipOwnSlotId && sid === skipOwnSlotId) continue;
+        const slot = app.slots.find(s => s && s.id === sid);
+        if (!slot || !slot.character || !slot.character.session) continue;
+        try {
+          slotPreJsons.set(sid, {
+            slotId: sid,
+            beforeJson: JSON.stringify(slot.character.session),
+            updatedAt: slot.updatedAt || null
+          });
+        } catch {}
+      }
+    }
+  }
+
+  if (!mountedSnap && !encounterPreJsons.size && !slotPreJsons.size) return null;
+  return { mountedSnap, encounterPreJsons, slotPreJsons };
+}
+
+function _gmEncounterChangedOutsideCombatant(beforeEnc, afterEnc, combatantId) {
+  if (!beforeEnc || !afterEnc) return true;
+  const stripCmb = enc => {
+    const copy = Object.assign({}, enc);
+    copy.combatants = Array.isArray(enc.combatants)
+      ? enc.combatants.filter(c => !c || c.id !== combatantId)
+      : [];
+    return copy;
+  };
+  try {
+    return JSON.stringify(stripCmb(beforeEnc)) !== JSON.stringify(stripCmb(afterEnc));
+  } catch {
+    return true;
+  }
+}
+
+function _gmSlotChangedOutsideCompanion(beforeSess, afterSess, companionId) {
+  if (!beforeSess || !afterSess) return true;
+  const stripComp = sess => {
+    const copy = Object.assign({}, sess);
+    copy.companions = Array.isArray(sess.companions)
+      ? sess.companions.filter(c => !c || c.id !== companionId)
+      : [];
+    return copy;
+  };
+  try {
+    return JSON.stringify(stripComp(beforeSess)) !== JSON.stringify(stripComp(afterSess));
+  } catch {
+    return true;
+  }
+}
+
+function _finalizePostTransactGmUndo(preSnap) {
+  if (!preSnap) return { gmStatblockUndo: null, gmEncounterUndo: null };
+  let gmStatblockUndo = null;
+  const ms = preSnap.mountedSnap;
+
+  if (ms && (ms.kind === "statblock" || ms.kind === "detached")) {
+    const enc = typeof gmStore === "object" && gmStore && Array.isArray(gmStore.encounters)
+      ? (gmStore.encounters.find(e => e && e.id === ms.encounterId) || null)
+      : null;
+    const cmb = enc && Array.isArray(enc.combatants)
+      ? (enc.combatants.find(c => c && c.id === ms.combatantId) || null)
+      : null;
+    if (cmb) {
+      let afterCmbJson = "";
+      try { afterCmbJson = JSON.stringify(cmb); } catch {}
+      if (afterCmbJson && afterCmbJson !== ms.prevCombatantJson) {
+        try {
+          gmStatblockUndo = {
+            kind: ms.kind,
+            target: ms.target,
+            encounterId: ms.encounterId,
+            combatantId: ms.combatantId,
+            combatant: JSON.parse(ms.prevCombatantJson)
+          };
+        } catch {}
+      }
+    }
+  } else if (ms && ms.kind === "linked-companion") {
+    const ownerSlot = Array.isArray(app.slots) ? (app.slots.find(s => s && s.id === ms.slotId) || null) : null;
+    const comps = ownerSlot?.character?.session?.companions;
+    const comp = Array.isArray(comps) ? (comps.find(c => c && c.id === ms.companionId) || null) : null;
+    if (comp) {
+      let afterCompJson = "";
+      try { afterCompJson = JSON.stringify(comp); } catch {}
+      if (afterCompJson && afterCompJson !== ms.prevCompanionJson) {
+        try {
+          gmStatblockUndo = {
+            kind: ms.kind,
+            target: ms.target,
+            slotId: ms.slotId,
+            companionId: ms.companionId,
+            companion: JSON.parse(ms.prevCompanionJson)
+          };
+        } catch {}
+      }
+    }
+  }
+
+  const changedEncounters = [];
+  if (preSnap.encounterPreJsons instanceof Map && preSnap.encounterPreJsons.size && typeof gmStore === "object" && gmStore && Array.isArray(gmStore.encounters)) {
+    for (const [encId, beforeJson] of preSnap.encounterPreJsons.entries()) {
+      const enc = gmStore.encounters.find(e => e && e.id === encId);
+      if (!enc) continue;
+      let afterJson = "";
+      try { afterJson = JSON.stringify(enc); } catch { continue; }
+      if (afterJson === beforeJson) continue;
+      try {
+        const beforeEnc = JSON.parse(beforeJson);
+        if (
+          gmStatblockUndo &&
+          (gmStatblockUndo.kind === "statblock" || gmStatblockUndo.kind === "detached") &&
+          gmStatblockUndo.encounterId === encId &&
+          !_gmEncounterChangedOutsideCombatant(beforeEnc, enc, gmStatblockUndo.combatantId)
+        ) {
+          continue;
+        }
+        changedEncounters.push(beforeEnc);
+      } catch {}
+    }
+  }
+
+  const changedActorSnapshots = {};
+  let touchedSlotCount = 0;
+  if (preSnap.slotPreJsons instanceof Map && preSnap.slotPreJsons.size && Array.isArray(app.slots)) {
+    const nowIso = new Date().toISOString();
+    for (const [sid, entry] of preSnap.slotPreJsons.entries()) {
+      const slot = app.slots.find(s => s && s.id === sid);
+      if (!slot || !slot.character || !slot.character.session) continue;
+      let afterJson = "";
+      try { afterJson = JSON.stringify(slot.character.session); } catch { continue; }
+      if (afterJson === entry.beforeJson) continue;
+      try {
+        const beforeSess = JSON.parse(entry.beforeJson);
+        if (
+          gmStatblockUndo &&
+          gmStatblockUndo.kind === "linked-companion" &&
+          gmStatblockUndo.slotId === sid &&
+          !_gmSlotChangedOutsideCompanion(beforeSess, slot.character.session, gmStatblockUndo.companionId)
+        ) {
+          continue;
+        }
+        changedActorSnapshots[sid] = {
+          slotId: sid,
+          session: beforeSess,
+          updatedAt: entry.updatedAt
+        };
+        slot.updatedAt = nowIso;
+        touchedSlotCount += 1;
+      } catch {}
+    }
+  }
+
+  let gmEncounterUndo = null;
+  if (changedEncounters.length || touchedSlotCount > 0) {
+    gmEncounterUndo = {
+      encounters: changedEncounters,
+      actorSnapshots: touchedSlotCount > 0 ? changedActorSnapshots : null
+    };
+  }
+  return { gmStatblockUndo, gmEncounterUndo };
+}
+
+function _restoreGmUndoOnFullSheetUndo(entry) {
+  let restoredGm = false;
+  let restoredSlots = false;
+  const touchedEncounterIds = new Set();
+
+  const sbSnap = entry && entry.gmStatblockUndo;
+  if (sbSnap && typeof sbSnap === "object") {
+    if ((sbSnap.kind === "statblock" || sbSnap.kind === "detached") && sbSnap.encounterId && sbSnap.combatantId && sbSnap.combatant) {
+      if (typeof gmStore === "object" && gmStore && Array.isArray(gmStore.encounters)) {
+        const enc = gmStore.encounters.find(e => e && e.id === sbSnap.encounterId);
+        if (enc && Array.isArray(enc.combatants)) {
+          const cIdx = enc.combatants.findIndex(c => c && c.id === sbSnap.combatantId);
+          if (cIdx >= 0) {
+            enc.combatants[cIdx] = structuredClone(sbSnap.combatant);
+            if (
+              app.mountedActorTarget &&
+              (app.mountedActorTarget.kind === "statblock" || app.mountedActorTarget.kind === "detached") &&
+              app.mountedActorTarget.encounterId === sbSnap.encounterId &&
+              app.mountedActorTarget.combatantId === sbSnap.combatantId &&
+              app.character && typeof app.character === "object"
+            ) {
+              const rc = enc.combatants[cIdx];
+              const nextSess = (sbSnap.kind === "detached" && rc.detachedActor && rc.detachedActor.session)
+                ? rc.detachedActor.session
+                : rc.session;
+              if (nextSess && typeof nextSess === "object") app.character.session = nextSess;
+            }
+            restoredGm = true;
+            touchedEncounterIds.add(enc.id);
+          }
+        }
+      }
+    } else if (sbSnap.kind === "linked-companion" && sbSnap.slotId && sbSnap.companionId && sbSnap.companion) {
+      _ensureSlotsState();
+      const ownerSlot = app.slots.find(s => s && s.id === sbSnap.slotId);
+      const comps = ownerSlot?.character?.session?.companions;
+      if (Array.isArray(comps)) {
+        const cIdx = comps.findIndex(c => c && c.id === sbSnap.companionId);
+        if (cIdx >= 0) {
+          comps[cIdx] = structuredClone(sbSnap.companion);
+          if (typeof normalizeCompanionSession === "function") normalizeCompanionSession(comps[cIdx]);
+          ownerSlot.updatedAt = new Date().toISOString();
+          if (
+            app.mountedActorTarget &&
+            app.mountedActorTarget.kind === "linked-companion" &&
+            app.mountedActorTarget.slotId === sbSnap.slotId &&
+            app.mountedActorTarget.companionId === sbSnap.companionId &&
+            app.character && typeof app.character === "object"
+          ) {
+            app.character.session = comps[cIdx];
+          }
+          restoredSlots = true;
+        }
+      }
+    }
+  }
+
+  const encSnap = entry && entry.gmEncounterUndo;
+  if (encSnap && typeof encSnap === "object") {
+    if (Array.isArray(encSnap.encounters) && encSnap.encounters.length && typeof gmStore === "object" && gmStore && Array.isArray(gmStore.encounters)) {
+      for (const prevEnc of encSnap.encounters) {
+        if (!prevEnc || !prevEnc.id) continue;
+        const eIdx = gmStore.encounters.findIndex(e => e && e.id === prevEnc.id);
+        if (eIdx < 0) continue;
+        const restoredEnc = typeof normalizeGmEncounter === "function"
+          ? normalizeGmEncounter(structuredClone(prevEnc))
+          : structuredClone(prevEnc);
+        restoredEnc.id = prevEnc.id;
+        gmStore.encounters[eIdx] = restoredEnc;
+        if (typeof clearGmPruneNotice === "function") {
+          try { clearGmPruneNotice(prevEnc.id); } catch {}
+        }
+        if (
+          app.mountedActorTarget &&
+          (app.mountedActorTarget.kind === "statblock" || app.mountedActorTarget.kind === "detached") &&
+          app.mountedActorTarget.encounterId === prevEnc.id &&
+          app.mountedActorTarget.combatantId &&
+          app.character && typeof app.character === "object"
+        ) {
+          const rc = Array.isArray(restoredEnc.combatants)
+            ? restoredEnc.combatants.find(c => c && c.id === app.mountedActorTarget.combatantId)
+            : null;
+          if (rc) {
+            const nextSess = (app.mountedActorTarget.kind === "detached" && rc.detachedActor && rc.detachedActor.session)
+              ? rc.detachedActor.session
+              : rc.session;
+            if (nextSess && typeof nextSess === "object") app.character.session = nextSess;
+          }
+        }
+        restoredGm = true;
+        touchedEncounterIds.add(prevEnc.id);
+      }
+    }
+
+    if (encSnap.actorSnapshots && typeof encSnap.actorSnapshots === "object" && Array.isArray(app.slots)) {
+      const nowIso = new Date().toISOString();
+      for (const aSnap of Object.values(encSnap.actorSnapshots)) {
+        if (!aSnap || typeof aSnap.slotId !== "string" || !aSnap.session || typeof aSnap.session !== "object") continue;
+        const slot = app.slots.find(s => s && s.id === aSnap.slotId);
+        if (!slot || !slot.character) continue;
+        slot.character.session = structuredClone(aSnap.session);
+        slot.updatedAt = nowIso;
+        if (!app.mountedActorTarget && app.activeSlotId === slot.id && app.character && typeof app.character === "object") {
+          app.character.session = slot.character.session;
+        } else if (
+          app.mountedActorTarget &&
+          app.mountedActorTarget.kind === "linked-companion" &&
+          app.mountedActorTarget.slotId === slot.id &&
+          app.mountedActorTarget.companionId &&
+          app.character && typeof app.character === "object"
+        ) {
+          const comps = slot.character.session?.companions;
+          if (Array.isArray(comps)) {
+            const restoredComp = comps.find(c => c && c.id === app.mountedActorTarget.companionId);
+            if (restoredComp) app.character.session = restoredComp;
+          }
+        }
+        restoredSlots = true;
+      }
+    }
+  }
+
+  if (restoredGm) {
+    if (typeof saveGmState === "function") {
+      try { saveGmState(); } catch {}
+    }
+    if (typeof _notifyGmListeners === "function") {
+      for (const encId of touchedEncounterIds) {
+        try { _notifyGmListeners("undo", encId); } catch {}
+      }
+    }
+  }
+  return { restoredGm, restoredSlots };
+}
 
 function _ensureSlotsState() {
   if (!Array.isArray(app.slots)) app.slots = [];
@@ -2053,6 +3224,9 @@ function _ensureSlotsState() {
 
 function syncActiveSlot() {
   _ensureSlotsState();
+  if (app.mountedActorTarget) {
+    return null;
+  }
   if (!app.character) {
     app.activeSlotId = null;
     return null;
@@ -2115,19 +3289,25 @@ function _serializeApp(keepHistory = null, meta = null) {
   const theme = normalizeBaseTheme(app.theme, Boolean(app.light));
   const abilityDisplayMode = normalizeAbilityDisplayMode(app.abilityDisplayMode);
   const hideUnavailableConditionalActions = normalizeHideUnavailableConditionalActions(app.hideUnavailableConditionalActions);
+  const hideExhaustedResourceActions = normalizeHideExhaustedResourceActions(app.hideExhaustedResourceActions);
   const alignmentForceColor = normalizeAlignmentForceColor(app.alignmentForceColor);
   const sheetWidth = normalizeSheetWidth(app.sheetWidth);
+  const globalAppearance = normalizeGlobalAppearance(app.globalAppearance);
+  const globalRules = normalizeGlobalRules(app.globalRules);
   return JSON.stringify({
     schema: 2,
     savedAt: saveMeta.savedAt,
     saveSeq: _normalizeSaveSeq(saveMeta.saveSeq),
-    activeSlotId: app.activeSlotId || null,
+    activeSlotId: (app.mountedActorTarget ? (app.mountedActorTarget.prevActiveSlotId || null) : (app.activeSlotId || null)),
     slots: app.slots,
     history: hist,
     theme,
     light: theme === "light",
+    globalAppearance,
+    globalRules,
     abilityDisplayMode,
     hideUnavailableConditionalActions,
+    hideExhaustedResourceActions,
     alignmentForceColor,
     sheetWidth
   });
@@ -2271,6 +3451,7 @@ function createCharacterSlot(character, opts = {}) {
   if (!rec) return null;
   app.slots.push(rec);
   if (activate) {
+    app.mountedActorTarget = null;
     app.activeSlotId = rec.id;
     app.character = rec.character;
     app.history = [];
@@ -2306,6 +3487,7 @@ function createCharacterSlotsBatch(characters, opts = {}) {
     ? opts.activateIndex
     : 0;
   if (activate) {
+    app.mountedActorTarget = null;
     app.activeSlotId = created[activateIdx].id;
     app.character = created[activateIdx].character;
     app.history = [];
@@ -2342,9 +3524,10 @@ function switchCharacterSlot(slotId) {
   syncActiveSlot();
   const target = app.slots.find(s => s.id === slotId);
   if (!target) return false;
-  if (app.activeSlotId === target.id && app.character === target.character) {
+  if (!app.mountedActorTarget && app.activeSlotId === target.id && app.character === target.character) {
     return true;
   }
+  app.mountedActorTarget = null;
   app.activeSlotId = target.id;
   app.character = target.character;
   app.history = [];
@@ -2395,12 +3578,84 @@ function duplicateCharacterSlot(slotId, opts = {}) {
   });
 }
 
+function _detachGmCombatantsForDeletedSlot(slotId, removedSlot) {
+  const targetSlotId = String(slotId || "").trim();
+  if (!targetSlotId) return { detachedCount: 0 };
+  if (typeof detachGmCombatantsForSlot === "function") {
+    return detachGmCombatantsForSlot(targetSlotId, removedSlot);
+  }
+  const env = _readColdGmEnv();
+  if (!env || !_isPlainSessionObj(env.parsed) || !Array.isArray(env.parsed.encounters)) {
+    return { detachedCount: 0 };
+  }
+  const ownerProfile = _isPlainSessionObj(removedSlot?.character?.profile) ? removedSlot.character.profile : null;
+  const ownerSession = _isPlainSessionObj(removedSlot?.character?.session) ? removedSlot.character.session : null;
+  const nowIso = new Date().toISOString();
+  let detachedCount = 0;
+
+  for (const enc of env.parsed.encounters) {
+    if (!_isPlainSessionObj(enc) || !Array.isArray(enc.combatants)) continue;
+    let encChanged = false;
+    for (const c of enc.combatants) {
+      if (!_isPlainSessionObj(c)) continue;
+      if ((c.kind === "linked-pc" || c.kind === "linked-companion") && c.slotId === targetSlotId && !c.detached) {
+        let detachedActor = _isPlainSessionObj(c.detachedActor) ? c.detachedActor : null;
+        if (!detachedActor) {
+          if (c.kind === "linked-pc" && (ownerProfile || ownerSession)) {
+            detachedActor = {
+              profile: ownerProfile ? _bCl(ownerProfile) : null,
+              session: ownerSession ? (applySharedSessionDefaults(_bCl(ownerSession)) || _bCl(ownerSession)) : null
+            };
+          } else if (c.kind === "linked-companion" && ownerSession) {
+            const comps = Array.isArray(ownerSession.companions) ? ownerSession.companions : [];
+            const comp = c.companionId ? (comps.find(x => x && x.id === c.companionId) || null) : null;
+            if (comp) {
+              const compClone = normalizeCompanionSession(_bCl(comp));
+              const compProfile = typeof buildCompanionActorProfile === "function"
+                ? buildCompanionActorProfile(compClone, ownerProfile, ownerSession)
+                : null;
+              detachedActor = {
+                profile: compProfile ? _bCl(compProfile) : null,
+                session: compClone
+              };
+            }
+          }
+        }
+        c.detached = true;
+        if (detachedActor) c.detachedActor = detachedActor;
+        delete c.profile;
+        delete c.session;
+        delete c.portableActor;
+        detachedCount += 1;
+        encChanged = true;
+      } else if (c.kind === "statblock" && c.statblockId === targetSlotId && !c.customStatblock && _isPlainSessionObj(ownerProfile?.statblock)) {
+        c.customStatblock = _bCl(ownerProfile.statblock);
+        detachedCount += 1;
+        encChanged = true;
+      }
+    }
+    if (encChanged) enc.updatedAt = nowIso;
+  }
+
+  if (detachedCount > 0) {
+    env.parsed.savedAt = nowIso;
+    env.parsed.saveSeq = _normalizeSaveSeq(env.parsed.saveSeq) + 1;
+    env.parsed.historyByEncounter = {};
+    _writeColdGmEnv(env.parsed);
+  }
+  return { detachedCount };
+}
+
 function deleteCharacterSlot(slotId) {
   _ensureSlotsState();
   const idx = app.slots.findIndex(s => s.id === slotId);
   if (idx < 0) return false;
   const [removed] = app.slots.splice(idx, 1);
   const removedName = removed.name || _slotDisplayName(removed.character);
+  _detachGmCombatantsForDeletedSlot(slotId, removed);
+  if (app.mountedActorTarget && app.mountedActorTarget.slotId === slotId) {
+    app.mountedActorTarget = null;
+  }
   if (app.activeSlotId === slotId) {
     const next = app.slots[idx] || app.slots[idx - 1] || app.slots[0] || null;
     app.activeSlotId = next ? next.id : null;
@@ -2417,6 +3672,7 @@ function deleteCharacterSlot(slotId) {
 function closeActiveCharacter() {
   _ensureSlotsState();
   syncActiveSlot();
+  app.mountedActorTarget = null;
   app.activeSlotId = null;
   app.character = null;
   app.history = [];
@@ -2427,11 +3683,13 @@ function closeActiveCharacter() {
 }
 
 function transact(label, change) {
-  const previous = app.character;
+  const preGmSnap = _capturePreTransactGmSnapshots(app.mountedActorTarget);
+  const previous = preGmSnap && app.character ? structuredClone(app.character) : app.character;
   const nextChar = change(structuredClone(app.character));
   const auditDirty = _didBuildOrInventoryChange(previous, nextChar);
   app.character = nextChar;
-  app.history.push({ label, character: previous });
+  const historyEntry = { label, character: previous };
+  app.history.push(historyEntry);
   if (app.history.length > historyLimit) app.history.shift();
   const concNote = app.character?.session?._lastConcentrationPrompt;
   if (concNote) delete app.character.session._lastConcentrationPrompt;
@@ -2442,19 +3700,41 @@ function transact(label, change) {
     carryForwardCharacterAuditCache(previous, nextChar);
   }
   const renderScope = classifyRenderScope(previous, nextChar);
-  syncActiveSlot();
-  scheduleSave();
+  let needSlotSave = false;
+  if (app.mountedActorTarget) {
+    const mountedRes = _persistMountedActorTarget(app.mountedActorTarget, nextChar, previous);
+    if (mountedRes.persistSlots) needSlotSave = true;
+  } else {
+    syncActiveSlot();
+  }
+  const { gmStatblockUndo, gmEncounterUndo } = _finalizePostTransactGmUndo(preGmSnap);
+  if (gmStatblockUndo) historyEntry.gmStatblockUndo = gmStatblockUndo;
+  if (gmEncounterUndo) {
+    historyEntry.gmEncounterUndo = gmEncounterUndo;
+    if (gmEncounterUndo.actorSnapshots) needSlotSave = true;
+  }
+  if (needSlotSave) {
+    save();
+  } else if (!app.mountedActorTarget) {
+    scheduleSave();
+  }
   if (typeof render === "function") render(renderScope);
 }
 
 function update(label, change) {
+  if (typeof getActivePlaySurface === "function") {
+    const activeSurface = getActivePlaySurface();
+    if (activeSurface && typeof activeSurface.mutate === "function") {
+      return activeSurface.mutate(label, change);
+    }
+  }
   transact(label, character => {
     change(character.session, character.profile);
     if (typeof pruneStaleEffects === "function") pruneStaleEffects(character.profile, character.session);
     character.session.hp = Math.min(character.session.hp, hitPointMaximum(character.profile, character.session));
     if (conditionState(character.session, character.profile).dead) {
-      endRage(character.session);
-      if (typeof endConcentration === "function") endConcentration(character.session);
+      endRage(character.session, { profile: character.profile, reason: "end" });
+      if (typeof endConcentration === "function") endConcentration(character.session, "", { reason: "concentrationBreak", profile: character.profile });
     }
     return character;
   });
@@ -2482,6 +3762,31 @@ function undo() {
     if (typeof render === "function") render();
     return;
   }
+  if (previous.globalAppearanceUndo) {
+    const snap = previous.globalAppearanceUndo;
+    app.globalAppearance = normalizeGlobalAppearance(snap.globalAppearance);
+    if (typeof snap.theme === "string") {
+      app.theme = normalizeBaseTheme(snap.theme, Boolean(snap.light));
+      app.light = app.theme === "light";
+    }
+    notice = "Undid " + previous.label.toLowerCase();
+    save();
+    if (typeof render === "function") render({ full: true });
+    return;
+  }
+  if (previous.globalRulesUndo) {
+    const snap = previous.globalRulesUndo;
+    app.globalRules = normalizeGlobalRules(snap.globalRules);
+    if (typeof markCharacterAuditDirty === "function") markCharacterAuditDirty();
+    notice = "Undid " + previous.label.toLowerCase();
+    save();
+    if (typeof render === "function") render({ full: true });
+    return;
+  }
+  if (previous.libraryUndo) {
+    _restoreFullLibraryUndoSnapshot(previous.libraryUndo, previous.label);
+    return;
+  }
   const currentChar = app.character;
   const restoredChar = previous.character;
   const auditDirty = _didBuildOrInventoryChange(currentChar, restoredChar);
@@ -2498,8 +3803,27 @@ function undo() {
   const themeChanged = typeof previous.previousTheme === "string";
   const renderScope = themeChanged ? { full: true } : classifyRenderScope(currentChar, restoredChar);
   notice = "Undid " + previous.label.toLowerCase();
-  syncActiveSlot();
-  scheduleSave();
+  let needSlotSave = false;
+  if (previous.gmStatblockUndo || previous.gmEncounterUndo) {
+    const gmUndoRes = _restoreGmUndoOnFullSheetUndo(previous);
+    if (gmUndoRes.restoredSlots) needSlotSave = true;
+    if (!app.mountedActorTarget) {
+      syncActiveSlot();
+    } else if (!previous.gmStatblockUndo) {
+      const mountedRes = _persistMountedActorTarget(app.mountedActorTarget, restoredChar, currentChar);
+      if (mountedRes.persistSlots) needSlotSave = true;
+    }
+  } else if (app.mountedActorTarget) {
+    const mountedRes = _persistMountedActorTarget(app.mountedActorTarget, restoredChar, currentChar);
+    if (mountedRes.persistSlots) needSlotSave = true;
+  } else {
+    syncActiveSlot();
+  }
+  if (needSlotSave) {
+    save();
+  } else if (!app.mountedActorTarget) {
+    scheduleSave();
+  }
   if (typeof render === "function") render(renderScope);
 }
 
@@ -2511,4 +3835,393 @@ function exportStateJSON() {
     exportedAt: new Date().toISOString(),
     character: app.character
   }, null, 2);
+}
+
+/* ---------- Pass 7.19a: Full-Library Backup Schema & Namespace Registry ---------- */
+const FULL_LIBRARY_EXPORT_FORMAT = "sw5e-character-viewer-library";
+const FULL_LIBRARY_EXPORT_SCHEMA = 1;
+const GM_BACKUP_STORAGE_KEY = "sw5e-character-viewer:gm:v1";
+const GM_BACKUP_WINDOW_NAME_PREFIX = "SW5E_GM_STATE_V1:";
+const _RESERVED_BACKUP_NS = Object.freeze(new Set(["format","schema","appVersion","exportedAt","activeSlotId","slots","preferences","namespaces","statblocks"]));
+const _appStateBackupNamespaces = new Map();
+const _bCl = v => structuredClone(v);
+const _bFn = f => typeof f === "function" ? f : null;
+
+function registerAppStateBackupNamespace(key, d) {
+  const k = typeof key === "string" ? key.trim() : "";
+  if (!k || _RESERVED_BACKUP_NS.has(k) || !_isPlainSessionObj(d) || !_bFn(d.exportData) || !_bFn(d.importData)) return false;
+  _appStateBackupNamespaces.set(k, {
+    key: k, label: typeof d.label === "string" && d.label.trim() ? d.label.trim() : k, coldFallback: Boolean(d.coldFallback),
+    exportData: d.exportData, importData: d.importData, summarizeData: _bFn(d.summarizeData),
+    captureUndoSnapshot: _bFn(d.captureUndoSnapshot), restoreUndoSnapshot: _bFn(d.restoreUndoSnapshot)
+  });
+  return true;
+}
+function unregisterAppStateBackupNamespace(key) { return typeof key === "string" && key.trim() ? _appStateBackupNamespaces.delete(key.trim()) : false; }
+function listAppStateBackupNamespaces() { return Array.from(_appStateBackupNamespaces.values(), d => ({ key: d.key, label: d.label, coldFallback: Boolean(d.coldFallback) })); }
+function _isReadOnlyCatalogSlot(s) {
+  const p = s?.character?.profile;
+  return !_isPlainSessionObj(s) || s.readOnlyCatalog === true || s.isCatalogEntry === true || !_isPlainSessionObj(p) || !_isPlainSessionObj(s.character?.session) || p.readOnlyCatalog === true || p.isCatalogEntry === true || p.statblock?.readOnlyCatalog === true;
+}
+function _normalizePrefsSnap(raw) {
+  const s = _isPlainSessionObj(raw) ? raw : {}, theme = normalizeBaseTheme(s.theme, Boolean(s.light));
+  return { theme, light: theme === "light", globalAppearance: normalizeGlobalAppearance(s.globalAppearance), globalRules: normalizeGlobalRules(s.globalRules), abilityDisplayMode: normalizeAbilityDisplayMode(s.abilityDisplayMode), hideUnavailableConditionalActions: normalizeHideUnavailableConditionalActions(s.hideUnavailableConditionalActions), hideExhaustedResourceActions: normalizeHideExhaustedResourceActions(s.hideExhaustedResourceActions), alignmentForceColor: normalizeAlignmentForceColor(s.alignmentForceColor), sheetWidth: normalizeSheetWidth(s.sheetWidth) };
+}
+function _dedupeLibName(base, taken) {
+  const c = String(base || "Imported").trim() || "Imported";
+  if (!taken.has(c.toLowerCase())) return c;
+  if (!taken.has((c + " (Imported)").toLowerCase())) return c + " (Imported)";
+  let n = 2; while (taken.has((c + " (Imported " + n + ")").toLowerCase())) n++;
+  return c + " (Imported " + n + ")";
+}
+function _coldGmStores() { let ls = null, ss = null, w = null; try { if (typeof localStorage !== "undefined") ls = localStorage; } catch {} try { if (typeof sessionStorage !== "undefined") ss = sessionStorage; } catch {} try { if (typeof window !== "undefined") w = window; } catch {} return [ls, ss, w]; }
+function _readColdGmEnv() {
+  const [ls, ss, w] = _coldGmStores();
+  const raws = [() => ls?.getItem(GM_BACKUP_STORAGE_KEY), () => ss?.getItem(GM_BACKUP_STORAGE_KEY), () => typeof w?.name === "string" && w.name.startsWith(GM_BACKUP_WINDOW_NAME_PREFIX) ? w.name.slice(GM_BACKUP_WINDOW_NAME_PREFIX.length) : null];
+  let best = null;
+  for (let tier = 0; tier < 3; tier++) {
+    try {
+      const r = raws[tier](); if (!r || typeof r !== "string") continue;
+      const p = JSON.parse(r); if (!_isPlainSessionObj(p) || p.schema !== 1 || !Array.isArray(p.encounters)) continue;
+      const maxMs = p.encounters.reduce((m, e) => Math.max(m, _parseTimestampMs(e?.updatedAt)), 0);
+      const c = { parsed: p, savedAtMs: _parseTimestampMs(p.savedAt) || maxMs, saveSeq: _normalizeSaveSeq(p.saveSeq), tier };
+      if (!best || compareStoredStateFreshness(c, best) > 0) best = c;
+    } catch {}
+  }
+  return best;
+}
+function _writeColdGmEnv(env) {
+  const [ls, ss, w] = _coldGmStores(), pl = JSON.stringify(env);
+  try { if (ls) { ls.setItem(GM_BACKUP_STORAGE_KEY, pl); try { if (ss && ss !== ls) ss.removeItem(GM_BACKUP_STORAGE_KEY); } catch {} try { if (typeof w?.name === "string" && w.name.startsWith(GM_BACKUP_WINDOW_NAME_PREFIX)) w.name = ""; } catch {} return true; } } catch {}
+  try { if (ss) { ss.setItem(GM_BACKUP_STORAGE_KEY, pl); return true; } } catch {}
+  try { if (w && (!w.name || String(w.name).startsWith(GM_BACKUP_WINDOW_NAME_PREFIX))) { w.name = GM_BACKUP_WINDOW_NAME_PREFIX + pl; return true; } } catch {}
+  return false;
+}
+function _hydrateColdGmCombatantForExport(c) {
+  if (!_isPlainSessionObj(c)) return c;
+  const kind = String(c.kind || "statblock").trim().toLowerCase();
+  if (kind === "linked-pc") {
+    const slot = (!c.detached && c.slotId) ? (app.slots.find(s => s && s.id === c.slotId) || null) : null;
+    const p = slot ? (slot.character?.profile || null) : (c.detachedActor?.profile || null);
+    const s = slot ? (slot.character?.session || null) : (c.detachedActor?.session || null);
+    c.portableActor = { kind: "linked-pc", profile: p ? _bCl(p) : null, session: s ? _bCl(s) : null, detached: !slot || Boolean(c.detached) };
+    if (p) c.profile = _bCl(p);
+    if (s) c.session = _bCl(s);
+  } else if (kind === "linked-companion") {
+    const slot = (!c.detached && c.slotId) ? (app.slots.find(s => s && s.id === c.slotId) || null) : null;
+    const comps = Array.isArray(slot?.character?.session?.companions) ? slot.character.session.companions : [];
+    const comp = (slot && c.companionId) ? (comps.find(x => x && x.id === c.companionId) || null) : null;
+    const s = comp ? normalizeCompanionSession(_bCl(comp)) : (c.detachedActor?.session ? _bCl(c.detachedActor.session) : null);
+    const p = comp
+      ? (typeof buildCompanionActorProfile === "function" ? buildCompanionActorProfile(s, slot.character.profile, slot.character.session) : null)
+      : (c.detachedActor?.profile ? _bCl(c.detachedActor.profile) : null);
+    c.portableActor = { kind: "linked-companion", profile: p ? _bCl(p) : null, session: s ? _bCl(s) : null, detached: !comp || Boolean(c.detached) };
+    if (p) c.profile = _bCl(p);
+    if (s) c.session = _bCl(s);
+  } else if (kind === "placeholder") {
+    c.portableActor = { kind: "placeholder", placeholderStats: _isPlainSessionObj(c.placeholderStats) ? _bCl(c.placeholderStats) : null, session: _isPlainSessionObj(c.session) ? _bCl(c.session) : null };
+  } else {
+    let sbProfile = _isPlainSessionObj(c.profile) ? c.profile : null;
+    if (c.statblockId) {
+      const sbSlot = app.slots.find(s => s && s.id === c.statblockId && _isPlainSessionObj(s.character?.profile?.statblock)) || null;
+      if (sbSlot) {
+        if (!c.customStatblock) c.customStatblock = _bCl(sbSlot.character.profile.statblock);
+        if (!sbProfile) sbProfile = sbSlot.character.profile;
+      }
+    }
+    c.portableActor = { kind: "statblock", profile: sbProfile ? _bCl(sbProfile) : null, session: _isPlainSessionObj(c.session) ? _bCl(c.session) : null };
+  }
+  return c;
+}
+function _remapColdSlots(enc, map) {
+  if (!_isPlainSessionObj(enc) || !Array.isArray(enc.combatants)) return enc;
+  for (const c of enc.combatants) {
+    if (!_isPlainSessionObj(c)) continue;
+    if (map?.size) {
+      if (typeof c.slotId === "string" && map.has(c.slotId)) c.slotId = map.get(c.slotId);
+      if (c.kind === "statblock" && typeof c.statblockId === "string" && map.has(c.statblockId)) c.statblockId = map.get(c.statblockId);
+    }
+    const kind = String(c.kind || "statblock").trim().toLowerCase();
+    const pa = _isPlainSessionObj(c.portableActor) ? c.portableActor : null;
+    const da = _isPlainSessionObj(c.detachedActor) ? c.detachedActor : null;
+    if (kind === "linked-pc") {
+      const slot = c.slotId ? (app.slots.find(s => s && s.id === c.slotId && _isPlainSessionObj(s.character) && !s.character.profile?.isStatblock) || null) : null;
+      if (slot && !c.detached) {
+        delete c.portableActor; delete c.profile; delete c.session; delete c.detached; delete c.detachedActor;
+      } else {
+        const fbP = _isPlainSessionObj(pa?.profile) ? pa.profile : (_isPlainSessionObj(da?.profile) ? da.profile : (_isPlainSessionObj(c.profile) ? c.profile : null));
+        const fbS = _isPlainSessionObj(pa?.session) ? pa.session : (_isPlainSessionObj(da?.session) ? da.session : (_isPlainSessionObj(c.session) ? c.session : null));
+        c.detached = true;
+        if (fbP || fbS) c.detachedActor = { profile: fbP ? _bCl(fbP) : null, session: fbS ? (applySharedSessionDefaults(_bCl(fbS)) || _bCl(fbS)) : null };
+        delete c.portableActor; delete c.profile; delete c.session;
+      }
+    } else if (kind === "linked-companion") {
+      const slot = c.slotId ? (app.slots.find(s => s && s.id === c.slotId && _isPlainSessionObj(s.character)) || null) : null;
+      const comps = Array.isArray(slot?.character?.session?.companions) ? slot.character.session.companions : [];
+      const comp = c.companionId ? (comps.find(x => x && x.id === c.companionId) || null) : null;
+      if (comp && !c.detached) {
+        delete c.portableActor; delete c.profile; delete c.session; delete c.detached; delete c.detachedActor;
+      } else {
+        const fbP = _isPlainSessionObj(pa?.profile) ? pa.profile : (_isPlainSessionObj(da?.profile) ? da.profile : (_isPlainSessionObj(c.profile) ? c.profile : null));
+        const fbS = _isPlainSessionObj(pa?.session) ? pa.session : (_isPlainSessionObj(da?.session) ? da.session : (_isPlainSessionObj(c.session) ? c.session : null));
+        c.detached = true;
+        if (fbP || fbS) {
+          const dS = fbS ? normalizeCompanionSession(_bCl(fbS)) : null;
+          const dP = fbP ? _bCl(fbP) : (dS && typeof buildCompanionActorProfile === "function" ? buildCompanionActorProfile(dS, null, null) : null);
+          c.detachedActor = { profile: dP, session: dS };
+        }
+        delete c.portableActor; delete c.profile; delete c.session;
+      }
+    } else if (kind === "placeholder") {
+      if (pa) {
+        if (!_isPlainSessionObj(c.placeholderStats) && _isPlainSessionObj(pa.placeholderStats)) c.placeholderStats = _bCl(pa.placeholderStats);
+        if (!_isPlainSessionObj(c.session) && _isPlainSessionObj(pa.session)) c.session = _bCl(pa.session);
+      }
+      delete c.portableActor;
+    } else {
+      if (pa) {
+        if (!_isPlainSessionObj(c.session) && _isPlainSessionObj(pa.session)) c.session = _bCl(pa.session);
+        if (!c.customStatblock && _isPlainSessionObj(pa.profile?.statblock)) c.customStatblock = _bCl(pa.profile.statblock);
+      }
+      delete c.portableActor;
+    }
+  }
+  return enc;
+}
+
+registerAppStateBackupNamespace("gmEncounters", {
+  label: "GM Encounters", coldFallback: true,
+  exportData() {
+    const b = _readColdGmEnv(); if (!b) return { schema: 1, activeEncounterId: null, encounters: [] };
+    const encs = _bCl(b.parsed.encounters.filter(_isPlainSessionObj));
+    for (const e of encs) if (Array.isArray(e.combatants)) e.combatants = e.combatants.map(_hydrateColdGmCombatantForExport);
+    return {
+      schema: 1,
+      ...(b.parsed.surpriseRuleMode ? { surpriseRuleMode: b.parsed.surpriseRuleMode } : {}),
+      activeEncounterId: encs.some(e => e.id === b.parsed.activeEncounterId) ? b.parsed.activeEncounterId : (encs[0]?.id || null),
+      encounters: encs
+    };
+  },
+  importData(data, opts = {}) {
+    const rep = String(opts.mode || "merge").toLowerCase() === "replace", map = opts.slotIdMap instanceof Map ? opts.slotIdMap : null;
+    const inc = Array.isArray(data?.encounters) ? _bCl(data.encounters.filter(_isPlainSessionObj)) : [];
+    const prev = _readColdGmEnv(), seq = (prev ? _normalizeSaveSeq(prev.saveSeq) : 0) + 1, now = new Date().toISOString();
+    const surpriseRuleMode = data?.surpriseRuleMode || prev?.parsed?.surpriseRuleMode || undefined;
+    if (rep) {
+      const seen = new Set(), next = inc.map(e => { if (!e.id || typeof e.id !== "string" || seen.has(e.id)) e.id = "enc-" + newID(); seen.add(e.id); return _remapColdSlots(e, map); });
+      _writeColdGmEnv({ schema: 1, ...(surpriseRuleMode ? { surpriseRuleMode } : {}), savedAt: now, saveSeq: seq, activeEncounterId: seen.has(data?.activeEncounterId) ? data.activeEncounterId : (next[0]?.id || null), encounters: next, historyByEncounter: {} });
+      return { importedCount: next.length, totalCount: next.length };
+    }
+    const base = prev ? _bCl(prev.parsed.encounters.filter(_isPlainSessionObj)) : [];
+    const ids = new Set(base.map(e => String(e.id || ""))), names = new Set(base.map(e => String(e.name || "").trim().toLowerCase()));
+    let cnt = 0;
+    for (const e of inc) {
+      if (!e.id || typeof e.id !== "string" || ids.has(e.id)) e.id = "enc-" + newID();
+      ids.add(e.id); e.name = _dedupeLibName(e.name || "Imported Encounter", names); names.add(e.name.toLowerCase());
+      base.push(_remapColdSlots(e, map)); cnt++;
+    }
+    if (cnt > 0 || prev) _writeColdGmEnv({ schema: 1, ...(surpriseRuleMode ? { surpriseRuleMode } : {}), savedAt: now, saveSeq: seq, activeEncounterId: ids.has(prev?.parsed?.activeEncounterId) ? prev.parsed.activeEncounterId : (base[0]?.id || null), encounters: base, historyByEncounter: {} });
+    return { importedCount: cnt, totalCount: base.length };
+  },
+  summarizeData(data) {
+    const encs = Array.isArray(data?.encounters) ? data.encounters.filter(_isPlainSessionObj) : [];
+    let combatantCount = 0, squadCount = 0, waveCount = 0;
+    for (const e of encs) { combatantCount += e.combatants?.length || 0; squadCount += e.squads?.length || 0; waveCount += e.waves?.length || 0; }
+    return { encounterCount: encs.length, combatantCount, squadCount, waveCount };
+  },
+  captureUndoSnapshot() { const b = _readColdGmEnv(); return b ? _bCl(b.parsed) : null; },
+  restoreUndoSnapshot(snap) {
+    if (!snap) {
+      const [ls, ss, w] = _coldGmStores();
+      try { ls?.removeItem(GM_BACKUP_STORAGE_KEY); } catch {}
+      try { ss?.removeItem(GM_BACKUP_STORAGE_KEY); } catch {}
+      try { if (typeof w?.name === "string" && w.name.startsWith(GM_BACKUP_WINDOW_NAME_PREFIX)) w.name = ""; } catch {}
+      return;
+    }
+    const cur = _readColdGmEnv(), r = _bCl(snap);
+    r.savedAt = new Date().toISOString(); r.saveSeq = Math.max(_normalizeSaveSeq(r.saveSeq), _normalizeSaveSeq(cur?.saveSeq)) + 1;
+    _writeColdGmEnv(r);
+  }
+});
+
+registerAppStateBackupNamespace("globalRules", {
+  label: "House Rules",
+  exportData() {
+    return normalizeGlobalRules(app.globalRules);
+  },
+  importData(data, opts = {}) {
+    if (!_isPlainSessionObj(data)) return { updated: false };
+    const rep = String(opts.mode || "merge").toLowerCase() === "replace";
+    app.globalRules = rep
+      ? normalizeGlobalRules(data)
+      : normalizeGlobalRules({ ...getGlobalRules(), ...data });
+    return { updated: true, ignorePrerequisites: app.globalRules.ignorePrerequisites };
+  },
+  summarizeData(data) {
+    const gr = normalizeGlobalRules(data);
+    return { ignorePrerequisites: gr.ignorePrerequisites };
+  },
+  captureUndoSnapshot() {
+    return normalizeGlobalRules(app.globalRules);
+  },
+  restoreUndoSnapshot(snap) {
+    app.globalRules = normalizeGlobalRules(snap);
+  }
+});
+
+registerAppStateBackupNamespace("displayPreferences", {
+  label: "Display Preferences",
+  exportData() {
+    return { hideExhaustedResourceActions: getHideExhaustedResourceActions() };
+  },
+  importData(data) {
+    if (!_isPlainSessionObj(data) || !Object.prototype.hasOwnProperty.call(data, "hideExhaustedResourceActions")) {
+      return { updated: false };
+    }
+    app.hideExhaustedResourceActions = normalizeHideExhaustedResourceActions(data.hideExhaustedResourceActions);
+    return { updated: true, hideExhaustedResourceActions: app.hideExhaustedResourceActions };
+  },
+  summarizeData(data) {
+    return { hideExhaustedResourceActions: normalizeHideExhaustedResourceActions(data?.hideExhaustedResourceActions) };
+  },
+  captureUndoSnapshot() {
+    return { hideExhaustedResourceActions: getHideExhaustedResourceActions() };
+  },
+  restoreUndoSnapshot(snap) {
+    app.hideExhaustedResourceActions = normalizeHideExhaustedResourceActions(snap?.hideExhaustedResourceActions);
+  }
+});
+
+function buildFullLibraryExportFilename(date = null) {
+  const d = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();
+  return "sw5e-library-backup-" + d.toISOString().slice(0, 10) + ".json";
+}
+function exportFullLibraryObject(opts = {}) {
+  _ensureSlotsState(); syncActiveSlot();
+  const slots = app.slots.filter(s => !_isReadOnlyCatalogSlot(s)).map(s => ({ id: String(s.id), name: String(s.name || _slotDisplayName(s.character)), updatedAt: String(s.updatedAt || ""), character: _bCl(s.character) }));
+  const namespaces = {};
+  for (const [k, d] of _appStateBackupNamespaces) { try { const v = d.exportData(opts); if (v !== undefined) namespaces[k] = _bCl(v); } catch {} }
+  return { format: FULL_LIBRARY_EXPORT_FORMAT, schema: FULL_LIBRARY_EXPORT_SCHEMA, appVersion: typeof SW5E_APP_VERSION === "string" ? SW5E_APP_VERSION : "", exportedAt: new Date().toISOString(), activeSlotId: slots.some(s => s.id === app.activeSlotId) ? app.activeSlotId : null, slots, preferences: _normalizePrefsSnap(app), namespaces };
+}
+function exportFullLibraryJSON(opts = {}) { return JSON.stringify(exportFullLibraryObject(opts), null, opts.pretty === false ? 0 : 2); }
+
+function parseFullLibraryBackupImport(raw) {
+  if (raw == null || raw === "") return { ok: false, error: "Provide an SW5e Full Library backup JSON file or paste JSON." };
+  let p = raw;
+  if (typeof raw === "string") { const t = raw.trim(); if (!t) return { ok: false, error: "Provide an SW5e Full Library backup JSON file or paste JSON." }; try { p = JSON.parse(t); } catch { return { ok: false, error: "Invalid JSON syntax." }; } }
+  if (!_isPlainSessionObj(p)) return { ok: false, error: "Full Library backup must be a JSON object." };
+  if (p.format === "sw5e-character-viewer-encounter") return { ok: false, error: "This is a single GM Encounter export, not a Full Library backup." };
+  if (p.format === "sw5e-character-viewer-backup" || p.format === "sw5e-character-viewer" || (_isPlainSessionObj(p.character?.profile) && _isPlainSessionObj(p.character?.session))) return { ok: false, error: "This is a single-character backup, not a Full Library backup." };
+  if (typeof p.builderVersion === "string" && Array.isArray(p.classes)) return { ok: false, error: "This is an SW5e website export, not a Full Library backup." };
+  if (p.format !== FULL_LIBRARY_EXPORT_FORMAT) return { ok: false, error: "Unrecognized format. Expected an SW5e Full Library backup." };
+  const sc = Number(p.schema);
+  if (!Number.isInteger(sc) || sc < 1 || sc > FULL_LIBRARY_EXPORT_SCHEMA) return { ok: false, error: "Unsupported or missing schema version." };
+  if (!Array.isArray(p.slots)) return { ok: false, error: "Missing slots array." };
+  const slots = [], seen = new Set();
+  let pcCount = 0, companionCount = 0, customStatblockCount = 0, excludedCatalogCount = 0;
+  for (const rs of p.slots) {
+    if (!_isPlainSessionObj(rs)) continue;
+    if (_isReadOnlyCatalogSlot(rs)) { excludedCatalogCount++; continue; }
+    const rid = typeof rs.id === "string" && rs.id.trim() ? rs.id.trim() : "";
+    const rec = _makeSlotRecord(_bCl(rs.character), { id: rid && !seen.has(rid) ? rid : ("slot-" + newID()), name: rs.name, updatedAt: rs.updatedAt });
+    if (!rec) continue;
+    seen.add(rec.id); slots.push(rec);
+    if (rec.character?.profile?.isStatblock) customStatblockCount++;
+    else { pcCount++; companionCount += rec.character?.session?.companions?.length || 0; }
+  }
+  const hasPreferences = _isPlainSessionObj(p.preferences), preferences = _normalizePrefsSnap(p.preferences);
+  const namespaces = {}, nsSum = {};
+  if (_isPlainSessionObj(p.namespaces)) {
+    for (const [k, v] of Object.entries(p.namespaces)) {
+      const ck = String(k || "").trim(); if (!ck || _RESERVED_BACKUP_NS.has(ck) || v === undefined) continue;
+      namespaces[ck] = _bCl(v);
+      const d = _appStateBackupNamespaces.get(ck);
+      nsSum[ck] = { key: ck, label: d ? d.label : ck, registered: Boolean(d), ...(d?.summarizeData?.(v) || {}) };
+    }
+  }
+  const encounterCount = Number.isFinite(Number(nsSum.gmEncounters?.encounterCount)) ? Number(nsSum.gmEncounters.encounterCount) : (namespaces.gmEncounters?.encounters?.length || 0);
+  return {
+    ok: true, payload: p, activeSlotId: seen.has(p.activeSlotId) ? p.activeSlotId : null, slots, preferences, hasPreferences, namespaces,
+    summary: { slotCount: slots.length, pcCount, companionCount, customStatblockCount, excludedCatalogCount, hasPreferences, preferenceTheme: preferences.theme, preferenceFaction: preferences.globalAppearance.faction, encounterCount, namespaceKeys: Object.keys(namespaces), namespaces: nsSum, appVersion: String(p.appVersion || "").trim(), exportedAt: String(p.exportedAt || "").trim() }
+  };
+}
+
+function _restoreFullLibraryUndoSnapshot(snap, label = "Import full library") {
+  if (!_isPlainSessionObj(snap)) return;
+  _ensureSlotsState();
+  app.slots = Array.isArray(snap.previousSlots) ? _bCl(snap.previousSlots) : [];
+  app.activeSlotId = app.slots.some(s => s.id === snap.previousActiveSlotId) ? snap.previousActiveSlotId : null;
+  app.character = app.activeSlotId ? app.slots.find(s => s.id === app.activeSlotId).character : (snap.previousCharacter ? _bCl(snap.previousCharacter) : null);
+  if (_isPlainSessionObj(snap.previousPreferences)) Object.assign(app, _normalizePrefsSnap(snap.previousPreferences));
+  for (const item of (snap.previousNamespaces || [])) {
+    const d = _appStateBackupNamespaces.get(item?.key); if (!d) continue;
+    try { d.restoreUndoSnapshot ? d.restoreUndoSnapshot(_bCl(item.snapshot)) : d.importData(_bCl(item.snapshot), { mode: "replace", fromUndo: true }); } catch {}
+  }
+  if (typeof markCharacterAuditDirty === "function") markCharacterAuditDirty();
+  notice = "Undid " + String(label || "full library import").toLowerCase();
+  save();
+  if (typeof render === "function") render({ full: true });
+  else if (typeof applyThemeAttributes === "function") applyThemeAttributes();
+}
+
+function importFullLibraryJSON(raw, opts = {}) {
+  _ensureSlotsState(); if (app.activeSlotId) syncActiveSlot();
+  const parsed = parseFullLibraryBackupImport(raw); if (!parsed.ok) return parsed;
+  const mode = String(opts.mode || "merge").toLowerCase() === "replace" ? "replace" : "merge";
+  const applyPrefs = opts.importPreferences !== undefined ? Boolean(opts.importPreferences) : mode === "replace";
+  const previousSlots = _bCl(app.slots), previousActiveSlotId = app.activeSlotId || null;
+  const previousCharacter = app.character ? _bCl(app.character) : null, previousPreferences = _normalizePrefsSnap(app);
+  const previousNamespaces = [];
+  for (const k of (mode === "replace" ? [..._appStateBackupNamespaces.keys()] : Object.keys(parsed.namespaces).filter(x => _appStateBackupNamespaces.has(x)))) {
+    const d = _appStateBackupNamespaces.get(k);
+    try { previousNamespaces.push({ key: k, snapshot: _bCl(d.captureUndoSnapshot ? d.captureUndoSnapshot() : d.exportData()) }); } catch {}
+  }
+  const slotIdMap = new Map();
+  let importedSlotCount = 0;
+  if (mode === "replace") {
+    const next = _bCl(parsed.slots); app.slots = next;
+    for (const s of next) slotIdMap.set(s.id, s.id);
+    app.activeSlotId = next.some(s => s.id === parsed.activeSlotId) ? parsed.activeSlotId : (next[0]?.id || null);
+    app.character = app.activeSlotId ? next.find(s => s.id === app.activeSlotId).character : null;
+    importedSlotCount = next.length;
+  } else {
+    const ids = new Set(app.slots.map(s => String(s.id))), pids = new Set(app.slots.map(s => String(s.character?.profile?.id || "")).filter(Boolean));
+    const names = new Set(app.slots.map(s => String(s.name || _slotDisplayName(s.character)).trim().toLowerCase()));
+    for (const src of parsed.slots) {
+      const c = _bCl(src), oid = String(c.id);
+      if (!c.id || ids.has(oid)) c.id = "slot-" + newID();
+      ids.add(c.id); slotIdMap.set(oid, c.id);
+      const pid = String(c.character?.profile?.id || "");
+      if (pid && pids.has(pid)) c.character.profile.id = newID();
+      if (c.character?.profile?.id) pids.add(String(c.character.profile.id));
+      c.name = _dedupeLibName(c.name || _slotDisplayName(c.character), names);
+      if (c.character?.profile) c.character.profile.name = c.name;
+      names.add(c.name.toLowerCase()); app.slots.push(c); importedSlotCount++;
+    }
+  }
+  if (applyPrefs && parsed.hasPreferences) Object.assign(app, _normalizePrefsSnap(parsed.preferences));
+  const appliedNamespaces = [], skippedNamespaces = [];
+  if (mode === "replace") {
+    for (const [k, d] of _appStateBackupNamespaces) {
+      const v = Object.prototype.hasOwnProperty.call(parsed.namespaces, k) ? _bCl(parsed.namespaces[k]) : null;
+      try { d.importData(v, { mode: "replace", slotIdMap }); appliedNamespaces.push(k); } catch {}
+    }
+    for (const k of Object.keys(parsed.namespaces)) if (!_appStateBackupNamespaces.has(k)) skippedNamespaces.push(k);
+  } else {
+    for (const [k, v] of Object.entries(parsed.namespaces)) {
+      const d = _appStateBackupNamespaces.get(k); if (!d) { skippedNamespaces.push(k); continue; }
+      try { d.importData(_bCl(v), { mode: "merge", slotIdMap }); appliedNamespaces.push(k); } catch {}
+    }
+  }
+  if (opts.recordUndo !== false) {
+    if (!Array.isArray(app.history)) app.history = [];
+    app.history.push({ label: opts.label || (mode === "replace" ? "Replace full library" : "Merge full library"), libraryUndo: { mode, previousSlots, previousActiveSlotId, previousCharacter, previousPreferences, previousNamespaces } });
+    if (app.history.length > historyLimit) app.history.shift();
+  }
+  if (typeof markCharacterAuditDirty === "function") markCharacterAuditDirty();
+  const msg = opts.notice !== undefined ? String(opts.notice) : ((mode === "replace" ? "Replaced library (" : "Merged ") + importedSlotCount + " slot" + (importedSlotCount === 1 ? "" : "s") + (mode === "replace" ? ")" : " into library"));
+  notice = msg; save(); if (opts.notice !== undefined) notice = msg;
+  if (opts.render !== false && typeof render === "function") render({ full: true });
+  else if (typeof applyThemeAttributes === "function") applyThemeAttributes();
+  return { ok: true, mode, importedSlotCount, totalSlotCount: app.slots.length, appliedPreferences: Boolean(applyPrefs && parsed.hasPreferences), appliedNamespaces, skippedNamespaces, slotIdMap: Object.fromEntries(slotIdMap), summary: parsed.summary };
 }

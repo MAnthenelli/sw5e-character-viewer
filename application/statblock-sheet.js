@@ -36,67 +36,24 @@ function _sbInterp(str, profile, session) {
 }
 
 function _sbComputeAttackStats(item, profile, session) {
+  if (typeof computeStatblockAttackStats === "function") {
+    return computeStatblockAttackStats(item, profile, session, { interpFn: _sbInterp });
+  }
   const a = item?.attack;
   if (!a || typeof a !== "object") return null;
-  const kindLow = String(a.kind || "").toLowerCase();
-  const isPower = kindLow.includes("force") || kindLow.includes("tech") || kindLow.includes("power");
-  const isMelee = kindLow.includes("melee") || (Boolean(a.reach) && !kindLow.includes("ranged"));
-  const isRanged = kindLow.includes("ranged") || (Boolean(a.range) && !a.reach);
-  const isWeapon = !isPower;
-
-  let attackBonus = 0;
-  let damageBonus = 0;
-  const extraDice = [];
-  let critMin = 20;
-  const modifiers = [];
-  const attackBreakdown = [];
-  const damageBreakdown = [];
-
-  if (profile && typeof resolveCombatEffects === "function") {
-    const ce = resolveCombatEffects(profile, session);
-    for (const m of (ce.attackDamageMods || [])) {
-      const sc = String(m.scope || "all").toLowerCase();
-      const matches = sc === "all"
-        || (sc === "melee" && isMelee)
-        || (sc === "ranged" && isRanged)
-        || (sc === "weapon" && isWeapon)
-        || (sc === "power" && isPower);
-      if (!matches) continue;
-      if (Number.isFinite(m.attackBonus) && m.attackBonus !== 0) {
-        attackBonus += m.attackBonus;
-        attackBreakdown.push({ label: m.sourceName || "Effect", value: m.attackBonus, ...(m.source ? { source: m.source } : {}) });
-        modifiers.push(`${_sbSigned(m.attackBonus)} to hit (${m.sourceName || "Effect"})`);
-      }
-      if (Number.isFinite(m.damageBonus) && m.damageBonus !== 0) {
-        damageBonus += m.damageBonus;
-        damageBreakdown.push({ label: m.sourceName || "Effect", value: m.damageBonus, ...(m.source ? { source: m.source } : {}) });
-        modifiers.push(`${_sbSigned(m.damageBonus)} damage (${m.sourceName || "Effect"})`);
-      }
-      if (m.extraDice) {
-        extraDice.push({ dice: String(m.extraDice), damageType: m.damageType || "", source: m.sourceName || "Effect", ...(m.source ? { sourceObj: m.source } : {}) });
-        modifiers.push(`+${m.extraDice}${m.damageType ? " " + m.damageType : ""} (${m.sourceName || "Effect"})`);
-      }
-    }
-    for (const cm of (ce.critMods || [])) {
-      if (Number.isFinite(cm.critMin) && cm.critMin >= 16 && cm.critMin < critMin) {
-        critMin = Math.max(16, cm.critMin);
-        modifiers.push(`Crit ${critMin}–20 (${cm.sourceName || "Effect"})`);
-      }
-    }
-  }
-
-  const baseToHit = Number.isFinite(a.toHit) ? a.toHit : null;
-  const toHit = baseToHit !== null ? baseToHit + attackBonus : null;
+  const baseToHit = Number.isFinite(Number(a.toHit)) ? Number(a.toHit) : null;
   return {
     baseToHit,
-    toHit,
-    attackBonus,
-    damageBonus,
-    extraDice,
-    critMin,
-    modifiers,
-    attackBreakdown,
-    damageBreakdown
+    toHit: baseToHit,
+    toHitDisplay: baseToHit !== null ? _sbSigned(baseToHit) : "",
+    attackBonus: 0,
+    attackBonusDice: [],
+    damageBonus: 0,
+    extraDice: [],
+    critMin: 20,
+    modifiers: [],
+    attackBreakdown: [],
+    damageBreakdown: []
   };
 }
 
@@ -181,7 +138,8 @@ function _sbFormatAttackSummary(item, profile = null, session = null) {
   if (item.attack) {
     const a = item.attack;
     const toHitVal = atkStats && Number.isFinite(atkStats.toHit) ? atkStats.toHit : a.toHit;
-    const hitStr = Number.isFinite(toHitVal) ? (_sbSigned(toHitVal) + " to hit") : "";
+    const hitDisp = (atkStats && atkStats.toHitDisplay) ? atkStats.toHitDisplay : (Number.isFinite(toHitVal) ? _sbSigned(toHitVal) : "");
+    const hitStr = hitDisp ? (hitDisp + " to hit") : "";
     const rngStr = a.reach ? ("reach " + a.reach) : (a.range ? ("range " + a.range) : "");
     const hits = Array.isArray(a.hits) ? a.hits : [];
     const dmgParts = hits.map((h, i) => {
@@ -276,15 +234,19 @@ function _sbOpenEntryModal(title, item, categoryLabel, trigger, profile = null, 
     if (durLabel) facts.push(["Duration", durLabel]);
   }
   if (meta.auraRadius || meta.targetScope) {
-    const scopeText = meta.targetScope === "selfOrAllies" ? "Self or Allies" : meta.targetScope;
+    const scopeText = meta.targetScope === "selfOrAllies"
+      ? "Self or Allies"
+      : (meta.targetScope === "selfAndAllies" ? "Self and Allies" : meta.targetScope);
     facts.push(["Area / Target", [scopeText, meta.auraRadius].filter(Boolean).join(" · ")]);
   }
   if (item.attack) {
     const a = item.attack;
     const toHitVal = atkStats && Number.isFinite(atkStats.toHit) ? atkStats.toHit : a.toHit;
     if (Number.isFinite(toHitVal)) {
-      const modSuffix = atkStats && atkStats.attackBonus !== 0 ? ` (base ${_sbSigned(atkStats.baseToHit)})` : "";
-      facts.push(["Attack", _sbSigned(toHitVal) + " to hit" + modSuffix]);
+      const hitDisp = (atkStats && atkStats.toHitDisplay) ? atkStats.toHitDisplay : _sbSigned(toHitVal);
+      const hasHitMod = Boolean(atkStats && (atkStats.attackBonus !== 0 || (Array.isArray(atkStats.attackBonusDice) && atkStats.attackBonusDice.length)));
+      const modSuffix = hasHitMod ? ` (base ${_sbSigned(atkStats.baseToHit)})` : "";
+      facts.push(["Attack", hitDisp + " to hit" + modSuffix]);
     }
     if (a.reach) facts.push(["Reach", a.reach]);
     if (a.range) facts.push(["Range", a.range]);
@@ -424,9 +386,9 @@ function _sbPushActiveEffect(next, spec, meta, item, sb, profile, session, chose
     next.concentration = effName;
   }
   const tHp = Number(spec.tempHP);
-  if (Number.isFinite(tHp) && tHp > 0 && (Number(next.temp) || 0) < tHp) {
-    next.temp = tHp;
-    next.tempSource = effName;
+  if (Number.isFinite(tHp) && tHp > 0) {
+    if (typeof setSessionTempHp === "function") setSessionTempHp(next, tHp, { name: effName, effectName: effName, durationBound: Boolean(spec.tempHPDurationBound), endsWhenTempHpDepleted: Boolean(spec.endsWhenTempHpDepleted) });
+    else if ((Number(next.temp) || 0) < tHp) { next.temp = tHp; next.tempSource = effName; }
   }
   const resolvedScope = chosenScope || (meta.targetScope === "selfOrAllies" ? "self" : (meta.targetScope || ""));
   const noteRaw = resolvedScope === "allies" && meta.actionGrant?.allyNote
@@ -455,12 +417,25 @@ function _sbPushActiveEffect(next, spec, meta, item, sb, profile, session, chose
   next.effects.push(entry);
 }
 
-function _sbRemoveActiveEffect(next, spec) {
+function _sbRemoveActiveEffect(next, spec, profile = null) {
   if (!spec || !spec.name) return;
-  const effNames = [spec.name, ...(spec.aliases || [])].map(normalizeName);
+  const rawNames = [spec.name, ...(spec.aliases || [])];
+  if (typeof removeMatchingSessionEffects === "function") {
+    removeMatchingSessionEffects(next, rawNames, {
+      reason: "end",
+      profile,
+      concentration: Boolean(spec.concentration),
+      concentrationName: spec.name
+    });
+    return;
+  }
+  const effNames = rawNames.map(normalizeName);
   next.effects = (next.effects || []).filter(e => !effNames.includes(normalizeName(e.name)));
   if (spec.concentration && typeof endConcentration === "function") {
-    endConcentration(next, spec.name);
+    endConcentration(next, spec.name, { reason: "end", profile });
+  }
+  if (typeof clearDurationBoundTempHpIfMatching === "function") {
+    clearDurationBoundTempHpIfMatching(next, spec.name);
   }
 }
 
@@ -519,8 +494,14 @@ function _sbBuildEffectControls(right, opts) {
 
   const spendCost = next => {
     if (hasLinkedRes) {
-      next.spent = next.spent || {};
-      next.spent[meta.resourceId] = Math.min(linkedRes.max, (Number(next.spent[meta.resourceId]) || 0) + 1);
+      if (String(meta.resourceId).startsWith("statblock:lim:")) {
+        const sbKey = String(meta.resourceId).slice("statblock:lim:".length);
+        const cur = _sbState(next);
+        cur.limitedSpent[sbKey] = Math.min(linkedRes.max, (Number(cur.limitedSpent[sbKey]) || 0) + 1);
+      } else {
+        next.spent = next.spent || {};
+        next.spent[meta.resourceId] = Math.min(linkedRes.max, (Number(next.spent[meta.resourceId]) || 0) + 1);
+      }
     }
     if (typeof spendFn === "function") spendFn(next);
   };
@@ -707,7 +688,9 @@ function renderStatblockPowerCastingActions(zones, sb, profile, session, ctx = {
             li.append(document.createTextNode(" (" + lvl + cost + conc + ")"));
           }
         }
-        if (!isBlocked) {
+        const _sbInfoSurf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
+        const _sbInfoCanCast = !_sbInfoSurf || _sbInfoSurf.hostAdapter?.allowMutation !== false || typeof _sbInfoSurf.hostAdapter?.onCastPower === "function";
+        if (!isBlocked && _sbInfoCanCast) {
           const bar = appendText(body, "div", "");
           bar.className = "row wrap";
           bar.style.marginTop = "12px";
@@ -716,7 +699,10 @@ function renderStatblockPowerCastingActions(zones, sb, profile, session, ctx = {
           castNow.className = "primary";
           castNow.addEventListener("click", () => {
             getElementById("infoModal")?.close();
-            if (typeof openCastChooser === "function") {
+            const activeSurf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
+            if (activeSurf && typeof activeSurf.hostAdapter?.onCastPower === "function") {
+              activeSurf.hostAdapter.onCastPower(filterKey, document.activeElement, { powerType, profile: activeSurf.profile, session: activeSurf.session, handle: activeSurf.handle });
+            } else if (typeof openCastChooser === "function") {
               openCastChooser(filterKey, document.activeElement, "", { powerType });
             }
           });
@@ -797,12 +783,17 @@ function renderStatblockPowerCastingActions(zones, sb, profile, session, ctx = {
         summaryParts.push(remSum + "/" + maxSum + " innate");
       }
 
+      const _sbEntrySurf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
+      const _sbEntryCanCast = !_sbEntrySurf || _sbEntrySurf.hostAdapter?.allowMutation !== false || typeof _sbEntrySurf.hostAdapter?.onCastPower === "function";
       const entry = actionEntry(def.col, triggerTitle, summaryParts.join(" · "), {
-        use: ev => {
-          if (typeof openCastChooser === "function") {
+        use: _sbEntryCanCast ? (ev => {
+          const activeSurf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
+          if (activeSurf && typeof activeSurf.hostAdapter?.onCastPower === "function") {
+            activeSurf.hostAdapter.onCastPower(def.zone, ev.currentTarget, { powerType, profile: activeSurf.profile, session: activeSurf.session, handle: activeSurf.handle });
+          } else if (typeof openCastChooser === "function") {
             openCastChooser(def.zone, ev.currentTarget, "", { powerType });
           }
-        },
+        }) : null,
         useLabel: "Cast",
         disabled: def.isBlocked,
         disabledTitle: def.isBlocked ? def.blockReason : "",

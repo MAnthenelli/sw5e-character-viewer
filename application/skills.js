@@ -181,8 +181,11 @@ function openSkillRuleModal({ name, ability, getFacts = null, getFormula = null,
 
       const importTweaksWrap = appendText(body, "div", "");
 
+      const _activeSkillSurf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
+      const _allowSkillMods = !_activeSkillSurf || Boolean(_activeSkillSurf.hostAdapter?.allowStatOverride);
       const modSection = appendText(body, "section", "");
       modSection.className = "skillModSection";
+      if (!_allowSkillMods) modSection.hidden = true;
       let modCtrl = null;
       const syncSkillModal = () => {
         formulaWrap.replaceChildren();
@@ -193,14 +196,14 @@ function openSkillRuleModal({ name, ability, getFacts = null, getFormula = null,
         if (typeof getFacts === "function" && typeof renderFactGrid === "function") {
           renderFactGrid(factsWrap, getFacts(), { compact: true });
         }
-        if (typeof renderStatImportTweaksSection === "function") {
+        if (_allowSkillMods && typeof renderStatImportTweaksSection === "function") {
           renderStatImportTweaksSection(importTweaksWrap, statKey, syncSkillModal);
         } else {
           importTweaksWrap.replaceChildren();
         }
         if (modCtrl) modCtrl.sync();
       };
-      if (typeof renderStatModifierControls === "function") {
+      if (_allowSkillMods && typeof renderStatModifierControls === "function") {
         modCtrl = renderStatModifierControls(modSection, { title: name, statKey, step: 1, onAfterChange: syncSkillModal });
       }
 
@@ -247,7 +250,8 @@ function renderSkills(profile, session) {
   const armor = armorStats(profile, session);
   const effMods = activeEffectModifiers(profile, session);
   const query = getElementById("skillSearch").value.toLowerCase();
-  const groupByAbility = getElementById("skillSort").value === "ability";
+  const skillSortEl = getElementById("skillSort");
+  const groupByAbility = (skillSortEl?.value ?? skillSortEl?.dataset?.sortValue) === "ability";
   const names = Object.keys(skills).filter(name => {
     const meta = typeof skillMetadata === "function" ? skillMetadata(name) : null;
     return (name + " " + skills[name] + " " + (meta?.summary || "")).toLowerCase().includes(query);
@@ -334,12 +338,13 @@ function renderSkills(profile, session) {
         const twNow = typeof resolveImportTweakStatDelta === "function" ? resolveImportTweakStatDelta(p, s, "skill:" + name) : { bonus: 0, override: null, hasActive: false };
         return (twNow.override !== null && twNow.override !== undefined) ? (twNow.override + mNow) : (baseSkillVal + (twNow.bonus || 0) + mNow);
       };
+      const _resolveSkillActor = () => (typeof resolvePlaySurfaceActor === "function" ? resolvePlaySurfaceActor(profile, session) : null) || { profile: app?.character?.profile || profile, session: app?.character?.session || session };
       const getLiveFacts = () => {
-        const p = app.character.profile, s = app.character.session;
+        const { profile: p, session: s } = _resolveSkillActor();
         return skillFactsList(name, ability, effAb, p, s, rank, getLiveVal(p, s), mode, {ledByForceBonus, effectBonus, rollFloor, rollFloorSource, totalFloor, totalFloorSource});
       };
       const getLiveFormula = () => {
-        const p = app.character.profile, s = app.character.session;
+        const { profile: p, session: s } = _resolveSkillActor();
         return skillFormulaSpec(name, ability, effAb, p, s, rank, getLiveVal(p, s), {ledByForceBonus, effectBonus, sbSkillDelta});
       };
       button.addEventListener("click", ev => {

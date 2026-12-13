@@ -445,9 +445,20 @@ function creatorEquipmentPackWeight(pack) {
 
 // ── Pure Creator Draft & Rule Helpers (Null-Safe, Zero DOM Dependency) ───────
 
+function isCreatorPrerequisitesDisabled(draft) {
+  const ov = draft && typeof draft.ignorePrerequisites === "boolean"
+    ? draft.ignorePrerequisites
+    : null;
+  if (typeof isPrerequisitesDisabled === "function") {
+    return isPrerequisitesDisabled(null, ov === null ? null : { ignorePrerequisites: ov });
+  }
+  return ov === true;
+}
+
 function createEmptyCreatorDraft() {
   return {
     step: 1,
+    ignorePrerequisites: null,
     identity: {
       name: "",
       alignment: "",
@@ -948,6 +959,7 @@ function evaluateCreatorAsiFeatChoice(draft, slotKey, featName) {
       ownedNames,
       remainingBudget,
       level: totLvl,
+      ignorePrerequisites: isCreatorPrerequisitesDisabled(draft),
       checkNonChain: (rec, chainNames) => checkCreatorFeatPrerequisite(draft, rec, {
         isAsiSlot: true,
         totalLevel: totLvl,
@@ -1107,10 +1119,11 @@ function checkCreatorMulticlassPrerequisites(draft) {
   }
   const { scores } = creatorCumulativeAbilityScores(draft);
   const fakeProfile = { scores, baseScores: scores };
+  const fakeSession = { ignorePrerequisites: draft && typeof draft.ignorePrerequisites === "boolean" ? draft.ignorePrerequisites : null };
   const checks = [];
   for (const e of entries) {
     if (typeof checkClassMulticlassPrerequisite === "function") {
-      checks.push(checkClassMulticlassPrerequisite(fakeProfile, null, e.record || e.name));
+      checks.push(checkClassMulticlassPrerequisite(fakeProfile, fakeSession, e.record || e.name));
     } else {
       checks.push({ met: true, className: e.name, requirementsText: "", unmetText: "" });
     }
@@ -1596,10 +1609,10 @@ function creatorChoiceOptionsForSpec(spec, draft = null) {
     const allWep = _crEquipmentCatalog().filter(e => e && e.category === "Weapon");
     let pool = allWep;
     if (kind === "blastersOrVibro") {
-      pool = allWep.filter(e => /blaster|vibro/i.test(e.classification || ""));
+      pool = allWep.filter(e => /^(simple|martial)\s*(blaster|vibro)/i.test(e.classification || ""));
     } else if (kind === "lightBlastersOrVibro") {
       pool = allWep.filter(e => {
-        if (!/blaster|vibro/i.test(e.classification || "")) return false;
+        if (!/^(simple|martial)\s*(blaster|vibro)/i.test(e.classification || "")) return false;
         if (typeof weaponPropertyProfile === "function") {
           const wp = weaponPropertyProfile(e.properties);
           return !wp.heavy && !wp.strengthMin;
@@ -1609,9 +1622,9 @@ function creatorChoiceOptionsForSpec(spec, draft = null) {
     } else if (kind === "martialVibro") {
       pool = allWep.filter(e => /martial\s*vibro/i.test(e.classification || ""));
     } else if (kind === "vibro") {
-      pool = allWep.filter(e => /vibro/i.test(e.classification || ""));
+      pool = allWep.filter(e => /^(simple|martial)\s*vibro/i.test(e.classification || ""));
     } else if (kind === "blasters") {
-      pool = allWep.filter(e => /blaster/i.test(e.classification || ""));
+      pool = allWep.filter(e => /^(simple|martial)\s*blaster/i.test(e.classification || ""));
     }
     return [...new Set(pool.map(e => e.name).filter(Boolean))].sort();
   }
@@ -2163,10 +2176,15 @@ function creatorStep1And2GrantedLanguages(draft) {
       const hh = resolveHalfHumanHeritage(sp, draft.species.halfHumanParent);
       for (const l of (hh?.languages || [])) add(l, "Species");
     } else if (sp.language) {
-      for (const part of String(sp.language).split(/,| and /i)) {
+      const rawLang = String(sp.language).trim();
+      const parts = /\bvia\b/i.test(rawLang) ? [rawLang] : rawLang.split(/,| and /i);
+      for (const part of parts) {
         const clean = part.trim();
         if (clean && !/choice|additional|extra|one other/i.test(clean)) add(clean, "Species");
       }
+    }
+    if (!hasHalfHumanHeritageTable(sp) && /\bgalactic basic\b/i.test(String(sp.languagesText || ""))) {
+      add("Galactic Basic", "Species");
     }
     if (Array.isArray(sp.effects)) {
       for (const eff of sp.effects) {
@@ -2544,6 +2562,7 @@ function checkCreatorFeatPrerequisite(draft, feat, opts = null) {
     maxForceLevel: effMaxForceLevel,
     maxTechLevel: effMaxTechLevel,
     hasFeatFn: reqName => isAsiSlot && ownedFeatNames.has(_crNorm(reqName)),
+    ignorePrerequisites: isCreatorPrerequisitesDisabled(draft),
     extraReasons,
     reasonSeparator: "; "
   });
@@ -4301,9 +4320,10 @@ function evaluateCreatorPowerChoice(draft, powerName, bucket = "force") {
     return resolvePrerequisiteChain("power", powerName, null, null, {
       ownedNames,
       remainingBudget,
-      maxLevel,
+      maxLevel: isCreatorPrerequisitesDisabled(draft) ? 9 : maxLevel,
       powerType,
-      castingRestrictions: spec.restrictions
+      castingRestrictions: spec.restrictions,
+      ignorePrerequisites: isCreatorPrerequisitesDisabled(draft)
     });
   }
   const rec = _crFindPower(powerName);
@@ -4337,7 +4357,7 @@ function toggleCreatorPower(draft, powerName, bucket = "force") {
   if (idx >= 0) {
     list.splice(idx, 1);
     const cascaded = [];
-    let changed = true;
+    let changed = !isCreatorPrerequisitesDisabled(draft);
     while (changed) {
       changed = false;
       const remainingKnown = new Set(creatorKnownPowerNames(draft, rec?.type || "").map(_crNorm));
@@ -4380,6 +4400,7 @@ function toggleCreatorPower(draft, powerName, bucket = "force") {
 function _checkCreatorCombatOptionNonChain(draft, spec, entry) {
   const raw = String(entry?.prerequisite || "").trim();
   if (!raw) return { met: true, reason: "" };
+  if (isCreatorPrerequisitesDisabled(draft)) return { met: true, reason: "", bypassed: true };
   const reasons = [];
   const profSkills = creatorDraftProficientSkills(draft);
   const profMatch = raw.match(/^Proficiency (?:in|with) (.+)$/i);
@@ -4452,6 +4473,7 @@ function evaluateCreatorCombatOption(draft, kind, optionName, opts = null) {
       remainingBudget,
       className: matchCls?.name || spec.className,
       classLevel: effectiveClsLvl,
+      ignorePrerequisites: isCreatorPrerequisitesDisabled(draft),
       checkNonChain: kind === "classOption"
         ? undefined
         : (entry => _checkCreatorCombatOptionNonChain(draft, spec, entry))
@@ -4492,7 +4514,7 @@ function toggleCreatorCombatOption(draft, kind, optionName, opts = null) {
   if (idx >= 0) {
     list.splice(idx, 1);
     const cascaded = [];
-    if (kind === "maneuver" || kind === "classOption") {
+    if (!isCreatorPrerequisitesDisabled(draft) && (kind === "maneuver" || kind === "classOption")) {
       const cat = kind === "maneuver" ? _crManeuversCatalog() : _crClassOptionsCatalog();
       let changed = true;
       while (changed) {
@@ -5758,7 +5780,7 @@ function buildCreatorCharacter(draft) {
     skillTweaks: {},
     saveTweaks: {},
     settings: {
-      isEnforcingForcePrerequisites: true,
+      isEnforcingForcePrerequisites: !isCreatorPrerequisitesDisabled(draft),
       isFixedHitPoints: prog.hpMode !== "roll",
       abilityScoreMethod: abBd.mode || "pointBuy"
     },
@@ -5795,6 +5817,9 @@ function buildCreatorCharacter(draft) {
   };
 
   const baseSession = {
+    ignorePrerequisites: typeof normalizeIgnorePrerequisitesOverride === "function"
+      ? normalizeIgnorePrerequisitesOverride(draft?.ignorePrerequisites)
+      : (typeof draft?.ignorePrerequisites === "boolean" ? draft.ignorePrerequisites : null),
     credits: gearRes.credits,
     hitDiceByDie: { ...hpSum.hitDiceByDie },
     hitDice: totalLevel,
@@ -10061,7 +10086,7 @@ function _renderStep5PowersAndOptions(body) {
       bucket: "force",
       powerType: "Force",
       cap: spec.forceClassCap,
-      maxLevel: spec.forceMaxLevel,
+      maxLevel: isCreatorPrerequisitesDisabled(_creatorDraft) ? 9 : spec.forceMaxLevel,
       bonusCount: spec.innateBonus.force.length + (spec.featPowerGrant?.powerType === "Force" ? pState.featPowers.length : 0),
       showAlignFilter: true,
       queryVal: _creatorForcePowerQuery,
@@ -10083,7 +10108,7 @@ function _renderStep5PowersAndOptions(body) {
       bucket: "tech",
       powerType: "Tech",
       cap: spec.techClassCap,
-      maxLevel: spec.techMaxLevel,
+      maxLevel: isCreatorPrerequisitesDisabled(_creatorDraft) ? 9 : spec.techMaxLevel,
       bonusCount: spec.innateBonus.tech.length + (spec.featPowerGrant?.powerType === "Tech" ? pState.featPowers.length : 0),
       showAlignFilter: false,
       queryVal: _creatorTechPowerQuery,
@@ -10105,7 +10130,7 @@ function _renderStep5PowersAndOptions(body) {
       bucket: "feat",
       powerType: spec.featPowerGrant.powerType,
       cap: spec.featPowerGrant.count,
-      maxLevel: spec.featPowerGrant.maxLevel,
+      maxLevel: isCreatorPrerequisitesDisabled(_creatorDraft) ? 9 : spec.featPowerGrant.maxLevel,
       bonusCount: 0,
       showAlignFilter: spec.featPowerGrant.powerType === "Force",
       queryVal: _creatorFeatPowerQuery,
@@ -12022,6 +12047,58 @@ function _rerenderCreatorStepPreservingState(renderFn) {
   _restoreCreatorFocus(dlg, focusSnap);
 }
 
+function _renderCreatorPrereqBar(body) {
+  const bar = document.createElement("div");
+  bar.id = "creatorPrereqBar";
+  bar.className = "prereqOverrideBar creatorPrereqBar";
+  const globalIgnore = typeof getGlobalRules === "function"
+    ? Boolean(getGlobalRules()?.ignorePrerequisites)
+    : Boolean(typeof app !== "undefined" && app?.globalRules?.ignorePrerequisites);
+  const draftOv = typeof normalizeIgnorePrerequisitesOverride === "function"
+    ? normalizeIgnorePrerequisitesOverride(_creatorDraft?.ignorePrerequisites)
+    : (typeof _creatorDraft?.ignorePrerequisites === "boolean" ? _creatorDraft.ignorePrerequisites : null);
+  const selectedKey = draftOv === true ? "true" : (draftOv === false ? "false" : "inherit");
+  const effectiveBypass = isCreatorPrerequisitesDisabled(_creatorDraft);
+
+  const lead = document.createElement("div");
+  lead.className = "prereqOverrideLead";
+  const lbl = document.createElement("span");
+  lbl.id = "creatorPrereqLabel";
+  lbl.className = "prereqOverrideLabel";
+  lbl.textContent = "Prerequisites";
+  const status = document.createElement("span");
+  status.id = "creatorPrereqStatus";
+  status.className = "prereqOverrideStatus" + (effectiveBypass ? " is-bypassed" : " muted");
+  status.textContent = effectiveBypass ? "Bypassed" : "Enforce RAW";
+  lead.append(lbl, status);
+
+  const grp = document.createElement("div");
+  grp.className = "abilityModeToggle prereqOverrideToggle";
+  grp.setAttribute("role", "group");
+  grp.setAttribute("aria-labelledby", "creatorPrereqLabel");
+  const opts = [
+    { key: "inherit", label: "Use global (" + (globalIgnore ? "Bypass" : "RAW") + ")", val: null },
+    { key: "true", label: "Bypass", val: true },
+    { key: "false", label: "Enforce RAW", val: false }
+  ];
+  for (const o of opts) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "abilityModeBtn" + (selectedKey === o.key ? " is-active" : "");
+    btn.dataset.creatorPrereq = o.key;
+    btn.setAttribute("aria-pressed", String(selectedKey === o.key));
+    btn.textContent = o.label;
+    btn.addEventListener("click", () => {
+      if (_creatorDraft.ignorePrerequisites === o.val) return;
+      _creatorDraft.ignorePrerequisites = o.val;
+      _renderCreatorModal();
+    });
+    grp.append(btn);
+  }
+  bar.append(lead, grp);
+  body.append(bar);
+}
+
 function _renderCreatorModal() {
   const dlg = document.getElementById("characterCreatorModal");
   const body = document.getElementById("creatorBody");
@@ -12034,6 +12111,7 @@ function _renderCreatorModal() {
   body.replaceChildren();
   _renderCreatorStepper();
   _renderCreatorHeaderAndFooter();
+  _renderCreatorPrereqBar(body);
 
   if (_creatorQbNotice) {
     const banner = document.createElement("div");

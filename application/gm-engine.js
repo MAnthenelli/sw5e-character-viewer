@@ -1007,7 +1007,9 @@ function _resolveDefaultInspectId(encounter, turnKey) {
 
 function startGmEncounterPure(encounter, opts = {}) {
   const next = _gmEngineClone(encounter || {});
-  const order = buildGmTurnOrder(next);
+  const order = typeof withEffectCache === "function"
+    ? withEffectCache(() => buildGmTurnOrder(next))
+    : buildGmTurnOrder(next);
   if (!order.length) {
     next.started = false;
     next.round = 0;
@@ -1048,11 +1050,17 @@ function startGmEncounterPure(encounter, opts = {}) {
     next.inspectingCombatantId = _resolveDefaultInspectId(next, targetEntry.turnKey);
   }
 
-  const startMemberIds = getGmTurnCombatants(next, targetEntry.turnKey, { activeOnly: true }).map(c => c.id);
-  const startTriggers = collectGmDueTurnTriggers(next, startMemberIds, "startOfTurn");
-  const rechargeReminders = collectGmTurnRechargeReminders(next, startMemberIds);
-
-  const freshOrder = buildGmTurnOrder(next);
+  const readPostStart = () => {
+    const startMemberIds = getGmTurnCombatants(next, targetEntry.turnKey, { activeOnly: true }).map(c => c.id);
+    return {
+      startTriggers: collectGmDueTurnTriggers(next, startMemberIds, "startOfTurn"),
+      rechargeReminders: collectGmTurnRechargeReminders(next, startMemberIds),
+      freshOrder: buildGmTurnOrder(next)
+    };
+  };
+  const { startTriggers, rechargeReminders, freshOrder } = typeof withEffectCache === "function"
+    ? withEffectCache(readPostStart)
+    : readPostStart();
   const activeEntry = freshOrder.find(e => e.turnKey === next.activeTurnKey) || null;
   return {
     ok: true,
@@ -11243,7 +11251,9 @@ function resolveGmActionOnTargets(actorId, targetIds, actionSpec = {}, opts = {}
   const enc = _gmEngineResolveEncounter(opts.encounterId || null);
   if (!enc || typeof transactGmEncounter !== "function") return null;
 
-  const previewCheck = resolveGmActionOnTargetsPure(enc, actorId, targetIds, actionSpec, _gmDryRunOpts(opts));
+  const previewCheck = typeof withEffectCache === "function"
+    ? withEffectCache(() => resolveGmActionOnTargetsPure(enc, actorId, targetIds, actionSpec, _gmDryRunOpts(opts)))
+    : resolveGmActionOnTargetsPure(enc, actorId, targetIds, actionSpec, _gmDryRunOpts(opts));
   if (!previewCheck || !previewCheck.ok) return previewCheck;
 
   const actorName = previewCheck.actorName || "Combatant";
@@ -12325,6 +12335,7 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
     isRanged: Boolean(ws.ranged),
     attackRange: ws.melee ? "melee" : (ws.ranged ? "ranged" : ""),
     isBlaster: Boolean(ws.blaster || /blaster/i.test(String(ws.classification || ""))),
+    isThrown: Boolean(ws.thrown || ws.thrownMode),
     itemId: (item && typeof item === "object" && item.id) ? String(item.id) : "",
     modalModeName: String(ws.modalModeName || ""),
     offhandMode: offhandMode || "",
@@ -12378,6 +12389,17 @@ function _gmGuidedFindStatblockAction(combatant, evalCtx, actionInput = {}) {
     }
   }
   return null;
+}
+
+function isGmStatblockActionBlaster(item) {
+  const atk = item?.attack || null;
+  if (!atk) return false;
+  if (atk.isBlaster === true) return true;
+  const kindLow = String(atk.kind || "").toLowerCase();
+  const isRangedWeapon = kindLow.includes("ranged") && !kindLow.includes("force") && !kindLow.includes("tech") && !kindLow.includes("power");
+  if (!isRangedWeapon) return false;
+  const hits = Array.isArray(atk.hits) ? atk.hits : [];
+  return hits.some(h => h && /^(energy|ion)$/i.test(String(h.damageType || h.type || "").trim()));
 }
 
 function _gmGuidedResolveStatblockActionSpec(combatant, evalCtx, actionInput = {}) {
@@ -12522,6 +12544,7 @@ function _gmGuidedResolveStatblockActionSpec(combatant, evalCtx, actionInput = {
     isMelee,
     isRanged,
     attackRange: isMelee ? "melee" : (isRanged ? "ranged" : ""),
+    isBlaster: Boolean(isGmStatblockActionBlaster(item) || (isWeapon && isRanged && (primaryDmgType === "energy" || primaryDmgType === "ion"))),
     damageType: primaryDmgType,
     minRollPerDie: 0,
     minRollTotal: 0,
@@ -17404,6 +17427,9 @@ function computeGmAttackTargetNumber(attackBonus, targetAc, opts = {}) {
     : ("needs " + minRollToHit + "+");
   const critSuffix = canCrit ? (", Crit " + critRangeLabel) : "";
   const summaryLabel = signedBonus + " to hit vs AC " + ac + " — " + needsText + critSuffix;
+  const heroNeedsText = hitOnNat20Only ? "Needs Nat 20" : ("Needs " + minRollToHit + "+");
+  const heroCritBit = (canCrit && critMin < 20) ? (", Crit " + critRangeLabel) : "";
+  const heroLabel = signedBonus + " to hit vs AC " + ac + " (" + heroNeedsText + heroCritBit + ")";
   return {
     attackBonus: bonus,
     signedBonus,
@@ -17418,7 +17444,8 @@ function computeGmAttackTargetNumber(attackBonus, targetAc, opts = {}) {
     hitOnNat20Only,
     hitChancePct,
     needsText,
-    summaryLabel
+    summaryLabel,
+    heroLabel
   };
 }
 
@@ -17439,6 +17466,10 @@ function computeGmSaveTargetNumber(saveDc, targetSaveMod, opts = {}) {
     : (autoPass ? "auto-passes (1+)" : ("target needs " + rawNeeded + "+"));
   const abPrefix = ability ? ("DC " + dc + " " + ability + " Save") : ("DC " + dc + " Save");
   const summaryLabel = abPrefix + " vs " + signedMod + modeTag + " — " + needsText;
+  const heroNeedsText = autoFail
+    ? ("Auto-fail (" + rawNeeded + "+)")
+    : (autoPass ? "Auto-pass (1+)" : ("Needs " + rawNeeded + "+"));
+  const heroLabel = abPrefix + " vs " + signedMod + modeTag + " (" + heroNeedsText + ")";
   return {
     saveDc: dc,
     ability,
@@ -17452,7 +17483,8 @@ function computeGmSaveTargetNumber(saveDc, targetSaveMod, opts = {}) {
     autoPass,
     saveChancePct,
     needsText,
-    summaryLabel
+    summaryLabel,
+    heroLabel
   };
 }
 
@@ -18375,6 +18407,51 @@ function evaluateGmActionModalState(encounter, modalState) {
   };
 }
 
+/**
+ * Pass 7.20i.3 — Pure 1-click Miss auto-commit decision for #gmActionResolutionModal.
+ * Single-target attacks with an available slot and no pending onMiss triggers or reroll
+ * prompts commit and close (or advance to next Multiattack step) in 1 click.
+ */
+function shouldGmModalMissAutoCommit(evalState, opts = {}) {
+  const ev = evalState && typeof evalState === "object" ? evalState : null;
+  if (!ev || !ev.spec) return { autoCommit: false, reason: "no-eval-state" };
+  const isAttackStep = ev.spec.delivery === "attack" && ev.spec.attackBonus !== null && ev.spec.attackBonus !== undefined;
+  if (!isAttackStep) return { autoCommit: false, reason: "not-attack" };
+  const targetIds = Array.isArray(opts.targetIds)
+    ? opts.targetIds
+    : Object.keys(ev.outcomesById || {});
+  if (targetIds.length !== 1) return { autoCommit: false, reason: "multi-target" };
+  if (opts.slotAllowed === false || (ev.slotGate && ev.slotGate.allowed === false)) {
+    return { autoCommit: false, reason: "slot-blocked" };
+  }
+  if (opts.hasPendingReroll) return { autoCommit: false, reason: "reroll-pending" };
+  if (opts.countered) return { autoCommit: false, reason: "countered" };
+  const onMissTriggers = Array.isArray(opts.onMissTriggers)
+    ? opts.onMissTriggers
+    : (Array.isArray(ev.step1Triggers) ? ev.step1Triggers : []);
+  if (onMissTriggers.length > 0) return { autoCommit: false, reason: "on-miss-triggers" };
+  return { autoCommit: true, reason: "single-target-fast-miss" };
+}
+
+/**
+ * Pass 7.20i.3 — Pure applicability gate for SW5e Cover (+2 / +3 / +5 / Full) inside
+ * #gmActionResolutionModal: shown on attacks, Dexterity saves, or when target already has cover.
+ */
+function isGmModalCoverApplicable(spec = {}, targetCombatant = null) {
+  const s = spec && typeof spec === "object" ? spec : {};
+  const isAttack = s.delivery === "attack" && s.attackBonus !== null && s.attackBonus !== undefined;
+  if (isAttack) return true;
+  const saveAb = String(s.saveAbility || "").trim().toLowerCase();
+  if (saveAb === "dex" || saveAb === "dexterity") return true;
+  if (targetCombatant) {
+    const cov = typeof normalizeGmCoverTier === "function"
+      ? normalizeGmCoverTier(targetCombatant.cover)
+      : String(targetCombatant.cover || "none");
+    if (cov && cov !== "none") return true;
+  }
+  return false;
+}
+
 
 /* ============================================================================
  * Pass 7.17y.1 — Wave 2: Initiative, Surprise (SW5e RAW / 5.5e),
@@ -18653,25 +18730,34 @@ function _gmRechargeInitiativePoolsInDraft(encounter, combatantIds = null) {
   const recharged = [];
   if (!encounter || !Array.isArray(encounter.combatants)) return recharged;
   const idFilter = Array.isArray(combatantIds) ? new Set(combatantIds) : null;
-  for (const c of encounter.combatants) {
-    if (!c || c.staged || c.defeated) continue;
-    if (idFilter && !idFilter.has(c.id)) continue;
-    const evalCtx = buildGmActorEvalContext(c);
-    if (!evalCtx || !evalCtx.profile) continue;
-    const initPoolIds = new Set();
-    if (typeof collectCharacterEffects === "function") {
-      const all = collectCharacterEffects(evalCtx.profile, evalCtx.session || []) || [];
-      for (const ef of all) {
-        if (ef && ef.type === "resourcePool" && String(ef.recharge || "").toLowerCase() === "initiative" && ef.id) {
-          initPoolIds.add(String(ef.id));
+  const collectCandidates = () => {
+    const out = [];
+    for (const c of encounter.combatants) {
+      if (!c || c.staged || c.defeated) continue;
+      if (idFilter && !idFilter.has(c.id)) continue;
+      const evalCtx = buildGmActorEvalContext(c);
+      if (!evalCtx || !evalCtx.profile) continue;
+      const initPoolIds = new Set();
+      if (typeof collectCharacterEffects === "function") {
+        const all = collectCharacterEffects(evalCtx.profile, evalCtx.session || []) || [];
+        for (const ef of all) {
+          if (ef && ef.type === "resourcePool" && String(ef.recharge || "").toLowerCase() === "initiative" && ef.id) {
+            initPoolIds.add(String(ef.id));
+          }
         }
       }
+      const resData = resolveGmCombatantResources(c, evalCtx);
+      for (const pool of (resData?.pools || [])) {
+        if (!pool || !pool.id) continue;
+        const isInitRecharge = initPoolIds.has(pool.id) || String(pool.resetOn || pool.recharge || "").toLowerCase() === "initiative";
+        if (!isInitRecharge) continue;
+        if (pool.value < pool.max) out.push({ c, pool });
+      }
     }
-    const resData = resolveGmCombatantResources(c, evalCtx);
-    for (const pool of (resData?.pools || [])) {
-      if (!pool || !pool.id) continue;
-      const isInitRecharge = initPoolIds.has(pool.id) || String(pool.resetOn || pool.recharge || "").toLowerCase() === "initiative";
-      if (!isInitRecharge) continue;
+    return out;
+  };
+  const candidates = typeof withEffectCache === "function" ? withEffectCache(collectCandidates) : collectCandidates();
+  for (const { c, pool } of candidates) {
       if (pool.value < pool.max) {
         const setRes = setGmCombatantResourceValuePure(encounter, c.id, pool.id, pool.max);
         if (setRes && setRes.ok && setRes.encounter) {
@@ -18688,7 +18774,6 @@ function _gmRechargeInitiativePoolsInDraft(encounter, combatantIds = null) {
           });
         }
       }
-    }
   }
   return recharged;
 }
@@ -20526,6 +20611,29 @@ function _gmResolveProficiencyBonus(combatant, evalCtx = null) {
   return 2;
 }
 
+function isGmSameSide(a, b) {
+  if (!a || !b) return false;
+  return (a.side === b.side) ||
+    ((a.side === "party" || a.side === "ally") && (b.side === "party" || b.side === "ally"));
+}
+
+function resolveGmStandardActionEligibilityCounts(actor, encounter = null) {
+  const combatants = (encounter && Array.isArray(encounter.combatants)) ? encounter.combatants : [];
+  if (!actor) {
+    return { activeOthers: [], allies: [], hostiles: [], zeroHpUnstable: [] };
+  }
+  const activeOthers = combatants.filter(c => c && c.id !== actor.id && !c.defeated && !c.staged);
+  const allies = activeOthers.filter(c => isGmSameSide(actor, c));
+  const hostiles = activeOthers.filter(c => !isGmSameSide(actor, c));
+  const zeroHpUnstable = activeOthers.filter(c => {
+    const hp = _gmGetActorHp(c);
+    if (hp > 0) return false;
+    const ds = _gmGetActorDeathSaves(c);
+    return !ds.stabilized;
+  });
+  return { activeOthers, allies, hostiles, zeroHpUnstable };
+}
+
 function resolveGmStandardActionsCatalog(combatant, encounter = null, evalCtx = null) {
   if (!combatant) return [];
   const ctx = evalCtx || buildGmActorEvalContext(combatant, encounter);
@@ -20546,6 +20654,7 @@ function resolveGmStandardActionsCatalog(combatant, encounter = null, evalCtx = 
   const isDodging = liveConds.some(c => _gmNormName(typeof c === "string" ? c : c?.name) === "dodging");
   const isHidden = liveConds.some(c => _gmNormName(typeof c === "string" ? c : c?.name) === "hidden");
 
+  const { allies: activeAllies, zeroHpUnstable: zeroHpUnstableTargets } = resolveGmStandardActionEligibilityCounts(combatant, encounter);
   const grappledTargets = (encounter && Array.isArray(encounter.combatants))
     ? encounter.combatants.filter(c => c && c.grapplerId === combatant.id && !c.defeated)
     : [];
@@ -20594,7 +20703,7 @@ function resolveGmStandardActionsCatalog(combatant, encounter = null, evalCtx = 
       activeLabel: isDodging && !dodgeSuppressed ? "Dodging" : "",
       ruleName: "Dodge"
     }),
-    mk("guard", "Guard", "action", "guard", {
+    ...(!encounter || activeAllies.length > 0 ? [mk("guard", "Guard", "action", "guard", {
       guardNormalDamage: hasTrait("guardNormalDamage"),
       guardAllyDexSaveAdv: hasTrait("guardAllyDexSaveAdv"),
       guardedAllyId: guardedAlly ? guardedAlly.id : null,
@@ -20602,14 +20711,14 @@ function resolveGmStandardActionsCatalog(combatant, encounter = null, evalCtx = 
       active: Boolean(guardedAlly),
       activeLabel: guardedAlly ? ("Guarding " + guardedAlly.name) : "",
       ruleName: "Guard"
-    }),
+    })] : []),
     mk("help", "Help", "action", "help", {
       helpRangeFt,
       helpNoDisadvantage: hasTrait("helpNoDisadvantage"),
       active: Boolean(combatant.helpedAgainstTargetId),
       ruleName: "Help"
     }),
-    mk("hide", "Hide", "action", "hide", {
+    mk("hide", "Hide", "action", "instant", {
       hideKeepOnMiss: hasTrait("hideKeepOnMiss"),
       active: isHidden,
       activeLabel: isHidden ? "Hidden" : "",
@@ -20644,6 +20753,14 @@ function resolveGmStandardActionsCatalog(combatant, encounter = null, evalCtx = 
       contextual: true,
       ruleName: "Escaping a Grapple"
     });
+  }
+
+  if (encounter && zeroHpUnstableTargets.length > 0) {
+    list.push(mk("stabilize", "Stabilize", "action", "stabilize", {
+      contextual: true,
+      zeroHpTargets: zeroHpUnstableTargets.map(t => ({ id: t.id, name: t.name })),
+      ruleName: "Stabilizing a Creature"
+    }));
   }
 
   return list;
@@ -21024,6 +21141,9 @@ function performGmStandardGuardPure(encounter, actorId, allyId, opts = {}) {
   if (!actor || !ally || actor.id === ally.id) {
     return { ok: false, reason: "invalid-guard-target", encounter: draft };
   }
+  if (!isGmSameSide(actor, ally)) {
+    return { ok: false, reason: "guard-requires-ally", encounter: draft };
+  }
 
   const evalCtx = buildGmActorEvalContext(actor, draft);
   const zone = _gmPickStandardActionZone(actor, "guard", opts.zone, evalCtx, draft);
@@ -21089,9 +21209,7 @@ function performGmStandardHelpPure(encounter, actorId, targetId, opts = {}) {
   const helpRangeTrait = traits.find(ct => ct && ct.kind === "helpExtendedRange") || null;
   const helpRangeFt = helpRangeTrait ? (Math.max(1, Number(helpRangeTrait.rangePerProf) || 5) * _gmResolveProficiencyBonus(actor, evalCtx)) : 5;
 
-  const isSameSide = (actor.side === target.side) ||
-    ((actor.side === "party" || actor.side === "ally") && (target.side === "party" || target.side === "ally"));
-  const helpKind = opts.helpKind || (isSameSide ? "check" : "attack");
+  const helpKind = opts.helpKind || (isGmSameSide(actor, target) ? "check" : "attack");
 
   if (helpKind === "attack") {
     actor.helpedAgainstTargetId = target.id;
@@ -21197,6 +21315,268 @@ function performGmStandardHide(actorId, stealthTotal, opts = {}) {
     (draft, callOpts) => performGmStandardHidePure(draft, actorId, stealthTotal, callOpts),
     opts
   );
+}
+
+function performGmStandardStabilizePure(encounter, actorId, targetId, opts = {}) {
+  const draft = opts._inPlace ? (encounter || {}) : _gmEngineClone(encounter || {});
+  const actor = (Array.isArray(draft.combatants) ? draft.combatants : []).find(c => c && c.id === actorId) || null;
+  const target = (Array.isArray(draft.combatants) ? draft.combatants : []).find(c => c && c.id === targetId) || null;
+  if (!actor || !target || actor.id === target.id) {
+    return { ok: false, reason: "invalid-stabilize-target", encounter: draft };
+  }
+  if (_gmGetActorHp(target) > 0 || _gmGetActorDeathSaves(target).stabilized) {
+    return { ok: false, reason: "target-not-dying", encounter: draft };
+  }
+  const evalCtx = buildGmActorEvalContext(actor, draft);
+  const zone = _gmPickStandardActionZone(actor, "stabilize", opts.zone || "action", evalCtx, draft);
+  const spend = spendGmTurnSlotPure(draft, actor.id, zone, { _inPlace: true, force: Boolean(opts.force) });
+  if (!spend || !spend.ok) {
+    return { ok: false, reason: spend?.reason || "slot-unavailable", encounter: draft };
+  }
+  if (typeof recordGmDeathSavePure === "function") {
+    recordGmDeathSavePure(draft, target.id, "stabilize", { _inPlace: true });
+  } else {
+    _gmWriteActorDeathSaves(target, { successes: 0, failures: 0, stabilized: true }, { _inPlace: true });
+  }
+  return {
+    ok: true,
+    encounter: draft,
+    actorId: actor.id,
+    actorName: String(actor.name || "Combatant"),
+    targetId: target.id,
+    targetName: String(target.name || "Creature"),
+    action: "stabilize",
+    zoneSpent: zone
+  };
+}
+
+function performGmStandardStabilize(actorId, targetId, opts = {}) {
+  const enc = _gmEngineResolveEncounter(opts.encounterId || null);
+  if (!enc || typeof transactGmEncounter !== "function") return { ok: false, reason: "Encounter unavailable" };
+  const actor = enc.combatants.find(c => c && c.id === actorId);
+  const target = enc.combatants.find(c => c && c.id === targetId);
+  if (!actor || !target) return { ok: false, reason: "Combatant not found" };
+  return _gmRunStandardActionTx(
+    enc,
+    opts.label || (actor.name + ": Stabilize " + target.name),
+    (draft, callOpts) => performGmStandardStabilizePure(draft, actorId, targetId, callOpts),
+    opts
+  );
+}
+
+function performGmStandardUtilityPure(encounter, actorId, actionName, opts = {}) {
+  const draft = opts._inPlace ? (encounter || {}) : _gmEngineClone(encounter || {});
+  const actor = (Array.isArray(draft.combatants) ? draft.combatants : []).find(c => c && c.id === actorId) || null;
+  if (!actor) return { ok: false, reason: "combatant-not-found", encounter: draft };
+  const rawZone = String(opts.zone || "action").trim().toLowerCase();
+  const zone = (rawZone === "bonus" || rawZone === "reaction" || rawZone === "action") ? rawZone : "";
+  if (zone) {
+    const spend = spendGmTurnSlotPure(draft, actor.id, zone, { _inPlace: true, force: Boolean(opts.force) });
+    if (!spend || !spend.ok) {
+      return { ok: false, reason: spend?.reason || "slot-unavailable", encounter: draft };
+    }
+  }
+  return {
+    ok: true,
+    encounter: draft,
+    actorId: actor.id,
+    actorName: String(actor.name || "Combatant"),
+    actionName: String(actionName || "Action").trim() || "Action",
+    zoneSpent: zone || "free"
+  };
+}
+
+function performGmStandardUtility(actorId, actionName, opts = {}) {
+  const enc = _gmEngineResolveEncounter(opts.encounterId || null);
+  if (!enc || typeof transactGmEncounter !== "function") return { ok: false, reason: "Encounter unavailable" };
+  const actor = enc.combatants.find(c => c && c.id === actorId);
+  if (!actor) return { ok: false, reason: "Combatant not found" };
+  const label = opts.label || (actor.name + ": " + String(actionName || "Action").trim());
+  return _gmRunStandardActionTx(
+    enc,
+    label,
+    (draft, callOpts) => performGmStandardUtilityPure(draft, actorId, actionName, callOpts),
+    opts
+  );
+}
+
+/* ==========================================================================
+   Pass 7.20i.2 — Pure Capability-Driven Whitelist Row Dispatch Classifier
+   ========================================================================== */
+
+function resolveGmActionDispatchCapability(opts = {}) {
+  const matchedEntry = opts.matchedEntry || null;
+  const zoneName = String(opts.zoneName || "action").trim().toLowerCase();
+  const cleanRawTitle = String(opts.cleanRawTitle || matchedEntry?.title || "").trim();
+  const cleanTitleCanon = cleanRawTitle.toLowerCase();
+  const isCastRow = Boolean(opts.isCastRow);
+  const isExtraActionRow = Boolean(opts.isExtraActionRow);
+  const isAttackRow = Boolean(opts.isAttackRow);
+  const isUnarmedRow = Boolean(opts.isUnarmedRow);
+  const offhandMatch = Boolean(opts.offhandMatch);
+  const isOaRow = Boolean(opts.isOaRow);
+  const hasNativeToggle = Boolean(opts.hasNativeToggle);
+  const hasNativeExec = Boolean(opts.hasNativeExec);
+  const alliesCount = Number.isFinite(Number(opts.alliesCount)) ? Math.max(0, Math.trunc(Number(opts.alliesCount))) : null;
+  const zeroHpCount = Number.isFinite(Number(opts.zeroHpCount)) ? Math.max(0, Math.trunc(Number(opts.zeroHpCount))) : null;
+
+  const isInformationalTitle =
+    (cleanTitleCanon === "attack" && !isAttackRow) ||
+    cleanTitleCanon === "start turn" ||
+    /^guardian auras\b/i.test(cleanRawTitle) ||
+    Boolean(matchedEntry?.isInformational);
+
+  if (isInformationalTitle) {
+    return { kind: "informational", showUseBtn: false, hideRow: false, instantZeroModal: false };
+  }
+  if (isCastRow) {
+    return { kind: "cast", showUseBtn: false, hideRow: false, instantZeroModal: false };
+  }
+  if (isExtraActionRow) {
+    return { kind: "extraAction", showUseBtn: false, hideRow: false, instantZeroModal: false };
+  }
+
+  const ts = matchedEntry?.targetSpec || null;
+  const resolutionKind = String(
+    matchedEntry?.resolutionKind ||
+    ts?.resolutionKind ||
+    matchedEntry?.grant?.resolutionKind ||
+    ""
+  ).trim();
+  const targetScope = String(
+    matchedEntry?.targetScope ||
+    ts?.targetScope ||
+    matchedEntry?.grant?.targetScope ||
+    ""
+  ).trim();
+  const standardActionId = String(
+    matchedEntry?.standardActionId ||
+    ts?.standardActionId ||
+    matchedEntry?.grant?.standardActionId ||
+    ""
+  ).trim().toLowerCase();
+  const delegateTo = String(
+    matchedEntry?.delegateTo ||
+    ts?.delegateTo ||
+    matchedEntry?.grant?.delegateTo ||
+    ""
+  ).trim();
+  const delegateWeaponScope = String(
+    matchedEntry?.delegateWeaponScope ||
+    ts?.delegateWeaponScope ||
+    matchedEntry?.grant?.delegateWeaponScope ||
+    "any"
+  ).trim();
+  const delegateActionName = String(
+    matchedEntry?.delegateActionName ||
+    ts?.delegateActionName ||
+    matchedEntry?.grant?.delegateActionName ||
+    ""
+  ).trim();
+  const delegateActionNames = Array.isArray(matchedEntry?.delegateActionNames)
+    ? matchedEntry.delegateActionNames.slice()
+    : (Array.isArray(matchedEntry?.grant?.delegateActionNames) ? matchedEntry.grant.delegateActionNames.slice() : []);
+  const delegatePowerFilter = matchedEntry?.delegatePowerFilter || matchedEntry?.grant?.delegatePowerFilter || null;
+
+  // 1. Standard Actions (Guard, Stabilize, Help, Hide, Dodge, Dash, Disengage, Grapple, Shove, Escape Grapple, Search, Use Object)
+  if (resolutionKind === "standardAction" && standardActionId) {
+    if (standardActionId === "guard" && alliesCount === 0) {
+      return { kind: "standardAction", standardActionId, showUseBtn: false, hideRow: true, instantZeroModal: false };
+    }
+    if (standardActionId === "stabilize" && zeroHpCount === 0) {
+      return { kind: "standardAction", standardActionId, showUseBtn: false, hideRow: true, instantZeroModal: false };
+    }
+    const instantStdIds = new Set(["dodge", "dash", "disengage", "hide", "search", "useobject", "use-object"]);
+    if (instantStdIds.has(standardActionId)) {
+      return {
+        kind: "standardActionInstant",
+        standardActionId: standardActionId === "useobject" ? "useObject" : standardActionId,
+        showUseBtn: true,
+        hideRow: false,
+        instantZeroModal: true
+      };
+    }
+    return {
+      kind: "standardActionModal",
+      standardActionId,
+      showUseBtn: true,
+      hideRow: false,
+      instantZeroModal: false
+    };
+  }
+
+  // 2. Self-Toggle actions (Rage, stances, self buffs) — 1-click zero-modal
+  if (resolutionKind === "selfToggle" || (hasNativeToggle && !isAttackRow && !offhandMatch && !isUnarmedRow && !isOaRow && resolutionKind !== "targeted")) {
+    return {
+      kind: "selfToggle",
+      targetScope: targetScope || "self",
+      showUseBtn: !hasNativeToggle && !hasNativeExec,
+      hideRow: false,
+      instantZeroModal: true
+    };
+  }
+
+  // 3. Utility actions — 1-click log + spend resource/action pip, zero modal
+  if (resolutionKind === "utility") {
+    return {
+      kind: "utility",
+      targetScope: targetScope || "none",
+      showUseBtn: !hasNativeToggle && !hasNativeExec,
+      hideRow: false,
+      instantZeroModal: true
+    };
+  }
+
+  // 4. Delegated actions — route to real attack/cast/move/action control
+  if (resolutionKind === "delegated" && !isAttackRow && !offhandMatch && !isUnarmedRow && !isOaRow && !matchedEntry?.isMultiattack) {
+    return {
+      kind: "delegated",
+      delegateTo,
+      delegateWeaponScope,
+      delegateActionName,
+      delegateActionNames,
+      delegatePowerFilter,
+      showUseBtn: !hasNativeToggle,
+      hideRow: false,
+      instantZeroModal: delegateTo === "move"
+    };
+  }
+
+  // 5. Targeted actions (Weapons, Unarmed, Off-Hand, OA, Multiattack, Consumables, or explicit resolutionKind === "targeted")
+  const hasExplicitTargetedSpec = Boolean(
+    isAttackRow ||
+    isUnarmedRow ||
+    offhandMatch ||
+    isOaRow ||
+    matchedEntry?.isMultiattack ||
+    matchedEntry?.kind === "consumable" ||
+    resolutionKind === "targeted" ||
+    (ts && (
+      (ts.attackBonus !== null && ts.attackBonus !== undefined) ||
+      Boolean(ts.saveAbility) ||
+      Number(ts.defaultDamage) > 0 ||
+      Number(ts.defaultHeal) > 0 ||
+      Number(ts.defaultTempHp) > 0 ||
+      (Array.isArray(ts.conditions) && ts.conditions.length > 0)
+    ) && targetScope !== "self" && targetScope !== "none")
+  );
+  if (hasExplicitTargetedSpec) {
+    return {
+      kind: "targeted",
+      targetScope,
+      showUseBtn: true,
+      hideRow: false,
+      instantZeroModal: false
+    };
+  }
+
+  // Hard whitelist default: never attach a modal Use button to untagged/informational rows
+  return {
+    kind: "informational",
+    showUseBtn: false,
+    hideRow: false,
+    instantZeroModal: false
+  };
 }
 
 function performGmGrapplePure(encounter, actorId, targetId, opts = {}) {

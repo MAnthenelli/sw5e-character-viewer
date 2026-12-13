@@ -5937,8 +5937,79 @@ function changePip(id, value) {
 function renderPopoverRefList(container, items, hintText = "Select an option to read its SW5e rule.", opts = {}) {
  const profile = opts.profile ?? (typeof app !== "undefined" ? app?.character?.profile : null);
  const session = opts.session ?? (typeof app !== "undefined" ? app?.character?.session : null);
+ const gmExec = opts.gmExecuteContext && typeof opts.gmExecuteContext === "object" ? opts.gmExecuteContext : null;
+ const gmZone = opts.zone === "bonus" ? "bonus" : "action";
+ const gmActions = gmExec && typeof gmExec.getActions === "function" ? (gmExec.getActions(gmZone) || []) : [];
+
+ const _gmRefToActionIds = refId => {
+  const id = String(refId || "").trim().toLowerCase();
+  if (id === "grapple & shove") return ["grapple", "shove", "escape-grapple"];
+  if (id === "dash" || id === "disengage" || id === "dodge" || id === "guard" || id === "help" || id === "hide") return [id];
+  return [];
+ };
+
+ const _buildGmExecButton = (act, mode = "quick") => {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "gmPopoverExecBtn"
+   + (mode === "detail" ? " is-detail" : "")
+   + (act.active ? " is-active" : "")
+   + (act.contextual ? " is-contextual" : "")
+   + (!act.allowed ? " is-disabled" : "");
+  btn.setAttribute("data-gm-std-action-exec", act.id);
+  btn.setAttribute("data-gm-std-zone", gmZone);
+  if (act.active) btn.setAttribute("aria-pressed", "true");
+  if (!act.allowed) {
+   btn.disabled = true;
+   btn.title = act.tooltip || "Action unavailable";
+  }
+  const labelText = mode === "detail"
+   ? ("Use " + act.name + (gmZone === "bonus" ? " (Bonus)" : ""))
+   : (act.active && act.activeLabel ? act.activeLabel : act.name);
+  btn.append(document.createTextNode(labelText));
+  if (mode === "quick" && act.upgradeBadge && gmZone !== "bonus") {
+   const badge = appendText(btn, "span", act.upgradeBadge);
+   badge.className = "gmPopoverExecBadge";
+  }
+  btn.addEventListener("click", () => {
+   if (!act.allowed || !gmExec || typeof gmExec.executeAction !== "function") return;
+   if (typeof closeMathPopover === "function") closeMathPopover(false);
+   gmExec.executeAction(act.id, { zone: gmZone, trigger: opts.trigger || null });
+  });
+  return btn;
+ };
+
  const wrap = appendText(container, "div", "");
  wrap.className = "popoverRefList";
+
+ if (gmExec && gmActions.length) {
+  const execWrap = appendText(wrap, "div", "");
+  execWrap.className = "gmPopoverQuickExec";
+  execWrap.setAttribute("data-gm-std-popover", gmZone);
+  const actorLabel = typeof gmExec.getActorName === "function" ? gmExec.getActorName() : (gmExec.actorName || "");
+  const headText = (gmZone === "bonus" ? "Execute Bonus Action" : "Execute Standard Action") + (actorLabel ? (" — " + actorLabel) : "");
+  appendText(execWrap, "span", headText).className = "gmPopoverQuickExecLabel";
+  const execRow = appendText(execWrap, "div", "");
+  execRow.className = "gmPopoverQuickExecRow";
+  execRow.setAttribute("role", "group");
+  execRow.setAttribute("aria-label", headText);
+  for (const act of gmActions) {
+   execRow.append(_buildGmExecButton(act, "quick"));
+   if (act.id === "grapple" && Array.isArray(act.grappledTargets) && act.grappledTargets.length && typeof gmExec.releaseGrapple === "function") {
+    for (const gt of act.grappledTargets) {
+     const relBtn = appendText(execRow, "button", "Release " + gt.name + " (Free)");
+     relBtn.type = "button";
+     relBtn.className = "gmPopoverExecBtn is-release";
+     relBtn.setAttribute("data-gm-std-release-grapple", gt.id);
+     relBtn.addEventListener("click", () => {
+      if (typeof closeMathPopover === "function") closeMathPopover(false);
+      gmExec.releaseGrapple(gt.id);
+     });
+    }
+   }
+  }
+ }
+
  const chips = appendText(wrap, "div", "");
  chips.className = "popoverRefChips";
  const detail = appendText(wrap, "div", "");
@@ -5958,6 +6029,17 @@ function renderPopoverRefList(container, items, hintText = "Select an option to 
   } else {
    const item = items[activeIdx];
    appendText(detail, "b", item.name).className = "popoverRefDetailTitle";
+   if (gmExec && gmActions.length) {
+    const matchIds = _gmRefToActionIds(item.id);
+    const matchingActs = gmActions.filter(a => matchIds.includes(a.id));
+    if (matchingActs.length) {
+     const detailExecRow = appendText(detail, "div", "");
+     detailExecRow.className = "gmPopoverDetailExecRow";
+     for (const act of matchingActs) {
+      detailExecRow.append(_buildGmExecButton(act, "detail"));
+     }
+    }
+   }
    if (Array.isArray(item.grantedBy) && item.grantedBy.length && typeof renderSourceLinks === "function") {
     const granted = appendText(detail, "div", "");
     granted.className = "popoverRefGranted";
@@ -6000,16 +6082,16 @@ function renderPopoverRefList(container, items, hintText = "Select an option to 
   btns.push(btn);
  });
 }
-function showStandardActionsDialog(trigger = getElementById("openStandardActions"), profileOverride = null, sessionOverride = null) {
+function showStandardActionsDialog(trigger = getElementById("openStandardActions"), profileOverride = null, sessionOverride = null, gmExecuteContext = null) {
  const profile = profileOverride || app.character?.profile || null;
  const session = sessionOverride || app.character?.session || null;
  const info = typeof resolveActionEconomyInfo === "function" ? resolveActionEconomyInfo(profile, session) : null;
  const items = info?.action || [];
  showMathPopover(trigger, "Standard Actions", [], "", [], null, pop =>
-  renderPopoverRefList(pop, items, "Select an action to view its SW5e rule and active modifiers.", { profile, session })
+  renderPopoverRefList(pop, items, "Select an action to view its SW5e rule and active modifiers.", { profile, session, gmExecuteContext, zone: "action", trigger })
  );
 }
-function showBonusActionInfoDialog(trigger = getElementById("openBonusActionInfo"), profileOverride = null, sessionOverride = null) {
+function showBonusActionInfoDialog(trigger = getElementById("openBonusActionInfo"), profileOverride = null, sessionOverride = null, gmExecuteContext = null) {
  const profile = profileOverride || app.character?.profile || null;
  const session = sessionOverride || app.character?.session || null;
  const info = typeof resolveActionEconomyInfo === "function" ? resolveActionEconomyInfo(profile, session) : null;
@@ -6018,7 +6100,7 @@ function showBonusActionInfoDialog(trigger = getElementById("openBonusActionInfo
   ? "Select an action or topic to view its SW5e rule and active modifiers."
   : "Select a topic to view its SW5e rule.";
  showMathPopover(trigger, "Bonus Actions", [], "", [], null, pop =>
-  renderPopoverRefList(pop, items, hint, { profile, session })
+  renderPopoverRefList(pop, items, hint, { profile, session, gmExecuteContext, zone: "bonus", trigger })
  );
 }
 function showReactionInfoDialog(trigger = getElementById("openReactionInfo"), profileOverride = null, sessionOverride = null) {

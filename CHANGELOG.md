@@ -1,5 +1,12 @@
 # SW5e Character Viewer — Patch Notes
 
+## Phase 7 — GM Combat Tracker — v1518 (2026-12-13)
+
+- Integrated offline-first GM Mode & multi-actor Combat Tracker supporting solo actors, linked PCs, companions, and grouped enemy squads on a single live backing object with bidirectional Undo, encounter chaining, and zero Player View cold-load overhead.
+- Compressed GM chrome into a single Encounter Header and Turn Status line, with Standard & Bonus Actions executed directly from the reused character sheet Action/Bonus Action headers.
+- Capability-driven whitelist dispatch & Attack-Roll-First resolution modal (+X to hit vs AC Y, 1-click Miss auto-commit, applicable-only Cover/Tactical toggles, Sharpshooter cover-range toggle, and proactive pre-resolution/damage-phase reaction prompts).
+- Persistent Play Surface DOM caching (0 rebuilds across turn clicks), single-owner microtask-coalescing render scheduler, lazy collapsed Roster/Log drawers, and read-only withEffectCache() batching verified up to 50-combatant encounters.
+
 ## Phase 8 — Systemic Rule-Element Wiring & Higher-Order Interactions — v1503 (2026-12-13)
 
 - Complete Rule-Element Wiring Across Classes, Powers & Statblocks: All 3,943 executable action grants, Force/Tech powers, and NPC/companion statblock actions are wired into structured effect primitives with zero untagged rules, powering live roll bonuses, DCs, resource spends, and active-effect summaries.

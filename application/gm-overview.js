@@ -1943,7 +1943,7 @@ function renderGmOverviewTable(stageEl, ctx) {
     ]));
   }
 
-  if (targetEntry) {
+  if (targetEntry && (typeof document === "undefined" || !document.getElementById("gmHeaderViewToggle"))) {
     nodes.push(_renderGmStageViewSwitcher(enc, targetEntry, "overview"));
   }
 
@@ -2241,7 +2241,9 @@ function renderGmStagePane(stageEl, ctx) {
   // Turn view mode: delegate solo combatant (Pass 7.11) / squad (Pass 7.12) to gm-detail.js when loaded
   const existingBar = stageEl.querySelector("#gmStageViewBar");
   if (existingBar) existingBar.remove();
-  const switcher = _renderGmStageViewSwitcher(ctx.encounter, targetEntry, "turn");
+  const switcher = (typeof document !== "undefined" && document.getElementById("gmHeaderViewToggle"))
+    ? null
+    : _renderGmStageViewSwitcher(ctx.encounter, targetEntry, "turn");
   const diverge = stageEl.querySelector("#gmDivergeNotice");
   if (targetEntry && targetEntry.kind === "combatant" && typeof renderGmSoloTurnView === "function") {
     renderGmSoloTurnView(stageEl, ctx, { targetEntry, switcher, diverge });

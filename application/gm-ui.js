@@ -1695,7 +1695,9 @@ function _gmEnhanceStageWithQolControls(stageEl, enc, ctx) {
   // 2. Pass 7.20f: Quick Edit Stats lives inside Solo Turn View's Overrides ▾ menu (keeping #gmStageViewBar clean)
   const viewBar = stageEl.querySelector("#gmStageViewBar");
 
-  // 3. Render inline Quick Edit bar if a combatant is currently being edited
+  // 3. Render inline Quick Edit bar if a combatant is currently being edited (idempotent on persistent stageEl)
+  const existingEditBar = stageEl.querySelector("#gmQuickEditBar");
+  if (existingEditBar) existingEditBar.remove();
   if (openEditId) {
     const editBar = _gmRenderQuickEditBar(enc, openEditId);
     if (editBar) {
@@ -1708,13 +1710,196 @@ function _gmEnhanceStageWithQolControls(stageEl, enc, ctx) {
   }
 }
 
+/* ---------- Pass 7.20h: Coalescing Render Scheduler & Persistent Workspace Shell ---------- */
+
+const _gmRenderMetrics = {
+  workspaceRenderCount: 0,
+  scheduledCount: 0,
+  coalescedCount: 0,
+  shellBuildCount: 0,
+  shellReuseCount: 0,
+  rosterSkippedCount: 0,
+  logSkippedCount: 0
+};
+let _gmRenderScheduled = false;
+let _gmRenderPromise = null;
+
+function getGmWorkspaceRenderMetrics() {
+  return Object.assign({}, _gmRenderMetrics);
+}
+
+function resetGmWorkspaceRenderMetrics() {
+  _gmRenderMetrics.workspaceRenderCount = 0;
+  _gmRenderMetrics.scheduledCount = 0;
+  _gmRenderMetrics.coalescedCount = 0;
+  _gmRenderMetrics.shellBuildCount = 0;
+  _gmRenderMetrics.shellReuseCount = 0;
+  _gmRenderMetrics.rosterSkippedCount = 0;
+  _gmRenderMetrics.logSkippedCount = 0;
+}
+
+function flushGmWorkspaceRender() {
+  if (!_gmRenderScheduled) return false;
+  _gmRenderScheduled = false;
+  _gmRenderPromise = null;
+  if (typeof _gmSuppressAutoWorkspaceRender !== "undefined" && _gmSuppressAutoWorkspaceRender > 0) return false;
+  if (!_gmHostEl || _gmHostEl.hidden) return false;
+  renderGmWorkspace();
+  return true;
+}
+
+function scheduleGmWorkspaceRender(opts = {}) {
+  if (opts && opts.immediate) {
+    _gmRenderScheduled = false;
+    _gmRenderPromise = null;
+    if (!_gmHostEl || _gmHostEl.hidden) return false;
+    renderGmWorkspace();
+    return true;
+  }
+  if (_gmRenderScheduled) {
+    _gmRenderMetrics.coalescedCount++;
+    return false;
+  }
+  _gmRenderScheduled = true;
+  _gmRenderMetrics.scheduledCount++;
+  _gmRenderPromise = Promise.resolve().then(() => {
+    flushGmWorkspaceRender();
+  });
+  return true;
+}
+
+function _buildGmDivergeNotice(enc, actingEntry, targetEntry) {
+  const startHereInline = _gmUiEl("button", {
+    type: "button",
+    className: "gmSecondaryBtn"
+  }, "Start turn here");
+  startHereInline.addEventListener("click", () => {
+    const res = typeof jumpToGmTurn === "function" ? jumpToGmTurn(targetEntry.turnKey) : null;
+    if (res && res.ok) {
+      _gmInspectedTurnKey = targetEntry.turnKey;
+      scheduleGmWorkspaceRender();
+      _syncHostTopBarAndFeedback("Started turn for " + targetEntry.name + ".");
+    }
+  });
+
+  const returnInline = _gmUiEl("button", {
+    type: "button",
+    className: "gmSecondaryBtn gmReturnBtn"
+  }, "Return to acting");
+  returnInline.addEventListener("click", () => {
+    returnGmToActingTurn();
+  });
+
+  return _gmUiEl("div", { id: "gmDivergeNotice", className: "gmDivergeNotice" }, [
+    _gmUiEl("span", null, "Inspecting " + targetEntry.name + " while " + actingEntry.name + " is acting."),
+    _gmUiEl("div", { className: "gmDivergeActions" }, [startHereInline, returnInline])
+  ]);
+}
+
+function _ensureGmWorkspaceShell(hostEl) {
+  if (!hostEl) return null;
+  const existing = hostEl.__sw5eGmShell || null;
+  if (
+    existing &&
+    existing.headerPanel &&
+    existing.layout &&
+    existing.railAside &&
+    existing.railList &&
+    existing.mainPane &&
+    existing.stageEl &&
+    hostEl.contains(existing.headerPanel) &&
+    hostEl.contains(existing.layout) &&
+    existing.mainPane.contains(existing.stageEl)
+  ) {
+    _gmRenderMetrics.shellReuseCount++;
+    return existing;
+  }
+
+  _gmRenderMetrics.shellBuildCount++;
+  const headerPanel = _gmUiEl("section", {
+    className: "panel gmHeader",
+    "aria-label": "Encounter controls",
+    "data-encounter-phase": "prep"
+  });
+
+  const railCountEl = _gmUiEl("span", { id: "gmRailCount", className: "gmRailCount" }, "0 turns");
+  const railList = _gmUiEl("div", { id: "gmRailList", className: "gmRailList", role: "list" });
+  _gmWireRailKeyboardNav(railList);
+  const railAside = _gmUiEl("aside", {
+    id: "gmInitiativeRail",
+    className: "panel gmRail",
+    "aria-label": "Initiative order",
+    "data-encounter-phase": "prep",
+    hidden: true
+  }, [
+    _gmUiEl("div", { className: "gmRailHead" }, [
+      _gmUiEl("h3", null, "Initiative"),
+      railCountEl
+    ]),
+    railList
+  ]);
+
+  const offTurnSlot = _gmUiEl("div", { id: "gmOffTurnSlot", className: "gmSlotHost", hidden: true });
+  const bannerSlot = _gmUiEl("div", { id: "gmBannerSlot", className: "gmSlotHost", hidden: true });
+  const rosterSlot = _gmUiEl("div", { id: "gmRosterSlot", className: "gmSlotHost", hidden: true });
+  const stageEl = _gmUiEl("div", { id: "gmStageContent", className: "gmStageCard" });
+
+  const mainPane = _gmUiEl("section", {
+    id: "gmMainPane",
+    className: "panel gmMainPane",
+    "aria-label": "Encounter workspace",
+    "data-encounter-phase": "prep"
+  }, [
+    offTurnSlot,
+    bannerSlot,
+    rosterSlot,
+    stageEl
+  ]);
+
+  const layout = _gmUiEl("div", {
+    className: "gmLayout",
+    "data-encounter-phase": "prep",
+    "data-prep-preview": "closed"
+  }, [railAside, mainPane]);
+
+  hostEl.replaceChildren(headerPanel, layout);
+  const shell = {
+    headerPanel,
+    layout,
+    railAside,
+    railCountEl,
+    railList,
+    mainPane,
+    offTurnSlot,
+    bannerSlot,
+    rosterSlot,
+    stageEl
+  };
+  hostEl.__sw5eGmShell = shell;
+  return shell;
+}
+
 function renderGmWorkspace() {
+  if (typeof withEffectCache === "function") {
+    return withEffectCache(_renderGmWorkspaceInner);
+  }
+  return _renderGmWorkspaceInner();
+}
+
+function _renderGmWorkspaceInner() {
+  _gmRenderScheduled = false;
+  _gmRenderPromise = null;
   if (!_gmHostEl) return;
+  _gmRenderMetrics.workspaceRenderCount++;
   const focusKey = _gmCaptureFocusKey();
 
   const enc = typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null;
   if (!enc) {
     _gmInspectedTurnKey = null;
+    delete _gmHostEl.__sw5eGmShell;
+    if (typeof closeGmActionResolutionModal === "function") {
+      closeGmActionResolutionModal({ restoreFocus: false });
+    }
     _renderGmEmptyState(_gmHostEl);
     _syncHostTopBarAndFeedback();
     _gmRestoreFocusKey(focusKey);
@@ -1767,16 +1952,16 @@ function renderGmWorkspace() {
     prevBtn = _gmUiEl("button", {
       type: "button",
       id: "gmPrevTurnBtn",
-      className: "gmSecondaryBtn",
+      className: "gmSecondaryBtn gmHeaderBtn",
       disabled: !canPrev,
       title: !canPrev ? "Already at the first turn of Round 1" : null
-    }, "Previous");
+    }, "Prev");
     prevBtn.addEventListener("click", () => {
       const res = typeof rewindGmTurn === "function" ? rewindGmTurn() : null;
       if (res && res.ok) {
         if (typeof clearGmStageViewOverride === "function") clearGmStageViewOverride();
         _gmInspectedTurnKey = res.turnEntry?.turnKey || null;
-        renderGmWorkspace();
+        scheduleGmWorkspaceRender();
         _syncHostTopBarAndFeedback("Rewound to " + (res.turnEntry?.name || "previous turn") + ".");
       }
     });
@@ -1785,10 +1970,10 @@ function renderGmWorkspace() {
   const nextBtn = _gmUiEl("button", {
     type: "button",
     id: "gmNextTurnBtn",
-    className: "gmPrimaryBtn",
+    className: "gmPrimaryBtn gmHeaderBtn",
     disabled: !canNext,
     title: !canNext ? "Add combatants to start combat" : null
-  }, isStartedNow ? "Next turn" : "Start combat");
+  }, isStartedNow ? "Next Turn" : "Start combat");
   nextBtn.addEventListener("click", () => {
     if (!enc.started) {
       if (typeof openGmInitiativeModal === "function") {
@@ -1800,7 +1985,7 @@ function renderGmWorkspace() {
         delete _gmPrepPreviewTurnKeyByEncounter[enc.id];
         if (typeof clearGmStageViewOverride === "function") clearGmStageViewOverride();
         _gmInspectedTurnKey = res.turnEntry?.turnKey || null;
-        renderGmWorkspace();
+        scheduleGmWorkspaceRender();
         _syncHostTopBarAndFeedback("Round " + res.round + " — " + (res.turnEntry?.name || "Combat started") + ".");
       }
       return;
@@ -1809,7 +1994,7 @@ function renderGmWorkspace() {
     if (res && res.ok) {
       if (typeof clearGmStageViewOverride === "function") clearGmStageViewOverride();
       _gmInspectedTurnKey = res.turnEntry?.turnKey || null;
-      renderGmWorkspace();
+      scheduleGmWorkspaceRender();
       const msg = res.wrappedRound
         ? ("Round " + res.round + " — " + (res.turnEntry?.name || "Next turn") + ".")
         : ("Next turn: " + (res.turnEntry?.name || "") + ".");
@@ -1817,10 +2002,42 @@ function renderGmWorkspace() {
     }
   });
 
+  let headerViewToggle = null;
+  if (isStartedNow && order.length > 0) {
+    const viewTargetEntry = inspectedEntry || actingEntry || order[0];
+    const activeViewMode = typeof getGmStageViewMode === "function"
+      ? getGmStageViewMode(enc, viewTargetEntry)
+      : "turn";
+    const turnViewBtn = _gmUiEl("button", {
+      type: "button",
+      id: "gmViewTurnBtn",
+      className: "gmStageViewBtn" + (activeViewMode === "turn" ? " is-selected" : ""),
+      "aria-pressed": String(activeViewMode === "turn")
+    }, "Turn");
+    turnViewBtn.addEventListener("click", () => {
+      if (typeof setGmStageViewMode === "function") setGmStageViewMode("turn", enc, viewTargetEntry);
+    });
+    const overviewViewBtn = _gmUiEl("button", {
+      type: "button",
+      id: "gmViewOverviewBtn",
+      className: "gmStageViewBtn" + (activeViewMode === "overview" ? " is-selected" : ""),
+      "aria-pressed": String(activeViewMode === "overview")
+    }, "Overview");
+    overviewViewBtn.addEventListener("click", () => {
+      if (typeof setGmStageViewMode === "function") setGmStageViewMode("overview", enc, viewTargetEntry);
+    });
+    headerViewToggle = _gmUiEl("div", {
+      id: "gmHeaderViewToggle",
+      className: "gmStageViewToggle gmHeaderViewToggle",
+      role: "group",
+      "aria-label": "Stage view"
+    }, [turnViewBtn, overviewViewBtn]);
+  }
+
   let rosterToggleBtn = null;
   if (isStartedNow) {
     const toggleChildren = [
-      rosterDrawerOpen ? "Hide roster" : "Roster & Setup"
+      rosterDrawerOpen ? "Hide roster" : "Roster"
     ];
     if (!rosterDrawerOpen && stagedWaveCount > 0) {
       toggleChildren.push(_gmUiEl("span", {
@@ -1831,7 +2048,7 @@ function renderGmWorkspace() {
     rosterToggleBtn = _gmUiEl("button", {
       type: "button",
       id: "gmRosterToggleBtn",
-      className: "gmSecondaryBtn gmLifecycleBtn gmRosterToggleBtn" + (rosterDrawerOpen ? " is-open" : ""),
+      className: "gmSecondaryBtn gmHeaderBtn gmLifecycleBtn gmRosterToggleBtn" + (rosterDrawerOpen ? " is-open" : ""),
       "aria-expanded": String(rosterDrawerOpen),
       "aria-controls": "gmRosterSlot"
     }, toggleChildren);
@@ -1862,7 +2079,7 @@ function renderGmWorkspace() {
     _gmResetConfirmEncId = null;
     const res = shortRestGmEncounter();
     if (res && res.ok) {
-      renderGmWorkspace();
+      scheduleGmWorkspaceRender();
       document.getElementById("gmEncounterMenuBtn")?.focus();
       _syncHostTopBarAndFeedback(
         "Short rest applied to " + res.restedCount + (res.restedCount === 1 ? " combatant." : " combatants.")
@@ -1884,7 +2101,7 @@ function renderGmWorkspace() {
     _gmResetConfirmEncId = null;
     const res = longRestGmEncounter();
     if (res && res.ok) {
-      renderGmWorkspace();
+      scheduleGmWorkspaceRender();
       document.getElementById("gmEncounterMenuBtn")?.focus();
       _syncHostTopBarAndFeedback(
         "Long rest applied to " + res.restedCount + (res.restedCount === 1 ? " combatant." : " combatants.")
@@ -2003,7 +2220,7 @@ function renderGmWorkspace() {
           res = setGmCombatantSide(sideMenuTarget.combatantId, s.id);
         }
         if (res && res.ok) {
-          renderGmWorkspace();
+          scheduleGmWorkspaceRender();
           _syncHostTopBarAndFeedback("Changed " + targetNameNow + " side to " + s.label + ".");
         }
       });
@@ -2043,63 +2260,16 @@ function renderGmWorkspace() {
     encounterMenuPanel
   ]);
 
-  // Acting vs. Inspecting Status Strip (Active Combat only; Return to acting & Start turn here only when divergent)
-  let statusStrip = null;
-  if (isStartedNow) {
-    const actingPill = _gmUiEl("span", {
-      id: "gmActingBadge",
-      className: "gmStatusPill" + (actingEntry ? " is-acting" : "")
-    }, [
-      _gmUiEl("span", { className: "gmStatusPillLabel" }, "Acting"),
-      _gmUiEl("span", { className: "gmStatusPillValue" }, actingEntry ? actingEntry.name : "Not started")
-    ]);
-
-    const inspectingPill = _gmUiEl("span", {
-      id: "gmInspectingBadge",
-      className: "gmStatusPill " + (isDivergent ? "is-inspecting" : "is-aligned")
-    }, [
-      _gmUiEl("span", { className: "gmStatusPillLabel" }, "Inspecting"),
-      _gmUiEl("span", { className: "gmStatusPillValue" },
-        inspectedEntry
-          ? (actingEntry && !isDivergent ? "Acting turn" : inspectedEntry.name)
-          : "None")
-    ]);
-
-    let returnBtn = null;
-    let startHereBtn = null;
-    if (isDivergent) {
-      returnBtn = _gmUiEl("button", {
-        type: "button",
-        id: "gmReturnToActingBtn",
-        className: "gmSecondaryBtn gmReturnBtn"
-      }, "Return to acting");
-      returnBtn.addEventListener("click", () => {
-        returnGmToActingTurn();
-      });
-
-      startHereBtn = _gmUiEl("button", {
-        type: "button",
-        id: "gmStartTurnHereBtn",
-        className: "gmSecondaryBtn gmStartHereBtn"
-      }, "Start turn here");
-      startHereBtn.addEventListener("click", () => {
-        if (!inspectedEntry) return;
-        const res = typeof jumpToGmTurn === "function" ? jumpToGmTurn(inspectedEntry.turnKey) : null;
-        if (res && res.ok) {
-          _gmInspectedTurnKey = inspectedEntry.turnKey;
-          renderGmWorkspace();
-          _syncHostTopBarAndFeedback("Started turn for " + inspectedEntry.name + ".");
-        }
-      });
-    }
-
-    statusStrip = _gmUiEl("div", { id: "gmStatusStrip", className: "gmStatusStrip" }, [
-      actingPill,
-      inspectingPill,
-      returnBtn,
-      startHereBtn
-    ]);
-  }
+  // Pass 7.20i.1: Inline acting indicator in .gmHeaderIdentity (replaces stacked #gmStatusStrip)
+  const actingInlinePill = isStartedNow && actingEntry
+    ? _gmUiEl("span", {
+        id: "gmActingBadge",
+        className: "gmStatusPill is-acting is-compact"
+      }, [
+        _gmUiEl("span", { className: "gmStatusPillLabel" }, "Acting"),
+        _gmUiEl("span", { className: "gmStatusPillValue" }, actingEntry.name)
+      ])
+    : null;
 
   let resetConfirmBar = null;
   if (resetConfirmOpen) {
@@ -2115,7 +2285,7 @@ function renderGmWorkspace() {
       if (res && res.ok) {
         delete _gmPrepPreviewTurnKeyByEncounter[enc.id];
         _gmInspectedTurnKey = null;
-        renderGmWorkspace();
+        scheduleGmWorkspaceRender();
         _syncHostTopBarAndFeedback("Reset encounter " + enc.name + ".");
       }
     });
@@ -2156,11 +2326,12 @@ function renderGmWorkspace() {
     setGmCombatLogOpen(!logOpen, enc.id);
   });
 
-  const headerPanel = _gmUiEl("section", {
-    className: "panel gmHeader",
-    "aria-label": "Encounter controls",
-    "data-encounter-phase": isStartedNow ? "active" : "prep"
-  }, [
+  const shell = _ensureGmWorkspaceShell(_gmHostEl);
+  if (!shell) return;
+
+  // Update persistent Header Panel in place (Pass 7.20i.1: 1 slim Encounter Header)
+  shell.headerPanel.setAttribute("data-encounter-phase", isStartedNow ? "active" : "prep");
+  const headerChildren = [
     _gmUiEl("div", { className: "gmHeaderTop" }, [
       _gmUiEl("div", { className: "gmHeaderIdentity" }, [
         _gmUiEl("h2", { id: "gmEncounterTitle", className: "gmEncounterTitle" }, enc.name),
@@ -2168,24 +2339,14 @@ function renderGmWorkspace() {
           id: "gmRoundBadge",
           className: "gmRoundBadge" + (isStartedNow && enc.round > 0 ? " is-active" : "")
         }, roundLabel),
-        _gmUiEl("span", { id: "gmHeaderMeta", className: "gmHeaderMeta" }, metaSummary)
+        actingInlinePill,
+        !isStartedNow ? _gmUiEl("span", { id: "gmHeaderMeta", className: "gmHeaderMeta" }, metaSummary) : null
       ]),
-      _gmUiEl("div", { className: "gmTurnControls" }, [prevBtn, nextBtn, rosterToggleBtn, combatLogBtn, encounterMenuWrap])
-    ]),
-    statusStrip,
-    resetConfirmBar
-  ]);
-
-  // Responsive Initiative Rail
-  const railList = _gmUiEl("div", { id: "gmRailList", className: "gmRailList", role: "list" });
-  if (!order.length) {
-    railList.appendChild(_gmUiEl("p", { className: "gmRailEmpty" }, "No active combatants yet."));
-  } else {
-    for (const entry of order) {
-      railList.appendChild(_renderGmRailItem(enc, entry, actingTurnKey, inspectingTurnKey));
-    }
-  }
-  _gmWireRailKeyboardNav(railList);
+      _gmUiEl("div", { className: "gmTurnControls" }, [prevBtn, nextBtn, headerViewToggle, rosterToggleBtn, combatLogBtn, encounterMenuWrap])
+    ])
+  ];
+  if (resetConfirmBar) headerChildren.push(resetConfirmBar);
+  shell.headerPanel.replaceChildren(...headerChildren);
 
   // Pass 7.17s: While !enc.started (Pre-Combat Prep), hide #gmInitiativeRail & #gmStageContent by default;
   // clicking any .gmRosterNameBtn opens #gmStageContent in Prep Preview mode with 1-click Close preview.
@@ -2193,41 +2354,46 @@ function renderGmWorkspace() {
   const prepPreviewEntry = prepPreviewTurnKey ? (order.find(e => e.turnKey === prepPreviewTurnKey) || null) : null;
   const isPrepPreviewOpen = Boolean(!isStartedNow && prepPreviewEntry);
 
-  const railAside = _gmUiEl("aside", {
-    id: "gmInitiativeRail",
-    className: "panel gmRail",
-    "aria-label": "Initiative order",
-    "data-encounter-phase": isStartedNow ? "active" : "prep",
-    hidden: !isStartedNow
-  }, [
-    _gmUiEl("div", { className: "gmRailHead" }, [
-      _gmUiEl("h3", null, "Initiative"),
-      _gmUiEl("span", { id: "gmRailCount", className: "gmRailCount" },
-        order.length + (order.length === 1 ? " turn" : " turns"))
-    ]),
-    railList
-  ]);
+  // Update persistent Initiative Rail in place
+  shell.railAside.setAttribute("data-encounter-phase", isStartedNow ? "active" : "prep");
+  shell.railAside.hidden = !isStartedNow;
+  shell.railCountEl.textContent = order.length + (order.length === 1 ? " turn" : " turns");
+  if (!order.length) {
+    shell.railList.replaceChildren(_gmUiEl("p", { className: "gmRailEmpty" }, "No active combatants yet."));
+  } else {
+    const railItems = [];
+    for (const entry of order) {
+      railItems.push(_renderGmRailItem(enc, entry, actingTurnKey, inspectingTurnKey));
+    }
+    shell.railList.replaceChildren(...railItems);
+  }
 
-  // Main Workspace Pane (with extensible slot hooks for Passes 7.4–7.18)
-  const bannerSlot = _gmUiEl("div", { id: "gmBannerSlot", className: "gmSlotHost", hidden: true });
-  const rosterSlot = _gmUiEl("div", { id: "gmRosterSlot", className: "gmSlotHost", hidden: true });
-  const stageNode = _renderGmStageSummary(enc, order, actingEntry, isPrepPreviewOpen ? prepPreviewEntry : inspectedEntry);
+  // Update persistent Layout & Main Pane attributes in place
+  shell.layout.className = "gmLayout" + (!isStartedNow ? " is-prep" : "") + (isPrepPreviewOpen ? " has-prep-preview" : "");
+  shell.layout.setAttribute("data-encounter-phase", isStartedNow ? "active" : "prep");
+  shell.layout.setAttribute("data-prep-preview", isPrepPreviewOpen ? "open" : "closed");
 
-  const offTurnSlot = _gmUiEl("div", { id: "gmOffTurnSlot", className: "gmSlotHost", hidden: true });
+  const mainPane = shell.mainPane;
+  mainPane.className = "panel gmMainPane" + (isPrepPreviewOpen ? " is-prep-preview" : "");
+  mainPane.setAttribute("data-encounter-phase", isStartedNow ? "active" : "prep");
 
-  const combatLogDrawerNode = renderGmCombatLogDrawer(enc);
-  const mainPane = _gmUiEl("section", {
-    id: "gmMainPane",
-    className: "panel gmMainPane" + (isPrepPreviewOpen ? " is-prep-preview" : ""),
-    "aria-label": "Encounter workspace",
-    "data-encounter-phase": isStartedNow ? "active" : "prep"
-  }, [
-    combatLogDrawerNode,
-    offTurnSlot,
-    bannerSlot,
-    rosterSlot,
-    stageNode
-  ]);
+  // Pass 7.20h: Skip rendering closed Combat Log drawer
+  const existingLogDrawer = mainPane.querySelector("#gmCombatLogDrawer");
+  if (logOpen) {
+    const combatLogDrawerNode = renderGmCombatLogDrawer(enc);
+    if (combatLogDrawerNode) {
+      if (existingLogDrawer) existingLogDrawer.replaceWith(combatLogDrawerNode);
+      else mainPane.insertBefore(combatLogDrawerNode, shell.offTurnSlot);
+    }
+  } else {
+    _gmRenderMetrics.logSkippedCount++;
+    if (existingLogDrawer) existingLogDrawer.remove();
+  }
+
+  const offTurnSlot = shell.offTurnSlot;
+  const bannerSlot = shell.bannerSlot;
+  const rosterSlot = shell.rosterSlot;
+  const stageEl = shell.stageEl;
 
   const ctx = {
     encounter: enc,
@@ -2251,10 +2417,12 @@ function renderGmWorkspace() {
     bannerSlot.hidden = false;
     _gmPaneRenderers.banner(bannerSlot, ctx);
   }
+
+  // Pass 7.20h: Skip rendering collapsed Roster drawer (!isStartedNow || rosterDrawerOpen)
   if (typeof _gmPaneRenderers.roster === "function") {
-    _gmPaneRenderers.roster(rosterSlot, ctx);
-    if (isStartedNow) {
-      if (rosterDrawerOpen) {
+    if (!isStartedNow || rosterDrawerOpen) {
+      _gmPaneRenderers.roster(rosterSlot, ctx);
+      if (isStartedNow) {
         const closeDrawerBtn = _gmUiEl("button", {
           type: "button",
           id: "gmRosterDrawerCloseBtn",
@@ -2277,32 +2445,45 @@ function renderGmWorkspace() {
         rosterSlot.hidden = false;
         rosterSlot.setAttribute("data-roster-state", "drawer-open");
       } else {
-        rosterSlot.hidden = true;
-        rosterSlot.setAttribute("data-roster-state", "collapsed");
+        rosterSlot.hidden = false;
+        rosterSlot.setAttribute("data-roster-state", "pre-combat");
       }
     } else {
-      rosterSlot.hidden = false;
-      rosterSlot.setAttribute("data-roster-state", "pre-combat");
+      _gmRenderMetrics.rosterSkippedCount++;
+      rosterSlot.hidden = true;
+      rosterSlot.setAttribute("data-roster-state", "collapsed");
     }
   }
 
-  const stageEl = mainPane.querySelector("#gmStageContent");
   if (stageEl) {
+    // Clear transient banners/bars before stage render while preserving persistent play surface hosts
+    const staleDiverge = stageEl.querySelector("#gmDivergeNotice");
+    if (staleDiverge) staleDiverge.remove();
+    const stalePrepBar = stageEl.querySelector("#gmPrepPreviewBar");
+    if (stalePrepBar) stalePrepBar.remove();
+
     if (!isStartedNow && !isPrepPreviewOpen) {
       stageEl.hidden = true;
+      stageEl.classList.remove("is-prep-preview");
       stageEl.setAttribute("data-stage-mode", "hidden-prep");
       stageEl.replaceChildren();
     } else {
       stageEl.hidden = false;
       stageEl.setAttribute("data-stage-mode", isPrepPreviewOpen ? "prep-preview" : "active");
-      if (isPrepPreviewOpen) stageEl.classList.add("is-prep-preview");
+      stageEl.classList.toggle("is-prep-preview", isPrepPreviewOpen);
       if (!isPrepPreviewOpen && ctx.inspectedEntry && ctx.inspectedEntry.kind === "lair") {
         renderGmLairTurnPanel(stageEl, ctx);
       } else if (typeof _gmPaneRenderers.stage === "function") {
+        if (!isPrepPreviewOpen && isDivergent && actingEntry && inspectedEntry) {
+          stageEl.prepend(_buildGmDivergeNotice(enc, actingEntry, inspectedEntry));
+        }
         _gmPaneRenderers.stage(stageEl, ctx);
         if (!isPrepPreviewOpen) {
           _gmEnhanceStageWithQolControls(stageEl, enc, ctx);
         }
+      } else {
+        const fallbackSummary = _renderGmStageSummary(enc, order, actingEntry, isPrepPreviewOpen ? prepPreviewEntry : inspectedEntry);
+        stageEl.replaceChildren(...Array.from(fallbackSummary.childNodes));
       }
       if (isPrepPreviewOpen) {
         const existingViewBar = stageEl.querySelector("#gmStageViewBar");
@@ -2332,12 +2513,6 @@ function renderGmWorkspace() {
     }
   }
 
-  const layout = _gmUiEl("div", {
-    className: "gmLayout" + (!isStartedNow ? " is-prep" : "") + (isPrepPreviewOpen ? " has-prep-preview" : ""),
-    "data-encounter-phase": isStartedNow ? "active" : "prep",
-    "data-prep-preview": isPrepPreviewOpen ? "open" : "closed"
-  }, [railAside, mainPane]);
-  _gmHostEl.replaceChildren(headerPanel, layout);
   if (typeof syncFactionWatermark === "function") syncFactionWatermark();
 
   _syncHostTopBarAndFeedback();
@@ -2351,7 +2526,7 @@ function mountGmWorkspace(hostEl) {
     _gmUnsubscribe = subscribeGmState(() => {
       if (typeof _gmSuppressAutoWorkspaceRender !== "undefined" && _gmSuppressAutoWorkspaceRender > 0) return;
       if (_gmHostEl && !_gmHostEl.hidden) {
-        renderGmWorkspace();
+        scheduleGmWorkspaceRender();
       }
     });
   }

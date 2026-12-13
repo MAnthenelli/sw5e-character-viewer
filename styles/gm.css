@@ -118,8 +118,8 @@
   position: relative;
   z-index: 35;
   display: grid;
-  gap: 12px;
-  padding: 14px 16px;
+  gap: 8px;
+  padding: 8px 14px;
   min-width: 0;
 }
 
@@ -128,7 +128,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 14px;
+  gap: 8px 12px;
   min-width: 0;
 }
 
@@ -136,19 +136,47 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 10px;
+  gap: 6px 8px;
   min-width: 0;
-  flex: 1 1 220px;
+  flex: 1 1 200px;
 }
 
 .gmEncounterTitle {
   margin: 0;
-  font-size: var(--fs-lg);
-  font-weight: 750;
+  font-size: var(--fs-md);
+  font-weight: 700;
   color: var(--text);
   line-height: 1.2;
   overflow-wrap: break-word;
   word-break: normal;
+}
+
+.gmHeaderBtn {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: var(--fs-sm);
+}
+
+.gmHeaderViewToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.gmHeaderViewToggle .gmStageViewBtn {
+  min-height: 28px;
+  padding: 3px 10px;
+  font-size: var(--fs-xs);
+  font-weight: 650;
+}
+
+.gmStatusPill.is-compact {
+  padding: 2px 8px;
+  font-size: var(--fs-xs);
 }
 
 .gmRoundBadge {
@@ -184,15 +212,6 @@
   gap: 8px;
 }
 
-.gmStatusStrip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-  min-width: 0;
-}
 
 .gmStatusPill {
   display: inline-flex;
@@ -6230,12 +6249,68 @@ button.gmOvSideBtn.is-selected {
 
 .gmTurnControlBar {
   display: grid;
-  gap: 10px;
-  padding: 12px 14px;
+  gap: 6px;
+  padding: 6px 12px;
   border-radius: var(--r-md);
   border: 1px solid var(--line);
   background: var(--surface);
   min-width: 0;
+}
+
+.gmTurnStatusLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.gmTurnStatusIdentity {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.gmTurnStatusTitle {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
+}
+
+.gmTurnStatusLine .gmTag {
+  padding: 1px 6px;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.gmTurnStatusLine .gmEconSlotBtn {
+  min-height: 28px;
+  padding: 3px 8px;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.gmTurnStatusLine .gmDetailHeaderRight {
+  gap: 6px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+.gmTurnStatusLine .gmDetailHeaderRight .gmBtn,
+.gmTurnStatusLine .gmDetailHeaderRight .gmHeaderBtn {
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
 }
 
 .gmDetailReactBtn.is-ready {
@@ -6306,15 +6381,14 @@ button.gmOvSideBtn.is-selected {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
+  gap: 5px;
   min-width: 0;
+  flex: 0 1 auto;
 }
 
 .gmEconSlotBtn {
-  min-height: 32px;
-  padding: 5px 11px;
+  min-height: 30px;
+  padding: 4px 10px;
   border-radius: var(--r-pill);
   border: 1px solid var(--line);
   background: var(--control);
@@ -10372,43 +10446,40 @@ dialog.gmInitiativeModal > .dialogHeader h2 {
 }
 
 /* ==========================================================================
-   Pass 7.17z.3 — Standard SW5e Combat Actions Bar, Guard Intercept & Contest UI
+   Pass 7.17z.3 / Pass 7.20i.1 — GM Standard Actions Popover Execution Controls
    ========================================================================== */
 
-.gmStandardActionsBar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 10px;
+.gmPopoverQuickExec {
+  display: grid;
+  gap: 6px;
   padding: 8px 10px;
-  border-top: 1px solid var(--line);
-  background: var(--surface);
+  margin-bottom: 8px;
   border-radius: var(--r-sm);
-}
-
-.gmStandardActionsBar.is-squad {
-  margin-top: 8px;
   border: 1px solid var(--line);
+  background: var(--surface);
 }
 
-.gmStdActionsLabel {
+.gmPopoverQuickExecLabel {
   font-size: var(--fs-xs);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
-  white-space: nowrap;
 }
 
-.gmStdActionsRow {
+.gmPopoverQuickExecRow,
+.gmPopoverDetailExecRow {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  flex: 1 1 auto;
 }
 
-.gmStdActionBtn {
+.gmPopoverDetailExecRow {
+  margin: 6px 0 8px;
+}
+
+.gmPopoverExecBtn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -10416,74 +10487,68 @@ dialog.gmInitiativeModal > .dialogHeader h2 {
   min-height: 30px;
   padding: 4px 10px;
   border-radius: var(--r-sm);
-  border: 1px solid var(--line);
-  background: var(--control);
-  color: var(--text);
-  font-size: var(--fs-sm);
-  font-weight: 600;
+  border: 1px solid var(--blue);
+  background: var(--blue-soft);
+  color: var(--blue);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 650;
   line-height: 1.25;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
-.gmStdActionBtn:hover:not(:disabled) {
-  background: var(--control-hover);
-  border-color: var(--blue);
+.gmPopoverExecBtn:hover:not(:disabled) {
+  background: var(--blue);
+  color: var(--bg);
 }
 
-.gmStdActionBtn:focus-visible {
+.light .gmPopoverExecBtn:hover:not(:disabled) {
+  color: var(--panel);
+}
+
+.gmPopoverExecBtn:focus-visible {
   outline: 2.5px solid var(--blue);
   outline-offset: 2px;
 }
 
-.gmStdActionBtn.is-active {
+.gmPopoverExecBtn.is-active {
   background: var(--gold-soft);
   border-color: var(--gold);
   color: var(--gold);
 }
 
-.gmStdActionBtn.is-contextual {
-  background: var(--blue-soft);
-  border-color: var(--blue);
-  color: var(--blue);
+.gmPopoverExecBtn.is-active:hover:not(:disabled) {
+  background: var(--gold);
+  color: var(--bg);
 }
 
-.gmStdActionBtn.is-release {
-  background: var(--surface);
+.gmPopoverExecBtn.is-release {
+  background: var(--control);
   border-color: var(--edge);
-  color: var(--muted);
-  font-size: var(--fs-xs);
+  color: var(--text);
 }
 
-.gmStdActionBtn.is-disabled,
-.gmStdActionBtn:disabled {
-  opacity: 0.5;
+.gmPopoverExecBtn.is-disabled,
+.gmPopoverExecBtn:disabled {
+  opacity: 0.48;
   cursor: not-allowed;
+  border-color: var(--line);
+  background: var(--control);
+  color: var(--muted);
 }
 
-.gmStdActionBadge {
+.gmPopoverExecBadge {
   font-size: var(--fs-xs);
   font-weight: 700;
-  padding: 1px 6px;
+  padding: 1px 5px;
   border-radius: var(--r-pill);
-  background: var(--blue-soft);
-  color: var(--blue);
   border: 1px solid var(--blue);
-  line-height: 1.2;
+  background: var(--panel);
+  color: var(--blue);
 }
 
-.gmStdActionBadge.is-attack {
-  background: var(--surface);
-  color: var(--muted);
-  border-color: var(--line);
-}
-
-.gmStdActionState {
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--gold);
-}
 
 .gmEconTurnStatusBadge {
   display: inline-flex;
@@ -12132,4 +12197,112 @@ tr.gmOvRow.is-gm-hidden {
   background: var(--control);
   border-color: transparent;
   color: var(--text);
+}
+
+/* ==================== Pass 7.20i.2 — Capability-Driven Whitelist Dispatch & Guard/Stabilize Hiding ==================== */
+.swAction[data-gm-cap-hidden="true"],
+.swActionRow[data-gm-cap-hidden="true"] {
+  display: none;
+}
+
+.gmUseActionBtn.is-instant-zero-modal {
+  border-color: var(--teal);
+  color: var(--teal);
+}
+
+.gmUseActionBtn.is-instant-zero-modal:hover:not(:disabled) {
+  background: var(--teal-soft);
+  border-color: var(--teal);
+  color: var(--teal);
+}
+
+/* ==================== Pass 7.20i.3 — Attack-Roll-First Targeted Resolution Card ==================== */
+.gmAttackFirstCard {
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.gmAttackFirstTargetBar {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.gmAttackFirstTargetHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+.gmAttackFirstChipGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gmAttackFirstChipGrid .gmTargetPickChip {
+  padding: 5px 10px;
+  min-height: 32px;
+  font-size: var(--fs-xs);
+}
+
+.gmAttackFirstList {
+  display: grid;
+  gap: 8px;
+}
+
+.gmAttackFirstTargetCard {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.gmAttackFirstHeroRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.gmAttackFirstHeroRow .gmTargetPreviewHead {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.gmAttackFirstHeroRow .gmModalOutcomeBtns {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.gmModalTargetMath.is-hero {
+  font-size: var(--fs-base);
+  font-weight: 700;
+  color: var(--blue);
+  background: var(--blue-soft);
+  border: 1px solid var(--blue);
+  padding: 7px 11px;
+  border-radius: var(--r-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.gmAttackFirstMissBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
 }

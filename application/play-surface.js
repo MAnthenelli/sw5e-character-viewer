@@ -71,6 +71,16 @@ const PLAY_SURFACE_SLOT_KEYS = Object.freeze([
 
 const _playSurfaceContextStack = [];
 let _playSurfaceIdSeq = 0;
+const _playSurfaceCacheMetrics = { buildCount: 0, reuseCount: 0 };
+
+function getPlaySurfaceCacheMetrics() {
+  return Object.assign({}, _playSurfaceCacheMetrics);
+}
+
+function resetPlaySurfaceCacheMetrics() {
+  _playSurfaceCacheMetrics.buildCount = 0;
+  _playSurfaceCacheMetrics.reuseCount = 0;
+}
 
 function getActivePlaySurface() {
   return _playSurfaceContextStack.length
@@ -145,7 +155,8 @@ function createPlaySurfaceHostAdapter(options = {}) {
     onPortraitClick: typeof opts.onPortraitClick === "function" ? opts.onPortraitClick : null,
     onIdentityClick: typeof opts.onIdentityClick === "function" ? opts.onIdentityClick : null,
     onInspectRule: typeof opts.onInspectRule === "function" ? opts.onInspectRule : null,
-    onAfterRender: typeof opts.onAfterRender === "function" ? opts.onAfterRender : null
+    onAfterRender: typeof opts.onAfterRender === "function" ? opts.onAfterRender : null,
+    gmExecuteContext: opts.gmExecuteContext || null
   };
 }
 
@@ -756,12 +767,18 @@ function _wirePlaySurfaceEvents(surfaceCtx) {
   // Clickable headings (Action Economy, Saves, Resources, Death Saves)
   slots.openStandardActions?.addEventListener("click", ev => {
     if (typeof showStandardActionsDialog === "function") {
-      showStandardActionsDialog(ev.currentTarget, surfaceCtx.profile, surfaceCtx.session);
+      const gmExec = typeof surfaceCtx.hostAdapter.gmExecuteContext === "function"
+        ? surfaceCtx.hostAdapter.gmExecuteContext()
+        : (surfaceCtx.hostAdapter.gmExecuteContext || null);
+      showStandardActionsDialog(ev.currentTarget, surfaceCtx.profile, surfaceCtx.session, gmExec);
     }
   });
   slots.openBonusActionInfo?.addEventListener("click", ev => {
     if (typeof showBonusActionInfoDialog === "function") {
-      showBonusActionInfoDialog(ev.currentTarget, surfaceCtx.profile, surfaceCtx.session);
+      const gmExec = typeof surfaceCtx.hostAdapter.gmExecuteContext === "function"
+        ? surfaceCtx.hostAdapter.gmExecuteContext()
+        : (surfaceCtx.hostAdapter.gmExecuteContext || null);
+      showBonusActionInfoDialog(ev.currentTarget, surfaceCtx.profile, surfaceCtx.session, gmExec);
     }
   });
   slots.openReactionInfo?.addEventListener("click", ev => {
@@ -938,6 +955,7 @@ function renderPlayViewSurface(container, profile, session, hostAdapter = {}) {
 
   let surfaceCtx = existing;
   if (!surfaceCtx || !surfaceCtx.root || !container.contains(surfaceCtx.root)) {
+    _playSurfaceCacheMetrics.buildCount++;
     const built = _buildPlaySurfaceStructure(container, adapter);
     surfaceCtx = {
       root: built.root,
@@ -960,10 +978,20 @@ function renderPlayViewSurface(container, profile, session, hostAdapter = {}) {
     _wirePlaySurfaceEvents(surfaceCtx);
     container.__sw5ePlaySurfaceCtx = surfaceCtx;
   } else {
+    _playSurfaceCacheMetrics.reuseCount++;
+    const prevSurfaceId = surfaceCtx.hostAdapter?.surfaceId || "";
+    const actorChanged = Boolean(prevSurfaceId && adapter.surfaceId && prevSurfaceId !== adapter.surfaceId);
     surfaceCtx.profile = profile;
     surfaceCtx.session = session;
     surfaceCtx.hostAdapter = adapter;
+    surfaceCtx.root.dataset.playSurfaceId = adapter.surfaceId;
     surfaceCtx.root.className = ["playSurface", adapter.compact ? "is-compact" : "", adapter.className].filter(Boolean).join(" ");
+    if (actorChanged) {
+      if (surfaceCtx.slots.skillSearch) surfaceCtx.slots.skillSearch.value = "";
+      if (surfaceCtx.slots.amount) surfaceCtx.slots.amount.value = "";
+      if (surfaceCtx.slots.damageResisted) surfaceCtx.slots.damageResisted.setAttribute("aria-pressed", "false");
+      if (surfaceCtx.slots.damageCorroded) surfaceCtx.slots.damageCorroded.setAttribute("aria-pressed", "false");
+    }
     if (surfaceCtx.slots.openEffects) surfaceCtx.slots.openEffects.hidden = !adapter.showAddEffectButton;
     if (surfaceCtx.slots.shortRest?.parentElement) surfaceCtx.slots.shortRest.parentElement.hidden = !adapter.showRests;
     if (surfaceCtx.slots.activeStatus) surfaceCtx.slots.activeStatus.hidden = !adapter.showActiveEffects;
@@ -972,6 +1000,19 @@ function renderPlayViewSurface(container, profile, session, hostAdapter = {}) {
     if (surfaceCtx.slots.abilitiesTab) surfaceCtx.slots.abilitiesTab.hidden = !adapter.showAbilitiesTab;
     const tablistEl = surfaceCtx.slots.actionsTab?.parentElement;
     if (tablistEl) tablistEl.hidden = !adapter.showTabs;
+    const activeTabHidden = (
+      (surfaceCtx.slots.skillsTab?.getAttribute("aria-selected") === "true" && surfaceCtx.slots.skillsTab.hidden) ||
+      (surfaceCtx.slots.abilitiesTab?.getAttribute("aria-selected") === "true" && surfaceCtx.slots.abilitiesTab.hidden)
+    );
+    if (activeTabHidden && surfaceCtx.slots.actionsTab) {
+      surfaceCtx.slots.actionsTab.setAttribute("aria-selected", "true");
+      surfaceCtx.slots.actionsTab.tabIndex = 0;
+      if (surfaceCtx.slots.actionsPane) surfaceCtx.slots.actionsPane.hidden = false;
+      if (surfaceCtx.slots.skillsTab) { surfaceCtx.slots.skillsTab.setAttribute("aria-selected", "false"); surfaceCtx.slots.skillsTab.tabIndex = -1; }
+      if (surfaceCtx.slots.skillsPane) surfaceCtx.slots.skillsPane.hidden = true;
+      if (surfaceCtx.slots.abilitiesTab) { surfaceCtx.slots.abilitiesTab.setAttribute("aria-selected", "false"); surfaceCtx.slots.abilitiesTab.tabIndex = -1; }
+      if (surfaceCtx.slots.abilitiesPane) surfaceCtx.slots.abilitiesPane.hidden = true;
+    }
     const healthControlsEl = surfaceCtx.slots.damage?.parentElement;
     if (healthControlsEl) healthControlsEl.hidden = !adapter.showHealthControls;
     const formHeadEl = surfaceCtx.slots.dashboard?.querySelector(".dashboardFormHead");

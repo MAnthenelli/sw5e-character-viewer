@@ -803,6 +803,14 @@ function _gmDetBuildStatblockActionEntry(item, zone, prefix, idx, combatant, eva
     resourceMax: linkedPool ? linkedPool.max : null,
     legendaryCost: zone === "legendary" ? Math.max(1, meta.cost || 1) : 0,
     isMultiattack: Boolean(item?.isMultiattack),
+    resolutionKind: String(item?.resolutionKind || meta.actionGrant?.resolutionKind || "").trim(),
+    targetScope: String(item?.targetScope || meta.actionGrant?.targetScope || "").trim(),
+    standardActionId: String(item?.standardActionId || meta.actionGrant?.standardActionId || "").trim(),
+    delegateTo: String(item?.delegateTo || meta.actionGrant?.delegateTo || "").trim(),
+    delegateWeaponScope: String(item?.delegateWeaponScope || meta.actionGrant?.delegateWeaponScope || "").trim(),
+    delegateActionName: String(item?.delegateActionName || meta.actionGrant?.delegateActionName || "").trim(),
+    delegateActionNames: Array.isArray(item?.delegateActionNames) ? item.delegateActionNames.slice() : (Array.isArray(meta.actionGrant?.delegateActionNames) ? meta.actionGrant.delegateActionNames.slice() : []),
+    delegatePowerFilter: item?.delegatePowerFilter || meta.actionGrant?.delegatePowerFilter || null,
     targetSpec: _gmDetBuildStatblockTargetSpec(item, zone, rawName, atk, meta, rechargeKey, linkedPool),
     source: { kind: "statblock", name: evalCtx.statblock?.name || combatant.name || "Statblock" },
     details: {
@@ -932,6 +940,15 @@ function _gmDetBuildGrantedActionEntry(ga, evalCtx, stateFlags = null) {
     resourceRemaining: gaLinkedPool ? gaLinkedPool.value : ga.remaining,
     resourceMax: gaLinkedPool ? gaLinkedPool.max : ga.max,
     active: Boolean(ga.active),
+    resolutionKind: String(ga.grant?.resolutionKind || ga.resolutionKind || "").trim(),
+    targetScope: String(ga.grant?.targetScope || ga.targetScope || "").trim(),
+    standardActionId: String(ga.grant?.standardActionId || ga.standardActionId || "").trim(),
+    delegateTo: String(ga.grant?.delegateTo || ga.delegateTo || "").trim(),
+    delegateWeaponScope: String(ga.grant?.delegateWeaponScope || ga.delegateWeaponScope || "").trim(),
+    delegateActionName: String(ga.grant?.delegateActionName || ga.delegateActionName || "").trim(),
+    delegateActionNames: Array.isArray(ga.grant?.delegateActionNames) ? ga.grant.delegateActionNames.slice() : [],
+    delegatePowerFilter: ga.grant?.delegatePowerFilter || null,
+    grant: ga.grant || null,
     legendaryCost: 0,
     source: ga.source || null,
     details: {
@@ -1766,10 +1783,21 @@ function _gmDetCollectModelEntryMap(model) {
     for (const entry of list) {
       if (!entry || !entry.title) continue;
       const k = _gmDetCanonKey(entry.title);
-      if (!k) continue;
-      const zk = zName + ":" + k;
-      if (!byCanon.has(zk)) byCanon.set(zk, entry);
-      if (!byCanon.has(k)) byCanon.set(k, entry);
+      if (k) {
+        const zk = zName + ":" + k;
+        if (!byCanon.has(zk)) byCanon.set(zk, entry);
+        if (!byCanon.has(k)) byCanon.set(k, entry);
+      }
+      // Pass 7.20i.2: Combat options render their primary Play Surface row under the option's
+      // source name while the actionGrant carries a descriptive title. Index sourceName as a fallback key so
+      // Phase 8 capability metadata binds to the rendered row without overriding exact title matches.
+      const srcName = entry.grant?.source?.name || entry.grant?.sourceName || (typeof entry.source === "string" ? entry.source : entry.source?.name) || "";
+      const sk = _gmDetCanonKey(srcName);
+      if (sk && sk !== k) {
+        const zsk = zName + ":" + sk;
+        if (!byCanon.has(zsk)) byCanon.set(zsk, entry);
+        if (!byCanon.has(sk)) byCanon.set(sk, entry);
+      }
     }
   }
   return byCanon;
@@ -1892,8 +1920,7 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
       );
       const gateZone = isExtraActionRow ? "extraAction" : (isAttackRow ? "attack" : zoneName);
 
-      // Pass 7.17w: Unified `Use` button opening centered #gmActionResolutionModal
-      // (keeping 1-click self-only toggles like Rage / Activate fast while auto-spending their turn slot).
+      // Pass 7.20i.2: Capability-Driven Whitelist Dispatch (zero modal / zero Use button on informational, selfToggle, or utility rows)
       const nativeRightBtns = Array.from(rightCol.querySelectorAll("button:not(.gmTargetTriggerBtn):not(.gmUseActionBtn)"));
       const isSelfOnlyToggleRow = Boolean(
         !isAttackRow &&
@@ -1905,125 +1932,346 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
           return b.hasAttribute("aria-pressed") && /^(activate|end|self|allies)$/i.test(t);
         })
       );
-      if (!isCastRow && !isExtraActionRow && !isSelfOnlyToggleRow && !row.querySelector(".gmTargetTriggerBtn")) {
-        // Hide any duplicate native one-shot Use / Spend button on targeted rows so strictly ONE `Use` CTA appears
+      const hasNativeExecBtn = nativeRightBtns.some(b => {
+        if (b.classList.contains("swWeaponOverrideBtn") || b.classList.contains("swPropChipBtn") || b.classList.contains("actionCalcBtn")) return false;
+        const t = String(b.textContent || "").trim();
+        return Boolean(t && !/^(1H|2H|Override|Melee|Thrown)$/i.test(t));
+      });
+      const _stdEligCap = (gateCombatant && typeof resolveGmStandardActionEligibilityCounts === "function")
+        ? resolveGmStandardActionEligibilityCounts(gateCombatant, encounter)
+        : null;
+      const alliesCountCap = _stdEligCap ? _stdEligCap.allies.length : null;
+      const zeroHpCountCap = _stdEligCap ? _stdEligCap.zeroHpUnstable.length : null;
+      const dispatchCap = typeof resolveGmActionDispatchCapability === "function"
+        ? resolveGmActionDispatchCapability({
+            matchedEntry,
+            zoneName,
+            cleanRawTitle,
+            isCastRow,
+            isExtraActionRow,
+            isAttackRow,
+            isUnarmedRow,
+            offhandMatch: Boolean(offhandMatch),
+            isOaRow,
+            hasNativeToggle: isSelfOnlyToggleRow,
+            hasNativeExec: hasNativeExecBtn,
+            alliesCount: alliesCountCap,
+            zeroHpCount: zeroHpCountCap
+          })
+        : { kind: (!isCastRow && !isExtraActionRow && !isSelfOnlyToggleRow) ? "targeted" : "informational", showUseBtn: !isCastRow && !isExtraActionRow && !isSelfOnlyToggleRow, hideRow: false, instantZeroModal: false };
+
+      row.setAttribute("data-gm-dispatch-kind", dispatchCap.kind || "informational");
+      if (dispatchCap.hideRow) {
+        row.hidden = true;
+        row.setAttribute("data-gm-cap-hidden", "true");
+      } else if (row.getAttribute("data-gm-cap-hidden") === "true") {
+        row.hidden = false;
+        row.removeAttribute("data-gm-cap-hidden");
+      }
+
+      const wantsUseBtn = Boolean(dispatchCap.showUseBtn && !dispatchCap.hideRow);
+      const existingUseBtn = row.querySelector(".gmTargetTriggerBtn");
+      if (!wantsUseBtn) {
+        if (existingUseBtn) existingUseBtn.remove();
+        for (const nb of rightCol.querySelectorAll('button[data-gm-unified-hidden="true"]')) {
+          nb.hidden = false;
+          nb.removeAttribute("data-gm-unified-hidden");
+        }
+      } else {
+        // Hide any duplicate native one-shot Use / Spend button so strictly ONE `Use` CTA appears
         for (const nb of nativeRightBtns) {
           const nt = String(nb.textContent || "").trim();
           const isKeepUtility = nb.classList.contains("swWeaponOverrideBtn")
             || nb.classList.contains("swPropChipBtn")
             || nb.classList.contains("actionCalcBtn")
             || /^(1H|2H|Override|End)/i.test(nt)
-            || nb.hasAttribute("aria-pressed");
-          if (!isKeepUtility && (/^(use|spend|attack|roll)$/i.test(nt) || (matchedEntry?.kind === "consumable" && /^(use|throw|set|apply|fire|load|install|drink|eat)$/i.test(nt)))) {
+            || (nb.hasAttribute("aria-pressed") && dispatchCap.kind !== "standardActionInstant");
+          if (!isKeepUtility && (/^(use|spend|attack|roll|activate)$/i.test(nt) || (matchedEntry?.kind === "consumable" && /^(use|throw|set|apply|fire|load|install|drink|eat)$/i.test(nt)))) {
             nb.hidden = true;
             nb.setAttribute("data-gm-unified-hidden", "true");
           }
         }
         const targetActorId = isSquadShared ? defaultSquadActorId : model.id;
         const isModalOpenForRow = Boolean(
+          !dispatchCap.instantZeroModal &&
           activePanel &&
           activePanel.actionKey === actionKey &&
           (!isSquadShared ? activePanel.actorId === model.id : activePanel.squadId === squadModel?.squadId)
         );
         const targetDisabled = isSquadShared && !targetActorId;
-        const useBtn = _gmDetEl("button", {
-          type: "button",
-          className: "gmTargetTriggerBtn gmUseActionBtn" + (isModalOpenForRow ? " is-active" : ""),
-          disabled: targetDisabled,
-          title: targetDisabled ? "No active squad members" : null,
-          "aria-haspopup": "dialog",
-          "data-gm-use-action-btn": actionKey,
-          "data-gm-target-action-btn": actionKey
-        }, "Use");
-        useBtn.addEventListener("click", ev => {
-          ev.stopPropagation();
-          if (useBtn.disabled || targetDisabled) return;
-          if (matchedEntry?.kind === "consumable" && !matchedEntry.isExplosiveOrArea && typeof openConsumableDialog === "function") {
-            const liveEnc = (typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null) || encounter;
-            const liveActor = (Array.isArray(liveEnc?.combatants) ? liveEnc.combatants : []).find(c => c && c.id === targetActorId) || gateCombatant;
-            const actorEval = liveActor && typeof buildGmActorEvalContext === "function" ? buildGmActorEvalContext(liveActor) : gateEvalCtx;
-            if (actorEval?.profile && actorEval?.session) {
-              const consAdapter = typeof createGmPlaySurfaceAdapter === "function"
-                ? createGmPlaySurfaceAdapter(targetActorId, { encounterId: liveEnc?.id || encounter?.id || null })
-                : null;
-              const encTargets = (Array.isArray(liveEnc?.combatants) ? liveEnc.combatants : [])
-                .filter(c => c && !c.staged && !c.defeated)
-                .map(c => {
-                  const ce = typeof buildGmActorEvalContext === "function" ? buildGmActorEvalContext(c) : null;
-                  return {
-                    id: c.id,
-                    name: c.name,
-                    hp: typeof getCombatantLiveHp === "function" ? getCombatantLiveHp(c) : (Number(c.hp) || 0),
-                    maxHp: typeof getCombatantLiveMaxHp === "function" ? getCombatantLiveMaxHp(c) : (Number(c.maxHp) || 0),
-                    isSelf: c.id === targetActorId,
-                    isDroid: Boolean(ce?.profile && typeof isDroidOrConstruct === "function" && isDroidOrConstruct(ce.profile))
-                  };
-                });
-              openConsumableDialog(matchedEntry.consumableItemId, useBtn, {
-                actor: { profile: actorEval.profile, session: actorEval.session },
-                hostAdapter: consAdapter,
-                encounterTargets: encTargets,
-                combatantId: targetActorId,
-                turnSlot: matchedEntry.zone || zoneName
+        let useBtn = existingUseBtn;
+        if (!useBtn) {
+          useBtn = _gmDetEl("button", {
+            type: "button",
+            className: "gmTargetTriggerBtn gmUseActionBtn"
+          }, "Use");
+          useBtn.addEventListener("click", ev => {
+            ev.stopPropagation();
+            const uctx = useBtn.__gmUseCtx;
+            if (!uctx || useBtn.disabled || uctx.targetDisabled) return;
+            const {
+              matchedEntry: mEntry,
+              dispatchCap: dCap,
+              encounter: encRef,
+              targetActorId: tActorId,
+              gateCombatant: gCombatant,
+              gateEvalCtx: gEvalCtx,
+              zoneName: zName,
+              cleanRawTitle: cTitle,
+              offhandMatch: ohMatch,
+              entryMap: eMap,
+              isUnarmedRow: unarmRow,
+              isOaRow: oaRow,
+              gateZone: gZone,
+              actionKey: aKey,
+              isSquadShared: sqShared,
+              squadId: sqId,
+              rowEl,
+              handleRef
+            } = uctx;
+            const liveEnc = (typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null) || encRef;
+
+            // 1. Standard Action — 1-click zero-modal (Dodge, Dash, Disengage, Hide, Search, Use Object)
+            if (dCap && dCap.kind === "standardActionInstant" && dCap.standardActionId) {
+              const stdCtx = _createGmStandardActionExecuteContext(tActorId, liveEnc, { isSquad: sqShared, squadId: sqId || null });
+              stdCtx.executeAction(dCap.standardActionId, { zone: zName, trigger: useBtn });
+              return;
+            }
+            // 2. Standard Action — lightweight 1-step picker with zero damage UI (Guard, Help, Grapple, Shove, Escape Grapple, Stabilize)
+            if (dCap && dCap.kind === "standardActionModal" && dCap.standardActionId) {
+              openGmStandardActionModal(tActorId, dCap.standardActionId, {
+                encounter: liveEnc,
+                encounterId: liveEnc?.id || null,
+                squadId: sqShared ? sqId : null,
+                zone: zName,
+                trigger: useBtn
               });
               return;
             }
-          }
-          const spec = matchedEntry?.kind === "consumable" && matchedEntry.isExplosiveOrArea
-            ? Object.assign({ kind: "consumable", sourceKind: "consumable", consumableItemId: matchedEntry.consumableItemId, name: matchedEntry.title, zone: matchedEntry.zone || zoneName }, matchedEntry.targetSpec || {})
-            : buildGmActionTargetSpecFromEntry(matchedEntry, zoneName, cleanRawTitle);
-          if (spec.name) {
-            spec.name = String(spec.name).replace(/\s*\*+\s*$/, "").trim() || cleanRawTitle;
-          }
-          if (offhandMatch) {
-            const baseWepName = offhandMatch[1].replace(/\s*\*+\s*$/, "").trim();
-            const modeKey = /double-weapon/i.test(offhandMatch[2]) ? "dwf" : "twf";
-            const baseActionEntry = entryMap.get("action:" + _gmDetCanonKey(baseWepName)) || entryMap.get(_gmDetCanonKey(baseWepName)) || null;
-            spec.sourceKind = "weapon";
-            spec.isWeapon = true;
-            spec.weaponName = baseWepName;
-            spec.offhandMode = modeKey;
-            spec.zone = "bonus";
-            if (!spec.itemId && baseActionEntry?.targetSpec?.itemId) spec.itemId = baseActionEntry.targetSpec.itemId;
-            if (spec.isMelee === undefined && baseActionEntry?.targetSpec?.isMelee !== undefined) spec.isMelee = baseActionEntry.targetSpec.isMelee;
-            if (spec.isRanged === undefined && baseActionEntry?.targetSpec?.isRanged !== undefined) spec.isRanged = baseActionEntry.targetSpec.isRanged;
-          } else if (isUnarmedRow) {
-            spec.sourceKind = "weapon";
-            spec.isWeapon = true;
-            spec.weaponName = "unarmed";
-            spec.isMelee = true;
-            spec.isRanged = false;
-            spec.attackRange = "melee";
-            spec.zone = "attack";
-          } else if (isOaRow) {
-            const sumEl = row.querySelector(".actionCalcBtn, .rowTrigger > small, .rowStatic > small, small.muted");
-            const sumText = String(sumEl?.textContent || "").trim();
-            const firstSeg = sumText.split(/\s*·\s*/)[0].replace(/\s*\*+\s*$/, "").trim();
-            const isUnarmedOa = !firstSeg || /^unarmed strike$/i.test(firstSeg) || /^unavailable\b/i.test(firstSeg);
-            const oaBaseEntry = !isUnarmedOa
-              ? (entryMap.get("action:" + _gmDetCanonKey(firstSeg)) || entryMap.get(_gmDetCanonKey(firstSeg)) || null)
-              : null;
-            spec.sourceKind = "weapon";
-            spec.isWeapon = true;
-            spec.isOpportunityAttack = true;
-            spec.isMelee = true;
-            spec.isRanged = false;
-            spec.attackRange = "melee";
-            spec.zone = "reaction";
-            spec.weaponName = isUnarmedOa ? "unarmed" : firstSeg;
-            if (oaBaseEntry?.targetSpec?.itemId) spec.itemId = oaBaseEntry.targetSpec.itemId;
-          }
-          if (gateZone === "attack" && (!spec.zone || spec.zone === "action")) {
-            spec.zone = "attack";
-          }
-          openGmActionResolutionModal(targetActorId, spec, {
-            encounter,
-            actionKey,
-            squadId: isSquadShared ? (squadModel?.squadId || "") : "",
-            trigger: useBtn
+            // 3. Self-Toggle / Utility — 1-click zero-modal log + spend turn slot
+            if (dCap && (dCap.kind === "selfToggle" || dCap.kind === "utility")) {
+              if (typeof performGmStandardUtility === "function") {
+                const res = performGmStandardUtility(tActorId, cTitle, { encounterId: liveEnc?.id, zone: zName });
+                if (res && res.ok) {
+                  if (typeof _syncHostTopBarAndFeedback === "function") {
+                    _syncHostTopBarAndFeedback(res.actorName + " used " + res.actionName + (res.zoneSpent && res.zoneSpent !== "free" ? (" (" + res.zoneSpent + ").") : "."));
+                  }
+                  if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+                  else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+                }
+              }
+              return;
+            }
+            // 4. Delegated — route to real attack / cast / move / action control
+            if (dCap && dCap.kind === "delegated") {
+              if (dCap.delegateTo === "move") {
+                if (typeof performGmStandardUtility === "function") {
+                  const res = performGmStandardUtility(tActorId, cTitle, { encounterId: liveEnc?.id, zone: zName });
+                  if (res && res.ok) {
+                    if (typeof _syncHostTopBarAndFeedback === "function") {
+                      _syncHostTopBarAndFeedback(res.actorName + " used " + res.actionName + " (" + (res.zoneSpent || "move") + ").");
+                    }
+                    if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+                    else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+                  }
+                }
+                return;
+              }
+              if (dCap.delegateTo === "castPower" && handleRef?.slots) {
+                const wantType = String(dCap.delegatePowerFilter?.powerType || "").trim().toLowerCase();
+                const castBtns = Array.from(handleRef.slots.root?.querySelectorAll("[data-cast-trigger], [data-cast-kind], .castTriggerBtn") || []);
+                const matchBtn = (wantType ? castBtns.find(b => String(b.textContent || b.getAttribute("data-cast-kind") || "").toLowerCase().includes(wantType)) : null) || castBtns[0] || null;
+                if (matchBtn && typeof matchBtn.click === "function") {
+                  matchBtn.click();
+                  return;
+                }
+              }
+              if (dCap.delegateTo === "weaponAttack" && handleRef?.slots?.actions) {
+                const scope = String(dCap.delegateWeaponScope || "any").toLowerCase();
+                const actRows = Array.from(handleRef.slots.actions.querySelectorAll('.swAction[data-gm-dispatch-kind="targeted"]'));
+                const matchRow = actRows.find(r => {
+                  const ub = r.querySelector(".gmUseActionBtn");
+                  const ts = ub?.__gmUseCtx?.matchedEntry?.targetSpec;
+                  if (!ub || !ub.__gmUseCtx) return false;
+                  if (scope === "unarmed") return Boolean(ub.__gmUseCtx.isUnarmedRow);
+                  if (scope === "melee") return Boolean(ts?.isMelee || ub.__gmUseCtx.isUnarmedRow);
+                  if (scope === "ranged") return Boolean(ts?.isRanged);
+                  return Boolean(ts?.isWeapon || ub.__gmUseCtx.isUnarmedRow);
+                }) || actRows.find(r => r.querySelector(".gmUseActionBtn")?.__gmUseCtx) || null;
+                const targetCtx = matchRow ? matchRow.querySelector(".gmUseActionBtn")?.__gmUseCtx : null;
+                if (targetCtx) {
+                  const delSpec = buildGmActionTargetSpecFromEntry(targetCtx.matchedEntry, zName, targetCtx.cleanRawTitle);
+                  if (delSpec.name) {
+                    delSpec.name = String(delSpec.name).replace(/\s*\*+\s*$/, "").trim() || targetCtx.cleanRawTitle;
+                  }
+                  if (targetCtx.isUnarmedRow) {
+                    delSpec.sourceKind = "weapon";
+                    delSpec.isWeapon = true;
+                    delSpec.weaponName = "unarmed";
+                    delSpec.isMelee = true;
+                    delSpec.isRanged = false;
+                    delSpec.attackRange = "melee";
+                  }
+                  delSpec.zone = zName;
+                  delSpec.delegatedFrom = cTitle;
+                  if (mEntry?.resourcePoolId && !delSpec.resourceId) {
+                    delSpec.resourceId = mEntry.resourcePoolId;
+                  }
+                  openGmActionResolutionModal(tActorId, delSpec, {
+                    encounter: liveEnc,
+                    squadId: sqShared ? sqId : null,
+                    actionKey: aKey,
+                    trigger: useBtn
+                  });
+                  return;
+                }
+              }
+              if (dCap.delegateTo === "actionName") {
+                const names = [dCap.delegateActionName].concat(Array.isArray(dCap.delegateActionNames) ? dCap.delegateActionNames : []).filter(Boolean);
+                const stdMap = { dodge: "dodge", dash: "dash", disengage: "disengage", hide: "hide", guard: "guard", help: "help", grapple: "grapple", shove: "shove", stabilize: "stabilize" };
+                for (const nm of names) {
+                  const low = String(nm).trim().toLowerCase();
+                  if (stdMap[low]) {
+                    const stdCtx = _createGmStandardActionExecuteContext(tActorId, liveEnc, { isSquad: sqShared, squadId: sqId || null });
+                    stdCtx.executeAction(stdMap[low], { zone: zName, trigger: useBtn });
+                    return;
+                  }
+                }
+              }
+              if (typeof performGmStandardUtility === "function") {
+                const res = performGmStandardUtility(tActorId, cTitle, { encounterId: liveEnc?.id, zone: zName });
+                if (res && res.ok) {
+                  if (typeof _syncHostTopBarAndFeedback === "function") {
+                    _syncHostTopBarAndFeedback(res.actorName + " used " + res.actionName + ".");
+                  }
+                  if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+                  else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+                }
+              }
+              return;
+            }
+
+            if (mEntry?.kind === "consumable" && !mEntry.isExplosiveOrArea && typeof openConsumableDialog === "function") {
+              const liveActor = (Array.isArray(liveEnc?.combatants) ? liveEnc.combatants : []).find(c => c && c.id === tActorId) || gCombatant;
+              const actorEval = liveActor && typeof buildGmActorEvalContext === "function" ? buildGmActorEvalContext(liveActor) : gEvalCtx;
+              if (actorEval?.profile && actorEval?.session) {
+                const consAdapter = typeof createGmPlaySurfaceAdapter === "function"
+                  ? createGmPlaySurfaceAdapter(tActorId, { encounterId: liveEnc?.id || encRef?.id || null })
+                  : null;
+                const encTargets = (Array.isArray(liveEnc?.combatants) ? liveEnc.combatants : [])
+                  .filter(c => c && !c.staged && !c.defeated)
+                  .map(c => {
+                    const ce = typeof buildGmActorEvalContext === "function" ? buildGmActorEvalContext(c) : null;
+                    return {
+                      id: c.id,
+                      name: c.name,
+                      hp: typeof getCombatantLiveHp === "function" ? getCombatantLiveHp(c) : (Number(c.hp) || 0),
+                      maxHp: typeof getCombatantLiveMaxHp === "function" ? getCombatantLiveMaxHp(c) : (Number(c.maxHp) || 0),
+                      isSelf: c.id === tActorId,
+                      isDroid: Boolean(ce?.profile && typeof isDroidOrConstruct === "function" && isDroidOrConstruct(ce.profile))
+                    };
+                  });
+                openConsumableDialog(mEntry.consumableItemId, useBtn, {
+                  actor: { profile: actorEval.profile, session: actorEval.session },
+                  hostAdapter: consAdapter,
+                  encounterTargets: encTargets,
+                  combatantId: tActorId,
+                  turnSlot: mEntry.zone || zName
+                });
+                return;
+              }
+            }
+            const spec = mEntry?.kind === "consumable" && mEntry.isExplosiveOrArea
+              ? Object.assign({ kind: "consumable", sourceKind: "consumable", consumableItemId: mEntry.consumableItemId, name: mEntry.title, zone: mEntry.zone || zName }, mEntry.targetSpec || {})
+              : buildGmActionTargetSpecFromEntry(mEntry, zName, cTitle);
+            if (spec.name) {
+              spec.name = String(spec.name).replace(/\s*\*+\s*$/, "").trim() || cTitle;
+            }
+            if (ohMatch) {
+              const baseWepName = ohMatch[1].replace(/\s*\*+\s*$/, "").trim();
+              const modeKey = /double-weapon/i.test(ohMatch[2]) ? "dwf" : "twf";
+              const baseActionEntry = eMap.get("action:" + _gmDetCanonKey(baseWepName)) || eMap.get(_gmDetCanonKey(baseWepName)) || null;
+              spec.sourceKind = "weapon";
+              spec.isWeapon = true;
+              spec.weaponName = baseWepName;
+              spec.offhandMode = modeKey;
+              spec.zone = "bonus";
+              if (!spec.itemId && baseActionEntry?.targetSpec?.itemId) spec.itemId = baseActionEntry.targetSpec.itemId;
+              if (spec.isMelee === undefined && baseActionEntry?.targetSpec?.isMelee !== undefined) spec.isMelee = baseActionEntry.targetSpec.isMelee;
+              if (spec.isRanged === undefined && baseActionEntry?.targetSpec?.isRanged !== undefined) spec.isRanged = baseActionEntry.targetSpec.isRanged;
+            } else if (unarmRow) {
+              spec.sourceKind = "weapon";
+              spec.isWeapon = true;
+              spec.weaponName = "unarmed";
+              spec.isMelee = true;
+              spec.isRanged = false;
+              spec.attackRange = "melee";
+              spec.zone = "attack";
+            } else if (oaRow) {
+              const sumEl = rowEl.querySelector(".actionCalcBtn, .rowTrigger > small, .rowStatic > small, small.muted");
+              const sumText = String(sumEl?.textContent || "").trim();
+              const firstSeg = sumText.split(/\s*·\s*/)[0].replace(/\s*\*+\s*$/, "").trim();
+              const isUnarmedOa = !firstSeg || /^unarmed strike$/i.test(firstSeg) || /^unavailable\b/i.test(firstSeg);
+              const oaBaseEntry = !isUnarmedOa
+                ? (eMap.get("action:" + _gmDetCanonKey(firstSeg)) || eMap.get(_gmDetCanonKey(firstSeg)) || null)
+                : null;
+              spec.sourceKind = "weapon";
+              spec.isWeapon = true;
+              spec.isOpportunityAttack = true;
+              spec.isMelee = true;
+              spec.isRanged = false;
+              spec.attackRange = "melee";
+              spec.zone = "reaction";
+              spec.weaponName = isUnarmedOa ? "unarmed" : firstSeg;
+              if (oaBaseEntry?.targetSpec?.itemId) spec.itemId = oaBaseEntry.targetSpec.itemId;
+            }
+            if (gZone === "attack" && (!spec.zone || spec.zone === "action")) {
+              spec.zone = "attack";
+            }
+            openGmActionResolutionModal(tActorId, spec, {
+              encounter: liveEnc,
+              actionKey: aKey,
+              squadId: sqShared ? sqId : "",
+              trigger: useBtn
+            });
           });
-        });
-        rightCol.appendChild(useBtn);
+          rightCol.appendChild(useBtn);
+        }
+        if (dispatchCap.instantZeroModal) {
+          useBtn.removeAttribute("aria-haspopup");
+          useBtn.classList.add("is-instant-zero-modal");
+        } else {
+          useBtn.setAttribute("aria-haspopup", "dialog");
+          useBtn.classList.remove("is-instant-zero-modal");
+        }
+        useBtn.classList.toggle("is-active", isModalOpenForRow);
+        useBtn.disabled = targetDisabled;
+        if (targetDisabled) useBtn.title = "No active squad members";
+        else useBtn.removeAttribute("title");
+        useBtn.setAttribute("data-gm-use-action-btn", actionKey);
+        useBtn.setAttribute("data-gm-target-action-btn", actionKey);
+        useBtn.setAttribute("data-gm-dispatch-kind", dispatchCap.kind || "targeted");
+        useBtn.__gmUseCtx = {
+          matchedEntry,
+          dispatchCap,
+          encounter,
+          targetActorId,
+          targetDisabled,
+          gateCombatant,
+          gateEvalCtx,
+          zoneName,
+          cleanRawTitle,
+          offhandMatch,
+          entryMap,
+          isUnarmedRow,
+          isOaRow,
+          gateZone,
+          actionKey,
+          isSquadShared,
+          squadId: squadModel?.squadId || "",
+          rowEl: row,
+          handleRef: handle
+        };
       }
 
       row.setAttribute("data-gm-action-key", actionKey);
@@ -2068,16 +2316,20 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
           }
           if (isExtraActionRow && typeof grantGmExtraAction === "function" && gateActorId) {
             for (const btn of rightCol.querySelectorAll("button:not(.gmTargetTriggerBtn)")) {
+              btn.__gmExtraActionCtx = { gateActorId, gateActorName };
               if (btn.dataset.gmExtraActionBound === "1") continue;
               btn.dataset.gmExtraActionBound = "1";
               btn.addEventListener("click", ev => {
                 ev.preventDefault();
                 ev.stopImmediatePropagation();
-                const res = grantGmExtraAction(gateActorId);
+                const ectx = btn.__gmExtraActionCtx;
+                if (!ectx || !ectx.gateActorId) return;
+                const res = grantGmExtraAction(ectx.gateActorId);
                 if (res && res.ok) {
-                  if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+                  if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+                  else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
                   if (typeof _syncHostTopBarAndFeedback === "function") {
-                    _syncHostTopBarAndFeedback(gateActorName + ": +1 Action granted.");
+                    _syncHostTopBarAndFeedback(ectx.gateActorName + ": +1 Action granted.");
                   }
                 }
               }, true);
@@ -2089,12 +2341,13 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
             typeof setGmPlaySurfacePendingTurnSlot === "function" &&
             Boolean(gateActorId)
           ) {
-            // Pass 7.17u: Capture-phase listener on rightCol (ancestor of button) guarantees we run BEFORE
-            // target-phase combat.js click handlers so direct Play Surface Use / Activate buttons spend
-            // their turn slot + linked resource in 1 atomic Undo transaction.
+            // Pass 7.17u / 7.20h: Capture-phase listener on rightCol reads live __gmSlotCtx for idempotent re-decoration.
+            rightCol.__gmSlotCtx = { encounter, gateActorId, gateZone, gateCombatant };
             if (rightCol.dataset.gmTurnSlotBound !== "1") {
               rightCol.dataset.gmTurnSlotBound = "1";
               rightCol.addEventListener("click", ev => {
+                const sctx = rightCol.__gmSlotCtx;
+                if (!sctx) return;
                 const btn = ev.target && ev.target.closest ? ev.target.closest("button") : null;
                 if (!btn || !rightCol.contains(btn) || btn.classList.contains("gmTargetTriggerBtn")) return;
                 const btnText = String(btn.textContent || "").trim();
@@ -2104,10 +2357,10 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
                   || btn.classList.contains("actionCalcBtn")
                   || /^(1H|2H|Override)/i.test(btnText);
                 if (isEndToggle || isStanceOrOverride) return;
-                const liveEnc = typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : encounter;
-                const liveActor = (Array.isArray(liveEnc?.combatants) ? liveEnc.combatants : []).find(c => c && c.id === gateActorId) || gateCombatant;
+                const liveEnc = typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : sctx.encounter;
+                const liveActor = (Array.isArray(liveEnc?.combatants) ? liveEnc.combatants : []).find(c => c && c.id === sctx.gateActorId) || sctx.gateCombatant;
                 if (liveActor && typeof canGmUseActionZone === "function") {
-                  const liveGate = canGmUseActionZone(liveActor, gateZone);
+                  const liveGate = canGmUseActionZone(liveActor, sctx.gateZone);
                   if (!liveGate.allowed) {
                     ev.preventDefault();
                     ev.stopImmediatePropagation();
@@ -2117,10 +2370,10 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
                     return;
                   }
                 }
-                setGmPlaySurfacePendingTurnSlot(gateActorId, gateZone);
+                setGmPlaySurfacePendingTurnSlot(sctx.gateActorId, sctx.gateZone);
                 Promise.resolve().then(() => {
                   if (typeof clearGmPlaySurfacePendingTurnSlot === "function") {
-                    clearGmPlaySurfacePendingTurnSlot(gateActorId);
+                    clearGmPlaySurfacePendingTurnSlot(sctx.gateActorId);
                   }
                 });
               }, true);
@@ -2690,7 +2943,8 @@ function _renderGmOverridesMenu(model, encounter, opts = {}) {
           if (typeof _syncHostTopBarAndFeedback === "function") {
             _syncHostTopBarAndFeedback(model.name + ": Cover → " + (res.tierInfo?.shortLabel || opt.label) + ".");
           }
-          if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+          if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+          else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
         }
       });
       return cBtn;
@@ -3476,14 +3730,13 @@ function _renderGmSoloTurnControlBar(model, encounter, opts = {}) {
     overridesMenuEl
   ];
 
-  const headTop = _gmDetEl("div", { className: "gmDetailHeaderTop" }, [
-    _gmDetEl("div", { className: "gmDetailIdentity" }, [
-      _gmDetEl("div", { className: "gmStageCardTitleWrap" }, [
-        _gmDetEl("h3", { id: "gmStageActorTitle", className: "gmStageCardTitle" }, model.name),
-        ...titleTags
-      ]),
-      model.subtitle ? _gmDetEl("p", { className: "gmDetailSubtitle" }, model.subtitle) : null
+  const econBarEl = _renderGmActionEconomyBar(model, encounter);
+  const headTop = _gmDetEl("div", { className: "gmTurnStatusLine" }, [
+    _gmDetEl("div", { className: "gmTurnStatusIdentity" }, [
+      _gmDetEl("h3", { id: "gmStageActorTitle", className: "gmTurnStatusTitle" }, model.name),
+      ...titleTags
     ]),
+    econBarEl,
     _gmDetEl("div", { className: "gmDetailHeaderRight" }, rightControls)
   ]);
 
@@ -3567,7 +3820,7 @@ function _renderGmSoloTurnControlBar(model, encounter, opts = {}) {
 
   const companionBarEl = soloCombatant ? _renderGmDetailCompanionBar(soloCombatant, encounter) : null;
   const fallPanelEl = soloCombatant ? _renderGmDetailFallPanel(soloCombatant, encounter) : null;
-  const barChildren = [headTop, companionBarEl, fallPanelEl, _renderGmActionEconomyBar(model, encounter), quickWeaponRowEl, turnCoverEl].filter(Boolean);
+  const barChildren = [headTop, companionBarEl, fallPanelEl, quickWeaponRowEl, turnCoverEl].filter(Boolean);
 
   // Compact Recharge quick toggles (synced with Play Surface + atomic GM Undo)
   const recharges = Array.isArray(model.rechargeAbilities) ? model.rechargeAbilities : [];
@@ -3709,12 +3962,6 @@ function _renderGmSoloTurnControlBar(model, encounter, opts = {}) {
   if (activeTaggerEffect) {
     barChildren.push(_renderGmDetailTargetTagger(model, encounter, activeTaggerEffect));
   }
-  const stdActionsBar = typeof _renderGmStandardActionsBar === "function"
-    ? _renderGmStandardActionsBar(model.combatant, encounter, { isSquad: false })
-    : null;
-  if (stdActionsBar) {
-    barChildren.push(stdActionsBar);
-  }
 
   return _gmDetEl("section", {
     id: "gmTurnControlBar",
@@ -3780,25 +4027,41 @@ function renderGmSoloTurnView(stageEl, ctx, opts = {}) {
   const condHost = _renderGmSoloInlineConditionHost(solo, enc, ctx);
   if (condHost) nodes.push(condHost);
 
-  // 2. Canonical Player Play View (Pass 7.17w: Action resolution opens in centered #gmActionResolutionModal)
-  const playSurfaceHost = _gmDetEl("div", {
-    id: "gmDetailPlaySurfaceHost",
-    className: "gmTurnPlaySurfaceHost",
-    "data-gm-play-surface": "solo",
-    "data-combatant-id": model.id
-  });
-  const stageBody = _gmDetEl("div", {
-    className: "gmTurnStageBody"
-  }, [playSurfaceHost]);
-  nodes.push(stageBody);
-
-  const root = _gmDetEl("div", {
-    id: "gmSoloTurnView",
-    className: "gmSoloTurnView",
-    "data-combatant-id": model.id
-  }, nodes);
-
-  stageEl.replaceChildren(root);
+  // 2. Canonical Player Play View (Pass 7.20h: keep #gmDetailPlaySurfaceHost mounted in place for __sw5ePlaySurfaceCtx reuse)
+  let root = stageEl.querySelector("#gmSoloTurnView");
+  let stageBody = root ? root.querySelector(".gmTurnStageBody") : null;
+  let playSurfaceHost = stageBody ? stageBody.querySelector("#gmDetailPlaySurfaceHost") : null;
+  if (root && stageBody && playSurfaceHost && root.parentNode === stageEl) {
+    // Remove any non-root siblings (e.g. stray banners) without detaching root or playSurfaceHost
+    for (const child of Array.from(stageEl.childNodes)) {
+      if (child !== root) child.remove();
+    }
+    root.setAttribute("data-combatant-id", model.id);
+    playSurfaceHost.setAttribute("data-combatant-id", model.id);
+    for (const child of Array.from(root.childNodes)) {
+      if (child !== stageBody) child.remove();
+    }
+    for (const n of nodes) {
+      if (n) root.insertBefore(n, stageBody);
+    }
+  } else {
+    playSurfaceHost = _gmDetEl("div", {
+      id: "gmDetailPlaySurfaceHost",
+      className: "gmTurnPlaySurfaceHost",
+      "data-gm-play-surface": "solo",
+      "data-combatant-id": model.id
+    });
+    stageBody = _gmDetEl("div", {
+      className: "gmTurnStageBody"
+    }, [playSurfaceHost]);
+    nodes.push(stageBody);
+    root = _gmDetEl("div", {
+      id: "gmSoloTurnView",
+      className: "gmSoloTurnView",
+      "data-combatant-id": model.id
+    }, nodes);
+    stageEl.replaceChildren(root);
+  }
 
   if (typeof renderPlayViewSurface === "function" && evalCtx && evalCtx.profile && evalCtx.session) {
     const adapter = typeof createGmPlaySurfaceAdapter === "function"
@@ -3807,7 +4070,8 @@ function renderGmSoloTurnView(stageEl, ctx, opts = {}) {
           onOpenEffects: () => {
             if (typeof openGmOverviewConditionEditor === "function") {
               openGmOverviewConditionEditor(solo.id, enc.id);
-              if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+              if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+              else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
             }
           },
           onAfterRender: handle => _gmDetDecoratePlaySurfaceActionRows(handle, model, enc, false)
@@ -3818,11 +4082,9 @@ function renderGmSoloTurnView(stageEl, ctx, opts = {}) {
           className: "gmTurnPlaySurface gmTurnPlaySurface--solo",
           onAfterRender: handle => _gmDetDecoratePlaySurfaceActionRows(handle, model, enc, false)
         };
+    adapter.gmExecuteContext = _createGmStandardActionExecuteContext(solo.id, enc, { isSquad: false });
     const handle = renderPlayViewSurface(playSurfaceHost, evalCtx.profile, evalCtx.session, adapter);
     _gmDetailUi.soloPlayHandle = { encounterId: enc.id, combatantId: solo.id, handle, model };
-  }
-  if (_gmDetailUi.targetPanel && _gmDetailUi.targetPanel.encounterId === enc.id && typeof renderGmActionResolutionModal === "function") {
-    renderGmActionResolutionModal(enc);
   }
 }
 
@@ -4961,10 +5223,7 @@ function renderGmSquadTurnView(stageEl, ctx, opts = {}) {
   const activeSqMemberObj = (model.members.find(m => m.id === activeSqMemberId && !m.defeated)
     || model.members.find(m => !m.defeated)
     || model.members[0])?.combatant || null;
-  if (activeSqMemberObj && typeof _renderGmStandardActionsBar === "function") {
-    const sqStdBar = _renderGmStandardActionsBar(activeSqMemberObj, enc, { isSquad: true, squadId: model.squadId });
-    if (sqStdBar) nodes.push(sqStdBar);
-  }
+  // Pass 7.20i.1: #gmStandardActionsBar deleted; Standard Actions execute via Action/Bonus headers.
 
   // 3. One Shared Statblock rendered directly via canonical renderPlayViewSurface (omitting #binderDetails)
   const shared = model.shared;
@@ -5000,25 +5259,44 @@ function renderGmSquadTurnView(stageEl, ctx, opts = {}) {
     ? buildGmActorEvalContext(sharedBaseline)
     : null;
 
-  const sharedSurfaceHost = _gmDetEl("div", {
-    id: "gmSquadPlaySurfaceHost",
-    className: "gmTurnPlaySurfaceHost gmTurnPlaySurfaceHost--squad",
-    "data-gm-play-surface": "squad",
-    "data-squad-id": model.squadId
-  });
-  const sqStageBody = _gmDetEl("div", {
-    className: "gmTurnStageBody"
-  }, [sharedSurfaceHost]);
-  nodes.push(sqStageBody);
+  // Pass 7.20h: keep #gmSquadPlaySurfaceHost mounted in place for __sw5ePlaySurfaceCtx reuse
+  let root = stageEl.querySelector("#gmSquadTurnView");
+  let sqStageBody = root ? root.querySelector(".gmTurnStageBody") : null;
+  let sharedSurfaceHost = sqStageBody ? sqStageBody.querySelector("#gmSquadPlaySurfaceHost") : null;
+  if (root && sqStageBody && sharedSurfaceHost && root.parentNode === stageEl) {
+    for (const child of Array.from(stageEl.childNodes)) {
+      if (child !== root) child.remove();
+    }
+    root.setAttribute("data-squad-id", model.squadId);
+    root.setAttribute("data-turn-key", model.turnKey);
+    sharedSurfaceHost.setAttribute("data-squad-id", model.squadId);
+    for (const child of Array.from(root.childNodes)) {
+      if (child !== sqStageBody) child.remove();
+    }
+    for (const n of nodes) {
+      if (n) root.insertBefore(n, sqStageBody);
+    }
+  } else {
+    sharedSurfaceHost = _gmDetEl("div", {
+      id: "gmSquadPlaySurfaceHost",
+      className: "gmTurnPlaySurfaceHost gmTurnPlaySurfaceHost--squad",
+      "data-gm-play-surface": "squad",
+      "data-squad-id": model.squadId
+    });
+    sqStageBody = _gmDetEl("div", {
+      className: "gmTurnStageBody"
+    }, [sharedSurfaceHost]);
+    nodes.push(sqStageBody);
 
-  const root = _gmDetEl("div", {
-    id: "gmSquadTurnView",
-    className: "gmSquadTurnView",
-    "data-squad-id": model.squadId,
-    "data-turn-key": model.turnKey
-  }, nodes);
+    root = _gmDetEl("div", {
+      id: "gmSquadTurnView",
+      className: "gmSquadTurnView",
+      "data-squad-id": model.squadId,
+      "data-turn-key": model.turnKey
+    }, nodes);
 
-  stageEl.replaceChildren(root);
+    stageEl.replaceChildren(root);
+  }
 
   if (typeof renderPlayViewSurface === "function" && sharedEvalCtx && sharedEvalCtx.profile && sharedEvalCtx.session) {
     const squadAdapter = typeof createGmPlaySurfaceAdapter === "function"
@@ -5040,10 +5318,18 @@ function renderGmSquadTurnView(stageEl, ctx, opts = {}) {
           className: "gmTurnPlaySurface gmTurnPlaySurface--squad",
           onAfterRender: handle => _gmDetDecoratePlaySurfaceActionRows(handle, shared, enc, true, model)
         };
+    squadAdapter.gmExecuteContext = _createGmStandardActionExecuteContext(
+      () => {
+        const curEnc = typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : enc;
+        const activeId = typeof getGmActiveSquadMemberId === "function" ? getGmActiveSquadMemberId(model.squadId) : null;
+        const members = (curEnc?.combatants || []).filter(c => c && c.squadId === model.squadId);
+        const target = members.find(c => c.id === activeId && !c.defeated) || members.find(c => !c.defeated) || members[0] || activeSqMemberObj;
+        return target ? target.id : null;
+      },
+      enc,
+      { isSquad: true, squadId: model.squadId }
+    );
     renderPlayViewSurface(sharedSurfaceHost, sharedEvalCtx.profile, sharedEvalCtx.session, squadAdapter);
-  }
-  if (_gmDetailUi.targetPanel && _gmDetailUi.targetPanel.encounterId === enc.id && typeof renderGmActionResolutionModal === "function") {
-    renderGmActionResolutionModal(enc);
   }
 }
 
@@ -5168,6 +5454,7 @@ function _gmDetBuildStatblockTargetSpec(item, zone, rawName, atk, meta, recharge
     damageFormula,
     damageType,
     isWeapon,
+    isBlaster: typeof isGmStatblockActionBlaster === "function" ? isGmStatblockActionBlaster(item) : Boolean(item?.attack?.isBlaster),
     isMultiattack: Boolean(item?.isMultiattack),
     attackKind: String(item?.attack?.kind || "").trim(),
     defaultHeal: 0,
@@ -5500,6 +5787,8 @@ function _gmDetCreateTargetPickerState(encounter, actorId, actionSpec, opts = {}
       saveEffect: resolvedSpec.saveEffect || spec.saveEffect || "none",
       saveForHalf: Boolean(resolvedSpec.saveForHalf || spec.saveForHalf),
       isWeapon: Boolean(resolvedSpec.isWeapon || spec.isWeapon),
+      isBlaster: Boolean(resolvedSpec.isBlaster || spec.isBlaster),
+      isThrown: Boolean(resolvedSpec.isThrown || spec.isThrown),
       rechargeKey: resolvedSpec.rechargeKey || spec.rechargeKey || "",
       resourceId: resolvedSpec.resourceId || spec.resourceId || "",
       legendaryCost: Number(resolvedSpec.legendaryCost ?? spec.legendaryCost) || 0
@@ -5850,6 +6139,16 @@ function _gmDetSwitchModalToMultiattackSubAction(st, liveEnc, subAction, stepKey
   st.damageType = String(guided?.step2?.roll?.damageType || resolvedSpec.damageType || freshSpec.damageType || "").trim().toLowerCase();
   st.amount = nextAmount;
   st.useManualAmount = nextManual;
+  const nextRuleBacked = Boolean(guided ? guided.isRuleBacked : (
+    st.actionSpec.attackBonus !== null && st.actionSpec.attackBonus !== undefined ||
+    Boolean(st.actionSpec.saveAbility) ||
+    Number(freshSpec.defaultDamage) > 0 ||
+    Number(freshSpec.defaultHeal) > 0 ||
+    Number(freshSpec.defaultTempHp) > 0 ||
+    Boolean(freshSpec.damageFormula)
+  ));
+  st.isRuleBacked = nextRuleBacked;
+  st.manualOverrideOpen = guided ? Boolean(guided.openManualByDefault) : !nextRuleBacked;
   st.manualModeOverride = null;
   st.manualDamageTypeOverride = null;
   st.conditions = Array.isArray(resolvedSpec.conditions) && resolvedSpec.conditions.length
@@ -5924,9 +6223,37 @@ function openGmActionResolutionModal(actorId, actionSpec = {}, opts = {}) {
         || maState.quotas.find(q => typeof matchGmMultiattackStep === "function" && matchGmMultiattackStep(q, cand));
       if (matched) st.activeMultiattackStepKey = matched.key;
     }
+  } else if (maState && maState.hasMultiattack && !maState.hasStructuredSpec && isMaEntry) {
+    const flatSubs = _gmDetResolveMultiattackStepActions(actorCmb, {
+      category: "anyAttack",
+      count: Math.max(2, Number(maState.attackCount) || 2)
+    });
+    st.multiattackContext = true;
+    if (flatSubs.length) {
+      _gmDetSwitchModalToMultiattackSubAction(st, enc, flatSubs[0], "flat-multiattack");
+      st.flatMultiattackSubActions = flatSubs;
+    }
   }
 
   _gmDetailUi.targetPanel = st;
+  if (!_gmDetailUi._undoSubBound && typeof subscribeGmState === "function") {
+    _gmDetailUi._undoSubBound = true;
+    subscribeGmState((payload) => {
+      const reason = typeof payload === "string" ? payload : payload?.reason;
+      const encId = typeof payload === "object" && payload ? payload.encounterId : null;
+      if (reason !== "undo") return;
+      const curPanel = _gmDetailUi.targetPanel;
+      if (!curPanel) return;
+      if (encId && curPanel.encounterId && curPanel.encounterId !== encId) return;
+      curPanel.step1AcBonusById = {};
+      if (typeof document !== "undefined") {
+        const dlgEl = document.getElementById("gmActionResolutionModal");
+        if (dlgEl && dlgEl.open && typeof renderGmActionResolutionModal === "function") {
+          renderGmActionResolutionModal();
+        }
+      }
+    });
+  }
   if (opts.render !== false) {
     if (typeof renderGmActionResolutionModal === "function") {
       renderGmActionResolutionModal(enc);
@@ -5953,8 +6280,9 @@ function closeGmActionResolutionModal(opts = {}) {
       }
     }
   }
-  if (opts.render === true && typeof renderGmWorkspace === "function") {
-    renderGmWorkspace();
+  if (opts.render === true) {
+    if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+    else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
   }
 }
 
@@ -6078,7 +6406,10 @@ function renderGmTargetResolutionOutcome(result, opts = {}) {
       }, "Undo");
       uBtn.addEventListener("click", () => {
         undoGmEncounter(encounterId);
-        if (_gmDetailUi.targetPanel) _gmDetailUi.targetPanel.lastOutcome = null;
+        if (_gmDetailUi.targetPanel) {
+          _gmDetailUi.targetPanel.lastOutcome = null;
+          _gmDetailUi.targetPanel.step1AcBonusById = {};
+        }
         if (onMutate) onMutate();
         else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
         if (typeof _syncHostTopBarAndFeedback === "function") {
@@ -7510,6 +7841,7 @@ function _gmDetRenderModalTriggerStrip(triggers, state, encounter, stepTag, onRe
         undoGmEncounter(encounter.id);
         state.appliedTriggerIds = (state.appliedTriggerIds || []).filter(k => k !== entry.key && k !== entry.id);
         state.appliedTriggerLog = (state.appliedTriggerLog || []).filter(e => e !== entry);
+        state.step1AcBonusById = {};
         if (typeof _syncHostTopBarAndFeedback === "function") {
           _syncHostTopBarAndFeedback("Undid " + entry.name + ".");
         }
@@ -7543,6 +7875,13 @@ function _gmDetRenderModalTriggerStrip(triggers, state, encounter, stepTag, onRe
 }
 
 function renderGmActionResolutionModal(encounter = null) {
+  if (typeof withEffectCache === "function") {
+    return withEffectCache(() => _renderGmActionResolutionModalInner(encounter));
+  }
+  return _renderGmActionResolutionModalInner(encounter);
+}
+
+function _renderGmActionResolutionModalInner(encounter = null) {
   if (typeof document === "undefined") return null;
   const st = _gmDetailUi.targetPanel;
   const liveEnc = (typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null) || encounter || null;
@@ -7579,6 +7918,7 @@ function renderGmActionResolutionModal(encounter = null) {
     const activeSqMembers = squadMembers.filter(m => !m.defeated);
     if (activeSqMembers.length && !activeSqMembers.some(m => m.id === st.actorId)) {
       st.actorId = activeSqMembers[0].id;
+      st.step1AcBonusById = {};
     }
   }
 
@@ -7669,6 +8009,7 @@ function renderGmActionResolutionModal(encounter = null) {
       b.addEventListener("click", () => {
         st.actorId = m.id;
         st.lastOutcome = null;
+        st.step1AcBonusById = {};
         if (st.squadId) _gmDetailUi.activeSquadMemberBySquadId[st.squadId] = m.id;
         if (typeof renderGmWorkspace === "function") renderGmWorkspace();
         rerenderModal();
@@ -7844,6 +8185,53 @@ function renderGmActionResolutionModal(encounter = null) {
       className: "gmTargetSubSection gmModalMultiattackBar",
       "aria-label": "Active Multiattack routine"
     }, maBarChildren));
+  } else if (st.multiattackContext && modalMaState && modalMaState.hasMultiattack && !modalMaState.hasStructuredSpec && actorEcon) {
+    const flatSubs = Array.isArray(st.flatMultiattackSubActions) && st.flatMultiattackSubActions.length
+      ? st.flatMultiattackSubActions
+      : _gmDetResolveMultiattackStepActions(actorCombatant, {
+          category: "anyAttack",
+          count: Math.max(2, Number(modalMaState.attackCount) || 2)
+        });
+    const remAtks = actorEcon.attackActionActive
+      ? Math.max(0, Number(actorEcon.attacksRemainingInAction) || 0)
+      : Math.max(2, Number(modalMaState.attackCount) || Number(actorEcon.attacksPerAction) || 2);
+    const totalAtks = Math.max(2, Number(actorEcon.attacksPerAction) || Number(modalMaState.attackCount) || 2);
+    const flatBarChildren = [
+      _gmDetEl("div", { className: "gmModalMaHeaderRow" }, [
+        _gmDetEl("span", { className: "gmTargetFieldLabel" }, "Multiattack (" + remAtks + "/" + totalAtks + " attacks left)")
+      ])
+    ];
+    if (flatSubs.length >= 2) {
+      const subBtns = flatSubs.map(sub => {
+        const isCurSub = String(spec.name || "").trim().toLowerCase() === sub.name.toLowerCase();
+        const sbBtn = _gmDetEl("button", {
+          type: "button",
+          className: "gmTargetQuickBtn gmModalMaSubBtn" + (isCurSub ? " is-active" : ""),
+          "aria-pressed": String(isCurSub),
+          "data-gm-modal-ma-subaction": sub.name
+        }, sub.label);
+        sbBtn.addEventListener("click", () => {
+          _gmDetSwitchModalToMultiattackSubAction(st, liveEnc, sub, "flat-multiattack");
+          st.flatMultiattackSubActions = flatSubs;
+          rerenderModal();
+        });
+        return sbBtn;
+      });
+      flatBarChildren.push(_gmDetEl("div", {
+        id: "gmModalMultiattackSubPicker",
+        className: "gmModalMaSubPicker",
+        role: "group",
+        "aria-label": "Choose attack for Multiattack"
+      }, [
+        _gmDetEl("span", { className: "gmModalMaSubLabel" }, "Attack:"),
+        ...subBtns
+      ]));
+    }
+    bodySections.push(_gmDetEl("section", {
+      id: "gmModalMultiattackBar",
+      className: "gmTargetSubSection gmModalMultiattackBar",
+      "aria-label": "Active Multiattack routine"
+    }, flatBarChildren));
   }
 
   // ==================== STEP 0: Valid Targets & Pre-Action Triggers ====================
@@ -8098,23 +8486,44 @@ function renderGmActionResolutionModal(encounter = null) {
     ]);
   }
 
-  bodySections.push(_gmDetEl("section", {
-    className: "gmGuidedStep gmModalStep",
+  const isAttackOrSaveFirst = Boolean(isRuleBacked && (isAttackStep || isSaveStep));
+  const compactTargetBarEl = _gmDetEl("div", {
+    className: "gmAttackFirstTargetBar",
     "data-gm-modal-step": "0",
-    "aria-label": "Step 0: Valid Targets"
+    "aria-label": "Targets"
   }, [
-    _gmDetEl("div", { className: "gmGuidedStepHead" }, [
-      _gmDetEl("span", { className: "gmGuidedStepNum" }, "0"),
-      _gmDetEl("strong", { className: "gmGuidedStepTitle" }, "Targets (" + st.selectedTargetIds.length + " selected)"),
-      ...step0HeadRight
+    _gmDetEl("div", { className: "gmAttackFirstTargetHead" }, [
+      _gmDetEl("span", { className: "gmTargetFieldLabel" },
+        st.selectedTargetIds.length === 1 ? "Target" : ("Targets (" + st.selectedTargetIds.length + ")")),
+      ...step0HeadRight,
+      quickTargetBtns.length ? _gmDetEl("div", { className: "gmTargetQuickRow" }, quickTargetBtns) : null
     ]),
-    step0FireModeEl,
-    quickTargetBtns.length ? _gmDetEl("div", { className: "gmTargetQuickRow" }, quickTargetBtns) : null,
     targetChips.length
-      ? _gmDetEl("div", { className: "gmTargetChipGrid", role: "group", "aria-label": "Encounter targets" }, targetChips)
+      ? _gmDetEl("div", { className: "gmTargetChipGrid gmAttackFirstChipGrid", role: "group", "aria-label": "Encounter targets" }, targetChips)
       : _gmDetEl("p", { className: "muted gmTargetEmptyMsg" }, "No active combatants available to target."),
+    step0FireModeEl,
     step0TriggerEl
-  ]));
+  ]);
+
+  if (!isAttackOrSaveFirst) {
+    bodySections.push(_gmDetEl("section", {
+      className: "gmGuidedStep gmModalStep",
+      "data-gm-modal-step": "0",
+      "aria-label": "Step 0: Valid Targets"
+    }, [
+      _gmDetEl("div", { className: "gmGuidedStepHead" }, [
+        _gmDetEl("span", { className: "gmGuidedStepNum" }, "0"),
+        _gmDetEl("strong", { className: "gmGuidedStepTitle" }, "Targets (" + st.selectedTargetIds.length + " selected)"),
+        ...step0HeadRight
+      ]),
+      step0FireModeEl,
+      quickTargetBtns.length ? _gmDetEl("div", { className: "gmTargetQuickRow" }, quickTargetBtns) : null,
+      targetChips.length
+        ? _gmDetEl("div", { className: "gmTargetChipGrid", role: "group", "aria-label": "Encounter targets" }, targetChips)
+        : _gmDetEl("p", { className: "muted gmTargetEmptyMsg" }, "No active combatants available to target."),
+      step0TriggerEl
+    ]));
+  }
 
   const getReactionModTag = rx => {
     if (!rx || typeof rx !== "object") return "";
@@ -8658,6 +9067,7 @@ function renderGmActionResolutionModal(encounter = null) {
   }
 
   const atkCovRed = guided?.step1?.attackerCoverReduction || null;
+  let coverRangeGroupEl = null;
   if (atkCovRed && atkCovRed.hasRangeConditional) {
     const activeCovRange = st.coverRange || atkCovRed.selectedRange || "<=30 ft";
     const rangeGroup = _gmDetEl("div", {
@@ -8682,6 +9092,7 @@ function renderGmActionResolutionModal(encounter = null) {
       });
       return rBtn;
     }));
+    coverRangeGroupEl = rangeGroup;
     step1Badges.push(rangeGroup);
   }
 
@@ -8808,19 +9219,21 @@ function renderGmActionResolutionModal(encounter = null) {
         statBadges.push(_gmDetEl("span", { className: "gmTargetStatBadge is-gold" }, "Conc: " + t.concentration));
       }
 
-      // Explicit tabletop target number ("needs X+")
+      // Explicit tabletop target number ("+X to hit vs AC Y (Needs Z+)")
+      const computedAtkMath = isAttackStep && typeof computeGmAttackTargetNumber === "function"
+        ? computeGmAttackTargetNumber(spec.attackBonus, effectiveTargetAc, { critMin: guided?.step1?.attack?.critMin || 20, canCrit: roll?.canCrit !== false })
+        : null;
+      const computedSaveMath = isSaveStep && spec.saveDc !== null && spec.saveDc !== undefined && typeof computeGmSaveTargetNumber === "function"
+        ? computeGmSaveTargetNumber(spec.saveDc, t.save?.bonus || 0, { ability: spec.saveAbility, badgeKind: t.save?.badgeKind || "" })
+        : null;
       const mathSummary = isAttackStep
-        ? ((step1SingleAc === 0 && tMath.attackTargetMath?.summaryLabel) || (typeof computeGmAttackTargetNumber === "function"
-            ? computeGmAttackTargetNumber(spec.attackBonus, effectiveTargetAc, { critMin: guided?.step1?.attack?.critMin || 20, canCrit: roll?.canCrit !== false }).summaryLabel
-            : ""))
+        ? (computedAtkMath?.heroLabel || (step1SingleAc === 0 && (tMath.attackTargetMath?.heroLabel || tMath.attackTargetMath?.summaryLabel)) || computedAtkMath?.summaryLabel || "")
         : (isSaveStep && spec.saveDc !== null && spec.saveDc !== undefined
-            ? (tMath.saveTargetMath?.summaryLabel || (typeof computeGmSaveTargetNumber === "function"
-                ? computeGmSaveTargetNumber(spec.saveDc, t.save?.bonus || 0, { ability: spec.saveAbility, badgeKind: t.save?.badgeKind || "" }).summaryLabel
-                : ""))
+            ? (computedSaveMath?.heroLabel || tMath.saveTargetMath?.heroLabel || tMath.saveTargetMath?.summaryLabel || computedSaveMath?.summaryLabel || "")
             : "");
       const targetMathEl = mathSummary
         ? _gmDetEl("div", {
-            className: "gmModalTargetMath",
+            className: "gmModalTargetMath" + (isAttackOrSaveFirst ? " is-hero" : ""),
             "data-gm-target-math": t.combatantId
           }, mathSummary)
         : null;
@@ -8832,7 +9245,13 @@ function renderGmActionResolutionModal(encounter = null) {
         : null;
 
       const modalTargetCombatant = combatants.find(c => c && c.id === t.combatantId) || null;
-      const modalCoverRow = modalTargetCombatant
+      const showModalCover = Boolean(
+        modalTargetCombatant &&
+        (typeof isGmModalCoverApplicable === "function"
+          ? isGmModalCoverApplicable(spec, modalTargetCombatant)
+          : (isAttackStep || isSaveStep))
+      );
+      const modalCoverRow = showModalCover
         ? _renderGmCoverSegment(modalTargetCombatant, {
             context: "modal",
             encounter: liveEnc,
@@ -8911,6 +9330,22 @@ function renderGmActionResolutionModal(encounter = null) {
               delete st.perTargetReactionMitigation[t.combatantId];
             }
             st.lastOutcome = null;
+            st.lastMissNote = "";
+            if (oKey === "miss" && isAttackStep && typeof shouldGmModalMissAutoCommit === "function" && typeof resolveGmActionOnTargets === "function") {
+              const missEv = _gmDetEvaluateModalState(st, liveEnc);
+              const missSlotGate = resolveApplySlotGate();
+              const missDec = shouldGmModalMissAutoCommit(missEv, {
+                targetIds: st.selectedTargetIds,
+                slotAllowed: missSlotGate.allowed,
+                hasPendingReroll: Boolean(Object.keys(st.rerollRequiredById || {}).some(cid => st.selectedTargetIds.includes(cid))),
+                countered: Boolean(st.counterCastOutcome && st.counterCastOutcome.ok),
+                onMissTriggers: missEv?.step1Triggers || []
+              });
+              if (missDec && missDec.autoCommit) {
+                executeModalCommit({ isFastMiss: true, autoCloseOrAdvance: true });
+                return;
+              }
+            }
             rerenderModal();
           });
           return ob;
@@ -9028,23 +9463,7 @@ function renderGmActionResolutionModal(encounter = null) {
           "data-gm-guard-intercept-active": "true"
         }, st.guardInterceptNote));
       }
-      step1Cards.push(_gmDetEl("div", {
-        className: "gmTargetPreviewCard" + (curOutcome === null && requiresRollDecision ? " is-awaiting-outcome" : "") + (rerollInfo ? " is-reroll-required" : ""),
-        "data-gm-preview-target": t.combatantId
-      }, [
-        _gmDetEl("div", { className: "gmTargetPreviewHead" }, [
-          _gmDetEl("strong", { className: "gmTargetPreviewName" }, t.combatantName),
-          _gmDetEl("div", { className: "gmTargetStatRow" }, statBadges)
-        ]),
-        targetMathEl,
-        attackModRowEl,
-        rerollCueEl,
-        step1ModCueRow,
-        modalCoverRow,
-        defRow,
-        reactionStripEl,
-        freeInterruptStripEl,
-        (() => {
+      const guardInterceptEl = (() => {
           if (!isAttackStep || typeof resolveGmGuardInterceptForTarget !== "function") return null;
           const guardInfo = resolveGmGuardInterceptForTarget(liveEnc, t.combatantId);
           if (!guardInfo || !guardInfo.available) return null;
@@ -9087,11 +9506,52 @@ function renderGmActionResolutionModal(encounter = null) {
             _gmDetEl("span", { className: "gmGuardInterceptLabel" }, guardInfo.label + " — " + (guardInfo.guardNormalDamage ? "normal dmg" : "max dmg")),
             interceptBtn
           ]);
-        })(),
-        outcomeRow,
-        lrOverrideEl,
-        failTrigEl
-      ]));
+        })();
+
+      const cardChildren = isAttackOrSaveFirst
+        ? [
+            _gmDetEl("div", { className: "gmAttackFirstHeroRow" }, [
+              _gmDetEl("div", { className: "gmTargetPreviewHead" }, [
+                _gmDetEl("strong", { className: "gmTargetPreviewName" }, t.combatantName),
+                _gmDetEl("div", { className: "gmTargetStatRow" }, statBadges)
+              ]),
+              outcomeRow
+            ]),
+            targetMathEl,
+            attackModRowEl,
+            rerollCueEl,
+            step1ModCueRow,
+            modalCoverRow,
+            defRow,
+            reactionStripEl,
+            freeInterruptStripEl,
+            guardInterceptEl,
+            lrOverrideEl,
+            failTrigEl
+          ]
+        : [
+            _gmDetEl("div", { className: "gmTargetPreviewHead" }, [
+              _gmDetEl("strong", { className: "gmTargetPreviewName" }, t.combatantName),
+              _gmDetEl("div", { className: "gmTargetStatRow" }, statBadges)
+            ]),
+            targetMathEl,
+            attackModRowEl,
+            rerollCueEl,
+            step1ModCueRow,
+            modalCoverRow,
+            defRow,
+            reactionStripEl,
+            freeInterruptStripEl,
+            guardInterceptEl,
+            outcomeRow,
+            lrOverrideEl,
+            failTrigEl
+          ];
+
+      step1Cards.push(_gmDetEl("div", {
+        className: "gmTargetPreviewCard" + (isAttackOrSaveFirst ? " gmAttackFirstTargetCard" : "") + (curOutcome === null && requiresRollDecision ? " is-awaiting-outcome" : "") + (rerollInfo ? " is-reroll-required" : ""),
+        "data-gm-preview-target": t.combatantId
+      }, cardChildren));
 
       // Build Step 2 post-mitigation preview & paired damage-phase reaction strip directly beside this affected target
       const impactBits = [];
@@ -9250,6 +9710,7 @@ function renderGmActionResolutionModal(encounter = null) {
         onUndo: () => {
           if (typeof undoGmEncounter === "function") undoGmEncounter(liveEnc.id);
           st.counterCastOutcome = null;
+          st.step1AcBonusById = {};
           if (typeof renderGmWorkspace === "function") renderGmWorkspace();
           rerenderModal();
         }
@@ -9280,23 +9741,70 @@ function renderGmActionResolutionModal(encounter = null) {
     }
   }
 
-  bodySections.push(_gmDetEl("section", {
-    className: "gmGuidedStep gmModalStep",
-    "data-gm-modal-step": "1",
-    "aria-label": "Step 1: " + step1Title
-  }, [
-    _gmDetEl("div", { className: "gmGuidedStepHead" }, [
-      _gmDetEl("span", { className: "gmGuidedStepNum" }, "1"),
-      _gmDetEl("strong", { className: "gmGuidedStepTitle" }, step1Title),
-      step1Badges.length ? _gmDetEl("div", { className: "gmGuidedCheckBanner" }, step1Badges) : null
-    ]),
-    step1CounterCastEl,
-    step1TacticalStripEl,
-    step1Cards.length
-      ? _gmDetEl("div", { className: "gmTargetPreviewList", "data-gm-target-preview-list": "true" }, step1Cards)
-      : _gmDetEl("p", { className: "muted gmTargetEmptyMsg" }, "Select 1 or more targets in Step 0 to check AC, Saves, and Reactions."),
-    step1MissTrigEl
-  ]));
+  const lastMissBannerEl = st.lastMissNote
+    ? _gmDetEl("div", {
+        className: "gmAttackFirstMissBanner",
+        role: "status",
+        "data-gm-attack-miss-banner": "true"
+      }, [
+        _gmDetEl("span", null, st.lastMissNote),
+        typeof undoGmEncounter === "function"
+          ? (() => {
+              const ub = _gmDetEl("button", {
+                type: "button",
+                className: "gmTargetLinkBtn",
+                "data-gm-miss-banner-undo": "true"
+              }, "Undo");
+              ub.addEventListener("click", () => {
+                undoGmEncounter(liveEnc.id);
+                st.lastMissNote = "";
+                st.step1AcBonusById = {};
+                if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+                else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+                rerenderModal();
+              });
+              return ub;
+            })()
+          : null
+      ])
+    : null;
+
+  if (isAttackOrSaveFirst) {
+    bodySections.push(_gmDetEl("section", {
+      className: "gmGuidedStep gmModalStep gmAttackFirstCard",
+      "data-gm-modal-step": "1",
+      "data-gm-attack-first": "true",
+      "aria-label": step1Title
+    }, [
+      lastMissBannerEl,
+      compactTargetBarEl,
+      step1CounterCastEl,
+      step1Cards.length
+        ? _gmDetEl("div", { className: "gmTargetPreviewList gmAttackFirstList", "data-gm-target-preview-list": "true" }, step1Cards)
+        : _gmDetEl("p", { className: "muted gmTargetEmptyMsg" }, "Select a target above to check AC, Saves, and Reactions."),
+      coverRangeGroupEl,
+      step1TacticalStripEl,
+      step1MissTrigEl
+    ]));
+  } else {
+    bodySections.push(_gmDetEl("section", {
+      className: "gmGuidedStep gmModalStep",
+      "data-gm-modal-step": "1",
+      "aria-label": "Step 1: " + step1Title
+    }, [
+      _gmDetEl("div", { className: "gmGuidedStepHead" }, [
+        _gmDetEl("span", { className: "gmGuidedStepNum" }, "1"),
+        _gmDetEl("strong", { className: "gmGuidedStepTitle" }, step1Title),
+        step1Badges.length ? _gmDetEl("div", { className: "gmGuidedCheckBanner" }, step1Badges) : null
+      ]),
+      step1CounterCastEl,
+      step1TacticalStripEl,
+      step1Cards.length
+        ? _gmDetEl("div", { className: "gmTargetPreviewList", "data-gm-target-preview-list": "true" }, step1Cards)
+        : _gmDetEl("p", { className: "muted gmTargetEmptyMsg" }, "Select 1 or more targets in Step 0 to check AC, Saves, and Reactions."),
+      step1MissTrigEl
+    ]));
+  }
 
   // ==================== STEP 2: Damage / Effects (STRICTLY GATED ON STEP 1) ====================
   const step2Visible = ev ? Boolean(ev.step2Visible) : (!requiresRollDecision && st.selectedTargetIds.length > 0);
@@ -9579,12 +10087,21 @@ function renderGmActionResolutionModal(encounter = null) {
     if (step2PreviewNodes.length) step2Children.push(step2ImpactHost);
   }
 
-  bodySections.push(_gmDetEl("section", {
-    className: "gmGuidedStep gmModalStep gmModalStep2" + (step2StateAttr !== "ready" ? " is-gated" : ""),
-    "data-gm-modal-step": "2",
-    "data-gm-step2-state": step2StateAttr,
-    "aria-label": "Step 2: " + step2Title
-  }, step2Children));
+  if (step2StateAttr === "ready") {
+    bodySections.push(_gmDetEl("section", {
+      className: "gmGuidedStep gmModalStep gmModalStep2",
+      "data-gm-modal-step": "2",
+      "data-gm-step2-state": "ready",
+      "aria-label": "Step 2: " + step2Title
+    }, step2Children));
+  } else if (step2StateAttr === "fast-miss") {
+    bodySections.push(_gmDetEl("p", {
+      className: "gmModalFastMissNotice",
+      "data-gm-fast-miss-notice": "true"
+    }, isAttackStep
+      ? "All targets missed — click Record Miss below to spend the attack slot (0 damage)."
+      : "All targets saved for 0 — click Record Saved (0) below to spend the action slot."));
+  }
 
   // ==================== Secondary Manual Override Toggle (open by default ONLY for ad-hoc) ====================
   const hasManualCustomizations = Boolean(
@@ -9801,7 +10318,9 @@ function renderGmActionResolutionModal(encounter = null) {
   }
   syncApplyBtnState();
 
-  applyBtn.addEventListener("click", () => {
+  function executeModalCommit(commitOpts = {}) {
+    const isFastMissCommit = Boolean(commitOpts.isFastMiss);
+    const autoCloseOrAdvance = Boolean(commitOpts.autoCloseOrAdvance);
     const slotGate = resolveApplySlotGate();
     if (!slotGate.allowed) {
       syncApplyBtnState();
@@ -9810,7 +10329,8 @@ function renderGmActionResolutionModal(encounter = null) {
       }
       return;
     }
-    if (requiresRollDecision && targetCount > 0 && !(ev && ev.allOutcomesSelected)) {
+    const freshEvForCommit = isFastMissCommit ? _gmDetEvaluateModalState(st, liveEnc) : ev;
+    if (requiresRollDecision && targetCount > 0 && !(freshEvForCommit && freshEvForCommit.allOutcomesSelected)) {
       syncApplyBtnState();
       return;
     }
@@ -9852,22 +10372,58 @@ function renderGmActionResolutionModal(encounter = null) {
       st.perTargetReactionMitigation = {};
       st.rerollRequiredById = {};
       st.step1AcBonusById = {};
-      if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-      rerenderModal();
+      const missOutcome = isFastMissCommit || allMissedOrZero;
+      if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+      else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
       if (typeof _syncHostTopBarAndFeedback === "function") {
         _syncHostTopBarAndFeedback(
-          allMissedOrZero
-            ? ("Recorded " + (spec.name || "action") + " miss/0 effect.")
+          missOutcome
+            ? ("Recorded " + (spec.name || "action") + " miss (0 damage).")
             : ("Resolved " + (spec.name || "action") + " on " + res.targetIds.length + " target(s).")
         );
       }
+      if (autoCloseOrAdvance) {
+        const postEnc = (typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null) || liveEnc;
+        const postActor = (Array.isArray(postEnc?.combatants) ? postEnc.combatants : []).find(c => c && c.id === st.actorId) || null;
+        const postEcon = postActor && typeof resolveGmTurnActionEconomy === "function"
+          ? resolveGmTurnActionEconomy(postActor, null, { encounter: postEnc })
+          : null;
+        if (postEcon && postEcon.canContinueAttackAction && postEcon.attacksRemainingInAction > 0) {
+          const postMa = postEcon.multiattackState?.activeMode ? postEcon.multiattackState : null;
+          const nextMaStep = postMa ? _gmDetFindNextMultiattackStep(postMa.quotas, st.activeMultiattackStepKey) : null;
+          const nextMaSubs = (nextMaStep && postActor) ? _gmDetResolveMultiattackStepActions(postActor, nextMaStep) : [];
+          const primarySub = nextMaSubs.length
+            ? (nextMaSubs.find(s => s.name.toLowerCase() === String(spec.name || "").trim().toLowerCase()) || nextMaSubs[0])
+            : null;
+          const missBannerTxt = (spec.name || "Attack") + " missed (0 dmg) · " + postEcon.attacksRemainingInAction + "/" + postEcon.attacksPerAction + " attacks left";
+          if (primarySub && nextMaStep) {
+            _gmDetSwitchModalToMultiattackSubAction(st, postEnc, primarySub, nextMaStep.key);
+            st.lastMissNote = missBannerTxt;
+            rerenderModal();
+            return;
+          }
+          st.lastOutcome = null;
+          st.lastMissNote = missBannerTxt;
+          st.useManualAmount = false;
+          const resetOut = {};
+          for (const cid of st.selectedTargetIds) resetOut[cid] = requiresRollDecision ? null : "full";
+          st.perTargetOutcomes = resetOut;
+          rerenderModal();
+          return;
+        }
+        closeGmActionResolutionModal({ restoreFocus: true });
+        return;
+      }
+      rerenderModal();
     } else if (res && !res.ok) {
       syncApplyBtnState();
       if (typeof _syncHostTopBarAndFeedback === "function") {
         _syncHostTopBarAndFeedback(res.reason || "Action slot unavailable.");
       }
     }
-  });
+  }
+
+  applyBtn.addEventListener("click", () => executeModalCommit());
 
   // ==================== Post-Commit Outcome & Next-Step Loop ====================
   if (st.lastOutcome && st.lastOutcome.ok) {
@@ -10230,113 +10786,130 @@ function resolveGmStep1TacticalToggleDefs(opts = {}) {
    Pass 7.17z.3 — Standard SW5e Combat Actions Bar & Modal Contest/Target UI
    ========================================================================== */
 
-function _renderGmStandardActionsBar(combatant, encounter, opts = {}) {
-  if (!combatant || !combatant.id || !encounter) return null;
-  if (typeof resolveGmStandardActionsCatalog !== "function") return null;
-  const actions = resolveGmStandardActionsCatalog(combatant, encounter);
-  if (!actions.length) return null;
-
-  const chips = [];
-  for (const act of actions) {
-    if (act.allowed) {
-      const btnAttrs = {
-        type: "button",
-        className: "gmStdActionBtn" +
-          (act.active ? " is-active" : "") +
-          (act.contextual ? " is-contextual" : ""),
-        "data-gm-std-action": act.id,
-        "data-gm-std-actor": combatant.id,
-        "data-gm-std-zone": act.effectiveZone
-      };
-      const labelNodes = [_gmDetEl("span", { className: "gmStdActionName" }, act.name)];
-      if (act.upgradeBadge) {
-        labelNodes.push(_gmDetEl("span", {
-          className: "gmStdActionBadge",
-          "data-gm-std-upgrade-badge": act.upgradeBadge
-        }, act.upgradeBadge));
-      } else if (act.id === "grapple" || act.id === "shove") {
-        labelNodes.push(_gmDetEl("span", { className: "gmStdActionBadge is-attack" }, "1 Atk"));
+function _createGmStandardActionExecuteContext(combatantIdOrGetter, encounter, opts = {}) {
+  const resolveActorAndEnc = () => {
+    const liveEnc = (typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null) || encounter || null;
+    const cid = typeof combatantIdOrGetter === "function" ? combatantIdOrGetter() : combatantIdOrGetter;
+    const actor = liveEnc && cid && Array.isArray(liveEnc.combatants)
+      ? (liveEnc.combatants.find(c => c && c.id === cid) || null)
+      : null;
+    return { actor, enc: liveEnc };
+  };
+  return {
+    isGmMode: true,
+    isSquad: Boolean(opts.isSquad),
+    squadId: opts.squadId || null,
+    getActorName() {
+      const { actor } = resolveActorAndEnc();
+      return actor ? String(actor.name || "") : "";
+    },
+    getActions(zone = "action") {
+      const { actor, enc } = resolveActorAndEnc();
+      if (!actor || !enc || typeof resolveGmStandardActionsCatalog !== "function") return [];
+      const all = resolveGmStandardActionsCatalog(actor, enc) || [];
+      if (zone === "bonus") {
+        const bonusGate = typeof canGmUseActionZone === "function"
+          ? canGmUseActionZone(actor, "bonus", { encounter: enc })
+          : { allowed: true, tooltip: "" };
+        return all
+          .filter(a => Array.isArray(a.zones) && a.zones.includes("bonus"))
+          .map(a => {
+            const blocked = !bonusGate.allowed || Boolean(a.suppressed);
+            const tooltip = a.suppressed
+              ? (a.suppressedReason || a.tooltip || "Unavailable")
+              : (!bonusGate.allowed ? (bonusGate.tooltip || "Bonus action unavailable") : "");
+            return Object.assign({}, a, {
+              effectiveZone: "bonus",
+              allowed: !blocked,
+              tooltip
+            });
+          });
       }
-      if (act.active && act.activeLabel) {
-        labelNodes.push(_gmDetEl("span", { className: "gmStdActionState" }, "· " + act.activeLabel));
+      return all;
+    },
+    executeAction(actionId, execOpts = {}) {
+      const { actor, enc } = resolveActorAndEnc();
+      if (!actor || !enc) return null;
+      const requestedZone = execOpts.zone === "bonus" ? "bonus" : null;
+      const callOpts = { encounterId: enc.id, ...(requestedZone ? { zone: requestedZone } : {}) };
+      if (actionId === "dodge" && typeof performGmStandardDodge === "function") {
+        const res = performGmStandardDodge(actor.id, callOpts);
+        if (res && res.ok) {
+          if (typeof _syncHostTopBarAndFeedback === "function") {
+            _syncHostTopBarAndFeedback(actor.name + " took the Dodge action (" + res.zoneSpent + ").");
+          }
+          if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+          else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+        }
+        return res;
       }
-      const btn = _gmDetEl("button", btnAttrs, labelNodes);
-      btn.addEventListener("click", () => {
-        if (!act.allowed) return;
-        if (act.id === "dodge" && typeof performGmStandardDodge === "function") {
-          const res = performGmStandardDodge(combatant.id, { encounterId: encounter.id });
-          if (res && res.ok) {
-            if (typeof _syncHostTopBarAndFeedback === "function") {
-              _syncHostTopBarAndFeedback(combatant.name + " took the Dodge action (" + res.zoneSpent + ").");
-            }
-            if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+      if (actionId === "dash" && typeof performGmStandardDash === "function") {
+        const res = performGmStandardDash(actor.id, callOpts);
+        if (res && res.ok) {
+          if (typeof _syncHostTopBarAndFeedback === "function") {
+            _syncHostTopBarAndFeedback(actor.name + " took the Dash action (" + res.zoneSpent + " — movement doubled).");
           }
-          return;
+          if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+          else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
         }
-        if (act.id === "dash" && typeof performGmStandardDash === "function") {
-          const res = performGmStandardDash(combatant.id, { encounterId: encounter.id });
-          if (res && res.ok) {
-            if (typeof _syncHostTopBarAndFeedback === "function") {
-              _syncHostTopBarAndFeedback(combatant.name + " took the Dash action (" + res.zoneSpent + " — movement doubled).");
-            }
-            if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+        return res;
+      }
+      if (actionId === "disengage" && typeof performGmStandardDisengage === "function") {
+        const res = performGmStandardDisengage(actor.id, callOpts);
+        if (res && res.ok) {
+          if (typeof _syncHostTopBarAndFeedback === "function") {
+            _syncHostTopBarAndFeedback(actor.name + " took the Disengage action (" + res.zoneSpent + ").");
           }
-          return;
+          if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+          else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
         }
-        if (act.id === "disengage" && typeof performGmStandardDisengage === "function") {
-          const res = performGmStandardDisengage(combatant.id, { encounterId: encounter.id });
-          if (res && res.ok) {
-            if (typeof _syncHostTopBarAndFeedback === "function") {
-              _syncHostTopBarAndFeedback(combatant.name + " took the Disengage action (" + res.zoneSpent + ").");
-            }
-            if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+        return res;
+      }
+      if (actionId === "hide" && typeof performGmStandardHide === "function") {
+        const res = performGmStandardHide(actor.id, null, Object.assign({}, callOpts, { forceSuccess: true }));
+        if (res && res.ok) {
+          if (typeof _syncHostTopBarAndFeedback === "function") {
+            _syncHostTopBarAndFeedback(actor.name + " took the Hide action (" + res.zoneSpent + " — Hidden).");
           }
-          return;
+          if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+          else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
         }
-        openGmStandardActionModal(combatant.id, act.id, {
-          encounterId: encounter.id,
-          squadId: opts.squadId || null,
-          trigger: btn
-        });
+        return res;
+      }
+      if ((actionId === "search" || actionId === "useObject" || actionId === "use-object") && typeof performGmStandardUtility === "function") {
+        const labelName = actionId === "search" ? "Search" : "Use an Object";
+        const res = performGmStandardUtility(actor.id, labelName, callOpts);
+        if (res && res.ok) {
+          if (typeof _syncHostTopBarAndFeedback === "function") {
+            _syncHostTopBarAndFeedback(actor.name + " took the " + labelName + " action (" + res.zoneSpent + ").");
+          }
+          if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+          else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+        }
+        return res;
+      }
+      return openGmStandardActionModal(actor.id, actionId, {
+        encounterId: enc.id,
+        squadId: opts.squadId || null,
+        zone: requestedZone || undefined,
+        trigger: execOpts.trigger || null
       });
-      chips.push(btn);
-    }
-
-    // Free Release chip(s) when grappling one or more targets (no action required)
-    if (act.id === "grapple" && Array.isArray(act.grappledTargets) && act.grappledTargets.length > 0) {
-      for (const gt of act.grappledTargets) {
-        const relBtn = _gmDetEl("button", {
-          type: "button",
-          className: "gmStdActionBtn is-release",
-          "data-gm-std-release-grapple": gt.id
-        }, "Release " + gt.name + " (Free)");
-        relBtn.addEventListener("click", () => {
-          if (typeof releaseGmGrapple !== "function") return;
-          const res = releaseGmGrapple(combatant.id, gt.id, { encounterId: encounter.id });
-          if (res && res.ok) {
-            if (typeof _syncHostTopBarAndFeedback === "function") {
-              _syncHostTopBarAndFeedback(combatant.name + " released grapple on " + gt.name + " (no action).");
-            }
-            if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-          }
-        });
-        chips.push(relBtn);
+    },
+    releaseGrapple(targetId) {
+      const { actor, enc } = resolveActorAndEnc();
+      if (!actor || !enc || typeof releaseGmGrapple !== "function") return null;
+      const target = (enc.combatants || []).find(c => c && c.id === targetId) || null;
+      const res = releaseGmGrapple(actor.id, targetId, { encounterId: enc.id });
+      if (res && res.ok) {
+        if (typeof _syncHostTopBarAndFeedback === "function") {
+          _syncHostTopBarAndFeedback(actor.name + " released grapple on " + (target?.name || "target") + " (no action).");
+        }
+        if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+        else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
       }
+      return res;
     }
-  }
-
-  if (!chips.length) return null;
-
-  return _gmDetEl("div", {
-    id: "gmStandardActionsBar",
-    className: "gmStandardActionsBar" + (opts.isSquad ? " is-squad" : ""),
-    role: "group",
-    "aria-label": "Standard SW5e combat actions" + (opts.isSquad ? (" for " + combatant.name) : ""),
-    "data-gm-std-actor-id": combatant.id
-  }, [
-    _gmDetEl("span", { className: "gmStdActionsLabel" }, opts.isSquad ? ("Standard (" + combatant.name + ")") : "Standard Actions"),
-    _gmDetEl("div", { className: "gmStdActionsRow" }, chips)
-  ]);
+  };
 }
 
 function openGmStandardActionModal(actorId, actionId, opts = {}) {
@@ -10345,17 +10918,17 @@ function openGmStandardActionModal(actorId, actionId, opts = {}) {
   const actor = (enc.combatants || []).find(c => c && c.id === actorId) || null;
   if (!actor) return null;
 
-  const isSameSide = (a, b) => (a.side === b.side) ||
-    ((a.side === "party" || a.side === "ally") && (b.side === "party" || b.side === "ally"));
-  const activeOthers = (enc.combatants || []).filter(c => c && c.id !== actor.id && !c.defeated && !c.staged);
-  const allies = activeOthers.filter(c => isSameSide(actor, c));
-  const hostiles = activeOthers.filter(c => !isSameSide(actor, c));
-
+  const { activeOthers, allies, hostiles, zeroHpUnstable: zeroHpTargets } = typeof resolveGmStandardActionEligibilityCounts === "function"
+    ? resolveGmStandardActionEligibilityCounts(actor, enc)
+    : { activeOthers: [], allies: [], hostiles: [], zeroHpUnstable: [] };
   let defaultTargetId = "";
+  let defaultHelpMode = hostiles.length > 0 ? "attack" : "check";
   if (actionId === "guard") {
-    defaultTargetId = allies[0]?.id || activeOthers[0]?.id || "";
+    defaultTargetId = allies[0]?.id || "";
   } else if (actionId === "help") {
-    defaultTargetId = hostiles[0]?.id || allies[0]?.id || "";
+    defaultTargetId = defaultHelpMode === "attack" ? (hostiles[0]?.id || "") : (allies[0]?.id || "");
+  } else if (actionId === "stabilize") {
+    defaultTargetId = zeroHpTargets[0]?.id || "";
   } else if (actionId === "grapple" || actionId === "shove") {
     defaultTargetId = hostiles[0]?.id || activeOthers[0]?.id || "";
   } else if (actionId === "escape-grapple") {
@@ -10373,7 +10946,8 @@ function openGmStandardActionModal(actorId, actionId, opts = {}) {
     squadId: opts.squadId || null,
     standardActionKind: actionId,
     stdTargetId: defaultTargetId,
-    stdZone: actMeta?.effectiveZone || "action",
+    stdHelpMode: defaultHelpMode,
+    stdZone: (opts.zone && Array.isArray(actMeta?.zones) && actMeta.zones.includes(opts.zone)) ? opts.zone : (actMeta?.effectiveZone || "action"),
     stdShoveMode: "trip",
     stdShoveMethod: "contest",
     stdStealthTotal: "",
@@ -10397,7 +10971,8 @@ function _renderGmStandardActionModalContent(dlg, st, enc, rerenderModal) {
     hide: "Hide Action",
     grapple: "Grapple (Contested Check)",
     shove: "Shove / Trip (Contested Check)",
-    "escape-grapple": "Escape Grapple (Action)"
+    "escape-grapple": "Escape Grapple (Action)",
+    stabilize: "Stabilize Creature"
   };
   const titleText = titles[kind] || "Standard Action";
   const closeBtn = _gmDetEl("button", {
@@ -10414,11 +10989,9 @@ function _renderGmStandardActionModalContent(dlg, st, enc, rerenderModal) {
     : [];
   const actMeta = actions.find(a => a.id === kind) || null;
 
-  const isSameSide = (a, b) => (a.side === b.side) ||
-    ((a.side === "party" || a.side === "ally") && (b.side === "party" || b.side === "ally"));
-  const activeOthers = combatants.filter(c => c && c.id !== actor.id && !c.defeated && !c.staged);
-  const allies = activeOthers.filter(c => isSameSide(actor, c));
-  const hostiles = activeOthers.filter(c => !isSameSide(actor, c));
+  const { activeOthers, allies, hostiles, zeroHpUnstable: zeroHpTargets } = typeof resolveGmStandardActionEligibilityCounts === "function"
+    ? resolveGmStandardActionEligibilityCounts(actor, enc)
+    : { activeOthers: [], allies: [], hostiles: [], zeroHpUnstable: [] };
 
   const bodyNodes = [];
 
@@ -10482,7 +11055,14 @@ function _renderGmStandardActionModalContent(dlg, st, enc, rerenderModal) {
   const footerBtns = [];
 
   if (kind === "guard") {
-    bodyNodes.push(buildTargetPicker(allies.length ? allies : activeOthers, "Select ally within 5 ft to Guard"));
+    if (!allies.some(c => c.id === st.stdTargetId)) {
+      st.stdTargetId = allies[0]?.id || "";
+    }
+    bodyNodes.push(
+      allies.length
+        ? buildTargetPicker(allies, "Select ally within 5 ft to Guard")
+        : _gmDetEl("p", { className: "muted", "data-gm-guard-no-allies": "true" }, "No eligible allies in this encounter.")
+    );
     const notes = [
       "Incoming attacks against the guarded ally have disadvantage while you remain within 5 ft and can see the attacker.",
       actMeta?.guardNormalDamage
@@ -10498,11 +11078,10 @@ function _renderGmStandardActionModalContent(dlg, st, enc, rerenderModal) {
       type: "button",
       id: "gmStdActionConfirmBtn",
       className: "gmPrimaryBtn",
-      disabled: !st.stdTargetId,
-      title: !st.stdTargetId ? "Select an ally to Guard" : null
+      disabled: !st.stdTargetId || !allies.length
     }, "Apply Guard");
     confirmBtn.addEventListener("click", () => {
-      if (!st.stdTargetId || typeof performGmStandardGuard !== "function") return;
+      if (!st.stdTargetId || !allies.length || typeof performGmStandardGuard !== "function") return;
       const res = performGmStandardGuard(actor.id, st.stdTargetId, { encounterId: enc.id, zone: st.stdZone });
       if (res && res.ok) {
         if (typeof _syncHostTopBarAndFeedback === "function") {
@@ -10515,27 +11094,89 @@ function _renderGmStandardActionModalContent(dlg, st, enc, rerenderModal) {
     footerBtns.push(confirmBtn);
   } else if (kind === "help") {
     const rangeFt = actMeta?.helpRangeFt || 5;
+    if (st.stdHelpMode !== "attack" && st.stdHelpMode !== "check") {
+      st.stdHelpMode = hostiles.length > 0 ? "attack" : "check";
+    }
     bodyNodes.push(_gmDetEl("div", { className: "gmStdModalBadgeRow" }, [
       _gmDetEl("span", { className: "gmTargetStatBadge is-blue", "data-gm-help-range": String(rangeFt) }, "Range: " + rangeFt + " ft"),
       actMeta?.helpNoDisadvantage
         ? _gmDetEl("span", { className: "gmTargetStatBadge is-gold", "data-gm-help-no-disadv": "true" }, "Helped roll cannot have disadvantage")
         : null
     ]));
-    const ordered = hostiles.concat(allies);
-    bodyNodes.push(buildTargetPicker(ordered, "Select hostile (Adv on next attack) or ally (Adv on next check)"));
+    const helpModeBtns = [
+      ["attack", "Distract Enemy (Adv on next attack)"],
+      ["check", "Aid Ally (Adv on next check)"]
+    ].map(([mk, ml]) => {
+      const active = st.stdHelpMode === mk;
+      const b = _gmDetEl("button", {
+        type: "button",
+        className: "gmStdModalChoiceChip" + (active ? " is-selected" : ""),
+        "aria-pressed": String(active),
+        "data-gm-help-mode": mk
+      }, ml);
+      b.addEventListener("click", () => {
+        st.stdHelpMode = mk;
+        const nextList = mk === "attack" ? hostiles : allies;
+        st.stdTargetId = nextList[0]?.id || "";
+        rerenderModal();
+      });
+      return b;
+    });
+    bodyNodes.push(_gmDetEl("div", { className: "gmStdModalSection" }, [
+      _gmDetEl("span", { className: "gmTargetFieldLabel" }, "Help mode"),
+      _gmDetEl("div", { className: "gmStdModalChipRow", role: "group", "aria-label": "Choose Help mode" }, helpModeBtns)
+    ]));
+    const modeTargets = st.stdHelpMode === "attack" ? hostiles : allies;
+    if (!modeTargets.some(c => c.id === st.stdTargetId)) {
+      st.stdTargetId = modeTargets[0]?.id || "";
+    }
+    bodyNodes.push(
+      modeTargets.length
+        ? buildTargetPicker(modeTargets, st.stdHelpMode === "attack" ? "Select enemy to distract" : "Select ally to aid")
+        : _gmDetEl("p", { className: "muted" }, st.stdHelpMode === "attack" ? "No active enemies in this encounter." : "No active allies in this encounter.")
+    );
     const confirmBtn = _gmDetEl("button", {
       type: "button",
       id: "gmStdActionConfirmBtn",
       className: "gmPrimaryBtn",
-      disabled: !st.stdTargetId,
-      title: !st.stdTargetId ? "Select a target for Help" : null
-    }, "Apply Help");
+      disabled: !st.stdTargetId || !modeTargets.length
+    }, st.stdHelpMode === "attack" ? "Distract Enemy" : "Aid Ally");
     confirmBtn.addEventListener("click", () => {
-      if (!st.stdTargetId || typeof performGmStandardHelp !== "function") return;
-      const res = performGmStandardHelp(actor.id, st.stdTargetId, { encounterId: enc.id, zone: st.stdZone });
+      if (!st.stdTargetId || !modeTargets.length || typeof performGmStandardHelp !== "function") return;
+      const res = performGmStandardHelp(actor.id, st.stdTargetId, { encounterId: enc.id, zone: st.stdZone, helpKind: st.stdHelpMode });
       if (res && res.ok) {
         if (typeof _syncHostTopBarAndFeedback === "function") {
           _syncHostTopBarAndFeedback(actor.name + " used Help on " + res.targetName + " (" + res.zoneSpent + ").");
+        }
+        closeGmActionResolutionModal({ restoreFocus: true });
+        if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+      }
+    });
+    footerBtns.push(confirmBtn);
+  } else if (kind === "stabilize") {
+    if (!zeroHpTargets.some(c => c.id === st.stdTargetId)) {
+      st.stdTargetId = zeroHpTargets[0]?.id || "";
+    }
+    bodyNodes.push(
+      zeroHpTargets.length
+        ? buildTargetPicker(zeroHpTargets, "Select 0 HP creature to Stabilize")
+        : _gmDetEl("p", { className: "muted", "data-gm-stabilize-empty": "true" }, "No 0 HP creatures require stabilization.")
+    );
+    bodyNodes.push(_gmDetEl("div", { className: "gmStdModalSummary" }, [
+      _gmDetEl("p", { className: "gmStdModalNote" }, "Make a DC 10 Wisdom (Medicine) or Intelligence (Technology, for droids/constructs) check to stabilize a 0 HP creature.")
+    ]));
+    const confirmBtn = _gmDetEl("button", {
+      type: "button",
+      id: "gmStdActionConfirmBtn",
+      className: "gmPrimaryBtn",
+      disabled: !st.stdTargetId || !zeroHpTargets.length
+    }, "Stabilize");
+    confirmBtn.addEventListener("click", () => {
+      if (!st.stdTargetId || !zeroHpTargets.length || typeof performGmStandardStabilize !== "function") return;
+      const res = performGmStandardStabilize(actor.id, st.stdTargetId, { encounterId: enc.id, zone: st.stdZone });
+      if (res && res.ok) {
+        if (typeof _syncHostTopBarAndFeedback === "function") {
+          _syncHostTopBarAndFeedback(actor.name + " stabilized " + res.targetName + " (" + res.zoneSpent + ").");
         }
         closeGmActionResolutionModal({ restoreFocus: true });
         if (typeof renderGmWorkspace === "function") renderGmWorkspace();

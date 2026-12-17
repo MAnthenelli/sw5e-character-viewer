@@ -252,8 +252,24 @@ const SB_CREATOR_EFFECT_TYPES = Object.freeze([
   { value: "rerollRule", label: "Reroll Rule" },
   { value: "actionGrant", label: "Action Economy Grant" },
   { value: "combatTrait", label: "Reaction / Combat Trait" },
+  { value: "hideRule", label: "Hide / Stealth Rule" },
   { value: "resourcePool", label: "Tracked Resource Pool" },
   { value: "contextualNote", label: "Contextual Surface Note" }
+]);
+
+const SB_CREATOR_HIDE_RULE_KINDS = Object.freeze([
+  { value: "obscurementEligibility", label: "Obscurement Eligibility" },
+  { value: "observerPenalty", label: "Observer Perception Penalty" },
+  { value: "stealthCheckMod", label: "Stealth Check Modifier" },
+  { value: "stayHidden", label: "Stay Hidden Rule" },
+  { value: "onHideTrigger", label: "On-Hide Trigger" }
+]);
+
+const SB_CREATOR_HIDE_STEALTH_MODES = Object.freeze([
+  { value: "", label: "None" },
+  { value: "advantage", label: "Advantage" },
+  { value: "disadvantage", label: "Disadvantage" },
+  { value: "noDisadvantage", label: "No Disadvantage" }
 ]);
 
 const SB_CREATOR_EDITABLE_EFFECT_TYPE_SET = new Set(SB_CREATOR_EFFECT_TYPES.map(e => e.value));
@@ -273,6 +289,7 @@ const SB_CREATOR_EFFECT_TYPE_PREVIEWS = Object.freeze({
   rerollRule: "Declares a structured reroll rule (dieThreshold, saveReroll, missReroll, checkReroll, etc.) surfaced on rolls and DPR.",
   actionGrant: "Exposes an executable action, bonus action, reaction, or special interrupt (7-value targetScope, resolutionKind, unified cost, AoE/save/damage/riders/onMiss, triggerEvent, reflectMultiplier).",
   combatTrait: "Declares a combat or reaction trait (Damage Threshold, Pack Tactics, Charge/Pounce, Evasion, Siege Monster, Flyby, Reckless, Special Reaction Pool, or Extra Reaction).",
+  hideRule: "Declares Hide-attempt obscurement eligibility, observer Perception penalties (e.g. motionless -10), Stealth check roll-mode modifiers, stay-hidden rules, or on-Hide triggers.",
   resourcePool: "Adds a tracked pip/charge pool in Resources that resets on short rest, long rest, turn, initiative, or trigger.",
   contextualNote: "Surfaces a concise effect-first pill or contextual rule reminder on a specific sheet surface (Defenses, Saves, Skills, Attacks, Combat, Rests, or Casting)."
 });
@@ -291,6 +308,13 @@ const SB_CREATOR_DOUBLE_ROLL_MODES = Object.freeze([
   { value: "advDoubleHit", label: "Advantage: Both Hit" },
   { value: "disadvDoubleFail", label: "Disadvantage: Both Fail" },
   { value: "disadvDoubleMiss", label: "Disadvantage: Both Miss" }
+]);
+
+const SB_CREATOR_DAMAGE_ROLL_MODES = Object.freeze([
+  { value: "", label: "None" },
+  { value: "normal", label: "Normal" },
+  { value: "pmax", label: "Advantage (pmax)" },
+  { value: "pmin", label: "Disadvantage (pmin)" }
 ]);
 
 const SB_CREATOR_AUTO_HIT_MODES = Object.freeze([
@@ -1262,7 +1286,7 @@ function sbCreatorComposeAttackText(act) {
   const a = act.attack;
   const kindLabel = sbCreatorAttackKindLabel(a.kind);
   const hitNum = Number(a.toHit);
-  const hitStr = Number.isFinite(hitNum) ? (hitNum >= 0 ? "+" + hitNum : "-" + Math.abs(hitNum)) : "+0";
+  const hitStr = Number.isFinite(hitNum) ? sbCreatorSigned(hitNum) : "+0";
   const parts = [`*${kindLabel}:* ${hitStr} to hit`];
   if (String(a.reach || "").trim()) parts.push("reach " + String(a.reach).trim());
   if (String(a.range || "").trim()) parts.push("range " + String(a.range).trim());
@@ -1357,7 +1381,7 @@ function sbCreatorFormatCastingNote(blk, sbName, scores, pb) {
   const isTech = blk.kind === "tech";
   const label = isTech ? "tech" : "force";
   const capLabel = isTech ? "Tech" : "Force";
-  const atkStr = stats.attackBonus >= 0 ? "+" + stats.attackBonus : "-" + Math.abs(stats.attackBonus);
+  const atkStr = sbCreatorSigned(stats.attackBonus);
   if (blk.innate) {
     return `${actor}'s innate ${label}casting ability is ${blk.ability} (power save DC ${stats.saveDC}, ${atkStr} to hit with ${label} attacks). It can innately cast the following ${label} powers:`;
   }
@@ -1550,6 +1574,7 @@ function _sbDefaultCombatResolution() {
     resolutionKind: "",
     targetScope: "",
     standardActionId: "",
+    standardActionIds: [],
     delegateTo: "",
     delegateActionName: "",
     delegateActionNames: "",
@@ -1569,6 +1594,9 @@ function _sbHydrateCombatResolution(raw) {
   base.resolutionKind = SB_CREATOR_RESOLUTION_KIND_SET.has(raw.resolutionKind) ? raw.resolutionKind : "";
   base.targetScope = _sbCreatorCanonicalTargetScope(raw.targetScope);
   base.standardActionId = String(raw.standardActionId || "");
+  base.standardActionIds = Array.isArray(raw.standardActionIds)
+    ? raw.standardActionIds.map(s => String(s || "").trim()).filter(Boolean)
+    : [];
   base.delegateTo = String(raw.delegateTo || "");
   base.delegateActionName = String(raw.delegateActionName || "");
   base.delegateActionNames = Array.isArray(raw.delegateActionNames) ? raw.delegateActionNames.join(", ") : "";
@@ -1630,8 +1658,17 @@ function _sbSerializeCombatResolution(src, targetObj) {
   }
   const scope = _sbCreatorCanonicalTargetScope(src.targetScope);
   if (scope) targetObj.targetScope = scope;
-  if (src.resolutionKind === "standardAction" && String(src.standardActionId || "").trim()) {
-    targetObj.standardActionId = String(src.standardActionId).trim();
+  if (src.resolutionKind === "standardAction") {
+    const stdIds = Array.isArray(src.standardActionIds)
+      ? [...new Set(src.standardActionIds.map(s => String(s || "").trim()).filter(Boolean))]
+      : [];
+    if (stdIds.length >= 2) {
+      targetObj.standardActionIds = stdIds;
+    } else if (stdIds.length === 1) {
+      targetObj.standardActionId = stdIds[0];
+    } else if (String(src.standardActionId || "").trim()) {
+      targetObj.standardActionId = String(src.standardActionId).trim();
+    }
   }
   if (src.resolutionKind === "delegated" && String(src.delegateTo || "").trim()) {
     targetObj.delegateTo = String(src.delegateTo).trim();
@@ -1859,6 +1896,7 @@ function _sbDefaultEffectDraft(type, parentItem = null) {
     return {
       type: "doubleRollTrigger",
       mode: "advDoubleHit",
+      damageRollMode: "",
       sizeLimit: "",
       saveAbility: "",
       saveDC: "",
@@ -1989,6 +2027,22 @@ function _sbDefaultEffectDraft(type, parentItem = null) {
       allyRadiusFeet: 5,
       minMoveFeet: 20,
       saveAbility: "Dexterity",
+      note: "",
+      _raw: null,
+      _edited: true
+    };
+  }
+  if (type === "hideRule") {
+    return {
+      type: "hideRule",
+      kind: "obscurementEligibility",
+      condition: "",
+      requiresZeroMove: false,
+      requiresProne: false,
+      perceptionPenalty: "",
+      observerDisadvantage: false,
+      stealthMode: "",
+      resourceId: "",
       note: "",
       _raw: null,
       _edited: true
@@ -2163,6 +2217,7 @@ function _sbHydrateEffects(rawList) {
       return {
         type: "doubleRollTrigger",
         mode: SB_CREATOR_DOUBLE_ROLL_MODES.some(m => m.value === ef.mode) ? ef.mode : "advDoubleHit",
+        damageRollMode: (ef.damageRollMode === "normal" || ef.damageRollMode === "pmax" || ef.damageRollMode === "pmin") ? ef.damageRollMode : "",
         sizeLimit: String(ef.sizeLimit || ""),
         saveAbility: String(ef.save?.ability || ""),
         saveDC: Number.isFinite(Number(ef.save?.dc)) ? String(ef.save.dc) : String(ef.save?.dcFormula || ""),
@@ -2303,6 +2358,22 @@ function _sbHydrateEffects(rawList) {
         allyRadiusFeet: Number.isFinite(Number(ef.allyRadiusFeet)) ? Math.max(5, Math.round(Number(ef.allyRadiusFeet))) : 5,
         minMoveFeet: Number.isFinite(Number(ef.minMoveFeet)) ? Math.max(5, Math.round(Number(ef.minMoveFeet))) : 20,
         saveAbility: String(ef.saveAbility || "Dexterity"),
+        note: String(ef.note || ""),
+        _raw: raw,
+        _edited: false
+      };
+    }
+    if (ef.type === "hideRule") {
+      return {
+        type: "hideRule",
+        kind: SB_CREATOR_HIDE_RULE_KINDS.some(k => k.value === ef.kind) ? ef.kind : "obscurementEligibility",
+        condition: String(ef.condition || ""),
+        requiresZeroMove: Boolean(ef.requiresZeroMove),
+        requiresProne: Boolean(ef.requiresProne),
+        perceptionPenalty: ef.perceptionPenalty !== undefined && ef.perceptionPenalty !== null && ef.perceptionPenalty !== 0 ? String(ef.perceptionPenalty) : "",
+        observerDisadvantage: Boolean(ef.observerDisadvantage),
+        stealthMode: String(ef.stealthMode || ""),
+        resourceId: String(ef.resourceId || ""),
         note: String(ef.note || ""),
         _raw: raw,
         _edited: false
@@ -2497,6 +2568,11 @@ function _sbSerializeEffects(list, parentItem = null) {
         type: "doubleRollTrigger",
         mode: SB_CREATOR_DOUBLE_ROLL_MODES.some(m => m.value === ef.mode) ? ef.mode : "advDoubleHit"
       };
+      if (ef.damageRollMode === "normal" || ef.damageRollMode === "pmax" || ef.damageRollMode === "pmin") {
+        rec.damageRollMode = ef.damageRollMode;
+      } else {
+        delete rec.damageRollMode;
+      }
       if (String(ef.sizeLimit || "").trim()) rec.sizeLimit = String(ef.sizeLimit).trim();
       if (String(ef.saveAbility || "").trim()) {
         const sv = { ability: String(ef.saveAbility).trim() };
@@ -2745,6 +2821,26 @@ function _sbSerializeEffects(list, parentItem = null) {
       };
       if (String(ef.rechargeNote || "").trim()) rec.rechargeNote = String(ef.rechargeNote).trim();
       out.push(rec);
+    } else if (ef.type === "hideRule") {
+      const kind = SB_CREATOR_HIDE_RULE_KINDS.some(k => k.value === ef.kind) ? ef.kind : "obscurementEligibility";
+      const rec = {
+        ...preservedMeta,
+        type: "hideRule",
+        kind,
+        note: String(ef.note || ef.condition || parentItem?.text || "Hide rule.").trim()
+      };
+      if (String(ef.condition || "").trim()) rec.condition = String(ef.condition).trim();
+      if (ef.requiresZeroMove) rec.requiresZeroMove = true;
+      if (ef.requiresProne) rec.requiresProne = true;
+      const pen = Number(ef.perceptionPenalty);
+      if (String(ef.perceptionPenalty || "").trim() && Number.isFinite(pen) && pen !== 0) {
+        rec.perceptionPenalty = Math.trunc(pen);
+      }
+      if (ef.observerDisadvantage) rec.observerDisadvantage = true;
+      if (String(ef.stealthMode || "").trim()) rec.stealthMode = String(ef.stealthMode).trim();
+      if (String(ef.resourceId || "").trim()) rec.resourceId = String(ef.resourceId).trim();
+      out.push(rec);
+
     } else if (ef.type === "contextualNote") {
       const rec = {
         ...preservedMeta,
@@ -2782,6 +2878,9 @@ function sbCreatorSummarizeStructuredMechanics(item) {
   } else if (item.targetScope) {
     const scLbl = SB_CREATOR_TARGET_SCOPES.find(s => s.value === item.targetScope)?.label || item.targetScope;
     chips.push(`Scope: ${scLbl}`);
+  }
+  if (Array.isArray(item.standardActionIds) && item.standardActionIds.length >= 2) {
+    chips.push(`Multi-Action: ${item.standardActionIds.join(" / ")}`);
   }
   if (item.aoe?.shape) chips.push(`AoE: ${item.aoe.size || 15} ft. ${item.aoe.shape}`);
   if (item.save?.ability) chips.push(`Save: ${item.save.dc ? `DC ${item.save.dc} ` : ""}${item.save.ability}`);
@@ -2834,7 +2933,8 @@ function sbCreatorSummarizeStructuredMechanics(item) {
         chips.push(`Attack Mod: ${admBits.join(" · ")}`);
       } else if (ef.type === "doubleRollTrigger") {
         const drtModeLbl = SB_CREATOR_DOUBLE_ROLL_MODES.find(m => m.value === ef.mode)?.label || ef.mode || "advDoubleHit";
-        chips.push(`Double-Roll: ${drtModeLbl}${ef.condition ? " · " + ef.condition : ""}`);
+        const drtDmgLbl = ef.damageRollMode === "pmax" ? " · Dmg Adv" : (ef.damageRollMode === "pmin" ? " · Dmg Disadv" : (ef.damageRollMode === "normal" ? " · Dmg Normal" : ""));
+        chips.push(`Double-Roll: ${drtModeLbl}${drtDmgLbl}${ef.condition ? " · " + ef.condition : ""}`);
       } else if (ef.type === "critMod") {
         chips.push(`Crit: ${ef.autoCritCondition ? "Auto (" + ef.autoCritCondition + ")" : (ef.critMin ? ef.critMin + "–20" : "Mod")}`);
       } else if (ef.type === "rerollRule") {
@@ -2862,6 +2962,10 @@ function sbCreatorSummarizeStructuredMechanics(item) {
           const kLbl = SB_CREATOR_COMBAT_TRAIT_KINDS.find(k => k.value === ef.kind)?.label || ef.kind || "trait";
           chips.push(`Trait: ${kLbl}`);
         }
+      } else if (ef.type === "hideRule") {
+        const hk = SB_CREATOR_HIDE_RULE_KINDS.find(k => k.value === ef.kind)?.label || ef.kind || "Hide Rule";
+        const penNum = Number(ef.perceptionPenalty); const penFmt = Number.isFinite(penNum) && penNum < 0 ? "\u2212" + Math.abs(penNum) : ef.perceptionPenalty; const penStr = ef.perceptionPenalty ? ` (${penFmt} Perception)` : (ef.stealthMode ? ` (${ef.stealthMode})` : "");
+        chips.push(`Hide: ${hk}${penStr}`);
       } else if (ef.type === "resourcePool") {
         chips.push(`Pool: ${ef.name || ef.id || "resource"} (${ef.max || 1})`);
       } else if (ef.type === "contextualNote") {
@@ -4012,7 +4116,7 @@ function buildStatblockFromDraft(draft) {
 
 function _sbAsciiSigned(n) {
   const v = Math.round(Number(n) || 0);
-  return v >= 0 ? "+" + v : "-" + Math.abs(v);
+  return v >= 0 ? "+" + v : String(v);
 }
 
 function _sbMdNameWithCadence(item) {
@@ -4051,6 +4155,7 @@ function _sbCompactEntryMeta(item) {
   if (item.resolutionKind) ov.resolutionKind = item.resolutionKind;
   if (item.targetScope) ov.targetScope = item.targetScope;
   if (item.standardActionId) ov.standardActionId = item.standardActionId;
+  if (Array.isArray(item.standardActionIds) && item.standardActionIds.length >= 2) ov.standardActionIds = item.standardActionIds.slice();
   if (item.delegateTo) ov.delegateTo = item.delegateTo;
   if (item.delegateActionName) ov.delegateActionName = item.delegateActionName;
   if (Array.isArray(item.delegateActionNames) && item.delegateActionNames.length) ov.delegateActionNames = item.delegateActionNames;
@@ -4419,10 +4524,10 @@ function _captureSbCreatorFocus() {
   if (active.dataset?.sbLang) {
     return { kind: "langChip", lang: active.dataset.sbLang };
   }
-  if (active.classList?.contains("sbCreatorPowerAddBtn") && active.dataset?.powerName) {
-    return { kind: "castPowerAdd", block: active.dataset.castBlock || "0", power: active.dataset.powerName };
+  if (active.classList?.contains("sbCreatorPowerOpenBtn") && active.dataset?.castBlock) {
+    return { kind: "castPowerAdd", block: active.dataset.castBlock || "0", power: "" };
   }
-  if (active.classList?.contains("sbPowerChipRemove") && active.dataset?.powerName) {
+  if (active.classList?.contains("sbCreatorPowerRemove") && active.dataset?.powerName) {
     return { kind: "castPowerRemove", block: active.dataset.castBlock || "0", power: active.dataset.powerName };
   }
   if (active.id) {
@@ -4458,13 +4563,11 @@ function _restoreSbCreatorFocus(snap) {
     const chip = dlg.querySelector(`.pickerChip[data-sb-lang="${esc(snap.lang)}"]`);
     if (focusEl(chip)) return;
   } else if (snap.kind === "castPowerAdd") {
-    const addBtn = dlg.querySelector(`.sbCreatorPowerAddBtn[data-cast-block="${esc(snap.block)}"][data-power-name="${esc(snap.power)}"]`);
-    if (focusEl(addBtn)) return;
-    if (focusEl(getElementById("sbCrCastSearch_" + snap.block))) return;
+    if (focusEl(getElementById("sbCrCastOpenPicker_" + snap.block))) return;
   } else if (snap.kind === "castPowerRemove") {
-    const nextChipRm = dlg.querySelector(`.sbPowerChipRemove[data-cast-block="${esc(snap.block)}"]`);
-    if (focusEl(nextChipRm)) return;
-    if (focusEl(getElementById("sbCrCastSearch_" + snap.block))) return;
+    const nextRowRm = dlg.querySelector(`.sbCreatorPowerRemove[data-cast-block="${esc(snap.block)}"]`);
+    if (focusEl(nextRowRm)) return;
+    if (focusEl(getElementById("sbCrCastOpenPicker_" + snap.block))) return;
   } else if (snap.kind === "id") {
     if (focusEl(getElementById(snap.id))) return;
     if (snap.fallbackId && focusEl(getElementById(snap.fallbackId))) return;
@@ -4546,6 +4649,9 @@ function _ensureStatblockCreatorModal() {
         _sbCreatorDraft.tab = nextTab;
         _renderStatblockCreator({ preserveScroll: false, focusOverride: { kind: "tab", tab: nextTab } });
         getElementById("sbCreatorBody")?.scrollTo({ top: 0 });
+        if (typeof triggerAurebeshDecodeFlash === "function") {
+          triggerAurebeshDecodeFlash(getElementById("sbCreatorBody") || getElementById("sbCreatorTabs"));
+        }
       }
     });
   }
@@ -4759,7 +4865,9 @@ function _sbCreatorPillGroup({
   multi = false,
   selected = [],
   onSelect = null,
-  onToggle = null
+  onToggle = null,
+  groupDataset = null,
+  optionDatasetKey = ""
 }) {
   const wrap = document.createElement("div");
   wrap.className = "sbCreatorPillField";
@@ -4772,6 +4880,9 @@ function _sbCreatorPillGroup({
   group.className = "pickerChips sbCreatorPillGroup";
   group.setAttribute("role", "group");
   if (label) group.setAttribute("aria-label", label);
+  if (groupDataset && typeof groupDataset === "object") {
+    for (const [k, v] of Object.entries(groupDataset)) group.dataset[k] = String(v);
+  }
   const selSet = new Set(multi ? (Array.isArray(selected) ? selected : []) : [value]);
   options.forEach((opt, idx) => {
     const optVal = typeof opt === "string" ? opt : opt.value;
@@ -4781,6 +4892,7 @@ function _sbCreatorPillGroup({
     btn.type = "button";
     btn.className = "pickerChip";
     btn.dataset.value = String(optVal);
+    if (optionDatasetKey) btn.dataset[optionDatasetKey] = String(optVal);
     if (id) btn.id = `${id}_${idx}`;
     btn.setAttribute("aria-pressed", String(isPressed));
     btn.addEventListener("click", () => {
@@ -5012,7 +5124,6 @@ function _renderSbTabIdentity(body, d) {
     id: "sbCrXp", min: "0", max: "999999", step: "10"
   });
   xpIn.disabled = !d.manualXp;
-  if (!d.manualXp) xpIn.title = "Enable manual XP override to edit";
   xpIn.addEventListener("input", () => {
     d.xp = Math.max(0, Math.round(Number(xpIn.value) || 0));
     _updateSbCreatorHeader();
@@ -5037,7 +5148,6 @@ function _renderSbTabIdentity(body, d) {
     id: "sbCrPb", min: "1", max: "12", step: "1"
   });
   pbIn.disabled = !d.manualPb;
-  if (!d.manualPb) pbIn.title = "Enable manual Proficiency Bonus override to edit";
   pbIn.addEventListener("input", () => {
     d.proficiencyBonus = Math.max(1, Math.min(12, Math.round(Number(pbIn.value) || 2)));
   });
@@ -5187,7 +5297,13 @@ function _renderSbTabIdentity(body, d) {
     applyBtn.id = "sbCrScaleApplyBtn";
     applyBtn.className = "primary";
     applyBtn.disabled = !preview.hasChanges;
-    if (!preview.hasChanges) applyBtn.title = "Choose a different target CR to preview scaling changes";
+    if (!preview.hasChanges) {
+      attachInlineDisabledHint(applyBtn, "sbCrScaleDisabledHint", {
+        container: panel,
+        tag: "p",
+        initialText: "Choose a different target CR to preview scaling changes"
+      });
+    }
     applyBtn.addEventListener("click", () => {
       const res = sbCreatorApplyCrScale(d, preview.toCr, { fromCr: baseCr });
       if (res.applied) {
@@ -5230,7 +5346,7 @@ function _renderSbTabCombat(body, d) {
   acCard.className = "sbCreatorCard";
   appendText(acCard, "h3", "Armor Class");
   const acRow = appendText(acCard, "div", "");
-  acRow.className = "sbCreatorGrid";
+  acRow.className = "sbCreatorAcStack";
   const acValIn = _sbCreatorMakeInput("number", d.acValue, { id: "sbCrAc", min: "1", max: "40" });
   acValIn.addEventListener("input", () => {
     const raw = Number(acValIn.value);
@@ -5277,16 +5393,25 @@ function _renderSbTabCombat(body, d) {
     String(d.hpDieSize || SB_CREATOR_SIZE_DIE[d.size] || 8),
     { id: "sbCrHdDie" }
   );
-  const hdPreview = appendText(hdCalcRow, "span", "");
+  const hdPreview = appendText(hpCard, "div", "");
   hdPreview.id = "sbCrHdPreview";
-  hdPreview.className = "muted sbCreatorHdPreview";
+  hdPreview.className = "sbCreatorHdPreview";
 
   const refreshHdCalc = (applyToHp) => {
     d.hpDiceCount = Math.max(1, Math.min(99, Math.round(Number(hdCountIn.value) || 1)));
     d.hpDieSize = Number(hdDieSel.value) || 8;
     const calc = sbCreatorComputeHitDice(d.size, d.hpDiceCount, d.scores.Constitution, d.hpDieSize);
     const flatDisp = calc.flat === 0 ? "" : (calc.flat > 0 ? ` + ${calc.flat}` : ` \u2212 ${Math.abs(calc.flat)}`);
-    hdPreview.textContent = `${calc.count}d${calc.die}${flatDisp} = ${calc.average} HP`;
+    hdPreview.replaceChildren();
+    if (typeof renderFormulaBanner === "function") {
+      renderFormulaBanner(hdPreview, {
+        rule: `${calc.count}d${calc.die} + ${calc.count} × Constitution modifier`,
+        equation: `${calc.count}d${calc.die}${flatDisp}`,
+        total: `${calc.average} HP`
+      });
+    } else {
+      hdPreview.textContent = `${calc.count}d${calc.die}${flatDisp} = ${calc.average} HP`;
+    }
     if (applyToHp) {
       d.hpAverage = calc.average;
       d.hpFormula = calc.formula;
@@ -5329,12 +5454,14 @@ function _renderSbTabCombat(body, d) {
       d.speed[key] = Math.max(0, Math.round(Number(inp.value) || 0));
       if (key === "fly" && d.speed.fly === 0) d.speed.hover = false;
       const hoverChk = getElementById("sbCrSpeedHover");
+      const hoverHint = getElementById("sbCrHoverHint");
       if (hoverChk) {
         hoverChk.disabled = !(d.speed.fly > 0);
         hoverChk.checked = Boolean(d.speed.hover && d.speed.fly > 0);
-        if (hoverChk.disabled) hoverChk.title = "Set a fly speed above 0 ft. to enable hover";
-        else hoverChk.removeAttribute("title");
+        if (hoverChk.disabled) hoverChk.setAttribute("aria-describedby", "sbCrHoverHint");
+        else hoverChk.removeAttribute("aria-describedby");
       }
+      if (hoverHint) hoverHint.hidden = d.speed.fly > 0;
       spdPreview.textContent = sbCreatorFormatSpeedRaw(d.speed);
     });
     _sbCreatorLabeledField(spdGrid, label, inp);
@@ -5344,12 +5471,16 @@ function _renderSbTabCombat(body, d) {
   const hoverChk = _sbCreatorMakeInput("checkbox", "", { id: "sbCrSpeedHover" });
   hoverChk.checked = Boolean(d.speed.hover && d.speed.fly > 0);
   hoverChk.disabled = !(d.speed.fly > 0);
-  if (hoverChk.disabled) hoverChk.title = "Set a fly speed above 0 ft. to enable hover";
+  if (hoverChk.disabled) hoverChk.setAttribute("aria-describedby", "sbCrHoverHint");
   hoverChk.addEventListener("change", () => {
     d.speed.hover = hoverChk.checked;
     spdPreview.textContent = sbCreatorFormatSpeedRaw(d.speed);
   });
   hoverLabel.append(hoverChk, document.createTextNode("Hover"));
+  const hoverHint = appendText(hoverLabel, "span", "(fly > 0 ft.)");
+  hoverHint.id = "sbCrHoverHint";
+  hoverHint.className = "modalDisabledHint";
+  hoverHint.hidden = d.speed.fly > 0;
   spdGrid.append(hoverLabel);
 
   // 6 Ability Scores Card
@@ -5830,7 +5961,7 @@ function _renderSbCombatResolutionFields(container, target, opts) {
   if (target.resolutionKind === "standardAction") {
     const stdPicker = _sbCreatorChoicePicker({
       id: `${idPrefix}StdAct`,
-      label: "Standard action ID",
+      label: "Standard action ID (single)",
       options: SB_CREATOR_STANDARD_ACTION_IDS.map(s => s.value),
       value: target.standardActionId || "dash",
       kind: "standardActionId",
@@ -5840,6 +5971,29 @@ function _renderSbCombatResolutionFields(container, target, opts) {
       onSelect: val => { target.standardActionId = val; touch(); _renderStatblockCreator(); }
     });
     container.append(stdPicker);
+
+    const curIds = Array.isArray(target.standardActionIds) ? target.standardActionIds : [];
+    const multiPills = _sbCreatorPillGroup({
+      id: `${idPrefix}MultiStdActs`,
+      label: "Multi-option standard actions (2+ opens sub-menu, e.g., Cunning Action / Nimble Escape)",
+      options: SB_CREATOR_STANDARD_ACTION_IDS,
+      multi: true,
+      selected: curIds,
+      groupDataset: { sbMultiStdIds: "true" },
+      optionDatasetKey: "stdActionId",
+      onToggle: (optVal) => {
+        const nextIds = Array.isArray(target.standardActionIds) ? target.standardActionIds.slice() : [];
+        const i = nextIds.indexOf(optVal);
+        if (i >= 0) nextIds.splice(i, 1);
+        else nextIds.push(optVal);
+        target.standardActionIds = nextIds;
+        if (nextIds.length === 1) target.standardActionId = nextIds[0];
+        touch();
+        _renderStatblockCreator();
+      }
+    });
+    multiPills.classList.add("is-wide");
+    container.append(multiPills);
   } else if (target.resolutionKind === "delegated") {
     const delPills = _sbCreatorPillGroup({
       id: `${idPrefix}DelTo`,
@@ -5880,7 +6034,7 @@ function _renderSbCombatResolutionFields(container, target, opts) {
       container.append(ptPills);
 
       const mlIn = _sbCreatorMakeInput("number", target.delegateMaxLevel || "", {
-        id: `${idPrefix}DelMaxLvl`, min: "0", max: "9", placeholder: "Optional (0–9)"
+        id: `${idPrefix}DelMaxLvl`, min: "0", max: "9", placeholder: "0–9"
       });
       mlIn.addEventListener("input", () => { target.delegateMaxLevel = mlIn.value.trim(); touch(); });
       _sbCreatorLabeledField(delGrid, "Max power level", mlIn);
@@ -6594,7 +6748,7 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
       eRow.insertBefore(prTrigPills, eGrid);
 
       const prRange = _sbCreatorMakeInput("number", ef.maxRangeFeet || "", {
-        id: `${idPrefix}EffPrRange_${idx}_${eIdx}`, min: "0", max: "500", step: "5", placeholder: "e.g., 5"
+        id: `${idPrefix}EffPrRange_${idx}_${eIdx}`, min: "0", max: "500", step: "5", placeholder: "5"
       });
       prRange.addEventListener("input", () => { ef.maxRangeFeet = prRange.value.trim(); touch(); });
       _sbCreatorLabeledField(eGrid, "Max range (ft.)", prRange);
@@ -6660,13 +6814,13 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
       _sbCreatorLabeledField(eGrid, "Damage bonus", admDmg);
 
       const admMult = _sbCreatorMakeInput("number", ef.damageMultiplier || "", {
-        id: `${idPrefix}EffAdmDmgMult_${idx}_${eIdx}`, min: "0.5", max: "10", step: "0.5", placeholder: "e.g., 2"
+        id: `${idPrefix}EffAdmDmgMult_${idx}_${eIdx}`, min: "0.5", max: "10", step: "0.5", placeholder: "2"
       });
       admMult.addEventListener("input", () => { ef.damageMultiplier = admMult.value.trim(); touch(); });
       _sbCreatorLabeledField(eGrid, "Damage multiplier", admMult);
 
       const admOmForm = _sbCreatorMakeInput("text", ef.onMissFormula || "", {
-        id: `${idPrefix}EffAdmOmForm_${idx}_${eIdx}`, placeholder: "e.g., 5", maxlength: "24"
+        id: `${idPrefix}EffAdmOmForm_${idx}_${eIdx}`, placeholder: "5", maxlength: "24"
       });
       admOmForm.addEventListener("input", () => { ef.onMissFormula = admOmForm.value; touch(); });
       _sbCreatorLabeledField(eGrid, "On-miss damage formula", admOmForm);
@@ -6711,6 +6865,15 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
         onSelect: val => { ef.mode = val; touch(); _renderStatblockCreator(); }
       });
       eRow.insertBefore(drtModePills, eGrid);
+
+      const drtDmgModePills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffDrtDmgMode_${idx}_${eIdx}`,
+        label: "Damage roll mode (optional)",
+        options: SB_CREATOR_DAMAGE_ROLL_MODES,
+        value: ef.damageRollMode || "",
+        onSelect: val => { ef.damageRollMode = val; touch(); _renderStatblockCreator(); }
+      });
+      eRow.insertBefore(drtDmgModePills, eGrid);
 
       const drtCond = _sbCreatorMakeInput("text", ef.condition || "", {
         id: `${idPrefix}EffDrtCond_${idx}_${eIdx}`, placeholder: "e.g., Prone, Restrained", maxlength: "40"
@@ -6757,7 +6920,7 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
       eRow.insertBefore(acPills, eGrid);
 
       const cmMin = _sbCreatorMakeInput("number", ef.critMin || "", {
-        id: `${idPrefix}EffCritMin_${idx}_${eIdx}`, min: "16", max: "20", placeholder: "e.g., 19"
+        id: `${idPrefix}EffCritMin_${idx}_${eIdx}`, min: "16", max: "20", placeholder: "19"
       });
       cmMin.addEventListener("input", () => { ef.critMin = cmMin.value.trim(); touch(); });
       _sbCreatorLabeledField(eGrid, "Crit threshold (16–20)", cmMin);
@@ -6769,7 +6932,7 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
       _sbCreatorLabeledField(eGrid, "Brutal extra dice", cmBrut);
 
       const cmRange = _sbCreatorMakeInput("number", ef.maxRangeFeet || "", {
-        id: `${idPrefix}EffCritRange_${idx}_${eIdx}`, min: "5", max: "120", step: "5", placeholder: "Optional (ft.)"
+        id: `${idPrefix}EffCritRange_${idx}_${eIdx}`, min: "5", max: "120", step: "5", placeholder: "ft."
       });
       cmRange.addEventListener("input", () => { ef.maxRangeFeet = cmRange.value.trim(); touch(); });
       _sbCreatorLabeledField(eGrid, "Max range (ft.)", cmRange);
@@ -6799,7 +6962,7 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
       _sbCreatorLabeledField(eGrid, "Trigger", rrTrig);
 
       const rrThresh = _sbCreatorMakeInput("number", ef.rerollThreshold || "", {
-        id: `${idPrefix}EffRrThresh_${idx}_${eIdx}`, min: "1", max: "12", placeholder: "e.g., 2"
+        id: `${idPrefix}EffRrThresh_${idx}_${eIdx}`, min: "1", max: "12", placeholder: "2"
       });
       rrThresh.addEventListener("input", () => { ef.rerollThreshold = rrThresh.value.trim(); touch(); });
       _sbCreatorLabeledField(eGrid, "Die threshold (≤ N)", rrThresh);
@@ -7313,6 +7476,67 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
       });
       rechSel.addEventListener("change", () => { ef.recharge = rechSel.value; touch(); });
       _sbCreatorLabeledField(eGrid, "Recharge", rechSel);
+    } else if (ef.type === "hideRule") {
+      const kindPills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffHideKind_${idx}_${eIdx}`,
+        label: "Hide rule kind",
+        options: SB_CREATOR_HIDE_RULE_KINDS,
+        value: ef.kind || "obscurementEligibility",
+        onSelect: val => { ef.kind = val; touch(); _renderStatblockCreator(); }
+      });
+      eRow.append(kindPills);
+
+      const condIn = _sbCreatorMakeInput("text", ef.condition || "", {
+        id: `${idPrefix}EffHideCond_${idx}_${eIdx}`, placeholder: "e.g., lightly obscured", maxlength: "160"
+      });
+      condIn.addEventListener("input", () => { ef.condition = condIn.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Condition", condIn);
+
+      const penIn = _sbCreatorMakeInput("number", ef.perceptionPenalty || "", {
+        id: `${idPrefix}EffHidePen_${idx}_${eIdx}`, placeholder: "\u221210", min: "-20", max: "0"
+      });
+      penIn.addEventListener("input", () => { ef.perceptionPenalty = penIn.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Observer Perception penalty", penIn);
+
+      const resIdIn = _sbCreatorMakeInput("text", ef.resourceId || "", {
+        id: `${idPrefix}EffHideRes_${idx}_${eIdx}`, placeholder: "Optional pool ID", maxlength: "80"
+      });
+      resIdIn.addEventListener("input", () => { ef.resourceId = resIdIn.value; touch(); });
+      _sbCreatorLabeledField(eGrid, "Resource pool ID", resIdIn);
+
+      const smPills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffHideMode_${idx}_${eIdx}`,
+        label: "Stealth check mode",
+        options: SB_CREATOR_HIDE_STEALTH_MODES,
+        value: ef.stealthMode || "",
+        onSelect: val => { ef.stealthMode = val; touch(); _renderStatblockCreator(); }
+      });
+      eRow.append(smPills);
+
+      const hideFlags = [
+        ...(ef.requiresZeroMove ? ["requiresZeroMove"] : []),
+        ...(ef.requiresProne ? ["requiresProne"] : []),
+        ...(ef.observerDisadvantage ? ["observerDisadvantage"] : [])
+      ];
+      const flagPills = _sbCreatorPillGroup({
+        id: `${idPrefix}EffHideFlags_${idx}_${eIdx}`,
+        label: "Conditions & observer flags",
+        options: [
+          { value: "requiresZeroMove", label: "Requires 0 ft movement" },
+          { value: "requiresProne", label: "Requires Prone" },
+          { value: "observerDisadvantage", label: "Observer Perception disadvantage" }
+        ],
+        multi: true,
+        selected: hideFlags,
+        onToggle: (key, on) => { ef[key] = Boolean(on); touch(); _renderStatblockCreator(); }
+      });
+      eRow.append(flagPills);
+
+      const noteIn = _sbCreatorMakeInput("text", ef.note || "", {
+        id: `${idPrefix}EffHideNote_${idx}_${eIdx}`, placeholder: "Concise Hide rule note...", maxlength: "240"
+      });
+      noteIn.addEventListener("input", () => { ef.note = noteIn.value; touch(); });
+      _sbCreatorLabeledField(eRow, "Rule note", noteIn, "is-wide");
     } else if (ef.type === "contextualNote") {
       const surfSel = _sbCreatorMakeSelect(
         SB_CREATOR_CONTEXTUAL_SURFACES.map(s => ({ value: s, label: s })),
@@ -7406,7 +7630,6 @@ function _renderSbActionEditorCard(parent, opts) {
     upBtn.type = "button";
     upBtn.id = `${idPrefix}Up_${idx}`;
     upBtn.disabled = idx === 0;
-    if (idx === 0) upBtn.title = "Already first";
     upBtn.setAttribute("aria-label", `Move ${title} ${idx + 1} up`);
     upBtn.addEventListener("click", () => {
       if (idx > 0) {
@@ -7421,7 +7644,6 @@ function _renderSbActionEditorCard(parent, opts) {
     downBtn.type = "button";
     downBtn.id = `${idPrefix}Down_${idx}`;
     downBtn.disabled = idx === list.length - 1;
-    if (idx === list.length - 1) downBtn.title = "Already last";
     downBtn.setAttribute("aria-label", `Move ${title} ${idx + 1} down`);
     downBtn.addEventListener("click", () => {
       if (idx < list.length - 1) {
@@ -7632,7 +7854,6 @@ function _renderSbActionEditorCard(parent, opts) {
           rmModeBtn.className = "sbCreatorRemoveBtn";
           rmModeBtn.id = `${idPrefix}MaRmMode_${idx}_${mIdx}`;
           rmModeBtn.disabled = item.multiattackModes.length <= 1;
-          if (item.multiattackModes.length <= 1) rmModeBtn.title = "Keep at least one routine";
           rmModeBtn.addEventListener("click", () => {
             if (item.multiattackModes.length > 1) {
               item.multiattackModes.splice(mIdx, 1);
@@ -7666,7 +7887,6 @@ function _renderSbActionEditorCard(parent, opts) {
             rmStepBtn.className = "sbCreatorRemoveBtn";
             rmStepBtn.id = `${idPrefix}MaRmStep_${idx}_${mIdx}_${sIdx}`;
             rmStepBtn.disabled = mode.steps.length <= 1;
-            if (mode.steps.length <= 1) rmStepBtn.title = "Keep at least one step";
             rmStepBtn.addEventListener("click", () => {
               if (mode.steps.length > 1) {
                 mode.steps.splice(sIdx, 1);
@@ -7910,7 +8130,6 @@ function _renderSbActionEditorCard(parent, opts) {
         rmHit.type = "button";
         rmHit.className = "sbCreatorRemoveBtn sbCreatorMiniRemove";
         rmHit.disabled = item.attack.hits.length <= 1;
-        if (item.attack.hits.length <= 1) rmHit.title = "Keep at least one damage roll";
         rmHit.setAttribute("aria-label", `Remove damage roll ${hIdx + 1}`);
         rmHit.addEventListener("click", () => {
           if (item.attack.hits.length > 1) {
@@ -8063,7 +8282,6 @@ function _renderSbTabActions(body, d) {
       {
         id: "sbCrAddActionBtn",
         label: "+ Add action",
-        primary: true,
         onAdd: () => {
           d.actions.push({
             name: "",
@@ -8220,7 +8438,7 @@ function _renderSbTabActions(body, d) {
       _sbCreatorLabeledField(spGrid, "Pool ID", spIdIn);
 
       const spMaxIn = _sbCreatorMakeInput("text", sp.max || "2", {
-        id: `sbCrSharedPoolMax_${spIdx}`, placeholder: "e.g., 2", maxlength: "24"
+        id: `sbCrSharedPoolMax_${spIdx}`, placeholder: "2", maxlength: "24"
       });
       spMaxIn.addEventListener("input", () => { sp.max = spMaxIn.value; sp._edited = true; });
       _sbCreatorLabeledField(spGrid, "Max uses", spMaxIn);
@@ -8330,7 +8548,6 @@ function _renderSbTabLegendaryLair(body, d) {
       upBtn.type = "button";
       upBtn.id = "sbCrLegUp_" + idx;
       upBtn.disabled = idx === 0;
-      if (idx === 0) upBtn.title = "Already first";
       upBtn.setAttribute("aria-label", `Move legendary action ${idx + 1} up`);
       upBtn.addEventListener("click", () => {
         if (idx > 0) {
@@ -8345,7 +8562,6 @@ function _renderSbTabLegendaryLair(body, d) {
       downBtn.type = "button";
       downBtn.id = "sbCrLegDown_" + idx;
       downBtn.disabled = idx === d.legendary.actions.length - 1;
-      if (idx === d.legendary.actions.length - 1) downBtn.title = "Already last";
       downBtn.setAttribute("aria-label", `Move legendary action ${idx + 1} down`);
       downBtn.addEventListener("click", () => {
         if (idx < d.legendary.actions.length - 1) {
@@ -8680,7 +8896,6 @@ function _renderSbTabCasting(body, d) {
     const b = appendText(addBtns, "button", label);
     b.type = "button";
     b.id = id;
-    if (!innate) b.className = "restPrimary";
     b.addEventListener("click", () => addBlock(kind, innate));
   }
 
@@ -8731,7 +8946,6 @@ function _renderSbTabCasting(body, d) {
     dcWrap.className = "sbCreatorOverrideField";
     const dcIn = _sbCreatorMakeInput("number", stats.saveDC, { id: "sbCrCastDC_" + bIdx, min: "1", max: "40" });
     dcIn.disabled = !blk.manualDC;
-    if (!blk.manualDC) dcIn.title = "Enable manual Save DC override to edit";
     dcIn.addEventListener("input", () => { blk.saveDC = Math.round(Number(dcIn.value) || stats.autoDC); blk._edited = true; });
     const dcChkLbl = document.createElement("label");
     dcChkLbl.className = "sbCreatorInlineCheck";
@@ -8752,7 +8966,6 @@ function _renderSbTabCasting(body, d) {
     atkWrap.className = "sbCreatorOverrideField";
     const atkIn = _sbCreatorMakeInput("number", stats.attackBonus, { id: "sbCrCastAtk_" + bIdx, min: "-10", max: "30" });
     atkIn.disabled = !blk.manualAttack;
-    if (!blk.manualAttack) atkIn.title = "Enable manual Attack Bonus override to edit";
     atkIn.addEventListener("input", () => { blk.attackBonus = Math.round(Number(atkIn.value) || stats.autoAttack); blk._edited = true; });
     const atkChkLbl = document.createElement("label");
     atkChkLbl.className = "sbCreatorInlineCheck";
@@ -8817,32 +9030,41 @@ function _renderSbTabCasting(body, d) {
     });
     noteWrap.append(noteTa);
 
-    // Selected Powers by Tier (click name to inspect in #infoModal, × to remove)
+    // Selected Powers by Tier (UT-WIZ-5: compact level-grouped hairline list + shared createSearchablePicker modal)
     const selBox = appendText(card, "div", "");
     selBox.className = "sbCreatorSelectedPowers";
     if (!blk.powers.length) {
-      appendText(selBox, "p", "No powers selected yet. Use the canonical power picker below to add powers.").className = "muted sbCreatorEmptyHint";
+      appendText(selBox, "p", "No powers selected yet. Use the button below to add canonical powers.").className = "muted sbCreatorEmptyHint";
     } else {
       for (const tier of blk.powers) {
-        const tRow = appendText(selBox, "div", "");
-        tRow.className = "sbPowerTierRow";
-        appendText(tRow, "span", tier.tier + ":").className = "sbPowerTierLabel muted";
-        const chips = appendText(tRow, "div", "");
-        chips.className = "sbPowerChips";
+        const tGroup = appendText(selBox, "div", "");
+        tGroup.className = "sbPowerTierGroup";
+        appendText(tGroup, "div", tier.tier).className = "sbPowerTierHeading muted";
+        const rowList = appendText(tGroup, "div", "");
+        rowList.className = "sbPowerTierRows";
         for (const pName of tier.list) {
-          const grp = appendText(chips, "span", "");
-          grp.className = "sbPowerChipGroup";
-          const nameBtn = appendText(grp, "button", pName);
+          const pRow = appendText(rowList, "div", "");
+          pRow.className = "swAction sbCreatorPowerItem";
+          const nameBtn = appendText(pRow, "button", "");
           nameBtn.type = "button";
-          nameBtn.className = "sbPowerChipName";
+          nameBtn.className = "rowTrigger sbCreatorPowerName";
+          appendText(nameBtn, "span", pName).className = "rowTriggerTitle";
+          const catalogPow = typeof SW5E_POWERS !== "undefined" ? SW5E_POWERS[pName] : null;
+          if (catalogPow) {
+            const metaParts = [];
+            if (catalogPow.alignment) metaParts.push(catalogPow.alignment);
+            if (catalogPow.castingPeriodText || catalogPow.castingPeriod) metaParts.push(catalogPow.castingPeriodText || catalogPow.castingPeriod);
+            if (catalogPow.concentration) metaParts.push("Concentration");
+            if (metaParts.length) appendText(nameBtn, "small", metaParts.join(" · ")).className = "muted";
+          }
           nameBtn.addEventListener("click", () => {
             if (typeof openRuleElement === "function") {
               openRuleElement({ kind: "power", name: pName }, { trigger: nameBtn, readOnly: true });
             }
           });
-          const rmPBtn = appendText(grp, "button", "×");
+          const rmPBtn = appendText(pRow, "button", "×");
           rmPBtn.type = "button";
-          rmPBtn.className = "sbPowerChipRemove";
+          rmPBtn.className = "sbCreatorPowerRemove";
           rmPBtn.dataset.castBlock = String(bIdx);
           rmPBtn.dataset.powerName = pName;
           rmPBtn.setAttribute("aria-label", `Remove ${pName}`);
@@ -8854,127 +9076,154 @@ function _renderSbTabCasting(body, d) {
       }
     }
 
-    // Searchable Canonical Power Picker (backed by SW5E_POWERS, click-to-inspect + explicit Add/Added)
-    const pickerBox = appendText(card, "div", "");
-    pickerBox.className = "sbCreatorPowerPicker";
-    const pickerBar = appendText(pickerBox, "div", "");
-    pickerBar.className = "sbCreatorPowerPickerBar";
-
-    const searchIn = _sbCreatorMakeInput("search", blk._pickerSearch || "", {
-      id: "sbCrCastSearch_" + bIdx,
-      placeholder: `Search canonical ${blk.kind === "tech" ? "tech" : "force"} powers...`,
-      "aria-label": `Search ${title} powers`,
-      autocomplete: "off"
-    });
-    const lvlFilter = _sbCreatorMakeSelect(
-      [{ value: "all", label: "All levels" }, ...SB_CREATOR_POWER_TIERS.map((lbl, lv) => ({ value: String(lv), label: lbl }))],
-      String(blk._pickerLevel || "all"),
-      { id: "sbCrCastLvlFilter_" + bIdx, "aria-label": "Filter power level" }
-    );
-    pickerBar.append(searchIn, lvlFilter);
-
-    let alignFilter = null;
-    if (blk.kind !== "tech") {
-      alignFilter = _sbCreatorMakeSelect(
-        SB_CREATOR_FORCE_ALIGNMENTS,
-        String(blk._pickerAlignment || "all"),
-        { id: "sbCrCastAlignFilter_" + bIdx, "aria-label": "Filter Force alignment" }
-      );
-      pickerBar.append(alignFilter);
-    }
-
+    // Action row to open shared createSearchablePicker() modal
+    const pickerLaunchRow = appendText(card, "div", "");
+    pickerLaunchRow.className = "sbCreatorCastActions";
     if (blk.innate) {
       const tierSel = _sbCreatorMakeSelect(
         SB_CREATOR_INNATE_TIERS.map(t => ({ value: t.tier, label: "Add as " + t.tier })),
         blk._innateTier || "At will",
         { id: "sbCrCastInnateTier_" + bIdx, "aria-label": "Innate usage tier" }
       );
+      tierSel.className = "sbCreatorCompactSelect";
       tierSel.addEventListener("change", () => { blk._innateTier = tierSel.value; });
-      pickerBar.append(tierSel);
+      pickerLaunchRow.append(tierSel);
     }
-
-    const resultsWrap = appendText(pickerBox, "div", "");
-    resultsWrap.className = "sbCreatorPowerResults";
-    resultsWrap.id = "sbCrCastResults_" + bIdx;
-
-    const allPowers = sbCreatorCanonicalPowers(blk.kind);
-    const renderPowerResults = () => {
-      resultsWrap.replaceChildren();
-      const q = String(blk._pickerSearch || "").trim().toLowerCase();
-      const lv = blk._pickerLevel || "all";
-      const al = blk.kind !== "tech" ? (blk._pickerAlignment || "all") : "all";
-      const filtered = allPowers.filter(p => {
-        if (lv !== "all" && String(p.level) !== lv) return false;
-        if (al !== "all" && String(p.alignment || "") !== al) return false;
-        if (q) {
-          const hay = [
-            p.name,
-            p.alignment || "",
-            ...(Array.isArray(p.roles) ? p.roles : [])
-          ].join(" ").toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      });
-      const shown = filtered.slice(0, 24);
-      if (!shown.length) {
-        appendText(resultsWrap, "p", "No matching canonical powers found.").className = "muted sbCreatorEmptyHint";
-        return;
-      }
-      for (const p of shown) {
-        const row = appendText(resultsWrap, "div", "");
-        row.className = "sbCreatorPowerResultRow";
-
-        const infoBtn = appendText(row, "button", "");
-        infoBtn.type = "button";
-        infoBtn.className = "rowTrigger sbCreatorPowerInfoBtn";
-        appendText(infoBtn, "strong", p.name);
-        const lvlLbl = p.level === 0 ? "At-Will" : sbCreatorOrdinal(p.level) + " level";
-        const metaParts = [lvlLbl];
-        if (p.alignment) metaParts.push(p.alignment);
-        if (p.castingPeriodText || p.castingPeriod) metaParts.push(p.castingPeriodText || p.castingPeriod);
-        if (p.concentration) metaParts.push("Concentration");
-        appendText(infoBtn, "small", metaParts.join(" · ")).className = "muted";
-        infoBtn.addEventListener("click", () => {
-          if (typeof openRuleElement === "function") {
-            openRuleElement({ kind: "power", name: p.name }, { trigger: infoBtn, readOnly: true });
-          }
-        });
-
-        const added = _sbBlockHasPower(blk, p.name);
-        const btn = appendText(row, "button", added ? "Added" : "Add");
-        btn.type = "button";
-        btn.className = added ? "pickerSelectBtn sbCreatorPowerAddBtn is-selected" : "pickerSelectBtn sbCreatorPowerAddBtn";
-        btn.setAttribute("aria-pressed", String(added));
-        btn.dataset.castBlock = String(bIdx);
-        btn.dataset.powerName = p.name;
-        btn.addEventListener("click", () => {
-          if (_sbBlockHasPower(blk, p.name)) _sbRemovePowerFromBlock(blk, p.name);
-          else _sbAddPowerToBlock(blk, p);
-          _renderStatblockCreator({ focusOverride: { kind: "castPowerAdd", block: String(bIdx), power: p.name } });
-        });
-      }
-      if (filtered.length > shown.length) {
-        appendText(resultsWrap, "p", `Showing ${shown.length} of ${filtered.length} powers — refine search to see more.`).className = "muted sbCreatorEmptyHint";
-      }
-    };
-
-    searchIn.addEventListener("input", () => {
-      blk._pickerSearch = searchIn.value;
-      renderPowerResults();
+    const openPickerBtn = appendText(pickerLaunchRow, "button", blk.kind === "tech" ? "+ Add Tech powers" : "+ Add Force powers");
+    openPickerBtn.type = "button";
+    openPickerBtn.id = "sbCrCastOpenPicker_" + bIdx;
+    openPickerBtn.className = "sbCreatorPowerOpenBtn";
+    openPickerBtn.dataset.castBlock = String(bIdx);
+    openPickerBtn.addEventListener("click", () => {
+      _openSbCastPowerPickerModal(blk, bIdx, openPickerBtn);
     });
-    lvlFilter.addEventListener("change", () => {
-      blk._pickerLevel = lvlFilter.value;
-      renderPowerResults();
-    });
-    if (alignFilter) {
-      alignFilter.addEventListener("change", () => {
-        blk._pickerAlignment = alignFilter.value;
-        renderPowerResults();
-      });
-    }
-    renderPowerResults();
   });
+}
+
+function _openSbCastPowerPickerModal(blk, bIdx, trigger) {
+  const isTech = blk.kind === "tech";
+  const allPowers = sbCreatorCanonicalPowers(blk.kind);
+  const byName = new Map(allPowers.map(p => [p.name, p]));
+  const title = isTech ? "Add Tech Powers" : "Add Force Powers";
+  const modal = createModalFrame(title, trigger, { size: "reading", fallbackFocus: trigger });
+  modal.dialog.id = "sbCreatorCastPowerModal";
+  modal.cancel.hidden = true;
+  modal.confirm.textContent = "Done";
+
+  // Optional Force alignment filter & innate usage tier inside picker modal
+  const filterRow = appendText(modal.body, "div", "");
+  filterRow.className = "sbCreatorCastModalFilters";
+  let alignVal = String(blk._pickerAlignment || "all");
+  if (!isTech) {
+    const alignSel = _sbCreatorMakeSelect(
+      SB_CREATOR_FORCE_ALIGNMENTS,
+      alignVal,
+      { id: "sbCrCastModalAlignFilter", "aria-label": "Filter Force alignment" }
+    );
+    alignSel.addEventListener("change", () => {
+      alignVal = alignSel.value;
+      blk._pickerAlignment = alignVal;
+      mountPicker();
+    });
+    filterRow.append(alignSel);
+  }
+  if (blk.innate) {
+    const tierSel = _sbCreatorMakeSelect(
+      SB_CREATOR_INNATE_TIERS.map(t => ({ value: t.tier, label: "Add as " + t.tier })),
+      blk._innateTier || "At will",
+      { id: "sbCrCastModalInnateTier", "aria-label": "Innate usage tier" }
+    );
+    tierSel.addEventListener("change", () => { blk._innateTier = tierSel.value; });
+    filterRow.append(tierSel);
+  }
+  if (!filterRow.childElementCount) filterRow.hidden = true;
+
+  const pickerHost = appendText(modal.body, "div", "");
+  pickerHost.id = "sbCrCastPickerHost";
+
+  const currentSelected = () => {
+    const out = [];
+    for (const t of (blk.powers || [])) {
+      for (const n of (t.list || [])) {
+        if (!out.includes(n)) out.push(n);
+      }
+    }
+    return out;
+  };
+
+  const mountPicker = () => {
+    pickerHost.replaceChildren();
+    const filteredPowers = allPowers.filter(p => {
+      if (!isTech && alignVal !== "all" && String(p.alignment || "") !== alignVal) return false;
+      return true;
+    });
+    const opts = filteredPowers.map(p => p.name);
+    const picker = createSearchablePicker({
+      options: opts,
+      selected: currentSelected(),
+      multi: true,
+      maxSelect: 999,
+      placeholder: `Search canonical ${isTech ? "tech" : "force"} powers...`,
+      searchId: "sbCrCastModalSearch",
+      chipsId: "sbCrCastModalLevelChips",
+      chipsAriaLabel: "Filter power level",
+      previewId: "sbCrCastModalPreview",
+      categoriesOrder: SB_CREATOR_POWER_TIERS,
+      includeAllCategory: true,
+      searchAcrossCategories: true,
+      selectLabel: "Add",
+      selectedLabel: "Added",
+      getCategory: (name) => {
+        const p = byName.get(name);
+        return p ? (SB_CREATOR_POWER_TIERS[p.level] || "At-Will") : "At-Will";
+      },
+      getSummary: (name) => {
+        const p = byName.get(name);
+        if (!p) return "";
+        const lvlLbl = p.level === 0 ? "At-Will" : sbCreatorOrdinal(p.level) + " level";
+        const parts = [lvlLbl];
+        if (p.alignment) parts.push(p.alignment);
+        if (p.castingPeriodText || p.castingPeriod) parts.push(p.castingPeriodText || p.castingPeriod);
+        if (p.concentration) parts.push("Concentration");
+        return parts.join(" · ");
+      },
+      getSearchText: (name) => {
+        const p = byName.get(name);
+        if (!p) return name;
+        return [p.name, p.alignment || "", ...(Array.isArray(p.roles) ? p.roles : [])].join(" ");
+      },
+      getPreview: (name) => {
+        const p = byName.get(name);
+        if (!p) return "";
+        const bits = [];
+        const lvlLbl = p.level === 0 ? "At-Will" : sbCreatorOrdinal(p.level) + " level";
+        bits.push([lvlLbl, p.alignment || (isTech ? "Tech" : "Force"), p.castingPeriodText || p.castingPeriod || "", p.range || "", p.duration || ""].filter(Boolean).join(" · "));
+        if (p.description) bits.push(String(p.description).slice(0, 260) + (String(p.description).length > 260 ? "…" : ""));
+        return bits.join("\n");
+      },
+      onSelect: (_opt, nextSelected) => {
+        const nextSet = new Set(nextSelected || []);
+        const prevList = currentSelected();
+        for (const n of prevList) {
+          if (!nextSet.has(n)) _sbRemovePowerFromBlock(blk, n);
+        }
+        for (const n of nextSet) {
+          if (!_sbBlockHasPower(blk, n)) {
+            const p = byName.get(n);
+            if (p) _sbAddPowerToBlock(blk, p);
+          }
+        }
+      }
+    });
+    pickerHost.append(picker.element);
+  };
+
+  mountPicker();
+  modal.dialog.addEventListener("close", () => {
+    _renderStatblockCreator({ focusOverride: { kind: "castPowerAdd", block: String(bIdx), power: "" } });
+  });
+  modal.dialog.showModal();
+  getElementById("sbCrCastModalSearch")?.focus({ preventScroll: true });
 }
 
 function _renderSbTabTraits(body, d) {
@@ -9062,7 +9311,6 @@ function _renderSbTabTraits(body, d) {
       upBtn.type = "button";
       upBtn.id = "sbCrTraitUp_" + idx;
       upBtn.disabled = idx === 0;
-      if (idx === 0) upBtn.title = "Already first";
       upBtn.setAttribute("aria-label", `Move trait ${idx + 1} up`);
       upBtn.addEventListener("click", () => {
         if (idx > 0) {
@@ -9077,7 +9325,6 @@ function _renderSbTabTraits(body, d) {
       downBtn.type = "button";
       downBtn.id = "sbCrTraitDown_" + idx;
       downBtn.disabled = idx === d.traits.length - 1;
-      if (idx === d.traits.length - 1) downBtn.title = "Already last";
       downBtn.setAttribute("aria-label", `Move trait ${idx + 1} down`);
       downBtn.addEventListener("click", () => {
         if (idx < d.traits.length - 1) {
@@ -9245,16 +9492,22 @@ function _renderSbTabTraits(body, d) {
   const expBtns = appendText(expCard, "div", "");
   expBtns.className = "row wrap sbCreatorExportBtns";
 
+  const exportDisabledHintId = "sbCrExportDisabledHint";
   const makeExpBtn = (id, label, onClick, primary = false) => {
     const b = appendText(expBtns, "button", label);
     b.type = "button";
     b.id = id;
     if (primary) b.className = "restPrimary";
     b.disabled = !initialBuild.sb;
-    if (!initialBuild.sb) b.title = initialBuild.errors[0]?.message || "Complete required fields to export";
+    if (!initialBuild.sb) b.setAttribute("aria-describedby", exportDisabledHintId);
     b.addEventListener("click", onClick);
     return b;
   };
+  if (!initialBuild.sb) {
+    const expHint = appendText(expCard, "p", initialBuild.errors[0]?.message || "Complete required fields to export");
+    expHint.id = exportDisabledHintId;
+    expHint.className = "modalDisabledHint";
+  }
 
   makeExpBtn("sbCrExportJsonBtn", "Download JSON", () => {
     const liveSb = getLiveBuiltSb().sb;
@@ -9410,10 +9663,16 @@ function _renderStatblockCreator(opts = {}) {
   _updateSbCreatorWarningsBanner();
   _updateSbCreatorErrorBanner();
 
-  // Tabs
+  // Tabs (UT-WIZ-2 / DS-3: borderless underline tabs + mobile jump menu mirroring .creatorStepper)
   const tabsEl = getElementById("sbCreatorTabs");
   if (tabsEl) {
     tabsEl.replaceChildren();
+    const mobWrap = document.createElement("div");
+    mobWrap.className = "sbCreatorTabsMobile";
+    const mobSel = document.createElement("select");
+    mobSel.id = "sbCreatorMobileTabSelect";
+    mobSel.className = "creatorMobileStepSelect";
+    mobSel.setAttribute("aria-label", "Jump to statblock section");
     SB_CREATOR_TABS.forEach((tab, idx) => {
       const btn = appendText(tabsEl, "button", `${idx + 1}. ${tab.label}`);
       const isSelected = d.tab === tab.id;
@@ -9429,8 +9688,27 @@ function _renderStatblockCreator(opts = {}) {
         d.tab = tab.id;
         _renderStatblockCreator({ preserveScroll: false, focusOverride: { kind: "tab", tab: tab.id } });
         getElementById("sbCreatorBody")?.scrollTo({ top: 0 });
+        if (typeof triggerAurebeshDecodeFlash === "function") {
+          triggerAurebeshDecodeFlash(getElementById("sbCreatorBody") || tabsEl);
+        }
       });
+      const opt = document.createElement("option");
+      opt.value = tab.id;
+      opt.textContent = `Step ${idx + 1} of ${SB_CREATOR_TABS.length}: ${tab.label}`;
+      if (isSelected) opt.selected = true;
+      mobSel.append(opt);
     });
+    mobSel.addEventListener("change", () => {
+      if (!mobSel.value) return;
+      d.tab = mobSel.value;
+      _renderStatblockCreator({ preserveScroll: false, focusOverride: { kind: "id", id: "sbCreatorMobileTabSelect" } });
+      getElementById("sbCreatorBody")?.scrollTo({ top: 0 });
+      if (typeof triggerAurebeshDecodeFlash === "function") {
+        triggerAurebeshDecodeFlash(getElementById("sbCreatorBody") || tabsEl);
+      }
+    });
+    mobWrap.append(mobSel);
+    tabsEl.append(mobWrap);
     const activeTabBtn = tabsEl.querySelector('.sbCreatorTab[aria-selected="true"]');
     try { activeTabBtn?.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch {}
   }
@@ -9519,4 +9797,5 @@ function openStatblockCreatorModal(trigger = null, opts = {}) {
 if (typeof globalThis !== "undefined") {
   globalThis.SB_CREATOR_EFFECT_TYPES = SB_CREATOR_EFFECT_TYPES;
   globalThis.SB_CREATOR_TARGET_SCOPES = SB_CREATOR_TARGET_SCOPES;
+  globalThis.SB_CREATOR_DAMAGE_ROLL_MODES = SB_CREATOR_DAMAGE_ROLL_MODES;
 }

@@ -5926,7 +5926,14 @@ const SW5E_POWERS = [
     "level": 1,
     "alignment": "Universal",
     "castingPeriod": "None",
-    "castingPeriodText": "Special",
+    "castingPeriodText": "Special (with Attack action)",
+    "castingTimingKind": "attackActionRider",
+    "weaponRider": {
+      "phase": "replaceAttack",
+      "weaponScope": "melee",
+      "hideInFreeAction": true,
+      "consumesWeaponAmmo": false
+    },
     "range": "Self",
     "duration": "1 round",
     "concentration": false,
@@ -21067,7 +21074,23 @@ const SW5E_POWERS = [
     "level": 0,
     "alignment": "",
     "castingPeriod": "None",
-    "castingPeriodText": "Special",
+    "castingPeriodText": "1 action or 1 minute",
+    "castingModes": [
+      {
+        "id": "attack",
+        "label": "Attack droid or construct (1 action)",
+        "castingPeriod": "Action",
+        "castingPeriodText": "1 action",
+        "summary": "Melee tech attack vs. droid or construct for energy damage."
+      },
+      {
+        "id": "object",
+        "label": "Break or tear object (1 minute)",
+        "castingPeriod": "Minute",
+        "castingPeriodText": "1 minute",
+        "summary": "Break or tear an unenhanced unattended structure or object up to 1 foot (longer casting time: spend your action each turn and maintain Concentration while casting)."
+      }
+    ],
     "range": "Touch",
     "duration": "Instantaneous",
     "concentration": false,

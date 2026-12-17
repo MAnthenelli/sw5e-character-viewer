@@ -31,6 +31,8 @@ const _gmRosterUi = {
   groupSelectedIds: [],
   groupSquadName: "",
   editingZoneKey: "", // "combatant:<id>" | "squad:<id>" | "wave:<id>"
+  reconcilingDetachedId: "",
+  reconcileSearch: "",
   editingSideKey: "", // "combatant:<id>" | "squad:<id>"
   stagingWaveId: "", // waveId currently showing inline "Stage existing units" picker
   // Pass 7.17a: Live SW5e Encounter Difficulty readout state
@@ -233,10 +235,45 @@ function buildGmCombatantFromLinkedPc(slot, opts = {}) {
   const wisMod = typeof effectiveModifier === "function" ? effectiveModifier(profile, session, "Wisdom", conds) : _gmRosterDexMod(wisScore);
   const passivePerception = Math.trunc(10 + wisMod + percRank * prof + halfProfPerc + percPassiveBonus + (Number(session.statModifiers?.passivePerception) || 0));
 
+  const isDetached = Boolean(opts?.detached);
+  const resolvedName = String(opts?.name || slot.name || profile.name || "Party Member").trim();
+  if (isDetached) {
+    profile.name = resolvedName;
+    if (opts?.resetCombatState) {
+      session.hp = maxHp;
+      session.temp = 0;
+      session.conditions = [];
+      session.effects = [];
+      if (typeof endConcentration === "function") {
+        endConcentration(session, "", { reason: "prune", skipGmNotify: true });
+      } else {
+        delete session.concentration;
+      }
+    }
+    return {
+      kind: "linked-pc",
+      slotId: null,
+      detached: true,
+      detachedActor: { profile, session },
+      name: resolvedName,
+      side,
+      ac,
+      hp: opts?.resetCombatState ? maxHp : hp,
+      maxHp,
+      tempHp: opts?.resetCombatState ? 0 : tempHp,
+      dexScore,
+      initiativeMod,
+      initiative: null,
+      passivePerception,
+      saves,
+      concentration: opts?.resetCombatState ? "" : String(session.concentration || "").trim()
+    };
+  }
+
   return {
     kind: "linked-pc",
     slotId: String(slot.id || ""),
-    name: String(slot.name || profile.name || "Party Member").trim(),
+    name: resolvedName,
     side,
     ac,
     hp,
@@ -358,8 +395,8 @@ function buildGmCombatantFromStatblock(sb, opts = {}) {
     waveId: opts.waveId ? String(opts.waveId) : null,
     legendaryActionsMax: legendaryMax,
     legendaryActionsRemaining: legendaryMax,
-    statblockId: !isHomebrew && sb.id ? String(sb.id) : null,
-    customStatblock: isHomebrew ? _gmRosterClone(sb) : null
+    statblockId: opts.statblockSlotId ? String(opts.statblockSlotId) : (!isHomebrew && sb.id ? String(sb.id) : null),
+    customStatblock: (!opts.statblockSlotId && isHomebrew) ? _gmRosterClone(sb) : null
   };
 
   if (typeof resolveGmCombatantRechargeAbilities === "function") {
@@ -632,10 +669,94 @@ function openGmImportCharacter(trigger = null) {
   return true;
 }
 
+function _gmEnsureStatblockRegisteredInLibrary(sb, opts = {}) {
+  if (!sb || typeof sb !== "object") return null;
+  if (typeof app !== "object" || !app || !Array.isArray(app.slots)) return null;
+  const preferredSlotId = opts.slotId ? String(opts.slotId).trim() : "";
+  if (preferredSlotId) {
+    const exact = app.slots.find(s => s && s.id === preferredSlotId && s.character?.profile?.isStatblock);
+    if (exact) return exact;
+  }
+  const normName = String(sb.name || "").trim().toLowerCase();
+  const normCr = String(sb.cr ?? "").trim().toLowerCase();
+  const existing = app.slots.find(s => {
+    if (!s || !s.character?.profile?.isStatblock) return false;
+    const sSb = s.character.profile.statblock || null;
+    if (!sSb) return false;
+    if (sb.id && (s.id === sb.id || sSb.id === sb.id)) return true;
+    return normName && String(sSb.name || s.name || "").trim().toLowerCase() === normName
+      && String(sSb.cr ?? "").trim().toLowerCase() === normCr;
+  });
+  if (existing) return existing;
+
+  const clonedSb = _gmRosterClone(sb);
+  const charObj = typeof statblockToCharacter === "function"
+    ? statblockToCharacter(clonedSb)
+    : (typeof _gmBuildCustomStatblockSlotCharacter === "function"
+        ? _gmBuildCustomStatblockSlotCharacter(clonedSb, clonedSb.name)
+        : {
+            profile: {
+              id: "sb_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+              name: String(clonedSb.name || "Custom Statblock").trim() || "Custom Statblock",
+              isStatblock: true,
+              statblock: clonedSb
+            },
+            session: {
+              hp: Number.isFinite(Number(clonedSb.hp?.average)) ? Math.max(1, Math.trunc(Number(clonedSb.hp.average))) : 10,
+              temp: 0,
+              effects: [],
+              spent: {},
+              limitedSpent: {},
+              rechargeSpent: {}
+            }
+          });
+
+  if (typeof registerLibrarySlotsBatch === "function") {
+    const res = registerLibrarySlotsBatch([{
+      preferredId: preferredSlotId || String(clonedSb.id || "").trim() || "",
+      character: charObj,
+      name: charObj.profile.name
+    }], { persist: true });
+    if (res && Array.isArray(res.createdSlots) && res.createdSlots.length) {
+      return res.createdSlots[0];
+    }
+  }
+  if (typeof createCharacterSlot === "function") {
+    const rec = createCharacterSlot(charObj, { activate: false, render: false });
+    if (rec) return rec;
+  }
+  return null;
+}
+
+function _gmEnsureCharacterSlotRegisteredInLibrary(slot) {
+  if (!slot || !slot.character || !slot.character.profile) return slot;
+  if (typeof app !== "object" || !app || !Array.isArray(app.slots)) return slot;
+  if (slot.id) {
+    const existing = app.slots.find(s => s && s.id === slot.id);
+    if (existing) return existing;
+  }
+  const slotName = String(slot.name || slot.character.profile.name || "Character").trim() || "Character";
+  if (typeof registerLibrarySlotsBatch === "function") {
+    const res = registerLibrarySlotsBatch([{
+      preferredId: slot.id || "",
+      character: _gmRosterClone(slot.character),
+      name: slotName
+    }], { persist: true });
+    if (res && Array.isArray(res.createdSlots) && res.createdSlots.length) {
+      return res.createdSlots[0];
+    }
+  }
+  if (typeof createCharacterSlot === "function") {
+    const rec = createCharacterSlot(_gmRosterClone(slot.character), { activate: false, render: false });
+    if (rec) return rec;
+  }
+  return slot;
+}
+
 function addImportedStatblocksToGmEncounter(statblocks, opts = {}) {
   const enc = _gmResolveRosterEncounter(opts);
   if (!enc || !Array.isArray(statblocks) || !statblocks.length || typeof addGmCombatant !== "function") {
-    return { added: [], encounterName: enc ? enc.name : "" };
+    return { added: [], encounterName: enc ? enc.name : "", registeredSlotIds: [] };
   }
   const side = opts.side || _gmRosterUi.sbSide || "enemy";
   const targetZone = opts.zone !== undefined
@@ -646,10 +767,17 @@ function addImportedStatblocksToGmEncounter(statblocks, opts = {}) {
     : (enc.waves.find(w => w.id === _gmRosterUi.sbTargetWaveId && !w.deployed)?.id || null);
   const existingNames = enc.combatants.map(c => c.name);
   const added = [];
-  for (const sb of statblocks) {
+  const registeredSlotIds = [];
+  for (let i = 0; i < statblocks.length; i++) {
+    const sb = statblocks[i];
     if (!sb || typeof sb !== "object") continue;
+    const libSlot = _gmEnsureStatblockRegisteredInLibrary(sb, {
+      slotId: Array.isArray(opts.slotIds) ? opts.slotIds[i] : null
+    });
+    if (libSlot && libSlot.id) registeredSlotIds.push(libSlot.id);
     const spec = buildGmCombatantFromStatblock(sb, {
-      homebrew: true,
+      homebrew: !libSlot,
+      statblockSlotId: libSlot ? libSlot.id : "",
       side,
       zone: targetZone,
       waveId: targetWave
@@ -664,32 +792,34 @@ function addImportedStatblocksToGmEncounter(statblocks, opts = {}) {
       added.push(created);
     }
   }
-  return { added, encounterName: enc.name };
+  return { added, encounterName: enc.name, registeredSlotIds };
 }
 
 function addImportedCharacterSlotToGmEncounter(slot, opts = {}) {
   const enc = _gmResolveRosterEncounter(opts);
   if (!enc || !slot || !slot.character || !slot.character.profile || typeof addGmCombatant !== "function") {
-    return { added: null, encounterName: enc ? enc.name : "" };
+    return { added: null, encounterName: enc ? enc.name : "", registeredSlotId: null };
   }
+  const registeredSlot = _gmEnsureCharacterSlotRegisteredInLibrary(slot) || slot;
   let spec = null;
-  if (slot.character.profile.isStatblock && slot.character.profile.statblock) {
-    spec = buildGmCombatantFromStatblock(slot.character.profile.statblock, {
-      homebrew: true,
+  if (registeredSlot.character.profile.isStatblock && registeredSlot.character.profile.statblock) {
+    spec = buildGmCombatantFromStatblock(registeredSlot.character.profile.statblock, {
+      homebrew: !registeredSlot.id,
+      statblockSlotId: registeredSlot.id || "",
       side: opts.side || _gmRosterUi.sbSide || "enemy"
     });
   } else {
-    spec = buildGmCombatantFromLinkedPc(slot, {
+    spec = buildGmCombatantFromLinkedPc(registeredSlot, {
       side: opts.side || _gmRosterUi.binderSide || "party"
     });
   }
-  if (!spec) return { added: null, encounterName: enc.name };
+  if (!spec) return { added: null, encounterName: enc ? enc.name : "", registeredSlotId: registeredSlot.id || null };
   const existingNames = enc.combatants.map(c => c.name);
   if (existingNames.some(n => n.toLowerCase() === spec.name.toLowerCase())) {
     spec.name = _gmRosterNextCopyName(spec.name, existingNames);
   }
   const created = addGmCombatant(spec);
-  return { added: created || null, encounterName: enc.name };
+  return { added: created || null, encounterName: enc.name, registeredSlotId: registeredSlot.id || null };
 }
 
 /* ---------- UI Rendering (#gmRosterSlot) ---------- */
@@ -1174,22 +1304,33 @@ function _renderAddCombatantPanel(enc) {
       ]));
       const list = _gmEl("div", { id: "gmBinderPickerList", className: "gmPickerList", role: "list" });
       for (const pc of pcs) {
-        const alreadyIn = enc.combatants.some(c => c.kind === "linked-pc" && c.slotId === pc.slotId);
+        const alreadyIn = enc.combatants.some(c => c.kind === "linked-pc" && !c.detached && c.slotId === pc.slotId);
         const addBtn = _gmEl("button", {
           type: "button",
           className: "gmMiniBtn gmAddActionBtn",
-          "data-binder-slot-id": pc.slotId
+          "data-binder-slot-id": pc.slotId,
+          "data-binder-add-mode": alreadyIn ? "copy" : "live"
         }, alreadyIn ? "Add copy" : "Add PC");
         addBtn.addEventListener("click", () => {
           if (typeof addGmCombatant !== "function") return;
-          const spec = buildGmCombatantFromLinkedPc(pc.slot, { side: _gmRosterUi.binderSide });
+          const copyName = alreadyIn
+            ? _gmRosterNextCopyName(pc.name, enc.combatants.map(c => c.name))
+            : null;
+          const spec = buildGmCombatantFromLinkedPc(pc.slot, {
+            side: _gmRosterUi.binderSide,
+            detached: alreadyIn,
+            name: copyName
+          });
           if (!spec) return;
-          if (alreadyIn) spec.name = _gmRosterNextCopyName(spec.name, enc.combatants.map(c => c.name));
           const created = addGmCombatant(spec);
           if (created) {
             if (typeof renderGmWorkspace === "function") renderGmWorkspace();
             const sideTxt = typeof _gmSideLabel === "function" ? _gmSideLabel(created.side) : created.side;
-            _gmRosterNotify("Added " + created.name + " (" + sideTxt + ") from Binder.");
+            _gmRosterNotify(
+              alreadyIn
+                ? ("Added independent copy " + created.name + " (" + sideTxt + "; detached from live sheet).")
+                : ("Added " + created.name + " (" + sideTxt + ") from Binder.")
+            );
           }
         });
         list.appendChild(_gmEl("div", { className: "gmPickerRow", role: "listitem" }, [
@@ -1197,7 +1338,8 @@ function _renderAddCombatantPanel(enc) {
             _gmEl("span", { className: "gmPickerTitle" }, pc.name),
             _gmEl("span", { className: "gmPickerMeta" },
               (pc.subtitle ? (pc.subtitle + " \u00b7 ") : "") +
-              "AC " + pc.ac + " \u00b7 HP " + pc.hp + "/" + pc.maxHp + " \u00b7 Init " + _gmRosterSigned(pc.initiativeMod))
+              "AC " + pc.ac + " \u00b7 HP " + pc.hp + "/" + pc.maxHp + " \u00b7 Init " + _gmRosterSigned(pc.initiativeMod) +
+              (alreadyIn ? " \u00b7 In encounter (copy is independent)" : ""))
           ]),
           addBtn
         ]));
@@ -1572,8 +1714,8 @@ function _renderSquadRosterRow(enc, sq, members) {
     className: "gmRosterNameBtn" + (canInspectSquad ? "" : " is-disabled") + (isSquadPreviewing ? " is-previewing" : ""),
     "data-gm-inspect-turn": canInspectSquad ? squadTurnKey : null,
     "aria-current": isSquadPreviewing ? "true" : null,
-    disabled: !canInspectSquad,
-    title: !canInspectSquad ? "No active squad members in turn order" : null
+    "aria-label": !canInspectSquad ? (sq.name + " (no active squad members in turn order)") : null,
+    disabled: !canInspectSquad
   }, sq.name);
   if (canInspectSquad) {
     squadNameBtn.addEventListener("click", () => {
@@ -1592,6 +1734,7 @@ function _renderSquadRosterRow(enc, sq, members) {
           squadNameBtn,
           _gmEl("span", { className: sideClass }, sideLabel),
           _gmEl("span", { className: "gmTag is-inspecting" }, "Squad \u00d7" + members.length),
+          !canInspectSquad ? _gmEl("span", { className: "gmTag is-muted", "data-gm-roster-status-cue": "no-active-squad" }, "No active members") : null,
           sq.zone ? _gmEl("span", { className: "gmTag" }, sq.zone) : null
         ]),
         _gmEl("div", { className: "gmRosterMeta" }, metaParts.join(" \u00b7 "))
@@ -1804,10 +1947,15 @@ function _renderSoloRosterRow(enc, c) {
     "data-duplicate-combatant-id": c.id
   }, "Duplicate");
   dupBtn.addEventListener("click", () => {
+    const wasLiveLinked = (c.kind === "linked-pc" || c.kind === "linked-companion") && !c.detached;
     const copy = duplicateGmCombatant(c.id);
     if (copy) {
       if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-      _gmRosterNotify("Duplicated " + c.name + " as " + copy.name + ".");
+      _gmRosterNotify(
+        wasLiveLinked && copy.detached
+          ? ("Duplicated " + c.name + " as independent copy " + copy.name + " (detached from live sheet).")
+          : ("Duplicated " + c.name + " as " + copy.name + ".")
+      );
     }
   });
 
@@ -1841,8 +1989,8 @@ function _renderSoloRosterRow(enc, c) {
     className: "gmRosterNameBtn" + (canInspectSolo ? "" : " is-disabled") + (isSoloPreviewing ? " is-previewing" : ""),
     "data-gm-inspect-turn": canInspectSolo ? soloTurnKey : null,
     "aria-current": isSoloPreviewing ? "true" : null,
-    disabled: !canInspectSolo,
-    title: !canInspectSolo ? (c.defeated ? "Defeated combatant is not in active turn order" : "Staged combatant is not in active turn order") : null
+    "aria-label": !canInspectSolo ? (c.name + (c.defeated ? " (defeated; not in active turn order)" : " (staged; not in active turn order)")) : null,
+    disabled: !canInspectSolo
   }, c.name);
   if (canInspectSolo) {
     soloNameBtn.addEventListener("click", () => {
@@ -1857,6 +2005,52 @@ function _renderSoloRosterRow(enc, c) {
   const isDetachedCombatant = Boolean(
     c.detached || (typeof resolveCombatantActor === "function" && resolveCombatantActor(c)?.detached)
   );
+  const reconcilingDetached = _gmRosterUi.reconcilingDetachedId === c.id;
+  const availablePcSlotsForLink = (isDetachedCombatant && c.kind === "linked-pc" && typeof app === "object" && app && Array.isArray(app.slots))
+    ? app.slots.filter(s => s && s.character?.profile && !s.character.profile.isStatblock)
+    : [];
+  const hasDetachedPortableData = Boolean(
+    isDetachedCombatant && c.kind === "linked-pc" && (c.detachedActor?.profile || c.detachedActor?.session || c.profile || c.session)
+  );
+  if (isDetachedCombatant && c.kind === "linked-pc" && typeof reconcileDetachedGmCombatantToLibrary === "function") {
+    const recoveryBtns = [];
+    if (hasDetachedPortableData) {
+      const saveLibBtn = _gmEl("button", {
+        type: "button",
+        className: "gmMiniBtn gmPrimaryBtn",
+        "data-gm-save-detached-id": c.id
+      }, "Save to Library");
+      saveLibBtn.addEventListener("click", () => {
+        const res = reconcileDetachedGmCombatantToLibrary(c.id, { action: "save-new" });
+        if (res && res.ok) {
+          _gmRosterUi.reconcilingDetachedId = "";
+          if (typeof renderSheetMenu === "function") {
+            try { renderSheetMenu(); } catch {}
+          }
+          if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+          _gmRosterNotify("Saved " + c.name + " to Library (live linked).");
+        }
+      });
+      recoveryBtns.push(saveLibBtn);
+    }
+    if (availablePcSlotsForLink.length > 0) {
+      const linkLibBtn = _gmEl("button", {
+        type: "button",
+        className: "gmMiniBtn" + (reconcilingDetached ? " is-active" : ""),
+        "data-gm-link-detached-id": c.id,
+        "aria-expanded": String(reconcilingDetached)
+      }, "Link to Library");
+      linkLibBtn.addEventListener("click", () => {
+        _gmRosterUi.reconcilingDetachedId = reconcilingDetached ? "" : c.id;
+        _gmRosterUi.reconcileSearch = "";
+        if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+      });
+      recoveryBtns.push(linkLibBtn);
+    }
+    if (recoveryBtns.length) {
+      actions.unshift(...recoveryBtns);
+    }
+  }
   const rowBody = [
     _gmEl("div", { className: "gmRosterRowMain" }, [
       _gmEl("div", { className: "gmRosterRowInfo" }, [
@@ -1869,6 +2063,7 @@ function _renderSoloRosterRow(enc, c) {
             "data-gm-detached-badge": "true"
           }, "Detached") : null,
           c.zone ? _gmEl("span", { className: "gmTag" }, c.zone) : null,
+          (c.staged && !c.defeated) ? _gmEl("span", { className: "gmTag is-acting", "data-gm-roster-status-cue": "staged" }, "Staged") : null,
           c.defeated ? _gmEl("span", { className: "gmTag is-enemy" }, "Defeated") : null
         ]),
         (() => {
@@ -1924,6 +2119,87 @@ function _renderSoloRosterRow(enc, c) {
       if (typeof renderGmWorkspace === "function") renderGmWorkspace();
       _gmRosterNotify(nextZone ? ("Tagged " + c.name + " in " + nextZone + ".") : ("Cleared zone on " + c.name + "."));
     }, "Assign zone"));
+  }
+
+  if (reconcilingDetached && availablePcSlotsForLink.length > 0) {
+    const targetNameNorm = String(c.name || "").trim().toLowerCase();
+    const sortedBaseSlots = availablePcSlotsForLink
+      .slice()
+      .sort((a, b) => {
+        const aName = String(a.name || a.character?.profile?.name || "").trim().toLowerCase();
+        const bName = String(b.name || b.character?.profile?.name || "").trim().toLowerCase();
+        const aExact = aName === targetNameNorm ? 0 : 1;
+        const bExact = bName === targetNameNorm ? 0 : 1;
+        if (aExact !== bExact) return aExact - bExact;
+        return aName.localeCompare(bName);
+      });
+
+    const pillsHost = _gmEl("div", { className: "gmDetachedLinkPills", role: "group", "aria-label": "Library characters" });
+    const _renderDetachedLinkPills = () => {
+      const searchNorm = String(_gmRosterUi.reconcileSearch || "").trim().toLowerCase();
+      const filtered = sortedBaseSlots.filter(s => {
+        if (!searchNorm) return true;
+        const nm = String(s.name || s.character?.profile?.name || "").toLowerCase();
+        const cls = String(s.character?.profile?.className || "").toLowerCase();
+        return nm.includes(searchNorm) || cls.includes(searchNorm);
+      });
+      const slotBtns = filtered.map(slot => {
+        const prof = slot.character?.profile || {};
+        const sName = String(slot.name || prof.name || "Character").trim();
+        const metaParts = [];
+        if (prof.className) metaParts.push(prof.className);
+        if (prof.level) metaParts.push("Lvl " + prof.level);
+        const label = sName + (metaParts.length ? (" · " + metaParts.join(" ")) : "");
+        const isNameMatch = sName.toLowerCase() === targetNameNorm;
+        const btn = _gmEl("button", {
+          type: "button",
+          className: "gmChoicePill" + (isNameMatch ? " is-suggested" : ""),
+          "data-gm-link-target-slot-id": slot.id
+        }, label);
+        btn.addEventListener("click", () => {
+          if (typeof reconcileDetachedGmCombatantToLibrary !== "function") return;
+          const res = reconcileDetachedGmCombatantToLibrary(c.id, {
+            action: "link-existing",
+            targetSlotId: slot.id
+          });
+          if (res && res.ok) {
+            _gmRosterUi.reconcilingDetachedId = "";
+            _gmRosterUi.reconcileSearch = "";
+            if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+            _gmRosterNotify("Linked " + c.name + " to " + sName + " in Library.");
+          }
+        });
+        return btn;
+      });
+      pillsHost.replaceChildren(
+        ...(slotBtns.length ? slotBtns : [_gmEl("span", { className: "gmRosterMeta" }, "No matching characters in Library.")])
+      );
+    };
+    _renderDetachedLinkPills();
+
+    const linkBarChildren = [
+      _gmEl("span", { className: "gmFieldLabel" }, "Link to Library character")
+    ];
+    if (availablePcSlotsForLink.length > 6) {
+      const searchIn = _gmEl("input", {
+        type: "search",
+        className: "gmTextInput gmCompactSearchInput",
+        value: _gmRosterUi.reconcileSearch,
+        placeholder: "Filter Library characters...",
+        "aria-label": "Filter Library characters"
+      });
+      searchIn.addEventListener("input", () => {
+        _gmRosterUi.reconcileSearch = searchIn.value;
+        _renderDetachedLinkPills();
+      });
+      linkBarChildren.push(searchIn);
+    }
+
+    linkBarChildren.push(pillsHost);
+    rowBody.push(_gmEl("div", {
+      className: "gmInlineChoiceBar gmDetachedLinkBar",
+      "data-gm-detached-link-editor": c.id
+    }, linkBarChildren));
   }
 
   return _gmEl("div", {
@@ -2013,12 +2289,14 @@ function _renderWavesPanel(enc) {
         if (typeof renderGmWorkspace === "function") renderGmWorkspace();
       });
 
+      const deployHintId = "gmWaveDeployHint-" + w.id;
       const deployBtn = _gmEl("button", {
         type: "button",
         className: "gmPrimaryBtn gmCompactBtn",
         "data-deploy-wave-id": w.id,
         disabled: stagedCombatants.length === 0,
-        title: stagedCombatants.length === 0 ? "Stage at least one combatant or squad into this wave first" : null
+        "aria-label": stagedCombatants.length === 0 ? ("Deploy " + w.name + " (stage at least one combatant or squad first)") : null,
+        "aria-describedby": stagedCombatants.length === 0 ? deployHintId : null
       }, "Deploy Wave");
       deployBtn.addEventListener("click", () => {
         const count = stagedCombatants.length;
@@ -2136,6 +2414,12 @@ function _renderWavesPanel(enc) {
         ]));
       }
       cardBody.push(_gmEl("div", { className: "gmWaveMembers", role: "list" }, stagedItems));
+    } else if (!w.deployed) {
+      cardBody.push(_gmEl("div", {
+        id: "gmWaveDeployHint-" + w.id,
+        className: "gmRosterHint",
+        "data-gm-wave-deploy-hint": w.id
+      }, "Stage at least one combatant or squad into this wave to deploy."));
     }
 
     if (isStaging && !w.deployed) {
@@ -2483,7 +2767,8 @@ function renderGmRosterPane(slotEl, ctx = {}) {
     id: "gmRollNpcInitBtn",
     className: "gmSecondaryBtn gmCompactBtn",
     disabled: npcCount === 0,
-    title: npcCount === 0 ? "Add an active NPC or enemy combatant first" : null
+    "aria-label": npcCount === 0 ? (rollLabel + " (add an active NPC or enemy combatant first)") : null,
+    "aria-describedby": npcCount === 0 ? "gmRollNpcInitHint" : null
   }, rollLabel);
   rollBtn.addEventListener("click", () => {
     const res = bulkRollGmNpcInitiatives();
@@ -2563,6 +2848,13 @@ function renderGmRosterPane(slotEl, ctx = {}) {
       ]),
       _gmEl("div", { className: "gmRosterHeadActions" }, headActions)
     ]),
+    npcCount === 0
+      ? _gmEl("div", {
+          id: "gmRollNpcInitHint",
+          className: "gmRosterHint",
+          "data-gm-roster-hint": "no-active-npcs"
+        }, "Add an active NPC or enemy combatant to roll NPC initiative.")
+      : null,
     _renderDifficultyStrip(enc),
     _gmRosterUi.addOpen ? _renderAddCombatantPanel(enc) : null,
     _gmRosterUi.zonesOpen ? _renderZonesPanel(enc) : null,
@@ -2587,7 +2879,8 @@ function renderGmRosterPane(slotEl, ctx = {}) {
       id: "gmConfirmGroupBtn",
       className: "gmPrimaryBtn gmCompactBtn",
       disabled: selCount < 2,
-      title: selCount < 2 ? "Select at least 2 solo combatants to form a squad" : null
+      "aria-label": selCount < 2 ? ("Group " + selCount + " selected (select at least 2 solo combatants)") : null,
+      "aria-describedby": "gmGroupBarHint"
     }, "Group " + selCount + " selected");
     confirmGroupBtn.addEventListener("click", () => {
       const sq = groupSoloCombatantsIntoSquad(_gmRosterUi.groupSelectedIds, {
@@ -2602,7 +2895,10 @@ function renderGmRosterPane(slotEl, ctx = {}) {
       }
     });
     rosterSection.appendChild(_gmEl("div", { id: "gmGroupBar", className: "gmGroupBar" }, [
-      _gmEl("span", { className: "gmRosterMeta" }, "Select 2+ solo combatants to share initiative:"),
+      _gmEl("span", { id: "gmGroupBarHint", className: "gmRosterMeta" },
+        selCount < 2
+          ? "Select at least 2 solo combatants to form a squad:"
+          : ("Ready to group " + selCount + " combatants into a squad:")),
       sqNameIn,
       confirmGroupBtn
     ]));

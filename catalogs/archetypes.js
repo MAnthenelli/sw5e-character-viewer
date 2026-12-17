@@ -128,7 +128,8 @@ const SW5E_ARCHETYPES = [
         },
         "modifiesActions": [
           "Attack"
-        ]
+        ],
+        "handledBy": "weaponModal"
       },
       {
         "type": "sense",
@@ -1879,7 +1880,8 @@ const SW5E_ARCHETYPES = [
         ],
         "when": {
           "minLevel": 14
-        }
+        },
+        "handledBy": "weaponModal"
       }
     ],
     "source": "Expanded Content",
@@ -2187,7 +2189,13 @@ const SW5E_ARCHETYPES = [
         "modifiesActions": [
           "Attack",
           "Two-Weapon Fighting"
-        ]
+        ],
+        "triggerScope": "meleeWeapon",
+        "weaponRider": {
+          "phase": "onMiss",
+          "weaponScope": "melee",
+          "hideInFreeAction": true
+        }
       },
       {
         "type": "saveMod",
@@ -2283,7 +2291,13 @@ const SW5E_ARCHETYPES = [
         },
         "modifiesActions": [
           "Attack"
-        ]
+        ],
+        "weaponRider": {
+          "phase": "replaceAttack",
+          "weaponScope": "melee",
+          "hideInFreeAction": true,
+          "consumesWeaponAmmo": false
+        }
       }
     ],
     "source": "Player's Handbook",
@@ -2776,7 +2790,13 @@ const SW5E_ARCHETYPES = [
             },
             "note": "Each creature within 5 ft of target (other than you) takes {rageDamage} acid, cold, fire, ion, or lightning damage; you gain resistance to that type until the end of your next turn."
           }
-        ]
+        ],
+        "triggerScope": "meleeWeapon",
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "meleeStrength",
+          "hideInFreeAction": true
+        }
       },
       {
         "type": "actionGrant",
@@ -8379,6 +8399,19 @@ const SW5E_ARCHETYPES = [
         "when": {
           "minLevel": 18
         }
+      },
+      {
+        "type": "objectInteractionRule",
+        "kind": "donDoffCost",
+        "operation": "donOrDoff",
+        "itemFilter": {
+          "itemKind": "armor"
+        },
+        "costOverride": "action",
+        "when": {
+          "minLevel": 5
+        },
+        "note": "Collapsible Suit (Armormech Modification, 5th+ level): don or doff your modified armor as an action."
       }
     ],
     "source": "Player's Handbook",
@@ -13080,6 +13113,19 @@ const SW5E_ARCHETYPES = [
         "reactionPhase": "damagePhase",
         "reactionModifierKind": "damageMitigation",
         "singleAttack": true
+      },
+      {
+        "type": "objectInteractionRule",
+        "kind": "activateCost",
+        "operation": "activate",
+        "itemFilter": {
+          "itemKind": "gadget"
+        },
+        "costOverride": "objectInteraction",
+        "when": {
+          "minLevel": 5
+        },
+        "note": "Quick Start Engine (Gadgeteer Modification, 5th+ level): activate your Jet Pack as an object interaction rather than as a bonus action."
       }
     ],
     "source": "Player's Handbook",
@@ -14583,6 +14629,28 @@ const SW5E_ARCHETYPES = [
         "when": {
           "minLevel": 10
         }
+      },
+      {
+        "type": "objectInteractionRule",
+        "kind": "interactionTrigger",
+        "operation": "draw",
+        "resourceId": "adaptive_fighting",
+        "triggerActionName": "Adaptive Fighting: Draw",
+        "when": {
+          "minLevel": 3
+        },
+        "note": "When you use your object interaction to draw one or more weapons, expend 1 use of Adaptive Fighting (no action) for +1 critical hit range until the start of your next turn."
+      },
+      {
+        "type": "objectInteractionRule",
+        "kind": "interactionTrigger",
+        "operation": "stow",
+        "resourceId": "adaptive_fighting",
+        "triggerActionName": "Adaptive Fighting: Stow",
+        "when": {
+          "minLevel": 3
+        },
+        "note": "When you use your object interaction to stow a weapon, expend 1 use of Adaptive Fighting (no action) to take the Disengage action."
       }
     ],
     "source": "Player's Handbook",
@@ -14686,7 +14754,14 @@ const SW5E_ARCHETYPES = [
           "pool": "resource",
           "resourceId": "explosive_charge",
           "amount": 1
-        }
+        },
+        "weaponRider": {
+          "phase": "replaceAttack",
+          "weaponScope": "ranged",
+          "hideInFreeAction": true,
+          "consumesWeaponAmmo": false
+        },
+        "replaceDamage": true
       },
       {
         "type": "actionGrant",
@@ -14729,7 +14804,14 @@ const SW5E_ARCHETYPES = [
           "pool": "resource",
           "resourceId": "explosive_charge",
           "amount": 1
-        }
+        },
+        "weaponRider": {
+          "phase": "replaceAttack",
+          "weaponScope": "ranged",
+          "hideInFreeAction": true,
+          "consumesWeaponAmmo": false
+        },
+        "replaceDamage": true
       },
       {
         "type": "actionGrant",
@@ -14771,7 +14853,14 @@ const SW5E_ARCHETYPES = [
           "pool": "resource",
           "resourceId": "explosive_charge",
           "amount": 1
-        }
+        },
+        "weaponRider": {
+          "phase": "replaceAttack",
+          "weaponScope": "ranged",
+          "hideInFreeAction": true,
+          "consumesWeaponAmmo": false
+        },
+        "replaceDamage": true
       },
       {
         "type": "actionUpgrade",
@@ -14981,7 +15070,8 @@ const SW5E_ARCHETYPES = [
         "text": "Once per turn when firing a blaster during the Attack action, expend 1 Amplified Shot (2/SR; treated as enhanced for overcoming resistance and immunity) to apply a known Ammunition Enhancement (save DC {dcDEX}).",
         "when": {
           "minLevel": 3
-        }
+        },
+        "handledBy": "weaponModal"
       },
       {
         "type": "actionGrant",
@@ -15039,6 +15129,12 @@ const SW5E_ARCHETYPES = [
           "summary": "Once per turn when firing a blaster during the Attack action, expend 1 Amplified Shot (save DC {dcDEX}) to apply a known Ammunition Enhancement.",
           "exclusive": false,
           "sourceName": "Special Ammunition"
+        },
+        "damage": {
+          "diceCount": 2,
+          "dieSize": 6,
+          "damageType": "cold",
+          "doublesOnCrit": true
         }
       },
       {
@@ -15096,6 +15192,12 @@ const SW5E_ARCHETYPES = [
           "summary": "Once per turn when firing a blaster during the Attack action, expend 1 Amplified Shot (save DC {dcDEX}) to apply a known Ammunition Enhancement.",
           "exclusive": false,
           "sourceName": "Special Ammunition"
+        },
+        "damage": {
+          "diceCount": 4,
+          "dieSize": 6,
+          "damageType": "cold",
+          "doublesOnCrit": true
         }
       },
       {
@@ -15157,6 +15259,12 @@ const SW5E_ARCHETYPES = [
           "summary": "Once per turn when firing a blaster during the Attack action, expend 1 Amplified Shot (save DC {dcDEX}) to apply a known Ammunition Enhancement.",
           "exclusive": false,
           "sourceName": "Special Ammunition"
+        },
+        "damage": {
+          "diceCount": 2,
+          "dieSize": 6,
+          "damageType": "poison",
+          "doublesOnCrit": true
         }
       },
       {
@@ -15217,6 +15325,12 @@ const SW5E_ARCHETYPES = [
           "summary": "Once per turn when firing a blaster during the Attack action, expend 1 Amplified Shot (save DC {dcDEX}) to apply a known Ammunition Enhancement.",
           "exclusive": false,
           "sourceName": "Special Ammunition"
+        },
+        "damage": {
+          "diceCount": 4,
+          "dieSize": 6,
+          "damageType": "poison",
+          "doublesOnCrit": true
         }
       },
       {
@@ -15366,6 +15480,12 @@ const SW5E_ARCHETYPES = [
           "summary": "Once per turn when firing a blaster during the Attack action, expend 1 Amplified Shot (save DC {dcDEX}) to apply a known Ammunition Enhancement.",
           "exclusive": false,
           "sourceName": "Special Ammunition"
+        },
+        "damage": {
+          "diceCount": 2,
+          "dieSize": 6,
+          "damageType": "psychic",
+          "doublesOnCrit": true
         }
       },
       {
@@ -15425,6 +15545,12 @@ const SW5E_ARCHETYPES = [
           "summary": "Once per turn when firing a blaster during the Attack action, expend 1 Amplified Shot (save DC {dcDEX}) to apply a known Ammunition Enhancement.",
           "exclusive": false,
           "sourceName": "Special Ammunition"
+        },
+        "damage": {
+          "diceCount": 4,
+          "dieSize": 6,
+          "damageType": "psychic",
+          "doublesOnCrit": true
         }
       },
       {
@@ -15473,7 +15599,14 @@ const SW5E_ARCHETYPES = [
           "summary": "Once per turn when firing a blaster during the Attack action, expend 1 Amplified Shot (save DC {dcDEX}) to apply a known Ammunition Enhancement.",
           "exclusive": false,
           "sourceName": "Special Ammunition"
-        }
+        },
+        "weaponRider": {
+          "phase": "replaceAttack",
+          "weaponScope": "ranged",
+          "hideInFreeAction": true,
+          "consumesWeaponAmmo": true
+        },
+        "replaceDamage": false
       },
       {
         "type": "actionGrant",
@@ -15520,7 +15653,14 @@ const SW5E_ARCHETYPES = [
           "summary": "Once per turn when firing a blaster during the Attack action, expend 1 Amplified Shot (save DC {dcDEX}) to apply a known Ammunition Enhancement.",
           "exclusive": false,
           "sourceName": "Special Ammunition"
-        }
+        },
+        "weaponRider": {
+          "phase": "replaceAttack",
+          "weaponScope": "ranged",
+          "hideInFreeAction": true,
+          "consumesWeaponAmmo": true
+        },
+        "replaceDamage": false
       },
       {
         "type": "actionGrant",
@@ -15580,6 +15720,12 @@ const SW5E_ARCHETYPES = [
           "summary": "Once per turn when firing a blaster during the Attack action, expend 1 Amplified Shot (save DC {dcDEX}) to apply a known Ammunition Enhancement.",
           "exclusive": false,
           "sourceName": "Special Ammunition"
+        },
+        "damage": {
+          "diceCount": 2,
+          "dieSize": 6,
+          "damageType": "poison",
+          "doublesOnCrit": true
         }
       },
       {
@@ -15639,6 +15785,12 @@ const SW5E_ARCHETYPES = [
           "summary": "Once per turn when firing a blaster during the Attack action, expend 1 Amplified Shot (save DC {dcDEX}) to apply a known Ammunition Enhancement.",
           "exclusive": false,
           "sourceName": "Special Ammunition"
+        },
+        "damage": {
+          "diceCount": 4,
+          "dieSize": 6,
+          "damageType": "poison",
+          "doublesOnCrit": true
         }
       },
       {
@@ -15681,7 +15833,14 @@ const SW5E_ARCHETYPES = [
           "summary": "Once per turn when firing a blaster during the Attack action, expend 1 Amplified Shot (save DC {dcDEX}) to apply a known Ammunition Enhancement.",
           "exclusive": false,
           "sourceName": "Special Ammunition"
-        }
+        },
+        "weaponRider": {
+          "phase": "replaceAttack",
+          "weaponScope": "ranged",
+          "hideInFreeAction": true,
+          "consumesWeaponAmmo": true
+        },
+        "replaceDamage": false
       },
       {
         "type": "actionGrant",
@@ -15722,7 +15881,14 @@ const SW5E_ARCHETYPES = [
           "summary": "Once per turn when firing a blaster during the Attack action, expend 1 Amplified Shot (save DC {dcDEX}) to apply a known Ammunition Enhancement.",
           "exclusive": false,
           "sourceName": "Special Ammunition"
-        }
+        },
+        "weaponRider": {
+          "phase": "replaceAttack",
+          "weaponScope": "ranged",
+          "hideInFreeAction": true,
+          "consumesWeaponAmmo": true
+        },
+        "replaceDamage": false
       },
       {
         "type": "weaponRule",
@@ -17616,6 +17782,19 @@ const SW5E_ARCHETYPES = [
         "onMiss": {
           "endsEffect": true,
           "note": "If your first attack roll misses or a target succeeds on its burst or rapid saving throw before the end of your next turn, Maximum Output ends and you deal normal weapon damage instead."
+        },
+        "weaponRider": {
+          "phase": "preAttack",
+          "weaponScope": "heavyOrStrength",
+          "hideInFreeAction": true
+        },
+        "damage": {
+          "diceCount": 1,
+          "dieSize": 12,
+          "formula": "1d12 + {halfFighterLevel}",
+          "damageType": "weapon",
+          "doublesOnCrit": true,
+          "perForgoneAttack": true
         }
       },
       {
@@ -18226,7 +18405,13 @@ const SW5E_ARCHETYPES = [
           "Attack"
         ],
         "ownTurnOnly": true,
-        "attackerOnly": true
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "preAttack",
+          "weaponScope": "any",
+          "hideInFreeAction": true
+        },
+        "rollModeMod": "forgoAdvantage"
       },
       {
         "type": "resourcePool",
@@ -19317,7 +19502,13 @@ const SW5E_ARCHETYPES = [
               "unit": "minute"
             }
           }
-        ]
+        ],
+        "triggerScope": "weapon",
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "any",
+          "hideInFreeAction": true
+        }
       },
       {
         "type": "conditionalCheckMod",
@@ -24598,6 +24789,8 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "utility",
         "targetScope": "self",
         "triggerEvent": "onMiss",
+        "reactionPhase": "preDamage",
+        "reactionModifierKind": "retaliate",
         "damage": {
           "formula": "{wisChaMod}",
           "kind": "tempHP",
@@ -26808,6 +27001,29 @@ const SW5E_ARCHETYPES = [
             "Incapacitated"
           ]
         }
+      },
+      {
+        "type": "objectInteractionRule",
+        "kind": "freeInteraction",
+        "operation": "drawOrStow",
+        "itemFilter": {
+          "weaponCategory": "blaster"
+        },
+        "cadence": "oncePerTurn",
+        "when": {
+          "minLevel": 7
+        },
+        "note": "Improved Force-Empowered Shots: once per turn, draw or stow a blaster without using your object interaction."
+      },
+      {
+        "type": "objectInteractionRule",
+        "kind": "reloadCost",
+        "operation": "reload",
+        "noFreeHandToReload": true,
+        "when": {
+          "minLevel": 7
+        },
+        "note": "Improved Force-Empowered Shots: you no longer require a free hand to reload."
       }
     ],
     "source": "Expanded Content",
@@ -27908,7 +28124,8 @@ const SW5E_ARCHETYPES = [
             },
             "note": "Cannot speak a deliberate lie for 1 minute; Charisma checks directed at the target have advantage for the duration."
           }
-        ]
+        ],
+        "damageMultiplier": 0
       },
       {
         "type": "actionGrant",
@@ -28129,7 +28346,14 @@ const SW5E_ARCHETYPES = [
           "pool": "resource",
           "resourceId": "darkness_charges",
           "amount": 1
-        }
+        },
+        "weaponRider": {
+          "phase": "replaceAttack",
+          "weaponScope": "any",
+          "hideInFreeAction": true,
+          "consumesWeaponAmmo": false
+        },
+        "replaceDamage": true
       },
       {
         "type": "resourcePool",
@@ -31108,7 +31332,14 @@ const SW5E_ARCHETYPES = [
             "timing": "onFailedSave",
             "condition": "Prone"
           }
-        ]
+        ],
+        "weaponRider": {
+          "phase": "replaceAttack",
+          "weaponScope": "melee",
+          "hideInFreeAction": true,
+          "consumesWeaponAmmo": false
+        },
+        "replaceDamage": true
       },
       {
         "type": "conditionRule",
@@ -31362,7 +31593,7 @@ const SW5E_ARCHETYPES = [
         "triggerScope": "rangedWeapon",
         "attackerOnly": true,
         "ignoresShieldAC": true,
-        "ignoresCoverUpTo": "threeQuarters"
+        "coverReduction": 3
       },
       {
         "type": "contextualNote",
@@ -32382,7 +32613,7 @@ const SW5E_ARCHETYPES = [
           "anchor": "instant"
         },
         "auraRadius": "10 ft.",
-        "summary": "When a creature within 10 ft casts a force attack against you or an ally, spend 1 Focus Point to impose disadvantage; if the higher d20 roll also misses, it cannot cast that force power again until a short or long rest.",
+        "summary": "When a creature you can see within 10 feet casts a force power requiring a force attack roll against you or an ally, spend 1 Focus Point to impose disadvantage; if the attack misses and the higher of the two d20 rolls would also miss, it cannot cast that force power again until it completes a short or long rest.",
         "when": {
           "minLevel": 6,
           "activeEffect": "Steel Hands Form",
@@ -32403,7 +32634,7 @@ const SW5E_ARCHETYPES = [
         "mode": "disadvDoubleMiss",
         "scope": "reaction",
         "triggerFeature": "Nexu Grin",
-        "condition": "When Nexu Grin imposes disadvantage on a force attack within 10 feet and the higher d20 roll also misses",
+        "condition": "When Nexu Grin imposes disadvantage on a force attack roll within 10 feet and the attack misses with both d20 rolls (the higher of the two d20s would also miss)",
         "durationSpec": {
           "anchor": "untilShortOrLongRest"
         },
@@ -33061,6 +33292,11 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
         "triggerScope": "weapon",
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "finesseOrRanged"
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -33191,7 +33427,24 @@ const SW5E_ARCHETYPES = [
         "summary": "Cunning Action bonus action: take the Use an Object action, make a Dexterity (Sleight of Hand) check, or use a demolitions or security kit.",
         "when": {
           "minLevel": 3
-        }
+        },
+        "cunningActionOption": true
+      },
+      {
+        "type": "actionGrant",
+        "zone": "bonus",
+        "name": "Fast and Agile (Sleight of Hand / Kit)",
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "summary": "Cunning Action bonus action: make a Dexterity (Sleight of Hand) check, or use a demolitions kit or security kit to disarm a trap or open a lock.",
+        "when": {
+          "minLevel": 3
+        },
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "cunningActionOption": true
       }
     ],
     "source": "Player's Handbook",
@@ -33427,6 +33680,7 @@ const SW5E_ARCHETYPES = [
         },
         "resolutionKind": "utility",
         "targetScope": "self",
+        "triggerActor": "hostile",
         "triggerEvent": "onFailedSave",
         "damage": {
           "formula": "{halfOperativeLevelPlusChaMod}",
@@ -33663,6 +33917,11 @@ const SW5E_ARCHETYPES = [
         "targetScope": "allies",
         "triggerEvent": "onDamage",
         "triggerScope": "weapon",
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "finesseOrRanged"
+        },
         "riders": [
           {
             "timing": "oncePerTurn",
@@ -33777,7 +34036,8 @@ const SW5E_ARCHETYPES = [
       {
         "type": "crossFeatureTrigger",
         "triggerOn": [
-          "Cunning Action"
+          "Cunning Action",
+          "Hide"
         ],
         "triggerWhen": "onUse",
         "kind": "prompt",
@@ -33785,7 +34045,20 @@ const SW5E_ARCHETYPES = [
         "note": "When you use Cunning Action to Dash, Disengage, or Hide (expending 1 Articulate Authority use), up to {chaModMin1} friendly creatures within 30 ft who can hear and understand you can use their reaction: Dash (move up to half speed, ending within 30 ft), Disengage (move up to 5 ft; opportunity attacks have disadvantage), or Hide (advantage on first attack before end of next turn vs a creature you hid from).",
         "when": {
           "minLevel": 3
-        }
+        },
+        "resourceId": "articulate_authority"
+      },
+      {
+        "type": "hideRule",
+        "kind": "onHideTrigger",
+        "resourceId": "articulate_authority",
+        "durationSpec": {
+          "anchor": "endOfTargetNextTurn"
+        },
+        "when": {
+          "minLevel": 3
+        },
+        "note": "When you use Cunning Action to Hide (1 Articulate Authority use), up to {chaModMin1} friendly creatures within 30 ft can use their reaction to gain advantage on their first attack roll before the end of their next turn against a creature you successfully hide from."
       }
     ],
     "source": "Expanded Content",
@@ -33851,7 +34124,8 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "delegated",
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
-        "delegateWeaponScope": "unarmed"
+        "delegateWeaponScope": "unarmed",
+        "cunningActionOption": true
       },
       {
         "type": "actionGrant",
@@ -33872,6 +34146,11 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
         "triggerScope": "weapon",
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "unarmed"
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -34128,6 +34407,11 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
         "triggerScope": "weapon",
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "finesseOrRanged"
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -34237,6 +34521,11 @@ const SW5E_ARCHETYPES = [
         "delegateTo": "weaponAttack",
         "triggerEvent": "onMiss",
         "triggerScope": "rangedWeapon",
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "onMiss",
+          "weaponScope": "ranged"
+        },
         "secondaryTarget": {
           "count": 1,
           "rangeFeet": 10,
@@ -34363,6 +34652,11 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "triggerEvent": "onHit",
         "triggerScope": "weapon",
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "any"
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -34397,6 +34691,11 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
         "triggerScope": "weapon",
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "finesseOrRanged"
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -34497,6 +34796,11 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "triggerEvent": "onHit",
         "triggerScope": "weapon",
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "any"
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -34535,7 +34839,8 @@ const SW5E_ARCHETYPES = [
         "text": "The first creature you hit during the first round of combat grants advantage on attack rolls against it until the start of your next turn.",
         "when": {
           "minLevel": 13
-        }
+        },
+        "handledBy": "weaponModal"
       },
       {
         "type": "resourcePool",
@@ -34564,6 +34869,11 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
         "triggerScope": "weapon",
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "any"
+        },
         "save": {
           "ability": "Constitution",
           "dcFormula": "{dcDEX}",
@@ -34997,6 +35307,11 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
         "triggerScope": "weapon",
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "finesseOrRanged"
+        },
         "riders": [
           {
             "timing": "oncePerTurn",
@@ -35058,6 +35373,11 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
         "triggerScope": "weapon",
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "finesseOrRanged"
+        },
         "riders": [
           {
             "timing": "oncePerTurn",
@@ -35138,7 +35458,8 @@ const SW5E_ARCHETYPES = [
         ],
         "resolutionKind": "standardAction",
         "targetScope": "hostile",
-        "standardActionId": "shove"
+        "standardActionId": "shove",
+        "cunningActionOption": true
       },
       {
         "type": "contextualNote",
@@ -35289,6 +35610,11 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
         "triggerScope": "weapon",
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "any"
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -35335,6 +35661,11 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
         "triggerScope": "weapon",
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "any"
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -35562,6 +35893,11 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
         "triggerScope": "weapon",
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "finesseOrRanged"
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -35692,8 +36028,14 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "utility",
         "targetScope": "self",
         "triggerEvent": "onMiss",
-        "triggerScope": "attack",
-        "attackerOnly": true
+        "triggerScope": "weapon",
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "onMiss",
+          "weaponScope": "any",
+          "hideInFreeAction": true
+        },
+        "rollModeMod": "advantage"
       },
       {
         "type": "rerollRule",
@@ -37225,6 +37567,11 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
         "triggerScope": "weapon",
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "finesseOrRanged"
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -37472,6 +37819,11 @@ const SW5E_ARCHETYPES = [
         "name": "Placed Shots",
         "triggerEvent": "onDamage",
         "triggerScope": "weapon",
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "finesseOrRanged"
+        },
         "cadence": "unlimited",
         "durationSpec": {
           "anchor": "instant"
@@ -37562,6 +37914,11 @@ const SW5E_ARCHETYPES = [
         "name": "Double Tap",
         "triggerEvent": "onAttack",
         "triggerScope": "weapon",
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "preAttack",
+          "weaponScope": "any"
+        },
         "cadence": "unlimited",
         "durationSpec": {
           "anchor": "instant"
@@ -37580,7 +37937,8 @@ const SW5E_ARCHETYPES = [
           "count": 1,
           "rangeFeet": 5,
           "optionalSameTarget": true
-        }
+        },
+        "rollModeMod": "forgoAdvantage"
       },
       {
         "type": "critMod",
@@ -43232,6 +43590,11 @@ const SW5E_ARCHETYPES = [
           "dieSize": 8,
           "damageType": "weapon",
           "doublesOnCrit": true
+        },
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "preAttack",
+          "weaponScope": "ranged"
         }
       },
       {
@@ -43263,6 +43626,11 @@ const SW5E_ARCHETYPES = [
           "dieSize": 10,
           "damageType": "weapon",
           "doublesOnCrit": true
+        },
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "preAttack",
+          "weaponScope": "ranged"
         }
       },
       {
@@ -43293,6 +43661,11 @@ const SW5E_ARCHETYPES = [
           "dieSize": 12,
           "damageType": "weapon",
           "doublesOnCrit": true
+        },
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "preAttack",
+          "weaponScope": "ranged"
         }
       },
       {
@@ -48490,7 +48863,14 @@ const SW5E_ARCHETYPES = [
         "modifiesActions": [
           "Attack"
         ],
-        "attackerOnly": true
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "replaceAttack",
+          "weaponScope": "any",
+          "hideInFreeAction": true,
+          "consumesWeaponAmmo": false
+        },
+        "replaceDamage": true
       },
       {
         "type": "resourcePool",
@@ -48929,6 +49309,15 @@ const SW5E_ARCHETYPES = [
         }
       },
       {
+        "type": "hideRule",
+        "kind": "obscurementEligibility",
+        "condition": "lightly obscured",
+        "when": {
+          "minLevel": 3
+        },
+        "note": "Cloak of Shadows: you can try to hide when you are lightly obscured from the creature."
+      },
+      {
         "type": "actionGrant",
         "zone": "special",
         "name": "Shadow Strike",
@@ -49053,6 +49442,15 @@ const SW5E_ARCHETYPES = [
         "targetScope": "self",
         "triggerEvent": "onAttack",
         "attackerOnly": true
+      },
+      {
+        "type": "hideRule",
+        "kind": "stayHidden",
+        "condition": "first attack roll each round (Dexterity (Stealth) vs Wisdom (Perception))",
+        "when": {
+          "minLevel": 18
+        },
+        "note": "Shadow's Wrath: while hidden from your target, your first attack roll each round does not automatically reveal you (Dexterity (Stealth) vs Wisdom (Perception) to remain hidden, and invisible if invisible)."
       }
     ],
     "source": "Player's Handbook",
@@ -51898,7 +52296,14 @@ const SW5E_ARCHETYPES = [
           "summary": "Once per turn each: replace one Attack with a 1-action lightning at-will force power, or leap up to {halfWalk} ft after casting a 1st+ level lightning force power.",
           "exclusive": false,
           "sourceName": "Stormweaving"
-        }
+        },
+        "weaponRider": {
+          "phase": "replaceAttack",
+          "weaponScope": "any",
+          "hideInFreeAction": true,
+          "consumesWeaponAmmo": false
+        },
+        "replaceDamage": true
       },
       {
         "type": "actionGrant",
@@ -52341,7 +52746,8 @@ const SW5E_ARCHETYPES = [
         "modifiesActions": [
           "Dash"
         ],
-        "featureName": "Aggressive Advance"
+        "featureName": "Aggressive Advance",
+        "cunningActionOption": true
       },
       {
         "type": "actionGrant",
@@ -52366,7 +52772,8 @@ const SW5E_ARCHETYPES = [
         "modifiesActions": [
           "Dodge",
           "Dash"
-        ]
+        ],
+        "cunningActionOption": true
       },
       {
         "type": "speed",
@@ -52563,6 +52970,7 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "triggerEvent": "onHit",
         "triggerScope": "rangedWeapon",
+        "attackerOnly": true,
         "riders": [
           {
             "timing": "onHit",
@@ -52629,6 +53037,7 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "triggerEvent": "onHit",
         "triggerScope": "rangedWeapon",
+        "attackerOnly": true,
         "riders": [
           {
             "timing": "onHit",
@@ -52699,7 +53108,8 @@ const SW5E_ARCHETYPES = [
         "when": {
           "minLevel": 3,
           "choice": "Coordination"
-        }
+        },
+        "cunningActionOption": true
       },
       {
         "type": "actionGrant",
@@ -52720,7 +53130,8 @@ const SW5E_ARCHETYPES = [
         "auraRadius": "30 ft.",
         "modifiesActions": [
           "Help"
-        ]
+        ],
+        "cunningActionOption": true
       },
       {
         "type": "actionGrant",
@@ -52740,7 +53151,8 @@ const SW5E_ARCHETYPES = [
         "auraRadius": "30 ft.",
         "modifiesActions": [
           "Help"
-        ]
+        ],
+        "cunningActionOption": true
       },
       {
         "type": "actionGrant",
@@ -52925,7 +53337,8 @@ const SW5E_ARCHETYPES = [
         "summary": "Cunning Action (Telemetry Sweep): take the Search action as a bonus action, activating your Counter-Telemetry Suite until the start of your next turn.",
         "when": {
           "minLevel": 13
-        }
+        },
+        "cunningActionOption": true
       },
       {
         "type": "actionGrant",
@@ -52948,7 +53361,8 @@ const SW5E_ARCHETYPES = [
         "standardActionId": "search",
         "modifiesActions": [
           "Search"
-        ]
+        ],
+        "cunningActionOption": true
       },
       {
         "type": "contextualNote",

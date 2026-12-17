@@ -302,12 +302,10 @@ function renderSkills(profile, session) {
       if (rank) {
         const mark = appendText(label, "small", rank === 2 ? "E" : "P");
         mark.className = "skillTraining" + (rank === 2 ? " is-exp" : "");
-        mark.title = rank === 2 ? "Expertise" : "Proficient";
         mark.setAttribute("aria-hidden", "true");
       } else if (ledByForceBonus > 0) {
         const mark = appendText(label, "small", "½");
         mark.className = "skillTraining is-half";
-        mark.title = "Half proficiency";
         mark.setAttribute("aria-hidden", "true");
       }
       if (meta?.summary) {

@@ -134,10 +134,14 @@ function renderImport(draft) {
   if (Object.keys(draft.suggestions || {}).length) {
     const group = appendText(root, "fieldset", "");
     appendText(group, "legend", "Carry over uses recorded in the notes");
-    const labels = {rage: "Rage", frenzy: "Frenzy", leap: "Fyrnock’s leap"};
     for (const [key, value] of Object.entries(draft.suggestions)) {
-      const carry = importCheckbox(group, key, (labels[key] || key) + " · " + value + " use" + (value === 1 ? "" : "s") + " spent");
-      if (key === "frenzy" && approach) approach.addEventListener("change", () => { carry.disabled = !approach.checked; });
+      const meta = draft.suggestionMeta && draft.suggestionMeta[key];
+      const label = (meta && meta.label) || key;
+      const carry = importCheckbox(group, key, label + " · " + value + " use" + (value === 1 ? "" : "s") + " spent");
+      if ((meta?.requiresApproach || key === "frenzy") && approach) {
+        carry.disabled = !approach.checked;
+        approach.addEventListener("change", () => { carry.disabled = !approach.checked; });
+      }
     }
   }
   const previewSession = {...session, approach: draft.suggestedApproach || session.approach, approaches: previewApproaches};

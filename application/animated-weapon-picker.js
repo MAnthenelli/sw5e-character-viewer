@@ -417,7 +417,7 @@ function renderAnimatedWeaponAttackActions(profile, session, ctx) {
     const zn = c && !c.isGenericFallback && zm[c.actionZone];
     if (!zn) continue;
     sup.add(normalizeName(c.effectName));
-    const t = c.effectName + ": " + c.label, atk = c.attackMode === "save" ? (c.saveAbility + " DC " + c.saveDC) : (signed(c.toHit) + " to hit");
+    const t = c.effectName + ": " + c.label, atk = c.attackMode === "save" ? (c.saveAbility + " DC " + c.saveDC) : ((typeof formatToHitDisplay === "function" ? formatToHitDisplay(c.toHit, c.attackBonusDice) : (c.toHitDisplay || signed(c.toHit))) + " to hit");
     const sub = [atk, c.damageNotation, c.moveRangeFeet ? "Move " + c.moveRangeFeet + " ft" : "", c.attackReachFeet ? c.attackReachFeet + " ft reach" : ""].filter(Boolean).join(" · ");
     const light = (c.weapons || []).some(w => /saber|shoto/i.test(w?.name || "") || String(itemRule(w?.name)?.classification || "").toLowerCase().includes("lightweapon"));
     const facts = [["Source", c.sourceName || c.effectName], [c.attackMode === "save" ? "Save" : "Attack", atk], ["Damage", c.damageNotation], ...(c.moveRangeFeet ? [["Range", c.moveRangeFeet + " ft" + (c.attackReachFeet ? " (" + c.attackReachFeet + " ft reach)" : "")]] : []), ["Weapons", c.weapons.map(w => w.name + " (" + w.damageType + ")").join(", ")]];

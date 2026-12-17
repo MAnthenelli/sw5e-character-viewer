@@ -1,6 +1,6 @@
 {
-  "name": "SW5e Character Viewer",
-  "short_name": "SW5e Viewer",
+  "name": "SW5e Datapad",
+  "short_name": "SW5e Datapad",
   "id": "./index.html",
   "start_url": "./index.html",
   "scope": "./",

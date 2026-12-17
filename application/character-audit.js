@@ -638,7 +638,7 @@ function archetypeFeatureChoiceSpecs(arch, level = 20, session = null) {
         featureName: cs.featureName,
         unlockLevel: uLvl,
         count,
-        kind: cs.kind || "explicitArchetype",
+        kind: cs.kind || (cs.choicePool === "languages" ? "languages" : cs.choicePool === "skillOrLanguage" ? "skillOrLanguage" : "explicitArchetype"),
         options,
         optionDescriptions,
         ...(cs.optionPrerequisites ? { optionPrerequisites: cs.optionPrerequisites } : {}),
@@ -891,7 +891,7 @@ function archetypeFeatureChoiceSpecs(arch, level = 20, session = null) {
         featureName: featName,
         unlockLevel: hp.unlockLevel,
         count,
-        kind: hp.kind === "weapon" ? "weapons" : "explicitArchetype",
+        kind: hp.kind === "weapon" ? "weapons" : hp.kind === "language" ? "languages" : "explicitArchetype",
         options,
         optionDescriptions: {},
         label: featName + " — " + labelKind + (count > 1 ? ` (choose ${count})` : "")
@@ -929,6 +929,9 @@ function _ownedToolSet(profile, session) {
 }
 
 function _ownedLanguageSet(profile, session) {
+  if (typeof resolveKnownLanguageSet === "function") {
+    return resolveKnownLanguageSet(profile, session, { basePool: SW5E_LANGUAGES });
+  }
   const set = new Set();
   const langStr = typeof characterLanguages === "function" && profile ? characterLanguages(profile, session) : "";
   for (const lang of SW5E_LANGUAGES) {
@@ -1139,12 +1142,38 @@ function contextualizeChoiceOptions(spec, profile = null, session = null, opts =
     });
   }
 
-  // --- LANGUAGES ---
-  if (kind === "languages") {
-    const ownedLangs = _ownedLanguageSet(profile, session);
+  // --- LANGUAGES & SKILL-OR-LANGUAGE ---
+  if (kind === "languages" || kind === "language") {
     const basePool = Array.isArray(spec.options) && spec.options.length ? [...spec.options] : [...SW5E_LANGUAGES];
+    if (typeof resolveSelectableLanguages === "function") {
+      const selectable = resolveSelectableLanguages(profile, session, [...keepSet], { basePool });
+      const hiddenCount = Math.max(0, basePool.length - selectable.length);
+      return {
+        options: selectable,
+        contextNote: hiddenCount > 0 ? `Languages — hiding ${hiddenCount} already known` : "Languages",
+        fallbackUsed: false
+      };
+    }
+    const ownedLangs = _ownedLanguageSet(profile, session);
     return filterOut(basePool, l => ownedLangs.has(_choiceNorm(l)), {
       scopedLabel: "Languages",
+      ownedReason: "already known"
+    });
+  }
+
+  if (kind === "skillOrLanguage") {
+    const { proficient } = _ownedSkillSet(profile, session);
+    const basePool = Array.isArray(spec.options) && spec.options.length ? [...spec.options] : [...allSkills, ...SW5E_LANGUAGES];
+    const langCandidates = basePool.filter(opt => !skills[opt]);
+    const selectableLangNorm = typeof resolveSelectableLanguages === "function"
+      ? new Set(resolveSelectableLanguages(profile, session, [...keepSet], { basePool: langCandidates }).map(_choiceNorm))
+      : null;
+    const ownedLangs = selectableLangNorm ? null : _ownedLanguageSet(profile, session);
+    return filterOut(basePool, opt => {
+      if (skills[opt]) return proficient.has(normalizeName(opt));
+      return selectableLangNorm ? !selectableLangNorm.has(_choiceNorm(opt)) : ownedLangs.has(_choiceNorm(opt));
+    }, {
+      scopedLabel: "Skills & languages",
       ownedReason: "already known"
     });
   }
@@ -1897,7 +1926,7 @@ function resolveRuleElementChoices(element, { trigger = null, onComplete = null,
     if (onComplete) onComplete();
     return;
   }
-  const _needCats = ["archetypes", "powers", "species", "backgrounds", "equipment", "feats", "classOptions"];
+  const _needCats = ["classes", "archetypes", "powers", "species", "backgrounds", "equipment", "feats", "classOptions", "combatOptions"];
   if (typeof ensureLazyCatalogs === "function" && (typeof isLazyCatalogLoaded === "function" ? _needCats.some(k => !isLazyCatalogLoaded(k)) : typeof SW5E_CLASS_OPTIONS === "undefined")) {
     return ensureLazyCatalogs(_needCats).then(() =>
       resolveRuleElementChoices(element, { trigger, onComplete, visited, forceEdit })
@@ -5311,7 +5340,9 @@ function _currentAuditCatalogStamp() {
     | (typeof SW5E_EQUIPMENT !== "undefined" ? 8 : 0)
     | (typeof SW5E_BACKGROUNDS !== "undefined" ? 16 : 0)
     | (typeof SW5E_FEATS !== "undefined" ? 32 : 0)
-    | (typeof SW5E_CLASS_OPTIONS !== "undefined" ? 64 : 0);
+    | (typeof SW5E_CLASS_OPTIONS !== "undefined" ? 64 : 0)
+    | (typeof SW5E_MANEUVERS !== "undefined" ? 128 : 0)
+    | (typeof SW5E_CLASSES !== "undefined" ? 256 : 0);
 }
 
 function markCharacterAuditDirty() {
@@ -5528,30 +5559,33 @@ function auditCharacterCompleteness(profile, session, opts = {}) {
   _characterAuditRunCount++;
   if (!session._importReconciled) reconcileCharacterChoices(profile, session);
   else reconcileOwnedRuleElementChoices(profile, session);
-  const ctx = _buildAuditContext(profile, session, opts);
-  const items = [
-    ...auditArchetypeChecks(profile, session, ctx),
-    ...auditClassFeatureChoices(profile, session, ctx),
-    ...auditFeatBudgetAndChoices(profile, session, ctx),
-    ...auditFeatOverChecks(profile, session, ctx),
-    ...auditImprovementChecks(profile, session, ctx),
-    ...auditSpeciesAndBackgroundChoices(profile, session, ctx),
-    ...auditCustomizationChoices(profile, session, ctx),
-    ...auditCombatOptionGrantChecks(profile, session, ctx),
-    ...auditCustomizationPoolCaps(profile, session, ctx)
-  ];
-  items.push(...auditFightingStyleChecks(profile, session, ctx, items));
-  items.push(...auditFightingMasteryChecks(profile, session, ctx, items));
-  items.push(
-    ...auditLightsaberFormChecks(profile, session, ctx, items),
-    ...auditManeuverChecks(profile, session, ctx, items),
-    ...auditPowerPoolChecks(profile, session, ctx),
-    ...auditSkillAndExpertiseChecks(profile, session, ctx),
-    ...auditCompanionSetupChecks(profile, session, ctx),
-    ...auditEquipmentAndWarningChecks(profile, session, ctx),
-    ...auditImportTweakChecks(profile, session, ctx)
-  );
-  return items;
+  const _runChecks = () => {
+    const ctx = _buildAuditContext(profile, session, opts);
+    const items = [
+      ...auditArchetypeChecks(profile, session, ctx),
+      ...auditClassFeatureChoices(profile, session, ctx),
+      ...auditFeatBudgetAndChoices(profile, session, ctx),
+      ...auditFeatOverChecks(profile, session, ctx),
+      ...auditImprovementChecks(profile, session, ctx),
+      ...auditSpeciesAndBackgroundChoices(profile, session, ctx),
+      ...auditCustomizationChoices(profile, session, ctx),
+      ...auditCombatOptionGrantChecks(profile, session, ctx),
+      ...auditCustomizationPoolCaps(profile, session, ctx)
+    ];
+    items.push(...auditFightingStyleChecks(profile, session, ctx, items));
+    items.push(...auditFightingMasteryChecks(profile, session, ctx, items));
+    items.push(
+      ...auditLightsaberFormChecks(profile, session, ctx, items),
+      ...auditManeuverChecks(profile, session, ctx, items),
+      ...auditPowerPoolChecks(profile, session, ctx),
+      ...auditSkillAndExpertiseChecks(profile, session, ctx),
+      ...auditCompanionSetupChecks(profile, session, ctx),
+      ...auditEquipmentAndWarningChecks(profile, session, ctx),
+      ...auditImportTweakChecks(profile, session, ctx)
+    );
+    return items;
+  };
+  return typeof withEffectCache === "function" ? withEffectCache(_runChecks) : _runChecks();
 }
 
 function openArchetypePickerModal(trigger, onDone = null, targetClassName = null) {
@@ -5786,7 +5820,7 @@ function _collectLegalOverPbCompanions(profile, session) {
 
 function openCharacterAuditModal(trigger = null) {
   if (!app.character) return;
-  const _needCats = ["archetypes", "powers", "species", "backgrounds", "equipment", "feats", "classOptions"];
+  const _needCats = ["classes", "archetypes", "powers", "species", "backgrounds", "equipment", "feats", "classOptions", "combatOptions"];
   if (typeof ensureLazyCatalogs === "function" && (typeof isLazyCatalogLoaded === "function" ? _needCats.some(k => !isLazyCatalogLoaded(k)) : typeof SW5E_CLASS_OPTIONS === "undefined")) {
     return ensureLazyCatalogs(_needCats).then(() => openCharacterAuditModal(trigger));
   }
@@ -5969,10 +6003,7 @@ function openCharacterAuditModal(trigger = null) {
             const openBtn = getElementById("openFeatCatalog");
             if (openBtn) openBtn.click();
           } else {
-            const bd = getElementById("binderDetails");
-            if (bd && !bd.open) { bd.open = true; bd.dispatchEvent(new Event("toggle")); }
-            const tab = getElementById("featTab");
-            if (tab) { tab.click(); tab.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
+            if (typeof openAndFocusBinderTab === "function") openAndFocusBinderTab("feats");
           }
         });
       } else if (item.kind === "backgroundFeat") {
@@ -5988,11 +6019,20 @@ function openCharacterAuditModal(trigger = null) {
             );
           });
         }
+        const lockedBtns = [];
+        const lockedReasons = [];
         for (const lock of (item.lockedOptions || [])) {
           const btn = appendText(chips, "button", lock.name);
           btn.type = "button";
           btn.disabled = true;
-          btn.title = lock.reason || "Prerequisite not met";
+          lockedBtns.push(btn);
+          lockedReasons.push(lock.name + ": " + (lock.reason || "Prerequisite not met"));
+        }
+        if (lockedBtns.length && typeof attachInlineDisabledHint === "function") {
+          attachInlineDisabledHint(lockedBtns, "auditBgFeatLockedHint", {
+            container: card,
+            initialText: lockedReasons.join(" · ")
+          });
         }
       } else if (item.kind === "impermeableSuits") {
         const row = appendText(card, "div", "");
@@ -6150,10 +6190,7 @@ function openCharacterAuditModal(trigger = null) {
           mgBtn.type = "button";
           mgBtn.addEventListener("click", () => {
             dialog.close();
-            const bd = getElementById("binderDetails");
-            if (bd && !bd.open) { bd.open = true; bd.dispatchEvent(new Event("toggle")); }
-            getElementById("classTab")?.click();
-            bd?.scrollIntoView({ behavior: "smooth", block: "start" });
+            if (typeof openAndFocusBinderTab === "function") openAndFocusBinderTab("class");
           });
         } else {
           const pickBtn = appendText(row, "button", "Choose " + item.poolName);
@@ -6174,10 +6211,7 @@ function openCharacterAuditModal(trigger = null) {
           btn.type = "button";
           btn.addEventListener("click", () => {
             dialog.close();
-            const bd = getElementById("binderDetails");
-            if (bd && !bd.open) { bd.open = true; bd.dispatchEvent(new Event("toggle")); }
-            getElementById(def.tabId)?.click();
-            bd?.scrollIntoView({ behavior: "smooth", block: "start" });
+            if (typeof openAndFocusBinderTab === "function") openAndFocusBinderTab(def.tabId);
           });
         } else {
           const btn = appendText(row, "button", "Choose " + (def?.label || "options"));
@@ -6231,11 +6265,7 @@ function openCharacterAuditModal(trigger = null) {
           btn.type = "button";
           btn.addEventListener("click", () => {
             dialog.close();
-            const bd = getElementById("binderDetails");
-            if (bd && !bd.open) { bd.open = true; bd.dispatchEvent(new Event("toggle")); }
-            const tabId = item.powerType === "Force" ? "forcePowerTab" : "techPowerTab";
-            getElementById(tabId)?.click();
-            bd?.scrollIntoView({ behavior: "smooth", block: "start" });
+            if (typeof openAndFocusBinderTab === "function") openAndFocusBinderTab(item.powerType === "Force" ? "forcePowers" : "techPowers");
           });
         } else {
           const btn = appendText(row, "button", "Open " + item.powerType + " power library");
@@ -6377,7 +6407,7 @@ function openForceAffinityPicker(trigger, onComplete) {
   const { dialog, form, body, cancel, confirm } = createModalFrame("Force Affinity", trigger, { size: "reading" });
   cancel.hidden = true;
   confirm.textContent = "Done";
-  body.className = "auditModalList";
+  body.classList.add("auditModalList");
   appendText(body, "p", "Consular 3rd-level feature — choose one aspect of the Force.").className = "muted";
   for (const opt of ["Ashla", "Bendu", "Bogan"]) {
     const card = appendText(body, "div", "");
@@ -6417,7 +6447,7 @@ function openChannelForcePicker(trigger, onComplete) {
   const { dialog, form, body, cancel, confirm } = createModalFrame("Channel the Force", trigger, { size: "reading" });
   cancel.hidden = true;
   confirm.textContent = "Done";
-  body.className = "auditModalList";
+  body.classList.add("auditModalList");
   appendText(body, "p", "Guardian 1st-level feature — choose your starting Channel the Force effect (Cause Harm or Lend Aid).").className = "muted";
   const choices = [
     ["Cause Harm", "Action · 60 ft · Constitution save DC " + cfDC + " for " + causeDmg + " necrotic damage (Guardian level + Charisma modifier, minimum +1; half on pass)."],
@@ -6472,7 +6502,7 @@ function openClassCapstonePicker(trigger, onComplete) {
   const { dialog, form, body, cancel, confirm } = createModalFrame(title, trigger, { size: "reading" });
   cancel.hidden = true;
   confirm.textContent = "Done";
-  body.className = "auditModalList";
+  body.classList.add("auditModalList");
   appendText(body, "p", isBer
     ? "Berserker 20th-level feature — choose Strength or Dexterity (+2 score and maximum, alongside +2 Constitution)."
     : isFig
@@ -6521,7 +6551,7 @@ function openSignaturePowerPicker(trigger, onComplete) {
   const { dialog, form, body, cancel, confirm } = createModalFrame("Signature 3rd-Level Force Power", trigger, { size: "reading" });
   cancel.hidden = true;
   confirm.textContent = "Done";
-  body.className = "auditModalList";
+  body.classList.add("auditModalList");
   appendText(body, "p", "One with the Force (Consular 20th level) — choose one known 3rd-level Force power to cast once at 3rd level without expending Force Points (recharges on a short or long rest).").className = "muted";
   if (!known3rd.length) {
     appendText(body, "p", "No 3rd-level Force powers are currently in your known powers list. Add a 3rd-level Force power in the Powers tab first.").className = "muted";
@@ -6536,7 +6566,10 @@ function openSignaturePowerPicker(trigger, onComplete) {
       const b = appendText(head, "span", "Selected");
       b.className = "auditBadge is-selected";
     }
-    appendText(card, "p", (p.alignment || "Universal") + " · " + (p.castingPeriodText || "") + " · " + (p.range || "")).className = "muted";
+    const cleanPeriod = p.castingPeriodText && typeof stripOrFormatInlineMarkdown === "function"
+      ? stripOrFormatInlineMarkdown(p.castingPeriodText, { singleLine: true })
+      : (p.castingPeriodText || "");
+    appendText(card, "p", (p.alignment || "Universal") + " · " + cleanPeriod + " · " + (p.range || "")).className = "muted";
     const row = appendText(card, "div", "");
     row.className = "row wrap";
     const btn = appendText(row, "button", normalizeName(cur) === normalizeName(p.name) ? "Keep " + p.name : "Choose " + p.name);
@@ -6600,24 +6633,31 @@ function openImpermeableSuitPicker(itemId, trigger, onDone = null) {
   statusEl.className = "muted";
   const listEl = appendText(body, "div", "");
   listEl.className = "directChips";
+  const suitLimitHintId = "impermeableSuitLimitHint";
+  const setSuitLimitHint = typeof attachInlineDisabledHint === "function"
+    ? attachInlineDisabledHint([], suitLimitHintId, { container: body })
+    : null;
 
   const renderState = () => {
     statusEl.textContent = "Selected " + picked.length + " of " + spec.count + (picked.length ? (": " + picked.join(", ")) : "");
     confirm.disabled = picked.length > spec.count;
     listEl.replaceChildren();
+    const disabledBtns = [];
     for (const opt of IMPERMEABLE_SUIT_OPTIONS) {
       const isOn = picked.includes(opt.name);
       const btn = appendText(listEl, "button", opt.name);
       btn.type = "button";
       btn.setAttribute("aria-pressed", String(isOn));
       btn.disabled = !isOn && picked.length >= spec.count;
-      if (btn.disabled) btn.title = "Selection limit reached";
-      else btn.removeAttribute("title");
+      if (btn.disabled) disabledBtns.push(btn);
       btn.addEventListener("click", () => {
         if (picked.includes(opt.name)) picked = picked.filter(x => x !== opt.name);
         else if (picked.length < spec.count) picked.push(opt.name);
         renderState();
       });
+    }
+    if (setSuitLimitHint) {
+      setSuitLimitHint(disabledBtns.length > 0 ? "Selection limit reached" : "", disabledBtns);
     }
   };
   renderState();

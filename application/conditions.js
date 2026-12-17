@@ -44,12 +44,12 @@ const conditionFields = {
   "Tumble": ["Acrobatics check bonus (rolled superiority die)", 12],
   "Assess the Situation": ["Perception/Investigation bonus (rolled superiority die)", 12],
   "Wild Senses": ["Perception/Survival bonus (rolled superiority die)", 12],
-  "Aura of Presence": ["Guardian Wisdom modifier (+N to all saves)", 10],
-  "Aura of Hatred": ["Guardian Charisma modifier (+N first melee hit/round)", 10],
+  "Aura of Presence": ["Guardian Wisdom modifier (bonus to all saves)", 10],
+  "Aura of Hatred": ["Guardian Charisma modifier (bonus on first melee hit/round)", 10],
   "Aura of Vigor (Guardian)": ["Guardian Wisdom/Charisma modifier (temporary HP per turn)", 10],
-  "Sharpshooter's Routine": ["Scout Intelligence modifier (+N first attack/turn)", 10],
-  "Potent Aptitude": ["Rolled Potent Aptitude die (+N)", 12],
-  "Critical Analysis (Ally)": ["Scholar Intelligence modifier (+N to 1 roll)", 10]
+  "Sharpshooter's Routine": ["Scout Intelligence modifier (bonus on first attack/turn)", 10],
+  "Potent Aptitude": ["Rolled Potent Aptitude die bonus", 12],
+  "Critical Analysis (Ally)": ["Scholar Intelligence modifier (bonus to 1 roll)", 10]
 };
 const contextualConditions = {
   Frightened: "Source is within line of sight",
@@ -220,7 +220,7 @@ name: "Sharpshooter's Routine",
 group: "classStates",
 kind: "state",
 durationSpec: { anchor: "startOfSourceNextTurn" },
-preview: "Scout Routine: +N (Scout Intelligence modifier) to your first weapon attack roll each turn.",
+preview: "Scout Routine: {effectValueSigned} (Scout Intelligence modifier) to your first weapon attack roll each turn.",
 rules: "While within the Scout's routine radius, add the Scout's Intelligence modifier (minimum +1) to your first weapon attack roll before the start of your next turn."
 },
 {
@@ -367,14 +367,14 @@ const ongoingPowerEffects = _buildOngoingPowerEffects();
 const ongoingManeuverEffects = [
   {id: "man:body-over-bother", name: "Body Over Bother", group: "maneuvers", kind: "maneuver", preview: "Strength, Dexterity, or Constitution saving throws use your highest physical ability modifier.", rules: "When you are forced to make a Strength, Dexterity, or Constitution saving throw, you can expend a superiority die to change the saving throw ability to your maneuver ability modifier."},
   {id: "man:mind-over-matter", name: "Mind Over Matter", group: "maneuvers", kind: "maneuver", preview: "Intelligence, Wisdom, or Charisma saving throws use your highest mental ability modifier.", rules: "When you are forced to make an Intelligence, Wisdom, or Charisma saving throw, you can expend a superiority die to change the saving throw ability to your maneuver ability modifier."},
-  {id: "man:evasive-footwork", name: "Evasive Footwork", group: "maneuvers", kind: "maneuver", preview: "+N AC (rolled superiority die) until you stop moving.", rules: "When you move, you can expend one superiority die, rolling the die and adding the number rolled to your AC until you stop moving."},
-  {id: "man:steady-the-nerves", name: "Steady the Nerves", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to all saving throws until end of next turn.", rules: "Until the end of the maneuver user's next turn, you have a bonus to any saving throws you make equal to the superiority die rolled."},
-  {id: "man:precise-movements", name: "Precise Movements", group: "maneuvers", kind: "maneuver", preview: "+5 × die ft speed and move through hostile spaces as difficult terrain.", rules: "Your speed increases by 5 times the superiority die rolled, and you can move through the space of hostile creatures as if it were difficult terrain."},
-  {id: "man:charge", name: "Charge", group: "maneuvers", kind: "maneuver", preview: "+5 × die ft speed and ignore unenhanced difficult terrain until next turn.", rules: "Until the start of the ally's next turn, you can move an additional distance equal to 5 times the superiority die rolled and ignore unenhanced difficult terrain."},
-  {id: "man:incite", name: "Incite", group: "maneuvers", kind: "maneuver", preview: "Add ally's maneuver modifier (+N) to every damage roll until start of their next turn.", rules: "You can add the ally's maneuver ability modifier to every damage roll you make until the start of their next turn."},
-  {id: "man:adrenaline-hit", name: "Adrenaline Hit", group: "maneuvers", kind: "maneuver", preview: "Reduce incoming damage by N (ally's maneuver modifier) until start of their next turn.", rules: "Until the start of the ally's next turn, when you would take damage, the amount is reduced by an amount equal to their maneuver ability modifier."},
-  {id: "man:enhancement-injection", name: "Enhancement Injection", group: "maneuvers", kind: "maneuver", preview: "+N to Strength and Constitution checks and saving throws while temporary HP lasts (1 minute).", rules: "While you have the temporary hit points from Enhancement Injection, you gain a bonus equal to the user's maneuver ability modifier to Strength and Constitution checks and saving throws."},
-  {id: "man:primal-endurance", name: "Primal Endurance", group: "maneuvers", kind: "maneuver", preview: "+N AC (rolled superiority die) until start of ally's next turn.", rules: "Add the superiority die rolled to AC until the beginning of the user's next turn."},
+  {id: "man:evasive-footwork", name: "Evasive Footwork", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} AC (rolled superiority die) until you stop moving.", rules: "When you move, you can expend one superiority die, rolling the die and adding the number rolled to your AC until you stop moving."},
+  {id: "man:steady-the-nerves", name: "Steady the Nerves", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to all saving throws until end of next turn.", rules: "Until the end of the maneuver user's next turn, you have a bonus to any saving throws you make equal to the superiority die rolled."},
+  {id: "man:precise-movements", name: "Precise Movements", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} ft speed and move through hostile spaces as difficult terrain.", rules: "Your speed increases by 5 times the superiority die rolled, and you can move through the space of hostile creatures as if it were difficult terrain."},
+  {id: "man:charge", name: "Charge", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} ft speed and ignore unenhanced difficult terrain until next turn.", rules: "Until the start of the ally's next turn, you can move an additional distance equal to 5 times the superiority die rolled and ignore unenhanced difficult terrain."},
+  {id: "man:incite", name: "Incite", group: "maneuvers", kind: "maneuver", preview: "Add ally's maneuver modifier ({effectValueSigned}) to every damage roll until start of their next turn.", rules: "You can add the ally's maneuver ability modifier to every damage roll you make until the start of their next turn."},
+  {id: "man:adrenaline-hit", name: "Adrenaline Hit", group: "maneuvers", kind: "maneuver", preview: "Reduce incoming damage by {effectValue} (ally's maneuver modifier) until start of their next turn.", rules: "Until the start of the ally's next turn, when you would take damage, the amount is reduced by an amount equal to their maneuver ability modifier."},
+  {id: "man:enhancement-injection", name: "Enhancement Injection", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} to Strength and Constitution checks and saving throws while temporary HP lasts (1 minute).", rules: "While you have the temporary hit points from Enhancement Injection, you gain a bonus equal to the user's maneuver ability modifier to Strength and Constitution checks and saving throws."},
+  {id: "man:primal-endurance", name: "Primal Endurance", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} AC (rolled superiority die) until start of ally's next turn.", rules: "Add the superiority die rolled to AC until the beginning of the user's next turn."},
   {id: "man:daring-escape", name: "Daring Escape", group: "maneuvers", kind: "maneuver", preview: "Disengaged; advantage on checks and saves to break grapple, restrain, or slow this turn.", rules: "You take the Disengage action and have advantage on ability checks and saving throws to break effects that would grapple, restrain, or slow you until the end of your turn."},
   {id: "man:deliberate-movement", name: "Deliberate Movement", group: "maneuvers", kind: "maneuver", preview: "Dashed; ignore unenhanced difficult terrain until end of turn.", rules: "You take the Dash action and ignore the effects of unenhanced difficult terrain until the end of your turn."},
   {id: "man:agonizing-lethargy", name: "Agonizing Lethargy", group: "maneuvers", kind: "maneuver", preview: "Debuff: take 1d6 necrotic damage for each attack you make until start of attacker's next turn.", rules: "On a failed Constitution save, you take 1d6 necrotic damage for each attack you make until the start of the attacker's next turn."},
@@ -386,34 +386,34 @@ const ongoingManeuverEffects = [
   {id: "man:world-on-fire", name: "World on Fire", group: "maneuvers", kind: "maneuver", durationSpec: {anchor: "endOfSourceNextTurn"}, preview: "Debuff: shed 5-ft dim light and cannot become invisible until end of attacker's next turn.", rules: "You shed dim light in a 5-foot radius, cannot become invisible until the end of the attacker's next turn, and become visible if already invisible."},
   {id: "man:wracking-torment", name: "Wracking Torment", group: "maneuvers", kind: "maneuver", preview: "Debuff: lose resistance to triggering attack/power damage types until end of turn.", rules: "Until the end of the turn, you lose resistance to the damage types of the triggering attack or power."},
   {id: "man:hacked-communications", name: "Hacked Communications", group: "maneuvers", kind: "maneuver", preview: "Debuff: commlinks and communication devices disabled until rebooted.", rules: "Your communication devices are disabled until rebooted."},
-  {id: "man:one-step-ahead", name: "One Step Ahead", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Initiative.", rules: "When you roll initiative and you are not surprised, expend a superiority die and add the number rolled to your Initiative check."},
+  {id: "man:one-step-ahead", name: "One Step Ahead", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Initiative.", rules: "When you roll initiative and you are not surprised, expend a superiority die and add the number rolled to your Initiative check."},
   {id: "man:feinting-attack", name: "Feinting Attack", group: "maneuvers", kind: "maneuver", preview: "Advantage on your next attack roll against the feinted target this turn.", rules: "Bonus action: you have advantage on your next attack roll against the chosen target within 5 ft this turn, adding superiority die to damage on hit."},
-  {id: "man:parry", name: "Parry", group: "maneuvers", kind: "maneuver", preview: "Reduce next incoming melee attack damage by N (superiority die + maneuver modifier).", rules: "Reaction when damaged by a melee attack: reduce the damage by the superiority die roll + your maneuver ability modifier."},
-  {id: "man:self-preservation", name: "Self-Preservation", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to your saving throw against an effect you can see.", rules: "Reaction when making a saving throw against an effect you can see: add the rolled superiority die to the result."},
-  {id: "man:firewall", name: "Firewall", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to a saving throw against a tech power.", rules: "Reaction when you or an ally within 60 ft make a saving throw against a tech power: add the rolled superiority die to the save."},
-  {id: "man:one-with-the-force", name: "One with the Force", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to a Constitution saving throw to maintain Force concentration.", rules: "Once per turn on a Constitution saving throw to maintain concentration on a force power: add the rolled superiority die."},
-  {id: "man:heads-up", name: "Heads Up", group: "maneuvers", kind: "maneuver", preview: "+N (ally superiority die) to your saving throw.", rules: "An ally used Heads Up to add their rolled superiority die to your saving throw."},
-  {id: "man:targeted-strike", name: "Targeted Strike", group: "maneuvers", kind: "maneuver", preview: "+N (ally superiority die) to your next attack roll and damage roll.", rules: "An ally used Targeted Strike to add their rolled superiority die to your attack roll and damage roll."},
-  {id: "man:assist", name: "Assist", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Wisdom (Medicine) checks.", rules: "When you make a Medicine check, expend a superiority die and add it to the roll."},
-  {id: "man:conceal", name: "Conceal", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Dexterity (Stealth) checks.", rules: "When you make a Stealth check, expend a superiority die and add it to the roll."},
-  {id: "man:deceive", name: "Deceive", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Charisma (Deception) checks.", rules: "When you make a Deception check, expend a superiority die and add it to the roll."},
-  {id: "man:empathize", name: "Empathize", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Wisdom (Insight) checks.", rules: "When you make an Insight check, expend a superiority die and add it to the roll."},
-  {id: "man:flex", name: "Flex", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Strength (Athletics) checks.", rules: "When you make an Athletics check, expend a superiority die and add it to the roll."},
-  {id: "man:flourish", name: "Flourish", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Dexterity (Sleight of Hand) checks.", rules: "When you make a Sleight of Hand check, expend a superiority die and add it to the roll."},
-  {id: "man:handle-animal", name: "Handle Animal", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Wisdom (Animal Handling) checks.", rules: "When you make an Animal Handling check, expend a superiority die and add it to the roll."},
-  {id: "man:investigate", name: "Investigate", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Intelligence (Investigation) checks.", rules: "When you make an Investigation check, expend a superiority die and add it to the roll."},
-  {id: "man:naturalize", name: "Naturalize", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Intelligence (Nature) checks.", rules: "When you make a Nature check, expend a superiority die and add it to the roll."},
-  {id: "man:perceive", name: "Perceive", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Wisdom (Perception) checks.", rules: "When you make a Perception check, expend a superiority die and add it to the roll."},
-  {id: "man:perform", name: "Perform", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Charisma (Performance) checks.", rules: "When you make a Performance check, expend a superiority die and add it to the roll."},
-  {id: "man:persuade", name: "Persuade", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Charisma (Persuasion) checks.", rules: "When you make a Persuasion check, expend a superiority die and add it to the roll."},
-  {id: "man:pilot", name: "Pilot", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Intelligence (Piloting) checks.", rules: "When you make a Piloting check, expend a superiority die and add it to the roll."},
-  {id: "man:program", name: "Program", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Intelligence (Technology) checks.", rules: "When you make a Technology check, expend a superiority die and add it to the roll."},
-  {id: "man:study", name: "Study", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Intelligence (Lore) checks.", rules: "When you make a Lore check, expend a superiority die and add it to the roll."},
-  {id: "man:survive", name: "Survive", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Wisdom (Survival) checks.", rules: "When you make a Survival check, expend a superiority die and add it to the roll."},
-  {id: "man:threaten", name: "Threaten", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Charisma (Intimidation) checks.", rules: "When you make an Intimidation check, expend a superiority die and add it to the roll."},
-  {id: "man:tumble", name: "Tumble", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Dexterity (Acrobatics) checks.", rules: "When you make an Acrobatics check, expend a superiority die and add it to the roll."},
-  {id: "man:assess-the-situation", name: "Assess the Situation", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Perception or Investigation checks.", rules: "Bonus action: make a Wisdom (Perception) or Intelligence (Investigation) check adding the rolled superiority die."},
-  {id: "man:wild-senses", name: "Wild Senses", group: "maneuvers", kind: "maneuver", preview: "+N (rolled superiority die) to Perception or Survival checks.", rules: "Add the rolled superiority die to a Wisdom (Perception) or Wisdom (Survival) check with your companion."},
+  {id: "man:parry", name: "Parry", group: "maneuvers", kind: "maneuver", preview: "Reduce next incoming melee attack damage by {effectValue} (superiority die + maneuver modifier).", rules: "Reaction when damaged by a melee attack: reduce the damage by the superiority die roll + your maneuver ability modifier."},
+  {id: "man:self-preservation", name: "Self-Preservation", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to your saving throw against an effect you can see.", rules: "Reaction when making a saving throw against an effect you can see: add the rolled superiority die to the result."},
+  {id: "man:firewall", name: "Firewall", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to a saving throw against a tech power.", rules: "Reaction when you or an ally within 60 ft make a saving throw against a tech power: add the rolled superiority die to the save."},
+  {id: "man:one-with-the-force", name: "One with the Force", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to a Constitution saving throw to maintain Force concentration.", rules: "Once per turn on a Constitution saving throw to maintain concentration on a force power: add the rolled superiority die."},
+  {id: "man:heads-up", name: "Heads Up", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (ally superiority die) to your saving throw.", rules: "An ally used Heads Up to add their rolled superiority die to your saving throw."},
+  {id: "man:targeted-strike", name: "Targeted Strike", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (ally superiority die) to your next attack roll and damage roll.", rules: "An ally used Targeted Strike to add their rolled superiority die to your attack roll and damage roll."},
+  {id: "man:assist", name: "Assist", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Wisdom (Medicine) checks.", rules: "When you make a Medicine check, expend a superiority die and add it to the roll."},
+  {id: "man:conceal", name: "Conceal", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Dexterity (Stealth) checks.", rules: "When you make a Stealth check, expend a superiority die and add it to the roll."},
+  {id: "man:deceive", name: "Deceive", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Charisma (Deception) checks.", rules: "When you make a Deception check, expend a superiority die and add it to the roll."},
+  {id: "man:empathize", name: "Empathize", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Wisdom (Insight) checks.", rules: "When you make an Insight check, expend a superiority die and add it to the roll."},
+  {id: "man:flex", name: "Flex", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Strength (Athletics) checks.", rules: "When you make an Athletics check, expend a superiority die and add it to the roll."},
+  {id: "man:flourish", name: "Flourish", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Dexterity (Sleight of Hand) checks.", rules: "When you make a Sleight of Hand check, expend a superiority die and add it to the roll."},
+  {id: "man:handle-animal", name: "Handle Animal", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Wisdom (Animal Handling) checks.", rules: "When you make an Animal Handling check, expend a superiority die and add it to the roll."},
+  {id: "man:investigate", name: "Investigate", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Intelligence (Investigation) checks.", rules: "When you make an Investigation check, expend a superiority die and add it to the roll."},
+  {id: "man:naturalize", name: "Naturalize", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Intelligence (Nature) checks.", rules: "When you make a Nature check, expend a superiority die and add it to the roll."},
+  {id: "man:perceive", name: "Perceive", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Wisdom (Perception) checks.", rules: "When you make a Perception check, expend a superiority die and add it to the roll."},
+  {id: "man:perform", name: "Perform", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Charisma (Performance) checks.", rules: "When you make a Performance check, expend a superiority die and add it to the roll."},
+  {id: "man:persuade", name: "Persuade", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Charisma (Persuasion) checks.", rules: "When you make a Persuasion check, expend a superiority die and add it to the roll."},
+  {id: "man:pilot", name: "Pilot", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Intelligence (Piloting) checks.", rules: "When you make a Piloting check, expend a superiority die and add it to the roll."},
+  {id: "man:program", name: "Program", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Intelligence (Technology) checks.", rules: "When you make a Technology check, expend a superiority die and add it to the roll."},
+  {id: "man:study", name: "Study", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Intelligence (Lore) checks.", rules: "When you make a Lore check, expend a superiority die and add it to the roll."},
+  {id: "man:survive", name: "Survive", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Wisdom (Survival) checks.", rules: "When you make a Survival check, expend a superiority die and add it to the roll."},
+  {id: "man:threaten", name: "Threaten", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Charisma (Intimidation) checks.", rules: "When you make an Intimidation check, expend a superiority die and add it to the roll."},
+  {id: "man:tumble", name: "Tumble", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Dexterity (Acrobatics) checks.", rules: "When you make an Acrobatics check, expend a superiority die and add it to the roll."},
+  {id: "man:assess-the-situation", name: "Assess the Situation", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Perception or Investigation checks.", rules: "Bonus action: make a Wisdom (Perception) or Intelligence (Investigation) check adding the rolled superiority die."},
+  {id: "man:wild-senses", name: "Wild Senses", group: "maneuvers", kind: "maneuver", preview: "{effectValueSigned} (rolled superiority die) to Perception or Survival checks.", rules: "Add the rolled superiority die to a Wisdom (Perception) or Wisdom (Survival) check with your companion."},
   {id: "man:wrestle-and-drag", name: "Wrestle and Drag", group: "maneuvers", kind: "maneuver", durationSpec: {anchor: "endOfOwnTurn"}, preview: "Drag a grappled creature at full speed (not halved) until end of turn.", rules: "Until the end of your turn, you can drag a grappled creature with you without your speed being halved."}
 ];
 
@@ -466,14 +466,28 @@ const effectCatalog = [
 ];
 
 const effectCatalogByName = new Map(effectCatalog.map(item => [item.name.toLowerCase(), item]));
+function resolveEffectCatalogDef(name, sourceKind = "") {
+  const key = String(name || "").trim().toLowerCase();
+  if (!key) return null;
+  const kindNorm = String(sourceKind || "").trim().toLowerCase();
+  if (kindNorm) {
+    const exact = effectCatalog.find(item => item.name.toLowerCase() === key && String(item.kind || "").toLowerCase() === kindNorm);
+    if (exact) return exact;
+  }
+  return effectCatalogByName.get(key) || effectCatalog.find(item => item.name.toLowerCase() === key) || null;
+}
 function refreshConditionCatalogs() {
   if (ongoingPowerEffects.length > 0 || typeof SW5E_POWERS === "undefined" || !Array.isArray(SW5E_POWERS) || !SW5E_POWERS.length) return;
   const built = _buildOngoingPowerEffects();
+  const seenIds = new Set(effectCatalog.map(x => x.id));
   for (const item of built) {
     ongoingPowerEffects.push(item);
+    if (!seenIds.has(item.id)) {
+      effectCatalog.push(item);
+      seenIds.add(item.id);
+    }
     const k = item.name.toLowerCase();
     if (!effectCatalogByName.has(k)) {
-      effectCatalog.push(item);
       effectCatalogByName.set(k, item);
     }
   }
@@ -560,10 +574,10 @@ function _conditionStateUncached(session, profile = null) {
     for (const im of passive.immunities) immunities.add(im);
   }
   for (const entry of entries) {
-    const def = effectCatalogByName.get(String(entry.name).toLowerCase());
+    const def = resolveEffectCatalogDef(entry.name, entry.source?.kind);
     if (def?.kind === "immunity") immunities.add(def.immuneTo);
     if (def?.kind === "resistance") resistances.add(def.damageType);
-    const p = powerRule(entry.name);
+    const p = entry.source?.kind === "maneuver" ? null : powerRule(entry.name);
     if (p?.effects && !(p.effects.charges?.perTurn && entry.surgeActive === false) && !(entry.targetScope === "allies" && !entry.casterCombatantId)) {
       for (const im of p.effects.immunities || []) immunities.add(im);
       for (const r of p.effects.resistances || []) resistances.add(r);
@@ -625,7 +639,7 @@ function _conditionStateUncached(session, profile = null) {
   let powerSuppressInvisible = false;
 
   for (const entry of activeEntries) {
-    const p = powerRule(entry.name);
+    const p = entry.source?.kind === "maneuver" ? null : powerRule(entry.name);
     const eff = p?.effects;
     if (!eff || (eff.charges?.perTurn && entry.surgeActive === false)) continue;
     if (eff.targetDebuff && entry.fromConcentration) continue;
@@ -820,15 +834,18 @@ function checkMode(profile, session, ability, skill, armor) {
   const localSkillCond = [
     ...(skillEff && Array.isArray(skillEff.localConditional) ? skillEff.localConditional : (skillEff ? skillEff.conditional : []))
   ].filter(Boolean);
+  const abCheckBonus = Number(effMods.abilityCheckBonuses?.[ability]) || 0;
   const fullSkillCond = [
     c.sightBlocked && "Checks requiring sight automatically fail",
     c.deafened && "Checks requiring hearing automatically fail",
     classLevelOf(profile, "Berserker") >= 18 && ability === "Strength" && ("Indomitable Might: minimum total " + (effectiveScores(profile, session).Strength || 10)),
+    abCheckBonus > 0 && ("Enhancement Injection: " + signed(abCheckBonus) + " to " + ability + " checks while temporary HP lasts"),
     ...(skillEff ? skillEff.conditional : [])
   ].filter(Boolean);
   return {
     advantage: dedupeSources(advSources).join(", "),
     disadvantage: dedupeSources(disSources).join(", "),
+    bonus: abCheckBonus,
     automatic: c.incapacitated && ["Strength", "Dexterity", "Constitution"].includes(ability),
     conditional: fullSkillCond.join(". "),
     badgeConditional: localSkillCond.join(". ")

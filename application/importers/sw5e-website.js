@@ -1,6 +1,6 @@
 // Website-specific names, presentation fields and compatibility decisions live here.
 const supportedBuilder = "0.7.6";
-const noteResources = [["rage", "rage"], ["frenzy", "frenzy"], ["leap", "(?:jump|leap)"]];
+const _IMPORTER_SKIP_RESOURCE_IDS = new Set(["forcePoints", "techPoints", "tempForce", "tempTech", "superiority", "hitDice"]);
 const finiteOr = (value, fallback = 0) => typeof value === "number" && Number.isFinite(value) ? value : fallback;
 const finiteOrNull = value => typeof value === "number" && Number.isFinite(value) ? value : null;
 const nonnegative = value => Math.max(0, Math.floor(finiteOr(value)));
@@ -8,28 +8,125 @@ const _nonnegCount = v => {
   const n = typeof v === "number" ? v : (typeof v === "string" && v.trim() !== "" ? Number(v.trim()) : NaN);
   return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
 };
+function foldImporterResourceKey(raw) {
+  return String(raw || "")
+    .replace(/[\u2018\u2019\u02BC\u0060\u00B4]/g, "'")
+    .replace(/[\u2010-\u2015\u2212]/g, "-")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+function foldImporterResourceSlug(raw) {
+  return foldImporterResourceKey(raw)
+    .replace(/'/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+function _hasFrenziedApproach(profile, session) {
+  if (normalizeName(session?.approach || "") === "frenzied approach") return true;
+  if (session?.approaches && typeof session.approaches === "object") {
+    for (const arch of Object.values(session.approaches)) {
+      if (normalizeName(arch || "") === "frenzied approach") return true;
+    }
+  }
+  return Array.isArray(profile?.classes) && profile.classes.some(c =>
+    normalizeName(c?.name || "") === "berserker" && normalizeName(c?.archetype || "") === "frenzied approach"
+  );
+}
+function _buildImporterResourceLookup(profile, session) {
+  const byKey = new Map();
+  const bySlug = new Map();
+  const byId = new Map();
+  const register = (entry, aliases = []) => {
+    if (!entry?.id || byId.has(entry.id)) return;
+    byId.set(entry.id, entry);
+    const idRaw = String(entry.id);
+    const idTail = idRaw.includes(":") ? idRaw.split(":").slice(1).join(":") : "";
+    const idCamel = idRaw.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
+    const idTailCamel = idTail ? idTail.replace(/([a-z0-9])([A-Z])/g, "$1 $2") : "";
+    const labelRaw = String(entry.label || "");
+    const baseLabel = labelRaw.replace(/\s*[\[\(][^\]\)]*[\]\)]/g, "").trim();
+    const candidates = [idRaw, idCamel, idTail, idTailCamel, labelRaw, baseLabel, ...aliases];
+    for (const cand of candidates) {
+      const k = foldImporterResourceKey(cand);
+      if (k && !byKey.has(k)) byKey.set(k, entry);
+      const s = foldImporterResourceSlug(cand);
+      if (s && !bySlug.has(s)) bySlug.set(s, entry);
+    }
+  };
+  if (typeof characterResources === "function") {
+    for (const r of characterResources(profile, session)) {
+      if (!r?.id || _IMPORTER_SKIP_RESOURCE_IDS.has(r.id) || /^(hlc|hitDice|effCharge|statblock):/.test(r.id)) continue;
+      const aliases = (r.id === "fyrnock_leap" || r.id === "leap") ? ["leap", "jump"] : [];
+      register(r, aliases);
+    }
+  }
+  if (_hasFrenziedApproach(profile, session) && !byId.has("frenzy")) {
+    register({ id: "frenzy", label: "Frenzy", max: 0, syntheticCounter: true });
+  }
+  return { byKey, bySlug, byId };
+}
+function _resolveImporterResourcePool(lookup, rawName) {
+  if (!lookup || !rawName) return null;
+  const k = foldImporterResourceKey(rawName);
+  if (k && lookup.byKey.has(k)) return lookup.byKey.get(k);
+  const s = foldImporterResourceSlug(rawName);
+  if (s && lookup.bySlug.has(s)) return lookup.bySlug.get(s);
+  return null;
+}
+function _writeImporterSpentValue(session, pool, rawCount) {
+  if (!session || !pool?.id) return;
+  if (!session.spent || typeof session.spent !== "object") session.spent = {};
+  const used = _nonnegCount(rawCount);
+  const val = pool.max > 0 ? Math.min(used, pool.max) : used;
+  session.spent[pool.id] = val;
+  if (pool.id === "calmAndCollected") session.spent.calm_and_collected = val;
+  if (pool.id === "superiorityMasteryD4") session.spent.superiority_mastery_d4 = val;
+}
+function _collectNoteResourceSuggestions(profile, session, previewProfile, previewSession, rawFtu) {
+  const suggestions = {};
+  const suggestionMeta = {};
+  const notesText = typeof profile?.notes === "string" ? profile.notes : "";
+  if (!notesText.trim()) return { suggestions, suggestionMeta };
+  const baseLookup = _buildImporterResourceLookup(profile, session);
+  const previewLookup = _buildImporterResourceLookup(previewProfile, previewSession);
+  const coveredByStructured = new Set();
+  if (rawFtu && typeof rawFtu === "object" && !Array.isArray(rawFtu)) {
+    for (const [rk, rv] of Object.entries(rawFtu)) {
+      if (typeof rv !== "number" && !(typeof rv === "string" && rv.trim() !== "")) continue;
+      const m = _resolveImporterResourcePool(previewLookup, rk);
+      if (m?.id) coveredByStructured.add(m.id);
+    }
+  }
+  for (const rawLine of notesText.split(/\r?\n/)) {
+    const match = rawLine.match(/^\s*(.+?)\s+used\s+(\d+)\s+times?\b/i);
+    if (!match) continue;
+    const rawName = String(match[1] || "").replace(/^[\s•*·\-]+/, "").trim();
+    const count = _nonnegCount(match[2]);
+    if (!rawName || count <= 0) continue;
+    const pool = _resolveImporterResourcePool(previewLookup, rawName);
+    if (!pool?.id || coveredByStructured.has(pool.id) || (pool.id in suggestions)) continue;
+    suggestions[pool.id] = count;
+    suggestionMeta[pool.id] = {
+      id: pool.id,
+      label: pool.label || pool.id,
+      max: Number(pool.max) || 0,
+      requiresApproach: !baseLookup.byId.has(pool.id),
+      sourceText: rawName
+    };
+  }
+  return { suggestions, suggestionMeta };
+}
 function _applyWebsiteFeaturesTimesUsed(profile, session, rawFtu) {
   if (!rawFtu || typeof rawFtu !== "object" || Array.isArray(rawFtu) || typeof characterResources !== "function") return;
   const entries = Object.entries(rawFtu);
   if (!entries.length) return;
-  const skip = new Set(["forcePoints", "techPoints", "tempForce", "tempTech", "superiority", "hitDice"]);
-  const byKey = new Map();
-  for (const r of characterResources(profile, session)) {
-    if (!r?.id || skip.has(r.id) || /^(hlc|hitDice|effCharge|statblock):/.test(r.id)) continue;
-    const base = normalizeName(String(r.label || "").replace(/\s*[\[\(][^\]\)]*[\]\)]/g, ""));
-    for (const k of [normalizeName(r.id), normalizeName(r.label || ""), base, r.id.includes(":") ? normalizeName(r.id.split(":").slice(1).join(":")) : ""]) {
-      if (k && !byKey.has(k)) byKey.set(k, r);
-    }
-  }
-  if (!session.spent || typeof session.spent !== "object") session.spent = {};
+  const lookup = _buildImporterResourceLookup(profile, session);
   for (const [rk, rv] of entries) {
     const used = _nonnegCount(rv);
-    const m = used > 0 ? byKey.get(normalizeName(rk)) : null;
+    const m = used > 0 ? _resolveImporterResourcePool(lookup, rk) : null;
     if (!m) continue;
-    const val = m.max > 0 ? Math.min(used, m.max) : used;
-    session.spent[m.id] = val;
-    if (m.id === "calmAndCollected") session.spent.calm_and_collected = val;
-    if (m.id === "superiorityMasteryD4") session.spent.superiority_mastery_d4 = val;
+    _writeImporterSpentValue(session, m, used);
   }
 }
 function _clampWebsiteImportedResources(profile, session) {
@@ -581,6 +678,7 @@ function readWebsiteExport(raw, filename) {
     name: entry.name.trim(),
     quantity: nonnegative(entry.quantity) || 1,
     equipped: entry.equipped === true,
+    equippedQty: entry.equipped === true ? 1 : 0,
     damageBonus: finiteOr(entry.tweaks?.damage?.bonus),
     damageOverride: entry.tweaks?.damage?.override ?? null,
     attackBonus: finiteOr(entry.tweaks?.toHit?.bonus ?? entry.tweaks?.attack?.bonus),
@@ -594,6 +692,7 @@ function readWebsiteExport(raw, filename) {
     name: entry.name.trim(),
     quantity: nonnegative(entry.quantity) || 1,
     equipped: entry.equipped === true,
+    equippedQty: entry.equipped === true ? 1 : 0,
     damageBonus: finiteOr(entry.tweaks?.damage?.bonus),
     damageOverride: entry.tweaks?.damage?.override ?? null,
     attackBonus: finiteOr(entry.tweaks?.toHit?.bonus ?? entry.tweaks?.attack?.bonus),
@@ -610,6 +709,22 @@ function readWebsiteExport(raw, filename) {
     }
   }));
   const allEquipment = [...ownEquipment, ...customEquipment];
+  if (typeof normalizeEquippedQuantities === "function") {
+    normalizeEquippedQuantities({ equipped: allEquipment });
+  } else if (typeof equipmentGroup === "function" && typeof itemRule === "function") {
+    let seenFocus = false;
+    for (const it of allEquipment) {
+      if (!it || !it.equipped || it.stored) continue;
+      if (equipmentGroup(itemRule(it.name, it)) !== "focus") continue;
+      if (!seenFocus) {
+        seenFocus = true;
+        it.equippedQty = 1;
+      } else {
+        it.equipped = false;
+        it.equippedQty = 0;
+      }
+    }
+  }
 
   const baseTraining = {};
   const explicitTraining = {};
@@ -760,23 +875,7 @@ function readWebsiteExport(raw, filename) {
 
   const current = raw.currentStats || {};
   const structured = current.featuresTimesUsed || {};
-  const suggestions = {};
   const spent = {};
-  if (isBerserker) {
-    const isFrenzied = normalizeName(berserkerEntry?.raw?.archetype?.name || berserkerEntry?.detectedArchetype || "") === "frenzied approach";
-    for (const [key, pattern] of noteResources) {
-      if (key === "leap" && !hasLeap) continue;
-      if (key === "frenzy" && !isFrenzied) continue;
-      const saved = Object.entries(structured).find(([name]) =>
-        new RegExp("^(?:" + pattern + (key === "leap" ? "|fyrnock.*" : "") + ")$", "i").test(name));
-      if (saved && (typeof saved[1] === "number" || (typeof saved[1] === "string" && saved[1].trim() !== ""))) spent[key] = _nonnegCount(saved[1]);
-      else {
-        spent[key] = 0;
-        const note = profile.notes.match(new RegExp("^\\s*" + pattern + "\\s+used\\s+(\\d+)\\s+times?\\b", "im"));
-        if (note && Number(note[1]) > 0) suggestions[key] = Number(note[1]);
-      }
-    }
-  }
 
   const temp = _nonnegCount(current.temporaryHitPoints);
   const suggestedTempSource = temp > 0 && selectedFeats.some(f => normalizeName(f.name) === "fanatic") ? "Fanatic" : "";
@@ -919,11 +1018,30 @@ function readWebsiteExport(raw, filename) {
   if (typeof analyzeImportTweaks === "function") analyzeImportTweaks(profile, session);
   _applyWebsiteFeaturesTimesUsed(profile, session, structured);
   _clampWebsiteImportedResources(profile, session);
+  let previewProfile = profile;
+  let previewSession = session;
+  const hasSuggestedArch = Boolean(suggestedApproach) || Object.values(suggestedApproaches || {}).some(Boolean);
+  if (hasSuggestedArch) {
+    previewProfile = structuredClone(profile);
+    previewSession = structuredClone(session);
+    if (!previewSession.approaches || typeof previewSession.approaches !== "object") previewSession.approaches = {};
+    if (suggestedApproach) previewSession.approach = suggestedApproach;
+    for (const [clsName, archName] of Object.entries(suggestedApproaches || {})) {
+      if (!archName) continue;
+      previewSession.approaches[clsName] = archName;
+      const entry = (previewProfile.classes || []).find(c => normalizeName(c.name) === normalizeName(clsName));
+      if (entry && !entry.archetype) entry.archetype = archName;
+    }
+    if (typeof reconcileCharacterChoices === "function") {
+      reconcileCharacterChoices(previewProfile, previewSession, { reconcileArchetypeChoices: true, markReconciled: true });
+    }
+  }
+  const { suggestions, suggestionMeta } = _collectNoteResourceSuggestions(profile, session, previewProfile, previewSession, structured);
   const hitPointsLost = _nonnegCount(current.hitPointsLost);
   const maxHP = hitPointMaximum(profile, session);
   session.hp = clamp(maxHP - hitPointsLost, 0, maxHP);
   profile.hpMax = maxHP;
-  return {character: {profile, session}, suggestedApproach, suggestedApproaches, suggestions, suggestedTempSource, importTweaks: session.importTweaks, hitPointsLost, rawFeaturesTimesUsed: structured};
+  return {character: {profile, session}, suggestedApproach, suggestedApproaches, suggestions, suggestionMeta, suggestedTempSource, importTweaks: session.importTweaks, hitPointsLost, rawFeaturesTimesUsed: structured};
 }
 
 function confirmWebsiteImport(draft, choices = {}) {
@@ -953,13 +1071,6 @@ function confirmWebsiteImport(draft, choices = {}) {
     }
   }
   if (typeof choices.tempSource === "string") session.tempSource = choices.tempSource.trim();
-  for (const key of Object.keys(draft.suggestions || {})) {
-    if (choices[key] && (key !== "frenzy" || session.approach)) {
-      session.spent[key] = draft.suggestions[key];
-    }
-  }
-  if (profile.rageMax) session.spent.rage = clamp(session.spent.rage || 0, 0, profile.rageMax);
-  if (profile.leapMax) session.spent.leap = clamp(session.spent.leap || 0, 0, profile.leapMax);
   if (typeof reconcileCharacterChoices === "function") reconcileCharacterChoices(profile, session, { reconcileArchetypeChoices: true, markReconciled: true });
   if (typeof analyzeImportTweaks === "function") analyzeImportTweaks(profile, session);
   if (typeof setImportTweakStatus === "function" && choices && typeof choices === "object") {
@@ -973,6 +1084,16 @@ function confirmWebsiteImport(draft, choices = {}) {
         setImportTweakStatus(profile, session, key.slice("tweakDecision:".length), val);
       }
     }
+  }
+  const liveResourceLookup = _buildImporterResourceLookup(profile, session);
+  for (const [key, rawCount] of Object.entries(draft.suggestions || {})) {
+    const approved = choices[key] !== undefined
+      ? Boolean(choices[key])
+      : (key === "fyrnock_leap" && choices.leap !== undefined ? Boolean(choices.leap) : false);
+    if (!approved) continue;
+    const pool = _resolveImporterResourcePool(liveResourceLookup, key);
+    if (!pool) continue;
+    _writeImporterSpentValue(session, pool, rawCount);
   }
   if (draft?.rawFeaturesTimesUsed) _applyWebsiteFeaturesTimesUsed(profile, session, draft.rawFeaturesTimesUsed);
   _clampWebsiteImportedResources(profile, session);

@@ -7930,11 +7930,208 @@ const SW5E_SOURCEBOOK_SECTIONS = [
           {
             "kind": "power",
             "name": "Denounce"
+          },
+          {
+            "kind": "sourcebook",
+            "name": "Double-Roll Triggers"
           }
         ]
       }
     ],
     "text": "Roll two d20s for advantage (use higher) or disadvantage (use lower). Multiple sources never stack, any combination of advantage and disadvantage cancels to one d20, extra dice like Resistance's d4 roll once, and reroll features like Iktotchi Precognition reroll only one die. SW5e also supports advantage/disadvantage on other rolls (like Weapon Expert damage rolls, where Sneak Attack or Ranger's Quarry extra dice roll once) and reverses higher/lower for penalty dice such as Denounce."
+  },
+  {
+    "id": "phb:7:using-ability-scores:double-roll-triggers",
+    "source": "Player's Handbook",
+    "chapterNumber": 7,
+    "chapterLabel": "Chapter 7: Using Ability Scores",
+    "chapterName": "Using Ability Scores",
+    "category": "coreRules",
+    "title": "Double-Roll Triggers",
+    "audited": true,
+    "summary": "Explains Star Wars 5e features that trigger when both d20 rolls of an advantage or disadvantage roll produce the same outcome: Double Hit, Double Fail, and Double Miss.",
+    "keywords": [
+      "double-roll triggers",
+      "double roll",
+      "double hit",
+      "double fail",
+      "double miss",
+      "advantage",
+      "disadvantage",
+      "lower of the two d20",
+      "higher of the two d20",
+      "both rolls",
+      "weapon supremacy",
+      "rifle supremacy",
+      "blade supremacy",
+      "polearm supremacy",
+      "teras kasi",
+      "nexu grin"
+    ],
+    "ruleRefs": [
+      {
+        "kind": "sourcebook",
+        "name": "Advantage and Disadvantage"
+      },
+      {
+        "kind": "weaponSupremacy",
+        "name": "Blade Supremacy"
+      },
+      {
+        "kind": "weaponSupremacy",
+        "name": "Rifle Supremacy"
+      },
+      {
+        "kind": "weaponSupremacy",
+        "name": "Polearm Supremacy"
+      },
+      {
+        "kind": "archetype",
+        "name": "Teras Kasi Order",
+        "className": "Monk"
+      }
+    ],
+    "blocks": [
+      {
+        "type": "summary",
+        "title": "At a Glance",
+        "text": "Several Star Wars 5e features build on Advantage and Disadvantage by checking both d20 rolls instead of only the roll you kept. If the unused d20 would also have hit, failed, or missed, an additional effect triggers."
+      },
+      {
+        "type": "heading",
+        "level": 3,
+        "text": "The Three Double-Roll Patterns"
+      },
+      {
+        "type": "table",
+        "caption": "Double-Roll Trigger Conditions",
+        "headers": [
+          "Trigger",
+          "When It Happens",
+          "Table Example"
+        ],
+        "rows": [
+          [
+            "Double Hit (Advantage)",
+            "You have advantage on an attack roll, the attack hits, and the lower of the two d20 rolls would also hit the target's Armor Class.",
+            "You roll 18 and 14 with +6 to hit against Armor Class 19. Both 24 and 20 hit, so Double Hit triggers."
+          ],
+          [
+            "Double Fail (Disadvantage)",
+            "A target has disadvantage on a saving throw, fails the save, and the higher of the two d20 rolls would also fail the save DC.",
+            "A target rolls 4 and 9 with +2 against DC 14. Both 6 and 11 fail, so Double Fail triggers."
+          ],
+          [
+            "Double Miss (Disadvantage)",
+            "An attacker has disadvantage on an attack roll, the attack misses, and the higher of the two d20 rolls would also miss.",
+            "An attacker rolls 3 and 8 with +5 against Armor Class 16. Both 8 and 13 miss, so Double Miss triggers."
+          ]
+        ]
+      },
+      {
+        "type": "heading",
+        "level": 3,
+        "text": "Key Interactions & Size Limits"
+      },
+      {
+        "type": "list",
+        "items": [
+          {
+            "term": "Requires Two d20s",
+            "text": "If advantage and disadvantage cancel out to a single normal d20 roll, no double-roll trigger can fire because only one d20 was rolled.",
+            "ruleRef": {
+              "kind": "sourcebook",
+              "name": "Advantage and Disadvantage"
+            }
+          },
+          {
+            "term": "Weapon Supremacy Size Limit",
+            "text": "All eight Weapon Supremacies require the target to be no more than one size larger than you, or your size or smaller if the weapon has the light property."
+          },
+          {
+            "term": "Saving Throw Weapons",
+            "text": "When a weapon forces a saving throw instead of an attack roll (such as burst or rapid fire modes), Weapon Supremacies check the Double Fail condition whenever the target rolls that save with disadvantage."
+          },
+          {
+            "term": "Damage-Roll Advantage",
+            "text": "Polearm Supremacy and Rifle Supremacy grant advantage on the weapon's damage roll on a Double Hit or Double Fail. Roll the weapon's damage dice twice and use the higher total; extra rider dice still roll once.",
+            "ruleRef": {
+              "kind": "weaponSupremacy",
+              "name": "Rifle Supremacy"
+            }
+          }
+        ]
+      },
+      {
+        "type": "callout",
+        "tone": "info",
+        "title": "Where Double-Roll Triggers Appear",
+        "text": "Double Hit and Double Fail appear across all eight Weapon Supremacies from Wretched Hives (slowing, pushing, disarming, or granting advantage on the weapon's damage roll). Double Miss appears on the Monk's Teras Kasi Order reaction Nexu Grin (Steel Hands Form, 6th level), locking out the missed force power until the caster finishes a short or long rest.",
+        "ruleRefs": [
+          {
+            "kind": "weaponSupremacy",
+            "name": "Blade Supremacy"
+          },
+          {
+            "kind": "weaponSupremacy",
+            "name": "Rifle Supremacy"
+          },
+          {
+            "kind": "archetype",
+            "name": "Teras Kasi Order",
+            "className": "Monk"
+          }
+        ]
+      },
+      {
+        "type": "ruleLinks",
+        "title": "Related Rules & Features",
+        "refs": [
+          {
+            "kind": "sourcebook",
+            "name": "Advantage and Disadvantage"
+          },
+          {
+            "kind": "weaponSupremacy",
+            "name": "Blade Supremacy"
+          },
+          {
+            "kind": "weaponSupremacy",
+            "name": "Carbine Supremacy"
+          },
+          {
+            "kind": "weaponSupremacy",
+            "name": "Crushing Weapon Supremacy"
+          },
+          {
+            "kind": "weaponSupremacy",
+            "name": "Heavy Weapon Supremacy"
+          },
+          {
+            "kind": "weaponSupremacy",
+            "name": "Polearm Supremacy"
+          },
+          {
+            "kind": "weaponSupremacy",
+            "name": "Rifle Supremacy"
+          },
+          {
+            "kind": "weaponSupremacy",
+            "name": "Sidearm Supremacy"
+          },
+          {
+            "kind": "weaponSupremacy",
+            "name": "Trip Weapon Supremacy"
+          },
+          {
+            "kind": "archetype",
+            "name": "Teras Kasi Order",
+            "className": "Monk"
+          }
+        ]
+      }
+    ],
+    "text": "Double-Roll Triggers extend Advantage and Disadvantage by checking whether both d20 rolls share the same outcome: Double Hit (you hit with advantage and the lower d20 would also hit), Double Fail (a target fails a save with disadvantage and the higher d20 would also fail), and Double Miss (an attacker misses with disadvantage and the higher d20 would also miss). Cancelled rolls use one d20 and cannot trigger them. All eight Weapon Supremacies from Wretched Hives use Double Hit and Double Fail (on targets up to one size larger, or your size or smaller with light weapons), and the Teras Kasi Order's Nexu Grin reaction uses Double Miss."
   },
   {
     "id": "phb:7:using-ability-scores:minimum-roll-threshold",

@@ -1,5 +1,9 @@
 # SW5e Character Viewer — Patch Notes
 
+## Maintenance M7P — v1809 (2026-12-17)
+
+- Completed Maintenance M7P (v1518 -> v1809): GM Combat Tracker systemic repair, encounter lazy-catalog hydration & Library Interconnect; Companion Play View, Manager/Editor & trait parity; unified library-shell.js; equipment limits, two-handed 1H hold, casting focus & Object Interaction modal; phased weapon & saving-throw resolution modals with live rider math & Inspiration; UI Census Round 2 convergence; Player Sheet In-Initiative turn-economy mode; test-hygiene ratchets & Step 3 cross-surface smoke_canary; and Drive docs_archive rotation of Phase 7 Reset & M7P history.
+
 ## Phase 7 — GM Combat Tracker — v1518 (2026-12-13)
 
 - Integrated offline-first GM Mode & multi-actor Combat Tracker supporting solo actors, linked PCs, companions, and grouped enemy squads on a single live backing object with bidirectional Undo, encounter chaining, and zero Player View cold-load overhead.

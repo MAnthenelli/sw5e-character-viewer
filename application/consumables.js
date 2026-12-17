@@ -647,13 +647,14 @@ function openConsumableDialog(itemId, trigger, options = {}) {
     const fmChips = appendText(fmSec, "div", "");
     fmChips.className = "directChips";
     const curAvail = usesInfo ? usesInfo.current : spec.maxUses;
+    const disabledFireModeBtns = [];
     for (const fm of spec.fireModes) {
       const btn = appendText(fmChips, "button", fm.label);
       btn.type = "button";
       const tooExpensive = fm.cost > curAvail;
       btn.disabled = tooExpensive;
       if (tooExpensive) {
-        btn.title = "Requires a full " + (usesInfo?.max || spec.maxUses) + "/" + (usesInfo?.max || spec.maxUses) + " unit";
+        disabledFireModeBtns.push(btn);
       }
       btn.setAttribute("aria-pressed", String(selectedFireMode === fm));
       btn.addEventListener("click", () => {
@@ -662,6 +663,13 @@ function openConsumableDialog(itemId, trigger, options = {}) {
         for (const b of fmChips.querySelectorAll("button")) {
           b.setAttribute("aria-pressed", String(b === btn));
         }
+      });
+    }
+    if (disabledFireModeBtns.length && typeof attachInlineDisabledHint === "function") {
+      const fullMax = usesInfo?.max || spec.maxUses;
+      attachInlineDisabledHint(disabledFireModeBtns, "consumableFireModeHint", {
+        container: fmSec,
+        initialText: "Requires a full " + fullMax + "/" + fullMax + " unit"
       });
     }
   }

@@ -22,6 +22,7 @@ const GLOBAL_SEARCH_KIND_LABELS = Object.freeze({
   weaponSupremacy: "Weapon Supremacy",
   weaponProperty: "Weapon Property",
   armorProperty: "Armor & Shield Property",
+  focusProperty: "Casting Property",
   power: "Power",
   species: "Species",
   background: "Background",
@@ -37,7 +38,7 @@ const GLOBAL_SEARCH_RULE_CATEGORIES = Object.freeze([
   { id: "powers", label: "Powers", kinds: Object.freeze(["power"]) },
   { id: "combat", label: "Combat", kinds: Object.freeze(["fightingStyle", "fightingMastery", "lightsaberForm", "maneuver", "weaponFocus", "weaponSupremacy"]) },
   { id: "feats", label: "Feats & Options", kinds: Object.freeze(["feat", "classOption", "classImprovement", "multiclassImprovement", "splashclassImprovement"]) },
-  { id: "gear", label: "Gear & Conditions", kinds: Object.freeze(["equipment", "weaponProperty", "armorProperty", "condition"]) }
+  { id: "gear", label: "Gear & Conditions", kinds: Object.freeze(["equipment", "weaponProperty", "armorProperty", "focusProperty", "condition"]) }
 ]);
 
 const _GS_KIND_TO_CATEGORY = Object.create(null);
@@ -185,6 +186,10 @@ function summarizeStructuredRuleElement(record, kind) {
     if (record.ac) addBoth("AC " + record.ac);
     if (record.classification) addBoth(_gsHumanize(record.classification));
     if (Array.isArray(record.properties) && record.properties.length) addBoth(record.properties.join(", "));
+    if (typeof buildEquipmentSearchTokens === "function") {
+      const roleTokens = buildEquipmentSearchTokens(record);
+      if (roleTokens.length) addSearchOnly(roleTokens.join(" "));
+    }
   } else if (kind === "class") {
     if (record.hitDie) addSearchOnly("Hit Die d" + record.hitDie);
     if (Array.isArray(record.savingThrows) && record.savingThrows.length) addBoth("Saves: " + record.savingThrows.join(", "));
@@ -274,7 +279,12 @@ function buildGlobalSearchIndex(forceRebuild = false) {
     const fmtSource = _gsSourceBook(source);
     const kindLabel = GLOBAL_SEARCH_KIND_LABELS[kind] || _gsHumanize(kind);
     const descStr = String(description || "").trim();
-    const fallbackDisplay = summaryDisplay || (subtitle ? subtitle : (descStr ? (descStr.length > 120 ? descStr.slice(0, 117) + "…" : descStr) : ""));
+    const cleanForDisplay = raw => typeof stripOrFormatInlineMarkdown === "function"
+      ? stripOrFormatInlineMarkdown(raw, { singleLine: true })
+      : String(raw || "").trim();
+    const cleanSummaryDisplay = summaryDisplay ? cleanForDisplay(summaryDisplay) : "";
+    const cleanDescDisplay = descStr ? cleanForDisplay(descStr) : "";
+    const fallbackDisplay = cleanSummaryDisplay || (subtitle ? cleanForDisplay(subtitle) : (cleanDescDisplay ? (cleanDescDisplay.length > 120 ? cleanDescDisplay.slice(0, 117) + "…" : cleanDescDisplay) : ""));
 
     entries.push({
       id,
@@ -595,6 +605,22 @@ function buildGlobalSearchIndex(forceRebuild = false) {
     }
   }
 
+  // 17b. focusProperty
+  if (typeof SW5E_FOCUS_PROPERTIES !== "undefined" && Array.isArray(SW5E_FOCUS_PROPERTIES)) {
+    for (const rec of SW5E_FOCUS_PROPERTIES) {
+      const { summaryText, summaryDisplay } = summarizeStructuredRuleElement(rec, "focusProperty");
+      pushEntry({
+        kind: "focusProperty",
+        name: rec.name,
+        subtitle: rec.prerequisite || "Casting Property",
+        source: rec.source,
+        description: rec.description || "",
+        summaryText,
+        summaryDisplay
+      });
+    }
+  }
+
   // 18. power
   if (typeof SW5E_POWERS !== "undefined" && Array.isArray(SW5E_POWERS)) {
     for (const rec of SW5E_POWERS) {
@@ -813,10 +839,19 @@ function collectOwnedRuleElementKeys(profile = null, session = null) {
     if (!eq?.name) continue;
     add("equipment", eq.name);
     const rule = typeof itemRule === "function" ? itemRule(eq.name) : null;
-    const isArmorOrShield = Boolean(rule && (rule.category === "Armor" || rule.armor));
+    const propCategory = rule?.armor === "Shield" ? "Shield" : (rule?.castingFocus ? "Focus" : (rule?.category || ""));
+    const isArmorOrShield = Boolean(rule && (rule.category === "Armor" || rule.armor === "Shield"));
+    const isFocus = Boolean(rule && (rule.castingFocus || rule.category === "Focus" || rule.category === "DataRecordingAndStorage"));
     for (const rawProp of (rule?.properties || [])) {
-      const pName = typeof parsePropertySpec === "function" ? parsePropertySpec(rawProp).name : rawProp;
-      add(isArmorOrShield ? "armorProperty" : "weaponProperty", pName);
+      const hit = typeof resolveEquipmentPropertyKind === "function"
+        ? resolveEquipmentPropertyKind(rawProp, propCategory, rule)
+        : null;
+      if (hit?.kind && hit?.baseName) {
+        add(hit.kind, hit.baseName);
+      } else {
+        const pName = typeof parsePropertySpec === "function" ? parsePropertySpec(rawProp).name : rawProp;
+        add(isFocus ? "focusProperty" : (isArmorOrShield ? "armorProperty" : "weaponProperty"), pName);
+      }
     }
   }
 
@@ -848,7 +883,9 @@ function queryGlobalSearch(index, options = {}, profile = null, session = null) 
   const categoryFilter = String(options.category || "").trim();
   const sourceFilter = String(options.sourcebook || "").trim();
   const ownedOnly = options.scope === "owned";
-  const ownedKeys = (profile || session) ? collectOwnedRuleElementKeys(profile, session) : new Set();
+  const hasActor = Boolean(profile || session);
+  const prioritizeOwned = options.prioritizeOwned !== false && hasActor;
+  const ownedKeys = hasActor ? collectOwnedRuleElementKeys(profile, session) : new Set();
 
   const matches = [];
   for (const entry of list) {
@@ -883,16 +920,84 @@ function queryGlobalSearch(index, options = {}, profile = null, session = null) 
       if (isOwned) score += 10;
     }
 
-    matches.push({ entry, isOwned, score });
+    matches.push({ entry, isOwned, tier: isOwned ? "owned" : "all", score });
   }
 
   matches.sort((a, b) => {
+    if (prioritizeOwned && a.isOwned !== b.isOwned) return a.isOwned ? -1 : 1;
     if (b.score !== a.score) return b.score - a.score;
     if (a.isOwned !== b.isOwned) return a.isOwned ? -1 : 1;
     return a.entry.name.localeCompare(b.entry.name) || a.entry.kindLabel.localeCompare(b.entry.kindLabel);
   });
 
   return matches;
+}
+
+function resolveGlobalSearchSheetTarget(entry, profile = null, session = null) {
+  if (!entry || typeof entry !== "object") return null;
+  const kind = String(entry.kind || "").trim();
+  const name = String(entry.name || "").trim();
+  if (!kind || !name) return null;
+  const norm = _gsNorm(name);
+  const s = session || {};
+
+  if (kind === "condition") {
+    return { surface: "status", tabKey: "", name, kind, itemId: "" };
+  }
+  if (kind === "power") {
+    const rec = typeof powerRecord === "function" ? powerRecord(name) : null;
+    const isTech = rec
+      ? String(rec.type || "").toLowerCase() === "tech"
+      : String(entry.subtitle || "").toLowerCase().includes("tech power");
+    return { surface: "binder", tabKey: isTech ? "techPowers" : "forcePowers", name, kind, itemId: "" };
+  }
+  if (kind === "equipment") {
+    const list = Array.isArray(s.equipped) ? s.equipped : [];
+    const eq = list.find(item => item && _gsNorm(item.name) === norm) || null;
+    const itemId = eq && eq.id ? String(eq.id) : "";
+    return {
+      surface: eq && eq.equipped ? "actions" : "binder",
+      tabKey: "inventory",
+      name: eq?.name || name,
+      kind,
+      itemId
+    };
+  }
+  if (kind === "weaponProperty" || kind === "armorProperty" || kind === "focusProperty") {
+    const list = Array.isArray(s.equipped) ? s.equipped : [];
+    let owner = null;
+    for (const eq of list) {
+      if (!eq?.name) continue;
+      const rule = typeof itemRule === "function" ? itemRule(eq.name) : null;
+      const props = Array.isArray(rule?.properties) ? rule.properties : [];
+      if (props.some(rawProp => _gsNorm(typeof parsePropertySpec === "function" ? parsePropertySpec(rawProp).name : rawProp) === norm)) {
+        owner = eq;
+        break;
+      }
+    }
+    return {
+      surface: "binder",
+      tabKey: "inventory",
+      name: owner?.name || name,
+      kind,
+      itemId: owner?.id ? String(owner.id) : ""
+    };
+  }
+  if (kind === "maneuver") return { surface: "actions", tabKey: "maneuvers", name, kind, itemId: "" };
+  if (kind === "fightingStyle") return { surface: "binder", tabKey: "fightingStyles", name, kind, itemId: "" };
+  if (kind === "fightingMastery" || kind === "weaponFocus" || kind === "weaponSupremacy") {
+    return { surface: "binder", tabKey: "fightingMasteries", name, kind, itemId: "" };
+  }
+  if (kind === "lightsaberForm") return { surface: "binder", tabKey: "lightsaberForms", name, kind, itemId: "" };
+  if (kind === "feat") return { surface: "actions", tabKey: "feats", name, kind, itemId: "" };
+  if (kind === "class") return { surface: "binder", tabKey: "class", name, kind, itemId: "" };
+  if (kind === "classFeature" || kind === "classOption" || kind === "classImprovement" || kind === "multiclassImprovement" || kind === "splashclassImprovement") {
+    return { surface: "actions", tabKey: "class", name, kind, itemId: "" };
+  }
+  if (kind === "archetype") return { surface: "binder", tabKey: "archetype", name, kind, itemId: "" };
+  if (kind === "archetypeFeature") return { surface: "actions", tabKey: "archetype", name, kind, itemId: "" };
+  if (kind === "species" || kind === "background") return { surface: "binder", tabKey: "background", name, kind, itemId: "" };
+  return { surface: "binder", tabKey: "class", name, kind, itemId: "" };
 }
 
 /* ============================================================================
@@ -1429,7 +1534,7 @@ function openSourcebookSection(entry, opts = {}) {
 }
 
 /* ============================================================================
-   Lazy-Created Global Search Modal Controller
+   Lazy-Created Global Search Modal Controller (Converged M7p.UIC.9)
    ============================================================================ */
 
 let _gsDialog = null;
@@ -1449,131 +1554,355 @@ let _gsState = {
   hideOverlap: false,
   scope: "all",
   fields: { title: true, description: true, summary: true },
+  fieldSelections: [],
+  bookFieldSelections: [],
   page: 0,
   activeIndex: 0
 };
 let _gsLastPageItems = [];
+let _gsSetOwnedDisabledHint = null;
+let _gsFacetController = null;
+let _gsFacetValueMap = new Map();
 
-function _populateSourcebookFilterOptions() {
-  const bookSrcSel = getElementById("globalSearchBookSource");
-  const bookChapSel = getElementById("globalSearchBookChapter");
-  if (!bookSrcSel || !bookChapSel) return;
-  const index = buildSourcebookSearchIndex();
-
-  const curBook = _gsState.bookSourcebook;
-  const books = [...new Set(index.map(e => e.source).filter(Boolean))];
-  bookSrcSel.replaceChildren();
-  const allBookOpt = document.createElement("option");
-  allBookOpt.value = "";
-  allBookOpt.textContent = "All sourcebooks";
-  bookSrcSel.append(allBookOpt);
-  for (const sb of books) {
-    const opt = document.createElement("option");
-    opt.value = sb;
-    opt.textContent = sb;
-    bookSrcSel.append(opt);
+function _gsHasActiveFilters() {
+  if (_gsState.mode === "sourcebooks") {
+    return Boolean(
+      _gsState.query.trim() ||
+      _gsState.bookCategory ||
+      _gsState.bookSourcebook ||
+      _gsState.bookChapter ||
+      _gsState.hideOverlap ||
+      (_gsState.bookFieldSelections && _gsState.bookFieldSelections.length > 0)
+    );
   }
-  bookSrcSel.value = books.includes(curBook) ? curBook : "";
-  _gsState.bookSourcebook = bookSrcSel.value;
-
-  _populateSourcebookChapterOptions();
+  return Boolean(
+    _gsState.query.trim() ||
+    _gsState.category ||
+    _gsState.kind ||
+    _gsState.sourcebook ||
+    _gsState.scope === "owned" ||
+    (_gsState.fieldSelections && _gsState.fieldSelections.length > 0)
+  );
 }
 
-function _populateSourcebookChapterOptions() {
-  const bookChapSel = getElementById("globalSearchBookChapter");
-  if (!bookChapSel) return;
-  const index = buildSourcebookSearchIndex();
-  const selectedBook = _gsState.bookSourcebook;
-  const chapters = [];
-  const seen = new Set();
+function _gsResetFilters() {
+  _gsState.query = "";
+  _gsState.page = 0;
+  _gsState.activeIndex = 0;
+  if (_gsState.mode === "sourcebooks") {
+    _gsState.bookCategory = "";
+    _gsState.bookSourcebook = "";
+    _gsState.bookChapter = "";
+    _gsState.hideOverlap = false;
+    _gsState.bookFieldSelections = [];
+  } else {
+    _gsState.category = "";
+    _gsState.kind = "";
+    _gsState.sourcebook = "";
+    _gsState.scope = "all";
+    _gsState.fieldSelections = [];
+  }
+  _gsSyncFieldsFromSelections();
+  const input = getElementById("globalSearchInput");
+  if (input) input.value = "";
+}
+
+function _gsSyncFieldsFromSelections() {
+  if (_gsState.mode === "sourcebooks") {
+    const sel = Array.isArray(_gsState.bookFieldSelections) ? _gsState.bookFieldSelections : [];
+    if (!sel.length) {
+      _gsState.fields = { title: true, description: true, summary: true };
+    } else {
+      _gsState.fields = {
+        title: sel.includes("title"),
+        description: sel.includes("description"),
+        summary: false
+      };
+    }
+    return;
+  }
+  const sel = Array.isArray(_gsState.fieldSelections) ? _gsState.fieldSelections : [];
+  if (!sel.length) {
+    _gsState.fields = { title: true, description: true, summary: true };
+  } else {
+    _gsState.fields = {
+      title: sel.includes("title"),
+      description: sel.includes("description"),
+      summary: sel.includes("summary")
+    };
+  }
+}
+
+function _gsGetSelectedFacetKeys() {
+  const keys = [];
+  if (_gsState.mode === "sourcebooks") {
+    if (_gsState.bookCategory) keys.push(("bcat:" + _gsState.bookCategory).toLowerCase());
+    if (_gsState.bookSourcebook) keys.push(("bsource:" + _gsState.bookSourcebook).toLowerCase());
+    if (_gsState.bookChapter) keys.push(("bchapter:" + _gsState.bookChapter).toLowerCase());
+    for (const f of (_gsState.bookFieldSelections || [])) keys.push("bfield:" + f);
+    return keys;
+  }
+  if (_gsState.category) keys.push(("cat:" + _gsState.category).toLowerCase());
+  if (_gsState.kind) keys.push(("kind:" + _gsState.kind).toLowerCase());
+  if (_gsState.sourcebook) keys.push(("source:" + _gsState.sourcebook).toLowerCase());
+  for (const f of (_gsState.fieldSelections || [])) keys.push("field:" + f);
+  return keys;
+}
+
+function _gsApplyFacetSelection(nextSelected) {
+  const prevKeys = new Set(_gsGetSelectedFacetKeys());
+  const nextList = Array.isArray(nextSelected) ? nextSelected.map(k => String(k || "").toLowerCase()) : [];
+
+  const pickSingle = (prefix) => {
+    const matches = nextList.filter(k => k.startsWith(prefix));
+    if (!matches.length) return "";
+    // Prefer the newly added key when toggling between options in a single-select group
+    const newlyAdded = matches.find(k => !prevKeys.has(k));
+    const chosenKey = newlyAdded || matches[matches.length - 1];
+    return _gsFacetValueMap.get(chosenKey) ?? chosenKey.slice(prefix.length);
+  };
+
+  if (_gsState.mode === "sourcebooks") {
+    const prevBook = _gsState.bookSourcebook;
+    _gsState.bookCategory = pickSingle("bcat:");
+    _gsState.bookSourcebook = pickSingle("bsource:");
+    _gsState.bookChapter = pickSingle("bchapter:");
+    if (_gsState.bookSourcebook !== prevBook && _gsState.bookChapter) {
+      const sbIndex = buildSourcebookSearchIndex();
+      const valid = sbIndex.some(e => (!_gsState.bookSourcebook || e.source === _gsState.bookSourcebook) && e.chapterLabel === _gsState.bookChapter);
+      if (!valid) _gsState.bookChapter = "";
+    }
+    _gsState.bookFieldSelections = nextList
+      .filter(k => k.startsWith("bfield:"))
+      .map(k => k.slice("bfield:".length));
+  } else {
+    _gsState.category = pickSingle("cat:");
+    _gsState.kind = pickSingle("kind:");
+    _gsState.sourcebook = pickSingle("source:");
+    _gsState.fieldSelections = nextList
+      .filter(k => k.startsWith("field:"))
+      .map(k => k.slice("field:".length));
+  }
+
+  _gsSyncFieldsFromSelections();
+  _gsState.page = 0;
+  _gsState.activeIndex = 0;
+  _renderGlobalSearchResults();
+}
+
+function _gsBuildRulesFacetData(index) {
+  _gsFacetValueMap = new Map();
+  const selectedKeys = _gsGetSelectedFacetKeys();
+  const selectedSet = new Set(selectedKeys);
+
+  const catCounts = new Map();
+  const kindCounts = new Map();
+  const srcCounts = new Map();
   for (const entry of index) {
-    if (selectedBook && entry.source !== selectedBook) continue;
-    const key = entry.chapterLabel;
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    chapters.push(key);
+    if (entry.category) catCounts.set(entry.category, (catCounts.get(entry.category) || 0) + 1);
+    if (entry.kind) kindCounts.set(entry.kind, (kindCounts.get(entry.kind) || 0) + 1);
+    if (entry.source) srcCounts.set(entry.source, (srcCounts.get(entry.source) || 0) + 1);
   }
-  const curChap = _gsState.bookChapter;
-  bookChapSel.replaceChildren();
-  const allChapOpt = document.createElement("option");
-  allChapOpt.value = "";
-  allChapOpt.textContent = "All chapters";
-  bookChapSel.append(allChapOpt);
-  for (const ch of chapters) {
-    const opt = document.createElement("option");
-    opt.value = ch;
-    opt.textContent = ch;
-    bookChapSel.append(opt);
-  }
-  bookChapSel.value = chapters.includes(curChap) ? curChap : "";
-  _gsState.bookChapter = bookChapSel.value;
+
+  const groups = [];
+  const selectedOptions = [];
+  let totalAvailable = 0;
+
+  const pushGroup = (id, label, rawOpts) => {
+    const visible = [];
+    for (const o of rawOpts) {
+      const key = o.key.toLowerCase();
+      _gsFacetValueMap.set(key, o.rawValue);
+      const selected = selectedSet.has(key);
+      if (o.count === 0 && !selected) continue;
+      const rec = {
+        key,
+        label: o.label,
+        chipLabel: o.chipLabel || o.label,
+        groupId: id,
+        groupLabel: label,
+        count: o.count,
+        selected
+      };
+      visible.push(rec);
+      if (selected) selectedOptions.push(rec);
+    }
+    if (visible.length) {
+      totalAvailable += visible.length;
+      groups.push({ id, label, shortLabel: label, options: visible });
+    }
+  };
+
+  pushGroup(
+    "category",
+    "Category",
+    GLOBAL_SEARCH_RULE_CATEGORIES.filter(c => c.id).map(c => ({
+      key: "cat:" + c.id,
+      rawValue: c.id,
+      label: c.label,
+      count: catCounts.get(c.id) || 0
+    }))
+  );
+
+  const kinds = (typeof SUPPORTED_RULE_ELEMENT_KINDS !== "undefined"
+    ? [...new Set([...SUPPORTED_RULE_ELEMENT_KINDS, ...Object.keys(GLOBAL_SEARCH_KIND_LABELS)])]
+    : Object.keys(GLOBAL_SEARCH_KIND_LABELS));
+  pushGroup(
+    "kind",
+    "Kind",
+    kinds.map(k => ({
+      key: "kind:" + k,
+      rawValue: k,
+      label: GLOBAL_SEARCH_KIND_LABELS[k] || _gsHumanize(k),
+      count: kindCounts.get(k) || 0
+    }))
+  );
+
+  const sourcebooks = [...srcCounts.keys()].sort();
+  pushGroup(
+    "source",
+    "Sourcebook",
+    sourcebooks.map(sb => ({
+      key: "source:" + sb,
+      rawValue: sb,
+      label: sb,
+      count: srcCounts.get(sb) || 0
+    }))
+  );
+
+  pushGroup(
+    "field",
+    "Search in",
+    [
+      { key: "field:title", rawValue: "title", label: "Title", chipLabel: "In: Title", count: index.length },
+      { key: "field:description", rawValue: "description", label: "Description", chipLabel: "In: Description", count: index.length },
+      { key: "field:summary", rawValue: "summary", label: "Summary / Effects", chipLabel: "In: Summary", count: index.length }
+    ]
+  );
+
+  return { groups, totalAvailable, selectedOptions };
 }
 
-function _renderGlobalSearchCategoryChips() {
-  const row = getElementById("globalSearchCategoryRow");
-  if (!row) return;
-  const isBooks = _gsState.mode === "sourcebooks";
-  const modeKey = isBooks ? "sourcebooks" : "rules";
-  const activeId = isBooks ? _gsState.bookCategory : _gsState.category;
+function _gsBuildSourcebookFacetData(index) {
+  _gsFacetValueMap = new Map();
+  const selectedKeys = _gsGetSelectedFacetKeys();
+  const selectedSet = new Set(selectedKeys);
 
-  // In-place sync when already rendered for the active mode: preserves keyboard focus and avoids DOM thrashing.
-  if (row.dataset.renderedMode === modeKey) {
-    const existing = row.querySelectorAll("button[data-gs-category]");
-    if (existing.length > 0) {
-      for (const btn of existing) {
-        btn.setAttribute("aria-pressed", String(btn.dataset.gsCategory === activeId));
+  const catLabels = (typeof SW5E_SOURCEBOOK_CATEGORIES !== "undefined" && SW5E_SOURCEBOOK_CATEGORIES)
+    ? SW5E_SOURCEBOOK_CATEGORIES
+    : {
+        coreRules: "Core Rules",
+        characterCreation: "Character & Advancement",
+        combat: "Combat",
+        casting: "Force & Tech Casting",
+        equipment: "Equipment & Gear",
+        downtime: "Downtime & Factions",
+        reference: "Conditions & Variants"
+      };
+
+  const catCounts = new Map();
+  const srcCounts = new Map();
+  const chapCounts = new Map();
+  const chapOrder = [];
+  for (const entry of index) {
+    if (entry.category) catCounts.set(entry.category, (catCounts.get(entry.category) || 0) + 1);
+    if (entry.source) srcCounts.set(entry.source, (srcCounts.get(entry.source) || 0) + 1);
+    if (!_gsState.bookSourcebook || entry.source === _gsState.bookSourcebook) {
+      if (entry.chapterLabel) {
+        if (!chapCounts.has(entry.chapterLabel)) chapOrder.push(entry.chapterLabel);
+        chapCounts.set(entry.chapterLabel, (chapCounts.get(entry.chapterLabel) || 0) + 1);
       }
-      return;
     }
   }
 
-  const hadFocusInRow = Boolean(document.activeElement && row.contains(document.activeElement));
-  const focusedCat = hadFocusInRow ? document.activeElement?.dataset?.gsCategory : null;
+  const groups = [];
+  const selectedOptions = [];
+  let totalAvailable = 0;
 
-  row.replaceChildren();
-  row.dataset.renderedMode = modeKey;
-  const lbl = appendText(row, "span", "Category:");
-  lbl.className = "muted globalSearchFieldLabel";
+  const pushGroup = (id, label, rawOpts) => {
+    const visible = [];
+    for (const o of rawOpts) {
+      const key = o.key.toLowerCase();
+      _gsFacetValueMap.set(key, o.rawValue);
+      const selected = selectedSet.has(key);
+      if (o.count === 0 && !selected) continue;
+      const rec = {
+        key,
+        label: o.label,
+        chipLabel: o.chipLabel || o.label,
+        groupId: id,
+        groupLabel: label,
+        count: o.count,
+        selected
+      };
+      visible.push(rec);
+      if (selected) selectedOptions.push(rec);
+    }
+    if (visible.length) {
+      totalAvailable += visible.length;
+      groups.push({ id, label, shortLabel: label, options: visible });
+    }
+  };
 
-  const items = isBooks
-    ? [{ id: "", label: "All" }].concat(
-        Object.entries(
-          typeof SW5E_SOURCEBOOK_CATEGORIES !== "undefined" && SW5E_SOURCEBOOK_CATEGORIES
-            ? SW5E_SOURCEBOOK_CATEGORIES
-            : {
-                coreRules: "Core Rules",
-                characterCreation: "Character & Advancement",
-                combat: "Combat",
-                casting: "Force & Tech Casting",
-                equipment: "Equipment & Gear",
-                downtime: "Downtime & Factions",
-                reference: "Conditions & Variants"
-              }
-        ).map(([id, label]) => ({ id, label }))
-      )
-    : GLOBAL_SEARCH_RULE_CATEGORIES;
+  pushGroup(
+    "bcat",
+    "Category",
+    Object.entries(catLabels).map(([id, label]) => ({
+      key: "bcat:" + id,
+      rawValue: id,
+      label,
+      count: catCounts.get(id) || 0
+    }))
+  );
 
-  let refocusBtn = null;
-  for (const item of items) {
-    const btn = appendText(row, "button", item.label);
-    btn.type = "button";
-    btn.className = "pickerChip";
-    btn.dataset.gsCategory = item.id;
-    btn.setAttribute("aria-pressed", String(activeId === item.id));
-    btn.addEventListener("click", () => {
-      if (isBooks) _gsState.bookCategory = item.id;
-      else _gsState.category = item.id;
-      _gsState.page = 0;
-      _gsState.activeIndex = 0;
-      _renderGlobalSearchCategoryChips();
-      _renderGlobalSearchResults();
-    });
-    if (hadFocusInRow && focusedCat !== null && item.id === focusedCat) refocusBtn = btn;
-    row.append(btn);
-  }
-  if (refocusBtn && typeof refocusBtn.focus === "function") {
-    refocusBtn.focus({ preventScroll: true });
-  }
+  pushGroup(
+    "bsource",
+    "Sourcebook",
+    [...srcCounts.keys()].map(sb => ({
+      key: "bsource:" + sb,
+      rawValue: sb,
+      label: sb,
+      count: srcCounts.get(sb) || 0
+    }))
+  );
+
+  pushGroup(
+    "bchapter",
+    "Chapter",
+    chapOrder.map(ch => ({
+      key: "bchapter:" + ch,
+      rawValue: ch,
+      label: ch,
+      count: chapCounts.get(ch) || 0
+    }))
+  );
+
+  pushGroup(
+    "bfield",
+    "Search in",
+    [
+      { key: "bfield:title", rawValue: "title", label: "Heading", chipLabel: "In: Heading", count: index.length },
+      { key: "bfield:description", rawValue: "description", label: "Text", chipLabel: "In: Text", count: index.length }
+    ]
+  );
+
+  return { groups, totalAvailable, selectedOptions };
+}
+
+function _ensureGlobalSearchFacetController() {
+  if (_gsFacetController) return _gsFacetController;
+  if (typeof createLibraryFacetFilterController !== "function") return null;
+  _gsFacetController = createLibraryFacetFilterController({
+    triggerBtn: getElementById("globalSearchFilterBtn"),
+    panelEl: getElementById("globalSearchFilterPanel"),
+    chipsEl: getElementById("globalSearchActiveFacetChips"),
+    dialogEl: getElementById("globalSearchModal"),
+    label: "Filters",
+    searchPlaceholder: "Filter categories, kinds, sourcebooks…",
+    emptyMessage: "No matching filters.",
+    onChange: nextSelected => _gsApplyFacetSelection(nextSelected)
+  });
+  return _gsFacetController;
 }
 
 function _syncGlobalSearchModeUI() {
@@ -1582,16 +1911,16 @@ function _syncGlobalSearchModeUI() {
   const booksBtn = getElementById("globalSearchModeBooks");
   const input = getElementById("globalSearchInput");
   const ownedBtn = getElementById("globalSearchOwnedOnly");
-  const kindSel = getElementById("globalSearchKind");
-  const srcSel = getElementById("globalSearchSource");
-  const bookSrcSel = getElementById("globalSearchBookSource");
-  const bookChapSel = getElementById("globalSearchBookChapter");
-  const titleBtn = getElementById("globalSearchFieldTitle");
-  const descBtn = getElementById("globalSearchFieldDesc");
-  const sumBtn = getElementById("globalSearchFieldSummary");
+  const hideOverlapBtn = getElementById("globalSearchHideOverlap");
 
-  if (rulesBtn) rulesBtn.setAttribute("aria-pressed", String(!isBooks));
-  if (booksBtn) booksBtn.setAttribute("aria-pressed", String(isBooks));
+  if (rulesBtn) {
+    rulesBtn.setAttribute("aria-selected", String(!isBooks));
+    rulesBtn.tabIndex = !isBooks ? 0 : -1;
+  }
+  if (booksBtn) {
+    booksBtn.setAttribute("aria-selected", String(isBooks));
+    booksBtn.tabIndex = isBooks ? 0 : -1;
+  }
   if (input) {
     input.placeholder = isBooks
       ? "Search Player's Handbook, Wretched Hives & Expanded Content…"
@@ -1600,31 +1929,11 @@ function _syncGlobalSearchModeUI() {
     if (input.value !== _gsState.query) input.value = _gsState.query;
   }
   if (ownedBtn) ownedBtn.hidden = isBooks;
-  if (kindSel) {
-    kindSel.hidden = isBooks;
-    if (kindSel.value !== _gsState.kind) kindSel.value = _gsState.kind;
-  }
-  if (srcSel) {
-    srcSel.hidden = isBooks;
-    if (srcSel.value !== _gsState.sourcebook) srcSel.value = _gsState.sourcebook;
-  }
-  if (bookSrcSel) {
-    bookSrcSel.hidden = !isBooks;
-    if (bookSrcSel.value !== _gsState.bookSourcebook) bookSrcSel.value = _gsState.bookSourcebook;
-  }
-  if (bookChapSel) {
-    bookChapSel.hidden = !isBooks;
-    if (bookChapSel.value !== _gsState.bookChapter) bookChapSel.value = _gsState.bookChapter;
-  }
-  if (titleBtn) titleBtn.textContent = isBooks ? "Heading" : "Title";
-  if (descBtn) descBtn.textContent = isBooks ? "Text" : "Description";
-  if (sumBtn) sumBtn.hidden = isBooks;
-  const hideOverlapBtn = getElementById("globalSearchHideOverlap");
+  if (isBooks && _gsSetOwnedDisabledHint) _gsSetOwnedDisabledHint("");
   if (hideOverlapBtn) {
     hideOverlapBtn.hidden = !isBooks;
     hideOverlapBtn.setAttribute("aria-pressed", String(Boolean(_gsState.hideOverlap)));
   }
-  _renderGlobalSearchCategoryChips();
 }
 
 function _setGlobalSearchMode(mode) {
@@ -1633,12 +1942,17 @@ function _setGlobalSearchMode(mode) {
   _gsState.mode = nextMode;
   _gsState.page = 0;
   _gsState.activeIndex = 0;
+  _gsSyncFieldsFromSelections();
+  if (_gsFacetController) _gsFacetController.reset();
   _syncGlobalSearchModeUI();
+  const activeTab = getElementById(nextMode === "sourcebooks" ? "globalSearchModeBooks" : "globalSearchModeRules");
+  if (activeTab && typeof triggerAurebeshDecodeFlash === "function") {
+    triggerAurebeshDecodeFlash(activeTab);
+  }
 
   if (nextMode === "sourcebooks") {
     if (typeof SW5E_SOURCEBOOK_SECTIONS !== "undefined" && Array.isArray(SW5E_SOURCEBOOK_SECTIONS)) {
       _gsSourcebooksError = "";
-      _populateSourcebookFilterOptions();
       _renderGlobalSearchResults();
     } else {
       _gsSourcebooksLoading = true;
@@ -1648,7 +1962,6 @@ function _setGlobalSearchMode(mode) {
         .then(() => {
           _gsSourcebooksLoading = false;
           _gsSourcebooksError = "";
-          _populateSourcebookFilterOptions();
           if (_gsState.mode === "sourcebooks") _renderGlobalSearchResults();
         })
         .catch(() => {
@@ -1666,10 +1979,6 @@ function _ensureGlobalSearchModal() {
   if (_gsDialog && _gsDialog.isConnected) return _gsDialog;
   if (typeof document === "undefined") return null;
 
-  const index = buildGlobalSearchIndex();
-  const sourcebooks = [...new Set(index.map(e => e.source).filter(Boolean))].sort();
-  const kinds = (typeof SUPPORTED_RULE_ELEMENT_KINDS !== "undefined" ? SUPPORTED_RULE_ELEMENT_KINDS : Object.keys(GLOBAL_SEARCH_KIND_LABELS));
-
   const dialog = document.createElement("dialog");
   dialog.id = "globalSearchModal";
   dialog.className = "sheetDialog modalCatalog";
@@ -1679,11 +1988,28 @@ function _ensureGlobalSearchModal() {
   header.className = "top dialogHeader";
   const h2 = appendText(header, "h2", "Search SW5e Rules");
   h2.id = "globalSearchTitle";
-  const closeBtn = appendText(header, "button", "×");
+  const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.id = "closeGlobalSearch";
   closeBtn.className = "dialogClose";
   closeBtn.setAttribute("aria-label", "Close global search");
+  const svgNS = "http://www.w3.org/2000/svg";
+  const closeIcon = document.createElementNS(svgNS, "svg");
+  closeIcon.setAttribute("class", "dialogCloseIcon");
+  closeIcon.setAttribute("viewBox", "0 0 16 16");
+  closeIcon.setAttribute("width", "16");
+  closeIcon.setAttribute("height", "16");
+  closeIcon.setAttribute("aria-hidden", "true");
+  closeIcon.setAttribute("focusable", "false");
+  const closePath = document.createElementNS(svgNS, "path");
+  closePath.setAttribute("d", "M4 4L12 12M12 4L4 12");
+  closePath.setAttribute("fill", "none");
+  closePath.setAttribute("stroke", "currentColor");
+  closePath.setAttribute("stroke-width", "1.8");
+  closePath.setAttribute("stroke-linecap", "round");
+  closeIcon.append(closePath);
+  closeBtn.append(closeIcon);
+  header.append(closeBtn);
 
   const body = appendText(dialog, "div", "");
   body.id = "globalSearchBody";
@@ -1692,31 +2018,47 @@ function _ensureGlobalSearchModal() {
   const toolbar = appendText(body, "div", "");
   toolbar.className = "catalogToolbar globalSearchToolbar";
 
-  // Row 0: Mode switcher (Rule Elements vs Sourcebook Text)
-  const modeRow = appendText(toolbar, "div", "");
-  modeRow.className = "pickerChips globalSearchModes";
-  modeRow.setAttribute("role", "group");
-  modeRow.setAttribute("aria-label", "Search mode");
-  const modeLbl = appendText(modeRow, "span", "Mode:");
-  modeLbl.className = "muted globalSearchFieldLabel";
+  // Row 1: Borderless underline Mode tabs (.combatTabs) + search input + Owned / Hide duplicates toggle
+  const row1 = appendText(toolbar, "div", "");
+  row1.className = "globalSearchHeaderRow1";
 
-  const modeRulesBtn = appendText(modeRow, "button", "Rule Elements");
+  const modeTabs = appendText(row1, "div", "");
+  modeTabs.id = "globalSearchModeTabs";
+  modeTabs.className = "combatTabs globalSearchModeTabs";
+  modeTabs.setAttribute("role", "tablist");
+  modeTabs.setAttribute("aria-label", "Search mode");
+
+  const modeRulesBtn = appendText(modeTabs, "button", "Rule Elements");
   modeRulesBtn.type = "button";
   modeRulesBtn.id = "globalSearchModeRules";
-  modeRulesBtn.className = "pickerChip";
-  modeRulesBtn.setAttribute("aria-pressed", "true");
+  modeRulesBtn.setAttribute("role", "tab");
+  modeRulesBtn.setAttribute("aria-selected", "true");
+  modeRulesBtn.tabIndex = 0;
   modeRulesBtn.addEventListener("click", () => _setGlobalSearchMode("rules"));
 
-  const modeBooksBtn = appendText(modeRow, "button", "Sourcebook Text");
+  const modeBooksBtn = appendText(modeTabs, "button", "Sourcebook Text");
   modeBooksBtn.type = "button";
   modeBooksBtn.id = "globalSearchModeBooks";
-  modeBooksBtn.className = "pickerChip";
-  modeBooksBtn.setAttribute("aria-pressed", "false");
+  modeBooksBtn.setAttribute("role", "tab");
+  modeBooksBtn.setAttribute("aria-selected", "false");
+  modeBooksBtn.tabIndex = -1;
   modeBooksBtn.addEventListener("click", () => _setGlobalSearchMode("sourcebooks"));
 
-  // Row 1: Search input + Owned toggle
-  const row1 = appendText(toolbar, "div", "");
-  row1.className = "catalogToolbarRow";
+  if (typeof wireRovingKeyNav === "function") {
+    wireRovingKeyNav(modeTabs, {
+      orientation: "horizontal",
+      wrap: true,
+      itemSelector: "button[role='tab']",
+      onSelect: target => {
+        _setGlobalSearchMode(target.id === "globalSearchModeBooks" ? "sourcebooks" : "rules");
+        target.focus({ preventScroll: true });
+      }
+    });
+  }
+
+  const queryControls = appendText(row1, "div", "");
+  queryControls.className = "globalSearchQueryControls";
+
   const input = document.createElement("input");
   input.type = "search";
   input.id = "globalSearchInput";
@@ -1724,15 +2066,15 @@ function _ensureGlobalSearchModal() {
   input.setAttribute("aria-label", "Search all SW5e rule elements");
   input.setAttribute("aria-controls", "globalSearchList");
   input.autocomplete = "off";
-  row1.append(input);
+  queryControls.append(input);
 
-  const ownedBtn = appendText(row1, "button", "Owned only");
+  const ownedBtn = appendText(queryControls, "button", "Owned only");
   ownedBtn.type = "button";
   ownedBtn.id = "globalSearchOwnedOnly";
   ownedBtn.className = "pickerChip";
   ownedBtn.setAttribute("aria-pressed", "false");
 
-  const hideOverlapBtn = appendText(row1, "button", "Hide catalog duplicates");
+  const hideOverlapBtn = appendText(queryControls, "button", "Hide catalog duplicates");
   hideOverlapBtn.type = "button";
   hideOverlapBtn.id = "globalSearchHideOverlap";
   hideOverlapBtn.className = "pickerChip";
@@ -1746,94 +2088,34 @@ function _ensureGlobalSearchModal() {
     _renderGlobalSearchResults();
   });
 
-  // Row 2: Kind + Sourcebook filters (Rule Elements) & Sourcebook + Chapter filters (Sourcebook Text)
+  // Row 2: Filters popover trigger + removable active facet chips (createLibraryFacetFilterController)
   const row2 = appendText(toolbar, "div", "");
-  row2.className = "catalogToolbarRow";
-
-  const kindSel = document.createElement("select");
-  kindSel.id = "globalSearchKind";
-  kindSel.setAttribute("aria-label", "Filter by rule element kind");
-  const allKindOpt = document.createElement("option");
-  allKindOpt.value = "";
-  allKindOpt.textContent = "All kinds (" + kinds.length + ")";
-  kindSel.append(allKindOpt);
-  for (const k of kinds) {
-    const opt = document.createElement("option");
-    opt.value = k;
-    opt.textContent = GLOBAL_SEARCH_KIND_LABELS[k] || _gsHumanize(k);
-    kindSel.append(opt);
-  }
-  row2.append(kindSel);
-
-  const srcSel = document.createElement("select");
-  srcSel.id = "globalSearchSource";
-  srcSel.setAttribute("aria-label", "Filter by sourcebook");
-  const allSrcOpt = document.createElement("option");
-  allSrcOpt.value = "";
-  allSrcOpt.textContent = "All sourcebooks";
-  srcSel.append(allSrcOpt);
-  for (const sb of sourcebooks) {
-    const opt = document.createElement("option");
-    opt.value = sb;
-    opt.textContent = sb;
-    srcSel.append(opt);
-  }
-  row2.append(srcSel);
-
-  const bookSrcSel = document.createElement("select");
-  bookSrcSel.id = "globalSearchBookSource";
-  bookSrcSel.setAttribute("aria-label", "Filter sourcebook text by sourcebook");
-  bookSrcSel.hidden = true;
-  const allBookSrcOpt = document.createElement("option");
-  allBookSrcOpt.value = "";
-  allBookSrcOpt.textContent = "All sourcebooks";
-  bookSrcSel.append(allBookSrcOpt);
-  row2.append(bookSrcSel);
-
-  const bookChapSel = document.createElement("select");
-  bookChapSel.id = "globalSearchBookChapter";
-  bookChapSel.setAttribute("aria-label", "Filter sourcebook text by chapter");
-  bookChapSel.hidden = true;
-  const allBookChapOpt = document.createElement("option");
-  allBookChapOpt.value = "";
-  allBookChapOpt.textContent = "All chapters";
-  bookChapSel.append(allBookChapOpt);
-  row2.append(bookChapSel);
-
-  // Row 2b: Category filter pills (mode-aware)
-  const catRow = appendText(toolbar, "div", "");
-  catRow.id = "globalSearchCategoryRow";
-  catRow.className = "pickerChips globalSearchCategories";
-  catRow.setAttribute("role", "group");
-  catRow.setAttribute("aria-label", "Category filter");
-
-    // Row 3: Field-focus toggles (Title, Description, Summary / Effects)
-  const row3 = appendText(toolbar, "div", "");
-  row3.className = "pickerChips globalSearchFields";
-  row3.setAttribute("role", "group");
-  row3.setAttribute("aria-label", "Search fields");
-  const fieldLbl = appendText(row3, "span", "Search in:");
-  fieldLbl.className = "muted globalSearchFieldLabel";
-
-  const makeFieldChip = (id, label, key) => {
-    const btn = appendText(row3, "button", label);
-    btn.type = "button";
-    btn.id = id;
-    btn.className = "pickerChip";
-    btn.dataset.gsField = key;
-    btn.setAttribute("aria-pressed", "true");
-    btn.addEventListener("click", () => {
-      _gsState.fields[key] = !_gsState.fields[key];
-      btn.setAttribute("aria-pressed", String(_gsState.fields[key]));
-      _gsState.page = 0;
-      _gsState.activeIndex = 0;
-      _renderGlobalSearchResults();
+  row2.className = "globalSearchHeaderRow2";
+  if (typeof attachInlineDisabledHint === "function") {
+    _gsSetOwnedDisabledHint = attachInlineDisabledHint(ownedBtn, "globalSearchOwnedHint", {
+      container: toolbar,
+      before: row2
     });
-    return btn;
-  };
-  makeFieldChip("globalSearchFieldTitle", "Title", "title");
-  makeFieldChip("globalSearchFieldDesc", "Description", "description");
-  makeFieldChip("globalSearchFieldSummary", "Summary / Effects", "summary");
+  }
+
+  const filterBtn = appendText(row2, "button", "Filters");
+  filterBtn.type = "button";
+  filterBtn.id = "globalSearchFilterBtn";
+  filterBtn.className = "libFacetTrigger";
+  filterBtn.setAttribute("aria-expanded", "false");
+  filterBtn.setAttribute("aria-controls", "globalSearchFilterPanel");
+
+  const chipsEl = appendText(row2, "div", "");
+  chipsEl.id = "globalSearchActiveFacetChips";
+  chipsEl.className = "libActiveFacetChips";
+  chipsEl.hidden = true;
+
+  const filterPanel = appendText(toolbar, "div", "");
+  filterPanel.id = "globalSearchFilterPanel";
+  filterPanel.className = "libFacetPanel";
+  filterPanel.setAttribute("role", "region");
+  filterPanel.setAttribute("aria-label", "Search filters");
+  filterPanel.hidden = true;
 
   // Results list
   const list = appendText(body, "div", "");
@@ -1842,7 +2124,7 @@ function _ensureGlobalSearchModal() {
   list.setAttribute("role", "listbox");
   list.setAttribute("aria-label", "Search results");
 
-  // Footer with status + pagination
+  // Footer with status + shared library-shell pagination
   const footer = appendText(dialog, "footer", "");
   footer.className = "dialogFooter catalogFooter";
   const footRow = appendText(footer, "div", "");
@@ -1860,6 +2142,9 @@ function _ensureGlobalSearchModal() {
   const prevBtn = appendText(nav, "button", "Previous");
   prevBtn.type = "button";
   prevBtn.id = "globalSearchPrev";
+  const pageInd = appendText(nav, "span", "");
+  pageInd.id = "globalSearchPageIndicator";
+  pageInd.className = "libPageIndicator muted";
   const nextBtn = appendText(nav, "button", "Next");
   nextBtn.type = "button";
   nextBtn.id = "globalSearchNext";
@@ -1887,36 +2172,6 @@ function _ensureGlobalSearchModal() {
   };
   input.addEventListener("input", onSearchChange);
 
-  kindSel.addEventListener("change", () => {
-    _gsState.kind = kindSel.value;
-    _gsState.page = 0;
-    _gsState.activeIndex = 0;
-    _renderGlobalSearchResults();
-  });
-
-  srcSel.addEventListener("change", () => {
-    _gsState.sourcebook = srcSel.value;
-    _gsState.page = 0;
-    _gsState.activeIndex = 0;
-    _renderGlobalSearchResults();
-  });
-
-  bookSrcSel.addEventListener("change", () => {
-    _gsState.bookSourcebook = bookSrcSel.value;
-    _gsState.bookChapter = "";
-    _populateSourcebookChapterOptions();
-    _gsState.page = 0;
-    _gsState.activeIndex = 0;
-    _renderGlobalSearchResults();
-  });
-
-  bookChapSel.addEventListener("change", () => {
-    _gsState.bookChapter = bookChapSel.value;
-    _gsState.page = 0;
-    _gsState.activeIndex = 0;
-    _renderGlobalSearchResults();
-  });
-
   ownedBtn.addEventListener("click", () => {
     if (ownedBtn.disabled) return;
     _gsState.scope = _gsState.scope === "owned" ? "all" : "owned";
@@ -1927,6 +2182,8 @@ function _ensureGlobalSearchModal() {
   });
 
   dialog.addEventListener("keydown", event => {
+    const inFacetPanel = Boolean(event.target && typeof event.target.closest === "function" && event.target.closest("#globalSearchFilterPanel"));
+    if (inFacetPanel) return;
     if (event.key === "ArrowDown") {
       if (!_gsLastPageItems.length) return;
       event.preventDefault();
@@ -1949,16 +2206,28 @@ function _ensureGlobalSearchModal() {
       _syncGlobalSearchActiveRow();
     } else if (event.key === "Enter") {
       const targetTag = event.target?.tagName;
-      if (targetTag === "BUTTON" && !event.target.classList.contains("globalSearchRow")) return;
+      const isRowTrigger = Boolean(
+        event.target?.classList?.contains("gsResultItem") ||
+        event.target?.classList?.contains("gsResultTrigger")
+      );
+      if (targetTag === "BUTTON" && !isRowTrigger) return;
       if (targetTag === "SELECT") return;
       if (!_gsLastPageItems.length) return;
       event.preventDefault();
       const idx = Math.max(0, Math.min(_gsState.activeIndex, _gsLastPageItems.length - 1));
-      _openGlobalSearchEntry(_gsLastPageItems[idx].entry);
+      const activeItem = _gsLastPageItems[idx];
+      if (event.shiftKey && activeItem?.isOwned && _canJumpToSheetFromGlobalSearch()) {
+        const profile = typeof app !== "undefined" ? app?.character?.profile : null;
+        const session = typeof app !== "undefined" ? app?.character?.session : null;
+        _jumpToGlobalSearchEntry(activeItem.entry, profile, session);
+        return;
+      }
+      _openGlobalSearchEntry(activeItem.entry);
     }
   });
 
   dialog.addEventListener("close", () => {
+    if (_gsFacetController) _gsFacetController.reset();
     if (_gsSkipFocusRestore) {
       _gsSkipFocusRestore = false;
       return;
@@ -1978,6 +2247,7 @@ function _ensureGlobalSearchModal() {
   wireDialogDismissal(dialog, closeBtn);
   document.body.append(dialog);
   _gsDialog = dialog;
+  _ensureGlobalSearchFacetController();
   return dialog;
 }
 
@@ -1985,17 +2255,45 @@ function _syncGlobalSearchActiveRow() {
   const list = getElementById("globalSearchList");
   const input = getElementById("globalSearchInput");
   if (!list) return;
-  const rows = [...list.querySelectorAll(".globalSearchRow")];
-  rows.forEach((btn, idx) => {
+  const rows = [...list.querySelectorAll(".gsResultItem")];
+  rows.forEach((row, idx) => {
     const active = idx === _gsState.activeIndex;
-    btn.classList.toggle("is-active", active);
-    btn.setAttribute("aria-selected", String(active));
+    row.classList.toggle("is-active", active);
+    row.setAttribute("aria-selected", String(active));
     if (active) {
-      if (input) input.setAttribute("aria-activedescendant", btn.id);
-      if (typeof btn.scrollIntoView === "function") btn.scrollIntoView({ block: "nearest" });
+      if (input) input.setAttribute("aria-activedescendant", row.id);
+      if (typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "nearest" });
     }
   });
   if (!rows.length && input) input.removeAttribute("aria-activedescendant");
+}
+
+function _canJumpToSheetFromGlobalSearch() {
+  if (typeof app === "undefined" || !app?.character) return false;
+  if (app.character.profile?.isStatblock) return false;
+  if (typeof document !== "undefined") {
+    if (document.body?.dataset?.appMode === "gm") return false;
+    const emptyEl = getElementById("emptySheet");
+    if (emptyEl && !emptyEl.hidden) return false;
+    const compDlg = getElementById("companionModal");
+    if (compDlg && compDlg.open) return false;
+  }
+  return true;
+}
+
+function _jumpToGlobalSearchEntry(entry, profile = null, session = null) {
+  if (!entry || !_canJumpToSheetFromGlobalSearch()) return { jumped: false };
+  const target = resolveGlobalSearchSheetTarget(entry, profile, session);
+  if (!target) return { jumped: false };
+  _gsSkipFocusRestore = true;
+  if (_gsDialog && _gsDialog.open) _gsDialog.close();
+  if (typeof jumpToSheetRuleElement === "function") {
+    return jumpToSheetRuleElement(target);
+  }
+  if (target.tabKey && typeof openAndFocusBinderTab === "function") {
+    return openAndFocusBinderTab(target.tabKey, { highlightName: target.name, highlightItemId: target.itemId, focusTarget: true });
+  }
+  return { jumped: false };
 }
 
 function _openGlobalSearchEntry(entry) {
@@ -2030,12 +2328,15 @@ function _openGlobalSearchEntry(entry) {
   }
 }
 
-function _renderSourcebookSearchResults(list, status, pages, prevBtn, nextBtn) {
+function _renderSourcebookSearchResults(list, status, pages, prevBtn, nextBtn, pageInd) {
   if (_gsSourcebooksLoading) {
     _gsLastPageItems = [];
     list.replaceChildren();
-    const loading = appendText(list, "p", "Loading sourcebook text…");
-    loading.className = "muted globalSearchEmpty";
+    renderLibraryEmptyState(list, {
+      domainPlural: "sourcebook sections",
+      wrapClass: "libEmptyState globalSearchEmpty",
+      message: "Loading sourcebook text…"
+    });
     status.textContent = "Loading…";
     if (pages) pages.hidden = true;
     return;
@@ -2043,25 +2344,26 @@ function _renderSourcebookSearchResults(list, status, pages, prevBtn, nextBtn) {
   if (_gsSourcebooksError) {
     _gsLastPageItems = [];
     list.replaceChildren();
-    const errEl = appendText(list, "p", _gsSourcebooksError);
-    errEl.className = "danger globalSearchEmpty";
-    status.textContent = "0 matches";
-    if (pages) pages.hidden = true;
-    return;
-  }
-
-  const anyField = _gsState.fields.title || _gsState.fields.description;
-  if (!anyField && _gsState.query.trim()) {
-    _gsLastPageItems = [];
-    list.replaceChildren();
-    const empty = appendText(list, "p", "Enable at least one search field (Heading or Text).");
-    empty.className = "muted globalSearchEmpty";
+    renderLibraryEmptyState(list, {
+      domainPlural: "sourcebook sections",
+      wrapClass: "libEmptyState globalSearchEmpty",
+      message: _gsSourcebooksError,
+      messageClass: "danger"
+    });
     status.textContent = "0 matches";
     if (pages) pages.hidden = true;
     return;
   }
 
   const index = buildSourcebookSearchIndex();
+  const facetCtrl = _ensureGlobalSearchFacetController();
+  if (facetCtrl) {
+    facetCtrl.render({
+      selectedKeys: _gsGetSelectedFacetKeys(),
+      facetData: _gsBuildSourcebookFacetData(index)
+    });
+  }
+
   const allMatches = querySourcebookSearch(index, {
     query: _gsState.query,
     sourcebook: _gsState.bookSourcebook,
@@ -2072,76 +2374,90 @@ function _renderSourcebookSearchResults(list, status, pages, prevBtn, nextBtn) {
   });
 
   const total = allMatches.length;
-  const maxPage = Math.max(0, Math.ceil(total / GLOBAL_SEARCH_PAGE_SIZE) - 1);
-  if (_gsState.page > maxPage) _gsState.page = maxPage;
+  const totalPages = Math.max(1, Math.ceil(total / GLOBAL_SEARCH_PAGE_SIZE));
+  if (_gsState.page >= totalPages) _gsState.page = totalPages - 1;
+  if (_gsState.page < 0) _gsState.page = 0;
 
   const start = _gsState.page * GLOBAL_SEARCH_PAGE_SIZE;
   const pageItems = allMatches.slice(start, start + GLOBAL_SEARCH_PAGE_SIZE);
   _gsLastPageItems = pageItems;
   if (_gsState.activeIndex >= pageItems.length) _gsState.activeIndex = 0;
 
+  renderLibraryPagination({
+    totalFiltered: total,
+    totalCatalog: index.length,
+    page: _gsState.page,
+    totalPages,
+    domainPlural: "sourcebook sections",
+    statusEl: status,
+    pageLabelEl: pageInd,
+    navEl: pages,
+    prevBtn,
+    nextBtn,
+    describedById: "globalSearchStatus"
+  });
+
   list.replaceChildren();
   if (!pageItems.length) {
-    const empty = appendText(list, "p", "No matching sourcebook sections found.");
-    empty.className = "muted globalSearchEmpty";
-    status.textContent = "0 matches";
-    if (pages) pages.hidden = true;
+    renderLibraryEmptyState(list, {
+      domainPlural: "sourcebook sections",
+      wrapClass: "libEmptyState globalSearchEmpty",
+      message: "No matching sourcebook sections found.",
+      canClearFilters: _gsHasActiveFilters(),
+      clearBtnId: "globalSearchClearFiltersBtn",
+      onClearFilters: () => {
+        _gsResetFilters();
+        _renderGlobalSearchResults();
+      }
+    });
+    _syncGlobalSearchActiveRow();
     return;
   }
 
   pageItems.forEach((item, idx) => {
     const { entry, snippet } = item;
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.id = "gsResult_" + idx;
-    btn.className = "globalSearchRow" + (idx === _gsState.activeIndex ? " is-active" : "");
-    btn.setAttribute("role", "option");
-    btn.setAttribute("aria-selected", String(idx === _gsState.activeIndex));
-    btn.dataset.sourcebookId = entry.id;
-    btn.dataset.sourcebook = entry.source;
-    btn.dataset.sectionTitle = entry.title;
-
-    const left = appendText(btn, "span", "");
-    left.className = "globalSearchRowMain";
-    appendText(left, "b", entry.title);
     const metaText = [entry.chapterLabel, entry.categoryLabel].filter(Boolean).join(" · ");
-    const meta = appendText(left, "small", metaText);
-    meta.className = "muted";
+    const pills = [{ label: entry.source, className: "libMetaPill globalSearchKindBadge" }];
+    if (entry.audited) {
+      pills.push({ label: "Structured", className: "libMetaPill globalSearchStructuredBadge" });
+    } else if (entry.hasCatalogOverlap) {
+      pills.push({ label: "Catalog ref", className: "libMetaPill globalSearchOverlapBadge" });
+    }
+    const { row, trigger } = createLibraryRow(list, {
+      rowClass: "item libRow gsResultItem" + (idx === _gsState.activeIndex ? " is-active" : ""),
+      role: "option",
+      dataset: {
+        sourcebookId: entry.id,
+        sourcebook: entry.source,
+        sectionTitle: entry.title
+      },
+      triggerClass: "rowTrigger libRowTrigger gsResultTrigger",
+      titleTag: "b",
+      title: entry.title,
+      pills,
+      summary: metaText,
+      onInspect: () => {
+        _gsState.activeIndex = idx;
+        _openGlobalSearchEntry(entry);
+      }
+    });
+    row.id = "gsResult_" + idx;
+    row.setAttribute("aria-selected", String(idx === _gsState.activeIndex));
     if (snippet) {
-      const sum = appendText(left, "small", snippet);
+      const sum = appendText(trigger, "small", snippet);
       sum.className = "globalSearchSummary";
     }
-
-    const right = appendText(btn, "span", "");
-    right.className = "globalSearchRowBadges";
-    const bookBadge = appendText(right, "span", entry.source);
-    bookBadge.className = "globalSearchKindBadge";
-    if (entry.audited) {
-      const structBadge = appendText(right, "span", "Structured");
-      structBadge.className = "globalSearchStructuredBadge";
-    } else if (entry.hasCatalogOverlap) {
-      const ovBadge = appendText(right, "span", "Catalog ref");
-      ovBadge.className = "globalSearchOverlapBadge";
-    }
-
-    btn.addEventListener("mouseenter", () => {
+    row.addEventListener("mouseenter", () => {
       _gsState.activeIndex = idx;
       _syncGlobalSearchActiveRow();
     });
-    btn.addEventListener("click", () => {
+    row.addEventListener("click", event => {
+      if (event.target && typeof event.target.closest === "function" && (event.target.closest(".globalSearchJumpBtn") || event.target.closest(".gsResultTrigger"))) return;
       _gsState.activeIndex = idx;
       _openGlobalSearchEntry(entry);
     });
-    list.append(btn);
   });
 
-  const end = Math.min(total, start + pageItems.length);
-  status.textContent = "Showing " + (start + 1) + "–" + end + " of " + total + " sourcebook section" + (total === 1 ? "" : "s");
-  if (pages) {
-    pages.hidden = total <= GLOBAL_SEARCH_PAGE_SIZE;
-    if (prevBtn) prevBtn.disabled = _gsState.page <= 0;
-    if (nextBtn) nextBtn.disabled = _gsState.page >= maxPage;
-  }
   _syncGlobalSearchActiveRow();
 }
 
@@ -2151,12 +2467,14 @@ function _renderGlobalSearchResults() {
   const pages = getElementById("globalSearchPages");
   const prevBtn = getElementById("globalSearchPrev");
   const nextBtn = getElementById("globalSearchNext");
+  const pageInd = getElementById("globalSearchPageIndicator");
   const ownedBtn = getElementById("globalSearchOwnedOnly");
   if (!list || !status) return;
 
+  _gsSyncFieldsFromSelections();
   _syncGlobalSearchModeUI();
   if (_gsState.mode === "sourcebooks") {
-    _renderSourcebookSearchResults(list, status, pages, prevBtn, nextBtn);
+    _renderSourcebookSearchResults(list, status, pages, prevBtn, nextBtn, pageInd);
     return;
   }
 
@@ -2164,13 +2482,13 @@ function _renderGlobalSearchResults() {
   if (ownedBtn) {
     ownedBtn.disabled = !hasChar;
     if (!hasChar) {
-      ownedBtn.title = "Load a character to filter by owned rule elements";
+      if (_gsSetOwnedDisabledHint) _gsSetOwnedDisabledHint("Load a character to filter by owned rule elements");
       if (_gsState.scope === "owned") {
         _gsState.scope = "all";
         ownedBtn.setAttribute("aria-pressed", "false");
       }
     } else {
-      ownedBtn.removeAttribute("title");
+      if (_gsSetOwnedDisabledHint) _gsSetOwnedDisabledHint("");
       ownedBtn.setAttribute("aria-pressed", String(_gsState.scope === "owned"));
     }
   }
@@ -2179,89 +2497,155 @@ function _renderGlobalSearchResults() {
   const session = hasChar ? app.character.session : null;
   const index = buildGlobalSearchIndex();
 
-  const anyField = _gsState.fields.title || _gsState.fields.description || _gsState.fields.summary;
-  if (!anyField && _gsState.query.trim()) {
-    _gsLastPageItems = [];
-    list.replaceChildren();
-    const empty = appendText(list, "p", "Enable at least one search field (Title, Description, or Summary / Effects).");
-    empty.className = "muted globalSearchEmpty";
-    status.textContent = "0 matches";
-    if (pages) pages.hidden = true;
-    return;
+  const facetCtrl = _ensureGlobalSearchFacetController();
+  if (facetCtrl) {
+    facetCtrl.render({
+      selectedKeys: _gsGetSelectedFacetKeys(),
+      facetData: _gsBuildRulesFacetData(index)
+    });
   }
 
   const allMatches = queryGlobalSearch(index, _gsState, profile, session);
   const total = allMatches.length;
-  const maxPage = Math.max(0, Math.ceil(total / GLOBAL_SEARCH_PAGE_SIZE) - 1);
-  if (_gsState.page > maxPage) _gsState.page = maxPage;
+  const totalPages = Math.max(1, Math.ceil(total / GLOBAL_SEARCH_PAGE_SIZE));
+  if (_gsState.page >= totalPages) _gsState.page = totalPages - 1;
+  if (_gsState.page < 0) _gsState.page = 0;
 
   const start = _gsState.page * GLOBAL_SEARCH_PAGE_SIZE;
   const pageItems = allMatches.slice(start, start + GLOBAL_SEARCH_PAGE_SIZE);
   _gsLastPageItems = pageItems;
   if (_gsState.activeIndex >= pageItems.length) _gsState.activeIndex = 0;
 
+  renderLibraryPagination({
+    totalFiltered: total,
+    totalCatalog: index.length,
+    page: _gsState.page,
+    totalPages,
+    domainPlural: "rule elements",
+    statusEl: status,
+    pageLabelEl: pageInd,
+    navEl: pages,
+    prevBtn,
+    nextBtn,
+    describedById: "globalSearchStatus"
+  });
+
   list.replaceChildren();
   if (!pageItems.length) {
-    const empty = appendText(list, "p", "No matching rule elements found.");
-    empty.className = "muted globalSearchEmpty";
-    status.textContent = "0 matches";
-    if (pages) pages.hidden = true;
+    renderLibraryEmptyState(list, {
+      domainPlural: "rule elements",
+      wrapClass: "libEmptyState globalSearchEmpty",
+      message: "No matching rule elements found.",
+      canClearFilters: _gsHasActiveFilters(),
+      clearBtnId: "globalSearchClearFiltersBtn",
+      onClearFilters: () => {
+        _gsResetFilters();
+        _renderGlobalSearchResults();
+      }
+    });
+    _syncGlobalSearchActiveRow();
     return;
   }
 
+  const totalOwned = allMatches.reduce((n, m) => n + (m.isOwned ? 1 : 0), 0);
+  const totalOther = total - totalOwned;
+  const showGroups = hasChar && totalOwned > 0 && _gsState.scope !== "owned";
+  const canJump = _canJumpToSheetFromGlobalSearch();
+  let renderedOwnedHeader = false;
+  let renderedOtherHeader = false;
+
+  const appendGroupHeader = (groupId, label, count) => {
+    const hdr = document.createElement("div");
+    hdr.className = "globalSearchGroupHeader";
+    hdr.setAttribute("role", "presentation");
+    hdr.dataset.gsGroup = groupId;
+    appendText(hdr, "span", label);
+    const cnt = appendText(hdr, "span", String(count));
+    cnt.className = "globalSearchGroupCount";
+    list.append(hdr);
+  };
+
   pageItems.forEach((item, idx) => {
     const { entry, isOwned } = item;
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.id = "gsResult_" + idx;
-    btn.className = "globalSearchRow" + (idx === _gsState.activeIndex ? " is-active" : "");
-    btn.setAttribute("role", "option");
-    btn.setAttribute("aria-selected", String(idx === _gsState.activeIndex));
-    btn.dataset.ruleKind = entry.kind;
-    btn.dataset.ruleName = entry.name;
-
-    const left = appendText(btn, "span", "");
-    left.className = "globalSearchRowMain";
-    appendText(left, "b", entry.name);
-    const subtitleText = _gsInterpolate(entry.subtitle, profile, session);
-    const summaryText = _gsInterpolate(entry.summaryDisplay, profile, session);
-    const metaParts = [subtitleText, entry.source].filter(Boolean);
-    if (metaParts.length) {
-      const meta = appendText(left, "small", metaParts.join(" · "));
-      meta.className = "muted";
+    if (showGroups) {
+      if (isOwned && !renderedOwnedHeader) {
+        renderedOwnedHeader = true;
+        appendGroupHeader("owned", "On your sheet", totalOwned);
+      } else if (!isOwned && !renderedOtherHeader) {
+        renderedOtherHeader = true;
+        appendGroupHeader("other", "All rules", totalOther);
+      }
     }
+
+    const rawSubtitleText = _gsInterpolate(entry.subtitle, profile, session);
+    const rawSummaryText = _gsInterpolate(entry.summaryDisplay, profile, session);
+    const subtitleText = typeof stripOrFormatInlineMarkdown === "function"
+      ? stripOrFormatInlineMarkdown(rawSubtitleText, { singleLine: true })
+      : rawSubtitleText;
+    const summaryText = typeof stripOrFormatInlineMarkdown === "function"
+      ? stripOrFormatInlineMarkdown(rawSummaryText, { singleLine: true })
+      : rawSummaryText;
+    const metaParts = [subtitleText, entry.source].filter(Boolean);
+
+    const pills = [{ label: entry.kindLabel, className: "libMetaPill globalSearchKindBadge" }];
+    if (isOwned) {
+      pills.push({ label: "On sheet", className: "libMetaPill globalSearchOwnedBadge", tone: "owned" });
+    }
+
+    const { row, trigger, actions } = createLibraryRow(list, {
+      rowClass: "item libRow gsResultItem" + (idx === _gsState.activeIndex ? " is-active" : "") + (isOwned ? " is-owned" : ""),
+      role: "option",
+      dataset: {
+        ruleKind: entry.kind,
+        ruleName: entry.name,
+        owned: String(Boolean(isOwned))
+      },
+      triggerClass: "rowTrigger libRowTrigger gsResultTrigger",
+      titleTag: "b",
+      title: entry.name,
+      pills,
+      summary: metaParts.join(" · "),
+      onInspect: () => {
+        _gsState.activeIndex = idx;
+        _openGlobalSearchEntry(entry);
+      }
+    });
+    row.id = "gsResult_" + idx;
+    row.setAttribute("aria-selected", String(idx === _gsState.activeIndex));
+
     if (summaryText && summaryText !== subtitleText) {
-      const sum = appendText(left, "small", summaryText);
+      const sum = appendText(trigger, "small", summaryText);
       sum.className = "globalSearchSummary";
     }
 
-    const right = appendText(btn, "span", "");
-    right.className = "globalSearchRowBadges";
-    const kindBadge = appendText(right, "span", entry.kindLabel);
-    kindBadge.className = "globalSearchKindBadge";
-    if (isOwned) {
-      const ownedBadge = appendText(right, "span", "Owned");
-      ownedBadge.className = "globalSearchOwnedBadge";
+    if (isOwned && canJump) {
+      const jumpTarget = resolveGlobalSearchSheetTarget(entry, profile, session);
+      const jumpBtn = appendText(actions, "button", "Go to sheet");
+      jumpBtn.type = "button";
+      jumpBtn.className = "globalSearchJumpBtn";
+      jumpBtn.setAttribute("aria-label", "Go to " + entry.name + " on sheet");
+      if (jumpTarget) {
+        jumpBtn.dataset.jumpSurface = jumpTarget.surface || "";
+        jumpBtn.dataset.jumpTab = jumpTarget.tabKey || "";
+      }
+      jumpBtn.addEventListener("click", event => {
+        event.stopPropagation();
+        _gsState.activeIndex = idx;
+        _jumpToGlobalSearchEntry(entry, profile, session);
+      });
     }
 
-    btn.addEventListener("mouseenter", () => {
+    row.addEventListener("mouseenter", () => {
       _gsState.activeIndex = idx;
       _syncGlobalSearchActiveRow();
     });
-    btn.addEventListener("click", () => {
+    row.addEventListener("click", event => {
+      if (event.target && typeof event.target.closest === "function" && (event.target.closest(".globalSearchJumpBtn") || event.target.closest(".gsResultTrigger"))) return;
       _gsState.activeIndex = idx;
       _openGlobalSearchEntry(entry);
     });
-    list.append(btn);
   });
 
-  const end = Math.min(total, start + pageItems.length);
-  status.textContent = "Showing " + (start + 1) + "–" + end + " of " + total + " rule element" + (total === 1 ? "" : "s");
-  if (pages) {
-    pages.hidden = total <= GLOBAL_SEARCH_PAGE_SIZE;
-    if (prevBtn) prevBtn.disabled = _gsState.page <= 0;
-    if (nextBtn) nextBtn.disabled = _gsState.page >= maxPage;
-  }
   _syncGlobalSearchActiveRow();
 }
 

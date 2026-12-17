@@ -220,6 +220,56 @@ function restoreDialogFocus(trigger, fallback = null) {
   return false;
 }
 
+/* Shared §4.7 inline disabled-reason pill & hint helpers (Zero hover-only title= duplication) */
+function appendDisabledReasonPill(container, reason, opts = {}) {
+  const text = String(reason || "").trim();
+  if (!container || !text) return null;
+  const { before = null, dedupeRoot = null, className = "actionReqPill" } = opts || {};
+  if (typeof container.querySelector === "function" && container.querySelector(".actionReqPill")) return null;
+  if (dedupeRoot && String(dedupeRoot.textContent || "").toLowerCase().includes(text.toLowerCase())) return null;
+  const pill = document.createElement("span");
+  pill.className = className;
+  pill.textContent = text;
+  if (before && before.parentNode === container) container.insertBefore(pill, before);
+  else container.appendChild(pill);
+  return pill;
+}
+
+function attachInlineDisabledHint(controls, hintId, opts = {}) {
+  const {
+    container = null,
+    before = null,
+    tag = "span",
+    className = "modalDisabledHint",
+    initialText = ""
+  } = opts || {};
+  const ctrlList = (Array.isArray(controls) ? controls : [controls]).filter(Boolean);
+  const host = container || (before && before.parentElement) || (ctrlList[0] && ctrlList[0].parentElement) || null;
+  const hint = document.createElement(tag);
+  if (hintId) hint.id = hintId;
+  hint.className = className;
+  hint.hidden = true;
+  if (host) {
+    if (before && before.parentNode === host) host.insertBefore(hint, before);
+    else host.appendChild(hint);
+  }
+  const setHint = (reasonText, nextControls) => {
+    const msg = String(reasonText || "").trim();
+    hint.textContent = msg;
+    hint.hidden = !msg;
+    const targets = nextControls !== undefined
+      ? (Array.isArray(nextControls) ? nextControls : [nextControls]).filter(Boolean)
+      : ctrlList;
+    for (const ctrl of targets) {
+      if (msg && hintId && ctrl.disabled !== false) ctrl.setAttribute("aria-describedby", hintId);
+      else ctrl.removeAttribute("aria-describedby");
+    }
+  };
+  setHint.element = hint;
+  if (initialText) setHint(initialText);
+  return setHint;
+}
+
 /* Canonical Rule Element Row primitive shared by actionEntry() and collectionRow() */
 function createRuleElementRow(parent, {
   name,
@@ -241,7 +291,12 @@ function createRuleElementRow(parent, {
         ? interpolateRuleTokens(summary, typeof app !== "undefined" ? app?.character?.profile : null, typeof app !== "undefined" ? app?.character?.session : null)
         : summary))
     : summary;
-  const fmtSummary = rawSummary ? String(rawSummary)
+  const cleanRawSummary = rawSummary
+    ? (typeof stripOrFormatInlineMarkdown === "function"
+      ? stripOrFormatInlineMarkdown(rawSummary, { singleLine: true })
+      : String(rawSummary))
+    : "";
+  const fmtSummary = cleanRawSummary ? String(cleanRawSummary)
     .replace(/(^|[\s(\/])-(?=\d)/g, "$1−")
     .replace(/\bBA\b/g, "bonus action")
     .replace(/\b1st\+\s*lvl\b/gi, "1st-level+")
@@ -328,41 +383,176 @@ function humanizeEnum(value) {
     .trim();
 }
 
-/* Pure DOM inline markdown tokenizer (zero innerHTML, preserves <strong> & <em>) */
-function appendInlineRules(parent, rawText, depth = 0) {
-  const text = String(rawText || "").replace(/\uFFFD/g, "—");
-  if (depth > 4) {
-    parent.append(document.createTextNode(text));
-    return;
-  }
-  const tokenRe = /(\*\*\*[^*\n]+\*\*\*|\*\*[^*\n]+\*\*|__[^_\n]+__|(?<![\w_])_[^_\n]+_(?![\w_])|(?<![\w*])\*[^*\n]+\*(?![\w*]))/g;
+/* Shared pure inline Markdown tokenizer, plain-text sanitizer & DOM formatter
+   (zero innerHTML, zero mechanics regex scraping; safe in Browser & headless Node) */
+const _INLINE_MD_TOKEN_RE = /((?<![\w*])\*\*\*[^*\n]+\*\*\*(?![\w*])|(?<![\w*])\*\*\*[^*\n]+\*\*[^*\n]+\*(?![\w*])|(?<![\w*])\*[^*\n]+\*\*[^*\n]+\*\*\*(?![\w*])|(?<![\w*])\*(?!\s)[^*\n]+\*\*[^*\n]+\*\*[^*\n]+(?<!\s)\*(?![\w*])|\*\*[^*\n]+\*\*|__[^_\n]+__|(?<![\w_])_[^_\n]+_(?![\w_])|(?<![\w*])\*(?!\s)[^*\n]+(?<!\s)\*(?![\w*]))/g;
+
+function tokenizeInlineMarkdown(rawText, depth = 0) {
+  const text = String(rawText ?? "").replace(/\uFFFD/g, "—");
+  if (!text) return [];
+  if (depth > 4) return [{ type: "text", text }];
+  const tokens = [];
+  const re = new RegExp(_INLINE_MD_TOKEN_RE.source, "g");
   let lastIndex = 0;
   let match;
-  while ((match = tokenRe.exec(text)) !== null) {
+  while ((match = re.exec(text)) !== null) {
     if (match.index > lastIndex) {
-      parent.append(document.createTextNode(text.slice(lastIndex, match.index)));
+      tokens.push({ type: "text", text: text.slice(lastIndex, match.index) });
     }
     const tok = match[0];
-    if (tok.startsWith("***") && tok.endsWith("***")) {
-      const strong = document.createElement("strong");
-      const em = document.createElement("em");
-      appendInlineRules(em, tok.slice(3, -3), depth + 1);
-      strong.append(em);
-      parent.append(strong);
-    } else if ((tok.startsWith("**") && tok.endsWith("**")) || (tok.startsWith("__") && tok.endsWith("__"))) {
-      const strong = document.createElement("strong");
-      appendInlineRules(strong, tok.slice(2, -2), depth + 1);
-      parent.append(strong);
+    if (tok.startsWith("***") && tok.endsWith("***") && tok.length > 6) {
+      tokens.push({ type: "strongEm", children: tokenizeInlineMarkdown(tok.slice(3, -3), depth + 1) });
+    } else if (tok.startsWith("***") && tok.endsWith("*") && !tok.endsWith("**")) {
+      tokens.push({ type: "em", children: tokenizeInlineMarkdown(tok.slice(1, -1), depth + 1) });
+    } else if (tok.startsWith("*") && !tok.startsWith("**") && tok.endsWith("***")) {
+      tokens.push({ type: "em", children: tokenizeInlineMarkdown(tok.slice(1, -1), depth + 1) });
+    } else if ((tok.startsWith("**") && tok.endsWith("**") && tok.length > 4) || (tok.startsWith("__") && tok.endsWith("__") && tok.length > 4)) {
+      tokens.push({ type: "strong", children: tokenizeInlineMarkdown(tok.slice(2, -2), depth + 1) });
     } else {
-      const em = document.createElement("em");
-      appendInlineRules(em, tok.slice(1, -1), depth + 1);
-      parent.append(em);
+      tokens.push({ type: "em", children: tokenizeInlineMarkdown(tok.slice(1, -1), depth + 1) });
     }
-    lastIndex = tokenRe.lastIndex;
+    lastIndex = re.lastIndex;
   }
   if (lastIndex < text.length) {
-    parent.append(document.createTextNode(text.slice(lastIndex)));
+    tokens.push({ type: "text", text: text.slice(lastIndex) });
   }
+  return tokens;
+}
+
+function _flattenInlineTokensToText(tokens) {
+  let out = "";
+  for (const tok of tokens) {
+    if (tok.type === "text") out += tok.text;
+    else if (tok.children) out += _flattenInlineTokensToText(tok.children);
+  }
+  return out;
+}
+
+function _appendInlineTokensToDom(parent, tokens) {
+  for (const tok of tokens) {
+    if (tok.type === "text") {
+      parent.append(document.createTextNode(tok.text));
+    } else if (tok.type === "strongEm") {
+      const strong = document.createElement("strong");
+      const em = document.createElement("em");
+      _appendInlineTokensToDom(em, tok.children);
+      strong.append(em);
+      parent.append(strong);
+    } else if (tok.type === "strong") {
+      const strong = document.createElement("strong");
+      _appendInlineTokensToDom(strong, tok.children);
+      parent.append(strong);
+    } else if (tok.type === "em") {
+      const em = document.createElement("em");
+      _appendInlineTokensToDom(em, tok.children);
+      parent.append(em);
+    }
+  }
+}
+
+/* Pure DOM inline markdown renderer (zero innerHTML, preserves <strong> & <em>) */
+function appendInlineRules(parent, rawText, depth = 0) {
+  const tokens = tokenizeInlineMarkdown(rawText, depth);
+  _appendInlineTokensToDom(parent, tokens);
+}
+
+/* Pure plain-text inline & block Markdown sanitizer (safe in Browser & Node VM) */
+function stripOrFormatInlineMarkdown(rawText, opts = null) {
+  let text = String(rawText ?? "").replace(/\r\n?/g, "\n").replace(/\uFFFD/g, "—");
+  if (!text) return "";
+  const o = opts && typeof opts === "object" ? opts : {};
+  if ((o.interpolate === true || o.profile !== undefined) && text.includes("{")) {
+    const prof = o.profile !== undefined ? o.profile : (typeof app !== "undefined" ? app?.character?.profile : null);
+    const sess = o.session !== undefined ? o.session : (typeof app !== "undefined" ? app?.character?.session : null);
+    if (typeof safeInterpolateRuleTokens === "function") text = safeInterpolateRuleTokens(text, prof, sess, o.interpOpts || null);
+    else if (typeof interpolateRuleTokens === "function") text = interpolateRuleTokens(text, prof, sess, o.interpOpts || null);
+  }
+  const stripLeadingBullet = o.stripLeadingBullet !== false;
+  const stripBlockMarkers = o.stripBlockMarkers !== false;
+  const singleLine = Boolean(o.singleLine);
+  const lines = text.split("\n");
+  const outLines = [];
+  for (const rawLine of lines) {
+    let line = rawLine.trim();
+    if (!line) {
+      if (!singleLine && outLines.length && outLines[outLines.length - 1] !== "") outLines.push("");
+      continue;
+    }
+    if (stripBlockMarkers) {
+      line = line.replace(/^(?:>\s?)+/, "").trim();
+      if (!line) continue;
+      if (/^([_\-*])\1{2,}$/.test(line)) continue;
+      if (/^\|[\s:|\-]+\|?$/.test(line)) continue;
+      line = line.replace(/^#{1,6}\s+/, "");
+      if (line.startsWith("|") && line.includes("|", 1)) {
+        const cells = line.replace(/^\|/, "").replace(/\|$/, "").split("|")
+          .map(c => _flattenInlineTokensToText(tokenizeInlineMarkdown(c.trim())).trim())
+          .filter(Boolean);
+        if (cells.length) outLines.push(cells.join(" · "));
+        continue;
+      }
+    }
+    if (stripLeadingBullet) {
+      line = line.replace(/^[-*•]\s+/, "");
+    }
+    const clean = _flattenInlineTokensToText(tokenizeInlineMarkdown(line)).replace(/[ \t]{2,}/g, " ").trim();
+    if (clean) outLines.push(clean);
+  }
+  while (outLines.length && outLines[outLines.length - 1] === "") outLines.pop();
+  if (singleLine) {
+    return outLines.filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+  }
+  return outLines.join("\n").trim();
+}
+
+/* Shared pure DOM rule-text formatter (inline or block mode; zero innerHTML) */
+function renderFormattedRuleText(parent, rawText, opts = null) {
+  const o = opts && typeof opts === "object" ? opts : {};
+  let text = String(rawText ?? "").replace(/\r\n?/g, "\n").replace(/\uFFFD/g, "—").trim();
+  const target = parent || (typeof document !== "undefined" ? document.createDocumentFragment() : null);
+  if (!text || !target) return target;
+  if ((o.interpolate === true || o.profile !== undefined) && text.includes("{")) {
+    const prof = o.profile !== undefined ? o.profile : (typeof app !== "undefined" ? app?.character?.profile : null);
+    const sess = o.session !== undefined ? o.session : (typeof app !== "undefined" ? app?.character?.session : null);
+    if (typeof safeInterpolateRuleTokens === "function") text = safeInterpolateRuleTokens(text, prof, sess, o.interpOpts || null);
+    else if (typeof interpolateRuleTokens === "function") text = interpolateRuleTokens(text, prof, sess, o.interpOpts || null);
+  }
+  const hasBlockSyntax = text.includes("\n")
+    || /^#{1,6}\s+/.test(text)
+    || /^>\s?/.test(text)
+    || /^([_\-*])\1{2,}$/.test(text)
+    || (text.startsWith("|") && text.includes("|", 1));
+  const mode = o.mode === "block" || o.mode === "inline" ? o.mode : (o.inline === true ? "inline" : (hasBlockSyntax ? "block" : "inline"));
+  if (mode === "block") {
+    renderRulesLines(target, text.split("\n"));
+    return target;
+  }
+  const stripBlock = o.stripBlockMarkers !== false;
+  const stripBullet = o.stripLeadingBullet !== false;
+  const inlineParts = [];
+  for (const rawLine of text.split("\n")) {
+    let line = rawLine.trim();
+    if (!line) continue;
+    if (stripBlock) {
+      line = line.replace(/^(?:>\s?)+/, "").trim();
+      if (!line) continue;
+      if (/^([_\-*])\1{2,}$/.test(line)) continue;
+      if (/^\|[\s:|\-]+\|?$/.test(line)) continue;
+      line = line.replace(/^#{1,6}\s+/, "");
+      if (line.startsWith("|") && line.includes("|", 1)) {
+        const cells = line.replace(/^\|/, "").replace(/\|$/, "").split("|").map(c => c.trim()).filter(Boolean);
+        if (cells.length) inlineParts.push(cells.join(" · "));
+        continue;
+      }
+    }
+    if (stripBullet) {
+      line = line.replace(/^[-*•]\s+/, "");
+    }
+    if (line) inlineParts.push(line);
+  }
+  const inlineText = inlineParts.join(" ").replace(/[ \t]{2,}/g, " ").trim();
+  if (inlineText) appendInlineRules(target, inlineText);
+  return target;
 }
 
 function stripRedundantArchetypeHeader(text, archName) {
@@ -407,7 +597,6 @@ function renderRulesLines(container, lines) {
       continue;
     }
 
-    // Blockquote / Droid statblock (consecutive '>' lines)
     if (trimmed.startsWith(">")) {
       resetContainers();
       const quoteLines = [];
@@ -422,7 +611,6 @@ function renderRulesLines(container, lines) {
       continue;
     }
 
-    // Horizontal rule (___, ---, ***)
     if (/^([_\-*])\1{2,}$/.test(trimmed)) {
       resetContainers();
       container.append(document.createElement("hr"));
@@ -430,7 +618,6 @@ function renderRulesLines(container, lines) {
       continue;
     }
 
-    // Headings
     const hMatch = trimmed.match(/^(#{1,6})\s+(.*)$/);
     if (hMatch) {
       resetContainers();
@@ -442,7 +629,6 @@ function renderRulesLines(container, lines) {
       continue;
     }
 
-    // Markdown table
     if (trimmed.startsWith("|") && trimmed.includes("|", 1)) {
       ul = null;
       ol = null;
@@ -480,7 +666,6 @@ function renderRulesLines(container, lines) {
       continue;
     }
 
-    // Unordered list
     const ulMatch = trimmed.match(/^[-*•]\s+(.*)$/);
     if (ulMatch) {
       ol = null;
@@ -493,7 +678,6 @@ function renderRulesLines(container, lines) {
       continue;
     }
 
-    // Ordered list
     const olMatch = trimmed.match(/^\d+[.)]\s+(.*)$/);
     if (olMatch) {
       ul = null;
@@ -506,7 +690,6 @@ function renderRulesLines(container, lines) {
       continue;
     }
 
-    // Paragraph
     resetContainers();
     const p = document.createElement("p");
     appendInlineRules(p, trimmed);
@@ -530,7 +713,6 @@ function renderRules(body, content, opts = null) {
   return rulesBox;
 }
 
-// Alias for backward compatibility across all modules
 const appendRules = renderRules;
 
 const _WIDE_FACT_LABELS = new Set(["properties", "sheet effects", "chosen powers", "prerequisite", "hp breakdown", "squeezing", "progression", "sources", "attuned items", "granted by", "feat bonuses", "active effects"]);
@@ -545,20 +727,23 @@ function renderFactGrid(parent, facts, { compact = false } = {}) {
     const pair = appendText(list, "div", "");
     const isNode = typeof Node !== "undefined" && value instanceof Node;
     const strVal = isNode ? String(value.textContent || "") : String(value);
+    const plainVal = isNode ? strVal : stripOrFormatInlineMarkdown(strVal, { singleLine: true });
     const low = String(label || "").toLowerCase();
     const isTotal = _TOTAL_FACT_LABELS.has(low) && (idx === entries.length - 1 || idx === 0);
     const isChipWrap = isNode && Boolean(value.classList?.contains("swPropChips") || value.querySelector?.(".swPropChips"));
-    const isWide = isTotal || isChipWrap || strVal.length > 28 || _WIDE_FACT_LABELS.has(low);
+    const isWide = isTotal || isChipWrap || plainVal.length > 28 || _WIDE_FACT_LABELS.has(low);
     if (isWide) pair.classList.add("is-wide");
     if (isTotal) pair.classList.add("is-total");
     appendText(pair, "dt", label);
+    const dd = document.createElement("dd");
     if (isNode) {
-      const dd = document.createElement("dd");
       dd.append(value);
-      pair.append(dd);
+    } else if (typeof renderFormattedRuleText === "function") {
+      renderFormattedRuleText(dd, strVal, { mode: "inline" });
     } else {
-      appendText(pair, "dd", strVal);
+      dd.textContent = strVal;
     }
+    pair.append(dd);
   });
   return list;
 }
@@ -566,6 +751,7 @@ function renderFactGrid(parent, facts, { compact = false } = {}) {
 let _infoNavStack = [];
 let _infoReturnOrigin = null;
 let _infoReturningToOrigin = false;
+let _infoSuppressFocusRestore = false;
 
 const INFO_ORIGIN_DIALOG_LABELS = {
   globalSearchModal: "Search",
@@ -1573,7 +1759,13 @@ function compressCustomPortraitFile(file, opts = {}) {
 
 function resolveCharacterPortrait(profile, session = null, opts = {}) {
   if (!profile || typeof profile !== "object") return null;
-  const cfg = _portraitDefaultsFallback(opts.portrait !== undefined ? opts.portrait : session?.portrait);
+  const sp = session?.portrait && typeof session.portrait === "object" ? session.portrait : null;
+  const pp = typeof profile.portrait === "string" ? { source: "artwork", artworkUrl: profile.portrait }
+    : (profile.portrait && typeof profile.portrait === "object" ? profile.portrait : null);
+  const hasSp = Boolean(sp && (sp.customDataUrl || sp.artworkUrl || sp.presetId || (sp.source && String(sp.source).trim().toLowerCase() !== "auto")));
+  const rawP = opts.portrait !== undefined ? opts.portrait : (hasSp ? sp : (pp || sp));
+  const cfg = _portraitDefaultsFallback(rawP);
+  if (rawP && typeof rawP === "object" && !String(rawP.source || "").trim() && cfg.artworkUrl) cfg.source = "artwork";
   const fbEntry = SW5E_STATBLOCK_FALLBACK_ICONS.humanoid;
 
   if (profile.isStatblock && profile.statblock) {
@@ -1752,7 +1944,6 @@ function resolveCharacterPortrait(profile, session = null, opts = {}) {
       }
     }
   } else {
-    // Auto mode: prefer local offline-ready custom -> archetype -> class -> species -> humanoid SVG
     if (customArt) {
       chosen = customArt;
       resolvedSource = "custom";
@@ -1823,6 +2014,75 @@ function applyPortraitCropStyles(imgEl, portraitCfg, isFallback = false) {
   imgEl.style.setProperty("--portrait-focal-x", fx);
   imgEl.style.setProperty("--portrait-focal-y", fy);
   imgEl.style.setProperty("--portrait-zoom", String(cfg.zoom));
+}
+
+function computePortraitPanBounds(boxW, boxH, naturalW, naturalH, zoom) {
+  const w = Number(boxW) > 0 ? Number(boxW) : 184;
+  const h = Number(boxH) > 0 ? Number(boxH) : w;
+  const rawZ = Number(zoom);
+  const z = Number.isFinite(rawZ) ? Math.min(2.5, Math.max(1, rawZ)) : 1;
+  const nw = Number(naturalW);
+  const nh = Number(naturalH);
+  if (nw > 0 && nh > 0) {
+    const coverScale = Math.max(w / nw, h / nh);
+    const renderedW = nw * coverScale;
+    const renderedH = nh * coverScale;
+    const travelX = Math.max(0, renderedW * z - w);
+    const travelY = Math.max(0, renderedH * z - h);
+    return {
+      boxW: w,
+      boxH: h,
+      zoom: z,
+      renderedW,
+      renderedH,
+      travelX,
+      travelY,
+      canPanX: travelX > 0.5,
+      canPanY: travelY > 0.5
+    };
+  }
+  const span = Math.max(80, w);
+  const fallbackTravel = span * Math.max(1, z);
+  return {
+    boxW: w,
+    boxH: h,
+    zoom: z,
+    renderedW: w,
+    renderedH: h,
+    travelX: fallbackTravel,
+    travelY: fallbackTravel,
+    canPanX: true,
+    canPanY: true
+  };
+}
+
+function computePortraitDragFocal(origX, origY, dxPx, dyPx, bounds) {
+  const baseX = Number.isFinite(Number(origX)) ? Math.min(100, Math.max(0, Number(origX))) : 50;
+  const baseY = Number.isFinite(Number(origY)) ? Math.min(100, Math.max(0, Number(origY))) : 20;
+  const dx = Number.isFinite(Number(dxPx)) ? Number(dxPx) : 0;
+  const dy = Number.isFinite(Number(dyPx)) ? Number(dyPx) : 0;
+  const b = bounds || computePortraitPanBounds(184, 184, 0, 0, 1);
+  const dxPct = b.canPanX && b.travelX > 0 ? (dx / b.travelX) * 100 : 0;
+  const dyPct = b.canPanY && b.travelY > 0 ? (dy / b.travelY) * 100 : 0;
+  return {
+    focalX: Math.round(Math.min(100, Math.max(0, baseX - dxPct))),
+    focalY: Math.round(Math.min(100, Math.max(0, baseY - dyPct)))
+  };
+}
+
+function normalizePortraitWheelZoomDelta(ev) {
+  if (!ev) return 0;
+  const rawY = Number(ev.deltaY);
+  if (!Number.isFinite(rawY) || rawY === 0) return 0;
+  const mode = Number(ev.deltaMode) || 0;
+  const pxY = mode === 1 ? rawY * 16 : (mode === 2 ? rawY * 240 : rawY);
+  if (!Number.isFinite(pxY) || pxY === 0) return 0;
+  if (ev.ctrlKey) {
+    const dz = -pxY * 0.01;
+    return Math.max(-0.25, Math.min(0.25, dz));
+  }
+  const dz = -pxY * 0.001;
+  return Math.max(-0.2, Math.min(0.2, dz));
 }
 
 function _isSvgPortraitUrl(url) {
@@ -2070,6 +2330,8 @@ function createPortraitElement(portraitData, opts = {}) {
   img.loading = opts.loading === "lazy" ? "lazy" : "eager";
   img.decoding = "async";
   img.draggable = false;
+  img.setAttribute("draggable", "false");
+  img.addEventListener("dragstart", ev => ev.preventDefault());
   img.referrerPolicy = "no-referrer";
   if (opts.decorative) {
     wrap.setAttribute("aria-hidden", "true");
@@ -2241,6 +2503,27 @@ function getCurrentInfoModalFeedbackContext() {
   };
 }
 
+function canJumpToOwnedInventoryItem(itemId) {
+  const idStr = String(itemId || "").trim();
+  if (!idStr) return false;
+  if (typeof app === "undefined" || !app?.character?.session || app.character.profile?.isStatblock || app.mountedActorTarget) return false;
+  const equipped = app.character.session.equipped;
+  if (!Array.isArray(equipped) || !equipped.some(e => e && String(e.id || "") === idStr)) return false;
+  if (typeof document === "undefined" || typeof getElementById !== "function") return false;
+  if (document.body?.dataset?.appMode === "gm") return false;
+  const emptySheet = getElementById("emptySheet");
+  if (emptySheet && !emptySheet.hidden) return false;
+  const binder = getElementById("binderDetails");
+  if (!binder || !binder.isConnected || (typeof binder.closest === "function" && binder.closest("[hidden]"))) return false;
+  const invTab = getElementById("inventoryTab");
+  if (invTab && invTab.hidden) return false;
+  for (const blockId of ["companionModal", "itemCatalog", "globalSearchModal"]) {
+    const dlg = getElementById(blockId);
+    if (dlg && dlg.open) return false;
+  }
+  return true;
+}
+
 function _renderInfoEntry(entry) {
   if (!entry) return;
   const titleEl = getElementById("infoTitle");
@@ -2305,6 +2588,25 @@ function _renderInfoEntry(entry) {
     const facts = typeof entry.facts === "function" ? entry.facts() : entry.facts;
     const infoDlgRef = getElementById("infoModal");
     if (infoDlgRef) infoDlgRef._feedbackContext = extractInfoModalFeedbackContext(entry, facts);
+    if (entry.ownedItemId && !entry.readOnly && !entry.fromInventory && canJumpToOwnedInventoryItem(entry.ownedItemId)) {
+      const jumpBar = appendText(body, "div", "");
+      jumpBar.className = "infoActionBar";
+      const jumpBtn = appendText(jumpBar, "button", "View in Inventory");
+      jumpBtn.type = "button";
+      jumpBtn.id = "infoViewInInventoryBtn";
+      jumpBtn.className = "infoInventoryJumpBtn";
+      jumpBtn.addEventListener("click", () => {
+        const targetId = entry.ownedItemId;
+        const dlg = getElementById("infoModal");
+        if (dlg && dlg.open) {
+          _infoSuppressFocusRestore = true;
+          try { dlg.close(); } finally { _infoSuppressFocusRestore = false; }
+        }
+        if (typeof openAndFocusBinderTab === "function") {
+          openAndFocusBinderTab("inventory", { highlightItemId: targetId, focusTarget: true });
+        }
+      });
+    }
     renderFactGrid(body, facts);
     if (entry.rulesText) renderRules(body, entry.rulesText);
     if (typeof entry.afterRender === "function") entry.afterRender(body);
@@ -2420,7 +2722,7 @@ function showInfo(name, facts, rulesText, opts = {}) {
     infoDialog._focusRestoreWired = true;
     infoDialog.addEventListener("close", () => {
       if (infoDialog.open) return;
-      const returning = _infoReturningToOrigin;
+      const returning = _infoReturningToOrigin || _infoSuppressFocusRestore;
       clearInfoNavStack();
       infoDialog._feedbackContext = null;
       const trig = infoDialog._trigger;
@@ -2449,6 +2751,8 @@ function showInfo(name, facts, rulesText, opts = {}) {
     navKey: opts?.navKey || String(name || "").trim().toLowerCase(),
     ruleKind: opts?.ruleKind || "",
     ruleKey: opts?.ruleKey || "",
+    ownedItemId: opts?.ownedItemId ? String(opts.ownedItemId) : "",
+    fromInventory: Boolean(opts?.fromInventory),
     sourcebook: opts?.sourcebook || "",
     readOnly: Boolean(opts?.readOnly),
     artwork: opts?.artwork || null,
@@ -2489,6 +2793,9 @@ function closeMathPopover(restoreFocus = true) {
   }
 }
 
+const _FORMULA_ABILITY_FULL_MAP = { STR: "Strength", DEX: "Dexterity", CON: "Constitution", INT: "Intelligence", WIS: "Wisdom", CHA: "Charisma" };
+const _expandFormulaAbilityNames = t => String(t ?? "").replace(/\b(STR|DEX|CON|INT|WIS|CHA)\b/g, c => _FORMULA_ABILITY_FULL_MAP[c] || c);
+
 function renderFormulaBanner(parent, formulaSpec) {
   if (!parent || !formulaSpec) return null;
   const specs = (Array.isArray(formulaSpec) ? formulaSpec : [formulaSpec]).filter(Boolean);
@@ -2499,13 +2806,13 @@ function renderFormulaBanner(parent, formulaSpec) {
     const row = appendText(wrap, "div", "");
     row.className = "formulaLine";
     if (spec.rule) {
-      const ruleEl = appendText(row, "div", (spec.label ? spec.label + " · " : "") + "Formula: " + spec.rule);
+      const ruleEl = appendText(row, "div", (spec.label ? spec.label + " · " : "") + "Formula: " + _expandFormulaAbilityNames(spec.rule));
       ruleEl.className = "formulaRule";
     }
     const eqEl = appendText(row, "div", "");
     eqEl.className = "formulaEq";
     if (spec.equation) {
-      appendText(eqEl, "span", spec.equation);
+      appendText(eqEl, "span", _expandFormulaAbilityNames(spec.equation));
     } else if (Array.isArray(spec.terms) && spec.terms.length) {
       const activeTerms = spec.terms.filter(t => t && t.value !== null && t.value !== undefined && t.value !== "");
       activeTerms.forEach((t, idx) => {
@@ -2521,16 +2828,17 @@ function renderFormulaBanner(parent, formulaSpec) {
         const termSpan = appendText(eqEl, "span", "");
         termSpan.className = "formulaTerm";
         if (t.raw) {
-          termSpan.textContent = raw;
+          termSpan.textContent = _expandFormulaAbilityNames(raw);
         } else if (t.label || (Array.isArray(t.sources) && t.sources.length)) {
+          const expandedLabel = _expandFormulaAbilityNames(t.label);
           const displayVal = idx === 0 ? (isNeg ? "−" + cleanVal : cleanVal) : cleanVal;
           const valSuffix = " (" + (t.signed ? (isNeg ? "−" + cleanVal : "+" + cleanVal) : displayVal) + ")";
           if (Array.isArray(t.sources) && t.sources.length && typeof renderSourceLinks === "function") {
             termSpan.append(renderSourceLinks(t.sources, { separator: ", " }), document.createTextNode(valSuffix));
           } else if (t.source && typeof createRuleLink === "function") {
-            termSpan.append(createRuleLink(t.label, t.source), document.createTextNode(valSuffix));
+            termSpan.append(createRuleLink(expandedLabel, t.source), document.createTextNode(valSuffix));
           } else {
-            termSpan.textContent = t.label + valSuffix;
+            termSpan.textContent = expandedLabel + valSuffix;
           }
         } else {
           termSpan.textContent = idx === 0 ? raw : cleanVal;
@@ -2593,11 +2901,11 @@ function showMathPopover(trigger, title, facts, noteText = "", actions = [], for
         const linkEl = createRuleLink(m[1].trim(), m[1].trim());
         if (linkEl && linkEl.nodeType === 1) {
           el.append(linkEl, document.createTextNode(": "));
-          appendInlineRules(el, m[2]);
+          renderFormattedRuleText(el, m[2], { mode: "inline" });
           return;
         }
       }
-      appendInlineRules(el, txt);
+      renderFormattedRuleText(el, txt, { mode: "inline" });
     };
     const parts = String(noteText).split(/\s*·\s*|\n+/).map(s => s.trim()).filter(Boolean);
     if (parts.length > 1) {
@@ -2656,7 +2964,6 @@ function showMathPopover(trigger, title, facts, noteText = "", actions = [], for
     pop.showPopover();
   }
 
-  // Position near trigger, clamped within viewport
   const rect = trigger?.getBoundingClientRect ? trigger.getBoundingClientRect() : {left: 24, bottom: 24, top: 24};
   const popRect = pop.getBoundingClientRect();
   const vw = window.innerWidth || 1024;
@@ -2721,6 +3028,7 @@ function createModalFrame(title, trigger, opts = {}) {
   });
   wireDialogDismissal(dialog, closeBtn);
   cancel.addEventListener("click", () => dialog.close());
+  if (typeof bindDialogPlaySurfaceContext === "function") bindDialogPlaySurfaceContext(dialog);
   document.body.append(dialog);
 
   return {
@@ -2737,8 +3045,76 @@ function createModalFrame(title, trigger, opts = {}) {
   };
 }
 
-// Alias so all existing callers immediately upgrade to ModalFrame
 const collectionDialog = createModalFrame;
+
+/* Shared Step Breadcrumb Bar primitive for phased modals (openWeaponAttack, #gmActionResolutionModal, #castDialog) */
+function createStepBreadcrumbs(steps, options = {}) {
+  const opts = options && typeof options === "object" ? options : {};
+  const list = Array.isArray(steps) ? steps.filter(Boolean) : [];
+  const nav = document.createElement("nav");
+  nav.className = "stepBreadcrumbs" + (opts.className ? (" " + opts.className) : "");
+  if (opts.id) nav.id = opts.id;
+  nav.setAttribute("aria-label", opts.ariaLabel || "Modal steps");
+
+  const showBack = typeof opts.onBack === "function" && opts.showBack !== false;
+  if (showBack) {
+    const backBtn = document.createElement("button");
+    backBtn.type = "button";
+    backBtn.className = "stepBreadcrumbBack";
+    backBtn.textContent = opts.backLabel || "← Back";
+    backBtn.addEventListener("click", ev => opts.onBack(ev));
+    nav.append(backBtn);
+  }
+
+  const ol = document.createElement("ol");
+  ol.className = "stepBreadcrumbList";
+  nav.append(ol);
+
+  for (let i = 0; i < list.length; i++) {
+    const step = list[i];
+    const li = document.createElement("li");
+    const status = String(step.status || "upcoming");
+    li.className = "stepBreadcrumbItem is-" + status;
+    li.dataset.stepId = String(step.id || i);
+    li.dataset.stepStatus = status;
+
+    const isClickable = Boolean(step.clickable && typeof opts.onSelect === "function");
+    const el = document.createElement(isClickable ? "button" : "span");
+    el.className = "stepBreadcrumbNode" + (isClickable ? " is-clickable" : "");
+    if (isClickable) {
+      el.type = "button";
+      el.addEventListener("click", ev => opts.onSelect(step.id, step, ev));
+    }
+    if (status === "active") {
+      el.setAttribute("aria-current", "step");
+    }
+
+    const num = document.createElement("span");
+    num.className = "stepBreadcrumbIndex";
+    num.setAttribute("aria-hidden", "true");
+    num.textContent = String(step.index != null ? step.index : (i + 1));
+    el.append(num);
+
+    const textWrap = document.createElement("span");
+    textWrap.className = "stepBreadcrumbText";
+    const labelEl = document.createElement("span");
+    labelEl.className = "stepBreadcrumbLabel";
+    labelEl.textContent = String(step.label || "");
+    textWrap.append(labelEl);
+
+    if (step.summary) {
+      const sumEl = document.createElement("span");
+      sumEl.className = "stepBreadcrumbSummary";
+      sumEl.textContent = String(step.summary);
+      textWrap.append(sumEl);
+    }
+    el.append(textWrap);
+    li.append(el);
+    ol.append(li);
+  }
+
+  return nav;
+}
 
 /* SearchablePicker primitive (replaces every >3-option inspectable <select>; zero-info-icon click-to-inspect grammar) */
 function createSearchablePicker({
@@ -2763,6 +3139,16 @@ function createSearchablePicker({
   canAdd = null,
   addLabel = "Add",
   removeLabel = "Remove",
+  searchId = "",
+  chipsId = "",
+  chipsAriaLabel = "",
+  previewId = "",
+  categoriesOrder = null,
+  defaultCategory = "",
+  includeAllCategory = true,
+  searchAcrossCategories = false,
+  alwaysIncludeOptions = null,
+  decorateOption = null,
   profile = undefined,
   session = undefined
 }) {
@@ -2780,7 +3166,16 @@ function createSearchablePicker({
   let selectedValues = Array.isArray(selectedProp)
     ? selectedProp.filter(Boolean)
     : (value ? [value] : []);
-  let activeCategory = "";
+  const rawCategories = getCategory ? [...new Set(options.map(o => getCategory(o)).filter(Boolean))] : [];
+  const categories = Array.isArray(categoriesOrder) && categoriesOrder.length
+    ? [
+        ...categoriesOrder.filter(c => rawCategories.includes(c)),
+        ...rawCategories.filter(c => !categoriesOrder.includes(c)).sort()
+      ]
+    : rawCategories.sort();
+  let activeCategory = defaultCategory && categories.includes(defaultCategory)
+    ? defaultCategory
+    : (includeAllCategory ? "" : (categories[0] || ""));
   let previewName = "";
 
   const isSelected = opt => selectedValues.some(v => v === opt);
@@ -2788,16 +3183,21 @@ function createSearchablePicker({
   const search = document.createElement("input");
   search.type = "search";
   search.className = "pickerSearch";
+  if (searchId) search.id = searchId;
   search.placeholder = placeholder;
   search.setAttribute("aria-label", placeholder);
   search.autocomplete = "off";
   wrap.append(search);
 
   let chipsWrap = null;
-  const categories = getCategory ? [...new Set(options.map(o => getCategory(o)).filter(Boolean))].sort() : [];
   if (categories.length > 1) {
     chipsWrap = appendText(wrap, "div", "");
     chipsWrap.className = "pickerChips";
+    if (chipsId) chipsWrap.id = chipsId;
+    if (chipsAriaLabel) {
+      chipsWrap.setAttribute("role", "group");
+      chipsWrap.setAttribute("aria-label", chipsAriaLabel);
+    }
   }
 
   const list = appendText(wrap, "div", "");
@@ -2805,6 +3205,8 @@ function createSearchablePicker({
 
   const previewBox = appendText(wrap, "div", "");
   previewBox.className = "pickerPreview";
+  if (previewId) previewBox.id = previewId;
+  previewBox.setAttribute("aria-live", "polite");
   previewBox.hidden = true;
 
   const renderPreview = name => {
@@ -2826,13 +3228,15 @@ function createSearchablePicker({
   const renderChips = () => {
     if (!chipsWrap) return;
     chipsWrap.replaceChildren();
-    for (const cat of ["", ...categories]) {
+    const chipList = includeAllCategory ? ["", ...categories] : categories;
+    for (const cat of chipList) {
       const btn = appendText(chipsWrap, "button", cat || "All");
       btn.type = "button";
       btn.className = "pickerChip";
       btn.setAttribute("aria-pressed", String(activeCategory === cat));
       btn.addEventListener("click", () => {
         activeCategory = cat;
+        if (searchAcrossCategories && search.value) search.value = "";
         renderChips();
         renderList();
       });
@@ -2867,8 +3271,10 @@ function createSearchablePicker({
     const focusCls = activeInList ? (activeInList.classList.contains("pickerSelectBtn") ? ".pickerSelectBtn" : (activeInList.classList.contains("pickerRemoveBtn") ? ".pickerRemoveBtn" : ".pickerOptionBtn")) : "";
     list.replaceChildren();
     const q = search.value.trim().toLowerCase();
+    const alwaysSet = Array.isArray(alwaysIncludeOptions) && alwaysIncludeOptions.length ? new Set(alwaysIncludeOptions) : null;
     const filtered = options.filter(opt => {
-      if (activeCategory && getCategory && getCategory(opt) !== activeCategory) return false;
+      if (alwaysSet && alwaysSet.has(opt)) return true;
+      if (activeCategory && getCategory && !(q && searchAcrossCategories) && getCategory(opt) !== activeCategory) return false;
       if (!q) return true;
       if (String(opt).toLowerCase().includes(q)) return true;
       if (getLabel && String(getLabel(opt) || "").toLowerCase().includes(q)) return true;
@@ -2909,7 +3315,8 @@ function createSearchablePicker({
       inspectBtn.className = "pickerOptionBtn rowTrigger";
       const titleEl = appendText(inspectBtn, "span", displayLabel);
       titleEl.className = "rowTriggerTitle";
-      const summaryText = getSummary ? _interpPicker(String(getSummary(opt) || "")).trim() : "";
+      const rawSummaryText = getSummary ? _interpPicker(String(getSummary(opt) || "")).trim() : "";
+      const summaryText = rawSummaryText ? stripOrFormatInlineMarkdown(rawSummaryText, { singleLine: true }) : "";
       if (summaryText) {
         const subEl = appendText(inspectBtn, "span", summaryText);
         subEl.className = "pickerRowSub";
@@ -2944,7 +3351,8 @@ function createSearchablePicker({
           addBtn.setAttribute("aria-label", addLabel + " " + displayLabel);
           if (isAddDis) {
             addBtn.disabled = true;
-            addBtn.title = typeof disReason === "string" && disReason ? disReason : "Selection limit reached";
+            const addDisText = typeof disReason === "string" && disReason ? disReason : "Selection limit reached";
+            appendDisabledReasonPill(actions, addDisText, { before: addBtn, dedupeRoot: row });
           }
           addBtn.addEventListener("click", () => {
             if (!addBtn.disabled) onAdd(opt);
@@ -2968,11 +3376,15 @@ function createSearchablePicker({
         selectBtn.setAttribute("aria-label", (sel ? selectedLabel : selectLabel) + " " + opt);
         if (isDis) {
           selectBtn.disabled = true;
-          selectBtn.title = typeof disReason === "string" && disReason ? disReason : "Selection limit reached";
+          const selDisText = typeof disReason === "string" && disReason ? disReason : "Selection limit reached";
+          appendDisabledReasonPill(row, selDisText, { before: selectBtn, dedupeRoot: row });
         }
         selectBtn.addEventListener("click", () => {
           if (!selectBtn.disabled) triggerSelect(opt);
         });
+        if (typeof decorateOption === "function") {
+          decorateOption(opt, { row, inspectBtn, selectBtn, titleEl });
+        }
       }
     }
     if (filtered.length > 80) {
@@ -3000,17 +3412,34 @@ function createSearchablePicker({
   return {
     element: wrap,
     search,
+    chipsWrap,
+    list,
+    previewBox,
     getValue: () => selectedValues[0] || "",
     getValues: () => [...selectedValues],
     setValue: v => {
       selectedValues = Array.isArray(v) ? v.filter(Boolean) : (v ? [v] : []);
+      if (selectedValues[0] && getPreview && getPreview(selectedValues[0])) {
+        previewName = selectedValues[0];
+        renderPreview(previewName);
+      } else if (!selectedValues.length) {
+        previewName = "";
+        renderPreview("");
+      }
       renderList();
+    },
+    refreshPreview: optOverride => {
+      const target = optOverride !== undefined ? optOverride : (previewName || selectedValues[0] || "");
+      previewName = target;
+      renderPreview(target);
     }
   };
 }
 
+let _choiceChipDisabledHintSeq = 0;
+
 /* Unified short-list chip picker (<= 14 options) with consistent full-description preview */
-function createChoiceChipGroup({ options = [], selected = [], multi = false, getPreview = null, getLabel = null, getSummary = null, getTitle = null, isDisabled = null, onToggle, profile = undefined, session = undefined }) {
+function createChoiceChipGroup({ options = [], selected = [], multi = false, getPreview = null, getLabel = null, getSummary = null, isDisabled = null, onToggle, profile = undefined, session = undefined }) {
   const _pProf = profile !== undefined ? profile : (typeof app !== "undefined" ? app?.character?.profile : null);
   const _pSess = session !== undefined ? session : (typeof app !== "undefined" ? app?.character?.session : null);
   const _interpChip = txt => {
@@ -3049,21 +3478,16 @@ function createChoiceChipGroup({ options = [], selected = [], multi = false, get
 
   for (const opt of options) {
     const label = getLabel ? getLabel(opt) : opt;
-    const summaryText = hasSummaries ? _interpChip(String(getSummary(opt) || "")).trim() : "";
-    const btn = appendText(chips, "button", hasSummaries ? "" : label);
+    const rawSummaryText = hasSummaries ? _interpChip(String(getSummary(opt) || "")).trim() : "";
+    const summaryText = rawSummaryText ? stripOrFormatInlineMarkdown(rawSummaryText, { singleLine: true }) : "";
+    const btn = appendText(chips, "button", "");
     btn.type = "button";
     btn.dataset.opt = opt;
-    if (hasSummaries) {
-      const lblEl = appendText(btn, "span", label);
-      lblEl.className = "pickerChipLabel";
-      if (summaryText) {
-        const subEl = appendText(btn, "span", summaryText);
-        subEl.className = "pickerRowSub";
-      }
-    }
-    if (getTitle) {
-      const t = getTitle(opt);
-      if (t) btn.title = t;
+    const lblEl = appendText(btn, "span", label);
+    lblEl.className = "pickerChipLabel";
+    if (hasSummaries && summaryText) {
+      const subEl = appendText(btn, "span", summaryText);
+      subEl.className = "pickerRowSub";
     }
     btn.addEventListener("click", () => {
       if (btn.disabled) return;
@@ -3074,6 +3498,9 @@ function createChoiceChipGroup({ options = [], selected = [], multi = false, get
     btn.addEventListener("focus", () => showPreview(opt));
     buttons.push(btn);
   }
+
+  const chipHintId = "choiceChipDisabledHint_" + (++_choiceChipDisabledHintSeq);
+  const setChipDisabledHint = attachInlineDisabledHint([], chipHintId, { container: wrap });
 
   if (getPreview && options.some(o => Boolean(getPreview(o)))) {
     previewBox = appendText(wrap, "div", "");
@@ -3086,6 +3513,8 @@ function createChoiceChipGroup({ options = [], selected = [], multi = false, get
   const sync = (nextSelected, { atCap = false } = {}) => {
     current = Array.isArray(nextSelected) ? [...nextSelected] : (nextSelected ? [nextSelected] : []);
     const normSet = new Set(current.map(_normRuleKey));
+    const disabledReasons = [];
+    const seenReasons = new Set();
     for (const btn of buttons) {
       const opt = btn.dataset.opt;
       const on = normSet.has(_normRuleKey(opt));
@@ -3094,11 +3523,14 @@ function createChoiceChipGroup({ options = [], selected = [], multi = false, get
       const disabled = Boolean(disReason) || Boolean(multi && atCap && !on);
       btn.disabled = disabled;
       if (disabled) {
-        btn.title = typeof disReason === "string" && disReason ? disReason : "Selection limit reached";
-      } else if (!getTitle) {
-        btn.removeAttribute("title");
+        const reasonText = typeof disReason === "string" && disReason ? disReason : "Selection limit reached";
+        if (!seenReasons.has(reasonText)) {
+          seenReasons.add(reasonText);
+          disabledReasons.push(reasonText);
+        }
       }
     }
+    setChipDisabledHint(disabledReasons.join(" · "), buttons);
   };
   sync(current);
 
@@ -3130,7 +3562,6 @@ function createDieRollField(body, {
   const box = appendText(body, "div", "");
   box.className = "dieRollBox";
 
-  // Live nested outcome banner at top of die-roll control
   const banner = appendText(box, "div", "");
   banner.className = "dieLiveBanner";
   const bannerLeft = appendText(banner, "div", "");
@@ -3294,11 +3725,14 @@ function _canonicalRuleKind(rawKind, sourceObj = null) {
   if (low === "activepower" || low === "innatepower" || low === "power") return "power";
   if (low === "shieldproperty" || low === "armorproperty") return "armorProperty";
   if (low === "weaponproperty") return "weaponProperty";
+  if (low === "focusproperty" || low === "castingproperty") return "focusProperty";
   if (low === "speciestrait") return "speciesTrait";
   if (low === "companiontrait") return "companionTrait";
+  if (low === "sourcebook" || low === "corerule" || low === "sourcebooksection") return "sourcebook";
   if (low === "property") {
     if (sourceObj?.propertyKind === "armorProperty") return "armorProperty";
     if (sourceObj?.propertyKind === "weaponProperty") return "weaponProperty";
+    if (sourceObj?.propertyKind === "focusProperty") return "focusProperty";
     return "property";
   }
   const exact = SUPPORTED_RULE_ELEMENT_KINDS.find(x => x.toLowerCase() === low);
@@ -3401,7 +3835,7 @@ function _inferRuleParent(kind, name, record, sourceObj, profile, session) {
     const clsName = record?.className || sourceObj?.className || profile?.className || "";
     return archName ? { kind: "archetype", name: archName, className: clsName } : null;
   }
-  if (kind === "weaponProperty" || kind === "armorProperty") {
+  if (kind === "weaponProperty" || kind === "armorProperty" || kind === "focusProperty") {
     if (sourceObj?.itemName) return { kind: "equipment", name: sourceObj.itemName, itemId: sourceObj.itemId || "" };
     return null;
   }
@@ -3470,16 +3904,50 @@ function _resolveDocumentActor(explicitProfile = undefined, explicitSession = un
   return { profile, session };
 }
 
+const SW5E_DOUBLE_ROLL_TRIGGERS_SOURCEBOOK_ID = "phb:7:using-ability-scores:double-roll-triggers";
+
+function resolveRelatedCoreRules(record) {
+  if (!record || typeof record !== "object") return [];
+  const out = [];
+  const seen = new Set();
+  const pushRef = (ref) => {
+    if (!ref || typeof ref !== "object") return;
+    const id = String(ref.id || ref.sourcebookId || "").trim();
+    const name = String(ref.name || ref.label || "").trim();
+    const key = id || _normRuleKey(name);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    out.push({
+      label: String(ref.label || name || id).trim(),
+      source: { kind: "sourcebook", ...(id ? { id } : {}), ...(name ? { name } : {}) }
+    });
+  };
+  const effs = Array.isArray(record.effects) ? record.effects : [];
+  if (effs.some(e => e && e.type === "doubleRollTrigger")) {
+    pushRef({
+      id: SW5E_DOUBLE_ROLL_TRIGGERS_SOURCEBOOK_ID,
+      name: "Double-Roll Triggers",
+      label: "Double-Roll Triggers"
+    });
+  }
+  if (Array.isArray(record.coreRuleRefs)) {
+    for (const ref of record.coreRuleRefs) pushRef(ref);
+  }
+  return out;
+}
+
 function resolveRuleElement(source, profile = null, session = null, opts = {}) {
   if (!source) return null;
   const srcObj = typeof source === "string" ? { name: source } : source;
+  const rawId = String(srcObj.id || srcObj.sourcebookId || "").trim();
   const rawName = String(srcObj.name || "").trim();
-  if (!rawName) return null;
+  if (!rawName && !rawId) return null;
   const nk = _normRuleKey(rawName);
   const rawKind = _canonicalRuleKind(srcObj.kind, srcObj);
 
   const finalize = (kind, name, facts, rulesText, record, extra = {}) => {
     const parent = _inferRuleParent(kind, name, record, srcObj, profile, session);
+    const relatedCoreRules = kind === "sourcebook" ? [] : resolveRelatedCoreRules(record);
     const out = {
       kind,
       name,
@@ -3487,6 +3955,7 @@ function resolveRuleElement(source, profile = null, session = null, opts = {}) {
       rulesText: String(rulesText || ""),
       record: record || null,
       parent,
+      relatedCoreRules,
       navKey: kind + ":" + _normRuleKey(name),
       ...extra
     };
@@ -3813,8 +4282,20 @@ function resolveRuleElement(source, profile = null, session = null, opts = {}) {
           ["Property", srcObj.rawProperty && _normRuleKey(srcObj.rawProperty) !== pnk ? srcObj.rawProperty : ""]
         ], rec.description || "", rec);
       }
+      case "focusProperty": {
+        const pName = typeof parsePropertySpec === "function" ? parsePropertySpec(rawName).name : rawName;
+        const pnk = _normRuleKey(pName);
+        const rec = typeof SW5E_FOCUS_PROPERTIES !== "undefined" ? SW5E_FOCUS_PROPERTIES.find(x => _normRuleKey(x.name) === pnk) : null;
+        if (!rec) return null;
+        return finalize("focusProperty", rec.name, [
+          ["Kind", "Casting Property"],
+          ["Property", srcObj.rawProperty && _normRuleKey(srcObj.rawProperty) !== pnk ? srcObj.rawProperty : ""],
+          ["Prerequisite", rec.prerequisite || ""],
+          ["Source", _fmtSrcBook(rec.source)]
+        ], rec.description || "", rec);
+      }
       case "property": {
-        return tryKind("weaponProperty") || tryKind("armorProperty");
+        return tryKind("weaponProperty") || tryKind("armorProperty") || tryKind("focusProperty");
       }
       case "power": {
         const rec = typeof powerRule === "function" ? powerRule(rawName) : (typeof SW5E_POWERS !== "undefined" ? SW5E_POWERS.find(p => _normRuleKey(p.name) === nk) : null);
@@ -3912,17 +4393,33 @@ function resolveRuleElement(source, profile = null, session = null, opts = {}) {
         const displayWeight = rec?.baseWeight ?? rec?.weight;
         const displaySource = rec?.baseSource || rec?.source;
         const displayTier = (rec?.armor && !/^(unknown|none)$/i.test(rec.armor)) ? rec.armor : "";
+        const propCategory = rec?.armor === "Shield" ? "Shield" : (rec?.castingFocus ? "Focus" : (rec?.category || ""));
+        const rawProps = (Array.isArray(rec?.properties) ? rec.properties : []).filter(p => p && String(p).trim() && String(p).trim() !== "—");
+        const resolvedProps = rawProps.map(raw => {
+          const hit = resolveEquipmentPropertyKind(raw, propCategory, rec);
+          const trimmed = String(raw).trim();
+          const capLabel = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+          return hit
+            ? { label: hit.displayLabel, kind: hit.kind, name: hit.baseName, rawProperty: hit.displayLabel, itemName, itemId: equippedItem?.id || "" }
+            : { label: capLabel, kind: "", name: capLabel, rawProperty: capLabel, itemName, itemId: equippedItem?.id || "" };
+        });
+        const propFactVal = resolvedProps.length
+          ? (typeof document !== "undefined"
+              ? renderEquipmentPropertyLinks(rawProps, { category: propCategory, rec, itemName, itemId: equippedItem?.id || "", profile, session, push: true })
+              : resolvedProps.map(p => p.label).join(", "))
+          : "";
         const facts = [
           ["Kind", "Equipment"],
           ["Category", rec?.category && typeof formatCategory === "function" ? formatCategory(rec.category) : (rec?.category || "")],
           ["Classification", (displayClass && typeof cleanClassification === "function" ? cleanClassification(displayClass) : displayClass) || displayTier],
           ["Damage", rec?.dice && rec.die ? rec.dice + "d" + rec.die + " " + (rec.damage || "").toLowerCase() : ""],
           ["Armor Class", rec?.ac || ""],
+          ["Properties", propFactVal],
           ["Cost", displayCost && typeof currency === "function" ? currency(displayCost) : ""],
           ["Weight", Number(displayWeight) > 0 ? displayWeight + " lb" : ""],
           ["Source", _fmtSrcBook(displaySource)]
         ];
-        return finalize("equipment", itemName, facts, rec?.description || "", rec, { equippedItem });
+        return finalize("equipment", itemName, facts, rec?.description || "", rec, { equippedItem, properties: resolvedProps });
       }
       case "statblock": {
         let sb = (profile?.isStatblock && profile?.statblock) ? profile.statblock : null;
@@ -4000,23 +4497,42 @@ function resolveRuleElement(source, profile = null, session = null, opts = {}) {
         const cleanText = String(matched.text || "").replace(/\*+/g, "").trim();
         return finalize("statblock", matched.name || rawName, facts, cleanText, matched, { readOnly: true });
       }
+      case "sourcebook": {
+        if (typeof SW5E_SOURCEBOOK_SECTIONS === "undefined" || !Array.isArray(SW5E_SOURCEBOOK_SECTIONS)) return null;
+        const sec = (rawId && SW5E_SOURCEBOOK_SECTIONS.find(s => s && s.id === rawId))
+          || (nk && SW5E_SOURCEBOOK_SECTIONS.find(s => s && _normRuleKey(s.title) === nk))
+          || null;
+        if (!sec) return null;
+        const facts = [
+          ["Sourcebook", sec.source || ""],
+          ["Chapter", sec.chapterLabel || sec.chapterName || ""]
+        ];
+        return finalize("sourcebook", sec.title || rawName || sec.id, facts, sec.text || sec.summary || "", sec, {
+          id: sec.id,
+          sourcebookId: sec.id,
+          navKey: "sourcebook:" + sec.id,
+          readOnly: true
+        });
+      }
       default:
         return null;
     }
   };
 
+  if (rawKind === "sourcebook") {
+    return tryKind("sourcebook");
+  }
   if (rawKind && rawKind !== "action" && rawKind !== "custom") {
     const direct = tryKind(rawKind);
     if (direct) return direct;
   }
 
-  // Deterministic fallback search when kind is omitted or generic (e.g., string source or action)
   const fallbackOrder = [
     "feat", "power", "weaponSupremacy", "weaponFocus",
     "classOption", "classImprovement", "multiclassImprovement", "splashclassImprovement",
     "fightingMastery", "fightingStyle", "lightsaberForm", "maneuver",
     "archetypeFeature", "classFeature", "archetype", "class",
-    "species", "speciesTrait", "background", "condition", "equipment", "weaponProperty", "armorProperty", "companionTrait"
+    "species", "speciesTrait", "background", "condition", "equipment", "weaponProperty", "armorProperty", "focusProperty", "companionTrait"
   ];
   for (const k of fallbackOrder) {
     const hit = tryKind(k);
@@ -4025,29 +4541,180 @@ function resolveRuleElement(source, profile = null, session = null, opts = {}) {
   return null;
 }
 
+function resolveEquipmentPropertyKind(rawProp, category = "", rec = null) {
+  const raw = String(rawProp || "").trim();
+  if (!raw || raw === "—") return null;
+  const pName = typeof parsePropertySpec === "function" ? parsePropertySpec(raw).name : raw;
+  const pnk = _normRuleKey(pName);
+  if (!pnk) return null;
+  const firstWord = pnk.split(/\s+/)[0];
+  const isArmor = category === "Armor" || category === "Shield"
+    || rec?.armor === "Shield" || rec?.category === "Armor" || rec?.category === "Shield";
+  const isFocus = category === "Focus" || category === "DataRecordingAndStorage"
+    || Boolean(rec?.castingFocus) || rec?.category === "Focus" || rec?.category === "DataRecordingAndStorage";
+  const wpList = typeof SW5E_WEAPON_PROPERTIES !== "undefined" && Array.isArray(SW5E_WEAPON_PROPERTIES) ? SW5E_WEAPON_PROPERTIES : [];
+  const apList = typeof SW5E_ARMOR_PROPERTIES !== "undefined" && Array.isArray(SW5E_ARMOR_PROPERTIES) ? SW5E_ARMOR_PROPERTIES : [];
+  const fpList = typeof SW5E_FOCUS_PROPERTIES !== "undefined" && Array.isArray(SW5E_FOCUS_PROPERTIES) ? SW5E_FOCUS_PROPERTIES : [];
+  const order = isFocus
+    ? [["focusProperty", fpList], ["weaponProperty", wpList], ["armorProperty", apList]]
+    : (isArmor
+        ? [["armorProperty", apList], ["weaponProperty", wpList], ["focusProperty", fpList]]
+        : [["weaponProperty", wpList], ["armorProperty", apList], ["focusProperty", fpList]]);
+  for (const [kind, list] of order) {
+    const hit = list.find(x => x && _normRuleKey(x.name) === pnk)
+      || (firstWord && firstWord !== pnk ? list.find(x => x && _normRuleKey(x.name) === firstWord) : null);
+    if (hit) {
+      const displayLabel = raw.charAt(0).toUpperCase() + raw.slice(1);
+      return { kind, record: hit, baseName: hit.name, displayLabel };
+    }
+  }
+  return null;
+}
+
+function renderEquipmentPropertyLinks(properties, opts = {}) {
+  const list = (Array.isArray(properties) ? properties : []).filter(p => p && String(p).trim() && String(p).trim() !== "—");
+  if (!list.length) return "";
+  const {
+    category = "",
+    rec = null,
+    itemName = "",
+    itemId = "",
+    illuminationOverride = null,
+    profile = null,
+    session = null,
+    push = true
+  } = opts || {};
+  const wrap = document.createElement("span");
+  wrap.className = "ruleLinkChain";
+  let count = 0;
+  for (const prop of list) {
+    const raw = String(prop).trim();
+    const displayProp = raw.charAt(0).toUpperCase() + raw.slice(1);
+    const hit = resolveEquipmentPropertyKind(raw, category, rec);
+    const luminousOverride = illuminationOverride && (hit?.record?.effects || []).some(e => e.type === "weaponRule" && e.kind === "illumination");
+    if (luminousOverride && illuminationOverride.suppress) continue;
+    if (count > 0) {
+      const sep = document.createElement("span");
+      sep.className = "ruleLinkSep";
+      sep.textContent = ", ";
+      wrap.append(sep);
+    }
+    if (hit) {
+      const link = createRuleLink(hit.displayLabel, {
+        kind: hit.kind,
+        name: hit.baseName,
+        rawProperty: hit.displayLabel,
+        ...(itemName ? { itemName } : {}),
+        ...(itemId ? { itemId } : {})
+      }, { push, profile, session });
+      wrap.append(link);
+    } else {
+      const span = document.createElement("span");
+      span.textContent = displayProp;
+      wrap.append(span);
+    }
+    count++;
+  }
+  return count > 0 ? wrap : "";
+}
+
 function createRuleLink(label, source, opts = {}) {
   const display = String(label || (typeof source === "string" ? source : source?.name) || "").trim();
   if (!display) return document.createTextNode("");
   const { profile, session } = _resolveDocumentActor(opts.profile, opts.session);
+  const srcKind = typeof source === "object" && source ? _canonicalRuleKind(source.kind, source) : "";
   const resolved = resolveRuleElement(source || display, profile, session, { skipChain: true });
-  if (!resolved) return document.createTextNode(display);
+  const sbLoaded = typeof SW5E_SOURCEBOOK_SECTIONS !== "undefined" && Array.isArray(SW5E_SOURCEBOOK_SECTIONS);
+  const sbId = typeof source === "object" && source ? String(source.id || source.sourcebookId || "").trim() : "";
+  const isDeferredSourcebook = !resolved && srcKind === "sourcebook" && !sbLoaded && Boolean(sbId || display);
+  if (!resolved && !isDeferredSourcebook) return document.createTextNode(display);
 
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = opts.className ? ("ruleLink " + opts.className) : "ruleLink";
   btn.textContent = display;
-  btn.dataset.ruleKind = resolved.kind;
-  btn.dataset.ruleName = resolved.name;
+  btn.dataset.ruleKind = resolved ? resolved.kind : "sourcebook";
+  btn.dataset.ruleName = resolved ? resolved.name : display;
+  const resolvedSbId = resolved?.id || resolved?.sourcebookId || sbId;
+  if (btn.dataset.ruleKind === "sourcebook" && resolvedSbId) {
+    btn.dataset.sourcebookId = resolvedSbId;
+  }
   btn.addEventListener("click", ev => {
     ev.stopPropagation();
-    const srcPayload = typeof source === "object" && source ? { ...source, kind: resolved.kind, name: resolved.name } : { kind: resolved.kind, name: resolved.name };
+    const srcPayload = typeof source === "object" && source
+      ? { ...source, kind: btn.dataset.ruleKind, name: btn.dataset.ruleName, ...(resolvedSbId ? { id: resolvedSbId } : {}) }
+      : { kind: btn.dataset.ruleKind, name: btn.dataset.ruleName };
     openRuleElement(srcPayload, {
       push: opts.push ?? Boolean(getElementById("infoModal")?.open),
+      returnTo: opts.returnTo || null,
+      trigger: opts.trigger || btn,
       profile,
       session
     });
   });
   return btn;
+}
+
+function createSourcebookLink(label, sourcebookId, opts = {}) {
+  const id = String(sourcebookId || "").trim();
+  const display = String(label || id).trim();
+  if (!display || !id) return document.createTextNode(display);
+  return createRuleLink(display, { kind: "sourcebook", id, name: display }, opts);
+}
+
+function openSourcebookSectionById(sourcebookIdOrTitle, opts = {}) {
+  const query = String(sourcebookIdOrTitle || "").trim();
+  if (!query) return Promise.resolve(false);
+  const infoDialog = typeof getElementById === "function" ? getElementById("infoModal") : null;
+  const shouldPush = opts.push ?? Boolean(infoDialog && infoDialog.open);
+  if (typeof closeMathPopover === "function" && activeMathPopover) {
+    closeMathPopover(false);
+  }
+  const findSection = () => {
+    const list = typeof SW5E_SOURCEBOOK_SECTIONS !== "undefined" && Array.isArray(SW5E_SOURCEBOOK_SECTIONS) ? SW5E_SOURCEBOOK_SECTIONS : [];
+    const nk = _normRuleKey(query);
+    return list.find(e => e && e.id === query) || list.find(e => e && _normRuleKey(e.title) === nk) || null;
+  };
+  const openMatched = () => {
+    const entry = findSection();
+    if (!entry) return false;
+    if (typeof openSourcebookSection === "function") {
+      openSourcebookSection(entry, {
+        push: shouldPush,
+        returnTo: opts?.returnTo || null,
+        trigger: opts?.trigger || null
+      });
+      return true;
+    }
+    if (typeof showInfo === "function") {
+      const facts = [
+        ["Sourcebook", entry.source || ""],
+        ["Chapter", entry.chapterLabel || entry.chapterName || ""]
+      ].filter(([, v]) => Boolean(v));
+      showInfo(entry.title, facts, entry.text || entry.summary || "", {
+        push: shouldPush,
+        returnTo: opts?.returnTo || null,
+        trigger: opts?.trigger || null,
+        navKey: "sourcebook:" + entry.id,
+        ruleKind: "sourcebook",
+        sourcebook: entry.source || "",
+        readOnly: true
+      });
+      return true;
+    }
+    return false;
+  };
+  if (typeof SW5E_SOURCEBOOK_SECTIONS !== "undefined" && Array.isArray(SW5E_SOURCEBOOK_SECTIONS) && (typeof openSourcebookSection === "function" || typeof loadLazyScript !== "function")) {
+    return Promise.resolve(openMatched());
+  }
+  const loadGs = (typeof openSourcebookSection === "function" && typeof ensureSourcebooksLoaded === "function")
+    ? Promise.resolve()
+    : (typeof loadLazyScript === "function" ? loadLazyScript("application/global-search.js") : Promise.resolve());
+  return loadGs.then(() => {
+    if (typeof ensureSourcebooksLoaded === "function") return ensureSourcebooksLoaded();
+    if (typeof ensureLazyCatalogs === "function") return ensureLazyCatalogs(["sourcebooks"]);
+    return null;
+  }).then(() => openMatched()).catch(() => false);
 }
 
 function renderSourceLinks(items, opts = {}) {
@@ -4107,7 +4774,9 @@ function renderConditionRuleLinks(conditionRules, opts = {}) {
       if (saveBit) wrap.append(document.createTextNode(saveBit + " · "), linksNode);
       else wrap.append(document.createTextNode("Inflicts "), linksNode);
     } else if (cr.note) {
-      wrap.append(linksNode, document.createTextNode(" · " + interp(cr.note)));
+      const cleanCrNote = stripOrFormatInlineMarkdown(interp(cr.note), { singleLine: true });
+      if (cleanCrNote) wrap.append(linksNode, document.createTextNode(" · " + cleanCrNote));
+      else wrap.append(linksNode);
     } else {
       wrap.append(linksNode);
     }
@@ -4130,7 +4799,8 @@ function renderStatblockTraitsList(body, sb, profile = null, session = null) {
     } else {
       appendText(li, "strong", tr.name);
     }
-    const sum = typeof formatStatblockTraitSummary === "function" ? formatStatblockTraitSummary(tr, profile, session) : "";
+    const rawSum = typeof formatStatblockTraitSummary === "function" ? formatStatblockTraitSummary(tr, profile, session) : "";
+    const sum = rawSum ? stripOrFormatInlineMarkdown(rawSum, { singleLine: true }) : "";
     if (sum) {
       const shortSum = sum.length > 110 ? sum.slice(0, 107).replace(/\s+\S*$/, "") + "…" : sum;
       li.append(document.createTextNode(" — " + shortSum));
@@ -4139,11 +4809,17 @@ function renderStatblockTraitsList(body, sb, profile = null, session = null) {
 }
 
 const RULE_KIND_LAZY_CATALOGS = {
+  class: "classes",
+  classFeature: "classes",
   power: "powers",
   species: "species",
   background: "backgrounds",
   feat: "feats",
   classOption: "classOptions",
+  maneuver: "combatOptions",
+  fightingStyle: "combatOptions",
+  fightingMastery: "combatOptions",
+  lightsaberForm: "combatOptions",
   classImprovement: "classOptions",
   multiclassImprovement: "classOptions",
   splashclassImprovement: "classOptions",
@@ -4154,7 +4830,8 @@ const RULE_KIND_LAZY_CATALOGS = {
   weapon: "equipment",
   armor: "equipment",
   item: "equipment",
-  statblock: "statblocks"
+  statblock: "statblocks",
+  sourcebook: "sourcebooks"
 };
 
 function registerRuleKindLazyCatalog(kind, catalogKey) {
@@ -4166,6 +4843,12 @@ function registerRuleKindLazyCatalog(kind, catalogKey) {
 }
 
 function openRuleElement(source, opts = {}) {
+  if (source && typeof source === "object" && ((typeof _canonicalRuleKind === "function" ? _canonicalRuleKind(source.kind, source) : String(source.kind || "").trim().toLowerCase()) === "sourcebook" || /^(corerule|sourcebooksection)$/i.test(String(source.kind || "").trim()))) {
+    const sbTarget = String(source.id || source.sourcebookId || source.name || "").trim();
+    if (!sbTarget) return false;
+    openSourcebookSectionById(sbTarget, opts);
+    return true;
+  }
   if (!opts._hydrated && typeof ensureLazyCatalogs === "function" && typeof isLazyCatalogLoaded === "function") {
     const srcKind = typeof source === "object" && source ? String(source.kind || "").trim() : "";
     const needKey = RULE_KIND_LAZY_CATALOGS[srcKind] || "";
@@ -4181,7 +4864,7 @@ function openRuleElement(source, opts = {}) {
   const resolved = resolveRuleElement(source, profile, session);
   if (!resolved) {
     if (!opts._hydrated && typeof ensureLazyCatalogs === "function" && typeof isLazyCatalogLoaded === "function") {
-      const unloaded = ["classOptions", "archetypes", "powers", "species", "backgrounds", "equipment", "feats"].filter(k => !isLazyCatalogLoaded(k));
+      const unloaded = ["classes", "classOptions", "combatOptions", "archetypes", "powers", "species", "backgrounds", "equipment", "feats"].filter(k => !isLazyCatalogLoaded(k));
       if (unloaded.length) {
         ensureLazyCatalogs(unloaded)
           .then(() => openRuleElement(source, { ...opts, _hydrated: true }))
@@ -4198,7 +4881,6 @@ function openRuleElement(source, opts = {}) {
     closeMathPopover(false);
   }
 
-  // Equipment uses showItem for full weapon stats + interactive property chips
   if (resolved.kind === "equipment") {
     if (typeof showItem === "function") {
       showItem(resolved.name, resolved.equippedItem || null, { push: shouldPush, returnTo: opts?.returnTo || null, trigger: opts?.trigger || null });
@@ -4232,6 +4914,12 @@ function openRuleElement(source, opts = {}) {
     facts.push([
       "Granted by",
       renderSourceLinks(resolved.provenanceChain, { separator: " › ", className: "ruleLinkChain", push: true, profile, session })
+    ]);
+  }
+  if (resolved.relatedCoreRules?.length) {
+    facts.push([
+      "Core rules",
+      renderSourceLinks(resolved.relatedCoreRules, { separator: ", ", className: "ruleLinkChain", push: true, profile, session })
     ]);
   }
   showInfo(opts.title || resolved.name, facts, opts.rulesText || resolved.rulesText, { push: shouldPush, returnTo: opts?.returnTo || null, trigger: opts?.trigger || null, navKey: resolved.navKey, ruleKind: opts.ruleKind || resolved.kind, ruleKey: opts.ruleKey || resolved.name, readOnly: Boolean(opts.readOnly || resolved.readOnly), artwork: resolved.artwork || null, artworkSpecies: resolved.artworkSpecies || "", artworkHeritage: resolved.artworkHeritage || "", afterRender: opts.afterRender || resolved.afterRender || null });
@@ -4620,7 +5308,6 @@ function resolveProficiencyInfo(rawName, category = "proficiency", profile = nul
     };
   }
 
-  // Try exact equipment / catalog item match first (tools, kits, specific weapons/armor)
   const resolved = resolveRuleElement({ kind: "equipment", name: baseName }, profile, session, { skipChain: true })
     || resolveRuleElement({ kind: "equipment", name: strippedParen }, profile, session, { skipChain: true });
   if (resolved) {
@@ -4631,7 +5318,6 @@ function resolveProficiencyInfo(rawName, category = "proficiency", profile = nul
     };
   }
 
-  // Check structured SW5E_PROFICIENCY_CATEGORY_RULES (armor tiers, weapon classes, tool categories)
   if (typeof SW5E_PROFICIENCY_CATEGORY_RULES !== "undefined") {
     const catKeys = Object.keys(SW5E_PROFICIENCY_CATEGORY_RULES);
     const exactKey = catKeys.find(k => _normRuleKey(k) === nk || _normRuleKey(k) === nkStripped)
@@ -4649,7 +5335,6 @@ function resolveProficiencyInfo(rawName, category = "proficiency", profile = nul
     }
   }
 
-  // Fallback general rule element lookup
   const anyRule = resolveRuleElement(baseName, profile, session, { skipChain: true });
   if (anyRule) return { ...anyRule, hasExpertise, isRuleElement: true };
 

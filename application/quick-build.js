@@ -853,20 +853,69 @@ function _qbSolveAbilities(draft, sp, buildProfile, options) {
     : (options?.abilityMode === "pointBuy" ? "pointBuy" : (draft.abilities.mode || "pointBuy"));
   const templates = desiredMode === "standardArray" ? _QB_STD_ARRAY_PERMS : _QB_PB_TEMPLATES;
 
-  let best = null;
-  for (const tpl of templates) {
-    const baseMap = {};
-    for (let i = 0; i < 6; i++) baseMap[effPriority[i]] = tpl[i];
-    for (const cand of asiCandidates) {
-      const ev = _qbScoreAbilityCombo(baseMap, cand.bonuses, effPriority, mcPrereqGroups);
-      const isBetter = !best
-        || ev.score > best.score
-        || (ev.score === best.score && ev.final[effPriority[0]] > best.final[effPriority[0]])
-        || (ev.score === best.score && ev.final[effPriority[0]] === best.final[effPriority[0]] && ev.final[effPriority[1]] > best.final[effPriority[1]]);
-      if (isBetter) {
-        best = { baseMap, cand, ...ev };
+  const cap = typeof CREATOR_ABILITY_CAP === "number" ? CREATOR_ABILITY_CAP : 20;
+  const p0 = effPriority[0], p1 = effPriority[1], p2 = effPriority[2];
+  const p3 = effPriority[3], p4 = effPriority[4], p5 = effPriority[5];
+  const abIndex = { [p0]: 0, [p1]: 1, [p2]: 2, [p3]: 3, [p4]: 4, [p5]: 5 };
+  const mcIdxGroups = mcPrereqGroups.map(g => g.map(ab => abIndex[ab]).filter(idx => idx !== undefined));
+  const candRows = asiCandidates.map(cand => {
+    const b = cand.bonuses || {};
+    return [
+      Number(b[p0]) || 0, Number(b[p1]) || 0, Number(b[p2]) || 0,
+      Number(b[p3]) || 0, Number(b[p4]) || 0, Number(b[p5]) || 0,
+      cand
+    ];
+  });
+  let bestScore = -Infinity, bestF0 = -Infinity, bestF1 = -Infinity;
+  let bestTpl = null, bestCand = null;
+  for (let ti = 0; ti < templates.length; ti++) {
+    const tpl = templates[ti];
+    const t0 = tpl[0] || 8, t1 = tpl[1] || 8, t2 = tpl[2] || 8;
+    const t3 = tpl[3] || 8, t4 = tpl[4] || 8, t5 = tpl[5] || 8;
+    for (let ci = 0; ci < candRows.length; ci++) {
+      const cr = candRows[ci];
+      let f0 = t0 + cr[0]; if (f0 > cap) f0 = cap;
+      let f1 = t1 + cr[1]; if (f1 > cap) f1 = cap;
+      let f2 = t2 + cr[2]; if (f2 > cap) f2 = cap;
+      let f3 = t3 + cr[3]; if (f3 > cap) f3 = cap;
+      let f4 = t4 + cr[4]; if (f4 > cap) f4 = cap;
+      let f5 = t5 + cr[5]; if (f5 > cap) f5 = cap;
+      let score =
+        12 * ((f0 - 10) >> 1) +
+        9 * ((f1 - 10) >> 1) +
+        7 * ((f2 - 10) >> 1) +
+        2 * (((f3 - 10) >> 1) + ((f4 - 10) >> 1) + ((f5 - 10) >> 1));
+      if ((f0 & 1) === 0) score += 4;
+      if ((f1 & 1) === 0) score += 4;
+      if ((f2 & 1) === 0) score += 4;
+      if (mcIdxGroups.length) {
+        const fv = [f0, f1, f2, f3, f4, f5];
+        for (let gi = 0; gi < mcIdxGroups.length; gi++) {
+          const grp = mcIdxGroups[gi];
+          let ok = false;
+          for (let k = 0; k < grp.length; k++) {
+            if (fv[grp[k]] >= 13) { ok = true; break; }
+          }
+          if (!ok) score -= 40;
+        }
+      }
+      if (
+        score > bestScore ||
+        (score === bestScore && (f0 > bestF0 || (f0 === bestF0 && f1 > bestF1)))
+      ) {
+        bestScore = score;
+        bestF0 = f0;
+        bestF1 = f1;
+        bestTpl = tpl;
+        bestCand = cr[6];
       }
     }
+  }
+  let best = null;
+  if (bestTpl && bestCand) {
+    const baseMap = {};
+    for (let i = 0; i < 6; i++) baseMap[effPriority[i]] = bestTpl[i];
+    best = { baseMap, cand: bestCand, score: bestScore };
   }
 
   if (best) {
@@ -1129,7 +1178,7 @@ function _qbFillBackground(draft, cls, buildProfile, rng, hasExplicitSeed = fals
       seen.add(f.name);
       return true;
     });
-    const legal = candidates.filter(f => {
+    const scoreBgFeats = () => candidates.filter(f => {
       if (typeof checkCreatorFeatPrerequisite === "function" && !checkCreatorFeatPrerequisite(draft, f).met) return false;
       const meta = typeof creatorFeatChoiceMeta === "function" ? creatorFeatChoiceMeta(f, draft) : {};
       if (!meta.isPowerChoice && meta.choiceCount > 0 && (!meta.choiceOptions || meta.choiceOptions.length < meta.choiceCount)) return false;
@@ -1138,6 +1187,7 @@ function _qbFillBackground(draft, cls, buildProfile, rng, hasExplicitSeed = fals
       f,
       sc: _qbScoreFeat(f, draft, buildProfile, curScores, { isTableFeat: tableSet.has(f.name) })
     })).sort((a, b) => b.sc - a.sc || a.f.name.localeCompare(b.f.name));
+    const legal = typeof withEffectCache === "function" ? withEffectCache(scoreBgFeats) : scoreBgFeats();
     feat = _qbPickTopK(legal, rng, hasExplicitSeed, 2)?.f || null;
     if (feat) bgState.featName = feat.name;
   } else {
@@ -1368,7 +1418,7 @@ function _qbFillArchetypeChoices(draft, priority) {
 
 function _qbLegalAsiFeats(draft, totLvl, sInfoKey, baseScores, cap) {
   const allFeats = typeof _crFeatCatalog === "function" ? _crFeatCatalog() : [];
-  return allFeats.filter(f => {
+  const runFilter = () => allFeats.filter(f => {
     if (typeof checkCreatorFeatPrerequisite === "function" && !checkCreatorFeatPrerequisite(draft, f, { isAsiSlot: true, totalLevel: totLvl, excludeAsiSlotKey: sInfoKey }).met) return false;
     const meta = typeof creatorFeatChoiceMeta === "function" ? creatorFeatChoiceMeta(f, draft) : {};
     if (meta.isPowerChoice) return false;
@@ -1378,6 +1428,7 @@ function _qbLegalAsiFeats(draft, totLvl, sInfoKey, baseScores, cap) {
     }
     return true;
   });
+  return typeof withEffectCache === "function" ? withEffectCache(runFilter) : runFilter();
 }
 
 function _qbFillAsiSlots(draft, buildProfile, rng, hasExplicitSeed) {
@@ -1942,13 +1993,14 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
 
       const preview = typeof buildCreatorCharacter === "function" ? buildCreatorCharacter(draft) : null;
       const matchCls = (typeof creatorClassEntries === "function" ? creatorClassEntries(draft) : []).find(e => _qbNorm(e.name) === _qbNorm(oSpec.className));
-      const scored = pool.map(o => {
+      const scorePool = () => pool.map(o => {
         const grantSpec = (typeof classOptionGrantSpec === "function" && preview)
           ? classOptionGrantSpec(o.name, preview.profile, preview.session)
           : null;
         const sc = _qbScoreClassOption(o, draft, buildProfile, loadoutSummary, grantSpec);
         return { o, sc, grantSpec };
       }).sort((a, b) => b.sc - a.sc || a.o.name.localeCompare(b.o.name));
+      const scored = typeof withEffectCache === "function" ? withEffectCache(scorePool) : scorePool();
 
       const tried = new Set();
       while (pState.classOptions.filter(nm => poolNames.has(_qbNorm(nm))).length < oSpec.cap) {
@@ -1956,6 +2008,7 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
         const remBudget = Math.max(0, oSpec.cap - curInPool.length);
         const eligible = [];
         for (const item of scored) {
+          if (eligible.length && (!hasExplicitSeed || !rng || item.sc < eligible[0].sc - 2)) break;
           if (tried.has(item.o.name)) continue;
           if (!item.o.repeatable && pState.classOptions.some(nm => _qbNorm(nm) === _qbNorm(item.o.name))) continue;
           const ev = typeof resolvePrerequisiteChain === "function"
@@ -2074,100 +2127,69 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
     ? _creatorGrantedPoolValuesFromClassOptionChoices(draft, poolKey)
     : []);
 
+  const fillSinglePickCombatPool = ({ capKey, poolKey, kind, getCatalog, scoreEntry, refreshSpec = false }) => {
+    const cap = spec[capKey];
+    const pool = pState[poolKey];
+    if (!(cap > 0) || pool.length >= cap) return;
+    const entries = typeof getCatalog === "function" ? getCatalog() : [];
+    const scored = entries
+      .map(entry => ({ entry, sc: scoreEntry(entry, draft, buildProfile, loadoutSummary) }))
+      .sort((a, b) => b.sc - a.sc || a.entry.name.localeCompare(b.entry.name));
+    const granted = grantedPoolFor(poolKey);
+
+    const tried = new Set();
+    while (pool.length < cap) {
+      const owned = [...new Set([...pool, ...granted])];
+      const eligible = [];
+      for (const item of scored) {
+        if (eligible.length && (!hasExplicitSeed || !rng || item.sc < eligible[0].sc - 2)) break;
+        if (tried.has(item.entry.name)) continue;
+        if (owned.some(x => _qbNorm(x) === _qbNorm(item.entry.name))) continue;
+        const ev = typeof resolvePrerequisiteChain === "function"
+          ? resolvePrerequisiteChain(kind, item.entry.name, null, null, {
+              ownedNames: owned,
+              remainingBudget: Math.max(0, cap - pool.length),
+              checkNonChain: typeof _checkCreatorCombatOptionNonChain === "function" ? (entry => _checkCreatorCombatOptionNonChain(draft, spec, entry)) : undefined
+            })
+          : { canSelect: true };
+        if (ev.canSelect) eligible.push(item);
+      }
+      if (!eligible.length) break;
+      const chosen = _qbPickTopK(eligible, rng, hasExplicitSeed, 2);
+      tried.add(chosen.entry.name);
+      pool.push(chosen.entry.name);
+    }
+    if (refreshSpec) spec = creatorStep5Spec(draft);
+  };
+
   // 3. Fighting Styles (loadout-coupled + seeded top-K tie-breaking)
-  if (spec.fightingStyleCap > 0 && pState.fightingStyles.length < spec.fightingStyleCap) {
-    const styles = typeof _crFightingStylesCatalog === "function" ? _crFightingStylesCatalog() : [];
-    const scored = styles
-      .map(st => ({ st, sc: _qbScoreFightingStyle(st, draft, buildProfile, loadoutSummary) }))
-      .sort((a, b) => b.sc - a.sc || a.st.name.localeCompare(b.st.name));
-    const grantedStyles = grantedPoolFor("fightingStyles");
+  fillSinglePickCombatPool({
+    capKey: "fightingStyleCap",
+    poolKey: "fightingStyles",
+    kind: "fightingStyle",
+    getCatalog: typeof _crFightingStylesCatalog === "function" ? _crFightingStylesCatalog : null,
+    scoreEntry: _qbScoreFightingStyle,
+    refreshSpec: true
+  });
 
-    const tried = new Set();
-    while (pState.fightingStyles.length < spec.fightingStyleCap) {
-      const ownedStyles = [...new Set([...pState.fightingStyles, ...grantedStyles])];
-      const eligible = [];
-      for (const item of scored) {
-        if (tried.has(item.st.name)) continue;
-        if (ownedStyles.some(x => _qbNorm(x) === _qbNorm(item.st.name))) continue;
-        const ev = typeof resolvePrerequisiteChain === "function"
-          ? resolvePrerequisiteChain("fightingStyle", item.st.name, null, null, {
-              ownedNames: ownedStyles,
-              remainingBudget: Math.max(0, spec.fightingStyleCap - pState.fightingStyles.length),
-              checkNonChain: typeof _checkCreatorCombatOptionNonChain === "function" ? (entry => _checkCreatorCombatOptionNonChain(draft, spec, entry)) : undefined
-            })
-          : { canSelect: true };
-        if (ev.canSelect) eligible.push(item);
-      }
-      if (!eligible.length) break;
-      const chosen = _qbPickTopK(eligible, rng, hasExplicitSeed, 2);
-      tried.add(chosen.st.name);
-      pState.fightingStyles.push(chosen.st.name);
-    }
-    spec = creatorStep5Spec(draft);
-  }
-
-  // 4. Fighting Masteries (strong +25 coupling to style.correspondingMastery + loadout synergy)
-  if (spec.fightingMasteryCap > 0 && pState.fightingMasteries.length < spec.fightingMasteryCap) {
-    const masteries = typeof _crFightingMasteriesCatalog === "function" ? _crFightingMasteriesCatalog() : [];
-    const scored = masteries
-      .map(fm => ({ fm, sc: _qbScoreFightingMastery(fm, draft, buildProfile, loadoutSummary) }))
-      .sort((a, b) => b.sc - a.sc || a.fm.name.localeCompare(b.fm.name));
-    const grantedMasteries = grantedPoolFor("fightingMasteries");
-
-    const tried = new Set();
-    while (pState.fightingMasteries.length < spec.fightingMasteryCap) {
-      const ownedMasteries = [...new Set([...pState.fightingMasteries, ...grantedMasteries])];
-      const eligible = [];
-      for (const item of scored) {
-        if (tried.has(item.fm.name)) continue;
-        if (ownedMasteries.some(x => _qbNorm(x) === _qbNorm(item.fm.name))) continue;
-        const ev = typeof resolvePrerequisiteChain === "function"
-          ? resolvePrerequisiteChain("fightingMastery", item.fm.name, null, null, {
-              ownedNames: ownedMasteries,
-              remainingBudget: Math.max(0, spec.fightingMasteryCap - pState.fightingMasteries.length),
-              checkNonChain: typeof _checkCreatorCombatOptionNonChain === "function" ? (entry => _checkCreatorCombatOptionNonChain(draft, spec, entry)) : undefined
-            })
-          : { canSelect: true };
-        if (ev.canSelect) eligible.push(item);
-      }
-      if (!eligible.length) break;
-      const chosen = _qbPickTopK(eligible, rng, hasExplicitSeed, 2);
-      tried.add(chosen.fm.name);
-      pState.fightingMasteries.push(chosen.fm.name);
-    }
-    spec = creatorStep5Spec(draft);
-  }
+  // 4. Fighting Masteries (strong +75 coupling to style.correspondingMastery + loadout synergy)
+  fillSinglePickCombatPool({
+    capKey: "fightingMasteryCap",
+    poolKey: "fightingMasteries",
+    kind: "fightingMastery",
+    getCatalog: typeof _crFightingMasteriesCatalog === "function" ? _crFightingMasteriesCatalog : null,
+    scoreEntry: _qbScoreFightingMastery,
+    refreshSpec: true
+  });
 
   // 5. Lightsaber Forms (synergy-scored against buildProfile + loadoutSummary + seeded top-K)
-  if (spec.lightsaberFormCap > 0 && pState.lightsaberForms.length < spec.lightsaberFormCap) {
-    const forms = typeof _crLightsaberFormsCatalog === "function" ? _crLightsaberFormsCatalog() : [];
-    const scored = forms
-      .map(lf => ({ lf, sc: _qbScoreLightsaberForm(lf, draft, buildProfile, loadoutSummary) }))
-      .sort((a, b) => b.sc - a.sc || a.lf.name.localeCompare(b.lf.name));
-    const grantedForms = grantedPoolFor("lightsaberForms");
-
-    const tried = new Set();
-    while (pState.lightsaberForms.length < spec.lightsaberFormCap) {
-      const ownedForms = [...new Set([...pState.lightsaberForms, ...grantedForms])];
-      const eligible = [];
-      for (const item of scored) {
-        if (tried.has(item.lf.name)) continue;
-        if (ownedForms.some(x => _qbNorm(x) === _qbNorm(item.lf.name))) continue;
-        const ev = typeof resolvePrerequisiteChain === "function"
-          ? resolvePrerequisiteChain("lightsaberForm", item.lf.name, null, null, {
-              ownedNames: ownedForms,
-              remainingBudget: Math.max(0, spec.lightsaberFormCap - pState.lightsaberForms.length),
-              checkNonChain: typeof _checkCreatorCombatOptionNonChain === "function" ? (entry => _checkCreatorCombatOptionNonChain(draft, spec, entry)) : undefined
-            })
-          : { canSelect: true };
-        if (ev.canSelect) eligible.push(item);
-      }
-      if (!eligible.length) break;
-      const chosen = _qbPickTopK(eligible, rng, hasExplicitSeed, 2);
-      tried.add(chosen.lf.name);
-      pState.lightsaberForms.push(chosen.lf.name);
-    }
-  }
+  fillSinglePickCombatPool({
+    capKey: "lightsaberFormCap",
+    poolKey: "lightsaberForms",
+    kind: "lightsaberForm",
+    getCatalog: typeof _crLightsaberFormsCatalog === "function" ? _crLightsaberFormsCatalog : null,
+    scoreEntry: _qbScoreLightsaberForm
+  });
 
   // 6. Maneuvers (synergy-scored against buildProfile + loadoutSummary + type + seeded top-K)
   if (spec.maneuverCap > 0 && pState.maneuvers.length < spec.maneuverCap) {
@@ -2182,6 +2204,7 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
       const ownedManeuvers = [...new Set([...pState.maneuvers, ...grantedManeuvers])];
       const eligible = [];
       for (const item of scored) {
+        if (eligible.length && (!hasExplicitSeed || !rng || item.sc < eligible[0].sc - 2)) break;
         if (tried.has(item.mn.name)) continue;
         if (ownedManeuvers.some(x => _qbNorm(x) === _qbNorm(item.mn.name))) continue;
         const ev = typeof resolvePrerequisiteChain === "function"
@@ -2590,13 +2613,16 @@ function _qbFillPowerBucket(draft, bucket, cap, maxLevel, cls, prog, spec, build
   const kit = _qbBuildPowerKitState(arr);
 
   const maxAllowedConc = Math.floor(cap * 0.40);
+  const initialOwned = typeof creatorKnownPowerNames === "function" ? creatorKnownPowerNames(draft, pType) : [...arr];
+  const ownedNames = [...initialOwned];
+  const ownedNormSet = new Set(ownedNames.map(x => _qbNorm(x)));
+  const arrNormSet = new Set(arr.map(x => _qbNorm(x)));
   const pickBestFromPool = (pool, isAtWill, forceRole = "", allowOverConcCap = false) => {
     if (arr.length >= cap) return false;
-    const ownedNames = typeof creatorKnownPowerNames === "function" ? creatorKnownPowerNames(draft, pType) : arr;
     const remBudget = Math.max(0, cap - arr.length);
     const eligible = [];
     for (const p of pool) {
-      if (arr.some(x => _qbNorm(x) === _qbNorm(p.name))) continue;
+      if (arrNormSet.has(_qbNorm(p.name))) continue;
       const ev = typeof resolvePrerequisiteChain === "function"
         ? resolvePrerequisiteChain("power", p.name, null, null, {
             ownedNames,
@@ -2608,7 +2634,7 @@ function _qbFillPowerBucket(draft, bucket, cap, maxLevel, cls, prog, spec, build
         : { canSelect: true, chain: [p.name] };
       if (!ev.canSelect) continue;
       const toAdd = Array.isArray(ev.chain) && ev.chain.length ? ev.chain : [p.name];
-      const fresh = toAdd.filter(nm => !arr.some(x => _qbNorm(x) === _qbNorm(nm)));
+      const fresh = toAdd.filter(nm => !arrNormSet.has(_qbNorm(nm)));
       if (!fresh.length || arr.length + fresh.length > cap) continue;
       // Enforce <= 40% concentration ceiling strictly whenever non-concentration candidates exist
       const addedConc = fresh.reduce((sum, nm) => {
@@ -2637,6 +2663,12 @@ function _qbFillPowerBucket(draft, bucket, cap, maxLevel, cls, prog, spec, build
     if (!chosen) return false;
     for (const nm of chosen.fresh) {
       arr.push(nm);
+      const nKey = _qbNorm(nm);
+      arrNormSet.add(nKey);
+      if (!ownedNormSet.has(nKey)) {
+        ownedNormSet.add(nKey);
+        ownedNames.push(nm);
+      }
       const rec = typeof _crFindPower === "function" ? _crFindPower(nm) : null;
       if (rec) _qbTrackPowerInKit(kit, rec);
     }
@@ -2788,7 +2820,9 @@ function _qbRunPipeline(partialDraft = null, options = {}) {
   _qbFillAsiSlots(draft, buildProfile, rng, hasExplicitSeed);
 
   // 8. Synergistic Starting Equipment & loadoutSummary (Moved Before Step 5)
-  const loadoutSummary = _qbFillEquipment(draft, cls, buildProfile);
+  const loadoutSummary = typeof withEffectCache === "function"
+    ? withEffectCache(() => _qbFillEquipment(draft, cls, buildProfile))
+    : _qbFillEquipment(draft, cls, buildProfile);
 
   // 9. Step 5 Powers, Customizations, Combat Options, Expertise & Class Feature Choices
   _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadoutSummary, rng, hasExplicitSeed);
@@ -2814,15 +2848,19 @@ function quickBuildCharacter(partialDraft = null, options = {}) {
   const pipe = _qbRunPipeline(partialDraft, options);
   if (!pipe || !pipe.draft) return null;
   const { draft, buildProfile, loadoutSummary } = pipe;
-  const visSteps = typeof creatorVisibleSteps === "function" ? creatorVisibleSteps(draft) : [];
-  const issues = [];
-  for (const st of visSteps) {
-    const res = typeof creatorStepValidation === "function" ? creatorStepValidation(draft, st.num) : { valid: true, issues: [] };
-    if (!res.valid) {
-      for (const msg of (res.issues || [])) issues.push({ step: st.num, title: st.shortTitle, message: msg });
+  const runReadOnlyBuild = () => {
+    const visSteps = typeof creatorVisibleSteps === "function" ? creatorVisibleSteps(draft) : [];
+    const issues = [];
+    for (const st of visSteps) {
+      const res = typeof creatorStepValidation === "function" ? creatorStepValidation(draft, st.num) : { valid: true, issues: [] };
+      if (!res.valid) {
+        for (const msg of (res.issues || [])) issues.push({ step: st.num, title: st.shortTitle, message: msg });
+      }
     }
-  }
-  const character = typeof buildCreatorCharacter === "function" ? buildCreatorCharacter(draft) : null;
+    const character = typeof buildCreatorCharacter === "function" ? buildCreatorCharacter(draft) : null;
+    return { issues, character };
+  };
+  const { issues, character } = typeof withEffectCache === "function" ? withEffectCache(runReadOnlyBuild) : runReadOnlyBuild();
   const audit = (character && typeof auditCharacterCompleteness === "function")
     ? (auditCharacterCompleteness(character.profile, character.session) || [])
     : [];

@@ -14,6 +14,8 @@
 const PREFERENCES_TABS = Object.freeze(["themes", "palette", "symbol", "decorators", "display", "inventory"]);
 const PREFERENCES_APPEARANCE_TABS = Object.freeze(["themes", "palette", "symbol", "decorators"]);
 const BASE_THEME_DISPLAY_ORDER = Object.freeze(["starfield", "dark", "light", "holopad", "ship-hud"]);
+const STARFIELD_PERF_LOCAL_KEY = "sw5e.starfield.perf.v1";
+const STARFIELD_MOTION_MODES = Object.freeze(["auto", "static", "animated"]);
 const SYMBOL_CATEGORIES = Object.freeze([
   Object.freeze({ id: "all", label: "All" }),
   Object.freeze({ id: "faction", label: "Factions" }),
@@ -29,14 +31,18 @@ const SYMBOL_CATEGORY_LABELS = Object.freeze({
 let _activePreferencesTab = "themes";
 let _activeSymbolCategory = "all";
 
-function _disableAppearanceButton(btn, reason) {
+function _disableAppearanceButton(btn, describedById = "") {
   btn.disabled = true;
-  btn.title = reason;
+  if (describedById) {
+    btn.setAttribute("aria-describedby", describedById);
+  } else {
+    btn.removeAttribute("aria-describedby");
+  }
 }
 
 function _enableAppearanceButton(btn) {
   btn.disabled = false;
-  btn.removeAttribute("title");
+  btn.removeAttribute("aria-describedby");
 }
 
 function normalizePreferencesTab(raw) {
@@ -67,6 +73,9 @@ function setPreferencesPeek(peek, opts = {}) {
   if (!next && wasPeek && body && typeof dlg._savedPrefScrollTop === "number") {
     body.scrollTop = dlg._savedPrefScrollTop;
   }
+  if (typeof document !== "undefined" && document.body) {
+    document.body.classList.toggle("has-pref-drawer-open", Boolean(dlg.open && !next));
+  }
   if (opts.focus !== false && dlg.open) {
     if (next && restoreBtn) restoreBtn.focus();
     else if (!next && peekBtn) peekBtn.focus();
@@ -87,6 +96,9 @@ function setPreferencesTab(tabId, opts = {}) {
     tab.tabIndex = isActive ? 0 : -1;
     tab.classList.toggle("is-active", isActive);
     if (isActive) {
+      if (prev !== next && typeof triggerAurebeshDecodeFlash === "function") {
+        triggerAurebeshDecodeFlash(tab);
+      }
       if (typeof tab.scrollIntoView === "function") {
         tab.scrollIntoView({ block: "nearest", inline: "nearest" });
       }
@@ -373,6 +385,20 @@ function _ensurePreferencesModal() {
     '        </span>',
     '        <span id="prefHideExhaustedActionsState" class="appearanceToggleState" aria-hidden="true">Off</span>',
     '      </button>',
+    '      <button type="button" id="prefShowRoutedRidersToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="false">',
+    '        <span class="appearanceToggleCopy">',
+    '          <span class="appearanceOptionTitle">Show routed riders in Free Action</span>',
+    '          <span class="appearanceOptionSummary muted">Also list weapon-attack and power-cast riders in Free Action instead of showing them only inside the Weapon Attack and Cast Power modals.</span>',
+    '        </span>',
+    '        <span id="prefShowRoutedRidersState" class="appearanceToggleState" aria-hidden="true">Off</span>',
+    '      </button>',
+    '      <button type="button" id="prefHideConsumableActionsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="false">',
+    '        <span class="appearanceToggleCopy">',
+    '          <span class="appearanceOptionTitle">Hide consumable actions</span>',
+    '          <span class="appearanceOptionSummary muted">Hide carried consumables, explosives, and poisons from Combat Actions when managing them in Resources → Items.</span>',
+    '        </span>',
+    '        <span id="prefHideConsumableActionsState" class="appearanceToggleState" aria-hidden="true">Off</span>',
+    '      </button>',
     '    </section>',
     '    <section class="appearanceSection" aria-labelledby="prefAbilityModeHeading">',
     '      <div class="appearanceSectionHead">',
@@ -432,6 +458,40 @@ function _ensurePreferencesModal() {
     '        </button>',
     '      </div>',
     '      <p id="prefSheetWidthNote" class="muted appearanceNote">Applies on desktop and wide screens; phones always use full viewport width.</p>',
+    '    </section>',
+    '    <section id="prefReduceMotionSection" class="appearanceSection" aria-labelledby="prefReduceMotionHeading">',
+    '      <div class="appearanceSectionHead">',
+    '        <h3 id="prefReduceMotionHeading">Animations &amp; Motion</h3>',
+    '        <span id="prefReduceAnimationsActive" class="muted"></span>',
+    '      </div>',
+    '      <button type="button" id="prefReduceAnimationsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="false">',
+    '        <span class="appearanceToggleCopy">',
+    '          <span class="appearanceOptionTitle">Reduce animations</span>',
+    '          <span class="appearanceOptionSummary muted">Disable starfield canvas motion, holopad/HUD flicker, Aurebesh decode-flash, and UI transitions across all themes.</span>',
+    '        </span>',
+    '        <span id="prefReduceAnimationsState" class="appearanceToggleState" aria-hidden="true">Off</span>',
+    '      </button>',
+    '    </section>',
+    '    <section id="prefStarfieldModeSection" class="appearanceSection" aria-labelledby="prefStarfieldModeHeading">',
+    '      <div class="appearanceSectionHead">',
+    '        <h3 id="prefStarfieldModeHeading">Starfield Backdrop</h3>',
+    '        <span id="prefStarfieldModeActive" class="muted"></span>',
+    '      </div>',
+    '      <div id="prefStarfieldModeGrid" class="appearanceGrid prefThreeColGrid" role="group" aria-labelledby="prefStarfieldModeHeading">',
+    '        <button type="button" id="prefStarfieldModeAutoBtn" class="appearanceOptionBtn" data-pref-starfield-mode="auto" aria-pressed="true">',
+    '          <span class="appearanceOptionTitle">Auto</span>',
+    '          <span class="appearanceOptionSummary muted">Hardware-aware gating with low-FPS static fallback</span>',
+    '        </button>',
+    '        <button type="button" id="prefStarfieldModeStaticBtn" class="appearanceOptionBtn" data-pref-starfield-mode="static" aria-pressed="false">',
+    '          <span class="appearanceOptionTitle">Static</span>',
+    '          <span class="appearanceOptionSummary muted">Zero-CPU cached star backdrop on Star Wars themes</span>',
+    '        </button>',
+    '        <button type="button" id="prefStarfieldModeAnimatedBtn" class="appearanceOptionBtn" data-pref-starfield-mode="animated" aria-pressed="false">',
+    '          <span class="appearanceOptionTitle">Animated</span>',
+    '          <span class="appearanceOptionSummary muted">Force animated drift, cursor glow &amp; hyperspace jumps</span>',
+    '        </button>',
+    '      </div>',
+    '      <p id="prefStarfieldModeNote" class="muted appearanceNote"></p>',
     '    </section>',
     '  </div>',
     '  <div id="prefPanelInventory" class="prefPanel" role="tabpanel" aria-labelledby="prefTabInventory" data-pref-panel="inventory" hidden>',
@@ -520,13 +580,15 @@ function _ensurePreferencesModal() {
     if (ev.target === dlg) closeDlg();
   });
   dlg.addEventListener("close", () => {
+    if (typeof document !== "undefined" && document.body) {
+      document.body.classList.remove("has-pref-drawer-open");
+    }
     setPreferencesPeek(false, { focus: false });
     const trig = dlg._trigger || null;
     dlg._trigger = null;
     if (typeof restoreDialogFocus === "function") restoreDialogFocus(trig, document.getElementById("appearanceBtn") || document.getElementById("sheetMenuBtn"));
   });
 
-  // Tablist click & WAI-ARIA keyboard navigation via shared wireRovingKeyNav()
   const tablist = dlg.querySelector("#preferencesTablist");
   tablist.addEventListener("click", ev => {
     const tabBtn = ev.target?.closest?.('[role="tab"][data-pref-tab]');
@@ -544,7 +606,6 @@ function _ensurePreferencesModal() {
     });
   }
 
-  // Theme tab live Undo & search inputs
   dlg.querySelector("#prefResetCustomPaletteBtn").addEventListener("click", () => {
     if (typeof resetCustomPalette === "function") {
       resetCustomPalette();
@@ -574,7 +635,6 @@ function _ensurePreferencesModal() {
     renderPreferencesModal();
   });
 
-  // Display tab controls
   dlg.querySelector("#prefHideConditionalActionsToggle").addEventListener("click", () => {
     const cur = typeof getHideUnavailableConditionalActions === "function"
       ? getHideUnavailableConditionalActions()
@@ -597,6 +657,34 @@ function _ensurePreferencesModal() {
       setHideExhaustedResourceActions(!cur);
     } else if (typeof app === "object" && app) {
       app.hideExhaustedResourceActions = !cur;
+      if (typeof save === "function") save();
+      if (typeof render === "function") render();
+    }
+    renderPreferencesModal();
+  });
+
+  dlg.querySelector("#prefShowRoutedRidersToggle").addEventListener("click", () => {
+    const cur = typeof getShowRoutedRidersInFreeAction === "function"
+      ? getShowRoutedRidersInFreeAction()
+      : false;
+    if (typeof setShowRoutedRidersInFreeAction === "function") {
+      setShowRoutedRidersInFreeAction(!cur);
+    } else if (typeof app === "object" && app) {
+      app.showRoutedRidersInFreeAction = !cur;
+      if (typeof save === "function") save();
+      if (typeof render === "function") render();
+    }
+    renderPreferencesModal();
+  });
+
+  dlg.querySelector("#prefHideConsumableActionsToggle").addEventListener("click", () => {
+    const cur = typeof getHideConsumableActions === "function"
+      ? getHideConsumableActions()
+      : false;
+    if (typeof setHideConsumableActions === "function") {
+      setHideConsumableActions(!cur);
+    } else if (typeof app === "object" && app) {
+      app.hideConsumableActions = !cur;
       if (typeof save === "function") save();
       if (typeof render === "function") render();
     }
@@ -647,7 +735,52 @@ function _ensurePreferencesModal() {
     });
   }
 
-  // House Rules: Global & per-character prerequisite bypass (2-way synced with Manage Character)
+  dlg.querySelector("#prefReduceAnimationsToggle")?.addEventListener("click", () => {
+    const cur = typeof getReduceAnimations === "function"
+      ? getReduceAnimations()
+      : Boolean(app?.globalAppearance?.reduceAnimations);
+    if (typeof setReduceAnimations === "function") {
+      setReduceAnimations(!cur);
+    } else if (typeof setGlobalAppearance === "function") {
+      setGlobalAppearance({ reduceAnimations: !cur }, {
+        label: !cur ? "Enabled Reduce animations" : "Disabled Reduce animations"
+      });
+    } else if (typeof app === "object" && app) {
+      app.globalAppearance = { ...(app.globalAppearance || {}), reduceAnimations: !cur };
+      if (typeof save === "function") save();
+      if (typeof render === "function") render({ full: true });
+    }
+    renderPreferencesModal();
+  });
+
+  for (const btn of dlg.querySelectorAll("[data-pref-starfield-mode]")) {
+    btn.addEventListener("click", () => {
+      const targetMode = STARFIELD_MOTION_MODES.includes(btn.dataset.prefStarfieldMode)
+        ? btn.dataset.prefStarfieldMode
+        : "auto";
+      if (typeof setStarfieldMotionOverride === "function") {
+        setStarfieldMotionOverride(targetMode);
+      } else {
+        try {
+          if (typeof localStorage !== "undefined" && localStorage) {
+            localStorage.setItem(STARFIELD_PERF_LOCAL_KEY, JSON.stringify({
+              mode: targetMode,
+              autoDowngraded: false,
+              downgradedAt: 0,
+              avgFrameMs: 0
+            }));
+          }
+        } catch (_) {
+        }
+      }
+      renderPreferencesModal();
+    });
+  }
+
+  window.addEventListener("sw5e:starfield-perf-change", () => {
+    if (dlg.open) _renderDisplayTab(dlg);
+  });
+
   dlg.querySelector("#prefGlobalIgnorePrereqsToggle")?.addEventListener("click", () => {
     const cur = typeof getGlobalRules === "function"
       ? Boolean(getGlobalRules()?.ignorePrerequisites)
@@ -689,7 +822,6 @@ function _ensurePreferencesModal() {
     });
   }
 
-  // Inventory & Rules tab controls (2-way synced with #inventoryPane)
   for (const btn of dlg.querySelectorAll("[data-pref-encumbrance]")) {
     btn.addEventListener("click", () => {
       if (!app.character || !app.character.session) return;
@@ -881,8 +1013,16 @@ function _renderLiveThemePreview(dlg, ctx) {
     if (canUndo) {
       _enableAppearanceButton(undoBtn);
     } else {
-      _disableAppearanceButton(undoBtn, "No recent changes to undo");
+      _disableAppearanceButton(undoBtn);
     }
+  }
+  if (typeof syncAppearanceBtnCue === "function") {
+    syncAppearanceBtnCue({
+      faction: activeFactionMeta?.id || "",
+      factionSymbol: activeSymbol,
+      resolvedSymbol,
+      customPalette
+    });
   }
 }
 
@@ -978,7 +1118,7 @@ function _renderCustomPaletteSection(dlg, ctx) {
     if (anyActive) {
       _enableAppearanceButton(resetBtn);
     } else {
-      _disableAppearanceButton(resetBtn, "All custom accent slots are using palette defaults");
+      _disableAppearanceButton(resetBtn);
     }
   }
   const surfaces = typeof resolvePaletteSurfaceHexes === "function"
@@ -1031,7 +1171,7 @@ function _renderCustomPaletteSection(dlg, ctx) {
     clearBtn.dataset.customClearSlot = slot.key;
     clearBtn.textContent = "Clear";
     if (!rawHex) {
-      _disableAppearanceButton(clearBtn, "Using palette default for " + slot.label);
+      _disableAppearanceButton(clearBtn);
     }
     clearBtn.addEventListener("click", () => _commitCustomPaletteSlot(slot.key, ""));
     head.append(titleWrap, clearBtn);
@@ -1132,7 +1272,6 @@ function _renderSymbolLayoutControls(dlg, ctx) {
     ? normalizeFactionSymbolLayout(ctxLayout)
     : { position: "top-right", size: "md" };
   const hasActiveCrest = Boolean(resolvedSymbol && resolvedSymbol.id && resolvedSymbol.url);
-  const disabledReason = !hasActiveCrest ? "Select a crest or faction palette to adjust placement and size" : "";
 
   const posMeta = positions.find(p => p.id === activeLayout.position) || positions[1];
   const sizeMeta = sizes.find(s => s.id === activeLayout.size) || sizes[1];
@@ -1162,7 +1301,7 @@ function _renderSymbolLayoutControls(dlg, ctx) {
       btn.setAttribute("aria-pressed", String(selected));
       btn.textContent = pos.label;
       if (!hasActiveCrest) {
-        _disableAppearanceButton(btn, disabledReason);
+        _disableAppearanceButton(btn, "prefSymbolLayoutNote");
       }
       btn.addEventListener("click", () => {
         if (!hasActiveCrest || activeLayout.position === pos.id) return;
@@ -1187,7 +1326,7 @@ function _renderSymbolLayoutControls(dlg, ctx) {
       btn.setAttribute("aria-pressed", String(selected));
       btn.textContent = sz.label;
       if (!hasActiveCrest) {
-        _disableAppearanceButton(btn, disabledReason);
+        _disableAppearanceButton(btn, "prefSymbolLayoutNote");
       }
       btn.addEventListener("click", () => {
         if (!hasActiveCrest || activeLayout.size === sz.id) return;
@@ -1218,7 +1357,6 @@ function _renderSymbolPickerSection(dlg, ctx) {
     symNote.hidden = true;
   }
 
-  // Pinned special modes: Match palette & None
   const modeGrid = dlg.querySelector("#appearanceSymbolModeGrid");
   if (modeGrid) {
     modeGrid.textContent = "";
@@ -1280,7 +1418,6 @@ function _renderSymbolPickerSection(dlg, ctx) {
   // Crest Placement & Size controls (Pass M7u.26c)
   _renderSymbolLayoutControls(dlg, { activeLayout, resolvedSymbol });
 
-  // Category filter pills
   const catBar = dlg.querySelector("#appearanceSymbolCategoryBar");
   if (catBar) {
     catBar.textContent = "";
@@ -1301,7 +1438,6 @@ function _renderSymbolPickerSection(dlg, ctx) {
     }
   }
 
-  // Filterable SVG emblem grid (47 bundled faction, bonus crest & class emblems)
   const symSearch = dlg.querySelector("#appearanceSymbolSearch");
   const symQuery = String(symSearch?.value || "").trim().toLowerCase();
   const symGrid = dlg.querySelector("#appearanceSymbolGrid");
@@ -1356,7 +1492,6 @@ function _renderSymbolPickerSection(dlg, ctx) {
 }
 
 function _renderDisplayTab(dlg) {
-  // 1. Hide unavailable conditional actions & Hide actions with no remaining resources
   const hideCond = typeof getHideUnavailableConditionalActions === "function"
     ? getHideUnavailableConditionalActions()
     : true;
@@ -1387,8 +1522,31 @@ function _renderDisplayTab(dlg) {
   if (hideExhState) {
     hideExhState.textContent = hideExh ? "On" : "Off";
   }
+  const showRouted = typeof getShowRoutedRidersInFreeAction === "function"
+    ? getShowRoutedRidersInFreeAction()
+    : Boolean(typeof app === "object" && app && app.showRoutedRidersInFreeAction);
+  const showRoutedToggle = dlg.querySelector("#prefShowRoutedRidersToggle");
+  if (showRoutedToggle) {
+    showRoutedToggle.setAttribute("aria-checked", String(showRouted));
+    showRoutedToggle.classList.toggle("is-selected", showRouted);
+  }
+  const showRoutedState = dlg.querySelector("#prefShowRoutedRidersState");
+  if (showRoutedState) {
+    showRoutedState.textContent = showRouted ? "On" : "Off";
+  }
+  const hideConsumable = typeof getHideConsumableActions === "function"
+    ? getHideConsumableActions()
+    : Boolean(typeof app === "object" && app && app.hideConsumableActions);
+  const hideConsumableToggle = dlg.querySelector("#prefHideConsumableActionsToggle");
+  if (hideConsumableToggle) {
+    hideConsumableToggle.setAttribute("aria-checked", String(hideConsumable));
+    hideConsumableToggle.classList.toggle("is-selected", hideConsumable);
+  }
+  const hideConsumableState = dlg.querySelector("#prefHideConsumableActionsState");
+  if (hideConsumableState) {
+    hideConsumableState.textContent = hideConsumable ? "On" : "Off";
+  }
 
-  // 2. Ability display mode (Modifier-first / Score-first)
   const abMode = typeof getAbilityDisplayMode === "function" ? getAbilityDisplayMode() : "mod-first";
   const abActiveLabel = dlg.querySelector("#prefAbilityModeActive");
   if (abActiveLabel) {
@@ -1400,7 +1558,6 @@ function _renderDisplayTab(dlg) {
     btn.classList.toggle("is-selected", selected);
   }
 
-  // 3. Alignment-Reactive Force Point Meter
   const forceColorOn = typeof getAlignmentForceColor === "function" ? getAlignmentForceColor() : true;
   const forceColorActiveLabel = dlg.querySelector("#appearanceForceColorActive");
   if (forceColorActiveLabel) {
@@ -1416,7 +1573,6 @@ function _renderDisplayTab(dlg) {
     forceColorState.textContent = forceColorOn ? "On" : "Off";
   }
 
-  // 4. Desktop Layout Width (Compact / Standard / Wide / Full)
   const sheetWidth = typeof getSheetWidth === "function" ? getSheetWidth() : "standard";
   const preset = typeof getSheetWidthPreset === "function" ? getSheetWidthPreset(sheetWidth) : null;
   const widthActiveLabel = dlg.querySelector("#prefSheetWidthActive");
@@ -1429,6 +1585,84 @@ function _renderDisplayTab(dlg) {
     btn.setAttribute("aria-pressed", String(selected));
     btn.classList.toggle("is-selected", selected);
   }
+
+  const reduceAnimationsOn = typeof getReduceAnimations === "function"
+    ? getReduceAnimations()
+    : Boolean(app?.globalAppearance?.reduceAnimations);
+  const sysReducedMotion = Boolean(
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+  const rmActiveLabel = dlg.querySelector("#prefReduceAnimationsActive");
+  if (rmActiveLabel) {
+    rmActiveLabel.textContent = reduceAnimationsOn
+      ? "Global · Reduced"
+      : (sysReducedMotion ? "System · Reduced" : "Global · Normal");
+  }
+  const rmToggle = dlg.querySelector("#prefReduceAnimationsToggle");
+  if (rmToggle) {
+    rmToggle.setAttribute("aria-checked", String(reduceAnimationsOn));
+    rmToggle.classList.toggle("is-selected", reduceAnimationsOn);
+  }
+  const rmState = dlg.querySelector("#prefReduceAnimationsState");
+  if (rmState) {
+    rmState.textContent = reduceAnimationsOn ? "On" : "Off";
+  }
+
+  let sfPerf = typeof getStarfieldPerfState === "function" ? getStarfieldPerfState() : null;
+  if (!sfPerf) {
+    let storedMode = "auto";
+    let storedAutoDown = false;
+    try {
+      const raw = typeof localStorage !== "undefined" && localStorage
+        ? localStorage.getItem(STARFIELD_PERF_LOCAL_KEY)
+        : null;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          if (STARFIELD_MOTION_MODES.includes(parsed.mode)) storedMode = parsed.mode;
+          storedAutoDown = Boolean(parsed.autoDowngraded);
+        }
+      }
+    } catch (_) {}
+    const rm = sysReducedMotion || reduceAnimationsOn;
+    const reason = rm ? "reduced-motion" : (storedMode === "static" ? "user-static" : (storedMode === "auto" && storedAutoDown ? "fps-downgrade" : "none"));
+    sfPerf = {
+      mode: storedMode,
+      autoDowngraded: storedAutoDown,
+      hardwareAccelerated: true,
+      reducedMotion: rm,
+      systemReducedMotion: sysReducedMotion,
+      userReduceAnimations: reduceAnimationsOn,
+      effectiveMode: reason === "none" ? "animated" : "static",
+      staticReason: reason
+    };
+  }
+  const sfActiveLabel = dlg.querySelector("#prefStarfieldModeActive");
+  if (sfActiveLabel) {
+    const modeTitle = sfPerf.mode === "static" ? "Static" : (sfPerf.mode === "animated" ? "Animated" : ("Auto (" + (sfPerf.effectiveMode === "static" ? "Static" : "Animated") + ")"));
+    sfActiveLabel.textContent = "This device · " + modeTitle;
+  }
+  for (const btn of dlg.querySelectorAll("[data-pref-starfield-mode]")) {
+    const selected = btn.dataset.prefStarfieldMode === sfPerf.mode;
+    btn.setAttribute("aria-pressed", String(selected));
+    btn.classList.toggle("is-selected", selected);
+  }
+  const sfNote = dlg.querySelector("#prefStarfieldModeNote");
+  if (sfNote) {
+    if (reduceAnimationsOn || sfPerf.userReduceAnimations) {
+      sfNote.textContent = "Reduce animations is enabled above; starfield stays static. Starfield setting is saved on this device only (not included in library backups).";
+    } else if (sfPerf.reducedMotion) {
+      sfNote.textContent = "System reduced motion is active; starfield stays static. Saved on this device only (not included in library backups).";
+    } else if (sfPerf.mode === "auto" && sfPerf.staticReason === "software-renderer") {
+      sfNote.textContent = "Static mode active on this device (software/non-accelerated renderer detected). Choose Animated to override; saved on this device only.";
+    } else if (sfPerf.mode === "auto" && sfPerf.staticReason === "fps-downgrade") {
+      sfNote.textContent = "Auto-switched to static mode on this device after sustained low frame rates. Choose Auto or Animated to retry; saved on this device only.";
+    } else {
+      sfNote.textContent = "Saved on this device only (not included in library backups). Applies to Default, Holopad, and Ship HUD themes.";
+    }
+  }
 }
 
 function _renderInventoryRulesTab(dlg, hasChar) {
@@ -1438,7 +1672,6 @@ function _renderInventoryRulesTab(dlg, hasChar) {
     if (!hasChar) note.textContent = "Global house rules apply immediately. Open or create a character to adjust per-character inventory and rules settings.";
   }
 
-  // 0. House Rules · Prerequisites (global always enabled; per-character override when character is open)
   const globalIgnore = typeof getGlobalRules === "function"
     ? Boolean(getGlobalRules()?.ignorePrerequisites)
     : Boolean(app?.globalRules?.ignorePrerequisites);
@@ -1480,13 +1713,12 @@ function _renderInventoryRulesTab(dlg, hasChar) {
     btn.setAttribute("aria-pressed", String(selected));
     btn.classList.toggle("is-selected", selected);
     if (!hasChar) {
-      _disableAppearanceButton(btn, "Open or create a character to set a per-character prerequisite override");
+      _disableAppearanceButton(btn, "prefInventoryNote");
     } else {
       _enableAppearanceButton(btn);
     }
   }
 
-  // 1. Encumbrance Mode
   const encMode = hasChar
     ? (typeof normalizeEncumbranceMode === "function"
       ? normalizeEncumbranceMode(app.character.session.encumbranceMode)
@@ -1503,13 +1735,12 @@ function _renderInventoryRulesTab(dlg, hasChar) {
     btn.setAttribute("aria-pressed", String(selected));
     btn.classList.toggle("is-selected", selected);
     if (!hasChar) {
-      _disableAppearanceButton(btn, "Open or create a character to set encumbrance mode");
+      _disableAppearanceButton(btn, "prefInventoryNote");
     } else {
       _enableAppearanceButton(btn);
     }
   }
 
-  // 2. Consume gear & ammo automatically
   const trackEq = hasChar
     ? (typeof isEquipmentConsumptionTracked === "function"
       ? isEquipmentConsumptionTracked(app.character.session)
@@ -1526,7 +1757,7 @@ function _renderInventoryRulesTab(dlg, hasChar) {
     trackToggle.setAttribute("aria-checked", String(trackEq));
     trackToggle.classList.toggle("is-selected", trackEq);
     if (!hasChar) {
-      _disableAppearanceButton(trackToggle, "Open or create a character to toggle gear consumption");
+      _disableAppearanceButton(trackToggle, "prefInventoryNote");
     } else {
       _enableAppearanceButton(trackToggle);
     }
@@ -1596,11 +1827,9 @@ function renderPreferencesModal() {
   const activePortraitLabels = activeDecorators.portraitFrames.map(id => portraitLabelMap.get(id)).filter(Boolean);
   const activeDecoratorLabels = [...activeHeaderLabels, ...activePanelLabels, ...activePortraitLabels];
 
-  // Render Display & Inventory tabs (always live-synced even while another tab is active)
   _renderDisplayTab(dlg);
   _renderInventoryRulesTab(dlg, hasChar);
 
-  // Theme tab — 0. Live Preview Strip
   _renderLiveThemePreview(dlg, {
     activeThemeMeta,
     activeFactionMeta,
@@ -1610,7 +1839,6 @@ function renderPreferencesModal() {
     activeDecoratorLabels
   });
 
-  // Theme tab — 1. Base Theme Cards (Default, Dark, Light, Holopad, Ship HUD)
   const activeThemeLabel = dlg.querySelector("#appearanceBaseThemeActive");
   if (activeThemeLabel) activeThemeLabel.textContent = "Global · " + (activeThemeMeta?.label || activeTheme);
 
@@ -1652,7 +1880,6 @@ function renderPreferencesModal() {
     themeGrid.appendChild(btn);
   }
 
-  // Theme tab — 2. Independent Color Palette Picker (color swatches without forced crest coupling)
   const activeFactionLabel = dlg.querySelector("#appearanceFactionActive");
   if (activeFactionLabel) {
     activeFactionLabel.textContent = scopeLabel + " · " + (activeFactionMeta?.label || "None");
@@ -1714,10 +1941,8 @@ function renderPreferencesModal() {
     }
   }
 
-  // Color Palette tab — Custom Accent Slots (WCAG-safe)
   _renderCustomPaletteSection(dlg, { isCharTarget, activeFaction, customPalette: activeCustomPalette, isLight });
 
-  // Theme tab — 3. Independent Symbol / Crest Picker
   _renderSymbolPickerSection(dlg, {
     scopeLabel,
     activeFaction,
@@ -1727,7 +1952,6 @@ function renderPreferencesModal() {
     symbols
   });
 
-  // Decorators tab — 4. Combinable Sheet Decorators & Flair (3 Axes with Pure-CSS Swatches)
   const decActiveLabel = dlg.querySelector("#appearanceDecoratorActive");
   if (decActiveLabel) {
     const hdrSum = activeHeaderLabels.length ? activeHeaderLabels.join(" + ") : "Clean";
@@ -1740,19 +1964,19 @@ function renderPreferencesModal() {
     if (activeDecoratorLabels.length > 0) {
       _enableAppearanceButton(resetAllBtn);
     } else {
-      _disableAppearanceButton(resetAllBtn, "No active decorators to reset");
+      _disableAppearanceButton(resetAllBtn);
     }
   }
   const clearStates = [
-    ["#appearanceHeaderDecoratorClearBtn", activeDecorators.headerAccents.length, "No active header decorators to clear"],
-    ["#appearancePanelDecoratorClearBtn", activeDecorators.panelFlairs.length, "No active panel decorators to clear"],
-    ["#appearancePortraitDecoratorClearBtn", activeDecorators.portraitFrames.length, "No active portrait decorators to clear"]
+    ["#appearanceHeaderDecoratorClearBtn", activeDecorators.headerAccents.length],
+    ["#appearancePanelDecoratorClearBtn", activeDecorators.panelFlairs.length],
+    ["#appearancePortraitDecoratorClearBtn", activeDecorators.portraitFrames.length]
   ];
-  for (const [sel, count, emptyReason] of clearStates) {
+  for (const [sel, count] of clearStates) {
     const cBtn = dlg.querySelector(sel);
     if (!cBtn) continue;
     if (count > 0) _enableAppearanceButton(cBtn);
-    else _disableAppearanceButton(cBtn, emptyReason);
+    else _disableAppearanceButton(cBtn);
   }
   const decNote = dlg.querySelector("#appearanceDecoratorNote");
   if (decNote) {
@@ -1777,7 +2001,6 @@ function renderPreferencesModal() {
     dataAttr: "data-appearance-portrait-decorator"
   });
 
-  // Theme tab — 5. Optional 1-Click Class Theme Presets
   const orderedPresets = suggestedPreset
     ? [suggestedPreset, ...classPresets.filter(p => p.id !== suggestedPreset.id)]
     : [...classPresets];
@@ -1858,6 +2081,9 @@ function openPreferencesModal(trigger, opts = {}) {
   setPreferencesTab(opts?.tab || "themes");
   renderPreferencesModal();
   if (!dlg.open) dlg.showModal();
+  if (typeof document !== "undefined" && document.body) {
+    document.body.classList.add("has-pref-drawer-open");
+  }
   const activeTabBtn = dlg.querySelector('#preferencesTablist [role="tab"][aria-selected="true"]');
   if (activeTabBtn && typeof activeTabBtn.scrollIntoView === "function") {
     activeTabBtn.scrollIntoView({ block: "nearest", inline: "nearest" });

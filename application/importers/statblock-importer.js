@@ -1089,7 +1089,22 @@ function _sbParseRiders(text, entry, saveObj, durationSpec, secondaryRiders = []
   return riders;
 }
 
-function _sbDetectStandardActionId(name, text) {
+const _SB_STD_ACTION_LABEL_MAP = Object.freeze({
+  dash: "Dash",
+  disengage: "Disengage",
+  dodge: "Dodge",
+  guard: "Guard",
+  help: "Help",
+  hide: "Hide",
+  grapple: "Grapple",
+  shove: "Shove",
+  "escape-grapple": "Escape Grapple",
+  search: "Search",
+  useObject: "Use an Object",
+  stabilize: "Stabilize"
+});
+
+function _sbDetectStandardActionIds(name, text) {
   const nLow = String(name || "").toLowerCase().replace(/\s*\([^)]*\)\s*$/, "").trim();
   const txt = String(text || "");
   const stdMap = {
@@ -1102,19 +1117,44 @@ function _sbDetectStandardActionId(name, text) {
     grapple: "grapple",
     shove: "shove",
     search: "search",
+    useanobject: "useObject",
+    useobject: "useObject",
     stabilize: "stabilize"
   };
+  // Multi-option list: "take the Dash, Disengage, or Hide action(s)"
+  const multiM = txt.match(/\btakes?\s+the\s+((?:(?:Dash|Disengage|Dodge|Guard|Help|Hide|Search|Use\s+an\s+Object)(?:\s*,\s*|\s*,?\s+or\s+))+(?:Dash|Disengage|Dodge|Guard|Help|Hide|Search|Use\s+an\s+Object))\s+actions?\b/i);
+  if (multiM) {
+    const out = [];
+    const seen = new Set();
+    const reTok = /\b(Dash|Disengage|Dodge|Guard|Help|Hide|Search|Use\s+an\s+Object)\b/gi;
+    let m;
+    while ((m = reTok.exec(multiM[1])) !== null) {
+      const k = m[1].toLowerCase().replace(/\s+/g, "");
+      const id = stdMap[k] || "";
+      if (id && !seen.has(id)) { seen.add(id); out.push(id); }
+    }
+    if (out.length >= 2) return out;
+  }
+  if (/^cunning\s+action$/i.test(nLow)) return ["dash", "disengage", "hide"];
+  if (/^nimble\s+escape$/i.test(nLow)) return ["disengage", "hide"];
+  if (/^(?:commando|nimble)$/i.test(nLow) && /\bbonus\s+action\b/i.test(txt) && /\bhide\b/i.test(txt) && /\bdash\b/i.test(txt)) {
+    return ["dash", "hide"];
+  }
   if (stdMap[nLow] && new RegExp(`\\b(?:takes?\\s+the\\s+${nLow}\\s+action|guards?\\s+one\\s+creature|helps?\\s+one)`, "i").test(txt)) {
-    return stdMap[nLow];
+    return [stdMap[nLow]];
   }
   const takesM = txt.match(/\btakes?\s+the\s+(Dash|Disengage|Dodge|Guard|Help|Hide|Search|Use\s+an\s+Object)\s+action\b/i);
   if (takesM) {
     const k = takesM[1].toLowerCase().replace(/\s+/g, "");
-    if (k === "useanobject") return "useObject";
-    return stdMap[k] || "";
+    const id = stdMap[k] || "";
+    if (id) return [id];
   }
-  if (/^cunning\s+action$/i.test(nLow)) return "hide";
-  return "";
+  return [];
+}
+
+function _sbDetectStandardActionId(name, text) {
+  const ids = _sbDetectStandardActionIds(name, text);
+  return ids.length === 1 ? ids[0] : "";
 }
 
 function _sbDeriveQualifiedDefenseEffects(dmgRes, dmgImm, dmgVuln, existingEffects = []) {
@@ -1205,9 +1245,13 @@ function _sbInferZoneCapabilities(entry, sectionKey, name, text, saveObj, aoeObj
     return out;
   }
 
-  // 2. Standard Action (Hide, Dash, Disengage, Dodge, Guard, Help, Search, etc.)
-  const stdId = _sbDetectStandardActionId(baseName, text);
-  if (stdId) {
+  // 2. Standard Action (Multi-option Cunning Action / Nimble Escape / Commando OR Single Standard Action)
+  const stdIds = _sbDetectStandardActionIds(baseName, text);
+  if (stdIds.length >= 2) {
+    return { resolutionKind: "standardAction", standardActionIds: stdIds, targetScope: "self" };
+  }
+  if (stdIds.length === 1) {
+    const stdId = stdIds[0];
     const ts = (stdId === "guard" || stdId === "help" || stdId === "stabilize") ? "allies"
       : ((stdId === "grapple" || stdId === "shove") ? "hostile" : "self");
     return { resolutionKind: "standardAction", standardActionId: stdId, targetScope: ts };
@@ -1527,7 +1571,11 @@ function _sbDeriveEntryEffects(entry, sectionKey, sbSlug = "", entryIdx = 0, ref
   if (isZoneSection && zoneCap) {
     if (!entry.resolutionKind) entry.resolutionKind = zoneCap.resolutionKind;
     if (!entry.targetScope) entry.targetScope = _sbCanonicalTargetScope(zoneCap.targetScope);
-    if (zoneCap.standardActionId && !entry.standardActionId) entry.standardActionId = zoneCap.standardActionId;
+    if (Array.isArray(zoneCap.standardActionIds) && zoneCap.standardActionIds.length && !entry.standardActionIds) {
+      entry.standardActionIds = zoneCap.standardActionIds.slice();
+    } else if (zoneCap.standardActionId && !entry.standardActionId) {
+      entry.standardActionId = zoneCap.standardActionId;
+    }
     if (zoneCap.delegateTo && !entry.delegateTo) entry.delegateTo = zoneCap.delegateTo;
     if (zoneCap.delegateActionName && !entry.delegateActionName) entry.delegateActionName = zoneCap.delegateActionName;
     if (zoneCap.delegateActionNames && !entry.delegateActionNames) entry.delegateActionNames = zoneCap.delegateActionNames;
@@ -1564,7 +1612,7 @@ function _sbDeriveEntryEffects(entry, sectionKey, sbSlug = "", entryIdx = 0, ref
       resolutionKind: entry.resolutionKind || zoneCap.resolutionKind,
       targetScope: entry.targetScope || _sbCanonicalTargetScope(zoneCap.targetScope),
       reactionKind: sectionKey === "legendary" ? "legendary" : "lair",
-      ...(entry.standardActionId ? { standardActionId: entry.standardActionId } : {}),
+      ...(Array.isArray(entry.standardActionIds) && entry.standardActionIds.length ? { standardActionIds: entry.standardActionIds.slice() } : (entry.standardActionId ? { standardActionId: entry.standardActionId } : {})),
       ...(entry.delegateTo ? { delegateTo: entry.delegateTo } : {}),
       ...(entry.delegateActionName ? { delegateActionName: entry.delegateActionName } : {}),
       ...(entry.delegateActionNames ? { delegateActionNames: entry.delegateActionNames } : {}),
@@ -1590,7 +1638,7 @@ function _sbDeriveEntryEffects(entry, sectionKey, sbSlug = "", entryIdx = 0, ref
       summary: text,
       resolutionKind: entry.resolutionKind || cap.resolutionKind,
       targetScope: entry.targetScope || _sbCanonicalTargetScope(cap.targetScope),
-      ...(entry.standardActionId ? { standardActionId: entry.standardActionId } : {}),
+      ...(Array.isArray(entry.standardActionIds) && entry.standardActionIds.length ? { standardActionIds: entry.standardActionIds.slice() } : (entry.standardActionId ? { standardActionId: entry.standardActionId } : {})),
       ...(entry.delegateTo ? { delegateTo: entry.delegateTo } : {}),
       ...(entry.delegateActionName ? { delegateActionName: entry.delegateActionName } : {}),
       ...(entry.delegateActionNames ? { delegateActionNames: entry.delegateActionNames } : {}),
@@ -1607,8 +1655,72 @@ function _sbDeriveEntryEffects(entry, sectionKey, sbSlug = "", entryIdx = 0, ref
     });
   }
 
+  // Multi-option bonus-action standard-action containers (Cunning Action, Nimble Escape, Commando, Nimble)
+  if ((sectionKey === "trait" || sectionKey === "bonusAction") && !entry.sharedResourceId) {
+    const multiStdIds = (Array.isArray(entry.standardActionIds) && entry.standardActionIds.length >= 2)
+      ? entry.standardActionIds.slice()
+      : ((sectionKey === "trait" && /\bbonus\s+action\b/i.test(text)) ? _sbDetectStandardActionIds(baseName, text) : []);
+    if (multiStdIds.length >= 2) {
+      const labels = multiStdIds.map(id => _SB_STD_ACTION_LABEL_MAP[id] || id);
+      for (const lbl of labels) {
+        derived.push({
+          type: "actionUpgrade",
+          targetAction: lbl,
+          newZone: "bonus",
+          summary: `Take the ${lbl} action as a bonus action`
+        });
+      }
+      derived.push({
+        type: "actionGrant",
+        zone: "bonus",
+        name: baseName || "Cunning Action",
+        summary: `Take the ${labels.join(", ")} action as a bonus action`,
+        modifiesActions: labels,
+        resolutionKind: "standardAction",
+        targetScope: "self",
+        standardActionIds: multiStdIds,
+        cadence: entry.cadence || "unlimited",
+        durationSpec: durationSpec || { anchor: "instant" }
+      });
+    }
+  }
+
   // Trait-specific structured effects (import-time structured parsing)
   if (sectionKey === "trait") {
+    // Hide obscurement eligibility & terrain camouflage (hideRule producer parity)
+    if (/\bmask\s+of\s+the\s+wild\b/i.test(baseName) || /\battempt\s+to\s+hide\s+even\s+when\b[\s\S]{0,80}\blightly\s+obscured\b/i.test(text)) {
+      const condM = text.match(/\blightly\s+obscured\s+by\s+([^.]+)/i);
+      derived.push({
+        type: "hideRule",
+        kind: "obscurementEligibility",
+        condition: condM ? ("lightly obscured by " + _sbClean(condM[1])) : "lightly obscured",
+        note: text
+      });
+    } else if (/\bnaturally\s+stealthy\b/i.test(baseName) || /\battempt\s+to\s+hide\s+even\s+when\b[\s\S]{0,80}\bobscured\s+only\s+by\s+a\s+creature\b/i.test(text)) {
+      derived.push({
+        type: "hideRule",
+        kind: "obscurementEligibility",
+        condition: "obscured only by a creature at least one size larger",
+        note: text
+      });
+    } else if (/\b(?:born\s+of\s+the\s+dark\s+side|shadow\s+stealth)\b/i.test(baseName) || (/\b(?:dim\s+light|darkness)\b/i.test(text) && /\b(?:attempt\s+to\s+hide|take\s+the\s+Hide\s+action)\b/i.test(text))) {
+      derived.push({
+        type: "hideRule",
+        kind: "obscurementEligibility",
+        condition: "in dim light or darkness",
+        note: text
+      });
+    }
+    if (/\b(?:camouflage|watery\s+stealth)\b/i.test(baseName) || /\badvantage\s+on\s+Dexterity\s*\(Stealth\)\s+checks\s+made\s+to\s+hide\b/i.test(text)) {
+      const camM = text.match(/\bto\s+hide\s+(in\s+[^.]+|while\s+[^.]+)/i);
+      derived.push({
+        type: "hideRule",
+        kind: "stealthCheckMod",
+        stealthMode: "advantage",
+        condition: camM ? _sbClean(camM[1]) : (baseName || "matching terrain"),
+        note: text
+      });
+    }
     if (/\bdisadvantage\s+on\s+saving\s+throws\s+against\s+effects\s+that\s+would\s+deal\s+ion\b/i.test(text) || /^circuitry$/i.test(name)) {
       derived.push({
         type: "saveMod",
@@ -2888,6 +3000,7 @@ function _sbApplyEntryOverlay(entries, overlayList) {
     if (ov.cost !== undefined) entry.cost = ov.cost;
     if (ov.resolutionKind) entry.resolutionKind = ov.resolutionKind;
     if (ov.targetScope) entry.targetScope = _sbCanonicalTargetScope(ov.targetScope);
+    if (Array.isArray(ov.standardActionIds) && ov.standardActionIds.length) entry.standardActionIds = ov.standardActionIds.slice();
     if (ov.standardActionId) entry.standardActionId = ov.standardActionId;
     if (ov.delegateTo) entry.delegateTo = ov.delegateTo;
     if (ov.delegateActionName) entry.delegateActionName = ov.delegateActionName;
@@ -4359,6 +4472,20 @@ function _parseAndUpdateStatblockDraft(rawText, filename = "") {
   }
 }
 
+let _setSbImportFooterHint = null;
+function _syncSbImportFooterHint(controls, reason) {
+  const list = (Array.isArray(controls) ? controls : [controls]).filter(Boolean);
+  if (!list.length || typeof attachInlineDisabledHint !== "function") return;
+  if (!_setSbImportFooterHint || !getElementById("sbImportFooterDisabledHint")) {
+    const footerEl = list[0].closest(".sbImportFooter") || list[0].parentElement;
+    _setSbImportFooterHint = attachInlineDisabledHint(list, "sbImportFooterDisabledHint", {
+      container: footerEl,
+      before: getElementById("cancelStatblockImport")
+    });
+  }
+  _setSbImportFooterHint(reason || "", list);
+}
+
 function _updateStatblockImportActionBar() {
   const confirmBtn = getElementById("confirmStatblockImport");
   const editBtn = getElementById("importAndEditStatblock");
@@ -4378,14 +4505,15 @@ function _updateStatblockImportActionBar() {
     if (confirmBtn) {
       confirmBtn.disabled = true;
       confirmBtn.textContent = _sbImportActionLabel || "Import statblock";
-      confirmBtn.title = "Paste or upload a valid statblock to import";
     }
     if (editBtn) {
       editBtn.disabled = true;
-      editBtn.title = "Paste or upload a valid statblock to import and edit";
     }
+    _syncSbImportFooterHint([editBtn, confirmBtn], "Paste or upload a valid statblock to import");
     if (batchControls) batchControls.hidden = true;
     if (selectedMeta) selectedMeta.textContent = "";
+    if (selectAllBtn) selectAllBtn.removeAttribute("aria-describedby");
+    if (selectNoneBtn) selectNoneBtn.removeAttribute("aria-describedby");
     if (newSlotWrap) newSlotWrap.hidden = true;
     if (addToEncWrap) addToEncWrap.hidden = true;
     return;
@@ -4397,7 +4525,6 @@ function _updateStatblockImportActionBar() {
 
   if (editBtn) {
     editBtn.disabled = false;
-    editBtn.removeAttribute("title");
   }
 
   if (addToEncWrap) {
@@ -4418,20 +4545,19 @@ function _updateStatblockImportActionBar() {
     if (selectedMeta) selectedMeta.textContent = ` · ${count} selected`;
     if (selectAllBtn) {
       selectAllBtn.disabled = count === list.length;
-      if (selectAllBtn.disabled) selectAllBtn.title = "All statblocks are already selected";
-      else selectAllBtn.removeAttribute("title");
+      if (selectAllBtn.disabled) selectAllBtn.setAttribute("aria-describedby", "sbImportSelectedMeta");
+      else selectAllBtn.removeAttribute("aria-describedby");
     }
     if (selectNoneBtn) {
       selectNoneBtn.disabled = count === 0;
-      if (selectNoneBtn.disabled) selectNoneBtn.title = "No statblocks are currently selected";
-      else selectNoneBtn.removeAttribute("title");
+      if (selectNoneBtn.disabled) selectNoneBtn.setAttribute("aria-describedby", "sbImportSelectedMeta");
+      else selectNoneBtn.removeAttribute("aria-describedby");
     }
     if (confirmBtn) {
       confirmBtn.textContent = willAddToEnc ? `Import & add (${count})` : `Import selected (${count})`;
       confirmBtn.disabled = count === 0;
-      if (count === 0) confirmBtn.title = "Select at least one statblock to import";
-      else confirmBtn.removeAttribute("title");
     }
+    _syncSbImportFooterHint([editBtn, confirmBtn], count === 0 ? "Select at least one statblock to import" : "");
     if (newSlotWrap) {
       if (!gmMode && count === 1 && hasCurrent) {
         newSlotWrap.hidden = false;
@@ -4443,11 +4569,13 @@ function _updateStatblockImportActionBar() {
   } else {
     if (batchControls) batchControls.hidden = true;
     if (selectedMeta) selectedMeta.textContent = "";
+    if (selectAllBtn) selectAllBtn.removeAttribute("aria-describedby");
+    if (selectNoneBtn) selectNoneBtn.removeAttribute("aria-describedby");
     if (confirmBtn) {
       confirmBtn.textContent = _sbImportActionLabel || (gmMode ? (willAddToEnc ? "Import & add to encounter" : "Import to library") : "Import statblock");
       confirmBtn.disabled = false;
-      confirmBtn.removeAttribute("title");
     }
+    _syncSbImportFooterHint([editBtn, confirmBtn], "");
     if (newSlotWrap) {
       if (!gmMode && hasCurrent && !_sbImportOnImport) {
         newSlotWrap.hidden = false;

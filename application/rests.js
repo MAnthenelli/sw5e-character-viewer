@@ -99,8 +99,15 @@ function longRestCompanion(comp, profile = null, session = null) {
   comp.tempSource = "";
   comp.tempHpSource = null;
   comp.reactionUsed = false;
-  comp.rechargeSpent = {};
-  comp.limitedSpent = {};
+  const emptyRech = {};
+  const emptyLim = {};
+  comp.rechargeSpent = emptyRech;
+  comp.limitedSpent = emptyLim;
+  if (comp.statblockState && typeof comp.statblockState === "object") {
+    comp.statblockState.rechargeSpent = emptyRech;
+    comp.statblockState.limitedSpent = emptyLim;
+    comp.statblockState.legendaryUsed = 0;
+  }
   comp.spent = {};
   if (typeof clearTempMaxPoolReductionsForRest === "function") clearTempMaxPoolReductionsForRest(comp, "long");
   comp.forceUsed = 0;
@@ -115,7 +122,16 @@ function shortRestCompanion(comp, profile = null) {
   if (!comp || typeof comp !== "object") return;
   comp.reactionUsed = false;
   if (typeof clearTempMaxPoolReductionsForRest === "function") clearTempMaxPoolReductionsForRest(comp, "short");
-  comp.rechargeSpent = {};
+  const emptySrRech = {};
+  comp.rechargeSpent = emptySrRech;
+  if (comp.statblockState && typeof comp.statblockState === "object") {
+    comp.statblockState.rechargeSpent = emptySrRech;
+    if (comp.statblockState.limitedSpent && typeof comp.statblockState.limitedSpent === "object") {
+      comp.limitedSpent = comp.statblockState.limitedSpent;
+    } else if (comp.limitedSpent && typeof comp.limitedSpent === "object") {
+      comp.statblockState.limitedSpent = comp.limitedSpent;
+    }
+  }
   comp.techUsed = 0;
   if (comp.limitedSpent && typeof comp.limitedSpent === "object") {
     const sb = comp.statblock || {};
@@ -333,6 +349,8 @@ function _applyRestChoicesMap(next, profile, restKind, restChoices) {
 
 function longRestOutcome(session, profile, provisions, restChoices = null) {
   const next = structuredClone(session);
+  next.playerCombat = null;
+  next.reactionUsed = false;
   startWeaponTurn(next);
   endRage(next, { profile, reason: "rest" });
   if (typeof endConcentration === "function") endConcentration(next, "", { reason: "rest", profile });
@@ -392,6 +410,8 @@ function longRestOutcome(session, profile, provisions, restChoices = null) {
 
 function shortRestOutcome(session, profile, rolls, useForceRecovery = false, useTimelessVessel = false, useVigorousVirility = false, restChoices = null) {
   const next = structuredClone(session);
+  next.playerCombat = null;
+  next.reactionUsed = false;
   startWeaponTurn(next);
   endRage(next, { profile, reason: "rest" });
   delete next.innateConcentrationEnded;
@@ -750,16 +770,33 @@ function restSummary() {
     if (selWrap) {
       selWrap.replaceChildren();
       selWrap.hidden = !hdAfter.isMultiDie;
+      const existingPoolHint = getElementById("restHitDiePoolHint");
+      if (existingPoolHint) existingPoolHint.remove();
       if (hdAfter.isMultiDie) {
+        const exhaustedChips = [];
+        const exhaustedKeys = [];
         for (const p of hdAfter.pools) {
           const chip = appendText(selWrap, "button", p.key + " (" + p.current + "/" + p.max + ")");
           chip.type = "button";
           chip.setAttribute("aria-pressed", String(p.key === rest.selectedDieKey));
           chip.disabled = p.current <= 0;
-          if (p.current <= 0) chip.title = "No " + p.key + " Hit Dice remaining";
+          if (p.current <= 0) {
+            exhaustedChips.push(chip);
+            exhaustedKeys.push(p.key);
+          }
           chip.addEventListener("click", () => {
             rest.selectedDieKey = p.key;
             restSummary();
+          });
+        }
+        if (exhaustedChips.length && typeof attachInlineDisabledHint === "function") {
+          const keyList = exhaustedKeys.length > 2
+            ? exhaustedKeys.slice(0, -1).join(", ") + ", or " + exhaustedKeys[exhaustedKeys.length - 1]
+            : exhaustedKeys.join(" or ");
+          attachInlineDisabledHint(exhaustedChips, "restHitDiePoolHint", {
+            container: selWrap.parentElement,
+            before: selWrap.nextElementSibling,
+            initialText: "No " + keyList + " Hit Dice remaining"
           });
         }
       }
@@ -835,10 +872,12 @@ function restSummary() {
 
 let _restDialogTrigger = null;
 
-function openRest(kind) {
+function openRest(kind, triggerEl = null) {
   const {profile, session} = app.character;
   const activeEl = typeof document !== "undefined" ? document.activeElement : null;
-  _restDialogTrigger = (activeEl && activeEl !== document.body && activeEl !== document.documentElement) ? activeEl : getElementById(kind === "long" ? "longRest" : "shortRest");
+  _restDialogTrigger = (triggerEl && triggerEl !== document.body && triggerEl !== document.documentElement)
+    ? triggerEl
+    : ((activeEl && activeEl !== document.body && activeEl !== document.documentElement) ? activeEl : getElementById(kind === "long" ? "longRest" : "shortRest"));
   const hdNow = typeof hitDiceState === "function" ? hitDiceState(profile, session) : { pools: [{ die: profile.hitDie || 8, key: "d" + (profile.hitDie || 8), current: session.hitDice || 0, max: profile.level || 1 }], totalCurrent: session.hitDice || 0 };
   const canForceRecovery = kind === "short" && characterTraits(profile, session).isConsular &&
     !(session.spent.forceRecovery > 0) && (session.forceUsed || 0) > 0;
@@ -940,6 +979,9 @@ function addRestDie(value) {
 }
 
 function wireRests() {
+  const _restDlgGuard = getElementById("restDialog");
+  if (_restDlgGuard && _restDlgGuard.dataset.restsWired === "1") return;
+  if (_restDlgGuard) _restDlgGuard.dataset.restsWired = "1";
   getElementById("restProvisions").addEventListener("change", restSummary);
   getElementById("restForceRecovery")?.addEventListener("change", restSummary);
   getElementById("restTimelessVessel")?.addEventListener("change", restSummary);
@@ -954,8 +996,10 @@ function wireRests() {
     restSummary();
   });
   getElementById("restVigorousVirility")?.addEventListener("change", restSummary);
-  getElementById("shortRest").addEventListener("click", () => openRest("short"));
-  getElementById("longRest").addEventListener("click", () => openRest("long"));
+  const _srBtn = getElementById("shortRest");
+  if (_srBtn && !_srBtn.dataset.restShellWired) _srBtn.addEventListener("click", ev => openRest("short", ev.currentTarget));
+  const _lrBtn = getElementById("longRest");
+  if (_lrBtn && !_lrBtn.dataset.restShellWired) _lrBtn.addEventListener("click", ev => openRest("long", ev.currentTarget));
   const dialog = getElementById("restDialog");
   wireDialogDismissal(dialog, getElementById("cancelRest"));
   getElementById("closeRest")?.addEventListener("click", () => dialog.close());
@@ -1141,6 +1185,7 @@ function openRestTriggerChoiceDialog(specs, idx = 0, restKind = "short", swapsRe
     const needLazy = [];
     if (rt.pool === "techPowers" && typeof SW5E_POWERS === "undefined") needLazy.push("powers");
     if (rt.pool === "classOptions" && typeof SW5E_CLASS_OPTIONS === "undefined") needLazy.push("classOptions");
+    if ((spec.kind === "fightingStyles" || spec.kind === "maneuvers") && typeof SW5E_MANEUVERS === "undefined") needLazy.push("combatOptions");
     if ((spec.choicePool === "weapons" || spec.kind === "weapons" || rt.pool === "infuseItem") && typeof SW5E_EQUIPMENT === "undefined") needLazy.push("equipment");
     if (needLazy.length) {
       return ensureLazyCatalogs(needLazy).then(() => openRestTriggerChoiceDialog(specs, idx, restKind, swapsRemaining));

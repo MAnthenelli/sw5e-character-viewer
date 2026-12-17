@@ -306,9 +306,9 @@ function _gmFindCatalogStatblockById(statblockId) {
   if (!statblockId) return null;
   if (typeof SW5E_STATBLOCKS !== "undefined" && SW5E_STATBLOCKS) {
     if (Array.isArray(SW5E_STATBLOCKS)) {
-      return SW5E_STATBLOCKS.find(sb => sb && sb.id === statblockId) || null;
-    }
-    if (typeof SW5E_STATBLOCKS === "object" && SW5E_STATBLOCKS[statblockId]) {
+      const found = SW5E_STATBLOCKS.find(sb => sb && sb.id === statblockId);
+      if (found) return found;
+    } else if (typeof SW5E_STATBLOCKS === "object" && SW5E_STATBLOCKS[statblockId]) {
       return SW5E_STATBLOCKS[statblockId];
     }
   }
@@ -567,13 +567,23 @@ function resolveCombatantActor(combatant, opts = {}) {
   };
 }
 
+function _gmApplyPartialProfileHpFallback(profile, rawMaxHp) {
+  if (!profile || profile.hpOverride != null) return;
+  const hasHpDice = profile.hpDice != null && profile.hpDice !== "" && Number.isFinite(Number(profile.hpDice)) && Number(profile.hpDice) > 0;
+  if (hasHpDice) return;
+  if (Number.isFinite(Number(rawMaxHp)) && Number(rawMaxHp) > 0) {
+    profile.hpOverride = Math.trunc(Number(rawMaxHp));
+  }
+}
+
 function getCombatantBaseMaxHp(combatant, opts = {}) {
   const actor = resolveCombatantActor(combatant, opts);
   if (!actor) return 1;
   if (actor.isPlaceholder) {
     return Math.max(1, _gmNormalizeInt(actor.placeholderStats?.maxHp, _gmNormalizeInt(combatant?.maxHp, 20, 1), 1));
   }
-  if (actor.kind === "linked-companion" && actor.companion && typeof computeCompanionCoreStats === "function") {
+  const useDetachedCompHpFallback = actor.kind === "linked-companion" && actor.detached && !actor.companion?.statblock && actor.companion?.maxHpOverride == null && Number.isFinite(Number(actor.profile?.hpOverride)) && Number(actor.profile.hpOverride) > 0;
+  if (actor.kind === "linked-companion" && actor.companion && !useDetachedCompHpFallback && typeof computeCompanionCoreStats === "function") {
     try {
       const core = computeCompanionCoreStats(actor.companion, actor.ownerProfile, actor.ownerSession);
       if (core && Number.isFinite(Number(core.effectiveMaxHp))) return Math.max(1, Math.trunc(Number(core.effectiveMaxHp)));
@@ -1063,7 +1073,9 @@ function createDefaultGmTurnEconomy(reactionUsed = false) {
     reactionUsed: Boolean(reactionUsed),
     leveledTurnPowerCast: false,
     bonusPowerCast: false,
-    leveledActionPowerCast: false
+    leveledActionPowerCast: false,
+    objectInteractionUsed: false,
+    objectInteractionCount: 0
   };
 }
 
@@ -1080,6 +1092,8 @@ function normalizeGmTurnEconomy(raw, fallbackReactionUsed = false) {
   const leveledActionPowerCast = Boolean(src.leveledActionPowerCast);
   const bonusPowerCast = Boolean(src.bonusPowerCast);
   const leveledTurnPowerCast = Boolean(src.leveledTurnPowerCast || leveledActionPowerCast);
+  const objectInteractionCount = _gmNormalizeInt(src.objectInteractionCount, src.objectInteractionUsed ? 1 : 0, 0);
+  const objectInteractionUsed = Boolean(src.objectInteractionUsed || objectInteractionCount > 0);
   const out = {
     actionsSpent,
     extraActionsGranted,
@@ -1089,8 +1103,19 @@ function normalizeGmTurnEconomy(raw, fallbackReactionUsed = false) {
     reactionUsed,
     leveledTurnPowerCast,
     bonusPowerCast,
-    leveledActionPowerCast
+    leveledActionPowerCast,
+    objectInteractionUsed,
+    objectInteractionCount
   };
+  if (_gmIsPlainObj(src.freeObjectInteractionsUsed)) {
+    const cleanFreeOi = {};
+    for (const [k, v] of Object.entries(src.freeObjectInteractionsUsed)) {
+      const key = String(k || "").trim();
+      const n = _gmNormalizeInt(v, 0, 0);
+      if (key && n > 0) cleanFreeOi[key] = n;
+    }
+    if (Object.keys(cleanFreeOi).length) out.freeObjectInteractionsUsed = cleanFreeOi;
+  }
   if (src.reactionsSpentThisRound !== undefined) {
     const spentRx = _gmNormalizeInt(src.reactionsSpentThisRound, reactionUsed ? 1 : 0, 0);
     if (spentRx > 0) out.reactionsSpentThisRound = spentRx;
@@ -1228,6 +1253,9 @@ function normalizeGmCombatant(raw, opts = {}) {
         }
       : null;
 
+    if (detachedActor && detachedActor.profile) {
+      _gmApplyPartialProfileHpFallback(detachedActor.profile, raw.maxHp);
+    }
     if (detachedActor && detachedActor.session && opts.migrateLegacy !== false && _gmHasLegacyShadowFields(raw)) {
       _gmMigrateLegacyShadowFieldsToSession(raw, detachedActor.session);
     }
@@ -2470,7 +2498,17 @@ function transactGmEncounter(label, mutator, opts = {}) {
   const idx = gmStore.encounters.findIndex(e => e.id === enc.id);
   gmStore.encounters[idx] = normalized;
 
-  const { actorSnapshots, touchedCount } = _gmDiffLinkedSlotActorSnapshots(preSlotSnapshots);
+  const diffRes = _gmDiffLinkedSlotActorSnapshots(preSlotSnapshots);
+  const touchedCount = diffRes.touchedCount;
+  const actorSnapshots = Object.assign(
+    {},
+    _gmIsPlainObj(opts.extraActorSnapshots) ? opts.extraActorSnapshots : {},
+    diffRes.actorSnapshots
+  );
+  const hasActorSnapshots = Object.keys(actorSnapshots).length > 0;
+  const createdSlotIds = Array.isArray(opts.createdSlotIds)
+    ? opts.createdSlotIds.map(id => String(id || "").trim()).filter(Boolean)
+    : [];
 
   if (opts.recordUndo !== false) {
     if (!Array.isArray(gmStore.historyByEncounter[enc.id])) {
@@ -2481,13 +2519,14 @@ function transactGmEncounter(label, mutator, opts = {}) {
       label: String(label || "").trim() || "Encounter change",
       encounter: prevSnapshot
     };
-    if (touchedCount > 0) entry.actorSnapshots = actorSnapshots;
+    if (hasActorSnapshots) entry.actorSnapshots = actorSnapshots;
+    if (createdSlotIds.length > 0) entry.createdSlotIds = createdSlotIds;
     stack.push(entry);
     if (stack.length > GM_HISTORY_LIMIT) stack.shift();
   }
 
   _gmNotice = opts.notice !== undefined ? String(opts.notice) : String(label || "");
-  if (touchedCount > 0) {
+  if (touchedCount > 0 || hasActorSnapshots || createdSlotIds.length > 0) {
     if (opts.defer === false && typeof save === "function") {
       try { save(); } catch {}
     } else if (typeof scheduleSave === "function") {
@@ -2510,6 +2549,43 @@ function undoGmEncounter(encounterId = null, opts = {}) {
 
   const previous = stack.pop();
   if (!stack.length) delete gmStore.historyByEncounter[enc.id];
+
+  if (previous.removeEncounterOnUndo === true) {
+    const idx = gmStore.encounters.findIndex(e => e.id === enc.id);
+    if (idx >= 0) gmStore.encounters.splice(idx, 1);
+    delete gmStore.historyByEncounter[enc.id];
+    const prevActive = typeof previous.previousActiveEncounterId === "string"
+      ? previous.previousActiveEncounterId
+      : null;
+    if (prevActive && gmStore.encounters.some(e => e.id === prevActive)) {
+      gmStore.activeEncounterId = prevActive;
+    } else {
+      gmStore.activeEncounterId = gmStore.encounters[0]?.id || null;
+    }
+    const restoredSlotCount = previous.actorSnapshots
+      ? _gmRestoreActorSnapshots(previous.actorSnapshots)
+      : 0;
+    const rollbackRes = Array.isArray(previous.createdSlotIds) && previous.createdSlotIds.length > 0
+      ? _gmRollbackSlotsFallback(previous.createdSlotIds)
+      : { removedCount: 0, removedSlotIds: [] };
+    _gmNotice = "Undid " + String(previous.label || "encounter import").toLowerCase();
+    if (restoredSlotCount > 0 || rollbackRes.removedCount > 0) {
+      if (typeof save === "function") {
+        try { save(); } catch {}
+      } else if (typeof scheduleSave === "function") {
+        try { scheduleSave(); } catch {}
+      }
+    }
+    saveGmState({ defer: opts.defer !== false });
+    _notifyGmListeners("undo", gmStore.activeEncounterId);
+    return {
+      undoneImport: true,
+      removedEncounterId: enc.id,
+      restoredActiveEncounterId: gmStore.activeEncounterId,
+      rolledBackSlotIds: rollbackRes.removedSlotIds
+    };
+  }
+
   const restored = normalizeGmEncounter(previous.encounter);
   restored.id = enc.id;
   const idx = gmStore.encounters.findIndex(e => e.id === enc.id);
@@ -2518,13 +2594,16 @@ function undoGmEncounter(encounterId = null, opts = {}) {
   const restoredSlotCount = previous.actorSnapshots
     ? _gmRestoreActorSnapshots(previous.actorSnapshots)
     : 0;
+  const rollbackRes = Array.isArray(previous.createdSlotIds) && previous.createdSlotIds.length > 0
+    ? _gmRollbackSlotsFallback(previous.createdSlotIds)
+    : { removedCount: 0, removedSlotIds: [] };
 
   if (typeof syncMountedEncounterFromGm === "function") {
     try { syncMountedEncounterFromGm(enc.id, restored); } catch {}
   }
 
   _gmNotice = "Undid " + String(previous.label || "change").toLowerCase();
-  if (restoredSlotCount > 0) {
+  if (restoredSlotCount > 0 || rollbackRes.removedCount > 0) {
     if (typeof save === "function") {
       try { save(); } catch {}
     } else if (typeof scheduleSave === "function") {
@@ -2817,7 +2896,44 @@ function duplicateGmCombatant(combatantId, opts = {}) {
     } else {
       delete copy.concentration;
     }
-    if (_gmIsPlainObj(copy.session)) {
+    const _resetSessionState = sess => {
+      if (!_gmIsPlainObj(sess)) return;
+      sess.hp = copy.maxHp;
+      sess.temp = 0;
+      sess.conditions = [];
+      sess.effects = [];
+      if (typeof endConcentration === "function") {
+        endConcentration(sess, "", { reason: "prune", skipGmNotify: true });
+      } else if (typeof _gmClearConcentrationOnObject === "function") {
+        _gmClearConcentrationOnObject(sess, "", { reason: "prune", skipGmNotify: true });
+      } else {
+        delete sess.concentration;
+      }
+      if (_gmIsPlainObj(sess.statblockState)) {
+        sess.statblockState.rechargeSpent = {};
+      }
+    };
+    const isLinkedActor = copy.kind === "linked-pc" || copy.kind === "linked-companion";
+    if (isLinkedActor) {
+      const resolvedSrc = typeof resolveCombatantActor === "function" ? resolveCombatantActor(src) : null;
+      const clonedProfile = resolvedSrc && _gmIsPlainObj(resolvedSrc.profile)
+        ? _gmClone(resolvedSrc.profile)
+        : (_gmIsPlainObj(copy.detachedActor?.profile) ? _gmClone(copy.detachedActor.profile) : (_gmIsPlainObj(copy.profile) ? _gmClone(copy.profile) : null));
+      const clonedSession = resolvedSrc && _gmIsPlainObj(resolvedSrc.session)
+        ? _gmClone(resolvedSrc.session)
+        : (_gmIsPlainObj(copy.detachedActor?.session) ? _gmClone(copy.detachedActor.session) : (_gmIsPlainObj(copy.session) ? _gmClone(copy.session) : {}));
+      if (clonedProfile) clonedProfile.name = copy.name;
+      if (_gmIsPlainObj(clonedSession)) {
+        if (copy.kind === "linked-companion") clonedSession.name = copy.name;
+        _resetSessionState(clonedSession);
+      }
+      copy.detached = true;
+      copy.slotId = null;
+      if (copy.kind === "linked-companion") copy.companionId = null;
+      copy.detachedActor = { profile: clonedProfile, session: clonedSession };
+      delete copy.profile;
+      delete copy.session;
+    } else if (_gmIsPlainObj(copy.session)) {
       copy.session.hp = copy.maxHp;
       copy.session.temp = 0;
       copy.session.conditions = [];
@@ -3081,14 +3197,448 @@ function _gmHydrateCombatantForPortableExport(combatant) {
   return c;
 }
 
+/* ---------- Pass M7p.10c: Encounter Import <-> Character & Statblock Library Interconnect ---------- */
+
+function _gmSlotClassAndLevel(profile, session = null) {
+  const normName = _gmNormKey(profile?.name);
+  const rawLevel = Number(profile?.level);
+  const level = Number.isFinite(rawLevel) && rawLevel > 0 ? Math.trunc(rawLevel) : null;
+  let normClass = "";
+  let classLabel = "";
+  if (Array.isArray(profile?.classes) && profile.classes.length > 0) {
+    const names = profile.classes
+      .map(c => String(c?.name || c?.className || "").trim())
+      .filter(Boolean);
+    if (names.length > 0) {
+      classLabel = names.join(" / ");
+      normClass = names.map(n => _gmNormKey(n)).sort().join("/");
+    }
+  }
+  if (!normClass && profile?.className) {
+    classLabel = String(profile.className).trim();
+    normClass = _gmNormKey(classLabel);
+  }
+  const subtitleParts = [];
+  if (level !== null) subtitleParts.push("Level " + level);
+  if (classLabel) subtitleParts.push(classLabel);
+  return {
+    normName,
+    normClass,
+    level,
+    classLabel,
+    subtitle: subtitleParts.join(" ")
+  };
+}
+
+function _gmBuildCustomStatblockSlotCharacter(sb, fallbackName = "") {
+  if (!_gmIsPlainObj(sb)) return null;
+  const sbClone = _gmClone(sb);
+  const name = String(sbClone.name || fallbackName || "Custom Statblock").trim() || "Custom Statblock";
+  sbClone.name = name;
+  const scores = {};
+  for (const ab of GM_ABILITY_KEYS) {
+    const v = Number(sbClone.scores?.[ab]);
+    scores[ab] = Number.isFinite(v) ? Math.max(1, Math.trunc(v)) : 10;
+  }
+  const maxHp = Math.max(1, _gmNormalizeInt(sbClone.hp?.average ?? sbClone.hp, 10, 1));
+  return {
+    profile: {
+      id: String(sbClone.id || "").trim() || ("sb-" + _gmNewId("slot")),
+      name,
+      isStatblock: true,
+      level: 1,
+      maxHP: maxHp,
+      hpOverride: maxHp,
+      scores,
+      baseScores: { ...scores },
+      statblock: sbClone
+    },
+    session: {
+      hp: maxHp,
+      temp: 0
+    }
+  };
+}
+
+function _gmRegisterSlotsFallback(entries) {
+  if (!Array.isArray(entries) || !entries.length) {
+    return { createdSlots: [], createdSlotIds: [], idMap: new Map() };
+  }
+  if (typeof registerLibrarySlotsBatch === "function") {
+    return registerLibrarySlotsBatch(entries, { persist: false, render: false });
+  }
+  if (typeof app !== "object" || !app) {
+    return { createdSlots: [], createdSlotIds: [], idMap: new Map() };
+  }
+  if (!Array.isArray(app.slots)) app.slots = [];
+  const existingIds = new Set(app.slots.map(s => s && s.id).filter(Boolean));
+  const createdSlots = [];
+  const createdSlotIds = [];
+  const idMap = new Map();
+  const nowIso = new Date().toISOString();
+
+  for (const item of entries) {
+    if (!_gmIsPlainObj(item)) continue;
+    const ch = _gmIsPlainObj(item.character) ? _gmClone(item.character) : null;
+    if (!ch || (!ch.profile && !ch.session)) continue;
+    const prefId = String(item.preferredId || "").trim();
+    let id = (prefId && !existingIds.has(prefId)) ? prefId : _gmNewId("slot");
+    while (existingIds.has(id)) id = _gmNewId("slot");
+    existingIds.add(id);
+    const name = String(item.name || ch.profile?.name || "Unnamed character").trim() || "Unnamed character";
+    const rec = { id, name, updatedAt: nowIso, character: ch };
+    app.slots.push(rec);
+    createdSlots.push(rec);
+    createdSlotIds.push(id);
+    if (prefId) idMap.set(prefId, id);
+  }
+  return { createdSlots, createdSlotIds, idMap };
+}
+
+function _gmRollbackSlotsFallback(slotIds) {
+  if (!Array.isArray(slotIds) || !slotIds.length) {
+    return { removedCount: 0, removedSlotIds: [] };
+  }
+  if (typeof rollbackRegisteredLibrarySlots === "function") {
+    return rollbackRegisteredLibrarySlots(slotIds, { persist: false, render: false });
+  }
+  if (typeof app !== "object" || !app || !Array.isArray(app.slots)) {
+    return { removedCount: 0, removedSlotIds: [] };
+  }
+  const idSet = new Set(slotIds.map(id => String(id || "").trim()).filter(Boolean));
+  const removedSlotIds = [];
+  for (let i = app.slots.length - 1; i >= 0; i--) {
+    const s = app.slots[i];
+    if (s && idSet.has(s.id)) {
+      removedSlotIds.unshift(s.id);
+      app.slots.splice(i, 1);
+    }
+  }
+  return { removedCount: removedSlotIds.length, removedSlotIds };
+}
+
+function _gmExtractCombatantPortableData(raw) {
+  const pa = _gmIsPlainObj(raw?.portableActor) ? raw.portableActor : null;
+  const da = _gmIsPlainObj(raw?.detachedActor) ? raw.detachedActor : null;
+  const fbProfile = _gmIsPlainObj(pa?.profile)
+    ? pa.profile
+    : (_gmIsPlainObj(da?.profile) ? da.profile : (_gmIsPlainObj(raw?.profile) ? raw.profile : null));
+  const fbSession = _gmIsPlainObj(pa?.session)
+    ? pa.session
+    : (_gmIsPlainObj(da?.session) ? da.session : (_gmIsPlainObj(raw?.session) ? raw.session : null));
+  return { pa, da, fbProfile, fbSession };
+}
+
+function _gmFindMatchingLibrarySlotForPc(profile, combatant, slots) {
+  const pcSlots = (Array.isArray(slots) ? slots : [])
+    .filter(s => s && _gmIsPlainObj(s.character) && !s.character.profile?.isStatblock);
+
+  const rawSlotId = String(combatant?.slotId || "").trim();
+  if (rawSlotId) {
+    const exact = pcSlots.find(s => s.id === rawSlotId) || null;
+    if (exact) {
+      const meta = _gmSlotClassAndLevel(exact.character.profile, exact.character.session);
+      return {
+        matchType: "exact-slot",
+        confidence: "exact",
+        slot: exact,
+        candidates: [{ slotId: exact.id, name: exact.name || exact.character.profile?.name || "Character", subtitle: meta.subtitle }]
+      };
+    }
+  }
+
+  const incoming = _gmSlotClassAndLevel(profile || { name: combatant?.name });
+  if (!incoming.normName) {
+    return { matchType: "none", confidence: "none", slot: null, candidates: [] };
+  }
+
+  const nameMatches = [];
+  for (const s of pcSlots) {
+    const sProfile = s.character.profile || {};
+    const sm = _gmSlotClassAndLevel(sProfile, s.character.session);
+    const slotNormName = sm.normName || _gmNormKey(s.name);
+    if (slotNormName !== incoming.normName) continue;
+    const classMatch = Boolean(incoming.normClass && sm.normClass && incoming.normClass === sm.normClass);
+    const levelMatch = incoming.level !== null && sm.level !== null && incoming.level === sm.level;
+    const missingClass = !incoming.normClass || !sm.normClass;
+    const missingLevel = incoming.level === null || sm.level === null;
+    let rank = 1; // name-only
+    let confidence = "low";
+    if ((classMatch && levelMatch) || (classMatch && missingLevel) || (levelMatch && missingClass)) {
+      rank = 3;
+      confidence = classMatch && levelMatch ? "high" : (classMatch ? "name-class" : "name-level");
+    } else if (classMatch) {
+      rank = 2;
+      confidence = "name-class";
+    }
+    nameMatches.push({
+      slot: s,
+      rank,
+      confidence,
+      candidate: {
+        slotId: s.id,
+        name: s.name || sProfile.name || "Character",
+        subtitle: sm.subtitle
+      }
+    });
+  }
+
+  if (!nameMatches.length) {
+    return { matchType: "none", confidence: "none", slot: null, candidates: [] };
+  }
+  nameMatches.sort((a, b) => b.rank - a.rank);
+  const best = nameMatches[0];
+  const candidates = nameMatches.map(m => m.candidate);
+  if (best.rank >= 2) {
+    return {
+      matchType: "duplicate-match",
+      confidence: best.confidence,
+      slot: best.slot,
+      candidates
+    };
+  }
+  return {
+    matchType: "name-only",
+    confidence: "low",
+    slot: null,
+    candidates
+  };
+}
+
+function _gmFindMatchingLibrarySlotForStatblock(sb, statblockId, slots) {
+  const sbSlots = (Array.isArray(slots) ? slots : [])
+    .filter(s => s && _gmIsPlainObj(s.character) && s.character.profile?.isStatblock === true && _gmIsPlainObj(s.character.profile.statblock));
+
+  const rawId = String(statblockId || "").trim();
+  const sbId = String(sb?.id || "").trim();
+  const exact = sbSlots.find(s =>
+    (rawId && s.id === rawId) ||
+    (sbId && (s.id === sbId || String(s.character.profile.statblock.id || "").trim() === sbId))
+  ) || null;
+  if (exact) {
+    const slotSb = exact.character.profile.statblock;
+    return {
+      matchType: "exact-slot",
+      confidence: "exact",
+      slot: exact,
+      candidates: [{ slotId: exact.id, name: exact.name || slotSb.name || "Statblock", subtitle: "CR " + (slotSb.cr ?? "0") }]
+    };
+  }
+
+  const normName = _gmNormKey(sb?.name);
+  if (!normName) {
+    return { matchType: "none", confidence: "none", slot: null, candidates: [] };
+  }
+  const inCr = String(sb?.cr ?? "").trim().toLowerCase();
+  const nameMatches = [];
+  for (const s of sbSlots) {
+    const slotSb = s.character.profile.statblock;
+    const sName = _gmNormKey(slotSb.name || s.name);
+    if (sName !== normName) continue;
+    const sCr = String(slotSb.cr ?? "").trim().toLowerCase();
+    const crMatch = Boolean(inCr && sCr && inCr === sCr) || (!inCr && !sCr);
+    nameMatches.push({
+      slot: s,
+      rank: crMatch ? 3 : 1,
+      confidence: crMatch ? "high" : "low",
+      candidate: {
+        slotId: s.id,
+        name: s.name || slotSb.name || "Statblock",
+        subtitle: "CR " + (slotSb.cr ?? "0")
+      }
+    });
+  }
+  if (!nameMatches.length) {
+    return { matchType: "none", confidence: "none", slot: null, candidates: [] };
+  }
+  nameMatches.sort((a, b) => b.rank - a.rank);
+  const best = nameMatches[0];
+  const candidates = nameMatches.map(m => m.candidate);
+  if (best.rank >= 2) {
+    return {
+      matchType: "duplicate-match",
+      confidence: best.confidence,
+      slot: best.slot,
+      candidates
+    };
+  }
+  return {
+    matchType: "name-only",
+    confidence: "low",
+    slot: null,
+    candidates
+  };
+}
+
+function _gmStatblockDedupeKey(c, sb) {
+  return String(sb?.id || c?.statblockId || sb?.name || "").trim().toLowerCase();
+}
+
+function planGmEncounterLibraryInterconnect(rawEnc, opts = {}) {
+  const slots = Array.isArray(opts.slots)
+    ? opts.slots
+    : ((typeof app === "object" && app && Array.isArray(app.slots)) ? app.slots : []);
+  const combatants = Array.isArray(rawEnc?.combatants) ? rawEnc.combatants : [];
+  const entries = [];
+  const pcEntryByOrigSlotId = new Map();
+  const sbEntryByDedupeKey = new Map();
+
+  // Pass 1: linked-pc and custom statblocks
+  for (let i = 0; i < combatants.length; i++) {
+    const c = combatants[i];
+    if (!_gmIsPlainObj(c)) continue;
+    const kind = String(c.kind || "statblock").trim().toLowerCase();
+    const cId = String(c.id || ("idx_" + i));
+
+    if (kind === "linked-pc") {
+      const origSlotId = String(c.slotId || "").trim();
+      if (origSlotId && pcEntryByOrigSlotId.has(origSlotId)) {
+        pcEntryByOrigSlotId.get(origSlotId).combatantIds.push(cId);
+        continue;
+      }
+      const { fbProfile, fbSession } = _gmExtractCombatantPortableData(c);
+      const hasPortableData = Boolean(fbProfile || fbSession);
+      const match = _gmFindMatchingLibrarySlotForPc(fbProfile, c, slots);
+      const meta = _gmSlotClassAndLevel(fbProfile || { name: c.name }, fbSession);
+      let defaultAction = "import-new";
+      if (match.matchType === "exact-slot") defaultAction = "link-existing";
+      else if (match.matchType === "duplicate-match") defaultAction = "match-existing";
+      else if (!hasPortableData) defaultAction = "detached";
+
+      const entry = {
+        key: "pc:" + (origSlotId || cId),
+        kind: "linked-pc",
+        combatantIds: [cId],
+        originalSlotId: origSlotId || null,
+        name: String(fbProfile?.name || c.name || "Character").trim() || "Character",
+        subtitle: meta.subtitle,
+        hasPortableData,
+        matchType: match.matchType,
+        confidence: match.confidence,
+        matchedSlotId: match.slot ? match.slot.id : null,
+        matchedSlotName: match.slot ? (match.slot.name || match.slot.character?.profile?.name || "Character") : null,
+        candidates: match.candidates,
+        defaultAction
+      };
+      entries.push(entry);
+      if (origSlotId) pcEntryByOrigSlotId.set(origSlotId, entry);
+    } else if (kind === "statblock") {
+      const pa = _gmIsPlainObj(c.portableActor) ? c.portableActor : null;
+      const sb = _gmIsPlainObj(c.customStatblock)
+        ? c.customStatblock
+        : (_gmIsPlainObj(pa?.profile?.statblock) && (!c.statblockId || !_gmIsCatalogStatblockId(c.statblockId))
+            ? pa.profile.statblock
+            : null);
+      if (!sb || (c.statblockId && _gmIsCatalogStatblockId(c.statblockId) && !c.customStatblock)) continue;
+      const dedupeKey = _gmStatblockDedupeKey(c, sb);
+      if (!dedupeKey) continue;
+      if (sbEntryByDedupeKey.has(dedupeKey)) {
+        sbEntryByDedupeKey.get(dedupeKey).combatantIds.push(cId);
+        continue;
+      }
+      const match = _gmFindMatchingLibrarySlotForStatblock(sb, c.statblockId, slots);
+      let defaultAction = "import-new";
+      if (match.matchType === "exact-slot") defaultAction = "link-existing";
+      else if (match.matchType === "duplicate-match") defaultAction = "match-existing";
+
+      const entry = {
+        key: "statblock:" + dedupeKey,
+        kind: "statblock",
+        dedupeKey,
+        combatantIds: [cId],
+        originalStatblockId: String(c.statblockId || sb.id || "").trim() || null,
+        name: String(sb.name || c.name || "Custom Statblock").trim() || "Custom Statblock",
+        subtitle: "CR " + (sb.cr ?? "0"),
+        cr: sb.cr ?? "",
+        hasPortableData: true,
+        matchType: match.matchType,
+        confidence: match.confidence,
+        matchedSlotId: match.slot ? match.slot.id : null,
+        matchedSlotName: match.slot ? (match.slot.name || match.slot.character?.profile?.statblock?.name || "Statblock") : null,
+        candidates: match.candidates,
+        defaultAction
+      };
+      entries.push(entry);
+      sbEntryByDedupeKey.set(dedupeKey, entry);
+    }
+  }
+
+  // Pass 2: linked-companion entries (resolved via owner PC)
+  for (let i = 0; i < combatants.length; i++) {
+    const c = combatants[i];
+    if (!_gmIsPlainObj(c)) continue;
+    if (String(c.kind || "").trim().toLowerCase() !== "linked-companion") continue;
+    const cId = String(c.id || ("idx_" + i));
+    const ownerSlotId = String(c.slotId || "").trim();
+    const ownerPcEntry = ownerSlotId ? (pcEntryByOrigSlotId.get(ownerSlotId) || null) : null;
+    const existingOwnerSlot = ownerSlotId
+      ? (slots.find(s => s && s.id === ownerSlotId && _gmIsPlainObj(s.character)) || null)
+      : null;
+    const { fbProfile, fbSession } = _gmExtractCombatantPortableData(c);
+    const hasOwner = Boolean((ownerPcEntry && ownerPcEntry.defaultAction !== "detached") || existingOwnerSlot);
+    entries.push({
+      key: "companion:" + (ownerSlotId || "orphan") + ":" + String(c.companionId || cId),
+      kind: "linked-companion",
+      combatantIds: [cId],
+      ownerSlotId: ownerSlotId || null,
+      ownerEntryKey: ownerPcEntry ? ownerPcEntry.key : null,
+      companionId: String(c.companionId || "").trim() || null,
+      name: String(fbProfile?.name || c.name || "Companion").trim() || "Companion",
+      subtitle: ownerPcEntry ? ("Companion of " + ownerPcEntry.name) : (existingOwnerSlot ? ("Companion of " + (existingOwnerSlot.name || "PC")) : "Detached companion"),
+      hasPortableData: Boolean(fbProfile || fbSession),
+      matchType: existingOwnerSlot ? "exact-slot" : (ownerPcEntry ? ownerPcEntry.matchType : "none"),
+      confidence: existingOwnerSlot ? "exact" : (ownerPcEntry ? ownerPcEntry.confidence : "none"),
+      matchedSlotId: existingOwnerSlot ? existingOwnerSlot.id : (ownerPcEntry ? ownerPcEntry.matchedSlotId : null),
+      matchedSlotName: existingOwnerSlot ? existingOwnerSlot.name : (ownerPcEntry ? ownerPcEntry.matchedSlotName : null),
+      candidates: [],
+      defaultAction: hasOwner ? "link-owner" : "detached"
+    });
+  }
+
+  let linkExistingCount = 0;
+  let matchExistingCount = 0;
+  let importNewCount = 0;
+  let detachedCount = 0;
+  for (const e of entries) {
+    if (e.kind === "linked-companion") {
+      if (e.defaultAction === "detached") detachedCount += 1;
+      continue;
+    }
+    if (e.defaultAction === "link-existing") linkExistingCount += 1;
+    else if (e.defaultAction === "match-existing") matchExistingCount += 1;
+    else if (e.defaultAction === "import-new") importNewCount += 1;
+    else detachedCount += 1;
+  }
+
+  return {
+    entries,
+    summary: {
+      linkExistingCount,
+      matchExistingCount,
+      importNewCount,
+      detachedCount,
+      totalCount: entries.length
+    }
+  };
+}
+
 function _gmReconcileImportedCombatant(raw, opts = {}) {
   if (!_gmIsPlainObj(raw)) return raw;
   const slots = Array.isArray(opts.slots)
     ? opts.slots
     : ((typeof app === "object" && app && Array.isArray(app.slots)) ? app.slots : []);
   const slotIdMap = opts.slotIdMap instanceof Map ? opts.slotIdMap : null;
+  const combatantSlotIdMap = opts.combatantSlotIdMap instanceof Map ? opts.combatantSlotIdMap : null;
+  const companionIdMap = opts.companionIdMap instanceof Map ? opts.companionIdMap : null;
+  const forceLink = opts.forceLink === true;
 
-  if (slotIdMap && slotIdMap.size) {
+  const origSlotId = typeof raw.slotId === "string" ? raw.slotId : "";
+  const origCompId = typeof raw.companionId === "string" ? raw.companionId : "";
+  if (combatantSlotIdMap && typeof raw.id === "string" && combatantSlotIdMap.has(raw.id)) {
+    const mapped = combatantSlotIdMap.get(raw.id);
+    if (raw.kind === "statblock") raw.statblockId = mapped;
+    else raw.slotId = mapped;
+  } else if (slotIdMap && slotIdMap.size) {
     if (typeof raw.slotId === "string" && slotIdMap.has(raw.slotId)) {
       raw.slotId = slotIdMap.get(raw.slotId);
     }
@@ -3096,24 +3646,27 @@ function _gmReconcileImportedCombatant(raw, opts = {}) {
       raw.statblockId = slotIdMap.get(raw.statblockId);
     }
   }
+  if (companionIdMap && raw.kind === "linked-companion") {
+    const compKey = origSlotId + ":" + origCompId;
+    if (companionIdMap.has(compKey)) {
+      raw.companionId = companionIdMap.get(compKey);
+    }
+  }
 
   const kind = String(raw.kind || "statblock").trim().toLowerCase();
-  const pa = _gmIsPlainObj(raw.portableActor) ? raw.portableActor : null;
-  const da = _gmIsPlainObj(raw.detachedActor) ? raw.detachedActor : null;
+  const { pa, da, fbProfile, fbSession } = _gmExtractCombatantPortableData(raw);
 
   if (kind === "linked-pc") {
     const slot = raw.slotId
       ? (slots.find(s => s && s.id === raw.slotId && _gmIsPlainObj(s.character) && !s.character.profile?.isStatblock) || null)
       : null;
-    if (slot && !raw.detached) {
+    if (slot && (!raw.detached || forceLink)) {
       delete raw.portableActor;
       delete raw.profile;
       delete raw.session;
       delete raw.detached;
       delete raw.detachedActor;
     } else {
-      const fbProfile = _gmIsPlainObj(pa?.profile) ? pa.profile : (_gmIsPlainObj(da?.profile) ? da.profile : (_gmIsPlainObj(raw.profile) ? raw.profile : null));
-      const fbSession = _gmIsPlainObj(pa?.session) ? pa.session : (_gmIsPlainObj(da?.session) ? da.session : (_gmIsPlainObj(raw.session) ? raw.session : null));
       raw.detached = true;
       if (fbProfile || fbSession) {
         const dSession = fbSession ? _gmNormalizeActorSession(_gmClone(fbSession)) : null;
@@ -3138,15 +3691,13 @@ function _gmReconcileImportedCombatant(raw, opts = {}) {
       : null;
     const comps = Array.isArray(slot?.character?.session?.companions) ? slot.character.session.companions : [];
     const comp = raw.companionId ? (comps.find(x => x && x.id === raw.companionId) || null) : null;
-    if (comp && !raw.detached) {
+    if (comp && (!raw.detached || forceLink)) {
       delete raw.portableActor;
       delete raw.profile;
       delete raw.session;
       delete raw.detached;
       delete raw.detachedActor;
     } else {
-      const fbProfile = _gmIsPlainObj(pa?.profile) ? pa.profile : (_gmIsPlainObj(da?.profile) ? da.profile : (_gmIsPlainObj(raw.profile) ? raw.profile : null));
-      const fbSession = _gmIsPlainObj(pa?.session) ? pa.session : (_gmIsPlainObj(da?.session) ? da.session : (_gmIsPlainObj(raw.session) ? raw.session : null));
       raw.detached = true;
       if (fbProfile || fbSession) {
         let dSession = null;
@@ -3193,6 +3744,13 @@ function _gmReconcileImportedCombatant(raw, opts = {}) {
     }
     if (!raw.customStatblock && _gmIsPlainObj(pa.profile?.statblock) && (!raw.statblockId || !_gmIsCatalogStatblockId(raw.statblockId))) {
       raw.customStatblock = _gmClone(pa.profile.statblock);
+    }
+  }
+  // When linked to a live custom statblock slot in app.slots, drop redundant inline customStatblock copy for single-backing-object parity
+  if (forceLink && raw.statblockId && !_gmIsCatalogStatblockId(raw.statblockId)) {
+    const sbSlot = slots.find(s => s && s.id === raw.statblockId && s.character?.profile?.isStatblock === true && _gmIsPlainObj(s.character.profile.statblock)) || null;
+    if (sbSlot) {
+      delete raw.customStatblock;
     }
   }
   delete raw.portableActor;
@@ -3244,12 +3802,15 @@ function exportGmEncounterJSON(encounterId = null, opts = {}) {
   return JSON.stringify(payload, null, opts.pretty === false ? 0 : 2);
 }
 
-function _gmSummarizeEncounterForImport(enc, payload = null) {
+function _gmSummarizeEncounterForImport(enc, payload = null, libraryPlan = null) {
   const combatants = Array.isArray(enc?.combatants) ? enc.combatants : [];
   const activeCombatantCount = combatants.filter(c => !c.defeated && !c.staged).length;
   const stagedCombatantCount = combatants.filter(c => c.staged).length;
   const defeatedCombatantCount = combatants.filter(c => c.defeated).length;
-  const customStatblockCount = _gmCollectBundledStatblocks(enc).length;
+  const customStatblockCount = Math.max(
+    _gmCollectBundledStatblocks(enc).length,
+    Array.isArray(payload?.bundledStatblocks) ? payload.bundledStatblocks.length : 0
+  );
   let activeEffectsCount = 0;
   for (const c of combatants) {
     const actor = resolveCombatantActor(c);
@@ -3261,7 +3822,7 @@ function _gmSummarizeEncounterForImport(enc, payload = null) {
       if (Array.isArray(c.effects)) activeEffectsCount += c.effects.length;
     }
   }
-  return {
+  const summary = {
     name: enc.name,
     round: enc.round,
     started: Boolean(enc.started),
@@ -3277,6 +3838,29 @@ function _gmSummarizeEncounterForImport(enc, payload = null) {
     appVersion: String(payload?.appVersion || "").trim(),
     exportedAt: String(payload?.exportedAt || "").trim()
   };
+  if (libraryPlan && _gmIsPlainObj(libraryPlan.summary)) {
+    summary.libraryInterconnect = _gmClone(libraryPlan.summary);
+  }
+  return summary;
+}
+
+function _gmAttachBundledStatblocksToRawEncounter(rawEnc, payload) {
+  const bundledById = new Map();
+  if (Array.isArray(payload?.bundledStatblocks)) {
+    for (const sb of payload.bundledStatblocks) {
+      if (!_gmIsPlainObj(sb)) continue;
+      const key = String(sb.id || "").trim();
+      if (key) bundledById.set(key, sb);
+    }
+  }
+  if (Array.isArray(rawEnc?.combatants)) {
+    for (const c of rawEnc.combatants) {
+      if (_gmIsPlainObj(c) && c.kind === "statblock" && !c.customStatblock && c.statblockId && bundledById.has(String(c.statblockId))) {
+        c.customStatblock = _gmClone(bundledById.get(String(c.statblockId)));
+      }
+    }
+  }
+  return rawEnc;
 }
 
 function parseGmEncounterImport(raw) {
@@ -3323,31 +3907,17 @@ function parseGmEncounterImport(raw) {
     return { ok: false, error: "Encounter export is missing its encounter data object." };
   }
 
-  const rawEnc = _gmClone(parsed.encounter);
-  const bundledById = new Map();
-  if (Array.isArray(parsed.bundledStatblocks)) {
-    for (const sb of parsed.bundledStatblocks) {
-      if (!_gmIsPlainObj(sb)) continue;
-      const key = String(sb.id || "").trim();
-      if (key) bundledById.set(key, sb);
-    }
-  }
-  if (Array.isArray(rawEnc.combatants)) {
-    for (const c of rawEnc.combatants) {
-      if (_gmIsPlainObj(c) && c.kind === "statblock" && !c.customStatblock && c.statblockId && bundledById.has(String(c.statblockId))) {
-        c.customStatblock = _gmClone(bundledById.get(String(c.statblockId)));
-      }
-    }
-  }
-
-  _gmReconcileImportedEncounter(rawEnc);
+  const rawEnc = _gmAttachBundledStatblocksToRawEncounter(_gmClone(parsed.encounter), parsed);
+  const libraryPlan = planGmEncounterLibraryInterconnect(rawEnc);
+  _gmReconcileImportedEncounter(rawEnc, { registerInLibrary: false });
   const normalized = normalizeGmEncounter(rawEnc);
-  const summary = _gmSummarizeEncounterForImport(normalized, parsed);
+  const summary = _gmSummarizeEncounterForImport(normalized, parsed, libraryPlan);
   return {
     ok: true,
     payload: parsed,
     encounter: normalized,
-    summary
+    summary,
+    libraryPlan
   };
 }
 
@@ -3375,6 +3945,24 @@ function _remapGmEncounterIds(encounter, opts = {}) {
     if (c.waveId) c.waveId = waveIdMap.get(c.waveId) || null;
     if (c.squadId) c.squadId = squadIdMap.get(c.squadId) || null;
   }
+
+  function _remapSessionEffectsCombatantIds(sessObj) {
+    if (!_gmIsPlainObj(sessObj) || !Array.isArray(sessObj.effects)) return;
+    for (const eff of sessObj.effects) {
+      if (!eff || typeof eff !== "object") continue;
+      if (eff.casterCombatantId) {
+        eff.casterCombatantId = combatantIdMap.get(eff.casterCombatantId) || null;
+      }
+      if (Array.isArray(eff.targetCombatantIds) && eff.targetCombatantIds.length) {
+        eff.targetCombatantIds = eff.targetCombatantIds
+          .map(tid => combatantIdMap.get(tid))
+          .filter(Boolean);
+      }
+    }
+  }
+
+  const createdSlotIdSet = new Set(Array.isArray(opts.createdSlotIds) ? opts.createdSlotIds : []);
+
   // Second pass: remap cross-actor references inside conditions and effects
   for (const c of src.combatants) {
     if (Array.isArray(c.conditions)) {
@@ -3398,20 +3986,12 @@ function _remapGmEncounterIds(encounter, opts = {}) {
         }
       }
     }
-    for (const sessObj of [c.session, c.detachedActor?.session]) {
-      if (_gmIsPlainObj(sessObj) && Array.isArray(sessObj.effects)) {
-        for (const eff of sessObj.effects) {
-          if (!eff || typeof eff !== "object") continue;
-          if (eff.casterCombatantId) {
-            eff.casterCombatantId = combatantIdMap.get(eff.casterCombatantId) || null;
-          }
-          if (Array.isArray(eff.targetCombatantIds) && eff.targetCombatantIds.length) {
-            eff.targetCombatantIds = eff.targetCombatantIds
-              .map(tid => combatantIdMap.get(tid))
-              .filter(Boolean);
-          }
-        }
-      }
+    _remapSessionEffectsCombatantIds(c.session);
+    _remapSessionEffectsCombatantIds(c.detachedActor?.session);
+    // Remap cross-actor IDs inside newly-registered live library slot sessions (PC & companions)
+    if (!c.detached && c.slotId && createdSlotIdSet.has(c.slotId)) {
+      const actor = resolveCombatantActor(c);
+      if (actor?.session) _remapSessionEffectsCombatantIds(actor.session);
     }
     if (Array.isArray(c.inAuraSourceIds) && c.inAuraSourceIds.length) {
       c.inAuraSourceIds = c.inAuraSourceIds.map(sid => combatantIdMap.get(sid)).filter(Boolean);
@@ -3466,11 +4046,311 @@ function _gmDedupeImportedEncounterName(baseName, existingEncounters) {
   return clean + " (Imported " + n + ")";
 }
 
+function _gmResolveLibraryDecision(entry, opts = {}) {
+  const decisions = _gmIsPlainObj(opts.libraryDecisions) ? opts.libraryDecisions : null;
+  const rawDec = decisions ? decisions[entry.key] : undefined;
+  let action = entry.defaultAction;
+  let targetSlotId = entry.matchedSlotId || null;
+
+  if (typeof rawDec === "string" && rawDec.trim()) {
+    action = rawDec.trim().toLowerCase();
+  } else if (_gmIsPlainObj(rawDec)) {
+    if (typeof rawDec.action === "string" && rawDec.action.trim()) {
+      action = rawDec.action.trim().toLowerCase();
+    }
+    if (typeof rawDec.targetSlotId === "string" && rawDec.targetSlotId.trim()) {
+      targetSlotId = rawDec.targetSlotId.trim();
+    }
+  } else if (entry.matchType === "duplicate-match" && typeof opts.duplicatePolicy === "string") {
+    const pol = opts.duplicatePolicy.trim().toLowerCase();
+    if (pol === "import-new" || pol === "match-existing") {
+      action = pol;
+    }
+  }
+
+  if ((action === "link-existing" || action === "match-existing") && !targetSlotId) {
+    targetSlotId = entry.candidates?.[0]?.slotId || null;
+  }
+  if ((action === "link-existing" || action === "match-existing") && !targetSlotId) {
+    action = entry.hasPortableData ? "import-new" : "detached";
+  }
+  if (action === "import-new" && !entry.hasPortableData) {
+    action = "detached";
+  }
+  return { action, targetSlotId };
+}
+
+function _gmExecuteEncounterLibraryInterconnect(rawEnc, opts = {}) {
+  const plan = planGmEncounterLibraryInterconnect(rawEnc);
+  const combatants = Array.isArray(rawEnc?.combatants) ? rawEnc.combatants : [];
+  const slotIdMap = new Map();
+  const combatantSlotIdMap = new Map();
+  const companionIdMap = new Map();
+  const createdSlotIds = [];
+  const linkedSlotIds = [];
+  const matchedSlotIds = [];
+  const detachedCombatantIds = [];
+  const preMutatedSlotSnapshots = {};
+  const batchEntries = [];
+  const batchMeta = [];
+
+  // Map combatants by id or synthetic idx key
+  const combatantByKey = new Map();
+  for (let i = 0; i < combatants.length; i++) {
+    const c = combatants[i];
+    if (!_gmIsPlainObj(c)) continue;
+    const cKey = String(c.id || ("idx_" + i));
+    combatantByKey.set(cKey, c);
+  }
+
+  // Group linked-companion combatants by their original ownerSlotId
+  const companionsByOrigOwnerSlot = new Map();
+  for (const c of combatants) {
+    if (_gmIsPlainObj(c) && String(c.kind || "").trim().toLowerCase() === "linked-companion") {
+      const ownerKey = String(c.slotId || "").trim();
+      if (!ownerKey) continue;
+      if (!companionsByOrigOwnerSlot.has(ownerKey)) companionsByOrigOwnerSlot.set(ownerKey, []);
+      companionsByOrigOwnerSlot.get(ownerKey).push(c);
+    }
+  }
+
+  const resolvedEntryActions = new Map();
+
+  // Pass 1: Resolve PC & Custom Statblock decisions and stage batch slot creations
+  for (const entry of plan.entries) {
+    if (entry.kind === "linked-companion") continue;
+    const { action, targetSlotId } = _gmResolveLibraryDecision(entry, opts);
+    resolvedEntryActions.set(entry.key, { action, targetSlotId });
+
+    if (action === "link-existing" || action === "match-existing") {
+      if (entry.kind === "linked-pc") {
+        if (entry.originalSlotId) slotIdMap.set(entry.originalSlotId, targetSlotId);
+        for (const cId of entry.combatantIds) {
+          const c = combatantByKey.get(cId);
+          if (c) {
+            c.slotId = targetSlotId;
+            delete c.detached;
+          }
+          combatantSlotIdMap.set(cId, targetSlotId);
+        }
+      } else if (entry.kind === "statblock") {
+        if (entry.originalStatblockId) slotIdMap.set(entry.originalStatblockId, targetSlotId);
+        for (const cId of entry.combatantIds) {
+          const c = combatantByKey.get(cId);
+          if (c) c.statblockId = targetSlotId;
+          combatantSlotIdMap.set(cId, targetSlotId);
+        }
+      }
+      if (action === "match-existing") matchedSlotIds.push(targetSlotId);
+      else linkedSlotIds.push(targetSlotId);
+    } else if (action === "import-new") {
+      const repCombatant = combatantByKey.get(entry.combatantIds[0]);
+      if (!repCombatant) continue;
+
+      if (entry.kind === "linked-pc") {
+        const { fbProfile, fbSession } = _gmExtractCombatantPortableData(repCombatant);
+        const pcProfile = fbProfile ? _gmClone(fbProfile) : { id: _gmNewId("pc"), name: entry.name, isStatblock: false };
+        _gmApplyPartialProfileHpFallback(pcProfile, repCombatant.maxHp);
+        const pcSession = fbSession ? _gmNormalizeActorSession(_gmClone(fbSession)) : _gmNormalizeActorSession({});
+        if (_gmHasLegacyShadowFields(repCombatant)) {
+          _gmMigrateLegacyShadowFieldsToSession(repCombatant, pcSession);
+        }
+        // Ensure any linked-companion combatants for this PC are present in pcSession.companions[]
+        if (entry.originalSlotId && companionsByOrigOwnerSlot.has(entry.originalSlotId)) {
+          if (!Array.isArray(pcSession.companions)) pcSession.companions = [];
+          for (const compCmb of companionsByOrigOwnerSlot.get(entry.originalSlotId)) {
+            const compId = String(compCmb.companionId || "").trim();
+            const existingComp = compId ? pcSession.companions.find(x => x && x.id === compId) : null;
+            if (!existingComp) {
+              const { fbSession: compSess } = _gmExtractCombatantPortableData(compCmb);
+              if (compSess) {
+                const clonedComp = typeof normalizeCompanionSession === "function"
+                  ? normalizeCompanionSession(_gmClone(compSess))
+                  : _gmNormalizeActorSession(_gmClone(compSess));
+                if (compId) clonedComp.id = compId;
+                pcSession.companions.push(clonedComp);
+              }
+            }
+          }
+        }
+        batchEntries.push({
+          character: { profile: pcProfile, session: pcSession },
+          preferredId: entry.originalSlotId || "",
+          name: String(pcProfile.name || entry.name || "Character").trim()
+        });
+        batchMeta.push({ entry, kind: "linked-pc" });
+      } else if (entry.kind === "statblock") {
+        const pa = _gmIsPlainObj(repCombatant.portableActor) ? repCombatant.portableActor : null;
+        const sb = _gmIsPlainObj(repCombatant.customStatblock)
+          ? repCombatant.customStatblock
+          : (_gmIsPlainObj(pa?.profile?.statblock) ? pa.profile.statblock : null);
+        const sbChar = _gmBuildCustomStatblockSlotCharacter(sb, entry.name);
+        if (!sbChar) continue;
+        batchEntries.push({
+          character: sbChar,
+          preferredId: entry.originalStatblockId || "",
+          name: sbChar.profile.name
+        });
+        batchMeta.push({ entry, kind: "statblock" });
+      }
+    } else {
+      for (const cId of entry.combatantIds) {
+        const c = combatantByKey.get(cId);
+        if (c) c.detached = true;
+        detachedCombatantIds.push(cId);
+      }
+    }
+  }
+
+  // Register batch atomically
+  if (batchEntries.length > 0) {
+    const batchRes = _gmRegisterSlotsFallback(batchEntries);
+    for (let i = 0; i < batchRes.createdSlots.length; i++) {
+      const rec = batchRes.createdSlots[i];
+      const meta = batchMeta[i];
+      if (!rec || !meta) continue;
+      createdSlotIds.push(rec.id);
+      const entry = meta.entry;
+      resolvedEntryActions.set(entry.key, { action: "import-new", targetSlotId: rec.id });
+      if (meta.kind === "linked-pc") {
+        if (entry.originalSlotId) slotIdMap.set(entry.originalSlotId, rec.id);
+        for (const cId of entry.combatantIds) {
+          const c = combatantByKey.get(cId);
+          if (c) {
+            c.slotId = rec.id;
+            delete c.detached;
+          }
+          combatantSlotIdMap.set(cId, rec.id);
+        }
+      } else if (meta.kind === "statblock") {
+        if (entry.originalStatblockId) slotIdMap.set(entry.originalStatblockId, rec.id);
+        for (const cId of entry.combatantIds) {
+          const c = combatantByKey.get(cId);
+          if (c) c.statblockId = rec.id;
+          combatantSlotIdMap.set(cId, rec.id);
+        }
+      }
+    }
+  }
+
+  // Pass 2: Resolve linked-companion combatants against their owner PC slot
+  for (const entry of plan.entries) {
+    if (entry.kind !== "linked-companion") continue;
+    const cId = entry.combatantIds[0];
+    const compCmb = combatantByKey.get(cId);
+    if (!compCmb) continue;
+
+    let resolvedOwnerSlotId = null;
+    if (entry.ownerEntryKey && resolvedEntryActions.has(entry.ownerEntryKey)) {
+      const ownerRes = resolvedEntryActions.get(entry.ownerEntryKey);
+      if (ownerRes.action !== "detached" && ownerRes.targetSlotId) {
+        resolvedOwnerSlotId = ownerRes.targetSlotId;
+      }
+    } else if (entry.ownerSlotId) {
+      resolvedOwnerSlotId = slotIdMap.get(entry.ownerSlotId) || entry.ownerSlotId;
+    }
+
+    const ownerSlot = resolvedOwnerSlotId ? _gmLookupAppSlot(resolvedOwnerSlotId) : null;
+    if (!ownerSlot || !_gmIsPlainObj(ownerSlot.character)) {
+      compCmb.detached = true;
+      detachedCombatantIds.push(cId);
+      continue;
+    }
+
+    if (!_gmIsPlainObj(ownerSlot.character.session)) {
+      ownerSlot.character.session = _gmNormalizeActorSession({});
+    }
+    if (!Array.isArray(ownerSlot.character.session.companions)) {
+      ownerSlot.character.session.companions = [];
+    }
+    const comps = ownerSlot.character.session.companions;
+    const origCompId = String(compCmb.companionId || "").trim();
+    let matchedComp = origCompId ? (comps.find(x => x && x.id === origCompId) || null) : null;
+
+    if (!matchedComp) {
+      const normCompName = _gmNormKey(entry.name || compCmb.name);
+      if (normCompName) {
+        matchedComp = comps.find(x => x && _gmNormKey(x.name) === normCompName) || null;
+      }
+    }
+
+    if (matchedComp) {
+      compCmb.slotId = ownerSlot.id;
+      compCmb.companionId = matchedComp.id;
+      delete compCmb.detached;
+      if (origCompId && matchedComp.id !== origCompId) {
+        companionIdMap.set(String(entry.ownerSlotId || "") + ":" + origCompId, matchedComp.id);
+      }
+    } else {
+      // Attach imported companion to matched existing PC slot (capturing pre-snapshot for Undo!)
+      const { fbSession: compSess } = _gmExtractCombatantPortableData(compCmb);
+      if (compSess) {
+        if (!createdSlotIds.includes(ownerSlot.id) && !preMutatedSlotSnapshots[ownerSlot.id]) {
+          preMutatedSlotSnapshots[ownerSlot.id] = {
+            slotId: ownerSlot.id,
+            session: _gmClone(ownerSlot.character.session),
+            updatedAt: ownerSlot.updatedAt || null
+          };
+        }
+        const clonedComp = typeof normalizeCompanionSession === "function"
+          ? normalizeCompanionSession(_gmClone(compSess))
+          : _gmNormalizeActorSession(_gmClone(compSess));
+        if (origCompId) clonedComp.id = origCompId;
+        else if (!clonedComp.id) clonedComp.id = _gmNewId("comp");
+        comps.push(clonedComp);
+        ownerSlot.updatedAt = new Date().toISOString();
+        compCmb.slotId = ownerSlot.id;
+        compCmb.companionId = clonedComp.id;
+        delete compCmb.detached;
+      } else {
+        compCmb.detached = true;
+        detachedCombatantIds.push(cId);
+      }
+    }
+  }
+
+  _gmReconcileImportedEncounter(rawEnc, {
+    slotIdMap,
+    combatantSlotIdMap,
+    companionIdMap,
+    forceLink: true,
+    registerInLibrary: false
+  });
+
+  return {
+    plan,
+    createdSlotIds,
+    linkedSlotIds,
+    matchedSlotIds,
+    detachedCombatantIds,
+    preMutatedSlotSnapshots
+  };
+}
+
 function importGmEncounterJSON(raw, opts = {}) {
   _ensureGmStore();
   const parsed = parseGmEncounterImport(raw);
   if (!parsed.ok) return parsed;
 
+  const registerInLibrary = opts.registerInLibrary !== false;
+  const rawEnc = _gmAttachBundledStatblocksToRawEncounter(_gmClone(parsed.payload.encounter), parsed.payload);
+
+  let libraryResult = {
+    createdSlotIds: [],
+    linkedSlotIds: [],
+    matchedSlotIds: [],
+    detachedCombatantIds: [],
+    preMutatedSlotSnapshots: {},
+    plan: parsed.libraryPlan
+  };
+
+  if (registerInLibrary) {
+    libraryResult = _gmExecuteEncounterLibraryInterconnect(rawEnc, opts);
+  } else {
+    _gmReconcileImportedEncounter(rawEnc, { registerInLibrary: false });
+  }
+
+  const normalizedReady = normalizeGmEncounter(rawEnc);
   const requestedMode = String(opts.mode || "new").trim().toLowerCase();
   const targetEnc = requestedMode === "replace"
     ? _resolveTargetEncounter(opts.targetEncounterId || null)
@@ -3478,9 +4358,10 @@ function importGmEncounterJSON(raw, opts = {}) {
   const effectiveMode = requestedMode === "replace" && targetEnc ? "replace" : "new";
 
   if (effectiveMode === "replace") {
-    const remapped = _remapGmEncounterIds(parsed.encounter, {
+    const remapped = _remapGmEncounterIds(normalizedReady, {
       preserveEncounterId: true,
-      targetEncounterId: targetEnc.id
+      targetEncounterId: targetEnc.id,
+      createdSlotIds: libraryResult.createdSlotIds
     });
     if (opts.name && String(opts.name).trim()) {
       remapped.name = String(opts.name).trim();
@@ -3491,18 +4372,30 @@ function importGmEncounterJSON(raw, opts = {}) {
       {
         encounterId: targetEnc.id,
         defer: opts.defer === true,
-        notice: opts.notice !== undefined ? opts.notice : ("Replaced encounter with " + remapped.name)
+        notice: opts.notice !== undefined ? opts.notice : ("Replaced encounter with " + remapped.name),
+        createdSlotIds: libraryResult.createdSlotIds,
+        extraActorSnapshots: libraryResult.preMutatedSlotSnapshots
       }
     );
     return {
       ok: true,
       mode: "replace",
       encounter: resultEnc,
-      summary: _gmSummarizeEncounterForImport(resultEnc, parsed.payload)
+      summary: _gmSummarizeEncounterForImport(resultEnc, parsed.payload, libraryResult.plan),
+      libraryResult: {
+        createdSlotIds: libraryResult.createdSlotIds.slice(),
+        linkedSlotIds: libraryResult.linkedSlotIds.slice(),
+        matchedSlotIds: libraryResult.matchedSlotIds.slice(),
+        detachedCombatantIds: libraryResult.detachedCombatantIds.slice()
+      }
     };
   }
 
-  const remapped = _remapGmEncounterIds(parsed.encounter, { preserveEncounterId: false });
+  const prevActiveEncounterId = gmStore.activeEncounterId || null;
+  const remapped = _remapGmEncounterIds(normalizedReady, {
+    preserveEncounterId: false,
+    createdSlotIds: libraryResult.createdSlotIds
+  });
   if (opts.name && String(opts.name).trim()) {
     remapped.name = String(opts.name).trim();
   } else if (opts.dedupeName !== false) {
@@ -3516,7 +4409,32 @@ function importGmEncounterJSON(raw, opts = {}) {
   if (opts.activate !== false) {
     gmStore.activeEncounterId = remapped.id;
   }
+
+  if (opts.recordUndo !== false) {
+    const undoEntry = {
+      label: opts.label || ("Import encounter " + remapped.name),
+      removeEncounterOnUndo: true,
+      previousActiveEncounterId: prevActiveEncounterId
+    };
+    if (libraryResult.createdSlotIds.length > 0) {
+      undoEntry.createdSlotIds = libraryResult.createdSlotIds.slice();
+    }
+    if (Object.keys(libraryResult.preMutatedSlotSnapshots).length > 0) {
+      undoEntry.actorSnapshots = libraryResult.preMutatedSlotSnapshots;
+    }
+    gmStore.historyByEncounter[remapped.id] = [undoEntry];
+  }
+
   _gmNotice = opts.notice !== undefined ? String(opts.notice) : ("Imported encounter " + remapped.name);
+  if (libraryResult.createdSlotIds.length > 0 || Object.keys(libraryResult.preMutatedSlotSnapshots).length > 0) {
+    if (opts.defer === false && typeof save === "function") {
+      try { save(); } catch {}
+    } else if (typeof scheduleSave === "function") {
+      try { scheduleSave(); } catch {}
+    } else if (typeof save === "function") {
+      try { save(); } catch {}
+    }
+  }
   saveGmState({ defer: opts.defer === true });
   _notifyGmListeners("import-encounter", remapped.id);
 
@@ -3524,8 +4442,115 @@ function importGmEncounterJSON(raw, opts = {}) {
     ok: true,
     mode: "new",
     encounter: remapped,
-    summary: _gmSummarizeEncounterForImport(remapped, parsed.payload)
+    summary: _gmSummarizeEncounterForImport(remapped, parsed.payload, libraryResult.plan),
+    libraryResult: {
+      createdSlotIds: libraryResult.createdSlotIds.slice(),
+      linkedSlotIds: libraryResult.linkedSlotIds.slice(),
+      matchedSlotIds: libraryResult.matchedSlotIds.slice(),
+      detachedCombatantIds: libraryResult.detachedCombatantIds.slice()
+    }
   };
+}
+
+function reconcileDetachedGmCombatantToLibrary(combatantId, opts = {}) {
+  _ensureGmStore();
+  const enc = _resolveTargetEncounter(opts.encounterId || null);
+  if (!enc || !combatantId) return { ok: false, error: "Encounter or combatant not found." };
+  const target = enc.combatants.find(c => c && c.id === combatantId);
+  if (!target) return { ok: false, error: "Combatant not found." };
+
+  const kind = String(target.kind || "statblock").trim().toLowerCase();
+  const action = String(opts.action || "save-new").trim().toLowerCase();
+
+  if (kind === "linked-pc") {
+    if (action === "link-existing") {
+      const slot = _gmLookupAppSlot(opts.targetSlotId);
+      if (!slot || !_gmIsPlainObj(slot.character) || slot.character.profile?.isStatblock) {
+        return { ok: false, error: "Target character slot not found." };
+      }
+      const updated = transactGmEncounter(
+        opts.label || ("Link " + target.name + " to library"),
+        draft => {
+          const c = draft.combatants.find(x => x.id === combatantId);
+          if (!c) return draft;
+          c.slotId = slot.id;
+          delete c.detached;
+          delete c.detachedActor;
+          delete c.profile;
+          delete c.session;
+          return draft;
+        },
+        { encounterId: enc.id, defer: opts.defer === true }
+      );
+      return { ok: true, action: "link-existing", slotId: slot.id, encounter: updated };
+    }
+    const { fbProfile, fbSession } = _gmExtractCombatantPortableData(target);
+    if (!fbProfile && !fbSession) {
+      return { ok: false, error: "No portable character data available to save to library." };
+    }
+    const pcProfile = fbProfile ? _gmClone(fbProfile) : { id: _gmNewId("pc"), name: target.name, isStatblock: false };
+    const pcSession = fbSession ? _gmNormalizeActorSession(_gmClone(fbSession)) : _gmNormalizeActorSession({});
+    const reg = _gmRegisterSlotsFallback([{
+      character: { profile: pcProfile, session: pcSession },
+      name: String(pcProfile.name || target.name || "Character").trim()
+    }]);
+    if (!reg.createdSlots.length) return { ok: false, error: "Could not create library slot." };
+    const newSlot = reg.createdSlots[0];
+    const updated = transactGmEncounter(
+      opts.label || ("Save " + target.name + " to library"),
+      draft => {
+        const c = draft.combatants.find(x => x.id === combatantId);
+        if (!c) return draft;
+        c.slotId = newSlot.id;
+        delete c.detached;
+        delete c.detachedActor;
+        delete c.profile;
+        delete c.session;
+        return draft;
+      },
+      { encounterId: enc.id, defer: opts.defer === true, createdSlotIds: reg.createdSlotIds }
+    );
+    return { ok: true, action: "save-new", slotId: newSlot.id, createdSlotIds: reg.createdSlotIds, encounter: updated };
+  }
+
+  if (kind === "statblock" && _gmIsPlainObj(target.customStatblock)) {
+    if (action === "link-existing") {
+      const slot = _gmLookupAppSlot(opts.targetSlotId);
+      if (!slot || !slot.character?.profile?.isStatblock) {
+        return { ok: false, error: "Target statblock slot not found." };
+      }
+      const updated = transactGmEncounter(
+        opts.label || ("Link " + target.name + " to library"),
+        draft => {
+          const c = draft.combatants.find(x => x.id === combatantId);
+          if (!c) return draft;
+          c.statblockId = slot.id;
+          delete c.customStatblock;
+          return draft;
+        },
+        { encounterId: enc.id, defer: opts.defer === true }
+      );
+      return { ok: true, action: "link-existing", slotId: slot.id, encounter: updated };
+    }
+    const sbChar = _gmBuildCustomStatblockSlotCharacter(target.customStatblock, target.name);
+    const reg = _gmRegisterSlotsFallback([{ character: sbChar, name: sbChar.profile.name }]);
+    if (!reg.createdSlots.length) return { ok: false, error: "Could not create statblock library slot." };
+    const newSlot = reg.createdSlots[0];
+    const updated = transactGmEncounter(
+      opts.label || ("Save " + target.name + " to library"),
+      draft => {
+        const c = draft.combatants.find(x => x.id === combatantId);
+        if (!c) return draft;
+        c.statblockId = newSlot.id;
+        delete c.customStatblock;
+        return draft;
+      },
+      { encounterId: enc.id, defer: opts.defer === true, createdSlotIds: reg.createdSlotIds }
+    );
+    return { ok: true, action: "save-new", slotId: newSlot.id, createdSlotIds: reg.createdSlotIds, encounter: updated };
+  }
+
+  return { ok: false, error: "Combatant cannot be reconciled to library." };
 }
 
 /* ---------- Pass 7.19a: Full-Library Backup Namespace Registration (gmEncounters) ---------- */
@@ -3608,7 +4633,7 @@ function importGmBackupNamespaceData(data, opts = {}) {
     const seenIds = new Set();
     const nextEncounters = [];
     for (const rawEnc of incomingRaw) {
-      const prepped = _gmReconcileImportedEncounter(_gmClone(rawEnc), { slotIdMap });
+      const prepped = _gmReconcileImportedEncounter(_gmClone(rawEnc), { slotIdMap, registerInLibrary: false });
       const norm = normalizeGmEncounter(prepped);
       if (seenIds.has(norm.id)) {
         norm.id = _gmNewId("enc");
@@ -3635,7 +4660,7 @@ function importGmBackupNamespaceData(data, opts = {}) {
   const existingIds = new Set(gmStore.encounters.map(e => e.id));
   let importedCount = 0;
   for (const rawEnc of incomingRaw) {
-    const prepped = _gmReconcileImportedEncounter(_gmClone(rawEnc), { slotIdMap });
+    const prepped = _gmReconcileImportedEncounter(_gmClone(rawEnc), { slotIdMap, registerInLibrary: false });
     let enc = normalizeGmEncounter(prepped);
     if (existingIds.has(enc.id)) {
       enc = _remapGmEncounterIds(enc, { preserveEncounterId: false });

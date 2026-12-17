@@ -257,14 +257,41 @@ function resolveGmOverviewSaves(combatant, evalCtx = null) {
   const out = GM_OVERVIEW_ABILITIES.map(ab => {
     const baseSv = baseline && baseline.savesByAbility ? baseline.savesByAbility[ab.key] : null;
     let total = Number.isFinite(Number(storedSaves[ab.key])) ? Math.trunc(Number(storedSaves[ab.key])) : 0;
+    const saveBonusDice = [];
+    const pushSaveDie = d => {
+      const s = String(d || "").trim();
+      if (!s) return;
+      const m = s.match(/([+−-])?\s*(\d+d\d+)/i);
+      const token = m ? ((m[1] === "-" || m[1] === "−" ? "−" : "+") + m[2].toLowerCase()) : s;
+      if (token && !saveBonusDice.includes(token)) saveBonusDice.push(token);
+    };
     if (baseSv && Number.isFinite(Number(baseSv.total))) {
       total = Math.trunc(Number(baseSv.total));
+      if (Array.isArray(baseSv.saveBonusDice)) baseSv.saveBonusDice.forEach(pushSaveDie);
     } else if (ctx.profile && typeof savingThrowTotal === "function" && (combatant.kind === "linked-pc" || ctx.profile.isStatblock)) {
       try {
         const st = savingThrowTotal(ctx.profile, ctx.session, ab.key);
         const val = typeof st === "object" && st !== null ? st.total : st;
         if (Number.isFinite(Number(val))) total = Math.trunc(Number(val));
+        if (st && Array.isArray(st.saveBonusDice)) st.saveBonusDice.forEach(pushSaveDie);
       } catch {}
+    }
+    if (Array.isArray(combatant?.saveBonusDice)) {
+      combatant.saveBonusDice.forEach(pushSaveDie);
+    }
+    if (ctx.session && Array.isArray(ctx.session.effects)) {
+      for (const raw of ctx.session.effects) {
+        if (!raw || typeof raw !== "object") continue;
+        const name = String(raw.name || "").trim();
+        if (!name) continue;
+        const rec = typeof powerRecord === "function" ? powerRecord(name) : null;
+        if (rec?.effects?.targetDebuff && raw.fromConcentration) continue;
+        if (raw.targetScope === "allies") continue;
+        const sb = rec?.effects?.saveBonus || raw.saveBonus;
+        if (typeof sb === "string" && /\d+d\d+/i.test(sb)) {
+          pushSaveDie(sb);
+        }
+      }
     }
 
     let mode = baseSv ? baseSv.mode : null;
@@ -298,7 +325,8 @@ function resolveGmOverviewSaves(combatant, evalCtx = null) {
 
     const hasAdv = Boolean(mode?.advantage);
     const hasDis = Boolean(mode?.disadvantage);
-    const hasCond = Boolean(mode?.badgeConditional || mode?.conditional);
+    const badgeCond = mode && mode.badgeConditional !== undefined ? mode.badgeConditional : mode?.conditional;
+    const hasCond = Boolean(badgeCond);
     const isAutoFail = Boolean(mode?.automatic);
 
     let badgeKind = "";
@@ -329,11 +357,16 @@ function resolveGmOverviewSaves(combatant, evalCtx = null) {
       hintLines.push("Concentration bonus: +" + mode.concentrationBonus);
     }
 
+    const signedVal = typeof formatToHitDisplay === "function"
+      ? formatToHitDisplay(total, saveBonusDice)
+      : _gmOvSigned(total);
+
     return {
       ability: ab.key,
       short: ab.short,
       total,
-      signed: _gmOvSigned(total),
+      signed: signedVal,
+      saveBonusDice,
       mode,
       badgeKind,
       badgeText,
@@ -819,45 +852,188 @@ function clearGmStageViewOverride() {
 
 /* ---------- Popover Inspectors (Reusing Shared showMathPopover) ---------- */
 
+function _gmOvRuleLink(label, source, evalCtx = null) {
+  const txt = String(label || "").trim();
+  if (!txt) return "";
+  if (typeof createRuleLink !== "function" || typeof document === "undefined") return txt;
+  const opts = {};
+  if (evalCtx?.profile) opts.profile = evalCtx.profile;
+  if (evalCtx?.session) opts.session = evalCtx.session;
+  const node = createRuleLink(txt, source || txt, opts);
+  return node || txt;
+}
+
+function _gmOvLinkList(items, evalCtx = null, kind = null) {
+  const list = (Array.isArray(items) ? items : String(items || "").split(/\s*[,;]\s*/))
+    .map(s => String(s || "").trim())
+    .filter(Boolean);
+  if (!list.length) return "";
+  if (typeof createRuleLink !== "function" || typeof document === "undefined") return list.join(", ");
+  const frag = document.createDocumentFragment();
+  list.forEach((item, idx) => {
+    if (idx > 0) frag.appendChild(document.createTextNode(", "));
+    const cleanName = item.replace(/\s*\([^)]*\)\s*$/, "").trim();
+    const src = kind ? { kind, name: cleanName } : cleanName;
+    const node = _gmOvRuleLink(item, src, evalCtx);
+    frag.appendChild(typeof node === "string" ? document.createTextNode(node) : node);
+  });
+  return frag;
+}
+
 function _gmOvOpenDefensePopover(btn, row) {
   if (typeof showMathPopover !== "function") return;
   const raw = row.defenseProfile || {};
+  const evalCtx = row.combatant ? _gmOvActorEvalContext(row.combatant) : null;
+  let acFormula = null;
+  if (evalCtx?.profile && evalCtx?.session && typeof armorStats === "function") {
+    try {
+      const ar = armorStats(evalCtx.profile, evalCtx.session);
+      const fp = ar?.formulaParts || null;
+      if (ar && Number.isFinite(Number(ar.value)) && fp) {
+        const terms = [];
+        if (fp.acOverride !== null && fp.acOverride !== undefined && Number.isFinite(Number(fp.acOverride))) {
+          terms.push({ label: "Armor Class Override", value: fp.acOverride });
+        } else if (ar.armor) {
+          terms.push({
+            label: ar.armor.name || "Armor",
+            value: Number.isFinite(Number(fp.base)) ? fp.base : row.ac,
+            source: ar.armor.name ? { kind: "equipment", name: ar.armor.name } : null
+          });
+          if (Number(fp.armorDex) !== 0 && Number.isFinite(Number(fp.armorDex))) {
+            terms.push({ label: "Dexterity", value: fp.armorDex, signed: true });
+          }
+        } else if (evalCtx.profile.isStatblock) {
+          terms.push({
+            label: ar.unarmoredLabel || "Base Armor Class",
+            value: Number.isFinite(Number(fp.base)) ? fp.base : row.ac
+          });
+        } else {
+          terms.push({ label: "Unarmored Base", value: Number.isFinite(Number(fp.base)) ? (fp.base - (Number(fp.dex) || 0) - (fp.allowUnarmored ? (Number(fp.unarmoredExtra) || 0) : 0)) : 10 });
+          if (Number(fp.dex) !== 0 && Number.isFinite(Number(fp.dex))) {
+            terms.push({ label: "Dexterity", value: fp.dex, signed: true });
+          }
+          if (fp.allowUnarmored && fp.unarmoredAbility && Number(fp.unarmoredExtra) !== 0 && Number.isFinite(Number(fp.unarmoredExtra))) {
+            terms.push({ label: fp.unarmoredAbility, value: fp.unarmoredExtra, signed: true });
+          }
+        }
+        if (Number(fp.shieldBonus) > 0) {
+          terms.push({
+            label: ar.shield?.name || "Shield",
+            value: fp.shieldBonus,
+            signed: true,
+            source: ar.shield?.name ? { kind: "equipment", name: ar.shield.name } : null
+          });
+        }
+        const totalMods = (Number(fp.exportBonus) || 0) + (Number(fp.allEffectBonus) || 0) + (Number(fp.itemACBonus) || 0) + (Number(fp.manualACMod) || 0);
+        if (totalMods !== 0) {
+          terms.push({ label: "Modifiers", value: totalMods, signed: true });
+        }
+        const liveDelta = Number(row.ac) - Number(ar.value);
+        if (Number.isFinite(liveDelta) && liveDelta !== 0) {
+          terms.push({ label: "Encounter Modifiers", value: liveDelta, signed: true });
+        }
+        if (terms.length) {
+          acFormula = {
+            rule: ar.armor ? "Armor + Dexterity + Shield + Modifiers" : "Base Armor Class + Modifiers",
+            terms,
+            total: String(row.ac)
+          };
+        }
+      }
+    } catch {}
+  }
+  if (!acFormula) {
+    const baseAc = Number.isFinite(Number(row.combatant?.ac)) ? Math.trunc(Number(row.combatant.ac)) : row.ac;
+    const delta = row.ac - baseAc;
+    const terms = [{ label: "Base Armor Class", value: baseAc }];
+    if (delta !== 0) terms.push({ label: "Active Modifiers", value: delta, signed: true });
+    acFormula = {
+      rule: "Base Armor Class + Active Modifiers",
+      terms,
+      total: String(row.ac)
+    };
+  }
   const facts = [
-    ["Armor Class", String(row.ac)],
+    ["Armor Class", _gmOvRuleLink("Armor Class " + row.ac, { kind: "sourcebook", id: "armor-class", name: "Armor Class" }, evalCtx)],
     ["Vulnerabilities", (raw.vulnerabilities || []).join(", ")],
     ["Damage Immunities", (raw.immunities || []).join(", ")],
     ["Damage Resistances", (raw.resistances || []).join(", ")],
-    ["Condition Immunities", (raw.conditionImmunities || []).join(", ")],
+    ["Condition Immunities", _gmOvLinkList(raw.conditionImmunities || [], evalCtx, "condition")],
     ["Senses", (raw.senses || []).join(", ")]
   ];
   const note = (raw.tacticalNotes || []).slice(0, 4).join(" ");
-  showMathPopover(btn, row.name + " — Defenses", facts, note);
+  showMathPopover(btn, row.name + " — Defenses", facts, note, [], acFormula);
 }
 
 function _gmOvOpenHpPopover(btn, row) {
   if (typeof showMathPopover !== "function") return;
+  const evalCtx = row.combatant ? _gmOvActorEvalContext(row.combatant) : null;
   const statusLabel = row.hp <= 0
     ? "0 HP"
     : (row.hpTone === "low" ? "Critical (\u2264 25%)" : (row.hpTone === "mid" ? "Bloodied (\u2264 50%)" : "Healthy"));
+  const hpTerms = [{ label: "Current HP", value: row.hp }];
+  if (row.tempHp > 0) hpTerms.push({ label: "Temp HP", value: row.tempHp, signed: true });
+  const hpFormula = {
+    rule: row.tempHp > 0 ? "Current HP + Temp HP (Max " + row.maxHp + ")" : "Current HP / Max HP",
+    terms: hpTerms,
+    total: row.tempHp > 0 ? (row.hp + " / " + row.maxHp + " (+" + row.tempHp + ")") : (row.hp + " / " + row.maxHp)
+  };
   const facts = [
-    ["Current HP", row.hp + " / " + row.maxHp + " (" + row.hpPct + "%)"],
+    ["Current HP", _gmOvRuleLink(row.hp + " / " + row.maxHp + " (" + row.hpPct + "%)", { kind: "sourcebook", id: "hit-points", name: "Hit Points" }, evalCtx)],
     ["Temp HP", row.tempHp > 0 ? ("+" + row.tempHp) : "None"],
     ["Status", statusLabel],
     ["Armor Class", String(row.ac)],
-    ["Concentration", row.concentration || ""]
+    ["Concentration", row.concentration ? _gmOvRuleLink(row.concentration, row.concentration, evalCtx) : ""]
   ];
   if (row.defenseFlags.length) {
     for (const f of row.defenseFlags) {
       facts.push([f.label, f.detail]);
     }
   }
-  showMathPopover(btn, row.name + " — Hit Points", facts);
+  showMathPopover(btn, row.name + " — Hit Points", facts, "", [], hpFormula);
 }
 
 function _gmOvOpenSavePopover(btn, row, sv) {
   if (typeof showMathPopover !== "function") return;
+  const evalCtx = row.combatant ? _gmOvActorEvalContext(row.combatant) : null;
+  const terms = [];
+  let ruleText = "1d20 + " + sv.ability + " Modifier + Proficiency + Bonuses";
+  let builtFromBreakdown = false;
+  if (evalCtx?.profile && evalCtx?.session && typeof savingThrowTotal === "function" && (row.combatant?.kind === "linked-pc" || evalCtx.profile.isStatblock)) {
+    try {
+      const st = savingThrowTotal(evalCtx.profile, evalCtx.session, sv.ability);
+      if (st && typeof st === "object" && st.importTweakOverride == null && !(evalCtx.profile.isStatblock && evalCtx.profile.statblock?.saves && Number.isFinite(evalCtx.profile.statblock.saves[sv.ability]))) {
+        if (Number.isFinite(Number(st.baseMod))) {
+          terms.push({ label: sv.ability + " Modifier", value: st.baseMod, signed: true });
+        }
+        const profBonus = (Number(st.saveRank) || 0) * (Number(evalCtx.profile.proficiency) || 0);
+        if (profBonus !== 0) {
+          terms.push({ label: st.saveRank >= 2 ? "Expertise" : "Proficiency", value: profBonus, signed: true });
+        }
+        const otherBonus = (Number(st.adaptBonus) || 0) + (Number(st.effectBonus) || 0) + (Number(st.itemSaveBonus) || 0) + (Number(st.importTweakBonus) || 0) + (Number(st.manualMod) || 0);
+        if (otherBonus !== 0) {
+          terms.push({ label: "Bonuses", value: otherBonus, signed: true });
+        }
+        if (terms.length) builtFromBreakdown = true;
+      }
+    } catch {}
+  }
+  if (!builtFromBreakdown) {
+    ruleText = "1d20 + " + sv.ability + " Saving Throw";
+    terms.push({ label: sv.ability + " Save", value: sv.total, signed: true });
+  }
+  if (Array.isArray(sv.saveBonusDice) && sv.saveBonusDice.length) {
+    for (const d of sv.saveBonusDice) {
+      terms.push({ value: d });
+    }
+  }
+  const saveFormula = {
+    rule: ruleText,
+    terms,
+    total: sv.signed
+  };
   const facts = [
-    ["Saving Throw", sv.ability + " " + sv.signed],
+    ["Saving Throw", _gmOvRuleLink(sv.ability + " " + sv.signed, { kind: "sourcebook", id: "saving-throws", name: "Saving Throws" }, evalCtx)],
     ["Roll State", sv.badgeKind === "auto-fail"
       ? "Automatic failure"
       : (sv.badgeKind === "adv"
@@ -865,14 +1041,14 @@ function _gmOvOpenSavePopover(btn, row, sv) {
         : (sv.badgeKind === "dis"
           ? "Disadvantage"
           : (sv.badgeKind === "cancel" ? "Advantage + Disadvantage (Normal)" : "Normal")))],
-    ["Advantage", sv.mode?.advantage || ""],
-    ["Disadvantage", sv.mode?.disadvantage || ""]
+    ["Advantage", sv.mode?.advantage ? _gmOvLinkList(sv.mode.advantage, evalCtx) : ""],
+    ["Disadvantage", sv.mode?.disadvantage ? _gmOvLinkList(sv.mode.disadvantage, evalCtx) : ""]
   ];
   if (sv.ability === "Constitution" && Number(sv.mode?.concentrationBonus) > 0) {
     facts.push(["Concentration Bonus", "+" + sv.mode.concentrationBonus]);
   }
   const note = sv.mode?.conditional || "";
-  showMathPopover(btn, row.name + " — " + sv.ability + " Save", facts, note);
+  showMathPopover(btn, row.name + " — " + sv.ability + " Save", facts, note, [], saveFormula);
 }
 
 function _gmOvLookupConditionRules(condName) {
@@ -909,24 +1085,194 @@ function _gmOvFormatDurationSummary(cond) {
 
 function _gmOvOpenConditionPopover(btn, row, cond) {
   if (typeof showMathPopover !== "function") return;
+  const evalCtx = row.combatant ? _gmOvActorEvalContext(row.combatant) : null;
+  const condLabel = cond.level ? (cond.name + " (Level " + cond.level + ")") : cond.name;
+  const condFormula = {
+    rule: "Active Condition",
+    terms: [{
+      label: cond.name,
+      value: cond.level ? ("Level " + cond.level) : "Active",
+      source: { kind: "condition", name: cond.name }
+    }]
+  };
   const facts = [
-    ["Condition", cond.level ? (cond.name + " (Level " + cond.level + ")") : cond.name],
-    ["Source", cond.source || ""],
+    ["Condition", _gmOvRuleLink(condLabel, { kind: "condition", name: cond.name }, evalCtx)],
+    ["Source", cond.source ? _gmOvRuleLink(cond.source, cond.source, evalCtx) : ""],
     ["Save DC", cond.saveDc ? ((cond.saveAbility ? cond.saveAbility + " " : "") + "DC " + cond.saveDc) : ""],
     ["Duration", _gmOvFormatDurationSummary(cond)],
     ["Note", cond.note || ""]
   ];
   const catalogRules = _gmOvLookupConditionRules(cond.name);
   const bodyNote = catalogRules || cond.note || "";
-  showMathPopover(btn, row.name + " — " + cond.name, facts, bodyNote);
+  showMathPopover(btn, row.name + " — " + cond.name, facts, bodyNote, [], condFormula);
 }
 
 /* ---------- DOM Rendering for Core Overview Table ---------- */
 
 function _gmOvSideTagClass(side) {
-  if (side === "party" || side === "ally") return "gmTag is-party";
-  if (side === "enemy") return "gmTag is-enemy";
-  return "gmTag";
+  const s = String(side || "").toLowerCase();
+  if (s === "party") return "gmOvSideBtn is-party";
+  if (s === "ally") return "gmOvSideBtn is-ally";
+  if (s === "enemy") return "gmOvSideBtn is-enemy";
+  return "gmOvSideBtn is-neutral";
+}
+
+function _gmOvBuildSideButtonContent(side) {
+  return [
+    _gmOvEl("span", { className: "gmOvSideDot", "aria-hidden": "true" }),
+    _gmOvEl("span", { className: "gmOvSideLabel" }, _gmOvSideText(side))
+  ];
+}
+
+let _gmOvOverflowMenuEl = null;
+let _gmOvOverflowTriggerEl = null;
+let _gmOvOverflowCleanup = null;
+
+function _closeGmOvOverflowMenu(restoreFocus = false) {
+  const trigger = _gmOvOverflowTriggerEl;
+  if (_gmOvOverflowCleanup) {
+    try { _gmOvOverflowCleanup(); } catch {}
+    _gmOvOverflowCleanup = null;
+  }
+  if (_gmOvOverflowMenuEl) {
+    _gmOvOverflowMenuEl.remove();
+    _gmOvOverflowMenuEl = null;
+  }
+  if (trigger) {
+    trigger.setAttribute("aria-expanded", "false");
+  }
+  _gmOvOverflowTriggerEl = null;
+  if (restoreFocus && trigger && typeof trigger.focus === "function") {
+    try { trigger.focus(); } catch {}
+  }
+}
+
+function _openGmOvOverflowMenu(triggerBtn, row, enc) {
+  if (!triggerBtn || !row || typeof document === "undefined") return;
+  if (_gmOvOverflowMenuEl && _gmOvOverflowTriggerEl === triggerBtn) {
+    _closeGmOvOverflowMenu(false);
+    return;
+  }
+  _closeGmOvOverflowMenu(false);
+
+  const c = row.combatant;
+  const isHiddenNow = Boolean(c && c.gmHidden);
+  const openEditId = typeof getGmQuickEditCombatantId === "function" ? getGmQuickEditCombatantId(enc) : null;
+  const isEditOpen = Boolean(c && openEditId === c.id);
+
+  const items = [];
+
+  const hideItem = _gmOvEl("button", {
+    type: "button",
+    className: "invOverflowItem" + (isHiddenNow ? " is-active" : ""),
+    role: "menuitem",
+    "data-gm-ov-hide-btn": row.id,
+    "aria-pressed": String(isHiddenNow),
+    "aria-label": (isHiddenNow ? "Reveal " : "Hide ") + row.name
+  }, isHiddenNow ? "Reveal" : "Hide");
+  hideItem.addEventListener("click", () => {
+    _closeGmOvOverflowMenu(false);
+    if (typeof setGmCombatantHidden === "function") {
+      setGmCombatantHidden(row.id, !isHiddenNow);
+      if (typeof _syncHostTopBarAndFeedback === "function") {
+        _syncHostTopBarAndFeedback((!isHiddenNow ? "Hidden " : "Revealed ") + row.name + ".");
+      }
+    }
+  });
+  items.push(hideItem);
+
+  const editItem = _gmOvEl("button", {
+    type: "button",
+    className: "invOverflowItem" + (isEditOpen ? " is-active" : ""),
+    role: "menuitem",
+    "data-gm-quick-edit-btn": row.id,
+    "aria-expanded": String(isEditOpen),
+    "aria-label": "Quick edit " + row.name
+  }, isEditOpen ? "Close Edit" : "Edit");
+  editItem.addEventListener("click", () => {
+    _closeGmOvOverflowMenu(false);
+    if (typeof setGmQuickEditCombatantId === "function") {
+      setGmQuickEditCombatantId(isEditOpen ? null : row.id, enc ? enc.id : null);
+    }
+  });
+  items.push(editItem);
+
+  if (c && typeof createGmOpenFullSheetButton === "function") {
+    const nativeSheetBtn = createGmOpenFullSheetButton(c, enc, { compact: true, hideIfUnavailable: true });
+    if (nativeSheetBtn) {
+      const sheetItem = _gmOvEl("button", {
+        type: "button",
+        className: "invOverflowItem",
+        role: "menuitem",
+        "data-gm-open-sheet-btn": row.id,
+        "aria-label": "Open full sheet for " + row.name
+      }, "Full sheet");
+      sheetItem.addEventListener("click", () => {
+        _closeGmOvOverflowMenu(false);
+        nativeSheetBtn.click();
+      });
+      items.push(sheetItem);
+    }
+  }
+
+  const menu = _gmOvEl("div", {
+    id: "gmOvOverflowMenu",
+    className: "invOverflowMenu gmOvOverflowMenu",
+    role: "menu",
+    "aria-label": "Actions for " + row.name
+  }, items);
+  document.body.appendChild(menu);
+
+  const rect = triggerBtn.getBoundingClientRect();
+  const mRect = menu.getBoundingClientRect();
+  const top = Math.min(window.innerHeight - mRect.height - 8, rect.bottom + 4);
+  const left = Math.max(8, Math.min(window.innerWidth - mRect.width - 8, rect.right - mRect.width));
+  menu.style.top = Math.max(8, top) + "px";
+  menu.style.left = left + "px";
+
+  triggerBtn.setAttribute("aria-expanded", "true");
+  _gmOvOverflowMenuEl = menu;
+  _gmOvOverflowTriggerEl = triggerBtn;
+
+  const onKeyDown = ev => {
+    const btns = Array.from(menu.querySelectorAll('[role="menuitem"]'));
+    if (!btns.length) return;
+    const idx = btns.indexOf(document.activeElement);
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      _closeGmOvOverflowMenu(true);
+    } else if (ev.key === "ArrowDown") {
+      ev.preventDefault();
+      btns[(idx + 1 + btns.length) % btns.length].focus();
+    } else if (ev.key === "ArrowUp") {
+      ev.preventDefault();
+      btns[(idx - 1 + btns.length) % btns.length].focus();
+    } else if (ev.key === "Home") {
+      ev.preventDefault();
+      btns[0].focus();
+    } else if (ev.key === "End") {
+      ev.preventDefault();
+      btns[btns.length - 1].focus();
+    }
+  };
+  const onDocClick = ev => {
+    if (!menu.contains(ev.target) && ev.target !== triggerBtn && !triggerBtn.contains(ev.target)) {
+      _closeGmOvOverflowMenu(false);
+    }
+  };
+  const onScroll = () => _closeGmOvOverflowMenu(false);
+
+  document.addEventListener("keydown", onKeyDown, true);
+  setTimeout(() => document.addEventListener("click", onDocClick, true), 0);
+  window.addEventListener("scroll", onScroll, true);
+
+  _gmOvOverflowCleanup = () => {
+    document.removeEventListener("keydown", onKeyDown, true);
+    document.removeEventListener("click", onDocClick, true);
+    window.removeEventListener("scroll", onScroll, true);
+  };
+
+  if (items[0] && typeof items[0].focus === "function") items[0].focus();
 }
 
 function _gmOvSideText(side) {
@@ -1247,11 +1593,11 @@ function _renderGmOverviewRow(row, enc, opts = {}) {
   );
   const sideBtn = _gmOvEl("button", {
     type: "button",
-    className: _gmOvSideTagClass(row.side) + " gmOvSideBtn" + (isSideEditorOpen ? " is-selected" : ""),
+    className: _gmOvSideTagClass(row.side) + (isSideEditorOpen ? " is-selected" : ""),
     "data-gm-ov-side-btn": row.id,
     "aria-expanded": String(isSideEditorOpen),
     "aria-label": "Change side for " + row.name + " (currently " + _gmOvSideText(row.side) + ")"
-  }, _gmOvSideText(row.side));
+  }, _gmOvBuildSideButtonContent(row.side));
   sideBtn.addEventListener("click", ev => {
     ev.stopPropagation();
     if (isSideEditorOpen) {
@@ -1263,7 +1609,7 @@ function _renderGmOverviewRow(row, enc, opts = {}) {
     }
     if (typeof renderGmWorkspace === "function") renderGmWorkspace();
   });
-  const metaTags = [sideBtn];
+  const metaTags = [];
   if (row.isActing) metaTags.push(_gmOvEl("span", { className: "gmTag is-acting" }, "Acting"));
   if (row.squadName && !isSquadMember) metaTags.push(_gmOvEl("span", { className: "gmTag" }, row.squadName));
   if (row.zone) metaTags.push(_gmOvEl("span", { className: "gmTag" }, row.zone));
@@ -1289,9 +1635,8 @@ function _renderGmOverviewRow(row, enc, opts = {}) {
     className: "gmOvReactBtn" + (isBlocked ? " is-blocked" : (isUsed ? " is-used" : " is-ready")),
     "data-gm-reaction-btn": row.id,
     "aria-pressed": String(isUsed),
-    "aria-label": row.name + " reaction: " + (isBlocked ? "blocked" : (isUsed ? "used" : "ready")),
-    disabled: isBlocked,
-    title: isBlocked ? (row.reactionBlockedReason || "Reactions unavailable") : null
+    "aria-label": row.name + " reaction: " + (isBlocked ? ("blocked (" + (row.reactionBlockedReason || "Reactions unavailable") + ")") : (isUsed ? "used" : "ready")),
+    disabled: isBlocked
   }, isBlocked ? "React: Blocked" : (isUsed ? "React: Used" : "React: Ready"));
 
   if (!isBlocked) {
@@ -1328,14 +1673,22 @@ function _renderGmOverviewRow(row, enc, opts = {}) {
   const actorLeft = _gmOvEl("span", { className: "gmOvActorLead" }, [
     selectCheck,
     showMemberIdx ? _gmOvEl("span", { className: "gmOvMemberIdx" }, "#" + memberIndex) : null,
-    nameBtn
+    nameBtn,
+    sideBtn
   ]);
-  const openSheetBtn = (row.combatant && typeof createGmOpenFullSheetButton === "function")
-    ? createGmOpenFullSheetButton(row.combatant, enc, { compact: true, hideIfUnavailable: true })
-    : null;
-  const actorRight = openSheetBtn
-    ? _gmOvEl("span", { className: "gmOvActorRight" }, [openSheetBtn, reactBtn])
-    : reactBtn;
+  const overflowBtn = _gmOvEl("button", {
+    type: "button",
+    className: "gmOvOverflowBtn",
+    "data-gm-ov-overflow-btn": row.id,
+    "aria-haspopup": "menu",
+    "aria-expanded": "false",
+    "aria-label": "More actions for " + row.name
+  }, "⋯");
+  overflowBtn.addEventListener("click", ev => {
+    ev.stopPropagation();
+    _openGmOvOverflowMenu(overflowBtn, row, enc);
+  });
+  const actorRight = _gmOvEl("span", { className: "gmOvActorRight" }, [reactBtn, overflowBtn]);
   // Pass 7.17z.6b (shared helper): Linked-companion control toggle & milestone status pills
   const compRowEl = row.combatant
     ? renderGmCompanionControlGroup(row.combatant, enc, {
@@ -1565,11 +1918,11 @@ function _renderGmSquadHeaderRow(group, enc) {
   );
   const sqSideBtn = _gmOvEl("button", {
     type: "button",
-    className: _gmOvSideTagClass(group.side) + " gmOvSideBtn" + (isSqSideEditorOpen ? " is-selected" : ""),
+    className: _gmOvSideTagClass(group.side) + (isSqSideEditorOpen ? " is-selected" : ""),
     "data-gm-ov-squad-side-btn": group.squadId,
     "aria-expanded": String(isSqSideEditorOpen),
     "aria-label": "Change side for " + group.squadName + " (currently " + _gmOvSideText(group.side) + ")"
-  }, _gmOvSideText(group.side));
+  }, _gmOvBuildSideButtonContent(group.side));
   sqSideBtn.addEventListener("click", ev => {
     ev.stopPropagation();
     if (isSqSideEditorOpen) {
@@ -1623,9 +1976,22 @@ function _renderGmSquadHeaderRow(group, enc) {
     _gmOvEl("div", { className: "gmOvTagRow" }, metaTags)
   ]);
 
-  const acCell = _gmOvEl("td", { className: "gmOvCell gmOvCell--ac", "data-col": "AC" }, [
-    _gmOvEl("span", { className: "gmOvSquadAc" }, group.acSummary)
-  ]);
+  const sqAcBtn = _gmOvEl("button", {
+    type: "button",
+    className: "gmOvAcBtn gmOvSquadAcBtn",
+    "data-gm-squad-ac-btn": group.squadId,
+    "aria-label": group.squadName + " Armor Class " + group.acSummary + " — inspect defenses"
+  }, String(group.acSummary));
+  sqAcBtn.addEventListener("click", () => {
+    const repRow = group.representativeRow || (Array.isArray(group.allActiveMembers) && group.allActiveMembers[0]) || null;
+    if (repRow) {
+      _gmOvOpenDefensePopover(sqAcBtn, repRow);
+    } else if (typeof setGmSquadCollapsed === "function") {
+      setGmSquadCollapsed(group.squadId, false);
+      if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+    }
+  });
+  const acCell = _gmOvEl("td", { className: "gmOvCell gmOvCell--ac", "data-col": "AC" }, [sqAcBtn]);
 
   const hpFill = _gmOvEl("i", {
     className: "gmHpFill" + (group.hpTone !== "high" ? (" is-" + group.hpTone) : "")
@@ -1634,17 +2000,40 @@ function _renderGmSquadHeaderRow(group, enc) {
   const hpText = group.totalTempHp > 0
     ? (group.totalHp + " / " + group.totalMaxHp + " (+" + group.totalTempHp + ")")
     : (group.totalHp + " / " + group.totalMaxHp);
-  const hpCell = _gmOvEl("td", { className: "gmOvCell gmOvCell--hp", "data-col": "HP" }, [
-    _gmOvEl("div", { className: "gmOvSquadHpBox" }, [
-      _gmOvEl("div", { className: "gmOvSquadHpHead" }, [
-        _gmOvEl("span", { className: "gmOvHpText" }, hpText),
-        group.damagedCount > 0
-          ? _gmOvEl("span", { className: "gmOvSquadHpSub" }, group.damagedCount + " dmg")
-          : null
-      ]),
-      _gmOvEl("span", { className: "gmHpTrack", "aria-hidden": "true" }, [hpFill])
-    ])
+  const sqHpBtn = _gmOvEl("button", {
+    type: "button",
+    className: "gmOvHpBtn gmOvSquadHpBtn" + (group.hpTone !== "high" ? (" is-" + group.hpTone) : ""),
+    "data-gm-squad-hp-btn": group.squadId,
+    "data-hp-tone": group.hpTone,
+    "aria-expanded": String(group.expanded),
+    "aria-label": group.squadName + " Hit Points " + hpText + " — " + (group.expanded ? "focus squad members" : "expand squad members")
+  }, [
+    _gmOvEl("span", { className: "gmOvSquadHpHead" }, [
+      _gmOvEl("span", { className: "gmOvHpText" }, hpText),
+      group.damagedCount > 0
+        ? _gmOvEl("span", { className: "gmOvSquadHpSub" }, group.damagedCount + " dmg")
+        : null
+    ]),
+    _gmOvEl("span", { className: "gmHpTrack", "aria-hidden": "true" }, [hpFill])
   ]);
+  sqHpBtn.addEventListener("click", () => {
+    if (typeof closeMathPopover === "function") {
+      try { closeMathPopover({ restoreFocus: false }); } catch {}
+    }
+    if (!group.expanded && typeof setGmSquadCollapsed === "function") {
+      setGmSquadCollapsed(group.squadId, false);
+      if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+    }
+    const firstMemberId = (Array.isArray(group.allActiveMembers) && group.allActiveMembers[0]?.id) || "";
+    const focusSel = firstMemberId
+      ? ('[data-gm-hp-btn="' + firstMemberId + '"]')
+      : ('tr[data-gm-squad-member="' + group.squadId + '"] [data-gm-hp-btn]');
+    const targetHpBtn = document.querySelector(focusSel);
+    if (targetHpBtn && typeof targetHpBtn.focus === "function") {
+      try { targetHpBtn.focus(); } catch {}
+    }
+  });
+  const hpCell = _gmOvEl("td", { className: "gmOvCell gmOvCell--hp", "data-col": "HP" }, [sqHpBtn]);
 
   let savesContent;
   if (group.uniformSaves && group.representativeRow) {
@@ -1907,41 +2296,15 @@ function _renderGmDefeatedTray(enc, defeatedRows) {
 }
 
 function renderGmOverviewTable(stageEl, ctx) {
+  _closeGmOvOverflowMenu(false);
   const enc = ctx?.encounter || null;
   if (enc) _gmOvSyncUiEncounter(enc);
   const order = Array.isArray(ctx?.order) ? ctx.order : [];
   const actingEntry = ctx?.actingEntry || null;
   const inspectedEntry = ctx?.inspectedEntry || null;
   const targetEntry = inspectedEntry || actingEntry || order[0] || null;
-  const isDivergent = Boolean(ctx?.isDivergent);
-
+  // CV-12: Overview mode shows all combatants at once, so #gmDivergeNotice is hidden here.
   const nodes = [];
-
-  if (isDivergent && actingEntry && targetEntry) {
-    const startHereInline = _gmOvEl("button", {
-      type: "button",
-      className: "gmSecondaryBtn"
-    }, "Start turn here");
-    startHereInline.addEventListener("click", () => {
-      const res = typeof jumpToGmTurn === "function" ? jumpToGmTurn(targetEntry.turnKey) : null;
-      if (res && res.ok) {
-        if (typeof setGmInspectedTurnKey === "function") setGmInspectedTurnKey(targetEntry.turnKey, { render: false });
-        if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-        if (typeof _syncHostTopBarAndFeedback === "function") _syncHostTopBarAndFeedback("Started turn for " + targetEntry.name + ".");
-      }
-    });
-    const returnInline = _gmOvEl("button", {
-      type: "button",
-      className: "gmSecondaryBtn gmReturnBtn"
-    }, "Return to acting");
-    returnInline.addEventListener("click", () => {
-      if (typeof returnGmToActingTurn === "function") returnGmToActingTurn();
-    });
-    nodes.push(_gmOvEl("div", { id: "gmDivergeNotice", className: "gmDivergeNotice" }, [
-      _gmOvEl("span", null, "Inspecting " + targetEntry.name + " while " + actingEntry.name + " is acting."),
-      _gmOvEl("div", { className: "gmDivergeActions" }, [startHereInline, returnInline])
-    ]));
-  }
 
   if (targetEntry && (typeof document === "undefined" || !document.getElementById("gmHeaderViewToggle"))) {
     nodes.push(_renderGmStageViewSwitcher(enc, targetEntry, "overview"));
@@ -2050,7 +2413,7 @@ function renderGmOverviewTable(stageEl, ctx) {
       id: "gmAoESelectAllVisibleBtn",
       className: "gmOvClearFiltersBtn",
       disabled: visibleActiveIds.length === 0,
-      title: visibleActiveIds.length === 0 ? "No visible combatants to select" : null
+      "aria-label": visibleActiveIds.length === 0 ? "Select all visible (no visible combatants)" : null
     }, "Select all visible");
     selAllBtn.addEventListener("click", () => {
       for (const id of visibleActiveIds) _gmOverviewUi.selectedIds.add(id);
@@ -2732,6 +3095,7 @@ function _gmOvCollectPostDamageTriggers(enc, targetCombatantId, damageResult = {
 
   if (target && appliedDmg > 0) {
     const res = resolveGmTriggersForEvent(enc, target.id, "onTakeDamage", {
+      role: "target",
       droppedToZero,
       damageTaken: appliedDmg
     });
@@ -2756,7 +3120,7 @@ function _gmOvCollectPostDamageTriggers(enc, targetCombatantId, damageResult = {
     const activeId = enc.activeTurnKey.slice(2);
     const activeActor = byId.get(activeId) || null;
     if (activeActor && activeActor.id !== targetCombatantId && !activeActor.defeated) {
-      const killRes = resolveGmTriggersForEvent(enc, activeActor.id, "onKill", {});
+      const killRes = resolveGmTriggersForEvent(enc, activeActor.id, "onKill", { role: "actor" });
       for (const trig of (killRes?.triggers || [])) {
         if (!trig || !trig.id) continue;
         const key = activeActor.id + "::" + trig.id;
@@ -2853,7 +3217,7 @@ function _gmOvRenderTriggerPromptBox(entries, enc, opts = {}) {
     };
     if (trig.canAfford === false) {
       useAttrs.disabled = true;
-      useAttrs.title = trig.blockedReason || "Unavailable";
+      useAttrs["aria-label"] = "Use " + trig.name + " (" + (trig.blockedReason || "Unavailable") + ")";
     }
     const useBtn = _gmOvEl("button", useAttrs, "Use");
     useBtn.addEventListener("click", () => {
@@ -3026,11 +3390,7 @@ function _renderGmOverviewHpEditorRow(row, enc) {
     previewEl.textContent = pv.summary;
     previewEl.className = "gmHpPreview is-" + (pv.tone || "neutral");
     submitBtn.disabled = !pv.valid;
-    if (!pv.valid) {
-      submitBtn.setAttribute("title", st.mode === "set" ? "Enter a valid non-negative HP value" : "Enter an amount greater than 0");
-    } else {
-      submitBtn.removeAttribute("title");
-    }
+    submitBtn.removeAttribute("title");
   };
   syncPreview();
 
@@ -3136,27 +3496,24 @@ function _renderGmOverviewHpEditorRow(row, enc) {
     submitBtn
   ]);
 
-  // Damage type chips & mitigation override bar (Damage mode only, zero native dropdown)
+  // Damage type quick-picker & mitigation override bar (Damage mode only, zero native dropdown)
   let damageSection = null;
   if (st.mode === "damage") {
-    const typeChips = [];
-    const untypedBtn = _gmOvEl("button", {
-      type: "button",
-      className: "gmHpTypeChip" + (!st.damageType ? " is-selected" : ""),
-      "data-gm-dmg-type": "",
-      "aria-pressed": String(!st.damageType)
-    }, "Untyped");
-    untypedBtn.addEventListener("click", () => {
-      st.damageType = "";
-      if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-    });
-    typeChips.push(untypedBtn);
-
     const cachedDefs = typeof _gmCollectCombatantDamageDefenses === "function"
       ? _gmCollectCombatantDamageDefenses(combatant)
       : null;
+    const inlineTypes = [];
+    const overflowTypes = [];
     for (const dt of GM_OV_DAMAGE_TYPES) {
       const defTag = _gmOvDefenseTagForType(combatant, dt, cachedDefs);
+      if (defTag || st.damageType === dt) {
+        inlineTypes.push({ dt, defTag });
+      } else {
+        overflowTypes.push({ dt, defTag: null });
+      }
+    }
+
+    const buildTypeChip = (dt, defTag, closePickerOnPick = false) => {
       const selected = st.damageType === dt;
       const chipClasses = ["gmHpTypeChip"];
       if (selected) chipClasses.push("is-selected");
@@ -3172,10 +3529,55 @@ function _renderGmOverviewHpEditorRow(row, enc) {
       ]);
       chip.addEventListener("click", () => {
         st.damageType = dt;
+        if (closePickerOnPick) st.damageTypePickerOpen = false;
         if (typeof renderGmWorkspace === "function") renderGmWorkspace();
       });
-      typeChips.push(chip);
+      return chip;
+    };
+
+    const typeChips = [];
+    const untypedBtn = _gmOvEl("button", {
+      type: "button",
+      className: "gmHpTypeChip" + (!st.damageType ? " is-selected" : ""),
+      "data-gm-dmg-type": "",
+      "aria-pressed": String(!st.damageType)
+    }, "Untyped");
+    untypedBtn.addEventListener("click", () => {
+      st.damageType = "";
+      st.damageTypePickerOpen = false;
+      if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+    });
+    typeChips.push(untypedBtn);
+
+    for (const entry of inlineTypes) {
+      typeChips.push(buildTypeChip(entry.dt, entry.defTag, false));
     }
+
+    const pickerOpen = Boolean(st.damageTypePickerOpen);
+    const pickerLabel = st.damageType
+      ? ("Type: " + _gmOvCapWord(st.damageType) + " ▾")
+      : "Type: Untyped ▾";
+    const pickerBtn = _gmOvEl("button", {
+      type: "button",
+      className: "gmHpTypePickerBtn" + (pickerOpen ? " is-open" : ""),
+      "data-gm-dmg-type-picker-btn": row.id,
+      "aria-expanded": String(pickerOpen),
+      "aria-label": "Choose damage type (currently " + (st.damageType ? _gmOvCapWord(st.damageType) : "Untyped") + ")"
+    }, pickerLabel);
+    pickerBtn.addEventListener("click", () => {
+      st.damageTypePickerOpen = !st.damageTypePickerOpen;
+      if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+    });
+    typeChips.push(pickerBtn);
+
+    const pickerPanel = pickerOpen && overflowTypes.length
+      ? _gmOvEl("div", {
+          className: "gmHpTypePickerPanel",
+          "data-gm-dmg-type-picker-panel": row.id,
+          role: "group",
+          "aria-label": "All damage types"
+        }, overflowTypes.map(entry => buildTypeChip(entry.dt, entry.defTag, true)))
+      : null;
 
     const mitModes = [
       { id: "auto", label: "Auto" },
@@ -3201,6 +3603,7 @@ function _renderGmOverviewHpEditorRow(row, enc) {
 
     damageSection = _gmOvEl("div", { className: "gmHpDamageOpts" }, [
       _gmOvEl("div", { className: "gmHpChipBar", role: "group", "aria-label": "Damage type" }, typeChips),
+      pickerPanel,
       _gmOvEl("div", { className: "gmHpMitBar", role: "group", "aria-label": "Damage mitigation" }, [
         _gmOvEl("span", { className: "gmHpBarLabel" }, "Mitigation"),
         ...mitBtns
@@ -3751,7 +4154,7 @@ function _renderGmOverviewConditionEditorRow(row, enc) {
       levelWrap.replaceChildren();
       applyBtn.textContent = "Apply Condition";
       applyBtn.disabled = true;
-      applyBtn.setAttribute("title", "Select an SW5e condition first");
+      applyBtn.removeAttribute("title");
       return;
     }
 
@@ -4503,8 +4906,7 @@ function _renderGmBatchActionBar(enc, allRows, selectedIds) {
       previewEl.className = "gmHpPreview is-" + (pv.tone || "neutral");
       for (const b of actionBtns) {
         b.disabled = !pv.valid;
-        if (!pv.valid) b.setAttribute("title", "Enter an amount greater than 0");
-        else b.removeAttribute("title");
+        b.removeAttribute("title");
       }
       if (fullDmgBtn && pv.valid) {
         fullDmgBtn.textContent = "Full Damage (" + pv.fullAmount + ")";
@@ -4566,24 +4968,60 @@ function _renderGmBatchActionBar(enc, allRows, selectedIds) {
       }, "Untyped");
       untypedBtn.addEventListener("click", () => {
         st.damageType = "";
+        st.damageTypePickerOpen = false;
         if (typeof renderGmWorkspace === "function") renderGmWorkspace();
       });
       typeChips.push(untypedBtn);
 
-      for (const dt of GM_OV_DAMAGE_TYPES) {
-        const selected = st.damageType === dt;
-        const chip = _gmOvEl("button", {
+      if (st.damageType) {
+        const selChip = _gmOvEl("button", {
           type: "button",
-          className: "gmHpTypeChip" + (selected ? " is-selected" : ""),
-          "data-gm-batch-dmg-type": dt,
-          "aria-pressed": String(selected)
-        }, _gmOvCapWord(dt));
-        chip.addEventListener("click", () => {
-          st.damageType = dt;
+          className: "gmHpTypeChip is-selected",
+          "data-gm-batch-dmg-type": st.damageType,
+          "aria-pressed": "true"
+        }, _gmOvCapWord(st.damageType));
+        selChip.addEventListener("click", () => {
+          st.damageType = "";
           if (typeof renderGmWorkspace === "function") renderGmWorkspace();
         });
-        typeChips.push(chip);
+        typeChips.push(selChip);
       }
+
+      const batchPickerOpen = Boolean(st.damageTypePickerOpen);
+      const batchPickerBtn = _gmOvEl("button", {
+        type: "button",
+        className: "gmHpTypePickerBtn" + (batchPickerOpen ? " is-open" : ""),
+        "data-gm-batch-dmg-type-picker-btn": "1",
+        "aria-expanded": String(batchPickerOpen),
+        "aria-label": "Choose batch damage type (currently " + (st.damageType ? _gmOvCapWord(st.damageType) : "Untyped") + ")"
+      }, st.damageType ? ("Type: " + _gmOvCapWord(st.damageType) + " ▾") : "Type: Untyped ▾");
+      batchPickerBtn.addEventListener("click", () => {
+        st.damageTypePickerOpen = !st.damageTypePickerOpen;
+        if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+      });
+      typeChips.push(batchPickerBtn);
+
+      const batchPickerPanel = batchPickerOpen
+        ? _gmOvEl("div", {
+            className: "gmHpTypePickerPanel",
+            "data-gm-batch-dmg-type-picker-panel": "1",
+            role: "group",
+            "aria-label": "All batch damage types"
+          }, GM_OV_DAMAGE_TYPES.filter(dt => dt !== st.damageType).map(dt => {
+            const chip = _gmOvEl("button", {
+              type: "button",
+              className: "gmHpTypeChip",
+              "data-gm-batch-dmg-type": dt,
+              "aria-pressed": "false"
+            }, _gmOvCapWord(dt));
+            chip.addEventListener("click", () => {
+              st.damageType = dt;
+              st.damageTypePickerOpen = false;
+              if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+            });
+            return chip;
+          }))
+        : null;
 
       const mitModes = [
         { id: "auto", label: "Auto" },
@@ -4608,6 +5046,7 @@ function _renderGmBatchActionBar(enc, allRows, selectedIds) {
 
       bodyNodes.push(_gmOvEl("div", { className: "gmHpDamageOpts" }, [
         _gmOvEl("div", { className: "gmHpChipBar", role: "group", "aria-label": "Batch damage type" }, typeChips),
+        batchPickerPanel,
         _gmOvEl("div", { className: "gmHpMitBar", role: "group", "aria-label": "Batch damage mitigation" }, [
           _gmOvEl("span", { className: "gmHpBarLabel" }, "Mitigation"),
           ...mitBtns
@@ -4699,7 +5138,7 @@ function _renderGmBatchActionBar(enc, allRows, selectedIds) {
       applyCondBtn.disabled = !pv.valid;
       if (!pv.valid) {
         applyCondBtn.textContent = "Apply Condition";
-        applyCondBtn.setAttribute("title", "Select an SW5e condition first");
+        applyCondBtn.removeAttribute("title");
       } else {
         const lbl = selDef && selDef.leveled ? (selDef.name + " " + st.condLevel) : (selDef ? selDef.name : st.condName);
         applyCondBtn.textContent = "Apply " + lbl;

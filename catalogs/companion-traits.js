@@ -98,6 +98,29 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "doublesOnCrit": true,
         "conditionKind": "charge",
         "note": "After moving at least half speed straight toward a target before a melee attack."
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Charger",
+        "resolutionKind": "utility",
+        "targetScope": "hostile",
+        "triggerEvent": "onHit",
+        "triggerScope": "meleeWeapon",
+        "attackerOnly": true,
+        "cadence": "unlimited",
+        "damage": {
+          "diceCount": 1,
+          "dieSize": 8,
+          "damageType": "same",
+          "doublesOnCrit": true
+        },
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "melee",
+          "hideInFreeAction": true
+        },
+        "summary": "After moving at least half speed straight toward target before melee hit: +1d8 extra damage."
       }
     ]
   },
@@ -260,7 +283,21 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "prerequisite": {
       "requiresTrait": "beast:force-sensitive"
     },
-    "prerequisiteText": "Force-Sensitive"
+    "prerequisiteText": "Force-Sensitive",
+    "choiceSpec": {
+      "kind": "forcePowers",
+      "count": 1,
+      "atWillCount": 0,
+      "leveledSlots": [
+        {
+          "level": 2,
+          "minLevel": 1,
+          "poolId": "comp:force-adept"
+        }
+      ],
+      "distinctChoice": true,
+      "label": "2nd-level force power"
+    }
   },
   {
     "id": "beast:force-contention",
@@ -334,7 +371,21 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         },
         "text": "1 at-will force power (scales at 11th/17th) and 1st-level force power 1/LR (Wisdom or Charisma)."
       }
-    ]
+    ],
+    "choiceSpec": {
+      "kind": "forcePowers",
+      "count": 2,
+      "atWillCount": 1,
+      "leveledSlots": [
+        {
+          "level": 1,
+          "minLevel": 1,
+          "poolId": "comp:force-sensitive"
+        }
+      ],
+      "distinctChoice": true,
+      "label": "Force power (1 at-will, 1 1st-level)"
+    }
   },
   {
     "id": "beast:grappler",
@@ -365,7 +416,8 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
           }
         ],
         "summary": "After a melee weapon hit, attempt to grapple; target is also restrained while held.",
-        "attackerOnly": true
+        "attackerOnly": true,
+        "triggerScope": "meleeWeapon"
       }
     ]
   },
@@ -505,6 +557,13 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "modifiesActions": [
           "Hide"
         ]
+      },
+      {
+        "type": "hideRule",
+        "kind": "obscurementEligibility",
+        "requiresZeroMove": true,
+        "condition": "motionless on its turn (counts as lightly obscured until it moves)",
+        "note": "When attempting to hide, can choose not to move on its turn to count as lightly obscured until it moves."
       }
     ]
   },
@@ -542,7 +601,8 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "weaponRule",
         "kind": "naturalWeapon",
         "params": {
-          "finesse": true
+          "finesse": true,
+          "modifiesBaseAttack": "naturalWeapon"
         }
       }
     ]
@@ -607,7 +667,9 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
           }
         ],
         "summary": "When a charging melee hit knocks the target prone (Strength save), make one bonus-action attack.",
-        "attackerOnly": true
+        "attackerOnly": true,
+        "triggerScope": "meleeWeapon",
+        "delegateWeaponScope": "melee"
       }
     ]
   },
@@ -645,7 +707,10 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "triggerEvent": "onKill",
         "cadence": "unlimited",
         "summary": "After dropping a foe to 0 HP in melee, move up to half speed and make a melee attack.",
-        "attackerOnly": true
+        "attackerOnly": true,
+        "triggerScope": "meleeWeapon",
+        "delegateWeaponScope": "melee",
+        "ownTurnOnly": true
       }
     ]
   },
@@ -662,10 +727,15 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "weaponRule",
         "kind": "naturalWeapon",
         "params": {
+          "name": "Natural Ranged Weapon",
           "ranged": true,
+          "attackKind": "rangedWeapon",
+          "ability": "Dexterity",
           "rangeNormal": 30,
           "rangeLong": 90,
-          "damageType": "kinetic"
+          "damageDieRef": "naturalWeapon",
+          "damageType": "kinetic",
+          "synthesizesAction": true
         }
       }
     ]
@@ -684,7 +754,10 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "kind": "naturalWeapon",
         "params": {
           "reach": true,
-          "damageType": "kinetic"
+          "reachFeet": 10,
+          "damageDieRef": "naturalWeapon",
+          "damageType": "kinetic",
+          "modifiesBaseAttack": "naturalWeapon"
         }
       }
     ]
@@ -920,6 +993,38 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
           "note": "Natural weapon hits: Constitution save or poisoned until end of target's next turn."
         },
         "note": "Natural weapon hits: DC {dcCON} Constitution save or poisoned until the end of its next turn."
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Venomous Weapon",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "triggerEvent": "onHit",
+        "triggerScope": "meleeWeapon",
+        "attackerOnly": true,
+        "cadence": "unlimited",
+        "save": {
+          "ability": "Constitution",
+          "dcFormula": "8 + PB + conMod",
+          "saveEffect": "none"
+        },
+        "riders": [
+          {
+            "timing": "onFailedSave",
+            "condition": "Poisoned",
+            "durationSpec": {
+              "anchor": "endOfTargetNextTurn"
+            },
+            "note": "Target is poisoned until the end of its next turn."
+          }
+        ],
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "melee",
+          "hideInFreeAction": true
+        },
+        "summary": "Natural weapon hit: DC {dcCON} Constitution save or poisoned until end of target's next turn."
       }
     ]
   },
@@ -1017,6 +1122,13 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
           "Cast a Power"
         ],
         "summary": "Spend 1+ charges to cast Overload using companion tech save DC."
+      },
+      {
+        "type": "grantPower",
+        "power": "Overload",
+        "powerType": "tech",
+        "countsAgainstKnown": false,
+        "castingAbility": "Intelligence"
       }
     ],
     "repeatable": true,
@@ -1212,6 +1324,13 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
           "Cast a Power"
         ],
         "summary": "Spend 1 charge to cast Energy Shield."
+      },
+      {
+        "type": "grantPower",
+        "power": "Energy Shield",
+        "powerType": "tech",
+        "countsAgainstKnown": false,
+        "castingAbility": "Intelligence"
       }
     ],
     "repeatable": true,
@@ -1310,6 +1429,21 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
           "Cast a Power"
         ],
         "summary": "Cast Jet of Flame (at-will) or spend 1+ charges for Flame Sweep."
+      },
+      {
+        "type": "grantPower",
+        "power": "Jet of Flame",
+        "powerType": "tech",
+        "countsAgainstKnown": false,
+        "atWill": true,
+        "castingAbility": "Intelligence"
+      },
+      {
+        "type": "grantPower",
+        "power": "Flame Sweep",
+        "powerType": "tech",
+        "countsAgainstKnown": false,
+        "castingAbility": "Intelligence"
       }
     ],
     "repeatable": true,
@@ -1655,7 +1789,14 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
           "Grapple & Shove"
         ],
         "summary": "After melee hit with free hand, grapple target; free extra attack on success.",
-        "attackerOnly": true
+        "attackerOnly": true,
+        "triggerScope": "meleeWeapon",
+        "riders": [
+          {
+            "timing": "onHit",
+            "note": "Requires a free hand; on a successful grapple, immediately make one additional attack against the target."
+          }
+        ]
       }
     ],
     "prerequisite": {
@@ -1681,7 +1822,13 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       }
     ],
     "repeatable": true,
-    "maxCount": 6
+    "maxCount": 6,
+    "choiceSpec": {
+      "kind": "skillOrTool",
+      "count": 1,
+      "distinctChoice": true,
+      "label": "Skill or Tool"
+    }
   },
   {
     "id": "droid:rapid-reconstructor",
@@ -1839,6 +1986,13 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
           "powerType": "Force"
         },
         "text": "Loses Force Insensitive; can cast Sense Force 1/day (Wisdom or Charisma)."
+      },
+      {
+        "type": "grantPower",
+        "power": "Sense Force",
+        "powerType": "force",
+        "countsAgainstKnown": false,
+        "castingAbility": "Wisdom or Charisma"
       }
     ]
   },
@@ -1883,6 +2037,20 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
           "Cast a Power"
         ],
         "summary": "Spend 1 charge to cast Hold Droid or Paralyze Humanoid (tech save DC)."
+      },
+      {
+        "type": "grantPower",
+        "power": "Hold Droid",
+        "powerType": "tech",
+        "countsAgainstKnown": false,
+        "castingAbility": "Intelligence"
+      },
+      {
+        "type": "grantPower",
+        "power": "Paralyze Humanoid",
+        "powerType": "tech",
+        "countsAgainstKnown": false,
+        "castingAbility": "Intelligence"
       }
     ],
     "repeatable": true,
@@ -1939,7 +2107,21 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         },
         "text": "1 at-will tech power (scales 11th/17th) and 1st-level tech power 1/LR (Intelligence)."
       }
-    ]
+    ],
+    "choiceSpec": {
+      "kind": "techPowers",
+      "count": 2,
+      "atWillCount": 1,
+      "leveledSlots": [
+        {
+          "level": 1,
+          "minLevel": 1,
+          "poolId": "comp:techcasting-protocol"
+        }
+      ],
+      "distinctChoice": true,
+      "label": "Tech power (1 at-will, 1 1st-level)"
+    }
   },
   {
     "id": "droid:techcasting-protocol-mark-ii",
@@ -1996,7 +2178,21 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "prerequisite": {
       "requiresTrait": "droid:techcasting-protocol"
     },
-    "prerequisiteText": "Techcasting Protocol"
+    "prerequisiteText": "Techcasting Protocol",
+    "choiceSpec": {
+      "kind": "techPowers",
+      "count": 1,
+      "atWillCount": 0,
+      "leveledSlots": [
+        {
+          "level": 2,
+          "minLevel": 1,
+          "poolId": "comp:techcasting-mk2"
+        }
+      ],
+      "distinctChoice": true,
+      "label": "2nd-level tech power"
+    }
   },
   {
     "id": "droid:toughness-module",
@@ -2555,7 +2751,21 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "prerequisite": {
       "requiresTrait": "humanoid:force-sensitive"
     },
-    "prerequisiteText": "Force-Sensitive"
+    "prerequisiteText": "Force-Sensitive",
+    "choiceSpec": {
+      "kind": "forcePowers",
+      "count": 1,
+      "atWillCount": 0,
+      "leveledSlots": [
+        {
+          "level": 2,
+          "minLevel": 1,
+          "poolId": "comp:force-adept"
+        }
+      ],
+      "distinctChoice": true,
+      "label": "2nd-level force power"
+    }
   },
   {
     "id": "humanoid:force-contention",
@@ -2629,7 +2839,21 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         },
         "text": "1 at-will force power (scales at 11th/17th) and 1st-level force power 1/LR (Wisdom or Charisma)."
       }
-    ]
+    ],
+    "choiceSpec": {
+      "kind": "forcePowers",
+      "count": 2,
+      "atWillCount": 1,
+      "leveledSlots": [
+        {
+          "level": 1,
+          "minLevel": 1,
+          "poolId": "comp:force-sensitive"
+        }
+      ],
+      "distinctChoice": true,
+      "label": "Force power (1 at-will, 1 1st-level)"
+    }
   },
   {
     "id": "humanoid:four-armed",
@@ -2778,11 +3002,15 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         },
         "cadence": "oncePerShortRest",
         "summary": "Turn invisible until start of next turn (or until attacking/forcing a save).",
-        "effect": "Invisible",
         "resolutionKind": "selfToggle",
         "targetScope": "self",
         "durationSpec": {
           "anchor": "startOfOwnNextTurn"
+        },
+        "toggleEffect": {
+          "name": "Invisible",
+          "condition": "Invisible",
+          "note": "Invisible until start of next turn (ends on attack, damage roll, or forcing a save)."
         }
       }
     ]
@@ -2914,7 +3142,13 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "pillLabel": "Written ciphers (DC {intScorePlusProf})",
         "text": "Can craft written ciphers decipherable only via a DC {intScorePlusProf} Intelligence check or a power."
       }
-    ]
+    ],
+    "choiceSpec": {
+      "kind": "language",
+      "count": 3,
+      "distinctChoice": true,
+      "label": "Language"
+    }
   },
   {
     "id": "humanoid:mobile",
@@ -2980,6 +3214,12 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "modifiesActions": [
           "Hide"
         ]
+      },
+      {
+        "type": "hideRule",
+        "kind": "obscurementEligibility",
+        "condition": "obscured only by a creature of its size or larger",
+        "note": "Can attempt to hide even when obscured only by a creature of its size or larger."
       }
     ]
   },
@@ -3140,7 +3380,13 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "target": "Chosen Skill or Tool",
         "rank": 1
       }
-    ]
+    ],
+    "choiceSpec": {
+      "kind": "skillOrTool",
+      "count": 1,
+      "distinctChoice": true,
+      "label": "Skill or Tool"
+    }
   },
   {
     "id": "humanoid:rapid-regeneration",
@@ -3355,7 +3601,21 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "prerequisite": {
       "requiresTrait": "humanoid:tech-dabbler"
     },
-    "prerequisiteText": "Tech Dabbler"
+    "prerequisiteText": "Tech Dabbler",
+    "choiceSpec": {
+      "kind": "techPowers",
+      "count": 1,
+      "atWillCount": 0,
+      "leveledSlots": [
+        {
+          "level": 2,
+          "minLevel": 1,
+          "poolId": "comp:tech-adept"
+        }
+      ],
+      "distinctChoice": true,
+      "label": "2nd-level tech power"
+    }
   },
   {
     "id": "humanoid:tech-dabbler",
@@ -3408,7 +3668,21 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         },
         "text": "1 at-will tech power (scales at 11th/17th) and 1st-level tech power 1/LR (Intelligence)."
       }
-    ]
+    ],
+    "choiceSpec": {
+      "kind": "techPowers",
+      "count": 2,
+      "atWillCount": 1,
+      "leveledSlots": [
+        {
+          "level": 1,
+          "minLevel": 1,
+          "poolId": "comp:tech-dabbler"
+        }
+      ],
+      "distinctChoice": true,
+      "label": "Tech power (1 at-will, 1 1st-level)"
+    }
   },
   {
     "id": "humanoid:tech-resistance",
@@ -3551,9 +3825,15 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "weaponRule",
         "kind": "unarmedDie",
         "params": {
+          "name": "Unarmed Strike",
           "die": 4,
+          "dieCount": 1,
+          "dieSize": 4,
+          "attackKind": "meleeWeapon",
+          "reachFeet": 5,
           "finesse": true,
-          "damageType": "kinetic"
+          "damageType": "kinetic",
+          "synthesizesAction": true
         }
       }
     ]
@@ -4085,7 +4365,13 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "target": "Chosen Skill or Tool",
         "rank": 1
       }
-    ]
+    ],
+    "choiceSpec": {
+      "kind": "skillOrTool",
+      "count": 1,
+      "distinctChoice": true,
+      "label": "Skill or Tool"
+    }
   },
   {
     "id": "tracker_droid:ranged-interface-protocol",
@@ -4120,11 +4406,15 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "weaponRule",
         "kind": "naturalWeapon",
         "params": {
+          "name": "Ranged Shockshot",
           "ranged": true,
+          "attackKind": "rangedWeapon",
+          "ability": "Dexterity",
           "rangeNormal": 30,
           "rangeLong": 90,
+          "damageDieRef": "shockprod",
           "damageType": "lightning",
-          "name": "Ranged Shockshot"
+          "synthesizesAction": true
         }
       }
     ]
@@ -4200,6 +4490,13 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
           "Cast a Power"
         ],
         "summary": "Cast Alarm tech power without tech points (1/LR)."
+      },
+      {
+        "type": "grantPower",
+        "power": "Alarm",
+        "powerType": "tech",
+        "countsAgainstKnown": false,
+        "castingAbility": "Intelligence"
       }
     ]
   },
@@ -4378,7 +4675,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "zone": "action",
         "name": "Augmenting Barrier",
         "resolutionKind": "selfToggle",
-        "targetScope": "self",
+        "targetScope": "selfAndAllies",
         "auraRadius": "5/10/15 ft.",
         "resourceId": "comp:augmenting-barrier",
         "cost": {
@@ -4541,7 +4838,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "zone": "action",
         "name": "Cloaking Barrier",
         "resolutionKind": "selfToggle",
-        "targetScope": "self",
+        "targetScope": "selfAndAllies",
         "auraRadius": "5/10/15 ft.",
         "resourceId": "comp:cloaking-barrier",
         "cost": {
@@ -4579,6 +4876,25 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
           "activeEffect": "Cloaking Barrier"
         },
         "text": "Barrier active (5/10/15 ft. radius; speed reduced to 10/5/0 ft. by size; bonus action to end). Interior is lightly obscured; outside Wisdom (Perception) checks to detect anything inside take a −10 penalty."
+      },
+      {
+        "type": "hideRule",
+        "kind": "obscurementEligibility",
+        "condition": "inside active Cloaking Barrier (5/10/15 ft. lightly obscured)",
+        "when": {
+          "activeEffect": "Cloaking Barrier"
+        },
+        "note": "Interior of the active Cloaking Barrier (5/10/15 ft.) is lightly obscured for hiding."
+      },
+      {
+        "type": "hideRule",
+        "kind": "observerPenalty",
+        "perceptionPenalty": -10,
+        "condition": "outside Wisdom (Perception) checks to detect anything inside the barrier",
+        "when": {
+          "activeEffect": "Cloaking Barrier"
+        },
+        "note": "Outside Wisdom (Perception) checks to detect anything inside the active Cloaking Barrier take a −10 penalty."
       }
     ],
     "prerequisite": {
@@ -4690,6 +5006,20 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
           "maxCount": 4,
           "note": "Each additional selection of Integrated Grenade Launcher increases the integrated grenade launcher's reload number by 1."
         }
+      },
+      {
+        "type": "weaponRule",
+        "kind": "integratedWeapon",
+        "params": {
+          "weaponName": "Grenade Launcher",
+          "scope": "integratedGrenadeLauncher",
+          "attackKind": "rangedWeapon",
+          "modifiesActions": [
+            "Throw Grenades and Set Mines"
+          ],
+          "synthesizesAction": true,
+          "reloadDeltaPerAdditionalPick": 1
+        }
       }
     ],
     "repeatable": true,
@@ -4722,6 +5052,20 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
           "repeatable": true,
           "maxCount": 4,
           "note": "Each additional selection of Integrated Projector increases the integrated vapor projector's reload number by 1."
+        }
+      },
+      {
+        "type": "weaponRule",
+        "kind": "integratedWeapon",
+        "params": {
+          "weaponName": "Vapor Projector",
+          "scope": "integratedProjector",
+          "attackKind": "rangedWeapon",
+          "modifiesActions": [
+            "Attack"
+          ],
+          "synthesizesAction": true,
+          "reloadDeltaPerAdditionalPick": 1
         }
       }
     ],
@@ -4756,6 +5100,20 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
           "maxCount": 4,
           "note": "Each additional selection of Integrated Rocket Launcher increases the integrated rocket launcher's reload number by 1."
         }
+      },
+      {
+        "type": "weaponRule",
+        "kind": "integratedWeapon",
+        "params": {
+          "weaponName": "Rocket Launcher",
+          "scope": "integratedRocketLauncher",
+          "attackKind": "rangedWeapon",
+          "modifiesActions": [
+            "Attack"
+          ],
+          "synthesizesAction": true,
+          "reloadDeltaPerAdditionalPick": 1
+        }
       }
     ],
     "repeatable": true,
@@ -4775,6 +5133,20 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "surface": "attacks",
         "title": "Modifiable Weaponry",
         "text": "Replace integrated vibroweapon or blaster with another of the same type."
+      },
+      {
+        "type": "weaponRule",
+        "kind": "modifiableWeaponry",
+        "params": {
+          "allowedCategories": [
+            "vibroweapon",
+            "blaster"
+          ],
+          "sameTypeSwapOnly": true,
+          "requiresDisabledToRemove": true,
+          "repeatable": true,
+          "maxCount": 2
+        }
       }
     ],
     "repeatable": true,
@@ -4801,7 +5173,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "zone": "action",
         "name": "Phalanx Barrier",
         "resolutionKind": "selfToggle",
-        "targetScope": "self",
+        "targetScope": "selfAndAllies",
         "auraRadius": "5/10/15 ft.",
         "resourceId": "comp:phalanx-barrier",
         "cost": {
@@ -4861,6 +5233,20 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "title": "Ram Attachment",
         "pillLabel": "+2/+3/+5 Strength vs doors",
         "text": "+2 (Small) / +3 (Medium) / +5 (Large) on Strength checks to break down physical doors."
+      },
+      {
+        "type": "conditionalCheckMod",
+        "skills": [
+          "Athletics"
+        ],
+        "ability": "Strength",
+        "mode": "bonus",
+        "bonusBySize": {
+          "Small": 2,
+          "Medium": 3,
+          "Large": 5
+        },
+        "condition": "breaking down physical doors (+2 Small, +3 Medium, +5 Large)"
       }
     ]
   },
@@ -4885,7 +5271,7 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "zone": "action",
         "name": "Rejuvenating Barrier",
         "resolutionKind": "selfToggle",
-        "targetScope": "self",
+        "targetScope": "selfAndAllies",
         "auraRadius": "5/10/15 ft.",
         "resourceId": "comp:rejuvenating-barrier",
         "cost": {

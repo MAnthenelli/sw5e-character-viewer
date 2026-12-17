@@ -167,99 +167,37 @@ function buildStatblockBrowserIndex(rawList = null) {
   return indexed;
 }
 
+function _sbCompareTreeChildren(_parentName, depth, a, b) {
+  if (depth === 0) {
+    const ia = SB_ENCOUNTER_FORM_ORDER.indexOf(a.name);
+    const ib = SB_ENCOUNTER_FORM_ORDER.indexOf(b.name);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+  }
+  return a.name.localeCompare(b.name);
+}
+
 function buildStatblockTaxonomyTree(indexedList) {
   const list = Array.isArray(indexedList) ? indexedList : buildStatblockBrowserIndex();
-  const rootMap = { name: "All statblocks", path: [], depth: 0, count: 0, childMap: new Map() };
-
-  for (const item of list) {
-    rootMap.count += 1;
-    const segments = Array.isArray(item.taxonomyPath) && item.taxonomyPath.length
+  const strings = typeof getLibraryShellStrings === "function"
+    ? getLibraryShellStrings("statblocks", "Statblock")
+    : { allRoot: "All statblocks" };
+  return buildLibraryTaxonomyTree(list, {
+    rootLabel: strings.allRoot,
+    getPath: item => (Array.isArray(item.taxonomyPath) && item.taxonomyPath.length
       ? item.taxonomyPath
-      : _sbNormalizeTaxonomyPath(item);
-    let cur = rootMap;
-    for (let i = 0; i < segments.length; i++) {
-      const seg = segments[i];
-      if (!cur.childMap.has(seg)) {
-        cur.childMap.set(seg, {
-          name: seg,
-          path: segments.slice(0, i + 1),
-          depth: i + 1,
-          count: 0,
-          childMap: new Map()
-        });
-      }
-      cur = cur.childMap.get(seg);
-      cur.count += 1;
-    }
-  }
-
-  function finalize(rawNode) {
-    const entries = [...rawNode.childMap.values()];
-    if (rawNode.depth === 0) {
-      entries.sort((a, b) => {
-        const ia = SB_ENCOUNTER_FORM_ORDER.indexOf(a.name);
-        const ib = SB_ENCOUNTER_FORM_ORDER.indexOf(b.name);
-        if (ia !== -1 && ib !== -1) return ia - ib;
-        if (ia !== -1) return -1;
-        if (ib !== -1) return 1;
-        return a.name.localeCompare(b.name);
-      });
-    } else {
-      entries.sort((a, b) => a.name.localeCompare(b.name));
-    }
-    const children = entries.map(finalize);
-    return {
-      name: rawNode.name,
-      path: rawNode.path,
-      depth: rawNode.depth,
-      count: rawNode.count,
-      isLeaf: children.length === 0,
-      children
-    };
-  }
-
-  return finalize(rootMap);
+      : _sbNormalizeTaxonomyPath(item)),
+    compareChildren: _sbCompareTreeChildren
+  });
 }
 
 function _findTreeNode(tree, pathArr) {
-  if (!tree) return null;
-  let cur = tree;
-  for (const seg of (pathArr || [])) {
-    const next = (cur.children || []).find(c => c.name === seg);
-    if (!next) return null;
-    cur = next;
-  }
-  return cur;
+  return findLibraryTreeNode(tree, pathArr);
 }
 
 function resolveStatblockTreeNode(tree, pathArr = []) {
-  const safePath = Array.isArray(pathArr) ? pathArr.filter(Boolean) : [];
-  let node = tree;
-  let parentNode = null;
-  const validPath = [];
-  const breadcrumbs = [{
-    label: "All statblocks",
-    path: [],
-    count: tree ? tree.count : 0,
-    isCurrent: false
-  }];
-
-  for (const seg of safePath) {
-    const next = (node?.children || []).find(c => c.name === seg);
-    if (!next) break;
-    parentNode = node;
-    node = next;
-    validPath.push(seg);
-    breadcrumbs.push({
-      label: next.name,
-      path: next.path.slice(),
-      count: next.count,
-      isCurrent: false
-    });
-  }
-
-  if (breadcrumbs.length) breadcrumbs[breadcrumbs.length - 1].isCurrent = true;
-  return { node, parentNode, validPath, breadcrumbs };
+  return resolveLibraryTreeNode(tree, pathArr);
 }
 
 function getStatblockFilterOptions(indexedList, activeEncounterForm = "") {
@@ -704,7 +642,8 @@ const _sbBrowserState = {
   sort: "name-asc",
   page: 0,
   selectedId: "",
-  mobilePane: "list"
+  mobilePane: "list",
+  categoriesCollapsed: false
 };
 
 function _sbBrowserHasNonPathFilters() {
@@ -894,12 +833,12 @@ function _ensureStatblockBrowserModal() {
         <h2 id="statblockBrowserTitle" tabindex="-1">Statblock library</h2>
         <span id="sbBrowserCount" class="muted sbBrowserCount" role="status" aria-live="polite"></span>
       </div>
-      <button type="button" id="closeStatblockBrowser" class="dialogClose" aria-label="Close statblock library">×</button>
+      <button type="button" id="closeStatblockBrowser" class="dialogClose" aria-label="Close statblock library"><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
     </header>
     <div class="dialogBody sbBrowserBody">
       <div class="catalogToolbar sbBrowserToolbar">
         <div class="catalogToolbarRow sbBrowserSearchRow">
-          <input type="search" id="sbBrowserSearch" placeholder="Search name, category, type, source, traits, actions, or powers" aria-label="Search statblocks" autocomplete="off">
+          <input type="search" id="sbBrowserSearch" placeholder="Search statblocks…" aria-label="Search statblocks" autocomplete="off">
           <select id="sbBrowserSort" aria-label="Sort statblocks">
             <option value="name-asc">Name A–Z</option>
             <option value="name-desc">Name Z–A</option>
@@ -908,7 +847,8 @@ function _ensureStatblockBrowserModal() {
             <option value="hp-desc">HP (high → low)</option>
             <option value="ac-desc">AC (high → low)</option>
           </select>
-          <button type="button" id="sbBrowserResetBtn" hidden>Reset filters</button>
+          <button type="button" id="sbBrowserTreeToggleBtn" class="sbTreeToggleBtn" aria-expanded="true" aria-controls="sbBrowserTreeShell">Hide categories</button>
+          <button type="button" id="sbBrowserResetBtn" hidden>Reset</button>
         </div>
         <div class="sbBrowserFilterRow">
           <select id="sbBrowserSourceFilter" aria-label="Filter by sourcebook"></select>
@@ -933,10 +873,11 @@ function _ensureStatblockBrowserModal() {
       <div id="sbBrowserSplit" class="sbBrowserSplit" data-mobile-pane="list">
         <div id="sbBrowserListPane" class="sbBrowserListPane">
           <div id="sbBrowserList" class="library sbBrowserList" role="list" aria-label="Matching statblocks"></div>
-          <div class="sbBrowserListFooter">
-            <span id="sbBrowserPageStatus" class="muted"></span>
+          <div id="sbBrowserListFooter" class="sbBrowserListFooter" hidden>
+            <span id="sbBrowserPageStatus" class="srOnly"></span>
             <nav id="sbBrowserPages" class="row" aria-label="Statblock library pages" hidden>
               <button type="button" id="sbBrowserPrevPage">Previous</button>
+              <span id="sbBrowserPageIndicator" class="libPageIndicator muted"></span>
               <button type="button" id="sbBrowserNextPage">Next</button>
             </nav>
           </div>
@@ -945,13 +886,8 @@ function _ensureStatblockBrowserModal() {
       </div>
     </div>
     <footer class="row wrap dialogFooter sbBrowserFooter">
-      <label id="sbBrowserNewSlotWrap" class="sbImportCheck" hidden>
-        <input type="checkbox" id="sbBrowserNewSlot" checked>
-        <span id="sbBrowserNewSlotLabel">Save as a new local slot</span>
-      </label>
       <div class="row wrap sbBrowserFooterActions">
         <button type="button" id="cancelStatblockBrowser">Close</button>
-        <button type="button" id="sbBrowserLoadBtn" class="sbBrowserPrimaryBtn" disabled>Load into sheet</button>
       </div>
     </footer>
   `;
@@ -992,8 +928,7 @@ function _ensureStatblockBrowserModal() {
     const indexed = buildStatblockBrowserIndex();
     const sel = indexed.find(i => i.id === _sbBrowserState.selectedId);
     if (!sel) return false;
-    const asNewSlot = Boolean(getElementById("sbBrowserNewSlot")?.checked);
-    _sbBrowserLoadIntoSheet(sel.sb, asNewSlot);
+    _sbBrowserLoadIntoSheet(sel.sb, true);
     return true;
   };
 
@@ -1096,6 +1031,14 @@ function _ensureStatblockBrowserModal() {
     _sbBrowserState.page = 0;
     _renderStatblockBrowser();
   });
+  getElementById("sbBrowserTreeToggleBtn")?.addEventListener("click", () => {
+    _sbBrowserState.categoriesCollapsed = !_sbBrowserState.categoriesCollapsed;
+    syncLibrarySidebarVisibility({
+      collapsed: _sbBrowserState.categoriesCollapsed,
+      sidebarEl: getElementById("sbBrowserTreeShell"),
+      toggleBtn: getElementById("sbBrowserTreeToggleBtn")
+    });
+  });
   getElementById("sbBrowserUpBtn").addEventListener("click", () => {
     if (_sbBrowserState.taxonomyPath.length > 0) {
       _sbBrowserState.taxonomyPath = _sbBrowserState.taxonomyPath.slice(0, -1);
@@ -1120,14 +1063,6 @@ function _ensureStatblockBrowserModal() {
     _renderStatblockBrowser();
     getElementById("sbBrowserList")?.scrollTo({ top: 0 });
   });
-  getElementById("sbBrowserLoadBtn").addEventListener("click", () => {
-    const indexed = buildStatblockBrowserIndex();
-    const sel = indexed.find(i => i.id === _sbBrowserState.selectedId);
-    if (!sel) return;
-    const asNewSlot = Boolean(getElementById("sbBrowserNewSlot")?.checked);
-    _sbBrowserLoadIntoSheet(sel.sb, asNewSlot);
-  });
-
   return dlg;
 }
 
@@ -1168,36 +1103,26 @@ function _syncMobilePaneTabs(selectedName = "", matchCount = null) {
   if (selectedName) {
     prevTab.textContent = `Preview: ${selectedName}`;
     prevTab.disabled = false;
-    prevTab.removeAttribute("title");
+    prevTab.removeAttribute("aria-describedby");
   } else if (matchCount === 0) {
     prevTab.textContent = "Preview";
     prevTab.disabled = true;
-    prevTab.title = "No matching statblock to preview";
+    prevTab.setAttribute("aria-describedby", "sbBrowserPageStatus");
   }
 }
 
 function _renderStatblockBrowserPreview(entry) {
   const pane = getElementById("sbBrowserPreview");
-  const loadBtn = getElementById("sbBrowserLoadBtn");
   if (!pane) return;
   pane.replaceChildren();
 
   if (!entry || !entry.sb) {
     appendText(pane, "p", "No statblocks match your current filters. Adjust or reset filters to browse the library.").className = "muted sbBrowserEmptyPreview";
-    if (loadBtn) {
-      loadBtn.disabled = true;
-      loadBtn.title = "Select a statblock to load into the sheet";
-    }
     return;
   }
 
   const sb = entry.sb;
   const model = buildStatblockPreviewModel(sb);
-  if (loadBtn) {
-    loadBtn.disabled = false;
-    loadBtn.removeAttribute("title");
-    loadBtn.textContent = _sbBrowserActionLabel || "Load into sheet";
-  }
 
   // Header, Frameless Artwork & 1-click Preview Actions (Pass 5R.70d)
   const head = appendText(pane, "div", "");
@@ -1232,6 +1157,7 @@ function _renderStatblockBrowserPreview(entry) {
       artSlot.className = "sbBrowserPreviewArt";
       const fig = createArtworkFigure(sbArt, {
         variant: "statblockPreview",
+        framed: !sbArt.isFallback,
         onAllFailed: () => { artSlot.hidden = true; }
       });
       if (fig) {
@@ -1476,164 +1402,79 @@ function _renderStatblockTreeNav(fullTree, filteredTree, hasNonPathFilters) {
     _sbBrowserState.taxonomyPath = resolved.validPath.slice();
   }
 
-  const upBtn = getElementById("sbBrowserUpBtn");
-  if (upBtn) {
-    upBtn.hidden = resolved.validPath.length === 0;
-  }
+  syncLibrarySidebarVisibility({
+    collapsed: _sbBrowserState.categoriesCollapsed,
+    sidebarEl: getElementById("sbBrowserTreeShell"),
+    toggleBtn: getElementById("sbBrowserTreeToggleBtn")
+  });
 
-  const crumbNav = getElementById("sbBrowserBreadcrumbs");
-  if (crumbNav) {
-    crumbNav.replaceChildren();
-    resolved.breadcrumbs.forEach((crumb, idx) => {
-      if (idx > 0) {
-        const sep = document.createElement("span");
-        sep.className = "sbTreeCrumbSep";
-        sep.setAttribute("aria-hidden", "true");
-        sep.textContent = "\u203a";
-        crumbNav.append(sep);
-      }
-      const liveNode = _findTreeNode(filteredTree, crumb.path);
-      const liveCount = liveNode ? liveNode.count : 0;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "sbTreeCrumbBtn" + (crumb.isCurrent ? " is-current" : "");
-      btn.dataset.crumbDepth = String(crumb.path.length);
-      btn.dataset.crumbPath = crumb.path.join(" > ");
-      if (crumb.isCurrent) btn.setAttribute("aria-current", "location");
-      appendText(btn, "span", crumb.label);
-      appendText(btn, "span", String(liveCount)).className = "sbTreeCount";
-      btn.addEventListener("click", () => {
-        _sbBrowserState.taxonomyPath = crumb.path.slice();
-        _sbBrowserState.page = 0;
-        _renderStatblockBrowser();
-      });
-      crumbNav.append(btn);
-    });
-  }
-
-  const branchesEl = getElementById("sbBrowserTreeBranches");
-  if (branchesEl) {
-    branchesEl.replaceChildren();
-    const isLeafActive = Boolean(resolved.node && resolved.node.isLeaf && resolved.parentNode);
-    const displayParent = isLeafActive ? resolved.parentNode : resolved.node;
-    const rawChildren = displayParent ? displayParent.children : [];
-
-    branchesEl.setAttribute(
-      "aria-label",
-      isLeafActive
-        ? `Subcategories in ${displayParent.name}`
-        : (resolved.validPath.length === 0 ? "Browse encounter forms" : `Subcategories in ${resolved.node.name}`)
-    );
-
-    let shownCount = 0;
-    for (const child of rawChildren) {
-      const liveChild = _findTreeNode(filteredTree, child.path);
-      const liveCount = liveChild ? liveChild.count : 0;
-      const isSelectedLeaf = isLeafActive && child.name === resolved.node.name;
-      if (hasNonPathFilters && liveCount === 0 && !isSelectedLeaf) continue;
-
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "sbTreeBranchBtn" + (child.isLeaf ? " is-leaf" : " is-branch") + (isSelectedLeaf ? " is-active" : "");
-      btn.dataset.treeSegment = child.name;
-      btn.dataset.treePath = child.path.join(" > ");
-      btn.dataset.treeDepth = String(child.depth);
-      btn.dataset.treeLeaf = String(child.isLeaf);
-      if (child.depth === 1) btn.dataset.form = child.name;
-      if (child.isLeaf) btn.setAttribute("aria-pressed", String(isSelectedLeaf));
-
-      appendText(btn, "span", child.name).className = "sbTreeBranchLabel";
-      appendText(btn, "span", String(liveCount)).className = "sbTreeCount";
-      if (!child.isLeaf) {
-        const chev = appendText(btn, "span", "\u203a");
-        chev.className = "sbTreeChevron";
-        chev.setAttribute("aria-hidden", "true");
-      }
-
-      btn.addEventListener("click", () => {
-        if (isSelectedLeaf) {
-          _sbBrowserState.taxonomyPath = resolved.parentNode.path.slice();
-        } else {
-          _sbBrowserState.taxonomyPath = child.path.slice();
-        }
-        _sbBrowserState.page = 0;
-        _renderStatblockBrowser();
-      });
-      branchesEl.append(btn);
-      shownCount += 1;
+  renderLibraryBreadcrumbs(getElementById("sbBrowserBreadcrumbs"), {
+    resolved,
+    filteredTree,
+    upBtn: getElementById("sbBrowserUpBtn"),
+    crumbClass: "sbTreeCrumbBtn",
+    sepClass: "sbTreeCrumbSep",
+    countClass: "sbTreeCount",
+    onSelectPath: nextPath => {
+      _sbBrowserState.taxonomyPath = nextPath;
+      _sbBrowserState.page = 0;
+      _renderStatblockBrowser();
     }
+  });
 
-    if (shownCount === 0) {
-      const msg = appendText(branchesEl, "span", "No subcategories match the active filters.");
-      msg.className = "muted sbTreeEmptyHint";
+  renderLibraryBranchStrip(getElementById("sbBrowserTreeBranches"), {
+    resolved,
+    filteredTree,
+    hasNonPathFilters,
+    rootAriaLabel: "Browse encounter forms",
+    depth1DataAttr: "form",
+    btnClass: "sbTreeBranchBtn",
+    labelClass: "sbTreeBranchLabel",
+    countClass: "sbTreeCount",
+    chevronClass: "sbTreeChevron",
+    emptyHintClass: "muted sbTreeEmptyHint",
+    emptyHint: "No subcategories match the active filters.",
+    onSelectBranch: (child, isSelectedLeaf, parentNode) => {
+      _sbBrowserState.taxonomyPath = isSelectedLeaf ? parentNode.path.slice() : child.path.slice();
+      _sbBrowserState.page = 0;
+      _renderStatblockBrowser();
     }
-  }
+  });
 
   return resolved;
 }
 
 function _captureStatblockBrowserFocus() {
-  const dlg = getElementById("statblockBrowserModal");
-  const ae = typeof document !== "undefined" ? document.activeElement : null;
-  if (!dlg || !dlg.open || !ae || !dlg.contains(ae)) return null;
-  if (ae.classList?.contains("sbTreeBranchBtn")) {
-    return { kind: "treeBranch", path: ae.dataset.treePath || "", leaf: ae.dataset.treeLeaf === "true" };
-  }
-  if (ae.classList?.contains("sbTreeCrumbBtn")) {
-    return { kind: "treeCrumb", path: ae.dataset.crumbPath || "" };
-  }
-  if (ae.classList?.contains("sbBrowserSelectBtn")) {
-    const row = ae.closest(".sbBrowserRow");
-    return { kind: "listRow", id: row?.dataset?.statblockId || "" };
-  }
-  if (ae.id) {
-    return { kind: "id", id: ae.id };
-  }
-  return null;
+  return captureLibraryFocus(getElementById("statblockBrowserModal"), {
+    treeBranchClass: "sbTreeBranchBtn",
+    crumbClass: "sbTreeCrumbBtn",
+    customCapture: ae => {
+      if (ae.classList?.contains("sbBrowserSelectBtn")) {
+        const row = ae.closest(".sbBrowserRow");
+        return { kind: "listRow", id: row?.dataset?.statblockId || "" };
+      }
+      return null;
+    }
+  });
 }
 
 function _restoreStatblockBrowserFocus(focusInfo) {
-  if (!focusInfo) return;
-  const dlg = getElementById("statblockBrowserModal");
-  if (!dlg || !dlg.open) return;
-  const tryFocus = el => (typeof focusVisibleElement === "function")
-    ? focusVisibleElement(el)
-    : Boolean(el && el.isConnected && !el.hidden && !el.disabled && typeof el.focus === "function" && (el.focus({ preventScroll: true }), document.activeElement === el));
-  const esc = v => (typeof escapeCssAttrValue === "function") ? escapeCssAttrValue(v) : String(v);
-  if (focusInfo.kind === "treeBranch") {
-    const escaped = esc(focusInfo.path);
-    if (focusInfo.leaf && tryFocus(dlg.querySelector(`.sbTreeBranchBtn[data-tree-path="${escaped}"]`))) return;
-    if (tryFocus(dlg.querySelector(".sbTreeBranchBtn"))) return;
-    if (tryFocus(dlg.querySelector(".sbTreeCrumbBtn.is-current"))) return;
-    tryFocus(getElementById("sbBrowserSearch"));
-    return;
-  }
-  if (focusInfo.kind === "treeCrumb") {
-    const escaped = esc(focusInfo.path);
-    if (tryFocus(dlg.querySelector(`.sbTreeCrumbBtn[data-crumb-path="${escaped}"]`))) return;
-    if (tryFocus(dlg.querySelector(".sbTreeCrumbBtn.is-current"))) return;
-    tryFocus(getElementById("sbBrowserSearch"));
-    return;
-  }
-  if (focusInfo.kind === "listRow" && focusInfo.id) {
-    const escaped = esc(focusInfo.id);
-    const rowBtn = dlg.querySelector(`.sbBrowserRow[data-statblock-id="${escaped}"] .sbBrowserSelectBtn`);
-    if (tryFocus(rowBtn)) return;
-  }
-  if (focusInfo.kind === "id") {
-    const el = getElementById(focusInfo.id);
-    if (tryFocus(el)) return;
-    if (focusInfo.id === "sbBrowserUpBtn") {
-      if (tryFocus(dlg.querySelector(".sbTreeCrumbBtn.is-current"))) return;
-    } else if (focusInfo.id === "sbBrowserPrevPage") {
-      if (tryFocus(getElementById("sbBrowserNextPage"))) return;
-    } else if (focusInfo.id === "sbBrowserNextPage") {
-      if (tryFocus(getElementById("sbBrowserPrevPage"))) return;
-    } else if (focusInfo.id === "sbBrowserWidenSearchBtn") {
-      if (tryFocus(dlg.querySelector(".sbTreeCrumbBtn.is-current"))) return;
+  restoreLibraryFocus(getElementById("statblockBrowserModal"), focusInfo, {
+    treeBranchClass: "sbTreeBranchBtn",
+    crumbClass: "sbTreeCrumbBtn",
+    searchId: "sbBrowserSearch",
+    upIds: ["sbBrowserUpBtn", "sbBrowserWidenSearchBtn", "sbBrowserClearFiltersBtn"],
+    prevPageId: "sbBrowserPrevPage",
+    nextPageId: "sbBrowserNextPage",
+    customRestore: (info, tryFocus, esc) => {
+      if (info.kind === "listRow" && info.id) {
+        const dlg = getElementById("statblockBrowserModal");
+        const rowBtn = dlg?.querySelector(`.sbBrowserRow[data-statblock-id="${esc(info.id)}"] .sbBrowserSelectBtn`);
+        if (tryFocus(rowBtn)) return true;
+      }
+      return false;
     }
-    tryFocus(getElementById("sbBrowserSearch"));
-  }
+  });
 }
 
 function _renderStatblockBrowser(renderOpts = {}) {
@@ -1686,106 +1527,82 @@ function _renderStatblockBrowser(renderOpts = {}) {
     _sbBrowserState.selectedId = "";
   }
 
-  // Counts & pagination
-  const countEl = getElementById("sbBrowserCount");
-  if (countEl) {
-    countEl.textContent = matches.length === indexed.length
-      ? `${indexed.length} statblocks`
-      : `${matches.length} of ${indexed.length} statblocks`;
-  }
-  const pageStatusEl = getElementById("sbBrowserPageStatus");
-  if (pageStatusEl) {
-    pageStatusEl.textContent = matches.length
-      ? `Showing ${start + 1}–${start + pageItems.length} of ${matches.length}`
-      : "0 matches";
-  }
-  const pagesNav = getElementById("sbBrowserPages");
-  const prevBtn = getElementById("sbBrowserPrevPage");
-  const nextBtn = getElementById("sbBrowserNextPage");
-  if (pagesNav && prevBtn && nextBtn) {
-    pagesNav.hidden = matches.length <= SB_BROWSER_PAGE_SIZE;
-    prevBtn.disabled = _sbBrowserState.page <= 0;
-    if (prevBtn.disabled) prevBtn.title = "Already on first page";
-    else prevBtn.removeAttribute("title");
-    nextBtn.disabled = _sbBrowserState.page >= totalPages - 1;
-    if (nextBtn.disabled) nextBtn.title = "Already on last page";
-    else nextBtn.removeAttribute("title");
-  }
+  // Counts & pagination (unified via application/library-shell.js)
+  renderLibraryPagination({
+    totalFiltered: matches.length,
+    totalCatalog: indexed.length,
+    page: _sbBrowserState.page,
+    totalPages,
+    domainPlural: "statblocks",
+    countEl: getElementById("sbBrowserCount"),
+    statusEl: getElementById("sbBrowserPageStatus"),
+    pageLabelEl: getElementById("sbBrowserPageIndicator"),
+    navEl: getElementById("sbBrowserPages"),
+    prevBtn: getElementById("sbBrowserPrevPage"),
+    nextBtn: getElementById("sbBrowserNextPage"),
+    describedById: "sbBrowserPageStatus"
+  });
 
-  // New slot checkbox (hidden in companion attach mode)
+  const listFooter = getElementById("sbBrowserListFooter");
+  if (listFooter) listFooter.hidden = totalPages < 2;
   const hasCurrent = Boolean(typeof app !== "undefined" && app.character);
-  const newSlotWrap = getElementById("sbBrowserNewSlotWrap");
-  const newSlotLbl = getElementById("sbBrowserNewSlotLabel");
-  if (newSlotWrap && newSlotLbl) {
-    if (hasCurrent && !_sbBrowserOnSelect) {
-      newSlotWrap.hidden = false;
-      newSlotLbl.textContent = "Save as new slot (keep " + (app.character.profile?.name || "current sheet") + ")";
-    } else {
-      newSlotWrap.hidden = true;
-    }
-  }
-  const mainLoadBtn = getElementById("sbBrowserLoadBtn");
-  if (mainLoadBtn) mainLoadBtn.textContent = _sbBrowserActionLabel || "Load into sheet";
 
-  // Render list rows
+  // Render list rows (unified via application/library-shell.js)
   const listEl = getElementById("sbBrowserList");
   const atLeaf = Boolean(resolved.node && resolved.node.isLeaf);
   if (listEl) {
     listEl.replaceChildren();
     if (!pageItems.length) {
-      const emptyWrap = appendText(listEl, "div", "");
-      emptyWrap.className = "sbBrowserEmptyState";
-      appendText(emptyWrap, "p", "No statblocks match your current category and filters.").className = "muted sbBrowserEmptyList";
-      if (_sbBrowserState.taxonomyPath.length > 0 && scopedWithoutPath.length > 0) {
-        const widenBtn = appendText(emptyWrap, "button", `Show ${scopedWithoutPath.length} matches across all categories`);
-        widenBtn.type = "button";
-        widenBtn.id = "sbBrowserWidenSearchBtn";
-        widenBtn.addEventListener("click", () => {
+      renderLibraryEmptyState(listEl, {
+        domainPlural: "statblocks",
+        wrapClass: "sbBrowserEmptyState libEmptyState",
+        messageClass: "muted sbBrowserEmptyList",
+        canSearchAll: _sbBrowserState.taxonomyPath.length > 0 && scopedWithoutPath.length > 0,
+        outsidePathCount: scopedWithoutPath.length,
+        widenBtnId: "sbBrowserWidenSearchBtn",
+        onSearchAll: () => {
           _sbBrowserState.taxonomyPath = [];
           _sbBrowserState.page = 0;
           _renderStatblockBrowser();
-        });
-      }
+        },
+        canClearFilters: _sbBrowserHasActiveFilters(),
+        clearBtnId: "sbBrowserClearFiltersBtn",
+        onClearFilters: () => {
+          _sbBrowserResetFilters();
+          _renderStatblockBrowser();
+        }
+      });
     } else {
       for (const item of pageItems) {
         const isSel = selectedEntry && item.id === selectedEntry.id;
-        const row = appendText(listEl, "div", "");
-        row.className = "item sbBrowserRow" + (isSel ? " is-selected" : "");
-        row.setAttribute("role", "listitem");
-        row.dataset.statblockId = item.id;
-
-        const selBtn = appendText(row, "button", "");
-        selBtn.type = "button";
-        selBtn.className = "rowTrigger sbBrowserSelectBtn";
-        selBtn.setAttribute("aria-pressed", String(Boolean(isSel)));
-
-        const topLine = appendText(selBtn, "span", "");
-        topLine.className = "sbBrowserRowTop";
-        appendText(topLine, "strong", item.name);
-        appendText(topLine, "span", "CR " + item.cr).className = "sbBrowserCrBadge";
-
         const subParts = atLeaf
           ? [item.canonicalType, `AC ${item.ac}`, `HP ${item.hp}`, item.source]
           : [item.subFamily, item.canonicalType, `AC ${item.ac}`, `HP ${item.hp}`, item.source];
-        appendText(selBtn, "small", subParts.filter(Boolean).join(" · ")).className = "muted";
-
-        selBtn.addEventListener("click", () => {
-          _sbBrowserState.selectedId = item.id;
-          if (typeof window !== "undefined" && window.innerWidth <= 760) {
-            _sbBrowserState.mobilePane = "preview";
+        const { actions } = createLibraryRow(listEl, {
+          rowClass: "item sbBrowserRow libRow" + (isSel ? " is-selected" : ""),
+          role: "listitem",
+          dataset: { statblockId: item.id },
+          triggerClass: "rowTrigger sbBrowserSelectBtn libRowTrigger",
+          ariaPressed: Boolean(isSel),
+          topLineClass: "sbBrowserRowTop libRowTop",
+          titleTag: "strong",
+          title: item.name,
+          pills: [{ label: "CR " + item.cr, className: "sbBrowserCrBadge libMetaPill" }],
+          summary: subParts.filter(Boolean).join(" · "),
+          onInspect: () => {
+            _sbBrowserState.selectedId = item.id;
+            if (typeof window !== "undefined" && window.innerWidth <= 760) {
+              _sbBrowserState.mobilePane = "preview";
+            }
+            _renderStatblockBrowser({ restoreListFocus: !(typeof window !== "undefined" && window.innerWidth <= 760) });
           }
-          _renderStatblockBrowser({ restoreListFocus: !(typeof window !== "undefined" && window.innerWidth <= 760) });
         });
-
-        const right = appendText(row, "div", "");
-        right.className = "rowActions";
-        const loadNowBtn = appendText(right, "button", _sbBrowserOnSelect ? "Attach" : "Load");
+        const loadNowBtn = appendText(actions, "button", _sbBrowserOnSelect ? "Attach" : "Load");
         loadNowBtn.type = "button";
         loadNowBtn.className = "sbBrowserQuickLoadBtn";
         loadNowBtn.setAttribute("aria-label", _sbBrowserOnSelect ? ("Attach " + item.name + " as companion") : ("Load " + item.name + " into sheet"));
         loadNowBtn.addEventListener("click", () => {
-          const asNewSlot = Boolean(getElementById("sbBrowserNewSlot")?.checked);
-          _sbBrowserLoadIntoSheet(item.sb, asNewSlot);
+          _sbBrowserLoadIntoSheet(item.sb, true);
         });
       }
     }
@@ -1814,6 +1631,7 @@ function openStatblockBrowserModal(trigger = null, opts = {}) {
   _sbBrowserOnCancel = typeof opts?.onCancel === "function" ? opts.onCancel : null;
   _sbBrowserActionLabel = typeof opts?.actionLabel === "string" ? opts.actionLabel : "";
   _sbBrowserState.mobilePane = "list";
+  _sbBrowserState.categoriesCollapsed = Boolean(typeof window !== "undefined" && window.innerWidth <= 760);
   _renderStatblockBrowser();
   if (!dlg.open) dlg.showModal();
   getElementById("sbBrowserSearch")?.focus();

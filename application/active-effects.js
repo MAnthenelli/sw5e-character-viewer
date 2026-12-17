@@ -1,4 +1,5 @@
 let selectedEffectName = "";
+let selectedEffectKind = "";
 let selectedEffectChoiceVal = "";
 let selectedEffectChoicesMulti = new Set();
 let selectedEffectGroup = "conditions";
@@ -105,6 +106,82 @@ function formatTurnTriggerCue(trig, profile, session, interpOpts = null) {
   return { label, note };
 }
 
+function formatActiveEffectDetail(entry) {
+  if (normalizeName(entry.name) === "critical analysis") {
+    const caMode = typeof normalizeCriticalAnalysisTargetMode === "function"
+      ? (normalizeCriticalAnalysisTargetMode(entry.targetMode) || "hostile")
+      : (String(entry.targetMode || "").trim().toLowerCase() || "hostile");
+    const caLbl = (typeof CA_TARGET_MODE_LABELS !== "undefined" && CA_TARGET_MODE_LABELS[caMode])
+      ? CA_TARGET_MODE_LABELS[caMode]
+      : (caMode.charAt(0).toUpperCase() + caMode.slice(1));
+    return caLbl + " target";
+  }
+  if (entry.name === "Ignited") return (entry.value || 1) + " fire/turn";
+  if (entry.name === "Force-Empowered Self: Slow Time") return "+" + (entry.value || 10) + " ft";
+  if (entry.name === "Force-Empowered Self: Deflection") return "+" + (entry.value || 2) + " AC";
+  if (entry.name === "Evasive Footwork" || entry.name === "Primal Endurance" || entry.name === "Dual Wield AC" || entry.name === "Blade Focus: Parry") return "+" + (entry.value || 1) + " AC";
+  if (entry.name === "Polearm Focus: Choke Up") return "+5 ft reach";
+  if (entry.name === "Steady the Nerves") return "+" + (entry.value || 1) + " saves";
+  if (entry.name === "Precise Movements" || entry.name === "Charge") return "+" + (entry.value || 5) + " ft";
+  if (entry.name === "Incite") return "+" + (entry.value || 1) + " damage";
+  if (entry.name === "Adrenaline Hit") return "−" + (entry.value || 1) + " incoming damage";
+  if (entry.name === "Enhancement Injection") return "+" + (entry.value || 1) + " Strength / Constitution";
+  if (entry.name === "One Step Ahead") return "+" + (entry.value || 1) + " Initiative";
+  if (entry.name === "Parry") return "−" + (entry.value || 1) + " melee damage";
+  if (entry.name === "Self-Preservation" || entry.name === "Firewall" || entry.name === "Heads Up") return "+" + (entry.value || 1) + " save";
+  if (entry.name === "One with the Force") return "+" + (entry.value || 1) + " Constitution save";
+  if (entry.name === "Targeted Strike") return "+" + (entry.value || 1) + " attack & damage";
+  if (entry.name === "Assist") return "+" + (entry.value || 1) + " Medicine";
+  if (entry.name === "Conceal") return "+" + (entry.value || 1) + " Stealth";
+  if (entry.name === "Deceive") return "+" + (entry.value || 1) + " Deception";
+  if (entry.name === "Empathize") return "+" + (entry.value || 1) + " Insight";
+  if (entry.name === "Flex") return "+" + (entry.value || 1) + " Athletics";
+  if (entry.name === "Flourish") return "+" + (entry.value || 1) + " Sleight of Hand";
+  if (entry.name === "Handle Animal") return "+" + (entry.value || 1) + " Animal Handling";
+  if (entry.name === "Investigate") return "+" + (entry.value || 1) + " Investigation";
+  if (entry.name === "Naturalize") return "+" + (entry.value || 1) + " Nature";
+  if (entry.name === "Perceive") return "+" + (entry.value || 1) + " Perception";
+  if (entry.name === "Perform") return "+" + (entry.value || 1) + " Performance";
+  if (entry.name === "Persuade") return "+" + (entry.value || 1) + " Persuasion";
+  if (entry.name === "Pilot") return "+" + (entry.value || 1) + " Piloting";
+  if (entry.name === "Program") return "+" + (entry.value || 1) + " Technology";
+  if (entry.name === "Study") return "+" + (entry.value || 1) + " Lore";
+  if (entry.name === "Survive") return "+" + (entry.value || 1) + " Survival";
+  if (entry.name === "Threaten") return "+" + (entry.value || 1) + " Intimidation";
+  if (entry.name === "Tumble") return "+" + (entry.value || 1) + " Acrobatics";
+  if (entry.name === "Assess the Situation" && entry.source?.kind !== "power") return "+" + (entry.value || 1) + " Perception / Investigation";
+  if (entry.name === "Wild Senses") return "+" + (entry.value || 1) + " Perception / Survival";
+  if (entry.name === "Aura of Presence") return "+" + (entry.value || 1) + " saves";
+  if (entry.name === "Aura of Hatred") return "+" + (entry.value || 1) + " melee damage";
+  if (entry.name === "Aura of Vigor (Guardian)") return "+" + (entry.value || 1) + " temporary HP per turn";
+  if (entry.name === "Step of the Wind") return "Flying speed = walking speed";
+  if (entry.targetScope === "selfAndAllies") {
+    const rad = entry.auraRadius ? " within " + entry.auraRadius : "";
+    return "Self and Allies" + rad + (entry.choice ? " · " + entry.choice : "");
+  }
+  if (entry.targetScope === "allies") {
+    const rad = entry.auraRadius ? " within " + entry.auraRadius : "";
+    return "Allies" + rad + (entry.choice ? " · " + entry.choice : "");
+  }
+  if (entry.targetScope === "self") {
+    if (entry.fromOwnerCast === true) return entry.choice ? String(entry.choice) : "";
+    return "Self" + (entry.choice ? " · " + entry.choice : "");
+  }
+  if (entry.name === "Sharpshooter's Routine") return "+" + (entry.value || 1) + " first attack";
+  if (entry.name === "Potent Aptitude") return "+" + (entry.value || 1) + " die";
+  if (entry.name === "Critical Analysis (Ally)") return "+" + (entry.value || 1) + " to 1 roll";
+  const lfCanon = typeof lightsaberFormRule === "function" ? lightsaberFormRule(entry.name)?.name : "";
+  if (lfCanon === "Soresu Form") return entry.soresuUsed ? "First hit halved (used)" : "First weapon hit halved";
+  if (lfCanon === "Shien Form") return "AC vs 1 attack";
+  if (entry.chargesMax > 0) {
+    return entry.perTurnCharges ? (entry.surgeActive ? "Surge active" : "Standby") : "";
+  }
+  if (Array.isArray(entry.choices) && entry.choices.length) return entry.choices.join(", ");
+  if (entry.choice) return entry.choice;
+  return (conditionFields[entry.name] && entry.source?.kind !== "power") ? "Level " + (entry.value || 1) : "";
+
+}
+
 function renderEffects(profile, session) {
   const root = getElementById("effects");
   const condRoot = getElementById("conditionList");
@@ -119,7 +196,9 @@ function renderEffects(profile, session) {
     const row = appendText(container, "article", "");
     row.className = "activeEffectCard" + (toneClass ? " " + toneClass : "");
     row.dataset.entry = id;
-    const head = appendText(row, "div", "");
+    const top = appendText(row, "div", "");
+    top.className = "activeEffectTop";
+    const head = appendText(top, "div", "");
     head.className = "activeEffectHead";
     const nameEl = appendText(head, "b", name);
     nameEl.className = "activeEffectName";
@@ -137,20 +216,28 @@ function renderEffects(profile, session) {
   };
 
   const effectActionBar = row => {
-    let bar = row.querySelector(":scope > .effectActions");
+    const host = row.querySelector(":scope > .activeEffectTop") || row;
+    let bar = host.querySelector(":scope > .effectActions");
     if (!bar) {
-      bar = appendText(row, "div", "");
+      bar = appendText(host, "div", "");
       bar.className = "row wrap effectActions";
     }
     return bar;
   };
   const addFullRulesBtn = (parent, labelName, cb) => {
-    const b = appendText(parent, "button", "Full rules");
-    b.type = "button";
-    b.className = "fullRulesBtn";
-    b.setAttribute("aria-label", "Full rules for " + labelName);
-    b.addEventListener("click", cb);
-    return b;
+    const row = parent?.closest ? parent.closest(".activeEffectCard") : null;
+    const curName = row ? row.querySelector(".activeEffectHead > .activeEffectName") : null;
+    if (curName && curName.tagName !== "BUTTON") {
+      const trig = document.createElement("button");
+      trig.type = "button";
+      trig.className = curName.className + " rowTriggerTitle activeEffectTrigger";
+      trig.setAttribute("aria-label", labelName + ". View full rules.");
+      while (curName.firstChild) trig.appendChild(curName.firstChild);
+      trig.addEventListener("click", cb);
+      curName.replaceWith(trig);
+      return trig;
+    }
+    return curName;
   };
 
   const grantedZonesByEffect = new Map();
@@ -191,11 +278,11 @@ function renderEffects(profile, session) {
       appendText(tp, "strong", cue.label + ": ");
       tp.appendChild(document.createTextNode(cue.note));
     }
-    const actRow = appendText(row, "div", "");
-    actRow.className = "row wrap effectActions";
+    const actRow = effectActionBar(row);
     if (power) addFullRulesBtn(actRow, power.name, () => showPowerInfo(power));
-    const dropBtn = appendText(actRow, "button", "Drop concentration");
+    const dropBtn = appendText(actRow, "button", "Drop");
     dropBtn.type = "button";
+    dropBtn.setAttribute("aria-label", "Drop concentration on " + cName);
     dropBtn.addEventListener("click", () => {
       let _onEndNote = "";
       update("Ended concentration on " + cName, (next, prof) => {
@@ -242,8 +329,7 @@ function renderEffects(profile, session) {
         tp.appendChild(document.createTextNode(cue.note));
       }
     }
-    const actRow = appendText(row, "div", "");
-    actRow.className = "row wrap effectActions";
+    const actRow = effectActionBar(row);
     const rageRuleText = isSplashRage
       ? (typeof SW5E_SPLASHCLASS_IMPROVEMENTS !== "undefined" ? (SW5E_SPLASHCLASS_IMPROVEMENTS.find(x => normalizeName(x.className) === "berserker")?.description || "") : "")
       : classRule(profile, "Rage");
@@ -256,8 +342,9 @@ function renderEffects(profile, session) {
       }
       showInfo(isSplashRage ? "Splashclass: Rage" : "Rage", [["Resistance", resistanceNames(profile, session).join(", ")]], rageRuleText);
     });
-    const endRageBtn = appendText(actRow, "button", "End Rage");
+    const endRageBtn = appendText(actRow, "button", "End");
     endRageBtn.type = "button";
+    endRageBtn.setAttribute("aria-label", "End Rage");
     endRageBtn.addEventListener("click", () => {
       let _onEndNote = "";
       update("Ended Rage", (next, prof) => {
@@ -277,15 +364,15 @@ function renderEffects(profile, session) {
     const reckDur = formatDurationSpec({ anchor: "startOfOwnNextTurn" });
     const row = makeEntry(root, "reckless", "Reckless Attack", ["Advantage on Strength melee attacks · incoming advantage", reckDur].filter(Boolean).join(" · "));
     appendText(row, "p", "Advantage on melee weapon attack rolls using Strength during this turn; attack rolls against you have advantage until your next turn.");
-    const actRow = appendText(row, "div", "");
-    actRow.className = "row wrap effectActions";
+    const actRow = effectActionBar(row);
     addFullRulesBtn(actRow, "Reckless Attack", ev => {
       if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Reckless Attack", className: "Berserker" }, ev?.currentTarget || null)) return;
       showInfo("Reckless Attack", [["Source", "Berserker 2"]], classRule(profile, "Reckless Attack"));
     });
-    const endReckBtn = appendText(actRow, "button", "End Reckless Attack");
+    const endReckBtn = appendText(actRow, "button", "End");
     endReckBtn.type = "button";
-    endReckBtn.addEventListener("click", () => update("Cleared Reckless Attack", next => { next.reckless = false; }));
+    endReckBtn.setAttribute("aria-label", "End Reckless Attack");
+    endReckBtn.addEventListener("click", () => update("Cleared Reckless Attack", next => { next.reckless = false; next.effects = (next.effects || []).filter(e => normalizeName(e?.name) !== "reckless attack"); }));
   }
 
   for (const ce of session.consumableEffects || []) {
@@ -309,8 +396,7 @@ function renderEffects(profile, session) {
       appendText(tp, "strong", cue.label + ": ");
       tp.appendChild(document.createTextNode(cue.note));
     }
-    const actRow = appendText(row, "div", "");
-    actRow.className = "row wrap effectActions";
+    const actRow = effectActionBar(row);
     if (ce.substance?.phase === "high") {
       const lowBtn = appendText(actRow, "button", "Enter Low (" + (ce.substance.lowDuration || "10 minutes") + ")");
       lowBtn.type = "button";
@@ -335,8 +421,9 @@ function renderEffects(profile, session) {
     } else if (ce.rules) {
       addFullRulesBtn(actRow, ce.name, () => showInfo(ce.name, [["Duration", ceDur]], ce.rules));
     }
-    const endBtn = appendText(actRow, "button", "End effect");
+    const endBtn = appendText(actRow, "button", "End");
     endBtn.type = "button";
+    endBtn.setAttribute("aria-label", "End " + ce.name);
     endBtn.addEventListener("click", () =>
       update("Ended " + ce.name, next => {
         next.consumableEffects = (next.consumableEffects || []).filter(entry => entry.id !== ce.id);
@@ -361,9 +448,7 @@ function renderEffects(profile, session) {
       const summaryText = interp(rawSummaryText, pRule ? { power: pRule, alignment: pRule.alignment || "" } : null);
       if (summaryText) appendText(row, "p", summaryText);
       if (pRule) {
-        const actRow = appendText(row, "div", "");
-        actRow.className = "row wrap effectActions";
-        addFullRulesBtn(actRow, pRule.name, () => showPowerInfo(pRule));
+        addFullRulesBtn(row, pRule.name, () => showPowerInfo(pRule));
       }
     }
   }
@@ -387,24 +472,23 @@ function renderEffects(profile, session) {
       b.setAttribute("aria-pressed", String(session.exhaustion === n));
       b.addEventListener("click", () => update("Set Exhaustion to " + n, next => { next.exhaustion = n; }));
     }
-    const actRow = appendText(row, "div", "");
-    actRow.className = "row wrap effectActions";
-    addFullRulesBtn(actRow, "Exhaustion", () => showInfo("Exhaustion", [["Current level", session.exhaustion]], SW5E_CONDITIONS.Exhaustion));
-    const remExhBtn = appendText(actRow, "button", "Remove exhaustion");
+    const actRow = effectActionBar(row);
+    addFullRulesBtn(row, "Exhaustion", () => showInfo("Exhaustion", [["Current level", session.exhaustion]], SW5E_CONDITIONS.Exhaustion));
+    const remExhBtn = appendText(actRow, "button", "End");
     remExhBtn.type = "button";
+    remExhBtn.setAttribute("aria-label", "Clear exhaustion");
     remExhBtn.addEventListener("click", () =>
       update("Cleared exhaustion", next => { next.exhaustion = 0; }));
   }
 
   if (conditions.unconscious && !session.hp && !conditions.dead && !session.effects.some(effect => effect.name === "Unconscious")) {
     const row = makeEntry(condRoot, "hp-zero", "Unconscious", "0 HP");
-    const actRow = appendText(row, "div", "");
-    actRow.className = "row wrap effectActions";
-    addFullRulesBtn(actRow, "Unconscious", () => showInfo("Unconscious", [], SW5E_CONDITIONS.Unconscious));
+    addFullRulesBtn(row, "Unconscious", () => showInfo("Unconscious", [], SW5E_CONDITIONS.Unconscious));
   }
 
   const groups = new Map();
   for (const entry of session.effects || []) {
+    if (session.reckless && normalizeName(entry?.name) === "reckless attack") continue;
     const key = "eff:" + entry.name.toLowerCase();
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(entry);
@@ -414,87 +498,45 @@ function renderEffects(profile, session) {
   for (const [key, groupEntries] of groups) {
     const first = groupEntries[0];
     const name = first.name;
-    let def = effectCatalogByName.get(name.toLowerCase());
+    let def = typeof resolveEffectCatalogDef === "function"
+      ? resolveEffectCatalogDef(name, first.source?.kind)
+      : effectCatalogByName.get(name.toLowerCase());
     if (!def) {
       if (!dynamicToggleByName) {
         dynamicToggleByName = new Map(_characterToggleEffectEntries(profile, session).map(x => [x.name.toLowerCase(), x]));
       }
       def = dynamicToggleByName.get(name.toLowerCase());
     }
-    const pRule = powerRule(name);
+    const pRule = first.source?.kind === "maneuver" ? null : powerRule(name);
     const fRule = typeof lightsaberFormRule === "function" ? lightsaberFormRule(name) : null;
     const ruleText = (first.source?.kind === "power" && pRule?.description) ? pRule.description : (SW5E_CONDITIONS[name] || def?.rules || pRule?.description || fRule?.description || "");
     const suppressed = conditions.immunities.has(name) || [...conditions.immunities].some(im => String(im || "").toLowerCase() === name.toLowerCase());
     const suspendedByPetrified = Boolean(conditions.petrified && (normalizeName(name) === "poisoned" || normalizeName(name) === "diseased"));
-    const formatDetail = entry => {
-      if (normalizeName(entry.name) === "critical analysis") {
-        const caMode = typeof normalizeCriticalAnalysisTargetMode === "function"
-          ? (normalizeCriticalAnalysisTargetMode(entry.targetMode) || "hostile")
-          : (String(entry.targetMode || "").trim().toLowerCase() || "hostile");
-        const caLbl = (typeof CA_TARGET_MODE_LABELS !== "undefined" && CA_TARGET_MODE_LABELS[caMode])
-          ? CA_TARGET_MODE_LABELS[caMode]
-          : (caMode.charAt(0).toUpperCase() + caMode.slice(1));
-        return caLbl + " target";
-      }
-      if (entry.name === "Ignited") return (entry.value || 1) + " fire/turn";
-      if (entry.name === "Force-Empowered Self: Slow Time") return "+" + (entry.value || 10) + " ft";
-      if (entry.name === "Force-Empowered Self: Deflection") return "+" + (entry.value || 2) + " AC";
-      if (entry.name === "Evasive Footwork" || entry.name === "Primal Endurance" || entry.name === "Dual Wield AC" || entry.name === "Blade Focus: Parry") return "+" + (entry.value || 1) + " AC";
-      if (entry.name === "Polearm Focus: Choke Up") return "+5 ft reach";
-      if (entry.name === "Steady the Nerves") return "+" + (entry.value || 1) + " saves";
-      if (entry.name === "Precise Movements" || entry.name === "Charge") return "+" + (entry.value || 5) + " ft";
-      if (entry.name === "Incite") return "+" + (entry.value || 1) + " damage";
-      if (entry.name === "Adrenaline Hit") return "−" + (entry.value || 1) + " incoming damage";
-      if (entry.name === "Enhancement Injection") return "+" + (entry.value || 1) + " Strength / Constitution";
-      if (entry.name === "One Step Ahead") return "+" + (entry.value || 1) + " Initiative";
-      if (entry.name === "Parry") return "−" + (entry.value || 1) + " melee damage";
-      if (entry.name === "Self-Preservation" || entry.name === "Firewall" || entry.name === "Heads Up") return "+" + (entry.value || 1) + " save";
-      if (entry.name === "One with the Force") return "+" + (entry.value || 1) + " Constitution save";
-      if (entry.name === "Targeted Strike") return "+" + (entry.value || 1) + " attack & damage";
-      if (entry.name === "Conceal") return "+" + (entry.value || 1) + " Stealth";
-      if (entry.name === "Flex") return "+" + (entry.value || 1) + " Athletics";
-      if (entry.name === "Perceive") return "+" + (entry.value || 1) + " Perception";
-      if (entry.name === "Tumble") return "+" + (entry.value || 1) + " Acrobatics";
-      if (entry.name === "Program") return "+" + (entry.value || 1) + " Technology";
-      if (entry.name === "Study") return "+" + (entry.value || 1) + " Lore";
-      if (entry.name === "Survive") return "+" + (entry.value || 1) + " Survival";
-      if (entry.name === "Threaten") return "+" + (entry.value || 1) + " Intimidation";
-      if (entry.name === "Assess the Situation" && entry.source?.kind !== "power") return "+" + (entry.value || 1) + " Perception / Investigation";
-      if (entry.name === "Wild Senses") return "+" + (entry.value || 1) + " Perception / Survival";
-      if (entry.name === "Aura of Presence") return "+" + (entry.value || 1) + " saves";
-      if (entry.name === "Aura of Hatred") return "+" + (entry.value || 1) + " melee damage";
-      if (entry.name === "Aura of Vigor (Guardian)") return "+" + (entry.value || 1) + " temporary HP per turn";
-      if (entry.name === "Step of the Wind") return "Flying speed = walking speed";
-      if (entry.targetScope === "selfAndAllies") {
-        const rad = entry.auraRadius ? " within " + entry.auraRadius : "";
-        return "Self and Allies" + rad + (entry.choice ? " · " + entry.choice : "");
-      }
-      if (entry.targetScope === "allies") {
-        const rad = entry.auraRadius ? " within " + entry.auraRadius : "";
-        return "Allies" + rad + (entry.choice ? " · " + entry.choice : "");
-      }
-      if (entry.targetScope === "self") {
-        return "Self" + (entry.choice ? " · " + entry.choice : "");
-      }
-      if (entry.name === "Sharpshooter's Routine") return "+" + (entry.value || 1) + " first attack";
-      if (entry.name === "Potent Aptitude") return "+" + (entry.value || 1) + " die";
-      const lfCanon = typeof lightsaberFormRule === "function" ? lightsaberFormRule(entry.name)?.name : "";
-      if (lfCanon === "Soresu Form") return entry.soresuUsed ? "First hit halved (used)" : "First weapon hit halved";
-      if (lfCanon === "Shien Form") return "AC vs 1 attack";
-      if (entry.chargesMax > 0) {
-        return entry.perTurnCharges ? (entry.surgeActive ? "Surge active" : "Standby") : "";
-      }
-      if (Array.isArray(entry.choices) && entry.choices.length) return entry.choices.join(", ");
-      if (entry.choice) return entry.choice;
-      return (conditionFields[entry.name] && entry.source?.kind !== "power") ? "Level " + (entry.value || 1) : "";
-    };
+    const formatDetail = formatActiveEffectDetail;
 
-    const entryInterpOpts = (pRule || first.choice)
-      ? { ...(pRule ? { power: pRule, alignment: pRule.alignment || "" } : {}), ...(first.choice ? { choice: first.choice } : {}) }
-      : null;
+    const entryInterpOpts = {
+      ...(pRule ? { power: pRule, alignment: pRule.alignment || "" } : {}),
+      ...(first.choice ? { choice: first.choice } : {}),
+      entry: first
+    };
     const isStandbyPower = Boolean((first.perTurnCharges || pRule?.effects?.charges?.perTurn) && first.surgeActive === false);
+    const resolvedPowerNotesPre = (first.fromOwnerCast === true && Array.isArray(first.ownerActiveNotes) && first.ownerActiveNotes.length)
+      ? first.ownerActiveNotes.slice()
+      : ((pRule && typeof resolvePowerActiveEffectReadout === "function")
+        ? resolvePowerActiveEffectReadout(pRule, first, profile, session)
+        : (Array.isArray(pRule?.effects?.notes) ? pRule.effects.notes.filter(Boolean).map(n => interp(n, entryInterpOpts)) : []));
     const rawPowerSummary = (pRule?.effects && !isStandbyPower) ? summarizePowerEffects(pRule.effects, first.choice || (first.choices || []).join(", "), first.castLevel) : "";
-    const powerSummary = rawPowerSummary ? interp(rawPowerSummary, entryInterpOpts) : "";
+    const rawInterpPowerSummary = rawPowerSummary ? interp(rawPowerSummary, entryInterpOpts) : "";
+    const _summaryCoveredByActiveNote = Boolean(rawInterpPowerSummary && resolvedPowerNotesPre.length && (() => {
+      const j = resolvedPowerNotesPre.join(" ").toLowerCase();
+      return rawInterpPowerSummary.split(/\s*·\s*/).filter(Boolean).every(s => {
+        const l = s.toLowerCase(), dm = l.match(/[+−-]\d*d\d+|[+−-]\d+/g);
+        if (!dm) return j.includes(l);
+        const kw = l.includes("attack") ? "attack" : l.includes("save") ? "sav" : l.includes("check") ? "check" : l.includes("ac") ? "ac" : "";
+        return dm.every(t => j.includes(t.replace(/−/g, "-")) || j.includes(t)) && (!kw || j.includes(kw));
+      });
+    })());
+    const powerSummary = _summaryCoveredByActiveNote ? "" : rawInterpPowerSummary;
     const liveFirstNote = first.note ? interp(first.note, entryInterpOpts) : "";
     const firstDur = formatDurationSpec(first.durationSpec);
     let summaryNote = "";
@@ -540,12 +582,22 @@ function renderEffects(profile, session) {
     const isConcRow = concNormSet.has(normalizeName(name));
     const displayName = def?.displayName ? interp(def.displayName, entryInterpOpts) : name;
     const row = makeEntry(condRoot, key, displayName, summaryNote, isConcRow ? "is-concentration" : "");
+    if (first.fromOwnerCast === true) {
+      row.dataset.fromOwnerCast = "true";
+      const headEl = row.querySelector(".activeEffectHead");
+      if (headEl) {
+        const originTag = document.createElement("span");
+        originTag.className = "effectOriginTag";
+        originTag.textContent = "From " + (String(first.ownerName || "Owner").trim() || "Owner");
+        const nameNode = headEl.querySelector(":scope > .activeEffectName");
+        if (nameNode && nameNode.nextSibling) headEl.insertBefore(originTag, nameNode.nextSibling);
+        else headEl.append(originTag);
+      }
+    }
     if (typeof renderActiveEffectAnimatedWeapons === "function") renderActiveEffectAnimatedWeapons(row, groupEntries);
     else if (groupEntries.some(ge => ge?.animatedWeapons?.length)) ensureAnimatedWeaponPickerLoaded().then(() => typeof render === "function" && render());
     const existingBodyTexts = [];
-    const resolvedPowerNotes = (pRule && typeof resolvePowerActiveEffectReadout === "function")
-      ? resolvePowerActiveEffectReadout(pRule, first, profile, session)
-      : (Array.isArray(pRule?.effects?.notes) ? pRule.effects.notes.filter(Boolean).map(n => interp(n, entryInterpOpts)) : []);
+    const resolvedPowerNotes = resolvedPowerNotesPre;
     if (resolvedPowerNotes.length) {
       const unseenNotes = resolvedPowerNotes.filter(n => n && !isActiveEffectBodyDuplicated(n, summaryNote));
       if (unseenNotes.length) {
@@ -674,7 +726,7 @@ function renderEffects(profile, session) {
         ? first.source
         : (!pRule && resolveRuleElement(name, profile, session, { skipChain: true }) ? { name } : null))
       : null;
-    const appendInstanceControls = (controls, entry) => {
+    const appendInstanceControls = (controls, entry, ctrlOpts = null) => {
       const cDef = typeof SW5E_CONDITION_DEFS_BY_NAME !== "undefined" ? SW5E_CONDITION_DEFS_BY_NAME.get(name.toLowerCase()) : null;
       const effMaxVal = Number(entry.maxValue) || (cDef?.leveled ? Number(cDef.maxLevel) || 0 : 0);
       if (entry.chargesMax > 0 && entry.perTurnCharges && entry.surgeActive) {
@@ -720,20 +772,22 @@ function renderEffects(profile, session) {
           if (target) target.value = Math.min(effMaxVal, (Number(target.value) || 1) + 1);
         }));
       }
-      const removeBtn = appendText(controls, "button", "Remove");
-      removeBtn.type = "button";
-      removeBtn.setAttribute("aria-label", "Remove " + name + (entry.note ? " (" + entry.note + ")" : ""));
-      removeBtn.addEventListener("click", () => {
-        let _onEndNote = "";
-        update("Removed " + name, (next, prof) => {
-          const rem = removeSessionEffect(next, entry.id, { reason: "end", profile: prof || profile });
-          if (rem?._onEndResult?.summary) _onEndNote = rem._onEndResult.summary;
+      if (!ctrlOpts?.hideRemove) {
+        const removeBtn = appendText(controls, "button", "End");
+        removeBtn.type = "button";
+        removeBtn.setAttribute("aria-label", "End " + name + (entry.note ? " (" + entry.note + ")" : ""));
+        removeBtn.addEventListener("click", () => {
+          let _onEndNote = "";
+          update("Removed " + name, (next, prof) => {
+            const rem = removeSessionEffect(next, entry.id, { reason: "end", profile: prof || profile });
+            if (rem?._onEndResult?.summary) _onEndNote = rem._onEndResult.summary;
+          });
+          if (_onEndNote && typeof notice !== "undefined") {
+            notice = "Removed " + name + " — " + _onEndNote;
+            if (typeof renderFeedback === "function") renderFeedback();
+          }
         });
-        if (_onEndNote && typeof notice !== "undefined") {
-          notice = "Removed " + name + " — " + _onEndNote;
-          if (typeof renderFeedback === "function") renderFeedback();
-        }
-      });
+      }
     };
 
     if (ruleText || formRuleTarget || combatOptSourceTarget || classFeatureRuleTarget || maneuverRuleTarget || sourceRuleTarget || isConcRow || groupEntries.length === 1) {
@@ -753,9 +807,13 @@ function renderEffects(profile, session) {
       } else if (ruleText) {
         addFullRulesBtn(ruleRow, name, () => pRule ? showPowerInfo(pRule) : showInfo(name, [["Kind", SW5E_CONDITIONS[name] ? "Condition" : "Active Effect"], ["Active instances", String(groupEntries.length)]], ruleText));
       }
+      if (groupEntries.length === 1) {
+        appendInstanceControls(ruleRow, groupEntries[0], { hideRemove: isConcRow });
+      }
       if (isConcRow) {
-        const dropBtn = appendText(ruleRow, "button", "Drop concentration");
+        const dropBtn = appendText(ruleRow, "button", "Drop");
         dropBtn.type = "button";
+        dropBtn.setAttribute("aria-label", "Drop concentration on " + name);
         dropBtn.addEventListener("click", () => {
           let _onEndNote = "";
           update("Ended concentration on " + name, (next, prof) => {
@@ -768,9 +826,6 @@ function renderEffects(profile, session) {
             if (typeof renderFeedback === "function") renderFeedback();
           }
         });
-      }
-      if (groupEntries.length === 1) {
-        appendInstanceControls(ruleRow, groupEntries[0]);
       }
     }
 
@@ -830,8 +885,11 @@ function renderEffects(profile, session) {
         )
       : null;
     if (matchedTempHpMod?.tempHPGrantKind === "forceModMin1") {
+      const hasOwnerForceMod = first.fromOwnerCast === true && Number.isFinite(Number(first.ownerForceModMin1));
       const fAb = castingStats(profile, session).forceAbility || "Wisdom";
-      const mod = Math.max(1, modifier(effectiveScores(profile, session)[fAb]));
+      const mod = hasOwnerForceMod
+        ? Math.max(1, Math.trunc(Number(first.ownerForceModMin1)))
+        : Math.max(1, modifier(effectiveScores(profile, session)[fAb]));
       const hBtn = appendText(effectActionBar(row), "button", "Gain temporary HP (+" + mod + ")");
       hBtn.type = "button";
       hBtn.addEventListener("click", () => update(name + " · +" + mod + " temporary HP", next => {
@@ -1159,18 +1217,23 @@ function ensureAnimatedWeaponPickerLoaded() {
 }
 
 function promptToggleEffectChoiceFallback(ag, profile, session, opts = {}) {
-  const onConfirm = typeof opts.onConfirm === "function" ? opts.onConfirm : () => {};
+  const capturedSurfaceCtx = opts.surfaceCtx || (typeof capturePlaySurfaceContext === "function" ? capturePlaySurfaceContext() : null);
+  const runInSurface = fn => (capturedSurfaceCtx && typeof withPlaySurfaceContext === "function")
+    ? withPlaySurfaceContext(capturedSurfaceCtx, fn)
+    : fn();
+  const rawOnConfirm = typeof opts.onConfirm === "function" ? opts.onConfirm : () => {};
+  const onConfirm = (...args) => runInSurface(() => rawOnConfirm(...args));
   if (ag?.weaponSelectSpec) {
-    const go = () => typeof openAnimatedWeaponActivationDialog === "function"
+    const go = () => runInSurface(() => typeof openAnimatedWeaponActivationDialog === "function"
       ? openAnimatedWeaponActivationDialog(ag, profile, session, { trigger: opts.trigger || null, onConfirm: w => onConfirm("", null, w) })
-      : onConfirm("", null, null);
+      : onConfirm("", null, null));
     if (typeof openAnimatedWeaponActivationDialog === "function") return go();
     ensureAnimatedWeaponPickerLoaded().then(go, () => onConfirm("", null, null));
     return true;
   }
   const res = resolveToggleEffectChoiceFallback(ag, profile, session);
   if (res.needsPrompt && res.available.length && typeof openMultiChoiceDialog === "function") {
-    openMultiChoiceDialog({
+    runInSurface(() => openMultiChoiceDialog({
       title: res.title,
       label: res.label,
       contextNote: res.contextNote,
@@ -1180,7 +1243,7 @@ function promptToggleEffectChoiceFallback(ag, profile, session, opts = {}) {
       getPreview: name => (typeof fightingMasteryRule === "function" ? (fightingMasteryRule(name)?.description || "") : ""),
       trigger: opts.trigger || null,
       onConfirm: picks => { if (picks && picks[0]) onConfirm(picks[0], res); }
-    });
+    }));
     return true;
   }
   onConfirm("", res);
@@ -1237,23 +1300,31 @@ function applyToggleEffectGrant(session, ag, opts = {}) {
   }
   if (te.concentration) {
     const isSame = normalizeName(session.concentration) === normalizeName(effName);
-    if (typeof endConcentration === "function") endConcentration(session, "", { reason: isSame ? "replaced" : "concentrationBreak", profile });
+    if (typeof endConcentration === "function") endConcentration(session, "", { reason: isSame ? "replaced" : "concentrationBreak", profile, ...(opts.skipGmNotify ? { skipGmNotify: true } : {}) });
     session.concentration = effName;
   }
   const teScope = opts.targetScope || (ag.targetScope === "selfAndAllies" ? "selfAndAllies" : (te.targetScope === "selfAndAllies" ? "selfAndAllies" : ""));
   const rawTeAura = opts.auraRadius || te.auraRadius || ag.auraRadius || "";
   const teAura = rawTeAura ? interp(rawTeAura) : "";
   const src = _mergeAgSource(opts.meta?.source || ag.source, ag);
-  const entry = conditionEntry(effName, opts.level || 1, Boolean(opts.appliesContext), {
+  let resolvedLevel = opts.level;
+  if (resolvedLevel === undefined && te.valueFormula) {
+    const rawVal = interp("{" + String(te.valueFormula).replace(/^\{|\}$/g, "") + "}");
+    const parsedVal = Number(String(rawVal).replace(/\u2212/g, "-"));
+    if (Number.isFinite(parsedVal)) resolvedLevel = Math.max(1, parsedVal);
+  }
+  const teDeplBound = Boolean(te.endsWhenTempHpDepleted || ag.damage?.endsWhenTempHpDepleted);
+  const entry = conditionEntry(effName, resolvedLevel || 1, Boolean(opts.appliesContext), {
     id: newID(),
     note: noteText,
     ...(pickedChoice ? { choice: pickedChoice } : {}),
     ...(Number(te.maxValue) > 1 ? { maxValue: Number(te.maxValue) } : {}),
     ...(te.exclusiveGroup ? { exclusiveGroup: te.exclusiveGroup } : {}),
     ...(te.concentration ? { fromConcentration: true } : {}),
+    ...(teDeplBound ? { endsWhenTempHpDepleted: true } : {}),
     ...(teScope ? { targetScope: teScope } : {}),
     ...(teAura ? { auraRadius: teAura } : {}),
-    ...(ag.durationSpec ? { durationSpec: ag.durationSpec } : {}),
+    ...(te.durationSpec ? { durationSpec: te.durationSpec } : (ag.durationSpec ? { durationSpec: ag.durationSpec } : {})),
     ...(Array.isArray(ag.turnTriggers) && ag.turnTriggers.length ? { turnTriggers: ag.turnTriggers } : {}),
     ...(te.onEnd && typeof te.onEnd === "object" ? { onEnd: te.onEnd } : (ag.onEnd && typeof ag.onEnd === "object" ? { onEnd: ag.onEnd } : {})),
     ...(opts.animatedWeapons?.length ? { animatedWeapons: normalizeAnimatedWeaponList(opts.animatedWeapons) } : {}),
@@ -1266,15 +1337,145 @@ function applyToggleEffectGrant(session, ag, opts = {}) {
   return entry;
 }
 
-function selectEffectChoice(name) {
-  selectedEffectName = name;
+let _conditionEditorActorCtx = null;
+let _conditionEditorDefaultTitle = "";
+let _conditionPickerCtrl = null;
+let _conditionPickerItemsByKey = new Map();
+
+function _formatConditionItemPreview(item, { includeLiveValue = false } = {}) {
+  if (!item) return "";
+  if (item.name === "Custom") return "Track a custom reminder or table ruling.";
+  const n = item.name, pRule = item.kind !== "maneuver" ? powerRule(n) : null, raw = item.preview || "";
+  const vi = getElementById("conditionValue"), fd = item.kind !== "power" ? conditionFields[n] : null;
+  const live = Boolean(includeLiveValue && fd && vi && !vi.disabled);
+  const opts = (pRule || live) ? { ...(pRule ? { power: pRule, alignment: pRule.alignment || "" } : {}), ...(live ? { entry: { name: n, value: clamp(Number(vi.value) || 1, 1, Number(vi.max) || 999) } } : {}) } : null;
+  const previewProf = _conditionEditorActorCtx?.profile || app.character?.profile;
+  const previewSess = _conditionEditorActorCtx?.session || app.character?.session;
+  return (raw && typeof interpolateRuleTokens === "function") ? interpolateRuleTokens(raw, previewProf, previewSess, opts) : raw;
+}
+
+function _findConditionPickerKey(name, sourceKind = "") {
+  if (!name) return "";
+  if (name === "Custom") return "custom";
+  const nl = String(name).trim().toLowerCase(), kn = String(sourceKind || "").trim().toLowerCase();
+  if (kn) {
+    for (const [k, it] of _conditionPickerItemsByKey.entries()) {
+      if (it.name.toLowerCase() === nl && String(it.kind || "").toLowerCase() === kn) return k;
+    }
+  }
+  for (const [k, it] of _conditionPickerItemsByKey.entries()) {
+    if (it.name.toLowerCase() === nl) return k;
+  }
+  return "";
+}
+
+function renderEffectPickerChoices(opts = {}) {
   const choices = getElementById("conditionChoices");
-  for (const btn of choices.querySelectorAll("button")) {
-    btn.setAttribute("aria-pressed", String(btn.value === name));
+  if (!choices) return;
+  const preserve = Boolean(opts?.preserveQuery);
+  const prevQ = preserve ? (getElementById("effectSearch")?.value || "") : "";
+  const prevCatLabel = preserve
+    ? (getElementById("effectGroupChips")?.querySelector('.pickerChip[aria-pressed="true"]')?.textContent?.trim() || "")
+    : "";
+  if (!preserve) {
+    selectedEffectName = "";
+    selectedEffectKind = "";
+  }
+  choices.replaceChildren();
+  const prof = _conditionEditorActorCtx?.profile || app.character?.profile;
+  const sess = _conditionEditorActorCtx?.session || app.character?.session;
+  const dyn = _characterToggleEffectEntries(prof, sess);
+  const catalog = (dyn.length ? effectCatalog.concat(dyn) : effectCatalog).slice().sort((a, b) => a.name.localeCompare(b.name));
+  const customItem = { id: "custom", name: "Custom", displayName: "Custom effect", group: "custom", kind: "custom", preview: "Track a custom reminder or table ruling.", rules: "Track a custom reminder or table ruling." };
+  _conditionPickerItemsByKey = new Map();
+  const keys = [];
+  for (const it of catalog) {
+    const k = it.id || ((it.kind || "effect") + ":" + it.name);
+    if (_conditionPickerItemsByKey.has(k)) continue;
+    _conditionPickerItemsByKey.set(k, it);
+    keys.push(k);
+  }
+  _conditionPickerItemsByKey.set("custom", customItem);
+  keys.push("custom");
+  const catOrder = Object.values(effectGroupLabels);
+  const initialKey = preserve ? _findConditionPickerKey(selectedEffectName, selectedEffectKind) : "";
+  _conditionPickerCtrl = createSearchablePicker({
+    options: keys,
+    value: initialKey,
+    placeholder: "Search conditions & effects",
+    searchId: "effectSearch",
+    chipsId: "effectGroupChips",
+    chipsAriaLabel: "Effect category",
+    previewId: "conditionPreview",
+    categoriesOrder: catOrder,
+    defaultCategory: prevCatLabel || effectGroupLabels[selectedEffectGroup] || catOrder[0] || "Conditions",
+    includeAllCategory: false,
+    searchAcrossCategories: true,
+    alwaysIncludeOptions: ["custom"],
+    profile: prof,
+    session: sess,
+    getCategory: k => effectGroupLabels[_conditionPickerItemsByKey.get(k)?.group] || "",
+    getLabel: k => {
+      const it = _conditionPickerItemsByKey.get(k);
+      if (!it) return k;
+      return (it.displayName && typeof interpolateRuleTokens === "function") ? interpolateRuleTokens(it.displayName, prof, sess) : (it.displayName || it.name);
+    },
+    getSummary: k => _formatConditionItemPreview(_conditionPickerItemsByKey.get(k), { includeLiveValue: false }),
+    getPreview: k => {
+      const it = _conditionPickerItemsByKey.get(k);
+      if (!it) return "";
+      const sel = Boolean(selectedEffectName && it.name === selectedEffectName && (!selectedEffectKind || !it.kind || it.kind === selectedEffectKind));
+      return _formatConditionItemPreview(it, { includeLiveValue: sel });
+    },
+    getSearchText: k => {
+      const it = _conditionPickerItemsByKey.get(k);
+      if (!it) return "";
+      if (it._searchText === undefined) it._searchText = (it.name + " " + (it.preview || "") + " " + (it.displayName || "")).toLowerCase();
+      return it._searchText;
+    },
+    decorateOption: (k, { inspectBtn, selectBtn }) => {
+      const it = _conditionPickerItemsByKey.get(k);
+      if (!it) return;
+      selectBtn.value = it.name;
+      if (it.kind && it.kind !== "custom") selectBtn.dataset.effectKind = it.kind;
+      const ik = typeof resolveConditionIconKey === "function" ? resolveConditionIconKey(it.name) : "";
+      if (ik && typeof prependUiIcon === "function") {
+        prependUiIcon(inspectBtn.querySelector(".rowTriggerTitle") || inspectBtn, ik, { className: "swUiIcon--inline" });
+        inspectBtn.classList.add("has-ui-icon");
+      }
+    },
+    onSelect: k => {
+      const it = _conditionPickerItemsByKey.get(k);
+      if (!it) return;
+      selectEffectChoice(it.name, it.kind === "custom" ? "" : (it.kind || ""), { fromPicker: true });
+      if (it.name === "Custom") getElementById("customName")?.focus();
+    }
+  });
+  choices.append(_conditionPickerCtrl.element);
+  if (!preserve) {
+    selectEffectChoice("");
+  } else {
+    if (prevQ && _conditionPickerCtrl.search) {
+      _conditionPickerCtrl.search.value = prevQ;
+      _conditionPickerCtrl.search.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    if (initialKey && _conditionPickerCtrl.refreshPreview) _conditionPickerCtrl.refreshPreview(initialKey);
+  }
+}
+
+function selectEffectChoice(name, sourceKind = "", opts = {}) {
+  selectedEffectName = name;
+  selectedEffectKind = sourceKind || "";
+  if (!opts.fromPicker && _conditionPickerCtrl && typeof _conditionPickerCtrl.setValue === "function") {
+    const key = _findConditionPickerKey(name, sourceKind);
+    _conditionPickerCtrl.setValue(key ? [key] : []);
   }
   const custom = name === "Custom";
-  const def = effectCatalogByName.get(name.toLowerCase());
-  const fieldDef = conditionFields[name];
+  const def = typeof resolveEffectCatalogDef === "function"
+    ? resolveEffectCatalogDef(name, sourceKind)
+    : effectCatalogByName.get(String(name || "").toLowerCase());
+  const isManeuver = (sourceKind === "maneuver") || (def?.kind === "maneuver");
+  const fieldDef = (def?.kind !== "power") ? conditionFields[name] : null;
   const ctxLabel = contextualConditions[name];
   const valueInput = getElementById("conditionValue");
   const ctxInput = getElementById("conditionContext");
@@ -1285,20 +1486,18 @@ function selectEffectChoice(name) {
   getElementById("conditionValueLabel").textContent = fieldDef?.[0] || "";
   valueInput.disabled = !fieldDef;
   valueInput.max = fieldDef?.[1] || 1;
-  valueInput.value = name === "Exhaustion" ? Math.max(1, app.character?.session?.exhaustion || 1) : 1;
+  const activeChoiceProf = _conditionEditorActorCtx?.profile || app.character?.profile;
+  const activeChoiceSess = _conditionEditorActorCtx?.session || app.character?.session;
+  valueInput.value = name === "Exhaustion"
+    ? Math.max(1, activeChoiceSess?.exhaustion || 1)
+    : ((name === "Precise Movements" || name === "Charge") ? 5 : (name === "Force-Empowered Self: Slow Time" ? 10 : 1));
 
   getElementById("conditionContextField").hidden = !ctxLabel;
   getElementById("conditionContextLabel").textContent = ctxLabel || "";
   ctxInput.checked = name === "Frightened";
 
-  const pRule = !custom ? powerRule(name) : null;
-  const rawPreview = def?.preview || "";
-  const livePreview = (rawPreview && typeof interpolateRuleTokens === "function")
-    ? interpolateRuleTokens(rawPreview, app.character?.profile, app.character?.session, pRule ? { power: pRule, alignment: pRule.alignment || "" } : null)
-    : rawPreview;
-  getElementById("conditionPreview").textContent = custom
-    ? "Track a custom reminder or table ruling."
-    : livePreview;
+  const pRule = (!custom && !isManeuver) ? powerRule(name) : null;
+  updateConditionPreview();
 
   selectedEffectChoiceVal = "";
   selectedEffectChoicesMulti = new Set();
@@ -1306,7 +1505,7 @@ function selectEffectChoice(name) {
   const choicePills = getElementById("conditionChoicePills");
   const effChoiceKind = pRule?.effects?.choiceKind || (!custom ? def?.choiceKind : null);
   const choiceCfg = (effChoiceKind && typeof powerChoiceConfig === "function")
-    ? powerChoiceConfig(effChoiceKind, app.character?.profile, app.character?.session) : null;
+    ? powerChoiceConfig(effChoiceKind, activeChoiceProf, activeChoiceSess) : null;
   if (choiceField && choicePills) {
     choicePills.replaceChildren();
     choiceField.hidden = !choiceCfg;
@@ -1336,95 +1535,73 @@ function selectEffectChoice(name) {
   getElementById("applyCondition").disabled = !name || (custom && !getElementById("customName").value.trim()) || Boolean(choiceCfg);
 }
 
-function renderEffectPickerChoices() {
-  const choices = getElementById("conditionChoices");
-  const query = getElementById("effectSearch").value.trim().toLowerCase();
-  const group = selectedEffectGroup;
-  choices.replaceChildren();
+function updateConditionPreview() {
+  const key = _findConditionPickerKey(selectedEffectName, selectedEffectKind);
+  if (_conditionPickerCtrl?.refreshPreview) _conditionPickerCtrl.refreshPreview(key);
+}
 
-  const dynamicEntries = _characterToggleEffectEntries(app.character?.profile, app.character?.session);
-  const combinedCatalog = dynamicEntries.length ? effectCatalog.concat(dynamicEntries) : effectCatalog;
-  const matches = combinedCatalog.filter(item => {
-    if (!query) return item.group === group;
-    if (item._searchText === undefined) item._searchText = (item.name + " " + (item.preview || "")).toLowerCase();
-    return item._searchText.includes(query);
-  }).sort((a, b) => a.name.localeCompare(b.name));
-
-  const limited = matches.slice(0, 60);
-  if (!limited.length) appendText(choices, "small", "No matching effects.").className = "muted";
-
-  for (const item of limited) {
-    const btnLabel = (item.displayName && typeof interpolateRuleTokens === "function")
-      ? interpolateRuleTokens(item.displayName, app.character?.profile, app.character?.session)
-      : (item.displayName || item.name);
-    const button = appendText(choices, "button", btnLabel);
-    button.type = "button";
-    button.value = item.name;
-    button.setAttribute("aria-pressed", "false");
-    const condIconKey = typeof resolveConditionIconKey === "function" ? resolveConditionIconKey(item.name) : "";
-    if (condIconKey && typeof prependUiIcon === "function") {
-      prependUiIcon(button, condIconKey, { className: "swUiIcon--inline", hostClass: "has-ui-icon" });
-    }
-    button.addEventListener("click", () => selectEffectChoice(item.name));
+function openConditionEditorForActor(opts = {}) {
+  const dialog = getElementById("conditionEditor");
+  const form = getElementById("conditionForm");
+  const titleEl = getElementById("pickerTitle");
+  if (!dialog || dialog.open) return;
+  if (typeof bindDialogPlaySurfaceContext === "function") {
+    bindDialogPlaySurfaceContext(dialog, opts?.surfaceCtx || null);
   }
-  if (matches.length > limited.length) {
-    appendText(choices, "small", "Showing first " + limited.length + " of " + matches.length + " — type to filter.").className = "muted";
+  const resolvedActor = typeof opts?.getActor === "function" ? opts.getActor() : null;
+  _conditionEditorActorCtx = opts && typeof opts === "object" ? { ...opts, profile: opts.profile || resolvedActor?.profile || null, session: opts.session || resolvedActor?.session || null } : null;
+  if (titleEl) {
+    if (!_conditionEditorDefaultTitle) _conditionEditorDefaultTitle = titleEl.textContent || "Add active effect";
+    titleEl.textContent = (_conditionEditorActorCtx?.title && String(_conditionEditorActorCtx.title).trim())
+      ? String(_conditionEditorActorCtx.title).trim()
+      : _conditionEditorDefaultTitle;
   }
-  const customBtn = appendText(choices, "button", "Custom effect");
-  customBtn.type = "button";
-  customBtn.value = "Custom";
-  customBtn.setAttribute("aria-pressed", "false");
-  customBtn.addEventListener("click", () => {
-    selectEffectChoice("Custom");
-    getElementById("customName").focus();
-  });
-  selectEffectChoice("");
+  if (form) form.reset();
+  renderEffectPickerChoices();
+  dialog.showModal();
+  if (typeof SW5E_POWERS === "undefined" && typeof ensureLazyCatalogs === "function") {
+    ensureLazyCatalogs(["powers"]).then(() => { if (dialog.open) renderEffectPickerChoices({ preserveQuery: true }); }).catch(() => {});
+  }
+  getElementById("effectSearch")?.focus();
 }
 
 function wireEffects() {
   const dialog = getElementById("conditionEditor");
-  const groupChips = getElementById("effectGroupChips");
-  const searchInput = getElementById("effectSearch");
   const customInput = getElementById("customName");
 
-  const renderGroupChips = () => {
-    if (!groupChips) return;
-    groupChips.replaceChildren();
-    for (const [key, label] of Object.entries(effectGroupLabels)) {
-      const btn = appendText(groupChips, "button", label);
-      btn.type = "button";
-      btn.className = "pickerChip";
-      btn.setAttribute("aria-pressed", String(selectedEffectGroup === key));
-      btn.addEventListener("click", () => {
-        selectedEffectGroup = key;
-        searchInput.value = "";
-        renderGroupChips();
-        renderEffectPickerChoices();
-      });
-    }
-  };
   selectedEffectGroup = Object.keys(effectGroupLabels)[0] || "conditions";
-  renderGroupChips();
-  const onEffectSearch = typeof _debounceFn === "function" ? _debounceFn(renderEffectPickerChoices, 100) : renderEffectPickerChoices;
-  searchInput.addEventListener("input", onEffectSearch);
   customInput.addEventListener("input", () => {
     if (selectedEffectName === "Custom") {
       getElementById("applyCondition").disabled = !customInput.value.trim();
     }
   });
+  getElementById("conditionValue")?.addEventListener("input", updateConditionPreview);
 
   getElementById("openEffects").addEventListener("click", () => {
+    if (typeof bindDialogPlaySurfaceContext === "function") bindDialogPlaySurfaceContext(dialog);
+    _conditionEditorActorCtx = null;
+    const titleEl = getElementById("pickerTitle");
+    if (titleEl && _conditionEditorDefaultTitle) titleEl.textContent = _conditionEditorDefaultTitle;
     getElementById("conditionForm").reset();
     renderEffectPickerChoices();
     dialog.showModal();
     if (typeof SW5E_POWERS === "undefined" && typeof ensureLazyCatalogs === "function") {
-      ensureLazyCatalogs(["powers"]).then(() => { if (dialog.open) renderEffectPickerChoices(); }).catch(() => {});
+      ensureLazyCatalogs(["powers"]).then(() => { if (dialog.open) renderEffectPickerChoices({ preserveQuery: true }); }).catch(() => {});
     }
-    searchInput.focus();
+    getElementById("effectSearch")?.focus();
   });
   wireDialogDismissal(dialog, getElementById("closeEffects"));
   getElementById("cancelEffects")?.addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", () => { if (typeof restoreDialogFocus === "function") restoreDialogFocus(getElementById("openEffects")); else getElementById("openEffects")?.focus({preventScroll: true}); });
+  dialog.addEventListener("close", () => {
+    const closedCtx = _conditionEditorActorCtx;
+    const trig = closedCtx?.trigger || getElementById("openEffects");
+    _conditionEditorActorCtx = null;
+    const titleEl = getElementById("pickerTitle");
+    if (titleEl && _conditionEditorDefaultTitle) titleEl.textContent = _conditionEditorDefaultTitle;
+    if (typeof closedCtx?.onClose === "function") closedCtx.onClose();
+    if (typeof restoreDialogFocus === "function") restoreDialogFocus(trig);
+    else trig?.focus({preventScroll: true});
+  });
 
   getElementById("conditionForm").addEventListener("submit", event => {
     event.preventDefault();
@@ -1437,15 +1614,19 @@ function wireEffects() {
     const valueInput = getElementById("conditionValue");
     const level = clamp(Number(valueInput.value) || 1, 1, Number(valueInput.max) || 999);
     const appliesContext = getElementById("conditionContext").checked;
+    const actorCtx = _conditionEditorActorCtx;
+    const applyUpdate = typeof actorCtx?.mutate === "function" ? actorCtx.mutate : update;
+    const triggerEl = actorCtx?.trigger || getElementById("openEffects");
     dialog.close();
-    const curProf = app.character?.profile || null;
-    const curSess = app.character?.session || null;
+    const _psActor = typeof resolvePlaySurfaceActor === "function" ? resolvePlaySurfaceActor() : null;
+    const curProf = actorCtx?.profile || _psActor?.profile || app.character?.profile || null;
+    const curSess = actorCtx?.session || _psActor?.session || app.character?.session || null;
     const matchedToggleAg = (!custom && name !== "Exhaustion" && curProf) ? findToggleEffectActionGrant(curProf, curSess, name) : null;
     const useDynamicToggle = Boolean(matchedToggleAg && (matchedToggleAg.toggleEffect?.choiceFallback || matchedToggleAg.weaponSelectSpec || !effectCatalogByName.has(name.toLowerCase())));
     if (useDynamicToggle) {
       const applyMatched = (pickedChoice = "", res = null, weaponRes = null) => {
         const effName = matchedToggleAg.toggleEffect.name || name;
-        update("Applied " + effName, session => {
+        applyUpdate("Applied " + effName, session => {
           applyToggleEffectGrant(session, matchedToggleAg, {
             profile: curProf,
             choice: pickedChoice,
@@ -1458,15 +1639,18 @@ function wireEffects() {
           });
         });
       };
-      promptToggleEffectChoiceFallback(matchedToggleAg, curProf, curSess, { trigger: getElementById("openEffects"), onConfirm: applyMatched });
+      promptToggleEffectChoiceFallback(matchedToggleAg, curProf, curSess, { trigger: triggerEl, onConfirm: applyMatched });
       return;
     }
-    const appliedDispDef = effectCatalogByName.get(name.toLowerCase());
+    const appliedDispDef = typeof resolveEffectCatalogDef === "function"
+      ? resolveEffectCatalogDef(name, selectedEffectKind)
+      : effectCatalogByName.get(name.toLowerCase());
+    const appliedIsManeuver = (selectedEffectKind === "maneuver") || (appliedDispDef?.kind === "maneuver");
     const appliedLabel = (appliedDispDef?.displayName && typeof interpolateRuleTokens === "function") ? interpolateRuleTokens(appliedDispDef.displayName, curProf, curSess) : (appliedDispDef?.displayName || name);
-    update("Applied " + appliedLabel, session => {
+    applyUpdate("Applied " + appliedLabel, session => {
       if (name === "Exhaustion") session.exhaustion = level;
       else {
-        const p = powerRule(name);
+        const p = appliedIsManeuver ? null : powerRule(name);
         const multiChoices = selectedEffectChoicesMulti.size ? [...selectedEffectChoicesMulti] : null;
         if (p?.effects?.charges || p?.effects?.choiceKind || p?.effects?.maxHPBase) {
           session.effects = session.effects.filter(e => normalizeName(e.name) !== normalizeName(name));
@@ -1476,28 +1660,30 @@ function wireEffects() {
         } else {
           const extraObj = {id: newID(), note, persistent};
           if (selectedEffectChoiceVal) extraObj.choice = selectedEffectChoiceVal;
+          if (appliedIsManeuver) extraObj.source = { kind: "maneuver", name };
+          else if (selectedEffectKind === "power" || appliedDispDef?.kind === "power") extraObj.source = { kind: "power", name };
           session.effects.push(conditionEntry(name, level, appliesContext, extraObj));
         }
         if (p?.effects?.maxHPBase) session.hp += p.effects.maxHPBase;
         if (p?.effects?.tempHPPerLevel && p.level > 0) {
           const g = p.effects.tempHPPerLevel * p.level;
-          if (typeof setSessionTempHp === "function") setSessionTempHp(session, g, { name: p.name, effectName: p.name, durationBound: typeof isEffectTempHpDurationBound === "function" ? isEffectTempHpDurationBound(p) : false, endsWhenTempHpDepleted: typeof isEffectEndsWhenTempHpDepleted === "function" ? isEffectEndsWhenTempHpDepleted(p) : false, profile: app.character?.profile || null, suppressSessionNotice: true });
+          if (typeof setSessionTempHp === "function") setSessionTempHp(session, g, { name: p.name, effectName: p.name, durationBound: typeof isEffectTempHpDurationBound === "function" ? isEffectTempHpDurationBound(p) : false, endsWhenTempHpDepleted: typeof isEffectEndsWhenTempHpDepleted === "function" ? isEffectEndsWhenTempHpDepleted(p) : false, profile: curProf, suppressSessionNotice: true });
           else if (g > session.temp) { session.temp = g; session.tempSource = p.name; }
         } else if (p?.effects?.tempHPBase) {
           const g = p.effects.tempHPBase;
-          if (typeof setSessionTempHp === "function") setSessionTempHp(session, g, { name: p.name, effectName: p.name, durationBound: typeof isEffectTempHpDurationBound === "function" ? isEffectTempHpDurationBound(p) : false, endsWhenTempHpDepleted: typeof isEffectEndsWhenTempHpDepleted === "function" ? isEffectEndsWhenTempHpDepleted(p) : false, profile: app.character?.profile || null, suppressSessionNotice: true });
+          if (typeof setSessionTempHp === "function") setSessionTempHp(session, g, { name: p.name, effectName: p.name, durationBound: typeof isEffectTempHpDurationBound === "function" ? isEffectTempHpDurationBound(p) : false, endsWhenTempHpDepleted: typeof isEffectEndsWhenTempHpDepleted === "function" ? isEffectEndsWhenTempHpDepleted(p) : false, profile: curProf, suppressSessionNotice: true });
           else if (g > session.temp) { session.temp = g; session.tempSource = p.name; }
         }
       }
       const appliedDef = typeof SW5E_CONDITION_DEFS_BY_NAME !== "undefined" ? SW5E_CONDITION_DEFS_BY_NAME.get(name.toLowerCase()) : null;
-      const postCond = typeof conditionState === "function" ? conditionState(session, app.character?.profile || null) : null;
+      const postCond = typeof conditionState === "function" ? conditionState(session, curProf) : null;
       const isIncapApplied = name === "Incapacitated" || Boolean(appliedDef?.implies?.includes("Incapacitated"));
       const isImmuneApplied = Boolean(postCond && [...(postCond.immunities || [])].some(im => String(im || "").toLowerCase() === name.toLowerCase()));
       if (isIncapApplied && !isImmuneApplied && typeof endConcentration === "function") {
-        endConcentration(session, "", { reason: "concentrationBreak", profile: app.character?.profile || null });
+        endConcentration(session, "", { reason: "concentrationBreak", profile: curProf });
       }
       if (name === "Unconscious" && !isImmuneApplied) {
-        endRage(session, { profile: app.character?.profile || null, reason: "end" });
+        endRage(session, { profile: curProf, reason: "end" });
       }
     });
   });

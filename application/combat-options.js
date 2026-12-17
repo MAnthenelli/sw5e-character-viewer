@@ -62,6 +62,11 @@ const optionLibraryPageSize = 20;
 let activeOptionDef = null;
 let _optionLibraryTrigger = null;
 let optionLibraryPage = 0;
+const optionLibraryState = {
+  taxonomyPath: [],
+  expandedPaths: new Set(),
+  sidebarCollapsed: false
+};
 
 function conditionalOptionVisibility(profile, session) {
   const cls = normalizeName(profile?.className);
@@ -207,6 +212,12 @@ function temporaryCombatOptionGrants(profile, session, defKey) {
 }
 
 function showCombatOptionInfo(def, name, opts = null) {
+  if (!opts?._hydrated && typeof SW5E_MANEUVERS === "undefined" && typeof ensureLazyCatalogs === "function") {
+    const capturedTrigger = opts?.trigger || (typeof document !== "undefined" ? document.activeElement : null) || null;
+    return ensureLazyCatalogs(["combatOptions"])
+      .then(() => showCombatOptionInfo(def, name, { ...(opts || {}), trigger: capturedTrigger, _hydrated: true }))
+      .catch(() => showCombatOptionInfo(def, name, { ...(opts || {}), trigger: capturedTrigger, _hydrated: true }));
+  }
   const rule = def.lookup(name);
   const meta = [["Kind", def.singular]];
   if (rule?.type) meta.push(["Category", rule.type]);
@@ -349,123 +360,29 @@ function renderOptionLibrary() {
 }
 
 function _renderOptionLibraryInner() {
-  const def = activeOptionDef;
-  const list = getElementById("optionCatalogList");
-  if (!def || !list) return;
-  const {profile, session} = app.character;
-  const ownedSet = new Set((session[def.key] || []).map(normalizeName));
-  const title = getElementById("optionCatalogTitle");
-  if (title) title.textContent = def.label + " library";
-  const typeWrap = getElementById("optionTypeFilter");
-  if (typeWrap) typeWrap.hidden = !def.hasSubFilter;
-
-  const query = (getElementById("optionSearch")?.value || "").trim().toLowerCase();
-  const typeVal = def.hasSubFilter ? (typeWrap?.value || "") : "";
-  const timingVal = getElementById("optionTimingFilter")?.value || "";
-  const sortMode = getElementById("optionSort")?.value || "available";
-  const availOnly = getElementById("optionAvailableOnly")?.getAttribute("aria-pressed") === "true";
-
-  const sup = def.key === "maneuvers" && typeof superiorityStats === "function" ? superiorityStats(profile, session) : null;
-  const remainingOptBudget = (def.key === "maneuvers" && sup && sup.knownCap > 0)
-    ? Math.max(0, sup.knownCap - (session.maneuvers || []).length)
-    : Infinity;
-
-  const catalog = def.catalog();
-  const matches = catalog.filter(entry => {
-    if (typeVal && entry.type !== typeVal) return false;
-    if (timingVal) {
-      const tm = String(entry.mechanics?.timing || "free").toLowerCase();
-      if (timingVal === "free") {
-        if (["action", "bonus", "reaction"].includes(tm)) return false;
-      } else if (tm !== timingVal) return false;
-    }
-    if (!query) return true;
-    return _optionSearchText(entry).includes(query);
-  }).map(entry => {
-    const owned = ownedSet.has(normalizeName(entry.name));
-    const prereq = typeof checkCombatOptionPrerequisite === "function"
-      ? checkCombatOptionPrerequisite(profile, session, def, entry)
-      : {met: true, reason: ""};
-    const chainKindMap = { maneuvers: "maneuver", fightingStyles: "fightingStyle", fightingMasteries: "fightingMastery", lightsaberForms: "lightsaberForm" };
-    const chainKind = chainKindMap[def.key] || "combatOption";
-    const chain = (!owned && !prereq.met && typeof resolvePrerequisiteChain === "function")
-      ? resolvePrerequisiteChain(chainKind, entry.name, profile, session, { remainingBudget: remainingOptBudget })
-      : null;
-    const canAutoUnlock = Boolean(chain && chain.canAutoUnlock);
-    return {entry, owned, prereq, chain, canAutoUnlock};
-  }).filter(item => !availOnly || item.owned || item.prereq.met || item.canAutoUnlock);
-
-  const byName = (a, b) => a.entry.name.localeCompare(b.entry.name);
-  const byAvail = (a, b) => Number(b.owned || b.prereq.met || b.canAutoUnlock) - Number(a.owned || a.prereq.met || a.canAutoUnlock);
-  matches.sort((a, b) => {
-    if (sortMode === "name") return byName(a, b);
-    if (sortMode === "name-desc") return byName(b, a);
-    if (sortMode === "timing") return String(a.entry.mechanics?.timing || "z").localeCompare(String(b.entry.mechanics?.timing || "z")) || byName(a, b);
-    if (sortMode === "type") return String(a.entry.type || "z").localeCompare(String(b.entry.type || "z")) || byName(a, b);
-    if (sortMode === "owned") return Number(b.owned) - Number(a.owned) || byName(a, b);
-    return byAvail(a, b) || byName(a, b);
-  });
-
-  const totalPages = Math.max(1, Math.ceil(matches.length / optionLibraryPageSize));
-  optionLibraryPage = clamp(optionLibraryPage, 0, totalPages - 1);
-  const start = optionLibraryPage * optionLibraryPageSize;
-  const slice = matches.slice(start, start + optionLibraryPageSize);
-
-  list.replaceChildren();
-  if (!slice.length) appendText(list, "p", "No matching entries found.").className = "muted";
-
-  let showedLockedHeader = false;
-  for (const {entry, owned, prereq, chain, canAutoUnlock} of slice) {
-    if (sortMode === "available" && !owned && !prereq.met && !canAutoUnlock && !showedLockedHeader) {
-      showedLockedHeader = true;
-      appendText(list, "h3", "Prerequisites Not Met");
-    }
-    const evalSummary = entry.mechanics?.summary && typeof interpolateRuleTokens === "function"
-      ? interpolateRuleTokens(entry.mechanics.summary, profile, session)
-      : entry.mechanics?.summary;
-    const statusReason = !owned && !prereq.met ? (chain?.reason || prereq.reason) : "";
-    const summary = [
-      entry.type,
-      entry.mechanics?.timing ? formatTimingLabel(entry.mechanics.timing) : "",
-      evalSummary,
-      statusReason
-    ].filter(Boolean).join(" · ") || def.singular;
-    const libOptIconKey = (def.key === "maneuvers" && typeof resolveManeuverCategoryIconKey === "function")
-      ? resolveManeuverCategoryIconKey(entry)
-      : "";
-    const actions = collectionRow(list, entry.name, summary, () => showCombatOptionInfo(def, entry.name), libOptIconKey ? { leadingIcon: libOptIconKey } : null);
-    const btnLabel = owned ? "Remove" : (canAutoUnlock ? "Add + Prereq" : (!prereq.met ? "Locked" : "Add"));
-    const btn = ownedControl(actions, btnLabel, entry.name, event => {
-      if (owned) removeCombatOption(def.key, entry.name);
-      else if (canAutoUnlock) addCombatOptionChain(def.key, chain, event?.currentTarget || null);
-      else if (prereq.met) addCombatOption(def.key, entry.name, event?.currentTarget || null);
-    });
-    if (!owned && !prereq.met && !canAutoUnlock) {
-      btn.disabled = true;
-      btn.title = statusReason;
-    }
-  }
-
-  const status = getElementById("optionPageStatus");
-  if (status) {
-    status.textContent = matches.length
-      ? "Showing " + (start + 1) + "–" + Math.min(matches.length, start + slice.length) + " of " + matches.length + " (page " + (optionLibraryPage + 1) + "/" + totalPages + ")"
-      : "0 matches";
-  }
-  const nav = getElementById("optionPages");
-  if (nav) {
-    nav.hidden = totalPages <= 1;
-    getElementById("previousOptionPage").disabled = optionLibraryPage <= 0;
-    getElementById("nextOptionPage").disabled = optionLibraryPage >= totalPages - 1;
-  }
+  if (typeof renderOptionLibraryShell === "function") return renderOptionLibraryShell();
 }
 
 function openOptionLibrary(def, trigger = null) {
+  const capturedTrigger = trigger || (typeof document !== "undefined" ? document.activeElement : null) || null;
+  const deps = [];
+  if (typeof buildLibraryTaxonomyTree !== "function" && typeof loadLazyScript === "function") {
+    deps.push(loadLazyScript("application/library-shell.js"));
+  }
+  if (typeof SW5E_MANEUVERS === "undefined" && typeof ensureLazyCatalogs === "function") {
+    deps.push(ensureLazyCatalogs(["combatOptions"]));
+  }
+  if (deps.length) {
+    return Promise.all(deps).then(() => openOptionLibrary(def, capturedTrigger));
+  }
   activeOptionDef = def;
-  _optionLibraryTrigger = trigger || (typeof document !== "undefined" ? document.activeElement : null) || null;
+  _optionLibraryTrigger = capturedTrigger;
   optionLibraryPage = 0;
+  optionLibraryState.taxonomyPath = [];
+  optionLibraryState.expandedPaths = new Set();
+  optionLibraryState.sidebarCollapsed = Boolean(typeof window !== "undefined" && window.innerWidth <= 760);
   const search = getElementById("optionSearch");
-  for (const id of ["optionSearch", "optionTypeFilter", "optionTimingFilter"]) {
+  for (const id of ["optionSearch", "optionTimingFilter"]) {
     const el = getElementById(id);
     if (el) el.value = "";
   }
@@ -480,6 +397,8 @@ function openOptionLibrary(def, trigger = null) {
 
 function wireCombatOptions() {
   const dialog = getElementById("optionCatalog");
+  if (dialog && dialog.dataset.combatOptionsWired === "1") return;
+  if (dialog) dialog.dataset.combatOptionsWired = "1";
   if (dialog) {
     wireDialogDismissal(dialog, getElementById("closeOptionCatalog"));
     dialog.addEventListener("close", () => {
@@ -489,16 +408,45 @@ function wireCombatOptions() {
       if (typeof restoreDialogFocus === "function") restoreDialogFocus(trig, fallback);
       else (trig || fallback)?.focus?.({ preventScroll: true });
     });
+    getElementById("optionTreeToggleBtn")?.addEventListener("click", () => {
+      optionLibraryState.sidebarCollapsed = !optionLibraryState.sidebarCollapsed;
+      _syncOptionSidebarVisibility();
+    });
+    getElementById("optionTreeUpBtn")?.addEventListener("click", () => {
+      if (optionLibraryState.taxonomyPath.length > 0) {
+        optionLibraryState.taxonomyPath = optionLibraryState.taxonomyPath.slice(0, -1);
+        optionLibraryPage = 0;
+        renderOptionLibrary();
+      }
+    });
+    getElementById("optionResetFiltersBtn")?.addEventListener("click", () => {
+      const sEl = getElementById("optionSearch");
+      if (sEl) sEl.value = "";
+      const tEl = getElementById("optionTimingFilter");
+      if (tEl) tEl.value = "";
+      const avEl = getElementById("optionAvailableOnly");
+      if (avEl) avEl.setAttribute("aria-pressed", "false");
+      optionLibraryState.taxonomyPath = [];
+      optionLibraryPage = 0;
+      renderOptionLibrary();
+      sEl?.focus?.({ preventScroll: true });
+    });
     getElementById("optionAvailableOnly")?.addEventListener("click", ev => { const b = ev.currentTarget; b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true")); optionLibraryPage = 0; renderOptionLibrary(); });
     const onOptionSearch = typeof _debounceFn === "function"
       ? _debounceFn(() => { optionLibraryPage = 0; renderOptionLibrary(); }, 120)
       : () => { optionLibraryPage = 0; renderOptionLibrary(); };
     getElementById("optionSearch")?.addEventListener("input", onOptionSearch);
-    for (const id of ["optionTypeFilter", "optionTimingFilter", "optionSort"]) {
+    for (const id of ["optionTimingFilter", "optionSort"]) {
       getElementById(id)?.addEventListener("change", () => { optionLibraryPage = 0; renderOptionLibrary(); });
     }
-    getElementById("previousOptionPage")?.addEventListener("click", () => { optionLibraryPage--; renderOptionLibrary(); });
-    getElementById("nextOptionPage")?.addEventListener("click", () => { optionLibraryPage++; renderOptionLibrary(); });
+    const scrollOptionTop = () => {
+      const resEl = getElementById("optionCatalogResults");
+      if (resEl) resEl.scrollTop = 0;
+      const mainEl = getElementById("optionCatalogMain");
+      if (mainEl) mainEl.scrollTop = 0;
+    };
+    getElementById("previousOptionPage")?.addEventListener("click", () => { optionLibraryPage--; renderOptionLibrary(); scrollOptionTop(); });
+    getElementById("nextOptionPage")?.addEventListener("click", () => { optionLibraryPage++; renderOptionLibrary(); scrollOptionTop(); });
   }
   const onOwnedOptSearch = typeof _debounceFn === "function"
     ? _debounceFn(() => { if (app.character) withEffectCache(() => renderCombatOptionsManager(app.character.profile, app.character.session)); }, 120)
@@ -661,7 +609,10 @@ function renderClassOptionsManager(profile, session) {
       const btn = ownedControl(controls, on ? "Disable" : "Enable", imp.label, () => toggleClassImprovement(className, !on));
       if (!on && !prereq.met && btn) {
         btn.disabled = true;
-        btn.title = prereq.missing.join("; ");
+        const missingReason = (prereq.missing || []).join("; ");
+        if (missingReason && typeof appendDisabledReasonPill === "function") {
+          appendDisabledReasonPill(controls, missingReason, { before: btn, dedupeRoot: controls.parentElement });
+        }
       }
     }
   }
@@ -807,7 +758,9 @@ function renderClassOptionsManager(profile, session) {
           showInfo(opt.name, _optInfoFacts(opt, null, p.meta.poolName), opt.description));
         const addBtn = ownedControl(controls, "Locked", opt.name, () => {});
         addBtn.disabled = true;
-        addBtn.title = prereq.reason;
+        if (prereq.reason && typeof appendDisabledReasonPill === "function") {
+          appendDisabledReasonPill(controls, prereq.reason, { before: addBtn, dedupeRoot: controls.parentElement });
+        }
       }
       availRoot.append(lockedDetails);
     }

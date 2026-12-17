@@ -62,10 +62,6 @@ function _crNorm(v) {
   return String(v || "").replaceAll("’", "'").trim().toLowerCase();
 }
 
-function _crCompact(v) {
-  return _crNorm(v).replace(/[^a-z0-9]/g, "");
-}
-
 function _crSource(raw) {
   if (!raw) return "";
   if (typeof formatSourceBook === "function") return String(formatSourceBook(raw) || "").trim();
@@ -1279,235 +1275,36 @@ function rollCreatorAllHigherHp(draft, rng = Math.random) {
 }
 
 function hasHalfHumanHeritageTable(sp) {
-  return Boolean(
-    sp &&
-    sp.halfHumanTableEntries &&
-    typeof sp.halfHumanTableEntries === "object" &&
-    Object.keys(sp.halfHumanTableEntries).length > 0
-  );
-}
-
-function _resolveParentSpeciesRecord(parentKey) {
-  const raw = String(parentKey || "").trim();
-  if (!raw) return null;
-  const direct = _crFindSpecies(raw);
-  if (direct) return direct;
-  const compact = _crCompact(raw);
-  const all = _crSpeciesCatalog();
-  const compactHit = all.find(s => _crCompact(s.name) === compact);
-  if (compactHit) return compactHit;
-  // Prefix match (e.g. "Dowutin" -> "Dowutin, Young", "Sith" -> "Sith Pureblood")
-  const prefixHit = all.find(s => _crCompact(s.name).startsWith(compact));
-  if (prefixHit) return prefixHit;
-  // Minor single-character spelling variance in source table (e.g. "Advosze" vs "Advozse", "Kalloran" vs "Kalleran")
-  let best = null;
-  let bestDist = Infinity;
-  for (const s of all) {
-    const cand = _crCompact(s.name);
-    if (Math.abs(cand.length - compact.length) > 1) continue;
-    let diff = 0;
-    const minLen = Math.min(cand.length, compact.length);
-    for (let i = 0; i < minLen; i++) {
-      if (cand[i] !== compact[i]) diff++;
-    }
-    diff += Math.abs(cand.length - compact.length);
-    if (diff <= 2 && diff < bestDist) {
-      bestDist = diff;
-      best = s;
-    }
-  }
-  return best;
+  return hasHalfHumanHeritageSpec(sp);
 }
 
 function resolveHalfHumanHeritage(sp, parentKey) {
-  if (!hasHalfHumanHeritageTable(sp)) return null;
-  const entries = sp.halfHumanTableEntries;
-  const keys = Object.keys(entries);
-  const matchedKey = keys.find(k => _crNorm(k) === _crNorm(parentKey)) || "";
-  if (!matchedKey) {
-    return {
-      parentKey: "",
-      parentSpecies: null,
-      inheritedTraitLabel: "",
-      sizeOptions: [sp.size || "Medium"],
-      speed: Number(sp.speed) || 30,
-      languages: [sp.language || "Galactic Basic"].filter(Boolean),
-      abilitiesIncreased: []
-    };
-  }
-  const parentSpecies = _resolveParentSpeciesRecord(matchedKey);
-  const inheritedTraitLabel = String(entries[matchedKey] || "").trim();
-  const baseSize = sp.size || "Medium";
-  const parentSize = parentSpecies?.size || "";
-  const sizeOptions = parentSize && _crNorm(parentSize) !== _crNorm(baseSize)
-    ? [baseSize, parentSize]
-    : [baseSize];
-  const langs = [];
-  const pushLang = l => {
-    const clean = String(l || "").trim();
-    if (clean && !langs.some(x => _crNorm(x) === _crNorm(clean))) langs.push(clean);
-  };
-  pushLang(sp.language || "Galactic Basic");
-  if (parentSpecies?.language) pushLang(parentSpecies.language);
-
-  const baseParentAsi = Array.isArray(parentSpecies?.abilitiesIncreased) && parentSpecies.abilitiesIncreased.some(opt => Array.isArray(opt) && opt.length > 0)
-    ? parentSpecies.abilitiesIncreased
-    : [[{ abilities: ["Any one"], amount: 2 }, { abilities: ["Any one"], amount: 1 }]];
-
-  // Half-human ASI rule: gain parent's increases, optionally swapping one given option for any ability score (no duplicates)
-  const inheritedAsi = [];
-  const seenSig = new Set();
-  const pushAsiOpt = opt => {
-    if (!Array.isArray(opt) || !opt.length) return;
-    const sig = opt.map(it => (Array.isArray(it?.abilities) ? it.abilities.join("|") : "") + ":" + (Number(it?.amount) || 1)).join(";");
-    if (!seenSig.has(sig)) {
-      seenSig.add(sig);
-      inheritedAsi.push(opt);
-    }
-  };
-  for (const opt of baseParentAsi) {
-    if (!Array.isArray(opt) || !opt.length) continue;
-    pushAsiOpt(opt);
-  }
-  for (const opt of baseParentAsi) {
-    if (!Array.isArray(opt) || !opt.length) continue;
-    for (let i = 0; i < opt.length; i++) {
-      const item = opt[i];
-      const rawAbs = Array.isArray(item?.abilities) ? item.abilities : [];
-      if (rawAbs.length === 1 && _parseAsiToken(rawAbs[0]).flexible) continue;
-      const swapped = opt.map((it, idx) => idx === i
-        ? { abilities: ["Any one"], amount: Number(it?.amount) || 1 }
-        : { abilities: Array.isArray(it?.abilities) ? [...it.abilities] : [], amount: Number(it?.amount) || 1 });
-      pushAsiOpt(swapped);
-    }
-  }
-
-  return {
-    parentKey: matchedKey,
-    parentSpecies,
-    inheritedTraitLabel,
-    sizeOptions,
-    speed: Number(parentSpecies?.speed) || Number(sp.speed) || 30,
-    languages: langs,
-    abilitiesIncreased: inheritedAsi
-  };
-}
-
-function _parseAsiToken(token) {
-  const low = _crNorm(token);
-  if (low === "any one" || low === "any 1") return { flexible: true, count: 1 };
-  if (low === "any two" || low === "any 2") return { flexible: true, count: 2 };
-  if (low === "any three" || low === "any 3") return { flexible: true, count: 3 };
-  if (low === "any four" || low === "any 4") return { flexible: true, count: 4 };
-  return { flexible: false, count: 1 };
+  return resolveHalfHumanHeritageSpec(sp, parentKey);
 }
 
 function expandSpeciesAsiOptions(sp, halfHumanParent = "") {
-  if (!sp) return [];
-  let rawOptions = Array.isArray(sp.abilitiesIncreased) ? sp.abilitiesIncreased : [];
-  const hasNonEmpty = rawOptions.some(opt => Array.isArray(opt) && opt.length > 0);
-  if (!hasNonEmpty && hasHalfHumanHeritageTable(sp)) {
-    const hh = resolveHalfHumanHeritage(sp, halfHumanParent);
-    rawOptions = hh?.abilitiesIncreased || [];
-  }
-  const allAbs = _crAbilitiesList();
-  return rawOptions
-    .filter(opt => Array.isArray(opt) && opt.length > 0)
-    .map((opt, optIdx) => {
-      const slots = [];
-      let slotCounter = 0;
-      const summaryParts = [];
-      for (const item of opt) {
-        const amount = Number(item?.amount) || 1;
-        const rawAbs = Array.isArray(item?.abilities) ? item.abilities : [];
-        if (rawAbs.length === 1) {
-          const parsed = _parseAsiToken(rawAbs[0]);
-          if (parsed.flexible) {
-            summaryParts.push("+" + amount + " to " + rawAbs[0].toLowerCase());
-            for (let k = 0; k < parsed.count; k++) {
-              slots.push({
-                id: optIdx + ":" + (slotCounter++),
-                amount,
-                fixed: false,
-                options: [...allAbs],
-                label: "+" + amount + " ability choice" + (parsed.count > 1 ? " (" + (k + 1) + " of " + parsed.count + ")" : "")
-              });
-            }
-          } else {
-            const canonical = allAbs.find(a => _crNorm(a) === _crNorm(rawAbs[0])) || rawAbs[0];
-            summaryParts.push(canonical + " +" + amount);
-            slots.push({
-              id: optIdx + ":" + (slotCounter++),
-              amount,
-              fixed: true,
-              ability: canonical,
-              options: [canonical],
-              label: canonical + " +" + amount
-            });
-          }
-        } else if (rawAbs.length > 1) {
-          const choices = rawAbs.map(a => allAbs.find(x => _crNorm(x) === _crNorm(a)) || a);
-          summaryParts.push("+" + amount + " to " + choices.join(" or "));
-          slots.push({
-            id: optIdx + ":" + (slotCounter++),
-            amount,
-            fixed: false,
-            options: choices,
-            label: "+" + amount + " (" + choices.join(" or ") + ")"
-          });
-        }
-      }
-      return {
-        index: optIdx,
-        label: summaryParts.join(", "),
-        slots
-      };
-    });
+  return expandSpeciesAsiOptionsSpec(sp, halfHumanParent);
 }
 
 function formatSpeciesAsiSummary(sp, halfHumanParent = "") {
-  if (!sp) return "";
-  if (hasHalfHumanHeritageTable(sp) && !halfHumanParent) {
-    return "Based on non-human heritage";
-  }
-  const opts = expandSpeciesAsiOptions(sp, halfHumanParent);
-  if (!opts.length) return "None";
-  return opts.map(o => o.label).join(" or ");
+  return formatSpeciesAsiSpecSummary(sp, halfHumanParent);
 }
 
 function resolveSpeciesAsiBonuses(draft) {
   const sp = _crFindSpecies(draft?.species?.name);
   const bonuses = Object.fromEntries(_crAbilitiesList().map(a => [a, 0]));
   if (!sp) return { bonuses, complete: false, remaining: 0, option: null };
-  if (hasHalfHumanHeritageTable(sp) && !draft?.species?.halfHumanParent) {
-    return { bonuses, complete: false, remaining: 1, option: null };
-  }
-  const opts = expandSpeciesAsiOptions(sp, draft?.species?.halfHumanParent || "");
-  if (!opts.length) return { bonuses, complete: true, remaining: 0, option: null };
-  const idx = Math.max(0, Math.min(opts.length - 1, Number(draft?.species?.asiOptionIndex) || 0));
-  const option = opts[idx];
-  const picks = draft?.species?.asiPicks && typeof draft.species.asiPicks === "object" ? draft.species.asiPicks : {};
-  const chosenAbilities = new Set();
-  let remaining = 0;
-
-  for (const slot of option.slots) {
-    if (slot.fixed) {
-      bonuses[slot.ability] = (bonuses[slot.ability] || 0) + slot.amount;
-      chosenAbilities.add(slot.ability);
-    }
-  }
-  for (const slot of option.slots) {
-    if (slot.fixed) continue;
-    const picked = picks[slot.id] || "";
-    const valid = picked && slot.options.includes(picked) && !chosenAbilities.has(picked);
-    if (valid) {
-      bonuses[picked] = (bonuses[picked] || 0) + slot.amount;
-      chosenAbilities.add(picked);
-    } else {
-      remaining++;
-    }
-  }
-  return { bonuses, complete: remaining === 0, remaining, option };
+  const res = resolveSpeciesAsiAllocation(sp, {
+    halfHumanParent: draft?.species?.halfHumanParent || "",
+    optionIndex: draft?.species?.asiOptionIndex,
+    picks: draft?.species?.asiPicks
+  });
+  return {
+    bonuses: res.bonuses,
+    complete: res.complete,
+    remaining: res.remaining,
+    option: res.option
+  };
 }
 
 function speciesChoiceRequiredAtLevel(sp, level = 1) {
@@ -1534,10 +1331,82 @@ function creatorSpeciesTraitSpecs(sp, speciesChoice = "") {
     : [];
 }
 
-function creatorChoiceOptionsForSpec(spec, draft = null) {
+function _creatorKnownLanguagesList(draft, opts = null) {
+  if (!draft) return [];
+  const known = [];
+  const seen = new Set();
+  const add = v => {
+    const clean = String(v || "").trim();
+    const key = _crNorm(clean);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    known.push(clean);
+  };
+  const sp = _crFindSpecies(draft?.species?.name);
+  if (sp) {
+    if (hasHalfHumanHeritageTable(sp) && draft?.species?.halfHumanParent) {
+      const hh = resolveHalfHumanHeritage(sp, draft.species.halfHumanParent);
+      for (const l of (hh?.languages || [])) add(l);
+    } else if (sp.language) {
+      const rawLang = String(sp.language).trim();
+      const parts = /\bvia\b/i.test(rawLang) ? [rawLang] : rawLang.split(/,| and /i);
+      for (const part of parts) {
+        const clean = part.trim();
+        if (clean && !/choice|additional|extra|one other/i.test(clean)) add(clean);
+      }
+    }
+    if (!hasHalfHumanHeritageTable(sp) && /\bgalactic basic\b/i.test(String(sp.languagesText || ""))) {
+      add("Galactic Basic");
+    }
+    if (Array.isArray(sp.effects)) {
+      for (const eff of sp.effects) {
+        if (eff?.type === "proficiency" && eff.kind === "language" && eff.target) add(eff.target);
+      }
+    }
+    const specs = creatorSpeciesTraitSpecs(sp, draft?.species?.speciesChoice || "");
+    const tChoices = draft?.species?.traitChoices || {};
+    for (const spSpec of specs) {
+      if (spSpec.kind !== "languages") continue;
+      if (opts?.excludeSpeciesTrait && spSpec.traitName === opts.excludeSpeciesTrait) continue;
+      const picked = Array.isArray(tChoices[spSpec.traitName]) ? tChoices[spSpec.traitName] : [];
+      for (const p of picked) add(p);
+    }
+  }
+  if (opts?.includeBackground && draft?.background?.name) {
+    const bg = _crFindBackground(draft.background.name);
+    if (bg) {
+      const fixed = backgroundFixedGrants(bg);
+      for (const l of fixed.languages) add(l);
+      for (const [orig, rep] of Object.entries(draft.background?.fixedLanguageReplacements || {})) {
+        if (opts?.excludeBgReplacement && orig === opts.excludeBgReplacement) continue;
+        if (rep) add(rep);
+      }
+      for (const [slotKey, arr] of Object.entries(draft.background?.selectedLanguages || {})) {
+        if (opts?.excludeBgSlot && slotKey === opts.excludeBgSlot) continue;
+        if (Array.isArray(arr)) for (const l of arr) add(l);
+      }
+    }
+  }
+  return known;
+}
+
+function creatorChoiceOptionsForSpec(spec, draft = null, currentPick = null) {
   if (!spec) return [];
-  if (Array.isArray(spec.options) && spec.options.length) return [...spec.options];
   const kind = String(spec.kind || "");
+  if (kind === "languages" || kind === "language") {
+    const basePool = Array.isArray(spec.options) && spec.options.length ? [...spec.options] : _crAllLanguagesList();
+    if (typeof resolveSelectableLanguages === "function") {
+      const extraKnown = draft
+        ? _creatorKnownLanguagesList(draft, {
+            includeBackground: !spec._fromSpeciesTrait,
+            excludeSpeciesTrait: spec._fromSpeciesTrait ? spec.traitName : ""
+          })
+        : [];
+      return resolveSelectableLanguages(null, null, currentPick, { basePool, extraKnown });
+    }
+    return basePool;
+  }
+  if (Array.isArray(spec.options) && spec.options.length) return [...spec.options];
   if (kind === "skills" || kind === "explicitSkills") return _crAllSkillsList();
   if (kind === "intSkills") {
     if (typeof skills === "object" && skills) {
@@ -1556,7 +1425,6 @@ function creatorChoiceOptionsForSpec(spec, draft = null) {
   if (kind === "artisanImplements") return typeof SW5E_ARTISAN_IMPLEMENTS !== "undefined" ? [...SW5E_ARTISAN_IMPLEMENTS] : _crAllToolsList();
   if (kind === "musicalInstrument") return typeof SW5E_MUSICAL_INSTRUMENTS !== "undefined" ? [...SW5E_MUSICAL_INSTRUMENTS] : _crAllToolsList();
   if (kind === "gamingSet") return typeof SW5E_GAMING_SETS !== "undefined" ? [...SW5E_GAMING_SETS] : _crAllToolsList();
-  if (kind === "languages") return _crAllLanguagesList();
   if (kind === "skillsOrTools") {
     return [...new Set([..._crAllSkillsList(), ..._crAllToolsList()])].sort((a, b) => a.localeCompare(b));
   }
@@ -2345,7 +2213,12 @@ function backgroundOverlapSummary(draft) {
 
   const availableSkillReplacements = allSkills.filter(sk => !existingSkills.has(sk) && !chosenSet.has(sk));
   const availableToolReplacements = allTools.filter(tl => !existingTools.has(_crNorm(tl)) && !fixedToolsNorm.has(_crNorm(tl)));
-  const availableLanguageReplacements = allLanguages.filter(lg => !existingLanguages.has(_crNorm(lg)) && !fixedLangsNorm.has(_crNorm(lg)));
+  const availableLanguageReplacements = typeof resolveSelectableLanguages === "function"
+    ? resolveSelectableLanguages(null, null, [], {
+        basePool: allLanguages,
+        extraKnown: [...[...existingLanguages.values()].map(v => v.name), ...fixed.languages]
+      })
+    : allLanguages.filter(lg => !existingLanguages.has(_crNorm(lg)) && !fixedLangsNorm.has(_crNorm(lg)));
 
   return {
     existingSkills,
@@ -2437,94 +2310,114 @@ function setBackgroundFixedLanguageReplacement(draft, overlappedLang, replacemen
   return true;
 }
 
+const _creatorFeatPrereqCtxCache = new WeakMap();
+
+function _creatorFeatPrereqSig(draft, isAsiSlot, effectiveLevel, excludeAsiSlotKey, assumeOwnedFeats) {
+  const sp = draft?.species || null;
+  const ab = draft?.abilities || null;
+  const mode = ab?.mode || "pointBuy";
+  const bg = draft?.background || null;
+  const p = isAsiSlot ? draft?.progression : null;
+  return JSON.stringify([
+    isAsiSlot ? 1 : 0,
+    effectiveLevel,
+    excludeAsiSlotKey || "",
+    Array.isArray(assumeOwnedFeats) && assumeOwnedFeats.length ? assumeOwnedFeats : null,
+    sp ? [sp.name || "", sp.halfHumanParent || "", sp.halfHumanSize || "", sp.asiOptionIndex ?? null, sp.asiOverrides || null, sp.asiPicks || null, sp.asiMap || null] : null,
+    draft?.classL1?.name || "",
+    mode,
+    ab ? (ab[mode] || null) : null,
+    bg ? [bg.featName || "", bg.featAbilityChoice || ""] : null,
+    p ? [p.classes || null, p.archetypes || null, p.asiSlots || null, p.totalLevel ?? null] : null
+  ]);
+}
+
 function checkCreatorFeatPrerequisite(draft, feat, opts = null) {
   const isAsiSlot = Boolean(opts && opts.isAsiSlot);
   const effectiveLevel = isAsiSlot ? Math.max(1, Number(opts.totalLevel) || creatorTotalLevel(draft)) : 1;
-  const extraReasons = [];
+  const excludeAsiSlotKey = (isAsiSlot && opts && opts.excludeAsiSlotKey) ? String(opts.excludeAsiSlotKey) : "";
+  const assumeOwnedFeats = (isAsiSlot && opts && Array.isArray(opts.assumeOwnedFeats)) ? opts.assumeOwnedFeats : null;
 
-  // Duplicate check for non-repeatable feats in ASI slots
-  if (isAsiSlot && feat && (typeof isRepeatableFeat !== "function" || !isRepeatableFeat(feat))) {
-    const ownedFeats = new Set();
-    if (draft?.background?.featName) ownedFeats.add(_crNorm(draft.background.featName));
-    const p = _ensureProgressionDraft(draft);
-    for (const sInfo of creatorAsiSlotList(draft)) {
-      if (opts.excludeAsiSlotKey && sInfo.key === opts.excludeAsiSlotKey) continue;
-      const sl = p?.asiSlots?.[sInfo.key];
-      if (sl?.mode === "feat" && sl.featName) ownedFeats.add(_crNorm(sl.featName));
-    }
-    if (ownedFeats.has(_crNorm(feat.name))) {
-      extraReasons.push("Already selected (non-repeatable)");
-    }
+  let ctx = null;
+  let sig = "";
+  if (draft && typeof draft === "object") {
+    const bucket = _creatorFeatPrereqCtxCache.get(draft);
+    sig = _creatorFeatPrereqSig(draft, isAsiSlot, effectiveLevel, excludeAsiSlotKey, assumeOwnedFeats);
+    if (bucket && bucket.sig === sig) ctx = bucket.ctx;
   }
 
-  const allAbs = _crAbilitiesList();
-  const scoreMap = {};
-  if (isAsiSlot) {
-    const cum = creatorCumulativeAbilityScores(draft, opts.excludeAsiSlotKey || "");
-    for (const ab of allAbs) scoreMap[ab] = cum.scores[ab];
-  } else {
-    const bd = creatorAbilityBreakdown(draft);
-    for (const r of bd.rows) scoreMap[r.ability] = r.total;
-  }
-
-  const sp = _crFindSpecies(draft?.species?.name);
-  const spEffects = Array.isArray(sp?.effects) ? sp.effects : [];
-  const isDroid = spEffects.some(e => e?.type === "biologyRule" && e.kind === "droid");
-  const noCybernetics = spEffects.some(e => e?.type === "combatTrait" && e.kind === "noCybernetics");
-  const isForceInsensitive = spEffects.some(e => e?.type === "castingRestriction" && e.kind === "forceInsensitive");
-  const hasPermForceInsensitive = spEffects.some(e => e?.type === "castingRestriction" && e.kind === "forceInsensitive" && e.permanent);
-  const isTechInsensitive = spEffects.some(e => e?.type === "castingRestriction" && e.kind === "techInsensitive");
-  const hasPermTechInsensitive = spEffects.some(e => e?.type === "castingRestriction" && e.kind === "techInsensitive" && e.permanent);
-  const hasInnateForceL1 = spEffects.some(e => e?.type === "grantPower" && e.powerType === "force" && (!e.when?.minLevel || Number(e.when.minLevel) <= effectiveLevel));
-  const hasInnateTechL1 = spEffects.some(e => e?.type === "grantPower" && e.powerType === "tech" && (!e.when?.minLevel || Number(e.when.minLevel) <= effectiveLevel));
-  const size = typeof effectiveCharacterSize === "function"
-    ? effectiveCharacterSize({
-        species: draft?.species?.name || "",
-        speciesHalfHumanParent: draft?.species?.halfHumanParent || "",
-        speciesHalfHumanSize: draft?.species?.halfHumanSize || ""
-      }, null)
-    : (sp?.size || "Medium");
-
-  const cls = _crFindClass(draft?.classL1?.name);
-  const ct = _crNorm(cls?.casterType);
-  const l1MaxPwrRaw = String(cls?.levelChanges?.["1"]?.["Max Power Level"] || "");
-  const l1MaxPwr = parseInt(l1MaxPwrRaw, 10) || 0;
-  let maxForceLvl = (ct === "force" && l1MaxPwr >= 1) ? l1MaxPwr : 0;
-  let maxTechLvl = (ct === "tech" && l1MaxPwr >= 1) ? l1MaxPwr : 0;
-  if (isAsiSlot) {
-    const entries = creatorClassEntries(draft);
-    const p = _ensureProgressionDraft(draft);
-    for (const e of entries) {
-      const cCt = _crNorm(e.record?.casterType);
-      const stepRow = e.record?.levelChanges?.[String(e.levels)] || {};
-      const mLvl = parseInt(String(stepRow["Max Power Level"] || ""), 10) || 0;
-      if (cCt === "force" && mLvl > maxForceLvl) maxForceLvl = mLvl;
-      if (cCt === "tech" && mLvl > maxTechLvl) maxTechLvl = mLvl;
-      const arch = _crFindArchetype(p?.archetypes?.[e.name], e.name);
-      if (arch && typeof _readArchetypeTableRow === "function") {
-        const aRow = _readArchetypeTableRow(arch, e.levels) || {};
-        const aMax = parseInt(String(aRow["Max Power Level"] || ""), 10) || 0;
-        const aCt = _crNorm(arch.casterType);
-        if (aCt === "force" && aMax > maxForceLvl) maxForceLvl = aMax;
-        if (aCt === "tech" && aMax > maxTechLvl) maxTechLvl = aMax;
+  if (!ctx) {
+    const dupOwnedFeats = new Set();
+    if (isAsiSlot) {
+      if (draft?.background?.featName) dupOwnedFeats.add(_crNorm(draft.background.featName));
+      const p = _ensureProgressionDraft(draft);
+      for (const sInfo of creatorAsiSlotList(draft)) {
+        if (excludeAsiSlotKey && sInfo.key === excludeAsiSlotKey) continue;
+        const sl = p?.asiSlots?.[sInfo.key];
+        if (sl?.mode === "feat" && sl.featName) dupOwnedFeats.add(_crNorm(sl.featName));
       }
     }
-  }
-  const ownedFeatNames = new Set();
-  let hasFeatForce = false;
-  let hasFeatTech = false;
-  if (isAsiSlot) {
-    if (draft?.background?.featName) ownedFeatNames.add(_crNorm(draft.background.featName));
-    const p = _ensureProgressionDraft(draft);
-    for (const sInfo of creatorAsiSlotList(draft)) {
-      if (opts.excludeAsiSlotKey && sInfo.key === opts.excludeAsiSlotKey) continue;
-      const sl = p?.asiSlots?.[sInfo.key];
-      if (sl?.mode === "feat" && sl.featName) ownedFeatNames.add(_crNorm(sl.featName));
+
+    const allAbs = _crAbilitiesList();
+    const scoreMap = {};
+    if (isAsiSlot) {
+      const cum = creatorCumulativeAbilityScores(draft, excludeAsiSlotKey);
+      for (const ab of allAbs) scoreMap[ab] = cum.scores[ab];
+    } else {
+      const bd = creatorAbilityBreakdown(draft);
+      for (const r of bd.rows) scoreMap[r.ability] = r.total;
     }
-    if (Array.isArray(opts.assumeOwnedFeats)) {
-      for (const af of opts.assumeOwnedFeats) ownedFeatNames.add(_crNorm(af));
+
+    const sp = _crFindSpecies(draft?.species?.name);
+    const spEffects = Array.isArray(sp?.effects) ? sp.effects : [];
+    const isDroid = spEffects.some(e => e?.type === "biologyRule" && e.kind === "droid");
+    const noCybernetics = spEffects.some(e => e?.type === "combatTrait" && e.kind === "noCybernetics");
+    const isForceInsensitive = spEffects.some(e => e?.type === "castingRestriction" && e.kind === "forceInsensitive");
+    const hasPermForceInsensitive = spEffects.some(e => e?.type === "castingRestriction" && e.kind === "forceInsensitive" && e.permanent);
+    const isTechInsensitive = spEffects.some(e => e?.type === "castingRestriction" && e.kind === "techInsensitive");
+    const hasPermTechInsensitive = spEffects.some(e => e?.type === "castingRestriction" && e.kind === "techInsensitive" && e.permanent);
+    const hasInnateForceL1 = spEffects.some(e => e?.type === "grantPower" && e.powerType === "force" && (!e.when?.minLevel || Number(e.when.minLevel) <= effectiveLevel));
+    const hasInnateTechL1 = spEffects.some(e => e?.type === "grantPower" && e.powerType === "tech" && (!e.when?.minLevel || Number(e.when.minLevel) <= effectiveLevel));
+    const size = typeof effectiveCharacterSize === "function"
+      ? effectiveCharacterSize({
+          species: draft?.species?.name || "",
+          speciesHalfHumanParent: draft?.species?.halfHumanParent || "",
+          speciesHalfHumanSize: draft?.species?.halfHumanSize || ""
+        }, null)
+      : (sp?.size || "Medium");
+
+    const cls = _crFindClass(draft?.classL1?.name);
+    const ct = _crNorm(cls?.casterType);
+    const l1MaxPwrRaw = String(cls?.levelChanges?.["1"]?.["Max Power Level"] || "");
+    const l1MaxPwr = parseInt(l1MaxPwrRaw, 10) || 0;
+    let maxForceLvl = (ct === "force" && l1MaxPwr >= 1) ? l1MaxPwr : 0;
+    let maxTechLvl = (ct === "tech" && l1MaxPwr >= 1) ? l1MaxPwr : 0;
+    if (isAsiSlot) {
+      const entries = creatorClassEntries(draft);
+      const p = _ensureProgressionDraft(draft);
+      for (const e of entries) {
+        const cCt = _crNorm(e.record?.casterType);
+        const stepRow = e.record?.levelChanges?.[String(e.levels)] || {};
+        const mLvl = parseInt(String(stepRow["Max Power Level"] || ""), 10) || 0;
+        if (cCt === "force" && mLvl > maxForceLvl) maxForceLvl = mLvl;
+        if (cCt === "tech" && mLvl > maxTechLvl) maxTechLvl = mLvl;
+        const arch = _crFindArchetype(p?.archetypes?.[e.name], e.name);
+        if (arch && typeof _readArchetypeTableRow === "function") {
+          const aRow = _readArchetypeTableRow(arch, e.levels) || {};
+          const aMax = parseInt(String(aRow["Max Power Level"] || ""), 10) || 0;
+          const aCt = _crNorm(arch.casterType);
+          if (aCt === "force" && aMax > maxForceLvl) maxForceLvl = aMax;
+          if (aCt === "tech" && aMax > maxTechLvl) maxTechLvl = aMax;
+        }
+      }
     }
-    {
+    const ownedFeatNames = new Set(dupOwnedFeats);
+    let hasFeatForce = false;
+    let hasFeatTech = false;
+    if (isAsiSlot) {
+      if (assumeOwnedFeats) {
+        for (const af of assumeOwnedFeats) ownedFeatNames.add(_crNorm(af));
+      }
       for (const fn of ownedFeatNames) {
         const fr = _crFindFeat(fn);
         if (!fr) continue;
@@ -2536,32 +2429,61 @@ function checkCreatorFeatPrerequisite(draft, feat, opts = null) {
         }
       }
     }
-  }
-  const hasForce = (maxForceLvl >= 1 || hasInnateForceL1 || hasFeatForce) && !isForceInsensitive;
-  const hasTech = (maxTechLvl >= 1 || hasInnateTechL1 || hasFeatTech) && !isTechInsensitive;
-  const effMaxForceLevel = hasForce ? Math.max(maxForceLvl, (hasInnateForceL1 || hasFeatForce) ? 1 : 0) : 0;
-  const effMaxTechLevel = hasTech ? Math.max(maxTechLvl, (hasInnateTechL1 || hasFeatTech) ? 1 : 0) : 0;
+    const hasForce = (maxForceLvl >= 1 || hasInnateForceL1 || hasFeatForce) && !isForceInsensitive;
+    const hasTech = (maxTechLvl >= 1 || hasInnateTechL1 || hasFeatTech) && !isTechInsensitive;
+    const effMaxForceLevel = hasForce ? Math.max(maxForceLvl, (hasInnateForceL1 || hasFeatForce) ? 1 : 0) : 0;
+    const effMaxTechLevel = hasTech ? Math.max(maxTechLvl, (hasInnateTechL1 || hasFeatTech) ? 1 : 0) : 0;
 
+    ctx = {
+      isAsiSlot,
+      effectiveLevel,
+      dupOwnedFeats,
+      ownedFeatNames,
+      scoreMap,
+      size,
+      hasSpecies: Boolean(sp),
+      isDroid,
+      noCybernetics,
+      isForceInsensitive,
+      hasPermForceInsensitive,
+      isTechInsensitive,
+      hasPermTechInsensitive,
+      hasForce,
+      hasTech,
+      effMaxForceLevel,
+      effMaxTechLevel
+    };
+    if (draft && typeof draft === "object") {
+      _creatorFeatPrereqCtxCache.set(draft, { sig, ctx });
+    }
+  }
+
+  const extraReasons = [];
+  if (ctx.isAsiSlot && feat && (typeof isRepeatableFeat !== "function" || !isRepeatableFeat(feat))) {
+    if (ctx.dupOwnedFeats.has(_crNorm(feat.name))) {
+      extraReasons.push("Already selected (non-repeatable)");
+    }
+  }
   return evaluateFeatPrerequisite(feat, {
-    level: effectiveLevel,
-    scores: scoreMap,
-    size,
-    hasSpecies: Boolean(sp),
-    isDroid,
-    isDroidSpecies: isDroid,
-    noCybernetics,
+    level: ctx.effectiveLevel,
+    scores: ctx.scoreMap,
+    size: ctx.size,
+    hasSpecies: ctx.hasSpecies,
+    isDroid: ctx.isDroid,
+    isDroidSpecies: ctx.isDroid,
+    noCybernetics: ctx.noCybernetics,
     noCyberneticsSource: "species trait",
-    isForceInsensitive,
-    hasPermForceInsensitive,
+    isForceInsensitive: ctx.isForceInsensitive,
+    hasPermForceInsensitive: ctx.hasPermForceInsensitive,
     permForceSource: "",
-    isTechInsensitive,
-    hasPermTechInsensitive,
+    isTechInsensitive: ctx.isTechInsensitive,
+    hasPermTechInsensitive: ctx.hasPermTechInsensitive,
     permTechSource: "",
-    hasForce,
-    hasTech,
-    maxForceLevel: effMaxForceLevel,
-    maxTechLevel: effMaxTechLevel,
-    hasFeatFn: reqName => isAsiSlot && ownedFeatNames.has(_crNorm(reqName)),
+    hasForce: ctx.hasForce,
+    hasTech: ctx.hasTech,
+    maxForceLevel: ctx.effMaxForceLevel,
+    maxTechLevel: ctx.effMaxTechLevel,
+    hasFeatFn: reqName => ctx.isAsiSlot && ctx.ownedFeatNames.has(_crNorm(reqName)),
     ignorePrerequisites: isCreatorPrerequisitesDisabled(draft),
     extraReasons,
     reasonSeparator: "; "
@@ -2770,7 +2692,7 @@ function creatorStepValidation(draft, stepNum) {
       const traitSpecs = creatorSpeciesTraitSpecs(sp, activeSpChoice);
       for (const spec of traitSpecs) {
         const need = Math.max(1, Number(spec.count) || 1);
-        const opts = creatorChoiceOptionsForSpec(spec);
+        const opts = creatorChoiceOptionsForSpec({ ...spec, _fromSpeciesTrait: true }, draft);
         const rawCur = Array.isArray(draft.species?.traitChoices?.[spec.traitName])
           ? draft.species.traitChoices[spec.traitName].filter(Boolean)
           : [];
@@ -3879,6 +3801,9 @@ function setCreatorCombatOptionChoices(draft, storageKey, values) {
 }
 
 function creatorStep5Spec(draft) {
+  return typeof withEffectCache === "function" ? withEffectCache(() => _creatorStep5SpecUncached(draft)) : _creatorStep5SpecUncached(draft);
+}
+function _creatorStep5SpecUncached(draft) {
   const isHigherOrMulti = creatorIsMultiLevel(draft) || creatorIsMulticlass(draft);
   const cls = _crFindClass(draft?.classL1?.name);
   const feat = _crFindFeat(draft?.background?.featName);
@@ -4624,6 +4549,7 @@ let _creatorDraft = createEmptyCreatorDraft();
 let _creatorSpeciesQuery = "";
 let _creatorSpeciesSource = "all";
 const _creatorExpandedPickers = new Set();
+let _creatorStep3EditSpeciesAsi = false;
 let _creatorBgQuery = "";
 let _creatorBgSource = "all";
 let _creatorBgFeatQuery = "";
@@ -4677,13 +4603,19 @@ function parseClassEquipmentLines(cls) {
           .replace(/\s+or\s*$/i, "")
           .replace(/,\s*$/i, "")
           .trim();
-        if (text) options.push({ optionIndex: options.length, letter, label: text });
+        const cleanOpt = typeof stripOrFormatInlineMarkdown === "function"
+          ? stripOrFormatInlineMarkdown(text, { singleLine: true })
+          : text;
+        if (cleanOpt) options.push({ optionIndex: options.length, letter, label: cleanOpt });
       }
       if (options.length) {
         parsed.push({ lineIndex: idx, isChoice: true, raw: clean, options });
       }
     } else {
-      parsed.push({ lineIndex: idx, isChoice: false, raw: clean, label: clean });
+      const cleanFixed = typeof stripOrFormatInlineMarkdown === "function"
+        ? stripOrFormatInlineMarkdown(clean, { singleLine: true })
+        : clean;
+      parsed.push({ lineIndex: idx, isChoice: false, raw: clean, label: cleanFixed || clean });
     }
   });
   return parsed;
@@ -4828,10 +4760,11 @@ function creatorProficientWeaponsMatching(draft, classList) {
   const preview = _buildCreatorProficiencyPreview(draft);
   if (!preview) return candidates.map(e => e.name).sort((a, b) => a.localeCompare(b));
   const useEngine = typeof isWeaponProficient === "function" && typeof characterTraits === "function";
-  const filtered = candidates.filter(e => useEngine
+  const runFilter = () => candidates.filter(e => useEngine
     ? isWeaponProficient(preview.profile, preview.session, e)
     : _creatorFallbackWeaponProficient(draft, e)
   );
+  const filtered = useEngine && typeof withEffectCache === "function" ? withEffectCache(runFilter) : runFilter();
   return (filtered.length ? filtered : candidates).map(e => e.name).sort((a, b) => a.localeCompare(b));
 }
 
@@ -5548,7 +5481,10 @@ function buildCreatorCharacter(draft) {
       if (allSkills.includes(rep)) profSet.add(rep);
     }
   }
-  const pSpec = creatorStep5Spec(draft);
+  const _crBuildMeta = typeof withEffectCache === "function"
+    ? withEffectCache(() => ({ pSpec: creatorStep5Spec(draft), draftProfSkills: creatorDraftProficientSkills(draft) }))
+    : { pSpec: creatorStep5Spec(draft), draftProfSkills: creatorDraftProficientSkills(draft) };
+  const pSpec = _crBuildMeta.pSpec;
   const activeForcePowers = pSpec.forceClassCap > 0 ? pState.forcePowers.slice(0, pSpec.forceClassCap) : [];
   const activeTechPowers = pSpec.techClassCap > 0 ? pState.techPowers.slice(0, pSpec.techClassCap) : [];
   const activeFeatPowers = pSpec.featPowerGrant ? pState.featPowers.slice(0, pSpec.featPowerGrant.count) : [];
@@ -5561,7 +5497,7 @@ function buildCreatorCharacter(draft) {
     : (pSpec.classOptionSpec?.cap || 0);
   const activeClassOptions = totalOptCap > 0 ? pState.classOptions.slice(0, totalOptCap) : [];
   const activeSkillExpertise = pSpec.skillExpertiseCap > 0 ? pState.skillExpertise.slice(0, pSpec.skillExpertiseCap) : [];
-  const draftProfSkills = creatorDraftProficientSkills(draft);
+  const draftProfSkills = _crBuildMeta.draftProfSkills;
   const expSet = new Set(activeSkillExpertise.filter(sk => allSkills.includes(sk) && (profSet.has(sk) || draftProfSkills.has(sk))));
   for (const sk of allSkills) {
     if (expSet.has(sk)) {
@@ -6011,6 +5947,7 @@ function saveCreatorCharacterToState(draft = _creatorDraft, opts = {}) {
 
 let _creatorOptionQueries = { fightingStyle: "", fightingMastery: "", lightsaberForm: "", maneuver: "", classOption: "" };
 let _creatorArchQueries = {};
+let _creatorArchSources = {};
 let _creatorAsiFeatQueries = {};
 let _creatorShopQuery = "";
 let _creatorShopCategory = "all";
@@ -6257,13 +6194,20 @@ function _ensureCreatorModal() {
   sub.className = "muted creatorHeaderSub";
   headLeft.append(h2, sub);
 
+  const headerRight = document.createElement("div");
+  headerRight.className = "creatorHeaderRight";
+  const prereqSlot = document.createElement("div");
+  prereqSlot.id = "creatorHeaderPrereqSlot";
+  prereqSlot.className = "creatorHeaderPrereqSlot";
+
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.id = "closeCreator";
   closeBtn.className = "dialogClose";
   closeBtn.setAttribute("aria-label", "Close character creator");
   closeBtn.textContent = "×";
-  header.append(headLeft, closeBtn);
+  headerRight.append(prereqSlot, closeBtn);
+  header.append(headLeft, headerRight);
 
   const stepper = document.createElement("nav");
   stepper.id = "creatorStepper";
@@ -6282,7 +6226,20 @@ function _ensureCreatorModal() {
   statusEl.setAttribute("role", "status");
 
   const navBtns = document.createElement("div");
-  navBtns.className = "row wrap creatorFooterActions";
+  navBtns.className = "row creatorFooterActions";
+  const qfWrap = document.createElement("div");
+  qfWrap.id = "creatorQuickFillGroup";
+  qfWrap.className = "creatorQuickFillGroup";
+  const qfMenuBtn = document.createElement("button");
+  qfMenuBtn.type = "button";
+  qfMenuBtn.id = "creatorQuickFillMenuBtn";
+  qfMenuBtn.className = "creatorQuickFillMenuBtn";
+  qfMenuBtn.setAttribute("aria-haspopup", "menu");
+  qfMenuBtn.setAttribute("aria-expanded", "false");
+  qfMenuBtn.textContent = "Quick-fill ▾";
+  const qfMenu = document.createElement("div");
+  qfMenu.id = "creatorQuickFillMenu";
+  qfMenu.className = "creatorQuickFillMenu";
   const quickFillPageBtn = document.createElement("button");
   quickFillPageBtn.type = "button";
   quickFillPageBtn.id = "creatorQuickFillPageBtn";
@@ -6293,6 +6250,8 @@ function _ensureCreatorModal() {
   autoCompleteBtn.id = "creatorAutoCompleteBtn";
   autoCompleteBtn.className = "creatorAutoCompleteBtn";
   autoCompleteBtn.textContent = "Auto-complete remaining";
+  qfMenu.append(quickFillPageBtn, autoCompleteBtn);
+  qfWrap.append(qfMenuBtn, qfMenu);
   const cancelBtn = document.createElement("button");
   cancelBtn.type = "button";
   cancelBtn.id = "creatorCancelBtn";
@@ -6306,7 +6265,7 @@ function _ensureCreatorModal() {
   nextBtn.id = "creatorNextBtn";
   nextBtn.className = "restPrimary";
   nextBtn.textContent = "Next →";
-  navBtns.append(quickFillPageBtn, autoCompleteBtn, cancelBtn, backBtn, nextBtn);
+  navBtns.append(qfWrap, cancelBtn, backBtn, nextBtn);
   footer.append(statusEl, navBtns);
 
   dlg.append(header, stepper, body, footer);
@@ -6317,10 +6276,26 @@ function _ensureCreatorModal() {
   } else {
     closeBtn.addEventListener("click", () => dlg.close());
   }
+  const closeQfMenu = () => {
+    qfWrap.classList.remove("is-open");
+    qfMenuBtn.setAttribute("aria-expanded", "false");
+  };
+  dlg.addEventListener("close", closeQfMenu);
+  qfMenuBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const open = !qfWrap.classList.contains("is-open");
+    qfWrap.classList.toggle("is-open", open);
+    qfMenuBtn.setAttribute("aria-expanded", String(open));
+  });
+  dlg.addEventListener("click", (e) => {
+    if (qfWrap.classList.contains("is-open") && !qfWrap.contains(e.target)) closeQfMenu();
+  });
   quickFillPageBtn.addEventListener("click", () => {
+    closeQfMenu();
     _runCreatorQuickBuildAsync({ mode: "page", step: _creatorDraft.step });
   });
   autoCompleteBtn.addEventListener("click", () => {
+    closeQfMenu();
     _runCreatorQuickBuildAsync({ mode: "remaining" });
   });
   cancelBtn.addEventListener("click", () => dlg.close());
@@ -6364,6 +6339,15 @@ function _renderCreatorStepper() {
   if (!nav) return;
   nav.replaceChildren();
   const visSteps = creatorVisibleSteps(_creatorDraft);
+  const preflightAll = auditCreatorDraft(_creatorDraft);
+
+  const mobWrap = document.createElement("div");
+  mobWrap.className = "creatorStepperMobile";
+  const mobSel = document.createElement("select");
+  mobSel.id = "creatorMobileStepSelect";
+  mobSel.className = "creatorMobileStepSelect";
+  mobSel.setAttribute("aria-label", "Jump to creation step");
+
   for (const st of visSteps) {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -6373,29 +6357,54 @@ function _renderCreatorStepper() {
     btn.dataset.stepId = st.id;
     const isCurrent = _creatorDraft.step === st.num;
     const val = st.active ? creatorStepValidation(_creatorDraft, st.num) : { valid: false };
+    const isComplete = st.id === "review"
+      ? (preflightAll.canCreate && preflightAll.totalBlocking === 0)
+      : val.valid;
     if (isCurrent) {
       btn.classList.add("is-current");
       btn.setAttribute("aria-current", "step");
     }
-    if (val.valid) btn.classList.add("is-complete");
+    if (isComplete) btn.classList.add("is-complete");
     if (!st.active) btn.classList.add("is-planned");
 
     const numSpan = document.createElement("span");
     numSpan.className = "creatorStepNum";
-    numSpan.textContent = val.valid ? "✓" : String(st.displayNum);
+    numSpan.textContent = isComplete ? "✓" : String(st.displayNum);
     const lblSpan = document.createElement("span");
     lblSpan.className = "creatorStepLabel";
     lblSpan.textContent = st.shortTitle;
     btn.append(numSpan, lblSpan);
 
     btn.addEventListener("click", () => {
+      const changed = _creatorDraft.step !== st.num;
       _creatorDraft.step = st.num;
       _renderCreatorModal();
+      if (changed && typeof triggerAurebeshDecodeFlash === "function") {
+        const activeBtn = document.querySelector('#creatorStepper .creatorStepBtn.is-current');
+        if (activeBtn) triggerAurebeshDecodeFlash(activeBtn, { cooldownMs: 0 });
+      }
       const body = document.getElementById("creatorBody");
       if (body) body.scrollTop = 0;
     });
     nav.append(btn);
+
+    const opt = document.createElement("option");
+    opt.value = String(st.num);
+    opt.textContent = "Step " + st.displayNum + " of " + visSteps.length + ": " + st.shortTitle + (isComplete ? " ✓" : "");
+    mobSel.append(opt);
   }
+
+  mobSel.value = String(_creatorDraft.step);
+  mobSel.addEventListener("change", () => {
+    const nextNum = Number(mobSel.value);
+    if (!Number.isFinite(nextNum)) return;
+    _creatorDraft.step = nextNum;
+    _renderCreatorModal();
+    const body = document.getElementById("creatorBody");
+    if (body) body.scrollTop = 0;
+  });
+  mobWrap.append(mobSel);
+  nav.append(mobWrap);
 }
 
 function _renderCreatorHeaderAndFooter() {
@@ -6434,6 +6443,13 @@ function _renderCreatorHeaderAndFooter() {
     autoCompleteBtn.textContent = _creatorQbBusy ? "Auto-completing…" : "Auto-complete remaining";
     autoCompleteBtn.removeAttribute("title");
   }
+  const qfWrap = document.getElementById("creatorQuickFillGroup");
+  const qfMenuBtn = document.getElementById("creatorQuickFillMenuBtn");
+  if (qfWrap) {
+    const anyQf = Boolean((quickFillPageBtn && !quickFillPageBtn.hidden) || (autoCompleteBtn && !autoCompleteBtn.hidden));
+    qfWrap.hidden = !anyQf;
+    if (qfMenuBtn) qfMenuBtn.disabled = _creatorQbBusy;
+  }
 
   const val = creatorStepValidation(_creatorDraft, stepMeta.num);
   if (statusEl) {
@@ -6450,7 +6466,7 @@ function _renderCreatorHeaderAndFooter() {
     if (curIdx < visSteps.length - 1) {
       const nextStep = visSteps[curIdx + 1];
       nextBtn.disabled = false;
-      nextBtn.removeAttribute("title");
+      nextBtn.removeAttribute("aria-describedby");
       nextBtn.textContent = "Next: " + nextStep.shortTitle + " →";
     } else {
       const preflight = preflightAll;
@@ -6458,10 +6474,13 @@ function _renderCreatorHeaderAndFooter() {
       nextBtn.disabled = !preflight.canCreate;
       if (!preflight.canCreate) {
         const msg = preflight.stepIssues[0]?.detail || ("Complete Steps 1–" + visSteps.length + " before creating");
-        nextBtn.title = msg;
-        if (statusEl) statusEl.textContent = msg;
+        if (statusEl) {
+          statusEl.textContent = msg;
+          if (!statusEl.id) statusEl.id = "creatorStatus";
+          nextBtn.setAttribute("aria-describedby", statusEl.id);
+        }
       } else {
-        nextBtn.removeAttribute("title");
+        nextBtn.removeAttribute("aria-describedby");
         if (statusEl) {
           statusEl.textContent = preflight.actionableAudit.length === 0
             ? ("Ready to create " + (_creatorDraft.identity.name.trim() || "character") + " · 0 setup issues.")
@@ -6752,6 +6771,7 @@ function _appendCreatorFeatureCard(parent, title, badgeText, rulesText, extraCla
     bodyEl.className = "binderFeatureBody";
     if (typeof appendRules === "function") appendRules(bodyEl, rulesText);
     else if (typeof renderRules === "function") renderRules(bodyEl, rulesText);
+    else if (typeof renderFormattedRuleText === "function") renderFormattedRuleText(bodyEl, rulesText);
     else {
       const p = document.createElement("p");
       p.className = "creatorTraitText";
@@ -6982,12 +7002,19 @@ function _renderStep1IdentityAndSpecies(body) {
   idGrid.append(nameLabel, alignLabel);
   idSec.append(idGrid);
 
-  // Species-specific physical & name suggestions (populated dynamically when a species is chosen)
+  // Species-specific physical & name suggestions (collapsed by default so Species picker rises above the fold)
+  const flavorDetails = document.createElement("details");
+  flavorDetails.id = "creatorSpeciesFlavorDetails";
+  flavorDetails.className = "creatorOptionalDetails";
+  flavorDetails.hidden = true;
+  const flavorSum = document.createElement("summary");
+  flavorSum.textContent = "Species physical & name suggestions (optional)";
   const flavorWrap = document.createElement("div");
   flavorWrap.id = "creatorSpeciesFlavorWrap";
   flavorWrap.className = "speciesFlavorWrap";
   flavorWrap.hidden = true;
-  idSec.append(flavorWrap);
+  flavorDetails.append(flavorSum, flavorWrap);
+  idSec.append(flavorDetails);
 
   // Collapsible optional physical & bio fields
   const optDetails = document.createElement("details");
@@ -7064,6 +7091,7 @@ function _renderStep1IdentityAndSpecies(body) {
   _syncCreatorStep1SpeciesFlavor = () => {
     if (typeof resolveSpeciesFlavor !== "function" || typeof buildSpeciesPhysicalPlaceholders !== "function") {
       flavorWrap.hidden = true;
+      flavorDetails.hidden = true;
       return;
     }
     const flavor = resolveSpeciesFlavor(_creatorDraft.species.name, _creatorDraft.species.halfHumanParent || "");
@@ -7096,6 +7124,7 @@ function _renderStep1IdentityAndSpecies(body) {
         }
       });
     }
+    flavorDetails.hidden = flavorWrap.hidden;
   };
   _syncCreatorStep1SpeciesFlavor();
 
@@ -7225,6 +7254,7 @@ function _renderStep1IdentityAndSpecies(body) {
             traitChoices: {}
           };
           _creatorExpandedPickers.delete("halfHuman");
+          _creatorStep3EditSpeciesAsi = false;
         }
         renderSpeciesListOnly();
         _renderSpeciesDetailPanel(detailWrap);
@@ -7265,11 +7295,17 @@ function _renderSpeciesAsiEditor(container, onUpdate, opts = {}) {
   const asiTitle = document.createElement(opts.standalone ? "h4" : "h5");
   asiTitle.textContent = opts.title || "Species Ability Score Increases";
   asiHead.append(asiTitle);
-  if (opts.speciesLabel) {
-    const spTag = document.createElement("span");
-    spTag.className = "muted creatorMetaCount";
-    spTag.textContent = opts.speciesLabel;
-    asiHead.append(spTag);
+  if (opts.speciesLabel || opts.headerAction) {
+    const headRight = document.createElement("div");
+    headRight.className = "creatorAsiHeadRight";
+    if (opts.speciesLabel) {
+      const spTag = document.createElement("span");
+      spTag.className = "muted creatorMetaCount";
+      spTag.textContent = opts.speciesLabel;
+      headRight.append(spTag);
+    }
+    if (opts.headerAction) headRight.append(opts.headerAction);
+    asiHead.append(headRight);
   }
   asiBox.append(asiHead);
 
@@ -7283,6 +7319,7 @@ function _renderSpeciesAsiEditor(container, onUpdate, opts = {}) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "pickerChip" + (active ? " is-selected" : "");
+      btn.dataset.asiOptionIndex = String(opt.index);
       btn.setAttribute("aria-pressed", String(active));
       btn.textContent = opt.label;
       btn.addEventListener("click", () => {
@@ -7453,6 +7490,7 @@ function _renderSpeciesDetailPanel(container) {
         _creatorDraft.species.halfHumanParent = val;
         _creatorDraft.species.asiOptionIndex = 0;
         _creatorDraft.species.asiPicks = {};
+        _creatorStep3EditSpeciesAsi = false;
         const nextHh = resolveHalfHumanHeritage(sp, val);
         _creatorDraft.species.halfHumanSize = nextHh?.sizeOptions?.[0] || "Medium";
         _renderSpeciesDetailPanel(container);
@@ -7497,11 +7535,17 @@ function _renderSpeciesDetailPanel(container) {
     container.append(hhBox);
   }
 
-  // Structured Species Ability Score Increase Picker (shared with Step 3)
+  // Structured Species Ability Score Increase Picker (honored directly in Step 3)
   _renderSpeciesAsiEditor(container, () => {
+    const dlg = document.getElementById("characterCreatorModal");
+    const curBody = document.getElementById("creatorBody");
+    const focusSnap = _captureCreatorFocus(dlg);
+    const prevScroll = curBody ? curBody.scrollTop : 0;
     _renderSpeciesDetailPanel(container);
     _renderCreatorStepper();
     _renderCreatorHeaderAndFooter();
+    if (curBody) curBody.scrollTop = prevScroll;
+    _restoreCreatorFocus(dlg, focusSnap);
   });
 
   // Top-level Species Choice (e.g. sp.choiceSpec, gated to Level 1 via minLevel)
@@ -7546,11 +7590,11 @@ function _renderSpeciesDetailPanel(container) {
 
     for (const spec of traitSpecs) {
       const need = Math.max(1, Number(spec.count) || 1);
-      const opts = creatorChoiceOptionsForSpec(spec);
       if (!Array.isArray(_creatorDraft.species.traitChoices[spec.traitName])) {
         _creatorDraft.species.traitChoices[spec.traitName] = [];
       }
       const picked = _creatorDraft.species.traitChoices[spec.traitName];
+      const opts = creatorChoiceOptionsForSpec({ ...spec, _fromSpeciesTrait: true }, _creatorDraft, picked);
 
       const specWrap = document.createElement("div");
       specWrap.className = "creatorTraitSpec";
@@ -7660,7 +7704,6 @@ function _renderStep2ClassL1(body) {
       decBtn.textContent = "−";
       decBtn.setAttribute("aria-label", "Decrease " + e.name + " level");
       decBtn.disabled = e.levels <= 1;
-      if (decBtn.disabled) decBtn.title = "Minimum class level is 1";
       decBtn.addEventListener("click", () => {
         setCreatorClassLevel(_creatorDraft, e.name, e.levels - 1);
         rerenderStep2();
@@ -7691,7 +7734,6 @@ function _renderStep2ClassL1(body) {
       incBtn.textContent = "+";
       incBtn.setAttribute("aria-label", "Increase " + e.name + " level");
       incBtn.disabled = totalLvl >= CREATOR_MAX_LEVEL;
-      if (incBtn.disabled) incBtn.title = "Total level cap (20) reached";
       incBtn.addEventListener("click", () => {
         setCreatorClassLevel(_creatorDraft, e.name, e.levels + 1);
         rerenderStep2();
@@ -7761,7 +7803,11 @@ function _renderStep2ClassL1(body) {
         const tog = mcPicker.querySelector("#creatorAddMulticlassBtn");
         if (tog) {
           tog.disabled = true;
-          tog.title = "Total level cap (20) reached";
+          const existingNote = mcPicker.querySelector(".choiceRowSub, .creatorChoiceSummary, small, p");
+          if (existingNote) {
+            existingNote.id = existingNote.id || "creatorMulticlassCapHint";
+            tog.setAttribute("aria-describedby", existingNote.id);
+          }
         }
       }
       lvlSec.append(mcPicker);
@@ -8058,7 +8104,6 @@ function _renderClassDetailPanel(container) {
     }
     if (!isSel && picked.length >= count) {
       btn.disabled = true;
-      btn.title = "Skill limit reached (" + count + " of " + count + ")";
     }
     btn.addEventListener("click", () => {
       toggleClassL1Skill(_creatorDraft, sk);
@@ -8305,38 +8350,8 @@ function _renderStep3AbilityScores(body) {
   classWrap.className = "creatorSummaryBlock creatorSummaryRight";
   const hpEl = document.createElement("div");
   hpEl.id = "creatorL1HpPreview";
-  hpEl.className = "creatorHpPreview";
-  const isHigherLvl = creatorIsMultiLevel(_creatorDraft);
-  const hpSum = isHigherLvl ? creatorHpSummary(_creatorDraft) : null;
-  if (isHigherLvl && hpSum && hpSum.totalHp > 0) {
-    const hpLbl = document.createElement("strong");
-    hpLbl.textContent = "Level " + hpSum.totalLevel + " HP: " + hpSum.totalHp;
-    const hpEq = document.createElement("small");
-    hpEq.className = "muted";
-    const conPart = "Constitution (" + creatorFormatSigned(hpSum.conMod) + " × " + hpSum.totalLevel + ")";
-    const featPart = hpSum.featureHpTotal > 0 ? (" + Features (+" + hpSum.featureHpTotal + ")") : "";
-    hpEq.textContent = "L1 max (" + hpSum.firstHpBase + ") + Higher (" + hpSum.higherHpTotal + ") + " + conPart + featPart;
-    hpEl.append(hpLbl, hpEq);
-  } else if (bd.level1Hp) {
-    const hpLbl = document.createElement("strong");
-    hpLbl.textContent = "Level 1 HP: " + (bd.level1Hp.total !== null ? bd.level1Hp.total : "—");
-    const hpEq = document.createElement("small");
-    hpEq.className = "muted";
-    const spHpText = bd.level1Hp.speciesHpBonus > 0
-      ? (" + " + (bd.level1Hp.speciesName || "Species") + " (" + creatorFormatSigned(bd.level1Hp.speciesHpBonus) + ")")
-      : "";
-    hpEq.textContent = bd.level1Hp.conMod !== null
-      ? ("d" + bd.level1Hp.hitDie + " max (" + bd.level1Hp.firstHpBase + ") + Constitution (" + creatorFormatSigned(bd.level1Hp.conMod) + ")" + spHpText)
-      : ("d" + bd.level1Hp.hitDie + " max + Constitution modifier" + spHpText);
-    hpEl.append(hpLbl, hpEq);
-  } else {
-    const hpLbl = document.createElement("strong");
-    hpLbl.textContent = "Level 1 HP: —";
-    const hpEq = document.createElement("small");
-    hpEq.className = "muted";
-    hpEq.textContent = "Select a class in Step 2 for live HP preview";
-    hpEl.append(hpLbl, hpEq);
-  }
+  hpEl.className = "creatorHpPreviewHost";
+  _populateCreatorHpBanner(hpEl, bd);
   classWrap.append(hpEl);
 
   if (cls && bd.primaryHints.length) {
@@ -8432,7 +8447,6 @@ function _renderStep3AbilityScores(body) {
       decBtn.textContent = "\u2212";
       if (!canDec) {
         decBtn.disabled = true;
-        decBtn.title = "Minimum Point Buy score is 8";
       }
       decBtn.addEventListener("click", () => {
         if (adjustPointBuyScore(_creatorDraft, row.ability, -1)) rerenderStep3();
@@ -8451,19 +8465,20 @@ function _renderStep3AbilityScores(body) {
       incBtn.textContent = "+";
       if (!canInc) {
         incBtn.disabled = true;
-        incBtn.title = curBase >= CREATOR_POINT_BUY_MAX
-          ? "Maximum Point Buy score is 15"
-          : ("Need " + stepDeltaCost + " point" + (stepDeltaCost === 1 ? "" : "s") + " (" + bd.pointBuy.remaining + " left)");
       }
       incBtn.addEventListener("click", () => {
         if (adjustPointBuyScore(_creatorDraft, row.ability, 1)) rerenderStep3();
       });
 
+      const seg = document.createElement("div");
+      seg.className = "creatorStepperSeg";
+      seg.append(decBtn, valBox, incBtn);
+
       const costSpan = document.createElement("span");
       costSpan.className = "muted creatorPointCost";
       costSpan.textContent = curCost + " pt" + (curCost === 1 ? "" : "s");
 
-      ctrlRow.append(decBtn, valBox, incBtn, costSpan);
+      ctrlRow.append(seg, costSpan);
     } else if (abState.mode === "standardArray") {
       const sel = document.createElement("select");
       sel.className = "creatorArraySelect";
@@ -8496,12 +8511,27 @@ function _renderStep3AbilityScores(body) {
       inp.step = "1";
       inp.setAttribute("aria-label", row.ability + " base score");
       inp.value = row.base !== null ? String(row.base) : "10";
-      inp.addEventListener("change", () => {
+      const applyManualInput = (commitClamp) => {
         const raw = Number.parseInt(inp.value, 10);
-        const clamped = Number.isFinite(raw) ? Math.max(CREATOR_MANUAL_MIN, Math.min(CREATOR_MANUAL_MAX, raw)) : 10;
-        setManualAbilityScore(_creatorDraft, row.ability, clamped);
-        rerenderStep3();
-      });
+        if (!Number.isFinite(raw)) {
+          if (!commitClamp) return;
+          inp.value = "10";
+          setManualAbilityScore(_creatorDraft, row.ability, 10);
+        } else {
+          const clamped = Math.max(CREATOR_MANUAL_MIN, Math.min(CREATOR_MANUAL_MAX, raw));
+          if (commitClamp) {
+            inp.value = String(clamped);
+            setManualAbilityScore(_creatorDraft, row.ability, clamped);
+          } else if (raw >= CREATOR_MANUAL_MIN && raw <= CREATOR_MANUAL_MAX) {
+            setManualAbilityScore(_creatorDraft, row.ability, raw);
+          } else {
+            return;
+          }
+        }
+        _syncStep3LiveReadouts(body);
+      };
+      inp.addEventListener("input", () => applyManualInput(false));
+      inp.addEventListener("change", () => applyManualInput(true));
 
       const rollOneBtn = document.createElement("button");
       rollOneBtn.type = "button";
@@ -8658,10 +8688,20 @@ function _renderStep3AbilityScores(body) {
         inp.max = String(r.hitDie);
         inp.value = String(r.rawDie);
         inp.setAttribute("aria-label", r.className + " Level " + r.classLevel + " HP roll");
-        inp.addEventListener("change", () => {
-          setCreatorLevelHpRoll(_creatorDraft, r.className, r.classLevel, Number(inp.value));
-          rerenderStep3();
-        });
+        const applyHpRollInput = (commitClamp) => {
+          const raw = Number.parseInt(inp.value, 10);
+          if (!Number.isFinite(raw)) {
+            if (!commitClamp) return;
+          } else if (!commitClamp && (raw < 1 || raw > r.hitDie)) {
+            return;
+          }
+          const clamped = Number.isFinite(raw) ? Math.max(1, Math.min(r.hitDie, raw)) : 1;
+          if (commitClamp) inp.value = String(clamped);
+          setCreatorLevelHpRoll(_creatorDraft, r.className, r.classLevel, clamped);
+          _syncStep3LiveReadouts(body);
+        };
+        inp.addEventListener("input", () => applyHpRollInput(false));
+        inp.addEventListener("change", () => applyHpRollInput(true));
         const rBtn = document.createElement("button");
         rBtn.type = "button";
         rBtn.className = "creatorActionBtn";
@@ -8724,13 +8764,9 @@ function _renderStep3AbilityScores(body) {
     spSec.append(noteBox);
   } else {
     const spLabel = sp.name + (_creatorDraft.species.halfHumanParent ? " (" + _creatorDraft.species.halfHumanParent + ")" : "");
-    const rendered = _renderSpeciesAsiEditor(spSec, rerenderStep3, {
-      standalone: true,
-      id: "creatorStep3SpeciesAsi",
-      title: "Species Ability Score Increases",
-      speciesLabel: spLabel
-    });
-    if (!rendered) {
+    const asiOpts = expandSpeciesAsiOptions(sp, _creatorDraft.species.halfHumanParent);
+    const hasChoices = asiOpts.length > 1 || asiOpts.some(o => o.slots.some(s => !s.fixed));
+    if (!asiOpts.length) {
       const noteBox = document.createElement("div");
       noteBox.id = "creatorStep3SpeciesAsi";
       noteBox.className = "creatorAsiPanel";
@@ -8739,9 +8775,226 @@ function _renderStep3AbilityScores(body) {
       p.textContent = spLabel + " has no fixed or selectable Species Ability Score Increases.";
       noteBox.append(p);
       spSec.append(noteBox);
+    } else if (bd.speciesAsi.complete && !bd.anyOverCap && !_creatorStep3EditSpeciesAsi) {
+      // Honor Species-step selections directly without forcing re-selection in Step 3
+      const appliedBox = document.createElement("div");
+      appliedBox.id = "creatorStep3SpeciesAsi";
+      appliedBox.className = "creatorAsiPanel is-applied";
+      appliedBox.dataset.speciesAsiMode = "applied";
+
+      const head = document.createElement("div");
+      head.className = "creatorSectionHead";
+      const h4 = document.createElement("h4");
+      h4.textContent = "Species Ability Score Increases";
+      const headRight = document.createElement("div");
+      headRight.className = "creatorAsiHeadRight";
+      const spTag = document.createElement("span");
+      spTag.className = "muted creatorMetaCount";
+      spTag.textContent = spLabel;
+      const appliedBadge = document.createElement("span");
+      appliedBadge.id = "creatorStep3SpeciesAsiBadge";
+      appliedBadge.className = "creatorSkillCounter is-done";
+      appliedBadge.textContent = "Applied from Species step";
+      headRight.append(spTag, appliedBadge);
+      if (hasChoices) {
+        const changeBtn = document.createElement("button");
+        changeBtn.type = "button";
+        changeBtn.id = "creatorStep3EditSpeciesAsiBtn";
+        changeBtn.className = "creatorActionBtn";
+        changeBtn.textContent = "Change";
+        changeBtn.addEventListener("click", () => {
+          _creatorStep3EditSpeciesAsi = true;
+          rerenderStep3();
+        });
+        headRight.append(changeBtn);
+      }
+      head.append(h4, headRight);
+      appliedBox.append(head);
+
+      const pillsWrap = document.createElement("div");
+      pillsWrap.className = "creatorAsiSlots";
+      for (const ab of _crAbilitiesList()) {
+        const amt = Number(bd.speciesAsi.bonuses[ab]) || 0;
+        if (amt <= 0) continue;
+        const pill = document.createElement("span");
+        pill.className = "creatorFixedPill";
+        pill.dataset.appliedSpeciesBonus = ab;
+        pill.textContent = ab + " +" + amt;
+        pillsWrap.append(pill);
+      }
+      appliedBox.append(pillsWrap);
+      spSec.append(appliedBox);
+    } else {
+      let doneBtn = null;
+      if (_creatorStep3EditSpeciesAsi && bd.speciesAsi.complete && !bd.anyOverCap) {
+        doneBtn = document.createElement("button");
+        doneBtn.type = "button";
+        doneBtn.id = "creatorStep3DoneSpeciesAsiBtn";
+        doneBtn.className = "creatorActionBtn";
+        doneBtn.textContent = "Done";
+        doneBtn.addEventListener("click", () => {
+          _creatorStep3EditSpeciesAsi = false;
+          rerenderStep3();
+        });
+      }
+      _renderSpeciesAsiEditor(spSec, rerenderStep3, {
+        standalone: true,
+        id: "creatorStep3SpeciesAsi",
+        title: "Species Ability Score Increases",
+        speciesLabel: spLabel,
+        headerAction: doneBtn
+      });
     }
   }
   body.append(spSec);
+}
+
+function _crSignedTerm(val, label) {
+  return (val < 0 ? " − " : " + ") + Math.abs(val) + (label ? (" " + label) : "");
+}
+
+function _populateCreatorHpBanner(hpEl, bd) {
+  hpEl.replaceChildren();
+  const isHigherLvl = creatorIsMultiLevel(_creatorDraft);
+  const hpSum = isHigherLvl ? creatorHpSummary(_creatorDraft) : null;
+  let spec;
+  if (isHigherLvl && hpSum && hpSum.totalHp > 0) {
+    const ruleParts = ["Level 1 max", "Higher levels", "Constitution modifier × " + hpSum.totalLevel];
+    if (hpSum.featureHpTotal > 0) ruleParts.push("Features");
+    const conTotal = hpSum.conMod * hpSum.totalLevel;
+    const eqText = hpSum.firstHpBase + " + " + hpSum.higherHpTotal + _crSignedTerm(conTotal, "Constitution")
+      + (hpSum.featureHpTotal > 0 ? _crSignedTerm(hpSum.featureHpTotal, "Features") : "");
+    spec = {
+      label: "Level " + hpSum.totalLevel + " HP",
+      rule: ruleParts.join(" + "),
+      equation: eqText,
+      total: hpSum.totalHp + " HP"
+    };
+  } else if (bd.level1Hp) {
+    const spName = bd.level1Hp.speciesName || "Species";
+    const ruleParts = ["d" + bd.level1Hp.hitDie + " max", "Constitution modifier"];
+    if (bd.level1Hp.speciesHpBonus > 0) ruleParts.push(spName);
+    if (bd.level1Hp.conMod !== null) {
+      const eqText = bd.level1Hp.firstHpBase + _crSignedTerm(bd.level1Hp.conMod, "Constitution")
+        + (bd.level1Hp.speciesHpBonus > 0 ? _crSignedTerm(bd.level1Hp.speciesHpBonus, spName) : "");
+      spec = {
+        label: "Level 1 HP",
+        rule: ruleParts.join(" + "),
+        equation: eqText,
+        total: bd.level1Hp.total + " HP"
+      };
+    } else {
+      spec = {
+        label: "Level 1 HP",
+        rule: ruleParts.join(" + "),
+        equation: "Level 1 HP",
+        total: "—"
+      };
+    }
+  } else {
+    spec = {
+      rule: "Level 1 Hit Points",
+      equation: "Select a class in Step 2 for live HP preview"
+    };
+  }
+  if (typeof renderFormulaBanner === "function") {
+    renderFormulaBanner(hpEl, spec);
+  } else {
+    hpEl.textContent = spec.equation + (spec.total ? (" = " + spec.total) : "");
+  }
+}
+
+function _syncStep3LiveReadouts(body) {
+  if (!body || !_creatorDraft) return;
+  const bd = creatorAbilityBreakdown(_creatorDraft);
+  for (const row of bd.rows) {
+    const card = body.querySelector(`.creatorAbilityCard[data-ability="${row.ability}"]`);
+    if (!card) continue;
+    card.classList.toggle("is-overcap", Boolean(row.capped));
+    const modEl = card.querySelector("[data-ability-mod]");
+    if (modEl) modEl.textContent = row.modifierText;
+    const mathRow = card.querySelector(".creatorAbilityMath");
+    if (mathRow) {
+      mathRow.replaceChildren();
+      const basePart = document.createElement("span");
+      basePart.textContent = "Base " + (row.base !== null ? row.base : "—");
+      const spPart = document.createElement("span");
+      spPart.className = row.speciesBonus > 0 ? "creatorMathBonus" : "muted";
+      spPart.textContent = "Species +" + row.speciesBonus;
+      const totPart = document.createElement("strong");
+      totPart.className = "creatorMathTotal" + (row.capped ? " is-overcap" : "");
+      totPart.dataset.abilityTotal = row.ability;
+      totPart.textContent = row.capped
+        ? ("Total " + row.total + " (capped from " + row.rawTotal + ")")
+        : ("Total " + (row.total !== null ? row.total : "—"));
+      mathRow.append(basePart, document.createTextNode(" + "), spPart, document.createTextNode(" = "), totPart);
+    }
+  }
+  const hpEl = body.querySelector("#creatorL1HpPreview");
+  const isHigherLvl = creatorIsMultiLevel(_creatorDraft);
+  const hpSum = isHigherLvl ? creatorHpSummary(_creatorDraft) : null;
+  if (hpEl) {
+    _populateCreatorHpBanner(hpEl, bd);
+  }
+  if (isHigherLvl && hpSum) {
+    const hdBadge = body.querySelector("#creatorHitDiceSummary");
+    if (hdBadge) {
+      const hdText = Object.entries(hpSum.hitDiceByDie).map(([dk, cnt]) => cnt + dk).join(" + ");
+      hdBadge.textContent = "Hit Dice: " + hdText + " · Max HP " + hpSum.totalHp;
+    }
+    for (const r of hpSum.levelRows) {
+      if (r.isStartingL1) continue;
+      const netEl = body.querySelector(`.creatorHpRollRow[data-hp-roll-key="${r.key}"] small`);
+      if (netEl) netEl.textContent = "+" + r.netGain + " HP";
+    }
+  }
+  const topSec = body.querySelector(".creatorSection");
+  let warn = body.querySelector("#creatorCapWarning");
+  if (bd.anyOverCap) {
+    if (!warn && topSec) {
+      warn = document.createElement("p");
+      warn.id = "creatorCapWarning";
+      warn.className = "creatorCapWarning";
+      warn.setAttribute("role", "alert");
+      topSec.append(warn);
+    }
+    if (warn) {
+      warn.textContent = "Starting ability scores cannot exceed 20 (" + bd.overCapAbilities.join(", ") + "). Lower the base score or reassign Species Ability Score Increases.";
+    }
+  } else if (warn) {
+    warn.remove();
+  }
+  const abState = _ensureAbilitiesDraft(_creatorDraft);
+  const rollLog = body.querySelector("#creatorRollBreakdown");
+  if (rollLog) {
+    const items = (abState?.rolledPool || [])
+      .filter(r => r && r.ability)
+      .map(r => r.ability + " " + r.total + " (" + r.kept.join("+") + ", drop " + r.dropped + ")");
+    if (abState?.mode === "manual" && items.length) {
+      rollLog.replaceChildren();
+      const lbl = document.createElement("strong");
+      lbl.textContent = "Last 4d6 drop lowest: ";
+      rollLog.append(lbl, document.createTextNode(items.join(" · ")));
+    } else {
+      rollLog.remove();
+    }
+  }
+  const mcBox = body.querySelector("#creatorStep3MulticlassPrereq .creatorSubBox");
+  if (mcBox && creatorIsMulticlass(_creatorDraft)) {
+    const mcCheck = checkCreatorMulticlassPrerequisites(_creatorDraft);
+    mcBox.replaceChildren();
+    const mcH = document.createElement("h5");
+    mcH.textContent = "Multiclass Prerequisites (" + (mcCheck.met ? "All Met" : "Action Needed") + ")";
+    mcBox.append(mcH);
+    for (const ch of mcCheck.checks) {
+      const p = document.createElement("p");
+      p.className = "creatorSubHint " + (ch.met ? "creatorMathBonus" : "creatorCapWarning");
+      p.textContent = ch.className + ": " + (ch.requirementsText || "None") + " — " + (ch.met ? "Met" : ("Unmet: " + ch.unmetText));
+      mcBox.append(p);
+    }
+  }
+  _renderCreatorStepper();
+  _renderCreatorHeaderAndFooter();
 }
 
 // ── Step 4: Background ───────────────────────────────────────────────────────
@@ -9001,7 +9254,6 @@ function _renderBackgroundDetailPanel(container, rerenderStep4) {
     }
     if (!isSel && pickedSkills.length >= 2) {
       btn.disabled = true;
-      btn.title = "Background skill limit reached (2 of 2)";
     }
     btn.addEventListener("click", () => {
       toggleBackgroundSkill(_creatorDraft, sk);
@@ -9173,14 +9425,20 @@ function _renderBackgroundDetailPanel(container, rerenderStep4) {
         if (sk === spec.slotKey || !Array.isArray(arr)) continue;
         for (const v of arr) if (v) usedInOtherSlots.add(_crNorm(v));
       }
-      const nonOverlapCount = spec.options.filter(o => !knownMap.has(_crNorm(o)) && !usedInOtherSlots.has(_crNorm(o))).length;
+      const slotOptions = isLang && typeof resolveSelectableLanguages === "function"
+        ? resolveSelectableLanguages(null, null, picked, {
+            basePool: spec.options,
+            extraKnown: _creatorKnownLanguagesList(_creatorDraft, { includeBackground: true, excludeBgSlot: spec.slotKey })
+          })
+        : spec.options;
+      const nonOverlapCount = slotOptions.filter(o => !knownMap.has(_crNorm(o)) && !usedInOtherSlots.has(_crNorm(o))).length;
       const canBlockKnownInChipMode = nonOverlapCount >= spec.count;
 
       const slotPicker = _createCreatorChoicePicker({
         dataset: { bgSlotPicker: spec.slotKey },
         ariaLabel: spec.label,
-        label: spec.options.length > 14 ? (spec.label + " (" + picked.length + " / " + spec.count + ")") : "",
-        options: spec.options,
+        label: slotOptions.length > 14 ? (spec.label + " (" + picked.length + " / " + spec.count + ")") : "",
+        options: slotOptions,
         selected: picked,
         count: spec.count,
         kind: isLang ? "language" : "allTools",
@@ -9192,10 +9450,10 @@ function _renderBackgroundDetailPanel(container, rerenderStep4) {
         isDisabled: optName => {
           if (usedInOtherSlots.has(_crNorm(optName))) return "Already selected in another background slot";
           const known = knownMap.get(_crNorm(optName));
-          if (known && (spec.options.length > 14 || canBlockKnownInChipMode)) return "Already granted by " + known.source;
+          if (known && (slotOptions.length > 14 || canBlockKnownInChipMode)) return "Already granted by " + known.source;
           return false;
         },
-        collapsible: spec.options.length > 14,
+        collapsible: slotOptions.length > 14,
         expandKey: "bgSlot:" + spec.slotKey,
         defaultExpanded: picked.length < spec.count,
         onChange: nextVal => {
@@ -9366,7 +9624,7 @@ function _renderBackgroundFeatPicker(container, bg, rerenderStep4) {
       selectBtn.textContent = isSel ? "Selected" : "Select";
       if (!prereq.met && !isSel) {
         selectBtn.disabled = true;
-        selectBtn.title = "Prerequisite unmet: " + prereq.reason;
+        selectBtn.setAttribute("aria-label", "Select " + feat.name + " (Prerequisite unmet: " + prereq.reason + ")");
       }
       selectBtn.addEventListener("click", () => {
         if (selectCreatorBackgroundFeat(_creatorDraft, feat.name)) {
@@ -9506,6 +9764,8 @@ function _renderBackgroundFeatPicker(container, bg, rerenderStep4) {
     descWrap.className = "creatorFeatureBody";
     if (typeof renderRules === "function" && featRulesText) {
       renderRules(descWrap, featRulesText);
+    } else if (typeof renderFormattedRuleText === "function" && featRulesText) {
+      renderFormattedRuleText(descWrap, featRulesText);
     } else {
       const p = document.createElement("p");
       p.className = "creatorTraitText";
@@ -9581,7 +9841,11 @@ function _renderEquipmentVsWealthSection(body, rerenderStep4) {
     bgLbl.textContent = bg ? (bg.name + " Equipment Package") : "Background Equipment Package";
     const bgTxt = document.createElement("p");
     bgTxt.className = "muted creatorSubHint";
-    bgTxt.textContent = bg?.equipment || "Select a background above to preview its starting equipment and credit pouch.";
+    if (bg?.equipment && typeof renderFormattedRuleText === "function") {
+      renderFormattedRuleText(bgTxt, bg.equipment, { mode: "inline" });
+    } else {
+      bgTxt.textContent = bg?.equipment || "Select a background above to preview its starting equipment and credit pouch.";
+    }
     bgCard.append(bgLbl, bgTxt);
 
     const clsCard = document.createElement("div");
@@ -9593,7 +9857,13 @@ function _renderEquipmentVsWealthSection(body, rerenderStep4) {
       ul.className = "creatorEquipList";
       for (const line of cls.equipmentLines) {
         const li = document.createElement("li");
-        li.textContent = line;
+        if (typeof renderFormattedRuleText === "function") {
+          renderFormattedRuleText(li, line, { mode: "inline" });
+        } else if (typeof stripOrFormatInlineMarkdown === "function") {
+          li.textContent = stripOrFormatInlineMarkdown(line, { singleLine: true });
+        } else {
+          li.textContent = line;
+        }
         ul.append(li);
       }
       clsCard.append(clsLbl, ul);
@@ -9832,7 +10102,7 @@ function _renderStep5PowersAndOptions(body) {
     // Selected Chips Strip
     const selWrap = document.createElement("div");
     selWrap.id = id + "Selected";
-    selWrap.className = "creatorSelectedChips";
+    selWrap.className = "creatorSelectedChips" + (picked.length ? "" : " is-empty");
     if (picked.length) {
       for (const nm of picked) {
         const chip = document.createElement("button");
@@ -9897,11 +10167,19 @@ function _renderStep5PowersAndOptions(body) {
     }
 
     if (maxLevel >= 1) {
+      if (levelVal !== "all" && Number(levelVal) > maxLevel) {
+        levelVal = "all";
+        setLevel("all");
+      }
       const lvlGroup = document.createElement("div");
       lvlGroup.className = "pickerChips";
       lvlGroup.setAttribute("role", "radiogroup");
       lvlGroup.setAttribute("aria-label", powerType + " power level filter");
-      for (const [lv, lbl] of [["all", "All Levels"], ["0", "At-will"], ["1", "Level 1"]]) {
+      const levelChoices = [["all", "All Levels"], ["0", "At-will"]];
+      for (let l = 1; l <= maxLevel; l++) {
+        levelChoices.push([String(l), maxLevel <= 2 ? ("Level " + l) : ("L" + l)]);
+      }
+      for (const [lv, lbl] of levelChoices) {
         const isSel = levelVal === lv;
         const btn = document.createElement("button");
         btn.type = "button";
@@ -10056,9 +10334,10 @@ function _renderStep5PowersAndOptions(body) {
         selectBtn.textContent = isBonusOwned ? "Bonus" : (inBucket ? "Selected" : "Select");
         if (locked || isBonusOwned) {
           selectBtn.disabled = true;
-          selectBtn.title = isInnateOwned
+          const lockedReason = isInnateOwned
             ? "Already known as an innate bonus power"
             : (isBonusOwned ? (bucket === "feat" ? "Already selected as a class power" : "Already known as a bonus feat power") : (evalRes?.reason || "Prerequisite unmet"));
+          selectBtn.setAttribute("aria-label", p.name + " (" + lockedReason + ")");
         }
         selectBtn.addEventListener("click", () => {
           const res = toggleCreatorPower(_creatorDraft, p.name, bucket);
@@ -10353,7 +10632,7 @@ function _renderStep5PowersAndOptions(body) {
         selectBtn.textContent = isSel ? "Selected" : "Select";
         if (locked) {
           selectBtn.disabled = true;
-          selectBtn.title = evalRes?.reason || "Prerequisite unmet";
+          selectBtn.setAttribute("aria-label", "Select " + entry.name + " (" + (evalRes?.reason || "Prerequisite unmet") + ")");
         }
         selectBtn.addEventListener("click", () => {
           const res = toggleCreatorCombatOption(_creatorDraft, kind, entry.name);
@@ -10500,12 +10779,15 @@ function _renderStep5PowersAndOptions(body) {
         selectBtn.setAttribute("aria-pressed", String(isSel));
         selectBtn.textContent = isSel ? "Selected" : "Select";
         selectBtn.disabled = !isSel && !ev.canSelect;
-        if (selectBtn.disabled && ev.reason) selectBtn.title = ev.reason;
+        row.append(inspectBtn, selectBtn);
+        if (selectBtn.disabled && ev.reason) {
+          selectBtn.setAttribute("aria-label", "Select " + entry.name + " (" + ev.reason + ")");
+          appendDisabledReasonPill(row, ev.reason, { before: selectBtn });
+        }
         selectBtn.addEventListener("click", () => {
           const res = toggleCreatorCombatOption(_creatorDraft, "classOption", entry.name, { className: oSpec.className });
           if (res.ok) rerenderStep5();
         });
-        row.append(inspectBtn, selectBtn);
         listEl.append(row);
       }
       sec.append(listEl);
@@ -10616,7 +10898,6 @@ function _renderStep5PowersAndOptions(body) {
       btn.dataset.expertiseSkill = sk;
       btn.setAttribute("aria-pressed", String(isSel));
       btn.disabled = disabled;
-      if (disabled) btn.title = "Expertise limit reached";
       const lbl = document.createElement("span");
       lbl.className = "pickerChipLabel";
       lbl.textContent = sk;
@@ -10715,7 +10996,11 @@ function _renderStep6GearAndReview(body) {
           btn.dataset.optionIndex = String(opt.optionIndex);
           btn.setAttribute("role", "radio");
           btn.setAttribute("aria-checked", String(isSel));
-          btn.textContent = "(" + opt.letter + ") " + opt.label;
+          if (typeof renderFormattedRuleText === "function") {
+            renderFormattedRuleText(btn, "(" + opt.letter + ") " + opt.label, { mode: "inline" });
+          } else {
+            btn.textContent = "(" + opt.letter + ") " + opt.label;
+          }
           btn.addEventListener("click", () => {
             gState.packChoices[line.lineIndex] = opt.optionIndex;
             rerenderStep6();
@@ -10805,7 +11090,11 @@ function _renderStep6GearAndReview(body) {
           } else {
             const p = document.createElement("p");
             p.className = "muted";
-            p.textContent = fl.label;
+            if (typeof renderFormattedRuleText === "function") {
+              renderFormattedRuleText(p, fl.label, { mode: "inline" });
+            } else {
+              p.textContent = fl.label;
+            }
             fixCard.append(p);
           }
         }
@@ -10820,7 +11109,11 @@ function _renderStep6GearAndReview(body) {
       bHead.textContent = bg.name + " Background Gear & Credits (" + gearRes.bgParsed.credits.toLocaleString() + " cr)";
       const bText = document.createElement("p");
       bText.className = "muted";
-      bText.textContent = bg.equipment || "No starting equipment listed.";
+      if (bg.equipment && typeof renderFormattedRuleText === "function") {
+        renderFormattedRuleText(bText, bg.equipment, { mode: "inline" });
+      } else {
+        bText.textContent = bg.equipment || "No starting equipment listed.";
+      }
       bgCard.append(bHead, bText);
       const bgChoiceSlots = gearRes.bgParsed.choiceSlots || [];
       const bgGearPickedMap = resolveBackgroundEquipmentSlotSelections(bgChoiceSlots, gState.subChoices);
@@ -11126,7 +11419,7 @@ function _renderStep6GearAndReview(body) {
           incBtn.textContent = "+";
           if (cantAfford) {
             incBtn.disabled = true;
-            incBtn.title = "Not enough credits (" + entry.cost.toLocaleString() + " cr needed)";
+            appendDisabledReasonPill(right, "Need " + Math.max(1, entry.cost - rem).toLocaleString() + " more cr");
           }
           incBtn.addEventListener("click", () => {
             const r = entry.kind === "pack"
@@ -11142,7 +11435,7 @@ function _renderStep6GearAndReview(body) {
           addBtn.textContent = "Buy";
           if (cantAfford) {
             addBtn.disabled = true;
-            addBtn.title = "Not enough credits (" + entry.cost.toLocaleString() + " cr needed)";
+            appendDisabledReasonPill(right, "Need " + Math.max(1, entry.cost - rem).toLocaleString() + " more cr");
           }
           addBtn.addEventListener("click", () => {
             const r = entry.kind === "pack"
@@ -11405,13 +11698,29 @@ function _renderStep7Archetypes(body) {
 
     const allArchs = _crArchetypesForClass(e.name);
     const qKey = e.name;
+    const archSources = [...new Set(allArchs.map(a => _crSource(a.source || "Player's Handbook")).filter(Boolean))].sort();
+    const toolbar = document.createElement("div");
+    toolbar.className = "creatorToolbar";
     const search = document.createElement("input");
     search.type = "search";
     search.className = "creatorInlineSearch";
     search.placeholder = "Search " + e.name + " archetypes (" + allArchs.length + ")…";
     search.value = _creatorArchQueries[qKey] || "";
     search.setAttribute("aria-label", "Search " + e.name + " archetypes");
-    sec.append(search);
+    toolbar.append(search);
+
+    let srcSel = null;
+    if (archSources.length > 1) {
+      srcSel = document.createElement("select");
+      srcSel.className = "creatorArchSourceSelect";
+      srcSel.dataset.archSource = e.name;
+      srcSel.setAttribute("aria-label", "Filter " + e.name + " archetypes by sourcebook");
+      srcSel.append(new Option("All sourcebooks", "all"));
+      for (const s of archSources) srcSel.append(new Option(s, s));
+      srcSel.value = _creatorArchSources[qKey] || "all";
+      toolbar.append(srcSel);
+    }
+    sec.append(toolbar);
 
     const split = document.createElement("div");
     split.className = "creatorSplit";
@@ -11425,7 +11734,11 @@ function _renderStep7Archetypes(body) {
     const renderArchList = () => {
       listEl.replaceChildren();
       const q = _crNorm(_creatorArchQueries[qKey] || "");
-      const filtered = allArchs.filter(a => !q || _crNorm(a.name).includes(q) || _crNorm(_crSource(a.source)).includes(q));
+      const srcVal = _creatorArchSources[qKey] || "all";
+      const filtered = allArchs.filter(a => {
+        if (srcVal !== "all" && _crSource(a.source || "Player's Handbook") !== srcVal) return false;
+        return !q || _crNorm(a.name).includes(q) || _crNorm(_crSource(a.source)).includes(q);
+      });
       if (!filtered.length) {
         const empty = document.createElement("p");
         empty.className = "muted creatorEmpty";
@@ -11627,6 +11940,12 @@ function _renderStep7Archetypes(body) {
       _creatorArchQueries[qKey] = search.value;
       renderArchList();
     });
+    if (srcSel) {
+      srcSel.addEventListener("change", () => {
+        _creatorArchSources[qKey] = srcSel.value;
+        renderArchList();
+      });
+    }
     renderArchList();
     split.append(listEl, detailEl);
     sec.append(split);
@@ -11798,9 +12117,6 @@ function _renderStep8Advancement(body) {
         btn.dataset.asiAbility = ab;
         btn.setAttribute("aria-pressed", String(isSel));
         btn.disabled = !isSel && (wouldExceed || (slot.asiSplit === "plus1" && Boolean(slot.plus1a && slot.plus1b)));
-        if (btn.disabled) {
-          btn.title = wouldExceed ? (ab + " is already " + cur + " (maximum 20)") : "Two abilities already selected";
-        }
         btn.textContent = ab + " (" + cur + " → " + next + ")";
         btn.addEventListener("click", () => {
           if (slot.asiSplit === "plus1") {
@@ -11864,7 +12180,7 @@ function _renderStep8Advancement(body) {
           selectBtn.setAttribute("aria-pressed", String(isSel));
           selectBtn.textContent = isSel ? "Selected" : (canAuto ? "Add + Prereq" : "Select");
           selectBtn.disabled = isLocked;
-          if (selectBtn.disabled && ev.reason) selectBtn.title = ev.reason;
+          if (selectBtn.disabled && ev.reason) selectBtn.setAttribute("aria-label", "Select " + f.name + " (" + ev.reason + ")");
           selectBtn.addEventListener("click", () => {
             selectCreatorAsiFeat(_creatorDraft, sInfo.key, f.name);
             rerenderStep8();
@@ -11931,7 +12247,6 @@ function _renderStep8Advancement(body) {
               btn.type = "button";
               btn.className = "pickerChip" + (isSel ? " is-selected" : "");
               btn.disabled = !isSel && curP.length >= pSpec.totalCount;
-              if (btn.disabled) btn.title = "Power limit reached";
               btn.textContent = pw.name + " (" + (pw.level === 0 ? "At-will" : ("L" + pw.level)) + ")";
               btn.addEventListener("click", () => {
                 const next = isSel ? curP.filter(x => x !== pw.name) : [...curP, pw.name].slice(0, pSpec.totalCount);
@@ -11998,6 +12313,8 @@ function _captureCreatorFocus(dlg) {
     gearOpt: active.dataset?.optionIndex || "",
     expertiseSkill: active.dataset?.expertiseSkill || "",
     asiSlot: asiSlotEl?.dataset?.asiSlot || "",
+    asiOpt: asiSlotEl ? (active.dataset?.opt || "") : "",
+    asiOptionIndex: active.dataset?.asiOptionIndex || "",
     asiMode: active.dataset?.asiModeBtn || "",
     asiSplit: active.dataset?.asiSplitBtn || "",
     asiAbility: active.dataset?.asiAbility || ""
@@ -12020,9 +12337,11 @@ function _restoreCreatorFocus(dlg, snap) {
   if (snap.gearMode && tryFocus(dlg.querySelector(`[data-step6-gear-mode="${esc(snap.gearMode)}"]`))) return;
   if (snap.gearLine && snap.gearOpt && tryFocus(dlg.querySelector(`[data-line-index="${esc(snap.gearLine)}"][data-option-index="${esc(snap.gearOpt)}"]`))) return;
   if (snap.expertiseSkill && tryFocus(dlg.querySelector(`[data-expertise-skill="${esc(snap.expertiseSkill)}"]`))) return;
+  if (snap.asiOptionIndex && tryFocus(dlg.querySelector(`[data-asi-option-index="${esc(snap.asiOptionIndex)}"]`))) return;
   if (snap.asiSlot) {
     const slotRoot = dlg.querySelector(`[data-asi-slot="${esc(snap.asiSlot)}"]`);
     if (slotRoot) {
+      if (snap.asiOpt && tryFocus(slotRoot.querySelector(`button[data-opt="${esc(snap.asiOpt)}"]`))) return;
       if (snap.asiMode && tryFocus(slotRoot.querySelector(`[data-asi-mode-btn="${esc(snap.asiMode)}"]`))) return;
       if (snap.asiSplit && tryFocus(slotRoot.querySelector(`[data-asi-split-btn="${esc(snap.asiSplit)}"]`))) return;
       if (snap.asiAbility && tryFocus(slotRoot.querySelector(`[data-asi-ability="${esc(snap.asiAbility)}"]`))) return;
@@ -12111,7 +12430,9 @@ function _renderCreatorModal() {
   body.replaceChildren();
   _renderCreatorStepper();
   _renderCreatorHeaderAndFooter();
-  _renderCreatorPrereqBar(body);
+  const prereqHost = document.getElementById("creatorHeaderPrereqSlot") || body;
+  if (prereqHost !== body) prereqHost.replaceChildren();
+  _renderCreatorPrereqBar(prereqHost);
 
   if (_creatorQbNotice) {
     const banner = document.createElement("div");
@@ -12134,6 +12455,7 @@ function _renderCreatorModal() {
   }
 
   const stepMeta = visSteps.find(s => s.num === _creatorDraft.step) || visSteps[0];
+  if (stepMeta.num !== 3) _creatorStep3EditSpeciesAsi = false;
   if (stepMeta.num === 1) {
     _renderStep1IdentityAndSpecies(body);
   } else if (stepMeta.num === 2) {
@@ -12163,6 +12485,7 @@ function resetCreatorDraft() {
   _creatorSpeciesQuery = "";
   _creatorSpeciesSource = "all";
   _creatorExpandedPickers.clear();
+  _creatorStep3EditSpeciesAsi = false;
   _creatorBgQuery = "";
   _creatorBgSource = "all";
   _creatorBgFeatQuery = "";
@@ -12176,6 +12499,7 @@ function resetCreatorDraft() {
   _creatorFeatPowerAlign = "all";
   _creatorOptionQueries = { fightingStyle: "", fightingMastery: "", lightsaberForm: "", maneuver: "", classOption: "" };
   _creatorArchQueries = {};
+  _creatorArchSources = {};
   _creatorAsiFeatQueries = {};
   _creatorShopQuery = "";
   _creatorShopCategory = "all";
@@ -12190,6 +12514,10 @@ function resetCreatorDraft() {
 
 function openCharacterCreator(trigger = null, opts = {}) {
   const dlg = _ensureCreatorModal();
+  const qfWrap = document.getElementById("creatorQuickFillGroup");
+  const qfMenuBtn = document.getElementById("creatorQuickFillMenuBtn");
+  if (qfWrap) qfWrap.classList.remove("is-open");
+  if (qfMenuBtn) qfMenuBtn.setAttribute("aria-expanded", "false");
   if (opts && opts.reset) resetCreatorDraft();
   if (!dlg.open) dlg._trigger = trigger || document.activeElement || null;
   _renderCreatorModal();

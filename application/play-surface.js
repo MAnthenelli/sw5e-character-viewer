@@ -44,6 +44,8 @@ const PLAY_SURFACE_SLOT_KEYS = Object.freeze([
   "actionsPane",
   "skillsPane",
   "abilitiesPane",
+  "playerInitBar",
+  "playerTurnPromptBanner",
   "actionRestriction",
   "openStandardActions",
   "openBonusActionInfo",
@@ -64,6 +66,7 @@ const PLAY_SURFACE_SLOT_KEYS = Object.freeze([
   "abilityScores",
   "resources",
   "openResourcesInfo",
+  "resourceTabs",
   "resourceRows",
   "shortRest",
   "longRest"
@@ -86,6 +89,52 @@ function getActivePlaySurface() {
   return _playSurfaceContextStack.length
     ? _playSurfaceContextStack[_playSurfaceContextStack.length - 1]
     : null;
+}
+
+function capturePlaySurfaceContext(fallbackSurfaceCtx = null) {
+  return getActivePlaySurface() || fallbackSurfaceCtx || null;
+}
+
+function bindDialogPlaySurfaceContext(dialog, surfaceCtx = null) {
+  if (!dialog || typeof dialog !== "object") return null;
+  const ctx = surfaceCtx || capturePlaySurfaceContext();
+  dialog.__sw5ePlaySurfaceCtx = ctx || null;
+  if (!dialog.__sw5ePlaySurfaceBound && typeof dialog.addEventListener === "function") {
+    dialog.__sw5ePlaySurfaceBound = true;
+    const pushBound = () => {
+      const active = dialog.__sw5ePlaySurfaceCtx || null;
+      if (!active) return null;
+      _playSurfaceContextStack.push(active);
+      let popped = false;
+      const pop = () => {
+        if (popped) return;
+        popped = true;
+        const idx = _playSurfaceContextStack.lastIndexOf(active);
+        if (idx >= 0) _playSurfaceContextStack.splice(idx, 1);
+      };
+      queueMicrotask(pop);
+      return pop;
+    };
+    for (const evtName of ["click", "submit", "change"]) {
+      let pendingPop = null;
+      dialog.addEventListener(evtName, () => {
+        if (pendingPop) { pendingPop(); pendingPop = null; }
+        pendingPop = pushBound();
+      }, true);
+      dialog.addEventListener(evtName, () => {
+        if (pendingPop) { pendingPop(); pendingPop = null; }
+      }, false);
+    }
+    dialog.addEventListener("close", () => {
+      const closingCtx = dialog.__sw5ePlaySurfaceCtx || null;
+      queueMicrotask(() => {
+        if (!dialog.open && dialog.__sw5ePlaySurfaceCtx === closingCtx) {
+          dialog.__sw5ePlaySurfaceCtx = null;
+        }
+      });
+    });
+  }
+  return ctx;
 }
 
 function resolvePlaySurfaceNode(id) {
@@ -120,6 +169,16 @@ function withPlaySurfaceContext(surfaceCtx, fn) {
   }
 }
 
+function withoutPlaySurfaceContext(fn) {
+  if (!_playSurfaceContextStack.length) return fn();
+  const saved = _playSurfaceContextStack.splice(0, _playSurfaceContextStack.length);
+  try {
+    return fn();
+  } finally {
+    _playSurfaceContextStack.push(...saved);
+  }
+}
+
 function createPlaySurfaceHostAdapter(options = {}) {
   const opts = options && typeof options === "object" ? options : {};
   const allowMutation = opts.allowMutation !== false;
@@ -141,9 +200,13 @@ function createPlaySurfaceHostAdapter(options = {}) {
       : typeof opts.onRest === "function",
     showPortrait: opts.showPortrait !== false,
     showIdentityHeader: opts.showIdentityHeader !== false,
+    showInitiativeBar: typeof opts.showInitiativeBar === "boolean"
+      ? opts.showInitiativeBar
+      : (allowMutation && !opts.gmExecuteContext && String(opts.surfaceId || "") !== "empty-showcase"),
     compact: Boolean(opts.compact),
     className: String(opts.className || "").trim(),
     mutate: typeof opts.mutate === "function" ? opts.mutate : null,
+    undo: typeof opts.undo === "function" ? opts.undo : null,
     onDamage: typeof opts.onDamage === "function" ? opts.onDamage : null,
     onHeal: typeof opts.onHeal === "function" ? opts.onHeal : null,
     onAddTemp: typeof opts.onAddTemp === "function" ? opts.onAddTemp : null,
@@ -411,6 +474,15 @@ function _buildPlaySurfaceStructure(container, adapter) {
   actionsPane.id = actionsPaneId;
   actionsPane.setAttribute("role", "tabpanel");
   actionsPane.setAttribute("aria-labelledby", actionsTabId);
+  if (adapter.showInitiativeBar) {
+    const playerInitBar = _createPlaySurfaceEl("section", "gmTurnControlBar", "playerInitBar", slots);
+    playerInitBar.setAttribute("aria-label", "Combat initiative turn controls");
+    playerInitBar.hidden = true;
+    const playerTurnPromptBanner = _createPlaySurfaceEl("section", "gmTurnControlBar", "playerTurnPromptBanner", slots);
+    playerTurnPromptBanner.setAttribute("aria-label", "Turn triggers and prompts");
+    playerTurnPromptBanner.hidden = true;
+    actionsPane.append(playerInitBar, playerTurnPromptBanner);
+  }
   const actionRestriction = _createPlaySurfaceEl("small", "conditionHint playSurfaceActionRestriction", "actionRestriction", slots);
   actionsPane.append(actionRestriction);
 
@@ -551,6 +623,10 @@ function _buildPlaySurfaceStructure(container, adapter) {
   resInfoBtn.textContent = "Resources";
   resH2.append(resInfoBtn);
   resHead.append(resH2);
+  const resTabs = _createPlaySurfaceEl("div", "combatTabs resourceTabs", "resourceTabs", slots);
+  resTabs.setAttribute("role", "tablist");
+  resTabs.setAttribute("aria-label", "Resource categories");
+  resTabs.hidden = true;
   const resRows = _createPlaySurfaceEl("div", "playSurfaceResourceRows", "resourceRows", slots);
   const restRow = _createPlaySurfaceEl("div", "restRow", "", null);
   const shortRestBtn = _createPlaySurfaceEl("button", "", "shortRest", slots);
@@ -563,7 +639,7 @@ function _buildPlaySurfaceStructure(container, adapter) {
   longRestBtn.textContent = "Long rest";
   restRow.append(shortRestBtn, longRestBtn);
   if (!adapter.showRests) restRow.hidden = true;
-  resources.append(resHead, resRows, restRow);
+  resources.append(resHead, resTabs, resRows, restRow);
   if (!adapter.showResources) resources.hidden = true;
   combatLayout.append(resources);
 
@@ -724,6 +800,10 @@ function _wirePlaySurfaceEvents(surfaceCtx) {
       }
     });
     if (tempEndNote && typeof notice !== "undefined") notice = tempEndNote;
+    if (slots.clearTemp?.hidden && slots.addTemp && (!document.activeElement || document.activeElement === document.body || document.activeElement === slots.clearTemp)) {
+      if (typeof focusVisibleElement === "function") focusVisibleElement(slots.addTemp, { preventScroll: true });
+      else slots.addTemp.focus({ preventScroll: true });
+    }
   });
 
   // HP formula breakdown popover
@@ -792,7 +872,7 @@ function _wirePlaySurfaceEvents(surfaceCtx) {
         ["Formula", "1d20 + ability modifier + proficiency (if proficient)"],
         ["P", "Proficient (+Proficiency bonus)"],
         ["E", "Expertise (+2 × Proficiency bonus)"]
-      ], "Click any saving throw to inspect its live formula and modifiers.");
+      ], "Click any saving throw to roll, apply save triggers, or adjust modifiers.");
     }
   });
   slots.openResourcesInfo?.addEventListener("click", ev => {
@@ -963,13 +1043,13 @@ function renderPlayViewSurface(container, profile, session, hostAdapter = {}) {
       profile,
       session,
       hostAdapter: adapter,
-      mutate(label, changeFn) {
+      mutate(label, changeFn, meta = null) {
         if (typeof surfaceCtx.hostAdapter.mutate === "function") {
-          return surfaceCtx.hostAdapter.mutate(label, changeFn, {
+          return surfaceCtx.hostAdapter.mutate(label, changeFn, Object.assign({
             profile: surfaceCtx.profile,
             session: surfaceCtx.session,
             handle: surfaceCtx.handle
-          });
+          }, meta && typeof meta === "object" ? meta : null));
         }
         return _applyDefaultSurfaceMutation(surfaceCtx, label, changeFn);
       },
@@ -987,6 +1067,7 @@ function renderPlayViewSurface(container, profile, session, hostAdapter = {}) {
     surfaceCtx.root.dataset.playSurfaceId = adapter.surfaceId;
     surfaceCtx.root.className = ["playSurface", adapter.compact ? "is-compact" : "", adapter.className].filter(Boolean).join(" ");
     if (actorChanged) {
+      if (surfaceCtx.slots.resources) surfaceCtx.slots.resources.dataset.resourceTab = "features";
       if (surfaceCtx.slots.skillSearch) surfaceCtx.slots.skillSearch.value = "";
       if (surfaceCtx.slots.amount) surfaceCtx.slots.amount.value = "";
       if (surfaceCtx.slots.damageResisted) surfaceCtx.slots.damageResisted.setAttribute("aria-pressed", "false");
@@ -1019,6 +1100,26 @@ function renderPlayViewSurface(container, profile, session, hostAdapter = {}) {
     if (formHeadEl) formHeadEl.hidden = !adapter.showIdentityHeader;
     const combatLayoutEl = surfaceCtx.slots["action-economy"]?.parentElement;
     if (combatLayoutEl) combatLayoutEl.classList.toggle("playSurfaceNoResources", !adapter.showResources);
+    if (!adapter.showInitiativeBar) {
+      if (surfaceCtx.slots.playerInitBar) {
+        surfaceCtx.slots.playerInitBar.remove();
+        delete surfaceCtx.slots.playerInitBar;
+      }
+      if (surfaceCtx.slots.playerTurnPromptBanner) {
+        surfaceCtx.slots.playerTurnPromptBanner.remove();
+        delete surfaceCtx.slots.playerTurnPromptBanner;
+      }
+    } else if (!surfaceCtx.slots.playerInitBar && surfaceCtx.slots.actionsPane) {
+      const playerInitBar = _createPlaySurfaceEl("section", "gmTurnControlBar", "playerInitBar", surfaceCtx.slots);
+      playerInitBar.setAttribute("aria-label", "Combat initiative turn controls");
+      playerInitBar.hidden = true;
+      const playerTurnPromptBanner = _createPlaySurfaceEl("section", "gmTurnControlBar", "playerTurnPromptBanner", surfaceCtx.slots);
+      playerTurnPromptBanner.setAttribute("aria-label", "Turn triggers and prompts");
+      playerTurnPromptBanner.hidden = true;
+      const refNode = surfaceCtx.slots.actionRestriction || surfaceCtx.slots.actionsPane.firstChild;
+      surfaceCtx.slots.actionsPane.insertBefore(playerInitBar, refNode);
+      surfaceCtx.slots.actionsPane.insertBefore(playerTurnPromptBanner, refNode);
+    }
   }
 
   const handle = {
@@ -1052,4 +1153,966 @@ function renderPlayViewSurface(container, profile, session, hostAdapter = {}) {
     adapter.onAfterRender(handle);
   }
   return handle;
+}
+
+/* ---------- Pass M7p.47c: Player Sheet In-Place Initiative Bar & Inline Turn-Prompt Banner ---------- */
+const _playerInitBoundaryCache = new Map();
+let _playerInitLazyLoading = false;
+
+function _playerInitActorKey(profile, activeSurface) {
+  if (activeSurface?.hostAdapter?.surfaceId) return String(activeSurface.hostAdapter.surfaceId);
+  if (profile?.isCompanion && profile.companionId) return "companion:" + profile.companionId;
+  if (typeof app !== "undefined" && app?.activeSlotId) return "slot:" + app.activeSlotId;
+  return "actor:" + String(profile?.name || "sheet");
+}
+
+function _playerInitFindCompanionOwner(profile, session) {
+  if (!profile?.isCompanion) return null;
+  const owner = typeof app !== "undefined" && app?.character ? app.character : null;
+  if (!owner?.session || !Array.isArray(owner.session.companions)) return null;
+  const cid = String(profile.companionId || session?.id || "");
+  const matched = owner.session.companions.find(c => c && (c === session || (cid && String(c.id) === cid)));
+  if (!matched) return null;
+  return { profile: owner.profile, session: owner.session, compId: String(matched.id || cid) };
+}
+
+function _playerInitMakeGlyph(kind) {
+  const sp = document.createElement("span");
+  const clsMap = { action: "gmEconGlyph is-action", bonus: "gmEconGlyph is-bonus", reaction: "gmEconGlyph is-reaction", move: "gmEconGlyph is-move", legendary: "gmEconGlyph is-legendary" };
+  sp.className = clsMap[kind] || ("gmEconGlyph is-" + kind);
+  sp.setAttribute("aria-hidden", "true");
+  return sp;
+}
+
+function _playerInitFormatSpecialPoolLabel(sp) {
+  const base = String(sp?.label || sp?.name || "Special Reaction").trim();
+  const rem = Math.max(0, Number(sp?.remaining) || 0);
+  const max = Math.max(1, Number(sp?.max) || 1);
+  return base + " " + rem + "/" + max;
+}
+
+function _playerInitEnsureLoadedThen(fn) {
+  if (typeof resolvePlayerInitiativeTransitions === "function" && typeof resolveActorTurnEconomy === "function") {
+    fn();
+    return;
+  }
+  if (typeof ensureTurnEconomyLoaded === "function") {
+    ensureTurnEconomyLoaded().then(fn).catch(() => {});
+  }
+}
+
+function _playerInitBuildEconPills(econ, opts) {
+  const { isMainSheet, canToggle, onToggleSlot, onActionSurge } = opts;
+  const frag = document.createDocumentFragment();
+  const setId = (el, id) => { if (isMainSheet && id) el.id = id; };
+
+  // 1. Action / Attack pill
+  const actionBlocked = Boolean(econ && (econ.lockedOut || econ.actionBlockedByShocked));
+  const actionReady = Boolean(econ ? (econ.actionsRemaining > 0 || econ.canContinueAttackAction) : true);
+  const actionLabel = econ
+    ? (econ.attackActionActive && econ.attacksPerAction > 1
+      ? ((econ.hasMultiattack ? "Multiattack " : "Attack ") + econ.attacksRemainingInAction + "/" + econ.attacksPerAction)
+      : ("Action " + econ.actionsRemaining + "/" + econ.actionsMax))
+    : "Action 1/1";
+  const actBtn = document.createElement(canToggle ? "button" : "span");
+  if (canToggle) {
+    actBtn.type = "button";
+    actBtn.disabled = actionBlocked;
+    actBtn.setAttribute("aria-pressed", String(!actionReady));
+    actBtn.addEventListener("click", () => onToggleSlot("action", actionReady));
+  }
+  setId(actBtn, "playerEconSlotAction");
+  actBtn.className = "gmEconStatusPill is-slot-action " + (actionBlocked ? "is-blocked" : (actionReady ? "is-ready" : "is-spent"));
+  actBtn.dataset.playerEconSlot = "action";
+  actBtn.dataset.playerEconState = actionBlocked ? "blocked" : (actionReady ? "ready" : "spent");
+  actBtn.append(_playerInitMakeGlyph("action"), document.createTextNode(actionLabel));
+  frag.append(actBtn);
+
+  // 2. Bonus Action pill
+  const bonusBlocked = Boolean(econ && (econ.lockedOut || econ.bonusBlockedByShocked));
+  const bonusReady = Boolean(econ ? econ.bonusActionsRemaining > 0 : true);
+  const bonusLabel = econ ? ("Bonus " + econ.bonusActionsRemaining + "/" + econ.bonusActionsMax) : "Bonus 1/1";
+  const bonusBtn = document.createElement(canToggle ? "button" : "span");
+  if (canToggle) {
+    bonusBtn.type = "button";
+    bonusBtn.disabled = bonusBlocked;
+    bonusBtn.setAttribute("aria-pressed", String(!bonusReady));
+    bonusBtn.addEventListener("click", () => onToggleSlot("bonus", bonusReady));
+  }
+  setId(bonusBtn, "playerEconSlotBonus");
+  bonusBtn.className = "gmEconStatusPill is-slot-bonus " + (bonusBlocked ? "is-blocked" : (bonusReady ? "is-ready" : "is-spent"));
+  bonusBtn.dataset.playerEconSlot = "bonus";
+  bonusBtn.dataset.playerEconState = bonusBlocked ? "blocked" : (bonusReady ? "ready" : "spent");
+  bonusBtn.append(_playerInitMakeGlyph("bonus"), document.createTextNode(bonusLabel));
+  frag.append(bonusBtn);
+
+  // 3. Reaction pill + 1/turn lock + special reaction pools
+  const reactBlocked = Boolean(econ && (econ.lockedOut || econ.noReactions));
+  const rxPerRound = Math.max(1, Number(econ?.reactionsPerRound) || 1);
+  const rxRemaining = econ ? Math.max(0, Number(econ.reactionsRemainingThisRound ?? (econ.reactionUsed ? 0 : 1))) : 1;
+  const rxTurnLocked = Boolean(econ && econ.reactionBlockedThisTurn);
+  const reactUsed = rxPerRound > 1 ? (rxRemaining <= 0) : Boolean(econ?.reactionUsed);
+  const reactReady = !reactBlocked && !reactUsed;
+  const reactLabel = reactBlocked
+    ? "Reaction: Blocked"
+    : (rxPerRound > 1 ? ("Reaction " + rxRemaining + "/" + rxPerRound) : ("Reaction: " + (reactUsed ? "Used" : "Ready")));
+  const reactBtn = document.createElement(canToggle ? "button" : "span");
+  if (canToggle) {
+    reactBtn.type = "button";
+    reactBtn.disabled = reactBlocked;
+    reactBtn.setAttribute("aria-pressed", String(reactUsed));
+    reactBtn.addEventListener("click", () => onToggleSlot("reaction", reactReady));
+  }
+  setId(reactBtn, "playerEconSlotReaction");
+  reactBtn.className = "gmEconStatusPill is-slot-reaction " + (reactBlocked ? "is-blocked" : (reactUsed ? "is-spent" : "is-ready"));
+  reactBtn.dataset.playerEconSlot = "reaction";
+  reactBtn.dataset.playerEconState = reactBlocked ? "blocked" : (reactUsed ? "used" : "ready");
+  reactBtn.append(_playerInitMakeGlyph("reaction"), document.createTextNode(reactLabel));
+  frag.append(reactBtn);
+
+  if (rxTurnLocked && !reactBlocked) {
+    const lockBadge = document.createElement("span");
+    setId(lockBadge, "playerEconReactionTurnLock");
+    lockBadge.className = "gmEconTurnLockBadge";
+    lockBadge.setAttribute("role", "status");
+    lockBadge.textContent = "1/turn used";
+    frag.append(lockBadge);
+  }
+
+  for (const spPool of (Array.isArray(econ?.specialReactionPools) ? econ.specialReactionPools : [])) {
+    if (!spPool || !spPool.id) continue;
+    const spReady = !reactBlocked && Boolean(spPool.available);
+    const spEl = document.createElement("span");
+    spEl.className = "gmEconStatusPill gmEconSpecialReactionBtn " + (reactBlocked ? "is-blocked" : (spReady ? "is-ready" : "is-spent"));
+    spEl.dataset.playerEconSpecialPool = spPool.id;
+    spEl.textContent = _playerInitFormatSpecialPoolLabel(spPool);
+    frag.append(spEl);
+  }
+
+  // 4. Object Interaction pill
+  const oiBlocked = Boolean(econ && econ.lockedOut);
+  const oiCount = Math.max(0, Number(econ?.objectInteractionCount) || 0);
+  const oiUsed = Boolean(econ && (econ.objectInteractionUsed || oiCount > 0));
+  const oiReady = !oiBlocked && !oiUsed;
+  const oiLabel = oiBlocked ? "OI: Blocked" : (oiUsed ? (oiCount > 1 ? ("OI: Used (" + oiCount + ")") : "OI: Used") : "OI: Ready");
+  const oiBtn = document.createElement(canToggle ? "button" : "span");
+  if (canToggle) {
+    oiBtn.type = "button";
+    oiBtn.disabled = oiBlocked;
+    oiBtn.setAttribute("aria-pressed", String(oiUsed));
+    oiBtn.addEventListener("click", () => onToggleSlot("objectInteraction", oiReady));
+  }
+  setId(oiBtn, "playerEconSlotOi");
+  oiBtn.className = "gmEconStatusPill is-slot-oi " + (oiBlocked ? "is-blocked" : (oiUsed ? "is-spent" : "is-ready"));
+  oiBtn.dataset.playerEconSlot = "objectInteraction";
+  oiBtn.dataset.playerEconState = oiBlocked ? "blocked" : (oiUsed ? "used" : "ready");
+  oiBtn.textContent = oiLabel;
+  frag.append(oiBtn);
+
+  // 5. Movement chip
+  const mv = econ?.movement || null;
+  if (mv) {
+    const moveTone = mv.immobilized ? " is-blocked" : (mv.dashed ? " is-ready" : ((mv.prone || mv.slowedLevel > 0) ? " is-gold" : ""));
+    const moveChip = document.createElement("span");
+    setId(moveChip, "playerEconMoveChip");
+    moveChip.className = "gmEconStatusPill is-slot-move gmEconMoveChip" + moveTone;
+    moveChip.dataset.playerEconMove = String(mv.effective);
+    moveChip.append(_playerInitMakeGlyph("move"), document.createTextNode(mv.effective + " ft"));
+    frag.append(moveChip);
+  }
+
+  // 6. Conditional Action Surge button
+  if (canToggle && onActionSurge && econ?.hasExtraActionFeature && econ.canGrantExtraActionThisTurn) {
+    const surgeBtn = document.createElement("button");
+    surgeBtn.type = "button";
+    setId(surgeBtn, "playerEconActionSurgeBtn");
+    surgeBtn.className = "gmEconSlotBtn is-gold";
+    surgeBtn.dataset.playerEconSlot = "extraAction";
+    surgeBtn.textContent = "Action Surge (+1 Action · " + econ.extraActionUsesRemaining + "/" + econ.extraActionUsesMax + ")";
+    surgeBtn.addEventListener("click", () => onActionSurge(econ));
+    frag.append(surgeBtn);
+  }
+
+  // 7. Lockout / Shocked status notice
+  if (econ?.lockedOut) {
+    const notice = document.createElement("span");
+    notice.className = "gmEconLockNotice is-locked";
+    notice.setAttribute("role", "status");
+    notice.textContent = (econ.lockCondition || "Incapacitated") + " — Actions locked";
+    frag.append(notice);
+  } else if (econ?.shocked) {
+    const notice = document.createElement("span");
+    notice.className = "gmEconLockNotice is-shocked";
+    notice.setAttribute("role", "status");
+    notice.textContent = "Shocked — Action or Bonus, no Reaction";
+    frag.append(notice);
+  }
+
+  return frag;
+}
+
+function _playerInitRenderPromptBanner(banner, profile, session, pc, actorKey, isMainSheet, econ = null, activeSurface = null) {
+  if (!banner) return;
+  const bKey = actorKey + "|" + pc.turnSeq + "|" + pc.phase;
+  let state = _playerInitBoundaryCache.get(bKey) || null;
+  if (!state && pc.round === 1 && pc.phase === "onTurn" && !pc.hasActedInCombat && typeof collectActorInitiativeTriggers === "function") {
+    state = {
+      prompts: collectActorInitiativeTriggers(profile, session, { round: 1, hasActedInCombat: false, includeFirstTurn: true }),
+      expiredEffects: [],
+      expiredConditions: [],
+      rechargedPools: [],
+      seededEffects: [],
+      summaryDismissed: false
+    };
+    _playerInitBoundaryCache.set(bKey, state);
+  }
+  const dismissed = new Set(Array.isArray(pc.dismissedPromptIds) ? pc.dismissedPromptIds : []);
+  const activePrompts = state ? (state.prompts || []).filter(p => p && p.id && !dismissed.has(p.id)) : [];
+  const showSummary = Boolean(state && !state.summaryDismissed && (
+    (state.expiredEffects && state.expiredEffects.length) ||
+    (state.expiredConditions && state.expiredConditions.length) ||
+    (state.rechargedPools && state.rechargedPools.length) ||
+    (state.seededEffects && state.seededEffects.length)
+  ));
+
+  if (!activePrompts.length && !showSummary) {
+    banner.hidden = true;
+    banner.replaceChildren();
+    return;
+  }
+
+  banner.hidden = false;
+  banner.replaceChildren();
+
+  const head = document.createElement("div");
+  head.className = "gmTurnStatusLine";
+  const heading = document.createElement("span");
+  heading.className = "gmTurnStatusTitle";
+  heading.textContent = pc.round === 1 && pc.phase === "onTurn" && !pc.hasActedInCombat
+    ? "Initiative & Round 1 Triggers"
+    : ("Round " + pc.round + (pc.phase === "betweenTurns" ? " · End-of-Turn Triggers" : " · Start-of-Turn Triggers"));
+  const dismissAllBtn = document.createElement("button");
+  dismissAllBtn.type = "button";
+  if (isMainSheet) dismissAllBtn.id = "playerTurnPromptDismissAllBtn";
+  dismissAllBtn.textContent = "Dismiss all";
+  dismissAllBtn.addEventListener("click", () => {
+    const ids = activePrompts.map(p => p.id);
+    if (state) state.summaryDismissed = true;
+    if (ids.length) {
+      update("Dismissed turn triggers", next => {
+        if (!next.playerCombat) return;
+        const cur = new Set(Array.isArray(next.playerCombat.dismissedPromptIds) ? next.playerCombat.dismissedPromptIds : []);
+        for (const id of ids) cur.add(id);
+        next.playerCombat.dismissedPromptIds = [...cur];
+      });
+    } else {
+      banner.hidden = true;
+      banner.replaceChildren();
+    }
+  });
+  head.append(heading, dismissAllBtn);
+  banner.append(head);
+
+  if (showSummary && state) {
+    const parts = [];
+    const expNames = [...(state.expiredEffects || []), ...(state.expiredConditions || [])]
+      .map(e => (e.companionName ? (e.companionName + ": ") : "") + (e.name || ""))
+      .filter(Boolean);
+    if (expNames.length) parts.push("Expired: " + expNames.join(", "));
+    const rchNames = (state.rechargedPools || []).map(r => r.label || r.name || r.id).filter(Boolean);
+    if (rchNames.length) parts.push("Recharged: " + rchNames.join(", "));
+    const seedNames = (state.seededEffects || []).map(e => e.name || "").filter(Boolean);
+    if (seedNames.length) parts.push("Active at combat start: " + seedNames.join(", "));
+    if (parts.length) {
+      const sumEl = document.createElement("div");
+      sumEl.className = "muted";
+      sumEl.textContent = parts.join(" · ");
+      banner.append(sumEl);
+    }
+  }
+
+  const dismissOne = (promptId, label) => {
+    update(label || "Dismissed turn trigger", next => {
+      if (!next.playerCombat) return;
+      const cur = new Set(Array.isArray(next.playerCombat.dismissedPromptIds) ? next.playerCombat.dismissedPromptIds : []);
+      cur.add(promptId);
+      next.playerCombat.dismissedPromptIds = [...cur];
+    });
+  };
+
+  for (const pr of activePrompts) {
+    const row = document.createElement("div");
+    row.className = "swAction";
+    row.dataset.playerPromptId = pr.id;
+
+    const left = document.createElement("div");
+    left.className = "rowTrigger";
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "rowTriggerTitle";
+    const titleText = String(pr.name || pr.effectName || "Turn Trigger").trim();
+    if (typeof createRuleLink === "function" && pr.source) {
+      titleWrap.append(createRuleLink(titleText, pr.source));
+    } else {
+      titleWrap.textContent = titleText;
+    }
+    const sub = document.createElement("small");
+    sub.className = "muted";
+    const subParts = [];
+    if (pr.costLabel) subParts.push(pr.costLabel);
+    if (pr.blockedReason) subParts.push(pr.blockedReason);
+    const bodyText = String(pr.summary || pr.note || "").trim();
+    if (bodyText) subParts.push(bodyText);
+    sub.textContent = subParts.join(" · ");
+    left.append(titleWrap, sub);
+
+    const right = document.createElement("div");
+    right.className = "swActionRight";
+
+    if (pr.kind === "reactionPower") {
+      const castBtn = document.createElement("button");
+      castBtn.type = "button";
+      castBtn.className = "swActionUseBtn";
+      castBtn.textContent = "Cast";
+      castBtn.disabled = pr.canAfford === false;
+      castBtn.addEventListener("click", ev => {
+        if (typeof openCastChooser === "function") {
+          openCastChooser("reaction", ev.currentTarget, pr.powerName || pr.name);
+        }
+      });
+      const skipBtn = document.createElement("button");
+      skipBtn.type = "button";
+      skipBtn.textContent = "Skip";
+      skipBtn.addEventListener("click", () => dismissOne(pr.id, "Skipped " + titleText));
+      right.append(castBtn, skipBtn);
+    } else if (pr.kind === "actionGrant") {
+      const isActionable = Boolean(pr.isReaction || pr.resourceId || pr.pointPool || pr.grant?.toggleEffect);
+      if (isActionable) {
+        const useBtn = document.createElement("button");
+        useBtn.type = "button";
+        useBtn.className = "swActionUseBtn";
+        useBtn.textContent = pr.grant?.toggleEffect ? "Activate" : "Use";
+        useBtn.disabled = pr.canAfford === false;
+        useBtn.addEventListener("click", () => {
+          update((pr.grant?.toggleEffect ? "Activated " : "Used ") + titleText, (next, prof) => {
+            if (pr.isReaction && next.playerCombat?.turnEconomy && typeof spendActorTurnSlotPure === "function") {
+              const spentRx = spendActorTurnSlotPure(next.playerCombat.turnEconomy, "reaction", {
+                turnStamp: "pc:" + next.playerCombat.turnSeq,
+                reactionsPerRound: Math.max(1, Number(econ?.reactionsPerRound) || 1)
+              });
+              next.playerCombat.turnEconomy = spentRx.turnEconomy;
+              next.reactionUsed = Boolean(spentRx.turnEconomy.reactionUsed);
+            }
+            if (pr.pointPool && pr.pointCost > 0) {
+              const poolKind = String(pr.pointPool).toLowerCase();
+              const amt = Math.max(1, Number(pr.pointCost) || 1);
+              if (poolKind === "force" && typeof spendForcePoints === "function") {
+                spendForcePoints(next, amt, 0, prof);
+              } else if (poolKind === "tech" && typeof spendTechPoints === "function") {
+                spendTechPoints(next, amt, 0, prof);
+              } else if (poolKind === "superiority") {
+                next.superiorityUsed = (Number(next.superiorityUsed) || 0) + amt;
+              } else {
+                next.spent = next.spent || {};
+                next.spent[poolKind] = (Number(next.spent[poolKind]) || 0) + amt;
+              }
+            } else if (pr.resourceId) {
+              const amt = Math.max(1, Number(pr.costAmount ?? pr.grant?.cost?.amount) || 1);
+              next.spent = next.spent || {};
+              next.spent[pr.resourceId] = (Number(next.spent[pr.resourceId]) || 0) + amt;
+            }
+            if (pr.grant?.toggleEffect && typeof applyToggleEffectGrant === "function") {
+              applyToggleEffectGrant(prof, next, pr.grant, { source: pr.source });
+            }
+            if (next.playerCombat) {
+              const cur = new Set(Array.isArray(next.playerCombat.dismissedPromptIds) ? next.playerCombat.dismissedPromptIds : []);
+              cur.add(pr.id);
+              next.playerCombat.dismissedPromptIds = [...cur];
+            }
+          });
+        });
+        right.append(useBtn);
+      }
+      const skipBtn = document.createElement("button");
+      skipBtn.type = "button";
+      skipBtn.textContent = isActionable ? "Skip" : "Dismiss";
+      skipBtn.addEventListener("click", () => dismissOne(pr.id, "Dismissed " + titleText));
+      right.append(skipBtn);
+    } else if (pr.kind === "resourceRecharge" && pr.resourceId) {
+      const rchBtn = document.createElement("button");
+      rchBtn.type = "button";
+      rchBtn.className = "swActionUseBtn";
+      rchBtn.textContent = "Recharge";
+      rchBtn.addEventListener("click", () => {
+        update("Recharged " + titleText, next => {
+          if (next.spent && pr.resourceId in next.spent) next.spent[pr.resourceId] = 0;
+          if (next.playerCombat) {
+            const cur = new Set(Array.isArray(next.playerCombat.dismissedPromptIds) ? next.playerCombat.dismissedPromptIds : []);
+            cur.add(pr.id);
+            next.playerCombat.dismissedPromptIds = [...cur];
+          }
+        });
+      });
+      const skipBtn = document.createElement("button");
+      skipBtn.type = "button";
+      skipBtn.textContent = "Skip";
+      skipBtn.addEventListener("click", () => dismissOne(pr.id, "Skipped " + titleText));
+      right.append(rchBtn, skipBtn);
+    } else if (pr.kind === "repeatSave" && pr.save?.ability && typeof openSaveRollModal === "function") {
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "button";
+      saveBtn.className = "swActionUseBtn";
+      saveBtn.textContent = "Roll save";
+      saveBtn.addEventListener("click", ev => {
+        openSaveRollModal(pr.save.ability, {
+          trigger: ev.currentTarget,
+          profile,
+          session,
+          surfaceCtx: activeSurface || undefined
+        });
+      });
+      const skipBtn = document.createElement("button");
+      skipBtn.type = "button";
+      skipBtn.textContent = "Dismiss";
+      skipBtn.addEventListener("click", () => dismissOne(pr.id, "Dismissed " + titleText));
+      right.append(saveBtn, skipBtn);
+    } else if (pr.kind === "tempHP" && /^\d+$/.test(String(pr.formula || "").trim())) {
+      const amt = Math.max(1, Number(pr.formula));
+      const tmpBtn = document.createElement("button");
+      tmpBtn.type = "button";
+      tmpBtn.className = "swActionUseBtn";
+      tmpBtn.textContent = "+" + amt + " temp HP";
+      tmpBtn.addEventListener("click", () => {
+        update("Gained +" + amt + " temp HP (" + titleText + ")", (next, prof) => {
+          if (typeof setSessionTempHp === "function") setSessionTempHp(next, amt, { profile: prof, sourceName: titleText });
+          else if (amt > (Number(next.temp) || 0)) { next.temp = amt; next.tempSource = titleText; }
+          if (next.playerCombat) {
+            const cur = new Set(Array.isArray(next.playerCombat.dismissedPromptIds) ? next.playerCombat.dismissedPromptIds : []);
+            cur.add(pr.id);
+            next.playerCombat.dismissedPromptIds = [...cur];
+          }
+        });
+      });
+      const skipBtn = document.createElement("button");
+      skipBtn.type = "button";
+      skipBtn.textContent = "Dismiss";
+      skipBtn.addEventListener("click", () => dismissOne(pr.id, "Dismissed " + titleText));
+      right.append(tmpBtn, skipBtn);
+    } else {
+      const skipBtn = document.createElement("button");
+      skipBtn.type = "button";
+      skipBtn.textContent = "Dismiss";
+      skipBtn.addEventListener("click", () => dismissOne(pr.id, "Dismissed " + titleText));
+      right.append(skipBtn);
+    }
+
+    row.append(left, right);
+    banner.append(row);
+  }
+}
+
+function _playerInitTriggerEnter(profile, session, activeSurface) {
+  const actorKey = _playerInitActorKey(profile, activeSurface);
+  _playerInitEnsureLoadedThen(() => {
+    let transitionRes = null;
+    update("Enter Initiative", (next, prof) => {
+      transitionRes = resolvePlayerInitiativeTransitions(prof, next, "enter", { mutateInPlace: true });
+    });
+    if (transitionRes && transitionRes.ok && transitionRes.nextSession?.playerCombat) {
+      const nextPc = transitionRes.nextSession.playerCombat;
+      _playerInitBoundaryCache.set(actorKey + "|" + nextPc.turnSeq + "|" + nextPc.phase, {
+        prompts: transitionRes.prompts || [],
+        expiredEffects: transitionRes.expiredEffects || [],
+        expiredConditions: transitionRes.expiredConditions || [],
+        rechargedPools: transitionRes.rechargedPools || [],
+        seededEffects: transitionRes.seededEffects || [],
+        summaryDismissed: false
+      });
+      if (activeSurface?.handle?.rerender) activeSurface.handle.rerender();
+      else if (typeof render === "function") render();
+    }
+  });
+}
+
+function renderPlayerInitiativeBarImpl(profile, session) {
+  if (typeof document === "undefined") return;
+  const activeSurface = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
+  if (activeSurface && !activeSurface.hostAdapter?.showInitiativeBar) return;
+
+  let bar = null;
+  let banner = null;
+  const isMainSheet = !activeSurface;
+
+  if (activeSurface) {
+    bar = activeSurface.slots?.playerInitBar || null;
+    banner = activeSurface.slots?.playerTurnPromptBanner || null;
+  } else {
+    const actionsPane = document.getElementById("actionsPane");
+    if (!actionsPane) return;
+    bar = document.getElementById("playerInitBar");
+    banner = document.getElementById("playerTurnPromptBanner");
+    const refNode = document.getElementById("actionRestriction") || actionsPane.firstChild;
+    if (!bar) {
+      bar = document.createElement("section");
+      bar.id = "playerInitBar";
+      bar.className = "gmTurnControlBar";
+      bar.setAttribute("aria-label", "Combat initiative turn controls");
+      actionsPane.insertBefore(bar, refNode);
+    }
+    if (!banner) {
+      banner = document.createElement("section");
+      banner.id = "playerTurnPromptBanner";
+      banner.className = "gmTurnControlBar";
+      banner.setAttribute("aria-label", "Turn triggers and prompts");
+      banner.hidden = true;
+      actionsPane.insertBefore(banner, refNode);
+    }
+  }
+  if (!bar) return;
+
+  if (!profile || !session) {
+    bar.hidden = true;
+    bar.replaceChildren();
+    if (banner) { banner.hidden = true; banner.replaceChildren(); }
+    return;
+  }
+
+  // Companion Play View: render synced read-only round badge + companion's own economy pills when owner is in initiative
+  if (profile.isCompanion) {
+    if (banner) { banner.hidden = true; banner.replaceChildren(); }
+    const ownerInfo = _playerInitFindCompanionOwner(profile, session);
+    const ownerPc = ownerInfo?.session?.playerCombat;
+    if (!ownerInfo || !ownerPc || !ownerPc.active) {
+      bar.hidden = true;
+      bar.replaceChildren();
+      return;
+    }
+    if (typeof resolveActorTurnEconomy !== "function") {
+      if (!_playerInitLazyLoading && typeof ensureTurnEconomyLoaded === "function") {
+        _playerInitLazyLoading = true;
+        ensureTurnEconomyLoaded().finally(() => {
+          _playerInitLazyLoading = false;
+          if (activeSurface?.handle?.rerender) activeSurface.handle.rerender();
+        });
+      }
+      bar.hidden = true;
+      return;
+    }
+
+    const compEntry = (ownerPc.companions && ownerPc.companions[ownerInfo.compId]) || {
+      hasActedInCombat: false,
+      turnEconomy: typeof createDefaultTurnEconomy === "function" ? createDefaultTurnEconomy(Boolean(session.reactionUsed)) : null
+    };
+    const econ = resolveActorTurnEconomy(profile, session, compEntry.turnEconomy, { turnStamp: "pc:" + ownerPc.turnSeq });
+
+    bar.hidden = false;
+    bar.dataset.initState = "synced";
+    bar.replaceChildren();
+
+    const row1 = document.createElement("div");
+    row1.className = "gmTurnStatusLine";
+    const statusBadge = document.createElement("span");
+    statusBadge.className = "gmTurnStatusTitle gmEconStatusPill " + (ownerPc.phase === "onTurn" ? "is-gold" : "is-spent");
+    statusBadge.dataset.playerInitRole = "companion-sync-status";
+    statusBadge.textContent = "Round " + ownerPc.round + " · Synced with " + (ownerInfo.profile?.name || "Owner");
+    row1.append(statusBadge);
+
+    const row2 = document.createElement("div");
+    row2.className = "gmEconBar";
+    row2.setAttribute("role", "group");
+    row2.setAttribute("aria-label", "Companion turn action economy");
+    row2.append(_playerInitBuildEconPills(econ, {
+      isMainSheet: false,
+      canToggle: Boolean(activeSurface?.hostAdapter?.allowMutation),
+      onToggleSlot: (slot, currentlyReady) => {
+        const verb = currentlyReady ? "Marked companion " : "Restored companion ";
+        const fn = () => update(verb + slot + (currentlyReady ? " spent" : " ready"), ownerNext => {
+          if (!ownerNext.playerCombat || !ownerNext.playerCombat.active) return;
+          ownerNext.playerCombat.companions = ownerNext.playerCombat.companions || {};
+          const prev = ownerNext.playerCombat.companions[ownerInfo.compId] || {
+            hasActedInCombat: false,
+            turnEconomy: createDefaultTurnEconomy(false)
+          };
+          const nextTe = (currentlyReady
+            ? spendActorTurnSlotPure(prev.turnEconomy, slot, { turnStamp: "pc:" + ownerNext.playerCombat.turnSeq })
+            : refundActorTurnSlotPure(prev.turnEconomy, slot)).turnEconomy;
+          ownerNext.playerCombat.companions[ownerInfo.compId] = { hasActedInCombat: Boolean(prev.hasActedInCombat), turnEconomy: nextTe };
+          if (slot === "reaction" && Array.isArray(ownerNext.companions)) {
+            const cObj = ownerNext.companions.find(c => c && String(c.id) === ownerInfo.compId);
+            if (cObj) cObj.reactionUsed = Boolean(nextTe.reactionUsed);
+          }
+        });
+        if (typeof withoutPlaySurfaceContext === "function") withoutPlaySurfaceContext(fn);
+        else fn();
+        if (activeSurface?.handle?.rerender) activeSurface.handle.rerender();
+      }
+    }));
+
+    bar.append(row1, row2);
+    return;
+  }
+
+  const pc = session.playerCombat;
+  const actorKey = _playerInitActorKey(profile, activeSurface);
+
+  // Idle (out of initiative) state
+  if (!pc || !pc.active) {
+    bar.hidden = false;
+    bar.dataset.initState = "idle";
+    bar.replaceChildren();
+    if (banner) { banner.hidden = true; banner.replaceChildren(); }
+
+    const row = document.createElement("div");
+    row.className = "gmTurnStatusLine";
+    const lbl = document.createElement("span");
+    lbl.className = "muted";
+    lbl.textContent = "Combat Turn";
+    const enterBtn = document.createElement("button");
+    enterBtn.type = "button";
+    if (isMainSheet) enterBtn.id = "playerEnterInitBtn";
+    enterBtn.textContent = "Enter Initiative";
+    enterBtn.addEventListener("click", () => {
+      _playerInitTriggerEnter(profile, session, activeSurface);
+    });
+    row.append(lbl, enterBtn);
+    bar.append(row);
+    return;
+  }
+
+  // Active (in initiative) state
+  if (typeof resolveActorTurnEconomy !== "function") {
+    if (!_playerInitLazyLoading && typeof ensureTurnEconomyLoaded === "function") {
+      _playerInitLazyLoading = true;
+      ensureTurnEconomyLoaded().finally(() => {
+        _playerInitLazyLoading = false;
+        if (activeSurface?.handle?.rerender) activeSurface.handle.rerender();
+        else if (typeof render === "function") render();
+      });
+    }
+  }
+
+  const econ = typeof resolveActorTurnEconomy === "function"
+    ? resolveActorTurnEconomy(profile, session, pc.turnEconomy, { turnStamp: "pc:" + pc.turnSeq })
+    : null;
+  const isOnTurn = pc.phase !== "betweenTurns";
+
+  bar.hidden = false;
+  bar.dataset.initState = "active";
+  bar.dataset.initPhase = isOnTurn ? "onTurn" : "betweenTurns";
+  bar.replaceChildren();
+
+  // Row 1: Round/Phase status + Primary Turn CTA + Show unavailable + Exit Combat
+  const row1 = document.createElement("div");
+  row1.className = "gmTurnStatusLine";
+
+  const identity = document.createElement("div");
+  identity.className = "gmTurnStatusIdentity";
+  const roundStatus = document.createElement("span");
+  if (isMainSheet) roundStatus.id = "playerInitRoundStatus";
+  roundStatus.className = "gmTurnStatusTitle gmEconStatusPill " + (isOnTurn ? "is-gold" : "is-spent");
+  roundStatus.setAttribute("role", "status");
+  roundStatus.textContent = "Round " + pc.round + (isOnTurn ? " · Your Turn" : " · Between Turns");
+  identity.append(roundStatus);
+
+  const controls = document.createElement("div");
+  controls.className = "row wrap";
+
+  const stepBtn = document.createElement("button");
+  stepBtn.type = "button";
+  if (isMainSheet) stepBtn.id = "playerTurnStepBtn";
+  stepBtn.className = "gmEconSlotBtn is-ready";
+  stepBtn.textContent = isOnTurn ? "End Turn" : "Start Turn";
+  stepBtn.addEventListener("click", () => {
+    const actionKind = isOnTurn ? "endTurn" : "startTurn";
+    _playerInitEnsureLoadedThen(() => {
+      let transitionRes = null;
+      const undoLabel = isOnTurn
+        ? ("End Turn · Round " + pc.round)
+        : (pc.extraFirstRoundTurnPending && pc.round === 1 ? "Start Turn · Round 1 (Extra Turn)" : ("Start Turn · Round " + (pc.round + 1)));
+      update(undoLabel, (next, prof) => {
+        transitionRes = resolvePlayerInitiativeTransitions(prof, next, actionKind, { mutateInPlace: true });
+      });
+      if (transitionRes && transitionRes.ok && transitionRes.nextSession?.playerCombat) {
+        const nextPc = transitionRes.nextSession.playerCombat;
+        _playerInitBoundaryCache.set(actorKey + "|" + nextPc.turnSeq + "|" + nextPc.phase, {
+          prompts: transitionRes.prompts || [],
+          expiredEffects: transitionRes.expiredEffects || [],
+          expiredConditions: transitionRes.expiredConditions || [],
+          rechargedPools: transitionRes.rechargedPools || [],
+          seededEffects: transitionRes.seededEffects || [],
+          summaryDismissed: false
+        });
+        if (activeSurface?.handle?.rerender) activeSurface.handle.rerender();
+        else if (typeof render === "function") render();
+      }
+    });
+  });
+
+  const showUnavailBtn = document.createElement("button");
+  showUnavailBtn.type = "button";
+  if (isMainSheet) showUnavailBtn.id = "playerShowUnavailableBtn";
+  showUnavailBtn.className = "pillToggle";
+  showUnavailBtn.setAttribute("aria-pressed", String(Boolean(pc.showUnavailable)));
+  showUnavailBtn.textContent = "Show unavailable";
+  showUnavailBtn.addEventListener("click", () => {
+    const nextVal = !Boolean(pc.showUnavailable);
+    update(nextVal ? "Show unavailable actions" : "Hide unavailable actions", next => {
+      if (next.playerCombat) next.playerCombat.showUnavailable = nextVal;
+    });
+  });
+
+  const exitBtn = document.createElement("button");
+  exitBtn.type = "button";
+  if (isMainSheet) exitBtn.id = "playerExitInitBtn";
+  exitBtn.textContent = "Exit Combat";
+  exitBtn.addEventListener("click", () => {
+    _playerInitEnsureLoadedThen(() => {
+      update("Exit Combat", (next, prof) => {
+        resolvePlayerInitiativeTransitions(prof, next, "exit", { mutateInPlace: true });
+      });
+    });
+  });
+
+  controls.append(stepBtn, showUnavailBtn, exitBtn);
+  row1.append(identity, controls);
+
+  // Row 2: Shared .gmEconBar Economy Strip
+  const row2 = document.createElement("div");
+  row2.className = "gmEconBar";
+  row2.setAttribute("role", "group");
+  row2.setAttribute("aria-label", "Turn action economy");
+  row2.append(_playerInitBuildEconPills(econ, {
+    isMainSheet,
+    canToggle: typeof spendActorTurnSlotPure === "function",
+    onToggleSlot: (slot, currentlyReady) => {
+      const slotLabel = slot === "objectInteraction" ? "Object Interaction" : (slot.charAt(0).toUpperCase() + slot.slice(1));
+      update((currentlyReady ? "Marked " : "Restored ") + slotLabel + (currentlyReady ? " spent" : " ready"), next => {
+        if (!next.playerCombat?.active) return;
+        const nextTe = (currentlyReady
+          ? spendActorTurnSlotPure(next.playerCombat.turnEconomy, slot, {
+            turnStamp: "pc:" + next.playerCombat.turnSeq,
+            reactionsPerRound: Math.max(1, Number(econ?.reactionsPerRound) || 1)
+          })
+          : refundActorTurnSlotPure(next.playerCombat.turnEconomy, slot)).turnEconomy;
+        next.playerCombat.turnEconomy = nextTe;
+        if (slot === "reaction") next.reactionUsed = Boolean(nextTe.reactionUsed);
+      });
+    },
+    onActionSurge: econObj => {
+      update("Action Surge (+1 Action)", next => {
+        if (!next.playerCombat?.active) return;
+        if (econObj.extraActionPoolId) {
+          next.spent = next.spent || {};
+          next.spent[econObj.extraActionPoolId] = (Number(next.spent[econObj.extraActionPoolId]) || 0) + 1;
+        }
+        next.playerCombat.turnEconomy = spendActorTurnSlotPure(next.playerCombat.turnEconomy, "extraAction").turnEconomy;
+      });
+    }
+  }));
+
+  bar.append(row1, row2);
+
+  // Inline Dismissible Turn-Prompt Banner
+  _playerInitRenderPromptBanner(banner, profile, session, pc, actorKey, isMainSheet, econ, activeSurface);
+}
+
+function _playerInitRowTitleText(row) {
+  const titleEl = row.querySelector(".rowTriggerTitle, .swActionTitle, .rowTrigger");
+  return titleEl ? String(titleEl.textContent || "").trim() : "";
+}
+
+function _playerInitRowHasAlwaysVisibleControl(row) {
+  if (!row) return false;
+  if (row.classList.contains("is-active") || row.dataset.actionGroupActive === "true") return true;
+  const rightBtns = row.querySelectorAll(".swActionRight button, .rowActions button");
+  for (const btn of rightBtns) {
+    if (btn.getAttribute("aria-pressed") === "true") return true;
+    const label = String(btn.textContent || "").trim();
+    if (/^(End|Drop|Switch)$/i.test(label)) return true;
+  }
+  return false;
+}
+
+function _playerInitIsWeaponOrAttackRow(row) {
+  if (!row) return false;
+  if (row.querySelector(".actionCalcBtn")) return true;
+  const ak = String(row.dataset.actionKey || "");
+  if (ak.startsWith("weapon:") || ak.startsWith("sb-attack:")) return true;
+  const title = _playerInitRowTitleText(row);
+  return /^(Unarmed strike|Multiattack)\b/i.test(title);
+}
+
+function _playerInitIsObjectInteractionRow(row) {
+  if (!row) return false;
+  if (row.dataset.actionId === "object-interaction") return true;
+  return _playerInitRowTitleText(row) === "Object Interaction";
+}
+
+function _playerInitIsPowerCastRow(row) {
+  if (!row) return false;
+  const title = _playerInitRowTitleText(row);
+  if (/^Cast a (power|force power|tech power)/i.test(title)) return true;
+  const btns = row.querySelectorAll(".swActionRight button, .rowActions button");
+  for (const btn of btns) {
+    if (/^Cast$/i.test(String(btn.textContent || "").trim())) return true;
+  }
+  return false;
+}
+
+function _playerInitHasOnlyLeveledActionPowers(profile, session) {
+  if (typeof knownPowerRecords !== "function") return false;
+  const allPowers = knownPowerRecords(profile, "", session);
+  const actionPowers = allPowers.filter(p => (typeof powerMatchesCastingPeriod === "function"
+    ? powerMatchesCastingPeriod(p, "Action")
+    : p.castingPeriod === "Action"));
+  return actionPowers.length > 0 && actionPowers.every(p => (Number(p.level) || 0) > 0);
+}
+
+function _playerInitAppendReqPill(row, text) {
+  const host = row.querySelector(".rowTrigger, .rowStatic, .swActionLeft, .swActionMain") || row.firstElementChild || row;
+  const pill = document.createElement("span");
+  pill.className = "actionReqPill is-turn-unavailable";
+  pill.dataset.playerInitReq = "true";
+  pill.textContent = text;
+  host.append(pill);
+}
+
+function _playerInitActionZoneRows(container) {
+  if (!container) return [];
+  return Array.from(container.children).filter(el =>
+    el && el.nodeType === 1 && !el.dataset.playerInitEmptyCue &&
+    (el.classList.contains("swAction") || el.classList.contains("swActionRow") || el.tagName === "DIV")
+  );
+}
+
+function applyPlayerInitiativeActionFilter(profile, session, containers) {
+  if (typeof document === "undefined" || !containers) return;
+  const { action, bonus, reaction, free, freeWrap } = containers;
+
+  // Clean up any stale filter artifacts first
+  for (const zone of [action, bonus, reaction, free]) {
+    if (!zone) continue;
+    zone.querySelectorAll("[data-player-init-empty-cue]").forEach(el => el.remove());
+    zone.querySelectorAll("[data-player-init-req]").forEach(el => el.remove());
+    zone.querySelectorAll(".is-turn-unavailable").forEach(el => {
+      el.classList.remove("is-turn-unavailable");
+      el.hidden = false;
+      delete el.dataset.turnUnavailableReason;
+    });
+  }
+
+  // Strictly omit in GM Mode and Landing Showcase
+  const activeSurface = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
+  if (activeSurface && !activeSurface.hostAdapter?.showInitiativeBar) return;
+  if (!profile || !session) return;
+  if (typeof resolveActorTurnEconomy !== "function") return;
+
+  let econ = null;
+  let isOnTurn = true;
+  let showUnavailable = false;
+  let activeTurnEconomy = null;
+
+  if (profile.isCompanion) {
+    const ownerInfo = _playerInitFindCompanionOwner(profile, session);
+    const ownerPc = ownerInfo?.session?.playerCombat;
+    if (!ownerInfo || !ownerPc || !ownerPc.active) return;
+    const compEntry = (ownerPc.companions && ownerPc.companions[ownerInfo.compId]) || {
+      turnEconomy: typeof createDefaultTurnEconomy === "function" ? createDefaultTurnEconomy(Boolean(session.reactionUsed)) : null
+    };
+    activeTurnEconomy = compEntry.turnEconomy;
+    econ = resolveActorTurnEconomy(profile, session, compEntry.turnEconomy, { turnStamp: "pc:" + ownerPc.turnSeq });
+    isOnTurn = ownerPc.phase !== "betweenTurns";
+    showUnavailable = Boolean(ownerPc.showUnavailable);
+  } else {
+    const pc = session.playerCombat;
+    if (!pc || !pc.active) return;
+    activeTurnEconomy = pc.turnEconomy;
+    econ = resolveActorTurnEconomy(profile, session, pc.turnEconomy, { turnStamp: "pc:" + pc.turnSeq });
+    isOnTurn = pc.phase !== "betweenTurns";
+    showUnavailable = Boolean(pc.showUnavailable);
+  }
+  if (!econ) return;
+
+  const onlyLeveledActionPowers = Boolean(econ.bonusPowerCast && _playerInitHasOnlyLeveledActionPowers(profile, session));
+  const anySpecialRx = Boolean(econ.anySpecialReactionAvailable || (Array.isArray(econ.specialReactionPools) && econ.specialReactionPools.some(p => p.available)));
+  let oiHasFreeRule = false;
+  if (typeof resolveObjectInteractions === "function" && activeTurnEconomy) {
+    try {
+      const oi = resolveObjectInteractions(profile, session, activeTurnEconomy);
+      oiHasFreeRule = Boolean(oi && (oi.freeRuleAvailable || (Array.isArray(oi.options) && oi.options.some(o => o.free && !o.used))));
+    } catch (_) { oiHasFreeRule = false; }
+  }
+  const oiFullySpent = Boolean(econ.objectInteractionUsed && !econ.canAction && !econ.canBonus && !oiHasFreeRule);
+
+  const applyZone = (zone, evaluateRow, emptyCueText) => {
+    if (!zone) return;
+    const rows = _playerInitActionZoneRows(zone);
+    if (!rows.length) return;
+    let visibleCount = 0;
+    for (const row of rows) {
+      if (_playerInitRowHasAlwaysVisibleControl(row)) {
+        row.hidden = false;
+        visibleCount++;
+        continue;
+      }
+      const res = evaluateRow(row);
+      const reason = typeof res === "string" ? res : "";
+      if (!reason) {
+        row.hidden = false;
+        visibleCount++;
+        if (res && res.pill) _playerInitAppendReqPill(row, res.pill);
+        continue;
+      }
+      row.dataset.turnUnavailableReason = reason;
+      if (showUnavailable) {
+        row.hidden = false;
+        row.classList.add("is-turn-unavailable");
+        _playerInitAppendReqPill(row, reason);
+        visibleCount++;
+      } else {
+        row.hidden = true;
+      }
+    }
+    if (!showUnavailable && visibleCount === 0 && emptyCueText) {
+      const cue = document.createElement("div");
+      cue.className = "muted";
+      cue.dataset.playerInitEmptyCue = "true";
+      cue.textContent = emptyCueText;
+      zone.append(cue);
+    }
+  };
+
+  applyZone(action, row => {
+    if (!isOnTurn) return "Off-turn";
+    if (!econ.canAction && !econ.canContinueAttackAction) return "Action spent";
+    if (!econ.canAction && econ.canContinueAttackAction) {
+      return _playerInitIsWeaponOrAttackRow(row) ? "" : "Action spent";
+    }
+    if (econ.bonusPowerCast && _playerInitIsPowerCastRow(row)) {
+      return onlyLeveledActionPowers ? "Bonus power cast" : { pill: "At-will only" };
+    }
+    return "";
+  }, isOnTurn ? "Action spent" : "Off-turn");
+
+  applyZone(bonus, () => {
+    if (!isOnTurn) return "Off-turn";
+    if (!econ.canBonus) return "Bonus spent";
+    return "";
+  }, isOnTurn ? "Bonus spent" : "Off-turn");
+
+  applyZone(reaction, () => {
+    if (!econ.canReaction && !anySpecialRx) return "Reaction used";
+    return "";
+  }, "Reaction used");
+
+  applyZone(free, row => {
+    if (_playerInitIsObjectInteractionRow(row)) {
+      if (!isOnTurn) return "Off-turn";
+      if (oiFullySpent) return "OI used";
+    }
+    return "";
+  }, "");
+
+  if (freeWrap && free) {
+    freeWrap.hidden = !Array.from(free.children).some(el => !el.hidden);
+  }
 }

@@ -12,6 +12,12 @@ function _sbKey(prefix, name, idx) {
   return `${prefix}:${slug || idx}:${idx}`;
 }
 
+function _sbUpdate(surf, label, fn) {
+  if (surf && typeof surf.mutate === "function") return surf.mutate(label, fn);
+  if (surf && typeof surf.hostAdapter?.mutate === "function") return surf.hostAdapter.mutate(label, fn);
+  return update(label, fn);
+}
+
 function _sbState(session) {
   if (!session.statblockState || typeof session.statblockState !== "object") {
     session.statblockState = { rechargeSpent: {}, legendaryUsed: 0, limitedSpent: {}, componentHp: {} };
@@ -143,12 +149,14 @@ function _sbFormatAttackSummary(item, profile = null, session = null) {
     const rngStr = a.reach ? ("reach " + a.reach) : (a.range ? ("range " + a.range) : "");
     const hits = Array.isArray(a.hits) ? a.hits : [];
     const dmgParts = hits.map((h, i) => {
+      const hasAvg = h.average != null && h.average !== "" && Number.isFinite(Number(h.average));
       if (i === 0 && atkStats && atkStats.damageBonus !== 0) {
-        const adjAvg = Number.isFinite(Number(h.average)) ? Math.max(0, Number(h.average) + atkStats.damageBonus) : h.average;
         const adjFormula = `${h.formula} ${_sbSigned(atkStats.damageBonus)}`;
-        return `${adjAvg} (${adjFormula})${h.damageType ? " " + h.damageType : ""}`;
+        const head = hasAvg ? `${Math.max(0, Number(h.average) + atkStats.damageBonus)} (${adjFormula})` : adjFormula;
+        return `${head}${h.damageType ? " " + h.damageType : ""}`;
       }
-      return `${h.average} (${h.formula})${h.damageType ? " " + h.damageType : ""}`;
+      const head = hasAvg ? `${h.average} (${h.formula})` : `${h.formula}`;
+      return `${head}${h.damageType ? " " + h.damageType : ""}`;
     });
     if (atkStats && atkStats.extraDice.length) {
       for (const xd of atkStats.extraDice) {
@@ -253,11 +261,14 @@ function _sbOpenEntryModal(title, item, categoryLabel, trigger, profile = null, 
     if (a.target) facts.push(["Target", a.target]);
     if (Array.isArray(a.hits) && a.hits.length) {
       const hitList = a.hits.map((h, i) => {
+        const hasAvg = h.average != null && h.average !== "" && Number.isFinite(Number(h.average));
         if (i === 0 && atkStats && atkStats.damageBonus !== 0) {
-          const adjAvg = Number.isFinite(Number(h.average)) ? Math.max(0, Number(h.average) + atkStats.damageBonus) : h.average;
-          return `${adjAvg} (${h.formula} ${_sbSigned(atkStats.damageBonus)})${h.damageType ? " " + h.damageType + " damage" : ""}`;
+          const adjFormula = `${h.formula} ${_sbSigned(atkStats.damageBonus)}`;
+          const head = hasAvg ? `${Math.max(0, Number(h.average) + atkStats.damageBonus)} (${adjFormula})` : adjFormula;
+          return `${head}${h.damageType ? " " + h.damageType + " damage" : ""}`;
         }
-        return `${h.average} (${h.formula})${h.damageType ? " " + h.damageType + " damage" : ""}`;
+        const head = hasAvg ? `${h.average} (${h.formula})` : `${h.formula}`;
+        return `${head}${h.damageType ? " " + h.damageType + " damage" : ""}`;
       });
       if (atkStats && atkStats.extraDice.length) {
         for (const xd of atkStats.extraDice) {
@@ -271,7 +282,7 @@ function _sbOpenEntryModal(title, item, categoryLabel, trigger, profile = null, 
       if (typeof createRuleLink === "function") {
         const modWrap = document.createElement("span");
         const modEntries = [
-          ...(atkStats.attackBreakdown || []).map(b => ({ prefix: `${_sbSigned(b.value)} to hit (`, label: b.label, source: b.source, suffix: ")" })),
+          ...(atkStats.attackBreakdown || []).map(b => ({ prefix: `${b.signed || (b.die ? (/^[+\u2212-]/.test(String(b.die)) ? b.die : ("+" + b.die)) : _sbSigned(b.value))} to hit (`, label: b.label, source: b.source, suffix: ")" })),
           ...(atkStats.damageBreakdown || []).map(b => ({ prefix: `${_sbSigned(b.value)} damage (`, label: b.label, source: b.source, suffix: ")" })),
           ...(atkStats.extraDice || []).map(x => ({ prefix: `+${x.dice}${x.damageType ? " " + x.damageType : ""} (`, label: x.source, source: x.sourceObj, suffix: ")" }))
         ];
@@ -481,7 +492,12 @@ function _sbRenderActionRow(parent, opts) {
   return entry;
 }
 
+function _sbAppendDisabledReasonPill(right, beforeBtn, reason) {
+  return appendDisabledReasonPill(right, reason, { before: beforeBtn });
+}
+
 function _sbBuildEffectControls(right, opts) {
+  const _sbSurf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
   const {
     item, meta, sb, profile, session, key,
     blocked, zoneBlocked, blockReason,
@@ -524,12 +540,12 @@ function _sbBuildEffectControls(right, opts) {
         if (pressed) btn.className = "is-active";
         const dis = !pressed && (zoneBlocked || (!isActive && noUses));
         btn.disabled = dis;
-        if (dis) btn.title = zoneBlocked ? blockReason : "No uses remaining";
+        if (dis) _sbAppendDisabledReasonPill(right, right.firstChild, zoneBlocked ? blockReason : "No uses remaining");
         btn.addEventListener("click", () => {
           if (pressed) {
-            update("Ended " + te.name, next => _sbRemoveActiveEffect(next, te));
+            _sbUpdate(_sbSurf, "Ended " + te.name, next => _sbRemoveActiveEffect(next, te));
           } else {
-            update(`Activated ${te.name} (${scopeLabel})`, next => {
+            _sbUpdate(_sbSurf, `Activated ${te.name} (${scopeLabel})`, next => {
               if (!isActive) spendCost(next);
               _sbPushActiveEffect(next, te, meta, item, sb, profile, session, scopeKey);
             });
@@ -547,7 +563,7 @@ function _sbBuildEffectControls(right, opts) {
       rollBtn.addEventListener("click", () => {
         const roll = Math.floor(Math.random() * 6) + 1;
         const ok = roll >= meta.rechargeMin;
-        update(
+        _sbUpdate(_sbSurf, 
           ok ? `Recharged ${item.name} (rolled ${roll})` : `${item.name} did not recharge (rolled ${roll}, needs ${meta.rechargeMin}+)`,
           s => { if (ok) delete _sbState(s).rechargeSpent[key]; }
         );
@@ -561,12 +577,12 @@ function _sbBuildEffectControls(right, opts) {
     btn.className = "swActionUseBtn" + (isActive ? " is-active" : "");
     const dis = !isActive && (zoneBlocked || noUses);
     btn.disabled = dis;
-    if (dis) btn.title = zoneBlocked ? blockReason : "No uses remaining";
+    if (dis) _sbAppendDisabledReasonPill(right, btn, zoneBlocked ? blockReason : "No uses remaining");
     btn.addEventListener("click", () => {
       if (isActive) {
-        update("Ended " + te.name, next => _sbRemoveActiveEffect(next, te));
+        _sbUpdate(_sbSurf, "Ended " + te.name, next => _sbRemoveActiveEffect(next, te));
       } else {
-        update("Activated " + te.name, next => {
+        _sbUpdate(_sbSurf, "Activated " + te.name, next => {
           spendCost(next);
           _sbPushActiveEffect(next, te, meta, item, sb, profile, session);
         });
@@ -582,9 +598,9 @@ function _sbBuildEffectControls(right, opts) {
       useBtn.type = "button";
       useBtn.className = "swActionUseBtn";
       useBtn.disabled = zoneBlocked;
-      if (zoneBlocked) useBtn.title = blockReason;
+      if (zoneBlocked) _sbAppendDisabledReasonPill(right, useBtn, blockReason);
       useBtn.addEventListener("click", () => {
-        update("Used " + item.name, s => {
+        _sbUpdate(_sbSurf, "Used " + item.name, s => {
           _sbState(s).rechargeSpent[key] = true;
           if (hasLinkedRes) {
             s.spent = s.spent || {};
@@ -601,7 +617,7 @@ function _sbBuildEffectControls(right, opts) {
       rollBtn.addEventListener("click", () => {
         const roll = Math.floor(Math.random() * 6) + 1;
         const ok = roll >= meta.rechargeMin;
-        update(
+        _sbUpdate(_sbSurf, 
           ok ? `Recharged ${item.name} (rolled ${roll})` : `${item.name} did not recharge (rolled ${roll}, needs ${meta.rechargeMin}+)`,
           s => { if (ok) delete _sbState(s).rechargeSpent[key]; }
         );
@@ -616,10 +632,10 @@ function _sbBuildEffectControls(right, opts) {
   useBtn.type = "button";
   useBtn.className = "swActionUseBtn";
   useBtn.disabled = zoneBlocked || noUses;
-  if (zoneBlocked) useBtn.title = blockReason;
-  else if (noUses) useBtn.title = "No uses remaining";
+  if (zoneBlocked) _sbAppendDisabledReasonPill(right, useBtn, blockReason);
+  else if (noUses) _sbAppendDisabledReasonPill(right, useBtn, "No uses remaining");
   useBtn.addEventListener("click", () => {
-    update((opts.toastPrefix || "Used ") + item.name, s => {
+    _sbUpdate(_sbSurf, (opts.toastPrefix || "Used ") + item.name, s => {
       spendCost(s);
       if (meta.activeEffect) _sbPushActiveEffect(s, meta.activeEffect, meta, item, sb, profile, session);
     });
@@ -627,12 +643,11 @@ function _sbBuildEffectControls(right, opts) {
 }
 
 
-function _sbTimingBucket(power) {
-  const cp = String(power?.castingPeriod || "");
-  if (cp === "Action") return "Action";
-  if (cp === "BonusAction") return "BonusAction";
-  if (cp === "Reaction") return "Reaction";
-  return "Special";
+function _sbPowerMatchesZone(power, zone) {
+  if (typeof powerMatchesCastingZone === "function") return powerMatchesCastingZone(power, zone);
+  if (!power || !zone) return false;
+  if (zone === "Special") return power.castingPeriod === "Minute" || power.castingPeriod === "Hour";
+  return String(power.castingPeriod || "") === zone;
 }
 
 function renderStatblockPowerCastingActions(zones, sb, profile, session, ctx = {}) {
@@ -676,6 +691,10 @@ function renderStatblockPowerCastingActions(zones, sb, profile, session, ctx = {
             const innateEntry = innateInfo.byName.get(pKey);
             const isInnateAtWill = innateInfo.atWillSet.has(pKey);
             const lvl = p.level ? "L" + p.level : "At-will";
+            const isMultiMode = typeof powerCastingModes === "function" && powerCastingModes(p).length > 1;
+            const castTimeMeta = filterKey === "Special"
+              ? (" · " + (typeof normalizeLongerCastingTimeLabel === "function" ? normalizeLongerCastingTimeLabel(p) : (p.castingPeriodText || p.castingPeriod || "Longer casting time")))
+              : (isMultiMode && p.castingPeriodText ? (" · " + String(p.castingPeriodText).trim()) : "");
             const conc = p.concentration ? " · Concentration" : "";
             const cost = innateEntry
               ? (" · " + innateEntry.remaining + "/" + innateEntry.max + " innate")
@@ -685,7 +704,7 @@ function renderStatblockPowerCastingActions(zones, sb, profile, session, ctx = {
             } else {
               appendText(li, "strong", p.name);
             }
-            li.append(document.createTextNode(" (" + lvl + cost + conc + ")"));
+            li.append(document.createTextNode(" (" + lvl + cost + castTimeMeta + conc + ")"));
           }
         }
         const _sbInfoSurf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
@@ -699,7 +718,7 @@ function renderStatblockPowerCastingActions(zones, sb, profile, session, ctx = {
           castNow.className = "primary";
           castNow.addEventListener("click", () => {
             getElementById("infoModal")?.close();
-            const activeSurf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
+            const activeSurf = (typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null) || _sbInfoSurf;
             if (activeSurf && typeof activeSurf.hostAdapter?.onCastPower === "function") {
               activeSurf.hostAdapter.onCastPower(filterKey, document.activeElement, { powerType, profile: activeSurf.profile, session: activeSurf.session, handle: activeSurf.handle });
             } else if (typeof openCastChooser === "function") {
@@ -739,8 +758,8 @@ function renderStatblockPowerCastingActions(zones, sb, profile, session, ctx = {
     {
       zone: "Special",
       col: freeCol,
-      timingLabel: "Special / Longer",
-      rule: "Powers with longer casting times (1 minute, 10 minutes, 1 hour) or special triggers. Casting a power with a casting time longer than 1 action requires your action and concentration each turn until complete.",
+      timingLabel: "Longer Casting Time",
+      rule: "Powers with casting times longer than 1 action (1 minute, 10 minutes, 1 hour). Casting a power with a longer casting time requires spending your action each turn and maintaining concentration until complete (if broken, the power fails without spending Force or Tech Points).",
       isBlocked: blocked,
       blockReason: "Cannot cast powers while Incapacitated"
     }
@@ -761,7 +780,7 @@ function renderStatblockPowerCastingActions(zones, sb, profile, session, ctx = {
 
     for (const def of timingDefs) {
       if (!def.col) continue;
-      const bucket = typedPowers.filter(p => _sbTimingBucket(p) === def.zone);
+      const bucket = typedPowers.filter(p => _sbPowerMatchesZone(p, def.zone));
       if (!bucket.length) continue;
 
       const emptyP = def.col.querySelector(":scope > p.muted");
@@ -787,7 +806,7 @@ function renderStatblockPowerCastingActions(zones, sb, profile, session, ctx = {
       const _sbEntryCanCast = !_sbEntrySurf || _sbEntrySurf.hostAdapter?.allowMutation !== false || typeof _sbEntrySurf.hostAdapter?.onCastPower === "function";
       const entry = actionEntry(def.col, triggerTitle, summaryParts.join(" · "), {
         use: _sbEntryCanCast ? (ev => {
-          const activeSurf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
+          const activeSurf = (typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null) || _sbEntrySurf;
           if (activeSurf && typeof activeSurf.hostAdapter?.onCastPower === "function") {
             activeSurf.hostAdapter.onCastPower(def.zone, ev.currentTarget, { powerType, profile: activeSurf.profile, session: activeSurf.session, handle: activeSurf.handle });
           } else if (typeof openCastChooser === "function") {
@@ -816,6 +835,7 @@ function renderStatblockPowerCastingActions(zones, sb, profile, session, ctx = {
 }
 
 function renderStatblockActions(profile, session) {
+  const _sbSurf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
   const sb = profile?.statblock;
   if (!sb) return;
   const actionCol = getElementById("actions");
@@ -867,7 +887,14 @@ function renderStatblockActions(profile, session) {
     const limRem = Math.max(0, limMax - limSpent);
     const isRech = Boolean(meta.rechargeMin);
     const rechSpent = Boolean(st.rechargeSpent[key]);
-    const needsControl = Boolean(isRech || limMax > 0 || meta.toggleEffect || meta.activeEffect || meta.resourceId);
+    const hasEffectControl = Boolean(isRech || limMax > 0 || meta.toggleEffect || meta.activeEffect || meta.resourceId);
+    const hasWeaponAttack = Boolean(
+      act.attack &&
+      !act.isMultiattack &&
+      (Number.isFinite(Number(act.attack.toHit)) || (Array.isArray(act.attack.hits) && act.attack.hits.length)) &&
+      typeof openStatblockWeaponAttack === "function"
+    );
+    const needsControl = Boolean(hasEffectControl || hasWeaponAttack);
 
     const summary = _prefixUsage(_sbFormatAttackSummary(act, profile, session), meta, limMax, limRem, isRech, rechSpent);
     _sbRenderActionRow(actionCol, {
@@ -878,15 +905,29 @@ function renderStatblockActions(profile, session) {
       rowClass: act.isMultiattack ? "sbMultiattackRow" : "",
       profile,
       session,
-      controlBuilder: needsControl ? right => _sbBuildEffectControls(right, {
-        item: act, meta, sb, profile, session, key,
-        blocked, zoneBlocked: blocked, blockReason: "Cannot take actions right now",
-        resById, limMax, limRem, isRech, rechSpent,
-        spendFn: (!meta.resourceId && !isRech && limMax > 0) ? s => {
-          const cur = _sbState(s);
-          cur.limitedSpent[key] = Math.min(limMax, (Number(cur.limitedSpent[key]) || 0) + 1);
-        } : (isRech && meta.toggleEffect ? s => { _sbState(s).rechargeSpent[key] = true; } : null)
-      }) : null
+      controlBuilder: needsControl ? right => {
+        if (hasEffectControl) {
+          _sbBuildEffectControls(right, {
+            item: act, meta, sb, profile, session, key,
+            blocked, zoneBlocked: blocked, blockReason: "Cannot take actions right now",
+            resById, limMax, limRem, isRech, rechSpent,
+            spendFn: (!meta.resourceId && !isRech && limMax > 0) ? s => {
+              const cur = _sbState(s);
+              cur.limitedSpent[key] = Math.min(limMax, (Number(cur.limitedSpent[key]) || 0) + 1);
+            } : (isRech && meta.toggleEffect ? s => { _sbState(s).rechargeSpent[key] = true; } : null)
+          });
+        } else if (hasWeaponAttack) {
+          const atkBtn = appendText(right, "button", "Attack");
+          atkBtn.type = "button";
+          atkBtn.className = "swActionUseBtn";
+          atkBtn.dataset.sbAttackBtn = act.name;
+          atkBtn.disabled = blocked;
+          if (blocked) _sbAppendDisabledReasonPill(right, atkBtn, "Cannot take actions right now");
+          atkBtn.addEventListener("click", ev => {
+            openStatblockWeaponAttack(ev.currentTarget, act, profile, session, { phase: "action" });
+          });
+        }
+      } : null
     });
   });
 
@@ -905,7 +946,13 @@ function renderStatblockActions(profile, session) {
     const limRem = Math.max(0, limMax - limSpent);
     const isRech = Boolean(meta.rechargeMin);
     const rechSpent = Boolean(st.rechargeSpent[key]);
-    const needsControl = Boolean(isRech || limMax > 0 || meta.toggleEffect || meta.activeEffect || meta.resourceId);
+    const hasEffectControl = Boolean(isRech || limMax > 0 || meta.toggleEffect || meta.activeEffect || meta.resourceId);
+    const hasWeaponAttack = Boolean(
+      ba.attack &&
+      (Number.isFinite(Number(ba.attack.toHit)) || (Array.isArray(ba.attack.hits) && ba.attack.hits.length)) &&
+      typeof openStatblockWeaponAttack === "function"
+    );
+    const needsControl = Boolean(hasEffectControl || hasWeaponAttack);
 
     const summary = _prefixUsage(_sbFormatAttackSummary(ba, profile, session), meta, limMax, limRem, isRech, rechSpent);
     _sbRenderActionRow(bonusCol, {
@@ -915,15 +962,29 @@ function renderStatblockActions(profile, session) {
       categoryLabel: "Bonus Action",
       profile,
       session,
-      controlBuilder: needsControl ? right => _sbBuildEffectControls(right, {
-        item: ba, meta, sb, profile, session, key,
-        blocked, zoneBlocked: blocked, blockReason: "Cannot take bonus actions right now",
-        resById, limMax, limRem, isRech, rechSpent,
-        spendFn: (!meta.resourceId && !isRech && limMax > 0) ? s => {
-          const cur = _sbState(s);
-          cur.limitedSpent[key] = Math.min(limMax, (Number(cur.limitedSpent[key]) || 0) + 1);
-        } : (isRech && meta.toggleEffect ? s => { _sbState(s).rechargeSpent[key] = true; } : null)
-      }) : null
+      controlBuilder: needsControl ? right => {
+        if (hasEffectControl) {
+          _sbBuildEffectControls(right, {
+            item: ba, meta, sb, profile, session, key,
+            blocked, zoneBlocked: blocked, blockReason: "Cannot take bonus actions right now",
+            resById, limMax, limRem, isRech, rechSpent,
+            spendFn: (!meta.resourceId && !isRech && limMax > 0) ? s => {
+              const cur = _sbState(s);
+              cur.limitedSpent[key] = Math.min(limMax, (Number(cur.limitedSpent[key]) || 0) + 1);
+            } : (isRech && meta.toggleEffect ? s => { _sbState(s).rechargeSpent[key] = true; } : null)
+          });
+        } else if (hasWeaponAttack) {
+          const atkBtn = appendText(right, "button", "Attack");
+          atkBtn.type = "button";
+          atkBtn.className = "swActionUseBtn";
+          atkBtn.dataset.sbAttackBtn = ba.name;
+          atkBtn.disabled = blocked;
+          if (blocked) _sbAppendDisabledReasonPill(right, atkBtn, "Cannot take bonus actions right now");
+          atkBtn.addEventListener("click", ev => {
+            openStatblockWeaponAttack(ev.currentTarget, ba, profile, session, { phase: "bonus" });
+          });
+        }
+      } : null
     });
   });
   if (!bonusList.length) {
@@ -994,9 +1055,8 @@ function renderStatblockActions(profile, session) {
     resetBtn.type = "button";
     resetBtn.className = "sbResetBtn";
     resetBtn.disabled = legRem >= legMax;
-    if (legRem >= legMax) resetBtn.title = "Legendary actions already full";
     resetBtn.addEventListener("click", () => {
-      update("Reset Legendary Actions", s => { _sbState(s).legendaryUsed = 0; });
+      _sbUpdate(_sbSurf, "Reset Legendary Actions", s => { _sbState(s).legendaryUsed = 0; });
     });
 
     sb.legendary.actions.forEach((la, idx) => {
@@ -1033,9 +1093,9 @@ function renderStatblockActions(profile, session) {
           useBtn.type = "button";
           useBtn.className = "swActionUseBtn";
           useBtn.disabled = legBlocked;
-          if (legBlocked) useBtn.title = legReason;
+          if (legBlocked) _sbAppendDisabledReasonPill(right, useBtn, legReason);
           useBtn.addEventListener("click", () => {
-            update(`Used Legendary Action: ${la.name}`, s => {
+            _sbUpdate(_sbSurf, `Used Legendary Action: ${la.name}`, s => {
               const cur = _sbState(s);
               cur.legendaryUsed = Math.min(legMax, (Number(cur.legendaryUsed) || 0) + cost);
               if (meta.activeEffect) _sbPushActiveEffect(s, meta.activeEffect, meta, la, sb, profile, session);
@@ -1278,10 +1338,9 @@ function renderStatblockActions(profile, session) {
           const b = appendText(btns, "button", delta > 0 ? "+" + delta : "−" + Math.abs(delta));
           b.type = "button";
           b.disabled = next === curHp;
-          if (b.disabled) b.title = delta < 0 ? "Already at 0 HP" : "Already at max HP";
           b.setAttribute("aria-label", `${delta > 0 ? "Heal" : "Damage"} ${comp.name} by ${Math.abs(delta)}`);
           b.addEventListener("click", () => {
-            update(`Updated ${comp.name} HP`, s => { _sbState(s).componentHp[comp.name] = next; });
+            _sbUpdate(_sbSurf, `Updated ${comp.name} HP`, s => { _sbState(s).componentHp[comp.name] = next; });
           });
         }
       }
@@ -1404,7 +1463,15 @@ function renderStatblockBinder(profile, session) {
     appendText(row, "dd", v);
   }
   if (sb.notes) {
-    appendText(sbPanel, "p", sb.notes).className = "infoRules";
+    const notesWrap = appendText(sbPanel, "div", "");
+    notesWrap.className = "infoRules";
+    if (typeof renderFormattedRuleText === "function") {
+      renderFormattedRuleText(notesWrap, sb.notes);
+    } else if (typeof renderRules === "function") {
+      renderRules(notesWrap, sb.notes);
+    } else {
+      appendText(notesWrap, "p", sb.notes);
+    }
   }
 }
 

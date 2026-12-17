@@ -9,8 +9,8 @@
 
 const SW5E_ABOUT_CREDITS = Object.freeze({
   app: Object.freeze({
-    name: "SW5e Character Viewer",
-    summary: "Offline-first Progressive Web App for Star Wars 5th Edition character sheets, statblocks, and companions.",
+    name: "SW5e Datapad",
+    summary: "Offline-first Progressive Web App for Star Wars 5th Edition character sheets, companions, statblocks, and GM encounter tracking.",
     facts: Object.freeze([
       Object.freeze({ label: "Architecture", value: "Vanilla HTML, CSS, and JavaScript PWA — zero external CDNs or telemetry" }),
       Object.freeze({ label: "Development", value: "Built using Google Neon for coding only — all artwork is gathered from existing SW5e projects" }),
@@ -191,7 +191,7 @@ function _ensureAboutModal() {
   dlg.setAttribute("aria-labelledby", "aboutModalTitle");
   dlg.innerHTML = [
     '<div class="dialogHeader">',
-    '  <div><h2 id="aboutModalTitle" tabindex="-1">About &amp; credits</h2><div id="aboutModalSub" class="muted">Offline-first SW5e Character Viewer PWA</div></div>',
+    '  <div><h2 id="aboutModalTitle" tabindex="-1">About &amp; credits</h2><div id="aboutModalSub" class="muted">Offline-first SW5e Datapad PWA</div></div>',
     '  <button type="button" id="closeAboutModal" class="dialogClose" aria-label="Close"><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>',
     '</div>',
     '<div id="aboutModalBody" class="dialogBody aboutBody"></div>',
@@ -229,14 +229,26 @@ function renderAboutModal() {
   appSec.setAttribute("aria-labelledby", "aboutAppHeading");
 
   const appHead = document.createElement("div");
-  appHead.className = "aboutSectionHead";
+  appHead.className = "aboutSectionHead aboutAppHead";
+  const appBrand = document.createElement("div");
+  appBrand.className = "aboutAppBrand";
+  const appEmblem = document.createElement("img");
+  appEmblem.className = "aboutBrandEmblem";
+  appEmblem.src = "./icons/sw5e-logo-icon.svg";
+  appEmblem.alt = "";
+  appEmblem.width = 44;
+  appEmblem.height = 44;
+  appEmblem.decoding = "async";
+  appEmblem.draggable = false;
+  appEmblem.setAttribute("aria-hidden", "true");
   const appTitle = document.createElement("h3");
   appTitle.id = "aboutAppHeading";
   appTitle.textContent = SW5E_ABOUT_CREDITS.app.name;
+  appBrand.append(appEmblem, appTitle);
   const appBadge = document.createElement("span");
   appBadge.className = "aboutBadge";
   appBadge.textContent = "Offline PWA";
-  appHead.append(appTitle, appBadge);
+  appHead.append(appBrand, appBadge);
   appSec.appendChild(appHead);
 
   const appLead = document.createElement("p");
@@ -248,7 +260,7 @@ function renderAboutModal() {
   factsDl.className = "aboutFacts";
   for (const fact of SW5E_ABOUT_CREDITS.app.facts) {
     const row = document.createElement("div");
-    row.className = "aboutFactRow";
+    row.className = "aboutFactEntry";
     const dt = document.createElement("dt");
     dt.textContent = fact.label;
     const dd = document.createElement("dd");

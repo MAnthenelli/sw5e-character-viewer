@@ -369,19 +369,22 @@
 }
 
 .gmRailItem.is-acting {
-  border-color: var(--gold);
+  border-color: var(--line);
+  border-left: 2px solid var(--gold);
   background: var(--gold-soft);
 }
 
 .gmRailItem.is-inspecting {
-  border-color: var(--blue);
+  border-color: var(--line);
+  border-left: 2px solid var(--blue);
   background: var(--blue-soft);
 }
 
 .gmRailItem.is-acting.is-inspecting {
-  border-color: var(--gold);
+  border-color: var(--line);
+  border-left: 2px solid var(--gold);
   background: var(--gold-soft);
-  box-shadow: 0 0 0 1.5px var(--blue);
+  box-shadow: inset 0 0 0 1px var(--blue);
 }
 
 .gmRailItem.is-acted:not(.is-acting) {
@@ -390,27 +393,25 @@
 
 .gmRailInit {
   flex: 0 0 auto;
-  min-width: 34px;
-  height: 34px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--line);
-  background: var(--panel);
+  min-width: 24px;
+  padding-top: 2px;
+  border: 0;
+  background: transparent;
   color: var(--text);
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   font-size: var(--fs-base);
   font-weight: 750;
   font-variant-numeric: tabular-nums;
+  line-height: 1.25;
 }
 
 .gmRailItem.is-acting .gmRailInit {
-  border-color: var(--gold);
   color: var(--gold);
 }
 
 .gmRailItem.is-inspecting:not(.is-acting) .gmRailInit {
-  border-color: var(--blue);
   color: var(--blue);
 }
 
@@ -1660,7 +1661,7 @@ button.gmOvSideBtn.is-selected {
 }
 
 .gmOvTh {
-  padding: 8px 10px;
+  padding: 5px 8px;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
   color: var(--muted);
@@ -1715,8 +1716,8 @@ button.gmOvSideBtn.is-selected {
 }
 
 .gmOvCell {
-  padding: 9px 10px;
-  vertical-align: top;
+  padding: 4px 8px;
+  vertical-align: middle;
   min-width: 0;
 }
 
@@ -1771,7 +1772,90 @@ button.gmOvSideBtn.is-selected {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  margin-top: 5px;
+  margin-top: 4px;
+}
+
+.gmOvTagRow:empty {
+  display: none;
+  margin-top: 0;
+}
+
+.gmOvSideBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 5px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.gmOvSideBtn:hover,
+.gmOvSideBtn.is-selected {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.gmOvSideDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex-shrink: 0;
+}
+
+.gmOvSideBtn.is-party,
+.gmOvSideBtn.is-ally {
+  color: var(--green);
+}
+
+.gmOvSideBtn.is-party .gmOvSideDot,
+.gmOvSideBtn.is-ally .gmOvSideDot {
+  background: var(--green);
+}
+
+.gmOvSideBtn.is-enemy {
+  color: var(--red);
+}
+
+.gmOvSideBtn.is-enemy .gmOvSideDot {
+  background: var(--red);
+}
+
+.gmOvOverflowBtn {
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0 5px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--control);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gmOvOverflowBtn:hover,
+.gmOvOverflowBtn[aria-expanded="true"] {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
+.gmOvOverflowMenu {
+  z-index: 60;
 }
 
 .gmOvDefPill {
@@ -1855,9 +1939,9 @@ button.gmOvSideBtn.is-selected {
 }
 
 .gmOvAcBtn {
-  min-width: 40px;
-  min-height: 36px;
-  padding: 4px 8px;
+  min-width: 34px;
+  min-height: 28px;
+  padding: 2px 6px;
   border-radius: var(--r-sm);
   border: 1px solid var(--line);
   background: var(--panel);
@@ -1881,8 +1965,8 @@ button.gmOvSideBtn.is-selected {
 .gmOvHpBtn {
   width: 100%;
   min-width: 118px;
-  min-height: 38px;
-  padding: 6px 8px;
+  min-height: 30px;
+  padding: 3px 7px;
   border-radius: var(--r-sm);
   border: 1px solid var(--line);
   background: var(--panel);
@@ -1890,7 +1974,7 @@ button.gmOvSideBtn.is-selected {
   font: inherit;
   cursor: pointer;
   display: grid;
-  gap: 5px;
+  gap: 4px;
   text-align: left;
 }
 
@@ -1923,8 +2007,8 @@ button.gmOvSideBtn.is-selected {
 
 .gmOvSaveBtn {
   position: relative;
-  min-height: 40px;
-  padding: 4px 3px;
+  min-height: 30px;
+  padding: 2px 2px;
   border-radius: var(--r-sm);
   border: 1px solid var(--line);
   background: var(--panel);
@@ -2276,19 +2360,22 @@ button.gmOvSideBtn.is-selected {
 .gmHpModeBar {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 2px;
+  border-bottom: 1px solid var(--line);
 }
 
 .gmHpModeBtn {
-  min-height: 34px;
-  padding: 5px 12px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--line);
-  background: var(--control);
-  color: var(--text);
+  min-height: 32px;
+  padding: 5px 10px 6px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
   font: inherit;
   font-size: var(--fs-sm);
-  font-weight: 650;
+  font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -2297,14 +2384,19 @@ button.gmOvSideBtn.is-selected {
 }
 
 .gmHpModeBtn:hover {
-  background: var(--control-hover);
-  border-color: var(--edge);
+  color: var(--text);
+  background: var(--hover);
 }
 
 .gmHpModeBtn.is-selected {
-  border-color: var(--blue);
-  background: var(--blue-soft);
   color: var(--blue);
+  border-bottom-color: var(--blue);
+  background: transparent;
+  font-weight: 700;
+}
+
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .gmHpModeBtn.is-selected {
+  text-shadow: 0 0 8px var(--blue-soft);
 }
 
 .gmHpInputRow {
@@ -2336,17 +2428,21 @@ button.gmOvSideBtn.is-selected {
 }
 
 .gmHpQuickGroup {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 0;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  background: var(--surface);
 }
 
 .gmHpQuickBtn {
   min-height: 34px;
   padding: 4px 10px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border-radius: 0;
+  border: 0;
+  background: transparent;
   color: var(--text);
   font: inherit;
   font-size: var(--fs-xs);
@@ -2356,8 +2452,11 @@ button.gmOvSideBtn.is-selected {
   white-space: nowrap;
 }
 
+.gmHpQuickBtn:not(:first-child) {
+  box-shadow: inset 1px 0 0 var(--line);
+}
+
 .gmHpQuickBtn:hover {
-  border-color: var(--blue);
   background: var(--blue-soft);
   color: var(--blue);
 }
@@ -2419,9 +2518,50 @@ button.gmOvSideBtn.is-selected {
   color: var(--panel);
 }
 
-.gmHpApplyBtn:disabled {
-  opacity: 0.45;
+.gmHpApplyBtn:disabled,
+.gmHpApplyBtn.is-damage:disabled,
+.gmHpApplyBtn.is-heal:disabled,
+.gmHpApplyBtn.is-primary:disabled,
+.gmHpApplyBtn.is-half:disabled {
+  border-color: var(--line);
+  background: var(--control);
+  color: var(--muted);
+  opacity: 0.72;
   cursor: not-allowed;
+}
+
+.gmHpTypePickerBtn {
+  min-height: 28px;
+  padding: 3px 9px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--edge);
+  background: var(--control);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.gmHpTypePickerBtn:hover,
+.gmHpTypePickerBtn.is-open {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
+.gmHpTypePickerPanel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 7px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
 }
 
 .gmHpDamageOpts {
@@ -2850,42 +2990,48 @@ button.gmOvSideBtn.is-selected {
 }
 
 .gmCondGrid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  overflow: hidden;
   min-width: 0;
 }
 
 .gmCondOptBtn {
   min-height: 30px;
-  padding: 4px 10px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--line);
+  padding: 5px 9px;
+  border-radius: 0;
+  border: 0;
   background: var(--surface);
   color: var(--text);
   font: inherit;
   font-size: var(--fs-xs);
-  font-weight: 650;
+  font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  justify-content: space-between;
   gap: 5px;
   white-space: nowrap;
+  text-align: left;
 }
 
 .gmCondOptBtn:hover {
-  border-color: var(--blue);
   background: var(--hover);
+  color: var(--blue);
 }
 
 .gmCondOptBtn.is-active-on-actor {
-  border-color: var(--gold);
+  box-shadow: inset 2px 0 0 var(--gold);
 }
 
 .gmCondOptBtn.is-selected {
-  border-color: var(--blue);
   background: var(--blue-soft);
   color: var(--blue);
+  font-weight: 700;
 }
 
 .gmCondOptTag {
@@ -4599,20 +4745,22 @@ button.gmOvSideBtn.is-selected {
 .gmSquadMemberControls {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 3px;
   min-width: 0;
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
 }
 
 .gmSquadMiniBtn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 30px;
-  padding: 3px 8px;
-  border: 1px solid var(--line);
+  min-height: 26px;
+  padding: 2px 7px;
+  border: 1px solid transparent;
   border-radius: var(--r-sm);
-  background: var(--control);
-  color: var(--text);
+  background: transparent;
+  color: var(--muted);
   font: inherit;
   font-size: var(--fs-xs);
   font-weight: 600;
@@ -6173,9 +6321,15 @@ button.gmOvSideBtn.is-selected {
 
 :is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) #gmWorkspace .gmHeaderTitle,
 :is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) #gmWorkspace .gmEmptyCard h2,
-:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) #gmWorkspace .gmStageCardTitle {
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) #gmWorkspace .gmStageCardTitle,
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) #gmWorkspace .gmTurnStatusTitle {
   font-family: var(--sw-font-display-header);
   letter-spacing: 0.02em;
+}
+
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) #gmWorkspace .gmTurnStatusTitle {
+  font-size: 20px;
+  line-height: 1.15;
 }
 
 [data-faction] #gmWorkspace .gmHeader,
@@ -6303,6 +6457,8 @@ button.gmOvSideBtn.is-selected {
   gap: 6px;
   flex-wrap: nowrap;
   flex-shrink: 0;
+  margin-inline-start: auto;
+  justify-content: flex-end;
 }
 
 .gmTurnStatusLine .gmDetailHeaderRight .gmBtn,
@@ -6968,7 +7124,8 @@ button.gmOvSideBtn.is-selected {
   font-variant-numeric: tabular-nums;
 }
 
-.gmTargetStatBadge.is-save {
+.gmTargetStatBadge.is-save,
+.gmTargetStatBadge.is-blue {
   border-color: var(--blue);
   background: var(--blue-soft);
   color: var(--blue);
@@ -6979,7 +7136,8 @@ button.gmOvSideBtn.is-selected {
   color: var(--blue);
 }
 
-.gmTargetStatBadge.is-gold {
+.gmTargetStatBadge.is-gold,
+.gmTargetStatBadge.is-warn {
   border-color: var(--gold);
   background: var(--gold-soft);
   color: var(--gold);
@@ -8326,19 +8484,18 @@ body[data-theme="ship-hud"] .gmReturnBar {
   flex: 1 1 auto;
 }
 
-.gmActionModalFooter {
-  display: flex;
+#gmActionResolutionModal .dialogFooter {
   align-items: center;
   justify-content: space-between;
+  flex-wrap: nowrap;
   gap: 10px;
-  padding: 12px 18px;
-  border-top: 1px solid var(--line);
-  background: var(--overlay-surface, var(--surface));
   flex-shrink: 0;
 }
 
-.gmActionModalFooter .gmTargetApplyBtn {
+#gmActionResolutionModal .dialogFooter .gmTargetApplyBtn {
   min-width: 150px;
+  width: auto;
+  flex: 0 0 auto;
 }
 
 .gmModalStep {
@@ -9608,9 +9765,9 @@ dialog.gmInitiativeModal > .dialogHeader h2 {
 }
 
 .gmCoverChip.is-selected.is-full {
-  border-color: var(--red);
-  background: var(--red-soft);
-  color: var(--red);
+  border-color: var(--gold);
+  background: var(--gold-soft);
+  color: var(--gold);
   font-weight: 700;
 }
 
@@ -11436,7 +11593,6 @@ dialog.gmInitiativeModal > .dialogHeader h2 {
 /* ---------- Pass 7.17z.7: Combat Log Drawer, Hidden Combatants, Quick Edits & Round-1 Multi-Turn ---------- */
 
 .gmCombatLogBtn.is-open,
-.gmOvQuickEditBtn.is-active,
 .gmQuickEditToggleBtn.is-active {
   background: var(--blue-soft);
   border-color: var(--blue);
@@ -11579,9 +11735,10 @@ dialog.gmInitiativeModal > .dialogHeader h2 {
 /* Initiative Rail Row + Hide/Reveal + Extra R1 Turn */
 
 .gmRailRow {
+  position: relative;
   display: flex;
   align-items: stretch;
-  gap: 6px;
+  gap: 0;
 }
 
 .gmRailRow > .gmRailItem {
@@ -11590,13 +11747,15 @@ dialog.gmInitiativeModal > .dialogHeader h2 {
 }
 
 .gmRailHideBtn {
-  flex: 0 0 auto;
-  align-self: center;
-  min-height: 30px;
-  padding: 4px 8px;
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  min-height: 24px;
+  padding: 2px 7px;
   border-radius: var(--r-sm);
   border: 1px solid var(--line);
-  background: var(--control);
+  background: var(--surface);
   color: var(--muted);
   font-size: var(--fs-xs);
   font-weight: 600;
@@ -11605,6 +11764,16 @@ dialog.gmInitiativeModal > .dialogHeader h2 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.gmRailRow:hover .gmRailHideBtn,
+.gmRailRow:focus-within .gmRailHideBtn,
+.gmRailHideBtn.is-hidden {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .gmRailHideBtn:hover {
@@ -11618,8 +11787,7 @@ dialog.gmInitiativeModal > .dialogHeader h2 {
   outline-offset: 2px;
 }
 
-.gmRailHideBtn.is-hidden,
-.gmOvHideBtn.is-hidden {
+.gmRailHideBtn.is-hidden {
   background: var(--gold-soft);
   border-color: var(--gold);
   color: var(--gold);
@@ -12305,4 +12473,695 @@ tr.gmOvRow.is-gm-hidden {
   color: var(--muted);
   font-size: var(--fs-xs);
   font-weight: 600;
+}
+
+
+/* ---------- Pass M7p.10d: Encounter Import Library Interconnect & Detached Recovery ---------- */
+
+.gmTag.is-added {
+  border-color: var(--green);
+  background: var(--green-soft);
+  color: var(--green);
+  font-weight: 650;
+}
+
+.gmTag.is-linked {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  color: var(--blue);
+  font-weight: 650;
+}
+
+.gmImportLibrarySection {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.gmImportLibraryHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gmImportLibraryList {
+  display: grid;
+  gap: 6px;
+}
+
+.gmImportLibraryRow {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+}
+
+.gmImportLibraryRow.is-companion {
+  margin-left: 16px;
+  background: var(--surface);
+}
+
+.gmImportLibraryRowMain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.gmImportLibraryInfo {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.gmImportLibraryTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.gmImportLibraryName {
+  font-size: var(--fs-base);
+  font-weight: 650;
+  color: var(--text);
+}
+
+.gmImportLibrarySub {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.gmImportLibraryMeta {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.gmImportLibraryControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.gmImportDecisionGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+
+.gmImportDecisionBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.gmImportDecisionBtn:hover {
+  background: var(--hover);
+}
+
+.gmImportDecisionBtn.is-selected {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  color: var(--blue);
+  font-weight: 700;
+}
+
+.gmImportCandidateBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.gmImportCandidateLabel {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.gmImportCandidateBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--control);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.gmImportCandidateBtn:hover {
+  background: var(--control-hover);
+  border-color: var(--edge);
+}
+
+.gmImportCandidateBtn.is-selected {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  color: var(--blue);
+  font-weight: 700;
+}
+
+.gmDetachedLinkBar {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gmDetachedLinkPills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.gmChoicePill.is-suggested {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
+.gmCompactSearchInput {
+  min-height: 34px;
+  max-width: 260px;
+  font-size: var(--fs-sm);
+}
+
+
+/* ---------- Pass M7p.10f.3: CRPG Tactical Combat HUD Polish & Calmer Modal Readout ---------- */
+
+/* 1. CRPG Action-Economy Semantic Geometric Grammar (#gmTurnControlBar & Squad Strip) */
+.gmEconStatusPill {
+  gap: 6px;
+}
+
+.gmEconGlyph {
+  flex: 0 0 auto;
+  display: inline-block;
+  vertical-align: middle;
+  background: currentColor;
+}
+
+.gmEconGlyph.is-action {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.gmEconGlyph.is-bonus {
+  width: 9px;
+  height: 8px;
+  clip-path: polygon(50% 0%, 0% 100%, 100% 100%);
+}
+
+.gmEconGlyph.is-reaction {
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  transform: rotate(45deg);
+}
+
+.gmEconGlyph.is-move {
+  width: 10px;
+  height: 4px;
+  border-radius: var(--r-pill);
+}
+
+.gmEconGlyph.is-legendary {
+  width: 9px;
+  height: 9px;
+  clip-path: polygon(50% 0%, 66% 34%, 100% 50%, 66% 66%, 50% 100%, 34% 66%, 0% 50%, 34% 34%);
+}
+
+.gmEconStatusPill.is-slot-action.is-ready {
+  border-color: var(--green);
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.gmEconStatusPill.is-slot-bonus.is-ready {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+.gmEconStatusPill.is-slot-reaction.is-ready {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
+.gmEconStatusPill.is-spent .gmEconGlyph {
+  opacity: 0.45;
+}
+
+.gmSquadEconChip.is-slot-action.is-ready {
+  border-color: var(--green);
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.gmSquadEconChip.is-slot-bonus.is-ready {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+.gmSquadEconChip.is-slot-reaction.is-ready {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
+.gmTurnControlBar .gmEconBar {
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+/* 2. CRPG Left Initiative Rail Hierarchy (Active --gold vs. Inspected --blue + HP Micro-Bar) */
+.gmRailItem.is-acting {
+  box-shadow: inset 3px 0 0 var(--gold);
+}
+
+.gmRailItem.is-inspecting:not(.is-acting) {
+  box-shadow: inset 3px 0 0 var(--blue);
+}
+
+.gmRailItem.is-acting.is-inspecting {
+  box-shadow: inset 3px 0 0 var(--gold), 0 0 0 1.5px var(--blue);
+}
+
+.gmRailHpBar {
+  display: block;
+  width: 100%;
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: var(--track);
+  overflow: hidden;
+  margin-top: 1px;
+}
+
+.gmRailHpFill {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pill);
+  transition: width 0.16s ease;
+}
+
+.gmRailHpFill.is-high {
+  background: var(--green);
+}
+
+.gmRailHpFill.is-mid {
+  background: var(--gold);
+}
+
+.gmRailHpFill.is-low {
+  background: var(--red);
+}
+
+.gmTag.is-cond-count {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+/* 3. Calmer #gmActionResolutionModal Tactical Readout & Inline Disabled-CTA Hint */
+#gmActionResolutionModal .gmModalStep {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  padding: 12px 2px;
+}
+
+#gmActionResolutionModal .gmModalStep:first-of-type {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+#gmActionResolutionModal .gmModalStep.is-gated {
+  border: 0;
+  border-top: 1px dashed var(--edge);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  padding: 10px 12px;
+}
+
+#gmActionResolutionModal .gmModalTargetMath {
+  font-size: var(--fs-base);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.gmModalFooterHint {
+  margin-left: auto;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  line-height: 1.3;
+  text-align: right;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.gmDelegatedChoiceBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: var(--r-sm);
+}
+
+/* ============================================================================
+ * Pass M7p.39l — Phased #gmActionResolutionModal Menu Evolution & Breadcrumbs
+ * ============================================================================ */
+.gmActionModalBreadcrumbs {
+  margin: 0;
+  padding: 8px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+.gmActionModalBreadcrumbs .stepBreadcrumbBack,
+.gmActionModalBreadcrumbs .stepBreadcrumbNode {
+  min-height: 40px;
+}
+
+.gmModalStepPane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gmModalPrepareRiders,
+.gmModalPostRiders {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+
+.gmModalPrepareRiderGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gmModalPrepareRiders .gmTargetQuickBtn,
+.gmModalPrepareRiders .gmFireModePill,
+.gmModalPostRiders .gmGuidedChoiceChip {
+  min-height: 40px;
+}
+
+.gmModalResourcePlanStrip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+
+.gmModalResourcePlanStrip .gmTargetStatBadge.is-gold {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+.gmModalResourceBlockerBanner {
+  padding: 8px 12px;
+  border: 1px solid var(--gold);
+  border-radius: var(--r-sm);
+  background: var(--gold-soft);
+  color: var(--ink);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+/* ============================================================================
+ * Pass M7p.39m.5 — #gmActionResolutionModal Live Rider Math & Include/Included Toggles
+ * ============================================================================ */
+.gmRiderToggleBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+}
+
+.gmRiderToggleBtn.is-included {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  color: var(--text);
+}
+
+.gmRiderToggleLabel {
+  line-height: 1.25;
+}
+
+.gmRiderToggleState {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: var(--control);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.gmRiderToggleState.is-included {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
+.gmModalPrepareRiderSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--blue);
+  border-radius: var(--r-sm);
+  background: var(--blue-soft);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.gmModalPrepareRiderSummaryText {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.gmModalPostRollAdjust {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+
+.gmModalPostRollAdjust .gmTargetQuickBtn {
+  min-height: 40px;
+}
+
+.gmGuidedRiderMeta {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+
+/* ---------- Pass M7p.UIC.6: GM Workspace Solo, Squad & Modal Convergence ---------- */
+
+/* UT-GM-2 (DS-2 GM half): Strip outer .panel card borders when Play Surface mounts inside GM hosts */
+.gmTurnPlaySurfaceHost .playSurface.gmTurnPlaySurface .panel,
+[data-theme] .gmTurnPlaySurfaceHost .playSurface.gmTurnPlaySurface .panel {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
+}
+
+.gmTurnPlaySurfaceHost .playSurface.gmTurnPlaySurface .combatLayout,
+.gmTurnPlaySurfaceHost .playSurface.gmTurnPlaySurface .playSurfaceResources {
+  padding-top: 10px;
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.gmTurnPlaySurfaceHost .playSurface.gmTurnPlaySurface .combatLayout:first-child {
+  padding-top: 0;
+  margin-top: 0;
+  border-top: 0;
+}
+
+/* CV-09: Keep [+ Temp HP] on row 1 at 1280x900 inside GM Play Surface hosts (mirrors #compPlaySurfaceHost) */
+.gmTurnPlaySurfaceHost .healthControls {
+  gap: 6px;
+}
+
+.gmTurnPlaySurfaceHost .healthControls .hpAmount input {
+  width: 3.3em;
+  min-width: 3.3em;
+  padding: 5px 6px;
+}
+
+.gmTurnPlaySurfaceHost .healthControls button {
+  padding: 6px 9px;
+  font-size: var(--fs-sm);
+}
+
+/* CV-10: Compact inline squad-aggregate row */
+.gmSquadAggregateRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.gmDetailTile--inline {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 10px;
+  min-height: 0;
+}
+
+.gmDetailTile--inline .gmStatLabel {
+  font-size: var(--fs-xs);
+}
+
+.gmDetailTile--inline .gmStatValue {
+  font-size: var(--fs-sm);
+}
+
+/* UT-GM-5: Compact inline Multiattack badge, hairline strip, and grouped targets */
+.gmModalMaInlineBadge {
+  font-size: var(--fs-xs);
+  letter-spacing: 0.02em;
+}
+
+.gmModalMultiattackBar.is-compact {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 4px 0 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.gmTargetGroupsWrap {
+  display: grid;
+  gap: 10px;
+}
+
+.gmTargetGroup {
+  display: grid;
+  gap: 6px;
+}
+
+.gmTargetGroup.is-opposing {
+  border-left: 2px solid var(--red);
+  padding-left: 10px;
+}
+
+.gmTargetGroup.is-allies {
+  border-left: 2px solid var(--blue);
+  padding-left: 10px;
+}
+
+.gmTargetGroupHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gmTargetGroupLabel {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.gmTargetGroupToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.gmTargetGroupToggle:hover {
+  color: var(--text);
+  background: var(--control-hover);
+}
+
+.gmTargetGroupToggle:focus-visible {
+  outline: 2.5px solid var(--blue);
+  outline-offset: 2px;
 }

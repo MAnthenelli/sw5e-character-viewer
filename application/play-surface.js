@@ -1201,12 +1201,330 @@ function _playerInitEnsureLoadedThen(fn) {
   }
 }
 
+let _playerOverridesOpenEntry = null;
+let _playerOverridesGlobalWired = false;
+
+function _playerInitCloseOverridesMenu(opts = {}) {
+  const entry = _playerOverridesOpenEntry;
+  if (!entry) return false;
+  _playerOverridesOpenEntry = null;
+  if (entry.panel) {
+    entry.panel.hidden = true;
+    entry.panel.style.left = "";
+    entry.panel.style.right = "";
+    entry.panel.classList.remove("align-left");
+  }
+  if (entry.btn) {
+    entry.btn.setAttribute("aria-expanded", "false");
+    if (opts.restoreFocus && entry.btn.isConnected) entry.btn.focus();
+  }
+  return true;
+}
+
+function _playerInitSetOverridesMenuOpen(btn, panel, open, opts = {}) {
+  if (!btn || !panel) return false;
+  const next = Boolean(open);
+  if (!next) {
+    if (_playerOverridesOpenEntry && _playerOverridesOpenEntry.panel === panel) {
+      return _playerInitCloseOverridesMenu(opts);
+    }
+    panel.hidden = true;
+    panel.style.left = "";
+    panel.style.right = "";
+    panel.classList.remove("align-left");
+    btn.setAttribute("aria-expanded", "false");
+    if (opts.restoreFocus && btn.isConnected) btn.focus();
+    return false;
+  }
+  if (_playerOverridesOpenEntry && _playerOverridesOpenEntry.panel !== panel) {
+    _playerInitCloseOverridesMenu();
+  }
+  panel.style.left = "";
+  panel.style.right = "";
+  panel.classList.remove("align-left");
+  panel.hidden = false;
+  btn.setAttribute("aria-expanded", "true");
+  _playerOverridesOpenEntry = { btn, panel };
+
+  const pr = panel.getBoundingClientRect();
+  const vw = document.documentElement.clientWidth || window.innerWidth || 1280;
+  if (pr.left < 12) {
+    panel.classList.add("align-left");
+    const prLeft = panel.getBoundingClientRect();
+    if (prLeft.right > vw - 12) {
+      panel.style.left = Math.round((vw - 12) - prLeft.right) + "px";
+    }
+  } else if (pr.right > vw - 12) {
+    panel.style.right = Math.round(pr.right - (vw - 12)) + "px";
+  }
+
+  if (opts.focusMode) {
+    const items = Array.from(panel.querySelectorAll('[role="menuitem"]')).filter(el => !el.disabled && !el.hidden && !el.closest("[hidden]"));
+    if (items.length) {
+      (opts.focusMode === "last" ? items[items.length - 1] : items[0]).focus();
+    }
+  }
+  return true;
+}
+
+function _playerInitEnsureOverridesGlobalListeners() {
+  if (_playerOverridesGlobalWired || typeof document === "undefined") return;
+  _playerOverridesGlobalWired = true;
+  document.addEventListener("click", event => {
+    const entry = _playerOverridesOpenEntry;
+    if (!entry) return;
+    if (!entry.panel || entry.panel.hidden || !entry.panel.isConnected) {
+      _playerOverridesOpenEntry = null;
+      return;
+    }
+    if (!entry.panel.contains(event.target) && event.target !== entry.btn && !(entry.btn && entry.btn.contains(event.target))) {
+      _playerInitCloseOverridesMenu();
+    }
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && _playerOverridesOpenEntry) {
+      event.preventDefault();
+      _playerInitCloseOverridesMenu({ restoreFocus: true });
+    }
+  });
+}
+
+function _playerInitStripMultiattackQtyPrefix(label) {
+  return String(label || "").replace(/^\s*\d+\s*[×x]\s*/i, "").trim() || String(label || "Step");
+}
+
+function _playerInitBuildOverridesMenu(econ, opts) {
+  const { isMainSheet, onOverrideSlot, onOverrideSpecialPool, onOverrideMaQuota, onResetEconomy } = opts;
+  const wrap = document.createElement("div");
+  wrap.className = "gmOverridesMenuWrap";
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  if (isMainSheet) btn.id = "playerOverridesBtn";
+  btn.className = "gmOverridesMenuBtn";
+  btn.dataset.playerOverridesBtn = "true";
+  btn.setAttribute("aria-haspopup", "menu");
+  btn.setAttribute("aria-expanded", "false");
+  if (isMainSheet) btn.setAttribute("aria-controls", "playerOverridesMenu");
+  const btnLbl = document.createElement("span");
+  btnLbl.textContent = "Overrides";
+  const chev = document.createElement("span");
+  chev.className = "gmMenuChevron";
+  chev.setAttribute("aria-hidden", "true");
+  chev.textContent = "▾";
+  btn.append(btnLbl, chev);
+
+  const panel = document.createElement("div");
+  if (isMainSheet) panel.id = "playerOverridesMenu";
+  panel.className = "gmOverridesMenuPanel";
+  panel.dataset.playerOverridesMenu = "true";
+  panel.setAttribute("role", "menu");
+  if (isMainSheet) panel.setAttribute("aria-labelledby", "playerOverridesBtn");
+  panel.hidden = true;
+
+  const mkItem = (labelText, metaText, disabled, attrs, onClick, extraClass = "") => {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "gmMenuItem" + (extraClass ? (" " + extraClass) : "");
+    item.setAttribute("role", "menuitem");
+    if (disabled) item.disabled = true;
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v != null) item.setAttribute(k, String(v));
+    }
+    const left = document.createElement("span");
+    left.textContent = labelText;
+    item.append(left);
+    if (metaText != null && metaText !== "") {
+      const meta = document.createElement("span");
+      meta.className = "gmOverridesItemMeta";
+      meta.textContent = String(metaText);
+      item.append(meta);
+    }
+    item.addEventListener("click", () => {
+      if (item.disabled) return;
+      _playerInitCloseOverridesMenu();
+      onClick();
+    });
+    return item;
+  };
+
+  const econGroup = document.createElement("div");
+  econGroup.className = "gmMenuGroup";
+  econGroup.dataset.playerOverridesGroup = "economy";
+  const econSecLbl = document.createElement("span");
+  econSecLbl.className = "gmOverridesSectionLabel";
+  econSecLbl.textContent = "Action Economy";
+  econGroup.append(econSecLbl);
+
+  // 1. Action override
+  const actionBlocked = Boolean(econ && (econ.lockedOut || econ.actionBlockedByShocked));
+  const actionReady = Boolean(econ ? (econ.actionsRemaining > 0 || econ.canContinueAttackAction) : true);
+  const actionMeta = actionBlocked
+    ? (econ.lockReason || "Blocked")
+    : (econ ? (econ.actionsRemaining + "/" + econ.actionsMax) : "1/1");
+  econGroup.append(mkItem(
+    actionReady ? "Spend Action" : "Refund Action",
+    actionMeta,
+    actionBlocked,
+    { "data-player-override-slot": "action" },
+    () => onOverrideSlot("action", actionReady)
+  ));
+
+  // 1b. Multiattack step quota overrides (when active)
+  const maState = econ?.multiattackState || null;
+  if (onOverrideMaQuota && maState && maState.hasStructuredSpec && maState.activeMode && Array.isArray(maState.quotas) && maState.quotas.length) {
+    for (const q of maState.quotas) {
+      const stepBaseName = _playerInitStripMultiattackQtyPrefix(q.label || q.actionName || "Step");
+      const canSpendStep = q.remaining > 0;
+      econGroup.append(mkItem(
+        (canSpendStep ? "Spend " : "Refund ") + stepBaseName,
+        actionBlocked ? (econ.lockReason || "Blocked") : (q.remaining + "/" + q.count),
+        actionBlocked,
+        { "data-player-override-ma-quota": q.key },
+        () => onOverrideMaQuota(q.key, stepBaseName, canSpendStep),
+        "gmOverridesSubItem"
+      ));
+    }
+  }
+
+  // 2. Bonus Action override
+  const bonusBlocked = Boolean(econ && (econ.lockedOut || econ.bonusBlockedByShocked));
+  const bonusReady = Boolean(econ ? econ.bonusActionsRemaining > 0 : true);
+  const bonusMeta = bonusBlocked
+    ? (econ.lockReason || "Blocked")
+    : (econ ? (econ.bonusActionsRemaining + "/" + econ.bonusActionsMax) : "1/1");
+  econGroup.append(mkItem(
+    bonusReady ? "Spend Bonus Action" : "Refund Bonus Action",
+    bonusMeta,
+    bonusBlocked,
+    { "data-player-override-slot": "bonus" },
+    () => onOverrideSlot("bonus", bonusReady)
+  ));
+
+  // 3. Reaction override (+ multi-reaction +1 refund)
+  const reactBlocked = Boolean(econ && (econ.lockedOut || econ.noReactions));
+  const rxPerRound = Math.max(1, Number(econ?.reactionsPerRound) || 1);
+  const rxRemaining = econ ? Math.max(0, Number(econ.reactionsRemainingThisRound ?? (econ.reactionUsed ? 0 : 1))) : 1;
+  const rxSpent = econ ? Math.max(0, Number(econ.reactionsSpentThisRound ?? (econ.reactionUsed ? 1 : 0))) : 0;
+  const rxTurnLocked = Boolean(econ && econ.reactionBlockedThisTurn);
+  const reactUsed = rxPerRound > 1 ? (rxRemaining <= 0) : Boolean(econ?.reactionUsed);
+  const shouldRefundRx = rxPerRound > 1 ? (rxRemaining <= 0 || (rxTurnLocked && rxSpent > 0)) : reactUsed;
+  const rxMeta = reactBlocked
+    ? (econ.lockReason || "Blocked")
+    : (rxPerRound > 1 ? (rxRemaining + "/" + rxPerRound) : (reactUsed ? "Used" : "Ready"));
+  econGroup.append(mkItem(
+    shouldRefundRx ? "Refund Reaction" : "Spend Reaction",
+    rxMeta,
+    reactBlocked,
+    { "data-player-override-slot": "reaction" },
+    () => onOverrideSlot("reaction", !shouldRefundRx)
+  ));
+  if (rxPerRound > 1 && rxSpent > 0 && rxRemaining > 0 && !reactBlocked) {
+    econGroup.append(mkItem(
+      "Refund +1 Reaction",
+      "+1",
+      false,
+      { "data-player-override-reaction-refund": "true" },
+      () => onOverrideSlot("reaction", false),
+      "gmOverridesSubItem"
+    ));
+  }
+
+  // 4. Special Reaction pools override (when present)
+  const specialPools = Array.isArray(econ?.specialReactionPools) ? econ.specialReactionPools : [];
+  if (onOverrideSpecialPool) {
+    for (const spPool of specialPools) {
+      if (!spPool || !spPool.id) continue;
+      const spBlocked = Boolean(reactBlocked);
+      const spSpentAll = spPool.cadence === "everyOtherTurn" ? !spPool.available : spPool.remaining <= 0;
+      const shouldRefundSp = spSpentAll || (rxTurnLocked && spPool.spent > 0);
+      econGroup.append(mkItem(
+        (shouldRefundSp ? "Refund " : "Spend ") + (spPool.label || "Special Reaction"),
+        spBlocked ? "Blocked" : (spPool.remaining + "/" + spPool.max),
+        spBlocked,
+        { "data-player-override-special-pool": spPool.id },
+        () => onOverrideSpecialPool(spPool, !shouldRefundSp)
+      ));
+      if (spPool.spent > 0 && spPool.remaining > 0 && !spBlocked) {
+        econGroup.append(mkItem(
+          "Refund +1 " + (spPool.label || "Special Reaction"),
+          "+1",
+          false,
+          { "data-player-override-special-refund": spPool.id },
+          () => onOverrideSpecialPool(spPool, false),
+          "gmOverridesSubItem"
+        ));
+      }
+    }
+  }
+
+  // 5. Object Interaction override
+  const oiBlocked = Boolean(econ && econ.lockedOut);
+  const oiCount = Math.max(0, Number(econ?.objectInteractionCount) || 0);
+  const oiUsed = Boolean(econ && (econ.objectInteractionUsed || oiCount > 0));
+  econGroup.append(mkItem(
+    oiUsed ? "Refund Object Interaction" : "Spend Object Interaction",
+    oiBlocked ? (econ.lockReason || "Blocked") : (oiUsed ? "Used" : "Ready"),
+    oiBlocked,
+    { "data-player-override-slot": "objectInteraction" },
+    () => onOverrideSlot("objectInteraction", !oiUsed)
+  ));
+
+  panel.append(econGroup);
+
+  if (onResetEconomy) {
+    const div = document.createElement("div");
+    div.className = "gmMenuDivider";
+    div.setAttribute("role", "separator");
+    const resetGroup = document.createElement("div");
+    resetGroup.className = "gmMenuGroup";
+    resetGroup.dataset.playerOverridesGroup = "reset";
+    resetGroup.append(mkItem(
+      "Reset Turn Economy",
+      "Full",
+      false,
+      { "data-player-override-slot": "reset" },
+      () => onResetEconomy()
+    ));
+    panel.append(div, resetGroup);
+  }
+
+  _playerInitEnsureOverridesGlobalListeners();
+  btn.addEventListener("click", () => {
+    _playerInitSetOverridesMenuOpen(btn, panel, panel.hidden);
+  });
+  btn.addEventListener("keydown", ev => {
+    if (ev.key === "ArrowDown") {
+      ev.preventDefault();
+      _playerInitSetOverridesMenuOpen(btn, panel, true, { focusMode: "first" });
+    } else if (ev.key === "ArrowUp") {
+      ev.preventDefault();
+      _playerInitSetOverridesMenuOpen(btn, panel, true, { focusMode: "last" });
+    }
+  });
+  panel.addEventListener("keydown", ev => {
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp" || ev.key === "Home" || ev.key === "End") {
+      const items = Array.from(panel.querySelectorAll('[role="menuitem"]')).filter(el => !el.disabled && !el.hidden && !el.closest("[hidden]"));
+      if (!items.length) return;
+      ev.preventDefault();
+      const idx = items.indexOf(document.activeElement);
+      if (ev.key === "Home") items[0].focus();
+      else if (ev.key === "End") items[items.length - 1].focus();
+      else if (ev.key === "ArrowDown") items[(idx + 1 + items.length) % items.length].focus();
+      else if (ev.key === "ArrowUp") items[(idx - 1 + items.length) % items.length].focus();
+    }
+  });
+
+  wrap.append(btn, panel);
+  return wrap;
+}
+
 function _playerInitBuildEconPills(econ, opts) {
-  const { isMainSheet, canToggle, onToggleSlot, onActionSurge } = opts;
+  const { isMainSheet, canMutate, onActionSurge, onSwitchMultiattackBranch } = opts;
   const frag = document.createDocumentFragment();
   const setId = (el, id) => { if (isMainSheet && id) el.id = id; };
 
-  // 1. Action / Attack pill
+  // 1. Action / Attack status pill (strictly non-interactive <span> matching #gmTurnControlBar; manual overrides live in Overrides ▾)
   const actionBlocked = Boolean(econ && (econ.lockedOut || econ.actionBlockedByShocked));
   const actionReady = Boolean(econ ? (econ.actionsRemaining > 0 || econ.canContinueAttackAction) : true);
   const actionLabel = econ
@@ -1214,61 +1532,85 @@ function _playerInitBuildEconPills(econ, opts) {
       ? ((econ.hasMultiattack ? "Multiattack " : "Attack ") + econ.attacksRemainingInAction + "/" + econ.attacksPerAction)
       : ("Action " + econ.actionsRemaining + "/" + econ.actionsMax))
     : "Action 1/1";
-  const actBtn = document.createElement(canToggle ? "button" : "span");
-  if (canToggle) {
-    actBtn.type = "button";
-    actBtn.disabled = actionBlocked;
-    actBtn.setAttribute("aria-pressed", String(!actionReady));
-    actBtn.addEventListener("click", () => onToggleSlot("action", actionReady));
-  }
-  setId(actBtn, "playerEconSlotAction");
-  actBtn.className = "gmEconStatusPill is-slot-action " + (actionBlocked ? "is-blocked" : (actionReady ? "is-ready" : "is-spent"));
-  actBtn.dataset.playerEconSlot = "action";
-  actBtn.dataset.playerEconState = actionBlocked ? "blocked" : (actionReady ? "ready" : "spent");
-  actBtn.append(_playerInitMakeGlyph("action"), document.createTextNode(actionLabel));
-  frag.append(actBtn);
+  const actPill = document.createElement("span");
+  setId(actPill, "playerEconSlotAction");
+  actPill.className = "gmEconStatusPill is-slot-action " + (actionBlocked ? "is-blocked" : (actionReady ? "is-ready" : "is-spent"));
+  actPill.dataset.playerEconSlot = "action";
+  actPill.dataset.playerEconState = actionBlocked ? "blocked" : (actionReady ? "ready" : "spent");
+  actPill.append(_playerInitMakeGlyph("action"), document.createTextNode(actionLabel));
+  frag.append(actPill);
 
-  // 2. Bonus Action pill
+  // 1b. Statblock / Companion Multiattack active branch & per-step quota status chips
+  const maState = econ?.multiattackState || null;
+  const maDisplayMode = maState?.activeMode || (maState?.hasStructuredSpec && Array.isArray(maState.modes) ? maState.modes[0] : null);
+  const maDisplayQuotas = (maState?.activeMode && Array.isArray(maState.quotas) && maState.quotas.length)
+    ? maState.quotas
+    : (maDisplayMode && Array.isArray(maDisplayMode.steps)
+      ? maDisplayMode.steps.map(st => ({ key: st.key, label: st.label, actionName: st.actionName, count: st.count, remaining: st.count, spent: 0, optional: Boolean(st.optional) }))
+      : []);
+  if (maState && maState.hasStructuredSpec && maDisplayMode && maDisplayQuotas.length) {
+    const strip = document.createElement("div");
+    setId(strip, "playerEconMultiattackStrip");
+    strip.className = "gmEconMultiattackStrip";
+    strip.setAttribute("role", "group");
+    strip.setAttribute("aria-label", "Multiattack routine quotas");
+    if (maState.modes.length >= 2 && !actionBlocked && canMutate && typeof onSwitchMultiattackBranch === "function") {
+      const activeId = maState.activeBranchId || maDisplayMode.id || "1";
+      const branchBtn = document.createElement("button");
+      branchBtn.type = "button";
+      setId(branchBtn, "playerEconMaBranchBtn");
+      branchBtn.className = "gmEconSlotBtn gmEconMaBranchBtn is-active";
+      branchBtn.dataset.playerEconMaBranchSwitch = activeId;
+      branchBtn.textContent = "Branch: " + maDisplayMode.label;
+      branchBtn.addEventListener("click", () => {
+        const curIdx = maState.modes.findIndex(m => m.id === activeId);
+        const nextMode = maState.modes[(curIdx + 1) % maState.modes.length] || maState.modes[0];
+        if (nextMode) onSwitchMultiattackBranch(nextMode.id, nextMode.label);
+      });
+      strip.append(branchBtn);
+    }
+    for (const q of maDisplayQuotas) {
+      const stepBaseName = _playerInitStripMultiattackQtyPrefix(q.label || q.actionName || "Step");
+      const isReady = q.remaining > 0;
+      const chip = document.createElement("span");
+      chip.className = "gmEconStatusPill " + (actionBlocked ? "is-blocked" : (isReady ? "is-ready" : "is-spent")) + (q.optional ? " is-optional" : "");
+      chip.dataset.playerEconMaQuota = q.key;
+      chip.dataset.playerEconMaRemaining = String(q.remaining);
+      chip.dataset.playerEconMaMax = String(q.count);
+      chip.textContent = stepBaseName + " " + q.remaining + "/" + q.count;
+      strip.append(chip);
+    }
+    frag.append(strip);
+  }
+
+  // 2. Bonus Action status pill (strictly non-interactive <span>)
   const bonusBlocked = Boolean(econ && (econ.lockedOut || econ.bonusBlockedByShocked));
   const bonusReady = Boolean(econ ? econ.bonusActionsRemaining > 0 : true);
   const bonusLabel = econ ? ("Bonus " + econ.bonusActionsRemaining + "/" + econ.bonusActionsMax) : "Bonus 1/1";
-  const bonusBtn = document.createElement(canToggle ? "button" : "span");
-  if (canToggle) {
-    bonusBtn.type = "button";
-    bonusBtn.disabled = bonusBlocked;
-    bonusBtn.setAttribute("aria-pressed", String(!bonusReady));
-    bonusBtn.addEventListener("click", () => onToggleSlot("bonus", bonusReady));
-  }
-  setId(bonusBtn, "playerEconSlotBonus");
-  bonusBtn.className = "gmEconStatusPill is-slot-bonus " + (bonusBlocked ? "is-blocked" : (bonusReady ? "is-ready" : "is-spent"));
-  bonusBtn.dataset.playerEconSlot = "bonus";
-  bonusBtn.dataset.playerEconState = bonusBlocked ? "blocked" : (bonusReady ? "ready" : "spent");
-  bonusBtn.append(_playerInitMakeGlyph("bonus"), document.createTextNode(bonusLabel));
-  frag.append(bonusBtn);
+  const bonusPill = document.createElement("span");
+  setId(bonusPill, "playerEconSlotBonus");
+  bonusPill.className = "gmEconStatusPill is-slot-bonus " + (bonusBlocked ? "is-blocked" : (bonusReady ? "is-ready" : "is-spent"));
+  bonusPill.dataset.playerEconSlot = "bonus";
+  bonusPill.dataset.playerEconState = bonusBlocked ? "blocked" : (bonusReady ? "ready" : "spent");
+  bonusPill.append(_playerInitMakeGlyph("bonus"), document.createTextNode(bonusLabel));
+  frag.append(bonusPill);
 
-  // 3. Reaction pill + 1/turn lock + special reaction pools
+  // 3. Reaction status pill (strictly non-interactive <span>) + 1/turn lock + special reaction pools
   const reactBlocked = Boolean(econ && (econ.lockedOut || econ.noReactions));
   const rxPerRound = Math.max(1, Number(econ?.reactionsPerRound) || 1);
   const rxRemaining = econ ? Math.max(0, Number(econ.reactionsRemainingThisRound ?? (econ.reactionUsed ? 0 : 1))) : 1;
   const rxTurnLocked = Boolean(econ && econ.reactionBlockedThisTurn);
   const reactUsed = rxPerRound > 1 ? (rxRemaining <= 0) : Boolean(econ?.reactionUsed);
-  const reactReady = !reactBlocked && !reactUsed;
   const reactLabel = reactBlocked
     ? "Reaction: Blocked"
     : (rxPerRound > 1 ? ("Reaction " + rxRemaining + "/" + rxPerRound) : ("Reaction: " + (reactUsed ? "Used" : "Ready")));
-  const reactBtn = document.createElement(canToggle ? "button" : "span");
-  if (canToggle) {
-    reactBtn.type = "button";
-    reactBtn.disabled = reactBlocked;
-    reactBtn.setAttribute("aria-pressed", String(reactUsed));
-    reactBtn.addEventListener("click", () => onToggleSlot("reaction", reactReady));
-  }
-  setId(reactBtn, "playerEconSlotReaction");
-  reactBtn.className = "gmEconStatusPill is-slot-reaction " + (reactBlocked ? "is-blocked" : (reactUsed ? "is-spent" : "is-ready"));
-  reactBtn.dataset.playerEconSlot = "reaction";
-  reactBtn.dataset.playerEconState = reactBlocked ? "blocked" : (reactUsed ? "used" : "ready");
-  reactBtn.append(_playerInitMakeGlyph("reaction"), document.createTextNode(reactLabel));
-  frag.append(reactBtn);
+  const reactPill = document.createElement("span");
+  setId(reactPill, "playerEconSlotReaction");
+  reactPill.className = "gmEconStatusPill is-slot-reaction " + (reactBlocked ? "is-blocked" : (reactUsed ? "is-spent" : "is-ready"));
+  reactPill.dataset.playerEconSlot = "reaction";
+  reactPill.dataset.playerEconState = reactBlocked ? "blocked" : (reactUsed ? "used" : "ready");
+  reactPill.append(_playerInitMakeGlyph("reaction"), document.createTextNode(reactLabel));
+  frag.append(reactPill);
 
   if (rxTurnLocked && !reactBlocked) {
     const lockBadge = document.createElement("span");
@@ -1289,25 +1631,18 @@ function _playerInitBuildEconPills(econ, opts) {
     frag.append(spEl);
   }
 
-  // 4. Object Interaction pill
+  // 4. Object Interaction status pill (strictly non-interactive <span>)
   const oiBlocked = Boolean(econ && econ.lockedOut);
   const oiCount = Math.max(0, Number(econ?.objectInteractionCount) || 0);
   const oiUsed = Boolean(econ && (econ.objectInteractionUsed || oiCount > 0));
-  const oiReady = !oiBlocked && !oiUsed;
   const oiLabel = oiBlocked ? "OI: Blocked" : (oiUsed ? (oiCount > 1 ? ("OI: Used (" + oiCount + ")") : "OI: Used") : "OI: Ready");
-  const oiBtn = document.createElement(canToggle ? "button" : "span");
-  if (canToggle) {
-    oiBtn.type = "button";
-    oiBtn.disabled = oiBlocked;
-    oiBtn.setAttribute("aria-pressed", String(oiUsed));
-    oiBtn.addEventListener("click", () => onToggleSlot("objectInteraction", oiReady));
-  }
-  setId(oiBtn, "playerEconSlotOi");
-  oiBtn.className = "gmEconStatusPill is-slot-oi " + (oiBlocked ? "is-blocked" : (oiUsed ? "is-spent" : "is-ready"));
-  oiBtn.dataset.playerEconSlot = "objectInteraction";
-  oiBtn.dataset.playerEconState = oiBlocked ? "blocked" : (oiUsed ? "used" : "ready");
-  oiBtn.textContent = oiLabel;
-  frag.append(oiBtn);
+  const oiPill = document.createElement("span");
+  setId(oiPill, "playerEconSlotOi");
+  oiPill.className = "gmEconStatusPill is-slot-oi " + (oiBlocked ? "is-blocked" : (oiUsed ? "is-spent" : "is-ready"));
+  oiPill.dataset.playerEconSlot = "objectInteraction";
+  oiPill.dataset.playerEconState = oiBlocked ? "blocked" : (oiUsed ? "used" : "ready");
+  oiPill.textContent = oiLabel;
+  frag.append(oiPill);
 
   // 5. Movement chip
   const mv = econ?.movement || null;
@@ -1322,7 +1657,7 @@ function _playerInitBuildEconPills(econ, opts) {
   }
 
   // 6. Conditional Action Surge button
-  if (canToggle && onActionSurge && econ?.hasExtraActionFeature && econ.canGrantExtraActionThisTurn) {
+  if (canMutate && onActionSurge && econ?.hasExtraActionFeature && econ.canGrantExtraActionThisTurn) {
     const surgeBtn = document.createElement("button");
     surgeBtn.type = "button";
     setId(surgeBtn, "playerEconActionSurgeBtn");
@@ -1333,7 +1668,34 @@ function _playerInitBuildEconPills(econ, opts) {
     frag.append(surgeBtn);
   }
 
-  // 7. Lockout / Shocked status notice
+  // 6b. Non-breaking read-only Readied status pill when present in state (full Ready Action dialog & trigger wired in M7p.49c)
+  if (econ?.readiedAction) {
+    const rPill = document.createElement("span");
+    rPill.className = "gmEconStatusPill is-spent";
+    rPill.dataset.playerReadiedStatus = "true";
+    rPill.textContent = "Readied: " + (econ.readiedAction.actionName || "Action");
+    frag.append(rPill);
+  }
+
+  // 7. Live Turn-State Badges (Disengaged, Dodging) & Lockout / Shocked status notice
+  if (econ?.disengaged) {
+    const disBadge = document.createElement("span");
+    setId(disBadge, "playerEconDisengagedBadge");
+    disBadge.className = "gmEconTurnStatusBadge is-gold";
+    disBadge.setAttribute("role", "status");
+    disBadge.dataset.playerDisengagedBadge = "true";
+    disBadge.textContent = "Disengaged";
+    frag.append(disBadge);
+  }
+  if (econ?.dodging && !econ?.dodgeSuppressed) {
+    const dodgeBadge = document.createElement("span");
+    setId(dodgeBadge, "playerEconDodgingBadge");
+    dodgeBadge.className = "gmEconTurnStatusBadge is-gold";
+    dodgeBadge.setAttribute("role", "status");
+    dodgeBadge.dataset.playerDodgingBadge = "true";
+    dodgeBadge.textContent = "Dodging";
+    frag.append(dodgeBadge);
+  }
   if (econ?.lockedOut) {
     const notice = document.createElement("span");
     notice.className = "gmEconLockNotice is-locked";
@@ -1708,6 +2070,28 @@ function renderPlayerInitiativeBarImpl(profile, session) {
     bar.dataset.initState = "synced";
     bar.replaceChildren();
 
+    const canCompMutate = Boolean(activeSurface?.hostAdapter?.allowMutation && typeof spendActorTurnSlotPure === "function");
+    const runCompUpdate = (label, mutator) => {
+      const fn = () => update(label, ownerNext => {
+        if (!ownerNext.playerCombat || !ownerNext.playerCombat.active) return;
+        ownerNext.playerCombat.companions = ownerNext.playerCombat.companions || {};
+        const prev = ownerNext.playerCombat.companions[ownerInfo.compId] || {
+          hasActedInCombat: false,
+          turnEconomy: createDefaultTurnEconomy(false)
+        };
+        const nextTe = mutator(prev.turnEconomy, ownerNext);
+        if (!nextTe) return;
+        ownerNext.playerCombat.companions[ownerInfo.compId] = { hasActedInCombat: Boolean(prev.hasActedInCombat), turnEconomy: nextTe };
+        if (Array.isArray(ownerNext.companions)) {
+          const cObj = ownerNext.companions.find(c => c && String(c.id) === ownerInfo.compId);
+          if (cObj) cObj.reactionUsed = Boolean(nextTe.reactionUsed);
+        }
+      });
+      if (typeof withoutPlaySurfaceContext === "function") withoutPlaySurfaceContext(fn);
+      else fn();
+      if (activeSurface?.handle?.rerender) activeSurface.handle.rerender();
+    };
+
     const row1 = document.createElement("div");
     row1.className = "gmTurnStatusLine";
     const statusBadge = document.createElement("span");
@@ -1716,34 +2100,65 @@ function renderPlayerInitiativeBarImpl(profile, session) {
     statusBadge.textContent = "Round " + ownerPc.round + " · Synced with " + (ownerInfo.profile?.name || "Owner");
     row1.append(statusBadge);
 
+    if (canCompMutate) {
+      row1.append(_playerInitBuildOverridesMenu(econ, {
+        isMainSheet: false,
+        onOverrideSlot: (slot, shouldSpend) => {
+          const slotLabel = slot === "objectInteraction" ? "Object Interaction" : (slot.charAt(0).toUpperCase() + slot.slice(1));
+          runCompUpdate((shouldSpend ? "Marked companion " : "Restored companion ") + slotLabel + (shouldSpend ? " spent" : " ready"), (prevTe, ownerNext) => (
+            shouldSpend
+              ? spendActorTurnSlotPure(prevTe, slot, {
+                turnStamp: "pc:" + ownerNext.playerCombat.turnSeq,
+                reactionsPerRound: Math.max(1, Number(econ?.reactionsPerRound) || 1)
+              })
+              : refundActorTurnSlotPure(prevTe, slot)
+          ).turnEconomy);
+        },
+        onOverrideSpecialPool: (spPool, shouldSpend) => {
+          runCompUpdate((shouldSpend ? "Spent companion " : "Refunded companion ") + (spPool.label || "Special Reaction"), (prevTe, ownerNext) => (
+            shouldSpend
+              ? spendActorTurnSlotPure(prevTe, "specialReaction", { poolId: spPool.id, turnStamp: "pc:" + ownerNext.playerCombat.turnSeq })
+              : refundActorTurnSlotPure(prevTe, "specialReaction", { poolId: spPool.id })
+          ).turnEconomy);
+        },
+        onOverrideMaQuota: (stepKey, stepName, shouldSpend) => {
+          runCompUpdate((shouldSpend ? "Spent companion " : "Refunded companion ") + stepName, prevTe => {
+            if (shouldSpend && typeof spendActorMultiattackQuotaStepPure === "function") {
+              return spendActorMultiattackQuotaStepPure(profile, prevTe, stepKey, { force: true }).turnEconomy;
+            }
+            if (!shouldSpend && typeof refundActorMultiattackQuotaStepPure === "function") {
+              return refundActorMultiattackQuotaStepPure(profile, prevTe, stepKey).turnEconomy;
+            }
+            return prevTe;
+          });
+        },
+        onResetEconomy: () => {
+          runCompUpdate("Reset companion turn economy", (prevTe, ownerNext) => {
+            if (Array.isArray(ownerNext.companions)) {
+              const cObj = ownerNext.companions.find(c => c && String(c.id) === ownerInfo.compId);
+              if (cObj && Array.isArray(cObj.effects)) {
+                cObj.effects = cObj.effects.filter(e => !e || String(e.name || "").trim().toLowerCase() !== "dodging");
+              }
+            }
+            return refundActorTurnSlotPure(prevTe, "all").turnEconomy;
+          });
+        }
+      }));
+    }
+
     const row2 = document.createElement("div");
     row2.className = "gmEconBar";
     row2.setAttribute("role", "group");
     row2.setAttribute("aria-label", "Companion turn action economy");
     row2.append(_playerInitBuildEconPills(econ, {
       isMainSheet: false,
-      canToggle: Boolean(activeSurface?.hostAdapter?.allowMutation),
-      onToggleSlot: (slot, currentlyReady) => {
-        const verb = currentlyReady ? "Marked companion " : "Restored companion ";
-        const fn = () => update(verb + slot + (currentlyReady ? " spent" : " ready"), ownerNext => {
-          if (!ownerNext.playerCombat || !ownerNext.playerCombat.active) return;
-          ownerNext.playerCombat.companions = ownerNext.playerCombat.companions || {};
-          const prev = ownerNext.playerCombat.companions[ownerInfo.compId] || {
-            hasActedInCombat: false,
-            turnEconomy: createDefaultTurnEconomy(false)
-          };
-          const nextTe = (currentlyReady
-            ? spendActorTurnSlotPure(prev.turnEconomy, slot, { turnStamp: "pc:" + ownerNext.playerCombat.turnSeq })
-            : refundActorTurnSlotPure(prev.turnEconomy, slot)).turnEconomy;
-          ownerNext.playerCombat.companions[ownerInfo.compId] = { hasActedInCombat: Boolean(prev.hasActedInCombat), turnEconomy: nextTe };
-          if (slot === "reaction" && Array.isArray(ownerNext.companions)) {
-            const cObj = ownerNext.companions.find(c => c && String(c.id) === ownerInfo.compId);
-            if (cObj) cObj.reactionUsed = Boolean(nextTe.reactionUsed);
-          }
+      canMutate: canCompMutate,
+      onSwitchMultiattackBranch: (branchId, branchLabel) => {
+        if (typeof selectActorMultiattackBranchPure !== "function") return;
+        runCompUpdate("Switched companion Multiattack: " + branchLabel, prevTe => {
+          const res = selectActorMultiattackBranchPure(profile, prevTe, branchId, { spendAction: false });
+          return res.ok ? res.turnEconomy : prevTe;
         });
-        if (typeof withoutPlaySurfaceContext === "function") withoutPlaySurfaceContext(fn);
-        else fn();
-        if (activeSurface?.handle?.rerender) activeSurface.handle.rerender();
       }
     }));
 
@@ -1872,7 +2287,57 @@ function renderPlayerInitiativeBarImpl(profile, session) {
     });
   });
 
-  controls.append(stepBtn, showUnavailBtn, exitBtn);
+  const canMutate = typeof spendActorTurnSlotPure === "function";
+  if (canMutate) {
+    const overridesWrap = _playerInitBuildOverridesMenu(econ, {
+      isMainSheet,
+      onOverrideSlot: (slot, shouldSpend) => {
+        const slotLabel = slot === "objectInteraction" ? "Object Interaction" : (slot.charAt(0).toUpperCase() + slot.slice(1));
+        update((shouldSpend ? "Marked " : "Restored ") + slotLabel + (shouldSpend ? " spent" : " ready"), next => {
+          if (!next.playerCombat?.active) return;
+          const nextTe = (shouldSpend
+            ? spendActorTurnSlotPure(next.playerCombat.turnEconomy, slot, {
+              turnStamp: "pc:" + next.playerCombat.turnSeq,
+              reactionsPerRound: Math.max(1, Number(econ?.reactionsPerRound) || 1)
+            })
+            : refundActorTurnSlotPure(next.playerCombat.turnEconomy, slot)).turnEconomy;
+          next.playerCombat.turnEconomy = nextTe;
+          if (slot === "reaction") next.reactionUsed = Boolean(nextTe.reactionUsed);
+        });
+      },
+      onOverrideSpecialPool: (spPool, shouldSpend) => {
+        update((shouldSpend ? "Spent " : "Refunded ") + (spPool.label || "Special Reaction"), next => {
+          if (!next.playerCombat?.active) return;
+          next.playerCombat.turnEconomy = (shouldSpend
+            ? spendActorTurnSlotPure(next.playerCombat.turnEconomy, "specialReaction", { poolId: spPool.id, turnStamp: "pc:" + next.playerCombat.turnSeq })
+            : refundActorTurnSlotPure(next.playerCombat.turnEconomy, "specialReaction", { poolId: spPool.id })).turnEconomy;
+        });
+      },
+      onOverrideMaQuota: (stepKey, stepName, shouldSpend) => {
+        update((shouldSpend ? "Spent " : "Refunded ") + stepName, (next, prof) => {
+          if (!next.playerCombat?.active) return;
+          if (shouldSpend && typeof spendActorMultiattackQuotaStepPure === "function") {
+            next.playerCombat.turnEconomy = spendActorMultiattackQuotaStepPure(prof || profile, next.playerCombat.turnEconomy, stepKey, { force: true }).turnEconomy;
+          } else if (!shouldSpend && typeof refundActorMultiattackQuotaStepPure === "function") {
+            next.playerCombat.turnEconomy = refundActorMultiattackQuotaStepPure(prof || profile, next.playerCombat.turnEconomy, stepKey).turnEconomy;
+          }
+        });
+      },
+      onResetEconomy: () => {
+        update("Reset Turn Economy", next => {
+          if (!next.playerCombat?.active) return;
+          next.playerCombat.turnEconomy = refundActorTurnSlotPure(next.playerCombat.turnEconomy, "all").turnEconomy;
+          next.reactionUsed = false;
+          if (Array.isArray(next.effects)) {
+            next.effects = next.effects.filter(e => !e || String(e.name || "").trim().toLowerCase() !== "dodging");
+          }
+        });
+      }
+    });
+    controls.append(stepBtn, overridesWrap, showUnavailBtn, exitBtn);
+  } else {
+    controls.append(stepBtn, showUnavailBtn, exitBtn);
+  }
   row1.append(identity, controls);
 
   // Row 2: Shared .gmEconBar Economy Strip
@@ -1882,21 +2347,7 @@ function renderPlayerInitiativeBarImpl(profile, session) {
   row2.setAttribute("aria-label", "Turn action economy");
   row2.append(_playerInitBuildEconPills(econ, {
     isMainSheet,
-    canToggle: typeof spendActorTurnSlotPure === "function",
-    onToggleSlot: (slot, currentlyReady) => {
-      const slotLabel = slot === "objectInteraction" ? "Object Interaction" : (slot.charAt(0).toUpperCase() + slot.slice(1));
-      update((currentlyReady ? "Marked " : "Restored ") + slotLabel + (currentlyReady ? " spent" : " ready"), next => {
-        if (!next.playerCombat?.active) return;
-        const nextTe = (currentlyReady
-          ? spendActorTurnSlotPure(next.playerCombat.turnEconomy, slot, {
-            turnStamp: "pc:" + next.playerCombat.turnSeq,
-            reactionsPerRound: Math.max(1, Number(econ?.reactionsPerRound) || 1)
-          })
-          : refundActorTurnSlotPure(next.playerCombat.turnEconomy, slot)).turnEconomy;
-        next.playerCombat.turnEconomy = nextTe;
-        if (slot === "reaction") next.reactionUsed = Boolean(nextTe.reactionUsed);
-      });
-    },
+    canMutate,
     onActionSurge: econObj => {
       update("Action Surge (+1 Action)", next => {
         if (!next.playerCombat?.active) return;
@@ -1905,6 +2356,14 @@ function renderPlayerInitiativeBarImpl(profile, session) {
           next.spent[econObj.extraActionPoolId] = (Number(next.spent[econObj.extraActionPoolId]) || 0) + 1;
         }
         next.playerCombat.turnEconomy = spendActorTurnSlotPure(next.playerCombat.turnEconomy, "extraAction").turnEconomy;
+      });
+    },
+    onSwitchMultiattackBranch: (branchId, branchLabel) => {
+      if (typeof selectActorMultiattackBranchPure !== "function") return;
+      update("Switched Multiattack: " + branchLabel, (next, prof) => {
+        if (!next.playerCombat?.active) return;
+        const res = selectActorMultiattackBranchPure(prof || profile, next.playerCombat.turnEconomy, branchId, { spendAction: false });
+        if (res.ok) next.playerCombat.turnEconomy = res.turnEconomy;
       });
     }
   }));
@@ -1932,13 +2391,31 @@ function _playerInitRowHasAlwaysVisibleControl(row) {
   return false;
 }
 
-function _playerInitIsWeaponOrAttackRow(row) {
+function _playerInitIsWeaponOrAttackRow(row, econ = null) {
   if (!row) return false;
-  if (row.querySelector(".actionCalcBtn")) return true;
+  const title = _playerInitRowTitleText(row);
+  if (/^Multiattack\b/i.test(title)) return true;
+  const maState = econ?.multiattackState;
+  if (maState?.hasStructuredSpec && maState.activeMode && Array.isArray(maState.quotas)) {
+    const remQuotas = maState.quotas.filter(q => q && Number(q.remaining) > 0);
+    if (!remQuotas.length) return false;
+    const normTitle = typeof normalizeName === "function" ? normalizeName(title) : title.toLowerCase();
+    const sbBtnName = row.querySelector("[data-sb-attack-btn]")?.getAttribute("data-sb-attack-btn") || "";
+    const normBtn = typeof normalizeName === "function" ? normalizeName(sbBtnName) : sbBtnName.toLowerCase();
+    const isSbAtk = Boolean(sbBtnName || row.querySelector(".actionCalcBtn"));
+    for (const q of remQuotas) {
+      const qName = typeof normalizeName === "function"
+        ? normalizeName(q.actionName || _playerInitStripMultiattackQtyPrefix(q.label || ""))
+        : String(q.actionName || _playerInitStripMultiattackQtyPrefix(q.label || "")).trim().toLowerCase();
+      if (qName && (normTitle === qName || normBtn === qName)) return true;
+      if ((q.anyAttack || (q.isAttack && !qName)) && isSbAtk) return true;
+    }
+    return false;
+  }
+  if (row.querySelector(".actionCalcBtn") || row.querySelector("[data-sb-attack-btn]")) return true;
   const ak = String(row.dataset.actionKey || "");
   if (ak.startsWith("weapon:") || ak.startsWith("sb-attack:")) return true;
-  const title = _playerInitRowTitleText(row);
-  return /^(Unarmed strike|Multiattack)\b/i.test(title);
+  return /^Unarmed strike\b/i.test(title);
 }
 
 function _playerInitIsObjectInteractionRow(row) {
@@ -2085,7 +2562,7 @@ function applyPlayerInitiativeActionFilter(profile, session, containers) {
     if (!isOnTurn) return "Off-turn";
     if (!econ.canAction && !econ.canContinueAttackAction) return "Action spent";
     if (!econ.canAction && econ.canContinueAttackAction) {
-      return _playerInitIsWeaponOrAttackRow(row) ? "" : "Action spent";
+      return _playerInitIsWeaponOrAttackRow(row, econ) ? "" : "Action spent";
     }
     if (econ.bonusPowerCast && _playerInitIsPowerCastRow(row)) {
       return onlyLeveledActionPowers ? "Bonus power cast" : { pill: "At-will only" };
@@ -2116,3 +2593,196 @@ function applyPlayerInitiativeActionFilter(profile, session, containers) {
     freeWrap.hidden = !Array.from(free.children).some(el => !el.hidden);
   }
 }
+
+function createPlayerStandardActionExecuteContext(profile, session) {
+if (!profile || !session) return null;
+if (typeof resolveActorTurnEconomy !== "function" || typeof spendActorTurnSlotPure !== "function") return null;
+const activeSurface = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
+const isComp = Boolean(profile.isCompanion);
+const compOwner = isComp ? _playerInitFindCompanionOwner(profile, session) : null;
+const initPc = isComp ? compOwner?.session?.playerCombat : session?.playerCombat;
+if (!initPc?.active) return null;
+const runCompStdAction = (label, spendZone, stdSlot, addDodging = false) => {
+  const fn = () => update(label, ownerNext => {
+    if (!ownerNext.playerCombat?.active) return;
+    ownerNext.playerCombat.companions = ownerNext.playerCombat.companions || {};
+    const prev = ownerNext.playerCombat.companions[compOwner.compId] || {
+      hasActedInCombat: false,
+      turnEconomy: createDefaultTurnEconomy(false)
+    };
+    const stamp = "pc:" + (Number(ownerNext.playerCombat.turnSeq) || 1);
+    const r0 = resolveActorTurnEconomy(profile, session, prev.turnEconomy, { turnStamp: stamp });
+    let nextTe = spendActorTurnSlotPure(prev.turnEconomy, spendZone, {
+      attacksPerAction: r0?.attacksPerAction || 1,
+      reactionsPerRound: r0?.reactionsPerRound || 1,
+      turnStamp: stamp
+    }).turnEconomy;
+    if (stdSlot) nextTe = spendActorTurnSlotPure(nextTe, stdSlot, { turnStamp: stamp }).turnEconomy;
+    ownerNext.playerCombat.companions[compOwner.compId] = { hasActedInCombat: Boolean(prev.hasActedInCombat), turnEconomy: nextTe };
+    if (addDodging && Array.isArray(ownerNext.companions)) {
+      const cObj = ownerNext.companions.find(c => c && String(c.id) === compOwner.compId);
+      if (cObj) {
+        const eNow = resolveActorTurnEconomy(profile, cObj, nextTe, { turnStamp: stamp });
+        if (!eNow.dodgeSuppressed) {
+          cObj.effects = Array.isArray(cObj.effects) ? cObj.effects : [];
+          if (!cObj.effects.some(e => e && normalizeName(e.name) === "dodging")) {
+            cObj.effects.push(conditionEntry("Dodging", 1, false, {
+              id: newID(),
+              note: "Attacks against you have disadvantage; Dexterity saves have advantage until start of next turn.",
+              persistent: false,
+              durationSpec: { anchor: "startOfOwnNextTurn" },
+              remainingRounds: 1
+            }));
+          }
+        }
+      }
+    }
+  });
+  if (typeof withoutPlaySurfaceContext === "function") withoutPlaySurfaceContext(fn);
+  else fn();
+  if (activeSurface?.handle?.rerender) activeSurface.handle.rerender();
+};
+return {
+isGmMode: false,
+isPlayerInitiative: true,
+getActorName() { return String(profile?.name || ""); },
+getActions(zone = "action") {
+const liveOwner = isComp ? _playerInitFindCompanionOwner(profile, session) : null;
+const pc = isComp ? liveOwner?.session?.playerCombat : session?.playerCombat;
+if (!pc?.active) return [];
+const isOnTurn = pc.phase !== "betweenTurns";
+const activeTe = isComp
+  ? ((pc.companions && pc.companions[liveOwner.compId]?.turnEconomy) || createDefaultTurnEconomy(Boolean(session.reactionUsed)))
+  : pc.turnEconomy;
+const econ = resolveActorTurnEconomy(profile, session, activeTe, { turnStamp: "pc:" + (Number(pc.turnSeq) || 1) });
+const info = typeof resolveActionEconomyInfo === "function" ? resolveActionEconomyInfo(profile, session) : null;
+const bonusUpgrades = new Set();
+for (const bi of (Array.isArray(info?.bonus) ? info.bonus : [])) {
+if (bi && bi.upgradedZone) {
+const k = String(bi.id || bi.name || "").trim().toLowerCase();
+if (k) bonusUpgrades.add(k);
+}
+}
+for (const bu of (Array.isArray(info?.bonusUpgrades) ? info.bonusUpgrades : [])) {
+const k = String(bu?.id || bu?.action || bu?.name || bu || "").trim().toLowerCase();
+if (k) bonusUpgrades.add(k);
+}
+const isHiddenNow = (session.effects || []).some(e => e && normalizeName(e.name) === "hidden");
+const baseDefs = [
+{ id: "dash", name: "Dash", active: Boolean(econ.dashed), activeLabel: "Dashed" },
+{ id: "disengage", name: "Disengage", active: Boolean(econ.disengaged), activeLabel: "Disengaged" },
+{ id: "dodge", name: "Dodge", active: Boolean(econ.dodging && !econ.dodgeSuppressed), activeLabel: "Dodging", suppressed: Boolean(econ.dodgeSuppressed), suppressedReason: "Dodge suppressed (incapacitated or speed 0)" },
+{ id: "help", name: "Help", active: false },
+{ id: "hide", name: "Hide", active: isHiddenNow, activeLabel: "Hidden" },
+{ id: "search", name: "Search", active: false }
+];
+const list = zone === "bonus" ? baseDefs.filter(d => bonusUpgrades.has(d.id)) : baseDefs;
+return list.map(d => {
+let allowed = true;
+let tooltip = "";
+if (!isOnTurn) {
+allowed = false;
+tooltip = "Not your turn";
+} else if (econ.lockedOut) {
+allowed = false;
+tooltip = (econ.lockCondition || "Incapacitated") + " — actions locked";
+} else if (zone === "bonus" && !econ.canBonus) {
+allowed = false;
+tooltip = econ.bonusBlockedByShocked ? "Shocked — Action already spent" : "Bonus action already spent";
+} else if (zone === "action" && !econ.canAction) {
+allowed = false;
+tooltip = econ.actionBlockedByShocked ? "Shocked — Bonus action already spent" : "Action already spent";
+} else if (d.suppressed) {
+allowed = false;
+tooltip = d.suppressedReason || "Unavailable";
+}
+return {
+...d,
+effectiveZone: zone,
+allowed,
+tooltip,
+upgradeBadge: (zone === "action" && bonusUpgrades.has(d.id)) ? "Bonus" : ""
+};
+});
+},
+executeAction(actionId, execOpts = {}) {
+const spendZone = execOpts.zone === "bonus" ? "bonus" : "action";
+const zoneLabel = spendZone === "bonus" ? "Bonus Action" : "Action";
+if (actionId === "hide") {
+openHideAttemptDialog({
+trigger: execOpts.trigger || null,
+profile,
+session,
+surfaceCtx: activeSurface || undefined,
+title: "Hide",
+zoneLabel: spendZone === "bonus" ? "Bonus action" : "Action",
+zone: spendZone
+});
+return { ok: true, delegated: "hide" };
+}
+if (actionId === "dash") {
+if (isComp) {
+  runCompStdAction("Companion Dash (" + zoneLabel + " — movement doubled)", spendZone, "dash", false);
+} else {
+  update("Dash (" + zoneLabel + " — movement doubled)", (next, prof) => {
+    if (!next.playerCombat?.active) return;
+    consumePlayerCombatSlotIfActive(next, prof || profile, spendZone);
+    next.playerCombat.turnEconomy = spendActorTurnSlotPure(next.playerCombat.turnEconomy, "dash").turnEconomy;
+  });
+}
+return { ok: true, actionId: "dash", zoneSpent: spendZone };
+}
+if (actionId === "disengage") {
+if (isComp) {
+  runCompStdAction("Companion Disengage (" + zoneLabel + ")", spendZone, "disengage", false);
+} else {
+  update("Disengage (" + zoneLabel + ")", (next, prof) => {
+    if (!next.playerCombat?.active) return;
+    consumePlayerCombatSlotIfActive(next, prof || profile, spendZone);
+    next.playerCombat.turnEconomy = spendActorTurnSlotPure(next.playerCombat.turnEconomy, "disengage").turnEconomy;
+  });
+}
+return { ok: true, actionId: "disengage", zoneSpent: spendZone };
+}
+if (actionId === "dodge") {
+if (isComp) {
+  runCompStdAction("Companion Dodge (" + zoneLabel + ")", spendZone, "dodge", true);
+} else {
+  update("Dodge (" + zoneLabel + ")", (next, prof) => {
+    if (!next.playerCombat?.active) return;
+    consumePlayerCombatSlotIfActive(next, prof || profile, spendZone);
+    next.playerCombat.turnEconomy = spendActorTurnSlotPure(next.playerCombat.turnEconomy, "dodge").turnEconomy;
+    const eNow = resolveActorTurnEconomy(prof || profile, next, next.playerCombat.turnEconomy, { turnStamp: "pc:" + (Number(next.playerCombat.turnSeq) || 1) });
+    if (!eNow.dodgeSuppressed) {
+      next.effects = Array.isArray(next.effects) ? next.effects : [];
+      if (!next.effects.some(e => e && normalizeName(e.name) === "dodging")) {
+        next.effects.push(conditionEntry("Dodging", 1, false, {
+          id: newID(),
+          note: "Attacks against you have disadvantage; Dexterity saves have advantage until start of next turn.",
+          persistent: false,
+          durationSpec: { anchor: "startOfOwnNextTurn" },
+          remainingRounds: 1
+        }));
+      }
+    }
+  });
+}
+return { ok: true, actionId: "dodge", zoneSpent: spendZone };
+}
+if (actionId === "help" || actionId === "search") {
+const label = actionId === "help" ? "Help" : "Search";
+if (isComp) {
+  runCompStdAction("Companion " + label + " (" + zoneLabel + ")", spendZone, "", false);
+} else {
+  update(label + " (" + zoneLabel + ")", (next, prof) => {
+    if (!next.playerCombat?.active) return;
+    consumePlayerCombatSlotIfActive(next, prof || profile, spendZone);
+  });
+}
+return { ok: true, actionId, zoneSpent: spendZone };
+}
+return null;
+}
+};
+}
+

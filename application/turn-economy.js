@@ -31,6 +31,22 @@ const TURN_ECONOMY_NO_REACTION_CONDITIONS = Object.freeze(new Set([
   "shocked"
 ]));
 
+const TURN_ECONOMY_READIED_ACTION_KINDS = Object.freeze([
+  "weapon",
+  "power",
+  "actionGrant",
+  "standard"
+]);
+
+const TURN_ECONOMY_MULTIATTACK_STEP_CATEGORIES = Object.freeze([
+  "melee",
+  "ranged",
+  "forcePower",
+  "techPower",
+  "anyPower",
+  "anyAttack"
+]);
+
 function _teClone(val) {
   if (val === null || val === undefined || typeof val !== "object") return val;
   if (typeof structuredClone === "function") {
@@ -82,6 +98,7 @@ function _teNormalizeSlot(slot) {
   if (raw === "specialreaction" || raw === "special_reaction" || raw === "special-reaction") return "specialReaction";
   if (raw === "dash") return "dash";
   if (raw === "disengage") return "disengage";
+  if (raw === "dodge") return "dodge";
   if (raw === "leveledpower" || raw === "leveled_power") return "leveledPower";
   if (raw === "bonuspower" || raw === "bonus_power") return "bonusPower";
   if (raw === "special" || raw === "free" || raw === "no action" || raw === "noaction" || raw === "combat.special") return "special";
@@ -98,6 +115,77 @@ function _teInterpolate(text, profile, session, opts = null) {
 }
 
 /* ---------- 1. Canonical Turn-Economy Factory & Normalizer ---------- */
+
+function normalizeReadiedAction(raw) {
+  if (!_teIsPlainObj(raw)) return null;
+  const rawKind = String(raw.kind || "").trim();
+  const isPowerHint = rawKind === "power" || raw.isPower === true || Boolean(String(raw.powerName || "").trim());
+  let kind = TURN_ECONOMY_READIED_ACTION_KINDS.includes(rawKind)
+    ? rawKind
+    : (isPowerHint
+      ? "power"
+      : ((raw.weaponId || raw.weaponName)
+        ? "weapon"
+        : ((raw.actionGrantId || raw.actionGrantName) ? "actionGrant" : "standard")));
+  const isPower = kind === "power" || raw.isPower === true;
+  if (isPower) kind = "power";
+
+  const trigger = String(raw.trigger || "").trim();
+  const fallbackName = String(
+    raw.actionName || raw.powerName || raw.weaponName || raw.actionGrantName || raw.standardActionId || ""
+  ).trim();
+  if (!trigger && !fallbackName) return null;
+
+  const actionName = fallbackName || (isPower ? "Readied Power" : "Readied Action");
+  const out = {
+    kind,
+    trigger: trigger || "When triggered",
+    actionName,
+    setAtRound: Math.max(0, _teInt(raw.setAtRound, 0)),
+    isPower
+  };
+
+  if (kind === "weapon") {
+    if (typeof raw.weaponId === "string" && raw.weaponId.trim()) out.weaponId = raw.weaponId.trim();
+    out.weaponName = String(raw.weaponName || actionName).trim();
+    if (typeof raw.attackMode === "string" && raw.attackMode.trim()) out.attackMode = raw.attackMode.trim();
+  } else if (kind === "actionGrant") {
+    if (typeof raw.actionGrantId === "string" && raw.actionGrantId.trim()) out.actionGrantId = raw.actionGrantId.trim();
+    out.actionGrantName = String(raw.actionGrantName || actionName).trim();
+  } else if (kind === "standard") {
+    if (typeof raw.standardActionId === "string" && raw.standardActionId.trim()) {
+      out.standardActionId = raw.standardActionId.trim();
+    }
+  }
+
+  if (isPower) {
+    const powerName = String(raw.powerName || actionName || "Readied Power").trim();
+    const castLevel = Math.max(0, _teInt(raw.castLevel ?? raw.level, 0));
+    const powerPreSpent = raw.powerPreSpent !== undefined ? Boolean(raw.powerPreSpent) : (castLevel >= 1);
+    const pointCost = Number.isFinite(Number(raw.pointCost))
+      ? Math.max(0, Math.trunc(Number(raw.pointCost)))
+      : (powerPreSpent && castLevel >= 1 ? (castLevel + 1) : 0);
+    const concentrationId = String(raw.concentrationId || raw.concentrationName || ("Readied: " + powerName)).trim();
+    const concentrationName = String(raw.concentrationName || concentrationId).trim();
+    out.actionName = powerName;
+    out.powerName = powerName;
+    out.powerType = String(raw.powerType || "").trim();
+    out.castLevel = castLevel;
+    out.powerRequiresConcentration = Boolean(raw.powerRequiresConcentration);
+    out.powerPreSpent = powerPreSpent;
+    out.pointCost = pointCost;
+    out.concentrationId = concentrationId;
+    out.concentrationName = concentrationName;
+    if (typeof raw.castingPeriod === "string" && raw.castingPeriod.trim()) {
+      out.castingPeriod = raw.castingPeriod.trim();
+    }
+  } else {
+    out.powerPreSpent = false;
+    out.concentrationId = "";
+  }
+
+  return out;
+}
 
 function createDefaultTurnEconomy(reactionUsed = false) {
   return {
@@ -116,6 +204,8 @@ function createDefaultTurnEconomy(reactionUsed = false) {
     leveledActionPowerCast: false,
     dashed: false,
     disengaged: false,
+    dodging: false,
+    readiedAction: null,
     freeInterruptsUsedTurn: {},
     freeInterruptsUsedRound: {}
   };
@@ -161,6 +251,8 @@ function normalizeTurnEconomy(raw, fallbackReactionUsed = false) {
     leveledActionPowerCast,
     dashed: Boolean(src.dashed),
     disengaged: Boolean(src.disengaged),
+    dodging: Boolean(src.dodging),
+    readiedAction: normalizeReadiedAction(src.readiedAction),
     freeInterruptsUsedTurn: cleanCountMap(src.freeInterruptsUsedTurn),
     freeInterruptsUsedRound: cleanCountMap(src.freeInterruptsUsedRound)
   };
@@ -886,6 +978,837 @@ function _teMatchesSpecialReactionPool(pool, actionOrOpts) {
   return false;
 }
 
+/* ---------- 5b. Shared Pure Multiattack Spec & Quota Engine ---------- */
+
+function _teNormMultiattackName(name) {
+  return String(name || "")
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, "")
+    .replace(/['’`]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function _teFormatMultiattackStepLabel(step) {
+  if (!step || typeof step !== "object") return "Attack";
+  const c = Math.max(1, _teInt(step.count, 1));
+  const prefix = c > 1 ? (c + "× ") : "";
+  const base = step.actionName
+    ? String(step.actionName)
+    : (Array.isArray(step.actionNames) && step.actionNames.length
+      ? step.actionNames.join(" / ")
+      : ({
+          melee: "Melee Attack",
+          ranged: "Ranged Attack",
+          forcePower: "Force Power",
+          techPower: "Tech Power",
+          anyPower: "Power",
+          anyAttack: "Attack"
+        }[step.category] || "Attack"));
+  return prefix + base + (step.optional ? " (opt.)" : "");
+}
+
+function resolveActorMultiattackSpec(profile) {
+  const sb = (profile && _teIsPlainObj(profile.statblock))
+    ? profile.statblock
+    : ((profile && Array.isArray(profile.actions)) ? profile : null);
+  const actions = (sb && Array.isArray(sb.actions)) ? sb.actions : [];
+  const multiattackActions = actions.filter(a => a && a.isMultiattack);
+  if (!multiattackActions.length) {
+    return {
+      hasMultiattack: false,
+      hasStructuredSpec: false,
+      actionName: "",
+      attackCount: 1,
+      modes: []
+    };
+  }
+  let attackCount = 1;
+  const modes = [];
+  const seenModeIds = new Set();
+  for (const ma of multiattackActions) {
+    const ec = _teInt(ma.attackCount ?? ma.multiattackCount, 0);
+    if (ec > attackCount) attackCount = ec;
+    const rawModes = Array.isArray(ma.multiattackSpec?.modes) ? ma.multiattackSpec.modes : [];
+    for (let mIdx = 0; mIdx < rawModes.length; mIdx++) {
+      const rm = rawModes[mIdx];
+      if (!rm || typeof rm !== "object" || !Array.isArray(rm.steps) || !rm.steps.length) continue;
+      let id = String(rm.id || ("mode_" + (modes.length + 1))).trim();
+      if (!id) id = "mode_" + (modes.length + 1);
+      if (seenModeIds.has(id)) id = id + "_" + (modes.length + 1);
+      seenModeIds.add(id);
+      const steps = [];
+      let requiredTotal = 0;
+      let allTotal = 0;
+      for (let sIdx = 0; sIdx < rm.steps.length; sIdx++) {
+        const rs = rm.steps[sIdx];
+        if (!rs || typeof rs !== "object") continue;
+        const count = Math.max(1, _teInt(rs.count, 1));
+        const stepObj = {
+          key: "step_" + sIdx,
+          stepIndex: sIdx,
+          count,
+          optional: Boolean(rs.optional),
+          ...(rs.conditional ? { conditional: String(rs.conditional) } : {})
+        };
+        if (typeof rs.actionName === "string" && rs.actionName.trim()) {
+          stepObj.actionName = rs.actionName.trim();
+        } else if (Array.isArray(rs.actionNames) && rs.actionNames.length) {
+          stepObj.actionNames = rs.actionNames.map(x => String(x || "").trim()).filter(Boolean);
+        } else if (typeof rs.category === "string" && TURN_ECONOMY_MULTIATTACK_STEP_CATEGORIES.includes(rs.category)) {
+          stepObj.category = rs.category;
+        } else {
+          continue;
+        }
+        stepObj.label = _teFormatMultiattackStepLabel(stepObj);
+        steps.push(stepObj);
+        allTotal += count;
+        if (!stepObj.optional) requiredTotal += count;
+      }
+      if (!steps.length) continue;
+      const totalCount = requiredTotal > 0 ? requiredTotal : allTotal;
+      if (totalCount > attackCount) attackCount = totalCount;
+      modes.push({
+        id,
+        label: String(rm.label || steps.map(s => s.label).join(" + ")).trim(),
+        steps,
+        totalCount,
+        allTotal
+      });
+    }
+  }
+  return {
+    hasMultiattack: true,
+    hasStructuredSpec: modes.length > 0,
+    actionName: String(multiattackActions[0].name || "Multiattack"),
+    attackCount: Math.max(2, attackCount),
+    modes
+  };
+}
+
+function matchActorMultiattackStep(step, candidate) {
+  if (!step || typeof step !== "object" || !candidate || typeof candidate !== "object") return false;
+  const candNameRaw = String(candidate.actionName || candidate.name || "").trim();
+  const candNorm = _teNormMultiattackName(candNameRaw);
+  const candExact = candNameRaw.toLowerCase();
+
+  if (step.actionName) {
+    const stepExact = String(step.actionName).trim().toLowerCase();
+    const stepNorm = _teNormMultiattackName(step.actionName);
+    return Boolean((candExact && candExact === stepExact) || (candNorm && stepNorm && candNorm === stepNorm));
+  }
+  if (Array.isArray(step.actionNames) && step.actionNames.length) {
+    return step.actionNames.some(an => {
+      const sExact = String(an || "").trim().toLowerCase();
+      const sNorm = _teNormMultiattackName(an);
+      return Boolean((candExact && candExact === sExact) || (candNorm && sNorm && candNorm === sNorm));
+    });
+  }
+  if (step.category) {
+    const atkKind = String(candidate.attackKind || candidate.kind || "").trim();
+    const powType = String(candidate.powerType || "").trim().toLowerCase();
+    const candCat = String(candidate.category || "").trim();
+    if (candCat && candCat === step.category) return true;
+    if (step.category === "melee") {
+      return atkKind === "meleeWeapon" || atkKind === "meleePower" || atkKind === "melee";
+    }
+    if (step.category === "ranged") {
+      return atkKind === "rangedWeapon" || atkKind === "rangedPower" || atkKind === "ranged";
+    }
+    if (step.category === "forcePower") {
+      return powType === "force" || (candidate.isPower === true && powType === "force");
+    }
+    if (step.category === "techPower") {
+      return powType === "tech" || (candidate.isPower === true && powType === "tech");
+    }
+    if (step.category === "anyPower") {
+      return candidate.isPower === true || powType === "force" || powType === "tech";
+    }
+    if (step.category === "anyAttack") {
+      return candidate.isAttack === true || Boolean(atkKind) || candCat === "melee" || candCat === "ranged";
+    }
+  }
+  return false;
+}
+
+function resolveActorMultiattackState(profile, rawTurnEconomy = null) {
+  const spec = resolveActorMultiattackSpec(profile);
+  const rawTe = _teIsPlainObj(rawTurnEconomy) ? rawTurnEconomy : {};
+  const activeBranchId = (typeof rawTe.multiattackBranchId === "string" && rawTe.multiattackBranchId.trim())
+    ? rawTe.multiattackBranchId.trim()
+    : null;
+  const activeMode = activeBranchId
+    ? (spec.modes.find(m => m.id === activeBranchId) || null)
+    : null;
+  const storedQuotas = _teIsPlainObj(rawTe.multiattackQuotas) ? rawTe.multiattackQuotas : {};
+
+  const quotas = [];
+  let totalMax = 0;
+  let totalSpent = 0;
+  let totalRemaining = 0;
+  let requiredRemaining = 0;
+
+  if (activeMode) {
+    for (const st of activeMode.steps) {
+      const stored = storedQuotas[st.key];
+      const max = Math.max(1, _teInt(_teIsPlainObj(stored) ? stored.max : undefined, st.count));
+      const spent = Math.min(max, Math.max(0, _teInt(_teIsPlainObj(stored) ? stored.spent : stored, 0)));
+      const remaining = Math.max(0, max - spent);
+      quotas.push({
+        key: st.key,
+        stepIndex: st.stepIndex,
+        label: st.label,
+        ...(st.actionName ? { actionName: st.actionName } : {}),
+        ...(st.actionNames ? { actionNames: [...st.actionNames] } : {}),
+        ...(st.category ? { category: st.category } : {}),
+        count: max,
+        spent,
+        remaining,
+        optional: Boolean(st.optional),
+        ...(st.conditional ? { conditional: st.conditional } : {})
+      });
+      totalMax += max;
+      totalSpent += spent;
+      totalRemaining += remaining;
+      if (!st.optional) requiredRemaining += remaining;
+    }
+  }
+
+  return {
+    hasMultiattack: spec.hasMultiattack,
+    hasStructuredSpec: spec.hasStructuredSpec,
+    actionName: spec.actionName,
+    attackCount: spec.attackCount,
+    modes: spec.modes,
+    activeBranchId: activeMode ? activeMode.id : null,
+    activeMode,
+    quotas,
+    totalMax,
+    totalSpent,
+    totalRemaining,
+    requiredRemaining,
+    hasRemainingQuota: Boolean(activeMode && totalRemaining > 0),
+    canContinueMultiattack: Boolean(activeMode && totalRemaining > 0)
+  };
+}
+
+function selectActorMultiattackBranchPure(profile, rawTurnEconomy, branchId, opts = {}) {
+  const te = opts.mutateInPlace && _teIsPlainObj(rawTurnEconomy)
+    ? Object.assign(rawTurnEconomy, normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy.reactionUsed)))
+    : normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy?.reactionUsed));
+  const spec = resolveActorMultiattackSpec(profile);
+  if (!spec.hasStructuredSpec) {
+    return { ok: false, reason: "no-structured-multiattack", turnEconomy: te };
+  }
+  const targetId = String(branchId || "").trim();
+  const mode = spec.modes.find(m => m.id === targetId) || null;
+  if (!mode) {
+    return { ok: false, reason: "invalid-branch-id", branchId: targetId, turnEconomy: te };
+  }
+  const alreadyInMulti = Boolean(te.multiattackBranchId && te.attackActionActive);
+  if (!alreadyInMulti && opts.spendAction !== false) {
+    if (opts.session) {
+      const econ = resolveActorTurnEconomy(profile, opts.session, te, opts);
+      if (!econ.canAction && opts.force !== true) {
+        return {
+          ok: false,
+          reason: econ.lockedOut ? "locked-out" : "action-unavailable",
+          blockedReason: econ.lockReason || "Action already spent",
+          turnEconomy: te,
+          economy: econ
+        };
+      }
+    } else if (opts.force !== true) {
+      const actionsMax = 1 + _teInt(te.extraActionsGranted, 0, 0);
+      if (te.actionsSpent >= actionsMax) {
+        return {
+          ok: false,
+          reason: "action-unavailable",
+          blockedReason: "Action already spent",
+          turnEconomy: te
+        };
+      }
+    }
+    te.actionsSpent += 1;
+  }
+  const quotas = {};
+  for (const st of mode.steps) {
+    quotas[st.key] = { spent: 0, max: st.count };
+  }
+  te.multiattackBranchId = mode.id;
+  te.multiattackQuotas = quotas;
+  te.attacksUsedInAction = 0;
+  te.attackActionActive = true;
+  return {
+    ok: true,
+    branchId: mode.id,
+    mode,
+    turnEconomy: te,
+    multiattackState: resolveActorMultiattackState(profile, te)
+  };
+}
+
+function spendActorMultiattackQuotaStepPure(profile, rawTurnEconomy, stepKeyOrCandidate, opts = {}) {
+  const te = opts.mutateInPlace && _teIsPlainObj(rawTurnEconomy)
+    ? Object.assign(rawTurnEconomy, normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy.reactionUsed)))
+    : normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy?.reactionUsed));
+  const maState = resolveActorMultiattackState(profile, te);
+  if (!maState.activeMode) {
+    return { ok: false, reason: "no-active-branch", turnEconomy: te };
+  }
+  let matched = null;
+  if (typeof stepKeyOrCandidate === "string") {
+    matched = maState.quotas.find(q => q.key === stepKeyOrCandidate) || null;
+  } else if (stepKeyOrCandidate && typeof stepKeyOrCandidate === "object") {
+    matched = maState.quotas.find(q => q.remaining > 0 && matchActorMultiattackStep(q, stepKeyOrCandidate))
+      || maState.quotas.find(q => matchActorMultiattackStep(q, stepKeyOrCandidate))
+      || null;
+  }
+  if (!matched) {
+    return { ok: false, reason: "no-matching-step", branchId: maState.activeBranchId, turnEconomy: te };
+  }
+  if (matched.remaining <= 0 && opts.force !== true) {
+    return {
+      ok: false,
+      reason: "quota-exhausted",
+      branchId: maState.activeBranchId,
+      stepKey: matched.key,
+      turnEconomy: te
+    };
+  }
+  if (!_teIsPlainObj(te.multiattackQuotas)) {
+    te.multiattackQuotas = {};
+    for (const q of maState.quotas) te.multiattackQuotas[q.key] = { spent: q.spent, max: q.count };
+  }
+  const entry = _teIsPlainObj(te.multiattackQuotas[matched.key])
+    ? te.multiattackQuotas[matched.key]
+    : { spent: matched.spent, max: matched.count };
+  entry.spent = Math.min(entry.max, _teInt(entry.spent, 0, 0) + 1);
+  te.multiattackQuotas[matched.key] = entry;
+  te.attacksUsedInAction = Object.values(te.multiattackQuotas).reduce((sum, q) => sum + _teInt(_teIsPlainObj(q) ? q.spent : q, 0, 0), 0);
+  const afterState = resolveActorMultiattackState(profile, te);
+  te.attackActionActive = afterState.totalRemaining > 0;
+  return {
+    ok: true,
+    branchId: maState.activeBranchId,
+    stepKey: matched.key,
+    turnEconomy: te,
+    multiattackState: afterState
+  };
+}
+
+function refundActorMultiattackQuotaStepPure(profile, rawTurnEconomy, stepKey, opts = {}) {
+  const te = opts.mutateInPlace && _teIsPlainObj(rawTurnEconomy)
+    ? Object.assign(rawTurnEconomy, normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy.reactionUsed)))
+    : normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy?.reactionUsed));
+  const maState = resolveActorMultiattackState(profile, te);
+  if (!maState.activeMode) {
+    return { ok: false, reason: "no-active-branch", turnEconomy: te };
+  }
+  const key = String(stepKey || "").trim();
+  const matched = maState.quotas.find(q => q.key === key) || null;
+  if (!matched || matched.spent <= 0) {
+    return {
+      ok: false,
+      reason: "nothing-to-refund",
+      branchId: maState.activeBranchId,
+      stepKey: key,
+      turnEconomy: te
+    };
+  }
+  if (!_teIsPlainObj(te.multiattackQuotas)) {
+    te.multiattackQuotas = {};
+    for (const q of maState.quotas) te.multiattackQuotas[q.key] = { spent: q.spent, max: q.count };
+  }
+  const entry = _teIsPlainObj(te.multiattackQuotas[key])
+    ? te.multiattackQuotas[key]
+    : { spent: matched.spent, max: matched.count };
+  entry.spent = Math.max(0, _teInt(entry.spent, 0, 0) - 1);
+  te.multiattackQuotas[key] = entry;
+  te.attacksUsedInAction = Object.values(te.multiattackQuotas).reduce((sum, q) => sum + _teInt(_teIsPlainObj(q) ? q.spent : q, 0, 0), 0);
+  te.attackActionActive = true;
+  return {
+    ok: true,
+    branchId: maState.activeBranchId,
+    stepKey: key,
+    turnEconomy: te,
+    multiattackState: resolveActorMultiattackState(profile, te)
+  };
+}
+
+/* ---------- 5c. Shared Pure Ready-Action Engine (SW5e PHB Ch. 9) ---------- */
+
+function _teLookupPowerCatalogEntry(powerName) {
+  const key = _teNormName(powerName);
+  if (!key) return null;
+  const list = (typeof SW5E_POWERS !== "undefined" && Array.isArray(SW5E_POWERS))
+    ? SW5E_POWERS
+    : (typeof globalThis !== "undefined" && Array.isArray(globalThis.SW5E_POWERS) ? globalThis.SW5E_POWERS : []);
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i];
+    if (p && _teNormName(p.name) === key) return p;
+  }
+  return null;
+}
+
+function _teIsOneActionCastingPeriod(rawPeriod) {
+  const s = String(rawPeriod || "").trim().toLowerCase();
+  if (!s) return true;
+  if (s === "1 action" || s === "action" || s.startsWith("1 action")) return true;
+  return false;
+}
+
+function _teSpendPowerPointsOnSession(profile, session, poolKey, cost) {
+  const amt = Math.max(0, _teInt(cost, 0));
+  if (!session || typeof session !== "object" || amt <= 0) {
+    return { spentTotal: 0, fromTemp: 0, fromPool: 0 };
+  }
+  const isTech = String(poolKey || "").trim().toLowerCase() === "tech";
+  if (isTech && typeof spendTechPoints === "function") {
+    spendTechPoints(session, amt, 0, profile || null);
+    return { spentTotal: amt };
+  }
+  if (!isTech && typeof spendForcePoints === "function") {
+    spendForcePoints(session, amt, 0, profile || null);
+    return { spentTotal: amt };
+  }
+  const tempKey = isTech ? "tempTech" : "tempForce";
+  const usedKey = isTech ? "techUsed" : "forceUsed";
+  const curTemp = Math.max(0, _teInt(session[tempKey], 0));
+  const fromTemp = Math.min(amt, curTemp);
+  const fromPool = amt - fromTemp;
+  session[tempKey] = Math.max(0, curTemp - fromTemp);
+  session[usedKey] = Math.max(0, _teInt(session[usedKey], 0)) + fromPool;
+  return { spentTotal: amt, fromTemp, fromPool };
+}
+
+function _teClearConcentrationOnSession(profile, session, targetName = "", opts = {}) {
+  if (!session || typeof session !== "object") return false;
+  if (typeof endConcentration === "function") {
+    endConcentration(session, targetName || "", {
+      reason: opts.reason || "readiedRelease",
+      profile: profile || null
+    });
+    return true;
+  }
+  const emptyConc = "";
+  const tKey = _teNormName(targetName);
+  if (!tKey) {
+    session.concentration = emptyConc;
+    if (Object.prototype.hasOwnProperty.call(session, "concentration2")) session.concentration2 = emptyConc;
+    return true;
+  }
+  if (_teNormName(session.concentration || "") === tKey) {
+    session.concentration = (session.concentration2 && _teNormName(session.concentration2) !== tKey) ? session.concentration2 : emptyConc;
+    if (Object.prototype.hasOwnProperty.call(session, "concentration2")) session.concentration2 = emptyConc;
+    return true;
+  }
+  if (_teNormName(session.concentration2 || "") === tKey) {
+    session.concentration2 = emptyConc;
+    return true;
+  }
+  return false;
+}
+
+function _teCheckReadiedPowerAffordability(profile, session, poolKey, cost) {
+  const amt = Math.max(0, _teInt(cost, 0));
+  if (!profile || !session || !poolKey || amt <= 0) return { ok: true, available: null, max: 0 };
+  const isTech = String(poolKey || "").trim().toLowerCase() === "tech";
+  const cs = (typeof castingStats === "function") ? castingStats(profile, session) : null;
+  const maxPts = cs ? Math.max(0, _teInt(isTech ? cs.techMax : cs.forceMax, 0)) : 0;
+  if (maxPts <= 0) return { ok: true, available: null, max: 0 };
+  const usedPts = Math.max(0, _teInt(session[isTech ? "techUsed" : "forceUsed"], 0));
+  const tempPts = Math.max(0, _teInt(session[isTech ? "tempTech" : "tempForce"], 0));
+  const available = Math.max(0, maxPts - usedPts) + tempPts;
+  return { ok: available >= amt, available, max: maxPts };
+}
+
+function _teHasConcentrationMatch(session, expectedKey) {
+  if (!session || typeof session !== "object") return false;
+  const live1 = _teNormName(session.concentration || "");
+  const live2 = _teNormName(session.concentration2 || "");
+  if (!expectedKey) return Boolean(live1 || live2);
+  return Boolean((live1 && live1 === expectedKey) || (live2 && live2 === expectedKey));
+}
+
+function _teReleaseReadiedHoldingConcentration(profile, session, readiedAction, opts = {}) {
+  if (!session || typeof session !== "object" || !readiedAction || readiedAction.isPower !== true) return false;
+  const expectedId = String(readiedAction.concentrationId || readiedAction.concentrationName || "").trim();
+  const expectedKey = _teNormName(expectedId);
+  if (!_teHasConcentrationMatch(session, expectedKey)) return false;
+  return _teClearConcentrationOnSession(profile, session, expectedId || session.concentration || session.concentration2, opts);
+}
+
+function _teClearDodgingConditionOnSession(session) {
+  if (!session || !Array.isArray(session.effects) || !session.effects.length) return false;
+  const before = session.effects.length;
+  session.effects = session.effects.filter(ef => !(ef && ef.isCondition === true && _teNormName(ef.name) === "dodging"));
+  return session.effects.length !== before;
+}
+
+function setActorReadiedActionPure(profile, session, rawTurnEconomy, spec = {}, opts = {}) {
+  const nextSess = opts.mutateInPlace ? (session || {}) : _teClone(session || {});
+  const srcTe = _teIsPlainObj(rawTurnEconomy)
+    ? rawTurnEconomy
+    : (_teIsPlainObj(nextSess.playerCombat?.turnEconomy) ? nextSess.playerCombat.turnEconomy : {});
+  const te = opts.mutateInPlace && _teIsPlainObj(rawTurnEconomy)
+    ? Object.assign(rawTurnEconomy, normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy.reactionUsed)))
+    : normalizeTurnEconomy(srcTe, Boolean(srcTe.reactionUsed || nextSess.reactionUsed));
+
+  const trigger = String(spec?.trigger || "").trim();
+  const rawActionName = String(
+    spec?.actionName || spec?.powerName || spec?.weaponName || spec?.actionGrantName || spec?.standardActionId || ""
+  ).trim();
+  if (!trigger && !rawActionName) {
+    return { ok: false, reason: "empty-readied-action", session: nextSess, turnEconomy: te };
+  }
+
+  const rawKind = String(spec?.kind || "").trim();
+  const isPower = rawKind === "power" || spec?.isPower === true;
+  const kind = isPower
+    ? "power"
+    : (TURN_ECONOMY_READIED_ACTION_KINDS.includes(rawKind)
+      ? rawKind
+      : ((spec?.weaponId || spec?.weaponName)
+        ? "weapon"
+        : ((spec?.actionGrantId || spec?.actionGrantName) ? "actionGrant" : "standard")));
+
+  let powerEntry = null;
+  let powerName = "";
+  let powerType = "";
+  let castLevel = 0;
+  let powerRequiresConcentration = false;
+  let castingPeriod = "";
+  if (isPower) {
+    powerName = String(spec?.powerName || rawActionName || "Readied Power").trim();
+    powerEntry = _teLookupPowerCatalogEntry(powerName);
+    powerType = String(spec?.powerType || powerEntry?.type || "").trim();
+    castLevel = Math.max(0, _teInt(spec?.castLevel ?? spec?.level ?? powerEntry?.level, 0));
+    powerRequiresConcentration = Boolean(spec?.powerRequiresConcentration ?? powerEntry?.concentration);
+    castingPeriod = String(spec?.castingPeriod || powerEntry?.castingPeriod || powerEntry?.castingTime || "").trim();
+    if (opts.allowAnyCastingPeriod !== true && castingPeriod && !_teIsOneActionCastingPeriod(castingPeriod)) {
+      return {
+        ok: false,
+        reason: "invalid-readied-power-casting-period",
+        blockedReason: "Only 1-action powers can be readied (SW5e PHB Ch. 9).",
+        castingPeriod,
+        session: nextSess,
+        turnEconomy: te
+      };
+    }
+    const willSpendPts = castLevel >= 1 && spec?.spendPoints !== false && spec?.powerPreSpent !== false;
+    if (willSpendPts && opts.force !== true) {
+      const checkCost = Number.isFinite(Number(spec?.pointCost)) ? Math.max(0, Math.trunc(Number(spec.pointCost))) : (castLevel + 1);
+      const checkPool = powerType.toLowerCase() === "tech" ? "tech" : (powerType.toLowerCase() === "force" ? "force" : "");
+      if (checkPool && checkCost > 0) {
+        const afford = _teCheckReadiedPowerAffordability(profile, nextSess, checkPool, checkCost);
+        if (!afford.ok) {
+          return {
+            ok: false,
+            reason: "insufficient-power-points",
+            blockedReason: "Needs " + checkCost + " " + (checkPool === "tech" ? "Tech" : "Force") + " Points (" + afford.available + " available).",
+            pointCost: checkCost,
+            pointsAvailable: afford.available,
+            session: nextSess,
+            turnEconomy: te
+          };
+        }
+      }
+    }
+  }
+
+  if (opts.spendAction !== false) {
+    const econ = resolveActorTurnEconomy(profile, nextSess, te, opts);
+    if (!econ.canAction && opts.force !== true) {
+      return {
+        ok: false,
+        reason: econ.lockedOut ? "locked-out" : "action-slot-unavailable",
+        blockedReason: econ.lockReason || "Action already spent",
+        session: nextSess,
+        turnEconomy: te,
+        economy: econ
+      };
+    }
+    spendActorTurnSlotPure(te, "action", { mutateInPlace: true });
+  }
+
+  let brokenPriorConcentration = null;
+  let pointsSpent = 0;
+  let readiedAction = null;
+  const setAtRound = Math.max(0, _teInt(spec?.setAtRound ?? opts.round ?? nextSess.playerCombat?.round, 0));
+
+  if (isPower) {
+    const concentrationId = String(spec?.concentrationId || spec?.concentrationName || ("Readied: " + powerName)).trim();
+    const prevConc = String(nextSess.concentration || "").trim();
+    if (prevConc) {
+      brokenPriorConcentration = prevConc;
+      _teClearConcentrationOnSession(profile, nextSess, "", { reason: "concentrationBreak" });
+    }
+    nextSess.concentration = concentrationId;
+
+    const shouldSpendPoints = castLevel >= 1 && spec?.spendPoints !== false && spec?.powerPreSpent !== false;
+    let powerPreSpent = false;
+    if (shouldSpendPoints) {
+      const ptCost = Number.isFinite(Number(spec?.pointCost))
+        ? Math.max(0, Math.trunc(Number(spec.pointCost)))
+        : (castLevel + 1);
+      const poolKey = powerType.toLowerCase() === "tech"
+        ? "tech"
+        : (powerType.toLowerCase() === "force" ? "force" : "");
+      if (poolKey && ptCost > 0) {
+        _teSpendPowerPointsOnSession(profile, nextSess, poolKey, ptCost);
+        pointsSpent = ptCost;
+        powerPreSpent = true;
+      } else if (spec?.powerPreSpent === true) {
+        pointsSpent = ptCost;
+        powerPreSpent = true;
+      }
+    }
+    if (castLevel >= 1) {
+      te.leveledActionPowerCast = true;
+      te.leveledTurnPowerCast = true;
+    }
+
+    readiedAction = normalizeReadiedAction({
+      ...spec,
+      kind: "power",
+      trigger: trigger || "When triggered",
+      actionName: powerName,
+      setAtRound,
+      isPower: true,
+      powerName,
+      powerType,
+      castLevel,
+      powerRequiresConcentration,
+      powerPreSpent,
+      pointCost: pointsSpent,
+      concentrationId,
+      concentrationName: concentrationId,
+      castingPeriod
+    });
+  } else {
+    const prevReadied = normalizeReadiedAction(te.readiedAction || nextSess.playerCombat?.readiedAction);
+    if (prevReadied && prevReadied.isPower === true) {
+      _teReleaseReadiedHoldingConcentration(profile, nextSess, prevReadied, { reason: "readiedReplaced" });
+    }
+    readiedAction = normalizeReadiedAction({
+      ...spec,
+      kind,
+      trigger: trigger || "When triggered",
+      actionName: rawActionName || "Readied Action",
+      setAtRound,
+      isPower: false
+    });
+  }
+
+  te.readiedAction = readiedAction;
+  if (_teIsPlainObj(nextSess.playerCombat) && opts.syncPlayerCombat !== false) {
+    if (!opts.mutateInPlace || !_teIsPlainObj(rawTurnEconomy)) {
+      nextSess.playerCombat.turnEconomy = te;
+    }
+    nextSess.playerCombat.readiedAction = _teClone(readiedAction);
+  }
+
+  return {
+    ok: true,
+    session: nextSess,
+    turnEconomy: te,
+    readiedAction: _teClone(readiedAction),
+    brokenPriorConcentration,
+    pointsSpent
+  };
+}
+
+function clearActorReadiedActionPure(session, rawTurnEconomy, opts = {}) {
+  const nextSess = opts.mutateInPlace ? (session || {}) : _teClone(session || {});
+  const srcTe = _teIsPlainObj(rawTurnEconomy)
+    ? rawTurnEconomy
+    : (_teIsPlainObj(nextSess.playerCombat?.turnEconomy) ? nextSess.playerCombat.turnEconomy : {});
+  const te = opts.mutateInPlace && _teIsPlainObj(rawTurnEconomy)
+    ? Object.assign(rawTurnEconomy, normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy.reactionUsed)))
+    : normalizeTurnEconomy(srcTe, Boolean(srcTe.reactionUsed || nextSess.reactionUsed));
+
+  const prev = normalizeReadiedAction(te.readiedAction || nextSess.playerCombat?.readiedAction);
+  te.readiedAction = null;
+  if (_teIsPlainObj(nextSess.playerCombat) && opts.syncPlayerCombat !== false) {
+    if (!opts.mutateInPlace || !_teIsPlainObj(rawTurnEconomy)) {
+      nextSess.playerCombat.turnEconomy = te;
+    }
+    nextSess.playerCombat.readiedAction = null;
+  }
+
+  let concentrationReleased = false;
+  if (prev && prev.isPower === true && opts.releaseConcentration !== false) {
+    concentrationReleased = _teReleaseReadiedHoldingConcentration(
+      opts.profile || null,
+      nextSess,
+      prev,
+      { reason: opts.reason || "readiedCleared" }
+    );
+  }
+
+  return {
+    ok: true,
+    session: nextSess,
+    turnEconomy: te,
+    previousReadiedAction: prev ? _teClone(prev) : null,
+    concentrationReleased
+  };
+}
+
+function dissipateReadiedPowerOnConcentrationBreakPure(session, rawTurnEconomy, targetName = "", opts = {}) {
+  const nextSess = opts.mutateInPlace ? (session || {}) : _teClone(session || {});
+  const srcTe = _teIsPlainObj(rawTurnEconomy)
+    ? rawTurnEconomy
+    : (_teIsPlainObj(nextSess.playerCombat?.turnEconomy) ? nextSess.playerCombat.turnEconomy : {});
+  const te = opts.mutateInPlace && _teIsPlainObj(rawTurnEconomy)
+    ? Object.assign(rawTurnEconomy, normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy.reactionUsed)))
+    : normalizeTurnEconomy(srcTe, Boolean(srcTe.reactionUsed || nextSess.reactionUsed));
+
+  const ra = normalizeReadiedAction(te.readiedAction || nextSess.playerCombat?.readiedAction);
+  if (!ra || ra.isPower !== true) {
+    return { dissipated: false, readiedAction: null, session: nextSess, turnEconomy: te };
+  }
+
+  const targetKey = _teNormName(targetName);
+  const rdConcIdKey = _teNormName(ra.concentrationId || "");
+  const rdConcNameKey = _teNormName(ra.concentrationName || "");
+  const rdPowKey = _teNormName(ra.powerName || "");
+  const rdActKey = _teNormName(ra.actionName || "");
+
+  if (!targetKey || targetKey === rdConcIdKey || targetKey === rdConcNameKey || targetKey === rdPowKey || targetKey === rdActKey) {
+    te.readiedAction = null;
+    if (_teIsPlainObj(nextSess.playerCombat) && opts.syncPlayerCombat !== false) {
+      if (!opts.mutateInPlace || !_teIsPlainObj(rawTurnEconomy)) {
+        nextSess.playerCombat.turnEconomy = te;
+      }
+      nextSess.playerCombat.readiedAction = null;
+    }
+    if (opts.clearSessionConcentration === true) {
+      _teReleaseReadiedHoldingConcentration(opts.profile || null, nextSess, ra, { reason: "concentrationBreak" });
+    }
+    return {
+      dissipated: true,
+      readiedAction: _teClone(ra),
+      session: nextSess,
+      turnEconomy: te
+    };
+  }
+
+  return { dissipated: false, readiedAction: _teClone(ra), session: nextSess, turnEconomy: te };
+}
+
+function triggerActorReadiedActionPure(profile, session, rawTurnEconomy, opts = {}) {
+  const nextSess = opts.mutateInPlace ? (session || {}) : _teClone(session || {});
+  const srcTe = _teIsPlainObj(rawTurnEconomy)
+    ? rawTurnEconomy
+    : (_teIsPlainObj(nextSess.playerCombat?.turnEconomy) ? nextSess.playerCombat.turnEconomy : {});
+  const te = opts.mutateInPlace && _teIsPlainObj(rawTurnEconomy)
+    ? Object.assign(rawTurnEconomy, normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy.reactionUsed)))
+    : normalizeTurnEconomy(srcTe, Boolean(srcTe.reactionUsed || nextSess.reactionUsed));
+
+  const prev = normalizeReadiedAction(te.readiedAction || nextSess.playerCombat?.readiedAction);
+  if (!prev) {
+    return { ok: false, reason: "no-readied-action", session: nextSess, turnEconomy: te };
+  }
+
+  const econ = resolveActorTurnEconomy(profile, nextSess, te, opts);
+  if (!econ.canReaction && opts.force !== true) {
+    const reason = econ.reactionUsed
+      ? "reaction-already-used"
+      : (econ.reactionBlockedThisTurn ? "reaction-already-used-this-turn" : "reaction-blocked");
+    return {
+      ok: false,
+      reason,
+      blockedReason: econ.lockReason || (econ.reactionUsed ? "Reaction already used" : "Cannot take reactions"),
+      session: nextSess,
+      turnEconomy: te,
+      economy: econ
+    };
+  }
+
+  if (prev.isPower === true) {
+    const expectedConc = _teNormName(prev.concentrationId || prev.concentrationName || "");
+    if (expectedConc && !_teHasConcentrationMatch(nextSess, expectedConc)) {
+      te.readiedAction = null;
+      if (_teIsPlainObj(nextSess.playerCombat) && opts.syncPlayerCombat !== false) {
+        if (!opts.mutateInPlace || !_teIsPlainObj(rawTurnEconomy)) {
+          nextSess.playerCombat.turnEconomy = te;
+        }
+        nextSess.playerCombat.readiedAction = null;
+      }
+      return {
+        ok: false,
+        reason: "readied-power-concentration-lost",
+        blockedReason: "Concentration on the readied power was lost; the power dissipated.",
+        dissipatedReadiedPower: _teClone(prev),
+        session: nextSess,
+        turnEconomy: te
+      };
+    }
+  }
+
+  const turnStamp = opts.turnStamp !== undefined
+    ? String(opts.turnStamp || "").trim()
+    : (nextSess.playerCombat?.active ? ("pc:" + _teInt(nextSess.playerCombat.turnSeq, 1, 1)) : "");
+  spendActorTurnSlotPure(te, "reaction", {
+    mutateInPlace: true,
+    reactionsPerRound: econ.reactionsPerRound,
+    turnStamp
+  });
+  nextSess.reactionUsed = Boolean(te.reactionUsed);
+
+  te.readiedAction = null;
+  if (_teIsPlainObj(nextSess.playerCombat) && opts.syncPlayerCombat !== false) {
+    if (!opts.mutateInPlace || !_teIsPlainObj(rawTurnEconomy)) {
+      nextSess.playerCombat.turnEconomy = te;
+    }
+    nextSess.playerCombat.readiedAction = null;
+  }
+
+  let concentrationReleased = false;
+  if (prev.isPower === true) {
+    const expectedKey = _teNormName(prev.concentrationId || prev.concentrationName || "");
+    if (prev.powerRequiresConcentration) {
+      const nextConcName = prev.powerName || prev.actionName || "";
+      if (expectedKey && _teNormName(nextSess.concentration2 || "") === expectedKey && _teNormName(nextSess.concentration || "") !== expectedKey) {
+        nextSess.concentration2 = nextConcName;
+      } else {
+        nextSess.concentration = nextConcName;
+      }
+    } else {
+      const released = _teReleaseReadiedHoldingConcentration(profile, nextSess, prev, { reason: "readiedTriggered" });
+      if (!released && expectedKey && _teHasConcentrationMatch(nextSess, expectedKey)) {
+        _teClearConcentrationOnSession(profile, nextSess, prev.concentrationId || prev.concentrationName || "", { reason: "readiedTriggered" });
+      }
+      concentrationReleased = true;
+    }
+  }
+
+  const skipPowerPointSpend = Boolean(prev.isPower && prev.powerPreSpent);
+  const executionMeta = {
+    isReadiedReaction: true,
+    singleActionOnly: true,
+    allowExtraAttack: false,
+    allowMultiattack: false,
+    skipPowerPointSpend
+  };
+
+  return {
+    ok: true,
+    session: nextSess,
+    turnEconomy: te,
+    triggeredAction: _teClone(prev),
+    concentrationReleased,
+    isReadiedReaction: true,
+    singleActionOnly: true,
+    allowExtraAttack: false,
+    allowMultiattack: false,
+    skipPowerPointSpend,
+    executionMeta
+  };
+}
+
 function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts = {}) {
   const sess = session && typeof session === "object" ? session : {};
   const rawTe = _teIsPlainObj(rawTurnEconomy)
@@ -1149,6 +2072,22 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
     } catch {}
   }
 
+  const multiattackSpec = resolveActorMultiattackSpec(profile);
+  const multiattackState = resolveActorMultiattackState(profile, te);
+  let resolvedReadiedAction = normalizeReadiedAction(te.readiedAction || sess.playerCombat?.readiedAction);
+  let readiedActionDissipated = false;
+  if (resolvedReadiedAction && resolvedReadiedAction.isPower === true) {
+    const expectedConcKey = _teNormName(resolvedReadiedAction.concentrationId || resolvedReadiedAction.concentrationName || "");
+    if (expectedConcKey && !_teHasConcentrationMatch(sess, expectedConcKey)) {
+      resolvedReadiedAction = null;
+      readiedActionDissipated = true;
+    }
+  }
+  const dodgeSuppressed = Boolean(
+    lockedOut || condState?.incapacitated || condState?.speedZero || movement.walk <= 0 || movement.slowedLevel >= 4
+  );
+  const dodging = Boolean((te.dodging || activeCondKeys.has("dodging")) && !dodgeSuppressed);
+
   return {
     actionsBase,
     extraActionsGranted: te.extraActionsGranted,
@@ -1205,6 +2144,14 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
     freeObjectInteractionsUsed: _teClone(te.freeObjectInteractionsUsed),
     dashed: te.dashed,
     disengaged: te.disengaged,
+    dodging,
+    dodgeSuppressed,
+    readiedAction: resolvedReadiedAction,
+    readiedActionDissipated,
+    multiattackSpec,
+    multiattackBranchId: multiattackState.activeBranchId,
+    multiattackQuotas: _teClone(te.multiattackQuotas || {}),
+    multiattackState,
     movement
   };
 }
@@ -1272,6 +2219,8 @@ function spendActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
     te.dashed = true;
   } else if (normSlot === "disengage") {
     te.disengaged = true;
+  } else if (normSlot === "dodge") {
+    te.dodging = true;
   } else if (normSlot === "leveledPower") {
     te.leveledTurnPowerCast = true;
     te.leveledActionPowerCast = true;
@@ -1292,6 +2241,10 @@ function refundActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
   if (rawSlot === "all" || rawSlot === "reset") {
     const fresh = createDefaultTurnEconomy(false);
     if (opts.mutateInPlace && _teIsPlainObj(rawTurnEconomy)) {
+      delete rawTurnEconomy.multiattackBranchId;
+      delete rawTurnEconomy.multiattackQuotas;
+      delete rawTurnEconomy.specialReactionsSpentByPool;
+      delete rawTurnEconomy.freeObjectInteractionsUsed;
       Object.assign(rawTurnEconomy, fresh);
       return { ok: true, slot: "all", turnEconomy: rawTurnEconomy };
     }
@@ -1331,6 +2284,8 @@ function refundActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
     if (te.actionsSpent === 0) {
       te.attacksUsedInAction = 0;
       te.attackActionActive = false;
+      delete te.multiattackBranchId;
+      delete te.multiattackQuotas;
     }
     return { ok: true, slot: "action", turnEconomy: te };
   }
@@ -1352,6 +2307,21 @@ function refundActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
     if (te.extraActionsGranted <= 0) return { ok: false, reason: "nothing-to-refund", slot: "extraAction", turnEconomy: te };
     te.extraActionsGranted -= 1;
     return { ok: true, slot: "extraAction", turnEconomy: te };
+  }
+  if (normSlot === "dash") {
+    if (!te.dashed) return { ok: false, reason: "nothing-to-refund", slot: "dash", turnEconomy: te };
+    te.dashed = false;
+    return { ok: true, slot: "dash", turnEconomy: te };
+  }
+  if (normSlot === "disengage") {
+    if (!te.disengaged) return { ok: false, reason: "nothing-to-refund", slot: "disengage", turnEconomy: te };
+    te.disengaged = false;
+    return { ok: true, slot: "disengage", turnEconomy: te };
+  }
+  if (normSlot === "dodge") {
+    if (!te.dodging) return { ok: false, reason: "nothing-to-refund", slot: "dodge", turnEconomy: te };
+    te.dodging = false;
+    return { ok: true, slot: "dodge", turnEconomy: te };
   }
   return { ok: false, reason: "invalid-slot", slot: normSlot || rawSlot, turnEconomy: te };
 }
@@ -1412,7 +2382,8 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
         comp.reactionUsed = false;
         companionsMap[String(comp.id)] = {
           hasActedInCombat: false,
-          turnEconomy: createDefaultTurnEconomy(false)
+          turnEconomy: createDefaultTurnEconomy(false),
+          readiedAction: null
         };
       }
     }
@@ -1426,6 +2397,7 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
       turnSeq: 1,
       showUnavailable: false,
       turnEconomy: createDefaultTurnEconomy(false),
+      readiedAction: null,
       dismissedPromptIds: [],
       companions: companionsMap
     };
@@ -1455,13 +2427,26 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
   }
 
   if (act === "exit") {
-    nextSession.playerCombat = null;
-    nextSession.reactionUsed = false;
+    const exitReadied = normalizeReadiedAction(nextSession.playerCombat?.turnEconomy?.readiedAction || nextSession.playerCombat?.readiedAction);
+    if (exitReadied && exitReadied.isPower === true) {
+      _teReleaseReadiedHoldingConcentration(profile, nextSession, exitReadied, { reason: "combatExit" });
+    }
+    _teClearDodgingConditionOnSession(nextSession);
     if (Array.isArray(nextSession.companions)) {
       for (const comp of nextSession.companions) {
-        if (comp && typeof comp === "object") comp.reactionUsed = false;
+        if (!comp || typeof comp !== "object") continue;
+        const cid = comp.id ? String(comp.id) : "";
+        const compPc = cid && nextSession.playerCombat?.companions ? nextSession.playerCombat.companions[cid] : null;
+        const compReadied = normalizeReadiedAction(compPc?.turnEconomy?.readiedAction || compPc?.readiedAction);
+        if (compReadied && compReadied.isPower === true) {
+          _teReleaseReadiedHoldingConcentration(comp.statblock ? { isStatblock: true, isCompanion: true, statblock: comp.statblock } : null, comp, compReadied, { reason: "combatExit" });
+        }
+        _teClearDodgingConditionOnSession(comp);
+        comp.reactionUsed = false;
       }
     }
+    nextSession.playerCombat = null;
+    nextSession.reactionUsed = false;
     return {
       ok: true,
       action: "exit",
@@ -1545,7 +2530,13 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
     pc.turnSeq = _teInt(pc.turnSeq, 1, 1) + 1;
     pc.phase = "onTurn";
     pc.dismissedPromptIds = [];
+    const expiredReadiedAction = normalizeReadiedAction(pc.turnEconomy?.readiedAction || pc.readiedAction);
+    if (expiredReadiedAction && expiredReadiedAction.isPower === true) {
+      _teReleaseReadiedHoldingConcentration(profile, nextSession, expiredReadiedAction, { reason: "readiedExpired" });
+    }
+    _teClearDodgingConditionOnSession(nextSession);
     pc.turnEconomy = resetActorTurnEconomyPure(pc.turnEconomy);
+    pc.readiedAction = null;
     nextSession.reactionUsed = false;
 
     rechargedPools.push(..._teRechargeTurnPoolsOnSession(profile, nextSession));
@@ -1562,9 +2553,15 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
         comp.reactionUsed = false;
         const cid = String(comp.id);
         const prevComp = pc.companions[cid] || { hasActedInCombat: false };
+        const prevCompReadied = normalizeReadiedAction(prevComp.turnEconomy?.readiedAction || prevComp.readiedAction);
+        if (prevCompReadied && prevCompReadied.isPower === true) {
+          _teReleaseReadiedHoldingConcentration(comp.statblock ? { isStatblock: true, isCompanion: true, statblock: comp.statblock } : null, comp, prevCompReadied, { reason: "readiedExpired" });
+        }
+        _teClearDodgingConditionOnSession(comp);
         pc.companions[cid] = {
           hasActedInCombat: Boolean(prevComp.hasActedInCombat),
-          turnEconomy: createDefaultTurnEconomy(false)
+          turnEconomy: createDefaultTurnEconomy(false),
+          readiedAction: null
         };
         if (Array.isArray(comp.effects) && comp.effects.length) {
           const cTick = tickActorSessionEffectsPure(comp.statblock ? { isStatblock: true, isCompanion: true, statblock: comp.statblock } : null, comp, "startOfTurn", { mutateInPlace: true, actorId: cid });
@@ -1587,6 +2584,8 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
       onEndResults,
       rechargedPools,
       seededEffects,
+      expiredReadiedAction,
+      readiedActionCleared: Boolean(expiredReadiedAction),
       summary: isExtraFirstRoundTurn
         ? "Start Turn · Round 1 (Extra Turn)"
         : ("Start Turn · Round " + pc.round)
@@ -1606,4 +2605,37 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
     seededEffects,
     summary: ""
   };
+}
+
+function spendPlayerCombatTurnSlotPure(profile, nextSession, slot, opts = {}) {
+  const pc = nextSession?.playerCombat;
+  if (!pc?.active) return null;
+  const rawSlot = String(slot || "").trim();
+  if (!rawSlot || rawSlot === "special") return null;
+  const r = resolveActorTurnEconomy(profile, nextSession, pc.turnEconomy);
+  if (rawSlot === "attack" && opts.attackCandidate && r?.multiattackState?.hasStructuredSpec) {
+    let t = pc.turnEconomy;
+    const bid = r.multiattackState.activeBranchId || r.multiattackState.modes?.[0]?.id;
+    if ((!t?.attackActionActive || !r.multiattackState.activeMode) && bid) {
+      const b = selectActorMultiattackBranchPure(profile, t, bid, { session: nextSession, spendAction: true });
+      if (b?.ok) t = b.turnEconomy;
+    }
+    const m = spendActorMultiattackQuotaStepPure(profile, t, opts.attackCandidate);
+    if (m?.ok) {
+      pc.turnEconomy = m.turnEconomy;
+      return m;
+    }
+  }
+  const res = spendActorTurnSlotPure(pc.turnEconomy, rawSlot, {
+    attacksPerAction: r?.attacksPerAction || 1,
+    reactionsPerRound: r?.reactionsPerRound || 1,
+    turnStamp: "pc:" + (Number(pc.turnSeq) || 1),
+    isPowerCast: Boolean(opts.isPowerCast),
+    castLevel: opts.castLevel !== undefined ? Number(opts.castLevel) : undefined,
+    poolId: opts.poolId || "",
+    ruleKey: opts.ruleKey || ""
+  });
+  pc.turnEconomy = res.turnEconomy;
+  if (rawSlot.toLowerCase() === "reaction") nextSession.reactionUsed = Boolean(res.turnEconomy.reactionUsed);
+  return res;
 }

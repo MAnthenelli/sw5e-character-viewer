@@ -1,7 +1,9 @@
-/* Pass 7.17j: Canonical Level 5 SW5e Landing Showcase Characters (Han Solo & Chewbacca)
+/* Pass 8S.1: Canonical Level 5 SW5e Landing Showcase Characters — Heroes Batch 1
+ * (Han Solo, Chewbacca, Luke Skywalker, Leia Organa)
  * Genuine, rules-valid Level 5 SW5e builds validated by auditCharacterCompleteness()
- * with bundled offline portraits and SVG fallbacks. Lazy-loaded on demand (never in index.html,
- * precached in sw.js) and kept strictly ephemeral in memory with zero localStorage side effects.
+ * with bundled offline portraits, SVG fallbacks, and curated theme/faction pairings.
+ * Lazy-loaded on demand (never in index.html, precached in sw.js) and kept strictly
+ * ephemeral in memory with zero localStorage side effects.
  */
 
 const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
@@ -14,6 +16,16 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
     portraitFocalX: 44,
     portraitFocalY: 12,
     fallbackSvg: "assets/classes/operative.svg",
+    themePairing: Object.freeze({
+      theme: "holopad",
+      faction: "rebel-alliance",
+      classPreset: "operative",
+      uiDecorators: Object.freeze({
+        headerAccents: Object.freeze(["holo-rule"]),
+        panelFlairs: Object.freeze(["datapad-bezel"]),
+        portraitFrames: Object.freeze(["holo-ring"])
+      })
+    }),
     profile: Object.freeze({
       id: "showcase-han-solo",
       name: "Han Solo",
@@ -26,7 +38,7 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
         Object.freeze({
           name: "Operative",
           level: 5,
-      proficiency: 3,
+          proficiency: 3,
           archetype: "Maverick Practice",
           isStarting: true,
           hitPoints: Object.freeze([5, 5, 5, 5])
@@ -40,7 +52,7 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
       hpDice: 28,
       asiPicksCount: 1,
       // 27-point buy: STR 10, DEX 14 (+2 Human +2 L4 = 18), CON 13 (+1 Human = 14),
-      // INT 12 (+1 Human = 13, +1 Ace Pilot = 14 effective), WIS 12, CHA 13 (+2? No: 13 base -> 27 pts)
+      // INT 12 (+1 Human = 13, +1 Ace Pilot = 14 effective), WIS 12, CHA 13
       scores: Object.freeze({
         Strength: 10,
         Dexterity: 18,
@@ -151,20 +163,30 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
     portraitFocalX: 50,
     portraitFocalY: 10,
     fallbackSvg: "assets/classes/berserker.svg",
+    themePairing: Object.freeze({
+      theme: "ship-hud",
+      faction: "rebel-alliance",
+      classPreset: "berserker",
+      uiDecorators: Object.freeze({
+        headerAccents: Object.freeze(["telemetry-bar"]),
+        panelFlairs: Object.freeze(["corner-notches"]),
+        portraitFrames: Object.freeze(["targeting-brackets"])
+      })
+    }),
     profile: Object.freeze({
       id: "showcase-chewbacca",
       name: "Chewbacca",
       species: "Wookiee",
       className: "Berserker",
-      approach: "Marauder Approach",
+      approach: "Ballistic Approach",
       level: 5,
       proficiency: 3,
       classes: Object.freeze([
         Object.freeze({
           name: "Berserker",
           level: 5,
-      proficiency: 3,
-          archetype: "Marauder Approach",
+          proficiency: 3,
+          archetype: "Ballistic Approach",
           isStarting: true,
           hitPoints: Object.freeze([7, 7, 7, 7])
         })
@@ -205,15 +227,7 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
         })
       ]),
       classOptions: Object.freeze(["Predator's Instinct", "Katarn's Instinct"]),
-      forcePowers: Object.freeze([
-        "Saber Ward",
-        "Force Leap",
-        "Valor",
-        "Resistance",
-        "Guidance",
-        "Burst of Speed",
-        "Force Push/Pull"
-      ]),
+      forcePowers: Object.freeze([]),
       equipment: Object.freeze([
         Object.freeze({
           id: "showcase-chewie-bowcaster",
@@ -240,8 +254,8 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
     }),
     sessionSeed: Object.freeze({
       hp: 55,
-      approach: "Marauder Approach",
-      approaches: Object.freeze({ Berserker: "Marauder Approach" }),
+      approach: "Ballistic Approach",
+      approaches: Object.freeze({ Berserker: "Ballistic Approach" }),
       backgroundChoices: Object.freeze({
         "tool:gaming": Object.freeze(["Dejarik set"]),
         "tool:kit": Object.freeze(["Security kit"])
@@ -249,6 +263,295 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
       skillSourceChoices: Object.freeze({
         background: Object.freeze(["Piloting", "Deception"]),
         class: Object.freeze(["Athletics", "Perception"])
+      })
+    })
+  }),
+
+  luke: Object.freeze({
+    id: "luke",
+    tabId: "emptyPreviewTabLuke",
+    name: "Luke Skywalker",
+    portraitUrl: "assets/artwork/monsters/jedi-knight-rebel.webp",
+    portraitAlt: "Luke Skywalker portrait",
+    portraitFocalX: 50,
+    portraitFocalY: 14,
+    fallbackSvg: "assets/classes/guardian.svg",
+    themePairing: Object.freeze({
+      theme: "starfield",
+      faction: "jedi-order",
+      classPreset: "guardian",
+      uiDecorators: Object.freeze({
+        headerAccents: Object.freeze(["class-emblem"]),
+        panelFlairs: Object.freeze(["holo-trim"]),
+        portraitFrames: Object.freeze(["gilded-crest"])
+      })
+    }),
+    profile: Object.freeze({
+      id: "showcase-luke-skywalker",
+      name: "Luke Skywalker",
+      species: "Human",
+      className: "Guardian",
+      approach: "Shien/Djem So Form",
+      level: 5,
+      proficiency: 3,
+      classes: Object.freeze([
+        Object.freeze({
+          name: "Guardian",
+          level: 5,
+          proficiency: 3,
+          archetype: "Shien/Djem So Form",
+          isStarting: true,
+          hitPoints: Object.freeze([6, 6, 6, 6])
+        })
+      ]),
+      background: "Spacer",
+      alignment: "Light",
+      size: "Medium",
+      experiencePoints: 6500,
+      hitDie: 10,
+      hpDice: 34,
+      asiPicksCount: 1,
+      // 27-point buy: STR 12 (4), DEX 14 (+2 Human +2 L4 = 18, 7), CON 14 (7),
+      // INT 9 (+1 Ace Pilot = 10 effective, 1), WIS 13 (+1 Human = 14, 5), CHA 11 (+1 Human = 12, 3)
+      scores: Object.freeze({
+        Strength: 12,
+        Dexterity: 18,
+        Constitution: 14,
+        Intelligence: 9,
+        Wisdom: 14,
+        Charisma: 12
+      }),
+      savingThrows: Object.freeze(["Constitution", "Charisma"]),
+      training: Object.freeze({
+        "Acrobatics": 1,
+        "Athletics": 1,
+        "Insight": 1,
+        "Piloting": 2,
+        "Perception": 1
+      }),
+      languages: Object.freeze(["Galactic Basic", "Binary", "Huttese"]),
+      toolProficiencies: Object.freeze([
+        "Mechanic's kit",
+        "Astrotech's implements"
+      ]),
+      feats: Object.freeze([
+        Object.freeze({
+          instanceId: "showcase-luke-feat-1",
+          name: "Ace Pilot",
+          source: "Spacer",
+          abilityChoice: "Intelligence"
+        })
+      ]),
+      classOptions: Object.freeze(["Aura of Presence"]),
+      fightingStyles: Object.freeze(["Formfighting Style"]),
+      lightsaberForms: Object.freeze([
+        "Shien Form",
+        "Djem So Form",
+        "Soresu Form",
+        "Ataru Form"
+      ]),
+      forcePowers: Object.freeze([
+        "Force Leap",
+        "Force Push/Pull",
+        "Guidance",
+        "Mind Trick",
+        "Saber Reflect",
+        "Saber Ward",
+        "Battle Precognition",
+        "Burst of Speed",
+        "Force Focus",
+        "Force Jump",
+        "Force Barrier",
+        "Force Sight"
+      ]),
+      equipment: Object.freeze([
+        Object.freeze({
+          id: "showcase-luke-saber",
+          name: "Lightsaber",
+          category: "Weapon",
+          equipped: true,
+          quantity: 1
+        }),
+        Object.freeze({
+          id: "showcase-luke-blaster",
+          name: "Blaster pistol",
+          category: "Weapon",
+          equipped: true,
+          quantity: 1
+        }),
+        Object.freeze({
+          id: "showcase-luke-armor",
+          name: "Combat suit",
+          category: "Armor",
+          equipped: true,
+          quantity: 1
+        })
+      ])
+    }),
+    sessionSeed: Object.freeze({
+      hp: 44,
+      approach: "Shien/Djem So Form",
+      approaches: Object.freeze({ Guardian: "Shien/Djem So Form" }),
+      channelForceChoice: "Lend Aid",
+      archetypeFeatureChoices: Object.freeze({
+        "Form Basics": Object.freeze(["Shien"]),
+        "Channel the Force": Object.freeze(["Blade Barrier"])
+      }),
+      speciesTraitChoices: Object.freeze({
+        "Human Versatility (Tool)": Object.freeze(["Astrotech's implements"]),
+        "Human Versatility (Weapon)": Object.freeze(["Blaster pistol"]),
+        "Human Versatility (Skill)": Object.freeze(["Perception"]),
+        "Languages": Object.freeze(["Binary"])
+      }),
+      backgroundChoices: Object.freeze({
+        "tool:0": Object.freeze(["Mechanic's kit"]),
+        "lang:0": Object.freeze(["Huttese"])
+      }),
+      skillSourceChoices: Object.freeze({
+        background: Object.freeze(["Insight", "Piloting"]),
+        class: Object.freeze(["Acrobatics", "Athletics"])
+      })
+    })
+  }),
+
+  leia: Object.freeze({
+    id: "leia",
+    tabId: "emptyPreviewTabLeia",
+    name: "Leia Organa",
+    portraitUrl: "assets/artwork/monsters/galactic-senator.webp",
+    portraitAlt: "Leia Organa portrait",
+    portraitFocalX: 50,
+    portraitFocalY: 12,
+    fallbackSvg: "assets/classes/scholar.svg",
+    themePairing: Object.freeze({
+      theme: "holopad",
+      faction: "galactic-senate",
+      classPreset: "scholar",
+      uiDecorators: Object.freeze({
+        headerAccents: Object.freeze(["class-emblem"]),
+        panelFlairs: Object.freeze(["holo-trim"]),
+        portraitFrames: Object.freeze(["gilded-crest"])
+      })
+    }),
+    profile: Object.freeze({
+      id: "showcase-leia-organa",
+      name: "Leia Organa",
+      species: "Human",
+      className: "Scholar",
+      approach: "Politician Pursuit",
+      level: 5,
+      proficiency: 3,
+      classes: Object.freeze([
+        Object.freeze({
+          name: "Scholar",
+          level: 5,
+          proficiency: 3,
+          archetype: "Politician Pursuit",
+          isStarting: true,
+          hitPoints: Object.freeze([5, 5, 5, 5])
+        })
+      ]),
+      background: "Noble",
+      alignment: "Light",
+      size: "Medium",
+      experiencePoints: 6500,
+      hitDie: 8,
+      hpDice: 28,
+      asiPicksCount: 1,
+      // 27-point buy: STR 8 (0), DEX 14 (7), CON 11 (+1 Human = 12, 3),
+      // INT 14 (7), WIS 11 (+1 Human = 12, 3), CHA 14 (+2 Human +2 L4 = 18, 7)
+      scores: Object.freeze({
+        Strength: 8,
+        Dexterity: 14,
+        Constitution: 12,
+        Intelligence: 14,
+        Wisdom: 12,
+        Charisma: 18
+      }),
+      savingThrows: Object.freeze(["Intelligence", "Wisdom"]),
+      training: Object.freeze({
+        "Persuasion": 2,
+        "Insight": 2,
+        "Deception": 1,
+        "Lore": 1,
+        "Investigation": 1,
+        "Intimidation": 1,
+        "Performance": 1
+      }),
+      languages: Object.freeze([
+        "Galactic Basic",
+        "Bothese",
+        "Durese",
+        "Mon Calamarian",
+        "Shyriiwook"
+      ]),
+      toolProficiencies: Object.freeze([
+        "Sabacc deck",
+        "Slicer's kit",
+        "Disguise kit"
+      ]),
+      feats: Object.freeze([
+        Object.freeze({
+          instanceId: "showcase-leia-feat-1",
+          name: "Inspiring Leader",
+          source: "Noble"
+        })
+      ]),
+      classOptions: Object.freeze([
+        "Academic Memory",
+        "Expert's Advice",
+        "Charming Feint",
+        "Social Opportunist",
+        "Influencer"
+      ]),
+      maneuvers: Object.freeze([
+        "Assess the Situation",
+        "Deceive",
+        "Call to Arms",
+        "Charming Presence",
+        "Commanding Presence",
+        "Rally"
+      ]),
+      equipment: Object.freeze([
+        Object.freeze({
+          id: "showcase-leia-blaster",
+          name: "Blaster pistol",
+          customName: "Defender Sporting Blaster",
+          category: "Weapon",
+          equipped: true,
+          quantity: 1
+        }),
+        Object.freeze({
+          id: "showcase-leia-armor",
+          name: "Combat suit",
+          category: "Armor",
+          equipped: true,
+          quantity: 1
+        })
+      ])
+    }),
+    sessionSeed: Object.freeze({
+      hp: 33,
+      approach: "Politician Pursuit",
+      approaches: Object.freeze({ Scholar: "Politician Pursuit" }),
+      archetypeFeatureChoices: Object.freeze({
+        "Silver Tongue (Languages)": Object.freeze(["Mon Calamarian", "Shyriiwook"]),
+        "Silver Tongue (Skill)": Object.freeze(["Performance"])
+      }),
+      speciesTraitChoices: Object.freeze({
+        "Human Versatility (Tool)": Object.freeze(["Disguise kit"]),
+        "Human Versatility (Weapon)": Object.freeze(["Blaster pistol"]),
+        "Human Versatility (Skill)": Object.freeze(["Intimidation"]),
+        "Languages": Object.freeze(["Bothese"])
+      }),
+      startingClassToolChoice: "Slicer's kit",
+      backgroundChoices: Object.freeze({
+        "tool:0": Object.freeze(["Sabacc deck"]),
+        "lang:0": Object.freeze(["Durese"])
+      }),
+      skillSourceChoices: Object.freeze({
+        background: Object.freeze(["Persuasion", "Insight"]),
+        class: Object.freeze(["Deception", "Lore", "Investigation"])
       })
     })
   })
@@ -274,6 +577,8 @@ function createShowcaseCharacter(actorId = "han") {
   const rawSession = Object.assign({}, seed, {
     feats: (profile.feats || []).map(f => Object.assign({}, f)),
     classOptions: (profile.classOptions || []).slice(),
+    fightingStyles: (profile.fightingStyles || []).slice(),
+    lightsaberForms: (profile.lightsaberForms || []).slice(),
     maneuvers: (profile.maneuvers || []).slice(),
     forcePowers: (profile.forcePowers || []).slice(),
     techPowers: (profile.techPowers || []).slice(),

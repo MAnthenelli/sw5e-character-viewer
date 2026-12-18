@@ -1,9 +1,8 @@
-const SW5E_APP_VERSION = "v1809";
+const SW5E_APP_VERSION = "v1825";
 const storageKey = "sw5e-character-viewer:v1";
 const historyLimit = 30;
 const SAVE_DEBOUNCE_MS = 180;
 let storageIssue = "";
-
 function _deepEqual(a, b) {
 if (a === b) return true;
 if (!a || !b || typeof a !== "object" || typeof b !== "object") {
@@ -27,7 +26,6 @@ if (!Object.prototype.hasOwnProperty.call(b, k) || !_deepEqual(a[k], b[k])) retu
 }
 return true;
 }
-
 const COMBAT_HP_KEYS = Object.freeze(new Set(["hp", "temp", "tempSource", "tempHpSource", "death"]));
 const COMBAT_MANA_ONLY_KEYS = Object.freeze(new Set([
 "forceUsed", "techUsed", "tempForce", "tempTech", "tempForcePoints", "tempTechPoints",
@@ -76,7 +74,6 @@ const _ACTION_AFFECTING_EFFECT_TYPES = Object.freeze(new Set([
 "actionGrant", "actionUpgrade", "attackDamageMod", "critMod", "weaponRule",
 "castingMod", "castingModifier", "castingRestriction", "combatOptionGrant"
 ]));
-
 function _actorHasTempHpGatedEffects(profile, session) {
 if (!profile || !session || typeof collectCharacterEffects !== "function") return false;
 const probeWithTemp = { ...session, temp: Math.max(1, Number(session.temp) || 1) };
@@ -88,7 +85,6 @@ return a.length !== b.length;
 };
 return typeof withEffectCache === "function" ? withEffectCache(run) : run();
 }
-
 function _actorHasZeroHpStopperMatchingChange(profile, prevSess, nextSess, changedKeys) {
 if (!profile || !nextSess || typeof collectCharacterEffects !== "function") return false;
 const run = () => {
@@ -109,7 +105,6 @@ return false;
 };
 return typeof withEffectCache === "function" ? withEffectCache(run) : run();
 }
-
 function _actorHasActionAffordabilityBoundaryCrossing(profile, prevSess, nextSess, changedKeys) {
 if (!profile || !prevSess || !nextSess || typeof collectCharacterEffects !== "function") return false;
 const touchedForce = changedKeys.has("forceUsed") || changedKeys.has("tempForce") || changedKeys.has("tempForcePoints");
@@ -145,7 +140,6 @@ return false;
 };
 return typeof withEffectCache === "function" ? withEffectCache(run) : run();
 }
-
 function _skillsStateSignature(profile, session) {
 const run = () => {
 const scores = typeof effectiveScores === "function" ? effectiveScores(profile, session) : null;
@@ -186,7 +180,6 @@ effs: effs.map(e => [e.type, e.skill || e.ability || "", e.mode || "", e.value ?
 };
 return typeof withEffectCache === "function" ? withEffectCache(run) : run();
 }
-
 function _actionsStateAffectedByEffectChange(prevChar, nextChar, changedKeys) {
 if (changedKeys.has("rage") || changedKeys.has("reckless")) return true;
 const pProf = prevChar.profile, pSess = prevChar.session;
@@ -220,12 +213,10 @@ dmgBonus: m.damageBonus, dmgDice: m.damageDice, critMin: m.critMin,
 castDc: m.castDcBonus, castAtk: m.castAttackBonus
 }) : "";
 if (atkSig(a.effMods) !== atkSig(b.effMods)) return true;
-
 const actionProj = list => list
 .filter(e => e && (_ACTION_AFFECTING_EFFECT_TYPES.has(e.type) || (e.type === "contextualNote" && (e.surface === "attacks" || String(e.surface || "").startsWith("combat.")))))
 .map(e => [e.type, e.name || "", e.option || "", e.zone || "", e.summary || "", e.attackBonus ?? "", e.damageBonus ?? "", e.extraDice || "", e.critMin ?? "", e.toggleEffect?.name || ""]);
 if (!_deepEqual(actionProj(a.effs), actionProj(b.effs))) return true;
-
 const norm = typeof normalizeName === "function" ? normalizeName : s => String(s || "").trim().toLowerCase();
 const prevEffArr = Array.isArray(pSess.effects) ? pSess.effects : [];
 const nextEffArr = Array.isArray(nSess.effects) ? nSess.effects : [];
@@ -234,7 +225,6 @@ const nextNames = new Set(nextEffArr.map(e => norm(e?.name)));
 const toggledNames = new Set();
 for (const nm of prevNames) if (nm && !nextNames.has(nm)) toggledNames.add(nm);
 for (const nm of nextNames) if (nm && !prevNames.has(nm)) toggledNames.add(nm);
-
 const mutatedNames = new Set();
 const effMetaSig = e => JSON.stringify([e?.choice || "", e?.targetScope || "", e?.targetMode || "", e?.auraRadius || "", e?.charges ?? "", Boolean(e?.surgeActive), Array.isArray(e?.animatedWeapons) ? e.animatedWeapons : null]);
 const prevByName = new Map();
@@ -254,7 +244,6 @@ nextByName.get(nm).push(effMetaSig(e));
 for (const [nm, sigs] of prevByName.entries()) {
 if (nextByName.has(nm) && !_deepEqual(sigs, nextByName.get(nm))) mutatedNames.add(nm);
 }
-
 const concChanged = norm(pSess.concentration) !== norm(nSess.concentration) ||
 norm(pSess.concentration2) !== norm(nSess.concentration2);
 const changedEffectNames = new Set([...toggledNames, ...mutatedNames]);
@@ -269,7 +258,6 @@ if (typeof powerRule === "function" && Boolean(powerRule(e?.name)?.weaponSelectS
 const sn = norm(e?.source?.name);
 if (sn) changedEffectNames.add(sn);
 }
-
 const allActionGrants = [
 ...a.effs,
 ...b.effs,
@@ -280,7 +268,6 @@ const allActionGrants = [
 ]
 : [])
 ].filter(e => e && e.type === "actionGrant");
-
 if (concChanged) {
 for (const ag of allActionGrants) {
 if (ag.requiresState === "concentrating" || ag.requiresState === "concentratingForce" ||
@@ -307,7 +294,6 @@ if (Array.isArray(ag.clearConditions) && ag.clearConditions.some(c => toggledNam
 }
 return false;
 }
-
 function classifyRenderScope(prevChar, nextChar) {
 if (!prevChar || !nextChar || !prevChar.profile || !nextChar.profile) return { full: true };
 if (prevChar.profile.id !== nextChar.profile.id || !_deepEqual(prevChar.profile, nextChar.profile)) {
@@ -326,7 +312,6 @@ return { full: false, healthOnly: false, health: false, deathPips: false, effect
 for (const k of changedKeys) {
 if (!COMBAT_PARTIAL_SESSION_KEYS.has(k)) return { full: true };
 }
-
 const scope = {
 full: false,
 healthOnly: false,
@@ -339,12 +324,10 @@ skills: false,
 binder: false,
 companions: false
 };
-
 let touchedHp = false;
 let touchedManaOnly = false;
 let touchedActionRes = false;
 let touchedEffects = false;
-
 for (const k of changedKeys) {
 if (COMBAT_HP_KEYS.has(k)) touchedHp = true;
 else if (COMBAT_MANA_ONLY_KEYS.has(k)) touchedManaOnly = true;
@@ -352,7 +335,6 @@ else if (COMBAT_ACTION_RESOURCE_KEYS.has(k)) touchedActionRes = true;
 else if (COMBAT_EFFECT_KEYS.has(k)) touchedEffects = true;
 else if (k === "inspiration") scope.health = true;
 }
-
 if (touchedHp) {
 const crossedZeroHp = (Number(prevSess.hp) > 0) !== (Number(nextSess.hp) > 0);
 const crossedDead = ((Number(prevSess.death?.failures) || 0) >= 3) !== ((Number(nextSess.death?.failures) || 0) >= 3);
@@ -373,7 +355,6 @@ scope.healthOnly = true;
 if (changedKeys.has("death")) scope.deathPips = true;
 }
 }
-
 if (touchedManaOnly || touchedActionRes) {
 scope.resources = true;
 if (touchedActionRes) scope.actions = true;
@@ -391,7 +372,6 @@ if (_actorHasZeroHpStopperMatchingChange(nextChar.profile, prevSess, nextSess, c
 scope.health = true;
 }
 }
-
 if (touchedEffects) {
 scope.effects = true;
 scope.health = true;
@@ -435,12 +415,10 @@ if (!scope.actions && _actionsStateAffectedByEffectChange(prevChar, nextChar, ch
 scope.actions = true;
 }
 }
-
 if (scope.health) scope.healthOnly = false;
 if (scope.resources) scope.deathPips = false;
 return scope;
 }
-
 function _didBuildOrInventoryChange(prevChar, nextChar) {
 if (!prevChar || !nextChar) return true;
 if (!_deepEqual(prevChar.profile, nextChar.profile)) return true;
@@ -453,7 +431,6 @@ if (!_deepEqual(prevSess[k], nextSess[k])) return true;
 }
 return false;
 }
-
 function _diffPlainObject(baseObj, targetObj) {
 const base = _isPlainSessionObj(baseObj) ? baseObj : {};
 const target = _isPlainSessionObj(targetObj) ? targetObj : {};
@@ -471,7 +448,6 @@ del.push(k);
 }
 return { set, del };
 }
-
 function _compactHistoryForStorage(hist, activeChar) {
 if (!Array.isArray(hist) || !hist.length) return [];
 const out = new Array(hist.length);
@@ -526,7 +502,6 @@ refChar = prev;
 }
 return out;
 }
-
 function _expandHistoryFromStorage(rawHist, activeChar) {
 if (!Array.isArray(rawHist) || !rawHist.length) return [];
 const out = new Array(rawHist.length);
@@ -585,10 +560,8 @@ refChar = entry.character && entry.character.profile && entry.character.session 
 }
 return out.filter(Boolean);
 }
-
 const _isPlainSessionObj = v => Boolean(v && typeof v === "object" && !Array.isArray(v));
 const _isFiniteNum = v => typeof v === "number" && Number.isFinite(v);
-
 const DEFAULT_BASE_THEME = "starfield";
 const DEFAULT_ABILITY_DISPLAY_MODE = "mod-first";
 const ABILITY_DISPLAY_MODES = Object.freeze(["mod-first", "score-first"]);
@@ -624,7 +597,6 @@ const _SYMBOL_POSITION_SET = new Set(SW5E_SYMBOL_POSITIONS.map(p => p.id));
 const _SYMBOL_SIZE_SET = new Set(SW5E_SYMBOL_SIZES.map(s => s.id));
 const DEFAULT_FACTION_SYMBOL_LAYOUT = Object.freeze({ position: "top-right", size: "md" });
 const ENCUMBRANCE_MODES = Object.freeze(["standard", "variant"]);
-
 const BASE_THEMES = Object.freeze([
 Object.freeze({ id: "dark", label: "Dark", summary: "Clean high-contrast dark slate", ready: true }),
 Object.freeze({ id: "light", label: "Light", summary: "Clean high-contrast daylight paper", ready: true }),
@@ -632,7 +604,6 @@ Object.freeze({ id: "starfield", label: "Default", summary: "Deep-space starfiel
 Object.freeze({ id: "holopad", label: "Holopad", summary: "Chamfered datapad & holotable coordinate grid", ready: true }),
 Object.freeze({ id: "ship-hud", label: "Ship HUD", summary: "Tactical cockpit wireframe display & targeting reticles", ready: true })
 ]);
-
 const _mkSkin = (id, label, summary, crest, dark, light, extra) => Object.freeze({ id, label, summary, crestUrl: crest ? "assets/factions/" + crest + ".svg" : "", ...(extra || {}), swatches: Object.freeze({ dark: Object.freeze(dark), light: Object.freeze(light) }), ready: true });
 const FACTION_SKINS = Object.freeze([
 _mkSkin("","None (Default)","No faction skin overlay","",["#141c23","#76c1f8","#eab95c"],["#ffffff","#0c5f96","#8a5e00"]),
@@ -660,36 +631,30 @@ _mkSkin("eternal-empire","Eternal Empire","Spire-charcoal, royal gold & cyan wit
 _mkSkin("inquisitorius","Inquisitorius","Abyssal-black, crimson & chrome with gothic-cut corners and inquisitor-notch pips","galactic-empire",["#0f0e13","#b8cee8","#e02638"],["#fafafc","#204a76","#7c5006"]),
 _mkSkin("trade-federation","Trade Federation","Ledger-slate, bronze & teal with corporate-ledger corners and tally-bar pips","trade-federation",["#12181e","#58d2cc","#ce944c"],["#fbfcfb","#0c6866","#7e5210"])
 ]);
-
 const _BASE_THEME_SET = new Set(BASE_THEMES.map(t => t.id));
 const _FACTION_SKIN_SET = new Set(FACTION_SKINS.map(f => f.id));
 const _FACTION_SKIN_MAP = new Map(FACTION_SKINS.map(f => [f.id, f]));
-
 function normalizeBaseTheme(raw, fallbackLight = false) {
 const s = String(raw || "").trim().toLowerCase();
 if (s === "default") return DEFAULT_BASE_THEME;
 if (_BASE_THEME_SET.has(s)) return s;
 return fallbackLight ? "light" : DEFAULT_BASE_THEME;
 }
-
 function normalizeFactionSkin(raw) {
 const s = String(raw || "").trim().toLowerCase();
 if (!s || s === "none" || s === "default") return "";
 return _FACTION_SKIN_SET.has(s) ? s : "";
 }
-
 function getFactionSkinById(raw) {
 const id = normalizeFactionSkin(raw);
 return _FACTION_SKIN_MAP.get(id) || null;
 }
-
 const DEFAULT_CUSTOM_PALETTE = Object.freeze({ primary: "", trim: "", secondary: "" });
 const CUSTOM_PALETTE_SLOTS = Object.freeze([
 Object.freeze({ key: "primary", label: "Interactive Accent", summary: "Links, active tabs, focus rings & primary buttons", minRatio: 4.5, ratioLabel: "4.5:1 AA text" }),
 Object.freeze({ key: "trim", label: "Trim & Crest", summary: "Header borders, faction watermark & decorative accents", minRatio: 3.0, ratioLabel: "3.0:1 AA UI" }),
 Object.freeze({ key: "secondary", label: "Secondary Highlight", summary: "Theme chrome highlights, reticles & secondary accents", minRatio: 3.0, ratioLabel: "3.0:1 AA UI" })
 ]);
-
 function normalizeHexColor(raw) {
 const s = String(raw || "").trim().toLowerCase();
 if (/^#[0-9a-f]{6}$/.test(s)) return s;
@@ -698,7 +663,6 @@ return "#" + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
 }
 return "";
 }
-
 function normalizeCustomPalette(raw) {
 const srcObj = raw && typeof raw === "object" ? raw : {};
 return {
@@ -707,12 +671,10 @@ trim: normalizeHexColor(srcObj.trim),
 secondary: normalizeHexColor(srcObj.secondary)
 };
 }
-
 function hasCustomPalette(raw) {
 const cp = normalizeCustomPalette(raw);
 return Boolean(cp.primary || cp.trim || cp.secondary);
 }
-
 function hexToRgb(hex) {
 const norm = normalizeHexColor(hex);
 if (!norm) return null;
@@ -722,12 +684,10 @@ g: parseInt(norm.slice(3, 5), 16),
 b: parseInt(norm.slice(5, 7), 16)
 };
 }
-
 function rgbToHex(r, g, b) {
 const clamp = v => Math.max(0, Math.min(255, Math.round(Number(v) || 0)));
 return "#" + [clamp(r), clamp(g), clamp(b)].map(v => v.toString(16).padStart(2, "0")).join("");
 }
-
 function _rgbToHsl(r, g, b) {
 const rn = r / 255;
 const gn = g / 255;
@@ -744,7 +704,6 @@ else if (max === gn) h = ((bn - rn) / d + 2) / 6;
 else h = ((rn - gn) / d + 4) / 6;
 return { h, s, l };
 }
-
 function _hslToRgb(h, s, l) {
 if (s === 0) {
 const v = Math.round(l * 255);
@@ -767,7 +726,6 @@ g: Math.round(hue2rgb(p, q, h) * 255),
 b: Math.round(hue2rgb(p, q, h - 1 / 3) * 255)
 };
 }
-
 function relativeLuminance(hex) {
 const rgb = hexToRgb(hex);
 if (!rgb) return 0;
@@ -777,7 +735,6 @@ return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
 };
 return 0.2126 * lin(rgb.r) + 0.7152 * lin(rgb.g) + 0.0722 * lin(rgb.b);
 }
-
 function wcagContrastRatio(fgHex, bgHex) {
 const l1 = relativeLuminance(fgHex);
 const l2 = relativeLuminance(bgHex);
@@ -785,7 +742,6 @@ const hi = Math.max(l1, l2);
 const lo = Math.min(l1, l2);
 return (hi + 0.05) / (lo + 0.05);
 }
-
 function enforceWcagContrast(fgHex, bgHex, minRatio = 4.5) {
 const originalHex = normalizeHexColor(fgHex);
 if (!originalHex) return { hex: "", adjusted: false, ratio: 0, originalHex: "" };
@@ -824,7 +780,6 @@ else hi = mid;
 }
 return { hex: bestHex, adjusted: true, ratio: Number(bestRatio.toFixed(2)), originalHex };
 }
-
 function resolvePaletteSurfaceHexes(factionId, isLight) {
 const meta = getFactionSkinById(factionId) || getFactionSkinById("");
 const tuple = meta && meta.swatches ? (isLight ? meta.swatches.light : meta.swatches.dark) : null;
@@ -832,7 +787,6 @@ const panelHex = (tuple && tuple[0]) || (isLight ? "#ffffff" : "#141c23");
 const surfaceHex = isLight ? "#f5f8fa" : "#19232c";
 return [panelHex, surfaceHex];
 }
-
 function getFactionSwatchTuple(factionId, isLight) {
 const meta = getFactionSkinById(factionId) || getFactionSkinById("");
 if (meta && meta.swatches) {
@@ -840,16 +794,13 @@ return isLight ? meta.swatches.light : meta.swatches.dark;
 }
 return isLight ? ["#ffffff", "#0c5f96", "#8a5e00"] : ["#141c23", "#76c1f8", "#eab95c"];
 }
-
 function normalizeAbilityDisplayMode(raw) {
 const s = String(raw || "").trim().toLowerCase();
 return ABILITY_DISPLAY_MODES.includes(s) ? s : DEFAULT_ABILITY_DISPLAY_MODE;
 }
-
 function getAbilityDisplayMode() {
 return normalizeAbilityDisplayMode(typeof app === "object" && app ? app.abilityDisplayMode : DEFAULT_ABILITY_DISPLAY_MODE);
 }
-
 function setAbilityDisplayMode(mode, opts = {}) {
 const next = normalizeAbilityDisplayMode(mode);
 if (typeof app === "object" && app) {
@@ -859,18 +810,15 @@ if (opts.save !== false && typeof save === "function") save();
 if (opts.render !== false && typeof render === "function") render();
 return next;
 }
-
 function normalizeHideUnavailableConditionalActions(raw) {
 if (raw === false || raw === "false" || raw === 0) return false;
 return DEFAULT_HIDE_UNAVAILABLE_CONDITIONAL_ACTIONS;
 }
-
 function getHideUnavailableConditionalActions() {
 return normalizeHideUnavailableConditionalActions(
 typeof app === "object" && app ? app.hideUnavailableConditionalActions : DEFAULT_HIDE_UNAVAILABLE_CONDITIONAL_ACTIONS
 );
 }
-
 function setHideUnavailableConditionalActions(value, opts = {}) {
 const next = normalizeHideUnavailableConditionalActions(value);
 if (typeof app === "object" && app) {
@@ -880,18 +828,15 @@ if (opts.save !== false && typeof save === "function") save();
 if (opts.render !== false && typeof render === "function") render();
 return next;
 }
-
 function normalizeHideExhaustedResourceActions(raw) {
 if (raw === true || raw === "true" || raw === 1) return true;
 return DEFAULT_HIDE_EXHAUSTED_RESOURCE_ACTIONS;
 }
-
 function getHideExhaustedResourceActions() {
 return normalizeHideExhaustedResourceActions(
 typeof app === "object" && app ? app.hideExhaustedResourceActions : DEFAULT_HIDE_EXHAUSTED_RESOURCE_ACTIONS
 );
 }
-
 function setHideExhaustedResourceActions(value, opts = {}) {
 const next = normalizeHideExhaustedResourceActions(value);
 if (typeof app === "object" && app) {
@@ -901,18 +846,15 @@ if (opts.save !== false && typeof save === "function") save();
 if (opts.render !== false && typeof render === "function") render();
 return next;
 }
-
 function normalizeShowRoutedRidersInFreeAction(raw) {
 if (raw === true || raw === "true" || raw === 1) return true;
 return DEFAULT_SHOW_ROUTED_RIDERS_IN_FREE_ACTION;
 }
-
 function getShowRoutedRidersInFreeAction() {
 return normalizeShowRoutedRidersInFreeAction(
 typeof app === "object" && app ? app.showRoutedRidersInFreeAction : DEFAULT_SHOW_ROUTED_RIDERS_IN_FREE_ACTION
 );
 }
-
 function setShowRoutedRidersInFreeAction(value, opts = {}) {
 const next = normalizeShowRoutedRidersInFreeAction(value);
 if (typeof app === "object" && app) {
@@ -922,7 +864,6 @@ if (opts.save !== false && typeof save === "function") save();
 if (opts.render !== false && typeof render === "function") render();
 return next;
 }
-
 function normalizeHideConsumableActions(raw) { return (raw === true || raw === "true" || raw === 1) ? true : DEFAULT_HIDE_CONSUMABLE_ACTIONS; }
 function getHideConsumableActions() { return normalizeHideConsumableActions(typeof app === "object" && app ? app.hideConsumableActions : DEFAULT_HIDE_CONSUMABLE_ACTIONS); }
 function setHideConsumableActions(value, opts = {}) {
@@ -932,23 +873,19 @@ if (opts.save !== false && typeof save === "function") save();
 if (opts.render !== false && typeof render === "function") render();
 return next;
 }
-
 function normalizeEncumbranceMode(raw) {
 const s = String(raw || "").trim().toLowerCase();
 return s === "variant" ? "variant" : DEFAULT_ENCUMBRANCE_MODE;
 }
-
 function normalizeAlignmentForceColor(raw) {
 if (raw === false || raw === "false" || raw === 0) return false;
 return DEFAULT_ALIGNMENT_FORCE_COLOR;
 }
-
 function getAlignmentForceColor() {
 return normalizeAlignmentForceColor(
 typeof app === "object" && app ? app.alignmentForceColor : DEFAULT_ALIGNMENT_FORCE_COLOR
 );
 }
-
 function setAlignmentForceColor(value, opts = {}) {
 const next = normalizeAlignmentForceColor(value);
 if (typeof app === "object" && app) {
@@ -958,20 +895,16 @@ if (opts.save !== false && typeof save === "function") save();
 if (opts.render !== false && typeof render === "function") render();
 return next;
 }
-
 function normalizeSheetWidth(raw) {
 const s = String(raw || "").trim().toLowerCase();
 return _SHEET_WIDTH_MAP.has(s) ? s : DEFAULT_SHEET_WIDTH;
 }
-
 function getSheetWidthPreset(raw) {
 return _SHEET_WIDTH_MAP.get(normalizeSheetWidth(raw)) || _SHEET_WIDTH_MAP.get(DEFAULT_SHEET_WIDTH);
 }
-
 function getSheetWidth() {
 return normalizeSheetWidth(typeof app === "object" && app ? app.sheetWidth : DEFAULT_SHEET_WIDTH);
 }
-
 function setSheetWidth(mode, opts = {}) {
 const next = normalizeSheetWidth(mode);
 if (typeof app === "object" && app) {
@@ -981,28 +914,24 @@ if (opts.save !== false && typeof save === "function") save();
 if (opts.render !== false && typeof render === "function") render();
 return next;
 }
-
 const SW5E_HEADER_DECORATORS = Object.freeze([
 Object.freeze({ id: "none", label: "Clean (Default)", summary: "Standard uncluttered sheet header" }),
 Object.freeze({ id: "class-emblem", label: "Class Emblem", summary: "Tinted SW5e class crest across top, sheet, and binder headers" }),
 Object.freeze({ id: "holo-rule", label: "Datapad Rule", summary: "Stepped Star Wars datapad hairline rule across sheet headers" }),
 Object.freeze({ id: "telemetry-bar", label: "Tactical Strip", summary: "Bridge-console command strip and top datum accent rails" })
 ]);
-
 const SW5E_PANEL_DECORATORS = Object.freeze([
 Object.freeze({ id: "none", label: "Clean (Default)", summary: "Standard uncluttered panel frames" }),
 Object.freeze({ id: "corner-notches", label: "Corner Brackets", summary: "Crisp 4-corner L-brackets and accent-tipped section dividers" }),
 Object.freeze({ id: "datapad-bezel", label: "Datapad Bezel", summary: "Recessed top rail, bevel caps, and center-weighted dividers" }),
 Object.freeze({ id: "holo-trim", label: "Holo Trim", summary: "Tinted perimeter rim, subtle edge glow, and dual-tone hairlines" })
 ]);
-
 const SW5E_PORTRAIT_DECORATORS = Object.freeze([
 Object.freeze({ id: "none", label: "Clean (Default)", summary: "Standard portrait without extra frame" }),
 Object.freeze({ id: "holo-ring", label: "Holo Ring", summary: "Crisp double-ring accent border around portrait" }),
 Object.freeze({ id: "targeting-brackets", label: "Reticle Brackets", summary: "L-shaped tactical corner brackets around portrait" }),
 Object.freeze({ id: "gilded-crest", label: "Crest Halo", summary: "Warm gilded double-ring halo around portrait" })
 ]);
-
 const SW5E_CLASS_THEME_PRESETS = Object.freeze([
 Object.freeze({ id: "berserker", label: "Berserker", baseTheme: "ship-hud", faction: "mandalorian", headerAccent: "telemetry-bar", panelFlair: "corner-notches", portraitFrame: "targeting-brackets", iconUrl: "assets/classes/berserker.svg", summary: "Ship HUD · Mandalorian · Tactical Strip & Reticle" }),
 Object.freeze({ id: "consular", label: "Consular", baseTheme: "starfield", faction: "jedi-order", headerAccent: "class-emblem", panelFlair: "holo-trim", portraitFrame: "gilded-crest", iconUrl: "assets/classes/consular.svg", summary: "Default · Jedi Order · Class Emblem & Crest Halo" }),
@@ -1015,7 +944,6 @@ Object.freeze({ id: "scholar", label: "Scholar", baseTheme: "holopad", faction: 
 Object.freeze({ id: "scout", label: "Scout", baseTheme: "ship-hud", faction: "bounty-hunter", headerAccent: "telemetry-bar", panelFlair: "corner-notches", portraitFrame: "targeting-brackets", iconUrl: "assets/classes/scout.svg", summary: "Ship HUD · Bounty Hunter · Tactical Strip & Reticle" }),
 Object.freeze({ id: "sentinel", label: "Sentinel", baseTheme: "starfield", faction: "new-republic", headerAccent: "holo-rule", panelFlair: "datapad-bezel", portraitFrame: "holo-ring", iconUrl: "assets/classes/sentinel.svg", summary: "Default · New Republic · Datapad Rule & Holo Ring" })
 ]);
-
 const _HEADER_DECORATOR_SET = new Set(SW5E_HEADER_DECORATORS.map(d => d.id));
 const _PANEL_DECORATOR_SET = new Set(SW5E_PANEL_DECORATORS.map(d => d.id));
 const _PORTRAIT_DECORATOR_SET = new Set(SW5E_PORTRAIT_DECORATORS.map(d => d.id));
@@ -1025,25 +953,21 @@ const _PORTRAIT_DECORATOR_ORDER = Object.freeze(SW5E_PORTRAIT_DECORATORS.map(d =
 const PORTRAIT_MUTEX_RING_IDS = Object.freeze(["holo-ring", "gilded-crest"]);
 const _PORTRAIT_MUTEX_RING_SET = new Set(PORTRAIT_MUTEX_RING_IDS);
 const _CLASS_THEME_PRESET_MAP = new Map(SW5E_CLASS_THEME_PRESETS.map(p => [p.id, p]));
-
 function normalizeHeaderDecorator(raw) {
 const s = String(raw || "").trim().toLowerCase();
 if (!s || s === "default") return "none";
 return _HEADER_DECORATOR_SET.has(s) ? s : "none";
 }
-
 function normalizePanelDecorator(raw) {
 const s = String(raw || "").trim().toLowerCase();
 if (!s || s === "default") return "none";
 return _PANEL_DECORATOR_SET.has(s) ? s : "none";
 }
-
 function normalizePortraitDecorator(raw) {
 const s = String(raw || "").trim().toLowerCase();
 if (!s || s === "default") return "none";
 return _PORTRAIT_DECORATOR_SET.has(s) ? s : "none";
 }
-
 function _normalizeDecoratorArray(rawList, legacySingle, normalizeFn, canonicalOrder, mutexSet) {
 const collected = [];
 if (Array.isArray(rawList)) {
@@ -1064,7 +988,6 @@ if (id !== "none") collected.push(id);
 const picked = new Set(collected);
 return canonicalOrder.filter(id => picked.has(id));
 }
-
 function normalizeUiDecorators(raw) {
 if (!_isPlainSessionObj(raw)) {
 return {
@@ -1088,7 +1011,6 @@ panelFlair: panelFlairs[0] || "none",
 portraitFrame: portraitFrames[0] || "none"
 };
 }
-
 function toggleUiDecorator(current, axis, rawId) {
 const norm = normalizeUiDecorators(current);
 const axisKey = String(axis || "").trim().toLowerCase();
@@ -1134,25 +1056,20 @@ arr.push(id);
 }
 return normalizeUiDecorators(next);
 }
-
 function getClassThemePresetById(raw) {
 const key = String(raw || "").trim().toLowerCase();
 return key ? (_CLASS_THEME_PRESET_MAP.get(key) || null) : null;
 }
-
 function resolveClassThemePreset(profile, session) {
 if (!profile || profile.isStatblock) return null;
 const primaryName = (Array.isArray(profile.classes) && profile.classes[0]?.name) || profile.className || "";
 return getClassThemePresetById(primaryName);
 }
-
-
 const SW5E_CANONICAL_ALIGNMENTS = Object.freeze([
 "Lawful Light", "Neutral Light", "Chaotic Light",
 "Lawful Balanced", "Neutral Balanced", "Chaotic Balanced",
 "Lawful Dark", "Neutral Dark", "Chaotic Dark"
 ]);
-
 const SW5E_ALIGNMENT_ROLL_TABLES = Object.freeze({
 morality: Object.freeze([
 { min: 1, max: 2, label: "Light", summary: "Usually the needs of others outweigh my own" },
@@ -1165,7 +1082,6 @@ society: Object.freeze([
 { min: 5, max: 6, label: "Neutral", summary: "Either the ends or the means may be more important, depending" }
 ])
 });
-
 function rollSw5eAlignment(rng = Math.random) {
 const rollD6 = () => 1 + Math.floor(rng() * 6);
 const moralityRoll = rollD6();
@@ -1180,7 +1096,6 @@ moralityRoll,
 societyRoll
 };
 }
-
 const CHARACTERISTIC_KEY_MAP = Object.freeze({
 alignment: "alignment",
 gender: "gender",
@@ -1206,13 +1121,11 @@ flaws: "flaws",
 flaw: "flaws",
 backstory: "backstory"
 });
-
 const CHARACTERISTIC_ORDER = Object.freeze([
 "alignment", "gender", "placeOfBirth", "age", "height", "weight",
 "eyes", "skin", "hair", "appearance", "personalityTraits",
 "ideals", "bonds", "flaws", "backstory"
 ]);
-
 const CHARACTERISTIC_LABELS = Object.freeze({
 alignment: "Alignment",
 gender: "Sex / Gender",
@@ -1230,7 +1143,6 @@ bonds: "Bonds",
 flaws: "Flaws",
 backstory: "Backstory"
 });
-
 function normalizeCharacteristics(raw) {
 if (!_isPlainSessionObj(raw)) return {};
 const out = {};
@@ -1258,10 +1170,8 @@ out[k.trim()] = trimmed;
 }
 return out;
 }
-
 let fallbackID = 0;
 const newID = () => globalThis.crypto?.randomUUID?.() || Date.now() + "-" + (++fallbackID);
-
 const SW5E_PORTRAIT_SOURCES = Object.freeze(["auto", "archetype", "class", "species", "preset", "artwork", "custom"]);
 const SW5E_PORTRAIT_SHAPES = Object.freeze(["circle", "rounded"]);
 const SW5E_PORTRAIT_PRESET_CATEGORIES = Object.freeze([
@@ -1292,12 +1202,10 @@ const SW5E_PORTRAIT_PRESETS = Object.freeze([
 ])
 ]);
 const _SW5E_PORTRAIT_PRESET_MAP = new Map(SW5E_PORTRAIT_PRESETS.map(p => [p.id, p]));
-
 function getPortraitPresetById(id) {
 const key = typeof id === "string" ? id.trim().toLowerCase() : "";
 return key ? (_SW5E_PORTRAIT_PRESET_MAP.get(key) || null) : null;
 }
-
 const SW5E_FACTION_SYMBOLS = Object.freeze([
 Object.freeze({ id: "match", label: "Match palette", category: "special", url: "" }),
 Object.freeze({ id: "none", label: "None", category: "special", url: "" }),
@@ -1305,7 +1213,6 @@ Object.freeze({ id: "none", label: "None", category: "special", url: "" }),
 ]);
 const _FACTION_SYMBOL_MAP = new Map(SW5E_FACTION_SYMBOLS.map(s => [s.id, s]));
 const _FACTION_URL_TO_PRESET_ID = new Map(SW5E_PORTRAIT_PRESETS.map(p => [p.url, p.id]));
-
 function normalizeFactionSymbol(raw) {
 const s = String(raw || "").trim().toLowerCase();
 if (!s || s === "match" || s === "default" || s === "auto") return DEFAULT_FACTION_SYMBOL;
@@ -1322,12 +1229,10 @@ if (_SW5E_PORTRAIT_PRESET_MAP.has(clsId)) return clsId;
 }
 return DEFAULT_FACTION_SYMBOL;
 }
-
 function getFactionSymbolById(raw) {
 const id = normalizeFactionSymbol(raw);
 return _FACTION_SYMBOL_MAP.get(id) || _FACTION_SYMBOL_MAP.get(DEFAULT_FACTION_SYMBOL) || null;
 }
-
 function normalizeFactionSymbolLayout(raw) {
 const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
 const rawPos = typeof src.position === "string" ? src.position.trim().toLowerCase() : "";
@@ -1337,7 +1242,6 @@ position: _SYMBOL_POSITION_SET.has(rawPos) ? rawPos : DEFAULT_FACTION_SYMBOL_LAY
 size: _SYMBOL_SIZE_SET.has(rawSize) ? rawSize : DEFAULT_FACTION_SYMBOL_LAYOUT.size
 };
 }
-
 function resolveFactionSymbol(faction, factionSymbol) {
 const f = normalizeFactionSkin(faction);
 const sym = normalizeFactionSymbol(factionSymbol);
@@ -1369,13 +1273,10 @@ aurebeshDecode: Boolean(paletteMeta && paletteMeta.aurebeshDecode)
 }
 return { mode: "none", id: "", label: "None", url: "", aurebeshDecode: false };
 }
-
 const DEFAULT_REDUCE_ANIMATIONS = false;
-
 function normalizeReduceAnimations(raw) {
 return Boolean(raw);
 }
-
 const DEFAULT_GLOBAL_APPEARANCE = Object.freeze({
 faction: "",
 customPalette: Object.freeze({ primary: "", trim: "", secondary: "" }),
@@ -1391,7 +1292,6 @@ portraitFrame: "none"
 }),
 reduceAnimations: DEFAULT_REDUCE_ANIMATIONS
 });
-
 function normalizeGlobalAppearance(raw) {
 const src = _isPlainSessionObj(raw) ? raw : {};
 return {
@@ -1403,7 +1303,6 @@ uiDecorators: normalizeUiDecorators(src.uiDecorators),
 reduceAnimations: normalizeReduceAnimations(src.reduceAnimations)
 };
 }
-
 function normalizeAppearanceOverrides(raw) {
 const src = _isPlainSessionObj(raw) ? raw : {};
 return {
@@ -1414,7 +1313,6 @@ factionSymbolLayout: Boolean(src.factionSymbolLayout),
 uiDecorators: Boolean(src.uiDecorators)
 };
 }
-
 function resolveEffectiveAppearance(session, globalAppearance) {
 const ga = normalizeGlobalAppearance(globalAppearance);
 if (!session || typeof session !== "object") {
@@ -1423,32 +1321,27 @@ return { ...ga, source: "global" };
 const ov = normalizeAppearanceOverrides(session.appearanceOverrides);
 const sFaction = normalizeFactionSkin(session.faction);
 const faction = sFaction || (ov.faction ? "" : ga.faction);
-
 const sCP = normalizeCustomPalette(session.customPalette);
 const customPalette = {
 primary: sCP.primary || (ov.customPalette ? "" : ga.customPalette.primary),
 trim: sCP.trim || (ov.customPalette ? "" : ga.customPalette.trim),
 secondary: sCP.secondary || (ov.customPalette ? "" : ga.customPalette.secondary)
 };
-
 const sSym = normalizeFactionSymbol(session.factionSymbol);
 const factionSymbol = sSym !== DEFAULT_FACTION_SYMBOL
 ? sSym
 : (ov.factionSymbol ? DEFAULT_FACTION_SYMBOL : ga.factionSymbol);
-
 const sLayout = normalizeFactionSymbolLayout(session.factionSymbolLayout);
 const hasCustomLayout = ov.factionSymbolLayout ||
 sLayout.position !== DEFAULT_FACTION_SYMBOL_LAYOUT.position ||
 sLayout.size !== DEFAULT_FACTION_SYMBOL_LAYOUT.size;
 const factionSymbolLayout = hasCustomLayout ? sLayout : ga.factionSymbolLayout;
-
 const sDec = normalizeUiDecorators(session.uiDecorators);
 const hasCustomDec = ov.uiDecorators ||
 sDec.headerAccents.length > 0 ||
 sDec.panelFlairs.length > 0 ||
 sDec.portraitFrames.length > 0;
 const uiDecorators = hasCustomDec ? sDec : ga.uiDecorators;
-
 return {
 faction,
 customPalette,
@@ -1459,7 +1352,6 @@ reduceAnimations: ga.reduceAnimations,
 source: "character"
 };
 }
-
 function getGlobalAppearance() {
 if (typeof app === "object" && app) {
 app.globalAppearance = normalizeGlobalAppearance(app.globalAppearance);
@@ -1467,7 +1359,6 @@ return app.globalAppearance;
 }
 return normalizeGlobalAppearance(null);
 }
-
 function updateGlobalAppearance(label, mutator, opts = {}) {
 const prevGa = normalizeGlobalAppearance(app.globalAppearance);
 const nextGa = normalizeGlobalAppearance(structuredClone(prevGa));
@@ -1496,7 +1387,6 @@ if (opts.render !== false && typeof render === "function") render({ full: true }
 else if (typeof applyThemeAttributes === "function") applyThemeAttributes();
 return app.globalAppearance;
 }
-
 function setGlobalAppearance(patch, opts = {}) {
 const cur = getGlobalAppearance();
 const next = normalizeGlobalAppearance({ ...cur, ...(patch && typeof patch === "object" ? patch : {}) });
@@ -1510,34 +1400,28 @@ ga.uiDecorators = next.uiDecorators;
 ga.reduceAnimations = next.reduceAnimations;
 }, opts);
 }
-
 function getReduceAnimations() {
 return Boolean(getGlobalAppearance().reduceAnimations);
 }
-
 function setReduceAnimations(enabled, opts = {}) {
 const nextVal = normalizeReduceAnimations(enabled);
 const label = opts.label || (nextVal ? "Enabled Reduce animations" : "Disabled Reduce animations");
 return setGlobalAppearance({ reduceAnimations: nextVal }, { ...opts, label });
 }
-
 const DEFAULT_GLOBAL_RULES = Object.freeze({
 ignorePrerequisites: false
 });
-
 function normalizeGlobalRules(raw) {
 const src = _isPlainSessionObj(raw) ? raw : {};
 return {
 ignorePrerequisites: Boolean(src.ignorePrerequisites)
 };
 }
-
 function normalizeIgnorePrerequisitesOverride(raw) {
 if (raw === true) return true;
 if (raw === false) return false;
 return null;
 }
-
 function getGlobalRules() {
 if (typeof app === "object" && app) {
 app.globalRules = normalizeGlobalRules(app.globalRules);
@@ -1545,7 +1429,6 @@ return app.globalRules;
 }
 return normalizeGlobalRules(null);
 }
-
 function updateGlobalRules(label, mutator, opts = {}) {
 const prevGr = normalizeGlobalRules(app.globalRules);
 const nextGr = normalizeGlobalRules(structuredClone(prevGr));
@@ -1566,7 +1449,6 @@ save();
 if (opts.render !== false && typeof render === "function") render({ full: true });
 return app.globalRules;
 }
-
 function setGlobalRules(patch, opts = {}) {
 const cur = getGlobalRules();
 const next = normalizeGlobalRules({ ...cur, ...(patch && typeof patch === "object" ? patch : {}) });
@@ -1575,19 +1457,16 @@ return updateGlobalRules(opts.label || "Updated house rules", gr => {
 gr.ignorePrerequisites = next.ignorePrerequisites;
 }, opts);
 }
-
 function normalizePortraitPresetId(raw) {
 const found = getPortraitPresetById(raw);
 return found ? found.id : "";
 }
-
 function normalizePortraitArtworkUrl(raw) {
 if (typeof raw !== "string") return "";
 const cleaned = raw.trim().replace(/\\/g, "/");
 if (!cleaned || cleaned.includes("..") || /^https?:/i.test(cleaned)) return "";
 return /^assets\/artwork\/[a-z0-9_-]+\/[a-z0-9_.-]+\.(?:webp|png|jpe?g)$/i.test(cleaned) ? cleaned : "";
 }
-
 const SW5E_PORTRAIT_LIMITS = Object.freeze({
 maxDimension: 384,
 minDimension: 160,
@@ -1609,7 +1488,6 @@ artworkUrl: "",
 artworkLabel: "",
 customDataUrl: ""
 });
-
 function estimatePortraitDataUrlBytes(dataUrl) {
 if (typeof dataUrl !== "string") return 0;
 const comma = dataUrl.indexOf(";base64,");
@@ -1619,7 +1497,6 @@ if (!b64) return 0;
 const pad = b64.endsWith("==") ? 2 : (b64.endsWith("=") ? 1 : 0);
 return Math.max(0, Math.floor((b64.length * 3) / 4) - pad);
 }
-
 function normalizePortraitConfig(raw) {
 const src = _isPlainSessionObj(raw) ? raw : {};
 const rawSource = typeof src.source === "string" ? src.source.trim().toLowerCase() : "";
@@ -1654,7 +1531,6 @@ if (source === "preset" && !presetId) source = SW5E_PORTRAIT_DEFAULTS.source;
 if (source === "artwork" && !artworkUrl) source = SW5E_PORTRAIT_DEFAULTS.source;
 return { source, shape, zoom, focalX, focalY, imageIndex, presetId, artworkUrl, artworkLabel, customDataUrl };
 }
-
 function hasCustomPortraitConfig(raw) {
 if (!_isPlainSessionObj(raw)) return false;
 const cfg = normalizePortraitConfig(raw);
@@ -1671,11 +1547,8 @@ cfg.focalY !== def.focalY ||
 cfg.imageIndex !== def.imageIndex
 );
 }
-
-
 const SW5E_IMPORT_TWEAK_STATUSES = Object.freeze(["pending", "kept", "removed"]);
 const SW5E_IMPORT_TWEAK_MATCH_KINDS = Object.freeze(["already_calculated", "possible_rule_match", "manual"]);
-
 function normalizeImportTweakRecord(raw, idx = 0) {
 if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
 const id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : ("tweak-" + idx);
@@ -1719,7 +1592,6 @@ matchedSources
 if (Number.isFinite(Number(raw.rawValue))) out.rawValue = Number(raw.rawValue);
 return out;
 }
-
 function normalizeAnimatedWeaponEntry(raw, idx = 0) {
 if (!raw || typeof raw !== "object") return null;
 const name = String(raw.name || "").trim();
@@ -1737,7 +1609,6 @@ const cls = String(raw.classification || "").trim();
 if (cls) out.classification = cls;
 return out;
 }
-
 function normalizeAnimatedWeaponList(raw) {
 if (!Array.isArray(raw)) return [];
 const out = [];
@@ -1747,7 +1618,6 @@ if (entry) out.push(entry);
 }
 return out;
 }
-
 function normalizeAnimatedWeaponDefaults(raw) {
 if (!_isPlainSessionObj(raw)) return {};
 const out = {};
@@ -1759,7 +1629,6 @@ if (list.length) out[key] = list;
 }
 return out;
 }
-
 const ELEMENT_OVERRIDE_BYPASS_FIELDS = [
 "bypassRestrictions",
 "bypassPrerequisites",
@@ -1767,7 +1636,6 @@ const ELEMENT_OVERRIDE_BYPASS_FIELDS = [
 "bypassStateRestrictions",
 "bypassResourceRestrictions"
 ];
-
 function normalizeElementOverrideEntry(raw) {
 if (!_isPlainSessionObj(raw)) return null;
 const out = {};
@@ -1804,7 +1672,6 @@ if (raw.bypassResourceRestrictions === true || nestedBypasses?.resources === tru
 }
 return Object.keys(out).length ? out : null;
 }
-
 function normalizeElementOverrides(raw) {
 if (!_isPlainSessionObj(raw)) return {};
 const out = {};
@@ -1816,7 +1683,6 @@ if (entry) out[key] = entry;
 }
 return out;
 }
-
 function normalizeHighLevelSlotUsed(v) {
 if (typeof v === "boolean") return v;
 if (typeof v === "number") return Number.isFinite(v) && v > 0;
@@ -1845,13 +1711,10 @@ const s = _isPlainSessionObj(raw) ? raw : {};
 const t = n => normalizeHighLevelSlotUsed(s["level" + n] ?? s["level" + n + "Used"] ?? s[n]);
 return { level4: t(4), level5: t(5), level6: t(6), level7: t(7), level8: t(8), level9: t(9) };
 }
-
-
 function _compStateNormName(name) {
 if (typeof normalizeName === "function") return normalizeName(name);
 return String(name || "").trim().toLowerCase().replace(/\s+/g, " ");
 }
-
 function _normalizeStateTempHpSource(raw) {
 if (typeof normalizeTempHpSource === "function") return normalizeTempHpSource(raw);
 if (!raw) return null;
@@ -1870,14 +1733,12 @@ durationBound: Boolean(raw.durationBound),
 endsWhenTempHpDepleted: Boolean(raw.endsWhenTempHpDepleted)
 };
 }
-
 function normalizeUniversalForceAbility(raw) {
 const norm = String(raw || "").trim().toLowerCase();
 if (norm === "wisdom" || norm === "wis") return "Wisdom";
 if (norm === "charisma" || norm === "cha") return "Charisma";
 return "";
 }
-
 function _clampSingleActiveFocusList(list) {
 if (!Array.isArray(list) || typeof equipmentGroup !== "function" || typeof itemRule !== "function") return;
 let seenFocus = false;
@@ -1898,7 +1759,6 @@ it.equipped = false;
 }
 }
 }
-
 function _sanitizeEquippedList(list) {
 if (!Array.isArray(list)) return [];
 const out = list.filter(it => it && typeof it === "object").map(it => {
@@ -1914,12 +1774,10 @@ return it;
 _clampSingleActiveFocusList(out);
 return out;
 }
-
 function normalizeCompanionSession(c, idx = 0, ownerProfile = null, ownerSession = null) {
 if (!c || typeof c !== "object") return c;
 if (!c.id || typeof c.id !== "string") c.id = "comp-" + idx;
 if (typeof c.name !== "string" || !c.name.trim()) c.name = String(c.statblock?.name || "Companion");
-
 if (_isFiniteNum(c.hp)) {
 c.hp = Math.max(0, Math.trunc(c.hp));
 } else {
@@ -1946,7 +1804,6 @@ if ("tempHp" in c) delete c.tempHp;
 if (typeof c.tempSource !== "string") c.tempSource = "";
 c.tempHpSource = c.temp > 0 ? _normalizeStateTempHpSource(c.tempHpSource) : null;
 if ("_lastTempHpEndedNotice" in c) delete c._lastTempHpEndedNotice;
-
 if (typeof c.concentration !== "string") c.concentration = "";
 if (typeof c.reactionUsed !== "boolean") c.reactionUsed = false;
 if (!_isFiniteNum(c.forceUsed)) c.forceUsed = 0;
@@ -1959,22 +1816,18 @@ if (!_isFiniteNum(c.tempTech)) c.tempTech = 0;
 else c.tempTech = Math.max(0, Math.trunc(c.tempTech));
 if (typeof c.notes !== "string") c.notes = "";
 c.universalForceAbility = normalizeUniversalForceAbility(c.universalForceAbility);
-
 c.highLevelCasting = defaultHighLevelCasting(c.highLevelCasting);
-
 c.spent = _sanitizeSpentMap(c.spent);
 if (!_isPlainSessionObj(c.statModifiers)) c.statModifiers = {};
 c.elementOverrides = normalizeElementOverrides(c.elementOverrides);
 c.animatedWeaponDefaults = normalizeAnimatedWeaponDefaults(c.animatedWeaponDefaults);
 c.tempMaxPoolReductions = normalizeTempMaxPoolReductions(c.tempMaxPoolReductions);
-
 if (!_isPlainSessionObj(c.death)) {
 c.death = { successes: 0, failures: 0 };
 } else {
 c.death.successes = _isFiniteNum(c.death.successes) ? Math.max(0, Math.min(3, Math.trunc(c.death.successes))) : 0;
 c.death.failures = _isFiniteNum(c.death.failures) ? Math.max(0, Math.min(3, Math.trunc(c.death.failures))) : 0;
 }
-
 if (!Array.isArray(c.conditions)) c.conditions = [];
 else c.conditions = c.conditions.filter(x => typeof x === "string" && x.trim()).map(x => x.trim());
 if (!Array.isArray(c.effects)) c.effects = [];
@@ -2001,7 +1854,6 @@ seenEffectNames.add(nk);
 cleanEffects.push({ name: cn, value: 1, isCondition: true });
 }
 c.effects = cleanEffects;
-
 const exIdx = c.effects.findIndex(e => _compStateNormName(e?.name) === "exhaustion");
 const exFromEff = exIdx >= 0 && _isFiniteNum(c.effects[exIdx].value)
 ? Math.max(0, Math.min(6, Math.trunc(c.effects[exIdx].value)))
@@ -2019,7 +1871,6 @@ c.effects.push({ name: "Exhaustion", value: rawEx, isCondition: true });
 } else if (exIdx >= 0 && hasExplicitExhaustion) {
 c.effects.splice(exIdx, 1);
 }
-
 const legacyRecharge = _isPlainSessionObj(c.rechargeSpent) ? c.rechargeSpent : {};
 const legacyLimited = _isPlainSessionObj(c.limitedSpent) ? c.limitedSpent : {};
 if (!_isPlainSessionObj(c.statblockState)) {
@@ -2048,7 +1899,6 @@ if (lk.startsWith("sbInnate:") && Number(lv) > 0 && !(Number(c.spent[lk]) > 0)) 
 c.spent[lk] = Math.max(0, Math.trunc(Number(lv)));
 }
 }
-
 if (!Array.isArray(c.selectedTraits)) {
 c.selectedTraits = [];
 } else {
@@ -2084,8 +1934,6 @@ c.equipped = _sanitizeEquippedList(c.equipped);
 c.portrait = normalizePortraitConfig(c.portrait);
 return c;
 }
-
-
 function buildCompanionActorProfile(companion, ownerProfile = null, ownerSession = null) {
 if (!companion || typeof companion !== "object") return null;
 const sb = _isPlainSessionObj(companion.statblock) ? companion.statblock : {};
@@ -2095,14 +1943,12 @@ for (const ab of abList) {
 const v = Number(sb.scores?.[ab]);
 fallbackScores[ab] = Number.isFinite(v) ? Math.max(1, Math.trunc(v)) : 10;
 }
-
 let core = null;
 if (typeof computeCompanionCoreStats === "function") {
 try {
 core = computeCompanionCoreStats(companion, ownerProfile, ownerSession);
 } catch {}
 }
-
 const pcLevel = core
 ? core.pcLevel
 : Math.max(1, Math.min(20, Math.floor(Number(ownerProfile?.level) || 1)));
@@ -2122,11 +1968,9 @@ const effectiveAcSource = core ? String(core.effectiveAcSource || "") : String(s
 const effectiveWalk = core
 ? Math.max(0, Math.trunc(core.effectiveWalk))
 : (Number.isFinite(Number(sb.speed?.walk)) ? Math.max(0, Math.trunc(Number(sb.speed.walk))) : 30);
-
 const pbDelta = core ? core.pbDelta : 0;
 const abModDelta = core?.abModDelta || {};
 const abMod = score => Math.floor(((Number.isFinite(Number(score)) ? Number(score) : 10) - 10) / 2);
-
 let traitForcePoolBonus = 0;
 let traitTechPoolBonus = 0;
 const forcePowers = [];
@@ -2141,7 +1985,6 @@ if (String(ef.powerType || "").toLowerCase() === "tech") techPowers.push(String(
 else forcePowers.push(String(ef.power));
 }
 }
-
 const rawCastBlocks = Array.isArray(sb.casting) ? sb.casting : (sb.casting && typeof sb.casting === "object" ? [sb.casting] : []);
 let appliedTraitForceBonus = false;
 let appliedTraitTechBonus = false;
@@ -2175,7 +2018,6 @@ if (!blk.innate && totalPoints > 0) {
 scaledBlk.points = totalPoints;
 }
 scaledCasting.push(scaledBlk);
-
 const tiers = Array.isArray(blk.powers)
 ? blk.powers
 : Object.entries(blk.groups || {}).map(([tier, list]) => ({ tier, list }));
@@ -2216,15 +2058,12 @@ effectiveAttackBonus: effectivePb + tMod,
 powers: []
 });
 }
-
 const mergedTraits = core?.effSynSb?.traits
 ? [...core.effSynSb.traits]
 : [...(Array.isArray(sb.traits) ? sb.traits : [])];
-
 const scaledCombat = (core && Array.isArray(core.scaledActions) && Array.isArray(core.scaledBonusActions))
 ? { actions: core.scaledActions.map(a => structuredClone(a)), bonusActions: core.scaledBonusActions.map(b => structuredClone(b)) }
 : (typeof buildCompanionScaledActions === "function" ? buildCompanionScaledActions(companion, core) : { actions: Array.isArray(sb.actions) ? sb.actions.map(a => structuredClone(a)) : [], bonusActions: Array.isArray(sb.bonusActions) ? sb.bonusActions.map(b => structuredClone(b)) : [] });
-
 const effectiveStatblock = {
 ...sb,
 name: String(companion.name || sb.name || "Companion").trim() || "Companion",
@@ -2250,7 +2089,6 @@ bonusActions: scaledCombat.bonusActions,
 traits: mergedTraits,
 casting: scaledCasting
 };
-
 const actorProfile = {
 isStatblock: true,
 isCompanion: true,
@@ -2279,7 +2117,6 @@ actorProfile.handCapacity = typeof actorHandCapacity === "function"
 : (typeof resolveHandCapacity === "function" ? resolveHandCapacity(actorProfile, companion).capacity : 2);
 return actorProfile;
 }
-
 const VALID_TEMP_MAX_REDUCTION_POOLS = Object.freeze(["focus", "force", "tech", "hitDice"]);
 function normalizeTempMaxPoolReductions(raw) {
 if (!Array.isArray(raw)) return [];
@@ -2312,7 +2149,6 @@ source,
 }
 return out;
 }
-
 const BINDER_TAB_KEY_TO_ID = Object.freeze({
 class: "classTab",
 archetype: "archetypeTab",
@@ -2347,7 +2183,6 @@ lightsaberform: "lightsaberForms",
 lightsaberforms: "lightsaberForms",
 maneuver: "maneuvers"
 });
-
 function normalizeBinderTab(raw) {
 if (typeof raw !== "string") return "class";
 const trimmed = raw.trim();
@@ -2360,581 +2195,402 @@ const compact = lower.replace(/[\s_-]+/g, "");
 if (Object.prototype.hasOwnProperty.call(BINDER_TAB_ALIASES, compact)) return BINDER_TAB_ALIASES[compact];
 return "class";
 }
-
 function itemStackQuantity(it){if(!it||typeof it!=="object")return 0;const r=it.quantity!==undefined?it.quantity:it.qty;if(r===undefined||r===null||r==="")return 1;const n=Number(r);return Number.isFinite(n)?Math.max(0,Math.trunc(n)):1;}
 function itemEquippedQty(it){if(!it||typeof it!=="object"||it.stored)return 0;const q=itemStackQuantity(it);if(q<=0)return 0;const e=it.equippedQty;return(e!==undefined&&e!==null&&e!==""&&typeof e!=="boolean"&&Number.isFinite(Number(e)))?Math.max(0,Math.min(q,Math.trunc(Number(e)))):(it.equipped===true?1:0);}
 function _normalizeItemHoldingOneHand(it){if(!it||typeof it!=="object")return it;if(it.holdingOneHand!==undefined)it.holdingOneHand=it.holdingOneHand===true;if(it.holdingOneHand===true){if(it.stored===true||!it.equipped||itemEquippedQty(it)<=0){it.holdingOneHand=false;}else if(typeof activeWeaponRule==="function"&&typeof weaponPropertyProfile==="function"){const a=activeWeaponRule(it)?.rule;if(!a||a.category!=="Weapon"||!weaponPropertyProfile(a.properties).twoHanded)it.holdingOneHand=false;}}return it;}
 function setItemEquippedQty(it,n){if(!it||typeof it!=="object")return 0;const c=Math.max(0,Math.min(itemStackQuantity(it),Number.isFinite(Number(n))?Math.trunc(Number(n)):0));if(c>0)it.stored=false;it.equippedQty=c;it.equipped=c>0;_normalizeItemHoldingOneHand(it);return c;}
 function normalizeEquipmentEntry(it,prev=null){if(!it||typeof it!=="object")return it;const q=itemStackQuantity(it);if(it.stored===true||q<=0){it.equippedQty=0;it.equipped=false;return _normalizeItemHoldingOneHand(it);}const h=it.equippedQty!==undefined&&it.equippedQty!==null&&it.equippedQty!==""&&typeof it.equippedQty!=="boolean"&&Number.isFinite(Number(it.equippedQty));if(prev){if(it.equippedQty!==prev.equippedQty&&h){it.equippedQty=Math.max(0,Math.min(q,Math.trunc(Number(it.equippedQty))));it.equipped=it.equippedQty>0;return _normalizeItemHoldingOneHand(it);}if(Boolean(it.equipped)!==Boolean(prev.equipped)){it.equippedQty=it.equipped===true?Math.max(1,Math.min(q,prev.equippedQty>0?prev.equippedQty:1)):0;it.equipped=it.equippedQty>0;return _normalizeItemHoldingOneHand(it);}}it.equippedQty=h?Math.max(0,Math.min(q,Math.trunc(Number(it.equippedQty)))):(it.equipped===true?1:0);it.equipped=it.equippedQty>0;return _normalizeItemHoldingOneHand(it);}
 function normalizeEquippedQuantities(s,m=null){for(const it of(s?.equipped||[]))if(it&&typeof it==="object")normalizeEquipmentEntry(it,m?m.get(it)||null:null);_clampSingleActiveFocusList(s?.equipped);}
-function _normalizeCompactTurnEconomy(raw, fbRx = false) {
-if (typeof normalizeTurnEconomy === "function") return normalizeTurnEconomy(raw, fbRx);
-const s = _isPlainSessionObj(raw) ? raw : {};
-const nn = (v, d = 0) => _isFiniteNum(v) ? Math.max(0, Math.trunc(v)) : d;
-const cm = o => { const r = {}; if (_isPlainSessionObj(o)) for (const [k, v] of Object.entries(o)) { const n = nn(v); if (k.trim() && n > 0) r[k.trim()] = n; } return r; };
-const rx = s.reactionUsed !== undefined ? Boolean(s.reactionUsed) : Boolean(fbRx);
-const oiC = nn(s.objectInteractionCount, s.objectInteractionUsed ? 1 : 0);
-return {
-actionsSpent: nn(s.actionsSpent), extraActionsGranted: nn(s.extraActionsGranted),
-bonusActionsSpent: nn(s.bonusActionsSpent), attacksUsedInAction: nn(s.attacksUsedInAction),
-attackActionActive: Boolean(s.attackActionActive), reactionUsed: rx,
-reactionsSpentThisRound: s.reactionsSpentThisRound !== undefined ? nn(s.reactionsSpentThisRound, rx ? 1 : 0) : (rx ? 1 : 0),
-lastReactionTurnStamp: typeof s.lastReactionTurnStamp === "string" ? s.lastReactionTurnStamp.trim() : "",
-specialReactionsSpentByPool: cm(s.specialReactionsSpentByPool),
-objectInteractionUsed: Boolean(s.objectInteractionUsed || oiC > 0), objectInteractionCount: oiC,
-freeObjectInteractionsUsed: cm(s.freeObjectInteractionsUsed),
-leveledTurnPowerCast: Boolean(s.leveledTurnPowerCast || s.leveledActionPowerCast),
-bonusPowerCast: Boolean(s.bonusPowerCast), leveledActionPowerCast: Boolean(s.leveledActionPowerCast),
-dashed: Boolean(s.dashed), disengaged: Boolean(s.disengaged),
-freeInterruptsUsedTurn: cm(s.freeInterruptsUsedTurn), freeInterruptsUsedRound: cm(s.freeInterruptsUsedRound)
-};
-}
-function normalizePlayerCombatState(raw, fallbackReactionUsed = false) {
-if (!_isPlainSessionObj(raw) || raw.active !== true) return null;
-const comps = {};
-if (_isPlainSessionObj(raw.companions)) {
-for (const [cid, cv] of Object.entries(raw.companions)) {
-if (!cid || !_isPlainSessionObj(cv)) continue;
-comps[String(cid)] = {
-hasActedInCombat: Boolean(cv.hasActedInCombat),
-turnEconomy: _normalizeCompactTurnEconomy(cv.turnEconomy, false)
-};
-}
-}
-return {
-active: true,
-round: _isFiniteNum(raw.round) ? Math.max(1, Math.trunc(raw.round)) : 1,
-phase: raw.phase === "betweenTurns" ? "betweenTurns" : "onTurn",
-hasActedInCombat: Boolean(raw.hasActedInCombat),
-extraFirstRoundTurnPending: Boolean(raw.extraFirstRoundTurnPending),
-turnSeq: _isFiniteNum(raw.turnSeq) ? Math.max(1, Math.trunc(raw.turnSeq)) : 1,
-showUnavailable: Boolean(raw.showUnavailable),
-turnEconomy: _normalizeCompactTurnEconomy(raw.turnEconomy, fallbackReactionUsed),
-dismissedPromptIds: Array.isArray(raw.dismissedPromptIds) ? raw.dismissedPromptIds.map(x => String(x || "").trim()).filter(Boolean) : [],
-companions: comps
-};
-}
-function applySharedSessionDefaults(session) {
-if (!session || typeof session !== "object") return session;
-const _nn = v => _isFiniteNum(v) ? Math.max(0, Math.trunc(v)) : 0;
-for (const k of ["hp", "temp", "credits", "forceUsed", "techUsed", "tempForce", "tempTech", "superiorityUsed"]) session[k] = _nn(session[k]);
-session.exhaustion = Math.min(6, _nn(session.exhaustion));
-if (typeof session.inspiration !== "boolean") session.inspiration = false;
-if (typeof session.trackEquipmentConsumption !== "boolean") session.trackEquipmentConsumption = true;
-session.encumbranceMode = normalizeEncumbranceMode(session.encumbranceMode);
-if (typeof session.classImprovementEnabled !== "boolean") session.classImprovementEnabled = false;
-if (typeof session.reckless !== "boolean") session.reckless = false;
-session.ignorePrerequisites = normalizeIgnorePrerequisitesOverride(session.ignorePrerequisites);
-if (typeof session.binderOpen !== "boolean") session.binderOpen = false;
-session.binderTab = normalizeBinderTab(session.binderTab);
-if (typeof session.tempSource !== "string") session.tempSource = "";
-session.tempHpSource = session.temp > 0 ? _normalizeStateTempHpSource(session.tempHpSource) : null;
-if ("_lastTempHpEndedNotice" in session) delete session._lastTempHpEndedNotice;
-if (typeof session.approach !== "string") session.approach = "";
-if (typeof session.concentration !== "string") session.concentration = "";
-if (typeof session.sizeOverride !== "string") session.sizeOverride = "";
-if (typeof session.classChoice !== "string") session.classChoice = "";
-if (typeof session.channelForceChoice !== "string") session.channelForceChoice = "";
-if (typeof session.signaturePower !== "string") session.signaturePower = "";
-if (typeof session.forceAffinity !== "string") session.forceAffinity = "";
-session.universalForceAbility = normalizeUniversalForceAbility(session.universalForceAbility);
-if (session.rage === undefined) session.rage = null;
-session.equipped = _sanitizeEquippedList(session.equipped);
-if (!Array.isArray(session.feats)) session.feats = [];
-if (!Array.isArray(session.powers)) session.powers = [];
-if (!Array.isArray(session.maneuvers)) session.maneuvers = [];
-if (!Array.isArray(session.fightingStyles)) session.fightingStyles = [];
-if (!Array.isArray(session.fightingMasteries)) session.fightingMasteries = [];
-if (!Array.isArray(session.lightsaberForms)) session.lightsaberForms = [];
-if (!Array.isArray(session.weaponFocuses)) session.weaponFocuses = [];
-if (!Array.isArray(session.weaponSupremacies)) session.weaponSupremacies = [];
-if (!Array.isArray(session.classOptions)) session.classOptions = [];
-if (!Array.isArray(session.multiclassImprovements)) session.multiclassImprovements = [];
-if (!Array.isArray(session.effects)) {
-session.effects = [];
-} else {
-for (const ef of session.effects) {
-if (ef && typeof ef === "object" && ef.animatedWeapons !== undefined) {
-ef.animatedWeapons = normalizeAnimatedWeaponList(ef.animatedWeapons);
-}
-}
-}
-if (!Array.isArray(session.consumableEffects)) session.consumableEffects = [];
-if (!Array.isArray(session.levelHistory)) session.levelHistory = [];
-session.faction = normalizeFactionSkin(session.faction);
-session.customPalette = normalizeCustomPalette(session.customPalette);
-session.factionSymbol = normalizeFactionSymbol(session.factionSymbol);
-session.factionSymbolLayout = normalizeFactionSymbolLayout(session.factionSymbolLayout);
-session.uiDecorators = normalizeUiDecorators(session.uiDecorators);
-session.appearanceOverrides = normalizeAppearanceOverrides(session.appearanceOverrides);
-if (!Array.isArray(session.importTweaks)) {
-session.importTweaks = [];
-} else {
-session.importTweaks = session.importTweaks.map((tw, idx) => normalizeImportTweakRecord(tw, idx)).filter(Boolean);
-}
-if (!Array.isArray(session.companions)) {
-session.companions = [];
-} else {
-session.companions = session.companions
-.filter(c => c && typeof c === "object")
-.map((c, idx) => normalizeCompanionSession(c, idx));
-}
-if (!_isPlainSessionObj(session.approaches)) session.approaches = {};
-session.spent = _sanitizeSpentMap(session.spent);
-const _normalizeChoiceMapArrays = (raw) => {
-if (!_isPlainSessionObj(raw)) return {};
-for (const [k, v] of Object.entries(raw)) {
-if (Array.isArray(v)) continue;
-if (typeof v === "string") {
-const trimmed = v.trim();
-if (trimmed) raw[k] = [trimmed];
-else delete raw[k];
-} else if (v == null) {
-delete raw[k];
-}
-}
-return raw;
-};
-session.classOptionChoices = _normalizeChoiceMapArrays(session.classOptionChoices);
-session.combatOptionChoices = _normalizeChoiceMapArrays(session.combatOptionChoices);
-session.speciesTraitChoices = _normalizeChoiceMapArrays(session.speciesTraitChoices);
-session.backgroundChoices = _normalizeChoiceMapArrays(session.backgroundChoices);
-session.archetypeFeatureChoices = _normalizeChoiceMapArrays(session.archetypeFeatureChoices);
-if (!_isPlainSessionObj(session.multiclassProficiencyChoices)) session.multiclassProficiencyChoices = {};
-if (typeof session.startingClassToolChoice !== "string") session.startingClassToolChoice = "";
-if (!_isPlainSessionObj(session.abilityAdjustments)) session.abilityAdjustments = {};
-if (!_isPlainSessionObj(session.skillOverrides)) session.skillOverrides = {};
-if (!_isPlainSessionObj(session.statModifiers)) session.statModifiers = {};
-session.elementOverrides = normalizeElementOverrides(session.elementOverrides);
-if (!_isPlainSessionObj(session.restRollValues)) session.restRollValues = {};
-session.animatedWeaponDefaults = normalizeAnimatedWeaponDefaults(session.animatedWeaponDefaults);
-session.tempMaxPoolReductions = normalizeTempMaxPoolReductions(session.tempMaxPoolReductions);
-if (session.infusedItem !== undefined && session.infusedItem !== null && !_isPlainSessionObj(session.infusedItem)) {
-session.infusedItem = null;
-}
-if (session.statblockState !== undefined && !_isPlainSessionObj(session.statblockState)) {
-session.statblockState = { rechargeSpent: {}, legendaryUsed: 0, limitedSpent: {}, componentHp: {} };
-}
-if (!_isPlainSessionObj(session.death)) {
-session.death = { successes: 0, failures: 0 };
-} else {
-session.death.successes = _isFiniteNum(session.death.successes) ? Math.max(0, Math.min(3, Math.trunc(session.death.successes))) : 0;
-session.death.failures = _isFiniteNum(session.death.failures) ? Math.max(0, Math.min(3, Math.trunc(session.death.failures))) : 0;
-}
-session.highLevelCasting = defaultHighLevelCasting(session.highLevelCasting);
-session.portrait = normalizePortraitConfig(session.portrait);
-session.playerCombat = normalizePlayerCombatState(session.playerCombat, Boolean(session.reactionUsed));
-return session;
-}
-
-function normalizeLoadedCharacter(character) {
-if (!character?.profile || !character?.session) return null;
-const {profile, session} = character;
-if (!profile.baseScores) profile.baseScores = {...(profile.scores || {})};
-if (!Array.isArray(profile.classes) || !profile.classes.length) {
-if (profile.className) {
-const baseRec = typeof classRecord === "function" ? classRecord(profile.className) : null;
-profile.classes = [{
-name: profile.className,
-levels: Number(profile.level) || 1,
-archetype: session.approach || profile.approach || "",
-hitDie: profile.hitDie || baseRec?.hitDie || 8,
-archetypeFlavor: profile.archetypeFlavor || baseRec?.archetypeFlavorName || "Archetype",
-isStarting: true
+function _nRA(r){if(typeof normalizeReadiedAction==="function")return normalizeReadiedAction(r);if(!_isPlainSessionObj(r))return null;const t=v=>String(v||"").trim(),ip=r.kind==="power"||r.isPower===true||!!t(r.powerName),tr=t(r.trigger),ac=t(r.actionName||r.powerName||r.weaponName||r.actionGrantName||r.standardActionId);if(!tr&&!ac)return null;const pn=t(r.powerName||ac),cl=_isFiniteNum(r.castLevel??r.level)?Math.max(0,Math.trunc(r.castLevel??r.level)):0,cid=t(r.concentrationId||r.concentrationName||("Readied: "+pn));return{...r,kind:ip?"power":(["weapon","actionGrant","standard"].includes(r.kind)?r.kind:((r.weaponId||r.weaponName)?"weapon":((r.actionGrantId||r.actionGrantName)?"actionGrant":"standard"))),trigger:tr||"When triggered",actionName:ip?pn:ac,setAtRound:_isFiniteNum(r.setAtRound)?Math.max(0,Math.trunc(r.setAtRound)):0,isPower:ip,...(ip?{powerName:pn,castLevel:cl,powerRequiresConcentration:!!r.powerRequiresConcentration,powerPreSpent:r.powerPreSpent!==undefined?!!r.powerPreSpent:cl>=1,concentrationId:cid,concentrationName:t(r.concentrationName||cid)}:{powerPreSpent:false,concentrationId:""})};}
+function _normalizeCompactTurnEconomy(raw,fbRx=false){if(typeof normalizeTurnEconomy==="function")return normalizeTurnEconomy(raw,fbRx);const s=_isPlainSessionObj(raw)?raw:{},nn=(v,d=0)=>_isFiniteNum(v)?Math.max(0,Math.trunc(v)):d,cm=o=>{const r={};if(_isPlainSessionObj(o))for(const[k,v]of Object.entries(o)){const n=nn(v);if(k.trim()&&n>0)r[k.trim()]=n;}return r;},rx=s.reactionUsed!==undefined?!!s.reactionUsed:!!fbRx,oiC=nn(s.objectInteractionCount,s.objectInteractionUsed?1:0),o={actionsSpent:nn(s.actionsSpent),extraActionsGranted:nn(s.extraActionsGranted),bonusActionsSpent:nn(s.bonusActionsSpent),attacksUsedInAction:nn(s.attacksUsedInAction),attackActionActive:!!s.attackActionActive,reactionUsed:rx,reactionsSpentThisRound:s.reactionsSpentThisRound!==undefined?nn(s.reactionsSpentThisRound,rx?1:0):(rx?1:0),lastReactionTurnStamp:typeof s.lastReactionTurnStamp==="string"?s.lastReactionTurnStamp.trim():"",specialReactionsSpentByPool:cm(s.specialReactionsSpentByPool),objectInteractionUsed:!!(s.objectInteractionUsed||oiC>0),objectInteractionCount:oiC,freeObjectInteractionsUsed:cm(s.freeObjectInteractionsUsed),leveledTurnPowerCast:!!(s.leveledTurnPowerCast||s.leveledActionPowerCast),bonusPowerCast:!!s.bonusPowerCast,leveledActionPowerCast:!!s.leveledActionPowerCast,dashed:!!s.dashed,disengaged:!!s.disengaged,dodging:!!s.dodging,readiedAction:_nRA(s.readiedAction),freeInterruptsUsedTurn:cm(s.freeInterruptsUsedTurn),freeInterruptsUsedRound:cm(s.freeInterruptsUsedRound)};if(typeof s.multiattackBranchId==="string"&&s.multiattackBranchId.trim())o.multiattackBranchId=s.multiattackBranchId.trim();if(_isPlainSessionObj(s.multiattackQuotas)){const mq={};for(const[k,v]of Object.entries(s.multiattackQuotas)){const ky=String(k||"").trim();if(ky)mq[ky]=_isPlainSessionObj(v)?{spent:nn(v.spent),max:nn(v.max)}:nn(v);}if(Object.keys(mq).length)o.multiattackQuotas=mq;}return o;}
+function normalizePlayerCombatState(raw,fbRx=false){if(!_isPlainSessionObj(raw)||raw.active!==true)return null;const comps={};if(_isPlainSessionObj(raw.companions))for(const[cid,cv]of Object.entries(raw.companions)){if(!cid||!_isPlainSessionObj(cv))continue;const cte=_normalizeCompactTurnEconomy(cv.turnEconomy,false),cra=cte.readiedAction||_nRA(cv.readiedAction);if(cra&&!cte.readiedAction)cte.readiedAction=cra;comps[String(cid)]={hasActedInCombat:!!cv.hasActedInCombat,turnEconomy:cte,readiedAction:cra||null};}const te=_normalizeCompactTurnEconomy(raw.turnEconomy,fbRx),ra=te.readiedAction||_nRA(raw.readiedAction);if(ra&&!te.readiedAction)te.readiedAction=ra;return{active:true,round:_isFiniteNum(raw.round)?Math.max(1,Math.trunc(raw.round)):1,phase:raw.phase==="betweenTurns"?"betweenTurns":"onTurn",hasActedInCombat:!!raw.hasActedInCombat,extraFirstRoundTurnPending:!!raw.extraFirstRoundTurnPending,turnSeq:_isFiniteNum(raw.turnSeq)?Math.max(1,Math.trunc(raw.turnSeq)):1,showUnavailable:!!raw.showUnavailable,turnEconomy:te,readiedAction:ra||null,dismissedPromptIds:Array.isArray(raw.dismissedPromptIds)?raw.dismissedPromptIds.map(x=>String(x||"").trim()).filter(Boolean):[],companions:comps};}
+function applySharedSessionDefaults(session){if(!session||typeof session!=="object")return session;const _nn=v=>_isFiniteNum(v)?Math.max(0,Math.trunc(v)):0;for(const k of ["hp","temp","credits","forceUsed","techUsed","tempForce","tempTech","superiorityUsed"])session[k]=_nn(session[k]);session.exhaustion=Math.min(6,_nn(session.exhaustion));if(typeof session.inspiration!=="boolean")session.inspiration=false;if(typeof session.trackEquipmentConsumption!=="boolean")session.trackEquipmentConsumption=true;session.encumbranceMode=normalizeEncumbranceMode(session.encumbranceMode);if(typeof session.classImprovementEnabled!=="boolean")session.classImprovementEnabled=false;if(typeof session.reckless!=="boolean")session.reckless=false;session.ignorePrerequisites=normalizeIgnorePrerequisitesOverride(session.ignorePrerequisites);if (typeof session.binderOpen !== "boolean") session.binderOpen = false;session.binderTab = normalizeBinderTab(session.binderTab);if(typeof session.tempSource!=="string")session.tempSource="";session.tempHpSource=session.temp>0?_normalizeStateTempHpSource(session.tempHpSource):null;if("_lastTempHpEndedNotice" in session)delete session._lastTempHpEndedNotice;if(typeof session.approach!=="string")session.approach="";if(typeof session.concentration!=="string")session.concentration="";if(typeof session.sizeOverride!=="string")session.sizeOverride="";if(typeof session.classChoice!=="string")session.classChoice="";if(typeof session.channelForceChoice!=="string")session.channelForceChoice="";if(typeof session.signaturePower!=="string")session.signaturePower="";if(typeof session.forceAffinity!=="string")session.forceAffinity="";session.universalForceAbility=normalizeUniversalForceAbility(session.universalForceAbility);if(session.rage===undefined)session.rage=null;session.equipped=_sanitizeEquippedList(session.equipped);if(!Array.isArray(session.feats))session.feats=[];if(!Array.isArray(session.powers))session.powers=[];if(!Array.isArray(session.maneuvers))session.maneuvers=[];if(!Array.isArray(session.fightingStyles))session.fightingStyles=[];if(!Array.isArray(session.fightingMasteries))session.fightingMasteries=[];if(!Array.isArray(session.lightsaberForms))session.lightsaberForms=[];if(!Array.isArray(session.weaponFocuses))session.weaponFocuses=[];if(!Array.isArray(session.weaponSupremacies))session.weaponSupremacies=[];if(!Array.isArray(session.classOptions))session.classOptions=[];if(!Array.isArray(session.multiclassImprovements))session.multiclassImprovements=[];if(!Array.isArray(session.effects)){session.effects=[];}else{for(const ef of session.effects){if(ef&&typeof ef==="object"&&ef.animatedWeapons!==undefined){ef.animatedWeapons=normalizeAnimatedWeaponList(ef.animatedWeapons);}}}if(!Array.isArray(session.consumableEffects))session.consumableEffects=[];if(!Array.isArray(session.levelHistory))session.levelHistory=[];session.faction=normalizeFactionSkin(session.faction);session.customPalette=normalizeCustomPalette(session.customPalette);session.factionSymbol=normalizeFactionSymbol(session.factionSymbol);session.factionSymbolLayout=normalizeFactionSymbolLayout(session.factionSymbolLayout);session.uiDecorators=normalizeUiDecorators(session.uiDecorators);session.appearanceOverrides=normalizeAppearanceOverrides(session.appearanceOverrides);if(!Array.isArray(session.importTweaks)){session.importTweaks=[];}else{session.importTweaks=session.importTweaks.map((tw,idx)=>normalizeImportTweakRecord(tw,idx)).filter(Boolean);}if(!Array.isArray(session.companions)){session.companions=[];}else{session.companions=session.companions
+.filter(c=>c&&typeof c==="object").map((c,idx)=>normalizeCompanionSession(c,idx));}if(!_isPlainSessionObj(session.approaches))session.approaches={};session.spent=_sanitizeSpentMap(session.spent);const _normalizeChoiceMapArrays=(raw)=>{if(!_isPlainSessionObj(raw))return{};for(const [k,v] of Object.entries(raw)){if(Array.isArray(v))continue;if(typeof v==="string"){const trimmed=v.trim();if(trimmed)raw[k]=[trimmed];else delete raw[k];}else if(v==null){delete raw[k];}}return raw;};session.classOptionChoices=_normalizeChoiceMapArrays(session.classOptionChoices);session.combatOptionChoices=_normalizeChoiceMapArrays(session.combatOptionChoices);session.speciesTraitChoices=_normalizeChoiceMapArrays(session.speciesTraitChoices);session.backgroundChoices=_normalizeChoiceMapArrays(session.backgroundChoices);session.archetypeFeatureChoices=_normalizeChoiceMapArrays(session.archetypeFeatureChoices);if(!_isPlainSessionObj(session.multiclassProficiencyChoices))session.multiclassProficiencyChoices={};if(typeof session.startingClassToolChoice!=="string")session.startingClassToolChoice="";if(!_isPlainSessionObj(session.abilityAdjustments))session.abilityAdjustments={};if(!_isPlainSessionObj(session.skillOverrides))session.skillOverrides={};if(!_isPlainSessionObj(session.statModifiers))session.statModifiers={};session.elementOverrides=normalizeElementOverrides(session.elementOverrides);if(!_isPlainSessionObj(session.restRollValues))session.restRollValues={};session.animatedWeaponDefaults=normalizeAnimatedWeaponDefaults(session.animatedWeaponDefaults);session.tempMaxPoolReductions=normalizeTempMaxPoolReductions(session.tempMaxPoolReductions);if(session.infusedItem!==undefined&&session.infusedItem!==null&&!_isPlainSessionObj(session.infusedItem)){session.infusedItem=null;}if(session.statblockState!==undefined&&!_isPlainSessionObj(session.statblockState)){session.statblockState={rechargeSpent:{},legendaryUsed:0,limitedSpent:{},componentHp:{}};}if(!_isPlainSessionObj(session.death)){session.death={successes:0,failures:0};}else{session.death.successes=_isFiniteNum(session.death.successes)?Math.max(0,Math.min(3,Math.trunc(session.death.successes))):0;session.death.failures=_isFiniteNum(session.death.failures)?Math.max(0,Math.min(3,Math.trunc(session.death.failures))):0;}session.highLevelCasting=defaultHighLevelCasting(session.highLevelCasting);session.portrait=normalizePortraitConfig(session.portrait);session.playerCombat=normalizePlayerCombatState(session.playerCombat,Boolean(session.reactionUsed));return session;}
+function normalizeLoadedCharacter(character){
+if(!character?.profile || !character?.session)return null;
+const{profile,session}=character;
+if(!profile.baseScores)profile.baseScores={...(profile.scores ||{})};
+if(!Array.isArray(profile.classes)|| !profile.classes.length){
+if(profile.className){
+const baseRec=typeof classRecord==="function"?classRecord(profile.className):null;
+profile.classes=[{
+name:profile.className,
+levels:Number(profile.level)|| 1,
+archetype:session.approach || profile.approach || "",
+hitDie:profile.hitDie || baseRec?.hitDie || 8,
+archetypeFlavor:profile.archetypeFlavor || baseRec?.archetypeFlavorName || "Archetype",
+isStarting:true
 }];
-} else {
-profile.classes = [];
+}else{
+profile.classes=[];
 }
-} else if (!profile.isStatblock) {
-const cleanedClasses = [];
-for (const rawC of profile.classes) {
-if (!rawC || !rawC.name) continue;
-const cRec = typeof classRecord === "function" ? classRecord(rawC.name) : null;
+}else if(!profile.isStatblock){
+const cleanedClasses=[];
+for(const rawC of profile.classes){
+if(!rawC || !rawC.name)continue;
+const cRec=typeof classRecord==="function"?classRecord(rawC.name):null;
 cleanedClasses.push({
 ...rawC,
-name: cRec?.name || String(rawC.name).trim(),
-levels: Math.max(1, Math.round(Number(rawC.levels ?? rawC.level) || 1)),
-hitDie: Number(rawC.hitDie || cRec?.hitDie) || 8,
-archetypeFlavor: rawC.archetypeFlavor || cRec?.archetypeFlavorName || "Archetype",
-isStarting: Boolean(rawC.isStarting)
+name:cRec?.name || String(rawC.name).trim(),
+levels:Math.max(1,Math.round(Number(rawC.levels??rawC.level)|| 1)),
+hitDie:Number(rawC.hitDie || cRec?.hitDie)|| 8,
+archetypeFlavor:rawC.archetypeFlavor || cRec?.archetypeFlavorName || "Archetype",
+isStarting:Boolean(rawC.isStarting)
 });
 }
-if (cleanedClasses.length) {
-let startIdx = cleanedClasses.findIndex(c => c.isStarting);
-if (startIdx < 0) startIdx = 0;
-const startingEntry = cleanedClasses.splice(startIdx, 1)[0];
-startingEntry.isStarting = true;
-for (const sec of cleanedClasses) sec.isStarting = false;
-profile.classes = [startingEntry, ...cleanedClasses];
-profile.className = startingEntry.name;
-profile.hitDie = startingEntry.hitDie;
-if (profile.archetypeFlavor !== undefined || profile.classes.length > 1) {
-profile.archetypeFlavor = startingEntry.archetypeFlavor;
+if(cleanedClasses.length){
+let startIdx=cleanedClasses.findIndex(c=> c.isStarting);
+if(startIdx < 0)startIdx=0;
+const startingEntry=cleanedClasses.splice(startIdx,1)[0];
+startingEntry.isStarting=true;
+for(const sec of cleanedClasses)sec.isStarting=false;
+profile.classes=[startingEntry,...cleanedClasses];
+profile.className=startingEntry.name;
+profile.hitDie=startingEntry.hitDie;
+if(profile.archetypeFlavor !==undefined || profile.classes.length > 1){
+profile.archetypeFlavor=startingEntry.archetypeFlavor;
 }
-if (profile.classes.length > 1) {
-const sumLevels = profile.classes.reduce((s, c) => s + c.levels, 0);
-profile.level = Math.max(1, Math.min(20, sumLevels));
-} else if (!Number.isFinite(Number(profile.level)) || Number(profile.level) < 1) {
-profile.level = Math.max(1, Math.min(20, startingEntry.levels));
+if(profile.classes.length > 1){
+const sumLevels=profile.classes.reduce((s,c)=> s + c.levels,0);
+profile.level=Math.max(1,Math.min(20,sumLevels));
+}else if(!Number.isFinite(Number(profile.level))|| Number(profile.level)< 1){
+profile.level=Math.max(1,Math.min(20,startingEntry.levels));
 }
-if (profile.proficiency !== undefined || profile.classes.length > 1) {
-profile.proficiency = Math.floor((Math.max(1, Number(profile.level) || 1) - 1) / 4) + 2;
+if(profile.proficiency !==undefined || profile.classes.length > 1){
+profile.proficiency=Math.floor((Math.max(1,Number(profile.level)|| 1)- 1)/ 4)+ 2;
 }
 }
 }
-if (!profile.baseTraining) profile.baseTraining = {...(profile.training || {})};
-if (!profile.explicitTraining) profile.explicitTraining = {};
-profile.characteristics = normalizeCharacteristics(profile.characteristics);
-if (typeof profile.notes !== "string") profile.notes = "";
-if (!Array.isArray(profile.customLanguages)) profile.customLanguages = [];
-if (!Array.isArray(profile.customProficiencies)) profile.customProficiencies = [];
-if (typeof profile.speciesHalfHumanParent === "string") {
-const hhTrim = profile.speciesHalfHumanParent.trim();
-if (hhTrim) profile.speciesHalfHumanParent = hhTrim;
+if(!profile.baseTraining)profile.baseTraining={...(profile.training ||{})};
+if(!profile.explicitTraining)profile.explicitTraining={};
+profile.characteristics=normalizeCharacteristics(profile.characteristics);
+if(typeof profile.notes !=="string")profile.notes="";
+if(!Array.isArray(profile.customLanguages))profile.customLanguages=[];
+if(!Array.isArray(profile.customProficiencies))profile.customProficiencies=[];
+if(typeof profile.speciesHalfHumanParent==="string"){
+const hhTrim=profile.speciesHalfHumanParent.trim();
+if(hhTrim)profile.speciesHalfHumanParent=hhTrim;
 else delete profile.speciesHalfHumanParent;
-} else if (profile.speciesHalfHumanParent !== undefined) {
+}else if(profile.speciesHalfHumanParent !==undefined){
 delete profile.speciesHalfHumanParent;
 }
-if (_isPlainSessionObj(profile.speciesAsi)) {
-const cleanAsi = {};
-for (const ab of ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"]) {
-const v = Number(profile.speciesAsi[ab]);
-if (Number.isFinite(v) && v > 0) cleanAsi[ab] = Math.round(v);
+if(_isPlainSessionObj(profile.speciesAsi)){
+const cleanAsi={};
+for(const ab of ["Strength","Dexterity","Constitution","Intelligence","Wisdom","Charisma"]){
+const v=Number(profile.speciesAsi[ab]);
+if(Number.isFinite(v)&& v > 0)cleanAsi[ab]=Math.round(v);
 }
-if (Object.keys(cleanAsi).length) profile.speciesAsi = cleanAsi;
+if(Object.keys(cleanAsi).length)profile.speciesAsi=cleanAsi;
 else delete profile.speciesAsi;
-} else if (profile.speciesAsi !== undefined) {
+}else if(profile.speciesAsi !==undefined){
 delete profile.speciesAsi;
 }
-if (_isPlainSessionObj(profile.backgroundFeature)) {
-const bfName = typeof profile.backgroundFeature.name === "string" ? profile.backgroundFeature.name.trim() : "";
-if (bfName) {
-profile.backgroundFeature = {
-name: bfName,
-text: typeof profile.backgroundFeature.text === "string" ? profile.backgroundFeature.text : ""
+if(_isPlainSessionObj(profile.backgroundFeature)){
+const bfName=typeof profile.backgroundFeature.name==="string"?profile.backgroundFeature.name.trim():"";
+if(bfName){
+profile.backgroundFeature={
+name:bfName,
+text:typeof profile.backgroundFeature.text==="string"?profile.backgroundFeature.text:""
 };
-} else {
-profile.backgroundFeature = null;
+}else{
+profile.backgroundFeature=null;
 }
 }
-
-if (!Array.isArray(session.powers)) {
-session.powers = [...new Set([
+if(!Array.isArray(session.powers)){
+session.powers=[...new Set([
 ...(profile.forcePowers || []),
 ...(profile.customForcePowers || []),
 ...(profile.techPowers || []),
 ...(profile.customTechPowers || [])
 ])];
 }
-if (!Array.isArray(session.maneuvers)) session.maneuvers = [...(profile.maneuvers || [])];
-if (typeof session.forceAffinity !== "string") {
-const cfNames = (profile.customFeatures || []).map(f => String(f.name || "").toLowerCase());
-session.forceAffinity = cfNames.some(n => /\bashla\b/.test(n)) ? "Ashla"
-: cfNames.some(n => /\bbendu\b/.test(n)) ? "Bendu"
-: cfNames.some(n => /\bbogan\b/.test(n)) ? "Bogan" : "";
+if(!Array.isArray(session.maneuvers))session.maneuvers=[...(profile.maneuvers || [])];
+if(typeof session.forceAffinity !=="string"){
+const cfNames=(profile.customFeatures || []).map(f=> String(f.name || "").toLowerCase());
+session.forceAffinity=cfNames.some(n=> /\bashla\b/.test(n))?"Ashla"
+:cfNames.some(n=> /\bbendu\b/.test(n))?"Bendu"
+:cfNames.some(n=> /\bbogan\b/.test(n))?"Bogan":"";
 }
 {
-const totals = {};
-for (const c of profile.classes) {
-const key = "d" + (c.hitDie || (typeof classRecord === "function" ? classRecord(c.name)?.hitDie : 8) || 8);
-totals[key] = (totals[key] || 0) + (Number(c.levels || c.level) || 0);
+const totals={};
+for(const c of profile.classes){
+const key="d" +(c.hitDie ||(typeof classRecord==="function"?classRecord(c.name)?.hitDie:8)|| 8);
+totals[key]=(totals[key] || 0)+(Number(c.levels || c.level)|| 0);
 }
-if (!Object.keys(totals).length && profile?.isStatblock && profile?.statblock && typeof hitDiceMaxByDie === "function") {
-for (const hd of hitDiceMaxByDie(profile)) {
-totals[hd.key] = hd.max;
-}
-}
-if (!_isPlainSessionObj(session.hitDiceByDie)) {
-if (Object.keys(totals).length === 1 && _isFiniteNum(session.hitDice)) {
-const onlyKey = Object.keys(totals)[0];
-session.hitDiceByDie = { [onlyKey]: clamp(session.hitDice, 0, totals[onlyKey]) };
-} else if (Object.keys(totals).length) {
-session.hitDiceByDie = { ...totals };
-} else {
-session.hitDiceByDie = {};
-}
-} else if (!profile.isStatblock && Object.keys(totals).length) {
-for (const existingKey of Object.keys(session.hitDiceByDie)) {
-if (!(existingKey in totals)) delete session.hitDiceByDie[existingKey];
-}
-let hdSum = 0;
-for (const [k, maxVal] of Object.entries(totals)) {
-const prevVal = Number(session.hitDiceByDie[k]);
-const clampedVal = Number.isFinite(prevVal) ? Math.max(0, Math.min(maxVal, Math.floor(prevVal))) : maxVal;
-session.hitDiceByDie[k] = clampedVal;
-hdSum += clampedVal;
-}
-session.hitDice = hdSum;
+if(!Object.keys(totals).length && profile?.isStatblock && profile?.statblock && typeof hitDiceMaxByDie==="function"){
+for(const hd of hitDiceMaxByDie(profile)){
+totals[hd.key]=hd.max;
 }
 }
-
-if (Array.isArray(session.companions)) {
-session.companions = session.companions
-.filter(c => c && typeof c === "object")
-.map((c, idx) => normalizeCompanionSession(c, idx, profile, session));
+if(!_isPlainSessionObj(session.hitDiceByDie)){
+if(Object.keys(totals).length===1 && _isFiniteNum(session.hitDice)){
+const onlyKey=Object.keys(totals)[0];
+session.hitDiceByDie={[onlyKey]:clamp(session.hitDice,0,totals[onlyKey])};
+}else if(Object.keys(totals).length){
+session.hitDiceByDie={...totals};
+}else{
+session.hitDiceByDie={};
+}
+}else if(!profile.isStatblock && Object.keys(totals).length){
+for(const existingKey of Object.keys(session.hitDiceByDie)){
+if(!(existingKey in totals))delete session.hitDiceByDie[existingKey];
+}
+let hdSum=0;
+for(const [k,maxVal] of Object.entries(totals)){
+const prevVal=Number(session.hitDiceByDie[k]);
+const clampedVal=Number.isFinite(prevVal)?Math.max(0,Math.min(maxVal,Math.floor(prevVal))):maxVal;
+session.hitDiceByDie[k]=clampedVal;
+hdSum +=clampedVal;
+}
+session.hitDice=hdSum;
+}
+}
+if(Array.isArray(session.companions)){
+session.companions=session.companions
+.filter(c=> c && typeof c==="object")
+.map((c,idx)=> normalizeCompanionSession(c,idx,profile,session));
 }
 applySharedSessionDefaults(session);
-
-if (session.approach && profile.className && !session.approaches[profile.className]) {
-session.approaches[profile.className] = session.approach;
+if(session.approach && profile.className && !session.approaches[profile.className]){
+session.approaches[profile.className]=session.approach;
 }
-if (!_isFiniteNum(session.hitDice)) {
-session.hitDice = Object.values(session.hitDiceByDie).reduce((s, n) => s + (_isFiniteNum(n) ? n : 0), 0);
+if(!_isFiniteNum(session.hitDice)){
+session.hitDice=Object.values(session.hitDiceByDie).reduce((s,n)=> s +(_isFiniteNum(n)?n:0),0);
 }
-for (const item of session.equipped) {
+for(const item of session.equipped){
 delete item.defensiveActive;
 delete item.direActive;
 }
-if (typeof reconcileCharacterChoices === "function") reconcileCharacterChoices(profile, session, { markReconciled: true });
+if(typeof reconcileCharacterChoices==="function")reconcileCharacterChoices(profile,session,{markReconciled:true});
 return character;
 }
-
-const windowNamePrefix = "SW5E_STATE_V1:";
-
-function _slotDisplayName(character, fallback = "Unnamed character") {
-const raw = String(character?.profile?.name || "").trim();
+const windowNamePrefix="SW5E_STATE_V1:";
+function _slotDisplayName(character,fallback="Unnamed character"){
+const raw=String(character?.profile?.name || "").trim();
 return raw || fallback;
 }
-
-function formatCharacterSlotSubtitle(character) {
-if (!character?.profile) return "";
-const { profile, session } = character;
-if (profile.isStatblock && profile.statblock) {
-const sb = profile.statblock;
-const baseType = String(sb.creatureType || "").trim();
-const typePart = baseType ? (baseType + (sb.subtype ? " (" + sb.subtype + ")" : "")) : (sb.subtype ? String(sb.subtype) : "");
-const typeLine = [sb.size, typePart].filter(Boolean).join(" ");
-return "CR " + (sb.cr ?? "0") + (typeLine ? " · " + typeLine : "");
+function formatCharacterSlotSubtitle(character){
+if(!character?.profile)return "";
+const{profile,session}=character;
+if(profile.isStatblock && profile.statblock){
+const sb=profile.statblock;
+const baseType=String(sb.creatureType || "").trim();
+const typePart=baseType?(baseType +(sb.subtype?" (" + sb.subtype + ")":"")):(sb.subtype?String(sb.subtype):"");
+const typeLine=[sb.size,typePart].filter(Boolean).join(" ");
+return "CR " +(sb.cr??"0")+(typeLine?" · " + typeLine:"");
 }
-const parts = [];
-if (Number.isFinite(Number(profile.level)) && Number(profile.level) > 0) {
+const parts=[];
+if(Number.isFinite(Number(profile.level))&& Number(profile.level)> 0){
 parts.push("Level " + Number(profile.level));
 }
-if (profile.species) parts.push(String(profile.species));
-const mc = typeof characterClasses === "function" ? characterClasses(profile, session) : [];
-const clsDisp = typeof formatClassSummary === "function"
-? formatClassSummary(profile, session)
-: (profile.className || "");
-if (mc.length > 1 && clsDisp) {
-return (parts.length ? parts.join(" ") + " · " : "") + clsDisp;
+if(profile.species)parts.push(String(profile.species));
+const mc=typeof characterClasses==="function"?characterClasses(profile,session):[];
+const clsDisp=typeof formatClassSummary==="function"
+?formatClassSummary(profile,session)
+:(profile.className || "");
+if(mc.length > 1 && clsDisp){
+return(parts.length?parts.join(" ")+ " · ":"")+ clsDisp;
 }
-if (profile.className) parts.push(String(profile.className));
+if(profile.className)parts.push(String(profile.className));
 return parts.join(" ");
 }
-
-function _makeSlotRecord(character, opts = {}) {
-const normalized = normalizeLoadedCharacter(character);
-if (!normalized) return null;
-const now = opts.updatedAt || new Date().toISOString();
-const id = String(opts.id || "").trim() || ("slot-" + newID());
-const name = String(opts.name || "").trim() || _slotDisplayName(normalized);
-return {
+function _makeSlotRecord(character,opts={}){
+const normalized=normalizeLoadedCharacter(character);
+if(!normalized)return null;
+const now=opts.updatedAt || new Date().toISOString();
+const id=String(opts.id || "").trim()||("slot-" + newID());
+const name=String(opts.name || "").trim()|| _slotDisplayName(normalized);
+return{
 id,
 name,
-updatedAt: now,
-character: normalized
+updatedAt:now,
+character:normalized
 };
 }
-
-let _saveSeqCounter = 0;
-let _lastSavedAtMs = 0;
-
-function _parseTimestampMs(raw) {
-if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) return raw;
-if (typeof raw !== "string" || !raw.trim()) return 0;
-const ms = Date.parse(raw.trim());
-return Number.isFinite(ms) && ms > 0 ? ms : 0;
+let _saveSeqCounter=0;
+let _lastSavedAtMs=0;
+function _parseTimestampMs(raw){
+if(typeof raw==="number" && Number.isFinite(raw)&& raw > 0)return raw;
+if(typeof raw !=="string" || !raw.trim())return 0;
+const ms=Date.parse(raw.trim());
+return Number.isFinite(ms)&& ms > 0?ms:0;
 }
-
-function _normalizeSaveSeq(raw) {
-const n = Number(raw);
-return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+function _normalizeSaveSeq(raw){
+const n=Number(raw);
+return Number.isFinite(n)&& n > 0?Math.floor(n):0;
 }
-
-function _syncSaveFreshnessClock(state) {
-if (!state || typeof state !== "object") return;
-const seq = _normalizeSaveSeq(state.saveSeq);
-if (seq > _saveSeqCounter) _saveSeqCounter = seq;
-const ms = _parseTimestampMs(state.savedAt);
-if (ms > _lastSavedAtMs) _lastSavedAtMs = ms;
+function _syncSaveFreshnessClock(state){
+if(!state || typeof state !=="object")return;
+const seq=_normalizeSaveSeq(state.saveSeq);
+if(seq > _saveSeqCounter)_saveSeqCounter=seq;
+const ms=_parseTimestampMs(state.savedAt);
+if(ms > _lastSavedAtMs)_lastSavedAtMs=ms;
 }
-
-function _nextSaveMeta() {
-const nowMs = Math.max(Date.now(), _lastSavedAtMs);
-_lastSavedAtMs = nowMs;
-_saveSeqCounter += 1;
-const meta = {
-savedAt: new Date(nowMs).toISOString(),
-saveSeq: _saveSeqCounter
+function _nextSaveMeta(){
+const nowMs=Math.max(Date.now(),_lastSavedAtMs);
+_lastSavedAtMs=nowMs;
+_saveSeqCounter +=1;
+const meta={
+savedAt:new Date(nowMs).toISOString(),
+saveSeq:_saveSeqCounter
 };
-if (typeof app === "object" && app) {
-app.savedAt = meta.savedAt;
-app.saveSeq = meta.saveSeq;
+if(typeof app==="object" && app){
+app.savedAt=meta.savedAt;
+app.saveSeq=meta.saveSeq;
 }
 return meta;
 }
-
-function compareStoredStateFreshness(a, b) {
-const aMs = Number.isFinite(a?.savedAtMs) ? a.savedAtMs : _parseTimestampMs(a?.savedAt);
-const bMs = Number.isFinite(b?.savedAtMs) ? b.savedAtMs : _parseTimestampMs(b?.savedAt);
-if (aMs !== bMs) return aMs - bMs;
-const aSeq = _normalizeSaveSeq(a?.saveSeq);
-const bSeq = _normalizeSaveSeq(b?.saveSeq);
-if (aSeq !== bSeq) return aSeq - bSeq;
-const aTier = Number.isFinite(a?.tier) ? a.tier : 99;
-const bTier = Number.isFinite(b?.tier) ? b.tier : 99;
+function compareStoredStateFreshness(a,b){
+const aMs=Number.isFinite(a?.savedAtMs)?a.savedAtMs:_parseTimestampMs(a?.savedAt);
+const bMs=Number.isFinite(b?.savedAtMs)?b.savedAtMs:_parseTimestampMs(b?.savedAt);
+if(aMs !==bMs)return aMs - bMs;
+const aSeq=_normalizeSaveSeq(a?.saveSeq);
+const bSeq=_normalizeSaveSeq(b?.saveSeq);
+if(aSeq !==bSeq)return aSeq - bSeq;
+const aTier=Number.isFinite(a?.tier)?a.tier:99;
+const bTier=Number.isFinite(b?.tier)?b.tier:99;
 return bTier - aTier;
 }
-
-function _normalizePrefsSnap(raw) {
-const s = _isPlainSessionObj(raw) ? raw : {}, theme = normalizeBaseTheme(s.theme, Boolean(s.light));
-return { theme, light: theme === "light", globalAppearance: normalizeGlobalAppearance(s.globalAppearance), globalRules: normalizeGlobalRules(s.globalRules), abilityDisplayMode: normalizeAbilityDisplayMode(s.abilityDisplayMode), hideUnavailableConditionalActions: normalizeHideUnavailableConditionalActions(s.hideUnavailableConditionalActions), hideExhaustedResourceActions: normalizeHideExhaustedResourceActions(s.hideExhaustedResourceActions), showRoutedRidersInFreeAction: normalizeShowRoutedRidersInFreeAction(s.showRoutedRidersInFreeAction), hideConsumableActions: normalizeHideConsumableActions(s.hideConsumableActions), alignmentForceColor: normalizeAlignmentForceColor(s.alignmentForceColor), sheetWidth: normalizeSheetWidth(s.sheetWidth) };
+function _normalizePrefsSnap(raw){
+const s=_isPlainSessionObj(raw)?raw:{},theme=normalizeBaseTheme(s.theme,Boolean(s.light));
+return{theme,light:theme==="light",globalAppearance:normalizeGlobalAppearance(s.globalAppearance),globalRules:normalizeGlobalRules(s.globalRules),abilityDisplayMode:normalizeAbilityDisplayMode(s.abilityDisplayMode),hideUnavailableConditionalActions:normalizeHideUnavailableConditionalActions(s.hideUnavailableConditionalActions),hideExhaustedResourceActions:normalizeHideExhaustedResourceActions(s.hideExhaustedResourceActions),showRoutedRidersInFreeAction:normalizeShowRoutedRidersInFreeAction(s.showRoutedRidersInFreeAction),hideConsumableActions:normalizeHideConsumableActions(s.hideConsumableActions),alignmentForceColor:normalizeAlignmentForceColor(s.alignmentForceColor),sheetWidth:normalizeSheetWidth(s.sheetWidth)};
 }
-
-function parseStoredState(raw) {
-if (!raw) return null;
+function parseStoredState(raw){
+if(!raw)return null;
 let stored;
-try {
-stored = typeof raw === "string" ? JSON.parse(raw) : raw;
-} catch {
+try{
+stored=typeof raw==="string"?JSON.parse(raw):raw;
+}catch{
 return null;
 }
-if (!stored || typeof stored !== "object" || Array.isArray(stored)) return null;
-
-if (stored.schema === 2 && Array.isArray(stored.slots) && Array.isArray(stored.history)) {
-const slots = [];
-const seenIds = new Set();
-let maxSlotUpdatedAtMs = 0;
-for (const rawSlot of stored.slots) {
-if (!rawSlot || !rawSlot.character?.profile || !rawSlot.character?.session) continue;
-const rawSlotMs = _parseTimestampMs(rawSlot.updatedAt);
-if (rawSlotMs > maxSlotUpdatedAtMs) maxSlotUpdatedAtMs = rawSlotMs;
-const rec = _makeSlotRecord(rawSlot.character, {
-id: rawSlot.id && !seenIds.has(String(rawSlot.id)) ? String(rawSlot.id) : ("slot-" + newID()),
-name: rawSlot.name,
-updatedAt: rawSlot.updatedAt
+if(!stored || typeof stored !=="object" || Array.isArray(stored))return null;
+if(stored.schema===2 && Array.isArray(stored.slots)&& Array.isArray(stored.history)){
+const slots=[];
+const seenIds=new Set();
+let maxSlotUpdatedAtMs=0;
+for(const rawSlot of stored.slots){
+if(!rawSlot || !rawSlot.character?.profile || !rawSlot.character?.session)continue;
+const rawSlotMs=_parseTimestampMs(rawSlot.updatedAt);
+if(rawSlotMs > maxSlotUpdatedAtMs)maxSlotUpdatedAtMs=rawSlotMs;
+const rec=_makeSlotRecord(rawSlot.character,{
+id:rawSlot.id && !seenIds.has(String(rawSlot.id))?String(rawSlot.id):("slot-" + newID()),
+name:rawSlot.name,
+updatedAt:rawSlot.updatedAt
 });
-if (!rec) continue;
+if(!rec)continue;
 seenIds.add(rec.id);
 slots.push(rec);
 }
-let activeSlotId = typeof stored.activeSlotId === "string" && slots.some(s => s.id === stored.activeSlotId)
-? stored.activeSlotId
-: null;
-let activeChar = activeSlotId ? slots.find(s => s.id === activeSlotId).character : null;
-if (stored.character && stored.character.profile && stored.character.session) {
-const normTop = normalizeLoadedCharacter(stored.character);
-if (normTop) {
-if (activeSlotId) {
-const target = slots.find(s => s.id === activeSlotId);
-target.character = normTop;
-target.name = _slotDisplayName(normTop, target.name);
-activeChar = normTop;
-} else {
-const created = _makeSlotRecord(normTop);
+let activeSlotId=typeof stored.activeSlotId==="string" && slots.some(s=> s.id===stored.activeSlotId)
+?stored.activeSlotId
+:null;
+let activeChar=activeSlotId?slots.find(s=> s.id===activeSlotId).character:null;
+if(stored.character && stored.character.profile && stored.character.session){
+const normTop=normalizeLoadedCharacter(stored.character);
+if(normTop){
+if(activeSlotId){
+const target=slots.find(s=> s.id===activeSlotId);
+target.character=normTop;
+target.name=_slotDisplayName(normTop,target.name);
+activeChar=normTop;
+}else{
+const created=_makeSlotRecord(normTop);
 slots.push(created);
-activeSlotId = created.id;
-activeChar = created.character;
+activeSlotId=created.id;
+activeChar=created.character;
 }
 }
 }
-const explicitSavedAtMs = _parseTimestampMs(stored.savedAt);
-const effectiveSavedAtMs = explicitSavedAtMs > 0 ? explicitSavedAtMs : maxSlotUpdatedAtMs;
-const savedAt = effectiveSavedAtMs > 0 ? new Date(effectiveSavedAtMs).toISOString() : "";
-const saveSeq = _normalizeSaveSeq(stored.saveSeq);
-return {
-schema: 2,
+const explicitSavedAtMs=_parseTimestampMs(stored.savedAt);
+const effectiveSavedAtMs=explicitSavedAtMs > 0?explicitSavedAtMs:maxSlotUpdatedAtMs;
+const savedAt=effectiveSavedAtMs > 0?new Date(effectiveSavedAtMs).toISOString():"";
+const saveSeq=_normalizeSaveSeq(stored.saveSeq);
+return{
+schema:2,
 savedAt,
 saveSeq,
 activeSlotId,
 slots,
-character: activeChar,
-history: _expandHistoryFromStorage(stored.history, activeChar),
+character:activeChar,
+history:_expandHistoryFromStorage(stored.history,activeChar),
 ..._normalizePrefsSnap(stored)
 };
 }
-
-if (stored.schema === 1 && Array.isArray(stored.history) &&
-(!stored.character || (stored.character.profile && stored.character.session))) {
-const normalized = normalizeLoadedCharacter(stored.character);
-const slots = [];
-let activeSlotId = null;
-if (normalized) {
-const migrated = _makeSlotRecord(normalized, {
-id: normalized.profile?.id ? ("slot-" + String(normalized.profile.id)) : ("slot-" + newID())
+if(stored.schema===1 && Array.isArray(stored.history)&&
+(!stored.character ||(stored.character.profile && stored.character.session))){
+const normalized=normalizeLoadedCharacter(stored.character);
+const slots=[];
+let activeSlotId=null;
+if(normalized){
+const migrated=_makeSlotRecord(normalized,{
+id:normalized.profile?.id?("slot-" + String(normalized.profile.id)):("slot-" + newID())
 });
-if (migrated) {
+if(migrated){
 slots.push(migrated);
-activeSlotId = migrated.id;
+activeSlotId=migrated.id;
 }
 }
-const explicitSavedAtMs = _parseTimestampMs(stored.savedAt) || _parseTimestampMs(stored.updatedAt);
-const savedAt = explicitSavedAtMs > 0 ? new Date(explicitSavedAtMs).toISOString() : "";
-const saveSeq = _normalizeSaveSeq(stored.saveSeq);
-return {
-schema: 2,
+const explicitSavedAtMs=_parseTimestampMs(stored.savedAt)|| _parseTimestampMs(stored.updatedAt);
+const savedAt=explicitSavedAtMs > 0?new Date(explicitSavedAtMs).toISOString():"";
+const saveSeq=_normalizeSaveSeq(stored.saveSeq);
+return{
+schema:2,
 savedAt,
 saveSeq,
 activeSlotId,
 slots,
-character: activeSlotId ? slots[0].character : null,
-history: stored.history,
+character:activeSlotId?slots[0].character:null,
+history:stored.history,
 ..._normalizePrefsSnap(stored)
 };
 }
 return null;
 }
-
-function readSavedState() {
-const getters = [
-() => (typeof localStorage !== "undefined" ? localStorage.getItem(storageKey) : null),
-() => (typeof sessionStorage !== "undefined" ? sessionStorage.getItem(storageKey) : null),
-() => (typeof window !== "undefined" && typeof window.name === "string" && window.name.startsWith(windowNamePrefix)
-? window.name.slice(windowNamePrefix.length) : null)
+function readSavedState(){
+const getters=[
+()=>(typeof localStorage !=="undefined"?localStorage.getItem(storageKey):null),
+()=>(typeof sessionStorage !=="undefined"?sessionStorage.getItem(storageKey):null),
+()=>(typeof window !=="undefined" && typeof window.name==="string" && window.name.startsWith(windowNamePrefix)
+?window.name.slice(windowNamePrefix.length):null)
 ];
-let best = null;
-for (let tier = 0; tier < getters.length; tier++) {
-try {
-const parsed = parseStoredState(getters[tier]());
-if (!parsed) continue;
-const candidate = {
-state: parsed,
-savedAtMs: _parseTimestampMs(parsed.savedAt),
-saveSeq: _normalizeSaveSeq(parsed.saveSeq),
+let best=null;
+for(let tier=0;tier < getters.length;tier++){
+try{
+const parsed=parseStoredState(getters[tier]());
+if(!parsed)continue;
+const candidate={
+state:parsed,
+savedAtMs:_parseTimestampMs(parsed.savedAt),
+saveSeq:_normalizeSaveSeq(parsed.saveSeq),
 tier
 };
-if (!best || compareStoredStateFreshness(candidate, best) > 0) {
-best = candidate;
+if(!best || compareStoredStateFreshness(candidate,best)> 0){
+best=candidate;
 }
-} catch {}
+}catch{}
 }
-if (best) {
+if(best){
 _syncSaveFreshnessClock(best.state);
 return best.state;
 }
-return { schema: 2, savedAt: "", saveSeq: 0, activeSlotId: null, slots: [], character: null, history: [], ..._normalizePrefsSnap(null) };
+return{schema:2,savedAt:"",saveSeq:0,activeSlotId:null,slots:[],character:null,history:[],..._normalizePrefsSnap(null)};
 }
-
-let app = readSavedState();
-if (app && typeof app === "object") app.mountedActorTarget = null;
-let notice = storageIssue;
-
+let app=readSavedState();
+if(app && typeof app==="object")app.mountedActorTarget=null;
+let notice=storageIssue;
 function getMountedActorTarget() {
 return (app && app.mountedActorTarget && typeof app.mountedActorTarget === "object")
 ? Object.assign({}, app.mountedActorTarget)
 : null;
 }
-
 function setMountedActorTarget(target) {
 if (!app || typeof app !== "object") return null;
 app.mountedActorTarget = (target && typeof target === "object") ? Object.assign({}, target) : null;
 return app.mountedActorTarget;
 }
-
 function clearMountedActorTarget() {
 if (app && typeof app === "object") app.mountedActorTarget = null;
 }
-
 function restoreSlotSessionFromSnapshot(slotId, restoredSession) {
 if (!slotId || !restoredSession || typeof restoredSession !== "object") return false;
 if (!app || typeof app !== "object" || !Array.isArray(app.slots)) return false;
@@ -2960,7 +2616,6 @@ if (restoredComp) app.character.session = restoredComp;
 }
 return true;
 }
-
 function syncMountedEncounterFromGm(encounterId, restoredEncounter) {
 if (!app || typeof app !== "object" || !app.mountedActorTarget || !app.character || typeof app.character !== "object") return false;
 const mt = app.mountedActorTarget;
@@ -2977,7 +2632,6 @@ return true;
 }
 return false;
 }
-
 function _notifyMountedActorConcentrationDelta(prevSession, nextSession) {
 if (!prevSession || !nextSession || typeof notifyActorConcentrationEnded !== "function") return;
 const prevNames = [];
@@ -3001,7 +2655,6 @@ try {
 notifyActorConcentrationEnded(nextSession, endedNames.length === 1 ? endedNames[0] : "", { endedNames });
 } catch {}
 }
-
 function _persistMountedActorTarget(target, nextChar, prevChar = null) {
 if (!target || typeof target !== "object" || !nextChar || typeof nextChar !== "object") {
 return { persisted: false, persistSlots: false, persistGm: false };
@@ -3033,7 +2686,6 @@ return { persisted: true, persistSlots: true, persistGm: false };
 }
 return { persisted: false, persistSlots: false, persistGm: false };
 }
-
 if (kind === "statblock" || kind === "detached") {
 const enc = target.encounterId && typeof getGmEncounterById === "function"
 ? getGmEncounterById(target.encounterId)
@@ -3065,15 +2717,12 @@ return { persisted: true, persistSlots: false, persistGm: true };
 }
 return { persisted: false, persistSlots: false, persistGm: false };
 }
-
 return { persisted: false, persistSlots: false, persistGm: false };
 }
-
 function _capturePreTransactGmSnapshots(mountedTarget) {
 const hasMounted = Boolean(mountedTarget && typeof mountedTarget === "object");
 const hasGmStore = typeof gmStore === "object" && gmStore && Array.isArray(gmStore.encounters) && gmStore.encounters.length > 0;
 if (!hasMounted && !hasGmStore) return null;
-
 let mountedSnap = null;
 if (hasMounted) {
 const kind = String(mountedTarget.kind || "").trim().toLowerCase();
@@ -3113,7 +2762,6 @@ prevCompanionJson: JSON.stringify(comp)
 }
 }
 }
-
 const encounterPreJsons = new Map();
 const slotPreJsons = new Map();
 if (hasGmStore) {
@@ -3146,11 +2794,9 @@ updatedAt: slot.updatedAt || null
 }
 }
 }
-
 if (!mountedSnap && !encounterPreJsons.size && !slotPreJsons.size) return null;
 return { mountedSnap, encounterPreJsons, slotPreJsons };
 }
-
 function _gmEncounterChangedOutsideCombatant(beforeEnc, afterEnc, combatantId) {
 if (!beforeEnc || !afterEnc) return true;
 const stripCmb = enc => {
@@ -3166,7 +2812,6 @@ return JSON.stringify(stripCmb(beforeEnc)) !== JSON.stringify(stripCmb(afterEnc)
 return true;
 }
 }
-
 function _gmSlotChangedOutsideCompanion(beforeSess, afterSess, companionId) {
 if (!beforeSess || !afterSess) return true;
 const stripComp = sess => {
@@ -3182,12 +2827,10 @@ return JSON.stringify(stripComp(beforeSess)) !== JSON.stringify(stripComp(afterS
 return true;
 }
 }
-
 function _finalizePostTransactGmUndo(preSnap) {
 if (!preSnap) return { gmStatblockUndo: null, gmEncounterUndo: null };
 let gmStatblockUndo = null;
 const ms = preSnap.mountedSnap;
-
 if (ms && (ms.kind === "statblock" || ms.kind === "detached")) {
 const enc = typeof gmStore === "object" && gmStore && Array.isArray(gmStore.encounters)
 ? (gmStore.encounters.find(e => e && e.id === ms.encounterId) || null)
@@ -3230,7 +2873,6 @@ companion: JSON.parse(ms.prevCompanionJson)
 }
 }
 }
-
 const changedEncounters = [];
 if (preSnap.encounterPreJsons instanceof Map && preSnap.encounterPreJsons.size && typeof gmStore === "object" && gmStore && Array.isArray(gmStore.encounters)) {
 for (const [encId, beforeJson] of preSnap.encounterPreJsons.entries()) {
@@ -3253,7 +2895,6 @@ changedEncounters.push(beforeEnc);
 } catch {}
 }
 }
-
 const changedActorSnapshots = {};
 let touchedSlotCount = 0;
 if (preSnap.slotPreJsons instanceof Map && preSnap.slotPreJsons.size && Array.isArray(app.slots)) {
@@ -3284,7 +2925,6 @@ touchedSlotCount += 1;
 } catch {}
 }
 }
-
 let gmEncounterUndo = null;
 if (changedEncounters.length || touchedSlotCount > 0) {
 gmEncounterUndo = {
@@ -3294,12 +2934,10 @@ actorSnapshots: touchedSlotCount > 0 ? changedActorSnapshots : null
 }
 return { gmStatblockUndo, gmEncounterUndo };
 }
-
 function _restoreGmUndoOnFullSheetUndo(entry) {
 let restoredGm = false;
 let restoredSlots = false;
 const touchedEncounterIds = new Set();
-
 const sbSnap = entry && entry.gmStatblockUndo;
 if (sbSnap && typeof sbSnap === "object") {
 if ((sbSnap.kind === "statblock" || sbSnap.kind === "detached") && sbSnap.encounterId && sbSnap.combatantId && sbSnap.combatant) {
@@ -3351,7 +2989,6 @@ restoredSlots = true;
 }
 }
 }
-
 const encSnap = entry && entry.gmEncounterUndo;
 if (encSnap && typeof encSnap === "object") {
 if (Array.isArray(encSnap.encounters) && encSnap.encounters.length && typeof gmStore === "object" && gmStore && Array.isArray(gmStore.encounters)) {
@@ -3388,7 +3025,6 @@ restoredGm = true;
 touchedEncounterIds.add(prevEnc.id);
 }
 }
-
 if (encSnap.actorSnapshots && typeof encSnap.actorSnapshots === "object" && Array.isArray(app.slots)) {
 const nowIso = new Date().toISOString();
 for (const aSnap of Object.values(encSnap.actorSnapshots)) {
@@ -3416,7 +3052,6 @@ restoredSlots = true;
 }
 }
 }
-
 if (restoredGm) {
 if (typeof saveGmState === "function") {
 try { saveGmState(); } catch {}
@@ -3429,7 +3064,6 @@ try { _notifyGmListeners("undo", encId); } catch {}
 }
 return { restoredGm, restoredSlots };
 }
-
 function _ensureSlotsState() {
 if (!Array.isArray(app.slots)) app.slots = [];
 if (app.schema !== 2) app.schema = 2;
@@ -3437,7 +3071,6 @@ if (app.activeSlotId && !app.slots.some(s => s.id === app.activeSlotId)) {
 app.activeSlotId = null;
 }
 }
-
 function syncActiveSlot() {
 _ensureSlotsState();
 if (app.mountedActorTarget) {
@@ -3462,12 +3095,10 @@ if (profName) slot.name = profName;
 slot.updatedAt = new Date().toISOString();
 return slot;
 }
-
 let _saveTimer = null;
 let _savePending = false;
 let _saveWriteCount = 0;
 let _saveScheduledCount = 0;
-
 function getPersistenceStats() {
 return {
 writeCount: _saveWriteCount,
@@ -3475,7 +3106,6 @@ scheduledCount: _saveScheduledCount,
 pending: _savePending
 };
 }
-
 function _clearFallbackStorageTiers(fromTier = 1) {
 if (fromTier <= 1) {
 try {
@@ -3492,7 +3122,6 @@ window.name = "";
 } catch {}
 }
 }
-
 function _serializeApp(keepHistory = null, meta = null) {
 syncActiveSlot();
 const saveMeta = meta && typeof meta === "object" && typeof meta.savedAt === "string"
@@ -3512,19 +3141,16 @@ history: hist,
 ..._normalizePrefsSnap(app)
 });
 }
-
 const _STORAGE_FALLBACK_NOTICES = Object.freeze(new Set([
 "Saved for this session — export to keep.",
 "Saved in tab memory — export to keep.",
 "Storage restricted — export to save."
 ]));
 let _storageFallbackNoticed = false;
-
 function _clearStorageFallbackNotice() {
 _storageFallbackNoticed = false;
 if (_STORAGE_FALLBACK_NOTICES.has(notice)) notice = "";
 }
-
 function _writeStateToStorage() {
 _saveWriteCount++;
 const meta = _nextSaveMeta();
@@ -3587,7 +3213,6 @@ return;
 }
 notice = "Storage restricted — export to save.";
 }
-
 function flushSave() {
 if (_saveTimer !== null && typeof clearTimeout === "function") {
 clearTimeout(_saveTimer);
@@ -3596,7 +3221,6 @@ _saveTimer = null;
 _savePending = false;
 _writeStateToStorage();
 }
-
 function scheduleSave(delayMs = SAVE_DEBOUNCE_MS) {
 _saveScheduledCount++;
 _savePending = true;
@@ -3610,7 +3234,6 @@ return;
 }
 flushSave();
 }
-
 function save(opts = {}) {
 if (opts && opts.defer === true) {
 scheduleSave(typeof opts.delayMs === "number" ? opts.delayMs : SAVE_DEBOUNCE_MS);
@@ -3618,7 +3241,6 @@ return;
 }
 flushSave();
 }
-
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
 const _flushIfPending = () => { if (_savePending) flushSave(); };
 window.addEventListener("pagehide", _flushIfPending);
@@ -3629,7 +3251,6 @@ if (document.visibilityState === "hidden" && _savePending) flushSave();
 });
 }
 }
-
 function listCharacterSlots() {
 _ensureSlotsState();
 return app.slots.map(slot => ({
@@ -3645,13 +3266,11 @@ updatedAt: slot.updatedAt || "",
 active: slot.id === app.activeSlotId
 }));
 }
-
 function getActiveCharacterSlot() {
 _ensureSlotsState();
 if (!app.activeSlotId) return null;
 return app.slots.find(s => s.id === app.activeSlotId) || null;
 }
-
 function createCharacterSlot(character, opts = {}) {
 _ensureSlotsState();
 if (app.activeSlotId) syncActiveSlot();
@@ -3675,7 +3294,6 @@ save();
 if (opts.render !== false && typeof render === "function") render();
 return rec;
 }
-
 function createCharacterSlotsBatch(characters, opts = {}) {
 _ensureSlotsState();
 if (!Array.isArray(characters) || !characters.length) return [];
@@ -3727,7 +3345,6 @@ if (opts.notice !== undefined) notice = finalNotice;
 if (opts.render !== false && typeof render === "function") render();
 return created;
 }
-
 function registerLibrarySlotsBatch(entries, opts = {}) {
 _ensureSlotsState();
 if (!Array.isArray(entries) || !entries.length) {
@@ -3738,7 +3355,6 @@ const existingIds = new Set(app.slots.map(s => s && s.id).filter(Boolean));
 const createdSlots = [];
 const createdSlotIds = [];
 const idMap = new Map();
-
 for (const item of entries) {
 if (!item || typeof item !== "object") continue;
 const ch = (item.character && typeof item.character === "object") ? item.character : item;
@@ -3759,7 +3375,6 @@ createdSlots.push(rec);
 createdSlotIds.push(rec.id);
 if (prefId) idMap.set(prefId, rec.id);
 }
-
 if (createdSlots.length > 0 && opts.persist !== false) {
 save();
 }
@@ -3768,7 +3383,6 @@ render();
 }
 return { createdSlots, createdSlotIds, idMap };
 }
-
 function rollbackRegisteredLibrarySlots(slotIds, opts = {}) {
 _ensureSlotsState();
 const idSet = new Set(
@@ -3804,7 +3418,6 @@ render();
 }
 return { removedCount: removedSlotIds.length, removedSlotIds };
 }
-
 function switchCharacterSlot(slotId) {
 _ensureSlotsState();
 syncActiveSlot();
@@ -3824,7 +3437,6 @@ save();
 if (typeof render === "function") render();
 return true;
 }
-
 function renameCharacterSlot(slotId, newName) {
 _ensureSlotsState();
 const trimmed = String(newName || "").trim();
@@ -3842,7 +3454,6 @@ save();
 if (typeof render === "function") render();
 return true;
 }
-
 function duplicateCharacterSlot(slotId, opts = {}) {
 _ensureSlotsState();
 syncActiveSlot();
@@ -3863,7 +3474,6 @@ notice: "Duplicated " + baseName,
 render: opts.render
 });
 }
-
 function _detachGmCombatantsForDeletedSlot(slotId, removedSlot) {
 const targetSlotId = String(slotId || "").trim();
 if (!targetSlotId) return { detachedCount: 0 };
@@ -3878,7 +3488,6 @@ const ownerProfile = _isPlainSessionObj(removedSlot?.character?.profile) ? remov
 const ownerSession = _isPlainSessionObj(removedSlot?.character?.session) ? removedSlot.character.session : null;
 const nowIso = new Date().toISOString();
 let detachedCount = 0;
-
 for (const enc of env.parsed.encounters) {
 if (!_isPlainSessionObj(enc) || !Array.isArray(enc.combatants)) continue;
 let encChanged = false;
@@ -3922,7 +3531,6 @@ encChanged = true;
 }
 if (encChanged) enc.updatedAt = nowIso;
 }
-
 if (detachedCount > 0) {
 env.parsed.savedAt = nowIso;
 env.parsed.saveSeq = _normalizeSaveSeq(env.parsed.saveSeq) + 1;
@@ -3931,7 +3539,6 @@ _writeColdGmEnv(env.parsed);
 }
 return { detachedCount };
 }
-
 function deleteCharacterSlot(slotId) {
 _ensureSlotsState();
 const idx = app.slots.findIndex(s => s.id === slotId);
@@ -3954,7 +3561,6 @@ save();
 if (typeof render === "function") render();
 return true;
 }
-
 function closeActiveCharacter() {
 _ensureSlotsState();
 syncActiveSlot();
@@ -3967,7 +3573,6 @@ notice = "";
 save();
 if (typeof render === "function") render();
 }
-
 function transact(label, change) {
 const preGmSnap = _capturePreTransactGmSnapshots(app.mountedActorTarget);
 const previous = preGmSnap && app.character ? structuredClone(app.character) : app.character;
@@ -4006,7 +3611,6 @@ scheduleSave();
 }
 if (typeof render === "function") render(renderScope);
 }
-
 function update(label, change, meta = null) {
 if (typeof getActivePlaySurface === "function") {
 const activeSurface = getActivePlaySurface();
@@ -4027,7 +3631,6 @@ if (typeof endConcentration === "function") endConcentration(character.session, 
 return character;
 });
 }
-
 function undo() {
 const previous = app.history.pop();
 if (!previous) return;
@@ -4114,7 +3717,6 @@ scheduleSave();
 }
 if (typeof render === "function") render(renderScope);
 }
-
 function exportStateJSON() {
 if (!app.character) return "";
 return JSON.stringify({
@@ -4124,7 +3726,6 @@ exportedAt: new Date().toISOString(),
 character: app.character
 }, null, 2);
 }
-
 /* ---------- Pass 7.19a: Full-Library Backup Schema & Namespace Registry ---------- */
 const FULL_LIBRARY_EXPORT_FORMAT = "sw5e-character-viewer-library";
 const FULL_LIBRARY_EXPORT_SCHEMA = 1;
@@ -4134,7 +3735,6 @@ const _RESERVED_BACKUP_NS = Object.freeze(new Set(["format","schema","appVersion
 const _appStateBackupNamespaces = new Map();
 const _bCl = v => structuredClone(v);
 const _bFn = f => typeof f === "function" ? f : null;
-
 function registerAppStateBackupNamespace(key, d) {
 const k = typeof key === "string" ? key.trim() : "";
 if (!k || _RESERVED_BACKUP_NS.has(k) || !_isPlainSessionObj(d) || !_bFn(d.exportData) || !_bFn(d.importData)) return false;
@@ -4272,7 +3872,6 @@ delete c.portableActor;
 }
 return enc;
 }
-
 registerAppStateBackupNamespace("gmEncounters", {
 label: "GM Encounters", coldFallback: true,
 exportData() {
@@ -4327,7 +3926,6 @@ r.savedAt = new Date().toISOString(); r.saveSeq = Math.max(_normalizeSaveSeq(r.s
 _writeColdGmEnv(r);
 }
 });
-
 registerAppStateBackupNamespace("globalRules", {
 label: "House Rules",
 exportData() {
@@ -4352,7 +3950,6 @@ restoreUndoSnapshot(snap) {
 app.globalRules = normalizeGlobalRules(snap);
 }
 });
-
 const _readDisplayPrefs = () => ({
 hideExhaustedResourceActions: getHideExhaustedResourceActions(),
 showRoutedRidersInFreeAction: getShowRoutedRidersInFreeAction(),
@@ -4387,7 +3984,6 @@ if (has("hideConsumableActions")) app.hideConsumableActions = normalizeHideConsu
 if (has("reduceAnimations")) app.globalAppearance = normalizeGlobalAppearance({ ...getGlobalAppearance(), reduceAnimations: normalizeReduceAnimations(snap.reduceAnimations) });
 }
 });
-
 function buildFullLibraryExportFilename(date = null) {
 const d = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();
 return "sw5e-library-backup-" + d.toISOString().slice(0, 10) + ".json";
@@ -4400,7 +3996,6 @@ for (const [k, d] of _appStateBackupNamespaces) { try { const v = d.exportData(o
 return { format: FULL_LIBRARY_EXPORT_FORMAT, schema: FULL_LIBRARY_EXPORT_SCHEMA, appVersion: typeof SW5E_APP_VERSION === "string" ? SW5E_APP_VERSION : "", exportedAt: new Date().toISOString(), activeSlotId: slots.some(s => s.id === app.activeSlotId) ? app.activeSlotId : null, slots, preferences: _normalizePrefsSnap(app), namespaces };
 }
 function exportFullLibraryJSON(opts = {}) { return JSON.stringify(exportFullLibraryObject(opts), null, opts.pretty === false ? 0 : 2); }
-
 function parseFullLibraryBackupImport(raw) {
 if (raw == null || raw === "") return { ok: false, error: "Provide an SW5e Full Library backup JSON file or paste JSON." };
 let p = raw;
@@ -4441,7 +4036,6 @@ ok: true, payload: p, activeSlotId: seen.has(p.activeSlotId) ? p.activeSlotId : 
 summary: { slotCount: slots.length, pcCount, companionCount, customStatblockCount, excludedCatalogCount, hasPreferences, preferenceTheme: preferences.theme, preferenceFaction: preferences.globalAppearance.faction, encounterCount, namespaceKeys: Object.keys(namespaces), namespaces: nsSum, appVersion: String(p.appVersion || "").trim(), exportedAt: String(p.exportedAt || "").trim() }
 };
 }
-
 function _restoreFullLibraryUndoSnapshot(snap, label = "Import full library") {
 if (!_isPlainSessionObj(snap)) return;
 _ensureSlotsState();
@@ -4459,7 +4053,6 @@ save();
 if (typeof render === "function") render({ full: true });
 else if (typeof applyThemeAttributes === "function") applyThemeAttributes();
 }
-
 function importFullLibraryJSON(raw, opts = {}) {
 _ensureSlotsState(); if (app.activeSlotId) syncActiveSlot();
 const parsed = parseFullLibraryBackupImport(raw); if (!parsed.ok) return parsed;

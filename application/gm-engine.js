@@ -948,19 +948,36 @@ function resetGmCombatantTurnEconomy(combatant, opts = {}) {
   prevTe.objectInteractionCount > 0 ||
   Boolean(prevTe.freeObjectInteractionsUsed && Object.keys(prevTe.freeObjectInteractionsUsed).length > 0)
  );
+ const prevReadiedRaw = combatant.readiedAction || prevTe.readiedAction || null;
+ const prevReadied = (typeof normalizeReadiedAction === "function")
+  ? normalizeReadiedAction(prevReadiedRaw)
+  : (prevReadiedRaw ? _gmEngineClone(prevReadiedRaw) : null);
  const changes = {
   combatantId: combatant.id || null,
   reactionReset: !preserveInitReaction && prevReactionUsed,
   reactionPreserved: preserveInitReaction && keptReactionUsed,
   actedReset: Boolean(combatant.acted),
   turnEconomyReset: hadTurnSpend,
-  readiedActionCleared: Boolean(combatant.readiedAction),
+  readiedActionCleared: Boolean(prevReadied),
+  expiredReadiedAction: prevReadied ? _gmEngineClone(prevReadied) : null,
   legendaryActionsRestored: 0
  };
  if (!preserveInitReaction) {
   combatant.initiativePhaseReactionSpent = false;
  }
  combatant.acted = false;
+ if (prevReadied && prevReadied.isPower === true) {
+  const rdSess = _gmResolveActor(combatant, opts)?.session || null;
+  const rdConcName = String(prevReadied.concentrationId || prevReadied.concentrationName || "").trim();
+  if (rdSess && typeof clearActorReadiedActionPure === "function") {
+   clearActorReadiedActionPure(rdSess, prevTe, { mutateInPlace: true, releaseConcentration: true, reason: "readiedExpired", syncPlayerCombat: false });
+  } else if (rdSess && rdConcName && _gmNormName(rdSess.concentration) === _gmNormName(rdConcName)) {
+   _gmClearConcentrationOnObject(rdSess, rdConcName);
+  }
+  if (!_gmIsStrictLinkedCombatant(combatant) && rdConcName && _gmNormName(combatant.concentration) === _gmNormName(rdConcName)) {
+   _gmClearConcentrationOnObject(combatant, rdConcName);
+  }
+ }
  combatant.readiedAction = null;
  combatant.dashedThisTurn = false;
  combatant.disengagedThisTurn = false;
@@ -996,6 +1013,14 @@ function resetGmCombatantTurnEconomy(combatant, opts = {}) {
   }
   if (typeof removeGmCombatantConditionPure === "function") {
    removeGmCombatantConditionPure(opts.encounter, combatant.id, "Dodging", { _inPlace: true });
+  }
+ } else {
+  const dodgeSess = _gmResolveActor(combatant, opts)?.session || null;
+  if (dodgeSess && typeof _teClearDodgingConditionOnSession === "function") {
+   _teClearDodgingConditionOnSession(dodgeSess);
+  }
+  if (!_gmIsStrictLinkedCombatant(combatant) && Array.isArray(combatant.conditions)) {
+   combatant.conditions = combatant.conditions.filter(c => _gmNormName(typeof c === "string" ? c : c?.name) !== "dodging");
   }
  }
  _gmWriteActorReactionUsed(combatant, keptReactionUsed, opts);
@@ -3608,15 +3633,31 @@ function breakGmConcentrationPure(encounter, casterCombatantId, opts = {}) {
   _gmClearConcentrationOnObject(caster, targetEffectName, { skipOnEnd: true });
  }
 
- // Pass 7.17z.5a: Dissipate readied 1-action power if concentration breaks before trigger (SW5e PHB Ch. 9 Ready)
+ // Pass 7.17z.5a / M7p.49a: Dissipate readied 1-action power if concentration breaks before trigger (SW5e PHB Ch. 9 Ready)
  let dissipatedReadiedPower = null;
- if (caster.readiedAction && caster.readiedAction.isPower === true) {
+ const casterTe = _gmEnsureTurnEconomy(caster);
+ if (caster.readiedAction && !casterTe.readiedAction) {
+  casterTe.readiedAction = _gmEngineClone(caster.readiedAction);
+ }
+ if (typeof dissipateReadiedPowerOnConcentrationBreakPure === "function") {
+  const dissRes = dissipateReadiedPowerOnConcentrationBreakPure(
+   casterSess || caster,
+   casterTe,
+   targetEffectName,
+   { mutateInPlace: true, syncPlayerCombat: false }
+  );
+  if (dissRes && dissRes.dissipated) {
+   dissipatedReadiedPower = _gmEngineClone(dissRes.readiedAction);
+   caster.readiedAction = null;
+  }
+ } else if (caster.readiedAction && caster.readiedAction.isPower === true) {
   const rdConcKey = _gmNormName(caster.readiedAction.concentrationName || "");
   const rdPowKey = _gmNormName(caster.readiedAction.powerName || "");
   const rdActKey = _gmNormName(caster.readiedAction.actionName || "");
   if (!targetKey || targetKey === rdConcKey || targetKey === rdPowKey || targetKey === rdActKey) {
    dissipatedReadiedPower = _gmEngineClone(caster.readiedAction);
    caster.readiedAction = null;
+   casterTe.readiedAction = null;
   }
  }
 
@@ -14449,188 +14490,24 @@ function resolveGmCombatantMultiattackSpec(combatant, evalCtx = null) {
   }
   const prof = ctx?.profile || combatant?.profile || null;
   const sb = ctx?.statblock || combatant?.customStatblock || prof?.statblock || null;
-  const actions = (sb && Array.isArray(sb.actions)) ? sb.actions : [];
-  const multiattackActions = actions.filter(a => a && a.isMultiattack);
-  if (!multiattackActions.length) {
-    return {
-      hasMultiattack: false,
-      hasStructuredSpec: false,
-      actionName: "",
-      attackCount: 1,
-      modes: []
-    };
-  }
-  let attackCount = 1;
-  const modes = [];
-  const seenModeIds = new Set();
-  for (const ma of multiattackActions) {
-    const ec = _gmEngineInt(ma.attackCount ?? ma.multiattackCount, 0);
-    if (ec > attackCount) attackCount = ec;
-    const rawModes = Array.isArray(ma.multiattackSpec?.modes) ? ma.multiattackSpec.modes : [];
-    for (let mIdx = 0; mIdx < rawModes.length; mIdx++) {
-      const rm = rawModes[mIdx];
-      if (!rm || typeof rm !== "object" || !Array.isArray(rm.steps) || !rm.steps.length) continue;
-      let id = String(rm.id || ("mode_" + (modes.length + 1))).trim();
-      if (!id) id = "mode_" + (modes.length + 1);
-      if (seenModeIds.has(id)) id = id + "_" + (modes.length + 1);
-      seenModeIds.add(id);
-      const steps = [];
-      let requiredTotal = 0;
-      let allTotal = 0;
-      for (let sIdx = 0; sIdx < rm.steps.length; sIdx++) {
-        const rs = rm.steps[sIdx];
-        if (!rs || typeof rs !== "object") continue;
-        const count = Math.max(1, _gmEngineInt(rs.count, 1));
-        const stepObj = {
-          key: "step_" + sIdx,
-          stepIndex: sIdx,
-          count,
-          optional: Boolean(rs.optional),
-          ...(rs.conditional ? { conditional: String(rs.conditional) } : {})
-        };
-        if (typeof rs.actionName === "string" && rs.actionName.trim()) {
-          stepObj.actionName = rs.actionName.trim();
-        } else if (Array.isArray(rs.actionNames) && rs.actionNames.length) {
-          stepObj.actionNames = rs.actionNames.map(x => String(x || "").trim()).filter(Boolean);
-        } else if (typeof rs.category === "string" && VALID_MULTIATTACK_STEP_CATEGORIES.includes(rs.category)) {
-          stepObj.category = rs.category;
-        } else {
-          continue;
-        }
-        stepObj.label = _gmFormatMultiattackStepLabel(stepObj);
-        steps.push(stepObj);
-        allTotal += count;
-        if (!stepObj.optional) requiredTotal += count;
-      }
-      if (!steps.length) continue;
-      const totalCount = requiredTotal > 0 ? requiredTotal : allTotal;
-      if (totalCount > attackCount) attackCount = totalCount;
-      modes.push({
-        id,
-        label: String(rm.label || steps.map(s => s.label).join(" + ")).trim(),
-        steps,
-        totalCount,
-        allTotal
-      });
-    }
-  }
-  return {
-    hasMultiattack: true,
-    hasStructuredSpec: modes.length > 0,
-    actionName: String(multiattackActions[0].name || "Multiattack"),
-    attackCount: Math.max(2, attackCount),
-    modes
-  };
+  return resolveActorMultiattackSpec(sb ? { statblock: sb } : prof);
 }
 
 function matchGmMultiattackStep(step, candidate) {
-  if (!step || typeof step !== "object" || !candidate || typeof candidate !== "object") return false;
-  const candNameRaw = String(candidate.actionName || candidate.name || "").trim();
-  const candNorm = _gmNormMultiattackName(candNameRaw);
-  const candExact = candNameRaw.toLowerCase();
-
-  if (step.actionName) {
-    const stepExact = String(step.actionName).trim().toLowerCase();
-    const stepNorm = _gmNormMultiattackName(step.actionName);
-    return Boolean((candExact && candExact === stepExact) || (candNorm && stepNorm && candNorm === stepNorm));
-  }
-  if (Array.isArray(step.actionNames) && step.actionNames.length) {
-    return step.actionNames.some(an => {
-      const sExact = String(an || "").trim().toLowerCase();
-      const sNorm = _gmNormMultiattackName(an);
-      return Boolean((candExact && candExact === sExact) || (candNorm && sNorm && candNorm === sNorm));
-    });
-  }
-  if (step.category) {
-    const atkKind = String(candidate.attackKind || candidate.kind || "").trim();
-    const powType = String(candidate.powerType || "").trim().toLowerCase();
-    const candCat = String(candidate.category || "").trim();
-    if (candCat && candCat === step.category) return true;
-    if (step.category === "melee") {
-      return atkKind === "meleeWeapon" || atkKind === "meleePower" || atkKind === "melee";
-    }
-    if (step.category === "ranged") {
-      return atkKind === "rangedWeapon" || atkKind === "rangedPower" || atkKind === "ranged";
-    }
-    if (step.category === "forcePower") {
-      return powType === "force" || (candidate.isPower === true && powType === "force");
-    }
-    if (step.category === "techPower") {
-      return powType === "tech" || (candidate.isPower === true && powType === "tech");
-    }
-    if (step.category === "anyPower") {
-      return candidate.isPower === true || powType === "force" || powType === "tech";
-    }
-    if (step.category === "anyAttack") {
-      return candidate.isAttack === true || Boolean(atkKind) || candCat === "melee" || candCat === "ranged";
-    }
-  }
-  return false;
+  return matchActorMultiattackStep(step, candidate);
 }
 
 function resolveGmMultiattackState(combatant, evalCtx = null) {
-  const spec = resolveGmCombatantMultiattackSpec(combatant, evalCtx);
+  let ctx = evalCtx || null;
+  if (!ctx && combatant && !combatant.customStatblock && !combatant.profile?.statblock && typeof buildGmActorEvalContext === "function") {
+    ctx = buildGmActorEvalContext(combatant);
+  }
+  const prof = ctx?.profile || combatant?.profile || null;
+  const sb = ctx?.statblock || combatant?.customStatblock || prof?.statblock || null;
   const rawTe = (combatant && combatant.turnEconomy && typeof combatant.turnEconomy === "object")
     ? combatant.turnEconomy
     : {};
-  const activeBranchId = (typeof rawTe.multiattackBranchId === "string" && rawTe.multiattackBranchId.trim())
-    ? rawTe.multiattackBranchId.trim()
-    : null;
-  const activeMode = activeBranchId
-    ? (spec.modes.find(m => m.id === activeBranchId) || null)
-    : null;
-  const storedQuotas = (rawTe.multiattackQuotas && typeof rawTe.multiattackQuotas === "object")
-    ? rawTe.multiattackQuotas
-    : {};
-
-  const quotas = [];
-  let totalMax = 0;
-  let totalSpent = 0;
-  let totalRemaining = 0;
-  let requiredRemaining = 0;
-
-  if (activeMode) {
-    for (const st of activeMode.steps) {
-      const stored = storedQuotas[st.key];
-      const max = Math.max(1, _gmEngineInt(stored?.max, st.count));
-      const spent = Math.min(max, Math.max(0, _gmEngineInt(stored?.spent, 0)));
-      const remaining = Math.max(0, max - spent);
-      quotas.push({
-        key: st.key,
-        stepIndex: st.stepIndex,
-        label: st.label,
-        ...(st.actionName ? { actionName: st.actionName } : {}),
-        ...(st.actionNames ? { actionNames: [...st.actionNames] } : {}),
-        ...(st.category ? { category: st.category } : {}),
-        count: max,
-        spent,
-        remaining,
-        optional: Boolean(st.optional),
-        ...(st.conditional ? { conditional: st.conditional } : {})
-      });
-      totalMax += max;
-      totalSpent += spent;
-      totalRemaining += remaining;
-      if (!st.optional) requiredRemaining += remaining;
-    }
-  }
-
-  return {
-    hasMultiattack: spec.hasMultiattack,
-    hasStructuredSpec: spec.hasStructuredSpec,
-    actionName: spec.actionName,
-    attackCount: spec.attackCount,
-    modes: spec.modes,
-    activeBranchId: activeMode ? activeMode.id : null,
-    activeMode,
-    quotas,
-    totalMax,
-    totalSpent,
-    totalRemaining,
-    requiredRemaining,
-    hasRemainingQuota: Boolean(activeMode && totalRemaining > 0),
-    canContinueMultiattack: Boolean(activeMode && totalRemaining > 0)
-  };
+  return resolveActorMultiattackState(sb ? { statblock: sb } : prof, rawTe);
 }
 
 function _gmResolveExtraActionCapability(combatant, evalCtx, lockedOut, extraActionsGranted) {
@@ -15607,7 +15484,14 @@ function selectGmMultiattackBranchPure(encounter, combatantId, branchId, opts = 
   if (!target) {
     return { ok: false, reason: "combatant-not-found", encounter: next, combatantId: combatantId || null };
   }
-  const spec = resolveGmCombatantMultiattackSpec(target, opts.evalCtx || null);
+  let ctx = opts.evalCtx || null;
+  if (!ctx && !target.customStatblock && !target.profile?.statblock && typeof buildGmActorEvalContext === "function") {
+    ctx = buildGmActorEvalContext(target);
+  }
+  const prof = ctx?.profile || target.profile || null;
+  const sb = ctx?.statblock || target.customStatblock || prof?.statblock || null;
+  const maProfile = sb ? { statblock: sb } : prof;
+  const spec = resolveActorMultiattackSpec(maProfile);
   if (!spec.hasStructuredSpec) {
     return { ok: false, reason: "no-structured-multiattack", encounter: next, combatantId: target.id };
   }
@@ -15630,24 +15514,23 @@ function selectGmMultiattackBranchPure(encounter, combatantId, branchId, opts = 
         economy: gate.economy
       };
     }
-    te.actionsSpent += 1;
   }
-  const quotas = {};
-  for (const st of mode.steps) {
-    quotas[st.key] = { spent: 0, max: st.count };
+  const res = selectActorMultiattackBranchPure(maProfile, te, targetId, {
+    mutateInPlace: true,
+    spendAction: !alreadyInMulti && opts.spendAction !== false,
+    force: true
+  });
+  if (!res || !res.ok) {
+    return { ok: false, reason: res?.reason || "select-failed", encounter: next, combatantId: target.id, branchId: targetId };
   }
-  te.multiattackBranchId = mode.id;
-  te.multiattackQuotas = quotas;
-  te.attacksUsedInAction = 0;
-  te.attackActionActive = true;
   return {
     ok: true,
     encounter: next,
     combatantId: target.id,
-    branchId: mode.id,
-    mode,
+    branchId: res.branchId,
+    mode: res.mode,
     turnEconomy: _gmEngineClone(te),
-    economy: resolveGmTurnActionEconomy(target, opts.evalCtx || null, { encounter: next })
+    economy: resolveGmTurnActionEconomy(target, ctx, { encounter: next })
   };
 }
 
@@ -15657,51 +15540,36 @@ function spendGmMultiattackQuotaStepPure(encounter, combatantId, stepKeyOrCandid
   if (!target) {
     return { ok: false, reason: "combatant-not-found", encounter: next, combatantId: combatantId || null };
   }
+  let ctx = opts.evalCtx || null;
+  if (!ctx && !target.customStatblock && !target.profile?.statblock && typeof buildGmActorEvalContext === "function") {
+    ctx = buildGmActorEvalContext(target);
+  }
+  const prof = ctx?.profile || target.profile || null;
+  const sb = ctx?.statblock || target.customStatblock || prof?.statblock || null;
   const te = _gmEnsureTurnEconomy(target);
-  const maState = resolveGmMultiattackState(target, opts.evalCtx || null);
-  if (!maState.activeMode) {
-    return { ok: false, reason: "no-active-branch", encounter: next, combatantId: target.id };
-  }
-  let matched = null;
-  if (typeof stepKeyOrCandidate === "string") {
-    matched = maState.quotas.find(q => q.key === stepKeyOrCandidate) || null;
-  } else if (stepKeyOrCandidate && typeof stepKeyOrCandidate === "object") {
-    matched = maState.quotas.find(q => q.remaining > 0 && matchGmMultiattackStep(q, stepKeyOrCandidate))
-      || maState.quotas.find(q => matchGmMultiattackStep(q, stepKeyOrCandidate))
-      || null;
-  }
-  if (!matched) {
-    return { ok: false, reason: "no-matching-step", encounter: next, combatantId: target.id, branchId: maState.activeBranchId };
-  }
-  if (matched.remaining <= 0 && opts.force !== true) {
+  const res = spendActorMultiattackQuotaStepPure(sb ? { statblock: sb } : prof, te, stepKeyOrCandidate, {
+    mutateInPlace: true,
+    force: Boolean(opts.force)
+  });
+  if (!res || !res.ok) {
     return {
       ok: false,
-      reason: "quota-exhausted",
+      reason: res?.reason || "spend-failed",
       encounter: next,
       combatantId: target.id,
-      branchId: maState.activeBranchId,
-      stepKey: matched.key,
-      economy: resolveGmTurnActionEconomy(target, opts.evalCtx || null, { encounter: next })
+      ...(res?.branchId ? { branchId: res.branchId } : {}),
+      ...(res?.stepKey ? { stepKey: res.stepKey } : {}),
+      ...(res?.reason === "quota-exhausted" ? { economy: resolveGmTurnActionEconomy(target, ctx, { encounter: next }) } : {})
     };
   }
-  if (!te.multiattackQuotas || typeof te.multiattackQuotas !== "object") {
-    te.multiattackQuotas = {};
-    for (const q of maState.quotas) te.multiattackQuotas[q.key] = { spent: q.spent, max: q.count };
-  }
-  const entry = te.multiattackQuotas[matched.key] || { spent: matched.spent, max: matched.count };
-  entry.spent = Math.min(entry.max, entry.spent + 1);
-  te.multiattackQuotas[matched.key] = entry;
-  te.attacksUsedInAction = Object.values(te.multiattackQuotas).reduce((sum, q) => sum + _gmEngineInt(q?.spent, 0), 0);
-  const afterState = resolveGmMultiattackState(target, opts.evalCtx || null);
-  te.attackActionActive = afterState.totalRemaining > 0;
   return {
     ok: true,
     encounter: next,
     combatantId: target.id,
-    branchId: maState.activeBranchId,
-    stepKey: matched.key,
+    branchId: res.branchId,
+    stepKey: res.stepKey,
     turnEconomy: _gmEngineClone(te),
-    economy: resolveGmTurnActionEconomy(target, opts.evalCtx || null, { encounter: next })
+    economy: resolveGmTurnActionEconomy(target, ctx, { encounter: next })
   };
 }
 
@@ -15711,40 +15579,35 @@ function refundGmMultiattackQuotaStepPure(encounter, combatantId, stepKey, opts 
   if (!target) {
     return { ok: false, reason: "combatant-not-found", encounter: next, combatantId: combatantId || null };
   }
-  const te = _gmEnsureTurnEconomy(target);
-  const maState = resolveGmMultiattackState(target, opts.evalCtx || null);
-  if (!maState.activeMode) {
-    return { ok: false, reason: "no-active-branch", encounter: next, combatantId: target.id };
+  let ctx = opts.evalCtx || null;
+  if (!ctx && !target.customStatblock && !target.profile?.statblock && typeof buildGmActorEvalContext === "function") {
+    ctx = buildGmActorEvalContext(target);
   }
-  const key = String(stepKey || "").trim();
-  const matched = maState.quotas.find(q => q.key === key) || null;
-  if (!matched || matched.spent <= 0) {
+  const prof = ctx?.profile || target.profile || null;
+  const sb = ctx?.statblock || target.customStatblock || prof?.statblock || null;
+  const te = _gmEnsureTurnEconomy(target);
+  const res = refundActorMultiattackQuotaStepPure(sb ? { statblock: sb } : prof, te, stepKey, {
+    mutateInPlace: true
+  });
+  if (!res || !res.ok) {
     return {
       ok: false,
-      reason: "nothing-to-refund",
+      reason: res?.reason || "refund-failed",
       encounter: next,
       combatantId: target.id,
-      branchId: maState.activeBranchId,
-      stepKey: key,
-      economy: resolveGmTurnActionEconomy(target, opts.evalCtx || null, { encounter: next })
+      ...(res?.branchId ? { branchId: res.branchId } : {}),
+      ...(res?.stepKey !== undefined ? { stepKey: res.stepKey } : {}),
+      ...(res?.reason === "nothing-to-refund" ? { economy: resolveGmTurnActionEconomy(target, ctx, { encounter: next }) } : {})
     };
   }
-  if (!te.multiattackQuotas || typeof te.multiattackQuotas !== "object") {
-    te.multiattackQuotas = {};
-    for (const q of maState.quotas) te.multiattackQuotas[q.key] = { spent: q.spent, max: q.count };
-  }
-  const entry = te.multiattackQuotas[key];
-  entry.spent = Math.max(0, _gmEngineInt(entry.spent, 0) - 1);
-  te.attacksUsedInAction = Object.values(te.multiattackQuotas).reduce((sum, q) => sum + _gmEngineInt(q?.spent, 0), 0);
-  te.attackActionActive = true;
   return {
     ok: true,
     encounter: next,
     combatantId: target.id,
-    branchId: maState.activeBranchId,
-    stepKey: key,
+    branchId: res.branchId,
+    stepKey: res.stepKey,
     turnEconomy: _gmEngineClone(te),
-    economy: resolveGmTurnActionEconomy(target, opts.evalCtx || null, { encounter: next })
+    economy: resolveGmTurnActionEconomy(target, ctx, { encounter: next })
   };
 }
 
@@ -20864,9 +20727,47 @@ function setGmReadiedActionPure(encounter, combatantId, spec = {}, opts = {}) {
     return { ok: false, reason: "combatant-not-found", encounter: curEnc };
   }
   const trigger = String(spec?.trigger || "").trim();
-  const actionName = String(spec?.actionName || "Readied Action").trim() || "Readied Action";
+  const actionName = String(
+    spec?.actionName || spec?.powerName || spec?.weaponName || spec?.actionGrantName || spec?.standardActionId || ""
+  ).trim();
   if (!trigger && !actionName) {
     return { ok: false, reason: "empty-readied-action", encounter: curEnc };
+  }
+  const isPower = spec?.kind === "power" || Boolean(spec?.isPower);
+  if (isPower) {
+    const pName = String(spec?.powerName || actionName || "").trim();
+    const pEntry = _gmLookupPowerCatalogEntry(pName);
+    const castPeriod = String(spec?.castingPeriod || pEntry?.castingPeriod || pEntry?.castingTime || "").trim();
+    if (opts.allowAnyCastingPeriod !== true && castPeriod && typeof _teIsOneActionCastingPeriod === "function" && !_teIsOneActionCastingPeriod(castPeriod)) {
+      return {
+        ok: false,
+        reason: "invalid-readied-power-casting-period",
+        blockedReason: "Only 1-action powers can be readied (SW5e PHB Ch. 9).",
+        castingPeriod: castPeriod,
+        encounter: curEnc
+      };
+    }
+    const pLevel = Math.max(0, _gmEngineInt(spec?.castLevel ?? spec?.level ?? pEntry?.level, 0));
+    const pType = String(spec?.powerType || pEntry?.type || "").trim().toLowerCase();
+    const willSpendPts = pLevel >= 1 && spec?.spendPoints !== false && spec?.powerPreSpent !== false;
+    if (willSpendPts && opts.force !== true && typeof _teCheckReadiedPowerAffordability === "function") {
+      const checkCost = Number.isFinite(Number(spec?.pointCost)) ? Math.max(0, Math.trunc(Number(spec.pointCost))) : (pLevel + 1);
+      const checkPool = pType === "tech" ? "tech" : (pType === "force" ? "force" : "");
+      if (checkPool && checkCost > 0) {
+        const actorInfo = _gmResolveActor(target, opts);
+        const afford = _teCheckReadiedPowerAffordability(actorInfo?.profile || target.profile || null, actorInfo?.session || null, checkPool, checkCost);
+        if (!afford.ok) {
+          return {
+            ok: false,
+            reason: "insufficient-power-points",
+            blockedReason: "Needs " + checkCost + " " + (checkPool === "tech" ? "Tech" : "Force") + " Points (" + afford.available + " available).",
+            pointCost: checkCost,
+            pointsAvailable: afford.available,
+            encounter: curEnc
+          };
+        }
+      }
+    }
   }
   if (opts.spendAction !== false) {
     const slotRes = spendGmTurnSlotPure(curEnc, cid, "action", { _inPlace: true, force: Boolean(opts.force) });
@@ -20881,56 +20782,52 @@ function setGmReadiedActionPure(encounter, combatantId, spec = {}, opts = {}) {
     curEnc = slotRes.encounter || curEnc;
     target = curEnc.combatants.find(c => c && c.id === cid) || target;
   }
-  const isPower = Boolean(spec?.isPower);
-  let brokenPriorConcentration = null;
-  let readiedPointsSpent = 0;
-  if (isPower) {
-    const powerName = String(spec?.powerName || actionName || "Readied Power").trim();
-    const powerEntry = _gmLookupPowerCatalogEntry(powerName);
-    const powerType = String(spec?.powerType || powerEntry?.type || "").trim();
-    const castLevel = Math.max(0, _gmEngineInt(spec?.castLevel ?? spec?.level ?? powerEntry?.level, 0));
-    const powerRequiresConcentration = Boolean(spec?.powerRequiresConcentration ?? powerEntry?.concentration);
-    const concentrationName = String(spec?.concentrationName || ("Readied: " + powerName)).trim();
 
-    // SW5e PHB Ch. 9 Ready: Holding a readied power requires Concentration (ending any prior concentration via endConcentration)
+  let brokenPriorConcentration = null;
+  if (isPower) {
     const prevConc = _gmGetActorConcentration(target, opts);
     if (prevConc) {
       brokenPriorConcentration = breakGmConcentrationPure(curEnc, cid, { mutateInPlace: true });
     }
-    const targetSess = _gmEnsureActorSession(target, opts);
-    if (targetSess) {
-      targetSess.concentration = concentrationName;
-      if (spec?.spendPoints === true && castLevel >= 1 && powerType) {
-        const ptCost = Number.isFinite(Number(spec?.pointCost)) ? Math.max(0, Math.trunc(Number(spec.pointCost))) : (castLevel + 1);
-        const poolKey = powerType.toLowerCase() === "tech" ? "tech" : "force";
-        _gmSpendActorPowerPoints(targetSess, poolKey, ptCost);
-        readiedPointsSpent = ptCost;
-      }
-    }
-    if (!_gmIsStrictLinkedCombatant(target)) {
-      target.concentration = concentrationName;
-    }
-    if (castLevel >= 1) {
-      recordGmPowerCastTurnEconomyPure(curEnc, cid, { turnSlot: "action", castLevel }, { _inPlace: true });
-    }
-    target.readiedAction = {
-      trigger: trigger || "When triggered",
-      actionName: powerName,
-      setAtRound: Math.max(0, _gmEngineInt(curEnc.round, 0)),
-      isPower: true,
-      powerName,
-      powerType,
-      castLevel,
-      concentrationName,
-      powerRequiresConcentration
-    };
-  } else {
-    target.readiedAction = {
-      trigger: trigger || "When triggered",
-      actionName,
-      setAtRound: Math.max(0, _gmEngineInt(curEnc.round, 0))
+  }
+
+  const prevGmReadied = (typeof normalizeReadiedAction === "function")
+    ? normalizeReadiedAction(target.readiedAction || target.turnEconomy?.readiedAction)
+    : (target.readiedAction || null);
+  const targetSess = _gmEnsureActorSession(target, opts) || {};
+  const targetProf = _gmResolveActor(target, opts)?.profile || target.profile || null;
+  const te = _gmEnsureTurnEconomy(target);
+  const sharedRes = setActorReadiedActionPure(targetProf, targetSess, te, spec, {
+    mutateInPlace: true,
+    spendAction: false,
+    force: Boolean(opts.force),
+    round: Math.max(0, _gmEngineInt(curEnc.round, 0)),
+    allowAnyCastingPeriod: Boolean(opts.allowAnyCastingPeriod),
+    syncPlayerCombat: false
+  });
+  if (!sharedRes || !sharedRes.ok) {
+    return {
+      ok: false,
+      reason: sharedRes?.reason || "ready-failed",
+      blockedReason: sharedRes?.blockedReason || "",
+      encounter: curEnc
     };
   }
+  if (!_gmIsStrictLinkedCombatant(target)) {
+    if (isPower) {
+      target.concentration = sharedRes.readiedAction?.concentrationName || "";
+    } else if (prevGmReadied && prevGmReadied.isPower === true) {
+      const prevConcName = String(prevGmReadied.concentrationId || prevGmReadied.concentrationName || "").trim();
+      if (prevConcName && _gmNormName(target.concentration) === _gmNormName(prevConcName)) {
+        _gmClearConcentrationOnObject(target, prevConcName);
+      }
+    }
+  }
+  if (isPower && sharedRes.readiedAction?.castLevel >= 1) {
+    recordGmPowerCastTurnEconomyPure(curEnc, cid, { turnSlot: "action", castLevel: sharedRes.readiedAction.castLevel }, { _inPlace: true });
+  }
+  target.readiedAction = _gmEngineClone(sharedRes.readiedAction);
+  te.readiedAction = _gmEngineClone(sharedRes.readiedAction);
   return {
     ok: true,
     encounter: curEnc,
@@ -20938,7 +20835,7 @@ function setGmReadiedActionPure(encounter, combatantId, spec = {}, opts = {}) {
     combatantName: String(target.name || "Combatant"),
     readiedAction: _gmEngineClone(target.readiedAction),
     brokenPriorConcentration,
-    pointsSpent: readiedPointsSpent
+    pointsSpent: sharedRes.pointsSpent || 0
   };
 }
 
@@ -20959,9 +20856,33 @@ function clearGmReadiedActionPure(encounter, combatantId, opts = {}) {
   const curEnc = opts._inPlace ? (encounter || {}) : _gmEngineClone(encounter || {});
   const target = (Array.isArray(curEnc.combatants) ? curEnc.combatants : []).find(c => c && c.id === combatantId);
   if (!target) return { ok: false, reason: "combatant-not-found", encounter: curEnc };
-  const prev = target.readiedAction ? _gmEngineClone(target.readiedAction) : null;
+  const te = _gmEnsureTurnEconomy(target);
+  if (target.readiedAction && !te.readiedAction) {
+    te.readiedAction = _gmEngineClone(target.readiedAction);
+  }
+  const targetSess = _gmResolveActor(target, opts)?.session || null;
+  const targetProf = _gmResolveActor(target, opts)?.profile || target.profile || null;
+  const clearRes = clearActorReadiedActionPure(targetSess || target, te, {
+    mutateInPlace: true,
+    profile: targetProf,
+    releaseConcentration: opts.releaseConcentration !== false,
+    syncPlayerCombat: false
+  });
+  if (clearRes.concentrationReleased && !_gmIsStrictLinkedCombatant(target)) {
+    const prevConcName = String(clearRes.previousReadiedAction?.concentrationName || "").trim();
+    if (prevConcName && _gmNormName(target.concentration) === _gmNormName(prevConcName)) {
+      _gmClearConcentrationOnObject(target, prevConcName);
+    }
+  }
   target.readiedAction = null;
-  return { ok: true, encounter: curEnc, combatantId: target.id, previousReadiedAction: prev };
+  te.readiedAction = null;
+  return {
+    ok: true,
+    encounter: curEnc,
+    combatantId: target.id,
+    previousReadiedAction: clearRes.previousReadiedAction,
+    concentrationReleased: Boolean(clearRes.concentrationReleased)
+  };
 }
 
 function clearGmReadiedAction(combatantId, opts = {}) {
@@ -20982,67 +20903,86 @@ function triggerGmReadiedActionPure(encounter, combatantId, opts = {}) {
   const cid = String(combatantId || "").trim();
   let target = (Array.isArray(curEnc.combatants) ? curEnc.combatants : []).find(c => c && c.id === cid);
   if (!target) return { ok: false, reason: "combatant-not-found", encounter: curEnc };
-  if (!target.readiedAction) {
+  const te = _gmEnsureTurnEconomy(target);
+  if (target.readiedAction && !te.readiedAction) {
+    te.readiedAction = _gmEngineClone(target.readiedAction);
+  }
+  if (!te.readiedAction) {
     return { ok: false, reason: "no-readied-action", encounter: curEnc };
   }
-  if (!canGmCombatantReact(target) && !opts.force) {
-    const rxUsed = _gmGetActorReactionUsed(target, opts);
+  const gmEcon = resolveGmTurnActionEconomy(target, opts.evalCtx || null, Object.assign({}, opts, { encounter: curEnc }));
+  if (!gmEcon.canReaction && !opts.force) {
+    const rxUsed = _gmGetActorReactionUsed(target, opts) || Boolean(gmEcon.reactionUsed);
+    const reason = gmEcon.reactionBlockedThisTurn
+      ? "reaction-already-used-this-turn"
+      : (rxUsed ? "reaction-already-used" : "reaction-blocked");
+    const blockedReason = gmEcon.reactionBlockedThisTurn
+      ? "Maximum 1 reaction per turn (SW5e RAW)."
+      : (rxUsed ? "Reaction already used" : "Cannot take reactions");
     return {
       ok: false,
-      reason: rxUsed ? "reaction-already-used" : "reaction-blocked",
-      blockedReason: rxUsed ? "Reaction already used" : "Cannot take reactions",
+      reason,
+      blockedReason,
       encounter: curEnc
     };
   }
-  const prevReadied = _gmEngineClone(target.readiedAction);
-  if (prevReadied.isPower === true) {
-    const liveConc = _gmGetActorConcentration(target, opts);
-    const expectedConc = String(prevReadied.concentrationName || "").trim();
-    if (expectedConc && _gmNormName(liveConc) !== _gmNormName(expectedConc)) {
+  const targetSess = _gmResolveActor(target, opts)?.session || target;
+  const targetProf = _gmResolveActor(target, opts)?.profile || target.profile || null;
+  // Sync live concentration from GM actor mirror if non-strict-linked and session has none
+  if (targetSess !== target && !_gmIsStrictLinkedCombatant(target) && !targetSess.concentration && target.concentration) {
+    targetSess.concentration = target.concentration;
+  }
+  const curStamp = String(_gmEngineInt(curEnc.round, 0)) + ":" + String(curEnc.activeTurnKey || "");
+  const trigRes = triggerActorReadiedActionPure(targetProf, targetSess, te, {
+    mutateInPlace: true,
+    force: true,
+    turnStamp: curStamp,
+    syncPlayerCombat: false
+  });
+  if (!trigRes || !trigRes.ok) {
+    if (trigRes?.reason === "readied-power-concentration-lost") {
       target.readiedAction = null;
+      te.readiedAction = null;
       return {
         ok: false,
         reason: "readied-power-concentration-lost",
-        blockedReason: "Concentration on the readied power was lost; the power dissipated.",
+        blockedReason: trigRes.blockedReason || "Concentration on the readied power was lost; the power dissipated.",
         encounter: curEnc,
-        dissipatedReadiedPower: prevReadied
+        dissipatedReadiedPower: trigRes.dissipatedReadiedPower
       };
     }
+    return {
+      ok: false,
+      reason: trigRes?.reason || "trigger-failed",
+      blockedReason: trigRes?.blockedReason || "",
+      encounter: curEnc
+    };
   }
-  const slotRes = spendGmTurnSlotPure(curEnc, cid, "reaction", { _inPlace: true, force: true });
-  if (!slotRes || !slotRes.ok) {
-    return { ok: false, reason: slotRes?.reason || "reaction-spend-failed", encounter: curEnc };
-  }
-  curEnc = slotRes.encounter || curEnc;
-  target = curEnc.combatants.find(c => c && c.id === cid) || target;
+  // Sync GM reaction state via canonical GM writer & mirror concentration for non-strict-linked combatants
+  _gmWriteActorReactionUsed(target, Boolean(te.reactionUsed), opts);
   target.readiedAction = null;
-
-  let concentrationReleased = false;
-  if (prevReadied.isPower === true) {
-    const targetSess = _gmResolveActor(target, opts)?.session || null;
+  te.readiedAction = null;
+  const prevReadied = trigRes.triggeredAction;
+  if (prevReadied && prevReadied.isPower === true && !_gmIsStrictLinkedCombatant(target)) {
     if (prevReadied.powerRequiresConcentration) {
-      if (targetSess) targetSess.concentration = prevReadied.powerName || prevReadied.actionName || "";
-      if (!_gmIsStrictLinkedCombatant(target)) target.concentration = prevReadied.powerName || prevReadied.actionName || "";
+      target.concentration = prevReadied.powerName || prevReadied.actionName || "";
     } else {
-      if (targetSess && typeof endConcentration === "function") {
-        endConcentration(targetSess, prevReadied.concentrationName || "");
-      } else if (targetSess) {
-        _gmClearConcentrationOnObject(targetSess, prevReadied.concentrationName || "");
-      }
-      if (!_gmIsStrictLinkedCombatant(target)) {
-        _gmClearConcentrationOnObject(target, prevReadied.concentrationName || "");
-      }
-      concentrationReleased = true;
+      _gmClearConcentrationOnObject(target, prevReadied.concentrationName || "");
     }
   }
-
   return {
     ok: true,
     encounter: curEnc,
     combatantId: target.id,
     combatantName: String(target.name || "Combatant"),
     triggeredAction: prevReadied,
-    concentrationReleased
+    concentrationReleased: Boolean(trigRes.concentrationReleased),
+    isReadiedReaction: true,
+    singleActionOnly: true,
+    allowExtraAttack: false,
+    allowMultiattack: false,
+    skipPowerPointSpend: Boolean(trigRes.skipPowerPointSpend),
+    executionMeta: trigRes.executionMeta
   };
 }
 

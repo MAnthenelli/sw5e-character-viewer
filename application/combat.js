@@ -226,20 +226,9 @@ rechargeMin: rule?.rechargeMin !== undefined ? rule.rechargeMin : picked?.rechar
 const _pcZone = z => (z === "action" || z === "bonus" || z === "reaction") ? z : "";
 const _pcSpend = (n, p, z, o) => _pcZone(z) && consumePlayerCombatSlotIfActive(n, p, z, o);
 function consumePlayerCombatSlotIfActive(nextSession, profile, slot, opts = {}) {
-const pc = nextSession?.playerCombat;
-if (!pc?.active || opts.isGmEmbedded || opts.gmExecuteContext || typeof spendActorTurnSlotPure !== "function") return null;
+if (!nextSession?.playerCombat?.active || opts.isGmEmbedded || opts.gmExecuteContext || typeof spendPlayerCombatTurnSlotPure !== "function") return null;
 if (typeof getActivePlaySurface === "function" && getActivePlaySurface()?.hostAdapter?.gmExecuteContext) return null;
-const rawSlot = String(slot || "").trim();
-if (!rawSlot || rawSlot === "special") return null;
-const r = typeof resolveActorTurnEconomy === "function" ? resolveActorTurnEconomy(profile, nextSession, pc.turnEconomy) : null;
-const res = spendActorTurnSlotPure(pc.turnEconomy, rawSlot, {
-attacksPerAction: r?.attacksPerAction || 1, reactionsPerRound: r?.reactionsPerRound || 1,
-turnStamp: "pc:" + (Number(pc.turnSeq) || 1), isPowerCast: Boolean(opts.isPowerCast),
-castLevel: opts.castLevel !== undefined ? Number(opts.castLevel) : undefined, poolId: opts.poolId || "", ruleKey: opts.ruleKey || ""
-});
-pc.turnEconomy = res.turnEconomy;
-if (rawSlot.toLowerCase() === "reaction") nextSession.reactionUsed = Boolean(res.turnEconomy.reactionUsed);
-return res;
+return spendPlayerCombatTurnSlotPure(profile, nextSession, slot, opts);
 }
 function toggleNamedEffect(effectName, noteText = "", extra = {}) {
 const _act = _ca(); if (!_act) return;
@@ -1677,7 +1666,10 @@ recordWeaponAttack(next);
 if (replaceRider) _applyWeaponRiderInTransaction(replaceRider,next,prof||pNow);
 for (const sr of stagedList) _applyWeaponRiderInTransaction(sr,next,prof||pNow);
 if (spendingInsp&&typeof canSpendInspiration==="function"&&canSpendInspiration(prof||pNow,next)) next.inspiration=false;
-if (pcTurnActive) consumePlayerCombatSlotIfActive(next,prof||pNow,pcSlot);
+if (pcTurnActive) {
+  const an = item?.statblockAction?.name || item?.name || "";
+  consumePlayerCombatSlotIfActive(next, prof || pNow, pcSlot, pcSlot === "attack" ? { attackCandidate: { name: an, actionName: an, isAttack: true, zone: "action" } } : {});
+}
 if (onCommit) onCommit(next,prof||pNow);
 });
 } else if (activeSurf?.hostAdapter&&typeof activeSurf.hostAdapter.notify==="function") {
@@ -8161,14 +8153,18 @@ applyResourcePipChange(profile, session, id, value);
 function renderPopoverRefList(container, items, hintText = "Select an option to read its SW5e rule.", opts = {}) {
 const profile = opts.profile ?? (typeof app !== "undefined" ? app?.character?.profile : null);
 const session = opts.session ?? (typeof app !== "undefined" ? app?.character?.session : null);
-const gmExec = opts.gmExecuteContext && typeof opts.gmExecuteContext === "object" ? opts.gmExecuteContext : null;
+const gmExec = (opts.gmExecuteContext && typeof opts.gmExecuteContext === "object")
+  ? opts.gmExecuteContext
+  : ((opts.zone === "action" || opts.zone === "bonus") && typeof createPlayerStandardActionExecuteContext === "function"
+    ? createPlayerStandardActionExecuteContext(profile, session)
+    : null);
 const gmZone = opts.zone === "bonus" ? "bonus" : "action";
 const gmActions = gmExec && typeof gmExec.getActions === "function" ? (gmExec.getActions(gmZone) || []) : [];
 
 const _gmRefToActionIds = refId => {
 const id = String(refId || "").trim().toLowerCase();
 if (id === "grapple & shove") return ["grapple", "shove", "escape-grapple"];
-if (id === "dash" || id === "disengage" || id === "dodge" || id === "guard" || id === "help" || id === "hide") return [id];
+if (id === "dash" || id === "disengage" || id === "dodge" || id === "guard" || id === "help" || id === "hide" || id === "search") return [id];
 return [];
 };
 
@@ -8179,8 +8175,9 @@ btn.className = "gmPopoverExecBtn"
 + (act.active ? " is-active" : "")
 + (act.contextual ? " is-contextual" : "")
 + (!act.allowed ? " is-disabled" : "");
-btn.setAttribute("data-gm-std-action-exec", act.id);
-btn.setAttribute("data-gm-std-zone", gmZone);
+const isGm = gmExec?.isGmMode !== false;
+btn.setAttribute(isGm ? "data-gm-std-action-exec" : "data-player-std-action-exec", act.id);
+btn.setAttribute(isGm ? "data-gm-std-zone" : "data-player-std-zone", gmZone);
 if (act.active) btn.setAttribute("aria-pressed", "true");
 if (!act.allowed) {
 btn.disabled = true;
@@ -8207,7 +8204,7 @@ wrap.className = "popoverRefList";
 if (gmExec && gmActions.length) {
 const execWrap = appendText(wrap, "div", "");
 execWrap.className = "gmPopoverQuickExec";
-execWrap.setAttribute("data-gm-std-popover", gmZone);
+execWrap.setAttribute(gmExec.isGmMode !== false ? "data-gm-std-popover" : "data-player-std-popover", gmZone);
 const actorLabel = typeof gmExec.getActorName === "function" ? gmExec.getActorName() : (gmExec.actorName || "");
 const headText = (gmZone === "bonus" ? "Execute Bonus Action" : "Execute Standard Action") + (actorLabel ? (" — " + actorLabel) : "");
 appendText(execWrap, "span", headText).className = "gmPopoverQuickExecLabel";
@@ -8263,7 +8260,7 @@ if (!gmExec && item.id === "hide" && profile) {
 detail.appendChild(_agEl("div", "gmPopoverDetailExecRow", null, [
 _agBtn("swActionUseBtn", "Hide attempt", () => {
 if (typeof closeMathPopover === "function") closeMathPopover();
-openHideAttemptDialog({ trigger: opts?.trigger || null, profile, session, title: "Hide", zoneLabel: opts?.zone === "bonus" ? "Bonus action" : "Action" });
+openHideAttemptDialog({ trigger: opts?.trigger || null, profile, session, title: "Hide", zoneLabel: opts?.zone === "bonus" ? "Bonus action" : "Action", zone: opts?.zone === "bonus" ? "bonus" : "action" });
 })
 ]));
 }
@@ -8358,7 +8355,7 @@ const hint = info?.reactionUpgrades?.length
 ? "Select an action or topic to view its SW5e rule and active modifiers."
 : "Select a topic to view its SW5e rule.";
 showMathPopover(trigger, "Reactions", [], "", [], null, pop =>
-renderPopoverRefList(pop, items, hint, { profile, session })
+renderPopoverRefList(pop, items, hint, { profile, session, zone: "reaction", trigger })
 );
 }
 function _openItemInfoLazy(name, item) {

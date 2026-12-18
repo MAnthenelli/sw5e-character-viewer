@@ -1,5 +1,14 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (v1824 -> v1825) — v1825 (2026-12-18)
+
+- Reaction Popover Leakage (application/combat.js): gated createPlayerStandardActionExecuteContext() fallback to action/bonus zones and passed zone: 'reaction' from showReactionInfoDialog().
+- Statblock Multiattack Continuation Visibility (application/play-surface.js): extended _playerInitIsWeaponOrAttackRow() for [data-sb-attack-btn] and remaining multiattack quota steps.
+- Companion Play View Standard Actions & Reset Parity (application/play-surface.js): wired synced Companion initiative execution and Dodging reset cleanup.
+- Clean Sync JS Formatting & Shared Delegation (application/combat.js, application/turn-economy.js): restored ~150+ stripped blank lines/comments in combat.js and delegated consumePlayerCombatSlotIfActive() to spendPlayerCombatTurnSlotPure() (headroom=580.2 KiB).
+- Living-Doc & Version Sync: synced docs/ui/play-surface-and-resources.md, docs/pass-history.md, docs/pass-schedule.md, sw.js, and application/state.js to v1825.
+- Test Hygiene & Real E2E Click-Throughs (tests/invariants/turn-economy.cjs, tests/chromium/turn-economy.cjs): locked §12d guards, real Hide/Lightsaber click-throughs, #openReactionInfo negative control, and unconditional #gmTurnControlBar sibling capture.
+
 ## Maintenance M7P — v1809 (2026-12-17)
 
 - Completed Maintenance M7P (v1518 -> v1809): GM Combat Tracker systemic repair, encounter lazy-catalog hydration & Library Interconnect; Companion Play View, Manager/Editor & trait parity; unified library-shell.js; equipment limits, two-handed 1H hold, casting focus & Object Interaction modal; phased weapon & saving-throw resolution modals with live rider math & Inspiration; UI Census Round 2 convergence; Player Sheet In-Initiative turn-economy mode; test-hygiene ratchets & Step 3 cross-surface smoke_canary; and Drive docs_archive rotation of Phase 7 Reset & M7P history.

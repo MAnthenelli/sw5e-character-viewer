@@ -1,5 +1,14 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix v1827 — v1827 (2026-12-18)
+
+- Restored application/casting.js leading indentation and guarded endConcentration() when releasing a readied concentration power
+- Lazy-delegated 4 combat dialogs (openSecondWindDialog, openSpendHitDieDialog, openArchetypeRollDialog, openZeroHpStopperDialog) from combat.js to play-surface.js (syncJsBytes 3.230 MiB, headroom 583.9 KiB >= 580 KiB)
+- Added SW5e PHB Ch. 9 Guard and Move (up to effective speed) to #readyActionDialog Standard Actions
+- Honored readiedRelease in openWeaponAttack() with inline status notice confirming Reaction spent and single weapon attack only
+- Upgraded #readyActionDialog option titles to clickable .ruleLink.actionGroupOptionTitle buttons opening #infoModal with 40px mobile touch floor
+- Expanded tests/chromium/turn-economy.cjs §8 to verify .ruleLink inspection, weapon readied notice, Guard & Move, concentration power release, and Companion Play View synced Ready/Trigger + Undo
+
 ## Audit Hotfix (v1824 -> v1825) — v1825 (2026-12-18)
 
 - Reaction Popover Leakage (application/combat.js): gated createPlayerStandardActionExecuteContext() fallback to action/bonus zones and passed zone: 'reaction' from showReactionInfoDialog().

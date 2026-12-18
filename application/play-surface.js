@@ -1520,7 +1520,7 @@ function _playerInitBuildOverridesMenu(econ, opts) {
 }
 
 function _playerInitBuildEconPills(econ, opts) {
-  const { isMainSheet, canMutate, onActionSurge, onSwitchMultiattackBranch } = opts;
+  const { isMainSheet, canMutate, onActionSurge, onSwitchMultiattackBranch, onOpenReadyAction, onTriggerReadied } = opts;
   const frag = document.createDocumentFragment();
   const setId = (el, id) => { if (isMainSheet && id) el.id = id; };
 
@@ -1668,13 +1668,36 @@ function _playerInitBuildEconPills(econ, opts) {
     frag.append(surgeBtn);
   }
 
-  // 6b. Non-breaking read-only Readied status pill when present in state (full Ready Action dialog & trigger wired in M7p.49c)
-  if (econ?.readiedAction) {
-    const rPill = document.createElement("span");
-    rPill.className = "gmEconStatusPill is-spent";
-    rPill.dataset.playerReadiedStatus = "true";
-    rPill.textContent = "Readied: " + (econ.readiedAction.actionName || "Action");
-    frag.append(rPill);
+  // 6b. Ready Action & Trigger Readied controls (Pass M7p.49c — mirrors #gmReadyActionBtn / #gmEconTriggerReadiedBtn)
+  const readied = econ?.readiedAction || null;
+  if (readied) {
+    if (canMutate && econ?.canReaction && typeof onTriggerReadied === "function") {
+      const trigBtn = document.createElement("button");
+      trigBtn.type = "button";
+      setId(trigBtn, "playerEconTriggerReadiedBtn");
+      trigBtn.className = "gmEconSlotBtn is-readied";
+      trigBtn.dataset.playerEconReadiedTrigger = "true";
+      trigBtn.textContent = "Trigger Readied (" + (readied.actionName || "Action") + ")";
+      trigBtn.addEventListener("click", ev => onTriggerReadied(readied, ev.currentTarget));
+      frag.append(trigBtn);
+    } else {
+      const rPill = document.createElement("span");
+      setId(rPill, "playerEconTriggerReadiedBtn");
+      rPill.className = "gmEconStatusPill is-spent";
+      rPill.dataset.playerEconReadiedTrigger = "true";
+      rPill.dataset.playerReadiedStatus = "true";
+      rPill.textContent = "Readied: " + (readied.actionName || "Action");
+      frag.append(rPill);
+    }
+  } else if (canMutate && econ?.canAction && typeof onOpenReadyAction === "function") {
+    const readyBtn = document.createElement("button");
+    readyBtn.type = "button";
+    setId(readyBtn, "playerReadyActionBtn");
+    readyBtn.className = "gmEconSlotBtn gmReadyBtn";
+    readyBtn.dataset.playerReadyAction = "true";
+    readyBtn.textContent = "Ready";
+    readyBtn.addEventListener("click", ev => onOpenReadyAction(ev.currentTarget));
+    frag.append(readyBtn);
   }
 
   // 7. Live Turn-State Badges (Disengaged, Dodging) & Lockout / Shocked status notice
@@ -1995,6 +2018,130 @@ function _playerInitTriggerEnter(profile, session, activeSurface) {
   });
 }
 
+function _playerInitApplyReadiedInTx(profile, nextSess, te, readied, turnStamp) {
+  if (!readied) return;
+  if (readied.kind === "standard") {
+    const stdId = String(readied.standardActionId || "").trim().toLowerCase();
+    if ((stdId === "dash" || stdId === "disengage" || stdId === "dodge") && typeof spendActorTurnSlotPure === "function") {
+      spendActorTurnSlotPure(te, stdId, { mutateInPlace: true, turnStamp });
+    }
+    if (stdId === "dodge" && typeof resolveActorTurnEconomy === "function" && typeof conditionEntry === "function") {
+      const eNow = resolveActorTurnEconomy(profile, nextSess, te, { turnStamp });
+      if (!eNow.dodgeSuppressed) {
+        nextSess.effects = Array.isArray(nextSess.effects) ? nextSess.effects : [];
+        if (!nextSess.effects.some(e => e && normalizeName(e.name) === "dodging")) {
+          nextSess.effects.push(conditionEntry("Dodging", 1, false, {
+            id: typeof newID === "function" ? newID() : ("dodging-" + Date.now()),
+            note: "Attacks against you have disadvantage; Dexterity saves have advantage until start of next turn.",
+            persistent: false,
+            durationSpec: { anchor: "startOfOwnNextTurn" },
+            remainingRounds: 1
+          }));
+        }
+      }
+    }
+  } else if (readied.kind === "actionGrant" && typeof resolveResourceEffects === "function") {
+    const rEff = resolveResourceEffects(profile, nextSess);
+    const grants = Array.isArray(rEff?.actionGrants) ? rEff.actionGrants : [];
+    const targetKey = typeof normalizeName === "function"
+      ? normalizeName(readied.actionGrantName || readied.actionName || "")
+      : String(readied.actionGrantName || readied.actionName || "").trim().toLowerCase();
+    const ag = grants.find(g => g && (
+      (readied.actionGrantId && String(g.id || "") === String(readied.actionGrantId)) ||
+      ((typeof normalizeName === "function" ? normalizeName(g.name) : String(g.name || "").toLowerCase()) === targetKey)
+    ));
+    if (ag) {
+      const resId = String(ag.resourceId || ag.cost?.resourceId || "").trim();
+      if (resId) {
+        const amt = Math.max(1, Number(ag.cost?.amount) || 1);
+        nextSess.spent = nextSess.spent || {};
+        nextSess.spent[resId] = (Number(nextSess.spent[resId]) || 0) + amt;
+      }
+      if (ag.toggleEffect?.name && typeof applyToggleEffectGrant === "function") {
+        applyToggleEffectGrant(nextSess, ag, { profile, fallbackTitle: ag.name });
+      }
+    }
+  }
+}
+
+function _playerInitLaunchReadiedAction(readied, triggerBtn, liveProfile, liveSession, activeSurface, isComp = false) {
+  if (!readied || !liveProfile || !liveSession) return;
+  if (readied.kind === "weapon" && typeof openWeaponAttack === "function") {
+    const raging = typeof isRaging === "function" ? isRaging(liveSession) : false;
+    let item = null;
+    let stats = null;
+    if (readied.isUnarmed || readied.weaponId === "unarmed") {
+      item = { id: "unarmed", name: "Unarmed strike", unarmed: true };
+      stats = typeof unarmedWeaponStats === "function" ? unarmedWeaponStats(liveProfile, raging, liveSession) : null;
+    } else if (readied.statblockActionName && Array.isArray(liveProfile.statblock?.actions)) {
+      const sbAct = liveProfile.statblock.actions.find(a => a && a.name === readied.statblockActionName);
+      if (sbAct && typeof buildStatblockWeaponAttackStats === "function") {
+        item = { id: "sb:" + sbAct.name, name: sbAct.name, isStatblockAttack: true, statblockAction: sbAct };
+        stats = buildStatblockWeaponAttackStats(sbAct, liveProfile, liveSession);
+      }
+    } else {
+      const targetName = typeof normalizeName === "function" ? normalizeName(readied.weaponName || readied.actionName) : String(readied.weaponName || readied.actionName || "").toLowerCase();
+      const eq = (liveSession.equipped || []).find(g => g && g.equipped && (
+        (readied.weaponId && g.id === readied.weaponId) ||
+        ((typeof normalizeName === "function" ? normalizeName(g.name) : String(g.name || "").toLowerCase()) === targetName)
+      ));
+      if (eq && typeof weaponStats === "function") {
+        item = eq;
+        stats = weaponStats(liveProfile, eq, raging, liveSession);
+      } else if (typeof resolveConjuredWeapons === "function") {
+        const cw = (resolveConjuredWeapons(liveProfile, liveSession) || []).find(c => c && (
+          (readied.weaponId && c.id === readied.weaponId) ||
+          ((typeof normalizeName === "function" ? normalizeName(c.name) : String(c.name || "").toLowerCase()) === targetName)
+        ));
+        if (cw?.item && cw?.stats) { item = cw.item; stats = cw.stats; }
+      }
+    }
+    if (!item || !stats) {
+      item = { id: "unarmed", name: "Unarmed strike", unarmed: true };
+      stats = typeof unarmedWeaponStats === "function" ? unarmedWeaponStats(liveProfile, raging, liveSession) : null;
+    }
+    if (item && stats) {
+      openWeaponAttack(triggerBtn || null, liveProfile, liveSession, item, stats, "reaction", false, {
+        skipTurnSlotSpend: true,
+        readiedRelease: true,
+        readiedTrigger: String(readied.trigger || "").trim(),
+        sourceLabel: "Readied · single attack"
+      });
+    }
+    return;
+  }
+  if (readied.kind === "power" && typeof openCastChooser === "function") {
+    const castOpts = {
+      readiedRelease: true,
+      lockedLevel: Math.max(0, Math.trunc(Number(readied.castLevel) || 0)),
+      powerPreSpent: true,
+      skipTurnSlotSpend: true,
+      readiedTrigger: String(readied.trigger || "").trim()
+    };
+    if (isComp && activeSurface?.hostAdapter?.castActorAdapter) {
+      castOpts.actorAdapter = activeSurface.hostAdapter.castActorAdapter;
+    }
+    openCastChooser("Reaction", triggerBtn || null, readied.powerName || readied.actionName || "", castOpts);
+    return;
+  }
+  if (readied.kind === "standard") {
+    const stdId = String(readied.standardActionId || "").trim().toLowerCase();
+    if (stdId === "hide" && typeof openHideAttemptDialog === "function") {
+      openHideAttemptDialog({
+        trigger: triggerBtn || null,
+        profile: liveProfile,
+        session: liveSession,
+        surfaceCtx: activeSurface || undefined,
+        title: "Hide (Readied)",
+        zoneLabel: "Reaction",
+        zone: "reaction"
+      });
+    } else if (stdId === "use-object" && typeof openObjectInteractionDialog === "function") {
+      openObjectInteractionDialog(triggerBtn || null, liveProfile, liveSession, { surfaceCtx: activeSurface || undefined });
+    }
+  }
+}
+
 function renderPlayerInitiativeBarImpl(profile, session) {
   if (typeof document === "undefined") return;
   const activeSurface = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
@@ -2159,6 +2306,73 @@ function renderPlayerInitiativeBarImpl(profile, session) {
           const res = selectActorMultiattackBranchPure(profile, prevTe, branchId, { spendAction: false });
           return res.ok ? res.turnEconomy : prevTe;
         });
+      },
+      onOpenReadyAction: triggerBtn => {
+        if (typeof openReadyActionDialog !== "function" || typeof setActorReadiedActionPure !== "function") return;
+        openReadyActionDialog({
+          profile,
+          session,
+          turnEconomy: compEntry.turnEconomy,
+          trigger: triggerBtn,
+          surfaceCtx: activeSurface,
+          onCommit: spec => {
+            let readyRes = null;
+            runCompUpdate("Companion readied " + (spec.actionName || "Action"), (prevTe, ownerNext) => {
+              const cObj = Array.isArray(ownerNext.companions)
+                ? ownerNext.companions.find(c => c && String(c.id) === ownerInfo.compId)
+                : null;
+              readyRes = setActorReadiedActionPure(profile, cObj || session, prevTe, spec, {
+                mutateInPlace: true,
+                syncPlayerCombat: false,
+                round: ownerNext.playerCombat.round
+              });
+              return readyRes.ok ? readyRes.turnEconomy : null;
+            });
+            if (readyRes && !readyRes.ok && typeof notice !== "undefined") {
+              notice = readyRes.blockedReason || "Could not ready companion action.";
+              if (typeof renderFeedback === "function") renderFeedback();
+            }
+          }
+        });
+      },
+      onTriggerReadied: (readiedObj, triggerBtn) => {
+        if (typeof triggerActorReadiedActionPure !== "function") return;
+        let trigRes = null;
+        runCompUpdate("Companion triggered readied " + (readiedObj.actionName || "Action"), (prevTe, ownerNext) => {
+          const cObj = Array.isArray(ownerNext.companions)
+            ? ownerNext.companions.find(c => c && String(c.id) === ownerInfo.compId)
+            : null;
+          const stamp = "pc:" + (Number(ownerNext.playerCombat.turnSeq) || 1);
+          trigRes = triggerActorReadiedActionPure(profile, cObj || session, prevTe, {
+            mutateInPlace: true,
+            syncPlayerCombat: false,
+            turnStamp: stamp
+          });
+          if (trigRes.ok && cObj) {
+            _playerInitApplyReadiedInTx(profile, cObj, trigRes.turnEconomy, trigRes.readiedAction || readiedObj, stamp);
+            return trigRes.turnEconomy;
+          }
+          if (trigRes.reason === "readied-power-concentration-lost") return trigRes.turnEconomy;
+          return null;
+        });
+        if (trigRes && !trigRes.ok) {
+          if (typeof notice !== "undefined") {
+            notice = trigRes.blockedReason || "Could not trigger readied action.";
+            if (typeof renderFeedback === "function") renderFeedback();
+          }
+          return;
+        }
+        if (trigRes && trigRes.ok) {
+          const liveActor = typeof resolvePlaySurfaceActor === "function" ? resolvePlaySurfaceActor(profile, session) : null;
+          _playerInitLaunchReadiedAction(
+            trigRes.readiedAction || readiedObj,
+            triggerBtn,
+            liveActor?.profile || profile,
+            liveActor?.session || session,
+            activeSurface,
+            true
+          );
+        }
       }
     }));
 
@@ -2365,6 +2579,64 @@ function renderPlayerInitiativeBarImpl(profile, session) {
         const res = selectActorMultiattackBranchPure(prof || profile, next.playerCombat.turnEconomy, branchId, { spendAction: false });
         if (res.ok) next.playerCombat.turnEconomy = res.turnEconomy;
       });
+    },
+    onOpenReadyAction: triggerBtn => {
+      if (typeof openReadyActionDialog !== "function" || typeof setActorReadiedActionPure !== "function") return;
+      openReadyActionDialog({
+        profile,
+        session,
+        turnEconomy: pc.turnEconomy,
+        trigger: triggerBtn,
+        surfaceCtx: activeSurface,
+        onCommit: spec => {
+          let readyRes = null;
+          update("Readied " + (spec.actionName || "Action"), (next, prof) => {
+            if (!next.playerCombat?.active) return;
+            readyRes = setActorReadiedActionPure(prof || profile, next, next.playerCombat.turnEconomy, spec, {
+              mutateInPlace: true,
+              round: next.playerCombat.round
+            });
+          });
+          if (readyRes && !readyRes.ok && typeof notice !== "undefined") {
+            notice = readyRes.blockedReason || "Could not ready action.";
+            if (typeof renderFeedback === "function") renderFeedback();
+          }
+        }
+      });
+    },
+    onTriggerReadied: (readiedObj, triggerBtn) => {
+      if (typeof triggerActorReadiedActionPure !== "function") return;
+      let trigRes = null;
+      const actionLabel = readiedObj.actionName || "Action";
+      update("Triggered Readied: " + actionLabel, (next, prof) => {
+        if (!next.playerCombat?.active) return;
+        const stamp = "pc:" + (Number(next.playerCombat.turnSeq) || 1);
+        trigRes = triggerActorReadiedActionPure(prof || profile, next, next.playerCombat.turnEconomy, {
+          mutateInPlace: true,
+          turnStamp: stamp
+        });
+        if (trigRes.ok) {
+          _playerInitApplyReadiedInTx(prof || profile, next, trigRes.turnEconomy, trigRes.readiedAction || readiedObj, stamp);
+        }
+      });
+      if (trigRes && !trigRes.ok) {
+        if (typeof notice !== "undefined") {
+          notice = trigRes.blockedReason || "Could not trigger readied action.";
+          if (typeof renderFeedback === "function") renderFeedback();
+        }
+        return;
+      }
+      if (trigRes && trigRes.ok) {
+        const liveChar = typeof currentCharacter === "function" ? currentCharacter() : null;
+        _playerInitLaunchReadiedAction(
+          trigRes.readiedAction || readiedObj,
+          triggerBtn,
+          liveChar?.profile || profile,
+          liveChar?.session || session,
+          activeSurface,
+          false
+        );
+      }
     }
   }));
 
@@ -2706,8 +2978,9 @@ upgradeBadge: (zone === "action" && bonusUpgrades.has(d.id)) ? "Bonus" : ""
 });
 },
 executeAction(actionId, execOpts = {}) {
+const skipSlotSpend = Boolean(execOpts.skipSlotSpend);
 const spendZone = execOpts.zone === "bonus" ? "bonus" : "action";
-const zoneLabel = spendZone === "bonus" ? "Bonus Action" : "Action";
+const zoneLabel = skipSlotSpend ? "Reaction" : (spendZone === "bonus" ? "Bonus Action" : "Action");
 if (actionId === "hide") {
 openHideAttemptDialog({
 trigger: execOpts.trigger || null,
@@ -2726,7 +2999,7 @@ if (isComp) {
 } else {
   update("Dash (" + zoneLabel + " — movement doubled)", (next, prof) => {
     if (!next.playerCombat?.active) return;
-    consumePlayerCombatSlotIfActive(next, prof || profile, spendZone);
+    if (!skipSlotSpend) consumePlayerCombatSlotIfActive(next, prof || profile, spendZone);
     next.playerCombat.turnEconomy = spendActorTurnSlotPure(next.playerCombat.turnEconomy, "dash").turnEconomy;
   });
 }
@@ -2738,7 +3011,7 @@ if (isComp) {
 } else {
   update("Disengage (" + zoneLabel + ")", (next, prof) => {
     if (!next.playerCombat?.active) return;
-    consumePlayerCombatSlotIfActive(next, prof || profile, spendZone);
+    if (!skipSlotSpend) consumePlayerCombatSlotIfActive(next, prof || profile, spendZone);
     next.playerCombat.turnEconomy = spendActorTurnSlotPure(next.playerCombat.turnEconomy, "disengage").turnEconomy;
   });
 }
@@ -2750,7 +3023,7 @@ if (isComp) {
 } else {
   update("Dodge (" + zoneLabel + ")", (next, prof) => {
     if (!next.playerCombat?.active) return;
-    consumePlayerCombatSlotIfActive(next, prof || profile, spendZone);
+    if (!skipSlotSpend) consumePlayerCombatSlotIfActive(next, prof || profile, spendZone);
     next.playerCombat.turnEconomy = spendActorTurnSlotPure(next.playerCombat.turnEconomy, "dodge").turnEconomy;
     const eNow = resolveActorTurnEconomy(prof || profile, next, next.playerCombat.turnEconomy, { turnStamp: "pc:" + (Number(next.playerCombat.turnSeq) || 1) });
     if (!eNow.dodgeSuppressed) {
@@ -2776,7 +3049,7 @@ if (isComp) {
 } else {
   update(label + " (" + zoneLabel + ")", (next, prof) => {
     if (!next.playerCombat?.active) return;
-    consumePlayerCombatSlotIfActive(next, prof || profile, spendZone);
+    if (!skipSlotSpend) consumePlayerCombatSlotIfActive(next, prof || profile, spendZone);
   });
 }
 return { ok: true, actionId, zoneSpent: spendZone };
@@ -2786,3 +3059,677 @@ return null;
 };
 }
 
+
+/* Shared Ready Action Dialog (#readyActionDialog — Pass M7p.49c / M7p.49d) */
+function openReadyActionDialogImpl(opts = {}) {
+  if (typeof document === "undefined" || typeof createModalFrame !== "function") return null;
+  const existing = document.getElementById("readyActionDialog");
+  if (existing && existing.open) return existing;
+  if (existing) existing.remove();
+
+  const activeSurf = opts.surfaceCtx || (typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null);
+  const liveActor = (typeof resolvePlaySurfaceActor === "function" && (!opts.profile || !opts.session))
+    ? resolvePlaySurfaceActor(opts.profile || null, opts.session || null)
+    : null;
+  const profile = opts.profile || liveActor?.profile || (typeof currentCharacter === "function" ? currentCharacter()?.profile : null);
+  const session = opts.session || liveActor?.session || (typeof currentCharacter === "function" ? currentCharacter()?.session : null);
+  if (!profile || !session) return null;
+
+  const trigger = opts.trigger || null;
+  const { dialog, form, body, cancel, confirm } = createModalFrame("Ready an Action", trigger, { size: "reading" });
+  dialog.id = "readyActionDialog";
+  dialog.dataset.modalKind = "readyAction";
+  if (activeSurf && typeof bindDialogPlaySurfaceContext === "function") {
+    bindDialogPlaySurfaceContext(dialog, activeSurf);
+  }
+
+  const mkEl = (parent, tag, cls = "", txt = "") => {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (txt) el.textContent = txt;
+    if (parent) parent.appendChild(el);
+    return el;
+  };
+
+  // 1. Collect Weapons (equipped + conjured + statblock attacks + Unarmed strike)
+  const weaponOptions = [];
+  const isSb = Boolean(typeof isStatblockProfile === "function" && isStatblockProfile(profile));
+  const raging = typeof isRaging === "function" ? isRaging(session) : false;
+  if (isSb && Array.isArray(profile.statblock?.actions)) {
+    for (const act of profile.statblock.actions) {
+      if (!act || !act.name || !act.attack) continue;
+      const toHit = Number.isFinite(Number(act.attack.toHit)) ? ("+" + Number(act.attack.toHit) + " to hit") : "";
+      const dmg = Array.isArray(act.attack.hits) && act.attack.hits.length
+        ? act.attack.hits.map(h => [h.formula, h.type].filter(Boolean).join(" ")).join(" + ")
+        : "";
+      weaponOptions.push({
+        key: "weapon:sb:" + act.name,
+        kind: "weapon",
+        actionName: act.name,
+        weaponName: act.name,
+        statblockActionName: act.name,
+        summary: [toHit, dmg].filter(Boolean).join(" · ") || "Single weapon attack",
+        badge: "Single attack",
+        disabled: false,
+        disabledReason: ""
+      });
+    }
+  } else {
+    const seenWep = new Set();
+    for (const it of (Array.isArray(session.equipped) ? session.equipped : [])) {
+      if (!it || !it.equipped) continue;
+      const rule = typeof itemRule === "function" ? itemRule(it.name, it) : null;
+      if (typeof equipmentGroup === "function" && equipmentGroup(rule) !== "weapon") continue;
+      const st = typeof weaponStats === "function" ? weaponStats(profile, it, raging, session) : null;
+      if (!st) continue;
+      const key = "weapon:" + (it.id || it.name);
+      if (seenWep.has(key)) continue;
+      seenWep.add(key);
+      const hitStr = typeof _weaponToHitDisplay === "function" ? (_weaponToHitDisplay(st) + " to hit") : "";
+      const dmgStr = typeof damageNotation === "function" ? damageNotation(st) : "";
+      weaponOptions.push({
+        key,
+        kind: "weapon",
+        actionName: it.name,
+        weaponId: it.id || "",
+        weaponName: it.name,
+        itemRef: it,
+        summary: [hitStr, dmgStr].filter(Boolean).join(" · ") || "Single weapon attack",
+        badge: st.ranged ? "Ranged · 1 atk" : "Melee · 1 atk",
+        disabled: false,
+        disabledReason: ""
+      });
+    }
+    if (typeof resolveConjuredWeapons === "function") {
+      for (const cw of (resolveConjuredWeapons(profile, session) || [])) {
+        if (!cw?.item || !cw?.stats) continue;
+        const key = "weapon:conj:" + (cw.id || cw.name);
+        if (seenWep.has(key)) continue;
+        seenWep.add(key);
+        const hitStr = typeof _weaponToHitDisplay === "function" ? (_weaponToHitDisplay(cw.stats) + " to hit") : "";
+        const dmgStr = typeof damageNotation === "function" ? damageNotation(cw.stats) : "";
+        weaponOptions.push({
+          key,
+          kind: "weapon",
+          actionName: cw.name,
+          weaponId: cw.id || "",
+          weaponName: cw.name,
+          itemRef: cw.item,
+          summary: [hitStr, dmgStr].filter(Boolean).join(" · ") || "Single weapon attack",
+          badge: "Conjured · 1 atk",
+          disabled: false,
+          disabledReason: ""
+        });
+      }
+    }
+  }
+  const unarmedSt = typeof unarmedWeaponStats === "function" ? unarmedWeaponStats(profile, raging, session) : null;
+  const unarmedHit = unarmedSt && typeof _weaponToHitDisplay === "function" ? (_weaponToHitDisplay(unarmedSt) + " to hit") : "";
+  const unarmedDmg = unarmedSt && typeof damageNotation === "function" ? damageNotation(unarmedSt) : "1 + STR kinetic";
+  weaponOptions.push({
+    key: "weapon:unarmed",
+    kind: "weapon",
+    actionName: "Unarmed strike",
+    weaponId: "unarmed",
+    weaponName: "Unarmed strike",
+    isUnarmed: true,
+    summary: [unarmedHit, unarmedDmg].filter(Boolean).join(" · "),
+    badge: "Melee · 1 atk",
+    disabled: false,
+    disabledReason: ""
+  });
+
+  // 2. Collect 1-Action Powers
+  const powerOptions = [];
+  if (typeof knownPowerRecords === "function") {
+    const allPowers = knownPowerRecords(profile, "", session) || [];
+    const oneActionPowers = allPowers.filter(pw => {
+      if (!pw || !pw.name) return false;
+      if (typeof isAttackActionRiderPower === "function" && isAttackActionRiderPower(pw)) return false;
+      if (typeof isLongerCastingPeriod === "function" && isLongerCastingPeriod(pw)) return false;
+      if (typeof powerMatchesCastingPeriod === "function") return powerMatchesCastingPeriod(pw, "Action");
+      return String(pw.castingPeriod || "").trim().toLowerCase() === "action";
+    });
+    for (const pw of oneActionPowers) {
+      const rawCastOpts = typeof powerCastOptions === "function" ? powerCastOptions(profile, session, pw) : [];
+      const levelChoices = [];
+      const seenLvls = new Set();
+      for (const co of rawCastOpts) {
+        if (!co || co.freeCastId) continue;
+        const lvl = Math.max(0, Math.trunc(Number(co.level) || 0));
+        if (seenLvls.has(lvl)) continue;
+        seenLvls.add(lvl);
+        levelChoices.push({
+          level: lvl,
+          cost: Math.max(0, Math.trunc(Number(co.cost) || 0)),
+          disabled: Boolean(co.disabled),
+          reason: String(co.reason || "")
+        });
+      }
+      if (!levelChoices.length) {
+        const baseLvl = Math.max(0, Math.trunc(Number(pw.level) || 0));
+        levelChoices.push({
+          level: baseLvl,
+          cost: baseLvl > 0 ? (baseLvl + 1) : 0,
+          disabled: false,
+          reason: ""
+        });
+      }
+      const firstUsable = levelChoices.find(c => !c.disabled) || levelChoices[0];
+      const anyAffordable = levelChoices.some(c => !c.disabled);
+      const compact = typeof formatPowerCompactSummary === "function" ? formatPowerCompactSummary(pw, null, profile, session) : "";
+      powerOptions.push({
+        key: "power:" + pw.name,
+        kind: "power",
+        isPower: true,
+        actionName: pw.name,
+        powerName: pw.name,
+        powerRef: pw,
+        powerType: String(pw.type || "Force"),
+        castingPeriod: String(pw.castingPeriod || "Action"),
+        powerRequiresConcentration: Boolean(pw.concentration),
+        levelChoices,
+        selectedLevel: firstUsable.level,
+        selectedCost: firstUsable.cost,
+        summary: compact || ((pw.type || "Power") + (pw.level ? (" · Level " + pw.level) : " · At-will")),
+        badge: pw.concentration ? (pw.type + " · Conc.") : (pw.type || "Power"),
+        disabled: !anyAffordable,
+        disabledReason: anyAffordable ? "" : (firstUsable.reason || "Insufficient power points")
+      });
+    }
+  }
+
+  // 3. Collect usable 1-action feature actionGrants
+  const grantOptions = [];
+  if (typeof resolveResourceEffects === "function") {
+    const rEff = resolveResourceEffects(profile, session);
+    const grants = Array.isArray(rEff?.actionGrants) ? rEff.actionGrants : [];
+    const resources = typeof characterResources === "function" ? characterResources(profile, session) : [];
+    const seenGrants = new Set();
+    for (const ag of grants) {
+      if (!ag || !ag.name) continue;
+      const zone = String(ag.zone || ag.actionZone || "action").trim().toLowerCase();
+      if (zone !== "action") continue;
+      const norm = typeof normalizeName === "function" ? normalizeName(ag.name) : ag.name.toLowerCase();
+      if (seenGrants.has(norm)) continue;
+      seenGrants.add(norm);
+      const resId = String(ag.resourceId || ag.cost?.resourceId || "").trim();
+      const linked = resId ? resources.find(r => r && r.id === resId) : null;
+      const depleted = Boolean(linked && Number(linked.value) <= 0);
+      grantOptions.push({
+        key: "actionGrant:" + (ag.id || norm),
+        kind: "actionGrant",
+        actionName: ag.name,
+        actionGrantId: String(ag.id || norm),
+        actionGrantName: ag.name,
+        grantRef: ag,
+        summary: String(ag.summary || ag.selfNote || ag.note || "1-action feature").trim(),
+        badge: linked ? (linked.value + "/" + linked.max + " left") : "Feature",
+        disabled: depleted,
+        disabledReason: depleted ? "No uses remaining" : ""
+      });
+    }
+  }
+
+  // 4. Standard Actions (SW5e Player's Handbook Ch. 9 — excluding Ready itself)
+  const econNow = (opts.turnEconomy && typeof resolveActorTurnEconomy === "function")
+    ? resolveActorTurnEconomy(profile, session, opts.turnEconomy)
+    : null;
+  const effWalkSpeed = Number.isFinite(Number(econNow?.movement?.walk))
+    ? Math.max(0, Math.trunc(Number(econNow.movement.walk)))
+    : (typeof effectiveSpeed === "function" ? Math.max(0, Math.trunc(Number(effectiveSpeed(profile, session)?.walk ?? 30))) : 30);
+  const standardOptions = [
+    { id: "dash", name: "Dash", summary: "Double your remaining movement speed when triggered.", fullRuleText: "When you take the Dash action, you gain extra movement for the current turn. The increase equals your speed, after applying any modifiers." },
+    { id: "disengage", name: "Disengage", summary: "Your movement doesn't provoke opportunity attacks for the rest of the turn.", fullRuleText: "If you take the Disengage action, your movement doesn't provoke opportunity attacks for the rest of the turn." },
+    { id: "dodge", name: "Dodge", summary: "Attacks against you have disadvantage; Dexterity saves have advantage until start of next turn.", fullRuleText: "Until the start of your next turn, any attack roll made against you has disadvantage if you can see the attacker, and you make Dexterity saving throws with advantage. You lose this benefit if you are incapacitated or if your speed drops to 0.", disabled: Boolean(econNow?.dodgeSuppressed), disabledReason: "Dodge suppressed (incapacitated or speed 0)" },
+    { id: "guard", name: "Guard", summary: "Defend an ally within 5 ft: attacks against them have disadvantage, and you can intercept a hit (max damage).", fullRuleText: "You can defend an ally within 5 feet of you. Until the start of your next turn, any attack roll made against the guarded ally has disadvantage if you can see the attacker, as long as the ally is within 5 feet of you. Additionally, if an attack would hit the guarded ally, you can instead have it hit you (no action required). If you do so, the attacker chooses the maximum amount of damage instead of rolling." },
+    { id: "help", name: "Help", summary: "Grant an ally advantage on their next ability check or attack roll against a target within 5 ft.", fullRuleText: "You can lend your aid to another creature in the completion of a task. The ally you aid gains advantage on the next ability check it makes to perform the task, or on the next attack roll against a target within 5 feet of you." },
+    { id: "hide", name: "Hide", summary: "Make a Dexterity (Stealth) check to attempt to become Hidden.", fullRuleText: "When you take the Hide action, you make a Dexterity (Stealth) check in an attempt to hide, following the rules for hiding." },
+    { id: "move", name: "Move (" + effWalkSpeed + " ft)", summary: "Move up to your speed (" + effWalkSpeed + " ft) in response to the trigger.", fullRuleText: "SW5e Player's Handbook Ch. 9 (Ready): Choose to move up to your speed in response to your perceivable trigger using your reaction.", disabled: effWalkSpeed <= 0, disabledReason: "Speed is 0 ft" },
+    { id: "search", name: "Search", summary: "Devote attention to finding something (Perception or Investigation).", fullRuleText: "When you take the Search action, you devote your attention to finding something. Depending on the nature of your search, the GM might have you make a Wisdom (Perception) check or an Intelligence (Investigation) check." },
+    { id: "use-object", name: "Use an Object", summary: "Interact with an object or use an item that requires an action.", fullRuleText: "When an object requires your action for its use, you take the Use an Object action. This action is also useful when you want to interact with more than one object on your turn." }
+  ].map(st => ({
+    fullRuleText: st.fullRuleText,
+    key: "standard:" + st.id,
+    kind: "standard",
+    actionName: st.name,
+    standardActionId: st.id,
+    summary: st.summary,
+    badge: "Standard",
+    disabled: Boolean(st.disabled),
+    disabledReason: String(st.disabledReason || "")
+  }));
+
+  const categories = [
+    { id: "weapon", label: "Weapons", items: weaponOptions },
+    { id: "power", label: "1-Action Powers", items: powerOptions },
+    { id: "actionGrant", label: "Features", items: grantOptions },
+    { id: "standard", label: "Standard Actions", items: standardOptions }
+  ];
+
+  const activeConcs = typeof activeConcentrations === "function"
+    ? activeConcentrations(session)
+    : (session.concentration ? [session.concentration] : []);
+
+  let activeCat = categories.find(c => c.items.length > 0)?.id || "standard";
+  let selectedOpt = (categories.find(c => c.id === activeCat)?.items || []).find(o => !o.disabled) || null;
+
+  // Trigger section (accessible label + text input + quick-pick chips)
+  const triggerField = mkEl(body, "label", "");
+  triggerField.setAttribute("for", "readyActionTriggerInput");
+  triggerField.textContent = "Perceivable Trigger (required)";
+  const triggerInput = mkEl(triggerField, "input", "");
+  triggerInput.type = "text";
+  triggerInput.id = "readyActionTriggerInput";
+  triggerInput.placeholder = "e.g., An enemy moves within range";
+  triggerInput.autocomplete = "off";
+  if (opts.defaultTrigger) triggerInput.value = String(opts.defaultTrigger);
+
+  const presetWrap = mkEl(body, "div", "swPropChips");
+  presetWrap.setAttribute("role", "group");
+  presetWrap.setAttribute("aria-label", "Quick-pick triggers");
+  const triggerPresets = ["Enemy enters range", "Enemy attacks an ally", "Target leaves cover", "Door opens"];
+  for (const preset of triggerPresets) {
+    const chip = mkEl(presetWrap, "button", "swPropChip", preset);
+    chip.type = "button";
+    chip.dataset.readyTriggerPreset = preset;
+    chip.setAttribute("aria-pressed", "false");
+    chip.addEventListener("click", () => {
+      triggerInput.value = preset;
+      for (const b of presetWrap.querySelectorAll("button")) {
+        b.setAttribute("aria-pressed", String(b.dataset.readyTriggerPreset === preset));
+      }
+      syncConfirmState();
+    });
+  }
+
+  // Category pill bar
+  const catBar = mkEl(body, "div", "swPropChips");
+  catBar.id = "readyActionCategoryTabs";
+  catBar.setAttribute("role", "group");
+  catBar.setAttribute("aria-label", "Ready action category");
+
+  // Category rule notice box
+  const noticeBox = mkEl(body, "div", "auditCard");
+  noticeBox.id = "readyActionRuleNotice";
+  noticeBox.setAttribute("role", "status");
+
+  // Option list container
+  const listHost = mkEl(body, "div", "actionGroupOptionList");
+  listHost.id = "readyActionOptionList";
+
+  confirm.id = "readyActionConfirmBtn";
+  confirm.type = "submit";
+
+  const getSelectedLevelChoice = opt => {
+    if (!opt || opt.kind !== "power") return null;
+    return (opt.levelChoices || []).find(c => c.level === opt.selectedLevel) || opt.levelChoices?.[0] || null;
+  };
+
+  const syncConfirmState = () => {
+    const trigText = triggerInput.value.trim();
+    const lvlChoice = getSelectedLevelChoice(selectedOpt);
+    const blocked = !selectedOpt || selectedOpt.disabled || (lvlChoice && lvlChoice.disabled) || !trigText;
+    confirm.disabled = Boolean(blocked);
+    if (selectedOpt && selectedOpt.kind === "power" && lvlChoice && lvlChoice.cost > 0) {
+      confirm.textContent = "Ready Power (" + lvlChoice.cost + " pts · 1 Action)";
+    } else if (selectedOpt) {
+      confirm.textContent = "Ready " + selectedOpt.actionName + " (1 Action)";
+    } else {
+      confirm.textContent = "Ready Action (1 Action)";
+    }
+  };
+
+  triggerInput.addEventListener("input", () => {
+    const val = triggerInput.value.trim();
+    for (const b of presetWrap.querySelectorAll("button")) {
+      b.setAttribute("aria-pressed", String(b.dataset.readyTriggerPreset === val));
+    }
+    syncConfirmState();
+  });
+
+  const renderCategoryContent = () => {
+    catBar.replaceChildren();
+    for (const cat of categories) {
+      const btn = mkEl(catBar, "button", "swPropChip", cat.label + " (" + cat.items.length + ")");
+      btn.type = "button";
+      btn.dataset.readyCategory = cat.id;
+      btn.setAttribute("aria-pressed", String(cat.id === activeCat));
+      btn.addEventListener("click", () => {
+        activeCat = cat.id;
+        if (!selectedOpt || selectedOpt.kind !== activeCat) {
+          selectedOpt = cat.items.find(o => !o.disabled) || null;
+        }
+        renderCategoryContent();
+      });
+    }
+
+    // Rule notice per category
+    noticeBox.replaceChildren();
+    noticeBox.className = "auditCard";
+    if (activeCat === "weapon") {
+      mkEl(noticeBox, "span", "muted", "SW5e Player's Handbook Ch. 9: A readied Attack action makes a single weapon attack (no Extra Attack or Multiattack).");
+    } else if (activeCat === "power") {
+      noticeBox.className = "auditCard is-missing";
+      mkEl(noticeBox, "div", "", "SW5e Player's Handbook Ch. 9: Readying a 1-action power casts it immediately (spending power points now) and holds its energy using Concentration until triggered or the start of your next turn.");
+      if (activeConcs.length) {
+        mkEl(noticeBox, "div", "importWarning", "Warning: Readying a power requires Concentration and will break your current concentration on " + activeConcs.join(" & ") + ".");
+      }
+    } else if (activeCat === "actionGrant") {
+      mkEl(noticeBox, "span", "muted", "Select a usable 1-action class, species, or feat feature to release using your Reaction when the trigger occurs.");
+    } else {
+      mkEl(noticeBox, "span", "muted", "Standard 1-action options (excluding Ready) and Move up to your speed. Released using your Reaction when the trigger occurs.");
+    }
+
+    listHost.replaceChildren();
+    const items = categories.find(c => c.id === activeCat)?.items || [];
+    if (!items.length) {
+      const empty = mkEl(listHost, "p", "muted", activeCat === "power" ? "No known 1-action powers available." : "No options available in this category.");
+      empty.style.padding = "10px 4px";
+      syncConfirmState();
+      return;
+    }
+
+    for (const opt of items) {
+      const isSelected = Boolean(selectedOpt && selectedOpt.key === opt.key);
+      const card = mkEl(listHost, "div", "actionGroupOptionCard" + (isSelected ? " is-active" : "") + (opt.disabled ? " is-disabled" : ""));
+      card.dataset.readyOptionKey = opt.key;
+      const main = mkEl(card, "div", "actionGroupOptionMain");
+      const head = mkEl(main, "div", "actionGroupOptionHead");
+      const titleBtn = mkEl(head, "button", "ruleLink actionGroupOptionTitle", opt.actionName);
+      titleBtn.type = "button";
+      titleBtn.addEventListener("click", () => {
+        if (opt.kind === "power" && opt.powerRef && typeof showPowerInfo === "function") {
+          showPowerInfo(opt.powerRef, { trigger: titleBtn });
+        } else if (opt.kind === "weapon" && !opt.isUnarmed && !opt.statblockActionName && typeof showItem === "function") {
+          showItem(opt.weaponName || opt.actionName, opt.itemRef || null, { trigger: titleBtn });
+        } else if (opt.kind === "actionGrant" && opt.grantRef?.source && typeof openRuleElement === "function") {
+          openRuleElement(opt.grantRef.source, { trigger: titleBtn });
+        } else if (typeof showInfo === "function") {
+          const facts = [["Category", opt.badge || opt.kind]];
+          if (opt.summary) facts.push(["Summary", opt.summary]);
+          showInfo(opt.actionName, facts, opt.fullRuleText || opt.summary || "", { trigger: titleBtn });
+        }
+      });
+      const badges = mkEl(head, "span", "actionGroupOptionBadges");
+      if (opt.badge) mkEl(badges, "span", "gmEconStatusPill " + (opt.disabled ? "is-spent" : "is-ready"), opt.badge);
+      if (opt.summary) mkEl(main, "div", "actionGroupOptionSummary", opt.summary);
+
+      // Power level/upcast pills (zero <select>)
+      if (opt.kind === "power" && Array.isArray(opt.levelChoices) && opt.levelChoices.length) {
+        const lvlRow = mkEl(main, "div", "swPropChips");
+        lvlRow.setAttribute("role", "group");
+        lvlRow.setAttribute("aria-label", opt.actionName + " cast level");
+        for (const lc of opt.levelChoices) {
+          const lbl = lc.level === 0 ? "At-will (0 pts)" : ("Lv " + lc.level + " (" + lc.cost + " pts)");
+          const pill = mkEl(lvlRow, "button", "swPropChip", lbl);
+          pill.type = "button";
+          pill.dataset.readyPowerLevel = String(lc.level);
+          pill.disabled = Boolean(lc.disabled);
+          pill.setAttribute("aria-pressed", String(isSelected && opt.selectedLevel === lc.level));
+          if (lc.disabled && lc.reason) pill.setAttribute("aria-label", lbl + " — " + lc.reason);
+          pill.addEventListener("click", () => {
+            opt.selectedLevel = lc.level;
+            opt.selectedCost = lc.cost;
+            selectedOpt = opt;
+            renderCategoryContent();
+          });
+        }
+      }
+
+      const right = mkEl(card, "div", "actionGroupOptionRight");
+      const selBtn = mkEl(
+        right,
+        "button",
+        "swActionUseBtn actionGroupOptionBtn" + (isSelected ? " is-primary-choice" : ""),
+        isSelected ? "Selected" : "Select"
+      );
+      selBtn.type = "button";
+      selBtn.disabled = Boolean(opt.disabled);
+      selBtn.setAttribute("aria-pressed", String(isSelected));
+      if (opt.disabled && opt.disabledReason) {
+        selBtn.setAttribute("aria-label", opt.actionName + " — " + opt.disabledReason);
+        mkEl(right, "span", "actionGroupOptionCue", opt.disabledReason);
+      }
+      selBtn.addEventListener("click", () => {
+        selectedOpt = opt;
+        renderCategoryContent();
+      });
+    }
+    syncConfirmState();
+  };
+
+  renderCategoryContent();
+
+  form.addEventListener("submit", ev => {
+    ev.preventDefault();
+    const trigText = triggerInput.value.trim();
+    const lvlChoice = getSelectedLevelChoice(selectedOpt);
+    if (!selectedOpt || selectedOpt.disabled || (lvlChoice && lvlChoice.disabled) || !trigText) return;
+
+    const spec = {
+      kind: selectedOpt.kind,
+      actionName: selectedOpt.actionName,
+      trigger: trigText
+    };
+    if (selectedOpt.kind === "weapon") {
+      spec.weaponId = selectedOpt.weaponId || "";
+      spec.weaponName = selectedOpt.weaponName || selectedOpt.actionName;
+      if (selectedOpt.isUnarmed) spec.isUnarmed = true;
+      if (selectedOpt.statblockActionName) spec.statblockActionName = selectedOpt.statblockActionName;
+    } else if (selectedOpt.kind === "power") {
+      spec.isPower = true;
+      spec.powerName = selectedOpt.powerName;
+      spec.powerType = selectedOpt.powerType;
+      spec.castLevel = lvlChoice ? lvlChoice.level : 0;
+      spec.pointCost = lvlChoice ? lvlChoice.cost : 0;
+      spec.powerRequiresConcentration = Boolean(selectedOpt.powerRequiresConcentration);
+      spec.castingPeriod = selectedOpt.castingPeriod || "Action";
+      spec.spendPoints = spec.castLevel >= 1;
+    } else if (selectedOpt.kind === "actionGrant") {
+      spec.actionGrantId = selectedOpt.actionGrantId;
+      spec.actionGrantName = selectedOpt.actionGrantName;
+    } else if (selectedOpt.kind === "standard") {
+      spec.standardActionId = selectedOpt.standardActionId;
+    }
+
+    dialog.close();
+    if (typeof opts.onCommit === "function") {
+      opts.onCommit(spec);
+    } else if (typeof update === "function" && typeof setActorReadiedActionPure === "function") {
+      update("Readied " + spec.actionName, (next, prof) => {
+        if (!next.playerCombat?.active) return;
+        setActorReadiedActionPure(prof || profile, next, next.playerCombat.turnEconomy, spec, {
+          mutateInPlace: true,
+          round: next.playerCombat.round
+        });
+      });
+    }
+  });
+
+  dialog.showModal();
+  triggerInput.focus();
+  return dialog;
+}
+
+// --- Lazy-delegated combat dialogs (moved from combat.js for sync JS budget headroom) ---
+function openSecondWindDialogImpl(trigger) {
+const {profile,session}=_ca()||{};if(!profile)return;
+const swLvl = typeof multiclassScaledLevel === "function" ? multiclassScaledLevel(profile, session, "Fighter", "Second Wind") : (profile.level || 1);
+const {dialog, form, body, note, confirm} = createModalFrame("Second Wind", trigger);
+confirm.textContent = "Heal & spend use";
+note("Bonus action (once per short rest): roll 1d10 and add your fighter level (+" + swLvl + ") to regain hit points.");
+const maxHPNow = hitPointMaximum(profile, session);
+const curHPNow = session.hp;
+const dieField = createDieRollField(body, {
+diceCount: 1,
+dieSides: 10,
+modifier: swLvl,
+modifierLabel: "Level",
+unit: "HP",
+label: "Second Wind die (1d10)",
+impactPreview: (raw, total) => total ? ("HP " + curHPNow + " → " + Math.min(maxHPNow, curHPNow + total) + " / " + maxHPNow) : ("Current HP " + curHPNow + " / " + maxHPNow),
+onChange: (raw, total) => { confirm.textContent = total ? ("Heal +" + total + " HP") : "Heal & spend use"; }
+});
+form.addEventListener("submit", event => {
+event.preventDefault();
+const amount = dieField.getTotal();
+if (!Number.isFinite(amount)) return;
+dialog.close();
+update("Second Wind · +" + amount + " HP", (next, prof) => {
+next.spent.secondWind = (next.spent.secondWind || 0) + 1;
+recoverHP(next, amount, hitPointMaximum(prof, next));
+});
+});
+dialog.showModal();
+dieField.input.focus();
+}
+
+function openSpendHitDieDialogImpl(title, timingLabel, trigger) {
+const {profile,session}=_ca()||{};if(!profile)return;
+const hdLeft = session.hitDice || 0;
+if (hdLeft <= 0) return;
+const dieSize = profile.hitDie || 8;
+const conMod = modifier(effectiveScores(profile, session).Constitution);
+const minFloor = typeof resolveHpEffects === "function" ? (resolveHpEffects(profile, session).hitDieMin || 0) : 0;
+const durable = minFloor > 0;
+const {dialog, form, body, note, confirm} = createModalFrame(title, trigger);
+confirm.textContent = "Spend 1 Hit Die & Heal";
+note(timingLabel + " · Spend 1 Hit Die (" + hdLeft + "/" + profile.level + " d" + dieSize + " left) to roll 1d" + dieSize + " and add your Constitution modifier (" + signed(conMod) + ")" + (durable ? " (Durable minimum " + minFloor + ")." : "."));
+const maxHPNow = hitPointMaximum(profile, session);
+const curHPNow = session.hp;
+const dieField = createDieRollField(body, {
+diceCount: 1,
+dieSides: dieSize,
+modifier: conMod,
+modifierLabel: "Constitution",
+minFloor,
+unit: "HP",
+label: "Hit Die roll (1d" + dieSize + ")",
+impactPreview: (raw, total) => total ? ("HP " + curHPNow + " → " + Math.min(maxHPNow, curHPNow + total) + " / " + maxHPNow + " · HD " + hdLeft + " → " + (hdLeft - 1)) : ("Current HP " + curHPNow + "/" + maxHPNow + " · " + hdLeft + " HD left"),
+onChange: (raw, total) => { confirm.textContent = total ? ("Heal +" + total + " HP (1 HD)") : "Spend 1 Hit Die & Heal"; }
+});
+form.addEventListener("submit", event => {
+event.preventDefault();
+const amount = dieField.getTotal();
+if (!Number.isFinite(amount)) return;
+dialog.close();
+update(title + " · Spent 1 Hit Die (+" + amount + " HP)", (next, prof) => {
+if (typeof spendAnyHitDie === "function") spendAnyHitDie(next, profile); else next.hitDice = Math.max(0, (next.hitDice || 0) - 1);
+recoverHP(next, amount, hitPointMaximum(prof, next));
+});
+});
+dialog.showModal();
+dieField.input.focus();
+}
+
+function openArchetypeRollDialogImpl(title, timingLabel, dialogKind, formulaText, resourceKey, trigger) {
+const {dialog, form, body, note, confirm} = createModalFrame(title, trigger);
+confirm.textContent = dialogKind === "tempHP" ? "Apply temporary HP" : dialogKind === "heal" ? "Heal HP" : "Spend use";
+note(timingLabel + (formulaText ? " · Roll " + formulaText + " and enter the die result:" : " · Enter the die result:"));
+const m = String(formulaText || "").match(/(\d+)?d(\d+)(?:\s*([+-])\s*(\d+))?/i);
+const diceCount = m ? (Number(m[1]) || 1) : 1;
+const dieSides = m ? (Number(m[2]) || 6) : 6;
+const flatSign = m && m[3] === "-" ? -1 : 1;
+const flatAdd = m && m[4] ? flatSign * Number(m[4]) : 0;
+const unit = dialogKind === "tempHP" ? "temporary HP" : dialogKind === "heal" ? "HP" : "";
+const sNow = app.character.session;
+const maxHPArch = hitPointMaximum(app.character.profile, sNow);
+const dieField = createDieRollField(body, {
+diceCount,
+dieSides,
+modifier: flatAdd,
+unit,
+label: "Die roll (" + diceCount + "d" + dieSides + ")",
+impactPreview: (raw, total) => {
+if (!total) return dialogKind === "heal" ? ("Current HP " + sNow.hp + "/" + maxHPArch) : dialogKind === "tempHP" ? ("Current temporary HP: " + (sNow.temp || 0)) : "";
+if (dialogKind === "heal") return "HP " + sNow.hp + " → " + Math.min(maxHPArch, sNow.hp + total) + " / " + maxHPArch;
+if (dialogKind === "tempHP") return "Temp HP " + (sNow.temp || 0) + " → " + Math.max(sNow.temp || 0, total);
+return "";
+},
+onChange: (raw, total) => {
+if (!total) confirm.textContent = dialogKind === "tempHP" ? "Apply temporary HP" : dialogKind === "heal" ? "Heal HP" : "Spend use";
+else confirm.textContent = dialogKind === "tempHP" ? ("Apply +" + total + " temporary HP") : dialogKind === "heal" ? ("Heal +" + total + " HP") : ("Apply " + total);
+}
+});
+form.addEventListener("submit", event => {
+event.preventDefault();
+const amt = dieField.getTotal();
+if (!Number.isFinite(amt)) return;
+dialog.close();
+update(title + " (" + (dialogKind === "tempHP" ? "+" + amt + " temporary HP" : dialogKind === "heal" ? "+" + amt + " HP" : amt) + ")", (next, prof) => {
+if (resourceKey) next.spent[resourceKey] = (next.spent[resourceKey] || 0) + 1;
+if (dialogKind === "tempHP") {
+if (typeof setSessionTempHp === "function") setSessionTempHp(next, amt, { name: title, effectName: title });
+else if (amt > (next.temp || 0)) { next.temp = amt; next.tempSource = title; }
+} else if (dialogKind === "heal") {
+recoverHP(next, amt, hitPointMaximum(prof, next));
+}
+});
+});
+dialog.showModal();
+dieField.input.focus();
+}
+
+function openZeroHpStopperDialogImpl(promptData, trigger = null) {
+const stoppers = Array.isArray(promptData) ? promptData : promptData?.stoppers;
+const preState = Array.isArray(promptData) ? null : promptData?.preState;
+if (!Array.isArray(stoppers) || !stoppers.length) return;
+const {dialog, form, note, confirm} = createModalFrame("Reduced to 0 HP", trigger);
+note("You dropped to 0 HP. Activate a reduced-to-0 HP feature to drop to 1 HP instead, or stay at 0 HP.");
+let selectedIdx = 0;
+const list = appendText(form, "div", "");
+list.className = "stack";
+const radios = stoppers.map((s, idx) => {
+const btn = appendText(list, "button", "");
+btn.type = "button";
+btn.className = "swPropChip";
+btn.setAttribute("aria-pressed", String(idx === selectedIdx));
+let costTag = "";
+if (s.saveDCBase) costTag = " · DC " + s.currentSaveDC + " " + (s.saveAbility || "Constitution") + " save";
+else if (s.pointPool) costTag = " · " + (s.pointCost === "all" ? ("All " + s.availablePoints) : s.pointCost) + " " + s.pointPool.charAt(0).toUpperCase() + s.pointPool.slice(1) + " pt" + (s.pointCost === 1 ? "" : "s");
+else if (s.consumeEffect) costTag = " · Ends " + s.consumeEffect;
+btn.textContent = s.name + costTag;
+btn.addEventListener("click", () => {
+selectedIdx = idx;
+radios.forEach((b, i) => b.setAttribute("aria-pressed", String(i === selectedIdx)));
+});
+return btn;
+});
+const footer = form.querySelector("footer");
+form.insertBefore(list, footer);
+confirm.type = "submit";
+confirm.textContent = "Drop to 1 HP";
+form.addEventListener("submit", e => {
+e.preventDefault();
+const s = stoppers[selectedIdx];
+dialog.close();
+if (!s) return;
+update("Used " + s.name + " (dropped to 1 HP)", next => {
+next.hp = 1;
+if (preState?.rage && !next.rage) next.rage = { ...preState.rage };
+if (preState?.concentration && !next.concentration) next.concentration = preState.concentration;
+next.spent = next.spent || {};
+if (s.resourceId) next.spent[s.resourceId] = (next.spent[s.resourceId] || 0) + 1;
+if (s.saveCountKey) next.spent[s.saveCountKey] = (next.spent[s.saveCountKey] || 0) + 1;
+if (s.consumeEffect) {
+next.effects = (next.effects || []).filter(ef => normalizeName(ef.name) !== normalizeName(s.consumeEffect));
+_clearRemovedDurationBoundTempHp(next, s.consumeEffect);
+}
+if (s.pointPool) {
+const spendAmt = s.pointCost === "all" ? (Number(s.availablePoints) || 0) : (Number(s.pointCost) || 1);
+if (s.pointPool === "force") {
+const fromTemp = Math.min(Math.max(0, next.tempForce || 0), spendAmt);
+next.tempForce = Math.max(0, (next.tempForce || 0) - fromTemp);
+next.forceUsed = (next.forceUsed || 0) + (spendAmt - fromTemp);
+} else if (s.pointPool === "tech") {
+const fromTemp = Math.min(Math.max(0, next.tempTech || 0), spendAmt);
+next.tempTech = Math.max(0, (next.tempTech || 0) - fromTemp);
+next.techUsed = (next.techUsed || 0) + (spendAmt - fromTemp);
+}
+else if (s.pointPool === "focus") next.spent.focus = (next.spent.focus || 0) + spendAmt;
+}
+});
+});
+dialog.showModal();
+}

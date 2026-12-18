@@ -1918,7 +1918,9 @@ button.activeEffectTrigger:hover {
   color: var(--gold); border-color: var(--gold); background: var(--gold-soft);
 }
 @media (max-width: 520px) {
-  #actionGroupDialog { --dialog-inset: 12px }
+  #actionGroupDialog, #readyActionDialog { --dialog-inset: 12px }
+  #readyActionDialog .swPropChip { min-height: 40px }
+  #readyActionDialog .actionGroupOptionTitle { min-height: 40px; min-width: 40px; display: inline-flex; align-items: center; text-align: left }
   .actionGroupOptionCard { padding: 10px 2px; gap: 8px }
   .actionGroupOptionBtn { min-height: 40px; min-width: 72px }
 }
@@ -12436,6 +12438,15 @@ body[data-theme="ship-hud"]::before {
   border-color: var(--gold);
   background: var(--gold-soft);
   color: var(--gold);
+}
+.gmEconSlotBtn.is-readied {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+.gmEconSlotBtn.gmReadyBtn:hover:not(:disabled) {
+  border-color: var(--blue);
+  color: var(--blue);
 }
 .gmEconTurnLockBadge {
   display: inline-flex;

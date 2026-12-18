@@ -1550,6 +1550,9 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
  const isFocus = poolType === "Focus";
  const freeCastId = extra?.freeCastId || "";
  const isInnateAtWill = Boolean(extra?.isInnateAtWill);
+ const isReadiedRelease = Boolean(extra?.readiedRelease);
+ const isPowerPreSpent = Boolean(extra?.powerPreSpent || isReadiedRelease);
+ const skipTurnSlotSpend = Boolean(extra?.skipTurnSlotSpend || isReadiedRelease);
  if (adapter.onCast) {
  adapter.onCast(power, castLevel, {
  freeCastId,
@@ -1572,18 +1575,20 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
  ? Number(extra.effectiveCastLevel)
  : resolveOnCastEffectiveLevel(castLevel, onCastModifiers, power, castingNow);
  const resolvedEffectLevel = Math.max(castLevel || 0, effectiveCastLevel || 0);
- const cost = (freeCastId || isInnateAtWill ? 0 : (Number.isFinite(extra?.costOverride) ? extra.costOverride : poolStateNow.costForLevel(castLevel))) + fecCost + onCastPointCost;
+ const cost = (freeCastId || isInnateAtWill || isPowerPreSpent ? 0 : (Number.isFinite(extra?.costOverride) ? extra.costOverride : poolStateNow.costForLevel(castLevel))) + fecCost + onCastPointCost;
  const choiceTag = Array.isArray(choices) && choices.length ? " · " + choices.join(", ") : (choice ? " · " + choice : "");
  const fecTag = fecNames.length ? " · " + fecNames.join(" + ") : "";
  const onCastTag = onCastModifiers.length ? " · " + onCastModifiers.map(m => m.name).filter(Boolean).join(" + ") : "";
  const levelLabel = castLevel
  ? (resolvedEffectLevel > castLevel ? ("Level " + castLevel + " → Level " + resolvedEffectLevel) : ("Level " + castLevel))
  : "";
- const costSummary = freeCastId
+ const costSummary = isPowerPreSpent
+ ? (cost > 0 ? "Pre-spent + " + cost + " " + poolType + " points" : "Pre-spent")
+ : (freeCastId
  ? (cost > 0 ? "Free cast + " + cost + " " + poolType + " points" : "Free cast")
- : (cost + " " + poolType + " points");
+ : (cost + " " + poolType + " points"));
  const inspTag = extra?.spendInspiration ? " · Inspiration (Advantage)" : "";
- const label = "Cast " + power.name + (levelLabel ? " (" + levelLabel + " · " + costSummary + ")" : (cost ? " (At-will · " + costSummary + ")" : " (At-will)")) + fecTag + onCastTag + choiceTag + inspTag;
+ const label = (isReadiedRelease ? "Released readied " : "Cast ") + power.name + (levelLabel ? " (" + levelLabel + " · " + costSummary + ")" : (cost ? " (At-will · " + costSummary + ")" : (isPowerPreSpent ? " (At-will · Pre-spent)" : " (At-will)"))) + fecTag + onCastTag + choiceTag + inspTag;
  const gmTargetResSpec = extra?.gmTargetResolution && typeof extra.gmTargetResolution === "object"
  ? extra.gmTargetResolution
  : null;
@@ -1620,7 +1625,7 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
  next.spent.splash_consular_fec = Math.min(fecCapNow.max, (next.spent.splash_consular_fec || 0) + fecCost);
  }
  }
- if (!freeCastId) {
+ if (!freeCastId && !isPowerPreSpent) {
  const slotPool = resolveCastSlotPool(activeProfile, next, power.type, castLevel);
  if (slotPool) {
  if (!next.spent) next.spent = {};
@@ -1650,7 +1655,9 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
  } else if (maxConc >= 2 && curList.some(n => normalizeName(n) === normalizeName(power.name))) {
  } else {
  const isSamePower = normalizeName(next.concentration) === normalizeName(power.name);
+ if (!(isReadiedRelease && isSamePower)) {
  endConcentration(next, "", { reason: isSamePower ? "replaced" : "concentrationBreak", profile });
+ }
  next.concentration = power.name;
  }
  }
@@ -1816,10 +1823,10 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
  }
  }
  }
- if ((adapter.trackReaction || extra?.trackReaction) && power.castingPeriod === "Reaction") {
+ if (!skipTurnSlotSpend && (adapter.trackReaction || extra?.trackReaction) && power.castingPeriod === "Reaction") {
  next.reactionUsed = true;
  }
- if (typeof consumePlayerCombatSlotIfActive === "function" && !gmTargetResSpec && !extra?.isGmEmbedded && !adapter?.isGmEmbedded) {
+ if (!skipTurnSlotSpend && typeof consumePlayerCombatSlotIfActive === "function" && !gmTargetResSpec && !extra?.isGmEmbedded && !adapter?.isGmEmbedded) {
  const rawPeriod = String(extra?.effectiveCastingPeriod || power.castingPeriod || "").toLowerCase();
  const castSlot = rawPeriod.includes("bonus")
  ? "bonus"
@@ -1886,6 +1893,7 @@ function openCastChooser(kind = "all", trigger = null, powerName = "", opts = nu
  const dialog = getElementById("castDialog");
  if (!dialog || dialog.open) return;
  const rawActorAdapter = opts?.actorAdapter || opts?.companionActor || null;
+ const isReadiedRelease = Boolean(opts?.readiedRelease);
  castDraft = {
  trigger,
  kind,
@@ -1893,7 +1901,12 @@ function openCastChooser(kind = "all", trigger = null, powerName = "", opts = nu
  role: powerName ? "" : "All powers",
  powerName,
  stage: powerName ? "options" : "list",
- disableAutoSkip: Boolean(opts?.disableAutoSkip),
+ disableAutoSkip: Boolean(opts?.disableAutoSkip || isReadiedRelease),
+ readiedRelease: isReadiedRelease,
+ powerPreSpent: Boolean(opts?.powerPreSpent || isReadiedRelease),
+ lockedLevel: Number.isFinite(Number(opts?.lockedLevel)) ? Math.max(0, Math.trunc(Number(opts.lockedLevel))) : null,
+ skipTurnSlotSpend: Boolean(opts?.skipTurnSlotSpend || isReadiedRelease),
+ readiedTrigger: String(opts?.readiedTrigger || "").trim(),
  actorAdapter: rawActorAdapter,
  companionActor: opts?.companionActor || rawActorAdapter
  };
@@ -3152,8 +3165,19 @@ function renderCastChooser() {
  }
  };
  renderCastMetaLine(null);
+ const isReadiedRelease = Boolean(castDraft?.readiedRelease);
+ const isPowerPreSpent = Boolean(castDraft?.powerPreSpent || isReadiedRelease);
+ const skipTurnSlotSpend = Boolean(castDraft?.skipTurnSlotSpend || isReadiedRelease);
+ const lockedLevel = (castDraft && Number.isFinite(Number(castDraft.lockedLevel))) ? Math.max(0, Math.trunc(Number(castDraft.lockedLevel))) : null;
  const controlsTop = appendText(body, "div", "");
  controlsTop.className = "castControlsTop";
+ if (isReadiedRelease) {
+ const rrNotice = appendText(controlsTop, "div", "Readied release · pre-spent" + (castDraft.readiedTrigger ? (" — Trigger: " + castDraft.readiedTrigger) : "") + " (Reaction spent; no additional Action or power points deducted)");
+ rrNotice.id = "castReadiedReleaseNotice";
+ rrNotice.className = "auditCard is-missing castPreControl";
+ rrNotice.setAttribute("role", "status");
+ rrNotice.dataset.castReadiedRelease = "true";
+ }
  const castModes = powerCastingModes(power);
  let selectedCastingModeId = castModes.length
  ? (kind === "Special" && castModes.find(m => isLongerCastingPeriod(m))
@@ -3571,6 +3595,7 @@ function renderCastChooser() {
  renderCastChooser();
  });
  }
+ if (!isReadiedRelease) {
  const againBtn = appendText(actRow, "button", "Cast again");
  againBtn.type = "button";
  againBtn.addEventListener("click", () => {
@@ -3580,6 +3605,7 @@ function renderCastChooser() {
  }
  renderCastChooser();
  });
+ }
  const doneBtn = appendText(actRow, "button", "Done");
  doneBtn.type = "button";
  doneBtn.className = "primaryBtn";
@@ -3828,7 +3854,18 @@ function renderCastChooser() {
  mRow.append(document.createTextNode(n.text));
  }
  }
- const opts = powerCastOptions(profile, session, power);
+ const rawOpts = powerCastOptions(profile, session, power);
+ const opts = (isReadiedRelease && lockedLevel !== null)
+ ? [{
+ ...(rawOpts.find(o => o.level === lockedLevel && !o.freeCastId) || { level: lockedLevel }),
+ level: lockedLevel,
+ cost: 0,
+ disabled: false,
+ reason: "",
+ preSpent: true,
+ labelOverride: lockedLevel === 0 ? "Release readied (At-will)" : ("Release readied · Level " + lockedLevel)
+ }]
+ : rawOpts;
  const isInnateOnlyCast = opts.length > 0 && opts.every(o => Boolean(o.isInnateAtWill));
  const focusStatus = typeof castingFocusStatus === "function"
  ? castingFocusStatus(profile, session, power, { isInnateOnly: isInnateOnlyCast })
@@ -3851,7 +3888,7 @@ function renderCastChooser() {
  ? "BonusAction"
  : baseCastPeriod;
  let gmSlotGate = null;
- if (typeof adapter.canUseActionZone === "function") {
+ if (!skipTurnSlotSpend && typeof adapter.canUseActionZone === "function") {
  const castSlotZone = typeof _gmTurnSlotFromCastingPeriod === "function"
  ? _gmTurnSlotFromCastingPeriod(effectiveCastPeriod)
  : (effectiveCastPeriod === "BonusAction" ? "bonus" : (effectiveCastPeriod === "Reaction" ? "reaction" : (effectiveCastPeriod === "Action" ? "action" : "")));
@@ -3873,7 +3910,8 @@ function renderCastChooser() {
  const extraFecC = extraFecCostForLevel(opt.level);
  const extraOnCastC = extraOnCastPointCostForLevel(opt.level);
  const extraC = extraFecC + extraOnCastC;
- const totalCost = opt.cost + extraC;
+ const baseOptCost = (opt.preSpent || isPowerPreSpent) ? 0 : opt.cost;
+ const totalCost = baseOptCost + extraC;
  const effLvl = resolveOnCastEffectiveLevel(opt.level, selOnCastMods, power, casting);
  const boostedTag = effLvl > opt.level ? (" → Level " + effLvl) : "";
  const lvlStats = (baseStats.hasScaling || effLvl > opt.level) ? resolvePowerCombatStats(power, effLvl, casting, profile, session) : null;
@@ -3883,7 +3921,9 @@ function renderCastChooser() {
  : (r.flat > 0 ? String(r.flat + (r.extraBonus || 0)) : ""))
  .filter(Boolean);
  const diceSuffix = diceParts.length ? (" · " + diceParts.join("+")) : "";
- btn.textContent = opt.freeCastId
+ btn.textContent = (opt.preSpent || isPowerPreSpent)
+ ? ((opt.labelOverride || (opt.level === 0 ? "Release readied (At-will)" : ("Release readied · Level " + opt.level))) + " (Pre-spent" + (extraC > 0 ? " + " + extraC + " " + (extraC === 1 ? "point" : "points") : "") + boostedTag + diceSuffix + ")")
+ : opt.freeCastId
  ? ((opt.labelOverride || "Cast free") + " (" + opt.freeLeft + "/" + opt.freeMax + " left" + (extraC > 0 ? " · +" + extraC + " " + (extraC === 1 ? "point" : "points") : "") + boostedTag + diceSuffix + ")")
  : opt.level === 0
  ? (totalCost > 0 ? "Cast at-will (" + totalCost + " " + (totalCost === 1 ? "point" : "points") + boostedTag + ")" : "Cast at-will")
@@ -4272,6 +4312,9 @@ function renderCastChooser() {
  companionHealAmount,
  usePowerSurge: usedSurge,
  spendInspiration: Boolean(canCastInspire && spendInspiration),
+ readiedRelease: isReadiedRelease,
+ powerPreSpent: Boolean(isPowerPreSpent || opt.preSpent),
+ skipTurnSlotSpend,
  animatedWeapons: pickedAnimWeapons,
  gmTargetResolution
  });

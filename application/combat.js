@@ -347,119 +347,19 @@ dialog.showModal();
 dieField.input.focus();
 }
 function openSecondWindDialog(trigger) {
-const {profile,session}=_ca()||{};if(!profile)return;
-const swLvl = typeof multiclassScaledLevel === "function" ? multiclassScaledLevel(profile, session, "Fighter", "Second Wind") : (profile.level || 1);
-const {dialog, form, body, note, confirm} = createModalFrame("Second Wind", trigger);
-confirm.textContent = "Heal & spend use";
-note("Bonus action (once per short rest): roll 1d10 and add your fighter level (+" + swLvl + ") to regain hit points.");
-const maxHPNow = hitPointMaximum(profile, session);
-const curHPNow = session.hp;
-const dieField = createDieRollField(body, {
-diceCount: 1,
-dieSides: 10,
-modifier: swLvl,
-modifierLabel: "Level",
-unit: "HP",
-label: "Second Wind die (1d10)",
-impactPreview: (raw, total) => total ? ("HP " + curHPNow + " → " + Math.min(maxHPNow, curHPNow + total) + " / " + maxHPNow) : ("Current HP " + curHPNow + " / " + maxHPNow),
-onChange: (raw, total) => { confirm.textContent = total ? ("Heal +" + total + " HP") : "Heal & spend use"; }
-});
-form.addEventListener("submit", event => {
-event.preventDefault();
-const amount = dieField.getTotal();
-if (!Number.isFinite(amount)) return;
-dialog.close();
-update("Second Wind · +" + amount + " HP", (next, prof) => {
-next.spent.secondWind = (next.spent.secondWind || 0) + 1;
-recoverHP(next, amount, hitPointMaximum(prof, next));
-});
-});
-dialog.showModal();
-dieField.input.focus();
+  if (typeof openSecondWindDialogImpl === "function") return openSecondWindDialogImpl(trigger);
+  if (typeof ensurePlaySurfaceLoaded === "function") return ensurePlaySurfaceLoaded().then(() => typeof openSecondWindDialogImpl === "function" ? openSecondWindDialogImpl(trigger) : null);
+  return null;
 }
 function openSpendHitDieDialog(title, timingLabel, trigger) {
-const {profile,session}=_ca()||{};if(!profile)return;
-const hdLeft = session.hitDice || 0;
-if (hdLeft <= 0) return;
-const dieSize = profile.hitDie || 8;
-const conMod = modifier(effectiveScores(profile, session).Constitution);
-const minFloor = typeof resolveHpEffects === "function" ? (resolveHpEffects(profile, session).hitDieMin || 0) : 0;
-const durable = minFloor > 0;
-const {dialog, form, body, note, confirm} = createModalFrame(title, trigger);
-confirm.textContent = "Spend 1 Hit Die & Heal";
-note(timingLabel + " · Spend 1 Hit Die (" + hdLeft + "/" + profile.level + " d" + dieSize + " left) to roll 1d" + dieSize + " and add your Constitution modifier (" + signed(conMod) + ")" + (durable ? " (Durable minimum " + minFloor + ")." : "."));
-const maxHPNow = hitPointMaximum(profile, session);
-const curHPNow = session.hp;
-const dieField = createDieRollField(body, {
-diceCount: 1,
-dieSides: dieSize,
-modifier: conMod,
-modifierLabel: "Constitution",
-minFloor,
-unit: "HP",
-label: "Hit Die roll (1d" + dieSize + ")",
-impactPreview: (raw, total) => total ? ("HP " + curHPNow + " → " + Math.min(maxHPNow, curHPNow + total) + " / " + maxHPNow + " · HD " + hdLeft + " → " + (hdLeft - 1)) : ("Current HP " + curHPNow + "/" + maxHPNow + " · " + hdLeft + " HD left"),
-onChange: (raw, total) => { confirm.textContent = total ? ("Heal +" + total + " HP (1 HD)") : "Spend 1 Hit Die & Heal"; }
-});
-form.addEventListener("submit", event => {
-event.preventDefault();
-const amount = dieField.getTotal();
-if (!Number.isFinite(amount)) return;
-dialog.close();
-update(title + " · Spent 1 Hit Die (+" + amount + " HP)", (next, prof) => {
-if (typeof spendAnyHitDie === "function") spendAnyHitDie(next, profile); else next.hitDice = Math.max(0, (next.hitDice || 0) - 1);
-recoverHP(next, amount, hitPointMaximum(prof, next));
-});
-});
-dialog.showModal();
-dieField.input.focus();
+  if (typeof openSpendHitDieDialogImpl === "function") return openSpendHitDieDialogImpl(title, timingLabel, trigger);
+  if (typeof ensurePlaySurfaceLoaded === "function") return ensurePlaySurfaceLoaded().then(() => typeof openSpendHitDieDialogImpl === "function" ? openSpendHitDieDialogImpl(title, timingLabel, trigger) : null);
+  return null;
 }
 function openArchetypeRollDialog(title, timingLabel, dialogKind, formulaText, resourceKey, trigger) {
-const {dialog, form, body, note, confirm} = createModalFrame(title, trigger);
-confirm.textContent = dialogKind === "tempHP" ? "Apply temporary HP" : dialogKind === "heal" ? "Heal HP" : "Spend use";
-note(timingLabel + (formulaText ? " · Roll " + formulaText + " and enter the die result:" : " · Enter the die result:"));
-const m = String(formulaText || "").match(/(\d+)?d(\d+)(?:\s*([+-])\s*(\d+))?/i);
-const diceCount = m ? (Number(m[1]) || 1) : 1;
-const dieSides = m ? (Number(m[2]) || 6) : 6;
-const flatSign = m && m[3] === "-" ? -1 : 1;
-const flatAdd = m && m[4] ? flatSign * Number(m[4]) : 0;
-const unit = dialogKind === "tempHP" ? "temporary HP" : dialogKind === "heal" ? "HP" : "";
-const sNow = app.character.session;
-const maxHPArch = hitPointMaximum(app.character.profile, sNow);
-const dieField = createDieRollField(body, {
-diceCount,
-dieSides,
-modifier: flatAdd,
-unit,
-label: "Die roll (" + diceCount + "d" + dieSides + ")",
-impactPreview: (raw, total) => {
-if (!total) return dialogKind === "heal" ? ("Current HP " + sNow.hp + "/" + maxHPArch) : dialogKind === "tempHP" ? ("Current temporary HP: " + (sNow.temp || 0)) : "";
-if (dialogKind === "heal") return "HP " + sNow.hp + " → " + Math.min(maxHPArch, sNow.hp + total) + " / " + maxHPArch;
-if (dialogKind === "tempHP") return "Temp HP " + (sNow.temp || 0) + " → " + Math.max(sNow.temp || 0, total);
-return "";
-},
-onChange: (raw, total) => {
-if (!total) confirm.textContent = dialogKind === "tempHP" ? "Apply temporary HP" : dialogKind === "heal" ? "Heal HP" : "Spend use";
-else confirm.textContent = dialogKind === "tempHP" ? ("Apply +" + total + " temporary HP") : dialogKind === "heal" ? ("Heal +" + total + " HP") : ("Apply " + total);
-}
-});
-form.addEventListener("submit", event => {
-event.preventDefault();
-const amt = dieField.getTotal();
-if (!Number.isFinite(amt)) return;
-dialog.close();
-update(title + " (" + (dialogKind === "tempHP" ? "+" + amt + " temporary HP" : dialogKind === "heal" ? "+" + amt + " HP" : amt) + ")", (next, prof) => {
-if (resourceKey) next.spent[resourceKey] = (next.spent[resourceKey] || 0) + 1;
-if (dialogKind === "tempHP") {
-if (typeof setSessionTempHp === "function") setSessionTempHp(next, amt, { name: title, effectName: title });
-else if (amt > (next.temp || 0)) { next.temp = amt; next.tempSource = title; }
-} else if (dialogKind === "heal") {
-recoverHP(next, amt, hitPointMaximum(prof, next));
-}
-});
-});
-dialog.showModal();
-dieField.input.focus();
+  if (typeof openArchetypeRollDialogImpl === "function") return openArchetypeRollDialogImpl(title, timingLabel, dialogKind, formulaText, resourceKey, trigger);
+  if (typeof ensurePlaySurfaceLoaded === "function") return ensurePlaySurfaceLoaded().then(() => typeof openArchetypeRollDialogImpl === "function" ? openArchetypeRollDialogImpl(title, timingLabel, dialogKind, formulaText, resourceKey, trigger) : null);
+  return null;
 }
 function applyDamage(session, profile, amount, type, weapon = false, opts = null) {
 const c = conditionState(session, profile);
@@ -1636,7 +1536,7 @@ const toastTitle=buildAttackNotice(flow,curStats,rollMode);
 const stagedList=(flow.stagedPreAttackRiders||[]).filter(r=>{ const k=riderKeyOf(r); return k&&flowState.stagedPreAttackKeys.has(k); });
 const replaceRider=flow.selectedReplaceRider||null;
 const spendingInsp=Boolean(flow.spendInspiration&&typeof canSpendInspiration==="function"&&canSpendInspiration(pNow,sNow));
-const pcTurnActive=Boolean(!activeSurf?.hostAdapter?.gmExecuteContext&&sNow?.playerCombat?.active&&typeof consumePlayerCombatSlotIfActive==="function");
+const pcTurnActive=Boolean(!extraOpts?.skipTurnSlotSpend&&!activeSurf?.hostAdapter?.gmExecuteContext&&sNow?.playerCombat?.active&&typeof consumePlayerCombatSlotIfActive==="function");
 const pcSlot=(flowState.phase==="offhand"||flowState.phase==="bonus")?"bonus":(flowState.phase==="reaction"?"reaction":"attack");
 const hasCommitWork=Boolean(onCommit||plan.hasStateMutation||spendingInsp||pcTurnActive);
 
@@ -1808,6 +1708,11 @@ return{sec,listEl:mk(grp,"div","weaponRiderList") };
 if (flow.activeStep==="prepare") {
 const pane=mk(body,"div","weaponStepPane");
 pane.dataset.weaponStepPane="prepare";
+if (extraOpts?.readiedRelease) {
+const rrBanner=mk(pane,"div","auditCard is-missing","Readied Attack release: Reaction spent — single weapon attack only (no Extra Attack or Multiattack; no additional action slot deducted)." + (extraOpts.readiedTrigger?(" Trigger: " + extraOpts.readiedTrigger):""));
+rrBanner.setAttribute("role","status");
+rrBanner.dataset.weaponReadiedRelease="true";
+}
 const formulaHost=mk(pane,"div","weaponAttackFormula");
 formulaHost.id="weaponAttackFormula";
 const profCueEl=mk(pane,"p","weaponInlineProfCue");
@@ -8655,66 +8560,9 @@ if (links) extra.append(links);
 showMathPopover(trigger, model.title, model.facts, model.notes.join(" · "), actions, model.formulas, extra);
 }
 function openZeroHpStopperDialog(promptData, trigger = null) {
-const stoppers = Array.isArray(promptData) ? promptData : promptData?.stoppers;
-const preState = Array.isArray(promptData) ? null : promptData?.preState;
-if (!Array.isArray(stoppers) || !stoppers.length) return;
-const {dialog, form, note, confirm} = createModalFrame("Reduced to 0 HP", trigger);
-note("You dropped to 0 HP. Activate a reduced-to-0 HP feature to drop to 1 HP instead, or stay at 0 HP.");
-let selectedIdx = 0;
-const list = appendText(form, "div", "");
-list.className = "stack";
-const radios = stoppers.map((s, idx) => {
-const btn = appendText(list, "button", "");
-btn.type = "button";
-btn.className = "swPropChip";
-btn.setAttribute("aria-pressed", String(idx === selectedIdx));
-let costTag = "";
-if (s.saveDCBase) costTag = " · DC " + s.currentSaveDC + " " + (s.saveAbility || "Constitution") + " save";
-else if (s.pointPool) costTag = " · " + (s.pointCost === "all" ? ("All " + s.availablePoints) : s.pointCost) + " " + s.pointPool.charAt(0).toUpperCase() + s.pointPool.slice(1) + " pt" + (s.pointCost === 1 ? "" : "s");
-else if (s.consumeEffect) costTag = " · Ends " + s.consumeEffect;
-btn.textContent = s.name + costTag;
-btn.addEventListener("click", () => {
-selectedIdx = idx;
-radios.forEach((b, i) => b.setAttribute("aria-pressed", String(i === selectedIdx)));
-});
-return btn;
-});
-const footer = form.querySelector("footer");
-form.insertBefore(list, footer);
-confirm.type = "submit";
-confirm.textContent = "Drop to 1 HP";
-form.addEventListener("submit", e => {
-e.preventDefault();
-const s = stoppers[selectedIdx];
-dialog.close();
-if (!s) return;
-update("Used " + s.name + " (dropped to 1 HP)", next => {
-next.hp = 1;
-if (preState?.rage && !next.rage) next.rage = { ...preState.rage };
-if (preState?.concentration && !next.concentration) next.concentration = preState.concentration;
-next.spent = next.spent || {};
-if (s.resourceId) next.spent[s.resourceId] = (next.spent[s.resourceId] || 0) + 1;
-if (s.saveCountKey) next.spent[s.saveCountKey] = (next.spent[s.saveCountKey] || 0) + 1;
-if (s.consumeEffect) {
-next.effects = (next.effects || []).filter(ef => normalizeName(ef.name) !== normalizeName(s.consumeEffect));
-_clearRemovedDurationBoundTempHp(next, s.consumeEffect);
-}
-if (s.pointPool) {
-const spendAmt = s.pointCost === "all" ? (Number(s.availablePoints) || 0) : (Number(s.pointCost) || 1);
-if (s.pointPool === "force") {
-const fromTemp = Math.min(Math.max(0, next.tempForce || 0), spendAmt);
-next.tempForce = Math.max(0, (next.tempForce || 0) - fromTemp);
-next.forceUsed = (next.forceUsed || 0) + (spendAmt - fromTemp);
-} else if (s.pointPool === "tech") {
-const fromTemp = Math.min(Math.max(0, next.tempTech || 0), spendAmt);
-next.tempTech = Math.max(0, (next.tempTech || 0) - fromTemp);
-next.techUsed = (next.techUsed || 0) + (spendAmt - fromTemp);
-}
-else if (s.pointPool === "focus") next.spent.focus = (next.spent.focus || 0) + spendAmt;
-}
-});
-});
-dialog.showModal();
+  if (typeof openZeroHpStopperDialogImpl === "function") return openZeroHpStopperDialogImpl(promptData, trigger);
+  if (typeof ensurePlaySurfaceLoaded === "function") return ensurePlaySurfaceLoaded().then(() => typeof openZeroHpStopperDialogImpl === "function" ? openZeroHpStopperDialogImpl(promptData, trigger) : null);
+  return null;
 }
 function runCrossFeatureTriggers(targetName, triggerEl = null) {
 if (!app?.character?.profile || !app?.character?.session) return false;
@@ -9020,4 +8868,10 @@ else if (agCostPool === "focus") { next.spent = next.spent || {}; next.spent.foc
 if (typeof runCrossFeatureTriggers === "function") runCrossFeatureTriggers(title, trigger || null);
 });
 dialog.showModal();
+}
+
+function openReadyActionDialog(opts = {}) {
+  if (typeof openReadyActionDialogImpl === "function") return openReadyActionDialogImpl(opts);
+  if (typeof ensurePlaySurfaceLoaded === "function") { ensurePlaySurfaceLoaded().then(() => { if (typeof openReadyActionDialogImpl === "function") openReadyActionDialogImpl(opts); }); }
+  return null;
 }

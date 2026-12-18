@@ -1,4 +1,4 @@
-const SW5E_APP_VERSION = "v1825";
+const SW5E_APP_VERSION = "v1827";
 const storageKey = "sw5e-character-viewer:v1";
 const historyLimit = 30;
 const SAVE_DEBOUNCE_MS = 180;

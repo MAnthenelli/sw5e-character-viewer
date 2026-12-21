@@ -2,7 +2,7 @@ let rest = null;
 
 function hitDieHealing(profile, session, roll) {
   const scores = effectiveScores(profile, session);
-  const hpEff = typeof resolveHpEffects === "function" ? resolveHpEffects(profile, session) : null;
+  const hpEff = resolveHpEffects(profile, session);
   let con = modifier(scores.Constitution);
   for (const ab of (hpEff?.hitDieAbilityOverrides || [])) {
     const alt = modifier(scores[ab]);
@@ -15,7 +15,6 @@ function hitDieHealing(profile, session, roll) {
 }
 
 function _applyRestTempForceGrants(profile, next) {
-  if (typeof resolveResourceEffects !== "function") return;
   const mods = (resolveResourceEffects(profile, next).pointPoolMods || [])
     .filter(m => String(m.pool || "").toLowerCase() === "force" && m.trigger === "shortOrLongRest" && m.tempGrant);
   if (!mods.length) return;
@@ -54,10 +53,7 @@ function resetResourcePool(next, id) {
 }
 
 function forceRecoveryAmount(profile, session) {
-  if (typeof consularForceRecoveryAmount === "function") return consularForceRecoveryAmount(profile, session);
-  const scores = effectiveScores(profile, session);
-  const mod = Math.max(modifier(scores.Wisdom), modifier(scores.Charisma));
-  return Math.max(1, Math.floor(profile.level / 2) + mod);
+  return consularForceRecoveryAmount(profile, session);
 }
 
 function _compCollectStructuredPoolRecharge(comp) {
@@ -80,11 +76,9 @@ function _compCollectStructuredPoolRecharge(comp) {
 function longRestCompanion(comp, profile = null, session = null) {
   if (!comp || typeof comp !== "object") return;
   let maxHp;
-  if (typeof computeCompanionCoreStats === "function") {
-    const core = computeCompanionCoreStats(comp, profile, session);
-    if (core && Number.isFinite(Number(core.effectiveMaxHp))) maxHp = core.effectiveMaxHp;
-  }
-  if (!Number.isFinite(maxHp) && typeof computeCompanionMaxHp === "function") {
+  const core = computeCompanionCoreStats(comp, profile, session);
+  if (core && Number.isFinite(Number(core.effectiveMaxHp))) maxHp = core.effectiveMaxHp;
+  if (!Number.isFinite(maxHp)) {
     maxHp = computeCompanionMaxHp(comp, profile).maxHp;
   }
   if (!Number.isFinite(maxHp)) {
@@ -109,10 +103,10 @@ function longRestCompanion(comp, profile = null, session = null) {
     comp.statblockState.legendaryUsed = 0;
   }
   comp.spent = {};
-  if (typeof clearTempMaxPoolReductionsForRest === "function") clearTempMaxPoolReductionsForRest(comp, "long");
+  clearTempMaxPoolReductionsForRest(comp, "long");
   comp.forceUsed = 0;
   comp.techUsed = 0;
-  if (typeof endConcentration === "function") endConcentration(comp, "", { reason: "rest" });
+  endConcentration(comp, "", { reason: "rest" });
   if (Array.isArray(comp.effects)) {
     comp.effects = comp.effects.filter(e => e && e.persistent);
   }
@@ -121,7 +115,7 @@ function longRestCompanion(comp, profile = null, session = null) {
 function shortRestCompanion(comp, profile = null) {
   if (!comp || typeof comp !== "object") return;
   comp.reactionUsed = false;
-  if (typeof clearTempMaxPoolReductionsForRest === "function") clearTempMaxPoolReductionsForRest(comp, "short");
+  clearTempMaxPoolReductionsForRest(comp, "short");
   const emptySrRech = {};
   comp.rechargeSpent = emptySrRech;
   if (comp.statblockState && typeof comp.statblockState === "object") {
@@ -171,7 +165,7 @@ function shortRestCompanion(comp, profile = null) {
       }
       return true;
     });
-    if (expiredConcNames.size && typeof endConcentration === "function") {
+    if (expiredConcNames.size) {
       for (const expName of expiredConcNames) {
         endConcentration(comp, expName, { reason: "rest" });
       }
@@ -196,7 +190,7 @@ function _clearExpiredRestTriggers(profile, next, restKind) {
   if (kindNorm === "long") {
     next.infusedItem = null;
   }
-  if (next.restRollValues && typeof next.restRollValues === "object" && typeof resolveRestTriggerChoices === "function") {
+  if (next.restRollValues && typeof next.restRollValues === "object") {
     for (const spec of resolveRestTriggerChoices(profile, next, kindNorm)) {
       if (spec.rollMode === "recordRolls" && spec.featureName in next.restRollValues) {
         delete next.restRollValues[spec.featureName];
@@ -273,7 +267,7 @@ function applyRestTriggerChoice(next, profile, spec, value) {
             if (normalizeName(k) === normalizeName(sw.remove)) {
               const prevPicks = next.classOptionChoices[k];
               delete next.classOptionChoices[k];
-              if (rmRule?.choiceSpec && typeof syncGrantedRuleElementPool === "function") {
+              if (rmRule?.choiceSpec) {
                 syncGrantedRuleElementPool(next, prevPicks, [], rmRule.choiceSpec, { profile, excludeSource: { type: "classOption", name: k } });
               }
             }
@@ -309,7 +303,7 @@ function applyRestTriggerChoice(next, profile, spec, value) {
       }
     }
     next[mapKey][featName] = cur;
-    if (typeof syncGrantedRuleElementPool === "function" && typeof ruleElementGrantSpecInfo === "function" && ruleElementGrantSpecInfo(grantSpec)) {
+    if (ruleElementGrantSpecInfo(grantSpec)) {
       syncGrantedRuleElementPool(next, prevPicks, cur, grantSpec, {
         profile,
         excludeSource: { type: pool === "classOptionChoice" ? "classOption" : "archetypeFeature", name: featName }
@@ -320,7 +314,7 @@ function applyRestTriggerChoice(next, profile, spec, value) {
   if (value) {
     const nextPicks = Array.isArray(value) ? [...value] : [value];
     next[mapKey][featName] = nextPicks;
-    if (typeof syncGrantedRuleElementPool === "function" && typeof ruleElementGrantSpecInfo === "function" && ruleElementGrantSpecInfo(grantSpec)) {
+    if (ruleElementGrantSpecInfo(grantSpec)) {
       syncGrantedRuleElementPool(next, prevPicks, nextPicks, grantSpec, {
         profile,
         excludeSource: { type: pool === "classOptionChoice" ? "classOption" : "archetypeFeature", name: featName }
@@ -331,9 +325,7 @@ function applyRestTriggerChoice(next, profile, spec, value) {
 
 function _applyRestChoicesMap(next, profile, restKind, restChoices) {
   if (!restChoices || typeof restChoices !== "object") return;
-  const activeSpecs = typeof resolveRestTriggerChoices === "function"
-    ? resolveRestTriggerChoices(profile, next, restKind)
-    : [];
+  const activeSpecs = resolveRestTriggerChoices(profile, next, restKind);
   const byName = new Map(activeSpecs.map(s => [normalizeName(s.featureName), s]));
   for (const [featName, val] of Object.entries(restChoices)) {
     if (val === undefined) continue;
@@ -353,11 +345,11 @@ function longRestOutcome(session, profile, provisions, restChoices = null) {
   next.reactionUsed = false;
   startWeaponTurn(next);
   endRage(next, { profile, reason: "rest" });
-  if (typeof endConcentration === "function") endConcentration(next, "", { reason: "rest", profile });
+  endConcentration(next, "", { reason: "rest", profile });
   delete next.innateConcentrationEnded;
   delete next.endedInnateConcentrations;
   if (provisions && !conditionState(next).dead) {
-    const exhStep = 1 + (typeof exhaustionReductionBonus === "function" ? exhaustionReductionBonus(profile, next) : 0);
+    const exhStep = 1 + (exhaustionReductionBonus(profile, next));
     next.exhaustion = Math.max(0, next.exhaustion - exhStep);
   }
   next.effects = next.effects.filter(effect => effect.persistent);
@@ -368,7 +360,7 @@ function longRestOutcome(session, profile, provisions, restChoices = null) {
   next.tempHpSource = null;
   next.tempForce = 0;
   next.tempTech = 0;
-  if (typeof clearTempMaxPoolReductionsForRest === "function") clearTempMaxPoolReductionsForRest(next, "long");
+  clearTempMaxPoolReductionsForRest(next, "long");
   for (const res of characterResources(profile, next)) {
     if (res.id === "power_surge") {
       next.spent.power_surge = Math.max(0, res.max - 1);
@@ -394,13 +386,9 @@ function longRestOutcome(session, profile, provisions, restChoices = null) {
   }
   if ("frenzy" in (next.spent || {})) next.spent.frenzy = 0;
   if (next.spent?.relentlessRage) next.spent.relentlessRage = 0;
-  const hdTotalMax = typeof hitDiceState === "function" ? hitDiceState(profile, next).totalMax : (profile.level || 1);
+  const hdTotalMax = hitDiceState(profile, next).totalMax;
   const hdGain = Math.max(1, Math.floor(Math.max(1, hdTotalMax) / 2));
-  if (typeof recoverHitDice === "function") {
-    recoverHitDice(next, profile, hdGain);
-  } else {
-    next.hitDice = Math.min(profile.level, next.hitDice + hdGain);
-  }
+  recoverHitDice(next, profile, hdGain);
   next.reckless = false;
   _applyRestTempForceGrants(profile, next);
   _clearExpiredRestTriggers(profile, next, "long");
@@ -422,30 +410,24 @@ function shortRestOutcome(session, profile, rolls, useForceRecovery = false, use
   }
   const normRolls = (rolls || []).map(r => _normalizeRestRoll(r, profile.hitDie || 8));
   const healing = normRolls.reduce((total, r) => total + hitDieHealing(profile, session, r.roll), 0);
-  if (typeof spendAnyHitDie === "function") {
-    for (const r of normRolls) {
-      spendAnyHitDie(next, profile, r.key);
-    }
-  } else {
-    next.hitDice = Math.max(0, next.hitDice - normRolls.length);
+  for (const r of normRolls) {
+    spendAnyHitDie(next, profile, r.key);
   }
   recoverHP(next, healing, hitPointMaximum(profile, next));
-  const monkLvl = typeof classLevelOf === "function" ? classLevelOf(profile, "Monk") : (characterTraits(profile, next).isMonk ? (profile.level || 1) : 0);
-  const availAfterRolls = typeof hitDiceState === "function" ? hitDiceState(profile, next).totalCurrent : (next.hitDice || 0);
+  const monkLvl = classLevelOf(profile, "Monk");
+  const availAfterRolls = hitDiceState(profile, next).totalCurrent;
   if (useTimelessVessel && monkLvl >= 15 && availAfterRolls > 0) {
     const slowedEntry = (next.effects || []).find(e => normalizeName(e.name) === "slowed" && (e.level || e.value || 1) > 0);
     const preferSlowed = useTimelessVessel === "slowed";
     const removeSlowed = () => {
-      if (typeof spendAnyHitDie === "function") spendAnyHitDie(next, profile);
-      else next.hitDice = Math.max(0, next.hitDice - 1);
+      spendAnyHitDie(next, profile);
       const curLvl = Number(slowedEntry.level || slowedEntry.value || 1);
       if (curLvl <= 1) next.effects = next.effects.filter(e => e !== slowedEntry);
       else { slowedEntry.level = curLvl - 1; slowedEntry.value = curLvl - 1; }
     };
     const removeExhaustion = () => {
-      if (typeof spendAnyHitDie === "function") spendAnyHitDie(next, profile);
-      else next.hitDice = Math.max(0, next.hitDice - 1);
-      const exhStep = 1 + (typeof exhaustionReductionBonus === "function" ? exhaustionReductionBonus(profile, next) : 0);
+      spendAnyHitDie(next, profile);
+      const exhStep = 1 + (exhaustionReductionBonus(profile, next));
       next.exhaustion = Math.max(0, (next.exhaustion || 0) - exhStep);
     };
     if (preferSlowed && slowedEntry) {
@@ -456,19 +438,16 @@ function shortRestOutcome(session, profile, rolls, useForceRecovery = false, use
       removeSlowed();
     }
   }
-  const exhRestEff = typeof collectCharacterEffects === "function"
-    ? collectCharacterEffects(profile, next).find(e => e.restEffect === "removeExhaustionHitDie")
-    : null;
+  const exhRestEff = collectCharacterEffects(profile, next).find(e => e.restEffect === "removeExhaustionHitDie");
   const exhPoolId = exhRestEff?.resourceId || "feat_vigorous_virility_exhaustion";
-  const availForVV = typeof hitDiceState === "function" ? hitDiceState(profile, next).totalCurrent : (next.hitDice || 0);
+  const availForVV = hitDiceState(profile, next).totalCurrent;
   if (useVigorousVirility && exhRestEff && !(next.spent?.[exhPoolId] > 0) && availForVV > 0 && (next.exhaustion || 0) > 0) {
-    if (typeof spendAnyHitDie === "function") spendAnyHitDie(next, profile);
-    else next.hitDice = Math.max(0, next.hitDice - 1);
-    const exhStep = 1 + (typeof exhaustionReductionBonus === "function" ? exhaustionReductionBonus(profile, next) : 0);
+    spendAnyHitDie(next, profile);
+    const exhStep = 1 + (exhaustionReductionBonus(profile, next));
     next.exhaustion = Math.max(0, (next.exhaustion || 0) - exhStep);
     next.spent[exhPoolId] = 1;
   }
-  if (typeof clearTempMaxPoolReductionsForRest === "function") clearTempMaxPoolReductionsForRest(next, "short");
+  clearTempMaxPoolReductionsForRest(next, "short");
   for (const res of characterResources(profile, next)) {
     if (res.id === "power_surge") {
       if (res.value <= 0) next.spent.power_surge = Math.max(0, res.max - 1);
@@ -512,17 +491,13 @@ function _renderRestOnlyPools(profile, session, preview, isLong) {
   const host = getElementById("restOnlyPools");
   if (!host) return;
   host.replaceChildren();
-  const curList = typeof restOnlyResources === "function"
-    ? restOnlyResources(profile, session)
-    : characterResources(profile, session).filter(r => Boolean(r && r.restOnly));
+  const curList = restOnlyResources(profile, session);
   if (!curList.length) {
     host.hidden = true;
     return;
   }
   const nextList = preview
-    ? (typeof restOnlyResources === "function"
-        ? restOnlyResources(profile, preview)
-        : characterResources(profile, preview).filter(r => Boolean(r && r.restOnly)))
+    ? (restOnlyResources(profile, preview))
     : curList;
   const nextById = new Map(nextList.map(r => [r.id, r]));
 
@@ -531,8 +506,8 @@ function _renderRestOnlyPools(profile, session, preview, isLong) {
   const nonHdPools = curList.filter(r => !r.isHitDiePool);
 
   if (isLong && hdPools.length) {
-    const hdBefore = typeof hitDiceState === "function" ? hitDiceState(profile, session) : null;
-    const hdAfter = preview && typeof hitDiceState === "function" ? hitDiceState(profile, preview) : hdBefore;
+    const hdBefore = hitDiceState(profile, session);
+    const hdAfter = preview ? hitDiceState(profile, preview) : hdBefore;
     if (hdBefore && hdBefore.pools?.length) {
       const beforeTxt = hdBefore.pools.map(p => p.current + "/" + p.max + " " + p.key).join(" · ");
       const afterTxt = hdAfter && hdAfter.pools?.length ? hdAfter.pools.map(p => p.current + "/" + p.max + " " + p.key).join(" · ") : beforeTxt;
@@ -649,8 +624,8 @@ function restSummary() {
     }
     if (session.spent.frenzy) summary("Reset Frenzy uses");
     if (session.spent.relentlessRage) summary("Reset Relentless Rage DC to 10");
-    const hdBefore = typeof hitDiceState === "function" ? hitDiceState(profile, session) : null;
-    const hdAfter = typeof hitDiceState === "function" ? hitDiceState(profile, next) : null;
+    const hdBefore = hitDiceState(profile, session);
+    const hdAfter = hitDiceState(profile, next);
     if (hdBefore && hdAfter && hdBefore.isMultiDie) {
       const changed = hdBefore.pools
         .map(p => ({ key: p.key, before: p.current, after: hdAfter.pools.find(x => x.key === p.key)?.current ?? p.current }))
@@ -663,7 +638,7 @@ function restSummary() {
       summary("Hit Dice " + session.hitDice + " → " + next.hitDice);
     }
     if (session.rage) summary("End Rage" + (session.rage.frenzy ? " and Frenzy" : ""));
-    const activeConcs = typeof activeConcentrations === "function" ? activeConcentrations(session) : [session.concentration, session.concentration2].filter(Boolean);
+    const activeConcs = activeConcentrations(session);
     if (activeConcs.length) summary("End Concentration (" + activeConcs.join(", ") + ")");
     if (session.exhaustion !== next.exhaustion) summary("Exhaustion " + session.exhaustion + " → " + next.exhaustion);
     if (session.effects.length !== next.effects.length) summary("Clear effects marked to end on a long rest");
@@ -700,9 +675,7 @@ function restSummary() {
       const gain = Math.min(session.forceUsed || 0, forceRecoveryAmount(profile, session));
       summary("Force Recovery · Restore " + gain + " Force Points (1/long rest)");
     }
-    const hdBase = typeof hitDiceState === "function"
-      ? hitDiceState(profile, session)
-      : { pools: [{ die: profile.hitDie || 8, key: "d" + (profile.hitDie || 8), current: session.hitDice || 0, max: profile.level || 1 }], totalCurrent: session.hitDice || 0, totalMax: profile.level || 1, isMultiDie: false };
+    const hdBase = hitDiceState(profile, session);
     const tvBox = getElementById("restTimelessVessel");
     const tvSel = getElementById("restTimelessVesselTarget");
     const hasTVDice = (hdBase.totalCurrent - normRolls.length) > 0;
@@ -722,7 +695,7 @@ function restSummary() {
         (session.rage.exhaustionDue ? " · Gain 1 exhaustion" : ""));
     }
     if (session.spent.relentlessRage) summary("Reset Relentless Rage DC to 10");
-    const restHitDieMin = typeof resolveHpEffects === "function" ? (resolveHpEffects(profile, session).hitDieMin || 0) : 0;
+    const restHitDieMin = resolveHpEffects(profile, session).hitDieMin || 0;
     if (restHitDieMin > 0) {
       summary("Hit Die floor · Minimum " + restHitDieMin + " HP per Hit Die");
     }
@@ -748,7 +721,7 @@ function restSummary() {
         summary("Companions · Reset Recharge, reactions & short-rest uses (" + compChanged.map(c => c.name || "Companion").join(", ") + ")");
       }
     }
-    const hdAfter = typeof hitDiceState === "function" ? hitDiceState(profile, preview) : hdBase;
+    const hdAfter = hitDiceState(profile, preview);
     const leftover = hdAfter.totalCurrent;
 
     // Ensure selectedDieKey points to a valid pool with remaining dice (or first pool if all 0)
@@ -835,9 +808,7 @@ function restSummary() {
     _renderRestOnlyPools(profile, session, preview, false);
     getElementById("restNoRecovery").hidden = true;
   }
-  const restTriggerSpecs = typeof resolveRestTriggerChoices === "function"
-    ? resolveRestTriggerChoices(profile, session, rest.kind)
-    : [];
+  const restTriggerSpecs = resolveRestTriggerChoices(profile, session, rest.kind);
   const restTriggerNames = new Set();
   for (const spec of restTriggerSpecs) {
     restTriggerNames.add(normalizeName(spec.featureName));
@@ -855,17 +826,15 @@ function restSummary() {
       summary(spec.featureName + ": Roll 1d" + (rt.dieSides || 6) + " or choose a new configuration on rest completion (" + srcLabel + ")");
     }
   }
-  if (typeof resolveContextualNotes === "function") {
-    for (const cn of resolveContextualNotes(profile, session, "rests")) {
-      if (cn.restKind === "long" && !long) continue;
-      if (cn.restKind === "short" && long) continue;
-      if (normalizeName(cn.title) === "force recovery" && (long || rest.canForceRecovery)) continue;
-      if (normalizeName(cn.title) === "timeless vessel" && (long || rest.canTimelessVessel)) continue;
-      if (restTriggerNames.has(normalizeName(cn.title))) continue;
-      const txt = typeof interpolateRuleTokens === "function" ? interpolateRuleTokens(cn.text, profile, session) : cn.text;
-      const sameTitle = cn.title && cn.source && (normalizeName(cn.title) === normalizeName(cn.source) || normalizeName(cn.title).startsWith(normalizeName(cn.source) + " ("));
-      summary(sameTitle ? `${cn.title}: ${txt}` : `${cn.title}: ${txt} (${cn.source})`);
-    }
+  for (const cn of resolveContextualNotes(profile, session, "rests")) {
+    if (cn.restKind === "long" && !long) continue;
+    if (cn.restKind === "short" && long) continue;
+    if (normalizeName(cn.title) === "force recovery" && (long || rest.canForceRecovery)) continue;
+    if (normalizeName(cn.title) === "timeless vessel" && (long || rest.canTimelessVessel)) continue;
+    if (restTriggerNames.has(normalizeName(cn.title))) continue;
+    const txt = interpolateRuleTokens(cn.text, profile, session);
+    const sameTitle = cn.title && cn.source && (normalizeName(cn.title) === normalizeName(cn.source) || normalizeName(cn.title).startsWith(normalizeName(cn.source) + " ("));
+    summary(sameTitle ? `${cn.title}: ${txt}` : `${cn.title}: ${txt} (${cn.source})`);
   }
   return healing;
 }
@@ -878,14 +847,14 @@ function openRest(kind, triggerEl = null) {
   _restDialogTrigger = (triggerEl && triggerEl !== document.body && triggerEl !== document.documentElement)
     ? triggerEl
     : ((activeEl && activeEl !== document.body && activeEl !== document.documentElement) ? activeEl : getElementById(kind === "long" ? "longRest" : "shortRest"));
-  const hdNow = typeof hitDiceState === "function" ? hitDiceState(profile, session) : { pools: [{ die: profile.hitDie || 8, key: "d" + (profile.hitDie || 8), current: session.hitDice || 0, max: profile.level || 1 }], totalCurrent: session.hitDice || 0 };
+  const hdNow = hitDiceState(profile, session);
   const canForceRecovery = kind === "short" && characterTraits(profile, session).isConsular &&
     !(session.spent.forceRecovery > 0) && (session.forceUsed || 0) > 0;
   const hasSlowed = (session.effects || []).some(e => normalizeName(e.name) === "slowed" && (e.level || e.value || 1) > 0);
-  const monkLvl = typeof classLevelOf === "function" ? classLevelOf(profile, "Monk") : (characterTraits(profile, session).isMonk ? (profile.level || 1) : 0);
+  const monkLvl = classLevelOf(profile, "Monk");
   const canTimelessVessel = kind === "short" && monkLvl >= 15 &&
     hdNow.totalCurrent > 0 && ((session.exhaustion || 0) > 0 || hasSlowed);
-  const exhRestEffOpen = kind === "short" && typeof collectCharacterEffects === "function"
+  const exhRestEffOpen = kind === "short"
     ? collectCharacterEffects(profile, session).find(e => e.restEffect === "removeExhaustionHitDie")
     : null;
   const exhPoolIdOpen = exhRestEffOpen?.resourceId || "feat_vigorous_virility_exhaustion";
@@ -959,7 +928,7 @@ function openRest(kind, triggerEl = null) {
 function _activeRestDieSides() {
   if (!rest || !app.character) return app.character?.profile?.hitDie || 8;
   const { profile, session } = app.character;
-  const st = typeof hitDiceState === "function" ? hitDiceState(profile, session) : null;
+  const st = hitDiceState(profile, session);
   const pool = st?.pools?.find(p => p.key === rest.selectedDieKey) || st?.pools?.[0];
   return pool?.die || profile.hitDie || 8;
 }
@@ -968,7 +937,7 @@ function addRestDie(value) {
   if (!rest || !value || !app.character) return;
   const { profile, session } = app.character;
   const preview = shortRestOutcome(session, profile, rest.rolls, Boolean(rest.forceRecovery), rest.timelessVessel || false, Boolean(rest.vigorousVirility));
-  const st = typeof hitDiceState === "function" ? hitDiceState(profile, preview) : null;
+  const st = hitDiceState(profile, preview);
   const pool = st ? (st.pools.find(p => p.key === rest.selectedDieKey && p.current > 0) || st.pools.find(p => p.current > 0)) : null;
   if (st && !pool) return;
   if (!st && rest.rolls.length >= (session.hitDice || 0)) return;
@@ -1040,7 +1009,7 @@ function wireRests() {
         return character;
       });
     }
-    if (typeof resolveRestTriggerChoices === "function" && app?.character) {
+    if (app?.character) {
       const specs = resolveRestTriggerChoices(app.character.profile, app.character.session, restKindDone);
       if (specs.length && typeof openRestTriggerChoiceDialog === "function") {
         openRestTriggerChoiceDialog(specs, 0, restKindDone);
@@ -1061,7 +1030,7 @@ function _resolveRestSwapState(profile, session, spec) {
     for (const eq of (session?.equipped || [])) {
       if (!eq || !eq.name) continue;
       const r = typeof itemRule === "function" ? itemRule(eq.name, eq) : null;
-      const grp = typeof equipmentGroup === "function" ? equipmentGroup(r) : "";
+      const grp = equipmentGroup(r);
       const isValidKind = grp === "armor" || grp === "shield" || r?.category === "Weapon";
       if (!isValidKind) continue;
       if (r?.enhanced || eq.enhanced) continue;
@@ -1074,7 +1043,7 @@ function _resolveRestSwapState(profile, session, spec) {
     const getPreview = opt => {
       if (opt === "None (uninfuse)") return "Clear any active infused item bonus.";
       const r = typeof itemRule === "function" ? itemRule(opt) : null;
-      const grp = typeof equipmentGroup === "function" ? equipmentGroup(r) : "";
+      const grp = equipmentGroup(r);
       const b = spec.infuseBonus || 1;
       if (grp === "armor" || grp === "shield") return "Infuse with +" + b + " AC until your next long rest.";
       return "Infuse with +" + b + " to attack and damage rolls until your next long rest.";
@@ -1084,14 +1053,14 @@ function _resolveRestSwapState(profile, session, spec) {
   if (pool === "techPowers") {
     const current = Array.isArray(session?.techPowers) ? [...session.techPowers] : [];
     const curSet = new Set(current.map(normalizeName));
-    const cast = typeof castingStats === "function" ? castingStats(profile, session) : null;
+    const cast = castingStats(profile, session);
     const maxLvl = Math.max(1, Number(cast?.techMaxLevel) || Number(cast?.maxTechLevel) || 1);
     const options = (typeof SW5E_POWERS !== "undefined" ? SW5E_POWERS : [])
-      .filter(p => String(p.powerType || "").toLowerCase() === "tech" && Number(p.level || 0) <= maxLvl && !curSet.has(normalizeName(p.name)))
+      .filter(p => String(p.type || p.powerType || "").toLowerCase() === "tech" && Number(p.level || 0) <= maxLvl && !curSet.has(normalizeName(p.name)))
       .map(p => p.name)
       .sort((a, b) => a.localeCompare(b));
     const getPreview = opt => {
-      const rec = typeof powerRecord === "function" ? powerRecord(opt) : null;
+      const rec = typeof powerRule === "function" ? powerRule(opt) : null;
       return rec ? ("Level " + (rec.level || 0) + " Tech Power · " + (rec.summary || rec.description || "").slice(0, 220)) : "";
     };
     return { current, options, getPreview, isInfuse: false };
@@ -1107,10 +1076,8 @@ function _resolveRestSwapState(profile, session, spec) {
     const options = allClassOpts
       .filter(o => {
         if (curSet.has(normalizeName(o.name))) return false;
-        if (typeof checkClassOptionPrerequisite === "function") {
-          const chk = checkClassOptionPrerequisite(o, profile, session);
-          if (chk && chk.ok === false) return false;
-        }
+        const chk = checkClassOptionPrerequisite(o, profile, session);
+        if (chk && chk.ok === false) return false;
         return true;
       })
       .map(o => o.name)
@@ -1192,9 +1159,7 @@ function openRestTriggerChoiceDialog(specs, idx = 0, restKind = "short", swapsRe
     }
   }
   const { profile, session } = app.character;
-  const promptText = typeof interpolateRuleTokens === "function"
-    ? interpolateRuleTokens(rt.prompt || ("Choose an update for " + spec.featureName + " after your " + restKind + " rest."), profile, session)
-    : (rt.prompt || ("Choose an update for " + spec.featureName + " after your " + restKind + " rest."));
+  const promptText = interpolateRuleTokens(rt.prompt || ("Choose an update for " + spec.featureName + " after your " + restKind + " rest."), profile, session);
   const stepSuffix = specs.length > 1 ? (" (" + (idx + 1) + " of " + specs.length + ")") : "";
   const titleSuffix = spec.rollMode === "recordRolls" ? "Rest Roll" : (spec.optionalSwap ? "Rest Swap" : "Rest Choice");
   const { dialog, form, body, note, cancel, confirm } = createModalFrame(spec.featureName + " — " + titleSuffix, null, { size: "reading" });

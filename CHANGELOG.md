@@ -1,5 +1,11 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (8S.5b) — v2068 (2026-12-20)
+
+- Added structural registerShowcaseDemoClearedListener() hook across all 6 non-exitShowcaseDemo transition sites in application/state.js plus leftBtn guard in application/viewer.js so switching/creating/closing characters clears stale showcase appearance closures.
+- Added shared getActiveBaseTheme() in application/viewer.js and updated application/appearance.js (applyClassThemePreset, _renderAppearancePanel) and setBaseTheme() so #preferencesModal highlights and switches ephemeral showcase themes/presets live without mutating app.theme/app.light.
+- Hardened tests/chromium/phase7-pass7-17j.cjs (8s_4/8s_5b) by removing conditional if (backBtn) and unnecessary typeof getGlobalAppearance guards, converting Damage/Undo/Light-theme checks to real UI clicks, adding #setupAuditBtn read-only modal and #closeSheetBtn exit checks, and adding behavioral VM invariants in tests/invariants/phase7-pass7-17j.cjs.
+
 ## Audit Hotfix v1827 — v1827 (2026-12-18)
 
 - Restored application/casting.js leading indentation and guarded endConcentration() when releasing a readied concentration power

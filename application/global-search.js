@@ -59,13 +59,12 @@ function _gsNorm(value) {
 
 function _gsSourceBook(raw) {
   if (!raw) return "";
-  const formatted = typeof formatSourceBook === "function" ? formatSourceBook(raw) : String(raw);
+  const formatted = formatSourceBook(raw);
   return String(formatted || "").trim();
 }
 
 function _gsHumanize(value) {
-  if (typeof humanizeEnum === "function") return humanizeEnum(value);
-  return String(value || "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ").trim();
+  return humanizeEnum(value);
 }
 
 const _GS_FALLBACK_PROFILE = Object.freeze({
@@ -83,7 +82,7 @@ const _GS_FALLBACK_PROFILE = Object.freeze({
 
 function _gsInterpolate(text, profile = null, session = null) {
   const raw = String(text || "");
-  if (!raw || !raw.includes("{") || typeof interpolateRuleTokens !== "function") return raw;
+  if (!raw || !raw.includes("{")) return raw;
   try {
     return interpolateRuleTokens(raw, profile || _GS_FALLBACK_PROFILE, session || null);
   } catch {
@@ -176,7 +175,7 @@ function summarizeStructuredRuleElement(record, kind) {
     if (record.activeEffects && typeof summarizePowerEffects === "function") {
       const sum = summarizePowerEffects(record.activeEffects);
       if (sum) addBoth(sum);
-    } else if (record.effects && !Array.isArray(record.effects) && typeof summarizePowerEffects === "function") {
+    } else if (record.effects && !Array.isArray(record.effects)) {
       const sum = summarizePowerEffects(record.effects);
       if (sum) addBoth(sum);
     }
@@ -184,12 +183,10 @@ function summarizeStructuredRuleElement(record, kind) {
     const dmg = record.dice && record.die ? (record.dice + "d" + record.die + (record.damage ? " " + String(record.damage).toLowerCase() : "")) : "";
     if (dmg) addBoth(dmg);
     if (record.ac) addBoth("AC " + record.ac);
-    if (record.classification) addBoth(_gsHumanize(record.classification));
+    if (record.classification && String(record.classification).trim().toLowerCase() !== "unknown") addBoth(_gsHumanize(record.classification));
     if (Array.isArray(record.properties) && record.properties.length) addBoth(record.properties.join(", "));
-    if (typeof buildEquipmentSearchTokens === "function") {
-      const roleTokens = buildEquipmentSearchTokens(record);
-      if (roleTokens.length) addSearchOnly(roleTokens.join(" "));
-    }
+    const roleTokens = buildEquipmentSearchTokens(record);
+    if (roleTokens.length) addSearchOnly(roleTokens.join(" "));
   } else if (kind === "class") {
     if (record.hitDie) addSearchOnly("Hit Die d" + record.hitDie);
     if (Array.isArray(record.savingThrows) && record.savingThrows.length) addBoth("Saves: " + record.savingThrows.join(", "));
@@ -279,9 +276,7 @@ function buildGlobalSearchIndex(forceRebuild = false) {
     const fmtSource = _gsSourceBook(source);
     const kindLabel = GLOBAL_SEARCH_KIND_LABELS[kind] || _gsHumanize(kind);
     const descStr = String(description || "").trim();
-    const cleanForDisplay = raw => typeof stripOrFormatInlineMarkdown === "function"
-      ? stripOrFormatInlineMarkdown(raw, { singleLine: true })
-      : String(raw || "").trim();
+    const cleanForDisplay = raw => stripOrFormatInlineMarkdown(raw, { singleLine: true });
     const cleanSummaryDisplay = summaryDisplay ? cleanForDisplay(summaryDisplay) : "";
     const cleanDescDisplay = descStr ? cleanForDisplay(descStr) : "";
     const fallbackDisplay = cleanSummaryDisplay || (subtitle ? cleanForDisplay(subtitle) : (cleanDescDisplay ? (cleanDescDisplay.length > 120 ? cleanDescDisplay.slice(0, 117) + "…" : cleanDescDisplay) : ""));
@@ -338,9 +333,7 @@ function buildGlobalSearchIndex(forceRebuild = false) {
         summaryDisplay
       });
 
-      const clsFeats = typeof classFeaturesWithLevels === "function"
-        ? classFeaturesWithLevels({ className: cls.name, level: 20 })
-        : [];
+      const clsFeats = classFeaturesWithLevels({ className: cls.name, level: 20 });
       for (const fe of clsFeats) {
         const featName = fe?.name;
         const featText = fe?.text || "";
@@ -387,9 +380,7 @@ function buildGlobalSearchIndex(forceRebuild = false) {
 
       const featNames = Array.isArray(arch.features) ? arch.features : [];
       for (const featName of featNames) {
-        const featText = typeof archetypeFeatureRule === "function"
-          ? archetypeFeatureRule(arch.name, arch.className || "", featName)
-          : "";
+        const featText = archetypeFeatureRule(arch.name, arch.className || "", featName);
         if (!featText) continue;
         const sub = arch.name + (arch.className ? (" · " + arch.className) : "");
         pushEntry({
@@ -737,20 +728,16 @@ function collectOwnedRuleElementKeys(profile = null, session = null) {
   };
 
   // Classes & class features (multiclass-aware, null-safe for monsters/NPCs)
-  const clsList = typeof characterClasses === "function"
-    ? characterClasses(p, s)
-    : (p.className ? [{ name: p.className, level: p.level || 1, archetype: s.approach || p.approach || "" }] : []);
+  const clsList = characterClasses(p, s);
   for (const c of clsList) {
     if (!c?.name) continue;
     add("class", c.name);
-    if (typeof classFeaturesWithLevels === "function") {
-      try {
-        const feats = classFeaturesWithLevels({ ...p, className: c.name, level: c.levels || c.level || 1 });
-        for (const fe of feats) {
-          if (fe?.name) owned.add("classFeature:" + _gsNorm(c.name) + ":" + _gsNorm(fe.name));
-        }
-      } catch {}
-    }
+    try {
+      const feats = classFeaturesWithLevels({ ...p, className: c.name, level: c.levels || c.level || 1 });
+      for (const fe of feats) {
+        if (fe?.name) owned.add("classFeature:" + _gsNorm(c.name) + ":" + _gsNorm(fe.name));
+      }
+    } catch {}
     const archName = c.archetype || c.approach || (s.approaches && s.approaches[c.name]) || (s.classApproaches && s.classApproaches[c.name]) || "";
     if (archName) {
       add("archetype", archName);
@@ -805,34 +792,23 @@ function collectOwnedRuleElementKeys(profile = null, session = null) {
   }
 
   // Combat options
-  if (typeof ownedCombatOptions === "function") {
-    try {
-      for (const k of ["fightingStyle", "fightingMastery", "lightsaberForm", "maneuver", "weaponFocus", "weaponSupremacy"]) {
-        const list = ownedCombatOptions(k, p, s);
-        for (const item of (Array.isArray(list) ? list : [])) {
-          add(k, typeof item === "string" ? item : item?.name);
-        }
+  try {
+    for (const k of ["fightingStyle", "fightingMastery", "lightsaberForm", "maneuver", "weaponFocus", "weaponSupremacy"]) {
+      const list = ownedCombatOptions(k, p, s);
+      for (const item of (Array.isArray(list) ? list : [])) {
+        add(k, typeof item === "string" ? item : item?.name);
       }
-    } catch {}
-  } else {
-    for (const x of (s.fightingStyles || [])) add("fightingStyle", x);
-    for (const x of (s.fightingMasteries || [])) add("fightingMastery", x);
-    for (const x of (s.lightsaberForms || [])) add("lightsaberForm", x);
-    for (const x of (s.maneuvers || [])) add("maneuver", x);
-  }
+    }
+  } catch {}
 
   // Powers
-  if (typeof knownPowerRecords === "function") {
-    try {
-      for (const pType of ["Force", "Tech"]) {
-        for (const rec of knownPowerRecords(p, pType, s)) {
-          add("power", rec?.name);
-        }
+  try {
+    for (const pType of ["Force", "Tech"]) {
+      for (const rec of knownPowerRecords(p, pType, s)) {
+        add("power", rec?.name);
       }
-    } catch {}
-  } else {
-    for (const pw of (s.powers || [])) add("power", typeof pw === "string" ? pw : pw?.name);
-  }
+    }
+  } catch {}
 
   // Equipment & properties on carried/equipped items
   for (const eq of (Array.isArray(s.equipped) ? s.equipped : [])) {
@@ -843,13 +819,11 @@ function collectOwnedRuleElementKeys(profile = null, session = null) {
     const isArmorOrShield = Boolean(rule && (rule.category === "Armor" || rule.armor === "Shield"));
     const isFocus = Boolean(rule && (rule.castingFocus || rule.category === "Focus" || rule.category === "DataRecordingAndStorage"));
     for (const rawProp of (rule?.properties || [])) {
-      const hit = typeof resolveEquipmentPropertyKind === "function"
-        ? resolveEquipmentPropertyKind(rawProp, propCategory, rule)
-        : null;
+      const hit = resolveEquipmentPropertyKind(rawProp, propCategory, rule);
       if (hit?.kind && hit?.baseName) {
         add(hit.kind, hit.baseName);
       } else {
-        const pName = typeof parsePropertySpec === "function" ? parsePropertySpec(rawProp).name : rawProp;
+        const pName = parsePropertySpec(rawProp).name;
         add(isFocus ? "focusProperty" : (isArmorOrShield ? "armorProperty" : "weaponProperty"), pName);
       }
     }
@@ -945,7 +919,7 @@ function resolveGlobalSearchSheetTarget(entry, profile = null, session = null) {
     return { surface: "status", tabKey: "", name, kind, itemId: "" };
   }
   if (kind === "power") {
-    const rec = typeof powerRecord === "function" ? powerRecord(name) : null;
+    const rec = powerRule(name);
     const isTech = rec
       ? String(rec.type || "").toLowerCase() === "tech"
       : String(entry.subtitle || "").toLowerCase().includes("tech power");
@@ -970,7 +944,7 @@ function resolveGlobalSearchSheetTarget(entry, profile = null, session = null) {
       if (!eq?.name) continue;
       const rule = typeof itemRule === "function" ? itemRule(eq.name) : null;
       const props = Array.isArray(rule?.properties) ? rule.properties : [];
-      if (props.some(rawProp => _gsNorm(typeof parsePropertySpec === "function" ? parsePropertySpec(rawProp).name : rawProp) === norm)) {
+      if (props.some(rawProp => _gsNorm(parsePropertySpec(rawProp).name) === norm)) {
         owner = eq;
         break;
       }
@@ -1030,30 +1004,13 @@ function ensureSourcebooksLoaded() {
     return Promise.resolve(SW5E_SOURCEBOOK_SECTIONS);
   }
   if (_sourcebooksLoadPromise) return _sourcebooksLoadPromise;
-  if (typeof loadLazyScript === "function") {
-    _sourcebooksLoadPromise = loadLazyScript("catalogs/sourcebooks.js")
-      .then(() => (typeof SW5E_SOURCEBOOK_SECTIONS !== "undefined" && Array.isArray(SW5E_SOURCEBOOK_SECTIONS) ? SW5E_SOURCEBOOK_SECTIONS : []))
-      .catch(err => {
-        _sourcebooksLoadPromise = null;
-        throw err;
-      });
-    return _sourcebooksLoadPromise;
-  }
-  if (typeof document !== "undefined" && document.body) {
-    _sourcebooksLoadPromise = new Promise((resolve, reject) => {
-      const s = document.createElement("script");
-      s.src = "catalogs/sourcebooks.js";
-      s.async = true;
-      s.onload = () => resolve(typeof SW5E_SOURCEBOOK_SECTIONS !== "undefined" && Array.isArray(SW5E_SOURCEBOOK_SECTIONS) ? SW5E_SOURCEBOOK_SECTIONS : []);
-      s.onerror = () => {
-        _sourcebooksLoadPromise = null;
-        reject(new Error("Failed to load catalogs/sourcebooks.js"));
-      };
-      document.body.appendChild(s);
+  _sourcebooksLoadPromise = loadLazyScript("catalogs/sourcebooks.js")
+    .then(() => (typeof SW5E_SOURCEBOOK_SECTIONS !== "undefined" && Array.isArray(SW5E_SOURCEBOOK_SECTIONS) ? SW5E_SOURCEBOOK_SECTIONS : []))
+    .catch(err => {
+      _sourcebooksLoadPromise = null;
+      throw err;
     });
-    return _sourcebooksLoadPromise;
-  }
-  return Promise.resolve([]);
+  return _sourcebooksLoadPromise;
 }
 
 function getSourcebookCategoryLabel(category) {
@@ -1428,7 +1385,7 @@ function renderSourcebookBlock(container, block) {
         appendText(listEl, "li", item);
       } else if (item && typeof item === "object") {
         const li = appendText(listEl, "li", "");
-        if (item.ruleRef && item.ruleRef.name && typeof createRuleLink === "function") {
+        if (item.ruleRef && item.ruleRef.name) {
           const linkSource = { kind: item.ruleRef.kind || "feat", name: item.ruleRef.name };
           if (item.ruleRef.className) linkSource.className = item.ruleRef.className;
           if (item.ruleRef.archetypeName) linkSource.archetypeName = item.ruleRef.archetypeName;
@@ -1508,7 +1465,7 @@ function renderSourcebookReader(container, entry) {
 }
 
 function openSourcebookSection(entry, opts = {}) {
-  if (!entry || typeof showInfo !== "function") return;
+  if (!entry) return;
   const facts = [
     ["Sourcebook", entry.source || ""],
     ["Chapter", entry.chapterLabel || entry.chapterName || ""],
@@ -1946,7 +1903,7 @@ function _setGlobalSearchMode(mode) {
   if (_gsFacetController) _gsFacetController.reset();
   _syncGlobalSearchModeUI();
   const activeTab = getElementById(nextMode === "sourcebooks" ? "globalSearchModeBooks" : "globalSearchModeRules");
-  if (activeTab && typeof triggerAurebeshDecodeFlash === "function") {
+  if (activeTab) {
     triggerAurebeshDecodeFlash(activeTab);
   }
 
@@ -1993,22 +1950,7 @@ function _ensureGlobalSearchModal() {
   closeBtn.id = "closeGlobalSearch";
   closeBtn.className = "dialogClose";
   closeBtn.setAttribute("aria-label", "Close global search");
-  const svgNS = "http://www.w3.org/2000/svg";
-  const closeIcon = document.createElementNS(svgNS, "svg");
-  closeIcon.setAttribute("class", "dialogCloseIcon");
-  closeIcon.setAttribute("viewBox", "0 0 16 16");
-  closeIcon.setAttribute("width", "16");
-  closeIcon.setAttribute("height", "16");
-  closeIcon.setAttribute("aria-hidden", "true");
-  closeIcon.setAttribute("focusable", "false");
-  const closePath = document.createElementNS(svgNS, "path");
-  closePath.setAttribute("d", "M4 4L12 12M12 4L4 12");
-  closePath.setAttribute("fill", "none");
-  closePath.setAttribute("stroke", "currentColor");
-  closePath.setAttribute("stroke-width", "1.8");
-  closePath.setAttribute("stroke-linecap", "round");
-  closeIcon.append(closePath);
-  closeBtn.append(closeIcon);
+  closeBtn.append(createDialogCloseIcon());
   header.append(closeBtn);
 
   const body = appendText(dialog, "div", "");
@@ -2044,17 +1986,15 @@ function _ensureGlobalSearchModal() {
   modeBooksBtn.tabIndex = -1;
   modeBooksBtn.addEventListener("click", () => _setGlobalSearchMode("sourcebooks"));
 
-  if (typeof wireRovingKeyNav === "function") {
-    wireRovingKeyNav(modeTabs, {
-      orientation: "horizontal",
-      wrap: true,
-      itemSelector: "button[role='tab']",
-      onSelect: target => {
-        _setGlobalSearchMode(target.id === "globalSearchModeBooks" ? "sourcebooks" : "rules");
-        target.focus({ preventScroll: true });
-      }
-    });
-  }
+  wireRovingKeyNav(modeTabs, {
+    orientation: "horizontal",
+    wrap: true,
+    itemSelector: "button[role='tab']",
+    onSelect: target => {
+      _setGlobalSearchMode(target.id === "globalSearchModeBooks" ? "sourcebooks" : "rules");
+      target.focus({ preventScroll: true });
+    }
+  });
 
   const queryControls = appendText(row1, "div", "");
   queryControls.className = "globalSearchQueryControls";
@@ -2091,12 +2031,10 @@ function _ensureGlobalSearchModal() {
   // Row 2: Filters popover trigger + removable active facet chips (createLibraryFacetFilterController)
   const row2 = appendText(toolbar, "div", "");
   row2.className = "globalSearchHeaderRow2";
-  if (typeof attachInlineDisabledHint === "function") {
-    _gsSetOwnedDisabledHint = attachInlineDisabledHint(ownedBtn, "globalSearchOwnedHint", {
-      container: toolbar,
-      before: row2
-    });
-  }
+  _gsSetOwnedDisabledHint = attachInlineDisabledHint(ownedBtn, "globalSearchOwnedHint", {
+    container: toolbar,
+    before: row2
+  });
 
   const filterBtn = appendText(row2, "button", "Filters");
   filterBtn.type = "button";
@@ -2235,13 +2173,7 @@ function _ensureGlobalSearchModal() {
     const trig = _gsTrigger;
     _gsTrigger = null;
     const fallback = getElementById("openGlobalSearchBtn");
-    if (typeof restoreDialogFocus === "function") {
-      restoreDialogFocus(trig, fallback);
-    } else if (trig && trig !== document.body && trig !== document.documentElement && trig.isConnected && typeof trig.focus === "function") {
-      trig.focus({ preventScroll: true });
-    } else if (fallback && fallback.isConnected && typeof fallback.focus === "function") {
-      fallback.focus({ preventScroll: true });
-    }
+    restoreDialogFocus(trig, fallback);
   });
 
   wireDialogDismissal(dialog, closeBtn);
@@ -2287,13 +2219,7 @@ function _jumpToGlobalSearchEntry(entry, profile = null, session = null) {
   if (!target) return { jumped: false };
   _gsSkipFocusRestore = true;
   if (_gsDialog && _gsDialog.open) _gsDialog.close();
-  if (typeof jumpToSheetRuleElement === "function") {
-    return jumpToSheetRuleElement(target);
-  }
-  if (target.tabKey && typeof openAndFocusBinderTab === "function") {
-    return openAndFocusBinderTab(target.tabKey, { highlightName: target.name, highlightItemId: target.itemId, focusTarget: true });
-  }
-  return { jumped: false };
+  return jumpToSheetRuleElement(target);
 }
 
 function _openGlobalSearchEntry(entry) {
@@ -2317,7 +2243,7 @@ function _openGlobalSearchEntry(entry) {
   if (_gsDialog && _gsDialog.open) _gsDialog.close();
   if (entry.isSourcebook) {
     openSourcebookSection(entry, { push: false, returnTo });
-  } else if (typeof openRuleElement === "function") {
+  } else {
     const profile = typeof app !== "undefined" ? app?.character?.profile : null;
     const session = typeof app !== "undefined" ? app?.character?.session : null;
     openRuleElement(entry.resolveSource, { push: false, profile, session, returnTo });
@@ -2579,12 +2505,8 @@ function _renderGlobalSearchResults() {
 
     const rawSubtitleText = _gsInterpolate(entry.subtitle, profile, session);
     const rawSummaryText = _gsInterpolate(entry.summaryDisplay, profile, session);
-    const subtitleText = typeof stripOrFormatInlineMarkdown === "function"
-      ? stripOrFormatInlineMarkdown(rawSubtitleText, { singleLine: true })
-      : rawSubtitleText;
-    const summaryText = typeof stripOrFormatInlineMarkdown === "function"
-      ? stripOrFormatInlineMarkdown(rawSummaryText, { singleLine: true })
-      : rawSummaryText;
+    const subtitleText = stripOrFormatInlineMarkdown(rawSubtitleText, { singleLine: true });
+    const summaryText = stripOrFormatInlineMarkdown(rawSummaryText, { singleLine: true });
     const metaParts = [subtitleText, entry.source].filter(Boolean);
 
     const pills = [{ label: entry.kindLabel, className: "libMetaPill globalSearchKindBadge" }];
@@ -2652,7 +2574,7 @@ function _renderGlobalSearchResults() {
 function openGlobalSearchModal(trigger = null, opts = {}) {
   const dialog = _ensureGlobalSearchModal();
   if (!dialog) return;
-  if (typeof closeMathPopover === "function" && typeof activeMathPopover !== "undefined" && activeMathPopover) {
+  if (typeof activeMathPopover !== "undefined" && activeMathPopover) {
     closeMathPopover(false);
   }
   if (!dialog.open) {

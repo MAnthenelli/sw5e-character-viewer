@@ -1187,7 +1187,7 @@ function _qbFillBackground(draft, cls, buildProfile, rng, hasExplicitSeed = fals
       f,
       sc: _qbScoreFeat(f, draft, buildProfile, curScores, { isTableFeat: tableSet.has(f.name) })
     })).sort((a, b) => b.sc - a.sc || a.f.name.localeCompare(b.f.name));
-    const legal = typeof withEffectCache === "function" ? withEffectCache(scoreBgFeats) : scoreBgFeats();
+    const legal = withEffectCache(scoreBgFeats);
     feat = _qbPickTopK(legal, rng, hasExplicitSeed, 2)?.f || null;
     if (feat) bgState.featName = feat.name;
   } else {
@@ -1428,7 +1428,7 @@ function _qbLegalAsiFeats(draft, totLvl, sInfoKey, baseScores, cap) {
     }
     return true;
   });
-  return typeof withEffectCache === "function" ? withEffectCache(runFilter) : runFilter();
+  return withEffectCache(runFilter);
 }
 
 function _qbFillAsiSlots(draft, buildProfile, rng, hasExplicitSeed) {
@@ -1656,7 +1656,7 @@ function _qbScoreEquipmentItem(item, draft, buildProfile, scores, cls) {
       sc += acBonus * 6;
       if (buildProfile.rangeBias === "melee") sc += 10;
       if (buildProfile.attackLane === "DEX" && buildProfile.rangeBias === "ranged") sc -= 12;
-      if (typeof creatorDraftProficientWithArmor === "function" && !creatorDraftProficientWithArmor(draft, item)) sc -= 35;
+      if (typeof creatorIsArmorProficient === "function" && !creatorIsArmorProficient(draft, item)) sc -= 35;
       return sc;
     }
     let sc = 0;
@@ -1665,7 +1665,7 @@ function _qbScoreEquipmentItem(item, draft, buildProfile, scores, cls) {
     const reqStr = _qbParsePropertyNumber(props, "strength");
     if (reqStr > 0 && strScore < reqStr) sc -= 35;
     if (armorKind === "Heavy" && (buildProfile.attackLane === "DEX" || strScore < 13)) sc -= 45;
-    if (typeof creatorDraftProficientWithArmor === "function" && !creatorDraftProficientWithArmor(draft, item)) sc -= 40;
+    if (typeof creatorIsArmorProficient === "function" && !creatorIsArmorProficient(draft, item)) sc -= 40;
     if (armorKind.toLowerCase() === buildProfile.armorTier) sc += 12;
     if (buildProfile.armorTier === "unarmored") sc -= 10;
     if (item.stealthDisadvantage && (buildProfile.weaponStyle === "finesse" || buildProfile.combatRole === "skirmisher")) {
@@ -2000,7 +2000,7 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
         const sc = _qbScoreClassOption(o, draft, buildProfile, loadoutSummary, grantSpec);
         return { o, sc, grantSpec };
       }).sort((a, b) => b.sc - a.sc || a.o.name.localeCompare(b.o.name));
-      const scored = typeof withEffectCache === "function" ? withEffectCache(scorePool) : scorePool();
+      const scored = withEffectCache(scorePool);
 
       const tried = new Set();
       while (pState.classOptions.filter(nm => poolNames.has(_qbNorm(nm))).length < oSpec.cap) {
@@ -2011,14 +2011,12 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
           if (eligible.length && (!hasExplicitSeed || !rng || item.sc < eligible[0].sc - 2)) break;
           if (tried.has(item.o.name)) continue;
           if (!item.o.repeatable && pState.classOptions.some(nm => _qbNorm(nm) === _qbNorm(item.o.name))) continue;
-          const ev = typeof resolvePrerequisiteChain === "function"
-            ? resolvePrerequisiteChain("classOption", item.o.name, null, null, {
-                ownedNames: curInPool,
-                remainingBudget: remBudget,
-                className: matchCls?.name || oSpec.className,
-                classLevel: matchCls?.levels || 1
-              })
-            : { canSelect: remBudget >= 1, chain: [item.o.name] };
+          const ev = resolvePrerequisiteChain("classOption", item.o.name, null, null, {
+            ownedNames: curInPool,
+            remainingBudget: remBudget,
+            className: matchCls?.name || oSpec.className,
+            classLevel: matchCls?.levels || 1
+          });
           if (!ev.canSelect) continue;
           const toAdd = Array.isArray(ev.chain) && ev.chain.length ? ev.chain : [item.o.name];
           const newInPool = toAdd.filter(nm => !pState.classOptions.some(x => _qbNorm(x) === _qbNorm(nm)));
@@ -2145,13 +2143,11 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
         if (eligible.length && (!hasExplicitSeed || !rng || item.sc < eligible[0].sc - 2)) break;
         if (tried.has(item.entry.name)) continue;
         if (owned.some(x => _qbNorm(x) === _qbNorm(item.entry.name))) continue;
-        const ev = typeof resolvePrerequisiteChain === "function"
-          ? resolvePrerequisiteChain(kind, item.entry.name, null, null, {
-              ownedNames: owned,
-              remainingBudget: Math.max(0, cap - pool.length),
-              checkNonChain: typeof _checkCreatorCombatOptionNonChain === "function" ? (entry => _checkCreatorCombatOptionNonChain(draft, spec, entry)) : undefined
-            })
-          : { canSelect: true };
+        const ev = resolvePrerequisiteChain(kind, item.entry.name, null, null, {
+          ownedNames: owned,
+          remainingBudget: Math.max(0, cap - pool.length),
+          checkNonChain: typeof _checkCreatorCombatOptionNonChain === "function" ? (entry => _checkCreatorCombatOptionNonChain(draft, spec, entry)) : undefined
+        });
         if (ev.canSelect) eligible.push(item);
       }
       if (!eligible.length) break;
@@ -2207,13 +2203,11 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
         if (eligible.length && (!hasExplicitSeed || !rng || item.sc < eligible[0].sc - 2)) break;
         if (tried.has(item.mn.name)) continue;
         if (ownedManeuvers.some(x => _qbNorm(x) === _qbNorm(item.mn.name))) continue;
-        const ev = typeof resolvePrerequisiteChain === "function"
-          ? resolvePrerequisiteChain("maneuver", item.mn.name, null, null, {
-              ownedNames: ownedManeuvers,
-              remainingBudget: Math.max(0, spec.maneuverCap - pState.maneuvers.length),
-              checkNonChain: typeof _checkCreatorCombatOptionNonChain === "function" ? (entry => _checkCreatorCombatOptionNonChain(draft, spec, entry)) : undefined
-            })
-          : { canSelect: true, chain: [item.mn.name] };
+        const ev = resolvePrerequisiteChain("maneuver", item.mn.name, null, null, {
+          ownedNames: ownedManeuvers,
+          remainingBudget: Math.max(0, spec.maneuverCap - pState.maneuvers.length),
+          checkNonChain: typeof _checkCreatorCombatOptionNonChain === "function" ? (entry => _checkCreatorCombatOptionNonChain(draft, spec, entry)) : undefined
+        });
         if (!ev.canSelect) continue;
         const toAdd = Array.isArray(ev.chain) && ev.chain.length ? ev.chain : [item.mn.name];
         const fresh = toAdd.filter(nm => !ownedManeuvers.some(x => _qbNorm(x) === _qbNorm(nm)));
@@ -2288,15 +2282,13 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
         if (tried.has(p.name)) continue;
         if (pState.featPowers.some(x => _qbNorm(x) === _qbNorm(p.name))) continue;
         if (ownedNames.some(x => _qbNorm(x) === _qbNorm(p.name))) continue;
-        const ev = typeof resolvePrerequisiteChain === "function"
-          ? resolvePrerequisiteChain("power", p.name, null, null, {
-              ownedNames,
-              remainingBudget: remBudget,
-              maxLevel: maxLvl,
-              powerType: pType,
-              castingRestrictions: spec.restrictions
-            })
-          : { canSelect: true, chain: [p.name] };
+        const ev = resolvePrerequisiteChain("power", p.name, null, null, {
+          ownedNames,
+          remainingBudget: remBudget,
+          maxLevel: maxLvl,
+          powerType: pType,
+          castingRestrictions: spec.restrictions
+        });
         if (!ev.canSelect) continue;
         const toAdd = Array.isArray(ev.chain) && ev.chain.length ? ev.chain : [p.name];
         const fresh = toAdd.filter(nm => !pState.featPowers.some(x => _qbNorm(x) === _qbNorm(nm)));
@@ -2623,15 +2615,13 @@ function _qbFillPowerBucket(draft, bucket, cap, maxLevel, cls, prog, spec, build
     const eligible = [];
     for (const p of pool) {
       if (arrNormSet.has(_qbNorm(p.name))) continue;
-      const ev = typeof resolvePrerequisiteChain === "function"
-        ? resolvePrerequisiteChain("power", p.name, null, null, {
-            ownedNames,
-            remainingBudget: remBudget,
-            maxLevel,
-            powerType: pType,
-            castingRestrictions: spec?.restrictions || []
-          })
-        : { canSelect: true, chain: [p.name] };
+      const ev = resolvePrerequisiteChain("power", p.name, null, null, {
+        ownedNames,
+        remainingBudget: remBudget,
+        maxLevel,
+        powerType: pType,
+        castingRestrictions: spec?.restrictions || []
+      });
       if (!ev.canSelect) continue;
       const toAdd = Array.isArray(ev.chain) && ev.chain.length ? ev.chain : [p.name];
       const fresh = toAdd.filter(nm => !arrNormSet.has(_qbNorm(nm)));
@@ -2820,9 +2810,7 @@ function _qbRunPipeline(partialDraft = null, options = {}) {
   _qbFillAsiSlots(draft, buildProfile, rng, hasExplicitSeed);
 
   // 8. Synergistic Starting Equipment & loadoutSummary (Moved Before Step 5)
-  const loadoutSummary = typeof withEffectCache === "function"
-    ? withEffectCache(() => _qbFillEquipment(draft, cls, buildProfile))
-    : _qbFillEquipment(draft, cls, buildProfile);
+  const loadoutSummary = withEffectCache(() => _qbFillEquipment(draft, cls, buildProfile));
 
   // 9. Step 5 Powers, Customizations, Combat Options, Expertise & Class Feature Choices
   _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadoutSummary, rng, hasExplicitSeed);
@@ -2860,7 +2848,7 @@ function quickBuildCharacter(partialDraft = null, options = {}) {
     const character = typeof buildCreatorCharacter === "function" ? buildCreatorCharacter(draft) : null;
     return { issues, character };
   };
-  const { issues, character } = typeof withEffectCache === "function" ? withEffectCache(runReadOnlyBuild) : runReadOnlyBuild();
+  const { issues, character } = withEffectCache(runReadOnlyBuild);
   const audit = (character && typeof auditCharacterCompleteness === "function")
     ? (auditCharacterCompleteness(character.profile, character.session) || [])
     : [];

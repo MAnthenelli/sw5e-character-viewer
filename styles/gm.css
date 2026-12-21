@@ -8523,17 +8523,74 @@ body[data-theme="ship-hud"] .gmReturnBar {
   border: 1px solid var(--line);
 }
 
-.gmModalOutcomeBtns.is-awaiting {
-  padding: 4px;
-  border-radius: var(--r-sm);
-  border: 1px dashed var(--edge);
-  background: var(--panel);
+.gmModalOutcomeBtns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  width: 100%;
+  align-items: stretch;
 }
 
-.gmTargetOutcomeBtn.is-active.is-miss {
-  border-color: var(--edge);
-  background: var(--control-hover);
+.gmModalOutcomeBtns.is-awaiting {
+  padding: 6px;
+  border-radius: var(--r-sm);
+  border: 1px dashed var(--blue);
+  background: var(--surface);
+}
+
+.gmModalOutcomeBtns .gmTargetOutcomeBtn {
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--edge);
+  background: var(--control);
   color: var(--text);
+  font-size: var(--fs-base);
+  font-weight: 650;
+  line-height: 1.25;
+  white-space: nowrap;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+
+.gmModalOutcomeBtns .gmTargetOutcomeBtn:hover:not(:disabled) {
+  background: var(--control-hover);
+  border-color: var(--blue);
+}
+
+.gmModalOutcomeBtns .gmTargetOutcomeBtn.is-active {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  color: var(--blue);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 45%, transparent);
+}
+
+.gmModalOutcomeBtns .gmTargetOutcomeBtn.is-active.is-crit {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+  color: var(--gold);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gold) 45%, transparent);
+}
+
+.gmModalOutcomeBtns .gmTargetOutcomeBtn.is-active.is-miss,
+.gmTargetOutcomeBtn.is-active.is-miss {
+  border-color: var(--red);
+  background: var(--red-soft);
+  color: var(--red);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 45%, transparent);
+}
+
+@media (max-width: 440px) {
+  .gmModalOutcomeBtns {
+    grid-template-columns: 1fr;
+  }
+  #gmActionResolutionModal .dialogFooter {
+    flex-wrap: wrap;
+  }
+  #gmActionResolutionModal .dialogFooter .gmTargetApplyBtn {
+    min-width: 0;
+    flex: 1 1 100%;
+    white-space: normal;
+  }
 }
 
 .gmTargetPreviewCard.is-awaiting-outcome {
@@ -8849,26 +8906,17 @@ dialog.gmInitiativeModal[open] {
   flex-direction: column;
 }
 
+dialog.gmInitiativeModal > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: inherit;
+  overflow: hidden;
+}
+
 dialog.gmInitiativeModal::backdrop {
   background: var(--backdrop);
-}
-
-dialog.gmInitiativeModal > .dialogHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 18px;
-  background: var(--overlay-surface, var(--surface));
-  border-bottom: 1px solid var(--line);
-  flex: 0 0 auto;
-}
-
-dialog.gmInitiativeModal > .dialogHeader h2 {
-  margin: 0;
-  font-size: var(--fs-lg);
-  font-weight: 750;
-  color: var(--text);
 }
 
 .gmInitBody {
@@ -9131,11 +9179,31 @@ dialog.gmInitiativeModal > .dialogHeader h2 {
 }
 
 .gmInitMod {
+  font: inherit;
   font-size: var(--fs-base);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--text);
-  min-width: 28px;
+  color: var(--blue);
+  background: transparent;
+  border: 1px dashed var(--line);
+  border-radius: var(--r-sm);
+  padding: 3px 8px;
+  min-height: 30px;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gmInitMod:hover {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+}
+
+.gmInitMod:focus-visible {
+  outline: 2.5px solid var(--blue);
+  outline-offset: 2px;
 }
 
 .gmInitRollPill {
@@ -9150,6 +9218,7 @@ dialog.gmInitiativeModal > .dialogHeader h2 {
 
 .gmInitStateCell {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -9177,7 +9246,8 @@ dialog.gmInitiativeModal > .dialogHeader h2 {
 }
 
 .gmInitStateBtn.is-surprised,
-.gmInitStateBtn.is-ambushing {
+.gmInitStateBtn.is-ambushing,
+.gmInitStateBtn.is-inspired {
   background: var(--gold-soft);
   border-color: var(--gold);
   color: var(--gold);
@@ -9257,9 +9327,91 @@ dialog.gmInitiativeModal > .dialogHeader h2 {
 
 .gmInitFooterActions {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   flex: 0 0 auto;
+}
+
+@media (max-width: 600px) {
+  dialog.gmInitiativeModal {
+    width: calc(100vw - 16px);
+    max-height: 92dvh;
+  }
+
+  .gmInitBody {
+    padding: 12px;
+    gap: 12px;
+  }
+
+  .gmInitSegmented {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .gmInitSegBtn {
+    flex: 1 1 auto;
+    min-height: 40px;
+    white-space: normal;
+    text-align: center;
+  }
+
+  .gmInitRollActions,
+  .gmInitFooterActions {
+    width: 100%;
+    justify-content: stretch;
+  }
+
+  .gmInitRollActions > button,
+  .gmInitFooterActions > button {
+    flex: 1 1 auto;
+    min-height: 40px;
+  }
+
+  .gmInitTriggerRow {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .gmInitTriggerActions {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
+  .gmInitTargetChip,
+  .gmInitStateBtn,
+  .gmInitMod,
+  .gmInitInput,
+  .gmInitRowRollBtn,
+  .gmInitTriggerActions > button {
+    min-height: 40px;
+  }
+
+  .gmInitRow {
+    grid-template-columns: 1fr auto;
+    gap: 8px 10px;
+    padding: 10px 2px;
+  }
+
+  .gmInitActorCell {
+    grid-column: 1 / -1;
+  }
+
+  .gmInitModCell {
+    grid-column: 1 / -1;
+  }
+
+  .gmInitStateCell {
+    grid-column: 1 / 2;
+  }
+
+  .gmInitRollCell {
+    grid-column: 2 / 3;
+  }
+
+  .gmInitFooter {
+    padding: 10px 12px;
+  }
 }
 
 /* Wave-Deploy Mid-Combat Initiative Banner */
@@ -10211,39 +10363,11 @@ dialog.gmInitiativeModal > .dialogHeader h2 {
   font-weight: 600;
 }
 
-/* Inline Ready Action Form */
+/* Readied Action Slot Button (shares #readyActionDialog with Player Tracker) */
 .gmEconSlotBtn.is-readied {
   border-color: var(--blue);
   background: var(--blue-soft);
   color: var(--blue);
-}
-
-.gmReadyInlineForm {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 8px;
-  padding: 8px 10px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--blue);
-  background: var(--surface);
-}
-
-.gmReadyInput {
-  flex: 1 1 180px;
-  min-width: 140px;
-  padding: 6px 10px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--edge);
-  background: var(--control);
-  color: var(--text);
-  font-size: var(--fs-sm);
-}
-
-.gmReadyInput:focus-visible {
-  outline: 2.5px solid var(--blue);
-  outline-offset: 1px;
 }
 
 /* Ally Protective Reaction Pill Highlight */
@@ -10529,6 +10653,12 @@ dialog.gmInitiativeModal > .dialogHeader h2 {
   background: var(--blue-soft);
   border-color: var(--blue);
   color: var(--blue);
+}
+
+.gmTacticalChip.is-active[data-gm-spend-inspiration="true"] {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: var(--gold);
 }
 
 .gmModalAttackModRow {
@@ -12444,10 +12574,6 @@ tr.gmOvRow.is-gm-hidden {
   min-width: 0;
 }
 
-.gmAttackFirstHeroRow .gmModalOutcomeBtns {
-  flex-shrink: 0;
-  margin-left: auto;
-}
 
 .gmModalTargetMath.is-hero {
   font-size: var(--fs-base);

@@ -284,7 +284,7 @@ function resolveGmOverviewSaves(combatant, evalCtx = null) {
         if (!raw || typeof raw !== "object") continue;
         const name = String(raw.name || "").trim();
         if (!name) continue;
-        const rec = typeof powerRecord === "function" ? powerRecord(name) : null;
+        const rec = typeof powerRule === "function" ? powerRule(name) : null;
         if (rec?.effects?.targetDebuff && raw.fromConcentration) continue;
         if (raw.targetScope === "allies") continue;
         const sb = rec?.effects?.saveBonus || raw.saveBonus;
@@ -441,6 +441,11 @@ function resolveGmOverviewRowModel(combatant, encounter = null, ctx = null) {
     ? getCombatantLiveConcentration(combatant)
     : String(liveSess?.concentration || combatant.concentration || "").trim();
 
+  const usesDeathSaves = typeof doesGmCombatantUseDeathSaves === "function"
+    ? doesGmCombatantUseDeathSaves(combatant, { actor: liveActor })
+    : (combatant.side === "party");
+  const knockedOut = Boolean(liveSess?.knockedOut || combatant.session?.knockedOut) && hp <= 0;
+
   return {
     id: combatant.id,
     name: String(combatant.name || "Combatant"),
@@ -460,6 +465,8 @@ function resolveGmOverviewRowModel(combatant, encounter = null, ctx = null) {
     hpPct,
     hpTone,
     deathSaves: liveDeathSaves,
+    usesDeathSaves,
+    knockedOut,
     concentration: liveConcentration,
     reactionUsed: liveReactionUsed,
     reactionState,
@@ -855,7 +862,7 @@ function clearGmStageViewOverride() {
 function _gmOvRuleLink(label, source, evalCtx = null) {
   const txt = String(label || "").trim();
   if (!txt) return "";
-  if (typeof createRuleLink !== "function" || typeof document === "undefined") return txt;
+  if (typeof document === "undefined") return txt;
   const opts = {};
   if (evalCtx?.profile) opts.profile = evalCtx.profile;
   if (evalCtx?.session) opts.session = evalCtx.session;
@@ -868,7 +875,7 @@ function _gmOvLinkList(items, evalCtx = null, kind = null) {
     .map(s => String(s || "").trim())
     .filter(Boolean);
   if (!list.length) return "";
-  if (typeof createRuleLink !== "function" || typeof document === "undefined") return list.join(", ");
+  if (typeof document === "undefined") return list.join(", ");
   const frag = document.createDocumentFragment();
   list.forEach((item, idx) => {
     if (idx > 0) frag.appendChild(document.createTextNode(", "));
@@ -881,11 +888,10 @@ function _gmOvLinkList(items, evalCtx = null, kind = null) {
 }
 
 function _gmOvOpenDefensePopover(btn, row) {
-  if (typeof showMathPopover !== "function") return;
   const raw = row.defenseProfile || {};
   const evalCtx = row.combatant ? _gmOvActorEvalContext(row.combatant) : null;
   let acFormula = null;
-  if (evalCtx?.profile && evalCtx?.session && typeof armorStats === "function") {
+  if (evalCtx?.profile && evalCtx?.session) {
     try {
       const ar = armorStats(evalCtx.profile, evalCtx.session);
       const fp = ar?.formulaParts || null;
@@ -966,7 +972,6 @@ function _gmOvOpenDefensePopover(btn, row) {
 }
 
 function _gmOvOpenHpPopover(btn, row) {
-  if (typeof showMathPopover !== "function") return;
   const evalCtx = row.combatant ? _gmOvActorEvalContext(row.combatant) : null;
   const statusLabel = row.hp <= 0
     ? "0 HP"
@@ -994,12 +999,11 @@ function _gmOvOpenHpPopover(btn, row) {
 }
 
 function _gmOvOpenSavePopover(btn, row, sv) {
-  if (typeof showMathPopover !== "function") return;
   const evalCtx = row.combatant ? _gmOvActorEvalContext(row.combatant) : null;
   const terms = [];
   let ruleText = "1d20 + " + sv.ability + " Modifier + Proficiency + Bonuses";
   let builtFromBreakdown = false;
-  if (evalCtx?.profile && evalCtx?.session && typeof savingThrowTotal === "function" && (row.combatant?.kind === "linked-pc" || evalCtx.profile.isStatblock)) {
+  if (evalCtx?.profile && evalCtx?.session && (row.combatant?.kind === "linked-pc" || evalCtx.profile.isStatblock)) {
     try {
       const st = savingThrowTotal(evalCtx.profile, evalCtx.session, sv.ability);
       if (st && typeof st === "object" && st.importTweakOverride == null && !(evalCtx.profile.isStatblock && evalCtx.profile.statblock?.saves && Number.isFinite(evalCtx.profile.statblock.saves[sv.ability]))) {
@@ -1084,7 +1088,6 @@ function _gmOvFormatDurationSummary(cond) {
 }
 
 function _gmOvOpenConditionPopover(btn, row, cond) {
-  if (typeof showMathPopover !== "function") return;
   const evalCtx = row.combatant ? _gmOvActorEvalContext(row.combatant) : null;
   const condLabel = cond.level ? (cond.name + " (Level " + cond.level + ")") : cond.name;
   const condFormula = {
@@ -1375,6 +1378,67 @@ function _gmSyncRailItemForCombatant(combatant, enc) {
     const parts = [sideLbl, hpStr];
     if (combatant.zone) parts.push(combatant.zone);
     metaEl.textContent = parts.join(" · ");
+
+    const hpFillEl = railBtn.querySelector(".gmRailHpFill");
+    if (hpFillEl) {
+      const pct = railMaxHp > 0 ? Math.max(0, Math.min(100, Math.round((railHp / railMaxHp) * 100))) : 0;
+      const tone = railMaxHp <= 0 || pct <= 25 ? "is-low" : (pct <= 50 ? "is-mid" : "is-high");
+      hpFillEl.style.width = pct + "%";
+      hpFillEl.className = "gmRailHpFill " + tone;
+    }
+
+    // Sync 0-HP death-save / knocked-out rail badge on targeted HP patches
+    const bodyEl = railBtn.querySelector(".gmRailBody");
+    if (bodyEl) {
+      let badgesEl = bodyEl.querySelector(".gmRailBadges");
+      const oldDs = bodyEl.querySelector("[data-gm-rail-death-saves]");
+      if (oldDs) oldDs.remove();
+      const oldKo = bodyEl.querySelector("[data-gm-rail-knocked-out]");
+      if (oldKo) oldKo.remove();
+
+      if (Number.isFinite(railHp) && railHp <= 0 && !combatant.defeated && !combatant.staged) {
+        const cActor = typeof resolveCombatantActor === "function" ? resolveCombatantActor(combatant) : null;
+        const cUsesDeathSaves = typeof doesGmCombatantUseDeathSaves === "function"
+          ? doesGmCombatantUseDeathSaves(combatant, { actor: cActor })
+          : (combatant.side === "party");
+        const cKnockedOut = Boolean(cActor?.session?.knockedOut || combatant.session?.knockedOut);
+        let nextBadge = null;
+        if (cUsesDeathSaves) {
+          const ds = typeof getCombatantLiveDeathSaves === "function"
+            ? getCombatantLiveDeathSaves(combatant)
+            : (combatant.deathSaves && typeof combatant.deathSaves === "object"
+              ? combatant.deathSaves
+              : { successes: 0, failures: 0, stabilized: false });
+          const isStable = Boolean(ds.stabilized);
+          const compactText = typeof formatGmDeathSavesCompact === "function"
+            ? formatGmDeathSavesCompact(combatant)
+            : (isStable ? "Stable" : ("\u2713".repeat(Number(ds.successes) || 0) + "\u25cb".repeat(3 - (Number(ds.successes) || 0)) + " \u00b7 " + "\u2715".repeat(Number(ds.failures) || 0) + "\u25cb".repeat(3 - (Number(ds.failures) || 0))));
+          nextBadge = _gmOvEl("span", {
+            className: "gmTag " + (isStable ? "is-stable" : "is-death-saves"),
+            "data-gm-rail-death-saves": isStable ? "stable" : ((Number(ds.successes) || 0) + "/" + (Number(ds.failures) || 0)),
+            "aria-label": isStable
+              ? (combatant.name + " stabilized at 0 HP")
+              : (combatant.name + " death saves: " + (Number(ds.successes) || 0) + " of 3 successes, " + (Number(ds.failures) || 0) + " of 3 failures")
+          }, compactText);
+        } else if (cKnockedOut) {
+          nextBadge = _gmOvEl("span", {
+            className: "gmTag is-stable",
+            "data-gm-rail-knocked-out": "true",
+            "aria-label": combatant.name + " knocked unconscious at 0 HP"
+          }, "Knocked out");
+        }
+        if (nextBadge) {
+          if (!badgesEl) {
+            badgesEl = _gmOvEl("span", { className: "gmRailBadges" });
+            bodyEl.appendChild(badgesEl);
+          }
+          badgesEl.appendChild(nextBadge);
+        }
+      }
+      if (badgesEl && !badgesEl.childNodes.length) {
+        badgesEl.remove();
+      }
+    }
   } else if (metaEl && isSquad) {
     const squadObj = (Array.isArray(enc.squads) ? enc.squads : []).find(s => s && s.id === combatant.squadId) || null;
     const members = (Array.isArray(enc.combatants) ? enc.combatants : []).filter(c => c && c.squadId === combatant.squadId && !c.staged);
@@ -1649,7 +1713,7 @@ function _renderGmOverviewRow(row, enc, opts = {}) {
         ? ("Marked reaction used for " + row.name + ".")
         : ("Restored reaction for " + row.name + ".");
       if (typeof _syncHostTopBarAndFeedback === "function") _syncHostTopBarAndFeedback(msg);
-      else if (typeof showGmWorkspaceNotice === "function") showGmWorkspaceNotice(msg);
+      else showGmWorkspaceNotice(msg);
     });
   }
 
@@ -1749,19 +1813,35 @@ function _renderGmOverviewRow(row, enc, opts = {}) {
     _gmOvOpenHpPopover(hpBtn, row);
   });
   let deathPipsNode = null;
-  if (row.side === "party" && row.hp <= 0 && !row.defeated) {
-    const ds = row.deathSaves || { successes: 0, failures: 0, stabilized: false };
-    const isStable = Boolean(ds.stabilized);
-    const compactText = typeof formatGmDeathSavesCompact === "function"
-      ? formatGmDeathSavesCompact(row.combatant || { deathSaves: ds })
-      : (isStable ? "Stable" : ("\u2713".repeat(ds.successes) + "\u25cb".repeat(3 - ds.successes) + " \u00b7 " + "\u2715".repeat(ds.failures) + "\u25cb".repeat(3 - ds.failures)));
-    deathPipsNode = _gmOvEl("div", {
-      className: "gmOvDeathPips" + (isStable ? " is-stable" : ""),
-      "data-gm-ov-death-saves": isStable ? "stable" : (ds.successes + "/" + ds.failures),
-      "aria-label": isStable
-        ? (row.name + " stabilized at 0 HP")
-        : (row.name + " death saves: " + ds.successes + " of 3 successes, " + ds.failures + " of 3 failures")
-    }, compactText);
+  if (row.hp <= 0 && !row.defeated) {
+    const rowUsesDeathSaves = typeof row.usesDeathSaves === "boolean"
+      ? row.usesDeathSaves
+      : (typeof doesGmCombatantUseDeathSaves === "function" && row.combatant
+        ? doesGmCombatantUseDeathSaves(row.combatant)
+        : false);
+    const rowKnockedOut = typeof row.knockedOut === "boolean"
+      ? row.knockedOut
+      : Boolean(row.combatant?.session?.knockedOut);
+    if (rowUsesDeathSaves) {
+      const ds = row.deathSaves || { successes: 0, failures: 0, stabilized: false };
+      const isStable = Boolean(ds.stabilized);
+      const compactText = typeof formatGmDeathSavesCompact === "function"
+        ? formatGmDeathSavesCompact(row.combatant || { deathSaves: ds })
+        : (isStable ? "Stable" : ("\u2713".repeat(ds.successes) + "\u25cb".repeat(3 - ds.successes) + " \u00b7 " + "\u2715".repeat(ds.failures) + "\u25cb".repeat(3 - ds.failures)));
+      deathPipsNode = _gmOvEl("div", {
+        className: "gmOvDeathPips" + (isStable ? " is-stable" : ""),
+        "data-gm-ov-death-saves": isStable ? "stable" : (ds.successes + "/" + ds.failures),
+        "aria-label": isStable
+          ? (row.name + " stabilized at 0 HP")
+          : (row.name + " death saves: " + ds.successes + " of 3 successes, " + ds.failures + " of 3 failures")
+      }, compactText);
+    } else if (rowKnockedOut) {
+      deathPipsNode = _gmOvEl("div", {
+        className: "gmOvDeathPips is-stable",
+        "data-gm-ov-knocked-out": "true",
+        "aria-label": row.name + " knocked unconscious at 0 HP"
+      }, "Knocked out");
+    }
   }
   const maxHpPenNode = row.maxHpPenalty > 0
     ? _gmOvEl("div", {
@@ -1828,7 +1908,7 @@ function _renderGmOverviewRow(row, enc, opts = {}) {
         const msg = "Removed " + cond.name + " from " + row.name + ".";
         _gmPatchOrRenderCombatant(row.id, { encounter: enc });
         if (typeof _syncHostTopBarAndFeedback === "function") _syncHostTopBarAndFeedback(msg);
-        else if (typeof showGmWorkspaceNotice === "function") showGmWorkspaceNotice(msg);
+        else showGmWorkspaceNotice(msg);
       }
     });
 
@@ -2017,9 +2097,7 @@ function _renderGmSquadHeaderRow(group, enc) {
     _gmOvEl("span", { className: "gmHpTrack", "aria-hidden": "true" }, [hpFill])
   ]);
   sqHpBtn.addEventListener("click", () => {
-    if (typeof closeMathPopover === "function") {
-      try { closeMathPopover({ restoreFocus: false }); } catch {}
-    }
+    try { closeMathPopover({ restoreFocus: false }); } catch {}
     if (!group.expanded && typeof setGmSquadCollapsed === "function") {
       setGmSquadCollapsed(group.squadId, false);
       if (typeof renderGmWorkspace === "function") renderGmWorkspace();
@@ -2248,7 +2326,7 @@ function _renderGmDefeatedTray(enc, defeatedRows) {
         const msg = "Revived " + row.name + " at 1 HP.";
         if (typeof renderGmWorkspace === "function") renderGmWorkspace();
         if (typeof _syncHostTopBarAndFeedback === "function") _syncHostTopBarAndFeedback(msg);
-        else if (typeof showGmWorkspaceNotice === "function") showGmWorkspaceNotice(msg);
+        else showGmWorkspaceNotice(msg);
       }
     });
 
@@ -2265,7 +2343,7 @@ function _renderGmDefeatedTray(enc, defeatedRows) {
         const msg = "Removed " + row.name + " from encounter.";
         if (typeof renderGmWorkspace === "function") renderGmWorkspace();
         if (typeof _syncHostTopBarAndFeedback === "function") _syncHostTopBarAndFeedback(msg);
-        else if (typeof showGmWorkspaceNotice === "function") showGmWorkspaceNotice(msg);
+        else showGmWorkspaceNotice(msg);
       }
     });
 
@@ -2499,7 +2577,7 @@ function renderGmOverviewTable(stageEl, ctx) {
           if (res && res.ok) {
             const msg = "Changed " + name + " side to " + s.label + ".";
             if (typeof _syncHostTopBarAndFeedback === "function") _syncHostTopBarAndFeedback(msg);
-            else if (typeof showGmWorkspaceNotice === "function") showGmWorkspaceNotice(msg);
+            else showGmWorkspaceNotice(msg);
           }
         });
         return btn;
@@ -2713,6 +2791,11 @@ function previewGmHpEditorAction(combatant, editorState) {
   const curConc = typeof getCombatantLiveConcentration === "function"
     ? getCombatantLiveConcentration(combatant)
     : String(combatant.concentration || "").trim();
+  const liveActor = typeof resolveCombatantActor === "function" ? resolveCombatantActor(combatant) : null;
+  const usesDeathSaves = typeof doesGmCombatantUseDeathSaves === "function"
+    ? doesGmCombatantUseDeathSaves(combatant, { actor: liveActor })
+    : (combatant.side === "party");
+  const isKnockedOut = Boolean(liveActor?.session?.knockedOut || combatant.session?.knockedOut);
 
   if (mode === "damage") {
     if (!validNum || amount <= 0) {
@@ -2756,7 +2839,10 @@ function previewGmHpEditorAction(combatant, editorState) {
     if (stopperHint) {
       parts.push(stopperHint);
     } else if (curHp > 0 && nextHp === 0) {
-      parts.push("HP " + curHp + " → 0" + (combatant.side !== "party" ? " (Defeated)" : ""));
+      parts.push("HP " + curHp + " → 0" + (!usesDeathSaves ? " (Defeated)" : ""));
+      if (curConc) parts.push("Breaks " + curConc);
+    } else if (curHp === 0 && finalDmg > 0 && !usesDeathSaves && !combatant.defeated && isKnockedOut) {
+      parts.push("HP 0 → 0 (Defeated)");
       if (curConc) parts.push("Breaks " + curConc);
     } else {
       parts.push("HP " + curHp + " → " + nextHp);
@@ -2857,7 +2943,7 @@ function previewGmHpEditorAction(combatant, editorState) {
   const clamped = maxHp > 0 ? Math.min(maxHp, amount) : amount;
   return {
     valid: true,
-    summary: "Set HP " + curHp + " → " + clamped + " / " + maxHp + (clamped === 0 && combatant.side !== "party" ? " (Defeated)" : ""),
+    summary: "Set HP " + curHp + " → " + clamped + " / " + maxHp + (clamped === 0 && !usesDeathSaves ? " (Defeated)" : ""),
     tone: clamped === 0 ? "danger" : "accent"
   };
 }
@@ -3094,10 +3180,23 @@ function _gmOvCollectPostDamageTriggers(enc, targetCombatantId, damageResult = {
   const seen = new Set();
 
   if (target && appliedDmg > 0) {
+    const damageTypes = [];
+    const pushDmgType = (dt) => {
+      const clean = String(dt || "").trim().toLowerCase();
+      if (clean && !damageTypes.includes(clean)) damageTypes.push(clean);
+    };
+    if (Array.isArray(damageResult.damageTypes)) {
+      for (const dt of damageResult.damageTypes) pushDmgType(dt);
+    }
+    pushDmgType(damageResult.damageType);
+    pushDmgType(damageResult.mitigation && damageResult.mitigation.damageType);
+    const cannotRetrigger = Boolean(damageResult.cannotRetrigger);
     const res = resolveGmTriggersForEvent(enc, target.id, "onTakeDamage", {
       role: "target",
       droppedToZero,
-      damageTaken: appliedDmg
+      damageTaken: appliedDmg,
+      damageTypes,
+      cannotRetrigger
     });
     for (const trig of (res?.triggers || [])) {
       if (!trig || !trig.id || trig.kind === "zeroHpStopper") continue;
@@ -3110,6 +3209,8 @@ function _gmOvCollectPostDamageTriggers(enc, targetCombatantId, damageResult = {
         combatantName: target.name || "Combatant",
         eventTag: "onTakeDamage",
         trigger: trig,
+        damageTypes: damageTypes.slice(),
+        cannotRetrigger,
         applied: false
       });
     }
@@ -3146,7 +3247,7 @@ function _gmOvOpenTriggerInfo(trig, combatant, triggerBtn) {
   const evalCtx = combatant && typeof buildGmActorEvalContext === "function"
     ? buildGmActorEvalContext(combatant)
     : null;
-  if (trig.source && typeof openRuleElement === "function") {
+  if (trig.source) {
     try {
       const opened = openRuleElement(trig.source, {
         profile: evalCtx?.profile || null,
@@ -3156,12 +3257,10 @@ function _gmOvOpenTriggerInfo(trig, combatant, triggerBtn) {
       if (opened) return;
     } catch {}
   }
-  if (typeof showInfo === "function") {
-    const facts = [];
-    if (combatant?.name) facts.push(["Combatant", combatant.name]);
-    if (trig.costLabel) facts.push(["Cost", trig.costLabel]);
-    showInfo(trig.name || "Triggered Free Action", facts, trig.summary || "Conditional triggered free action.", { trigger: triggerBtn });
-  }
+  const facts = [];
+  if (combatant?.name) facts.push(["Combatant", combatant.name]);
+  if (trig.costLabel) facts.push(["Cost", trig.costLabel]);
+  showInfo(trig.name || "Triggered Free Action", facts, trig.summary || "Conditional triggered free action.", { trigger: triggerBtn });
 }
 
 function _gmOvRenderTriggerPromptBox(entries, enc, opts = {}) {
@@ -3222,7 +3321,15 @@ function _gmOvRenderTriggerPromptBox(entries, enc, opts = {}) {
     const useBtn = _gmOvEl("button", useAttrs, "Use");
     useBtn.addEventListener("click", () => {
       if (trig.canAfford === false || typeof applyGmTriggeredFreeAction !== "function") return;
-      const res = applyGmTriggeredFreeAction(entry.combatantId, trig, { encounterId: enc.id });
+      const dmgTypesCtx = Array.isArray(entry.damageTypes) ? entry.damageTypes.filter(Boolean) : undefined;
+      const res = applyGmTriggeredFreeAction(entry.combatantId, trig, {
+        encounterId: enc.id,
+        context: {
+          role: entry.eventTag === "onTakeDamage" ? "target" : "actor",
+          ...(dmgTypesCtx ? { damageTypes: dmgTypesCtx } : {}),
+          ...(entry.cannotRetrigger ? { cannotRetrigger: true } : {})
+        }
+      });
       if (res && res.ok) {
         entry.applied = true;
         if (typeof _syncHostTopBarAndFeedback === "function") {
@@ -3684,7 +3791,7 @@ function _renderGmOverviewHpEditorRow(row, enc) {
       type: "button",
       id: "gmHpConcPassBtn",
       className: "gmHpPromptBtn is-pass"
-    }, "Pass");
+    }, "Succeeded");
     passBtn.addEventListener("click", () => {
       st.pendingConc = null;
       st.lastNotice = row.name + " maintained concentration on " + row.concentration + ".";
@@ -3707,9 +3814,9 @@ function _renderGmOverviewHpEditorRow(row, enc) {
       if (typeof _syncHostTopBarAndFeedback === "function") _syncHostTopBarAndFeedback(msg);
     });
 
-    concBanner = _gmOvEl("div", { id: "gmHpConcPrompt", className: "gmHpPromptBanner is-conc", role: "region", "aria-label": "Concentration check" }, [
+    concBanner = _gmOvEl("div", { id: "gmHpConcPrompt", className: "gmHpPromptBanner is-conc", role: "region", "aria-label": "Concentration save" }, [
       _gmOvEl("div", { className: "gmHpPromptCopy" }, [
-        _gmOvEl("strong", null, "Concentration Check — DC " + st.pendingConc.dc),
+        _gmOvEl("strong", null, "Concentration Save — DC " + st.pendingConc.dc),
         _gmOvEl("span", { className: "gmHpPromptSub" }, row.concentration + " · " + conBonusText + " (" + st.pendingConc.damageTaken + " HP damage)")
       ]),
       _gmOvEl("div", { className: "gmHpPromptActions" }, [passBtn, failBtn])
@@ -4534,7 +4641,7 @@ function dismissAllGmBatchConcPrompts(opts = {}) {
     renderGmWorkspace();
   }
   if (count > 0) {
-    const msg = "Marked " + count + (count === 1 ? " concentration check" : " concentration checks") + " passed.";
+    const msg = "Marked " + count + (count === 1 ? " concentration save" : " concentration saves") + " succeeded.";
     if (typeof _syncHostTopBarAndFeedback === "function") _syncHostTopBarAndFeedback(msg);
     else if (typeof showGmWorkspaceNotice === "function") showGmWorkspaceNotice(msg);
   }
@@ -4684,7 +4791,10 @@ function commitGmBatchAction(actionKind, opts = {}) {
     const seenBatchKeys = new Set();
     for (const tr of (result.results || [])) {
       if (!tr || !tr.combatantId) continue;
-      for (const entry of _gmOvCollectPostDamageTriggers(freshBatchEnc, tr.combatantId, tr)) {
+      const trForTrig = (st.damageType && !tr.damageType && !tr.mitigation?.damageType)
+        ? Object.assign({}, tr, { damageType: st.damageType })
+        : tr;
+      for (const entry of _gmOvCollectPostDamageTriggers(freshBatchEnc, tr.combatantId, trForTrig)) {
         if (!seenBatchKeys.has(entry.key)) {
           seenBatchKeys.add(entry.key);
           batchTrigs.push(entry);
@@ -4704,7 +4814,7 @@ function commitGmBatchAction(actionKind, opts = {}) {
     ];
     if (result.defeatedIds.length > 0) parts.push(result.defeatedIds.length + " defeated");
     if (result.concentrationChecks.length > 0) {
-      parts.push(result.concentrationChecks.length + (result.concentrationChecks.length === 1 ? " concentration check" : " concentration checks"));
+      parts.push(result.concentrationChecks.length + (result.concentrationChecks.length === 1 ? " concentration save" : " concentration saves"));
     }
     feedbackMsg = parts.join(" · ") + ".";
     st.amountStr = "";
@@ -4754,7 +4864,7 @@ function _renderGmBatchConcBanner(enc, allRows) {
     type: "button",
     id: "gmBatchConcPassAllBtn",
     className: "gmSecondaryBtn gmBatchConcPassAllBtn"
-  }, prompts.length === 1 ? "Dismiss" : "Pass all");
+  }, prompts.length === 1 ? "Dismiss" : "Succeed all");
   passAllBtn.addEventListener("click", () => dismissAllGmBatchConcPrompts());
 
   const rows = prompts.map(p => {
@@ -4766,15 +4876,15 @@ function _renderGmBatchConcBanner(enc, allRows) {
       type: "button",
       className: "gmHpPromptBtn is-pass",
       "data-gm-batch-conc-pass": p.combatantId,
-      "aria-label": p.combatantName + " passed concentration check"
-    }, "Pass");
+      "aria-label": p.combatantName + " succeeded on concentration save"
+    }, "Succeeded");
     passBtn.addEventListener("click", () => resolveGmBatchConcPrompt(p.combatantId, "pass"));
 
     const failBtn = _gmOvEl("button", {
       type: "button",
       className: "gmHpPromptBtn is-fail",
       "data-gm-batch-conc-fail": p.combatantId,
-      "aria-label": p.combatantName + " failed concentration check and broke " + p.concentration
+      "aria-label": p.combatantName + " failed concentration save and broke " + p.concentration
     }, "Fail (Break)");
     failBtn.addEventListener("click", () => resolveGmBatchConcPrompt(p.combatantId, "fail"));
 
@@ -4795,10 +4905,10 @@ function _renderGmBatchConcBanner(enc, allRows) {
     id: "gmBatchConcBanner",
     className: "gmBatchConcBanner",
     role: "region",
-    "aria-label": "Rolled-up concentration checks"
+    "aria-label": "Rolled-up concentration saves"
   }, [
     _gmOvEl("div", { className: "gmBatchConcHead" }, [
-      _gmOvEl("strong", null, "Concentration Checks (" + prompts.length + ")"),
+      _gmOvEl("strong", null, "Concentration Saves (" + prompts.length + ")"),
       passAllBtn
     ]),
     _gmOvEl("div", { className: "gmBatchConcList" }, rows)

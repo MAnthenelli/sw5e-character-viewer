@@ -212,7 +212,7 @@ function _ensureAboutModal() {
   dlg.addEventListener("close", () => {
     const trig = dlg._trigger || null;
     dlg._trigger = null;
-    if (typeof restoreDialogFocus === "function") restoreDialogFocus(trig, document.getElementById("aboutBtn") || document.getElementById("sheetMenuBtn"));
+    restoreDialogFocus(trig, document.getElementById("aboutBtn") || document.getElementById("sheetMenuBtn"));
   });
   return dlg;
 }

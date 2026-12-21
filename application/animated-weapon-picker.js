@@ -19,9 +19,7 @@ function resolveInitialAnimatedWeaponSelection(profile, session, spec) {
   if (!spec || typeof spec !== "object") {
     return { selected: [], fromDefaultSet: false, eligible: [] };
   }
-  const eligible = typeof resolveEligibleAnimatedWeapons === "function"
-    ? resolveEligibleAnimatedWeapons(profile, session, spec)
-    : [];
+  const eligible = resolveEligibleAnimatedWeapons(profile, session, spec);
   const maxCount = Math.max(1, Number(spec.maxCount) || 1);
   const eligById = new Map(eligible.map(w => [w.id, w]));
   const defKey = spec.persistDefaultSet && spec.defaultSetKey ? String(spec.defaultSetKey) : "";
@@ -343,7 +341,7 @@ function buildAnimatedWeaponPicker({ profile, session, spec, initialSelection = 
 function openAnimatedWeaponActivationDialog(ag, profile, session, opts = {}) {
   const spec = ag?.weaponSelectSpec;
   const onConfirm = typeof opts.onConfirm === "function" ? opts.onConfirm : () => {};
-  if (!spec || typeof createModalFrame !== "function") {
+  if (!spec) {
     onConfirm({ animatedWeapons: [], saveAsDefaultSet: false });
     return false;
   }
@@ -396,7 +394,7 @@ function mountCastAnimatedWeaponPicker(controlsTop, profile, session, power, onC
 function saveAnimatedWeaponDefaultSet(session, ag, rawList) {
   if (!session || !ag?.weaponSelectSpec?.persistDefaultSet || !ag?.weaponSelectSpec?.defaultSetKey) return;
   const k = String(ag.weaponSelectSpec.defaultSetKey);
-  const list = typeof normalizeAnimatedWeaponList === "function" ? normalizeAnimatedWeaponList(rawList || []) : (rawList || []).map(x => ({ ...x }));
+  const list = normalizeAnimatedWeaponList(rawList || []);
   if (!session.animatedWeaponDefaults || typeof session.animatedWeaponDefaults !== "object" || Array.isArray(session.animatedWeaponDefaults)) session.animatedWeaponDefaults = {};
   if (list.length) session.animatedWeaponDefaults[k] = list;
   else delete session.animatedWeaponDefaults[k];
@@ -408,16 +406,16 @@ function formatAnimatedWeaponSummary(list) {
 }
 
 function renderAnimatedWeaponAttackActions(profile, session, ctx) {
-  const c0 = typeof _resolveActionsRenderContext === "function" ? _resolveActionsRenderContext(profile, session, ctx) : null;
-  if (!c0 || typeof resolveAnimatedWeaponAttacks !== "function") return;
+  const c0 = _resolveActionsRenderContext(profile, session, ctx);
+  if (!c0) return;
   const { zones: { action, bonus, reaction }, blocked } = c0;
-  const zm = { action, bonus, reaction }, reg = c0.renderedActions || (typeof _createRenderedActionRegistry === "function" ? _createRenderedActionRegistry() : null);
+  const zm = { action, bonus, reaction }, reg = c0.renderedActions || _createRenderedActionRegistry();
   const sup = c0.animSuppressedEffects = new Set();
   for (const c of resolveAnimatedWeaponAttacks(profile, session)) {
     const zn = c && !c.isGenericFallback && zm[c.actionZone];
     if (!zn) continue;
     sup.add(normalizeName(c.effectName));
-    const t = c.effectName + ": " + c.label, atk = c.attackMode === "save" ? (c.saveAbility + " DC " + c.saveDC) : ((typeof formatToHitDisplay === "function" ? formatToHitDisplay(c.toHit, c.attackBonusDice) : (c.toHitDisplay || signed(c.toHit))) + " to hit");
+    const t = c.effectName + ": " + c.label, atk = c.attackMode === "save" ? (c.saveAbility + " DC " + c.saveDC) : (formatToHitDisplay(c.toHit, c.attackBonusDice) + " to hit");
     const sub = [atk, c.damageNotation, c.moveRangeFeet ? "Move " + c.moveRangeFeet + " ft" : "", c.attackReachFeet ? c.attackReachFeet + " ft reach" : ""].filter(Boolean).join(" · ");
     const light = (c.weapons || []).some(w => /saber|shoto/i.test(w?.name || "") || String(itemRule(w?.name)?.classification || "").toLowerCase().includes("lightweapon"));
     const facts = [["Source", c.sourceName || c.effectName], [c.attackMode === "save" ? "Save" : "Attack", atk], ["Damage", c.damageNotation], ...(c.moveRangeFeet ? [["Range", c.moveRangeFeet + " ft" + (c.attackReachFeet ? " (" + c.attackReachFeet + " ft reach)" : "")]] : []), ["Weapons", c.weapons.map(w => w.name + " (" + w.damageType + ")").join(", ")]];
@@ -427,7 +425,7 @@ function renderAnimatedWeaponAttackActions(profile, session, ctx) {
       onTextClick: () => showInfo(t, facts, "Animated weapon attack (" + (c.sourceName || c.effectName) + ")."),
       details: () => {
         const ref = c.sourceKind === "archetype" ? { kind: "archetype", name: c.sourceName, ...(c.sourceClassName ? { className: c.sourceClassName } : {}) } : { kind: c.sourceKind || "power", name: c.sourceName || c.effectName };
-        if (typeof openRuleElement === "function" && typeof resolveRuleElement === "function" && resolveRuleElement(ref, profile, session)) return openRuleElement(ref, { extraFacts: facts, profile, session });
+        if (resolveRuleElement(ref, profile, session)) return openRuleElement(ref, { extraFacts: facts, profile, session });
         showInfo(t, facts, "Animated weapon attack.");
       }
     });

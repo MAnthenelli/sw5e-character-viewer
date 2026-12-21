@@ -284,7 +284,7 @@ function getGmWorkspaceState() {
 function _syncHostTopBarAndFeedback(message = "") {
   if (message && typeof showGmWorkspaceNotice === "function") {
     showGmWorkspaceNotice(message);
-  } else if (typeof syncTopBarForAppMode === "function") {
+  } else {
     syncTopBarForAppMode();
   }
 }
@@ -327,11 +327,7 @@ function _gmRestoreFocusKey(focusKey) {
     target = document.getElementById(focusKey.value);
   }
   if (target && !target.disabled && !target.hidden && !target.closest("[hidden]")) {
-    if (typeof focusVisibleElement === "function") {
-      focusVisibleElement(target);
-    } else if (typeof target.focus === "function") {
-      target.focus({ preventScroll: true });
-    }
+    focusVisibleElement(target);
   }
 }
 
@@ -388,7 +384,7 @@ function _renderGmEmptyState(host) {
     _gmUiEl("div", { className: "gmEmptyActions" }, [newBtn, importBtn])
   ]);
   host.replaceChildren(card);
-  if (typeof syncFactionWatermark === "function") syncFactionWatermark();
+  syncFactionWatermark();
 }
 
 function _renderGmRailItem(enc, entry, actingTurnKey, inspectingTurnKey) {
@@ -487,23 +483,36 @@ function _renderGmRailItem(enc, entry, actingTurnKey, inspectingTurnKey) {
     }, railCondCount + (railCondCount === 1 ? " cond" : " conds")));
   }
   const soloLiveHp = solo ? (typeof getCombatantLiveHp === "function" ? getCombatantLiveHp(solo) : Number(solo.hp)) : NaN;
-  if (solo && solo.side === "party" && Number.isFinite(soloLiveHp) && soloLiveHp <= 0 && !solo.defeated && !solo.staged) {
-    const ds = typeof getCombatantLiveDeathSaves === "function"
-      ? getCombatantLiveDeathSaves(solo)
-      : (typeof _gmNormalizeDeathSaves === "function"
-        ? _gmNormalizeDeathSaves(solo.deathSaves)
-        : (solo.deathSaves && typeof solo.deathSaves === "object" ? solo.deathSaves : { successes: 0, failures: 0, stabilized: false }));
-    const isStable = Boolean(ds.stabilized);
-    const compactText = typeof formatGmDeathSavesCompact === "function"
-      ? formatGmDeathSavesCompact(solo)
-      : (isStable ? "Stable" : ("\u2713".repeat(Number(ds.successes) || 0) + "\u25cb".repeat(3 - (Number(ds.successes) || 0)) + " \u00b7 " + "\u2715".repeat(Number(ds.failures) || 0) + "\u25cb".repeat(3 - (Number(ds.failures) || 0))));
-    badges.push(_gmUiEl("span", {
-      className: "gmTag " + (isStable ? "is-stable" : "is-death-saves"),
-      "data-gm-rail-death-saves": isStable ? "stable" : ((Number(ds.successes) || 0) + "/" + (Number(ds.failures) || 0)),
-      "aria-label": isStable
-        ? (solo.name + " stabilized at 0 HP")
-        : (solo.name + " death saves: " + (Number(ds.successes) || 0) + " of 3 successes, " + (Number(ds.failures) || 0) + " of 3 failures")
-    }, compactText));
+  if (solo && Number.isFinite(soloLiveHp) && soloLiveHp <= 0 && !solo.defeated && !solo.staged) {
+    const soloActor = typeof resolveCombatantActor === "function" ? resolveCombatantActor(solo) : null;
+    const soloUsesDeathSaves = typeof doesGmCombatantUseDeathSaves === "function"
+      ? doesGmCombatantUseDeathSaves(solo, { actor: soloActor })
+      : (solo.side === "party");
+    const soloKnockedOut = Boolean(soloActor?.session?.knockedOut || solo.session?.knockedOut);
+    if (soloUsesDeathSaves) {
+      const ds = typeof getCombatantLiveDeathSaves === "function"
+        ? getCombatantLiveDeathSaves(solo)
+        : (typeof _gmNormalizeDeathSaves === "function"
+          ? _gmNormalizeDeathSaves(solo.deathSaves)
+          : (solo.deathSaves && typeof solo.deathSaves === "object" ? solo.deathSaves : { successes: 0, failures: 0, stabilized: false }));
+      const isStable = Boolean(ds.stabilized);
+      const compactText = typeof formatGmDeathSavesCompact === "function"
+        ? formatGmDeathSavesCompact(solo)
+        : (isStable ? "Stable" : ("\u2713".repeat(Number(ds.successes) || 0) + "\u25cb".repeat(3 - (Number(ds.successes) || 0)) + " \u00b7 " + "\u2715".repeat(Number(ds.failures) || 0) + "\u25cb".repeat(3 - (Number(ds.failures) || 0))));
+      badges.push(_gmUiEl("span", {
+        className: "gmTag " + (isStable ? "is-stable" : "is-death-saves"),
+        "data-gm-rail-death-saves": isStable ? "stable" : ((Number(ds.successes) || 0) + "/" + (Number(ds.failures) || 0)),
+        "aria-label": isStable
+          ? (solo.name + " stabilized at 0 HP")
+          : (solo.name + " death saves: " + (Number(ds.successes) || 0) + " of 3 successes, " + (Number(ds.failures) || 0) + " of 3 failures")
+      }, compactText));
+    } else if (soloKnockedOut) {
+      badges.push(_gmUiEl("span", {
+        className: "gmTag is-stable",
+        "data-gm-rail-knocked-out": "true",
+        "aria-label": solo.name + " knocked unconscious at 0 HP"
+      }, "Knocked out"));
+    }
   }
 
   if (typeof resolveGmActiveAuras === "function") {
@@ -849,10 +858,10 @@ function _renderGmBannerRow(enc, model, item) {
   const actions = [];
   if (item.category === "deathSave") {
     const dsButtons = [
-      { outcome: "pass", label: "Pass", cls: "gmDeathSaveBtn is-pass" },
-      { outcome: "fail", label: "Fail", cls: "gmDeathSaveBtn is-fail" },
-      { outcome: "nat20", label: "Nat 20 (1 HP)", cls: "gmDeathSaveBtn is-nat20" },
-      { outcome: "nat1", label: "Nat 1 (2 Fails)", cls: "gmDeathSaveBtn is-nat1" },
+      { outcome: "pass", label: "Success", cls: "gmDeathSaveBtn is-pass" },
+      { outcome: "fail", label: "Failure", cls: "gmDeathSaveBtn is-fail" },
+      { outcome: "nat20", label: "20 on d20 (1 HP)", cls: "gmDeathSaveBtn is-nat20" },
+      { outcome: "nat1", label: "1 on d20 (2 Failures)", cls: "gmDeathSaveBtn is-nat1" },
       { outcome: "stabilize", label: "Stabilize (Med/Tech DC 10)", cls: "gmDeathSaveBtn is-stabilize" }
     ];
     for (const spec of dsButtons) {
@@ -869,7 +878,7 @@ function _renderGmBannerRow(enc, model, item) {
           renderGmWorkspace();
           let msg = item.combatantName + ": ";
           if (res.regainedConsciousness) {
-            msg += "Nat 20! Regained 1 HP and consciousness.";
+            msg += "20 on d20! Regained 1 HP and consciousness.";
           } else if (res.defeated) {
             msg += "3 Death Save failures — defeated (Dead).";
           } else if (res.stabilized) {
@@ -1118,7 +1127,7 @@ function _renderGmBannerRow(enc, model, item) {
       endEffBtn.addEventListener("click", () => {
         if (typeof removeGmCombatantEffect !== "function") return;
         const res = removeGmCombatantEffect(item.bearerCombatantId, item.effectId || item.title, {
-          label: "Save passed — end " + item.title + " (" + item.combatantName + ")"
+          label: "Save succeeded — end " + item.title + " (" + item.combatantName + ")"
         });
         if (res && res.ok) {
           acknowledgeGmBannerItem(enc.id, model.contextKey, item.id);
@@ -1137,7 +1146,7 @@ function _renderGmBannerRow(enc, model, item) {
     endEffBtn.addEventListener("click", () => {
       if (typeof removeGmCombatantEffect !== "function") return;
       const res = removeGmCombatantEffect(item.bearerCombatantId, item.effectId || item.title, {
-        label: "Save passed — end " + item.title + " (" + item.combatantName + ")"
+        label: "Save succeeded — end " + item.title + " (" + item.combatantName + ")"
       });
       if (res && res.ok) {
         acknowledgeGmBannerItem(enc.id, model.contextKey, item.id);
@@ -1151,11 +1160,11 @@ function _renderGmBannerRow(enc, model, item) {
       type: "button",
       className: "gmTurnBannerActionBtn",
       "data-gm-banner-end-cond": item.combatantId + "|" + (item.conditionId || item.conditionName)
-    }, "Save passed");
+    }, "Save succeeded");
     endCondBtn.addEventListener("click", () => {
       if (typeof removeGmCombatantCondition !== "function") return;
       const res = removeGmCombatantCondition(item.combatantId, item.conditionId || item.conditionName, {
-        label: "Save passed — remove " + item.conditionName + " (" + item.combatantName + ")"
+        label: "Save succeeded — remove " + item.conditionName + " (" + item.combatantName + ")"
       });
       if (res && res.ok) {
         acknowledgeGmBannerItem(enc.id, model.contextKey, item.id);
@@ -1442,8 +1451,9 @@ function renderGmCombatLogDrawer(enc) {
     if (typeof undoGmEncounter === "function") {
       const restored = undoGmEncounter(enc.id);
       if (restored) {
-        if (typeof renderSheetMenu === "function") {
-          try { renderSheetMenu(); } catch {}
+        const _slotsEl = document.getElementById("characterSlotsCount");
+        if (_slotsEl) {
+          try { _slotsEl.textContent = String(listCharacterSlots().length); } catch {}
         }
         _syncHostTopBarAndFeedback(typeof getGmNotice === "function" ? getGmNotice() : "Undid last change.");
       }
@@ -1931,9 +1941,9 @@ function _gmHydrateActiveEncounterCatalogs(enc) {
   const targetEncId = enc.id || null;
   return ensureEncounterCatalogs(enc).then(loaded => {
     if (!loaded) return false;
-    if (typeof refreshCatalogCaches === "function") refreshCatalogCaches();
-    if (typeof refreshConditionCatalogs === "function") refreshConditionCatalogs();
-    if (typeof invalidateClassOptionCache === "function") invalidateClassOptionCache();
+    refreshCatalogCaches();
+    refreshConditionCatalogs();
+    invalidateClassOptionCache();
     const cur = typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null;
     if (!cur || (targetEncId && cur.id !== targetEncId)) return true;
     const initDlg = document.getElementById("gmInitiativeModal");
@@ -2545,8 +2555,8 @@ function _renderGmWorkspaceInner() {
       if (!isPrepPreviewOpen && ctx.inspectedEntry && ctx.inspectedEntry.kind === "lair") {
         renderGmLairTurnPanel(stageEl, ctx);
       } else if (typeof _gmPaneRenderers.stage === "function") {
-        const activeStageMode = typeof resolveGmStageViewMode === "function"
-          ? resolveGmStageViewMode(enc, inspectedEntry || actingEntry)
+        const activeStageMode = typeof getGmStageViewMode === "function"
+          ? getGmStageViewMode(enc, inspectedEntry || actingEntry)
           : "turn";
         if (!isPrepPreviewOpen && activeStageMode !== "overview" && isDivergent && actingEntry && inspectedEntry) {
           stageEl.prepend(_buildGmDivergeNotice(enc, actingEntry, inspectedEntry));
@@ -2587,7 +2597,7 @@ function _renderGmWorkspaceInner() {
     }
   }
 
-  if (typeof syncFactionWatermark === "function") syncFactionWatermark();
+  syncFactionWatermark();
 
   _syncHostTopBarAndFeedback();
   _gmRestoreFocusKey(focusKey);
@@ -2829,14 +2839,12 @@ function openGmCombatantFullSheet(combatantId, opts = {}) {
     returnCtx.prevActiveSlotId = mounted.prevActiveSlotId || null;
     _gmWriteReturnCtx(returnCtx);
 
-    const p = typeof setAppMode === "function" ? setAppMode("player") : Promise.resolve("player");
+    const p = setAppMode("player");
     return Promise.resolve(p).then(() => {
       if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
         window.scrollTo({ top: 0, behavior: "auto" });
       }
-      if (typeof showGmWorkspaceNotice === "function") {
-        showGmWorkspaceNotice("Opened full sheet for " + cmb.name + ".");
-      }
+      showGmWorkspaceNotice("Opened full sheet for " + cmb.name + ".");
       return { ok: true, combatantId: cmb.id, encounterId: enc.id };
     });
   });
@@ -2845,17 +2853,15 @@ function openGmCombatantFullSheet(combatantId, opts = {}) {
 function applyGmReturnBreadcrumbOnGmLoad(ctx) {
   if (!ctx || typeof ctx !== "object") return null;
   _gmClearReturnCtx();
-  if (typeof restorePlayerSheetAfterGmBridge === "function") {
-    restorePlayerSheetAfterGmBridge(ctx);
-  }
+  restorePlayerSheetAfterGmBridge(ctx);
   const enc = typeof getGmEncounterById === "function"
     ? getGmEncounterById(ctx.encounterId)
     : (typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null);
 
   if (enc) {
     const curActive = typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null;
-    if ((!curActive || curActive.id !== enc.id) && typeof setActiveGmEncounter === "function") {
-      setActiveGmEncounter(enc.id);
+    if ((!curActive || curActive.id !== enc.id) && typeof switchGmEncounter === "function") {
+      switchGmEncounter(enc.id, { notice: "" });
     }
     if (ctx.inspectedTurnKey) {
       _gmInspectedTurnKey = ctx.inspectedTurnKey;
@@ -2879,13 +2885,12 @@ function applyGmReturnBreadcrumbOnGmLoad(ctx) {
 function returnToGmEncounterFromFullSheet() {
   const ctx = _gmReadReturnCtx();
   if (!ctx) {
-    if (typeof setAppMode === "function") return setAppMode("gm");
-    return Promise.resolve("gm");
+    return setAppMode("gm");
   }
 
   applyGmReturnBreadcrumbOnGmLoad(ctx);
 
-  const p = typeof setAppMode === "function" ? setAppMode("gm") : Promise.resolve("gm");
+  const p = setAppMode("gm");
   return Promise.resolve(p).then(() => {
     _syncHostTopBarAndFeedback("Returned to " + ctx.encounterName + ".");
     const restoreBtn = document.getElementById("gmOpenFullSheetBtn") || document.getElementById("gmNextTurnBtn");
@@ -3399,7 +3404,7 @@ function _ensureGmEncounterImportDialog() {
     if (dlg.open) dlg.close();
     const target = _state.returnFocusEl;
     _state.returnFocusEl = null;
-    if (typeof restoreDialogFocus === "function" && target) {
+    if (target) {
       restoreDialogFocus(target);
     } else if (target && typeof target.focus === "function" && !target.disabled) {
       target.focus();
@@ -3459,8 +3464,9 @@ function _ensureGmEncounterImportDialog() {
     _gmResetConfirmEncId = null;
     if (typeof clearGmStageViewOverride === "function") clearGmStageViewOverride();
     _closeModal();
-    if (typeof renderSheetMenu === "function") {
-      try { renderSheetMenu(); } catch {}
+    const _slotsEl = document.getElementById("characterSlotsCount");
+    if (_slotsEl) {
+      try { _slotsEl.textContent = String(listCharacterSlots().length); } catch {}
     }
     if (res.encounter) _gmHydrateActiveEncounterCatalogs(res.encounter);
     renderGmWorkspace();
@@ -3606,7 +3612,7 @@ function _ensureGmChainEncounterDialog() {
     if (dlg.open) dlg.close();
     const target = _state.returnFocusEl;
     _state.returnFocusEl = null;
-    if (typeof restoreDialogFocus === "function" && target) {
+    if (target) {
       restoreDialogFocus(target);
     } else if (target && typeof target.focus === "function" && !target.disabled) {
       target.focus();
@@ -3736,14 +3742,15 @@ const _gmInitModalState = {
   skippedTriggerIds: new Set(),
   appliedTriggers: new Map(),
   targetSelectionByTriggerId: new Map(),
-  lastRollsById: new Map()
+  lastRollsById: new Map(),
+  spendInspirationById: new Set()
 };
 
 const _gmWaveDeployNotices = {};
 
-function _gmFormatSignedInitMod(n) {
+function _gmFormatSignedInitMod(n, diceTokens = []) {
   const v = Number.isFinite(Number(n)) ? Math.trunc(Number(n)) : 0;
-  return v >= 0 ? ("+" + v) : ("−" + Math.abs(v));
+  return formatToHitDisplay(v, Array.isArray(diceTokens) ? diceTokens : []);
 }
 
 function _gmFormatRollBreakdown(rollRec) {
@@ -3769,7 +3776,7 @@ function _gmOpenInitTriggerInfo(trig, combatant, triggerBtn) {
         reopen: () => openGmInitiativeModal(_gmInitModalState.triggerEl)
       }
     : null;
-  if (trig.source && typeof openRuleElement === "function") {
+  if (trig.source) {
     try {
       const opened = openRuleElement(trig.source, {
         profile: evalCtx?.profile || null,
@@ -3780,13 +3787,11 @@ function _gmOpenInitTriggerInfo(trig, combatant, triggerBtn) {
       if (opened) return;
     } catch {}
   }
-  if (typeof showInfo === "function") {
-    const facts = [];
-    if (combatant?.name) facts.push(["Combatant", combatant.name]);
-    if (trig.costLabel) facts.push(["Cost", trig.costLabel]);
-    if (trig.event) facts.push(["Trigger", trig.event]);
-    showInfo(trig.name || "Initiative Trigger", facts, trig.summary || "Start-of-combat initiative trigger.", { trigger: triggerBtn });
-  }
+  const facts = [];
+  if (combatant?.name) facts.push(["Combatant", combatant.name]);
+  if (trig.costLabel) facts.push(["Cost", trig.costLabel]);
+  if (trig.event) facts.push(["Trigger", trig.event]);
+  showInfo(trig.name || "Initiative Trigger", facts, trig.summary || "Start-of-combat initiative trigger.", { trigger: triggerBtn });
 }
 
 function _gmToggleSquadInitFlag(enc, squadId, flag, want) {
@@ -3851,9 +3856,13 @@ function _gmCollectInitiativeModalRows(enc, surpriseRuleMode) {
 
   for (const c of combatants) {
     if (!c || c.squadId || c.defeated || c.staged) continue;
+    const wantInspire = _gmInitModalState.spendInspirationById.has(c.id);
     const initProfile = typeof resolveGmCombatantInitiativeProfile === "function"
-      ? resolveGmCombatantInitiativeProfile(c, { encounter: enc, surpriseRuleMode })
-      : { mod: Number(c.initiativeMod) || 0, rollMode: "normal", dice: [], minRollFloor: 0, noSurprise: false };
+      ? resolveGmCombatantInitiativeProfile(c, { encounter: enc, surpriseRuleMode, spendInspiration: wantInspire })
+      : { mod: Number(c.initiativeMod) || 0, totalDisplay: _gmFormatSignedInitMod(Number(c.initiativeMod) || 0), rollMode: "normal", dice: [], minRollFloor: 0, noSurprise: false, canSpendInspiration: false, spendInspiration: false };
+    if (wantInspire && !initProfile.canSpendInspiration) {
+      _gmInitModalState.spendInspirationById.delete(c.id);
+    }
     rows.push({
       kind: "combatant",
       id: c.id,
@@ -3880,11 +3889,17 @@ function _gmCollectInitiativeModalRows(enc, surpriseRuleMode) {
   return rows;
 }
 
-function _gmCommitStartCombatFromModal() {
+function _gmCommitStartCombatFromModal(opts = {}) {
   const enc = typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null;
   if (!enc) return null;
-  const res = typeof startGmEncounterTurnOrder === "function" ? startGmEncounterTurnOrder() : null;
+  const spendInspirationIds = Array.from(_gmInitModalState.spendInspirationById);
+  const startOpts = Object.assign({}, opts);
+  if (spendInspirationIds.length) startOpts.spendInspirationIds = spendInspirationIds;
+  const res = typeof startGmEncounterTurnOrder === "function"
+    ? startGmEncounterTurnOrder(startOpts)
+    : null;
   if (res && res.ok) {
+    _gmInitModalState.spendInspirationById.clear();
     delete _gmPrepPreviewTurnKeyByEncounter[enc.id];
     if (typeof clearGmStageViewOverride === "function") clearGmStageViewOverride();
     _gmInspectedTurnKey = res.turnEntry?.turnKey || null;
@@ -3904,51 +3919,43 @@ function _closeGmInitiativeModal(opts = {}) {
   }
   if (!opts.skipFocusRestore) {
     const returnEl = _gmInitModalState.triggerEl;
-    if (typeof restoreDialogFocus === "function") {
-      restoreDialogFocus(returnEl);
-    } else if (returnEl && typeof returnEl.focus === "function" && document.contains(returnEl)) {
-      returnEl.focus();
-    }
+    restoreDialogFocus(returnEl);
   }
 }
 
-function _ensureGmInitiativeModal() {
+function _ensureGmInitiativeModal(triggerEl = null) {
   if (typeof document === "undefined") return null;
   let dlg = document.getElementById("gmInitiativeModal");
-  if (dlg) return dlg;
+  if (dlg && dlg.open) return dlg;
+  if (dlg) dlg.remove();
 
-  const closeBtn = _gmUiEl("button", {
-    type: "button",
-    id: "gmInitiativeCloseBtn",
-    className: "dialogClose",
-    "aria-label": "Close initiative setup"
+  const frame = createModalFrame("Initiative & Start Combat", triggerEl || _gmInitModalState.triggerEl, {
+    size: "reading",
+    fallbackFocus: document.getElementById("gmNextTurnBtn") || null
   });
-  closeBtn.appendChild(_gmCreateCloseCrossSvg());
-  closeBtn.addEventListener("click", () => _closeGmInitiativeModal());
-
-  const header = _gmUiEl("header", { className: "top dialogHeader" }, [
-    _gmUiEl("h2", { id: "gmInitiativeModalTitle" }, "Initiative & Start Combat"),
-    closeBtn
-  ]);
-
-  const body = _gmUiEl("div", { id: "gmInitiativeModalBody", className: "dialogBody gmInitBody" });
-  const footer = _gmUiEl("footer", { id: "gmInitiativeModalFooter", className: "dialogFooter gmInitFooter" });
-
-  dlg = _gmUiEl("dialog", {
-    id: "gmInitiativeModal",
-    className: "sheetDialog modalReading gmInitiativeModal",
-    "aria-labelledby": "gmInitiativeModalTitle"
-  }, [header, body, footer]);
-
+  dlg = frame.dialog;
+  dlg.id = "gmInitiativeModal";
+  dlg.classList.add("gmInitiativeModal");
+  dlg.dataset.modalKind = "gmInitiative";
+  const heading = frame.header?.querySelector("h2");
+  if (heading) {
+    heading.id = "gmInitiativeModalTitle";
+    dlg.setAttribute("aria-labelledby", "gmInitiativeModalTitle");
+  }
+  const closeBtn = frame.header?.querySelector(".dialogClose");
+  if (closeBtn) {
+    closeBtn.id = "gmInitiativeCloseBtn";
+    closeBtn.setAttribute("aria-label", "Close initiative setup");
+  }
+  frame.body.id = "gmInitiativeModalBody";
+  frame.body.classList.remove("modalFormFields");
+  frame.body.classList.add("gmInitBody");
+  frame.actions.id = "gmInitiativeModalFooter";
+  frame.actions.classList.add("gmInitFooter");
   dlg.addEventListener("cancel", e => {
     e.preventDefault();
     _closeGmInitiativeModal();
   });
-  dlg.addEventListener("click", e => {
-    if (e.target === dlg) _closeGmInitiativeModal();
-  });
-
-  document.body.appendChild(dlg);
   return dlg;
 }
 
@@ -4022,9 +4029,15 @@ function renderGmInitiativeModal() {
     className: "gmSecondaryBtn"
   }, "Roll All");
   rollAllBtn.addEventListener("click", () => {
-    const res = typeof bulkRollGmInitiatives === "function" ? bulkRollGmInitiatives({ scope: "all" }) : null;
+    const spendInspirationIds = Array.from(_gmInitModalState.spendInspirationById);
+    const res = typeof bulkRollGmInitiatives === "function"
+      ? bulkRollGmInitiatives({ scope: "all", spendInspirationIds })
+      : null;
     if (res && Array.isArray(res.rolls)) {
       for (const r of res.rolls) _gmInitModalState.lastRollsById.set(r.id, r);
+    }
+    if (res && Array.isArray(res.spentInspirationIds)) {
+      for (const sid of res.spentInspirationIds) _gmInitModalState.spendInspirationById.delete(sid);
     }
     renderGmInitiativeModal();
     renderGmWorkspace();
@@ -4216,7 +4229,7 @@ function renderGmInitiativeModal() {
       "aria-label": "Initiative and start-of-combat triggers"
     }, [
       _gmUiEl("div", { className: "gmInitSectionHead" }, [
-        _gmUiEl("h3", { className: "gmInitSectionTitle" }, "Initiative & Start-of-Combat Triggers"),
+        _gmUiEl("h3", { className: "gmInitSectionTitle" }, "Initiative & Round 1 Triggers"),
         _gmUiEl("span", { className: "gmTag is-acting" }, liveTriggers.filter(t => t.canAfford).length + " ready")
       ]),
       _gmUiEl("div", { className: "gmInitTriggerList" }, stripRows)
@@ -4226,11 +4239,14 @@ function renderGmInitiativeModal() {
   // Step B: Combatant & Squad Initiative Table
   const tableRows = rows.map(row => {
     const p = row.initProfile;
+    const totalDisplay = p.totalDisplay || _gmFormatSignedInitMod(p.mod, p.bonusDiceTokens || []);
     const modBadges = [];
-    if (p.rollMode === "advantage") modBadges.push(_gmUiEl("span", { className: "gmTag is-party", "data-init-badge": "adv" }, "Adv"));
-    if (p.rollMode === "disadvantage") modBadges.push(_gmUiEl("span", { className: "gmTag is-danger", "data-init-badge": "disadv" }, "Disadv"));
-    for (const bd of (Array.isArray(p.dice) ? p.dice : [])) {
-      modBadges.push(_gmUiEl("span", { className: "gmTag is-blue", "data-init-badge": "die" }, "+" + bd.formula));
+    if (p.rollMode === "advantage") {
+      modBadges.push(_gmUiEl("span", { className: "gmTag is-party", "data-init-badge": "adv" }, "Adv"));
+    } else if (p.rollMode === "disadvantage") {
+      modBadges.push(_gmUiEl("span", { className: "gmTag is-danger", "data-init-badge": "disadv" }, "Disadv"));
+    } else if (p.isStraightCancel) {
+      modBadges.push(_gmUiEl("span", { className: "gmTag is-acting", "data-init-badge": "straight" }, "Straight"));
     }
     if (p.minRollFloor > 0) {
       modBadges.push(_gmUiEl("span", { className: "gmTag", "data-init-badge": "floor" }, "Min " + p.minRollFloor));
@@ -4242,6 +4258,33 @@ function renderGmInitiativeModal() {
     if (lastRoll && lastRoll.total === row.initiative) {
       modBadges.push(_gmUiEl("span", { className: "gmInitRollPill" }, _gmFormatRollBreakdown(lastRoll)));
     }
+
+    const modBtn = _gmUiEl("button", {
+      type: "button",
+      className: "gmInitMod",
+      "data-init-mod": String(p.mod),
+      "data-init-display": totalDisplay,
+      "aria-label": row.name + " initiative modifier " + totalDisplay + " — inspect formula"
+    }, totalDisplay);
+    modBtn.addEventListener("click", () => {
+      const facts = [
+        ["Roll Mode", p.rollModeLabel || "Normal roll"]
+      ];
+      if (p.minRollFloor > 0) facts.push(["Minimum Roll", String(p.minRollFloor)]);
+      if (p.noSurprise) facts.push(["Surprise", "Cannot be surprised" + (p.noSurpriseSources?.length ? (" (" + p.noSurpriseSources.join(", ") + ")") : "")]);
+      const noteText = Array.isArray(p.notes) && p.notes.length ? p.notes.join(" · ") : "";
+      const formula = {
+        label: "Initiative",
+        rule: p.formulaRule || (p.ability || "Dexterity"),
+        equation: p.formulaEq || totalDisplay,
+        total: totalDisplay
+      };
+      if (typeof showMathPopover === "function") {
+        showMathPopover(modBtn, row.name + " — Initiative", facts, noteText, [], formula);
+      } else {
+        showInfo(row.name + " — Initiative", [["Formula", formula.rule + " (" + formula.equation + ")"], ...facts], noteText, { trigger: modBtn });
+      }
+    });
 
     const sideBadge = row.kind === "squad"
       ? _gmUiEl("span", { className: "gmTag" }, "Squad · " + row.count)
@@ -4285,6 +4328,26 @@ function renderGmInitiativeModal() {
       stateControls.push(ambushBtn);
     }
 
+    if (row.kind === "combatant" && p.canSpendInspiration) {
+      const inspActive = Boolean(p.spendInspiration);
+      const inspBtn = _gmUiEl("button", {
+        type: "button",
+        className: "gmInitStateBtn" + (inspActive ? " is-inspired" : ""),
+        "data-gm-spend-inspiration": "true",
+        "data-init-inspire-id": row.id,
+        "aria-pressed": String(inspActive)
+      }, inspActive ? "Spending Inspiration" : "Spend Inspiration");
+      inspBtn.addEventListener("click", () => {
+        if (_gmInitModalState.spendInspirationById.has(row.id)) {
+          _gmInitModalState.spendInspirationById.delete(row.id);
+        } else {
+          _gmInitModalState.spendInspirationById.add(row.id);
+        }
+        renderGmInitiativeModal();
+      });
+      stateControls.push(inspBtn);
+    }
+
     const rollInput = _gmUiEl("input", {
       type: "number",
       className: "gmInitInput",
@@ -4314,11 +4377,15 @@ function renderGmInitiativeModal() {
       "data-init-roll-id": row.id
     }, "Roll");
     rowRollBtn.addEventListener("click", () => {
+      const spendInspirationIds = _gmInitModalState.spendInspirationById.has(row.id) ? [row.id] : [];
       const res = typeof bulkRollGmInitiatives === "function"
-        ? bulkRollGmInitiatives({ scope: "ids", ids: [row.id], mode: "all" })
+        ? bulkRollGmInitiatives({ scope: "ids", ids: [row.id], mode: "all", spendInspirationIds })
         : null;
       if (res && Array.isArray(res.rolls) && res.rolls[0]) {
         _gmInitModalState.lastRollsById.set(row.id, res.rolls[0]);
+      }
+      if (res && Array.isArray(res.spentInspirationIds)) {
+        for (const sid of res.spentInspirationIds) _gmInitModalState.spendInspirationById.delete(sid);
       }
       renderGmInitiativeModal();
       renderGmWorkspace();
@@ -4334,7 +4401,7 @@ function renderGmInitiativeModal() {
         sideBadge
       ]),
       _gmUiEl("div", { className: "gmInitModCell" }, [
-        _gmUiEl("span", { className: "gmInitMod", "data-init-mod": String(p.mod) }, _gmFormatSignedInitMod(p.mod)),
+        modBtn,
         ...modBadges
       ]),
       _gmUiEl("div", { className: "gmInitStateCell" }, stateControls),
@@ -4366,10 +4433,7 @@ function renderGmInitiativeModal() {
       className: "gmSecondaryBtn gmCompactBtn"
     }, "Roll remaining & start");
     rollRemBtn.addEventListener("click", () => {
-      if (typeof bulkRollGmInitiatives === "function") {
-        bulkRollGmInitiatives({ scope: "all", mode: "unrolled" });
-      }
-      _gmCommitStartCombatFromModal();
+      _gmCommitStartCombatFromModal({ rollUnrolled: true });
     });
     footerLeft.push(_gmUiEl("div", { id: "gmInitUnrolledWarn", className: "gmInitUnrolledWarn", role: "status" }, [
       _gmUiEl("span", { className: "gmInitUnrolledText" }, unrolledCount + (unrolledCount === 1 ? " combatant still needs initiative." : " combatants still need initiative.")),
@@ -4398,7 +4462,9 @@ function renderGmInitiativeModal() {
 }
 
 function openGmInitiativeModal(triggerEl = null) {
-  const dlg = _ensureGmInitiativeModal();
+  const resolvedTrigger = triggerEl || document.activeElement || null;
+  _gmInitModalState.triggerEl = resolvedTrigger;
+  const dlg = _ensureGmInitiativeModal(resolvedTrigger);
   if (!dlg) return null;
   const enc = typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null;
   const targetEncId = enc?.id || null;
@@ -4409,8 +4475,8 @@ function openGmInitiativeModal(triggerEl = null) {
     _gmInitModalState.appliedTriggers.clear();
     _gmInitModalState.targetSelectionByTriggerId.clear();
     _gmInitModalState.lastRollsById.clear();
+    _gmInitModalState.spendInspirationById.clear();
   }
-  _gmInitModalState.triggerEl = triggerEl || document.activeElement || null;
   renderGmInitiativeModal();
   if (typeof dlg.showModal === "function" && !dlg.open) {
     dlg.showModal();
@@ -4421,9 +4487,9 @@ function openGmInitiativeModal(triggerEl = null) {
       if (!dlg.open || _gmInitModalState.openSeq !== openSeq) return;
       const curEnc = typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null;
       if (!curEnc || curEnc.id !== targetEncId) return;
-      if (typeof refreshCatalogCaches === "function") refreshCatalogCaches();
-      if (typeof refreshConditionCatalogs === "function") refreshConditionCatalogs();
-      if (typeof invalidateClassOptionCache === "function") invalidateClassOptionCache();
+      refreshCatalogCaches();
+      refreshConditionCatalogs();
+      invalidateClassOptionCache();
       renderGmInitiativeModal();
       if (_gmHostEl && !_gmHostEl.hidden) {
         if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
@@ -4643,16 +4709,14 @@ function renderGmLairTurnPanel(stageEl, ctx) {
       "data-gm-lair-inspect": String(idx)
     }, nm);
     inspectBtn.addEventListener("click", () => {
-      if (typeof showInfo === "function") {
-        const facts = [
-          ["Lair Owner", owner.name],
-          ["Timing", "Initiative " + lairInfo.initiativeCount + " (loses ties)"]
-        ];
-        if (act.save?.ability) {
-          facts.push(["Saving Throw", (act.save.dc ? ("DC " + act.save.dc + " ") : "") + act.save.ability]);
-        }
-        showInfo(nm, facts, rawText || summary || "Lair action effect.", { trigger: inspectBtn });
+      const facts = [
+        ["Lair Owner", owner.name],
+        ["Timing", "Initiative " + lairInfo.initiativeCount + " (loses ties)"]
+      ];
+      if (act.save?.ability) {
+        facts.push(["Saving Throw", (act.save.dc ? ("DC " + act.save.dc + " ") : "") + act.save.ability]);
       }
+      showInfo(nm, facts, rawText || summary || "Lair action effect.", { trigger: inspectBtn });
     });
 
     const lairDispatch = typeof resolveGmOffTurnActionDispatch === "function"
@@ -4953,7 +5017,12 @@ function renderGmOffTurnInterruptStrip(slotEl, ctx) {
         }
         const trigBtn = _gmUiEl("button", trigAttrs, "Trigger (Reaction)");
         trigBtn.addEventListener("click", () => {
-          if (!ra.canReact || typeof triggerGmReadiedAction !== "function") return;
+          if (!ra.canReact) return;
+          if (typeof triggerAndLaunchGmReadiedAction === "function") {
+            triggerAndLaunchGmReadiedAction(ra.combatantId, trigBtn, { encounterId: enc.id });
+            return;
+          }
+          if (typeof triggerGmReadiedAction !== "function") return;
           const res = triggerGmReadiedAction(ra.combatantId, { encounterId: enc.id });
           if (res && res.ok) {
             renderGmWorkspace();
@@ -5113,14 +5182,12 @@ function renderGmRestTriggerBanner(slotEl, ctx) {
       className: "ruleLink gmRestTriggerNameBtn"
     }, item.featureName);
     titleBtn.addEventListener("click", () => {
-      if (typeof showInfo === "function") {
-        const facts = [
-          ["Combatant", item.combatantName],
-          ["Rest", item.restKind === "long" ? "Long Rest" : "Short Rest"]
-        ];
-        if (item.sourceName) facts.push(["Source", item.sourceName]);
-        showInfo(item.featureName, facts, item.prompt || "Post-rest feature resolution.", { trigger: titleBtn });
-      }
+      const facts = [
+        ["Combatant", item.combatantName],
+        ["Rest", item.restKind === "long" ? "Long Rest" : "Short Rest"]
+      ];
+      if (item.sourceName) facts.push(["Source", item.sourceName]);
+      showInfo(item.featureName, facts, item.prompt || "Post-rest feature resolution.", { trigger: titleBtn });
     });
 
     const controls = [];

@@ -64,8 +64,7 @@ function _crNorm(v) {
 
 function _crSource(raw) {
   if (!raw) return "";
-  if (typeof formatSourceBook === "function") return String(formatSourceBook(raw) || "").trim();
-  return String(raw).trim();
+  return String(formatSourceBook(raw) || "").trim();
 }
 
 function _crAbilitiesList() {
@@ -657,12 +656,47 @@ function _creatorMulticlassSkillOptions(cls) {
   return classSkillPool(cls).pool;
 }
 
+function _creatorInitiativeTotal(profile, session) {
+  if (typeof projectInitiativeRollMath === "function") {
+    const projected = projectInitiativeRollMath(profile, session);
+    if (projected && Number.isFinite(projected.flatBonus)) return projected.flatBonus;
+  }
+  const scores = effectiveScores(profile, session);
+  const cond = conditionState(session, profile);
+  const initEff = resolveInitiativeEffects(profile, session);
+  const traits = characterTraits(profile, session);
+  const effMods = activeEffectModifiers(profile, session);
+  const modOf = ab => effectiveModifier(profile, session, ab, cond);
+  let effInitMod = modOf("Dexterity");
+  for (const ov of (Array.isArray(initEff?.abilityOverrides) ? initEff.abilityOverrides : [])) {
+    const ab = String(ov?.ability || "").trim();
+    if (!ab) continue;
+    const isForceAb = ab.toLowerCase() === "forcecasting";
+    const resolvedAb = isForceAb ? (castingStats(profile, session)?.forceAbility || "Wisdom") : ab;
+    const cand = isForceAb
+      ? Math.max(modOf("Wisdom"), modOf("Charisma"))
+      : modOf(resolvedAb);
+    if (ov.mode === "replace" || cand > effInitMod) effInitMod = cand;
+  }
+  const prof = Math.max(0, Number(profile?.proficiency) || 2);
+  const hasFullProf = Boolean(traits?.alert || initEff?.proficiency);
+  const hasHalfProf = Boolean(!hasFullProf && (traits?.isSentinel || initEff?.halfProficiency));
+  const effInitProf = hasFullProf ? prof : (hasHalfProf ? Math.floor(prof / 2) : 0);
+  const effInitAbilityAdd = (Array.isArray(initEff?.abilityAdds) ? initEff.abilityAdds : [])
+    .reduce((sum, a) => sum + Math.max(Number.isFinite(a?.minBonus) ? a.minBonus : -Infinity, modifier(scores?.[a?.ability] ?? 10)), 0);
+  const manualInitMod = Number(session?.statModifiers?.initiative) || 0;
+  const base = profile?.initiativeOverride !== undefined && profile?.initiativeOverride !== null
+    ? Number(profile.initiativeOverride)
+    : (effInitMod + effInitProf + (Number(profile?.initiativeBonus) || 0));
+  return Math.trunc(base + (Number(effMods?.initiativeFlatBonus) || 0) + (Number(initEff?.bonus) || 0) + effInitAbilityAdd + manualInitMod);
+}
+
 function _creatorMulticlassToolOptions(cls) {
   const mc = cls?.multiclassProficiencyChoices;
   if (!mc || !Number(mc.toolCount)) return [];
   if (mc.toolPool === "specialistKits") {
-    if (typeof SW5E_TOOL_CATEGORIES !== "undefined" && Array.isArray(SW5E_TOOL_CATEGORIES?.specialistKits) && SW5E_TOOL_CATEGORIES.specialistKits.length) {
-      return [...SW5E_TOOL_CATEGORIES.specialistKits];
+    if (typeof SW5E_SPECIALIST_KITS !== "undefined" && Array.isArray(SW5E_SPECIALIST_KITS) && SW5E_SPECIALIST_KITS.length) {
+      return [...SW5E_SPECIALIST_KITS];
     }
     return _crEquipmentCatalog()
       .filter(it => it && _crNorm(it.category) === "kit")
@@ -950,29 +984,20 @@ function evaluateCreatorAsiFeatChoice(draft, slotKey, featName) {
     }
   }
   const remainingBudget = 1 + openOtherSlotKeys.length;
-  if (typeof resolvePrerequisiteChain === "function") {
-    const res = resolvePrerequisiteChain("feat", fRec.name, null, null, {
-      ownedNames,
-      remainingBudget,
-      level: totLvl,
-      ignorePrerequisites: isCreatorPrerequisitesDisabled(draft),
-      checkNonChain: (rec, chainNames) => checkCreatorFeatPrerequisite(draft, rec, {
-        isAsiSlot: true,
-        totalLevel: totLvl,
-        excludeAsiSlotKey: slotKey,
-        assumeOwnedFeats: chainNames
-      })
-    });
-    res.openOtherSlotKeys = openOtherSlotKeys;
-    return res;
-  }
-  const pre = checkCreatorFeatPrerequisite(draft, fRec, { isAsiSlot: true, totalLevel: totLvl, excludeAsiSlotKey: slotKey });
-  return {
-    kind: "feat", target: fRec.name, alreadyOwned: false, chain: [fRec.name], missingPrereqs: [],
-    totalCost: 1, remainingBudget, budgetSufficient: true, nonChainUnmet: pre.met ? [] : [pre.reason],
-    canAutoUnlock: false, metDirectly: pre.met, canSelect: pre.met, reason: pre.reason, unlockNotice: "",
-    openOtherSlotKeys
-  };
+  const res = resolvePrerequisiteChain("feat", fRec.name, null, null, {
+    ownedNames,
+    remainingBudget,
+    level: totLvl,
+    ignorePrerequisites: isCreatorPrerequisitesDisabled(draft),
+    checkNonChain: (rec, chainNames) => checkCreatorFeatPrerequisite(draft, rec, {
+      isAsiSlot: true,
+      totalLevel: totLvl,
+      excludeAsiSlotKey: slotKey,
+      assumeOwnedFeats: chainNames
+    })
+  });
+  res.openOtherSlotKeys = openOtherSlotKeys;
+  return res;
 }
 
 function selectCreatorAsiFeat(draft, slotKey, featName) {
@@ -1013,7 +1038,7 @@ function selectCreatorAsiFeat(draft, slotKey, featName) {
   });
   added.push(fRec?.name || ev.target || featName);
   const noticeTxt = autoUnlocked.length
-    ? (ev.unlockNotice || (typeof formatPrerequisiteChainNotice === "function" ? formatPrerequisiteChainNotice(ev) : ""))
+    ? (ev.unlockNotice || (formatPrerequisiteChainNotice(ev)))
     : "";
   p.lastAsiNotice = noticeTxt;
   return { ok: true, added, autoUnlocked, notice: noticeTxt, chain: ev };
@@ -1118,11 +1143,7 @@ function checkCreatorMulticlassPrerequisites(draft) {
   const fakeSession = { ignorePrerequisites: draft && typeof draft.ignorePrerequisites === "boolean" ? draft.ignorePrerequisites : null };
   const checks = [];
   for (const e of entries) {
-    if (typeof checkClassMulticlassPrerequisite === "function") {
-      checks.push(checkClassMulticlassPrerequisite(fakeProfile, fakeSession, e.record || e.name));
-    } else {
-      checks.push({ met: true, className: e.name, requirementsText: "", unmetText: "" });
-    }
+    checks.push(checkClassMulticlassPrerequisite(fakeProfile, fakeSession, e.record || e.name));
   }
   const unmet = checks.filter(c => !c.met);
   return { met: unmet.length === 0, isMulticlass: true, checks, unmet };
@@ -1214,7 +1235,7 @@ function creatorHpSummary(draft, previewChar = null) {
   const baseTotal = Math.max(totalLevel, hpDice + conHpTotal);
   let totalHp = baseTotal;
   let featureHpTotal = 0;
-  if (previewChar && typeof hitPointMaximum === "function") {
+  if (previewChar) {
     totalHp = hitPointMaximum(previewChar.profile, previewChar.session);
     featureHpTotal = Math.max(0, totalHp - (hpDice + conHpTotal));
   } else {
@@ -1481,11 +1502,8 @@ function creatorChoiceOptionsForSpec(spec, draft = null, currentPick = null) {
     } else if (kind === "lightBlastersOrVibro") {
       pool = allWep.filter(e => {
         if (!/^(simple|martial)\s*(blaster|vibro)/i.test(e.classification || "")) return false;
-        if (typeof weaponPropertyProfile === "function") {
-          const wp = weaponPropertyProfile(e.properties);
-          return !wp.heavy && !wp.strengthMin;
-        }
-        return true;
+        const wp = weaponPropertyProfile(e.properties);
+        return !wp.heavy && !wp.strengthMin;
       });
     } else if (kind === "martialVibro") {
       pool = allWep.filter(e => /martial\s*vibro/i.test(e.classification || ""));
@@ -2378,13 +2396,11 @@ function checkCreatorFeatPrerequisite(draft, feat, opts = null) {
     const hasPermTechInsensitive = spEffects.some(e => e?.type === "castingRestriction" && e.kind === "techInsensitive" && e.permanent);
     const hasInnateForceL1 = spEffects.some(e => e?.type === "grantPower" && e.powerType === "force" && (!e.when?.minLevel || Number(e.when.minLevel) <= effectiveLevel));
     const hasInnateTechL1 = spEffects.some(e => e?.type === "grantPower" && e.powerType === "tech" && (!e.when?.minLevel || Number(e.when.minLevel) <= effectiveLevel));
-    const size = typeof effectiveCharacterSize === "function"
-      ? effectiveCharacterSize({
+    const size = effectiveCharacterSize({
           species: draft?.species?.name || "",
           speciesHalfHumanParent: draft?.species?.halfHumanParent || "",
           speciesHalfHumanSize: draft?.species?.halfHumanSize || ""
-        }, null)
-      : (sp?.size || "Medium");
+        }, null);
 
     const cls = _crFindClass(draft?.classL1?.name);
     const ct = _crNorm(cls?.casterType);
@@ -2402,7 +2418,7 @@ function checkCreatorFeatPrerequisite(draft, feat, opts = null) {
         if (cCt === "force" && mLvl > maxForceLvl) maxForceLvl = mLvl;
         if (cCt === "tech" && mLvl > maxTechLvl) maxTechLvl = mLvl;
         const arch = _crFindArchetype(p?.archetypes?.[e.name], e.name);
-        if (arch && typeof _readArchetypeTableRow === "function") {
+        if (arch) {
           const aRow = _readArchetypeTableRow(arch, e.levels) || {};
           const aMax = parseInt(String(aRow["Max Power Level"] || ""), 10) || 0;
           const aCt = _crNorm(arch.casterType);
@@ -2459,7 +2475,7 @@ function checkCreatorFeatPrerequisite(draft, feat, opts = null) {
   }
 
   const extraReasons = [];
-  if (ctx.isAsiSlot && feat && (typeof isRepeatableFeat !== "function" || !isRepeatableFeat(feat))) {
+  if (ctx.isAsiSlot && feat && (!isRepeatableFeat(feat))) {
     if (ctx.dupOwnedFeats.has(_crNorm(feat.name))) {
       extraReasons.push("Already selected (non-repeatable)");
     }
@@ -3439,7 +3455,7 @@ function _buildCreatorBasePreview(draft) {
 
 function _creatorGrantedPoolValuesFromClassOptionChoices(draft, targetPoolKey) {
   const pState = _ensurePowersDraft(draft);
-  if (!pState || !targetPoolKey || typeof ruleElementGrantSpecInfo !== "function") return [];
+  if (!pState || !targetPoolKey) return [];
   const ownedOptNorms = new Set((pState.classOptions || []).map(_crNorm));
   const out = [];
   const seen = new Set();
@@ -3494,19 +3510,17 @@ function _buildCreatorStep5Preview(draft) {
   for (const [k, v] of Object.entries(pState?.combatOptionChoices || {})) {
     if (Array.isArray(v) && v.length) session.combatOptionChoices[k] = [...v];
   }
-  if (typeof syncGrantedRuleElementPool === "function" && typeof ruleElementGrantSpecInfo === "function") {
-    const ownedOptNorms = new Set(session.classOptions.map(_crNorm));
-    for (const [optName, picks] of Object.entries(session.classOptionChoices)) {
-      if (!ownedOptNorms.has(_crNorm(optName))) continue;
-      const gSpec = typeof classOptionGrantSpec === "function"
-        ? classOptionGrantSpec(optName, profile, session)
-        : (typeof classOptionRule === "function" ? classOptionRule(optName)?.choiceSpec : null);
-      if (gSpec && ruleElementGrantSpecInfo(gSpec)) {
-        syncGrantedRuleElementPool(session, [], picks, gSpec, {
-          profile,
-          excludeSource: { type: "classOption", name: optName }
-        });
-      }
+  const ownedOptNorms = new Set(session.classOptions.map(_crNorm));
+  for (const [optName, picks] of Object.entries(session.classOptionChoices)) {
+    if (!ownedOptNorms.has(_crNorm(optName))) continue;
+    const gSpec = typeof classOptionGrantSpec === "function"
+      ? classOptionGrantSpec(optName, profile, session)
+      : (typeof classOptionRule === "function" ? classOptionRule(optName)?.choiceSpec : null);
+    if (gSpec && ruleElementGrantSpecInfo(gSpec)) {
+      syncGrantedRuleElementPool(session, [], picks, gSpec, {
+        profile,
+        excludeSource: { type: "classOption", name: optName }
+      });
     }
   }
   return { profile, session };
@@ -3578,7 +3592,7 @@ function creatorStep5NestedClassOptionSpecs(draft) {
       picks,
       pool,
       contextNote: ctxRes?.contextNote || "",
-      grantsInfo: typeof ruleElementGrantSpecInfo === "function" ? ruleElementGrantSpecInfo(spec) : null,
+      grantsInfo: ruleElementGrantSpecInfo(spec),
       isComplete: issues.length === 0,
       missingCount: Math.max(0, count - picks.length),
       issues
@@ -3739,7 +3753,7 @@ function setCreatorClassOptionChoices(draft, optionName, values) {
     : (rule?.choiceSpec || null);
   if (!spec) return false;
   const maxCnt = Math.max(1, Number(spec.count) || 1);
-  const info = typeof ruleElementGrantSpecInfo === "function" ? ruleElementGrantSpecInfo(spec) : null;
+  const info = ruleElementGrantSpecInfo(spec);
   const rawList = Array.isArray(values) ? values : (values ? [values] : []);
   const dedup = [];
   const seen = new Set();
@@ -3823,7 +3837,7 @@ function _creatorStep5SpecUncached(draft) {
     let techClassCap = 0;
     let techMaxLevel = 0;
     let techKnownByClass = [];
-    if (preview && typeof castingStats === "function") {
+    if (preview) {
       const cs = castingStats(preview.profile, preview.session);
       if (!isForceIns && cs.forceKnownCap > 0) {
         forceClassCap = cs.forceKnownCap;
@@ -3887,10 +3901,8 @@ function _creatorStep5SpecUncached(draft) {
         const miss = lfItems.find(it => it.id === "lightsaberForms");
         if (miss) lightsaberFormCap = Number(miss.count) || 0;
       }
-      if (typeof superiorityStats === "function") {
-        const sup = superiorityStats(preview.profile, withStylesSession);
-        maneuverCap = Number(sup?.knownCap) || 0;
-      }
+      const sup = superiorityStats(preview.profile, withStylesSession);
+      maneuverCap = Number(sup?.knownCap) || 0;
     }
 
     // Cumulative per-class Customizations via auditCustomizationPoolCaps
@@ -4241,34 +4253,14 @@ function evaluateCreatorPowerChoice(draft, powerName, bucket = "force") {
   const remainingBudget = Math.max(0, cap - list.length);
   const ownedNames = creatorKnownPowerNames(draft, powerType);
 
-  if (typeof resolvePrerequisiteChain === "function") {
-    return resolvePrerequisiteChain("power", powerName, null, null, {
-      ownedNames,
-      remainingBudget,
-      maxLevel: isCreatorPrerequisitesDisabled(draft) ? 9 : maxLevel,
-      powerType,
-      castingRestrictions: spec.restrictions,
-      ignorePrerequisites: isCreatorPrerequisitesDisabled(draft)
-    });
-  }
-  const rec = _crFindPower(powerName);
-  const owned = ownedNames.some(n => _crNorm(n) === _crNorm(powerName));
-  return {
-    kind: "power",
-    target: rec?.name || powerName,
-    alreadyOwned: owned,
-    chain: owned ? [] : [rec?.name || powerName],
-    missingPrereqs: [],
-    totalCost: owned ? 0 : 1,
+  return resolvePrerequisiteChain("power", powerName, null, null, {
+    ownedNames,
     remainingBudget,
-    budgetSufficient: remainingBudget >= 1,
-    nonChainUnmet: [],
-    canAutoUnlock: false,
-    metDirectly: !owned && remainingBudget >= 1,
-    canSelect: !owned && remainingBudget >= 1,
-    reason: owned ? "Already known" : (remainingBudget < 1 ? "Cap reached (0 slots remaining)" : ""),
-    unlockNotice: ""
-  };
+    maxLevel: isCreatorPrerequisitesDisabled(draft) ? 9 : maxLevel,
+    powerType,
+    castingRestrictions: spec.restrictions,
+    ignorePrerequisites: isCreatorPrerequisitesDisabled(draft)
+  });
 }
 
 function toggleCreatorPower(draft, powerName, bucket = "force") {
@@ -4389,38 +4381,19 @@ function evaluateCreatorCombatOption(draft, kind, optionName, opts = null) {
   const nestedGranted = poolPropMap[kind] ? _creatorGrantedPoolValuesFromClassOptionChoices(draft, poolPropMap[kind]) : [];
   const ownedNames = [...new Set([...cfg.list, ...step4Owned, ...nestedGranted])];
   const remainingBudget = Math.max(0, cfg.cap - cfg.list.length);
-  if (typeof resolvePrerequisiteChain === "function") {
-    const entries = creatorClassEntries(draft);
-    const matchCls = entries.find(e => _crNorm(e.name) === _crNorm(targetClassName)) || entries[0];
-    const effectiveClsLvl = matchCls ? matchCls.levels : 1;
-    return resolvePrerequisiteChain(cfg.resKind, optionName, null, null, {
-      ownedNames,
-      remainingBudget,
-      className: matchCls?.name || spec.className,
-      classLevel: effectiveClsLvl,
-      ignorePrerequisites: isCreatorPrerequisitesDisabled(draft),
-      checkNonChain: kind === "classOption"
-        ? undefined
-        : (entry => _checkCreatorCombatOptionNonChain(draft, spec, entry))
-    });
-  }
-  const owned = cfg.list.some(n => _crNorm(n) === _crNorm(optionName));
-  return {
-    kind: cfg.resKind,
-    target: optionName,
-    alreadyOwned: owned,
-    chain: owned ? [] : [optionName],
-    missingPrereqs: [],
-    totalCost: owned ? 0 : 1,
+  const entries = creatorClassEntries(draft);
+  const matchCls = entries.find(e => _crNorm(e.name) === _crNorm(targetClassName)) || entries[0];
+  const effectiveClsLvl = matchCls ? matchCls.levels : 1;
+  return resolvePrerequisiteChain(cfg.resKind, optionName, null, null, {
+    ownedNames,
     remainingBudget,
-    budgetSufficient: remainingBudget >= 1,
-    nonChainUnmet: [],
-    canAutoUnlock: false,
-    metDirectly: !owned && remainingBudget >= 1,
-    canSelect: !owned && remainingBudget >= 1,
-    reason: "",
-    unlockNotice: ""
-  };
+    className: matchCls?.name || spec.className,
+    classLevel: effectiveClsLvl,
+    ignorePrerequisites: isCreatorPrerequisitesDisabled(draft),
+    checkNonChain: kind === "classOption"
+      ? undefined
+      : (entry => _checkCreatorCombatOptionNonChain(draft, spec, entry))
+  });
 }
 
 function toggleCreatorCombatOption(draft, kind, optionName, opts = null) {
@@ -4759,7 +4732,7 @@ function creatorProficientWeaponsMatching(draft, classList) {
   const candidates = _crEquipmentCatalog().filter(e => e.category === "Weapon" && set.has(e.classification));
   const preview = _buildCreatorProficiencyPreview(draft);
   if (!preview) return candidates.map(e => e.name).sort((a, b) => a.localeCompare(b));
-  const useEngine = typeof isWeaponProficient === "function" && typeof characterTraits === "function";
+  const useEngine = typeof characterTraits === "function";
   const runFilter = () => candidates.filter(e => useEngine
     ? isWeaponProficient(preview.profile, preview.session, e)
     : _creatorFallbackWeaponProficient(draft, e)
@@ -5372,7 +5345,7 @@ function resolveCreatorStartingGear(draft) {
 }
 
 function creatorCarryingSummary(character, draft = null) {
-  if (character && character.profile && character.session && typeof carryingStats === "function") {
+  if (character && character.profile && character.session) {
     const cs = carryingStats(character.profile, character.session);
     const status = cs.overloaded ? "overloaded"
       : cs.overCapacity ? "overCapacity"
@@ -5826,7 +5799,7 @@ function buildCreatorCharacter(draft) {
         ? classOptionGrantSpec(optName, profile, baseSession)
         : (typeof classOptionRule === "function" ? classOptionRule(optName)?.choiceSpec : null);
       if (!gSpec) continue;
-      if (typeof syncGrantedRuleElementPool === "function" && typeof ruleElementGrantSpecInfo === "function" && ruleElementGrantSpecInfo(gSpec)) {
+      if (ruleElementGrantSpecInfo(gSpec)) {
         const syncRes = syncGrantedRuleElementPool(baseSession, [], picks, gSpec, {
           profile,
           excludeSource: { type: "classOption", name: optName }
@@ -5842,17 +5815,11 @@ function buildCreatorCharacter(draft) {
     }
   }
 
-  const session = typeof applySharedSessionDefaults === "function"
-    ? applySharedSessionDefaults(baseSession)
-    : baseSession;
+  const session = applySharedSessionDefaults(baseSession);
 
   let character = { profile, session };
-  if (typeof normalizeLoadedCharacter === "function") {
-    character = normalizeLoadedCharacter(character) || character;
-  }
-  const maxHP = typeof hitPointMaximum === "function"
-    ? hitPointMaximum(character.profile, character.session)
-    : Math.max(1, hpSum.totalHp || (firstHP + creatorAbilityModifier(baseScores.Constitution)));
+  character = normalizeLoadedCharacter(character) || character;
+  const maxHP = hitPointMaximum(character.profile, character.session);
   character.session.hp = maxHP;
   character.profile.hpMax = maxHP;
   return character;
@@ -5924,9 +5891,6 @@ function saveCreatorCharacterToState(draft = _creatorDraft, opts = {}) {
   if (!check.canCreate || !check.character) {
     return { ok: false, reason: check.stepIssues[0]?.detail || "Complete required steps before creating the character.", check };
   }
-  if (typeof createCharacterSlot !== "function") {
-    return { ok: false, reason: "Character slot storage is unavailable.", check };
-  }
   const slot = createCharacterSlot(check.character, {
     activate: true,
     name: check.character.profile.name,
@@ -5962,13 +5926,9 @@ let _creatorQbBusy = false;
 function loadQuickBuildEngine() {
   const tasks = [];
   if (typeof quickBuildAutoCompleteDraft !== "function") {
-    if (typeof loadLazyScript === "function") {
-      tasks.push(loadLazyScript("application/quick-build.js"));
-    } else {
-      return Promise.reject(new Error("Lazy loader unavailable"));
-    }
+    tasks.push(loadLazyScript("application/quick-build.js"));
   }
-  if (typeof SW5E_SPECIES_FLAVOR === "undefined" && typeof loadLazyScript === "function") {
+  if (typeof SW5E_SPECIES_FLAVOR === "undefined") {
     tasks.push(loadLazyScript("catalogs/species-flavor.js").catch(() => {}));
   }
   return tasks.length ? Promise.all(tasks) : Promise.resolve();
@@ -6271,11 +6231,7 @@ function _ensureCreatorModal() {
   dlg.append(header, stepper, body, footer);
   document.body.append(dlg);
 
-  if (typeof wireDialogDismissal === "function") {
-    wireDialogDismissal(dlg, closeBtn);
-  } else {
-    closeBtn.addEventListener("click", () => dlg.close());
-  }
+  wireDialogDismissal(dlg, closeBtn);
   const closeQfMenu = () => {
     qfWrap.classList.remove("is-open");
     qfMenuBtn.setAttribute("aria-expanded", "false");
@@ -6324,11 +6280,7 @@ function _ensureCreatorModal() {
     const trig = dlg._trigger;
     dlg._trigger = null;
     const fallback = document.getElementById("emptyNewCharacterBtn") || document.getElementById("sheetMenuBtn");
-    if (typeof restoreDialogFocus === "function") {
-      restoreDialogFocus(trig, fallback);
-    } else if (trig && trig !== document.body && trig !== document.documentElement && trig.isConnected && typeof trig.focus === "function") {
-      trig.focus({ preventScroll: true });
-    }
+    restoreDialogFocus(trig, fallback);
   });
 
   return dlg;
@@ -6379,7 +6331,7 @@ function _renderCreatorStepper() {
       const changed = _creatorDraft.step !== st.num;
       _creatorDraft.step = st.num;
       _renderCreatorModal();
-      if (changed && typeof triggerAurebeshDecodeFlash === "function") {
+      if (changed) {
         const activeBtn = document.querySelector('#creatorStepper .creatorStepBtn.is-current');
         if (activeBtn) triggerAurebeshDecodeFlash(activeBtn, { cooldownMs: 0 });
       }
@@ -6499,9 +6451,7 @@ function _crInterp(text, previewChar = null) {
   const ctxChar = previewChar || (typeof _creatorDraft !== "undefined" && _creatorDraft ? _buildCreatorBasePreview(_creatorDraft) : null);
   const prof = ctxChar?.profile || null;
   const sess = ctxChar?.session || null;
-  if (typeof safeInterpolateRuleTokens === "function") return safeInterpolateRuleTokens(raw, prof, sess);
-  if (typeof interpolateRuleTokens === "function") return interpolateRuleTokens(raw, prof, sess);
-  return raw;
+  return safeInterpolateRuleTokens(raw, prof, sess);
 }
 
 function _creatorOptionPreview(optName, kind = "") {
@@ -6524,7 +6474,7 @@ function _creatorOptionPreviewRaw(optName, kind = "") {
   if (kind === "class" || kind === "multiclass") {
     const cls = typeof classRecord === "function" ? classRecord(optName) : null;
     if (cls) {
-      const preText = kind === "multiclass" && typeof formatMulticlassPrerequisites === "function"
+      const preText = kind === "multiclass"
         ? formatMulticlassPrerequisites(cls)
         : "";
       const mcProfs = kind === "multiclass" && Array.isArray(cls.multiclassProficiencies) && cls.multiclassProficiencies.length
@@ -6598,7 +6548,7 @@ function _createCreatorChoicePicker({
       ? (opt => categoryForGrantKind(kind, opt))
       : null
   );
-  const hasSkillOpts = typeof skillMetadata === "function" && options.some(o => Boolean(skillMetadata(o)));
+  const hasSkillOpts = options.some(o => Boolean(skillMetadata(o)));
   const resolvedSummary = getSummary || (
     typeof summaryForGrantKind === "function" && (kind || hasSkillOpts)
       ? (opt => summaryForGrantKind(kind, opt))
@@ -6615,7 +6565,7 @@ function _createCreatorChoicePicker({
     const _ctxChar = (typeof _creatorDraft !== "undefined" && _creatorDraft && typeof _buildCreatorBasePreview === "function")
       ? _buildCreatorBasePreview(_creatorDraft)
       : null;
-    if (!forceSearchable && options.length <= 14 && typeof createChoiceChipGroup === "function") {
+    if (!forceSearchable && options.length <= 14) {
       const chipGroup = createChoiceChipGroup({
         options,
         selected: selArr,
@@ -6641,7 +6591,7 @@ function _createCreatorChoicePicker({
       });
       if (multi) chipGroup.sync(selArr, { atCap: selArr.length >= count });
       bodyWrap.append(chipGroup.element);
-    } else if (typeof createSearchablePicker === "function") {
+    } else {
       const picker = createSearchablePicker({
         options,
         selected: selArr,
@@ -6745,43 +6695,7 @@ function _createCreatorChoicePicker({
 
 function _appendCreatorFeatureCard(parent, title, badgeText, rulesText, extraClass = "creatorFeatureCard") {
   rulesText = _crInterp(rulesText);
-  if (typeof appendOpenFeatureCard === "function") {
-    return appendOpenFeatureCard(parent, title, badgeText, rulesText, { extraClass });
-  }
-  const card = document.createElement("article");
-  card.className = "binderFeatureCard" + (extraClass ? (" " + extraClass) : "");
-  const head = document.createElement("div");
-  head.className = "binderFeatureHead";
-  const titleWrap = document.createElement("div");
-  titleWrap.className = "binderFeatureTitleRow";
-  const h4 = document.createElement("h4");
-  h4.className = "binderFeatureTitle";
-  h4.textContent = title;
-  titleWrap.append(h4);
-  if (badgeText) {
-    const badge = document.createElement("span");
-    badge.className = "featureLevel";
-    badge.textContent = badgeText;
-    titleWrap.append(badge);
-  }
-  head.append(titleWrap);
-  card.append(head);
-  if (rulesText) {
-    const bodyEl = document.createElement("div");
-    bodyEl.className = "binderFeatureBody";
-    if (typeof appendRules === "function") appendRules(bodyEl, rulesText);
-    else if (typeof renderRules === "function") renderRules(bodyEl, rulesText);
-    else if (typeof renderFormattedRuleText === "function") renderFormattedRuleText(bodyEl, rulesText);
-    else {
-      const p = document.createElement("p");
-      p.className = "creatorTraitText";
-      p.textContent = rulesText;
-      bodyEl.append(p);
-    }
-    card.append(bodyEl);
-  }
-  parent.append(card);
-  return card;
+  return appendOpenFeatureCard(parent, title, badgeText, rulesText, { extraClass });
 }
 
 function _renderStep1IdentityAndSpecies(body) {
@@ -6989,7 +6903,7 @@ function _renderStep1IdentityAndSpecies(body) {
   alignRollBtn.textContent = "Roll";
   alignRollBtn.setAttribute("aria-label", "Roll random alignment (2d6)");
   alignRollBtn.addEventListener("click", () => {
-    const rolled = typeof rollSw5eAlignment === "function" ? rollSw5eAlignment() : null;
+    const rolled = rollSw5eAlignment();
     if (!rolled) return;
     _creatorDraft.identity.alignment = rolled.alignment;
     alignSel.value = rolled.alignment;
@@ -7232,9 +7146,7 @@ function _renderStep1IdentityAndSpecies(body) {
       inspectBtn.append(nameEl, metaEl);
 
       inspectBtn.addEventListener("click", () => {
-        if (typeof openRuleElement === "function") {
-          openRuleElement({ kind: "species", name: sp.name }, { trigger: inspectBtn, readOnly: true });
-        }
+        openRuleElement({ kind: "species", name: sp.name }, { trigger: inspectBtn, readOnly: true });
       });
 
       const selectBtn = document.createElement("button");
@@ -7407,17 +7319,15 @@ function _renderSpeciesDetailPanel(container) {
   srcTag.textContent = _crSource(sp.source);
   titleWrap.append(h4, srcTag);
   head.append(titleWrap);
-  if (typeof mountSpeciesArtworkAsync === "function") {
-    const artHost = document.createElement("div");
-    artHost.id = "creatorSpeciesArtwork";
-    artHost.className = "swArtSlot swArtSlot--creator";
-    artHost.hidden = true;
-    head.append(artHost);
-    const hhParentName = hh?.parentSpecies?.name || _creatorDraft.species.halfHumanParent || "";
-    mountSpeciesArtworkAsync(artHost, sp.name, hhParentName, {
-      variant: "creator"
-    });
-  }
+  const artHost = document.createElement("div");
+  artHost.id = "creatorSpeciesArtwork";
+  artHost.className = "swArtSlot swArtSlot--creator";
+  artHost.hidden = true;
+  head.append(artHost);
+  const hhParentName = hh?.parentSpecies?.name || _creatorDraft.species.halfHumanParent || "";
+  mountSpeciesArtworkAsync(artHost, sp.name, hhParentName, {
+    variant: "creator"
+  });
   container.append(head);
 
   // Core Facts
@@ -7445,9 +7355,7 @@ function _renderSpeciesDetailPanel(container) {
   if (Array.isArray(sp.resistances) && sp.resistances.length) {
     facts.push(["Resistances", sp.resistances.join(", ")]);
   }
-  if (typeof renderFactGrid === "function") {
-    renderFactGrid(container, facts, { compact: true });
-  }
+  renderFactGrid(container, facts, { compact: true });
 
   // Half-human Heritage Picker (strictly data-driven via hasHalfHumanHeritageTable)
   if (isHalfHuman) {
@@ -7783,7 +7691,7 @@ function _renderStep2ClassL1(body) {
         kind: "multiclass",
         getLabel: name => {
           const c = mcByName.get(name);
-          const preText = c && typeof formatMulticlassPrerequisites === "function" ? formatMulticlassPrerequisites(c) : "";
+          const preText = c ? formatMulticlassPrerequisites(c) : "";
           return name + (preText ? (" (" + preText + ")") : "");
         },
         isDisabled: () => totalLvl >= CREATOR_MAX_LEVEL ? "Total level cap (20) reached" : false,
@@ -7939,9 +7847,7 @@ function _renderStep2ClassL1(body) {
       inspectBtn.append(nameEl, metaEl);
 
       inspectBtn.addEventListener("click", () => {
-        if (typeof openRuleElement === "function") {
-          openRuleElement({ kind: "class", name: cls.name }, { trigger: inspectBtn, readOnly: true });
-        }
+        openRuleElement({ kind: "class", name: cls.name }, { trigger: inspectBtn, readOnly: true });
       });
 
       const selectBtn = document.createElement("button");
@@ -8034,28 +7940,24 @@ function _renderClassDetailPanel(container) {
   srcTag.textContent = _crSource(cls.source || "Player's Handbook");
   titleWrap.append(h4, srcTag);
   head.append(titleWrap);
-  if (typeof resolveClassArtwork === "function" && typeof createArtworkFigure === "function") {
-    const clsArt = resolveClassArtwork(cls.name);
-    if (clsArt) {
-      const artHost = document.createElement("div");
-      artHost.id = "creatorClassArtwork";
-      artHost.className = "swArtSlot swArtSlot--creator";
-      const fig = createArtworkFigure(clsArt, {
-        variant: "creator",
-        onAllFailed: () => { artHost.hidden = true; }
-      });
-      if (fig) {
-        artHost.append(fig);
-        head.append(artHost);
-      }
+  const clsArt = resolveClassArtwork(cls.name);
+  if (clsArt) {
+    const artHost = document.createElement("div");
+    artHost.id = "creatorClassArtwork";
+    artHost.className = "swArtSlot swArtSlot--creator";
+    const fig = createArtworkFigure(clsArt, {
+      variant: "creator",
+      onAllFailed: () => { artHost.hidden = true; }
+    });
+    if (fig) {
+      artHost.append(fig);
+      head.append(artHost);
     }
   }
   container.append(head);
 
   // Core Facts
-  if (typeof renderFactGrid === "function") {
-    renderFactGrid(container, classL1SummaryFacts(cls), { compact: true });
-  }
+  renderFactGrid(container, classL1SummaryFacts(cls), { compact: true });
 
   // Interactive L1 Skill Proficiencies
   const { count, pool } = classSkillPool(cls);
@@ -8095,7 +7997,7 @@ function _renderClassDetailPanel(container) {
     lbl.className = "pickerChipLabel";
     lbl.textContent = fromSpecies ? (sk + " (Species)") : sk;
     btn.append(lbl);
-    const subTxt = typeof skillSummaryLine === "function" ? skillSummaryLine(sk) : "";
+    const subTxt = skillSummaryLine(sk);
     if (subTxt) {
       const sub = document.createElement("span");
       sub.className = "pickerRowSub";
@@ -8185,7 +8087,7 @@ function _renderClassDetailPanel(container) {
 
   // Starting Class Features Preview (Level 1 or Level 1-N, Open Feature Cards)
   const startClsLvl = creatorClassEntries(_creatorDraft).find(e => e.isStarting)?.levels || 1;
-  const l1Feats = typeof classFeaturesForClass === "function" ? classFeaturesForClass(cls.name, startClsLvl) : [];
+  const l1Feats = classFeaturesForClass(cls.name, startClsLvl);
   if (l1Feats.length) {
     const fBox = document.createElement("div");
     fBox.className = "creatorSubBox creatorFeaturePreviewList";
@@ -8193,9 +8095,7 @@ function _renderClassDetailPanel(container) {
     fTitle.textContent = (startClsLvl > 1 ? ("Level 1–" + startClsLvl + " Features (") : "Level 1 Features (") + l1Feats.length + ")";
     fBox.append(fTitle);
     for (const feat of l1Feats) {
-      const cleanText = typeof stripRedundantArchetypeHeader === "function"
-        ? stripRedundantArchetypeHeader(feat.text || "See class rules for details.", cls.name)
-        : (feat.text || "See class rules for details.");
+      const cleanText = stripRedundantArchetypeHeader(feat.text || "See class rules for details.", cls.name);
       _appendCreatorFeatureCard(fBox, feat.name, feat.level ? ("Level " + feat.level) : "Level 1", cleanText);
     }
     container.append(fBox);
@@ -8897,11 +8797,7 @@ function _populateCreatorHpBanner(hpEl, bd) {
       equation: "Select a class in Step 2 for live HP preview"
     };
   }
-  if (typeof renderFormulaBanner === "function") {
-    renderFormulaBanner(hpEl, spec);
-  } else {
-    hpEl.textContent = spec.equation + (spec.total ? (" = " + spec.total) : "");
-  }
+  renderFormulaBanner(hpEl, spec);
 }
 
 function _syncStep3LiveReadouts(body) {
@@ -9101,9 +8997,7 @@ function _renderStep4Background(body) {
       inspectBtn.append(nameEl, metaEl);
 
       inspectBtn.addEventListener("click", () => {
-        if (typeof openRuleElement === "function") {
-          openRuleElement({ kind: "background", name: bg.name }, { trigger: inspectBtn, readOnly: true });
-        }
+        openRuleElement({ kind: "background", name: bg.name }, { trigger: inspectBtn, readOnly: true });
       });
 
       const selectBtn = document.createElement("button");
@@ -9194,9 +9088,7 @@ function _renderBackgroundDetailPanel(container, rerenderStep4) {
     ["Tools", bg.toolProficiencies || "None"],
     ["Languages", bg.languages || "None"]
   ];
-  if (typeof renderFactGrid === "function") {
-    renderFactGrid(container, facts, { compact: true });
-  }
+  renderFactGrid(container, facts, { compact: true });
 
   // Background Feature Open Card (Zero-Accordion Legibility)
   if (bg.featureName && bg.featureText) {
@@ -9245,7 +9137,7 @@ function _renderBackgroundDetailPanel(container, rerenderStep4) {
     lbl.className = "pickerChipLabel";
     lbl.textContent = existingSrc ? (sk + " (" + existingSrc + ")") : sk;
     btn.append(lbl);
-    const subTxt = typeof skillSummaryLine === "function" ? skillSummaryLine(sk) : "";
+    const subTxt = skillSummaryLine(sk);
     if (subTxt) {
       const sub = document.createElement("span");
       sub.className = "pickerRowSub";
@@ -9612,9 +9504,7 @@ function _renderBackgroundFeatPicker(container, bg, rerenderStep4) {
       inspectBtn.append(topLine, metaEl);
 
       inspectBtn.addEventListener("click", () => {
-        if (typeof openRuleElement === "function") {
-          openRuleElement({ kind: "feat", name: feat.name }, { trigger: inspectBtn, readOnly: true });
-        }
+        openRuleElement({ kind: "feat", name: feat.name }, { trigger: inspectBtn, readOnly: true });
       });
 
       const selectBtn = document.createElement("button");
@@ -9762,9 +9652,9 @@ function _renderBackgroundFeatPicker(container, bg, rerenderStep4) {
     const featRulesText = _crInterp(selFeat.rules || selFeat.description || selFeat.text || "");
     const descWrap = document.createElement("div");
     descWrap.className = "creatorFeatureBody";
-    if (typeof renderRules === "function" && featRulesText) {
+    if (featRulesText) {
       renderRules(descWrap, featRulesText);
-    } else if (typeof renderFormattedRuleText === "function" && featRulesText) {
+    } else if (featRulesText) {
       renderFormattedRuleText(descWrap, featRulesText);
     } else {
       const p = document.createElement("p");
@@ -9841,7 +9731,7 @@ function _renderEquipmentVsWealthSection(body, rerenderStep4) {
     bgLbl.textContent = bg ? (bg.name + " Equipment Package") : "Background Equipment Package";
     const bgTxt = document.createElement("p");
     bgTxt.className = "muted creatorSubHint";
-    if (bg?.equipment && typeof renderFormattedRuleText === "function") {
+    if (bg?.equipment) {
       renderFormattedRuleText(bgTxt, bg.equipment, { mode: "inline" });
     } else {
       bgTxt.textContent = bg?.equipment || "Select a background above to preview its starting equipment and credit pouch.";
@@ -9857,13 +9747,7 @@ function _renderEquipmentVsWealthSection(body, rerenderStep4) {
       ul.className = "creatorEquipList";
       for (const line of cls.equipmentLines) {
         const li = document.createElement("li");
-        if (typeof renderFormattedRuleText === "function") {
-          renderFormattedRuleText(li, line, { mode: "inline" });
-        } else if (typeof stripOrFormatInlineMarkdown === "function") {
-          li.textContent = stripOrFormatInlineMarkdown(line, { singleLine: true });
-        } else {
-          li.textContent = line;
-        }
+        renderFormattedRuleText(li, line, { mode: "inline" });
         ul.append(li);
       }
       clsCard.append(clsLbl, ul);
@@ -10036,9 +9920,7 @@ function _renderStep5PowersAndOptions(body) {
       ].filter(Boolean).join(" · ");
       inspectBtn.append(nm, meta);
       inspectBtn.addEventListener("click", () => {
-        if (typeof openRuleElement === "function") {
-          openRuleElement({ kind: "power", name: bp.name }, { trigger: inspectBtn, readOnly: true });
-        }
+        openRuleElement({ kind: "power", name: bp.name }, { trigger: inspectBtn, readOnly: true });
       });
       card.append(inspectBtn);
       list.append(card);
@@ -10322,9 +10204,7 @@ function _renderStep5PowersAndOptions(body) {
 
         inspectBtn.append(topLine, meta);
         inspectBtn.addEventListener("click", () => {
-          if (typeof openRuleElement === "function") {
-            openRuleElement({ kind: "power", name: p.name }, { trigger: inspectBtn, readOnly: true });
-          }
+          openRuleElement({ kind: "power", name: p.name }, { trigger: inspectBtn, readOnly: true });
         });
 
         const selectBtn = document.createElement("button");
@@ -10620,9 +10500,7 @@ function _renderStep5PowersAndOptions(body) {
 
         inspectBtn.append(topLine, meta);
         inspectBtn.addEventListener("click", () => {
-          if (typeof openRuleElement === "function") {
-            openRuleElement({ kind: ruleKind, name: entry.name }, { trigger: inspectBtn, readOnly: true });
-          }
+          openRuleElement({ kind: ruleKind, name: entry.name }, { trigger: inspectBtn, readOnly: true });
         });
 
         const selectBtn = document.createElement("button");
@@ -10771,7 +10649,7 @@ function _renderStep5PowersAndOptions(body) {
         meta.textContent = entry.prerequisite ? ("Prerequisite: " + entry.prerequisite) : _crSource(entry.source || "Player's Handbook");
         inspectBtn.append(nm, meta);
         inspectBtn.addEventListener("click", () => {
-          if (typeof openRuleElement === "function") openRuleElement({ kind: "classOption", name: entry.name }, { trigger: inspectBtn, readOnly: true });
+          openRuleElement({ kind: "classOption", name: entry.name }, { trigger: inspectBtn, readOnly: true });
         });
         const selectBtn = document.createElement("button");
         selectBtn.type = "button";
@@ -10836,7 +10714,7 @@ function _renderStep5PowersAndOptions(body) {
       const hint = document.createElement("p");
       hint.className = "muted creatorSubHint";
       hint.textContent = cf.detail;
-      const hasSkillCf = typeof skillMetadata === "function" && cf.options.some(o => Boolean(skillMetadata(o)));
+      const hasSkillCf = cf.options.some(o => Boolean(skillMetadata(o)));
       const chips = document.createElement("div");
       chips.className = hasSkillCf ? "directChips has-summaries" : "pickerChips";
       const curVal = prog.classChoices[cf.field] || "";
@@ -10847,7 +10725,7 @@ function _renderStep5PowersAndOptions(body) {
         btn.className = "pickerChip" + (isSel ? " is-selected" : "");
         btn.dataset.choiceValue = opt;
         btn.setAttribute("aria-pressed", String(isSel));
-        const subTxt = hasSkillCf && typeof skillSummaryLine === "function" ? skillSummaryLine(opt) : "";
+        const subTxt = hasSkillCf ? skillSummaryLine(opt) : "";
         if (subTxt) {
           const lbl = document.createElement("span");
           lbl.className = "pickerChipLabel";
@@ -10902,7 +10780,7 @@ function _renderStep5PowersAndOptions(body) {
       lbl.className = "pickerChipLabel";
       lbl.textContent = sk;
       btn.append(lbl);
-      const subTxt = typeof skillSummaryLine === "function" ? skillSummaryLine(sk) : "";
+      const subTxt = skillSummaryLine(sk);
       if (subTxt) {
         const sub = document.createElement("span");
         sub.className = "pickerRowSub";
@@ -10996,11 +10874,7 @@ function _renderStep6GearAndReview(body) {
           btn.dataset.optionIndex = String(opt.optionIndex);
           btn.setAttribute("role", "radio");
           btn.setAttribute("aria-checked", String(isSel));
-          if (typeof renderFormattedRuleText === "function") {
-            renderFormattedRuleText(btn, "(" + opt.letter + ") " + opt.label, { mode: "inline" });
-          } else {
-            btn.textContent = "(" + opt.letter + ") " + opt.label;
-          }
+          renderFormattedRuleText(btn, "(" + opt.letter + ") " + opt.label, { mode: "inline" });
           btn.addEventListener("click", () => {
             gState.packChoices[line.lineIndex] = opt.optionIndex;
             rerenderStep6();
@@ -11090,11 +10964,7 @@ function _renderStep6GearAndReview(body) {
           } else {
             const p = document.createElement("p");
             p.className = "muted";
-            if (typeof renderFormattedRuleText === "function") {
-              renderFormattedRuleText(p, fl.label, { mode: "inline" });
-            } else {
-              p.textContent = fl.label;
-            }
+            renderFormattedRuleText(p, fl.label, { mode: "inline" });
             fixCard.append(p);
           }
         }
@@ -11109,7 +10979,7 @@ function _renderStep6GearAndReview(body) {
       bHead.textContent = bg.name + " Background Gear & Credits (" + gearRes.bgParsed.credits.toLocaleString() + " cr)";
       const bText = document.createElement("p");
       bText.className = "muted";
-      if (bg.equipment && typeof renderFormattedRuleText === "function") {
+      if (bg.equipment) {
         renderFormattedRuleText(bText, bg.equipment, { mode: "inline" });
       } else {
         bText.textContent = bg.equipment || "No starting equipment listed.";
@@ -11375,9 +11245,7 @@ function _renderStep6GearAndReview(body) {
           left.type = "button";
           left.className = "creatorShopMain rowTrigger";
           left.addEventListener("click", () => {
-            if (typeof openRuleElement === "function") {
-              openRuleElement({ kind: "equipment", name: entry.name }, { trigger: left, readOnly: true });
-            }
+            openRuleElement({ kind: "equipment", name: entry.name }, { trigger: left, readOnly: true });
           });
         } else {
           left.className = "creatorShopMain";
@@ -11481,12 +11349,12 @@ function _renderStep6GearAndReview(body) {
   const charObj = preflight.character;
   if (charObj) {
     const { profile, session } = charObj;
-    const hpMax = typeof hitPointMaximum === "function" ? hitPointMaximum(profile, session) : (profile.hpMax || 1);
-    const acVal = typeof armorStats === "function" ? armorStats(profile, session).value : (10 + creatorAbilityModifier(profile.baseScores.Dexterity));
-    const spdRaw = typeof speedBreakdown === "function" ? speedBreakdown(profile, session) : null;
+    const hpMax = hitPointMaximum(profile, session);
+    const acVal = armorStats(profile, session).value;
+    const spdRaw = speedBreakdown(profile, session);
     const spdVal = spdRaw?.total ?? spdRaw?.walk ?? (Number(sp?.speed) || 30);
-    const initVal = typeof initiativeTotal === "function" ? initiativeTotal(profile, session) : creatorAbilityModifier(profile.baseScores.Dexterity);
-    const effScores = typeof effectiveScores === "function" ? effectiveScores(profile, session) : profile.baseScores;
+    const initVal = _creatorInitiativeTotal(profile, session);
+    const effScores = effectiveScores(profile, session);
 
     // Hero Stat Strip
     const statStrip = document.createElement("div");
@@ -11568,9 +11436,7 @@ function _renderStep6GearAndReview(body) {
       ["Starting Gear", session.equipped.length + " item" + (session.equipped.length === 1 ? "" : "s") + " · " + (session.credits || 0).toLocaleString() + " cr"],
       ["Carry & Encumbrance", carryRes.carried + " / " + carryRes.capacity + " lb (Push/Drag/Lift " + carryRes.maxLoad + " lb) · " + carryRes.statusLabel]
     ];
-    if (typeof renderFactGrid === "function") {
-      renderFactGrid(revSec, reviewFacts, { compact: true });
-    }
+    renderFactGrid(revSec, reviewFacts, { compact: true });
     const mcHint = document.createElement("p");
     mcHint.id = "creatorMulticlassHint";
     mcHint.className = "muted creatorStep6Hint";
@@ -11753,9 +11619,7 @@ function _renderStep7Archetypes(body) {
         row.dataset.archetypeName = a.name;
         const inspectBtn = document.createElement("button");
         inspectBtn.type = "button";
-        const archThumbArt = typeof resolveArchetypeArtwork === "function" && typeof createArtworkFigure === "function"
-          ? resolveArchetypeArtwork(a.name, e.name)
-          : null;
+        const archThumbArt = resolveArchetypeArtwork(a.name, e.name);
         inspectBtn.className = "creatorPickMain rowTrigger" + (archThumbArt ? " creatorPickMain--withArt" : "");
         const textWrap = document.createElement("div");
         textWrap.className = "creatorPickText";
@@ -11782,9 +11646,7 @@ function _renderStep7Archetypes(body) {
         }
         inspectBtn.append(textWrap);
         inspectBtn.addEventListener("click", () => {
-          if (typeof openRuleElement === "function") {
-            openRuleElement({ kind: "archetype", name: a.name, className: e.name }, { trigger: inspectBtn, readOnly: true });
-          }
+          openRuleElement({ kind: "archetype", name: a.name, className: e.name }, { trigger: inspectBtn, readOnly: true });
         });
         const selectBtn = document.createElement("button");
         selectBtn.type = "button";
@@ -11822,21 +11684,19 @@ function _renderStep7Archetypes(body) {
       sTag.textContent = _crSource(curArch.source || "Player's Handbook");
       dTitle.append(h4, sTag);
       dHead.append(dTitle);
-      if (typeof resolveArchetypeArtwork === "function" && typeof createArtworkFigure === "function") {
-        const archArt = resolveArchetypeArtwork(curArch.name, e.name);
-        if (archArt) {
-          const artHost = document.createElement("div");
-          if (!body.querySelector("#creatorArchetypeArtwork")) artHost.id = "creatorArchetypeArtwork";
-          artHost.className = "swArtSlot swArtSlot--creator";
-          artHost.dataset.archetypeArtwork = curArch.name;
-          const fig = createArtworkFigure(archArt, {
-            variant: "creator",
-            onAllFailed: () => { artHost.hidden = true; }
-          });
-          if (fig) {
-            artHost.append(fig);
-            dHead.append(artHost);
-          }
+      const archArt = resolveArchetypeArtwork(curArch.name, e.name);
+      if (archArt) {
+        const artHost = document.createElement("div");
+        if (!body.querySelector("#creatorArchetypeArtwork")) artHost.id = "creatorArchetypeArtwork";
+        artHost.className = "swArtSlot swArtSlot--creator";
+        artHost.dataset.archetypeArtwork = curArch.name;
+        const fig = createArtworkFigure(archArt, {
+          variant: "creator",
+          onAllFailed: () => { artHost.hidden = true; }
+        });
+        if (fig) {
+          artHost.append(fig);
+          dHead.append(artHost);
         }
       }
       detailEl.append(dHead);
@@ -11882,20 +11742,16 @@ function _renderStep7Archetypes(body) {
       }
 
       // Unlocked & Upcoming Archetype Features (Open Cards + Single Locked Disclosure)
-      const parsedArch = typeof parsedArchetypeFeatures === "function" ? parsedArchetypeFeatures(curArch.name, e.name) : new Map();
+      const parsedArch = parsedArchetypeFeatures(curArch.name, e.name);
       const archHeadings = Array.isArray(curArch.features) && curArch.features.length
         ? curArch.features
         : (parsedArch instanceof Map ? [...parsedArch.keys()] : []);
       const unlocked = [];
       const upcoming = [];
       for (const heading of archHeadings) {
-        const rawTxt = typeof archetypeFeatureRule === "function"
-          ? archetypeFeatureRule(curArch.name, e.name, heading)
-          : (parsedArch instanceof Map ? (parsedArch.get(_crNorm(heading)) || "") : "");
+        const rawTxt = archetypeFeatureRule(curArch.name, e.name, heading);
         if (!rawTxt) continue;
-        const meta = typeof parseArchFeatureMeta === "function"
-          ? parseArchFeatureMeta(rawTxt, curArch.name)
-          : { unlockLevel: 3, badge: "Level 3", body: rawTxt };
+        const meta = parseArchFeatureMeta(rawTxt, curArch.name);
         const rec = { name: heading, unlockLevel: meta.unlockLevel, badge: meta.badge, text: meta.body || rawTxt };
         if (meta.unlockLevel > e.levels) upcoming.push(rec);
         else unlocked.push(rec);
@@ -12172,7 +12028,7 @@ function _renderStep8Advancement(body) {
             : (canAuto ? ev.reason : (f.prerequisite ? ("Prerequisite: " + f.prerequisite) : _crSource(f.source || "Player's Handbook")));
           inspectBtn.append(nm, meta);
           inspectBtn.addEventListener("click", () => {
-            if (typeof openRuleElement === "function") openRuleElement({ kind: "feat", name: f.name }, { trigger: inspectBtn, readOnly: true });
+            openRuleElement({ kind: "feat", name: f.name }, { trigger: inspectBtn, readOnly: true });
           });
           const selectBtn = document.createElement("button");
           selectBtn.type = "button";
@@ -12370,9 +12226,7 @@ function _renderCreatorPrereqBar(body) {
   const bar = document.createElement("div");
   bar.id = "creatorPrereqBar";
   bar.className = "prereqOverrideBar creatorPrereqBar";
-  const globalIgnore = typeof getGlobalRules === "function"
-    ? Boolean(getGlobalRules()?.ignorePrerequisites)
-    : Boolean(typeof app !== "undefined" && app?.globalRules?.ignorePrerequisites);
+  const globalIgnore = Boolean(getGlobalRules()?.ignorePrerequisites);
   const draftOv = typeof normalizeIgnorePrerequisitesOverride === "function"
     ? normalizeIgnorePrerequisitesOverride(_creatorDraft?.ignorePrerequisites)
     : (typeof _creatorDraft?.ignorePrerequisites === "boolean" ? _creatorDraft.ignorePrerequisites : null);
@@ -12523,7 +12377,7 @@ function openCharacterCreator(trigger = null, opts = {}) {
   _renderCreatorModal();
   if (!dlg.open) dlg.showModal();
   document.getElementById("creatorModalTitle")?.focus();
-  if (typeof SW5E_SPECIES_FLAVOR === "undefined" && typeof loadLazyScript === "function") {
+  if (typeof SW5E_SPECIES_FLAVOR === "undefined") {
     loadLazyScript("catalogs/species-flavor.js").then(() => {
       if (dlg.open && _creatorDraft.step === 1 && typeof _syncCreatorStep1SpeciesFlavor === "function") {
         _syncCreatorStep1SpeciesFlavor();

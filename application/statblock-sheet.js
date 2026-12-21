@@ -7,9 +7,7 @@
    ============================================================================ */
 
 function _sbKey(prefix, name, idx) {
-  if (typeof statblockItemKey === "function") return statblockItemKey(prefix, name, idx);
-  const slug = String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
-  return `${prefix}:${slug || idx}:${idx}`;
+  return statblockItemKey(prefix, name, idx);
 }
 
 function _sbUpdate(surf, label, fn) {
@@ -38,29 +36,11 @@ function _sbSigned(n) {
 function _sbInterp(str, profile, session) {
   const s = String(str || "").trim();
   if (!s) return "";
-  return typeof interpolateRuleTokens === "function" ? interpolateRuleTokens(s, profile, session) : s;
+  return interpolateRuleTokens(s, profile, session);
 }
 
 function _sbComputeAttackStats(item, profile, session) {
-  if (typeof computeStatblockAttackStats === "function") {
-    return computeStatblockAttackStats(item, profile, session, { interpFn: _sbInterp });
-  }
-  const a = item?.attack;
-  if (!a || typeof a !== "object") return null;
-  const baseToHit = Number.isFinite(Number(a.toHit)) ? Number(a.toHit) : null;
-  return {
-    baseToHit,
-    toHit: baseToHit,
-    toHitDisplay: baseToHit !== null ? _sbSigned(baseToHit) : "",
-    attackBonus: 0,
-    attackBonusDice: [],
-    damageBonus: 0,
-    extraDice: [],
-    critMin: 20,
-    modifiers: [],
-    attackBreakdown: [],
-    damageBreakdown: []
-  };
+  return computeStatblockAttackStats(item, profile, session, { interpFn: _sbInterp });
 }
 
 function _sbEntryEffectsMeta(item, profile, session) {
@@ -68,7 +48,7 @@ function _sbEntryEffectsMeta(item, profile, session) {
   const activeEffs = [];
   for (const ef of effs) {
     if (!ef || !ef.type) continue;
-    if (typeof evaluateEffectWhen === "function" && !evaluateEffectWhen(ef.when, profile, session, { statblock: profile?.statblock, statblockEntry: item })) {
+    if (!evaluateEffectWhen(ef.when, profile, session, { statblock: profile?.statblock, statblockEntry: item })) {
       continue;
     }
     activeEffs.push(ef);
@@ -172,7 +152,7 @@ function _sbFormatAttackSummary(item, profile = null, session = null) {
   if (!parts.length && meta.actionGrant?.summary) {
     parts.push(_sbInterp(meta.actionGrant.summary, profile, session));
   }
-  if (!parts.length && typeof formatStatblockTraitSummary === "function") {
+  if (!parts.length) {
     const tSum = formatStatblockTraitSummary(item, profile, session);
     if (tSum) parts.push(tSum);
   }
@@ -384,7 +364,7 @@ function _sbLimitedMax(item) {
 
 
 function _sbPushActiveEffect(next, spec, meta, item, sb, profile, session, chosenScope = "") {
-  if (!spec || !spec.name || typeof conditionEntry !== "function") return;
+  if (!spec || !spec.name) return;
   const effName = spec.name;
   const effNames = [effName, ...(spec.aliases || [])].map(normalizeName);
   next.effects = Array.isArray(next.effects) ? next.effects : [];
@@ -393,13 +373,12 @@ function _sbPushActiveEffect(next, spec, meta, item, sb, profile, session, chose
     next.effects = next.effects.filter(e => e.exclusiveGroup !== spec.exclusiveGroup);
   }
   if (spec.concentration) {
-    if (typeof endConcentration === "function") endConcentration(next);
+    endConcentration(next);
     next.concentration = effName;
   }
   const tHp = Number(spec.tempHP);
   if (Number.isFinite(tHp) && tHp > 0) {
-    if (typeof setSessionTempHp === "function") setSessionTempHp(next, tHp, { name: effName, effectName: effName, durationBound: Boolean(spec.tempHPDurationBound), endsWhenTempHpDepleted: Boolean(spec.endsWhenTempHpDepleted) });
-    else if ((Number(next.temp) || 0) < tHp) { next.temp = tHp; next.tempSource = effName; }
+    setSessionTempHp(next, tHp, { name: effName, effectName: effName, durationBound: Boolean(spec.tempHPDurationBound), endsWhenTempHpDepleted: Boolean(spec.endsWhenTempHpDepleted) });
   }
   const resolvedScope = chosenScope || (meta.targetScope === "selfOrAllies" ? "self" : (meta.targetScope || ""));
   const noteRaw = resolvedScope === "allies" && meta.actionGrant?.allyNote
@@ -431,23 +410,13 @@ function _sbPushActiveEffect(next, spec, meta, item, sb, profile, session, chose
 function _sbRemoveActiveEffect(next, spec, profile = null) {
   if (!spec || !spec.name) return;
   const rawNames = [spec.name, ...(spec.aliases || [])];
-  if (typeof removeMatchingSessionEffects === "function") {
-    removeMatchingSessionEffects(next, rawNames, {
-      reason: "end",
-      profile,
-      concentration: Boolean(spec.concentration),
-      concentrationName: spec.name
-    });
-    return;
-  }
-  const effNames = rawNames.map(normalizeName);
-  next.effects = (next.effects || []).filter(e => !effNames.includes(normalizeName(e.name)));
-  if (spec.concentration && typeof endConcentration === "function") {
-    endConcentration(next, spec.name, { reason: "end", profile });
-  }
-  if (typeof clearDurationBoundTempHpIfMatching === "function") {
-    clearDurationBoundTempHpIfMatching(next, spec.name);
-  }
+  removeMatchingSessionEffects(next, rawNames, {
+    reason: "end",
+    profile,
+    concentration: Boolean(spec.concentration),
+    concentrationName: spec.name
+  });
+  return;
 }
 
 function _sbRenderActionRow(parent, opts) {
@@ -476,6 +445,44 @@ function _sbRenderActionRow(parent, opts) {
 
   const entry = appendText(parent, "div", "");
   entry.className = "swAction" + (rowClass ? " " + rowClass : "");
+  if (item && typeof item === "object") {
+    const _rowMeta = _sbEntryEffectsMeta(item, profile, session);
+    const _ag = _rowMeta?.actionGrant || null;
+    const _cns = Array.isArray(_rowMeta?.activeEffs)
+      ? _rowMeta.activeEffs.filter(e => e && e.type === "contextualNote")
+      : [];
+    const _cnTe = _cns.flatMap(cn => Array.isArray(cn.triggerEvents) && cn.triggerEvents.length
+      ? cn.triggerEvents
+      : (cn.triggerEvent ? (Array.isArray(cn.triggerEvent) ? cn.triggerEvent : [cn.triggerEvent]) : []));
+    const _rawTe = Array.isArray(_ag?.triggerEvents) && _ag.triggerEvents.length
+      ? _ag.triggerEvents
+      : (Array.isArray(item.triggerEvents) && item.triggerEvents.length
+        ? item.triggerEvents
+        : (_ag?.triggerEvent
+          ? (Array.isArray(_ag.triggerEvent) ? _ag.triggerEvent : [_ag.triggerEvent])
+          : (item.triggerEvent
+            ? (Array.isArray(item.triggerEvent) ? item.triggerEvent : [item.triggerEvent])
+            : _cnTe)));
+    const _teClean = _rawTe.map(x => String(x || "").trim()).filter(Boolean);
+    if (_teClean.length) entry.dataset.triggerEvents = _teClean.join(",");
+    if (_ag?.requiresNotSurprised || item.requiresNotSurprised || _cns.some(cn => cn.requiresNotSurprised)) entry.dataset.requiresNotSurprised = "true";
+    const _isFirstTurn = Boolean(
+      _ag?.firstTurnOnly || item.firstTurnOnly || _cns.some(cn => cn.firstTurnOnly) ||
+      _ag?.triggerPredicates?.onFirstTurn || item.triggerPredicates?.onFirstTurn ||
+      (_teClean.length > 0 && _teClean.every(ev => ev === "onFirstTurn"))
+    );
+    if (_isFirstTurn) entry.dataset.firstTurnOnly = "true";
+    if (_ag?.firstRoundOnly || item.firstRoundOnly || _cns.some(cn => cn.firstRoundOnly)) {
+      entry.dataset.firstRoundOnly = "true";
+    }
+    const _rxPool = String(_ag?.reactionPoolId || item.reactionPoolId || "").trim();
+    if (_rxPool) entry.dataset.reactionPoolId = _rxPool;
+    const _cad = String(_ag?.cost?.cadence || _rowMeta?.cadence || "").trim();
+    if (_cad) entry.dataset.cadence = _cad;
+    if (_ag?.outOfCombatOnly || item.outOfCombatOnly) entry.dataset.outOfCombatOnly = "true";
+    const _gKey = String(_ag?.id || item.id || (typeof normalizeName === "function" ? normalizeName(item.name || title) : "")).trim();
+    if (_gKey) entry.dataset.grantKey = _gKey;
+  }
   const { actions: right } = createRuleElementRow(entry, {
     name: title,
     summary: summary || "",
@@ -626,6 +633,35 @@ function _sbBuildEffectControls(right, opts) {
     return;
   }
 
+  // 2b. triggerChoices / standalone secondaryTarget choice dialog (Pass M7p.60c2)
+  const _sbAg = meta.actionGrant || null;
+  const _sbHasChoices = Boolean(Array.isArray(_sbAg?.triggerChoices?.options) && _sbAg.triggerChoices.options.length);
+  const _sbHasSec = Boolean(!_sbHasChoices && _sbAg?.secondaryTarget && typeof _sbAg.secondaryTarget === "object");
+  if ((_sbHasChoices || _sbHasSec) && typeof openTriggerChoiceDialog === "function") {
+    const noUses = (hasLinkedRes && linkedRem <= 0) || (!hasLinkedRes && limMax > 0 && limRem <= 0);
+    const useBtn = appendText(right, "button", _sbHasChoices ? "Choose" : (opts.useLabel || "Use"));
+    useBtn.type = "button";
+    useBtn.className = "swActionUseBtn";
+    useBtn.disabled = zoneBlocked || noUses;
+    if (zoneBlocked) _sbAppendDisabledReasonPill(right, useBtn, blockReason);
+    else if (noUses) _sbAppendDisabledReasonPill(right, useBtn, "No uses remaining");
+    useBtn.addEventListener("click", () => {
+      openTriggerChoiceDialog({
+        ag: _sbAg,
+        title: item.name,
+        profile,
+        session,
+        trigger: useBtn,
+        zone: _sbAg?.zone || "special",
+        cadence: meta.cadence || _sbAg?.cadence || "",
+        grantKey: String(_sbAg?.id || normalizeName(item.name)),
+        spendFn: spendCost,
+        update: (msg, fn) => _sbUpdate(_sbSurf, msg, fn)
+      });
+    });
+    return;
+  }
+
   // 3. Linked resourcePool or limited-use or one-shot activeEffect
   const noUses = (hasLinkedRes && linkedRem <= 0) || (!hasLinkedRes && limMax > 0 && limRem <= 0);
   const useBtn = appendText(right, "button", opts.useLabel || "Use");
@@ -644,21 +680,16 @@ function _sbBuildEffectControls(right, opts) {
 
 
 function _sbPowerMatchesZone(power, zone) {
-  if (typeof powerMatchesCastingZone === "function") return powerMatchesCastingZone(power, zone);
-  if (!power || !zone) return false;
-  if (zone === "Special") return power.castingPeriod === "Minute" || power.castingPeriod === "Hour";
-  return String(power.castingPeriod || "") === zone;
+  return powerMatchesCastingZone(power, zone);
 }
 
 function renderStatblockPowerCastingActions(zones, sb, profile, session, ctx = {}) {
   const blocks = Array.isArray(sb?.casting) ? sb.casting : [];
-  if (!blocks.length || typeof knownPowerRecords !== "function") return;
+  if (!blocks.length) return;
   const { actionCol, bonusCol, reactionCol, freeCol } = zones || {};
-  const casting = typeof castingStats === "function" ? castingStats(profile, session) : null;
+  const casting = castingStats(profile, session);
   if (!casting) return;
-  const innateInfo = typeof statblockInnateCastingUses === "function"
-    ? statblockInnateCastingUses(profile, session)
-    : { byName: new Map(), pools: [], atWillSet: new Set() };
+  const innateInfo = statblockInnateCastingUses(profile, session);
   const blocked = Boolean(ctx.blocked);
   const canDoReact = ctx.canDoReact !== undefined ? Boolean(ctx.canDoReact) : !blocked;
 
@@ -691,9 +722,9 @@ function renderStatblockPowerCastingActions(zones, sb, profile, session, ctx = {
             const innateEntry = innateInfo.byName.get(pKey);
             const isInnateAtWill = innateInfo.atWillSet.has(pKey);
             const lvl = p.level ? "L" + p.level : "At-will";
-            const isMultiMode = typeof powerCastingModes === "function" && powerCastingModes(p).length > 1;
+            const isMultiMode = powerCastingModes(p).length > 1;
             const castTimeMeta = filterKey === "Special"
-              ? (" · " + (typeof normalizeLongerCastingTimeLabel === "function" ? normalizeLongerCastingTimeLabel(p) : (p.castingPeriodText || p.castingPeriod || "Longer casting time")))
+              ? (" · " + (normalizeLongerCastingTimeLabel(p)))
               : (isMultiMode && p.castingPeriodText ? (" · " + String(p.castingPeriodText).trim()) : "");
             const conc = p.concentration ? " · Concentration" : "";
             const cost = innateEntry
@@ -721,7 +752,7 @@ function renderStatblockPowerCastingActions(zones, sb, profile, session, ctx = {
             const activeSurf = (typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null) || _sbInfoSurf;
             if (activeSurf && typeof activeSurf.hostAdapter?.onCastPower === "function") {
               activeSurf.hostAdapter.onCastPower(filterKey, document.activeElement, { powerType, profile: activeSurf.profile, session: activeSurf.session, handle: activeSurf.handle });
-            } else if (typeof openCastChooser === "function") {
+            } else {
               openCastChooser(filterKey, document.activeElement, "", { powerType });
             }
           });
@@ -809,7 +840,7 @@ function renderStatblockPowerCastingActions(zones, sb, profile, session, ctx = {
           const activeSurf = (typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null) || _sbEntrySurf;
           if (activeSurf && typeof activeSurf.hostAdapter?.onCastPower === "function") {
             activeSurf.hostAdapter.onCastPower(def.zone, ev.currentTarget, { powerType, profile: activeSurf.profile, session: activeSurf.session, handle: activeSurf.handle });
-          } else if (typeof openCastChooser === "function") {
+          } else {
             openCastChooser(def.zone, ev.currentTarget, "", { powerType });
           }
         }) : null,
@@ -846,7 +877,7 @@ function renderStatblockActions(profile, session) {
   const restrictionEl = getElementById("actionRestriction");
   for (const node of [actionCol, bonusCol, reactionCol, freeCol].filter(Boolean)) node.replaceChildren();
 
-  const c = typeof conditionState === "function" ? conditionState(session, profile) : {};
+  const c = conditionState(session, profile);
   const blocked = typeof canAct === "function" ? !canAct(session, profile) : false;
   const canDoReact = typeof canReact === "function" ? canReact(session, profile) : !blocked;
   if (restrictionEl && typeof _actionRestrictionText === "function") {
@@ -854,7 +885,7 @@ function renderStatblockActions(profile, session) {
   }
 
   const st = _sbState(session);
-  const resList = typeof characterResources === "function" ? characterResources(profile, session) : [];
+  const resList = characterResources(profile, session);
   const resById = new Map(resList.map(r => [r.id, r]));
   const renderedEntryNames = new Set();
 
@@ -1208,9 +1239,7 @@ function renderStatblockActions(profile, session) {
       const meta = _sbEntryEffectsMeta(tr, profile, session);
       if (meta.actionGrant?.name) renderedEntryNames.add(normalizeName(meta.actionGrant.name));
 
-      const route = typeof classifyStatblockTrait === "function"
-        ? classifyStatblockTrait(tr, profile, session)
-        : { placement: "special" };
+      const route = classifyStatblockTrait(tr, profile, session);
 
       if (route.placement === "suppressed") return;
 
@@ -1220,7 +1249,7 @@ function renderStatblockActions(profile, session) {
       const isRech = Boolean(meta.rechargeMin);
       const rechSpent = Boolean(st.rechargeSpent[key]);
       const isRoutedReaction = route.placement === "reaction";
-      const hasInteractiveControl = Boolean(isRech || limMax > 0 || meta.toggleEffect || meta.activeEffect || meta.resourceId || isRoutedReaction);
+      const hasInteractiveControl = Boolean(isRech || limMax > 0 || meta.toggleEffect || meta.activeEffect || meta.resourceId || isRoutedReaction || meta.actionGrant?.triggerChoices?.options?.length || meta.actionGrant?.secondaryTarget);
 
       let targetCol = null;
       let catLabel = "Trait";
@@ -1279,33 +1308,31 @@ function renderStatblockActions(profile, session) {
   }
 
   // Active structured contextualNotes for combat zones (e.g., active-toggle-gated notes)
-  if (typeof resolveContextualNotes === "function") {
-    const surfaceTargets = [
-      ["combat.action", actionCol, "Action Note"],
-      ["combat.bonus", bonusCol, "Bonus Action Note"],
-      ["combat.reaction", reactionCol, "Reaction Note"],
-      ["combat.special", freeCol, "Special Note"]
-    ];
-    for (const [surf, col, catLabel] of surfaceTargets) {
-      if (!col) continue;
-      const notes = resolveContextualNotes(profile, session, surf);
-      for (const cn of notes) {
-        const tNorm = normalizeName(cn.title);
-        if (renderedEntryNames.has(tNorm)) continue;
-        renderedEntryNames.add(tNorm);
-        const emptyP = col.querySelector(":scope > p.muted");
-        if (emptyP && /^No (actions|bonus actions|reactions) listed\.$/.test(emptyP.textContent.trim())) {
-          emptyP.remove();
-        }
-        _sbRenderActionRow(col, {
-          title: cn.title,
-          summary: cn.text,
-          item: { name: cn.title, text: cn.text, durationSpec: cn.durationSpec, turnTriggers: cn.turnTriggers, cadence: cn.cadence, rechargeMin: cn.rechargeMin },
-          categoryLabel: catLabel,
-          profile,
-          session
-        });
+  const surfaceTargets = [
+    ["combat.action", actionCol, "Action Note"],
+    ["combat.bonus", bonusCol, "Bonus Action Note"],
+    ["combat.reaction", reactionCol, "Reaction Note"],
+    ["combat.special", freeCol, "Special Note"]
+  ];
+  for (const [surf, col, catLabel] of surfaceTargets) {
+    if (!col) continue;
+    const notes = resolveContextualNotes(profile, session, surf);
+    for (const cn of notes) {
+      const tNorm = normalizeName(cn.title);
+      if (renderedEntryNames.has(tNorm)) continue;
+      renderedEntryNames.add(tNorm);
+      const emptyP = col.querySelector(":scope > p.muted");
+      if (emptyP && /^No (actions|bonus actions|reactions) listed\.$/.test(emptyP.textContent.trim())) {
+        emptyP.remove();
       }
+      _sbRenderActionRow(col, {
+        title: cn.title,
+        summary: cn.text,
+        item: { name: cn.title, text: cn.text, durationSpec: cn.durationSpec, turnTriggers: cn.turnTriggers, cadence: cn.cadence, rechargeMin: cn.rechargeMin, triggerEvent: cn.triggerEvent, triggerEvents: cn.triggerEvents, requiresNotSurprised: cn.requiresNotSurprised, firstTurnOnly: cn.firstTurnOnly, firstRoundOnly: cn.firstRoundOnly, reactionPoolId: cn.reactionPoolId, outOfCombatOnly: cn.outOfCombatOnly },
+        categoryLabel: catLabel,
+        profile,
+        session
+      });
     }
   }
 

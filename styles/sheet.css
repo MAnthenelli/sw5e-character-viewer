@@ -1222,6 +1222,16 @@ button.activeEffectTrigger:hover {
   border-color: transparent;
   color: var(--gold);
 }
+.invLoadoutChip.is-adjusted {
+  background: var(--blue-soft);
+  border-color: color-mix(in srgb, var(--blue) 45%, transparent);
+  color: var(--blue);
+}
+.invLoadoutChip.is-attention.is-adjusted {
+  background: var(--gold-soft);
+  border-color: color-mix(in srgb, var(--blue) 60%, transparent);
+  color: var(--gold);
+}
 #equipmentConsumptionToggle[aria-pressed="true"] { background: var(--blue-soft); border-color: var(--blue); color: var(--blue) }
 .creditsControlGroup {
   display: inline-flex;
@@ -1364,6 +1374,10 @@ button.activeEffectTrigger:hover {
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }
+.invQtyVal.is-adjusted {
+  color: var(--blue);
+  font-weight: 700;
+}
 .invEquipStepper {
   display: inline-flex;
   align-items: center;
@@ -1413,7 +1427,9 @@ button.activeEffectTrigger:hover {
   font-size: var(--fs-xs);
   font-weight: 650;
   line-height: 1.25;
-  white-space: nowrap;
+  white-space: normal;
+  max-width: 100%;
+  overflow-wrap: break-word;
   font-variant-numeric: tabular-nums;
 }
 .invOverflowBtn {
@@ -1917,10 +1933,19 @@ button.activeEffectTrigger:hover {
 .actionGroupEndBtn, .actionGroupOptionBtn.is-active-end, .actionGroupOptionBtn.is-active-end[aria-pressed="true"] {
   color: var(--gold); border-color: var(--gold); background: var(--gold-soft);
 }
+/* Enter Initiative Modal (#enterInitiativeDialog, Pass M7p.49d2 / Audit Hotfix v1831) */
+#enterInitiativeDialog { --dialog-inset: 16px }
+dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 16px }
+#enterInitiativeDialog .dialogBody > :first-child { margin-block-start: 0 }
+#enterInitiativeDialog .enterInitSection { display: grid; gap: 8px; margin-bottom: 12px }
+#enterInitiativeDialog .enterInitSection:last-child { margin-bottom: 0 }
+#enterInitiativeDialog .enterInitSection .oiSectionHeading { margin: 2px 0 0 }
+#enterInitiativeDialog .swPropChip, #enterInitiativeDialog .allyTargetChip, #enterInitiativeDialog .swActionUseBtn { min-height: 40px }
 @media (max-width: 520px) {
-  #actionGroupDialog, #readyActionDialog { --dialog-inset: 12px }
+  #actionGroupDialog, #readyActionDialog, #enterInitiativeDialog, #saveRollDialog, #checkRollDialog { --dialog-inset: 12px }
+  dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 12px }
   #readyActionDialog .swPropChip { min-height: 40px }
-  #readyActionDialog .actionGroupOptionTitle { min-height: 40px; min-width: 40px; display: inline-flex; align-items: center; text-align: left }
+  #actionGroupDialog .actionGroupOptionTitle, #objectInteractionDialog .actionGroupOptionTitle, #readyActionDialog .actionGroupOptionTitle, #enterInitiativeDialog .actionGroupOptionTitle { min-height: 40px; min-width: 40px; display: inline-flex; align-items: center; text-align: left }
   .actionGroupOptionCard { padding: 10px 2px; gap: 8px }
   .actionGroupOptionBtn { min-height: 40px; min-width: 72px }
 }
@@ -2060,6 +2085,8 @@ button.activeEffectTrigger:hover {
 }
 .swPropChip:hover { border-color: var(--blue) }
 .swPropChip[aria-pressed="true"] { background: var(--blue-soft); color: var(--blue); border-color: var(--blue); font-weight: 650; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 45%, transparent) }
+.swPropChip[aria-pressed="true"][data-weapon-spend-inspiration="true"],
+.swPropChip[aria-pressed="true"][data-cast-spend-inspiration="true"] { background: var(--gold-soft); color: var(--gold); border-color: var(--gold); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gold) 45%, transparent) }
 .swPropTag {
   display: inline-flex; align-items: center; padding: 2px 8px; font-size: var(--fs-sm);
   color: var(--muted); border: 1px dashed var(--line); border-radius: 999px;
@@ -2308,6 +2335,8 @@ button.activeEffectTrigger:hover {
 
 @media (max-width: 440px) {
   .saveGrid { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .saveGrid .detailName { flex-wrap: wrap; row-gap: 2px }
+  .saveLabelMain { flex-wrap: wrap }
 }
 
 @media (max-width: 480px) {
@@ -2584,7 +2613,7 @@ button.activeEffectTrigger:hover {
 .resourceMaxReductionNote { font-size: var(--fs-xs); font-weight: 600; color: var(--gold); font-variant-numeric: tabular-nums; margin-top: 2px; line-height: 1.35 }
 .actionReqPill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; border: 1px solid var(--line); background: var(--surface); color: var(--muted); max-width: 100%; overflow-wrap: break-word; word-break: normal }
 .swAction .actionReqPill { white-space: nowrap }
-.swAction .actionReqPill.is-weapon-unusable { white-space: normal; line-height: 1.3; text-align: left; border-color: color-mix(in srgb, var(--gold) 48%, var(--line)); background: var(--gold-soft); color: var(--gold) }
+.swAction .actionReqPill.is-weapon-unusable, .actionReqPill.is-weapon-unusable, .actionReqPill.is-blocked { white-space: normal; line-height: 1.3; text-align: left; border-color: color-mix(in srgb, var(--gold) 48%, var(--line)); background: var(--gold-soft); color: var(--gold) }
 .equipSwapNotice { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--r-md); border: 1px solid color-mix(in srgb, var(--gold) 48%, var(--line)); background: var(--gold-soft); color: var(--text) }
 .equipSwapLead { margin: 0; font-size: var(--fs-base); font-weight: 600; color: var(--text); line-height: 1.4 }
 .equipSwapList { margin: 0; padding-left: 18px; display: grid; gap: 2px; font-size: var(--fs-sm); color: var(--text) }
@@ -3026,6 +3055,7 @@ button.activeEffectTrigger:hover {
 }
 .rowStatic > b,
 .rowStatic > .rowTriggerTitle { display: block; font-weight: 650; color: var(--text) }
+.rowStatic > b.danger { color: var(--red) }
 .rowStatic > .muted,
 .rowStatic > small { display: block; margin-top: 2px; line-height: 1.4; font-weight: 400 }
 .swActionLeft {
@@ -3171,13 +3201,40 @@ button.activeEffectTrigger:hover {
 
 /* Full-width save & skill cells without trailing ⓘ */
 .saveGrid .statRowInline { display: flex; width: 100% }
-.saveGrid .statRowInline > .detailName { width: 100%; justify-content: space-between }
-.saveLabelMain { display: inline-flex; align-items: center; gap: 2px; min-width: 0 }
+.saveGrid .statRowInline > .detailName { width: 100%; justify-content: space-between; flex-wrap: wrap; row-gap: 2px; column-gap: 4px }
+.saveLabelMain { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px; min-width: 0 }
+.saveTileRight { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; margin-left: auto }
+.saveRollCue {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: .01em;
+  color: color-mix(in srgb, var(--blue) 80%, var(--muted));
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--blue) 30%, var(--line));
+  flex-shrink: 0;
+  transition: color .14s ease, background-color .14s ease, border-color .14s ease;
+}
+.saveGrid .detailName:hover .saveRollCue,
+.saveGrid .detailName:focus-visible .saveRollCue,
+.skillCell:hover .saveRollCue,
+.skillCell:focus-visible .saveRollCue,
+.abilityRow:hover .saveRollCue,
+.abilityRow:focus-visible .saveRollCue {
+  color: var(--blue);
+  background: var(--blue-soft);
+  border-color: var(--blue);
+}
 .skillRowWrap > .skillCell { width: 100% }
 
 @media (max-width: 720px) {
   .rowTrigger { min-height: 40px; padding: 6px 8px; margin: -4px -8px }
-  .skillCell, .pickerSelectBtn, .pickerRemoveBtn, .dieKeyBtn, .swActionUseBtn { min-height: 40px }
+  .skillCell, .abilityRow, .pickerSelectBtn, .pickerRemoveBtn, .dieKeyBtn, .swActionUseBtn, .swPropChip { min-height: 40px }
   .swActionRow { flex-wrap: wrap }
   .swActionRight { width: 100%; justify-content: flex-start }
 }
@@ -3403,18 +3460,20 @@ button.activeEffectTrigger:hover {
   text-decoration: underline solid var(--blue);
 }
 .ruleLink:focus-visible {
-  outline: 2px solid var(--blue);
+  outline: 2.5px solid var(--blue);
   outline-offset: 2px;
 }
 .ruleLinkChain {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 3px 6px;
+  row-gap: 3px;
+  column-gap: 0;
 }
 .ruleLinkSep {
   color: var(--muted);
   font-weight: 400;
+  white-space: pre;
   user-select: none;
 }
 .infoHeaderStart {
@@ -3963,7 +4022,9 @@ html[data-reduce-motion="true"] .is-jump-highlight {
 }
 .swWeaponToggle.is-adjusted,
 .swPropChip.is-adjusted,
-.swItemOverrideBtn.is-adjusted {
+.swItemOverrideBtn.is-adjusted,
+.actionGroupMetaPill.is-adjusted,
+.compTraitBudgetBadge.is-adjusted {
   border-color: var(--blue);
   background: var(--blue-soft);
   color: var(--blue);
@@ -4948,6 +5009,235 @@ html[data-reduce-motion="true"] .is-jump-highlight {
   background: transparent; color: var(--blue);
 }
 .emptyActionsSecondary button:hover { background: var(--hover); color: var(--blue) }
+.emptyShowcaseToggleWrap {
+  order: 3; display: flex; align-items: center; justify-content: flex-start;
+  padding-top: 4px;
+}
+.emptyShowcaseToggleBtn {
+  min-height: 40px; padding: 7px 14px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line); background: var(--control); color: var(--text);
+  font-size: var(--fs-sm); font-weight: 600; line-height: 1.25; white-space: nowrap;
+}
+.emptyShowcaseToggleBtn:hover { background: var(--control-hover); border-color: var(--blue); color: var(--blue) }
+.emptyShowcaseToggleBtn:focus-visible { outline: 2.5px solid var(--blue); outline-offset: 2px }
+.emptyShowcaseGallery {
+  order: 2; min-width: 0;
+  display: grid; gap: 12px; align-content: start;
+  padding-top: 10px; border-top: 1px solid var(--line);
+}
+.emptySheet[data-empty-mode="returning"] .emptyShowcaseGallery {
+  order: 4; padding-top: 12px;
+}
+.emptyShowcaseHead {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; flex-wrap: wrap; min-width: 0;
+}
+#emptyShowcaseTabs { margin-block-end: 0; flex: 1 1 auto; min-width: 0 }
+.emptyShowcasePanel { min-width: 0 }
+.showcaseCardGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+@media (min-width: 640px) {
+  .showcaseCardGrid { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+}
+@media (min-width: 960px) {
+  .showcaseCardGrid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px }
+}
+.showcaseCard {
+  display: grid; grid-template-rows: auto 1fr; align-content: start;
+  width: 100%; min-width: 0; min-height: 44px; padding: 0;
+  text-align: left; overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--surface); color: var(--text);
+  transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease;
+}
+.showcaseCard:hover {
+  background: var(--hover); border-color: var(--blue);
+}
+.showcaseCard:focus-visible {
+  outline: 2.5px solid var(--blue); outline-offset: 2px;
+}
+.showcaseCardArt {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; aspect-ratio: 4 / 3; overflow: hidden;
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
+  background: var(--bg);
+}
+.showcaseCardImg {
+  display: block; width: 100%; height: 100%; object-fit: cover;
+}
+.showcaseCardArt.is-fallback {
+  background: var(--control);
+}
+.showcaseCardFallback {
+  display: block; width: 44px; height: 44px; color: var(--muted);
+  background-color: currentColor;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+  -webkit-mask-position: center; mask-position: center;
+  -webkit-mask-size: contain; mask-size: contain;
+}
+.showcaseCardBody {
+  display: grid; gap: 3px; align-content: start;
+  padding: 9px 10px 10px; min-width: 0;
+}
+.showcaseCardName {
+  font-size: var(--fs-base); font-weight: 700; line-height: 1.2;
+  color: var(--text); overflow-wrap: break-word;
+}
+.showcaseCardSub {
+  font-size: var(--fs-xs); font-weight: 500; line-height: 1.3;
+  color: var(--muted); overflow-wrap: break-word;
+}
+.showcaseCardCue {
+  display: inline-flex; align-items: center; gap: 5px;
+  margin-top: 3px; min-width: 0;
+  font-size: var(--fs-xs); font-weight: 600; line-height: 1.25;
+  color: var(--muted);
+}
+.showcaseCardCueCrest {
+  display: inline-block; flex: 0 0 auto; width: 13px; height: 13px;
+  color: var(--blue); background-color: currentColor;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+  -webkit-mask-position: center; mask-position: center;
+  -webkit-mask-size: contain; mask-size: contain;
+}
+.showcaseCardCueDot {
+  display: inline-block; flex: 0 0 auto; width: 7px; height: 7px;
+  border-radius: var(--r-pill); background: var(--blue);
+}
+.showcaseCardCueText {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .emptyShowcaseGallery {
+  border-top-color: color-mix(in srgb, var(--theme-chrome-accent, var(--line)) 34%, var(--line));
+}
+/* Pass 8S.5b: Compact Top Showcase Demo Bar (mirroring .gmReturnBar hairline/token pattern) */
+.showcaseDemoBar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  margin: 0 0 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--blue);
+  background: var(--blue-soft);
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+}
+.showcaseDemoBar[hidden] {
+  display: none;
+}
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .showcaseDemoBar {
+  background: color-mix(in srgb, var(--panel) 88%, var(--blue-soft));
+  border-color: color-mix(in srgb, var(--theme-chrome-accent, var(--blue)) 55%, var(--blue));
+  backdrop-filter: blur(5px);
+}
+.showcaseDemoBarInfo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+.showcaseDemoBarLabel {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--text);
+  min-width: 0;
+}
+.showcaseDemoThemeBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  line-height: 1.25;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.showcaseDemoThemeBadge[hidden] {
+  display: none;
+}
+.showcaseDemoBarActions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.showcaseDemoBarBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 5px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--control);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.showcaseDemoBarBtn:hover {
+  background: var(--control-hover);
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.showcaseDemoBarBtn--primary {
+  background: var(--blue-soft);
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.showcaseDemoBarBtn--primary:hover {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: var(--bg);
+}
+.light .showcaseDemoBarBtn--primary:hover {
+  color: var(--panel);
+}
+.showcaseDemoBarBtn:focus-visible {
+  outline: 2.5px solid var(--blue);
+  outline-offset: 2px;
+}
+@media (max-width: 520px) {
+  .showcaseDemoBar {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .showcaseDemoBarInfo {
+    flex: 1 1 100%;
+  }
+  .showcaseDemoBarActions {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .showcaseDemoBarBtn {
+    min-height: 40px;
+    flex: 1 1 auto;
+    padding: 6px 10px;
+  }
+}
 .emptyPreviewFrame {
   order: 2; min-width: 0;
   display: grid; gap: 12px; align-content: start;
@@ -5052,6 +5342,11 @@ html[data-reduce-motion="true"] .is-jump-highlight {
   .emptyActionsSecondaryWrap { gap: 2px 8px; padding-top: 6px }
   .emptyActionsSecondary { gap: 2px 6px }
   .emptyActionsSecondary button { min-height: 32px; padding: 4px 4px; font-size: var(--fs-xs) }
+  .emptyShowcaseGallery { padding-top: 8px; gap: 8px }
+  #emptyShowcaseTabs button { min-height: 40px }
+  .showcaseCardGrid { gap: 8px }
+  .showcaseCardBody { padding: 8px }
+  .showcaseCardName { font-size: var(--fs-sm) }
   .emptyPreviewFrame { padding: 8px 0 0; gap: 8px }
   .emptyPreviewTab { min-height: 40px }
   .emptyPreviewResetBtn { min-height: 36px; padding: 5px 10px }
@@ -7499,9 +7794,16 @@ dialog.statblockBrowserModal {
   .sbCreatorSkillRow { flex-wrap: wrap; gap: 6px; }
   .sbCreatorSkillName { flex: 1 1 110px; word-break: normal; overflow-wrap: break-word; }
   .sbCreatorCustomBonus { width: 54px; }
-  .sbCreatorFooter { flex-direction: column; align-items: stretch; }
+  .sbCreatorInlineCheck,
+  .sbCreatorWarnDismiss,
+  .sbCreatorTraitBtns button,
+  .sbCreatorMechToggle,
+  .sbCreatorMiniBtn { min-height: 40px; }
+  .sbCreatorMiniRemove { width: 40px; min-width: 40px; height: 40px; min-height: 40px; }
+  .sbCreatorFooter { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 10px; }
   .sbCreatorFooterActions { width: 100%; margin-left: 0; justify-content: flex-end; }
-  .sbCreatorHitRow { grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr) 34px; gap: 4px; }
+  .sbCreatorFooterActions button { min-height: 40px; }
+  .sbCreatorHitRow { grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr) 40px; gap: 4px; }
   .sbCreatorPowerRemove { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
   .sbCreatorExportBtns button { flex: 1 1 calc(50% - 4px); }
   .sbCreatorCrScaleRow { grid-template-columns: minmax(0, 1fr) auto; }
@@ -12438,15 +12740,6 @@ body[data-theme="ship-hud"]::before {
   border-color: var(--gold);
   background: var(--gold-soft);
   color: var(--gold);
-}
-.gmEconSlotBtn.is-readied {
-  border-color: var(--blue);
-  background: var(--blue-soft);
-  color: var(--blue);
-}
-.gmEconSlotBtn.gmReadyBtn:hover:not(:disabled) {
-  border-color: var(--blue);
-  color: var(--blue);
 }
 .gmEconTurnLockBadge {
   display: inline-flex;
@@ -22650,10 +22943,10 @@ dialog.itemCatalogModal {
     min-height: 40px;
   }
   .itemTreeExpanderBtn {
-    flex: 0 0 36px;
-    width: 36px;
+    flex: 0 0 40px;
+    width: 40px;
     height: 40px;
-    min-width: 36px;
+    min-width: 40px;
     min-height: 40px;
   }
   .itemTreeLeafSpacer {
@@ -22662,8 +22955,8 @@ dialog.itemCatalogModal {
   }
   .itemTreeCrumbBtn,
   .itemTreeUpBtn {
-    min-height: 34px;
-    padding: 4px 8px;
+    min-height: 40px;
+    padding: 6px 10px;
   }
 }
 

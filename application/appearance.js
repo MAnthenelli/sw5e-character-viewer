@@ -96,7 +96,7 @@ function setPreferencesTab(tabId, opts = {}) {
     tab.tabIndex = isActive ? 0 : -1;
     tab.classList.toggle("is-active", isActive);
     if (isActive) {
-      if (prev !== next && typeof triggerAurebeshDecodeFlash === "function") {
+      if (prev !== next) {
         triggerAurebeshDecodeFlash(tab);
       }
       if (typeof tab.scrollIntoView === "function") {
@@ -121,47 +121,21 @@ function setPreferencesTab(tabId, opts = {}) {
 }
 
 function _isCharAppearanceTarget() {
-  if (typeof isCharacterAppearanceTarget === "function") return isCharacterAppearanceTarget();
-  return Boolean(app.character && app.character.session && (typeof getAppMode !== "function" || getAppMode() !== "gm"));
+  return isCharacterAppearanceTarget();
 }
 
 function _getActiveAppearance() {
-  if (typeof getEffectiveAppearance === "function") return getEffectiveAppearance();
-  const useChar = _isCharAppearanceTarget();
-  const ga = typeof getGlobalAppearance === "function" ? getGlobalAppearance() : app.globalAppearance;
-  if (typeof resolveEffectiveAppearance === "function") {
-    return resolveEffectiveAppearance(useChar ? app.character.session : null, ga);
-  }
-  const src = useChar ? app.character.session : (ga || {});
-  return {
-    faction: typeof normalizeFactionSkin === "function" ? normalizeFactionSkin(src?.faction) : "",
-    customPalette: typeof normalizeCustomPalette === "function" ? normalizeCustomPalette(src?.customPalette) : { primary: "", trim: "", secondary: "" },
-    factionSymbol: typeof normalizeFactionSymbol === "function" ? normalizeFactionSymbol(src?.factionSymbol) : "match",
-    factionSymbolLayout: typeof normalizeFactionSymbolLayout === "function" ? normalizeFactionSymbolLayout(src?.factionSymbolLayout) : { position: "top-right", size: "md" },
-    uiDecorators: typeof normalizeUiDecorators === "function" ? normalizeUiDecorators(src?.uiDecorators) : { headerAccents: [], panelFlairs: [], portraitFrames: [], headerAccent: "none", panelFlair: "none", portraitFrame: "none" },
-    source: useChar ? "character" : "global"
-  };
+  return getEffectiveAppearance();
 }
 
 function applyClassThemePreset(presetId) {
-  const preset = typeof getClassThemePresetById === "function" ? getClassThemePresetById(presetId) : null;
+  const preset = getClassThemePresetById(presetId);
   if (!preset) return false;
-  const activeTheme = typeof normalizeBaseTheme === "function"
-    ? normalizeBaseTheme(app.theme, Boolean(app.light))
-    : (app.light ? "light" : "dark");
+  const activeTheme = getActiveBaseTheme();
   const eff = _getActiveAppearance();
   const activeFaction = eff.faction || "";
   const activeDec = eff.uiDecorators || { headerAccents: [], panelFlairs: [], portraitFrames: [], headerAccent: "none", panelFlair: "none", portraitFrame: "none" };
-  const presetDec = typeof normalizeUiDecorators === "function"
-    ? normalizeUiDecorators({ headerAccent: preset.headerAccent, panelFlair: preset.panelFlair, portraitFrame: preset.portraitFrame })
-    : {
-        headerAccents: preset.headerAccent && preset.headerAccent !== "none" ? [preset.headerAccent] : [],
-        panelFlairs: preset.panelFlair && preset.panelFlair !== "none" ? [preset.panelFlair] : [],
-        portraitFrames: preset.portraitFrame && preset.portraitFrame !== "none" ? [preset.portraitFrame] : [],
-        headerAccent: preset.headerAccent || "none",
-        panelFlair: preset.panelFlair || "none",
-        portraitFrame: preset.portraitFrame || "none"
-      };
+  const presetDec = normalizeUiDecorators({ headerAccent: preset.headerAccent, panelFlair: preset.panelFlair, portraitFrame: preset.portraitFrame });
   if (
     activeTheme === preset.baseTheme &&
     activeFaction === preset.faction &&
@@ -172,46 +146,40 @@ function applyClassThemePreset(presetId) {
     return false;
   }
   if (_isCharAppearanceTarget()) {
-    const prevTheme = activeTheme;
-    const prevLight = Boolean(app.light);
-    app.theme = preset.baseTheme;
-    app.light = preset.baseTheme === "light";
-    if (typeof update === "function") {
+    if (isShowcaseDemoMounted()) {
+      setBaseTheme(preset.baseTheme);
       update("Applied " + preset.label + " theme preset", session => {
         session.faction = preset.faction;
-        session.uiDecorators = typeof normalizeUiDecorators === "function"
-          ? normalizeUiDecorators({ headerAccent: preset.headerAccent, panelFlair: preset.panelFlair, portraitFrame: preset.portraitFrame })
-          : presetDec;
+        session.uiDecorators = normalizeUiDecorators({ headerAccent: preset.headerAccent, panelFlair: preset.panelFlair, portraitFrame: preset.portraitFrame });
         if (!session.appearanceOverrides || typeof session.appearanceOverrides !== "object") session.appearanceOverrides = {};
         session.appearanceOverrides.faction = true;
         session.appearanceOverrides.uiDecorators = true;
       });
-      if (Array.isArray(app.history) && app.history.length) {
-        const top = app.history[app.history.length - 1];
-        top.previousTheme = prevTheme;
-        top.previousLight = prevLight;
-        if (typeof save === "function") save();
-      }
-    } else {
-      app.character.session.faction = preset.faction;
-      app.character.session.uiDecorators = presetDec;
-      if (typeof save === "function") save();
-      if (typeof render === "function") render();
+      return true;
+    }
+    const prevTheme = activeTheme;
+    const prevLight = Boolean(app.light);
+    app.theme = preset.baseTheme;
+    app.light = preset.baseTheme === "light";
+    update("Applied " + preset.label + " theme preset", session => {
+      session.faction = preset.faction;
+      session.uiDecorators = normalizeUiDecorators({ headerAccent: preset.headerAccent, panelFlair: preset.panelFlair, portraitFrame: preset.portraitFrame });
+      if (!session.appearanceOverrides || typeof session.appearanceOverrides !== "object") session.appearanceOverrides = {};
+      session.appearanceOverrides.faction = true;
+      session.appearanceOverrides.uiDecorators = true;
+    });
+    if (Array.isArray(app.history) && app.history.length) {
+      const top = app.history[app.history.length - 1];
+      top.previousTheme = prevTheme;
+      top.previousLight = prevLight;
+      save();
     }
     return true;
   }
-  if (typeof updateGlobalAppearance === "function") {
-    updateGlobalAppearance("Applied " + preset.label + " theme preset", ga => {
-      ga.faction = preset.faction;
-      ga.uiDecorators = presetDec;
-    }, { theme: preset.baseTheme });
-    return true;
-  }
-  app.theme = preset.baseTheme;
-  app.light = preset.baseTheme === "light";
-  app.globalAppearance = { ...(app.globalAppearance || {}), faction: preset.faction, uiDecorators: presetDec };
-  if (typeof save === "function") save();
-  if (typeof render === "function") render();
+  updateGlobalAppearance("Applied " + preset.label + " theme preset", ga => {
+    ga.faction = preset.faction;
+    ga.uiDecorators = presetDec;
+  }, { theme: preset.baseTheme });
   return true;
 }
 
@@ -392,12 +360,33 @@ function _ensurePreferencesModal() {
     '        </span>',
     '        <span id="prefShowRoutedRidersState" class="appearanceToggleState" aria-hidden="true">Off</span>',
     '      </button>',
+    '      <button type="button" id="prefShowRoutedModalReactionsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="false">',
+    '        <span class="appearanceToggleCopy">',
+    '          <span class="appearanceOptionTitle">Show modal-routed reactions in Reaction</span>',
+    '          <span class="appearanceOptionSummary muted">Also list pure self-save reactions in the Reaction column instead of showing them only inside the Saving Throw modal. Ally, multi-domain, and offensive reactions stay visible.</span>',
+    '        </span>',
+    '        <span id="prefShowRoutedModalReactionsState" class="appearanceToggleState" aria-hidden="true">Off</span>',
+    '      </button>',
+    '      <button type="button" id="prefShowRoutedModalBonusActionsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="false">',
+    '        <span class="appearanceToggleCopy">',
+    '          <span class="appearanceOptionTitle">Show modal-routed bonus actions in Bonus Action</span>',
+    '          <span class="appearanceOptionSummary muted">Also list weapon-attack conditional bonus actions in the Bonus Action column instead of showing them only inside the Weapon Attack and Cast Power modals. Dual-mode standalone actions stay visible.</span>',
+    '        </span>',
+    '        <span id="prefShowRoutedModalBonusActionsState" class="appearanceToggleState" aria-hidden="true">Off</span>',
+    '      </button>',
     '      <button type="button" id="prefHideConsumableActionsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="false">',
     '        <span class="appearanceToggleCopy">',
     '          <span class="appearanceOptionTitle">Hide consumable actions</span>',
     '          <span class="appearanceOptionSummary muted">Hide carried consumables, explosives, and poisons from Combat Actions when managing them in Resources → Items.</span>',
     '        </span>',
     '        <span id="prefHideConsumableActionsState" class="appearanceToggleState" aria-hidden="true">Off</span>',
+    '      </button>',
+    '      <button type="button" id="prefHideSituationalPillsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="false">',
+    '        <span class="appearanceToggleCopy">',
+    '          <span class="appearanceOptionTitle">Hide situational save &amp; skill pills</span>',
+    '          <span class="appearanceOptionSummary muted">Hide broad situational modifier pill strips under Saving Throws and Skills. Defense pills, per-row badges, and conditional modifiers inside roll modals stay visible.</span>',
+    '        </span>',
+    '        <span id="prefHideSituationalPillsState" class="appearanceToggleState" aria-hidden="true">Off</span>',
     '      </button>',
     '    </section>',
     '    <section class="appearanceSection" aria-labelledby="prefAbilityModeHeading">',
@@ -527,6 +516,49 @@ function _ensurePreferencesModal() {
     '        </button>',
     '      </div>',
     '    </section>',
+    '    <section class="appearanceSection" aria-labelledby="prefHandLimitsHeading">',
+    '      <div class="appearanceSectionHead">',
+    '        <h3 id="prefHandLimitsHeading">House Rules · Hand Limits</h3>',
+    '        <span id="prefHandLimitsActive" class="muted"></span>',
+    '      </div>',
+    '      <button type="button" id="prefGlobalIgnoreHandLimitsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="false">',
+    '        <span class="appearanceToggleCopy">',
+    '          <span class="appearanceOptionTitle">Ignore hand limits (Global default)</span>',
+    '          <span class="appearanceOptionSummary muted">Allow equipping and holding any number of weapons, shields, and focuses without hand-capacity blocking or import auto-unequip.</span>',
+    '        </span>',
+    '        <span id="prefGlobalIgnoreHandLimitsState" class="appearanceToggleState" aria-hidden="true">Off</span>',
+    '      </button>',
+    '      <div class="appearanceSubHead">',
+    '        <span id="prefCharHandLimitsLabel" class="muted">This character override</span>',
+    '        <span id="prefCharHandLimitsActive" class="muted"></span>',
+    '      </div>',
+    '      <div id="prefCharHandLimitsGrid" class="appearanceGrid prefThreeColGrid" role="group" aria-labelledby="prefCharHandLimitsLabel">',
+    '        <button type="button" id="prefCharHandLimitsInheritBtn" class="appearanceOptionBtn" data-pref-char-hand-limits="inherit" aria-pressed="true">',
+    '          <span class="appearanceOptionTitle">Use global</span>',
+    '          <span id="prefCharHandLimitsInheritHint" class="appearanceOptionSummary muted">Follows global default</span>',
+    '        </button>',
+    '        <button type="button" id="prefCharHandLimitsBypassBtn" class="appearanceOptionBtn" data-pref-char-hand-limits="true" aria-pressed="false">',
+    '          <span class="appearanceOptionTitle">Bypass</span>',
+    '          <span class="appearanceOptionSummary muted">Ignore hand limits on this character</span>',
+    '        </button>',
+    '        <button type="button" id="prefCharHandLimitsEnforceBtn" class="appearanceOptionBtn" data-pref-char-hand-limits="false" aria-pressed="false">',
+    '          <span class="appearanceOptionTitle">Enforce RAW</span>',
+    '          <span class="appearanceOptionSummary muted">Always enforce hand capacity on this character</span>',
+    '        </button>',
+    '      </div>',
+    '      <div class="appearanceSubHead">',
+    '        <span id="prefHandCapOverrideLabel" class="muted">Hand capacity override</span>',
+    '        <span id="prefHandCapOverrideActive" class="muted"></span>',
+    '      </div>',
+    '      <div class="row wrap" role="group" aria-labelledby="prefHandCapOverrideLabel">',
+    '        <div class="invQtyStepper">',
+    '          <button type="button" id="prefHandCapDecBtn" class="invQtyBtn" aria-label="Decrease hand capacity override">−</button>',
+    '          <span id="prefHandCapOverrideValue" class="invQtyVal">2</span>',
+    '          <button type="button" id="prefHandCapIncBtn" class="invQtyBtn" aria-label="Increase hand capacity override">+</button>',
+    '        </div>',
+    '        <button type="button" id="prefHandCapResetBtn" class="swActionUseBtn" hidden>Reset</button>',
+    '      </div>',
+    '    </section>',
     '    <section class="appearanceSection" aria-labelledby="prefEncumbranceHeading">',
     '      <div class="appearanceSectionHead">',
     '        <h3 id="prefEncumbranceHeading">Encumbrance Mode</h3>',
@@ -586,7 +618,7 @@ function _ensurePreferencesModal() {
     setPreferencesPeek(false, { focus: false });
     const trig = dlg._trigger || null;
     dlg._trigger = null;
-    if (typeof restoreDialogFocus === "function") restoreDialogFocus(trig, document.getElementById("appearanceBtn") || document.getElementById("sheetMenuBtn"));
+    restoreDialogFocus(trig, document.getElementById("appearanceBtn") || document.getElementById("sheetMenuBtn"));
   });
 
   const tablist = dlg.querySelector("#preferencesTablist");
@@ -595,35 +627,21 @@ function _ensurePreferencesModal() {
     if (!tabBtn) return;
     setPreferencesTab(tabBtn.dataset.prefTab);
   });
-  if (typeof wireRovingKeyNav === "function") {
-    wireRovingKeyNav(tablist, {
-      itemSelector: '[role="tab"][data-pref-tab]',
-      orientation: "horizontal",
-      wrap: true,
-      onSelect: tabEl => {
-        setPreferencesTab(tabEl.dataset.prefTab, { focus: true });
-      }
-    });
-  }
+  wireRovingKeyNav(tablist, {
+    itemSelector: '[role="tab"][data-pref-tab]',
+    orientation: "horizontal",
+    wrap: true,
+    onSelect: tabEl => {
+      setPreferencesTab(tabEl.dataset.prefTab, { focus: true });
+    }
+  });
 
   dlg.querySelector("#prefResetCustomPaletteBtn").addEventListener("click", () => {
-    if (typeof resetCustomPalette === "function") {
-      resetCustomPalette();
-    } else if (_isCharAppearanceTarget() && typeof update === "function") {
-      update("Reset custom palette slots", session => {
-        session.customPalette = { primary: "", trim: "", secondary: "" };
-        if (!session.appearanceOverrides || typeof session.appearanceOverrides !== "object") session.appearanceOverrides = {};
-        session.appearanceOverrides.customPalette = true;
-      });
-    } else if (typeof updateGlobalAppearance === "function") {
-      updateGlobalAppearance("Reset custom palette slots", ga => {
-        ga.customPalette = { primary: "", trim: "", secondary: "" };
-      });
-    }
+    resetCustomPalette();
     renderPreferencesModal();
   });
     dlg.querySelector("#appearanceUndoBtn").addEventListener("click", () => {
-    if (typeof undo === "function" && Array.isArray(app.history) && app.history.length) {
+    if (Array.isArray(app.history) && app.history.length) {
       undo();
       renderPreferencesModal();
     }
@@ -636,120 +654,76 @@ function _ensurePreferencesModal() {
   });
 
   dlg.querySelector("#prefHideConditionalActionsToggle").addEventListener("click", () => {
-    const cur = typeof getHideUnavailableConditionalActions === "function"
-      ? getHideUnavailableConditionalActions()
-      : true;
-    if (typeof setHideUnavailableConditionalActions === "function") {
-      setHideUnavailableConditionalActions(!cur);
-    } else if (typeof app === "object" && app) {
-      app.hideUnavailableConditionalActions = !cur;
-      if (typeof save === "function") save();
-      if (typeof render === "function") render();
-    }
+    const cur = getHideUnavailableConditionalActions();
+    setHideUnavailableConditionalActions(!cur);
     renderPreferencesModal();
   });
 
   dlg.querySelector("#prefHideExhaustedActionsToggle").addEventListener("click", () => {
-    const cur = typeof getHideExhaustedResourceActions === "function"
-      ? getHideExhaustedResourceActions()
-      : false;
-    if (typeof setHideExhaustedResourceActions === "function") {
-      setHideExhaustedResourceActions(!cur);
-    } else if (typeof app === "object" && app) {
-      app.hideExhaustedResourceActions = !cur;
-      if (typeof save === "function") save();
-      if (typeof render === "function") render();
-    }
+    const cur = getHideExhaustedResourceActions();
+    setHideExhaustedResourceActions(!cur);
     renderPreferencesModal();
   });
 
   dlg.querySelector("#prefShowRoutedRidersToggle").addEventListener("click", () => {
-    const cur = typeof getShowRoutedRidersInFreeAction === "function"
-      ? getShowRoutedRidersInFreeAction()
-      : false;
-    if (typeof setShowRoutedRidersInFreeAction === "function") {
-      setShowRoutedRidersInFreeAction(!cur);
-    } else if (typeof app === "object" && app) {
-      app.showRoutedRidersInFreeAction = !cur;
-      if (typeof save === "function") save();
-      if (typeof render === "function") render();
-    }
+    const cur = getShowRoutedRidersInFreeAction();
+    setShowRoutedRidersInFreeAction(!cur);
+    renderPreferencesModal();
+  });
+
+  dlg.querySelector("#prefShowRoutedModalReactionsToggle").addEventListener("click", () => {
+    const cur = getShowRoutedModalReactions();
+    setShowRoutedModalReactions(!cur);
+    renderPreferencesModal();
+  });
+
+  dlg.querySelector("#prefShowRoutedModalBonusActionsToggle").addEventListener("click", () => {
+    const cur = getShowRoutedModalBonusActions();
+    setShowRoutedModalBonusActions(!cur);
     renderPreferencesModal();
   });
 
   dlg.querySelector("#prefHideConsumableActionsToggle").addEventListener("click", () => {
-    const cur = typeof getHideConsumableActions === "function"
-      ? getHideConsumableActions()
-      : false;
-    if (typeof setHideConsumableActions === "function") {
-      setHideConsumableActions(!cur);
-    } else if (typeof app === "object" && app) {
-      app.hideConsumableActions = !cur;
-      if (typeof save === "function") save();
-      if (typeof render === "function") render();
-    }
+    const cur = getHideConsumableActions();
+    setHideConsumableActions(!cur);
+    renderPreferencesModal();
+  });
+
+  dlg.querySelector("#prefHideSituationalPillsToggle").addEventListener("click", () => {
+    const cur = getHideSituationalPills();
+    setHideSituationalPills(!cur);
     renderPreferencesModal();
   });
 
   for (const btn of dlg.querySelectorAll("[data-pref-ability-mode]")) {
     btn.addEventListener("click", () => {
       const targetMode = btn.dataset.prefAbilityMode;
-      const curMode = typeof getAbilityDisplayMode === "function" ? getAbilityDisplayMode() : "mod-first";
+      const curMode = getAbilityDisplayMode();
       if (targetMode === curMode) return;
-      if (typeof setAbilityDisplayMode === "function") {
-        setAbilityDisplayMode(targetMode);
-      } else if (typeof app === "object" && app) {
-        app.abilityDisplayMode = targetMode;
-        if (typeof save === "function") save();
-        if (typeof render === "function") render();
-      }
+      setAbilityDisplayMode(targetMode);
       renderPreferencesModal();
     });
   }
 
   dlg.querySelector("#appearanceAlignmentForceColorToggle").addEventListener("click", () => {
-    const cur = typeof getAlignmentForceColor === "function" ? getAlignmentForceColor() : true;
-    if (typeof setAlignmentForceColor === "function") {
-      setAlignmentForceColor(!cur);
-    } else if (typeof app === "object" && app) {
-      app.alignmentForceColor = !cur;
-      if (typeof save === "function") save();
-      if (typeof render === "function") render();
-    }
+    const cur = getAlignmentForceColor();
+    setAlignmentForceColor(!cur);
     renderPreferencesModal();
   });
 
   for (const btn of dlg.querySelectorAll("[data-pref-sheet-width]")) {
     btn.addEventListener("click", () => {
       const targetWidth = btn.dataset.prefSheetWidth;
-      const curWidth = typeof getSheetWidth === "function" ? getSheetWidth() : "standard";
+      const curWidth = getSheetWidth();
       if (targetWidth === curWidth) return;
-      if (typeof setSheetWidth === "function") {
-        setSheetWidth(targetWidth);
-      } else if (typeof app === "object" && app) {
-        app.sheetWidth = targetWidth;
-        if (typeof save === "function") save();
-        if (typeof render === "function") render();
-      }
+      setSheetWidth(targetWidth);
       renderPreferencesModal();
     });
   }
 
   dlg.querySelector("#prefReduceAnimationsToggle")?.addEventListener("click", () => {
-    const cur = typeof getReduceAnimations === "function"
-      ? getReduceAnimations()
-      : Boolean(app?.globalAppearance?.reduceAnimations);
-    if (typeof setReduceAnimations === "function") {
-      setReduceAnimations(!cur);
-    } else if (typeof setGlobalAppearance === "function") {
-      setGlobalAppearance({ reduceAnimations: !cur }, {
-        label: !cur ? "Enabled Reduce animations" : "Disabled Reduce animations"
-      });
-    } else if (typeof app === "object" && app) {
-      app.globalAppearance = { ...(app.globalAppearance || {}), reduceAnimations: !cur };
-      if (typeof save === "function") save();
-      if (typeof render === "function") render({ full: true });
-    }
+    const cur = getReduceAnimations();
+    setReduceAnimations(!cur);
     renderPreferencesModal();
   });
 
@@ -782,18 +756,10 @@ function _ensurePreferencesModal() {
   });
 
   dlg.querySelector("#prefGlobalIgnorePrereqsToggle")?.addEventListener("click", () => {
-    const cur = typeof getGlobalRules === "function"
-      ? Boolean(getGlobalRules()?.ignorePrerequisites)
-      : Boolean(app?.globalRules?.ignorePrerequisites);
+    const cur = Boolean(getGlobalRules()?.ignorePrerequisites);
     const nextVal = !cur;
     const lbl = nextVal ? "Enabled global prerequisite bypass" : "Disabled global prerequisite bypass";
-    if (typeof setGlobalRules === "function") {
-      setGlobalRules({ ignorePrerequisites: nextVal }, { label: lbl });
-    } else if (app) {
-      app.globalRules = { ...(app.globalRules || {}), ignorePrerequisites: nextVal };
-      if (typeof save === "function") save();
-      if (typeof render === "function") render();
-    }
+    setGlobalRules({ ignorePrerequisites: nextVal }, { label: lbl });
     renderPreferencesModal();
   });
 
@@ -802,78 +768,103 @@ function _ensurePreferencesModal() {
       if (!app.character || !app.character.session) return;
       const rawMode = btn.dataset.prefCharPrereqs;
       const nextVal = rawMode === "true" ? true : (rawMode === "false" ? false : null);
-      const curVal = typeof normalizeIgnorePrerequisitesOverride === "function"
-        ? normalizeIgnorePrerequisitesOverride(app.character.session.ignorePrerequisites)
-        : (typeof app.character.session.ignorePrerequisites === "boolean" ? app.character.session.ignorePrerequisites : null);
+      const curVal = normalizeIgnorePrerequisitesOverride(app.character.session.ignorePrerequisites);
       if (nextVal === curVal) return;
       const lbl = nextVal === true
         ? "Bypassed prerequisites for this character"
         : (nextVal === false ? "Enforced RAW prerequisites for this character" : "Set character prerequisites to follow global default");
-      if (typeof update === "function") {
-        update(lbl, next => {
-          next.ignorePrerequisites = nextVal;
-        });
-      } else {
-        app.character.session.ignorePrerequisites = nextVal;
-        if (typeof save === "function") save();
-        if (typeof render === "function") render();
-      }
+      update(lbl, next => {
+        next.ignorePrerequisites = nextVal;
+      });
       renderPreferencesModal();
     });
   }
+
+  dlg.querySelector("#prefGlobalIgnoreHandLimitsToggle")?.addEventListener("click", () => {
+    const cur = Boolean(getGlobalRules()?.ignoreHandLimits);
+    const nextVal = !cur;
+    const lbl = nextVal ? "Enabled global hand-limit bypass" : "Disabled global hand-limit bypass";
+    setGlobalRules({ ignoreHandLimits: nextVal }, { label: lbl });
+    renderPreferencesModal();
+  });
+
+  for (const btn of dlg.querySelectorAll("[data-pref-char-hand-limits]")) {
+    btn.addEventListener("click", () => {
+      if (!app.character || !app.character.session) return;
+      const rawMode = btn.dataset.prefCharHandLimits;
+      const nextVal = rawMode === "true" ? true : (rawMode === "false" ? false : null);
+      const curVal = normalizeIgnoreHandLimitsOverride(app.character.session.ignoreHandLimits);
+      if (nextVal === curVal) return;
+      const lbl = nextVal === true
+        ? "Bypassed hand limits for this character"
+        : (nextVal === false ? "Enforced RAW hand limits for this character" : "Set character hand limits to follow global default");
+      update(lbl, next => {
+        next.ignoreHandLimits = nextVal;
+      });
+      renderPreferencesModal();
+    });
+  }
+
+  const _stepHandCapOverride = delta => {
+    if (!app.character || !app.character.session) return;
+    const hInfo = resolveHandCapacity(app.character.profile, app.character.session);
+    const rawCap = Number.isFinite(hInfo?.rawCapacity) ? hInfo.rawCapacity : 2;
+    const curOverride = normalizeHandCapacityOverride(app.character.session.handCapacityOverride);
+    const base = curOverride !== null ? curOverride : rawCap;
+    const nextVal = Math.max(1, base + delta);
+    if (nextVal === curOverride) return;
+    const lbl = "Set hand capacity override to " + nextVal;
+    update(lbl, next => {
+      next.handCapacityOverride = nextVal;
+    });
+    renderPreferencesModal();
+  };
+  dlg.querySelector("#prefHandCapDecBtn")?.addEventListener("click", () => _stepHandCapOverride(-1));
+  dlg.querySelector("#prefHandCapIncBtn")?.addEventListener("click", () => _stepHandCapOverride(1));
+  dlg.querySelector("#prefHandCapResetBtn")?.addEventListener("click", () => {
+    if (!app.character || !app.character.session) return;
+    const curOverride = normalizeHandCapacityOverride(app.character.session.handCapacityOverride);
+    if (curOverride === null) return;
+    update("Reset hand capacity override", next => {
+      next.handCapacityOverride = null;
+    });
+    renderPreferencesModal();
+  });
 
   for (const btn of dlg.querySelectorAll("[data-pref-encumbrance]")) {
     btn.addEventListener("click", () => {
       if (!app.character || !app.character.session) return;
       const targetMode = btn.dataset.prefEncumbrance === "variant" ? "variant" : "standard";
-      const curMode = typeof normalizeEncumbranceMode === "function"
-        ? normalizeEncumbranceMode(app.character.session.encumbranceMode)
-        : (app.character.session.encumbranceMode === "variant" ? "variant" : "standard");
+      const curMode = normalizeEncumbranceMode(app.character.session.encumbranceMode);
       if (targetMode === curMode) return;
-      if (typeof update === "function") {
-        update("Switched encumbrance mode", next => {
-          next.encumbranceMode = targetMode;
-        });
-      } else {
-        app.character.session.encumbranceMode = targetMode;
-        if (typeof save === "function") save();
-        if (typeof render === "function") render();
-      }
+      update("Switched encumbrance mode", next => {
+        next.encumbranceMode = targetMode;
+      });
       renderPreferencesModal();
     });
   }
 
   dlg.querySelector("#prefConsumeGearToggle").addEventListener("click", () => {
     if (!app.character || !app.character.session) return;
-    const curTrack = typeof isEquipmentConsumptionTracked === "function"
-      ? isEquipmentConsumptionTracked(app.character.session)
-      : (app.character.session.trackEquipmentConsumption !== false);
+    const curTrack = isEquipmentConsumptionTracked(app.character.session);
     const nextTrack = !curTrack;
-    if (typeof update === "function") {
-      update(nextTrack ? "Enabled equipment resource consumption" : "Disabled equipment resource consumption", next => {
-        next.trackEquipmentConsumption = nextTrack;
-      });
-    } else {
-      app.character.session.trackEquipmentConsumption = nextTrack;
-      if (typeof save === "function") save();
-      if (typeof render === "function") render();
-    }
+    update(nextTrack ? "Enabled equipment resource consumption" : "Disabled equipment resource consumption", next => {
+      next.trackEquipmentConsumption = nextTrack;
+    });
     renderPreferencesModal();
   });
 
   dlg.querySelector("#appearanceDecoratorResetAllBtn")?.addEventListener("click", () => {
     const cur = _getActiveAppearance().uiDecorators || { headerAccents: [], panelFlairs: [], portraitFrames: [] };
     if (!cur.headerAccents.length && !cur.panelFlairs.length && !cur.portraitFrames.length) return;
-    const emptyDec = typeof normalizeUiDecorators === "function"
-      ? normalizeUiDecorators(null)
-      : { headerAccents: [], panelFlairs: [], portraitFrames: [], headerAccent: "none", panelFlair: "none", portraitFrame: "none" };
-    if (_isCharAppearanceTarget() && typeof update === "function") {
+    const emptyDec = normalizeUiDecorators(null);
+    if (_isCharAppearanceTarget()) {
       update("Reset all sheet decorators", session => {
         session.uiDecorators = emptyDec;
         if (!session.appearanceOverrides || typeof session.appearanceOverrides !== "object") session.appearanceOverrides = {};
         session.appearanceOverrides.uiDecorators = true;
       });
-    } else if (typeof updateGlobalAppearance === "function") {
+    } else {
       updateGlobalAppearance("Reset all sheet decorators", ga => {
         ga.uiDecorators = emptyDec;
       });
@@ -888,20 +879,16 @@ function _ensurePreferencesModal() {
       const arr = axis === "header" ? cur.headerAccents : (axis === "panel" ? cur.panelFlairs : cur.portraitFrames);
       if (!arr || !arr.length) return;
       const label = axis === "header" ? "Cleared header decorators" : (axis === "panel" ? "Cleared panel decorators" : "Cleared portrait decorators");
-      if (_isCharAppearanceTarget() && typeof update === "function") {
+      if (_isCharAppearanceTarget()) {
         update(label, session => {
-          const base = typeof normalizeUiDecorators === "function" ? normalizeUiDecorators(cur) : cur;
-          session.uiDecorators = typeof toggleUiDecorator === "function"
-            ? toggleUiDecorator(base, axis, "none")
-            : normalizeUiDecorators(null);
+          const base = normalizeUiDecorators(cur);
+          session.uiDecorators = toggleUiDecorator(base, axis, "none");
           if (!session.appearanceOverrides || typeof session.appearanceOverrides !== "object") session.appearanceOverrides = {};
           session.appearanceOverrides.uiDecorators = true;
         });
-      } else if (typeof updateGlobalAppearance === "function") {
+      } else {
         updateGlobalAppearance(label, ga => {
-          ga.uiDecorators = typeof toggleUiDecorator === "function"
-            ? toggleUiDecorator(ga.uiDecorators, axis, "none")
-            : normalizeUiDecorators(null);
+          ga.uiDecorators = toggleUiDecorator(ga.uiDecorators, axis, "none");
         });
       }
       renderPreferencesModal();
@@ -946,19 +933,15 @@ function _renderDecoratorSubGroup(gridEl, items, opts) {
       const actionVerb = selected ? "Removed " : "Added ";
       const undoText = actionVerb + d.label + " decorator";
       const curDec = _getActiveAppearance().uiDecorators;
-      if (_isCharAppearanceTarget() && typeof update === "function") {
+      if (_isCharAppearanceTarget()) {
         update(undoText, session => {
-          session.uiDecorators = typeof toggleUiDecorator === "function"
-            ? toggleUiDecorator(curDec, opts.kind, d.id)
-            : normalizeUiDecorators(curDec);
+          session.uiDecorators = toggleUiDecorator(curDec, opts.kind, d.id);
           if (!session.appearanceOverrides || typeof session.appearanceOverrides !== "object") session.appearanceOverrides = {};
           session.appearanceOverrides.uiDecorators = true;
         });
-      } else if (typeof updateGlobalAppearance === "function") {
+      } else {
         updateGlobalAppearance(undoText, ga => {
-          ga.uiDecorators = typeof toggleUiDecorator === "function"
-            ? toggleUiDecorator(ga.uiDecorators, opts.kind, d.id)
-            : normalizeUiDecorators(ga.uiDecorators);
+          ga.uiDecorators = toggleUiDecorator(ga.uiDecorators, opts.kind, d.id);
         });
       }
       renderPreferencesModal();
@@ -972,7 +955,7 @@ function _renderLiveThemePreview(dlg, ctx) {
   const crestBox = dlg.querySelector("#appearancePreviewCrest");
   if (crestBox) {
     crestBox.textContent = "";
-    if (resolvedSymbol && resolvedSymbol.url && typeof applySvgMaskIcon === "function") {
+    if (resolvedSymbol && resolvedSymbol.url) {
       const iconSpan = document.createElement("span");
       iconSpan.className = "swUiIcon appearancePreviewCrestIcon";
       iconSpan.setAttribute("aria-hidden", "true");
@@ -1002,7 +985,7 @@ function _renderLiveThemePreview(dlg, ctx) {
     }
     const decNames = Array.isArray(activeDecoratorLabels) ? activeDecoratorLabels.filter(Boolean) : [];
     const decText = decNames.length ? decNames.join(" · ") : "Clean";
-    const customNote = (typeof hasCustomPalette === "function" && hasCustomPalette(customPalette))
+    const customNote = (hasCustomPalette(customPalette))
       ? " · Custom accents"
       : "";
     detailEl.textContent = "Symbol: " + symText + " · Decorators: " + decText + customNote;
@@ -1016,25 +999,21 @@ function _renderLiveThemePreview(dlg, ctx) {
       _disableAppearanceButton(undoBtn);
     }
   }
-  if (typeof syncAppearanceBtnCue === "function") {
-    syncAppearanceBtnCue({
-      faction: activeFactionMeta?.id || "",
-      factionSymbol: activeSymbol,
-      resolvedSymbol,
-      customPalette
-    });
-  }
+  syncAppearanceBtnCue({
+    faction: activeFactionMeta?.id || "",
+    factionSymbol: activeSymbol,
+    resolvedSymbol,
+    customPalette
+  });
 }
 
 function _renderPaletteSwatch(factionMetaOrId, isLight) {
   const factionMeta = factionMetaOrId && typeof factionMetaOrId === "object"
     ? factionMetaOrId
-    : (typeof getFactionSkinById === "function" ? getFactionSkinById(factionMetaOrId) : null);
+    : (getFactionSkinById(factionMetaOrId));
   const tuple = factionMeta && factionMeta.swatches
     ? (isLight ? factionMeta.swatches.light : factionMeta.swatches.dark)
-    : (typeof getFactionSwatchTuple === "function"
-      ? getFactionSwatchTuple(typeof factionMetaOrId === "string" ? factionMetaOrId : "", isLight)
-      : (isLight ? ["#ffffff", "#0c5f96", "#8a5e00"] : ["#141c23", "#76c1f8", "#eab95c"]));
+    : (getFactionSwatchTuple(typeof factionMetaOrId === "string" ? factionMetaOrId : "", isLight));
   const swatch = document.createElement("span");
   swatch.className = "appearancePaletteSwatch";
   swatch.setAttribute("aria-hidden", "true");
@@ -1059,11 +1038,11 @@ function _getCuratedPaletteChips(slotKey, isLight) {
     for (const f of skins) {
       const tuple = f && f.swatches ? (isLight ? f.swatches.light : f.swatches.dark) : null;
       if (!tuple || !tuple[idx]) continue;
-      const hex = typeof normalizeHexColor === "function" ? normalizeHexColor(tuple[idx]) : String(tuple[idx]).toLowerCase();
+      const hex = normalizeHexColor(tuple[idx]);
       if (!hex || seen.has(hex)) continue;
-      const rgb = typeof hexToRgb === "function" ? hexToRgb(hex) : null;
+      const rgb = hexToRgb(hex);
       if (rgb && chips.some(c => {
-        const o = typeof hexToRgb === "function" ? hexToRgb(c.hex) : null;
+        const o = hexToRgb(c.hex);
         if (!o) return false;
         const dist = Math.abs(rgb.r - o.r) + Math.abs(rgb.g - o.g) + Math.abs(rgb.b - o.b);
         return dist < minDist;
@@ -1078,24 +1057,7 @@ function _getCuratedPaletteChips(slotKey, isLight) {
 }
 
 function _commitCustomPaletteSlot(slotKey, hex) {
-  if (typeof setCustomPaletteSlot === "function") {
-    setCustomPaletteSlot(slotKey, hex);
-  } else {
-    const norm = typeof normalizeHexColor === "function" ? normalizeHexColor(hex) : "";
-    if (_isCharAppearanceTarget() && typeof update === "function") {
-      const cur = _getActiveAppearance().customPalette;
-      update("Custom palette " + slotKey, session => {
-        const next = { ...cur, [slotKey]: norm };
-        session.customPalette = next;
-        if (!session.appearanceOverrides || typeof session.appearanceOverrides !== "object") session.appearanceOverrides = {};
-        session.appearanceOverrides.customPalette = true;
-      });
-    } else if (typeof updateGlobalAppearance === "function") {
-      updateGlobalAppearance("Custom palette " + slotKey, ga => {
-        ga.customPalette = { ...ga.customPalette, [slotKey]: norm };
-      });
-    }
-  }
+  setCustomPaletteSlot(slotKey, hex);
   renderPreferencesModal();
 }
 
@@ -1105,9 +1067,7 @@ function _renderCustomPaletteSection(dlg, ctx) {
   const noteEl = dlg.querySelector("#prefCustomPaletteNote");
   const resetBtn = dlg.querySelector("#prefResetCustomPaletteBtn");
   if (!slotsWrap) return;
-  const customPalette = typeof normalizeCustomPalette === "function"
-    ? normalizeCustomPalette(ctxCP)
-    : { primary: "", trim: "", secondary: "" };
+  const customPalette = normalizeCustomPalette(ctxCP);
   const anyActive = Boolean(customPalette.primary || customPalette.trim || customPalette.secondary);
   if (noteEl) {
     noteEl.textContent = isCharTarget
@@ -1121,12 +1081,8 @@ function _renderCustomPaletteSection(dlg, ctx) {
       _disableAppearanceButton(resetBtn);
     }
   }
-  const surfaces = typeof resolvePaletteSurfaceHexes === "function"
-    ? resolvePaletteSurfaceHexes(activeFaction, isLight)
-    : (isLight ? ["#ffffff", "#f5f8fa"] : ["#141c23", "#19232c"]);
-  const baseTuple = typeof getFactionSwatchTuple === "function"
-    ? getFactionSwatchTuple(activeFaction, isLight)
-    : (isLight ? ["#ffffff", "#0c5f96", "#8a5e00"] : ["#141c23", "#76c1f8", "#eab95c"]);
+  const surfaces = resolvePaletteSurfaceHexes(activeFaction, isLight);
+  const baseTuple = getFactionSwatchTuple(activeFaction, isLight);
   const slotDefs = typeof CUSTOM_PALETTE_SLOTS !== "undefined" ? CUSTOM_PALETTE_SLOTS : [
     { key: "primary", label: "Interactive Accent", summary: "Links, active tabs, focus rings & primary buttons", minRatio: 4.5, ratioLabel: "4.5:1 AA text" },
     { key: "trim", label: "Trim & Crest", summary: "Header borders, faction watermark & decorative accents", minRatio: 3.0, ratioLabel: "3.0:1 AA UI" },
@@ -1137,9 +1093,9 @@ function _renderCustomPaletteSection(dlg, ctx) {
   for (const slot of slotDefs) {
     const rawHex = customPalette[slot.key] || "";
     const defaultHex = slot.key === "primary" ? baseTuple[1] : baseTuple[2];
-    const guarded = rawHex && typeof enforceWcagContrast === "function"
+    const guarded = rawHex
       ? enforceWcagContrast(rawHex, surfaces, slot.minRatio)
-      : { hex: rawHex || defaultHex, adjusted: false, ratio: typeof wcagContrastRatio === "function" ? Number(Math.min(...surfaces.map(bg => wcagContrastRatio(defaultHex, bg))).toFixed(2)) : 7.0 };
+      : { hex: rawHex || defaultHex, adjusted: false, ratio: Number(Math.min(...surfaces.map(bg => wcagContrastRatio(defaultHex, bg))).toFixed(2)) };
 
     const card = document.createElement("div");
     card.className = "prefCustomSlotCard" + (rawHex ? " is-customized" : "");
@@ -1234,22 +1190,7 @@ function _renderCustomPaletteSection(dlg, ctx) {
 }
 
 function _selectSymbol(symbolId) {
-  if (typeof setFactionSymbol === "function") {
-    setFactionSymbol(symbolId);
-  } else {
-    const nextSym = typeof normalizeFactionSymbol === "function" ? normalizeFactionSymbol(symbolId) : symbolId;
-    if (_isCharAppearanceTarget() && typeof update === "function") {
-      update("Symbol: " + nextSym, session => {
-        session.factionSymbol = nextSym;
-        if (!session.appearanceOverrides || typeof session.appearanceOverrides !== "object") session.appearanceOverrides = {};
-        session.appearanceOverrides.factionSymbol = true;
-      });
-    } else if (typeof updateGlobalAppearance === "function") {
-      updateGlobalAppearance("Symbol: " + nextSym, ga => {
-        ga.factionSymbol = nextSym;
-      });
-    }
-  }
+  setFactionSymbol(symbolId);
   renderPreferencesModal();
 }
 
@@ -1268,9 +1209,7 @@ function _renderSymbolLayoutControls(dlg, ctx) {
     { id: "lg", label: "Large" },
     { id: "xl", label: "Extra Large" }
   ];
-  const activeLayout = typeof normalizeFactionSymbolLayout === "function"
-    ? normalizeFactionSymbolLayout(ctxLayout)
-    : { position: "top-right", size: "md" };
+  const activeLayout = normalizeFactionSymbolLayout(ctxLayout);
   const hasActiveCrest = Boolean(resolvedSymbol && resolvedSymbol.id && resolvedSymbol.url);
 
   const posMeta = positions.find(p => p.id === activeLayout.position) || positions[1];
@@ -1305,9 +1244,7 @@ function _renderSymbolLayoutControls(dlg, ctx) {
       }
       btn.addEventListener("click", () => {
         if (!hasActiveCrest || activeLayout.position === pos.id) return;
-        if (typeof setFactionSymbolLayout === "function") {
-          setFactionSymbolLayout({ position: pos.id });
-        }
+        setFactionSymbolLayout({ position: pos.id });
         renderPreferencesModal();
       });
       posGroup.appendChild(btn);
@@ -1330,9 +1267,7 @@ function _renderSymbolLayoutControls(dlg, ctx) {
       }
       btn.addEventListener("click", () => {
         if (!hasActiveCrest || activeLayout.size === sz.id) return;
-        if (typeof setFactionSymbolLayout === "function") {
-          setFactionSymbolLayout({ size: sz.id });
-        }
+        setFactionSymbolLayout({ size: sz.id });
         renderPreferencesModal();
       });
       sizeGroup.appendChild(btn);
@@ -1360,7 +1295,7 @@ function _renderSymbolPickerSection(dlg, ctx) {
   const modeGrid = dlg.querySelector("#appearanceSymbolModeGrid");
   if (modeGrid) {
     modeGrid.textContent = "";
-    const paletteCrestMeta = activeFaction && typeof getFactionSkinById === "function"
+    const paletteCrestMeta = activeFaction
       ? getFactionSkinById(activeFaction)
       : null;
     const modeOptions = [
@@ -1391,7 +1326,7 @@ function _renderSymbolPickerSection(dlg, ctx) {
       const iconBadge = document.createElement("span");
       iconBadge.className = "appearanceSymbolBadge" + (opt.iconUrl ? "" : " is-empty");
       iconBadge.setAttribute("aria-hidden", "true");
-      if (opt.iconUrl && typeof applySvgMaskIcon === "function") {
+      if (opt.iconUrl) {
         const iconSpan = document.createElement("span");
         iconSpan.className = "swUiIcon appearanceSymbolIcon";
         applySvgMaskIcon(iconSpan, "./" + opt.iconUrl);
@@ -1467,7 +1402,7 @@ function _renderSymbolPickerSection(dlg, ctx) {
     const iconBadge = document.createElement("span");
     iconBadge.className = "appearanceSymbolBadge";
     iconBadge.setAttribute("aria-hidden", "true");
-    if (sym.url && typeof applySvgMaskIcon === "function") {
+    if (sym.url) {
       const iconSpan = document.createElement("span");
       iconSpan.className = "swUiIcon appearanceSymbolIcon";
       applySvgMaskIcon(iconSpan, "./" + sym.url);
@@ -1492,12 +1427,8 @@ function _renderSymbolPickerSection(dlg, ctx) {
 }
 
 function _renderDisplayTab(dlg) {
-  const hideCond = typeof getHideUnavailableConditionalActions === "function"
-    ? getHideUnavailableConditionalActions()
-    : true;
-  const hideExh = typeof getHideExhaustedResourceActions === "function"
-    ? getHideExhaustedResourceActions()
-    : false;
+  const hideCond = getHideUnavailableConditionalActions();
+  const hideExh = getHideExhaustedResourceActions();
   const hideActiveLabel = dlg.querySelector("#prefHideConditionalActionsActive");
   if (hideActiveLabel) {
     hideActiveLabel.textContent = (hideCond && hideExh)
@@ -1522,9 +1453,7 @@ function _renderDisplayTab(dlg) {
   if (hideExhState) {
     hideExhState.textContent = hideExh ? "On" : "Off";
   }
-  const showRouted = typeof getShowRoutedRidersInFreeAction === "function"
-    ? getShowRoutedRidersInFreeAction()
-    : Boolean(typeof app === "object" && app && app.showRoutedRidersInFreeAction);
+  const showRouted = getShowRoutedRidersInFreeAction();
   const showRoutedToggle = dlg.querySelector("#prefShowRoutedRidersToggle");
   if (showRoutedToggle) {
     showRoutedToggle.setAttribute("aria-checked", String(showRouted));
@@ -1534,9 +1463,27 @@ function _renderDisplayTab(dlg) {
   if (showRoutedState) {
     showRoutedState.textContent = showRouted ? "On" : "Off";
   }
-  const hideConsumable = typeof getHideConsumableActions === "function"
-    ? getHideConsumableActions()
-    : Boolean(typeof app === "object" && app && app.hideConsumableActions);
+  const showRoutedModalReactions = getShowRoutedModalReactions();
+  const showRoutedModalReactionsToggle = dlg.querySelector("#prefShowRoutedModalReactionsToggle");
+  if (showRoutedModalReactionsToggle) {
+    showRoutedModalReactionsToggle.setAttribute("aria-checked", String(showRoutedModalReactions));
+    showRoutedModalReactionsToggle.classList.toggle("is-selected", showRoutedModalReactions);
+  }
+  const showRoutedModalReactionsState = dlg.querySelector("#prefShowRoutedModalReactionsState");
+  if (showRoutedModalReactionsState) {
+    showRoutedModalReactionsState.textContent = showRoutedModalReactions ? "On" : "Off";
+  }
+  const showRoutedModalBonusActions = getShowRoutedModalBonusActions();
+  const showRoutedModalBonusActionsToggle = dlg.querySelector("#prefShowRoutedModalBonusActionsToggle");
+  if (showRoutedModalBonusActionsToggle) {
+    showRoutedModalBonusActionsToggle.setAttribute("aria-checked", String(showRoutedModalBonusActions));
+    showRoutedModalBonusActionsToggle.classList.toggle("is-selected", showRoutedModalBonusActions);
+  }
+  const showRoutedModalBonusActionsState = dlg.querySelector("#prefShowRoutedModalBonusActionsState");
+  if (showRoutedModalBonusActionsState) {
+    showRoutedModalBonusActionsState.textContent = showRoutedModalBonusActions ? "On" : "Off";
+  }
+  const hideConsumable = getHideConsumableActions();
   const hideConsumableToggle = dlg.querySelector("#prefHideConsumableActionsToggle");
   if (hideConsumableToggle) {
     hideConsumableToggle.setAttribute("aria-checked", String(hideConsumable));
@@ -1546,8 +1493,18 @@ function _renderDisplayTab(dlg) {
   if (hideConsumableState) {
     hideConsumableState.textContent = hideConsumable ? "On" : "Off";
   }
+  const hideSituationalPills = getHideSituationalPills();
+  const hideSituationalPillsToggle = dlg.querySelector("#prefHideSituationalPillsToggle");
+  if (hideSituationalPillsToggle) {
+    hideSituationalPillsToggle.setAttribute("aria-checked", String(hideSituationalPills));
+    hideSituationalPillsToggle.classList.toggle("is-selected", hideSituationalPills);
+  }
+  const hideSituationalPillsState = dlg.querySelector("#prefHideSituationalPillsState");
+  if (hideSituationalPillsState) {
+    hideSituationalPillsState.textContent = hideSituationalPills ? "On" : "Off";
+  }
 
-  const abMode = typeof getAbilityDisplayMode === "function" ? getAbilityDisplayMode() : "mod-first";
+  const abMode = getAbilityDisplayMode();
   const abActiveLabel = dlg.querySelector("#prefAbilityModeActive");
   if (abActiveLabel) {
     abActiveLabel.textContent = abMode === "score-first" ? "Global · Score-first" : "Global · Modifier-first";
@@ -1558,7 +1515,7 @@ function _renderDisplayTab(dlg) {
     btn.classList.toggle("is-selected", selected);
   }
 
-  const forceColorOn = typeof getAlignmentForceColor === "function" ? getAlignmentForceColor() : true;
+  const forceColorOn = getAlignmentForceColor();
   const forceColorActiveLabel = dlg.querySelector("#appearanceForceColorActive");
   if (forceColorActiveLabel) {
     forceColorActiveLabel.textContent = forceColorOn ? "Global · Alignment-reactive" : "Global · Classic Force Blue";
@@ -1573,8 +1530,8 @@ function _renderDisplayTab(dlg) {
     forceColorState.textContent = forceColorOn ? "On" : "Off";
   }
 
-  const sheetWidth = typeof getSheetWidth === "function" ? getSheetWidth() : "standard";
-  const preset = typeof getSheetWidthPreset === "function" ? getSheetWidthPreset(sheetWidth) : null;
+  const sheetWidth = getSheetWidth();
+  const preset = getSheetWidthPreset(sheetWidth);
   const widthActiveLabel = dlg.querySelector("#prefSheetWidthActive");
   if (widthActiveLabel) {
     const lbl = preset ? (preset.label + " (" + preset.maxWidth + ")") : "Standard (1190px)";
@@ -1586,9 +1543,7 @@ function _renderDisplayTab(dlg) {
     btn.classList.toggle("is-selected", selected);
   }
 
-  const reduceAnimationsOn = typeof getReduceAnimations === "function"
-    ? getReduceAnimations()
-    : Boolean(app?.globalAppearance?.reduceAnimations);
+  const reduceAnimationsOn = getReduceAnimations();
   const sysReducedMotion = Boolean(
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
@@ -1672,15 +1627,11 @@ function _renderInventoryRulesTab(dlg, hasChar) {
     if (!hasChar) note.textContent = "Global house rules apply immediately. Open or create a character to adjust per-character inventory and rules settings.";
   }
 
-  const globalIgnore = typeof getGlobalRules === "function"
-    ? Boolean(getGlobalRules()?.ignorePrerequisites)
-    : Boolean(app?.globalRules?.ignorePrerequisites);
+  const globalIgnore = Boolean(getGlobalRules()?.ignorePrerequisites);
   const charOverride = hasChar
-    ? (typeof normalizeIgnorePrerequisitesOverride === "function"
-      ? normalizeIgnorePrerequisitesOverride(app.character.session.ignorePrerequisites)
-      : (typeof app.character.session.ignorePrerequisites === "boolean" ? app.character.session.ignorePrerequisites : null))
+    ? (normalizeIgnorePrerequisitesOverride(app.character.session.ignorePrerequisites))
     : null;
-  const effectiveBypass = hasChar && typeof isPrerequisitesDisabled === "function"
+  const effectiveBypass = hasChar
     ? isPrerequisitesDisabled(app.character.profile, app.character.session)
     : (charOverride !== null ? charOverride : globalIgnore);
 
@@ -1719,10 +1670,97 @@ function _renderInventoryRulesTab(dlg, hasChar) {
     }
   }
 
+  const globalIgnoreHand = Boolean(getGlobalRules()?.ignoreHandLimits);
+  const charHandOverride = hasChar
+    ? (normalizeIgnoreHandLimitsOverride(app.character.session.ignoreHandLimits))
+    : null;
+  const handCapOverride = hasChar
+    ? (normalizeHandCapacityOverride(app.character.session.handCapacityOverride))
+    : null;
+  const handInfo = hasChar
+    ? resolveHandCapacity(app.character.profile, app.character.session)
+    : null;
+  const rawHandCap = Number.isFinite(handInfo?.rawCapacity) ? handInfo.rawCapacity : 2;
+  const effectiveHandBypass = hasChar
+    ? isHandLimitsBypassed(app.character.profile, app.character.session)
+    : (charHandOverride !== null ? charHandOverride : globalIgnoreHand);
+
+  const handLimitsActiveLabel = dlg.querySelector("#prefHandLimitsActive");
+  if (handLimitsActiveLabel) {
+    if (effectiveHandBypass) {
+      handLimitsActiveLabel.textContent = "Active · Bypassed";
+    } else if (handCapOverride !== null) {
+      handLimitsActiveLabel.textContent = "Active · Override (" + handCapOverride + " " + (handCapOverride === 1 ? "hand" : "hands") + ")";
+    } else if (hasChar) {
+      handLimitsActiveLabel.textContent = "Active · RAW (" + rawHandCap + " " + (rawHandCap === 1 ? "hand" : "hands") + ")";
+    } else {
+      handLimitsActiveLabel.textContent = "Active · Enforce RAW";
+    }
+  }
+  const globalHandToggle = dlg.querySelector("#prefGlobalIgnoreHandLimitsToggle");
+  if (globalHandToggle) {
+    globalHandToggle.setAttribute("aria-checked", String(globalIgnoreHand));
+    globalHandToggle.classList.toggle("is-selected", globalIgnoreHand);
+    _enableAppearanceButton(globalHandToggle);
+  }
+  const globalHandState = dlg.querySelector("#prefGlobalIgnoreHandLimitsState");
+  if (globalHandState) globalHandState.textContent = globalIgnoreHand ? "On" : "Off";
+
+  const charHandActiveLabel = dlg.querySelector("#prefCharHandLimitsActive");
+  if (charHandActiveLabel) {
+    charHandActiveLabel.textContent = hasChar
+      ? (charHandOverride === true ? "Bypass" : (charHandOverride === false ? "Enforce RAW" : ("Using global (" + (globalIgnoreHand ? "Bypass" : "RAW") + ")")))
+      : "Per-character";
+  }
+  const handInheritHint = dlg.querySelector("#prefCharHandLimitsInheritHint");
+  if (handInheritHint) {
+    handInheritHint.textContent = "Follows global (" + (globalIgnoreHand ? "Bypass" : "Enforce RAW") + ")";
+  }
+  const selectedHandKey = charHandOverride === true ? "true" : (charHandOverride === false ? "false" : "inherit");
+  for (const btn of dlg.querySelectorAll("[data-pref-char-hand-limits]")) {
+    const selected = btn.dataset.prefCharHandLimits === selectedHandKey;
+    btn.setAttribute("aria-pressed", String(selected));
+    btn.classList.toggle("is-selected", selected);
+    if (!hasChar) {
+      _disableAppearanceButton(btn, "prefInventoryNote");
+    } else {
+      _enableAppearanceButton(btn);
+    }
+  }
+
+  const handCapActiveLabel = dlg.querySelector("#prefHandCapOverrideActive");
+  if (handCapActiveLabel) {
+    handCapActiveLabel.textContent = !hasChar
+      ? "Per-character"
+      : (handCapOverride !== null ? ("Override · " + handCapOverride + "*") : ("Default (" + rawHandCap + ")"));
+  }
+  const handCapValueEl = dlg.querySelector("#prefHandCapOverrideValue");
+  if (handCapValueEl) {
+    handCapValueEl.textContent = !hasChar
+      ? "2"
+      : (handCapOverride !== null ? (handCapOverride + "*") : ("Default (" + rawHandCap + ")"));
+    handCapValueEl.classList.toggle("is-adjusted", Boolean(hasChar && handCapOverride !== null));
+  }
+  const decCapBtn = dlg.querySelector("#prefHandCapDecBtn");
+  const incCapBtn = dlg.querySelector("#prefHandCapIncBtn");
+  const resetCapBtn = dlg.querySelector("#prefHandCapResetBtn");
+  const effectiveNumForDec = handCapOverride !== null ? handCapOverride : rawHandCap;
+  if (decCapBtn) {
+    if (!hasChar || effectiveNumForDec <= 1) _disableAppearanceButton(decCapBtn, "prefInventoryNote");
+    else _enableAppearanceButton(decCapBtn);
+  }
+  if (incCapBtn) {
+    if (!hasChar) _disableAppearanceButton(incCapBtn, "prefInventoryNote");
+    else _enableAppearanceButton(incCapBtn);
+  }
+  if (resetCapBtn) {
+    const showReset = Boolean(hasChar && handCapOverride !== null);
+    resetCapBtn.hidden = !showReset;
+    resetCapBtn.disabled = !showReset;
+  }
+
   const encMode = hasChar
-    ? (typeof normalizeEncumbranceMode === "function"
-      ? normalizeEncumbranceMode(app.character.session.encumbranceMode)
-      : (app.character.session.encumbranceMode === "variant" ? "variant" : "standard"))
+    ? (normalizeEncumbranceMode(app.character.session.encumbranceMode))
     : "standard";
   const encActiveLabel = dlg.querySelector("#prefEncumbranceActive");
   if (encActiveLabel) {
@@ -1742,9 +1780,7 @@ function _renderInventoryRulesTab(dlg, hasChar) {
   }
 
   const trackEq = hasChar
-    ? (typeof isEquipmentConsumptionTracked === "function"
-      ? isEquipmentConsumptionTracked(app.character.session)
-      : (app.character.session.trackEquipmentConsumption !== false))
+    ? (isEquipmentConsumptionTracked(app.character.session))
     : true;
   const trackActiveLabel = dlg.querySelector("#prefConsumeGearActive");
   if (trackActiveLabel) {
@@ -1797,9 +1833,7 @@ function renderPreferencesModal() {
   const portraitDecorators = typeof SW5E_PORTRAIT_DECORATORS !== "undefined" ? SW5E_PORTRAIT_DECORATORS : [
     { id: "none", label: "Clean (Default)", summary: "Standard portrait without extra frame" }
   ];
-  const activeTheme = typeof normalizeBaseTheme === "function"
-    ? normalizeBaseTheme(app.theme, Boolean(app.light))
-    : (app.light ? "light" : "dark");
+  const activeTheme = getActiveBaseTheme();
   const isLight = activeTheme === "light";
   const hasChar = Boolean(app.character && app.character.session);
   const isCharTarget = _isCharAppearanceTarget();
@@ -1809,11 +1843,9 @@ function renderPreferencesModal() {
   const activeSymbol = eff.factionSymbol || "match";
   const activeLayout = eff.factionSymbolLayout || { position: "top-right", size: "md" };
   const activeCustomPalette = eff.customPalette || { primary: "", trim: "", secondary: "" };
-  const resolvedSymbol = typeof resolveFactionSymbol === "function"
-    ? resolveFactionSymbol(activeFaction, activeSymbol)
-    : null;
+  const resolvedSymbol = resolveFactionSymbol(activeFaction, activeSymbol);
   const activeDecorators = eff.uiDecorators || { headerAccents: [], panelFlairs: [], portraitFrames: [], headerAccent: "none", panelFlair: "none", portraitFrame: "none" };
-  const suggestedPreset = isCharTarget && typeof resolveClassThemePreset === "function"
+  const suggestedPreset = isCharTarget
     ? resolveClassThemePreset(app.character.profile, app.character.session)
     : null;
 
@@ -1867,14 +1899,7 @@ function renderPreferencesModal() {
     btn.append(headRow, sumSpan);
     btn.addEventListener("click", () => {
       if (t.id === activeTheme) return;
-      if (typeof setBaseTheme === "function") {
-        setBaseTheme(t.id);
-      } else {
-        app.theme = t.id;
-        app.light = t.id === "light";
-        if (typeof save === "function") save();
-        if (typeof render === "function") render();
-      }
+      setBaseTheme(t.id);
       renderPreferencesModal();
     });
     themeGrid.appendChild(btn);
@@ -1924,13 +1949,13 @@ function renderPreferencesModal() {
       btn.append(headRow, sumSpan);
       btn.addEventListener("click", () => {
         if (f.id === activeFaction) return;
-        if (_isCharAppearanceTarget() && typeof update === "function") {
+        if (_isCharAppearanceTarget()) {
           update("Color palette: " + f.label, session => {
             session.faction = f.id;
             if (!session.appearanceOverrides || typeof session.appearanceOverrides !== "object") session.appearanceOverrides = {};
             session.appearanceOverrides.faction = true;
           });
-        } else if (typeof updateGlobalAppearance === "function") {
+        } else {
           updateGlobalAppearance("Color palette: " + f.label, ga => {
             ga.faction = f.id;
           });
@@ -2005,9 +2030,7 @@ function renderPreferencesModal() {
     ? [suggestedPreset, ...classPresets.filter(p => p.id !== suggestedPreset.id)]
     : [...classPresets];
   const matchedPreset = classPresets.find(p => {
-    const pd = typeof normalizeUiDecorators === "function"
-      ? normalizeUiDecorators({ headerAccent: p.headerAccent, panelFlair: p.panelFlair, portraitFrame: p.portraitFrame })
-      : { headerAccents: [], panelFlairs: [], portraitFrames: [] };
+    const pd = normalizeUiDecorators({ headerAccent: p.headerAccent, panelFlair: p.panelFlair, portraitFrame: p.portraitFrame });
     return (
       p.baseTheme === activeTheme &&
       p.faction === activeFaction &&
@@ -2041,7 +2064,7 @@ function renderPreferencesModal() {
     const iconSpan = document.createElement("span");
     iconSpan.className = "swUiIcon appearancePresetIcon";
     iconSpan.setAttribute("aria-hidden", "true");
-    if (typeof applySvgMaskIcon === "function" && p.iconUrl) {
+    if (p.iconUrl) {
       applySvgMaskIcon(iconSpan, "./" + p.iconUrl);
     }
     const titleSpan = document.createElement("span");

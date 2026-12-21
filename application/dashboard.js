@@ -30,7 +30,7 @@ function showCharacterInfo() {
  for (const p of parts) if (p) span.append(typeof p === "string" ? document.createTextNode(p) : p);
  return span;
  };
- const clsEntries = typeof characterClasses === "function" ? characterClasses(profile, session) : [];
+ const clsEntries = characterClasses(profile, session);
  const isMulti = clsEntries.length > 1;
  let clsLabel = "Class";
  let clsVal = "";
@@ -42,11 +42,7 @@ function showCharacterInfo() {
  const clsParts = ["Level " + profile.level + " · "];
  clsEntries.forEach((cEntry, i) => {
   if (i > 0) clsParts.push(" / ");
-  if (typeof createRuleLink === "function") {
   clsParts.push(createRuleLink(cEntry.name, { kind: "class", name: cEntry.name }, { push: true, profile, session }), " " + cEntry.levels);
-  } else {
-  clsParts.push(cEntry.name + " " + cEntry.levels);
-  }
  });
  clsVal = _mkNode(clsParts);
 
@@ -55,7 +51,7 @@ function showCharacterInfo() {
  clsEntries.forEach((cEntry, i) => {
   if (i > 0) archParts.push(" · ");
   archParts.push(cEntry.name + ": ");
-  if (cEntry.archetype && typeof createRuleLink === "function") {
+  if (cEntry.archetype) {
   archParts.push(createRuleLink(cEntry.archetype, { kind: "archetype", name: cEntry.archetype, className: cEntry.name }, { push: true, profile, session }));
   } else {
   archParts.push(cEntry.archetype || "Not selected");
@@ -64,20 +60,18 @@ function showCharacterInfo() {
  archVal = _mkNode(archParts);
 
  } else {
- clsVal = (profile.className && typeof createRuleLink === "function")
+ clsVal = (profile.className)
   ? _mkNode(["Level " + profile.level + " ", createRuleLink(profile.className, { kind: "class", name: profile.className }, { push: true, profile, session })])
   : ("Level " + profile.level + " " + profile.className);
- archVal = (session.approach && typeof createRuleLink === "function")
+ archVal = (session.approach)
   ? createRuleLink(session.approach, { kind: "archetype", name: session.approach, className: profile.className }, { push: true, profile, session })
   : session.approach;
  }
- const hdInfo = typeof hitDiceState === "function" ? hitDiceState(profile, session) : null;
+ const hdInfo = hitDiceState(profile, session);
  if (hdInfo?.pools?.length) {
  hitDiceRow = hdInfo.pools.map(p => p.current + "/" + p.max + " " + p.key).join(" · ");
  }
- const restOnlyNonHd = (typeof restOnlyResources === "function"
- ? restOnlyResources(profile, session)
- : (typeof characterResources === "function" ? characterResources(profile, session).filter(r => r && r.restOnly) : []))
+ const restOnlyNonHd = (restOnlyResources(profile, session))
  .filter(r => !r.isHitDiePool);
  const restPoolsRow = restOnlyNonHd.length
  ? restOnlyNonHd.map(r => {
@@ -85,10 +79,10 @@ function showCharacterInfo() {
   return r.label + " " + r.value + "/" + r.max + (tag ? " (" + tag + ")" : "");
   }).join(" · ")
  : "";
- const spVal = (profile.species && typeof createRuleLink === "function")
+ const spVal = (profile.species)
  ? _mkNode([createRuleLink(profile.species, { kind: "species", name: profile.species }, { push: true, profile, session }), sp?.size ? " (" + sp.size + ")" : ""])
  : (profile.species + (sp?.size ? " (" + sp.size + ")" : ""));
- const bgVal = (profile.background && typeof createRuleLink === "function")
+ const bgVal = (profile.background)
  ? createRuleLink(profile.background, { kind: "background", name: profile.background }, { push: true, profile, session })
  : profile.background;
  const chars = profile.characteristics || {};
@@ -149,12 +143,12 @@ function showCharacterInfo() {
    const anyVisible = [...strip.children].some(ch => !ch.hidden && ch.childElementCount > 0);
    strip.hidden = !anyVisible;
   };
-  if (profile.species && typeof mountSpeciesArtworkAsync === "function") {
+  if (profile.species) {
    const spHost = document.createElement("div");
    spHost.className = "swArtStripItem";
    spHost.hidden = true;
    strip.append(spHost);
-   const heritageName = typeof resolveSpeciesHeritageName === "function" ? resolveSpeciesHeritageName(profile) : "";
+   const heritageName = resolveSpeciesHeritageName(profile);
    mountSpeciesArtworkAsync(spHost, profile.species, heritageName, {
    variant: "infoStrip",
    caption: heritageName ? (profile.species + " · " + heritageName) : profile.species,
@@ -166,8 +160,7 @@ function showCharacterInfo() {
    syncStripVisibility();
   }
   const artClasses = isMulti ? clsEntries.map(c => c.name) : (profile.className ? [profile.className] : []);
-  if (typeof resolveClassArtwork === "function") {
-   for (const cName of artClasses) {
+  for (const cName of artClasses) {
    const cArt = resolveClassArtwork(cName);
    if (!cArt) continue;
    const cHost = document.createElement("div");
@@ -187,7 +180,6 @@ function showCharacterInfo() {
    }
    }
    syncStripVisibility();
-  }
   if (typeof resolveArchetypeArtwork === "function") {
    const archPairs = isMulti
    ? clsEntries.filter(c => c.archetype).map(c => ({ arch: c.archetype, cls: c.name }))
@@ -225,11 +217,7 @@ function showCharacterInfo() {
 }
 
 const SW5E_ALIGNMENT_OPTIONS = [
- ...(typeof SW5E_CANONICAL_ALIGNMENTS !== "undefined" ? SW5E_CANONICAL_ALIGNMENTS : [
- "Lawful Light", "Neutral Light", "Chaotic Light",
- "Lawful Balanced", "Neutral Balanced", "Chaotic Balanced",
- "Lawful Dark", "Neutral Dark", "Chaotic Dark"
- ]),
+ ...(SW5E_CANONICAL_ALIGNMENTS),
  "Light", "Balanced", "Dark"
 ];
 
@@ -302,7 +290,7 @@ function openEditProfileModal(trigger = null, onSave = null) {
  alignRollBtn.className = "alignRollBtn";
  alignRollBtn.setAttribute("aria-label", "Roll random alignment (2d6)");
  alignRollBtn.addEventListener("click", () => {
- const rolled = typeof rollSw5eAlignment === "function" ? rollSw5eAlignment() : null;
+ const rolled = rollSw5eAlignment();
  if (!rolled) return;
  alignIn.value = rolled.alignment;
  alignRollNote.textContent = "Morality d6: " + rolled.moralityRoll + " (" + rolled.morality + ") · Society d6: " + rolled.societyRoll + " (" + rolled.society + ")";
@@ -366,11 +354,9 @@ function openEditProfileModal(trigger = null, onSave = null) {
  if (prof.species) {
  if (typeof SW5E_SPECIES_FLAVOR !== "undefined") {
   applyProfileSpeciesFlavor();
- } else if (typeof loadLazyScript === "function") {
-  loadLazyScript("catalogs/species-flavor.js").then(() => {
+ } else loadLazyScript("catalogs/species-flavor.js").then(() => {
   if (dialog.open) applyProfileSpeciesFlavor();
   }).catch(() => {});
- }
  }
 
  form.addEventListener("submit", ev => {
@@ -398,9 +384,7 @@ function openEditProfileModal(trigger = null, onSave = null) {
  const nextNotes = clean(notesIn);
  update("Updated character profile", (nextSess, nextProf) => {
   nextProf.name = nextName;
-  nextProf.characteristics = typeof normalizeCharacteristics === "function"
-  ? normalizeCharacteristics(nextProf.characteristics)
-  : { ...(nextProf.characteristics || {}) };
+  nextProf.characteristics = normalizeCharacteristics(nextProf.characteristics);
   for (const [k, v] of Object.entries(fieldMap)) {
   if (v) nextProf.characteristics[k] = v;
   else delete nextProf.characteristics[k];
@@ -417,7 +401,7 @@ function openEditProficienciesModal(kind, trigger = null) {
  if (!app?.character?.profile) return;
  const isLang = kind === "languages";
  const isTool = kind === "tools";
- if (!isLang && !isTool && typeof SW5E_EQUIPMENT === "undefined" && typeof ensureLazyCatalogs === "function") {
+ if (!isLang && !isTool && typeof SW5E_EQUIPMENT === "undefined") {
  return ensureLazyCatalogs(["equipment"]).then(() => openEditProficienciesModal(kind, trigger));
  }
  const { profile } = app.character;
@@ -425,7 +409,7 @@ function openEditProficienciesModal(kind, trigger = null) {
  const { dialog, form, body, confirm } = createModalFrame(title, trigger, { size: "reading" });
  confirm.textContent = "Save changes";
 
- const isWeaponArmorStr = s => typeof classifyCustomProficiency === "function" ? classifyCustomProficiency(s) !== "tool" : /armor|shield|blaster|vibro|lightweapon|saber|sword|pistol|rifle|axe|spear|whip|weapon/i.test(String(s || ""));
+ const isWeaponArmorStr = s => classifyCustomProficiency(s) !== "tool";
  const otherCustomProfs = isLang ? [] : (profile.customProficiencies || []).filter(cp => isTool ? isWeaponArmorStr(cp) : !isWeaponArmorStr(cp));
  let customList = isLang
  ? [...(profile.customLanguages || [])]
@@ -485,7 +469,7 @@ function openEditProficienciesModal(kind, trigger = null) {
   onSelect: val => addEntry(val),
   getCategory: isTool
   ? (opt => typeof categoryForGrantKind === "function" ? categoryForGrantKind("allTools", opt) : "")
-  : (!isLang ? (opt => typeof itemRule === "function" && itemRule(opt) ? humanizeEnum(itemRule(opt).classification || "Weapon") : "Category") : null),
+  : (!isLang ? (opt => itemRule(opt) ? humanizeEnum(itemRule(opt).classification || "Weapon") : "Category") : null),
   getPreview: opt => {
   if (isLang) return typeof previewForGrantKind === "function" ? previewForGrantKind("languages", opt) : "";
   if (isTool) return typeof previewForGrantKind === "function" ? previewForGrantKind("allTools", opt) : "";
@@ -566,7 +550,7 @@ function _attachRespecFooterHint(confirmBtn, hintId) {
 
 function openChangeSpeciesModal(trigger = null) {
  if (!app.character?.profile || !app.character?.session || app.character.profile.isStatblock) return;
- if (typeof SW5E_SPECIES === "undefined" && typeof ensureLazyCatalogs === "function") {
+ if (typeof SW5E_SPECIES === "undefined") {
  return ensureLazyCatalogs(["species"]).then(() => openChangeSpeciesModal(trigger));
  }
  const { profile, session } = app.character;
@@ -575,11 +559,11 @@ function openChangeSpeciesModal(trigger = null) {
  : [];
  if (!allSpecies.length) return;
 
- const oldSp = typeof speciesRecord === "function" ? speciesRecord(profile.species) : null;
+ const oldSp = speciesRecord(profile.species);
  const oldParent = String(profile.speciesHalfHumanParent || profile.choices?.halfHumanParent || "").trim();
  const prevAsiTracked = (profile.speciesAsi && typeof profile.speciesAsi === "object" && Object.keys(profile.speciesAsi).length)
  ? { ...profile.speciesAsi }
- : (typeof inferFixedSpeciesAsi === "function" ? inferFixedSpeciesAsi(oldSp, oldParent) : null);
+ : (inferFixedSpeciesAsi(oldSp, oldParent));
 
  let pickedSpecies = oldSp?.name || allSpecies[0].name;
  let pickedParent = oldParent;
@@ -606,12 +590,12 @@ function openChangeSpeciesModal(trigger = null) {
  configHost.className = "respecConfig";
 
  const formatSpeciesPreview = name => {
- const sp = typeof speciesRecord === "function" ? speciesRecord(name) : null;
+ const sp = speciesRecord(name);
  if (!sp) return "";
  const lines = [];
  const meta = [sp.size || "Medium", (sp.speed || 30) + " ft. walk", sp.source || ""].filter(Boolean);
  lines.push("**" + meta.join(" · ") + "**");
- const asiTxt = typeof formatSpeciesAsiSpecSummary === "function" ? formatSpeciesAsiSpecSummary(sp, "") : "";
+ const asiTxt = formatSpeciesAsiSpecSummary(sp, "");
  if (asiTxt) lines.push("**Ability Score Increases:** " + asiTxt);
  if (sp.languagesText) lines.push("**Languages:** " + sp.languagesText);
  const traitNames = (sp.traits || []).map(t => t.name).filter(n => n && !/^languages$/i.test(n));
@@ -623,7 +607,7 @@ function openChangeSpeciesModal(trigger = null) {
  options: allSpecies.map(s => s.name),
  value: pickedSpecies,
  placeholder: "Search species by name or source...",
- getCategory: name => (typeof speciesRecord === "function" ? speciesRecord(name)?.source : "") || "",
+ getCategory: name => (speciesRecord(name)?.source) || "",
  getPreview: formatSpeciesPreview,
  selectLabel: "Select",
  selectedLabel: "Selected",
@@ -632,7 +616,7 @@ function openChangeSpeciesModal(trigger = null) {
   const changed = normalizeName(name) !== normalizeName(pickedSpecies);
   pickedSpecies = name;
   if (changed) {
-  const nextSp = typeof speciesRecord === "function" ? speciesRecord(name) : null;
+  const nextSp = speciesRecord(name);
   if (!hasHalfHumanHeritageSpec(nextSp)) pickedParent = "";
   pickedSize = "";
   asiOptionIndex = 0;
@@ -646,15 +630,15 @@ function openChangeSpeciesModal(trigger = null) {
 
  const renderConfig = () => {
  configHost.replaceChildren();
- const sp = typeof speciesRecord === "function" ? speciesRecord(pickedSpecies) : null;
+ const sp = speciesRecord(pickedSpecies);
  if (!sp) {
   confirm.disabled = true;
   setSpeciesHint("Select a species first");
   return;
  }
 
- const isHeritage = typeof hasHalfHumanHeritageSpec === "function" && hasHalfHumanHeritageSpec(sp);
- const hh = isHeritage && typeof resolveHalfHumanHeritageSpec === "function"
+ const isHeritage = hasHalfHumanHeritageSpec(sp);
+ const hh = isHeritage
   ? resolveHalfHumanHeritageSpec(sp, pickedParent)
   : null;
 
@@ -673,13 +657,13 @@ function openChangeSpeciesModal(trigger = null) {
   value: hh?.parentKey || "",
   placeholder: "Search parent species...",
   getPreview: pKey => {
-   const rec = typeof resolveHalfHumanHeritageSpec === "function" ? resolveHalfHumanHeritageSpec(sp, pKey) : null;
+   const rec = resolveHalfHumanHeritageSpec(sp, pKey);
    if (!rec) return "";
    const lines = [];
    if (rec.inheritedTraitLabel) lines.push("**Inherited trait:** " + rec.inheritedTraitLabel);
    lines.push("**Speed:** " + rec.speed + " ft. · **Size:** " + rec.sizeOptions.join(" or "));
    if (rec.languages?.length) lines.push("**Languages:** " + rec.languages.join(", "));
-   const asiSum = typeof formatSpeciesAsiSpecSummary === "function" ? formatSpeciesAsiSpecSummary(sp, pKey) : "";
+   const asiSum = formatSpeciesAsiSpecSummary(sp, pKey);
    if (asiSum) lines.push("**ASI options:** " + asiSum);
    return lines.join("\n\n");
   },
@@ -739,9 +723,7 @@ function openChangeSpeciesModal(trigger = null) {
   appendText(asiSec, "p", "Previous species increases were not tracked separately; applying the new species increases directly to base ability scores.").className = "muted";
   }
 
-  asiRes = typeof resolveSpeciesAsiAllocation === "function"
-  ? resolveSpeciesAsiAllocation(sp, { halfHumanParent: pickedParent, optionIndex: asiOptionIndex, picks: asiPicks })
-  : { bonuses: {}, complete: true, remaining: 0, option: null, options: [] };
+  asiRes = resolveSpeciesAsiAllocation(sp, { halfHumanParent: pickedParent, optionIndex: asiOptionIndex, picks: asiPicks });
 
   if (asiRes.options.length > 1) {
   const optWrap = appendText(asiSec, "div", "");
@@ -850,9 +832,9 @@ function openChangeSpeciesModal(trigger = null) {
 
  form.addEventListener("submit", ev => {
  ev.preventDefault();
- const sp = typeof speciesRecord === "function" ? speciesRecord(pickedSpecies) : null;
+ const sp = speciesRecord(pickedSpecies);
  if (!sp) return;
- const asiRes = reallocateAsi && typeof resolveSpeciesAsiAllocation === "function"
+ const asiRes = reallocateAsi
   ? resolveSpeciesAsiAllocation(sp, { halfHumanParent: pickedParent, optionIndex: asiOptionIndex, picks: asiPicks })
   : null;
  if (hasHalfHumanHeritageSpec(sp) && !pickedParent) return;
@@ -879,7 +861,7 @@ function openChangeSpeciesModal(trigger = null) {
 
 function openChangeBackgroundModal(trigger = null) {
  if (!app.character?.profile || !app.character?.session || app.character.profile.isStatblock) return;
- if (typeof SW5E_BACKGROUNDS === "undefined" && typeof ensureLazyCatalogs === "function") {
+ if (typeof SW5E_BACKGROUNDS === "undefined") {
  return ensureLazyCatalogs(["backgrounds"]).then(() => openChangeBackgroundModal(trigger));
  }
  const { profile, session } = app.character;
@@ -917,7 +899,7 @@ function openChangeBackgroundModal(trigger = null) {
  configHost.className = "respecConfig";
 
  const formatBgPreview = name => {
- const bg = typeof backgroundRecord === "function" ? backgroundRecord(name) : null;
+ const bg = backgroundRecord(name);
  if (!bg) return "";
  const lines = [];
  if (bg.source) lines.push("**" + bg.source + "**");
@@ -934,7 +916,7 @@ function openChangeBackgroundModal(trigger = null) {
  options: allBgs.map(b => b.name),
  value: pickedBg,
  placeholder: "Search backgrounds by name or source...",
- getCategory: name => (typeof backgroundRecord === "function" ? backgroundRecord(name)?.source : "") || "",
+ getCategory: name => (backgroundRecord(name)?.source) || "",
  getPreview: formatBgPreview,
  selectLabel: "Select",
  selectedLabel: "Selected",
@@ -952,7 +934,7 @@ function openChangeBackgroundModal(trigger = null) {
 
  const renderConfig = () => {
  configHost.replaceChildren();
- const bg = typeof backgroundRecord === "function" ? backgroundRecord(pickedBg) : null;
+ const bg = backgroundRecord(pickedBg);
  if (!bg) {
   confirm.disabled = true;
   setBgHint("Select a background first");
@@ -968,11 +950,7 @@ function openChangeBackgroundModal(trigger = null) {
  if (bg.featureText) {
   const featWrap = appendText(featCard, "div", "");
   featWrap.className = "muted";
-  if (typeof renderFormattedRuleText === "function") {
   renderFormattedRuleText(featWrap, bg.featureText);
-  } else {
-  appendText(featWrap, "p", bg.featureText);
-  }
  }
  const specs = typeof backgroundChoiceSpecs === "function" ? backgroundChoiceSpecs(bg) : [];
  if (specs.length) {
@@ -1015,14 +993,14 @@ function openChangeBackgroundModal(trigger = null) {
   selected: pickedFeat ? [pickedFeat] : [],
   multi: false,
   getPreview: fn => {
-   const fr = typeof featRule === "function" ? featRule(fn) : null;
+   const fr = featRule(fn);
    if (!fr) return "";
    return (fr.prerequisite ? ("**Prerequisite:** " + fr.prerequisite + "\n\n") : "") + (fr.description || "");
   },
   isDisabled: fn => {
-   const fr = typeof featRule === "function" ? featRule(fn) : null;
+   const fr = featRule(fn);
    if (fr && !fr.repeatable && existingNonBg.has(normalizeName(fr.name))) return "Already owned";
-   if (fr && typeof checkFeatPrerequisite === "function") {
+   if (fr) {
    const pr = checkFeatPrerequisite(profile, session, fr);
    if (!pr.met) return pr.reason || fr.prerequisite || "Prerequisite not met";
    }
@@ -1042,7 +1020,7 @@ function openChangeBackgroundModal(trigger = null) {
 
  form.addEventListener("submit", ev => {
  ev.preventDefault();
- const bg = typeof backgroundRecord === "function" ? backgroundRecord(pickedBg) : null;
+ const bg = backgroundRecord(pickedBg);
  if (!bg) return;
  const chosenFeat = pickedFeat;
  dialog.close();
@@ -1060,11 +1038,11 @@ function openChangeBackgroundModal(trigger = null) {
 
 function openEditClassesModal(trigger = null) {
  if (!app?.character || app.character.profile?.isStatblock) return;
- if (typeof SW5E_CLASSES === "undefined" && typeof ensureLazyCatalogs === "function") {
+ if (typeof SW5E_CLASSES === "undefined") {
   return ensureLazyCatalogs(["classes"]).then(() => openEditClassesModal(trigger));
  }
  const { profile, session } = app.character;
- const initialClasses = (typeof characterClasses === "function" ? characterClasses(profile, session) : []).map(c => ({
+ const initialClasses = (characterClasses(profile, session)).map(c => ({
  name: c.name,
  levels: Math.max(1, Number(c.levels) || 1),
  archetype: c.archetype || "",
@@ -1083,12 +1061,12 @@ function openEditClassesModal(trigger = null) {
  .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
 
  const _formatClassPreview = (clsName) => {
- const rec = typeof classRecord === "function" ? classRecord(clsName) : null;
+ const rec = classRecord(clsName);
  if (!rec) return "";
  const lines = [
   "Hit Die: d" + (rec.hitDie || 8),
   rec.savingThrows?.length ? ("Starting Saves: " + rec.savingThrows.join(", ")) : "",
-  rec.multiclassPrerequisites?.length && typeof formatMulticlassPrerequisites === "function"
+  rec.multiclassPrerequisites?.length
   ? ("Multiclass Prerequisite: " + formatMulticlassPrerequisites(rec))
   : "",
   rec.multiclassProficiencies?.length ? ("Multiclass Proficiencies: " + rec.multiclassProficiencies.join(", ")) : "",
@@ -1112,7 +1090,7 @@ function openEditClassesModal(trigger = null) {
  const _formatHdSummary = (clsList) => {
  const map = new Map();
  for (const c of clsList) {
-  const rec = typeof classRecord === "function" ? classRecord(c.name) : null;
+  const rec = classRecord(c.name);
   const hd = Number(c.hitDie || rec?.hitDie) || 8;
   map.set(hd, (map.get(hd) || 0) + (Number(c.levels) || 1));
  }
@@ -1245,7 +1223,7 @@ function openEditClassesModal(trigger = null) {
   multi: false,
   getPreview: _formatClassPreview,
   onToggle: pickedName => {
-   const rec = typeof classRecord === "function" ? classRecord(pickedName) : null;
+   const rec = classRecord(pickedName);
    if (!rec) return;
    if (normalizeName(rec.name) !== normalizeName(draftClasses[0].name)) {
    draftClasses[0] = {
@@ -1292,7 +1270,7 @@ function openEditClassesModal(trigger = null) {
    multi: false,
    getPreview: _formatClassPreview,
    onToggle: pickedName => {
-   const rec = typeof classRecord === "function" ? classRecord(pickedName) : null;
+   const rec = classRecord(pickedName);
    if (!rec || totalLvl >= 20) return;
    draftClasses.push({
     name: rec.name,
@@ -1331,13 +1309,13 @@ function openEditClassesModal(trigger = null) {
  const simProf = structuredClone(profile);
  const simSess = structuredClone(session);
  const simRes = applyClassRespec(simProf, simSess, { classes: draftClasses, recalculateHp });
- const maxHpBefore = typeof hitPointMaximum === "function" ? hitPointMaximum(profile, session) : (Number(profile.hpDice) || 1);
+ const maxHpBefore = hitPointMaximum(profile, session);
  const maxHpAfter = simRes.ok ? simRes.maxHpAfter : maxHpBefore;
  const prevLevel = Number(profile.level) || 1;
  const hdBefore = _formatHdSummary(initialClasses);
  const hdAfter = _formatHdSummary(draftClasses);
- const startBeforeRec = typeof classRecord === "function" ? classRecord(initialClasses[0]?.name) : null;
- const startAfterRec = typeof classRecord === "function" ? classRecord(draftClasses.find(c => c.isStarting)?.name || draftClasses[0]?.name) : null;
+ const startBeforeRec = classRecord(initialClasses[0]?.name);
+ const startAfterRec = classRecord(draftClasses.find(c => c.isStarting)?.name || draftClasses[0]?.name);
  const savesBefore = (startBeforeRec?.savingThrows || []).join(", ") || "—";
  const savesAfter = (startAfterRec?.savingThrows || []).join(", ") || "—";
 
@@ -1356,7 +1334,7 @@ function openEditClassesModal(trigger = null) {
  addCell("Starting Saves", savesBefore, savesAfter);
 
  // Non-blocking Ch. 6 multiclass prerequisite note when multiclassed
- if (draftClasses.length > 1 && typeof checkClassMulticlassPrerequisite === "function") {
+ if (draftClasses.length > 1) {
   const unmet = [];
   for (const c of draftClasses) {
   const chk = checkClassMulticlassPrerequisite(profile, session, c.name);
@@ -1423,9 +1401,7 @@ function openEditSkillsModal(trigger = null) {
   const left = appendText(row, "div", "");
   left.className = "skillEditInfo";
   const titleLine = appendText(left, "div", "");
-  const linkEl = typeof createRuleLink === "function"
-  ? appendText(titleLine, "button", sk)
-  : appendText(titleLine, "span", sk);
+  const linkEl = appendText(titleLine, "button", sk);
   if (linkEl.tagName === "BUTTON") {
   linkEl.type = "button";
   linkEl.className = "ruleLink";
@@ -1435,7 +1411,7 @@ function openEditSkillsModal(trigger = null) {
   });
   }
   appendText(titleLine, "small", " (" + skills[sk] + ")").className = "muted";
-  const sumTxt = typeof skillSummaryLine === "function" ? skillSummaryLine(sk, { includeAbility: false }) : "";
+  const sumTxt = skillSummaryLine(sk, { includeAbility: false });
   if (sumTxt) appendText(left, "span", sumTxt).className = "pickerRowSub";
 
   const curVal = draft[sk] !== undefined ? draft[sk] : (baseTraining[sk] || 0);
@@ -1486,7 +1462,7 @@ function parseArchFeatureMeta(rawText, archName) {
  }
  const unlockLevel = nums.length ? nums[0] : 0;
  const badge = nums.length > 1 ? ("Levels " + nums.join(", ")) : nums.length === 1 ? ("Level " + nums[0]) : "";
- return {unlockLevel, badge, body: typeof stripRedundantArchetypeHeader === "function" ? stripRedundantArchetypeHeader(rawText, archName) : String(rawText || "")};
+ return {unlockLevel, badge, body: stripRedundantArchetypeHeader(rawText, archName)};
 }
 
 function appendOpenFeatureCard(parent, title, badgeText, rulesText, opts = {}) {
@@ -1519,7 +1495,7 @@ function appendOpenFeatureCard(parent, title, badgeText, rulesText, opts = {}) {
 function _appendProficiencyLinks(parent, rawText, category, sourceText) {
  const text = String(rawText || "").trim();
  if (!text) return;
- if (typeof isRawProficiencyPlaceholder === "function" && isRawProficiencyPlaceholder(text)) return;
+ if (isRawProficiencyPlaceholder(text)) return;
  const makeLink = (label, lookupName) => {
  const btn = document.createElement("button");
  btn.type = "button";
@@ -1528,9 +1504,7 @@ function _appendProficiencyLinks(parent, rawText, category, sourceText) {
  btn.dataset.profCategory = category;
  btn.dataset.profName = lookupName || label;
  btn.addEventListener("click", () => {
-  if (typeof openBinderProficiencyInfo === "function") {
   openBinderProficiencyInfo(lookupName || label, category, sourceText);
-  }
  });
  return btn;
  };
@@ -1590,7 +1564,7 @@ function renderBinderCharacterPages(profile, session) {
  // 1. Class overview & level-by-level features (single-class and multiclass)
  const clsOverview = getElementById("classOverviewCard");
  const clsFeatures = getElementById("classFeaturesCard");
- const clsEntries = typeof characterClasses === "function" ? characterClasses(profile, session) : [];
+ const clsEntries = characterClasses(profile, session);
  const isMulti = clsEntries.length > 1;
  const cls = classRecord(profile.className);
  if (clsOverview) {
@@ -1598,7 +1572,7 @@ function renderBinderCharacterPages(profile, session) {
  const head = appendText(clsOverview, "div", "");
  head.className = "binderCardHead";
  if (isMulti) {
-  const clsSummary = typeof formatClassSummary === "function" ? formatClassSummary(profile, session) : profile.className;
+  const clsSummary = formatClassSummary(profile, session);
   appendText(head, "h3", clsSummary + " · Total Level " + profile.level);
   const list = appendText(clsOverview, "div", "");
   list.className = "profList";
@@ -1606,11 +1580,7 @@ function renderBinderCharacterPages(profile, session) {
   const row = appendText(list, "div", "");
   row.className = "profRow";
   const cSpan = appendText(row, "span", "");
-  if (typeof createRuleLink === "function") {
-   cSpan.append(createRuleLink(cEntry.name, { kind: "class", name: cEntry.name }, { profile, session }), document.createTextNode(" · Level " + cEntry.levels + (cEntry.isStarting ? " (Starting)" : "")));
-  } else {
-   cSpan.textContent = cEntry.name + " · Level " + cEntry.levels + (cEntry.isStarting ? " (Starting)" : "");
-  }
+  cSpan.append(createRuleLink(cEntry.name, { kind: "class", name: cEntry.name }, { profile, session }), document.createTextNode(" · Level " + cEntry.levels + (cEntry.isStarting ? " (Starting)" : "")));
   const detail = [
    "Hit Die: d" + (cEntry.hitDie || 8),
    cEntry.isStarting && cEntry.record?.savingThrows?.length ? "Saves: " + cEntry.record.savingThrows.join(", ") : (!cEntry.isStarting ? "Multiclass" : ""),
@@ -1620,7 +1590,7 @@ function renderBinderCharacterPages(profile, session) {
   }
  } else {
   const h3 = appendText(head, "h3", "");
-  if (profile.className && typeof createRuleLink === "function") {
+  if (profile.className) {
   h3.append(createRuleLink(profile.className, { kind: "class", name: profile.className }, { profile, session }), document.createTextNode(" · Level " + profile.level));
   } else {
   h3.textContent = profile.className + " · Level " + profile.level;
@@ -1632,7 +1602,7 @@ function renderBinderCharacterPages(profile, session) {
   ].filter(Boolean).join(" · ");
   appendText(clsOverview, "p", meta).className = "muted";
  }
- if (!profile.isStatblock && typeof resolveClassArtwork === "function" && typeof createArtworkFigure === "function") {
+ if (!profile.isStatblock) {
   const binderClsNames = isMulti ? clsEntries.map(c => c.name) : (profile.className ? [profile.className] : []);
   const artStrip = document.createElement("div");
   artStrip.id = "binderClassArtwork";
@@ -1676,12 +1646,12 @@ function renderBinderCharacterPages(profile, session) {
   lvlBtn.id = "binderLevelUpBtn";
   lvlBtn.className = "rowBtn";
   lvlBtn.addEventListener("click", ev => {
-  if (typeof openLevelUpShell === "function") openLevelUpShell(ev.currentTarget);
+  openLevelUpShell(ev.currentTarget);
   });
  }
  if (!profile.isStatblock) {
   const startEntry = clsEntries.find(e => e.isStarting) || (cls ? { name: cls.name, record: cls } : null);
-  const startToolSpec = (startEntry?.record && typeof startingClassToolChoiceSpec === "function")
+  const startToolSpec = (startEntry?.record)
   ? startingClassToolChoiceSpec(startEntry.record)
   : null;
   if (startToolSpec) {
@@ -1708,7 +1678,7 @@ function renderBinderCharacterPages(profile, session) {
   }
   }
  }
- const consularLvl = typeof classLevelOf === "function" ? classLevelOf(profile, "Consular") : (normalizeName(profile.className) === "consular" ? (profile.level || 1) : 0);
+ const consularLvl = classLevelOf(profile, "Consular");
  if (consularLvl >= 3) {
   const curAff = session.forceAffinity || "";
   const affRow = appendText(clsOverview, "div", "");
@@ -1726,11 +1696,11 @@ function renderBinderCharacterPages(profile, session) {
   if (typeof openForceAffinityPicker === "function") openForceAffinityPicker(ev.currentTarget);
   });
  }
- const guardianLvl = typeof classLevelOf === "function" ? classLevelOf(profile, "Guardian") : (normalizeName(profile.className) === "guardian" ? (profile.level || 1) : 0);
+ const guardianLvl = classLevelOf(profile, "Guardian");
  if (guardianLvl >= 1) {
   const curCf = session.channelForceChoice || "";
   const gSc = effectiveScores(profile, session);
-  const cfCast = typeof castingStats === "function" ? castingStats(profile, session) : {};
+  const cfCast = castingStats(profile, session);
   const cfDC = cfCast.forceDC || (8 + (profile.proficiency || 2) + Math.max(modifier(gSc.Wisdom), modifier(gSc.Charisma)));
   const causeDmg = guardianLvl + Math.max(1, modifier(gSc.Charisma));
   const aidHeal = guardianLvl + Math.max(1, modifier(gSc.Wisdom));
@@ -1739,7 +1709,7 @@ function renderBinderCharacterPages(profile, session) {
   const cfInfo = appendText(cfRow, "div", "");
   appendText(cfInfo, "strong", curCf ? ("Channel the Force: " + curCf) : "Channel the Force");
   appendText(cfInfo, "p", curCf === "Cause Harm"
-  ? ("Action · 60 ft · Constitution save DC " + cfDC + " for " + causeDmg + " necrotic damage (half on pass).")
+  ? ("Action · 60 ft · Constitution save DC " + cfDC + " for " + causeDmg + " necrotic damage (half on success).")
   : curCf === "Lend Aid"
    ? ("Bonus action · Touch · Heal " + aidHeal + " HP, or neutralize one poison or disease.")
    : ("Choose your starting 1st-level Guardian Channel the Force effect (Cause Harm: DC " + cfDC + ", " + causeDmg + " necrotic; or Lend Aid: heal " + aidHeal + " HP).")).className = "muted";
@@ -1798,7 +1768,7 @@ function renderBinderCharacterPages(profile, session) {
  if (isMulti) {
   for (const cEntry of clsEntries) {
   appendText(clsFeatures, "h3", cEntry.name + " Features (L1–L" + cEntry.levels + ")");
-  const feats = typeof classFeaturesForClass === "function" ? classFeaturesForClass(cEntry.name, cEntry.levels) : [];
+  const feats = classFeaturesForClass(cEntry.name, cEntry.levels);
   if (!feats.length) {
    appendText(clsFeatures, "p", "No class features found for " + cEntry.name + ".").className = "muted";
   } else {
@@ -1844,7 +1814,7 @@ function renderBinderCharacterPages(profile, session) {
   archHead.className = "binderCardHead";
   const headingText = archName || ((isMulti ? (cEntry.name + " · ") : "") + (cEntry.archetypeFlavor || "Archetype") + " (Not selected)");
   const archH3 = appendText(archHead, "h3", "");
-  if (arch && typeof createRuleLink === "function") {
+  if (arch) {
   archH3.append(createRuleLink(arch.name, { kind: "archetype", name: arch.name, className: cEntry.name }, { profile, session }));
   } else {
   archH3.textContent = headingText;
@@ -1859,7 +1829,7 @@ function renderBinderCharacterPages(profile, session) {
   }
   if (arch) {
   appendText(card, "p", (cEntry.archetypeFlavor || "Archetype") + " for " + cEntry.name + " · Level " + cEntry.levels).className = "muted";
-  if (!profile.isStatblock && typeof resolveArchetypeArtwork === "function" && typeof createArtworkFigure === "function") {
+  if (!profile.isStatblock) {
    const aArt = resolveArchetypeArtwork(arch.name, cEntry.name);
    if (aArt) {
    const aStrip = document.createElement("div");
@@ -1886,9 +1856,7 @@ function renderBinderCharacterPages(profile, session) {
   const unlocked = [];
   const upcoming = [];
   for (const heading of (arch.features || [])) {
-   const text = typeof archetypeFeatureRule === "function"
-   ? archetypeFeatureRule(arch.name, cEntry.name, heading)
-   : approachRule(profile, session, heading);
+   const text = archetypeFeatureRule(arch.name, cEntry.name, heading);
    if (!text) continue;
    const meta = parseArchFeatureMeta(text, arch.name);
    if (meta.unlockLevel > cEntry.levels) upcoming.push({heading, ...meta});
@@ -1962,11 +1930,11 @@ function renderBinderCharacterPages(profile, session) {
   const k = normalizeName(name);
   if (archHeadings.has(k)) return true;
   if (/^(force\s*affinity\b.*|ashla|bendu|bogan|force.?empowered casting)$/i.test(k)) return true;
-  if (typeof classOptionRule === "function" && classOptionRule(name)) return true;
-  if (typeof fightingStyleRule === "function" && fightingStyleRule(name)) return true;
-  if (typeof fightingMasteryRule === "function" && fightingMasteryRule(name)) return true;
-  if (typeof lightsaberFormRule === "function" && lightsaberFormRule(name)) return true;
-  if (typeof maneuverRule === "function" && maneuverRule(name)) return true;
+  if (classOptionRule(name)) return true;
+  if (fightingStyleRule(name)) return true;
+  if (fightingMasteryRule(name)) return true;
+  if (lightsaberFormRule(name)) return true;
+  if (maneuverRule(name)) return true;
   return false;
  };
  const extras = (profile.customFeatures || []).filter(entry => !isManagedElsewhere(entry.name));
@@ -1984,7 +1952,7 @@ function renderBinderCharacterPages(profile, session) {
  const bgRoot = getElementById("backgroundContent");
  if (bgRoot) {
  bgRoot.replaceChildren();
- const spRec = typeof speciesRecord === "function" ? speciesRecord(profile.species) : null;
+ const spRec = speciesRecord(profile.species);
  if (spRec || !profile.isStatblock) {
   const spCard = appendText(bgRoot, "div", "");
   spCard.className = "binderCard";
@@ -1993,7 +1961,7 @@ function renderBinderCharacterPages(profile, session) {
   const spTitleWrap = appendText(spHead, "div", "");
   spTitleWrap.className = "respecHeaderGroup";
   const spH3 = appendText(spTitleWrap, "h3", "");
-  if (spRec && typeof createRuleLink === "function") {
+  if (spRec) {
   spH3.append(createRuleLink(spRec.name, { kind: "species", name: spRec.name }, { profile, session }), document.createTextNode(spRec.size ? " · " + spRec.size : ""));
   } else {
   spH3.textContent = spRec ? (spRec.name + (spRec.size ? " · " + spRec.size : "")) : "Species";
@@ -2005,23 +1973,23 @@ function renderBinderCharacterPages(profile, session) {
   spChangeBtn.setAttribute("aria-haspopup", "dialog");
   spChangeBtn.addEventListener("click", ev => openChangeSpeciesModal(ev.currentTarget));
   }
-  if (spRec && !profile.isStatblock && typeof mountSpeciesArtworkAsync === "function") {
+  if (spRec && !profile.isStatblock) {
   const spArtHost = document.createElement("div");
   spArtHost.id = "binderSpeciesArtwork";
   spArtHost.className = "swArtSlot swArtSlot--binder";
   spArtHost.hidden = true;
   spHead.append(spArtHost);
-  const heritageName = typeof resolveSpeciesHeritageName === "function" ? resolveSpeciesHeritageName(profile) : "";
+  const heritageName = resolveSpeciesHeritageName(profile);
   mountSpeciesArtworkAsync(spArtHost, spRec.name, heritageName, {
    variant: "binder"
   });
   }
-  const heritageRec = spRec && typeof resolveSpeciesHeritageRecord === "function" ? resolveSpeciesHeritageRecord(profile) : null;
+  const heritageRec = spRec ? resolveSpeciesHeritageRecord(profile) : null;
   if (heritageRec?.parentKey) {
   const hhRow = appendText(spCard, "div", "");
   hhRow.className = "profRow";
   const hhLabel = appendText(hhRow, "span", "Heritage: ");
-  if (heritageRec.parentSpecies && typeof createRuleLink === "function") {
+  if (heritageRec.parentSpecies) {
    hhLabel.append(createRuleLink(heritageRec.parentSpecies.name, { kind: "species", name: heritageRec.parentSpecies.name }, { profile, session }));
   } else {
    hhLabel.append(document.createTextNode(heritageRec.parentKey));
@@ -2106,7 +2074,7 @@ function renderBinderCharacterPages(profile, session) {
  const bgHead = appendText(bgCard, "div", "");
  bgHead.className = "binderCardHead";
  const bgH3 = appendText(bgHead, "h3", "");
- if (profile.background && typeof createRuleLink === "function") {
+ if (profile.background) {
   bgH3.append(createRuleLink(profile.background, { kind: "background", name: profile.background }, { profile, session }));
  } else {
   bgH3.textContent = profile.background || "Background";
@@ -2118,7 +2086,7 @@ function renderBinderCharacterPages(profile, session) {
   bgChangeBtn.setAttribute("aria-haspopup", "dialog");
   bgChangeBtn.addEventListener("click", ev => openChangeBackgroundModal(ev.currentTarget));
  }
- const bgRec = typeof backgroundRecord === "function" ? backgroundRecord(profile.background) : null;
+ const bgRec = backgroundRecord(profile.background);
  if (profile.backgroundFeature?.name) {
   appendOpenFeatureCard(bgCard, profile.backgroundFeature.name, "Background Feature", profile.backgroundFeature.text || "");
  } else if (bgRec?.featureName) {
@@ -2175,7 +2143,7 @@ function renderBinderCharacterPages(profile, session) {
  });
 
  // Skill Proficiencies summary & editor card
- const effTr = typeof effectiveTraining === "function" ? effectiveTraining(profile, session) : {};
+ const effTr = effectiveTraining(profile, session);
  const trainedSkills = Object.entries(effTr)
   .filter(([, r]) => r > 0)
   .sort(([a], [b]) => a.localeCompare(b));
@@ -2209,11 +2177,9 @@ function renderBinderCharacterPages(profile, session) {
   }
  }
 
- const normChars = typeof normalizeCharacteristics === "function"
-  ? normalizeCharacteristics(profile.characteristics)
-  : (profile.characteristics || {});
- const ord = typeof CHARACTERISTIC_ORDER !== "undefined" ? CHARACTERISTIC_ORDER : [];
- const lbls = typeof CHARACTERISTIC_LABELS !== "undefined" ? CHARACTERISTIC_LABELS : {};
+ const normChars = normalizeCharacteristics(profile.characteristics);
+ const ord = CHARACTERISTIC_ORDER;
+ const lbls = CHARACTERISTIC_LABELS;
  const charEntries = Object.entries(normChars)
   .filter(([, v]) => v)
   .sort(([a], [b]) => {
@@ -2321,7 +2287,7 @@ function _senseExplanation(senseStr) {
 }
 
 function sizeFormulaSpec(sz) {
- const info = (typeof SW5E_SIZE_RULES !== "undefined" && SW5E_SIZE_RULES[sz]) || { space: "5 × 5 ft", carry: "×1 normal" };
+ const info = (SW5E_SIZE_RULES[sz]) || { space: "5 × 5 ft", carry: "×1 normal" };
  const order = ["Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan"];
  const idx = order.indexOf(sz);
  const grappleMax = idx >= 0 && idx < order.length - 1 ? order[idx + 1] : "Gargantuan";
@@ -2422,7 +2388,7 @@ function renderDefensePills(defense, profile, session, opts = {}) {
   });
   if (_onEndNote && typeof notice !== "undefined") {
    notice = "Ended concentration on " + concName + " — " + _onEndNote;
-   if (typeof renderFeedback === "function") renderFeedback();
+   if (typeof _syncFeedbackToast === "function") _syncFeedbackToast(notice);
   }
   });
  const onDropAllConc = typeof opts.onDropAllConcentration === "function"
@@ -2438,7 +2404,7 @@ function renderDefensePills(defense, profile, session, opts = {}) {
   });
   if (_onEndNote && typeof notice !== "undefined") {
    notice = "Ended dual concentration — " + _onEndNote;
-   if (typeof renderFeedback === "function") renderFeedback();
+   if (typeof _syncFeedbackToast === "function") _syncFeedbackToast(notice);
   }
   });
 
@@ -2450,23 +2416,23 @@ function renderDefensePills(defense, profile, session, opts = {}) {
  el.addEventListener("click", onClick);
  return el;
  };
- const concList = typeof activeConcentrations === "function" ? activeConcentrations(session) : [session.concentration, session.concentration2].filter(Boolean);
+ const concList = activeConcentrations(session);
  const isDualConc = concList.length >= 2;
  const dualCombinedLevels = isDualConc ? concList.reduce((sum, name) => {
  const eff = (session.effects || []).find(e => e.fromConcentration && normalizeName(e.name) === normalizeName(name));
- const p = typeof powerRule === "function" ? powerRule(name) : null;
+ const p = powerRule(name);
  return sum + Number(eff?.castLevel ?? p?.level ?? 0);
  }, 0) : 0;
  for (const concName of concList) {
  const concPill = addDefPill((isDualConc ? "Dual Conc: " : "Concentrating: ") + concName, "is-concentration", ev => {
-  const pwr = typeof powerRule === "function" ? powerRule(concName) : null;
+  const pwr = powerRule(concName);
   const conSave = savingThrowTotal(profile, session, "Constitution", c, effMods);
   const concEff = (session.effects || []).find(e => normalizeName(e.name) === normalizeName(concName));
   const concLinkSource = pwr
   ? { kind: "power", name: concName }
   : (concEff?.source || { kind: "power", name: concName });
   const facts = [
-  [pwr ? "Power" : "Effect", typeof createRuleLink === "function" ? createRuleLink(concName, concLinkSource, { profile, session }) : concName],
+  [pwr ? "Power" : "Effect", createRuleLink(concName, concLinkSource, { profile, session })],
   ["Duration", pwr?.duration || (concEff?.durationSpec && typeof formatDurationSpec === "function" ? formatDurationSpec(concEff.durationSpec) : "") || "Concentration"],
   ...(isDualConc ? [
    ["Other active power", concList.find(n => n !== concName) || ""],
@@ -2474,9 +2440,9 @@ function renderDefensePills(defense, profile, session, opts = {}) {
   ] : [])
   ];
   const actions = [];
-  if (pwr && typeof showPowerInfo === "function") {
+  if (pwr) {
   actions.push({ label: "Full power rules", onClick: () => showPowerInfo(pwr) });
-  } else if (concEff?.source && typeof openRuleElement === "function" && typeof resolveRuleElement === "function" && resolveRuleElement(concEff.source, profile, session, { skipChain: true })) {
+  } else if (concEff?.source && resolveRuleElement(concEff.source, profile, session, { skipChain: true })) {
   actions.push({ label: "Full rules", onClick: () => openRuleElement(concEff.source, { profile, session }) });
   }
   actions.push({
@@ -2492,7 +2458,7 @@ function renderDefensePills(defense, profile, session, opts = {}) {
   });
   }
   const dmgBaseDC = isDualConc ? (10 + dualCombinedLevels) : 10;
-  const dualEffInfo = isDualConc && typeof resolveCastingEffects === "function" ? resolveCastingEffects(profile, session) : null;
+  const dualEffInfo = isDualConc ? resolveCastingEffects(profile, session) : null;
   const dualPopoverText = dualEffInfo?.dualConcentrationNote
   ? ((dualEffInfo.dualConcentrationSource ? dualEffInfo.dualConcentrationSource + ": " : "") + dualEffInfo.dualConcentrationNote)
   : "Spend your Action each round to maintain both powers; end-of-turn Constitution saving throw (DC 10 + complete rounds) or drop one as a free action. Failing a concentration saving throw ends both powers.";
@@ -2500,14 +2466,14 @@ function renderDefensePills(defense, profile, session, opts = {}) {
   ? dualPopoverText
   : "Casting another concentration power, becoming Incapacitated, or failing a Constitution saving throw after taking damage ends concentration.", actions, {
   rule: "max(" + dmgBaseDC + ", floor(Damage / 2))",
-  equation: "Constitution save " + signed(conSave.total) + " vs DC max(" + dmgBaseDC + ", floor(Damage / 2))"
+  equation: "Constitution save " + (conSave.displayTotal || (formatToHitDisplay(conSave.total, conSave.saveBonusDice))) + " vs DC max(" + dmgBaseDC + ", floor(Damage / 2))"
   });
  }, "Inspect or drop concentration on " + concName);
- if (concPill && typeof prependUiIcon === "function") {
+ if (concPill) {
   prependUiIcon(concPill, "concentration", { className: "swUiIcon--pill" });
  }
  }
- const carryNow = (!opts.skipEncumbrance && typeof carryingStats === "function") ? carryingStats(profile, session) : null;
+ const carryNow = (!opts.skipEncumbrance) ? carryingStats(profile, session) : null;
  const openCarryPopover = trigger => {
  if (!carryNow) return;
  const nextMode = carryNow.mode === "variant" ? "Standard" : "Variant";
@@ -2528,7 +2494,7 @@ function renderDefensePills(defense, profile, session, opts = {}) {
   wrap.append(document.createTextNode(" · "));
   carryNow.exemptSources.forEach((es, idx) => {
    if (idx > 0) wrap.append(document.createTextNode(", "));
-   if (typeof createRuleLink === "function" && es.sourceObj) {
+   if (es.sourceObj) {
    wrap.append(createRuleLink(es.label, es.sourceObj, { profile, session }));
    } else {
    wrap.append(document.createTextNode(es.label));
@@ -2550,9 +2516,7 @@ function renderDefensePills(defense, profile, session, opts = {}) {
   {
   label: "Switch to " + nextMode,
   onClick: () => update("Switched encumbrance mode", next => {
-   const curMode = typeof normalizeEncumbranceMode === "function"
-   ? normalizeEncumbranceMode(next.encumbranceMode)
-   : (next.encumbranceMode === "variant" ? "variant" : "standard");
+   const curMode = normalizeEncumbranceMode(next.encumbranceMode);
    next.encumbranceMode = curMode === "variant" ? "standard" : "variant";
   })
   }
@@ -2568,11 +2532,9 @@ function renderDefensePills(defense, profile, session, opts = {}) {
  addDefPill("Encumbered (−10 ft)", "is-bonus", ev => openCarryPopover(ev.currentTarget), "View carrying capacity breakdown");
  }
  if (def.vulnerabilities?.length) {
- const vulnIconKey = typeof resolveDamageTypeIconKey === "function"
-  ? (def.vulnerabilities.map(resolveDamageTypeIconKey).find(Boolean) || "")
-  : "";
+ const vulnIconKey = def.vulnerabilities.map(resolveDamageTypeIconKey).find(Boolean) || "";
  const vulnPill = addDefPill("Vulnerable: " + def.vulnerabilities.join(", "), "is-vulnerability", ev => {
-  const defEff = typeof resolveDefenseEffects === "function" ? resolveDefenseEffects(profile, session) : null;
+  const defEff = resolveDefenseEffects(profile, session);
   const facts = def.vulnerabilities.map(v => {
   const srcs = [];
   const seenS = new Set();
@@ -2585,20 +2547,20 @@ function renderDefensePills(defense, profile, session, opts = {}) {
   if ((sp?.vulnerabilities || []).some(x => x.toLowerCase() === v.toLowerCase())) addSrc(profile.species, { kind: "species", name: profile.species });
   if (sb && (sb.damageVulnerabilities || []).some(x => String(x || "").toLowerCase() === v.toLowerCase())) addSrc(sb.name, sbSourceObj);
   for (const r of (defEff?.vulnerabilities || [])) if (r.damageType?.toLowerCase() === v.toLowerCase()) addSrc(r.source, r.sourceObj || r.source);
-  return [v.charAt(0).toUpperCase() + v.slice(1), srcs.length ? (typeof renderSourceLinks === "function" ? renderSourceLinks(srcs, { profile, session }) : srcs.map(s => s.label).join(", ")) : "Species / Active effect"];
+  return [v.charAt(0).toUpperCase() + v.slice(1), srcs.length ? (renderSourceLinks(srcs, { profile, session })) : "Species / Active effect"];
   });
   showMathPopover(ev.currentTarget, "Damage Vulnerabilities", facts, "SW5e Player's Handbook Ch. 9: Vulnerability doubles damage taken after flat reductions (such as Absorptive armor) and before active reactions like Parry.");
  }, "View vulnerability sources and rules");
- if (vulnPill && vulnIconKey && typeof prependUiIcon === "function") {
+ if (vulnPill && vulnIconKey) {
   prependUiIcon(vulnPill, vulnIconKey, { className: "swUiIcon--pill", hostClass: "has-ui-icon" });
  }
  }
  if (hasResistance) {
- const resIconKey = (!c.petrified && typeof resolveDamageTypeIconKey === "function")
+ const resIconKey = (!c.petrified)
   ? (allResistances.map(r => resolveDamageTypeIconKey(String(r).replace(/\s*\([^)]*\)$/, ""))).find(Boolean) || "")
   : "";
  const resPill = addDefPill("Resists: " + (c.petrified ? "all damage" : allResistances.join(", ")), "is-resistance", ev => {
-  const defEff = typeof resolveDefenseEffects === "function" ? resolveDefenseEffects(profile, session) : null;
+  const defEff = resolveDefenseEffects(profile, session);
   const list = c.petrified ? ["all damage"] : allResistances;
   const facts = list.map(rName => {
   const baseRName = String(rName).replace(/\s*\([^)]*\)$/, "").toLowerCase();
@@ -2615,22 +2577,22 @@ function renderDefensePills(defense, profile, session, opts = {}) {
   if ((sp?.resistances || []).some(x => x.toLowerCase() === baseRName)) addSrc(profile.species, { kind: "species", name: profile.species });
   if (sb && (sb.damageResistances || []).some(x => String(x || "").toLowerCase() === baseRName)) addSrc(sb.name, sbSourceObj);
   for (const r of (defEff?.resistances || [])) if (r.damageType?.toLowerCase() === baseRName) addSrc(r.source, r.sourceObj || r.source);
-  return [rName.charAt(0).toUpperCase() + rName.slice(1), srcs.length ? (typeof renderSourceLinks === "function" ? renderSourceLinks(srcs, { profile, session }) : srcs.map(s => s.label).join(", ")) : "Feature / Active effect"];
+  return [rName.charAt(0).toUpperCase() + rName.slice(1), srcs.length ? (renderSourceLinks(srcs, { profile, session })) : "Feature / Active effect"];
   });
   showMathPopover(ev.currentTarget, "Damage Resistances", facts, "SW5e Player's Handbook Ch. 9: Resistance halves damage (rounded down) after flat modifiers like Absorptive or Defense Mastery. Multiple resistances to the same type do not stack.");
  }, "View resistance sources and rules");
- if (resPill && resIconKey && typeof prependUiIcon === "function") {
+ if (resPill && resIconKey) {
   prependUiIcon(resPill, resIconKey, { className: "swUiIcon--pill", hostClass: "has-ui-icon" });
  }
  }
  const allImmunities = [...new Set([...(def.immunities || []), ...(def.conditionImmunities || [])])];
  if (allImmunities.length) {
  const immIconKey = allImmunities.map(x =>
-  (typeof resolveDamageTypeIconKey === "function" ? resolveDamageTypeIconKey(x) : "") ||
-  (typeof resolveConditionIconKey === "function" ? resolveConditionIconKey(x) : "")
+  (resolveDamageTypeIconKey(x)) ||
+  (resolveConditionIconKey(x))
  ).find(Boolean) || "";
  const immPill = addDefPill("Immune: " + allImmunities.join(", "), "is-immunity", ev => {
-  const defEff = typeof resolveDefenseEffects === "function" ? resolveDefenseEffects(profile, session) : null;
+  const defEff = resolveDefenseEffects(profile, session);
   const facts = allImmunities.map(imName => {
   const srcs = [];
   const seenS = new Set();
@@ -2650,12 +2612,12 @@ function renderDefensePills(defense, profile, session, opts = {}) {
   const valNode = (() => {
    if (!srcs.length && !isCondIm) return "Species / Feature / Active effect";
    const wrap = document.createElement("span");
-   if (srcs.length && typeof renderSourceLinks === "function") {
+   if (srcs.length) {
    wrap.append(renderSourceLinks(srcs, { profile, session }));
    } else if (srcs.length) {
    wrap.append(document.createTextNode(srcs.map(s => s.label).join(", ")));
    }
-   if (isCondIm && typeof createRuleLink === "function") {
+   if (isCondIm) {
    if (srcs.length) wrap.append(document.createTextNode(" · "));
    wrap.append(createRuleLink(capIm + " rules", { kind: "condition", name: capIm }, { profile, session }));
    }
@@ -2665,11 +2627,11 @@ function renderDefensePills(defense, profile, session, opts = {}) {
   });
   showMathPopover(ev.currentTarget, "Immunities", facts, "You take 0 damage from listed damage types and cannot suffer listed conditions.");
  }, "View immunity sources");
- if (immPill && immIconKey && typeof prependUiIcon === "function") {
+ if (immPill && immIconKey) {
   prependUiIcon(immPill, immIconKey, { className: "swUiIcon--pill", hostClass: "has-ui-icon" });
  }
  }
- const _defEffNow = typeof resolveDefenseEffects === "function" ? resolveDefenseEffects(profile, session) : null;
+ const _defEffNow = resolveDefenseEffects(profile, session);
  const _activeDRs = [];
  if (traits.medHeavyArmorDmgReduction && armor.armor && (armor.armor.armor === "Medium" || armor.armor.armor === "Heavy") && !armor.armorNonproficient) {
  _activeDRs.push({ label: "Defense Mastery", amount: traits.medHeavyArmorDmgReduction, types: "weapon", minDamage: 1, sourceObj: { kind: "fightingMastery", name: "Defense Mastery" } });
@@ -2689,7 +2651,7 @@ function renderDefensePills(defense, profile, session, opts = {}) {
  addDefPill(drPillText, "is-resistance", ev => {
   const facts = _activeDRs.map(d => {
   const desc = "−" + d.amount + " " + d.types + " damage (min " + d.minDamage + ")";
-  if (typeof createRuleLink === "function" && d.sourceObj) {
+  if (d.sourceObj) {
    const wrap = document.createElement("span");
    wrap.append(createRuleLink(d.label, d.sourceObj, { profile, session }), document.createTextNode(" · " + desc));
    return [d.label, wrap];
@@ -2727,7 +2689,7 @@ function renderDefensePills(defense, profile, session, opts = {}) {
   if (!matchSrcs.length && sb && sbSourceObj) {
    addSenseSrc(sb.name, sbSourceObj);
   }
-  if (matchSrcs.length && typeof renderSourceLinks === "function") {
+  if (matchSrcs.length) {
    const wrap = document.createElement("span");
    wrap.append(renderSourceLinks(matchSrcs, { profile, session }), document.createTextNode(" · " + exp));
    return [sn, wrap];
@@ -2740,9 +2702,7 @@ function renderDefensePills(defense, profile, session, opts = {}) {
   showMathPopover(ev.currentTarget, "Special Senses", facts, "Passive Perception (" + pPerc + ") and Passive Investigation (" + pInv + ") apply within your visible/sensory range.");
  }, "View special senses definitions");
  }
- const _interpDef = (txt, iOpts = null) => (typeof interpolateRuleTokens === "function"
- ? interpolateRuleTokens(txt || "", profile, session, iOpts)
- : String(txt || ""));
+ const _interpDef = (txt, iOpts = null) => (interpolateRuleTokens(txt || "", profile, session, iOpts));
  if (def.rollModifiers.length) {
  const liveRollMods = def.rollModifiers.map(m => _interpDef(m));
  addDefPill("Active bonuses: " + liveRollMods.join("; "), "is-bonus", ev => {
@@ -2750,7 +2710,7 @@ function renderDefensePills(defense, profile, session, opts = {}) {
   showMathPopover(ev.currentTarget, "Active Roll Modifiers", facts, "Granted by your currently active effects, powers, maneuvers, or features.");
  }, "View active roll modifiers");
  }
- const zeroHp = typeof resolveZeroHpStoppers === "function" ? resolveZeroHpStoppers(profile, session) : null;
+ const zeroHp = resolveZeroHpStoppers(profile, session);
  if (zeroHp?.ready?.length) {
  const zLabel = zeroHp.ready.length === 1
   ? ("0 HP: " + zeroHp.ready[0].name)
@@ -2765,7 +2725,7 @@ function renderDefensePills(defense, profile, session, opts = {}) {
   const zNote = s.note ? _interpDef(s.note) : "";
   const zText = status + (zNote ? " — " + zNote : "");
   const zSrc = s.sourceObj || s.source;
-  if (typeof createRuleLink === "function" && zSrc) {
+  if (zSrc) {
    const wrap = document.createElement("span");
    const zLabelText = (typeof zSrc === "object" && zSrc.name) ? zSrc.name : (typeof zSrc === "string" ? zSrc : s.name);
    wrap.append(createRuleLink(zLabelText, zSrc, { profile, session }), document.createTextNode(" · " + zText));
@@ -2795,7 +2755,7 @@ function renderDefensePills(defense, profile, session, opts = {}) {
   ...(c.incomingAdvantageSources || [])
  ];
  const disadvList = [...(c.incomingDisadvantageSources || [])];
- const lkInc = txt => (typeof _linkTextSources === "function" ? _linkTextSources(txt, profile, session) : txt);
+ const lkInc = txt => (_linkTextSources(txt, profile, session));
  const elusiveFact = c.elusiveActive ? (() => {
   if (typeof createRuleLink === "function") {
   const wrap = document.createElement("span");
@@ -2810,7 +2770,7 @@ function renderDefensePills(defense, profile, session, opts = {}) {
   trList.forEach((tr, idx) => {
   if (idx > 0) wrap.append(document.createTextNode("; "));
   const txt = _interpDef(tr.note || fallbackText);
-  if (typeof createRuleLink === "function" && tr.sourceObj) {
+  if (tr.sourceObj) {
    wrap.append(createRuleLink(tr.source || "Property", tr.sourceObj, { profile, session }), document.createTextNode(": " + txt));
   } else {
    wrap.append(document.createTextNode((tr.source ? tr.source + ": " : "") + txt));
@@ -2830,7 +2790,7 @@ function renderDefensePills(defense, profile, session, opts = {}) {
   ["Max damage reroll", mkTraitFact(regulatedTraits, "Attackers must reroll maximum weapon damage dice")]
  ], ""));
  }
- const _defNotes = typeof resolveContextualNotes === "function" ? resolveContextualNotes(profile, session, "defenses") : [];
+ const _defNotes = resolveContextualNotes(profile, session, "defenses");
  const _seenDefPillLabels = new Set();
  const _seenDefSources = new Set();
  for (const dn of _defNotes) {
@@ -2851,11 +2811,11 @@ function renderDefensePills(defense, profile, session, opts = {}) {
   ? { kind: "classFeature", name: dn.title, className: dn.source }
   : (dn.sourceObj || (dn.source ? { kind: dn.sourceKind || "", name: dn.source } : null));
   const srcLabelText = dn.title || dn.source || "Feature";
-  const srcNode = (typeof createRuleLink === "function" && dnSrc)
+  const srcNode = (dnSrc)
   ? createRuleLink(srcLabelText, dnSrc, { profile, session })
   : srcLabelText;
   const castLbl = Number.isFinite(dn.castLevel) && dn.castLevel > 0
-  ? ((typeof formatOrdinalLevel === "function" ? formatOrdinalLevel(dn.castLevel) : String(dn.castLevel)) + " level")
+  ? ((formatOrdinalLevel(dn.castLevel)) + " level")
   : "";
   showMathPopover(ev.currentTarget, pLbl, [
   ["Rule", _interpDef(dn.text || "", dnOpts)],
@@ -2869,7 +2829,7 @@ function renderDefensePills(defense, profile, session, opts = {}) {
  if (pr.sourceObj?.kind !== "activePower") continue;
  const prSrcKey = normalizeName(pr.source || pr.sourceObj?.name || "");
  if (prSrcKey && _seenDefSources.has(prSrcKey)) continue;
- const prPower = typeof powerRule === "function" ? powerRule(pr.source || pr.sourceObj?.name || "") : null;
+ const prPower = powerRule(pr.source || pr.sourceObj?.name || "");
  const prOpts = prPower ? { power: prPower, alignment: prPower.alignment || "" } : null;
  const prLbl = _interpDef(pr.pillLabel || "", prOpts).trim();
  if (!prLbl) continue;
@@ -2878,11 +2838,11 @@ function renderDefensePills(defense, profile, session, opts = {}) {
  _seenDefPillLabels.add(pKey);
  if (prSrcKey) _seenDefSources.add(prSrcKey);
  addDefPill(prLbl, "is-bonus", ev => {
-  const srcNode = (typeof createRuleLink === "function" && pr.sourceObj)
+  const srcNode = (pr.sourceObj)
   ? createRuleLink(pr.source || pr.sourceObj.name, pr.sourceObj, { profile, session })
   : (pr.source || "Active power");
   const castLbl = Number.isFinite(pr.castLevel) && pr.castLevel > 0
-  ? ((typeof formatOrdinalLevel === "function" ? formatOrdinalLevel(pr.castLevel) : String(pr.castLevel)) + " level")
+  ? ((formatOrdinalLevel(pr.castLevel)) + " level")
   : "";
   showMathPopover(ev.currentTarget, prLbl, [
   ["Rule", _interpDef(pr.note || "", prOpts)],
@@ -2898,7 +2858,7 @@ function renderDefensePills(defense, profile, session, opts = {}) {
 function renderHealthBarOnly(profile, session, opts = {}) {
  const maximum = Number.isFinite(opts.maximum) ? opts.maximum : hitPointMaximum(profile, session);
  const hpManualAdj = Number(session?.statModifiers?.hpMax) || 0;
- const hpAdjusted = typeof hasAdjustedStat === "function" ? hasAdjustedStat(profile, session, "hpMax") : Boolean(hpManualAdj);
+ const hpAdjusted = hasAdjustedStat(profile, session, "hpMax");
  const hpEl = getElementById("hp");
  if (hpEl) hpEl.textContent = session.hp;
  const maxHpEl = getElementById("maximumHP");
@@ -2932,7 +2892,16 @@ function renderHealthBarOnly(profile, session, opts = {}) {
  const clearTempBtn = getElementById("clearTemp");
  if (clearTempBtn) clearTempBtn.hidden = !(Number(session.temp) > 0);
  const deathEl = getElementById("death");
- if (deathEl) deathEl.classList.toggle("hidden", session.hp > 0);
+ if (deathEl) {
+  deathEl.classList.toggle("hidden", session.hp > 0);
+  const usesDeathSaves = actorUsesDeathSaves(profile, session);
+  deathEl.dataset.zeroHpMode = usesDeathSaves ? "death-saves" : (session.knockedOut ? "knocked-out" : "dead");
+  const deathHead = deathEl.querySelector(".actionColHead");
+  if (deathHead) deathHead.hidden = !usesDeathSaves;
+  if (session.hp <= 0 && !usesDeathSaves) {
+   renderDeathPips(profile, session);
+  }
+ }
  if (opts.updateSticky !== false && !_isEmbeddedBar) {
  const stickyHp = document.querySelector("#stickyState .stickyMetric");
  if (stickyHp) {
@@ -2960,7 +2929,7 @@ function renderHealth(profile, session, effectCount) {
  const ac = armor.value;
  const maximum = hitPointMaximum(profile, session);
 
- const _mcEntries = typeof characterClasses === "function" ? characterClasses(profile, session) : [];
+ const _mcEntries = characterClasses(profile, session);
  const formHead = getElementById("formTitle")?.closest?.(".dashboardFormHead") || null;
  if (profile.isStatblock && profile.statblock) {
  const sb = profile.statblock;
@@ -2972,7 +2941,7 @@ function renderHealth(profile, session, effectCount) {
   pcArtSlot.hidden = true;
   delete pcArtSlot.dataset.portraitKey;
  }
- if (formHead && (!_activeSurf || _activeSurf.hostAdapter?.showPortrait !== false) && typeof resolveStatblockArtwork === "function" && typeof createArtworkFigure === "function") {
+ if (formHead && (!_activeSurf || _activeSurf.hostAdapter?.showPortrait !== false)) {
   formHead.classList.add("is-statblock");
   let artSlot = _activeSurf ? formHead.querySelector("[data-surface-slot='sbSheetArtwork']") : getElementById("sbSheetArtwork");
   if (!artSlot) {
@@ -3002,7 +2971,7 @@ function renderHealth(profile, session, effectCount) {
  }
  } else {
  getElementById("formTitle").textContent = _mcEntries.length > 1
-  ? (typeof formatClassSummary === "function" ? formatClassSummary(profile, session) : profile.className)
+  ? (formatClassSummary(profile, session))
   : (session.approach || profile.className);
  if (formHead) formHead.classList.remove("is-statblock");
  const artSlot = _activeSurf ? formHead?.querySelector("[data-surface-slot='sbSheetArtwork']") : getElementById("sbSheetArtwork");
@@ -3011,7 +2980,7 @@ function renderHealth(profile, session, effectCount) {
   artSlot.hidden = true;
   delete artSlot.dataset.artKey;
  }
- if (formHead && (!_activeSurf || _activeSurf.hostAdapter?.showPortrait !== false) && typeof resolveCharacterPortrait === "function" && typeof createPortraitElement === "function") {
+ if (formHead && (!_activeSurf || _activeSurf.hostAdapter?.showPortrait !== false)) {
   let pcSlot = _activeSurf ? formHead.querySelector("[data-surface-slot='pcSheetPortrait']") : getElementById("pcSheetPortrait");
   if (!pcSlot) {
   pcSlot = document.createElement("div");
@@ -3025,7 +2994,7 @@ function renderHealth(profile, session, effectCount) {
   formHead.classList.add("has-portrait");
   pcSlot.hidden = false;
   const pCfg = pData.portrait || {};
-  const pUrlKey = typeof portraitUrlFingerprint === "function" ? portraitUrlFingerprint(pData.url) : pData.url;
+  const pUrlKey = portraitUrlFingerprint(pData.url);
   const pKey = [pUrlKey, pData.resolvedSource, pData.isFallback ? "fb" : (pData.isSvgPreset ? "svg" : "img"), pCfg.presetId || "", pCfg.shape, pCfg.zoom, pCfg.focalX, pCfg.focalY].join("|");
   if (pcSlot.dataset.portraitKey !== pKey) {
    pcSlot.replaceChildren();
@@ -3045,21 +3014,17 @@ function renderHealth(profile, session, effectCount) {
    trigBtn.addEventListener("click", ev => {
     if (_activeSurf && typeof _activeSurf.hostAdapter?.onPortraitClick === "function") {
     _activeSurf.hostAdapter.onPortraitClick(ev.currentTarget, { profile: _activeSurf.profile, session: _activeSurf.session, handle: _activeSurf.handle });
-    } else if (typeof openPortraitModal === "function") {
-    openPortraitModal(ev.currentTarget);
-    }
+    } else openPortraitModal(ev.currentTarget);
    });
    pcSlot.append(trigBtn);
    }
   }
   if (pData.pendingSpeciesLoad) {
-   const loader = typeof loadSpeciesFlavorCatalog === "function"
-   ? loadSpeciesFlavorCatalog()
-   : (typeof loadLazyScript === "function" ? loadLazyScript("catalogs/species-flavor.js") : null);
+   const loader = loadSpeciesFlavorCatalog();
    if (loader && typeof loader.then === "function") {
    loader.then(() => {
     if (_activeSurf) _activeSurf.handle?.rerender();
-    else if (app.character && !app.character.profile?.isStatblock && typeof render === "function") render();
+    else if (app.character && !app.character.profile?.isStatblock) render();
    }).catch(() => {});
    }
   }
@@ -3109,15 +3074,15 @@ function renderHealth(profile, session, effectCount) {
   total: signed(prof)
  });
  });
- const castNow = typeof castingStats === "function" ? castingStats(profile, session) : null;
+ const castNow = castingStats(profile, session);
  const _powAtkDiceCtx = () => {
- const info = typeof resolveActivePowerAttackBonusDice === "function" ? resolveActivePowerAttackBonusDice(profile, session) : { dice: [], breakdown: [] };
+ const info = resolveActivePowerAttackBonusDice(profile, session);
  const terms = (info.breakdown || []).map(b => {
   const rawD = String(b.die || b.dice || "").trim().replace(/^[+\u2212-]/, "");
   const sgn = (b.sign === "-" || b.sign === "\u2212") ? "\u2212" : "+";
   return rawD ? { label: b.label || "Bonus die", value: sgn + rawD, signed: true, ...(b.source ? { source: b.source } : {}) } : null;
  }).filter(Boolean);
- const fmt = val => (typeof formatToHitDisplay === "function" && info.dice.length) ? formatToHitDisplay(val, info.dice) : signed(val);
+ const fmt = val => (info.dice.length) ? formatToHitDisplay(val, info.dice) : signed(val);
  return { terms, fmt };
  };
  if (castNow?.hasForce) {
@@ -3136,12 +3101,8 @@ function renderHealth(profile, session, effectCount) {
   const splitForce = castNow.lightDC !== castNow.darkDC;
   const manFDC = Number(castNow.manualForceDC) || 0;
   const manFAtk = Number(castNow.manualForceAttack) || 0;
-  const univPref = typeof normalizeUniversalForceAbility === "function"
-  ? normalizeUniversalForceAbility(session?.universalForceAbility)
-  : "";
-  const univCtx = typeof resolveForceCastingContext === "function"
-  ? resolveForceCastingContext(profile, session, { alignment: "Universal", casting: castNow })
-  : null;
+  const univPref = normalizeUniversalForceAbility(session?.universalForceAbility);
+  const univCtx = resolveForceCastingContext(profile, session, { alignment: "Universal", casting: castNow });
   const univDC = univCtx?.dc ?? (castNow.universalForceDC || Math.max(castNow.lightDC || 0, castNow.darkDC || 0) || castNow.forceDC);
   const univAb = univCtx?.ability || castNow.forceAbility || "Wisdom / Charisma";
   const univAtk = Number.isFinite(univCtx?.attack) ? univCtx.attack : castNow.forceAttack;
@@ -3272,7 +3233,7 @@ function renderHealth(profile, session, effectCount) {
   ]);
  });
  }
- const focNow = typeof focusStats === "function" ? focusStats(profile, session) : null;
+ const focNow = focusStats(profile, session);
  if (focNow?.hasFocus) {
  const focAdj = Boolean(focNow.manualFocusDC || focNow.manualFocusAttack);
  const focusBtn = appendText(roleRoot, "button", "Focus DC " + focNow.focusDC + (focAdj ? " *" : ""));
@@ -3285,20 +3246,18 @@ function renderHealth(profile, session, effectCount) {
   const manDC = focNow.manualFocusDC;
   const manAtk = focNow.manualFocusAttack;
   const abShort = focusAb.slice(0, 3).toUpperCase();
-  const focusFeatLink = typeof createRuleLink === "function"
-  ? createRuleLink("Focus", { kind: "classFeature", name: "Focus", className: "Monk" }, { profile, session })
-  : "Focus";
-  const focusOvTrait = (typeof resolveDefenseEffects === "function" && !["Wisdom", "Charisma"].includes(focusAb))
+  const focusFeatLink = createRuleLink("Focus", { kind: "classFeature", name: "Focus", className: "Monk" }, { profile, session });
+  const focusOvTrait = (!["Wisdom", "Charisma"].includes(focusAb))
   ? (resolveDefenseEffects(profile, session).combatTraits || []).find(ct => ct.kind === "focusAbilityOverride" && ct.sourceObj)
   : null;
-  const focusAbVal = (focusOvTrait && typeof createRuleLink === "function")
+  const focusAbVal = (focusOvTrait)
   ? (() => { const sp = document.createElement("span"); sp.append(document.createTextNode(focusAb + " ("), createRuleLink(focusOvTrait.sourceObj.name || focusOvTrait.source || "Override", focusOvTrait.sourceObj, { profile, session }), document.createTextNode(")")); return sp; })()
   : focusAb;
   const focTrig = ev.currentTarget;
   showMathPopover(focTrig, "Monk Focus", [
   ["Feature", focusFeatLink],
   ["Focus ability", focusAbVal],
-  ["Focus Points", (() => { const _fAct = _liveActor(); const fLive = typeof focusStats === "function" ? focusStats(_fAct.profile, _fAct.session) : focNow; return fLive.focusRemaining + " / " + fLive.focusMax + (fLive.manualFocusMax ? " *" : "") + (fLive.tempFocusMaxReduction ? (" (−" + fLive.tempFocusMaxReduction + " max)") : ""); })()],
+  ["Focus Points", (() => { const _fAct = _liveActor(); const fLive = focusStats(_fAct.profile, _fAct.session); return fLive.focusRemaining + " / " + fLive.focusMax + (fLive.manualFocusMax ? " *" : "") + (fLive.tempFocusMaxReduction ? (" (−" + fLive.tempFocusMaxReduction + " max)") : ""); })()],
   ["Recharge", "Short or long rest (30 minutes of meditation)"]
   ], "Used for Monk focus features such as Stunning Strike and focus attacks.", [
   { label: focAdj ? "Override *" : "Override", onClick: () => openCastingOverrideDialog("focus", focTrig) }
@@ -3327,7 +3286,7 @@ function renderHealth(profile, session, effectCount) {
   ]);
  });
  }
- const supNow = !profile.isStatblock && typeof superiorityStats === "function" ? superiorityStats(profile, session) : null;
+ const supNow = !profile.isStatblock ? superiorityStats(profile, session) : null;
  const hasManeuverDomain = Boolean(supNow && (supNow.qty > 0 || supNow.knownCap > 0 || supNow.freeD4Max > 0 || supNow.splashFighterD4Max > 0 || (Array.isArray(session.maneuvers) && session.maneuvers.length > 0)));
  if (hasManeuverDomain) {
  const isSplashOnly = supNow.qty === 0 && supNow.splashFighterD4Max > 0;
@@ -3388,7 +3347,7 @@ function renderHealth(profile, session, effectCount) {
   }
   ];
   showMathPopover(mTrig, "Maneuvers & Superiority", [
-  ["Superiority Dice", (() => { const _sAct = _liveActor(); const sLive = typeof superiorityStats === "function" ? superiorityStats(_sAct.profile, _sAct.session) : supNow; return sLive.qty > 0 ? (sLive.remaining + " / " + sLive.qty + " " + sLive.size + (sLive.manualSuperiorityMax ? " *" : "")) : (sLive.splashFighterD4Max ? (sLive.splashFighterD4Max + " d4 (Splash)") : "—"); })()],
+  ["Superiority Dice", (() => { const _sAct = _liveActor(); const sLive = superiorityStats(_sAct.profile, _sAct.session); return sLive.qty > 0 ? (sLive.remaining + " / " + sLive.qty + " " + sLive.size + (sLive.manualSuperiorityMax ? " *" : "")) : (sLive.splashFighterD4Max ? (sLive.splashFighterD4Max + " d4 (Splash)") : "—"); })()],
   ["Maneuvers known", (session.maneuvers || []).length + (supNow.knownCap ? (" / " + supNow.knownCap) : "")]
   ], "Physical maneuvers use Strength, Dexterity, or Constitution; Mental maneuvers use Intelligence, Wisdom, or Charisma; General maneuvers use your highest ability modifier.", [
   { label: mAdj ? "Override *" : "Override", onClick: () => openManeuverOverrideDialog(mTrig) }
@@ -3449,7 +3408,7 @@ function renderHealth(profile, session, effectCount) {
  const spd = speedBreakdown(profile, session, c);
  const dexMod = effectiveModifier(profile, session, "Dexterity", c);
  const intMod = effectiveModifier(profile, session, "Intelligence", c);
- const initEff = typeof resolveInitiativeEffects === "function" ? resolveInitiativeEffects(profile, session) : { bonus: 0, advantage: false, proficiency: false, halfProficiency: false, halfProficiencySources: [], abilityAdds: [], abilityOverrides: [], dice: [], notes: [], sources: [] };
+ const initEff = resolveInitiativeEffects(profile, session);
  let initAbility = "Dexterity";
  let initOverrideSource = "";
  let effInitMod = dexMod;
@@ -3479,8 +3438,8 @@ function renderHealth(profile, session, effectCount) {
  const srcList = (initEff.advantageSources && initEff.advantageSources.length) ? initEff.advantageSources : ["Feature"];
  initMode.advantage = dedupeSources([initMode.advantage, ...srcList].filter(Boolean)).join(", ");
  }
- const percSkEff = typeof resolveSkillEffects === "function" ? resolveSkillEffects(profile, session, "Perception", "Wisdom", c) : null;
- const invSkEff = typeof resolveSkillEffects === "function" ? resolveSkillEffects(profile, session, "Investigation", "Intelligence", c) : null;
+ const percSkEff = resolveSkillEffects(profile, session, "Perception", "Wisdom", c);
+ const invSkEff = resolveSkillEffects(profile, session, "Investigation", "Intelligence", c);
  const percPassiveBonus = percSkEff ? (percSkEff.passiveBonus || 0) : (traits.passiveBonus || 0);
  const invPassiveBonus = invSkEff ? (invSkEff.passiveBonus || 0) : (traits.passiveBonus || 0);
  const manualPercMod = Number(session.statModifiers?.passivePerception) || 0;
@@ -3499,8 +3458,8 @@ function renderHealth(profile, session, effectCount) {
  const { profile: p, session: s } = _liveActor();
  const a = armorStats(p, s);
  const armVal = a.armor?.name
-  ? (typeof createRuleLink === "function" ? createRuleLink(a.armor.name, { kind: "equipment", name: a.armor.name }, { profile: p, session: s }) : a.armor.name)
-  : (a.unarmoredLabel && typeof createRuleLink === "function"
+  ? (createRuleLink(a.armor.name, { kind: "equipment", name: a.armor.name }, { profile: p, session: s }))
+  : (a.unarmoredLabel
   ? createRuleLink(
    a.unarmoredLabel,
    a.unarmoredDefenseClass ? { kind: "classFeature", name: "Unarmored Defense", className: a.unarmoredDefenseClass } : a.unarmoredLabel,
@@ -3508,19 +3467,19 @@ function renderHealth(profile, session, effectCount) {
    )
   : a.unarmoredLabel);
  const shVal = a.shield?.name
-  ? (typeof createRuleLink === "function" ? createRuleLink(a.shield.name, { kind: "equipment", name: a.shield.name }, { profile: p, session: s }) : a.shield.name)
+  ? (createRuleLink(a.shield.name, { kind: "equipment", name: a.shield.name }, { profile: p, session: s }))
   : "";
  const effVal = a.effectSources.length
-  ? (typeof _linkTextSources === "function" ? _linkTextSources(a.effectSources.join(", "), p, s) : a.effectSources.join(", "))
+  ? (_linkTextSources(a.effectSources.join(", "), p, s))
   : "";
  const propNotes = [];
- const defNotesNow = typeof resolveContextualNotes === "function" ? resolveContextualNotes(p, s, "defenses") : [];
+ const defNotesNow = resolveContextualNotes(p, s, "defenses");
  for (const cn of defNotesNow) {
   if (cn.sourceKind === "property" || cn.sourceObj?.propertyKind === "armorProperty") {
   propNotes.push((cn.title || cn.source) + ": " + cn.text);
   }
  }
- const defTraitsNow = typeof resolveDefenseEffects === "function" ? (resolveDefenseEffects(p, s).combatTraits || []) : [];
+ const defTraitsNow = resolveDefenseEffects(p, s).combatTraits || [];
  for (const ct of defTraitsNow) {
   if (ct.sourceObj?.propertyKind === "armorProperty" && ct.note) {
   propNotes.push((ct.source || "Property") + ": " + ct.note);
@@ -3540,7 +3499,7 @@ function renderHealth(profile, session, effectCount) {
   ["Shield status", shStatusVal],
   ["Item AC bonuses", itemAcVal],
   ["Active effects", effVal],
-  ["Armor & shield traits", propNotes.length ? (typeof _linkTextSources === "function" ? _linkTextSources(propNotes.join(" · "), p, s) : propNotes.join(" · ")) : ""],
+  ["Armor & shield traits", propNotes.length ? (_linkTextSources(propNotes.join(" · "), p, s)) : ""],
   ["Export adjustment", p.acBonus ? signed(p.acBonus) : ""],
   ["Export override", p.acOverride]
  ];
@@ -3558,21 +3517,21 @@ function renderHealth(profile, session, effectCount) {
   ["Burrowing speed", sp2.modes.burrow ? sp2.modes.burrow + " ft" : ""],
   ["Crawling speed", sp2.modes.crawl ? sp2.modes.crawl + " ft" : ""],
   ["Unarmored Movement", sp2.unarmoredBonus ? (() => {
-  const umTxt = "+" + sp2.unarmoredBonus + " ft" + (((typeof classLevelOf === "function" ? classLevelOf(p, "Monk") : (normalizeName(p.className) === "monk" ? (p.level || 1) : 0)) >= 9) ? " (vertical surfaces & liquids)" : "");
-  return typeof createRuleLink === "function" ? createRuleLink(umTxt, { kind: "classFeature", name: "Unarmored Movement", className: "Monk" }, { profile: p, session: s }) : umTxt;
+  const umTxt = "+" + sp2.unarmoredBonus + " ft" + (((classLevelOf(p, "Monk")) >= 9) ? " (vertical surfaces & liquids)" : "");
+  return createRuleLink(umTxt, { kind: "classFeature", name: "Unarmored Movement", className: "Monk" }, { profile: p, session: s });
   })() : ""],
-  ["Feats", sp2.featSources.length ? (typeof _linkTextSources === "function" ? _linkTextSources(sp2.featSources.join(", "), p, s) : sp2.featSources.join(", ")) : ""],
-  ["Active effects", sp2.effectSources.length ? (typeof _linkTextSources === "function" ? _linkTextSources(sp2.effectSources.join(", "), p, s) : sp2.effectSources.join(", ")) : ""],
+  ["Feats", sp2.featSources.length ? (_linkTextSources(sp2.featSources.join(", "), p, s)) : ""],
+  ["Active effects", sp2.effectSources.length ? (_linkTextSources(sp2.effectSources.join(", "), p, s)) : ""],
   ["Gear & trait modifiers", (() => {
   const nonZeroMults = (sp2.primitiveWalkMultiplierSources || []).filter(m => m.multiplier !== 0);
   const flatSources = sp2.primitiveWalkSources || [];
   if (!flatSources.length && !nonZeroMults.length) return "";
-  if (typeof createRuleLink === "function" && nonZeroMults.length) {
+  if (nonZeroMults.length) {
    const wrap = document.createElement("span");
    let count = 0;
    for (const fs of flatSources) {
    if (count++ > 0) wrap.append(document.createTextNode(", "));
-   const linked = typeof _linkTextSources === "function" ? _linkTextSources(fs, p, s) : fs;
+   const linked = _linkTextSources(fs, p, s);
    wrap.append(typeof linked === "string" ? document.createTextNode(linked) : linked);
    }
    for (const m of nonZeroMults) {
@@ -3586,7 +3545,7 @@ function renderHealth(profile, session, effectCount) {
    return wrap;
   }
   const parts = [...flatSources, ...nonZeroMults.map(m => m.label + " (" + (m.multiplier === 0.5 ? "×½" : ("×" + m.multiplier)) + ")")];
-  return typeof _linkTextSources === "function" ? _linkTextSources(parts.join(", "), p, s) : parts.join(", ");
+  return _linkTextSources(parts.join(", "), p, s);
   })()],
   ["Armor strength penalty", sp2.armorPenalty ? "−" + sp2.armorPenalty + " ft" : ""],
   ["Carrying weight", sp2.overloaded ? "Overloaded (0 ft)" : sp2.overCapacity ? "Over capacity (maximum 5 ft)" : sp2.heavilyEncumbered ? "Heavily encumbered (−20 ft, Disadvantage)" : sp2.encumbered ? "Encumbered (−10 ft)" : ""],
@@ -3595,12 +3554,12 @@ function renderHealth(profile, session, effectCount) {
   const condSrcs = (cond.speedZero && cond.speedZeroSources?.length) ? cond.speedZeroSources : [];
   const zeroMults = sp2.primitiveWalkMultiplier === 0 ? (sp2.primitiveWalkMultiplierSources || []).filter(m => m.multiplier === 0) : [];
   if (!condSrcs.length && !zeroMults.length) return "";
-  if (typeof createRuleLink === "function" && zeroMults.length) {
+  if (zeroMults.length) {
    const wrap = document.createElement("span");
    let count = 0;
    for (const cs of condSrcs) {
    if (count++ > 0) wrap.append(document.createTextNode(", "));
-   const linked = typeof _linkTextSources === "function" ? _linkTextSources(cs, p, s) : cs;
+   const linked = _linkTextSources(cs, p, s);
    wrap.append(typeof linked === "string" ? document.createTextNode(linked) : linked);
    }
    for (const zm of zeroMults) {
@@ -3613,21 +3572,19 @@ function renderHealth(profile, session, effectCount) {
    return wrap;
   }
   const allBlocked = [...condSrcs, ...zeroMults.map(zm => zm.label + " (0 ft)")];
-  return typeof _linkTextSources === "function" ? _linkTextSources(allBlocked.join(", "), p, s) : allBlocked.join(", ");
+  return _linkTextSources(allBlocked.join(", "), p, s);
   })()],
   ["Terrain", sp2.notes?.some(n => /ignore difficult terrain/i.test(n)) ? (() => {
   const dtEntries = sp2.notes.filter(n => /ignore difficult terrain/i.test(n));
-  if (typeof createRuleLink === "function" && dtEntries.length === 1 && /^Pathfinder:/i.test(dtEntries[0])) {
+  if (dtEntries.length === 1 && /^Pathfinder:/i.test(dtEntries[0])) {
    const wrap = document.createElement("span");
    wrap.append(createRuleLink("Pathfinder", { kind: "classFeature", name: "Pathfinder", className: "Scout" }, { profile: p, session: s }), document.createTextNode(": ignore difficult terrain"));
    return wrap;
   }
-  return typeof _linkTextSources === "function" ? _linkTextSources(dtEntries.join(" · "), p, s) : dtEntries.join(" · ");
+  return _linkTextSources(dtEntries.join(" · "), p, s);
   })() : ""],
   ["Travel", (() => {
-  const bgTravel = typeof resolveContextualNotes === "function"
-   ? resolveContextualNotes(p, s, "defenses").filter(cn => cn.sourceKind === "background")
-   : [];
+  const bgTravel = resolveContextualNotes(p, s, "defenses").filter(cn => cn.sourceKind === "background");
   if (!bgTravel.length) return "";
   if (typeof createRuleLink === "function") {
    const wrap = document.createElement("span");
@@ -3646,16 +3603,16 @@ function renderHealth(profile, session, effectCount) {
  };
  const initFacts = () => {
  const { profile: p, session: s } = _liveActor();
- const lk = txt => (typeof _linkTextSources === "function" ? _linkTextSources(txt, p, s) : txt);
+ const lk = txt => (_linkTextSources(txt, p, s));
  const nonAlertProfSrcs = (initEff.proficiencySources || []).filter(ps => normalizeName(ps.label) !== "alert");
  return [
   ["Ability override", initOverrideSource ? lk(initOverrideSource + " (" + initAbility + ")") : ""],
   ["Active effects", effMods.initiativeFlatSources?.length ? lk(effMods.initiativeFlatSources.join(", ")) : ""],
   ["Power dice", initEff.dice?.length ? lk(initEff.dice.join(", ")) : ""],
   ["Features", initEff.notes?.length ? lk(initEff.notes.join("; ")) : ""],
-  ["Alert", traits.hasAlertFeat ? (typeof createRuleLink === "function" ? createRuleLink("Alert (Proficient)", { kind: "feat", name: "Alert" }, { profile: p, session: s }) : "Proficient") : ""],
-  ["Initiative proficiency", nonAlertProfSrcs.length ? (typeof renderSourceLinks === "function" ? renderSourceLinks(nonAlertProfSrcs, { profile: p, session: s }) : nonAlertProfSrcs.map(x => x.label).join(", ")) : ""],
-  ["Initiative ½ proficiency", (!traits.alert && !initEff.proficiency && initEff.halfProficiencySources?.length) ? (typeof renderSourceLinks === "function" ? renderSourceLinks(initEff.halfProficiencySources, { profile: p, session: s }) : initEff.halfProficiencySources.map(x => x.label).join(", ")) : ""],
+  ["Alert", traits.hasAlertFeat ? (createRuleLink("Alert (Proficient)", { kind: "feat", name: "Alert" }, { profile: p, session: s })) : ""],
+  ["Initiative proficiency", nonAlertProfSrcs.length ? (renderSourceLinks(nonAlertProfSrcs, { profile: p, session: s })) : ""],
+  ["Initiative ½ proficiency", (!traits.alert && !initEff.proficiency && initEff.halfProficiencySources?.length) ? (renderSourceLinks(initEff.halfProficiencySources, { profile: p, session: s })) : ""],
   ["Led by the Force", ledByForceInit && !traits.alert && !initEff.proficiency ? (() => {
   if (typeof createRuleLink === "function") {
    const wrap = document.createElement("span");
@@ -3698,7 +3655,7 @@ function renderHealth(profile, session, effectCount) {
  if (fp.acOverride !== null && fp.acOverride !== undefined) {
   rule = "Override + Effects + Manual";
   terms.push({ label: "Override", value: String(fp.acOverride) });
- } else if (typeof isStatblockProfile === "function" && isStatblockProfile(p)) {
+ } else if (isStatblockProfile(p)) {
   const sbSrc = p.statblock.ac?.source || "Statblock Base";
   rule = "Statblock AC" + (p.statblock.ac?.source ? (" (" + p.statblock.ac.source + ")") : "") + (fp.allEffectBonus ? " + Effects" : "") + (fp.manualACMod ? " + Manual" : "");
   terms.push({ label: sbSrc, value: String(fp.base) });
@@ -3785,7 +3742,7 @@ function renderHealth(profile, session, effectCount) {
  const initFormula = () => {
  const { profile: p, session: s } = _liveActor();
  const curManual = Number(s.statModifiers?.initiative) || 0;
- const initTw = typeof resolveImportTweakStatDelta === "function" ? resolveImportTweakStatDelta(p, s, "initiative") : { bonus: 0, override: null, hasActive: false };
+ const initTw = resolveImportTweakStatDelta(p, s, "initiative");
  const origInitOv = profile.initiativeOverride !== null && profile.initiativeOverride !== undefined ? profile.initiativeOverride : null;
  const origInitBon = Number(profile.initiativeBonus) || 0;
  const liveInitOv = p.initiativeOverride !== null && p.initiativeOverride !== undefined ? p.initiativeOverride : null;
@@ -3814,7 +3771,7 @@ function renderHealth(profile, session, effectCount) {
  return {
   rule: "Ability Mod + Proficiency (if any) + Bonuses",
   terms,
-  total: (typeof formatToHitDisplay === "function" && initDiceList.length) ? formatToHitDisplay(liveTotal, initDiceList) : signed(liveTotal)
+  total: (initDiceList.length) ? formatToHitDisplay(liveTotal, initDiceList) : signed(liveTotal)
  };
  };
 
@@ -3833,7 +3790,7 @@ function renderHealth(profile, session, effectCount) {
  else if (rank === 1) terms.push({ label: "Prof", value: signed(p.proficiency), signed: true });
  else {
   const tr2 = characterTraits(p, s);
-  const skEff2 = typeof resolveSkillEffects === "function" ? resolveSkillEffects(p, s, skillName, abilityName, cond) : null;
+  const skEff2 = resolveSkillEffects(p, s, skillName, abilityName, cond);
   const halfP = (tr2.isSentinel || skEff2?.halfProficiency) ? Math.floor((p.proficiency || 2) / 2) : 0;
   if (halfP) terms.push({ label: "½ Prof", value: signed(halfP), signed: true });
  }
@@ -3849,7 +3806,7 @@ function renderHealth(profile, session, effectCount) {
  const statItems = [
  { label: "AC", value: ac, statKey: "ac", title: "Armor Class", getFacts: acFacts, getFormula: acFormula, note: "" },
  { label: "Speed", value: spd.live + " ft", statKey: "speed", step: 5, unit: " ft", title: "Speed & movement", getFacts: speedFacts, getFormula: speedFormula, note: speedNotes },
- { label: "Initiative", value: (typeof formatToHitDisplay === "function" && initEff.dice?.length) ? formatToHitDisplay(initBase, initEff.dice.map(d => String(d).split(" ")[0]).filter(Boolean)) : signed(initBase), statKey: "initiative", title: "Initiative", getFacts: initFacts, getFormula: initFormula, note: traits.hasAlertFeat ? "Alert: You cannot be surprised while conscious." : "", badgeMode: initMode },
+ { label: "Initiative", value: (initEff.dice?.length) ? formatToHitDisplay(initBase, initEff.dice.map(d => String(d).split(" ")[0]).filter(Boolean)) : signed(initBase), statKey: "initiative", title: "Initiative", getFacts: initFacts, getFormula: initFormula, note: traits.hasAlertFeat ? "Alert: You cannot be surprised while conscious." : "", badgeMode: initMode },
  {
   label: "Size",
   value: (session.sizeOverride || (profile.isStatblock && profile.statblock?.size) || sp?.size || profile.size || "Medium") + (session.sizeOverride ? " *" : ""),
@@ -3865,13 +3822,13 @@ function renderHealth(profile, session, effectCount) {
  const isAdjusted = item.isSize
   ? Boolean(session.sizeOverride)
   : Boolean(
-   (item.statKey && (typeof hasAdjustedStat === "function" ? hasAdjustedStat(profile, session, item.statKey) : Number(session?.statModifiers?.[item.statKey]))) ||
+   (item.statKey && (hasAdjustedStat(profile, session, item.statKey))) ||
    (item.statKey === "ac" && armor.itemACBonus)
   );
  const pair = appendText(list, "div", "");
  if (isAdjusted) pair.className = "is-adjusted";
  const dtEl = appendText(pair, "dt", item.label);
- if (item.statKey === "ac" && typeof prependUiIcon === "function") {
+ if (item.statKey === "ac") {
   prependUiIcon(dtEl, "shieldAc", { className: "swUiIcon--stat", hostClass: "has-ui-icon" });
  }
  const description = appendText(pair, "dd", "");
@@ -3911,7 +3868,7 @@ function renderHealth(profile, session, effectCount) {
 
  const abRoot = getElementById("abilityScores");
  if (abRoot) {
- const abDisplayMode = typeof getAbilityDisplayMode === "function" ? getAbilityDisplayMode() : "mod-first";
+ const abDisplayMode = getAbilityDisplayMode();
  const isScoreFirst = abDisplayMode === "score-first";
  abRoot.dataset.displayMode = abDisplayMode;
  const modModeBtn = getElementById("abilityModeModBtn");
@@ -3925,7 +3882,7 @@ function renderHealth(profile, session, effectCount) {
   if (!btn.dataset.abilityModeBound) {
   btn.dataset.abilityModeBound = "1";
   btn.addEventListener("click", () => {
-   if (typeof setAbilityDisplayMode === "function") setAbilityDisplayMode(btnMode);
+   setAbilityDisplayMode(btnMode);
   });
   }
  }
@@ -3934,7 +3891,7 @@ function renderHealth(profile, session, effectCount) {
   const val = scores[ability];
   const m = modifier(val);
   const manualAdj = (Number(session.statModifiers?.["ability:" + ability]) || 0) + (Number(session.abilityAdjustments?.[ability]) || 0);
-  const abAdjusted = typeof hasAdjustedStat === "function" ? hasAdjustedStat(profile, session, "ability:" + ability) : Boolean(manualAdj);
+  const abAdjusted = hasAdjustedStat(profile, session, "ability:" + ability);
   const abFacts = () => {
   const { profile: p, session: s } = _liveActor();
   const baseVal = (p.baseScores || p.scores || {})[ability] || 10;
@@ -3947,11 +3904,11 @@ function renderHealth(profile, session, effectCount) {
    })
    .map(f => f.name + " (+1)");
   const adj = (Number(s.statModifiers?.["ability:" + ability]) || 0) + (Number(s.abilityAdjustments?.[ability]) || 0);
-  const featVal = featSrc.length && typeof renderSourceLinks === "function"
+  const featVal = featSrc.length
    ? renderSourceLinks(featSrc.map(fs => { const nm = fs.replace(/\s*\(\+1\)$/, ""); return { label: nm, source: { kind: "feat", name: nm }, suffix: " (+1)" }; }), { profile: p, session: s })
    : featSrc.join(", ");
   let rerollVal = "";
-  if (typeof collectCharacterEffects === "function" && typeof formatRerollRuleLabel === "function") {
+  if (typeof formatRerollRuleLabel === "function") {
    const abRerolls = collectCharacterEffects(p, s).filter(ef =>
    ef && ef.type === "rerollRule" &&
    (ef.scope === "d20" || ef.scope === "ability" || (ef.scope === "skill" && Array.isArray(ef.abilities) && ef.abilities.some(a => normalizeName(a) === normalizeName(ability)))) &&
@@ -3961,9 +3918,9 @@ function renderHealth(profile, session, effectCount) {
    const wrap = document.createElement("span");
    abRerolls.forEach((rr, idx) => {
     if (idx > 0) wrap.append(document.createTextNode(" · "));
-    const src = typeof resolveRerollRuleSource === "function" ? resolveRerollRuleSource(rr, p) : { label: rr.source?.name || "Effect", sourceObj: rr.source };
+    const src = resolveRerollRuleSource(rr, p);
     const txt = formatRerollRuleLabel(rr, p, s, { scopeWord: ability + " check", stripTraitName: src.strippedTraitName });
-    if (typeof createRuleLink === "function" && src.sourceObj) {
+    if (src.sourceObj) {
     wrap.append(createRuleLink(src.label, src.sourceObj, { profile: p, session: s }), document.createTextNode(": " + txt));
     } else {
     wrap.append(document.createTextNode(src.label + ": " + txt));
@@ -3982,7 +3939,7 @@ function renderHealth(profile, session, effectCount) {
   const baseVal = (p.baseScores || p.scores || {})[ability] || 10;
   const live = effectiveScores(p, s)[ability];
   const adj = (Number(s.statModifiers?.["ability:" + ability]) || 0) + (Number(s.abilityAdjustments?.[ability]) || 0);
-  const abTw = typeof resolveImportTweakStatDelta === "function" ? resolveImportTweakStatDelta(p, s, "ability:" + ability) : { bonus: 0, override: null, hasActive: false };
+  const abTw = resolveImportTweakStatDelta(p, s, "ability:" + ability);
   const terms = [];
   if (abTw.override !== null && abTw.override !== undefined) {
    terms.push({ label: "Imported override", value: String(abTw.override) });
@@ -4012,7 +3969,8 @@ function renderHealth(profile, session, effectCount) {
   const rowWrap = appendText(abRoot, "div", ""); rowWrap.className = "abilityRowWrap";
   const rowBtn = appendText(rowWrap, "button", ""); rowBtn.type = "button";
   rowBtn.className = "abilityRow" + (abAdjusted ? " is-adjusted" : "") + (isScoreFirst ? " is-score-first" : "");
-  rowBtn.setAttribute("aria-label", (isScoreFirst ? (ability + " score " + val + ", modifier " + signed(m)) : (ability + " " + signed(m) + ", score " + val)) + (abAdjusted ? " (adjusted)" : "") + ". Inspect formula or adjust.");
+  rowBtn.setAttribute("aria-haspopup", "dialog");
+  rowBtn.setAttribute("aria-label", (isScoreFirst ? (ability + " score " + val + ", modifier " + signed(m)) : (ability + " " + signed(m) + ", score " + val)) + (abAdjusted ? " (adjusted)" : "") + ". Roll check or adjust.");
   const main = appendText(rowBtn, "span", ""); main.className = "abilityRowMain";
   appendText(main, "span", ability).className = "abilityRowName";
   appendText(main, "small", abGov[ability] || "").className = "abilityRowGoverns";
@@ -4022,7 +3980,8 @@ function renderHealth(profile, session, effectCount) {
   if (abAdjusted) { const mk = appendText(pri, "span", "*"); mk.className = "adjustedMark"; mk.setAttribute("aria-hidden", "true"); }
   const sec = appendText(readout, "span", isScoreFirst ? ("Mod " + signed(m) + (manualAdj ? " (Score " + signed(manualAdj) + ")" : "")) : ("Score " + val + (manualAdj ? " (" + signed(manualAdj) + ")" : "")));
   sec.className = isScoreFirst ? "abilityRowMod" : "abilityRowScore";
-  rowBtn.addEventListener("click", ev => openStatModifierModal({ title: ability + " score", statKey: "ability:" + ability, step: 1, getFacts: abFacts, getFormula: abFormula, trigger: ev.currentTarget }));
+  const abRollCue = appendText(rowBtn, "span", "Roll"); abRollCue.className = "saveRollCue"; abRollCue.setAttribute("aria-hidden", "true");
+  rowBtn.addEventListener("click", ev => openCheckRollModal({ kind: "ability", ability }, { profile, session, surfaceCtx: _activeSurf, trigger: ev.currentTarget, statKey: "ability:" + ability, adjustTitle: ability + " score", getFacts: abFacts, getFormula: abFormula }));
  }
  }
 
@@ -4040,7 +3999,7 @@ function renderHealth(profile, session, effectCount) {
   const m2 = saveMode(p, s, ability, armorStats(p, s));
   let saveFloorVal = "";
   if (m2.rollFloor > 0) {
-  if (m2.rollFloorSource && typeof createRuleLink === "function") {
+  if (m2.rollFloorSource) {
    const wrap = document.createElement("span");
    wrap.append(document.createTextNode(m2.rollFloor + " ("), createRuleLink(m2.rollFloorSource, m2.rollFloorSource, { profile: p, session: s }), document.createTextNode(")"));
    saveFloorVal = wrap;
@@ -4049,8 +4008,8 @@ function renderHealth(profile, session, effectCount) {
   }
   }
   return [
-  ["Ability override", st2.substitutedFrom ? (typeof _linkTextSources === "function" ? _linkTextSources("Uses " + st2.substitutedFrom, p, s) : ("Uses " + st2.substitutedFrom)) : ""],
-  ["Modifier rule", st2.rigidNote ? (typeof _linkTextSources === "function" ? _linkTextSources(st2.rigidNote, p, s) : st2.rigidNote) : ""],
+  ["Ability override", st2.substitutedFrom ? (_linkTextSources("Uses " + st2.substitutedFrom, p, s)) : ""],
+  ["Modifier rule", st2.rigidNote ? (_linkTextSources(st2.rigidNote, p, s)) : ""],
   ["Training", st2.saveRank === 2 ? "Expertise" : st2.saveRank === 1 ? "Proficient" : "Not proficient"],
   ["Routine bonus", st2.adaptBonus > 0 ? (() => {
    if (typeof createRuleLink === "function") {
@@ -4062,12 +4021,12 @@ function renderHealth(profile, session, effectCount) {
   })() : ""],
   ["Item save bonuses", Array.isArray(st2.itemSaveSources) && st2.itemSaveSources.length ? st2.itemSaveSources.map(src => src.label + " (" + signed(src.value) + ")").join(", ") : ""],
   ["Minimum d20 roll", saveFloorVal],
-  ["Advantage", typeof _linkTextSources === "function" ? _linkTextSources(m2.advantage, p, s) : m2.advantage],
-  ["Disadvantage", typeof _linkTextSources === "function" ? _linkTextSources(m2.disadvantage, p, s) : m2.disadvantage],
+  ["Advantage", _linkTextSources(m2.advantage, p, s)],
+  ["Disadvantage", _linkTextSources(m2.disadvantage, p, s)],
   ["Condition", m2.automatic ? "Automatically fails as a natural 1." : (() => {
    const raw = String(m2.conditional || "").trim();
    if (!raw) return "";
-   if (typeof document === "undefined" || typeof _linkTextSources !== "function") return raw;
+   if (typeof document === "undefined") return raw;
    const sentences = raw.split(/\.\s+(?=[A-Z])/).map(s => s.trim()).filter(Boolean);
    if (sentences.length <= 1) return _linkTextSources(raw, p, s);
    const wrap = document.createElement("span");
@@ -4084,7 +4043,8 @@ function renderHealth(profile, session, effectCount) {
  const cell = appendText(saves, "div", "");
  cell.className = "stat statRowInline" + (st.saveRank === 2 ? " is-expertise" : st.saveRank === 1 ? " is-proficient" : "") + (isSaveAdjusted ? " is-adjusted" : "");
  const label = appendText(cell, "button", "");
- const mainSpan = appendText(label, "span", ability.slice(0, 3).toUpperCase() + " " + (mode.automatic ? "Fails" : signed(bonus)));
+ const saveBonusDisplay = st.displayTotal || (formatToHitDisplay(bonus, st.saveBonusDice));
+ const mainSpan = appendText(label, "span", ability.slice(0, 3).toUpperCase() + " " + (mode.automatic ? "Fails" : saveBonusDisplay));
  mainSpan.className = "saveLabelMain";
  if (isSaveAdjusted) {
   const mark = appendText(mainSpan, "span", "*");
@@ -4100,7 +4060,7 @@ function renderHealth(profile, session, effectCount) {
   const cond2 = conditionState(s, p);
   const em2 = activeEffectModifiers(p, s);
   const st2 = savingThrowTotal(p, s, ability, cond2, em2);
-  const abLabel = (st2.substitutedFrom || ability).slice(0, 3).toUpperCase() + (st2.rigidNote ? " (½)" : "");
+  const abLabel = (st2.substitutedFrom || ability) + (st2.rigidNote ? " (½)" : "");
   const terms = [];
   if (st2.importTweakOverride !== null && st2.importTweakOverride !== undefined) {
   terms.push({ label: "Imported override", value: signed(st2.importTweakOverride), signed: true });
@@ -4116,29 +4076,39 @@ function renderHealth(profile, session, effectCount) {
    }
   }
   if (st2.importTweakBonus) terms.push({ label: "Imported tweak", value: signed(st2.importTweakBonus), signed: true });
-  if (typeof isStatblockProfile === "function" && isStatblockProfile(p) && p.statblock.saves && Number.isFinite(p.statblock.saves[ability])) {
+  if (isStatblockProfile(p) && p.statblock.saves && Number.isFinite(p.statblock.saves[ability])) {
    const sbSaveDelta = st2.total - (st2.baseMod + st2.saveRank * (p.proficiency || 2) + (st2.adaptBonus || 0) + (st2.effectBonus || 0) + (st2.manualMod || 0));
    if (sbSaveDelta) terms.push({ label: "Statblock", value: signed(sbSaveDelta), signed: true });
   }
   }
   if (st2.manualMod) terms.push({ label: "Manual", value: signed(st2.manualMod), signed: true });
+  if (Array.isArray(st2.saveBonusDieEntries) && st2.saveBonusDieEntries.length) {
+   for (const d of st2.saveBonusDieEntries) {
+    if (!d?.die) continue;
+    terms.push({ label: d.source || "Effect", value: d.die, op: d.neg ? "−" : "+" });
+   }
+  }
   return {
   rule: "1d20 + Ability Mod + Training + Bonuses",
   terms,
-  total: signed(st2.total)
+  total: formatToHitDisplay(st2.total, st2.saveBonusDice)
   };
  };
  label.type = "button";
  label.className = "detailName" + (isSaveAdjusted ? " is-adjusted" : "");
- label.setAttribute("aria-label", ability + " save " + (mode.automatic ? "automatically fails" : signed(bonus)) + (isSaveAdjusted ? " (adjusted)" : "") + ". Roll saving throw, inspect modifiers, or adjust.");
- if (!mode.automatic) displayRollBadge(label, mode.advantage, mode.disadvantage, mode.badgeConditional !== undefined ? mode.badgeConditional : mode.conditional);
+ label.setAttribute("aria-label", ability + " save " + (mode.automatic ? "automatically fails" : saveBonusDisplay) + (isSaveAdjusted ? " (adjusted)" : "") + ". Roll saving throw, inspect modifiers, or adjust.");
+ const tileRight = appendText(label, "span", "");
+ tileRight.className = "saveTileRight";
+ if (!mode.automatic) displayRollBadge(tileRight, mode.advantage, mode.disadvantage, mode.badgeConditional !== undefined ? mode.badgeConditional : mode.conditional);
+ const rollCue = appendText(tileRight, "span", "Roll");
+ rollCue.className = "saveRollCue";
+ rollCue.setAttribute("aria-hidden", "true");
  if (!mode.automatic && mode.rollFloor > 0) {
   const sf = appendText(mainSpan, "small", "min " + mode.rollFloor);
   sf.className = "saveFloorPill";
  }
  label.addEventListener("click", ev => {
-  if (typeof openSaveRollModal === "function") {
-   openSaveRollModal(ability, {
+  openSaveRollModal(ability, {
     trigger: ev.currentTarget,
     surfaceCtx: _activeSurf,
     profile,
@@ -4147,7 +4117,6 @@ function renderHealth(profile, session, effectCount) {
     getFormula: saveFormula
    });
    return;
-  }
   openStatModifierModal({
    title: ability + " saving throw",
    statKey: "save:" + ability,
@@ -4159,7 +4128,7 @@ function renderHealth(profile, session, effectCount) {
  });
  }
  const saveStrip = getElementById("saveSituationalStrip");
- if (saveStrip && typeof resolveBroadSaveModifiers === "function" && typeof renderSituationalStrip === "function") {
+ if (saveStrip) {
  renderSituationalStrip(saveStrip, resolveBroadSaveModifiers(profile, session), profile, session);
  }
 
@@ -4182,7 +4151,7 @@ function renderStatImportTweaksSection(container, statKey, onAfterRemove = null)
  container.replaceChildren();
  const pNow = app?.character?.profile;
  const sNow = app?.character?.session;
- if (!pNow || !sNow || pNow.isStatblock || !statKey || typeof resolveImportTweakStatDelta !== "function") return;
+ if (!pNow || !sNow || pNow.isStatblock || !statKey) return;
  const twDelta = resolveImportTweakStatDelta(pNow, sNow, statKey);
  if (!twDelta.hasActive || !twDelta.tweaks.length) return;
  const sec = appendText(container, "div", "");
@@ -4206,7 +4175,7 @@ function renderStatImportTweaksSection(container, statKey, onAfterRemove = null)
  rmBtn.dataset.removeImportTweak = tw.id;
  rmBtn.addEventListener("click", () => {
   update("Removed imported tweak: " + (tw.label || tw.target || tw.id), next => {
-  if (typeof setImportTweakStatus === "function") setImportTweakStatus(app.character.profile, next, tw.id, "removed");
+  setImportTweakStatus(app.character.profile, next, tw.id, "removed");
   });
   if (typeof onAfterRemove === "function") onAfterRemove();
  });
@@ -4287,7 +4256,7 @@ function openStatModifierModal({ title, statKey, step = 1, unit = "", getFacts =
  factsWrap.replaceChildren();
  if (allowOverride) renderStatImportTweaksSection(importTweaksWrap, statKey, sync);
  if (modCtrl) modCtrl.sync();
- if (getFormula && typeof renderFormulaBanner === "function") {
+ if (getFormula) {
   renderFormulaBanner(factsWrap, getFormula());
  }
  if (getFacts) {
@@ -4307,573 +4276,30 @@ function openStatModifierModal({ title, statKey, step = 1, unit = "", getFacts =
  dialog.showModal();
 }
 
-function _formatSaveTriggerCostLabel(trig) {
- if (!trig || typeof trig !== "object") return "";
- const cost = trig.cost || null;
- const amt = Math.max(1, Number(cost?.amount) || 1);
- const pool = String(cost?.pointPool || cost?.pool || "").toLowerCase();
- if (pool === "force") return amt + " Force " + (amt === 1 ? "Point" : "Points");
- if (pool === "tech") return amt + " Tech " + (amt === 1 ? "Point" : "Points");
- if (pool === "focus") return amt + " Focus " + (amt === 1 ? "Point" : "Points");
- if (pool === "superiority") return amt + " Superiority " + (amt === 1 ? "Die" : "Dice");
- if (trig.maxUses != null && trig.remainingUses != null) {
-  return trig.remainingUses + "/" + trig.maxUses + (trig.requiresReaction ? " · Reaction" : " uses");
- }
- if (trig.requiresReaction) return "Reaction";
- return "";
-}
-
-function _applySaveTriggerSpend(next, profile, trig) {
- if (!next || !trig) return;
- next.spent = next.spent || {};
- const cost = trig.cost || null;
- const amt = Math.max(1, Number(cost?.amount) || 1);
- const pool = String(cost?.pointPool || cost?.pool || "").toLowerCase();
- let resId = trig.resourceId || cost?.resourceId || null;
- if (!resId && profile && typeof resolveGrantedActions === "function" && trig.id) {
-  const liveGa = resolveGrantedActions(profile, next).find(g => g && g.id === trig.id);
-  if (liveGa?.linkedRes?.id) resId = liveGa.linkedRes.id;
- }
- if (!resId && profile && typeof characterResources === "function" && trig.name) {
-  const normTrig = typeof normalizeName === "function" ? normalizeName(trig.name) : String(trig.name).toLowerCase();
-  const matchedRes = characterResources(profile, next).find(r => r && r.id && (typeof normalizeName === "function" ? normalizeName(r.label) : String(r.label || "").toLowerCase()) === normTrig);
-  if (matchedRes?.id) resId = matchedRes.id;
- }
- if (resId) {
-  if (resId === "calmAndCollected" || resId === "calm_and_collected") {
-   const prevCc = next.spent.calm_and_collected !== undefined ? next.spent.calm_and_collected : (next.spent.calmAndCollected || 0);
-   next.spent.calmAndCollected = prevCc + amt;
-   next.spent.calm_and_collected = prevCc + amt;
-  } else {
-   next.spent[resId] = (Number(next.spent[resId]) || 0) + amt;
-  }
- } else if (pool === "force" && typeof spendForcePoints === "function") {
-  spendForcePoints(next, amt, 0, profile);
- } else if (pool === "tech" && typeof spendTechPoints === "function") {
-  spendTechPoints(next, amt, 0, profile);
- } else if (pool === "focus") {
-  next.spent.focus = (Number(next.spent.focus) || 0) + amt;
- } else if (pool === "superiority") {
-  next.superiorityUsed = (Number(next.superiorityUsed) || 0) + amt;
- }
- if (trig.requiresReaction || trig.zone === "reaction") {
-  next.reaction = true;
- }
-}
-
 function openSaveRollModal(ability, opts = {}) {
- const activeSurf = opts.surfaceCtx || (typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null);
- const getLiveActor = () => {
-  if (activeSurf && activeSurf.profile && activeSurf.session) {
-   return { profile: activeSurf.profile, session: activeSurf.session, surface: activeSurf };
-  }
-  const live = typeof resolvePlaySurfaceActor === "function" ? resolvePlaySurfaceActor(opts.profile, opts.session) : null;
-  if (live && live.profile && live.session) return live;
-  if (opts.profile && opts.session) return { profile: opts.profile, session: opts.session, surface: activeSurf };
-  return null;
- };
- const initialActor = getLiveActor();
- if (!initialActor) return;
- const allowOverride = !activeSurf || Boolean(activeSurf.hostAdapter?.allowStatOverride);
- const allowMutation = !activeSurf || activeSurf.hostAdapter?.allowMutation !== false;
- const mutateSurface = (label, fn, meta = null) => {
-  if (activeSurf && typeof activeSurf.mutate === "function") {
-   return activeSurf.mutate(label, fn, meta);
-  }
-  if (activeSurf?.hostAdapter && typeof activeSurf.hostAdapter.mutate === "function") {
-   return activeSurf.hostAdapter.mutate(label, fn, meta);
-  }
-  if (typeof update === "function") return update(label, fn, meta);
-  return null;
- };
- const canUndoSurface = !activeSurf
-  ? typeof undo === "function"
-  : typeof activeSurf.hostAdapter?.undo === "function";
- const undoSurface = () => {
-  if (activeSurf) {
-   return typeof activeSurf.hostAdapter?.undo === "function" ? activeSurf.hostAdapter.undo() : null;
-  }
-  if (typeof undo === "function") return undo();
-  return null;
- };
-
- const statKey = "save:" + ability;
- const modalTitle = ability + " saving throw";
- const { dialog, form, body, actions } = createModalFrame(modalTitle, opts.trigger || null, { size: "reading" });
- dialog.id = "saveRollDialog";
- dialog.dataset.modalKind = "saveRoll";
- dialog.dataset.saveAbility = ability;
- if (activeSurf && typeof bindDialogPlaySurfaceContext === "function") {
-  bindDialogPlaySurfaceContext(dialog, activeSurf);
+ if (typeof openSaveRollModalImpl === "function" && (typeof projectSaveRollMath === "function")) {
+  return openSaveRollModalImpl(ability, opts);
  }
-
- const flowState = {
-  step: "prepare",
-  isConcentration: Boolean(ability === "Constitution" && opts.isConcentration === true),
-  spendInspiration: false,
-  stagedPreTriggerIds: new Set(),
-  committedPreTriggerNames: [],
-  committedInspiration: false,
-  appliedPostTriggerIds: new Set(),
-  outcome: "",
-  undoCount: 0,
-  undoStack: []
- };
-
- const mk = (parent, tag, cls, txt = "") => {
-  const n = appendText(parent, tag, txt);
-  if (cls) n.className = cls;
-  return n;
- };
-
- const resolveRollSummary = (pNow, sNow, ctx) => {
-  const arm = typeof armorStats === "function" ? armorStats(pNow, sNow) : null;
-  const mode = typeof saveMode === "function" ? saveMode(pNow, sNow, ability, arm) : { advantage: "", disadvantage: "", automatic: false };
-  const hasAdv = Boolean(mode.advantage || (flowState.spendInspiration && ctx?.inspiration?.canSpend) || flowState.committedInspiration || (ctx?.saveMods || []).some(m => m.isConcentrationOnly && m.mode === "advantage"));
-  const hasDisadv = Boolean(mode.disadvantage);
-  if (mode.automatic) return { label: "Automatically fails (natural 1)", tone: "disadvantage" };
-  if (hasAdv && hasDisadv) return { label: "Straight roll (Advantage & Disadvantage cancel)", tone: "straight" };
-  if (hasAdv) return { label: flowState.spendInspiration || flowState.committedInspiration ? "Advantage (Inspiration)" : "Advantage", tone: "advantage" };
-  if (hasDisadv) return { label: "Disadvantage", tone: "disadvantage" };
-  return { label: "Normal roll", tone: "straight" };
- };
-
- const renderTriggerRow = (listEl, trig, pNow, sNow, rowOpts = {}) => {
-  const mode = rowOpts.mode || "execute";
-  const isStaged = Boolean(rowOpts.isStaged);
-  const isApplied = Boolean(rowOpts.isApplied);
-  const reactionBlocked = Boolean((trig.requiresReaction || trig.zone === "reaction") && !trig.canReact);
-  const resourceBlocked = !trig.canAfford;
-  const isBlocked = !isApplied && (!allowMutation || reactionBlocked || resourceBlocked);
-  const blockReason = !allowMutation ? "Read-only surface" : (reactionBlocked ? "Reaction already used" : (resourceBlocked ? "No uses or points remaining" : ""));
-  const costLabel = _formatSaveTriggerCostLabel(trig);
-
-  const row = mk(listEl, "div", "weaponRiderRow" + (isStaged || isApplied ? " is-included" : "") + (isBlocked ? " is-unavailable" : ""));
-  row.dataset.saveTriggerId = trig.id || "";
-  row.dataset.saveTriggerKind = rowOpts.kind || "trigger";
-
-  const main = mk(row, "div", "weaponRiderMain");
-  const head = mk(main, "div", "weaponRiderHead");
-  const titleBtn = mk(head, "button", "ruleLink weaponRiderTitle", trig.name || "Save Trigger");
-  titleBtn.type = "button";
-  titleBtn.addEventListener("click", ev => {
-   const src = trig.source || { kind: "feature", name: trig.name };
-   if (typeof openRuleElement === "function" && openRuleElement(src, ev.currentTarget, { profile: pNow, session: sNow })) return;
-   if (typeof showInfo === "function") showInfo(trig.name || "Save Trigger", [["Timing", rowOpts.phaseLabel || "Saving throw"]], trig.summary || "");
-  });
-  if (isApplied) mk(head, "span", "weaponRiderStatePill is-included", "Applied");
-  else if (isStaged) mk(head, "span", "weaponRiderStatePill is-included", "Included");
-  if (costLabel) mk(head, "span", "weaponRiderCost" + (isBlocked ? " is-empty" : ""), costLabel);
-  if (trig.summary) mk(main, "div", "weaponRiderSummary", trig.summary);
-  if (isBlocked && blockReason) mk(main, "div", "weaponRiderReason", blockReason);
-
-  const actWrap = mk(row, "div", "weaponRiderActions");
-  if (mode === "include") {
-   const lbl = isStaged ? "Included" : "Include";
-   const btn = mk(actWrap, "button", "weaponRiderActionBtn is-toggle" + (isStaged ? " is-included" : ""), lbl);
-   btn.type = "button";
-   btn.disabled = isBlocked;
-   btn.setAttribute("aria-pressed", String(isStaged));
-   btn.setAttribute("aria-label", isBlocked ? (lbl + " " + trig.name + " (" + blockReason + ")") : (lbl + " " + trig.name));
-   btn.addEventListener("click", () => {
-    if (typeof rowOpts.onToggle === "function") rowOpts.onToggle(trig);
-   });
-  } else if (isApplied) {
-   const btn = mk(actWrap, "button", "weaponRiderActionBtn is-toggle is-included", "Applied");
-   btn.type = "button";
-   btn.disabled = true;
-   btn.setAttribute("aria-pressed", "true");
-   btn.setAttribute("aria-label", trig.name + " already applied");
-  } else {
-   const lbl = rowOpts.actionLabel || "Use";
-   const btn = mk(actWrap, "button", "weaponRiderActionBtn", lbl);
-   btn.type = "button";
-   btn.disabled = isBlocked;
-   btn.setAttribute("aria-label", isBlocked ? (lbl + " " + trig.name + " (" + blockReason + ")") : (lbl + " " + trig.name));
-   btn.addEventListener("click", () => {
-    if (typeof rowOpts.onExecute === "function") rowOpts.onExecute(trig);
-   });
-  }
-  return row;
- };
-
- const renderPassiveCueRow = (listEl, item, pNow, sNow, phaseLabel) => {
-  const row = mk(listEl, "div", "weaponRiderRow");
-  const main = mk(row, "div", "weaponRiderMain");
-  const head = mk(main, "div", "weaponRiderHead");
-  const titleText = item.featureName || item.title || item.source?.name || "Modifier";
-  const titleBtn = mk(head, "button", "ruleLink weaponRiderTitle", titleText);
-  titleBtn.type = "button";
-  titleBtn.addEventListener("click", ev => {
-   const src = item.source || { kind: "feature", name: titleText };
-   if (typeof openRuleElement === "function" && openRuleElement(src, ev.currentTarget, { profile: pNow, session: sNow })) return;
-   if (typeof showInfo === "function") showInfo(titleText, [["Context", phaseLabel]], item.condition || item.text || item.pillLabel || "");
-  });
-  const pillStr = String(item.pillLabel || "").trim();
-  const isShortPill = pillStr && pillStr.length <= 28;
-  if (isShortPill) mk(head, "span", "weaponRiderCost", pillStr);
-  const detail = item.condition || item.text || (!isShortPill ? pillStr : "");
-  if (detail) mk(main, "div", "weaponRiderSummary", detail);
-  return row;
- };
-
- const commitPreRoll = (pNow, sNow, ctx) => {
-  const staged = (ctx?.preRollTriggers || []).filter(t => flowState.stagedPreTriggerIds.has(t.id) && t.canAfford);
-  const spendInsp = Boolean(flowState.spendInspiration && ctx?.inspiration?.canSpend);
-  if (allowMutation && (staged.length > 0 || spendInsp)) {
-   const bits = [];
-   if (spendInsp) bits.push("Inspiration");
-   for (const t of staged) bits.push(t.name);
-   mutateSurface(modalTitle + " (" + bits.join(", ") + ")", next => {
-    if (spendInsp && (typeof canSpendInspiration !== "function" || canSpendInspiration(pNow, next))) {
-     next.inspiration = false;
-    }
-    for (const t of staged) _applySaveTriggerSpend(next, pNow, t);
-   });
-   flowState.undoCount += 1;
-   flowState.undoStack.push({
-    kind: "commit",
-    prevInspiration: flowState.committedInspiration,
-    prevPreTriggerNames: flowState.committedPreTriggerNames.slice()
-   });
-   if (spendInsp) flowState.committedInspiration = true;
-   for (const t of staged) {
-    if (t.name && !flowState.committedPreTriggerNames.includes(t.name)) {
-     flowState.committedPreTriggerNames.push(t.name);
-    }
-   }
-   flowState.spendInspiration = false;
-   flowState.stagedPreTriggerIds.clear();
-  }
- };
-
- const renderStep = () => {
-  const actor = getLiveActor();
-  if (!actor) return;
-  const { profile: pNow, session: sNow } = actor;
-  const ctx = typeof resolveSaveModalContext === "function"
-   ? resolveSaveModalContext(pNow, sNow, ability, { isConcentration: flowState.isConcentration })
-   : null;
-  if (!ctx?.inspiration?.canSpend) flowState.spendInspiration = false;
-
-  body.replaceChildren();
-  actions.replaceChildren();
-  dialog.dataset.saveStep = flowState.step;
-
-  if (typeof createStepBreadcrumbs === "function") {
-   const steps = [
-    { id: "prepare", label: "Prepare", state: flowState.step === "prepare" ? "current" : "complete" },
-    { id: "result", label: "Resolve", state: flowState.step === "result" ? "current" : "upcoming" }
-   ];
-   body.append(createStepBreadcrumbs(steps, {
-    id: "saveRollBreadcrumbs",
-    ariaLabel: "Saving throw steps",
-    showBack: flowState.step === "result",
-    onBack: () => { flowState.step = "prepare"; renderStep(); },
-    onSelect: stepId => { flowState.step = stepId; renderStep(); }
-   }));
-  }
-
-  const rollSummary = resolveRollSummary(pNow, sNow, ctx);
-  const formulaSpec = typeof opts.getFormula === "function" ? opts.getFormula() : {
-   rule: "1d20 + Ability Mod + Training + Bonuses",
-   terms: [{ label: ability.slice(0, 3).toUpperCase(), value: signed(ctx?.baseTotal || 0), signed: true }],
-   total: signed(ctx?.baseTotal || 0)
-  };
-
-  if (flowState.step === "prepare") {
-   const pane = mk(body, "div", "weaponStepPane");
-   pane.dataset.saveStepPane = "prepare";
-
-   const formulaHost = mk(pane, "div", "weaponAttackFormula");
-   formulaHost.id = "saveRollFormula";
-   if (typeof renderFormulaBanner === "function") renderFormulaBanner(formulaHost, formulaSpec);
-
-   const modeBar = mk(pane, "div", "weaponQuickToggles row wrap");
-   const modeTag = mk(modeBar, "span", "weaponRollModeTag" + (rollSummary.tone ? (" is-" + rollSummary.tone) : ""), rollSummary.label);
-   modeTag.dataset.saveRollMode = rollSummary.tone || "straight";
-
-   if (ability === "Constitution") {
-    const concBtn = mk(modeBar, "button", "swPropChip", "Concentration");
-    concBtn.type = "button";
-    concBtn.dataset.saveConcentrationToggle = "true";
-    concBtn.setAttribute("aria-pressed", String(flowState.isConcentration));
-    concBtn.addEventListener("click", () => {
-     flowState.isConcentration = !flowState.isConcentration;
-     renderStep();
-    });
-   }
-
-   if (allowMutation && ctx?.inspiration?.canSpend) {
-    const inspBtn = mk(modeBar, "button", "swPropChip", "Spend Inspiration (Advantage)");
-    inspBtn.type = "button";
-    inspBtn.dataset.saveSpendInspiration = "true";
-    inspBtn.setAttribute("aria-pressed", String(flowState.spendInspiration));
-    inspBtn.addEventListener("click", () => {
-     flowState.spendInspiration = !flowState.spendInspiration;
-     renderStep();
-    });
-   }
-
-   if (typeof opts.getFacts === "function" && typeof renderFactGrid === "function") {
-    const factsWrap = mk(pane, "div", "");
-    renderFactGrid(factsWrap, opts.getFacts(), { compact: true });
-   }
-
-   const preTriggers = ctx?.preRollTriggers || [];
-   if (preTriggers.length > 0) {
-    const sec = mk(pane, "section", "weaponRiderSection");
-    sec.id = "saveRollPreTriggers";
-    sec.setAttribute("aria-label", "Pre-roll save triggers");
-    const grp = mk(sec, "div", "weaponRiderGroup");
-    grp.dataset.riderGroup = "preRoll";
-    mk(grp, "div", "weaponRiderSubhead", "Pre-Roll Save Triggers");
-    const listEl = mk(grp, "div", "weaponRiderList");
-    for (const trig of preTriggers) {
-     renderTriggerRow(listEl, trig, pNow, sNow, {
-      mode: "include",
-      kind: "preRoll",
-      phaseLabel: "Pre-roll save trigger",
-      isStaged: flowState.stagedPreTriggerIds.has(trig.id),
-      onToggle: t => {
-       if (flowState.stagedPreTriggerIds.has(t.id)) flowState.stagedPreTriggerIds.delete(t.id);
-       else flowState.stagedPreTriggerIds.add(t.id);
-       renderStep();
-      }
-     });
-    }
-   }
-
-   const cueItems = [...(ctx?.saveMods || []), ...(ctx?.rollFloors || []), ...(ctx?.contextualNotes || [])];
-   if (cueItems.length > 0) {
-    const sec = mk(pane, "section", "weaponRiderSection");
-    sec.id = "saveRollModifiers";
-    sec.setAttribute("aria-label", "Contextual save modifiers");
-    const grp = mk(sec, "div", "weaponRiderGroup");
-    grp.dataset.riderGroup = "saveMods";
-    mk(grp, "div", "weaponRiderSubhead", flowState.isConcentration ? "Save & Concentration Modifiers" : "Situational Save Modifiers");
-    const listEl = mk(grp, "div", "weaponRiderList");
-    for (const item of cueItems) renderPassiveCueRow(listEl, item, pNow, sNow, "Saving throw modifier");
-   }
-
-   if (allowOverride) {
-    const importTweaksWrap = mk(pane, "div", "");
-    renderStatImportTweaksSection(importTweaksWrap, statKey, renderStep);
-    const modWrap = mk(pane, "div", "");
-    const modCtrl = renderStatModifierControls(modWrap, {
-     title: modalTitle,
-     statKey,
-     step: 1,
-     getMod: () => {
-      const liveNow = getLiveActor();
-      return Number(liveNow?.session?.statModifiers?.[statKey]) || 0;
-     },
-     onAdjust: delta => {
-      mutateSurface("Adjusted " + modalTitle + " (" + signed(delta) + ")", next => {
-       next.statModifiers = next.statModifiers || {};
-       next.statModifiers[statKey] = (Number(next.statModifiers[statKey]) || 0) + delta;
-       if (next.statModifiers[statKey] === 0) delete next.statModifiers[statKey];
-      });
-     },
-     onReset: () => {
-      mutateSurface("Reset " + modalTitle + " modifier", next => {
-       if (next.statModifiers) delete next.statModifiers[statKey];
-      });
-     },
-     onAfterChange: renderStep
-    });
-    if (modCtrl) modCtrl.sync();
-   }
-
-   const cancelBtn = mk(actions, "button", "", "Cancel");
-   cancelBtn.type = "button";
-   cancelBtn.addEventListener("click", () => dialog.close());
-
-   const rollBtn = mk(actions, "button", "restPrimary", flowState.isConcentration ? "Roll Concentration Save" : "Roll Save");
-   rollBtn.type = "submit";
-   rollBtn.id = "saveRollCommitBtn";
-   return;
-  }
-
-  // Step 2: Resolve (Passed / Failed + Post-Roll Triggers + Undo)
-  const pane = mk(body, "div", "weaponStepPane");
-  pane.dataset.saveStepPane = "result";
-
-  const formulaHost = mk(pane, "div", "weaponAttackFormula");
-  formulaHost.id = "saveRollResultFormula";
-  if (typeof renderFormulaBanner === "function") renderFormulaBanner(formulaHost, formulaSpec);
-
-  const summaryBar = mk(pane, "div", "weaponQuickToggles row wrap");
-  mk(summaryBar, "span", "weaponRollModeTag" + (rollSummary.tone ? (" is-" + rollSummary.tone) : ""), rollSummary.label);
-  if (flowState.isConcentration) mk(summaryBar, "span", "actionReqPill", "Concentration");
-  for (const name of flowState.committedPreTriggerNames) {
-   mk(summaryBar, "span", "weaponRiderStatePill is-included", name);
-  }
-
-  const outSection = mk(pane, "div", "weaponOutcomeSection");
-  mk(outSection, "span", "weaponModeLabel", "Saving throw result");
-  const outGroup = mk(outSection, "div", "weaponOutcomeGroup");
-  outGroup.setAttribute("role", "group");
-  outGroup.setAttribute("aria-label", "Saving throw result");
-  for (const choice of [{ id: "passed", label: "Passed", cls: "weaponOutcomeBtn" }, { id: "failed", label: "Failed", cls: "weaponOutcomeBtn is-miss" }]) {
-   const btn = mk(outGroup, "button", choice.cls, choice.label);
-   btn.type = "button";
-   btn.dataset.saveOutcome = choice.id;
-   btn.setAttribute("aria-pressed", String(flowState.outcome === choice.id));
-   btn.addEventListener("click", () => {
-    flowState.outcome = choice.id;
-    renderStep();
-   });
-  }
-
-  const postWrap = mk(pane, "section", "weaponRiderSection");
-  postWrap.id = "saveRollPostTriggers";
-  postWrap.setAttribute("aria-label", "Post-roll save triggers");
-
-  if (!flowState.outcome) {
-   mk(postWrap, "p", "muted weaponResultHint", "Select Passed or Failed above to surface rerolls, auto-succeeds, and reactions.");
-  } else if (flowState.outcome === "passed") {
-   mk(postWrap, "p", "muted weaponResultHint", "Saving throw succeeded — no recovery triggers needed.");
-  } else {
-   const executePostTrigger = trig => {
-    if (!allowMutation) return;
-    mutateSurface("Used " + trig.name + " (" + modalTitle + ")", next => {
-     _applySaveTriggerSpend(next, pNow, trig);
-    });
-    flowState.appliedPostTriggerIds.add(trig.id);
-    flowState.undoCount += 1;
-    flowState.undoStack.push({ kind: "postTrigger", id: trig.id });
-    renderStep();
-   };
-
-   let renderedAny = false;
-   const autoList = ctx?.autoSucceedTriggers || [];
-   const autoIds = new Set(autoList.map(t => t.id));
-   if (autoList.length > 0) {
-    renderedAny = true;
-    const grp = mk(postWrap, "div", "weaponRiderGroup");
-    grp.dataset.riderGroup = "autoSucceed";
-    mk(grp, "div", "weaponRiderSubhead", "Auto-Succeed & Save Overrides");
-    const listEl = mk(grp, "div", "weaponRiderList");
-    for (const trig of autoList) {
-     renderTriggerRow(listEl, trig, pNow, sNow, {
-      mode: "execute",
-      kind: "autoSucceed",
-      phaseLabel: "Auto-succeed save override",
-      actionLabel: "Succeed",
-      isApplied: flowState.appliedPostTriggerIds.has(trig.id),
-      onExecute: executePostTrigger
-     });
-    }
-   }
-
-   const postList = ctx?.postRollTriggers || [];
-   const _normKey = s => (typeof normalizeName === "function" ? normalizeName(s || "") : String(s || "").trim().toLowerCase());
-   const renderedTrigNames = new Set([...autoList, ...postList].map(t => _normKey(t?.name)).filter(Boolean));
-   const rerolls = (ctx?.rerollRules || []).filter(rr => !renderedTrigNames.has(_normKey(rr?.featureName)));
-   if (postList.length > 0 || rerolls.length > 0) {
-    renderedAny = true;
-    const grp = mk(postWrap, "div", "weaponRiderGroup");
-    grp.dataset.riderGroup = "postRoll";
-    mk(grp, "div", "weaponRiderSubhead", "Rerolls & Failed-Save Triggers");
-    const listEl = mk(grp, "div", "weaponRiderList");
-    for (const trig of postList) {
-     renderTriggerRow(listEl, trig, pNow, sNow, {
-      mode: "execute",
-      kind: "postRoll",
-      phaseLabel: "Failed-save trigger",
-      actionLabel: "Use",
-      isApplied: flowState.appliedPostTriggerIds.has(trig.id),
-      onExecute: executePostTrigger
-     });
-    }
-    for (const rr of rerolls) {
-     renderPassiveCueRow(listEl, rr, pNow, sNow, "Save reroll rule");
-    }
-   }
-
-   const rxList = (ctx?.reactionTriggers || []).filter(t => !autoIds.has(t.id));
-   if (rxList.length > 0) {
-    renderedAny = true;
-    const grp = mk(postWrap, "div", "weaponRiderGroup");
-    grp.dataset.riderGroup = "reaction";
-    mk(grp, "div", "weaponRiderSubhead", "Save Reactions");
-    const listEl = mk(grp, "div", "weaponRiderList");
-    for (const trig of rxList) {
-     renderTriggerRow(listEl, trig, pNow, sNow, {
-      mode: "execute",
-      kind: "reaction",
-      phaseLabel: "Save reaction",
-      actionLabel: "Use",
-      isApplied: flowState.appliedPostTriggerIds.has(trig.id),
-      onExecute: executePostTrigger
-     });
-    }
-   }
-
-   if (!renderedAny) {
-    mk(postWrap, "p", "muted weaponResultHint", "No failed-save triggers, rerolls, or reactions available for this saving throw.");
-   }
-  }
-
-  if (canUndoSurface && flowState.undoCount > 0) {
-   const undoBtn = mk(actions, "button", "", "Undo");
-   undoBtn.type = "button";
-   undoBtn.id = "saveRollUndoBtn";
-   undoBtn.addEventListener("click", () => {
-    undoSurface();
-    flowState.undoCount = Math.max(0, flowState.undoCount - 1);
-    const popped = flowState.undoStack.pop();
-    if (popped?.kind === "postTrigger" && popped.id) {
-     flowState.appliedPostTriggerIds.delete(popped.id);
-    } else if (popped?.kind === "commit") {
-     flowState.committedInspiration = Boolean(popped.prevInspiration);
-     flowState.committedPreTriggerNames = Array.isArray(popped.prevPreTriggerNames) ? popped.prevPreTriggerNames : [];
-    }
-    renderStep();
-   });
-  }
-
-  const againBtn = mk(actions, "button", "", "Roll again");
-  againBtn.type = "button";
-  againBtn.id = "saveRollAgainBtn";
-  againBtn.addEventListener("click", () => {
-   flowState.step = "prepare";
-   flowState.outcome = "";
-   flowState.stagedPreTriggerIds.clear();
-   flowState.committedPreTriggerNames = [];
-   flowState.committedInspiration = false;
-   flowState.appliedPostTriggerIds.clear();
-   flowState.undoCount = 0;
-   flowState.undoStack = [];
-   renderStep();
-  });
-
-  const doneBtn = mk(actions, "button", "restPrimary", "Done");
-  doneBtn.type = "button";
-  doneBtn.id = "saveRollDoneBtn";
-  doneBtn.addEventListener("click", () => dialog.close());
- };
-
- form.addEventListener("submit", event => {
-  event.preventDefault();
-  if (flowState.step !== "prepare") {
-   dialog.close();
-   return;
-  }
-  const actor = getLiveActor();
-  if (!actor) return;
-  const ctx = typeof resolveSaveModalContext === "function"
-   ? resolveSaveModalContext(actor.profile, actor.session, ability, { isConcentration: flowState.isConcentration })
-   : null;
-  commitPreRoll(actor.profile, actor.session, ctx);
-  flowState.step = "result";
-  flowState.outcome = "";
-  renderStep();
- });
-
- renderStep();
- dialog.showModal();
+ const loadAll = () => Promise.all([
+  ensurePlaySurfaceLoaded(),
+  ensureTurnEconomyLoaded()
+ ]);
+ loadAll().then(() => {
+  if (typeof openSaveRollModalImpl === "function") openSaveRollModalImpl(ability, opts);
+ }).catch(() => {});
+ return null;
+}
+function openCheckRollModal(target, opts = {}) {
+ if (typeof openCheckRollModalImpl === "function" && (typeof projectCheckRollMath === "function")) {
+  return openCheckRollModalImpl(target, opts);
+ }
+ Promise.all([
+  ensurePlaySurfaceLoaded(),
+  ensureTurnEconomyLoaded()
+ ]).then(() => {
+  if (typeof openCheckRollModalImpl === "function") openCheckRollModalImpl(target, opts);
+ }).catch(() => {});
+ return null;
 }
 
 function _appendStatModifierRow(body, statKey, label, onAfterChange) {
@@ -5031,13 +4457,11 @@ function openResourceMaxOverrideDialog(resId, triggerEl) {
  const effMax = Number(live.max) || 0;
  const fTerms = [{ label: "Base", value: String(baseMax), raw: true }];
  if (v) fTerms.push({ label: "Manual", value: signed(v), signed: true });
- if (typeof renderFormulaBanner === "function") {
-  renderFormulaBanner(bannerWrap, {
+ renderFormulaBanner(bannerWrap, {
   rule: "Base Max" + (v ? " + Manual" : ""),
   terms: fTerms,
   total: String(effMax)
   });
- }
  const rechText = live.resetOn === "short" ? "Short or Long Rest"
   : live.resetOn === "long" ? "Long Rest"
   : live.resetOn === "turn" ? "Start of Turn"
@@ -5092,9 +4516,7 @@ function openPortraitModal(trigger = null, targetOpts = null) {
  dlg._actorType = actorType;
 
  const rawSourcePortrait = actorType === "companion" ? companion.portrait : session.portrait;
- const baseCfg = typeof normalizePortraitConfig === "function"
- ? normalizePortraitConfig(rawSourcePortrait)
- : { source: "auto", shape: "circle", zoom: 1, focalX: 50, focalY: 20, imageIndex: 0, presetId: "", artworkUrl: "", artworkLabel: "", customDataUrl: "" };
+ const baseCfg = normalizePortraitConfig(rawSourcePortrait);
  let draft = { ...baseCfg };
  let uploadStatus = "";
  let uploadError = "";
@@ -5117,7 +4539,7 @@ function openPortraitModal(trigger = null, targetOpts = null) {
  dlg.dataset.portraitTab = activeTab;
 
  const defaultPresetForActor = () => {
- const list = typeof SW5E_PORTRAIT_PRESETS !== "undefined" ? SW5E_PORTRAIT_PRESETS : [];
+ const list = SW5E_PORTRAIT_PRESETS;
  if (actorType === "pc") {
   const clsKey = String(profile.className || "").trim().toLowerCase();
   const clsMatch = clsKey ? list.find(p => p.id === "class:" + clsKey) : null;
@@ -5128,12 +4550,8 @@ function openPortraitModal(trigger = null, targetOpts = null) {
 
  const resolveActivePortraitData = () => (
  actorType === "companion"
-  ? (typeof resolveCompanionArtwork === "function"
-   ? resolveCompanionArtwork(companion, { portrait: draft })
-   : null)
-  : (typeof resolveCharacterPortrait === "function"
-   ? resolveCharacterPortrait(profile, session, { portrait: draft })
-   : null)
+  ? (resolveCompanionArtwork(companion, { portrait: draft }))
+  : (resolveCharacterPortrait(profile, session, { portrait: draft }))
  );
 
  const loadArtworkIndexIfNeeded = () => {
@@ -5143,9 +4561,7 @@ function openPortraitModal(trigger = null, targetOpts = null) {
  }
  if (artLoadState === "loading") return;
  artLoadState = "loading";
- const loader = typeof ensureArtworkIndexCatalog === "function"
-  ? ensureArtworkIndexCatalog()
-  : (typeof loadLazyScript === "function" ? loadLazyScript("catalogs/artwork-index.js") : Promise.resolve([]));
+ const loader = ensureArtworkIndexCatalog();
  Promise.resolve(loader)
   .then(() => {
   artLoadState = (typeof SW5E_ARTWORK_INDEX !== "undefined" && Array.isArray(SW5E_ARTWORK_INDEX)) ? "ready" : "error";
@@ -5188,9 +4604,7 @@ function openPortraitModal(trigger = null, targetOpts = null) {
  }
  const targetSpec = focusOverride || snap?.focus;
  if (!targetSpec) return;
- const esc = typeof escapeCssAttrValue === "function"
-  ? escapeCssAttrValue
-  : (v => String(v || "").replace(/\\/g, "\\\\").replace(/"/g, '\\"'));
+ const esc = escapeCssAttrValue;
  let el = null;
  if (targetSpec.kind === "tab") el = dlg.querySelector('.portraitModeTab[data-portrait-tab="' + esc(targetSpec.val) + '"]');
  else if (targetSpec.kind === "source") el = dlg.querySelector('.portraitPillBtn[data-portrait-source-opt="' + esc(targetSpec.val) + '"]');
@@ -5210,9 +4624,7 @@ function openPortraitModal(trigger = null, targetOpts = null) {
  const pData = resolveActivePortraitData();
  if (pData?.pendingSpeciesLoad && !speciesLoadRequested) {
   speciesLoadRequested = true;
-  const loader = typeof loadSpeciesFlavorCatalog === "function"
-  ? loadSpeciesFlavorCatalog()
-  : (typeof loadLazyScript === "function" ? loadLazyScript("catalogs/species-flavor.js") : null);
+  const loader = loadSpeciesFlavorCatalog();
   if (loader && typeof loader.then === "function") {
   loader.then(() => { if (dlg.open) renderModal(); }).catch(() => {});
   }
@@ -5221,9 +4633,7 @@ function openPortraitModal(trigger = null, targetOpts = null) {
  dlg.dataset.portraitTab = activeTab;
  body.replaceChildren();
 
- const defCrop = typeof SW5E_PORTRAIT_DEFAULTS !== "undefined"
-  ? SW5E_PORTRAIT_DEFAULTS
-  : { zoom: 1, focalX: 50, focalY: 20 };
+ const defCrop = SW5E_PORTRAIT_DEFAULTS;
 
  let zoomInput = null;
  let zoomOut = null;
@@ -5261,10 +4671,10 @@ function openPortraitModal(trigger = null, targetOpts = null) {
   previewWrap.dataset.portraitFocalX = String(draft.focalX);
   previewWrap.dataset.portraitFocalY = String(draft.focalY);
   const img = previewWrap.querySelector(".swPortraitImg");
-  if (img && typeof applyPortraitCropStyles === "function") {
+  if (img) {
    applyPortraitCropStyles(img, draft, isFallback);
   }
-  if (!isFallback && !isSvgPreset && typeof computePortraitPanBounds === "function") {
+  if (!isFallback && !isSvgPreset) {
    const rect = previewWrap.getBoundingClientRect();
    const bounds = computePortraitPanBounds(rect.width || 184, rect.height || 184, img?.naturalWidth || 0, img?.naturalHeight || 0, draft.zoom);
    const pannable = Boolean(bounds.canPanX || bounds.canPanY);
@@ -5285,7 +4695,7 @@ function openPortraitModal(trigger = null, targetOpts = null) {
   stageHost.replaceChildren();
   const stage = document.createElement("div");
   stage.className = "portraitPreviewStage";
-  previewWrap = curData && typeof createPortraitElement === "function"
+  previewWrap = curData
   ? createPortraitElement(curData, { variant: "preview", shape: draft.shape, loading: "eager", onLoaded: () => syncPreviewCrop() })
   : null;
 
@@ -5342,15 +4752,8 @@ function openPortraitModal(trigger = null, targetOpts = null) {
    }
    const rect = previewWrap.getBoundingClientRect();
    const img = previewWrap.querySelector(".swPortraitImg");
-   const bounds = typeof computePortraitPanBounds === "function"
-   ? computePortraitPanBounds(rect.width || 184, rect.height || 184, img?.naturalWidth || 0, img?.naturalHeight || 0, draft.zoom)
-   : null;
-   const next = typeof computePortraitDragFocal === "function"
-   ? computePortraitDragFocal(origX, origY, ev.clientX - startX, ev.clientY - startY, bounds)
-   : {
-    focalX: Math.round(Math.min(100, Math.max(0, origX - ((ev.clientX - startX) / Math.max(80, rect.width || 184)) * (100 / Math.max(1, draft.zoom))))),
-    focalY: Math.round(Math.min(100, Math.max(0, origY - ((ev.clientY - startY) / Math.max(80, rect.height || 184)) * (100 / Math.max(1, draft.zoom)))))
-   };
+   const bounds = computePortraitPanBounds(rect.width || 184, rect.height || 184, img?.naturalWidth || 0, img?.naturalHeight || 0, draft.zoom);
+   const next = computePortraitDragFocal(origX, origY, ev.clientX - startX, ev.clientY - startY, bounds);
    draft.focalX = next.focalX;
    draft.focalY = next.focalY;
    syncPreviewCrop();
@@ -5360,9 +4763,7 @@ function openPortraitModal(trigger = null, targetOpts = null) {
   previewWrap.addEventListener("lostpointercapture", stopDrag);
   previewWrap.addEventListener("wheel", ev => {
    if (previewWrap.dataset.portraitFallback === "true") return;
-   const dz = typeof normalizePortraitWheelZoomDelta === "function"
-   ? normalizePortraitWheelZoomDelta(ev)
-   : (ev.deltaY === 0 ? 0 : (ev.deltaY < 0 ? 0.1 : -0.1));
+   const dz = normalizePortraitWheelZoomDelta(ev);
    if (ev.ctrlKey || dz !== 0) ev.preventDefault();
    if (dz === 0) return;
    zoomAccum = Math.min(2.5, Math.max(1, zoomAccum + dz));
@@ -5481,8 +4882,7 @@ function openPortraitModal(trigger = null, targetOpts = null) {
   tBtn.addEventListener("click", () => selectModeTab(spec.id));
   modeTabs.append(tBtn);
  }
- if (typeof wireRovingKeyNav === "function") {
-  wireRovingKeyNav(modeTabs, {
+ wireRovingKeyNav(modeTabs, {
   itemSelector: ".portraitModeTab",
   orientation: "horizontal",
   wrap: true,
@@ -5491,7 +4891,6 @@ function openPortraitModal(trigger = null, targetOpts = null) {
    if (next) selectModeTab(next);
   }
   });
- }
  body.append(modeTabs);
 
  if (activeTab === "browse") {
@@ -5694,9 +5093,7 @@ function openPortraitModal(trigger = null, targetOpts = null) {
   };
 
   const renderBrowseResults = () => {
-  const filtered = typeof filterArtworkIndex === "function"
-   ? filterArtworkIndex(allArt, { query: artQuery, category: artCategory, tags: artActiveTags })
-   : allArt;
+  const filtered = filterArtworkIndex(allArt, { query: artQuery, category: artCategory, tags: artActiveTags });
   const total = filtered.length;
   const totalPages = Math.max(1, Math.ceil(total / ART_PAGE_SIZE));
   if (artPage > totalPages) artPage = totalPages;
@@ -5737,7 +5134,7 @@ function openPortraitModal(trigger = null, targetOpts = null) {
    if (entry.mediaType === "svg") {
     const svgSpan = document.createElement("span");
     svgSpan.className = "portraitArtThumbSvg";
-    if (typeof applySvgMaskIcon === "function") applySvgMaskIcon(svgSpan, entry.url);
+    applySvgMaskIcon(svgSpan, entry.url);
     thumb.append(svgSpan);
    } else {
     const img = document.createElement("img");
@@ -5864,9 +5261,7 @@ function openPortraitModal(trigger = null, targetOpts = null) {
    draft.focalY = 50;
   }
   if (sOpt.key === "species" && typeof resolveSpeciesArtwork !== "function") {
-   const loader = typeof loadSpeciesFlavorCatalog === "function"
-   ? loadSpeciesFlavorCatalog()
-   : (typeof loadLazyScript === "function" ? loadLazyScript("catalogs/species-flavor.js") : null);
+   const loader = loadSpeciesFlavorCatalog();
    if (loader && typeof loader.then === "function") {
    loader.then(() => { if (dlg.open) renderModal(); }).catch(() => {});
    }
@@ -5884,7 +5279,7 @@ function openPortraitModal(trigger = null, targetOpts = null) {
  framingPanel.append(srcGroupWrap);
 
  // Faction Crest & Class SVG Presets Picker (Pass 6T.7a.1)
- const allPresets = typeof SW5E_PORTRAIT_PRESETS !== "undefined" ? SW5E_PORTRAIT_PRESETS : [];
+ const allPresets = SW5E_PORTRAIT_PRESETS;
  if (allPresets.length) {
   const presetWrap = document.createElement("div");
   presetWrap.id = "portraitPresetSection";
@@ -5907,14 +5302,7 @@ function openPortraitModal(trigger = null, targetOpts = null) {
   catGroup.className = "portraitPillGroup portraitPresetTabs";
   catGroup.setAttribute("role", "group");
   catGroup.setAttribute("aria-label", "SVG preset category");
-  const cats = typeof SW5E_PORTRAIT_PRESET_CATEGORIES !== "undefined"
-  ? SW5E_PORTRAIT_PRESET_CATEGORIES
-  : [
-   { id: "all", label: "All" },
-   { id: "faction", label: "Factions" },
-   { id: "faction-bonus", label: "Bonus Crests" },
-   { id: "class", label: "Classes" }
-   ];
+  const cats = SW5E_PORTRAIT_PRESET_CATEGORIES;
   for (const cat of cats) {
   const count = cat.id === "all"
    ? allPresets.length
@@ -5987,7 +5375,7 @@ function openPortraitModal(trigger = null, targetOpts = null) {
    const ico = document.createElement("span");
    ico.className = "portraitPresetIcon";
    ico.setAttribute("aria-hidden", "true");
-   if (typeof applySvgMaskIcon === "function") applySvgMaskIcon(ico, p.url);
+   applySvgMaskIcon(ico, p.url);
 
    const lbl = document.createElement("span");
    lbl.className = "portraitPresetLabel";
@@ -6051,9 +5439,7 @@ function openPortraitModal(trigger = null, targetOpts = null) {
    throw new Error("Offline image upload is unavailable.");
   }
   const res = await compressCustomPortraitFile(file);
-  const def = typeof SW5E_PORTRAIT_DEFAULTS !== "undefined"
-   ? SW5E_PORTRAIT_DEFAULTS
-   : { zoom: 1, focalX: 50, focalY: 20 };
+  const def = SW5E_PORTRAIT_DEFAULTS;
   draft.customDataUrl = res.dataUrl;
   draft.source = "custom";
   draft.zoom = def.zoom;
@@ -6085,9 +5471,7 @@ function openPortraitModal(trigger = null, targetOpts = null) {
   clearBtn.disabled = uploadBusy;
   clearBtn.textContent = "Remove custom image";
   clearBtn.addEventListener("click", () => {
-  const def = typeof SW5E_PORTRAIT_DEFAULTS !== "undefined"
-   ? SW5E_PORTRAIT_DEFAULTS
-   : { zoom: 1, focalX: 50, focalY: 20 };
+  const def = SW5E_PORTRAIT_DEFAULTS;
   draft.customDataUrl = "";
   if (draft.source === "custom") draft.source = "auto";
   draft.zoom = def.zoom;
@@ -6109,7 +5493,7 @@ function openPortraitModal(trigger = null, targetOpts = null) {
  if (uploadStatus) {
   statusLine.textContent = uploadStatus;
  } else if (draft.customDataUrl) {
-  const bytes = uploadMeta?.bytes || (typeof estimatePortraitDataUrlBytes === "function" ? estimatePortraitDataUrlBytes(draft.customDataUrl) : 0);
+  const bytes = uploadMeta?.bytes || (estimatePortraitDataUrlBytes(draft.customDataUrl));
   const kb = Math.max(1, Math.round(bytes / 1024));
   const detail = uploadMeta
   ? (kb + " KB · " + uploadMeta.width + "×" + uploadMeta.height + " " + uploadMeta.formatLabel)
@@ -6210,16 +5594,14 @@ function openPortraitModal(trigger = null, targetOpts = null) {
  const saveBtn = getElementById("portraitSaveBtn");
  if (resetBtn) {
  resetBtn.onclick = () => {
-  const def = typeof SW5E_PORTRAIT_DEFAULTS !== "undefined"
-  ? SW5E_PORTRAIT_DEFAULTS
-  : { source: "auto", shape: "circle", zoom: 1, focalX: 50, focalY: 20, imageIndex: 0, presetId: "", artworkUrl: "", artworkLabel: "" };
+  const def = SW5E_PORTRAIT_DEFAULTS;
   draft = { ...def, customDataUrl: draft.customDataUrl || "" };
   renderModal();
  };
  }
  if (saveBtn) {
  saveBtn.onclick = () => {
-  const nextCfg = typeof normalizePortraitConfig === "function" ? normalizePortraitConfig(draft) : { ...draft };
+  const nextCfg = normalizePortraitConfig(draft);
   const noun = actorType === "companion" ? "companion portrait" : "character portrait";
   const label = (!baseCfg.customDataUrl && nextCfg.customDataUrl)
   ? ("Upload custom " + (actorType === "companion" ? "companion portrait" : "portrait"))

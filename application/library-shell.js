@@ -1110,9 +1110,7 @@ function _powerLevelRank(label) {
 function resolvePowerTaxonomyPath(power) {
   if (!power || typeof power !== "object") return [];
   const levelLabel = power.level ? ("Level " + power.level) : "At-will";
-  const roles = typeof powerRolesOf === "function"
-    ? powerRolesOf(power)
-    : (Array.isArray(power.roles) ? power.roles : []);
+  const roles = powerRolesOf(power);
   const primaryRole = (roles && roles[0]) || "Utility";
   if (power.type === "Force") {
     return [levelLabel, power.alignment || "Universal", primaryRole];
@@ -1158,7 +1156,7 @@ function computePowerTaxonomyState(rawPowers = null, opts = {}) {
   const session = opts.session || null;
   const knownSet = opts.knownSet instanceof Set
     ? opts.knownSet
-    : new Set((profile && session && typeof activePowerNames === "function" ? activePowerNames(profile, session) : []).map(normalizeName));
+    : new Set((profile && session ? activePowerNames(profile, session) : []).map(normalizeName));
   const remainingPowerBudget = Number.isFinite(opts.remainingPowerBudget) ? opts.remainingPowerBudget : Infinity;
 
   const typedPowers = src.filter(p => p && p.type === powerType);
@@ -1168,7 +1166,7 @@ function computePowerTaxonomyState(rawPowers = null, opts = {}) {
     if (timingFilter) {
       if (timingFilter === "Special") {
         if (["Action", "BonusAction", "Reaction"].includes(p.castingPeriod)) return false;
-      } else if (typeof powerMatchesCastingPeriod === "function" ? !powerMatchesCastingPeriod(p, timingFilter) : p.castingPeriod !== timingFilter) {
+      } else if (!powerMatchesCastingPeriod(p, timingFilter)) {
         return false;
       }
     }
@@ -1176,10 +1174,10 @@ function computePowerTaxonomyState(rawPowers = null, opts = {}) {
     return true;
   }).map(p => {
     const owned = knownSet.has(normalizeName(p.name));
-    const prereq = (profile && session && typeof checkPowerPrerequisite === "function")
+    const prereq = (profile && session)
       ? checkPowerPrerequisite(profile, session, p)
       : { met: true, reason: "" };
-    const chain = (!owned && !prereq.met && profile && session && typeof resolvePrerequisiteChain === "function")
+    const chain = (!owned && !prereq.met && profile && session)
       ? resolvePrerequisiteChain("power", p.name, profile, session, { remainingBudget: remainingPowerBudget, powerType })
       : null;
     const canAutoUnlock = Boolean(chain && chain.canAutoUnlock);
@@ -1202,7 +1200,7 @@ function computePowerTaxonomyState(rawPowers = null, opts = {}) {
 
   const byName = (a, b) => a.p.name.localeCompare(b.p.name);
   const byAvail = (a, b) => Number(b.owned || b.prereq.met || b.canAutoUnlock) - Number(a.owned || a.prereq.met || a.canAutoUnlock);
-  if (query && (sortMode === "available" || sortMode === "name") && typeof rankLibrarySearchMatches === "function") {
+  if (query && (sortMode === "available" || sortMode === "name")) {
     items = rankLibrarySearchMatches(items, query, {
       getName: item => item.p.name,
       primaryGroup: sortMode === "available" ? byAvail : null,
@@ -1366,7 +1364,7 @@ function renderPowerLibraryShell() {
   const sortMode = getElementById("powerSort")?.value || "available";
   const availOnly = getElementById("powerAvailableOnly")?.getAttribute("aria-pressed") === "true";
 
-  const casting = typeof castingStats === "function" ? castingStats(profile, session) : null;
+  const casting = castingStats(profile, session);
   const knownCap = casting ? (powerLibraryType === "Tech" ? (casting.techKnownCap || 0) : (casting.forceKnownCap || 0)) : 0;
   const knownUsed = casting ? (powerLibraryType === "Tech" ? (casting.techKnownUsed || 0) : (casting.forceKnownUsed || 0)) : 0;
   const remainingPowerBudget = knownCap > 0 ? Math.max(0, knownCap - knownUsed) : Infinity;
@@ -1450,7 +1448,7 @@ function renderPowerLibraryShell() {
     if (p.alignment) pills.push({ label: p.alignment, tone: "neutral" });
     if (p.concentration) pills.push({ label: "Concentration", tone: "gold" });
     if (owned) pills.push({ label: "Known", tone: "blue" });
-    const rolesText = (typeof powerRolesOf === "function" ? powerRolesOf(p) : (p.roles || [])).join(", ");
+    const rolesText = powerRolesOf(p).join(", ");
     const summary = [
       statusReason,
       p.level ? (powerPointCost(p.level) + " pts") : "",
@@ -1641,10 +1639,10 @@ function computeOptionTaxonomyState(entries, opts = {}) {
     return true;
   }).map(entry => {
     const owned = ownedSet.has(normalizeName(entry.name));
-    const prereq = (profile && session && typeof checkCombatOptionPrerequisite === "function")
+    const prereq = (profile && session)
       ? checkCombatOptionPrerequisite(profile, session, def, entry)
       : { met: true, reason: "" };
-    const chain = (!owned && !prereq.met && profile && session && typeof resolvePrerequisiteChain === "function")
+    const chain = (!owned && !prereq.met && profile && session)
       ? resolvePrerequisiteChain(chainKind, entry.name, profile, session, { remainingBudget: remainingOptBudget })
       : null;
     const canAutoUnlock = Boolean(chain && chain.canAutoUnlock);
@@ -1674,7 +1672,7 @@ function computeOptionTaxonomyState(entries, opts = {}) {
 
   const byName = (a, b) => a.entry.name.localeCompare(b.entry.name);
   const byAvail = (a, b) => Number(b.owned || b.prereq.met || b.canAutoUnlock) - Number(a.owned || a.prereq.met || a.canAutoUnlock);
-  if (query && (sortMode === "available" || sortMode === "name") && typeof rankLibrarySearchMatches === "function") {
+  if (query && (sortMode === "available" || sortMode === "name")) {
     items = rankLibrarySearchMatches(items, query, {
       getName: item => item.entry.name,
       primaryGroup: sortMode === "available" ? byAvail : null,
@@ -1833,7 +1831,7 @@ function renderOptionLibraryShell() {
   const sortMode = getElementById("optionSort")?.value || "available";
   const availOnly = getElementById("optionAvailableOnly")?.getAttribute("aria-pressed") === "true";
 
-  const sup = def.key === "maneuvers" && typeof superiorityStats === "function" ? superiorityStats(profile, session) : null;
+  const sup = def.key === "maneuvers" ? superiorityStats(profile, session) : null;
   const remainingOptBudget = (def.key === "maneuvers" && sup && sup.knownCap > 0)
     ? Math.max(0, sup.knownCap - (session.maneuvers || []).length)
     : Infinity;
@@ -1905,7 +1903,7 @@ function renderOptionLibraryShell() {
       showedLockedHeader = true;
       renderLibrarySectionHeader(list, "locked");
     }
-    const evalSummary = entry.mechanics?.summary && typeof interpolateRuleTokens === "function"
+    const evalSummary = entry.mechanics?.summary
       ? interpolateRuleTokens(entry.mechanics.summary, profile, session)
       : entry.mechanics?.summary;
     const statusReason = !owned && !prereq.met ? (chain?.reason || prereq.reason) : "";

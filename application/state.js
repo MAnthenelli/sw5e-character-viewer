@@ -1,4 +1,4 @@
-const SW5E_APP_VERSION = "v1827";
+const SW5E_APP_VERSION = "v2068";
 const storageKey = "sw5e-character-viewer:v1";
 const historyLimit = 30;
 const SAVE_DEBOUNCE_MS = 180;
@@ -26,7 +26,7 @@ if (!Object.prototype.hasOwnProperty.call(b, k) || !_deepEqual(a[k], b[k])) retu
 }
 return true;
 }
-const COMBAT_HP_KEYS = Object.freeze(new Set(["hp", "temp", "tempSource", "tempHpSource", "death"]));
+const COMBAT_HP_KEYS = Object.freeze(new Set(["hp", "temp", "tempSource", "tempHpSource", "death", "knockedOut"]));
 const COMBAT_MANA_ONLY_KEYS = Object.freeze(new Set([
 "forceUsed", "techUsed", "tempForce", "tempTech", "tempForcePoints", "tempTechPoints",
 "highLevelCasting", "hitDice", "hitDiceByDie"
@@ -336,13 +336,14 @@ else if (COMBAT_EFFECT_KEYS.has(k)) touchedEffects = true;
 else if (k === "inspiration") scope.health = true;
 }
 if (touchedHp) {
-const crossedZeroHp = (Number(prevSess.hp) > 0) !== (Number(nextSess.hp) > 0);
-const crossedDead = ((Number(prevSess.death?.failures) || 0) >= 3) !== ((Number(nextSess.death?.failures) || 0) >= 3);
-const crossedTempHp = (Number(prevSess.temp) > 0) !== (Number(nextSess.temp) > 0);
-if (crossedZeroHp || crossedDead) {
-scope.effects = true;
-scope.health = true;
-scope.actions = true;
+  const crossedZeroHp = (Number(prevSess.hp) > 0) !== (Number(nextSess.hp) > 0);
+  const crossedDead = ((Number(prevSess.death?.failures) || 0) >= 3) !== ((Number(nextSess.death?.failures) || 0) >= 3);
+  const crossedKnockedOut = Boolean(prevSess.knockedOut) !== Boolean(nextSess.knockedOut);
+  const crossedTempHp = (Number(prevSess.temp) > 0) !== (Number(nextSess.temp) > 0);
+  if (crossedZeroHp || crossedDead || crossedKnockedOut) {
+    scope.effects = true;
+    scope.health = true;
+    scope.actions = true;
 scope.resources = true;
 scope.skills = true;
 } else if (crossedTempHp && _actorHasTempHpGatedEffects(nextChar.profile, nextSess)) {
@@ -568,7 +569,10 @@ const ABILITY_DISPLAY_MODES = Object.freeze(["mod-first", "score-first"]);
 const DEFAULT_HIDE_UNAVAILABLE_CONDITIONAL_ACTIONS = true;
 const DEFAULT_HIDE_EXHAUSTED_RESOURCE_ACTIONS = false;
 const DEFAULT_SHOW_ROUTED_RIDERS_IN_FREE_ACTION = false;
+const DEFAULT_SHOW_ROUTED_MODAL_REACTIONS = false;
+const DEFAULT_SHOW_ROUTED_MODAL_BONUS_ACTIONS = false;
 const DEFAULT_HIDE_CONSUMABLE_ACTIONS = false;
+const DEFAULT_HIDE_SITUATIONAL_PILLS = false;
 const DEFAULT_ALIGNMENT_FORCE_COLOR = true;
 const DEFAULT_SHEET_WIDTH = "standard";
 const SHEET_WIDTH_PRESETS = Object.freeze([
@@ -799,101 +803,128 @@ const s = String(raw || "").trim().toLowerCase();
 return ABILITY_DISPLAY_MODES.includes(s) ? s : DEFAULT_ABILITY_DISPLAY_MODE;
 }
 function getAbilityDisplayMode() {
-return normalizeAbilityDisplayMode(typeof app === "object" && app ? app.abilityDisplayMode : DEFAULT_ABILITY_DISPLAY_MODE);
+ return _getBoolPref("abilityDisplayMode", normalizeAbilityDisplayMode, DEFAULT_ABILITY_DISPLAY_MODE);
 }
-function setAbilityDisplayMode(mode, opts = {}) {
-const next = normalizeAbilityDisplayMode(mode);
-if (typeof app === "object" && app) {
-app.abilityDisplayMode = next;
+function setAbilityDisplayMode(mode, opts) {
+ return _setBoolPref("abilityDisplayMode", mode, normalizeAbilityDisplayMode, opts);
 }
-if (opts.save !== false && typeof save === "function") save();
-if (opts.render !== false && typeof render === "function") render();
-return next;
-}
+const _normBoolT = (raw, def) => (raw === true || raw === "true" || raw === 1 ? true : def);
+const _normBoolF = (raw, def) => (raw === false || raw === "false" || raw === 0 ? false : def);
+const _getBoolPref = (key, normalize, def) => normalize(typeof app === "object" && app ? app[key] : def);
+const _setBoolPref = (key, value, normalize, opts = {}) => {
+ const next = normalize(value);
+ if (typeof app === "object" && app) app[key] = next;
+ if (opts.save !== false) save();
+ if (opts.render !== false && typeof render === "function") render();
+ return next;
+};
 function normalizeHideUnavailableConditionalActions(raw) {
-if (raw === false || raw === "false" || raw === 0) return false;
-return DEFAULT_HIDE_UNAVAILABLE_CONDITIONAL_ACTIONS;
+ return _normBoolF(raw, DEFAULT_HIDE_UNAVAILABLE_CONDITIONAL_ACTIONS);
 }
 function getHideUnavailableConditionalActions() {
-return normalizeHideUnavailableConditionalActions(
-typeof app === "object" && app ? app.hideUnavailableConditionalActions : DEFAULT_HIDE_UNAVAILABLE_CONDITIONAL_ACTIONS
-);
+ return _getBoolPref(
+  "hideUnavailableConditionalActions",
+  normalizeHideUnavailableConditionalActions,
+  DEFAULT_HIDE_UNAVAILABLE_CONDITIONAL_ACTIONS
+ );
 }
-function setHideUnavailableConditionalActions(value, opts = {}) {
-const next = normalizeHideUnavailableConditionalActions(value);
-if (typeof app === "object" && app) {
-app.hideUnavailableConditionalActions = next;
-}
-if (opts.save !== false && typeof save === "function") save();
-if (opts.render !== false && typeof render === "function") render();
-return next;
+function setHideUnavailableConditionalActions(val, opts) {
+ return _setBoolPref("hideUnavailableConditionalActions", val, normalizeHideUnavailableConditionalActions, opts);
 }
 function normalizeHideExhaustedResourceActions(raw) {
-if (raw === true || raw === "true" || raw === 1) return true;
-return DEFAULT_HIDE_EXHAUSTED_RESOURCE_ACTIONS;
+ return _normBoolT(raw, DEFAULT_HIDE_EXHAUSTED_RESOURCE_ACTIONS);
 }
 function getHideExhaustedResourceActions() {
-return normalizeHideExhaustedResourceActions(
-typeof app === "object" && app ? app.hideExhaustedResourceActions : DEFAULT_HIDE_EXHAUSTED_RESOURCE_ACTIONS
-);
+ return _getBoolPref(
+  "hideExhaustedResourceActions",
+  normalizeHideExhaustedResourceActions,
+  DEFAULT_HIDE_EXHAUSTED_RESOURCE_ACTIONS
+ );
 }
-function setHideExhaustedResourceActions(value, opts = {}) {
-const next = normalizeHideExhaustedResourceActions(value);
-if (typeof app === "object" && app) {
-app.hideExhaustedResourceActions = next;
-}
-if (opts.save !== false && typeof save === "function") save();
-if (opts.render !== false && typeof render === "function") render();
-return next;
+function setHideExhaustedResourceActions(val, opts) {
+ return _setBoolPref("hideExhaustedResourceActions", val, normalizeHideExhaustedResourceActions, opts);
 }
 function normalizeShowRoutedRidersInFreeAction(raw) {
-if (raw === true || raw === "true" || raw === 1) return true;
-return DEFAULT_SHOW_ROUTED_RIDERS_IN_FREE_ACTION;
+ return _normBoolT(raw, DEFAULT_SHOW_ROUTED_RIDERS_IN_FREE_ACTION);
 }
 function getShowRoutedRidersInFreeAction() {
-return normalizeShowRoutedRidersInFreeAction(
-typeof app === "object" && app ? app.showRoutedRidersInFreeAction : DEFAULT_SHOW_ROUTED_RIDERS_IN_FREE_ACTION
-);
+ return _getBoolPref(
+  "showRoutedRidersInFreeAction",
+  normalizeShowRoutedRidersInFreeAction,
+  DEFAULT_SHOW_ROUTED_RIDERS_IN_FREE_ACTION
+ );
 }
-function setShowRoutedRidersInFreeAction(value, opts = {}) {
-const next = normalizeShowRoutedRidersInFreeAction(value);
-if (typeof app === "object" && app) {
-app.showRoutedRidersInFreeAction = next;
+function setShowRoutedRidersInFreeAction(val, opts) {
+ return _setBoolPref("showRoutedRidersInFreeAction", val, normalizeShowRoutedRidersInFreeAction, opts);
 }
-if (opts.save !== false && typeof save === "function") save();
-if (opts.render !== false && typeof render === "function") render();
-return next;
+function normalizeShowRoutedModalReactions(raw) {
+ return _normBoolT(raw, DEFAULT_SHOW_ROUTED_MODAL_REACTIONS);
 }
-function normalizeHideConsumableActions(raw) { return (raw === true || raw === "true" || raw === 1) ? true : DEFAULT_HIDE_CONSUMABLE_ACTIONS; }
-function getHideConsumableActions() { return normalizeHideConsumableActions(typeof app === "object" && app ? app.hideConsumableActions : DEFAULT_HIDE_CONSUMABLE_ACTIONS); }
-function setHideConsumableActions(value, opts = {}) {
-const next = normalizeHideConsumableActions(value);
-if (typeof app === "object" && app) app.hideConsumableActions = next;
-if (opts.save !== false && typeof save === "function") save();
-if (opts.render !== false && typeof render === "function") render();
-return next;
+function getShowRoutedModalReactions() {
+ return _getBoolPref(
+  "showRoutedModalReactions",
+  normalizeShowRoutedModalReactions,
+  DEFAULT_SHOW_ROUTED_MODAL_REACTIONS
+ );
+}
+function setShowRoutedModalReactions(val, opts) {
+ return _setBoolPref("showRoutedModalReactions", val, normalizeShowRoutedModalReactions, opts);
+}
+function normalizeShowRoutedModalBonusActions(raw) {
+ return _normBoolT(raw, DEFAULT_SHOW_ROUTED_MODAL_BONUS_ACTIONS);
+}
+function getShowRoutedModalBonusActions() {
+ return _getBoolPref(
+  "showRoutedModalBonusActions",
+  normalizeShowRoutedModalBonusActions,
+  DEFAULT_SHOW_ROUTED_MODAL_BONUS_ACTIONS
+ );
+}
+function setShowRoutedModalBonusActions(val, opts) {
+ return _setBoolPref("showRoutedModalBonusActions", val, normalizeShowRoutedModalBonusActions, opts);
+}
+function normalizeHideConsumableActions(raw) {
+ return _normBoolT(raw, DEFAULT_HIDE_CONSUMABLE_ACTIONS);
+}
+function getHideConsumableActions() {
+ return _getBoolPref(
+  "hideConsumableActions",
+  normalizeHideConsumableActions,
+  DEFAULT_HIDE_CONSUMABLE_ACTIONS
+ );
+}
+function setHideConsumableActions(val, opts) {
+ return _setBoolPref("hideConsumableActions", val, normalizeHideConsumableActions, opts);
+}
+function normalizeHideSituationalPills(raw) {
+ return _normBoolT(raw, DEFAULT_HIDE_SITUATIONAL_PILLS);
+}
+function getHideSituationalPills() {
+ return _getBoolPref(
+  "hideSituationalPills",
+  normalizeHideSituationalPills,
+  DEFAULT_HIDE_SITUATIONAL_PILLS
+ );
+}
+function setHideSituationalPills(val, opts) {
+ return _setBoolPref("hideSituationalPills", val, normalizeHideSituationalPills, opts);
 }
 function normalizeEncumbranceMode(raw) {
-const s = String(raw || "").trim().toLowerCase();
-return s === "variant" ? "variant" : DEFAULT_ENCUMBRANCE_MODE;
+ const s = String(raw || "").trim().toLowerCase();
+ return s === "variant" ? "variant" : DEFAULT_ENCUMBRANCE_MODE;
 }
 function normalizeAlignmentForceColor(raw) {
-if (raw === false || raw === "false" || raw === 0) return false;
-return DEFAULT_ALIGNMENT_FORCE_COLOR;
+ return _normBoolF(raw, DEFAULT_ALIGNMENT_FORCE_COLOR);
 }
 function getAlignmentForceColor() {
-return normalizeAlignmentForceColor(
-typeof app === "object" && app ? app.alignmentForceColor : DEFAULT_ALIGNMENT_FORCE_COLOR
-);
+ return _getBoolPref(
+  "alignmentForceColor",
+  normalizeAlignmentForceColor,
+  DEFAULT_ALIGNMENT_FORCE_COLOR
+ );
 }
-function setAlignmentForceColor(value, opts = {}) {
-const next = normalizeAlignmentForceColor(value);
-if (typeof app === "object" && app) {
-app.alignmentForceColor = next;
-}
-if (opts.save !== false && typeof save === "function") save();
-if (opts.render !== false && typeof render === "function") render();
-return next;
+function setAlignmentForceColor(val, opts) {
+ return _setBoolPref("alignmentForceColor", val, normalizeAlignmentForceColor, opts);
 }
 function normalizeSheetWidth(raw) {
 const s = String(raw || "").trim().toLowerCase();
@@ -910,7 +941,7 @@ const next = normalizeSheetWidth(mode);
 if (typeof app === "object" && app) {
 app.sheetWidth = next;
 }
-if (opts.save !== false && typeof save === "function") save();
+if (opts.save !== false) save();
 if (opts.render !== false && typeof render === "function") render();
 return next;
 }
@@ -1409,18 +1440,23 @@ const label = opts.label || (nextVal ? "Enabled Reduce animations" : "Disabled R
 return setGlobalAppearance({ reduceAnimations: nextVal }, { ...opts, label });
 }
 const DEFAULT_GLOBAL_RULES = Object.freeze({
-ignorePrerequisites: false
+ignorePrerequisites: false,
+ignoreHandLimits: false
 });
 function normalizeGlobalRules(raw) {
 const src = _isPlainSessionObj(raw) ? raw : {};
 return {
-ignorePrerequisites: Boolean(src.ignorePrerequisites)
+ignorePrerequisites: Boolean(src.ignorePrerequisites),
+ignoreHandLimits: Boolean(src.ignoreHandLimits)
 };
 }
-function normalizeIgnorePrerequisitesOverride(raw) {
-if (raw === true) return true;
-if (raw === false) return false;
-return null;
+function _normTriBool(v) { return v === true ? true : (v === false ? false : null); }
+function normalizeIgnorePrerequisitesOverride(raw) { return _normTriBool(raw); }
+function normalizeIgnoreHandLimitsOverride(raw) { return _normTriBool(raw); }
+function normalizeHandCapacityOverride(raw) {
+if (raw === null || raw === undefined || raw === "" || typeof raw === "boolean") return null;
+const t = Math.trunc(Number(raw));
+return Number.isFinite(t) && t >= 1 ? t : null;
 }
 function getGlobalRules() {
 if (typeof app === "object" && app) {
@@ -1455,6 +1491,7 @@ const next = normalizeGlobalRules({ ...cur, ...(patch && typeof patch === "objec
 if (_deepEqual(cur, next)) return cur;
 return updateGlobalRules(opts.label || "Updated house rules", gr => {
 gr.ignorePrerequisites = next.ignorePrerequisites;
+gr.ignoreHandLimits = next.ignoreHandLimits;
 }, opts);
 }
 function normalizePortraitPresetId(raw) {
@@ -1740,7 +1777,7 @@ if (norm === "charisma" || norm === "cha") return "Charisma";
 return "";
 }
 function _clampSingleActiveFocusList(list) {
-if (!Array.isArray(list) || typeof equipmentGroup !== "function" || typeof itemRule !== "function") return;
+if (!Array.isArray(list) || typeof itemRule !== "function") return;
 let seenFocus = false;
 for (const it of list) {
 if (!it || typeof it !== "object" || it.stored) continue;
@@ -1782,14 +1819,12 @@ if (_isFiniteNum(c.hp)) {
 c.hp = Math.max(0, Math.trunc(c.hp));
 } else {
 let scaledFallback = NaN;
-if (typeof computeCompanionCoreStats === "function") {
 try {
 const core = computeCompanionCoreStats(c, ownerProfile, ownerSession);
 if (core && Number.isFinite(Number(core.effectiveMaxHp)) && Number(core.effectiveMaxHp) > 0) {
 scaledFallback = Number(core.effectiveMaxHp);
 }
 } catch {}
-}
 const fallbackHp = Number.isFinite(scaledFallback) ? scaledFallback : Number(c.statblock?.hp?.average);
 c.hp = Number.isFinite(fallbackHp) ? Math.max(0, Math.trunc(fallbackHp)) : 0;
 }
@@ -1925,6 +1960,8 @@ c.overPbPenalty = null;
 // Pass M7p.39w.3: Canonical PC-parity inventory & gear fields on single backing object comp
 c.credits = _isFiniteNum(c.credits) ? Math.max(0, Math.trunc(c.credits)) : 0;
 c.encumbranceMode = normalizeEncumbranceMode(c.encumbranceMode);
+c.ignoreHandLimits = normalizeIgnoreHandLimitsOverride(c.ignoreHandLimits);
+c.handCapacityOverride = normalizeHandCapacityOverride(c.handCapacityOverride);
 if (!Array.isArray(c.consumableEffects)) {
 c.consumableEffects = [];
 } else {
@@ -1944,11 +1981,9 @@ const v = Number(sb.scores?.[ab]);
 fallbackScores[ab] = Number.isFinite(v) ? Math.max(1, Math.trunc(v)) : 10;
 }
 let core = null;
-if (typeof computeCompanionCoreStats === "function") {
 try {
 core = computeCompanionCoreStats(companion, ownerProfile, ownerSession);
 } catch {}
-}
 const pcLevel = core
 ? core.pcLevel
 : Math.max(1, Math.min(20, Math.floor(Number(ownerProfile?.level) || 1)));
@@ -2197,15 +2232,134 @@ return "class";
 }
 function itemStackQuantity(it){if(!it||typeof it!=="object")return 0;const r=it.quantity!==undefined?it.quantity:it.qty;if(r===undefined||r===null||r==="")return 1;const n=Number(r);return Number.isFinite(n)?Math.max(0,Math.trunc(n)):1;}
 function itemEquippedQty(it){if(!it||typeof it!=="object"||it.stored)return 0;const q=itemStackQuantity(it);if(q<=0)return 0;const e=it.equippedQty;return(e!==undefined&&e!==null&&e!==""&&typeof e!=="boolean"&&Number.isFinite(Number(e)))?Math.max(0,Math.min(q,Math.trunc(Number(e)))):(it.equipped===true?1:0);}
-function _normalizeItemHoldingOneHand(it){if(!it||typeof it!=="object")return it;if(it.holdingOneHand!==undefined)it.holdingOneHand=it.holdingOneHand===true;if(it.holdingOneHand===true){if(it.stored===true||!it.equipped||itemEquippedQty(it)<=0){it.holdingOneHand=false;}else if(typeof activeWeaponRule==="function"&&typeof weaponPropertyProfile==="function"){const a=activeWeaponRule(it)?.rule;if(!a||a.category!=="Weapon"||!weaponPropertyProfile(a.properties).twoHanded)it.holdingOneHand=false;}}return it;}
+function _normalizeItemHoldingOneHand(it){if(!it||typeof it!=="object")return it;if(it.holdingOneHand!==undefined)it.holdingOneHand=it.holdingOneHand===true;if(it.holdingOneHand===true){if(it.stored===true||!it.equipped||itemEquippedQty(it)<=0){it.holdingOneHand=false;}else {const a=activeWeaponRule(it)?.rule;if(!a||a.category!=="Weapon"||!weaponPropertyProfile(a.properties).twoHanded)it.holdingOneHand=false;}}return it;}
 function setItemEquippedQty(it,n){if(!it||typeof it!=="object")return 0;const c=Math.max(0,Math.min(itemStackQuantity(it),Number.isFinite(Number(n))?Math.trunc(Number(n)):0));if(c>0)it.stored=false;it.equippedQty=c;it.equipped=c>0;_normalizeItemHoldingOneHand(it);return c;}
 function normalizeEquipmentEntry(it,prev=null){if(!it||typeof it!=="object")return it;const q=itemStackQuantity(it);if(it.stored===true||q<=0){it.equippedQty=0;it.equipped=false;return _normalizeItemHoldingOneHand(it);}const h=it.equippedQty!==undefined&&it.equippedQty!==null&&it.equippedQty!==""&&typeof it.equippedQty!=="boolean"&&Number.isFinite(Number(it.equippedQty));if(prev){if(it.equippedQty!==prev.equippedQty&&h){it.equippedQty=Math.max(0,Math.min(q,Math.trunc(Number(it.equippedQty))));it.equipped=it.equippedQty>0;return _normalizeItemHoldingOneHand(it);}if(Boolean(it.equipped)!==Boolean(prev.equipped)){it.equippedQty=it.equipped===true?Math.max(1,Math.min(q,prev.equippedQty>0?prev.equippedQty:1)):0;it.equipped=it.equippedQty>0;return _normalizeItemHoldingOneHand(it);}}it.equippedQty=h?Math.max(0,Math.min(q,Math.trunc(Number(it.equippedQty)))):(it.equipped===true?1:0);it.equipped=it.equippedQty>0;return _normalizeItemHoldingOneHand(it);}
 function normalizeEquippedQuantities(s,m=null){for(const it of(s?.equipped||[]))if(it&&typeof it==="object")normalizeEquipmentEntry(it,m?m.get(it)||null:null);_clampSingleActiveFocusList(s?.equipped);}
 function _nRA(r){if(typeof normalizeReadiedAction==="function")return normalizeReadiedAction(r);if(!_isPlainSessionObj(r))return null;const t=v=>String(v||"").trim(),ip=r.kind==="power"||r.isPower===true||!!t(r.powerName),tr=t(r.trigger),ac=t(r.actionName||r.powerName||r.weaponName||r.actionGrantName||r.standardActionId);if(!tr&&!ac)return null;const pn=t(r.powerName||ac),cl=_isFiniteNum(r.castLevel??r.level)?Math.max(0,Math.trunc(r.castLevel??r.level)):0,cid=t(r.concentrationId||r.concentrationName||("Readied: "+pn));return{...r,kind:ip?"power":(["weapon","actionGrant","standard"].includes(r.kind)?r.kind:((r.weaponId||r.weaponName)?"weapon":((r.actionGrantId||r.actionGrantName)?"actionGrant":"standard"))),trigger:tr||"When triggered",actionName:ip?pn:ac,setAtRound:_isFiniteNum(r.setAtRound)?Math.max(0,Math.trunc(r.setAtRound)):0,isPower:ip,...(ip?{powerName:pn,castLevel:cl,powerRequiresConcentration:!!r.powerRequiresConcentration,powerPreSpent:r.powerPreSpent!==undefined?!!r.powerPreSpent:cl>=1,concentrationId:cid,concentrationName:t(r.concentrationName||cid)}:{powerPreSpent:false,concentrationId:""})};}
-function _normalizeCompactTurnEconomy(raw,fbRx=false){if(typeof normalizeTurnEconomy==="function")return normalizeTurnEconomy(raw,fbRx);const s=_isPlainSessionObj(raw)?raw:{},nn=(v,d=0)=>_isFiniteNum(v)?Math.max(0,Math.trunc(v)):d,cm=o=>{const r={};if(_isPlainSessionObj(o))for(const[k,v]of Object.entries(o)){const n=nn(v);if(k.trim()&&n>0)r[k.trim()]=n;}return r;},rx=s.reactionUsed!==undefined?!!s.reactionUsed:!!fbRx,oiC=nn(s.objectInteractionCount,s.objectInteractionUsed?1:0),o={actionsSpent:nn(s.actionsSpent),extraActionsGranted:nn(s.extraActionsGranted),bonusActionsSpent:nn(s.bonusActionsSpent),attacksUsedInAction:nn(s.attacksUsedInAction),attackActionActive:!!s.attackActionActive,reactionUsed:rx,reactionsSpentThisRound:s.reactionsSpentThisRound!==undefined?nn(s.reactionsSpentThisRound,rx?1:0):(rx?1:0),lastReactionTurnStamp:typeof s.lastReactionTurnStamp==="string"?s.lastReactionTurnStamp.trim():"",specialReactionsSpentByPool:cm(s.specialReactionsSpentByPool),objectInteractionUsed:!!(s.objectInteractionUsed||oiC>0),objectInteractionCount:oiC,freeObjectInteractionsUsed:cm(s.freeObjectInteractionsUsed),leveledTurnPowerCast:!!(s.leveledTurnPowerCast||s.leveledActionPowerCast),bonusPowerCast:!!s.bonusPowerCast,leveledActionPowerCast:!!s.leveledActionPowerCast,dashed:!!s.dashed,disengaged:!!s.disengaged,dodging:!!s.dodging,readiedAction:_nRA(s.readiedAction),freeInterruptsUsedTurn:cm(s.freeInterruptsUsedTurn),freeInterruptsUsedRound:cm(s.freeInterruptsUsedRound)};if(typeof s.multiattackBranchId==="string"&&s.multiattackBranchId.trim())o.multiattackBranchId=s.multiattackBranchId.trim();if(_isPlainSessionObj(s.multiattackQuotas)){const mq={};for(const[k,v]of Object.entries(s.multiattackQuotas)){const ky=String(k||"").trim();if(ky)mq[ky]=_isPlainSessionObj(v)?{spent:nn(v.spent),max:nn(v.max)}:nn(v);}if(Object.keys(mq).length)o.multiattackQuotas=mq;}return o;}
-function normalizePlayerCombatState(raw,fbRx=false){if(!_isPlainSessionObj(raw)||raw.active!==true)return null;const comps={};if(_isPlainSessionObj(raw.companions))for(const[cid,cv]of Object.entries(raw.companions)){if(!cid||!_isPlainSessionObj(cv))continue;const cte=_normalizeCompactTurnEconomy(cv.turnEconomy,false),cra=cte.readiedAction||_nRA(cv.readiedAction);if(cra&&!cte.readiedAction)cte.readiedAction=cra;comps[String(cid)]={hasActedInCombat:!!cv.hasActedInCombat,turnEconomy:cte,readiedAction:cra||null};}const te=_normalizeCompactTurnEconomy(raw.turnEconomy,fbRx),ra=te.readiedAction||_nRA(raw.readiedAction);if(ra&&!te.readiedAction)te.readiedAction=ra;return{active:true,round:_isFiniteNum(raw.round)?Math.max(1,Math.trunc(raw.round)):1,phase:raw.phase==="betweenTurns"?"betweenTurns":"onTurn",hasActedInCombat:!!raw.hasActedInCombat,extraFirstRoundTurnPending:!!raw.extraFirstRoundTurnPending,turnSeq:_isFiniteNum(raw.turnSeq)?Math.max(1,Math.trunc(raw.turnSeq)):1,showUnavailable:!!raw.showUnavailable,turnEconomy:te,readiedAction:ra||null,dismissedPromptIds:Array.isArray(raw.dismissedPromptIds)?raw.dismissedPromptIds.map(x=>String(x||"").trim()).filter(Boolean):[],companions:comps};}
-function applySharedSessionDefaults(session){if(!session||typeof session!=="object")return session;const _nn=v=>_isFiniteNum(v)?Math.max(0,Math.trunc(v)):0;for(const k of ["hp","temp","credits","forceUsed","techUsed","tempForce","tempTech","superiorityUsed"])session[k]=_nn(session[k]);session.exhaustion=Math.min(6,_nn(session.exhaustion));if(typeof session.inspiration!=="boolean")session.inspiration=false;if(typeof session.trackEquipmentConsumption!=="boolean")session.trackEquipmentConsumption=true;session.encumbranceMode=normalizeEncumbranceMode(session.encumbranceMode);if(typeof session.classImprovementEnabled!=="boolean")session.classImprovementEnabled=false;if(typeof session.reckless!=="boolean")session.reckless=false;session.ignorePrerequisites=normalizeIgnorePrerequisitesOverride(session.ignorePrerequisites);if (typeof session.binderOpen !== "boolean") session.binderOpen = false;session.binderTab = normalizeBinderTab(session.binderTab);if(typeof session.tempSource!=="string")session.tempSource="";session.tempHpSource=session.temp>0?_normalizeStateTempHpSource(session.tempHpSource):null;if("_lastTempHpEndedNotice" in session)delete session._lastTempHpEndedNotice;if(typeof session.approach!=="string")session.approach="";if(typeof session.concentration!=="string")session.concentration="";if(typeof session.sizeOverride!=="string")session.sizeOverride="";if(typeof session.classChoice!=="string")session.classChoice="";if(typeof session.channelForceChoice!=="string")session.channelForceChoice="";if(typeof session.signaturePower!=="string")session.signaturePower="";if(typeof session.forceAffinity!=="string")session.forceAffinity="";session.universalForceAbility=normalizeUniversalForceAbility(session.universalForceAbility);if(session.rage===undefined)session.rage=null;session.equipped=_sanitizeEquippedList(session.equipped);if(!Array.isArray(session.feats))session.feats=[];if(!Array.isArray(session.powers))session.powers=[];if(!Array.isArray(session.maneuvers))session.maneuvers=[];if(!Array.isArray(session.fightingStyles))session.fightingStyles=[];if(!Array.isArray(session.fightingMasteries))session.fightingMasteries=[];if(!Array.isArray(session.lightsaberForms))session.lightsaberForms=[];if(!Array.isArray(session.weaponFocuses))session.weaponFocuses=[];if(!Array.isArray(session.weaponSupremacies))session.weaponSupremacies=[];if(!Array.isArray(session.classOptions))session.classOptions=[];if(!Array.isArray(session.multiclassImprovements))session.multiclassImprovements=[];if(!Array.isArray(session.effects)){session.effects=[];}else{for(const ef of session.effects){if(ef&&typeof ef==="object"&&ef.animatedWeapons!==undefined){ef.animatedWeapons=normalizeAnimatedWeaponList(ef.animatedWeapons);}}}if(!Array.isArray(session.consumableEffects))session.consumableEffects=[];if(!Array.isArray(session.levelHistory))session.levelHistory=[];session.faction=normalizeFactionSkin(session.faction);session.customPalette=normalizeCustomPalette(session.customPalette);session.factionSymbol=normalizeFactionSymbol(session.factionSymbol);session.factionSymbolLayout=normalizeFactionSymbolLayout(session.factionSymbolLayout);session.uiDecorators=normalizeUiDecorators(session.uiDecorators);session.appearanceOverrides=normalizeAppearanceOverrides(session.appearanceOverrides);if(!Array.isArray(session.importTweaks)){session.importTweaks=[];}else{session.importTweaks=session.importTweaks.map((tw,idx)=>normalizeImportTweakRecord(tw,idx)).filter(Boolean);}if(!Array.isArray(session.companions)){session.companions=[];}else{session.companions=session.companions
-.filter(c=>c&&typeof c==="object").map((c,idx)=>normalizeCompanionSession(c,idx));}if(!_isPlainSessionObj(session.approaches))session.approaches={};session.spent=_sanitizeSpentMap(session.spent);const _normalizeChoiceMapArrays=(raw)=>{if(!_isPlainSessionObj(raw))return{};for(const [k,v] of Object.entries(raw)){if(Array.isArray(v))continue;if(typeof v==="string"){const trimmed=v.trim();if(trimmed)raw[k]=[trimmed];else delete raw[k];}else if(v==null){delete raw[k];}}return raw;};session.classOptionChoices=_normalizeChoiceMapArrays(session.classOptionChoices);session.combatOptionChoices=_normalizeChoiceMapArrays(session.combatOptionChoices);session.speciesTraitChoices=_normalizeChoiceMapArrays(session.speciesTraitChoices);session.backgroundChoices=_normalizeChoiceMapArrays(session.backgroundChoices);session.archetypeFeatureChoices=_normalizeChoiceMapArrays(session.archetypeFeatureChoices);if(!_isPlainSessionObj(session.multiclassProficiencyChoices))session.multiclassProficiencyChoices={};if(typeof session.startingClassToolChoice!=="string")session.startingClassToolChoice="";if(!_isPlainSessionObj(session.abilityAdjustments))session.abilityAdjustments={};if(!_isPlainSessionObj(session.skillOverrides))session.skillOverrides={};if(!_isPlainSessionObj(session.statModifiers))session.statModifiers={};session.elementOverrides=normalizeElementOverrides(session.elementOverrides);if(!_isPlainSessionObj(session.restRollValues))session.restRollValues={};session.animatedWeaponDefaults=normalizeAnimatedWeaponDefaults(session.animatedWeaponDefaults);session.tempMaxPoolReductions=normalizeTempMaxPoolReductions(session.tempMaxPoolReductions);if(session.infusedItem!==undefined&&session.infusedItem!==null&&!_isPlainSessionObj(session.infusedItem)){session.infusedItem=null;}if(session.statblockState!==undefined&&!_isPlainSessionObj(session.statblockState)){session.statblockState={rechargeSpent:{},legendaryUsed:0,limitedSpent:{},componentHp:{}};}if(!_isPlainSessionObj(session.death)){session.death={successes:0,failures:0};}else{session.death.successes=_isFiniteNum(session.death.successes)?Math.max(0,Math.min(3,Math.trunc(session.death.successes))):0;session.death.failures=_isFiniteNum(session.death.failures)?Math.max(0,Math.min(3,Math.trunc(session.death.failures))):0;}session.highLevelCasting=defaultHighLevelCasting(session.highLevelCasting);session.portrait=normalizePortraitConfig(session.portrait);session.playerCombat=normalizePlayerCombatState(session.playerCombat,Boolean(session.reactionUsed));return session;}
+function _normalizeCompactTurnEconomy(raw,fbRx=false){if(typeof normalizeTurnEconomy==="function")return normalizeTurnEconomy(raw,fbRx);const s=_isPlainSessionObj(raw)?raw:{},nn=(v,d=0)=>_isFiniteNum(v)?Math.max(0,Math.trunc(v)):d,cm=o=>{const r={};if(_isPlainSessionObj(o))for(const[k,v]of Object.entries(o)){const n=nn(v);if(k.trim()&&n>0)r[k.trim()]=n;}return r;},rx=s.reactionUsed!==undefined?!!s.reactionUsed:!!fbRx,oiC=nn(s.objectInteractionCount,s.objectInteractionUsed?1:0),dc=nn(s.dashCount,s.dashed?1:0),o={actionsSpent:nn(s.actionsSpent),extraActionsGranted:nn(s.extraActionsGranted),bonusActionsSpent:nn(s.bonusActionsSpent),attacksUsedInAction:nn(s.attacksUsedInAction),attackActionActive:!!s.attackActionActive,forgoneAttacks:nn(s.forgoneAttacks),bonusMoveFeet:nn(s.bonusMoveFeet),noOpportunityAttacksMoveFeet:nn(s.noOpportunityAttacksMoveFeet),bonusUpgradeMoveFeet:nn(s.bonusUpgradeMoveFeet),bonusUpgradeNoOaMoveFeet:nn(s.bonusUpgradeNoOaMoveFeet),bonusAttacksUsed:nn(s.bonusAttacksUsed),bonusAttackActive:!!s.bonusAttackActive,reactionUsed:rx,reactionsSpentThisRound:s.reactionsSpentThisRound!==undefined?nn(s.reactionsSpentThisRound,rx?1:0):(rx?1:0),lastReactionTurnStamp:typeof s.lastReactionTurnStamp==="string"?s.lastReactionTurnStamp.trim():"",specialReactionsSpentByPool:cm(s.specialReactionsSpentByPool),objectInteractionUsed:!!(s.objectInteractionUsed||oiC>0),objectInteractionCount:oiC,freeObjectInteractionsUsed:cm(s.freeObjectInteractionsUsed),leveledTurnPowerCast:!!(s.leveledTurnPowerCast||s.leveledActionPowerCast),bonusPowerCast:!!s.bonusPowerCast,leveledActionPowerCast:!!s.leveledActionPowerCast,dashCount:dc,dashed:dc>0,disengaged:!!s.disengaged,dodging:!!s.dodging,readiedAction:_nRA(s.readiedAction),freeInterruptsUsedTurn:cm(s.freeInterruptsUsedTurn),freeInterruptsUsedRound:cm(s.freeInterruptsUsedRound)};if(typeof s.multiattackBranchId==="string"&&s.multiattackBranchId.trim())o.multiattackBranchId=s.multiattackBranchId.trim();if(_isPlainSessionObj(s.multiattackQuotas)){const mq={};for(const[k,v]of Object.entries(s.multiattackQuotas)){const ky=String(k||"").trim();if(ky)mq[ky]=_isPlainSessionObj(v)?{spent:nn(v.spent),max:nn(v.max)}:nn(v);}if(Object.keys(mq).length)o.multiattackQuotas=mq;}return o;}
+function normalizePlayerCombatState(raw,fbRx=false){if(!_isPlainSessionObj(raw)||raw.active!==true)return null;const comps={};if(_isPlainSessionObj(raw.companions))for(const[cid,cv]of Object.entries(raw.companions)){if(!cid||!_isPlainSessionObj(cv))continue;const cte=_normalizeCompactTurnEconomy(cv.turnEconomy,false),cra=cte.readiedAction||_nRA(cv.readiedAction);if(cra&&!cte.readiedAction)cte.readiedAction=cra;comps[String(cid)]={hasActedInCombat:!!cv.hasActedInCombat,turnEconomy:cte,readiedAction:cra||null};}const te=_normalizeCompactTurnEconomy(raw.turnEconomy,fbRx),ra=te.readiedAction||_nRA(raw.readiedAction);if(ra&&!te.readiedAction)te.readiedAction=ra;return{active:true,round:_isFiniteNum(raw.round)?Math.max(1,Math.trunc(raw.round)):1,phase:raw.phase==="betweenTurns"?"betweenTurns":"onTurn",firstTurnStarted:raw.firstTurnStarted!==undefined?!!raw.firstTurnStarted:(raw.phase!=="betweenTurns"||!!raw.hasActedInCombat||(_isFiniteNum(raw.round)&&Math.trunc(raw.round)>1)),hasActedInCombat:!!raw.hasActedInCombat,extraFirstRoundTurnPending:!!raw.extraFirstRoundTurnPending,turnSeq:_isFiniteNum(raw.turnSeq)?Math.max(1,Math.trunc(raw.turnSeq)):1,showUnavailable:!!raw.showUnavailable,surprised:!!raw.surprised,ambushing:!!raw.ambushing,turnEconomy:te,readiedAction:ra||null,dismissedPromptIds:Array.isArray(raw.dismissedPromptIds)?raw.dismissedPromptIds.map(x=>String(x||"").trim()).filter(Boolean):[],companions:comps};}
+function applySharedSessionDefaults(session) {
+  if (!session || typeof session !== "object") return session;
+  const _nn = v => (_isFiniteNum(v) ? Math.max(0, Math.trunc(v)) : 0);
+  for (const k of ["hp", "temp", "credits", "forceUsed", "techUsed", "tempForce", "tempTech", "superiorityUsed"]) {
+    session[k] = _nn(session[k]);
+  }
+  session.exhaustion = Math.min(6, _nn(session.exhaustion));
+  if (typeof session.inspiration !== "boolean") session.inspiration = false;
+  if (typeof session.knockedOut !== "boolean") session.knockedOut = false;
+  if (typeof session.trackEquipmentConsumption !== "boolean") session.trackEquipmentConsumption = true;
+  session.encumbranceMode = normalizeEncumbranceMode(session.encumbranceMode);
+  if (typeof session.classImprovementEnabled !== "boolean") session.classImprovementEnabled = false;
+  if (typeof session.reckless !== "boolean") session.reckless = false;
+  session.ignorePrerequisites = normalizeIgnorePrerequisitesOverride(session.ignorePrerequisites);
+  session.ignoreHandLimits = normalizeIgnoreHandLimitsOverride(session.ignoreHandLimits);
+  session.handCapacityOverride = normalizeHandCapacityOverride(session.handCapacityOverride);
+  if (typeof session.binderOpen !== "boolean") session.binderOpen = false;
+  session.binderTab = normalizeBinderTab(session.binderTab);
+  if (typeof session.tempSource !== "string") session.tempSource = "";
+  session.tempHpSource = session.temp > 0 ? _normalizeStateTempHpSource(session.tempHpSource) : null;
+  if ("_lastTempHpEndedNotice" in session) delete session._lastTempHpEndedNotice;
+  if (typeof session.approach !== "string") session.approach = "";
+  if (typeof session.concentration !== "string") session.concentration = "";
+  if (typeof session.sizeOverride !== "string") session.sizeOverride = "";
+  if (typeof session.classChoice !== "string") session.classChoice = "";
+  if (typeof session.channelForceChoice !== "string") session.channelForceChoice = "";
+  if (typeof session.signaturePower !== "string") session.signaturePower = "";
+  if (typeof session.forceAffinity !== "string") session.forceAffinity = "";
+  session.universalForceAbility = normalizeUniversalForceAbility(session.universalForceAbility);
+  if (session.rage === undefined) session.rage = null;
+  session.equipped = _sanitizeEquippedList(session.equipped);
+  if (!Array.isArray(session.feats)) session.feats = [];
+  if (!Array.isArray(session.powers)) session.powers = [];
+  if (!Array.isArray(session.maneuvers)) session.maneuvers = [];
+  if (!Array.isArray(session.fightingStyles)) session.fightingStyles = [];
+  if (!Array.isArray(session.fightingMasteries)) session.fightingMasteries = [];
+  if (!Array.isArray(session.lightsaberForms)) session.lightsaberForms = [];
+  if (!Array.isArray(session.weaponFocuses)) session.weaponFocuses = [];
+  if (!Array.isArray(session.weaponSupremacies)) session.weaponSupremacies = [];
+  if (!Array.isArray(session.classOptions)) session.classOptions = [];
+  if (!Array.isArray(session.multiclassImprovements)) session.multiclassImprovements = [];
+  if (!Array.isArray(session.effects)) {
+    session.effects = [];
+  } else {
+    for (const ef of session.effects) {
+      if (ef && typeof ef === "object" && ef.animatedWeapons !== undefined) {
+        ef.animatedWeapons = normalizeAnimatedWeaponList(ef.animatedWeapons);
+      }
+    }
+  }
+  if (!Array.isArray(session.consumableEffects)) session.consumableEffects = [];
+  if (!Array.isArray(session.levelHistory)) session.levelHistory = [];
+  session.faction = normalizeFactionSkin(session.faction);
+  session.customPalette = normalizeCustomPalette(session.customPalette);
+  session.factionSymbol = normalizeFactionSymbol(session.factionSymbol);
+  session.factionSymbolLayout = normalizeFactionSymbolLayout(session.factionSymbolLayout);
+  session.uiDecorators = normalizeUiDecorators(session.uiDecorators);
+  session.appearanceOverrides = normalizeAppearanceOverrides(session.appearanceOverrides);
+  if (!Array.isArray(session.importTweaks)) {
+    session.importTweaks = [];
+  } else {
+    session.importTweaks = session.importTweaks.map((tw, idx) => normalizeImportTweakRecord(tw, idx)).filter(Boolean);
+  }
+  if (!Array.isArray(session.companions)) {
+    session.companions = [];
+  } else {
+    session.companions = session.companions
+      .filter(c => c && typeof c === "object")
+      .map((c, idx) => normalizeCompanionSession(c, idx));
+  }
+  if (!_isPlainSessionObj(session.approaches)) session.approaches = {};
+  session.spent = _sanitizeSpentMap(session.spent);
+  const _normalizeChoiceMapArrays = raw => {
+    if (!_isPlainSessionObj(raw)) return {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (Array.isArray(v)) continue;
+      if (typeof v === "string") {
+        const trimmed = v.trim();
+        if (trimmed) raw[k] = [trimmed];
+        else delete raw[k];
+      } else if (v == null) {
+        delete raw[k];
+      }
+    }
+    return raw;
+  };
+  session.classOptionChoices = _normalizeChoiceMapArrays(session.classOptionChoices);
+  session.combatOptionChoices = _normalizeChoiceMapArrays(session.combatOptionChoices);
+  session.speciesTraitChoices = _normalizeChoiceMapArrays(session.speciesTraitChoices);
+  session.backgroundChoices = _normalizeChoiceMapArrays(session.backgroundChoices);
+  session.archetypeFeatureChoices = _normalizeChoiceMapArrays(session.archetypeFeatureChoices);
+  if (!_isPlainSessionObj(session.multiclassProficiencyChoices)) session.multiclassProficiencyChoices = {};
+  if (typeof session.startingClassToolChoice !== "string") session.startingClassToolChoice = "";
+  if (!_isPlainSessionObj(session.abilityAdjustments)) session.abilityAdjustments = {};
+  if (!_isPlainSessionObj(session.skillOverrides)) session.skillOverrides = {};
+  if (!_isPlainSessionObj(session.statModifiers)) session.statModifiers = {};
+  session.elementOverrides = normalizeElementOverrides(session.elementOverrides);
+  if (!_isPlainSessionObj(session.restRollValues)) session.restRollValues = {};
+  session.animatedWeaponDefaults = normalizeAnimatedWeaponDefaults(session.animatedWeaponDefaults);
+  session.tempMaxPoolReductions = normalizeTempMaxPoolReductions(session.tempMaxPoolReductions);
+  if (session.infusedItem !== undefined && session.infusedItem !== null && !_isPlainSessionObj(session.infusedItem)) {
+    session.infusedItem = null;
+  }
+  if (session.statblockState !== undefined && !_isPlainSessionObj(session.statblockState)) {
+    session.statblockState = { rechargeSpent: {}, legendaryUsed: 0, limitedSpent: {}, componentHp: {} };
+  }
+  if (!_isPlainSessionObj(session.death)) {
+    session.death = { successes: 0, failures: 0 };
+  } else {
+    session.death.successes = _isFiniteNum(session.death.successes)
+      ? Math.max(0, Math.min(3, Math.trunc(session.death.successes)))
+      : 0;
+    session.death.failures = _isFiniteNum(session.death.failures)
+      ? Math.max(0, Math.min(3, Math.trunc(session.death.failures)))
+      : 0;
+  }
+  session.highLevelCasting = defaultHighLevelCasting(session.highLevelCasting);
+  session.portrait = normalizePortraitConfig(session.portrait);
+  session.playerCombat = normalizePlayerCombatState(session.playerCombat, Boolean(session.reactionUsed));
+  return session;
+}
 function normalizeLoadedCharacter(character){
 if(!character?.profile || !character?.session)return null;
 const{profile,session}=character;
@@ -2384,10 +2538,8 @@ if(Number.isFinite(Number(profile.level))&& Number(profile.level)> 0){
 parts.push("Level " + Number(profile.level));
 }
 if(profile.species)parts.push(String(profile.species));
-const mc=typeof characterClasses==="function"?characterClasses(profile,session):[];
-const clsDisp=typeof formatClassSummary==="function"
-?formatClassSummary(profile,session)
-:(profile.className || "");
+const mc=characterClasses(profile,session);
+const clsDisp=formatClassSummary(profile,session);
 if(mc.length > 1 && clsDisp){
 return(parts.length?parts.join(" ")+ " · ":"")+ clsDisp;
 }
@@ -2451,9 +2603,25 @@ const aTier=Number.isFinite(a?.tier)?a.tier:99;
 const bTier=Number.isFinite(b?.tier)?b.tier:99;
 return bTier - aTier;
 }
-function _normalizePrefsSnap(raw){
-const s=_isPlainSessionObj(raw)?raw:{},theme=normalizeBaseTheme(s.theme,Boolean(s.light));
-return{theme,light:theme==="light",globalAppearance:normalizeGlobalAppearance(s.globalAppearance),globalRules:normalizeGlobalRules(s.globalRules),abilityDisplayMode:normalizeAbilityDisplayMode(s.abilityDisplayMode),hideUnavailableConditionalActions:normalizeHideUnavailableConditionalActions(s.hideUnavailableConditionalActions),hideExhaustedResourceActions:normalizeHideExhaustedResourceActions(s.hideExhaustedResourceActions),showRoutedRidersInFreeAction:normalizeShowRoutedRidersInFreeAction(s.showRoutedRidersInFreeAction),hideConsumableActions:normalizeHideConsumableActions(s.hideConsumableActions),alignmentForceColor:normalizeAlignmentForceColor(s.alignmentForceColor),sheetWidth:normalizeSheetWidth(s.sheetWidth)};
+function _normalizePrefsSnap(raw) {
+ const s = _isPlainSessionObj(raw) ? raw : {};
+ const theme = normalizeBaseTheme(s.theme, Boolean(s.light));
+ return {
+  theme,
+  light: theme === "light",
+  globalAppearance: normalizeGlobalAppearance(s.globalAppearance),
+  globalRules: normalizeGlobalRules(s.globalRules),
+  abilityDisplayMode: normalizeAbilityDisplayMode(s.abilityDisplayMode),
+  hideUnavailableConditionalActions: normalizeHideUnavailableConditionalActions(s.hideUnavailableConditionalActions),
+  hideExhaustedResourceActions: normalizeHideExhaustedResourceActions(s.hideExhaustedResourceActions),
+  showRoutedRidersInFreeAction: normalizeShowRoutedRidersInFreeAction(s.showRoutedRidersInFreeAction),
+  showRoutedModalReactions: normalizeShowRoutedModalReactions(s.showRoutedModalReactions),
+  showRoutedModalBonusActions: normalizeShowRoutedModalBonusActions(s.showRoutedModalBonusActions),
+  hideConsumableActions: normalizeHideConsumableActions(s.hideConsumableActions),
+  hideSituationalPills: normalizeHideSituationalPills(s.hideSituationalPills),
+  alignmentForceColor: normalizeAlignmentForceColor(s.alignmentForceColor),
+  sheetWidth: normalizeSheetWidth(s.sheetWidth)
+ };
 }
 function parseStoredState(raw){
 if(!raw)return null;
@@ -2583,13 +2751,130 @@ return (app && app.mountedActorTarget && typeof app.mountedActorTarget === "obje
 ? Object.assign({}, app.mountedActorTarget)
 : null;
 }
+let _showcaseDemoSnapshot = null;
+let _showcaseDemoClearedListener = null;
+function registerShowcaseDemoClearedListener(fn) {
+_showcaseDemoClearedListener = typeof fn === "function" ? fn : null;
+}
+function _notifyShowcaseDemoCleared(wasActive) {
+if (wasActive && _showcaseDemoClearedListener) _showcaseDemoClearedListener();
+}
 function setMountedActorTarget(target) {
 if (!app || typeof app !== "object") return null;
-app.mountedActorTarget = (target && typeof target === "object") ? Object.assign({}, target) : null;
+const nextTarget = (target && typeof target === "object") ? Object.assign({}, target) : null;
+const wasActive = Boolean(_showcaseDemoSnapshot) || isShowcaseDemoMounted();
+const clearing = !isShowcaseDemoMounted(nextTarget);
+if (clearing) _showcaseDemoSnapshot = null;
+app.mountedActorTarget = nextTarget;
+if (clearing) _notifyShowcaseDemoCleared(wasActive);
 return app.mountedActorTarget;
 }
 function clearMountedActorTarget() {
+const wasActive = Boolean(_showcaseDemoSnapshot) || isShowcaseDemoMounted();
+_showcaseDemoSnapshot = null;
 if (app && typeof app === "object") app.mountedActorTarget = null;
+_notifyShowcaseDemoCleared(wasActive);
+}
+function isShowcaseDemoMounted(target = undefined) {
+const mt = target !== undefined ? target : (app && app.mountedActorTarget ? app.mountedActorTarget : null);
+if (!mt || typeof mt !== "object") return false;
+const kind = String(mt.kind || "").trim().toLowerCase();
+return kind === "showcase-demo" || mt.isShowcaseEphemeral === true;
+}
+function isActorBuildLocked(actorOrTarget = undefined) {
+const isLockedObj = obj => {
+if (!obj || typeof obj !== "object") return false;
+const kind = String(obj.kind || "").trim().toLowerCase();
+return kind === "showcase-demo" || obj.isBuildLocked === true || obj.isShowcaseEphemeral === true || obj.isDemoEphemeral === true;
+};
+if (actorOrTarget !== undefined) {
+if (!actorOrTarget || typeof actorOrTarget !== "object") return false;
+return isLockedObj(actorOrTarget)
+|| isLockedObj(actorOrTarget.mountedActorTarget)
+|| isLockedObj(actorOrTarget.profile)
+|| isLockedObj(actorOrTarget.session);
+}
+if (!app || typeof app !== "object") return false;
+if (isLockedObj(app.mountedActorTarget)) return true;
+return Boolean(
+app.character && typeof app.character === "object" && (
+isLockedObj(app.character) || isLockedObj(app.character.profile) || isLockedObj(app.character.session)
+)
+);
+}
+function mountShowcaseDemo(character, opts = {}) {
+if (!app || typeof app !== "object" || !character || typeof character !== "object") return null;
+if (!isShowcaseDemoMounted()) {
+if (_savePending) flushSave();
+if (_saveTimer !== null && typeof clearTimeout === "function") {
+clearTimeout(_saveTimer);
+_saveTimer = null;
+}
+_savePending = false;
+_showcaseDemoSnapshot = {
+prevActiveSlotId: app.activeSlotId || null,
+prevCharacter: app.character || null,
+prevMountedActorTarget: app.mountedActorTarget ? Object.assign({}, app.mountedActorTarget) : null,
+prevHistory: Array.isArray(app.history) ? structuredClone(app.history) : [],
+prevNotice: notice
+};
+}
+const prevActiveSlotId = _showcaseDemoSnapshot ? _showcaseDemoSnapshot.prevActiveSlotId : (app.activeSlotId || null);
+const target = Object.assign(
+{},
+opts && typeof opts === "object" ? opts : {},
+{ kind: "showcase-demo", isShowcaseEphemeral: true, isBuildLocked: true, prevActiveSlotId }
+);
+app.mountedActorTarget = target;
+app.activeSlotId = null;
+app.character = character;
+app.history = [];
+if (typeof markCharacterAuditDirty === "function") markCharacterAuditDirty();
+return Object.assign({}, target);
+}
+function resetShowcaseDemo(freshCharacter, opts = {}) {
+if (!app || typeof app !== "object" || !freshCharacter || typeof freshCharacter !== "object") return null;
+if (!isShowcaseDemoMounted()) return mountShowcaseDemo(freshCharacter, opts);
+const prevActiveSlotId = _showcaseDemoSnapshot ? _showcaseDemoSnapshot.prevActiveSlotId : (app.mountedActorTarget?.prevActiveSlotId || null);
+const target = Object.assign(
+{},
+app.mountedActorTarget || {},
+opts && typeof opts === "object" ? opts : {},
+{ kind: "showcase-demo", isShowcaseEphemeral: true, isBuildLocked: true, prevActiveSlotId }
+);
+app.mountedActorTarget = target;
+app.character = freshCharacter;
+app.history = [];
+if (typeof markCharacterAuditDirty === "function") markCharacterAuditDirty();
+return Object.assign({}, target);
+}
+function exitShowcaseDemo() {
+if (!app || typeof app !== "object") return { exited: false };
+if (!isShowcaseDemoMounted() && !_showcaseDemoSnapshot) return { exited: false };
+if (_saveTimer !== null && typeof clearTimeout === "function") {
+clearTimeout(_saveTimer);
+_saveTimer = null;
+}
+_savePending = false;
+const snap = _showcaseDemoSnapshot;
+_showcaseDemoSnapshot = null;
+app.mountedActorTarget = snap && snap.prevMountedActorTarget ? Object.assign({}, snap.prevMountedActorTarget) : null;
+const prevSlotId = snap ? (snap.prevActiveSlotId || null) : null;
+if (app.mountedActorTarget) {
+app.activeSlotId = prevSlotId;
+app.character = snap?.prevCharacter || null;
+} else if (prevSlotId) {
+const restoredSlot = Array.isArray(app.slots) ? (app.slots.find(s => s && s.id === prevSlotId) || null) : null;
+app.activeSlotId = restoredSlot ? restoredSlot.id : null;
+app.character = restoredSlot ? restoredSlot.character : null;
+} else {
+app.activeSlotId = null;
+app.character = snap?.prevCharacter || null;
+}
+app.history = Array.isArray(snap?.prevHistory) ? structuredClone(snap.prevHistory) : [];
+notice = typeof snap?.prevNotice === "string" ? snap.prevNotice : "";
+if (typeof markCharacterAuditDirty === "function") markCharacterAuditDirty();
+return { exited: true, activeSlotId: app.activeSlotId };
 }
 function restoreSlotSessionFromSnapshot(slotId, restoredSession) {
 if (!slotId || !restoredSession || typeof restoredSession !== "object") return false;
@@ -2660,6 +2945,9 @@ if (!target || typeof target !== "object" || !nextChar || typeof nextChar !== "o
 return { persisted: false, persistSlots: false, persistGm: false };
 }
 const kind = String(target.kind || "").trim().toLowerCase();
+if (kind === "showcase-demo" || target.isShowcaseEphemeral === true) {
+return { persisted: false, persistSlots: false, persistGm: false };
+}
 if (kind === "linked-companion") {
 _ensureSlotsState();
 const ownerSlot = target.slotId ? (app.slots.find(s => s && s.id === target.slotId) || null) : null;
@@ -2675,9 +2963,7 @@ if (!nextSess.nature && prevComp.nature) nextSess.nature = prevComp.nature;
 if (!nextSess.name && prevComp.name) nextSess.name = prevComp.name;
 }
 comps[idx] = nextSess;
-if (typeof normalizeCompanionSession === "function") {
 normalizeCompanionSession(comps[idx]);
-}
 nextChar.session = comps[idx];
 ownerSlot.updatedAt = new Date().toISOString();
 _notifyMountedActorConcentrationDelta(prevChar?.session, nextChar.session);
@@ -2720,6 +3006,7 @@ return { persisted: false, persistSlots: false, persistGm: false };
 return { persisted: false, persistSlots: false, persistGm: false };
 }
 function _capturePreTransactGmSnapshots(mountedTarget) {
+if (isShowcaseDemoMounted(mountedTarget)) return null;
 const hasMounted = Boolean(mountedTarget && typeof mountedTarget === "object");
 const hasGmStore = typeof gmStore === "object" && gmStore && Array.isArray(gmStore.encounters) && gmStore.encounters.length > 0;
 if (!hasMounted && !hasGmStore) return null;
@@ -2973,7 +3260,7 @@ if (Array.isArray(comps)) {
 const cIdx = comps.findIndex(c => c && c.id === sbSnap.companionId);
 if (cIdx >= 0) {
 comps[cIdx] = structuredClone(sbSnap.companion);
-if (typeof normalizeCompanionSession === "function") normalizeCompanionSession(comps[cIdx]);
+normalizeCompanionSession(comps[cIdx]);
 ownerSlot.updatedAt = new Date().toISOString();
 if (
 app.mountedActorTarget &&
@@ -3001,8 +3288,8 @@ const restoredEnc = typeof normalizeGmEncounter === "function"
 : structuredClone(prevEnc);
 restoredEnc.id = prevEnc.id;
 gmStore.encounters[eIdx] = restoredEnc;
-if (typeof clearGmPruneNotice === "function") {
-try { clearGmPruneNotice(prevEnc.id); } catch {}
+if (typeof dismissGmPruneNotice === "function") {
+try { dismissGmPruneNotice(prevEnc.id); } catch {}
 }
 if (
 app.mountedActorTarget &&
@@ -3152,6 +3439,7 @@ _storageFallbackNoticed = false;
 if (_STORAGE_FALLBACK_NOTICES.has(notice)) notice = "";
 }
 function _writeStateToStorage() {
+if (isShowcaseDemoMounted()) return;
 _saveWriteCount++;
 const meta = _nextSaveMeta();
 const payload = _serializeApp(null, meta);
@@ -3214,6 +3502,14 @@ return;
 notice = "Storage restricted — export to save.";
 }
 function flushSave() {
+if (isShowcaseDemoMounted()) {
+if (_saveTimer !== null && typeof clearTimeout === "function") {
+clearTimeout(_saveTimer);
+_saveTimer = null;
+}
+_savePending = false;
+return;
+}
 if (_saveTimer !== null && typeof clearTimeout === "function") {
 clearTimeout(_saveTimer);
 _saveTimer = null;
@@ -3222,6 +3518,7 @@ _savePending = false;
 _writeStateToStorage();
 }
 function scheduleSave(delayMs = SAVE_DEBOUNCE_MS) {
+if (isShowcaseDemoMounted()) return;
 _saveScheduledCount++;
 _savePending = true;
 if (typeof setTimeout === "function" && delayMs > 0) {
@@ -3235,6 +3532,7 @@ return;
 flushSave();
 }
 function save(opts = {}) {
+if (isShowcaseDemoMounted()) return;
 if (opts && opts.defer === true) {
 scheduleSave(typeof opts.delayMs === "number" ? opts.delayMs : SAVE_DEBOUNCE_MS);
 return;
@@ -3279,7 +3577,10 @@ const rec = _makeSlotRecord(structuredClone(character), { name: opts.name });
 if (!rec) return null;
 app.slots.push(rec);
 if (activate) {
+const _hadDemo = Boolean(_showcaseDemoSnapshot) || isShowcaseDemoMounted();
+_showcaseDemoSnapshot = null;
 app.mountedActorTarget = null;
+_notifyShowcaseDemoCleared(_hadDemo);
 app.activeSlotId = rec.id;
 app.character = rec.character;
 app.history = [];
@@ -3314,7 +3615,10 @@ const activateIdx = Number.isInteger(opts.activateIndex) && opts.activateIndex >
 ? opts.activateIndex
 : 0;
 if (activate) {
+const _hadDemo = Boolean(_showcaseDemoSnapshot) || isShowcaseDemoMounted();
+_showcaseDemoSnapshot = null;
 app.mountedActorTarget = null;
+_notifyShowcaseDemoCleared(_hadDemo);
 app.activeSlotId = created[activateIdx].id;
 app.character = created[activateIdx].character;
 app.history = [];
@@ -3426,7 +3730,10 @@ if (!target) return false;
 if (!app.mountedActorTarget && app.activeSlotId === target.id && app.character === target.character) {
 return true;
 }
+const _hadDemo = Boolean(_showcaseDemoSnapshot) || isShowcaseDemoMounted();
+_showcaseDemoSnapshot = null;
 app.mountedActorTarget = null;
+_notifyShowcaseDemoCleared(_hadDemo);
 app.activeSlotId = target.id;
 app.character = target.character;
 app.history = [];
@@ -3506,9 +3813,7 @@ const comps = Array.isArray(ownerSession.companions) ? ownerSession.companions :
 const comp = c.companionId ? (comps.find(x => x && x.id === c.companionId) || null) : null;
 if (comp) {
 const compClone = normalizeCompanionSession(_bCl(comp));
-const compProfile = typeof buildCompanionActorProfile === "function"
-? buildCompanionActorProfile(compClone, ownerProfile, ownerSession)
-: null;
+const compProfile = buildCompanionActorProfile(compClone, ownerProfile, ownerSession);
 detachedActor = {
 profile: compProfile ? _bCl(compProfile) : null,
 session: compClone
@@ -3564,7 +3869,10 @@ return true;
 function closeActiveCharacter() {
 _ensureSlotsState();
 syncActiveSlot();
+const _hadDemo = Boolean(_showcaseDemoSnapshot) || isShowcaseDemoMounted();
+_showcaseDemoSnapshot = null;
 app.mountedActorTarget = null;
+_notifyShowcaseDemoCleared(_hadDemo);
 app.activeSlotId = null;
 app.character = null;
 app.history = [];
@@ -3622,11 +3930,11 @@ transact(label, character => {
 const _prevEq = new Map((character.session?.equipped || []).filter(e => e && typeof e === "object").map(e => [e, { equipped: Boolean(e.equipped), equippedQty: e.equippedQty }]));
 change(character.session, character.profile);
 normalizeEquippedQuantities(character.session, _prevEq);
-if (typeof pruneStaleEffects === "function") pruneStaleEffects(character.profile, character.session);
+pruneStaleEffects(character.profile, character.session);
 character.session.hp = Math.min(character.session.hp, hitPointMaximum(character.profile, character.session));
 if (conditionState(character.session, character.profile).dead) {
 endRage(character.session, { profile: character.profile, reason: "end" });
-if (typeof endConcentration === "function") endConcentration(character.session, "", { reason: "concentrationBreak", profile: character.profile });
+endConcentration(character.session, "", { reason: "concentrationBreak", profile: character.profile });
 }
 return character;
 });
@@ -3797,7 +4105,7 @@ const comps = Array.isArray(slot?.character?.session?.companions) ? slot.charact
 const comp = (slot && c.companionId) ? (comps.find(x => x && x.id === c.companionId) || null) : null;
 const s = comp ? normalizeCompanionSession(_bCl(comp)) : (c.detachedActor?.session ? _bCl(c.detachedActor.session) : null);
 const p = comp
-? (typeof buildCompanionActorProfile === "function" ? buildCompanionActorProfile(s, slot.character.profile, slot.character.session) : null)
+? (buildCompanionActorProfile(s, slot.character.profile, slot.character.session))
 : (c.detachedActor?.profile ? _bCl(c.detachedActor.profile) : null);
 c.portableActor = { kind: "linked-companion", profile: p ? _bCl(p) : null, session: s ? _bCl(s) : null, detached: !comp || Boolean(c.detached) };
 if (p) c.profile = _bCl(p);
@@ -3851,7 +4159,7 @@ const fbS = _isPlainSessionObj(pa?.session) ? pa.session : (_isPlainSessionObj(d
 c.detached = true;
 if (fbP || fbS) {
 const dS = fbS ? normalizeCompanionSession(_bCl(fbS)) : null;
-const dP = fbP ? _bCl(fbP) : (dS && typeof buildCompanionActorProfile === "function" ? buildCompanionActorProfile(dS, null, null) : null);
+const dP = fbP ? _bCl(fbP) : (dS ? buildCompanionActorProfile(dS, null, null) : null);
 c.detachedActor = { profile: dP, session: dS };
 }
 delete c.portableActor; delete c.profile; delete c.session;
@@ -3937,11 +4245,11 @@ const rep = String(opts.mode || "merge").toLowerCase() === "replace";
 app.globalRules = rep
 ? normalizeGlobalRules(data)
 : normalizeGlobalRules({ ...getGlobalRules(), ...data });
-return { updated: true, ignorePrerequisites: app.globalRules.ignorePrerequisites };
+return { updated: true, ignorePrerequisites: app.globalRules.ignorePrerequisites, ignoreHandLimits: app.globalRules.ignoreHandLimits };
 },
 summarizeData(data) {
 const gr = normalizeGlobalRules(data);
-return { ignorePrerequisites: gr.ignorePrerequisites };
+return { ignorePrerequisites: gr.ignorePrerequisites, ignoreHandLimits: gr.ignoreHandLimits };
 },
 captureUndoSnapshot() {
 return normalizeGlobalRules(app.globalRules);
@@ -3953,36 +4261,72 @@ app.globalRules = normalizeGlobalRules(snap);
 const _readDisplayPrefs = () => ({
 hideExhaustedResourceActions: getHideExhaustedResourceActions(),
 showRoutedRidersInFreeAction: getShowRoutedRidersInFreeAction(),
+showRoutedModalReactions: getShowRoutedModalReactions(),
+showRoutedModalBonusActions: getShowRoutedModalBonusActions(),
 hideConsumableActions: getHideConsumableActions(),
+hideSituationalPills: getHideSituationalPills(),
 reduceAnimations: getReduceAnimations()
 });
 registerAppStateBackupNamespace("displayPreferences", {
-label: "Display Preferences",
-exportData: _readDisplayPrefs,
-importData(data) {
-if (!_isPlainSessionObj(data)) return { updated: false };
-const has = k => Object.prototype.hasOwnProperty.call(data, k);
-if (!has("hideExhaustedResourceActions") && !has("showRoutedRidersInFreeAction") && !has("hideConsumableActions") && !has("reduceAnimations")) return { updated: false };
-if (has("hideExhaustedResourceActions")) app.hideExhaustedResourceActions = normalizeHideExhaustedResourceActions(data.hideExhaustedResourceActions);
-if (has("showRoutedRidersInFreeAction")) app.showRoutedRidersInFreeAction = normalizeShowRoutedRidersInFreeAction(data.showRoutedRidersInFreeAction);
-if (has("hideConsumableActions")) app.hideConsumableActions = normalizeHideConsumableActions(data.hideConsumableActions);
-if (has("reduceAnimations")) app.globalAppearance = normalizeGlobalAppearance({ ...getGlobalAppearance(), reduceAnimations: normalizeReduceAnimations(data.reduceAnimations) });
-return { updated: true, ..._readDisplayPrefs() };
-},
-summarizeData: d => ({
-hideExhaustedResourceActions: normalizeHideExhaustedResourceActions(d?.hideExhaustedResourceActions),
-showRoutedRidersInFreeAction: normalizeShowRoutedRidersInFreeAction(d?.showRoutedRidersInFreeAction),
-hideConsumableActions: normalizeHideConsumableActions(d?.hideConsumableActions),
-reduceAnimations: normalizeReduceAnimations(d?.reduceAnimations)
-}),
-captureUndoSnapshot: _readDisplayPrefs,
-restoreUndoSnapshot(snap) {
-const has = k => Boolean(snap && Object.prototype.hasOwnProperty.call(snap, k));
-app.hideExhaustedResourceActions = normalizeHideExhaustedResourceActions(snap?.hideExhaustedResourceActions);
-if (has("showRoutedRidersInFreeAction")) app.showRoutedRidersInFreeAction = normalizeShowRoutedRidersInFreeAction(snap.showRoutedRidersInFreeAction);
-if (has("hideConsumableActions")) app.hideConsumableActions = normalizeHideConsumableActions(snap.hideConsumableActions);
-if (has("reduceAnimations")) app.globalAppearance = normalizeGlobalAppearance({ ...getGlobalAppearance(), reduceAnimations: normalizeReduceAnimations(snap.reduceAnimations) });
-}
+ label: "Display Preferences",
+ exportData: _readDisplayPrefs,
+ importData(data) {
+  if (!_isPlainSessionObj(data)) return { updated: false };
+  const has = key => Object.prototype.hasOwnProperty.call(data, key);
+  const fields = [
+   ["hideExhaustedResourceActions", normalizeHideExhaustedResourceActions],
+   ["showRoutedRidersInFreeAction", normalizeShowRoutedRidersInFreeAction],
+   ["showRoutedModalReactions", normalizeShowRoutedModalReactions],
+   ["showRoutedModalBonusActions", normalizeShowRoutedModalBonusActions],
+   ["hideConsumableActions", normalizeHideConsumableActions],
+   ["hideSituationalPills", normalizeHideSituationalPills]
+  ];
+  let updated = has("reduceAnimations");
+  for (const [key, normalize] of fields) {
+   if (has(key)) {
+    app[key] = normalize(data[key]);
+    updated = true;
+   }
+  }
+  if (!updated) return { updated: false };
+  if (has("reduceAnimations")) {
+   app.globalAppearance = normalizeGlobalAppearance({
+    ...getGlobalAppearance(),
+    reduceAnimations: normalizeReduceAnimations(data.reduceAnimations)
+   });
+  }
+  return { updated: true, ..._readDisplayPrefs() };
+ },
+ summarizeData: data => ({
+  hideExhaustedResourceActions: normalizeHideExhaustedResourceActions(data?.hideExhaustedResourceActions),
+  showRoutedRidersInFreeAction: normalizeShowRoutedRidersInFreeAction(data?.showRoutedRidersInFreeAction),
+  showRoutedModalReactions: normalizeShowRoutedModalReactions(data?.showRoutedModalReactions),
+  showRoutedModalBonusActions: normalizeShowRoutedModalBonusActions(data?.showRoutedModalBonusActions),
+  hideConsumableActions: normalizeHideConsumableActions(data?.hideConsumableActions),
+  hideSituationalPills: normalizeHideSituationalPills(data?.hideSituationalPills),
+  reduceAnimations: normalizeReduceAnimations(data?.reduceAnimations)
+ }),
+ captureUndoSnapshot: _readDisplayPrefs,
+ restoreUndoSnapshot(snap) {
+  const has = key => Boolean(snap && Object.prototype.hasOwnProperty.call(snap, key));
+  app.hideExhaustedResourceActions = normalizeHideExhaustedResourceActions(snap?.hideExhaustedResourceActions);
+  const optionalFields = [
+   ["showRoutedRidersInFreeAction", normalizeShowRoutedRidersInFreeAction],
+   ["showRoutedModalReactions", normalizeShowRoutedModalReactions],
+   ["showRoutedModalBonusActions", normalizeShowRoutedModalBonusActions],
+   ["hideConsumableActions", normalizeHideConsumableActions],
+   ["hideSituationalPills", normalizeHideSituationalPills]
+  ];
+  for (const [key, normalize] of optionalFields) {
+   if (has(key)) app[key] = normalize(snap[key]);
+  }
+  if (has("reduceAnimations")) {
+   app.globalAppearance = normalizeGlobalAppearance({
+    ...getGlobalAppearance(),
+    reduceAnimations: normalizeReduceAnimations(snap.reduceAnimations)
+   });
+  }
+ }
 });
 function buildFullLibraryExportFilename(date = null) {
 const d = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();

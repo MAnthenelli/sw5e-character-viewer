@@ -178,17 +178,23 @@ function ensureCharacterCatalogs(character) {
 let _collectionsLoadPromise = null;
 let _collectionsWired = false;
 function ensureCollectionsLoaded() {
- if (typeof renderCollections === "function" && typeof wireCollections === "function" && typeof renderCombatOptionsManager === "function") {
+ if (
+  typeof renderCollections === "function" &&
+  typeof wireCollections === "function" &&
+  typeof renderCombatOptionsManager === "function" &&
+  typeof consumableSpec === "function"
+ ) {
   if (!_collectionsWired) { _collectionsWired = true; wireCollections(); }
-  return ensureCombatOptionsLoaded();
+  return Promise.all([ensureCombatOptionsLoaded(), ensureConsumablesLoaded()]).then(res => res.every(Boolean));
  }
  if (_collectionsLoadPromise) return _collectionsLoadPromise;
  _collectionsLoadPromise = Promise.all([
   typeof renderCollections === "function" ? Promise.resolve() : loadLazyScript("application/collections.js"),
-  ensureCombatOptionsLoaded()
+  ensureCombatOptionsLoaded(),
+  ensureConsumablesLoaded()
  ]).then(() => {
   if (typeof wireCollections === "function" && !_collectionsWired) { _collectionsWired = true; wireCollections(); }
-  return typeof renderCollections === "function" && typeof renderCombatOptionsManager === "function";
+  return typeof renderCollections === "function" && typeof renderCombatOptionsManager === "function" && typeof consumableSpec === "function";
  }).catch(() => false).finally(() => { _collectionsLoadPromise = null; });
  return _collectionsLoadPromise;
 }
@@ -233,6 +239,36 @@ function ensureRestsLoaded() {
    _restsLoadPromise = null;
   });
  return _restsLoadPromise;
+}
+let _consumablesLoadPromise = null;
+let _failedConsumablesLoad = false;
+function ensureConsumablesLoaded() {
+ if (
+  typeof consumableSpec === "function" &&
+  typeof openConsumableDialog === "function" &&
+  typeof openPoisonApplyDialog === "function"
+ ) {
+  _failedConsumablesLoad = false;
+  return Promise.resolve(true);
+ }
+ if (_consumablesLoadPromise) return _consumablesLoadPromise;
+ _consumablesLoadPromise = loadLazyScript("application/consumables.js")
+  .then(() => {
+   const ok =
+    typeof consumableSpec === "function" &&
+    typeof openConsumableDialog === "function" &&
+    typeof openPoisonApplyDialog === "function";
+   _failedConsumablesLoad = !ok;
+   return ok;
+  })
+  .catch(() => {
+   _failedConsumablesLoad = true;
+   return false;
+  })
+  .finally(() => {
+   _consumablesLoadPromise = null;
+  });
+ return _consumablesLoadPromise;
 }
 function openRestShell(kind, trigger = null) {
  const trig = trigger || (typeof document !== "undefined" ? document.activeElement : null) || null;
@@ -293,15 +329,35 @@ function ensureCharacterAuditLoaded() {
   });
  return _characterAuditLoadPromise;
 }
+function _applyReadOnlyAuditGuard() {
+ if (!isActorBuildLocked()) return;
+ const dlg = getElementById("setupAuditModal");
+ if (!dlg) return;
+ for (const card of dlg.querySelectorAll(".auditCard.is-actionable")) {
+  card.classList.remove("is-actionable");
+  card.classList.add("is-info");
+ }
+ for (const badge of dlg.querySelectorAll(".auditBadge.is-actionable")) {
+  badge.classList.remove("is-actionable");
+  badge.classList.add("is-info");
+ }
+ for (const btn of dlg.querySelectorAll("button")) {
+  if (btn.id === "closeSetupAudit" || btn.id === "closeSetupAuditDone" || btn.closest(".dialogHeader, .dialogFooter")) continue;
+  btn.disabled = true;
+  btn.hidden = true;
+ }
+}
 function openCharacterAuditShell(trigger = null) {
  const trig = trigger || document.activeElement || null;
  if (typeof openCharacterAuditModal === "function" && typeof openFeatChoiceDialog === "function") {
   openCharacterAuditModal(trig);
+  _applyReadOnlyAuditGuard();
   return Promise.resolve();
  }
  return Promise.all([ensureCharacterAuditLoaded(), ensureCollectionsLoaded()]).then(([loaded]) => {
   if (loaded && typeof openCharacterAuditModal === "function") {
    openCharacterAuditModal(trig);
+   _applyReadOnlyAuditGuard();
   } else if (!loaded) {
    notice = "Could not load Setup Audit module.";
    render();
@@ -469,6 +525,8 @@ function openCompanionsShell(trigger = null, opts = {}) {
   typeof renderStatblockActions === "function" &&
   typeof shortRestCompanion === "function" &&
   typeof longRestCompanion === "function" &&
+  typeof consumableSpec === "function" &&
+  typeof renderEffects === "function" &&
   need.every(isLazyCatalogLoaded)
  ) {
   openCompanionsModal(trig, opts);
@@ -478,6 +536,8 @@ function openCompanionsShell(trigger = null, opts = {}) {
   ensureLazyCatalogs(need),
   ensurePlaySurfaceLoaded(),
   ensureRestsLoaded(),
+  ensureConsumablesLoaded(),
+  ensureActiveEffectsLoaded(),
   typeof renderStatblockActions === "function" ? Promise.resolve() : loadLazyScript("application/statblock-sheet.js"),
   typeof openCompanionsModal === "function" ? Promise.resolve() : loadLazyScript("application/companions.js")
  ])
@@ -581,11 +641,72 @@ function getAppMode() {
  return _appMode;
 }
 function ensurePlaySurfaceLoaded() {
- return typeof renderPlayViewSurface === "function"
-  ? Promise.resolve()
-  : loadLazyScript("application/play-surface.js");
+ return Promise.all([
+  ensureActiveEffectsLoaded(),
+  typeof renderPlayViewSurface === "function"
+   ? Promise.resolve()
+   : loadLazyScript("application/play-surface.js")
+ ]);
 }
 function ensureTurnEconomyLoaded() { return typeof resolveActorTurnEconomy === "function" ? Promise.resolve() : loadLazyScript("application/turn-economy.js"); }
+let _activeEffectsLoadPromise = null;
+let _activeEffectsWired = false;
+let _failedActiveEffectsLoad = false;
+function ensureActiveEffectsLoaded() {
+ const loaded = typeof renderEffects === "function" &&
+  typeof wireEffects === "function" &&
+  typeof applyToggleEffectGrant === "function" &&
+  typeof promptToggleEffectChoiceFallback === "function";
+ if (loaded) {
+  if (!_activeEffectsWired) {
+   _activeEffectsWired = true;
+   wireEffects();
+  }
+  _failedActiveEffectsLoad = false;
+  return Promise.resolve(true);
+ }
+ if (_activeEffectsLoadPromise) return _activeEffectsLoadPromise;
+ _activeEffectsLoadPromise = loadLazyScript("application/active-effects.js")
+  .then(() => {
+   if (typeof wireEffects === "function" && !_activeEffectsWired) {
+    _activeEffectsWired = true;
+    wireEffects();
+   }
+   const ok = typeof renderEffects === "function" &&
+    typeof applyToggleEffectGrant === "function" &&
+    typeof promptToggleEffectChoiceFallback === "function";
+   _failedActiveEffectsLoad = !ok;
+   return ok;
+  })
+  .catch(() => {
+   _failedActiveEffectsLoad = true;
+   return false;
+  })
+  .finally(() => {
+   _activeEffectsLoadPromise = null;
+  });
+ return _activeEffectsLoadPromise;
+}
+function openEffectsShell(trigger = null) {
+ const trig = trigger || (typeof document !== "undefined" ? document.activeElement : null) || null;
+ if (typeof openConditionEditorDefault === "function") {
+  if (typeof wireEffects === "function" && !_activeEffectsWired) {
+   _activeEffectsWired = true;
+   wireEffects();
+  }
+  openConditionEditorDefault(trig);
+  return Promise.resolve(true);
+ }
+ return ensureActiveEffectsLoaded().then(loaded => {
+  if (loaded && typeof openConditionEditorDefault === "function") {
+   openConditionEditorDefault(trig);
+   return true;
+  }
+  notice = "Could not load Active Effects module.";
+  render();
+  return false;
+ });
+}
 function ensureGmWorkspaceLoaded() {
  const loaded = typeof resolveActorTurnEconomy === "function" && typeof createGmEncounter === "function" &&
   typeof buildGmTurnOrder === "function" &&
@@ -597,6 +718,8 @@ function ensureGmWorkspaceLoaded() {
   typeof renderGmSoloTurnView === "function" &&
   typeof shortRestOutcome === "function" &&
   typeof longRestOutcome === "function" &&
+  typeof consumableSpec === "function" &&
+  typeof renderEffects === "function" &&
   Boolean(document.querySelector('[data-lazy-href="styles/gm.css"]'));
  if (loaded) return Promise.resolve();
  if (_gmWorkspaceLoadPromise) return _gmWorkspaceLoadPromise;
@@ -628,7 +751,7 @@ function ensureGmWorkspaceLoaded() {
   .then(() => typeof renderGmSoloTurnView === "function"
    ? Promise.resolve()
    : loadLazyScript("application/gm-detail.js"));
- _gmWorkspaceLoadPromise = Promise.all([styleP, scriptsP, ensureRestsLoaded()])
+ _gmWorkspaceLoadPromise = Promise.all([styleP, scriptsP, ensureRestsLoaded(), ensureConsumablesLoaded(), ensureActiveEffectsLoaded()])
   .catch(err => {
    _gmWorkspaceLoadPromise = null;
    throw err;
@@ -698,8 +821,9 @@ function handleModeAwareUndo() {
  if (_appMode === "gm" && typeof undoGmEncounter === "function") {
   const restored = undoGmEncounter();
   if (restored) {
-   if (typeof renderSheetMenu === "function") {
-    try { renderSheetMenu(); } catch {}
+   const slotsCountEl = getElementById("characterSlotsCount");
+   if (slotsCountEl) {
+    try { slotsCountEl.textContent = String(listCharacterSlots().length); } catch {}
    }
    if (typeof renderGmWorkspace === "function") renderGmWorkspace();
    const msg = typeof getGmNotice === "function" ? getGmNotice() : "Undid encounter change";
@@ -798,14 +922,8 @@ function mountGmFullSheetCharacter(spec) {
  if (spec.slotId) {
   const slot = Array.isArray(app.slots) ? app.slots.find(s => s && s.id === spec.slotId) : null;
   if (!slot) return { ok: false, reason: "Linked character slot not found" };
-  if (typeof clearMountedActorTarget === "function") clearMountedActorTarget();
-  else app.mountedActorTarget = null;
-  if (typeof switchCharacterSlot === "function") {
-   switchCharacterSlot(slot.id);
-  } else {
-   app.activeSlotId = slot.id;
-   app.character = slot.character;
-  }
+  clearMountedActorTarget();
+  switchCharacterSlot(slot.id);
   return {
    ok: true,
    ephemeral: false,
@@ -819,8 +937,7 @@ function mountGmFullSheetCharacter(spec) {
    spec.mountedActorTarget && typeof spec.mountedActorTarget === "object" ? spec.mountedActorTarget : {},
    { prevActiveSlotId }
   );
-  if (typeof setMountedActorTarget === "function") setMountedActorTarget(target);
-  else app.mountedActorTarget = target;
+  setMountedActorTarget(target);
   app.activeSlotId = null;
   app.character = spec.character;
   app.history = [];
@@ -840,15 +957,14 @@ function restorePlayerSheetAfterGmBridge(bridgeCtx) {
  const activeMount = app.mountedActorTarget || null;
  if (!activeMount && !(bridgeCtx && bridgeCtx.ephemeral)) return;
  const prevSlotId = activeMount?.prevActiveSlotId ?? bridgeCtx?.prevActiveSlotId ?? null;
- if (typeof clearMountedActorTarget === "function") clearMountedActorTarget();
- else app.mountedActorTarget = null;
+ clearMountedActorTarget();
  const restoredSlot = prevSlotId && Array.isArray(app.slots)
   ? (app.slots.find(s => s && s.id === prevSlotId) || null)
   : null;
  app.activeSlotId = restoredSlot ? restoredSlot.id : null;
  app.character = restoredSlot ? restoredSlot.character : null;
  if (Array.isArray(bridgeCtx?.prevHistory)) app.history = structuredClone(bridgeCtx.prevHistory);
- if (typeof save === "function") save();
+ save();
 }
 function _syncGmReturnToEncounterBar() {
  const playEl = getElementById("playSheet");
@@ -917,6 +1033,9 @@ function _syncGmReturnToEncounterBar() {
 function setAppMode(mode) {
  const target = mode === "gm" ? "gm" : "player";
  closeAllTopBarMenus();
+ if (target === "gm" && isShowcaseDemoMounted()) {
+  _exitShowcaseDemoAndRestore({ render: false });
+ }
  const pendingBreadcrumb = target === "gm" && _appMode !== "gm" ? getGmReturnBreadcrumb() : null;
  if (pendingBreadcrumb && typeof returnToGmEncounterFromFullSheet === "function") {
   return returnToGmEncounterFromFullSheet();
@@ -940,6 +1059,7 @@ function setAppMode(mode) {
  if (emptyEl) emptyEl.hidden = true;
  if (playEl) playEl.hidden = true;
  _syncGmReturnToEncounterBar();
+ _syncShowcaseDemoBar();
  _syncSheetJumpNav(app.character, true);
  if (gmHost) gmHost.hidden = false;
  applyThemeAttributes();
@@ -971,11 +1091,24 @@ function setAppMode(mode) {
    return _appMode;
   });
 }
+function getActiveBaseTheme() {
+ if (isShowcaseDemoMounted() && _showcaseEphemeralTheme) {
+  return normalizeBaseTheme(_showcaseEphemeralTheme.theme, Boolean(_showcaseEphemeralTheme.light));
+ }
+ return normalizeBaseTheme(app.theme, Boolean(app.light));
+}
 function setBaseTheme(themeId) {
- const fallbackTheme = typeof DEFAULT_BASE_THEME === "string" ? DEFAULT_BASE_THEME : "starfield";
- const nextTheme = typeof normalizeBaseTheme === "function"
-  ? normalizeBaseTheme(themeId, Boolean(app.light))
-  : (themeId === "light" ? "light" : fallbackTheme);
+ const nextTheme = normalizeBaseTheme(themeId, Boolean(app.light));
+ if (isShowcaseDemoMounted() && _showcaseEphemeralTheme) {
+  _showcaseEphemeralTheme.theme = nextTheme;
+  _showcaseEphemeralTheme.light = nextTheme === "light";
+  applyThemeAttributes();
+  _syncShowcaseDemoBar();
+  if (typeof renderPreferencesModal === "function" && getElementById("preferencesModal")?.open) {
+   renderPreferencesModal();
+  }
+  return;
+ }
  app.theme = nextTheme;
  app.light = nextTheme === "light";
  save();
@@ -986,38 +1119,23 @@ function isCharacterAppearanceTarget() {
 }
 function getEffectiveAppearance() {
  const useChar = isCharacterAppearanceTarget();
- const ga = typeof getGlobalAppearance === "function"
-  ? getGlobalAppearance()
-  : (app && app.globalAppearance ? app.globalAppearance : null);
- if (typeof resolveEffectiveAppearance === "function") {
-  return resolveEffectiveAppearance(useChar ? app.character.session : null, ga);
- }
- const src = useChar ? app.character.session : (ga || {});
- return {
-  faction: typeof normalizeFactionSkin === "function" ? normalizeFactionSkin(src?.faction) : "",
-  customPalette: typeof normalizeCustomPalette === "function" ? normalizeCustomPalette(src?.customPalette) : { primary: "", trim: "", secondary: "" },
-  factionSymbol: typeof normalizeFactionSymbol === "function" ? normalizeFactionSymbol(src?.factionSymbol) : "match",
-  factionSymbolLayout: typeof normalizeFactionSymbolLayout === "function" ? normalizeFactionSymbolLayout(src?.factionSymbolLayout) : { position: "top-right", size: "md" },
-  uiDecorators: typeof normalizeUiDecorators === "function" ? normalizeUiDecorators(src?.uiDecorators) : { headerAccents: [], panelFlairs: [], portraitFrames: [], headerAccent: "none", panelFlair: "none", portraitFrame: "none" },
-  source: useChar ? "character" : "global"
- };
+ const ga = (isShowcaseDemoMounted() && _showcaseEphemeralTheme)
+  ? _showcaseEphemeralTheme
+  : getGlobalAppearance();
+ return resolveEffectiveAppearance(useChar ? app.character.session : null, ga);
 }
 function setFactionSymbol(symbolId) {
- const nextSym = typeof normalizeFactionSymbol === "function"
-  ? normalizeFactionSymbol(symbolId)
-  : "match";
+ const nextSym = normalizeFactionSymbol(symbolId);
  const eff = getEffectiveAppearance();
  if (nextSym === eff.factionSymbol) return;
- const label = typeof getFactionSymbolById === "function"
-  ? (getFactionSymbolById(nextSym)?.label || nextSym)
-  : nextSym;
+ const label = getFactionSymbolById(nextSym)?.label || nextSym;
  if (isCharacterAppearanceTarget()) {
   update("Symbol: " + label, session => {
    session.factionSymbol = nextSym;
    if (!session.appearanceOverrides || typeof session.appearanceOverrides !== "object") session.appearanceOverrides = {};
    session.appearanceOverrides.factionSymbol = true;
   });
- } else if (typeof updateGlobalAppearance === "function") {
+ } else {
   updateGlobalAppearance("Symbol: " + label, ga => {
    ga.factionSymbol = nextSym;
   });
@@ -1025,12 +1143,8 @@ function setFactionSymbol(symbolId) {
 }
 function setFactionSymbolLayout(patch) {
  const eff = getEffectiveAppearance();
- const cur = typeof normalizeFactionSymbolLayout === "function"
-  ? normalizeFactionSymbolLayout(eff.factionSymbolLayout)
-  : { position: "top-right", size: "md" };
- const next = typeof normalizeFactionSymbolLayout === "function"
-  ? normalizeFactionSymbolLayout({ ...cur, ...(patch && typeof patch === "object" ? patch : {}) })
-  : { ...cur };
+ const cur = normalizeFactionSymbolLayout(eff.factionSymbolLayout);
+ const next = normalizeFactionSymbolLayout({ ...cur, ...(patch && typeof patch === "object" ? patch : {}) });
  if (next.position === cur.position && next.size === cur.size) return;
  const posMeta = typeof SW5E_SYMBOL_POSITIONS !== "undefined"
   ? SW5E_SYMBOL_POSITIONS.find(p => p.id === next.position)
@@ -1047,7 +1161,7 @@ function setFactionSymbolLayout(patch) {
    if (!session.appearanceOverrides || typeof session.appearanceOverrides !== "object") session.appearanceOverrides = {};
    session.appearanceOverrides.factionSymbolLayout = true;
   });
- } else if (typeof updateGlobalAppearance === "function") {
+ } else {
   updateGlobalAppearance(changedLabel, ga => {
    ga.factionSymbolLayout = next;
   });
@@ -1063,11 +1177,9 @@ const _CUSTOM_PALETTE_CSS_PROPS = Object.freeze([
 ]);
 function setCustomPaletteSlot(slotKey, hex) {
  if (slotKey !== "primary" && slotKey !== "trim" && slotKey !== "secondary") return;
- const normHex = typeof normalizeHexColor === "function" ? normalizeHexColor(hex) : "";
+ const normHex = normalizeHexColor(hex);
  const eff = getEffectiveAppearance();
- const cur = typeof normalizeCustomPalette === "function"
-  ? normalizeCustomPalette(eff.customPalette)
-  : { primary: "", trim: "", secondary: "" };
+ const cur = normalizeCustomPalette(eff.customPalette);
  if (cur[slotKey] === normHex) return;
  const slotMeta = typeof CUSTOM_PALETTE_SLOTS !== "undefined"
   ? CUSTOM_PALETTE_SLOTS.find(s => s.key === slotKey)
@@ -1076,9 +1188,7 @@ function setCustomPaletteSlot(slotKey, hex) {
  const actionLabel = normHex ? ("Custom " + label + ": " + normHex.toUpperCase()) : ("Cleared custom " + label);
  if (isCharacterAppearanceTarget()) {
   update(actionLabel, session => {
-   const next = typeof normalizeCustomPalette === "function"
-    ? normalizeCustomPalette(cur)
-    : { primary: "", trim: "", secondary: "" };
+   const next = normalizeCustomPalette(cur);
    next[slotKey] = normHex;
    session.customPalette = next;
    if (!session.appearanceOverrides || typeof session.appearanceOverrides !== "object") session.appearanceOverrides = {};
@@ -1086,9 +1196,7 @@ function setCustomPaletteSlot(slotKey, hex) {
   });
  } else if (typeof updateGlobalAppearance === "function") {
   updateGlobalAppearance(actionLabel, ga => {
-   const next = typeof normalizeCustomPalette === "function"
-    ? normalizeCustomPalette(ga.customPalette)
-    : { primary: "", trim: "", secondary: "" };
+   const next = normalizeCustomPalette(ga.customPalette);
    next[slotKey] = normHex;
    ga.customPalette = next;
   });
@@ -1096,14 +1204,14 @@ function setCustomPaletteSlot(slotKey, hex) {
 }
 function resetCustomPalette() {
  const eff = getEffectiveAppearance();
- if (typeof hasCustomPalette === "function" && !hasCustomPalette(eff.customPalette)) return;
+ if (!hasCustomPalette(eff.customPalette)) return;
  if (isCharacterAppearanceTarget()) {
   update("Reset custom palette slots", session => {
    session.customPalette = { primary: "", trim: "", secondary: "" };
    if (!session.appearanceOverrides || typeof session.appearanceOverrides !== "object") session.appearanceOverrides = {};
    session.appearanceOverrides.customPalette = true;
   });
- } else if (typeof updateGlobalAppearance === "function") {
+ } else {
   updateGlobalAppearance("Reset custom palette slots", ga => {
    ga.customPalette = { primary: "", trim: "", secondary: "" };
   });
@@ -1118,21 +1226,15 @@ function applyCustomPaletteTokens(customPalette, faction, isLight) {
  const setProp = (prop, val) => {
   for (const st of targets) st.setProperty(prop, val);
  };
- const cp = typeof normalizeCustomPalette === "function"
-  ? normalizeCustomPalette(customPalette)
-  : { primary: "", trim: "", secondary: "" };
+ const cp = normalizeCustomPalette(customPalette);
  if (!(cp.primary || cp.trim || cp.secondary)) {
   for (const prop of _CUSTOM_PALETTE_CSS_PROPS) clearProp(prop);
   return;
  }
- const surfaces = typeof resolvePaletteSurfaceHexes === "function"
-  ? resolvePaletteSurfaceHexes(faction, isLight)
-  : (isLight ? ["#ffffff", "#f5f8fa"] : ["#141c23", "#19232c"]);
+ const surfaces = resolvePaletteSurfaceHexes(faction, isLight);
  if (cp.primary) {
-  const guarded = typeof enforceWcagContrast === "function"
-   ? enforceWcagContrast(cp.primary, surfaces, 4.5)
-   : { hex: cp.primary };
-  const rgb = typeof hexToRgb === "function" ? hexToRgb(guarded.hex) : null;
+  const guarded = enforceWcagContrast(cp.primary, surfaces, 4.5);
+  const rgb = hexToRgb(guarded.hex);
   setProp("--blue", guarded.hex);
   if (rgb) {
    setProp("--blue-soft", "rgba(" + rgb.r + ", " + rgb.g + ", " + rgb.b + ", " + (isLight ? "0.10" : "0.13") + ")");
@@ -1142,9 +1244,7 @@ function applyCustomPaletteTokens(customPalette, faction, isLight) {
   clearProp("--blue-soft");
  }
  if (cp.trim) {
-  const guarded = typeof enforceWcagContrast === "function"
-   ? enforceWcagContrast(cp.trim, surfaces, 3.0)
-   : { hex: cp.trim };
+  const guarded = enforceWcagContrast(cp.trim, surfaces, 3.0);
   setProp("--theme-chrome-accent", guarded.hex);
   setProp("--faction-trim", guarded.hex);
   setProp("--faction-watermark-color", guarded.hex);
@@ -1154,9 +1254,7 @@ function applyCustomPaletteTokens(customPalette, faction, isLight) {
   clearProp("--faction-watermark-color");
  }
  if (cp.secondary) {
-  const guarded = typeof enforceWcagContrast === "function"
-   ? enforceWcagContrast(cp.secondary, surfaces, 3.0)
-   : { hex: cp.secondary };
+  const guarded = enforceWcagContrast(cp.secondary, surfaces, 3.0);
   setProp("--theme-chrome-secondary", guarded.hex);
  } else {
   clearProp("--theme-chrome-secondary");
@@ -1181,17 +1279,17 @@ function syncHolopadPhaseSeed(baseTheme) {
  }
 }
 function applyThemeAttributes() {
- const fallbackTheme = typeof DEFAULT_BASE_THEME === "string" ? DEFAULT_BASE_THEME : "starfield";
- const baseTheme = typeof normalizeBaseTheme === "function"
-  ? normalizeBaseTheme(app.theme, Boolean(app.light))
-  : (app.light ? "light" : fallbackTheme);
+ const useEphemeral = Boolean(isShowcaseDemoMounted() && _showcaseEphemeralTheme);
+ const baseTheme = getActiveBaseTheme();
  const isLight = baseTheme === "light";
- app.theme = baseTheme;
- app.light = isLight;
+ if (!useEphemeral) {
+  app.theme = baseTheme;
+  app.light = isLight;
+ }
  document.documentElement.setAttribute("data-theme", baseTheme);
  document.body.setAttribute("data-theme", baseTheme);
  document.body.classList.toggle("light", isLight);
- const sheetWidth = typeof getSheetWidth === "function" ? getSheetWidth() : "standard";
+ const sheetWidth = getSheetWidth();
  app.sheetWidth = sheetWidth;
  document.documentElement.setAttribute("data-sheet-width", sheetWidth);
  document.body.setAttribute("data-sheet-width", sheetWidth);
@@ -1205,9 +1303,7 @@ function applyThemeAttributes() {
   document.body.removeAttribute("data-faction");
  }
  const factionSymbol = eff.factionSymbol || "match";
- const resolvedSymbol = typeof resolveFactionSymbol === "function"
-  ? resolveFactionSymbol(faction, factionSymbol)
-  : null;
+ const resolvedSymbol = resolveFactionSymbol(faction, factionSymbol);
  if (factionSymbol === "none") {
   document.documentElement.setAttribute("data-faction-symbol", "none");
   document.body.setAttribute("data-faction-symbol", "none");
@@ -1246,9 +1342,7 @@ function applyThemeAttributes() {
   document.documentElement.removeAttribute("data-portrait-decorators");
   document.body.removeAttribute("data-portrait-decorators");
  }
- const reduceAnimations = typeof getReduceAnimations === "function"
-  ? getReduceAnimations()
-  : Boolean(eff.reduceAnimations);
+ const reduceAnimations = getReduceAnimations();
  if (reduceAnimations) {
   document.documentElement.setAttribute("data-reduce-motion", "true");
   document.body.setAttribute("data-reduce-motion", "true");
@@ -1270,14 +1364,12 @@ function syncAppearanceBtnCue(opts = {}) {
  const faction = opts.faction !== undefined ? (opts.faction || "") : (eff.faction || "");
  const factionSymbol = opts.factionSymbol !== undefined ? (opts.factionSymbol || "match") : (eff.factionSymbol || "match");
  const customPalette = opts.customPalette !== undefined ? opts.customPalette : eff.customPalette;
- const hasCustom = typeof hasCustomPalette === "function"
-  ? hasCustomPalette(customPalette)
-  : Boolean(customPalette && (customPalette.primary || customPalette.trim || customPalette.secondary));
+ const hasCustom = hasCustomPalette(customPalette);
  let resolvedSymbol = opts.resolvedSymbol !== undefined ? opts.resolvedSymbol : null;
  if (opts.resolvedSymbol === undefined) {
   if (typeof resolveFactionSymbol === "function") {
    resolvedSymbol = resolveFactionSymbol(faction, factionSymbol);
-  } else if (faction && factionSymbol !== "none" && typeof getFactionSkinById === "function") {
+  } else if (faction && factionSymbol !== "none") {
    const meta = getFactionSkinById(faction);
    if (meta && meta.id && meta.ready && meta.crestUrl) {
     resolvedSymbol = { mode: "match", id: meta.id, label: meta.label, url: meta.crestUrl };
@@ -1291,14 +1383,12 @@ function syncAppearanceBtnCue(opts = {}) {
    emblemEl.hidden = false;
    if (emblemEl.dataset.factionCrest !== resolvedSymbol.id) {
     emblemEl.dataset.factionCrest = resolvedSymbol.id;
-    if (typeof applySvgMaskIcon === "function") {
-     applySvgMaskIcon(emblemEl, "./" + resolvedSymbol.url);
-    }
+    applySvgMaskIcon(emblemEl, "./" + resolvedSymbol.url);
    }
   } else {
    emblemEl.hidden = true;
    emblemEl.removeAttribute("data-faction-crest");
-   if (typeof applySvgMaskIcon === "function") applySvgMaskIcon(emblemEl, "");
+   applySvgMaskIcon(emblemEl, "");
   }
  }
  if (faction) btn.setAttribute("data-palette-id", faction);
@@ -1332,14 +1422,12 @@ function syncFactionWatermark(faction = undefined, factionSymbol = undefined, fa
  const rawLayout = factionSymbolLayout !== undefined
   ? factionSymbolLayout
   : eff.factionSymbolLayout;
- const layout = typeof normalizeFactionSymbolLayout === "function"
-  ? normalizeFactionSymbolLayout(rawLayout)
-  : { position: "top-right", size: "md" };
+ const layout = normalizeFactionSymbolLayout(rawLayout);
  let resolved = null;
  if (typeof resolveFactionSymbol === "function") {
   resolved = resolveFactionSymbol(effFaction, effSymbol);
  } else {
-  const meta = effFaction && typeof getFactionSkinById === "function" ? getFactionSkinById(effFaction) : null;
+  const meta = effFaction ? getFactionSkinById(effFaction) : null;
   if (meta && meta.id && meta.ready && meta.crestUrl) {
    resolved = { mode: "match", id: meta.id, label: meta.label, url: meta.crestUrl, aurebeshDecode: Boolean(meta.aurebeshDecode) };
   }
@@ -1354,7 +1442,7 @@ function syncFactionWatermark(faction = undefined, factionSymbol = undefined, fa
    el.removeAttribute("data-faction-crest");
    el.dataset.symbolPos = layout.position;
    el.dataset.symbolSize = layout.size;
-   if (typeof applySvgMaskIcon === "function") applySvgMaskIcon(el, "");
+   applySvgMaskIcon(el, "");
   }
   if (stage) stage.hidden = true;
   return;
@@ -1385,10 +1473,8 @@ function syncFactionWatermark(faction = undefined, factionSymbol = undefined, fa
  el.dataset.symbolSize = layout.size;
  if (el.dataset.factionCrest !== resolved.id) {
   el.dataset.factionCrest = resolved.id;
-  if (typeof applySvgMaskIcon === "function") {
-   applySvgMaskIcon(el, "./" + resolved.url);
-  }
-  if (resolved.aurebeshDecode && typeof triggerAurebeshDecodeFlash === "function") {
+  applySvgMaskIcon(el, "./" + resolved.url);
+  if (resolved.aurebeshDecode) {
    const sub = getElementById("characterSubtitle");
    if (sub) triggerAurebeshDecodeFlash(sub, { cooldownMs: 0 });
   }
@@ -1403,7 +1489,7 @@ function syncHeaderClassEmblem(headerAccent) {
  const hasClassEmblem = Array.isArray(headerAccent)
   ? headerAccent.includes("class-emblem")
   : headerAccent === "class-emblem";
- const preset = (hasClassEmblem && app.character && typeof resolveClassThemePreset === "function")
+ const preset = (hasClassEmblem && app.character)
   ? resolveClassThemePreset(app.character.profile, app.character.session)
   : null;
  for (const slot of _CLASS_EMBLEM_SLOTS) {
@@ -1427,9 +1513,7 @@ function syncHeaderClassEmblem(headerAccent) {
   emblem.hidden = false;
   if (emblem.dataset.classEmblem !== preset.id) {
    emblem.dataset.classEmblem = preset.id;
-   if (typeof applySvgMaskIcon === "function") {
-    applySvgMaskIcon(emblem, "./" + preset.iconUrl);
-   }
+   applySvgMaskIcon(emblem, "./" + preset.iconUrl);
   }
  }
 }
@@ -1472,7 +1556,7 @@ function syncStarfieldShell(baseTheme) {
  return _starfieldLoadPromise;
 }
 function openLevelUpShell(trigger = null) {
- if (!app.character || app.character.profile?.isStatblock) return Promise.resolve();
+ if (!app.character || app.character.profile?.isStatblock || isActorBuildLocked()) return Promise.resolve();
  const trig = trigger || document.activeElement || null;
  const need = ["classes", "classOptions", "combatOptions", "archetypes", "backgrounds", "powers", "equipment", "feats"];
  if (typeof openCharacterLeveler === "function" && typeof auditCharacterCompleteness === "function" && typeof featAbilityOptions === "function" && need.every(isLazyCatalogLoaded)) {
@@ -1498,7 +1582,7 @@ let _cmConfirmDeleteId = null;
 function _renderSlotRows(container, opts = {}) {
  if (!container) return;
  container.replaceChildren();
- const slots = typeof listCharacterSlots === "function" ? listCharacterSlots() : [];
+ const slots = listCharacterSlots();
  if (!slots.length) {
   const emptyMsg = document.createElement("p");
   emptyMsg.className = "muted slotEmptyMsg";
@@ -1547,7 +1631,7 @@ function _renderSlotRows(container, opts = {}) {
     const nextName = input.value.trim();
     if (!nextName) return;
     _cmEditingSlotId = null;
-    if (typeof renameCharacterSlot === "function") renameCharacterSlot(slot.id, nextName);
+    renameCharacterSlot(slot.id, nextName);
    });
    btnRow.append(saveBtn, cancelBtn);
    form.append(input, btnRow);
@@ -1558,14 +1642,15 @@ function _renderSlotRows(container, opts = {}) {
   }
   const leftBtn = document.createElement("button");
   leftBtn.type = "button";
-  const portraitEl = (slot.portrait && typeof createPortraitElement === "function")
+  const portraitEl = (slot.portrait)
    ? createPortraitElement(slot.portrait, { variant: "slot", decorative: true })
    : null;
   leftBtn.className = "rowTrigger slotSelectTrigger" + (portraitEl ? " slotSelectTrigger--withPortrait" : "");
   leftBtn.addEventListener("click", () => {
    _cmEditingSlotId = null;
    _cmConfirmDeleteId = null;
-   if (typeof switchCharacterSlot === "function") switchCharacterSlot(slot.id);
+   if (isShowcaseDemoMounted()) _exitShowcaseDemoAndRestore({ render: false });
+   switchCharacterSlot(slot.id);
    if (inModal) getElementById("characterManagerModal")?.close();
   });
   const textWrap = document.createElement("span");
@@ -1602,7 +1687,7 @@ function _renderSlotRows(container, opts = {}) {
    confirmBtn.textContent = "Confirm delete";
    confirmBtn.addEventListener("click", () => {
     _cmConfirmDeleteId = null;
-    if (typeof deleteCharacterSlot === "function") deleteCharacterSlot(slot.id);
+    deleteCharacterSlot(slot.id);
    });
    const cancelDelBtn = document.createElement("button");
    cancelDelBtn.type = "button";
@@ -1622,7 +1707,8 @@ function _renderSlotRows(container, opts = {}) {
     openBtn.addEventListener("click", () => {
      _cmEditingSlotId = null;
      _cmConfirmDeleteId = null;
-     if (typeof switchCharacterSlot === "function") switchCharacterSlot(slot.id);
+     if (isShowcaseDemoMounted()) _exitShowcaseDemoAndRestore({ render: false });
+     switchCharacterSlot(slot.id);
      if (inModal) getElementById("characterManagerModal")?.close();
     });
     actions.append(openBtn);
@@ -1642,7 +1728,7 @@ function _renderSlotRows(container, opts = {}) {
    dupBtn.addEventListener("click", () => {
     _cmEditingSlotId = null;
     _cmConfirmDeleteId = null;
-    if (typeof duplicateCharacterSlot === "function") duplicateCharacterSlot(slot.id, { activate: true });
+    duplicateCharacterSlot(slot.id, { activate: true });
    });
    const delBtn = document.createElement("button");
    delBtn.type = "button";
@@ -1660,18 +1746,348 @@ function _renderSlotRows(container, opts = {}) {
   container.append(row);
  }
 }
+/* Pass 8S.5b: Build-Locked Full-Capability Showcase Demo Lifecycle, Ephemeral Theme/Skin Pairing & Clean Return */
+let _showcasePriorAppearance = null;
+let _showcaseEphemeralTheme = null;
+let _showcaseDemoTriggerEl = null;
+let _showcaseDemoLaunchSeq = 0;
+
+function _captureShowcasePriorAppearanceOnce() {
+ if (_showcasePriorAppearance) return;
+ _showcasePriorAppearance = structuredClone({
+  theme: app.theme,
+  light: Boolean(app.light),
+  globalAppearance: getGlobalAppearance()
+ });
+}
+function _applyShowcaseThemePairing(pairing) {
+ const p = pairing && typeof pairing === "object" ? pairing : {};
+ const prior = _showcasePriorAppearance || { theme: app.theme, light: Boolean(app.light), globalAppearance: getGlobalAppearance() };
+ const baseTheme = normalizeBaseTheme(p.theme || prior.theme, p.theme ? p.theme === "light" : prior.light);
+ const ga = prior.globalAppearance || getGlobalAppearance();
+ const uiDec = p.uiDecorators && typeof p.uiDecorators === "object"
+  ? structuredClone(p.uiDecorators)
+  : { headerAccents: [], panelFlairs: [], portraitFrames: [] };
+ _showcaseEphemeralTheme = {
+  theme: baseTheme,
+  light: baseTheme === "light",
+  faction: String(p.faction || ""),
+  factionSymbol: "match",
+  factionSymbolLayout: ga.factionSymbolLayout ? structuredClone(ga.factionSymbolLayout) : undefined,
+  uiDecorators: uiDec,
+  customPalette: { primary: "", trim: "", secondary: "" },
+  reduceAnimations: Boolean(ga.reduceAnimations)
+ };
+ applyThemeAttributes();
+}
+function _restoreShowcasePriorAppearance() {
+ const snap = _showcasePriorAppearance;
+ _showcasePriorAppearance = null;
+ _showcaseEphemeralTheme = null;
+ if (snap) {
+  app.theme = snap.theme;
+  app.light = Boolean(snap.light);
+  app.globalAppearance = structuredClone(snap.globalAppearance);
+ }
+ applyThemeAttributes();
+}
+function _closeShowcaseDialogs() {
+ if (typeof document === "undefined") return;
+ for (const dlg of document.querySelectorAll("dialog[open]")) {
+  try {
+   dlg._skipTriggerFocus = true;
+   dlg.close();
+  } catch {}
+ }
+}
+registerShowcaseDemoClearedListener(() => {
+ if (_showcasePriorAppearance || _showcaseEphemeralTheme) {
+  _showcaseDemoLaunchSeq++;
+  _showcaseDemoTriggerEl = null;
+  _restoreShowcasePriorAppearance();
+  _syncShowcaseDemoBar();
+ }
+});
+function _formatActiveShowcaseThemeCue() {
+ const eff = getEffectiveAppearance();
+ const themeId = getActiveBaseTheme();
+ const faction = eff && eff.faction ? eff.faction : "";
+ if (typeof formatShowcaseThemeCue === "function") {
+  return formatShowcaseThemeCue({ theme: themeId, faction });
+ }
+ return [themeId, faction].filter(Boolean).join(" · ");
+}
+function _syncShowcaseDemoBar() {
+ const playEl = getElementById("playSheet");
+ const existing = getElementById("showcaseDemoBar");
+ const active = _appMode !== "gm" && isShowcaseDemoMounted();
+ if (!active) {
+  if (existing) existing.hidden = true;
+  return;
+ }
+ let bar = existing;
+ if (!bar) {
+  bar = document.createElement("div");
+  bar.id = "showcaseDemoBar";
+  bar.className = "showcaseDemoBar";
+  bar.setAttribute("role", "region");
+  bar.setAttribute("aria-label", "Showcase demo mode");
+
+  const info = document.createElement("div");
+  info.className = "showcaseDemoBarInfo";
+  const label = document.createElement("span");
+  label.className = "showcaseDemoBarLabel";
+  label.textContent = "Demo · Build locked — changes are not saved";
+  const badge = document.createElement("span");
+  badge.id = "showcaseDemoThemeBadge";
+  badge.className = "showcaseDemoThemeBadge";
+  info.append(label, badge);
+
+  const actions = document.createElement("div");
+  actions.className = "showcaseDemoBarActions";
+
+  const backBtn = document.createElement("button");
+  backBtn.type = "button";
+  backBtn.id = "emptyPreviewBackBtn";
+  backBtn.className = "showcaseDemoBarBtn showcaseDemoBarBtn--primary";
+  backBtn.textContent = "← Back to Showcase";
+  backBtn.addEventListener("click", () => {
+   _exitShowcaseDemoAndRestore({ restoreFocus: true });
+  });
+
+  const customizeBtn = document.createElement("button");
+  customizeBtn.type = "button";
+  customizeBtn.id = "showcaseDemoCustomizeBtn";
+  customizeBtn.className = "showcaseDemoBarBtn";
+  customizeBtn.textContent = "Customize";
+  customizeBtn.addEventListener("click", ev => {
+   openPreferencesShell(ev.currentTarget);
+  });
+
+  const resetBtn = document.createElement("button");
+  resetBtn.type = "button";
+  resetBtn.id = "showcaseDemoResetBtn";
+  resetBtn.className = "showcaseDemoBarBtn";
+  resetBtn.textContent = "Reset";
+  resetBtn.addEventListener("click", () => {
+   _resetActiveShowcaseDemo();
+  });
+
+  actions.append(backBtn, customizeBtn, resetBtn);
+  bar.append(info, actions);
+  if (playEl && playEl.parentNode) {
+   playEl.parentNode.insertBefore(bar, playEl);
+  } else if (playEl) {
+   playEl.prepend(bar);
+  }
+ }
+ const badgeEl = bar.querySelector("#showcaseDemoThemeBadge");
+ if (badgeEl) {
+  const cue = _formatActiveShowcaseThemeCue();
+  badgeEl.textContent = cue;
+  badgeEl.hidden = !cue;
+ }
+ bar.hidden = false;
+}
+function _buildShowcaseCompanionOwner() {
+ return {
+  profile: app.character?.profile,
+  session: app.character?.session,
+  playOnly: true,
+  hostMutate: (label, changeFn) => {
+   if (typeof changeFn === "function" && app.character?.session) {
+    const prev = structuredClone(app.character);
+    changeFn(app.character.session, app.character.profile);
+    if (!Array.isArray(app.history)) app.history = [];
+    app.history.push({ label: label || "Companion update", character: prev });
+    if (app.history.length > historyLimit) app.history.shift();
+    render();
+   }
+  },
+  undo: () => {
+   if (typeof undo === "function") undo();
+  },
+  canUndo: () => Array.isArray(app.history) && app.history.length > 0,
+  onAfterChange: () => render()
+ };
+}
+function _ensureShowcaseHeroDeps(actorId) {
+ const needCats = ["classes", "classOptions", "combatOptions", "archetypes", "species", "backgrounds", "equipment", "powers", "feats"];
+ const hasCompanionSeed = Boolean(
+  typeof SW5E_SHOWCASE_CHARACTER_SPECS !== "undefined"
+  && SW5E_SHOWCASE_CHARACTER_SPECS[actorId]?.companionSeed
+ );
+ if (hasCompanionSeed) needCats.push("statblocks", "companionTraits");
+ const tasks = [
+  ensureShowcaseGalleryLoaded(),
+  typeof renderPlayViewSurface === "function" ? Promise.resolve() : loadLazyScript("application/play-surface.js"),
+  ensureLazyCatalogs(needCats),
+  ensureConsumablesLoaded(),
+  ensureActiveEffectsLoaded(),
+  ensureRestsLoaded()
+ ];
+ if (hasCompanionSeed && typeof createCompanionRecord !== "function") {
+  tasks.push(loadLazyScript("application/companions.js"));
+ }
+ return Promise.all(tasks).then(() => {
+  if (typeof SW5E_SHOWCASE_CHARACTER_SPECS !== "undefined" && SW5E_SHOWCASE_CHARACTER_SPECS[actorId]?.companionSeed) {
+   const extra = [];
+   if (!isLazyCatalogLoaded("statblocks") || !isLazyCatalogLoaded("companionTraits")) {
+    extra.push(ensureLazyCatalogs(["statblocks", "companionTraits"]));
+   }
+   if (typeof createCompanionRecord !== "function") {
+    extra.push(loadLazyScript("application/companions.js"));
+   }
+   if (extra.length) return Promise.all(extra);
+  }
+ });
+}
+function _ensureShowcaseVillainDeps() {
+ const tasks = [
+  ensureShowcaseGalleryLoaded(),
+  ensureLazyCatalogs(["statblocks", "powers"]),
+  typeof renderStatblockSheet === "function" ? Promise.resolve() : loadLazyScript("application/statblock-sheet.js"),
+  typeof statblockToCharacter === "function" ? Promise.resolve() : loadLazyScript("application/importers/statblock-importer.js"),
+  ensureConsumablesLoaded(),
+  ensureActiveEffectsLoaded()
+ ];
+ return Promise.all(tasks);
+}
+function _buildFreshShowcaseCharacter(kind, id) {
+ if (kind === "villain") {
+  if (typeof createShowcaseVillain !== "function" || typeof statblockToCharacter !== "function") return null;
+  const v = createShowcaseVillain(id);
+  if (!v || !v.statblock) return null;
+  const charObj = statblockToCharacter(v.statblock, { filename: (v.statblock.id || id) + ".statblock" });
+  if (!charObj || !charObj.profile || !charObj.session) return null;
+  charObj.profile.isStatblock = true;
+  charObj.profile.statblock = v.statblock;
+  const maxHp = Math.max(1, Number(v.statblock.hp?.average) || Number(charObj.session.hp) || 1);
+  charObj.session.hp = maxHp;
+  if (v.portrait) charObj.session.portrait = structuredClone(v.portrait);
+  return { character: charObj, themePairing: v.spec?.themePairing || null };
+ }
+ if (typeof createShowcaseCharacter !== "function") return null;
+ const inst = createShowcaseCharacter(id);
+ if (!inst || !inst.profile || !inst.session) return null;
+ return {
+  character: { profile: inst.profile, session: inst.session },
+  themePairing: inst.spec?.themePairing || null
+ };
+}
+function launchShowcaseDemo(kind, id, triggerEl = null) {
+ const seq = ++_showcaseDemoLaunchSeq;
+ const normKind = kind === "villain" ? "villain" : "hero";
+ const loader = normKind === "villain" ? _ensureShowcaseVillainDeps() : _ensureShowcaseHeroDeps(id);
+ return loader.then(() => {
+  if (seq !== _showcaseDemoLaunchSeq) return false;
+  const built = _buildFreshShowcaseCharacter(normKind, id);
+  if (!built) return false;
+  _captureShowcasePriorAppearanceOnce();
+  if (triggerEl && typeof triggerEl.focus === "function") {
+   _showcaseDemoTriggerEl = triggerEl;
+  }
+  mountShowcaseDemo(built.character, {
+   showcaseId: id,
+   showcaseKind: normKind,
+   themePairing: built.themePairing ? structuredClone(built.themePairing) : null
+  });
+  _applyShowcaseThemePairing(built.themePairing);
+  _syncShowcaseDemoBar();
+  render();
+  return true;
+ }).catch(() => {
+  if (seq === _showcaseDemoLaunchSeq) {
+   notice = "Unable to load showcase demo offline.";
+   render();
+  }
+  return false;
+ });
+}
+function _resetActiveShowcaseDemo() {
+ if (!isShowcaseDemoMounted()) return false;
+ const mt = getMountedActorTarget();
+ if (!mt || !mt.showcaseId) return false;
+ const normKind = mt.showcaseKind === "villain" ? "villain" : "hero";
+ const built = _buildFreshShowcaseCharacter(normKind, mt.showcaseId);
+ if (!built) return false;
+ resetShowcaseDemo(built.character, {
+  showcaseId: mt.showcaseId,
+  showcaseKind: normKind,
+  themePairing: built.themePairing ? structuredClone(built.themePairing) : null
+ });
+ _applyShowcaseThemePairing(built.themePairing);
+ _syncShowcaseDemoBar();
+ render();
+ return true;
+}
+function _exitShowcaseDemoAndRestore(opts = {}) {
+ if (!isShowcaseDemoMounted() && !_showcasePriorAppearance) return { exited: false };
+ _showcaseDemoLaunchSeq++;
+ _closeShowcaseDialogs();
+ const trig = _showcaseDemoTriggerEl;
+ _showcaseDemoTriggerEl = null;
+ const res = exitShowcaseDemo();
+ _restoreShowcasePriorAppearance();
+ const compBar = getElementById("companionBar");
+ if (compBar) {
+  compBar.hidden = true;
+  compBar.replaceChildren();
+ }
+ _syncShowcaseDemoBar();
+ if (opts.render !== false) render();
+ if (opts.restoreFocus && trig && trig.isConnected) {
+  try { trig.focus({ preventScroll: true }); } catch {}
+ }
+ return res;
+}
 /* Pass 7.17j: Canonical Level 5 Han Solo & Chewbacca Landing Showcase — Reusing Player Play View (ephemeral in-memory state, zero storage writes) */
 const _emptyShowcaseState = {
  actorId: "han",
  instances: Object.create(null),
  handle: null,
- loadPromise: null
+ loadPromise: null,
+ galleryLoadPromise: null,
+ galleryRendered: false,
+ returningExpanded: false,
+ previewOpen: false,
+ galleryTabs: null
 };
 function resolveEmptyPreviewPortraitUrl(actor) {
  if (typeof resolveShowcasePortraitUrl === "function") {
   return resolveShowcasePortraitUrl(actor);
  }
  return actor && typeof actor.portraitUrl === "string" ? actor.portraitUrl : "";
+}
+function ensureShowcaseGalleryLoaded() {
+ if (typeof renderEmptyShowcaseGallery === "function") return Promise.resolve();
+ if (_emptyShowcaseState.galleryLoadPromise) return _emptyShowcaseState.galleryLoadPromise;
+ _emptyShowcaseState.galleryLoadPromise = loadLazyScript("application/showcase-characters.js").catch(err => {
+  _emptyShowcaseState.galleryLoadPromise = null;
+  throw err;
+ });
+ return _emptyShowcaseState.galleryLoadPromise;
+}
+function renderEmptyShowcaseGalleryView(force = false) {
+ const gallery = getElementById("emptyShowcaseGallery");
+ const heroGrid = getElementById("emptyShowcaseHeroGrid");
+ const villainGrid = getElementById("emptyShowcaseVillainGrid");
+ if (!gallery || !heroGrid || !villainGrid) return;
+ if (_emptyShowcaseState.galleryRendered && !force) return;
+ const mountGallery = () => {
+  if (typeof renderEmptyShowcaseGallery !== "function") return;
+  renderEmptyShowcaseGallery({ heroGrid, villainGrid }, {
+   onSelect: (kind, id, triggerEl) => {
+    launchShowcaseDemo(kind, id, triggerEl);
+   }
+  });
+  _emptyShowcaseState.galleryRendered = true;
+ };
+ if (typeof renderEmptyShowcaseGallery === "function") {
+  mountGallery();
+  return;
+ }
+ ensureShowcaseGalleryLoaded().then(mountGallery).catch(() => {});
 }
 function ensureEmptyShowcaseLoaded() {
  if (_emptyShowcaseState.loadPromise) return _emptyShowcaseState.loadPromise;
@@ -1682,7 +2098,8 @@ function ensureEmptyShowcaseLoaded() {
   typeof createShowcaseCharacter === "function"
    ? Promise.resolve()
    : loadLazyScript("application/showcase-characters.js"),
-  ensureLazyCatalogs(["classes", "classOptions", "combatOptions", "archetypes", "species", "backgrounds", "equipment", "powers", "feats"])
+  ensureLazyCatalogs(["classes", "classOptions", "combatOptions", "archetypes", "species", "backgrounds", "equipment", "powers", "feats"]),
+  ensureConsumablesLoaded()
  ];
  _emptyShowcaseState.loadPromise = Promise.all(tasks).catch(err => {
   _emptyShowcaseState.loadPromise = null;
@@ -1691,7 +2108,9 @@ function ensureEmptyShowcaseLoaded() {
  return _emptyShowcaseState.loadPromise;
 }
 function _getShowcaseInstance(actorId, forceFresh = false) {
- const key = actorId === "chewie" ? "chewie" : "han";
+ const key = (typeof SW5E_SHOWCASE_CHARACTER_SPECS !== "undefined" && SW5E_SHOWCASE_CHARACTER_SPECS[actorId])
+  ? actorId
+  : (actorId === "chewie" ? "chewie" : "han");
  if (forceFresh || !_emptyShowcaseState.instances[key]) {
   if (typeof createShowcaseCharacter !== "function") return null;
   _emptyShowcaseState.instances[key] = createShowcaseCharacter(key);
@@ -1719,9 +2138,7 @@ function _bindShowcasePortraitFallback(handle, inst) {
    portraitWrap.append(svgEl);
   }
   svgEl.hidden = false;
-  if (typeof applySvgMaskIcon === "function") {
-   applySvgMaskIcon(svgEl, fallbackSvg);
-  }
+  applySvgMaskIcon(svgEl, fallbackSvg);
  };
  const resolvedUrl = resolveEmptyPreviewPortraitUrl(inst.spec);
  if (resolvedUrl && img.getAttribute("src") !== resolvedUrl) {
@@ -1742,15 +2159,13 @@ function _createShowcaseCastAdapter(inst, rerenderFn) {
   getActor: () => ({ profile: inst.profile, session: inst.session }),
   update: (_label, changeFn) => {
    if (typeof changeFn === "function") changeFn(inst.session, inst.profile);
-   if (typeof pruneStaleEffects === "function") pruneStaleEffects(inst.profile, inst.session);
+   pruneStaleEffects(inst.profile, inst.session);
    if (typeof rerenderFn === "function") rerenderFn();
   },
   undo: null,
   onEndConcentration: targetName => {
-   if (typeof endConcentration === "function") {
-    endConcentration(inst.session, targetName);
-   }
-   if (typeof pruneStaleEffects === "function") pruneStaleEffects(inst.profile, inst.session);
+   endConcentration(inst.session, targetName);
+   pruneStaleEffects(inst.profile, inst.session);
    if (typeof rerenderFn === "function") rerenderFn();
   }
  };
@@ -1759,7 +2174,7 @@ function renderEmptySheetPreview() {
  const root = getElementById("emptySheetPreview");
  const host = getElementById("emptyPreviewPlaySurface");
  if (!root || !host || root.hidden) return;
- const actorId = _emptyShowcaseState.actorId === "chewie" ? "chewie" : "han";
+ const actorId = _emptyShowcaseState.actorId || "han";
  const tabId = actorId === "chewie" ? "emptyPreviewTabChewie" : "emptyPreviewTabHan";
  const tabs = root.querySelectorAll('[role="tab"][data-preview-actor]');
  for (const tab of tabs) {
@@ -1771,7 +2186,7 @@ function renderEmptySheetPreview() {
  if (panel) panel.setAttribute("aria-labelledby", tabId);
  const mount = () => {
   if (root.hidden) return;
-  const currentId = _emptyShowcaseState.actorId === "chewie" ? "chewie" : "han";
+  const currentId = _emptyShowcaseState.actorId || "han";
   const inst = _getShowcaseInstance(currentId, false);
   if (!inst || typeof renderPlayViewSurface !== "function") return;
   const adapter = {
@@ -1792,20 +2207,17 @@ function renderEmptySheetPreview() {
    showAbilitiesTab: true,
    mutate(_label, changeFn, ctx) {
     if (typeof changeFn === "function") changeFn(inst.session, inst.profile);
-    if (typeof pruneStaleEffects === "function") pruneStaleEffects(inst.profile, inst.session);
-    if (typeof hitPointMaximum === "function") {
-     inst.session.hp = Math.min(inst.session.hp, hitPointMaximum(inst.profile, inst.session));
-    }
-    if (typeof conditionState === "function" && conditionState(inst.session, inst.profile).dead) {
-     if (typeof endRage === "function") endRage(inst.session);
-     if (typeof endConcentration === "function") endConcentration(inst.session);
+    pruneStaleEffects(inst.profile, inst.session);
+    inst.session.hp = Math.min(inst.session.hp, hitPointMaximum(inst.profile, inst.session));
+    if (conditionState(inst.session, inst.profile).dead) {
+     endRage(inst.session);
+     endConcentration(inst.session);
     }
     if (ctx && ctx.handle && typeof ctx.handle.rerender === "function") {
      ctx.handle.rerender();
     }
    },
    onCastPower(filterKey, triggerEl, ctx) {
-    if (typeof openCastChooser !== "function") return;
     const castAdapter = _createShowcaseCastAdapter(inst, () => {
      if (ctx && ctx.handle && typeof ctx.handle.rerender === "function") ctx.handle.rerender();
     });
@@ -1849,7 +2261,7 @@ function wireEmptySheetPreview() {
   const changed = _emptyShowcaseState.actorId !== next;
   _emptyShowcaseState.actorId = next;
   renderEmptySheetPreview();
-  if (changed && typeof triggerAurebeshDecodeFlash === "function") {
+  if (changed) {
    const targetTab = flashTab || tablist?.querySelector(`[role="tab"][data-preview-actor="${next}"]`);
    if (targetTab) triggerAurebeshDecodeFlash(targetTab, { cooldownMs: 0 });
   }
@@ -1860,8 +2272,7 @@ function wireEmptySheetPreview() {
    if (!btn) return;
    selectActor(btn.dataset.previewActor, btn);
   });
-  if (typeof wireRovingKeyNav === "function") {
-   wireRovingKeyNav(tablist, {
+  wireRovingKeyNav(tablist, {
     itemSelector: '[role="tab"][data-preview-actor]',
     orientation: "horizontal",
     wrap: true,
@@ -1871,27 +2282,52 @@ function wireEmptySheetPreview() {
      target.focus({ preventScroll: true });
     }
    });
-  }
  }
  getElementById("emptyPreviewResetBtn")?.addEventListener("click", () => {
-  const key = _emptyShowcaseState.actorId === "chewie" ? "chewie" : "han";
+  const key = _emptyShowcaseState.actorId || "han";
   delete _emptyShowcaseState.instances[key];
   renderEmptySheetPreview();
  });
- const hasSaved = typeof listCharacterSlots === "function" && listCharacterSlots().length > 0;
- if (!root.hidden && !hasSaved) renderEmptySheetPreview();
+ _emptyShowcaseState.galleryTabs = createTabController(["emptyShowcaseTabHeroes", "emptyShowcaseTabVillains"]);
+ const toggleBtn = getElementById("emptyShowcaseToggleBtn");
+ toggleBtn?.addEventListener("click", () => {
+  const gallery = getElementById("emptyShowcaseGallery");
+  if (!gallery) return;
+  _emptyShowcaseState.returningExpanded = !_emptyShowcaseState.returningExpanded;
+  gallery.hidden = !_emptyShowcaseState.returningExpanded;
+  toggleBtn.setAttribute("aria-expanded", _emptyShowcaseState.returningExpanded ? "true" : "false");
+  if (!gallery.hidden) renderEmptyShowcaseGalleryView();
+ });
+ const hasSaved = listCharacterSlots().length > 0;
+ root.hidden = true;
+ if (!hasSaved) renderEmptyShowcaseGalleryView();
 }
 function renderEmptySavedCharacters() {
  const emptySheet = getElementById("emptySheet");
  const preview = getElementById("emptySheetPreview");
+ const gallery = getElementById("emptyShowcaseGallery");
+ const toggleWrap = getElementById("emptyShowcaseToggleWrap");
+ const toggleBtn = getElementById("emptyShowcaseToggleBtn");
  const wrap = getElementById("emptySavedWrap");
  const list = getElementById("emptySavedList");
  const countEl = getElementById("emptySavedCount");
- const slots = typeof listCharacterSlots === "function" ? listCharacterSlots() : [];
+ const slots = listCharacterSlots();
+ const isReturning = slots.length > 0;
  if (emptySheet) emptySheet.dataset.emptyMode = slots.length > 0 ? "returning" : "first-run";
  if (preview) {
-  preview.hidden = slots.length > 0;
-  if (!preview.hidden) renderEmptySheetPreview();
+  if (isReturning) _emptyShowcaseState.previewOpen = false;
+  preview.hidden = isReturning || !_emptyShowcaseState.previewOpen;
+ }
+ if (toggleWrap) toggleWrap.hidden = !isReturning;
+ if (toggleBtn) toggleBtn.setAttribute("aria-expanded", isReturning && _emptyShowcaseState.returningExpanded ? "true" : "false");
+ if (gallery) {
+  if (isReturning) {
+   gallery.hidden = !_emptyShowcaseState.returningExpanded;
+  } else {
+   _emptyShowcaseState.returningExpanded = false;
+   gallery.hidden = false;
+   renderEmptyShowcaseGalleryView();
+  }
  }
  if (!wrap || !list) return;
  wrap.hidden = slots.length === 0;
@@ -1902,7 +2338,7 @@ function renderEmptySavedCharacters() {
 function renderCharacterManagerModal() {
  const body = getElementById("characterManagerBody");
  if (!body) return;
- const slots = typeof listCharacterSlots === "function" ? listCharacterSlots() : [];
+ const slots = listCharacterSlots();
  const intro = document.createElement("p");
  intro.className = "muted slotIntro";
  intro.textContent = slots.length
@@ -1944,8 +2380,7 @@ function resetRenderStats() {
 }
 function render(scope = null) {
  const run = () => _renderInner(scope);
- if (typeof withEffectCache === "function") return withEffectCache(run);
- return run();
+ return withEffectCache(run);
 }
 function _syncTopFeedbackUndoAndAudit(character) {
  getElementById("loadError").hidden = true;
@@ -2017,14 +2452,14 @@ function _renderPartialInner(character, scope) {
  }
  let effectCount = _lastEffectCount;
  if (scope.effects) {
-  effectCount = renderEffects(profile, session);
+  effectCount = typeof renderEffects === "function" ? renderEffects(profile, session) : 0;
   _lastEffectCount = effectCount;
   _renderStats.panels.effects++;
  }
  if (scope.health) {
   renderHealth(profile, session, effectCount);
   _renderStats.panels.health++;
- } else if (scope.healthOnly && typeof renderHealthBarOnly === "function") {
+ } else if (scope.healthOnly) {
   renderHealthBarOnly(profile, session);
   _renderStats.panels.healthBar++;
  }
@@ -2035,7 +2470,7 @@ function _renderPartialInner(character, scope) {
  if (scope.resources) {
   renderResources(profile, session);
   _renderStats.panels.resources++;
- } else if (scope.deathPips && typeof renderDeathPips === "function") {
+ } else if (scope.deathPips) {
   renderDeathPips(profile, session);
   _renderStats.panels.deathPips++;
  }
@@ -2090,10 +2525,8 @@ function _renderTopBrand(character) {
   sr.textContent = "SW5e Datapad";
   nameEl.appendChild(sr);
  }
- if (typeof applySvgMaskIcon === "function" && typeof resolveUiIconUrl === "function") {
-  const url = resolveUiIconUrl("sw5eLogo");
-  if (url) applySvgMaskIcon(logo, url);
- }
+ const url = resolveUiIconUrl("sw5eLogo");
+ if (url) applySvgMaskIcon(logo, url);
 }
 function _renderInner(scope = null) {
  const character = app.character;
@@ -2123,19 +2556,34 @@ function _renderInner(scope = null) {
     }
    });
   }
+  if (typeof consumableSpec !== "function" && !_failedConsumablesLoad) {
+   ensureConsumablesLoaded().then(didLoad => {
+    const stillSameChar = app.character === character ||
+     Boolean(character.profile?.id && app.character?.profile?.id === character.profile.id);
+    if (didLoad && stillSameChar) render();
+   });
+  }
+  if (typeof renderEffects !== "function" && !_failedActiveEffectsLoad) {
+   ensureActiveEffectsLoaded().then(didLoad => {
+    const stillSameChar = app.character === character ||
+     Boolean(character.profile?.id && app.character?.profile?.id === character.profile.id);
+    if (didLoad && stillSameChar) render();
+   });
+  }
  }
- const slots = typeof listCharacterSlots === "function" ? listCharacterSlots() : [];
+ const slots = listCharacterSlots();
  const _isGmMode = _appMode === "gm";
  const _gmHostEl = getElementById("gmWorkspace");
  if (_gmHostEl) _gmHostEl.hidden = !_isGmMode;
  _syncModeSwitcherButtons();
  getElementById("playSheet").hidden = _isGmMode || !character;
  _syncGmReturnToEncounterBar();
+ _syncShowcaseDemoBar();
  getElementById("emptySheet").hidden = _isGmMode || Boolean(character);
  _syncSheetJumpNav(character, _isGmMode);
  _renderTopBrand(character);
- const _mcList = character && typeof characterClasses === "function" ? characterClasses(character.profile, character.session) : [];
- const _clsDisp = character && typeof formatClassSummary === "function" ? formatClassSummary(character.profile, character.session) : (character?.profile.className || "");
+ const _mcList = character ? characterClasses(character.profile, character.session) : [];
+ const _clsDisp = character ? formatClassSummary(character.profile, character.session) : (character?.profile.className || "");
  getElementById("characterSubtitle").textContent = character
   ? (character.profile.isStatblock && character.profile.statblock
    ? (() => {
@@ -2157,7 +2605,8 @@ function _renderInner(scope = null) {
  const hasChar = Boolean(app.character);
  const isSb = Boolean(app.character?.profile?.isStatblock);
  const isPc = hasChar && !isSb;
- const canEditSb = Boolean(isSb && app.character?.profile?.statblock);
+ const _buildLocked = isActorBuildLocked();
+ const canEditSb = Boolean(isSb && app.character?.profile?.statblock && !_buildLocked);
  const activeGroup = getElementById("sheetMenuActiveGroup");
  if (activeGroup) activeGroup.hidden = !hasChar;
  const activeDivider = getElementById("sheetMenuActiveDivider");
@@ -2171,8 +2620,8 @@ function _renderInner(scope = null) {
  }
  const levelUpBtn = getElementById("levelUpBtn");
  if (levelUpBtn) {
-  levelUpBtn.hidden = !isPc;
-  levelUpBtn.disabled = !isPc;
+  levelUpBtn.hidden = !isPc || _buildLocked;
+  levelUpBtn.disabled = !isPc || _buildLocked;
  }
  const compMenuBtn = getElementById("sheetCompanionsBtn");
  const compCountEl = getElementById("sheetCompanionsCount");
@@ -2214,7 +2663,7 @@ function _renderInner(scope = null) {
  }
  renderCompanionBar(profile, session);
  _renderStats.panels.companions++;
- const effects = renderEffects(profile, session);
+ const effects = typeof renderEffects === "function" ? renderEffects(profile, session) : 0;
  _lastEffectCount = effects;
  _renderStats.panels.effects++;
  renderHealth(profile, session, effects);
@@ -2294,7 +2743,7 @@ function _formatBinderHeaderMeta(profile, session) {
   return parts.join(" · ");
  }
  const parts = [];
- const clsSummary = typeof formatClassSummary === "function" ? formatClassSummary(profile, session) : (profile.className || "");
+ const clsSummary = formatClassSummary(profile, session);
  const lvl = Number(profile.level) || 1;
  const identity = [profile.species, clsSummary].filter(Boolean).join(" · ");
  parts.push(identity ? ("Level " + lvl + " " + identity) : ("Level " + lvl));
@@ -2302,7 +2751,7 @@ function _formatBinderHeaderMeta(profile, session) {
  const featCount = (session?.feats || []).length;
  parts.push(itemCount + (itemCount === 1 ? " item" : " items"));
  parts.push(featCount + (featCount === 1 ? " feat" : " feats"));
- if (typeof isPrerequisitesDisabled === "function" && isPrerequisitesDisabled(profile, session)) {
+ if (isPrerequisitesDisabled(profile, session)) {
   parts.push("Prereqs bypassed");
  }
  return parts.join(" · ");
@@ -2356,16 +2805,10 @@ function _renderBinderPrereqBar(profile, session) {
   else body.prepend(bar);
  }
  _syncBinderPrereqBarVisibility();
- const globalIgnore = typeof getGlobalRules === "function"
-  ? Boolean(getGlobalRules()?.ignorePrerequisites)
-  : Boolean(app?.globalRules?.ignorePrerequisites);
- const charOv = typeof normalizeIgnorePrerequisitesOverride === "function"
-  ? normalizeIgnorePrerequisitesOverride(session?.ignorePrerequisites)
-  : (typeof session?.ignorePrerequisites === "boolean" ? session.ignorePrerequisites : null);
+ const globalIgnore = Boolean(getGlobalRules()?.ignorePrerequisites);
+ const charOv = normalizeIgnorePrerequisitesOverride(session?.ignorePrerequisites);
  const selectedKey = charOv === true ? "true" : (charOv === false ? "false" : "inherit");
- const effectiveBypass = typeof isPrerequisitesDisabled === "function"
-  ? isPrerequisitesDisabled(profile, session)
-  : (charOv !== null ? charOv : globalIgnore);
+ const effectiveBypass = isPrerequisitesDisabled(profile, session);
  bar.replaceChildren();
  const lead = document.createElement("div");
  lead.className = "prereqOverrideLead";
@@ -2396,9 +2839,7 @@ function _renderBinderPrereqBar(profile, session) {
   btn.textContent = o.label;
   btn.addEventListener("click", () => {
    if (!app.character || !app.character.session) return;
-   const cur = typeof normalizeIgnorePrerequisitesOverride === "function"
-    ? normalizeIgnorePrerequisitesOverride(app.character.session.ignorePrerequisites)
-    : (typeof app.character.session.ignorePrerequisites === "boolean" ? app.character.session.ignorePrerequisites : null);
+   const cur = normalizeIgnorePrerequisitesOverride(app.character.session.ignorePrerequisites);
    if (cur === o.val) return;
    const actionLbl = o.val === true
     ? "Bypassed prerequisites for this character"
@@ -2424,15 +2865,15 @@ function _persistBinderState(patch) {
   changed = true;
  }
  if (typeof patch.binderTab === "string") {
-  const norm = typeof normalizeBinderTab === "function" ? normalizeBinderTab(patch.binderTab) : patch.binderTab;
+  const norm = normalizeBinderTab(patch.binderTab);
   if (app.character.session.binderTab !== norm) {
    app.character.session.binderTab = norm;
    changed = true;
   }
  }
  if (!changed) return;
- if (typeof syncActiveSlot === "function") syncActiveSlot();
- if (typeof save === "function") save();
+ syncActiveSlot();
+ save();
 }
 function _resolveBinderTabElement(tabKey) {
  if (!tabKey) return null;
@@ -2441,7 +2882,7 @@ function _resolveBinderTabElement(tabKey) {
  if (!raw) return null;
  const direct = getElementById(raw);
  if (direct && direct.getAttribute("role") === "tab") return direct;
- const normKey = typeof normalizeBinderTab === "function" ? normalizeBinderTab(raw) : raw;
+ const normKey = normalizeBinderTab(raw);
  const map = typeof BINDER_TAB_KEY_TO_ID !== "undefined" ? BINDER_TAB_KEY_TO_ID : null;
  const tabId = map && map[normKey] ? map[normKey] : null;
  return tabId ? getElementById(tabId) : null;
@@ -2548,7 +2989,7 @@ function openAndFocusBinderTab(tabKey = null, opts = {}) {
   if (resolvedKey) patch.binderTab = resolvedKey;
   _persistBinderState(patch);
  }
- const scrollBehavior = opts.scrollBehavior || (typeof prefersReducedMotionActive === "function" && prefersReducedMotionActive() ? "auto" : "smooth");
+ const scrollBehavior = opts.scrollBehavior || (prefersReducedMotionActive() ? "auto" : "smooth");
  const applyTargetScrollAndHighlight = (row) => {
   const scrollEl = row || (opts.scrollTarget === "tab" && selectedTab ? selectedTab : (infoSection || details));
   if (scrollEl && typeof scrollEl.scrollIntoView === "function" && opts.scroll !== false) {
@@ -2590,7 +3031,7 @@ function openAndFocusBinderTab(tabKey = null, opts = {}) {
   }
  }
  const highlighted = applyTargetScrollAndHighlight(targetRow);
- if (!targetRow && (opts.highlightSelector || opts.highlightItemId || opts.highlightName) && (typeof renderCollections !== "function" || typeof renderCombatOptionsManager !== "function") && typeof ensureCollectionsLoaded === "function") {
+ if (!targetRow && (opts.highlightSelector || opts.highlightItemId || opts.highlightName) && (typeof renderCollections !== "function" || typeof renderCombatOptionsManager !== "function")) {
   ensureCollectionsLoaded().then(loaded => {
    if (!loaded || !getElementById("binderDetails")?.open) return;
    const deferredRow = _findBinderTargetRow(getElementById("binderDetails"), opts, selectedTab);
@@ -2623,7 +3064,7 @@ function jumpToSheetRuleElement(target = null, opts = {}) {
  const name = String(target.name || "").trim();
  const tabKey = String(target.tabKey || "").trim();
  const itemId = String(target.itemId || "").trim();
- const scrollBehavior = opts.scrollBehavior || (typeof prefersReducedMotionActive === "function" && prefersReducedMotionActive() ? "auto" : "smooth");
+ const scrollBehavior = opts.scrollBehavior || (prefersReducedMotionActive() ? "auto" : "smooth");
  const focusAndHighlight = (row) => {
   if (!row) return false;
   if (typeof row.scrollIntoView === "function" && opts.scroll !== false) {
@@ -2779,17 +3220,15 @@ function _syncBinderTabBadges(profile, session) {
  if (invCount) invCount.textContent = String((session.equipped || []).length);
  const featCount = getElementById("featTabCount");
  if (featCount) featCount.textContent = String((session.feats || []).length);
- if (typeof castingStats === "function" && typeof knownPowerRecords === "function") {
-  const casting = castingStats(profile, session);
-  const ft = getElementById("forcePowerTab");
-  const tt = getElementById("techPowerTab");
-  if (ft) ft.hidden = !casting.hasForce;
-  if (tt) tt.hidden = !casting.hasTech;
-  const fc = getElementById("forcePowerTabCount");
-  if (fc) fc.textContent = String(knownPowerRecords(profile, "Force", session).length);
-  const tc = getElementById("techPowerTabCount");
-  if (tc) tc.textContent = String(knownPowerRecords(profile, "Tech", session).length);
- }
+ const casting = castingStats(profile, session);
+ const ft = getElementById("forcePowerTab");
+ const tt = getElementById("techPowerTab");
+ if (ft) ft.hidden = !casting.hasForce;
+ if (tt) tt.hidden = !casting.hasTech;
+ const fc = getElementById("forcePowerTabCount");
+ if (fc) fc.textContent = String(knownPowerRecords(profile, "Force", session).length);
+ const tc = getElementById("techPowerTabCount");
+ if (tc) tc.textContent = String(knownPowerRecords(profile, "Tech", session).length);
  if (typeof conditionalOptionVisibility === "function" && typeof combatOptionDefs !== "undefined") {
   const vis = conditionalOptionVisibility(profile, session);
   for (const def of combatOptionDefs) {
@@ -2822,13 +3261,12 @@ function _renderBinderNow(profile, session) {
  }
  const run = () => {
   renderCollections(profile, session);
-  if (typeof renderPowerManager === "function") renderPowerManager(profile, session);
+  renderPowerManager(profile, session);
   if (typeof renderCombatOptionsManager === "function") renderCombatOptionsManager(profile, session);
-  if (typeof renderBinderCharacterPages === "function") renderBinderCharacterPages(profile, session);
+  renderBinderCharacterPages(profile, session);
   _binderDirty = false;
  };
- if (typeof withEffectCache === "function") withEffectCache(run);
- else run();
+ withEffectCache(run);
 }
 const STAR_WARS_THEMES = new Set(["starfield", "holopad", "ship-hud"]);
 const AUREBESH_GLYPH_POOL = "ABCDEFGHJKLMNPQRSTUVWXYZ0123456789";
@@ -2844,14 +3282,14 @@ function isStarWarsThemeActive() {
 function isAurebeshDecodeActive() {
  if (isStarWarsThemeActive()) return true;
  const faction = document.documentElement.getAttribute("data-faction") || "";
- const meta = faction && typeof getFactionSkinById === "function" ? getFactionSkinById(faction) : null;
+ const meta = faction ? getFactionSkinById(faction) : null;
  return Boolean(meta && meta.ready && meta.aurebeshDecode);
 }
 function prefersReducedMotionActive() {
  if (typeof document !== "undefined" && document.documentElement && document.documentElement.getAttribute("data-reduce-motion") === "true") {
   return true;
  }
- if (typeof getReduceAnimations === "function" && getReduceAnimations()) return true;
+ if (getReduceAnimations()) return true;
  return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 }
 function _extractDecodeLabelText(el) {
@@ -3098,15 +3536,26 @@ function wireSheetMenu() {
  getElementById("importStatblockBtn")?.addEventListener("click", () => openStatblockImportShell(btn));
  getElementById("newStatblockBtn")?.addEventListener("click", () => openStatblockCreatorShell(btn));
  getElementById("editStatblockBtn")?.addEventListener("click", () => {
+  if (isActorBuildLocked()) return;
   if (app.character?.profile?.isStatblock && app.character?.profile?.statblock) {
    openStatblockCreatorShell(btn, { statblock: app.character.profile.statblock });
   }
  });
  getElementById("closeSheetBtn")?.addEventListener("click", () => {
-  if (typeof closeActiveCharacter === "function") closeActiveCharacter();
+  if (isShowcaseDemoMounted()) {
+   _exitShowcaseDemoAndRestore({ restoreFocus: true });
+   return;
+  }
+  closeActiveCharacter();
   getElementById("characterName")?.focus();
  });
- getElementById("sheetCompanionsBtn")?.addEventListener("click", () => openCompanionsShell(btn));
+ getElementById("sheetCompanionsBtn")?.addEventListener("click", () => {
+  if (isShowcaseDemoMounted()) {
+   openCompanionsShell(btn, { mode: "play", ephemeralOwner: _buildShowcaseCompanionOwner() });
+   return;
+  }
+  openCompanionsShell(btn);
+ });
  getElementById("openCharacterManagerBtn")?.addEventListener("click", () => openCharacterManagerModal(btn));
  getElementById("appearanceBtn")?.addEventListener("click", ev => openPreferencesShell(ev.currentTarget));
  getElementById("aboutBtn")?.addEventListener("click", ev => openAboutShell(ev.currentTarget));
@@ -3121,9 +3570,7 @@ function renderCompanionBar(profile, session) {
   return;
  }
  const companions = Array.isArray(session?.companions) ? session.companions : [];
- const grants = typeof resolveCombatEffects === "function"
-  ? (resolveCombatEffects(profile, session)?.companionGrants || [])
-  : [];
+ const grants = resolveCombatEffects(profile, session)?.companionGrants || [];
  if (!companions.length && !grants.length) {
   bar.hidden = true;
   bar.replaceChildren();
@@ -3138,7 +3585,7 @@ function renderCompanionBar(profile, session) {
  group.dataset.assetGroup = "companions";
  const list = appendText(group, "div", "");
  list.className = "compBarChips";
- if (typeof SW5E_COMPANION_TRAITS === "undefined" && typeof loadLazyScript === "function") {
+ if (typeof SW5E_COMPANION_TRAITS === "undefined") {
   const needsTraitCatalog = companions.some(c =>
    Array.isArray(c?.selectedTraits) && c.selectedTraits.some(id => !c.selectedTraitSnapshots?.[id])
   );
@@ -3156,9 +3603,7 @@ function renderCompanionBar(profile, session) {
  }
  for (const c of companions) {
   if (!c || typeof c !== "object") continue;
-  const barStats = typeof computeCompanionBarStats === "function"
-   ? computeCompanionBarStats(c, profile, session)
-   : null;
+  const barStats = computeCompanionBarStats(c, profile, session);
   const effAc = barStats ? barStats.ac : (Number(c.statblock?.ac?.value) || 10);
   const maxHp = barStats ? barStats.maxHp : Math.max(1, Number(c.statblock?.hp?.average) || 1);
   const curHp = barStats ? barStats.hp : Math.max(0, Math.min(maxHp, Number.isFinite(Number(c.hp)) ? Number(c.hp) : maxHp));
@@ -3173,9 +3618,9 @@ function renderCompanionBar(profile, session) {
   chip.setAttribute("aria-haspopup", "dialog");
   if (typeof resolveCompanionArtwork === "function") {
    const compArt = resolveCompanionArtwork(c);
-   const barVisual = (compArt && compArt.isPortraitConfigured && typeof createPortraitElement === "function")
+   const barVisual = (compArt && compArt.isPortraitConfigured)
     ? createPortraitElement(compArt, { variant: "companionBar", decorative: true })
-    : (compArt && typeof createArtworkFigure === "function"
+    : (compArt
       ? createArtworkFigure(compArt, { variant: "companionBar", decorative: true })
       : null);
    if (barVisual) chip.append(barVisual);
@@ -3188,14 +3633,22 @@ function renderCompanionBar(profile, session) {
    cTag.className = "compBarConcTag";
    cTag.title = "Concentrating: " + conc;
   }
-  chip.addEventListener("click", ev => openCompanionsShell(ev.currentTarget, { companionId: c.id, mode: "play" }));
+  chip.addEventListener("click", ev => {
+   if (isShowcaseDemoMounted()) {
+    openCompanionsShell(ev.currentTarget, { companionId: c.id, mode: "play", ephemeralOwner: _buildShowcaseCompanionOwner() });
+    return;
+   }
+   openCompanionsShell(ev.currentTarget, { companionId: c.id, mode: "play" });
+  });
  }
- const manageBtn = appendText(bar, "button", companions.length ? "Manage" : "Attach companion");
- manageBtn.type = "button";
- manageBtn.id = "openCompanionBarBtn";
- manageBtn.className = companions.length ? "compBarActionBtn" : "compBarActionBtn restPrimary";
- manageBtn.setAttribute("aria-haspopup", "dialog");
- manageBtn.addEventListener("click", ev => openCompanionsShell(ev.currentTarget, { mode: "manage" }));
+ if (!isShowcaseDemoMounted()) {
+  const manageBtn = appendText(bar, "button", companions.length ? "Manage" : "Attach companion");
+  manageBtn.type = "button";
+  manageBtn.id = "openCompanionBarBtn";
+  manageBtn.className = companions.length ? "compBarActionBtn" : "compBarActionBtn restPrimary";
+  manageBtn.setAttribute("aria-haspopup", "dialog");
+  manageBtn.addEventListener("click", ev => openCompanionsShell(ev.currentTarget, { mode: "manage" }));
+ }
 }
 function wirePortraitModal() {
  const dlg = getElementById("portraitModal");
@@ -3215,11 +3668,7 @@ function wirePortraitModal() {
     targetTrig = getElementById("pcSheetPortraitBtn") || null;
    }
   }
-  if (typeof restoreDialogFocus === "function") {
-   restoreDialogFocus(targetTrig);
-  } else if (targetTrig && targetTrig.isConnected && typeof targetTrig.focus === "function") {
-   targetTrig.focus({ preventScroll: true });
-  }
+  restoreDialogFocus(targetTrig);
  });
 }
 function wireCharacterManagerModal() {
@@ -3232,11 +3681,7 @@ function wireCharacterManagerModal() {
   _cmConfirmDeleteId = null;
   const trig = dlg._trigger;
   dlg._trigger = null;
-  if (typeof restoreDialogFocus === "function") {
-   restoreDialogFocus(trig);
-  } else if (trig && trig.isConnected && typeof trig.focus === "function") {
-   trig.focus({ preventScroll: true });
-  }
+  restoreDialogFocus(trig);
  });
  getElementById("cmNewCharacterBtn")?.addEventListener("click", () => {
   dlg.close();
@@ -3401,13 +3846,11 @@ function wireViewer() {
  wireDialogDismissal(getElementById("infoModal"), getElementById("closeInfo"));
  getElementById("closeInfoDone")?.addEventListener("click", () => getElementById("infoModal")?.close());
  getElementById("infoReportIssueBtn")?.addEventListener("click", ev => {
-  const ctx = typeof getCurrentInfoModalFeedbackContext === "function"
-   ? getCurrentInfoModalFeedbackContext()
-   : { category: "bug", activeView: "Rule Inspect" };
+  const ctx = getCurrentInfoModalFeedbackContext();
   openFeedbackShell(ev.currentTarget, ctx);
  });
- getElementById("infoBack")?.addEventListener("click", () => { if (typeof popInfoModal === "function") popInfoModal(); });
- getElementById("infoOriginBack")?.addEventListener("click", () => { if (typeof returnToInfoOrigin === "function") returnToInfoOrigin(); });
+ getElementById("infoBack")?.addEventListener("click", () => { popInfoModal(); });
+ getElementById("infoOriginBack")?.addEventListener("click", () => { returnToInfoOrigin(); });
  wireSheetMenu();
  wireEmptySheetPreview();
  wireCharacterManagerModal();
@@ -3500,7 +3943,7 @@ wirePortraitModal();
    if (profile.hpDice) hpTerms.push({ label: "Hit Dice", value: String(profile.hpDice) });
    hpTerms.push({ label: profile.level + "×Constitution", value: signed(conTotal), signed: true });
    if (spHp) hpTerms.push({ label: profile.species || "Species", value: signed(spHp), signed: true, source: profile.species ? { kind: "species", name: profile.species } : null });
-   const hpEffPop = typeof resolveHpEffects === "function" ? resolveHpEffects(profile, session) : null;
+   const hpEffPop = resolveHpEffects(profile, session);
    const featHpSrcs = (hpEffPop?.sources || []).filter(s => s.kind === "feat").map(s => ({ label: s.name, source: s.sourceObj || { kind: "feat", name: s.name } }));
    if (ftHp) hpTerms.push({ label: "Feats", value: signed(ftHp), signed: true, ...(featHpSrcs.length ? { sources: featHpSrcs } : {}) });
    if (profile.extraHpBonus) hpTerms.push({ label: "Extra", value: signed(profile.extraHpBonus), signed: true });
@@ -3509,7 +3952,7 @@ wirePortraitModal();
    if (effHp) hpTerms.push({ label: "Effects", value: signed(effHp), signed: true, ...(effHpSrcs.length ? { sources: effHpSrcs } : {}) });
   }
   if (manHp) hpTerms.push({ label: "Manual", value: signed(manHp), signed: true });
-  const hpEffPop = typeof resolveHpEffects === "function" ? resolveHpEffects(profile, session) : null;
+  const hpEffPop = resolveHpEffects(profile, session);
   let minHealVal = "";
   if (hpEffPop && hpEffPop.enhancedHealingMin > 0) {
    const wrap = document.createElement("span");
@@ -3529,7 +3972,7 @@ wirePortraitModal();
    ["Instant death", "Remaining damage ≥ " + maxHp + " at 0 HP"]
   ], "Temporary HP absorbs damage first and does not stack (keep the higher total).", [
    {
-    label: (typeof hasAdjustedStat === "function" ? hasAdjustedStat(profile, session, "hpMax") : Boolean(manHp)) ? "Override *" : "Override",
+    label: (hasAdjustedStat(profile, session, "hpMax")) ? "Override *" : "Override",
     onClick: () => openStatModifierModal({
      title: "Maximum Hit Points",
      statKey: "hpMax",
@@ -3541,7 +3984,7 @@ wirePortraitModal();
       const s = app.character.session;
       const sc = effectiveScores(p, s);
       const mHp = Number(s.statModifiers?.hpMax) || 0;
-      const hpTw = typeof resolveImportTweakStatDelta === "function" ? resolveImportTweakStatDelta(p, s, "hpMax") : { bonus: 0, override: null, hasActive: false };
+      const hpTw = resolveImportTweakStatDelta(p, s, "hpMax");
       const curMax = hitPointMaximum(p, s);
       const isSbNow = Boolean(p.isStatblock && p.statblock);
       const sbForm = isSbNow ? String(p.statblock.hp?.formula || p.hpFormula || "").trim() : "";
@@ -3576,7 +4019,7 @@ wirePortraitModal();
   });
  });
  getElementById("openDeathSaveInfo")?.addEventListener("click", ev => {
-  const hpEffD = app.character && typeof resolveHpEffects === "function" ? resolveHpEffects(app.character.profile, app.character.session) : null;
+  const hpEffD = app.character ? resolveHpEffects(app.character.profile, app.character.session) : null;
   let rollTxt = "1d20 (no ability modifier) · DC 10";
   if (hpEffD && hpEffD.deathSaveBonus) {
    const wrap = document.createElement("span");
@@ -3636,12 +4079,10 @@ wirePortraitModal();
   }],
   ["heal", "Healed HP", (session, profile, amount) => recoverHP(session, amount, hitPointMaximum(profile, session))],
   ["addTemp", "Gained temporary HP", (session, profile, amount) => {
-   if (typeof setSessionTempHp === "function") setSessionTempHp(session, amount, { profile });
-   else if (amount > session.temp) { session.temp = amount; session.tempSource = ""; session.tempHpSource = null; }
+   setSessionTempHp(session, amount, { profile });
   }],
   ["clearTemp", "Cleared temporary HP", (session, profile) => {
-   if (typeof setSessionTempHp === "function") setSessionTempHp(session, 0, { force: true, profile });
-   else { session.temp = 0; session.tempSource = ""; session.tempHpSource = null; }
+   setSessionTempHp(session, 0, { force: true, profile });
   }]
  ]) {
   getElementById(id).addEventListener("click", event => {
@@ -3672,7 +4113,7 @@ wirePortraitModal();
     notice = tempEndNote;
     render();
    }
-   if (!zeroTrig && zeroPrompt && typeof openZeroHpStopperDialog === "function") {
+   if (!zeroTrig && zeroPrompt) {
     openZeroHpStopperDialog(zeroPrompt, event.currentTarget);
    }
   });
@@ -3717,9 +4158,7 @@ wirePortraitModal();
    if (tabKey) _persistBinderState({ binderTab: tabKey });
   }
  });
- const onSkillSearch = typeof _debounceFn === "function"
-  ? _debounceFn(() => { if (app.character) withEffectCache(() => renderSkills(app.character.profile, app.character.session)); }, 100)
-  : () => { if (app.character) renderSkills(app.character.profile, app.character.session); };
+ const onSkillSearch = _debounceFn(() => { if (app.character) withEffectCache(() => renderSkills(app.character.profile, app.character.session)); }, 100);
  getElementById("skillSearch").addEventListener("input", onSkillSearch);
  const skillSortEl = getElementById("skillSort");
  if (skillSortEl && skillSortEl.tagName !== "SELECT") {
@@ -3749,7 +4188,12 @@ wirePortraitModal();
   });
  }
  skillSortEl?.addEventListener("change", () => { if (app.character) withEffectCache(() => renderSkills(app.character.profile, app.character.session)); });
- wireEffects();
+ const openEffectsBtn = getElementById("openEffects");
+ if (openEffectsBtn && !openEffectsBtn.dataset.effectsShellWired) {
+  openEffectsBtn.dataset.effectsShellWired = "1";
+  openEffectsBtn.addEventListener("click", ev => { openEffectsShell(ev.currentTarget); });
+ }
+ if (typeof wireEffects === "function" && !_activeEffectsWired) { _activeEffectsWired = true; wireEffects(); }
  wireCasting();
  if (typeof wireCombatOptions === "function") wireCombatOptions();
  if (typeof wireCollections === "function" && !_collectionsWired) { _collectionsWired = true; wireCollections(); }
@@ -3777,7 +4221,6 @@ function _downloadJsonFile(json, filename, msg) {
  notice = msg; render();
 }
 function exportFullLibraryDownload() {
- if (typeof exportFullLibraryJSON !== "function") return;
- const fn = typeof buildFullLibraryExportFilename === "function" ? buildFullLibraryExportFilename() : "sw5e-library-backup.json";
+ const fn = buildFullLibraryExportFilename();
  _downloadJsonFile(exportFullLibraryJSON(), fn, "Exported full library backup (" + fn + ").");
 }

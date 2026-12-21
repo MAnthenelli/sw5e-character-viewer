@@ -130,9 +130,7 @@ function buildSpeciesPhysicalPlaceholders(flavor) {
   if (!flavor) return defaults;
   const clip = (s, max = 56) => {
     const raw = String(s || "").trim();
-    const t = raw && typeof stripOrFormatInlineMarkdown === "function"
-      ? stripOrFormatInlineMarkdown(raw, { singleLine: true })
-      : raw;
+    const t = raw ? stripOrFormatInlineMarkdown(raw, { singleLine: true }) : raw;
     if (!t) return "";
     return t.length <= max ? t : (t.slice(0, max - 1).trim() + "…");
   };

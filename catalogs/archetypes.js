@@ -695,7 +695,13 @@ const SW5E_ARCHETYPES = [
         "triggerEvent": "onDamage",
         "triggerScope": "rangedWeapon",
         "attackerOnly": true,
-        "ownTurnOnly": true
+        "ownTurnOnly": true,
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "ranged",
+          "consumesBonusAction": true,
+          "hideInBonusAction": true
+        }
       },
       {
         "type": "actionGrant",
@@ -5758,6 +5764,7 @@ const SW5E_ARCHETYPES = [
         "reactionModifierKind": "saveModifier",
         "resolutionKind": "utility",
         "targetScope": "self",
+        "bonusFlat": "{forceModMin1}",
         "cost": {
           "pool": "resource",
           "resourceId": "force_deflection",
@@ -5785,6 +5792,7 @@ const SW5E_ARCHETYPES = [
         "reactionPhase": "preDamage",
         "reactionModifierKind": "saveModifier",
         "resolutionKind": "targeted",
+        "bonusFlat": "{forceModMin1}",
         "cost": {
           "pool": "resource",
           "resourceId": "force_deflection",
@@ -6814,7 +6822,26 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "targeted",
         "targetScope": "hostile",
         "attackerOnly": true,
-        "triggerEvent": "onDamage"
+        "triggerEvent": "onDamage",
+        "triggerDamageTypes": [
+          "force",
+          "kinetic"
+        ],
+        "triggerChoices": {
+          "mode": "single",
+          "options": [
+            {
+              "id": "push",
+              "label": "Push (up to 10 ft)",
+              "summary": "Push the Large or smaller creature up to 10 feet away from you."
+            },
+            {
+              "id": "pull",
+              "label": "Pull (up to 10 ft)",
+              "summary": "Pull the Large or smaller creature up to 10 feet closer to you."
+            }
+          ]
+        }
       },
       {
         "type": "actionGrant",
@@ -6832,7 +6859,26 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "targeted",
         "targetScope": "hostile",
         "attackerOnly": true,
-        "triggerEvent": "onDamage"
+        "triggerEvent": "onDamage",
+        "triggerDamageTypes": [
+          "force",
+          "kinetic"
+        ],
+        "triggerChoices": {
+          "mode": "single",
+          "options": [
+            {
+              "id": "push",
+              "label": "Push (up to 10 ft)",
+              "summary": "Push the Huge or smaller creature up to 10 feet away from you."
+            },
+            {
+              "id": "pull",
+              "label": "Pull (up to 10 ft)",
+              "summary": "Pull the Huge or smaller creature up to 10 feet closer to you."
+            }
+          ]
+        }
       },
       {
         "type": "actionGrant",
@@ -6849,7 +6895,26 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "targeted",
         "targetScope": "hostile",
         "attackerOnly": true,
-        "triggerEvent": "onDamage"
+        "triggerEvent": "onDamage",
+        "triggerDamageTypes": [
+          "force",
+          "kinetic"
+        ],
+        "triggerChoices": {
+          "mode": "single",
+          "options": [
+            {
+              "id": "push",
+              "label": "Push (up to 10 ft; +20 ft on force power)",
+              "summary": "Push the Gargantuan or smaller creature up to 10 feet away from you (+20 ft when a force power pushes or pulls)."
+            },
+            {
+              "id": "pull",
+              "label": "Pull (up to 10 ft; +20 ft on force power)",
+              "summary": "Pull the Gargantuan or smaller creature up to 10 feet closer to you (+20 ft when a force power pushes or pulls)."
+            }
+          ]
+        }
       },
       {
         "type": "contextualNote",
@@ -7917,7 +7982,8 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "targeted",
         "triggerEvent": [
           "onAttack",
-          "onSave"
+          "onSave",
+          "onCheck"
         ],
         "reactionPhase": "preDamage",
         "reactionModifierKind": "rollModifier"
@@ -7945,7 +8011,8 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "targeted",
         "triggerEvent": [
           "onAttack",
-          "onSave"
+          "onSave",
+          "onCheck"
         ],
         "reactionPhase": "preDamage",
         "reactionModifierKind": "rollModifier"
@@ -9873,7 +9940,34 @@ const SW5E_ARCHETYPES = [
         "when": {
           "minLevel": 18
         },
-        "resolutionKind": "selfToggle"
+        "resolutionKind": "selfToggle",
+        "toggleEffect": {
+          "name": "Jamming Burst",
+          "durationSpec": {
+            "anchor": "timed",
+            "value": 1,
+            "unit": "minute"
+          },
+          "targetScope": "selfAndAllies",
+          "auraRadius": "60 ft.",
+          "note": "Up to 10 creatures within 60 ft (1 minute): once, turn a failed tech-power saving throw into a success or an attack power hit into a miss."
+        }
+      },
+      {
+        "type": "contextualNote",
+        "surface": "defenses",
+        "title": "Jamming Burst",
+        "pillLabel": "Auto-succeed tech save / miss attack (1×)",
+        "text": "Once in the next minute, when you fail a saving throw caused by a tech power or are hit by an attack power, you can choose to succeed on the save or have the attack miss instead.",
+        "when": {
+          "minLevel": 18,
+          "activeEffect": "Jamming Burst"
+        },
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        }
       },
       {
         "type": "conditionRule",
@@ -14194,7 +14288,8 @@ const SW5E_ARCHETYPES = [
         "targetScope": "self",
         "triggerEvent": "onSave",
         "reactionPhase": "preDamage",
-        "reactionModifierKind": "saveModifier"
+        "reactionModifierKind": "saveModifier",
+        "bonusDie": "1d8"
       },
       {
         "type": "actionGrant",
@@ -14213,7 +14308,8 @@ const SW5E_ARCHETYPES = [
         "targetScope": "self",
         "triggerEvent": "onSave",
         "reactionPhase": "preDamage",
-        "reactionModifierKind": "saveModifier"
+        "reactionModifierKind": "saveModifier",
+        "bonusDie": "1d10"
       },
       {
         "type": "actionGrant",
@@ -14231,7 +14327,8 @@ const SW5E_ARCHETYPES = [
         "targetScope": "self",
         "triggerEvent": "onSave",
         "reactionPhase": "preDamage",
-        "reactionModifierKind": "saveModifier"
+        "reactionModifierKind": "saveModifier",
+        "bonusDie": "1d12"
       },
       {
         "type": "critMod",
@@ -14952,6 +15049,7 @@ const SW5E_ARCHETYPES = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Backup Plans",
+        "triggerEvent": "onRollInitiative",
         "text": "When you roll initiative with 0 Explosive Charges remaining, create 2 charges. Whenever you create a charge, you can change its damage type to acid, energy, fire, ion, lightning, or sonic.",
         "when": {
           "minLevel": 15
@@ -15920,7 +16018,14 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
         "delegateWeaponScope": "ranged",
-        "triggerEvent": "onMiss"
+        "triggerEvent": "onMiss",
+        "weaponRider": {
+          "phase": "onMiss",
+          "weaponScope": "ranged",
+          "consumesBonusAction": true,
+          "requiresEnhancedShot": true,
+          "hideInBonusAction": true
+        }
       },
       {
         "type": "rerollRule",
@@ -15939,6 +16044,7 @@ const SW5E_ARCHETYPES = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Ever-Ready Shot",
+        "triggerEvent": "onRollInitiative",
         "text": "When you roll initiative with 0 Amplified Shots remaining, regain 1 use.",
         "when": {
           "minLevel": 15
@@ -18363,6 +18469,7 @@ const SW5E_ARCHETYPES = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Tireless Spirit",
+        "triggerEvent": "onRollInitiative",
         "text": "When you roll initiative with 0 uses of Fighting Spirit remaining, regain 1 use.",
         "when": {
           "minLevel": 10
@@ -18902,6 +19009,7 @@ const SW5E_ARCHETYPES = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Relentless",
+        "triggerEvent": "onRollInitiative",
         "text": "When you roll initiative with 0 superiority dice remaining, regain 1 superiority die.",
         "when": {
           "minLevel": 15
@@ -19623,7 +19731,8 @@ const SW5E_ARCHETYPES = [
         "auraRadius": "60 feet",
         "triggerEvent": [
           "onAttack",
-          "onSave"
+          "onSave",
+          "onCheck"
         ],
         "reactionPhase": "preDamage",
         "reactionModifierKind": "rollModifier",
@@ -23047,7 +23156,11 @@ const SW5E_ARCHETYPES = [
         },
         "resolutionKind": "utility",
         "targetScope": "self",
-        "triggerEvent": "onSave",
+        "triggerEvent": [
+          "onSave",
+          "onCheck"
+        ],
+        "triggerScope": "Strength",
         "cost": {
           "pool": "resource",
           "resourceId": "reliable_vigor",
@@ -24700,6 +24813,12 @@ const SW5E_ARCHETYPES = [
           "pool": "resource",
           "resourceId": "way_of_the_monkey_lizard",
           "amount": 1
+        },
+        "contestedCheck": {
+          "actorSkill": "Sleight of Hand",
+          "opponentSkills": [
+            "Perception"
+          ]
         }
       },
       {
@@ -24727,7 +24846,13 @@ const SW5E_ARCHETYPES = [
           "Dodge"
         ],
         "ownTurnOnly": true,
-        "attackerOnly": true
+        "attackerOnly": true,
+        "contestedCheck": {
+          "actorSkill": "Sleight of Hand",
+          "opponentSkills": [
+            "Perception"
+          ]
+        }
       },
       {
         "type": "actionGrant",
@@ -24796,6 +24921,41 @@ const SW5E_ARCHETYPES = [
           "kind": "tempHP",
           "damageType": "tempHP",
           "doublesOnCrit": false
+        },
+        "toggleEffect": {
+          "name": "Pass the Blade",
+          "durationSpec": {
+            "anchor": "endOfOwnNextTurn"
+          },
+          "note": "+{wisChaMod} to first melee weapon attack and damage roll against the creature that missed you before end of next turn."
+        }
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Pass the Blade (Strike)",
+        "cadence": "unlimited",
+        "durationSpec": {
+          "anchor": "endOfOwnNextTurn"
+        },
+        "summary": "Add +{wisChaMod} to the first melee weapon attack and damage rolls against the creature that missed you before the end of your next turn.",
+        "when": {
+          "minLevel": 15,
+          "activeEffect": "Pass the Blade"
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "attackerOnly": true,
+        "attackBonus": "{wisChaMod}",
+        "damage": {
+          "formula": "{wisChaMod}",
+          "damageType": "weapon",
+          "doublesOnCrit": false
+        },
+        "weaponRider": {
+          "phase": "preAttack",
+          "weaponScope": "melee",
+          "hideInFreeAction": true
         }
       },
       {
@@ -32686,6 +32846,11 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "utility",
         "targetScope": "self",
         "triggerEvent": "onTakeDamage",
+        "triggerDamageTypes": [
+          "force",
+          "lightning",
+          "necrotic"
+        ],
         "reactionPhase": "damagePhase",
         "reactionModifierKind": "damageMitigation"
       },
@@ -32951,7 +33116,8 @@ const SW5E_ARCHETYPES = [
         "targetScope": "self",
         "triggerEvent": [
           "onAttack",
-          "onSave"
+          "onSave",
+          "onCheck"
         ]
       },
       {
@@ -33374,6 +33540,8 @@ const SW5E_ARCHETYPES = [
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Thief's Reflexes",
+        "firstRoundOnly": true,
+        "requiresNotSurprised": true,
         "text": "Take two turns during the first round of combat: your normal initiative and your initiative −10 (unavailable if surprised).",
         "when": {
           "minLevel": 17
@@ -33979,7 +34147,13 @@ const SW5E_ARCHETYPES = [
             },
             "note": "Next ally to hit that creature before the start of your next turn may add your Sneak Attack dice ({sneakAttackDice}) to the damage of their attack."
           }
-        ]
+        ],
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "any",
+          "consumesBonusAction": true,
+          "hideInBonusAction": true
+        }
       },
       {
         "type": "contextualNote",
@@ -34662,7 +34836,13 @@ const SW5E_ARCHETYPES = [
             "timing": "onHit",
             "note": "Turn a weapon hit against a creature you are hidden from into a critical hit; on a 0-HP kill, make a Dexterity (Stealth) check contested by remaining creatures' Wisdom (Perception) checks to remain hidden (advantage if you could already make a Stealth check to remain hidden)."
           }
-        ]
+        ],
+        "contestedCheck": {
+          "actorSkill": "Stealth",
+          "opponentSkills": [
+            "Perception"
+          ]
+        }
       },
       {
         "type": "conditionalCheckMod",
@@ -34754,7 +34934,9 @@ const SW5E_ARCHETYPES = [
         },
         "targetScope": "selfOrAllies",
         "auraRadius": "5 ft.",
-        "resolutionKind": "targeted"
+        "resolutionKind": "targeted",
+        "triggerEvent": "onFailedCheck",
+        "triggerScope": "Stealth"
       },
       {
         "type": "rerollRule",
@@ -34784,6 +34966,7 @@ const SW5E_ARCHETYPES = [
         "type": "actionGrant",
         "zone": "special",
         "name": "Bushmaster",
+        "firstRoundOnly": true,
         "cadence": "oncePerTurn",
         "durationSpec": {
           "anchor": "startOfOwnNextTurn"
@@ -34833,6 +35016,7 @@ const SW5E_ARCHETYPES = [
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Bushmaster",
+        "firstRoundOnly": true,
         "durationSpec": {
           "anchor": "startOfOwnNextTurn"
         },
@@ -35136,7 +35320,9 @@ const SW5E_ARCHETYPES = [
           "minLevel": 13
         },
         "resolutionKind": "utility",
-        "targetScope": "self"
+        "targetScope": "self",
+        "triggerEvent": "onCheck",
+        "triggerScope": "maneuverCheck"
       },
       {
         "type": "resourcePool",
@@ -35968,7 +36154,13 @@ const SW5E_ARCHETYPES = [
             },
             "note": "Non-hostile target (contested Charisma [Persuasion] vs. Wisdom [Insight]): charmed by you for 1 minute, regarding you as a friendly acquaintance (ends immediately if you or your companions do anything harmful to it)."
           }
-        ]
+        ],
+        "contestedCheck": {
+          "actorSkill": "Persuasion",
+          "opponentSkills": [
+            "Insight"
+          ]
+        }
       },
       {
         "type": "actionGrant",
@@ -37311,18 +37503,7 @@ const SW5E_ARCHETYPES = [
           "className": "Operative"
         },
         "resolutionKind": "utility",
-        "targetScope": "self",
-        "save": {
-          "ability": "Constitution",
-          "dcFormula": "{dcINT}",
-          "saveEffect": "half"
-        },
-        "damage": {
-          "diceCount": 1,
-          "dieSize": 4,
-          "addAbilityMod": "Intelligence",
-          "damageType": "poison"
-        }
+        "targetScope": "self"
       },
       {
         "type": "actionGrant",
@@ -37366,18 +37547,7 @@ const SW5E_ARCHETYPES = [
           "className": "Operative"
         },
         "resolutionKind": "utility",
-        "targetScope": "self",
-        "save": {
-          "ability": "Constitution",
-          "dcFormula": "{dcINT}",
-          "saveEffect": "half"
-        },
-        "damage": {
-          "diceCount": 2,
-          "dieSize": 4,
-          "addAbilityMod": "Intelligence",
-          "damageType": "poison"
-        }
+        "targetScope": "self"
       },
       {
         "type": "actionGrant",
@@ -37421,18 +37591,7 @@ const SW5E_ARCHETYPES = [
           "className": "Operative"
         },
         "resolutionKind": "utility",
-        "targetScope": "self",
-        "save": {
-          "ability": "Constitution",
-          "dcFormula": "{dcINT}",
-          "saveEffect": "half"
-        },
-        "damage": {
-          "diceCount": 3,
-          "dieSize": 4,
-          "addAbilityMod": "Intelligence",
-          "damageType": "poison"
-        }
+        "targetScope": "self"
       },
       {
         "type": "actionGrant",
@@ -37476,18 +37635,7 @@ const SW5E_ARCHETYPES = [
           "className": "Operative"
         },
         "resolutionKind": "utility",
-        "targetScope": "self",
-        "save": {
-          "ability": "Constitution",
-          "dcFormula": "{dcINT}",
-          "saveEffect": "half"
-        },
-        "damage": {
-          "diceCount": 4,
-          "dieSize": 4,
-          "addAbilityMod": "Intelligence",
-          "damageType": "poison"
-        }
+        "targetScope": "self"
       },
       {
         "type": "actionGrant",
@@ -37538,18 +37686,7 @@ const SW5E_ARCHETYPES = [
           ]
         },
         "resolutionKind": "utility",
-        "targetScope": "self",
-        "save": {
-          "ability": "Constitution",
-          "dcFormula": "{dcINT}",
-          "saveEffect": "half"
-        },
-        "damage": {
-          "diceCount": 5,
-          "dieSize": 4,
-          "addAbilityMod": "Intelligence",
-          "damageType": "poison"
-        }
+        "targetScope": "self"
       },
       {
         "type": "actionGrant",
@@ -39300,7 +39437,12 @@ const SW5E_ARCHETYPES = [
           "minLevel": 17
         },
         "resolutionKind": "utility",
-        "targetScope": "any"
+        "targetScope": "any",
+        "triggerEvent": [
+          "onAttack",
+          "onSave",
+          "onCheck"
+        ]
       }
     ],
     "source": "Player's Handbook",
@@ -45396,6 +45538,9 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "targeted",
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
+        "triggerDamageTypes": [
+          "ion"
+        ],
         "cadence": "unlimited",
         "save": {
           "ability": "Constitution",
@@ -45897,6 +46042,9 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "targeted",
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
+        "triggerDamageTypes": [
+          "ion"
+        ],
         "cadence": "unlimited",
         "save": {
           "ability": "Constitution",
@@ -46384,9 +46532,13 @@ const SW5E_ARCHETYPES = [
         },
         "resolutionKind": "utility",
         "targetScope": "self",
-        "triggerEvent": "onSave",
+        "triggerEvent": [
+          "onSave",
+          "onCheck"
+        ],
         "reactionPhase": "preDamage",
         "reactionModifierKind": "saveModifier",
+        "bonusDie": "{quarryDie}",
         "modifiesActions": [
           "Grapple & Shove"
         ]
@@ -46440,7 +46592,16 @@ const SW5E_ARCHETYPES = [
             },
             "note": "Frightened of you for 1 minute (repeats save at the end of each of its turns)."
           }
-        ]
+        ],
+        "weaponRider": {
+          "phase": [
+            "onCrit",
+            "onKill"
+          ],
+          "weaponScope": "any",
+          "consumesBonusAction": true,
+          "hideInBonusAction": true
+        }
       },
       {
         "type": "actionGrant",
@@ -46660,7 +46821,14 @@ const SW5E_ARCHETYPES = [
         "delegateTo": "weaponAttack",
         "modifiesActions": [
           "Attack"
-        ]
+        ],
+        "weaponRider": {
+          "phase": "onTradeoff",
+          "weaponScope": "any",
+          "consumesBonusAction": true,
+          "requiresTradeoffKind": "forgoAdvantage",
+          "hideInBonusAction": false
+        }
       },
       {
         "type": "actionGrant",
@@ -47881,6 +48049,13 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self: Double Strike",
         "summary": "Mystical Connection: can trigger when you cast Feedback as your action and the target fails its Intelligence saving throw.",
+        "triggerActions": [
+          {
+            "powerName": "Feedback",
+            "requiresFailedSave": true,
+            "note": "Can trigger when you cast Feedback as your action and the target fails its saving throw."
+          }
+        ],
         "when": {
           "minLevel": 3
         }
@@ -48238,6 +48413,17 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self",
         "summary": "Force-Empowered Kinesis: until the end of your turn, move through other creatures and objects as difficult terrain (if ending inside, shunted to nearest unoccupied space taking 2 true damage per foot moved).",
+        "extraRiders": [
+          {
+            "movementModes": [
+              "throughCreaturesAndObjectsAsDifficultTerrain"
+            ],
+            "durationSpec": {
+              "anchor": "endOfOwnTurn"
+            },
+            "note": "Move through other creatures and objects as difficult terrain until the end of your turn; if ending inside, shunted to nearest unoccupied space taking 2 true damage per foot moved."
+          }
+        ],
         "when": {
           "minLevel": 3
         }
@@ -48495,6 +48681,13 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self: Double Strike",
         "summary": "Focused Burst: can trigger when you cast Burst as your action (only one affected creature takes the additional damage).",
+        "triggerActions": [
+          {
+            "powerName": "Burst",
+            "singleTargetOnly": true,
+            "note": "Can trigger when you cast Burst as your action; if multiple creatures are affected, only one takes the additional damage."
+          }
+        ],
         "when": {
           "minLevel": 3
         }
@@ -48583,6 +48776,14 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self",
         "summary": "Focused Flow: expend 0 Force Points and roll a d4 instead of your Kinetic Combat die ({kineticCombatDie}).",
+        "optional": true,
+        "costOverride": {
+          "pool": "force",
+          "amount": 0,
+          "dieFormula": "1d4",
+          "optional": true,
+          "note": "Expend 0 Force Points and roll 1d4 in place of your Kinetic Combat die."
+        },
         "when": {
           "minLevel": 13
         }
@@ -48832,6 +49033,42 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self",
         "summary": "Enhanced Force-Empowered Self (once per turn): bolster Deflection (Aegis damage reduction), Double Strike (Cleave 5-ft splash), or Slow Time (Momentum vertical/liquid movement).",
+        "optional": true,
+        "cadence": "oncePerTurn",
+        "costOverride": {
+          "pool": "resource",
+          "amount": 1,
+          "optional": true,
+          "note": "Uses 1 charge of Enhanced Force-Empowered Self (3/4/5/6 per short or long rest), or 1 Force Point when out of uses."
+        },
+        "secondaryTarget": {
+          "count": 1,
+          "rangeFeet": 5,
+          "damageFormula": "1{kineticCombatDie}",
+          "damageType": "weapon",
+          "doublesOnCrit": false,
+          "differentTarget": true
+        },
+        "extraRiders": [
+          {
+            "damageReductionFromRoll": true,
+            "durationSpec": {
+              "anchor": "startOfOwnNextTurn"
+            },
+            "note": "Aegis (Deflection): when an attack would hit you before the start of your next turn, subtract the value rolled for Deflection from the damage taken."
+          },
+          {
+            "movementModes": [
+              "ignoreDifficultTerrain",
+              "verticalSurfaces",
+              "acrossLiquids"
+            ],
+            "durationSpec": {
+              "anchor": "endOfOwnTurn"
+            },
+            "note": "Momentum (Slow Time): until the end of your turn, ignore difficult terrain and move along vertical surfaces and across liquids without falling during the move."
+          }
+        ],
         "when": {
           "minLevel": 7
         }
@@ -49044,6 +49281,24 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self",
         "summary": "Force-Empowered Allies: while concentrating on a power benefiting an ally, spend 1 Force Point as a reaction to apply Deflection, Double Strike, or Slow Time ({kineticCombatDie}) to that ally.",
+        "optional": true,
+        "costOverride": {
+          "pool": "force",
+          "amount": 1,
+          "optional": true,
+          "note": "Costs 1 Force Point and your reaction while concentrating on a power benefiting that ally."
+        },
+        "grantToTarget": {
+          "targetScope": "ally",
+          "requiresConcentration": true,
+          "actionZone": "reaction",
+          "subActions": [
+            "Deflection",
+            "Double Strike",
+            "Slow Time"
+          ],
+          "note": "While concentrating on a power benefiting an ally, use your reaction to apply Deflection, Double Strike, or Slow Time to that ally."
+        },
         "when": {
           "minLevel": 3
         }
@@ -49441,7 +49696,13 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "utility",
         "targetScope": "self",
         "triggerEvent": "onAttack",
-        "attackerOnly": true
+        "attackerOnly": true,
+        "contestedCheck": {
+          "actorSkill": "Stealth",
+          "opponentSkills": [
+            "Perception"
+          ]
+        }
       },
       {
         "type": "hideRule",
@@ -49590,6 +49851,15 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self: Double Strike",
         "summary": "Synthetic Understanding: substitute ion damage",
+        "optional": true,
+        "damageTypeOptions": [
+          {
+            "id": "synthetic-ion",
+            "label": "Ion",
+            "overrideDamageType": "ion",
+            "summary": "Substitute the damage dealt as ion."
+          }
+        ],
         "when": {
           "minLevel": 3
         }
@@ -49706,6 +49976,12 @@ const SW5E_ARCHETYPES = [
           "pool": "resource",
           "resourceId": "force_empowered_tech",
           "amount": 1
+        },
+        "contestedCheck": {
+          "actorSkill": "Technology",
+          "opponentSkills": [
+            "Technology"
+          ]
         },
         "actionGroup": {
           "id": "path_of_synthesis_fet_action",
@@ -50134,7 +50410,10 @@ const SW5E_ARCHETYPES = [
         "type": "actionGrant",
         "zone": "special",
         "name": "Indomitable",
-        "triggerEvent": "onFailedSave",
+        "triggerEvent": [
+          "onFailedSave",
+          "onFailedCheck"
+        ],
         "cost": {
           "pool": "force",
           "amount": 1
@@ -50258,6 +50537,13 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self: Double Strike",
         "summary": "Wild Power: can trigger when you cast Enfeeble as your action and the target fails its Wisdom saving throw.",
+        "triggerActions": [
+          {
+            "powerName": "Enfeeble",
+            "requiresFailedSave": true,
+            "note": "Can trigger when you cast Enfeeble as your action and the target fails its saving throw."
+          }
+        ],
         "when": {
           "minLevel": 3
         }
@@ -50297,6 +50583,9 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "selfToggle",
         "targetScope": "self",
         "triggerEvent": "onDamage",
+        "triggerDamageTypes": [
+          "necrotic"
+        ],
         "attackerOnly": true,
         "triggerScope": "forcePower"
       },
@@ -50341,6 +50630,12 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self",
         "summary": "Ichor Conjuring: once on your turn when you use a Force-Empowered Self option, you can conjure your Ichor Familiar.",
+        "optional": true,
+        "onUseTrigger": {
+          "kind": "summonFamiliar",
+          "cadence": "oncePerTurn",
+          "note": "Once on your turn when you use a Force-Empowered Self option, you can conjure your Ichor Familiar."
+        },
         "when": {
           "minLevel": 11
         }
@@ -50733,6 +51028,13 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self: Double Strike",
         "summary": "Wild Power: can trigger when you cast Enfeeble as your action and the target fails its Wisdom saving throw.",
+        "triggerActions": [
+          {
+            "powerName": "Enfeeble",
+            "requiresFailedSave": true,
+            "note": "Can trigger when you cast Enfeeble as your action and the target fails its saving throw."
+          }
+        ],
         "when": {
           "minLevel": 3
         }
@@ -50901,6 +51203,17 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self",
         "summary": "Beast Companion: when you increase your speed or armor class with Force-Empowered Self, you can instead grant that bonus to your bonded Beast Companion within 10 feet.",
+        "optional": true,
+        "grantToTarget": {
+          "targetScope": "companion",
+          "rangeFeet": 10,
+          "actionZone": "noAction",
+          "subActions": [
+            "Deflection",
+            "Slow Time"
+          ],
+          "note": "When you use Force-Empowered Self to increase your speed or armor class, you can instead grant that bonus to your bonded Beast Companion within 10 feet."
+        },
         "when": {
           "minLevel": 3,
           "maxLevel": 10
@@ -50910,6 +51223,17 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self",
         "summary": "Beast Companion: when you increase your speed or armor class with Force-Empowered Self, you can instead grant that bonus to your bonded Beast Companion within 30 feet.",
+        "optional": true,
+        "grantToTarget": {
+          "targetScope": "companion",
+          "rangeFeet": 30,
+          "actionZone": "noAction",
+          "subActions": [
+            "Deflection",
+            "Slow Time"
+          ],
+          "note": "When you use Force-Empowered Self to increase your speed or armor class, you can instead grant that bonus to your bonded Beast Companion within 30 feet."
+        },
         "when": {
           "minLevel": 11,
           "maxLevel": 16
@@ -50919,6 +51243,17 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self",
         "summary": "Beast Companion: when you increase your speed or armor class with Force-Empowered Self, you can instead grant that bonus to your bonded Beast Companion within 60 feet.",
+        "optional": true,
+        "grantToTarget": {
+          "targetScope": "companion",
+          "rangeFeet": 60,
+          "actionZone": "noAction",
+          "subActions": [
+            "Deflection",
+            "Slow Time"
+          ],
+          "note": "When you use Force-Empowered Self to increase your speed or armor class, you can instead grant that bonus to your bonded Beast Companion within 60 feet."
+        },
         "when": {
           "minLevel": 17
         }
@@ -51512,6 +51847,38 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self: Double Strike",
         "summary": "Energized Kinetics: once per turn add {kineticCombatDie} force, lightning, necrotic, or psychic damage.",
+        "optional": true,
+        "cadence": "oncePerTurn",
+        "damageTypeOptions": [
+          {
+            "id": "ek-force",
+            "label": "Force (+{kineticCombatDie})",
+            "damageType": "force",
+            "extraDamageFormula": "{kineticCombatDie}",
+            "summary": "Once per turn, add +{kineticCombatDie} force damage."
+          },
+          {
+            "id": "ek-lightning",
+            "label": "Lightning (+{kineticCombatDie})",
+            "damageType": "lightning",
+            "extraDamageFormula": "{kineticCombatDie}",
+            "summary": "Once per turn, add +{kineticCombatDie} lightning damage."
+          },
+          {
+            "id": "ek-necrotic",
+            "label": "Necrotic (+{kineticCombatDie})",
+            "damageType": "necrotic",
+            "extraDamageFormula": "{kineticCombatDie}",
+            "summary": "Once per turn, add +{kineticCombatDie} necrotic damage."
+          },
+          {
+            "id": "ek-psychic",
+            "label": "Psychic (+{kineticCombatDie})",
+            "damageType": "psychic",
+            "extraDamageFormula": "{kineticCombatDie}",
+            "summary": "Once per turn, add +{kineticCombatDie} psychic damage."
+          }
+        ],
         "when": {
           "minLevel": 13
         }
@@ -51640,6 +52007,13 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self: Double Strike",
         "summary": "Phasethrow: can trigger when you cast Saber Throw as your action and hit a target.",
+        "triggerActions": [
+          {
+            "powerName": "Saber Throw",
+            "requiresHit": true,
+            "note": "Can trigger when you cast Saber Throw as your action and hit a target."
+          }
+        ],
         "when": {
           "minLevel": 3
         }
@@ -51791,6 +52165,12 @@ const SW5E_ARCHETYPES = [
               }
             ]
           }
+        },
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "any",
+          "consumesBonusAction": true,
+          "hideInBonusAction": true
         }
       },
       {
@@ -52050,6 +52430,17 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self: Double Strike",
         "summary": "Voltaic Combat: can deal lightning damage (+{wisChaMod} extra lightning)",
+        "optional": true,
+        "damageTypeOptions": [
+          {
+            "id": "voltaic-lightning",
+            "label": "Lightning (+{wisChaMod})",
+            "overrideDamageType": "lightning",
+            "extraDamageFormula": "{wisChaMod}",
+            "damageType": "lightning",
+            "summary": "Deal lightning damage and add +{wisChaMod} extra lightning damage."
+          }
+        ],
         "when": {
           "minLevel": 3
         }
@@ -52058,6 +52449,12 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self: Deflection",
         "summary": "Voltaic Combat: if triggering attack still hits, attacker takes {wisChaMod} lightning damage",
+        "onHitEffect": {
+          "damageFormula": "{wisChaMod}",
+          "damageType": "lightning",
+          "triggerCondition": "triggeringAttackStillHits",
+          "note": "If the triggering attack still hits after you use Deflection, the attacker takes {wisChaMod} lightning damage."
+        },
         "when": {
           "minLevel": 3
         }
@@ -52066,6 +52463,16 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self: Slow Time",
         "summary": "Voltaic Combat: immune to Shocked and slowed penalty reduced to −5 ft per level until the start of your next turn",
+        "extraRiders": [
+          {
+            "conditionImmunity": "Shocked",
+            "slowedPenaltyPerLevel": 5,
+            "durationSpec": {
+              "anchor": "startOfOwnNextTurn"
+            },
+            "note": "Immune to Shocked and each Slowed level reduces speed by only 5 ft (unless reduced to 0) until the start of your next turn."
+          }
+        ],
         "when": {
           "minLevel": 3
         }
@@ -52074,6 +52481,15 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self: Double Strike",
         "summary": "Overcharged Combat: after dealing lightning damage, advantage on next attack roll against that creature before end of turn",
+        "nextAttackMod": {
+          "advantage": true,
+          "targetScope": "sameTarget",
+          "requiresDamageType": "lightning",
+          "durationSpec": {
+            "anchor": "endOfOwnTurn"
+          },
+          "note": "After dealing lightning damage with Double Strike, advantage on next attack roll against that creature before the end of the turn."
+        },
         "when": {
           "minLevel": 13
         }
@@ -52082,6 +52498,15 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self: Deflection",
         "summary": "Overcharged Combat: force attacker to reroll the triggering attack roll and use the lower result",
+        "optional": true,
+        "extraRiders": [
+          {
+            "rerollAttack": {
+              "forceLower": true
+            },
+            "note": "Force the attacker to reroll the triggering attack roll and use the lower result."
+          }
+        ],
         "when": {
           "minLevel": 13
         }
@@ -52090,6 +52515,15 @@ const SW5E_ARCHETYPES = [
         "type": "actionUpgrade",
         "targetAction": "Force-Empowered Self: Slow Time",
         "summary": "Overcharged Combat: after moving at least 10 ft, advantage on next attack roll before end of turn",
+        "nextAttackMod": {
+          "advantage": true,
+          "targetScope": "any",
+          "requiresMinMoveFeet": 10,
+          "durationSpec": {
+            "anchor": "endOfOwnTurn"
+          },
+          "note": "After moving at least 10 ft, advantage on next attack roll before the end of the turn."
+        },
         "when": {
           "minLevel": 13
         }
@@ -52100,7 +52534,7 @@ const SW5E_ARCHETYPES = [
         "name": "Voltaic Discharge",
         "cadence": "oncePerTurn",
         "durationSpec": {
-          "anchor": "startOfOwnNextTurn"
+          "anchor": "startOfSourceNextTurn"
         },
         "summary": "When you deal lightning damage to a creature: Arc (1 different creature within 10 ft takes {wisChaMod} lightning; cannot trigger Voltaic Discharge) OR Impair (target's speed −10 ft until the start of your next turn).",
         "when": {
@@ -52110,31 +52544,44 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "targeted",
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
-        "damage": {
-          "formula": "{wisChaMod}",
-          "damageType": "lightning",
-          "doublesOnCrit": false
-        },
+        "triggerDamageTypes": [
+          "lightning"
+        ],
         "attackerOnly": true,
-        "secondaryTarget": {
-          "count": 1,
-          "rangeFeet": 10,
-          "trigger": "onLightningDamage",
-          "damageFormula": "{wisChaMod}",
-          "damageType": "lightning",
-          "doublesOnCrit": false,
-          "cannotRetrigger": true
-        },
-        "riders": [
-          {
-            "timing": "oncePerTurn",
-            "speedPenalty": 10,
-            "durationSpec": {
-              "anchor": "startOfOwnNextTurn"
+        "triggerChoices": {
+          "mode": "single",
+          "options": [
+            {
+              "id": "arc",
+              "label": "Arc ({wisChaMod} lightning)",
+              "summary": "1 different creature within 10 ft takes {wisChaMod} lightning damage; cannot trigger Voltaic Discharge.",
+              "secondaryTarget": {
+                "count": 1,
+                "rangeFeet": 10,
+                "damageFormula": "{wisChaMod}",
+                "damageType": "lightning",
+                "doublesOnCrit": false,
+                "cannotRetrigger": true,
+                "differentTarget": true
+              }
             },
-            "note": "Impair: target's speed is reduced by 10 ft until the start of your next turn."
-          }
-        ]
+            {
+              "id": "impair",
+              "label": "Impair (−10 ft speed)",
+              "summary": "Target's speed is reduced by 10 ft until the start of your next turn.",
+              "riders": [
+                {
+                  "timing": "oncePerTurn",
+                  "speedPenalty": 10,
+                  "durationSpec": {
+                    "anchor": "startOfSourceNextTurn"
+                  },
+                  "note": "Impair: target's speed is reduced by 10 ft until the start of your next turn."
+                }
+              ]
+            }
+          ]
+        }
       },
       {
         "type": "actionGrant",
@@ -52142,7 +52589,7 @@ const SW5E_ARCHETYPES = [
         "name": "Voltaic Discharge",
         "cadence": "oncePerTurn",
         "durationSpec": {
-          "anchor": "startOfOwnNextTurn"
+          "anchor": "startOfSourceNextTurn"
         },
         "summary": "When you deal lightning damage to a creature: Arc (up to 2 different creatures within 10 ft take {wisChaMod} lightning; cannot trigger Voltaic Discharge) OR Impair (target's speed −20 ft until the start of your next turn).",
         "when": {
@@ -52152,38 +52599,51 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "targeted",
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
-        "damage": {
-          "formula": "{wisChaMod}",
-          "damageType": "lightning",
-          "doublesOnCrit": false
-        },
+        "triggerDamageTypes": [
+          "lightning"
+        ],
         "attackerOnly": true,
-        "secondaryTarget": {
-          "count": 2,
-          "rangeFeet": 10,
-          "trigger": "onLightningDamage",
-          "damageFormula": "{wisChaMod}",
-          "damageType": "lightning",
-          "doublesOnCrit": false,
-          "cannotRetrigger": true
-        },
-        "riders": [
-          {
-            "timing": "oncePerTurn",
-            "speedPenalty": 20,
-            "durationSpec": {
-              "anchor": "startOfOwnNextTurn"
+        "triggerChoices": {
+          "mode": "single",
+          "options": [
+            {
+              "id": "arc",
+              "label": "Arc (up to 2 × {wisChaMod} lightning)",
+              "summary": "Up to 2 different creatures within 10 ft take {wisChaMod} lightning damage; cannot trigger Voltaic Discharge.",
+              "secondaryTarget": {
+                "count": 2,
+                "rangeFeet": 10,
+                "damageFormula": "{wisChaMod}",
+                "damageType": "lightning",
+                "doublesOnCrit": false,
+                "cannotRetrigger": true,
+                "differentTarget": true
+              }
             },
-            "note": "Impair: target's speed is reduced by 20 ft until the start of your next turn."
-          }
-        ]
+            {
+              "id": "impair",
+              "label": "Impair (−20 ft speed)",
+              "summary": "Target's speed is reduced by 20 ft until the start of your next turn.",
+              "riders": [
+                {
+                  "timing": "oncePerTurn",
+                  "speedPenalty": 20,
+                  "durationSpec": {
+                    "anchor": "startOfSourceNextTurn"
+                  },
+                  "note": "Impair: target's speed is reduced by 20 ft until the start of your next turn."
+                }
+              ]
+            }
+          ]
+        }
       },
       {
         "type": "actionGrant",
         "zone": "special",
         "name": "Voltaic Discharge",
         "durationSpec": {
-          "anchor": "startOfOwnNextTurn"
+          "anchor": "startOfSourceNextTurn"
         },
         "summary": "Once per creature you deal lightning damage to during a turn, apply BOTH Arc (up to 2 different creatures within 10 ft take {wisChaMod} lightning; each creature once/turn) AND Impair (target's speed −20 ft until the start of your next turn; once/turn).",
         "when": {
@@ -52192,31 +52652,44 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "targeted",
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
-        "damage": {
-          "formula": "{wisChaMod}",
-          "damageType": "lightning",
-          "doublesOnCrit": false
-        },
+        "triggerDamageTypes": [
+          "lightning"
+        ],
         "attackerOnly": true,
-        "secondaryTarget": {
-          "count": 2,
-          "rangeFeet": 10,
-          "trigger": "onLightningDamage",
-          "damageFormula": "{wisChaMod}",
-          "damageType": "lightning",
-          "doublesOnCrit": false,
-          "cannotRetrigger": true
-        },
-        "riders": [
-          {
-            "timing": "onHit",
-            "speedPenalty": 20,
-            "durationSpec": {
-              "anchor": "startOfOwnNextTurn"
+        "triggerChoices": {
+          "mode": "multi",
+          "options": [
+            {
+              "id": "arc",
+              "label": "Arc (up to 2 × {wisChaMod} lightning)",
+              "summary": "Up to 2 different creatures within 10 ft take {wisChaMod} lightning damage (once per creature per turn; cannot trigger Voltaic Discharge).",
+              "secondaryTarget": {
+                "count": 2,
+                "rangeFeet": 10,
+                "damageFormula": "{wisChaMod}",
+                "damageType": "lightning",
+                "doublesOnCrit": false,
+                "cannotRetrigger": true,
+                "differentTarget": true
+              }
             },
-            "note": "Impair: target's speed is reduced by 20 ft until the start of your next turn (once per creature per turn)."
-          }
-        ]
+            {
+              "id": "impair",
+              "label": "Impair (−20 ft speed)",
+              "summary": "Target's speed is reduced by 20 ft until the start of your next turn (once per creature per turn).",
+              "riders": [
+                {
+                  "timing": "onHit",
+                  "speedPenalty": 20,
+                  "durationSpec": {
+                    "anchor": "startOfSourceNextTurn"
+                  },
+                  "note": "Impair: target's speed is reduced by 20 ft until the start of your next turn (once per creature per turn)."
+                }
+              ]
+            }
+          ]
+        }
       },
       {
         "type": "contextualNote",

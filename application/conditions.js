@@ -529,10 +529,10 @@ function resolveEffectTurnMeta(name, extra = {}) {
     if (ome) candidates.push(ome);
   }
   if (typeof powerRule === "function") { const r = powerRule(name); if (r) candidates.push(r); }
-  if (typeof maneuverRule === "function") { const r = maneuverRule(name); if (r) candidates.push(r); }
-  if (typeof lightsaberFormRule === "function") { const r = lightsaberFormRule(name); if (r) candidates.push(r); }
-  if (typeof fightingStyleRule === "function") { const r = fightingStyleRule(name); if (r) candidates.push(r); }
-  if (typeof fightingMasteryRule === "function") { const r = fightingMasteryRule(name); if (r) candidates.push(r); }
+  { const r = maneuverRule(name); if (r) candidates.push(r); }
+  { const r = lightsaberFormRule(name); if (r) candidates.push(r); }
+  { const r = fightingStyleRule(name); if (r) candidates.push(r); }
+  { const r = fightingMasteryRule(name); if (r) candidates.push(r); }
   if (typeof classOptionRule === "function") { const r = classOptionRule(name); if (r) candidates.push(r); }
   if (typeof featRule === "function") { const r = featRule(name); if (r) candidates.push(r); }
   let durationSpec = hasExplicitDur ? extra.durationSpec : null;
@@ -556,6 +556,34 @@ function conditionEntry(name, value, context, extra = {}) {
     out.turnTriggers = meta.turnTriggers;
   }
   return out;
+}
+
+let _inUDS = 0;
+function actorUsesDeathSaves(profile, session = null, opts = null) {
+  if (
+    !profile ||
+    !profile.isStatblock ||
+    profile.isCompanion === true ||
+    profile.usesDeathSaves === true ||
+    profile.statblock?.usesDeathSaves === true
+  ) {
+    return true;
+  }
+  if (opts && "h" in opts) return Boolean(opts.h);
+  if (!_inUDS && typeof resolveDefenseEffects === "function") {
+    _inUDS = 1;
+    try {
+      return Boolean((resolveDefenseEffects(profile, session)?.combatTraits || []).some(c => c?.kind === "usesDeathSaves"));
+    } finally {
+      _inUDS = 0;
+    }
+  }
+  return Boolean(
+    profile.statblock &&
+    [profile.statblock.effects, ...(profile.statblock.traits || []).map(t => t?.effects)].some(
+      list => Array.isArray(list) && list.some(e => e?.type === "combatTrait" && e.kind === "usesDeathSaves")
+    )
+  );
 }
 
 function conditionState(session, profile = null) {
@@ -661,25 +689,38 @@ function _conditionStateUncached(session, profile = null) {
     if (eff.suppressInvisible) powerSuppressInvisible = true;
   }
   if (isImmuneCond("Exhaustion") || isSuppressedCond("Exhaustion")) ignoreExhaustion = true;
-  let noZeroHpUnconscious = false;
+  let hasNoZeroHpUnconscious = false;
+  let hasUsesDeathSavesTrait = false;
   if (typeof resolveDefenseEffects === "function") {
-    const defEff = resolveDefenseEffects(prof, session);
-    if (!ignoreExhaustion && defEff.conditionImmunities.some(ci => ci.mode !== "advantage" && String(ci.condition || "").toLowerCase() === "exhaustion")) {
+    const def = resolveDefenseEffects(prof, session);
+    const combatTraits = def.combatTraits || [];
+    if (
+      !ignoreExhaustion &&
+      def.conditionImmunities.some(ci => ci.mode !== "advantage" && String(ci.condition || "").toLowerCase() === "exhaustion")
+    ) {
       ignoreExhaustion = true;
     }
-    if ((defEff.combatTraits || []).some(ct => ct.kind === "noZeroHpUnconscious")) {
-      noZeroHpUnconscious = true;
-    }
+    hasNoZeroHpUnconscious = combatTraits.some(x => x.kind === "noZeroHpUnconscious");
+    hasUsesDeathSavesTrait = combatTraits.some(x => x.kind === "usesDeathSaves");
   }
-
-  const has = name => activeEntries.some(entry => normalizeName(entry.name) === normalizeName(name)) || powerConditions.has(name);
-  const sum = (name, max) => Math.min(max, activeEntries.filter(entry => normalizeName(entry.name) === normalizeName(name)).reduce((n, entry) => n + (Number(entry.value ?? entry.level) || 1), 0));
-  const context = name => activeEntries.some(entry => entry.name === name && entry.context);
-  const controlPain = has("Control Pain") || noZeroHpUnconscious;
+  const has = name => activeEntries.some(e => normalizeName(e.name) === normalizeName(name)) || powerConditions.has(name);
+  const sum = (name, max) => Math.min(
+    max,
+    activeEntries
+      .filter(e => normalizeName(e.name) === normalizeName(name))
+      .reduce((acc, e) => acc + (Number(e.value ?? e.level) || 1), 0)
+  );
+  const context = name => activeEntries.some(e => e.name === name && e.context);
+  const controlPain = has("Control Pain") || hasNoZeroHpUnconscious;
   const rawExhaustion = session.exhaustion || 0;
   const exhaustion = ignoreExhaustion ? 0 : Math.min(5, rawExhaustion + powerExhaustion);
-  const dead = (!ignoreExhaustion && rawExhaustion >= 6) || (!controlPain && (session.death?.failures || 0) >= 3);
-  const unconscious = (!controlPain && session.hp === 0) || has("Unconscious");
+  const usesDeathSaves = actorUsesDeathSaves(prof, session, { h: hasUsesDeathSavesTrait });
+  const knockedOut = Boolean(session.knockedOut) && session.hp === 0;
+  const dead =
+    (!ignoreExhaustion && rawExhaustion >= 6) ||
+    (!controlPain && usesDeathSaves && (session.death?.failures || 0) >= 3) ||
+    (!controlPain && !usesDeathSaves && session.hp === 0 && !knockedOut);
+  const unconscious = (!controlPain && session.hp === 0 && (usesDeathSaves || knockedOut)) || has("Unconscious");
   const stunned = has("Stunned");
   const petrified = has("Petrified");
   const paralyzed = has("Paralyzed");
@@ -739,6 +780,7 @@ function _conditionStateUncached(session, profile = null) {
   ].filter(Boolean);
   return {
     dead, unconscious, incapacitated, prone, petrified, paralyzed, stunned, dodging, controlPain,
+    usesDeathSaves, knockedOut,
     charmed, grappled, ignited,
     poisoned: has("Poisoned") && !petrified,
     diseased: has("Diseased") && !petrified,
@@ -811,7 +853,7 @@ function checkMode(profile, session, ability, skill, armor) {
   if (session.rage && ability === "Strength") advSources.push("Rage");
   // Varactyl's Instinct DEX check advantage is collected via effect-engine conditionalCheckMod
   if (effMods.abilityCheckAdv?.has(ability)) advSources.push("Active power");
-  const skillEff = typeof resolveSkillEffects === "function" ? resolveSkillEffects(profile, session, skill, ability, c) : null;
+  const skillEff = resolveSkillEffects(profile, session, skill, ability, c);
   if (skillEff) {
     for (const s of skillEff.advantage) {
       if (session.rage && ability === "Strength" && normalizeName(s) === "berserker") continue;
@@ -827,7 +869,7 @@ function checkMode(profile, session, ability, skill, armor) {
     armor?.nonproficient && ["Strength", "Dexterity"].includes(ability) && "Armor proficiency",
     ...(skillEff ? skillEff.disadvantage : [])
   ].filter(Boolean);
-  if (typeof carryingStats === "function" && ["Strength", "Dexterity", "Constitution"].includes(ability)) {
+  if (["Strength", "Dexterity", "Constitution"].includes(ability)) {
     const carry = carryingStats(profile, session);
     if (carry.hasDisadvantage) disSources.push(carry.overloaded ? "Overloaded" : carry.overCapacity ? "Over carrying capacity" : "Heavily encumbered");
   }
@@ -862,7 +904,7 @@ function saveMode(profile, session, ability, armor) {
   // Acklay's Instinct CON save advantage is collected via effect-engine saveMod
   if (ability === "Dexterity" && c.dodging) advSources.push("Dodging");
   if (effMods.allSaveAdv) advSources.push("Active power");
-  const saveEff = typeof resolveSaveEffects === "function" ? resolveSaveEffects(profile, session, ability) : null;
+  const saveEff = resolveSaveEffects(profile, session, ability);
   if (saveEff) {
     for (const s of saveEff.advantage) {
       if (session.rage && ability === "Strength" && normalizeName(s) === "berserker") continue;
@@ -895,7 +937,7 @@ function saveMode(profile, session, ability, armor) {
     ? (classLevelOf(profile, "Operative") >= 7 || classLevelOf(profile, "Monk") >= 7)
     : ((traits.isMonk || traits.isOperative) && (profile.level || 1) >= 7);
   if (ability === "Dexterity" && hasEvasionLvl && !hasCond(/evasion/i)) {
-    pushLocal("Evasion: take 0 damage on pass, half damage on fail.");
+    pushLocal("Evasion: take 0 damage on success, half damage on failure.");
   }
   const ownedClassOptKeys = new Set((Array.isArray(session?.classOptions) ? session.classOptions : []).map(n => normalizeName(typeof n === "string" ? n : n?.name)));
   for (const eff of (session?.effects || [])) {
@@ -914,13 +956,15 @@ function saveMode(profile, session, ability, armor) {
   const conditional = dedupedCond.join(" ");
   const narrowRibbonRe = /addiction|substance|\baging\b|death saving throws|unenhanced exhaustion|extreme (?:cold|heat)/i;
   const badgeConditional = dedupeSources(localCondParts).filter(s => !narrowRibbonRe.test(s)).join(" ");
-  if (typeof carryingStats === "function" && ["Strength", "Dexterity", "Constitution"].includes(ability)) {
+  if (["Strength", "Dexterity", "Constitution"].includes(ability)) {
     const carry = carryingStats(profile, session);
     if (carry.hasDisadvantage) disSources.push(carry.overloaded ? "Overloaded" : carry.overCapacity ? "Over carrying capacity" : "Heavily encumbered");
   }
+  if (saveEff?.noDisadvantage) disSources.length = 0;
   return {
     advantage: dedupeSources(advSources).join(", "),
     disadvantage: dedupeSources(disSources).join(", "),
+    noDisadvantage: Boolean(saveEff?.noDisadvantage),
     conditional,
     badgeConditional,
     concentrationBonus: saveEff?.concentrationBonus || 0,

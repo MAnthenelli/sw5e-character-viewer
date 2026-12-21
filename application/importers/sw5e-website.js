@@ -54,12 +54,10 @@ function _buildImporterResourceLookup(profile, session) {
       if (s && !bySlug.has(s)) bySlug.set(s, entry);
     }
   };
-  if (typeof characterResources === "function") {
-    for (const r of characterResources(profile, session)) {
-      if (!r?.id || _IMPORTER_SKIP_RESOURCE_IDS.has(r.id) || /^(hlc|hitDice|effCharge|statblock):/.test(r.id)) continue;
-      const aliases = (r.id === "fyrnock_leap" || r.id === "leap") ? ["leap", "jump"] : [];
-      register(r, aliases);
-    }
+  for (const r of characterResources(profile, session)) {
+    if (!r?.id || _IMPORTER_SKIP_RESOURCE_IDS.has(r.id) || /^(hlc|hitDice|effCharge|statblock):/.test(r.id)) continue;
+    const aliases = (r.id === "fyrnock_leap" || r.id === "leap") ? ["leap", "jump"] : [];
+    register(r, aliases);
   }
   if (_hasFrenziedApproach(profile, session) && !byId.has("frenzy")) {
     register({ id: "frenzy", label: "Frenzy", max: 0, syntheticCounter: true });
@@ -118,7 +116,7 @@ function _collectNoteResourceSuggestions(profile, session, previewProfile, previ
   return { suggestions, suggestionMeta };
 }
 function _applyWebsiteFeaturesTimesUsed(profile, session, rawFtu) {
-  if (!rawFtu || typeof rawFtu !== "object" || Array.isArray(rawFtu) || typeof characterResources !== "function") return;
+  if (!rawFtu || typeof rawFtu !== "object" || Array.isArray(rawFtu)) return;
   const entries = Object.entries(rawFtu);
   if (!entries.length) return;
   const lookup = _buildImporterResourceLookup(profile, session);
@@ -132,15 +130,11 @@ function _applyWebsiteFeaturesTimesUsed(profile, session, rawFtu) {
 function _clampWebsiteImportedResources(profile, session) {
   if (!profile || !session) return;
   session.highLevelCasting = defaultHighLevelCasting(session.highLevelCasting);
-  if (typeof castingStats === "function") {
-    const c = castingStats(profile, session);
-    session.forceUsed = clamp(_nonnegCount(session.forceUsed), 0, Math.max(0, Number(c.forceMax) || 0));
-    session.techUsed = clamp(_nonnegCount(session.techUsed), 0, Math.max(0, Number(c.techMax) || 0));
-  }
-  if (typeof superiorityStats === "function") {
-    session.superiorityUsed = clamp(_nonnegCount(session.superiorityUsed), 0, Math.max(0, Number(superiorityStats(profile, session).qty) || 0));
-  }
-  if (typeof characterResources === "function" && session.spent && typeof session.spent === "object") {
+  const c = castingStats(profile, session);
+  session.forceUsed = clamp(_nonnegCount(session.forceUsed), 0, Math.max(0, Number(c.forceMax) || 0));
+  session.techUsed = clamp(_nonnegCount(session.techUsed), 0, Math.max(0, Number(c.techMax) || 0));
+  session.superiorityUsed = clamp(_nonnegCount(session.superiorityUsed), 0, Math.max(0, Number(superiorityStats(profile, session).qty) || 0));
+  if (session.spent && typeof session.spent === "object") {
     for (const r of characterResources(profile, session)) {
       if (r?.id && (r.id in session.spent)) session.spent[r.id] = clamp(_nonnegCount(session.spent[r.id]), 0, Math.max(0, Number(r.max) || 0));
     }
@@ -449,7 +443,7 @@ function extractWebsiteImportTweaks(raw, allEquipment = []) {
   // 6. Equipment & custom equipment item tweaks (individual records per item × field)
   for (const eq of (Array.isArray(allEquipment) ? allEquipment : [])) {
     if (!eq || !eq.id) continue;
-    const storeKind = typeof itemOverrideKindFor === "function" ? itemOverrideKindFor(eq) : "equipment";
+    const storeKind = itemOverrideKindFor(eq);
     const elKey = storeKind + ":" + eq.id;
     if (eq.attackBonus) {
       push({
@@ -533,6 +527,27 @@ function extractWebsiteImportTweaks(raw, allEquipment = []) {
   return out;
 }
 
+function enforceEquippedHandCapacity(profile, session) {
+ const hi = resolveHandCapacity(profile, session);
+ const capacity = Number.isFinite(hi?.capacity) ? hi.capacity : 2, bypassed = Boolean(hi?.bypassed), handsUsedBefore = actorHandsUsed(profile, session);
+ if (!Array.isArray(session?.equipped) || bypassed || handsUsedBefore <= capacity) return { enforced: false, bypassed, capacity, handsUsedBefore, handsUsedAfter: handsUsedBefore, unequipped: [], warning: "" };
+ let used = 0; const unequipped = [];
+ for (const it of session.equipped) {
+  if (!it || typeof it !== "object" || it.stored) continue;
+  const eqQty = itemEquippedQty(it);
+  const per = eqQty > 0 ? itemHandsPerUnit(it, profile, session) : 0;
+  if (per <= 0) continue;
+  const fitQty = Math.min(eqQty, Math.floor(Math.max(0, capacity - used) / per));
+  if (fitQty < eqQty) {
+   setItemEquippedQty(it, fitQty);
+   unequipped.push({ id: it.id || null, name: it.name || "", previousQty: eqQty, equippedQty: fitQty, removedQty: eqQty - fitQty, handsPerUnit: per });
+  }
+  used += fitQty * per;
+ }
+ const names = unequipped.map(u => u.removedQty > 1 ? `${u.name} (×${u.removedQty})` : u.name).join(", ");
+ const warning = unequipped.length ? `Unequipped ${names} on import to stay within your ${capacity}-hand capacity (kept in inventory; adjust or override Hand Limits in Preferences).` : "";
+ return { enforced: unequipped.length > 0, bypassed, capacity, handsUsedBefore, handsUsedAfter: actorHandsUsed(profile, session), unequipped, warning };
+}
 function readWebsiteExport(raw, filename) {
   if (!raw || raw.builderVersion !== supportedBuilder || typeof raw.name !== "string" || !raw.name.trim()) {
     throw new Error("Choose a character JSON export from SW5e website builder " + supportedBuilder + ".");
@@ -709,22 +724,7 @@ function readWebsiteExport(raw, filename) {
     }
   }));
   const allEquipment = [...ownEquipment, ...customEquipment];
-  if (typeof normalizeEquippedQuantities === "function") {
-    normalizeEquippedQuantities({ equipped: allEquipment });
-  } else if (typeof equipmentGroup === "function" && typeof itemRule === "function") {
-    let seenFocus = false;
-    for (const it of allEquipment) {
-      if (!it || !it.equipped || it.stored) continue;
-      if (equipmentGroup(itemRule(it.name, it)) !== "focus") continue;
-      if (!seenFocus) {
-        seenFocus = true;
-        it.equippedQty = 1;
-      } else {
-        it.equipped = false;
-        it.equippedQty = 0;
-      }
-    }
-  }
+  normalizeEquippedQuantities({ equipped: allEquipment });
 
   const baseTraining = {};
   const explicitTraining = {};
@@ -748,17 +748,7 @@ function readWebsiteExport(raw, filename) {
     if (bonus !== 0 || override !== null || proficiency) saveTweaks[ability] = { proficiency, bonus, override };
   }
 
-  const characteristics = typeof normalizeCharacteristics === "function"
-    ? normalizeCharacteristics(raw.characteristics)
-    : (() => {
-        const out = {};
-        if (raw.characteristics && typeof raw.characteristics === "object") {
-          for (const [k, v] of Object.entries(raw.characteristics)) {
-            if (typeof v === "string" && v.trim()) out[k] = v.trim();
-          }
-        }
-        return out;
-      })();
+  const characteristics = normalizeCharacteristics(raw.characteristics);
 
   const bgRec = backgroundRecord(raw.background?.name);
   const backgroundFeature = bgRec?.featureName
@@ -1015,7 +1005,14 @@ function readWebsiteExport(raw, filename) {
   session.effects = session.effects.filter(effect => effect.name !== "Exhaustion");
   session.importTweaks = extractWebsiteImportTweaks(raw, allEquipment);
   if (typeof reconcileCharacterChoices === "function") reconcileCharacterChoices(profile, session, { markReconciled: true });
-  if (typeof analyzeImportTweaks === "function") analyzeImportTweaks(profile, session);
+  if (typeof enforceEquippedHandCapacity === "function") {
+    const handRes = enforceEquippedHandCapacity(profile, session);
+    if (handRes?.enforced && handRes.warning) {
+      if (!Array.isArray(profile.warnings)) profile.warnings = [];
+      if (!profile.warnings.includes(handRes.warning)) profile.warnings.push(handRes.warning);
+    }
+  }
+  analyzeImportTweaks(profile, session);
   _applyWebsiteFeaturesTimesUsed(profile, session, structured);
   _clampWebsiteImportedResources(profile, session);
   let previewProfile = profile;
@@ -1072,8 +1069,8 @@ function confirmWebsiteImport(draft, choices = {}) {
   }
   if (typeof choices.tempSource === "string") session.tempSource = choices.tempSource.trim();
   if (typeof reconcileCharacterChoices === "function") reconcileCharacterChoices(profile, session, { reconcileArchetypeChoices: true, markReconciled: true });
-  if (typeof analyzeImportTweaks === "function") analyzeImportTweaks(profile, session);
-  if (typeof setImportTweakStatus === "function" && choices && typeof choices === "object") {
+  analyzeImportTweaks(profile, session);
+  if (choices && typeof choices === "object") {
     if (choices.tweakDecisions && typeof choices.tweakDecisions === "object") {
       for (const [twId, decision] of Object.entries(choices.tweakDecisions)) {
         setImportTweakStatus(profile, session, twId, decision);

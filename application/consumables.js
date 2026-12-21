@@ -7,7 +7,7 @@ function isDroidOrConstruct(profile) {
 }
 
 function dominantHitDieSize(profile, session = null) {
-  if (profile && typeof hitDiceState === "function") {
+  if (profile) {
     const hd = hitDiceState(profile, session);
     if (Array.isArray(hd?.pools) && hd.pools.length) {
       let best = hd.pools[0];
@@ -33,7 +33,7 @@ function isWeaponCompatibleWithPoison(wRule, params = null, item = null) {
   if (params?.allowWristLauncher && hasProj("dart")) return true;
   if (params?.allowArrow !== false && hasProj("arrow")) return true;
   // Modal weapons with a vibroweapon mode (e.g., Bo-rifle -> Techstaff, Saberstaff -> Tech-staff)
-  if (typeof parseModalModes === "function" && typeof itemRule === "function") {
+  if (typeof itemRule === "function") {
     const baseRule = item ? itemRule(item.name, item) : null;
     const modalModes = parseModalModes([...props, ...((baseRule && Array.isArray(baseRule.properties)) ? baseRule.properties : [])]);
     for (const modeName of modalModes) {
@@ -169,7 +169,7 @@ function consumableSpec(rule) {
       note: [
         ep.area || "",
         ep.saveDC && ep.saveAbility ? ("DC " + ep.saveDC + " " + ep.saveAbility + " save") : "",
-        ep.damage ? (ep.damage + (ep.halfOnSuccess ? " (half on pass)" : "")) : "",
+        ep.damage ? (ep.damage + (ep.halfOnSuccess ? " (half on success)" : "")) : "",
         ep.onFailNote || ""
       ].filter(Boolean).join(" · ")
     };
@@ -239,7 +239,7 @@ function consumableSpec(rule) {
       fireModes: Array.isArray(p.fireModes) ? p.fireModes : [],
       areaAmmo: p,
       durationSpec: areaAmmo.durationSpec || null,
-      note: (p.launcher || "Launcher") + " ammunition: DC " + (p.saveDC || 14) + " " + (p.saveAbility || "Dexterity") + " save (" + (p.damage || "") + ", half on pass)."
+      note: (p.launcher || "Launcher") + " ammunition: DC " + (p.saveDC || 14) + " " + (p.saveAbility || "Dexterity") + " save (" + (p.damage || "") + ", half on success)."
     };
   }
   return null;
@@ -276,7 +276,7 @@ function useConsumableItem(itemId, options = {}) {
   const note = (options.note || "").trim();
   const shouldConsume = options.consumeInventory !== undefined
     ? Boolean(options.consumeInventory)
-    : (typeof isEquipmentConsumptionTracked === "function" ? isEquipmentConsumptionTracked(session) : true);
+    : isEquipmentConsumptionTracked(session);
   const label = spec.verb + " " + item.name;
 
   const runMutation = (hostAdapter && typeof hostAdapter.mutate === "function")
@@ -331,8 +331,8 @@ function useConsumableItem(itemId, options = {}) {
       if (targetWep) {
         next.consumableEffects = (next.consumableEffects || []).filter(ce => !(ce.targetItemId === targetWep.id && normalizeName(ce.name) === normalizeName(item.name)));
         const pp = spec.poison || {};
-        const targetWepRule = typeof activeWeaponRule === "function" ? activeWeaponRule(targetWep).rule : itemRule(targetWep.name, targetWep);
-        const comp = typeof weaponPoisonCompartmentSpec === "function" ? weaponPoisonCompartmentSpec(targetWepRule) : null;
+        const targetWepRule = activeWeaponRule(targetWep).rule;
+        const comp = weaponPoisonCompartmentSpec(targetWepRule);
         const effDur = comp?.duration || spec.duration || "1 minute";
         const effDurSpec = comp?.durationSpec || spec.durationSpec || { anchor: "timed", value: 1, unit: "minute" };
         const shotsMax = Number(comp?.shots) || 0;
@@ -359,7 +359,7 @@ function useConsumableItem(itemId, options = {}) {
       const targetWep = next.equipped.find(entry => entry.id === targetItemId);
       if (targetWep) {
         targetWep.loadedAmmo = item.name;
-        if ((spec.specializedAmmo.ammoFamily === "powerCell" || spec.specializedAmmo.projectileType) && typeof activeWeaponRule === "function" && typeof weaponPropertyProfile === "function" && typeof setWeaponLoadedShots === "function") {
+        if (spec.specializedAmmo.ammoFamily === "powerCell" || spec.specializedAmmo.projectileType) {
           const aw = activeWeaponRule(targetWep);
           const wp = aw.rule ? weaponPropertyProfile(aw.rule.properties) : null;
           if (wp?.reload > 0) setWeaponLoadedShots(targetWep, aw.modalModeName, wp.reload);
@@ -433,7 +433,7 @@ function openConsumableDialog(itemId, trigger, options = {}) {
   const hitDieSides = dominantHitDieSize(profile, session);
   const hitDiceCount = spec.hitDice || 1;
   const usesInfo = consumableUsesRemaining(item, spec);
-  const consRules = typeof resolveConsumableRules === "function" ? resolveConsumableRules(profile, session) : null;
+  const consRules = resolveConsumableRules(profile, session);
   const traumakitEnhList = (spec.traumakit && consRules?.traumakitEnhancements?.length) ? consRules.traumakitEnhancements : [];
   const traumakitEnh = traumakitEnhList.find(e => e.params?.tendDice) || traumakitEnhList[0] || null;
 
@@ -469,151 +469,149 @@ function openConsumableDialog(itemId, trigger, options = {}) {
   }
 
   // Live Explosives Mastery / Poisoner Mastery / Area Mastery combat modifiers
-  if (typeof resolveCombatEffects === "function") {
     const cEff = resolveCombatEffects(profile, session);
-    const prof = profile.proficiency || 2;
-    const itemDcInt = 8 + prof + modifier(scores.Intelligence || 10);
-    const isExplosive = Boolean(spec?.explosive ? spec.explosive.explosiveEligible : rule?.category === "Explosive");
-    const expDealsDamage = Boolean(spec?.explosive ? spec.explosive.damage : true);
-    const isExplosiveAmmo = Boolean(spec?.specializedAmmo?.explosiveEligible);
-    const isCanister = Boolean(spec?.areaAmmo?.areaScope === "canister");
-    const isPoison = Boolean(spec?.poisonEligible);
-    const isGunningAmmo = Boolean(spec?.specializedAmmo?.gunningEligible);
-    const rEff = typeof resolveResourceEffects === "function" ? resolveResourceEffects(profile, session) : null;
-    const expBonusUpg = (rEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "throw grenades and set mines" && u.newZone === "bonus");
-    const grenadeBonusUpg = (rEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "throw grenades" && u.newZone === "bonus");
-    const isGrenade = Boolean(spec?.explosive && (spec.explosive.explosiveKind === "grenade" || spec.explosive.explosiveKind === "thermalDetonator"));
-    const expReactUpg = (rEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "throw grenades and set mines" && u.newZone === "reaction");
-    const hasExpReact = Boolean(expReactUpg && typeof hasBonusAction === "function" && hasBonusAction(profile, session, "throw grenades and set mines", expReactUpg.source?.name || ""));
-    const hasExpBonus = Boolean(expBonusUpg || (isGrenade && grenadeBonusUpg));
-    const hasExpMax1 = Boolean(cEff?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "explosive" && Array.isArray(cm.maxDamageOnSaveRoll)));
-    const hasExpMastery = Boolean(cEff?.attackDamageMods?.some(am => String(am.scope || "").toLowerCase() === "explosive" && am.tradeoff));
-    if (spec.explosive) {
-      const ep = spec.explosive;
-      let throwAb = "Strength";
-      let throwMod = modifier(scores.Strength || 10);
-      if (ep.usesStrengthThrowRange && isGrenade) {
-        for (const wr of (cEff?.weaponRules || [])) {
-          if (wr.kind !== "grenadeThrowAbility" || !Array.isArray(wr.params?.abilities)) continue;
-          for (const ab of wr.params.abilities) {
-            const m = modifier(scores[ab] || 10);
-            if (m > throwMod) { throwMod = m; throwAb = ab; }
-          }
-        }
-      }
-      const throwFt = ep.usesStrengthThrowRange ? Math.max(5, 30 + throwMod * 5) : 0;
-      const baseExpDc = ep.saveDC || 14;
-      let effExpDc = (isExplosive && hasExpMastery) ? Math.max(baseExpDc, itemDcInt) : baseExpDc;
-      let expDcSource = (isExplosive && hasExpMastery && itemDcInt > baseExpDc) ? "Explosives Mastery" : "";
-      const castEffExp = typeof resolveCastingEffects === "function" ? resolveCastingEffects(profile, session) : null;
-      const castStatsExp = typeof castingStats === "function" ? castingStats(profile, session) : null;
-      for (const im of (castEffExp?.itemDCMods || [])) {
-        const sc = String(im.scope || "").toLowerCase();
-        if (sc && sc !== "explosive") continue;
-        if (im.dcFormula === "forceDC" && Number.isFinite(castStatsExp?.forceDC) && castStatsExp.forceDC > effExpDc) {
-          effExpDc = castStatsExp.forceDC;
-          expDcSource = im.label || im.sourceName || "Universal Force DC";
-        }
-      }
-      const deliveryLine = [
-        throwFt ? ("Throw range: " + throwFt + " ft (30 + 5 × " + throwAb + " mod)") : (ep.armingNote || ""),
-        ep.area || "",
-        ep.triggerNote || ""
-      ].filter(Boolean).join(" · ");
-      if (deliveryLine) {
-        const dMeta = appendText(body, "p", deliveryLine);
-        dMeta.className = "muted";
-      }
-      const effectLine = [
-        ep.saveAbility ? ("DC " + effExpDc + " " + ep.saveAbility + " save" + (expDcSource ? (" (" + expDcSource + ")") : "")) : "",
-        ep.damage ? (ep.damage + (ep.halfOnSuccess ? " (half on pass)" : "")) : "",
-        ep.onFailNote || "",
-        ep.areaHazard || "",
-        ep.specialNote || "",
-        ep.zeroHpEffect ? ("0 HP: " + ep.zeroHpEffect) : ""
-      ].filter(Boolean).join(" · ");
-      if (effectLine) {
-        const eMeta = appendText(body, "p", effectLine);
-        eMeta.className = "muted";
-      }
-    }
-    if (isExplosive && (hasExpBonus || hasExpReact || (hasExpMax1 && expDealsDamage))) {
-      const esSource = expReactUpg?.source?.name || expBonusUpg?.source?.name || (isGrenade ? grenadeBonusUpg?.source?.name : "") || "Explosives Style";
-      const esParts = [
-        hasExpReact ? "Reaction on your turn (upgraded from bonus action)" : (expBonusUpg ? "Bonus action (or reaction on your turn if already a bonus action)" : (isGrenade && grenadeBonusUpg ? "Throw grenades as a bonus action" : "")),
-        (hasExpMax1 && expDealsDamage) ? "Natural 1 save = max damage" : ""
-      ].filter(Boolean).join(" · ");
-      if (esParts) {
-        const esNote = appendText(body, "p", esSource + ": " + esParts + ".");
-        esNote.className = "muted";
-      }
-    } else if (isExplosiveAmmo && hasExpMax1) {
-      const esAmmoNote = appendText(body, "p", "Explosives Style: Natural 1 save = max damage" + (spec?.specializedAmmo?.projectileType === "rocket" ? " (Wretched Hives rocket extension)." : "."));
-      esAmmoNote.className = "muted";
-    }
-    if ((isExplosive || isExplosiveAmmo) && hasExpMastery) {
-      const baseExpDc = spec?.explosive?.saveDC || spec?.specializedAmmo?.saveDC || 14;
-      const mParts = [
-        "Save DC " + Math.max(baseExpDc, itemDcInt) + " (if higher than item DC)",
-        "Advantage on saves vs own explosives",
-        (isExplosiveAmmo || expDealsDamage) ? ("−" + prof + " DC for +" + prof + " damage") : ""
-      ].filter(Boolean).join(" · ");
-      const mNote = appendText(body, "p", "Explosives Mastery: " + mParts + ".");
-      mNote.className = "muted";
-    }
-    if (spec?.explosive?.explosiveKind === "grenade") {
-      const seenGrenadeLaunchers = new Set();
+  const prof = profile.proficiency || 2;
+  const itemDcInt = 8 + prof + modifier(scores.Intelligence || 10);
+  const isExplosive = Boolean(spec?.explosive ? spec.explosive.explosiveEligible : rule?.category === "Explosive");
+  const expDealsDamage = Boolean(spec?.explosive ? spec.explosive.damage : true);
+  const isExplosiveAmmo = Boolean(spec?.specializedAmmo?.explosiveEligible);
+  const isCanister = Boolean(spec?.areaAmmo?.areaScope === "canister");
+  const isPoison = Boolean(spec?.poisonEligible);
+  const isGunningAmmo = Boolean(spec?.specializedAmmo?.gunningEligible);
+  const rEff = resolveResourceEffects(profile, session);
+  const expBonusUpg = (rEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "throw grenades and set mines" && u.newZone === "bonus");
+  const grenadeBonusUpg = (rEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "throw grenades" && u.newZone === "bonus");
+  const isGrenade = Boolean(spec?.explosive && (spec.explosive.explosiveKind === "grenade" || spec.explosive.explosiveKind === "thermalDetonator"));
+  const expReactUpg = (rEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "throw grenades and set mines" && u.newZone === "reaction");
+  const hasExpReact = Boolean(expReactUpg && hasBonusAction(profile, session, "throw grenades and set mines", expReactUpg.source?.name || ""));
+  const hasExpBonus = Boolean(expBonusUpg || (isGrenade && grenadeBonusUpg));
+  const hasExpMax1 = Boolean(cEff?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "explosive" && Array.isArray(cm.maxDamageOnSaveRoll)));
+  const hasExpMastery = Boolean(cEff?.attackDamageMods?.some(am => String(am.scope || "").toLowerCase() === "explosive" && am.tradeoff));
+  if (spec.explosive) {
+    const ep = spec.explosive;
+    let throwAb = "Strength";
+    let throwMod = modifier(scores.Strength || 10);
+    if (ep.usesStrengthThrowRange && isGrenade) {
       for (const wr of (cEff?.weaponRules || [])) {
-        if (wr.kind !== "grenadeRange" || !wr.params) continue;
-        const src = wr.sourceName || wr.source?.name || "Launcher";
-        const key = normalizeName(src);
-        if (seenGrenadeLaunchers.has(key)) continue;
-        seenGrenadeLaunchers.add(key);
-        const gp = wr.params;
-        const rangeTxt = gp.short && gp.long ? (gp.short + "/" + gp.long + " ft") : "";
-        const extras = [
-          gp.minRange ? ("minimum range " + gp.minRange + " ft") : "",
-          gp.longRangeSaveAdv ? "targets have advantage on saves at long range" : ""
-        ].filter(Boolean);
-        const gNote = appendText(body, "p", src + " (grenade range): " + rangeTxt + (extras.length ? " (" + extras.join("; ") + ")" : "") + ".");
-        gNote.className = "muted";
+        if (wr.kind !== "grenadeThrowAbility" || !Array.isArray(wr.params?.abilities)) continue;
+        for (const ab of wr.params.abilities) {
+          const m = modifier(scores[ab] || 10);
+          if (m > throwMod) { throwMod = m; throwAb = ab; }
+        }
       }
     }
-    if (isCanister && cEff?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "canister" && Array.isArray(cm.maxDamageOnSaveRoll))) {
-      const asNote = appendText(body, "p", "Area Style: Natural 1 save = max damage · Bonus action to force a repeat save on success.");
-      asNote.className = "muted";
+    const throwFt = ep.usesStrengthThrowRange ? Math.max(5, 30 + throwMod * 5) : 0;
+    const baseExpDc = ep.saveDC || 14;
+    let effExpDc = (isExplosive && hasExpMastery) ? Math.max(baseExpDc, itemDcInt) : baseExpDc;
+    let expDcSource = (isExplosive && hasExpMastery && itemDcInt > baseExpDc) ? "Explosives Mastery" : "";
+    const castEffExp = resolveCastingEffects(profile, session);
+    const castStatsExp = castingStats(profile, session);
+    for (const im of (castEffExp?.itemDCMods || [])) {
+      const sc = String(im.scope || "").toLowerCase();
+      if (sc && sc !== "explosive") continue;
+      if (im.dcFormula === "forceDC" && Number.isFinite(castStatsExp?.forceDC) && castStatsExp.forceDC > effExpDc) {
+        effExpDc = castStatsExp.forceDC;
+        expDcSource = im.label || im.sourceName || "Universal Force DC";
+      }
     }
-    if (isCanister && cEff?.attackDamageMods?.some(am => String(am.scope || "").toLowerCase() === "canister" && am.tradeoff)) {
-      const baseDc = spec?.areaAmmo?.saveDC || 14;
-      const amNote = appendText(body, "p", "Area Mastery: Save DC " + Math.max(baseDc, itemDcInt) + " (if higher) · Cover −1 step (ignore 1/4) · −" + prof + " DC for +" + prof + " damage.");
-      amNote.className = "muted";
+    const deliveryLine = [
+      throwFt ? ("Throw range: " + throwFt + " ft (30 + 5 × " + throwAb + " mod)") : (ep.armingNote || ""),
+      ep.area || "",
+      ep.triggerNote || ""
+    ].filter(Boolean).join(" · ");
+    if (deliveryLine) {
+      const dMeta = appendText(body, "p", deliveryLine);
+      dMeta.className = "muted";
     }
-    if (isGunningAmmo && cEff?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "burstrapid" && Array.isArray(cm.maxDamageOnSaveRoll))) {
-      const gsNote = appendText(body, "p", "Gunning Style: Natural 1 save = max damage (Wretched Hives specialized ammunition extension).");
-      gsNote.className = "muted";
+    const effectLine = [
+      ep.saveAbility ? ("DC " + effExpDc + " " + ep.saveAbility + " save" + (expDcSource ? (" (" + expDcSource + ")") : "")) : "",
+      ep.damage ? (ep.damage + (ep.halfOnSuccess ? " (half on success)" : "")) : "",
+      ep.onFailNote || "",
+      ep.areaHazard || "",
+      ep.specialNote || "",
+      ep.zeroHpEffect ? ("0 HP: " + ep.zeroHpEffect) : ""
+    ].filter(Boolean).join(" · ");
+    if (effectLine) {
+      const eMeta = appendText(body, "p", effectLine);
+      eMeta.className = "muted";
     }
-    if (isGunningAmmo && cEff?.attackDamageMods?.some(am => String(am.scope || "").toLowerCase() === "burstrapid" && am.tradeoff)) {
-      const gmNote = appendText(body, "p", "Gunning Mastery: Extends to specialized power cells and slug cartridges (Wretched Hives).");
-      gmNote.className = "muted";
+  }
+  if (isExplosive && (hasExpBonus || hasExpReact || (hasExpMax1 && expDealsDamage))) {
+    const esSource = expReactUpg?.source?.name || expBonusUpg?.source?.name || (isGrenade ? grenadeBonusUpg?.source?.name : "") || "Explosives Style";
+    const esParts = [
+      hasExpReact ? "Reaction on your turn (upgraded from bonus action)" : (expBonusUpg ? "Bonus action (or reaction on your turn if already a bonus action)" : (isGrenade && grenadeBonusUpg ? "Throw grenades as a bonus action" : "")),
+      (hasExpMax1 && expDealsDamage) ? "Natural 1 save = max damage" : ""
+    ].filter(Boolean).join(" · ");
+    if (esParts) {
+      const esNote = appendText(body, "p", esSource + ": " + esParts + ".");
+      esNote.className = "muted";
     }
-    const poisonBonusUpg = (rEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "apply poison" && u.newZone === "bonus");
-    const poisonReactUpg = (rEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "apply poison" && u.newZone === "reaction");
-    const hasPoisonReact = Boolean(poisonReactUpg && typeof hasBonusAction === "function" && hasBonusAction(profile, session, "apply poison", poisonReactUpg.source?.name || ""));
-    const hasPoisonBonus = Boolean(poisonBonusUpg);
-    const hasPoisonMax1 = Boolean(cEff?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "poison" && Array.isArray(cm.maxDamageOnSaveRoll)));
-    if (isPoison && (hasPoisonBonus || hasPoisonReact || hasPoisonMax1)) {
-      const psSource = poisonReactUpg?.source?.name || poisonBonusUpg?.source?.name || "Poisoner Style";
-      const psParts = [
-        hasPoisonReact ? "Reaction on your turn to apply (upgraded from bonus action)" : (hasPoisonBonus ? "Bonus action to apply (or reaction on your turn if already a bonus action)" : ""),
-        hasPoisonMax1 ? "Natural 1 save = max damage" : ""
-      ].filter(Boolean).join(" · ");
-      const psNote = appendText(body, "p", psSource + ": " + psParts + ".");
-      psNote.className = "muted";
+  } else if (isExplosiveAmmo && hasExpMax1) {
+    const esAmmoNote = appendText(body, "p", "Explosives Style: Natural 1 save = max damage" + (spec?.specializedAmmo?.projectileType === "rocket" ? " (Wretched Hives rocket extension)." : "."));
+    esAmmoNote.className = "muted";
+  }
+  if ((isExplosive || isExplosiveAmmo) && hasExpMastery) {
+    const baseExpDc = spec?.explosive?.saveDC || spec?.specializedAmmo?.saveDC || 14;
+    const mParts = [
+      "Save DC " + Math.max(baseExpDc, itemDcInt) + " (if higher than item DC)",
+      "Advantage on saves vs own explosives",
+      (isExplosiveAmmo || expDealsDamage) ? ("−" + prof + " DC for +" + prof + " damage") : ""
+    ].filter(Boolean).join(" · ");
+    const mNote = appendText(body, "p", "Explosives Mastery: " + mParts + ".");
+    mNote.className = "muted";
+  }
+  if (spec?.explosive?.explosiveKind === "grenade") {
+    const seenGrenadeLaunchers = new Set();
+    for (const wr of (cEff?.weaponRules || [])) {
+      if (wr.kind !== "grenadeRange" || !wr.params) continue;
+      const src = wr.sourceName || wr.source?.name || "Launcher";
+      const key = normalizeName(src);
+      if (seenGrenadeLaunchers.has(key)) continue;
+      seenGrenadeLaunchers.add(key);
+      const gp = wr.params;
+      const rangeTxt = gp.short && gp.long ? (gp.short + "/" + gp.long + " ft") : "";
+      const extras = [
+        gp.minRange ? ("minimum range " + gp.minRange + " ft") : "",
+        gp.longRangeSaveAdv ? "targets have advantage on saves at long range" : ""
+      ].filter(Boolean);
+      const gNote = appendText(body, "p", src + " (grenade range): " + rangeTxt + (extras.length ? " (" + extras.join("; ") + ")" : "") + ".");
+      gNote.className = "muted";
     }
-    if (isPoison && cEff?.attackDamageMods?.some(am => String(am.scope || "").toLowerCase() === "poison" && am.tradeoff)) {
-      const mNote = appendText(body, "p", "Poisoner Mastery: Save DC " + Math.max(14, itemDcInt) + " (if higher) · +1 extra hit/ammo · Poisoned targets have disadvantage on saves · −" + prof + " DC for +" + (2 * prof) + " damage.");
-      mNote.className = "muted";
-    }
+  }
+  if (isCanister && cEff?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "canister" && Array.isArray(cm.maxDamageOnSaveRoll))) {
+    const asNote = appendText(body, "p", "Area Style: Natural 1 save = max damage · Bonus action to force a repeat save on success.");
+    asNote.className = "muted";
+  }
+  if (isCanister && cEff?.attackDamageMods?.some(am => String(am.scope || "").toLowerCase() === "canister" && am.tradeoff)) {
+    const baseDc = spec?.areaAmmo?.saveDC || 14;
+    const amNote = appendText(body, "p", "Area Mastery: Save DC " + Math.max(baseDc, itemDcInt) + " (if higher) · Cover −1 step (ignore 1/4) · −" + prof + " DC for +" + prof + " damage.");
+    amNote.className = "muted";
+  }
+  if (isGunningAmmo && cEff?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "burstrapid" && Array.isArray(cm.maxDamageOnSaveRoll))) {
+    const gsNote = appendText(body, "p", "Gunning Style: Natural 1 save = max damage (Wretched Hives specialized ammunition extension).");
+    gsNote.className = "muted";
+  }
+  if (isGunningAmmo && cEff?.attackDamageMods?.some(am => String(am.scope || "").toLowerCase() === "burstrapid" && am.tradeoff)) {
+    const gmNote = appendText(body, "p", "Gunning Mastery: Extends to specialized power cells and slug cartridges (Wretched Hives).");
+    gmNote.className = "muted";
+  }
+  const poisonBonusUpg = (rEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "apply poison" && u.newZone === "bonus");
+  const poisonReactUpg = (rEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "apply poison" && u.newZone === "reaction");
+  const hasPoisonReact = Boolean(poisonReactUpg && hasBonusAction(profile, session, "apply poison", poisonReactUpg.source?.name || ""));
+  const hasPoisonBonus = Boolean(poisonBonusUpg);
+  const hasPoisonMax1 = Boolean(cEff?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "poison" && Array.isArray(cm.maxDamageOnSaveRoll)));
+  if (isPoison && (hasPoisonBonus || hasPoisonReact || hasPoisonMax1)) {
+    const psSource = poisonReactUpg?.source?.name || poisonBonusUpg?.source?.name || "Poisoner Style";
+    const psParts = [
+      hasPoisonReact ? "Reaction on your turn to apply (upgraded from bonus action)" : (hasPoisonBonus ? "Bonus action to apply (or reaction on your turn if already a bonus action)" : ""),
+      hasPoisonMax1 ? "Natural 1 save = max damage" : ""
+    ].filter(Boolean).join(" · ");
+    const psNote = appendText(body, "p", psSource + ": " + psParts + ".");
+    psNote.className = "muted";
+  }
+  if (isPoison && cEff?.attackDamageMods?.some(am => String(am.scope || "").toLowerCase() === "poison" && am.tradeoff)) {
+    const mNote = appendText(body, "p", "Poisoner Mastery: Save DC " + Math.max(14, itemDcInt) + " (if higher) · +1 extra hit/ammo · Poisoned targets have disadvantage on saves · −" + prof + " DC for +" + (2 * prof) + " damage.");
+    mNote.className = "muted";
   }
 
   // Area ammunition combat readout + launcher proficiency check
@@ -621,7 +619,7 @@ function openConsumableDialog(itemId, trigger, options = {}) {
     const aa = spec.areaAmmo;
     const aaReadout = [
       aa.saveDC && aa.saveAbility ? ("DC " + aa.saveDC + " " + aa.saveAbility + " save") : "",
-      aa.damage ? (aa.damage + (aa.halfOnSuccess ? " (half on pass)" : "")) : "",
+      aa.damage ? (aa.damage + (aa.halfOnSuccess ? " (half on success)" : "")) : "",
       aa.onFailNote || "",
       aa.specialNote || "",
       aa.zeroHpEffect ? ("0 HP: " + aa.zeroHpEffect) : ""
@@ -630,7 +628,7 @@ function openConsumableDialog(itemId, trigger, options = {}) {
       const aaMeta = appendText(body, "p", aaReadout);
       aaMeta.className = "muted";
     }
-    if (aa.proficiencyWeapon && typeof isWeaponProficient === "function") {
+    if (aa.proficiencyWeapon) {
       const launcherRule = itemRule(aa.proficiencyWeapon);
       if (launcherRule && !isWeaponProficient(profile, session, launcherRule)) {
         const profWarn = appendText(body, "p", "Not proficient with " + aa.proficiencyWeapon + ": disadvantage on damage rolls.");
@@ -699,13 +697,13 @@ function openConsumableDialog(itemId, trigger, options = {}) {
   if (spec.weaponTarget) {
     for (const eq of session.equipped) {
       if (eq.stored) continue;
-      const wRule = typeof activeWeaponRule === "function" ? activeWeaponRule(eq).rule : itemRule(eq.name, eq);
+      const wRule = activeWeaponRule(eq).rule;
       if (spec.enhancement) {
-        if (typeof isWeaponCompatibleWithEnhancement === "function" ? isWeaponCompatibleWithEnhancement(wRule, eq, spec.enhancement) : (wRule?.category === "Weapon")) {
+        if (isWeaponCompatibleWithEnhancement(wRule, eq, spec.enhancement)) {
           targetOptions.push({ value: "weapon:" + eq.id, itemId: eq.id, label: eq.name });
         }
       } else if (spec.specializedAmmo) {
-        if (typeof isWeaponCompatibleWithSpecializedAmmo === "function" && isWeaponCompatibleWithSpecializedAmmo(wRule, spec.specializedAmmo)) {
+        if (isWeaponCompatibleWithSpecializedAmmo(wRule, spec.specializedAmmo)) {
           targetOptions.push({ value: "weapon:" + eq.id, itemId: eq.id, label: eq.name });
         }
       } else if (spec.poisonEligible) {
@@ -854,7 +852,7 @@ function openConsumableDialog(itemId, trigger, options = {}) {
   recipientInput.maxLength = 120;
   recipientInput.placeholder = (spec.verb === "Throw" || spec.verb === "Set" || spec.verb === "Install") ? "Area or target note" : "Optional note";
 
-  const trackDefault = typeof isEquipmentConsumptionTracked === "function" ? isEquipmentConsumptionTracked(session) : true;
+  const trackDefault = isEquipmentConsumptionTracked(session);
   const consumeRow = appendText(body, "label", "");
   consumeRow.className = "row";
   const consumeInput = document.createElement("input");
@@ -1040,7 +1038,7 @@ function openPoisonApplyDialog(poisonApplySpec, ag, linkedRes, trigger, options 
   const abName = poisonApplySpec.damageAbility || "Intelligence";
   const abMod = modifier(scores[abName] || 10);
   const saveDC = 8 + prof + abMod;
-  const clsLvl = poisonApplySpec.className && typeof classLevelOf === "function"
+  const clsLvl = poisonApplySpec.className
     ? (classLevelOf(profile, poisonApplySpec.className) || profile.level || 1)
     : (profile.level || 1);
   let dmgDice = "1d4";
@@ -1090,7 +1088,7 @@ function openPoisonApplyDialog(poisonApplySpec, ag, linkedRes, trigger, options 
   const targetOptions = [];
   for (const eq of session.equipped || []) {
     if (!eq || eq.stored) continue;
-    const wRule = typeof activeWeaponRule === "function" ? activeWeaponRule(eq).rule : itemRule(eq.name, eq);
+    const wRule = activeWeaponRule(eq).rule;
     if (isWeaponCompatibleWithPoison(wRule, poisonApplySpec, eq)) {
       targetOptions.push({ value: "weapon:" + eq.id, itemId: eq.id, label: eq.name });
     }
@@ -1132,8 +1130,8 @@ function openPoisonApplyDialog(poisonApplySpec, ag, linkedRes, trigger, options 
         const targetWep = next.equipped.find(entry => entry.id === targetItemId);
         if (targetWep) {
           next.consumableEffects = (next.consumableEffects || []).filter(ce => !(ce.targetItemId === targetWep.id && normalizeName(ce.name) === normalizeName(poisonName)));
-          const targetWepRule = typeof activeWeaponRule === "function" ? activeWeaponRule(targetWep).rule : itemRule(targetWep.name, targetWep);
-          const comp = typeof weaponPoisonCompartmentSpec === "function" ? weaponPoisonCompartmentSpec(targetWepRule) : null;
+          const targetWepRule = activeWeaponRule(targetWep).rule;
+          const comp = weaponPoisonCompartmentSpec(targetWepRule);
           const effDur = comp?.duration || poisonApplySpec.duration || "1 minute";
           const effDurSpec = comp?.durationSpec || poisonApplySpec.durationSpec || { anchor: "timed", value: 1, unit: "minute" };
           const shotsMax = Number(comp?.shots) || 0;

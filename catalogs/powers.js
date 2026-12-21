@@ -448,7 +448,8 @@ const SW5E_POWERS = [
           }
         },
         "scaledCondition": "when the hit target forces you to make a saving throw before the start of your next turn (ends power & deals {retaliateDice} psychic)",
-        "scaledPillLabel": "+1d4 save vs target ({retaliateDice} psychic)"
+        "scaledPillLabel": "+1d4 save vs target ({retaliateDice} psychic)",
+        "triggerOn": "hit"
       },
       {
         "type": "contextualNote",
@@ -482,7 +483,8 @@ const SW5E_POWERS = [
           }
         },
         "scaledText": "If the hit target forces you to make a saving throw before the start of your next turn, add 1d4 to your save and the target takes {retaliateDice} psychic damage; power then ends.",
-        "scaledPillLabel": "+1d4 save vs target ({retaliateDice} psychic)"
+        "scaledPillLabel": "+1d4 save vs target ({retaliateDice} psychic)",
+        "triggerOn": "hit"
       }
     ],
     "combat": {
@@ -520,7 +522,8 @@ const SW5E_POWERS = [
               ]
             ]
           },
-          "scaledLabel": "extra on melee hit"
+          "scaledLabel": "extra on melee hit",
+          "phase": "onHit"
         },
         {
           "kind": "damage",
@@ -545,11 +548,14 @@ const SW5E_POWERS = [
                 4
               ]
             ]
-          }
+          },
+          "phase": "secondary",
+          "trigger": "targetForcesSave"
         }
       ],
       "attackMode": "melee",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "onMiss": "none"
     },
     "source": "Expanded Content",
     "durationSpec": {
@@ -1215,7 +1221,8 @@ const SW5E_POWERS = [
               ]
             ]
           },
-          "scaledLabel": "extra on melee hit"
+          "scaledLabel": "extra on melee hit",
+          "phase": "onHit"
         },
         {
           "kind": "damage",
@@ -1240,11 +1247,14 @@ const SW5E_POWERS = [
                 4
               ]
             ]
-          }
+          },
+          "phase": "secondary",
+          "trigger": "targetMoves"
         }
       ],
       "attackMode": "melee",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "onMiss": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -1596,7 +1606,8 @@ const SW5E_POWERS = [
               ]
             ]
           },
-          "scaledLabel": "extra on melee hit"
+          "scaledLabel": "extra on melee hit",
+          "phase": "onHit"
         },
         {
           "kind": "damage",
@@ -1622,11 +1633,14 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "phase": "secondary",
+          "trigger": "leapNearby"
         }
       ],
       "attackMode": "melee",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "onMiss": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -1754,7 +1768,8 @@ const SW5E_POWERS = [
               ]
             ]
           },
-          "scaledLabel": "extra on melee hit"
+          "scaledLabel": "extra on melee hit",
+          "phase": "onHit"
         },
         {
           "kind": "damage",
@@ -1779,11 +1794,14 @@ const SW5E_POWERS = [
                 4
               ]
             ]
-          }
+          },
+          "phase": "secondary",
+          "trigger": "optionalSelfDamage"
         }
       ],
       "attackMode": "melee",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "onMiss": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -2014,7 +2032,8 @@ const SW5E_POWERS = [
               ]
             ]
           },
-          "scaledLabel": "extra on melee hit"
+          "scaledLabel": "extra on melee hit",
+          "phase": "onHit"
         },
         {
           "kind": "damage",
@@ -2039,11 +2058,14 @@ const SW5E_POWERS = [
                 4
               ]
             ]
-          }
+          },
+          "phase": "secondary",
+          "trigger": "targetSpeaks"
         }
       ],
       "attackMode": "melee",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "onMiss": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -3039,7 +3061,8 @@ const SW5E_POWERS = [
               ]
             ]
           },
-          "scaledLabel": "extra on melee hit"
+          "scaledLabel": "extra on melee hit",
+          "phase": "onHit"
         },
         {
           "kind": "damage",
@@ -3064,11 +3087,14 @@ const SW5E_POWERS = [
                 4
               ]
             ]
-          }
+          },
+          "phase": "secondary",
+          "trigger": "hostileEndsTurnNear"
         }
       ],
       "attackMode": "melee",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "onMiss": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -5340,6 +5366,29 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         }
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Hex",
+        "cadence": "unlimited",
+        "summary": "On a hit against the cursed target: deal +1d6 necrotic damage.",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "any",
+          "hideInFreeAction": true
+        },
+        "damage": {
+          "diceCount": 1,
+          "dieSize": 6,
+          "damageType": "necrotic",
+          "doublesOnCrit": true
+        },
+        "durationSpec": {
+          "anchor": "instant"
+        }
       }
     ],
     "combat": {
@@ -5585,12 +5634,46 @@ const SW5E_POWERS = [
         "name": "Instinctive Movement · Speed Points",
         "max": 2,
         "recharge": "trigger"
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Instinctive Movement Charge",
+        "cadence": "oncePerTurn",
+        "summary": "After moving at least 20 ft straight toward a creature, your first melee weapon hit on the same turn deals an extra 1d4 weapon damage (+1d4/slot above 1st).",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "melee",
+          "hideInFreeAction": true
+        },
+        "castScaling": {
+          "chargeDice": {
+            "mode": "upcast_dice",
+            "baseCount": 1,
+            "dieSize": 4,
+            "baseLevel": 1,
+            "everyLevels": 1,
+            "dicePerStep": 1
+          }
+        },
+        "scaledSummary": "After moving at least 20 ft straight toward a creature, your first melee weapon hit on the same turn deals an extra {chargeDice} weapon damage.",
+        "damage": {
+          "formula": "1d4",
+          "damageType": "weapon",
+          "doublesOnCrit": true,
+          "scaledFormula": "{chargeDice}"
+        },
+        "durationSpec": {
+          "anchor": "instant"
+        }
       }
     ],
     "combat": {
-      "delivery": "weapon_attack",
+      "delivery": "none",
       "hasSave": false,
-      "hasAttack": true,
+      "hasAttack": false,
       "hasArea": false,
       "hasDamage": true,
       "hasHealing": false,
@@ -5612,9 +5695,7 @@ const SW5E_POWERS = [
             "perStepDice": 1
           }
         }
-      ],
-      "attackMode": "melee",
-      "attackKind": "weapon"
+      ]
     },
     "source": "Expanded Content",
     "durationSpec": {
@@ -5830,6 +5911,30 @@ const SW5E_POWERS = [
         "doublesOnCrit": true,
         "cadence": "oncePerTurn",
         "condition": "once before power ends on one weapon attack on your turn (grants advantage; +30 ft walking speed until end of that turn whether you hit or miss)"
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Phasestrike",
+        "cadence": "oncePerTurn",
+        "summary": "Once before the power ends: gain advantage on one weapon attack on your turn, deal +1d8 force damage on a hit, and gain +30 ft walking speed until the end of that turn whether you hit or miss.",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "weaponRider": {
+          "phase": "preAttack",
+          "weaponScope": "any",
+          "hideInFreeAction": true
+        },
+        "rollModeMod": "advantage",
+        "damage": {
+          "diceCount": 1,
+          "dieSize": 8,
+          "damageType": "force",
+          "doublesOnCrit": true
+        },
+        "durationSpec": {
+          "anchor": "endOfOwnTurn"
+        }
       }
     ],
     "combat": {
@@ -6045,8 +6150,8 @@ const SW5E_POWERS = [
       }
     ],
     "combat": {
-      "delivery": "save",
-      "hasSave": true,
+      "delivery": "none",
+      "hasSave": false,
       "hasAttack": false,
       "hasArea": false,
       "hasDamage": true,
@@ -6083,9 +6188,7 @@ const SW5E_POWERS = [
             "perStepDice": 1
           }
         }
-      ],
-      "saveAbility": "Dexterity",
-      "saveEffect": "none"
+      ]
     },
     "source": "Expanded Content",
     "durationSpec": {
@@ -9982,7 +10085,8 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         },
-        "note": "On hit + failed Strength save, target is knocked prone."
+        "note": "On hit + failed Strength save, target is knocked prone.",
+        "triggerOn": "hit"
       }
     ],
     "combat": {
@@ -10008,13 +10112,15 @@ const SW5E_POWERS = [
             "baseLevel": 2,
             "stepLevels": 2,
             "perStepDice": 1
-          }
+          },
+          "phase": "onHit"
         }
       ],
       "saveAbility": "Strength",
       "attackMode": "melee",
       "attackKind": "weapon",
-      "saveEffect": "none"
+      "saveEffect": "none",
+      "onMiss": "none"
     },
     "source": "Expanded Content",
     "durationSpec": {
@@ -10564,17 +10670,22 @@ const SW5E_POWERS = [
         "name": "Art of Movement Strike",
         "cadence": "oncePerTurn",
         "summary": "Once before the power ends (on your turn): gain advantage on one weapon attack (+1d10 force on hit); hit or miss, gain flying speed equal to walking speed until the end of that turn.",
-        "resolutionKind": "delegated",
+        "resolutionKind": "targeted",
         "targetScope": "hostile",
-        "delegateTo": "weaponAttack",
-        "durationSpec": {
-          "anchor": "endOfOwnTurn"
+        "weaponRider": {
+          "phase": "preAttack",
+          "weaponScope": "any",
+          "hideInFreeAction": true
         },
+        "rollModeMod": "advantage",
         "damage": {
           "diceCount": 1,
           "dieSize": 10,
           "damageType": "force",
           "doublesOnCrit": true
+        },
+        "durationSpec": {
+          "anchor": "endOfOwnTurn"
         },
         "onMiss": {
           "note": "Gain a flying speed equal to your walking speed until the end of that turn."
@@ -11220,6 +11331,40 @@ const SW5E_POWERS = [
         },
         "auraRadius": "10 feet",
         "note": "Chosen visible creatures starting their turn within 10 feet gain 1 slowed level until the start of your next turn."
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Dark Aura",
+        "cadence": "unlimited",
+        "summary": "On a hit against a creature within 10 ft: +1d8 necrotic damage (+1d8 per 2 slots above 3rd), and the target cannot regain hit points until the start of your next turn.",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "any",
+          "hideInFreeAction": true
+        },
+        "castScaling": {
+          "extraDice": {
+            "mode": "upcast_dice",
+            "baseLevel": 3,
+            "everyLevels": 2,
+            "baseCount": 1,
+            "dieSize": 8,
+            "dicePerStep": 1
+          }
+        },
+        "scaledSummary": "On a hit against a creature within 10 ft: +{extraDice} necrotic damage, and the target cannot regain hit points until the start of your next turn.",
+        "damage": {
+          "formula": "1d8",
+          "damageType": "necrotic",
+          "doublesOnCrit": true,
+          "scaledFormula": "{extraDice}"
+        },
+        "durationSpec": {
+          "anchor": "startOfSourceNextTurn"
+        }
       }
     ],
     "combat": {
@@ -14469,7 +14614,9 @@ const SW5E_POWERS = [
             "dicePerStep": 1
           }
         },
-        "scaledNote": "+{extraDice} weapon damage per melee hit while moving (Strength save DC {forceDC} or prone/push 5 ft)."
+        "scaledNote": "+{extraDice} weapon damage per melee hit while moving (Strength save DC {forceDC} or prone/push 5 ft).",
+        "condition": "on melee weapon hit against a creature you moved within 5 ft of for the first time this turn (+1d6/slot above 4th; Strength save or prone/push 5 ft)",
+        "scaledCondition": "on melee weapon hit against a creature you moved within 5 ft of for the first time this turn (+{extraDice}; Strength save DC {forceDC} or prone/push 5 ft)"
       },
       {
         "type": "contextualNote",
@@ -14478,12 +14625,50 @@ const SW5E_POWERS = [
         "text": "Until the end of your turn, your movement does not provoke opportunity attacks.",
         "pillLabel": "No opportunity attacks",
         "pillTone": "bonus"
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Saber Onslaught Strike",
+        "cadence": "unlimited",
+        "summary": "On a melee weapon hit against a creature you moved within 5 ft of for the first time this turn: +1d6 weapon damage (+1d6/slot above 4th) and Strength saving throw DC {forceDC} or knock prone / push 5 ft away.",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "melee",
+          "hideInFreeAction": true
+        },
+        "castScaling": {
+          "extraDice": {
+            "mode": "upcast_dice",
+            "baseLevel": 4,
+            "everyLevels": 1,
+            "baseCount": 1,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledSummary": "On a melee weapon hit against a creature you moved within 5 ft of for the first time this turn: +{extraDice} weapon damage and Strength saving throw DC {forceDC} or knock prone / push 5 ft away.",
+        "damage": {
+          "formula": "1d6",
+          "damageType": "weapon",
+          "doublesOnCrit": true,
+          "scaledFormula": "{extraDice}"
+        },
+        "save": {
+          "ability": "Strength",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "instant"
+        }
       }
     ],
     "combat": {
-      "delivery": "weapon_attack",
-      "hasSave": true,
-      "hasAttack": true,
+      "delivery": "none",
+      "hasSave": false,
+      "hasAttack": false,
       "hasArea": true,
       "hasDamage": true,
       "hasHealing": false,
@@ -14505,11 +14690,7 @@ const SW5E_POWERS = [
             "perStepDice": 1
           }
         }
-      ],
-      "saveAbility": "Strength",
-      "attackMode": "melee",
-      "attackKind": "weapon",
-      "saveEffect": "none"
+      ]
     },
     "source": "Expanded Content",
     "durationSpec": {
@@ -20435,7 +20616,8 @@ const SW5E_POWERS = [
               ]
             ]
           },
-          "scaledLabel": "extra on melee hit"
+          "scaledLabel": "extra on melee hit",
+          "phase": "onHit"
         },
         {
           "kind": "damage",
@@ -20460,11 +20642,14 @@ const SW5E_POWERS = [
                 4
               ]
             ]
-          }
+          },
+          "phase": "secondary",
+          "trigger": "targetGrapple"
         }
       ],
       "attackMode": "melee",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "onMiss": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -20740,7 +20925,8 @@ const SW5E_POWERS = [
             ]
           }
         },
-        "scaledNote": "Target hit by ranged weapon attack becomes Ignited ({ignitedDmg} fire damage at start of its turn until extinguished)."
+        "scaledNote": "Target hit by ranged weapon attack becomes Ignited ({ignitedDmg} fire damage at start of its turn until extinguished).",
+        "triggerOn": "hit"
       }
     ],
     "combat": {
@@ -20778,7 +20964,8 @@ const SW5E_POWERS = [
               ]
             ]
           },
-          "scaledLabel": "extra on ranged hit"
+          "scaledLabel": "extra on ranged hit",
+          "phase": "onHit"
         },
         {
           "kind": "damage",
@@ -20804,11 +20991,14 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "phase": "secondary",
+          "trigger": "targetTurnStart"
         }
       ],
       "attackMode": "ranged",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "onMiss": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -21619,7 +21809,8 @@ const SW5E_POWERS = [
       "canExtend": false,
       "rolls": [],
       "attackMode": "melee",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "onMiss": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -21808,7 +21999,8 @@ const SW5E_POWERS = [
               ]
             ]
           },
-          "scaledLabel": "extra on melee hit"
+          "scaledLabel": "extra on melee hit",
+          "phase": "onHit"
         },
         {
           "kind": "damage",
@@ -21833,11 +22025,14 @@ const SW5E_POWERS = [
                 4
               ]
             ]
-          }
+          },
+          "phase": "secondary",
+          "trigger": "targetTakesReaction"
         }
       ],
       "attackMode": "melee",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "onMiss": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -22791,7 +22986,8 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "endOfTargetTurn"
         },
-        "note": "On a hit, target gains 1 slowed level until the end of its turn."
+        "note": "On a hit, target gains 1 slowed level until the end of its turn.",
+        "triggerOn": "hit"
       }
     ],
     "combat": {
@@ -22829,11 +23025,13 @@ const SW5E_POWERS = [
               ]
             ]
           },
-          "scaledLabel": "extra on ranged hit"
+          "scaledLabel": "extra on ranged hit",
+          "phase": "onHit"
         }
       ],
       "attackMode": "ranged",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "onMiss": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -22911,7 +23109,8 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "startOfSourceNextTurn"
         },
-        "note": "On a hit, target gains 1 slowed level until the start of your next turn."
+        "note": "On a hit, target gains 1 slowed level until the start of your next turn.",
+        "triggerOn": "hit"
       }
     ],
     "combat": {
@@ -22949,7 +23148,8 @@ const SW5E_POWERS = [
               ]
             ]
           },
-          "scaledLabel": "extra on melee hit"
+          "scaledLabel": "extra on melee hit",
+          "phase": "onHit"
         },
         {
           "kind": "damage",
@@ -22974,11 +23174,14 @@ const SW5E_POWERS = [
                 4
               ]
             ]
-          }
+          },
+          "phase": "secondary",
+          "trigger": "targetStaysStill"
         }
       ],
       "attackMode": "melee",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "onMiss": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -23107,7 +23310,8 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "startOfSourceNextTurn"
         },
-        "note": "If the hit target willingly moves before the start of your next turn, it becomes deafened until the start of your next turn, and the power ends."
+        "note": "If the hit target willingly moves before the start of your next turn, it becomes deafened until the start of your next turn, and the power ends.",
+        "triggerOn": "secondaryTrigger"
       }
     ],
     "combat": {
@@ -23145,7 +23349,8 @@ const SW5E_POWERS = [
               ]
             ]
           },
-          "scaledLabel": "extra on ranged hit"
+          "scaledLabel": "extra on ranged hit",
+          "phase": "onHit"
         },
         {
           "kind": "damage",
@@ -23171,11 +23376,14 @@ const SW5E_POWERS = [
                 3
               ]
             ]
-          }
+          },
+          "phase": "secondary",
+          "trigger": "targetMoves"
         }
       ],
       "attackMode": "ranged",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "onMiss": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -23279,7 +23487,8 @@ const SW5E_POWERS = [
               ]
             ]
           },
-          "scaledLabel": "extra on melee hit"
+          "scaledLabel": "extra on melee hit",
+          "phase": "onHit"
         },
         {
           "kind": "damage",
@@ -23304,11 +23513,14 @@ const SW5E_POWERS = [
                 4
               ]
             ]
-          }
+          },
+          "phase": "secondary",
+          "trigger": "hostileEndsTurnNear"
         }
       ],
       "attackMode": "melee",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "onMiss": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -23592,7 +23804,8 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "endOfSourceNextTurn"
         },
-        "note": "On a hit, target becomes shocked until the end of your next turn."
+        "note": "On a hit, target becomes shocked until the end of your next turn.",
+        "triggerOn": "hit"
       }
     ],
     "combat": {
@@ -23630,7 +23843,8 @@ const SW5E_POWERS = [
               ]
             ]
           },
-          "scaledLabel": "extra on ranged hit"
+          "scaledLabel": "extra on ranged hit",
+          "phase": "onHit"
         },
         {
           "kind": "damage",
@@ -23655,11 +23869,14 @@ const SW5E_POWERS = [
                 4
               ]
             ]
-          }
+          },
+          "phase": "secondary",
+          "trigger": "shockedNearby"
         }
       ],
       "attackMode": "ranged",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "onMiss": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -23736,11 +23953,13 @@ const SW5E_POWERS = [
               ]
             ]
           },
-          "scaledLabel": "extra on ranged hit"
+          "scaledLabel": "extra on ranged hit",
+          "phase": "onHit"
         }
       ],
       "attackMode": "ranged",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "onMiss": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -24088,7 +24307,8 @@ const SW5E_POWERS = [
               ]
             ]
           },
-          "scaledLabel": "extra on melee hit"
+          "scaledLabel": "extra on melee hit",
+          "phase": "onHit"
         },
         {
           "kind": "damage",
@@ -24113,11 +24333,15 @@ const SW5E_POWERS = [
                 4
               ]
             ]
-          }
+          },
+          "phase": "secondary",
+          "trigger": "attackerHidden",
+          "doublesOnCrit": true
         }
       ],
       "attackMode": "melee",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "onMiss": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -24190,13 +24414,15 @@ const SW5E_POWERS = [
               ]
             ]
           },
-          "scaledLabel": "extra on ranged hit (10-ft Strength save pull)"
+          "scaledLabel": "extra on ranged hit (10-ft Strength save pull)",
+          "phase": "onHit"
         }
       ],
       "saveAbility": "Strength",
       "attackMode": "ranged",
       "attackKind": "weapon",
-      "saveEffect": "none"
+      "saveEffect": "none",
+      "onMiss": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -24363,11 +24589,14 @@ const SW5E_POWERS = [
                 4
               ]
             ]
-          }
+          },
+          "phase": "secondary",
+          "trigger": "firstDamageDealt"
         }
       ],
       "attackMode": "ranged",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "onMiss": "none"
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -24447,11 +24676,13 @@ const SW5E_POWERS = [
               ]
             ]
           },
-          "scaledLabel": "extra on melee hit"
+          "scaledLabel": "extra on melee hit",
+          "phase": "onHit"
         }
       ],
       "attackMode": "melee",
-      "attackKind": "weapon"
+      "attackKind": "weapon",
+      "onMiss": "none"
     },
     "source": "Expanded Content",
     "durationSpec": {
@@ -24629,6 +24860,40 @@ const SW5E_POWERS = [
           }
         },
         "scaledNote": "First melee hit on next turn deals +{extraDice} $choice damage, then the power ends."
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Absorb Energy",
+        "cadence": "oncePerTurn",
+        "summary": "First melee hit on your next turn deals +1d6 $choice damage (+1d6/slot above 1st), then the power ends.",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "melee",
+          "hideInFreeAction": true
+        },
+        "castScaling": {
+          "extraDice": {
+            "mode": "upcast_dice",
+            "baseLevel": 1,
+            "everyLevels": 1,
+            "baseCount": 1,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledSummary": "First melee hit on your next turn deals +{extraDice} $choice damage, then the power ends.",
+        "damage": {
+          "formula": "1d6",
+          "damageType": "$choice",
+          "doublesOnCrit": true,
+          "scaledFormula": "{extraDice}"
+        },
+        "durationSpec": {
+          "anchor": "instant"
+        }
       }
     ],
     "combat": {
@@ -25640,11 +25905,49 @@ const SW5E_POWERS = [
           }
         },
         "scaledCondition": "next weapon hit (+{extraDice} cold; Strength saving throw or 1 slowed level)"
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Cryogenic Blow",
+        "cadence": "oncePerTurn",
+        "summary": "Next weapon hit deals +1d6 cold damage (+1d6/slot above 1st) and target makes a Strength saving throw DC {techDC} or gains 1 slowed level for the duration (repeat Strength saving throw at start of each turn).",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "any",
+          "hideInFreeAction": true
+        },
+        "castScaling": {
+          "extraDice": {
+            "mode": "upcast_dice",
+            "baseLevel": 1,
+            "everyLevels": 1,
+            "baseCount": 1,
+            "dieSize": 6,
+            "dicePerStep": 1
+          }
+        },
+        "scaledSummary": "Next weapon hit deals +{extraDice} cold damage and target makes a Strength saving throw DC {techDC} or gains 1 slowed level for the duration (repeat Strength saving throw at start of each turn).",
+        "damage": {
+          "formula": "1d6",
+          "damageType": "cold",
+          "doublesOnCrit": true,
+          "scaledFormula": "{extraDice}"
+        },
+        "save": {
+          "ability": "Strength",
+          "saveEffect": "none"
+        },
+        "durationSpec": {
+          "anchor": "instant"
+        }
       }
     ],
     "combat": {
-      "delivery": "save",
-      "hasSave": true,
+      "delivery": "none",
+      "hasSave": false,
       "hasAttack": false,
       "hasArea": false,
       "hasDamage": true,
@@ -25667,9 +25970,7 @@ const SW5E_POWERS = [
             "perStepDice": 1
           }
         }
-      ],
-      "saveAbility": "Strength",
-      "saveEffect": "none"
+      ]
     },
     "source": "Expanded Content",
     "durationSpec": {
@@ -28689,6 +28990,30 @@ const SW5E_POWERS = [
         "durationSpec": {
           "anchor": "instant"
         }
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Target Lock",
+        "cadence": "unlimited",
+        "summary": "Before attacking the locked quarry: ignore 1/4, 1/2, and 3/4 cover (and see quarry if invisible), and deal +1d6 weapon damage on a hit.",
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "weaponRider": {
+          "phase": "preAttack",
+          "weaponScope": "any",
+          "hideInFreeAction": true
+        },
+        "coverReduction": 3,
+        "damage": {
+          "diceCount": 1,
+          "dieSize": 6,
+          "damageType": "weapon",
+          "doublesOnCrit": true
+        },
+        "durationSpec": {
+          "anchor": "instant"
+        }
       }
     ],
     "combat": {
@@ -30084,9 +30409,9 @@ const SW5E_POWERS = [
       }
     ],
     "combat": {
-      "delivery": "weapon_attack",
-      "hasSave": true,
-      "hasAttack": true,
+      "delivery": "none",
+      "hasSave": false,
+      "hasAttack": false,
       "hasArea": true,
       "hasDamage": true,
       "hasHealing": false,
@@ -30136,11 +30461,7 @@ const SW5E_POWERS = [
             "perStepFlat": 1
           }
         }
-      ],
-      "saveAbility": "Dexterity",
-      "attackMode": "ranged",
-      "attackKind": "weapon",
-      "saveEffect": "half"
+      ]
     },
     "source": "Expanded Content",
     "durationSpec": {
@@ -33456,9 +33777,9 @@ const SW5E_POWERS = [
       }
     ],
     "combat": {
-      "delivery": "weapon_attack",
+      "delivery": "none",
       "hasSave": false,
-      "hasAttack": true,
+      "hasAttack": false,
       "hasArea": false,
       "hasDamage": true,
       "hasHealing": false,
@@ -33474,9 +33795,7 @@ const SW5E_POWERS = [
           "damageType": "kinetic",
           "label": "Servant Slam (+4 to hit)"
         }
-      ],
-      "attackMode": "melee",
-      "attackKind": "weapon"
+      ]
     },
     "source": "Player's Handbook",
     "durationSpec": {
@@ -38233,6 +38552,13 @@ const SW5E_POWERS = [
         "resolutionKind": "utility",
         "targetScope": "self",
         "triggerEvent": "onTakeDamage",
+        "triggerDamageTypes": [
+          "acid",
+          "cold",
+          "fire",
+          "lightning",
+          "sonic"
+        ],
         "reactionPhase": "damagePhase",
         "reactionModifierKind": "damageMitigation"
       }

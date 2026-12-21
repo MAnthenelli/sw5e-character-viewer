@@ -173,7 +173,7 @@ function buildGmCombatantFromLinkedPc(slot, opts = {}) {
   const rawTemp = session.temp !== undefined && session.temp !== null ? session.temp : session.tempHp;
   const tempHp = Number.isFinite(Number(rawTemp)) ? Math.max(0, Math.trunc(Number(rawTemp))) : 0;
 
-  const conds = typeof conditionFlags === "function" ? conditionFlags(session) : {};
+  const conds = typeof conditionState === "function" ? conditionState(session, profile) : {};
   const traits = typeof passiveFeatureProfile === "function" ? passiveFeatureProfile(profile, session) : {};
   const effMods = typeof activeEffectModifiers === "function" ? activeEffectModifiers(profile, session) : {};
   const initEff = typeof resolveInitiativeEffects === "function"
@@ -443,9 +443,7 @@ function listAvailableGmBinderSources() {
       pcs.push({
         slotId: slot.id,
         name: builtPc.name,
-        subtitle: typeof formatCharacterSlotSubtitle === "function"
-          ? formatCharacterSlotSubtitle(slot.character)
-          : ("Level " + (prof.level || 1) + " " + (prof.className || "")).trim(),
+        subtitle: formatCharacterSlotSubtitle(slot.character),
         ac: builtPc.ac,
         hp: builtPc.hp,
         maxHp: builtPc.maxHp,
@@ -630,9 +628,7 @@ function _gmEnsureStatblockCatalogForRoster() {
   if (_gmRosterUi.sbLoading) return Promise.resolve();
   _gmRosterUi.sbLoading = true;
   _gmRosterUi.sbLoadError = "";
-  const loader = typeof ensureLazyCatalogs === "function"
-    ? ensureLazyCatalogs("statblocks")
-    : (typeof loadLazyScript === "function" ? loadLazyScript("catalogs/statblocks.js") : Promise.reject(new Error("Lazy loader unavailable")));
+  const loader = ensureLazyCatalogs("statblocks");
   return loader.then(() => {
     _gmRosterUi.sbLoading = false;
     _gmRosterUi.sbLoadError = "";
@@ -853,7 +849,7 @@ function _gmEl(tag, attrs = null, children = null) {
 function _gmRosterNotify(msg) {
   if (typeof _syncHostTopBarAndFeedback === "function") {
     _syncHostTopBarAndFeedback(msg);
-  } else if (typeof showGmWorkspaceNotice === "function" && msg) {
+  } else if (msg) {
     showGmWorkspaceNotice(msg);
   }
 }
@@ -2024,8 +2020,9 @@ function _renderSoloRosterRow(enc, c) {
         const res = reconcileDetachedGmCombatantToLibrary(c.id, { action: "save-new" });
         if (res && res.ok) {
           _gmRosterUi.reconcilingDetachedId = "";
-          if (typeof renderSheetMenu === "function") {
-            try { renderSheetMenu(); } catch {}
+          const _slotsEl = document.getElementById("characterSlotsCount");
+          if (_slotsEl) {
+            try { _slotsEl.textContent = String(listCharacterSlots().length); } catch {}
           }
           if (typeof renderGmWorkspace === "function") renderGmWorkspace();
           _gmRosterNotify("Saved " + c.name + " to Library (live linked).");

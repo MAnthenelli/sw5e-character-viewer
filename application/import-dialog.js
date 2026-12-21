@@ -3,7 +3,7 @@ let libraryImportDraft = null;
 let importRequest = 0;
 
 function _isGmCharacterImportMode() {
-  return typeof getAppMode === "function" && getAppMode() === "gm";
+  return getAppMode() === "gm";
 }
 
 function importCheckbox(parent, key, text, checked = true) {
@@ -45,9 +45,7 @@ function renderImport(draft) {
       getElementById("confirmImport").textContent = "Import to library";
     }
   } else if (current) {
-    const curSub = typeof formatCharacterSlotSubtitle === "function"
-      ? formatCharacterSlotSubtitle(app.character)
-      : (current.level ? "Level " + current.level : "");
+    const curSub = formatCharacterSlotSubtitle(app.character);
     appendText(root, "p", "Currently open: " + (current.name || "Unnamed character") + (curSub ? " · " + curSub : ""));
     newSlotCheck = importCheckbox(root, "saveAsNewSlot", "Save as a new character slot (keep " + current.name + ")", true);
     const modeNote = appendText(root, "p", "");
@@ -73,7 +71,7 @@ function renderImport(draft) {
   }
   const previewApproaches = {...(session.approaches || {}), ...(draft.suggestedApproaches || {})};
   const previewSessionForPowers = {...session, approach: draft.suggestedApproach || session.approach, approaches: previewApproaches};
-  const csPreview = typeof castingStats === "function" ? castingStats(profile, previewSessionForPowers) : null;
+  const csPreview = castingStats(profile, previewSessionForPowers);
   const fmtPowerCap = (used, cap, bonus, label) => {
     if (cap > 0) {
       const bonusTxt = bonus > 0 ? " (+" + bonus + " bonus)" : "";
@@ -146,7 +144,7 @@ function renderImport(draft) {
   }
   const previewSession = {...session, approach: draft.suggestedApproach || session.approach, approaches: previewApproaches};
   const rawTweaks = Array.isArray(draft.importTweaks) ? draft.importTweaks : (Array.isArray(session.importTweaks) ? session.importTweaks : []);
-  const analyzedTweaks = (rawTweaks.length && typeof analyzeImportTweaks === "function")
+  const analyzedTweaks = rawTweaks.length
     ? analyzeImportTweaks(profile, previewSession, rawTweaks)
     : rawTweaks;
   if (analyzedTweaks.length) {
@@ -408,7 +406,6 @@ async function onImportFile(event) {
     if (request !== importRequest) return;
     const parsedJson = JSON.parse(value.replace(/^\uFEFF/, ""));
     if (parsedJson?.format === "sw5e-character-viewer-library") {
-      if (typeof parseFullLibraryBackupImport !== "function") throw new Error("Full library import is unavailable.");
       const parsedLib = parseFullLibraryBackupImport(parsedJson);
       if (!parsedLib.ok) throw new Error(parsedLib.error || "This full library backup could not be read.");
       libraryImportDraft = { parsed: parsedLib, filename: file.name, _gmTrigger: gmTrigger };
@@ -419,7 +416,7 @@ async function onImportFile(event) {
     if (parsedJson?.format === "sw5e-character-viewer-backup" && parsedJson.character?.profile && parsedJson.character?.session) {
       const restored = normalizeLoadedCharacter(parsedJson.character);
       if (!restored) throw new Error("This backup file could not be restored.");
-      if (gmMode && typeof createCharacterSlot === "function") {
+      if (gmMode) {
         const rec = createCharacterSlot(restored, { activate: false, render: false });
         let addRes = { added: null, encounterName: "" };
         if (rec && typeof addImportedCharacterSlotToGmEncounter === "function") {
@@ -430,18 +427,14 @@ async function onImportFile(event) {
           ? ("Imported " + label + " and added to " + (addRes.encounterName || "encounter") + ".")
           : ("Imported " + label + " to library.");
         if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-        if (typeof showGmWorkspaceNotice === "function") showGmWorkspaceNotice(msg);
-        if (typeof restoreDialogFocus === "function") {
-          restoreDialogFocus(gmTrigger, getElementById("gmImportCharacterBtn") || getElementById("modeGmBtn"));
-        }
+        showGmWorkspaceNotice(msg);
+        restoreDialogFocus(gmTrigger, getElementById("gmImportCharacterBtn") || getElementById("modeGmBtn"));
         return;
       }
-      if (typeof createCharacterSlot === "function" && app.character) {
+      if (app.character) {
         createCharacterSlot(restored, { activate: true, notice: "Imported backup into new slot: " + (restored.profile.name || file.name) });
-      } else if (typeof createCharacterSlot === "function") {
-        createCharacterSlot(restored, { activate: true, notice: "Restored backup: " + (restored.profile.name || file.name) });
       } else {
-        transact("Restored backup: " + (restored.profile.name || file.name), () => restored);
+        createCharacterSlot(restored, { activate: true, notice: "Restored backup: " + (restored.profile.name || file.name) });
       }
       getElementById("characterName").focus();
       return;
@@ -467,7 +460,7 @@ function wireImportDialog() {
     importDialog._submitted = false;
     importDialog._trigger = null;
     if (!submitted) libraryImportDraft = null;
-    if (!submitted && typeof restoreDialogFocus === "function") {
+    if (!submitted) {
       const fallback = _isGmCharacterImportMode()
         ? (getElementById("gmImportCharacterBtn") || getElementById("modeGmBtn"))
         : (app.character ? getElementById("sheetMenuBtn") : getElementById("emptyImportBtn"));
@@ -500,9 +493,7 @@ function wireImportDialog() {
       const libNotice = libMode === "replace"
         ? ("Replaced library (" + slotCnt + " slot" + (slotCnt === 1 ? "" : "s") + encPart + ").")
         : ("Merged " + slotCnt + " slot" + (slotCnt === 1 ? "" : "s") + " into library" + (encPart ? " (" + encPart.slice(2) + ")" : "") + ".");
-      const res = typeof importFullLibraryJSON === "function"
-        ? importFullLibraryJSON(activeLibDraft.parsed.payload, { mode: libMode, importPreferences, notice: libNotice })
-        : { ok: false, error: "Full library import is unavailable." };
+      const res = importFullLibraryJSON(activeLibDraft.parsed.payload, { mode: libMode, importPreferences, notice: libNotice });
       if (!res || !res.ok) {
         const error = getElementById("loadError");
         if (error) {
@@ -513,14 +504,12 @@ function wireImportDialog() {
       }
       if (gmMode) {
         if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-        if (typeof restoreDialogFocus === "function") {
-          restoreDialogFocus(origTrig, getElementById("gmImportCharacterBtn") || getElementById("modeGmBtn"));
-        }
+        restoreDialogFocus(origTrig, getElementById("gmImportCharacterBtn") || getElementById("modeGmBtn"));
         return;
       }
       if (app.character) {
         getElementById("characterName")?.focus();
-      } else if (typeof restoreDialogFocus === "function") {
+      } else {
         restoreDialogFocus(origTrig, getElementById("emptyImportBtn"));
       }
       return;
@@ -530,7 +519,7 @@ function wireImportDialog() {
     importDialog._submitted = true;
     importDialog.close();
     const imported = confirmWebsiteImport(importDraft, choices);
-    if (gmMode && typeof createCharacterSlot === "function") {
+    if (gmMode) {
       const rec = createCharacterSlot(imported, { activate: false, render: false });
       let addRes = { added: null, encounterName: "" };
       if (choices.addToEncounter && rec && typeof addImportedCharacterSlotToGmEncounter === "function") {
@@ -540,13 +529,11 @@ function wireImportDialog() {
         ? ("Imported " + imported.profile.name + " and added to " + (addRes.encounterName || "encounter") + ".")
         : ("Imported " + imported.profile.name + " to library.");
       if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-      if (typeof showGmWorkspaceNotice === "function") showGmWorkspaceNotice(msg);
-      if (typeof restoreDialogFocus === "function") {
-        restoreDialogFocus(origTrig, getElementById("gmImportCharacterBtn") || getElementById("modeGmBtn"));
-      }
+      showGmWorkspaceNotice(msg);
+      restoreDialogFocus(origTrig, getElementById("gmImportCharacterBtn") || getElementById("modeGmBtn"));
       return;
     }
-    if (asNewSlot && typeof createCharacterSlot === "function") {
+    if (asNewSlot) {
       createCharacterSlot(imported, {
         activate: true,
         notice: "Imported " + imported.profile.name

@@ -58,28 +58,26 @@ function addEquipmentEntry(next, rowName) {
  else next.equipped.push({id: newID(), name: rowName, quantity: 1, equipped: false, damageBonus: 0, attackBonus: 0});
 }
 function appendMissingAmmoNote(message, session, rule) {
- const ammoNote = typeof weaponMissingAmmoNotice === "function"
-  ? weaponMissingAmmoNotice(session, rule)
-  : "";
+ const ammoNote = weaponMissingAmmoNotice(session, rule);
  return ammoNote ? (message + " · " + ammoNote) : message;
 }
 function isCatalogAddAndEquipEligible(rule) {
  if (!rule) return false;
- const group = typeof equipmentGroup === "function" ? equipmentGroup(rule) : "";
+ const group = equipmentGroup(rule);
  return group === "weapon" || group === "armor" || group === "shield" || group === "focus";
 }
 function equipEquipmentEntry(next, targetEntry, rule = null) {
  if (!next || !targetEntry) return { entry: null, unequippedNames: [] };
  if (!Array.isArray(next.equipped)) next.equipped = [];
  const resolvedRule = rule || (typeof itemRule === "function" ? itemRule(targetEntry.name, targetEntry) : null);
- const group = typeof equipmentGroup === "function" ? equipmentGroup(resolvedRule) : "";
+ const group = equipmentGroup(resolvedRule);
  const unequippedNames = [];
  const singleActiveGroup = group === "armor" || group === "shield" || group === "focus";
  if (singleActiveGroup) {
   for (const entry of next.equipped) {
    if (!entry || entry === targetEntry || (targetEntry.id != null && entry.id === targetEntry.id) || !entry.equipped) continue;
    const entryRule = typeof itemRule === "function" ? itemRule(entry.name, entry) : null;
-   if (typeof equipmentGroup === "function" && equipmentGroup(entryRule) === group) {
+   if (equipmentGroup(entryRule) === group) {
     setItemEquippedQty(entry, 0);
     if (entry.name) unequippedNames.push(entry.name);
    }
@@ -107,14 +105,14 @@ function resolveEquipSwapConflicts(session, itemOrRule, opts = {}) {
  const rule = (itemOrRule.category || itemOrRule.armor || itemOrRule.castingFocus)
   ? itemOrRule
   : (typeof itemRule === "function" ? itemRule(itemOrRule.name, itemOrRule) : null);
- const group = typeof equipmentGroup === "function" ? equipmentGroup(rule) : "";
+ const group = equipmentGroup(rule);
  if (group !== "armor" && group !== "shield" && group !== "focus") return [];
  const excludeId = opts.excludeItemId !== undefined ? opts.excludeItemId : (itemOrRule.id || null);
  return list.filter(entry => {
   if (!entry || !entry.equipped) return false;
   if (excludeId != null && entry.id === excludeId) return false;
   const entryRule = typeof itemRule === "function" ? itemRule(entry.name, entry) : null;
-  return typeof equipmentGroup === "function" && equipmentGroup(entryRule) === group;
+  return equipmentGroup(entryRule) === group;
  });
 }
 function confirmEquipWithSwaps({ session, itemName, rule, excludeItemId = null, trigger = null, confirmLabel = "Equip & unequip", onConfirm } = {}) {
@@ -182,7 +180,7 @@ const armorTierLabel = rule => (rule?.armor && !/^(unknown|none)$/i.test(rule.ar
 const isEquippableItem = rule => {
  if (!rule) return false;
  if (rule.castingFocus && typeof rule.castingFocus === "object") return true;
- if (typeof equipmentGroup === "function" && equipmentGroup(rule) === "focus") return true;
+ if (equipmentGroup(rule) === "focus") return true;
  if (rule.category === "Ammunition" || rule.category === "Explosive" || rule.category === "Medical" || rule.category === "Spice" || rule.category === "AlcoholicBeverage" || rule.category === "Kit" || rule.category === "Tool") return false;
  if (rule.category === "Weapon" || rule.category === "Armor" || rule.armor === "Shield") return true;
  if (rule.category === "WeaponOrArmorAccessory" || rule.category === "Clothing") return true;
@@ -212,7 +210,7 @@ function buildPropertyChips(properties, category, detailHost, illuminationOverri
  const buttons = [];
  for (const prop of list) {
   const displayProp = prop.charAt(0).toUpperCase() + prop.slice(1);
-  const pRule = typeof propertyRule === "function" ? propertyRule(prop, category) : null;
+  const pRule = propertyRule(prop, category);
   const luminousOverride = illuminationOverride && (pRule?.effects || []).some(e => e.type === "weaponRule" && e.kind === "illumination");
   if (luminousOverride && illuminationOverride.suppress) continue;
   if (!pRule) {
@@ -249,8 +247,9 @@ function buildPropertyChips(properties, category, detailHost, illuminationOverri
 function showItem(name, item, opts = {}) {
  const activeInfo = item ? activeWeaponRule(item) : { rule: itemRule(name), modalModeName: "" };
  const rule = activeInfo.rule;
- const character = app.character;
- const stats = item && character && weaponStats(character.profile, item, Boolean(character.session.rage), character.session);
+ const actorProfile = opts?.profile || app.character?.profile || null;
+ const actorSession = opts?.session || app.character?.session || null;
+ const stats = item && actorProfile && actorSession && weaponStats(actorProfile, item, Boolean(actorSession.rage), actorSession);
  const propCategory = rule?.armor === "Shield" ? "Shield" : (rule?.castingFocus ? "Focus" : (rule?.category || ""));
  const removedOnDetach = (item?.detached && stats?.weaponProperties?.interlocking?.removesProperties)
   ? new Set(stats.weaponProperties.interlocking.removesProperties.map(normalizeName))
@@ -258,27 +257,25 @@ function showItem(name, item, opts = {}) {
  const rawDisplayProps = (stats?.effectiveProperties?.length ? stats.effectiveProperties : rule?.properties) || [];
  const displayProps = rawDisplayProps.filter(p => !removedOnDetach || !removedOnDetach.has(normalizeName(parsePropertySpec(p).name)));
  const propValue = typeof document !== "undefined" && displayProps.length
-  ? (typeof renderEquipmentPropertyLinks === "function"
-     ? renderEquipmentPropertyLinks(displayProps, {
-         category: propCategory,
-         rec: rule,
-         itemName: name,
-         itemId: item?.id || "",
-         illuminationOverride: stats?.weaponProperties?.light || null,
-         profile: character?.profile || null,
-         session: character?.session || null,
-         push: true
-       })
-     : displayProps.join(", "))
+  ? renderEquipmentPropertyLinks(displayProps, {
+      category: propCategory,
+      rec: rule,
+      itemName: name,
+      itemId: item?.id || "",
+      illuminationOverride: stats?.weaponProperties?.light || null,
+      profile: actorProfile,
+      session: actorSession,
+      push: true
+    })
   : displayProps.join(", ");
  const displayClass = rule?.baseClassification || rule?.classification;
  const displayCost = rule?.baseCost ?? rule?.cost;
  const displayWeight = rule?.baseWeight ?? rule?.weight;
  const displaySource = rule?.baseSource || rule?.source;
- const itemTw = (item && character?.session && typeof resolveItemMathTweaks === "function")
-  ? resolveItemMathTweaks(item, character.session, rule)
+ const itemTw = (item && actorSession)
+  ? resolveItemMathTweaks(item, actorSession, rule)
   : null;
- const itemTweakSum = itemTw?.hasAny && typeof formatItemTweakSummary === "function" ? formatItemTweakSummary(itemTw) : "";
+ const itemTweakSum = itemTw?.hasAny ? formatItemTweakSummary(itemTw) : "";
  const acFactVal = rule?.ac
   ? (itemTw?.acBonus ? (String(rule.ac) + " (" + signed(itemTw.acBonus) + " item *)") : rule.ac)
   : (itemTw?.acBonus ? (signed(itemTw.acBonus) + " AC (item *)") : "");
@@ -291,7 +288,7 @@ function showItem(name, item, opts = {}) {
    ? weaponAttackOptions(stats).map(option => option.label).join(" / ") || "No compatible firing mode"
    : stats.noAttackRoll
     ? (stats.noAttackRollLabel || "No attack roll")
-    : (typeof formatWeaponToHitDisplay === "function" ? formatWeaponToHitDisplay(stats) : (stats.toHitDisplay || signed(stats.toHit))) + " to hit") + (stats.proficient ? "" : " (not proficient)") + (stats.hasManualOverride ? " *" : "")],
+    : (formatWeaponToHitDisplay(stats)) + " to hit") + (stats.proficient ? "" : " (not proficient)") + (stats.hasManualOverride ? " *" : "")],
   ["Damage", stats ? (damageNotation(stats) + (stats.hasManualOverride ? " *" : "")) : (rule?.dice && rule.die ? rule.dice + "d" + rule.die + " " + (rule.damage || "").toLowerCase() : "")],
   ["Loaded ammo", stats?.loadedAmmo || ""],
   ["Enhancement", stats?.activeEnhancements?.length ? stats.activeEnhancements.map(e => e.name + " (" + [e.damageBonus ? "+" + e.damageBonus + " dmg" : "", e.grantedLabel || "", e.duration || ""].filter(Boolean).join(", ") + ")").join("; ") : ""],
@@ -301,7 +298,7 @@ function showItem(name, item, opts = {}) {
   ["Properties", propValue],
   ["Cost", currency(displayCost)],
   ["Weight", Number(displayWeight) > 0 ? displayWeight + " lb" : ""],
-  ["Source", typeof formatSourceBook === "function" ? formatSourceBook(displaySource) : displaySource]
+  ["Source", formatSourceBook(displaySource)]
  ], rule?.description || "", {
   push: opts?.push,
   returnTo: opts?.returnTo || null,
@@ -309,7 +306,7 @@ function showItem(name, item, opts = {}) {
   navKey: "equipment:" + normalizeName(name),
   ruleKind: rule?.category === "Weapon" ? "weapon" : "equipment",
   ruleKey: item?.id || name,
-  ownedItemId: (item && item.id && character?.session && !character.profile?.isStatblock && Array.isArray(character.session.equipped) && character.session.equipped.some(e => e && e.id === item.id)) ? String(item.id) : "",
+  ownedItemId: (item && item.id && actorSession && !actorProfile?.isStatblock && Array.isArray(actorSession.equipped) && actorSession.equipped.some(e => e && e.id === item.id)) ? String(item.id) : "",
   fromInventory: Boolean(opts?.fromInventory)
  });
 }
@@ -339,7 +336,7 @@ function showFeat(name, selection, opts = {}) {
   ["Selection", selVal],
   ["Chosen powers", pwrVal],
   ["Prerequisite", rule?.prerequisite],
-  ["Source", typeof formatSourceBook === "function" ? formatSourceBook(rule?.source) : rule?.source]
+  ["Source", formatSourceBook(rule?.source)]
  ], body, { push: opts?.push, returnTo: opts?.returnTo || null, trigger: opts?.trigger || null, navKey: "feat:" + normalizeName(name) });
 }
 function collectionRow(root, name, summary, details, opts = null) {
@@ -374,7 +371,7 @@ function featNeedsChoice(rule) {
  if (!rule) return false;
  if (featAbilityOptions(rule).length > 1) return true;
  if (typeof extraFeatChoiceSpec === "function" && extraFeatChoiceSpec(rule)) return true;
- return Boolean((typeof featChoiceKind === "function" && featChoiceKind(rule)) || rule.choiceSpec);
+ return Boolean((featChoiceKind(rule)) || rule.choiceSpec);
 }
 function choiceOptionsForKind(kind) {
  if (kind === "fightingMastery") return (typeof SW5E_FIGHTING_MASTERIES !== "undefined" ? SW5E_FIGHTING_MASTERIES : []).map(x => x.name);
@@ -407,7 +404,7 @@ function choiceLabelForKind(kind) {
 }
 function _featCombatOptionListKey(rule) {
  const map = { fightingStyle: "fightingStyles", fightingMastery: "fightingMasteries", lightsaberForm: "lightsaberForms" };
- const ck = typeof featChoiceKind === "function" ? featChoiceKind(rule) : "";
+ const ck = featChoiceKind(rule);
  if (map[ck]) return map[ck];
  const cg = (rule?.effects || []).find(e => e.type === "combatOptionGrant" && map[e.kind]);
  return cg ? map[cg.kind] : "";
@@ -445,10 +442,8 @@ function previewForChoiceKind(kind, optName) {
   if (normalizeName(optName) === "tech") return "Tech powers use wristpads and technological devices, with Intelligence as your Techcasting ability.";
  }
  if (kind === "companion") {
-  if (typeof companionNatureSpec === "function") {
-   const spec = companionNatureSpec(optName);
-   if (spec) return `Prerequisite: ${spec.prerequisite}. ${spec.summary}`;
-  }
+  const spec = companionNatureSpec(optName);
+  if (spec) return `Prerequisite: ${spec.prerequisite}. ${spec.summary}`;
   const compMap = {
    beast: "A living beast companion that fights alongside you and scales with your proficiency bonus and class features.",
    droid: "A loyal droid companion constructed or bonded to assist you in combat and exploration.",
@@ -494,29 +489,11 @@ function choiceSpecOptions(spec, profile = null, session = null, currentSelectio
  return [];
 }
 function resolveChoiceWithAutoUnlock(kind, targetName, profile = null, session = null, opts = {}) {
- if (typeof resolvePrerequisiteChain === "function") {
-  return resolvePrerequisiteChain(kind, targetName, profile, session, opts);
- }
- return {
-  kind: String(kind || ""),
-  target: String(targetName || ""),
-  alreadyOwned: false,
-  chain: targetName ? [targetName] : [],
-  missingPrereqs: [],
-  totalCost: targetName ? 1 : 0,
-  remainingBudget: Infinity,
-  budgetSufficient: true,
-  nonChainUnmet: [],
-  canAutoUnlock: false,
-  metDirectly: Boolean(targetName),
-  canSelect: Boolean(targetName),
-  reason: "",
-  unlockNotice: ""
- };
+ return resolvePrerequisiteChain(kind, targetName, profile, session, opts);
 }
 function openFeatChoiceDialog(rule, trigger, onConfirm, existing = null) {
  const abOpts = featAbilityOptions(rule);
- const choiceKind = typeof featChoiceKind === "function" ? featChoiceKind(rule) : "";
+ const choiceKind = featChoiceKind(rule);
  const choiceSpec = (rule?.choiceSpec && (rule.choiceSpec.count || 1) <= 1) ? rule.choiceSpec : null;
  const _initProf = typeof app !== "undefined" ? app?.character?.profile : null;
  const _initSess = typeof app !== "undefined" ? app?.character?.session : null;
@@ -571,7 +548,7 @@ function openFeatChoiceDialog(rule, trigger, onConfirm, existing = null) {
  };
  const _prof = typeof app !== "undefined" ? app?.character?.profile : null;
  const _sess = typeof app !== "undefined" ? app?.character?.session : null;
- const _scores = (_prof && _sess && typeof effectiveScores === "function") ? effectiveScores(_prof, _sess) : {};
+ const _scores = (_prof && _sess) ? effectiveScores(_prof, _sess) : {};
  if (abOpts.length > 1) {
   const sec = appendText(body, "div", "");
   appendText(sec, "strong", "Ability score increase (+1)");
@@ -656,7 +633,7 @@ function openFeatChoiceDialog(rule, trigger, onConfirm, existing = null) {
      const emptyAtWillIdxs = [];
      for (let ai = 0; ai < atWillCount; ai++) { if (!chosenPowers[ai]) emptyAtWillIdxs.push(ai); }
      const ch = resolveChoiceWithAutoUnlock("power", val, _prof, _sess, {
-      ownedNames: [...(typeof activePowerNames === "function" && _prof ? activePowerNames(_prof, _sess) : []), ...chosenPowers.filter(Boolean)],
+      ownedNames: [...(_prof ? activePowerNames(_prof, _sess) : []), ...chosenPowers.filter(Boolean)],
       remainingBudget: 1 + emptyAtWillIdxs.length,
       maxLevel: le.level,
       powerType: pType
@@ -840,7 +817,7 @@ function addFeatChain(rule, chainRes, picked, source = "Added in viewer", onDone
  if (!rule || !chainRes || !Array.isArray(chainRes.chain) || !chainRes.chain.length) {
   return addFeatWithChoices(rule, picked, source, onDone, trigger);
  }
- const noticeTxt = chainRes.unlockNotice || (typeof formatPrerequisiteChainNotice === "function" ? formatPrerequisiteChainNotice(chainRes) : "");
+ const noticeTxt = chainRes.unlockNotice || (formatPrerequisiteChainNotice(chainRes));
  const label = noticeTxt ? ("Added " + rule.name + " · " + noticeTxt) : ("Added " + rule.name);
  update(label, (next, prof) => {
   if (!Array.isArray(next.feats)) next.feats = [];
@@ -879,7 +856,7 @@ function addFeatChain(rule, chainRes, picked, source = "Added in viewer", onDone
   const featCfg = managerDefinitions.find(c => c.key === "feat");
   if (featCfg) renderCatalog(featCfg);
  }
- const ck = typeof featChoiceKind === "function" ? featChoiceKind(rule) : "";
+ const ck = featChoiceKind(rule);
  if ((ck === "fightingStyle" || ck === "fightingMastery") && picked.choice && typeof promptCombatOptionGrant === "function" && combatOptionGrantSpec(picked.choice)) {
   promptCombatOptionGrant(picked.choice, trigger, onDone);
  } else if (onDone) {
@@ -905,7 +882,7 @@ function addFeatWithChoices(rule, picked, source = "Added in viewer", onDone = n
    }
   }
  });
- const ck = typeof featChoiceKind === "function" ? featChoiceKind(rule) : "";
+ const ck = featChoiceKind(rule);
  if ((ck === "fightingStyle" || ck === "fightingMastery") && picked.choice && typeof promptCombatOptionGrant === "function" && combatOptionGrantSpec(picked.choice)) {
   promptCombatOptionGrant(picked.choice, trigger, onDone);
  } else if (onDone) {
@@ -952,7 +929,7 @@ function applyFeatChoiceUpdate(idx, rule, picked, onDone = null, trigger = null)
    }
   }
  });
- const ck = typeof featChoiceKind === "function" ? featChoiceKind(rule) : "";
+ const ck = featChoiceKind(rule);
  if ((ck === "fightingStyle" || ck === "fightingMastery") && picked.choice && typeof promptCombatOptionGrant === "function" && combatOptionGrantSpec(picked.choice)) {
   promptCombatOptionGrant(picked.choice, trigger, onDone);
  } else if (onDone) {
@@ -1258,7 +1235,7 @@ function groupInventoryItems(items, resolveRuleFn = null) {
  return groups;
 }
 function renderInventoryLoadoutStrip(inventoryEl, profile, session) {
-if (!inventoryEl || !inventoryEl.parentElement || typeof equipmentLimitsSummary !== "function") return null;
+if (!inventoryEl || !inventoryEl.parentElement) return null;
 let strip = getElementById("inventoryLoadoutStrip");
 if (!strip) {
 strip = document.createElement("div");
@@ -1270,7 +1247,7 @@ inventoryEl.parentElement.insertBefore(strip, inventoryEl);
 }
 strip.replaceChildren();
 const sum = equipmentLimitsSummary(profile, session);
-const att = typeof attunementStats === "function" ? attunementStats(profile, session) : { base: 3, max: sum.attunement.max, maxSlots: sum.attunement.max, slotDelta: 0, modSlotDelta: 0, sources: sum.attunement.sources || [] };
+const att = attunementStats(profile, session);
 const linkEquip = (name, itemObj = null) => {
 if (!name) return "None";
 if (typeof createRuleLink === "function") return createRuleLink(name, { kind: "equipment", name, itemId: itemObj?.id || undefined }, { profile, session });
@@ -1326,7 +1303,7 @@ showMathPopover(trigger, "Equipped Armor", [
 ["Equipped", arm.equipped ? linkEquip(arm.name, arm.item) : "None"],
 ["Armor tier", arm.tier || ""],
 ["Base AC", arm.ac || ""],
-["Proficiency", arm.equipped ? (arm.nonproficient ? "Not proficient (disadvantage on STR/DEX rolls; cannot cast powers)" : "Proficient") : ""],
+["Proficiency", arm.equipped ? (arm.nonproficient ? "Not proficient (disadvantage on Strength/Dexterity rolls; cannot cast powers)" : "Proficient") : ""],
 ["Limit", (arm.equipped ? "1" : "0") + " / " + arm.max + " suit worn"]
 ], "SW5e Player's Handbook: You can wear only one suit of armor at a time.");
 });
@@ -1347,7 +1324,7 @@ const statusText = !sh.equipped ? ""
 : sh.suppressed ? ("Suppressed (" + (sh.suppressedReason || "Hand full") + ") · +0 AC")
 : sh.sizeBlocked ? (sh.sizeBlockedReason || "Blocked by size · +0 AC")
 : sh.anchored ? "Anchored (deployed cover · +0 shield AC)"
-: sh.nonproficient ? "Not proficient (disadvantage on STR/DEX rolls; cannot cast powers)"
+: sh.nonproficient ? "Not proficient (disadvantage on Strength/Dexterity rolls; cannot cast powers)"
 : ("Active (+" + sh.bonus + " AC)");
 showMathPopover(trigger, "Equipped Shield", [
 ["Equipped", sh.equipped ? linkEquip(sh.name, sh.item) : "None"],
@@ -1358,19 +1335,53 @@ showMathPopover(trigger, "Equipped Shield", [
 ], "SW5e Player's Handbook: Light shields strap to your forearm (0 hands), but grant no AC bonus while all hands are full or while wielding a heavy weapon.");
 });
 const hnd = sum.hands;
-const handsLabel = "Hands: " + hnd.used + "/" + hnd.capacity + (hnd.overCapacity ? " (Over)" : (hnd.full ? " (Full)" : ""));
-const handsTone = (hnd.overCapacity || hnd.full) ? "attention" : (hnd.used > 0 ? "active" : "neutral");
-addChip("hands", handsLabel, handsTone, trigger => {
-const capText = hnd.used + " / " + hnd.capacity + " used (" + hnd.free + " free)";
+const handsBaseLabel = hnd.bypassed
+ ? ("Hands: " + hnd.used + " (Bypassed)*")
+ : ("Hands: " + hnd.used + "/" + hnd.capacity + (hnd.overridden ? "*" : "") + (hnd.overCapacity ? " (Over)" : (hnd.full ? " (Full)" : "")));
+const handsTone = hnd.bypassed ? "neutral" : ((hnd.overCapacity || hnd.full) ? "attention" : (hnd.used > 0 ? "active" : "neutral"));
+const handsChip = addChip("hands", handsBaseLabel, handsTone, trigger => {
+const capText = hnd.bypassed
+ ? (hnd.used + " used (no hand limit)")
+ : (hnd.used + " / " + hnd.capacity + " used (" + hnd.free + " free)" + (hnd.overrideValue !== null ? " · RAW " + hnd.rawCapacity : ""));
+const limitStatusText = hnd.bypassed
+ ? "Bypassed (house rule)"
+ : (hnd.overrideValue !== null ? ("Override: " + hnd.overrideValue + " hands (RAW " + hnd.rawCapacity + ")") : "Enforce RAW");
+const hasCharHandOverride = Boolean(session && ((session.ignoreHandLimits !== null && session.ignoreHandLimits !== undefined) || (session.handCapacityOverride !== null && session.handCapacityOverride !== undefined)));
+const popoverActions = [];
+if (hasCharHandOverride) {
+ popoverActions.push({
+  label: "Reset hand override",
+  cls: "swActionUseBtn",
+  onClick: () => {
+   update("Reset character hand-limit overrides", next => {
+    next.ignoreHandLimits = null;
+    next.handCapacityOverride = null;
+   });
+  }
+ });
+} else if (hnd.bypassed) {
+ popoverActions.push({
+  label: "Disable global bypass",
+  cls: "swActionUseBtn",
+  onClick: () => {
+   setGlobalRules({ ignoreHandLimits: false }, { label: "Disabled global hand-limit bypass" });
+  }
+ });
+}
 showMathPopover(trigger, "Hands & Held Gear", [
+["Hand limits", limitStatusText],
 ["Hand capacity", capText],
 ["Extra hands", hnd.extraHands > 0 ? ("+" + hnd.extraHands + " (base " + hnd.base + ")") : ""],
 ["Active-hand rule", hnd.maxActiveHands ? ("Up to " + hnd.maxActiveHands + " hands can act simultaneously per turn") : ""],
 ["Capacity sources", linkSources(hnd.sources)],
 ["Held items", linkList(hnd.heldItems, it => " (" + it.handsUsed + (it.handsUsed === 1 ? " hand" : " hands") + (it.holdingOneHand ? ", held in 1H" : "") + (it.equippedQty > 1 ? ", ×" + it.equippedQty : "") + ")")],
 ["Forearm-mounted (0 hands)", hnd.forearmItems.length ? linkList(hnd.forearmItems) : "None"]
-], "Tracks hands occupied by equipped weapons, handheld shields, and handheld casting focuses. Forearm-mounted gear uses 0 hands.");
+], "Tracks hands occupied by equipped weapons, handheld shields, and handheld casting focuses. Forearm-mounted gear uses 0 hands.", popoverActions);
 });
+if (handsChip && hnd.overridden) {
+ handsChip.classList.add("is-adjusted");
+ handsChip.dataset.handOverride = hnd.bypassed ? "bypassed" : "capacity";
+}
 const foc = sum.focus;
 const focLabel = foc.equipped
 ? ("Focus: " + foc.name)
@@ -1445,12 +1456,10 @@ encBtn.type = "button";
 encBtn.id = "encumbranceModeToggle";
 encBtn.className = "swWeaponToggle";
 encBtn.addEventListener("click", () => update("Switched encumbrance mode", next => {
-const curMode = typeof normalizeEncumbranceMode === "function"
-? normalizeEncumbranceMode(next.encumbranceMode)
-: (next.encumbranceMode === "variant" ? "variant" : "standard");
+const curMode = normalizeEncumbranceMode(next.encumbranceMode);
 next.encumbranceMode = curMode === "variant" ? "standard" : "variant";
 }));
-const trackEq = typeof isEquipmentConsumptionTracked === "function" ? isEquipmentConsumptionTracked(session) : true;
+const trackEq = isEquipmentConsumptionTracked(session);
 const trackBtn = appendText(secondaryWrap, "button", trackEq ? "Consume gear: On" : "Consume gear: Off");
 trackBtn.type = "button";
 trackBtn.id = "equipmentConsumptionToggle";
@@ -1589,7 +1598,7 @@ if (invEquippedOnly && !item.equipped) return false;
 if (!invTokens.length) return true;
 const rule = itemRule(item.name, item);
 const groupLabel = resolveInventoryItemGroup(item, rule);
-const roleTokens = typeof buildEquipmentSearchTokens === "function" ? buildEquipmentSearchTokens(rule) : [];
+const roleTokens = buildEquipmentSearchTokens(rule);
 const catLabel = rule?.category && typeof formatCategory === "function" ? formatCategory(rule.category) : "";
 const haystack = [
 item.name,
@@ -1617,17 +1626,18 @@ for (const { item, rule } of group.items) {
 const spec = consumableSpec(rule);
 const usesInfo = typeof consumableUsesRemaining === "function" ? consumableUsesRemaining(item, spec) : null;
 const impSpec = typeof impermeableSuitChoiceSpec === "function" ? impermeableSuitChoiceSpec(item, rule) : null;
-const itemTw = typeof resolveItemMathTweaks === "function" ? resolveItemMathTweaks(item, session, rule) : null;
-const tweakSummary = itemTw?.hasAny && typeof formatItemTweakSummary === "function" ? formatItemTweakSummary(itemTw) : "";
+const itemTw = resolveItemMathTweaks(item, session, rule);
+const tweakSummary = itemTw?.hasAny ? formatItemTweakSummary(itemTw) : "";
 const qtyValNum = Math.max(1, Number(item.quantity) || 1);
 const eqQty = itemEquippedQty(item), equippable = item.equipped || isEquippableItem(rule);
 const itemGroup = equipmentGroup(rule), isMultiEquipStack = Boolean(equippable && qtyValNum > 1 && itemGroup !== "armor" && itemGroup !== "shield" && itemGroup !== "focus");
 const handsPerUnit = equippable ? itemHandsPerUnit({ ...item, stored: false }, profile, session) : 0;
 const maxEq = equippable ? maxEquippableQtyForItem(profile, session, item) : 0;
+const handBypassed = typeof isHandLimitsBypassed === "function" && isHandLimitsBypassed(profile, session);
 const handCap = actorHandCapacity(profile, session), handsUsed = actorHandsUsed(profile, session);
-const handCapReason = (handsPerUnit > 0 && eqQty >= maxEq && eqQty < qtyValNum)
+const handCapReason = (!handBypassed && handsPerUnit > 0 && eqQty >= maxEq && eqQty < qtyValNum)
 ? (handsUsed >= handCap ? ("Hands full (" + handsUsed + "/" + handCap + ")") : ("Hands " + handsUsed + "/" + handCap + " (needs " + handsPerUnit + ")")) : "";
-const hold1HState = typeof resolveWeaponHoldingOneHandState === "function" ? resolveWeaponHoldingOneHandState(item, profile, session) : { eligible: false, holdingOneHand: false, canGripTwoHands: true, blockedReason: "" };
+const hold1HState = resolveWeaponHoldingOneHandState(item, profile, session);
 const is2HHeldElig = hold1HState.eligible;
 const holding1H = hold1HState.holdingOneHand;
 const summary = [
@@ -1664,14 +1674,14 @@ if (eqQty >= maxEq) incBtn.disabled = true;
 controls.append(eqGroup);
 if (handCapReason) { const capCue = appendText(controls, "span", handCapReason); capCue.className = "invHandCapCue"; }
 } else if (isMultiEquipStack) {
-const blockedByHands = handsPerUnit > 0 && maxEq < 1;
+const blockedByHands = !handBypassed && handsPerUnit > 0 && maxEq < 1;
 const eqBtn = ownedControl(controls, "Equip", item.name, () => { if (!blockedByHands) setEqCount(1); }, undefined, "invPrimaryBtn");
 if (blockedByHands) { eqBtn.disabled = true; if (handCapReason) { const capCue = appendText(controls, "span", handCapReason); capCue.className = "invHandCapCue"; } }
 } else if (equippable) {
 const swapFreedHands = !item.equipped && handsPerUnit > 0
 ? resolveEquipSwapConflicts(session, rule || item, { excludeItemId: item.id }).reduce((n, c) => n + itemHandsPerUnit(c, profile, session), 0)
 : 0;
-const blockedSingleByHands = Boolean(!item.equipped && handsPerUnit > 0 && maxEq < 1 && (handCap - handsUsed + swapFreedHands) < handsPerUnit);
+const blockedSingleByHands = Boolean(!handBypassed && !item.equipped && handsPerUnit > 0 && maxEq < 1 && (handCap - handsUsed + swapFreedHands) < handsPerUnit);
 const eqBtn = ownedControl(controls, item.equipped ? "Unequip" : "Equip", item.name, event => {
 if (blockedSingleByHands) return;
 if (item.equipped) { update("Unequipped " + item.name, next => { const t = next.equipped.find(e => e.id === item.id); if (t) setItemEquippedQty(t, 0); }); return; }
@@ -1747,7 +1757,7 @@ next.speciesChoice = picked.choice || "";
 }
 const featMeta = getElementById("featMeta");
 if (featMeta) {
-const fb = typeof featBudgetStats === "function" ? featBudgetStats(profile, session) : null;
+const fb = featBudgetStats(profile, session);
 if (fb && fb.hasBudget) {
 const bonusStr = fb.bonusCount > 0 ? (" (+" + fb.bonusCount + " bonus)") : "";
 const parts = [];
@@ -1916,7 +1926,7 @@ return cPath ? cPath.slice() : ["Other"];
 function _buildItemSearchText(raw, taxonomyPath) {
 const pathSegs = Array.isArray(taxonomyPath) ? taxonomyPath : resolveItemTaxonomyPath(raw);
 const props = Array.isArray(raw.properties) ? raw.properties.join(" ") : String(raw.properties || "");
-const roleTokens = typeof buildEquipmentSearchTokens === "function" ? buildEquipmentSearchTokens(raw) : [];
+const roleTokens = buildEquipmentSearchTokens(raw);
 const parts = [
 raw.name,
 ...pathSegs,
@@ -1937,12 +1947,7 @@ if (typeof normalizeName === "function") return normalizeName(value);
 return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 function _parseItemPropSpec(value) {
-if (typeof parsePropertySpec === "function") return parsePropertySpec(value);
-const raw = String(value || "").trim();
-const parenthetical = raw.match(/\(([^)]+)\)/)?.[1]?.trim() || "";
-const rawName = raw.replace(/\s*\([^)]*\)/g, "").trim();
-const number = rawName.match(/\s+(\d+)\s*$/);
-return { parenthetical, number: number ? Number(number[1]) : null, name: rawName.replace(/\s+\d+\s*$/, "") };
+return parsePropertySpec(value);
 }
 function _getItemPropertyCatalogMeta() {
 const wpList = typeof SW5E_WEAPON_PROPERTIES !== "undefined" && Array.isArray(SW5E_WEAPON_PROPERTIES)
@@ -2196,7 +2201,7 @@ function filterAndSortItems(rawOrIndexedList = null, filters = {}) {
   }
   if (category && formatCategory(raw.category) !== category && raw.category !== category) continue;
   if (source) {
-   const formattedSrc = typeof formatSourceBook === "function" ? formatSourceBook(raw.source) : raw.source;
+   const formattedSrc = formatSourceBook(raw.source);
    if (raw.source !== source && formattedSrc !== source) continue;
   }
   if (tokens.length) {
@@ -2224,7 +2229,7 @@ function filterAndSortItems(rawOrIndexedList = null, filters = {}) {
   "weight": (a, b) => ((Number(rawOf(a).weight) || Infinity) - (Number(rawOf(b).weight) || Infinity)) || byName(a, b),
   "owned": (a, b) => (Number(Boolean(ownedSet && ownedSet.has(rawOf(b).name))) - Number(Boolean(ownedSet && ownedSet.has(rawOf(a).name)))) || byName(a, b)
  };
- if (queryRaw && (sort === "name" || sort === "name-alpha" || !comparators[sort]) && typeof rankLibrarySearchMatches === "function") {
+ if (queryRaw && (sort === "name" || sort === "name-alpha" || !comparators[sort])) {
   return rankLibrarySearchMatches(filtered, queryRaw, {
    getName: e => String(rawOf(e).name || ""),
    tieBreaker: byName
@@ -2661,7 +2666,7 @@ function computeFeatTaxonomyState(rawFeats = null, opts = {}) {
   owned: (a, b) => Number(hasFn(b.name)) - Number(hasFn(a.name)) || names(a, b)
  };
  const cmp = featComparators[sort] || names;
- if (query && (sort === "name" || sort === "name-alpha") && typeof rankLibrarySearchMatches === "function") {
+ if (query && (sort === "name" || sort === "name-alpha")) {
   items = rankLibrarySearchMatches(items, query, {
    getName: row => row.name,
    primaryGroup: sort === "name" ? byFeatAvail : null,
@@ -2794,8 +2799,7 @@ function _catalogSearchText(key, row) {
 }
 function renderCatalog(config) {
  const run = () => _renderCatalogInner(config);
- if (typeof withEffectCache === "function") return withEffectCache(run);
- return run();
+ return withEffectCache(run);
 }
 function _renderCatalogInner(config) {
  const {key} = config;
@@ -2820,11 +2824,11 @@ function _renderCatalogInner(config) {
  const {profile, session} = app.character;
  const availOnly = key === "feat" && getElementById("featAvailableOnly")?.getAttribute("aria-pressed") === "true";
  const asiOnly = key === "feat" && getElementById("featAsiOnly")?.getAttribute("aria-pressed") === "true";
- const fb = key === "feat" && typeof featBudgetStats === "function" ? featBudgetStats(profile, session) : null;
+ const fb = key === "feat" ? featBudgetStats(profile, session) : null;
  const remainingFeatBudget = (fb && fb.hasBudget && fb.expected > 0)
   ? Math.max(0, fb.expected - fb.counted)
   : Infinity;
- const prereqMap = key === "feat" && typeof checkFeatPrerequisite === "function" ? new Map() : null;
+ const prereqMap = key === "feat" ? new Map() : null;
  const getFeatPrereq = row => {
   if (!prereqMap) return {met: true, reason: ""};
   let res = prereqMap.get(row.name);
@@ -2834,7 +2838,7 @@ function _renderCatalogInner(config) {
   }
   return res;
  };
- const chainMap = key === "feat" && typeof resolvePrerequisiteChain === "function" ? new Map() : null;
+ const chainMap = key === "feat" ? new Map() : null;
  const getFeatChain = row => {
   if (!chainMap || has(row.name) || getFeatPrereq(row).met) return null;
   if (!chainMap.has(row.name)) {
@@ -2895,7 +2899,7 @@ function _renderCatalogInner(config) {
     const bOk = has(b.name) || getFeatPrereq(b).met || Boolean(getFeatChain(b)?.canAutoUnlock);
     return Number(bOk) - Number(aOk);
    };
-   if (search && (sort === "name" || sort === "name-alpha") && typeof rankLibrarySearchMatches === "function") {
+   if (search && (sort === "name" || sort === "name-alpha")) {
     results = rankLibrarySearchMatches(baseResults, search, {
      getName: row => row.name,
      primaryGroup: sort === "name" ? byFeatAvail : null,
@@ -2904,7 +2908,7 @@ function _renderCatalogInner(config) {
    } else {
     results = baseResults.sort((a, b) => (sort === "name" ? byFeatAvail(a, b) : 0) || cmp(a, b));
    }
-  } else if (search && (sort === "name" || sort === "name-alpha" || !comparators[sort]) && typeof rankLibrarySearchMatches === "function") {
+  } else if (search && (sort === "name" || sort === "name-alpha" || !comparators[sort])) {
    results = rankLibrarySearchMatches(baseResults, search, {
     getName: row => row.name,
     tieBreaker: names
@@ -2921,9 +2925,7 @@ function _renderCatalogInner(config) {
   if (creditsEl) {
    const balance = Number.isFinite(session?.credits) && session.credits > 0 ? session.credits : 0;
    creditsEl.replaceChildren();
-   if (typeof prependUiIcon === "function") {
-    prependUiIcon(creditsEl, "creditSw5e", { className: "swUiIcon--inline", hostClass: "has-ui-icon" });
-   }
+   prependUiIcon(creditsEl, "creditSw5e", { className: "swUiIcon--inline", hostClass: "has-ui-icon" });
    const valSpan = document.createElement("span");
    valSpan.textContent = balance.toLocaleString() + " credits";
    creditsEl.append(valSpan);
@@ -3022,7 +3024,7 @@ function _renderCatalogInner(config) {
    : [
      statusReason,
      row.prerequisite ? ("Prerequisite: " + row.prerequisite) : "",
-     typeof formatSourceBook === "function" ? formatSourceBook(row.source) : (row.source || "")
+     formatSourceBook(row.source)
     ].filter(Boolean).join(" · ");
   let controls;
   if (key === "item" && hasLibRow) {
@@ -3137,7 +3139,7 @@ function _renderCatalogInner(config) {
    }
   });
   button.disabled = disabled;
-  if (prereqBlocked && statusReason && typeof appendDisabledReasonPill === "function") {
+  if (prereqBlocked && statusReason) {
    appendDisabledReasonPill(controls, statusReason, { before: button, dedupeRoot: controls.parentElement });
   }
  }
@@ -3307,9 +3309,7 @@ function wireCollections() {
    if (typeof restoreDialogFocus === "function") restoreDialogFocus(trig, fallback);
    else (trig || fallback)?.focus?.({ preventScroll: true });
   });
-  const onSearchInput = typeof _debounceFn === "function"
-   ? _debounceFn(() => { config.page = 0; renderCatalog(config); }, 120)
-   : () => { config.page = 0; renderCatalog(config); };
+  const onSearchInput = _debounceFn(() => { config.page = 0; renderCatalog(config); }, 120);
   search?.addEventListener("input", onSearchInput);
   sort?.addEventListener("change", () => {
    config.page = 0;
@@ -3328,9 +3328,7 @@ function wireCollections() {
   }
   getElementById(config.undo).addEventListener("click", undo);
  }
- const onColSearch = typeof _debounceFn === "function"
-  ? _debounceFn(() => { if (app.character) withEffectCache(() => renderCollections(app.character.profile, app.character.session)); }, 120)
-  : () => { if (app.character) renderCollections(app.character.profile, app.character.session); };
+ const onColSearch = _debounceFn(() => { if (app.character) withEffectCache(() => renderCollections(app.character.profile, app.character.session)); }, 120);
  getElementById("inventorySearch")?.addEventListener("input", onColSearch);
  getElementById("inventoryEquippedOnly")?.addEventListener("click", ev => {
   const b = ev.currentTarget;

@@ -9,7 +9,7 @@
  */
 let _inEvaluateMinAbility = false;
 function _resolveScoresForWhen(profile, session, ctx = {}) {
- if (!ctx?.collectedEffects && !_inEvaluateMinAbility && typeof effectiveScores === "function") {
+ if (!ctx?.collectedEffects && !_inEvaluateMinAbility) {
  _inEvaluateMinAbility = true;
  try {
  return effectiveScores(profile, session) || {};
@@ -17,18 +17,16 @@ function _resolveScoresForWhen(profile, session, ctx = {}) {
  _inEvaluateMinAbility = false;
  }
  }
- if (typeof computeEffectiveScores === "function") {
  return computeEffectiveScores(profile, session, {
  collectedEffects: Array.isArray(ctx?.collectedEffects) ? ctx.collectedEffects : []
  }) || {};
- }
  return profile?.baseScores || profile?.scores || {};
 }
 function _normToolProfKey(name) {
  let s = String(name || "").replace(/\s*\(Expertise\)\s*$/i, "").trim();
  if (!s) return "";
  s = s.replace(/[’']/g, "'").replace(/\bkits\b/gi, "kit").replace(/\bartificer'?s tools\b/gi, "Artificer's implements");
- return typeof normalizeName === "function" ? normalizeName(s) : s.toLowerCase();
+ return normalizeName(s);
 }
 function _hasToolProficiencyForWhen(toolName, profile, session, ctx = {}) {
  const want = _normToolProfKey(toolName);
@@ -60,17 +58,17 @@ function _hasToolProficiencyForWhen(toolName, profile, session, ctx = {}) {
  if (cEntry.isStarting) {
  const clsTools = Array.isArray(cRec.toolProficiencies) ? cRec.toolProficiencies
  : (Array.isArray(cRec.toolProficienciesList) ? cRec.toolProficienciesList : (cRec.toolProficiencies ? [cRec.toolProficiencies] : []));
- const concreteClsTools = clsTools.filter(t => typeof isRawProficiencyPlaceholder !== "function" || !isRawProficiencyPlaceholder(t));
+ const concreteClsTools = clsTools.filter(t => !isRawProficiencyPlaceholder(t));
  if (checkList(concreteClsTools)) return true;
  if (session?.startingClassToolChoice && checkList([session.startingClassToolChoice])) return true;
  } else {
  if (checkList(cRec.multiclassProficiencies)) return true;
  const mcMap = session?.multiclassProficiencyChoices || {};
- const mcKey = Object.keys(mcMap).find(k => _effNorm(k) === _effNorm(cRec.name));
+ const mcKey = Object.keys(mcMap).find(k => normalizeName(k) === normalizeName(cRec.name));
  if (mcKey && Array.isArray(mcMap[mcKey]?.tools) && checkList(mcMap[mcKey].tools)) return true;
  }
  }
- const bg = typeof backgroundRecord === "function" ? backgroundRecord(profile?.background) : null;
+ const bg = backgroundRecord(profile?.background);
  if (bg) {
  const bgChoices = session?.backgroundChoices || {};
  for (const picks of Object.values(bgChoices)) {
@@ -124,7 +122,7 @@ function getActiveCriticalAnalysisTargetMode(session) {
 }
 function resolveCriticalAnalysisTargetModes(profile, session) {
  const modeSet = new Set(BASE_CA_TARGET_MODES);
- if (profile && typeof resolveDefenseEffects === "function") {
+ if (profile) {
  const defEff = resolveDefenseEffects(profile, session);
  for (const ct of (defEff?.combatTraits || [])) {
  if (!ct || ct.kind !== "criticalAnalysisTargetModes") continue;
@@ -140,7 +138,7 @@ function resolveCriticalAnalysisTargetModes(profile, session) {
 function resolveAuraRadiusFeet(profile, session, auraName, baseFeet = 0) {
  let maxFeet = Number.isFinite(Number(baseFeet)) ? Number(baseFeet) : 0;
  const normTarget = normalizeName(auraName || "");
- if (!profile || !normTarget || typeof collectCharacterEffects !== "function") return maxFeet;
+ if (!profile || !normTarget) return maxFeet;
  const all = collectCharacterEffects(profile, session) || [];
  for (const ef of all) {
  if (!ef || ef.type !== "combatTrait" || ef.kind !== "auraRadiusOverride") continue;
@@ -164,17 +162,11 @@ function resolveCriticalAnalysisContextSummary(profile, session = null, caMode =
  const evalSession = Object.assign({}, session || {}, {
  effects: [...otherEffs, Object.assign({}, existingCa || {}, { name: "Critical Analysis", targetMode: mode })]
  });
- const caAbility = typeof scholarCriticalAnalysisAbility === "function"
- ? scholarCriticalAnalysisAbility(profile, evalSession)
- : "Intelligence";
- const scores = typeof effectiveScores === "function"
- ? effectiveScores(profile, evalSession)
- : (profile.scores || {});
+ const caAbility = scholarCriticalAnalysisAbility(profile, evalSession);
+ const scores = effectiveScores(profile, evalSession);
  const caMod = Math.floor(((Number(scores[caAbility]) || 10) - 10) / 2);
  const caModSigned = caMod >= 0 ? `+${caMod}` : String(caMod);
- const all = typeof collectCharacterEffects === "function"
- ? (collectCharacterEffects(profile, evalSession) || [])
- : [];
+ const all = collectCharacterEffects(profile, evalSession) || [];
  let rangeFeet = 60;
  for (const ef of all) {
  if (ef && ef.type === "combatTrait" && ef.kind === "criticalAnalysisRange" && Number(ef.value) > rangeFeet) {
@@ -196,9 +188,7 @@ function resolveCriticalAnalysisContextSummary(profile, session = null, caMode =
  const interp = (txt, ef) => {
  const raw = String(txt || "").trim();
  if (!raw) return "";
- return typeof interpolateRuleTokens === "function"
- ? interpolateRuleTokens(raw, profile, evalSession, _effectInterpOpts(ef))
- : raw;
+ return interpolateRuleTokens(raw, profile, evalSession, _effectInterpOpts(ef));
  };
  const items = [];
  const seenTitles = new Set();
@@ -212,7 +202,7 @@ function resolveCriticalAnalysisContextSummary(profile, session = null, caMode =
  if (ef.type === "contextualNote") {
  text = interp(ef.text || ef.note || "", ef);
  } else if (ef.type === "acBonus") {
- const val = ef.formula && typeof evaluateAcBonusFormula === "function"
+ const val = ef.formula
  ? evaluateAcBonusFormula(ef.formula, profile, evalSession)?.value
  : ef.value;
  if (ef.note) {
@@ -276,20 +266,18 @@ function evaluateEffectWhen(when, profile, session, ctx = {}) {
  if (when.maxLevel !== undefined && gateLvl > when.maxLevel) return false;
  if (when.totalMinLevel !== undefined && totalLvl < when.totalMinLevel) return false;
  if (when.className) {
- const hasMatch = typeof hasClass === "function"
- ? hasClass(profile, when.className)
- : normalizeName(profile?.className) === normalizeName(when.className);
+ const hasMatch = hasClass(profile, when.className);
  if (!hasMatch) return false;
  }
  if (when.minClassLevel !== undefined) {
  const targetCls = when.className || ctx.className || "";
- const clsLvl = targetCls && typeof classLevelOf === "function"
+ const clsLvl = targetCls
  ? classLevelOf(profile, targetCls)
  : (ctx.classLevel !== undefined ? Number(ctx.classLevel) : totalLvl);
  if (clsLvl < when.minClassLevel) return false;
  }
  if (when.activeEffect) {
- const canonOf = n => (typeof lightsaberFormRule === "function" && lightsaberFormRule(n)?.name) || n;
+ const canonOf = n => (lightsaberFormRule(n)?.name) || n;
  const required = Array.isArray(when.activeEffect) ? when.activeEffect : [when.activeEffect];
  const effs = session?.effects || [];
  for (const reqName of required) {
@@ -316,24 +304,22 @@ function evaluateEffectWhen(when, profile, session, ctx = {}) {
  }
  }
  if (when.notActiveEffect) {
- const canonOf = n => (typeof lightsaberFormRule === "function" && lightsaberFormRule(n)?.name) || n;
+ const canonOf = n => (lightsaberFormRule(n)?.name) || n;
  const target = normalizeName(canonOf(when.notActiveEffect));
  const active = (session?.effects || []).some(e => normalizeName(canonOf(e.name)) === target);
  if (active) return false;
  }
  if (when.noShield === true && session) {
- const hasUnanchored = typeof equippedUnanchoredShield === "function"
- ? Boolean(equippedUnanchoredShield(session))
- : (session.equipped || []).some(eq => eq.equipped && !eq.anchored && typeof equipmentGroup === "function" && typeof itemRule === "function" && equipmentGroup(itemRule(eq.name, eq)) === "shield");
+ const hasUnanchored = Boolean(equippedUnanchoredShield(session));
  if (hasUnanchored) return false;
  }
  if (when.monkMartialArts === true) {
- const isMonkCls = typeof hasClass === "function" ? hasClass(profile, "Monk") : normalizeName(profile?.className) === "monk";
+ const isMonkCls = hasClass(profile, "Monk");
  if (!isMonkCls) return false;
  if (session) {
- const hasSh = typeof equippedUnanchoredShield === "function" ? Boolean(equippedUnanchoredShield(session)) : false;
+ const hasSh = Boolean(equippedUnanchoredShield(session));
  if (hasSh) return false;
- const eqArm = typeof equippedRule === "function" ? equippedRule(session, "armor") : null;
+ const eqArm = equippedRule(session, "armor");
  if (eqArm) {
  const allowedTiers = new Set();
  let hasAllowed = false;
@@ -347,12 +333,12 @@ function evaluateEffectWhen(when, profile, session, ctx = {}) {
  };
  scanAllowed(ctx?.collectedEffects);
  for (const optName of (session.classOptions || [])) {
- if (typeof classOptionRule === "function") scanAllowed(classOptionRule(optName)?.effects);
+ scanAllowed(classOptionRule(optName)?.effects);
  }
  const clsList = typeof characterClasses === "function" ? characterClasses(profile, session) : [];
  for (const c of clsList) {
  const aName = c.archetype || session.approaches?.[c.name] || "";
- if (aName && typeof archetypeRecord === "function") scanAllowed(archetypeRecord(aName, c.name)?.effects);
+ if (aName) scanAllowed(archetypeRecord(aName, c.name)?.effects);
  }
  if (!hasAllowed || !allowedTiers.has(eqArm.armor)) return false;
  }
@@ -360,14 +346,14 @@ function evaluateEffectWhen(when, profile, session, ctx = {}) {
  }
  if (when.noArmor === true && session) {
  const hasArmor = (session.equipped || []).some(eq =>
- eq.equipped && typeof equipmentGroup === "function" && typeof itemRule === "function" &&
+ eq.equipped &&
  equipmentGroup(itemRule(eq.name, eq)) === "armor"
  );
  if (hasArmor) return false;
  }
  if (when.noHeavyArmor === true && session) {
  const hasHeavy = (session.equipped || []).some(eq => {
- if (!eq || !eq.equipped || typeof equipmentGroup !== "function" || typeof itemRule !== "function") return false;
+ if (!eq || !eq.equipped) return false;
  const r = itemRule(eq.name, eq);
  return r && equipmentGroup(r) === "armor" && r.armor === "Heavy";
  });
@@ -375,7 +361,7 @@ function evaluateEffectWhen(when, profile, session, ctx = {}) {
  }
  if (when.noMediumOrHeavyArmor === true && session) {
  const hasMedHeavy = (session.equipped || []).some(eq => {
- if (!eq || !eq.equipped || typeof equipmentGroup !== "function" || typeof itemRule !== "function") return false;
+ if (!eq || !eq.equipped) return false;
  const r = itemRule(eq.name, eq);
  return r && equipmentGroup(r) === "armor" && (r.armor === "Medium" || r.armor === "Heavy");
  });
@@ -383,12 +369,10 @@ function evaluateEffectWhen(when, profile, session, ctx = {}) {
  }
  if (when.noMediumOrHeavyShield === true && session) {
  const hasMedHeavyShield = (session.equipped || []).some(eq => {
- if (!eq || !eq.equipped || eq.anchored || typeof equipmentGroup !== "function" || typeof itemRule !== "function") return false;
+ if (!eq || !eq.equipped || eq.anchored) return false;
  const r = itemRule(eq.name, eq);
  if (!r || equipmentGroup(r) !== "shield") return false;
- const tier = typeof shieldTierOf === "function"
- ? shieldTierOf(r)
- : ((Number(r.ac) >= 3 || /heavy/i.test(r.name || "")) ? "Heavy" : (Number(r.ac) === 2 || /medium/i.test(r.name || "")) ? "Medium" : "Light");
+ const tier = shieldTierOf(r);
  return tier === "Medium" || tier === "Heavy";
  });
  if (hasMedHeavyShield) return false;
@@ -415,22 +399,22 @@ function evaluateEffectWhen(when, profile, session, ctx = {}) {
  if (when.state === "ragingAndSubstanceHigh" && !(_isRaging && _isSubHigh)) return false;
  }
  if (when.forceAffinity && normalizeName(session?.forceAffinity) !== normalizeName(when.forceAffinity)) return false;
-  if (Array.isArray(when.notConditions) && when.notConditions.length && session) {
-    const ac = new Set((session.effects || []).map(e => normalizeName(e.name)));
-    let hcp = ac.has("control pain");
-    if(!hcp&&(Number(session.hp)===0||(Number(session.death?.failures)||0)>=3)&&profile&&!_inNoZeroHpCheck&&typeof resolveDefenseEffects==="function"){if(_nzhM&&_nzhM.p===profile&&_nzhM.s===session)hcp=_nzhM.v;else{hcp=_cachedFor("nzh",profile,session,()=>{_inNoZeroHpCheck=true;try{return(resolveDefenseEffects(profile,session).combatTraits||[]).some(ct=>ct.kind==="noZeroHpUnconscious");}finally{_inNoZeroHpCheck=false;}});if(_collectEffectsDepth>0)_nzhM={p:profile,s:session,v:hcp};}}
-    const uC = ac.has("unconscious") || (Number(session.hp) === 0 && !hcp);
-    const dX = ac.has("dead") || (!ac.has("immune to exhaustion") && (Number(session.exhaustion) || 0) >= 6) || (!hcp && (Number(session.death?.failures) || 0) >= 3);
-    const hI = ac.has("incapacitated") || ac.has("paralyzed") || ac.has("petrified") || ac.has("stunned") || uC || dX;
-    for (const nc of when.notConditions) {
-      const k = normalizeName(nc);
-      if (ac.has(k)) return false;
-      if ((k === "unconscious" || k === "prone") && uC) return false;
-      if (k === "dead" && dX) return false;
-      if (k === "incapacitated" && hI) return false;
-      if ((k === "blinded" || k === "deafened") && (uC || dX)) return false;
-    }
-  }
+ if (Array.isArray(when.notConditions) && when.notConditions.length && session) {
+ const ac = new Set((session.effects || []).map(e => normalizeName(e.name)));
+ let hcp = ac.has("control pain");
+ if(!hcp&&(Number(session.hp)===0||(Number(session.death?.failures)||0)>=3)&&profile&&!_inNoZeroHpCheck){if(_nzhM&&_nzhM.p===profile&&_nzhM.s===session)hcp=_nzhM.v;else{hcp=_cachedFor("nzh",profile,session,()=>{_inNoZeroHpCheck=true;try{return(resolveDefenseEffects(profile,session).combatTraits||[]).some(ct=>ct.kind==="noZeroHpUnconscious");}finally{_inNoZeroHpCheck=false;}});if(_collectEffectsDepth>0)_nzhM={p:profile,s:session,v:hcp};}}
+ const uC = ac.has("unconscious") || (Number(session.hp) === 0 && !hcp);
+ const dX = ac.has("dead") || (!ac.has("immune to exhaustion") && (Number(session.exhaustion) || 0) >= 6) || (!hcp && (Number(session.death?.failures) || 0) >= 3);
+ const hI = ac.has("incapacitated") || ac.has("paralyzed") || ac.has("petrified") || ac.has("stunned") || uC || dX;
+ for (const nc of when.notConditions) {
+  const k = normalizeName(nc);
+  if (ac.has(k)) return false;
+  if ((k === "unconscious" || k === "prone") && uC) return false;
+  if (k === "dead" && dX) return false;
+  if (k === "incapacitated" && hI) return false;
+  if ((k === "blinded" || k === "deafened") && (uC || dX)) return false;
+ }
+ }
  if (when.equipped === true && ctx.equipped === false) return false;
  if (when.carried === true && ctx.carried !== true) return false;
  if (when.proficientWithTool) {
@@ -444,17 +428,17 @@ function evaluateEffectWhen(when, profile, session, ctx = {}) {
  if (Number(sc[ab] ?? 10) < Number(minVal)) return false;
  }
  }
- if (when.wieldingProficientWeaponGroup && session && typeof wieldingProficientWeaponGroup === "function") {
+ if (when.wieldingProficientWeaponGroup && session) {
  if (!wieldingProficientWeaponGroup(profile, session, when.wieldingProficientWeaponGroup, { noRecurse: true, collectedEffects: ctx.collectedEffects })) return false;
  }
  if (when.wieldingProficientWeapon === true) {
- if (!session || typeof wieldingProficientWeapon !== "function" || !wieldingProficientWeapon(profile, session, { noRecurse: true, collectedEffects: ctx.collectedEffects })) return false;
+ if (!session || !wieldingProficientWeapon(profile, session, { noRecurse: true, collectedEffects: ctx.collectedEffects })) return false;
  }
  const choiceList = [];
  if (ctx.choice) choiceList.push(String(ctx.choice));
  if (Array.isArray(ctx.choices)) for (const ch of ctx.choices) if (ch) choiceList.push(String(ch));
  if (when.activeEffect && Array.isArray(session?.effects) && session.effects.length) {
- const canonOf = n => (typeof lightsaberFormRule === "function" && lightsaberFormRule(n)?.name) || n;
+ const canonOf = n => (lightsaberFormRule(n)?.name) || n;
  const required = Array.isArray(when.activeEffect) ? when.activeEffect : [when.activeEffect];
  for (const reqName of required) {
  const target = normalizeName(canonOf(reqName));
@@ -484,7 +468,7 @@ function evaluateEffectWhen(when, profile, session, ctx = {}) {
  let maxHp = Number(ctx?.selfMaxHp);
  if (!Number.isFinite(maxHp) || maxHp <= 0) {
  const isReentrant = _collectEffectsDepth > 0 || Boolean(ctx && ctx.collectedEffects);
- if (!isReentrant && profile && profile.scores && !profile.isStatblock && typeof hitPointMaximum === "function") {
+ if (!isReentrant && profile && profile.scores && !profile.isStatblock) {
  maxHp = Number(hitPointMaximum(profile, session));
  } else {
  const hasHpOv = profile?.hpOverride !== null && profile?.hpOverride !== undefined && Number.isFinite(Number(profile.hpOverride));
@@ -493,7 +477,7 @@ function evaluateEffectWhen(when, profile, session, ctx = {}) {
  : Number(profile?.statblock?.hp?.average ?? profile?.maxHp ?? session?.maxHp);
  if ((!Number.isFinite(baseStatHp) || baseStatHp <= 0) && profile && !profile.isStatblock && Number.isFinite(Number(profile.hpDice))) {
  const conScore = Number(profile.scores?.Constitution ?? 10);
- const conMod = typeof modifier === "function" ? modifier(conScore) : Math.floor((conScore - 10) / 2);
+ const conMod = modifier(conScore);
  const lvl = Number(profile.level) || 1;
  const bonus = Number(profile.hpBonus) || 0;
  baseStatHp = Math.max(1, Number(profile.hpDice) + lvl * conMod + bonus);
@@ -653,7 +637,7 @@ function _pushEffects(out, effects, source, profile, session, ctx = {}) {
  const resolved = _substituteChoice(eff, stripped);
  if (resolved.kind === "skillOrTool" || resolved.kind === "skillOrLanguage") {
  const chKey = normalizeName(stripped);
- const isSkill = typeof skills !== "undefined" && Object.keys(skills).some(sk => normalizeName(sk) === chKey);
+ const isSkill = Object.keys(skills).some(sk => normalizeName(sk) === chKey);
  resolved.kind = isSkill ? "skill" : (resolved.kind === "skillOrLanguage" ? "language" : "tool");
  }
  targetOut.push(runtimeGateUnmet ? { ...resolved, source, _runtimeGateUnmet: true } : { ...resolved, source });
@@ -669,7 +653,7 @@ function _pushEffects(out, effects, source, profile, session, ctx = {}) {
  seenChoices.add(chKey);
  const resolved = _substituteChoice(eff, ch);
  if (resolved.kind === "skillOrTool" || resolved.kind === "skillOrLanguage") {
- const isSkill = typeof skills !== "undefined" && Object.keys(skills).some(sk => normalizeName(sk) === chKey);
+ const isSkill = Object.keys(skills).some(sk => normalizeName(sk) === chKey);
  resolved.kind = isSkill ? "skill" : (resolved.kind === "skillOrLanguage" ? "language" : "tool");
  }
  if (resolved.type === "defense" && typeof resolved.damageType === "string") {
@@ -701,7 +685,7 @@ function _pushEffects(out, effects, source, profile, session, ctx = {}) {
  const resolved=_effHasChoiceToken(eff)?_substituteChoice(eff,ctx.choice?String(ctx.choice):""):((((eff.kind==="skillOrTool"||eff.kind==="skillOrLanguage")&&ctx.choice)||eff.type==="combatOptionGrant")?{...eff}:eff);
  if ((resolved.kind === "skillOrTool" || resolved.kind === "skillOrLanguage") && ctx.choice) {
  const chKey = normalizeName(ctx.choice);
- const isSkill = typeof skills !== "undefined" && Object.keys(skills).some(sk => normalizeName(sk) === chKey);
+ const isSkill = Object.keys(skills).some(sk => normalizeName(sk) === chKey);
  resolved.kind = isSkill ? "skill" : (resolved.kind === "skillOrLanguage" ? "language" : "tool");
  }
  if (resolved.type === "combatOptionGrant") {
@@ -716,24 +700,24 @@ function _pushEffects(out, effects, source, profile, session, ctx = {}) {
  _matchesActiveEffectTarget(e.targetScope, eff.when?.activeEffectTarget)
  )
  : null;
- if (activeEff?.choice && typeof fightingMasteryRule === "function") {
+ if (activeEff?.choice) {
  const fallbackRule = fightingMasteryRule(activeEff.choice, { allowBare: true });
  if (fallbackRule) grantedMastery = fallbackRule.name;
  }
- if (!grantedMastery && ctx.choice && typeof fightingStyleRule === "function") {
+ if (!grantedMastery && ctx.choice) {
  const styleRule = fightingStyleRule(ctx.choice, { allowBare: true });
  if (styleRule?.correspondingMastery) grantedMastery = styleRule.correspondingMastery;
  }
  if (!grantedMastery) continue;
  resolved.option = grantedMastery;
  } else if (!resolved.option && ctx.choice) {
- if (resolved.kind === "fightingStyle" && typeof fightingStyleRule === "function") {
+ if (resolved.kind === "fightingStyle") {
  const r = fightingStyleRule(ctx.choice, { allowBare: true });
  if (r) resolved.option = r.name;
- } else if (resolved.kind === "fightingMastery" && typeof fightingMasteryRule === "function") {
+ } else if (resolved.kind === "fightingMastery") {
  const r = fightingMasteryRule(ctx.choice, { allowBare: true });
  if (r) resolved.option = r.name;
- } else if (resolved.kind === "lightsaberForm" && typeof lightsaberFormRule === "function") {
+ } else if (resolved.kind === "lightsaberForm") {
  const r = lightsaberFormRule(ctx.choice, { allowBare: true });
  if (r) resolved.option = r.name;
  }
@@ -829,18 +813,7 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  _pushEffects(out, bg.effects, { kind: "background", name: bg.name, detail: "Background" }, profile, session, { choice: bgChoice, choices: bgMapChoices });
  }
  }
- const clsEntries = typeof characterClasses === "function"
- ? characterClasses(profile, session)
- : (profile.className && typeof classRecord === "function"
- ? [{
- name: profile.className,
- levels: Number(profile.level) || 1,
- archetype: session?.approach || profile.approach || "",
- isStarting: true,
- record: classRecord(profile.className),
- archetypeRecord: typeof archetypeRecord === "function" ? archetypeRecord(session?.approach || profile.approach, profile.className) : null
- }]
- : []);
+ const clsEntries = typeof characterClasses === "function" ? characterClasses(profile, session) : [];
  const clsChoice = session?.classChoice || profile?.classChoice || "";
  const clsChoices = Array.isArray(session?.classChoices) ? session.classChoices : (Array.isArray(profile?.classChoices) ? profile.classChoices : []);
  const archFeatureChoices = _flattenChoiceMap(session?.archetypeFeatureChoices);
@@ -903,7 +876,7 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  for (let i = 0; i < featList.length; i++) {
  const f = featList[i];
  const fname = typeof f === "string" ? f : f?.name;
- if (!fname || typeof featRule !== "function") continue;
+ if (!fname) continue;
  const rule = featRule(fname);
  if (rule?.effects) {
  const fMulti = (typeof f === "object" && Array.isArray(f?.multiChoice)) ? f.multiChoice.filter(Boolean) : [];
@@ -935,7 +908,7 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  const optChoice = optChoices[0] || "";
  const optSrc = { kind: "classOption", name: opt?.name || optName, ...(opt?.className ? { className: opt.className } : {}), detail: optChoice ? `Class Option (${optChoice})` : "Class Option" };
  if (opt?.effects) {
- const optClassLvl = opt?.className && typeof classLevelOf === "function" ? classLevelOf(profile, opt.className) : undefined;
+ const optClassLvl = opt?.className ? classLevelOf(profile, opt.className) : undefined;
  _pushEffects(out, opt.effects, optSrc, profile, session, {
  choice: optChoice,
  choices: optChoices,
@@ -962,7 +935,7 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  if (Array.isArray(profile?.classImprovements)) profile.classImprovements.forEach(k => addCiTarget(k));
  if (Array.isArray(session?.classImprovements)) session.classImprovements.forEach(k => addCiTarget(k));
  for (const f of featList) {
- const fRule = typeof featRule === "function" ? featRule(typeof f === "string" ? f : f?.name) : null;
+ const fRule = featRule(typeof f === "string" ? f : f?.name);
  if (fRule?.extraChoiceSpec?.kind === "classImprovement") {
  const picks = [
  ...(Array.isArray(f?.multiChoice) ? f.multiChoice : []),
@@ -973,9 +946,7 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  }
  }
  for (const [ciKey, ciRec] of ciTargets.entries()) {
- const ciPrereqMet = typeof checkImprovementPrerequisite === "function"
- ? checkImprovementPrerequisite(profile, session, ciRec).met
- : (profile?.level || 1) >= 3;
+ const ciPrereqMet = checkImprovementPrerequisite(profile, session, ciRec).met;
  if (ciPrereqMet && ciRec?.effects) {
  const ciParent = ciParents.get(ciKey) || (ciRec.className ? { kind: "class", name: ciRec.className } : null);
  _pushEffects(out, ciRec.effects, { kind: "classImprovement", name: ciRec.label || `${ciRec.className} Improvement`, detail: "Class Improvement", ...(ciParent ? { parent: ciParent } : {}) }, profile, session);
@@ -1007,9 +978,9 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  const fn = normalizeName(typeof f === "string" ? f : f?.name);
  const ch = (typeof f === "object" && f) ? (f.choice || "") : "";
  const mChoices = (typeof f === "object" && Array.isArray(f?.multiChoice)) ? f.multiChoice.filter(Boolean) : [];
- const fRule = typeof featRule === "function" ? featRule(fn) : null;
+ const fRule = featRule(fn);
  const fExtraKind = fRule?.extraChoiceSpec?.kind || "";
- const fck = typeof featChoiceKind === "function" ? featChoiceKind(fRule) : "";
+ const fck = featChoiceKind(fRule);
  const pFeat = fRule ? { kind: "feat", name: fRule.name } : null;
  if (fExtraKind === "multiclassImprovements") {
  const picks = mChoices.length ? mChoices : (ch ? [ch] : []);
@@ -1029,7 +1000,7 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  if (typeof SW5E_MULTICLASS_IMPROVEMENTS !== "undefined") {
  for (const nm of mcNames) {
  const rec = SW5E_MULTICLASS_IMPROVEMENTS.find(x => normalizeName(x.className || x.name) === normalizeName(nm));
- const mcPrereqMet = !rec || typeof checkImprovementPrerequisite !== "function"
+ const mcPrereqMet = !rec
  ? true
  : checkImprovementPrerequisite(profile, session, rec, { collectedEffects: out }).met;
  const mcParent = mcParents.get(normalizeName(nm)) || mcParents.get(normalizeName(rec?.className || "")) || null;
@@ -1039,30 +1010,22 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  if (typeof SW5E_SPLASHCLASS_IMPROVEMENTS !== "undefined") {
  for (const nm of scNames) {
  const rec = SW5E_SPLASHCLASS_IMPROVEMENTS.find(x => normalizeName(x.className || x.name) === normalizeName(nm));
- const scPrereqMet = !rec || typeof checkImprovementPrerequisite !== "function"
+ const scPrereqMet = !rec
  ? true
  : checkImprovementPrerequisite(profile, session, rec, { collectedEffects: out }).met;
  const scParent = scParents.get(normalizeName(nm)) || scParents.get(normalizeName(rec?.className || "")) || null;
  if (scPrereqMet && rec?.effects) _pushEffects(out, rec.effects, { kind: "splashclassImprovement", name: `${rec.className || rec.name} Splashclass Improvement`, detail: "Splashclass Improvement", ...(scParent ? { parent: scParent } : {}) }, profile, session);
  }
  }
- if (typeof SW5E_WEAPON_FOCUSES !== "undefined") {
  for (const nm of wfNames) {
- const rec = typeof weaponFocusRule === "function"
- ? weaponFocusRule(nm, { allowBare: true })
- : SW5E_WEAPON_FOCUSES.find(x => normalizeName(x.name) === normalizeName(nm));
+ const rec = weaponFocusRule(nm, { allowBare: true });
  const wfParent = wfParents.get(normalizeName(nm)) || wfParents.get(normalizeName(rec?.name || "")) || wfParents.get(normalizeName(rec?.group || "")) || null;
  if (rec?.effects) _pushEffects(out, rec.effects, { kind: "weaponFocus", name: rec.name, detail: "Weapon Focus", ...(wfParent ? { parent: wfParent } : {}) }, profile, session, { collectedEffects: out });
  }
- }
- if (typeof SW5E_WEAPON_SUPREMACIES !== "undefined") {
  for (const nm of wsNames) {
- const rec = typeof weaponSupremacyRule === "function"
- ? weaponSupremacyRule(nm, { allowBare: true })
- : SW5E_WEAPON_SUPREMACIES.find(x => normalizeName(x.name) === normalizeName(nm));
+ const rec = weaponSupremacyRule(nm, { allowBare: true });
  const wsParent = wsParents.get(normalizeName(nm)) || wsParents.get(normalizeName(rec?.name || "")) || wsParents.get(normalizeName(rec?.group || "")) || null;
  if (rec?.effects) _pushEffects(out, rec.effects, { kind: "weaponSupremacy", name: rec.name, detail: "Weapon Supremacy", ...(wsParent ? { parent: wsParent } : {}) }, profile, session, { collectedEffects: out });
- }
  }
  if (typeof ownedCombatOptions === "function") {
  const _prevBusy = ownedCombatOptions._busy;
@@ -1079,7 +1042,7 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  const optName = String(e.option).trim();
  if (!optName) continue;
  const grantParent = e.source?.kind && e.source?.name ? { kind: e.source.kind, name: e.source.name } : null;
- if (e.kind === "fightingStyle" && typeof fightingStyleRule === "function") {
+ if (e.kind === "fightingStyle") {
  const r = fightingStyleRule(optName, { allowBare: true });
  if (r) {
  const nk = normalizeName(r.name);
@@ -1091,7 +1054,7 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  }
  if (grantParent && !combatOptParents.has("fightingStyle:" + nk)) combatOptParents.set("fightingStyle:" + nk, grantParent);
  }
- } else if (e.kind === "fightingMastery" && typeof fightingMasteryRule === "function") {
+ } else if (e.kind === "fightingMastery") {
  const r = fightingMasteryRule(optName, { allowBare: true });
  if (r) {
  const nk = normalizeName(r.name);
@@ -1103,7 +1066,7 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  }
  if (grantParent && !combatOptParents.has("fightingMastery:" + nk)) combatOptParents.set("fightingMastery:" + nk, grantParent);
  }
- } else if (e.kind === "lightsaberForm" && typeof lightsaberFormRule === "function") {
+ } else if (e.kind === "lightsaberForm") {
  const r = lightsaberFormRule(optName, { allowBare: true });
  if (r) {
  const nk = normalizeName(r.name);
@@ -1121,7 +1084,7 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  ["fightingStyle", [...styleMap.values()]],
  ["fightingMastery", [...masteryMap.values()]],
  ["lightsaberForm", [...formMap.values()]],
- ["maneuver", (Array.isArray(session?.maneuvers) ? session.maneuvers : (profile?.maneuvers || [])).map(n => typeof maneuverRule === "function" ? maneuverRule(n) : null).filter(Boolean)]
+ ["maneuver", (Array.isArray(session?.maneuvers) ? session.maneuvers : (profile?.maneuvers || [])).map(n => maneuverRule(n)).filter(Boolean)]
  ]) {
  for (const item of list) {
  if (item?.effects) {
@@ -1136,7 +1099,7 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  }
  }
  }
- if (Array.isArray(session?.equipped) && typeof itemRule === "function") {
+ if (Array.isArray(session?.equipped)) {
  for (const eq of session.equipped) {
  if (eq.stored) continue;
  const { rule: r } = activeWeaponRule(eq);
@@ -1154,10 +1117,10 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  const { parenthetical: parenVal, number: paramVal, name: pName } = parsePropertySpec(rawProp);
  const isArmorOrShield = r.category === "Armor" || r.armor === "Shield";
  const propRec = isArmorOrShield
- ? (lookupProp(typeof SW5E_ARMOR_PROPERTIES !== "undefined" ? SW5E_ARMOR_PROPERTIES : null, pName)
- || lookupProp(typeof SW5E_WEAPON_PROPERTIES !== "undefined" ? SW5E_WEAPON_PROPERTIES : null, pName))
- : (lookupProp(typeof SW5E_WEAPON_PROPERTIES !== "undefined" ? SW5E_WEAPON_PROPERTIES : null, pName)
- || lookupProp(typeof SW5E_ARMOR_PROPERTIES !== "undefined" ? SW5E_ARMOR_PROPERTIES : null, pName));
+ ? (lookupProp(SW5E_ARMOR_PROPERTIES, pName)
+ || lookupProp(SW5E_WEAPON_PROPERTIES, pName))
+ : (lookupProp(SW5E_WEAPON_PROPERTIES, pName)
+ || lookupProp(SW5E_ARMOR_PROPERTIES, pName));
  const effects = eq.equipped ? propRec?.effects : propRec?.effects?.filter(effect => effect.when?.carried);
  if (effects?.length) {
  const pNorm = normalizeName(pName);
@@ -1169,9 +1132,7 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  const progCount = out.filter(ef => ef.type === "combatTrait" && ef.kind === "armorExpertProgressive").length;
  if (progCount > 0) {
  const baseProfs = new Set();
- const clsArmorList = typeof characterClasses === "function"
- ? characterClasses(profile, session).flatMap(en => en.isStarting ? (en.record?.armorProficiencies || []) : (en.record?.multiclassProficiencies || []))
- : (typeof classRecord === "function" ? (classRecord(profile?.className)?.armorProficiencies || []) : []);
+ const clsArmorList = typeof characterClasses === "function" ? characterClasses(profile, session).flatMap(en => en.isStarting ? (en.record?.armorProficiencies || []) : (en.record?.multiclassProficiencies || [])) : [];
  for (const ap of [...clsArmorList, ...(profile?.armorProficiencies || [])]) {
  if (/all armor/i.test(ap)) { baseProfs.add("Light"); baseProfs.add("Medium"); baseProfs.add("Heavy"); }
  else if (/light/i.test(ap)) baseProfs.add("Light");
@@ -1201,7 +1162,8 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  }
  if (isArmorOrShield && propRec.appliesTo === "armor" && r.armor === "Shield") continue;
  if (isArmorOrShield && propRec.appliesTo === "shield" && r.armor !== "Shield") continue;
- if (isArmorOrShield && r.armor === "Shield" && eq.anchored && pNorm !== "anchor" && pNorm !== "lightweight" && pNorm !== "lambent") continue;
+ const _eqShieldAnchored = (isArmorOrShield && r.armor === "Shield") ? (isShieldItemAnchored(eq, session)) : false;
+ if (isArmorOrShield && r.armor === "Shield" && _eqShieldAnchored && pNorm !== "anchor" && pNorm !== "lightweight" && pNorm !== "lambent") continue;
  const effParam = (paramVal !== null && Number.isFinite(paramVal))
  ? paramVal
  : (propRec.defaultParam !== undefined ? propRec.defaultParam : paramVal);
@@ -1237,7 +1199,8 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  } else {
  const resolvedEffects = effects
  .map(effect => resolvePropertyTokens(effect, effParam, effParen));
- if (isArmorOrShield && pNorm === "lambent" && eq.lambentActive) {
+ const _eqLambentOn = (isArmorOrShield && pNorm === "lambent") ? (isShieldItemLambentActive(eq, session)) : false;
+ if (isArmorOrShield && pNorm === "lambent" && _eqLambentOn) {
  resolvedEffects.push(
  { type: "conditionalCheckMod", skills: ["Stealth"], mode: "disadvantage", condition: "relying on sight while shield light is active" },
  { type: "contextualNote", surface: "defenses", title: "Lambent Light Active", pillLabel: "Bright light 5 ft (+5 ft dim)", text: "Sheds bright light in a 5-foot radius and dim light for an additional 5 feet." }
@@ -1257,9 +1220,7 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  if (!entry || !Array.isArray(entry.effects) || !entry.effects.length) return;
  const entryName = entry.name || sbName;
  const sbKey = (sbPrefix && idx >= 0)
- ? (typeof statblockItemKey === "function"
- ? statblockItemKey(sbPrefix, entry.name, idx)
- : `${sbPrefix}:${String(entry.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || idx}:${idx}`)
+ ? (statblockItemKey(sbPrefix, entry.name, idx))
  : "";
  const src = {
  kind: "statblock",
@@ -1279,7 +1240,7 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  ...(entry.rechargeMin && !ef.rechargeMin ? { rechargeMin: entry.rechargeMin } : {}),
  ...(entry.durationSpec && !ef.durationSpec ? { durationSpec: entry.durationSpec } : {}),
  ...(Array.isArray(entry.turnTriggers) && entry.turnTriggers.length && !ef.turnTriggers ? { turnTriggers: entry.turnTriggers } : {}),
-          ...(ef.type === "actionGrant" && Array.isArray(entry.standardActionIds) && entry.standardActionIds.length && !ef.standardActionIds ? { standardActionIds: entry.standardActionIds.slice() } : {}),
+    ...(ef.type === "actionGrant" && Array.isArray(entry.standardActionIds) && entry.standardActionIds.length && !ef.standardActionIds ? { standardActionIds: entry.standardActionIds.slice() } : {}),
  ...ef
  };
  }
@@ -1333,12 +1294,12 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  }
  }
  }
- if (Array.isArray(session?.effects) && typeof powerRule === "function") {
+ if (Array.isArray(session?.effects)) {
  for (const e of session.effects) {
  if (!e || typeof e !== "object") continue;
  const p = powerRule(e.name);
- if (!p && typeof maneuverRule === "function") {
- const mn = maneuverRule(e.name);
+ if (!p) {
+ const mn = typeof maneuverRule === "function" ? maneuverRule(e.name) : null;
  if (mn && Array.isArray(mn.effects) && !ownedManeuverSet.has(normalizeName(mn.name))) {
  const activeOnly = mn.effects.filter(ef => ef && ef.type !== "actionGrant" && ef.when?.activeEffect);
  if (activeOnly.length) {
@@ -1355,7 +1316,7 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  const effAuraRadius = e.auraRadius || p.auraRadius || "";
  const srcParent = e.source?.parent || (e.source && e.source.kind && e.source.kind !== "power" && e.source.kind !== "activePower" ? e.source : null);
  let pEffs = isStandby
- ? rawEffs.filter(x => x && (x.type === "actionGrant" || x.type === "resourcePool"))
+ ? rawEffs.filter(x => x && ((x.type === "actionGrant" && !x.weaponRider) || x.type === "resourcePool"))
  : rawEffs;
  if (isCasterTargetDebuff) {
  pEffs = pEffs.filter(x => {
@@ -1426,7 +1387,7 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  _pushEffects(out, session.extraEffects, { kind: "custom", name: "Session Effect", detail: "Custom" }, profile, session);
  }
  const innateEffects = out.filter(e => e.type === "innateActiveEffect" && e.power);
- if (innateEffects.length && typeof powerRule === "function") {
+ if (innateEffects.length) {
  for (const ie of innateEffects) {
  if (!_isInnateEffectActiveNow(ie, session)) continue;
  const key = normalizeName(ie.power);
@@ -1554,7 +1515,7 @@ function resolveGrantedPowers(profile, session = null) {
  if (e.type !== "grantPower" || !e.power) continue;
  const key = normalizeName(e.power);
  if (!key) continue;
- const rule = typeof powerRule === "function" ? powerRule(e.power) : null;
+ const rule = powerRule(e.power);
  const pType = e.powerType
  ? (String(e.powerType).toLowerCase() === "tech" ? "Tech" : "Force")
  : (rule?.type || "Force");
@@ -1603,8 +1564,8 @@ function resolveGrantedPowers(profile, session = null) {
 }
 function resolveAbilityEffectsFromList(effectsList) {
  const all = Array.isArray(effectsList) ? effectsList : [];
- const abilityNames = typeof abilities !== "undefined" ? abilities : ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"];
- const normFn = typeof normalizeName === "function" ? normalizeName : (s => String(s || "").trim().toLowerCase());
+ const abilityNames = abilities;
+ const normFn = normalizeName;
  const isNum = v => v !== null && v !== undefined && v !== "" && typeof v !== "boolean" && Number.isFinite(Number(v));
  const bonuses = {};
  const floors = {};
@@ -1655,9 +1616,12 @@ function resolveAbilityEffects(profile, session = null) {
 }
 function resolveSkillEffects(profile, session, skillName, defaultAbility, conditions = null) {
  profile = profile || { baseScores: {}, scores: {} };
+ if (!defaultAbility && skills && skillName) {
+ defaultAbility = skills[skillName] || Object.entries(skills).find(([k]) => normalizeName(k) === normalizeName(skillName))?.[1];
+ }
  const all = collectCharacterEffects(profile, session);
  const scores = effectiveScores(profile, session);
- const modOf = ab => (conditions && typeof effectiveModifier === "function")
+ const modOf = ab => (conditions)
  ? effectiveModifier(profile, session, ab, conditions)
  : modifier(scores[ab]);
  let effectiveAbility = defaultAbility;
@@ -1684,9 +1648,9 @@ function resolveSkillEffects(profile, session, skillName, defaultAbility, condit
  if (e.type === "skillAbilityOverride" && normalizeName(e.skill) === normalizeName(skillName) && e.ability) {
  let targetAb = e.ability;
  if (e.ability === "$caAbility") {
- targetAb = typeof scholarCriticalAnalysisAbility === "function" ? scholarCriticalAnalysisAbility(profile, session) : "Intelligence";
+ targetAb = scholarCriticalAnalysisAbility(profile, session);
  } else if (e.ability === "$focusAbility") {
- targetAb = typeof monkFocusAbility === "function" ? monkFocusAbility(profile, session, true) : "Wisdom";
+ targetAb = monkFocusAbility(profile, session, true);
  } else if (e.ability === "$universalForceAbility") {
  const forceCands = ["Wisdom", "Charisma"];
  for (const ce of all) {
@@ -1723,33 +1687,46 @@ function resolveSkillEffects(profile, session, skillName, defaultAbility, condit
  if (e.mode === "advantage") advantage.push(srcLabel);
  else if (e.mode === "disadvantage") disadvantage.push(srcLabel);
  else if (e.mode === "bonus") {
+ const _uf = e.valueFormula || e.bonusFormula || "";
  if (Number.isFinite(scaledCheckNum)) bonus += scaledCheckNum;
  else if (Number.isFinite(sizeBonusNum)) bonus += sizeBonusNum;
  else if (Number.isFinite(e.value)) bonus += e.value;
- else if (e.bonusFormula === "halfForceMod") bonus += Math.max(1, Math.floor(Math.max(modOf("Wisdom"), modOf("Charisma")) / 2));
- else if (e.bonusFormula === "wisChaMod") bonus += Math.max(1, modOf("Wisdom"), modOf("Charisma"));
+ else if (_uf === "halfForceMod") bonus += Math.max(1, Math.floor(Math.max(modOf("Wisdom"), modOf("Charisma")) / 2));
+ else if (_uf === "wisChaMod") bonus += Math.max(1, modOf("Wisdom"), modOf("Charisma"));
+ else if (_uf === "strMod") bonus += modOf("Strength");
+ else if (_uf === "caMod") {
+ const caAb = scholarCriticalAnalysisAbility(profile, session);
+ bonus += Math.max(1, modOf(caAb));
+ } else if (_uf === "halfCaMod") {
+ const caAb = scholarCriticalAnalysisAbility(profile, session);
+ bonus += Math.max(1, Math.floor(Math.max(1, modOf(caAb)) / 2));
+ }
  } else if (e.mode === "die") {
  let dVal = (scaledCheckRawVal || e.value) ? resolveScaledDieValue(scaledCheckRawVal || String(e.value), e.scaling, e.source, profile) : "";
- if (dVal.includes("{supDie}")) dVal = dVal.replaceAll("{supDie}", (typeof superiorityStats === "function" && superiorityStats(profile, session)?.size) || "d4");
+ if (dVal.includes("{supDie}")) dVal = dVal.replaceAll("{supDie}", (superiorityStats(profile, session)?.size) || "d4");
  if (dVal) bonusDice.push({ die: dVal, source: srcLabel });
  }
  } else {
  let bonusVal = Number.isFinite(scaledCheckNum) ? scaledCheckNum : (Number.isFinite(sizeBonusNum) ? sizeBonusNum : (e.value || 0));
- if (e.mode === "bonus" && (e.valueFormula === "halfForceMod" || e.bonusFormula === "halfForceMod")) {
+ const _cf = e.valueFormula || e.bonusFormula || "";
+ if (e.mode === "bonus" && _cf === "halfForceMod") {
  bonusVal = Math.max(1, Math.floor(Math.max(modOf("Wisdom"), modOf("Charisma")) / 2));
- } else if (e.mode === "bonus" && (e.valueFormula === "wisChaMod" || e.bonusFormula === "wisChaMod")) {
+ } else if (e.mode === "bonus" && _cf === "wisChaMod") {
  bonusVal = Math.max(1, modOf("Wisdom"), modOf("Charisma"));
- } else if (e.mode === "bonus" && (e.valueFormula === "strMod" || e.bonusFormula === "strMod")) {
+ } else if (e.mode === "bonus" && _cf === "strMod") {
  bonusVal = modOf("Strength");
- } else if (e.mode === "bonus" && (e.valueFormula === "caMod" || e.bonusFormula === "caMod")) {
- const caAb = typeof scholarCriticalAnalysisAbility === "function" ? scholarCriticalAnalysisAbility(profile, session) : "Intelligence";
+ } else if (e.mode === "bonus" && _cf === "caMod") {
+ const caAb = scholarCriticalAnalysisAbility(profile, session);
  bonusVal = Math.max(1, modOf(caAb));
+ } else if (e.mode === "bonus" && _cf === "halfCaMod") {
+ const caAb = scholarCriticalAnalysisAbility(profile, session);
+ bonusVal = Math.max(1, Math.floor(Math.max(1, modOf(caAb)) / 2));
  }
  const rawDieSource = scaledCheckRawVal || (e.value ? String(e.value) : "");
  let dieVal = (e.mode === "die" && rawDieSource) ? resolveScaledDieValue(rawDieSource, e.scaling, e.source, profile) : "";
  let condText = _resolveEffectCastText(e, "scaledCondition", "condition", profile, session);
  if (dieVal.includes("{supDie}") || condText.includes("{supDie}")) {
- const sDie = (typeof superiorityStats === "function" && superiorityStats(profile, session)?.size) || "d4";
+ const sDie = (superiorityStats(profile, session)?.size) || "d4";
  dieVal = dieVal.replaceAll("{supDie}", sDie);
  condText = condText.replaceAll("{supDie}", sDie);
  }
@@ -1784,7 +1761,7 @@ function resolveSkillEffects(profile, session, skillName, defaultAbility, condit
  if (Array.isArray(e.skills) && e.skills.length && !e.skills.some(sk => normalizeName(sk) === normalizeName(skillName))) continue;
  if (Number.isFinite(e.minRoll) && !e.condition) {
  if (!e.filter || normalizeName(e.filter) === normalizeName(skillName)) {
- const profOk = !e.requiresProficiency || (typeof effectiveTraining === "function" ? (effectiveTraining(profile, session)?.[skillName] >= 1) : true);
+ const profOk = !e.requiresProficiency || (effectiveTraining(profile, session)?.[skillName] >= 1);
  if (profOk && e.minRoll > rollFloor) {
  rollFloor = e.minRoll;
  rollFloorSource = (e.source?.kind === "class" && e.requiresProficiency) ? "Reliable Talent" : srcLabel;
@@ -1859,13 +1836,13 @@ function resolveSaveAbilityAddMod(e, profile, session, saveAbility = "", default
  return { excluded: false, ability: "", bonus: 0 };
  }
  const effAb = e.ability === "$caAbility"
- ? (typeof scholarCriticalAnalysisAbility === "function" ? scholarCriticalAnalysisAbility(profile, session) : "Intelligence")
+ ? (scholarCriticalAnalysisAbility(profile, session))
  : e.ability;
  if (saveAbility && e.excludeSameAbility && normalizeName(effAb) === normalizeName(saveAbility)) {
  return { excluded: true, ability: effAb, bonus: 0 };
  }
- const scSave = (profile && typeof effectiveScores === "function") ? effectiveScores(profile, session) : (profile?.scores || {});
- const rawAbMod = typeof modifier === "function" ? modifier(scSave[effAb] || 10) : Math.floor(((scSave[effAb] || 10) - 10) / 2);
+ const scSave = (profile) ? effectiveScores(profile, session) : (profile?.scores || {});
+ const rawAbMod = modifier(scSave[effAb] || 10);
  const scaledMod = e.half ? Math.floor(rawAbMod / 2) : rawAbMod;
  const minV = Number.isFinite(e.minValue) ? e.minValue : defaultMinValue;
  return { excluded: false, ability: effAb, bonus: Math.max(minV, scaledMod) };
@@ -1884,15 +1861,18 @@ function resolveSaveEffects(profile, session, ability) {
  let concentrationRollFloor = 0;
  let halfPositiveMod = false;
  const swapAbilities = [];
+ const saveBonusDice = [];
+ const saveBonusDieEntries = [];
+ let noDisadvantage = false;
  for (const e of all) {
  const srcLabel = e.source?.name || "Effect";
  if (e.type === "saveMod") {
  const matches = e.abilities === "all" || (Array.isArray(e.abilities) && e.abilities.some(a => normalizeName(a) === normalizeName(ability) || normalizeName(a) === "all"));
  if (!matches) continue;
  if (e.shieldAcBonus) {
- const arm = typeof armorStats === "function" ? armorStats(profile, session) : null;
- const shBonus = arm ? (Number(arm.shieldBonus) || 0) : (Number(typeof equippedRule === "function" ? equippedRule(session, "shield")?.ac : 0) || 0);
- const cSt = typeof conditionState === "function" ? conditionState(session, profile) : null;
+ const arm = armorStats(profile, session);
+ const shBonus = arm ? (Number(arm.shieldBonus) || 0) : (Number(equippedRule(session, "shield")?.ac) || 0);
+ const cSt = conditionState(session, profile);
  if (shBonus > 0 && !(cSt && cSt.incapacitated)) {
  const msg = `${srcLabel}: +${shBonus} shield bonus to ${ability} saves vs powers and harmful effects.`;
  conditional.push(msg);
@@ -1905,17 +1885,21 @@ function resolveSaveEffects(profile, session, ability) {
  if (!e.condition && !e.scaledCondition) {
  if (e.mode === "advantage") advantage.push(srcLabel);
  else if (e.mode === "disadvantage") disadvantage.push(srcLabel);
+ else if (e.mode === "noDisadvantage") noDisadvantage = true;
  else if (e.mode === "bonus" && (Number.isFinite(scaledSaveNum) || Number.isFinite(e.value))) bonus += (Number.isFinite(scaledSaveNum) ? scaledSaveNum : e.value);
  else if (e.mode === "abilityAdd" && e.ability) {
  const abAdd = resolveSaveAbilityAddMod(e, profile, session, ability, 0);
  if (!abAdd.excluded && abAdd.bonus !== 0) bonus += abAdd.bonus;
  } else if (e.mode === "swap" && e.ability) {
- const swapAb = e.ability === "$focusAbility"
- ? (typeof monkFocusAbility === "function" ? monkFocusAbility(profile, session, true) : "Wisdom")
- : (e.ability === "$caAbility"
- ? (typeof scholarCriticalAnalysisAbility === "function" ? scholarCriticalAnalysisAbility(profile, session) : "Intelligence")
- : e.ability);
+ const swapAb=_resSaveAb(e.ability,profile,session);
  if (swapAb) swapAbilities.push({ ability: swapAb, source: srcLabel });
+ } else if (e.mode === "die") {
+ const sd = resolveScaledDieValue(scaledSaveRawVal || (e.value ? String(e.value) : ""), e.scaling, e.source, profile);
+ const raw = sd ? _interp(sd, profile, session, _effectInterpOpts(e)).trim() : "";
+ if (raw) {
+ const neg = raw[0] === "-" || raw[0] === "−", d = raw.replace(/^[+−-]\s*/, "").trim();
+ if (d) { const tok = (neg ? "−" : "+") + d; saveBonusDice.push(tok); saveBonusDieEntries.push({ die: tok, unsignedDie: d, neg, source: srcLabel }); }
+ }
  }
  } else {
  const rawSaveDieSrc = scaledSaveRawVal || (e.value ? String(e.value) : "");
@@ -1964,14 +1948,14 @@ function resolveSaveEffects(profile, session, ability) {
  localConditional.push(msg);
  }
  let concBonus = Number.isFinite(e.bonus) ? e.bonus : 0;
- if (!Number.isFinite(e.bonus) && typeof effectiveScores === "function" && typeof modifier === "function") {
+ if (!Number.isFinite(e.bonus)) {
  if (e.formula === "forceModMin1") {
  const sc = effectiveScores(profile, session);
  concBonus = Math.max(1, modifier(sc.Wisdom), modifier(sc.Charisma));
  } else if (e.formula === "intMod") {
  const sc = effectiveScores(profile, session);
  concBonus = modifier(sc.Intelligence);
- }
+ }else if(e.ability){const na=_normalizeSaveModalAbility(e.ability);if(na)concBonus=modifier(effectiveScores(profile,session)[na]??10);}
  }
  if (concBonus) {
  concentrationBonus += concBonus;
@@ -2026,15 +2010,13 @@ function resolveSaveEffects(profile, session, ability) {
  if (!isBroadSaveEffect(e)) localConditional.push(msg);
  }
  }
- return { bonus, advantage, disadvantage, conditional, localConditional, rollFloor, rollFloorSource, concentrationAdv, concentrationBonus, concentrationRollFloor, halfPositiveMod, swapAbilities };
+ return { bonus, advantage, disadvantage, noDisadvantage, conditional, localConditional, rollFloor, rollFloorSource, concentrationAdv, concentrationBonus, concentrationRollFloor, halfPositiveMod, swapAbilities, saveBonusDice, saveBonusDieEntries };
 }
 function evaluateAcBonusFormula(formula, profile, session = null) {
  const f = String(formula || "").trim();
  if (!f || !profile) return null;
- const sc = (typeof effectiveScores === "function" ? effectiveScores(profile, session) : null) || profile.scores || {};
- const modOf = typeof modifier === "function"
- ? ab => modifier(sc[ab] ?? 10)
- : ab => Math.floor(((Number(sc[ab]) || 10) - 10) / 2);
+ const sc = (effectiveScores(profile, session)) || profile.scores || {};
+ const modOf = ab => modifier(sc[ab] ?? 10);
  if (f === "halfForceMod") {
  return { value: Math.max(1, Math.floor(Math.max(modOf("Wisdom"), modOf("Charisma")) / 2)), abilityOptions: null };
  }
@@ -2054,12 +2036,12 @@ function evaluateAcBonusFormula(formula, profile, session = null) {
  return { value: chaHalf, abilityOptions: [{ ability: "Charisma", value: chaHalf }] };
  }
  if (f === "halfCaMod") {
- const caAb = typeof scholarCriticalAnalysisAbility === "function" ? scholarCriticalAnalysisAbility(profile, session) : "Intelligence";
+ const caAb = scholarCriticalAnalysisAbility(profile, session);
  const val = Math.max(1, Math.floor(Math.max(1, modOf(caAb)) / 2));
  return { value: val, abilityOptions: [{ ability: caAb, value: val }] };
  }
  if (f === "caMod") {
- const caAb = typeof scholarCriticalAnalysisAbility === "function" ? scholarCriticalAnalysisAbility(profile, session) : "Intelligence";
+ const caAb = scholarCriticalAnalysisAbility(profile, session);
  const val = Math.max(1, modOf(caAb));
  return { value: val, abilityOptions: [{ ability: caAb, value: val }] };
  }
@@ -2282,6 +2264,63 @@ function _resolveEffectCastValue(e, profile = null) {
  const resolved = formatCastScaledText(String(e.scaledValue), e.castScaling, castLevel, "", null, profile).trim();
  return resolved || null;
 }
+function _resolveScaledActionGrantDamage(ag, profile = null, sess = null) {
+ const dmg = ag && typeof ag === "object" && ag.damage && typeof ag.damage === "object" ? ag.damage : null;
+ if (!dmg) return null;
+ const castLevel = _resolveEffectCastLevel(ag);
+ const out = { ...dmg };
+ const cs = (dmg.castScaling && typeof dmg.castScaling === "object")
+ ? dmg.castScaling
+ : ((ag.castScaling && typeof ag.castScaling === "object") ? ag.castScaling : null);
+ const rawTpl = (dmg.scaledFormula != null && String(dmg.scaledFormula).trim())
+ ? String(dmg.scaledFormula)
+ : (dmg.formula != null ? String(dmg.formula) : "");
+ if (rawTpl && cs && _canApplyEffectCastScaling(cs, castLevel, profile, null)) {
+ const resolvedFormula = formatCastScaledText(rawTpl, cs, castLevel, String(dmg.formula || ""), null, profile).trim();
+ if (resolvedFormula) out.formula = resolvedFormula;
+ }
+ const sc = (dmg.scaling && typeof dmg.scaling === "object")
+ ? dmg.scaling
+ : ((ag.scaling && typeof ag.scaling === "object" && /^upcast/i.test(String(ag.scaling.mode || ag.scaling.kind || ""))) ? ag.scaling : null);
+ if (sc && Number.isFinite(castLevel)) {
+ const mode = String(sc.mode || sc.kind || "").trim();
+ const baseLvl = Number.isFinite(sc.baseLevel) ? sc.baseLevel : 1;
+ const effLvl = Math.max(baseLvl, castLevel);
+ const every = Number.isFinite(sc.everyLevels) && sc.everyLevels > 0
+ ? sc.everyLevels
+ : (Number.isFinite(sc.stepLevels) && sc.stepLevels > 0 ? sc.stepLevels : 1);
+ const steps = Math.floor(Math.max(0, effLvl - baseLvl) / every);
+ if (mode === "upcast" || mode === "upcast_dice") {
+ const perStep = Number(sc.perStepDice ?? sc.dicePerLevel ?? sc.dicePerStep ?? sc.perStep ?? 0) || 0;
+ const baseDice = Number.isFinite(Number(out.diceCount)) ? Number(out.diceCount) : 0;
+ if (perStep && (baseDice > 0 || Number.isFinite(Number(out.dieSize)))) {
+ out.diceCount = baseDice + steps * perStep;
+ if (!out.dieSize && Number.isFinite(sc.dieSize)) out.dieSize = sc.dieSize;
+ }
+ const perFlat = Number(sc.perStepFlat ?? sc.flatPerLevel ?? sc.flatPerStep ?? 0) || 0;
+ if (perFlat) out.flat = (Number.isFinite(Number(out.flat)) ? Number(out.flat) : 0) + steps * perFlat;
+ } else if (mode === "upcast_flat") {
+ const perFlat = Number(sc.perStepFlat ?? sc.flatPerLevel ?? sc.flatPerStep ?? sc.perStep ?? 0) || 0;
+ if (perFlat) out.flat = (Number.isFinite(Number(out.flat)) ? Number(out.flat) : 0) + steps * perFlat;
+ } else if (mode === "upcast_die" && Array.isArray(sc.tiers)) {
+ for (const entry of sc.tiers) {
+ if (Array.isArray(entry) && entry.length >= 2 && effLvl >= Number(entry[0])) out.dieSize = Number(entry[1]);
+ }
+ } else if (mode === "upcast_tiers" && Array.isArray(sc.tiers)) {
+ for (const entry of sc.tiers) {
+ if (Array.isArray(entry) && entry.length >= 2 && effLvl >= Number(entry[0])) {
+ out.formula = String(entry[1]);
+ } else if (entry && typeof entry === "object" && effLvl >= Number(entry.minLevel ?? 0)) {
+ if (entry.formula != null) out.formula = String(entry.formula);
+ if (Number.isFinite(Number(entry.diceCount))) out.diceCount = Number(entry.diceCount);
+ if (Number.isFinite(Number(entry.dieSize))) out.dieSize = Number(entry.dieSize);
+ if (Number.isFinite(Number(entry.flat))) out.flat = Number(entry.flat);
+ }
+ }
+ }
+ }
+ return out;
+}
 function resolvePassiveRetaliationDamage(pr, profile = null, session = null) {
  const dmg = pr && typeof pr === "object" ? pr.damage : null;
  if (!dmg || typeof dmg !== "object") return null;
@@ -2317,7 +2356,7 @@ function resolvePassiveRetaliationDamage(pr, profile = null, session = null) {
  else diceCount += tierSteps * (Number(sc.dicePerStep ?? sc.dicePerLevel) || 1);
  }
  let abMod = null;
- if (dmg.addAbilityMod && profile && typeof effectiveScores === "function" && typeof modifier === "function") {
+ if (dmg.addAbilityMod && profile) {
  const scores = effectiveScores(profile, session);
  const scVal = scores && scores[dmg.addAbilityMod];
  if (Number.isFinite(scVal)) abMod = modifier(scVal);
@@ -2352,9 +2391,9 @@ function buildPassiveRetaliationPillLabel(pr) {
  const rng = Number.isFinite(pr.maxRangeFeet) && pr.maxRangeFeet > 0 ? " (≤" + pr.maxRangeFeet + " ft)" : "";
  return (rd.label + " " + trig + rng).trim();
 }
-function _interp(s, p, sess, o = null) { const r = String(s ?? ""); return typeof interpolateRuleTokens === "function" ? interpolateRuleTokens(r, p, sess, o) : r; }
+function _interp(s, p, sess, o = null) { const r = String(s ?? ""); return interpolateRuleTokens(r, p, sess, o); }
 function _effectInterpOpts(e, x = null) {
- const s = e?.source, power = x?.power || ((s?.kind === "power" || s?.kind === "activePower") && s?.name && typeof powerRule === "function" ? powerRule(s.name) : null) || null;
+ const s = e?.source, power = x?.power || ((s?.kind === "power" || s?.kind === "activePower") && s?.name ? powerRule(s.name) : null) || null;
  const alignment = x?.alignment || e?.alignment || power?.alignment || "", forceAbility = x?.forceAbility || e?.forceAbility || "", choice = x?.choice || e?.choice || s?.choice || "";
  return (power || alignment || forceAbility || choice) ? { power, alignment, forceAbility, choice } : null;
 }
@@ -2378,13 +2417,13 @@ function resolveAnimatedWeaponTokens(entry = null, power = null, profile = null,
  for (const sel of rawList) {
  const isInv = sel.source !== "adhoc";
  const liveItem = isInv ? invById.get(sel.itemId || sel.id) : null;
- const liveRule = liveItem && typeof activeWeaponRule === "function"
- ? (activeWeaponRule(liveItem)?.rule || (typeof itemRule === "function" ? itemRule(liveItem.name, liveItem) : null))
- : (liveItem && typeof itemRule === "function" ? itemRule(liveItem.name, liveItem) : null);
+ const liveRule = liveItem
+ ? (activeWeaponRule(liveItem)?.rule || (itemRule(liveItem.name, liveItem)))
+ : (liveItem ? itemRule(liveItem.name, liveItem) : null);
  const nm = String(liveItem?.name || sel.name || "").trim();
  if (!nm) continue;
  const dt = String(liveRule?.damageType || liveRule?.damage || sel.damageType || "kinetic").trim().toLowerCase() || "kinetic";
- const normKey = (typeof normalizeName === "function" ? normalizeName(nm) : nm.toLowerCase()) + "|" + dt;
+ const normKey = (normalizeName(nm)) + "|" + dt;
  if (byKey.has(normKey)) byKey.get(normKey).count++;
  else byKey.set(normKey, { name: nm, damageType: dt, count: 1 });
  if (!dmgTypes.includes(dt)) dmgTypes.push(dt);
@@ -2592,7 +2631,7 @@ function resolveDefenseEffects(profile, session = null) {
  const ctNote = (e.scaledNote || e.note) ? _resolveEffectCastText(e, "scaledNote", "note", profile, session) : (e.note || "");
  combatTraits.push({ ...e, ...(ctNote ? { note: ctNote } : {}), source: srcLabel, sourceObj: e.source || null });
  } else if (e.type === "biologyRule") {
- const noteTxt = (e.note && typeof interpolateRuleTokens === "function")
+ const noteTxt = (e.note)
  ? interpolateRuleTokens(e.note, profile, session, _effectInterpOpts(e))
  : (e.note || "");
  biologyRules.push({ ...e, note: noteTxt, source: srcLabel });
@@ -2646,7 +2685,11 @@ function resolveHandCapacity(profile, session) {
  if (lim) maxActiveHands = maxActiveHands === null ? lim : Math.max(maxActiveHands, lim);
  sources.push({ kind: ct.kind || "extraHands", extraHands: delta, maxActiveHands: lim, source: ct.source || "", sourceObj: ct.sourceObj || null, note: ct.note || "" });
  }
- return { capacity: Math.max(2, 2 + extraHands), base: 2, extraHands, maxActiveHands, sources };
+ const rawCapacity = Math.max(2, 2 + extraHands);
+ const norm = normalizeHandCapacityOverride;
+ const overrideValue = norm(session?.handCapacityOverride) ?? norm(profile?.handCapacityOverride);
+ const bypassed = isHandLimitsBypassed(profile, session);
+ return { capacity: overrideValue ?? rawCapacity, rawCapacity, base: 2, extraHands, maxActiveHands, sources, bypassed, overridden: Boolean(bypassed || overrideValue !== null), overrideValue };
 }
 function matchesDefenseFilter(defenseEntry, damageCtx = null) {
  if (!defenseEntry || typeof defenseEntry !== "object") return false;
@@ -2704,10 +2747,10 @@ function _attackerBypassesDamageType(bypassFlag, damageType) {
 function evaluateDefenseAgainstDamage(profile, session = null, damageType = "", damageCtx = null) {
  const dt = typeof damageType === "string" ? damageType.trim().toLowerCase() : "";
  const ctx = { ...(damageCtx && typeof damageCtx === "object" ? damageCtx : {}), ...(dt ? { damageType: dt } : {}) };
- const c = (session && typeof conditionState === "function") ? conditionState(session, profile) : null;
+ const c = (session) ? conditionState(session, profile) : null;
  const defEff = resolveDefenseEffects(profile, session);
- const defProf = typeof defenseProfile === "function" ? defenseProfile(profile, session) : { immunities: [], resistances: [], vulnerabilities: [] };
- const resList = typeof resistanceNames === "function" ? resistanceNames(profile, session) : (defProf.resistances || []);
+ const defProf = defenseProfile(profile, session);
+ const resList = resistanceNames(profile, session);
  const ignoreImm = _attackerBypassesDamageType(ctx.ignoresImmunity, dt);
  const ignoreRes = _attackerBypassesDamageType(ctx.ignoresResistance, dt);
  const downgradeImm = _attackerBypassesDamageType(ctx.downgradeImmunityToResistance, dt);
@@ -2892,7 +2935,7 @@ function evaluateActionGrantRuntimeGate(ag, profile, session = null, ctx = {}) {
  }
  if (ag.blockedByHeavyArmor || when.noHeavyArmor === true) {
  const allowsHeavyRage = ag.toggleMode === "rage" && Boolean(
- profile && session && typeof resolveDefenseEffects === "function" &&
+ profile && session &&
  resolveDefenseEffects(profile, session).combatTraits.some(ct => ct.kind === "rageInHeavyArmor")
  );
  if (!allowsHeavyRage && !evaluateEffectWhen({ noHeavyArmor: true }, profile, session, ctx)) {
@@ -2929,7 +2972,14 @@ function _isActionGrantActiveToggle(ag, session) {
  const names = [ag.toggleEffect.name, ...(Array.isArray(ag.toggleEffect.aliases) ? ag.toggleEffect.aliases : [])]
  .map(n => normalizeName(n))
  .filter(Boolean);
- return (session.effects || []).some(e => names.includes(normalizeName(e?.name)));
+ if ((session.effects || []).some(e => names.includes(normalizeName(e?.name)))) return true;
+ const _eqSh = (session.equipped || []).find(eq => eq && eq.equipped && equipmentGroup(itemRule(eq.name, eq)) === "shield");
+ if (_eqSh) {
+ if (names.includes("shield anchored") && (isShieldItemAnchored(_eqSh, session))) return true;
+ if (names.includes("shields interlocked") && (isShieldItemInterlocked(_eqSh, session))) return true;
+ if (names.includes("lambent shield light") && (isShieldItemLambentActive(_eqSh, session))) return true;
+ }
+ return false;
  }
  return false;
 }
@@ -2948,7 +2998,7 @@ function collectUnavailableConditionalActionGrants(profile, session = null) {
  });
 }
 function actionHasRestrictionBypass(session, candidates, restrictionType = "any") {
- if (!session || !session.elementOverrides || typeof hasElementRestrictionBypass !== "function") return false;
+ if (!session || !session.elementOverrides) return false;
  if (!Array.isArray(candidates)) return false;
  for (const item of candidates) {
  if (!item || !item.kind) continue;
@@ -2982,7 +3032,7 @@ function resolveDisplayActionGrants(profile, session = null, opts = {}) {
  if (!profile) return [];
  const hideUnavailable = opts.hideUnavailable !== undefined
  ? Boolean(opts.hideUnavailable)
- : (typeof getHideUnavailableConditionalActions === "function" ? getHideUnavailableConditionalActions() : true);
+ : (getHideUnavailableConditionalActions());
  const resEff = resolveResourceEffects(profile, session);
  const activeGrants = resEff.actionGrants || [];
  const out = [];
@@ -3028,6 +3078,12 @@ function canonicalActionBaseKey(name) {
  .replace(/\s*\[[^\]]*\]/g, "")
  .replace(/\s*\([^)]*\)/g, "")
  );
+}
+function canonicalActionSubKey(name) {
+ const raw = String(name || "").trim();
+ const colonIdx = raw.indexOf(":");
+ if (colonIdx <= 0) return "";
+ return canonicalActionBaseKey(raw.slice(colonIdx + 1));
 }
 function _slugActionToken(value) {
  return normalizeName(value)
@@ -3093,16 +3149,16 @@ function applyActionFallbackCost(profile, session, grantedActionOrSpec, opts = {
  const sourceName = String(opts.source || grantedActionOrSpec.source?.name || grantedActionOrSpec.name || grantedActionOrSpec.title || "Feature").trim() || "Feature";
  const sourceKind = String(opts.sourceKind || grantedActionOrSpec.source?.kind || "").trim();
  if (fc.pool === "focus") {
- const focBefore = typeof focusStats === "function" ? focusStats(profile, session) : { focusMax: 0, focusRemaining: 0 };
+ const focBefore = focusStats(profile, session);
  const maxBefore = Number(focBefore.focusMax) || 0;
  const remBefore = Number(focBefore.focusRemaining) || 0;
  if (!forceSpend && (remBefore < fc.amount || (fc.reducesMaxAmount > 0 && maxBefore < fc.reducesMaxAmount))) {
  return { ok: false, reason: "Insufficient Focus points", pool: "focus", remaining: remBefore, max: maxBefore };
  }
- if (fc.reducesMaxUntil && fc.reducesMaxAmount > 0 && typeof addTempMaxPoolReduction === "function") {
+ if (fc.reducesMaxUntil && fc.reducesMaxAmount > 0) {
  addTempMaxPoolReduction(session, { pool: "focus", amount: fc.reducesMaxAmount, until: fc.reducesMaxUntil, source: sourceName, sourceKind });
  }
- const focAfter = typeof focusStats === "function" ? focusStats(profile, session) : { focusMax: Math.max(0, maxBefore - fc.reducesMaxAmount) };
+ const focAfter = focusStats(profile, session);
  const maxAfter = Number(focAfter.focusMax) || 0;
  const targetRem = Math.max(0, Math.min(maxAfter, remBefore - fc.amount));
  if (!session.spent || typeof session.spent !== "object") session.spent = {};
@@ -3111,7 +3167,7 @@ function applyActionFallbackCost(profile, session, grantedActionOrSpec, opts = {
  }
  if (fc.pool === "force" || fc.pool === "tech") {
  const isForce = fc.pool === "force";
- const castBefore = typeof castingStats === "function" ? castingStats(profile, session) : { forceMax: 0, forceRemaining: 0, tempForce: 0, forceTotalRemaining: 0, techMax: 0, techRemaining: 0, tempTech: 0, techTotalRemaining: 0 };
+ const castBefore = castingStats(profile, session);
  const maxBefore = Number(isForce ? castBefore.forceMax : castBefore.techMax) || 0;
  const regRemBefore = Number(isForce ? castBefore.forceRemaining : castBefore.techRemaining) || 0;
  const tempBefore = Number(isForce ? castBefore.tempForce : castBefore.tempTech) || 0;
@@ -3123,10 +3179,10 @@ function applyActionFallbackCost(profile, session, grantedActionOrSpec, opts = {
  const fromReg = fc.amount - fromTemp;
  if (isForce) session.tempForce = Math.max(0, tempBefore - fromTemp);
  else session.tempTech = Math.max(0, tempBefore - fromTemp);
- if (fc.reducesMaxUntil && fc.reducesMaxAmount > 0 && typeof addTempMaxPoolReduction === "function") {
+ if (fc.reducesMaxUntil && fc.reducesMaxAmount > 0) {
  addTempMaxPoolReduction(session, { pool: fc.pool, amount: fc.reducesMaxAmount, until: fc.reducesMaxUntil, source: sourceName, sourceKind });
  }
- const castAfter = typeof castingStats === "function" ? castingStats(profile, session) : { forceMax: Math.max(0, maxBefore - fc.reducesMaxAmount), techMax: Math.max(0, maxBefore - fc.reducesMaxAmount) };
+ const castAfter = castingStats(profile, session);
  const maxAfter = Number(isForce ? castAfter.forceMax : castAfter.techMax) || 0;
  const targetRegRem = Math.max(0, Math.min(maxAfter, regRemBefore - fromReg));
  if (isForce) session.forceUsed = Math.max(0, maxAfter - targetRegRem);
@@ -3135,7 +3191,7 @@ function applyActionFallbackCost(profile, session, grantedActionOrSpec, opts = {
  return { ok: true, pool: fc.pool, spentAmount: fc.amount, maxReducedBy: fc.reducesMaxAmount, reducesMaxUntil: fc.reducesMaxUntil, maxBefore, maxAfter, remainingAfter };
  }
  if (fc.pool === "hitDice") {
- const hdBefore = typeof hitDiceState === "function" ? hitDiceState(profile, session) : { totalCurrent: Math.max(0, Number(session.hitDice) || 0), availableHitDiceMax: Math.max(0, Number(profile.level) || 0) };
+ const hdBefore = hitDiceState(profile, session);
  const remBefore = Number(hdBefore.totalCurrent) || 0;
  const maxBefore = Number(hdBefore.availableHitDiceMax) || 0;
  if (!forceSpend && (remBefore < fc.amount || (fc.reducesMaxAmount > 0 && maxBefore < fc.reducesMaxAmount))) {
@@ -3145,10 +3201,10 @@ function applyActionFallbackCost(profile, session, grantedActionOrSpec, opts = {
  if (typeof spendAnyHitDie === "function") spendAnyHitDie(session, profile);
  else session.hitDice = Math.max(0, (Number(session.hitDice) || 0) - 1);
  }
- if (fc.reducesMaxUntil && fc.reducesMaxAmount > 0 && typeof addTempMaxPoolReduction === "function") {
+ if (fc.reducesMaxUntil && fc.reducesMaxAmount > 0) {
  addTempMaxPoolReduction(session, { pool: "hitDice", amount: fc.reducesMaxAmount, until: fc.reducesMaxUntil, source: sourceName, sourceKind });
  }
- let hdAfter = typeof hitDiceState === "function" ? hitDiceState(profile, session) : { totalCurrent: Math.max(0, Number(session.hitDice) || 0), availableHitDiceMax: Math.max(0, maxBefore - fc.reducesMaxAmount) };
+ let hdAfter = hitDiceState(profile, session);
  let excessHd = Math.max(0, (Number(hdAfter.totalCurrent) || 0) - (Number(hdAfter.availableHitDiceMax) || 0));
  while (excessHd > 0) {
  if (typeof spendAnyHitDie === "function") spendAnyHitDie(session, profile);
@@ -3166,11 +3222,13 @@ const WEAPON_RIDER_NON_WEAPON_EVENTS = Object.freeze(new Set([
  "onTakeDamage", "onSave", "onFailedSave", "onKill", "onRollInitiative",
  "onCombatStart", "onActionUse", "onPowerCast", "onFall"
 ]));
-const WEAPON_RIDER_VALID_PHASES = Object.freeze(new Set(["preAttack", "replaceAttack", "onHit", "onCrit", "onMiss"]));
+const WEAPON_RIDER_VALID_PHASES = Object.freeze(new Set(["preAttack", "replaceAttack", "onHit", "onCrit", "onMiss", "onKill", "onTradeoff"]));
+const WEAPON_RIDER_VALID_TRADEOFF_KINDS = Object.freeze(new Set(["forgoProficiency", "forgoAdvantage"]));
 const WEAPON_RIDER_VALID_SCOPES = Object.freeze(new Set([
  "any", "melee", "twoHandedMelee", "ranged", "unarmed", "finesseOrRanged", "thrown", "heavyOrStrength", "meleeStrength"
 ]));
 const WEAPON_RIDER_TRIGGER_SCOPE_MAP = Object.freeze({
+ attack: "any",
  weapon: "any",
  meleeWeapon: "melee",
  rangedWeapon: "ranged",
@@ -3184,8 +3242,9 @@ const WEAPON_RIDER_TRIGGER_SCOPE_MAP = Object.freeze({
  meleeStrength: "meleeStrength"
 });
 function _deriveWeaponRiderMeta(ag, zone, routedToCastDialog) {
- if (!ag || typeof ag !== "object" || zone !== "free" || routedToCastDialog) {
- return { weaponRider: null, routedToWeaponModal: false };
+ const hasExplicitWeaponRider = Boolean(ag && typeof ag === "object" && ag.weaponRider && typeof ag.weaponRider === "object" && !Array.isArray(ag.weaponRider));
+ if (!ag || typeof ag !== "object" || routedToCastDialog || (zone !== "free" && !(zone === "bonus" && hasExplicitWeaponRider))) {
+ return { weaponRider: null, routedToWeaponModal: false, routedBonusToWeaponModal: false };
  }
  const triggerEvents = Array.isArray(ag.triggerEvent)
  ? ag.triggerEvent.filter(Boolean)
@@ -3193,26 +3252,46 @@ function _deriveWeaponRiderMeta(ag, zone, routedToCastDialog) {
  const isDefensiveInterrupt = Boolean(
  ag.reactionPhase ||
  ag.reactionModifierKind ||
- triggerEvents.some(ev => WEAPON_RIDER_NON_WEAPON_EVENTS.has(ev))
+ triggerEvents.some(ev => WEAPON_RIDER_NON_WEAPON_EVENTS.has(ev) && !(hasExplicitWeaponRider && ev === "onKill"))
  );
  if (isDefensiveInterrupt) {
- return { weaponRider: null, routedToWeaponModal: false };
+ return { weaponRider: null, routedToWeaponModal: false, routedBonusToWeaponModal: false };
  }
- if (ag.weaponRider && typeof ag.weaponRider === "object" && !Array.isArray(ag.weaponRider)) {
- const phase = WEAPON_RIDER_VALID_PHASES.has(ag.weaponRider.phase) ? ag.weaponRider.phase : "onHit";
+ if (hasExplicitWeaponRider) {
+ const rawPhases = Array.isArray(ag.weaponRider.phase)
+ ? ag.weaponRider.phase
+ : [ag.weaponRider.phase];
+ const phases = [];
+ for (const p of rawPhases) {
+ if (WEAPON_RIDER_VALID_PHASES.has(p) && !phases.includes(p)) phases.push(p);
+ }
+ if (!phases.length) phases.push("onHit");
+ const phase = phases[0];
  const weaponScope = WEAPON_RIDER_VALID_SCOPES.has(ag.weaponRider.weaponScope) ? ag.weaponRider.weaponScope : "any";
- const hideInFreeAction = ag.weaponRider.hideInFreeAction !== false;
+ const hideInFreeAction = zone === "free" ? (ag.weaponRider.hideInFreeAction !== false) : false;
+ const hideInBonusAction = zone === "bonus" ? (ag.weaponRider.hideInBonusAction !== false) : false;
  const consumesWeaponAmmo = typeof ag.weaponRider.consumesWeaponAmmo === "boolean"
  ? ag.weaponRider.consumesWeaponAmmo
  : undefined;
+ const consumesBonusAction = ag.weaponRider.consumesBonusAction === true || (zone === "bonus" && ag.weaponRider.consumesBonusAction !== false);
+ const requiresEnhancedShot = ag.weaponRider.requiresEnhancedShot === true;
+ const requiresTradeoffKind = WEAPON_RIDER_VALID_TRADEOFF_KINDS.has(ag.weaponRider.requiresTradeoffKind)
+ ? ag.weaponRider.requiresTradeoffKind
+ : null;
  return {
  weaponRider: {
  phase,
+ phases,
  weaponScope,
  hideInFreeAction,
+ hideInBonusAction,
+ consumesBonusAction,
+ requiresEnhancedShot,
+ ...(requiresTradeoffKind ? { requiresTradeoffKind } : {}),
  ...(consumesWeaponAmmo !== undefined ? { consumesWeaponAmmo } : {})
  },
- routedToWeaponModal: hideInFreeAction
+ routedToWeaponModal: zone === "free" ? hideInFreeAction : false,
+ routedBonusToWeaponModal: zone === "bonus" ? hideInBonusAction : false
  };
  }
  if (
@@ -3227,11 +3306,12 @@ function _deriveWeaponRiderMeta(ag, zone, routedToCastDialog) {
  else if (triggerEvents.includes("onMiss") && !triggerEvents.includes("onHit") && !triggerEvents.includes("onDamage")) phase = "onMiss";
  const weaponScope = WEAPON_RIDER_TRIGGER_SCOPE_MAP[ag.triggerScope];
  return {
- weaponRider: { phase, weaponScope, hideInFreeAction: true },
- routedToWeaponModal: true
+ weaponRider: { phase, phases: [phase], weaponScope, hideInFreeAction: true, hideInBonusAction: false, consumesBonusAction: false, requiresEnhancedShot: false },
+ routedToWeaponModal: true,
+ routedBonusToWeaponModal: false
  };
  }
- return { weaponRider: null, routedToWeaponModal: false };
+ return { weaponRider: null, routedToWeaponModal: false, routedBonusToWeaponModal: false };
 }
 function _normalizeWeaponForRiderMatch(profile, session, weapon) {
  if (!weapon || typeof weapon !== "object") return null;
@@ -3241,7 +3321,7 @@ function _normalizeWeaponForRiderMatch(profile, session, weapon) {
  w.isMelee !== undefined || w.isRanged !== undefined ||
  w.isUnarmed !== undefined || w.unarmed !== undefined
  );
- if (!hasDescriptorFlags && typeof weaponStats === "function" && profile && typeof profile === "object") {
+ if (!hasDescriptorFlags && profile && typeof profile === "object") {
  try {
  const computed = weaponStats(profile, weapon, false, session);
  if (computed && typeof computed === "object") w = computed;
@@ -3323,29 +3403,25 @@ function _formatWeaponRiderCostLabel(ga) {
 }
 function _collectKnownWeaponRiderPowers(profile, session) {
  if (!profile || typeof profile !== "object") return [];
- if (typeof knownPowerRecords === "function") {
  try {
  return (knownPowerRecords(profile, "", session) || []).filter(p => p && p.weaponRider && typeof p.weaponRider === "object");
  } catch {}
- }
- const names = typeof activePowerNames === "function"
- ? (activePowerNames(profile, session) || [])
- : [...(profile.forcePowers || []), ...(profile.techPowers || []), ...(profile.customForcePowers || []), ...(profile.customTechPowers || [])];
+ const names = activePowerNames(profile, session) || [];
  const seen = new Set();
  const out = [];
  for (const rawName of names) {
  const k = normalizeName(rawName);
  if (!k || seen.has(k)) continue;
  seen.add(k);
- const p = typeof powerRule === "function" ? powerRule(rawName) : null;
+ const p = powerRule(rawName);
  if (p && p.weaponRider && typeof p.weaponRider === "object") out.push(p);
  }
  return out;
 }
 function resolveManeuverFreeD4State(profile, session = null, baseName = "") {
  const sess = (session && typeof session === "object") ? session : {};
- const sup = typeof superiorityStats === "function" ? superiorityStats(profile, sess) : { qty: 0, remaining: 0, size: "d4", freeD4Max: 0, splashFighterD4Max: 0 };
- const schLvl = typeof classLevelOf === "function" ? classLevelOf(profile, "Scholar") : 0;
+ const sup = superiorityStats(profile, sess);
+ const schLvl = classLevelOf(profile, "Scholar");
  const hasKnowledgeUnbound = Boolean(schLvl >= 20);
  const masterySpent = sess.spent?.superiority_mastery_d4 !== undefined ? sess.spent.superiority_mastery_d4 : (sess.spent?.superiorityMasteryD4 || 0);
  const masteryFreeMax = Math.max(0, Number(sup.freeD4Max) || 0);
@@ -3388,8 +3464,11 @@ function resolveWeaponAttackRiders(profile, session = null, weapon = null, opts 
  const normWeapon = _normalizeWeaponForRiderMatch(profile, sess, weapon);
  if (!normWeapon) return { preAttack: [], onHit: [], all: [] };
  const hideUnavailable = opts.hideUnavailable !== undefined ? Boolean(opts.hideUnavailable) : false;
+ const combatTiming = (opts && typeof opts === "object" && opts.combatTiming && typeof opts.combatTiming === "object")
+ ? opts.combatTiming
+ : null;
  const granted = resolveGrantedActions(profile, sess, { hideUnavailable: false });
- const condBase = typeof conditionState === "function" ? conditionState(sess) : { incapacitated: false };
+ const condBase = conditionState(sess);
  const isIncapBase = Boolean(condBase?.incapacitated);
  const preAttack = [];
  const onHit = [];
@@ -3398,6 +3477,16 @@ function resolveWeaponAttackRiders(profile, session = null, weapon = null, opts 
  if (!ga || !ga.weaponRider) continue;
  const wr = ga.weaponRider;
  if (!_weaponMatchesRiderScope(wr.weaponScope, normWeapon)) continue;
+ const riderTimingMeta = {
+ firstTurnOnly: Boolean(ga.firstTurnOnly || ga.grant?.firstTurnOnly),
+ firstRoundOnly: Boolean(ga.firstRoundOnly || ga.grant?.firstRoundOnly),
+ outOfCombatOnly: Boolean(ga.outOfCombatOnly || ga.grant?.outOfCombatOnly),
+ requiresNotSurprised: Boolean(ga.requiresNotSurprised || ga.grant?.requiresNotSurprised),
+ triggerEvent: ga.triggerEvent || ga.grant?.triggerEvent || null,
+ triggerEvents: Array.isArray(ga.triggerEvents) ? ga.triggerEvents : (Array.isArray(ga.grant?.triggerEvents) ? ga.grant.triggerEvents : null),
+ conditionKind: ga.grant?.conditionKind || ga.conditionKind || ""
+ };
+ if (combatTiming && typeof isCombatTimingEligible === "function" && !isCombatTimingEligible(riderTimingMeta, combatTiming)) continue;
  const cKey = ga.canonicalKey || canonicalActionKey(ga.name || ga.title || "");
  if (!cKey || seenKeys.has(cKey)) continue;
  seenKeys.add(cKey);
@@ -3425,47 +3514,59 @@ function resolveWeaponAttackRiders(profile, session = null, weapon = null, opts 
  title: ga.title,
  summary: ga.summary || "",
  phase: wr.phase,
+ phases: Array.isArray(wr.phases) && wr.phases.length ? [...wr.phases] : [wr.phase],
  weaponScope: wr.weaponScope,
  hideInFreeAction: wr.hideInFreeAction !== false,
+ hideInBonusAction: Boolean(wr.hideInBonusAction),
  consumesWeaponAmmo: typeof wr.consumesWeaponAmmo === "boolean" ? wr.consumesWeaponAmmo : null,
+ consumesBonusAction: Boolean(wr.consumesBonusAction),
+ requiresEnhancedShot: Boolean(wr.requiresEnhancedShot),
+ requiresTradeoffKind: wr.requiresTradeoffKind || null,
  allowPostRollBeforeOutcome: Boolean(ga.grant?.allowPostRollBeforeOutcome),
  replaceDamage: typeof ga.grant?.replaceDamage === "boolean" ? ga.grant.replaceDamage : false,
  routedToWeaponModal: Boolean(ga.routedToWeaponModal),
+ routedBonusToWeaponModal: Boolean(ga.routedBonusToWeaponModal),
+ firstTurnOnly: riderTimingMeta.firstTurnOnly,
+ firstRoundOnly: riderTimingMeta.firstRoundOnly,
+ requiresNotSurprised: riderTimingMeta.requiresNotSurprised,
  available,
  disabledReason,
  costLabel,
  freeD4Fallback,
  freeD4Source,
  cost: (ga.cost && ga.linkedRes?.id && ga.cost.pool === ga.linkedRes.id)
-  ? { ...ga.cost, pool: "resource", resourceId: ga.cost.resourceId || ga.linkedRes.id }
-  : (ga.cost || null),
+ ? { ...ga.cost, pool: "resource", resourceId: ga.cost.resourceId || ga.linkedRes.id }
+ : (ga.cost || null),
  actionGroup: ga.actionGroup ? { ...ga.actionGroup } : null,
  remaining: ga.remaining,
  max: ga.max,
  active: Boolean(ga.active),
+ damage: ga.damage || null,
+ castLevel: Number.isFinite(ga.castLevel) ? ga.castLevel : (Number.isFinite(ga.source?.castLevel) ? ga.source.castLevel : null),
  sourceName: ga.source?.name || ga.name,
  sourceKind: ga.source?.kind || "feature",
  source: ga.source ? { ...ga.source } : { kind: "feature", name: ga.name, detail: "" },
+ contestedCheck: ga.contestedCheck || resolveContestedCheckMeta(ga.grant?.contestedCheck, profile, sess) || null,
+ actionUpgrades: Array.isArray(ga.actionUpgrades) ? ga.actionUpgrades : [],
+ actionFamily: ga.actionFamily || null,
  action: ga,
- grant: ga.grant || null
+ grant: ga.grant ? (ga.damage ? { ...ga.grant, damage: ga.damage } : ga.grant) : null
  };
  if (wr.phase === "preAttack" || wr.phase === "replaceAttack") preAttack.push(entry);
  else onHit.push(entry);
  }
  const riderPowers = _collectKnownWeaponRiderPowers(profile, sess);
  if (riderPowers.length) {
- const cond = typeof conditionState === "function" ? conditionState(sess) : { incapacitated: false };
+ const cond = conditionState(sess);
  const incapacitated = Boolean(cond?.incapacitated);
- const casting = typeof castingStats === "function"
- ? castingStats(profile, sess)
- : { forceTotalRemaining: 0, forceMax: 0, techTotalRemaining: 0, techMax: 0 };
+ const casting = castingStats(profile, sess);
  const raging = Boolean(sess.rage?.active);
- const defEff = typeof resolveDefenseEffects === "function" ? resolveDefenseEffects(profile, sess) : null;
+ const defEff = resolveDefenseEffects(profile, sess);
  const noCastWhileRaging = Boolean(
  raging &&
  (defEff?.castingRestrictions || []).some(r => r && r.kind === "noCastOrConcWhileRaging")
  );
- const allResList = typeof characterResources === "function" ? characterResources(profile, sess) : [];
+ const allResList = characterResources(profile, sess);
  for (const p of riderPowers) {
  const wr = p.weaponRider;
  const phase = WEAPON_RIDER_VALID_PHASES.has(wr.phase) ? wr.phase : "replaceAttack";
@@ -3476,17 +3577,10 @@ function resolveWeaponAttackRiders(profile, session = null, weapon = null, opts 
  seenKeys.add(cKey);
  const level = Number(p.level) || 0;
  const pointCost = level > 0
- ? (typeof powerPointCost === "function" ? powerPointCost(level) : (level + 1))
+ ? (powerPointCost(level))
  : 0;
- const poolType = typeof powerPoolType === "function"
- ? powerPoolType(p, casting)
- : (p.type === "Tech" ? "tech" : "force");
- const poolState = typeof castingPoolState === "function"
- ? castingPoolState(profile, sess, p, casting)
- : {
- remaining: poolType === "tech" ? (Number(casting.techTotalRemaining) || 0) : (Number(casting.forceTotalRemaining) || 0),
- max: poolType === "tech" ? (Number(casting.techMax) || 0) : (Number(casting.forceMax) || 0)
- };
+ const poolType = powerPoolType(p, casting);
+ const poolState = castingPoolState(profile, sess, p, casting);
  const freeCastRes = allResList.find(r =>
  r && r.value > 0 &&
  normalizeName(r.powerName || r.name || "") === normalizeName(p.name)
@@ -3508,9 +3602,7 @@ function resolveWeaponAttackRiders(profile, session = null, weapon = null, opts 
  ? `Free cast (${freeCastRes.value}/${freeCastRes.max})`
  : `${pointCost} ${poolWord} ${pointCost === 1 ? "pt" : "pts"} (${Number(poolState.remaining) || 0}/${Number(poolState.max) || 0})`);
  const active = (sess.effects || []).some(e => normalizeName(e?.name) === normalizeName(p.name));
- const rawSummary = (typeof formatPowerCompactSummary === "function")
- ? formatPowerCompactSummary(p, null, profile, sess)
- : String(p.effects?.activeNote || p.summary || p.description || "").split(/\r?\n/)[0].trim();
+ const rawSummary = formatPowerCompactSummary(p, null, profile, sess);
  const entry = {
  id: "power-rider:" + cKey,
  kind: "power",
@@ -3538,6 +3630,7 @@ function resolveWeaponAttackRiders(profile, session = null, weapon = null, opts 
  sourceName: p.name,
  sourceKind: "power",
  source: { kind: "power", name: p.name, detail: level === 0 ? "At-will" : `Level ${level} ${p.type || "Force"} Power` },
+ contestedCheck: resolveContestedCheckMeta(p.contestedCheck || (Array.isArray(p.effects) ? p.effects.find(e => e && e.contestedCheck)?.contestedCheck : null), profile, sess) || null,
  power: p
  };
  if (phase === "preAttack" || phase === "replaceAttack") preAttack.push(entry);
@@ -3551,7 +3644,7 @@ function resolveWeaponAttackRiders(profile, session = null, weapon = null, opts 
  };
 }
 function bucketWeaponAttackRiders(riders) {
- const empty = { preAttack: [], replaceAttack: [], onHit: [], onCrit: [], onMiss: [], all: [] };
+ const empty = { preAttack: [], replaceAttack: [], onHit: [], onCrit: [], onMiss: [], onKill: [], onTradeoff: [], all: [] };
  if (!riders) return empty;
  const list = Array.isArray(riders)
  ? riders
@@ -3562,7 +3655,9 @@ function bucketWeaponAttackRiders(riders) {
  ...(Array.isArray(riders.replaceAttack) ? riders.replaceAttack : []),
  ...(Array.isArray(riders.onHit) ? riders.onHit : []),
  ...(Array.isArray(riders.onCrit) ? riders.onCrit : []),
- ...(Array.isArray(riders.onMiss) ? riders.onMiss : [])
+ ...(Array.isArray(riders.onMiss) ? riders.onMiss : []),
+ ...(Array.isArray(riders.onKill) ? riders.onKill : []),
+ ...(Array.isArray(riders.onTradeoff) ? riders.onTradeoff : [])
  ]);
  const seen = new Set();
  for (const r of list) {
@@ -3570,16 +3665,15 @@ function bucketWeaponAttackRiders(riders) {
  const key = String(r.canonicalKey || r.id || normalizeName(r.name || ""));
  if (key && seen.has(key)) continue;
  if (key) seen.add(key);
- const phase = WEAPON_RIDER_VALID_PHASES.has(r.phase) ? r.phase : "onHit";
- empty[phase].push(r);
+ const rawPhases = Array.isArray(r.phases) && r.phases.length ? r.phases : [r.phase];
+ const validPhases = [];
+ for (const p of rawPhases) {
+ if (WEAPON_RIDER_VALID_PHASES.has(p) && !validPhases.includes(p)) validPhases.push(p);
  }
- empty.all = [
- ...empty.preAttack,
- ...empty.replaceAttack,
- ...empty.onHit,
- ...empty.onCrit,
- ...empty.onMiss
- ];
+ if (!validPhases.length) validPhases.push("onHit");
+ for (const ph of validPhases) empty[ph].push(r);
+ empty.all.push(r);
+ }
  return empty;
 }
 function filterWeaponRidersForOutcome(ridersOrBuckets, outcome, opts = {}) {
@@ -3588,17 +3682,33 @@ function filterWeaponRidersForOutcome(ridersOrBuckets, outcome, opts = {}) {
  const outKey = String(outcome || "").trim();
  let pool = [];
  if (outKey === "hit") {
- pool = buckets.onHit;
+ pool = o.includeKill === true ? [...buckets.onHit, ...buckets.onKill] : buckets.onHit;
  } else if (outKey === "crit") {
- pool = [...buckets.onHit, ...buckets.onCrit];
+ pool = o.includeKill === true ? [...buckets.onHit, ...buckets.onCrit, ...buckets.onKill] : [...buckets.onHit, ...buckets.onCrit];
  } else if (outKey === "miss") {
  pool = buckets.onMiss;
+ } else if (outKey === "kill") {
+ pool = buckets.onKill;
  } else if (outKey === "failedSave") {
- pool = o.allowsOnHitEffects === false ? [] : buckets.onHit;
+ pool = o.allowsOnHitEffects === false ? [] : (o.includeKill === true ? [...buckets.onHit, ...buckets.onKill] : buckets.onHit);
  } else if (outKey === "saved") {
  pool = o.treatSavedAsMiss === true ? buckets.onMiss : [];
  } else if (o.includeAllPostRoll === true) {
- pool = [...buckets.onHit, ...buckets.onCrit, ...buckets.onMiss];
+ pool = [...buckets.onHit, ...buckets.onCrit, ...buckets.onMiss, ...buckets.onKill];
+ }
+ const tradeoffKinds = new Set(
+ (Array.isArray(o.selectedTradeoffKinds) ? o.selectedTradeoffKinds : (o.selectedTradeoffKinds instanceof Set ? Array.from(o.selectedTradeoffKinds) : []))
+ .concat(o.tradeoffKind ? [o.tradeoffKind] : [])
+ .map(k => String(k || "").trim())
+ .filter(Boolean)
+ );
+ if (tradeoffKinds.size > 0) {
+ pool = [...pool, ...buckets.onTradeoff.filter(r => r && (!r.requiresTradeoffKind || tradeoffKinds.has(r.requiresTradeoffKind)))];
+ } else if (o.includeTradeoff === true) {
+ pool = [...pool, ...buckets.onTradeoff];
+ }
+ if (o.isEnhancedShot !== true && o.includeAllPostRoll !== true) {
+ pool = pool.filter(r => !(r && r.requiresEnhancedShot === true));
  }
  if (o.onlyAvailable === true) {
  pool = pool.filter(r => r && r.available !== false);
@@ -3619,7 +3729,16 @@ function _riderInterpolateString(raw, profile, sess, rider) {
  let s = String(raw).trim();
  if (!s) return "";
  if (rider?.freeD4Fallback === true && s.includes("{supDie}")) s = s.replace(/\{supDie\}/g, "d4");
- if (s.includes("{") && typeof interpolateRuleTokens === "function") s = String(interpolateRuleTokens(s, profile, sess) || "").trim();
+ const cs = rider?.grant?.castScaling || rider?.action?.grant?.castScaling || rider?.action?.castScaling || null;
+ const castLvl = Number.isFinite(rider?.castLevel)
+ ? rider.castLevel
+ : (Number.isFinite(rider?.source?.castLevel)
+ ? rider.source.castLevel
+ : (Number.isFinite(rider?.action?.source?.castLevel) ? rider.action.source.castLevel : null));
+ if (s.includes("{") && cs && _canApplyEffectCastScaling(cs, castLvl, profile, null)) {
+ s = formatCastScaledText(s, cs, castLvl, s, null, profile).trim();
+ }
+ if (s.includes("{")) s = String(interpolateRuleTokens(s, profile, sess) || "").trim();
  return s.replace(/\s+/g, " ").trim();
 }
 function _riderParseDamageSpec(damageSpec, profile, sess, rider, weaponType) {
@@ -3633,7 +3752,7 @@ function _riderParseDamageSpec(damageSpec, profile, sess, rider, weaponType) {
  if (damageSpec.formula != null && String(damageSpec.formula).trim()) {
  let rawF = _riderInterpolateString(damageSpec.formula, profile, sess, rider)
  .replace(/^\+\s*/, "").replace(/\u2212/g, "-").replace(/(^|[+\-\s])d(\d+)/gi, "$11d$2").trim();
- if (rawF && typeof parseDiceFormula === "function") {
+ if (rawF) {
  try {
  const parsed = parseDiceFormula(rawF, { allowSuffix: true });
  terms = (parsed.terms || []).map(t => ({ count: Number(t.count) || 0, die: Number(t.die) || 0 })).filter(t => t.count > 0 && t.die > 0);
@@ -3644,16 +3763,14 @@ function _riderParseDamageSpec(damageSpec, profile, sess, rider, weaponType) {
  const dc = Number(damageSpec.diceCount) || 0, ds = Number(damageSpec.dieSize) || 0;
  if (dc > 0 && ds > 0) terms.push({ count: Math.trunc(dc), die: Math.trunc(ds) });
  if (Number.isFinite(Number(damageSpec.flat))) bonus += Math.trunc(Number(damageSpec.flat));
- if (damageSpec.addAbilityMod && profile && typeof effectiveScores === "function" && typeof modifier === "function") {
+ if (damageSpec.addAbilityMod && profile) {
  const sc = effectiveScores(profile, sess) || {};
  const ab = String(damageSpec.addAbilityMod).trim().toLowerCase();
  const key = Object.keys(sc).find(k => k.toLowerCase() === ab || k.slice(0, 3).toLowerCase() === ab.slice(0, 3));
  if (key) bonus += Number(modifier(sc[key])) || 0;
  }
  }
- const fmt = (tList, bVal) => (typeof formatGroupedDamageNotation === "function")
- ? formatGroupedDamageNotation([{ terms: tList, bonus: bVal, damageType: "" }], { includeType: false })
- : (tList.map(t => t.count + "d" + t.die).join(" + ") + (bVal > 0 ? " + " + bVal : bVal < 0 ? " \u2212 " + Math.abs(bVal) : ""));
+ const fmt = (tList, bVal) => formatGroupedDamageNotation([{ terms: tList, bonus: bVal, damageType: "" }], { includeType: false });
  if (terms.length > 0 || bonus !== 0) formulaStr = fmt(terms, bonus);
  if (!formulaStr) return null;
  const critFormula = terms.length > 0
@@ -3677,18 +3794,19 @@ function resolveWeaponModalAttackOptions(profile, session = null, item = null, s
  if (!profile || typeof profile !== "object" || !stats || typeof stats !== "object") return [];
  const sess = (session && typeof session === "object") ? session : {};
  const o = (opts && typeof opts === "object") ? opts : {};
- const cEff = typeof resolveCombatEffects === "function" ? resolveCombatEffects(profile, sess) : null;
+ const combatTiming = (o.combatTiming && typeof o.combatTiming === "object") ? o.combatTiming : null;
+ const cEff = resolveCombatEffects(profile, sess);
  if (!cEff || !Array.isArray(cEff.attackDamageMods) || !cEff.attackDamageMods.length) return [];
  const phase = String(o.phase || "action").trim().toLowerCase();
  const isOpportunityAttack = o.isOpportunityAttack !== undefined
-  ? Boolean(o.isOpportunityAttack)
-  : (phase === "reaction" || phase === "opportunityattack");
+ ? Boolean(o.isOpportunityAttack)
+ : (phase === "reaction" || phase === "opportunityattack");
  const rawFireMode = String(o.fireMode || o.selectedOption?.key || "").trim().toLowerCase();
  const fireMode = rawFireMode.startsWith("rapid") ? "rapid" : (rawFireMode.startsWith("burst") ? "burst" : "");
  const existingRiderKeys = o.existingRiderKeys instanceof Set
-  ? new Set(Array.from(o.existingRiderKeys, k => normalizeName(k)).filter(Boolean))
-  : new Set(Array.isArray(o.existingRiderKeys) ? o.existingRiderKeys.map(k => normalizeName(k)).filter(Boolean) : []);
- const rule = (item && typeof item === "object" && typeof itemRule === "function") ? itemRule(item.name, item) : null;
+ ? new Set(Array.from(o.existingRiderKeys, k => normalizeName(k)).filter(Boolean))
+ : new Set(Array.isArray(o.existingRiderKeys) ? o.existingRiderKeys.map(k => normalizeName(k)).filter(Boolean) : []);
+ const rule = (item && typeof item === "object") ? itemRule(item.name, item) : null;
  const normName = normalizeName(stats.name || item?.name || "");
  const isUnarmed = Boolean(stats.isUnarmed || stats.unarmed || item === "unarmed" || item?.unarmed || normName === "unarmed strike");
  const proficient = stats.proficient !== undefined ? Boolean(stats.proficient) : isUnarmed;
@@ -3709,14 +3827,14 @@ function resolveWeaponModalAttackOptions(profile, session = null, item = null, s
  const wepGroup = normalizeName(stats.wepGroup || "");
  const ability = normalizeName(stats.ability || "");
  const eqList = Array.isArray(sess.equipped) ? sess.equipped : [];
- const eqWeps = eqList.filter(it => it && it.equipped && typeof itemRule === "function" && itemRule(it.name, it)?.category === "Weapon");
- const totalEqWepCount = eqWeps.reduce((n, w) => n + Math.max(1, (w.detached ? 2 : (typeof itemEquippedQty === "function" ? itemEquippedQty(w) : (Number(w.equippedQty) || 1)))), 0);
- const shOffHand = eqList.find(it => it && it.equipped && typeof itemRule === "function" && itemRule(it.name, it)?.category === "Shield") || null;
- const shOccupies = shOffHand && typeof shieldOccupiesHand === "function" ? shieldOccupiesHand(shOffHand) : Boolean(shOffHand);
+ const eqWeps = eqList.filter(it => it && it.equipped && itemRule(it.name, it)?.category === "Weapon");
+ const totalEqWepCount = eqWeps.reduce((n, w) => n + Math.max(1, (w.detached ? 2 : (itemEquippedQty(w)))), 0);
+ const shOffHand = eqList.find(it => it && it.equipped && itemRule(it.name, it)?.category === "Shield") || null;
+ const shOccupies = shOffHand ? shieldOccupiesHand(shOffHand) : Boolean(shOffHand);
  const hasEmptyOffHand = o.hasEmptyOffHand !== undefined ? Boolean(o.hasEmptyOffHand) : (!shOccupies && totalEqWepCount <= 1);
  const dualMeleeEligible = Boolean(
-  proficient && melee && !thrownMode && !isTwoHandedGrip &&
-  (!session || (typeof hasDualMeleePowerAttackEligible === "function" ? hasDualMeleePowerAttackEligible(profile, sess) : totalEqWepCount >= 2))
+ proficient && melee && !thrownMode && !isTwoHandedGrip &&
+ (!session || (hasDualMeleePowerAttackEligible(profile, sess)))
  );
  const twfIgnoreLight = Boolean((cEff.weaponRules || []).some(wr => wr && (wr.kind === "twfIgnoreLight" || (wr.kind === "splitIgnoreLight" && wr.params?.twfIgnoreLight))));
  const prof = Math.max(2, Number(profile.proficiency) || 2);
@@ -3724,164 +3842,170 @@ function resolveWeaponModalAttackOptions(profile, session = null, item = null, s
  const out = [];
  const seenKeys = new Set();
  const scopeMatches = (sc) => {
-  if (!sc || sc === "weapon" || sc === "all") return true;
-  if (skipItemModalScopes.has(sc)) return false;
-  if (sc === "twohandedmelee") return Boolean(proficient && isTwoHandedMelee);
-  if (sc === "blasterover30ft" || sc === "rangedblasterover30") return Boolean(proficient && isBlaster);
-  if (sc === "blasterwithin30ft") return Boolean(proficient && isBlaster);
-  if (sc === "doubleweapon") return Boolean(proficient && doubleProp && melee && !thrownMode);
-  if (sc === "versatileweapon") return Boolean(proficient && melee && !thrownMode && versatile);
-  if (sc === "dualmelee") return dualMeleeEligible;
-  if (sc === "burstrapid") return Boolean(fireMode === "burst" || fireMode === "rapid");
-  if (sc === "melee" || sc === "meleeweapon") return melee;
-  if (sc === "ranged" || sc === "rangedweapon") return ranged;
-  if (sc === "thrown") return isThrown;
-  if (sc === "unarmed") return isUnarmed;
-  if (sc === "unarmedorimprovised") return isUnarmedOrImprovised;
-  if (sc === "twf") return Boolean(!isTwoHandedGrip && (light || twfIgnoreLight));
-  if (sc === "dwf") return doubleProp;
-  if (sc === "opportunityattack") return isOpportunityAttack;
-  if (sc === "onehandedmeleeemptyoffhand") return Boolean(melee && !thrownMode && !isTwoHandedGrip && hasEmptyOffHand);
-  if (sc === "onehandedsingleweapon") return Boolean(proficient && !isTwoHandedGrip && eqWeps.length <= 1 && totalEqWepCount <= 1);
-  return false;
+ if (!sc || sc === "weapon" || sc === "all") return true;
+ if (skipItemModalScopes.has(sc)) return false;
+ if (sc === "twohandedmelee") return Boolean(proficient && isTwoHandedMelee);
+ if (sc === "blasterover30ft" || sc === "rangedblasterover30") return Boolean(proficient && isBlaster);
+ if (sc === "blasterwithin30ft") return Boolean(proficient && isBlaster);
+ if (sc === "doubleweapon") return Boolean(proficient && doubleProp && melee && !thrownMode);
+ if (sc === "versatileweapon") return Boolean(proficient && melee && !thrownMode && versatile);
+ if (sc === "dualmelee") return dualMeleeEligible;
+ if (sc === "burstrapid") return Boolean(fireMode === "burst" || fireMode === "rapid");
+ if (sc === "melee" || sc === "meleeweapon") return melee;
+ if (sc === "ranged" || sc === "rangedweapon") return ranged;
+ if (sc === "thrown") return isThrown;
+ if (sc === "unarmed") return isUnarmed;
+ if (sc === "unarmedorimprovised") return isUnarmedOrImprovised;
+ if (sc === "twf") return Boolean(!isTwoHandedGrip && (light || twfIgnoreLight));
+ if (sc === "dwf") return doubleProp;
+ if (sc === "opportunityattack") return isOpportunityAttack;
+ if (sc === "onehandedmeleeemptyoffhand") return Boolean(melee && !thrownMode && !isTwoHandedGrip && hasEmptyOffHand);
+ if (sc === "onehandedsingleweapon") return Boolean(proficient && !isTwoHandedGrip && eqWeps.length <= 1 && totalEqWepCount <= 1);
+ return false;
  };
  for (const am of cEff.attackDamageMods) {
-  if (!am || typeof am !== "object") continue;
-  if (am.source?.itemId && item?.id && am.source.itemId !== item.id) continue;
-  const sc = String(am.scope || "").trim().toLowerCase();
-  if (!scopeMatches(sc)) continue;
-  if (am.ability && ability && normalizeName(am.ability) !== ability) continue;
-  if (am.weaponGroup && (!proficient || normalizeName(am.weaponGroup) !== wepGroup)) continue;
-  if (am.when?.proficient === false && proficient) continue;
-  if (am.when?.proficient === true && !proficient) continue;
-  const sourceName = String(am.sourceName || am.source?.name || am.label || "Feature").trim();
-  const displayBase = String(am.label || sourceName).trim();
-  const normDisplay = normalizeName(displayBase);
-  const cadence = String(am.cadence || "unlimited").trim();
-  const costLabel = cadence === "oncePerTurn" ? "1/turn" : (cadence === "oncePerRound" ? "1/round" : "Free");
-  // 1. Interactive attackDamageMod.tradeoff (forgoProficiency / forgoAdvantage; excluding property numeric steppers)
-  if (am.tradeoff && typeof am.tradeoff === "object" && !(am.source?.kind === "property" && am.tradeoff.trigger)) {
-   const tr = am.tradeoff;
-   const trKind = String(tr.kind || "").trim();
-   if (trKind !== "forgoProficiency" && trKind !== "forgoAdvantage") continue;
-   if (trKind === "forgoProficiency" && !proficient) continue;
-   if (existingRiderKeys.has(normDisplay) || existingRiderKeys.has(canonicalActionKey(displayBase))) continue;
-   const atkPen = _evalTradeoffPbFormula(tr.attackPenalty, prof);
-   const dcPen = _evalTradeoffPbFormula(tr.dcPenalty, prof);
-   let dmgBonus = 0;
-   let gripTag = "";
-   if (fireMode === "rapid" && tr.rapidDamageBonus != null) {
-    dmgBonus = _evalTradeoffPbFormula(tr.rapidDamageBonus, prof);
-    gripTag = "rapid";
-   } else if (fireMode === "burst" && tr.burstDamageBonus != null) {
-    dmgBonus = _evalTradeoffPbFormula(tr.burstDamageBonus, prof);
-    gripTag = "burst";
-   } else if (isTwoHandedGrip && tr.damageBonusTwoHanded != null) {
-    dmgBonus = _evalTradeoffPbFormula(tr.damageBonusTwoHanded, prof);
-    gripTag = "2h";
-   } else if (!isTwoHandedGrip && tr.damageBonusOneHanded != null) {
-    dmgBonus = _evalTradeoffPbFormula(tr.damageBonusOneHanded, prof);
-    gripTag = "1h";
-   } else if (tr.damageBonus != null) {
-    dmgBonus = _evalTradeoffPbFormula(tr.damageBonus, prof);
-   }
-   const subTag = tr.freeLightsaberForm ? "freeform" : (am.secondaryTarget ? "cleave" : (sc || trKind));
-   const key = `tradeoff:${normalizeName(displayBase)}:${trKind.toLowerCase()}:${subTag}`;
-   if (seenKeys.has(key)) continue;
-   seenKeys.add(key);
-   const grant = {
-    name: displayBase,
-    attackBonus: atkPen > 0 ? -atkPen : 0,
-    dcPenalty: dcPen > 0 ? dcPen : 0,
-    rollModeMod: trKind === "forgoAdvantage" ? "forgoAdvantage" : null,
-    critRangeDelta: Number(tr.critRangeDelta) || 0,
-    extraAttacks: Number(tr.extraAttacks) || 0,
-    extraAttackZone: String(tr.extraAttackZone || ""),
-    freeLightsaberForm: Boolean(tr.freeLightsaberForm)
-   };
-   if (dmgBonus > 0) {
-    grant.damage = { flat: dmgBonus, damageType: "weapon", doublesOnCrit: false };
-   } else if (am.secondaryTarget && typeof am.secondaryTarget === "object") {
-    grant.damage = {
-     formula: String(am.secondaryTarget.damageFormula || ""),
-     damageType: String(am.secondaryTarget.damageType || "weapon"),
-     doublesOnCrit: am.secondaryTarget.doublesOnCrit === true,
-     secondaryTargetOnly: true
-    };
-   }
-   if (tr.maximizeDamage === true) {
-    grant.maximizeDamage = (am.maximizeDamage && typeof am.maximizeDamage === "object")
-     ? Object.assign({}, am.maximizeDamage)
-     : { enabled: true, requiresForgoAdvantage: trKind === "forgoAdvantage" };
-   }
-   let label = displayBase;
-   if (tr.freeLightsaberForm) label = `${displayBase} (Free Form)`;
-   else if (am.secondaryTarget) label = `${displayBase} (Cleave)`;
-   else if (gripTag === "2h") label = `${displayBase} (2H)`;
-   else if (gripTag === "1h") label = `${displayBase} (1H)`;
-   else if (gripTag === "burst") label = `${displayBase} (Burst)`;
-   else if (gripTag === "rapid") label = `${displayBase} (Rapid)`;
-   let summary = "";
-   if (dcPen > 0 && dmgBonus > 0) summary = `−${dcPen} save DC, +${dmgBonus} damage`;
-   else if (atkPen > 0 && dmgBonus > 0) summary = `−${atkPen} to hit, +${dmgBonus} damage`;
-   else if (tr.summary) summary = _riderInterpolateString(tr.summary, profile, sess, null);
-   else if (am.actionModNote) summary = _riderInterpolateString(am.actionModNote, profile, sess, null);
-   out.push({
-    id: key,
-    key,
-    canonicalKey: key,
-    kind: "tradeoff",
-    tradeoffKind: trKind,
-    name: label,
-    title: label,
-    label,
-    summary,
-    phase: "preAttack",
-    cadence,
-    costLabel,
-    scope: am.scope || "",
-    available: true,
-    disabledReason: "",
-    requiresAdvantage: trKind === "forgoAdvantage",
-    sourceName,
-    sourceKind: am.source?.kind || "feature",
-    source: am.source ? { ...am.source } : { kind: "feature", name: sourceName, detail: "" },
-    grant
-   });
-   continue;
-  }
-  // 2. Interactive once-per-turn / scoped ignoresShieldAC toggle
-  if (am.ignoresShieldAC === true) {
-   const key = `shield-bypass:${normalizeName(sourceName)}`;
-   if (seenKeys.has(key)) continue;
-   seenKeys.add(key);
-   const label = `${displayBase} (Shield Bypass)`;
-   const summary = am.actionModNote
-    ? _riderInterpolateString(am.actionModNote, profile, sess, null)
-    : "Target gains no AC benefit from its shield for this attack.";
-   out.push({
-    id: key,
-    key,
-    canonicalKey: key,
-    kind: "ignoresShieldAC",
-    tradeoffKind: "ignoresShieldAC",
-    name: label,
-    title: label,
-    label,
-    summary,
-    phase: "preAttack",
-    cadence,
-    costLabel,
-    scope: am.scope || "",
-    available: true,
-    disabledReason: "",
-    requiresAdvantage: false,
-    sourceName,
-    sourceKind: am.source?.kind || "feature",
-    source: am.source ? { ...am.source } : { kind: "feature", name: sourceName, detail: "" },
-    grant: { name: label, ignoresShieldAC: true }
-   });
-  }
+ if (!am || typeof am !== "object") continue;
+ if (combatTiming && typeof isCombatTimingEligible === "function" && !isCombatTimingEligible(am, combatTiming)) continue;
+ if (am.source?.itemId && item?.id && am.source.itemId !== item.id) continue;
+ const sc = String(am.scope || "").trim().toLowerCase();
+ if (!scopeMatches(sc)) continue;
+ if (am.ability && ability && normalizeName(am.ability) !== ability) continue;
+ if (am.weaponGroup && (!proficient || normalizeName(am.weaponGroup) !== wepGroup)) continue;
+ if (am.when?.proficient === false && proficient) continue;
+ if (am.when?.proficient === true && !proficient) continue;
+ const sourceName = String(am.sourceName || am.source?.name || am.label || "Feature").trim();
+ const displayBase = String(am.label || sourceName).trim();
+ const normDisplay = normalizeName(displayBase);
+ const normSource = normalizeName(sourceName);
+ const cadence = String(am.cadence || "unlimited").trim();
+ const costLabel = cadence === "oncePerTurn" ? "1/turn" : (cadence === "oncePerRound" ? "1/round" : "Free");
+ if (am.tradeoff && typeof am.tradeoff === "object" && !(am.source?.kind === "property" && am.tradeoff.trigger)) {
+ const tr = am.tradeoff;
+ const trKind = String(tr.kind || "").trim();
+ if (trKind !== "forgoProficiency" && trKind !== "forgoAdvantage") continue;
+ if (trKind === "forgoProficiency" && !proficient) continue;
+ if (existingRiderKeys.has(normDisplay) || existingRiderKeys.has(canonicalActionKey(displayBase)) || (am.source?.kind === "activePower" && existingRiderKeys.has(normSource))) continue;
+ const atkPen = _evalTradeoffPbFormula(tr.attackPenalty, prof);
+ const dcPen = _evalTradeoffPbFormula(tr.dcPenalty, prof);
+ let dmgBonus = 0;
+ let gripTag = "";
+ if (fireMode === "rapid" && tr.rapidDamageBonus != null) {
+ dmgBonus = _evalTradeoffPbFormula(tr.rapidDamageBonus, prof);
+ gripTag = "rapid";
+ } else if (fireMode === "burst" && tr.burstDamageBonus != null) {
+ dmgBonus = _evalTradeoffPbFormula(tr.burstDamageBonus, prof);
+ gripTag = "burst";
+ } else if (isTwoHandedGrip && tr.damageBonusTwoHanded != null) {
+ dmgBonus = _evalTradeoffPbFormula(tr.damageBonusTwoHanded, prof);
+ gripTag = "2h";
+ } else if (!isTwoHandedGrip && tr.damageBonusOneHanded != null) {
+ dmgBonus = _evalTradeoffPbFormula(tr.damageBonusOneHanded, prof);
+ gripTag = "1h";
+ } else if (tr.damageBonus != null) {
+ dmgBonus = _evalTradeoffPbFormula(tr.damageBonus, prof);
+ }
+ const subTag = tr.freeLightsaberForm ? "freeform" : (am.secondaryTarget ? "cleave" : (sc || trKind));
+ const key = `tradeoff:${normalizeName(displayBase)}:${trKind.toLowerCase()}:${subTag}`;
+ if (seenKeys.has(key)) continue;
+ seenKeys.add(key);
+ const grant = {
+ name: displayBase,
+ attackBonus: atkPen > 0 ? -atkPen : 0,
+ dcPenalty: dcPen > 0 ? dcPen : 0,
+ rollModeMod: trKind === "forgoAdvantage" ? "forgoAdvantage" : null,
+ critRangeDelta: Number(tr.critRangeDelta) || 0,
+ extraAttacks: Number(tr.extraAttacks) || 0,
+ extraAttackZone: String(tr.extraAttackZone || ""),
+ freeLightsaberForm: Boolean(tr.freeLightsaberForm)
+ };
+ if (dmgBonus > 0) {
+ grant.damage = { flat: dmgBonus, damageType: "weapon", doublesOnCrit: false };
+ } else if (am.secondaryTarget && typeof am.secondaryTarget === "object") {
+ grant.damage = {
+ formula: String(am.secondaryTarget.damageFormula || ""),
+ damageType: String(am.secondaryTarget.damageType || "weapon"),
+ doublesOnCrit: am.secondaryTarget.doublesOnCrit === true,
+ secondaryTargetOnly: true
+ };
+ }
+ if (tr.maximizeDamage === true) {
+ grant.maximizeDamage = (am.maximizeDamage && typeof am.maximizeDamage === "object")
+ ? Object.assign({}, am.maximizeDamage)
+ : { enabled: true, requiresForgoAdvantage: trKind === "forgoAdvantage" };
+ }
+ let label = displayBase;
+ if (tr.freeLightsaberForm) label = `${displayBase} (Free Form)`;
+ else if (am.secondaryTarget) label = `${displayBase} (Cleave)`;
+ else if (gripTag === "2h") label = `${displayBase} (2H)`;
+ else if (gripTag === "1h") label = `${displayBase} (1H)`;
+ else if (gripTag === "burst") label = `${displayBase} (Burst)`;
+ else if (gripTag === "rapid") label = `${displayBase} (Rapid)`;
+ let summary = "";
+ if (dcPen > 0 && dmgBonus > 0) summary = `−${dcPen} save DC, +${dmgBonus} damage`;
+ else if (atkPen > 0 && dmgBonus > 0) summary = `−${atkPen} to hit, +${dmgBonus} damage`;
+ else if (tr.summary) summary = _riderInterpolateString(tr.summary, profile, sess, null);
+ else if (am.actionModNote) summary = _riderInterpolateString(am.actionModNote, profile, sess, null);
+ out.push({
+ id: key,
+ key,
+ canonicalKey: key,
+ kind: "tradeoff",
+ tradeoffKind: trKind,
+ name: label,
+ title: label,
+ label,
+ summary,
+ phase: "preAttack",
+ cadence,
+ costLabel,
+ scope: am.scope || "",
+ available: true,
+ disabledReason: "",
+ requiresAdvantage: trKind === "forgoAdvantage",
+ firstTurnOnly: Boolean(am.firstTurnOnly),
+ firstRoundOnly: Boolean(am.firstRoundOnly),
+ conditionKind: String(am.conditionKind || "").trim(),
+ sourceName,
+ sourceKind: am.source?.kind || "feature",
+ source: am.source ? { ...am.source } : { kind: "feature", name: sourceName, detail: "" },
+ grant
+ });
+ continue;
+ }
+ if (am.ignoresShieldAC === true) {
+ const key = `shield-bypass:${normalizeName(sourceName)}`;
+ if (seenKeys.has(key)) continue;
+ seenKeys.add(key);
+ const label = `${displayBase} (Shield Bypass)`;
+ const summary = am.actionModNote
+ ? _riderInterpolateString(am.actionModNote, profile, sess, null)
+ : "Target gains no AC benefit from its shield for this attack.";
+ out.push({
+ id: key,
+ key,
+ canonicalKey: key,
+ kind: "ignoresShieldAC",
+ tradeoffKind: "ignoresShieldAC",
+ name: label,
+ title: label,
+ label,
+ summary,
+ phase: "preAttack",
+ cadence,
+ costLabel,
+ scope: am.scope || "",
+ available: true,
+ disabledReason: "",
+ requiresAdvantage: false,
+ firstTurnOnly: Boolean(am.firstTurnOnly),
+ firstRoundOnly: Boolean(am.firstRoundOnly),
+ conditionKind: String(am.conditionKind || "").trim(),
+ sourceName,
+ sourceKind: am.source?.kind || "feature",
+ source: am.source ? { ...am.source } : { kind: "feature", name: sourceName, detail: "" },
+ grant: { name: label, ignoresShieldAC: true }
+ });
+ }
  }
  return out;
 }
@@ -3889,6 +4013,23 @@ function resolveWeaponDoubleRollTriggers(profile, session = null, stats = null, 
  if (!stats || typeof stats !== "object" || !Array.isArray(stats.doubleRollTriggers) || !stats.doubleRollTriggers.length) return [];
  const sess = (session && typeof session === "object") ? session : {};
  const o = (opts && typeof opts === "object") ? opts : {};
+ const hasContext = o.hasAttackRoll !== undefined || o.hasSaveRoll !== undefined;
+ const hasAttackRoll = o.hasAttackRoll === true;
+ const hasSaveRoll = o.hasSaveRoll === true;
+ const forgoAdv = o.forgoAdvantageApplied === true;
+ let isKnownDisadv = false;
+ if (hasContext && o.rollMode !== undefined && o.rollMode !== null) {
+ const rm = o.rollMode;
+ if (typeof rm === "string") {
+ const rml = rm.trim().toLowerCase();
+ isKnownDisadv = rml === "dis" || rml === "disadvantage";
+ } else if (typeof rm === "object") {
+ const rml = String(rm.mode || "").trim().toLowerCase();
+ if (rml === "dis" || rml === "disadvantage") isKnownDisadv = true;
+ else if (Boolean(rm.disadvantage) && !Boolean(rm.advantage)) isKnownDisadv = true;
+ }
+ }
+ const outcome = hasContext ? String(o.outcome || "").trim().toLowerCase() : "";
  const rawToHit = o.effectiveToHit !== undefined ? o.effectiveToHit : stats.toHit;
  const hasNumericToHit = rawToHit !== null && rawToHit !== undefined && rawToHit !== "" && typeof rawToHit !== "boolean" && Number.isFinite(Number(rawToHit));
  const weaponAttackDC = hasNumericToHit ? (8 + Math.trunc(Number(rawToHit))) : null;
@@ -3896,79 +4037,261 @@ function resolveWeaponDoubleRollTriggers(profile, session = null, stats = null, 
  const out = [];
  const seenKeys = new Set();
  for (const drt of stats.doubleRollTriggers) {
-  if (!drt || typeof drt !== "object") continue;
-  const mode = String(drt.mode || "").trim();
-  if (mode !== "advDoubleHit" && mode !== "disadvDoubleFail") continue;
-  if (String(drt.scope || "").trim().toLowerCase() === "reaction") continue;
-  const sourceName = String(drt.sourceName || drt.source?.name || "Weapon Supremacy").trim();
-  const key = `drt:${normalizeName(sourceName)}:${mode}`;
-  if (seenKeys.has(key)) continue;
-  seenKeys.add(key);
-  const modeLabel = mode === "advDoubleHit" ? "Double Hit" : "Double Fail";
-  let note = String(drt.note || "").trim();
-  if (note.includes("{weaponAttackDC}")) note = note.replace(/\{weaponAttackDC\}/g, dcLabel);
-  if (note.includes("{") && typeof interpolateRuleTokens === "function") {
-   note = String(interpolateRuleTokens(note, profile, sess) || note).trim();
-  }
-  const saveObj = (drt.save && typeof drt.save === "object")
-   ? {
-      ability: String(drt.save.ability || "").trim(),
-      dc: (drt.save.dc != null && Number.isFinite(Number(drt.save.dc)))
-       ? Math.trunc(Number(drt.save.dc))
-       : (String(drt.save.dcFormula || "").trim() === "weaponAttackDC" ? weaponAttackDC : null),
-      dcFormula: String(drt.save.dcFormula || ""),
-      saveEffect: String(drt.save.saveEffect || "none")
-     }
-   : null;
-  out.push({
-   id: key,
-   key,
-   canonicalKey: key,
-   mode,
-   modeLabel,
-   sourceName,
-   sourceKind: drt.source?.kind || "weaponSupremacy",
-   source: drt.source ? { ...drt.source } : { kind: "weaponSupremacy", name: sourceName, detail: "" },
-   damageRollMode: String(drt.damageRollMode || "").trim(),
-   save: saveObj,
-   condition: String(drt.condition || "").trim(),
-   sizeLimit: String(drt.sizeLimit || "").trim(),
-   durationSpec: drt.durationSpec || null,
-   note
-  });
+ if (!drt || typeof drt !== "object") continue;
+ const mode = String(drt.mode || "").trim();
+ if (mode !== "advDoubleHit" && mode !== "disadvDoubleFail") continue;
+ if (String(drt.scope || "").trim().toLowerCase() === "reaction") continue;
+ if (hasContext) {
+ if (mode === "advDoubleHit") {
+ if (!hasAttackRoll || forgoAdv || isKnownDisadv || outcome === "miss") continue;
+ } else if (mode === "disadvDoubleFail") {
+ if (!hasSaveRoll || (hasAttackRoll && outcome === "miss") || outcome === "saved" || outcome === "save-pass" || outcome === "save-half" || outcome === "save-none") continue;
+ }
+ }
+ const sourceName = String(drt.sourceName || drt.source?.name || "Weapon Supremacy").trim();
+ const key = `drt:${normalizeName(sourceName)}:${mode}`;
+ if (seenKeys.has(key)) continue;
+ seenKeys.add(key);
+ const modeLabel = mode === "advDoubleHit" ? "Double Hit" : "Double Fail";
+ let note = String(drt.note || "").trim();
+ if (note.includes("{weaponAttackDC}")) note = note.replace(/\{weaponAttackDC\}/g, dcLabel);
+ if (note.includes("{")) {
+ note = String(interpolateRuleTokens(note, profile, sess) || note).trim();
+ }
+ const saveObj = (drt.save && typeof drt.save === "object")
+ ? {
+  ability: String(drt.save.ability || "").trim(),
+  dc: (drt.save.dc != null && Number.isFinite(Number(drt.save.dc)))
+  ? Math.trunc(Number(drt.save.dc))
+  : (String(drt.save.dcFormula || "").trim() === "weaponAttackDC" ? weaponAttackDC : null),
+  dcFormula: String(drt.save.dcFormula || ""),
+  saveEffect: String(drt.save.saveEffect || "none")
+ }
+ : null;
+ out.push({
+ id: key,
+ key,
+ canonicalKey: key,
+ mode,
+ modeLabel,
+ sourceName,
+ sourceKind: drt.source?.kind || "weaponSupremacy",
+ source: drt.source ? { ...drt.source } : { kind: "weaponSupremacy", name: sourceName, detail: "" },
+ damageRollMode: String(drt.damageRollMode || "").trim(),
+ save: saveObj,
+ condition: String(drt.condition || "").trim(),
+ sizeLimit: String(drt.sizeLimit || "").trim(),
+ durationSpec: drt.durationSpec || null,
+ note
+ });
  }
  return out;
+}
+function _resolveContestedSkillEntry(skillName, profile, sess, fallbackAbility = null) {
+ const clean = String(skillName || "").trim();
+ const canonAbs = ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"];
+ const skillMap = (skills) ? skills : {};
+ const matchedKey = clean ? (Object.keys(skillMap).find(k => k.toLowerCase() === clean.toLowerCase()) || clean) : "";
+ const defaultAbility = matchedKey
+ ? (skillMap[matchedKey] || null)
+ : (fallbackAbility ? (canonAbs.find(a => a.toLowerCase() === fallbackAbility.toLowerCase()) || fallbackAbility) : null);
+ if (!matchedKey && !defaultAbility) return null;
+ if (!profile || typeof profile !== "object") {
+ return { skill: matchedKey || null, ability: defaultAbility, bonus: null, bonusDice: [], display: "", advantage: [], disadvantage: [] };
+ }
+ const scores = effectiveScores(profile, sess);
+ const prof = Math.max(2, Number(profile?.proficiency) || 2);
+ const baseRank = matchedKey ? (Number(effectiveTraining(profile, sess)[matchedKey]) || 0) : 0;
+ const skEff = resolveSkillEffects(profile, sess, matchedKey, defaultAbility || "Strength");
+ const effAb = skEff.effectiveAbility || defaultAbility || "Strength";
+ const effRank = Math.max(baseRank, Number(skEff.profRank) || 0, skEff.halfProficiency ? 0.5 : 0);
+ const abMod = modifier(scores[effAb]);
+ const effAbBonus = !matchedKey ? (Number(activeEffectModifiers(profile, sess)?.abilityCheckBonuses?.[effAb]) || 0) : 0;
+ const man = Number(sess?.statModifiers?.[(matchedKey ? "skill:" + matchedKey : "check:" + effAb)]) || 0;
+ const total = abMod + Math.floor(effRank * prof) + (Number(skEff.bonus) || 0) + effAbBonus + man;
+ const bonusDice = Array.isArray(skEff.bonusDice) ? skEff.bonusDice.slice() : [];
+ const display = formatToHitDisplay(total, bonusDice);
+ return {
+ skill: matchedKey || null,
+ ability: effAb,
+ bonus: total,
+ bonusDice,
+ display,
+ advantage: Array.isArray(skEff.advantage) ? skEff.advantage.slice() : [],
+ disadvantage: Array.isArray(skEff.disadvantage) ? skEff.disadvantage.slice() : []
+ };
+}
+function resolveContestedCheckMeta(rawContestedCheck, profile = null, session = null) {
+ if (!rawContestedCheck || typeof rawContestedCheck !== "object") return null;
+ const sess = (session && typeof session === "object") ? session : {};
+ const cleanStr = v => { const s = String(v ?? "").trim(); return s || null; };
+ const cleanList = arr => {
+ if (!Array.isArray(arr)) return null;
+ const out = [], seen = new Set();
+ for (const item of arr) {
+ const s = String(item ?? "").trim();
+ if (!s || seen.has(s.toLowerCase())) continue;
+ seen.add(s.toLowerCase());
+ out.push(s);
+ }
+ return out.length ? out : null;
+ };
+ const actorSkill = cleanStr(rawContestedCheck.actorSkill);
+ const actorSkillChoices = cleanList(rawContestedCheck.actorSkillChoices);
+ const actorAbilityRaw = cleanStr(rawContestedCheck.actorAbility);
+ const opponentSkills = cleanList(rawContestedCheck.opponentSkills);
+ const opponentAbility = cleanStr(rawContestedCheck.opponentAbility);
+ if (!actorSkill && !actorSkillChoices && !actorAbilityRaw && !opponentSkills && !opponentAbility) return null;
+ let actorAbility = actorAbilityRaw, actorBonus = null, actorBonusDice = [], actorBonusDisplay = "", actorSkillOptions = null;
+ let chosen = null;
+ if (actorSkill) {
+ chosen = _resolveContestedSkillEntry(actorSkill, profile, sess);
+ } else if (actorSkillChoices) {
+ actorSkillOptions = actorSkillChoices.map(sk => _resolveContestedSkillEntry(sk, profile, sess)).filter(Boolean);
+ chosen = actorSkillOptions.reduce((acc, cur) => (!acc || (cur.bonus !== null && (acc.bonus === null || cur.bonus > acc.bonus)) ? cur : acc), null);
+ } else if (actorAbility) {
+ chosen = _resolveContestedSkillEntry("", profile, sess, actorAbility);
+ }
+ if (chosen) {
+ actorAbility = chosen.ability || actorAbility;
+ actorBonus = chosen.bonus;
+ actorBonusDice = chosen.bonusDice;
+ actorBonusDisplay = chosen.display;
+ }
+ return {
+ actorSkill,
+ actorSkillChoices,
+ actorSkillOptions,
+ actorAbility,
+ actorBonus,
+ actorBonusDice,
+ actorBonusDisplay,
+ opponentSkills,
+ opponentAbility,
+ opponentLabel: opponentSkills ? opponentSkills.join(" or ") : (opponentAbility || ""),
+ opponentAdvantageCondition: cleanStr(rawContestedCheck.opponentAdvantageCondition),
+ onFailEffect: cleanStr(rawContestedCheck.onFailEffect),
+ onFailCondition: cleanStr(rawContestedCheck.onFailCondition),
+ onFailEndEffect: cleanStr(rawContestedCheck.onFailEndEffect),
+ cooldownNote: cleanStr(rawContestedCheck.cooldownNote)
+ };
+}
+function _normalizeContestOutcomeValue(raw) {
+ if (raw === true) return "succeeded";
+ if (raw === false) return "failed";
+ if (raw == null) return null;
+ const s = String(raw).trim().toLowerCase();
+ if (s === "succeeded" || s === "success" || s === "won" || s === "win") return "succeeded";
+ if (s === "failed" || s === "fail" || s === "lost" || s === "loss") return "failed";
+ return null;
+}
+function _resolveRiderContestOutcome(rider, grant, contestOutcomes) {
+ const direct = _normalizeContestOutcomeValue(rider?.contestOutcome);
+ if (direct) return direct;
+ if (!contestOutcomes) return null;
+ const keys = [
+ rider?.canonicalKey,
+ rider?.id,
+ rider?.name,
+ rider?.title,
+ grant?.name
+ ].map(k => String(k || "").trim()).filter(Boolean);
+ const isMap = contestOutcomes instanceof Map;
+ for (const k of keys) {
+ const val = isMap ? contestOutcomes.get(k) : contestOutcomes[k];
+ const norm = _normalizeContestOutcomeValue(val);
+ if (norm) return norm;
+ }
+ const lowerKeys = new Set(keys.map(k => k.toLowerCase()));
+ const entries = isMap ? Array.from(contestOutcomes.entries()) : Object.entries(contestOutcomes);
+ for (const [ek, ev] of entries) {
+ if (lowerKeys.has(String(ek || "").trim().toLowerCase())) {
+ const norm = _normalizeContestOutcomeValue(ev);
+ if (norm) return norm;
+ }
+ }
+ return null;
 }
 function computeSelectedWeaponRiderModifiers(profile, session = null, stats = null, selectedRiders = [], opts = {}) {
  const sess = (session && typeof session === "object") ? session : {};
  const o = (opts && typeof opts === "object") ? opts : {};
  const weaponType = String(stats?.type || o.weaponDamageType || "").trim().toLowerCase();
  const riderList = Array.isArray(selectedRiders)
-  ? selectedRiders.filter(r => r && typeof r === "object")
-  : (selectedRiders && typeof selectedRiders === "object" ? [selectedRiders] : []);
+ ? selectedRiders.filter(r => r && typeof r === "object")
+ : (selectedRiders && typeof selectedRiders === "object" ? [selectedRiders] : []);
  const activeDoubleRollList = Array.isArray(o.activeDoubleRollTriggers)
-  ? o.activeDoubleRollTriggers.filter(d => d && typeof d === "object")
-  : [];
+ ? o.activeDoubleRollTriggers.filter(d => d && typeof d === "object")
+ : [];
  let attackBonusFlat = 0, dcPenalty = 0, critRangeDelta = 0, ignoresShieldAC = false, coverReduction = 0, replaceDamage = false;
  let replaceDamageFormula = null, replaceDamageCritFormula = null, replaceDamageType = null, replaceDamageKind = null;
  let replaceDamageTerms = [], replaceDamageBonus = 0, replaceDamageDoublesOnCrit = true;
- let damageMultiplier = null, maximizeDamage = null, damageRollMode = "";
+ let damageMultiplier = null, maximizeDamage = null, damageRollMode = "", overrideDamageType = "";
+ const overrideDamageTypeOptions = [];
+ const _pushOverrideTypeOpt = (t) => {
+ const clean = String(t || "").trim().toLowerCase();
+ if (clean && !overrideDamageTypeOptions.includes(clean)) overrideDamageTypeOptions.push(clean);
+ };
+ const _selDmgTypeRaw = String(o.selectedActionUpgradeDamageType || o.overrideDamageType || "").trim().toLowerCase();
+ const _selUpgradeKeys = new Set(
+ (Array.isArray(o.selectedActionUpgrades) ? o.selectedActionUpgrades : [])
+ .map(k => normalizeName(String(k || "")))
+ .filter(Boolean)
+ );
+ if (Array.isArray(stats?.overrideDamageTypeOptions)) {
+ for (const t of stats.overrideDamageTypeOptions) _pushOverrideTypeOpt(t);
+ }
  const attackBonusDice = [], advantageSources = [], disadvantageSources = [], forgoAdvantageSources = [];
  const extraDamageTerms = [], secondaryTargetTerms = [], provenanceTerms = [];
  const damageRollModeSources = [], activeDoubleRollEffects = [];
+ const riders = [], contestResults = [], failedContests = [], pendingContests = [];
+ const contestOutcomes = o.contestOutcomes || null;
+ const riderContestGate = riderList.map(rider => {
+ const grant = (rider.grant && typeof rider.grant === "object") ? rider.grant
+ : ((rider.action?.grant && typeof rider.action.grant === "object") ? rider.action.grant : rider);
+ const rawCC = rider.contestedCheck || grant.contestedCheck || rider.action?.contestedCheck || null;
+ if (!rawCC) return { hasContest: false, allowed: true, status: null, entry: null };
+ const sourceName = String(rider.name || rider.title || rider.sourceName || grant.name || "Rider").trim();
+ const phase = String(rider.phase || rider.weaponRider?.phase || grant.weaponRider?.phase || "preAttack").trim();
+ const ccMeta = (rawCC && typeof rawCC === "object" && Object.prototype.hasOwnProperty.call(rawCC, "actorBonusDisplay"))
+ ? rawCC
+ : resolveContestedCheckMeta(rawCC, profile, sess);
+ const outcome = _resolveRiderContestOutcome(rider, grant, contestOutcomes);
+ const status = outcome === "succeeded" ? "succeeded" : (outcome === "failed" ? "failed" : "pending");
+ const entry = {
+ key: String(rider.canonicalKey || rider.id || sourceName),
+ name: sourceName,
+ phase,
+ status,
+ contestedCheck: ccMeta,
+ onFailEffect: ccMeta?.onFailEffect || null,
+ onFailCondition: ccMeta?.onFailCondition || null,
+ onFailEndEffect: ccMeta?.onFailEndEffect || null,
+ cooldownNote: ccMeta?.cooldownNote || null
+ };
+ contestResults.push(entry);
+ if (status === "failed") {
+ failedContests.push(entry);
+ const failNotes = [entry.onFailEndEffect ? ("Ends " + entry.onFailEndEffect) : null, entry.onFailCondition, entry.onFailEffect, entry.cooldownNote].filter(Boolean);
+ provenanceTerms.push({ label: "Contest failed", value: failNotes.join(" · ") || "Contest failed", sourceName, phase });
+ } else if (status === "pending") {
+ pendingContests.push(entry);
+ }
+ return { hasContest: true, allowed: status === "succeeded", status, entry };
+ });
  const signedVal = n => (n >= 0 ? "+" + n : "−" + Math.abs(n));
- // Pre-scan roll-mode modifiers so forgoAdvantage-gated bonuses (critRangeDelta / maximizeDamage) evaluate accurately
- for (const rider of riderList) {
-  const grant = (rider.grant && typeof rider.grant === "object") ? rider.grant
-   : ((rider.action?.grant && typeof rider.action.grant === "object") ? rider.action.grant : rider);
-  const sourceName = String(rider.name || rider.title || rider.sourceName || grant.name || "Rider").trim();
-  const phase = String(rider.phase || rider.weaponRider?.phase || grant.weaponRider?.phase || "preAttack").trim();
-  if (typeof grant.rollModeMod === "string") {
-   const rm = grant.rollModeMod.trim();
-   if (rm === "advantage") { advantageSources.push(sourceName); provenanceTerms.push({ label: "Roll mode", value: "Advantage", sourceName, phase }); }
-   else if (rm === "disadvantage") { disadvantageSources.push(sourceName); provenanceTerms.push({ label: "Roll mode", value: "Disadvantage", sourceName, phase }); }
-   else if (rm === "forgoAdvantage") forgoAdvantageSources.push(sourceName);
-  }
+ for (let ri = 0; ri < riderList.length; ri++) {
+ if (!riderContestGate[ri].allowed) continue;
+ const rider = riderList[ri];
+ const grant = (rider.grant && typeof rider.grant === "object") ? rider.grant
+ : ((rider.action?.grant && typeof rider.action.grant === "object") ? rider.action.grant : rider);
+ const sourceName = String(rider.name || rider.title || rider.sourceName || grant.name || "Rider").trim();
+ const phase = String(rider.phase || rider.weaponRider?.phase || grant.weaponRider?.phase || "preAttack").trim();
+ if (typeof grant.rollModeMod === "string") {
+ const rm = grant.rollModeMod.trim();
+ if (rm === "advantage") { advantageSources.push(sourceName); provenanceTerms.push({ label: "Roll mode", value: "Advantage", sourceName, phase }); }
+ else if (rm === "disadvantage") { disadvantageSources.push(sourceName); provenanceTerms.push({ label: "Roll mode", value: "Disadvantage", sourceName, phase }); }
+ else if (rm === "forgoAdvantage") forgoAdvantageSources.push(sourceName);
+ }
  }
  const baseRM = o.baseRollMode;
  const baseHasAdv = Boolean(baseRM === "advantage" || baseRM === "adv" || (baseRM && typeof baseRM === "object" && (baseRM.advantage || baseRM.tone === "advantage" || baseRM.rollMode === "adv")));
@@ -3978,146 +4301,295 @@ function computeSelectedWeaponRiderModifiers(profile, session = null, stats = nu
  const netBeforeForgo = (anyAdv && anyDisadv) ? "normal" : (anyAdv ? "advantage" : (anyDisadv ? "disadvantage" : "normal"));
  let rollModeMod = null, forgoAdvantageApplied = false, forgoAdvantageSource = "";
  if (forgoAdvantageSources.length > 0 && netBeforeForgo === "advantage") {
-  rollModeMod = "forgoAdvantage"; forgoAdvantageApplied = true; forgoAdvantageSource = forgoAdvantageSources[0];
-  provenanceTerms.push({ label: "Advantage forgone", value: "Advantage forgone (" + forgoAdvantageSource + ")", sourceName: forgoAdvantageSource, phase: "preAttack" });
+ rollModeMod = "forgoAdvantage"; forgoAdvantageApplied = true; forgoAdvantageSource = forgoAdvantageSources[0];
+ provenanceTerms.push({ label: "Advantage forgone", value: "Advantage forgone (" + forgoAdvantageSource + ")", sourceName: forgoAdvantageSource, phase: "preAttack" });
  } else if (advantageSources.length > 0 && !disadvantageSources.length && !baseHasDisadv) rollModeMod = "advantage";
  else if (disadvantageSources.length > 0 && !advantageSources.length && !baseHasAdv) rollModeMod = "disadvantage";
- for (const rider of riderList) {
-  const grant = (rider.grant && typeof rider.grant === "object") ? rider.grant
-   : ((rider.action?.grant && typeof rider.action.grant === "object") ? rider.action.grant : rider);
-  const sourceName = String(rider.name || rider.title || rider.sourceName || grant.name || "Rider").trim();
-  const phase = String(rider.phase || rider.weaponRider?.phase || grant.weaponRider?.phase || "preAttack").trim();
-  const requiresForgoGate = String(grant.rollModeMod || "").trim() === "forgoAdvantage";
-  if (grant.attackBonus != null && grant.attackBonus !== "") {
-   const n = Number(_riderInterpolateString(grant.attackBonus, profile, sess, rider).replace(/−/g, "-"));
-   if (Number.isFinite(n) && n !== 0) {
-    const iv = Math.trunc(n);
-    attackBonusFlat += iv;
-    provenanceTerms.push({ label: "Attack bonus", value: signedVal(iv), sourceName, phase });
-   }
-  }
-  if (grant.dcPenalty != null && grant.dcPenalty !== "") {
-   const dp = Math.trunc(Number(grant.dcPenalty) || 0);
-   if (dp > 0) {
-    dcPenalty += dp;
-    provenanceTerms.push({ label: "Save DC penalty", value: "−" + dp, sourceName, phase });
-   }
-  }
-  if (grant.attackBonusDie != null && String(grant.attackBonusDie).trim()) {
-   let d = _riderInterpolateString(grant.attackBonusDie, profile, sess, rider).replace(/^\+\s*/, "").trim();
-   if (/^d\d+$/i.test(d)) d = "1" + d;
-   if (d) { attackBonusDice.push(d); provenanceTerms.push({ label: "Attack die", value: "+" + d, sourceName, phase }); }
-  }
-  if (grant.ignoresShieldAC === true) { ignoresShieldAC = true; provenanceTerms.push({ label: "Shield bypass", value: "Ignores shield AC", sourceName, phase }); }
-  const cr = Math.trunc(Number(grant.coverReduction) || 0);
-  if (cr > 0) { coverReduction = Math.max(coverReduction, cr); provenanceTerms.push({ label: "Cover reduction", value: "−" + cr + " cover", sourceName, phase }); }
-  const crd = Math.trunc(Number(grant.critRangeDelta) || 0);
-  if (crd > 0 && (!requiresForgoGate || forgoAdvantageApplied)) {
-   critRangeDelta += crd;
-   provenanceTerms.push({ label: "Crit range", value: "+" + crd + " crit range", sourceName, phase });
-  }
-  const damageSpec = (grant.damage && typeof grant.damage === "object") ? grant.damage
-   : ((rider.power?.combat?.damage && typeof rider.power.combat.damage === "object") ? rider.power.combat.damage : null);
-  if (grant.replaceDamage === true) {
-   replaceDamage = true;
-   const p = damageSpec ? _riderParseDamageSpec(damageSpec, profile, sess, rider, weaponType) : null;
-   if (p && !p.secondaryTargetOnly) {
-    replaceDamageFormula = p.formula; replaceDamageCritFormula = p.critFormula;
-    replaceDamageType = p.damageType || null; replaceDamageKind = p.kind;
-    replaceDamageTerms = p.terms; replaceDamageBonus = p.bonus; replaceDamageDoublesOnCrit = p.doublesOnCrit;
-    provenanceTerms.push({ label: p.kind === "healing" ? "Healing" : "Replaces damage", value: p.formula + (p.damageType ? " " + p.damageType : ""), sourceName, phase });
-   } else {
-    replaceDamageFormula = null; replaceDamageCritFormula = null; replaceDamageType = null; replaceDamageKind = null;
-    replaceDamageTerms = []; replaceDamageBonus = 0; replaceDamageDoublesOnCrit = false;
-    provenanceTerms.push({ label: "Replaces damage", value: "No damage", sourceName, phase });
-   }
-  } else if (damageSpec) {
-   const p = _riderParseDamageSpec(damageSpec, profile, sess, rider, weaponType);
-   if (p) {
-    const tl = p.damageType ? (" " + p.damageType) : "";
-    if (p.secondaryTargetOnly) {
-     secondaryTargetTerms.push({ formula: p.formula, terms: p.terms, bonus: p.bonus, damageType: p.damageType, sourceName });
-     provenanceTerms.push({ label: "Secondary target", value: p.formula + tl, sourceName, phase });
-    } else {
-     extraDamageTerms.push({ formula: p.formula, critFormula: p.critFormula, terms: p.terms, bonus: p.bonus, damageType: p.damageType, kind: p.kind, doublesOnCrit: p.doublesOnCrit, sourceName });
-     provenanceTerms.push({ label: p.kind === "healing" ? "Healing" : "Extra damage", value: "+" + p.formula + tl, sourceName, phase });
-    }
-   }
-  }
-  if (grant.damageMultiplier != null && grant.damageMultiplier !== "") {
-   const m = Number(grant.damageMultiplier);
-   if (Number.isFinite(m) && m >= 0) {
-    damageMultiplier = m === 0 ? 0 : (damageMultiplier === 0 ? 0 : (damageMultiplier === null ? m : damageMultiplier * m));
-    provenanceTerms.push({ label: "Damage multiplier", value: m === 0 ? "0 damage (no damage on hit)" : "×" + m, sourceName, phase });
-   }
-  }
-  if (grant.maximizeDamage && typeof grant.maximizeDamage === "object") {
-   if (!(grant.maximizeDamage.requiresForgoAdvantage === true && !forgoAdvantageApplied)) {
-    const md = Object.assign({}, grant.maximizeDamage, { sourceName });
-    if (md.dieFormula) {
-     let rd = _riderInterpolateString(md.dieFormula, profile, sess, rider);
-     if (/^d\d+$/i.test(rd)) rd = "1" + rd;
-     md.resolvedDieFormula = rd;
-    }
-    maximizeDamage = md;
-    provenanceTerms.push({ label: "Maximize damage", value: md.note ? String(md.note) : (md.onRollMin ? "Roll " + md.onRollMin + "+ on " + (md.resolvedDieFormula || md.dieFormula || "die") + " to maximize damage" : "Maximize damage"), sourceName, phase });
-   }
-  }
+ for (let ri = 0; ri < riderList.length; ri++) {
+ if (!riderContestGate[ri].allowed) continue;
+ const rider = riderList[ri];
+ const grant = (rider.grant && typeof rider.grant === "object") ? rider.grant
+ : ((rider.action?.grant && typeof rider.action.grant === "object") ? rider.action.grant : rider);
+ const sourceName = String(rider.name || rider.title || rider.sourceName || grant.name || "Rider").trim();
+ const phase = String(rider.phase || rider.weaponRider?.phase || grant.weaponRider?.phase || "preAttack").trim();
+ const requiresForgoGate = String(grant.rollModeMod || "").trim() === "forgoAdvantage";
+ if (grant.attackBonus != null && grant.attackBonus !== "") {
+ const n = Number(_riderInterpolateString(grant.attackBonus, profile, sess, rider).replace(/−/g, "-"));
+ if (Number.isFinite(n) && n !== 0) {
+ const iv = Math.trunc(n);
+ attackBonusFlat += iv;
+ provenanceTerms.push({ label: "Attack bonus", value: signedVal(iv), sourceName, phase });
+ }
+ }
+ if (grant.dcPenalty != null && grant.dcPenalty !== "") {
+ const dp = Math.trunc(Number(grant.dcPenalty) || 0);
+ if (dp > 0) {
+ dcPenalty += dp;
+ provenanceTerms.push({ label: "Save DC penalty", value: "−" + dp, sourceName, phase });
+ }
+ }
+ if (grant.attackBonusDie != null && String(grant.attackBonusDie).trim()) {
+ let d = _riderInterpolateString(grant.attackBonusDie, profile, sess, rider).replace(/^\+\s*/, "").trim();
+ if (/^d\d+$/i.test(d)) d = "1" + d;
+ if (d) { attackBonusDice.push(d); provenanceTerms.push({ label: "Attack die", value: "+" + d, sourceName, phase }); }
+ }
+ if (grant.ignoresShieldAC === true) { ignoresShieldAC = true; provenanceTerms.push({ label: "Shield bypass", value: "Ignores shield AC", sourceName, phase }); }
+ const cr = Math.trunc(Number(grant.coverReduction) || 0);
+ if (cr > 0) { coverReduction = Math.max(coverReduction, cr); provenanceTerms.push({ label: "Cover reduction", value: "−" + cr + " cover", sourceName, phase }); }
+ const crd = Math.trunc(Number(grant.critRangeDelta) || 0);
+ if (crd > 0 && (!requiresForgoGate || forgoAdvantageApplied)) {
+ critRangeDelta += crd;
+ provenanceTerms.push({ label: "Crit range", value: "+" + crd + " crit range", sourceName, phase });
+ }
+ const damageSpec = (grant.damage && typeof grant.damage === "object") ? grant.damage
+ : ((rider.power?.combat?.damage && typeof rider.power.combat.damage === "object") ? rider.power.combat.damage : null);
+ if (grant.replaceDamage === true) {
+ replaceDamage = true;
+ const p = damageSpec ? _riderParseDamageSpec(damageSpec, profile, sess, rider, weaponType) : null;
+ if (p && !p.secondaryTargetOnly) {
+ replaceDamageFormula = p.formula; replaceDamageCritFormula = p.critFormula;
+ replaceDamageType = p.damageType || null; replaceDamageKind = p.kind;
+ replaceDamageTerms = p.terms; replaceDamageBonus = p.bonus; replaceDamageDoublesOnCrit = p.doublesOnCrit;
+ provenanceTerms.push({ label: p.kind === "healing" ? "Healing" : "Replaces damage", value: p.formula + (p.damageType ? " " + p.damageType : ""), sourceName, phase });
+ } else {
+ replaceDamageFormula = null; replaceDamageCritFormula = null; replaceDamageType = null; replaceDamageKind = null;
+ replaceDamageTerms = []; replaceDamageBonus = 0; replaceDamageDoublesOnCrit = false;
+ provenanceTerms.push({ label: "Replaces damage", value: "No damage", sourceName, phase });
+ }
+ } else if (damageSpec) {
+ const p = _riderParseDamageSpec(damageSpec, profile, sess, rider, weaponType);
+ if (p) {
+ const tl = p.damageType ? (" " + p.damageType) : "";
+ if (p.secondaryTargetOnly) {
+ secondaryTargetTerms.push({ formula: p.formula, terms: p.terms, bonus: p.bonus, damageType: p.damageType, sourceName });
+ provenanceTerms.push({ label: "Secondary target", value: p.formula + tl, sourceName, phase });
+ } else {
+ extraDamageTerms.push({ formula: p.formula, critFormula: p.critFormula, terms: p.terms, bonus: p.bonus, damageType: p.damageType, kind: p.kind, doublesOnCrit: p.doublesOnCrit, sourceName });
+ provenanceTerms.push({ label: p.kind === "healing" ? "Healing" : "Extra damage", value: "+" + p.formula + tl, sourceName, phase });
+ }
+ }
+ }
+ if (grant.damageMultiplier != null && grant.damageMultiplier !== "") {
+ const m = Number(grant.damageMultiplier);
+ if (Number.isFinite(m) && m >= 0) {
+ damageMultiplier = m === 0 ? 0 : (damageMultiplier === 0 ? 0 : (damageMultiplier === null ? m : damageMultiplier * m));
+ provenanceTerms.push({ label: "Damage multiplier", value: m === 0 ? "0 damage (no damage on hit)" : "×" + m, sourceName, phase });
+ }
+ }
+ if (grant.maximizeDamage && typeof grant.maximizeDamage === "object") {
+ if (!(grant.maximizeDamage.requiresForgoAdvantage === true && !forgoAdvantageApplied)) {
+ const md = Object.assign({}, grant.maximizeDamage, { sourceName });
+ if (md.dieFormula) {
+ let rd = _riderInterpolateString(md.dieFormula, profile, sess, rider);
+ if (/^d\d+$/i.test(rd)) rd = "1" + rd;
+ md.resolvedDieFormula = rd;
+ }
+ maximizeDamage = md;
+ provenanceTerms.push({ label: "Maximize damage", value: md.note ? String(md.note) : (md.onRollMin ? "Roll " + md.onRollMin + "+ on " + (md.resolvedDieFormula || md.dieFormula || "die") + " to maximize damage" : "Maximize damage"), sourceName, phase });
+ }
+ }
+ const _directOv = grant.overrideDamageType;
+ if (typeof _directOv === "string" && _directOv.trim()) {
+ overrideDamageType = _directOv.trim().toLowerCase();
+ } else if (Array.isArray(_directOv)) {
+ const _ovList = _directOv.map(t => String(t || "").trim().toLowerCase()).filter(Boolean);
+ if (_ovList.length === 1) overrideDamageType = _ovList[0];
+ else for (const t of _ovList) _pushOverrideTypeOpt(t);
+ }
+ const _riderUpgrades = Array.isArray(rider.actionUpgrades)
+ ? rider.actionUpgrades
+ : (Array.isArray(rider.action?.actionUpgrades) ? rider.action.actionUpgrades : []);
+ for (const au of _riderUpgrades) {
+ if (!au || typeof au !== "object") continue;
+ const auSrcName = String(au.source?.name || sourceName).trim();
+ const auKeys = [normalizeName(auSrcName), normalizeName(au.targetAction || "")].filter(Boolean);
+ const auExplicitlySelected = auKeys.some(k => _selUpgradeKeys.has(k));
+ const lc = v => typeof v === "string" ? v.trim().toLowerCase() : "";
+ const auTypes = [], auOptObjs = [];
+ for (const t of (Array.isArray(au.overrideDamageType) ? au.overrideDamageType : [au.overrideDamageType])) {
+ const c = lc(t); if (c && !auTypes.includes(c)) auTypes.push(c);
+ }
+ for (const opt of (Array.isArray(au.damageTypeOptions) ? au.damageTypeOptions : [])) {
+ if (opt && typeof opt === "object") {
+  const o = { id: normalizeName(opt.id || ""), overrideDamageType: lc(opt.overrideDamageType), damageType: lc(opt.damageType), extraDamageFormula: typeof opt.extraDamageFormula === "string" ? opt.extraDamageFormula.trim() : "" };
+  auOptObjs.push(o);
+  if (o.overrideDamageType && !auTypes.includes(o.overrideDamageType)) auTypes.push(o.overrideDamageType);
+ } else { const c = lc(opt); if (c && !auTypes.includes(c)) auTypes.push(c); }
+ }
+ auTypes.forEach(_pushOverrideTypeOpt);
+ const matchedOptObj = (_selDmgTypeRaw && auOptObjs.length)
+ ? auOptObjs.find(o => (o.id && o.id === normalizeName(_selDmgTypeRaw)) || o.overrideDamageType === _selDmgTypeRaw || o.damageType === _selDmgTypeRaw) || null
+ : null;
+ let auMatchedType = "";
+ if (matchedOptObj) {
+ if (matchedOptObj.overrideDamageType) {
+  auMatchedType = matchedOptObj.overrideDamageType;
+  overrideDamageType = auMatchedType;
+  provenanceTerms.push({ label: "Damage type", value: auMatchedType, sourceName: auSrcName, phase });
+ }
+ } else if (auTypes.length === 1 && (!au.optional || auExplicitlySelected || (_selDmgTypeRaw && _selDmgTypeRaw === auTypes[0]))) {
+ auMatchedType = auTypes[0];
+ overrideDamageType = auMatchedType;
+ provenanceTerms.push({ label: "Damage type", value: auMatchedType, sourceName: auSrcName, phase });
+ } else if (auTypes.length > 1 && _selDmgTypeRaw && auTypes.includes(_selDmgTypeRaw)) {
+ auMatchedType = _selDmgTypeRaw;
+ overrideDamageType = auMatchedType;
+ provenanceTerms.push({ label: "Damage type", value: auMatchedType, sourceName: auSrcName, phase });
+ }
+ const effExtraFormula = (matchedOptObj && matchedOptObj.extraDamageFormula) ? matchedOptObj.extraDamageFormula : au.extraDamageFormula;
+ const optActivated = Boolean(matchedOptObj) || Boolean(auMatchedType);
+ if (effExtraFormula && (!au.optional || auExplicitlySelected || optActivated)) {
+ const auDmgType = (matchedOptObj && (matchedOptObj.damageType || matchedOptObj.overrideDamageType)) || auMatchedType || overrideDamageType || weaponType;
+ const pAu = _riderParseDamageSpec({ formula: String(effExtraFormula), damageType: auDmgType }, profile, sess, rider, auDmgType);
+ if (pAu) {
+ const tlAu = pAu.damageType ? (" " + pAu.damageType) : "";
+ extraDamageTerms.push({ formula: pAu.formula, critFormula: pAu.critFormula, terms: pAu.terms, bonus: pAu.bonus, damageType: pAu.damageType, kind: pAu.kind, doublesOnCrit: pAu.doublesOnCrit, sourceName: auSrcName });
+ provenanceTerms.push({ label: "Extra damage", value: "+" + pAu.formula + tlAu, sourceName: auSrcName, phase });
+ }
+ }
+ }
+ const subRiders = Array.isArray(grant.riders) ? grant.riders : (Array.isArray(rider.riders) ? rider.riders : []);
+ for (const sr of subRiders) {
+ if (sr && typeof sr === "object") riders.push(Object.assign({}, sr, { sourceName }));
+ }
+ }
+ if (!overrideDamageType && _selDmgTypeRaw && overrideDamageTypeOptions.includes(_selDmgTypeRaw)) {
+ overrideDamageType = _selDmgTypeRaw;
+ provenanceTerms.push({ label: "Damage type", value: overrideDamageType, sourceName: "Damage type choice", phase: "preAttack" });
  }
  for (const drt of activeDoubleRollList) {
-  const mode = String(drt.mode || "").trim();
-  if (mode !== "advDoubleHit" && mode !== "disadvDoubleFail") continue;
-  const sourceName = String(drt.sourceName || "Weapon Supremacy").trim();
-  const modeLabel = drt.modeLabel || (mode === "advDoubleHit" ? "Double Hit" : "Double Fail");
-  const effEntry = {
-   sourceName,
-   mode,
-   modeLabel,
-   damageRollMode: String(drt.damageRollMode || "").trim(),
-   save: drt.save ? { ...drt.save } : null,
-   condition: String(drt.condition || "").trim(),
-   note: String(drt.note || "").trim()
-  };
-  activeDoubleRollEffects.push(effEntry);
-  if (effEntry.damageRollMode === "pmax") {
-   damageRollMode = "pmax";
-   if (!damageRollModeSources.includes(sourceName)) damageRollModeSources.push(sourceName);
-   provenanceTerms.push({ label: "Damage roll", value: "Advantage on damage roll (roll twice, take higher)", sourceName, phase: "result" });
-  } else if (effEntry.note) {
-   provenanceTerms.push({ label: modeLabel, value: effEntry.note, sourceName, phase: "result" });
-  }
- }
- const hasModifiers = Boolean(attackBonusFlat || dcPenalty > 0 || critRangeDelta > 0 || attackBonusDice.length || rollModeMod || advantageSources.length || disadvantageSources.length || ignoresShieldAC || coverReduction > 0 || replaceDamage || extraDamageTerms.length || secondaryTargetTerms.length || damageMultiplier !== null || maximizeDamage !== null || damageRollMode === "pmax" || activeDoubleRollEffects.length > 0);
- return {
-  attackBonusFlat, dcPenalty, critRangeDelta, attackBonusDice, rollModeMod, advantageSources, disadvantageSources, forgoAdvantageApplied, forgoAdvantageSource,
-  ignoresShieldAC, coverReduction, replaceDamage, replaceDamageFormula, replaceDamageCritFormula, replaceDamageType, replaceDamageKind,
-  replaceDamageTerms, replaceDamageBonus, replaceDamageDoublesOnCrit, extraDamageTerms, secondaryTargetTerms, damageMultiplier,
-  maximizeDamage, damageRollMode, damageRollModeSources, activeDoubleRollEffects, provenanceTerms, hasModifiers
+ const mode = String(drt.mode || "").trim();
+ if (mode !== "advDoubleHit" && mode !== "disadvDoubleFail") continue;
+ const sourceName = String(drt.sourceName || "Weapon Supremacy").trim();
+ const modeLabel = drt.modeLabel || (mode === "advDoubleHit" ? "Double Hit" : "Double Fail");
+ const effEntry = {
+ sourceName,
+ mode,
+ modeLabel,
+ damageRollMode: String(drt.damageRollMode || "").trim(),
+ save: drt.save ? { ...drt.save } : null,
+ condition: String(drt.condition || "").trim(),
+ note: String(drt.note || "").trim()
  };
+ activeDoubleRollEffects.push(effEntry);
+ if (effEntry.damageRollMode === "pmax") {
+ damageRollMode = "pmax";
+ if (!damageRollModeSources.includes(sourceName)) damageRollModeSources.push(sourceName);
+ provenanceTerms.push({ label: "Damage roll", value: "Advantage on damage roll (roll twice, take higher)", sourceName, phase: "result" });
+ } else if (effEntry.note) {
+ provenanceTerms.push({ label: modeLabel, value: effEntry.note, sourceName, phase: "result" });
+ }
+ }
+ const hasModifiers = Boolean(attackBonusFlat || dcPenalty > 0 || critRangeDelta > 0 || attackBonusDice.length || rollModeMod || advantageSources.length || disadvantageSources.length || ignoresShieldAC || coverReduction > 0 || replaceDamage || overrideDamageType || extraDamageTerms.length || secondaryTargetTerms.length || damageMultiplier !== null || maximizeDamage !== null || damageRollMode === "pmax" || activeDoubleRollEffects.length > 0);
+ return {
+ attackBonusFlat, dcPenalty, critRangeDelta, attackBonusDice, rollModeMod, advantageSources, disadvantageSources, forgoAdvantageApplied, forgoAdvantageSource,
+ ignoresShieldAC, coverReduction, replaceDamage, replaceDamageFormula, replaceDamageCritFormula, replaceDamageType, replaceDamageKind,
+ replaceDamageTerms, replaceDamageBonus, replaceDamageDoublesOnCrit, overrideDamageType, overrideDamageTypeOptions, extraDamageTerms, secondaryTargetTerms, damageMultiplier,
+ maximizeDamage, damageRollMode, damageRollModeSources, activeDoubleRollEffects, riders, contestResults, failedContests, pendingContests, provenanceTerms, hasModifiers
+ };
+}
+function _normalizeTriggerDamageTypes(raw) {
+ if (!Array.isArray(raw) || !raw.length) return null;
+ const out = [];
+ const seen = new Set();
+ for (const item of raw) {
+ const clean = String(item || "").trim().toLowerCase();
+ if (!clean || seen.has(clean)) continue;
+ seen.add(clean);
+ out.push(clean);
+ }
+ return out.length ? out : null;
+}
+function _resolveSecondaryTargetSpec(raw, ag, profile = null, sess = null) {
+ if (!raw || typeof raw !== "object") return null;
+ const interpOpts = _effectInterpOpts(ag);
+ const out = { ...raw };
+ out.count = Math.max(1, Math.trunc(Number(raw.count)) || 1);
+ if (raw.rangeFeet !== undefined && raw.rangeFeet !== null && Number.isFinite(Number(raw.rangeFeet))) {
+ out.rangeFeet = Number(raw.rangeFeet);
+ }
+ if (raw.damageFormula != null && String(raw.damageFormula).trim()) {
+ out.damageFormula = _interp(String(raw.damageFormula), profile, sess, interpOpts).trim();
+ } else if (raw.damageFormula != null) {
+ out.damageFormula = "";
+ }
+ if (raw.damageType != null) {
+ out.damageType = String(raw.damageType || "").trim().toLowerCase();
+ }
+ out.doublesOnCrit = Boolean(raw.doublesOnCrit);
+ out.cannotRetrigger = raw.cannotRetrigger !== undefined ? Boolean(raw.cannotRetrigger) : true;
+ out.differentTarget = raw.differentTarget !== undefined ? Boolean(raw.differentTarget) : true;
+ if (typeof raw.note === "string" && raw.note.trim()) {
+ out.note = _interp(raw.note, profile, sess, interpOpts).trim();
+ }
+ return out;
+}
+function _resolveTriggerChoices(raw, ag, profile = null, sess = null) {
+ if (!raw || typeof raw !== "object" || !Array.isArray(raw.options) || !raw.options.length) return null;
+ const interpOpts = _effectInterpOpts(ag);
+ const mode = String(raw.mode || "single").trim().toLowerCase() === "multi" ? "multi" : "single";
+ const options = [];
+ for (const opt of raw.options) {
+ if (!opt || typeof opt !== "object") continue;
+ const id = String(opt.id || "").trim();
+ if (!id) continue;
+ const resolved = { ...opt, id };
+ resolved.label = _interp(String(opt.label || id), profile, sess, interpOpts).trim() || id;
+ if (opt.summary != null) {
+ resolved.summary = _interp(String(opt.summary), profile, sess, interpOpts).trim();
+ }
+ if (opt.damage && typeof opt.damage === "object") {
+ const dmg = _resolveScaledActionGrantDamage({ ...ag, damage: opt.damage }, profile, sess) || { ...opt.damage };
+ if (dmg.formula != null && String(dmg.formula).trim()) {
+ dmg.formula = _interp(String(dmg.formula), profile, sess, interpOpts).trim();
+ }
+ resolved.damage = dmg;
+ }
+ if (opt.secondaryTarget && typeof opt.secondaryTarget === "object") {
+ resolved.secondaryTarget = _resolveSecondaryTargetSpec(opt.secondaryTarget, ag, profile, sess);
+ }
+ if (Array.isArray(opt.riders)) {
+ resolved.riders = opt.riders.map(r => {
+ if (!r || typeof r !== "object") return r;
+ const rc = { ...r };
+ if (typeof rc.note === "string" && rc.note.trim()) rc.note = _interp(rc.note, profile, sess, interpOpts).trim();
+ if (typeof rc.formula === "string" && rc.formula.trim()) rc.formula = _interp(rc.formula, profile, sess, interpOpts).trim();
+ if (typeof rc.damageFormula === "string" && rc.damageFormula.trim()) rc.damageFormula = _interp(rc.damageFormula, profile, sess, interpOpts).trim();
+ return rc;
+ });
+ }
+ if (opt.toggleEffect && typeof opt.toggleEffect === "object") {
+ const te = { ...opt.toggleEffect };
+ if (typeof te.note === "string" && te.note.trim()) te.note = _interp(te.note, profile, sess, interpOpts).trim();
+ resolved.toggleEffect = te;
+ }
+ if (opt.activeEffect && typeof opt.activeEffect === "object") {
+ const ae = { ...opt.activeEffect };
+ if (typeof ae.note === "string" && ae.note.trim()) ae.note = _interp(ae.note, profile, sess, interpOpts).trim();
+ resolved.activeEffect = ae;
+ }
+ options.push(resolved);
+ }
+ return options.length ? { mode, options } : null;
 }
 function resolveGrantedActions(profile, session = null, opts = {}) {
  if (!profile || typeof profile !== "object") return [];
  const sess = (session && typeof session === "object") ? session : {};
  const resEff = resolveResourceEffects(profile, sess);
  const displayGrants = resolveDisplayActionGrants(profile, sess, opts);
- const allResList = typeof characterResources === "function" ? characterResources(profile, sess) : [];
- const cond = typeof conditionState === "function" ? conditionState(sess) : { incapacitated: false };
+ const allResList = characterResources(profile, sess);
+ const cond = conditionState(sess);
  const blocked = Boolean(cond?.incapacitated);
  const canReactNow = typeof canReact === "function" ? canReact(sess) : !blocked;
- const armor = typeof armorStats === "function" ? armorStats(profile, sess) : { heavy: false, shield: false, shieldAnchored: false };
- const casting = typeof castingStats === "function"
- ? castingStats(profile, sess)
- : { forceTotalRemaining: 0, forceMax: 0, techTotalRemaining: 0, techMax: 0 };
+ const armor = armorStats(profile, sess);
+ const casting = castingStats(profile, sess);
  const focusPoolRes = allResList.find(r => r && r.id === "focus") || null;
  const superiorityPoolRes = allResList.find(r => r && r.id === "superiority") || null;
  const legendaryPoolRes = allResList.find(r => r && r.id === "statblock:legendary") || null;
  const allowsHeavyRage = Boolean(
- typeof resolveDefenseEffects === "function" &&
  (resolveDefenseEffects(profile, sess).combatTraits || []).some(ct => ct.kind === "rageInHeavyArmor")
  );
- const hasUnanchoredShield = typeof equippedUnanchoredShield === "function"
- ? equippedUnanchoredShield(sess)
- : Boolean(armor.shield && !armor.shieldAnchored);
+ const hasUnanchoredShield = equippedUnanchoredShield(sess);
  const _upgradeZoneRank = z => {
  const nz = _normalizeGrantedActionZone(z);
  if (nz === "special") return 4;
@@ -4125,22 +4597,26 @@ function resolveGrantedActions(profile, session = null, opts = {}) {
  if (nz === "bonus") return 2;
  return 1;
  };
- const actionUpgradeMap = new Map();
+ const actionUpgradeBuckets = new Map();
+ const _pushUpgradeKey = (k, au) => {
+ if (!k) return;
+ let arr = actionUpgradeBuckets.get(k);
+ if (!arr) { arr = []; actionUpgradeBuckets.set(k, arr); }
+ if (!arr.includes(au)) arr.push(au);
+ };
  for (const au of (resEff.actionUpgrades || [])) {
- if (!au?.targetAction || !au?.newZone) continue;
- const k = normalizeName(au.targetAction);
- if (!k) continue;
- const prev = actionUpgradeMap.get(k);
- if (!prev || _upgradeZoneRank(au.newZone) > _upgradeZoneRank(prev.newZone)) {
- actionUpgradeMap.set(k, au);
- }
+ if (!au?.targetAction) continue;
+ _pushUpgradeKey(normalizeName(au.targetAction), au);
+ _pushUpgradeKey(canonicalActionKey(au.targetAction), au);
+ _pushUpgradeKey(canonicalActionBaseKey(au.targetAction), au);
+ _pushUpgradeKey(canonicalActionSubKey(au.targetAction), au);
  }
  const _allEffsForSaveRouting = collectCharacterEffects(profile, sess);
  const _d20RerollSourceKeys = new Set();
  for (const ef of _allEffsForSaveRouting) {
-  if (ef && ef.type === "rerollRule" && ef.scope === "d20" && ef.source?.name) {
-   _d20RerollSourceKeys.add((ef.source.kind || "") + "|" + normalizeName(ef.source.name));
-  }
+ if (ef && ef.type === "rerollRule" && ef.scope === "d20" && ef.source?.name) {
+ _d20RerollSourceKeys.add((ef.source.kind || "") + "|" + normalizeName(ef.source.name));
+ }
  }
  const out = [];
  const seenIds = new Set();
@@ -4151,16 +4627,72 @@ function resolveGrantedActions(profile, session = null, opts = {}) {
  const canonicalKey = canonicalActionKey(rawName);
  if (!canonicalKey) continue;
  const baseKey = canonicalActionBaseKey(rawName);
- const matchedUpgrade = actionUpgradeMap.get(canonicalKey) || (baseKey ? actionUpgradeMap.get(baseKey) : null) || null;
- const isSelfUpgrade = Boolean(
- matchedUpgrade &&
- matchedUpgrade.source?.kind && ag.source?.kind &&
- matchedUpgrade.source.kind === ag.source.kind &&
- normalizeName(matchedUpgrade.source.name) === normalizeName(ag.source.name)
+ const subKey = canonicalActionSubKey(rawName);
+ const familyKey = ag.actionFamily ? normalizeName(ag.actionFamily) : "";
+ const groupLabelKey = ag.actionGroup?.label ? normalizeName(ag.actionGroup.label) : "";
+ const _matchedRawUpgrades = [];
+ for (const lk of [canonicalKey, baseKey, subKey, familyKey, groupLabelKey]) {
+ if (!lk) continue;
+ const bucket = actionUpgradeBuckets.get(lk);
+ if (!bucket) continue;
+ for (const cand of bucket) {
+ if (!_matchedRawUpgrades.includes(cand)) _matchedRawUpgrades.push(cand);
+ }
+ }
+ const _isSelfUpgradeOf = (au) => Boolean(
+ au &&
+ au.source?.kind && ag.source?.kind &&
+ au.source.kind === ag.source.kind &&
+ normalizeName(au.source.name) === normalizeName(ag.source.name)
  );
- const activeUpgrade = (matchedUpgrade && !isSelfUpgrade && _upgradeZoneRank(matchedUpgrade.newZone) >= _upgradeZoneRank(ag.zone || "action"))
- ? matchedUpgrade
- : null;
+ const _nonSelfUpgrades = _matchedRawUpgrades.filter(au => !_isSelfUpgradeOf(au));
+ let activeUpgrade = null;
+ for (const au of _nonSelfUpgrades) {
+ if (!au.newZone) continue;
+ if (_upgradeZoneRank(au.newZone) < _upgradeZoneRank(ag.zone || "action")) continue;
+ if (!activeUpgrade || _upgradeZoneRank(au.newZone) > _upgradeZoneRank(activeUpgrade.newZone)) {
+ activeUpgrade = au;
+ }
+ }
+ const resolvedActionUpgrades = _nonSelfUpgrades.map(au => {
+ const interpOpts = _effectInterpOpts(au);
+ const outAu = { ...au };
+ if (typeof au.summary === "string" && au.summary.includes("{")) {
+ outAu.summary = _interp(au.summary, profile, sess, interpOpts);
+ }
+ if (typeof au.extraDamageFormula === "string" && au.extraDamageFormula.includes("{")) {
+ outAu.extraDamageFormula = _interp(au.extraDamageFormula, profile, sess, interpOpts);
+ }
+ const _iStr = v => (typeof v === "string" && v.includes("{")) ? _interp(v, profile, sess, interpOpts) : v;
+ const _lc = v => typeof v === "string" ? v.trim().toLowerCase() : v;
+ if (typeof au.onHitEffect === "string") outAu.onHitEffect = _iStr(au.onHitEffect);
+ else if (au.onHitEffect && typeof au.onHitEffect === "object") {
+ outAu.onHitEffect = { ...au.onHitEffect, damageFormula: _iStr(au.onHitEffect.damageFormula), note: _iStr(au.onHitEffect.note), damageType: _lc(au.onHitEffect.damageType) };
+ for (const k of ["damageFormula", "note", "damageType"]) if (outAu.onHitEffect[k] === undefined) delete outAu.onHitEffect[k];
+ }
+ if (typeof au.overrideDamageType === "string") outAu.overrideDamageType = _lc(au.overrideDamageType);
+ else if (Array.isArray(au.overrideDamageType)) outAu.overrideDamageType = [...new Set(au.overrideDamageType.map(t => String(t || "").trim().toLowerCase()).filter(Boolean))];
+ if (Array.isArray(au.damageTypeOptions)) {
+ const seen = new Set();
+ outAu.damageTypeOptions = au.damageTypeOptions.reduce((acc, opt) => {
+  if (opt && typeof opt === "object") {
+   const o = { ...opt };
+   if (typeof o.id === "string") o.id = o.id.trim();
+   if (typeof o.label === "string") o.label = _iStr(o.label);
+   if (typeof o.overrideDamageType === "string") o.overrideDamageType = _lc(o.overrideDamageType);
+   if (typeof o.damageType === "string") o.damageType = _lc(o.damageType);
+   if (typeof o.extraDamageFormula === "string") o.extraDamageFormula = _iStr(o.extraDamageFormula);
+   if (typeof o.summary === "string") o.summary = _iStr(o.summary);
+   acc.push(o);
+  } else { const c = String(opt || "").trim().toLowerCase(); if (c && !seen.has(c)) { seen.add(c); acc.push(c); } }
+  return acc;
+ }, []);
+ }
+ if (au.secondaryTarget && typeof au.secondaryTarget === "object") {
+ outAu.secondaryTarget = _resolveSecondaryTargetSpec(au.secondaryTarget, au, profile, sess);
+ }
+ return outAu;
+ });
  const rawZone = activeUpgrade ? activeUpgrade.newZone : (ag.zone || "special");
  const zone = _normalizeGrantedActionZone(rawZone);
  const id = buildGrantedActionId(ag, zone);
@@ -4168,8 +4700,8 @@ function resolveGrantedActions(profile, session = null, opts = {}) {
  seenIds.add(id);
  let linkedRes = ag.resourceId ? (allResList.find(r => r && r.id === ag.resourceId) || null) : null;
  if (!linkedRes && (ag.resourceId === "calm_and_collected" || ag.resourceId === "calmAndCollected")) {
-  const altResId = ag.resourceId === "calm_and_collected" ? "calmAndCollected" : "calm_and_collected";
-  linkedRes = allResList.find(r => r && r.id === altResId) || null;
+ const altResId = ag.resourceId === "calm_and_collected" ? "calmAndCollected" : "calm_and_collected";
+ linkedRes = allResList.find(r => r && r.id === altResId) || null;
  }
  let linkedEff = null;
  if (!linkedRes && srcName) {
@@ -4194,7 +4726,7 @@ function resolveGrantedActions(profile, session = null, opts = {}) {
  const agCostCanonicalPool = agCostPool === "hitdice" ? "hitDice" : agCostPool;
  const agCostAmt = rawCostObj ? (Number(rawCostObj.amount) || 0) : 0;
  const rawMaxAmtVal = rawCostObj?.maxAmount;
- const resolvedMaxAmt = (typeof rawMaxAmtVal === "string" && typeof interpolateRuleTokens === "function")
+ const resolvedMaxAmt = (typeof rawMaxAmtVal === "string")
  ? Number(interpolateRuleTokens(rawMaxAmtVal, profile, sess, _effectInterpOpts(ag)))
  : Number(rawMaxAmtVal);
  const agCostMaxAmt = rawCostObj ? Math.max(agCostAmt, (Number.isFinite(resolvedMaxAmt) ? resolvedMaxAmt : 0) || agCostAmt) : agCostAmt;
@@ -4267,10 +4799,10 @@ function resolveGrantedActions(profile, session = null, opts = {}) {
  const bypassState = actionHasRestrictionBypass(sess, agBypassCandidates, "state");
  const bypassResources = actionHasRestrictionBypass(sess, agBypassCandidates, "resources");
  const restrictionBypassActive = Boolean(bypassState || bypassResources || actionHasRestrictionBypass(sess, agBypassCandidates, "any"));
- const itemBlockReason = (!bypassResources && !toggleActive && ag.consumesItem?.name && typeof missingRequiredItemReason === "function")
+ const itemBlockReason = (!bypassResources && !toggleActive && ag.consumesItem?.name)
  ? missingRequiredItemReason(sess, ag.consumesItem.name, ag.consumesItem.count || 1)
  : "";
- const poisonBlockReason = (!bypassResources && ag.poisonApply?.mode === "carriedPoison" && typeof missingPoisonItemReason === "function")
+ const poisonBlockReason = (!bypassResources && ag.poisonApply?.mode === "carriedPoison")
  ? missingPoisonItemReason(sess)
  : "";
  const missingItemBlocked = Boolean(itemBlockReason || poisonBlockReason);
@@ -4295,7 +4827,7 @@ function resolveGrantedActions(profile, session = null, opts = {}) {
  ? (bypassResources || (sess.effects || []).some(e => clearConds.some(c => normalizeName(c) === normalizeName(e?.name))))
  : true;
  const fallbackCost = normalizeActionFallbackCost(ag.fallbackCost);
- const hdStateForFallback = (fallbackCost && fallbackCost.pool === "hitDice" && typeof hitDiceState === "function")
+ const hdStateForFallback = (fallbackCost && fallbackCost.pool === "hitDice")
  ? hitDiceState(profile, sess)
  : null;
  const fallbackPoolRem = !fallbackCost ? 0
@@ -4432,24 +4964,52 @@ function resolveGrantedActions(profile, session = null, opts = {}) {
  const routedToCastDialog = Boolean(zone === "free" && ag.triggerEvent === "onPowerCast" && ag.castModifier && typeof ag.castModifier === "object" && !ag.toggleEffect);
  const _weaponRiderMeta = _deriveWeaponRiderMeta(ag, zone, routedToCastDialog);
  const _agTriggerActor = (typeof ag.triggerActor === "string" && VALID_TRIGGER_ACTORS.includes(ag.triggerActor.trim()))
-  ? ag.triggerActor.trim()
-  : null;
+ ? ag.triggerActor.trim()
+ : null;
  const _agTriggerEventsList = Array.isArray(ag.triggerEvent) ? ag.triggerEvent.filter(Boolean) : (ag.triggerEvent ? [ag.triggerEvent] : []);
  const _isSaveOnlyTrigger = _agTriggerEventsList.length > 0 && _agTriggerEventsList.every(t => t === "onSave" || t === "onFailedSave");
  const _isMultiDomainRollMod = ag.reactionModifierKind === "rollModifier";
  const _agSourceKeyForD20 = (ag.source?.kind || "") + "|" + normalizeName(ag.source?.name || "");
  const _hasPairedD20Reroll = Boolean(ag.scope === "d20" || (ag.source?.name && _d20RerollSourceKeys.has(_agSourceKeyForD20)));
- const routedToSaveModal = Boolean(
-  zone === "free" &&
-  !routedToCastDialog &&
-  !_weaponRiderMeta.routedToWeaponModal &&
-  !ag.toggleEffect &&
-  _isSaveOnlyTrigger &&
-  ag.targetScope === "self" &&
-  _agTriggerActor !== "hostile" &&
-  !_isMultiDomainRollMod &&
-  !_hasPairedD20Reroll
+ const _smBase = !routedToCastDialog &&
+ !_weaponRiderMeta.routedToWeaponModal &&
+ !ag.toggleEffect &&
+ _isSaveOnlyTrigger &&
+ ag.targetScope === "self" &&
+ _agTriggerActor !== "hostile" &&
+ _agTriggerActor !== "ally" &&
+ !_isMultiDomainRollMod &&
+ !_hasPairedD20Reroll;
+ const routedToSaveModal = zone === "free" && _smBase;
+ const routedReactionToSaveModal = zone === "reaction" && _smBase;
+ const _isCheckOnlyTrigger = _agTriggerEventsList.length > 0 && _agTriggerEventsList.every(t => t === "onCheck" || t === "onFailedCheck");
+ const routedToCheckModal = Boolean(
+ zone === "free" &&
+ !routedToCastDialog &&
+ !_weaponRiderMeta.routedToWeaponModal &&
+ !routedToSaveModal &&
+ !ag.toggleEffect &&
+ _isCheckOnlyTrigger &&
+ ag.targetScope === "self" &&
+ _agTriggerActor !== "hostile" &&
+ _agTriggerActor !== "ally" &&
+ !_isMultiDomainRollMod &&
+ !_hasPairedD20Reroll
  );
+ const _resolveGrantDieStr = val => {
+ if (typeof val === "string" && val.trim()) {
+ const scaled = ag.scaling ? resolveScaledDieValue(val, ag.scaling, ag.source, profile) : val;
+ return _interp(scaled, profile, sess, _effectInterpOpts(ag)).trim() || null;
+ }
+ return val || null;
+ };
+ const _resolveGrantBonusFlat = val => {
+ if (Number.isFinite(val)) return val;
+ const s = _resolveGrantDieStr(val);
+ if (!s) return null;
+ const n = Number(s.replace(/\u2212/g, "-").replace(/^\+\s*/, "").trim());
+ return Number.isFinite(n) ? n : null;
+ };
  out.push({
  id,
  canonicalKey,
@@ -4484,39 +5044,76 @@ function resolveGrantedActions(profile, session = null, opts = {}) {
  resolutionKind: ag.resolutionKind || null,
  targetScope: ag.targetScope || null,
  standardActionId: ag.standardActionId || null,
-        standardActionIds: (function() { const ids = normalizeStandardActionIds(ag.standardActionIds); return ids.length ? ids : null; })(),
-        cunningActionOption: ag.cunningActionOption || false,
+   standardActionIds: (function() { const ids = normalizeStandardActionIds(ag.standardActionIds); return ids.length ? ids : null; })(),
+   cunningActionOption: ag.cunningActionOption || false,
  delegateTo: ag.delegateTo || null,
  delegateWeaponScope: ag.delegateTo === "weaponAttack" ? normalizeDelegateWeaponScope(ag.delegateWeaponScope) : (ag.delegateWeaponScope ? normalizeDelegateWeaponScope(ag.delegateWeaponScope) : null),
  delegateActionName: ag.delegateActionName || null,
  delegateActionNames: Array.isArray(ag.delegateActionNames) ? ag.delegateActionNames : null,
  delegatePowerFilter: ag.delegatePowerFilter || null,
+ attackForgo: (ag.attackForgo && typeof ag.attackForgo === "object")
+  ? {
+   maxAttacks: (ag.attackForgo.maxAttacks === "remaining" || ag.attackForgo.maxAttacks === "all")
+    ? ag.attackForgo.maxAttacks
+    : (Number.isFinite(Number(ag.attackForgo.maxAttacks)) && Number(ag.attackForgo.maxAttacks) >= 1
+     ? Math.trunc(Number(ag.attackForgo.maxAttacks))
+     : "remaining"),
+   movePerAttackFeet: Math.max(0, Math.trunc(Number(ag.attackForgo.movePerAttackFeet) || 0)),
+   noOpportunityAttacks: Boolean(ag.attackForgo.noOpportunityAttacks),
+   requiresAttackAction: ag.attackForgo.requiresAttackAction !== false
+  }
+  : null,
  aoe: ag.aoe || null,
  save: ag.save || null,
- damage: ag.damage || null,
+ damage: _resolveScaledActionGrantDamage(ag, profile, sess),
+ castScaling: ag.castScaling || null,
+ castLevel: _resolveEffectCastLevel(ag),
  riders: Array.isArray(ag.riders) ? ag.riders : null,
  onMiss: ag.onMiss || null,
  scaling: ag.scaling || null,
  auraRadius: ag.auraRadius || null,
  triggerEvent: ag.triggerEvent || null,
  triggerEvents: _agTriggerEventsList,
+ firstTurnOnly: Boolean(ag.firstTurnOnly),
+ firstRoundOnly: Boolean(ag.firstRoundOnly),
+ outOfCombatOnly: Boolean(ag.outOfCombatOnly),
+ requiresNotSurprised: Boolean(ag.requiresNotSurprised),
+ triggerDamageTypes: _normalizeTriggerDamageTypes(ag.triggerDamageTypes),
+ triggerChoices: _resolveTriggerChoices(ag.triggerChoices, ag, profile, sess),
+ secondaryTarget: _resolveSecondaryTargetSpec(ag.secondaryTarget, ag, profile, sess),
  triggerScope: ag.triggerScope || null,
  triggerActor: _agTriggerActor,
  autoSucceedSave: Boolean(ag.autoSucceedSave),
  castingScope: ag.castingScope && typeof ag.castingScope === "object" ? ag.castingScope : null,
  castModifier: ag.castModifier && typeof ag.castModifier === "object" ? ag.castModifier : null,
  routedToCastDialog: Boolean(routedToCastDialog),
+ contestedCheck: resolveContestedCheckMeta(ag.contestedCheck, profile, sess),
  weaponRider: _weaponRiderMeta.weaponRider,
  routedToWeaponModal: _weaponRiderMeta.routedToWeaponModal,
+ routedBonusToWeaponModal: Boolean(_weaponRiderMeta.routedBonusToWeaponModal),
  routedToSaveModal,
- attackerOnly: !!ag.attackerOnly,
+ routedReactionToSaveModal,
+ routedToCheckModal,
+ attackerOnly: Array.isArray(ag.attackerOnly) ? ag.attackerOnly.map(x => String(x || "").trim()).filter(Boolean) : Boolean(ag.attackerOnly),
  reactionPhase: ag.reactionPhase || null,
  reactionModifierKind: ag.reactionModifierKind || null,
+ bonusDie: _resolveGrantDieStr(ag.bonusDie),
+ bonusFlat: _resolveGrantBonusFlat(ag.bonusFlat),
+ bonusAbility: _resSaveAb(ag.bonusAbility, profile, sess),
+ swapAbility: _resSaveAb(ag.swapAbility, profile, sess),
+ grantAdvantage: !!ag.grantAdvantage,
+ grantDisadvantage: !!ag.grantDisadvantage,
+ modifierMode: ag.modifierMode || null,
+ value: typeof ag.value === "string" ? _resolveGrantDieStr(ag.value) : (ag.value ?? null),
+ ability: _resSaveAb(ag.ability, profile, sess),
+ die: _resolveGrantDieStr(ag.die),
  damageMultiplier: typeof ag.damageMultiplier === "number" ? ag.damageMultiplier : null,
  multiplierTarget: ag.multiplierTarget || null,
  reflectMultiplier: typeof ag.reflectMultiplier === "number" ? ag.reflectMultiplier : null,
  singleAttack: !!ag.singleAttack,
  upgradedBy: activeUpgrade,
+ actionUpgrades: resolvedActionUpgrades,
+ actionFamily: ag.actionFamily ? String(ag.actionFamily).trim() : null,
  linkedRes,
  linkedEff,
  secondaryRes,
@@ -4537,7 +5134,7 @@ function resolveGrantedActions(profile, session = null, opts = {}) {
  : null,
  exclusiveGroup: ag.toggleEffect?.exclusiveGroup ? String(ag.toggleEffect.exclusiveGroup).trim() : null,
  runtimeGate,
- grant: ag
+ grant: (function() { const sd = _resolveScaledActionGrantDamage(ag, profile, sess); return sd ? { ...ag, damage: sd } : ag; })()
  });
  }
  return out;
@@ -4621,7 +5218,7 @@ function resolveGroupedActionGrants(grantedActions, profile = null, session = nu
  const explicitGroup = members.find(m => m.actionGroup && m.actionGroup.id)?.actionGroup || null;
  const label = _deriveGroupedActionLabel(members, explicitGroup, groupId);
  const rawSummary = String(explicitGroup?.summary || "").trim();
- const interpSummary = (rawSummary && profile && typeof interpolateRuleTokens === "function")
+ const interpSummary = (rawSummary && profile)
  ? interpolateRuleTokens(rawSummary, profile, sess, _effectInterpOpts(first.grant || first))
  : rawSummary;
  const optionShortNames = members.map(m => _deriveGroupedOptionShortLabel(m, label));
@@ -4679,14 +5276,14 @@ const VALID_CONTEXTUAL_SURFACES = Object.freeze([
  "defenses", "rests", "casting"
 ]);
 const VALID_CONTEXTUAL_HANDLED_BY = Object.freeze([
- "weaponModal", "castDialog", "objectInteraction", "saveModal"
+ "weaponModal", "castDialog", "objectInteraction", "saveModal", "checkModal"
 ]);
 const VALID_TRIGGER_ACTORS = Object.freeze([
  "self", "hostile", "ally"
 ]);
 const VALID_TRIGGER_EVENTS = Object.freeze([
  "onAttack", "onMiss", "onHit", "onCrit", "onDamage",
- "onSave", "onFailedSave", "onTakeDamage", "onKill", "onActionUse",
+ "onSave", "onFailedSave", "onCheck", "onFailedCheck", "onTakeDamage", "onKill", "onActionUse",
  "onRollInitiative", "onCombatStart", "onFirstTurn",
  "onFall", "onPowerCast"
 ]);
@@ -4702,42 +5299,42 @@ function normalizeDelegateWeaponScope(scope) {
  return "any";
 }
 const _STD_ACT_META = Object.freeze({
-  dash: ["Dash", "self"],
-  disengage: ["Disengage", "self"],
-  dodge: ["Dodge", "self"],
-  guard: ["Guard", "allies"],
-  help: ["Help", "any"],
-  hide: ["Hide", "self"],
-  grapple: ["Grapple", "hostile"],
-  shove: ["Shove", "hostile"],
-  "escape-grapple": ["Escape Grapple", "self"],
-  search: ["Search", "none"],
-  useObject: ["Use an Object", "self"],
-  stabilize: ["Stabilize", "allies"]
+ dash: ["Dash", "self"],
+ disengage: ["Disengage", "self"],
+ dodge: ["Dodge", "self"],
+ guard: ["Guard", "allies"],
+ help: ["Help", "any"],
+ hide: ["Hide", "self"],
+ grapple: ["Grapple", "hostile"],
+ shove: ["Shove", "hostile"],
+ "escape-grapple": ["Escape Grapple", "self"],
+ search: ["Search", "none"],
+ useObject: ["Use an Object", "self"],
+ stabilize: ["Stabilize", "allies"]
 });
 const VALID_STANDARD_ACTION_IDS = Object.freeze(Object.keys(_STD_ACT_META));
 const VALID_HIDE_RULE_KINDS = Object.freeze([
-  "obscurementEligibility",
-  "observerPenalty",
-  "stealthCheckMod",
-  "stayHidden",
-  "onHideTrigger"
+ "obscurementEligibility",
+ "observerPenalty",
+ "stealthCheckMod",
+ "stayHidden",
+ "onHideTrigger"
 ]);
 const _STD_ACT_ALIASES = Object.freeze({
-  "shove / trip": "shove",
-  "escape grapple": "escape-grapple",
-  useobject: "useObject",
-  "use object": "useObject",
-  "use an object": "useObject",
-  "use-object": "useObject"
+ "shove / trip": "shove",
+ "escape grapple": "escape-grapple",
+ useobject: "useObject",
+ "use object": "useObject",
+ "use an object": "useObject",
+ "use-object": "useObject"
 });
 function normalizeStandardActionId(raw) {
-  const key = String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
-  return _STD_ACT_META[key] ? key : (_STD_ACT_ALIASES[key] || "");
+ const key = String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
+ return _STD_ACT_META[key] ? key : (_STD_ACT_ALIASES[key] || "");
 }
 function normalizeStandardActionIds(rawList) {
-  if (!Array.isArray(rawList)) return [];
-  return [...new Set(rawList.map(normalizeStandardActionId).filter(Boolean))];
+ if (!Array.isArray(rawList)) return [];
+ return [...new Set(rawList.map(normalizeStandardActionId).filter(Boolean))];
 }
 const SUPPORTED_PRIMITIVE_TYPES = Object.freeze([
  "grantPower", "innateActiveEffect", "castingMod", "castingModifier", "pointPoolMod", "concentrationMod", "castingRestriction",
@@ -4760,9 +5357,9 @@ function resolveZeroHpStoppers(profile, session = null) {
  const rawStoppers = all.filter(e => e.type === "zeroHpStopper");
  if (!rawStoppers.length) return { all: [], ready: [], readyAuto: [], readyPrompt: [] };
  const hasScores = Boolean(profile && profile.scores);
- const resList = (session && hasScores && typeof characterResources === "function") ? characterResources(profile, session) : [];
+ const resList = (session && hasScores) ? characterResources(profile, session) : [];
  const resById = new Map(resList.map(r => [r.id, r]));
- const cast = (session && hasScores && typeof castingStats === "function") ? castingStats(profile, session) : null;
+ const cast = (session && hasScores) ? castingStats(profile, session) : null;
  const spent = session?.spent || {};
  const effs = Array.isArray(session?.effects) ? session.effects : [];
  const out = [];
@@ -4804,7 +5401,7 @@ function resolveZeroHpStoppers(profile, session = null) {
  : Math.max(0, maxP - (Number(session?.techUsed) || 0));
  } else if (e.pointPool === "focus") {
  const fpRes = resById.get("focus") || resById.get("focusPoints");
- const monkLvl = typeof classLevelOf === "function" ? classLevelOf(profile, "Monk") : (normalizeName(profile?.className) === "monk" ? (Number(profile?.level) || 0) : 0);
+ const monkLvl = classLevelOf(profile, "Monk");
  const maxP = fpRes ? Math.max(0, Number(fpRes.max) || 0) : (monkLvl >= 2 ? monkLvl : 0);
  const usedP = fpRes ? (Number(spent[fpRes.id]) || 0) : (Number(spent.focus) || 0);
  availablePoints = Math.max(0, maxP - usedP);
@@ -4822,9 +5419,7 @@ function resolveZeroHpStoppers(profile, session = null) {
  const priority = Number.isFinite(Number(e.priority))
  ? Number(e.priority)
  : (e.consumeEffect && mode === "auto" ? 10 : mode === "auto" ? 20 : 30);
- const note = typeof interpolateRuleTokens === "function"
- ? interpolateRuleTokens(e.note || "", profile, session, _effectInterpOpts(e))
- : (e.note || "");
+ const note = interpolateRuleTokens(e.note || "", profile, session, _effectInterpOpts(e));
  out.push({
  name,
  mode,
@@ -4899,6 +5494,12 @@ function resolveContextualNotes(profile, session = null, surface = "") {
  rechargeMin: e.rechargeMin || 0,
  durationSpec: e.durationSpec || null,
  turnTriggers: Array.isArray(e.turnTriggers) ? e.turnTriggers : null,
+ triggerEvent: e.triggerEvent || null,
+ triggerEvents: Array.isArray(e.triggerEvents) ? e.triggerEvents.slice() : null,
+ firstTurnOnly: Boolean(e.firstTurnOnly),
+ firstRoundOnly: Boolean(e.firstRoundOnly),
+ outOfCombatOnly: Boolean(e.outOfCombatOnly),
+ requiresNotSurprised: Boolean(e.requiresNotSurprised),
  handledBy: (typeof e.handledBy === "string" && VALID_CONTEXTUAL_HANDLED_BY.includes(e.handledBy.trim())) ? e.handledBy.trim() : ""
  });
  }
@@ -4992,7 +5593,7 @@ function resolveRerollRuleSource(e, profile = null) {
  const s = e?.source || null, fb = s?.name || e?.sourceName || "Effect";
  if (s?.kind === "species") {
  if (e?.traitName) return { label: e.traitName, sourceObj: { kind: "speciesTrait", name: e.traitName, speciesName: s.name }, strippedTraitName: e.traitName };
- const sp = typeof speciesRecord === "function" ? speciesRecord(s.name) : null;
+ const sp = speciesRecord(s.name);
  const hay = String(e?.condition || e?.note || "").toLowerCase();
  const tr = sp?.traits?.find(t => t?.name && t.name.length >= 3 && hay.includes(t.name.toLowerCase()));
  if (tr) return { label: tr.name, sourceObj: { kind: "speciesTrait", name: tr.name, speciesName: sp.name }, strippedTraitName: tr.name };
@@ -5052,8 +5653,8 @@ function _rerollPillLabel(e, profile, session, scopeWord) {
  const trig = String(e?.trigger || "").trim();
  const trigLow = trig.toLowerCase();
  const lim = e?.limit ? (" (" + String(e.limit).trim() + ")") : "";
- if (trigLow === "nat1") return "Reroll nat 1" + lim;
- if (trigLow === "roll7") return "Reroll nat 7" + lim;
+ if (trigLow === "nat1") return "Reroll a 1 on the d20" + lim;
+ if (trigLow === "roll7") return "Reroll a 7 on the d20" + lim;
  if (trigLow === "advantage" || trigLow === "onadvantage") {
  const abTag = Array.isArray(e?.abilities) && e.abilities.length
  ? (" (" + e.abilities.map(a => a.slice(0, 3).toUpperCase()).join("/") + ")")
@@ -5183,10 +5784,10 @@ function resolveBroadSaveModifiers(profile, session = null) {
 function resolveBroadSkillModifiers(profile, session = null) {
  const all = collectCharacterEffects(profile, session);
  const out = [];
- const c = (session && typeof conditionState === "function") ? conditionState(session, profile) : {};
- const effMods = (profile && session && typeof activeEffectModifiers === "function") ? activeEffectModifiers(profile, session) : {};
- const sc = (profile && typeof effectiveScores === "function") ? effectiveScores(profile, session) : (profile?.scores || {});
- const modOf = ab => typeof modifier === "function" ? modifier(sc[ab] || 10) : Math.floor(((sc[ab] || 10) - 10) / 2);
+ const c = (session) ? conditionState(session, profile) : {};
+ const effMods = (profile && session) ? activeEffectModifiers(profile, session) : {};
+ const sc = (profile) ? effectiveScores(profile, session) : (profile?.scores || {});
+ const modOf = ab => modifier(sc[ab] || 10);
  for (const e of all) {
  const srcLabel = e.source?.name || "Effect";
  const effectiveSrc = (e.source?.kind === "property" && e.source.itemName)
@@ -5321,7 +5922,7 @@ function resolveHpEffects(profile, session = null) {
  const src = e.source?.name || "Effect";
  const kind = e.source?.kind || "";
  if (Number.isFinite(e.perLevel)) {
- if (e.perClassLevel && e.source?.className && typeof classLevelOf === "function") {
+ if (e.perClassLevel && e.source?.className) {
  const clsLvl = classLevelOf(profile, e.source.className);
  const bonus = e.perLevel * clsLvl;
  flat += bonus;
@@ -5340,10 +5941,10 @@ function resolveHpEffects(profile, session = null) {
  if (Number.isFinite(e.hitDieMin)) {
  hitDieMin = Math.max(hitDieMin, e.hitDieMin);
  } else if (typeof e.hitDieMin === "string" && /2\s*\*\s*CON_mod/i.test(e.hitDieMin)) {
- const scores = typeof effectiveScores === "function" ? effectiveScores(profile, session) : (profile?.scores || {});
- let conM = typeof modifier === "function" ? modifier(scores.Constitution || 10) : Math.floor(((scores.Constitution || 10) - 10) / 2);
+ const scores = effectiveScores(profile, session);
+ let conM = modifier(scores.Constitution || 10);
  for (const ab of hitDieAbilityOverrides) {
- const alt = typeof modifier === "function" ? modifier(scores[ab] || 10) : Math.floor(((scores[ab] || 10) - 10) / 2);
+ const alt = modifier(scores[ab] || 10);
  if (alt > conM) conM = alt;
  }
  hitDieMin = Math.max(hitDieMin, Math.max(2, 2 * conM));
@@ -5352,16 +5953,16 @@ function resolveHpEffects(profile, session = null) {
  if (e.healingMod) {
  let computedMin = 0;
  if (/(?:floor\(level\/2\)|half your level)/i.test(String(e.healingMod)) && /(?:con_mod|constitution modifier)/i.test(String(e.healingMod))) {
- const scH = typeof effectiveScores === "function" ? effectiveScores(profile, session) : (profile?.scores || {});
- const conMH = typeof modifier === "function" ? modifier(scH.Constitution || 10) : Math.floor(((scH.Constitution || 10) - 10) / 2);
+ const scH = effectiveScores(profile, session);
+ const conMH = modifier(scH.Constitution || 10);
  computedMin = Math.max(1, Math.floor(lvl / 2) + conMH);
  }
  healingMods.push({ mod: e.healingMod, computedMin, source: src, sourceObj: e.source || null });
  }
  if (e.deathSaveAbility) {
- const scD = typeof effectiveScores === "function" ? effectiveScores(profile, session) : (profile?.scores || {});
+ const scD = effectiveScores(profile, session);
  const abVal = scD[e.deathSaveAbility] || 10;
- const abMod = typeof modifier === "function" ? modifier(abVal) : Math.floor((abVal - 10) / 2);
+ const abMod = modifier(abVal);
  deathSaveBonus += abMod;
  deathSaveSources.push(src);
  deathSaveSourceObjs.push(e.source || { name: src });
@@ -5449,8 +6050,8 @@ function resolveScaledDieValue(baseDie, scaling, source, profile) {
  const baseLvl = Number.isFinite(scaling.baseLevel) ? scaling.baseLevel : (mode === "cantrip_die" ? 1 : 1);
  const castLvl = Number.isFinite(source?.castLevel) ? source.castLevel : baseLvl;
  const refLvl = mode === "cantrip_die" ? totalLvl : castLvl;
- const parsed = typeof parseDiceFormula === "function" ? parseDiceFormula(raw, { allowSuffix: true }) : null;
- if (!parsed || !parsed.die || typeof formatDiceFormula !== "function") return raw;
+ const parsed = parseDiceFormula(raw, { allowSuffix: true });
+ if (!parsed || !parsed.die) return raw;
  let nextDie = parsed.die;
  if (Array.isArray(scaling.tiers) && scaling.tiers.length) {
  let chosen = null;
@@ -5485,7 +6086,7 @@ function evaluateAttackDamageModScaling(modItem, profile, session = null) {
  || (modItem.source?.kind === "class" ? modItem.source.name : "")
  || (modItem.source?.parent?.kind === "class" ? modItem.source.parent.name : "")
  || "";
- const clsLvl = (srcClass && typeof classLevelOf === "function")
+ const clsLvl = (srcClass)
  ? classLevelOf(profile, srcClass)
  : totalLvl;
  const castLvl = Number.isFinite(modItem.source?.castLevel) ? modItem.source.castLevel : (Number(sc.baseLevel) || 1);
@@ -5506,14 +6107,14 @@ function evaluateAttackDamageModScaling(modItem, profile, session = null) {
  };
  const applyScaledExtraDice = (deltaCount, overrideCount, overrideDie, deltaBonus) => {
  if (typeof modItem.extraDice === "string" && modItem.extraDice.trim()) {
- const parsed = typeof parseDiceFormula === "function" ? parseDiceFormula(modItem.extraDice, { allowSuffix: true }) : null;
- if (parsed && parsed.die > 0 && typeof formatDiceFormula === "function") {
+ const parsed = parseDiceFormula(modItem.extraDice, { allowSuffix: true });
+ if (parsed && parsed.die > 0) {
  const nextCount = Number.isFinite(overrideCount) ? overrideCount : Math.max(1, (parsed.count || 1) + (deltaCount || 0));
  const nextDie = Number.isFinite(overrideDie) && overrideDie > 0 ? overrideDie : parsed.die;
  const nextBonus = (parsed.bonus || 0) + (deltaBonus || 0);
  modItem.extraDice = formatDiceFormula({ ...parsed, count: nextCount, die: nextDie, bonus: nextBonus });
  }
- } else if (Number.isFinite(overrideCount) && overrideCount > 0 && Number.isFinite(overrideDie) && overrideDie > 0 && typeof formatDiceFormula === "function") {
+ } else if (Number.isFinite(overrideCount) && overrideCount > 0 && Number.isFinite(overrideDie) && overrideDie > 0) {
  modItem.extraDice = formatDiceFormula({ count: overrideCount, die: overrideDie, bonus: deltaBonus || 0 });
  }
  };
@@ -5758,7 +6359,7 @@ function resolveCastingEffects(profile, session = null) {
  }
  }
  } else if (e.type === "castingModifier") {
- const evalText = (typeof e.text === "string" && typeof interpolateRuleTokens === "function")
+ const evalText = (typeof e.text === "string")
  ? interpolateRuleTokens(e.text, profile, session, _effectInterpOpts(e))
  : e.text;
  castingModifiers.push({ ...e, text: evalText, sourceName: src });
@@ -5769,9 +6370,9 @@ function resolveCastingEffects(profile, session = null) {
  else if (pool === "tech") techMaxBonus += e.maxBonus;
  else if (pool === "focus") focusMaxBonus += e.maxBonus;
  } else if (pool === "focus" && e.maxBonus === "halfForceModMin1") {
- const sc = typeof effectiveScores === "function" ? effectiveScores(profile, session) : (profile?.scores || {});
- const wM = typeof modifier === "function" ? modifier(sc.Wisdom ?? 10) : 0;
- const cM = typeof modifier === "function" ? modifier(sc.Charisma ?? 10) : 0;
+ const sc = effectiveScores(profile, session);
+ const wM = modifier(sc.Wisdom ?? 10);
+ const cM = modifier(sc.Charisma ?? 10);
  focusMaxBonus += Math.max(1, Math.floor(Math.max(wM, cM) / 2));
  }
  } else if (e.type === "concentrationMod" && Number.isFinite(e.maxConcurrent)) {
@@ -5883,7 +6484,7 @@ function executeCrossFeatureTrigger(profile, session, trigger, opts = null) {
  const trigOpts = _effectInterpOpts(trigger, opts);
  const interp = text => _interp(text || "", profile, session, trigOpts);
  if (kind === "gainResource" && trigger.resourceId) {
- const resList = typeof characterResources === "function" ? characterResources(profile, session) : [];
+ const resList = characterResources(profile, session);
  const resNow = resList.find(r => r && r.id === trigger.resourceId);
  if (!resNow) {
  return { ok: false, kind, applied: false, reason: "resource-not-found", resourceId: trigger.resourceId, label };
@@ -5917,8 +6518,8 @@ function executeCrossFeatureTrigger(profile, session, trigger, opts = null) {
  const effName = String(te.name || trigger.effectName || label).trim();
  if (!effName) return { ok: false, kind, applied: false, reason: "missing-effect-name", label };
  const isConc = Boolean(te.concentration || trigger.concentration);
- if (isConc && typeof endConcentration === "function") {
- const maxConc = (typeof resolveCastingEffects === "function" ? resolveCastingEffects(profile, session).maxConcurrentConcentration : 1) || 1;
+ if (isConc) {
+ const maxConc = (resolveCastingEffects(profile, session).maxConcurrentConcentration) || 1;
  if (maxConc <= 1 && session.concentration && normalizeName(session.concentration) !== normalizeName(effName)) {
  endConcentration(session, session.concentration, { reason: "concentrationBreak", profile });
  }
@@ -5944,7 +6545,7 @@ function executeCrossFeatureTrigger(profile, session, trigger, opts = null) {
  ...(trigger.auraRadius || te.auraRadius ? { auraRadius: trigger.auraRadius || te.auraRadius } : {}),
  ...(Number.isFinite(te.value) ? { value: te.value } : {})
  };
- const entry = typeof conditionEntry === "function" ? { ...conditionEntry(effName, rawEntry), ...rawEntry } : rawEntry;
+ const entry = { ...conditionEntry(effName, rawEntry), ...rawEntry };
  session.effects = Array.isArray(session.effects) ? session.effects : [];
  const normEff = normalizeName(effName);
  const existingIdx = session.effects.findIndex(ef => normalizeName(ef?.name) === normEff);
@@ -5965,23 +6566,21 @@ function resolveRestTriggerChoices(profile, session, restKind = "") {
  const kindNorm = String(restKind || "").toLowerCase();
  const out = [];
  const seen = new Set();
- const classes = typeof characterClasses === "function"
- ? characterClasses(profile, session)
- : (profile.className ? [{ name: profile.className, levels: Number(profile.level) || 1, archetype: session.approach || profile.approach || "" }] : []);
+ const classes = typeof characterClasses === "function" ? characterClasses(profile, session) : [];
  const classLevelMap = new Map();
  for (const c of classes) {
  if (c?.name) classLevelMap.set(normalizeName(c.name), Number(c.levels || c.level) || 0);
  }
  let cachedScores = null;
  const getScores = () => {
- if (!cachedScores) cachedScores = typeof effectiveScores === "function" ? effectiveScores(profile, session) : (profile.scores || {});
+ if (!cachedScores) cachedScores = effectiveScores(profile, session);
  return cachedScores;
  };
  const evalSwapCount = (rt) => {
  if (!rt.optionalSwap) return 0;
  if (rt.swapCountFormula === "halfIntModFloor0") {
  const sc = getScores();
- const intMod = typeof modifier === "function" ? modifier(sc.Intelligence) : Math.floor(((Number(sc.Intelligence) || 10) - 10) / 2);
+ const intMod = modifier(sc.Intelligence);
  return Math.max(0, Math.floor(intMod / 2));
  }
  if (rt.swapCountByRestKind && typeof rt.swapCountByRestKind === "object") {
@@ -6036,7 +6635,7 @@ function resolveRestTriggerChoices(profile, session, restKind = "") {
  for (const c of classes) {
  const clsName = c.name || "";
  const clsLvl = Number(c.levels || c.level) || 0;
- const clsRec = typeof classRecord === "function" ? classRecord(clsName) : null;
+ const clsRec = classRecord(clsName);
  if (clsRec && Array.isArray(clsRec.restTriggers)) {
  for (const spec of clsRec.restTriggers) {
  pushTrigger(spec, spec?.restTrigger, {
@@ -6050,7 +6649,7 @@ function resolveRestTriggerChoices(profile, session, restKind = "") {
  }
  const archName = (c.archetype || session.approaches?.[clsName] || "").trim();
  if (!archName) continue;
- const arch = typeof archetypeRecord === "function" ? archetypeRecord(archName, clsName) : null;
+ const arch = archetypeRecord(archName, clsName);
  if (!arch) continue;
  for (const spec of (Array.isArray(arch.choiceSpecs) ? arch.choiceSpecs : [])) {
  if (spec?.restTrigger) {
@@ -6076,7 +6675,7 @@ function resolveRestTriggerChoices(profile, session, restKind = "") {
  }
  }
  for (const optName of (Array.isArray(session.classOptions) ? session.classOptions : [])) {
- const opt = typeof classOptionRule === "function" ? classOptionRule(optName) : null;
+ const opt = classOptionRule(optName);
  if (!opt) continue;
  const clsName = opt.className || "";
  const clsLvl = clsName ? (classLevelMap.get(normalizeName(clsName)) || Number(profile.level) || 1) : (Number(profile.level) || 1);
@@ -6176,7 +6775,7 @@ const _BASE_ACTION_ORDER = [
  "controlled beast melee attack", "vehicle action", "attack", "cast a power", "ready", "grapple & shove"
 ];
 function _canonicalBaseActionId(raw) {
- const norm = typeof normalizeName === "function" ? normalizeName(raw) : String(raw || "").trim().toLowerCase();
+ const norm = normalizeName(raw);
  if (!norm) return "";
  if (_BASE_ACTION_ALIASES[norm]) return _BASE_ACTION_ALIASES[norm];
  for (const list of [SW5E_BASE_ACTION_DEFS.action, SW5E_BASE_ACTION_DEFS.bonus, SW5E_BASE_ACTION_DEFS.reaction, SW5E_BASE_ACTION_DEFS.upgradable]) {
@@ -6267,7 +6866,7 @@ function resolveActionEconomyInfo(profile, session = null) {
  } else if (e.newZone === "reaction") {
  const srcNorm = normalizeName(e.source?.name || "");
  const isEscalation = bonusPairsBySource.has(srcNorm + "|" + id) || e.source?.kind === "fightingStyle" || e.source?.kind === "fightingMastery";
- const eligible = !isEscalation || (typeof hasBonusAction === "function" && hasBonusAction(profile, session, e.targetAction, e.source?.name || ""));
+ const eligible = !isEscalation || (hasBonusAction(profile, session, e.targetAction, e.source?.name || ""));
  if (eligible) {
  pushUpgrade(reactionUpgradeMap, id, ref);
  addMod(id, ref.label, ref.source, e.summary || "Available as a reaction on your turn.");
@@ -6291,6 +6890,14 @@ function resolveActionEconomyInfo(profile, session = null) {
  const eaLabel = Number(e.value) >= 4 ? "Master of Combat" : (Number(e.value) === 3 ? "Greater Extra Attack" : "Extra Attack");
  const eaRef = _resolveActionRuleSource({ ...e, featureName: eaLabel }, profile, session);
  addMod("attack", eaRef.label, eaRef.source, "Make " + Number(e.value) + " attacks whenever you take the Attack action on your turn.");
+ } else if (e.kind === "offhandExtraAttack" && Number(e.value) >= 2) {
+ const oaLabel = e.featureName || ref.label;
+ const oaRef = _resolveActionRuleSource({ ...e, featureName: oaLabel }, profile, session);
+ const scopes = Array.isArray(e.scopes) && e.scopes.length ? e.scopes.map(s => String(s || "").trim().toLowerCase()) : ["twf", "dwf"];
+ const hasTwf = scopes.includes("twf"), hasDwf = scopes.includes("dwf");
+ const oaText = "Bonus action " + (hasTwf && hasDwf ? "Double- or Two-Weapon Fighting" : (hasDwf ? "Double-Weapon Fighting" : "Two-Weapon Fighting")) + " makes " + Number(e.value) + " attacks instead of 1.";
+ if (hasTwf) addMod("two-weapon fighting", oaRef.label, oaRef.source, oaText);
+ if (hasDwf) addMod("double-weapon fighting", oaRef.label, oaRef.source, oaText);
  } else if (e.kind === "mobileSkirmish") {
  addMod("dash", ref.label, ref.source, "Difficult terrain does not cost extra movement on this turn.");
  addMod("opportunity attack", ref.label, ref.source, "Making a melee attack against a creature prevents it from making opportunity attacks against you for the rest of the turn.");
@@ -6383,7 +6990,7 @@ function classifyStatblockTrait(trait, profile = null, session = null) {
  const rawEffs = Array.isArray(trait.effects) ? trait.effects.filter(e => e && e.type) : [];
  const activeEffs = [];
  for (const ef of rawEffs) {
- if (typeof evaluateEffectWhen === "function" && !evaluateEffectWhen(ef.when, profile, session, { statblock: profile?.statblock, statblockEntry: trait })) {
+ if (!evaluateEffectWhen(ef.when, profile, session, { statblock: profile?.statblock, statblockEntry: trait })) {
  continue;
  }
  activeEffs.push(ef);
@@ -6572,7 +7179,7 @@ function resolveEffectOnEndSpec(profile, session, endedEntry) {
  const castLevel = Number.isFinite(Number(entryObj.castLevel)) ? Number(entryObj.castLevel) : null;
  const choice = String(entryObj.choice || "").trim();
  let matchedPower = null;
- if (typeof powerRule === "function" && (!srcKind || srcKind === "power" || srcKind === "activePower")) {
+ if (!srcKind || srcKind === "power" || srcKind === "activePower") {
  matchedPower = powerRule(srcName || effName) || (effName && srcName ? powerRule(effName) : null) || null;
  }
  if (entryObj.onEnd && typeof entryObj.onEnd === "object") {
@@ -6611,11 +7218,11 @@ function resolveEffectOnEndSpec(profile, session, endedEntry) {
  }
  if (normEff && srcKind && srcName) {
  let rec = null;
- if (srcKind === "archetype" || srcKind === "archetypeFeature") rec = typeof archetypeRecord === "function" ? archetypeRecord(srcName) : (typeof archetypeRule === "function" ? archetypeRule(srcName) : null);
- else if (srcKind === "classOption" && typeof classOptionRule === "function") rec = classOptionRule(srcName);
- else if (srcKind === "feat" && typeof featRule === "function") rec = featRule(srcName);
- else if (srcKind === "maneuver" && typeof maneuverRule === "function") rec = maneuverRule(srcName);
- else if ((srcKind === "species" || srcKind === "speciesTrait") && typeof speciesRecord === "function") rec = speciesRecord(srcName);
+ if (srcKind === "archetype" || srcKind === "archetypeFeature") rec = archetypeRecord(srcName);
+ else if (srcKind === "classOption") rec = classOptionRule(srcName);
+ else if (srcKind === "feat") rec = featRule(srcName);
+ else if (srcKind === "maneuver") rec = maneuverRule(srcName);
+ else if (srcKind === "species" || srcKind === "speciesTrait") rec = speciesRecord(srcName);
  if (rec) {
  const pools = [rec.effects];
  if (Array.isArray(rec.features)) for (const f of rec.features) if (Array.isArray(f?.effects)) pools.push(f.effects);
@@ -6677,9 +7284,7 @@ function applyEffectOnEndTriggers(profile, session, endedEntry, opts = {}) {
  const interp = (txt) => {
  const raw = String(txt || "").trim();
  if (!raw) return "";
- return typeof interpolateRuleTokens === "function"
- ? interpolateRuleTokens(raw, profile || null, session, interpOpts)
- : raw;
+ return interpolateRuleTokens(raw, profile || null, session, interpOpts);
  };
  const appliedEffects = [];
  const savePrompts = [];
@@ -6706,7 +7311,7 @@ function applyEffectOnEndTriggers(profile, session, endedEntry, opts = {}) {
  ? opts.computeRemainingRounds(aeDur)
  : (Number.isFinite(Number(ae.remainingRounds)) ? Number(ae.remainingRounds) : null);
  const extra = {
- id: typeof newID === "function" ? newID() : ("onend-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7)),
+ id: newID(),
  note: aeNote,
  persistent: Boolean(ae.persistent),
  fromOnEnd: true,
@@ -6719,9 +7324,7 @@ function applyEffectOnEndTriggers(profile, session, endedEntry, opts = {}) {
  ...(ae.isCondition ? { isCondition: true } : {}),
  ...(opts.casterCombatantId ? { casterCombatantId: opts.casterCombatantId } : {})
  };
- const newEntry = typeof conditionEntry === "function"
- ? conditionEntry(aeName, Number(ae.value) || 1, Boolean(ae.context), extra)
- : { name: aeName, value: Number(ae.value) || 1, context: Boolean(ae.context), ...extra };
+ const newEntry = conditionEntry(aeName, Number(ae.value) || 1, Boolean(ae.context), extra);
  session.effects = session.effects.filter(ef => !(ef && ef.fromOnEnd && normalizeName(ef.name) === aeKey));
  session.effects.push(newEntry);
  appliedEffects.push(newEntry);
@@ -6816,7 +7419,6 @@ function applyEffectOnEndTriggers(profile, session, endedEntry, opts = {}) {
  summary: notes.join(" · ")
  };
 }
-// Object Interaction Rules & Turn-Economy Resolver (Pass M7p.39t1; pure, null-safe, PC & Companion parity)
 const OBJECT_INTERACTION_KINDS = Object.freeze(["freeInteraction", "multiDrawStow", "reloadCost", "donDoffCost", "activateCost", "interactionTrigger"]);
 const OBJECT_INTERACTION_OPERATIONS = Object.freeze(["draw", "stow", "drawOrStow", "regrip", "interlockingToggle", "switchMode", "modalSwitch", "reload", "donOrDoff", "activate", "drop", "any"]);
 const _OI_COST_LABELS = Object.freeze({
@@ -6834,7 +7436,7 @@ function _oiWeaponCategory(rule) {
 }
 function _oiItemKind(rule, entry) {
  if (entry?.itemKind) return _oiLow(entry.itemKind);
- const g = typeof equipmentGroup === "function" ? equipmentGroup(rule) : "";
+ const g = equipmentGroup(rule);
  if (g === "weapon" || g === "armor" || g === "shield" || g === "focus") return g;
  const c = _oiLow(rule?.category || entry?.category);
  if (c.includes("consumable") || c.includes("medical") || rule?.effects?.some(ef => ef?.type === "consumableRule")) return "consumable";
@@ -6890,7 +7492,7 @@ function resolveObjectInteractionRules(profile, session = null) {
 }
 function resolveObjectInteractions(profile, session = null, turnEconomy = null) {
  if (!profile || typeof profile !== "object") {
- return { rules: [], oiUsed: false, freeRulesRemaining: 0, canDrawTwo: false, noFreeHandToReload: false, sections: { equipped: [], carried: [], features: [] }, totalCount: 0 };
+ return { rules: [], oiUsed: false, freeRulesRemaining: 0, canDrawTwo: false, noFreeHandToReload: false, handCapacity: 2, rawHandCapacity: 2, handsUsed: 0, handsFree: 2, handLimitsBypassed: false, handCapacityOverridden: false, handCapacityOverride: null, sections: { equipped: [], carried: [], features: [] }, totalCount: 0 };
  }
  const sess = session && typeof session === "object" ? session : {};
  const rules = resolveObjectInteractionRules(profile, sess);
@@ -6903,8 +7505,9 @@ function resolveObjectInteractions(profile, session = null, turnEconomy = null) 
  const noFreeHandToReload = rules.some(r => r.noFreeHandToReload);
  const hasFreeUse = r => r.cadence !== "oncePerTurn" || (Number(freeUsed[r.key]) || 0) < 1;
  const freeRulesRemaining = rules.filter(r => (r.kind === "freeInteraction" || (r.kind === "reloadCost" && r.costOverride === "free")) && hasFreeUse(r)).length;
- const handCap = typeof actorHandCapacity === "function" ? actorHandCapacity(profile, sess) : 2;
- const handsUsed = typeof actorHandsUsed === "function" ? actorHandsUsed(profile, sess) : 0;
+ const hi = resolveHandCapacity(profile, sess);
+ const handCap = hi.capacity, rawHandCap = hi.rawCapacity, handLimitsBypassed = hi.bypassed, handCapacityOverridden = hi.overridden, handCapacityOverride = hi.overrideValue;
+ const handsUsed = actorHandsUsed(profile, sess);
  const handsFree = Math.max(0, handCap - handsUsed);
  const resolveCost = (op, ctx, defCost = "objectInteraction") => {
  if (op === "drop") return { costKind: "free", costLabel: "Free", ruleKey: "", grantedBy: null, note: "Drop held weapon (no action)." };
@@ -6945,35 +7548,35 @@ function resolveObjectInteractions(profile, session = null, turnEconomy = null) 
  for (let idx = 0; idx < eqList.length; idx++) {
  const it = eqList[idx];
  if (!it || typeof it !== "object" || !it.name) continue;
- const baseRule = typeof itemRule === "function" ? itemRule(it.name, it) : null;
- const activeWep = typeof activeWeaponRule === "function" ? activeWeaponRule(it) : { rule: baseRule, modalModeName: "" };
+ const baseRule = itemRule(it.name, it);
+ const activeWep = activeWeaponRule(it);
  const rule = activeWep?.rule || baseRule || null;
  const itemKind = _oiItemKind(rule, it);
  const propsArr = Array.isArray(rule?.properties) ? rule.properties : [];
- const propProf = typeof weaponPropertyProfile === "function" ? weaponPropertyProfile(propsArr) : {};
+ const propProf = weaponPropertyProfile(propsArr);
  const propKeys = new Set(propsArr.map(rawP => {
- const p = typeof parsePropertySpec === "function" ? parsePropertySpec(rawP) : null;
+ const p = parsePropertySpec(rawP);
  return _oiLow(p?.key || p?.name || rawP);
  }).filter(Boolean));
- const handsPerUnit = typeof itemHandsPerUnit === "function" ? itemHandsPerUnit(it, profile, sess) : (propProf.twoHanded ? 2 : 1);
- const shieldTier = itemKind === "shield" && typeof shieldTierOf === "function" ? shieldTierOf(rule) : "";
+ const handsPerUnit = itemHandsPerUnit(it, profile, sess);
+ const shieldTier = itemKind === "shield" ? shieldTierOf(rule) : "";
  const shieldDef = shieldTier === "Light" ? "reaction" : (shieldTier === "Heavy" ? "action" : "bonus");
  const itemCtx = {
  name: it.name,
  modalModeName: activeWep?.modalModeName || "",
  itemKind,
  weaponCategory: itemKind === "weapon" ? _oiWeaponCategory(rule) : "",
- weaponGroup: itemKind === "weapon" && typeof weaponClassOf === "function" ? _oiLow(weaponClassOf(activeWep?.modalModeName || it.name)) : "",
+ weaponGroup: itemKind === "weapon" ? _oiLow(weaponClassOf(activeWep?.modalModeName || it.name)) : "",
  propKeys,
  oneHanded: itemKind === "weapon" && !propProf.twoHanded && !propProf.doubleProp && handsPerUnit <= 1,
  weightLb: Number.isFinite(Number(rule?.weight ?? it.weight)) ? Number(rule?.weight ?? it.weight) : NaN,
  isAmmo: _oiIsAmmo(rule, it),
  shieldTier
  };
- const totalQty = typeof itemStackQuantity === "function" ? itemStackQuantity(it) : Math.max(1, Math.trunc(Number(it.quantity) || 1));
- const eqQty = typeof itemEquippedQty === "function" ? itemEquippedQty(it) : (it.equipped ? 1 : 0);
+ const totalQty = itemStackQuantity(it);
+ const eqQty = itemEquippedQty(it);
  const isEquipped = Boolean(it.equipped && eqQty > 0);
- const canHold1H = Boolean(itemKind === "weapon" && typeof canWeaponHoldOneHand === "function" && canWeaponHoldOneHand(it, profile, sess));
+ const canHold1H = Boolean(itemKind === "weapon" && canWeaponHoldOneHand(it, profile, sess));
  const isHolding1H = Boolean(canHold1H && it.holdingOneHand === true);
  const baseRow = { entryIndex: idx, entryId: it.id || null, name: it.name, itemKind, shieldTier, handsPerUnit, equippedQty: eqQty, quantity: totalQty, holdingOneHand: isHolding1H };
  if (isEquipped) {
@@ -6985,14 +7588,14 @@ function resolveObjectInteractions(profile, session = null, turnEconomy = null) 
  if (propProf.modalModes?.length) actions.push(Object.assign({ operation: "modalSwitch", label: "Modal Switch", modes: propProf.modalModes.slice(), currentMode: it.modalMode || "" }, resolveCost("modalSwitch", itemCtx)));
  if (propProf.interlocking) actions.push(Object.assign({ operation: "interlockingToggle", label: (it.detached || it.interlockingDetached) ? "Reattach" : "Detach" }, resolveCost("interlockingToggle", itemCtx)));
  if (canHold1H) {
-  if (isHolding1H) actions.push(Object.assign({ operation: "regrip", subOperation: "gripTwoHands", targetHoldingOneHand: false, label: "Grip with 2 hands", handsNeeded: 1, canFitInHands: handsFree >= 1 }, resolveCost("regrip", itemCtx)));
-  else actions.push(Object.assign({ operation: "regrip", subOperation: "holdOneHand", targetHoldingOneHand: true, label: "Hold in 1 hand", handsNeeded: 0, canFitInHands: true }, resolveCost("regrip", itemCtx)));
+ if (isHolding1H) actions.push(Object.assign({ operation: "regrip", subOperation: "gripTwoHands", targetHoldingOneHand: false, label: "Grip with 2 hands", handsNeeded: 1, canFitInHands: handLimitsBypassed || handsFree >= 1 }, resolveCost("regrip", itemCtx)));
+ else actions.push(Object.assign({ operation: "regrip", subOperation: "holdOneHand", targetHoldingOneHand: true, label: "Hold in 1 hand", handsNeeded: 0, canFitInHands: true }, resolveCost("regrip", itemCtx)));
  } else if (propProf.versatile || propProf.doubleProp) {
-  actions.push(Object.assign({ operation: "regrip", label: "Regrip (1H ↔ 2H)" }, resolveCost("regrip", itemCtx)));
+ actions.push(Object.assign({ operation: "regrip", label: "Regrip (1H ↔ 2H)" }, resolveCost("regrip", itemCtx)));
  }
  const reloadCap = Number(propProf.reload) || 0;
  if (reloadCap > 0) {
- const loaded = it.loaded !== undefined && it.loaded !== null && Number.isFinite(Number(it.loaded)) ? Math.max(0, Math.trunc(Number(it.loaded))) : (typeof weaponLoadedShots === "function" ? weaponLoadedShots(it, reloadCap, activeWep?.modalModeName || "") : reloadCap);
+ const loaded = it.loaded !== undefined && it.loaded !== null && Number.isFinite(Number(it.loaded)) ? Math.max(0, Math.trunc(Number(it.loaded))) : (weaponLoadedShots(it, reloadCap, activeWep?.modalModeName || ""));
  if (loaded < reloadCap) actions.push(Object.assign({ operation: "reload", label: "Reload", loaded, reloadCap }, resolveCost("reload", itemCtx, "actionOrBonus")));
  }
  } else if (itemKind === "shield") {
@@ -7008,12 +7611,12 @@ function resolveObjectInteractions(profile, session = null, turnEconomy = null) 
  if (!isEquipped || eqQty < totalQty) {
  const actions = [];
  if (itemKind === "weapon") {
- actions.push(Object.assign({ operation: "draw", label: "Draw", handsNeeded: handsPerUnit, canFitInHands: handsPerUnit <= handsFree }, resolveCost("draw", itemCtx)));
+ actions.push(Object.assign({ operation: "draw", label: "Draw", handsNeeded: handsPerUnit, canFitInHands: handLimitsBypassed || handsPerUnit <= handsFree }, resolveCost("draw", itemCtx)));
  } else if (itemKind === "shield") {
- const shHands = typeof shieldOccupiesHand === "function" && shieldOccupiesHand(rule) ? 1 : 0;
- actions.push(Object.assign({ operation: "donOrDoff", subOperation: "don", label: "Don Shield", handsNeeded: shHands, canFitInHands: shHands <= handsFree }, resolveCost("donOrDoff", itemCtx, shieldDef)));
+ const shHands = shieldOccupiesHand(rule) ? 1 : 0;
+ actions.push(Object.assign({ operation: "donOrDoff", subOperation: "don", label: "Don Shield", handsNeeded: shHands, canFitInHands: handLimitsBypassed || shHands <= handsFree }, resolveCost("donOrDoff", itemCtx, shieldDef)));
  } else if (itemKind === "focus") {
- actions.push(Object.assign({ operation: "draw", label: "Equip Focus", handsNeeded: handsPerUnit, canFitInHands: handsPerUnit <= handsFree }, resolveCost("draw", itemCtx)));
+ actions.push(Object.assign({ operation: "draw", label: "Equip Focus", handsNeeded: handsPerUnit, canFitInHands: handLimitsBypassed || handsPerUnit <= handsFree }, resolveCost("draw", itemCtx)));
  } else if (itemKind === "armor") {
  const ac = resolveCost("donOrDoff", itemCtx, "outOfCombat");
  if (ac.costKind !== "outOfCombat") actions.push(Object.assign({ operation: "donOrDoff", subOperation: "don", label: "Don Armor" }, ac));
@@ -7022,7 +7625,7 @@ function resolveObjectInteractions(profile, session = null, turnEconomy = null) 
  }
  }
  const featureRows = [];
- const resById = new Map(((profile.scores && typeof characterResources === "function") ? characterResources(profile, sess) : []).map(r => [r.id, r]));
+ const resById = new Map(((profile.scores) ? characterResources(profile, sess) : []).map(r => [r.id, r]));
  const spentMap = sess.spent && typeof sess.spent === "object" ? sess.spent : {};
  for (const r of rules) {
  if (r.kind === "interactionTrigger") {
@@ -7037,7 +7640,8 @@ function resolveObjectInteractions(profile, session = null, turnEconomy = null) 
  }
  return {
  rules, oiUsed, freeRulesRemaining, canDrawTwo, noFreeHandToReload,
- handCapacity: handCap, handsUsed, handsFree,
+ handCapacity: handCap, rawHandCapacity: rawHandCap, handsUsed, handsFree,
+ handLimitsBypassed, handCapacityOverridden, handCapacityOverride,
  sections: { equipped: equippedRows, carried: carriedRows, features: featureRows },
  totalCount: equippedRows.length + carriedRows.length + featureRows.length
  };
@@ -7047,25 +7651,25 @@ function _slugifyRuleId(text) {
  return normalizeName(text || "").replace(/\s+/g, "_");
 }
 function _buildResourceLookup(profile, session) {
- const list = (profile?.scores && typeof characterResources === "function")
-  ? characterResources(profile, session)
-  : [];
+ const list = (profile?.scores)
+ ? characterResources(profile, session)
+ : [];
  return new Map(list.map(r => [r.id, r]));
 }
 function _resolveLinkedResourceInfo(resourceMap, resourceId) {
  const res = resourceId ? resourceMap.get(resourceId) : null;
  return {
-  remaining: res ? (+res.value || 0) : null,
-  max: res ? (+res.max || 0) : null,
-    linkedRes: res || null
-  };
+ remaining: res ? (+res.value || 0) : null,
+ max: res ? (+res.max || 0) : null,
+ linkedRes: res || null
+ };
 }
 function _cloneSource(source, fallbackName) {
-  return source ? { ...source } : { kind: "feature", name: fallbackName || "Feature", detail: "" };
+ return source ? { ...source } : { kind: "feature", name: fallbackName || "Feature", detail: "" };
 }
 function _formatSignedInt(num) {
-  const v = Math.trunc(+num || 0);
-  return v < 0 ? "−" + Math.abs(v) : "+" + v;
+ const v = Math.trunc(+num || 0);
+ return v < 0 ? "−" + Math.abs(v) : "+" + v;
 }
 function _formatEquationTerms(values, total) {
  const parts = [];
@@ -7154,7 +7758,6 @@ function resolveCunningActionOptions(profile, session = null, opts = null) {
  rawSummary: String(metaObj.summary || fallbackSummary || "").trim()
  };
  };
- // 1. Base multi-option container actions
  for (const container of containers) {
  for (const stdId of normalizeStandardActionIds(container.standardActionIds)) {
  const stdMeta = _STD_ACT_META[stdId] || [stdId, "self"];
@@ -7172,7 +7775,6 @@ function resolveCunningActionOptions(profile, session = null, opts = null) {
  }, container));
  }
  }
- // 2. Action-upgrade Cunning Action extensions (only when a Cunning Action container or includeStandaloneExtensions is active)
  if (acceptsCunningExtensions) {
  for (const ef of collectCharacterEffects(profile, sess)) {
  if (ef?.type !== "actionUpgrade" || !ef.cunningActionOption) continue;
@@ -7198,7 +7800,6 @@ function resolveCunningActionOptions(profile, session = null, opts = null) {
  }));
  }
  }
- // 3. Action-grant Cunning Action extensions (strictly gated on acceptsCunningExtensions)
  if (acceptsCunningExtensions) {
  for (const grant of granted) {
  if (!grant?.cunningActionOption) continue;
@@ -7241,7 +7842,6 @@ function resolveCunningActionOptions(profile, session = null, opts = null) {
  }
  }
  }
- // 4. Linked cross-feature triggers (e.g. Articulate Authority)
  const triggers = [];
  const seenTriggers = new Set();
  const triggerNames = new Set();
@@ -7469,7 +8069,6 @@ function resolveHideAttemptProfile(profile, session = null, ctx = null) {
  allHideRules
  };
 }
-
 const _SAVE_MODAL_ABILITY_MAP = Object.freeze({
  strength: "Strength", str: "Strength",
  dexterity: "Dexterity", dex: "Dexterity",
@@ -7485,213 +8084,190 @@ function _fmtSaveSignedTerm(n) {
  const v = Number(n) || 0;
  return v < 0 ? ("−" + Math.abs(v)) : ("+" + v);
 }
+function _resSaveAb(ability, profile, session) {
+ if (!ability) return null;
+ if (ability === "$focusAbility") {
+ return monkFocusAbility(profile, session, true);
+ }
+ if (ability === "$caAbility") {
+ return scholarCriticalAnalysisAbility(profile, session);
+ }
+ return ability;
+}
+function _buildSaveBaseTerms(p,s,ab,st,cond,sw,swM,swD){
+ const t=[],add=(l,v)=>t.push({label:l,value:v,signed:true}),mm=Number(st.manualMod)||0,pv=Number(p.proficiency)||0;
+ if(st.importTweakOverride!=null){add("Imported override",st.importTweakOverride);if(swD)add(sw+" (Save Swap)",swD);if(mm)add("Manual",mm);}
+ else if(isStatblockProfile(p)&&p.statblock?.saves&&Number.isFinite(p.statblock.saves[ab])){
+ const sb=p.statblock.saves[ab],adj=(effectiveModifier(p,s,ab,cond))-(modifier(p.scores?.[ab]??10));
+ add(sw||ab,sw?sb+swD:sb);if(adj)add("Ability adjustment",adj);if(st.effectBonus)add("Effects",st.effectBonus);if(mm)add("Manual",mm);
+ }else{
+ const bAb=sw||(st.substitutedFrom?_normalizeSaveModalAbility(String(st.substitutedFrom).split("(")[0].trim())||ab:ab);
+ add(bAb+(st.rigidNote&&!sw?" (\u00bd)":""),sw?swM:st.baseMod);
+ if(st.saveRank===2&&pv)add("Expertise",2*pv);else if(st.saveRank===1&&pv)add("Proficiency",pv);
+ if(st.adaptBonus)add("Adaptability Routine",st.adaptBonus);if(st.effectBonus)add("Effects",st.effectBonus);
+ if(st.itemSaveBonus)add("Items",st.itemSaveBonus);if(st.importTweakBonus)add("Import tweak",st.importTweakBonus);if(mm)add("Manual",mm);
+ }
+ return t;
+}
 function resolveSaveModalContext(profile, session = null, ability = "", opts = {}) {
  if (!profile || typeof profile !== "object") return null;
  const canonAbility = _normalizeSaveModalAbility(ability);
  if (!canonAbility) return null;
- const sess = (session && typeof session === "object") ? session : {};
- const options = (opts && typeof opts === "object") ? opts : {};
+ const sess = (session && typeof session === "object") ? session : {}, options = (opts && typeof opts === "object") ? opts : {};
  const abilityShort = canonAbility.slice(0, 3).toUpperCase();
- const isConcentration = Boolean(canonAbility === "Constitution" && options.isConcentration === true);
- const dmgNum = (options.damageTaken !== null && options.damageTaken !== undefined && options.damageTaken !== "") ? Number(options.damageTaken) : NaN;
- const concentrationDc = (isConcentration && Number.isFinite(dmgNum) && dmgNum >= 0) ? Math.max(10, Math.floor(dmgNum / 2)) : null;
- const dcNum = (options.dc !== null && options.dc !== undefined && options.dc !== "") ? Number(options.dc) : NaN;
- const dc = Number.isFinite(dcNum) ? dcNum : null;
- const showRouted = Boolean(options.showRouted === true);
- const cond = typeof conditionState === "function" ? conditionState(sess, profile) : null;
- const st = typeof savingThrowTotal === "function"
-  ? savingThrowTotal(profile, sess, canonAbility, cond)
-  : { total: 0, baseMod: 0, saveRank: 0, adaptBonus: 0, effectBonus: 0, itemSaveBonus: 0, importTweakBonus: 0, importTweakOverride: null, manualMod: Number(sess?.statModifiers?.["save:" + canonAbility]) || 0, substitutedFrom: "", rigidNote: "" };
- const baseTotal = Number(st.total) || 0;
- const isProficient = Boolean((Number(st.saveRank) || 0) >= 1);
- const manualMod = Number(st.manualMod) || 0;
- const formulaParts = [];
- if (st.importTweakOverride !== null && st.importTweakOverride !== undefined) {
-  formulaParts.push("Imported override " + _fmtSaveSignedTerm(st.importTweakOverride));
-  if (manualMod) formulaParts.push("Manual " + _fmtSaveSignedTerm(manualMod));
- } else if (typeof isStatblockProfile === "function" && isStatblockProfile(profile) && profile.statblock?.saves && Number.isFinite(profile.statblock.saves[canonAbility])) {
-  formulaParts.push(abilityShort + " " + _fmtSaveSignedTerm(profile.statblock.saves[canonAbility]));
-  const rawBaseMod = typeof modifier === "function" ? modifier(profile.scores?.[canonAbility] ?? 10) : 0;
-  const effBaseMod = typeof effectiveModifier === "function" ? effectiveModifier(profile, sess, canonAbility, cond) : rawBaseMod;
-  const adjDelta = effBaseMod - rawBaseMod;
-  if (adjDelta) formulaParts.push("Ability adj " + _fmtSaveSignedTerm(adjDelta));
-  if (st.effectBonus) formulaParts.push("Effects " + _fmtSaveSignedTerm(st.effectBonus));
-  if (manualMod) formulaParts.push("Manual " + _fmtSaveSignedTerm(manualMod));
- } else {
-  const abLabel = (st.substitutedFrom || canonAbility).slice(0, 3).toUpperCase() + (st.rigidNote ? " (½)" : "");
-  const profVal = Number(profile.proficiency) || 0;
-  formulaParts.push(abLabel + " " + _fmtSaveSignedTerm(st.baseMod));
-  if (st.saveRank === 2) formulaParts.push("Expertise " + _fmtSaveSignedTerm(2 * profVal));
-  else if (st.saveRank === 1) formulaParts.push("Prof " + _fmtSaveSignedTerm(profVal));
-  if (st.adaptBonus) formulaParts.push("Adaptability Routine " + _fmtSaveSignedTerm(st.adaptBonus));
-  if (st.effectBonus) formulaParts.push("Effects " + _fmtSaveSignedTerm(st.effectBonus));
-  if (st.itemSaveBonus) formulaParts.push("Items " + _fmtSaveSignedTerm(st.itemSaveBonus));
-  if (st.importTweakBonus) formulaParts.push("Import tweak " + _fmtSaveSignedTerm(st.importTweakBonus));
-  if (manualMod) formulaParts.push("Manual " + _fmtSaveSignedTerm(manualMod));
+ const activeConcentrations = [];
+ for (const k of ["concentration", "concentration2"]) {
+ const v = typeof sess[k] === "string" ? sess[k].trim() : "";
+ if (v && !activeConcentrations.some(n => n.toLowerCase() === v.toLowerCase())) activeConcentrations.push(v);
  }
- const baseFormula = formulaParts.join(" + ");
- const canReactNow = typeof canReact === "function" ? Boolean(canReact(sess)) : !Boolean(cond?.incapacitated);
- const inspCanSpend = typeof canSpendInspiration === "function" ? Boolean(canSpendInspiration(profile, sess)) : Boolean(sess.inspiration === true);
+ const hasActiveConcentration = activeConcentrations.length > 0;
+ const isConcentration = canonAbility === "Constitution" && (options.isConcentration === false ? false : Boolean(options.isConcentration === true || hasActiveConcentration));
+ const toNum = v => (v !== null && v !== undefined && v !== "") ? Number(v) : NaN;
+ const dmgNum = toNum(options.damageTaken), optConcDc = toNum(options.concentrationDc), dcNum = toNum(options.dc);
+ const concentrationDc = !isConcentration ? null : (Number.isFinite(optConcDc) && optConcDc > 0 ? Math.trunc(optConcDc) : (Number.isFinite(dmgNum) && dmgNum >= 0 ? Math.max(10, Math.floor(dmgNum / 2)) : null));
+ const dc = Number.isFinite(dcNum) ? dcNum : null, showRouted = options.showRouted === true;
+ const cond = conditionState(sess, profile);
+ const st = savingThrowTotal(profile, sess, canonAbility, cond);
+ const baseTotal = Number(st.total) || 0, baseBonusDice = Array.isArray(st.saveBonusDice) ? st.saveBonusDice.slice() : [], baseBonusDieEntries = Array.isArray(st.saveBonusDieEntries) ? st.saveBonusDieEntries.map(d => ({ ...d })) : [];
+ const displayTotal = st.displayTotal || (formatToHitDisplay(baseTotal, baseBonusDice));
+ const isProficient = Boolean((Number(st.saveRank) || 0) >= 1), manualMod = Number(st.manualMod) || 0;
+ const baseTerms = _buildSaveBaseTerms(profile, sess, canonAbility, st, cond, "", null, 0);
+ const baseFormula = [...baseTerms.map(t => t.label + " " + _fmtSaveSignedTerm(t.value)), ...baseBonusDieEntries.map(e => (e.source ? e.source + " " : "") + e.die)].join(" + ");
+ const canReactNow = (typeof canReact === "function" ? Boolean(canReact(sess, profile)) : !Boolean(cond?.incapacitated)) && !sess.reactionUsed && !sess.turnEconomy?.reactionUsed && !(sess.playerCombat?.active && sess.playerCombat?.turnEconomy?.reactionUsed);
+ const inspCanSpend = Boolean(canSpendInspiration(profile, sess));
  const rawInspCount = (typeof sess.inspiration === "number" && Number.isFinite(sess.inspiration)) ? Math.max(0, Math.floor(sess.inspiration)) : (sess.inspiration === true ? 1 : 0);
  const inspiration = { available: inspCanSpend, count: inspCanSpend ? Math.max(1, rawInspCount) : 0, canSpend: inspCanSpend };
  const normCanon = normalizeName(canonAbility);
- const matchesAbility = abSpec => {
-  if (!abSpec || abSpec === "all") return true;
-  if (Array.isArray(abSpec)) return abSpec.length === 0 || abSpec.some(a => normalizeName(a) === normCanon || normalizeName(a) === "all");
-  const s = normalizeName(abSpec);
-  return !s || s === normCanon || s === "all";
+ const matchesAbility = ab => !ab || ab === "all" || (Array.isArray(ab) ? (!ab.length || ab.some(a => normalizeName(a) === normCanon || normalizeName(a) === "all")) : (!normalizeName(ab) || normalizeName(ab) === normCanon || normalizeName(ab) === "all"));
+ const saveMods = [], rollFloors = [], rerollRules = [], seenSM = new Set(), seenRF = new Set(), seenRR = new Set();
+ const pushReroll = (rr, parentEff, srcObj, fallbackName) => {
+ if (!rr || (rr.scope !== "save" && rr.scope !== "d20") || !matchesAbility(rr.abilities)) return;
+ const condTxt = rr.condition ? _interp(rr.condition, profile, sess, _effectInterpOpts(parentEff)).trim() : "";
+ const featureName = rr.featureName || rr.traitName || fallbackName;
+ const k = (rr.trigger || "") + "|" + (rr.rerollKind || "") + "|" + normalizeName(condTxt) + "|" + normalizeName(featureName);
+ if (seenRR.has(k)) return;
+ seenRR.add(k);
+ rerollRules.push({ id: "rerollRule:" + _slugifyRuleId(featureName) + ":" + rerollRules.length, trigger: rr.trigger || "", condition: condTxt, mustUseNew: Boolean(rr.mustUseNew), rerollKind: rr.rerollKind || "", cadence: rr.cadence || "", limit: rr.limit || "", pillLabel: formatRerollRuleLabel(rr, profile, sess), featureName, source: srcObj });
  };
- const saveMods = [];
- const rollFloors = [];
- const rerollRules = [];
- const seenSaveMods = new Set();
- const seenRollFloors = new Set();
- const seenRerolls = new Set();
  for (const e of collectCharacterEffects(profile, sess)) {
-  if (!e || typeof e !== "object") continue;
-  const srcLabel = e.source?.name || "Effect";
-  const srcObj = _cloneSource(e.source, srcLabel);
-  if (e.type === "saveMod") {
-   if (!matchesAbility(e.abilities)) continue;
-   const isCond = Boolean(e.condition || e.scaledCondition || e.shieldAcBonus);
-   if (!isCond && (e.mode === "bonus" || e.mode === "abilityAdd" || e.mode === "swap")) continue;
-   const scaledRawVal = _resolveEffectCastValue(e, profile);
-   const scaledNum = scaledRawVal !== null ? Number(scaledRawVal) : NaN;
-   let val = Number.isFinite(scaledNum) ? scaledNum : (Number.isFinite(e.value) ? e.value : null);
-   let die = "";
-   let formula = "";
-   let condTxt = "";
-   if (e.shieldAcBonus) {
-    const arm = typeof armorStats === "function" ? armorStats(profile, sess) : null;
-    const shBonus = arm ? (Number(arm.shieldBonus) || 0) : 0;
-    if (!(shBonus > 0) || cond?.incapacitated) continue;
-    val = shBonus;
-    condTxt = "Shield bonus vs powers and harmful effects";
-   } else {
-    if (e.mode === "die") {
-     const rawDieSrc = scaledRawVal || (e.value ? String(e.value) : "");
-     const scaledDie = rawDieSrc ? resolveScaledDieValue(rawDieSrc, e.scaling, e.source, profile) : "";
-     die = scaledDie ? _interp(scaledDie, profile, sess, _effectInterpOpts(e)).trim() : "";
-     val = null;
-    } else if (e.mode === "abilityAdd" && e.ability) {
-     const abAdd = resolveSaveAbilityAddMod(e, profile, sess, canonAbility, 0);
-     if (abAdd.excluded) continue;
-     val = abAdd.bonus;
-     formula = String(e.ability);
-    } else if (e.mode === "swap" && e.ability) {
-     formula = e.ability === "$focusAbility"
-      ? (typeof monkFocusAbility === "function" ? monkFocusAbility(profile, sess, true) : "Wisdom")
-      : (e.ability === "$caAbility"
-       ? (typeof scholarCriticalAnalysisAbility === "function" ? scholarCriticalAnalysisAbility(profile, sess) : "Intelligence")
-       : String(e.ability));
-    }
-    if (e.condition || e.scaledCondition) {
-     const chosenType = sess?.combatOptionChoices?.[srcLabel]?.[0] || "chosen-type";
-     condTxt = _interp(_resolveEffectCastText(e, "scaledCondition", "condition", profile, sess, null, true).replaceAll("{choice}", chosenType), profile, sess, _effectInterpOpts(e)).trim();
-    }
-   }
-   const mode = e.mode || (e.shieldAcBonus ? "bonus" : "note");
-   const tone = mode === "disadvantage" ? "danger" : (mode === "advantage" || mode === "noDisadvantage" ? "accent" : "gold");
-   const pillLabel = mode === "advantage" ? "Advantage"
-    : mode === "disadvantage" ? "Disadvantage"
-    : mode === "noDisadvantage" ? "No disadvantage"
-    : mode === "halfPositiveMod" ? "½ positive mod"
-    : mode === "swap" ? ("Use " + (formula || "alternate ability"))
-    : (die ? (/^[+\-−]/.test(die) ? die : ("+" + die)) : (Number.isFinite(val) ? _fmtSaveSignedTerm(val) : srcLabel));
-   const dKey = mode + "|" + String(val ?? "") + "|" + die + "|" + formula + "|" + normalizeName(condTxt) + "|" + normalizeName(srcLabel);
-   if (seenSaveMods.has(dKey)) continue;
-   seenSaveMods.add(dKey);
-   saveMods.push({ id: "saveMod:" + _slugifyRuleId(srcLabel) + ":" + saveMods.length, mode, value: Number.isFinite(val) ? val : null, die, formula, condition: condTxt, abilities: Array.isArray(e.abilities) ? e.abilities.slice() : (e.abilities || "all"), pillLabel, tone, source: srcObj, isConcentrationOnly: false });
-  } else if (e.type === "concentrationMod" && isConcentration) {
-   let concBonus = Number.isFinite(e.bonus) ? e.bonus : 0;
-   if (!Number.isFinite(e.bonus) && typeof effectiveScores === "function" && typeof modifier === "function") {
-    const sc = effectiveScores(profile, sess);
-    if (e.formula === "forceModMin1") concBonus = Math.max(1, modifier(sc.Wisdom), modifier(sc.Charisma));
-    else if (e.formula === "intMod") concBonus = modifier(sc.Intelligence);
-   }
-   const mode = e.advantage ? "advantage" : (concBonus ? "bonus" : "note");
-   const condTxt = e.note ? _interp(e.note, profile, sess, _effectInterpOpts(e)).trim() : (e.advantage ? "Advantage on Constitution saves to maintain concentration" : "Constitution saves to maintain concentration");
-   const pillLabel = e.advantage ? "Advantage (Concentration)" : (concBonus ? (_fmtSaveSignedTerm(concBonus) + " (Concentration)") : (srcLabel + " (Concentration)"));
-   const dKey = "conc|" + mode + "|" + concBonus + "|" + normalizeName(condTxt) + "|" + normalizeName(srcLabel);
-   if (seenSaveMods.has(dKey)) continue;
-   seenSaveMods.add(dKey);
-   saveMods.push({ id: "concMod:" + _slugifyRuleId(srcLabel) + ":" + saveMods.length, mode, value: concBonus || null, die: "", formula: e.formula || "", condition: condTxt, abilities: ["Constitution"], pillLabel, tone: "gold", source: srcObj, isConcentrationOnly: true });
-  } else if (e.type === "rollFloor" && Number.isFinite(e.minRoll) && e.minRoll > 0) {
-   const isSaveFloor = (e.scope === "save" || e.scope === "d20") && matchesAbility(e.abilities);
-   const isConcFloor = isConcentration && e.scope === "concentration";
-   if (!isSaveFloor && !isConcFloor) continue;
-   const condTxt = e.condition ? _interp(e.condition, profile, sess, _effectInterpOpts(e)).trim() : (isConcFloor ? "Constitution saves to maintain concentration" : "");
-   const dKey = e.scope + "|" + e.minRoll + "|" + normalizeName(condTxt) + "|" + normalizeName(srcLabel);
-   if (seenRollFloors.has(dKey)) continue;
-   seenRollFloors.add(dKey);
-   rollFloors.push({ id: "rollFloor:" + _slugifyRuleId(srcLabel) + ":" + rollFloors.length, minRoll: e.minRoll, condition: condTxt, abilities: isConcFloor ? ["Constitution"] : (Array.isArray(e.abilities) ? e.abilities.slice() : (e.abilities || "all")), pillLabel: "Min d20 " + e.minRoll + (isConcFloor ? " (Concentration)" : ""), source: srcObj });
-  } else if (e.type === "rerollRule" && (e.scope === "save" || e.scope === "d20")) {
-   if (!matchesAbility(e.abilities)) continue;
-   const condTxt = e.condition ? _interp(e.condition, profile, sess, _effectInterpOpts(e)).trim() : "";
-   const pillLabel = typeof formatRerollRuleLabel === "function" ? formatRerollRuleLabel(e, profile, sess) : (e.pillLabel || srcLabel);
-   const featureName = e.featureName || e.traitName || srcLabel;
-   const dKey = (e.trigger || "") + "|" + (e.rerollKind || "") + "|" + normalizeName(condTxt) + "|" + normalizeName(featureName);
-   if (seenRerolls.has(dKey)) continue;
-   seenRerolls.add(dKey);
-   rerollRules.push({ id: "rerollRule:" + _slugifyRuleId(featureName) + ":" + rerollRules.length, trigger: e.trigger || "", condition: condTxt, mustUseNew: Boolean(e.mustUseNew), rerollKind: e.rerollKind || "", cadence: e.cadence || "", limit: e.limit || "", pillLabel, featureName, source: srcObj });
-  } else if (e.type === "actionGrant" && Array.isArray(e.effects)) {
-   for (const ne of e.effects) {
-    if (!ne || ne.type !== "rerollRule" || (ne.scope !== "save" && ne.scope !== "d20") || !matchesAbility(ne.abilities)) continue;
-    const condTxt = ne.condition ? _interp(ne.condition, profile, sess, _effectInterpOpts(e)).trim() : "";
-    const pillLabel = typeof formatRerollRuleLabel === "function" ? formatRerollRuleLabel(ne, profile, sess) : (ne.pillLabel || e.name || srcLabel);
-    const featureName = ne.featureName || ne.traitName || e.name || srcLabel;
-    const dKey = (ne.trigger || "") + "|" + (ne.rerollKind || "") + "|" + normalizeName(condTxt) + "|" + normalizeName(featureName);
-    if (seenRerolls.has(dKey)) continue;
-    seenRerolls.add(dKey);
-    rerollRules.push({ id: "rerollRule:" + _slugifyRuleId(featureName) + ":" + rerollRules.length, trigger: ne.trigger || "", condition: condTxt, mustUseNew: Boolean(ne.mustUseNew), rerollKind: ne.rerollKind || "", cadence: ne.cadence || "", limit: ne.limit || "", pillLabel, featureName, source: srcObj });
-   }
-  }
+ if (!e || typeof e !== "object") continue;
+ const srcLabel = e.source?.name || "Effect", srcObj = _cloneSource(e.source, srcLabel);
+ if (e.type === "saveMod") {
+ if (!matchesAbility(e.abilities)) continue;
+ const isCond = Boolean(e.condition || e.scaledCondition || e.shieldAcBonus);
+ if (!isCond && (e.mode === "bonus" || e.mode === "abilityAdd" || e.mode === "swap" || e.mode === "die")) continue;
+ const scaledRaw = _resolveEffectCastValue(e, profile), scaledNum = scaledRaw !== null ? Number(scaledRaw) : NaN;
+ let val = Number.isFinite(scaledNum) ? scaledNum : (Number.isFinite(e.value) ? e.value : null), die = "", formula = "", condTxt = "";
+ if (e.shieldAcBonus) {
+ const sh = (Number(armorStats(profile, sess)?.shieldBonus)) || 0;
+ if (!(sh > 0) || cond?.incapacitated) continue;
+ val = sh; condTxt = "Shield bonus vs powers and harmful effects";
+ } else {
+ if (e.mode === "die") {
+ const rawD = scaledRaw || (e.value ? String(e.value) : ""), sd = rawD ? resolveScaledDieValue(rawD, e.scaling, e.source, profile) : "";
+ die = sd ? _interp(sd, profile, sess, _effectInterpOpts(e)).trim() : ""; val = null;
+ } else if (e.mode === "abilityAdd" && e.ability) {
+ const abAdd = resolveSaveAbilityAddMod(e, profile, sess, canonAbility, 0);
+ if (abAdd.excluded) continue;
+ val = abAdd.bonus; formula = String(e.ability);
+ } else if (e.mode === "swap" && e.ability) {
+ formula=String(_resSaveAb(e.ability,profile,sess)||"");
  }
- const preRollTriggers = [];
- const postRollTriggers = [];
- const autoSucceedTriggers = [];
- const reactionTriggers = [];
+ if (e.condition || e.scaledCondition) {
+ const ch = sess?.combatOptionChoices?.[srcLabel]?.[0] || "chosen-type";
+ condTxt = _interp(_resolveEffectCastText(e, "scaledCondition", "condition", profile, sess, null, true).replaceAll("{choice}", ch), profile, sess, _effectInterpOpts(e)).trim();
+ }
+ }
+ const mode = e.mode || (e.shieldAcBonus ? "bonus" : "note");
+ const tone = mode === "disadvantage" ? "danger" : (mode === "advantage" || mode === "noDisadvantage" ? "accent" : "gold");
+ const pillLabel = mode === "advantage" ? "Advantage" : mode === "disadvantage" ? "Disadvantage" : mode === "noDisadvantage" ? "No disadvantage" : mode === "halfPositiveMod" ? "\u00bd positive mod" : mode === "swap" ? ("Use " + (formula || "alternate ability")) : (die ? (/^[+\-\u2212]/.test(die) ? die : ("+" + die)) : (Number.isFinite(val) ? _fmtSaveSignedTerm(val) : srcLabel));
+ const k = mode + "|" + String(val ?? "") + "|" + die + "|" + formula + "|" + normalizeName(condTxt) + "|" + normalizeName(srcLabel);
+ if (seenSM.has(k)) continue; seenSM.add(k);
+ saveMods.push({ id: "saveMod:" + _slugifyRuleId(srcLabel) + ":" + saveMods.length, mode, value: Number.isFinite(val) ? val : null, die, formula, condition: condTxt, abilities: Array.isArray(e.abilities) ? e.abilities.slice() : (e.abilities || "all"), pillLabel, tone, source: srcObj, isConcentrationOnly: false, isUnconditional: !isCond });
+ } else if (e.type === "concentrationMod" && isConcentration) {
+ let cb = Number.isFinite(e.bonus) ? e.bonus : 0;
+ if (!Number.isFinite(e.bonus)) {
+ const sc = effectiveScores(profile, sess);
+ if (e.formula === "forceModMin1") cb = Math.max(1, modifier(sc.Wisdom), modifier(sc.Charisma));
+ else if (e.formula === "intMod") cb = modifier(sc.Intelligence);
+ else if (e.ability) { const na = _normalizeSaveModalAbility(e.ability); if (na) cb = effectiveModifier(profile, sess, na, cond); }
+ }
+ const cd = e.die ? _interp(String(e.die), profile, sess, _effectInterpOpts(e)).trim() : "";
+ const mode = e.advantage ? "advantage" : (cd ? "die" : (cb ? "bonus" : "note"));
+ const condTxt = e.condition ? _interp(e.condition, profile, sess, _effectInterpOpts(e)).trim() : (e.note ? _interp(e.note, profile, sess, _effectInterpOpts(e)).trim() : (e.advantage ? "Advantage on Constitution saves to maintain concentration" : "Constitution saves to maintain concentration"));
+ const pillLabel = e.advantage ? "Advantage (Concentration)" : (cd ? ((/^[+\-\u2212]/.test(cd) ? cd : ("+" + cd)) + " (Concentration)") : (cb ? (_fmtSaveSignedTerm(cb) + " (Concentration)") : (srcLabel + " (Concentration)")));
+ const k = "conc|" + mode + "|" + cb + "|" + cd + "|" + normalizeName(condTxt) + "|" + normalizeName(srcLabel);
+ if (seenSM.has(k)) continue; seenSM.add(k);
+ saveMods.push({ id: "concMod:" + _slugifyRuleId(srcLabel) + ":" + saveMods.length, mode, value: cb || null, die: cd, formula: e.formula || e.ability || "", condition: condTxt, abilities: ["Constitution"], pillLabel, tone: "gold", source: srcObj, isConcentrationOnly: true, isUnconditional: !e.condition });
+ } else if (e.type === "rollFloor" && Number.isFinite(e.minRoll) && e.minRoll > 0) {
+ const isSF = (e.scope === "save" || e.scope === "d20") && matchesAbility(e.abilities), isCF = isConcentration && e.scope === "concentration";
+ if (!isSF && !isCF) continue;
+ const condTxt = e.condition ? _interp(e.condition, profile, sess, _effectInterpOpts(e)).trim() : (isCF ? "Constitution saves to maintain concentration" : "");
+ const k = e.scope + "|" + e.minRoll + "|" + normalizeName(condTxt) + "|" + normalizeName(srcLabel);
+ if (seenRF.has(k)) continue; seenRF.add(k);
+ rollFloors.push({ id: "rollFloor:" + _slugifyRuleId(srcLabel) + ":" + rollFloors.length, minRoll: e.minRoll, condition: condTxt, abilities: isCF ? ["Constitution"] : (Array.isArray(e.abilities) ? e.abilities.slice() : (e.abilities || "all")), pillLabel: "Min d20 " + e.minRoll + (isCF ? " (Concentration)" : ""), source: srcObj });
+ } else if (e.type === "rerollRule") {
+ pushReroll(e, e, srcObj, srcLabel);
+ } else if (e.type === "actionGrant" && Array.isArray(e.effects)) {
+ for (const ne of e.effects) if (ne?.type === "rerollRule") pushReroll(ne, e, srcObj, e.name || srcLabel);
+ }
+ }
+ const preRollTriggers = [], postRollTriggers = [], autoSucceedTriggers = [], reactionTriggers = [];
+ const mathKeys = ["bonusDie", "bonusFlat", "bonusAbility", "swapAbility", "grantAdvantage", "grantDisadvantage", "modifierMode", "value", "ability", "die"];
  for (const ga of resolveGrantedActions(profile, sess)) {
-  if (!ga || typeof ga !== "object") continue;
-  const evs = Array.isArray(ga.triggerEvents) ? ga.triggerEvents : [];
-  const hasOnSave = evs.includes("onSave");
-  const hasOnFailedSave = evs.includes("onFailedSave");
-  if (!hasOnSave && !hasOnFailedSave) continue;
-  if (ga.targetScope === "allies" || ga.targetScope === "hostile") continue;
-  if (ga.triggerActor === "hostile" || ga.triggerActor === "ally") continue;
-  if (ga.triggerScope) {
-   const normScope = String(ga.triggerScope).trim().toLowerCase();
-   if (normScope === "concentration") {
-    if (!isConcentration) continue;
-   } else {
-    const scopeAb = _normalizeSaveModalAbility(normScope);
-    if (scopeAb && scopeAb !== canonAbility) continue;
-   }
-  }
-  const needAmt = Math.max(1, Number(ga.cost?.amount) || 1);
-  const canAfford = ga.bypassResources ? true : (ga.remaining !== null && ga.remaining !== undefined ? (ga.remaining >= needAmt || Boolean(ga.usingFallbackCost && ga.fallbackAffordable)) : Boolean(ga.available || ga.zoneBlocked));
-  const resourceId = ga.linkedRes?.id || ga.cost?.resourceId || null;
-  if (ga.autoSucceedSave) {
-   autoSucceedTriggers.push({ id: ga.id, name: ga.name, zone: ga.zone, summary: ga.summary, triggerEvent: ga.triggerEvent, triggerScope: ga.triggerScope, cost: ga.cost, resourceId, remainingUses: ga.remaining, maxUses: ga.max, canAfford, requiresReaction: ga.zone === "reaction", canReact: canReactNow, routedToSaveModal: Boolean(ga.routedToSaveModal), source: ga.source });
-  }
-  if (ga.zone === "reaction") {
-   reactionTriggers.push({ id: ga.id, name: ga.name, summary: ga.summary, triggerEvent: ga.triggerEvent, triggerScope: ga.triggerScope, reactionModifierKind: ga.reactionModifierKind, cost: ga.cost, resourceId, remainingUses: ga.remaining, maxUses: ga.max, canAfford, canReact: canReactNow, autoSucceedSave: Boolean(ga.autoSucceedSave), source: ga.source });
-  } else if (ga.zone === "free" && !ga.autoSucceedSave) {
-   const trigEntry = { id: ga.id, name: ga.name, summary: ga.summary, triggerEvent: ga.triggerEvent, triggerScope: ga.triggerScope, reactionModifierKind: ga.reactionModifierKind, cost: ga.cost, resourceId, remainingUses: ga.remaining, maxUses: ga.max, canAfford, routedToSaveModal: Boolean(ga.routedToSaveModal), source: ga.source };
-   if (hasOnSave) preRollTriggers.push(trigEntry);
-   if (hasOnFailedSave) postRollTriggers.push({ ...trigEntry });
-  }
+ if (!ga || typeof ga !== "object") continue;
+ const evs = Array.isArray(ga.triggerEvents) ? ga.triggerEvents : [], hasOnSave = evs.includes("onSave"), hasOnFail = evs.includes("onFailedSave");
+ if ((!hasOnSave && !hasOnFail) || ga.targetScope === "allies" || ga.targetScope === "hostile" || ga.triggerActor === "hostile" || ga.triggerActor === "ally") continue;
+ if (ga.triggerScope) {
+ const ns = String(ga.triggerScope).trim().toLowerCase();
+ if (ns === "concentration") { if (!isConcentration) continue; }
+ else { const sa = _normalizeSaveModalAbility(ns); if (sa && sa !== canonAbility) continue; }
  }
+ const needAmt = Math.max(1, Number(ga.cost?.amount) || 1);
+ const canAfford = ga.bypassResources ? true : (ga.remaining !== null && ga.remaining !== undefined ? (ga.remaining >= needAmt || Boolean(ga.usingFallbackCost && ga.fallbackAffordable)) : Boolean(ga.available || ga.zoneBlocked));
+ const baseT = { id: ga.id, name: ga.name, summary: ga.summary, triggerEvent: ga.triggerEvent, triggerScope: ga.triggerScope, cost: ga.cost, resourceId: ga.linkedRes?.id || ga.cost?.resourceId || null, remainingUses: ga.remaining, maxUses: ga.max, canAfford, source: ga.source };
+ if (ga.autoSucceedSave) autoSucceedTriggers.push({ ...baseT, zone: ga.zone, requiresReaction: ga.zone === "reaction", canReact: canReactNow, routedToSaveModal: Boolean(ga.routedToSaveModal), routedReactionToSaveModal: Boolean(ga.routedReactionToSaveModal) });
+ for (const mk of mathKeys) if (ga[mk] !== null && ga[mk] !== undefined && ga[mk] !== false) baseT[mk] = ga[mk];
+ if (ga.zone === "reaction") reactionTriggers.push({ ...baseT, zone: "reaction", requiresReaction: true, triggerEvents: evs.slice(), isPreRoll: hasOnSave, reactionModifierKind: ga.reactionModifierKind, canReact: canReactNow, autoSucceedSave: Boolean(ga.autoSucceedSave), routedReactionToSaveModal: Boolean(ga.routedReactionToSaveModal) });
+ else if (ga.zone === "free" && !ga.autoSucceedSave) {
+ const fe = { ...baseT, reactionModifierKind: ga.reactionModifierKind, routedToSaveModal: Boolean(ga.routedToSaveModal) };
+ if (hasOnSave) preRollTriggers.push(fe);
+ if (hasOnFail) postRollTriggers.push({ ...fe });
+ }
+ }
+ const _psm = new Set();
+ for (const trig of [...preRollTriggers, ...postRollTriggers, ...reactionTriggers]) {
+ const hasMath = Boolean(
+ trig.bonusDie ||
+ trig.die ||
+ Number.isFinite(trig.bonusFlat) ||
+ trig.bonusAbility ||
+ trig.swapAbility ||
+ trig.grantAdvantage ||
+ trig.grantDisadvantage ||
+ trig.modifierMode
+ );
+ const hasActionCost = Boolean(
+ trig.requiresReaction ||
+ trig.zone === "reaction" ||
+ trig.resourceId ||
+ trig.cost?.resourceId ||
+ trig.cost?.pool ||
+ Number(trig.cost?.amount) > 0
+ );
+ if (!hasMath || !hasActionCost) continue;
+ const key = normalizeName(trig.source?.name || trig.name || "");
+ if (key) _psm.add(key);
+ }
+ const smOut = _psm.size
+ ? saveMods.filter(m => m.isConcentrationOnly || !_psm.has(normalizeName(m.source?.name || "")))
+ : saveMods;
  const contextualNotes = [];
  for (const cn of resolveContextualNotes(profile, sess, "saves")) {
-  if (!cn || typeof cn !== "object") continue;
-  if (cn.abilities && !matchesAbility(cn.abilities)) continue;
-  if (cn.ability) {
-   const noteAb = _normalizeSaveModalAbility(cn.ability);
-   if (noteAb && noteAb !== canonAbility) continue;
-  }
-  if (!showRouted && cn.handledBy === "saveModal") continue;
-  contextualNotes.push({ id: "saveNote:" + _slugifyRuleId(cn.title || cn.source) + ":" + contextualNotes.length, title: cn.title, text: cn.text, pillLabel: cn.pillLabel || "", tone: cn.pillTone || "", abilities: Array.isArray(cn.abilities) ? cn.abilities.slice() : (cn.abilities || (cn.ability ? [cn.ability] : "all")), handledBy: cn.handledBy || "", source: _cloneSource(cn.sourceObj, cn.source) });
+ if (!cn || typeof cn !== "object" || (cn.abilities && !matchesAbility(cn.abilities))) continue;
+ if (cn.ability) { const na = _normalizeSaveModalAbility(cn.ability); if (na && na !== canonAbility) continue; }
+ if (!showRouted && cn.handledBy === "saveModal") continue;
+ contextualNotes.push({ id: "saveNote:" + _slugifyRuleId(cn.title || cn.source) + ":" + contextualNotes.length, title: cn.title, text: cn.text, pillLabel: cn.pillLabel || "", tone: cn.pillTone || "", abilities: Array.isArray(cn.abilities) ? cn.abilities.slice() : (cn.abilities || (cn.ability ? [cn.ability] : "all")), handledBy: cn.handledBy || "", source: _cloneSource(cn.sourceObj, cn.source) });
  }
- return { ability: canonAbility, abilityShort, baseTotal, baseFormula, isProficient, manualMod, isConcentration, concentrationDc, dc, canReact: canReactNow, inspiration, saveMods, rollFloors, rerollRules, preRollTriggers, postRollTriggers, autoSucceedTriggers, reactionTriggers, contextualNotes };
+ return { ability: canonAbility, abilityShort, baseTotal, baseBonusDice, baseBonusDieEntries, displayTotal, baseFormula, isProficient, manualMod, isConcentration, hasActiveConcentration, activeConcentrations, concentrationDc, dc, canReact: canReactNow, inspiration, saveMods: smOut, concentrationMods: smOut.filter(m => m.isConcentrationOnly), rollFloors, rerollRules, preRollTriggers, postRollTriggers, autoSucceedTriggers, reactionTriggers, contextualNotes };
 }

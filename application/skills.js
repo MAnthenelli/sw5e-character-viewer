@@ -33,24 +33,24 @@ function _linkTextSources(rawText, profile, session) {
 function skillFactsList(name, ability, effAb, profile, session, rank, value, mode, extras) {
   const trainingName = rank === 2 ? "Expertise" : rank === 1 ? "Proficient" : "";
   const sourceStr = skillProvenance(profile, session, name, rank);
-  const srcItems = typeof skillProvenanceSources === "function" ? skillProvenanceSources(profile, session, name, rank) : [];
+  const srcItems = skillProvenanceSources(profile, session, name, rank);
   let sourceVal = sourceStr;
   if (srcItems.length && typeof renderSourceLinks === "function" && typeof document !== "undefined") {
     sourceVal = renderSourceLinks(srcItems, { separator: rank === 2 ? " + " : " or ", profile, session });
   } else if (!rank && extras.ledByForceBonus && characterTraits(profile, session).isSentinel) {
-    sourceVal = (typeof createRuleLink === "function" && typeof document !== "undefined")
+    sourceVal = (typeof document !== "undefined")
       ? createRuleLink("Led by the Force", { kind: "classFeature", name: "Led by the Force", className: "Sentinel" }, { profile, session })
       : "Led by the Force";
   } else if (profile?.isStatblock && profile.statblock?.skills && Number.isFinite(profile.statblock.skills[name])) {
     const sbName = profile.statblock.name || profile.name || "Statblock";
-    sourceVal = (typeof createRuleLink === "function" && typeof document !== "undefined")
+    sourceVal = (typeof document !== "undefined")
       ? createRuleLink(sbName, { kind: "statblock", name: sbName, statblockId: profile.statblock.id || "", section: "statblock" }, { profile, session })
       : sbName;
   }
   let totalFloorVal = "";
   if (extras.totalFloor) {
     const tfSrc = extras.totalFloorSource || "Indomitable Might";
-    if (typeof document !== "undefined" && typeof createRuleLink === "function") {
+    if (typeof document !== "undefined") {
       const wrap = document.createElement("span");
       wrap.append(document.createTextNode(extras.totalFloor + " ("), createRuleLink(tfSrc, tfSrc, { profile, session }), document.createTextNode(")"));
       totalFloorVal = wrap;
@@ -61,7 +61,7 @@ function skillFactsList(name, ability, effAb, profile, session, rank, value, mod
   let rollFloorVal = "";
   if (extras.rollFloor) {
     const rfSrc = extras.rollFloorSource || "";
-    if (rfSrc && typeof document !== "undefined" && typeof createRuleLink === "function") {
+    if (rfSrc && typeof document !== "undefined") {
       const wrap = document.createElement("span");
       wrap.append(document.createTextNode(extras.rollFloor + " ("), createRuleLink(rfSrc, rfSrc, { profile, session }), document.createTextNode(")"));
       rollFloorVal = wrap;
@@ -69,7 +69,7 @@ function skillFactsList(name, ability, effAb, profile, session, rank, value, mod
       rollFloorVal = rfSrc ? `${extras.rollFloor} (${rfSrc})` : `${extras.rollFloor} (Ch. 7 Minimum Roll Threshold)`;
     }
   }
-  const meta = typeof skillMetadata === "function" ? skillMetadata(name) : null;
+  const meta = skillMetadata(name);
   return [
     ["Governing ability", effAb === ability ? ability : ""],
     ["Ability override", effAb !== ability ? effAb + " (replaces " + ability + ")" : ""],
@@ -88,7 +88,7 @@ function skillFormulaSpec(name, ability, effAb, profile, session, rank, value, e
   const c = conditionState(session, profile);
   const abMod = effectiveModifier(profile, session, effAb, c);
   const manualMod = Number(session?.statModifiers?.["skill:" + name]) || 0;
-  const skTw = typeof resolveImportTweakStatDelta === "function" ? resolveImportTweakStatDelta(profile, session, "skill:" + name) : { bonus: 0, override: null, hasActive: false };
+  const skTw = resolveImportTweakStatDelta(profile, session, "skill:" + name);
   const terms = [];
   if (skTw.override !== null && skTw.override !== undefined) {
     terms.push({ label: "Imported override", value: signed(skTw.override), signed: true });
@@ -136,15 +136,12 @@ function _openSkillSourcebookSection(sourcebookId, trigger = null) {
   };
   const loadGs = (typeof openSourcebookSection === "function" && typeof ensureSourcebooksLoaded === "function")
     ? Promise.resolve()
-    : (typeof loadLazyScript === "function" ? loadLazyScript("application/global-search.js") : Promise.resolve());
+    : (loadLazyScript("application/global-search.js"));
   return loadGs.then(() => openSection()).catch(() => false);
 }
 
 function openSkillRuleModal({ name, ability, getFacts = null, getFormula = null, trigger = null }) {
-  if (typeof showInfo !== "function") return false;
-  const meta = typeof skillRuleEntry === "function"
-    ? skillRuleEntry(name)
-    : (typeof skillMetadata === "function" ? skillMetadata(name) : null);
+  const meta = skillRuleEntry(name);
   const statKey = "skill:" + name;
   showInfo(name, [], "", {
     push: false,
@@ -162,7 +159,7 @@ function openSkillRuleModal({ name, ability, getFacts = null, getFormula = null,
       rulesWrap.className = "skillRuleSection";
       const headingText = (meta?.source || "Player's Handbook") + " · " + (meta?.chapter || "Chapter 7: Using Ability Scores");
       appendText(rulesWrap, "h4", headingText).className = "skillRuleHeading";
-      if (meta?.rules && typeof renderRules === "function") {
+      if (meta?.rules) {
         renderRules(rulesWrap, meta.rules);
       } else if (meta?.summary) {
         appendText(rulesWrap, "p", meta.summary);
@@ -190,20 +187,20 @@ function openSkillRuleModal({ name, ability, getFacts = null, getFormula = null,
       const syncSkillModal = () => {
         formulaWrap.replaceChildren();
         factsWrap.replaceChildren();
-        if (typeof getFormula === "function" && typeof renderFormulaBanner === "function") {
+        if (typeof getFormula === "function") {
           renderFormulaBanner(formulaWrap, getFormula());
         }
-        if (typeof getFacts === "function" && typeof renderFactGrid === "function") {
+        if (typeof getFacts === "function") {
           renderFactGrid(factsWrap, getFacts(), { compact: true });
         }
-        if (_allowSkillMods && typeof renderStatImportTweaksSection === "function") {
+        if (_allowSkillMods) {
           renderStatImportTweaksSection(importTweaksWrap, statKey, syncSkillModal);
         } else {
           importTweaksWrap.replaceChildren();
         }
         if (modCtrl) modCtrl.sync();
       };
-      if (_allowSkillMods && typeof renderStatModifierControls === "function") {
+      if (_allowSkillMods) {
         modCtrl = renderStatModifierControls(modSection, { title: name, statKey, step: 1, onAfterChange: syncSkillModal });
       }
 
@@ -216,6 +213,10 @@ function openSkillRuleModal({ name, ability, getFacts = null, getFormula = null,
 function renderSituationalStrip(container, items, profile, session) {
   if (!container) return;
   container.replaceChildren();
+  if (getHideSituationalPills()) {
+    container.hidden = true;
+    return;
+  }
   const list = Array.isArray(items) ? items : [];
   container.hidden = !list.length;
   if (!list.length) return;
@@ -239,10 +240,11 @@ function renderSituationalStrip(container, items, profile, session) {
 }
 
 function renderSkills(profile, session) {
+  const _activeSurf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
   const root = getElementById("skillList");
   root.replaceChildren();
   const skillStrip = getElementById("skillSituationalStrip");
-  if (skillStrip && typeof resolveBroadSkillModifiers === "function") {
+  if (skillStrip) {
     renderSituationalStrip(skillStrip, resolveBroadSkillModifiers(profile, session), profile, session);
   }
   const c = conditionState(session, profile);
@@ -253,7 +255,7 @@ function renderSkills(profile, session) {
   const skillSortEl = getElementById("skillSort");
   const groupByAbility = (skillSortEl?.value ?? skillSortEl?.dataset?.sortValue) === "ability";
   const names = Object.keys(skills).filter(name => {
-    const meta = typeof skillMetadata === "function" ? skillMetadata(name) : null;
+    const meta = skillMetadata(name);
     return (name + " " + skills[name] + " " + (meta?.summary || "")).toLowerCase().includes(query);
   }).sort();
   const buckets = groupByAbility ? abilities.map(ability => [ability, names.filter(name => skills[name] === ability)]) : [["", names]];
@@ -264,9 +266,9 @@ function renderSkills(profile, session) {
     grid.className = "skillGrid";
     for (const name of entries) {
       const ability = skills[name];
-      const meta = typeof skillMetadata === "function" ? skillMetadata(name) : null;
+      const meta = skillMetadata(name);
       const rank = training[name] || 0;
-      const skEff = typeof resolveSkillEffects === "function" ? resolveSkillEffects(profile, session, name, ability, c) : null;
+      const skEff = resolveSkillEffects(profile, session, name, ability, c);
       const effAb = (skEff && skEff.effectiveAbility !== ability) ? skEff.effectiveAbility : ability;
       const maneuverSkillBonus = effMods.skillBonuses?.[name] || 0;
       const effectBonus = maneuverSkillBonus + (skEff ? skEff.bonus : 0);
@@ -276,7 +278,7 @@ function renderSkills(profile, session) {
       const totalFloorSource = skEff?.totalFloorSource || "";
       const ledByForceBonus = (!rank && (characterTraits(profile, session).isSentinel || skEff?.halfProficiency)) ? Math.floor((profile.proficiency || 2) / 2) : 0;
       const manualMod = Number(session?.statModifiers?.["skill:" + name]) || 0;
-      const skTw = typeof resolveImportTweakStatDelta === "function" ? resolveImportTweakStatDelta(profile, session, "skill:" + name) : { bonus: 0, override: null, hasActive: false };
+      const skTw = resolveImportTweakStatDelta(profile, session, "skill:" + name);
       let sbSkillDelta = 0;
       if (profile?.isStatblock && profile.statblock?.skills && Number.isFinite(profile.statblock.skills[name])) {
         const baseCalc = modifier(profile.scores?.[effAb] ?? 10) + rank * (profile.proficiency || 2);
@@ -312,7 +314,10 @@ function renderSkills(profile, session) {
         const sumEl = appendText(main, "span", meta.summary);
         sumEl.className = "skillSummary";
       }
-      const roll = appendText(button, "b", automatic ? "Fails" : signed(value));
+      const tileRight = appendText(button, "span", "");
+      tileRight.className = "saveTileRight";
+      const valDisp = (skEff?.bonusDice?.length && typeof formatToHitDisplay === "function") ? formatToHitDisplay(value, skEff.bonusDice) : signed(value);
+      const roll = appendText(tileRight, "b", automatic ? "Fails" : valDisp);
       if (isSkillAdjusted) {
         const mark = appendText(roll, "span", "*");
         mark.className = "adjustedMark";
@@ -327,13 +332,16 @@ function renderSkills(profile, session) {
         const tf = appendText(roll, "small", "min total " + totalFloor);
         tf.className = "skillFloorPill";
       }
-      button.setAttribute("aria-label", name + " " + (automatic ? "automatically fails" : signed(value)) +
+      const skCue = appendText(tileRight, "span", "Roll");
+      skCue.className = "saveRollCue";
+      skCue.setAttribute("aria-hidden", "true");
+      button.setAttribute("aria-label", name + " " + (automatic ? "automatically fails" : valDisp) +
         (rank ? (rank === 2 ? " Expertise" : " Proficient") : (ledByForceBonus > 0 ? " Half proficient" : "")) +
         (rollFloor > 0 ? " minimum d20 " + rollFloor : "") +
         (totalFloor > 0 ? " minimum total " + totalFloor : ""));
       const getLiveVal = (p, s) => {
         const mNow = Number(s?.statModifiers?.["skill:" + name]) || 0;
-        const twNow = typeof resolveImportTweakStatDelta === "function" ? resolveImportTweakStatDelta(p, s, "skill:" + name) : { bonus: 0, override: null, hasActive: false };
+        const twNow = resolveImportTweakStatDelta(p, s, "skill:" + name);
         return (twNow.override !== null && twNow.override !== undefined) ? (twNow.override + mNow) : (baseSkillVal + (twNow.bonus || 0) + mNow);
       };
       const _resolveSkillActor = () => (typeof resolvePlaySurfaceActor === "function" ? resolvePlaySurfaceActor(profile, session) : null) || { profile: app?.character?.profile || profile, session: app?.character?.session || session };
@@ -346,20 +354,14 @@ function renderSkills(profile, session) {
         return skillFormulaSpec(name, ability, effAb, p, s, rank, getLiveVal(p, s), {ledByForceBonus, effectBonus, sbSkillDelta});
       };
       button.addEventListener("click", ev => {
-        if (typeof showInfo === "function") {
-          openSkillRuleModal({ name, ability, getFacts: getLiveFacts, getFormula: getLiveFormula, trigger: ev.currentTarget });
-        } else if (typeof openStatModifierModal === "function") {
-          openStatModifierModal({ title: name, statKey: "skill:" + name, step: 1, getFacts: getLiveFacts, getFormula: getLiveFormula, trigger: ev.currentTarget });
-        } else {
-          skillInfo(ev.currentTarget, name, ability, effAb, profile, session, rank, value, mode, {ledByForceBonus, effectBonus});
-        }
+        openCheckRollModal({ kind: "skill", skill: name }, { profile, session, surfaceCtx: _activeSurf, trigger: ev.currentTarget, skillMeta: meta, getFacts: getLiveFacts, getFormula: getLiveFormula });
       });
     }
   }
   if (!names.length) appendText(root, "p", "No matching skills.").className = "muted";
   const notesWrap = getElementById("skillUtilityNotesWrap");
   const notesList = getElementById("skillUtilityNotes");
-  if (notesWrap && notesList && typeof resolveGeneralSkillNotes === "function") {
+  if (notesWrap && notesList) {
     notesList.replaceChildren();
     const gNotes = resolveGeneralSkillNotes(profile, session)
       .filter(n => !query || (n.title + " " + n.text + " " + n.source).toLowerCase().includes(query));

@@ -2421,7 +2421,12 @@ function _sbSerializeEffects(list, parentItem = null) {
         "counterPowerType", "autoCounterMaxLevel", "sustainActionZone", "attackerOnly", "rerollRule",
         "cost", "requiresState", "activeEffect", "selfNote", "allyNote", "consumesItem", "poisonApply", "blockedByShield",
         "damageRollMode", "onMaxDamageDie", "downgradeImmunityToResistance", "ignoresShieldAC", "overrideDamageType",
-        "attackBonusDie", "nextAttackMod", "secondaryTarget", "targetDebuff", "tradeoff", "minDamageThreshold"
+        "attackBonusDie", "nextAttackMod", "secondaryTarget", "triggerDamageTypes", "triggerChoices", "targetDebuff", "tradeoff", "minDamageThreshold",
+        "triggerEvent", "firstTurnOnly", "firstRoundOnly", "outOfCombatOnly", "requiresNotSurprised", "triggerPredicates",
+        "bonusDie", "bonusFlat", "bonusAbility", "swapAbility", "grantAdvantage", "grantDisadvantage", "modifierMode",
+        "contestedCheck", "triggerActor", "autoSucceedSave", "weaponRider", "handledBy",
+        "actionFamily", "extraDamageFormula", "damageTypeOptions", "costOverride", "onHitEffect",
+        "extraRiders", "triggerActions", "grantToTarget", "onUseTrigger", "optional", "attackForgo"
       ]) {
         if (ef._raw[k] !== undefined) preservedMeta[k] = structuredClone(ef._raw[k]);
       }
@@ -3461,6 +3466,7 @@ function createStatblockCreatorDraft(existingStatblock = null, opts = {}) {
       hpDiceCount: defaultHp.count,
       hpDieSize: defaultHp.die,
       hpAutoSync: true,
+      usesDeathSaves: false,
       speed: { walk: 30, climb: 0, swim: 0, fly: 0, hover: false, burrow: 0, crawl: 0 },
       scores: { Strength: 10, Dexterity: 10, Constitution: 10, Intelligence: 10, Wisdom: 10, Charisma: 10 },
       saves: {},
@@ -3671,6 +3677,7 @@ function createStatblockCreatorDraft(existingStatblock = null, opts = {}) {
     hpDiceCount: parsedHd.count,
     hpDieSize: parsedHd.die,
     hpAutoSync: false,
+    usesDeathSaves: Boolean(sb.usesDeathSaves === true),
     speed: {
       walk: Number.isFinite(Number(sb.speed?.walk)) ? Math.round(Number(sb.speed.walk)) : 30,
       climb: Number.isFinite(Number(sb.speed?.climb)) ? Math.round(Number(sb.speed.climb)) : 0,
@@ -4057,6 +4064,7 @@ function buildStatblockFromDraft(draft) {
     ...(legendaryOut ? { legendary: legendaryOut } : {}),
     ...(lairOut ? { lair: lairOut } : {}),
     ...(preserved.audited === true ? { audited: true } : {}),
+    ...(draft.usesDeathSaves === true ? { usesDeathSaves: true } : {}),
     ...((() => {
       const topEffs = [];
       for (const sp of (Array.isArray(draft.sharedPools) ? draft.sharedPools : [])) {
@@ -4182,6 +4190,7 @@ function _sbBuildMarkdownMeta(sb) {
   if (Array.isArray(sb.taxonomyPath) && sb.taxonomyPath.length) meta.taxonomyPath = sb.taxonomyPath;
   if (Number.isInteger(sb.proficiencyBonus)) meta.proficiencyBonus = sb.proficiencyBonus;
   if (sb.audited === true) meta.audited = true;
+  if (sb.usesDeathSaves === true) meta.usesDeathSaves = true;
   if (sb.imageUrl) meta.imageUrl = sb.imageUrl;
   if (Array.isArray(sb.imageUrls) && sb.imageUrls.length) meta.imageUrls = sb.imageUrls;
   if (sb.notes) meta.notes = sb.notes;
@@ -4430,7 +4439,7 @@ function downloadStatblockJson(statblock) {
   const filename = sbCreatorSlug(statblock.name) + ".statblock.json";
   _sbTriggerFileDownload(json, filename, "application/json");
   if (typeof notice !== "undefined") notice = "Exported JSON: " + filename;
-  if (typeof render === "function") render();
+  render();
   return json;
 }
 
@@ -4439,7 +4448,7 @@ function downloadStatblockMarkdown(statblock) {
   const filename = sbCreatorSlug(statblock.name) + ".statblock.md";
   _sbTriggerFileDownload(md, filename, "text/markdown;charset=utf-8");
   if (typeof notice !== "undefined") notice = "Exported Markdown: " + filename;
-  if (typeof render === "function") render();
+  render();
   return md;
 }
 
@@ -4453,10 +4462,10 @@ function copyStatblockExport(text, label) {
 function saveStatblockDraftToState(draft, opts = {}) {
   const sb = buildStatblockFromDraft(draft);
   const ensureDeps = [];
-  if (typeof statblockToCharacter !== "function" && typeof loadLazyScript === "function") {
+  if (typeof statblockToCharacter !== "function") {
     ensureDeps.push(loadLazyScript("application/importers/statblock-importer.js"));
   }
-  if (typeof renderStatblockSheet !== "function" && typeof loadLazyScript === "function") {
+  if (typeof renderStatblockSheet !== "function") {
     ensureDeps.push(loadLazyScript("application/statblock-sheet.js"));
   }
 
@@ -4468,7 +4477,7 @@ function saveStatblockDraftToState(draft, opts = {}) {
     const isEditingActive = draft.mode === "edit" && !opts.asNewSlot &&
       typeof app !== "undefined" && app.character?.profile?.isStatblock;
 
-    if (isEditingActive && typeof transact === "function") {
+    if (isEditingActive) {
       const prevSession = app.character.session || {};
       const nextChar = structuredClone(freshChar);
       nextChar.profile.id = app.character.profile.id || freshChar.profile.id;
@@ -4497,7 +4506,7 @@ function saveStatblockDraftToState(draft, opts = {}) {
         activate: true,
         notice: saveNotice
       });
-    } else if (typeof transact === "function") {
+    } else {
       transact(saveNotice, () => freshChar);
     }
     return freshChar;
@@ -4545,14 +4554,9 @@ function _restoreSbCreatorFocus(snap) {
   const dlg = getElementById("statblockCreatorModal");
   if (!dlg || !dlg.open) return;
   const focusEl = (el) => {
-    if (typeof focusVisibleElement === "function") return focusVisibleElement(el);
-    if (el && el.isConnected && !el.disabled && !el.hidden && typeof el.focus === "function") {
-      el.focus({ preventScroll: true });
-      return true;
-    }
-    return false;
+    return focusVisibleElement(el);
   };
-  const esc = (v) => (typeof escapeCssAttrValue === "function" ? escapeCssAttrValue(v) : String(v ?? "").replace(/["\\]/g, "\\$&"));
+  const esc = (v) => (escapeCssAttrValue(v));
   if (snap.kind === "tab") {
     const tabBtn = dlg.querySelector(`.sbCreatorTab[data-tab="${esc(snap.tab)}"]`);
     if (focusEl(tabBtn)) {
@@ -4613,9 +4617,7 @@ function _ensureStatblockCreatorModal() {
   `;
   document.body.append(dlg);
 
-  if (typeof wireDialogDismissal === "function") {
-    wireDialogDismissal(dlg, getElementById("closeStatblockCreator"));
-  }
+  wireDialogDismissal(dlg, getElementById("closeStatblockCreator"));
   getElementById("cancelStatblockCreator").addEventListener("click", () => dlg.close());
   dlg.addEventListener("close", () => {
     const onCancel = _sbCreatorOnCancel;
@@ -4632,8 +4634,7 @@ function _ensureStatblockCreatorModal() {
     if (!skip && typeof onCancel === "function") { onCancel(); return; }
     if (!skip) {
       const fallback = getElementById("characterName") || getElementById("emptyNewStatblockBtn") || getElementById("sheetMenuBtn");
-      if (typeof restoreDialogFocus === "function") restoreDialogFocus(trig, fallback);
-      else if (trig && trig.isConnected && typeof trig.focus === "function") trig.focus({ preventScroll: true });
+      restoreDialogFocus(trig, fallback);
     }
   });
 
@@ -4649,9 +4650,7 @@ function _ensureStatblockCreatorModal() {
         _sbCreatorDraft.tab = nextTab;
         _renderStatblockCreator({ preserveScroll: false, focusOverride: { kind: "tab", tab: nextTab } });
         getElementById("sbCreatorBody")?.scrollTo({ top: 0 });
-        if (typeof triggerAurebeshDecodeFlash === "function") {
-          triggerAurebeshDecodeFlash(getElementById("sbCreatorBody") || getElementById("sbCreatorTabs"));
-        }
+        triggerAurebeshDecodeFlash(getElementById("sbCreatorBody") || getElementById("sbCreatorTabs"));
       }
     });
   }
@@ -4663,6 +4662,7 @@ function _ensureStatblockCreatorModal() {
       _sbCreatorDraft.tab = SB_CREATOR_TABS[idx - 1].id;
       _renderStatblockCreator({ preserveScroll: false });
       getElementById("sbCreatorBody")?.scrollTo({ top: 0 });
+      triggerAurebeshDecodeFlash(getElementById("sbCreatorBody") || getElementById("sbCreatorTabs"));
     }
   });
   getElementById("sbCreatorNextBtn").addEventListener("click", () => {
@@ -4672,6 +4672,7 @@ function _ensureStatblockCreatorModal() {
       _sbCreatorDraft.tab = SB_CREATOR_TABS[idx + 1].id;
       _renderStatblockCreator({ preserveScroll: false });
       getElementById("sbCreatorBody")?.scrollTo({ top: 0 });
+      triggerAurebeshDecodeFlash(getElementById("sbCreatorBody") || getElementById("sbCreatorTabs"));
     }
   });
 
@@ -4704,7 +4705,7 @@ function _ensureStatblockCreatorModal() {
       })
       .catch(err => {
         if (typeof notice !== "undefined") notice = err?.message || "Could not save statblock.";
-        if (typeof render === "function") render();
+        render();
       });
   });
 
@@ -4837,7 +4838,7 @@ function _sbCreatorChoicePicker({
         }
       });
       bodyWrap.append(chips.element || chips);
-    } else if (typeof createSearchablePicker === "function") {
+    } else {
       const picker = createSearchablePicker({
         options,
         value: value || "",
@@ -5403,15 +5404,11 @@ function _renderSbTabCombat(body, d) {
     const calc = sbCreatorComputeHitDice(d.size, d.hpDiceCount, d.scores.Constitution, d.hpDieSize);
     const flatDisp = calc.flat === 0 ? "" : (calc.flat > 0 ? ` + ${calc.flat}` : ` \u2212 ${Math.abs(calc.flat)}`);
     hdPreview.replaceChildren();
-    if (typeof renderFormulaBanner === "function") {
-      renderFormulaBanner(hdPreview, {
-        rule: `${calc.count}d${calc.die} + ${calc.count} × Constitution modifier`,
-        equation: `${calc.count}d${calc.die}${flatDisp}`,
-        total: `${calc.average} HP`
-      });
-    } else {
-      hdPreview.textContent = `${calc.count}d${calc.die}${flatDisp} = ${calc.average} HP`;
-    }
+    renderFormulaBanner(hdPreview, {
+      rule: `${calc.count}d${calc.die} + ${calc.count} × Constitution modifier`,
+      equation: `${calc.count}d${calc.die}${flatDisp}`,
+      total: `${calc.average} HP`
+    });
     if (applyToHp) {
       d.hpAverage = calc.average;
       d.hpFormula = calc.formula;
@@ -5433,6 +5430,16 @@ function _renderSbTabCombat(body, d) {
     (() => { const w = document.createElement("label"); w.className = "sbCreatorMiniField"; appendText(w, "span", "Die"); w.append(hdDieSel); return w; })()
   );
   refreshHdCalc(false);
+
+  const deathSavesLabel = document.createElement("label");
+  deathSavesLabel.className = "sbCreatorInlineCheck";
+  const deathSavesChk = _sbCreatorMakeInput("checkbox", "", { id: "sbCrUsesDeathSaves" });
+  deathSavesChk.checked = Boolean(d.usesDeathSaves);
+  deathSavesChk.addEventListener("change", () => {
+    d.usesDeathSaves = deathSavesChk.checked;
+  });
+  deathSavesLabel.append(deathSavesChk, document.createTextNode("Uses death saving throws"));
+  hpCard.append(deathSavesLabel);
 
   // Speeds Card
   const spdCard = appendText(body, "div", "");
@@ -5890,10 +5897,9 @@ function _renderSbTabDefenses(body, d) {
         if (idx >= 0) d.languages.splice(idx, 1);
         else d.languages.push(lang);
         renderLangList();
-        const esc = typeof escapeCssAttrValue === "function" ? escapeCssAttrValue(lang) : String(lang).replace(/["\\]/g, "\\$&");
+        const esc = escapeCssAttrValue(lang);
         const nextBtn = langChips.querySelector(`.pickerChip[data-sb-lang="${esc}"]`);
-        if (typeof focusVisibleElement === "function") focusVisibleElement(nextBtn);
-        else nextBtn?.focus({ preventScroll: true });
+        focusVisibleElement(nextBtn);
       });
     }
   };
@@ -9058,9 +9064,7 @@ function _renderSbTabCasting(body, d) {
             if (metaParts.length) appendText(nameBtn, "small", metaParts.join(" · ")).className = "muted";
           }
           nameBtn.addEventListener("click", () => {
-            if (typeof openRuleElement === "function") {
-              openRuleElement({ kind: "power", name: pName }, { trigger: nameBtn, readOnly: true });
-            }
+            openRuleElement({ kind: "power", name: pName }, { trigger: nameBtn, readOnly: true });
           });
           const rmPBtn = appendText(pRow, "button", "×");
           rmPBtn.type = "button";
@@ -9688,9 +9692,7 @@ function _renderStatblockCreator(opts = {}) {
         d.tab = tab.id;
         _renderStatblockCreator({ preserveScroll: false, focusOverride: { kind: "tab", tab: tab.id } });
         getElementById("sbCreatorBody")?.scrollTo({ top: 0 });
-        if (typeof triggerAurebeshDecodeFlash === "function") {
-          triggerAurebeshDecodeFlash(getElementById("sbCreatorBody") || tabsEl);
-        }
+        triggerAurebeshDecodeFlash(getElementById("sbCreatorBody") || tabsEl);
       });
       const opt = document.createElement("option");
       opt.value = tab.id;
@@ -9703,9 +9705,7 @@ function _renderStatblockCreator(opts = {}) {
       d.tab = mobSel.value;
       _renderStatblockCreator({ preserveScroll: false, focusOverride: { kind: "id", id: "sbCreatorMobileTabSelect" } });
       getElementById("sbCreatorBody")?.scrollTo({ top: 0 });
-      if (typeof triggerAurebeshDecodeFlash === "function") {
-        triggerAurebeshDecodeFlash(getElementById("sbCreatorBody") || tabsEl);
-      }
+      triggerAurebeshDecodeFlash(getElementById("sbCreatorBody") || tabsEl);
     });
     mobWrap.append(mobSel);
     tabsEl.append(mobWrap);

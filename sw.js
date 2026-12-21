@@ -1,4 +1,4 @@
-const cacheName = "sw5e-character-viewer-v1827";
+const cacheName = "sw5e-character-viewer-v2068";
 const shell = [
   "./index.html", "./styles/sheet.css", "./styles/gm.css", "./manifest.webmanifest",
   "./icons/sw5e-logo-icon.svg", "./icons/sw5e-logo.ico", "./icons/sw5e-logo-16.png", "./icons/sw5e-logo-32.png",
@@ -185,6 +185,8 @@ const DEFERRED_SHELL_PATHS = new Set([
   "./application/collections.js",
   "./application/combat-options.js",
   "./application/rests.js",
+  "./application/consumables.js",
+  "./application/active-effects.js",
   "./application/turn-economy.js",
   "./application/animated-weapon-picker.js",
   "./application/import-dialog.js",

@@ -48,8 +48,7 @@ function _lvlNorm(v) {
 
 function _lvlSource(raw) {
   if (!raw) return "";
-  if (typeof formatSourceBook === "function") return String(formatSourceBook(raw) || "").trim();
-  return String(raw).trim();
+  return String(formatSourceBook(raw) || "").trim();
 }
 
 function _lvlSigned(n) {
@@ -156,7 +155,7 @@ function _lvlFeatAbilityOptions(rule) {
 
 function _lvlFeatPowerSpec(rule, targetLevel) {
   if (!rule) return null;
-  const ck = typeof featChoiceKind === "function" ? featChoiceKind(rule) : "";
+  const ck = featChoiceKind(rule);
   if (ck !== "forcePowers" && ck !== "techPowers") return null;
   const powerType = ck === "forcePowers" ? "Force" : "Tech";
   const cs = rule.choiceSpec || {};
@@ -229,7 +228,7 @@ function _lvlCanPickFeatPower(spec, selectedNames, powerRuleObj) {
 
 function _lvlFeatChoiceOptions(rule, profile, session) {
   if (!rule) return [];
-  const ck = typeof featChoiceKind === "function" ? featChoiceKind(rule) : "";
+  const ck = featChoiceKind(rule);
   if (ck === "forcePowers" || ck === "techPowers") return [];
   const cs = (rule.choiceSpec && (Number(rule.choiceSpec.count) || 1) <= 1) ? rule.choiceSpec : null;
   let opts = [];
@@ -294,7 +293,7 @@ function _lvlFeatExtraOptions(extraSpec, profile, session, currentSelection = []
 }
 
 function _lvlFeatAbilityCapStatus(ability, profile, session) {
-  const scores = typeof effectiveScores === "function" ? effectiveScores(profile, session) : (profile?.scores || {});
+  const scores = effectiveScores(profile, session);
   const cur = Number(scores[ability]) || 10;
   const atCap = cur >= LEVELER_ASI_CAP;
   const next = atCap ? cur : Math.min(LEVELER_ASI_CAP, cur + 1);
@@ -325,7 +324,7 @@ function _lvlPruneStaleSelections(draft, profile, session) {
 
 function _lvlPrimaryClassEntry(profile, session = null) {
   if (!profile || typeof profile !== "object") return null;
-  const list = typeof characterClasses === "function" ? characterClasses(profile, session) : [];
+  const list = characterClasses(profile, session);
   if (list.length) return list[0];
   if (profile.className) {
     const rec = _lvlClassRec(profile.className);
@@ -389,9 +388,7 @@ function _lvlFormatHitDicePools(pools) {
 }
 
 function _lvlParseNum(val) {
-  if (typeof parseNumericStat === "function") return parseNumericStat(val);
-  const m = String(val || "").match(/\d+/);
-  return m ? Number(m[0]) : 0;
+  return parseNumericStat(val);
 }
 
 function _lvlUniquePush(arr, name) {
@@ -518,7 +515,7 @@ function _lvlClassFeaturesAtLevel(cls, level) {
   const step = cls.levelChanges[String(level)];
   const raw = String(step?.Features || "").trim();
   if (!raw || raw === "—" || raw === "-") return [];
-  const parsed = typeof parsedClassFeatures === "function" ? parsedClassFeatures(cls.name) : new Map();
+  const parsed = parsedClassFeatures(cls.name);
   return raw.split(",").map(s => s.trim()).filter(Boolean).map(name => {
     const body = parsed.get(_lvlNorm(name)) || "";
     return { name, text: body };
@@ -572,7 +569,7 @@ function _lvlPruneDraftForState(draft, profile, session) {
 }
 
 function _lvlResolveTargetClass(profile, session, draft) {
-  const existing = typeof characterClasses === "function" ? characterClasses(profile, session) : [];
+  const existing = characterClasses(profile, session);
   const primary = existing[0] || _lvlPrimaryClassEntry(profile, session);
   if (!primary || !primary.name) return null;
   const requestedName = String(draft?.targetClassName || "").trim();
@@ -680,9 +677,7 @@ function buildLevelUpPreviewCharacter(profile, session, draft = null) {
     const cLvl = Math.max(1, Number(cItem.levels || cItem.level) || 1);
     const cArchName = String(cItem.archetype || nextSession.approaches?.[cItem.name] || (cItem.isStarting ? (nextSession.approach || nextProfile.approach || "") : "")).trim();
     const cArchRec = cArchName && typeof archetypeRecord === "function" ? archetypeRecord(cArchName, cItem.name) : null;
-    if (typeof classExtraAttackCount === "function") {
-      extraAttacks = Math.max(extraAttacks, classExtraAttackCount(cRec, cLvl, cArchRec));
-    }
+          extraAttacks = Math.max(extraAttacks, classExtraAttackCount(cRec, cLvl, cArchRec));
   }
   nextProfile.attacks = Math.max(Number(nextProfile.attacks) || 1, extraAttacks);
 
@@ -732,7 +727,7 @@ function buildLevelUpPreviewCharacter(profile, session, draft = null) {
         if (!nextProfile.scores || typeof nextProfile.scores !== "object") {
           nextProfile.scores = { ...nextProfile.baseScores };
         }
-        const preEff = typeof effectiveScores === "function" ? effectiveScores(profile, session) : (profile.scores || {});
+        const preEff = effectiveScores(profile, session);
         const addedByAb = {};
         for (const ab of picks) {
           const cur = Number(nextProfile.baseScores[ab]) || 10;
@@ -759,7 +754,7 @@ function buildLevelUpPreviewCharacter(profile, session, draft = null) {
           if (typeof syncFeatChoiceOption === "function") {
             syncFeatChoiceOption(nextSession, fRule, featRec.choice || "", featRec.multiChoice || []);
           } else {
-            const ck = typeof featChoiceKind === "function" ? featChoiceKind(fRule) : "";
+            const ck = featChoiceKind(fRule);
             const keyMap = { fightingStyle: "fightingStyles", fightingMastery: "fightingMasteries", lightsaberForm: "lightsaberForms" };
             const esKind = fRule.extraChoiceSpec?.kind === "lightsaberForms" ? "lightsaberForms" : "";
             const targetKey = keyMap[ck] || esKind;
@@ -857,7 +852,7 @@ function buildLevelUpPreviewCharacter(profile, session, draft = null) {
   }
 
   // 6. Multi-Die Hit Dice (session.hitDiceByDie) & Post-1st-Level HP Calculation
-  const beforeHdState = typeof hitDiceState === "function" ? hitDiceState(profile, session) : null;
+  const beforeHdState = hitDiceState(profile, session);
   const nextByDie = {};
   if (beforeHdState && Array.isArray(beforeHdState.pools)) {
     for (const p of beforeHdState.pools) nextByDie[p.key] = p.current;
@@ -867,14 +862,10 @@ function buildLevelUpPreviewCharacter(profile, session, draft = null) {
   const dieKey = "d" + hitDie;
   nextByDie[dieKey] = (Number(nextByDie[dieKey]) || 0) + 1;
   nextSession.hitDiceByDie = nextByDie;
-  if (typeof syncHitDiceTotal === "function") {
-    syncHitDiceTotal(nextSession, nextProfile);
-  } else {
-    nextSession.hitDice = (Number(nextSession.hitDice) || 0) + 1;
-  }
+      syncHitDiceTotal(nextSession, nextProfile);
 
-  const scoresBefore = typeof effectiveScores === "function" ? effectiveScores(profile, session) : (profile.scores || {});
-  const scoresAfter = typeof effectiveScores === "function" ? effectiveScores(nextProfile, nextSession) : (nextProfile.scores || {});
+  const scoresBefore = effectiveScores(profile, session);
+  const scoresAfter = effectiveScores(nextProfile, nextSession);
   const conModBefore = _lvlMod(scoresBefore.Constitution);
   const conModAfter = _lvlMod(scoresAfter.Constitution);
 
@@ -888,12 +879,10 @@ function buildLevelUpPreviewCharacter(profile, session, draft = null) {
   if (typeof reconcileCharacterChoices === "function") {
     reconcileCharacterChoices(nextProfile, nextSession, { markReconciled: true });
   }
-  if (typeof pruneStaleEffects === "function") {
-    pruneStaleEffects(nextProfile, nextSession);
-  }
+      pruneStaleEffects(nextProfile, nextSession);
 
-  const rawMaxBefore = typeof hitPointMaximum === "function" ? hitPointMaximum(profile, session) : Number(profile.hpDice);
-  const rawMaxAfter = typeof hitPointMaximum === "function" ? hitPointMaximum(nextProfile, nextSession) : Number(nextProfile.hpDice);
+  const rawMaxBefore = hitPointMaximum(profile, session);
+  const rawMaxAfter = hitPointMaximum(nextProfile, nextSession);
   const maxHpBefore = Number.isFinite(rawMaxBefore) ? rawMaxBefore : Math.max(1, Number(profile.hpDice) || 1);
   const maxHpAfter = Number.isFinite(rawMaxAfter) ? rawMaxAfter : Math.max(1, maxHpBefore + effectiveDieGain + conModAfter);
   const totalHpGain = Math.max(1, maxHpAfter - maxHpBefore);
@@ -905,15 +894,13 @@ function buildLevelUpPreviewCharacter(profile, session, draft = null) {
   nextSession.hp = Math.min(maxHpAfter, (Number(session.hp) || 0) + Math.max(0, maxHpAfter - maxHpBefore));
 
   const featureHpSources = [];
-  if (typeof resolveHpEffects === "function") {
-    const hpEff = resolveHpEffects(nextProfile, nextSession);
+      const hpEff = resolveHpEffects(nextProfile, nextSession);
     for (const s of (hpEff?.sources || [])) {
       if (Number.isFinite(s.perLevel) || Number.isFinite(s.perClassLevel)) {
         const rate = Number.isFinite(s.perClassLevel) ? s.perClassLevel : s.perLevel;
         if (rate) featureHpSources.push({ name: s.name, perLevel: rate });
       }
     }
-  }
   const spRec = typeof speciesRecord === "function" ? speciesRecord(nextProfile.species) : null;
   if (spRec?.hpPerLevel && !featureHpSources.some(s => _lvlNorm(s.name) === _lvlNorm(spRec.name))) {
     featureHpSources.push({ name: spRec.name, perLevel: spRec.hpPerLevel });
@@ -957,7 +944,7 @@ function computeLevelUpPlan(profile, session, draft = null) {
       visibleSteps: []
     };
   }
-  const existingClasses = typeof characterClasses === "function" ? characterClasses(profile, session) : [];
+  const existingClasses = characterClasses(profile, session);
   const primary = existingClasses[0] || _lvlPrimaryClassEntry(profile, session);
   if (!primary || !primary.name || !primary.record) {
     return {
@@ -978,7 +965,7 @@ function computeLevelUpPlan(profile, session, draft = null) {
       isMonster: false,
       isMaxLevel: true,
       fromLevel,
-      className: typeof formatClassSummary === "function" ? formatClassSummary(profile, session) : primary.name,
+      className: formatClassSummary(profile, session),
       cls: primary.record,
       existingClasses,
       reason: "This character has already reached the maximum Level 20.",
@@ -1004,9 +991,7 @@ function computeLevelUpPlan(profile, session, draft = null) {
   const multiclassOptions = _lvlAllClasses()
     .filter(c => !existingNormSet.has(_lvlNorm(c.name)))
     .map(c => {
-      const check = typeof checkMulticlassEligibility === "function"
-        ? checkMulticlassEligibility(profile, session, c.name)
-        : { eligible: true, requirementsText: "", reason: "" };
+      const check = checkMulticlassEligibility(profile, session, c.name);
       return {
         name: c.name,
         cls: c,
@@ -1018,7 +1003,7 @@ function computeLevelUpPlan(profile, session, draft = null) {
       };
     });
 
-  const targetMcCheck = isNewMulticlass && typeof checkMulticlassEligibility === "function"
+  const targetMcCheck = isNewMulticlass
     ? checkMulticlassEligibility(profile, session, cls.name)
     : { eligible: true, reason: "", requirementsText: "" };
   const multiclassBlocked = isNewMulticlass && !targetMcCheck.eligible;
@@ -1030,13 +1015,11 @@ function computeLevelUpPlan(profile, session, draft = null) {
     (target.existingEntry?.isStarting ? (session.approach || profile.approach || "") : "")
   ).trim();
   // Player's Handbook Ch. 6 Non-Stacking Feature Conflict Notices (Extra Attack / Unarmored Defense)
-  const nonStackingNotices = typeof checkMulticlassFeatureConflicts === "function"
-    ? checkMulticlassFeatureConflicts(profile, session, cls.name, targetClassLevelTo, _targetArchForConflict)
-    : [];
+  const nonStackingNotices = checkMulticlassFeatureConflicts(profile, session, cls.name, targetClassLevelTo, _targetArchForConflict);
 
   // Secondary-class multiclass proficiency choices (skills / tools)
   const mcProfSpec = isNewMulticlass ? (cls.multiclassProficiencyChoices || null) : null;
-  const trBefore = typeof effectiveTraining === "function" ? effectiveTraining(profile, session) : {};
+  const trBefore = effectiveTraining(profile, session);
   let mcEligibleSkills = [];
   let mcSkillBudget = 0;
   if (mcProfSpec && Number(mcProfSpec.skillCount) > 0) {
@@ -1055,7 +1038,7 @@ function computeLevelUpPlan(profile, session, draft = null) {
   let mcEligibleTools = [];
   let mcToolBudget = 0;
   if (mcProfSpec && Number(mcProfSpec.toolCount) > 0) {
-    const profsBefore = typeof characterProficiencies === "function" ? characterProficiencies(profile, session) : { tools: [] };
+    const profsBefore = characterProficiencies(profile, session);
     const knownTools = new Set((profsBefore.tools || []).map(t => _lvlNorm(t?.name || t)));
     mcEligibleTools = _lvlMulticlassToolPool(cls)
       .filter(t => !knownTools.has(_lvlNorm(t)))
@@ -1120,9 +1103,9 @@ function computeLevelUpPlan(profile, session, draft = null) {
   }
 
   // Casting deltas from castingStats on baseSim vs fullSim (multiclass-aware)
-  const castBefore = typeof castingStats === "function" ? castingStats(profile, session) : null;
-  const castBase = typeof castingStats === "function" ? castingStats(baseSim.profile, baseSim.session) : null;
-  const castAfter = typeof castingStats === "function" ? castingStats(fullSim.profile, fullSim.session) : null;
+  const castBefore = castingStats(profile, session);
+  const castBase = castingStats(baseSim.profile, baseSim.session);
+  const castAfter = castingStats(fullSim.profile, fullSim.session);
 
   const targetForceContrib = (castBase?.forceKnownByClass || []).find(c => _lvlNorm(c.className) === _lvlNorm(cls.name));
   const forceCapBefore = Number(castBefore?.forceKnownCap) || 0;
@@ -1151,9 +1134,9 @@ function computeLevelUpPlan(profile, session, draft = null) {
   const featExtraSpec = featRuleObj ? _lvlFeatExtraSpec(featRuleObj, baseSim.profile, baseSim.session) : null;
 
   // Superiority & Combat Options deltas (multiclass-aware: avoid surfacing another class's backlog on unrelated class level-ups)
-  const supBefore = typeof superiorityStats === "function" ? superiorityStats(profile, session) : null;
-  const supBase = typeof superiorityStats === "function" ? superiorityStats(baseSim.profile, baseSim.session) : null;
-  const supAfter = typeof superiorityStats === "function" ? superiorityStats(fullSim.profile, fullSim.session) : null;
+  const supBefore = superiorityStats(profile, session);
+  const supBase = superiorityStats(baseSim.profile, baseSim.session);
+  const supAfter = superiorityStats(fullSim.profile, fullSim.session);
   const isMulticlassSheet = isNewMulticlass || existingClasses.length > 1;
   const supCapBefore = Number(supBefore?.knownCap) || 0;
   const supCapBase = Number(supBase?.knownCap) || 0;
@@ -1224,7 +1207,7 @@ function computeLevelUpPlan(profile, session, draft = null) {
     ? expectedClassExpertiseCount(cls.name, targetClassLevelFrom) : 0;
   const expAfter = typeof expectedClassExpertiseCount === "function"
     ? expectedClassExpertiseCount(cls.name, targetClassLevelTo) : 0;
-  const trBase = typeof effectiveTraining === "function" ? effectiveTraining(baseSim.profile, baseSim.session) : {};
+  const trBase = effectiveTraining(baseSim.profile, baseSim.session);
   const expGain = Math.max(0, expAfter - expBefore);
   const eligibleExpertiseSkills = Object.keys(trBase)
     .filter(sk => Number(trBase[sk]) >= 1 && Number(trBase[sk]) < 2)
@@ -1232,8 +1215,8 @@ function computeLevelUpPlan(profile, session, draft = null) {
   const expertiseBudget = Math.min(expGain, eligibleExpertiseSkills.length);
   const expertiseRemaining = Math.max(0, expertiseBudget - (d.newExpertiseSkills || []).length);
 
-  const hdBefore = typeof hitDiceState === "function" ? hitDiceState(profile, session) : null;
-  const hdAfter = typeof hitDiceState === "function" ? hitDiceState(fullSim.profile, fullSim.session) : null;
+  const hdBefore = hitDiceState(profile, session);
+  const hdAfter = hitDiceState(fullSim.profile, fullSim.session);
 
   // Step completion checks
   const hpComplete = !multiclassBlocked;
@@ -1243,12 +1226,12 @@ function computeLevelUpPlan(profile, session, draft = null) {
     if (d.asiMode === "asi") return Array.isArray(d.asiPicks) && d.asiPicks.length === 2;
     if (d.asiMode === "feat") {
       if (!featRuleObj) return false;
-      if (typeof checkFeatPrerequisite === "function" && !checkFeatPrerequisite((preAsiSim || baseSim).profile, (preAsiSim || baseSim).session, featRuleObj).met) {
+      if (!checkFeatPrerequisite((preAsiSim || baseSim).profile, (preAsiSim || baseSim).session, featRuleObj).met) {
         return false;
       }
       const abOpts = _lvlFeatAbilityOptions(featRuleObj);
       if (abOpts.length > 1 && !d.featAbilityChoice) return false;
-      const ck = typeof featChoiceKind === "function" ? featChoiceKind(featRuleObj) : "";
+      const ck = featChoiceKind(featRuleObj);
       const isPow = ck === "forcePowers" || ck === "techPowers";
       const mainOpts = !isPow ? _lvlFeatChoiceOptions(featRuleObj, baseSim.profile, baseSim.session) : [];
       if (!isPow && mainOpts.length > 0 && !d.featChoice) return false;
@@ -1272,9 +1255,7 @@ function computeLevelUpPlan(profile, session, draft = null) {
     const combinedKnown = [...new Set([...(baseSim.session.powers || []), ...(newPicks || [])])];
     return baseList.map(nm => {
       const rec = _lvlPowerRec(nm);
-      const deps = typeof findDependentPowers === "function"
-        ? findDependentPowers(baseSim.profile, baseSim.session, rec.name, { knownPowers: combinedKnown })
-        : [];
+      const deps = findDependentPowers(baseSim.profile, baseSim.session, rec.name, { knownPowers: combinedKnown });
       return {
         name: rec.name,
         level: Number(rec.level) || 0,
@@ -1289,17 +1270,15 @@ function computeLevelUpPlan(profile, session, draft = null) {
     const fKey = _lvlNorm(fromName);
     postRemSession.powers = [...new Set([...(postRemSession.powers || []).filter(n => _lvlNorm(n) !== fKey), ...(newPicks || [])])];
     const knownAfterRem = new Set(postRemSession.powers.map(n => _lvlNorm(n)));
-    const bypassPrereqs = typeof isPrerequisitesDisabled === "function" && isPrerequisitesDisabled(baseSim.profile, postRemSession);
+    const bypassPrereqs = isPrerequisitesDisabled(baseSim.profile, postRemSession);
     return _lvlPowerCatalog()
       .filter(p => {
         if (p.type !== powerType) return false;
         if (!bypassPrereqs && (Number(p.level) || 0) > maxLvl) return false;
         const pk = _lvlNorm(p.name);
         if (pk === fKey || knownAfterRem.has(pk)) return false;
-        if (typeof checkPowerPrerequisite === "function") {
-          const pr = checkPowerPrerequisite(baseSim.profile, postRemSession, p);
+                  const pr = checkPowerPrerequisite(baseSim.profile, postRemSession, p);
           if (!pr.met) return false;
-        }
         return true;
       })
       .sort((a, b) => (Number(a.level) - Number(b.level)) || a.name.localeCompare(b.name));
@@ -1316,9 +1295,7 @@ function computeLevelUpPlan(profile, session, draft = null) {
   const swapManeuverFromCandidates = (supCapBase > supCapBefore)
     ? (Array.isArray(session?.maneuvers) ? session.maneuvers : []).map(nm => {
         const combinedM = [...new Set([...(baseSim.session.maneuvers || []), ...(d.newManeuvers || [])])];
-        const deps = typeof findDependentManeuvers === "function"
-          ? findDependentManeuvers(baseSim.profile, baseSim.session, nm, { knownManeuvers: combinedM })
-          : [];
+        const deps = findDependentManeuvers(baseSim.profile, baseSim.session, nm, { knownManeuvers: combinedM });
         return { name: nm, locked: deps.length > 0, reason: deps.length ? ("Required by " + deps.join(", ")) : "" };
       }).sort((a, b) => a.name.localeCompare(b.name))
     : [];
@@ -1332,10 +1309,8 @@ function computeLevelUpPlan(profile, session, draft = null) {
     return _lvlManeuverCatalog().filter(m => {
       const mk = _lvlNorm(m.name);
       if (mk === fKey || knownM.has(mk)) return false;
-      if (typeof checkCombatOptionPrerequisite === "function") {
-        const pr = checkCombatOptionPrerequisite(baseSim.profile, postRemSession, null, m);
+              const pr = checkCombatOptionPrerequisite(baseSim.profile, postRemSession, null, m);
         if (!pr.met) return false;
-      }
       return true;
     }).sort((a, b) => a.name.localeCompare(b.name));
   })();
@@ -1350,9 +1325,7 @@ function computeLevelUpPlan(profile, session, draft = null) {
         })
         .map(nm => {
           const combinedO = [...new Set([...(baseSim.session.classOptions || []), ...(d.newClassOptions || [])])];
-          const deps = typeof findDependentClassOptions === "function"
-            ? findDependentClassOptions(baseSim.profile, baseSim.session, nm, { knownOptions: combinedO })
-            : [];
+          const deps = findDependentClassOptions(baseSim.profile, baseSim.session, nm, { knownOptions: combinedO });
           return { name: nm, locked: deps.length > 0, reason: deps.length ? ("Required by " + deps.join(", ")) : "" };
         })
         .sort((a, b) => a.name.localeCompare(b.name))
@@ -1367,10 +1340,8 @@ function computeLevelUpPlan(profile, session, draft = null) {
     return _lvlClassOptionsFor(cls.name).filter(opt => {
       const ok = _lvlNorm(opt.name);
       if (ok === fKey || knownO.has(ok)) return false;
-      if (typeof checkClassOptionPrerequisite === "function") {
-        const pr = checkClassOptionPrerequisite(baseSim.profile, postRemSession, opt);
+              const pr = checkClassOptionPrerequisite(baseSim.profile, postRemSession, opt);
         if (!pr.met) return false;
-      }
       return true;
     }).sort((a, b) => a.name.localeCompare(b.name));
   })();
@@ -1427,8 +1398,8 @@ function computeLevelUpPlan(profile, session, draft = null) {
     ? auditCharacterCompleteness(fullSim.profile, fullSim.session).filter(it => it.severity !== "info")
     : [];
 
-  const classSummaryBefore = typeof formatClassSummary === "function" ? formatClassSummary(profile, session) : primary.name;
-  const classSummaryAfter = typeof formatClassSummary === "function" ? formatClassSummary(fullSim.profile, fullSim.session) : cls.name;
+  const classSummaryBefore = formatClassSummary(profile, session);
+  const classSummaryAfter = formatClassSummary(fullSim.profile, fullSim.session);
 
   return {
     eligible: true,
@@ -1542,8 +1513,7 @@ function toggleLevelerPower(draft, powerName, poolKind, profile, session) {
   if (existingIdx >= 0) {
     targetArr.splice(existingIdx, 1);
     const cascaded = [];
-    if (typeof findDependentPowers === "function") {
-      const queue = [pRule.name];
+          const queue = [pRule.name];
       while (queue.length) {
         const cur = queue.shift();
         const deps = findDependentPowers(profile, session, cur, { knownPowers: targetArr });
@@ -1556,7 +1526,6 @@ function toggleLevelerPower(draft, powerName, poolKind, profile, session) {
           }
         }
       }
-    }
     draft.ui.autoUnlockNotice = cascaded.length
       ? ("Removed " + pRule.name + " and dependent selection" + (cascaded.length > 1 ? "s" : "") + ": " + cascaded.join(", ") + ".")
       : "";
@@ -1578,8 +1547,7 @@ function toggleLevelerPower(draft, powerName, poolKind, profile, session) {
   const poolMaxLvl = poolKind === "feat"
     ? (plan.featPowerSpec ? plan.featPowerSpec.maxLevel : 0)
     : (poolKind === "tech" ? plan.maxTechLevel : plan.maxForceLevel);
-  if (typeof resolvePrerequisiteChain === "function") {
-    const chain = resolvePrerequisiteChain("power", pRule.name, plan.preview.profile, plan.preview.session, {
+      const chain = resolvePrerequisiteChain("power", pRule.name, plan.preview.profile, plan.preview.session, {
       remainingBudget: remaining,
       maxLevel: poolMaxLvl
     });
@@ -1591,12 +1559,6 @@ function toggleLevelerPower(draft, powerName, poolKind, profile, session) {
     const noticeTxt = typeof formatPrerequisiteChainNotice === "function" ? formatPrerequisiteChainNotice(chain) : "";
     draft.ui.autoUnlockNotice = noticeTxt;
     return { ok: true, added: toAdd, notice: noticeTxt, chain };
-  }
-
-  if (remaining <= 0) return { ok: false, reason: "Power budget for this level is full." };
-  _lvlUniquePush(targetArr, pRule.name);
-  draft.ui.autoUnlockNotice = "";
-  return { ok: true, added: [pRule.name], notice: "" };
 }
 
 function toggleLevelerClassOption(draft, optName, profile, session) {
@@ -1608,8 +1570,7 @@ function toggleLevelerClassOption(draft, optName, profile, session) {
     return { ok: true, removed: true, name: optName };
   }
   const plan = computeLevelUpPlan(profile, session, draft);
-  if (typeof resolvePrerequisiteChain === "function") {
-    const chain = resolvePrerequisiteChain("classOption", optName, plan.preview.profile, plan.preview.session, {
+      const chain = resolvePrerequisiteChain("classOption", optName, plan.preview.profile, plan.preview.session, {
       remainingBudget: plan.customizationsRemaining
     });
     if (!chain.canSelect) return { ok: false, reason: chain.reason || "Prerequisites not met." };
@@ -1618,10 +1579,6 @@ function toggleLevelerClassOption(draft, optName, profile, session) {
     const noticeTxt = typeof formatPrerequisiteChainNotice === "function" ? formatPrerequisiteChainNotice(chain) : "";
     draft.ui.autoUnlockNotice = noticeTxt;
     return { ok: true, added: toAdd, notice: noticeTxt, chain };
-  }
-  if (plan.customizationsRemaining <= 0) return { ok: false, reason: "Customization budget is full." };
-  _lvlUniquePush(draft.newClassOptions, optName);
-  return { ok: true, added: [optName], notice: "" };
 }
 
 function toggleLevelerCombatOption(draft, kind, optName, profile, session) {
@@ -1642,8 +1599,7 @@ function toggleLevelerCombatOption(draft, kind, optName, profile, session) {
   }
   const plan = computeLevelUpPlan(profile, session, draft);
   const remaining = Number(plan[cfg.remKey]) || 0;
-  if (typeof resolvePrerequisiteChain === "function") {
-    const chain = resolvePrerequisiteChain(kind, optName, plan.preview.profile, plan.preview.session, {
+      const chain = resolvePrerequisiteChain(kind, optName, plan.preview.profile, plan.preview.session, {
       remainingBudget: remaining
     });
     if (!chain.canSelect) return { ok: false, reason: chain.reason || "Prerequisites not met." };
@@ -1652,10 +1608,6 @@ function toggleLevelerCombatOption(draft, kind, optName, profile, session) {
     const noticeTxt = typeof formatPrerequisiteChainNotice === "function" ? formatPrerequisiteChainNotice(chain) : "";
     draft.ui.autoUnlockNotice = noticeTxt;
     return { ok: true, added: toAdd, notice: noticeTxt, chain };
-  }
-  if (remaining <= 0) return { ok: false, reason: "Budget for this level is full." };
-  _lvlUniquePush(cfg.arr, optName);
-  return { ok: true, added: [optName], notice: "" };
 }
 
 function setLevelerSwap(draft, kind, fromName, toName, profile, session) {
@@ -1740,10 +1692,7 @@ function applyLevelUpToCharacter(character, draft) {
     session: structuredClone(plan.preview.session)
   };
   nextChar.session.levelHistory = [...prevHistory, historyEntry];
-  if (typeof normalizeLoadedCharacter === "function") {
-    return normalizeLoadedCharacter(nextChar) || nextChar;
-  }
-  return nextChar;
+      return normalizeLoadedCharacter(nextChar) || nextChar;
 }
 
 function rollbackLevelUpOnCharacter(character) {
@@ -1759,10 +1708,7 @@ function rollbackLevelUpOnCharacter(character) {
     session: structuredClone(last.snapshot.session)
   };
   restored.session.levelHistory = remainingHistory;
-  if (typeof normalizeLoadedCharacter === "function") {
-    return normalizeLoadedCharacter(restored) || restored;
-  }
-  return restored;
+      return normalizeLoadedCharacter(restored) || restored;
 }
 
 function applyLevelUpToState(draft = null) {
@@ -1771,13 +1717,7 @@ function applyLevelUpToState(draft = null) {
   const plan = computeLevelUpPlan(app.character.profile, app.character.session, d);
   if (!plan.eligible || plan.multiclassBlocked) return false;
   const label = "Leveled up " + (app.character.profile.name || "character") + " to Level " + plan.toLevel;
-  if (typeof transact === "function") {
-    transact(label, ch => applyLevelUpToCharacter(ch, d) || ch);
-  } else {
-    const next = applyLevelUpToCharacter(app.character, d);
-    if (!next) return false;
-    app.character = next;
-  }
+      transact(label, ch => applyLevelUpToCharacter(ch, d) || ch);
   resetLevelerDraft(app.character.profile, app.character.session);
   return true;
 }
@@ -1788,13 +1728,7 @@ function rollbackLastLevelUp() {
   if (!history.length) return false;
   const targetLvl = history[history.length - 1].fromLevel || Math.max(1, (Number(app.character.profile?.level) || 2) - 1);
   const label = "Leveled down to Level " + targetLvl;
-  if (typeof transact === "function") {
-    transact(label, ch => rollbackLevelUpOnCharacter(ch) || ch);
-  } else {
-    const prev = rollbackLevelUpOnCharacter(app.character);
-    if (!prev) return false;
-    app.character = prev;
-  }
+      transact(label, ch => rollbackLevelUpOnCharacter(ch) || ch);
   resetLevelerDraft(app.character.profile, app.character.session);
   return true;
 }
@@ -1842,26 +1776,16 @@ function _ensureLevelerModal() {
   document.body.appendChild(dlg);
 
   const closeBtn = dlg.querySelector("#closeLeveler");
-  if (typeof wireDialogDismissal === "function") {
-    wireDialogDismissal(dlg, closeBtn);
-  } else {
-    closeBtn.addEventListener("click", () => dlg.close());
-  }
+      wireDialogDismissal(dlg, closeBtn);
   dlg.addEventListener("close", () => {
     const trig = _levelerTrigger;
     _levelerTrigger = null;
-    if (typeof restoreDialogFocus === "function") {
-      restoreDialogFocus(trig);
-    } else if (trig && typeof trig.focus === "function") {
-      try { trig.focus({ preventScroll: true }); } catch { /* ignore */ }
-    }
+          restoreDialogFocus(trig);
   });
 
   dlg.querySelector("#levelerEditBuildBtn").addEventListener("click", () => {
     dlg.close();
-    if (typeof openAndFocusBinderTab === "function") {
-      openAndFocusBinderTab("class");
-    }
+          openAndFocusBinderTab("class");
   });
 
   dlg.querySelector("#levelerRollbackBtn").addEventListener("click", () => {
@@ -1916,9 +1840,7 @@ function _lvlInterp(text, previewChar = null) {
   if (!raw || !raw.includes("{")) return raw;
   const prof = previewChar?.profile || (typeof app !== "undefined" ? app?.character?.profile : null);
   const sess = previewChar?.session || (typeof app !== "undefined" ? app?.character?.session : null);
-  if (typeof safeInterpolateRuleTokens === "function") return safeInterpolateRuleTokens(raw, prof, sess);
-  if (typeof interpolateRuleTokens === "function") return interpolateRuleTokens(raw, prof, sess);
-  return raw;
+  return safeInterpolateRuleTokens(raw, prof, sess);
 }
 
 function _levelerOptionPreview(optName, kind = "", opts = null) {
@@ -1931,7 +1853,7 @@ function _levelerOptionPreviewRaw(optName, kind = "", opts = null) {
   if (normKind === "class" || normKind === "multiclass") {
     const cls = typeof classRecord === "function" ? classRecord(optName) : null;
     if (cls) {
-      const preText = normKind === "multiclass" && typeof formatMulticlassPrerequisites === "function"
+      const preText = normKind === "multiclass"
         ? formatMulticlassPrerequisites(cls)
         : "";
       const mcProfs = normKind === "multiclass" && Array.isArray(cls.multiclassProficiencies) && cls.multiclassProficiencies.length
@@ -2046,7 +1968,7 @@ function _createLevelerChoicePicker({
   const selArr = Array.isArray(selected) ? selected.filter(Boolean) : (selected ? [selected] : []);
   const multi = count > 1;
   const resolvedPreview = getPreview || (opt => _levelerOptionPreview(opt, kind, previewOpts));
-  const hasSkillOpts = typeof skillMetadata === "function" && options.some(o => Boolean(skillMetadata(o)));
+  const hasSkillOpts = options.some(o => Boolean(skillMetadata(o)));
   const resolvedSummary = getSummary || (
     typeof summaryForGrantKind === "function" && (kind || hasSkillOpts)
       ? (opt => summaryForGrantKind(kind, opt))
@@ -2068,7 +1990,7 @@ function _createLevelerChoicePicker({
   const renderPickerBody = () => {
     const bodyWrap = document.createElement("div");
     bodyWrap.className = "creatorInlinePickerBody";
-    if (!forceSearchable && options.length <= 14 && typeof createChoiceChipGroup === "function") {
+    if (!forceSearchable && options.length <= 14) {
       const chipGroup = createChoiceChipGroup({
         options,
         selected: selArr,
@@ -2095,7 +2017,7 @@ function _createLevelerChoicePicker({
       });
       if (multi) chipGroup.sync(selArr, { atCap: selArr.length >= count });
       bodyWrap.append(chipGroup.element);
-    } else if (typeof createSearchablePicker === "function") {
+    } else {
       const picker = createSearchablePicker({
         options,
         selected: selArr,
@@ -2222,7 +2144,7 @@ function _lvlCreateSymmetryRow({
     for (const [k, v] of Object.entries(dataset)) row.dataset[k] = v;
   }
 
-  const hasArt = Boolean(artwork && typeof createArtworkFigure === "function");
+  const hasArt = Boolean(artwork);
   const inspectBtn = _lvlEl("button", "creatorPickMain rowTrigger" + (hasArt ? " creatorPickMain--withArt" : ""));
   inspectBtn.type = "button";
   inspectBtn.setAttribute("aria-label", mainTitle + ". Inspect full rules.");
@@ -2246,7 +2168,7 @@ function _lvlCreateSymmetryRow({
   }
   inspectBtn.append(textWrap);
   inspectBtn.addEventListener("click", () => {
-    if (inspectTarget && typeof openRuleElement === "function") {
+    if (inspectTarget) {
       openRuleElement(inspectTarget, {
         trigger: inspectBtn,
         readOnly: true,
@@ -2319,7 +2241,7 @@ function _renderLevelerStepper(plan, draft) {
       const changed = draft.stepId !== st.id;
       draft.stepId = st.id;
       renderLevelerModal();
-      if (changed && typeof triggerAurebeshDecodeFlash === "function") {
+      if (changed) {
         const activeBtn = document.querySelector('#levelerStepper .creatorStepBtn.is-current');
         if (activeBtn) triggerAurebeshDecodeFlash(activeBtn, { cooldownMs: 0 });
       }
@@ -2357,7 +2279,7 @@ function _renderLevelerHpStep(body, plan, draft) {
     _lvlEl("span", "levelerPill", "Total Level " + plan.fromLevel + " → " + plan.toLevel)
   );
   clsCard.append(clsHead);
-  const prereqsBypassed = typeof isPrerequisitesDisabled === "function" && isPrerequisitesDisabled(plan.preview?.profile || app.character?.profile, plan.preview?.session || app.character?.session);
+  const prereqsBypassed = isPrerequisitesDisabled(plan.preview?.profile || app.character?.profile, plan.preview?.session || app.character?.session);
   clsCard.append(_lvlEl("p", "muted levelerMetaLine", prereqsBypassed
     ? "Advance an existing class or select Add another class (Multiclass) — prerequisites are currently bypassed (house rule)."
     : "Advance an existing class or select Add another class (Multiclass) — Player's Handbook Ch. 6 ability prerequisites apply to both current and new classes."));
@@ -2477,7 +2399,7 @@ function _renderLevelerHpStep(body, plan, draft) {
     heroMain.append(_lvlEl("p", "muted levelerMetaLine", metaParts.join(" · ")));
   }
   heroRow.append(heroMain);
-  if (plan.className && typeof resolveClassArtwork === "function" && typeof createArtworkFigure === "function") {
+  if (plan.className) {
     const lvlArt = resolveClassArtwork(plan.className);
     if (lvlArt) {
       const artHost = _lvlEl("div", "swArtSlot swArtSlot--leveler");
@@ -2599,9 +2521,7 @@ function _renderLevelerHpStep(body, plan, draft) {
     featCard.append(_lvlEl("h3", "", "New " + plan.className + " Level " + plan.targetClassLevelTo + " Features"));
     for (const f of plan.newFeatures) {
       const rawText = f.text || ("Unlocked at Level " + plan.targetClassLevelTo + " " + plan.className + ".");
-      const cleanText = typeof stripRedundantArchetypeHeader === "function"
-        ? stripRedundantArchetypeHeader(rawText, plan.className)
-        : rawText;
+      const cleanText = stripRedundantArchetypeHeader(rawText, plan.className);
       _appendLevelerFeatureCard(featCard, f.name, plan.className + " L" + plan.targetClassLevelTo, cleanText, "levelerFeatureCard", plan.preview);
     }
     body.append(featCard);
@@ -2610,30 +2530,7 @@ function _renderLevelerHpStep(body, plan, draft) {
 
 function _appendLevelerFeatureCard(parent, title, badgeText, rulesText, extraClass = "levelerFeatureCard", previewChar = null) {
   rulesText = _lvlInterp(rulesText, previewChar);
-  if (typeof appendOpenFeatureCard === "function") {
-    return appendOpenFeatureCard(parent, title, badgeText, rulesText, { extraClass });
-  }
-  const card = document.createElement("article");
-  card.className = "binderFeatureCard" + (extraClass ? (" " + extraClass) : "");
-  const head = document.createElement("div");
-  head.className = "binderFeatureHead";
-  const titleWrap = document.createElement("div");
-  titleWrap.className = "binderFeatureTitleRow";
-  const h4 = document.createElement("h4");
-  h4.className = "binderFeatureTitle";
-  h4.textContent = title;
-  titleWrap.append(h4);
-  if (badgeText) titleWrap.append(_lvlEl("span", "featureLevel", badgeText));
-  head.append(titleWrap);
-  card.append(head);
-  if (rulesText) {
-    const bodyEl = _lvlEl("div", "binderFeatureBody");
-    if (typeof appendRules === "function") appendRules(bodyEl, rulesText);
-    else bodyEl.textContent = rulesText;
-    card.append(bodyEl);
-  }
-  parent.append(card);
-  return card;
+      return appendOpenFeatureCard(parent, title, badgeText, rulesText, { extraClass });
 }
 
 function _renderLevelerArchetypeStep(body, plan, draft) {
@@ -2694,9 +2591,7 @@ function _renderLevelerArchetypeStep(body, plan, draft) {
       const subParts = Array.isArray(arch.features) && arch.features.length
         ? ["Features: " + arch.features.slice(0, 5).join(", ")]
         : [];
-      const archRowArt = typeof resolveArchetypeArtwork === "function"
-        ? resolveArchetypeArtwork(arch.name, plan.className)
-        : null;
+      const archRowArt = resolveArchetypeArtwork(arch.name, plan.className);
       const row = _lvlCreateSymmetryRow({
         dataset: { archetype: arch.name },
         isSelected: isSel,
@@ -2734,8 +2629,7 @@ function _renderLevelerArchetypeStep(body, plan, draft) {
         _lvlEl("h3", "", selArch.name + " — Feature Preview (" + _lvlSource(selArch.source) + ")")
       );
       prevHead.append(prevTitle);
-      if (typeof resolveArchetypeArtwork === "function" && typeof createArtworkFigure === "function") {
-        const selArt = resolveArchetypeArtwork(selArch.name, plan.className);
+              const selArt = resolveArchetypeArtwork(selArch.name, plan.className);
         if (selArt) {
           const artHost = _lvlEl("div", "swArtSlot swArtSlot--leveler");
           artHost.id = "levelerArchetypeArtwork";
@@ -2749,17 +2643,14 @@ function _renderLevelerArchetypeStep(body, plan, draft) {
             prevHead.append(artHost);
           }
         }
-      }
       prevCard.append(prevHead);
-      const parsed = typeof parsedArchetypeFeatures === "function" ? parsedArchetypeFeatures(selArch.name, plan.className) : new Map();
+      const parsed = parsedArchetypeFeatures(selArch.name, plan.className);
       const feats = Array.isArray(selArch.features) && selArch.features.length ? selArch.features : [...parsed.keys()];
       const unlocked = [];
       const upcoming = [];
       for (const fn of feats) {
         const rawTxt = parsed.get(_lvlNorm(fn)) || "";
-        const meta = typeof parseArchFeatureMeta === "function"
-          ? parseArchFeatureMeta(rawTxt, selArch.name)
-          : { unlockLevel: 0, badge: "", body: rawTxt };
+        const meta = parseArchFeatureMeta(rawTxt, selArch.name);
         const rec = { name: fn, badge: meta.badge, body: meta.body || rawTxt || "Archetype feature." };
         if (meta.unlockLevel > plan.targetClassLevelTo) upcoming.push(rec);
         else unlocked.push(rec);
@@ -2832,7 +2723,7 @@ function _renderLevelerAsiStep(body, plan, draft) {
     const preProf = (typeof app !== "undefined" && app?.character?.profile) ? app.character.profile : plan.baseSim.profile;
     const preSess = (typeof app !== "undefined" && app?.character?.session) ? app.character.session : plan.baseSim.session;
     const baseScores = preProf.baseScores || preProf.scores || {};
-    const curEffective = typeof effectiveScores === "function" ? effectiveScores(preProf, preSess) : baseScores;
+    const curEffective = effectiveScores(preProf, preSess);
     const picks = Array.isArray(draft.asiPicks) ? draft.asiPicks : [];
     const remaining = Math.max(0, 2 - picks.length);
 
@@ -2937,15 +2828,13 @@ function _renderLevelerAsiStep(body, plan, draft) {
     list.id = "levelerFeatList";
     for (const f of filtered) {
       const isSel = _lvlNorm(draft.featName) === _lvlNorm(f.name);
-      const alreadyOwned = ownedFeats.has(_lvlNorm(f.name)) && !(typeof isRepeatableFeat === "function" && isRepeatableFeat(f));
-      const featChain = (!alreadyOwned && typeof resolvePrerequisiteChain === "function")
+      const alreadyOwned = ownedFeats.has(_lvlNorm(f.name)) && !(isRepeatableFeat(f));
+      const featChain = (!alreadyOwned)
         ? resolvePrerequisiteChain("feat", f.name, preFeatProf, preFeatSess, { remainingBudget: 1 })
         : null;
       const prereq = featChain
         ? { met: featChain.canSelect, reason: featChain.reason }
-        : (typeof checkFeatPrerequisite === "function"
-            ? checkFeatPrerequisite(preFeatProf, preFeatSess, f)
-            : { met: true, reason: "" });
+        : (checkFeatPrerequisite(preFeatProf, preFeatSess, f));
       const blockedReason = alreadyOwned ? "Already owned" : (!prereq.met ? (prereq.reason || "Prerequisite not met") : "");
 
       const srcLbl = _lvlSource(f.source);
@@ -3027,7 +2916,7 @@ function _renderLevelerAsiStep(body, plan, draft) {
       }
 
       // Non-power single choice (Resilient, Total Reconstruction, Fighting Stylist, Fighting Master, Weapon Focused, etc.)
-      const ck = typeof featChoiceKind === "function" ? featChoiceKind(fRule) : "";
+      const ck = featChoiceKind(fRule);
       const isPowerFeat = ck === "forcePowers" || ck === "techPowers";
       const mainOpts = !isPowerFeat ? _lvlFeatChoiceOptions(fRule, plan.baseSim.profile, plan.baseSim.session) : [];
       if (!isPowerFeat && mainOpts.length) {
@@ -3185,7 +3074,7 @@ function _renderLevelerPowerPool(container, title, powerType, maxPowerLevel, bud
     bar.append(alignGroup);
   }
 
-  const bypassPowerPrereqs = typeof isPrerequisitesDisabled === "function" && isPrerequisitesDisabled(plan.preview?.profile, plan.preview?.session);
+  const bypassPowerPrereqs = isPrerequisitesDisabled(plan.preview?.profile, plan.preview?.session);
   const effectiveMaxPowerLevel = bypassPowerPrereqs ? 9 : maxPowerLevel;
   if (draft.ui.powerLevel && draft.ui.powerLevel !== "all" && Number(draft.ui.powerLevel) > effectiveMaxPowerLevel) {
     draft.ui.powerLevel = "all";
@@ -3243,7 +3132,7 @@ function _renderLevelerPowerPool(container, title, powerType, maxPowerLevel, bud
       if (!tc.ok) tierBlockedReason = tc.reason;
     }
     let chain = null;
-    if (!isSel && !tierBlockedReason && typeof resolvePrerequisiteChain === "function") {
+    if (!isSel && !tierBlockedReason) {
       chain = resolvePrerequisiteChain("power", p.name, plan.preview.profile, plan.preview.session, { remainingBudget: remaining, maxLevel: maxPowerLevel });
     }
     const disabled = !isSel && (Boolean(tierBlockedReason) || (chain ? !chain.canSelect : remaining <= 0));
@@ -3450,7 +3339,7 @@ function _renderLevelerCombatPool(container, title, kind, catalog, ownedSet, sel
     const isSel = selSet.has(_lvlNorm(item.name));
     if (ownedSet.has(_lvlNorm(item.name)) && !isSel) continue;
     let chain = null;
-    if (!isSel && typeof resolvePrerequisiteChain === "function") {
+    if (!isSel) {
       chain = resolvePrerequisiteChain(kind, item.name, plan.preview.profile, plan.preview.session, { remainingBudget: remaining });
     }
     const disabled = !isSel && (chain ? !chain.canSelect : remaining <= 0);
@@ -3555,7 +3444,7 @@ function _renderLevelerCustomizationsStep(body, plan, draft) {
     const isSel = selectedSet.has(_lvlNorm(opt.name));
     if (owned.has(_lvlNorm(opt.name)) && !isSel) continue;
     let chain = null;
-    if (!isSel && typeof resolvePrerequisiteChain === "function") {
+    if (!isSel) {
       chain = resolvePrerequisiteChain("classOption", opt.name, plan.preview.profile, plan.preview.session, {
         remainingBudget: plan.customizationsRemaining
       });
@@ -3615,7 +3504,7 @@ function _renderLevelerChoicesStep(body, plan, draft) {
       b.type = "button";
       b.dataset.mcSkill = sk;
       b.append(_lvlEl("span", "pickerChipLabel", sk));
-      const subTxt = typeof skillSummaryLine === "function" ? skillSummaryLine(sk) : "";
+      const subTxt = skillSummaryLine(sk);
       if (subTxt) b.append(_lvlEl("span", "pickerRowSub", subTxt));
       b.disabled = !isSel && plan.mcSkillRemaining <= 0;
       b.setAttribute("aria-pressed", String(isSel));
@@ -3671,12 +3560,12 @@ function _renderLevelerChoicesStep(body, plan, draft) {
         .map(p => p.name);
       opts = known3;
     }
-    const hasSkillOpts = typeof skillMetadata === "function" && opts.some(o => Boolean(skillMetadata(o)));
+    const hasSkillOpts = opts.some(o => Boolean(skillMetadata(o)));
     const chips = _lvlEl("div", hasSkillOpts ? "directChips has-summaries levelerChipRow" : "row wrap levelerChipRow");
     for (const opt of opts) {
       const curVal = draft.classChoices?.[ci.kind] || "";
       const isSel = _lvlNorm(curVal) === _lvlNorm(opt);
-      const subTxt = hasSkillOpts && typeof skillSummaryLine === "function" ? skillSummaryLine(opt) : "";
+      const subTxt = hasSkillOpts ? skillSummaryLine(opt) : "";
       const b = _lvlEl("button", "creatorChoiceBtn" + (isSel ? " is-selected" : ""), subTxt ? "" : opt);
       b.type = "button";
       b.dataset.classChoiceKind = ci.kind;
@@ -3699,7 +3588,7 @@ function _renderLevelerChoicesStep(body, plan, draft) {
     const card = _lvlEl("section", "creatorCard");
     card.append(_lvlEl("h3", "", ac.label || ac.key), _lvlEl("p", "muted", ac.note || "Choose your archetype feature option."));
     const rawOpts = Array.isArray(ac.options) ? ac.options : [];
-    const hasSkillOpts = typeof skillMetadata === "function" && rawOpts.some(o => Boolean(skillMetadata(typeof o === "string" ? o : (o.name || o.label || String(o)))));
+    const hasSkillOpts = rawOpts.some(o => Boolean(skillMetadata(typeof o === "string" ? o : (o.name || o.label || String(o)))));
     const chips = _lvlEl("div", hasSkillOpts ? "directChips has-summaries levelerChipRow" : "row wrap levelerChipRow");
     const count = Number(ac.count) || 1;
     const curVal = draft.archetypeChoices?.[ac.key];
@@ -3707,7 +3596,7 @@ function _renderLevelerChoicesStep(body, plan, draft) {
     for (const opt of rawOpts) {
       const lbl = typeof opt === "string" ? opt : (opt.name || opt.label || String(opt));
       const isSel = curArr.some(x => _lvlNorm(x) === _lvlNorm(lbl));
-      const subTxt = hasSkillOpts && typeof skillSummaryLine === "function" ? skillSummaryLine(lbl) : "";
+      const subTxt = hasSkillOpts ? skillSummaryLine(lbl) : "";
       const b = _lvlEl("button", "creatorChoiceBtn" + (isSel ? " is-selected" : ""), subTxt ? "" : lbl);
       b.type = "button";
       b.dataset.archChoiceKey = ac.key;
@@ -3749,7 +3638,7 @@ function _renderLevelerChoicesStep(body, plan, draft) {
       b.type = "button";
       b.dataset.expertiseSkill = sk;
       b.append(_lvlEl("span", "pickerChipLabel", sk));
-      const subTxt = typeof skillSummaryLine === "function" ? skillSummaryLine(sk) : "";
+      const subTxt = skillSummaryLine(sk);
       if (subTxt) b.append(_lvlEl("span", "pickerRowSub", subTxt));
       b.disabled = !isSel && plan.expertiseRemaining <= 0;
       b.setAttribute("aria-pressed", String(isSel));
@@ -3808,7 +3697,7 @@ function _renderLevelerReviewStep(body, plan, draft) {
   }
   if (plan.castAfter && (plan.castAfter.forceMax > (plan.castBefore?.forceMax || 0))) {
     const isMcForce = (plan.castAfter.forceKnownByClass || []).length > 1;
-    const hlcSuffix = (isMcForce && plan.castAfter.maxForceLevel >= 4 && typeof highLevelCastingMinLevel === "function")
+    const hlcSuffix = (isMcForce && plan.castAfter.maxForceLevel >= 4)
       ? (" · High-Level Casting L" + highLevelCastingMinLevel(plan.preview.profile, plan.preview.session, plan.castAfter) + "+")
       : "";
     const mcSuffix = isMcForce ? (" · Combined Caster L" + plan.castAfter.effectiveForceCasterLevel + hlcSuffix) : "";
@@ -3816,7 +3705,7 @@ function _renderLevelerReviewStep(body, plan, draft) {
   }
   if (plan.castAfter && (plan.castAfter.techMax > (plan.castBefore?.techMax || 0))) {
     const isMcTech = (plan.castAfter.techKnownByClass || []).length > 1;
-    const hlcSuffix = (isMcTech && plan.castAfter.maxTechLevel >= 4 && typeof highLevelCastingMinLevel === "function")
+    const hlcSuffix = (isMcTech && plan.castAfter.maxTechLevel >= 4)
       ? (" · High-Level Casting L" + highLevelCastingMinLevel(plan.preview.profile, plan.preview.session, plan.castAfter) + "+")
       : "";
     const mcSuffix = isMcTech ? (" · Combined Caster L" + plan.castAfter.effectiveTechCasterLevel + hlcSuffix) : "";
@@ -3970,10 +3859,8 @@ function _restoreLevelerFocus(dlg, snap) {
   const active = document.activeElement;
   if (active && dlg.contains(active) && !active.disabled && !active.hidden) return;
   const focusOpts = snap.selStart !== null ? { selectionStart: snap.selStart, selectionEnd: snap.selEnd } : {};
-  const tryFocus = (el) => (typeof focusVisibleElement === "function")
-    ? focusVisibleElement(el, focusOpts)
-    : Boolean(el && el.isConnected && !el.disabled && !el.hidden && typeof el.focus === "function" && (el.focus({ preventScroll: true }), true));
-  const esc = (v) => (typeof escapeCssAttrValue === "function") ? escapeCssAttrValue(v) : String(v).replace(/["\\]/g, "\\$&");
+  const tryFocus = (el) => focusVisibleElement(el, focusOpts);
+  const esc = (v) => escapeCssAttrValue(v);
   const focusRow = (selector) => {
     const row = dlg.querySelector(selector);
     if (!row) return false;
@@ -4057,7 +3944,7 @@ function renderLevelerModal() {
     if (plan.canLevelDown && plan.lastHistoryEntry) {
       card.append(_lvlEl("p", "", "You can safely roll back to Level " + plan.lastHistoryEntry.fromLevel + " using Level down below."));
     }
-    if (plan.isMaxLevel && typeof openEditClassesModal === "function") {
+    if (plan.isMaxLevel) {
       const respecActions = _lvlEl("div", "row wrap levelerMaxActions");
       const respecBtn = _lvlEl("button", "restPrimary", "Edit classes & multiclass");
       respecBtn.type = "button";

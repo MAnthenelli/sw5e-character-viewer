@@ -693,23 +693,23 @@ function _sbBrowserLoadIntoSheet(sb, asNewSlot, opts = {}) {
   }
 
   const ensureDeps = [];
-  if (typeof statblockToCharacter !== "function" && typeof loadLazyScript === "function") {
+  if (typeof statblockToCharacter !== "function") {
     ensureDeps.push(loadLazyScript("application/importers/statblock-importer.js"));
   }
-  if (typeof renderStatblockSheet !== "function" && typeof loadLazyScript === "function") {
+  if (typeof renderStatblockSheet !== "function") {
     ensureDeps.push(loadLazyScript("application/statblock-sheet.js"));
   }
 
   return Promise.all(ensureDeps).then(() => {
     if (typeof statblockToCharacter !== "function") {
       if (typeof notice !== "undefined") notice = "Could not load statblock converter.";
-      if (typeof render === "function") render();
+      render();
       return;
     }
     const charObj = statblockToCharacter(sb, { filename: (sb.id || "statblock") + ".statblock" });
     const hasCurrent = Boolean(typeof app !== "undefined" && app.character);
     const useNewSlot = !hasCurrent || Boolean(asNewSlot);
-    if (useNewSlot && typeof createCharacterSlot === "function") {
+    if (useNewSlot) {
       const prevSlotId = typeof app !== "undefined" ? app.activeSlotId : null;
       const prevChar = hasCurrent ? structuredClone(app.character) : null;
       const actionNotice = opts.explicitNewSlot
@@ -725,16 +725,16 @@ function _sbBrowserLoadIntoSheet(sb, asNewSlot, opts = {}) {
             previousCharacter: prevChar
           }
         });
-        if (typeof save === "function") save();
+        save();
       }
-      if (typeof render === "function") render();
-    } else if (typeof transact === "function") {
+      render();
+    } else {
       transact("Loaded statblock: " + sb.name, () => charObj);
     }
     getElementById("characterName")?.focus();
   }).catch(() => {
     if (typeof notice !== "undefined") notice = "Could not load statblock sheet module.";
-    if (typeof render === "function") render();
+    render();
   });
 }
 
@@ -800,24 +800,7 @@ function _sbBrowserCustomizeCopy(sb) {
     dlg.close();
   }
 
-  if (typeof openStatblockCreatorShell === "function") {
-    return openStatblockCreatorShell(trig, handoff);
-  }
-  if (typeof openStatblockCreatorModal === "function") {
-    openStatblockCreatorModal(trig, handoff);
-    return Promise.resolve();
-  }
-  if (typeof loadLazyScript === "function") {
-    return loadLazyScript("application/statblock-creator.js")
-      .then(() => {
-        if (typeof openStatblockCreatorModal === "function") openStatblockCreatorModal(trig, handoff);
-      })
-      .catch(() => {
-        if (typeof notice !== "undefined") notice = "Could not load Statblock Creator module.";
-        if (typeof render === "function") render();
-      });
-  }
-  return Promise.resolve();
+  return openStatblockCreatorShell(trig, handoff);
 }
 
 function _ensureStatblockBrowserModal() {
@@ -893,9 +876,7 @@ function _ensureStatblockBrowserModal() {
   `;
   document.body.append(dlg);
 
-  if (typeof wireDialogDismissal === "function") {
-    wireDialogDismissal(dlg, getElementById("closeStatblockBrowser"));
-  }
+  wireDialogDismissal(dlg, getElementById("closeStatblockBrowser"));
   getElementById("cancelStatblockBrowser").addEventListener("click", () => dlg.close());
   dlg.addEventListener("close", () => {
     const onCancel = _sbBrowserOnCancel;
@@ -908,11 +889,7 @@ function _ensureStatblockBrowserModal() {
     dlg._trigger = null;
     if (!skip && typeof onCancel === "function") { onCancel(); return; }
     if (!skip) {
-      if (typeof restoreDialogFocus === "function") {
-        restoreDialogFocus(trig, getElementById("sheetMenuBtn"));
-      } else if (trig && trig.isConnected && typeof trig.focus === "function") {
-        trig.focus({ preventScroll: true });
-      }
+      restoreDialogFocus(trig, getElementById("sheetMenuBtn"));
     }
   });
 
@@ -943,18 +920,16 @@ function _ensureStatblockBrowserModal() {
     _sbBrowserState.mobilePane = "preview";
     _syncMobilePaneTabs();
   });
-  if (typeof wireRovingKeyNav === "function") {
-    wireRovingKeyNav(sbMobileTabs, {
-      orientation: "horizontal",
-      wrap: true,
-      getItems: () => [sbMobileTabList, sbMobileTabPreview].filter(t => t && !t.disabled),
-      onSelect: target => {
-        _sbBrowserState.mobilePane = target === sbMobileTabPreview ? "preview" : "list";
-        _syncMobilePaneTabs();
-        target.focus({ preventScroll: true });
-      }
-    });
-  }
+  wireRovingKeyNav(sbMobileTabs, {
+    orientation: "horizontal",
+    wrap: true,
+    getItems: () => [sbMobileTabList, sbMobileTabPreview].filter(t => t && !t.disabled),
+    onSelect: target => {
+      _sbBrowserState.mobilePane = target === sbMobileTabPreview ? "preview" : "list";
+      _syncMobilePaneTabs();
+      target.focus({ preventScroll: true });
+    }
+  });
 
   getElementById("sbBrowserSearch").addEventListener("input", ev => {
     _sbBrowserState.query = ev.target.value;
@@ -1149,21 +1124,19 @@ function _renderStatblockBrowserPreview(entry) {
     srcPill.className = "sbBrowserSourcePill";
   }
 
-  if (typeof resolveStatblockArtwork === "function" && typeof createArtworkFigure === "function") {
-    const sbArt = resolveStatblockArtwork(sb);
-    if (sbArt) {
-      const artSlot = document.createElement("div");
-      artSlot.id = "sbBrowserPreviewArt";
-      artSlot.className = "sbBrowserPreviewArt";
-      const fig = createArtworkFigure(sbArt, {
-        variant: "statblockPreview",
-        framed: !sbArt.isFallback,
-        onAllFailed: () => { artSlot.hidden = true; }
-      });
-      if (fig) {
-        artSlot.append(fig);
-        hero.append(artSlot);
-      }
+  const sbArt = resolveStatblockArtwork(sb);
+  if (sbArt) {
+    const artSlot = document.createElement("div");
+    artSlot.id = "sbBrowserPreviewArt";
+    artSlot.className = "sbBrowserPreviewArt";
+    const fig = createArtworkFigure(sbArt, {
+      variant: "statblockPreview",
+      framed: !sbArt.isFallback,
+      onAllFailed: () => { artSlot.hidden = true; }
+    });
+    if (fig) {
+      artSlot.append(fig);
+      hero.append(artSlot);
     }
   }
 

@@ -82,7 +82,24 @@
             </div>
           </div>
         </div>
-        <div id="emptySheetPreview" class="emptyPreviewFrame" role="region" aria-label="Interactive character sheet preview">
+        <div id="emptyShowcaseToggleWrap" class="emptyShowcaseToggleWrap" hidden>
+          <button type="button" id="emptyShowcaseToggleBtn" class="emptyShowcaseToggleBtn" aria-expanded="false" aria-controls="emptyShowcaseGallery">Browse showcase roster</button>
+        </div>
+        <div id="emptyShowcaseGallery" class="emptyShowcaseGallery" role="region" aria-label="Showcase roster">
+          <div class="emptyShowcaseHead">
+            <div id="emptyShowcaseTabs" class="combatTabs" role="tablist" aria-label="Showcase roster groups">
+              <button type="button" id="emptyShowcaseTabHeroes" role="tab" aria-selected="true" aria-controls="emptyShowcasePanelHeroes" tabindex="0">Heroes</button>
+              <button type="button" id="emptyShowcaseTabVillains" role="tab" aria-selected="false" aria-controls="emptyShowcasePanelVillains" tabindex="-1">Villains</button>
+            </div>
+          </div>
+          <div id="emptyShowcasePanelHeroes" class="emptyShowcasePanel" role="tabpanel" aria-labelledby="emptyShowcaseTabHeroes">
+            <div id="emptyShowcaseHeroGrid" class="showcaseCardGrid"></div>
+          </div>
+          <div id="emptyShowcasePanelVillains" class="emptyShowcasePanel" role="tabpanel" aria-labelledby="emptyShowcaseTabVillains" hidden>
+            <div id="emptyShowcaseVillainGrid" class="showcaseCardGrid"></div>
+          </div>
+        </div>
+        <div id="emptySheetPreview" class="emptyPreviewFrame" role="region" aria-label="Interactive character sheet preview" hidden>
           <div class="emptyPreviewSwitcherBar">
             <div id="emptyPreviewTabs" class="emptyPreviewTabs" role="tablist" aria-label="Preview character">
               <button type="button" id="emptyPreviewTabHan" class="emptyPreviewTab" role="tab" data-preview-actor="han" aria-selected="true" aria-controls="emptyPreviewPanel" tabindex="0">Han Solo</button>
@@ -723,10 +740,8 @@
     <script src="application/rules.js"></script>
     <script src="application/effect-engine.js"></script>
     <script src="application/conditions.js"></script>
-    <script src="application/consumables.js"></script>
     <script src="application/casting.js"></script>
     <script src="application/state.js"></script>
-    <script src="application/active-effects.js"></script>
     <script src="application/dashboard.js"></script>
     <script src="application/skills.js"></script>
     <script src="application/combat.js"></script>

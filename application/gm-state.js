@@ -633,6 +633,38 @@ function getCombatantLiveHp(combatant, opts = {}) {
   return hpVal;
 }
 
+/**
+ * Single source of truth for whether a GM combatant uses 0-HP death saving throws.
+ * - PCs, Companions, and Party Placeholders always use death saves regardless of side.
+ * - Statblocks default to false unless opted in via usesDeathSaves or combatTrait(usesDeathSaves).
+ * - Bare statblocks without a resolved profile strictly return false (never pass null to actorUsesDeathSaves).
+ */
+function doesGmCombatantUseDeathSaves(combatant, opts = {}) {
+  if (!combatant || typeof combatant !== "object") return false;
+  const kind = String(combatant.kind || "statblock").trim().toLowerCase();
+  if (kind === "linked-pc" || kind === "linked-companion" || kind === "placeholder") {
+    return true;
+  }
+  if (combatant.usesDeathSaves === true || combatant.customStatblock?.usesDeathSaves === true) {
+    return true;
+  }
+  const actor = opts.actor || (typeof resolveCombatantActor === "function" ? resolveCombatantActor(combatant, opts) : null);
+  if (actor && actor.profile) {
+    if (typeof actorUsesDeathSaves === "function") {
+      return Boolean(actorUsesDeathSaves(actor.profile, actor.session || null));
+    }
+    const p = actor.profile;
+    if (p.isCompanion === true || p.usesDeathSaves === true || p.statblock?.usesDeathSaves === true) {
+      return true;
+    }
+    if (p.statblock) {
+      const lists = [p.statblock.effects, ...(p.statblock.traits || []).map(t => t?.effects)];
+      return lists.some(l => Array.isArray(l) && l.some(e => e?.type === "combatTrait" && e.kind === "usesDeathSaves"));
+    }
+  }
+  return false;
+}
+
 function getCombatantLiveTempHp(combatant, opts = {}) {
   const actor = resolveCombatantActor(combatant, opts);
   if (!actor) return 0;
@@ -727,7 +759,7 @@ function getCombatantLiveInitiativeMod(combatant, opts = {}) {
   if (actor.profile && actor.session && typeof resolveInitiativeEffects === "function") {
     try {
       const scores = typeof effectiveScores === "function" ? effectiveScores(actor.profile, actor.session) : (actor.profile.scores || {});
-      const conds = typeof conditionFlags === "function" ? conditionFlags(actor.session) : {};
+      const conds = typeof conditionState === "function" ? conditionState(actor.session, actor.profile) : {};
       const traits = typeof passiveFeatureProfile === "function" ? passiveFeatureProfile(actor.profile, actor.session) : {};
       const effMods = typeof activeEffectModifiers === "function" ? activeEffectModifiers(actor.profile, actor.session) : {};
       const initEff = resolveInitiativeEffects(actor.profile, actor.session, conds) || {};
@@ -779,7 +811,7 @@ function getCombatantLivePassivePerception(combatant, opts = {}) {
   if (actor.profile && actor.session) {
     try {
       const scores = typeof effectiveScores === "function" ? effectiveScores(actor.profile, actor.session) : (actor.profile.scores || {});
-      const conds = typeof conditionFlags === "function" ? conditionFlags(actor.session) : {};
+      const conds = typeof conditionState === "function" ? conditionState(actor.session, actor.profile) : {};
       const traits = typeof passiveFeatureProfile === "function" ? passiveFeatureProfile(actor.profile, actor.session) : {};
       const prof = Number(actor.profile.proficiency) || 2;
       const percRank = Number(actor.profile.training?.Perception) || 0;
@@ -1070,12 +1102,21 @@ function createDefaultGmTurnEconomy(reactionUsed = false) {
     bonusActionsSpent: 0,
     attacksUsedInAction: 0,
     attackActionActive: false,
+    forgoneAttacks: 0,
+    bonusMoveFeet: 0,
+    noOpportunityAttacksMoveFeet: 0,
+    bonusUpgradeMoveFeet: 0,
+    bonusUpgradeNoOaMoveFeet: 0,
+    bonusAttacksUsed: 0,
+    bonusAttackActive: false,
     reactionUsed: Boolean(reactionUsed),
     leveledTurnPowerCast: false,
     bonusPowerCast: false,
     leveledActionPowerCast: false,
     objectInteractionUsed: false,
-    objectInteractionCount: 0
+    objectInteractionCount: 0,
+    dashCount: 0,
+    dashed: false
   };
 }
 
@@ -1086,6 +1127,13 @@ function normalizeGmTurnEconomy(raw, fallbackReactionUsed = false) {
   const bonusActionsSpent = _gmNormalizeInt(src.bonusActionsSpent, 0, 0);
   const attacksUsedInAction = _gmNormalizeInt(src.attacksUsedInAction, 0, 0);
   const attackActionActive = Boolean(src.attackActionActive);
+  const forgoneAttacks = _gmNormalizeInt(src.forgoneAttacks, 0, 0);
+  const bonusMoveFeet = _gmNormalizeInt(src.bonusMoveFeet, 0, 0);
+  const noOpportunityAttacksMoveFeet = _gmNormalizeInt(src.noOpportunityAttacksMoveFeet, 0, 0);
+  const bonusUpgradeMoveFeet = _gmNormalizeInt(src.bonusUpgradeMoveFeet, 0, 0);
+  const bonusUpgradeNoOaMoveFeet = _gmNormalizeInt(src.bonusUpgradeNoOaMoveFeet, 0, 0);
+  const bonusAttacksUsed = _gmNormalizeInt(src.bonusAttacksUsed, 0, 0);
+  const bonusAttackActive = Boolean(src.bonusAttackActive);
   const reactionUsed = src.reactionUsed !== undefined
     ? Boolean(src.reactionUsed)
     : Boolean(fallbackReactionUsed);
@@ -1094,18 +1142,28 @@ function normalizeGmTurnEconomy(raw, fallbackReactionUsed = false) {
   const leveledTurnPowerCast = Boolean(src.leveledTurnPowerCast || leveledActionPowerCast);
   const objectInteractionCount = _gmNormalizeInt(src.objectInteractionCount, src.objectInteractionUsed ? 1 : 0, 0);
   const objectInteractionUsed = Boolean(src.objectInteractionUsed || objectInteractionCount > 0);
+  const dashCount = _gmNormalizeInt(src.dashCount, src.dashed ? 1 : 0, 0);
   const out = {
     actionsSpent,
     extraActionsGranted,
     bonusActionsSpent,
     attacksUsedInAction,
     attackActionActive,
+    forgoneAttacks,
+    bonusMoveFeet,
+    noOpportunityAttacksMoveFeet,
+    bonusUpgradeMoveFeet,
+    bonusUpgradeNoOaMoveFeet,
+    bonusAttacksUsed,
+    bonusAttackActive,
     reactionUsed,
     leveledTurnPowerCast,
     bonusPowerCast,
     leveledActionPowerCast,
     objectInteractionUsed,
-    objectInteractionCount
+    objectInteractionCount,
+    dashCount,
+    dashed: dashCount > 0
   };
   if (_gmIsPlainObj(src.freeObjectInteractionsUsed)) {
     const cleanFreeOi = {};
@@ -1201,23 +1259,32 @@ function normalizeGmCombatant(raw, opts = {}) {
     : (hasEconReaction ? Boolean(raw.turnEconomy.reactionUsed) : false);
   const turnEconomy = normalizeGmTurnEconomy(raw.turnEconomy, unifiedReactionUsed);
   turnEconomy.reactionUsed = unifiedReactionUsed;
+  const dashCountThisTurn = Math.max(
+    _gmNormalizeInt(raw.dashCountThisTurn, raw.dashedThisTurn ? 1 : 0, 0),
+    _gmNormalizeInt(turnEconomy.dashCount, turnEconomy.dashed ? 1 : 0, 0)
+  );
+  turnEconomy.dashCount = dashCountThisTurn;
+  turnEconomy.dashed = dashCountThisTurn > 0;
 
   const cover = (({ none: "none", "0": "none", onequarter: "oneQuarter", "one-quarter": "oneQuarter", "1/4": "oneQuarter", quarter: "oneQuarter", half: "half", "1/2": "half", threequarters: "threeQuarters", "three-quarters": "threeQuarters", "3/4": "threeQuarters", full: "full", total: "full" })[String(raw.cover || "").trim().toLowerCase().replace(/\s+/g, "")] || "none");
-  const readiedAction = (_gmIsPlainObj(raw.readiedAction) && (String(raw.readiedAction.trigger || "").trim() || String(raw.readiedAction.actionName || "").trim()))
-    ? {
-        trigger: String(raw.readiedAction.trigger || "").trim(),
-        actionName: String(raw.readiedAction.actionName || "").trim(),
-        setAtRound: _gmNormalizeInt(raw.readiedAction.setAtRound, 0, 0),
-        ...(raw.readiedAction.isPower ? {
-          isPower: true,
-          powerName: String(raw.readiedAction.powerName || raw.readiedAction.actionName || "").trim(),
-          powerType: String(raw.readiedAction.powerType || "").trim(),
-          castLevel: _gmNormalizeInt(raw.readiedAction.castLevel, 0, 0, 9),
-          concentrationName: String(raw.readiedAction.concentrationName || ("Readied: " + String(raw.readiedAction.powerName || raw.readiedAction.actionName || "").trim())).trim(),
-          ...(raw.readiedAction.powerRequiresConcentration ? { powerRequiresConcentration: true } : {})
-        } : {})
-      }
-    : null;
+  const readiedAction = (typeof normalizeReadiedAction === "function")
+    ? normalizeReadiedAction(raw.readiedAction || turnEconomy?.readiedAction || null)
+    : ((_gmIsPlainObj(raw.readiedAction) && (String(raw.readiedAction.trigger || "").trim() || String(raw.readiedAction.actionName || "").trim()))
+        ? {
+            ...raw.readiedAction,
+            trigger: String(raw.readiedAction.trigger || "").trim(),
+            actionName: String(raw.readiedAction.actionName || "").trim(),
+            setAtRound: _gmNormalizeInt(raw.readiedAction.setAtRound, 0, 0),
+            ...(raw.readiedAction.isPower ? {
+              isPower: true,
+              powerName: String(raw.readiedAction.powerName || raw.readiedAction.actionName || "").trim(),
+              powerType: String(raw.readiedAction.powerType || "").trim(),
+              castLevel: _gmNormalizeInt(raw.readiedAction.castLevel, 0, 0, 9),
+              concentrationName: String(raw.readiedAction.concentrationName || ("Readied: " + String(raw.readiedAction.powerName || raw.readiedAction.actionName || "").trim())).trim(),
+              ...(raw.readiedAction.powerRequiresConcentration ? { powerRequiresConcentration: true } : {})
+            } : {})
+          }
+        : null);
   const inAuraOverrides = _gmIsPlainObj(raw.inAuraOverrides)
     ? Object.fromEntries(Object.entries(raw.inAuraOverrides).filter(([k]) => Boolean(k)).map(([k, v]) => [String(k), Boolean(v)]))
     : {};
@@ -1286,7 +1353,8 @@ function normalizeGmCombatant(raw, opts = {}) {
       cover,
       turnEconomy,
       readiedAction: readiedAction,
-      dashedThisTurn: Boolean(raw.dashedThisTurn),
+      dashCountThisTurn,
+      dashedThisTurn: dashCountThisTurn > 0,
       disengagedThisTurn: Boolean(raw.disengagedThisTurn),
       guardedById: typeof raw.guardedById === "string" && raw.guardedById.trim() ? raw.guardedById.trim() : null,
       helpedAgainstTargetId: typeof raw.helpedAgainstTargetId === "string" && raw.helpedAgainstTargetId.trim() ? raw.helpedAgainstTargetId.trim() : null,
@@ -1392,7 +1460,8 @@ function normalizeGmCombatant(raw, opts = {}) {
     ac,
     cover,
     readiedAction: readiedAction,
-    dashedThisTurn: Boolean(raw.dashedThisTurn),
+    dashCountThisTurn,
+    dashedThisTurn: dashCountThisTurn > 0,
     disengagedThisTurn: Boolean(raw.disengagedThisTurn),
     guardedById: typeof raw.guardedById === "string" && raw.guardedById.trim() ? raw.guardedById.trim() : null,
     helpedAgainstTargetId: typeof raw.helpedAgainstTargetId === "string" && raw.helpedAgainstTargetId.trim() ? raw.helpedAgainstTargetId.trim() : null,
@@ -1421,6 +1490,7 @@ function normalizeGmCombatant(raw, opts = {}) {
     customStatblock: kind === "statblock" && _gmIsPlainObj(raw.customStatblock) ? _gmClone(raw.customStatblock) : null,
     ...(kind === "statblock" && _gmIsPlainObj(raw.profileOverrides) ? { profileOverrides: _gmClone(raw.profileOverrides) } : {}),
     ...(placeholderStats ? { placeholderStats } : {}),
+    ...(raw.usesDeathSaves === true ? { usesDeathSaves: true } : {}),
     profile: (kind === "statblock" && (raw.statblockId || _gmIsPlainObj(raw.customStatblock))) ? null : (_gmIsPlainObj(raw.profile) ? _gmClone(raw.profile) : null),
     session: canonicalSession
   };
@@ -2173,8 +2243,10 @@ function previewChainNextGmEncounter(sourceEncounterId = null, opts = {}) {
     if (!c) continue;
     const liveHp = typeof getCombatantLiveHp === "function" ? getCombatantLiveHp(c) : (Number(c.hp) || 0);
     const liveMaxHp = typeof getCombatantLiveMaxHp === "function" ? getCombatantLiveMaxHp(c) : (Number(c.maxHp) || 0);
-    const isDefeated = Boolean(c.defeated) || liveHp <= 0;
     const actor = typeof resolveCombatantActor === "function" ? resolveCombatantActor(c) : null;
+    const usesDeathSaves = doesGmCombatantUseDeathSaves(c, { actor });
+    const isKnockedOut = Boolean(actor?.session?.knockedOut || c.session?.knockedOut) && liveHp <= 0;
+    const isDefeated = Boolean(c.defeated) || (!usesDeathSaves && !isKnockedOut && liveHp <= 0);
     const isDetached = Boolean(c.detached || actor?.detached);
 
     if (c.side === "party") {
@@ -2315,7 +2387,7 @@ function chainNextGmEncounter(sourceEncounterId = null, opts = {}) {
       }
       if (restedCount > 0) {
         shortRestApplied = true;
-        if (touchedAppSlots && typeof saveState === "function") saveState();
+        if (touchedAppSlots && typeof scheduleSave === "function") scheduleSave();
         saveGmState({ defer: resolvedOpts.defer === true });
       }
     }
@@ -2878,6 +2950,7 @@ function duplicateGmCombatant(combatantId, opts = {}) {
     copy.initiativePhaseReactionSpent = false;
     copy.reactionUsed = false;
     copy.turnEconomy = createDefaultGmTurnEconomy(false);
+    copy.dashCountThisTurn = 0;
     copy.dashedThisTurn = false;
     copy.disengagedThisTurn = false;
     copy.guardedById = null;

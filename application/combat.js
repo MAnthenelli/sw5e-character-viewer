@@ -31,7 +31,7 @@ function attackMode(session, stats, phase, prof = typeof app !== "undefined" ? a
 const c = conditionState(session, prof);
 const effMods = prof ? activeEffectModifiers(prof, session) : {};
 const advSources = [];
-const cEffAtk = prof && typeof resolveCombatEffects === "function" ? resolveCombatEffects(prof, session) : null;
+const cEffAtk = prof ? resolveCombatEffects(prof, session) : null;
 const hasFocusedRage = Boolean(cEffAtk?.weaponRules?.some(wr => wr.kind === "focusedRage"));
 const hasFuriousThrow = Boolean(cEffAtk?.weaponRules?.some(wr => wr.kind === "furiousThrow"));
 if (c.invisible) advSources.push("Invisible");
@@ -57,7 +57,7 @@ c.restrained && "Restrained",
 effMods.allAttackDisadv && "Active power",
 stats.armorPenalty && "Armor proficiency",
 (() => {
-if (!prof || typeof carryingStats !== "function" || !["Strength", "Dexterity", "Constitution"].includes(stats.ability || "Strength")) return "";
+if (!prof || !["Strength", "Dexterity", "Constitution"].includes(stats.ability || "Strength")) return "";
 const carry = carryingStats(prof, session);
 return carry.hasDisadvantage ? (carry.overloaded ? "Overloaded" : carry.overCapacity ? "Over carrying capacity" : "Heavily encumbered") : "";
 })()
@@ -69,7 +69,7 @@ disadvantage: hasNoAttackDisadv ? "" : disSources.join(", ")
 };
 }
 function _clearRemovedDurationBoundTempHp(session, names) {
-if (!session || typeof clearDurationBoundTempHpIfMatching !== "function") return;
+if (!session) return;
 const list = Array.isArray(names) ? names : [names];
 for (const nm of list) {
 if (nm) clearDurationBoundTempHpIfMatching(session, nm);
@@ -88,7 +88,7 @@ const reason = (profileOrOpts && typeof profileOrOpts === "object" && typeof pro
 : "end";
 const onEndResults = [];
 let frenzyExhaustionHandled = false;
-if (hadRage && prof && typeof collectCharacterEffects === "function" && typeof applyEffectOnEndTriggers === "function") {
+if (hadRage && prof) {
 const rageOnEndTraits = collectCharacterEffects(prof, session).filter(
 ef => ef && ef.type === "combatTrait" && ef.onEnd && typeof ef.onEnd === "object" && ef.onEnd.triggerOnEndOf === "rage"
 );
@@ -116,7 +116,7 @@ return onEndResults;
 
 const _ca=()=>globalThis.resolvePlaySurfaceActor?.()||app.character;
 function _combatActionBypass(session, kind, name, fallbackName = "", restrictionType = "any") {
-if (!session || !session.elementOverrides || typeof hasElementRestrictionBypass !== "function") return false;
+if (!session || !session.elementOverrides) return false;
 const cands = [];
 if (kind) cands.push({ kind, key: name, fallbackName: fallbackName || name });
 cands.push({ kind: "action", key: name, fallbackName: fallbackName || name });
@@ -126,9 +126,7 @@ if (kind) cands.push({ kind, key: fallbackName, fallbackName });
 cands.push({ kind: "action", key: fallbackName, fallbackName });
 cands.push({ kind: "element", key: fallbackName, fallbackName });
 }
-if (typeof actionHasRestrictionBypass === "function") {
 return actionHasRestrictionBypass(session, cands, restrictionType);
-}
 return cands.some(c => hasElementRestrictionBypass(session, c.kind, c.key, c.fallbackName, restrictionType));
 }
 
@@ -141,19 +139,19 @@ return pill;
 
 function startRage(frenzied) {
 const {profile,session}=_ca()||{};if(!profile)return;
-const effRageMax = typeof effectiveRageStats === "function" ? effectiveRageStats(profile, session).rageMax : (profile.rageMax || 0);
+const effRageMax = effectiveRageStats(profile, session).rageMax;
 const unlimitedRage = effRageMax >= 99;
-const allowsHeavyRage = Boolean(typeof resolveDefenseEffects === "function" && resolveDefenseEffects(profile, session).combatTraits.some(ct => ct.kind === "rageInHeavyArmor"));
+const allowsHeavyRage = Boolean(resolveDefenseEffects(profile, session).combatTraits.some(ct => ct.kind === "rageInHeavyArmor"));
 const rageBypassState = _combatActionBypass(session, "classFeature", "Rage", "Rage", "state") || (frenzied && _combatActionBypass(session, "archetypeFeature", "Frenzy", "Frenzy", "state"));
 const rageBypassRes = _combatActionBypass(session, "classFeature", "Rage", "Rage", "resources") || (frenzied && _combatActionBypass(session, "archetypeFeature", "Frenzy", "Frenzy", "resources"));
 if (session.rage || (!rageBypassRes && !unlimitedRage && (session.spent.rage || 0) >= effRageMax) || (!rageBypassState && !canAct(session, profile)) || (!rageBypassState && armorStats(profile, session).heavy && !allowsHeavyRage)) return;
 update(frenzied ? "Entered Frenzy" : "Entered Rage", next => {
 if (!unlimitedRage) next.spent.rage = Math.min(effRageMax, (next.spent.rage || 0) + 1);
-if (typeof endConcentration === "function") endConcentration(next, "", { reason: "concentrationBreak", profile });
+endConcentration(next, "", { reason: "concentrationBreak", profile });
 next.rage = {frenzy: frenzied, exhaustionDue: frenzied && (next.spent.frenzy || 0) > 0};
 if (frenzied) next.spent.frenzy = (next.spent.frenzy || 0) + 1;
 });
-if (typeof runCrossFeatureTriggers === "function") runCrossFeatureTriggers("Rage", null);
+runCrossFeatureTriggers("Rage", null);
 }
 function useLeap() {
 const {profile,session}=_ca()||{};if(!profile)return;
@@ -245,17 +243,16 @@ if (turnSlot) consumePlayerCombatSlotIfActive(next, prof || _act.profile, turnSl
 });
 }
 function actionUpgradeNotes(profile, session, targetNames) {
-if (typeof resolveResourceEffects !== "function") return [];
 const want = new Set((targetNames || []).map(normalizeName));
 return (resolveResourceEffects(profile, session).actionUpgrades || [])
 .filter(u => want.has(normalizeName(u.targetAction)) && u.summary)
-.map(u => typeof interpolateRuleTokens === "function" ? interpolateRuleTokens(u.summary, profile, session) : u.summary);
+.map(u => interpolateRuleTokens(u.summary, profile, session));
 }
 function openDeflectionDialog(trigger) {
 const {profile,session}=_ca()||{};if(!profile)return;
 const casting = castingStats(profile, session);
 const step = classLevelStep(profile);
-const kcLvl = typeof multiclassScaledLevel === "function" ? multiclassScaledLevel(profile, session, "Sentinel", "Kinetic Combat") : (profile.level || 1);
+const kcLvl = multiclassScaledLevel(profile, session, "Sentinel", "Kinetic Combat");
 const kcStep = kcLvl > 0 ? (classRecord("Sentinel")?.levelChanges?.[String(Math.min(20, kcLvl))] || step) : step;
 const dieText = kcStep["Kinetic Combat"] || step["Kinetic Combat"] || "1d4";
 const dieSides = parseNumericStat(dieText.replace(/^1?d/i, "")) || 4;
@@ -302,7 +299,7 @@ function openSlowTimeDialog(trigger) {
 const {profile,session}=_ca()||{};if(!profile)return;
 const casting = castingStats(profile, session);
 const step = classLevelStep(profile);
-const kcLvl = typeof multiclassScaledLevel === "function" ? multiclassScaledLevel(profile, session, "Sentinel", "Kinetic Combat") : (profile.level || 1);
+const kcLvl = multiclassScaledLevel(profile, session, "Sentinel", "Kinetic Combat");
 const kcStep = kcLvl > 0 ? (classRecord("Sentinel")?.levelChanges?.[String(Math.min(20, kcLvl))] || step) : step;
 const dieText = kcStep["Kinetic Combat"] || step["Kinetic Combat"] || "1d4";
 const dieSides = parseNumericStat(dieText.replace(/^1?d/i, "")) || 4;
@@ -369,9 +366,7 @@ const damageCtx = {
 ...(opts && typeof opts === "object" ? opts : {}),
 isWeapon
 };
-const defEval = typeof evaluateDefenseAgainstDamage === "function"
-? evaluateDefenseAgainstDamage(profile, session, type, damageCtx)
-: null;
+const defEval = evaluateDefenseAgainstDamage(profile, session, type, damageCtx);
 if (defEval) {
 if (defEval.immune) return;
 } else {
@@ -404,7 +399,6 @@ wepRed += tr.medHeavyArmorDmgReduction;
 }
 if (wepRed > 0) total = Math.max(1, total - wepRed);
 }
-if (typeof resolveDefenseEffects === "function") {
 for (const dr of resolveDefenseEffects(profile, session).damageReductions || []) {
 if (Array.isArray(dr.armorTiers) && dr.armorTiers.length) continue;
 const types = (dr.damageTypes || ["all"]).map(x => String(x).toLowerCase());
@@ -419,12 +413,11 @@ if (matches && Number.isFinite(amt) && amt > 0) {
 total = Math.max(Number.isFinite(dr.minDamage) ? dr.minDamage : 0, total - amt);
 }
 }
-}
 let applied = resisted ? Math.floor(total / 2) : total;
 if (vulnerable) applied = applied * 2;
 if (isWeapon && ["kinetic", "energy", "ion"].includes(type)) {
 const soresuEntry = (session.effects || []).find(e => {
-const cn = (typeof lightsaberFormRule === "function" && lightsaberFormRule(e.name)?.name) || e.name;
+const cn = (lightsaberFormRule(e.name)?.name) || e.name;
 return normalizeName(cn) === "soresu form" && !e.soresuUsed;
 });
 if (soresuEntry && applied > 0) {
@@ -454,7 +447,7 @@ session.temp -= absorbed;
 if (!session.temp) {
 session.tempSource = "";
 session.tempHpSource = null;
-if (prevTemp > 0 && prevTempHpSource && typeof endTempHpBoundEffectsIfDepleted === "function") {
+if (prevTemp > 0 && prevTempHpSource) {
 endTempHpBoundEffectsIfDepleted(profile, session, prevTempHpSource, { reason: "expired", depletionKind: "depleted" });
 }
 session.effects = (session.effects || []).filter(e => normalizeName(e.name) !== "enhancement injection");
@@ -462,14 +455,24 @@ session.effects = (session.effects || []).filter(e => normalizeName(e.name) !== 
 const prevHp = Number(session.hp) || 0;
 delete session._lastZeroHpTrigger;
 delete session._lastZeroHpPrompt;
-if (prevHp === 0 && applied > absorbed) {
-session.death = {successes: session.death.successes === 3 ? 0 : session.death.successes, failures: Math.min(3, session.death.failures + 1)};
+const usesDeathSaves = typeof actorUsesDeathSaves === "function"
+  ? actorUsesDeathSaves(profile, session)
+  : true;
+if (prevHp === 0 && applied > absorbed && !opts?.nonLethal) {
+  session.knockedOut = false;
+  if (usesDeathSaves) {
+    const death = session.death || { successes: 0, failures: 0 };
+    session.death = {
+      successes: death.successes === 3 ? 0 : death.successes,
+      failures: Math.min(3, (death.failures || 0) + 1)
+    };
+  }
 }
 const hpLoss = applied - absorbed;
 session.hp = Math.max(0, prevHp - hpLoss);
-if (prevHp > 0 && session.hp === 0 && typeof resolveZeroHpStoppers === "function") {
+if (prevHp > 0 && session.hp === 0) {
 const excessDamage = Math.max(0, hpLoss - prevHp);
-const maxHp = typeof hitPointMaximum === "function" ? hitPointMaximum(profile, session) : 0;
+const maxHp = hitPointMaximum(profile, session);
 const killedOutright = maxHp > 0 && excessDamage >= maxHp;
 const stoppers = resolveZeroHpStoppers(profile, session);
 const autoEligible = stoppers.readyAuto.filter(s => !killedOutright || s.allowMassiveDamage);
@@ -510,6 +513,14 @@ concentration: session.concentration || ""
 }
 }
 }
+if (session.hp > 0) {
+  session.knockedOut = false;
+} else if (prevHp > 0 && session.hp === 0) {
+  session.knockedOut = Boolean(opts?.nonLethal);
+  if (usesDeathSaves && opts?.nonLethal) {
+    session.death = { successes: 3, failures: 0 };
+  }
+}
 const hasControlPain = Boolean(c?.controlPain);
 if (applied > 0) {
 const chMax = armorStats(profile, session).chargingMax || 0;
@@ -521,21 +532,21 @@ if (curSpent > 0) session.spent.armor_charging = curSpent - 1;
 }
 if (!session.hp && !hasControlPain) {
 endRage(session, { profile, reason: "end" });
-if (typeof endConcentration === "function") endConcentration(session, "", { reason: "concentrationBreak", profile });
+endConcentration(session, "", { reason: "concentrationBreak", profile });
 } else if (session.concentration && applied > 0) {
-const concs = typeof activeConcentrations === "function" ? activeConcentrations(session) : [session.concentration, session.concentration2].filter(Boolean);
+const concs = activeConcentrations(session);
 const isDual = concs.length >= 2;
 const combinedLevels = isDual
-? concs.reduce((s, nm) => s + (Number(typeof powerRule === "function" ? powerRule(nm)?.level : 0) || 0), 0)
+? concs.reduce((s, nm) => s + (Number(powerRule(nm)?.level) || 0), 0)
 : 0;
 const concDC = isDual
 ? Math.max(10 + combinedLevels, Math.floor(applied / 2))
 : Math.max(10, Math.floor(applied / 2));
 let conBonusStr = "";
 const profForSave = profile || (typeof app !== "undefined" ? app?.character?.profile : null);
-if (profForSave && typeof savingThrowTotal === "function") {
+if (profForSave) {
 const conSt = savingThrowTotal(profForSave, session, "Constitution");
-conBonusStr = " " + signed(conSt.total);
+conBonusStr = " " + (conSt.displayTotal || (formatToHitDisplay(conSt.total, conSt.saveBonusDice)));
 }
 session._lastConcentrationPrompt = (isDual ? "Dual Concentration (" + concs.join(" & ") + ")" : "Concentration (" + session.concentration + ")") + ": Constitution save" + conBonusStr + " vs DC " + concDC;
 }
@@ -545,7 +556,8 @@ const c = conditionState(session, profile);
 if (c.dead || c.noHealing) return;
 session.hp = Math.min(maximum, session.hp + (c.weakened ? Math.floor(amount / 2) : amount));
 if (session.hp > 0) {
-session.death = {successes: 0, failures: 0};
+  session.death = { successes: 0, failures: 0 };
+  session.knockedOut = false;
 }
 }
 function actionUseLabel(name, options) {
@@ -561,19 +573,19 @@ if (Boolean(rollMode.advantage) === Boolean(rollMode.disadvantage)) return "";
 return rollMode.advantage ? "disadvantage" : "advantage";
 }
 function _weaponToHitDisplay(stats, extraPenalty = 0) {
-if (typeof formatWeaponToHitDisplay === "function") return formatWeaponToHitDisplay(stats, extraPenalty);
+return formatWeaponToHitDisplay(stats, extraPenalty);
 if (!stats) return "+0";
 if (!extraPenalty && stats.toHitDisplay) return String(stats.toHitDisplay);
 return signed((Number(stats.toHit) || 0) - (Number(extraPenalty) || 0));
 }
 function _formatAttackBreakdownTerm(t, signedFn = signed) {
-if (typeof formatWeaponAttackBreakdownTerm === "function") return formatWeaponAttackBreakdownTerm(t, signedFn);
+return formatWeaponAttackBreakdownTerm(t, signedFn);
 return null;
 }
 
 function _buildWeaponBreakdownFactRows(model, profile, session) {
 const f = model?.facts || {};
-const mkLink = (label, src) => (src && typeof createRuleLink === "function")
+const mkLink = (label, src) => (src)
 ? createRuleLink(label, src, { profile, session })
 : label;
 
@@ -592,9 +604,7 @@ if (Array.isArray(f.enhancements) && f.enhancements.length) {
 const wrap = _agEl("span");
 f.enhancements.forEach((enh, idx) => {
 if (idx > 0) wrap.append(document.createTextNode("; "));
-const link = typeof createRuleLink === "function"
-? createRuleLink(enh.name, enh.source, { profile, session })
-: document.createTextNode(enh.name);
+const link = createRuleLink(enh.name, enh.source, { profile, session });
 wrap.append(link, document.createTextNode(enh.detail ? (" (" + enh.detail + ")") : ""));
 });
 enhFact = wrap;
@@ -605,9 +615,7 @@ if (Array.isArray(f.poisons) && f.poisons.length) {
 const wrap = _agEl("span");
 f.poisons.forEach((pois, idx) => {
 if (idx > 0) wrap.append(document.createTextNode("; "));
-const link = typeof createRuleLink === "function"
-? createRuleLink(pois.name, pois.source, { profile, session })
-: document.createTextNode(pois.name);
+const link = createRuleLink(pois.name, pois.source, { profile, session });
 wrap.append(link, document.createTextNode(pois.detail ? (" — " + pois.detail) : ""));
 });
 poisonFact = wrap;
@@ -615,7 +623,7 @@ poisonFact = wrap;
 
 let minRollFact = "";
 if (f.minRoll) {
-if (f.minRoll.source && typeof createRuleLink === "function") {
+if (f.minRoll.source) {
 const wrap = _agEl("span");
 wrap.append(document.createTextNode(f.minRoll.text + " · "), createRuleLink(f.minRoll.sourceName || f.minRoll.source, f.minRoll.source, { profile, session }));
 minRollFact = wrap;
@@ -652,7 +660,7 @@ const list = Array.isArray(notes) ? notes.filter(Boolean) : [];
 if (!parent || !list.length) return false;
 const appendNote = (el, txt) => {
 const m = String(txt || "").match(/^([^:]{2,48}):\s+(.*)$/);
-if (m && typeof createRuleLink === "function") {
+if (m) {
 const linkEl = createRuleLink(m[1].trim(), m[1].trim(), { profile, session });
 if (linkEl && linkEl.nodeType === 1) {
 el.append(linkEl, document.createTextNode(": "));
@@ -700,19 +708,19 @@ if (stats?.toHit !== null && stats?.toHit !== undefined && stats?.toHit !== "" &
 const dcVal = 8 + Number(stats.toHit);
 raw = raw.replaceAll("{weaponAttackDC}", "DC " + dcVal);
 }
-if (typeof interpolateRuleTokens === "function") {
 raw = interpolateRuleTokens(raw, profile, session, { source: drt?.source || null });
-}
 return raw.trim();
 }
 
-function _groupWeaponDoubleRollTriggers(stats, profile, session) {
+function _groupWeaponDoubleRollTriggers(stats, profile, session, opts = {}) {
 const list = Array.isArray(stats?.doubleRollTriggers) ? stats.doubleRollTriggers : [];
 if (!list.length) return [];
+const excludeDamageOnly = Boolean(opts && opts.excludeDamageOnly);
 const groups = [];
 const byKey = new Map();
 for (const drt of list) {
 if (!drt || typeof drt !== "object") continue;
+if (excludeDamageOnly && drt.damageRollMode && !drt.condition && !drt.save && !drt.pushFt && !drt.pullFt) continue;
 const srcName = String(drt.sourceName || drt.source?.name || "Double-roll trigger").trim();
 const noteText = _formatDoubleRollTriggerNote(drt, stats, profile, session);
 const sizeKey = String(drt.sizeLimit || "").trim();
@@ -738,17 +746,15 @@ if (!grp.modes.includes(modeLbl)) grp.modes.push(modeLbl);
 return groups;
 }
 
-function _renderWeaponDoubleRollTriggers(parent, stats, profile, session) {
-const groups = _groupWeaponDoubleRollTriggers(stats, profile, session);
+function _renderWeaponDoubleRollTriggers(parent, stats, profile, session, opts = {}) {
+const groups = _groupWeaponDoubleRollTriggers(stats, profile, session, opts);
 if (!parent || !groups.length) return false;
 const wrap = _agEl("div", "weaponDoubleRollSection");
 const head = _agEl("div", "weaponDoubleRollHead");
 const sbId = typeof SW5E_DOUBLE_ROLL_TRIGGERS_SOURCEBOOK_ID === "string"
 ? SW5E_DOUBLE_ROLL_TRIGGERS_SOURCEBOOK_ID
 : "phb:7:using-ability-scores:double-roll-triggers";
-const headingLink = typeof createSourcebookLink === "function"
-? createSourcebookLink("Double-roll triggers", sbId, { profile, session })
-: document.createTextNode("Double-roll triggers");
+const headingLink = createSourcebookLink("Double-roll triggers", sbId, { profile, session });
 head.append(headingLink);
 wrap.append(head);
 
@@ -756,7 +762,7 @@ const ul = _agEl("ul", "weaponDoubleRollList");
 for (const grp of groups) {
 const li = _agEl("li", "weaponDoubleRollItem");
 const topLine = _agEl("div", "weaponDoubleRollMeta");
-const srcEl = (grp.source && typeof createRuleLink === "function")
+const srcEl = (grp.source)
 ? createRuleLink(grp.sourceName, grp.source, { profile, session })
 : document.createTextNode(grp.sourceName);
 topLine.append(srcEl);
@@ -926,13 +932,12 @@ effectTag
 ].filter(Boolean).join(" · ");
 }
 function _showRoutedRidersInFreeAction() {
-if (typeof getShowRoutedRidersInFreeAction === "function") return Boolean(getShowRoutedRidersInFreeAction());
-return Boolean(typeof app === "object" && app && app.showRoutedRidersInFreeAction);
+return Boolean(getShowRoutedRidersInFreeAction());
 }
 
 function _buildRoutedWeaponModalKeySet(profile, session) {
 const keys = new Set();
-if (_showRoutedRidersInFreeAction() || typeof resolveGrantedActions !== "function") return keys;
+if (_showRoutedRidersInFreeAction()) return keys;
 for (const ga of resolveGrantedActions(profile, session)) {
 if (!ga || !ga.routedToWeaponModal) continue;
 if (ga.canonicalKey) keys.add(ga.canonicalKey);
@@ -940,6 +945,77 @@ if (ga.name) keys.add(normalizeName(ga.name));
 if (ga.source?.name) keys.add(normalizeName(ga.source.name));
 }
 return keys;
+}
+
+function _showRoutedModalReactions() {
+return Boolean(getShowRoutedModalReactions());
+}
+
+function _buildRoutedSaveModalReactionKeySet(profile, session) {
+const keys = new Set();
+if (_showRoutedModalReactions()) return keys;
+for (const ga of resolveGrantedActions(profile, session)) {
+if (!ga || !ga.routedReactionToSaveModal) continue;
+if (ga.canonicalKey) keys.add(ga.canonicalKey);
+if (ga.name) keys.add(normalizeName(ga.name));
+if (ga.source?.name) keys.add(normalizeName(ga.source.name));
+}
+return keys;
+}
+
+function _showRoutedModalBonusActions() {
+return Boolean(getShowRoutedModalBonusActions());
+}
+
+function _buildRoutedWeaponModalBonusKeySet(profile, session) {
+const keys = new Set();
+if (_showRoutedModalBonusActions()) return keys;
+for (const ga of resolveGrantedActions(profile, session)) {
+if (!ga || !ga.routedBonusToWeaponModal) continue;
+if (ga.canonicalKey) keys.add(ga.canonicalKey);
+if (ga.name) keys.add(normalizeName(ga.name));
+}
+return keys;
+}
+
+function _isBonusActionSpentForRider(profile, session, surf = null) {
+if (session?.playerCombat?.active === true) {
+const te = session.playerCombat.turnEconomy || null;
+if (typeof resolveActorTurnEconomy === "function") {
+const econ = resolveActorTurnEconomy(profile, session, te);
+if (econ && typeof econ.bonusActionsRemaining === "number") return econ.bonusActionsRemaining <= 0;
+}
+if (te?.bonusActionUsed === true) return true;
+return (Number(te?.bonusActionsSpent) || 0) >= Math.max(1, Number(te?.bonusActionsMax) || 1);
+}
+const gmTe = surf?.turnEconomy || null;
+if (gmTe) {
+if (typeof gmTe.bonusActionsRemaining === "number") return gmTe.bonusActionsRemaining <= 0;
+if (gmTe.bonusActionUsed === true) return true;
+if (typeof gmTe.bonusActionsSpent === "number") return gmTe.bonusActionsSpent >= Math.max(1, Number(gmTe.bonusActionsMax) || 1);
+}
+return false;
+}
+
+function _spendBonusActionForRider(next, rider) {
+if (!rider?.consumesBonusAction) return;
+if (next?.playerCombat?.active === true && typeof spendActorTurnSlotPure === "function") {
+next.playerCombat.turnEconomy = spendActorTurnSlotPure(next.playerCombat.turnEconomy, "bonus").turnEconomy;
+}
+}
+
+function _matchingTradeoffBaRiders(riderBuckets, opt) {
+const list = riderBuckets?.onTradeoff;
+if (!Array.isArray(list) || !list.length || !opt) return [];
+const optKind = opt.tradeoffKind || opt.kind;
+const optSource = normalizeName(opt.sourceName || opt.source?.name || "");
+return list.filter(r => {
+if (!r || !r.consumesBonusAction) return false;
+if (r.requiresTradeoffKind && r.requiresTradeoffKind !== optKind) return false;
+const rSource = normalizeName(r.sourceName || r.source?.name || "");
+if (optSource && rSource) return rSource === optSource;
+return Boolean(r.requiresTradeoffKind && r.requiresTradeoffKind === optKind);
+});
 }
 
 function _isWeaponRiderActive(rider, session) {
@@ -975,15 +1051,13 @@ handle:activeSurf.handle
 });
 return;
 }
-if(typeof openCastChooser==="function"){
 openCastChooser("all",trigger||null,pName);
-}
 return;
 }
 const ga=rider.action||null;
 const ag=ga?.grant||rider.grant||{};
 const title=rider.title||rider.name;
-const interp=txt=>typeof interpolateRuleTokens==="function"?interpolateRuleTokens(txt,profile,session):String(txt||"");
+const interp=txt=>interpolateRuleTokens(txt,profile,session);
 
 if(ag.toggleEffect?.name){
 const tName=ag.toggleEffect.name;
@@ -993,7 +1067,7 @@ if(isActive){
 mutateRider("Ended " + title,next=>{
 next.effects =(next.effects||[]).filter(e=>normalizeName(e?.name)!==normalizeName(tName));
 if(isReckless)next.reckless=false;
-if(typeof _clearRemovedDurationBoundTempHp==="function")_clearRemovedDurationBoundTempHp(next,tName);
+_clearRemovedDurationBoundTempHp(next,tName);
 });
 if(typeof onDone==="function")onDone();
 return;
@@ -1007,6 +1081,7 @@ else if(costPool==="force"&&costAmt > 0)spendForcePoints(next,costAmt);
 else if(costPool==="tech"&&costAmt > 0)spendTechPoints(next,costAmt);
 else if(costPool==="focus"&&costAmt > 0)next.spent.focus =(next.spent.focus||0)+ costAmt;
 else if(costPool==="superiority"&&costAmt > 0)next.superiorityUsed =(next.superiorityUsed||0)+ costAmt;
+_spendBonusActionForRider(next,rider);
 next.effects =(next.effects||[]).filter(e=>normalizeName(e?.name)!==normalizeName(tName));
 next.effects.push(conditionEntry(tName,1,false,{
 id:newID(),
@@ -1025,14 +1100,12 @@ return;
 
 if(rider.sourceKind==="maneuver"){
 const baseName=rider.source?.name||rider.name;
-const f4=typeof resolveManeuverFreeD4State==="function"
-?resolveManeuverFreeD4State(profile,session,baseName)
-:{freeD4Fallback:Boolean(rider.freeD4Fallback),freeD4Source:rider.freeD4Source||""};
+const f4=resolveManeuverFreeD4State(profile,session,baseName);
 const freeD4Source=f4.freeD4Source||"";
 const freeD4Fallback=Boolean(f4.freeD4Fallback);
-const spec=typeof SELF_STATE_MANEUVERS==="object"&&SELF_STATE_MANEUVERS?SELF_STATE_MANEUVERS[normalizeName(baseName)]:null;
+const spec=SELF_STATE_MANEUVERS?SELF_STATE_MANEUVERS[normalizeName(baseName)]:null;
 const needsRoll=Boolean(spec&&(spec.kind==="rolledEffect"||spec.kind==="rolledEffectPlusMod"||spec.kind==="rolledHeal"||spec.kind==="rolledTempHP"||spec.kind==="rolledAnnounce"));
-if(needsRoll&&typeof openManeuverRollDialog==="function"){
+if(needsRoll){
 openManeuverRollDialog(title,baseName,trigger||null,freeD4Fallback,rider.summary,freeD4Source,onDone);
 return;
 }
@@ -1043,6 +1116,7 @@ const prefix=freeArg==="superiorityMastery"?"Used maneuver (Superiority Mastery 
 mutateRider(prefix + title,(next,prof)=>{
 if(typeof applyManeuverState==="function")applyManeuverState(next,prof,baseName,1,true,freeArg);
 else next.superiorityUsed =(next.superiorityUsed||0)+ 1;
+_spendBonusActionForRider(next,rider);
 });
 if(typeof onDone==="function")onDone();
 return;
@@ -1058,7 +1132,6 @@ const spendCap=Math.min(costMaxAmt,poolRem);
 const poolLabel=costPool==="force"?"Force":costPool==="tech"?"Tech":"Focus";
 const hasBrutalStrikes=Boolean(
 costPool==="force"&&
-typeof resolveDefenseEffects==="function"&&
 (resolveDefenseEffects(profile,session).combatTraits||[]).some(ct=>ct.kind==="brutalStrikes")
 );
 const dicePerPt=String(ag.cost?.dicePerPoint||ga?.cost?.dicePerPoint||"");
@@ -1074,6 +1147,7 @@ if(hasBrutalStrikes){
 if(typeof setSessionTempHp==="function")setSessionTempHp(next,2 * n,{name:"Brutal Strikes",effectName:"Brutal Strikes",durationBound:false});
 else if((2 * n)>(next.temp||0)){next.temp=2 * n;next.tempSource="Brutal Strikes";}
 }
+_spendBonusActionForRider(next,rider);
 });
 if(typeof onDone==="function")onDone();
 };
@@ -1123,8 +1197,17 @@ if(typeof spendAnyHitDie==="function")spendAnyHitDie(next,profile);
 else next.hitDice=Math.max(0,(next.hitDice||0)- 1);
 }
 }
+_spendBonusActionForRider(next,rider);
 });
 if(typeof onDone==="function")onDone();
+return;
+}
+
+if(rider.consumesBonusAction){
+mutateRider("Used " + title + " (Bonus Action)",next=>{
+_spendBonusActionForRider(next,rider);
+});
+if(typeof onDone==="function")onDone(true);
 return;
 }
 
@@ -1133,14 +1216,81 @@ render();
 if(typeof onDone==="function")onDone(false);
 }
 
-function _applyWeaponRiderInTransaction(rider, next, profile) {
+function _formatContestedCheckLine(cc) {
+if (!cc || typeof cc !== "object") return "";
+let actorPart = "";
+if (Array.isArray(cc.actorSkillOptions) && cc.actorSkillOptions.length) {
+actorPart = cc.actorSkillOptions.map(o => {
+const ab = o.ability ? (o.ability + " ") : "";
+const disp = o.display ? (" " + o.display) : "";
+return ab + (o.skill || "") + disp;
+}).filter(Boolean).join(" / ");
+} else if (cc.actorSkill) {
+const ab = cc.actorAbility ? (cc.actorAbility + " ") : "";
+const disp = cc.actorBonusDisplay ? (" " + cc.actorBonusDisplay) : "";
+actorPart = ab + cc.actorSkill + disp;
+} else if (cc.actorAbility) {
+const disp = cc.actorBonusDisplay ? (" " + cc.actorBonusDisplay) : "";
+actorPart = cc.actorAbility + disp;
+}
+const oppPart = cc.opponentLabel || (Array.isArray(cc.opponentSkills) && cc.opponentSkills.length ? cc.opponentSkills.join(" or ") : (cc.opponentAbility || ""));
+let line = actorPart ? ("Contest: " + actorPart + (oppPart ? (" vs " + oppPart) : "")) : (oppPart ? ("Contest vs " + oppPart) : "");
+if (line && cc.opponentAdvantageCondition) line += " · Target has advantage — " + cc.opponentAdvantageCondition;
+return line;
+}
+
+function _formatContestedFailPreview(cc) {
+if (!cc || typeof cc !== "object") return "";
+return [
+cc.onFailEndEffect ? ("Ends " + cc.onFailEndEffect) : "",
+cc.onFailCondition ? ("Applies " + cc.onFailCondition) : "",
+cc.onFailEffect || "",
+cc.cooldownNote ? ("Cooldown: " + cc.cooldownNote) : ""
+].filter(Boolean).join(" · ");
+}
+
+function _applyContestedFailConsequences(rider, next, profile) {
+const cc = rider?.contestedCheck || rider?.grant?.contestedCheck || rider?.action?.contestedCheck || null;
+if (!cc || !next) return false;
+let mutated = false;
+if (cc.onFailEndEffect) {
+const targetNorm = normalizeName(cc.onFailEndEffect);
+const beforeLen = Array.isArray(next.effects) ? next.effects.length : 0;
+if (beforeLen > 0) {
+next.effects = next.effects.filter(e => normalizeName(e?.name) !== targetNorm);
+if (next.effects.length !== beforeLen) mutated = true;
+}
+}
+if (cc.onFailCondition) {
+const condName = String(cc.onFailCondition).trim();
+if (condName) {
+if (!Array.isArray(next.effects)) next.effects = [];
+const hasCond = next.effects.some(e => normalizeName(e?.name) === normalizeName(condName));
+if (!hasCond) {
+next.effects.push(conditionEntry(condName, 1, false, {
+id: newID(),
+note: "Failed contested check (" + (rider.name || rider.title || "Contest") + ")",
+persistent: false,
+fromActionGrant: true,
+...(rider.source ? { source: rider.source } : {})
+}));
+mutated = true;
+}
+}
+}
+return mutated;
+}
+
+function _applyWeaponRiderInTransaction(rider, next, profile, opts = {}) {
 if (!rider || !next) return false;
 const ga = rider.action || null;
 const ag = ga?.grant || rider.grant || {};
-const interp = txt => typeof interpolateRuleTokens === "function" ? interpolateRuleTokens(txt, profile, next) : String(txt || "");
+const interp = txt => interpolateRuleTokens(txt, profile, next);
+
+const contestFailed = opts && opts.contestOutcome === "failed";
 
 // 1. Toggleable pre-attack / stance rider (e.g. Reckless Attack, Vow of the Limber, Maximum Output)
-if (ag.toggleEffect?.name) {
+if (ag.toggleEffect?.name && !contestFailed) {
 const tName = ag.toggleEffect.name;
 const isReckless = normalizeName(tName) === "reckless attack";
 if (_isWeaponRiderActive(rider, next)) return false;
@@ -1169,9 +1319,7 @@ return true;
 // 2. Maneuver rider
 if (rider.sourceKind === "maneuver") {
 const baseName = rider.source?.name || rider.name;
-const f4 = typeof resolveManeuverFreeD4State === "function"
-? resolveManeuverFreeD4State(profile, next, baseName)
-: { freeD4Fallback: Boolean(rider.freeD4Fallback), freeD4Source: rider.freeD4Source || "" };
+const f4 = resolveManeuverFreeD4State(profile, next, baseName);
 const freeArg = f4.freeD4Fallback ? (f4.freeD4Source || true) : false;
 if (typeof applyManeuverState === "function") applyManeuverState(next, profile, baseName, 1, true, freeArg);
 else if (!freeArg) next.superiorityUsed = (next.superiorityUsed || 0) + 1;
@@ -1195,13 +1343,15 @@ if (typeof spendAnyHitDie === "function") spendAnyHitDie(next, profile);
 else next.hitDice = Math.max(0, (next.hitDice || 0) - 1);
 }
 }
+if (contestFailed) _applyContestedFailConsequences(rider, next, profile);
 return true;
 }
+if (contestFailed) return _applyContestedFailConsequences(rider, next, profile);
 return false;
 }
 
 function _isZeroCostToggleablePostRider(rider) {
-if (!rider || rider.kind === "power" || rider.sourceKind === "maneuver") return false;
+if (!rider || rider.kind === "power" || rider.sourceKind === "maneuver" || rider.consumesBonusAction) return false;
 const ga = rider.action || null, ag = ga?.grant || rider.grant || {};
 if (ag.toggleEffect?.name || ga?.linkedRes?.id) return false;
 const pool = String(ga?.cost?.pointPool || ga?.cost?.pool || "").toLowerCase();
@@ -1209,11 +1359,16 @@ const amt = Math.max(0, Number(ga?.cost?.amount) || 0), maxAmt = Math.max(amt, N
 return !(pool && (amt > 0 || maxAmt > 0));
 }
 
+function _extractRiderDamageTypeOptions(r){const o=[],s=new Set();for(const au of(Array.isArray(r?.actionUpgrades)?r.actionUpgrades:r?.action?.actionUpgrades||[])){for(const x of(Array.isArray(au?.damageTypeOptions)?au.damageTypeOptions:[])){const b=typeof x==="object"&&x,id=String(b?(x.id||x.overrideDamageType||x.damageType||""):(x||"")).trim(),lb=b?String(x.label||x.overrideDamageType||x.damageType||id).trim():(id?id[0].toUpperCase()+id.slice(1).toLowerCase():""),k=normalizeName(id);if(!id||!lb||s.has(k))continue;s.add(k);o.push({id,label:lb,overrideDamageType:String(b?x.overrideDamageType||"":id).trim().toLowerCase(),damageType:String(b?x.damageType||"":id).trim().toLowerCase(),summary:b?String(x.summary||"").trim():""});}}return o;}
+const _matchRiderDt=(o,v)=>{const c=String(v||"").trim().toLowerCase();return Boolean(c&&(normalizeName(o.id)===normalizeName(c)||o.overrideDamageType===c||o.damageType===c));};
+
 function _renderWeaponRiderRow(listEl, rider, pLive, sLive, trigger, dialog, opts = {}) {
 const mode = opts.mode || "execute", isIncludeMode = mode === "include";
 const isToggle = Boolean(rider.kind === "actionGrant" && (rider.grant?.toggleEffect?.name || rider.action?.grant?.toggleEffect?.name));
 const isActive = _isWeaponRiderActive(rider, sLive), isIncluded = Boolean(opts.isIncluded && !isActive);
-const isBlocked = !rider.available && !isActive && !isIncluded, rTitle = rider.title || rider.name;
+const _riderSurf = (dialog && dialog._playSurfaceContext) || (typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null);
+const bonusBlocked = Boolean(rider.consumesBonusAction && !isActive && !isIncluded && _isBonusActionSpentForRider(pLive, sLive, _riderSurf));
+const isBlocked = (!rider.available || bonusBlocked) && !isActive && !isIncluded, rTitle = rider.title || rider.name;
 const mk = (parent, tag, cls, txt = "") => { const n = appendText(parent, tag, txt); if (cls) n.className = cls; return n; };
 
 const row = mk(listEl, "div", "weaponRiderRow" + (isActive ? " is-active" : "") + (isIncluded ? " is-included" : "") + (isBlocked ? " is-unavailable" : ""));
@@ -1226,15 +1381,64 @@ const titleBtn = mk(head, "button", "ruleLink weaponRiderTitle", rTitle);
 titleBtn.type = "button";
 titleBtn.addEventListener("click", ev => {
 const src = rider.source || { kind: rider.sourceKind || "feature", name: rider.sourceName || rider.name };
-if (typeof openRuleElement === "function" && openRuleElement(src, ev.currentTarget, { profile: pLive, session: sLive })) return;
-if (typeof showInfo === "function") showInfo(rTitle, [["Phase", opts.phaseLabel || "Weapon attack"]], rider.summary || "");
+if (openRuleElement(src, ev.currentTarget, { profile: pLive, session: sLive })) return;
+showInfo(rTitle, [["Phase", opts.phaseLabel || "Weapon attack"]], rider.summary || "");
 });
 
 if (isActive) mk(head, "span", "weaponRiderStatePill is-active", "Active");
 else if (isIncluded) mk(head, "span", "weaponRiderStatePill is-included", "Included");
-if (rider.costLabel && rider.costLabel !== "Free") mk(head, "span", "weaponRiderCost" + (isBlocked ? " is-empty" : ""), rider.costLabel);
+if (rider.consumesBonusAction) {
+const baBadge = mk(head, "span", "weaponRiderCost" + (bonusBlocked ? " is-empty" : ""), "Bonus Action");
+baBadge.dataset.riderBonusActionBadge = "true";
+}
+if (rider.costLabel && rider.costLabel !== "Free" && normalizeName(rider.costLabel) !== "bonus action") mk(head, "span", "weaponRiderCost" + (isBlocked ? " is-empty" : ""), rider.costLabel);
 if (rider.summary) mk(main, "div", "weaponRiderSummary", rider.summary);
-if (isBlocked && rider.disabledReason) mk(main, "div", "weaponRiderReason", rider.disabledReason);
+const cc = rider.contestedCheck || rider.grant?.contestedCheck || rider.action?.contestedCheck || null;
+const ccLine = cc ? _formatContestedCheckLine(cc) : "";
+if (ccLine) {
+const ccEl = mk(main, "div", "weaponRiderSummary", ccLine);
+ccEl.dataset.contestCheckInfo = "true";
+}
+if (cc && (isIncluded || isActive) && typeof opts.onSelectContestOutcome === "function") {
+const rKey = rider.canonicalKey || rider.id || rider.name || "";
+const curOutcome = opts.contestOutcome === "succeeded" || opts.contestOutcome === "failed" ? opts.contestOutcome : "";
+const choiceWrap = mk(main, "div", "weaponQuickToggles row wrap");
+choiceWrap.setAttribute("role", "group");
+choiceWrap.setAttribute("aria-label", "Contested check outcome for " + rTitle);
+choiceWrap.dataset.contestChoiceGroup = rKey;
+for (const [val, label] of [["succeeded", "Succeeded"], ["failed", "Failed"]]) {
+const cBtn = mk(choiceWrap, "button", "swPropChip", label);
+cBtn.type = "button";
+cBtn.dataset.contestRiderKey = rKey;
+cBtn.dataset.contestOutcome = val;
+cBtn.setAttribute("aria-pressed", String(curOutcome === val));
+cBtn.addEventListener("click", () => opts.onSelectContestOutcome(rider, curOutcome === val ? "" : val));
+}
+if (!curOutcome) {
+const pendEl = mk(main, "div", "weaponRiderReason", "Choose Succeeded or Failed to resolve this contested check.");
+pendEl.dataset.contestPendingCue = "true";
+} else if (curOutcome === "failed") {
+const failTxt = _formatContestedFailPreview(cc);
+if (failTxt) {
+const failEl = mk(main, "div", "weaponRiderReason", "Failed: " + failTxt);
+failEl.dataset.contestFailPreview = "true";
+}
+}
+}
+const dtOpts=_extractRiderDamageTypeOptions(rider);
+if(dtOpts.length&&(isIncluded||isActive)&&typeof opts.onSelectDamageTypeOption==="function"){
+const rKey=rider.canonicalKey||rider.id||rider.name||"",cur=opts.selectedDamageTypeOption||"",act=dtOpts.find(o=>_matchRiderDt(o,cur))||null;
+const w=mk(main,"div","weaponQuickToggles row wrap");w.setAttribute("role","group");w.setAttribute("aria-label","Damage type variant for "+rTitle);w.dataset.upgradeChoiceGroup=rKey;
+const mkB=(id,lbl,sel)=>{const b=mk(w,"button","swPropChip",lbl);b.type="button";b.dataset.upgradeChoiceId=id;b.dataset.upgradeRiderKey=rKey;b.setAttribute("aria-pressed",String(sel));b.addEventListener("click",()=>opts.onSelectDamageTypeOption(rider,sel&&id?"":id));};
+mkB("","Default",!act);for(const o of dtOpts)mkB(o.id,o.label,act===o);
+if(act?.summary){const e=mk(main,"div","weaponRiderSummary",act.summary);e.dataset.upgradeChoiceSummary="true";}
+}
+if (bonusBlocked) {
+const brEl = mk(main, "div", "weaponRiderReason", "Bonus action already spent");
+brEl.dataset.riderBonusBlocked = "true";
+} else if (isBlocked && rider.disabledReason) {
+mk(main, "div", "weaponRiderReason", rider.disabledReason);
+}
 
 const actions = mk(row, "div", "weaponRiderActions");
 if (isIncludeMode && !isActive) {
@@ -1270,9 +1474,7 @@ return row;
 function buildStatblockWeaponAttackStats(item, profile, session) {
 const a = item?.attack;
 if (!a || typeof a !== "object") return null;
-const st = typeof computeStatblockAttackStats === "function"
-? computeStatblockAttackStats(item, profile, session)
-: null;
+const st = computeStatblockAttackStats(item, profile, session);
 const kLow = String(a.kind || "").toLowerCase();
 const isR = kLow.includes("ranged") || Boolean(a.ranged);
 const isU = kLow.includes("unarmed") || Boolean(a.unarmed);
@@ -1284,9 +1486,7 @@ let dice = 0;
 let die = 0;
 let bonus = 0;
 const extraDice = [];
-const parseF = f => typeof parseDiceFormula === "function"
-? parseDiceFormula(String(f || ""), { allowSuffix: true })
-: null;
+const parseF = f => parseDiceFormula(String(f || ""), { allowSuffix: true });
 if (h0?.formula) {
 try {
 const p = parseF(h0.formula);
@@ -1358,9 +1558,7 @@ name: item.name || "Attack",
 toHit: finHit,
 toHitDisplay: st?.toHitDisplay
 ? String(st.toHitDisplay)
-: (typeof formatToHitDisplay === "function"
-? formatToHitDisplay(finHit, st?.attackBonusDice || [])
-: ((finHit >= 0 ? "+" : "−") + Math.abs(finHit))),
+: (formatToHitDisplay(finHit, st?.attackBonusDice || [])),
 attackBonusDice: st?.attackBonusDice || [],
 attackBreakdown,
 damageBreakdown,
@@ -1403,7 +1601,7 @@ function openStatblockWeaponAttack(trigger, item, profile, session, opts = {}) {
 const stats = buildStatblockWeaponAttackStats(item, profile, session);
 if (!stats) return;
 const synItem = {
-id: "sb:" + (typeof normalizeName === "function" ? normalizeName(item?.name || "attack") : String(item?.name || "attack").toLowerCase()),
+id: "sb:" + (normalizeName(item?.name || "attack")),
 name: item?.name || "Attack",
 isStatblockAttack: true,
 statblockAction: item,
@@ -1435,12 +1633,12 @@ const mutateSurface = (label, fn, meta = null) => {
 };
 const getLiveStats=(pNow,sNow)=>{
 if (!pNow||!sNow||phase==="offhand"||item?.conjured) return stats;
-if (item?.isStatblockAttack&&item.statblockAction&&typeof buildStatblockWeaponAttackStats==="function") {
+if (item?.isStatblockAttack&&item.statblockAction) {
 return buildStatblockWeaponAttackStats(item.statblockAction,pNow,sNow)||stats;
 }
-const raging=typeof isRaging==="function"?isRaging(sNow) :false;
-if (item?.unarmed&&typeof unarmedWeaponStats==="function") return unarmedWeaponStats(pNow,raging,sNow)||stats;
-if (item?.id&&typeof weaponStats==="function") {
+const raging=Boolean(sNow?.rage);
+if (item?.unarmed) return unarmedWeaponStats(pNow,raging,sNow)||stats;
+if (item?.id) {
 const liveItem=(sNow.equipped||[]).find(eq=>eq&&eq.id===item.id&&eq.equipped);
 if (liveItem) return weaponStats(pNow,liveItem,raging,sNow)||stats;
 }
@@ -1458,9 +1656,9 @@ name:weaponName,phase:phase||"action",trackFirstAttack:Boolean(trackFirstAttack)
 hasExternalCommit:typeof extraOpts?.onCommit==="function",selectedModeKey:"",
 stagedPreAttackKeys:new Set(),committedPreAttackKeys:new Set(),postRollAdjustKeys:new Set(),
 selectedPostRollKeys:new Set(),appliedPostRollKeys:new Set(),
-selectedTradeoffKeys:new Set(),selectedDoubleRollKeys:new Set(),undoStack:[],
+selectedTradeoffKeys:new Set(),selectedDoubleRollKeys:new Set(),activeDamageGrantKeys:new Set(),contestOutcomes:{},selectedActionUpgradeDamageType:"",undoStack:[],
 tradeoffs:{ defensive:0,reckless:0,dire:0,piercing:0 },
-deductPerShotAmmo:null,deductThrownWeapon:null,spendInspiration:false,step:"",committed:false,commitMutated:false,
+deductPerShotAmmo:null,deductThrownWeapon:null,spendInspiration:false,includeKill:false,step:"",committed:false,commitMutated:false,
 undoCount:0,commitSummary:[],postRiderSpent:false,outcome:"",grantedBy:extraOpts?.grantedBy||null
 };
 
@@ -1471,12 +1669,19 @@ const riderKeyOf=r=>r?.canonicalKey||r?.id||r?.name;
 const computeEffectiveRollMode=(pNow,sNow,curStats)=>{
 if (!flowState.stagedPreAttackKeys.size||!sNow) return attackMode(sNow,curStats,phase,pNow);
 const wDesc={ ...curStats,...(item?{ id:item.id,name:item.name,unarmed:Boolean(item.unarmed)}:{}) };
-const rawRiders=typeof resolveWeaponAttackRiders==="function"?resolveWeaponAttackRiders(pNow,sNow,wDesc) :{ preAttack:[] };
+const pcNow=sNow.playerCombat&&typeof sNow.playerCombat==="object"&&sNow.playerCombat.active===true
+? { inCombat:true,round:Number(sNow.playerCombat.round)||1,phase:String(sNow.playerCombat.phase||"onTurn"),hasActedInCombat:Boolean(sNow.playerCombat.hasActedInCombat),surprised:Boolean(sNow.playerCombat.surprised&&(Number(sNow.playerCombat.round)||1)===1&&!sNow.playerCombat.hasActedInCombat) }
+: null;
+const rawRiders=resolveWeaponAttackRiders(pNow,sNow,wDesc,pcNow?{ combatTiming:pcNow }:{});
 const stagedEffects=[],existingNames=new Set((sNow.effects||[]).map(e=>normalizeName(e?.name)));
 for (const r of (rawRiders.preAttack||[])) {
 if (!r) continue;
 const keys=[r.canonicalKey,r.id,r.name].filter(Boolean).map(String);
 if (!keys.some(k=>flowState.stagedPreAttackKeys.has(k))) continue;
+if (r.contestedCheck||r.grant?.contestedCheck||r.action?.contestedCheck) {
+const cOut=keys.map(k=>flowState.contestOutcomes[k]).find(Boolean)||"";
+if (cOut!=="succeeded") continue;
+}
 const tName=r.grant?.toggleEffect?.name||r.action?.grant?.toggleEffect?.name||"";
 if (tName&&!existingNames.has(normalizeName(tName))) {
 stagedEffects.push(conditionEntry(tName,1,false,{ id:"staged-preview-" + normalizeName(tName),fromActionGrant:true,...(r.source?{ source:r.source}:{}) }));
@@ -1495,14 +1700,23 @@ const rollMode=computeEffectiveRollMode(pNow,sNow,curStats);
 const effectivePreKeys=(flowState.step==="result"||flowState.committed)
 ? Array.from(new Set([...flowState.committedPreAttackKeys,...flowState.postRollAdjustKeys,...flowState.stagedPreAttackKeys]))
 :Array.from(flowState.stagedPreAttackKeys);
+const isEnhancedShot=Boolean(
+liveItem?.enhanced||curStats?.enhanced||curStats?.enhancedStrikes||
+(curStats?.ranged&&collectCharacterEffects(pNow,sNow).some(e=>e&&e.type==="weaponRule"&&e.kind==="enhancedShot"))
+);
 const flow=buildWeaponAttackFlowModel(pNow,sNow,liveItem,curStats,{
 name:weaponName,phase:flowState.phase,rollMode,selectedModeKey:flowState.selectedModeKey,
 stagedPreAttackKeys:effectivePreKeys,selectedPostRollKeys:Array.from(flowState.selectedPostRollKeys),
 selectedTradeoffKeys:Array.from(flowState.selectedTradeoffKeys),
 selectedDoubleRollKeys:Array.from(flowState.selectedDoubleRollKeys),
+activeDamageGrantKeys:Array.from(flowState.activeDamageGrantKeys),
+contestOutcomes:{ ...flowState.contestOutcomes },
+selectedActionUpgradeDamageType:flowState.selectedActionUpgradeDamageType||"",
 tradeoffs:flowState.tradeoffs,deductPerShotAmmo:flowState.deductPerShotAmmo,deductThrownWeapon:flowState.deductThrownWeapon,
 trackFirstAttack:flowState.trackFirstAttack,hasExternalCommit:flowState.hasExternalCommit,
 spendInspiration:Boolean(flowState.spendInspiration),
+includeKill:Boolean(flowState.includeKill),
+isEnhancedShot,
 step:flowState.step,committed:flowState.committed,outcome:flowState.outcome,grantedBy:flowState.grantedBy
 });
 if (!flowState.selectedModeKey&&flow.selectedModeKey) flowState.selectedModeKey=flow.selectedModeKey;
@@ -1535,10 +1749,12 @@ const onCommit=typeof extraOpts?.onCommit==="function"?extraOpts.onCommit :null;
 const toastTitle=buildAttackNotice(flow,curStats,rollMode);
 const stagedList=(flow.stagedPreAttackRiders||[]).filter(r=>{ const k=riderKeyOf(r); return k&&flowState.stagedPreAttackKeys.has(k); });
 const replaceRider=flow.selectedReplaceRider||null;
-const spendingInsp=Boolean(flow.spendInspiration&&typeof canSpendInspiration==="function"&&canSpendInspiration(pNow,sNow));
-const pcTurnActive=Boolean(!extraOpts?.skipTurnSlotSpend&&!activeSurf?.hostAdapter?.gmExecuteContext&&sNow?.playerCombat?.active&&typeof consumePlayerCombatSlotIfActive==="function");
-const pcSlot=(flowState.phase==="offhand"||flowState.phase==="bonus")?"bonus":(flowState.phase==="reaction"?"reaction":"attack");
-const hasCommitWork=Boolean(onCommit||plan.hasStateMutation||spendingInsp||pcTurnActive);
+const spendingInsp=Boolean(flow.spendInspiration&&canSpendInspiration(pNow,sNow));
+const pcTurnActive=Boolean((!extraOpts?.skipTurnSlotSpend&&!activeSurf?.hostAdapter?.gmExecuteContext&&sNow?.playerCombat?.active));
+const pcSlot=flowState.phase==="offhand"?"bonusAttack":(flowState.phase==="bonus"?"bonus":(flowState.phase==="reaction"?"reaction":"attack"));
+const failedContestList = Array.isArray(flow.preparePreview?.riderModifiers?.failedContests) ? flow.preparePreview.riderModifiers.failedContests : [];
+const hasContestFailMutation = failedContestList.some(fc => fc && (fc.onFailCondition || fc.onFailEndEffect));
+const hasCommitWork=Boolean(onCommit||plan.hasStateMutation||spendingInsp||pcTurnActive||hasContestFailMutation);
 
 if (hasCommitWork) {
 mutateSurface(toastTitle,(next,prof)=>{
@@ -1553,7 +1769,7 @@ ce.poison.shotsRemaining=rem;
 return rem > 0;
 });
 }
-if (plan.inventoryAmmoSpend > 0&&plan.perShotAmmoName&&typeof consumeInventoryItem==="function") consumeInventoryItem(next,plan.perShotAmmoName,plan.inventoryAmmoSpend);
+if (plan.inventoryAmmoSpend > 0&&plan.perShotAmmoName) consumeInventoryItem(next,plan.perShotAmmoName,plan.inventoryAmmoSpend);
 if (plan.thrownWeaponSpend > 0) {
 const curQty=Math.max(1,Number(weapon.quantity)||1),curEq=itemEquippedQty(weapon);
 if (curQty > 1){weapon.quantity=curQty - 1; setItemEquippedQty(weapon,Math.max(0,Math.min(weapon.quantity,curEq - 1))); }
@@ -1563,9 +1779,15 @@ if (flowState.trackFirstAttack) recordWeaponAttack(next,weapon,props.defensive,f
 } else if (flowState.trackFirstAttack) {
 recordWeaponAttack(next);
 }
-if (replaceRider) _applyWeaponRiderInTransaction(replaceRider,next,prof||pNow);
-for (const sr of stagedList) _applyWeaponRiderInTransaction(sr,next,prof||pNow);
-if (spendingInsp&&typeof canSpendInspiration==="function"&&canSpendInspiration(prof||pNow,next)) next.inspiration=false;
+if (replaceRider) {
+const rk = riderKeyOf(replaceRider);
+_applyWeaponRiderInTransaction(replaceRider,next,prof||pNow,{ contestOutcome: rk ? (flowState.contestOutcomes[rk] || "") : "" });
+}
+for (const sr of stagedList) {
+const sk = riderKeyOf(sr);
+_applyWeaponRiderInTransaction(sr,next,prof||pNow,{ contestOutcome: sk ? (flowState.contestOutcomes[sk] || "") : "" });
+}
+if (spendingInsp&&canSpendInspiration(prof||pNow,next)) next.inspiration=false;
 if (pcTurnActive) {
   const an = item?.statblockAction?.name || item?.name || "";
   consumePlayerCombatSlotIfActive(next, prof || pNow, pcSlot, pcSlot === "attack" ? { attackCandidate: { name: an, actionName: an, isAttack: true, zone: "action" } } : {});
@@ -1583,7 +1805,11 @@ render();
 
 flowState.committed=true; flowState.commitMutated=hasCommitWork;
 if (hasCommitWork){flowState.undoCount += 1; flowState.undoStack.push({ kind:"commit" }); }
-flowState.commitSummary=[...(plan.summaryItems||[])];
+const contestNotes = failedContestList.map(fc => {
+const parts = [fc.onFailEndEffect ? ("Ended " + fc.onFailEndEffect) : "", fc.onFailCondition ? ("Applied " + fc.onFailCondition) : "", fc.cooldownNote ? ("Cooldown: " + fc.cooldownNote) : ""].filter(Boolean);
+return fc.name + " failed" + (parts.length ? (" (" + parts.join(", ") + ")") : "");
+});
+flowState.commitSummary=[...(plan.summaryItems||[]), ...contestNotes];
 for (const k of flowState.stagedPreAttackKeys) flowState.committedPreAttackKeys.add(k);
 flowState.stagedPreAttackKeys.clear();
 flowState.spendInspiration=false;
@@ -1612,7 +1838,7 @@ entry.desc.textContent=weaponAttackModeBrief(entry.choice.option,curStats,rollMo
 }
 
 formulaHost.textContent="";
-if (flow.breakdown?.formulas?.length&&typeof renderFormulaBanner==="function") {
+if (flow.breakdown?.formulas?.length) {
 renderFormulaBanner(formulaHost,flow.breakdown.formulas);
 formulaHost.hidden=false;
 } else formulaHost.hidden=true;
@@ -1626,20 +1852,16 @@ breakdownFactsHost.textContent=""; breakdownNotesHost.textContent=""; breakdownD
 let hasFacts=false,hasNotes=false,hasDoubleRoll=false;
 const pp=flow.preparePreview||{},rm=pp.riderModifiers||null;
 if (flow.breakdown) {
-const factRows=_buildWeaponBreakdownFactRows(flow.breakdown,pNow,sNow).filter(([k,v])=>k!=="Proficiency"&&v!==null&&v!==undefined&&v!==false&&v!=="");
-if (flow.rollsAttack&&pp.critDamageNotation&&((rm?.extraDamageTerms?.length||0) > 0||rm?.replaceDamage||rm?.damageMultiplier!=null||flow.breakdown?.facts?.critBonus)) {
-factRows.push(["Crit damage",pp.critDamageNotation]);
-}
+const step1DamageFactKeys=new Set(["Proficiency","Minimum roll","Crit bonus","Crit damage","Secondary target","Damage rule"]);
+const factRows=_buildWeaponBreakdownFactRows(flow.breakdown,pNow,sNow).filter(([k,v])=>!step1DamageFactKeys.has(k)&&v!==null&&v!==undefined&&v!==false&&v!=="");
 if (pp.ignoresShieldAC) factRows.push(["Shields","Ignores shield AC"]);
 if (pp.coverReduction > 0) factRows.push(["Cover",coverText(pp.coverReduction)]);
-const secTxt=typeof formatWeaponSecondaryTargetCue==="function"?formatWeaponSecondaryTargetCue(pp.secondaryTargetTerms) :"";
-if (secTxt) factRows.push(["Secondary target",secTxt]);
-const maxTxt=typeof formatWeaponMaximizeCue==="function"?formatWeaponMaximizeCue(pp.maximizeDamage) :"";
-if (maxTxt) factRows.push(["Damage rule",maxTxt]);
 
-if (factRows.length&&typeof renderFactGrid==="function"){renderFactGrid(breakdownFactsHost,factRows,{ compact:true }); hasFacts=true; }
-hasNotes=_renderWeaponBreakdownNotes(breakdownNotesHost,flow.breakdown.notes,pNow,sNow);
-hasDoubleRoll=_renderWeaponDoubleRollTriggers(breakdownDoubleRollHost,curStats,pNow,sNow);
+if (factRows.length){renderFactGrid(breakdownFactsHost,factRows,{ compact:true }); hasFacts=true; }
+const step1MinRollNotes=new Set(Array.isArray(curStats?.minRollNotes)?curStats.minRollNotes :[]);
+const step1Notes=(Array.isArray(flow.breakdown.notes)?flow.breakdown.notes :[]).filter(n=>!step1MinRollNotes.has(n));
+hasNotes=_renderWeaponBreakdownNotes(breakdownNotesHost,step1Notes,pNow,sNow);
+hasDoubleRoll=_renderWeaponDoubleRollTriggers(breakdownDoubleRollHost,curStats,pNow,sNow,{ excludeDamageOnly:true });
 const propSig=JSON.stringify({ list:flow.breakdown.properties?.list||[],illumination:flow.breakdown.properties?.illumination||null,luminousSuppressed:Boolean(flow.breakdown.properties?.luminousSuppressed),outcomes:(flow.breakdown.properties?.outcomes||[]).map(o=>o?.property||""),toHit:curStats.toHit });
 if (propSig!==lastPropsSignature) {
 lastPropsSignature=propSig;
@@ -1667,9 +1889,12 @@ previewText=extraBits.filter(Boolean).join(" · ");
 previewEl.textContent=previewText;
 previewEl.hidden=!previewText;
 
-const held1H=Boolean(liveItem&&!liveItem.unarmed&&!liveItem.conjured&&!liveItem.isStatblockAttack&&typeof isWeaponHoldingOneHand==="function"&&isWeaponHoldingOneHand(liveItem,pNow,sNow));
+const held1H=Boolean(liveItem&&!liveItem.unarmed&&!liveItem.conjured&&!liveItem.isStatblockAttack&&isWeaponHoldingOneHand(liveItem,pNow,sNow));
 const plan=flow.resourcePlan;
+const pendingContests = Array.isArray(rm?.pendingContests) ? rm.pendingContests : [];
+const hasPendingContest = pendingContests.length > 0;
 if (held1H){ammoEl.textContent="Held in 1 hand — regrip with 2 hands to attack"; ammoEl.className="weaponAttackAmmo is-blocked"; ammoEl.hidden=false; }
+else if (hasPendingContest){ammoEl.textContent="Choose Succeeded or Failed for " + pendingContests.map(p=>p.name).join(", ") + " before attacking"; ammoEl.className="weaponAttackAmmo is-blocked"; ammoEl.hidden=false; }
 else if (plan.blockers.length > 0){ammoEl.textContent=plan.blockers.map(b=>b.message).join(" · "); ammoEl.className="weaponAttackAmmo is-blocked"; ammoEl.hidden=false; }
 else if (plan.manualAmmoCost){ammoEl.textContent="Ammunition cost unspecified. Track this use manually."; ammoEl.className="weaponAttackAmmo muted"; ammoEl.hidden=false; }
 else if (plan.loadedAmmoSpend > 0 && plan.loadedShots != null) { ammoEl.textContent = plan.loadedAmmoSpend + " ammunition · " + plan.loadedShots + "/" + plan.reloadCap + " loaded"; ammoEl.className = "weaponAttackAmmo muted"; ammoEl.hidden = false; }
@@ -1677,8 +1902,9 @@ else if (flow.selectedReplaceRider && plan.consumesWeaponAmmo === false && plan.
 else{ammoEl.textContent=""; ammoEl.hidden=true; }
 
 primaryBtn.textContent=flow.selectedReplaceRider?.kind==="power"?("Cast " + flow.selectedReplaceRider.name) :(flow.isNoAttackRoll?"Use" :(curStats.ranged?"Fire" :"Attack"));
-primaryBtn.disabled=held1H||!flow.valid||!form.checkValidity()||!plan.canCommit;
+primaryBtn.disabled=held1H||hasPendingContest||!flow.valid||!form.checkValidity()||!plan.canCommit;
 if (held1H) primaryBtn.setAttribute("aria-label",primaryBtn.textContent + " (disabled: held in 1 hand)");
+else if (hasPendingContest) primaryBtn.setAttribute("aria-label",primaryBtn.textContent + " (disabled: choose Succeeded or Failed for " + pendingContests.map(p=>p.name).join(", ") + ")");
 else primaryBtn.removeAttribute("aria-label");
 };
 
@@ -1687,7 +1913,7 @@ const{pNow,sNow,liveItem,curStats,rollMode,flow }=computeFlow();
 body.textContent=""; actions.textContent=""; prepareLiveRefs=null; lastPropsSignature="";
 dialog.dataset.weaponStep = flow.activeStep;
 
-if ((flow.breadcrumbs.length > 1||flow.activeStep==="result")&&typeof createStepBreadcrumbs==="function") {
+if (flow.breadcrumbs.length > 1||flow.activeStep==="result") {
 body.append(createStepBreadcrumbs(flow.breadcrumbs,{
 id:"weaponAttackBreadcrumbs",ariaLabel:"Weapon attack steps",showBack:flow.activeStep==="result",
 onBack:()=>{ flowState.step="prepare"; renderStep(); },
@@ -1718,7 +1944,7 @@ formulaHost.id="weaponAttackFormula";
 const profCueEl=mk(pane,"p","weaponInlineProfCue");
 profCueEl.id="weaponAttackProfCue";
 profCueEl.hidden=true;
-const regripState = liveItem && !liveItem.unarmed && !liveItem.conjured && !liveItem.isStatblockAttack && typeof resolveWeaponHoldingOneHandState === "function" ? resolveWeaponHoldingOneHandState(liveItem, pNow, sNow) : null;
+const regripState = liveItem && !liveItem.unarmed && !liveItem.conjured && !liveItem.isStatblockAttack ? resolveWeaponHoldingOneHandState(liveItem, pNow, sNow) : null;
 if (regripState?.holdingOneHand) {
  const rb = mk(pane, "div", "weaponQuickToggles row wrap");
  rb.dataset.weaponQuickRegripBar = "true";
@@ -1732,11 +1958,11 @@ if (regripState?.holdingOneHand) {
   b.setAttribute("aria-label", `Grip ${weaponName} with 2 hands`);
   b.onclick = () => {
    const isGm = Boolean(activeSurf?.hostAdapter?.mutate);
-   const oi = typeof resolveWeaponRegripOiMeta === "function" ? resolveWeaponRegripOiMeta(pNow, sNow, liveItem, false, activeSurf?.turnEconomy || null) : { act: null, gmMeta: null };
+   const oi = resolveWeaponRegripOiMeta(pNow, sNow, liveItem, false, activeSurf?.turnEconomy || null);
    const res = mutateSurface(`Gripped ${weaponName} with 2 hands`, nx => {
     const t = (nx.equipped || []).find(e => e && (liveItem.id != null ? e.id === liveItem.id : e.name === liveItem.name));
     if (t) t.holdingOneHand = false;
-    if (!isGm && oi.act && typeof applyStandaloneOiUsage === "function") applyStandaloneOiUsage(nx, oi.act);
+    if (!isGm && oi.act) applyStandaloneOiUsage(nx, oi.act);
    }, isGm ? oi.gmMeta : null);
    if (res && res.ok === false) return;
    renderStep();
@@ -1790,7 +2016,7 @@ const descText=choice.kind==="option"
 ? weaponAttackModeBrief(choice.option,curStats,rollMode,flow.extraPenalty,flow.damageChange)
 :(isBlocked&&choice.disabledReason?choice.disabledReason :(choice.rider?.summary||"Replaces one attack of the Attack action."));
 const desc=mk(btn,"span","weaponModeDesc",descText);
-btn.addEventListener("click",()=>{ flowState.selectedModeKey=choice.key; flowState.outcome=""; updatePrepareLive(); });
+btn.addEventListener("click",()=>{ flowState.selectedModeKey=choice.key; flowState.outcome=""; flowState.activeDamageGrantKeys.clear(); updatePrepareLive(); });
 modeButtons.push({ btn,desc,choice });
 }
 }
@@ -1818,20 +2044,46 @@ for (const rider of flow.riderBuckets.preAttack) {
 const rKey=riderKeyOf(rider);
 _renderWeaponRiderRow(listEl,rider,pNow,sNow,trigger,dialog,{
 mode:"include",phaseLabel:"Pre-Attack Options",isIncluded:flowState.stagedPreAttackKeys.has(rKey),
-onToggleInclude:()=>{ if (flowState.stagedPreAttackKeys.has(rKey)) flowState.stagedPreAttackKeys.delete(rKey); else flowState.stagedPreAttackKeys.add(rKey); renderStep(); },
+contestOutcome:flowState.contestOutcomes[rKey]||"",
+selectedDamageTypeOption:flowState.selectedActionUpgradeDamageType,
+onSelectDamageTypeOption:(_r,v)=>{flowState.selectedActionUpgradeDamageType=v||"";renderStep();},
+onToggleInclude:()=>{
+if (flowState.stagedPreAttackKeys.has(rKey)) {
+flowState.stagedPreAttackKeys.delete(rKey);
+delete flowState.contestOutcomes[rKey];
+if(_extractRiderDamageTypeOptions(rider).some(o=>_matchRiderDt(o,flowState.selectedActionUpgradeDamageType)))flowState.selectedActionUpgradeDamageType="";
+} else {
+flowState.stagedPreAttackKeys.add(rKey);
+}
+renderStep();
+},
+onSelectContestOutcome:(_r, val)=>{
+if (val) flowState.contestOutcomes[rKey] = val;
+else delete flowState.contestOutcomes[rKey];
+renderStep();
+},
 onExecuted:()=>renderStep()
 });
 }
 for (const opt of modalAttackOpts) {
 const oKey=String(opt.key||opt.canonicalKey||opt.id||"").trim();
 if (!oKey) continue;
-const optRow=_renderWeaponRiderRow(listEl,opt,pNow,sNow,trigger,dialog,{
+const tradeoffBaRiders=_matchingTradeoffBaRiders(flow.riderBuckets,opt);
+const optForRow=tradeoffBaRiders.length?{ ...opt,consumesBonusAction:true }:opt;
+const optRow=_renderWeaponRiderRow(listEl,optForRow,pNow,sNow,trigger,dialog,{
 mode:"include",phaseLabel:"Pre-Attack Options",isIncluded:flowState.selectedTradeoffKeys.has(oKey),
 onToggleInclude:()=>{ if (flowState.selectedTradeoffKeys.has(oKey)) flowState.selectedTradeoffKeys.delete(oKey); else flowState.selectedTradeoffKeys.add(oKey); renderStep(); }
 });
 if (optRow) {
 optRow.dataset.modalAttackOption=oKey;
 optRow.dataset.optionKind=opt.kind||"tradeoff";
+if (tradeoffBaRiders.length) {
+const mainEl=optRow.querySelector(".weaponRiderMain");
+if (mainEl) {
+const baCue=mk(mainEl,"div","weaponRiderSummary","Unlocks Bonus Action follow-up (requires Bonus Action)");
+baCue.dataset.tradeoffBonusCue="true";
+}
+}
 }
 }
 }
@@ -1885,23 +2137,52 @@ mk(c,tag,valCls,value);
 addCell("attack",flow.isSaveMode?"Save DC" :"Attack",flow.preparePreview.attackLabel||"—");
 const isHeal=Boolean(flow.resultStep.riderModifiers?.replaceDamage&&flow.resultStep.riderModifiers?.replaceDamageKind==="healing");
 const dmgTitle=flowState.outcome==="crit"?(isHeal?"Critical Healing" :"Critical Damage") :(flowState.outcome==="miss"?"Result" :(flowState.outcome==="saved"?"Save Succeeded" :(isHeal?"Healing" :"Damage")));
-const dmgValue=flowState.outcome==="miss"?"Miss — no weapon damage" :(flowState.outcome==="saved"?(flow.resultStep.saveHalfOnSuccess?"Half damage" :"No damage") :(flow.resultStep.resultDamageNotation||flow.preparePreview.damageNotation||"—"));
+const dmgValue=flowState.outcome==="miss"?"Miss — no weapon damage" :(flowState.outcome==="saved"?(flow.resultStep.saveHalfOnSuccess?(flow.resultStep.resultDamageNotation?("Half of " + flow.resultStep.resultDamageNotation) :"Half damage") :"No damage") :(flow.resultStep.resultDamageNotation||flow.preparePreview.damageNotation||"—"));
 addCell("damage",dmgTitle,dmgValue,"weaponResultValue" + (flowState.outcome==="crit"?" is-crit" :(flowState.outcome==="miss"?" is-miss" :"")));
 if (flow.rollsAttack&&flow.preparePreview.rollMode) addCell("rollMode","Roll",flow.preparePreview.rollMode.summary,"weaponRollModeTag" + (flow.preparePreview.rollMode.tone?(" is-" + flow.preparePreview.rollMode.tone) :""),"span");
 
-const showSec=flowState.outcome!=="miss"&&flowState.outcome!=="saved";
-const secTargetTxt=showSec&&typeof formatWeaponSecondaryTargetCue==="function"?formatWeaponSecondaryTargetCue(flow.resultStep.secondaryTargetTerms) :"";
+const isDamagingOutcome=flowState.outcome==="hit"||flowState.outcome==="crit"||flowState.outcome==="failedSave"||(flowState.outcome==="saved"&&Boolean(flow.resultStep.saveHalfOnSuccess));
+const dpg=flow.resultStep.damagePhaseGrants||flow.damagePhaseGrants||null;
+const secTargetTxt=isDamagingOutcome?formatWeaponSecondaryTargetCue(flow.resultStep.secondaryTargetTerms) :"";
 if (secTargetTxt) addCell("secondaryTarget","Secondary Target",secTargetTxt);
-const maxCueTxt=showSec&&typeof formatWeaponMaximizeCue==="function"?formatWeaponMaximizeCue(flow.resultStep.maximizeDamage) :"";
+const maxCueTxt=isDamagingOutcome?formatWeaponMaximizeCue(flow.resultStep.maximizeDamage) :"";
 if (maxCueTxt) addCell("damageRule","Damage Rule",maxCueTxt);
-if (showSec&&flow.resultStep.damageRollMode==="pmax") {
+if (isDamagingOutcome&&flow.resultStep.damageRollMode==="pmax") {
 const pmaxSrc=(flow.resultStep.damageRollModeSources||[]).filter(Boolean).join(", ");
 addCell("damageRollMode","Damage Roll","Advantage — roll twice, take higher" + (pmaxSrc?(" (" + pmaxSrc + ")") :""));
 }
-const drEffectCue=showSec&&typeof formatWeaponDoubleRollEffectCue==="function"?formatWeaponDoubleRollEffectCue(flow.resultStep.activeDoubleRollEffects) :"";
+if (isDamagingOutcome&&dpg?.minRoll&&dpg.minRoll.active) {
+addCell("minRoll","Minimum Roll",dpg.minRoll.summary);
+}
+if (isDamagingOutcome&&Array.isArray(dpg?.rerollRules)&&dpg.rerollRules.length) {
+const activeRerolls=dpg.rerollRules.filter(r=>r.active);
+if (activeRerolls.length) addCell("damageRerolls","Damage Rerolls",activeRerolls.map(r=>r.summary).join(" · "));
+}
+if (isDamagingOutcome&&flowState.outcome==="crit"&&dpg?.critBonus?.summary) {
+addCell("critBonus","Crit Bonus",dpg.critBonus.summary);
+}
+const drEffectCue=isDamagingOutcome?formatWeaponDoubleRollEffectCue(flow.resultStep.activeDoubleRollEffects) :"";
 if (drEffectCue) addCell("doubleRollEffect","Double-Roll Effect",drEffectCue);
 if (flow.preparePreview.ignoresShieldAC||flow.preparePreview.coverReduction > 0) {
 addCell("targetModifiers","Target Modifiers",[flow.preparePreview.ignoresShieldAC?"Ignores shield AC" :"",flow.preparePreview.coverReduction > 0?("−" + flow.preparePreview.coverReduction + " cover") :""].filter(Boolean).join(" · "));
+}
+
+if (isDamagingOutcome&&Array.isArray(dpg?.conditionalGrants)&&dpg.conditionalGrants.length > 0) {
+const cgWrap=mk(pane,"div","weaponQuickToggles row wrap");
+cgWrap.dataset.damageGrantToggles="true";
+for (const grant of dpg.conditionalGrants) {
+const active=flowState.activeDamageGrantKeys.has(grant.key);
+const btnLabel=(active?"Included · " :"Include · ") + grant.sourceName + (grant.condition?(" (" + grant.condition + ")") :"") + (grant.shortLabel?(" — " + grant.shortLabel) :"");
+const gBtn=mk(cgWrap,"button","swPropChip",btnLabel);
+gBtn.type="button";
+gBtn.dataset.damageGrantKey=grant.key;
+gBtn.setAttribute("aria-pressed",String(active));
+gBtn.addEventListener("click",()=>{
+if (flowState.activeDamageGrantKeys.has(grant.key)) flowState.activeDamageGrantKeys.delete(grant.key);
+else flowState.activeDamageGrantKeys.add(grant.key);
+renderStep();
+});
+}
 }
 
 const postRollAdjustRiders=flow.rollsAttack?(flow.riderBuckets.preAttack||[]).filter(r=>r?.allowPostRollBeforeOutcome&&!flowState.committedPreAttackKeys.has(riderKeyOf(r))) :[];
@@ -1931,9 +2212,23 @@ const btn=mk(outGroup,"button","weaponOutcomeBtn" + (c.id==="crit"?" is-crit" :(
 btn.type="button"; btn.dataset.outcome=c.id; btn.setAttribute("aria-pressed",String(flowState.outcome===c.id));
 btn.addEventListener("click",()=>{
 if (!flowState.committed&&flow.resourcePlan.hasStateMutation&&flow.resourcePlan.canCommit) commitAttack(flow,pNow,sNow,curStats,rollMode);
+if (c.id==="miss"||(c.id==="saved"&&!flow.resultStep.saveHalfOnSuccess)) { flowState.activeDamageGrantKeys.clear(); flowState.includeKill=false; }
 flowState.outcome=c.id; renderStep();
 });
 }
+}
+
+if (isDamagingOutcome&&(flow.riderBuckets?.onKill||[]).length > 0) {
+const killWrap=mk(pane,"div","weaponQuickToggles row wrap");
+killWrap.dataset.weaponKillToggleWrap="true";
+const killBtn=mk(killWrap,"button","swPropChip",flowState.includeKill?"Target reduced to 0 HP · Included" :"Target reduced to 0 HP");
+killBtn.type="button";
+killBtn.dataset.weaponIncludeKill="true";
+killBtn.setAttribute("aria-pressed",String(Boolean(flowState.includeKill)));
+killBtn.addEventListener("click",()=>{
+flowState.includeKill=!flowState.includeKill;
+renderStep();
+});
 }
 
 const postWrap=mk(pane,"section","weaponRiderSection");
@@ -1942,7 +2237,9 @@ if (!flowState.outcome) {
 mk(postWrap,"p","muted weaponResultHint","Select the roll result above to surface applicable riders and damage.");
 } else {
 const legal=flow.resultStep.legalPostRollRiders||[];
-const step2DoubleRollTriggers=showSec&&Array.isArray(flow.resultStep.doubleRollTriggers)?flow.resultStep.doubleRollTriggers :[];
+const step2DoubleRollTriggers=isDamagingOutcome&&Array.isArray(flow.resultStep.doubleRollTriggers)?flow.resultStep.doubleRollTriggers :[];
+const eligibleDrKeys=new Set(step2DoubleRollTriggers.map(d=>String(d.key||d.canonicalKey||d.id||"").trim()).filter(Boolean));
+for (const k of Array.from(flowState.selectedDoubleRollKeys)) { if (!eligibleDrKeys.has(String(k||"").trim())) flowState.selectedDoubleRollKeys.delete(k); }
 if (legal.length > 0) {
 const subLabel=flowState.outcome==="crit"?"Critical Hit Riders" :(flowState.outcome==="miss"?"On-Miss Riders" :(flowState.outcome==="failedSave"?"Failed-Save Riders" :"On-Hit Riders"));
 const grp=mk(postWrap,"div","weaponRiderGroup"); grp.dataset.riderGroup="postRoll";
@@ -1953,11 +2250,23 @@ const rKey=riderKeyOf(rider);
 if (_isZeroCostToggleablePostRider(rider)) {
 _renderWeaponRiderRow(listEl,rider,pNow,sNow,trigger,dialog,{
 mode:"include",phaseLabel:subLabel,isIncluded:flowState.selectedPostRollKeys.has(rKey),
-onToggleInclude:()=>{ if (flowState.selectedPostRollKeys.has(rKey)) flowState.selectedPostRollKeys.delete(rKey); else flowState.selectedPostRollKeys.add(rKey); renderStep(); }
+selectedDamageTypeOption:flowState.selectedActionUpgradeDamageType,
+onSelectDamageTypeOption:(_r, val)=>{ flowState.selectedActionUpgradeDamageType = val || ""; renderStep(); },
+onToggleInclude:()=>{
+if (flowState.selectedPostRollKeys.has(rKey)) {
+flowState.selectedPostRollKeys.delete(rKey);
+if(_extractRiderDamageTypeOptions(rider).some(o=>_matchRiderDt(o,flowState.selectedActionUpgradeDamageType)))flowState.selectedActionUpgradeDamageType="";
+} else {
+flowState.selectedPostRollKeys.add(rKey);
+}
+renderStep();
+}
 });
 } else {
 _renderWeaponRiderRow(listEl,rider,pNow,sNow,trigger,dialog,{
 mode:"execute",phaseLabel:subLabel,isIncluded:flowState.appliedPostRollKeys.has(rKey),
+selectedDamageTypeOption:flowState.selectedActionUpgradeDamageType,
+onSelectDamageTypeOption:(_r, val)=>{ flowState.selectedActionUpgradeDamageType = val || ""; renderStep(); },
 onExecuted:(_r,didMutate)=>{
 flowState.postRiderSpent=true; flowState.selectedPostRollKeys.add(rKey); flowState.appliedPostRollKeys.add(rKey);
 if (didMutate!==false){flowState.undoCount += 1; flowState.undoStack.push({ kind:"postRoll",key:rKey }); }
@@ -1977,7 +2286,7 @@ for (const drt of step2DoubleRollTriggers) {
 const drKey=String(drt.key||drt.canonicalKey||drt.id||"").trim();
 if (!drKey) continue;
 const drTitle=(drt.modeLabel||(drt.mode==="disadvDoubleFail"?"Double Fail" :"Double Hit")) + " — " + (drt.sourceName||"Weapon Supremacy");
-const drSummary=typeof formatWeaponDoubleRollTriggerSummary==="function"?formatWeaponDoubleRollTriggerSummary(drt) :"";
+const drSummary=formatWeaponDoubleRollTriggerSummary(drt);
 const drRow=_renderWeaponRiderRow(drListEl,{
 ...drt,canonicalKey:drKey,name:drTitle,title:drTitle,
 summary:drSummary,phase:"result",kind:"doubleRollTrigger",available:true,costLabel:"Free"
@@ -1992,6 +2301,28 @@ drRow.dataset.doubleRollMode=drt.mode||"";
 }
 }
 if (flowState.outcome==="hit"||flowState.outcome==="crit"||flowState.outcome==="failedSave") {
+const resDt=new Set((flow.resultStep?.damageTypes||[]).map(t=>String(t||"").trim().toLowerCase()).filter(Boolean)),legK=new Set((legal||[]).map(r=>normalizeName(r?.canonicalKey||r?.id||r?.name||"")).filter(Boolean));
+const dts=resDt.size?(resolveGrantedActions(pNow,sNow)||[]).filter(ga=>{const ag=ga?.grant;if(!ag||String(ag.triggerEvent||"").toLowerCase()!=="ondamage")return false;const rt=(Array.isArray(ag.triggerDamageTypes)?ag.triggerDamageTypes:[]).map(t=>String(t||"").trim().toLowerCase()).filter(Boolean);return rt.length&&rt.some(t=>resDt.has(t))&&!legK.has(normalizeName(ga.id||ga.name||""));}):[];
+if(dts.length){
+const g=mk(postWrap,"div","weaponRiderGroup");g.id="weaponAttackDamageTriggers";g.dataset.riderGroup="damageTrigger";mk(g,"div","weaponRiderSubhead","Triggered on Damage");const l=mk(g,"div","weaponRiderList");
+for(const ga of dts){
+const ag=ga.grant||{},tKey=String(ga.id||normalizeName(ga.name||"")).trim(),tTitle=ga.title||ga.name||"Trigger";
+const usedTurn=Boolean(sNow?.playerCombat?.active&&((sNow.playerCombat.turnEconomy?.freeInterruptsUsedTurn?.[tKey]>0)||(sNow.playerCombat.turnEconomy?.freeInterruptsUsedRound?.[tKey]>0)));
+const usedHere=flowState.undoStack.some(u=>u.kind==="damageTrigger"&&u.key===tKey),trigDis=ga.available===false||usedTurn||usedHere;
+const row=mk(l,"div","weaponRiderRow"+(usedHere?" is-active":(trigDis?" is-unavailable":"")));row.dataset.damageTriggerKey=tKey;
+const m=mk(row,"div","weaponRiderMain"),h=mk(m,"div","weaponRiderHead"),tb=mk(h,"button","ruleLink weaponRiderTitle",tTitle);tb.type="button";
+tb.onclick=ev=>{const src=ga.source||{kind:"feature",name:ga.sourceName||tTitle};if(openRuleElement(src,ev.currentTarget,{profile:pNow,session:sNow}))return;showInfo(tTitle,[["Trigger","On damage"]],ga.summary||ag.summary||"");};
+if(ga.costLabel&&ga.costLabel!=="Free")mk(h,"span","weaponRiderCost",ga.costLabel);
+if(ga.summary||ag.summary)mk(m,"div","weaponRiderSummary",ga.summary||ag.summary);
+const b=mk(mk(row,"div","weaponRiderActions"),"button","weaponRiderActionBtn"+(usedHere?" is-active":""),usedHere?"Used":"Use");b.type="button";b.disabled=trigDis;b.setAttribute("aria-label",(usedHere?"Used ":"Use ")+tTitle);
+b.onclick=ev=>{
+const cad=String(ga.cost?.cadence||ag.cadence||ga.cadence||"").trim();
+const tu=(lbl,fn,mt)=>{const r=mutateSurface(lbl,fn,mt);if(r!==false){flowState.undoCount+=1;flowState.undoStack.push({kind:"damageTrigger",key:tKey});}renderStep();return r;};
+if(Array.isArray(ag.triggerChoices?.options)&&ag.triggerChoices.options.length)openTriggerChoiceDialog({grant:ga,ag,title:tTitle,profile:pNow,session:sNow,trigger:ev.currentTarget,zone:ga.zone||"special",cadence:cad,grantKey:tKey,update:tu});
+else tu("Used "+tTitle,nx=>{if(cad&&nx?.playerCombat?.active===true&&tKey){const _nc=String(cad).trim().toLowerCase().replace(/[\s_-]+/g,""),_te=nx.playerCombat.turnEconomy||(nx.playerCombat.turnEconomy={});if(_nc==="onceperturn"||_nc==="1/turn"||_nc==="turn"){_te.freeInterruptsUsedTurn=(_te.freeInterruptsUsedTurn&&typeof _te.freeInterruptsUsedTurn==="object")?_te.freeInterruptsUsedTurn:{};_te.freeInterruptsUsedTurn[tKey]=(Number(_te.freeInterruptsUsedTurn[tKey])||0)+1;}else if(_nc==="onceperround"||_nc==="1/round"||_nc==="round"){_te.freeInterruptsUsedRound=(_te.freeInterruptsUsedRound&&typeof _te.freeInterruptsUsedRound==="object")?_te.freeInterruptsUsedRound:{};_te.freeInterruptsUsedRound[tKey]=(Number(_te.freeInterruptsUsedRound[tKey])||0)+1;}}});
+};
+}
+}
 const reminders=[
 ...(flow.breakdown?.facts?.poisons||[]).map(p=>"Poison — " + p.name + ": " + p.detail),
 ...(flow.breakdown?.properties?.outcomes||[]).filter(o=>o?.property&&o?.detail).map(o=>o.property + ": " + o.detail)
@@ -2008,17 +2339,19 @@ if (flowState.undoCount > 0) {
 const undoBtn=appendText(actions,"button","Undo"); undoBtn.type="button"; undoBtn.id="weaponAttackUndoBtn";
 undoBtn.addEventListener("click",()=>{
 if (activeSurf?.hostAdapter&&typeof activeSurf.hostAdapter.undo==="function") activeSurf.hostAdapter.undo();
-else if (typeof undo==="function") undo();
+else undo();
 flowState.undoCount=Math.max(0,flowState.undoCount - 1);
 const popped=flowState.undoStack.pop();
 if (popped?.kind==="postRoll"&&popped.key&&!flowState.undoStack.some(u=>u.kind==="postRoll"&&u.key===popped.key)) {
 flowState.selectedPostRollKeys.delete(popped.key); flowState.appliedPostRollKeys.delete(popped.key);
+if(flowState.selectedActionUpgradeDamageType&&![...(flow.riderBuckets?.preAttack||[]).filter(r=>flowState.stagedPreAttackKeys.has(riderKeyOf(r))||flowState.committedPreAttackKeys.has(riderKeyOf(r))),...(flow.resultStep?.legalPostRollRiders||[]).filter(r=>flowState.selectedPostRollKeys.has(riderKeyOf(r))||flowState.appliedPostRollKeys.has(riderKeyOf(r)))].some(r=>_extractRiderDamageTypeOptions(r).some(o=>_matchRiderDt(o,flowState.selectedActionUpgradeDamageType))))flowState.selectedActionUpgradeDamageType="";
 } else if (popped?.kind==="postRollAdjust"&&popped.key&&!flowState.undoStack.some(u=>u.kind==="postRollAdjust"&&u.key===popped.key)) {
 flowState.postRollAdjustKeys.delete(popped.key);
 }
 if (popped?.kind==="commit"||(!popped&&flowState.undoCount===0)) {
-flowState.committed=false; flowState.commitMutated=false; flowState.postRiderSpent=false; flowState.outcome=""; flowState.commitSummary=[];
+flowState.committed=false; flowState.commitMutated=false; flowState.postRiderSpent=false; flowState.outcome=""; flowState.includeKill=false; flowState.commitSummary=[];
 flowState.committedPreAttackKeys.clear(); flowState.postRollAdjustKeys.clear(); flowState.appliedPostRollKeys.clear();
+flowState.activeDamageGrantKeys.clear(); flowState.selectedActionUpgradeDamageType="";
 } else if (flowState.undoCount===0) flowState.postRiderSpent=false;
 renderStep();
 });
@@ -2027,10 +2360,11 @@ renderStep();
 const againBtn=appendText(actions,"button","Attack again"); againBtn.type="button"; againBtn.id="weaponAttackAgainBtn";
 againBtn.addEventListener("click",()=>{
 flowState.committed=false; flowState.commitMutated=false; flowState.undoCount=0; flowState.undoStack=[];
-flowState.postRiderSpent=false; flowState.outcome=""; flowState.commitSummary=[]; flowState.step="";
+flowState.postRiderSpent=false; flowState.outcome=""; flowState.includeKill=false; flowState.commitSummary=[]; flowState.step="";
 flowState.stagedPreAttackKeys.clear(); flowState.committedPreAttackKeys.clear(); flowState.postRollAdjustKeys.clear();
 flowState.selectedPostRollKeys.clear(); flowState.appliedPostRollKeys.clear();
-flowState.selectedTradeoffKeys.clear(); flowState.selectedDoubleRollKeys.clear();
+flowState.selectedTradeoffKeys.clear(); flowState.selectedDoubleRollKeys.clear(); flowState.activeDamageGrantKeys.clear();
+flowState.contestOutcomes={}; flowState.selectedActionUpgradeDamageType="";
 renderStep();
 });
 
@@ -2042,7 +2376,7 @@ form.addEventListener("submit",event=>{
 event.preventDefault();
 const{pNow,sNow,curStats,rollMode,flow }=computeFlow();
 if (flow.activeStep!=="prepare"){dialog.close(); return; }
-if (!flow.valid||!flow.resourcePlan.canCommit) return;
+if (!flow.valid||!flow.resourcePlan.canCommit||(flow.preparePreview?.riderModifiers?.pendingContests?.length||0) > 0) return;
 const res=commitAttack(flow,pNow,sNow,curStats,rollMode);
 if (res.delegatedPower) return;
 if (!flow.skipResultStep){flowState.step="result"; flowState.outcome=""; renderStep(); }
@@ -2059,10 +2393,8 @@ return{ids:new Set(),keys:new Set(),baseKeys:new Set() };
 function _registerRenderedAction(registry, name, options = {}) {
 if (!registry) return;
 const raw = String(options.canonicalName || name || "").replace(/\s*\[[^\]]+\]\s*$/, "");
-const key = typeof canonicalActionKey === "function" ? canonicalActionKey(raw) : normalizeName(raw);
-const bkey = typeof canonicalActionBaseKey === "function"
-? canonicalActionBaseKey(raw)
-: normalizeName(raw.replace(/\s*·.*$/g, "").replace(/\s*\[[^\]]*\]/g, "").replace(/\s*\([^)]*\)/g, ""));
+const key = canonicalActionKey(raw);
+const bkey = canonicalActionBaseKey(raw);
 if (options.actionId) registry.ids.add(String(options.actionId));
 if (key) registry.keys.add(key);
 if (bkey && !options.skipBaseKey) registry.baseKeys.add(bkey);
@@ -2072,7 +2404,6 @@ if (
 options.resourceExhausted &&
 !options.pressed &&
 !options.bypassResources &&
-typeof getHideExhaustedResourceActions === "function" &&
 getHideExhaustedResourceActions()
 ) {
 _registerRenderedAction(options.registry || _activeRenderedActionRegistry, name, options);
@@ -2080,14 +2411,25 @@ return null;
 }
 const entry = appendText(parent, "div", "");
 const _regRaw = String(options.canonicalName || name || "").replace(/\s*\[[^\]]+\]\s*$/, "");
-const _regKey = typeof canonicalActionKey === "function" ? canonicalActionKey(_regRaw) : normalizeName(_regRaw);
-const _regBaseKey = typeof canonicalActionBaseKey === "function"
-? canonicalActionBaseKey(_regRaw)
-: normalizeName(_regRaw.replace(/\s*·.*$/g, "").replace(/\s*\[[^\]]*\]/g, "").replace(/\s*\([^)]*\)/g, ""));
+const _regKey = canonicalActionKey(_regRaw);
+const _regBaseKey = canonicalActionBaseKey(_regRaw);
 if (entry.dataset) {
 if (options.actionId) entry.dataset.actionId = String(options.actionId);
 if (_regKey) entry.dataset.actionKey = _regKey;
 if (_regBaseKey) entry.dataset.actionBaseKey = _regBaseKey;
+if (options.grantKey) entry.dataset.grantKey = String(options.grantKey).trim();
+const _teList = Array.isArray(options.triggerEvents)
+? options.triggerEvents.map(x => String(x || "").trim()).filter(Boolean)
+: (typeof options.triggerEvents === "string" ? options.triggerEvents.split(",").map(x => x.trim()).filter(Boolean) : []);
+if (_teList.length) entry.dataset.triggerEvents = _teList.join(",");
+if (options.requiresNotSurprised) entry.dataset.requiresNotSurprised = "true";
+if (options.firstTurnOnly) entry.dataset.firstTurnOnly = "true";
+if (options.firstRoundOnly) entry.dataset.firstRoundOnly = "true";
+if (options.reactionPoolId) entry.dataset.reactionPoolId = String(options.reactionPoolId).trim();
+if (options.cadence) entry.dataset.cadence = String(options.cadence).trim();
+if (options.outOfCombatOnly) entry.dataset.outOfCombatOnly = "true";
+if (options.offhandAttack) entry.dataset.offhandAttack = "true";
+if (options.offhandMode) entry.dataset.offhandMode = String(options.offhandMode).trim();
 }
 _registerRenderedAction(options.registry || _activeRenderedActionRegistry, name, options);
 entry.className = "swAction"
@@ -2362,12 +2704,12 @@ next.superiorityUsed = Math.min(sup.qty, (next.superiorityUsed || 0) + 1);
 const spec = SELF_STATE_MANEUVERS[key];
 if (!spec) return;
 const supMinFloor = sup.minRollThreshold > 0
-? (useFreeD4 ? (typeof sw5eMinRollThreshold === "function" ? sw5eMinRollThreshold(4) : 2) : sup.minRollThreshold)
+? (useFreeD4 ? (sw5eMinRollThreshold(4)) : sup.minRollThreshold)
 : 0;
 const dieVal = Math.max(supMinFloor || 1, Math.floor(Number(rolledDie) || 1));
 const casting = castingStats(profile, next);
 const ownedManSet = new Set((Array.isArray(next?.maneuvers) ? next.maneuvers : []).map(normalizeName));
-const versatileList = typeof generalManeuverOverrides === "function" ? generalManeuverOverrides(profile, next) : [];
+const versatileList = generalManeuverOverrides(profile, next);
 const isGeneralOverride = (key === "parry" && ownedManSet.has("parry (improved)"))
 || versatileList.some(v => normalizeName(v) === key);
 const effModType = (isGeneralOverride && (spec.modType === "Physical" || spec.modType === "Mental")) ? "General" : spec.modType;
@@ -2377,7 +2719,7 @@ const modVal = effModType === "Mental" ? sup.mentalMod
 : effModType === "Force" ? (casting.hasForce && Number.isFinite(casting.forceMod) ? casting.forceMod : Math.max(modifier(effectiveScores(profile, next).Wisdom), modifier(effectiveScores(profile, next).Charisma)))
 : 0;
 
-const mRule = typeof maneuverRule === "function" ? maneuverRule(maneuverName) : null;
+const mRule = maneuverRule(maneuverName);
 const mMeta = {
 source: { kind: "maneuver", name: mRule?.name || maneuverName },
 ...(mRule?.durationSpec ? { durationSpec: mRule.durationSpec } : {}),
@@ -2457,12 +2799,7 @@ effectEntry: conditionEntry(spec.applyEffect, modVal, false, {id: newID(), note:
 const amount = Math.max(1, dieVal + modVal);
 const effTarget = spec.applyEffect || maneuverName;
 if (doSelf) {
-if (typeof setSessionTempHp === "function") {
 setSessionTempHp(next, amount, { name: maneuverName, effectName: effTarget });
-} else if (amount > (next.temp || 0)) {
-next.temp = amount;
-next.tempSource = maneuverName;
-}
 if (spec.applyEffect && modVal > 0) {
 next.effects = next.effects.filter(e => normalizeName(e.name) !== normalizeName(spec.applyEffect));
 next.effects.push(conditionEntry(spec.applyEffect, modVal, false, {id: newID(), note: "+" + modVal + " Strength/Constitution", persistent: true, ...mMeta}));
@@ -2506,7 +2843,7 @@ const {dialog, form, body, field, note, confirm} = createModalFrame(displayName,
 confirm.textContent = freeOnly ? ("Use Free d4 (" + freeLabel + ")") : "Spend 1 Superiority Die";
 const rule = maneuverRule(baseName);
 const rawSummary = summaryOverride || rule?.mechanics?.summary || "Roll your superiority die (" + (sup.size || "d4") + ").";
-note(typeof interpolateRuleTokens === "function" ? interpolateRuleTokens(rawSummary, profile, session) : rawSummary);
+note(interpolateRuleTokens(rawSummary, profile, session));
 let kuCheck = null;
 if (resolvedSource && !freeOnly) {
 const kuWrap = _agEl("label", "row");
@@ -2517,21 +2854,21 @@ kuWrap.append(kuCheck, document.createTextNode(" Use " + freeLabel + " (roll d4 
 body.append(kuWrap);
 }
 const activeMinFloor = () => sup.minRollThreshold > 0
-? (useFreeD4 ? (typeof sw5eMinRollThreshold === "function" ? sw5eMinRollThreshold(4) : 2) : sup.minRollThreshold)
+? (useFreeD4 ? (sw5eMinRollThreshold(4)) : sup.minRollThreshold)
 : 0;
 const initMinFloor = activeMinFloor();
 const initSides = freeOnly ? 4 : baseSides;
-const initDieStr = typeof formatDiceWithMin === "function" ? formatDiceWithMin(1, initSides, initMinFloor) : ("1d" + initSides);
+const initDieStr = formatDiceWithMin(1, initSides, initMinFloor);
 const previewModVal = (() => {
 if (!spec || (spec.kind !== "rolledEffectPlusMod" && spec.kind !== "rolledTempHP" && spec.kind !== "rolledHeal")) return 0;
 if (spec.healDieOnly) return 0;
 const ownedManSet = new Set((Array.isArray(session?.maneuvers) ? session.maneuvers : []).map(normalizeName));
-const versatileList = typeof generalManeuverOverrides === "function" ? generalManeuverOverrides(profile, session) : [];
+const versatileList = generalManeuverOverrides(profile, session);
 const baseKey = normalizeName(baseName);
 const isGen = (baseKey === "parry" && ownedManSet.has("parry (improved)")) || versatileList.some(v => normalizeName(v) === baseKey);
 const effType = (isGen && (spec.modType === "Physical" || spec.modType === "Mental")) ? "General" : spec.modType;
 if (effType === "Force") {
-const cast = typeof castingStats === "function" ? castingStats(profile, session) : null;
+const cast = castingStats(profile, session);
 const sc = effectiveScores(profile, session);
 return (cast?.hasForce && Number.isFinite(cast.forceMod)) ? cast.forceMod : Math.max(modifier(sc.Wisdom), modifier(sc.Charisma));
 }
@@ -2643,11 +2980,11 @@ const trackFirstAttack = Boolean(session.weaponAttackStarted || weapons.some(ite
 const wp = weaponStats(profile, item, raging, session).weaponProperties;
 return wp.defensive || wp.reckless;
 }));
-const conjuredWeapons = typeof resolveConjuredWeapons === "function" ? resolveConjuredWeapons(profile, session, raging) : [];
+const conjuredWeapons = resolveConjuredWeapons(profile, session, raging);
 const unarmed = weaponStats(profile, "unarmed", raging, session);
 unarmed.armorPenalty = armor.nonproficient;
 const hasEffect = name => (session.effects || []).some(e => normalizeName(e.name) === normalizeName(name));
-const interp = (str, iOpts = null) => (typeof interpolateRuleTokens === "function" ? interpolateRuleTokens(str, profile, session, iOpts) : String(str || ""));
+const interp = (str, iOpts = null) => (interpolateRuleTokens(str, profile, session, iOpts));
 const classLevels = {
 berserker: classLevelOf(profile, "Berserker"),
 sentinel: classLevelOf(profile, "Sentinel"),
@@ -2670,7 +3007,6 @@ renderedActions: _createRenderedActionRegistry()
 function _resolveActionsRenderContext(profile, session, ctx) {
 if (!profile || !session) return null;
 if (ctx && ctx.zones) return ctx;
-if (typeof getElementById !== "function") return null;
 const action = getElementById("actions");
 const bonus = getElementById("bonus");
 const reaction = getElementById("reaction");
@@ -2682,9 +3018,7 @@ function _actionRestrictionText(profile, session, c, blocked) {
 if (c.dead) return "Dead";
 if (blocked) return "Incapacitated. Actions and reactions are unavailable.";
 if (c.shocked) {
-const eg = typeof resolveDefenseEffects === "function"
-? resolveDefenseEffects(profile, session).combatTraits.find(ct => ct.kind === "shockedReactionChoice")
-: null;
+const eg = resolveDefenseEffects(profile, session).combatTraits.find(ct => ct.kind === "shockedReactionChoice");
 return eg
 ? ("Shocked (" + (eg.source || "Reaction Choice") + ") · Start of turn: keep reaction OR take action + bonus action")
 : "Shocked · Action or bonus action · no reactions";
@@ -2693,7 +3027,7 @@ return "";
 }
 function _openConjuredWeaponSource(wRule, name, stats, trigger, profile, session) {
 const src = wRule?._conjuredSource || null;
-if (src && typeof openRuleElement === "function" && openRuleElement(src, trigger || null)) return true;
+if (src && openRuleElement(src, trigger || null)) return true;
 const facts = [
 ["Category", "Conjured Weapon"],
 ...(wRule?._conjuredSourceName ? [["Source", wRule._conjuredSourceName]] : []),
@@ -2708,10 +3042,8 @@ const c0 = _resolveActionsRenderContext(profile, session, ctx);
 if (!c0) return;
 const { zones: { action, bonus, reaction, freeTarget }, equipped, spent, blocked, canReactNow, c, armor, raging, equippedWeapons, weapons, conjuredWeapons, trackFirstAttack, unarmed } = c0;
 
-const extraAtkTraits = typeof resolveDefenseEffects === "function"
-? (resolveDefenseEffects(profile, session).combatTraits || [])
-.filter(ct => ct.kind === "extraAttack" && Number.isFinite(ct.value))
-: [];
+const extraAtkTraits = (resolveDefenseEffects(profile, session).combatTraits || [])
+.filter(ct => ct.kind === "extraAttack" && Number.isFinite(ct.value));
 const extraAtkTraitMax = extraAtkTraits.reduce((m, ct) => Math.max(m, ct.value), 1);
 const effAttacks = Math.max(profile.attacks || 1, extraAtkTraitMax);
 if (effAttacks > 1) {
@@ -2726,7 +3058,7 @@ details: ev => {
 const triggerEl = ev?.currentTarget || null;
 const srcObj = winningExtraAtk?.sourceObj || null;
 const srcKind = String(srcObj?.kind || "").trim();
-if (typeof openRuleElement === "function" && srcObj) {
+if (srcObj) {
 if (srcKind === "class") {
 const clsName = srcObj.name || profile.className;
 const featName = (clsName === "Fighter" && effAttacks >= 4) ? "Master of Combat"
@@ -2752,7 +3084,7 @@ const fallbackTitle = (typeof winningExtraAtk?.when?.activeEffect === "string" &
 : (classLevelOf(profile, "Fighter") >= 20 ? "Master of Combat"
 : classLevelOf(profile, "Fighter") >= 11 ? "Greater Extra Attack"
 : "Extra Attack");
-if (!srcObj && typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: fallbackTitle, className: profile.className }, triggerEl)) return;
+if (!srcObj && openRuleElement({ kind: "classFeature", name: fallbackTitle, className: profile.className }, triggerEl)) return;
 showInfo(fallbackTitle, [["Source", fallbackSrcName]], winningExtraAtk?.note || classRule(profile, fallbackTitle) || classRule(profile, "Extra Attack") || ("You can attack " + effAttacks + " times whenever you take the Attack action on your turn."));
 }
 });
@@ -2804,26 +3136,27 @@ if (!stats.proficient) shortTags.push("Not proficient");
 if (stats.doubleProp) shortTags.push("Double");
 if (stats.critDice > 0) shortTags.push("+" + stats.critDice + (stats.critDice === 1 ? " crit die" : " crit dice"));
 if (c.prone && stats.ranged) {
-const hasCommandoProne = typeof resolveDefenseEffects === "function" && resolveDefenseEffects(profile, session).combatTraits.some(ct => ct.kind === "noProneCloseRangedDisadv");
+const hasCommandoProne = resolveDefenseEffects(profile, session).combatTraits.some(ct => ct.kind === "noProneCloseRangedDisadv");
 shortTags.push(hasCommandoProne ? "Commando: no Prone disadvantage within 30 ft" : "Prone: disadvantage within 30 ft");
 }
 const props = stats.weaponProperties;
 const usable = weapons.includes(item);
 const unusableReason = !usable
-? ((typeof weaponUnusableReason === "function" && weaponUnusableReason(session, item, profile)) || "Requires a free hand")
+? ((weaponUnusableReason(session, item, profile)) || "Requires a free hand")
 : "";
 const options = weaponAttackOptions(stats);
 const reloadCap = props.reload || stats.effectiveReload || 0;
 const loaded = weaponLoadedShots(item, reloadCap, stats.modalModeName);
 const perShotStdAmmoRow = (!stats.loadedAmmo && reloadCap === 0 && stats.standardAmmo?.perShot) ? stats.standardAmmo : null;
-const perShotMissingReason = (perShotStdAmmoRow && typeof missingRequiredItemReason === "function")
+const perShotMissingReason = (perShotStdAmmoRow)
 ? missingRequiredItemReason(session, perShotStdAmmoRow.ammoName, 1)
 : "";
-const hasPerShotAmmo = Boolean(perShotStdAmmoRow && ((typeof carriedInventoryCount === "function" && carriedInventoryCount(session, perShotStdAmmoRow.ammoName) > 0) || Boolean(perShotMissingReason)));
+const hasPerShotAmmo = Boolean(perShotStdAmmoRow && ((carriedInventoryCount(session, perShotStdAmmoRow.ammoName) > 0) || Boolean(perShotMissingReason)));
 const hasShotTrackedPoison = Boolean((stats.activePoisons || []).some(p => p.shotsMax > 0));
-const hasWeaponRiders = typeof resolveWeaponAttackRiders === "function" && resolveWeaponAttackRiders(profile, session, { ...stats, id: item.id, name: item.name, unarmed: Boolean(item.unarmed) }).all.length > 0;
+const hasWeaponRiders = resolveWeaponAttackRiders(profile, session, { ...stats, id: item.id, name: item.name, unarmed: Boolean(item.unarmed) }).all.length > 0;
+const hasDamagePhaseGrants = Boolean(buildWeaponDamagePhaseGrants(stats).hasAny);
 const isConsumableThrowRow = Boolean(stats.thrownMode && !props.returning && !resolveCombatEffects(profile, session).weaponRules.some(w => w.kind === "returningAttacks") && isEquipmentConsumptionTracked(session));
-const useAttack = trackFirstAttack || props.restriction || props.modes.length || props.conversion || props.dire || props.piercing || props.reckless || loaded != null || hasPerShotAmmo || hasShotTrackedPoison || hasWeaponRiders || isConsumableThrowRow;
+const useAttack = trackFirstAttack || props.restriction || props.modes.length || props.conversion || props.dire || props.piercing || props.reckless || loaded != null || hasPerShotAmmo || hasShotTrackedPoison || hasWeaponRiders || hasDamagePhaseGrants || isConsumableThrowRow;
 const fireOnly = Boolean(props.restriction);
 const noAtk = Boolean(stats.noAttackRoll);
 const summary = (fireOnly
@@ -2834,15 +3167,15 @@ const summary = (fireOnly
 if (loaded != null && useAttack) shortTags.push(loaded + "/" + reloadCap + " loaded");
 if (perShotMissingReason) shortTags.push(perShotMissingReason);
 const wepBypassState = typeof hasElementRestrictionBypass === "function" && hasElementRestrictionBypass(session, "weapon", item.id || item.name, item.name, "state");
-const wepBypassRes = typeof hasElementRestrictionBypass === "function" && hasElementRestrictionBypass(session, "weapon", item.id || item.name, item.name, "resources");
+const wepBypassRes = hasElementRestrictionBypass(session, "weapon", item.id || item.name, item.name, "resources");
 const effectiveUsable = usable || wepBypassState || wepBypassRes;
-const isHeld1HRow = !effectiveUsable && typeof isWeaponHoldingOneHand === "function" && isWeaponHoldingOneHand(item, profile, session);
+const isHeld1HRow = !effectiveUsable && isWeaponHoldingOneHand(item, profile, session);
 const effectivePerShotMissing = wepBypassRes ? "" : perShotMissingReason;
 const unusablePill = !effectiveUsable ? (() => {
 const pill = _agEl("span", "actionReqPill is-weapon-unusable", unusableReason || "Requires a free hand");
 return pill;
 })() : null;
-const wepRuleForIcon = typeof itemRule === "function" ? itemRule(item.name, item) : null;
+const wepRuleForIcon = itemRule(item.name, item);
 const wepClsForIcon = String(wepRuleForIcon?.proficiencyClassification || wepRuleForIcon?.classification || item?.classification || "").toLowerCase();
 const wepLeadingIcon = wepClsForIcon.includes("lightweapon") ? "lightsaber" : (wepClsForIcon.includes("blaster") ? "blaster" : "");
 actionEntry(action, item.name, [summary, ...shortTags].join(" · "), {
@@ -2889,7 +3222,7 @@ if (stats.weaponProperties?.returning) shortTags.push("Returning");
 if (stats.weaponProperties?.reach) shortTags.push("Reach");
 if (stats.critDice > 0) shortTags.push("+" + stats.critDice + (stats.critDice === 1 ? " crit die" : " crit dice"));
 if (c.prone && stats.ranged) {
-const hasCommandoProne = typeof resolveDefenseEffects === "function" && resolveDefenseEffects(profile, session).combatTraits.some(ct => ct.kind === "noProneCloseRangedDisadv");
+const hasCommandoProne = resolveDefenseEffects(profile, session).combatTraits.some(ct => ct.kind === "noProneCloseRangedDisadv");
 shortTags.push(hasCommandoProne ? "Commando: no Prone disadvantage within 30 ft" : "Prone: disadvantage within 30 ft");
 }
 const summary = _weaponToHitDisplay(stats) + " to hit · " + damageNotation(stats) + (stats.hasManualOverride ? " *" : "");
@@ -2903,8 +3236,8 @@ details: ev => _openConjuredWeaponSource(wRule, cw.name, stats, ev?.currentTarge
 onTextClick: event => showWeaponMathPopover(event.currentTarget, cw.name, stats, profile, session, item),
 adjusted: Boolean(stats.hasManualOverride),
 extras,
-use: (typeof resolveWeaponAttackRiders === "function" && resolveWeaponAttackRiders(profile, session, { ...cwStats, id: cw.id, name: cw.name, unarmed: false }).all.length > 0)
-? event => openWeaponAttack(event.currentTarget, profile, session, cw, cwStats, "action", trackFirstAttack)
+use: (resolveWeaponAttackRiders(profile, session, { ...stats, id: item.id, name: cw.name, unarmed: false }).all.length > 0)
+? event => openWeaponAttack(event.currentTarget, profile, session, item, stats, "action", trackFirstAttack)
 : (trackFirstAttack ? () => update("Used " + cw.name, next => recordWeaponAttack(next)) : null),
 disabled: blocked
 });
@@ -2923,7 +3256,7 @@ details: () => showInfo("Unarmed strike", [["Attack", _weaponToHitDisplay(unarme
 onTextClick: ev => showWeaponMathPopover(ev.currentTarget, "Unarmed strike", unarmed, profile, session),
 adjusted: Boolean(unarmed.hasManualOverride),
 extras: [],
-use: (typeof resolveWeaponAttackRiders === "function" && resolveWeaponAttackRiders(profile, session, { ...unarmed, id: "unarmed", name: "Unarmed strike", unarmed: true }).all.length > 0)
+use: (resolveWeaponAttackRiders(profile, session, { ...unarmed, id: "unarmed", name: "Unarmed strike", unarmed: true }).all.length > 0)
 ? event => openWeaponAttack(event.currentTarget, profile, session, { id: "unarmed", name: "Unarmed strike", unarmed: true }, unarmed, "action", trackFirstAttack)
 : (trackFirstAttack ? () => update("Used unarmed strike", next => recordWeaponAttack(next)) : null),
 disabled: blocked
@@ -2935,13 +3268,19 @@ armor.shieldAnchored ? ("Active · +" + armor.anchorCoverAC + " cover AC & Dexte
 use: () => update(armor.shieldAnchored ? "Recovered anchored shield" : "Anchored shield", next => {
 const sh = next.equipped.find(i => i.equipped && equipmentGroup(itemRule(i.name, i)) === "shield");
 if (sh) {
-sh.anchored = !sh.anchored;
-if (sh.anchored) sh.interlocked = false;
+const nextOn = !armor.shieldAnchored;
+sh.anchored = nextOn;
+next.effects = (next.effects || []).filter(e => !e || normalizeName(e.name) !== "shield anchored");
+if (nextOn) {
+sh.interlocked = false;
+next.effects = next.effects.filter(e => !e || normalizeName(e.name) !== "shields interlocked");
+next.effects.push(conditionEntry("Shield Anchored", 1, false, { id: newID(), note: "Shield provides 1/4, 1/2, or 3/4 cover (light/medium/heavy); no shield AC or hand required", persistent: true, durationSpec: { anchor: "permanent" }, source: { kind: "armorProperty", name: "Anchor" } }));
+}
 }
 }),
 pressed: armor.shieldAnchored,
 disabled: blocked,
-details: () => showInfo("Shield Anchor", [["Property", "Anchor"]], (typeof propertyRule === "function" && propertyRule("Anchor", "Shield")?.description) || "As an action, you can anchor a shield with the Anchor property to gain cover AC while relinquishing its normal shield AC bonus.")
+details: () => showInfo("Shield Anchor", [["Property", "Anchor"]], (propertyRule("Anchor", "Shield")?.description) || "As an action, you can anchor a shield with the Anchor property to gain cover AC while relinquishing its normal shield AC bonus.")
 });
 }
 if (armor.shieldHasInterlocking && !armor.shieldAnchored) {
@@ -2952,11 +3291,18 @@ armor.shieldInterlocked
 : ("Reaction · +" + armor.shieldInterlockingVal + " AC while within 5 ft of an ally also wielding an interlocking shield"), {
 use: () => update(armor.shieldInterlocked ? "De-interlocked shields" : "Interlocked shields", next => {
 const sh = next.equipped.find(i => i.equipped && equipmentGroup(itemRule(i.name, i)) === "shield");
-if (sh) sh.interlocked = !sh.interlocked;
+if (sh) {
+const nextOn = !armor.shieldInterlocked;
+sh.interlocked = nextOn;
+next.effects = (next.effects || []).filter(e => !e || normalizeName(e.name) !== "shields interlocked");
+if (nextOn) {
+next.effects.push(conditionEntry("Shields Interlocked", 1, false, { id: newID(), note: "+" + armor.shieldInterlockingVal + " AC while within 5 ft of an ally also wielding an interlocking shield", persistent: true, durationSpec: { anchor: "permanent" }, source: { kind: "armorProperty", name: "Interlocking" } }));
+}
+}
 }),
 pressed: armor.shieldInterlocked,
 disabled: !armor.shieldInterlocked && reactBlocked,
-details: () => showInfo("Interlock Shields", [["Property", "Interlocking " + armor.shieldInterlockingVal]], (typeof propertyRule === "function" && propertyRule("Interlocking", "Shield")?.description) || "Reaction: interlock shields with an ally within 5 ft for bonus AC.")
+details: () => showInfo("Interlock Shields", [["Property", "Interlocking " + armor.shieldInterlockingVal]], (propertyRule("Interlocking", "Shield")?.description) || "Reaction: interlock shields with an ally within 5 ft for bonus AC.")
 });
 }
 if (armor.shieldHasLambent) {
@@ -2966,11 +3312,18 @@ armor.shieldLambentActive
 : "Bonus action · Shed bright light 5 ft + dim light 5 ft", {
 use: () => update(armor.shieldLambentActive ? "Deactivated lambent shield light" : "Activated lambent shield light", next => {
 const sh = next.equipped.find(i => i.equipped && equipmentGroup(itemRule(i.name, i)) === "shield");
-if (sh) sh.lambentActive = !sh.lambentActive;
+if (sh) {
+const nextOn = !armor.shieldLambentActive;
+sh.lambentActive = nextOn;
+next.effects = (next.effects || []).filter(e => !e || normalizeName(e.name) !== "lambent shield light");
+if (nextOn) {
+next.effects.push(conditionEntry("Lambent Shield Light", 1, false, { id: newID(), note: "Bright light 5 ft (+5 ft dim); disadvantage on sight-based Stealth checks", persistent: true, durationSpec: { anchor: "permanent" }, source: { kind: "armorProperty", name: "Lambent" } }));
+}
+}
 }),
 pressed: armor.shieldLambentActive,
 disabled: blocked,
-details: () => showInfo("Lambent Shield Light", [["Property", "Lambent"]], (typeof propertyRule === "function" && propertyRule("Lambent", "Shield")?.description) || "Bonus action: activate or deactivate bright light (5 ft) and dim light (+5 ft).")
+details: () => showInfo("Lambent Shield Light", [["Property", "Lambent"]], (propertyRule("Lambent", "Shield")?.description) || "Bonus action: activate or deactivate bright light (5 ft) and dim light (+5 ft).")
 });
 }
 if (armor.shieldHasImbalanced && !armor.shieldAnchored) {
@@ -2985,7 +3338,7 @@ if (idx >= 0) next.effects.splice(idx, 1);
 else next.effects.push(conditionEntry("Imbalanced Shield", 1, false, { id: newID(), note: "No reactions · 0 shield AC vs next attack", persistent: false, durationSpec: { anchor: "startOfOwnNextTurn" }, source: { kind: "armorProperty", name: "Imbalanced" } }));
 }),
 pressed: armor.shieldImbalancedActive,
-details: () => showInfo("Imbalanced Shield", [["Property", "Imbalanced"]], (typeof propertyRule === "function" && propertyRule("Imbalanced", "Shield")?.description) || "When critically hit, you cannot take reactions and gain no shield AC against the next attack until the start of your next turn.")
+details: () => showInfo("Imbalanced Shield", [["Property", "Imbalanced"]], (propertyRule("Imbalanced", "Shield")?.description) || "When critically hit, you cannot take reactions and gain no shield AC against the next attack until the start of your next turn.")
 });
 }
 if (armor.chargingMax > 0) {
@@ -2999,7 +3352,7 @@ next.spent = next.spent || {};
 next.spent.armor_charging = armor.chargingMax;
 }),
 useLabel: "Expend",
-details: () => showInfo("Charging", [["Stored Charges", chStored + " / " + armor.chargingMax]], (typeof propertyRule === "function" && propertyRule("Charging", "Armor")?.description) || "Expend stored charges on your next melee weapon hit for additional same-type damage.")
+details: () => showInfo("Charging", [["Stored Charges", chStored + " / " + armor.chargingMax]], (propertyRule("Charging", "Armor")?.description) || "Expend stored charges on your next melee weapon hit for additional same-type damage.")
 });
 }
 }
@@ -3013,7 +3366,7 @@ if (sh) sh.twoHanded = !sh.twoHanded;
 }),
 pressed: Boolean(shItem?.twoHanded),
 disabled: blocked,
-details: () => showInfo("Versatile Shield", [["Property", armor.shieldVersProp]], (typeof propertyRule === "function" && propertyRule("Versatile", "Shield")?.description) || "A shield with the Versatile property can be wielded with two hands for additional AC.")
+details: () => showInfo("Versatile Shield", [["Property", armor.shieldVersProp]], (propertyRule("Versatile", "Shield")?.description) || "A shield with the Versatile property can be wielded with two hands for additional AC.")
 });
 }
 if (armor.spikedProp && !armor.shieldAnchored) {
@@ -3021,8 +3374,8 @@ const spM = armor.spikedProp.match(/(\d+)d(\d+)/i);
 const spDice = spM ? spM[1] + "d" + spM[2] : "1d4";
 const strAtkMod = effectiveModifier(profile, session, "Strength", c);
 const strDmgMod = modifier(effectiveScores(profile, session).Strength);
-const cEff = typeof resolveCombatEffects === "function" ? resolveCombatEffects(profile, session) : { weaponRules: [] };
-const pEff = typeof resolveProficiencyEffects === "function" ? resolveProficiencyEffects(profile, session) : { weapons: [] };
+const cEff = resolveCombatEffects(profile, session);
+const pEff = resolveProficiencyEffects(profile, session);
 const hasImprovProf = Boolean(
 (cEff.weaponRules || []).some(wr => wr.kind === "improvisedShield" && wr.params?.proficient)
 || (pEff.weapons || []).some(w => normalizeName(w.target).includes("improvised"))
@@ -3034,44 +3387,38 @@ const atkBonus = strAtkMod + (hasImprovProf ? profile.proficiency : 0);
 const rawMeleeAtkDice = [];
 for (const m of (cEff.attackDamageMods || [])) {
 const sc = String(m?.scope || "all").toLowerCase();
-if ((sc === "all" || sc === "melee" || sc === "weapon") && m.attackBonusDie && typeof parseHeadlineAttackBonusDieMod === "function") {
-const parsedDie = parseHeadlineAttackBonusDieMod(m, v => (typeof interpolateRuleTokens === "function" ? interpolateRuleTokens(v, profile, session) : String(v || "")));
+if ((sc === "all" || sc === "melee" || sc === "weapon") && m.attackBonusDie) {
+const parsedDie = parseHeadlineAttackBonusDieMod(m, v => (interpolateRuleTokens(v, profile, session)));
 if (parsedDie) rawMeleeAtkDice.push(parsedDie);
 }
 }
-const spikedAtkDice = typeof applyHeadlineAttackBonusDice === "function" ? applyHeadlineAttackBonusDice(rawMeleeAtkDice, []) : rawMeleeAtkDice;
-const spikedToHitStr = typeof formatToHitDisplay === "function" ? formatToHitDisplay(atkBonus, spikedAtkDice) : signed(atkBonus);
+const spikedAtkDice = applyHeadlineAttackBonusDice(rawMeleeAtkDice, []);
+const spikedToHitStr = formatToHitDisplay(atkBonus, spikedAtkDice);
 const fmtSpikedDmg = d => { const p = parseDiceFormula(d); return formatDiceFormula({ count: p.count, die: p.die, bonus: strDmgMod, suffix: "kinetic" }); };
 const impDmgText = fmtSpikedDmg(impDice);
 const spDmgText = fmtSpikedDmg(spDice);
 actionEntry(action, "Spiked Shield (Improvised)",
 spikedToHitStr + " to hit · " + impDmgText + " · Shove/trip: " + spDmgText, {
 mode: attackMode(session, {melee: true, ability: "Strength", armorPenalty: armor.nonproficient}, "action"),
-details: () => showInfo("Spiked Shield", [["Property", armor.spikedProp], ["Improvised Die", impDice + " (stepped up)"], ["Shove / Trip Rider", spDmgText]], (typeof propertyRule === "function" && propertyRule(armor.spikedProp, "Shield")?.description) || "Shove or trip deals spiked damage + Strength modifier kinetic; improvised weapon damage increases by one step.")
+details: () => showInfo("Spiked Shield", [["Property", armor.spikedProp], ["Improvised Die", impDice + " (stepped up)"], ["Shove / Trip Rider", spDmgText]], (propertyRule(armor.spikedProp, "Shield")?.description) || "Shove or trip deals spiked damage + Strength modifier kinetic; improvised weapon damage increases by one step.")
 });
 }
 }
 
 function renderPowerCastingActions(profile, session, ctx) {
 const c0 = _resolveActionsRenderContext(profile, session, ctx);
-if (!c0 || typeof knownPowerRecords !== "function") return;
+if (!c0) return;
 const { zones: { action, bonus, reaction, freeTarget }, blocked, canReactNow, casting } = c0;
 {
 const allPowers = knownPowerRecords(profile, "", session);
-const _matchesPeriod = (p, period) => typeof powerMatchesCastingPeriod === "function"
-? powerMatchesCastingPeriod(p, period)
-: p.castingPeriod === period;
+const _matchesPeriod = (p, period) => powerMatchesCastingPeriod(p, period);
 const actionPowers = allPowers.filter(p => _matchesPeriod(p, "Action"));
 const bonusPowers = allPowers.filter(p => _matchesPeriod(p, "BonusAction"));
 const reactionPowers = allPowers.filter(p => _matchesPeriod(p, "Reaction"));
-const longerPowers = allPowers.filter(p => typeof isLongerCastingPeriod === "function"
-? isLongerCastingPeriod(p)
-: (p.castingPeriod === "Minute" || p.castingPeriod === "Hour"));
-const attackActionRiderPowers = allPowers.filter(p => typeof isAttackActionRiderPower === "function" && isAttackActionRiderPower(p));
-const _powerAtkDice = typeof resolveActivePowerAttackBonusDice === "function"
-? resolveActivePowerAttackBonusDice(profile, session).dice
-: [];
-const _fmtPowerAtk = (num) => (typeof formatToHitDisplay === "function" && _powerAtkDice.length)
+const longerPowers = allPowers.filter(p => isLongerCastingPeriod(p));
+const attackActionRiderPowers = allPowers.filter(p => isAttackActionRiderPower(p));
+const _powerAtkDice = resolveActivePowerAttackBonusDice(profile, session).dice;
+const _fmtPowerAtk = (num) => (_powerAtkDice.length)
 ? formatToHitDisplay(num, _powerAtkDice)
 : signed(num);
 const castSummary = [];
@@ -3090,7 +3437,7 @@ handle: _activeCastSurf.handle,
 });
 }
 if (_activeCastSurf && !_activeCastSurf.hostAdapter?.allowMutation) return;
-if (typeof openCastChooser === "function") openCastChooser(filterKey, triggerEl, preselectPowerName);
+openCastChooser(filterKey, triggerEl, preselectPowerName);
 };
 const _openCastingSourcebookSection = (sourcebookId, trigger = null) => {
 if (!sourcebookId) return Promise.resolve(false);
@@ -3115,7 +3462,7 @@ const showCastingTimingInfo = (title, timingLabel, powersList, timingRule, filte
 const _castAct = typeof resolvePlaySurfaceActor === "function" ? resolvePlaySurfaceActor(profile, session) : null;
 const effProfile = _castAct?.profile || profile;
 const effSession = _castAct?.session || session;
-const liveCast = (_castAct && typeof castingStats === "function")
+const liveCast = (_castAct)
 ? castingStats(effProfile, effSession)
 : casting;
 const facts = [["Casting Time", timingLabel]];
@@ -3126,9 +3473,7 @@ if (liveCast.hasTech) {
 facts.push(["Techcasting", "DC " + liveCast.techDC + " · " + signed(liveCast.techAttack) + " attack · " + liveCast.techRemaining + "/" + liveCast.techMax + " Tech Points (max L" + liveCast.maxTechLevel + ")"]);
 }
 const sorted = [...powersList].sort((a, b) => (a.level || 0) - (b.level || 0) || a.name.localeCompare(b.name));
-const grantedByName = typeof resolveGrantedPowers === "function"
-? (resolveGrantedPowers(effProfile, effSession).byName || new Map())
-: new Map();
+const grantedByName = resolveGrantedPowers(effProfile, effSession).byName || new Map();
 showInfo(title, facts, timingRule, {
 afterRender: body => {
 if (!body) return;
@@ -3149,23 +3494,19 @@ appendText(body, "h3", "Known " + title + " (" + sorted.length + ")");
 const ul = appendText(body, "ul", "");
 for (const p of sorted) {
 const li = appendText(ul, "li", "");
-if (typeof createRuleLink === "function") {
 li.append(createRuleLink(p.name, { kind: "power", name: p.name }, { profile: effProfile, session: effSession, push: true }));
-} else {
-appendText(li, "strong", p.name);
-}
 const lvl = p.level ? "L" + p.level : "At-will";
 const cost = p.level ? powerPointCost(p.level) + " points" : "";
-const isMultiMode = typeof powerCastingModes === "function" && powerCastingModes(p).length > 1;
+const isMultiMode = powerCastingModes(p).length > 1;
 const castTimeText = filterKey === "Special"
-? (typeof normalizeLongerCastingTimeLabel === "function" ? normalizeLongerCastingTimeLabel(p) : (p.castingPeriodText || p.castingPeriod || "Longer casting time"))
+? (normalizeLongerCastingTimeLabel(p))
 : (isMultiMode ? String(p.castingPeriodText || "").trim() : "");
 const conc = p.concentration ? "Concentration" : "";
 const metaParts = [p.type, lvl, cost, castTimeText, conc].filter(Boolean);
 li.append(document.createTextNode(" (" + metaParts.join(" · ") + ")"));
 const gp = grantedByName.get(normalizeName(p.name));
 const gpSources = Array.isArray(gp?.sources) ? gp.sources.filter(Boolean) : [];
-if (gpSources.length && typeof renderSourceLinks === "function") {
+if (gpSources.length) {
 li.append(document.createTextNode(" · Granted by "));
 li.append(renderSourceLinks(gpSources, { profile: effProfile, session: effSession, push: true }));
 }
@@ -3189,7 +3530,7 @@ _triggerSurfaceCast(filterKey, document.activeElement);
 
 if (actionPowers.length || allPowers.length) {
 const list = actionPowers.length ? actionPowers : allPowers;
-const hlcMinAct = typeof highLevelCastingMinLevel === "function" ? highLevelCastingMinLevel(profile, session, casting) : 6;
+const hlcMinAct = highLevelCastingMinLevel(profile, session, casting);
 const hlcMaxAct = hlcMinAct === 4 ? 5 : hlcMinAct === 5 ? 7 : 9;
 actionEntry(action, "Action power", [
 list.length + " known",
@@ -3207,7 +3548,7 @@ blocked
 )
 });
 }
-const effectiveBonusPowers = typeof filteredCastPowers === "function" ? filteredCastPowers(profile, "BonusAction", session) : bonusPowers;
+const effectiveBonusPowers = filteredCastPowers(profile, "BonusAction", session);
 if (effectiveBonusPowers.length) {
 const quickOnly = !bonusPowers.length && effectiveBonusPowers.length > 0;
 const bonusSub = (quickOnly ? effectiveBonusPowers.length + " quickenable (+2 Force points) · " : bonusPowers.length + " known" + (effectiveBonusPowers.length > bonusPowers.length ? " (+" + (effectiveBonusPowers.length - bonusPowers.length) + " quickenable)" : "") + " · ") + castSummary.join(" · ");
@@ -3239,11 +3580,7 @@ reactionPowers,
 });
 }
 if (longerPowers.length) {
-const longerInfo = typeof summarizeLongerCastingPowers === "function"
-? summarizeLongerCastingPowers(longerPowers)
-: (typeof summarizeLongerCastingTimes === "function"
-? summarizeLongerCastingTimes(longerPowers)
-: { timingLabel: "Longer casting time", summary: longerPowers.length + " known · " + longerPowers.map(p => p.name).join(", ") });
+const longerInfo = summarizeLongerCastingPowers(longerPowers);
 actionEntry(freeTarget, "Longer Casting Time Powers", longerInfo.summary, {
 use: _canSurfaceCast ? (event => _triggerSurfaceCast("Special", event.currentTarget)) : null,
 disabled: blocked,
@@ -3271,9 +3608,7 @@ use: _canSurfaceCast ? (event => _triggerSurfaceCast("all", event.currentTarget,
 useLabel: "Cast",
 disabled: blocked,
 details: ev => {
-if (typeof openRuleElement === "function") {
 openRuleElement({ kind: "power", name: p.name }, ev?.currentTarget || null, { profile, session });
-}
 }
 });
 }
@@ -3307,14 +3642,14 @@ if (nextVal) next.effects.push(conditionEntry("Reckless Attack", 1, false, { id:
 pressed: _recklessOn,
 disabled: blocked,
 details: ev => {
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Reckless Attack", className: "Berserker" }, ev?.currentTarget || null, { extraFacts: [["Timing", "No action (on first attack of turn)"]] })) return;
+if (openRuleElement({ kind: "classFeature", name: "Reckless Attack", className: "Berserker" }, ev?.currentTarget || null, { extraFacts: [["Timing", "No action (on first attack of turn)"]] })) return;
 showInfo("Reckless Attack", [["Timing", "No action (on first attack of turn)"]], classRule(profile, "Reckless Attack"));
 }
 });
 }
-const effRageMax = typeof effectiveRageStats === "function" ? effectiveRageStats(profile, session).rageMax : (profile.rageMax || 0);
+const effRageMax = effectiveRageStats(profile, session).rageMax;
 if (traits.isBerserker && effRageMax) {
-const allowsHeavyRage = Boolean(typeof resolveDefenseEffects === "function" && resolveDefenseEffects(profile, session).combatTraits.some(ct => ct.kind === "rageInHeavyArmor"));
+const allowsHeavyRage = Boolean(resolveDefenseEffects(profile, session).combatTraits.some(ct => ct.kind === "rageInHeavyArmor"));
 const rageBypassState = _combatActionBypass(session, "classFeature", "Rage", "Rage", "state");
 const rageBypassRes = _combatActionBypass(session, "classFeature", "Rage", "Rage", "resources");
 const heavyBlocksRage = Boolean(!rageBypassState && armor.heavy && !allowsHeavyRage);
@@ -3334,13 +3669,11 @@ disabled: (!rageBypassState && blocked) || (!raging && ((!rageBypassRes && !unli
 ...(rageExtras.length ? { extras: rageExtras } : {}),
 details: ev => {
 const resFact = [["Resistance", resistanceNames(profile, {...session, rage: {frenzy: false}}).join(", ")]];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Rage", className: "Berserker" }, ev?.currentTarget || null, { extraFacts: resFact })) return;
+if (openRuleElement({ kind: "classFeature", name: "Rage", className: "Berserker" }, ev?.currentTarget || null, { extraFacts: resFact })) return;
 showInfo("Rage", resFact, classRule(profile, "Rage"));
 }
 });
-const frenzyTrait = typeof collectCharacterEffects === "function"
-? collectCharacterEffects(profile, session).find(e => e.type === "combatTrait" && e.frenzyRage)
-: null;
+const frenzyTrait = collectCharacterEffects(profile, session).find(e => e.type === "combatTrait" && e.frenzyRage);
 if (frenzyTrait) {
 const frenzy = session.rage?.frenzy;
 const frenzySrc = frenzyTrait.source?.name || session.approach || "Archetype";
@@ -3356,13 +3689,13 @@ resourceExhausted: !unlimitedRage && (spent.rage || 0) >= effRageMax,
 bypassResources: frenzyBypassRes,
 disabled: (!frenzyBypassState && blocked) || raging || frenzyHeavyBlock || (!frenzyBypassRes && !unlimitedRage && (spent.rage || 0) >= effRageMax),
 details: ev => {
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "archetypeFeature", name: "Frenzy", archetype: frenzySrc, className: "Berserker" }, ev?.currentTarget || null)) return;
+if (openRuleElement({ kind: "archetypeFeature", name: "Frenzy", archetype: frenzySrc, className: "Berserker" }, ev?.currentTarget || null)) return;
 showInfo("Frenzy", [["Source", frenzySrc]], approachRule(profile, session, "Frenzy"));
 }
 });
 }
-if (profile.leapMax && !(typeof hasClassOption === "function" && hasClassOption(profile, session, "Fyrnock's Instinct"))) {
-const hideUnavail = typeof getHideUnavailableConditionalActions === "function" ? getHideUnavailableConditionalActions() : true;
+if (profile.leapMax && !(hasClassOption(profile, session, "Fyrnock's Instinct"))) {
+const hideUnavail = getHideUnavailableConditionalActions();
 const leapBypassState = _combatActionBypass(session, "classOption", "Fyrnock's Instinct", "Fyrnock's Leap", "state") || _combatActionBypass(session, "action", "Fyrnock’s Leap", "Fyrnock's Leap", "state");
 const leapBypassRes = _combatActionBypass(session, "classOption", "Fyrnock's Instinct", "Fyrnock's Leap", "resources") || _combatActionBypass(session, "action", "Fyrnock’s Leap", "Fyrnock's Leap", "resources");
 if (raging || leapBypassState || !hideUnavail) {
@@ -3395,7 +3728,7 @@ details: () => showInfo("Fyrnock’s Leap", [["Source", "Fyrnock’s Instinct"]]
 }
 
 if (traits.isSentinel && _sentLvl >= 2) {
-const kcLvl = typeof multiclassScaledLevel === "function" ? multiclassScaledLevel(profile, session, "Sentinel", "Kinetic Combat") : (profile.level || 1);
+const kcLvl = multiclassScaledLevel(profile, session, "Sentinel", "Kinetic Combat");
 const kcStep = kcLvl > 0 ? (classRecord("Sentinel")?.levelChanges?.[String(Math.min(20, kcLvl))] || step) : step;
 const kcDie = kcStep["Kinetic Combat"] || step["Kinetic Combat"] || "1d4";
 const fesRules = classRule(profile, "Force-Empowered Self");
@@ -3405,16 +3738,12 @@ const dsUp = actionUpgradeNotes(profile, session, ["Force-Empowered Self", "Forc
 const stUp = actionUpgradeNotes(profile, session, ["Force-Empowered Self", "Force-Empowered Self: Slow Time"]);
 const openFesDetails = (subTitle, timingLabel) => {
 const extraFacts = [["Timing", timingLabel], ["Cost", "1 Force Point"], ["Cadence", "Once per round"], ["Die", kcDie]];
-if (typeof openRuleElement === "function") {
 openRuleElement({ kind: "classFeature", name: "Force-Empowered Self", className: "Sentinel" }, {
 title: subTitle,
 extraFacts,
 profile,
 session
 });
-} else {
-showInfo(subTitle, extraFacts, fesRules);
-}
 };
 const deflectOn = hasEffect("Force-Empowered Self: Deflection");
 const deflectText = (deflectOn
@@ -3458,13 +3787,11 @@ disabled: (!_combatActionBypass(session, "classFeature", "Force-Empowered Self",
 details: () => openFesDetails("Force-Empowered Self: Slow Time", "No action (when moving)")
 });
 if (_sentLvl >= 15 && _showRoutedRidersInFreeAction()) {
-const eeCtx = typeof resolveForceCastingContext === "function"
-? resolveForceCastingContext(profile, session, { alignment: "Universal" })
-: null;
+const eeCtx = resolveForceCastingContext(profile, session, { alignment: "Universal" });
 const eeMod = Math.max(1, eeCtx ? eeCtx.mod : Math.max(modifier(lcScores.Wisdom), modifier(lcScores.Charisma)));
 const eeAb = eeCtx?.ability || (modifier(lcScores.Wisdom) >= modifier(lcScores.Charisma) ? "Wisdom" : "Charisma");
 const eeBypassRes = _combatActionBypass(session, "classFeature", "Enlightened Evasion", "Enlightened Evasion", "resources");
-actionEntry(freeTarget, "Enlightened Evasion", "On saving throw (2 Force Points) · +" + eeMod + " to save; 0 damage on pass, half on fail", {
+actionEntry(freeTarget, "Enlightened Evasion", "On saving throw (2 Force Points) · +" + eeMod + " to save; 0 damage on a successful save, half on failure", {
 use: () => update("Enlightened Evasion (2 Force Points, +" + eeMod + " save)", next => {
 spendForcePoints(next, 2);
 }),
@@ -3473,11 +3800,7 @@ bypassResources: eeBypassRes,
 disabled: (!_combatActionBypass(session, "classFeature", "Enlightened Evasion", "Enlightened Evasion", "state") && blocked) || (!eeBypassRes && casting.forceTotalRemaining < 2),
 details: () => {
 const eeFacts = [["Timing", "When forced to make a saving throw"], ["Cost", "2 Force Points"], ["Bonus", "+" + eeMod + " (" + eeAb + ")"]];
-if (typeof openRuleElement === "function") {
 openRuleElement({ kind: "classFeature", name: "Enlightened Evasion", className: "Sentinel" }, { extraFacts: eeFacts, profile, session });
-} else {
-showInfo("Enlightened Evasion", eeFacts, classRule(profile, "Enlightened Evasion"));
-}
 }
 });
 }
@@ -3487,9 +3810,7 @@ if (traits.isConsular && _consLvl >= 2) {
 const shieldRes = characterResources(profile, session).find(r => r.id === "forceShield");
 const shieldOn = hasEffect("Force Shield");
 const scores = effectiveScores(profile, session);
-const _fsCtx = typeof resolveForceCastingContext === "function"
-? resolveForceCastingContext(profile, session, { alignment: "Universal" })
-: null;
+const _fsCtx = resolveForceCastingContext(profile, session, { alignment: "Universal" });
 const shieldBonus = Math.max(1, _fsCtx ? _fsCtx.mod : Math.max(modifier(scores.Wisdom), modifier(scores.Charisma)));
 actionEntry(reaction, "Force Shield", shieldOn ? "Active · +" + shieldBonus + " AC" : (shieldRes?.value || 0) + "/" + (shieldRes?.max || 2) + " uses · +" + shieldBonus + " AC until start of next turn", {
 use: () => {
@@ -3500,7 +3821,7 @@ update("Activated Force Shield (+" + shieldBonus + " AC)", next => {
 next.spent.forceShield = (next.spent.forceShield || 0) + 1;
 next.effects.push(conditionEntry("Force Shield", 1, false, {id: newID(), note: "+" + shieldBonus + " AC", persistent: false, durationSpec: { anchor: "startOfOwnNextTurn" }, source: { kind: "classFeature", name: "Force Shield", className: "Consular" }}));
 });
-if (typeof runCrossFeatureTriggers === "function") runCrossFeatureTriggers("Force Shield", null);
+runCrossFeatureTriggers("Force Shield", null);
 }
 },
 pressed: shieldOn,
@@ -3509,7 +3830,7 @@ bypassResources: _combatActionBypass(session, "classFeature", "Force Shield", "F
 disabled: (!_combatActionBypass(session, "classFeature", "Force Shield", "Force Shield", "state") && !canReactNow) || (!shieldOn && !_combatActionBypass(session, "classFeature", "Force Shield", "Force Shield", "resources") && !(shieldRes?.value > 0)),
 details: () => {
 const facts = [["Timing", "Reaction"], ["AC bonus", "+" + shieldBonus]];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Force Shield", className: "Consular" }, { extraFacts: facts, profile, session })) return;
+if (openRuleElement({ kind: "classFeature", name: "Force Shield", className: "Consular" }, { extraFacts: facts, profile, session })) return;
 showInfo("Force Shield", facts, classRule(profile, "Force Shield"));
 }
 });
@@ -3517,9 +3838,10 @@ showInfo("Force Shield", facts, classRule(profile, "Force Shield"));
 
 if (traits.sneakAttack && _showRoutedRidersInFreeAction()) {
 actionEntry(freeTarget, "Sneak Attack", "Once per turn on hit (finesse or ranged weapon) · +" + traits.sneakAttack, {
+cadence: "oncePerTurn",
 details: () => {
 const facts = [["Timing", "Free trigger (once per turn on hit)"], ["Damage", traits.sneakAttack]];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Sneak Attack", className: "Operative" }, { extraFacts: facts, profile, session })) return;
+if (openRuleElement({ kind: "classFeature", name: "Sneak Attack", className: "Operative" }, { extraFacts: facts, profile, session })) return;
 showInfo("Sneak Attack", facts, classRule(profile, "Sneak Attack"));
 }
 });
@@ -3529,7 +3851,7 @@ actionEntry(reaction, "Uncanny Dodge", "Halve incoming attack damage from an att
 disabled: !canReactNow,
 details: () => {
 const facts = [["Timing", "Reaction"]];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Uncanny Dodge", className: "Operative" }, { extraFacts: facts, profile, session })) return;
+if (openRuleElement({ kind: "classFeature", name: "Uncanny Dodge", className: "Operative" }, { extraFacts: facts, profile, session })) return;
 showInfo("Uncanny Dodge", [["Source", "Operative 5"], ["Timing", "Reaction"]], classRule(profile, "Uncanny Dodge"));
 }
 });
@@ -3543,7 +3865,7 @@ const gScores = effectiveScores(profile, session);
 const cfDC = casting.universalForceDC || casting.forceDC || 10;
 const causeDmg = _gdnLvl + Math.max(1, modifier(gScores.Charisma));
 const aidHeal = _gdnLvl + Math.max(1, modifier(gScores.Wisdom));
-const gdnTraits = typeof resolveDefenseEffects === "function" ? (resolveDefenseEffects(profile, session).combatTraits || []) : [];
+const gdnTraits = resolveDefenseEffects(profile, session).combatTraits || [];
 const grantedCfOpts = new Set(gdnTraits.filter(ct => ct.kind === "channelForceOption" && ct.option).map(ct => normalizeName(ct.option)));
 const cfEnh = gdnTraits.filter(ct => ct.kind === "channelForceEnhancement");
 const causeHarmIon = cfEnh.some(ct => ct.causeHarmIon);
@@ -3555,14 +3877,14 @@ const validCfChoice = cfChoice === "cause harm" || cfChoice === "lend aid";
 const showCauseHarm = !validCfChoice || cfChoice === "cause harm" || grantedCfOpts.has("cause harm");
 const showLendAid = !validCfChoice || cfChoice === "lend aid" || grantedCfOpts.has("lend aid");
 if (showCauseHarm) {
-actionEntry(action, "Channel the Force · Cause Harm", cfLeft + "/" + cfMax + " (short rest) · 60 ft · Constitution save DC " + cfDC + " · " + causeDmg + " " + causeDmgType + " (half on pass)", {
+actionEntry(action, "Channel the Force · Cause Harm", cfLeft + "/" + cfMax + " (short rest) · 60 ft · Constitution save DC " + cfDC + " · " + causeDmg + " " + causeDmgType + " (half on success)", {
 use: () => update("Channel the Force · Cause Harm (" + causeDmg + " " + causeDmgType + ")", next => { next.spent.channelForce = cfMax > 0 ? Math.min(cfMax, (next.spent.channelForce || 0) + 1) : ((next.spent.channelForce || 0) + 1); }),
 resourceExhausted: cfLeft <= 0,
 bypassResources: _combatActionBypass(session, "classFeature", "Channel the Force", "Channel the Force · Cause Harm", "resources"),
 disabled: (!_combatActionBypass(session, "classFeature", "Channel the Force", "Channel the Force · Cause Harm", "state") && blocked) || (!_combatActionBypass(session, "classFeature", "Channel the Force", "Channel the Force · Cause Harm", "resources") && cfLeft <= 0),
 details: () => {
-const facts = [["Uses", cfLeft + "/" + cfMax + " (short rest)"], ["Save DC", "Constitution DC " + cfDC], ["Damage", causeDmg + " " + causeDmgType + " (half on pass)"]];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Channel the Force", className: "Guardian" }, { extraFacts: facts, profile, session })) return;
+const facts = [["Uses", cfLeft + "/" + cfMax + " (short rest)"], ["Save DC", "Constitution DC " + cfDC], ["Damage", causeDmg + " " + causeDmgType + " (half on success)"]];
+if (openRuleElement({ kind: "classFeature", name: "Channel the Force", className: "Guardian" }, { extraFacts: facts, profile, session })) return;
 showInfo("Channel the Force · Cause Harm", facts, classRule(profile, "Channel the Force"));
 }
 });
@@ -3707,19 +4029,19 @@ bypassResources: _combatActionBypass(session, "classFeature", "Channel the Force
 disabled: (!_combatActionBypass(session, "classFeature", "Channel the Force", "Channel the Force · Lend Aid", "state") && blocked) || (!_combatActionBypass(session, "classFeature", "Channel the Force", "Channel the Force · Lend Aid", "resources") && cfLeft <= 0),
 details: () => {
 const facts = [["Uses", cfLeft + "/" + cfMax + " (short rest)"], ["Healing", aidHeal + " HP (Guardian level + Wisdom modifier, minimum +1)"]];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Channel the Force", className: "Guardian" }, { extraFacts: facts, profile, session })) return;
+if (openRuleElement({ kind: "classFeature", name: "Channel the Force", className: "Guardian" }, { extraFacts: facts, profile, session })) return;
 showInfo("Channel the Force · Lend Aid", facts, classRule(profile, "Channel the Force"));
 }
 });
 }
 if (_gdnLvl >= 2) {
-const fsLvl = typeof multiclassScaledLevel === "function" ? multiclassScaledLevel(profile, session, "Guardian", "Focused Strikes") : _gdnLvl;
+const fsLvl = multiclassScaledLevel(profile, session, "Guardian", "Focused Strikes");
 const fsStep = fsLvl > 0 ? (classRecord("Guardian")?.levelChanges?.[String(Math.min(20, fsLvl))] || step) : step;
 const fesMaxStr = fsStep["Focused Strikes"] || step["Focused Strikes"] || "2d8";
 const fesMaxDice = Math.max(2, parseNumericStat(fesMaxStr) || 2);
 const fesBypassRes = _combatActionBypass(session, "classFeature", "Force-Empowered Strikes", "Force-Empowered Strikes", "resources");
 const fesSpendCap = fesBypassRes ? fesMaxDice : Math.min(fesMaxDice, casting.forceTotalRemaining);
-const hasBrutalStrikes = typeof resolveDefenseEffects === "function" && (resolveDefenseEffects(profile, session).combatTraits || []).some(ct => ct.kind === "brutalStrikes");
+const hasBrutalStrikes = (resolveDefenseEffects(profile, session).combatTraits || []).some(ct => ct.kind === "brutalStrikes");
 const fesSuffix = hasBrutalStrikes ? " · min 3/d8 · +2 temp HP/point" : "";
 if (_showRoutedRidersInFreeAction()) actionEntry(freeTarget, "Force-Empowered Strikes", "On melee hit (no action) · 1–" + fesMaxDice + " Force points · +1d8 per point (maximum " + fesMaxStr + ")" + fesSuffix, {
 use: event => {
@@ -3769,7 +4091,7 @@ bypassResources: fesBypassRes,
 disabled: (!_combatActionBypass(session, "classFeature", "Force-Empowered Strikes", "Force-Empowered Strikes", "state") && blocked) || (!fesBypassRes && casting.forceTotalRemaining < 1),
 details: () => {
 const facts = [["Timing", "No action (on hit)"], ["Maximum bonus", fesMaxStr]];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Force-Empowered Strikes", className: "Guardian" }, { extraFacts: facts, profile, session })) return;
+if (openRuleElement({ kind: "classFeature", name: "Force-Empowered Strikes", className: "Guardian" }, { extraFacts: facts, profile, session })) return;
 showInfo("Force-Empowered Strikes", facts, classRule(profile, "Force-Empowered Strikes"));
 }
 });
@@ -3782,7 +4104,7 @@ bypassResources: _combatActionBypass(session, "classFeature", "Cleansing Touch",
 disabled: (!_combatActionBypass(session, "classFeature", "Cleansing Touch", "Cleansing Touch", "state") && blocked) || (!_combatActionBypass(session, "classFeature", "Cleansing Touch", "Cleansing Touch", "resources") && cfLeft <= 0),
 details: () => {
 const facts = [["Uses", cfLeft + "/" + cfMax + " (short rest)"], ["Timing", "1 Action · Touch"]];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Cleansing Touch", className: "Guardian" }, { extraFacts: facts, profile, session })) return;
+if (openRuleElement({ kind: "classFeature", name: "Cleansing Touch", className: "Guardian" }, { extraFacts: facts, profile, session })) return;
 showInfo("Cleansing Touch", facts, classRule(profile, "Cleansing Touch"));
 }
 });
@@ -3790,17 +4112,15 @@ showInfo("Cleansing Touch", facts, classRule(profile, "Cleansing Touch"));
 if (_gdnLvl >= 3) {
 const myAuras = ownedClassOptions(profile, session).filter(o => o.poolName === "Guardian Auras");
 const conscious = !c.unconscious && !c.dead;
-const gdnStep = typeof classLevelStepFor === "function" ? classLevelStepFor(profile, "Guardian") : step;
+const gdnStep = classLevelStepFor(profile, "Guardian");
 const radius = gdnStep["Aura Radius"] || "5 ft.";
 if (myAuras.length) {
 const auraNames = myAuras.map(o => o.name).join(", ");
 actionEntry(freeTarget, "Guardian Auras (" + radius + ")", (conscious ? "Passive · Always active while conscious · " : "Suppressed (unconscious) · ") + auraNames, {
 details: () => {
-const auraLinks = typeof renderSourceLinks === "function"
-? renderSourceLinks(myAuras.map(o => ({ label: o.name, source: { kind: "classOption", name: o.name } })), { separator: ", ", push: true, profile, session })
-: auraNames;
+const auraLinks = renderSourceLinks(myAuras.map(o => ({ label: o.name, source: { kind: "classOption", name: o.name } })), { separator: ", ", push: true, profile, session });
 const facts = [["Radius", radius], ["Active Auras", auraLinks]];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Guardian Aura", className: "Guardian" }, { extraFacts: facts, profile, session })) return;
+if (openRuleElement({ kind: "classFeature", name: "Guardian Aura", className: "Guardian" }, { extraFacts: facts, profile, session })) return;
 showInfo("Guardian Auras", [["Radius", radius], ["Active Auras", auraNames]], myAuras.map(o => o.name + ": " + o.description).join("\n\n"));
 }
 });
@@ -3810,7 +4130,7 @@ showInfo("Guardian Auras", [["Radius", radius], ["Active Auras", auraNames]], my
 
 if (traits.isFighter) {
 const swRes = characterResources(profile, session).find(r => r.id === "secondWind");
-const swLvl = typeof multiclassScaledLevel === "function" ? multiclassScaledLevel(profile, session, "Fighter", "Second Wind") : (profile.level || 1);
+const swLvl = multiclassScaledLevel(profile, session, "Fighter", "Second Wind");
 actionEntry(bonus, "Second Wind", (swRes?.value || 0) + "/" + (swRes?.max || 1) + " (short rest) · Heal 1d10 + " + swLvl, {
 use: event => openSecondWindDialog(event.currentTarget),
 resourceExhausted: !(swRes?.value > 0),
@@ -3818,7 +4138,7 @@ bypassResources: _combatActionBypass(session, "classFeature", "Second Wind", "Se
 disabled: (!_combatActionBypass(session, "classFeature", "Second Wind", "Second Wind", "state") && blocked) || (!_combatActionBypass(session, "classFeature", "Second Wind", "Second Wind", "resources") && !(swRes?.value > 0)),
 details: ev => {
 const facts = [["Timing", "Bonus action"], ["Recharge", "Short or long rest"]];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Second Wind", className: "Fighter" }, ev?.currentTarget || null, { extraFacts: facts })) return;
+if (openRuleElement({ kind: "classFeature", name: "Second Wind", className: "Fighter" }, ev?.currentTarget || null, { extraFacts: facts })) return;
 showInfo("Second Wind", facts, classRule(profile, "Second Wind"));
 }
 });
@@ -3832,7 +4152,7 @@ bypassResources: _combatActionBypass(session, "classFeature", "Action Surge", "A
 disabled: (!_combatActionBypass(session, "classFeature", "Action Surge", "Action Surge", "state") && blocked) || (!_combatActionBypass(session, "classFeature", "Action Surge", "Action Surge", "resources") && !(asRes?.value > 0)),
 details: ev => {
 const facts = [["Timing", "No action required"], ["Recharge", "Short or long rest"]];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Action Surge", className: "Fighter" }, ev?.currentTarget || null, { extraFacts: facts })) return;
+if (openRuleElement({ kind: "classFeature", name: "Action Surge", className: "Fighter" }, ev?.currentTarget || null, { extraFacts: facts })) return;
 showInfo("Action Surge", facts, classRule(profile, "Action Surge"));
 }
 });
@@ -3846,7 +4166,7 @@ bypassResources: _combatActionBypass(session, "classFeature", "Indomitable", "In
 disabled: !_combatActionBypass(session, "classFeature", "Indomitable", "Indomitable", "resources") && !(indRes?.value > 0),
 details: ev => {
 const facts = [["Timing", "No action (on failed save)"], ["Recharge", "Long rest"]];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Indomitable", className: "Fighter" }, ev?.currentTarget || null, { extraFacts: facts })) return;
+if (openRuleElement({ kind: "classFeature", name: "Indomitable", className: "Fighter" }, ev?.currentTarget || null, { extraFacts: facts })) return;
 showInfo("Indomitable", facts, classRule(profile, "Indomitable"));
 }
 });
@@ -3857,14 +4177,14 @@ if (traits.isMonk) {
 const focusRes = characterResources(profile, session).find(r => r.id === "focus");
 const focusLeft = focusRes?.value || 0;
 const focusMax = focusRes?.max || 0;
-const maActive = typeof monkMartialArtsActive === "function" ? monkMartialArtsActive(profile, session, traits) : true;
+const maActive = monkMartialArtsActive(profile, session, traits);
 const maDieLabel = "d" + (traits.martialArtsDie || 4);
 const mScores = effectiveScores(profile, session);
-const focusAb = typeof monkFocusAbility === "function" ? monkFocusAbility(profile, session, true) : "Wisdom";
-const focusDC = typeof focusStats === "function" ? focusStats(profile, session).focusDC : (8 + (profile.proficiency || 2) + modifier(mScores[focusAb]));
+const focusAb = monkFocusAbility(profile, session, true);
+const focusDC = focusStats(profile, session).focusDC;
 const isL11 = _mnkLvl >= 11;
 const openMonkFeature = (featName, facts, fallbackTitle, fallbackRule) => {
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: featName, className: "Monk" }, { extraFacts: facts, profile, session })) return;
+if (openRuleElement({ kind: "classFeature", name: featName, className: "Monk" }, { extraFacts: facts, profile, session })) return;
 showInfo(fallbackTitle || featName, facts, classRule(profile, featName) || fallbackRule || "");
 };
 actionEntry(bonus, "Martial Arts strike", maActive
@@ -3999,6 +4319,7 @@ if (_mnkLvl >= 20) {
 actionEntry(freeTarget, "Perfect Self", focusLeft < 6
 ? ("On initiative with fewer than 6 Focus (" + focusLeft + "/" + focusMax + ") · Regain to 6 Focus Points")
 : ("On initiative with fewer than 6 Focus (" + focusLeft + "/" + focusMax + " remaining)"), {
+triggerEvents: ["onRollInitiative"],
 use: () => update("Perfect Self · Regained Focus Points to 6", next => {
 next.spent.focus = Math.max(0, focusMax - 6);
 }),
@@ -4028,12 +4349,12 @@ details: () => openMonkFeature("Slow Fall", [["Timing", "Reaction"], ["Reduction
 }
 
 const openScoutFeature = (featName, extraFacts, fallbackTitle = featName) => {
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: featName, className: "Scout" }, { extraFacts, profile, session })) return;
+if (openRuleElement({ kind: "classFeature", name: featName, className: "Scout" }, { extraFacts, profile, session })) return;
 showInfo(fallbackTitle, extraFacts, classRule("Scout", featName));
 };
 if (traits.rangersQuarry) {
 const quarryOn = hasEffect("Ranger’s Quarry") || hasEffect("Ranger's Quarry");
-const rqLvl = traits.isScout && typeof multiclassScaledLevel === "function" ? multiclassScaledLevel(profile, session, "Scout", "Ranger's Quarry") : (profile.level || 1);
+const rqLvl = traits.isScout ? multiclassScaledLevel(profile, session, "Scout", "Ranger's Quarry") : (profile.level || 1);
 const quarryHours = rqLvl >= 17 ? 24 : rqLvl >= 9 ? 8 : 1;
 const quarryDur = quarryHours === 1 ? "1 hour" : (quarryHours + " hours");
 const quarryMeta = {
@@ -4059,7 +4380,7 @@ if (traits.isEngineer || step["Potent Aptitude"]) {
 const paRes = characterResources(profile, session).find(r => r.id === "potentAptitude");
 const paMax = paRes?.max || 2;
 const paLeft = paRes?.value || 0;
-const paLvl = traits.isEngineer && typeof multiclassScaledLevel === "function" ? multiclassScaledLevel(profile, session, "Engineer", "Potent Aptitude") : (profile.level || 1);
+const paLvl = traits.isEngineer ? multiclassScaledLevel(profile, session, "Engineer", "Potent Aptitude") : (profile.level || 1);
 const paStep = traits.isEngineer && paLvl > 0 ? (classRecord("Engineer")?.levelChanges?.[String(Math.min(20, paLvl))] || step) : step;
 const paDie = paStep["Potent Aptitude"] || step["Potent Aptitude"] || "d4";
 actionEntry(bonus, "Potent Aptitude", paLeft + "/" + paMax + " (short rest) · " + paDie + " to an ally within 60 ft", {
@@ -4071,7 +4392,7 @@ bypassResources: _combatActionBypass(session, "classFeature", "Potent Aptitude",
 disabled: (!_combatActionBypass(session, "classFeature", "Potent Aptitude", "Potent Aptitude", "state") && blocked) || (!_combatActionBypass(session, "classFeature", "Potent Aptitude", "Potent Aptitude", "resources") && paLeft <= 0),
 details: () => {
 const facts = [["Die", paDie], ["Uses", paLeft + "/" + paMax + " (short rest)"]];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Potent Aptitude", className: "Engineer" }, { extraFacts: facts, profile, session })) return;
+if (openRuleElement({ kind: "classFeature", name: "Potent Aptitude", className: "Engineer" }, { extraFacts: facts, profile, session })) return;
 showInfo("Potent Aptitude", facts, classRule(profile, "Potent Aptitude"));
 }
 });
@@ -4079,6 +4400,7 @@ if (traits.isEngineer && _engLvl >= 20) {
 actionEntry(freeTarget, "Tech Mastery", paLeft === 0
 ? "On initiative (0 Potent Aptitude left) · Regain 1 use"
 : "On initiative with 0 uses left · Regain 1 Potent Aptitude (" + paLeft + "/" + paMax + " remaining)", {
+triggerEvents: ["onRollInitiative"],
 useLabel: "Regain 1",
 use: () => update("Tech Mastery · Regained 1 Potent Aptitude", next => {
 next.spent.potentAptitude = Math.max(0, (next.spent.potentAptitude || 0) - 1);
@@ -4086,28 +4408,24 @@ next.spent.potentAptitude = Math.max(0, (next.spent.potentAptitude || 0) - 1);
 disabled: !_combatActionBypass(session, "classFeature", "Tech Mastery", "Tech Mastery", "resources") && paLeft > 0,
 details: () => {
 const facts = [["Timing", "When rolling initiative with 0 Potent Aptitude uses left"]];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Tech Mastery", className: "Engineer" }, { extraFacts: facts, profile, session })) return;
+if (openRuleElement({ kind: "classFeature", name: "Tech Mastery", className: "Engineer" }, { extraFacts: facts, profile, session })) return;
 showInfo("Tech Mastery", facts, classRule(profile, "Tech Mastery"));
 }
 });
 }
 }
 if (traits.isScholar) {
-const caActiveMode = typeof getActiveCriticalAnalysisTargetMode === "function"
-? getActiveCriticalAnalysisTargetMode(session)
-: (hasEffect("Critical Analysis") ? "hostile" : "");
+const caActiveMode = getActiveCriticalAnalysisTargetMode(session);
 const caOn = Boolean(caActiveMode);
-const caModes = typeof resolveCriticalAnalysisTargetModes === "function"
-? resolveCriticalAnalysisTargetModes(profile, session)
-: ["hostile", "ally", "self"];
-const caLabelOf = m => (typeof CA_TARGET_MODE_LABELS !== "undefined" && CA_TARGET_MODE_LABELS[m])
+const caModes = resolveCriticalAnalysisTargetModes(profile, session);
+const caLabelOf = m => (CA_TARGET_MODE_LABELS[m])
 ? CA_TARGET_MODE_LABELS[m]
 : (m ? (m.charAt(0).toUpperCase() + m.slice(1)) : "");
 const scScores = effectiveScores(profile, session);
-const caAbNow = typeof scholarCriticalAnalysisAbility === "function" ? scholarCriticalAnalysisAbility(profile, session) : "Intelligence";
+const caAbNow = scholarCriticalAnalysisAbility(profile, session);
 const caModNow = modifier(scScores[caAbNow]);
 const caAlliesNow = Math.max(1, caModNow);
-const caDefEff = typeof resolveDefenseEffects === "function" ? resolveDefenseEffects(profile, session) : null;
+const caDefEff = resolveDefenseEffects(profile, session);
 const caRangeFt = (caDefEff?.combatTraits || []).filter(ct => ct.kind === "criticalAnalysisRange" && Number(ct.value) > 0).reduce((mx, ct) => Math.max(mx, Number(ct.value)), 60);
 const caModeNote = m => {
 if (m === "hostile" || m === "area") return "Finesse/blaster uses " + caAbNow;
@@ -4133,9 +4451,7 @@ btn.setAttribute("aria-label", isModeActive
 : ("Critical Analysis: " + lbl + " target"));
 btn.addEventListener("click", () => {
 const _act = _ca(); if (!_act) return;
-const curMode = typeof getActiveCriticalAnalysisTargetMode === "function"
-? getActiveCriticalAnalysisTargetMode(_act.session)
-: ((_act.session.effects || []).some(e => normalizeName(e.name) === "critical analysis") ? "hostile" : "");
+const curMode = getActiveCriticalAnalysisTargetMode(_act.session);
 if (curMode === m) {
 update("Ended Critical Analysis", next => {
 next.effects = (next.effects || []).filter(e => normalizeName(e.name) !== "critical analysis");
@@ -4171,13 +4487,13 @@ const facts = [
 ...(caOn ? [["Target mode", caLabelOf(caActiveMode)]] : []),
 ["Available modes", caModes.map(caLabelOf).join(", ")]
 ];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Critical Analysis", className: "Scholar" }, { extraFacts: facts, profile, session })) return;
+if (openRuleElement({ kind: "classFeature", name: "Critical Analysis", className: "Scholar" }, { extraFacts: facts, profile, session })) return;
 showInfo("Critical Analysis", [["Source", "Scholar"], ...facts], classRule(profile, "Critical Analysis"));
 }
 });
 if (_schLvl >= 2) {
 const saRes = characterResources(profile, session).find(r => r.id === "sageAdvice");
-const hasCleverApps = typeof resolveDefenseEffects === "function" && (resolveDefenseEffects(profile, session).combatTraits || []).some(ct => ct.kind === "sageAdviceImprovised");
+const hasCleverApps = (resolveDefenseEffects(profile, session).combatTraits || []).some(ct => ct.kind === "sageAdviceImprovised");
 actionEntry(freeTarget, "Sage Advice", (saRes?.value || 0) + "/" + (saRes?.max || 1) + " (" + (saRes?.resetOn === "short" ? "short rest" : "long rest") + ") · Up to " + caAlliesNow + " " + (caAlliesNow === 1 ? "ally" : "allies") + " add their proficiency bonus to 1 skill or tool check (1 hour)", {
 use: event => {
 const tr = effectiveTraining(profile, session);
@@ -4190,9 +4506,7 @@ if (!clean || skills[clean] || _genericToolRe.test(clean)) return;
 toolSet.add(clean);
 };
 for (const t of (profile.toolProficiencies || [])) _addConcreteTool(t);
-if (typeof characterProficiencies === "function") {
 for (const entry of (characterProficiencies(profile, session).tools || [])) _addConcreteTool(entry?.name);
-}
 for (const choices of Object.values(session?.classOptionChoices || {})) {
 for (const picked of (Array.isArray(choices) ? choices : [])) {
 if (picked && !skills[picked] && /kit|set|tools?|implements?/i.test(picked)) _addConcreteTool(picked);
@@ -4229,7 +4543,7 @@ bypassResources: _combatActionBypass(session, "classFeature", "Sage Advice", "Sa
 disabled: (!_combatActionBypass(session, "classFeature", "Sage Advice", "Sage Advice", "state") && blocked) || (!_combatActionBypass(session, "classFeature", "Sage Advice", "Sage Advice", "resources") && !(saRes?.value > 0)),
 details: () => {
 const facts = [["Max Allies", String(caAlliesNow) + " (" + caAbNow + ")"], ["Duration", "1 hour"], ["Recharge", saRes?.resetOn === "short" ? "Short or long rest" : "Long rest"]];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Sage Advice", className: "Scholar" }, { extraFacts: facts, profile, session })) return;
+if (openRuleElement({ kind: "classFeature", name: "Sage Advice", className: "Scholar" }, { extraFacts: facts, profile, session })) return;
 showInfo("Sage Advice", [["Source", "Scholar"], ...facts], classRule(profile, "Sage Advice"));
 }
 });
@@ -4250,7 +4564,7 @@ if (idx >= 0) next.effects.splice(idx, 1);
 disabled: blocked,
 details: () => {
 const facts = [["Timing", "Action or bonus action"]];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Stillness of Mind", className: "Monk" }, { extraFacts: facts, profile, session })) return;
+if (openRuleElement({ kind: "classFeature", name: "Stillness of Mind", className: "Monk" }, { extraFacts: facts, profile, session })) return;
 showInfo("Stillness of Mind", facts, classRule(profile, "Stillness of Mind") || "Use your action or bonus action to end one effect on yourself that is causing you to be Charmed or Frightened.");
 }
 });
@@ -4273,7 +4587,7 @@ bypassResources: _combatActionBypass(session, "classFeature", "Empty Body", "Emp
 disabled: (!_combatActionBypass(session, "classFeature", "Empty Body", "Empty Body", "state") && blocked) || (!ebOn && !_combatActionBypass(session, "classFeature", "Empty Body", "Empty Body", "resources") && (!focusRes || focusRes.value < 4)),
 details: () => {
 const facts = [["Timing", "Action"], ["Cost", "4 Focus Points"], ["Duration", "1 minute"]];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Empty Body", className: "Monk" }, { extraFacts: facts, profile, session })) return;
+if (openRuleElement({ kind: "classFeature", name: "Empty Body", className: "Monk" }, { extraFacts: facts, profile, session })) return;
 showInfo("Empty Body", facts, classRule(profile, "Empty Body") || "Spend 4 Focus Points as an action to become Invisible for 1 minute and gain resistance to all damage except force damage.");
 }
 });
@@ -4285,20 +4599,20 @@ if (typeof getHideConsumableActions === "function" && getHideConsumableActions()
 const c0 = _resolveActionsRenderContext(profile, session, ctx);
 if (!c0) return;
 const { zones: { action, bonus, reaction }, equipped, blocked, canReactNow } = c0;
-const _consCombatEff = typeof resolveCombatEffects === "function" ? resolveCombatEffects(profile, session) : null;
-const _consResEff = typeof resolveResourceEffects === "function" ? resolveResourceEffects(profile, session) : null;
-const _consRuleEff = typeof resolveConsumableRules === "function" ? resolveConsumableRules(profile, session) : null;
+const _consCombatEff = resolveCombatEffects(profile, session);
+const _consResEff = resolveResourceEffects(profile, session);
+const _consRuleEff = resolveConsumableRules(profile, session);
 const _traumakitEnhList = _consRuleEff?.traumakitEnhancements || [];
 const _medBonusUpg = (_consResEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "use traumakit or medpac" && u.newZone === "bonus");
 const _expBonusUpg = (_consResEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "throw grenades and set mines" && u.newZone === "bonus");
 const _grenadeBonusUpg = (_consResEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "throw grenades" && u.newZone === "bonus");
 const _expReactUpg = (_consResEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "throw grenades and set mines" && u.newZone === "reaction");
-const _hasExpReaction = Boolean(_expReactUpg && typeof hasBonusAction === "function" && hasBonusAction(profile, session, "throw grenades and set mines", _expReactUpg.source?.name || ""));
-const _hasExpBonus = Boolean(_expBonusUpg || (typeof hasBonusAction === "function" && hasBonusAction(profile, session, "throw grenades and set mines")));
+const _hasExpReaction = Boolean(_expReactUpg && hasBonusAction(profile, session, "throw grenades and set mines", _expReactUpg.source?.name || ""));
+const _hasExpBonus = Boolean(_expBonusUpg || (hasBonusAction(profile, session, "throw grenades and set mines")));
 const _poisonBonusUpg = (_consResEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "apply poison" && u.newZone === "bonus");
 const _poisonReactUpg = (_consResEff?.actionUpgrades || []).find(u => normalizeName(u.targetAction) === "apply poison" && u.newZone === "reaction");
-const _hasPoisonReaction = Boolean(_poisonReactUpg && typeof hasBonusAction === "function" && hasBonusAction(profile, session, "apply poison", _poisonReactUpg.source?.name || ""));
-const _hasPoisonBonus = Boolean(_poisonBonusUpg || (typeof hasBonusAction === "function" && hasBonusAction(profile, session, "apply poison")));
+const _hasPoisonReaction = Boolean(_poisonReactUpg && hasBonusAction(profile, session, "apply poison", _poisonReactUpg.source?.name || ""));
+const _hasPoisonBonus = Boolean(_poisonBonusUpg || (hasBonusAction(profile, session, "apply poison")));
 const _hasExplosiveMax1 = Boolean(_consCombatEff?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "explosive" && Array.isArray(cm.maxDamageOnSaveRoll)));
 const _hasPoisonMax1 = Boolean(_consCombatEff?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "poison" && Array.isArray(cm.maxDamageOnSaveRoll)));
 const _hasCanisterMax1 = Boolean(_consCombatEff?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "canister" && Array.isArray(cm.maxDamageOnSaveRoll)));
@@ -4308,7 +4622,7 @@ const _hasPoisonerMastery = Boolean(_consCombatEff?.attackDamageMods?.some(am =>
 const _consScores = effectiveScores(profile, session);
 const _canisterDcInt = 8 + (profile.proficiency || 2) + modifier(_consScores.Intelligence);
 const _expStrMod = modifier(_consScores.Strength || 10);
-const combatConsumables = equipped.filter(item => !item.stored && consumableSpec(itemRule(item.name, item))?.combat === "action");
+const combatConsumables = equipped.filter(item => !item.stored && typeof consumableSpec === "function" && consumableSpec(itemRule(item.name, item))?.combat === "action");
 for (const item of combatConsumables) {
 const cRule = itemRule(item.name, item);
 const spec = consumableSpec(cRule);
@@ -4321,7 +4635,7 @@ const isCanister = Boolean(spec?.areaAmmo?.areaScope === "canister");
 const isTraumaOrMedpac = Boolean(spec?.traumakit || (spec?.healing && spec?.hitDieHealing && spec?.creatureRestriction === "living"));
 const itemHasMedBonus = Boolean(isTraumaOrMedpac && _medBonusUpg);
 const usesInfo = typeof consumableUsesRemaining === "function" ? consumableUsesRemaining(item, spec) : null;
-const areaNotProf = Boolean(spec?.areaAmmo?.proficiencyWeapon && typeof isWeaponProficient === "function" && itemRule(spec.areaAmmo.proficiencyWeapon) && !isWeaponProficient(profile, session, itemRule(spec.areaAmmo.proficiencyWeapon)));
+const areaNotProf = Boolean(spec?.areaAmmo?.proficiencyWeapon && itemRule(spec.areaAmmo.proficiencyWeapon) && !isWeaponProficient(profile, session, itemRule(spec.areaAmmo.proficiencyWeapon)));
 const targetZone = ((isPoison && _hasPoisonReaction) || (isExplosive && _hasExpReaction))
 ? reaction
 : (itemHasExpBonus || (isPoison && _hasPoisonBonus) || itemHasMedBonus) ? bonus : action;
@@ -4384,21 +4698,23 @@ const _schLvl = classLevels.scholar;
 const activeManeuvers = Array.isArray(session.maneuvers) ? session.maneuvers : (profile.maneuvers || []);
 if (activeManeuvers.length) {
 const sup = superiorityStats(profile, session);
-const _actUpg = typeof resolveResourceEffects === "function" ? (resolveResourceEffects(profile, session).actionUpgrades || []) : [];
-const _versatilePicks = typeof generalManeuverOverrides === "function" ? generalManeuverOverrides(profile, session) : [];
+const _actUpg = resolveResourceEffects(profile, session).actionUpgrades || [];
+const _versatilePicks = generalManeuverOverrides(profile, session);
 const _fullAb = { STR: "Strength", DEX: "Dexterity", CON: "Constitution", INT: "Intelligence", WIS: "Wisdom", CHA: "Charisma" };
 const _routedManeuverKeys = _buildRoutedWeaponModalKeySet(profile, session);
+const _routedModalReactionKeys = _buildRoutedSaveModalReactionKeySet(profile, session);
+const _routedModalBonusKeys = _buildRoutedWeaponModalBonusKeySet(profile, session);
 for (const resolved of resolveActiveManeuvers(activeManeuvers, sup, _actUpg, _versatilePicks)) {
 const saveFull = _fullAb[resolved.save] || resolved.save || "";
-const evalSummary = typeof interpolateRuleTokens === "function"
-? interpolateRuleTokens(resolved.summary, profile, session)
-: resolved.summary;
+const evalSummary = interpolateRuleTokens(resolved.summary, profile, session);
 for (const slot of resolved.slots) {
 const targetCol = slot === "reaction" ? reaction
 : slot === "bonus" ? bonus
 : (slot === "action" || slot === "replace-attack") ? action
 : freeTarget;
 if (targetCol === freeTarget && !_showRoutedRidersInFreeAction() && (_routedManeuverKeys.has(normalizeName(resolved.rule?.name || "")) || _routedManeuverKeys.has(normalizeName(resolved.displayName || "")))) continue;
+if (targetCol === reaction && !_showRoutedModalReactions() && (_routedModalReactionKeys.has(normalizeName(resolved.rule?.name || "")) || _routedModalReactionKeys.has(normalizeName(resolved.displayName || "")))) continue;
+if (targetCol === bonus && !_showRoutedModalBonusActions() && (_routedModalBonusKeys.has(normalizeName(resolved.rule?.name || "")) || _routedModalBonusKeys.has(normalizeName(resolved.displayName || "")))) continue;
 const timingPrefix = slot === "replace-attack" ? "Replace 1 attack"
 : slot === "out-of-combat" ? "1 minute"
 : (resolved.slots.length > 1 && slot === "reaction") ? "Reaction (on your turn)"
@@ -4595,7 +4911,7 @@ const _renderCombatOptionRow = (rule, fallbackName, typeLabel) => {
 let kind = verifiedOptionTiming(rule);
 if (!kind || kind === "passive") return;
 const optName = rule?.name || fallbackName;
-const reactionUpgrade = (kind === "bonus" && typeof hasBonusAction === "function")
+const reactionUpgrade = (kind === "bonus")
 ? (rule?.effects || []).find(e =>
 e.type === "actionUpgrade" && e.newZone === "reaction" && e.targetAction
 && hasBonusAction(profile, session, e.targetAction, optName)
@@ -4629,7 +4945,11 @@ const optTimingLabel = kind === "action" ? "Action"
 : kind === "reaction" ? (formatReactionKindTiming(optReactKind) || "Reaction")
 : "Free Action";
 const _routedOptKeys = _buildRoutedWeaponModalKeySet(profile, session);
+const _routedOptModalReactionKeys = _buildRoutedSaveModalReactionKeySet(profile, session);
+const _routedOptModalBonusKeys = _buildRoutedWeaponModalBonusKeySet(profile, session);
 const suppressRoutedFreeOpt = Boolean(targetCol === freeTarget && !_showRoutedRidersInFreeAction() && _routedOptKeys.has(optNorm));
+const suppressRoutedReactionOpt = Boolean(targetCol === reaction && !_showRoutedModalReactions() && _routedOptModalReactionKeys.has(optNorm));
+const suppressRoutedBonusOpt = Boolean(targetCol === bonus && !_showRoutedModalBonusActions() && _routedOptModalBonusKeys.has(optNorm));
 const suppressPrimaryDelegatedBonus = Boolean(kind === "bonus" && !toggle && _hasBonusDelegatedWeaponAttackGrant(rule));
 const hasHideStdGrant = !toggle && Array.isArray(rule?.effects) && rule.effects.some(e => e && e.type === "actionGrant" && e.standardActionId === "hide");
 const coExtras = [];
@@ -4641,7 +4961,7 @@ if (coBypassState || coBypassRes) {
 const bp = _makeBypassIndicatorPill();
 if (bp) coExtras.push(bp);
 }
-if (!suppressPrimaryDelegatedBonus && !suppressRoutedFreeOpt) actionEntry(targetCol, optTitle, (pressed ? "Active · " : "") + choiceTag + evalSum, {
+if (!suppressPrimaryDelegatedBonus && !suppressRoutedFreeOpt && !suppressRoutedReactionOpt && !suppressRoutedBonusOpt) actionEntry(targetCol, optTitle, (pressed ? "Active · " : "") + choiceTag + evalSum, {
 use: toggle
 ? () => toggleNamedEffect(toggle[0], toggle[1], _pcZone(kind) ? { ...optEffectExtra, turnSlot: kind } : optEffectExtra)
 : (hasHideStdGrant ? (ev => openHideAttemptDialog({
@@ -4660,7 +4980,7 @@ disabled: toggle
 : (kind === "reaction" ? ((!coBypassState && !canReactNow) || !toggleEligible) : (kind === "bonus" || kind === "action") ? ((!coBypassState && blocked) || !toggleEligible) : false),
 details: () => {
 const rk = typeLabel === "Fighting Mastery" ? "fightingMastery" : "fightingStyle";
-if (typeof openRuleElement === "function" && typeof resolveRuleElement === "function" && resolveRuleElement({ kind: rk, name: optName })) {
+if (resolveRuleElement({ kind: rk, name: optName })) {
 openRuleElement({ kind: rk, name: optName }, { profile, session });
 } else {
 showInfo(optName, [
@@ -4680,11 +5000,13 @@ const secReactKind = sec.zone === "reaction" ? (sec.reactionKind || secMeta.reac
 const secTitle = appendReactionKindToTitle(sec.name || optName, secReactKind, false);
 const secTimingLabel = sec.zone === "reaction" ? (formatReactionKindTiming(secReactKind) || "Reaction") : (sec.zone === "bonus" ? "Bonus action" : "Special");
 const suppressRoutedFreeSec = Boolean(secCol === freeTarget && !_showRoutedRidersInFreeAction() && (_routedOptKeys.has(normalizeName(sec.name || "")) || _routedOptKeys.has(optNorm)));
-if (!suppressRoutedFreeSec) actionEntry(secCol, secTitle, appendCadenceIfMissing(interp(sec.summary), secCadence), {
+const suppressRoutedReactionSec = Boolean(secCol === reaction && !_showRoutedModalReactions() && (_routedOptModalReactionKeys.has(normalizeName(sec.name || "")) || _routedOptModalReactionKeys.has(optNorm)));
+const suppressRoutedBonusSec = Boolean(secCol === bonus && !_showRoutedModalBonusActions() && (_routedOptModalBonusKeys.has(normalizeName(sec.name || "")) || _routedOptModalBonusKeys.has(optNorm)));
+if (!suppressRoutedFreeSec && !suppressRoutedReactionSec && !suppressRoutedBonusSec) actionEntry(secCol, secTitle, appendCadenceIfMissing(interp(sec.summary), secCadence), {
 disabled: secCol === reaction ? !canReactNow : false,
 details: () => {
 const rk = typeLabel === "Fighting Mastery" ? "fightingMastery" : "fightingStyle";
-if (typeof openRuleElement === "function" && typeof resolveRuleElement === "function" && resolveRuleElement({ kind: rk, name: optName })) {
+if (resolveRuleElement({ kind: rk, name: optName })) {
 openRuleElement({ kind: rk, name: optName }, { profile, session });
 } else {
 showInfo(sec.name || optName, [
@@ -4697,7 +5019,7 @@ showInfo(sec.name || optName, [
 });
 }
 };
-const ownedCO = typeof ownedCombatOptions === "function" ? ownedCombatOptions(profile, session) : null;
+const ownedCO = ownedCombatOptions(profile, session);
 const seenStyles = new Set();
 for (const sName of (Array.isArray(session.fightingStyles) ? session.fightingStyles : [])) {
 const r = fightingStyleRule(sName);
@@ -4737,12 +5059,10 @@ const archRec = archetypeRecord(session.approach, profile.className);
 const archMech = archRec?.mechanics || null;
 if (archMech?.actions?.length) {
 const aLvl = profile.level || 1;
-const _archChoiceSpecs = typeof archetypeFeatureChoiceSpecs === "function" ? archetypeFeatureChoiceSpecs(typeof archetypeRecord === "function" ? archetypeRecord(session.approach || profile.approach, profile.className) : null, aLvl) : [];
+const _archChoiceSpecs = typeof archetypeFeatureChoiceSpecs === "function" ? archetypeFeatureChoiceSpecs(archetypeRecord(session.approach || profile.approach, profile.className), aLvl) : [];
 const _archSpecByNorm = new Map(_archChoiceSpecs.map(s => [normalizeName(s.featureName), s]));
 const _gpFreeNormNames = new Set(
-typeof resolveGrantedPowers === "function"
-? resolveGrantedPowers(profile, session).all.filter(g => g.freeCasts > 0).map(g => normalizeName(g.name))
-: []
+resolveGrantedPowers(profile, session).all.filter(g => g.freeCasts > 0).map(g => normalizeName(g.name))
 );
 for (const act of archMech.actions) {
 if (act.minLevel && aLvl < act.minLevel) continue;
@@ -4805,7 +5125,7 @@ _pcSpend(next, prof || profile, effTiming);
 isPressed = effOn;
 isDisabled = !effOn && (isDisabled || (!archBypassRes && usesMax > 0 && left <= 0));
 } else if (poisonAg?.poisonApply && typeof openPoisonApplyDialog === "function") {
-const archPoisonMissing = (!archBypassRes && poisonAg.poisonApply?.mode === "carriedPoison" && typeof missingPoisonItemReason === "function") ? missingPoisonItemReason(session) : "";
+const archPoisonMissing = (!archBypassRes && poisonAg.poisonApply?.mode === "carriedPoison") ? missingPoisonItemReason(session) : "";
 useFn = event => {
 if (archPoisonMissing) return;
 openPoisonApplyDialog(poisonAg.poisonApply, { ...poisonAg, source: { kind: "archetypeFeature", name: act.name, archetype: archRec.name } }, usesMax > 0 ? { id: key, value: left, max: usesMax } : null, event?.currentTarget || null, { actor: { profile, session } });
@@ -4848,7 +5168,7 @@ const archFeatureSet = new Set([
 ].map(normalizeName).filter(Boolean));
 for (const cf of profile.customFeatures || []) {
 const key = normalizeName(cf.name);
-if (skipCustom.test(key) || knownManeuverSet.has(key) || archFeatureSet.has(key) || (typeof classOptionRule === "function" && classOptionRule(cf.name))) continue;
+if (skipCustom.test(key) || knownManeuverSet.has(key) || archFeatureSet.has(key) || (classOptionRule(cf.name))) continue;
 const text = cf.content || "";
 const isIdeal = /^ideal of /i.test(cf.name);
 const kind = isIdeal ? "bonus" : classifyHomebrewFeatureTiming(text);
@@ -4874,7 +5194,7 @@ const { zones: { freeTarget }, c, traits, classLevels } = c0;
 const _opLvl = classLevels.operative;
 const _schLvl = classLevels.scholar;
 const allyVigor = (session.effects || []).find(e => normalizeName(e.name) === "aura of vigor (guardian)");
-const hasOwnVigor = typeof resolveResourceEffects === "function" && (resolveResourceEffects(profile, session).actionGrants || []).some(g => normalizeName(g.name) === "aura of vigor");
+const hasOwnVigor = (resolveResourceEffects(profile, session).actionGrants || []).some(g => normalizeName(g.name) === "aura of vigor");
 if (allyVigor && !hasOwnVigor) {
 const vMod = Math.max(1, allyVigor.value || 1);
 actionEntry(freeTarget, "Aura of Vigor (Ally)", "Start of turn in Guardian Aura · Gain +" + vMod + " temporary HP", {
@@ -4883,19 +5203,20 @@ if (typeof setSessionTempHp === "function") setSessionTempHp(next, vMod, { name:
 else if (vMod > (next.temp || 0)) { next.temp = vMod; next.tempSource = "Aura of Vigor"; }
 }),
 disabled: c.dead,
-details: () => showInfo("Aura of Vigor", [["Source", "Guardian Aura"]], (typeof classOptionRule === "function" && classOptionRule("Aura of Vigor")?.description) || "When you start your turn within a friendly Guardian's Aura of Vigor, you gain temporary HP.")
+details: () => showInfo("Aura of Vigor", [["Source", "Guardian Aura"]], (classOptionRule("Aura of Vigor")?.description) || "When you start your turn within a friendly Guardian's Aura of Vigor, you gain temporary HP.")
 });
 }
 if (traits.isOperative && _opLvl >= 3) {
 const bf = characterResources(profile, session).find(r => r.id === "badFeeling");
 actionEntry(freeTarget, "Bad Feeling", (bf?.value || 0) + "/1 (long rest) · Move up to your speed when rolling Initiative", {
+triggerEvents: ["onRollInitiative"],
 use: () => update("Used Bad Feeling", next => { next.spent.badFeeling = 1; }),
 resourceExhausted: !(bf?.value > 0),
 bypassResources: _combatActionBypass(session, "classFeature", "Bad Feeling", "Bad Feeling", "resources"),
 disabled: !_combatActionBypass(session, "classFeature", "Bad Feeling", "Bad Feeling", "resources") && !(bf?.value > 0),
 details: () => {
 const facts = [["Timing", "When rolling Initiative"], ["Recharge", "Long rest"]];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Bad Feeling", className: "Operative" }, { extraFacts: facts, profile, session })) return;
+if (openRuleElement({ kind: "classFeature", name: "Bad Feeling", className: "Operative" }, { extraFacts: facts, profile, session })) return;
 showInfo("Bad Feeling", facts, classRule(profile, "Bad Feeling"));
 }
 });
@@ -4909,14 +5230,14 @@ bypassResources: _combatActionBypass(session, "classFeature", "Stroke of Luck", 
 disabled: !_combatActionBypass(session, "classFeature", "Stroke of Luck", "Stroke of Luck", "resources") && !(sol?.value > 0),
 details: () => {
 const facts = [["Timing", "No action"], ["Recharge", "Short or long rest"]];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Stroke of Luck", className: "Operative" }, { extraFacts: facts, profile, session })) return;
+if (openRuleElement({ kind: "classFeature", name: "Stroke of Luck", className: "Operative" }, { extraFacts: facts, profile, session })) return;
 showInfo("Stroke of Luck", facts, classRule(profile, "Stroke of Luck"));
 }
 });
 }
 if (traits.isScholar && _schLvl >= 14 && _showRoutedRidersInFreeAction()) {
 const cc = characterResources(profile, session).find(r => r.id === "calmAndCollected");
-const ccAb = typeof scholarCriticalAnalysisAbility === "function" ? scholarCriticalAnalysisAbility(profile, session) : "Intelligence";
+const ccAb = scholarCriticalAnalysisAbility(profile, session);
 const ccMod = modifier(effectiveScores(profile, session)[ccAb]);
 actionEntry(freeTarget, "Calm and Collected", (cc?.value || 0) + "/" + (cc?.max || 5) + " (long rest) · Add " + signed(ccMod) + " (" + ccAb + ") to a saving throw against a seen effect", {
 use: () => update("Used Calm and Collected (" + signed(ccMod) + " save)", next => {
@@ -4929,7 +5250,7 @@ bypassResources: _combatActionBypass(session, "classFeature", "Calm and Collecte
 disabled: !_combatActionBypass(session, "classFeature", "Calm and Collected", "Calm and Collected", "resources") && !(cc?.value > 0),
 details: () => {
 const facts = [["Timing", "No action (on saving throw)"], ["Bonus", signed(ccMod) + " (" + ccAb + ")"], ["Recharge", "Long rest"]];
-if (typeof openRuleElement === "function" && openRuleElement({ kind: "classFeature", name: "Calm and Collected", className: "Scholar" }, { extraFacts: facts, profile, session })) return;
+if (openRuleElement({ kind: "classFeature", name: "Calm and Collected", className: "Scholar" }, { extraFacts: facts, profile, session })) return;
 showInfo("Calm and Collected", facts, classRule(profile, "Calm and Collected"));
 }
 });
@@ -4999,7 +5320,7 @@ if (!c0) return;
 const { zones: { bonus, reaction }, blocked, canReactNow, c, armor, raging, traits, weapons, conjuredWeapons, trackFirstAttack, unarmed } = c0;
 const allWeapons = [...weapons, ...(conjuredWeapons || []).map(cw => cw?.item).filter(Boolean)];
 
-const blockingPhysicalShield = Boolean(armor.shield && !armor.shieldAnchored && typeof shieldOccupiesHand === "function" && shieldOccupiesHand(armor.shield));
+const blockingPhysicalShield = Boolean(armor.shield && !armor.shieldAnchored && shieldOccupiesHand(armor.shield));
 const twfCandidates = allWeapons.filter(w => {
 const st = weaponStats(profile, w, raging, session);
 return st && !st.doubleProp && (st.light || (traits.twfIgnoreLight && !st.twoHanded));
@@ -5008,7 +5329,7 @@ const totalTwfCount = twfCandidates.reduce((n, w) => n + Math.max(1, (w.detached
 const offhandWeapons = allWeapons.filter(w => {
 const st = weaponStats(profile, w, raging, session);
 if (!st) return false;
-const cEffDwf = typeof resolveCombatEffects === "function" ? resolveCombatEffects(profile, session) : null;
+const cEffDwf = resolveCombatEffects(profile, session);
 const effDwfIgnoreLight = Boolean(traits.dwfIgnoreLight || cEffDwf?.weaponRules?.some(wr => (wr.kind === "dwfIgnoreLight" || wr.params?.dwfIgnoreLight)));
 if (st.doubleProp) {
 return !blockingPhysicalShield && (st.useTwoHands || st.twoHanded) && (st.light || effDwfIgnoreLight);
@@ -5050,29 +5371,54 @@ offStats.die = stats.doubleProp.die;
 }
 offStats.type = offType;
 }
-const cEffOff = typeof resolveCombatEffects === "function" ? resolveCombatEffects(profile, session) : null;
+const cEffOff = resolveCombatEffects(profile, session);
 const effDwfAddToHit = Boolean(traits.dwfAddAbilityModToHit || cEffOff?.attackDamageMods?.some(am => am.scope === "dwf" && am.addAbilityModToHit));
 if (!effDwfAddToHit && (stats.abilityMod || 0) > 0) {
 offStats.toHit = stats.toHit - stats.abilityMod;
-offStats.toHitDisplay = typeof formatToHitDisplay === "function" ? formatToHitDisplay(offStats.toHit, offStats.attackBonusDice) : signed(offStats.toHit);
+offStats.toHitDisplay = formatToHitDisplay(offStats.toHit, offStats.attackBonusDice);
 offStats.attackBreakdown = [...stats.attackBreakdown, { label: "Double-Weapon Fighting", value: -stats.abilityMod }];
 }
 } else if (!traits.twfAddAbilityMod && (stats.abilityMod || 0) > 0) {
 offStats.bonus = stats.bonus - stats.abilityMod;
 offStats.damageBreakdown = [...stats.damageBreakdown, { label: "Two-Weapon Fighting", value: -stats.abilityMod }];
 }
+const offhandMode = isDouble ? "dwf" : "twf";
 const labelSuffix = isDouble ? " · double-weapon" : " · off-hand";
 const styleNote = isDouble
 ? (traits.dwfAddAbilityModToHit ? " · Twin-Blade/Split Style" : " · no ability modifier to hit")
 : (traits.twfAddAbilityMod ? " · Dual Wield/Split Style" : " · no ability modifier to damage");
-const geaNote = classLevelOf(profile, "Fighter") >= 11 ? " · 2 attacks (Greater Extra Attack)" : "";
-actionEntry(bonus, item.name + labelSuffix, _weaponToHitDisplay(offStats) + " to hit · " + damageNotation(offStats) + (offStats.hasManualOverride ? " *" : "") + styleNote + geaNote, {
+const offEcon = typeof resolveActorTurnEconomy === "function"
+? resolveActorTurnEconomy(profile, session, session.playerCombat?.active ? session.playerCombat.turnEconomy : null)
+: null;
+const offScopes = Array.isArray(offEcon?.offhandExtraAttackScopes) ? offEcon.offhandExtraAttackScopes : [];
+const offScopeMatches = !offScopes.length || offScopes.includes(offhandMode);
+const offMax = offScopeMatches ? Math.max(1, Number(offEcon?.offhandAttacksPerBonusAction) || 1) : 1;
+const offInfo = resolveActionEconomyInfo(profile, session);
+const offSources = (Array.isArray(offInfo?.offhandExtraAttackSources) ? offInfo.offhandExtraAttackSources : [])
+.filter(s => s && (!Array.isArray(s.scopes) || !s.scopes.length || s.scopes.includes(offhandMode)))
+.map(s => String(s.featureName || "").trim())
+.filter(Boolean);
+const offExtras = [];
+if (offMax > 1) {
+const badge = document.createElement("span");
+badge.className = "actionReqPill";
+badge.dataset.offhandAttacksBadge = String(offMax);
+badge.dataset.offhandMode = offhandMode;
+const rem = Number(offEcon?.bonusAttacksRemaining) || 0;
+badge.textContent = (session.playerCombat?.active && offEcon?.bonusAttackActive)
+? (rem + "/" + offMax + " attacks left")
+: (offMax + " attacks");
+offExtras.push(badge);
+}
+actionEntry(bonus, item.name + labelSuffix, _weaponToHitDisplay(offStats) + " to hit · " + damageNotation(offStats) + (offStats.hasManualOverride ? " *" : "") + styleNote, {
 mode: attackMode(session, offStats, "offhand"),
+offhandAttack: true,
+offhandMode,
 details: ev => item.conjured ? _openConjuredWeaponSource(item._conjuredRule, item.name, offStats, ev?.currentTarget, profile, session) : _openItemInfoLazy(item.name, item),
-onTextClick: ev => showWeaponMathPopover(ev.currentTarget, item.name + labelSuffix, offStats, profile, session, item),
+onTextClick: ev => showWeaponMathPopover(ev.currentTarget, item.name + labelSuffix, offStats, profile, session, item, { phase: "offhand", offhandAttacksMax: offMax, offhandExtraAttackSources: offSources }),
 adjusted: Boolean(offStats.hasManualOverride),
-extras: [],
-use: trackFirstAttack || stats.weaponProperties.dire || stats.weaponProperties.piercing || stats.weaponProperties.reckless || stats.weaponProperties.conversion || (typeof resolveWeaponAttackRiders === "function" && resolveWeaponAttackRiders(profile, session, { ...offStats, id: item.id, name: item.name, unarmed: Boolean(item.unarmed) }).all.length > 0)
+extras: offExtras,
+use: offMax > 1 || Boolean(session.playerCombat?.active) || trackFirstAttack || stats.weaponProperties.dire || stats.weaponProperties.piercing || stats.weaponProperties.reckless || stats.weaponProperties.conversion || (resolveWeaponAttackRiders(profile, session, { ...offStats, id: item.id, name: item.name, unarmed: Boolean(item.unarmed) }).all.length > 0)
 ? event => openWeaponAttack(event.currentTarget, profile, session, item, offStats, "offhand", trackFirstAttack) : null,
 disabled: blocked
 });
@@ -5081,9 +5427,10 @@ disabled: blocked
 const opportunity = () => showInfo("Opportunity Attack", [["Timing", "1 Reaction"], ["System", "SW5e Player's Handbook Chapter 9"]], "You can make an opportunity attack when a hostile creature that you can see moves out of your reach. To make the opportunity attack, you use your reaction to make one melee attack against the provoking creature. The attack occurs right before the creature leaves your reach.\n\nYou can avoid provoking an opportunity attack by taking the **Disengage** action. You also don’t provoke an opportunity attack when you teleport or when someone or something moves you without using your movement, action, or reaction.");
 const meleeWeapons = allWeapons.filter(w => weaponStats(profile, w, raging, session)?.melee);
 if (!canReactNow) {
-actionEntry(reaction, "Opportunity attack", c.shocked ? "Unavailable while Shocked" : "Unavailable while Incapacitated", {details: opportunity});
+actionEntry(reaction, "Opportunity attack", c.shocked ? "Unavailable while Shocked" : "Unavailable while Incapacitated", {actionId: "opportunity-attack", details: opportunity});
 } else if (!meleeWeapons.length) {
 actionEntry(reaction, "Opportunity attack", "Unarmed strike · " + _weaponToHitDisplay(unarmed) + " to hit · " + damageNotation(unarmed) + (unarmed.hasManualOverride ? " *" : ""), {
+actionId: "opportunity-attack",
 details: opportunity,
 mode: attackMode(session, unarmed, "reaction")
 });
@@ -5092,6 +5439,7 @@ for (const item of meleeWeapons) {
 const stats = weaponStats(profile, item, raging, session);
 stats.armorPenalty = armor.nonproficient;
 actionEntry(reaction, "Opportunity attack", item.name + " · " + _weaponToHitDisplay(stats) + " to hit · " + damageNotation(stats) + (stats.hasManualOverride ? " *" : ""), {
+actionId: "opportunity-attack",
 details: opportunity,
 mode: attackMode(session, stats, "reaction"),
 use: stats.weaponProperties.dire || stats.weaponProperties.piercing || stats.weaponProperties.conversion
@@ -5109,9 +5457,7 @@ e => e && e.type === "actionGrant" && e.zone === "bonus" && e.delegateTo === "we
 
 function resolveDelegatedBonusWeaponCandidates(profile, session, scope, ctx = null) {
 if (!profile || !session) return [];
-const normScope = typeof normalizeDelegateWeaponScope === "function"
-? normalizeDelegateWeaponScope(scope)
-: (["melee", "ranged", "unarmed", "any"].includes(String(scope || "").trim().toLowerCase()) ? String(scope).trim().toLowerCase() : "any");
+const normScope = normalizeDelegateWeaponScope(scope);
 const c0 = ctx || _buildActionsRenderContext(profile, session, {});
 const { armor, raging, weapons, conjuredWeapons, unarmed } = c0;
 const makeUnarmedCandidate = () => ({
@@ -5153,14 +5499,11 @@ if(
 spec.resourceExhausted&&
 !spec.pressed&&
 !spec.ga?.bypassResources&&
-typeof getHideExhaustedResourceActions==="function"&&
 getHideExhaustedResourceActions()
 ){
 return;
 }
-const scope=typeof normalizeDelegateWeaponScope==="function"
-?normalizeDelegateWeaponScope(spec.ga.delegateWeaponScope)
-:(spec.ga.delegateWeaponScope||"any");
+const scope=normalizeDelegateWeaponScope(spec.ga.delegateWeaponScope);
 const candidates=resolveDelegatedBonusWeaponCandidates(profile,session,scope,c0);
 if(!candidates.length){
 const emptySub =(scope==="ranged"?"No equipped ranged weapon":"No eligible equipped weapon")
@@ -5221,15 +5564,15 @@ else if(amt >(next.temp||0)){next.temp=amt;next.tempSource=spec.title;}
 for(const cand of candidates){
 const{item,name:wName,stats,isUnarmed,usable}= cand;
 const props=stats.weaponProperties||{};
-const options=typeof weaponAttackOptions==="function"?weaponAttackOptions(stats):[{key:"standard",label:"Attack",ammoCost:0}];
+const options=weaponAttackOptions(stats);
 const fireOnly=Boolean(props.restriction);
 const noAtk=Boolean(stats.noAttackRoll);
 const wepKey=isUnarmed?"unarmed":(item.id||item.name);
-const wepBypassState=typeof hasElementRestrictionBypass==="function"&&hasElementRestrictionBypass(session,"weapon",wepKey,wName,"state");
-const wepBypassRes=typeof hasElementRestrictionBypass==="function"&&hasElementRestrictionBypass(session,"weapon",wepKey,wName,"resources");
+const wepBypassState=hasElementRestrictionBypass(session,"weapon",wepKey,wName,"state");
+const wepBypassRes=hasElementRestrictionBypass(session,"weapon",wepKey,wName,"resources");
 const effectiveUsable=usable||wepBypassState||wepBypassRes;
 const unusableReason=!effectiveUsable
-?((typeof weaponUnusableReason==="function"&&item&&weaponUnusableReason(session,item,profile))||"Requires a free hand")
+?((item&&weaponUnusableReason(session,item,profile))||"Requires a free hand")
 :"";
 const mathSummary =(fireOnly
 ?(options.map(o=>o.label +(o.saveDC!=null?" DC " + o.saveDC:"")).join(" / ")||"No compatible firing mode")
@@ -5238,10 +5581,10 @@ const mathSummary =(fireOnly
 :(_weaponToHitDisplay(stats)+ " to hit · " + damageNotation(stats)))
 +(stats.hasManualOverride?" *":"");
 const rollMode =(fireOnly||noAtk||!effectiveUsable)?null:attackMode(session,stats,"bonus",profile);
-const wepRuleForIcon =(!isUnarmed&&typeof itemRule==="function")?itemRule(item.name,item):null;
+const wepRuleForIcon =(!isUnarmed)?itemRule(item.name,item):null;
 const wepClsForIcon=String(wepRuleForIcon?.proficiencyClassification||wepRuleForIcon?.classification||item?.classification||"").toLowerCase();
 const wepLeadingIcon=isUnarmed?null:(wepClsForIcon.includes("lightweapon")?"lightsaber":(wepClsForIcon.includes("blaster")?"blaster":null));
-const isHeld1HRow = !effectiveUsable && item && !isUnarmed && typeof isWeaponHoldingOneHand === "function" && isWeaponHoldingOneHand(item, profile, session);
+const isHeld1HRow = !effectiveUsable && item && !isUnarmed && isWeaponHoldingOneHand(item, profile, session);
 const rowDisabled = Boolean(spec.disabled || (!effectiveUsable && !isHeld1HRow) || !options.length);
 const rowDisabledTitle = (!effectiveUsable && !isHeld1HRow) ? unusableReason : (spec.disabledTitle || "");
 const delegatedUnusablePill=!effectiveUsable?(()=>{
@@ -5313,7 +5656,7 @@ const leftHost=typeof row.querySelector==="function"?row.querySelector(".swActio
 if(leftHost){
 const subMeta=_agEl("div","swActionSubMeta muted");
 let linkEl=null;
-if(spec.ga.source&&typeof createRuleLink==="function"){
+if(spec.ga.source){
 linkEl=createRuleLink(spec.title,spec.ga.source,{profile,session});
 }else{
 linkEl = _agBtn("ruleLink", spec.title, typeof spec.details === "function" ? spec.details : null);
@@ -5330,7 +5673,7 @@ leftHost.appendChild(subMeta);
 
 function renderUnifiedEffectActions(profile, session, ctx) {
 const c0 = _resolveActionsRenderContext(profile, session, ctx);
-if (!c0 || typeof resolveContextualNotes !== "function") return;
+if (!c0) return;
 const { zones: { action, bonus, reaction, freeTarget }, blocked, canReactNow, armor, raging, traits, casting, weapons, hasEffect, interp } = c0;
 {
 const _baseActKey = s => normalizeName(String(s || "").replace(/\s*·.*$/g, "").replace(/\s*\[[^\]]*\]/g, "").replace(/\s*\([^)]*\)/g, ""));
@@ -5419,9 +5762,7 @@ return `Deal ${lv}d8 fire damage to creature touching metal · Constitution savi
 
 };
 const _cleanGrantSummary = (rawSummary, cleanTitle, linkedEff = null, fallbackSrc = null) => {
-const effPower = (typeof powerRule === "function")
-? (linkedEff?.name ? powerRule(linkedEff.name) : ((fallbackSrc?.kind === "power" || fallbackSrc?.kind === "activePower") && fallbackSrc?.name ? powerRule(fallbackSrc.name) : null))
-: null;
+const effPower = linkedEff?.name ? powerRule(linkedEff.name) : ((fallbackSrc?.kind === "power" || fallbackSrc?.kind === "activePower") && fallbackSrc?.name ? powerRule(fallbackSrc.name) : null);
 const effOpts = (effPower || linkedEff?.choice)
 ? { ...(effPower ? { power: effPower, alignment: effPower.alignment || "" } : {}), ...(linkedEff?.choice ? { choice: linkedEff.choice } : {}) }
 : null;
@@ -5437,7 +5778,7 @@ return s ? s[0].toUpperCase() + s.slice(1) : "";
 const _lookupRuleDetails = (srcName, srcKind, title, fullText, extraFacts = [], srcObj = null) => () => {
 const addMeta = Array.isArray(extraFacts) ? extraFacts.filter(f => Array.isArray(f) && f[0] && f[1]) : [];
 const cleanTitle = String(title || "").replace(/\s*\((?:Special Reaction|Reaction|Legendary Action|Lair Action)\)\s*$/i, "");
-if (typeof openRuleElement === "function" && typeof resolveRuleElement === "function") {
+if (typeof resolveRuleElement === "function") {
 if (normalizeName(srcKind) === "class" && cleanTitle && srcName && normalizeName(cleanTitle) !== normalizeName(srcName)) {
 const cfRef = { kind: "classFeature", name: cleanTitle, className: srcName };
 if (resolveRuleElement(cfRef, profile, session)) {
@@ -5481,8 +5822,8 @@ const zoneMap = [
 const _interpWeaponGroupTokens = (rawText, srcKind, srcName) => {
 if (srcKind !== "weaponFocus" && srcKind !== "weaponSupremacy") return rawText;
 const wRec = srcKind === "weaponSupremacy"
-? (typeof weaponSupremacyRule === "function" ? weaponSupremacyRule(srcName, { allowBare: true }) : null)
-: (typeof weaponFocusRule === "function" ? weaponFocusRule(srcName, { allowBare: true }) : null);
+? (weaponSupremacyRule(srcName, { allowBare: true }))
+: (weaponFocusRule(srcName, { allowBare: true }));
 if (!wRec?.group) return rawText;
 const grpWeapons = weapons.map(w => weaponStats(profile, w, raging, session)).filter(st => st && st.proficient && normalizeName(st.wepGroup) === normalizeName(wRec.group));
 const best = grpWeapons.length ? grpWeapons.reduce((a, b) => (b.toHit > a.toHit ? b : a), grpWeapons[0]) : null;
@@ -5497,9 +5838,9 @@ return String(rawText || "")
 .replaceAll("{weaponAbilityMod}", modText)
 .replaceAll("{weaponHalfReload}", halfReloadText);
 };
-const animSuppressedEffects = c0.animSuppressedEffects || new Set(typeof resolveAnimatedWeaponAttacks === "function" ? resolveAnimatedWeaponAttacks(profile, session).filter(c => c && !c.isGenericFallback).map(c => normalizeName(c.effectName)) : []);
-const _allEffectsForRollFloor = typeof collectCharacterEffects === "function" ? collectCharacterEffects(profile, session) : [];
-const _activeCombatTraitsForNotes = typeof resolveDefenseEffects === "function" ? (resolveDefenseEffects(profile, session).combatTraits || []) : [];
+const animSuppressedEffects = c0.animSuppressedEffects || new Set(resolveAnimatedWeaponAttacks(profile, session).filter(c => c && !c.isGenericFallback).map(c => normalizeName(c.effectName)));
+const _allEffectsForRollFloor = collectCharacterEffects(profile, session);
+const _activeCombatTraitsForNotes = resolveDefenseEffects(profile, session).combatTraits || [];
 const _hasActiveExtraAttackTrait = _activeCombatTraitsForNotes.some(ct => ct.kind === "extraAttack" && Number.isFinite(ct.value) && ct.value > 1);
 const _noDisadvAnalyzedTraitSources = new Set(
 _activeCombatTraitsForNotes
@@ -5507,12 +5848,24 @@ _activeCombatTraitsForNotes
 .map(ct => normalizeName(ct.source || ct.sourceObj?.name || ""))
 .filter(Boolean)
 );
-const _pendingGrantedActions = typeof resolveGrantedActions === "function" ? resolveGrantedActions(profile, session) : [];
+const _pendingGrantedActions = resolveGrantedActions(profile, session);
 const _showRoutedFreeRiders = _showRoutedRidersInFreeAction();
+const _showRoutedModalReacts = _showRoutedModalReactions();
+const _showRoutedModalBonus = _showRoutedModalBonusActions();
 const _interactiveGrantTitleKeys = new Set();
 for (const ga of _pendingGrantedActions) {
 if (!ga) continue;
 if (ga.routedToWeaponModal) {
+if (ga.canonicalKey) _interactiveGrantTitleKeys.add(ga.canonicalKey);
+if (ga.name) _interactiveGrantTitleKeys.add(normalizeName(ga.name));
+continue;
+}
+if (ga.routedReactionToSaveModal && !_showRoutedModalReacts) {
+if (ga.canonicalKey) _interactiveGrantTitleKeys.add(ga.canonicalKey);
+if (ga.name) _interactiveGrantTitleKeys.add(normalizeName(ga.name));
+continue;
+}
+if (ga.routedBonusToWeaponModal && !_showRoutedModalBonus) {
 if (ga.canonicalKey) _interactiveGrantTitleKeys.add(ga.canonicalKey);
 if (ga.name) _interactiveGrantTitleKeys.add(normalizeName(ga.name));
 continue;
@@ -5535,7 +5888,7 @@ for (const cn of resolveContextualNotes(profile, session, surf)) {
 if (targetNode === freeTarget && !_showRoutedFreeRiders && (cn.handledBy === "weaponModal" || cn.handledBy === "castDialog" || cn.handledBy === "saveModal" || cn.handledBy === "objectInteraction")) continue;
 if (_interactiveGrantTitleKeys.has(normalizeName(cn.title))) continue;
 if (animSuppressedEffects.has(normalizeName(cn.title))) continue;
-if (typeof isStandalonePassiveRollFloorNote === "function" && isStandalonePassiveRollFloorNote(cn, _allEffectsForRollFloor)) continue;
+if (isStandalonePassiveRollFloorNote(cn, _allEffectsForRollFloor)) continue;
 if (surf === "attacks") {
 if (_hasActiveExtraAttackTrait && /(?:^|\()extra attack(?:\)|$)/i.test(String(cn.title || "").trim())) continue;
 if (_noDisadvAnalyzedTraitSources.size && (_noDisadvAnalyzedTraitSources.has(normalizeName(cn.source)) || _noDisadvAnalyzedTraitSources.has(normalizeName(cn.title)))) continue;
@@ -5550,9 +5903,9 @@ if (bkey && !hasDistinctSubtitle) renderedBaseNames.add(bkey);
 const title = _cleanGrantTitle(cn.title, cn.source);
 const cnChoice = session.combatOptionChoices?.[cn.source]?.[0] || "chosen-type";
 const cnText = _interpWeaponGroupTokens(String(cn.rawText || cn.text || "").replaceAll("{choice}", cnChoice), cn.sourceKind, cn.source);
-const cnCadence = typeof formatCadenceLabel === "function" ? formatCadenceLabel(cn.cadence, cn.rechargeMin) : "";
+const cnCadence = formatCadenceLabel(cn.cadence, cn.rechargeMin);
 const cnDur = typeof formatDurationSpec === "function" ? formatDurationSpec(cn.durationSpec) : "";
-const cnPower = ((cn.sourceKind === "power" || cn.sourceKind === "activePower") && cn.source && typeof powerRule === "function") ? powerRule(cn.source) : null;
+const cnPower = ((cn.sourceKind === "power" || cn.sourceKind === "activePower") && cn.source) ? powerRule(cn.source) : null;
 const cnOpts = cnPower ? { power: cnPower, alignment: cnPower.alignment || "" } : null;
 const sub = appendCadenceIfMissing(_cleanGrantSummary(interp(cnText, cnOpts), title, null), cnCadence);
 const cnMeta = [
@@ -5560,8 +5913,16 @@ const cnMeta = [
 ...(cnCadence ? [["Cadence", cnCadence]] : []),
 ...(cnDur ? [["Duration", cnDur]] : [])
 ];
+const _cnTrigs = Array.isArray(cn.triggerEvents) && cn.triggerEvents.length ? cn.triggerEvents : (cn.triggerEvent ? (Array.isArray(cn.triggerEvent) ? cn.triggerEvent : [cn.triggerEvent]) : []);
 const entry = actionEntry(targetNode, title, sub, {
 disabled: targetNode === reaction ? !canReactNow : false,
+triggerEvents: _cnTrigs.length ? _cnTrigs : undefined,
+requiresNotSurprised: Boolean(cn.requiresNotSurprised),
+firstTurnOnly: Boolean(cn.firstTurnOnly || (_cnTrigs.length > 0 && _cnTrigs.every(ev => ev === "onFirstTurn"))),
+firstRoundOnly: Boolean(cn.firstRoundOnly),
+reactionPoolId: String(cn.reactionPoolId || "").trim() || undefined,
+cadence: String(cn.cadence || "").trim() || undefined,
+outOfCombatOnly: Boolean(cn.outOfCombatOnly),
 details: _lookupRuleDetails(cn.source, cn.sourceKind || "", title, cnText, cnMeta)
 });
 }
@@ -5582,6 +5943,8 @@ _registerRenderedAction(renderedReg, ga.title || ga.name, { canonicalName: ga.na
 continue;
 }
 if ((ga.routedToCastDialog || ga.routedToWeaponModal || ga.routedToSaveModal) && !_showRoutedFreeRiders) continue;
+if (ga.routedReactionToSaveModal && !_showRoutedModalReacts) continue;
+if (ga.routedBonusToWeaponModal && !_showRoutedModalBonus) continue;
 const gaNorm = normalizeName(ga.name);
 if (!ga.grant?.toggleEffect?.name && (animSuppressedEffects.has(gaNorm) || animSuppressedEffects.has(normalizeName(ga.grant?.when?.activeEffect)))) continue;
 const ag = ga.grant;
@@ -5648,8 +6011,8 @@ let wsUpgradeFact = null;
 if (ga.source?.kind === "weaponFocus" || ga.source?.kind === "weaponSupremacy") {
 if (wsUpgrade) {
 rawSub = "Bonus action (" + (wsUpgrade.source?.name || "Weapon Supremacy") + "): " + (wsUpgrade.summary || ag?.summary || rawSub);
-if (wsUpgrade.source && typeof buildProvenanceChain === "function" && typeof renderSourceLinks === "function") {
-const upRes = typeof resolveRuleElement === "function" ? resolveRuleElement(wsUpgrade.source, profile, session) : null;
+if (wsUpgrade.source) {
+const upRes = resolveRuleElement(wsUpgrade.source, profile, session);
 const upChain = upRes
 ? [{ label: upRes.name, source: { ...wsUpgrade.source, kind: upRes.kind, name: upRes.name } }, ...(upRes.provenanceChain || [])]
 : [{ label: wsUpgrade.source.name, source: wsUpgrade.source }];
@@ -5714,7 +6077,7 @@ const amt = ag.amountFormula === "levelPlusCha"
 ? Math.max(1, (profile.level || 1) + modifier(scTmp.Charisma))
 : ag.amountFormula === "halfLevelPlusWisChaMod"
 ? (() => {
-const sentLvlTmp = typeof classLevelOf === "function" ? classLevelOf(profile, "Sentinel") : 0;
+const sentLvlTmp = classLevelOf(profile, "Sentinel");
 const baseLvlTmp = sentLvlTmp > 0 ? sentLvlTmp : (profile.level || 1);
 return Math.max(1, Math.floor(baseLvlTmp / 2) + Math.max(modifier(scTmp.Wisdom), modifier(scTmp.Charisma)));
 })()
@@ -5787,7 +6150,7 @@ dieField.input.focus();
 };
 } else if (isRollTempExhaust) {
 const dieSides = Number(ag.dieSides) || 10;
-const clsMod = ag.modClassLevel ? ((typeof classLevelOf === "function" ? classLevelOf(profile, ag.modClassLevel) : 0) || profile.level || 1) : (profile.level || 1);
+const clsMod = ag.modClassLevel ? ((classLevelOf(profile, ag.modClassLevel)) || profile.level || 1) : (profile.level || 1);
 const modLbl = ag.modClassLevel ? (ag.modClassLevel + " level") : "Level";
 useHandler = event => {
 const {dialog, form, body, note, confirm} = createModalFrame(title, event?.currentTarget || null);
@@ -5810,7 +6173,7 @@ if (!Number.isFinite(tempGain)) return;
 dialog.close();
 update(title + " · −1 Exhaustion & +" + tempGain + " temporary HP", next => {
 if (canSpend) next.spent[linkedRes.id] = (next.spent[linkedRes.id] || 0) + 1;
-const exhStep = 1 + (typeof exhaustionReductionBonus === "function" ? exhaustionReductionBonus(profile, next) : 0);
+const exhStep = 1 + (exhaustionReductionBonus(profile, next));
 next.exhaustion = Math.max(0, (next.exhaustion || 0) - exhStep);
 if (typeof setSessionTempHp === "function") setSessionTempHp(next, tempGain, { name: title, effectName: ag.when?.state === "raging" ? "Rage" : title, ...(ag.damage?.tempHPDurationBound ? { durationBound: true } : {}) });
 else if (tempGain > (next.temp || 0)) { next.temp = tempGain; next.tempSource = title; }
@@ -5906,9 +6269,9 @@ const livePointPoolRem = () => {
 const _act = typeof resolvePlaySurfaceActor === "function" ? resolvePlaySurfaceActor(profile, session) : null;
 const pLive = _act ? _act.profile : profile;
 const sLive = _act ? _act.session : session;
-if (agCostPool === "force" && typeof castingStats === "function") return castingStats(pLive, sLive).forceTotalRemaining || 0;
-if (agCostPool === "tech" && typeof castingStats === "function") return castingStats(pLive, sLive).techTotalRemaining || 0;
-if (agCostPool === "focus" && typeof focusStats === "function") return focusStats(pLive, sLive).focusRemaining || 0;
+if (agCostPool === "force") return castingStats(pLive, sLive).forceTotalRemaining || 0;
+if (agCostPool === "tech") return castingStats(pLive, sLive).techTotalRemaining || 0;
+if (agCostPool === "focus") return focusStats(pLive, sLive).focusRemaining || 0;
 return pointPoolRem;
 };
 if (hasVariablePointCost) {
@@ -5984,9 +6347,9 @@ const livePointPoolRemCap = () => {
 const _act = typeof resolvePlaySurfaceActor === "function" ? resolvePlaySurfaceActor(profile, session) : null;
 const pLive = _act ? _act.profile : profile;
 const sLive = _act ? _act.session : session;
-if (agCostPool === "force" && typeof castingStats === "function") return castingStats(pLive, sLive).forceTotalRemaining || 0;
-if (agCostPool === "tech" && typeof castingStats === "function") return castingStats(pLive, sLive).techTotalRemaining || 0;
-if (agCostPool === "focus" && typeof focusStats === "function") return focusStats(pLive, sLive).focusRemaining || 0;
+if (agCostPool === "force") return castingStats(pLive, sLive).forceTotalRemaining || 0;
+if (agCostPool === "tech") return castingStats(pLive, sLive).techTotalRemaining || 0;
+if (agCostPool === "focus") return focusStats(pLive, sLive).focusRemaining || 0;
 return pointPoolRem;
 };
 if (hasVariablePointCost) {
@@ -6043,7 +6406,7 @@ const amt = Math.max(1, modifier(effectiveScores(profile, session).Constitution)
 if (typeof setSessionTempHp === "function") setSessionTempHp(next, amt, { name: title, effectName: ag.when?.state === "raging" ? "Rage" : title, ...(ag.damage?.tempHPDurationBound ? { durationBound: true } : {}) });
 else if (amt > (next.temp || 0)) { next.temp = amt; next.tempSource = title; }
 }))
-: (ag.effect === "Invisible"
+: (ag.effect === "Invisible" && !ag.toggleEffect?.name
 ? ev => runWithFallbackConfirm(ev, () => update("Used " + title + " (Invisible)" + fbToastSuffix, (next, prof) => {
 _spendPrimaryOrFallbackActionCost(prof || profile, next, ga, linkedRes, secondaryRes, ag, srcName, title);
 if (!next.effects.some(e => e.name === "Invisible")) {
@@ -6072,13 +6435,13 @@ const sums = (Array.isArray(res) ? res : []).map(r => r.summary).filter(Boolean)
 if (sums.length) _onEndNote = sums.join(" · ");
 } else {
 _spendPrimaryOrFallbackActionCost(prof || profile, next, ga, linkedRes, secondaryRes, ag, srcName, title);
-if (typeof endConcentration === "function") endConcentration(next, "", { reason: "concentrationBreak", profile: prof || profile });
+endConcentration(next, "", { reason: "concentrationBreak", profile: prof || profile });
 next.rage = { frenzy: false, source: ag.source?.kind === "splashclassImprovement" ? "Splashclass" : (ag.source?.name || title) };
 }
 });
 if (_onEndNote && typeof notice !== "undefined") {
 notice = "Ended " + title + " — " + _onEndNote;
-if (typeof renderFeedback === "function") renderFeedback();
+if (typeof _syncFeedbackToast === "function") _syncFeedbackToast(notice);
 }
 };
 if (!wasRaging && needsFbConfirm) _openFallbackCostConfirmDialog(ga, title, ev?.currentTarget || null, doRage);
@@ -6103,7 +6466,7 @@ if (remRes?.summary) _onEndNote = remRes.summary;
 } else {
 const removedNames = (next.effects || []).filter(e => tNames.includes(normalizeName(e.name))).map(e => e.name);
 next.effects = next.effects.filter(e => !tNames.includes(normalizeName(e.name)));
-if (ag.toggleEffect.concentration && typeof endConcentration === "function") {
+if (ag.toggleEffect.concentration) {
 endConcentration(next, ag.toggleEffect.name, { reason: "end", profile: prof || profile });
 }
 _clearRemovedDurationBoundTempHp(next, [ag.toggleEffect.name, ...removedNames]);
@@ -6111,7 +6474,7 @@ _clearRemovedDurationBoundTempHp(next, [ag.toggleEffect.name, ...removedNames]);
 });
 if (_onEndNote && typeof notice !== "undefined") {
 notice = "Ended " + ag.toggleEffect.name + " — " + _onEndNote;
-if (typeof renderFeedback === "function") renderFeedback();
+if (typeof _syncFeedbackToast === "function") _syncFeedbackToast(notice);
 }
 return;
 }
@@ -6123,6 +6486,7 @@ const tgtSuffix = (selectedIds && selectedRecs.length)
 : "";
 update("Activated " + ag.toggleEffect.name + tgtSuffix + fbToastSuffix, (next, prof) => {
 _spendPrimaryOrFallbackActionCost(prof || profile, next, ga, linkedRes, secondaryRes, ag, srcName, title);
+if (typeof applyToggleEffectGrant === "function") {
 applyToggleEffectGrant(next, ag, {
 profile: prof || profile,
 choice: pickedChoice,
@@ -6132,6 +6496,7 @@ saveAsDefaultSet: Boolean(weaponRes?.saveAsDefaultSet),
 fallbackTitle: title,
 meta: agEffectMeta
 });
+}
 if (Array.isArray(selectedIds) && selectedIds.length) {
 const pcEf = (next.effects || []).find(e => normalizeName(e.name) === normalizeName(ag.toggleEffect.name));
 _propagateActionGrantEffectToCompanions(next, prof || profile, pcEf, ag, selectedIds, interp);
@@ -6144,8 +6509,23 @@ _openAllyToggleRecipientModal(ag.toggleEffect.name || title, ga.targetScope, pro
 finishActivate(null, []);
 }
 };
+const _resToggleTrig = event?.currentTarget || null;
 runWithFallbackConfirm(event, () => {
-promptToggleEffectChoiceFallback(ag, profile, session, { trigger: event?.currentTarget || null, onConfirm: activateWithChoice });
+const runActivate = () => {
+if (typeof promptToggleEffectChoiceFallback === "function") {
+promptToggleEffectChoiceFallback(ag, profile, session, { trigger: _resToggleTrig, onConfirm: activateWithChoice });
+}
+};
+if (typeof promptToggleEffectChoiceFallback !== "function" || typeof applyToggleEffectGrant !== "function") {
+if (typeof ensureActiveEffectsLoaded === "function") {
+ensureActiveEffectsLoaded().then(loaded => {
+if (loaded) runActivate();
+else { notice = "Could not load Active Effects module."; render(); }
+});
+}
+return;
+}
+runActivate();
 });
 }
 : (ag.activeEffect?.name
@@ -6168,7 +6548,7 @@ _spendPrimaryOrFallbackActionCost(prof || profile, next, ga, linkedRes, secondar
 } else {
 changePip(linkedRes.id, Math.max(0, linkedRes.value - 1));
 }
-if (typeof runCrossFeatureTriggers === "function") runCrossFeatureTriggers(title, ev?.currentTarget || null);
+runCrossFeatureTriggers(title, ev?.currentTarget || null);
 }))))))));
 }
 const isToggleRage = ag.toggleMode === "rage";
@@ -6188,10 +6568,10 @@ openPoisonApplyDialog(ag.poisonApply, ag, canSpend ? linkedRes : null, event?.cu
 if (isToggleEffect && !useHandler) {
 useHandler = event => {
 if (!toggleActive && itemBlockReason) return;
-const consumes = !toggleActive && ag.consumesItem?.name && (typeof isEquipmentConsumptionTracked === "function" ? isEquipmentConsumptionTracked(session) : true);
+const consumes = !toggleActive && ag.consumesItem?.name && (isEquipmentConsumptionTracked(session));
 const cName = consumes ? ag.consumesItem.name : "";
 const cCount = consumes ? Math.max(1, Number(ag.consumesItem.count) || 1) : 0;
-const cCarried = (consumes && typeof carriedInventoryCount === "function") ? carriedInventoryCount(session, cName) : 0;
+const cCarried = (consumes) ? carriedInventoryCount(session, cName) : 0;
 const willSpend = consumes && cCarried >= cCount;
 const applyFreeToggle = (pickedChoice = "", cfRes = null, weaponRes = null, selectedIds = null) => {
 const toastMsg = toggleActive
@@ -6212,7 +6592,7 @@ if (remRes?.summary) _onEndNote = remRes.summary;
 } else {
 const removedNames = (next.effects || []).filter(e => toggleEffNames.includes(normalizeName(e.name))).map(e => e.name);
 next.effects = next.effects.filter(e => !toggleEffNames.includes(normalizeName(e.name)));
-if (ag.toggleEffect.concentration && typeof endConcentration === "function") {
+if (ag.toggleEffect.concentration) {
 endConcentration(next, ag.toggleEffect.name, { reason: "end", profile: prof || profile });
 }
 _clearRemovedDurationBoundTempHp(next, [ag.toggleEffect.name, ...removedNames]);
@@ -6223,9 +6603,10 @@ if (agCostPool === "force") spendForcePoints(next, agCostAmt);
 else if (agCostPool === "tech") spendTechPoints(next, agCostAmt);
 else if (agCostPool === "focus") next.spent.focus = (next.spent.focus || 0) + agCostAmt;
 }
-if (willSpend && typeof consumeInventoryItem === "function") {
+if (willSpend) {
 consumeInventoryItem(next, cName, cCount);
 }
+if (typeof applyToggleEffectGrant === "function") {
 applyToggleEffectGrant(next, ag, {
 profile,
 choice: pickedChoice,
@@ -6235,6 +6616,7 @@ saveAsDefaultSet: Boolean(weaponRes?.saveAsDefaultSet),
 fallbackTitle: title,
 meta: agEffectMeta
 });
+}
 if (Array.isArray(selectedIds) && selectedIds.length) {
 const pcEf = (next.effects || []).find(e => normalizeName(e.name) === normalizeName(ag.toggleEffect.name));
 _propagateActionGrantEffectToCompanions(next, prof || profile, pcEf, ag, selectedIds, interp);
@@ -6243,7 +6625,7 @@ _propagateActionGrantEffectToCompanions(next, prof || profile, pcEf, ag, selecte
 });
 if (_onEndNote && typeof notice !== "undefined") {
 notice = toastMsg + " — " + _onEndNote;
-if (typeof renderFeedback === "function") renderFeedback();
+if (typeof _syncFeedbackToast === "function") _syncFeedbackToast(notice);
 }
 };
 const startFreeToggle = (pickedChoice = "", cfRes = null, weaponRes = null) => {
@@ -6254,9 +6636,62 @@ _openAllyToggleRecipientModal(ag.toggleEffect.name || title, ga.targetScope, pro
 applyFreeToggle(pickedChoice, cfRes, weaponRes, null);
 }
 };
-if (!toggleActive) { promptToggleEffectChoiceFallback(ag, profile, session, { trigger: event?.currentTarget || null, onConfirm: startFreeToggle }); return; }
+if (!toggleActive) {
+const _freeToggleTrig = event?.currentTarget || null;
+const runFreeActivate = () => {
+if (typeof promptToggleEffectChoiceFallback === "function") {
+promptToggleEffectChoiceFallback(ag, profile, session, { trigger: _freeToggleTrig, onConfirm: startFreeToggle });
+}
+};
+if (typeof promptToggleEffectChoiceFallback !== "function" || typeof applyToggleEffectGrant !== "function") {
+if (typeof ensureActiveEffectsLoaded === "function") {
+ensureActiveEffectsLoaded().then(loaded => {
+if (loaded) runFreeActivate();
+else { notice = "Could not load Active Effects module."; render(); }
+});
+}
+return;
+}
+runFreeActivate();
+return;
+}
 applyFreeToggle("", null, null, null);
 };
+}
+if (ag.attackForgo && !useHandler) {
+const afSpec = ag.attackForgo;
+const afMove = Math.max(0, Number(afSpec.movePerAttackFeet) || 10);
+const afNoOa = Boolean(afSpec.noOpportunityAttacks);
+const isBonusUpgraded = Boolean(wsUpgrade && wsUpgrade.newZone === "bonus");
+const afSurf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
+const afGmExec = afSurf?.hostAdapter?.gmExecuteContext || null;
+const useBonusMode = isBonusUpgraded && effectiveZone === "bonus";
+if (afGmExec && typeof afGmExec.executeAttackForgo === "function") {
+useHandler = () => {
+afGmExec.executeAttackForgo({
+attackForgo: afSpec,
+count: 1,
+movePerAttackFeet: afMove,
+noOpportunityAttacks: afNoOa,
+useBonusUpgrade: useBonusMode,
+title
+});
+};
+} else if (session.playerCombat?.active) {
+useHandler = () => {
+const toast = title + " (+" + afMove + " ft" + (afNoOa ? " · No opportunity attacks" : "") + ")";
+update(toast, (next, prof) => {
+if (!next.playerCombat?.active) return;
+consumePlayerCombatSlotIfActive(next, prof || profile, "attackForgo", {
+attackForgo: afSpec,
+count: 1,
+movePerAttackFeet: afMove,
+noOpportunityAttacks: afNoOa,
+useBonusUpgrade: useBonusMode
+});
+});
+};
+}
 }
 const isResourceToggle = canSpend && (isToggleRage || isToggleEffect);
 const isFreeToggle = !canSpend && isToggleEffect;
@@ -6311,12 +6746,7 @@ btn.setAttribute("aria-label", (isPressed ? "End " : "Apply ") + title + " (" + 
 btn.addEventListener("click", () => {
 if (isPressed) {
 update("Ended " + title, (next, prof) => {
-if (typeof removeMatchingSessionEffects === "function") {
 removeMatchingSessionEffects(next, [title], { reason: "end", profile: prof || profile });
-} else {
-next.effects = next.effects.filter(e => normalizeName(e.name) !== normalizeName(title));
-_clearRemovedDurationBoundTempHp(next, title);
-}
 });
 } else {
 const noteStr = scopeVal === "allies"
@@ -6327,11 +6757,7 @@ const tgtSuffix = (selectedIds && selectedRecs.length)
 ? (typeof formatAllyRecipientSelectionSummary === "function" ? formatAllyRecipientSelectionSummary(selectedRecs) : btnLabel)
 : btnLabel;
 update(title + " (" + tgtSuffix + ")", (next, prof) => {
-if (typeof removeMatchingSessionEffects === "function") {
 removeMatchingSessionEffects(next, [title], { reason: "replace", profile: prof || profile });
-} else {
-next.effects = next.effects.filter(e => normalizeName(e.name) !== normalizeName(title));
-}
 const pcEf = conditionEntry(title, 1, false, {
 id: newID(),
 targetScope: scopeVal,
@@ -6366,12 +6792,7 @@ if (isFreeSelfAndAlliesToggle) {
 useHandler = ev => {
 if (activeSelfAndAlliesEff) {
 update("Ended " + title, (next, prof) => {
-if (typeof removeMatchingSessionEffects === "function") {
 removeMatchingSessionEffects(next, [title], { reason: "end", profile: prof || profile });
-} else {
-next.effects = next.effects.filter(e => normalizeName(e.name) !== normalizeName(title));
-_clearRemovedDurationBoundTempHp(next, title);
-}
 });
 } else {
 const noteStr = interp(ag.selfNote || ag.allyNote || ag.summary || title);
@@ -6380,11 +6801,7 @@ const tgtSuffix = (selectedIds && selectedRecs.length)
 ? (" (" + (typeof formatAllyRecipientSelectionSummary === "function" ? formatAllyRecipientSelectionSummary(selectedRecs) : "") + ")")
 : "";
 update("Activated " + title + tgtSuffix, (next, prof) => {
-if (typeof removeMatchingSessionEffects === "function") {
 removeMatchingSessionEffects(next, [title], { reason: "replace", profile: prof || profile });
-} else {
-next.effects = next.effects.filter(e => normalizeName(e.name) !== normalizeName(title));
-}
 const pcEf = conditionEntry(title, 1, false, {
 id: newID(),
 targetScope: "selfAndAllies",
@@ -6403,6 +6820,23 @@ _openAllyToggleRecipientModal(title, "selfAndAllies", profile, session, ev?.curr
 }
 };
 }
+const hasTriggerChoices = Boolean(Array.isArray(ag.triggerChoices?.options) && ag.triggerChoices.options.length);
+const hasStandaloneSecondary = Boolean(!hasTriggerChoices && ag.secondaryTarget && typeof ag.secondaryTarget === "object");
+const isTriggerChoiceGrant = Boolean((hasTriggerChoices || hasStandaloneSecondary) && !isToggleEffect && !isToggleRage && !isMultiStdAction && !isSingleHideAction && !isPickNonProfSave);
+if (isTriggerChoiceGrant) {
+const tcCadence = String(ga.cost?.cadence || ag?.cadence || ga.cadence || "").trim();
+const tcKey = String(ga.id || normalizeName(ga.name || title)).trim();
+const tcSpendFn = canSpend
+? (next, prof) => _spendPrimaryOrFallbackActionCost(prof || profile, next, ga, linkedRes, secondaryRes, ag, srcName, title)
+: (hasPointCost
+? next => {
+if (agCostPool === "force") spendForcePoints(next, agCostAmt);
+else if (agCostPool === "tech") spendTechPoints(next, agCostAmt);
+else if (agCostPool === "focus") next.spent.focus = (next.spent.focus || 0) + agCostAmt;
+}
+: null);
+useHandler = ev => openTriggerChoiceDialog({ grant: ga, ag, title, profile, session, trigger: ev?.currentTarget || null, zone: effectiveZone, cadence: tcCadence, grantKey: tcKey, agEffectMeta, spendFn: tcSpendFn, update });
+}
 const nonRuntimeBlockCue = itemBlockReason || poisonBlockReason || "";
 const agDisabledTitle = runtimeGateCue || nonRuntimeBlockCue || (!ga.available ? (ga.disabledReason || "") : "");
 if (runtimeGateBlocked && runtimeGateCue) {
@@ -6417,12 +6851,10 @@ if (ga.restrictionBypassActive) {
 const bpPill = _makeBypassIndicatorPill();
 if (bpPill) finalExtras = [...(Array.isArray(finalExtras) ? finalExtras : []), bpPill];
 }
-const gaResourceExhausted = typeof isGrantedActionResourceExhausted === "function"
-? isGrantedActionResourceExhausted(ga, session)
-: false;
+const gaResourceExhausted = isGrantedActionResourceExhausted(ga, session);
 
 const pressedVal = (isFreeToggle || isResourceToggle) ? toggleActive : (isFreeSelfAndAlliesToggle ? Boolean(activeSelfAndAlliesEff) : (isPickNonProfSave ? Boolean(activePickSaveEff) : (linkedEff?.perTurnCharges ? isSurgeActive : undefined)));
-const baseUseLabelVal = isMultiStdAction ? "Choose" : (isSingleHideAction && !canSpend ? "Hide" : ((isFreeToggle || isResourceToggle) ? (toggleActive ? "End" : "Activate") : (isFreeSelfAndAlliesToggle ? (activeSelfAndAlliesEff ? "End" : "Activate") : ((isSpendHitDie || isSpendHitDieClear) ? "Spend HD" : ((isApplyTempHP || isRollTempExhaust) ? "Apply" : ((isRegainForce || isRollHeal || isOneShotSelfOrAllies || (canSpend && !linkedEff && !isSurgeActive)) ? "Use" : (canSpend && !isSurgeActive ? "Spend" : undefined)))))));
+const baseUseLabelVal = (isMultiStdAction || hasTriggerChoices) ? "Choose" : (hasStandaloneSecondary && isTriggerChoiceGrant ? "Use" : (isSingleHideAction && !canSpend ? "Hide" : ((isFreeToggle || isResourceToggle) ? (toggleActive ? "End" : "Activate") : (isFreeSelfAndAlliesToggle ? (activeSelfAndAlliesEff ? "End" : "Activate") : ((isSpendHitDie || isSpendHitDieClear) ? "Spend HD" : ((isApplyTempHP || isRollTempExhaust) ? "Apply" : ((isRegainForce || isRollHeal || isOneShotSelfOrAllies || (canSpend && !linkedEff && !isSurgeActive)) ? "Use" : (canSpend && !isSurgeActive ? "Spend" : undefined))))))));
 const useLabelVal = (ga.usingFallbackCost && ga.fallbackCost && !toggleActive && !isSurgeActive && baseUseLabelVal)
 ? _formatFallbackCostButtonLabel(ga.fallbackCost, baseUseLabelVal)
 : baseUseLabelVal;
@@ -6455,7 +6887,12 @@ pointPoolRem,
 agCadence,
 agDur,
 details: detailsFn,
-entryOpts: {
+entryOpts: (() => {
+const _gaTrigs = Array.isArray(ga.triggerEvents) && ga.triggerEvents.length
+? ga.triggerEvents
+: (ag?.triggerEvent ? (Array.isArray(ag.triggerEvent) ? ag.triggerEvent : [ag.triggerEvent]) : []);
+const _gaFirstTurn = Boolean(ag?.firstTurnOnly || ga.firstTurnOnly || ag?.triggerPredicates?.onFirstTurn || (_gaTrigs.length > 0 && _gaTrigs.every(ev => ev === "onFirstTurn")));
+return {
 actionId: ga.id,
 canonicalName: ga.name,
 registry: renderedReg,
@@ -6469,14 +6906,20 @@ requirementCue: runtimeGateCue,
 pressed: pressedVal,
 useLabel: useLabelVal,
 extras: finalExtras,
-details: detailsFn
-}
+details: detailsFn,
+triggerEvents: _gaTrigs.length ? _gaTrigs : undefined,
+requiresNotSurprised: Boolean(ag?.requiresNotSurprised || ga.requiresNotSurprised),
+firstTurnOnly: _gaFirstTurn,
+firstRoundOnly: Boolean(ag?.firstRoundOnly || ga.firstRoundOnly),
+reactionPoolId: String(ag?.reactionPoolId || ga.reactionPoolId || "").trim() || undefined,
+cadence: String(ga.cost?.cadence || ag?.cadence || ga.cadence || "").trim() || undefined,
+outOfCombatOnly: Boolean(ag?.outOfCombatOnly || ga.outOfCombatOnly)
+};
+})()
 };
 };
 
-const groupedItems = typeof resolveGroupedActionGrants === "function"
-? resolveGroupedActionGrants(eligibleGrants, profile, session)
-: eligibleGrants.map(g => ({ kind: "single", grant: g }));
+const groupedItems = resolveGroupedActionGrants(eligibleGrants, profile, session);
 
 const delegatedBonusWeaponCounts = new Map();
 const singleGrantSpecCache = new Map();
@@ -6491,12 +6934,9 @@ if (
 specPreview.resourceExhausted &&
 !specPreview.pressed &&
 !specPreview.ga?.bypassResources &&
-typeof getHideExhaustedResourceActions === "function" &&
 getHideExhaustedResourceActions()
 ) continue;
-const scope = typeof normalizeDelegateWeaponScope === "function"
-? normalizeDelegateWeaponScope(specPreview.ga.delegateWeaponScope)
-: (specPreview.ga.delegateWeaponScope || "any");
+const scope = normalizeDelegateWeaponScope(specPreview.ga.delegateWeaponScope);
 for (const cand of resolveDelegatedBonusWeaponCandidates(profile, session, scope, c0)) {
 const k = normalizeName(cand.name);
 delegatedBonusWeaponCounts.set(k, (delegatedBonusWeaponCounts.get(k) || 0) + 1);
@@ -6511,9 +6951,7 @@ renderDelegatedBonusWeaponRows(profile, session, spec, c0, renderedReg, delegate
 continue;
 }
 if (Array.isArray(spec.ga.standardActionIds) && spec.ga.standardActionIds.length >= 2) {
-const cRes = typeof resolveCunningActionOptions === "function"
-? resolveCunningActionOptions(profile, session, { containerName: spec.ga.name, containerGroupId: spec.ga.actionGroup?.id || "" })
-: null;
+const cRes = resolveCunningActionOptions(profile, session, { containerName: spec.ga.name, containerGroupId: spec.ga.actionGroup?.id || "" });
 const optNames = (cRes?.options || []).map(o => o.label);
 const activeExts = (cRes?.options || []).filter(o => o.active && o.grant?.grant?.toggleEffect?.name);
 const multiSub = optNames.length
@@ -6548,9 +6986,7 @@ const targetNode = agZone[item.zone] || freeTarget;
 if (!targetNode) continue;
 const optionSpecs = item.grants.map(g => {
 const s = _buildGrantSpec(g);
-s.shortLabel = typeof _deriveGroupedOptionShortLabel === "function"
-? _deriveGroupedOptionShortLabel(g, item.label)
-: s.title;
+s.shortLabel = _deriveGroupedOptionShortLabel(g, item.label);
 return s;
 });
 const activeOptSpecs = (Array.isArray(item.activeGrants) ? item.activeGrants : (item.activeGrant ? [item.activeGrant] : []))
@@ -6562,7 +6998,6 @@ const groupHideExhausted = Boolean(
 item.allExhausted &&
 !hasActiveOpt &&
 !item.hasBypassResources &&
-typeof getHideExhaustedResourceActions === "function" &&
 getHideExhaustedResourceActions()
 );
 if (groupHideExhausted) {
@@ -6618,6 +7053,12 @@ const groupInfoFacts = [
 ["Options", optionSpecs.map(s => s.shortLabel).join(", ")],
 ...(item.exclusive ? [["Rule", "1 active at a time"]] : [])
 ];
+const _grpAllTrigs = optionSpecs.length > 0 && optionSpecs.every(s => Array.isArray(s.entryOpts.triggerEvents) && s.entryOpts.triggerEvents.length > 0)
+? [...new Set(optionSpecs.flatMap(s => s.entryOpts.triggerEvents))]
+: undefined;
+const _grpRxPool = optionSpecs.length > 0 && optionSpecs[0].entryOpts.reactionPoolId && optionSpecs.every(s => s.entryOpts.reactionPoolId === optionSpecs[0].entryOpts.reactionPoolId)
+? optionSpecs[0].entryOpts.reactionPoolId
+: undefined;
 const parentRow = actionEntry(targetNode, item.label, parentSummary, {
 actionId: "group:" + item.id,
 canonicalName: item.label,
@@ -6631,6 +7072,12 @@ zoneLabel: groupZoneLabel
 useLabel: (item.exclusive && hasActiveOpt) ? "Switch" : "Choose",
 disabled: false,
 extras: parentExtras,
+triggerEvents: _grpAllTrigs,
+requiresNotSurprised: optionSpecs.length > 0 && optionSpecs.every(s => s.entryOpts.requiresNotSurprised),
+firstTurnOnly: optionSpecs.length > 0 && optionSpecs.every(s => s.entryOpts.firstTurnOnly),
+firstRoundOnly: optionSpecs.length > 0 && optionSpecs.every(s => s.entryOpts.firstRoundOnly),
+reactionPoolId: _grpRxPool,
+outOfCombatOnly: optionSpecs.length > 0 && optionSpecs.every(s => s.entryOpts.outOfCombatOnly),
 details: _lookupRuleDetails(item.sourceName, item.source?.kind, item.label, item.summary, groupInfoFacts, item.source)
 });
 if (parentRow) {
@@ -6692,7 +7139,7 @@ return baseVerb;
 
 function _openFallbackCostConfirmDialog(ga, title, triggerEl, onConfirm) {
 const fc = ga?.fallbackCost;
-if (!fc || typeof createModalFrame !== "function") {
+if (!fc) {
 if (typeof onConfirm === "function") onConfirm();
 return;
 }
@@ -6725,7 +7172,7 @@ dialog.showModal();
 }
 
 function _spendPrimaryOrFallbackActionCost(prof, next, ga, linkedRes, secondaryRes, ag, srcName, title) {
-if (ga && ga.usingFallbackCost && ga.fallbackCost && typeof applyActionFallbackCost === "function") {
+if (ga && ga.usingFallbackCost && ga.fallbackCost) {
 applyActionFallbackCost(prof, next, ga, {
 source: ag?.actionGroup?.sourceName || srcName || title,
 sourceKind: ga.source?.kind || "archetypeFeature"
@@ -6742,57 +7189,8 @@ _pcSpend(next, prof, String(ga?.zone || ag?.zone || "").toLowerCase());
 let _actionGroupDialogTrigger = null;
 
 function openActionGroupDialog(group, optionSpecs, opts = {}) {
-const r = _agRefs(); if (!r) return; const { d, tEl, bEl, cb } = r;
-const boundCtx = _agSetup(d, cb, opts.trigger, opts.surfaceCtx);
-const slotExh = _agSlotExh(opts.trigger);
-if (tEl) tEl.textContent = group.label || "Choose action";
-bEl.replaceChildren();
-const activeSpecs = (Array.isArray(group.activeGrants) ? group.activeGrants : (group.activeGrant ? [group.activeGrant] : [])).map(g => optionSpecs.find(s => s.ga.id === g.id)).filter(Boolean);
-const activeSpec = activeSpecs[0] || null;
-const stripKids = [_agEl("span", "actionGroupMetaPill", (opts.zoneLabel || "Action") + " · " + optionSpecs.length + " options" + (group.exclusive ? " · 1 active" : ""))];
-if (group.sharedResource) {
-const r = group.sharedResource, rem = Math.max(0, Number(r.value) || 0), max = Math.max(0, Number(r.max) || 0);
-stripKids.push(_agEl("span", "actionCostPill actionGroupResPill" + (rem <= 0 ? " is-empty" : ""), (r.label || r.name || "Uses") + ": " + rem + "/" + max));
-if (rem <= 0) {
-const fb = optionSpecs.find(s => s.ga.usingFallbackCost && s.ga.fallbackCost);
-if (fb) stripKids.push(_agEl("span", "actionCostPill actionGroupResPill is-fallback" + (!fb.ga.fallbackAffordable ? " is-empty" : ""), "Fallback: " + _formatFallbackCostBadge(fb.ga.fallbackCost) + " · " + fb.ga.fallbackPoolRem + "/" + fb.ga.fallbackPoolMax + " left"));
-}
-} else if (group.sharedPointCost) {
-const sp = group.sharedPointCost, pl = sp.pool === "force" ? "Force" : (sp.pool === "tech" ? "Tech" : "Focus");
-stripKids.push(_agEl("span", "actionCostPill actionGroupResPill" + (sp.remaining < sp.amount ? " is-empty" : ""), pl + ": " + sp.remaining + "/" + sp.max + " · Costs " + (sp.variable ? (sp.amount + "–" + sp.maxAmount) : sp.amount)));
-}
-if (activeSpecs.length === 1) {
-stripKids.push(_agEl("div", "actionGroupActiveBar", null, [_agEl("span", "actionGroupActiveBarText", "Active: " + activeSpec.shortLabel), activeSpec.useHandler ? _agBtn("swActionUseBtn actionGroupEndBtn", "End", ev => { d.close(); activeSpec.useHandler(ev); }, false, "End " + activeSpec.title) : null]));
-} else if (activeSpecs.length > 1) {
-stripKids.push(_agEl("div", "actionGroupActiveBar", null, [_agEl("span", "actionGroupActiveBarText", "Active (" + activeSpecs.length + "): " + activeSpecs.map(s => s.shortLabel).join(", "))]));
-}
-bEl.appendChild(_agEl("div", "castStatusStrip actionGroupStatusStrip", null, stripKids));
-const list = _agEl("div", "actionGroupOptionList");
-for (const s of optionSpecs) {
-const isA = Boolean(s.ga.active), dis = Boolean(s.disabled || (!isA && slotExh)), disT = s.disabled ? (s.disabledTitle || "") : (!isA ? slotExh : "");
-const tb = _agBtn("ruleLink actionGroupOptionTitle", s.shortLabel || s.title, () => { if (typeof s.details === "function") s.details(); });
-const bg = [
-isA ? _agEl("span", "actionGroupActivePill", "Active") : null,
-s.agDur ? _agEl("span", "actionGroupSubPill", s.agDur) : null,
-!isA && s.ga.usingFallbackCost && s.ga.fallbackCost && Number(s.ga.fallbackCost.reducesMaxAmount) > 0 ? _agEl("span", "actionGroupSubPill is-fallback", "−" + s.ga.fallbackCost.reducesMaxAmount + " max " + _formatFallbackPoolShort(s.ga.fallbackCost.pool, s.ga.fallbackCost.reducesMaxAmount) + (s.ga.fallbackCost.reducesMaxUntil === "short" ? " (SR)" : " (LR)")) : null,
-!group.sharedResource && s.linkedRes ? _agEl("span", "actionCostPill" + ((Number(s.linkedRes.value) || 0) <= 0 ? " is-empty" : ""), s.linkedRes.value + "/" + s.linkedRes.max) : (!group.sharedPointCost && s.hasPointCost ? _agEl("span", "actionCostPill" + (s.pointPoolRem < s.agCostAmt ? " is-empty" : ""), (s.hasVariablePointCost ? (s.agCostAmt + "–" + s.agCostMaxAmt) : s.agCostAmt) + (s.agCostPool === "force" ? " FP" : s.agCostPool === "tech" ? " TP" : " Focus")) : null)
-];
-const rt = [];
-if (s.useHandler) {
-const bl = isA ? "End" : (s.ga.usingFallbackCost && s.ga.fallbackCost ? _formatFallbackCostButtonLabel(s.ga.fallbackCost, s.isToggle ? "Activate" : "Use") : (group.exclusive && activeSpec ? "Switch" : (s.isToggle ? "Activate" : (s.useLabel || "Use"))));
-const ab = _agBtn("swActionUseBtn actionGroupOptionBtn" + (isA ? " is-active-end" : " is-primary-choice"), bl, ev => {
-if (dis) return;
-d.close();
-if (isA) s.useHandler(ev); else _agRunWithTurnSlot(boundCtx, group.zone, () => s.useHandler(ev));
-}, dis, bl + " " + s.title);
-if (s.isToggle) ab.setAttribute("aria-pressed", String(isA));
-rt.push(ab);
-}
-if (dis && disT) rt.push(_agEl("span", "actionGroupOptionCue", disT));
-list.appendChild(_agCard(tb, bg, s.displaySub || s.cleanSub || "", rt, (isA ? "is-active" : "") + (dis ? " is-disabled" : ""), { actionId: s.ga.id }));
-}
-bEl.appendChild(list);
-_agShow(d, tEl);
+  if (typeof openActionGroupDialogImpl === "function") return openActionGroupDialogImpl(group, optionSpecs, opts);
+  if (typeof ensurePlaySurfaceLoaded === "function") return ensurePlaySurfaceLoaded().then(() => typeof openActionGroupDialogImpl === "function" ? openActionGroupDialogImpl(group, optionSpecs, opts) : null);
 }
 const _STD_ACT_SUM = {
 dash: "Gain extra movement equal to your speed this turn.",
@@ -6855,7 +7253,7 @@ if (doneBtn) doneBtn.addEventListener("click", () => dialog.close());
 dialog.addEventListener("close", () => {
 const trig = _actionGroupDialogTrigger;
 _actionGroupDialogTrigger = null;
-if (typeof restoreDialogFocus === "function") restoreDialogFocus(trig, getElementById("combatCard") || document.body);
+restoreDialogFocus(trig, getElementById("combatCard") || document.body);
 });
 }
 return boundSurfaceCtx;
@@ -6867,7 +7265,7 @@ return { profile: live?.profile || fp || app.character?.profile || null, session
 }
 
 function _agRule(label, src, profile, session) {
-if (src && typeof createRuleLink === "function") {
+if (src) {
 const link = createRuleLink(label, src, { profile, session });
 link.classList.add("actionGroupOptionTitle");
 return link;
@@ -6936,9 +7334,7 @@ const cg = opts.containerGrant || {};
 const ct = cg.title || cg.name || "Cunning Action";
 const zl = opts.zoneLabel || "Bonus action";
 const zoneKey = cg.zone || _agZoneKeyFromLabel(zl);
-const cr = typeof resolveCunningActionOptions === "function"
-? resolveCunningActionOptions(p, s, { containerName: cg.name || "", containerGroupId: cg.actionGroup?.id || "" })
-: { options: [], triggers: [] };
+const cr = resolveCunningActionOptions(p, s, { containerName: cg.name || "", containerGroupId: cg.actionGroup?.id || "" });
 const options = cr.options || [];
 const triggers = cr.triggers || [];
 
@@ -6960,7 +7356,7 @@ const isA = Boolean(isT && o.active);
 const dis = Boolean((o.blocked || slotExh) && !isA);
 const disReason = o.blocked ? (o.disabledReason || "") : (!isA ? slotExh : "");
 const tb = _agBtn("ruleLink actionGroupOptionTitle", o.label, () => {
-if (o.source && typeof openRuleElement === "function" && openRuleElement(o.source, { profile: p, session: s })) return;
+if (o.source && openRuleElement(o.source, { profile: p, session: s })) return;
 showInfo(o.label, [["Timing", zl], ...(o.sourceName ? [["Source", o.sourceName]] : [])], o.summary || _STD_ACT_SUM[o.standardActionId] || "");
 });
 const bg = [
@@ -7006,14 +7402,14 @@ _agRunWithTurnSlot(boundCtx, zoneKey, () => sp.useHandler(ev));
 return;
 }
 }
-if (o.grant?.delegateTo === "weaponAttack" && typeof openWeaponAttack === "function") {
+if (o.grant?.delegateTo === "weaponAttack") {
 const scope = o.delegateWeaponScope || o.grant.delegateWeaponScope || "any";
-const cands = typeof resolveDelegatedBonusWeaponCandidates === "function" ? resolveDelegatedBonusWeaponCandidates(p, s, scope) : [];
+const cands = resolveDelegatedBonusWeaponCandidates(p, s, scope);
 const cand = cands.find(c => c.usable) || cands[0] || null;
 if (cand) openWeaponAttack(opts.trigger || null, p, s, cand.item || { name: "Unarmed strike", unarmed: true }, cand.stats, "bonus", false, { sourceLabel: o.label });
 return;
 }
-if (o.standardActionId === "useObject" && typeof openObjectInteractionDialog === "function") {
+if (o.standardActionId === "useObject") {
 openObjectInteractionDialog(p, s, { trigger: opts.trigger || null, surfaceCtx: boundCtx });
 return;
 }
@@ -7049,14 +7445,14 @@ const kL = { obscurementEligibility: "Obscurement", observerPenalty: "Observer P
 
 const renderHide = () => {
 const { profile: p, session: s } = _agLive(opts.profile, opts.session);
-const hp = typeof resolveHideAttemptProfile === "function" ? resolveHideAttemptProfile(p, s, { selectedOptInIds: [...sel] }) : null;
+const hp = resolveHideAttemptProfile(p, s, { selectedOptInIds: [...sel] });
 if (!hp) return;
 
 if (tEl) tEl.textContent = (title && normalizeName(title) !== "hide") ? (title + " · Hide") : "Hide Attempt";
 bEl.replaceChildren();
 if (bEl.dataset) bEl.dataset.dialogView = "hide-attempt";
 
-if (typeof onBack === "function" && typeof createStepBreadcrumbs === "function") {
+if (typeof onBack === "function") {
 bEl.appendChild(createStepBreadcrumbs([
 { id: "menu", label: title || "Cunning Action", status: "complete", clickable: true },
 { id: "hide", label: "Hide Attempt", status: "active" }
@@ -7075,7 +7471,7 @@ hp.hasObserverDisadvantage ? _agEl("span", "actionGroupSubPill", "Observer Perce
 ]));
 
 const hideEqLhs = hp.formulaEqTerms || String(hp.formulaEq || "").replace(/\s*=\s*[^=]+$/, "").trim();
-if (typeof renderFormulaBanner === "function") renderFormulaBanner(bEl, { label: hp.ability + " (" + hp.skill + ")", rule: hp.formulaRule, equation: hideEqLhs, total: hp.stealthModDisplay });
+renderFormulaBanner(bEl, { label: hp.ability + " (" + hp.skill + ")", rule: hp.formulaRule, equation: hideEqLhs, total: hp.stealthModDisplay });
 
 if (hp.optInToggles.length) {
 const ol = _agEl("div", "actionGroupOptionList");
@@ -7155,12 +7551,12 @@ return "is-fallback";
 }
 
 function openObjectInteractionDialog(profile,session,opts ={}){
-if(typeof document==="undefined"||typeof createModalFrame!=="function"||typeof resolveObjectInteractions!=="function")return null;
+if(typeof document==="undefined")return null;
 const existing=document.getElementById("objectInteractionDialog");
 if(existing&&typeof existing.close==="function")existing.close();
 const boundSurfaceCtx=opts.surfaceCtx||(typeof capturePlaySurfaceContext==="function"?capturePlaySurfaceContext():null);
 const gmExec=opts.gmExecuteContext||boundSurfaceCtx?.hostAdapter?.gmExecuteContext||null;
-const fallbackFocus =(typeof getElementById==="function"&&getElementById("combatCard"))||document.body;
+const fallbackFocus =(getElementById("combatCard"))||document.body;
 const{dialog,form,body,cancel,confirm}= createModalFrame("Object Interaction",opts.trigger||null,{
 size:"reading",
 fallbackFocus
@@ -7190,7 +7586,7 @@ const getLiveActor = () => {
 };
 const applyStandaloneOiMark = (next, act) => {
  if (gmExec && typeof gmExec.recordObjectInteraction === "function") return;
- if (typeof applyStandaloneOiUsage === "function") applyStandaloneOiUsage(next, act);
+ applyStandaloneOiUsage(next, act);
  const cKind = String(act?.costKind || "");
  if (cKind === "free" && act?.ruleKey) {
   consumePlayerCombatSlotIfActive(next, profile, "freeOi", { ruleKey: act.ruleKey });
@@ -7198,7 +7594,7 @@ const applyStandaloneOiMark = (next, act) => {
   consumePlayerCombatSlotIfActive(next, profile, cKind);
  }
 };
-const makeGmOiMeta = (act, itemName) => (gmExec && typeof buildGmOiActionMeta === "function" ? buildGmOiActionMeta(act, itemName) : null);
+const makeGmOiMeta = (act, itemName) => (gmExec ? buildGmOiActionMeta(act, itemName) : null);
 const renderBody =()=>{
 const{liveProf,liveSess,liveTe}= getLiveActor();
 const oi=resolveObjectInteractions(liveProf,liveSess,liveTe);
@@ -7208,8 +7604,13 @@ const statusStrip = _agEl("div", "castStatusStrip actionGroupStatusStrip");
 const oiStatePill = _agEl("span", `actionCostPill actionGroupResPill ${oi.oiUsed ? "is-fallback" : "is-oi-primary"}`, oi.oiUsed ? "Free OI: Used (extra uses Action/Bonus)" : "Free OI: Ready (1/turn)");
 oiStatePill.dataset.oiStatus = oi.oiUsed ? "used" : "ready";
 statusStrip.appendChild(oiStatePill);
-const handsPill = _agEl("span", "actionGroupMetaPill", `Hands: ${oi.handsUsed}/${oi.handCapacity}`);
+const handsPillText = oi.handLimitsBypassed
+ ? `Hands: ${oi.handsUsed} (Bypassed)*`
+ : (oi.handCapacityOverridden ? `Hands: ${oi.handsUsed}/${oi.handCapacity}*` : `Hands: ${oi.handsUsed}/${oi.handCapacity}`);
+const handsPill = _agEl("span", oi.handCapacityOverridden ? "actionGroupMetaPill is-adjusted" : "actionGroupMetaPill", handsPillText);
 handsPill.dataset.oiHands = `${oi.handsUsed}/${oi.handCapacity}`;
+if (oi.handCapacityOverridden) handsPill.dataset.oiHandsOverridden = "true";
+if (oi.handLimitsBypassed) handsPill.dataset.oiHandsBypassed = "true";
 statusStrip.appendChild(handsPill);
 if (oi.canDrawTwo) statusStrip.appendChild(_agEl("span", "actionGroupMetaPill", "Draw/Stow 2"));
 if (oi.noFreeHandToReload) statusStrip.appendChild(_agEl("span", "actionGroupMetaPill", "No free hand to reload"));
@@ -7230,13 +7631,13 @@ const list = _agEl("div", "actionGroupOptionList");
 list.dataset.oiSection = sectionKey;
 for (const row of rows) {
  const entry = eqList[row.entryIndex] || eqList.find(e => e && row.entryId != null && e.id === row.entryId) || null;
- const itemRuleObj = entry && typeof itemRule === "function" ? itemRule(entry.name, entry) : null;
+ const itemRuleObj = entry ? itemRule(entry.name, entry) : null;
  const card = _agEl("div", "actionGroupOptionCard oiRowCard");
  card.dataset.oiItem = row.name;
  const main = _agEl("div", "actionGroupOptionMain");
  const head = _agEl("div", "actionGroupOptionHead");
  const titleBtn = _agBtn("ruleLink actionGroupOptionTitle", row.name + (row.quantity > 1 ? ` (${row.equippedQty}/${row.quantity} eq)` : ""));
- titleBtn.addEventListener("click", () => typeof _openItemInfoLazy === "function" ? _openItemInfoLazy(row.name, entry || { name: row.name }) : (typeof showInfo === "function" && showInfo(row.name, [], "", { readOnly: true })));
+ titleBtn.addEventListener("click", () => _openItemInfoLazy(row.name, entry || { name: row.name }));
  head.appendChild(titleBtn);
  const badges = _agEl("span", "actionGroupOptionBadges");
  if (row.handsPerUnit > 0) badges.appendChild(_agEl("span", "actionGroupSubPill", row.holdingOneHand ? "1H (held)" : `${row.handsPerUnit}H`));
@@ -7252,7 +7653,7 @@ if (notes.length) {
   if (idx > 0) sum.appendChild(document.createTextNode(" · "));
   if (n.text) sum.appendChild(document.createTextNode(n.text));
   else if (n.act) {
-   sum.appendChild(typeof createRuleLink === "function" ? createRuleLink(n.act.grantedBy.name, n.act.grantedBy, { profile: liveProf, session: liveSess }) : document.createTextNode(n.act.grantedBy.name));
+   sum.appendChild(createRuleLink(n.act.grantedBy.name, n.act.grantedBy, { profile: liveProf, session: liveSess }));
    if (n.act.note) sum.appendChild(document.createTextNode(": " + n.act.note));
   }
  });
@@ -7270,18 +7671,18 @@ for (const act of row.actions) {
  let disabledReason = "";
  if (act.operation === "draw" || (act.operation === "donOrDoff" && act.subOperation === "don")) {
   const swapConflicts = entry && typeof resolveEquipSwapConflicts === "function" ? resolveEquipSwapConflicts(liveSess, itemRuleObj || entry, { excludeItemId: entry.id }) : [];
-  const swapFreed = swapConflicts.reduce((n, c) => n + (typeof itemHandsPerUnit === "function" ? itemHandsPerUnit(c, liveProf, liveSess) : 0), 0);
-  if (act.handsNeeded > 0 && (oi.handsFree + swapFreed) < act.handsNeeded) disabledReason = oi.handsUsed >= oi.handCapacity ? `Hands full (${oi.handsUsed}/${oi.handCapacity})` : `Needs ${act.handsNeeded}H (${oi.handsFree} free)`;
+  const swapFreed = swapConflicts.reduce((n, c) => n + (itemHandsPerUnit(c, liveProf, liveSess)), 0);
+  if (!oi.handLimitsBypassed && act.handsNeeded > 0 && (oi.handsFree + swapFreed) < act.handsNeeded) disabledReason = oi.handsUsed >= oi.handCapacity ? `Hands full (${oi.handsUsed}/${oi.handCapacity})` : `Needs ${act.handsNeeded}H (${oi.handsFree} free)`;
  } else if (act.operation === "reload" && entry) {
-  const ws = typeof weaponStats === "function" ? weaponStats(liveProf, entry, Boolean(liveSess?.rage), liveSess) : null;
-  const noFreeHand = act.requiresFreeHand !== false && !oi.noFreeHandToReload && ws && !ws.noFreeHandReload && typeof weaponHasFreeHand === "function" && !weaponHasFreeHand(liveSess, entry, liveProf);
+  const ws = weaponStats(liveProf, entry, Boolean(liveSess?.rage), liveSess);
+  const noFreeHand = act.requiresFreeHand !== false && !oi.noFreeHandToReload && ws && !ws.noFreeHandReload && !weaponHasFreeHand(liveSess, entry, liveProf);
   const stdAmmo = ws && !ws.loadedAmmo ? ws.standardAmmo : null;
-  const trackEq = typeof isEquipmentConsumptionTracked === "function" && isEquipmentConsumptionTracked(liveSess);
-  const ammoCarried = stdAmmo && trackEq && typeof carriedInventoryCount === "function" ? carriedInventoryCount(liveSess, stdAmmo.ammoName) : 0;
+  const trackEq = isEquipmentConsumptionTracked(liveSess);
+  const ammoCarried = stdAmmo && trackEq ? carriedInventoryCount(liveSess, stdAmmo.ammoName) : 0;
   if (noFreeHand) disabledReason = "Requires a free hand";
   else if (stdAmmo && trackEq && ammoCarried <= 0) disabledReason = `0 ${stdAmmo.ammoName}`;
- } else if (act.operation === "regrip" && act.subOperation === "gripTwoHands" && act.canFitInHands === false) {
-  disabledReason = (typeof resolveWeaponHoldingOneHandState === "function" && entry ? resolveWeaponHoldingOneHandState(entry, liveProf, liveSess).blockedReason : "") || `Hands full (${oi.handsUsed}/${oi.handCapacity})`;
+ } else if (!oi.handLimitsBypassed && act.operation === "regrip" && act.subOperation === "gripTwoHands" && act.canFitInHands === false) {
+  disabledReason = (entry ? resolveWeaponHoldingOneHandState(entry, liveProf, liveSess).blockedReason : "") || `Hands full (${oi.handsUsed}/${oi.handCapacity})`;
  }
  if (disabledReason) {
   btn.disabled = true;
@@ -7302,7 +7703,7 @@ btn.addEventListener("click", () => {
  if (act.operation === "stow" || act.operation === "drop" || (act.operation === "donOrDoff" && act.subOperation === "doff")) {
   const verb = act.operation === "drop" ? "Dropped " : (act.subOperation === "doff" ? "Doffed " : "Stowed ");
   return runOiTx(verb + row.name + (act.operation === "drop" ? " (free)" : ""), t => {
-   if (t && typeof setItemEquippedQty === "function") setItemEquippedQty(t, act.subOperation === "doff" ? 0 : Math.max(0, (typeof itemEquippedQty === "function" ? itemEquippedQty(t) : 1) - 1));
+   if (t) setItemEquippedQty(t, act.subOperation === "doff" ? 0 : Math.max(0, (itemEquippedQty(t)) - 1));
    else if (t) { t.equipped = false; t.equippedQty = 0; }
   });
  }
@@ -7311,9 +7712,9 @@ btn.addEventListener("click", () => {
    const swapped = (conflicts || []).map(c => c.name).filter(Boolean), verb = act.subOperation === "don" ? "Donned " : "Drew ";
    runOiTx(swapped.length ? `${verb}${row.name} (unequipped ${swapped.join(", ")})` : (verb + row.name), (t, next) => {
     if (!t) return false;
-    const curEq = typeof itemEquippedQty === "function" ? itemEquippedQty(t) : (t.equipped ? 1 : 0);
-    const totalQ = typeof itemStackQuantity === "function" ? itemStackQuantity(t) : Math.max(1, Number(t.quantity) || 1);
-    if (totalQ > 1 && curEq > 0 && typeof setItemEquippedQty === "function") setItemEquippedQty(t, Math.min(totalQ, curEq + 1));
+    const curEq = itemEquippedQty(t);
+    const totalQ = itemStackQuantity(t);
+    if (totalQ > 1 && curEq > 0) setItemEquippedQty(t, Math.min(totalQ, curEq + 1));
     else if (typeof equipEquipmentEntry === "function") equipEquipmentEntry(next, t, itemRuleObj);
     else { t.equipped = true; t.equippedQty = Math.max(1, curEq + 1); }
    });
@@ -7323,7 +7724,7 @@ btn.addEventListener("click", () => {
   return;
  }
  if (act.operation === "switchMode") {
-  const ws = typeof weaponStats === "function" ? weaponStats(liveProf, entry, Boolean(liveSess?.rage), liveSess) : null;
+  const ws = weaponStats(liveProf, entry, Boolean(liveSess?.rage), liveSess);
   const ts = ws?.switchSpec?.types || [];
   return runOiTx(`Switched ${row.name} damage mode`, t => {
    if (t && ts.length) { const i = ts.indexOf(ws?.switchActiveType); t.switchMode = !ws?.switchActive ? ts[0] : (i >= 0 && i + 1 < ts.length ? ts[i + 1] : false); }
@@ -7342,22 +7743,22 @@ btn.addEventListener("click", () => {
    const h1 = act.targetHoldingOneHand;
    return runOiTx(h1 ? `Held ${row.name} in 1 hand` : `Gripped ${row.name} with 2 hands`, t => { if (t) t.holdingOneHand = h1; });
   }
-  const ws = typeof weaponStats === "function" ? weaponStats(liveProf, entry, Boolean(liveSess?.rage), liveSess) : null;
+  const ws = weaponStats(liveProf, entry, Boolean(liveSess?.rage), liveSess);
   const nextTwoH = !(ws ? ws.useTwoHands : Boolean(entry.twoHanded));
   return runOiTx(`Switched ${row.name} grip (${nextTwoH ? "2H" : "1H"})`, t => { if (t) t.twoHanded = nextTwoH; });
  }
  if (act.operation === "reload") {
-  const ws = typeof weaponStats === "function" ? weaponStats(liveProf, entry, Boolean(liveSess?.rage), liveSess) : null;
+  const ws = weaponStats(liveProf, entry, Boolean(liveSess?.rage), liveSess);
   const cap = Number(act.reloadCap) || Number(ws?.effectiveReload) || 0, loadedNow = Number.isFinite(act.loaded) ? act.loaded : 0;
   const stdAmmo = ws && !ws.loadedAmmo ? ws.standardAmmo : null;
-  const trackEq = typeof isEquipmentConsumptionTracked === "function" && isEquipmentConsumptionTracked(liveSess);
+  const trackEq = isEquipmentConsumptionTracked(liveSess);
   const ammoNeed = stdAmmo ? (stdAmmo.perShot ? Math.max(1, cap - loadedNow) : 1) : 0;
-  const ammoCarried = stdAmmo && trackEq && typeof carriedInventoryCount === "function" ? carriedInventoryCount(liveSess, stdAmmo.ammoName) : 0;
+  const ammoCarried = stdAmmo && trackEq ? carriedInventoryCount(liveSess, stdAmmo.ammoName) : 0;
   const ammoSpend = stdAmmo && trackEq && ammoCarried > 0 ? Math.min(ammoNeed, ammoCarried) : 0;
   const loadTarget = stdAmmo && trackEq && stdAmmo.perShot && ammoSpend > 0 ? Math.min(cap, loadedNow + ammoSpend) : cap;
   return runOiTx(`Reloaded ${row.name}${ammoSpend > 0 ? ` (−${ammoSpend} ${stdAmmo.ammoName})` : ""}`, (t, next) => {
-   if (t) { if (typeof setWeaponLoadedShots === "function") setWeaponLoadedShots(t, ws?.modalModeName || "", loadTarget); if (t.loaded !== undefined) t.loaded = loadTarget; }
-   if (ammoSpend > 0 && typeof consumeInventoryItem === "function") consumeInventoryItem(next, stdAmmo.ammoName, ammoSpend);
+   if (t) { setWeaponLoadedShots(t, ws?.modalModeName || "", loadTarget); if (t.loaded !== undefined) t.loaded = loadTarget; }
+   if (ammoSpend > 0) consumeInventoryItem(next, stdAmmo.ammoName, ammoSpend);
   });
  }
 });
@@ -7376,7 +7777,7 @@ if (oi.sections.features?.length) {
  fList.dataset.oiSection = "features";
  for (const fRow of oi.sections.features) {
   const card = _agEl("div", "actionGroupOptionCard"), main = _agEl("div", "actionGroupOptionMain"), head = _agEl("div", "actionGroupOptionHead");
-  head.appendChild(fRow.source && typeof createRuleLink === "function" ? createRuleLink(fRow.name, fRow.source, { className: "actionGroupOptionTitle", profile: liveProf, session: liveSess }) : _agEl("span", "actionGroupOptionTitle", fRow.name));
+  head.appendChild(fRow.source ? createRuleLink(fRow.name, fRow.source, { className: "actionGroupOptionTitle", profile: liveProf, session: liveSess }) : _agEl("span", "actionGroupOptionTitle", fRow.name));
   head.appendChild(_agEl("span", `actionCostPill ${_oiCostToneClass(fRow.costKind)}`, fRow.costLabel + (fRow.maxUses != null ? ` · ${fRow.remainingUses}/${fRow.maxUses}` : "")));
   main.appendChild(head);
   if (fRow.note) main.appendChild(_agEl("div", "actionGroupOptionSummary", fRow.note));
@@ -7394,26 +7795,32 @@ return dialog;
 
 function renderObjectInteractionTrigger(profile, session, ctx) {
 const freeTarget = ctx?.zones?.freeTarget || ctx?.freeTarget || null;
-if (!freeTarget || !profile || !session || typeof resolveObjectInteractions !== "function") return;
+if (!freeTarget || !profile || !session) return;
 const surf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
 const gmExec = surf?.hostAdapter?.gmExecuteContext || null;
 const turnEcon = typeof gmExec?.getTurnEconomy === "function" ? gmExec.getTurnEconomy() : null;
 const oi = resolveObjectInteractions(profile, session, turnEcon);
 if (!oi || oi.totalCount <= 0) return;
 
+const handsPart = oi.handLimitsBypassed
+? ("Hands " + oi.handsUsed + " (Bypassed)*")
+: ("Hands " + oi.handsUsed + "/" + oi.handCapacity + (oi.handCapacityOverridden ? "*" : ""));
 const parts = [
 oi.oiUsed ? "Free OI used" : "1 free / turn",
-"Hands " + oi.handsUsed + "/" + oi.handCapacity
+handsPart
 ];
 if (oi.canDrawTwo) parts.push("Draw/Stow 2");
 if (oi.freeRulesRemaining > 0) parts.push(oi.freeRulesRemaining + " free rule" + (oi.freeRulesRemaining === 1 ? "" : "s"));
 
+const handsDetail = oi.handLimitsBypassed
+? (oi.handsUsed + " used (hand limits bypassed)")
+: (oi.handsUsed + " / " + oi.handCapacity + " used" + (oi.handCapacityOverridden ? (" (override; RAW " + oi.rawHandCapacity + ")") : ""));
 const row = actionEntry(freeTarget, "Object Interaction", parts.join(" · "), {
 actionId: "object-interaction",
 useLabel: "Open",
 details: () => showInfo("Object Interaction", [
 ["Timing", "1 free / turn (extra uses Action or Bonus Action)"],
-["Hands", oi.handsUsed + " / " + oi.handCapacity + " used"],
+["Hands", handsDetail],
 ["Rules", "Player's Handbook · Chapter 9: Combat — Other Activity on Your Turn"]
 ], "You can interact with one object or feature of the environment for free during either your move or your action (drawing or stowing a weapon, switching weapon modes, toggling interlocking, or executing OI-eligible reloads). A second interaction requires your Action (Use an Object) or Bonus Action where permitted."),
 use: ev => openObjectInteractionDialog(profile, session, { trigger: ev?.currentTarget || null, surfaceCtx: surf, gmExecuteContext: gmExec })
@@ -7493,9 +7900,7 @@ function renderPlayerInitiativeBar(profile, session) {
   enterBtn.textContent = "Enter Initiative";
   enterBtn.addEventListener("click", () => {
     ensureBoth().then(() => {
-      if (typeof _playerInitTriggerEnter === "function") {
-        _playerInitTriggerEnter(profile, session, null);
-      }
+      openEnterInitiativeDialog({ profile, session, trigger: enterBtn });
     }).catch(() => {});
   });
   row.append(lbl, enterBtn);
@@ -7519,6 +7924,7 @@ return;
 if (profile.isStatblock && typeof renderStatblockActions === "function") {
 renderStatblockActions(profile, session);
 renderObjectInteractionTrigger(profile, session, { free, freeTarget: free || action });
+globalThis.renderReadiedActionReactionRow?.(profile, session, { reaction });
 if (freeWrap && free) freeWrap.hidden = !free.childElementCount;
 globalThis.applyPlayerInitiativeActionFilter?.(profile, session, { action, bonus, reaction, free, freeWrap });
 return;
@@ -7548,6 +7954,7 @@ else if ((session?.effects || []).some(e => e?.animatedWeapons?.length) && typeo
 _activeRenderedActionRegistry = prevActionRegistry;
 }
 
+globalThis.renderReadiedActionReactionRow?.(profile, session, { reaction });
 if (freeWrap && free) freeWrap.hidden = !free.childElementCount;
 globalThis.applyPlayerInitiativeActionFilter?.(profile, session, { action, bonus, reaction, free, freeWrap });
 }
@@ -7595,7 +8002,7 @@ return "";
 function _appendResourceLabelNode(nameEl, label, source, profile, session) {
 const display = String(label || "").trim();
 if (!display) return;
-if (source && typeof createRuleLink === "function") {
+if (source) {
 nameEl.append(createRuleLink(display, source, { className: "resourceNameLink", profile, session }));
 return;
 }
@@ -7619,7 +8026,7 @@ const nameEl = appendText(head, "span", "");
 nameEl.className = "resourceName";
 _appendResourceLabelNode(nameEl, res.label, opts.source || res.source || null, opts.profile, opts.session);
 const poolIconKey = resourceMicroIconKey(res.id);
-if (poolIconKey && typeof prependUiIcon === "function") {
+if (poolIconKey) {
 prependUiIcon(nameEl, poolIconKey, { className: "swUiIcon--resource", hostClass: "has-ui-icon" });
 }
 const rCode = isForce ? "LR" : "SR";
@@ -7701,7 +8108,7 @@ const nameEl = appendText(row, "span", "");
 nameEl.className = "resourceName";
 _appendResourceLabelNode(nameEl, label, opts?.source || null, opts?.profile, opts?.session);
 const rowIconKey = resourceMicroIconKey(id);
-if (rowIconKey && typeof prependUiIcon === "function") {
+if (rowIconKey) {
 prependUiIcon(nameEl, rowIconKey, { className: "swUiIcon--resource", hostClass: "has-ui-icon" });
 }
 const rCode = recharge === "short" ? "SR" : (recharge === "long" || recharge === "long-half") ? "LR" : recharge === "dawn" ? "Dawn" : (recharge === "trigger" || recharge === "effect" || recharge === "zeroMove" || recharge === "turn" || recharge === "special") ? "Trigger" : "";
@@ -7738,7 +8145,7 @@ const itemName = entry.name || "item";
 const label = delta > 0 ? ("Added 1 " + itemName) : ("Removed 1 " + itemName);
 const applyChange = next => {
 if (!next || !Array.isArray(next.equipped)) return;
-const normFn = typeof normalizeName === "function" ? normalizeName : s => String(s || "").toLowerCase();
+const normFn = normalizeName;
 const found = (entry.itemId ? next.equipped.find(e => e && String(e.id || "") === String(entry.itemId)) : null)
 || next.equipped.find(e => e && !e.stored && normFn(e.name) === normFn(itemName));
 if (!found) return;
@@ -7865,9 +8272,7 @@ const tempForceRes = allRes.find(r => r.id === "tempForce");
 const tempTechRes = allRes.find(r => r.id === "tempTech");
 const hasForcePool = allRes.some(r => r.id === "forcePoints");
 const hasTechPool = allRes.some(r => r.id === "techPoints");
-const forceTone = typeof resolveActorForceAlignmentTone === "function"
-? resolveActorForceAlignmentTone(profile, session)
-: "light";
+const forceTone = resolveActorForceAlignmentTone(profile, session);
 
 const visibleFeatureRes = allRes.filter(res => {
 if (res.restOnly) return false;
@@ -7876,9 +8281,7 @@ if (res.id === "tempTech" && (hasTechPool || res.value <= 0)) return false;
 return true;
 });
 
-const invRes = typeof characterInventoryResources === "function"
-? characterInventoryResources(profile, session)
-: { groups: [], items: [], totalItems: 0, totalUnits: 0 };
+const invRes = characterInventoryResources(profile, session);
 const hasInvItems = invRes.totalItems > 0;
 
 const requestedTab = resSection?.dataset?.resourceTab === "items" ? "items" : "features";
@@ -7973,20 +8376,83 @@ appendText(root, "p", "No finite rest resources — spend Hit Dice via Short res
 renderDeathPips(profile, session);
 }
 function renderDeathPips(profile, session) {
-const death = getElementById("deathPips");
-if (!death) return;
-death.replaceChildren();
-const hpEffDeath = typeof resolveHpEffects === "function" ? resolveHpEffects(profile, session) : null;
-if (hpEffDeath && hpEffDeath.deathSaveBonus) {
-const dMod = appendText(death, "p", "Death save bonus: " + signed(hpEffDeath.deathSaveBonus) + " (" + hpEffDeath.deathSaveSources.join(", ") + ")");
-dMod.className = "muted";
-}
-if (hpEffDeath && hpEffDeath.deathSaveAdvantage) {
-const dAdv = appendText(death, "p", "Death save advantage (" + hpEffDeath.deathSaveAdvantageSources.join(", ") + ")");
-dAdv.className = "muted";
-}
-resourceRow(death, "successes", "Successes", session.death.successes, 3, "success");
-resourceRow(death, "failures", "Failures", session.death.failures, 3, "failure");
+  const death = getElementById("deathPips");
+  if (!death) return;
+  death.replaceChildren();
+  const usesDeathSaves = actorUsesDeathSaves(profile, session);
+  const deathWrap = getElementById("death");
+  const deathHead = deathWrap ? deathWrap.querySelector(".actionColHead") : null;
+  if (deathWrap) {
+    deathWrap.dataset.zeroHpMode = usesDeathSaves ? "death-saves" : (session.knockedOut ? "knocked-out" : "dead");
+  }
+  if (deathHead) {
+    deathHead.hidden = !usesDeathSaves;
+  }
+  if (!usesDeathSaves) {
+    const _activeSurf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
+    const canMutate = !_activeSurf || !_activeSurf.hostAdapter || _activeSurf.hostAdapter.allowMutation !== false;
+    const isKnockedOut = Boolean(session?.knockedOut);
+    const row = appendText(death, "div", "");
+    row.className = "swActionRow";
+    row.dataset.zeroHpStatus = isKnockedOut ? "knocked-out" : "dead";
+    const info = appendText(row, "div", "");
+    info.className = "rowStatic";
+    const title = appendText(info, "b", isKnockedOut ? "Knocked unconscious (0 HP)" : "Dead (0 HP)");
+    if (!isKnockedOut) title.className = "danger";
+    const sub = appendText(
+      info,
+      "div",
+      isKnockedOut ? "Unconscious at 0 HP (non-lethal knockout)" : "0 HP · Non-death-save statblock"
+    );
+    sub.className = "muted";
+    const actions = appendText(row, "div", "");
+    actions.className = "swActionRight";
+    const toggleBtn = appendText(actions, "button", isKnockedOut ? "Mark dead" : "Knock out");
+    toggleBtn.type = "button";
+    toggleBtn.className = "swActionUseBtn";
+    toggleBtn.dataset.zeroHpToggle = "true";
+    toggleBtn.setAttribute(
+      "aria-label",
+      isKnockedOut ? "Mark dead (0 HP)" : "Mark knocked unconscious (0 HP)"
+    );
+    if (!canMutate) {
+      toggleBtn.disabled = true;
+      toggleBtn.setAttribute("aria-disabled", "true");
+    }
+    toggleBtn.addEventListener("click", () => {
+      if (!canMutate) return;
+      const label = isKnockedOut ? "Marked dead (0 HP)" : "Marked knocked unconscious (0 HP)";
+      const mutate = next => {
+        next.knockedOut = !isKnockedOut;
+      };
+      if (_activeSurf && typeof _activeSurf.mutate === "function") {
+        _activeSurf.mutate(label, mutate);
+      } else {
+        update(label, mutate);
+      }
+    });
+    return;
+  }
+  const hpEffDeath = resolveHpEffects(profile, session);
+  if (hpEffDeath && hpEffDeath.deathSaveBonus) {
+    const dMod = appendText(death, "p", "Death save bonus: " + signed(hpEffDeath.deathSaveBonus) + " (" + hpEffDeath.deathSaveSources.join(", ") + ")");
+    dMod.className = "muted";
+  }
+  if (hpEffDeath && hpEffDeath.deathSaveAdvantage) {
+    const dAdv = appendText(death, "p", "Death save advantage (" + hpEffDeath.deathSaveAdvantageSources.join(", ") + ")");
+    dAdv.className = "muted";
+  }
+  const deathState = session.death || { successes: 0, failures: 0 };
+  const rawSuccesses = clamp(Number(deathState.successes) || 0, 0, 3);
+  const rawFailures = clamp(Number(deathState.failures) || 0, 0, 3);
+  const isStabilized = rawFailures < 3 && (Boolean(deathState.stabilized) || rawSuccesses >= 3);
+  if (isStabilized) {
+    const stableNote = appendText(death, "p", "Stable (0 HP) — unconscious until regaining at least 1 HP.");
+    stableNote.className = "muted";
+    stableNote.dataset.deathStabilized = "true";
+  }
+  resourceRow(death, "successes", "Successes", isStabilized ? 3 : rawSuccesses, 3, "success");
+  resourceRow(death, "failures", "Failures", rawFailures, 3, "failure");
 }
 function applyResourcePipChange(profile, session, id, value) {
 const resources = characterResources(profile, session);
@@ -7996,7 +8462,7 @@ const effId = id.slice("effCharge:".length);
 setEffectChargeCount(session, effId, value);
 } else if (id.startsWith("hitDice:")) {
 const dieKey = id.slice("hitDice:".length);
-const st = typeof hitDiceState === "function" ? hitDiceState(profile, session) : null;
+const st = hitDiceState(profile, session);
 const pool = st?.pools?.find(p => p.key === dieKey);
 if (pool) {
 if (!session.hitDiceByDie || typeof session.hitDiceByDie !== "object") session.hitDiceByDie = {};
@@ -8012,7 +8478,19 @@ session.hitDiceByDie = { [st.pools[0].key]: clamp(value, 0, st.pools[0].max) };
 }
 }
 }
-else if (id === "successes" || id === "failures") session.death[id] = clamp(value, 0, 3);
+else if (id === "successes" || id === "failures") {
+  if (!session.death || typeof session.death !== "object") {
+    session.death = { successes: 0, failures: 0 };
+  }
+  const nextVal = clamp(value, 0, 3);
+  session.death[id] = nextVal;
+  if (id === "successes") {
+    session.death.stabilized = nextVal >= 3 && (Number(session.death.failures) || 0) < 3;
+  } else if (nextVal > 0 && session.death.stabilized) {
+    session.death.stabilized = false;
+    if ((Number(session.death.successes) || 0) >= 3) session.death.successes = 0;
+  }
+}
 else if (id === "forcePoints" && res) session.forceUsed = clamp(res.max - value, 0, res.max);
 else if (id === "techPoints" && res) session.techUsed = clamp(res.max - value, 0, res.max);
 else if (id === "tempForce") session.tempForce = Math.max(0, value);
@@ -8045,7 +8523,7 @@ if (id === "superiorityMasteryD4") session.spent.superiority_mastery_d4 = nextSp
 }
 function changePip(id, value) {
 const actor = typeof resolvePlaySurfaceActor === "function" ? resolvePlaySurfaceActor() : (app?.character ? { profile: app.character.profile, session: app.character.session } : null);
-const liveRes = (actor && typeof characterResources === "function")
+const liveRes = (actor)
 ? characterResources(actor.profile, actor.session).find(r => r.id === id)
 : null;
 const undoLabel = id.startsWith("hitDice:")
@@ -8069,7 +8547,7 @@ const gmActions = gmExec && typeof gmExec.getActions === "function" ? (gmExec.ge
 const _gmRefToActionIds = refId => {
 const id = String(refId || "").trim().toLowerCase();
 if (id === "grapple & shove") return ["grapple", "shove", "escape-grapple"];
-if (id === "dash" || id === "disengage" || id === "dodge" || id === "guard" || id === "help" || id === "hide" || id === "search") return [id];
+if (id === "dash" || id === "disengage" || id === "dodge" || id === "guard" || id === "help" || id === "hide" || id === "ready" || id === "search") return [id];
 return [];
 };
 
@@ -8087,9 +8565,11 @@ if (act.active) btn.setAttribute("aria-pressed", "true");
 if (!act.allowed) {
 btn.disabled = true;
 }
+const dashCount = act.id === "dash" ? Math.max(0, Number(act.dashCount) || (act.active ? 1 : 0)) : 0;
+if (dashCount > 0) btn.setAttribute("data-dash-count", String(dashCount));
 const labelText = mode === "detail"
-? ("Use " + act.name + (gmZone === "bonus" ? " (Bonus)" : ""))
-: (act.active && act.activeLabel ? act.activeLabel : act.name);
+? (dashCount > 0 ? ("Use Dash (" + (2 + dashCount) + "×" + (gmZone === "bonus" ? " · Bonus" : "") + ")") : ("Use " + act.name + (gmZone === "bonus" ? " (Bonus)" : "")))
+: (dashCount > 0 ? ("Dash " + (1 + dashCount) + "×") : (act.active && act.activeLabel ? act.activeLabel : act.name));
 btn.append(document.createTextNode(labelText));
 if (mode === "quick" && act.upgradeBadge && gmZone !== "bonus") {
 const badge = appendText(btn, "span", act.upgradeBadge);
@@ -8097,7 +8577,7 @@ badge.className = "gmPopoverExecBadge";
 }
 btn.addEventListener("click", () => {
 if (!act.allowed || !gmExec || typeof gmExec.executeAction !== "function") return;
-if (typeof closeMathPopover === "function") closeMathPopover(false);
+closeMathPopover(false);
 gmExec.executeAction(act.id, { zone: gmZone, trigger: opts.trigger || null });
 });
 return btn;
@@ -8131,7 +8611,7 @@ relBtn.type = "button";
 relBtn.className = "gmPopoverExecBtn is-release";
 relBtn.setAttribute("data-gm-std-release-grapple", gt.id);
 relBtn.addEventListener("click", () => {
-if (typeof closeMathPopover === "function") closeMathPopover(false);
+closeMathPopover(false);
 gmExec.releaseGrapple(gt.id);
 });
 }
@@ -8164,7 +8644,7 @@ appendText(detail, "b", item.name).className = "popoverRefDetailTitle";
 if (!gmExec && item.id === "hide" && profile) {
 detail.appendChild(_agEl("div", "gmPopoverDetailExecRow", null, [
 _agBtn("swActionUseBtn", "Hide attempt", () => {
-if (typeof closeMathPopover === "function") closeMathPopover();
+closeMathPopover();
 openHideAttemptDialog({ trigger: opts?.trigger || null, profile, session, title: "Hide", zoneLabel: opts?.zone === "bonus" ? "Bonus action" : "Action", zone: opts?.zone === "bonus" ? "bonus" : "action" });
 })
 ]));
@@ -8188,7 +8668,7 @@ appendText(detail, "p", detailBlockedReasons.join(" · ")).className = "gmPopove
 }
 }
 }
-if (Array.isArray(item.grantedBy) && item.grantedBy.length && typeof renderSourceLinks === "function") {
+if (Array.isArray(item.grantedBy) && item.grantedBy.length) {
 const granted = appendText(detail, "div", "");
 granted.className = "popoverRefGranted";
 granted.append(
@@ -8207,7 +8687,7 @@ const ul = appendText(modsWrap, "ul", "");
 ul.className = "popoverRefModList";
 for (const mod of item.modifiers) {
 const li = appendText(ul, "li", "");
-if (mod.source && typeof createRuleLink === "function") {
+if (mod.source) {
 const linkEl = createRuleLink(mod.label, mod.source, { profile, session });
 li.append(linkEl, document.createTextNode(": "));
 } else if (mod.label) {
@@ -8233,7 +8713,7 @@ btns.push(btn);
 function showStandardActionsDialog(trigger = getElementById("openStandardActions"), profileOverride = null, sessionOverride = null, gmExecuteContext = null) {
 const profile = profileOverride || app.character?.profile || null;
 const session = sessionOverride || app.character?.session || null;
-const info = typeof resolveActionEconomyInfo === "function" ? resolveActionEconomyInfo(profile, session) : null;
+const info = resolveActionEconomyInfo(profile, session);
 const items = info?.action || [];
 showMathPopover(trigger, "Standard Actions", [], "", [], null, pop =>
 renderPopoverRefList(pop, items, "Select an action to view its SW5e rule and active modifiers.", { profile, session, gmExecuteContext, zone: "action", trigger })
@@ -8242,7 +8722,7 @@ renderPopoverRefList(pop, items, "Select an action to view its SW5e rule and act
 function showBonusActionInfoDialog(trigger = getElementById("openBonusActionInfo"), profileOverride = null, sessionOverride = null, gmExecuteContext = null) {
 const profile = profileOverride || app.character?.profile || null;
 const session = sessionOverride || app.character?.session || null;
-const info = typeof resolveActionEconomyInfo === "function" ? resolveActionEconomyInfo(profile, session) : null;
+const info = resolveActionEconomyInfo(profile, session);
 const items = info?.bonus || [];
 const hint = info?.bonusUpgrades?.length
 ? "Select an action or topic to view its SW5e rule and active modifiers."
@@ -8254,7 +8734,7 @@ renderPopoverRefList(pop, items, hint, { profile, session, gmExecuteContext, zon
 function showReactionInfoDialog(trigger = getElementById("openReactionInfo"), profileOverride = null, sessionOverride = null) {
 const profile = profileOverride || app.character?.profile || null;
 const session = sessionOverride || app.character?.session || null;
-const info = typeof resolveActionEconomyInfo === "function" ? resolveActionEconomyInfo(profile, session) : null;
+const info = resolveActionEconomyInfo(profile, session);
 const items = info?.reaction || [];
 const hint = info?.reactionUpgrades?.length
 ? "Select an action or topic to view its SW5e rule and active modifiers."
@@ -8281,13 +8761,11 @@ if (loaded && typeof showFeat === "function") showFeat(name, ft);
 }
 
 function showWeaponMathPopover(trigger, name, stats, profile, session, item = null, opts = null) {
-const model = typeof buildWeaponBreakdownModel === "function"
-? buildWeaponBreakdownModel(profile, session, item, stats, {
+const model = buildWeaponBreakdownModel(profile, session, item, stats, {
 name,
 phase: opts?.phase || "action",
 grantedBy: opts?.grantedBy || null
-})
-: null;
+});
 if (!model) return;
 const wRule = model.wRule;
 const isConjuredPop = model.isConjured;
@@ -8316,14 +8794,20 @@ onClick: () => isConjuredPop
 : [];
 const _ps = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null, _ph = _ps?.hostAdapter, isUn = !item && normalizeName(name) === "unarmed strike", popOvKey = item ? (item.id || item.name) : (isUn ? "unarmed" : ""), popOvLabel = item ? item.name : (isUn ? "Unarmed strike" : name);
 if (session && !profile?.isStatblock) {
-if ((!_ps || _ph?.allowMutation !== false) && item?.id && !isConjuredPop && typeof update === "function") {
+if ((!_ps || _ph?.allowMutation !== false) && item?.id && !isConjuredPop) {
 const mEq = (m, fn) => { const r = () => update(m, nx => { const t = (nx.equipped || []).find(e => e.id === item.id); if (t) fn(t); }); return _ps && typeof withPlaySurfaceContext === "function" ? withPlaySurfaceContext(_ps, r) : r(); };
 if (stats.canGripTwoHands) popActions.push({ label: "Grip: " + (stats.useTwoHands ? "2H" : "1H"), cls: "swPropChip", onClick: () => mEq("Switched " + item.name + " grip", t => { t.twoHanded = !stats.useTwoHands; }) });
 if (stats.canChooseStrDex || stats.finesse) { const na = stats.ability === "Strength" ? "Dexterity" : "Strength"; popActions.push({ label: "Ability: " + stats.ability, cls: "swPropChip", onClick: () => mEq("Switched " + item.name + " ability", t => { t.useAbility = na; }) }); }
 }
-if ((!_ps || _ph?.allowStatOverride) && popOvKey && typeof openElementOverrideDialog === "function") popActions.push({ label: stats.hasManualOverride ? "Override *" : "Override", cls: "swPropChip" + (stats.hasManualOverride ? " is-adjusted" : ""), onClick: () => openElementOverrideDialog("weapon", popOvKey, popOvLabel, trigger) });
+if ((!_ps || _ph?.allowStatOverride) && popOvKey) popActions.push({ label: stats.hasManualOverride ? "Override *" : "Override", cls: "swPropChip" + (stats.hasManualOverride ? " is-adjusted" : ""), onClick: () => openElementOverrideDialog("weapon", popOvKey, popOvLabel, trigger) });
 }
 const factRows = _buildWeaponBreakdownFactRows(model, profile, session);
+if (opts?.offhandAttacksMax > 1) {
+const srcList = Array.isArray(opts.offhandExtraAttackSources) && opts.offhandExtraAttackSources.length
+? (" (" + opts.offhandExtraAttackSources.join(", ") + ")")
+: "";
+factRows.push(["Bonus Attacks", opts.offhandAttacksMax + " attacks" + srcList]);
+}
 showMathPopover(trigger, name + " calculation", factRows, model.notes.join(" · "), popActions, model.formulas, extraContent);
 }
 
@@ -8386,14 +8870,12 @@ total:(atkStats&&atkStats.toHitDisplay)?String(atkStats.toHitDisplay):fmtSigned(
 const _fmtSbFormula=raw=>{
 const s=String(raw||"").trim();
 if(!s)return "";
-if(typeof parseDiceFormula==="function"&&typeof formatGroupedDamageNotation==="function"){
 try{
 const p=parseDiceFormula(s,{allowSuffix:true});
 if(p&&!p.suffix&&((p.terms&&p.terms.length)||p.bonus!==0)){
 return formatGroupedDamageNotation([{terms:p.terms,bonus:p.bonus}],{includeType:false});
 }
 }catch{}
-}
 return s.replace(/(^|[\s(\/])-(?=\d)/g,"$1\u2212");
 };
 const hits=Array.isArray(a.hits)?a.hits:[];
@@ -8402,7 +8884,7 @@ const dmgTerms =[];
 const totalParts =[];
 const groupedOrder =[];
 const groupedByType=new Map();
-let canGroupAll=typeof parseDiceFormula==="function"&&typeof formatGroupedDamageNotation==="function";
+let canGroupAll=typeof formatGroupedDamageNotation==="function";
 const getSbGroup=rawType=>{
 const display=String(rawType||"").trim();
 const key=display.toLowerCase();
@@ -8529,7 +9011,7 @@ if(!so)return;
 const s=typeof so==="string"?{kind:"statblock",name:so}:so;
 const label=String(s.name||fb||"").trim();
 if(!label)return;
-const key=typeof normalizeName==="function"?normalizeName(label):label.toLowerCase();
+const key=normalizeName(label);
 if(seen.has(key))return;
 seen.add(key);
 sources.push({...s,name:label});
@@ -8543,14 +9025,13 @@ const notes=Array.isArray(atkStats?.modifiers)?[...new Set(atkStats.modifiers.fi
 return{title:name + " calculation",facts,notes,formulas,sources};
 }
 function showStatblockAttackMathPopover(trigger, name, item, opts = {}) {
-if (typeof showMathPopover !== "function") return;
 const model = buildStatblockAttackMathModel(name, item, opts);
 if (!model) return;
 const actions = typeof opts.onFullRules === "function"
 ? [{ label: "Full attack rules", cls: "fullRulesBtn", onClick: () => opts.onFullRules() }]
 : [];
 let extra = null;
-if (model.sources?.length && typeof renderSourceLinks === "function") {
+if (model.sources?.length) {
 extra = document.createElement("div");
 extra.className = "mathPopoverSources";
 appendText(extra, "span", "Sources: ").className = "muted";
@@ -8566,11 +9047,10 @@ function openZeroHpStopperDialog(promptData, trigger = null) {
 }
 function runCrossFeatureTriggers(targetName, triggerEl = null) {
 if (!app?.character?.profile || !app?.character?.session) return false;
-if (typeof resolveCrossFeatureTriggers !== "function") return false;
 const { profile, session } = app.character;
 const triggers = resolveCrossFeatureTriggers(profile, session, targetName);
 if (!triggers.length) return false;
-const interp = text => typeof interpolateRuleTokens === "function" ? interpolateRuleTokens(text || "", profile, session) : (text || "");
+const interp = text => interpolateRuleTokens(text || "", profile, session);
 const { dialog, form, body, confirm } = createModalFrame(targetName + " — Triggers", triggerEl);
 confirm.textContent = "Done";
 for (const trig of triggers) {
@@ -8578,7 +9058,7 @@ const card = appendText(body, "div", "");
 card.className = "castTriggerCard";
 const head = appendText(card, "div", "");
 head.className = "castTriggerHead";
-if (trig.source && typeof createRuleLink === "function") {
+if (trig.source) {
 head.append(createRuleLink(trig.label || trig.sourceName, trig.source, { profile, session }));
 } else {
 appendText(head, "strong", trig.label || trig.sourceName || "Trigger");
@@ -8605,16 +9085,7 @@ resBtn.disabled = atMax;
 syncBtn();
 resBtn.addEventListener("click", () => {
 update("Gained +" + amt + " " + (trig.label || trig.resourceId) + " (" + targetName + ")", (next, prof) => {
-if (typeof executeCrossFeatureTrigger === "function") {
 executeCrossFeatureTrigger(prof, next, trig);
-} else {
-const resNow = characterResources(prof, next).find(r => r.id === trig.resourceId);
-const maxNow = resNow ? resNow.max : 1;
-const curVal = resNow ? resNow.value : 0;
-const curSpent = Math.max(0, maxNow - curVal);
-next.spent = next.spent || {};
-next.spent[trig.resourceId] = Math.max(0, curSpent - amt);
-}
 });
 syncBtn();
 });
@@ -8633,9 +9104,7 @@ effBtn.disabled = active;
 syncEffBtn();
 effBtn.addEventListener("click", () => {
 update("Applied " + effName + " (" + targetName + ")", (next, prof) => {
-if (typeof executeCrossFeatureTrigger === "function") {
 executeCrossFeatureTrigger(prof, next, trig);
-}
 });
 syncEffBtn();
 });
@@ -8718,160 +9187,26 @@ onConfirm(ids, recs);
 });
 dialog.showModal();
 }
-function openSelfOrAllyActionPrompt({ title, ag, auraRad, linkedRes, hasPointCost, agCostPool, agCostAmt, interp, trigger, agEffectMeta, profile: optProfile, session: optSession }) {
-const activeProfile = optProfile || app.character?.profile || null;
-const activeSession = optSession || app.character?.session || null;
-const { dialog, form, body, note, confirm } = createModalFrame(title, trigger || null);
-const selfDesc = interp(ag.selfNote || ag.summary || ("Apply " + title + " to yourself."));
-const allyDesc = interp(ag.allyNote || ag.summary || ("Apply " + title + " to an ally within " + auraRad + "."));
-note("Choose target for " + title + ":");
-
-const recModel = (activeProfile && activeSession && typeof resolveAllyTargetingRecipients === "function")
-? resolveAllyTargetingRecipients(activeProfile, activeSession, {
-targetScope: ag.targetScope || "selfOrAllies"
-})
-: null;
-const hasFlatHeal = ag.damage?.kind === "healing" && Number(ag.damage.flat) > 0 && !Number(ag.damage.diceCount);
-const hasFlatTemp = ag.damage?.kind === "tempHP" && Number(ag.damage.flat) > 0 && !Number(ag.damage.diceCount);
-const hasNonInstantDuration = Boolean(ag.durationSpec && ag.durationSpec.anchor && ag.durationSpec.anchor !== "instant" && ag.durationSpec.anchor !== "onUse");
-
-if (recModel && recModel.hasCompanions && typeof renderAllyRecipientPicker === "function") {
-let picker = null;
-const descEl = _agEl("p", "muted");
-descEl.style.marginTop = "8px";
-const syncUi = () => {
-const recs = picker ? picker.getSelectedRecipients() : [];
-const onlySelf = recs.length === 1 && recs[0].kind === "self";
-descEl.textContent = onlySelf ? selfDesc : allyDesc;
-const lbl = recs.length && typeof formatAllyRecipientSelectionSummary === "function"
-? formatAllyRecipientSelectionSummary(recs)
-: "Target";
-confirm.textContent = "Use (" + lbl + ")";
-};
-picker = renderAllyRecipientPicker(body, recModel, {
-label: recModel.multiSelect ? "Recipients" : "Recipient",
-externalLabel: "Other ally (" + auraRad + ")",
-onChange: syncUi
-});
-body.append(descEl);
-syncUi();
-form.addEventListener("submit", ev => {
-ev.preventDefault();
-const selectedIds = picker.getSelectedIds();
-const selectedRecs = picker.getSelectedRecipients();
-dialog.close();
-const targetTag = selectedRecs.length && typeof formatAllyRecipientSelectionSummary === "function"
-? formatAllyRecipientSelectionSummary(selectedRecs)
-: ("Ally · " + auraRad);
-update("Used " + title + " (" + targetTag + ")", (next, prof) => {
-if (linkedRes && linkedRes.id) {
-next.spent = next.spent || {};
-next.spent[linkedRes.id] = (next.spent[linkedRes.id] || 0) + 1;
-}
-if (hasPointCost && agCostAmt > 0) {
-if (agCostPool === "force") spendForcePoints(next, agCostAmt);
-else if (agCostPool === "tech") spendTechPoints(next, agCostAmt);
-else if (agCostPool === "focus") { next.spent = next.spent || {}; next.spent.focus = (next.spent.focus || 0) + agCostAmt; }
-}
-const doSelf = selectedIds.includes("self");
-const compIds = selectedIds.filter(id => id && id !== "self" && id !== "external");
-let pcEf = null;
-if (doSelf) {
-if (hasFlatHeal) recoverHP(next, Number(ag.damage.flat), hitPointMaximum(prof || activeProfile, next));
-if (hasFlatTemp && typeof setSessionTempHp === "function") setSessionTempHp(next, Number(ag.damage.flat), { name: title, effectName: title });
-if (ag.activeEffect?.name || hasNonInstantDuration) {
-const eName = ag.activeEffect?.name || title;
-pcEf = next.effects.find(e => normalizeName(e.name) === normalizeName(eName)) || null;
-if (!pcEf) {
-pcEf = conditionEntry(eName, 1, false, {
-id: newID(),
-note: selfDesc,
-persistent: false,
-...(agEffectMeta || {})
-});
-next.effects.push(pcEf);
-}
-pcEf.includesExternalAlly = selectedIds.includes("external");
-}
-}
-if (compIds.length && Array.isArray(next.companions) && typeof applyAllyTargetedOutcomeToCompanion === "function") {
-for (const cid of compIds) {
-const comp = next.companions.find(c => String(c?.id) === String(cid));
-if (!comp) continue;
-const outcome = { ...(pcEf?.id ? { ownerEffectId: pcEf.id } : {}) };
-if (hasFlatHeal) outcome.healAmount = Number(ag.damage.flat);
-if (hasFlatTemp) {
-outcome.tempHpAmount = Number(ag.damage.flat);
-outcome.tempHpName = title;
-outcome.tempHpEffectName = title;
-}
-if (ag.activeEffect?.name || hasNonInstantDuration) {
-const eName = ag.activeEffect?.name || title;
-outcome.effectEntry = conditionEntry(eName, 1, false, {
-id: newID(),
-note: allyDesc,
-persistent: false,
-...(agEffectMeta || {})
-});
-}
-if (outcome.healAmount || outcome.tempHpAmount || outcome.effectEntry) {
-applyAllyTargetedOutcomeToCompanion(comp, prof || activeProfile, next, outcome);
-}
-}
-}
-});
-if (typeof runCrossFeatureTriggers === "function") runCrossFeatureTriggers(title, trigger || null);
-});
-dialog.showModal();
-return;
-}
-
-let chosenTarget = "self";
-const targetRow = appendText(body, "div", "");
-targetRow.className = "row wrap";
-targetRow.style.marginTop = "8px";
-const descEl = appendText(body, "p", selfDesc);
-descEl.className = "muted";
-descEl.style.marginTop = "8px";
-const btns = [
-["self", "Self"],
-["allies", "Ally (" + auraRad + ")"]
-].map(([val, lbl]) => {
-const b = appendText(targetRow, "button", lbl);
-b.type = "button";
-b.className = "swPropChip";
-b.setAttribute("aria-pressed", String(val === chosenTarget));
-b.addEventListener("click", () => {
-chosenTarget = val;
-btns.forEach(([v, el]) => el.setAttribute("aria-pressed", String(v === chosenTarget)));
-descEl.textContent = val === "allies" ? allyDesc : selfDesc;
-confirm.textContent = "Use (" + (val === "allies" ? "Ally" : "Self") + ")";
-});
-return [val, b];
-});
-confirm.textContent = "Use (Self)";
-form.addEventListener("submit", ev => {
-ev.preventDefault();
-dialog.close();
-const targetTag = chosenTarget === "allies" ? ("Ally · " + auraRad) : "Self";
-update("Used " + title + " (" + targetTag + ")", next => {
-if (linkedRes && linkedRes.id) {
-next.spent = next.spent || {};
-next.spent[linkedRes.id] = (next.spent[linkedRes.id] || 0) + 1;
-}
-if (hasPointCost && agCostAmt > 0) {
-if (agCostPool === "force") spendForcePoints(next, agCostAmt);
-else if (agCostPool === "tech") spendTechPoints(next, agCostAmt);
-else if (agCostPool === "focus") { next.spent = next.spent || {}; next.spent.focus = (next.spent.focus || 0) + agCostAmt; }
-}
-});
-if (typeof runCrossFeatureTriggers === "function") runCrossFeatureTriggers(title, trigger || null);
-});
-dialog.showModal();
+function openSelfOrAllyActionPrompt(opts) {
+  if (typeof openSelfOrAllyActionPromptImpl === "function") return openSelfOrAllyActionPromptImpl(opts);
+  if (typeof ensurePlaySurfaceLoaded === "function") return ensurePlaySurfaceLoaded().then(() => typeof openSelfOrAllyActionPromptImpl === "function" ? openSelfOrAllyActionPromptImpl(opts) : null);
 }
 
 function openReadyActionDialog(opts = {}) {
   if (typeof openReadyActionDialogImpl === "function") return openReadyActionDialogImpl(opts);
   if (typeof ensurePlaySurfaceLoaded === "function") { ensurePlaySurfaceLoaded().then(() => { if (typeof openReadyActionDialogImpl === "function") openReadyActionDialogImpl(opts); }); }
+  return null;
+}
+
+function openEnterInitiativeDialog(opts = {}) {
+  if (typeof openEnterInitiativeDialogImpl === "function") return openEnterInitiativeDialogImpl(opts);
+  const loadAll = () => Promise.all([typeof ensurePlaySurfaceLoaded === "function" ? ensurePlaySurfaceLoaded() : Promise.resolve(), typeof ensureTurnEconomyLoaded === "function" ? ensureTurnEconomyLoaded() : Promise.resolve()]);
+  loadAll().then(() => { if (typeof openEnterInitiativeDialogImpl === "function") openEnterInitiativeDialogImpl(opts); }).catch(() => {});
+  return null;
+}
+
+function openTriggerChoiceDialog(opts = {}) {
+  if (typeof openTriggerChoiceDialogImpl === "function") return openTriggerChoiceDialogImpl(opts);
+  if (typeof ensurePlaySurfaceLoaded === "function") { ensurePlaySurfaceLoaded().then(() => { if (typeof openTriggerChoiceDialogImpl === "function") openTriggerChoiceDialogImpl(opts); }); }
   return null;
 }

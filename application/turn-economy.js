@@ -72,6 +72,18 @@ function _teFiniteOrNull(v) {
   return Number.isFinite(n) ? n : null;
 }
 
+function _teProficiencyBonus(profile, fallback = 0) {
+  if (!profile || typeof profile !== "object") return fallback;
+  const direct = _teFiniteOrNull(profile.proficiency)
+    ?? _teFiniteOrNull(profile.proficiencyBonus)
+    ?? _teFiniteOrNull(profile.statblock?.pb)
+    ?? _teFiniteOrNull(profile.statblock?.proficiency);
+  if (direct !== null && direct > 0) return Math.trunc(direct);
+  const lvl = _teFiniteOrNull(profile.level);
+  if (lvl !== null && lvl > 0) return Math.ceil(lvl / 4) + 1;
+  return fallback;
+}
+
 function _teNormName(raw) {
   if (typeof normalizeName === "function") return normalizeName(raw);
   return String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
@@ -90,7 +102,9 @@ function _teNormalizeSlot(slot) {
   if (!raw) return "";
   if (raw === "action" || raw === "actions" || raw === "1 action" || raw === "combat.action") return "action";
   if (raw === "attack" || raw === "attacks" || raw === "weapon" || raw === "weapon-attack") return "attack";
+  if (raw === "attackforgo" || raw === "attack-forgo" || raw === "attack_forgo" || raw === "forgoattack") return "attackForgo";
   if (raw === "bonus" || raw === "bonus action" || raw === "bonusaction" || raw === "1 bonus action" || raw === "combat.bonus") return "bonus";
+  if (raw === "bonusattack" || raw === "bonus-attack" || raw === "bonus_attack" || raw === "offhandattack" || raw === "offhand-attack") return "bonusAttack";
   if (raw === "reaction" || raw === "reactions" || raw === "1 reaction" || raw === "combat.reaction") return "reaction";
   if (raw === "extraaction" || raw === "extra-action" || raw === "extra_action" || raw === "actionsurge" || raw === "action surge") return "extraAction";
   if (raw === "objectinteraction" || raw === "object_interaction" || raw === "object-interaction" || raw === "oi") return "objectInteraction";
@@ -108,7 +122,7 @@ function _teNormalizeSlot(slot) {
 function _teInterpolate(text, profile, session, opts = null) {
   const raw = String(text || "").trim();
   if (!raw) return "";
-  if (typeof interpolateRuleTokens === "function" && profile) {
+  if (profile) {
     try { return interpolateRuleTokens(raw, profile, session || {}, opts || undefined); } catch {}
   }
   return raw;
@@ -149,6 +163,10 @@ function normalizeReadiedAction(raw) {
     if (typeof raw.weaponId === "string" && raw.weaponId.trim()) out.weaponId = raw.weaponId.trim();
     out.weaponName = String(raw.weaponName || actionName).trim();
     if (typeof raw.attackMode === "string" && raw.attackMode.trim()) out.attackMode = raw.attackMode.trim();
+    if (typeof raw.statblockActionName === "string" && raw.statblockActionName.trim()) {
+      out.statblockActionName = raw.statblockActionName.trim();
+    }
+    if (raw.isUnarmed === true) out.isUnarmed = true;
   } else if (kind === "actionGrant") {
     if (typeof raw.actionGrantId === "string" && raw.actionGrantId.trim()) out.actionGrantId = raw.actionGrantId.trim();
     out.actionGrantName = String(raw.actionGrantName || actionName).trim();
@@ -194,6 +212,13 @@ function createDefaultTurnEconomy(reactionUsed = false) {
     bonusActionsSpent: 0,
     attacksUsedInAction: 0,
     attackActionActive: false,
+    forgoneAttacks: 0,
+    bonusMoveFeet: 0,
+    noOpportunityAttacksMoveFeet: 0,
+    bonusUpgradeMoveFeet: 0,
+    bonusUpgradeNoOaMoveFeet: 0,
+    bonusAttacksUsed: 0,
+    bonusAttackActive: false,
     reactionUsed: Boolean(reactionUsed),
     reactionsSpentThisRound: reactionUsed ? 1 : 0,
     lastReactionTurnStamp: "",
@@ -202,6 +227,7 @@ function createDefaultTurnEconomy(reactionUsed = false) {
     leveledTurnPowerCast: false,
     bonusPowerCast: false,
     leveledActionPowerCast: false,
+    dashCount: 0,
     dashed: false,
     disengaged: false,
     dodging: false,
@@ -221,6 +247,7 @@ function normalizeTurnEconomy(raw, fallbackReactionUsed = false) {
   const leveledTurnPowerCast = Boolean(src.leveledTurnPowerCast || leveledActionPowerCast);
   const objectInteractionCount = _teInt(src.objectInteractionCount, src.objectInteractionUsed ? 1 : 0, 0);
   const objectInteractionUsed = Boolean(src.objectInteractionUsed || objectInteractionCount > 0);
+  const dashCount = _teInt(src.dashCount, src.dashed ? 1 : 0, 0);
 
   const cleanCountMap = obj => {
     const out = {};
@@ -239,6 +266,13 @@ function normalizeTurnEconomy(raw, fallbackReactionUsed = false) {
     bonusActionsSpent: _teInt(src.bonusActionsSpent, 0, 0),
     attacksUsedInAction: _teInt(src.attacksUsedInAction, 0, 0),
     attackActionActive: Boolean(src.attackActionActive),
+    forgoneAttacks: _teInt(src.forgoneAttacks, 0, 0),
+    bonusMoveFeet: _teInt(src.bonusMoveFeet, 0, 0),
+    noOpportunityAttacksMoveFeet: _teInt(src.noOpportunityAttacksMoveFeet, 0, 0),
+    bonusUpgradeMoveFeet: _teInt(src.bonusUpgradeMoveFeet, 0, 0),
+    bonusUpgradeNoOaMoveFeet: _teInt(src.bonusUpgradeNoOaMoveFeet, 0, 0),
+    bonusAttacksUsed: _teInt(src.bonusAttacksUsed, 0, 0),
+    bonusAttackActive: Boolean(src.bonusAttackActive),
     reactionUsed,
     reactionsSpentThisRound: src.reactionsSpentThisRound !== undefined
       ? _teInt(src.reactionsSpentThisRound, reactionUsed ? 1 : 0, 0)
@@ -249,7 +283,8 @@ function normalizeTurnEconomy(raw, fallbackReactionUsed = false) {
     leveledTurnPowerCast,
     bonusPowerCast,
     leveledActionPowerCast,
-    dashed: Boolean(src.dashed),
+    dashCount,
+    dashed: dashCount > 0,
     disengaged: Boolean(src.disengaged),
     dodging: Boolean(src.dodging),
     readiedAction: normalizeReadiedAction(src.readiedAction),
@@ -283,11 +318,15 @@ function normalizeTurnEconomy(raw, fallbackReactionUsed = false) {
 
 function resetActorTurnEconomyPure(rawTurnEconomy = null, opts = {}) {
   const prev = normalizeTurnEconomy(rawTurnEconomy, false);
-  const preserveReaction = Boolean(opts?.preserveInitiativeReaction && prev.reactionUsed);
-  const next = createDefaultTurnEconomy(preserveReaction);
+  const hasPrevReaction = Boolean(prev.reactionUsed || prev.reactionsSpentThisRound > 0);
+  const preserveReaction = Boolean(opts?.preserveInitiativeReaction && hasPrevReaction);
+  const next = createDefaultTurnEconomy(Boolean(preserveReaction && prev.reactionUsed));
   if (preserveReaction) {
-    next.reactionsSpentThisRound = Math.max(1, prev.reactionsSpentThisRound || 1);
+    next.reactionsSpentThisRound = Math.max(prev.reactionUsed ? 1 : 0, prev.reactionsSpentThisRound || 0);
     next.lastReactionTurnStamp = prev.lastReactionTurnStamp || "";
+  }
+  if (opts?.preserveInitiativeReaction && prev.specialReactionsSpentByPool && Object.keys(prev.specialReactionsSpentByPool).length) {
+    next.specialReactionsSpentByPool = _teClone(prev.specialReactionsSpentByPool);
   }
   return next;
 }
@@ -438,7 +477,7 @@ function tickActorSessionEffectsPure(profile, session, boundary = "startOfTurn",
           boundary
         });
         expiredForOnEnd.push(ef);
-        if ((ef.concentration || ef.fromConcentration) && typeof endConcentration === "function") {
+        if ((ef.concentration || ef.fromConcentration)) {
           const liveConc = _teNormName(nextSession.concentration);
           const liveConc2 = _teNormName(nextSession.concentration2);
           const efNorm = _teNormName(ef.name);
@@ -455,7 +494,7 @@ function tickActorSessionEffectsPure(profile, session, boundary = "startOfTurn",
 
   nextSession.effects = kept;
 
-  if (expiredForOnEnd.length && typeof applyEffectOnEndTriggers === "function") {
+  if (expiredForOnEnd.length) {
     for (const ef of expiredForOnEnd) {
       const res = applyEffectOnEndTriggers(nextSession, profile || null, ef, "expired", { seenKeys: seenOnEndKeys });
       if (Array.isArray(res) && res.length) onEndResults.push(...res);
@@ -474,7 +513,7 @@ function collectActorDueTurnTriggers(profile, session, timing = "startOfTurn", o
   const effects = Array.isArray(session.effects) ? session.effects : [];
 
   const interpTriggerNote = (tr, fallbackNote = "") => {
-    if (typeof resolveTurnTriggerText === "function" && tr) {
+    if (tr) {
       try {
         const s = resolveTurnTriggerText(tr, profile || null, session, opts);
         if (s) return s;
@@ -575,9 +614,9 @@ function collectActorDueTurnTriggers(profile, session, timing = "startOfTurn", o
   }
 
   // 3. Start-of-turn resourcePool recharge reminders ("zeroMove" pools with spent > 0)
-  if (timing === "startOfTurn" && profile && typeof collectCharacterEffects === "function") {
+  if (timing === "startOfTurn" && profile) {
     const allEffs = collectCharacterEffects(profile, session) || [];
-    const resList = typeof characterResources === "function" ? (characterResources(profile, session) || []) : [];
+    const resList = characterResources(profile, session) || [];
     const resById = new Map(resList.filter(r => r && r.id).map(r => [r.id, r]));
     for (const ef of allEffs) {
       if (!ef || ef.type !== "resourcePool" || !ef.id) continue;
@@ -627,14 +666,14 @@ function _teCollectKnownPowerNames(profile, session) {
   if (Array.isArray(session?.forcePowers)) session.forcePowers.forEach(add);
   if (Array.isArray(session?.techPowers)) session.techPowers.forEach(add);
   if (Array.isArray(session?.customPowers)) session.customPowers.forEach(add);
-  if (profile && typeof castingStats === "function") {
+  if (profile) {
     try {
       const cs = castingStats(profile, session || {});
       if (Array.isArray(cs?.forceKnown)) cs.forceKnown.forEach(add);
       if (Array.isArray(cs?.techKnown)) cs.techKnown.forEach(add);
     } catch {}
   }
-  if (profile && typeof collectCharacterEffects === "function") {
+  if (profile) {
     const all = collectCharacterEffects(profile, session || {}) || [];
     for (const ef of all) {
       if (ef && ef.type === "grantPower" && ef.power) add(ef.power);
@@ -667,9 +706,7 @@ function seedActorCombatStartEffectsPure(profile, session, opts = {}) {
   if (!nextSession.spent || typeof nextSession.spent !== "object") nextSession.spent = {};
   if (!Array.isArray(nextSession.effects)) nextSession.effects = [];
 
-  const allEffs = typeof collectCharacterEffects === "function"
-    ? (collectCharacterEffects(profile, nextSession) || [])
-    : [];
+  const allEffs = collectCharacterEffects(profile, nextSession) || [];
 
   // 1. Recharge resourcePool(recharge: "initiative")
   const initPoolIds = new Set();
@@ -678,7 +715,7 @@ function seedActorCombatStartEffectsPure(profile, session, opts = {}) {
       initPoolIds.add(String(ef.id));
     }
   }
-  const resList = typeof characterResources === "function" ? (characterResources(profile, nextSession) || []) : [];
+  const resList = characterResources(profile, nextSession) || [];
   for (const pool of resList) {
     if (!pool || !pool.id) continue;
     const isInit = initPoolIds.has(pool.id) || String(pool.resetOn || pool.recharge || "").toLowerCase() === "initiative";
@@ -753,7 +790,7 @@ function collectActorInitiativeTriggers(profile, session, opts = {}) {
   const econ = opts.economy || resolveActorTurnEconomy(profile, sess, sess.playerCombat?.turnEconomy || null, opts);
   const canReactNow = Boolean(econ.canReaction);
 
-  const resList = typeof characterResources === "function" ? (characterResources(profile, sess) || []) : [];
+  const resList = characterResources(profile, sess) || [];
   const findPool = (idOrPool, fallbackName = "") => {
     const want = String(idOrPool || "").trim();
     if (want === "force") return resList.find(r => r && r.id === "forcePoints") || null;
@@ -846,7 +883,7 @@ function collectActorInitiativeTriggers(profile, session, opts = {}) {
   }
 
   // 2. Granted Actions / Reactions / Free Features with onRollInitiative | onCombatStart | onFirstTurn
-  const granted = typeof resolveGrantedActions === "function" ? (resolveGrantedActions(profile, sess) || []) : [];
+  const granted = resolveGrantedActions(profile, sess) || [];
   for (const g of granted) {
     if (!g || typeof g !== "object") continue;
     const evs = Array.isArray(g.triggerEvents) && g.triggerEvents.length
@@ -920,6 +957,442 @@ function collectActorInitiativeTriggers(profile, session, opts = {}) {
   return triggers;
 }
 
+/* ---------- 4b. Pure Initiative Roll-Math Projection & Shared Trigger Execution (Pass M7p.49d2) ---------- */
+
+function _teParseInitDiceEntry(rawStr) {
+  const raw = String(rawStr || "").trim();
+  if (!raw) return null;
+  let expr = raw;
+  let source = "";
+  const parenMatch = raw.match(/^([^()]+?)\s*\(([^()]+)\)\s*$/);
+  if (parenMatch) {
+    expr = parenMatch[1].trim();
+    source = parenMatch[2].trim();
+  }
+  const neg = expr.startsWith("-") || expr.startsWith("\u2212");
+  const body = expr.replace(/^[+\u2212-]\s*/, "").trim();
+  if (!body) return null;
+  const cleanDie = body.replace(/\s+/g, "");
+  return {
+    die: (neg ? "\u2212" : "+") + cleanDie,
+    unsignedDie: cleanDie,
+    neg,
+    source,
+    raw
+  };
+}
+
+function _teActorHasNoSurprise(profile, session) {
+  const sources = [];
+  if (!profile || typeof profile !== "object") return { noSurprise: false, sources };
+  const sess = session || {};
+  if (typeof resolveDefenseEffects === "function") {
+    const def = resolveDefenseEffects(profile, sess);
+    for (const ct of (Array.isArray(def?.combatTraits) ? def.combatTraits : [])) {
+      if (ct && ct.kind === "noSurprise") {
+        sources.push(String(ct.source?.name || ct.label || "Cannot be surprised"));
+      }
+    }
+  }
+  if (!sources.length && typeof collectCharacterEffects === "function") {
+    for (const ef of (collectCharacterEffects(profile, sess) || [])) {
+      if (ef && ef.type === "combatTrait" && ef.kind === "noSurprise") {
+        sources.push(String(ef.source?.name || "Cannot be surprised"));
+      }
+    }
+  }
+  const deduped = [...new Set(sources.filter(Boolean))];
+  return { noSurprise: deduped.length > 0, sources: deduped };
+}
+
+function _teSignedUnicode(n) {
+  const v = Number.isFinite(Number(n)) ? Math.trunc(Number(n)) : 0;
+  return v < 0 ? ("\u2212" + Math.abs(v)) : ("+" + v);
+}
+
+function _teFmtEqTerm(val, isFirst) {
+  const v = Number.isFinite(Number(val)) ? Math.trunc(Number(val)) : 0;
+  if (isFirst) return v < 0 ? ("\u2212" + Math.abs(v)) : ("+" + v);
+  return v < 0 ? (" \u2212 " + Math.abs(v)) : (" + " + v);
+}
+
+function projectInitiativeRollMath(profile, session, opts = {}) {
+  const sess = session && typeof session === "object" ? session : {};
+  const isSb = Boolean(profile?.isStatblock || (typeof isStatblockProfile === "function" && profile && isStatblockProfile(profile)));
+  const cond = (profile && typeof conditionState === "function") ? conditionState(sess, profile) : {};
+  const armor = (profile && !isSb && typeof armorStats === "function") ? armorStats(profile, sess) : null;
+  const scores = (profile && typeof effectiveScores === "function")
+    ? effectiveScores(profile, sess)
+    : (profile?.scores || profile?.abilities || profile?.statblock?.abilities || {});
+  const modOf = ab => {
+    if (profile && typeof effectiveModifier === "function") return effectiveModifier(profile, sess, ab, cond);
+    const sc = Number(scores?.[ab] ?? 10);
+    return Math.floor((sc - 10) / 2);
+  };
+
+  const initEff = (profile && typeof resolveInitiativeEffects === "function")
+    ? resolveInitiativeEffects(profile, sess)
+    : { bonus: 0, advantage: false, advantageSources: [], proficiency: false, proficiencySources: [], halfProficiency: false, halfProficiencySources: [], abilityAdds: [], abilityOverrides: [], dice: [], notes: [], sources: [] };
+  const traits = (profile && typeof characterTraits === "function") ? characterTraits(profile, sess) : {};
+  const effMods = (profile && typeof activeEffectModifiers === "function") ? activeEffectModifiers(profile, sess) : {};
+  const noSurpInfo = _teActorHasNoSurprise(profile, sess);
+  const noSurprise = Boolean(noSurpInfo.noSurprise || traits?.alert);
+  const noSurpriseSources = noSurpInfo.sources.length
+    ? noSurpInfo.sources
+    : (traits?.alert ? ["Alert"] : []);
+
+  const dexMod = modOf("Dexterity");
+  let initAbility = "Dexterity";
+  let effInitMod = dexMod;
+  let overrideSource = "";
+  for (const ov of (Array.isArray(initEff.abilityOverrides) ? initEff.abilityOverrides : [])) {
+    const ab = String(ov?.ability || "").trim();
+    if (!ab) continue;
+    const isForceAb = ab.toLowerCase() === "forcecasting";
+    let resolvedAb = ab;
+    let cand = dexMod;
+    if (isForceAb) {
+      const wisM = modOf("Wisdom");
+      const chaM = modOf("Charisma");
+      const csAb = (typeof castingStats === "function") ? castingStats(profile, sess)?.forceAbility : "";
+      if (csAb && csAb !== "Wisdom" && csAb !== "Charisma") {
+        resolvedAb = csAb;
+        cand = modOf(csAb);
+      } else {
+        resolvedAb = chaM > wisM ? "Charisma" : "Wisdom";
+        cand = Math.max(wisM, chaM);
+      }
+    } else {
+      cand = modOf(resolvedAb);
+    }
+    if (ov.mode === "replace" || cand > effInitMod) {
+      effInitMod = cand;
+      initAbility = resolvedAb;
+      overrideSource = String(ov.source || "Feature");
+    }
+  }
+
+  const prof = Math.max(0, _teInt(profile?.proficiency ?? profile?.statblock?.proficiency, 2));
+  const hasFullProf = Boolean(!isSb && (traits?.alert || initEff.proficiency));
+  const hasHalfProf = Boolean(!isSb && !hasFullProf && (traits?.isSentinel || initEff.halfProficiency));
+  const effInitProf = hasFullProf ? prof : (hasHalfProf ? Math.floor(prof / 2) : 0);
+  const proficiencyMode = hasFullProf ? "full" : (hasHalfProf ? "half" : "none");
+  const proficiencySource = hasFullProf
+    ? (initEff.proficiencySources?.[0]?.label || (traits?.alert ? "Alert" : "Proficiency"))
+    : (hasHalfProf ? (initEff.halfProficiencySources?.[0]?.label || "Led by the Force") : "");
+
+  const abilityAdds = [];
+  let effInitAbilityAdd = 0;
+  for (const a of (Array.isArray(initEff.abilityAdds) ? initEff.abilityAdds : [])) {
+    if (!a || !a.ability) continue;
+    const rawAbMod = modOf(a.ability);
+    const val = Math.max(Number.isFinite(a.minBonus) ? a.minBonus : -Infinity, rawAbMod);
+    effInitAbilityAdd += val;
+    abilityAdds.push({ ability: String(a.ability), value: val, source: String(a.source || "Feature") });
+  }
+
+  const profileBonus = Number(profile?.initiativeBonus) || 0;
+  const effFlatBonus = Number(effMods?.initiativeFlatBonus) || 0;
+  const initEffBonus = Number(initEff.bonus) || 0;
+  const manualInitMod = Number(sess.statModifiers?.initiative) || 0;
+  const extraFlat = Number(opts.bonusFlat) || 0;
+
+  let flatBonus = 0;
+  let hasOverride = false;
+  if (profile?.initiativeOverride !== undefined && profile?.initiativeOverride !== null) {
+    hasOverride = true;
+    flatBonus = Math.trunc(Number(profile.initiativeOverride) + effFlatBonus + initEffBonus + effInitAbilityAdd + manualInitMod + extraFlat);
+  } else if (isSb && Number.isFinite(Number(profile?.statblock?.initiative))) {
+    hasOverride = true;
+    flatBonus = Math.trunc(Number(profile.statblock.initiative) + effFlatBonus + initEffBonus + effInitAbilityAdd + manualInitMod + extraFlat);
+  } else {
+    flatBonus = Math.trunc(effInitMod + effInitProf + profileBonus + effFlatBonus + initEffBonus + effInitAbilityAdd + manualInitMod + extraFlat);
+  }
+
+  // Parse bonus dice from resolveInitiativeEffects().dice + opts.bonusDice
+  const parsedDice = [];
+  for (const rawD of (Array.isArray(initEff.dice) ? initEff.dice : [])) {
+    const p = _teParseInitDiceEntry(rawD);
+    if (p) parsedDice.push(p);
+  }
+  for (const rawD of (Array.isArray(opts.bonusDice) ? opts.bonusDice : [])) {
+    const p = _teParseInitDiceEntry(rawD);
+    if (p) parsedDice.push(p);
+  }
+  const bonusDiceTokens = parsedDice.map(d => d.die);
+
+  const totalDisplay = typeof formatToHitDisplay === "function"
+    ? formatToHitDisplay(flatBonus, bonusDiceTokens)
+    : _teSignedUnicode(flatBonus);
+
+  // Build canonical formulaRule & formulaEq (CV-24 full ability names, Unicode minus)
+  const ruleParts = [];
+  const eqParts = [];
+  if (hasOverride) {
+    const baseVal = profile?.initiativeOverride !== undefined && profile?.initiativeOverride !== null
+      ? Number(profile.initiativeOverride)
+      : Number(profile?.statblock?.initiative || 0);
+    ruleParts.push("Initiative Base");
+    eqParts.push(_teFmtEqTerm(baseVal, true));
+  } else {
+    ruleParts.push(overrideSource ? (initAbility + " (" + overrideSource + ")") : initAbility);
+    eqParts.push(_teFmtEqTerm(effInitMod, true));
+    if (effInitProf !== 0) {
+      ruleParts.push(hasFullProf ? "Proficiency" : "\u00bd Proficiency");
+      eqParts.push(_teFmtEqTerm(effInitProf, false));
+    }
+    if (profileBonus !== 0) {
+      ruleParts.push("Feature Bonus");
+      eqParts.push(_teFmtEqTerm(profileBonus, false));
+    }
+  }
+  for (const aa of abilityAdds) {
+    ruleParts.push(aa.ability + (aa.source ? (" (" + aa.source + ")") : ""));
+    eqParts.push(_teFmtEqTerm(aa.value, false));
+  }
+  if (effFlatBonus !== 0) {
+    ruleParts.push("Active Effect");
+    eqParts.push(_teFmtEqTerm(effFlatBonus, false));
+  }
+  if (initEffBonus !== 0) {
+    ruleParts.push("Initiative Bonus");
+    eqParts.push(_teFmtEqTerm(initEffBonus, false));
+  }
+  if (manualInitMod !== 0) {
+    ruleParts.push("Manual");
+    eqParts.push(_teFmtEqTerm(manualInitMod, false));
+  }
+  if (extraFlat !== 0) {
+    ruleParts.push("Situational");
+    eqParts.push(_teFmtEqTerm(extraFlat, false));
+  }
+  for (const pd of parsedDice) {
+    ruleParts.push(pd.source || pd.unsignedDie);
+    eqParts.push((pd.neg ? " \u2212 " : " + ") + pd.unsignedDie);
+  }
+
+  const formulaRule = ruleParts.join(" + ");
+  const formulaEq = eqParts.join("");
+
+  // Roll mode: checkMode + effMods.initiativeAdv + initEff.advantage + 5.5e surprise/ambush + Inspiration
+  const advSources = [];
+  const disSources = [];
+  const pushSplit = (arr, raw) => {
+    if (!raw) return;
+    const parts = Array.isArray(raw) ? raw : String(raw).split(/,\s*/);
+    for (const s of parts) {
+      const clean = String(s || "").trim();
+      if (clean && !arr.includes(clean)) arr.push(clean);
+    }
+  };
+  if (profile && typeof checkMode === "function") {
+    const cm = checkMode(profile, sess, initAbility, null, armor);
+    pushSplit(advSources, cm?.advantage);
+    pushSplit(disSources, cm?.disadvantage);
+  }
+  if (effMods?.initiativeAdv) pushSplit(advSources, "Active power");
+  if (initEff.advantage) {
+    const srcList = (Array.isArray(initEff.advantageSources) && initEff.advantageSources.length)
+      ? initEff.advantageSources
+      : ["Feature"];
+    pushSplit(advSources, srcList);
+  }
+
+  const surpriseRuleMode = String(opts.surpriseRuleMode || "sw5e-raw").trim();
+  const surprised = Boolean(opts.surprised && !noSurprise);
+  const ambushing = Boolean(opts.ambushing);
+  if (surpriseRuleMode === "5.5e" || surpriseRuleMode === "5e-2024") {
+    if (surprised) pushSplit(disSources, "Surprised (5.5e)");
+    if (ambushing) pushSplit(advSources, "Ambushing (5.5e)");
+  }
+
+  const canInspire = typeof canSpendInspiration === "function" ? Boolean(canSpendInspiration(profile, sess)) : false;
+  const spendInspiration = Boolean(opts.spendInspiration && canInspire);
+  if (spendInspiration) pushSplit(advSources, "Inspiration");
+
+  const hasAdv = advSources.length > 0;
+  const hasDis = disSources.length > 0;
+  const rollMode = hasAdv && hasDis ? "straight" : (hasAdv ? "advantage" : (hasDis ? "disadvantage" : "normal"));
+  const rollModeLabel = rollMode === "straight"
+    ? ("Straight roll (" + advSources.join(", ") + " vs. " + disSources.join(", ") + ")")
+    : (rollMode === "advantage"
+      ? ("Advantage (" + advSources.join(", ") + ")")
+      : (rollMode === "disadvantage"
+        ? ("Disadvantage (" + disSources.join(", ") + ")")
+        : "Normal roll"));
+
+  return {
+    ability: initAbility,
+    abilityMod: effInitMod,
+    proficiencyBonus: effInitProf,
+    proficiencyMode,
+    proficiencySource,
+    abilityAdds,
+    flatBonus,
+    bonusDice: parsedDice,
+    bonusDiceTokens,
+    totalDisplay,
+    formulaRule,
+    formulaEq,
+    rollMode,
+    rollModeLabel,
+    advantage: hasAdv,
+    disadvantage: hasDis,
+    advantageSources: advSources,
+    disadvantageSources: disSources,
+    canSpendInspiration: canInspire,
+    spendInspiration,
+    noSurprise,
+    noSurpriseSources,
+    surprised,
+    ambushing,
+    surpriseRuleMode,
+    notes: Array.isArray(initEff.notes) ? [...initEff.notes] : [],
+    sources: Array.isArray(initEff.sources) ? [...initEff.sources] : []
+  };
+}
+
+function executeActorInitiativeTriggerPure(profile, session, trigger, opts = {}) {
+  const nextSession = opts.mutateInPlace ? (session || {}) : _teClone(session || {});
+  if (!trigger || typeof trigger !== "object") {
+    return { ok: false, blockedReason: "Invalid trigger", nextSession };
+  }
+  const grant = trigger.grant || null;
+  const pc = nextSession.playerCombat || null;
+  const isSurprised = Boolean(opts.surprised !== undefined ? opts.surprised : pc?.surprised);
+  const noSurprise = _teActorHasNoSurprise(profile, nextSession).noSurprise;
+  if ((grant?.requiresNotSurprised || trigger.isReaction) && isSurprised && !noSurprise) {
+    return {
+      ok: false,
+      blockedReason: trigger.isReaction ? "Cannot take a Reaction while Surprised" : "Cannot use while Surprised",
+      nextSession
+    };
+  }
+
+  // Spend Reaction if trigger requires a reaction
+  if (trigger.isReaction && pc?.turnEconomy && typeof spendActorTurnSlotPure === "function") {
+    const reactionsPerRound = Math.max(1, _teInt(opts.reactionsPerRound, 1, 1));
+    const curRxSpent = Math.max(0, _teInt(pc.turnEconomy.reactionsSpentThisRound, (pc.turnEconomy.reactionUsed || nextSession.reactionUsed) ? 1 : 0));
+    if (curRxSpent >= reactionsPerRound) {
+      return { ok: false, blockedReason: "Reaction already spent", nextSession };
+    }
+    const spentRx = spendActorTurnSlotPure(pc.turnEconomy, "reaction", {
+      turnStamp: "pc:" + _teInt(pc.turnSeq, 1, 1),
+      reactionsPerRound
+    });
+    if (!spentRx || !spentRx.ok) {
+      return { ok: false, blockedReason: spentRx?.reason || "Reaction unavailable", nextSession };
+    }
+    pc.turnEconomy = spentRx.turnEconomy;
+    nextSession.reactionUsed = Boolean(spentRx.turnEconomy.reactionUsed);
+  }
+
+  // Spend point pool or linked resource
+  if (trigger.pointPool && Number(trigger.pointCost) > 0) {
+    const poolKind = String(trigger.pointPool).toLowerCase();
+    const amt = Math.max(1, _teInt(trigger.pointCost, 1, 1));
+    if (poolKind === "force") {
+      spendForcePoints(nextSession, amt, 0, profile);
+    } else if (poolKind === "tech") {
+      spendTechPoints(nextSession, amt, 0, profile);
+    } else if (poolKind === "superiority") {
+      nextSession.superiorityUsed = (Number(nextSession.superiorityUsed) || 0) + amt;
+    } else {
+      nextSession.spent = nextSession.spent || {};
+      nextSession.spent[poolKind] = (Number(nextSession.spent[poolKind]) || 0) + amt;
+    }
+  } else if (trigger.resourceId) {
+    const amt = Math.max(1, _teInt(trigger.costAmount ?? grant?.cost?.amount, 1, 1));
+    nextSession.spent = nextSession.spent || {};
+    nextSession.spent[trigger.resourceId] = (Number(nextSession.spent[trigger.resourceId]) || 0) + amt;
+  }
+
+  const appliedTargets = [];
+  let delegatedActionName = "";
+  const targetScope = String(trigger.targetScope || grant?.targetScope || "self").trim();
+  const targetCompIds = Array.isArray(opts.targetCompanionIds) ? opts.targetCompanionIds.map(String).filter(Boolean) : [];
+  const includesSelf = opts.includesSelf !== undefined
+    ? Boolean(opts.includesSelf)
+    : (targetScope !== "allies" || !targetCompIds.length);
+
+  // Handle delegated action triggers (e.g. Critical Analysis on Roll Initiative)
+  let effectiveGrant = grant;
+  if (grant?.resolutionKind === "delegated" && grant.delegateActionName) {
+    const wantKey = _teNormName(grant.delegateActionName);
+    const allGrants = resolveGrantedActions(profile, nextSession) || [];
+    const match = allGrants.find(g => g && _teNormName(g.name || g.title) === wantKey);
+    delegatedActionName = String(match?.name || grant.delegateActionName);
+    if (match?.grant?.toggleEffect) effectiveGrant = match.grant;
+  }
+
+  const stampEffectOnTarget = (targetSess, targetProf, targetLabel, isCompanionTarget) => {
+    if (!targetSess) return;
+    if (effectiveGrant?.toggleEffect?.name && typeof applyToggleEffectGrant === "function") {
+      applyToggleEffectGrant(targetSess, effectiveGrant, {
+        profile: targetProf || profile,
+        fallbackTitle: trigger.name || effectiveGrant.name || "Initiative Trigger"
+      });
+      if (isCompanionTarget && Array.isArray(targetSess.effects) && targetSess.effects.length) {
+        const last = targetSess.effects[targetSess.effects.length - 1];
+        if (last && typeof last === "object") {
+          last.sourceActorId = "pc";
+          if (!last.source) last.source = trigger.source?.name || trigger.name || "Ally";
+        }
+      }
+      appliedTargets.push(targetLabel);
+    } else if (isCompanionTarget || effectiveGrant?.resolutionKind === "selfToggle") {
+      targetSess.effects = Array.isArray(targetSess.effects) ? targetSess.effects : [];
+      const effName = String(trigger.name || effectiveGrant?.name || "Initiative Effect").trim();
+      const normEff = _teNormName(effName);
+      targetSess.effects = targetSess.effects.filter(e => !e || _teNormName(e.name) !== normEff);
+      const entry = {
+        id: (isCompanionTarget ? "init-ally-" : "init-self-") + normEff.replace(/[^a-z0-9]+/g, "-") + "-" + Date.now().toString(36),
+        name: effName,
+        active: true,
+        note: String(trigger.summary || ""),
+        source: String(trigger.source?.name || effName),
+        durationSpec: effectiveGrant?.durationSpec ? _teClone(effectiveGrant.durationSpec) : null
+      };
+      if (isCompanionTarget) entry.sourceActorId = "pc";
+      else entry.target = "self";
+      targetSess.effects.push(entry);
+      appliedTargets.push(targetLabel);
+    }
+  };
+
+  if (includesSelf) {
+    stampEffectOnTarget(nextSession, profile, "Self", false);
+  }
+  if (targetCompIds.length && Array.isArray(nextSession.companions)) {
+    for (const cid of targetCompIds) {
+      const comp = nextSession.companions.find(c => c && String(c.id) === cid);
+      if (!comp) continue;
+      const compProf = comp.statblock ? { isStatblock: true, isCompanion: true, statblock: comp.statblock } : null;
+      stampEffectOnTarget(comp, compProf, String(comp.name || "Companion"), true);
+    }
+  }
+
+  // Auto-dismiss trigger prompt on playerCombat so it does not re-prompt in #playerTurnPromptBanner
+  if (pc && trigger.id) {
+    const cur = new Set(Array.isArray(pc.dismissedPromptIds) ? pc.dismissedPromptIds : []);
+    cur.add(String(trigger.id));
+    pc.dismissedPromptIds = [...cur];
+  }
+
+  const label = (effectiveGrant?.toggleEffect ? "Activated " : "Used ") + String(trigger.name || "Initiative Trigger")
+    + (delegatedActionName ? (" (" + delegatedActionName + ")") : "")
+    + (appliedTargets.length && targetCompIds.length ? (" -> " + appliedTargets.join(", ")) : "");
+
+  return {
+    ok: true,
+    triggerId: String(trigger.id || ""),
+    label,
+    appliedTargets,
+    delegatedActionName,
+    nextSession
+  };
+}
+
 /* ---------- 5. Shared Pure Turn-Economy Evaluator ---------- */
 
 function _teEvalSpecialReactionPoolCount(tr, profile, session) {
@@ -931,16 +1404,14 @@ function _teEvalSpecialReactionPoolCount(tr, profile, session) {
   }
   const formula = String(tr.countFormula || "").trim();
   if (formula) {
+    const lowerF = formula.toLowerCase();
+    if (lowerF === "{prof}" || lowerF === "{proficiency}") {
+      const pb = _teProficiencyBonus(profile, 2);
+      if (Number.isFinite(pb) && pb > 0) return Math.trunc(pb);
+    }
     const resolved = _teInterpolate(formula, profile, session);
     const parsed = Number.parseInt(String(resolved).trim(), 10);
     if (Number.isFinite(parsed) && parsed > 0) return parsed;
-    const lowerF = formula.toLowerCase();
-    if (lowerF === "{prof}" || lowerF === "{proficiency}") {
-      const pb = (typeof proficiencyBonus === "function" && profile)
-        ? Number(proficiencyBonus(profile))
-        : Number(profile?.proficiencyBonus || profile?.statblock?.pb || 2);
-      if (Number.isFinite(pb) && pb > 0) return Math.trunc(pb);
-    }
   }
   return 1;
 }
@@ -1364,11 +1835,11 @@ function _teSpendPowerPointsOnSession(profile, session, poolKey, cost) {
     return { spentTotal: 0, fromTemp: 0, fromPool: 0 };
   }
   const isTech = String(poolKey || "").trim().toLowerCase() === "tech";
-  if (isTech && typeof spendTechPoints === "function") {
+  if (isTech) {
     spendTechPoints(session, amt, 0, profile || null);
     return { spentTotal: amt };
   }
-  if (!isTech && typeof spendForcePoints === "function") {
+  if (!isTech) {
     spendForcePoints(session, amt, 0, profile || null);
     return { spentTotal: amt };
   }
@@ -1384,37 +1855,18 @@ function _teSpendPowerPointsOnSession(profile, session, poolKey, cost) {
 
 function _teClearConcentrationOnSession(profile, session, targetName = "", opts = {}) {
   if (!session || typeof session !== "object") return false;
-  if (typeof endConcentration === "function") {
-    endConcentration(session, targetName || "", {
+      endConcentration(session, targetName || "", {
       reason: opts.reason || "readiedRelease",
       profile: profile || null
     });
     return true;
-  }
-  const emptyConc = "";
-  const tKey = _teNormName(targetName);
-  if (!tKey) {
-    session.concentration = emptyConc;
-    if (Object.prototype.hasOwnProperty.call(session, "concentration2")) session.concentration2 = emptyConc;
-    return true;
-  }
-  if (_teNormName(session.concentration || "") === tKey) {
-    session.concentration = (session.concentration2 && _teNormName(session.concentration2) !== tKey) ? session.concentration2 : emptyConc;
-    if (Object.prototype.hasOwnProperty.call(session, "concentration2")) session.concentration2 = emptyConc;
-    return true;
-  }
-  if (_teNormName(session.concentration2 || "") === tKey) {
-    session.concentration2 = emptyConc;
-    return true;
-  }
-  return false;
 }
 
 function _teCheckReadiedPowerAffordability(profile, session, poolKey, cost) {
   const amt = Math.max(0, _teInt(cost, 0));
   if (!profile || !session || !poolKey || amt <= 0) return { ok: true, available: null, max: 0 };
   const isTech = String(poolKey || "").trim().toLowerCase() === "tech";
-  const cs = (typeof castingStats === "function") ? castingStats(profile, session) : null;
+  const cs = castingStats(profile, session);
   const maxPts = cs ? Math.max(0, _teInt(isTech ? cs.techMax : cs.forceMax, 0)) : 0;
   if (maxPts <= 0) return { ok: true, available: null, max: 0 };
   const usedPts = Math.max(0, _teInt(session[isTech ? "techUsed" : "forceUsed"], 0));
@@ -1534,6 +1986,7 @@ function setActorReadiedActionPure(profile, session, rawTurnEconomy, spec = {}, 
 
   let brokenPriorConcentration = null;
   let pointsSpent = 0;
+  let spentPoolType = "";
   let readiedAction = null;
   const setAtRound = Math.max(0, _teInt(spec?.setAtRound ?? opts.round ?? nextSess.playerCombat?.round, 0));
 
@@ -1558,9 +2011,11 @@ function setActorReadiedActionPure(profile, session, rawTurnEconomy, spec = {}, 
       if (poolKey && ptCost > 0) {
         _teSpendPowerPointsOnSession(profile, nextSess, poolKey, ptCost);
         pointsSpent = ptCost;
+        spentPoolType = poolKey;
         powerPreSpent = true;
       } else if (spec?.powerPreSpent === true) {
         pointsSpent = ptCost;
+        spentPoolType = poolKey;
         powerPreSpent = true;
       }
     }
@@ -1615,7 +2070,8 @@ function setActorReadiedActionPure(profile, session, rawTurnEconomy, spec = {}, 
     turnEconomy: te,
     readiedAction: _teClone(readiedAction),
     brokenPriorConcentration,
-    pointsSpent
+    pointsSpent,
+    poolType: spentPoolType || (isPower ? (powerType.toLowerCase() === "tech" ? "tech" : (powerType.toLowerCase() === "force" ? "force" : "")) : "")
   };
 }
 
@@ -1859,7 +2315,16 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
     : null;
   const combatTraits = Array.isArray(defenseEffects?.combatTraits) ? defenseEffects.combatTraits : [];
   const noSurprise = combatTraits.some(ct => ct && ct.kind === "noSurprise");
-  const isSurprised = Boolean(opts.surprised && !noSurprise);
+  const pcSurprised = Boolean(
+    sess.playerCombat?.active &&
+    _teInt(sess.playerCombat.round, 1, 1) === 1 &&
+    !sess.playerCombat.hasActedInCombat &&
+    sess.playerCombat.surprised
+  );
+  const isSurprised = Boolean((opts.surprised !== undefined ? opts.surprised : pcSurprised) && !noSurprise);
+  const isAmbushing = Boolean(
+    (opts.ambushing !== undefined ? opts.ambushing : (sess.playerCombat?.active && _teInt(sess.playerCombat.round, 1, 1) === 1 && sess.playerCombat.ambushing))
+  );
   if (!lockCondition && isSurprised && (opts.surpriseRuleMode || "sw5e-raw") === "sw5e-raw") {
     lockCondition = "Surprised";
     lockReason = "Surprised — no Action, Bonus Action, Movement, or Reaction until end of Turn 1";
@@ -1950,6 +2415,33 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
   const canContinueAttackAction = Boolean(attackActionActive && attacksRemainingInAction > 0);
   const canStartAttackAction = Boolean(!lockedOut && actionsRemaining > 0);
   const canAttack = Boolean(canContinueAttackAction || canStartAttackAction);
+
+  // Off-hand / bonus-action extra attacks (Class 2)
+  let offhandAttacksPerBonusAction = 1;
+  const _offhandScopeSet = new Set();
+  for (const ct of combatTraits) {
+    if (ct && ct.kind === "offhandExtraAttack") {
+      const val = _teInt(ct.value, 0);
+      if (val > offhandAttacksPerBonusAction) offhandAttacksPerBonusAction = val;
+      if (Array.isArray(ct.scopes)) {
+        for (const sc of ct.scopes) {
+          const norm = String(sc || "").trim().toLowerCase();
+          if (norm) _offhandScopeSet.add(norm);
+        }
+      }
+    }
+  }
+  const offhandExtraAttackScopes = Array.from(_offhandScopeSet);
+  const bonusAttackActive = Boolean(
+    !lockedOut &&
+    te.bonusAttacksUsed < offhandAttacksPerBonusAction &&
+    (te.bonusAttackActive || (te.bonusAttacksUsed > 0 && bonusActionsSpent > 0))
+  );
+  const bonusAttacksRemaining = bonusAttackActive
+    ? Math.max(0, offhandAttacksPerBonusAction - te.bonusAttacksUsed)
+    : (!lockedOut && bonusActionsRemaining > 0 ? offhandAttacksPerBonusAction : 0);
+  const canContinueBonusAttack = Boolean(bonusAttackActive && te.bonusAttacksUsed < offhandAttacksPerBonusAction);
+  const canBonusAttack = Boolean(!lockedOut && (canContinueBonusAttack || bonusActionsRemaining > 0));
 
   // Reactions & Special Reaction Pools
   const extraReactionsPerRound = combatTraits.reduce((acc, tr) => {
@@ -2052,20 +2544,27 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
   );
 
   // Movement summary
-  let movement = { walk: 30, base: 30, effective: 30, dashed: te.dashed, disengaged: te.disengaged, immobilized: false, prone: Boolean(condState?.prone || activeCondKeys.has("prone")), slowedLevel: Number(condState?.slowedLevel || 0) };
+  const dashCount = _teInt(te.dashCount, te.dashed ? 1 : 0, 0);
+  const dashMult = 1 + dashCount;
+  const defaultImmobilized = Boolean(lockedOut);
+  let movement = { walk: 30, base: 30, effective: defaultImmobilized ? 0 : (30 * dashMult + te.bonusMoveFeet), bonusMoveFeet: te.bonusMoveFeet, noOpportunityAttacksMoveFeet: te.noOpportunityAttacksMoveFeet, dashCount, dashed: dashCount > 0, disengaged: te.disengaged, immobilized: defaultImmobilized, prone: Boolean(condState?.prone || activeCondKeys.has("prone")), slowedLevel: Number(condState?.slowedLevel || 0) };
   if (profile && typeof speedBreakdown === "function") {
     try {
-      const sbData = speedBreakdown(profile, sess);
-      const walkVal = Number(sbData?.effective ?? sbData?.walk ?? sbData?.total ?? 30);
-      const baseVal = Number(sbData?.base ?? walkVal);
+      const sbData = speedBreakdown(profile, sess, condState);
+      const walkVal = Number(sbData?.live ?? sbData?.effective ?? sbData?.walk ?? sbData?.total ?? 30);
+      const baseVal = Number(sbData?.scaled ?? sbData?.base ?? walkVal);
       const effWalk = Number.isFinite(walkVal) ? Math.max(0, walkVal) : 30;
+      const isImmob = effWalk <= 0 || lockedOut;
       movement = {
         walk: effWalk,
         base: Number.isFinite(baseVal) ? Math.max(0, baseVal) : effWalk,
-        effective: te.dashed ? effWalk * 2 : effWalk,
-        dashed: te.dashed,
+        effective: isImmob ? 0 : (effWalk * dashMult + te.bonusMoveFeet),
+        bonusMoveFeet: te.bonusMoveFeet,
+        noOpportunityAttacksMoveFeet: te.noOpportunityAttacksMoveFeet,
+        dashCount,
+        dashed: dashCount > 0,
         disengaged: te.disengaged,
-        immobilized: effWalk <= 0 || lockedOut,
+        immobilized: isImmob,
         prone: Boolean(condState?.prone || activeCondKeys.has("prone")),
         slowedLevel: Number(condState?.slowedLevel || 0)
       };
@@ -2104,6 +2603,16 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
     canContinueAttackAction,
     canStartAttackAction,
     canAttack,
+    forgoneAttacks: te.forgoneAttacks,
+    bonusMoveFeet: te.bonusMoveFeet,
+    noOpportunityAttacksMoveFeet: te.noOpportunityAttacksMoveFeet,
+    offhandAttacksPerBonusAction,
+    offhandExtraAttackScopes,
+    bonusAttacksUsed: te.bonusAttacksUsed,
+    bonusAttacksRemaining,
+    bonusAttackActive,
+    canContinueBonusAttack,
+    canBonusAttack,
     reactionUsed: te.reactionUsed,
     reactionsPerRound,
     reactionsSpentThisRound,
@@ -2122,6 +2631,9 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
     lockedOut,
     lockCondition,
     lockReason,
+    surprised: isSurprised,
+    noSurprise,
+    ambushing: isAmbushing,
     shocked,
     shockedReactionChoice,
     actionBlockedByShocked,
@@ -2142,7 +2654,8 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
     objectInteractionCount: te.objectInteractionCount,
     objectInteractionAvailable: Boolean(!lockedOut && !te.objectInteractionUsed),
     freeObjectInteractionsUsed: _teClone(te.freeObjectInteractionsUsed),
-    dashed: te.dashed,
+    dashCount,
+    dashed: dashCount > 0,
     disengaged: te.disengaged,
     dodging,
     dodgeSuppressed,
@@ -2158,6 +2671,135 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
 
 /* ---------- 6. Pure Slot Spend & Refund Mutators ---------- */
 
+function resolveActorAttackForgoGrants(profile, session) {
+  if (!profile || !session) return [];
+  const grants = resolveGrantedActions(profile, session);
+  if (!Array.isArray(grants) || !grants.length) return [];
+  const byKey = new Map();
+  for (const ga of grants) {
+    const af = ga?.grant?.attackForgo;
+    if (!af || typeof af !== "object") continue;
+    if (ga.conditionalUnavailable) continue;
+    const rawName = String(ga.name || "Attack Sacrifice").trim();
+    const shortName = rawName.replace(/\s*\([^)]*\)\s*$/, "").trim() || rawName;
+    const key = String(ga.baseKey || shortName || ga.canonicalKey || ga.id || "").trim().toLowerCase();
+    if (!key) continue;
+    const up = ga.upgradedBy && ga.upgradedBy.newZone === "bonus" ? ga.upgradedBy : null;
+    const movePerAttackFeet = Math.max(0, _teInt(af.movePerAttackFeet, 10, 0));
+    const noOpportunityAttacks = Boolean(af.noOpportunityAttacks);
+    const bonusUpgrade = up ? {
+      sourceName: String(up.source?.name || ga.source?.name || ""),
+      summary: String(up.summary || ga.summary || ""),
+      moveFeet: movePerAttackFeet || 10,
+      noOpportunityAttacks
+    } : null;
+    const existing = byKey.get(key);
+    if (existing) {
+      if (bonusUpgrade && !existing.bonusUpgrade) existing.bonusUpgrade = bonusUpgrade;
+      if (movePerAttackFeet > existing.attackForgo.movePerAttackFeet) existing.attackForgo.movePerAttackFeet = movePerAttackFeet;
+      if (noOpportunityAttacks) existing.attackForgo.noOpportunityAttacks = true;
+      continue;
+    }
+    byKey.set(key, {
+      id: String(ga.id || ga.canonicalKey || key),
+      name: shortName,
+      title: String(ga.title || rawName),
+      sourceName: String(ga.source?.name || ""),
+      attackForgo: {
+        maxAttacks: af.maxAttacks !== undefined ? af.maxAttacks : "remaining",
+        movePerAttackFeet,
+        noOpportunityAttacks,
+        requiresAttackAction: af.requiresAttackAction !== false
+      },
+      bonusUpgrade
+    });
+  }
+  return Array.from(byKey.values());
+}
+
+function forgoActorAttacksPure(rawTurnEconomy, spec = null, opts = {}) {
+  const te = opts.mutateInPlace && _teIsPlainObj(rawTurnEconomy)
+    ? Object.assign(rawTurnEconomy, normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy.reactionUsed)))
+    : normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy?.reactionUsed));
+  const s = _teIsPlainObj(spec) ? spec : {};
+  const attacksPerAction = Math.max(1, _teInt(opts.attacksPerAction, 1));
+  const actionsMax = 1 + _teInt(te.extraActionsGranted, 0, 0);
+  const maxAttacks = opts.maxAttacks !== undefined ? opts.maxAttacks : (s.maxAttacks !== undefined ? s.maxAttacks : "remaining");
+  const movePerAttackFeet = Math.max(0, _teInt(
+    opts.movePerAttackFeet !== undefined ? opts.movePerAttackFeet : s.movePerAttackFeet,
+    0,
+    0
+  ));
+  const noOpportunityAttacks = Boolean(
+    opts.noOpportunityAttacks !== undefined ? opts.noOpportunityAttacks : s.noOpportunityAttacks
+  );
+
+  if (opts.useBonusUpgrade) {
+    if (te.bonusActionsSpent >= 1) {
+      return { ok: false, reason: "no-bonus-action", slot: "attackForgo", forgoneCount: 0, gainedFeet: 0, noOpportunityAttacks, usedBonusUpgrade: true, turnEconomy: te };
+    }
+    te.bonusActionsSpent += 1;
+    const gainedFeet = movePerAttackFeet;
+    te.bonusMoveFeet += gainedFeet;
+    te.bonusUpgradeMoveFeet += gainedFeet;
+    if (noOpportunityAttacks) {
+      te.noOpportunityAttacksMoveFeet += gainedFeet;
+      te.bonusUpgradeNoOaMoveFeet += gainedFeet;
+    }
+    return {
+      ok: true,
+      slot: "attackForgo",
+      forgoneCount: 0,
+      gainedFeet,
+      noOpportunityAttacks,
+      usedBonusUpgrade: true,
+      turnEconomy: te
+    };
+  }
+
+  if (!te.attackActionActive && te.actionsSpent >= actionsMax) {
+    return { ok: false, reason: "no-attacks-remaining", slot: "attackForgo", forgoneCount: 0, gainedFeet: 0, noOpportunityAttacks, turnEconomy: te };
+  }
+  const available = te.attackActionActive
+    ? Math.max(0, attacksPerAction - te.attacksUsedInAction)
+    : attacksPerAction;
+  if (available <= 0) {
+    return { ok: false, reason: "no-attacks-remaining", slot: "attackForgo", forgoneCount: 0, gainedFeet: 0, noOpportunityAttacks, turnEconomy: te };
+  }
+
+  let forgoneCount;
+  if (maxAttacks === "all") {
+    forgoneCount = available;
+  } else if (typeof maxAttacks === "number" && Number.isFinite(maxAttacks)) {
+    const cap = Math.max(1, Math.trunc(maxAttacks));
+    const req = opts.count !== undefined ? Math.max(1, _teInt(opts.count, 1, 1)) : cap;
+    forgoneCount = Math.min(available, cap, req);
+  } else {
+    forgoneCount = Math.min(available, Math.max(1, _teInt(opts.count, 1, 1)));
+  }
+
+  if (!te.attackActionActive) {
+    te.actionsSpent += 1;
+    te.attacksUsedInAction = 0;
+  }
+  te.attacksUsedInAction += forgoneCount;
+  te.forgoneAttacks += forgoneCount;
+  te.attackActionActive = te.attacksUsedInAction < attacksPerAction;
+
+  const gainedFeet = forgoneCount * movePerAttackFeet;
+  te.bonusMoveFeet += gainedFeet;
+  if (noOpportunityAttacks) te.noOpportunityAttacksMoveFeet += gainedFeet;
+
+  return {
+    ok: true,
+    slot: "attackForgo",
+    forgoneCount,
+    gainedFeet,
+    noOpportunityAttacks,
+    turnEconomy: te
+  };
+}
+
 function spendActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
   const te = opts.mutateInPlace && _teIsPlainObj(rawTurnEconomy)
     ? Object.assign(rawTurnEconomy, normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy.reactionUsed)))
@@ -2168,10 +2810,13 @@ function spendActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
   }
 
   const attacksPerAction = Math.max(1, _teInt(opts.attacksPerAction, 1));
+  const offhandMax = Math.max(1, _teInt(opts.offhandAttacksPerBonusAction, 1));
   const reactionsPerRound = Math.max(1, _teInt(opts.reactionsPerRound, 1));
   const turnStamp = String(opts.turnStamp || "").trim();
 
-  if (normSlot === "attack") {
+  if (normSlot === "attackForgo") {
+    return forgoActorAttacksPure(te, opts.attackForgo || null, { ...opts, mutateInPlace: Boolean(opts.mutateInPlace) });
+  } else if (normSlot === "attack") {
     if (te.attackActionActive && te.attacksUsedInAction < attacksPerAction) {
       te.attacksUsedInAction += 1;
       if (te.attacksUsedInAction >= attacksPerAction) te.attackActionActive = false;
@@ -2185,6 +2830,15 @@ function spendActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
     if (opts.castLevel >= 1) {
       te.leveledActionPowerCast = true;
       te.leveledTurnPowerCast = true;
+    }
+  } else if (normSlot === "bonusAttack") {
+    if (te.bonusAttackActive && te.bonusAttacksUsed < offhandMax) {
+      te.bonusAttacksUsed += 1;
+      if (te.bonusAttacksUsed >= offhandMax) te.bonusAttackActive = false;
+    } else {
+      te.bonusActionsSpent += 1;
+      te.bonusAttacksUsed = 1;
+      te.bonusAttackActive = offhandMax > 1;
     }
   } else if (normSlot === "bonus") {
     te.bonusActionsSpent += 1;
@@ -2216,7 +2870,8 @@ function spendActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
   } else if (normSlot === "extraAction") {
     te.extraActionsGranted = _teInt(te.extraActionsGranted, 0, 0) + 1;
   } else if (normSlot === "dash") {
-    te.dashed = true;
+    te.dashCount = _teInt(te.dashCount, te.dashed ? 1 : 0, 0) + 1;
+    te.dashed = te.dashCount > 0;
   } else if (normSlot === "disengage") {
     te.disengaged = true;
   } else if (normSlot === "dodge") {
@@ -2261,6 +2916,33 @@ function refundActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
     te.freeObjectInteractionsUsed = {};
     return { ok: true, slot: "objectInteraction", turnEconomy: te };
   }
+  if (normSlot === "attackForgo") {
+    if (te.forgoneAttacks <= 0) {
+      return { ok: false, reason: "nothing-to-refund", slot: "attackForgo", turnEconomy: te };
+    }
+    const count = Math.min(te.forgoneAttacks, Math.max(1, _teInt(opts.count, 1, 1)));
+    const spec = _teIsPlainObj(opts.attackForgo) ? opts.attackForgo : {};
+    const movePerAttackFeet = Math.max(0, _teInt(
+      opts.movePerAttackFeet !== undefined ? opts.movePerAttackFeet : spec.movePerAttackFeet,
+      0,
+      0
+    ));
+    const noOpportunityAttacks = Boolean(
+      opts.noOpportunityAttacks !== undefined ? opts.noOpportunityAttacks : spec.noOpportunityAttacks
+    );
+    te.forgoneAttacks = Math.max(0, te.forgoneAttacks - count);
+    te.attacksUsedInAction = Math.max(0, te.attacksUsedInAction - count);
+    if (te.attacksUsedInAction === 0) {
+      te.attackActionActive = false;
+      if (te.actionsSpent > 0) te.actionsSpent -= 1;
+    } else {
+      te.attackActionActive = true;
+    }
+    const lostFeet = count * movePerAttackFeet;
+    te.bonusMoveFeet = Math.max(0, te.bonusMoveFeet - lostFeet);
+    if (noOpportunityAttacks) te.noOpportunityAttacksMoveFeet = Math.max(0, te.noOpportunityAttacksMoveFeet - lostFeet);
+    return { ok: true, slot: "attackForgo", refundedCount: count, lostFeet, turnEconomy: te };
+  }
   if (normSlot === "attack") {
     if (te.attacksUsedInAction > 0) {
       te.attacksUsedInAction -= 1;
@@ -2284,15 +2966,47 @@ function refundActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
     if (te.actionsSpent === 0) {
       te.attacksUsedInAction = 0;
       te.attackActionActive = false;
+      te.forgoneAttacks = 0;
+      te.bonusMoveFeet = Math.min(te.bonusMoveFeet, te.bonusUpgradeMoveFeet);
+      te.noOpportunityAttacksMoveFeet = Math.min(te.noOpportunityAttacksMoveFeet, te.bonusUpgradeNoOaMoveFeet);
       delete te.multiattackBranchId;
       delete te.multiattackQuotas;
     }
     return { ok: true, slot: "action", turnEconomy: te };
   }
+  if (normSlot === "bonusAttack") {
+    if (te.bonusAttacksUsed > 0) {
+      te.bonusAttacksUsed -= 1;
+      if (te.bonusAttacksUsed === 0) {
+        te.bonusAttackActive = false;
+        if (te.bonusActionsSpent > 0) te.bonusActionsSpent -= 1;
+      } else {
+        te.bonusAttackActive = true;
+      }
+      return { ok: true, slot: "bonusAttack", turnEconomy: te };
+    }
+    if (te.bonusActionsSpent > 0) {
+      te.bonusActionsSpent -= 1;
+      return { ok: true, slot: "bonusAttack", turnEconomy: te };
+    }
+    return { ok: false, reason: "nothing-to-refund", slot: "bonusAttack", turnEconomy: te };
+  }
   if (normSlot === "bonus") {
     if (te.bonusActionsSpent <= 0) return { ok: false, reason: "nothing-to-refund", slot: "bonus", turnEconomy: te };
     te.bonusActionsSpent -= 1;
-    if (te.bonusActionsSpent === 0) te.bonusPowerCast = false;
+    if (te.bonusActionsSpent === 0) {
+      te.bonusPowerCast = false;
+      te.bonusAttacksUsed = 0;
+      te.bonusAttackActive = false;
+      if (te.bonusUpgradeMoveFeet > 0) {
+        te.bonusMoveFeet = Math.max(0, te.bonusMoveFeet - te.bonusUpgradeMoveFeet);
+        te.bonusUpgradeMoveFeet = 0;
+      }
+      if (te.bonusUpgradeNoOaMoveFeet > 0) {
+        te.noOpportunityAttacksMoveFeet = Math.max(0, te.noOpportunityAttacksMoveFeet - te.bonusUpgradeNoOaMoveFeet);
+        te.bonusUpgradeNoOaMoveFeet = 0;
+      }
+    }
     return { ok: true, slot: "bonus", turnEconomy: te };
   }
   if (normSlot === "reaction") {
@@ -2309,8 +3023,10 @@ function refundActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
     return { ok: true, slot: "extraAction", turnEconomy: te };
   }
   if (normSlot === "dash") {
-    if (!te.dashed) return { ok: false, reason: "nothing-to-refund", slot: "dash", turnEconomy: te };
-    te.dashed = false;
+    const curDash = _teInt(te.dashCount, te.dashed ? 1 : 0, 0);
+    if (curDash <= 0) return { ok: false, reason: "nothing-to-refund", slot: "dash", turnEconomy: te };
+    te.dashCount = Math.max(0, curDash - 1);
+    te.dashed = te.dashCount > 0;
     return { ok: true, slot: "dash", turnEconomy: te };
   }
   if (normSlot === "disengage") {
@@ -2329,7 +3045,7 @@ function refundActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
 /* ---------- 7. Player Initiative Mode State-Transition Orchestrator ---------- */
 
 function _teActorHasExtraFirstRoundTurn(profile, session) {
-  if (!profile || typeof resolveDefenseEffects !== "function") return false;
+  if (!profile) return false;
   try {
     const traits = resolveDefenseEffects(profile, session || {})?.combatTraits || [];
     return traits.some(ct => ct && ct.kind === "extraFirstRoundTurn");
@@ -2340,9 +3056,9 @@ function _teActorHasExtraFirstRoundTurn(profile, session) {
 
 function _teRechargeTurnPoolsOnSession(profile, session) {
   const recharged = [];
-  if (!profile || !session || typeof collectCharacterEffects !== "function") return recharged;
+  if (!profile || !session) return recharged;
   const all = collectCharacterEffects(profile, session) || [];
-  const resList = typeof characterResources === "function" ? (characterResources(profile, session) || []) : [];
+  const resList = characterResources(profile, session) || [];
   const turnPoolIds = new Set();
   for (const ef of all) {
     if (ef && ef.type === "resourcePool" && String(ef.recharge || "").toLowerCase() === "turn" && ef.id) {
@@ -2387,18 +3103,40 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
         };
       }
     }
-    nextSession.reactionUsed = false;
+    const noSurprise = _teActorHasNoSurprise(profile, nextSession).noSurprise;
+    const isSurprised = Boolean(opts.surprised && !noSurprise);
+    const isAmbushing = Boolean(opts.ambushing);
+    const initialDismissed = Array.isArray(opts.dismissedPromptIds)
+      ? [...new Set(opts.dismissedPromptIds.map(x => String(x || "").trim()).filter(Boolean))]
+      : [];
+
+    if (opts.spendInspiration && canSpendInspiration(profile, nextSession)) {
+      nextSession.inspiration = false;
+    }
+
+    const initialPhase = opts.initialPhase === "betweenTurns" ? "betweenTurns" : "onTurn";
+    const preservePreEnterInitRx = Boolean(
+      initialPhase === "betweenTurns" &&
+      opts.preserveInitiativeReaction &&
+      nextSession.reactionUsed
+    );
+    const initTurnEcon = createDefaultTurnEconomy(preservePreEnterInitRx);
+    if (preservePreEnterInitRx) initTurnEcon.reactionsSpentThisRound = 1;
+    nextSession.reactionUsed = preservePreEnterInitRx;
     nextSession.playerCombat = {
       active: true,
       round: 1,
-      phase: "onTurn",
+      phase: initialPhase,
+      firstTurnStarted: initialPhase === "onTurn",
       hasActedInCombat: false,
       extraFirstRoundTurnPending: hasExtraFirst,
       turnSeq: 1,
       showUnavailable: false,
-      turnEconomy: createDefaultTurnEconomy(false),
+      surprised: isSurprised,
+      ambushing: isAmbushing,
+      turnEconomy: initTurnEcon,
       readiedAction: null,
-      dismissedPromptIds: [],
+      dismissedPromptIds: initialDismissed,
       companions: companionsMap
     };
 
@@ -2406,10 +3144,60 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
     rechargedPools.push(...seedRes.rechargedPools);
     seededEffects.push(...seedRes.seededEffects);
 
+    const executedTriggers = [];
+    if (Array.isArray(opts.executeTriggers) && opts.executeTriggers.length) {
+      const initItems = [];
+      const firstTurnItems = [];
+      for (const item of opts.executeTriggers) {
+        if (!item) continue;
+        const trigObj = item.trigger || item;
+        if (String(trigObj?.event || "") === "onFirstTurn") firstTurnItems.push(item);
+        else initItems.push(item);
+      }
+      const econBeforeInit = resolveActorTurnEconomy(profile, nextSession, nextSession.playerCombat.turnEconomy, {
+        turnStamp: "pc:1",
+        surprised: isSurprised,
+        ambushing: isAmbushing
+      });
+      for (const item of initItems) {
+        const trigObj = item.trigger || item;
+        const execRes = executeActorInitiativeTriggerPure(profile, nextSession, trigObj, {
+          mutateInPlace: true,
+          surprised: isSurprised,
+          reactionsPerRound: econBeforeInit?.reactionsPerRound || 1,
+          includesSelf: item.includesSelf,
+          targetCompanionIds: item.targetCompanionIds
+        });
+        if (execRes.ok) executedTriggers.push(execRes);
+      }
+      if (initialPhase === "onTurn") {
+        nextSession.playerCombat.turnEconomy = resetActorTurnEconomyPure(nextSession.playerCombat.turnEconomy, {});
+        nextSession.reactionUsed = Boolean(nextSession.playerCombat.turnEconomy.reactionUsed);
+      }
+      if (firstTurnItems.length) {
+        const econAfterReset = resolveActorTurnEconomy(profile, nextSession, nextSession.playerCombat.turnEconomy, {
+          turnStamp: "pc:1",
+          surprised: isSurprised,
+          ambushing: isAmbushing
+        });
+        for (const item of firstTurnItems) {
+          const trigObj = item.trigger || item;
+          const execRes = executeActorInitiativeTriggerPure(profile, nextSession, trigObj, {
+            mutateInPlace: true,
+            surprised: isSurprised,
+            reactionsPerRound: econAfterReset?.reactionsPerRound || 1,
+            includesSelf: item.includesSelf,
+            targetCompanionIds: item.targetCompanionIds
+          });
+          if (execRes.ok) executedTriggers.push(execRes);
+        }
+      }
+    }
+
     prompts = collectActorInitiativeTriggers(profile, nextSession, {
       round: 1,
       hasActedInCombat: false,
-      includeFirstTurn: true
+      includeFirstTurn: initialPhase === "onTurn"
     });
 
     return {
@@ -2417,12 +3205,15 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
       action: "enter",
       nextSession,
       prompts,
+      executedTriggers,
       expiredEffects,
       expiredConditions,
       onEndResults,
       rechargedPools,
       seededEffects,
-      summary: "Entered Initiative · Round 1"
+      summary: initialPhase === "betweenTurns"
+        ? "Entered Initiative · Round 1 (Between Turns)"
+        : "Entered Initiative · Round 1"
     };
   }
 
@@ -2502,6 +3293,7 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
     }
 
     pc.hasActedInCombat = true;
+    pc.surprised = false;
     pc.phase = "betweenTurns";
     pc.dismissedPromptIds = [];
 
@@ -2520,24 +3312,39 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
   }
 
   if (act === "startTurn") {
+    const isDeferredFirstTurn = (
+      _teInt(pc.round, 1, 1) === 1 &&
+      pc.phase === "betweenTurns" &&
+      !pc.hasActedInCombat &&
+      pc.firstTurnStarted === false
+    );
     let isExtraFirstRoundTurn = false;
-    if (pc.extraFirstRoundTurnPending && _teInt(pc.round, 1, 1) === 1) {
+    if (isDeferredFirstTurn) {
+      pc.firstTurnStarted = true;
+    } else if (pc.extraFirstRoundTurnPending && _teInt(pc.round, 1, 1) === 1) {
       pc.extraFirstRoundTurnPending = false;
+      pc.firstTurnStarted = true;
       isExtraFirstRoundTurn = true;
     } else {
       pc.round = _teInt(pc.round, 1, 1) + 1;
+      pc.firstTurnStarted = true;
     }
     pc.turnSeq = _teInt(pc.turnSeq, 1, 1) + 1;
+    if (!isDeferredFirstTurn) {
+      pc.surprised = false;
+      if (!isExtraFirstRoundTurn) pc.ambushing = false;
+    }
     pc.phase = "onTurn";
+    const prevDismissed = new Set(Array.isArray(pc.dismissedPromptIds) ? pc.dismissedPromptIds.map(x => String(x || "").trim()).filter(Boolean) : []);
     pc.dismissedPromptIds = [];
     const expiredReadiedAction = normalizeReadiedAction(pc.turnEconomy?.readiedAction || pc.readiedAction);
     if (expiredReadiedAction && expiredReadiedAction.isPower === true) {
       _teReleaseReadiedHoldingConcentration(profile, nextSession, expiredReadiedAction, { reason: "readiedExpired" });
     }
     _teClearDodgingConditionOnSession(nextSession);
-    pc.turnEconomy = resetActorTurnEconomyPure(pc.turnEconomy);
+    pc.turnEconomy = resetActorTurnEconomyPure(pc.turnEconomy, {});
     pc.readiedAction = null;
-    nextSession.reactionUsed = false;
+    nextSession.reactionUsed = Boolean(pc.turnEconomy.reactionUsed);
 
     rechargedPools.push(..._teRechargeTurnPoolsOnSession(profile, nextSession));
 
@@ -2571,11 +3378,22 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
       }
     }
 
-    prompts = collectActorDueTurnTriggers(profile, nextSession, "startOfTurn");
+    const startTurnPrompts = collectActorDueTurnTriggers(profile, nextSession, "startOfTurn");
+    if (isDeferredFirstTurn) {
+      const firstTurnPrompts = collectActorInitiativeTriggers(profile, nextSession, {
+        round: 1,
+        hasActedInCombat: false,
+        includeFirstTurn: true
+      }).filter(t => t && t.event === "onFirstTurn" && (!t.id || !prevDismissed.has(String(t.id))));
+      prompts = [...firstTurnPrompts, ...startTurnPrompts];
+    } else {
+      prompts = startTurnPrompts;
+    }
 
     return {
       ok: true,
       action: "startTurn",
+      isFirstTurnStart: isDeferredFirstTurn,
       isExtraFirstRoundTurn,
       nextSession,
       prompts,
@@ -2586,9 +3404,11 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
       seededEffects,
       expiredReadiedAction,
       readiedActionCleared: Boolean(expiredReadiedAction),
-      summary: isExtraFirstRoundTurn
-        ? "Start Turn · Round 1 (Extra Turn)"
-        : ("Start Turn · Round " + pc.round)
+      summary: isDeferredFirstTurn
+        ? "Start Turn · Round 1"
+        : (isExtraFirstRoundTurn
+          ? "Start Turn · Round 1 (Extra Turn)"
+          : ("Start Turn · Round " + pc.round))
     };
   }
 
@@ -2628,14 +3448,1525 @@ function spendPlayerCombatTurnSlotPure(profile, nextSession, slot, opts = {}) {
   }
   const res = spendActorTurnSlotPure(pc.turnEconomy, rawSlot, {
     attacksPerAction: r?.attacksPerAction || 1,
+    offhandAttacksPerBonusAction: r?.offhandAttacksPerBonusAction || 1,
     reactionsPerRound: r?.reactionsPerRound || 1,
     turnStamp: "pc:" + (Number(pc.turnSeq) || 1),
     isPowerCast: Boolean(opts.isPowerCast),
     castLevel: opts.castLevel !== undefined ? Number(opts.castLevel) : undefined,
     poolId: opts.poolId || "",
-    ruleKey: opts.ruleKey || ""
+    ruleKey: opts.ruleKey || "",
+    attackForgo: opts.attackForgo || null,
+    count: opts.count,
+    movePerAttackFeet: opts.movePerAttackFeet,
+    noOpportunityAttacks: opts.noOpportunityAttacks,
+    useBonusUpgrade: Boolean(opts.useBonusUpgrade)
   });
   pc.turnEconomy = res.turnEconomy;
   if (rawSlot.toLowerCase() === "reaction") nextSession.reactionUsed = Boolean(res.turnEconomy.reactionUsed);
   return res;
+}
+
+
+function _teBoolMeta(val) {
+  if (val === true || val === 1) return true;
+  if (typeof val === "string") {
+    const s = val.trim().toLowerCase();
+    return s === "true" || s === "1";
+  }
+  return false;
+}
+
+function _teTriggerEventsMeta(meta) {
+  if (!meta || typeof meta !== "object") return [];
+  const raw = meta.triggerEvents !== undefined ? meta.triggerEvents : meta.triggerEvent;
+  if (Array.isArray(raw)) {
+    return raw.map(x => String(x || "").trim()).filter(Boolean);
+  }
+  if (typeof raw === "string") {
+    return raw.split(",").map(x => x.trim()).filter(Boolean);
+  }
+  return [];
+}
+
+function evaluateGrantInitiativeApplicability(grantMeta, ctx = {}) {
+  const meta = _teIsPlainObj(grantMeta) ? grantMeta : {};
+  const c = _teIsPlainObj(ctx) ? ctx : {};
+  const pc = _teIsPlainObj(c.playerCombat) ? c.playerCombat : null;
+  const inCombat = c.inCombat !== undefined ? Boolean(c.inCombat) : Boolean(pc?.active);
+  if (!inCombat || _teBoolMeta(meta.isAlwaysVisible)) {
+    return { applicable: true, reason: "", pill: "" };
+  }
+  if (_teBoolMeta(meta.outOfCombatOnly)) {
+    return { applicable: false, reason: "Out of combat only", pill: "" };
+  }
+
+  const phase = String(c.phase || pc?.phase || "onTurn").trim();
+  const isOnTurn = phase !== "betweenTurns";
+  const round = _teInt(c.round ?? pc?.round, 1, 1);
+  const hasActedInCombat = c.hasActedInCombat !== undefined
+    ? Boolean(c.hasActedInCombat)
+    : Boolean(pc?.hasActedInCombat);
+  const econ = _teIsPlainObj(c.econ)
+    ? c.econ
+    : (_teIsPlainObj(c.economy) ? c.economy : null);
+  const te = _teIsPlainObj(c.turnEconomy)
+    ? c.turnEconomy
+    : (_teIsPlainObj(pc?.turnEconomy) ? pc.turnEconomy : null);
+  const surprised = c.surprised !== undefined
+    ? Boolean(c.surprised)
+    : Boolean(econ?.surprised || (pc?.active && round === 1 && !hasActedInCombat && pc?.surprised));
+
+  if (_teBoolMeta(meta.requiresNotSurprised) && surprised) {
+    return { applicable: false, reason: "Surprised", pill: "" };
+  }
+
+  const triggerEvents = _teTriggerEventsMeta(meta);
+  if (triggerEvents.length > 0 && triggerEvents.every(ev => ev === "onRollInitiative" || ev === "onCombatStart")) {
+    return { applicable: false, reason: "Initiative only", pill: "" };
+  }
+
+  const isFirstTurnOnly = _teBoolMeta(meta.firstTurnOnly) ||
+    (triggerEvents.length > 0 && triggerEvents.every(ev => ev === "onFirstTurn"));
+  if (isFirstTurnOnly) {
+    if (round > 1 || hasActedInCombat) {
+      return { applicable: false, reason: "First turn only", pill: "" };
+    }
+    if (!isOnTurn) {
+      return { applicable: false, reason: "Off-turn", pill: "" };
+    }
+  }
+
+  if (_teBoolMeta(meta.firstRoundOnly) && round > 1) {
+    return { applicable: false, reason: "First round only", pill: "" };
+  }
+
+  const normCadence = String(meta.cadence || "").trim().toLowerCase().replace(/[\s_-]+/g, "");
+  const grantKey = String(meta.freeInterruptKey || meta.grantKey || "").trim();
+  if (grantKey && normCadence) {
+    const turnMap = econ?.freeInterruptsUsedTurn || te?.freeInterruptsUsedTurn;
+    const roundMap = econ?.freeInterruptsUsedRound || te?.freeInterruptsUsedRound;
+    if ((normCadence === "onceperturn" || normCadence === "1/turn" || normCadence === "turn") &&
+        _teIsPlainObj(turnMap) && _teInt(turnMap[grantKey], 0, 0) > 0) {
+      return { applicable: false, reason: "Used this turn", pill: "" };
+    }
+    if ((normCadence === "onceperround" || normCadence === "1/round" || normCadence === "round") &&
+        _teIsPlainObj(roundMap) && _teInt(roundMap[grantKey], 0, 0) > 0) {
+      return { applicable: false, reason: "Used this round", pill: "" };
+    }
+  }
+
+  const rawZone = String(meta.zone || "").trim().toLowerCase();
+  const zone = rawZone === "freetriggers" || rawZone === "free"
+    ? "special"
+    : (_teNormalizeSlot(rawZone) || rawZone);
+
+  if (zone === "action") {
+    if (!isOnTurn) return { applicable: false, reason: "Off-turn", pill: "" };
+    if (econ?.lockedOut) {
+      return { applicable: false, reason: econ.surprised ? "Surprised" : (econ.lockCondition || "Locked out"), pill: "" };
+    }
+    if (econ && !econ.canAction && !econ.canContinueAttackAction) {
+      return { applicable: false, reason: "Action spent", pill: "" };
+    }
+    if (econ && !econ.canAction && econ.canContinueAttackAction) {
+      return _teBoolMeta(meta.isWeaponOrAttack)
+        ? { applicable: true, reason: "", pill: "" }
+        : { applicable: false, reason: "Action spent", pill: "" };
+    }
+    if (econ?.bonusPowerCast && _teBoolMeta(meta.isPowerCast)) {
+      return c.onlyLeveledActionPowers
+        ? { applicable: false, reason: "Bonus power cast", pill: "" }
+        : { applicable: true, reason: "", pill: "At-will only" };
+    }
+    return { applicable: true, reason: "", pill: "" };
+  }
+
+  if (zone === "bonus") {
+    if (!isOnTurn) return { applicable: false, reason: "Off-turn", pill: "" };
+    if (econ?.lockedOut) {
+      return { applicable: false, reason: econ.surprised ? "Surprised" : (econ.lockCondition || "Locked out"), pill: "" };
+    }
+    if (econ && !econ.canBonus) {
+      if (econ.canContinueBonusAttack && _teBoolMeta(meta.isOffhandAttack)) {
+        return { applicable: true, reason: "", pill: "" };
+      }
+      return { applicable: false, reason: "Bonus spent", pill: "" };
+    }
+    return { applicable: true, reason: "", pill: "" };
+  }
+
+  if (zone === "reaction") {
+    if (econ?.lockedOut) {
+      return { applicable: false, reason: econ.surprised ? "Surprised" : (econ.lockCondition || "Locked out"), pill: "" };
+    }
+    const rxPoolId = String(meta.reactionPoolId || "").trim();
+    if (rxPoolId) {
+      if (econ?.reactionBlockedThisTurn) {
+        return { applicable: false, reason: "1 reaction/turn", pill: "" };
+      }
+      const pools = Array.isArray(econ?.specialReactionPools) ? econ.specialReactionPools : [];
+      const matchPool = pools.find(p => p && (p.id === rxPoolId || p.poolId === rxPoolId));
+      if (matchPool) {
+        if (!matchPool.available) {
+          return { applicable: false, reason: "Special reaction used", pill: "" };
+        }
+        return { applicable: true, reason: "", pill: "" };
+      }
+    }
+    if (econ && !econ.canReaction) {
+      return {
+        applicable: false,
+        reason: econ.surprised ? "Surprised" : ((econ.reactionBlockedThisTurn && !econ.reactionUsed && (econ.reactionsRemainingThisRound === undefined || Number(econ.reactionsRemainingThisRound) > 0)) ? "1 reaction/turn" : "Reaction used"),
+        pill: ""
+      };
+    }
+    return { applicable: true, reason: "", pill: "" };
+  }
+
+  if (zone === "special") {
+    if (_teBoolMeta(meta.isObjectInteraction)) {
+      if (!isOnTurn) return { applicable: false, reason: "Off-turn", pill: "" };
+    }
+    if (econ?.lockedOut) {
+      return { applicable: false, reason: econ.surprised ? "Surprised" : (econ.lockCondition || "Locked out"), pill: "" };
+    }
+    if (_teBoolMeta(meta.isObjectInteraction)) {
+      const oiFullySpent = c.oiFullySpent !== undefined
+        ? Boolean(c.oiFullySpent)
+        : Boolean(econ ? !econ.objectInteractionAvailable : te?.objectInteractionUsed);
+      if (oiFullySpent) return { applicable: false, reason: "OI used", pill: "" };
+    }
+    return { applicable: true, reason: "", pill: "" };
+  }
+
+  return { applicable: true, reason: "", pill: "" };
+}
+
+function isCombatTimingEligible(meta, combatTiming) {
+  if (!meta || typeof meta !== "object") return true;
+  if (!combatTiming || typeof combatTiming !== "object") return true;
+  const inCombat = combatTiming.inCombat !== undefined
+    ? Boolean(combatTiming.inCombat)
+    : Boolean(combatTiming.active || combatTiming.started || Number(combatTiming.round) > 0);
+  if (!inCombat) return true;
+
+  const round = _teInt(combatTiming.round, 1, 1);
+  const hasActedInCombat = Boolean(combatTiming.hasActedInCombat);
+  const surprised = Boolean(combatTiming.surprised);
+
+  if (_teBoolMeta(meta.outOfCombatOnly)) return false;
+  if (_teBoolMeta(meta.requiresNotSurprised) && surprised) return false;
+  if (_teBoolMeta(meta.firstRoundOnly) && round > 1) return false;
+  const triggerEvents = _teTriggerEventsMeta(meta);
+  if (triggerEvents.length > 0 && triggerEvents.every(ev => ev === "onRollInitiative" || ev === "onCombatStart")) {
+    return false;
+  }
+
+  const isFirstTurnOnly = _teBoolMeta(meta.firstTurnOnly) ||
+    (triggerEvents.length > 0 && triggerEvents.every(ev => ev === "onFirstTurn"));
+  if (isFirstTurnOnly) {
+    if (round > 1 || hasActedInCombat) return false;
+    const phase = String(combatTiming.phase || "onTurn").trim();
+    if (phase === "betweenTurns") return false;
+  }
+
+  const condKind = String(meta.conditionKind || "").trim().toLowerCase();
+  if (condKind === "surprised") {
+    if (combatTiming.anyTargetSurprised !== undefined) {
+      if (!combatTiming.anyTargetSurprised) return false;
+    } else if (combatTiming.targetSurprised !== undefined) {
+      if (!combatTiming.targetSurprised) return false;
+    } else if (round > 1) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function _parseSaveDie(raw, src = "") {
+ if (!raw) return null;
+ const obj = typeof raw === "object", s = String(obj ? (raw.die || raw.dice || raw.value || "") : raw).trim();
+ if (!s) return null;
+ const neg = (obj && (raw.neg === true || raw.sign === "-" || raw.sign === "\u2212")) || s[0] === "-" || s[0] === "\u2212";
+ const d = s.replace(/^[+\u2212-]\s*/, "").trim();
+ if (!d) return null;
+ const m = d.match(/^(\d*)d(\d+)$/i), count = m ? (m[1] ? +m[1] : 1) : 0, size = m ? +m[2] : 0;
+ const unsignedDie = m ? (count + "d" + size) : d;
+ return { die: (neg ? "\u2212" : "+") + unsignedDie, unsignedDie, neg, count, size, source: String((obj && raw.source) || src || "").trim() };
+}
+function projectSaveRollMath(profile, session = null, ability = "", opts = {}) {
+ const ctx = resolveSaveModalContext(profile, session, ability, opts);
+ if (!ctx) return null;
+ const canonAbility = ctx.ability, sess = (session && typeof session === "object") ? session : {}, options = (opts && typeof opts === "object") ? opts : {};
+ const cond = conditionState(sess, profile);
+ const armor = armorStats(profile, sess);
+ const st = savingThrowTotal(profile, sess, canonAbility, cond);
+ const sm = saveMode(profile, sess, canonAbility, armor);
+ const toSet = v => new Set(v instanceof Set ? v : (Array.isArray(v) ? v : []).filter(Boolean).map(String));
+ const selSM = new Set([...toSet(options.selectedSaveModIds), ...toSet(options.includedSaveModIds), ...toSet(options.activeSaveModIds)]);
+ const selCM = toSet(options.selectedConcentrationModIds), selTR = toSet(options.selectedPreRollTriggerIds);
+ const optInt = v => (v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v))) ? Math.trunc(Number(v)) : null;
+ const sitFlat = optInt(options.situationalMod) ?? optInt(options.extraBonus) ?? optInt(options.manualMod) ?? 0;
+ const advSources = [], disSources = [];
+ const pushU = (a, raw) => { if (!raw) return; for (const p of (Array.isArray(raw) ? raw : String(raw).split(/,\s*/))) { const c = String(p || "").trim(); if (c && !a.includes(c)) a.push(c); } };
+ pushU(advSources, sm?.advantage); pushU(disSources, sm?.disadvantage);
+ const autoFail = Boolean(sm?.automatic), autoFailSources = [];
+ if (autoFail && cond) { for (const [k, l] of [["paralyzed", "Paralyzed"], ["petrified", "Petrified"], ["stunned", "Stunned"], ["unconscious", "Unconscious"]]) if (cond[k]) autoFailSources.push(l); if (!autoFailSources.length) autoFailSources.push("Incapacitating condition"); }
+ const diceEnts = (ctx.baseBonusDieEntries.length ? ctx.baseBonusDieEntries : ctx.baseBonusDice).map(d => _parseSaveDie(d, d?.source || "Effect")).filter(Boolean);
+ let noDis = Boolean(sm?.noDisadvantage), modDelta = 0, trigDelta = 0, activeSwap = null;
+ const appliedSaveMods = [], appliedPreRollTriggers = [], extraTerms = [];
+ for (const m of ctx.saveMods) {
+  if (!selSM.has(m.id) && !(m.isConcentrationOnly && selCM.has(m.id)) && !(m.isConcentrationOnly && m.isUnconditional && ctx.isConcentration) && !(m.mode === "noDisadvantage" && m.isUnconditional)) continue;
+  appliedSaveMods.push(m);
+  const lbl = m.source?.name || m.pillLabel || "Modifier";
+  if (m.mode === "advantage") pushU(advSources, lbl);
+  else if (m.mode === "disadvantage") pushU(disSources, lbl);
+  else if (m.mode === "noDisadvantage") noDis = true;
+  else if ((m.mode === "bonus" || m.mode === "abilityAdd") && Number.isFinite(m.value) && m.value) { modDelta += m.value; extraTerms.push({ label: lbl, value: m.value, signed: true, source: m.source || null }); }
+  else if (m.mode === "die" && m.die) { const p = _parseSaveDie(m.die, lbl); if (p) diceEnts.push(p); }
+  else if (m.mode === "swap" && m.formula) { const sa = _normalizeSaveModalAbility(m.formula); if (sa) activeSwap = { ability: sa, source: lbl }; }
+ }
+ const seenT = new Set();
+ for (const t of [...ctx.preRollTriggers, ...ctx.postRollTriggers, ...ctx.reactionTriggers]) {
+  if (!t?.id || seenT.has(t.id) || !selTR.has(t.id)) continue; seenT.add(t.id);
+  appliedPreRollTriggers.push(t);
+  const lbl = t.name || t.source?.name || "Trigger";
+  const sa = _normalizeSaveModalAbility(t.swapAbility || (t.modifierMode === "swap" ? t.ability : ""));
+  if (sa) activeSwap = { ability: sa, source: lbl };
+  const dc = t.bonusDie || t.die || (t.modifierMode === "die" ? t.value : "");
+  if (dc) { const p = _parseSaveDie(dc, lbl); if (p) diceEnts.push(p); }
+  const fc = Number.isFinite(t.bonusFlat) ? t.bonusFlat : (t.modifierMode === "bonus" && Number.isFinite(Number(t.value)) ? Number(t.value) : null);
+  if (Number.isFinite(fc) && fc) { trigDelta += Math.trunc(fc); extraTerms.push({ label: lbl, value: Math.trunc(fc), signed: true, source: t.source || null }); }
+  const aa = _normalizeSaveModalAbility(t.bonusAbility || (t.modifierMode === "abilityAdd" ? t.ability : ""));
+  if (aa) {
+   const v = effectiveModifier(profile, sess, aa, cond);
+   if (v) { trigDelta += v; extraTerms.push({ label: aa + " (" + lbl + ")", value: v, signed: true, source: t.source || null }); }
+  }
+  if (t.grantAdvantage || t.modifierMode === "advantage") pushU(advSources, lbl);
+  if (t.grantDisadvantage || t.modifierMode === "disadvantage") pushU(disSources, lbl);
+ }
+ const rawED = options.extraDice ?? options.situationalDice ?? [];
+ for (const d of (Array.isArray(rawED) ? rawED : (rawED ? [rawED] : []))) { const p = _parseSaveDie(d, "Situational"); if (p) diceEnts.push(p); }
+ const expSwap = _normalizeSaveModalAbility(options.swapAbility || "");
+ if (expSwap) activeSwap = { ability: expSwap, source: "Save Swap" };
+ let swapAbility = "", substitutedFrom = st.substitutedFrom || "", swapDelta = 0, swapAbMod = null;
+ if (activeSwap?.ability && activeSwap.ability !== canonAbility) {
+  swapAbility = activeSwap.ability; substitutedFrom = swapAbility + (activeSwap.source ? (" (" + activeSwap.source + ")") : "");
+  swapAbMod = effectiveModifier(profile, sess, swapAbility, cond);
+  swapDelta = swapAbMod - (Number.isFinite(Number(st.baseMod)) ? Number(st.baseMod) : (effectiveModifier(profile, sess, canonAbility, cond)));
+ }
+ const inspirationAvailable = Boolean(ctx.inspiration?.available), useInspiration = Boolean(options.useInspiration && (inspirationAvailable || sess.inspiration === true));
+ if (useInspiration) pushU(advSources, "Inspiration");
+ if (noDis) disSources.length = 0;
+ let cancelledByBoth = Boolean(advSources.length && disSources.length);
+ let rollMode = cancelledByBoth ? "normal" : (advSources.length ? "advantage" : (disSources.length ? "disadvantage" : "normal"));
+ const ov = String(options.rollModeOverride || options.rollMode || "").trim().toLowerCase();
+ if (ov === "normal" || ov === "advantage" || ov === "disadvantage") { rollMode = ov; if (ov !== "normal") cancelledByBoth = false; }
+ const projectedFlatTotal = Math.trunc(ctx.baseTotal + swapDelta + modDelta + trigDelta + sitFlat);
+ const bonusDice = diceEnts.map(d => d.die);
+ const totalDisplay = formatToHitDisplay(projectedFlatTotal, bonusDice);
+ const formulaTerms = [..._buildSaveBaseTerms(profile, sess, canonAbility, st, cond, swapAbility, swapAbMod, swapDelta), ...extraTerms];
+ if (sitFlat) formulaTerms.push({ label: "Situational", value: sitFlat, signed: true });
+ for (const bd of diceEnts) formulaTerms.push({ label: bd.source || bd.unsignedDie, value: bd.die });
+ const formulaRule = canonAbility + " Save" + (swapAbility ? (" (using " + swapAbility + ")") : "") + (ctx.isConcentration ? " (Concentration)" : "");
+ const formulaEq = formulaTerms.map((t, i) => {
+  const rs = typeof t.value === "number" ? _fmtSaveSignedTerm(t.value) : String(t.value || "").trim(), neg = rs[0] === "-" || rs[0] === "\u2212", av = rs.replace(/^[+\u2212-]\s*/, "");
+  if (i === 0) { const lead = (neg ? "\u2212" : "+") + av; return t.label ? (t.label + " (" + lead + ")") : lead; }
+  return (neg ? " \u2212 " : " + ") + (t.label ? (t.label + " (" + av + ")") : av);
+ }).join("") + " = " + totalDisplay;
+ const formulaSpec = { rule: formulaRule, terms: formulaTerms, equation: formulaEq, total: totalDisplay };
+ const dmgRaw = (options.damageTaken !== null && options.damageTaken !== undefined && options.damageTaken !== "") ? Number(options.damageTaken) : NaN;
+ const damageTaken = (Number.isFinite(dmgRaw) && dmgRaw >= 0) ? dmgRaw : null;
+ const effectiveDc = (Number.isFinite(ctx.dc) && ctx.dc > 0) ? Math.trunc(ctx.dc) : ((ctx.isConcentration && Number.isFinite(ctx.concentrationDc) && ctx.concentrationDc > 0) ? Math.trunc(ctx.concentrationDc) : null);
+ let needOnD20 = null, needOnD20Range = null, needLabel = "";
+ if (autoFail) {
+  needLabel = "Automatically fails" + (autoFailSources.length ? (" (" + autoFailSources.join(", ") + ")") : "");
+ } else if (effectiveDc !== null) {
+  needOnD20 = effectiveDc - projectedFlatTotal;
+  let dMin = 0, dMax = 0, hasD = false;
+  for (const bd of diceEnts) if (bd.count > 0 && bd.size > 0) { hasD = true; if (bd.neg) { dMin -= bd.count * bd.size; dMax -= bd.count; } else { dMin += bd.count; dMax += bd.count * bd.size; } }
+  const lo = hasD ? (effectiveDc - (projectedFlatTotal + dMax)) : needOnD20, hi = hasD ? (effectiveDc - (projectedFlatTotal + dMin)) : needOnD20;
+  needOnD20Range = { min: lo, max: hi };
+  if (hi <= 1) needLabel = "Auto-succeeds (DC met)";
+  else if (lo > 20) needLabel = "Impossible (needs " + lo + "+)";
+  else { const cLo = Math.max(1, lo), cHi = Math.min(20, hi); needLabel = cLo === cHi ? ("Needs " + cLo + "+ on d20") : ("Needs " + cLo + "\u2013" + cHi + "+ on d20"); }
+ }
+ const hasPreRollReaction = ctx.reactionTriggers.some(t => !t.autoSucceedSave && (t.isPreRoll || t.triggerEvent === "onSave" || (Array.isArray(t.triggerEvents) && t.triggerEvents.includes("onSave"))) && t.canAfford && t.canReact);
+ const autoSkipPrepare = !(inspirationAvailable || ctx.saveMods.some(m => !m.isUnconditional || m.mode === "swap") || ctx.preRollTriggers.some(t => t.canAfford || t.swapAbility) || hasPreRollReaction || (ctx.hasActiveConcentration && canonAbility === "Constitution"));
+ return { ability: canonAbility, baseTotal: ctx.baseTotal, baseBonusDice: ctx.baseBonusDice, projectedFlatTotal, bonusDice, totalDisplay, rollMode, advSources, disSources, cancelledByBoth, autoFail, autoFailSources, isConcentration: ctx.isConcentration, hasActiveConcentration: ctx.hasActiveConcentration, activeConcentrations: ctx.activeConcentrations, dc: ctx.dc, damageTaken, concentrationDc: ctx.concentrationDc, effectiveDc, needOnD20, needOnD20Range, needLabel, swapAbility, substitutedFrom, inspirationAvailable, useInspiration, appliedSaveMods, appliedPreRollTriggers, rollFloors: ctx.rollFloors, rerollRules: ctx.rerollRules, formulaRule, formulaTerms, formulaEq, formulaSpec, autoSkipPrepare, context: ctx };
+}
+function _normalizeCheckTarget(target) {
+ const skillMap = (typeof skills === "object" && skills) ? skills : {};
+ const skillKeys = Object.keys(skillMap);
+ const findSkill = raw => {
+  const n = normalizeName(raw);
+  if (!n) return "";
+  return skillKeys.find(k => normalizeName(k) === n) || "";
+ };
+ if (typeof target === "string") {
+  const sk = findSkill(target);
+  if (sk) return { kind: "skill", skill: sk, ability: skillMap[sk] };
+  const ab = _normalizeSaveModalAbility(target);
+  if (ab) return { kind: "ability", skill: "", ability: ab };
+  return null;
+ }
+ if (!target || typeof target !== "object") return null;
+ const kind = String(target.kind || "").trim().toLowerCase();
+ if (kind === "skill") {
+  const sk = findSkill(target.skill || target.name || "");
+  return sk ? { kind: "skill", skill: sk, ability: skillMap[sk] } : null;
+ }
+ if (kind === "ability") {
+  const ab = _normalizeSaveModalAbility(target.ability || target.name || "");
+  return ab ? { kind: "ability", skill: "", ability: ab } : null;
+ }
+ if (target.skill) {
+  const sk = findSkill(target.skill);
+  if (sk) return { kind: "skill", skill: sk, ability: skillMap[sk] };
+ }
+ if (target.ability) {
+  const ab = _normalizeSaveModalAbility(target.ability);
+  if (ab) return { kind: "ability", skill: "", ability: ab };
+ }
+ return null;
+}
+function resolveCheckModalContext(profile, session = null, target = null, opts = {}) {
+ if (!profile || typeof profile !== "object") return null;
+ const normTarget = _normalizeCheckTarget(target);
+ if (!normTarget) return null;
+ const sess = (session && typeof session === "object") ? session : {};
+ const options = (opts && typeof opts === "object") ? opts : {};
+ const kind = normTarget.kind;
+ const canonSkill = normTarget.skill;
+ const defaultAbility = normTarget.ability;
+ const dcNum = (options.dc !== null && options.dc !== undefined && options.dc !== "") ? Number(options.dc) : NaN;
+ const dc = Number.isFinite(dcNum) ? dcNum : null;
+ const showRouted = options.showRouted === true;
+ const cond = conditionState(sess, profile);
+ const scores = effectiveScores(profile, sess);
+ const prof = _teProficiencyBonus(profile, 0);
+ const modOf = ab => (cond)
+  ? effectiveModifier(profile, sess, ab, cond)
+  : (typeof modifier === "function" ? modifier(scores[ab] ?? 10) : 0);
+ const allEff = collectCharacterEffects(profile, sess);
+ const skEff = resolveSkillEffects(profile, sess, canonSkill, defaultAbility, cond);
+ const validOptsOverride = options.abilityOverride ? _normalizeSaveModalAbility(options.abilityOverride) : "";
+ const activeAbility = validOptsOverride || (kind === "skill" ? (skEff.effectiveAbility || defaultAbility) : defaultAbility);
+ const abilityOverrides = [];
+ if (kind === "skill") {
+  const rawOverrides = [];
+  const _resolveOverrideAb = abRaw => {
+   if (abRaw === "$caAbility") return scholarCriticalAnalysisAbility(profile, sess);
+   if (abRaw === "$focusAbility") return monkFocusAbility(profile, sess, true);
+   if (abRaw === "$universalForceAbility") {
+    const forceCands = ["Wisdom", "Charisma"];
+    for (const ce of allEff) {
+     if (ce && ce.type === "castingMod" && normalizeName(ce.powerType) === "force" && ce.abilityOverride && scores[ce.abilityOverride] !== undefined && !forceCands.includes(ce.abilityOverride)) {
+      forceCands.push(ce.abilityOverride);
+     }
+    }
+    return forceCands.reduce((best, ab) => (modOf(ab) > modOf(best) ? ab : best), forceCands[0]);
+   }
+   return _normalizeSaveModalAbility(abRaw) || "";
+  };
+  for (const e of allEff) {
+   if (!e || e.type !== "skillAbilityOverride" || normalizeName(e.skill) !== normalizeName(canonSkill) || !e.ability) continue;
+   const targetAb = _resolveOverrideAb(e.ability);
+   if (!targetAb) continue;
+   rawOverrides.push({
+    ability: targetAb,
+    mode: e.mode || "highest",
+    mod: modOf(targetAb),
+    isDefault: targetAb === defaultAbility,
+    isSelected: targetAb === activeAbility,
+    source: e.source?.name || "Effect"
+   });
+  }
+  if (rawOverrides.length || (validOptsOverride && validOptsOverride !== defaultAbility)) {
+   const seenOv = new Set();
+   abilityOverrides.push({
+    ability: defaultAbility,
+    mode: "default",
+    mod: modOf(defaultAbility),
+    isDefault: true,
+    isSelected: activeAbility === defaultAbility,
+    source: "Default"
+   });
+   seenOv.add(defaultAbility);
+   for (const ov of rawOverrides) {
+    if (seenOv.has(ov.ability)) {
+     const existing = abilityOverrides.find(x => x.ability === ov.ability);
+     if (existing && ov.mode === "replace") existing.mode = "replace";
+     continue;
+    }
+    seenOv.add(ov.ability);
+    abilityOverrides.push(ov);
+   }
+   if (validOptsOverride && !seenOv.has(validOptsOverride)) {
+    abilityOverrides.push({
+     ability: validOptsOverride,
+     mode: "override",
+     mod: modOf(validOptsOverride),
+     isDefault: false,
+     isSelected: true,
+     source: "Manual override"
+    });
+   }
+  }
+ }
+ const baseRank = (kind === "skill")
+  ? (Number(effectiveTraining(profile, sess)?.[canonSkill]) || 0)
+  : 0;
+ const isSentHalfProf = kind === "skill" && !baseRank && Boolean(characterTraits(profile, sess)?.isSentinel);
+ const trainingRank = Math.max(baseRank, Number(skEff.profRank) || 0, (skEff.halfProficiency || isSentHalfProf) ? 0.5 : 0);
+ const trainingLabel = trainingRank >= 2 ? "Expertise" : trainingRank >= 1 ? "Proficient" : trainingRank >= 0.5 ? "Half Proficient" : "Untrained";
+ const trainingBonus = Math.floor(trainingRank * prof);
+ const abMod = modOf(activeAbility);
+ const skBonus = Number(skEff.bonus) || 0;
+ const effMods = activeEffectModifiers(profile, sess);
+ const effSkillBonus = kind === "skill" ? (Number(effMods?.skillBonuses?.[canonSkill]) || 0) : 0;
+ const effAbBonus = Number(effMods?.abilityCheckBonuses?.[activeAbility]) || 0;
+ const manualMod = kind === "skill"
+  ? (Number(sess?.statModifiers?.["skill:" + canonSkill]) || 0)
+  : (Number(sess?.statModifiers?.["check:" + defaultAbility]) || 0);
+ let sbSkillDelta = 0;
+ if (kind === "skill" && profile?.isStatblock && profile.statblock?.skills && Number.isFinite(profile.statblock.skills[canonSkill])) {
+  const sbBaseCalc = (typeof modifier === "function" ? modifier(profile.scores?.[activeAbility] ?? 10) : 0) + baseRank * (profile.proficiency || 2);
+  sbSkillDelta = profile.statblock.skills[canonSkill] - sbBaseCalc;
+ }
+ const skTw = (kind === "skill")
+  ? resolveImportTweakStatDelta(profile, sess, "skill:" + canonSkill)
+  : { bonus: 0, override: null, hasActive: false };
+ const rawBaseSum = abMod + trainingBonus + skBonus + effSkillBonus + effAbBonus + sbSkillDelta;
+ const baseTotal = Math.trunc((skTw.override !== null && skTw.override !== undefined) ? (skTw.override + manualMod) : (rawBaseSum + (skTw.bonus || 0) + manualMod));
+ const rawDice = Array.isArray(skEff.bonusDice) ? skEff.bonusDice : [];
+ const baseBonusDice = [];
+ const baseBonusDieEntries = [];
+ for (const d of rawDice) {
+  if (!d) continue;
+  const dieStr = String(typeof d === "object" ? (d.die || d.dice || "") : d).trim();
+  if (!dieStr) continue;
+  const normDie = /^[+\-\u2212]/.test(dieStr) ? dieStr : ("+" + dieStr);
+  baseBonusDice.push(normDie);
+  baseBonusDieEntries.push({ die: normDie, source: (typeof d === "object" && d.source) ? String(d.source) : "Effect" });
+ }
+ const displayTotal = formatToHitDisplay(baseTotal, baseBonusDice);
+ const baseTerms = (skTw.override !== null && skTw.override !== undefined)
+  ? [{ label: "Imported override", value: skTw.override, signed: true }]
+  : [{ label: activeAbility, value: abMod, signed: true }];
+ if (!(skTw.override !== null && skTw.override !== undefined)) {
+  if (trainingBonus) baseTerms.push({ label: trainingLabel, value: trainingBonus, signed: true });
+  if (skBonus) baseTerms.push({ label: "Effects", value: skBonus, signed: true });
+  if (effSkillBonus) baseTerms.push({ label: "Maneuver / Effect", value: effSkillBonus, signed: true });
+  if (effAbBonus) baseTerms.push({ label: "Active Effect", value: effAbBonus, signed: true });
+  if (sbSkillDelta) baseTerms.push({ label: "Statblock", value: sbSkillDelta, signed: true });
+  if (skTw.bonus) baseTerms.push({ label: "Imported tweak", value: skTw.bonus, signed: true });
+ }
+ if (manualMod) baseTerms.push({ label: "Manual", value: manualMod, signed: true });
+ const baseFormula = [
+  ...baseTerms.map(t => t.label + " " + _fmtSaveSignedTerm(t.value)),
+  ...baseBonusDieEntries.map(e => (e.source ? e.source + " " : "") + e.die)
+ ].join(" + ");
+ const label = kind === "skill" ? (canonSkill + " (" + activeAbility + ")") : (activeAbility + " Check");
+ const canReactNow = (typeof canReact === "function" ? Boolean(canReact(sess, profile)) : !Boolean(cond?.incapacitated))
+  && !sess.reactionUsed && !sess.turnEconomy?.reactionUsed && !(sess.playerCombat?.active && sess.playerCombat?.turnEconomy?.reactionUsed);
+ const inspCanSpend = Boolean(canSpendInspiration(profile, sess));
+ const rawInspCount = (typeof sess.inspiration === "number" && Number.isFinite(sess.inspiration)) ? Math.max(0, Math.floor(sess.inspiration)) : (sess.inspiration === true ? 1 : 0);
+ const inspiration = { available: inspCanSpend, count: inspCanSpend ? Math.max(1, rawInspCount) : 0, canSpend: inspCanSpend };
+ const normSkill = normalizeName(canonSkill);
+ const normActiveAb = normalizeName(activeAbility);
+ const normDefaultAb = normalizeName(defaultAbility);
+ const matchesAbilityList = abs => {
+  if (!abs || abs === "all") return true;
+  if (Array.isArray(abs)) return !abs.length || abs.some(a => { const na = normalizeName(a); return na === "all" || na === normActiveAb || na === normDefaultAb; });
+  const na = normalizeName(abs);
+  return !na || na === "all" || na === normActiveAb || na === normDefaultAb;
+ };
+ const _evalRollFloorExpr = rawMin => {
+  if (Number.isFinite(rawMin) && rawMin > 0) return { val: Math.trunc(rawMin), isScoreExpr: false };
+  const s = String(rawMin || "").trim().toLowerCase();
+  if (!s) return { val: NaN, isScoreExpr: false };
+  const lvl = Number(profile.level) || 1;
+  if (s === "level") return { val: lvl, isScoreExpr: false };
+  if (s === "ceil(level/2)") return { val: Math.ceil(lvl / 2), isScoreExpr: false };
+  if (s === "floor(level/2)") return { val: Math.floor(lvl / 2), isScoreExpr: false };
+  if (s === "prof" || s === "pb") return { val: prof, isScoreExpr: false };
+  const scMatch = s.match(/^(\w+)\s+score$/i);
+  if (scMatch) {
+   const mAb = _normalizeSaveModalAbility(scMatch[1]);
+   if (mAb) return { val: Number(scores[mAb] ?? 10) || 10, isScoreExpr: true };
+  }
+  const n = Number(s);
+  return { val: (Number.isFinite(n) && n > 0) ? Math.trunc(n) : NaN, isScoreExpr: false };
+ };
+ const checkMods = [], rollFloors = [], rerollRules = [];
+ const seenCM = new Set(), seenRF = new Set(), seenRR = new Set();
+ const pushReroll = (rr, parentEff, srcObj, fallbackName) => {
+  if (!rr || (rr.scope !== "skill" && rr.scope !== "check" && rr.scope !== "d20")) return;
+  if (Array.isArray(rr.abilities) && rr.abilities.length && !matchesAbilityList(rr.abilities)) return;
+  if (Array.isArray(rr.skills) && rr.skills.length) {
+   if (kind !== "skill" || !rr.skills.some(s => normalizeName(s) === normSkill)) return;
+  }
+  const condTxt = rr.condition ? _interp(rr.condition, profile, sess, _effectInterpOpts(parentEff)).trim() : "";
+  const featureName = rr.featureName || rr.traitName || fallbackName;
+  const k = (rr.trigger || "") + "|" + (rr.rerollKind || "") + "|" + normalizeName(condTxt) + "|" + normalizeName(featureName);
+  if (seenRR.has(k)) return;
+  seenRR.add(k);
+  rerollRules.push({
+   id: "rerollRule:" + _slugifyRuleId(featureName) + ":" + rerollRules.length,
+   trigger: rr.trigger || "",
+   condition: condTxt,
+   mustUseNew: Boolean(rr.mustUseNew),
+   rerollKind: rr.rerollKind || "",
+   cadence: rr.cadence || "",
+   limit: rr.limit || "",
+   pillLabel: formatRerollRuleLabel(rr, profile, sess),
+   featureName,
+   source: srcObj
+  });
+ };
+ for (const e of allEff) {
+  if (!e || typeof e !== "object") continue;
+  const srcLabel = e.source?.name || "Effect";
+  const srcObj = _cloneSource(e.source, srcLabel);
+  if (e.type === "conditionalCheckMod") {
+   const matchesAll = e.skills === "all";
+   const matchesSkill = kind === "skill" && Array.isArray(e.skills) && e.skills.some(s => normalizeName(s) === normSkill);
+   const matchesSingleAb = !e.skills && e.ability && (normalizeName(e.ability) === normActiveAb || normalizeName(e.ability) === normDefaultAb);
+   const matchesMultiAb = !e.skills && Array.isArray(e.abilities) && e.abilities.some(a => normalizeName(a) === normActiveAb || normalizeName(a) === normDefaultAb);
+   if (!matchesAll && !matchesSkill && !matchesSingleAb && !matchesMultiAb) continue;
+   const isCond = Boolean(e.condition || e.scaledCondition);
+   if (!isCond && (e.mode === "bonus" || e.mode === "die")) continue;
+   if (e.mode === "die" && (e.source?.kind === "activePower" || Boolean(e.when?.activeEffect))) continue;
+   const scaledRaw = _resolveEffectCastValue(e, profile);
+   const scaledNum = scaledRaw !== null ? Number(scaledRaw) : NaN;
+   let sizeBonusNum = NaN;
+   if (e.bonusBySize && typeof e.bonusBySize === "object") {
+    const rawSz = String(profile?.statblock?.size || profile?.size || sess?.size || "Medium").trim().toLowerCase();
+    const hit = Object.entries(e.bonusBySize).find(([k, v]) => String(k).trim().toLowerCase() === rawSz && Number.isFinite(Number(v)));
+    if (hit) sizeBonusNum = Number(hit[1]);
+   }
+   let val = Number.isFinite(scaledNum) ? scaledNum : (Number.isFinite(sizeBonusNum) ? sizeBonusNum : (Number.isFinite(e.value) ? e.value : null));
+   const fName = e.valueFormula || e.bonusFormula || "";
+   if (e.mode === "bonus" && fName) {
+    if (fName === "halfForceMod") val = Math.max(1, Math.floor(Math.max(modOf("Wisdom"), modOf("Charisma")) / 2));
+    else if (fName === "wisChaMod") val = Math.max(1, modOf("Wisdom"), modOf("Charisma"));
+    else if (fName === "strMod") val = modOf("Strength");
+    else if (fName === "caMod") {
+     const caAb = scholarCriticalAnalysisAbility(profile, sess);
+     val = Math.max(1, modOf(caAb));
+    } else if (fName === "halfCaMod") {
+     const caAb = scholarCriticalAnalysisAbility(profile, sess);
+     val = Math.max(1, Math.floor(Math.max(1, modOf(caAb)) / 2));
+    }
+   }
+   let die = "";
+   if (e.mode === "die") {
+    const rawD = scaledRaw || (e.value ? String(e.value) : "");
+    let sd = rawD ? resolveScaledDieValue(rawD, e.scaling, e.source, profile) : "";
+    if (sd && sd.includes("{supDie}")) {
+     sd = sd.replaceAll("{supDie}", superiorityStats(profile, sess)?.size || "d4");
+    }
+    die = sd ? _interp(sd, profile, sess, _effectInterpOpts(e)).trim() : "";
+    val = null;
+   }
+   let condTxt = "";
+   if (e.condition || e.scaledCondition) {
+    const ch = sess?.combatOptionChoices?.[srcLabel]?.[0] || "chosen-type";
+    condTxt = _resolveEffectCastText(e, "scaledCondition", "condition", profile, sess, null, true).replaceAll("{choice}", ch);
+    if (condTxt.includes("{supDie}")) {
+     condTxt = condTxt.replaceAll("{supDie}", superiorityStats(profile, sess)?.size || "d4");
+    }
+    condTxt = _interp(condTxt, profile, sess, _effectInterpOpts(e)).trim();
+   }
+   const mode = e.mode || "note";
+   const tone = mode === "disadvantage" ? "danger" : (mode === "advantage" || mode === "noDisadvantage" ? "accent" : "gold");
+   const pillLabel = mode === "advantage" ? "Advantage"
+    : mode === "disadvantage" ? "Disadvantage"
+    : mode === "noDisadvantage" ? "No disadvantage"
+    : mode === "expertise" ? "Expertise"
+    : mode === "note" ? srcLabel
+    : (die ? (/^[+\-\u2212]/.test(die) ? die : ("+" + die)) : (Number.isFinite(val) ? _fmtSaveSignedTerm(val) : srcLabel));
+   const k = mode + "|" + String(val ?? "") + "|" + die + "|" + fName + "|" + normalizeName(condTxt) + "|" + normalizeName(srcLabel);
+   if (seenCM.has(k)) continue;
+   seenCM.add(k);
+   checkMods.push({
+    id: "checkMod:" + _slugifyRuleId(srcLabel) + ":" + checkMods.length,
+    mode,
+    value: Number.isFinite(val) ? val : null,
+    die,
+    formula: fName,
+    condition: condTxt,
+    skills: Array.isArray(e.skills) ? e.skills.slice() : (e.skills || null),
+    ability: e.ability || null,
+    pillLabel,
+    tone,
+    source: srcObj,
+    isUnconditional: !isCond
+   });
+  } else if (e.type === "rollFloor") {
+   const scopeStr = String(e.scope || "").trim();
+   const abCheckScope = scopeStr.match(/^(\w+)\s+check$/i);
+   let matched = false;
+   let isTotalFloor = false;
+   let floorAbilities = "all";
+   if (scopeStr === "skill" || scopeStr === "d20" || scopeStr === "check") {
+    if (e.ability && normalizeName(e.ability) !== normActiveAb && normalizeName(e.ability) !== normDefaultAb) continue;
+    if (Array.isArray(e.abilities) && e.abilities.length && !matchesAbilityList(e.abilities)) continue;
+    if (Array.isArray(e.skills) && e.skills.length && (kind !== "skill" || !e.skills.some(s => normalizeName(s) === normSkill))) continue;
+    if (e.filter && (kind !== "skill" || normalizeName(e.filter) !== normSkill)) continue;
+    if (e.requiresProficiency && trainingRank < 1) continue;
+    matched = true;
+    floorAbilities = Array.isArray(e.abilities) ? e.abilities.slice() : (e.ability ? [e.ability] : "all");
+   } else if (abCheckScope) {
+    const scAb = _normalizeSaveModalAbility(abCheckScope[1]);
+    if (!scAb || (scAb !== activeAbility && scAb !== defaultAbility)) continue;
+    matched = true;
+    isTotalFloor = true;
+    floorAbilities = [scAb];
+   }
+   if (!matched) continue;
+   const evalRes = _evalRollFloorExpr(e.minRoll);
+   if (!Number.isFinite(evalRes.val) || evalRes.val <= 0) continue;
+   if (evalRes.isScoreExpr) isTotalFloor = true;
+   const condTxt = e.condition ? _interp(e.condition, profile, sess, _effectInterpOpts(e)).trim() : "";
+   const pillLabel = (isTotalFloor ? "Min total " : "Min d20 ") + evalRes.val;
+   const k = scopeStr + "|" + evalRes.val + "|" + (isTotalFloor ? "1" : "0") + "|" + normalizeName(condTxt) + "|" + normalizeName(srcLabel);
+   if (seenRF.has(k)) continue;
+   seenRF.add(k);
+   rollFloors.push({
+    id: "rollFloor:" + _slugifyRuleId(srcLabel) + ":" + rollFloors.length,
+    minRoll: evalRes.val,
+    rawMinRoll: e.minRoll,
+    isTotalFloor,
+    condition: condTxt,
+    skills: Array.isArray(e.skills) ? e.skills.slice() : (e.filter ? [e.filter] : null),
+    abilities: floorAbilities,
+    pillLabel,
+    source: srcObj
+   });
+  } else if (e.type === "rerollRule") {
+   pushReroll(e, e, srcObj, srcLabel);
+  } else if (e.type === "actionGrant" && Array.isArray(e.effects)) {
+   for (const ne of e.effects) if (ne?.type === "rerollRule") pushReroll(ne, e, srcObj, e.name || srcLabel);
+  }
+ }
+ const preRollTriggers = [], postRollTriggers = [], reactionTriggers = [];
+ const mathKeys = ["bonusDie", "bonusFlat", "bonusAbility", "swapAbility", "grantAdvantage", "grantDisadvantage", "modifierMode", "value", "ability", "die"];
+ for (const ga of resolveGrantedActions(profile, sess)) {
+  if (!ga || typeof ga !== "object") continue;
+  const evs = Array.isArray(ga.triggerEvents) ? ga.triggerEvents : [];
+  const hasOnCheck = evs.includes("onCheck");
+  const hasOnFail = evs.includes("onFailedCheck");
+  if ((!hasOnCheck && !hasOnFail) || ga.targetScope === "allies" || ga.targetScope === "hostile" || ga.triggerActor === "hostile" || ga.triggerActor === "ally") continue;
+  if (ga.triggerScope) {
+   const ns = String(ga.triggerScope).trim();
+   const nsLow = ns.toLowerCase();
+   if (nsLow === "nonproficient") {
+    if (trainingRank >= 1) continue;
+   } else {
+    const scopeAb = _normalizeSaveModalAbility(ns);
+    if (scopeAb) {
+     if (scopeAb !== activeAbility && scopeAb !== defaultAbility) continue;
+    } else if (typeof skills === "object" && skills && Object.keys(skills).some(sk => normalizeName(sk) === normalizeName(ns))) {
+     if (kind !== "skill" || normalizeName(ns) !== normSkill) continue;
+    }
+   }
+  }
+  const needAmt = Math.max(1, Number(ga.cost?.amount) || 1);
+  const canAfford = ga.bypassResources ? true : (ga.remaining !== null && ga.remaining !== undefined ? (ga.remaining >= needAmt || Boolean(ga.usingFallbackCost && ga.fallbackAffordable)) : Boolean(ga.available || ga.zoneBlocked));
+  const baseT = {
+   id: ga.id,
+   name: ga.name,
+   summary: ga.summary,
+   triggerEvent: ga.triggerEvent,
+   triggerEvents: evs.slice(),
+   triggerScope: ga.triggerScope,
+   triggerChoices: ga.triggerChoices || null,
+   cost: ga.cost,
+   resourceId: ga.linkedRes?.id || ga.cost?.resourceId || null,
+   remainingUses: ga.remaining,
+   maxUses: ga.max,
+   canAfford,
+   reactionModifierKind: ga.reactionModifierKind || null,
+   routedToCheckModal: Boolean(ga.routedToCheckModal),
+   source: ga.source
+  };
+  for (const mk of mathKeys) if (ga[mk] !== null && ga[mk] !== undefined && ga[mk] !== false) baseT[mk] = ga[mk];
+  if (ga.zone === "reaction") {
+   reactionTriggers.push({ ...baseT, zone: "reaction", requiresReaction: true, canReact: canReactNow, isPreRoll: hasOnCheck });
+  } else if (ga.zone === "free") {
+   const fe = { ...baseT, zone: "free", requiresReaction: false };
+   if (hasOnCheck) preRollTriggers.push(fe);
+   if (hasOnFail) postRollTriggers.push({ ...fe });
+  }
+ }
+ const _pcm = new Set();
+ for (const trig of [...preRollTriggers, ...postRollTriggers, ...reactionTriggers]) {
+  const hasMath = Boolean(
+   trig.bonusDie || trig.die || Number.isFinite(trig.bonusFlat) ||
+   trig.bonusAbility || trig.swapAbility || trig.grantAdvantage ||
+   trig.grantDisadvantage || trig.modifierMode
+  );
+  const hasActionCost = Boolean(
+   trig.requiresReaction || trig.zone === "reaction" || trig.resourceId ||
+   trig.cost?.resourceId || trig.cost?.pool || Number(trig.cost?.amount) > 0
+  );
+  if (!hasMath || !hasActionCost) continue;
+  const key = normalizeName(trig.source?.name || trig.name || "");
+  if (key) _pcm.add(key);
+ }
+ const cmOut = _pcm.size ? checkMods.filter(m => !_pcm.has(normalizeName(m.source?.name || ""))) : checkMods;
+ const contextualNotes = [];
+ for (const cn of resolveContextualNotes(profile, sess, "skills")) {
+  if (!cn || typeof cn !== "object") continue;
+  if (Array.isArray(cn.skills) && cn.skills.length) {
+   if (kind !== "skill" || !cn.skills.some(s => normalizeName(s) === normSkill)) continue;
+  }
+  if (cn.abilities && !matchesAbilityList(cn.abilities)) continue;
+  if (cn.ability) {
+   const na = _normalizeSaveModalAbility(cn.ability);
+   if (na && na !== activeAbility && na !== defaultAbility) continue;
+  }
+  if (!showRouted && cn.handledBy === "checkModal") continue;
+  contextualNotes.push({
+   id: "checkNote:" + _slugifyRuleId(cn.title || cn.source) + ":" + contextualNotes.length,
+   title: cn.title,
+   text: cn.text,
+   pillLabel: cn.pillLabel || "",
+   tone: cn.pillTone || "",
+   skills: Array.isArray(cn.skills) ? cn.skills.slice() : null,
+   abilities: Array.isArray(cn.abilities) ? cn.abilities.slice() : (cn.ability ? [cn.ability] : "all"),
+   handledBy: cn.handledBy || "",
+   source: _cloneSource(cn.sourceObj, cn.source)
+  });
+ }
+ return {
+  kind,
+  skill: canonSkill,
+  ability: activeAbility,
+  defaultAbility,
+  abilityShort: activeAbility.slice(0, 3).toUpperCase(),
+  label,
+  trainingRank,
+  trainingLabel,
+  baseTotal,
+  baseTerms,
+  baseBonusDice,
+  baseBonusDieEntries,
+  displayTotal,
+  baseFormula,
+  manualMod,
+  dc,
+  canReact: canReactNow,
+  inspiration,
+  abilityOverrides,
+  checkMods: cmOut,
+  rollFloors,
+  rerollRules,
+  preRollTriggers,
+  postRollTriggers,
+  reactionTriggers,
+  contextualNotes
+ };
+}
+function projectCheckRollMath(profile, session = null, target = null, opts = {}) {
+ const ctx = typeof resolveCheckModalContext === "function" ? resolveCheckModalContext(profile, session, target, opts) : null;
+ if (!ctx) return null;
+ const sess = (session && typeof session === "object") ? session : {}, options = (opts && typeof opts === "object") ? opts : {};
+ const cond = conditionState(sess, profile);
+ const armor = armorStats(profile, sess);
+ const prof = _teProficiencyBonus(profile, 0);
+ const cm = checkMode(profile, sess, ctx.ability, ctx.skill || "", armor);
+ const toSet = v => new Set(v instanceof Set ? v : (Array.isArray(v) ? v : []).filter(Boolean).map(String));
+ const selCM = new Set([...toSet(options.selectedCheckModIds), ...toSet(options.includedCheckModIds), ...toSet(options.activeCheckModIds)]);
+ const selTR = toSet(options.selectedPreRollTriggerIds);
+ const optInt = v => (v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v))) ? Math.trunc(Number(v)) : null;
+ const sitFlat = optInt(options.situationalMod) ?? optInt(options.extraBonus) ?? optInt(options.manualMod) ?? 0;
+ const advSources = [], disSources = [];
+ const pushU = (a, raw) => { if (!raw) return; for (const p of (Array.isArray(raw) ? raw : String(raw).split(/,\s*/))) { const c = String(p || "").trim(); if (c && !a.includes(c)) a.push(c); } };
+ pushU(advSources, cm?.advantage); pushU(disSources, cm?.disadvantage);
+ const diceEnts = (ctx.baseBonusDieEntries.length ? ctx.baseBonusDieEntries : ctx.baseBonusDice).map(d => _parseSaveDie(d, d?.source || "Effect")).filter(Boolean);
+ let noDis = Boolean(cm?.noDisadvantage), modDelta = 0, trigDelta = 0, expertiseApplied = false;
+ const appliedCheckMods = [], appliedPreRollTriggers = [], extraTerms = [];
+ for (const m of ctx.checkMods) {
+  if (!selCM.has(m.id) && !(m.mode === "noDisadvantage" && m.isUnconditional)) continue;
+  appliedCheckMods.push(m);
+  const lbl = m.source?.name || m.pillLabel || "Modifier";
+  if (m.mode === "advantage") pushU(advSources, lbl);
+  else if (m.mode === "disadvantage") pushU(disSources, lbl);
+  else if (m.mode === "noDisadvantage") noDis = true;
+  else if (m.mode === "bonus" && Number.isFinite(m.value) && m.value) { modDelta += Math.trunc(m.value); extraTerms.push({ label: lbl, value: Math.trunc(m.value), signed: true, source: m.source || null }); }
+  else if (m.mode === "die" && m.die) { const p = _parseSaveDie(m.die, lbl); if (p) diceEnts.push(p); }
+  else if (m.mode === "expertise" && !expertiseApplied && ctx.trainingRank < 2) {
+   const expDelta = Math.floor(2 * prof) - Math.floor(ctx.trainingRank * prof);
+   if (expDelta > 0) {
+    modDelta += expDelta;
+    extraTerms.push({ label: "Expertise (" + lbl + ")", value: expDelta, signed: true, source: m.source || null });
+    expertiseApplied = true;
+   }
+  }
+ }
+ const seenT = new Set();
+ for (const t of [...ctx.preRollTriggers, ...ctx.postRollTriggers, ...ctx.reactionTriggers]) {
+  if (!t?.id || seenT.has(t.id) || !selTR.has(t.id)) continue; seenT.add(t.id);
+  appliedPreRollTriggers.push(t);
+  const lbl = t.name || t.source?.name || "Trigger";
+  const dcDie = t.bonusDie || t.die || (t.modifierMode === "die" ? t.value : "");
+  if (dcDie) { const p = _parseSaveDie(dcDie, lbl); if (p) diceEnts.push(p); }
+  const fc = Number.isFinite(t.bonusFlat) ? t.bonusFlat : (t.modifierMode === "bonus" && Number.isFinite(Number(t.value)) ? Number(t.value) : null);
+  if (Number.isFinite(fc) && fc) { trigDelta += Math.trunc(fc); extraTerms.push({ label: lbl, value: Math.trunc(fc), signed: true, source: t.source || null }); }
+  const aa = _normalizeSaveModalAbility(t.bonusAbility || (t.modifierMode === "abilityAdd" ? t.ability : ""));
+  if (aa) {
+   const v = effectiveModifier(profile, sess, aa, cond);
+   if (v) { trigDelta += v; extraTerms.push({ label: aa + " (" + lbl + ")", value: v, signed: true, source: t.source || null }); }
+  }
+  if (t.grantAdvantage || t.modifierMode === "advantage") pushU(advSources, lbl);
+  if (t.grantDisadvantage || t.modifierMode === "disadvantage") pushU(disSources, lbl);
+ }
+ const rawED = options.extraDice ?? options.situationalDice ?? [];
+ for (const d of (Array.isArray(rawED) ? rawED : (rawED ? [rawED] : []))) { const p = _parseSaveDie(d, "Situational"); if (p) diceEnts.push(p); }
+ const inspirationAvailable = Boolean(ctx.inspiration?.available), useInspiration = Boolean(options.useInspiration && (inspirationAvailable || sess.inspiration === true));
+ if (useInspiration) pushU(advSources, "Inspiration");
+ if (noDis) disSources.length = 0;
+ let cancelledByBoth = Boolean(advSources.length && disSources.length);
+ let rollMode = cancelledByBoth ? "normal" : (advSources.length ? "advantage" : (disSources.length ? "disadvantage" : "normal"));
+ const ov = String(options.rollModeOverride || options.rollMode || "").trim().toLowerCase();
+ if (ov === "normal" || ov === "advantage" || ov === "disadvantage") { rollMode = ov; if (ov !== "normal") cancelledByBoth = false; }
+ const projectedFlatTotal = Math.trunc(ctx.baseTotal + modDelta + trigDelta + sitFlat);
+ const bonusDice = diceEnts.map(d => d.die);
+ const totalDisplay = formatToHitDisplay(projectedFlatTotal, bonusDice);
+ const formulaTerms = [...(Array.isArray(ctx.baseTerms) ? ctx.baseTerms.map(t => ({ ...t })) : []), ...extraTerms];
+ if (sitFlat) formulaTerms.push({ label: "Situational", value: sitFlat, signed: true });
+ for (const bd of diceEnts) formulaTerms.push({ label: bd.source || bd.unsignedDie, value: bd.die });
+ const formulaRule = ctx.label;
+ const formulaEq = formulaTerms.map((t, i) => {
+  const rs = typeof t.value === "number" ? _fmtSaveSignedTerm(t.value) : String(t.value || "").trim(), neg = rs[0] === "-" || rs[0] === "\u2212", av = rs.replace(/^[+\u2212-]\s*/, "");
+  if (i === 0) { const lead = (neg ? "\u2212" : "+") + av; return t.label ? (t.label + " (" + lead + ")") : lead; }
+  return (neg ? " \u2212 " : " + ") + (t.label ? (t.label + " (" + av + ")") : av);
+ }).join("") + " = " + totalDisplay;
+ const formulaSpec = { rule: formulaRule, terms: formulaTerms, equation: formulaEq, total: totalDisplay };
+ const effectiveDc = (Number.isFinite(ctx.dc) && ctx.dc > 0) ? Math.trunc(ctx.dc) : null;
+ let needOnD20 = null, needOnD20Range = null, needLabel = "";
+ if (effectiveDc !== null) {
+  needOnD20 = effectiveDc - projectedFlatTotal;
+  let dMin = 0, dMax = 0, hasD = false;
+  for (const bd of diceEnts) if (bd.count > 0 && bd.size > 0) { hasD = true; if (bd.neg) { dMin -= bd.count * bd.size; dMax -= bd.count; } else { dMin += bd.count; dMax += bd.count * bd.size; } }
+  const lo = hasD ? (effectiveDc - (projectedFlatTotal + dMax)) : needOnD20, hi = hasD ? (effectiveDc - (projectedFlatTotal + dMin)) : needOnD20;
+  needOnD20Range = { min: lo, max: hi };
+  if (hi <= 1) needLabel = "Auto-succeeds (DC met)";
+  else if (lo > 20) needLabel = "Impossible (needs " + lo + "+)";
+  else { const cLo = Math.max(1, lo), cHi = Math.min(20, hi); needLabel = cLo === cHi ? ("Needs " + cLo + "+ on d20") : ("Needs " + cLo + "\u2013" + cHi + "+ on d20"); }
+ }
+ let activeRollFloor = null;
+ let _activeFloorEffTotal = -Infinity;
+ for (const rf of ctx.rollFloors) {
+  if (rf.condition || !Number.isFinite(rf.minRoll)) continue;
+  const effMin = rf.isTotalFloor ? rf.minRoll : (rf.minRoll + projectedFlatTotal);
+  if (!activeRollFloor || effMin > _activeFloorEffTotal) {
+   activeRollFloor = rf;
+   _activeFloorEffTotal = effMin;
+  }
+ }
+ const hasPreRollReaction = ctx.reactionTriggers.some(t => (t.isPreRoll || t.triggerEvent === "onCheck" || (Array.isArray(t.triggerEvents) && t.triggerEvents.includes("onCheck"))) && t.canAfford && t.canReact);
+ const autoSkipPrepare = !(
+  inspirationAvailable ||
+  ctx.checkMods.some(m => !m.isUnconditional || m.mode === "expertise") ||
+  ctx.preRollTriggers.some(t => t.canAfford) ||
+  hasPreRollReaction ||
+  ctx.abilityOverrides.length > 1
+ );
+ return { ctx, context: ctx, kind: ctx.kind, skill: ctx.skill, ability: ctx.ability, baseTotal: ctx.baseTotal, baseBonusDice: ctx.baseBonusDice, projectedFlatTotal, bonusDice, totalDisplay, formulaRule, formulaTerms, formulaEq, formulaSpec, rollMode, advSources, disSources, cancelledByBoth, effectiveDc, needOnD20, needOnD20Range, needLabel, inspirationAvailable, useInspiration, appliedCheckMods, appliedPreRollTriggers, rollFloors: ctx.rollFloors, activeRollFloor, rerollRules: ctx.rerollRules, autoSkipPrepare };
+}
+
+function _classifyWeaponAttackPowerRollPhase(r, idx) {
+  if (!r || typeof r !== "object") return "secondary";
+  const p = String(r.phase || "").trim();
+  if (p === "onHit" || p === "secondary") return p;
+  if (r.kind === "reduction") return "secondary";
+  if (r.trigger) return "secondary";
+  return idx > 0 ? "secondary" : "onHit";
+}
+
+function _wapNormalizeDamageType(rawType, fallbackType) {
+  const clean = String(rawType || "").trim().toLowerCase();
+  if (!clean || clean === "weapon") {
+    return String(fallbackType || "").trim().toLowerCase() || "kinetic";
+  }
+  return clean;
+}
+
+function _wapFormatToHit(toHit, attackBonusDice) {
+  if (!Number.isFinite(Number(toHit))) return "";
+  const n = Math.trunc(Number(toHit));
+      return formatToHitDisplay(n, Array.isArray(attackBonusDice) ? attackBonusDice : []);
+}
+
+function _wapFormatGrouped(components) {
+  const list = Array.isArray(components) ? components.filter(Boolean) : [];
+  if (!list.length) return "";
+      return formatGroupedDamageNotation(list, { includeType: true });
+}
+
+function _wapExtractStatblockHitsDamageComponents(atk) {
+  const comps = [];
+  const hits = Array.isArray(atk?.hits) ? atk.hits : (Array.isArray(atk?.damage) ? atk.damage : []);
+  for (const h of hits) {
+    if (!h || typeof h !== "object") continue;
+    const count = Math.max(0, Math.trunc(Number(h.diceCount ?? h.dice ?? h.count) || 0));
+    const die = Math.max(0, Math.trunc(Number(h.dieSize ?? h.die) || 0));
+    const bonus = Math.trunc(Number(h.flat ?? h.bonus ?? h.mod) || 0);
+    const terms = (count > 0 && die > 0) ? [{ count, die }] : [];
+    if (!terms.length && bonus === 0) continue;
+    comps.push({
+      terms,
+      bonus,
+      damageType: String(h.damageType || h.type || "").trim().toLowerCase(),
+      minRollPerDie: 0,
+      doublesOnCrit: true,
+      sourceKind: "weapon"
+    });
+  }
+  return comps;
+}
+
+function _wapBuildPcWeaponDamageComponents(stats) {
+  const comps = [];
+  if (!stats || typeof stats !== "object") return comps;
+  const dt = String(stats.type || stats.damageType || "kinetic").trim().toLowerCase();
+  const count = Math.max(0, Math.trunc(Number(stats.dice) || 0));
+  const die = Math.max(0, Math.trunc(Number(stats.die) || 0));
+  const hasDice = count > 0 && die > 0;
+  const bonus = hasDice
+    ? Math.trunc(Number(stats.bonus) || 0)
+    : Math.trunc(Number(stats.flat ?? stats.bonus) || 0);
+  const terms = hasDice ? [{ count, die }] : [];
+  if (terms.length || bonus !== 0) {
+    comps.push({
+      terms,
+      bonus,
+      damageType: dt,
+      minRollPerDie: (!stats.minRollCondition && Number(stats.minRollPerDie) > 0) ? Math.trunc(Number(stats.minRollPerDie)) : 0,
+      doublesOnCrit: true,
+      sourceKind: "weapon"
+    });
+  }
+  if (Array.isArray(stats.headlineExtraDice)) {
+    for (const ex of stats.headlineExtraDice) {
+      if (!ex || typeof ex !== "object") continue;
+      const ec = Math.max(0, Math.trunc(Number(ex.dice ?? ex.count) || 0));
+      const ed = Math.max(0, Math.trunc(Number(ex.die ?? ex.dieSize) || 0));
+      const eb = Math.trunc(Number(ex.bonus ?? ex.flat) || 0);
+      if ((ec > 0 && ed > 0) || eb !== 0) {
+        comps.push({
+          terms: (ec > 0 && ed > 0) ? [{ count: ec, die: ed }] : [],
+          bonus: eb,
+          damageType: String(ex.damageType || ex.type || dt).trim().toLowerCase(),
+          minRollPerDie: 0,
+          doublesOnCrit: true,
+          sourceKind: "weaponExtra"
+        });
+      }
+    }
+  }
+  return comps;
+}
+
+function _wapComponentAvg(comps) {
+  let total = 0;
+  for (const c of (comps || [])) {
+    if (!c) continue;
+    let avg = 0;
+    for (const t of (c.terms || [])) {
+      if (t && t.count > 0 && t.die > 0) avg += t.count * ((t.die + 1) / 2);
+    }
+    avg += Number(c.bonus) || 0;
+    total += Math.floor(avg);
+  }
+  return Math.max(0, Math.trunc(total));
+}
+
+function _wapDoubleDiceComponents(comps, doubleAll = false) {
+  return (comps || []).map(c => {
+    if (!c) return null;
+    const shouldDouble = doubleAll ? (c.doublesOnCrit !== false) : Boolean(c.doublesOnCrit);
+    const terms = Array.isArray(c.terms)
+      ? c.terms.map(t => ({
+          ...t,
+          count: shouldDouble ? (Math.max(0, Math.trunc(Number(t.count) || 0)) * 2) : Math.max(0, Math.trunc(Number(t.count) || 0))
+        }))
+      : [];
+    return { ...c, terms };
+  }).filter(Boolean);
+}
+
+function resolveEligibleWeaponsForPower(profile, session, power, opts = {}) {
+  const empty = { eligible: [], attackMode: "", isStatblock: false, defaultWeapon: null, reason: "" };
+  if (!power || typeof power !== "object" || power?.combat?.delivery !== "weapon_attack") {
+    return empty;
+  }
+  const attackMode = String(power.combat.attackMode || "").trim().toLowerCase();
+  if (attackMode !== "melee" && attackMode !== "ranged") {
+    return { ...empty, attackMode, reason: "Unsupported weapon_attack mode" };
+  }
+  const sess = (session && typeof session === "object") ? session : {};
+  const includeUnusable = Boolean(opts.includeUnusable);
+  const raging = Boolean(sess.raging || (Array.isArray(sess.effects) && sess.effects.some(e => e && String(e.name || "").trim().toLowerCase() === "rage")));
+  const isStatblock = Boolean(profile?.isStatblock || (profile?.statblock && Array.isArray(profile.statblock.actions)));
+  const eligible = [];
+
+  if (isStatblock) {
+    const actions = Array.isArray(profile?.statblock?.actions) ? profile.statblock.actions : [];
+    for (let ai = 0; ai < actions.length; ai++) {
+      const action = actions[ai];
+      if (!action || !action.attack || typeof action.attack !== "object") continue;
+      const baseAtk = action.attack;
+      const modes = Array.isArray(baseAtk.modes) && baseAtk.modes.length ? baseAtk.modes : [null];
+      for (let mi = 0; mi < modes.length; mi++) {
+        const modeObj = modes[mi];
+        const effAtk = modeObj ? Object.assign({}, baseAtk, modeObj) : baseAtk;
+        const kindLow = String(effAtk.kind || baseAtk.kind || "").trim().toLowerCase();
+        // Exclude force/tech power attacks
+        if (kindLow.includes("power") || kindLow.includes("force") || kindLow.includes("tech")) continue;
+        const matchesMelee = kindLow.includes("melee");
+        const matchesRanged = kindLow.includes("ranged");
+        if (attackMode === "melee" && !matchesMelee) continue;
+        if (attackMode === "ranged" && !matchesRanged) continue;
+        const rawToHit = effAtk.toHit ?? effAtk.attackBonus ?? baseAtk.toHit ?? baseAtk.attackBonus;
+        const toHit = Number.isFinite(Number(rawToHit)) ? Math.trunc(Number(rawToHit)) : null;
+        const atkDice = Array.isArray(effAtk.attackBonusDice) ? effAtk.attackBonusDice : [];
+        const comps = _wapExtractStatblockHitsDamageComponents(effAtk);
+        const damageNotation = _wapFormatGrouped(comps);
+        const damageType = comps[0]?.damageType || "";
+        const modeLabel = modeObj && modeObj.label ? String(modeObj.label).trim() : "";
+        const name = String(action.name || "Attack").trim() + (modeLabel ? (" (" + modeLabel + ")") : "");
+        const key = "sb:" + ai + ":" + mi + ":" + attackMode;
+        eligible.push({
+          id: key,
+          key,
+          name,
+          sourceKind: "statblock",
+          action,
+          attack: effAtk,
+          mode: modeObj || null,
+          isUnarmed: false,
+          isThrownMode: false,
+          attackMode,
+          toHit,
+          attackBonusDice: atkDice,
+          toHitDisplay: toHit !== null ? _wapFormatToHit(toHit, atkDice) : "",
+          hits: Array.isArray(effAtk.hits) ? effAtk.hits : [],
+          damageComponents: comps,
+          damageNotation,
+          damageType,
+          critMin: 20,
+          unusableReason: ""
+        });
+      }
+    }
+    const defaultWeapon = eligible.find(c => !c.unusableReason) || null;
+    return { eligible, attackMode, isStatblock: true, defaultWeapon, reason: defaultWeapon ? "" : ("No eligible " + attackMode + " weapon action") };
+  }
+
+  // PC & Companion actors
+  const sourceKind = (profile?.isCompanion || profile?.companionOf || String(profile?.kind || "").toLowerCase() === "companion")
+    ? "companion"
+    : "pc";
+  const equipped = Array.isArray(sess.equipped)
+    ? sess.equipped
+    : (Array.isArray(profile?.equipment) ? profile.equipment : []);
+
+  for (let i = 0; i < equipped.length; i++) {
+    const item = equipped[i];
+    if (!item || typeof item !== "object") continue;
+    if (!item.equipped || item.stored) continue;
+    let ws = null;
+          try {
+        ws = weaponStats(profile, item, raging, sess);
+      } catch {
+        ws = null;
+      }
+    if (!ws || typeof ws !== "object") continue;
+    const isThrownCapable = Boolean(
+      ws.thrown ||
+      ws.weaponProperties?.thrown ||
+      (Array.isArray(item.properties) && item.properties.some(p => /^thrown\b/i.test(String(p || "").trim())))
+    );
+    let isThrownMode = false;
+    let effectiveItem = item;
+    if (attackMode === "melee") {
+      const isMelee = Boolean(ws.melee || !ws.ranged);
+      if (!isMelee) continue;
+    } else {
+      const isRanged = Boolean(ws.ranged);
+      if (!isRanged && !isThrownCapable) continue;
+      if (!isRanged && isThrownCapable) {
+        isThrownMode = true;
+        effectiveItem = { ...item, thrownMode: true };
+                  try {
+            const thrownWs = weaponStats(profile, effectiveItem, raging, sess);
+            if (thrownWs && typeof thrownWs === "object") ws = thrownWs;
+          } catch {
+            // Keep base ws if thrown re-evaluation throws
+          }
+      }
+    }
+    const unusableReason = String(weaponUnusableReason(sess, effectiveItem, profile) || "").trim();
+    if (unusableReason && !includeUnusable) continue;
+    const toHit = Number.isFinite(Number(ws.toHit)) ? Math.trunc(Number(ws.toHit)) : null;
+    const atkDice = Array.isArray(ws.attackBonusDice) ? ws.attackBonusDice : [];
+    const comps = _wapBuildPcWeaponDamageComponents(ws);
+    const key = String(item.id || ("wep:" + i + ":" + String(item.name || "weapon").trim().toLowerCase()));
+    eligible.push({
+      id: key,
+      key,
+      name: String(item.name || ws.name || "Weapon").trim(),
+      sourceKind,
+      item,
+      stats: ws,
+      isUnarmed: false,
+      isThrownMode,
+      attackMode,
+      toHit,
+      attackBonusDice: atkDice,
+      toHitDisplay: ws.toHitDisplay || (toHit !== null ? _wapFormatToHit(toHit, atkDice) : ""),
+      damageComponents: comps,
+      damageNotation: _wapFormatGrouped(comps),
+      damageType: String(ws.type || ws.damageType || "").trim().toLowerCase(),
+      critMin: Number.isFinite(Number(ws.critMin)) ? Math.trunc(Number(ws.critMin)) : 20,
+      unusableReason
+    });
+  }
+
+  // Unarmed strike eligible for melee weapon attacks when hands are free OR as fallback when zero usable melee weapons are equipped
+  if (attackMode === "melee") {
+    const usableCount = eligible.filter(c => !c.unusableReason).length;
+    const showUnarmed = (Boolean(shouldShowUnarmedStrikeAction(profile, sess)));
+    if (showUnarmed || usableCount === 0) {
+      let us = null;
+      try {
+        us = unarmedWeaponStats(profile, raging, sess);
+      } catch {
+        us = null;
+      }
+      if (us && typeof us === "object") {
+        const toHit = Number.isFinite(Number(us.toHit)) ? Math.trunc(Number(us.toHit)) : null;
+        const atkDice = Array.isArray(us.attackBonusDice) ? us.attackBonusDice : [];
+        const comps = _wapBuildPcWeaponDamageComponents(us);
+        eligible.push({
+          id: "unarmed",
+          key: "unarmed",
+          name: String(us.name || "Unarmed strike").trim(),
+          sourceKind,
+          item: null,
+          stats: us,
+          isUnarmed: true,
+          isThrownMode: false,
+          attackMode: "melee",
+          toHit,
+          attackBonusDice: atkDice,
+          toHitDisplay: us.toHitDisplay || (toHit !== null ? _wapFormatToHit(toHit, atkDice) : ""),
+          damageComponents: comps,
+          damageNotation: _wapFormatGrouped(comps),
+          damageType: String(us.type || us.damageType || "kinetic").trim().toLowerCase(),
+          critMin: Number.isFinite(Number(us.critMin)) ? Math.trunc(Number(us.critMin)) : 20,
+          unusableReason: ""
+        });
+      }
+    }
+  }
+
+  const defaultWeapon = eligible.find(c => !c.unusableReason && !c.isUnarmed)
+    || eligible.find(c => !c.unusableReason)
+    || null;
+  return {
+    eligible,
+    attackMode,
+    isStatblock: false,
+    defaultWeapon,
+    reason: defaultWeapon ? "" : ("No eligible " + attackMode + " weapon equipped")
+  };
+}
+
+function buildWeaponAttackPowerFlowModel(profile, session, power, weaponCandidate = null, flowState = {}) {
+  const fs = (flowState && typeof flowState === "object") ? flowState : {};
+  if (!power || typeof power !== "object" || power?.combat?.delivery !== "weapon_attack") {
+    return { valid: false, isWeaponAttackPower: false, reason: "Not a weapon_attack power" };
+  }
+  const sess = (session && typeof session === "object") ? session : {};
+  const combat = power.combat || {};
+  const attackMode = String(combat.attackMode || "").trim().toLowerCase();
+  const baseLevel = Math.max(0, Math.trunc(Number(power.level) || 0));
+  const castLevel = (fs.castLevel !== undefined && fs.castLevel !== null && Number.isFinite(Number(fs.castLevel)))
+    ? Math.max(baseLevel, Math.trunc(Number(fs.castLevel)))
+    : baseLevel;
+  const casting = fs.casting || (profile ? castingStats(profile, sess) : null);
+  const resolved = resolveEligibleWeaponsForPower(profile, sess, power, { includeUnusable: Boolean(fs.includeUnusable) });
+  const eligibleWeapons = resolved.eligible;
+  let selectedWeapon = weaponCandidate || null;
+  if (!selectedWeapon && fs.selectedWeaponKey) {
+    selectedWeapon = eligibleWeapons.find(c => c.key === fs.selectedWeaponKey || c.id === fs.selectedWeaponKey) || null;
+  }
+  if (!selectedWeapon) {
+    selectedWeapon = resolved.defaultWeapon || null;
+  }
+
+  let powerStats = null;
+  if (casting && profile) {
+    try {
+      powerStats = resolvePowerCombatStats(power, castLevel, casting, profile, sess);
+    } catch {
+      powerStats = null;
+    }
+  }
+  const pNums = powerStats?.pNums || (casting
+    ? powerCastingNumbers(casting, power, profile, sess)
+    : null);
+
+  // Build weapon base flow / stats
+  let weaponFlow = null;
+  let toHit = null;
+  let attackBonusDice = [];
+  let toHitDisplay = "";
+  let critMin = 20;
+  let rollMode = "normal";
+  let baseWeaponComponents = [];
+  let weaponDamageType = "";
+
+  if (selectedWeapon) {
+    if (selectedWeapon.sourceKind !== "statblock" && selectedWeapon.stats) {
+      try {
+        const flowItem = (selectedWeapon.isThrownMode && selectedWeapon.item)
+          ? { ...selectedWeapon.item, thrownMode: true }
+          : selectedWeapon.item;
+        const wfsIn = (fs.weaponFlowState && typeof fs.weaponFlowState === "object") ? fs.weaponFlowState : {};
+        const derivedEnhancedShot = wfsIn.isEnhancedShot !== undefined
+          ? Boolean(wfsIn.isEnhancedShot)
+          : Boolean(
+              flowItem?.enhanced || selectedWeapon.stats?.enhanced || selectedWeapon.stats?.enhancedStrikes ||
+              (selectedWeapon.stats?.ranged && collectCharacterEffects(profile, sess).some(e => e && e.type === "weaponRule" && e.kind === "enhancedShot"))
+            );
+        weaponFlow = buildWeaponAttackFlowModel(profile, sess, flowItem, selectedWeapon.stats, { ...wfsIn, isEnhancedShot: derivedEnhancedShot });
+      } catch {
+        weaponFlow = null;
+      }
+    }
+    toHit = Number.isFinite(Number(selectedWeapon.toHit)) ? Math.trunc(Number(selectedWeapon.toHit)) : null;
+    attackBonusDice = Array.isArray(selectedWeapon.attackBonusDice) ? selectedWeapon.attackBonusDice.slice() : [];
+    toHitDisplay = selectedWeapon.toHitDisplay || (toHit !== null ? _wapFormatToHit(toHit, attackBonusDice) : "");
+    critMin = Number.isFinite(Number(selectedWeapon.critMin)) ? Math.trunc(Number(selectedWeapon.critMin)) : 20;
+    rollMode = String(weaponFlow?.breakdown?.rollMode || weaponFlow?.preparePreview?.rollMode || "normal").trim().toLowerCase() || "normal";
+    baseWeaponComponents = Array.isArray(selectedWeapon.damageComponents)
+      ? selectedWeapon.damageComponents.map(c => ({ ...c, terms: (c.terms || []).map(t => ({ ...t })) }))
+      : (selectedWeapon.sourceKind === "statblock"
+        ? _wapExtractStatblockHitsDamageComponents(selectedWeapon.attack)
+        : _wapBuildPcWeaponDamageComponents(selectedWeapon.stats));
+    weaponDamageType = String(selectedWeapon.damageType || baseWeaponComponents[0]?.damageType || "kinetic").trim().toLowerCase();
+  }
+
+  // Partition power rolls by phase ("onHit" vs "secondary")
+  let rawRolls = Array.isArray(powerStats?.rolls) ? powerStats.rolls : [];
+  if (!rawRolls.length && Array.isArray(combat.rolls) && combat.rolls.length) {
+          const charLvl = Math.max(1, Math.trunc(Number(profile?.level) || 1));
+      const scores = (profile && typeof effectiveScores === "function")
+        ? effectiveScores(profile, sess)
+        : (profile?.scores || {});
+      rawRolls = combat.rolls.map(r => {
+        if (!r || typeof r !== "object") return r;
+        try {
+          return _scalePowerRoll(r, power, castLevel, charLvl, scores, pNums || {}, profile, sess);
+        } catch {
+          return r;
+        }
+      });
+  }
+  const onHitRolls = [];
+  const secondaryRolls = [];
+  for (let i = 0; i < rawRolls.length; i++) {
+    const r = rawRolls[i];
+    if (!r || typeof r !== "object") continue;
+    const phase = _classifyWeaponAttackPowerRollPhase(r, i);
+    const normR = { ...r, phase };
+    if (phase === "secondary") secondaryRolls.push(normR);
+    else onHitRolls.push(normR);
+  }
+
+  const activeTriggers = new Set(
+    (Array.isArray(fs.activeSecondaryTriggers) ? fs.activeSecondaryTriggers : [])
+      .map(t => String(t || "").trim())
+      .filter(Boolean)
+  );
+
+  // Build combined hit & crit damage components
+  const hitDamageComponents = baseWeaponComponents.slice();
+  const critDamageComponents = _wapDoubleDiceComponents(baseWeaponComponents, true);
+
+  const appendPowerRollComp = (r, isActiveSecondary) => {
+    const count = Math.max(0, Math.trunc(Number(r.diceCount) || 0));
+    const die = Math.max(0, Math.trunc(Number(r.dieSize) || 0));
+    const bonus = Math.trunc(Number(r.flat) || 0) + Math.trunc(Number(r.modAdd) || 0) + Math.trunc(Number(r.extraBonus) || 0);
+    if ((count <= 0 || die <= 0) && bonus === 0) return;
+    if (r.kind === "healing" || r.kind === "tempHP" || r.kind === "reduction") return;
+    const dt = _wapNormalizeDamageType(r.damageType, weaponDamageType);
+    const terms = (count > 0 && die > 0) ? [{ count, die }] : [];
+    const doubles = isActiveSecondary ? Boolean(r.doublesOnCrit) : true;
+    const comp = {
+      terms,
+      bonus,
+      damageType: dt,
+      minRollPerDie: Math.max(0, Math.trunc(Number(r.minPerDie) || 0)),
+      doublesOnCrit: doubles,
+      sourceKind: isActiveSecondary ? "powerSecondary" : "powerOnHit",
+      ...(r.trigger ? { trigger: r.trigger } : {}),
+      ...(r.label ? { label: r.label } : {})
+    };
+    hitDamageComponents.push(comp);
+    critDamageComponents.push({
+      ...comp,
+      terms: terms.map(t => ({ ...t, count: doubles ? (t.count * 2) : t.count }))
+    });
+  };
+
+  for (const r of onHitRolls) appendPowerRollComp(r, false);
+  for (const r of secondaryRolls) {
+    if (r.trigger && activeTriggers.has(String(r.trigger).trim())) {
+      appendPowerRollComp(r, true);
+    }
+  }
+
+  const hitDamageNotation = _wapFormatGrouped(hitDamageComponents);
+  const critDamageNotation = _wapFormatGrouped(critDamageComponents);
+  const defaultDamage = _wapComponentAvg(hitDamageComponents);
+  const critTotalAvg = _wapComponentAvg(critDamageComponents);
+  const critBonusAmount = Math.max(0, critTotalAvg - defaultDamage);
+  const damageTypes = Array.from(new Set(hitDamageComponents.map(c => c.damageType).filter(Boolean)));
+  const primaryDamageType = damageTypes[0] || weaponDamageType || "";
+
+  // Partition effects & conditions by triggerOn ("hit" vs "secondaryTrigger")
+  const rawEffects = getPowerEffectList(power);
+  const onHitEffects = [];
+  const secondaryTriggerEffects = [];
+  const onHitConditions = [];
+  const seenCond = new Set();
+
+  for (const ef of rawEffects) {
+    if (!ef || typeof ef !== "object") continue;
+    const trigOn = String(ef.triggerOn || "hit").trim();
+    if (trigOn === "secondaryTrigger") {
+      secondaryTriggerEffects.push(ef);
+    } else {
+      onHitEffects.push(ef);
+      if (ef.type === "conditionRule" && ef.mode === "inflict") {
+        const names = Array.isArray(ef.condition) ? ef.condition : [ef.condition];
+        for (const cn of names) {
+          const clean = String(cn || "").trim();
+          if (clean && !seenCond.has(clean.toLowerCase())) {
+            seenCond.add(clean.toLowerCase());
+            onHitConditions.push(clean);
+          }
+        }
+      }
+    }
+  }
+
+  const onMiss = String(combat.onMiss || "none").trim().toLowerCase() || "none";
+  const onHitSave = combat.saveAbility
+    ? {
+        ability: String(combat.saveAbility).trim(),
+        dc: Number.isFinite(Number(pNums?.dc)) ? Math.trunc(Number(pNums.dc)) : null,
+        effect: String(combat.saveEffect || "none").trim().toLowerCase()
+      }
+    : null;
+
+  const outcome = String(fs.selectedOutcome || "").trim().toLowerCase();
+  const isMiss = outcome === "miss";
+  const isCrit = outcome === "crit" || outcome === "critical";
+  const isHit = outcome === "hit" || isCrit;
+  const outcomeGate = isMiss
+    ? {
+        appliesDamage: false,
+        appliesOngoing: false,
+        appliesActiveEffects: false,
+        appliesConditions: false,
+        appliesOnHitSave: false,
+        activeDamageNotation: "",
+        conditionsToApply: [],
+        effectsToApply: []
+      }
+    : {
+        appliesDamage: isHit || outcome === "",
+        appliesOngoing: Boolean(power.ongoing),
+        appliesActiveEffects: onHitEffects.length > 0,
+        appliesConditions: onHitConditions.length > 0,
+        appliesOnHitSave: Boolean(onHitSave),
+        activeDamageNotation: isCrit ? critDamageNotation : hitDamageNotation,
+        conditionsToApply: onHitConditions.slice(),
+        effectsToApply: onHitEffects.slice()
+      };
+
+  return {
+    valid: Boolean(selectedWeapon),
+    isWeaponAttackPower: true,
+    attackMode,
+    eligibleWeapons,
+    selectedWeapon,
+    noEligibleWeapon: !selectedWeapon,
+    weaponFlow,
+    castLevel,
+    baseLevel,
+    powerStats,
+    toHit,
+    attackBonusDice,
+    toHitDisplay,
+    critMin,
+    rollMode,
+    onHitRolls,
+    secondaryRolls,
+    hitDamageComponents,
+    critDamageComponents,
+    hitDamageNotation,
+    critDamageNotation,
+    defaultDamage,
+    critBonusAmount,
+    primaryDamageType,
+    damageTypes,
+    onMiss,
+    hitGated: onMiss === "none",
+    onHitSave,
+    onHitEffects,
+    secondaryTriggerEffects,
+    onHitConditions,
+    outcome,
+    outcomeGate
+  };
+}
+
+const WAP_TRIGGER_LABELS = {
+  attackerHidden: "Hidden from target",
+  targetMoves: "If target willingly moves",
+  targetStaysStill: "If target doesn't move 5+ ft",
+  targetSpeaks: "If target willingly speaks",
+  targetTakesReaction: "If target willingly takes a reaction",
+  targetForcesSave: "If target forces a saving throw",
+  targetGrapple: "If target is grappled or grapples",
+  hostileEndsTurnNear: "Hostile ends turn within 5 ft",
+  targetTurnStart: "Start of target's turn",
+  leapNearby: "Leaps to 2nd creature within 5 ft",
+  shockedNearby: "Arcs to shocked creature within 30 ft",
+  optionalSelfDamage: "Optional self + target unreducible damage",
+  firstDamageDealt: "First damage target deals (reduction)"
+};
+
+function formatWapSecondaryRollSummary(r) {
+  if (!r || typeof r !== "object") return "";
+  const count = Math.max(0, Math.trunc(Number(r.diceCount) || 0));
+  const die = Math.max(0, Math.trunc(Number(r.dieSize) || 0));
+  const bonus = Math.trunc(Number(r.flat) || 0) + Math.trunc(Number(r.modAdd) || 0) + Math.trunc(Number(r.extraBonus) || 0);
+  const amt = (count > 0 && die > 0)
+    ? formatDiceFormula({ count, die, bonus })
+    : (bonus !== 0 ? (bonus < 0 ? ("\u2212" + Math.abs(bonus)) : String(bonus)) : "");
+  const dt = r.damageType && r.damageType !== "weapon" ? (" " + r.damageType) : "";
+  const kindSuffix = r.kind === "reduction" ? " reduction" : "";
+  return (amt + dt + kindSuffix).trim();
 }

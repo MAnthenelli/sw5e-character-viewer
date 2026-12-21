@@ -78,18 +78,16 @@ function conditionalOptionVisibility(profile, session) {
   const hasStyle = name => styles.some(s => normalizeName(s) === normalizeName(name));
   const hasMastery = name => masteries.some(m => normalizeName(m) === normalizeName(name));
 
-  const sup = typeof superiorityStats === "function" ? superiorityStats(profile, session) : null;
-  const cGrants = typeof resolveCombatEffects === "function" ? (resolveCombatEffects(profile, session).combatOptionGrants || []) : [];
+  const sup = superiorityStats(profile, session);
+  const cGrants = resolveCombatEffects(profile, session).combatOptionGrants || [];
   const hasGrant = k => cGrants.some(cg => cg.kind === k);
-  const defTraits = typeof resolveDefenseEffects === "function" ? (resolveDefenseEffects(profile, session).combatTraits || []) : [];
+  const defTraits = resolveDefenseEffects(profile, session).combatTraits || [];
   const unlocksForms = defTraits.some(ct => ct.kind === "unlocksLightsaberForms");
   return {
-    maneuvers: (typeof classLevelOf === "function" ? (classLevelOf(profile, "Fighter") >= 2 || classLevelOf(profile, "Scholar") >= 1) : ((cls === "fighter" && lvl >= 2) || cls === "scholar")) || hasStyle("Superiority Style") || hasMastery("Superiority Mastery") || hasGrant("maneuver") || Boolean(sup && (sup.knownCap > 0 || sup.qty > 0)) || maneuvers.length > 0,
-    fightingStyles: (typeof classLevelOf === "function"
-      ? (classLevelOf(profile, "Fighter") >= 1 || classLevelOf(profile, "Guardian") >= 2 || classLevelOf(profile, "Scout") >= 2)
-      : (cls === "fighter" || (cls === "guardian" && lvl >= 2) || (cls === "scout" && lvl >= 2))) || hasGrant("fightingStyle") || styles.length > 0,
+    maneuvers: (classLevelOf(profile, "Fighter") >= 2 || classLevelOf(profile, "Scholar") >= 1) || hasStyle("Superiority Style") || hasMastery("Superiority Mastery") || hasGrant("maneuver") || Boolean(sup && (sup.knownCap > 0 || sup.qty > 0)) || maneuvers.length > 0,
+    fightingStyles: (classLevelOf(profile, "Fighter") >= 1 || classLevelOf(profile, "Guardian") >= 2 || classLevelOf(profile, "Scout") >= 2) || hasGrant("fightingStyle") || styles.length > 0,
     fightingMasteries: hasGrant("fightingMastery") || masteries.length > 0,
-    lightsaberForms: (typeof classLevelOf === "function" ? classLevelOf(profile, "Guardian") >= 3 : (cls === "guardian" && lvl >= 3)) || hasGrant("lightsaberForm") || hasStyle("Formfighting Style") || hasMastery("Formfighting Mastery") || unlocksForms || forms.length > 0
+    lightsaberForms: (classLevelOf(profile, "Guardian") >= 3) || hasGrant("lightsaberForm") || hasStyle("Formfighting Style") || hasMastery("Formfighting Mastery") || unlocksForms || forms.length > 0
   };
 }
 
@@ -110,7 +108,7 @@ function addCombatOption(key, name, trigger = null) {
 function addCombatOptionChain(key, chainRes, trigger = null) {
   const def = combatOptionDefs.find(d => d.key === key);
   if (!def || !chainRes || !Array.isArray(chainRes.chain) || !chainRes.chain.length) return;
-  const notice = chainRes.unlockNotice || (typeof formatPrerequisiteChainNotice === "function" ? formatPrerequisiteChainNotice(chainRes) : "");
+  const notice = chainRes.unlockNotice || (formatPrerequisiteChainNotice(chainRes));
   const label = notice ? ("Added " + chainRes.target + " · " + notice) : ("Added " + def.singular.toLowerCase() + " · " + chainRes.target);
   update(label, next => {
     if (!Array.isArray(next[key])) next[key] = [];
@@ -181,7 +179,7 @@ function formatTimingLabel(timing) {
 function temporaryCombatOptionGrants(profile, session, defKey) {
   const kindMap = { fightingStyles: "fightingStyle", fightingMasteries: "fightingMastery", lightsaberForms: "lightsaberForm" };
   const targetKind = kindMap[defKey];
-  if (!targetKind || !profile || typeof resolveCombatEffects !== "function") return [];
+  if (!targetKind || !profile) return [];
   const permanentSet = new Set((Array.isArray(session?.[defKey]) ? session[defKey] : []).map(n => {
     const r = defKey === "fightingStyles" ? fightingStyleRule(n, { allowBare: true })
       : defKey === "fightingMasteries" ? fightingMasteryRule(n, { allowBare: true })
@@ -226,7 +224,7 @@ function showCombatOptionInfo(def, name, opts = null) {
     const { profile, session } = app.character;
     const sup = superiorityStats(profile, session);
     const fullAb = { STR: "Strength", DEX: "Dexterity", CON: "Constitution", INT: "Intelligence", WIS: "Wisdom", CHA: "Charisma" };
-    const versatileList = typeof generalManeuverOverrides === "function" ? generalManeuverOverrides(profile, session) : [];
+    const versatileList = generalManeuverOverrides(profile, session);
     const effType = versatileList.some(v => normalizeName(v) === normalizeName(rule.name)) ? "General" : (rule.type || "General");
     const abFull = fullAb[rule.mechanics.save] || rule.mechanics.save;
     meta.push(["Save DC", "DC " + sup.dcFor(effType) + " " + abFull]);
@@ -234,7 +232,7 @@ function showCombatOptionInfo(def, name, opts = null) {
   if (rule?.prerequisite) meta.push(["Prerequisite", rule.prerequisite]);
   const kindMap = { maneuvers: "maneuver", fightingStyles: "fightingStyle", fightingMasteries: "fightingMastery", lightsaberForms: "lightsaberForm" };
   const coKind = kindMap[def.key] || "";
-  if (coKind && typeof buildProvenanceChain === "function" && typeof renderSourceLinks === "function" && typeof document !== "undefined") {
+  if (coKind && typeof document !== "undefined") {
     const profile = typeof app !== "undefined" ? app?.character?.profile : null;
     const session = typeof app !== "undefined" ? app?.character?.session : null;
     const chain = buildProvenanceChain({ kind: coKind, name: rule?.name || name, ...(opts?.tempSource ? { parent: opts.tempSource } : {}) }, profile, session);
@@ -293,7 +291,7 @@ function renderCombatOptionsManager(profile, session) {
 
     for (const name of filtered) {
       const rule = def.lookup(name);
-      const evalSummary = rule?.mechanics?.summary && typeof interpolateRuleTokens === "function"
+      const evalSummary = rule?.mechanics?.summary
         ? interpolateRuleTokens(rule.mechanics.summary, profile, session)
         : rule?.mechanics?.summary;
       const grantSpec = (def.key === "fightingStyles" || def.key === "fightingMasteries") && typeof combatOptionGrantSpec === "function"
@@ -306,7 +304,7 @@ function renderCombatOptionsManager(profile, session) {
         evalSummary,
         rule?.prerequisite
       ].filter(Boolean).join(" · ") || def.singular;
-      const optIconKey = (def.key === "maneuvers" && typeof resolveManeuverCategoryIconKey === "function")
+      const optIconKey = (def.key === "maneuvers")
         ? resolveManeuverCategoryIconKey(rule)
         : "";
       const controls = collectionRow(root, rule?.name || name, summary, () => showCombatOptionInfo(def, name), optIconKey ? { leadingIcon: optIconKey } : null);
@@ -319,7 +317,7 @@ function renderCombatOptionsManager(profile, session) {
 
     for (const item of filteredTemp) {
       const rule = item.rule;
-      const evalSummary = rule?.mechanics?.summary && typeof interpolateRuleTokens === "function"
+      const evalSummary = rule?.mechanics?.summary
         ? interpolateRuleTokens(rule.mechanics.summary, profile, session)
         : rule?.mechanics?.summary;
       const summary = [
@@ -355,8 +353,7 @@ function _optionSearchText(entry) {
 
 function renderOptionLibrary() {
   const run = () => _renderOptionLibraryInner();
-  if (typeof withEffectCache === "function") return withEffectCache(run);
-  return run();
+  return withEffectCache(run);
 }
 
 function _renderOptionLibraryInner() {
@@ -405,8 +402,7 @@ function wireCombatOptions() {
       const trig = _optionLibraryTrigger;
       _optionLibraryTrigger = null;
       const fallback = activeOptionDef?.openBtnId ? getElementById(activeOptionDef.openBtnId) : null;
-      if (typeof restoreDialogFocus === "function") restoreDialogFocus(trig, fallback);
-      else (trig || fallback)?.focus?.({ preventScroll: true });
+      restoreDialogFocus(trig, fallback);
     });
     getElementById("optionTreeToggleBtn")?.addEventListener("click", () => {
       optionLibraryState.sidebarCollapsed = !optionLibraryState.sidebarCollapsed;
@@ -432,9 +428,7 @@ function wireCombatOptions() {
       sEl?.focus?.({ preventScroll: true });
     });
     getElementById("optionAvailableOnly")?.addEventListener("click", ev => { const b = ev.currentTarget; b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true")); optionLibraryPage = 0; renderOptionLibrary(); });
-    const onOptionSearch = typeof _debounceFn === "function"
-      ? _debounceFn(() => { optionLibraryPage = 0; renderOptionLibrary(); }, 120)
-      : () => { optionLibraryPage = 0; renderOptionLibrary(); };
+    const onOptionSearch = _debounceFn(() => { optionLibraryPage = 0; renderOptionLibrary(); }, 120);
     getElementById("optionSearch")?.addEventListener("input", onOptionSearch);
     for (const id of ["optionTimingFilter", "optionSort"]) {
       getElementById(id)?.addEventListener("change", () => { optionLibraryPage = 0; renderOptionLibrary(); });
@@ -448,12 +442,8 @@ function wireCombatOptions() {
     getElementById("previousOptionPage")?.addEventListener("click", () => { optionLibraryPage--; renderOptionLibrary(); scrollOptionTop(); });
     getElementById("nextOptionPage")?.addEventListener("click", () => { optionLibraryPage++; renderOptionLibrary(); scrollOptionTop(); });
   }
-  const onOwnedOptSearch = typeof _debounceFn === "function"
-    ? _debounceFn(() => { if (app.character) withEffectCache(() => renderCombatOptionsManager(app.character.profile, app.character.session)); }, 120)
-    : () => { if (app.character) renderCombatOptionsManager(app.character.profile, app.character.session); };
-  const onClassOptSearch = typeof _debounceFn === "function"
-    ? _debounceFn(() => { if (app.character) withEffectCache(() => renderClassOptionsManager(app.character.profile, app.character.session)); }, 120)
-    : () => { if (app.character) renderClassOptionsManager(app.character.profile, app.character.session); };
+  const onOwnedOptSearch = _debounceFn(() => { if (app.character) withEffectCache(() => renderCombatOptionsManager(app.character.profile, app.character.session)); }, 120);
+  const onClassOptSearch = _debounceFn(() => { if (app.character) withEffectCache(() => renderClassOptionsManager(app.character.profile, app.character.session)); }, 120);
   for (const def of combatOptionDefs) {
     getElementById(def.openBtnId)?.addEventListener("click", ev => openOptionLibrary(def, ev.currentTarget));
     getElementById(def.searchId)?.addEventListener("input", onOwnedOptSearch);
@@ -478,7 +468,7 @@ function addClassOption(name, trigger = null) {
 
 function addClassOptionChain(chainRes, trigger = null) {
   if (!chainRes || !Array.isArray(chainRes.chain) || !chainRes.chain.length) return;
-  const notice = chainRes.unlockNotice || (typeof formatPrerequisiteChainNotice === "function" ? formatPrerequisiteChainNotice(chainRes) : "");
+  const notice = chainRes.unlockNotice || (formatPrerequisiteChainNotice(chainRes));
   const label = notice ? ("Added " + chainRes.target + " · " + notice) : ("Added customization · " + chainRes.target);
   update(label, next => {
     if (!Array.isArray(next.classOptions)) next.classOptions = [];
@@ -512,7 +502,7 @@ function removeClassOption(name) {
         if (normalizeName(k) === normalizeName(name)) {
           const prevPicks = next.classOptionChoices[k];
           delete next.classOptionChoices[k];
-          if (rule?.choiceSpec && typeof syncGrantedRuleElementPool === "function" && typeof ruleElementGrantSpecInfo === "function" && ruleElementGrantSpecInfo(rule.choiceSpec)) {
+          if (rule?.choiceSpec && ruleElementGrantSpecInfo(rule.choiceSpec)) {
             syncGrantedRuleElementPool(next, prevPicks, [], rule.choiceSpec, { excludeSource: { type: "classOption", name: k } });
           }
         }
@@ -553,7 +543,7 @@ function renderClassOptionsManager(profile, session) {
   const metaEl = getElementById("classOptionsMeta");
   if (!ownedRoot || !availRoot) return;
 
-  const clsEntries = typeof characterClasses === "function" ? characterClasses(profile, session) : [];
+  const clsEntries = characterClasses(profile, session);
   const isMulti = clsEntries.length > 1;
   const activeClasses = clsEntries.length ? clsEntries : (profile?.className ? [{ name: profile.className, levels: profile.level || 1 }] : []);
   const allClassOpts = typeof SW5E_CLASS_OPTIONS !== "undefined" ? SW5E_CLASS_OPTIONS : [];
@@ -589,18 +579,18 @@ function renderClassOptionsManager(profile, session) {
       const on = Boolean((isPrimary && session.classImprovementEnabled) || sessionCiSet.has(normalizeName(className)));
       const prereq = typeof checkImprovementPrerequisite === "function"
         ? checkImprovementPrerequisite(profile, session, imp)
-        : { met: (typeof classLevelOf === "function" ? classLevelOf(profile, className) : (profile?.level || 1)) >= 3, missing: ["Requires 3+ levels in " + imp.className] };
+        : { met: (classLevelOf(profile, className)) >= 3, missing: ["Requires 3+ levels in " + imp.className] };
       const rawSummary = imp.summary || (imp.description || "").split(/\n+/)[0];
-      const summary = typeof interpolateRuleTokens === "function" ? interpolateRuleTokens(rawSummary, profile, session) : rawSummary;
+      const summary = interpolateRuleTokens(rawSummary, profile, session);
       const impPrimaryEff = (imp.effects || []).find(e => e.type === "actionGrant" || e.type === "contextualNote") || null;
-      const impCad = typeof formatCadenceLabel === "function" ? formatCadenceLabel(impPrimaryEff?.cadence, impPrimaryEff?.rechargeMin) : "";
+      const impCad = formatCadenceLabel(impPrimaryEff?.cadence, impPrimaryEff?.rechargeMin);
       const impDur = typeof formatDurationSpec === "function" ? formatDurationSpec(impPrimaryEff?.durationSpec) : "";
       const impFacts = [
         ["Kind", "Class Improvement"],
         ["Class", imp.className],
-        ["Source", typeof formatSourceBook === "function" ? formatSourceBook(imp.source || "Expanded Content") : (imp.source || "Expanded Content")],
+        ["Source", formatSourceBook(imp.source || "Expanded Content")],
         ["Prerequisite", imp.prerequisite || "At least 3 levels"],
-        ...(impPrimaryEff?.reactionKind ? [["Timing", typeof formatReactionKindTiming === "function" ? formatReactionKindTiming(impPrimaryEff.reactionKind) : "Reaction"]] : []),
+        ...(impPrimaryEff?.reactionKind ? [["Timing", formatReactionKindTiming(impPrimaryEff.reactionKind)]] : []),
         ...(impCad ? [["Cadence", impCad]] : []),
         ...(impDur ? [["Duration", impDur]] : [])
       ];
@@ -610,7 +600,7 @@ function renderClassOptionsManager(profile, session) {
       if (!on && !prereq.met && btn) {
         btn.disabled = true;
         const missingReason = (prereq.missing || []).join("; ");
-        if (missingReason && typeof appendDisabledReasonPill === "function") {
+        if (missingReason) {
           appendDisabledReasonPill(controls, missingReason, { before: btn, dedupeRoot: controls.parentElement });
         }
       }
@@ -625,15 +615,15 @@ function renderClassOptionsManager(profile, session) {
 
   if (metaEl) {
     if (!poolEntries.length) {
-      metaEl.textContent = "No separate customization pool for " + (typeof formatClassSummary === "function" ? formatClassSummary(profile, session) : profile.className) + ".";
+      metaEl.textContent = "No separate customization pool for " + (formatClassSummary(profile, session)) + ".";
     } else if (poolEntries.length === 1 && !isMulti) {
       const p = poolEntries[0];
-      const step = typeof classLevelStepFor === "function" ? classLevelStepFor(profile, p.className) : classLevelStep(profile);
+      const step = classLevelStepFor(profile, p.className);
       const allowed = p.meta.levelCol ? (step[p.meta.levelCol] || "") : "";
       metaEl.textContent = p.meta.poolName + ": " + ownedNames.length + (allowed ? " / " + allowed + " at L" + p.levels : " selected");
     } else {
       metaEl.textContent = poolEntries.map(p => {
-        const step = typeof classLevelStepFor === "function" ? classLevelStepFor(profile, p.className) : {};
+        const step = classLevelStepFor(profile, p.className);
         const allowed = p.meta.levelCol ? (step[p.meta.levelCol] || "") : "";
         const countForClass = ownedNames.filter(n => normalizeName(classOptionRule(n)?.className) === normalizeName(p.className)).length;
         return p.meta.poolName + ": " + countForClass + (allowed ? " / " + allowed + " (L" + p.levels + ")" : "");
@@ -642,7 +632,7 @@ function renderClassOptionsManager(profile, session) {
   }
 
   const query = (getElementById("classOptionsSearch")?.value || "").trim().toLowerCase();
-  const _interpOpt = s => (typeof interpolateRuleTokens === "function" ? interpolateRuleTokens(s || "", profile, session) : String(s || ""));
+  const _interpOpt = s => (interpolateRuleTokens(s || "", profile, session));
   const _optInfoFacts = (rule, savedChoice, fallbackPool) => {
     const facts = [
       ["Kind", "Customization"],
@@ -707,23 +697,19 @@ function renderClassOptionsManager(profile, session) {
     const matches = p.opts.filter(o => !query || (o.name + " " + o.prerequisite + " " + o.description).toLowerCase().includes(query));
     const unowned = matches.filter(o => o.repeatable || !ownedSet.has(normalizeName(o.name)));
     const ownedForPool = ownedNames.filter(n => normalizeName(classOptionRule(n)?.className) === normalizeName(p.className)).length;
-    const poolStep = typeof classLevelStepFor === "function" ? classLevelStepFor(profile, p.className) : {};
+    const poolStep = classLevelStepFor(profile, p.className);
     const allowedNum = p.meta.levelCol ? (Number.parseInt(poolStep[p.meta.levelCol], 10) || 0) : 0;
     const remainingPoolBudget = allowedNum > 0 ? Math.max(0, allowedNum - ownedForPool) : Infinity;
     const eligible = [];
     const locked = [];
     for (const opt of unowned) {
-      const prereq = typeof checkClassOptionPrerequisite === "function"
-        ? checkClassOptionPrerequisite(profile, session, opt)
-        : {met: true, reason: ""};
+      const prereq = checkClassOptionPrerequisite(profile, session, opt);
       if (prereq.met) {
         eligible.push({opt, prereq, chain: null});
-      } else if (typeof resolvePrerequisiteChain === "function") {
+      } else {
         const chain = resolvePrerequisiteChain("classOption", opt.name, profile, session, { remainingBudget: remainingPoolBudget, className: p.className });
         if (chain.canAutoUnlock) eligible.push({opt, prereq, chain});
         else locked.push({opt, prereq: { met: false, reason: chain.reason || prereq.reason }});
-      } else {
-        locked.push({opt, prereq});
       }
     }
 
@@ -758,7 +744,7 @@ function renderClassOptionsManager(profile, session) {
           showInfo(opt.name, _optInfoFacts(opt, null, p.meta.poolName), opt.description));
         const addBtn = ownedControl(controls, "Locked", opt.name, () => {});
         addBtn.disabled = true;
-        if (prereq.reason && typeof appendDisabledReasonPill === "function") {
+        if (prereq.reason) {
           appendDisabledReasonPill(controls, prereq.reason, { before: addBtn, dedupeRoot: controls.parentElement });
         }
       }

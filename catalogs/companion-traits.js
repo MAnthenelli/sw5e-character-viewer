@@ -2644,6 +2644,8 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "name": "Enthralling Pheromones",
         "resolutionKind": "utility",
         "targetScope": "self",
+        "triggerEvent": "onCheck",
+        "triggerScope": "Charisma",
         "resourceId": "comp:pheromones",
         "cost": {
           "pool": "resource",
@@ -5232,13 +5234,11 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "surface": "skills",
         "title": "Ram Attachment",
         "pillLabel": "+2/+3/+5 Strength vs doors",
-        "text": "+2 (Small) / +3 (Medium) / +5 (Large) on Strength checks to break down physical doors."
+        "text": "+2 (Small) / +3 (Medium) / +5 (Large) on Strength checks to break down physical doors.",
+        "handledBy": "checkModal"
       },
       {
         "type": "conditionalCheckMod",
-        "skills": [
-          "Athletics"
-        ],
         "ability": "Strength",
         "mode": "bonus",
         "bonusBySize": {

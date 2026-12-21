@@ -76,15 +76,7 @@ function _compNormalizeSource(raw) {
 }
 
 function _compNormalizeKind(rawKind) {
-  if (typeof normalizeCompanionKind === "function") return normalizeCompanionKind(rawKind);
-  const s = String(rawKind || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
-  if (!s) return "custom";
-  if (s === "tracker_droid" || s === "trackerdroid" || (s.includes("tracker") && s.includes("droid"))) return "tracker_droid";
-  if (s === "droid" || s.includes("droid")) return "droid";
-  if (s === "turret" || s.includes("turret")) return "turret";
-  if (s === "beast" || s.includes("beast")) return "beast";
-  if (s === "humanoid" || s.includes("humanoid")) return "humanoid";
-  return "custom";
+  return normalizeCompanionKind(rawKind);
 }
 
 function _compKindDisplayLabel(kind) {
@@ -104,9 +96,7 @@ function ensureCompanionTraitsCatalog() {
     return Promise.resolve(SW5E_COMPANION_TRAITS);
   }
   if (!_compTraitsCatalogPromise) {
-    _compTraitsCatalogPromise = (typeof loadLazyScript === "function"
-      ? loadLazyScript("catalogs/companion-traits.js")
-      : Promise.resolve())
+    _compTraitsCatalogPromise = (loadLazyScript("catalogs/companion-traits.js"))
       .then(() => (typeof SW5E_COMPANION_TRAITS !== "undefined" ? SW5E_COMPANION_TRAITS : []))
       .catch(() => {
         _compTraitsCatalogPromise = null;
@@ -132,12 +122,12 @@ function _compLookupTraitById(traitId, kind = "", snapshots = null) {
 function checkCompanionTraitPrerequisite(trait, companion, live, ownerProfile = null, ownerSession = null) {
   if (!trait || typeof trait !== "object") return { met: false, reason: "Invalid trait" };
   const _prereqBypassed = (ownerProfile !== null || ownerSession !== null)
-    ? (typeof isPrerequisitesDisabled === "function" && isPrerequisitesDisabled(ownerProfile, ownerSession))
+    ? (isPrerequisitesDisabled(ownerProfile, ownerSession))
     : (live && typeof live.ignorePrerequisites === "boolean"
         ? live.ignorePrerequisites
         : (companion && typeof companion.ignorePrerequisites === "boolean"
             ? companion.ignorePrerequisites
-            : (typeof isPrerequisitesDisabled === "function" && isPrerequisitesDisabled(null, null))));
+            : (isPrerequisitesDisabled(null, null))));
   if (_prereqBypassed) return { met: true, reason: "", bypassed: true };
   const pre = trait.prerequisite;
   if (!pre || typeof pre !== "object") return { met: true, reason: "" };
@@ -171,7 +161,7 @@ function checkCompanionTraitPrerequisite(trait, companion, live, ownerProfile = 
     const reqTier = String(pre.requiresArmorProf).trim().toLowerCase();
     const allTraits = [
       ...(Array.isArray(companion?.statblock?.traits) ? companion.statblock.traits : []),
-      ...(typeof resolveCompanionSelectedTraits === "function" ? resolveCompanionSelectedTraits(companion) : [])
+      ...(resolveCompanionSelectedTraits(companion))
     ];
     const armorProfs = new Set();
     for (const tr of allTraits) {
@@ -207,10 +197,8 @@ function syncCompanionHpForMaxHpChange(companion, prevMaxHp, nextMaxHp) {
 
 function _compCurrentMaxHp(companion, profile = null, session = null) {
   if (!companion || typeof companion !== "object") return 0;
-  if (typeof computeCompanionCoreStats === "function") {
-    const core = computeCompanionCoreStats(companion, profile, session);
-    if (core && Number.isFinite(Number(core.effectiveMaxHp))) return Number(core.effectiveMaxHp);
-  }
+  const core = computeCompanionCoreStats(companion, profile, session);
+  if (core && Number.isFinite(Number(core.effectiveMaxHp))) return Number(core.effectiveMaxHp);
   if (typeof computeCompanionLiveStats === "function") {
     const live = computeCompanionLiveStats(companion, profile, session);
     if (live && Number.isFinite(Number(live.effectiveMaxHp))) return Number(live.effectiveMaxHp);
@@ -269,7 +257,7 @@ function removeCompanionSelectedTrait(companion, traitId, instanceIdx = -1, prof
       delete companion.traitChoices[traitId];
     } else if (Array.isArray(companion.traitChoices[traitId])) {
       const tr = _compLookupTraitById(traitId, companion.kind, companion.selectedTraitSnapshots);
-      const spec = typeof companionTraitSubChoiceSpec === "function" ? companionTraitSubChoiceSpec(tr) : null;
+      const spec = companionTraitSubChoiceSpec(tr);
       const maxAllowed = remainingCount * (spec ? spec.count : 1);
       if (companion.traitChoices[traitId].length > maxAllowed) {
         companion.traitChoices[traitId] = companion.traitChoices[traitId].slice(0, maxAllowed);
@@ -284,79 +272,11 @@ function removeCompanionSelectedTrait(companion, traitId, instanceIdx = -1, prof
 }
 
 function _compFollowerProgression(level, opts = {}) {
-  if (typeof computeCompanionFollowerProgression === "function") {
-    return computeCompanionFollowerProgression(level, opts);
-  }
-  const lvl = Math.max(1, Math.min(20, Math.floor(Number(level) || 1)));
-  const pb = Math.floor((lvl - 1) / 4) + 2;
-  const baseTraits = 2 + Math.floor((lvl - 1) / 4);
-  const extraTraits = Math.max(0, Math.floor(Number(opts?.extraTraits) || 0));
-  const totalTraits = baseTraits + extraTraits;
-  const hasCompanionFreedom = lvl >= 10;
-  return {
-    level: lvl,
-    pb,
-    baseTraits,
-    extraTraits,
-    totalTraits,
-    traitsOverPb: Math.max(0, totalTraits - pb),
-    hasHelpful: lvl >= 2,
-    hasCompanionClass: lvl >= 3,
-    classFeatureCount: [3, 7, 11, 15, 18].filter(n => lvl >= n).length,
-    asiCount: [4, 8, 12, 16, 19].filter(n => lvl >= n).length,
-    expertiseCount: lvl >= 14 ? 2 : (lvl >= 6 ? 1 : 0),
-    hasCompanionFreedom,
-    hasFeat: lvl >= 10,
-    hasCapstone: lvl >= 20,
-    bondRadius: Number.isFinite(Number(opts?.bondRadius)) && Number(opts.bondRadius) > 0
-      ? Number(opts.bondRadius)
-      : (lvl >= 17 ? 60 : lvl >= 11 ? 30 : 10),
-    actionEconomyMode: hasCompanionFreedom ? "independent" : "bonusActionDirected",
-    actionEconomySummary: hasCompanionFreedom
-      ? "Companion Freedom (L10+): acts independently without requiring your bonus action."
-      : "Requires your bonus action to direct; otherwise can only take Dash, Dodge, Disengage, Guard, or Hide.",
-    initiativeRule: "Both you and your companion roll initiative and act together on the lesser result."
-  };
+  return computeCompanionFollowerProgression(level, opts);
 }
 
 function _compComputeMaxHp(companion, profile = null, opts = {}) {
-  if (typeof computeCompanionMaxHp === "function") {
-    return computeCompanionMaxHp(companion, profile, opts);
-  }
-  const sb = companion?.statblock || {};
-  const isPc = Boolean(profile && !profile.isStatblock);
-  const scaleWithPc = Boolean(companion?.scaleWithPc && isPc);
-  const pcLevel = isPc ? Math.max(1, Math.min(20, Math.floor(Number(profile.level) || 1))) : 1;
-  const sm = (companion?.statModifiers && typeof companion.statModifiers === "object") ? companion.statModifiers : {};
-  const manualHpMax = Number(sm.hpMax) || 0;
-  if (companion?.hpScalingMode === "hitDie") {
-    const dieSize = Math.max(4, Math.min(12, Math.floor(Number(companion.hitDieSize) || 6)));
-    const effCon = Number.isFinite(opts?.effectiveCon)
-      ? Number(opts.effectiveCon)
-      : Math.max(1, (Number(sb.scores?.Constitution) || 10) + (Number(sm["ability:Constitution"]) || 0));
-    const conMod = companionAbilityMod(effCon);
-    const level = scaleWithPc ? pcLevel : 1;
-    const avgPerLevel = Math.floor(dieSize / 2) + 1;
-    const level1Hp = Math.max(1, dieSize + conMod);
-    const perHigherLevel = Math.max(1, avgPerLevel + conMod);
-    const higherLevels = Math.max(0, level - 1);
-    const baseTotal = level1Hp + higherLevels * perHigherLevel;
-    const maxHp = Math.max(1, baseTotal + manualHpMax);
-    const conStr = conMod >= 0 ? `+ ${conMod}` : `\u2212 ${Math.abs(conMod)}`;
-    const manualStr = manualHpMax ? (manualHpMax > 0 ? ` + ${manualHpMax}` : ` \u2212 ${Math.abs(manualHpMax)}`) : "";
-    const formulaNote = higherLevels > 0
-      ? `${level}d${dieSize}: (${dieSize} ${conStr}) + ${higherLevels} × (${avgPerLevel} ${conStr})${manualStr} = ${maxHp}`
-      : `1d${dieSize}: ${dieSize} ${conStr}${manualStr} = ${maxHp}`;
-    return { mode: "hitDie", maxHp, baseHp: baseTotal, hitDieSize: dieSize, level, conMod, avgPerLevel, level1Hp, perHigherLevel, manualHpMax, hitDiceNotation: `${level}d${dieSize}`, formulaNote };
-  }
-  const baseHp = Math.max(1, Number(sb.hp?.average) || 1);
-  const hpPerPcLevel = scaleWithPc ? Math.max(0, Number(companion?.hpPerPcLevel) || 0) : 0;
-  const maxHp = Math.max(1, baseHp + (hpPerPcLevel > 0 ? pcLevel * hpPerPcLevel : 0) + manualHpMax);
-  const manualStr = manualHpMax ? (manualHpMax > 0 ? ` + ${manualHpMax}` : ` \u2212 ${Math.abs(manualHpMax)}`) : "";
-  const formulaNote = hpPerPcLevel > 0
-    ? `Base ${baseHp} + ${pcLevel} × ${hpPerPcLevel}${manualStr} = ${maxHp}`
-    : (sb.hp?.formula ? `${baseHp} (${sb.hp.formula})${manualStr}` : `${maxHp} HP`);
-  return { mode: "flat", maxHp, baseHp, hitDieSize: 0, level: pcLevel, conMod: 0, avgPerLevel: 0, level1Hp: baseHp, perHigherLevel: hpPerPcLevel, manualHpMax, hitDiceNotation: sb.hp?.formula || "", formulaNote };
+  return computeCompanionMaxHp(companion, profile, opts);
 }
 
 function _compResolveGrantChoice(grant, session) {
@@ -376,14 +296,12 @@ function _compResolveGrantChoice(grant, session) {
 function _compEvalPcFormula(formula, profile, session) {
   const f = String(formula || "").trim();
   if (!f) return 0;
-  const sc = (profile && !profile.isStatblock && typeof effectiveScores === "function")
+  const sc = (profile && !profile.isStatblock)
     ? effectiveScores(profile, session)
     : (profile?.scores || {});
   const pb = Number(profile?.proficiency) || (Math.floor(((Number(profile?.level) || 1) - 1) / 4) + 2);
   if (f === "halfCaMod" || f === "caMod") {
-    const caAb = typeof scholarCriticalAnalysisAbility === "function"
-      ? scholarCriticalAnalysisAbility(profile, session)
-      : "Intelligence";
+    const caAb = scholarCriticalAnalysisAbility(profile, session);
     const caMod = companionAbilityMod(sc[caAb] ?? 10);
     return f === "caMod" ? Math.max(1, caMod) : Math.max(1, Math.floor(caMod / 2));
   }
@@ -396,7 +314,6 @@ function _compEvalPcFormula(formula, profile, session) {
 
 function resolvePcCompanionGrants(profile, session) {
   if (!profile || profile.isStatblock) return [];
-  if (typeof resolveCombatEffects !== "function") return [];
   const raw = resolveCombatEffects(profile, session)?.companionGrants || [];
   const pcLevel = Math.max(1, Math.min(20, Number(profile?.level) || 1));
   const seen = new Set();
@@ -413,18 +330,18 @@ function resolvePcCompanionGrants(profile, session) {
     const sourceName = String(g.sourceName || g.source?.name || "Feature").trim();
     const rawNote = String(g.scalingNote || "").trim();
     const noteWithChoice = rawNote.includes("$choice") ? rawNote.replace(/\$choice/g, kindLabel) : rawNote;
-    const scalingNote = (noteWithChoice && typeof interpolateRuleTokens === "function")
+    const scalingNote = (noteWithChoice)
       ? interpolateRuleTokens(noteWithChoice, profile, session)
       : noteWithChoice;
     const dedupeKey = `${sourceName.toLowerCase()}|${resolvedKind.toLowerCase()}|${name.toLowerCase()}`;
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
 
-    const interp = str => (str && typeof interpolateRuleTokens === "function")
+    const interp = str => (str)
       ? interpolateRuleTokens(String(str), profile, session)
       : String(str || "");
     let gateLevel = pcLevel;
-    if (g.source?.kind === "archetype" && typeof classLevelOf === "function") {
+    if (g.source?.kind === "archetype") {
       let archCls = String(g.source?.className || "").trim();
       if (!archCls && typeof SW5E_ARCHETYPES !== "undefined" && Array.isArray(SW5E_ARCHETYPES)) {
         const matchedArch = SW5E_ARCHETYPES.find(a => a && a.name === sourceName);
@@ -494,7 +411,7 @@ function buildCompanionTemplateFromGrant(grant, profile, session) {
   const rawKind = _compNormalizeKind(grant?.kind || "custom");
   const pcLevel = Math.max(1, Math.min(20, Number(profile?.level) || 1));
   const pcPb = Number(profile?.proficiency) || (Math.floor((pcLevel - 1) / 4) + 2);
-  const pcScores = (profile && !profile.isStatblock && typeof effectiveScores === "function")
+  const pcScores = (profile && !profile.isStatblock)
     ? effectiveScores(profile, session)
     : (profile?.scores || {});
   const pcInt = Number.isFinite(Number(pcScores?.Intelligence)) ? Math.max(1, Number(pcScores.Intelligence)) : 14;
@@ -834,7 +751,7 @@ function buildCompanionTemplateFromGrant(grant, profile, session) {
     traits.push(structuredClone(t));
   }
 
-  const natureSpec = typeof companionNatureSpec === "function" ? companionNatureSpec(rawKind) : null;
+  const natureSpec = companionNatureSpec(rawKind);
   const statblock = {
     id: `comp-tpl-${slug}`,
     name,
@@ -963,9 +880,7 @@ function createCompanionRecord(statblock, opts = {}) {
     techUsed: Math.max(0, Number(opts.techUsed) || 0),
     concentration: String(opts.concentration || ""),
     notes: String(opts.notes || ""),
-    portrait: typeof normalizePortraitConfig === "function"
-      ? normalizePortraitConfig(opts.portrait)
-      : { source: "auto", shape: "circle", zoom: 1, focalX: 50, focalY: 20, imageIndex: 0, presetId: "", artworkUrl: "", artworkLabel: "", customDataUrl: "" }
+    portrait: normalizePortraitConfig(opts.portrait)
   };
 
   const ownerProfileForInit = (opts.ownerProfile && typeof opts.ownerProfile === "object")
@@ -975,14 +890,12 @@ function createCompanionRecord(statblock, opts = {}) {
     ? opts.ownerSession
     : null;
   let initMaxHp = NaN;
-  if (typeof computeCompanionCoreStats === "function") {
-    try {
-      const core = computeCompanionCoreStats(rec, ownerProfileForInit, ownerSessionForInit);
-      if (core && Number.isFinite(Number(core.effectiveMaxHp)) && Number(core.effectiveMaxHp) > 0) {
-        initMaxHp = Math.max(1, Math.trunc(Number(core.effectiveMaxHp)));
-      }
-    } catch {}
-  }
+  try {
+    const core = computeCompanionCoreStats(rec, ownerProfileForInit, ownerSessionForInit);
+    if (core && Number.isFinite(Number(core.effectiveMaxHp)) && Number(core.effectiveMaxHp) > 0) {
+      initMaxHp = Math.max(1, Math.trunc(Number(core.effectiveMaxHp)));
+    }
+  } catch {}
   if (!Number.isFinite(initMaxHp)) {
     initMaxHp = _compComputeMaxHp(rec, ownerProfileForInit).maxHp;
   }
@@ -995,9 +908,7 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
   if (!companion || typeof companion !== "object") return null;
   const sb = companion.statblock || {};
   const isPc = Boolean(profile && !profile.isStatblock);
-  const core = typeof computeCompanionCoreStats === "function"
-    ? computeCompanionCoreStats(companion, profile, session)
-    : null;
+  const core = computeCompanionCoreStats(companion, profile, session);
   if (!core) return null;
 
   const {
@@ -1066,27 +977,21 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
   let effectDamageRanged = 0;
   const structuredPoolMap = new Map();
 
-  if (typeof resolveInitiativeEffects === "function") {
-    const initEff = resolveInitiativeEffects(effSynProfile, effSynSession);
-    if (Number.isFinite(Number(initEff?.bonus))) effectInitBonus += Number(initEff.bonus);
+  const initEff = resolveInitiativeEffects(effSynProfile, effSynSession);
+  if (Number.isFinite(Number(initEff?.bonus))) effectInitBonus += Number(initEff.bonus);
+  for (const ab of COMPANION_ABILITIES) {
+    const svEff = resolveSaveEffects(effSynProfile, effSynSession, ab);
+    effectSaveBonus[ab] = Number(svEff?.bonus) || 0;
   }
-  if (typeof resolveSaveEffects === "function") {
-    for (const ab of COMPANION_ABILITIES) {
-      const svEff = resolveSaveEffects(effSynProfile, effSynSession, ab);
-      effectSaveBonus[ab] = Number(svEff?.bonus) || 0;
-    }
-  }
-  if (typeof resolveCombatEffects === "function") {
-    const cmbEff = resolveCombatEffects(effSynProfile, effSynSession);
-    for (const am of (cmbEff?.attackDamageMods || [])) {
-      if (!am) continue;
-      const sc = String(am.scope || "all").toLowerCase();
-      const atkB = Number.isFinite(Number(am.attackBonus)) ? Number(am.attackBonus) : 0;
-      const dmgB = Number.isFinite(Number(am.damageBonus)) ? Number(am.damageBonus) : 0;
-      if (sc === "all") { effectAttackAll += atkB; effectDamageAll += dmgB; }
-      else if (sc === "melee") { effectAttackMelee += atkB; effectDamageMelee += dmgB; }
-      else if (sc === "ranged") { effectAttackRanged += atkB; effectDamageRanged += dmgB; }
-    }
+  const cmbEff = resolveCombatEffects(effSynProfile, effSynSession);
+  for (const am of (cmbEff?.attackDamageMods || [])) {
+    if (!am) continue;
+    const sc = String(am.scope || "all").toLowerCase();
+    const atkB = Number.isFinite(Number(am.attackBonus)) ? Number(am.attackBonus) : 0;
+    const dmgB = Number.isFinite(Number(am.damageBonus)) ? Number(am.damageBonus) : 0;
+    if (sc === "all") { effectAttackAll += atkB; effectDamageAll += dmgB; }
+    else if (sc === "melee") { effectAttackMelee += atkB; effectDamageMelee += dmgB; }
+    else if (sc === "ranged") { effectAttackRanged += atkB; effectDamageRanged += dmgB; }
   }
   for (const ef of (Array.isArray(allEff) ? allEff : [])) {
     if (!ef || !ef.type) continue;
@@ -1110,15 +1015,11 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
       }
     }
   }
-  if (typeof resolveResourceEffects === "function") {
-    const rEff = resolveResourceEffects(effSynProfile, effSynSession);
-    for (const p of (rEff?.pools || [])) {
-      if (!p || !p.id) continue;
-      const evalMax = typeof evaluateResourceMax === "function"
-        ? evaluateResourceMax(p.max, effSynProfile, effectiveScoresMap, null, p.min)
-        : Number(p.max);
-      if (Number.isFinite(evalMax) && evalMax > 0) structuredPoolMap.set(p.id, { ...p, max: evalMax });
-    }
+  const rEff = resolveResourceEffects(effSynProfile, effSynSession);
+  for (const p of (rEff?.pools || [])) {
+    if (!p || !p.id) continue;
+    const evalMax = evaluateResourceMax(p.max, effSynProfile, effectiveScoresMap, null, p.min);
+    if (Number.isFinite(evalMax) && evalMax > 0) structuredPoolMap.set(p.id, { ...p, max: evalMax });
   }
 
   const progression = coreProgression || _compFollowerProgression(scaleWithPc ? pcLevel : 1, {
@@ -1228,7 +1129,7 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
         scaledAttack.toHit = Number(scaledAttack.toHit) + (alreadyPreScaled ? 0 : pbDelta) + atkAbDelta + effAtk;
         const totalDmgDelta = atkAbDelta + effDmg;
         if (totalDmgDelta && Array.isArray(scaledAttack.hits) && scaledAttack.hits.length) {
-          scaledAttack.hits = scaledAttack.hits.map((h, hIdx) => hIdx === 0 ? (typeof _compAdjustHitDamageFormula === "function" ? _compAdjustHitDamageFormula(h, totalDmgDelta) : h) : h);
+          scaledAttack.hits = scaledAttack.hits.map((h, hIdx) => hIdx === 0 ? (_compAdjustHitDamageFormula(h, totalDmgDelta)) : h);
         }
       }
       return {
@@ -1306,7 +1207,7 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
   const concentration = canAct ? String(companion.concentration || "") : "";
 
   const rawNote = String(companion.grantScalingNote || "").trim();
-  const interpolatedScalingNote = (rawNote && isPc && typeof interpolateRuleTokens === "function")
+  const interpolatedScalingNote = (rawNote && isPc)
     ? interpolateRuleTokens(rawNote, profile, session)
     : rawNote;
 
@@ -1351,7 +1252,7 @@ function computeCompanionLiveStats(companion, profile = null, session = null) {
     effectSenses,
     traitBudget,
     selectedTraits: selectedTraitList,
-    ignorePrerequisites: typeof isPrerequisitesDisabled === "function" ? isPrerequisitesDisabled(profile, session) : false,
+    ignorePrerequisites: isPrerequisitesDisabled(profile, session),
     baseInit,
     effectInitBonus,
     manualInit,
@@ -1419,7 +1320,7 @@ function removeCompanionFromSession(session, companionId) {
         orphanedConcNames.push(ef.name);
       }
     }
-    if (orphanedConcNames.length && typeof endConcentration === "function") {
+    if (orphanedConcNames.length) {
       for (const concName of orphanedConcNames) {
         endConcentration(session, concName, { reason: "detach" });
       }
@@ -1493,16 +1394,11 @@ function _allyClassifySelfCreatureType(profile, session) {
   if (typeof isDroidOrConstruct === "function") {
     selfIsDroidOrConstruct = Boolean(isDroidOrConstruct(profile));
     isDroid = selfIsDroidOrConstruct && !/\bconstruct\b/i.test(String(profile.species || ""));
-  } else if (typeof resolveDefenseEffects === "function") {
+  } else {
     const bio = resolveDefenseEffects(profile, session)?.biologyRules || [];
     isDroid = bio.some(b => b && b.kind === "droid");
     const isConstructBio = !isDroid && bio.some(b => b && b.kind === "construct");
     selfIsDroidOrConstruct = isDroid || isConstructBio;
-  } else {
-    const sp = String(profile.species || "").toLowerCase();
-    isDroid = /\bdroid\b/.test(sp);
-    const isConstructSp = !isDroid && /\bconstruct\b/.test(sp);
-    selfIsDroidOrConstruct = isDroid || isConstructSp;
   }
   const isConstruct = selfIsDroidOrConstruct && !isDroid;
   return { isDroid, isConstruct, isDroidOrConstruct: selfIsDroidOrConstruct, creatureType: isDroid ? "droid" : (isConstruct ? "construct" : "humanoid") };
@@ -1548,7 +1444,7 @@ function resolveAllyTargetingRecipients(profile, session, spec = {}) {
   const recipients = [];
 
   if (allowSelf) {
-    const selfMaxHp = (profile && typeof hitPointMaximum === "function")
+    const selfMaxHp = (profile)
       ? Math.max(0, Math.trunc(Number(hitPointMaximum(profile, session)) || 0))
       : Math.max(0, Math.trunc(Number(profile?.maxHp || profile?.hp?.average) || 0));
     const selfHp = Number.isFinite(Number(session?.hp))
@@ -1586,9 +1482,7 @@ function resolveAllyTargetingRecipients(profile, session, spec = {}) {
   if (allowAllies && hasCompanions) {
     for (let i = 0; i < rawCompanions.length; i++) {
       const c = rawCompanions[i];
-      const core = (typeof computeCompanionCoreStats === "function")
-        ? computeCompanionCoreStats(c, profile, session)
-        : null;
+      const core = computeCompanionCoreStats(c, profile, session);
       const compMaxHp = Math.max(1, Math.trunc(Number(core?.effectiveMaxHp || c?.statblock?.hp?.average) || 1));
       const compHp = Number.isFinite(Number(c.hp))
         ? Math.max(0, Math.trunc(Number(c.hp)))
@@ -1674,7 +1568,7 @@ function resolveAllyTargetingRecipients(profile, session, spec = {}) {
 
 function _allyInterpolateCasterText(text, pcProfile, pcSession, opts) {
   const str = String(text || "");
-  if (!str || !pcProfile || typeof interpolateRuleTokens !== "function") return str;
+  if (!str || !pcProfile) return str;
   try {
     return interpolateRuleTokens(str, pcProfile, pcSession, opts);
   } catch {
@@ -1698,9 +1592,7 @@ function applyAllyTargetedOutcomeToCompanion(companion, pcProfile, pcSession, ou
   if (!Array.isArray(companion.effects)) companion.effects = [];
   if (!Array.isArray(companion.conditions)) companion.conditions = [];
 
-  const compProfile = typeof buildCompanionActorProfile === "function"
-    ? buildCompanionActorProfile(companion, pcProfile, pcSession)
-    : null;
+  const compProfile = buildCompanionActorProfile(companion, pcProfile, pcSession);
 
   let effectApplied = null;
   let healed = 0;
@@ -1755,19 +1647,15 @@ function applyAllyTargetedOutcomeToCompanion(companion, pcProfile, pcSession, ou
     cloned.concentration = false;
     cloned.targetScope = "self";
     if (pRuleForOwner && pcProfile) {
-      if (typeof resolvePowerActiveEffectReadout === "function") {
-        try {
-          const ownerNotes = resolvePowerActiveEffectReadout(pRuleForOwner, cloned, pcProfile, pcSession);
-          if (Array.isArray(ownerNotes) && ownerNotes.length) cloned.ownerActiveNotes = ownerNotes;
-        } catch {}
-      }
+      try {
+        const ownerNotes = resolvePowerActiveEffectReadout(pRuleForOwner, cloned, pcProfile, pcSession);
+        if (Array.isArray(ownerNotes) && ownerNotes.length) cloned.ownerActiveNotes = ownerNotes;
+      } catch {}
       try {
         let fMod = null;
-        if (typeof resolveForceCastingContext === "function") {
-          const fCtx = resolveForceCastingContext(pcProfile, pcSession, pRuleForOwner.alignment || "");
-          if (fCtx && Number.isFinite(Number(fCtx.mod))) fMod = Number(fCtx.mod);
-        }
-        if (fMod === null && typeof castingStats === "function" && typeof effectiveScores === "function" && typeof modifier === "function") {
+        const fCtx = resolveForceCastingContext(pcProfile, pcSession, pRuleForOwner.alignment || "");
+        if (fCtx && Number.isFinite(Number(fCtx.mod))) fMod = Number(fCtx.mod);
+        if ((fMod === null) && typeof modifier === "function") {
           const fAb = castingStats(pcProfile, pcSession)?.forceAbility || "Wisdom";
           fMod = modifier(effectiveScores(pcProfile, pcSession)?.[fAb]);
         }
@@ -1794,9 +1682,7 @@ function applyAllyTargetedOutcomeToCompanion(companion, pcProfile, pcSession, ou
   // 2. Max HP delta (e.g., Aid / Force Affinity: Ashla)
   const rawMaxHpDelta = Math.max(0, Math.floor(Number(outcome.maxHpDelta) || 0));
   if (rawMaxHpDelta > 0) {
-    const core = typeof computeCompanionCoreStats === "function"
-      ? computeCompanionCoreStats(companion, pcProfile, pcSession)
-      : null;
+    const core = computeCompanionCoreStats(companion, pcProfile, pcSession);
     const baseAvg = Math.max(1, Math.trunc(Number(companion.statblock?.hp?.average) || 1));
     const updatedMaxHp = Math.max(1, Math.trunc(Number(core?.effectiveMaxHp) || (baseAvg + rawMaxHpDelta)));
     const prevHp = Math.max(0, Math.trunc(Number(companion.hp) || 0));
@@ -1812,9 +1698,7 @@ function applyAllyTargetedOutcomeToCompanion(companion, pcProfile, pcSession, ou
   const rawHeal = Math.max(0, Math.floor(Number(outcome.healAmount) || 0));
   if (rawHeal > 0) {
     const prevHp = Math.max(0, Math.trunc(Number(companion.hp) || 0));
-    const core = typeof computeCompanionCoreStats === "function"
-      ? computeCompanionCoreStats(companion, pcProfile, pcSession)
-      : null;
+    const core = computeCompanionCoreStats(companion, pcProfile, pcSession);
     const liveMaxHp = Math.max(1, Math.trunc(Number(core?.effectiveMaxHp || companion.statblock?.hp?.average) || 1));
     applyCompanionHealing(companion, rawHeal, liveMaxHp);
     healed = Math.max(0, (Math.trunc(Number(companion.hp) || 0)) - prevHp);
@@ -2044,9 +1928,7 @@ function renderAllyRecipientPicker(container, recipientModel, opts = {}) {
 
 function _compEndConcentration(companion, targetName = "") {
   if (!companion) return;
-  if (typeof endConcentration === "function") {
-    endConcentration(companion, targetName);
-  }
+  endConcentration(companion, targetName);
 }
 
 function applyCompanionDamage(companion, amount, maxHp, opts = {}) {
@@ -2059,7 +1941,7 @@ function applyCompanionDamage(companion, amount, maxHp, opts = {}) {
   if (companion.temp <= 0) {
     companion.tempSource = "";
     companion.tempHpSource = null;
-    if (curTemp > 0 && prevTempHpSource && typeof endTempHpBoundEffectsIfDepleted === "function") {
+    if (curTemp > 0 && prevTempHpSource) {
       endTempHpBoundEffectsIfDepleted(opts.synProfile || opts.profile || null, companion, prevTempHpSource, { reason: "expired", depletionKind: "depleted" });
     }
   }
@@ -2067,7 +1949,7 @@ function applyCompanionDamage(companion, amount, maxHp, opts = {}) {
   const curHp = Math.min(maxHp, Math.max(0, Number(companion.hp) || 0));
   companion.hp = Math.max(0, curHp - rem);
   let triggeredStopper = null;
-  if (curHp > 0 && companion.hp === 0 && typeof resolveZeroHpStoppers === "function") {
+  if (curHp > 0 && companion.hp === 0) {
     const excessDamage = Math.max(0, rem - curHp);
     const killedOutright = maxHp > 0 && excessDamage >= maxHp;
     const syn = (opts.synProfile && opts.synSession)
@@ -2095,7 +1977,7 @@ function applyCompanionDamage(companion, amount, maxHp, opts = {}) {
       }
       if (s.consumeEffect && Array.isArray(companion.effects)) {
         companion.effects = companion.effects.filter(ef => ef && _compNormName(ef.name) !== _compNormName(s.consumeEffect));
-        if (typeof clearDurationBoundTempHpIfMatching === "function") clearDurationBoundTempHpIfMatching(companion, s.consumeEffect);
+        clearDurationBoundTempHpIfMatching(companion, s.consumeEffect);
       }
       triggeredStopper = { name: s.name, source: s.source, note: s.note };
     }
@@ -2114,15 +1996,8 @@ function applyCompanionHealing(companion, amount, maxHp) {
 function applyCompanionTempHp(companion, amount, opts = null) {
   const val = Math.max(0, Math.floor(Number(amount) || 0));
   if (!companion || val <= 0) return;
-  if (typeof setSessionTempHp === "function") {
-    setSessionTempHp(companion, val, opts);
-    return;
-  }
-  if (val > Math.max(0, Number(companion.temp) || 0)) {
-    companion.temp = val;
-    companion.tempSource = String(opts?.name || opts?.effectName || "").trim();
-    companion.tempHpSource = null;
-  }
+  setSessionTempHp(companion, val, opts);
+  return;
 }
 
 function toggleCompanionCondition(companion, condName) {
@@ -2192,15 +2067,11 @@ function _compSafeId(id) {
 }
 
 function _compEscAttr(val) {
-  return typeof escapeCssAttrValue === "function"
-    ? escapeCssAttrValue(val)
-    : String(val ?? "").replace(/["\\]/g, "\\$&");
+  return escapeCssAttrValue(val);
 }
 
 function _compFocusEl(el, opts = {}) {
-  if (typeof focusVisibleElement === "function") return focusVisibleElement(el, opts);
-  if (!el || !el.isConnected || el.disabled || el.hidden || typeof el.focus !== "function") return false;
-  try { el.focus({ preventScroll: opts.preventScroll !== false }); return true; } catch { return false; }
+  return focusVisibleElement(el, opts);
 }
 
 function _captureCompanionModalFocus(body) {
@@ -2403,7 +2274,7 @@ function _compFormatActionSummary(entry, profile = null, session = null) {
     const baseForStats = (Number.isFinite(Number(a.toHit)) && Number.isFinite(Number(a.effectAttackBonus)) && Number(a.effectAttackBonus) !== 0)
       ? { ...a, toHit: Number(a.toHit) - Number(a.effectAttackBonus) }
       : a;
-    const atkStats = (profile && typeof computeStatblockAttackStats === "function")
+    const atkStats = (profile)
       ? computeStatblockAttackStats({ ...item, attack: baseForStats }, profile, session)
       : null;
     const hitDisp = (atkStats && atkStats.toHitDisplay) ? atkStats.toHitDisplay : (Number.isFinite(a.toHit) ? companionSigned(a.toHit) : "");
@@ -2414,7 +2285,7 @@ function _compFormatActionSummary(entry, profile = null, session = null) {
       parts.push(a.hits.map(h => `${h.average} (${h.formula})${h.damageType ? " " + h.damageType : ""}`).join(" + "));
     }
   }
-  if (!parts.length && typeof formatStatblockTraitSummary === "function") {
+  if (!parts.length) {
     const tSum = formatStatblockTraitSummary(item, profile, session);
     if (tSum) parts.push(tSum);
   }
@@ -2440,7 +2311,7 @@ function _compFormatActionSummary(entry, profile = null, session = null) {
 }
 
 function _compOpenDetailModal(title, item, categoryLabel, trigger, opts = {}) {
-  if (typeof showInfo !== "function" || !item) return;
+  if (!item) return;
   const synProfile = opts.profile || null;
   const synSession = opts.session || null;
   const effs = Array.isArray(item.effects) ? item.effects : [];
@@ -2457,14 +2328,14 @@ function _compOpenDetailModal(title, item, categoryLabel, trigger, opts = {}) {
   const facts = [];
   if (categoryLabel) facts.push(["Type", categoryLabel]);
   const rKind = actionGrant?.reactionKind || item.reactionKind || "";
-  if (rKind && typeof formatReactionKindTiming === "function") {
+  if (rKind) {
     facts.push(["Timing", formatReactionKindTiming(rKind)]);
   }
   const rechMin = Number(actionGrant?.rechargeMin || item.rechargeMin) || 0;
   const cad = actionGrant?.cadence || item.cadence || "";
   if (rechMin) facts.push(["Recharge", `Roll d6 at start of turn; recharges on ${rechMin}–6`]);
   else if (cad && cad !== "unlimited") {
-    const cLbl = typeof formatCadenceLabel === "function" ? formatCadenceLabel(cad, rechMin) : cad;
+    const cLbl = formatCadenceLabel(cad, rechMin);
     if (cLbl) facts.push(["Cadence", cLbl]);
   }
   if (durationSpec && typeof formatDurationSpec === "function") {
@@ -2476,7 +2347,7 @@ function _compOpenDetailModal(title, item, categoryLabel, trigger, opts = {}) {
     const atkForStats = (Number.isFinite(Number(atk.toHit)) && Number.isFinite(Number(atk.effectAttackBonus)) && Number(atk.effectAttackBonus) !== 0)
       ? { ...atk, toHit: Number(atk.toHit) - Number(atk.effectAttackBonus) }
       : atk;
-    const atkStats = (synProfile && typeof computeStatblockAttackStats === "function")
+    const atkStats = (synProfile)
       ? computeStatblockAttackStats({ ...item, attack: atkForStats }, synProfile, synSession)
       : null;
     if (Number.isFinite(Number(atk.toHit))) {
@@ -2493,7 +2364,7 @@ function _compOpenDetailModal(title, item, categoryLabel, trigger, opts = {}) {
       facts.push(["Hit", atk.hits.map(h => `${h.average} (${h.formula})${h.damageType ? " " + h.damageType + " damage" : ""}`).join(" plus ")]);
     }
   }
-  if (condRules.length && typeof renderConditionRuleLinks === "function") {
+  if (condRules.length) {
     const crNode = renderConditionRuleLinks(condRules, { profile: synProfile, session: synSession, push: true });
     if (crNode) facts.push(["Condition Rule", crNode]);
   }
@@ -2514,7 +2385,7 @@ function _compOpenDetailModal(title, item, categoryLabel, trigger, opts = {}) {
     facts.push(["0 HP Stopper", zeroHpStoppers.map(z => `${z.name || title} (${z.mode === "prompt" ? "Prompt" : "Auto"} at 0 HP)`).join("; ")]);
   }
   const sbObj = synProfile?.statblock || null;
-  if (sbObj?.name && typeof createRuleLink === "function") {
+  if (sbObj?.name) {
     facts.push(["Granted by", createRuleLink(synProfile.name || sbObj.name, { kind: "statblock", name: sbObj.name, statblockId: sbObj.id || "", section: "statblock" }, { profile: synProfile, session: synSession, push: true })]);
   }
   const cleanText = String(item.text || "").replace(/\*+/g, "").trim();
@@ -2550,9 +2421,7 @@ function _ensureCompanionModal() {
   `;
   document.body.append(dlg);
 
-  if (typeof wireDialogDismissal === "function") {
-    wireDialogDismissal(dlg, getElementById("closeCompanionModal"));
-  }
+  wireDialogDismissal(dlg, getElementById("closeCompanionModal"));
   getElementById("compModeSwitchBtn")?.addEventListener("click", () => {
     const nextMode = _compModalMode === "play" ? "manage" : "play";
     _compModalMode = nextMode;
@@ -2566,7 +2435,7 @@ function _ensureCompanionModal() {
       }
       return;
     }
-    if (typeof undo === "function") undo();
+    undo();
   });
   getElementById("companionDoneBtn").addEventListener("click", () => dlg.close());
   dlg.addEventListener("close", () => {
@@ -2592,11 +2461,7 @@ function _ensureCompanionModal() {
         (fallbackCompId ? document.querySelector(`#companionBar .compBarChip[data-companion-id="${_compEscAttr(fallbackCompId)}"]`) : null) ||
         getElementById("openCompanionBarBtn") ||
         getElementById("sheetMenuBtn");
-      if (typeof restoreDialogFocus === "function") {
-        restoreDialogFocus(trig, fallbackEl);
-      } else {
-        _compFocusEl(trig) || _compFocusEl(fallbackEl);
-      }
+      restoreDialogFocus(trig, fallbackEl);
     }
   });
   return dlg;
@@ -2670,35 +2535,13 @@ function createCompanionPlaySurfaceContext(comp, pcProfile = null, pcSession = n
   };
 
   const normalizeLive = (targetComp, ownerP, ownerS) => {
-    if (typeof normalizeCompanionSession === "function") {
-      const idx = Array.isArray(ownerS?.companions) ? Math.max(0, ownerS.companions.indexOf(targetComp)) : 0;
-      normalizeCompanionSession(targetComp, idx, ownerP, ownerS);
-    }
+    const idx = Array.isArray(ownerS?.companions) ? Math.max(0, ownerS.companions.indexOf(targetComp)) : 0;
+    normalizeCompanionSession(targetComp, idx, ownerP, ownerS);
     return targetComp;
   };
 
   const projectProfile = (targetComp, ownerP, ownerS) => {
-    if (typeof buildCompanionActorProfile === "function") {
-      return buildCompanionActorProfile(targetComp, ownerP, ownerS);
-    }
-    const liveFallback = computeCompanionLiveStats(targetComp, ownerP, ownerS);
-    const sbFallback = structuredClone(targetComp.statblock || {});
-    if (liveFallback) {
-      sbFallback.proficiencyBonus = liveFallback.effectivePb;
-      if (liveFallback.effectiveSize) sbFallback.size = liveFallback.effectiveSize;
-      sbFallback.casting = liveFallback.casting;
-    }
-    return {
-      isStatblock: true,
-      isCompanion: true,
-      companionId: String(targetComp.id || ""),
-      companionKind: String(targetComp.kind || "custom"),
-      name: targetComp.name || sbFallback.name || "Companion",
-      level: Math.max(1, Number(ownerP?.level) || 1),
-      proficiency: liveFallback ? liveFallback.effectivePb : (Number(sbFallback.proficiencyBonus) || 2),
-      scores: { ...(liveFallback?.effectiveScores || sbFallback.scores || { Strength: 10, Dexterity: 10, Constitution: 10, Intelligence: 10, Wisdom: 10, Charisma: 10 }) },
-      statblock: sbFallback
-    };
+    return buildCompanionActorProfile(targetComp, ownerP, ownerS);
   };
 
   const initOwner = resolveOwner();
@@ -2737,7 +2580,7 @@ function createCompanionPlaySurfaceContext(comp, pcProfile = null, pcSession = n
         const liveProfile = projectProfile(liveComp, owner.profile, owner.session);
         const _prevEq = new Map((liveComp.equipped || []).filter(e => e && typeof e === "object").map(e => [e, { equipped: Boolean(e.equipped), equippedQty: e.equippedQty }]));
         if (typeof mutator === "function") mutator(liveComp, liveProfile);
-        if (typeof normalizeEquippedQuantities === "function") normalizeEquippedQuantities(liveComp, _prevEq);
+        normalizeEquippedQuantities(liveComp, _prevEq);
         normalizeLive(liveComp, owner.profile, owner.session);
       });
     }
@@ -2749,7 +2592,7 @@ function createCompanionPlaySurfaceContext(comp, pcProfile = null, pcSession = n
         const liveProfile = projectProfile(c, ownerP, s);
         const _prevEq = new Map((c.equipped || []).filter(e => e && typeof e === "object").map(e => [e, { equipped: Boolean(e.equipped), equippedQty: e.equippedQty }]));
         if (typeof mutator === "function") mutator(c, liveProfile);
-        if (typeof normalizeEquippedQuantities === "function") normalizeEquippedQuantities(c, _prevEq);
+        normalizeEquippedQuantities(c, _prevEq);
         normalizeLive(c, ownerP, s);
       });
     });
@@ -2760,7 +2603,7 @@ function createCompanionPlaySurfaceContext(comp, pcProfile = null, pcSession = n
 
   const endCompConcentration = (targetName = "") => {
     mutate("Ended " + comp.name + " concentration", c => {
-      if (typeof endConcentration === "function") endConcentration(c, targetName);
+      endConcentration(c, targetName);
     });
     runAfterChange();
   };
@@ -2773,7 +2616,7 @@ function createCompanionPlaySurfaceContext(comp, pcProfile = null, pcSession = n
       });
       runAfterChange();
     };
-    if (typeof shortRestCompanion !== "function" && typeof ensureRestsLoaded === "function") {
+    if (typeof shortRestCompanion !== "function") {
       return ensureRestsLoaded().then(run);
     }
     run();
@@ -2784,11 +2627,11 @@ function createCompanionPlaySurfaceContext(comp, pcProfile = null, pcSession = n
       mutate(comp.name + " took a long rest", c => {
         const owner = resolveOwner();
         if (typeof longRestCompanion === "function") longRestCompanion(c, owner.profile, owner.session);
-        else if (typeof endConcentration === "function") endConcentration(c, "", { reason: "rest" });
+        else endConcentration(c, "", { reason: "rest" });
       });
       runAfterChange();
     };
-    if (typeof longRestCompanion !== "function" && typeof ensureRestsLoaded === "function") {
+    if (typeof longRestCompanion !== "function") {
       return ensureRestsLoaded().then(run);
     }
     run();
@@ -2822,7 +2665,7 @@ function createCompanionPlaySurfaceContext(comp, pcProfile = null, pcSession = n
     update: (label, mutator) => mutate(label, mutator),
     undo: () => {
       if (typeof options.undo === "function") options.undo();
-      else if (!isEphemeral && typeof undo === "function") undo();
+      else if (!isEphemeral) undo();
     },
     onAfterCast: () => {
       if (typeof options.onAfterCast === "function") options.onAfterCast();
@@ -2862,13 +2705,12 @@ function createCompanionPlaySurfaceContext(comp, pcProfile = null, pcSession = n
     undo: (!isEphemeral || typeof options.undo === "function")
       ? () => {
           if (typeof options.undo === "function") options.undo();
-          else if (!isEphemeral && typeof undo === "function") undo();
+          else if (!isEphemeral) undo();
           runAfterChange();
         }
       : null,
     onRest: kind => (kind === "short" ? shortRest() : longRest()),
     onCastPower: (zone, triggerEl, powerNameOrOpts, extraOpts = {}) => {
-      if (typeof openCastChooser !== "function") return;
       if (powerNameOrOpts && typeof powerNameOrOpts === "object") {
         openCastChooser(zone, triggerEl, powerNameOrOpts.powerName || "", { ...powerNameOrOpts, actorAdapter });
       } else if (typeof powerNameOrOpts === "string" && powerNameOrOpts) {
@@ -2880,7 +2722,7 @@ function createCompanionPlaySurfaceContext(comp, pcProfile = null, pcSession = n
     onOpenEffects: typeof options.onOpenEffects === "function"
       ? options.onOpenEffects
       : ((triggerEl, ctxOpts = {}) => {
-          if (typeof openConditionEditorForActor === "function") {
+          const openActorEditor = () => {
             openConditionEditorForActor({
               trigger: triggerEl,
               getActor,
@@ -2893,8 +2735,13 @@ function createCompanionPlaySurfaceContext(comp, pcProfile = null, pcSession = n
                 if (isEphemeral || typeof options.onAfterChange === "function") runAfterChange();
               }
             });
-          } else if (typeof openConditionEditor === "function") {
-            openConditionEditor(triggerEl);
+          };
+          if (typeof openConditionEditorForActor === "function") {
+            openActorEditor();
+          } else {
+            ensureActiveEffectsLoaded().then(ok => {
+              if (ok && typeof openConditionEditorForActor === "function") openActorEditor();
+            });
           }
         }),
     onPortraitClick: typeof options.onPortraitClick === "function" ? options.onPortraitClick : null,
@@ -2935,7 +2782,7 @@ function _compOpenCompanionRules(trigger = null) {
   };
   const loadGs = (typeof openSourcebookSection === "function" && typeof ensureSourcebooksLoaded === "function")
     ? Promise.resolve()
-    : (typeof loadLazyScript === "function" ? loadLazyScript("application/global-search.js") : Promise.resolve());
+    : (loadLazyScript("application/global-search.js"));
   return loadGs.then(() => openSection()).catch(() => false);
 }
 
@@ -2949,9 +2796,9 @@ function _compBuildPortraitSlot(comp, opts = {}) {
   artSlot.dataset.companionId = String(comp.id || "");
   artSlot.dataset.portraitKey = JSON.stringify(comp.portrait || compArt?.src || "");
   artSlot.dataset.portraitReadOnly = readOnly ? "true" : "false";
-  const artVisual = (compArt && compArt.isPortraitConfigured && typeof createPortraitElement === "function")
+  const artVisual = (compArt && compArt.isPortraitConfigured)
     ? createPortraitElement(compArt, { variant: "companionSheet", decorative: true })
-    : (compArt && typeof createArtworkFigure === "function"
+    : (compArt
         ? createArtworkFigure(compArt, {
             variant: "companionSheet",
             framed: !compArt.isFallback,
@@ -2970,9 +2817,7 @@ function _compBuildPortraitSlot(comp, opts = {}) {
       portraitBtn.setAttribute("aria-label", "Customize " + (comp.name || "companion") + " portrait");
       portraitBtn.append(artVisual);
       portraitBtn.addEventListener("click", ev => {
-        if (typeof openPortraitModal === "function") {
-          openPortraitModal(ev.currentTarget, { actorType: "companion", companionId: comp.id });
-        }
+        openPortraitModal(ev.currentTarget, { actorType: "companion", companionId: comp.id });
       });
       artSlot.append(portraitBtn);
     }
@@ -3006,9 +2851,9 @@ function _compRenderSwitcher(container, companions, activeComp, profile, session
     tab.dataset.companionId = c.id;
     if (typeof resolveCompanionArtwork === "function") {
       const tabArt = resolveCompanionArtwork(c);
-      const tabVisual = (tabArt && tabArt.isPortraitConfigured && typeof createPortraitElement === "function")
+      const tabVisual = (tabArt && tabArt.isPortraitConfigured)
         ? createPortraitElement(tabArt, { variant: "companionChip", decorative: true })
-        : (tabArt && typeof createArtworkFigure === "function"
+        : (tabArt
             ? createArtworkFigure(tabArt, { variant: "companionChip", decorative: true })
             : null);
       if (tabVisual) tab.append(tabVisual);
@@ -3028,14 +2873,12 @@ function _compRenderSwitcher(container, companions, activeComp, profile, session
     _activeCompanionId = nextId;
     _renderCompanionModal({ focusTabId: nextId });
   };
-  if (typeof wireRovingKeyNav === "function") {
-    wireRovingKeyNav(switcher, {
-      itemSelector: ".compSwitchTab",
-      orientation: "horizontal",
-      wrap: true,
-      onSelect: selectSwitchTab
-    });
-  }
+  wireRovingKeyNav(switcher, {
+    itemSelector: ".compSwitchTab",
+    orientation: "horizontal",
+    wrap: true,
+    onSelect: selectSwitchTab
+  });
   return { switcher, activeSwitchTabId };
 }
 
@@ -3211,13 +3054,11 @@ function _renderCompanionModal(renderOpts = {}) {
   browseBtn.addEventListener("click", () => {
     dlg._skipTriggerFocus = true;
     dlg.close();
-    if (typeof openStatblockBrowserShell === "function") {
-      openStatblockBrowserShell(_compOriginTrigger, {
-        actionLabel: "Attach companion",
-        onSelect: sb => _compAttachFromStatblock(sb, { sourceType: "catalog" }),
-        onCancel: returnToCompanions
-      });
-    }
+    openStatblockBrowserShell(_compOriginTrigger, {
+      actionLabel: "Attach companion",
+      onSelect: sb => _compAttachFromStatblock(sb, { sourceType: "catalog" }),
+      onCancel: returnToCompanions
+    });
   });
 
   const newBtn = appendText(toolbar, "button", "New custom companion");
@@ -3226,13 +3067,11 @@ function _renderCompanionModal(renderOpts = {}) {
   newBtn.addEventListener("click", () => {
     dlg._skipTriggerFocus = true;
     dlg.close();
-    if (typeof openStatblockCreatorShell === "function") {
-      openStatblockCreatorShell(_compOriginTrigger, {
-        actionLabel: "Attach companion",
-        onSave: sb => _compAttachFromStatblock(sb, { sourceType: "creator" }),
-        onCancel: returnToCompanions
-      });
-    }
+    openStatblockCreatorShell(_compOriginTrigger, {
+      actionLabel: "Attach companion",
+      onSave: sb => _compAttachFromStatblock(sb, { sourceType: "creator" }),
+      onCancel: returnToCompanions
+    });
   });
 
   const importBtn = appendText(toolbar, "button", "Import statblock");
@@ -3241,13 +3080,11 @@ function _renderCompanionModal(renderOpts = {}) {
   importBtn.addEventListener("click", () => {
     dlg._skipTriggerFocus = true;
     dlg.close();
-    if (typeof openStatblockImportShell === "function") {
-      openStatblockImportShell(_compOriginTrigger, {
-        actionLabel: "Attach companion",
-        onImport: sb => _compAttachFromStatblock(sb, { sourceType: "import" }),
-        onCancel: returnToCompanions
-      });
-    }
+    openStatblockImportShell(_compOriginTrigger, {
+      actionLabel: "Attach companion",
+      onImport: sb => _compAttachFromStatblock(sb, { sourceType: "import" }),
+      onCancel: returnToCompanions
+    });
   });
 
   // ── 2. Build-Granted Companions (companionGrant effects[]) ──
@@ -3263,7 +3100,7 @@ function _renderCompanionModal(renderOpts = {}) {
 
       const lead = appendText(gRow, "div", "");
       lead.className = "compGrantLead";
-      if (typeof resolveCompanionArtwork === "function" && typeof createArtworkFigure === "function") {
+      if (typeof resolveCompanionArtwork === "function") {
         const grantArt = resolveCompanionArtwork({ kind: grant.kind, name: grant.name });
         const grantFig = grantArt ? createArtworkFigure(grantArt, { variant: "companionGrant", decorative: true }) : null;
         if (grantFig) lead.append(grantFig);
@@ -3275,7 +3112,7 @@ function _renderCompanionModal(renderOpts = {}) {
       appendText(titleLine, "strong", grant.name);
       const grantSrcBadge = appendText(titleLine, "span", "");
       grantSrcBadge.className = "compKindBadge";
-      if (typeof createRuleLink === "function" && typeof resolveRuleElement === "function" && resolveRuleElement(grant.sourceName, profile, session, { skipChain: true })) {
+      if (resolveRuleElement(grant.sourceName, profile, session, { skipChain: true })) {
         grantSrcBadge.append(createRuleLink(grant.sourceName, grant.sourceName, { profile, session }));
       } else {
         grantSrcBadge.textContent = grant.sourceName;
@@ -3356,15 +3193,14 @@ function _renderCompanionModal(renderOpts = {}) {
   compTitleTrig.setAttribute("aria-haspopup", "dialog");
   compTitleTrig.setAttribute("aria-label", "Companion details");
   compTitleTrig.addEventListener("click", () => {
-    if (typeof showInfo !== "function") return;
-    const condImmNode = (Array.isArray(sb.conditionImmunities) && sb.conditionImmunities.length && typeof renderSourceLinks === "function")
+    const condImmNode = (Array.isArray(sb.conditionImmunities) && sb.conditionImmunities.length)
       ? renderSourceLinks(sb.conditionImmunities.map(ci => {
           const cap = String(ci || "").trim();
           const titled = cap ? cap.charAt(0).toUpperCase() + cap.slice(1) : "";
           return { label: cap, source: { kind: "condition", name: titled || cap } };
         }), { profile: syn.profile, session: syn.session, push: true })
       : "";
-    const grantedByNode = (comp.grantSource && typeof createRuleLink === "function")
+    const grantedByNode = (comp.grantSource)
       ? createRuleLink(comp.grantSource, comp.grantSource, { profile, session, push: true })
       : "";
     const infoFacts = [
@@ -3384,9 +3220,7 @@ function _renderCompanionModal(renderOpts = {}) {
       readOnly: true,
       navKey: "statblock:" + normalizeName(comp.name),
       artwork: typeof resolveCompanionArtwork === "function" ? resolveCompanionArtwork(comp) : null,
-      afterRender: typeof renderStatblockTraitsList === "function"
-        ? body => renderStatblockTraitsList(body, sb, syn.profile, syn.session)
-        : null
+      afterRender: body => renderStatblockTraitsList(body, sb, syn.profile, syn.session)
     });
   });
   appendText(nameLine, "span", _compKindDisplayLabel(comp.kind)).className = "compKindBadge";
@@ -3405,9 +3239,7 @@ function _renderCompanionModal(renderOpts = {}) {
   portraitCustomizeBtn.id = "compCustomizePortraitBtn";
   portraitCustomizeBtn.setAttribute("aria-haspopup", "dialog");
   portraitCustomizeBtn.addEventListener("click", ev => {
-    if (typeof openPortraitModal === "function") {
-      openPortraitModal(ev.currentTarget, { actorType: "companion", companionId: comp.id });
-    }
+    openPortraitModal(ev.currentTarget, { actorType: "companion", companionId: comp.id });
   });
 
   const editBtn = appendText(headBtns, "button", "Edit statblock");
@@ -3416,24 +3248,22 @@ function _renderCompanionModal(renderOpts = {}) {
   editBtn.addEventListener("click", () => {
     dlg._skipTriggerFocus = true;
     dlg.close();
-    if (typeof openStatblockCreatorShell === "function") {
-      openStatblockCreatorShell(_compOriginTrigger, {
-        statblock: structuredClone(comp.statblock),
-        actionLabel: "Save companion",
-        onSave: updatedSb => {
-          update("Updated companion: " + updatedSb.name, s => {
-            updateCompanionInSession(s, comp.id, c => {
-              c.statblock = updatedSb;
-              c.name = updatedSb.name || c.name;
-              const nextLive = computeCompanionLiveStats(c, app.character.profile, s);
-              if (nextLive && c.hp > nextLive.effectiveMaxHp) c.hp = nextLive.effectiveMaxHp;
-            });
+    openStatblockCreatorShell(_compOriginTrigger, {
+      statblock: structuredClone(comp.statblock),
+      actionLabel: "Save companion",
+      onSave: updatedSb => {
+        update("Updated companion: " + updatedSb.name, s => {
+          updateCompanionInSession(s, comp.id, c => {
+            c.statblock = updatedSb;
+            c.name = updatedSb.name || c.name;
+            const nextLive = computeCompanionLiveStats(c, app.character.profile, s);
+            if (nextLive && c.hp > nextLive.effectiveMaxHp) c.hp = nextLive.effectiveMaxHp;
           });
-          openCompanionsModal(_compOriginTrigger, { companionId: comp.id, preserveOrigin: true });
-        },
-        onCancel: returnToCompanions
-      });
-    }
+        });
+        openCompanionsModal(_compOriginTrigger, { companionId: comp.id, preserveOrigin: true });
+      },
+      onCancel: returnToCompanions
+    });
   });
 
   const removeBtn = appendText(headBtns, "button", "Remove");
@@ -3881,9 +3711,7 @@ function _renderCompanionModal(renderOpts = {}) {
       return tags;
     };
 
-    const subChoiceResults = typeof evaluateCompanionTraitSubChoices === "function"
-      ? evaluateCompanionTraitSubChoices(comp)
-      : [];
+    const subChoiceResults = evaluateCompanionTraitSubChoices(comp);
     const subChoiceByTraitId = new Map(subChoiceResults.map(sc => [sc.traitId, sc]));
     const renderedSubChoiceIds = new Set();
 
@@ -3959,9 +3787,7 @@ function _renderCompanionModal(renderOpts = {}) {
 
       if (item.text) {
         const cleanTxt = String(item.text).replace(/\*+/g, "").trim();
-        const interpTxt = typeof interpolateRuleTokens === "function"
-          ? interpolateRuleTokens(cleanTxt, profile, session)
-          : cleanTxt;
+        const interpTxt = interpolateRuleTokens(cleanTxt, profile, session);
         appendText(card, "p", interpTxt).className = "compTraitText";
       }
     }
@@ -3978,14 +3804,15 @@ function _renderCompanionModal(renderOpts = {}) {
   const invC = appendText(invHead, "div", "");
   invC.className = "compTraitsHeadControls";
   const cEq = Array.isArray(comp.equipped) ? comp.equipped : [];
-  const cProf = typeof buildCompanionActorProfile === "function"
-    ? buildCompanionActorProfile(comp, profile, session)
-    : profile;
-  const hCap = typeof actorHandCapacity === "function" ? actorHandCapacity(cProf, comp) : 2;
-  const hUsed = typeof actorHandsUsed === "function" ? actorHandsUsed(cProf, comp) : 0;
-  const hB = appendText(invC, "span", `${hUsed} / ${hCap} hands`);
+  const cProf = buildCompanionActorProfile(comp, profile, session);
+  const hInfo = typeof resolveHandCapacity === "function" ? resolveHandCapacity(cProf, comp) : null;
+  const hCap = hInfo ? hInfo.capacity : (typeof actorHandCapacity === "function" ? actorHandCapacity(cProf, comp) : 2);
+  const hUsed = actorHandsUsed(cProf, comp);
+  const hBypassed = Boolean(hInfo?.bypassed);
+  const hOverridden = Boolean(hInfo?.overridden);
+  const hB = appendText(invC, "span", hBypassed ? `${hUsed} hands (Bypassed)*` : `${hUsed} / ${hCap}${hOverridden ? "*" : ""} hands`);
   hB.id = "compHandCapacityBadge";
-  hB.className = "compTraitBudgetBadge" + (hUsed > hCap ? " is-overcap" : "");
+  hB.className = "compTraitBudgetBadge" + (hBypassed ? " is-adjusted" : (hUsed > hCap ? " is-overcap" : (hOverridden ? " is-adjusted" : "")));
   const addB = appendText(invC, "button", "+ Add Item");
   addB.type = "button";
   addB.id = "compAddItemBtn";
@@ -4006,7 +3833,7 @@ function _renderCompanionModal(renderOpts = {}) {
       if (!eq?.name) continue;
       const qty = Math.max(1, Number(eq.quantity !== undefined ? eq.quantity : eq.qty) || 1);
       const eqRule = typeof itemRule === "function" ? itemRule(eq.name, eq) : null;
-      const eqGroup = typeof equipmentGroup === "function" ? equipmentGroup(eqRule) : "";
+      const eqGroup = equipmentGroup(eqRule);
       const isEq = Boolean(eqGroup || eq.weapon || eq.armor || eq.shield);
       const matchEq = x => (eq.id && x?.id === eq.id) || normalizeName(x?.name) === normalizeName(eq.name);
       const rw = appendText(invSec, "div", "");
@@ -4016,7 +3843,7 @@ function _renderCompanionModal(renderOpts = {}) {
         name: eq.name,
         summary: [eq.category || eqRule?.category, isEq ? (eq.equipped ? "Equipped" : "Carried") : "", qty > 1 ? "×" + qty : ""].filter(Boolean).join(" · "),
         details: ev => {
-          if (typeof openRuleModal === "function") openRuleModal({ kind: "equipment", name: eq.name }, ev.currentTarget, { profile, session });
+          openRuleElement({ kind: "equipment", name: eq.name }, { trigger: ev.currentTarget, profile, session });
         },
         rowClass: "swActionRow",
         actionsClass: "rowActions swActionRight",
@@ -4036,7 +3863,7 @@ function _renderCompanionModal(renderOpts = {}) {
             const cur = Math.max(1, Number(f.quantity !== undefined ? f.quantity : f.qty) || 1);
             if (cur + d >= 1) {
               f.quantity = cur + d;
-              if (typeof normalizeEquipmentEntry === "function") normalizeEquipmentEntry(f);
+              normalizeEquipmentEntry(f);
             } else {
               c.equipped = c.equipped.filter(x => x !== f);
             }
@@ -4082,18 +3909,18 @@ function toggleCompanionEquipmentEntry(comp, targetEntry, equip, rule = null) {
     if (typeof equipEquipmentEntry === "function") {
       return equipEquipmentEntry(comp, targetEntry, resolvedRule);
     }
-    const group = typeof equipmentGroup === "function" ? equipmentGroup(resolvedRule) : "";
+    const group = equipmentGroup(resolvedRule);
     const singleActiveGroup = group === "armor" || group === "shield" || group === "focus";
     const unequippedNames = [];
     if (singleActiveGroup) {
       for (const other of comp.equipped) {
         if (!other || other === targetEntry || (targetEntry.id != null && other.id === targetEntry.id) || !other.equipped) continue;
         const otherRule = typeof itemRule === "function" ? itemRule(other.name, other) : null;
-        if (typeof equipmentGroup === "function" && equipmentGroup(otherRule) === group) {
+        if (equipmentGroup(otherRule) === group) {
           const prevOther = { equipped: other.equipped, equippedQty: other.equippedQty };
           other.equipped = false;
           other.equippedQty = 0;
-          if (typeof normalizeEquipmentEntry === "function") normalizeEquipmentEntry(other, prevOther);
+          normalizeEquipmentEntry(other, prevOther);
           if (other.name) unequippedNames.push(other.name);
         }
       }
@@ -4101,13 +3928,13 @@ function toggleCompanionEquipmentEntry(comp, targetEntry, equip, rule = null) {
     const prev = { equipped: targetEntry.equipped, equippedQty: targetEntry.equippedQty };
     targetEntry.equipped = true;
     targetEntry.equippedQty = singleActiveGroup ? 1 : Math.max(1, Number(targetEntry.equippedQty) || 1);
-    if (typeof normalizeEquipmentEntry === "function") normalizeEquipmentEntry(targetEntry, prev);
+    normalizeEquipmentEntry(targetEntry, prev);
     return { entry: targetEntry, unequippedNames };
   }
   const prev = { equipped: targetEntry.equipped, equippedQty: targetEntry.equippedQty };
   targetEntry.equipped = false;
   targetEntry.equippedQty = 0;
-  if (typeof normalizeEquipmentEntry === "function") normalizeEquipmentEntry(targetEntry, prev);
+  normalizeEquipmentEntry(targetEntry, prev);
   return { entry: targetEntry, unequippedNames: [] };
 }
 
@@ -4136,9 +3963,7 @@ function _ensureCompanionTraitPickerModal() {
       </div>
     </footer>
   `;
-  if (typeof wireDialogDismissal === "function") {
-    wireDialogDismissal(dlg, dlg.querySelector("#closeCompTraitPicker"));
-  }
+  wireDialogDismissal(dlg, dlg.querySelector("#closeCompTraitPicker"));
   dlg.querySelector("#compTraitPickerDoneBtn").addEventListener("click", () => dlg.close());
   dlg.addEventListener("close", () => {
     const trig = dlg._trigger;
@@ -4149,11 +3974,7 @@ function _ensureCompanionTraitPickerModal() {
       try { onCloseCb(); } catch (_) {}
     }
     const fallback = getElementById("compChooseTraitsBtn") || getElementById("companionModalTitle");
-    if (typeof restoreDialogFocus === "function") {
-      restoreDialogFocus(trig, fallback);
-    } else {
-      _compFocusEl(trig) || _compFocusEl(fallback);
-    }
+    restoreDialogFocus(trig, fallback);
   });
   document.body.append(dlg);
   return dlg;
@@ -4230,9 +4051,7 @@ function _compFormatMergedSenses(sb, live) {
 function _compRenderTraitPickerPreview(previewEl, comp, live, profile, session) {
   if (!previewEl || !comp || !live) return;
   previewEl.innerHTML = "";
-  const baseCore = typeof computeCompanionCoreStats === "function"
-    ? computeCompanionCoreStats({ ...comp, selectedTraits: [], selectedTraitSnapshots: {} }, profile, session)
-    : null;
+  const baseCore = computeCompanionCoreStats({ ...comp, selectedTraits: [], selectedTraitSnapshots: {} }, profile, session);
 
   const addChip = (label, value, boosted = false, id = "") => {
     const chip = document.createElement("span");
@@ -4357,9 +4176,7 @@ function _renderCompanionTraitPicker(compId) {
     pen.id = "compTraitPickerPenalty";
     pen.className = "compOverPbPenalty";
   } else if (tb.overPbPenalty && tb.extraTraits > 0) {
-    const unitLbl = typeof _formatCompanionOverPbPenaltyLabel === "function"
-      ? _formatCompanionOverPbPenaltyLabel(1, tb.overPbPenalty)
-      : "";
+    const unitLbl = _formatCompanionOverPbPenaltyLabel(1, tb.overPbPenalty);
     if (unitLbl) {
       const hintEl = appendText(budgetBar, "span", `Optional over-PB bond slots (${tb.extraTraits}): ${unitLbl} each above PB (${tb.pb})`);
       hintEl.id = "compTraitPickerTradeoffHint";
@@ -4441,110 +4258,108 @@ function _renderCompanionTraitPicker(compId) {
     _renderCompanionTraitPicker(comp.id);
   };
 
-  if (typeof createSearchablePicker === "function") {
-    const picker = createSearchablePicker({
-      options: catalogTraits.map(tr => tr.id),
-      selected: [...new Set(selectedIds)],
-      multi: true,
-      maxSelect: Infinity,
-      placeholder: `Search ${kindLabel.toLowerCase()} traits`,
-      addLabel: "Add",
-      removeLabel: "Remove",
-      getCount: id => countMap.get(id) || 0,
-      canAdd: (id, cnt) => {
-        const tr = catalogTraits.find(x => x.id === id);
-        if (!tr) return false;
-        if (cnt <= 0) return true;
-        return Boolean(tr.repeatable) && cnt < (Number(tr.maxCount) || 99);
-      },
-      getLabel: id => {
-        const tr = catalogTraits.find(x => x.id === id);
-        if (!tr) return id;
-        const cnt = countMap.get(id) || 0;
-        return (tr.repeatable && cnt > 1) ? `${tr.name} (×${cnt})` : tr.name;
-      },
-      getCategory: id => catalogTraits.find(x => x.id === id)?.category || "General",
-      getSummary: id => {
-        const tr = catalogTraits.find(x => x.id === id);
-        if (!tr) return "";
-        const pre = tr.prerequisiteText ? `Prereq: ${tr.prerequisiteText} · ` : "";
-        return pre + (tr.summary || "");
-      },
-      getSearchText: id => {
-        const tr = catalogTraits.find(x => x.id === id);
-        if (!tr) return id;
-        return [tr.name, tr.category, tr.prerequisiteText || "", tr.summary, tr.text].join(" ");
-      },
-      getPreview: id => {
-        const tr = catalogTraits.find(x => x.id === id);
-        if (!tr) return "";
-        const pre = checkCompanionTraitPrerequisite(tr, comp, live, app.character?.profile || null, app.character?.session || null);
-        const lines = [];
-        lines.push(`${tr.category} · ${tr.source}`);
-        if (tr.prerequisiteText) {
-          lines.push(`Prerequisite: ${tr.prerequisiteText}${pre.met ? "" : ` — ${pre.reason}`}`);
-        }
-        if (tr.repeatable) {
-          const cnt = countMap.get(id) || 0;
-          lines.push(`Repeatable${tr.maxCount ? ` (max ${tr.maxCount})` : ""}${cnt ? ` · Currently chosen ×${cnt}` : ""}`);
-        }
-        lines.push(tr.text || tr.summary || "");
-        return lines.join("\n");
-      },
-      isDisabled: id => {
-        const tr = catalogTraits.find(x => x.id === id);
-        if (!tr) return "Unavailable";
-        const cnt = countMap.get(id) || 0;
-        if (cnt > 0) return false;
-        const pre = checkCompanionTraitPrerequisite(tr, comp, live, app.character?.profile || null, app.character?.session || null);
-        if (!pre.met) return pre.reason;
-        return false;
-      },
-      onAdd: id => addTrait(id),
-      onRemove: id => removeTrait(id)
-    });
-    body.append(picker.element || picker);
-    if (prevActiveCat && prevActiveCat !== "All") {
-      const matchChip = [...body.querySelectorAll(".pickerChip")].find(c => c.textContent === prevActiveCat);
-      if (matchChip) matchChip.click();
-    }
-    if (prevSearchQuery) {
-      const nextSearch = body.querySelector(".pickerSearch");
-      if (nextSearch) {
-        nextSearch.value = prevSearchQuery;
-        nextSearch.dispatchEvent(new Event("input"));
+  const picker = createSearchablePicker({
+    options: catalogTraits.map(tr => tr.id),
+    selected: [...new Set(selectedIds)],
+    multi: true,
+    maxSelect: Infinity,
+    placeholder: `Search ${kindLabel.toLowerCase()} traits`,
+    addLabel: "Add",
+    removeLabel: "Remove",
+    getCount: id => countMap.get(id) || 0,
+    canAdd: (id, cnt) => {
+      const tr = catalogTraits.find(x => x.id === id);
+      if (!tr) return false;
+      if (cnt <= 0) return true;
+      return Boolean(tr.repeatable) && cnt < (Number(tr.maxCount) || 99);
+    },
+    getLabel: id => {
+      const tr = catalogTraits.find(x => x.id === id);
+      if (!tr) return id;
+      const cnt = countMap.get(id) || 0;
+      return (tr.repeatable && cnt > 1) ? `${tr.name} (×${cnt})` : tr.name;
+    },
+    getCategory: id => catalogTraits.find(x => x.id === id)?.category || "General",
+    getSummary: id => {
+      const tr = catalogTraits.find(x => x.id === id);
+      if (!tr) return "";
+      const pre = tr.prerequisiteText ? `Prereq: ${tr.prerequisiteText} · ` : "";
+      return pre + (tr.summary || "");
+    },
+    getSearchText: id => {
+      const tr = catalogTraits.find(x => x.id === id);
+      if (!tr) return id;
+      return [tr.name, tr.category, tr.prerequisiteText || "", tr.summary, tr.text].join(" ");
+    },
+    getPreview: id => {
+      const tr = catalogTraits.find(x => x.id === id);
+      if (!tr) return "";
+      const pre = checkCompanionTraitPrerequisite(tr, comp, live, app.character?.profile || null, app.character?.session || null);
+      const lines = [];
+      lines.push(`${tr.category} · ${tr.source}`);
+      if (tr.prerequisiteText) {
+        lines.push(`Prerequisite: ${tr.prerequisiteText}${pre.met ? "" : ` — ${pre.reason}`}`);
       }
-    }
-    if (prevInspectOpt) {
-      const inspBtn = body.querySelector(`.pickerRow[data-opt="${_compEscAttr(prevInspectOpt)}"] .pickerOptionBtn`);
-      if (inspBtn) inspBtn.click();
-    }
-    const nextList = body.querySelector(".pickerList");
-    if (nextList && prevListScroll > 0) nextList.scrollTop = prevListScroll;
-    if (prevPickerFocus) {
-      if (prevPickerFocus.kind === "action" && prevPickerFocus.opt) {
-        const esc = _compEscAttr(prevPickerFocus.opt);
-        const actBtn = body.querySelector(`.pickerRow[data-opt="${esc}"] button[data-picker-action="${prevPickerFocus.action}"]`);
-        const selBtn = body.querySelector(`.pickerSelectBtn[data-opt="${esc}"]`);
-        const optBtn = body.querySelector(`.pickerRow[data-opt="${esc}"] .pickerOptionBtn`);
-        _compFocusEl(actBtn) || _compFocusEl(selBtn) || _compFocusEl(optBtn) || _compFocusEl(body.querySelector(".pickerSearch"));
-      } else if (prevPickerFocus.kind === "select" && prevPickerFocus.opt) {
-        const esc = _compEscAttr(prevPickerFocus.opt);
-        const selBtn = body.querySelector(`.pickerSelectBtn[data-opt="${esc}"]`);
-        const optBtn = body.querySelector(`.pickerRow[data-opt="${esc}"] .pickerOptionBtn`);
-        _compFocusEl(selBtn) || _compFocusEl(optBtn) || _compFocusEl(body.querySelector(".pickerSearch"));
-      } else if (prevPickerFocus.kind === "option" && prevPickerFocus.opt) {
-        const optBtn = body.querySelector(`.pickerRow[data-opt="${_compEscAttr(prevPickerFocus.opt)}"] .pickerOptionBtn`);
-        _compFocusEl(optBtn) || _compFocusEl(body.querySelector(".pickerSearch"));
-      } else if (prevPickerFocus.kind === "search") {
-        _compFocusEl(body.querySelector(".pickerSearch"), {
-          selectionStart: prevPickerFocus.selectionStart,
-          selectionEnd: prevPickerFocus.selectionEnd
-        });
-      } else if (prevPickerFocus.kind === "chip") {
-        const chip = [...body.querySelectorAll(".pickerChip")].find(c => c.textContent === prevPickerFocus.text);
-        _compFocusEl(chip);
+      if (tr.repeatable) {
+        const cnt = countMap.get(id) || 0;
+        lines.push(`Repeatable${tr.maxCount ? ` (max ${tr.maxCount})` : ""}${cnt ? ` · Currently chosen ×${cnt}` : ""}`);
       }
+      lines.push(tr.text || tr.summary || "");
+      return lines.join("\n");
+    },
+    isDisabled: id => {
+      const tr = catalogTraits.find(x => x.id === id);
+      if (!tr) return "Unavailable";
+      const cnt = countMap.get(id) || 0;
+      if (cnt > 0) return false;
+      const pre = checkCompanionTraitPrerequisite(tr, comp, live, app.character?.profile || null, app.character?.session || null);
+      if (!pre.met) return pre.reason;
+      return false;
+    },
+    onAdd: id => addTrait(id),
+    onRemove: id => removeTrait(id)
+  });
+  body.append(picker.element || picker);
+  if (prevActiveCat && prevActiveCat !== "All") {
+    const matchChip = [...body.querySelectorAll(".pickerChip")].find(c => c.textContent === prevActiveCat);
+    if (matchChip) matchChip.click();
+  }
+  if (prevSearchQuery) {
+    const nextSearch = body.querySelector(".pickerSearch");
+    if (nextSearch) {
+      nextSearch.value = prevSearchQuery;
+      nextSearch.dispatchEvent(new Event("input"));
+    }
+  }
+  if (prevInspectOpt) {
+    const inspBtn = body.querySelector(`.pickerRow[data-opt="${_compEscAttr(prevInspectOpt)}"] .pickerOptionBtn`);
+    if (inspBtn) inspBtn.click();
+  }
+  const nextList = body.querySelector(".pickerList");
+  if (nextList && prevListScroll > 0) nextList.scrollTop = prevListScroll;
+  if (prevPickerFocus) {
+    if (prevPickerFocus.kind === "action" && prevPickerFocus.opt) {
+      const esc = _compEscAttr(prevPickerFocus.opt);
+      const actBtn = body.querySelector(`.pickerRow[data-opt="${esc}"] button[data-picker-action="${prevPickerFocus.action}"]`);
+      const selBtn = body.querySelector(`.pickerSelectBtn[data-opt="${esc}"]`);
+      const optBtn = body.querySelector(`.pickerRow[data-opt="${esc}"] .pickerOptionBtn`);
+      _compFocusEl(actBtn) || _compFocusEl(selBtn) || _compFocusEl(optBtn) || _compFocusEl(body.querySelector(".pickerSearch"));
+    } else if (prevPickerFocus.kind === "select" && prevPickerFocus.opt) {
+      const esc = _compEscAttr(prevPickerFocus.opt);
+      const selBtn = body.querySelector(`.pickerSelectBtn[data-opt="${esc}"]`);
+      const optBtn = body.querySelector(`.pickerRow[data-opt="${esc}"] .pickerOptionBtn`);
+      _compFocusEl(selBtn) || _compFocusEl(optBtn) || _compFocusEl(body.querySelector(".pickerSearch"));
+    } else if (prevPickerFocus.kind === "option" && prevPickerFocus.opt) {
+      const optBtn = body.querySelector(`.pickerRow[data-opt="${_compEscAttr(prevPickerFocus.opt)}"] .pickerOptionBtn`);
+      _compFocusEl(optBtn) || _compFocusEl(body.querySelector(".pickerSearch"));
+    } else if (prevPickerFocus.kind === "search") {
+      _compFocusEl(body.querySelector(".pickerSearch"), {
+        selectionStart: prevPickerFocus.selectionStart,
+        selectionEnd: prevPickerFocus.selectionEnd
+      });
+    } else if (prevPickerFocus.kind === "chip") {
+      const chip = [...body.querySelectorAll(".pickerChip")].find(c => c.textContent === prevPickerFocus.text);
+      _compFocusEl(chip);
     }
   }
 }
@@ -4567,22 +4382,18 @@ function _openCompanionTraitPicker(compId, trigger = null, opts = {}) {
 function openCompanionTraitChoicePicker(compId, traitId, trigger = null, opts = {}) {
   if (!app?.character || app.character.profile?.isStatblock) return Promise.resolve();
   const needAudit = typeof SW5E_ALL_TOOLS === "undefined" || typeof SW5E_LANGUAGES === "undefined";
-  const loadAudit = needAudit && typeof loadLazyScript === "function"
+  const loadAudit = needAudit
     ? loadLazyScript("application/character-audit.js").catch(() => {})
     : Promise.resolve();
   return Promise.all([ensureCompanionTraitsCatalog(), loadAudit]).then(() => {
     const { profile, session } = app.character;
     const comp = (Array.isArray(session?.companions) ? session.companions : []).find(c => c && c.id === compId);
     if (!comp) return;
-    const subChoices = typeof evaluateCompanionTraitSubChoices === "function"
-      ? evaluateCompanionTraitSubChoices(comp)
-      : [];
+    const subChoices = evaluateCompanionTraitSubChoices(comp);
     const sc = subChoices.find(s => s && s.traitId === traitId);
     if (!sc) return;
 
-    const allSkills = typeof SKILLS !== "undefined" && Array.isArray(SKILLS)
-      ? SKILLS.map(s => (typeof s === "string" ? s : s.name)).filter(Boolean)
-      : (typeof SKILL_METADATA !== "undefined" ? Object.keys(SKILL_METADATA) : []);
+    const allSkills = Object.keys(SKILL_METADATA);
     const skillSet = new Set(allSkills);
     const allTools = typeof SW5E_ALL_TOOLS !== "undefined" && Array.isArray(SW5E_ALL_TOOLS) ? SW5E_ALL_TOOLS : [];
     const allLangs = typeof SW5E_LANGUAGES !== "undefined" && Array.isArray(SW5E_LANGUAGES) ? SW5E_LANGUAGES : [];
@@ -4592,9 +4403,7 @@ function openCompanionTraitChoicePicker(compId, traitId, trigger = null, opts = 
         .filter(other => other && other.traitId !== traitId && other.kind === "language")
         .flatMap(other => Array.isArray(other.selectedChoices) ? other.selectedChoices : [])
     ];
-    const selectableLangs = typeof resolveSelectableLanguages === "function"
-      ? resolveSelectableLanguages(null, null, sc.selectedChoices, { basePool: allLangs, extraKnown: compKnownLangs })
-      : [...allLangs];
+    const selectableLangs = resolveSelectableLanguages(null, null, sc.selectedChoices, { basePool: allLangs, extraKnown: compKnownLangs });
 
     let options = [];
     if (sc.kind === "skillOrTool") {
@@ -4636,42 +4445,40 @@ function openCompanionTraitChoicePicker(compId, traitId, trigger = null, opts = 
     };
     updateStatus();
 
-    if (typeof createSearchablePicker === "function") {
-      const picker = createSearchablePicker({
-        options,
-        selected: [...picked],
-        multi: true,
-        maxSelect: sc.requiredCount,
-        placeholder: sc.kind === "language" ? "Search languages" : "Search skills or tools",
-        getCategory: opt => {
-          if (sc.kind === "language") return "";
-          return skillSet.has(opt) ? "Skills" : "Tools";
-        },
-        getSummary: opt => {
-          if (skillSet.has(opt) && typeof SKILL_METADATA !== "undefined" && SKILL_METADATA[opt]) {
-            const meta = SKILL_METADATA[opt];
-            return `${meta.ability} · ${meta.summary}`;
-          }
-          if (sc.kind === "language") return "Language proficiency";
-          return "Tool proficiency";
-        },
-        getPreview: opt => {
-          if (skillSet.has(opt) && typeof SKILL_METADATA !== "undefined" && SKILL_METADATA[opt]) {
-            const meta = SKILL_METADATA[opt];
-            return `${opt} (${meta.ability})\n${meta.summary}`;
-          }
-          if (sc.kind === "language") return `${opt} — Language proficiency for ${comp.name}.`;
-          return `${opt} — Tool proficiency for ${comp.name}.`;
-        },
-        onSelect: (_opt, nextSelected) => {
-          picked = Array.isArray(nextSelected) ? nextSelected.filter(Boolean) : [];
-          updateStatus();
-        },
-        profile,
-        session
-      });
-      body.append(picker.element || picker);
-    }
+    const picker = createSearchablePicker({
+      options,
+      selected: [...picked],
+      multi: true,
+      maxSelect: sc.requiredCount,
+      placeholder: sc.kind === "language" ? "Search languages" : "Search skills or tools",
+      getCategory: opt => {
+        if (sc.kind === "language") return "";
+        return skillSet.has(opt) ? "Skills" : "Tools";
+      },
+      getSummary: opt => {
+        if (skillSet.has(opt) && typeof SKILL_METADATA !== "undefined" && SKILL_METADATA[opt]) {
+          const meta = SKILL_METADATA[opt];
+          return `${meta.ability} · ${meta.summary}`;
+        }
+        if (sc.kind === "language") return "Language proficiency";
+        return "Tool proficiency";
+      },
+      getPreview: opt => {
+        if (skillSet.has(opt) && typeof SKILL_METADATA !== "undefined" && SKILL_METADATA[opt]) {
+          const meta = SKILL_METADATA[opt];
+          return `${opt} (${meta.ability})\n${meta.summary}`;
+        }
+        if (sc.kind === "language") return `${opt} — Language proficiency for ${comp.name}.`;
+        return `${opt} — Tool proficiency for ${comp.name}.`;
+      },
+      onSelect: (_opt, nextSelected) => {
+        picked = Array.isArray(nextSelected) ? nextSelected.filter(Boolean) : [];
+        updateStatus();
+      },
+      profile,
+      session
+    });
+    body.append(picker.element || picker);
 
     form.addEventListener("submit", ev => {
       ev.preventDefault();
@@ -4754,16 +4561,14 @@ function openCompanionsModal(trigger = null, opts = {}) {
 }
 
 async function openCompanionItemPicker(companionId, triggerEl = null) {
-  if (typeof ensureLazyCatalogs === "function") {
-    try { await ensureLazyCatalogs(["equipment"]); } catch { /* ignore */ }
-  }
+  try { await ensureLazyCatalogs(["equipment"]); } catch { /* ignore */ }
   const getLiveComp = () => (app.character?.session?.companions || []).find(c => c?.id === companionId) || null;
   const comp = getLiveComp();
   if (!comp) return;
   const cat = typeof SW5E_EQUIPMENT !== "undefined"
     ? (Array.isArray(SW5E_EQUIPMENT) ? SW5E_EQUIPMENT : Object.values(SW5E_EQUIPMENT || {}))
     : [];
-  if (!cat.length || typeof createModalFrame !== "function" || typeof createSearchablePicker !== "function") return;
+  if (!cat.length) return;
 
   const { dialog, body, actions } = createModalFrame(`Add Item to ${comp.name}`, triggerEl, { size: "catalog" });
   dialog.id = "compItemPickerModal";
@@ -4814,7 +4619,7 @@ async function openCompanionItemPicker(companionId, triggerEl = null) {
         const ex = c.equipped.find(x => normalizeName(x?.name) === normalizeName(rec.name));
         if (ex) {
           ex.quantity = Math.max(1, Number(ex.quantity !== undefined ? ex.quantity : ex.qty) || 1) + 1;
-          if (typeof normalizeEquipmentEntry === "function") normalizeEquipmentEntry(ex);
+          normalizeEquipmentEntry(ex);
         } else {
           const entry = {
             id: "comp_eq_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6),
@@ -4823,7 +4628,7 @@ async function openCompanionItemPicker(companionId, triggerEl = null) {
             quantity: 1,
             equipped: false
           };
-          if (typeof normalizeEquipmentEntry === "function") normalizeEquipmentEntry(entry);
+          normalizeEquipmentEntry(entry);
           c.equipped.push(entry);
         }
       }));
@@ -4840,7 +4645,7 @@ async function openCompanionItemPicker(companionId, triggerEl = null) {
         const cur = Math.max(1, Number(ex.quantity !== undefined ? ex.quantity : ex.qty) || 1);
         if (cur > 1) {
           ex.quantity = cur - 1;
-          if (typeof normalizeEquipmentEntry === "function") normalizeEquipmentEntry(ex);
+          normalizeEquipmentEntry(ex);
         } else {
           c.equipped = c.equipped.filter(x => x !== ex);
         }

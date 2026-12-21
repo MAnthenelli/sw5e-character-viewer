@@ -1322,6 +1322,47 @@ function _sbInferZoneCapabilities(entry, sectionKey, name, text, saveObj, aoeObj
   return { resolutionKind: "utility", targetScope: isSelf ? "self" : "none" };
 }
 
+function _sbExtractTriggerDamageTypes(text, triggerEvent) {
+  if (triggerEvent !== "onTakeDamage" && triggerEvent !== "onDamage") return null;
+  const raw = String(text || "");
+  if (!raw) return null;
+  // Match strictly inside the trigger clause (before any period/semicolon or retaliation clause).
+  // Require at least one explicit damage-type word immediately before "damage" without digits.
+  const verbRe = triggerEvent === "onDamage"
+    ? /\b(?:when|whenever|if)\b[^.;]{0,140}?\b(?:deals?|takes?|inflicts?)\s+([a-z][a-z,\s&]+?)\s+damage\b/i
+    : /\b(?:when|whenever|if)\b[^.;]{0,140}?\b(?:takes?|suffers?|hit\s+by\s+an?\s+attack\s+that\s+deals?)\s+([a-z][a-z,\s&]+?)\s+damage\b/i;
+  const m = raw.match(verbRe);
+  if (!m || !m[1]) return null;
+  // Guard against crossing an untyped "takes damage," into a later retaliation clause (e.g. "when it takes damage, the attacker takes 5 fire damage")
+  const prefix = m[0].slice(0, m[0].length - m[1].length - " damage".length);
+  if (/\btakes?\s+damage\b/i.test(prefix)) return null;
+  const chunk = m[1].trim();
+  if (!chunk || /\d/.test(chunk)) return null;
+  const types = _sbParseDamageReductionTypes(chunk);
+  return types.length ? types : null;
+}
+
+function _sbExtractCombatTimingFlags(text) {
+  const s = String(text || "");
+  if (!s) return { firstTurnOnly: false, firstRoundOnly: false, onRollInitiative: false, onCombatStart: false };
+  const firstTurnOnly = /\b(?:on|during)\s+(?:its|his|her|their|the\s+[a-z0-9'’ -]{1,35}['’]s)\s+first\s+turn(?:\s+(?:in|of)\s+(?:a\s+)?combat)?\b/i.test(s) ||
+    /\b(?:on|during)\s+the\s+first\s+turn\s+(?:in|of)\s+(?:a\s+)?combat\b/i.test(s);
+  const firstRoundOnly = !firstTurnOnly &&
+    /\b(?:during|in|on)\s+the\s+first\s+round\s+of\s+(?:a\s+)?combat\b/i.test(s);
+  const isSummonOrPassiveInit =
+    /\bsummoned\s+in\s+this\s+way\s+roll\s+initiative\b/i.test(s) ||
+    /\broll\s+initiative\s+and\s+act\s+in\s+the\s+next\s+available\s+turn\b/i.test(s) ||
+    /\brolls?\s+initiative\s+with\s+(?:advantage|disadvantage)\b/i.test(s);
+  const onRollInitiative = !isSummonOrPassiveInit && (
+    /\bwhen\s+(?:the\s+[a-z0-9'’ -]{1,35}|it|he|she|they)\s+rolls?\s+(?:for\s+)?initiative\b/i.test(s) ||
+    /\bwhen\s+rolling\s+(?:for\s+)?initiative\b/i.test(s) ||
+    /\bwhenever\s+(?:the\s+[a-z0-9'’ -]{1,35}|it|he|she|they)\s+rolls?\s+(?:for\s+)?initiative\b/i.test(s)
+  );
+  const onCombatStart = !isSummonOrPassiveInit && !onRollInitiative &&
+    /\bwhen\s+combat\s+begins\b/i.test(s);
+  return { firstTurnOnly, firstRoundOnly, onRollInitiative, onCombatStart };
+}
+
 function _sbDeriveReactionActionGrant(entry, name, text, durationSpec, turnTriggers, refs = null) {
   let triggerEvent = "";
   let reactionPhase = "";
@@ -1332,6 +1373,7 @@ function _sbDeriveReactionActionGrant(entry, name, text, durationSpec, turnTrigg
   let reflectMultiplier;
   let autoSucceedSave = false;
   let singleAttack = false;
+  let attackerOnly = false;
 
   const extractedAc = _sbExtractReactionAcBonus(text);
 
@@ -1343,19 +1385,37 @@ function _sbDeriveReactionActionGrant(entry, name, text, durationSpec, turnTrigg
     triggerEvent = "onFall";
     reactionPhase = "damagePhase";
     reactionModifierKind = "damageMitigation";
-  } else if (/\bfails?\s+(?:a|its|his|her|their)\s+saving\s+throw\b/i.test(text)) {
-    triggerEvent = "onFailedSave";
+  } else if (/\bfails?\s+(?:a|an|its|his|her|their)\s+(?:(?:ability|skill)\s+check(?:\s+or\s+saving\s+throw)?|saving\s+throw(?:\s+or\s+(?:ability|skill)\s+check)?)\b/i.test(text)) {
+    const _rxFailSave = /\bsaving\s+throw\b/i.test(text);
+    const _rxFailCheck = /\b(?:ability|skill)\s+check\b/i.test(text);
+    triggerEvent = (_rxFailSave && _rxFailCheck) ? ["onFailedSave", "onFailedCheck"] : (_rxFailCheck ? "onFailedCheck" : "onFailedSave");
     reactionPhase = "preDamage";
-    if (/\bsucceed\s+instead\b/i.test(text)) {
+    if (_rxFailSave && /\bsucceed\s+instead\b/i.test(text)) {
       reactionModifierKind = "saveOverride";
       autoSucceedSave = true;
+    } else if (/\breroll\b/i.test(text)) {
+      reactionModifierKind = "forcedReroll";
     } else {
-      reactionModifierKind = "saveModifier";
+      reactionModifierKind = _rxFailCheck ? "rollModifier" : "saveModifier";
     }
-  } else if (/\bmakes?\s+(?:a|its|his|her|their)\s+saving\s+throw\b/i.test(text)) {
-    triggerEvent = "onSave";
+  } else if (/\bmakes?\s+(?:a|an|its|his|her|their)\s+(?:attack\s+roll,?\s*(?:an?\s+)?(?:ability|skill)\s+check,?\s*(?:or\s+)?(?:a\s+)?saving\s+throw|(?:ability|skill)\s+check(?:\s+or\s+saving\s+throw)?|saving\s+throw(?:\s+or\s+(?:ability|skill)\s+check)?)\b/i.test(text)) {
+    const _rxMkAtk = /\battack\s+roll\b/i.test(text);
+    const _rxMkSave = /\bsaving\s+throw\b/i.test(text);
+    const _rxMkCheck = /\b(?:ability|skill)\s+check\b/i.test(text);
+    if (_rxMkCheck && _rxMkSave && _rxMkAtk) {
+      triggerEvent = ["onAttack", "onSave", "onCheck"];
+      attackerOnly = ["onAttack"];
+    } else if (_rxMkAtk && _rxMkSave) {
+      triggerEvent = ["onAttack", "onSave"];
+      attackerOnly = ["onAttack"];
+    } else if (_rxMkAtk && _rxMkCheck) {
+      triggerEvent = ["onAttack", "onCheck"];
+      attackerOnly = ["onAttack"];
+    } else if (_rxMkCheck && _rxMkSave) triggerEvent = ["onSave", "onCheck"];
+    else if (_rxMkCheck) triggerEvent = "onCheck";
+    else triggerEvent = "onSave";
     reactionPhase = "preDamage";
-    reactionModifierKind = "saveModifier";
+    reactionModifierKind = _rxMkCheck ? "rollModifier" : "saveModifier";
   } else if (/\bcritical\s+hit\b/i.test(text)) {
     triggerEvent = "onCrit";
     reactionPhase = "preDamage";
@@ -1409,7 +1469,7 @@ function _sbDeriveReactionActionGrant(entry, name, text, durationSpec, turnTrigg
     triggerEvent = "onTakeDamage";
     reactionPhase = "damagePhase";
     reactionModifierKind = "damageMitigation";
-  } else if (/\bwhen\s+[^.,;]{0,70}\b(?:takes?\s+damage|damages?)\b/i.test(text)) {
+  } else if (/\bwhen\s+[^.;]{0,120}\b(?:takes?(?:\s+[a-z,\s&]+?)?\s+damage|damages?)\b/i.test(text)) {
     triggerEvent = "onTakeDamage";
     reactionPhase = "damagePhase";
     reactionModifierKind = "damageMitigation";
@@ -1423,9 +1483,21 @@ function _sbDeriveReactionActionGrant(entry, name, text, durationSpec, turnTrigg
     reactionModifierKind = "rollModifier";
   }
 
+  const timing = _sbExtractCombatTimingFlags(text);
+  if (!triggerEvent && timing.onRollInitiative) {
+    triggerEvent = "onRollInitiative";
+    reactionPhase = "preDamage";
+    reactionModifierKind = "rollModifier";
+  } else if (!triggerEvent && timing.onCombatStart) {
+    triggerEvent = "onCombatStart";
+    reactionPhase = "preDamage";
+    reactionModifierKind = "rollModifier";
+  }
+
   if (!triggerEvent && !entry.sharedResourceId) return null;
 
   const triggerScope = triggerEvent ? _sbExtractTriggerScope(text) : "";
+  const triggerDamageTypes = triggerEvent ? _sbExtractTriggerDamageTypes(text, triggerEvent) : null;
   const saveObj = _sbParseSave(text);
   const { damage: rxDamage, secondaryRiders } = _sbParseDamageAndSecondary(text, false);
   const rxRiders = _sbParseRiders(text, entry, saveObj, durationSpec, secondaryRiders);
@@ -1453,6 +1525,8 @@ function _sbDeriveReactionActionGrant(entry, name, text, durationSpec, turnTrigg
     targetScope,
     reactionKind: entry.reactionKind || "standard",
     ...(triggerEvent ? { triggerEvent } : {}),
+    ...(attackerOnly ? { attackerOnly } : {}),
+    ...(triggerDamageTypes?.length ? { triggerDamageTypes } : {}),
     ...(reactionPhase ? { reactionPhase } : {}),
     ...(reactionModifierKind ? { reactionModifierKind } : {}),
     ...(acBonus !== undefined ? { acBonus } : {}),
@@ -1469,6 +1543,8 @@ function _sbDeriveReactionActionGrant(entry, name, text, durationSpec, turnTrigg
     ...(entry.cadence ? { cadence: entry.cadence } : {}),
     ...(entry.rechargeMin ? { rechargeMin: entry.rechargeMin } : {}),
     ...(entry.sharedResourceId ? { resourceId: entry.sharedResourceId, sharedResource: true } : {}),
+    ...(timing.firstTurnOnly && triggerEvent !== "onRollInitiative" && triggerEvent !== "onCombatStart" ? { firstTurnOnly: true } : {}),
+    ...(timing.firstRoundOnly && triggerEvent !== "onRollInitiative" && triggerEvent !== "onCombatStart" ? { firstRoundOnly: true } : {}),
     ...(durationSpec ? { durationSpec } : {}),
     ...(turnTriggers.length ? { turnTriggers } : {})
   };
@@ -1783,6 +1859,101 @@ function _sbDeriveEntryEffects(entry, sectionKey, sbSlug = "", entryIdx = 0, ref
         durationSpec: { anchor: "onUse" }
       });
     }
+    // Check / multi-domain self-applicable traits (Defiant, Lucky, failed-check rerolls)
+    const _isAllyOnlyTrait = /\b(?:give|grant)\s+(?:one|an)\s+ally\b|\bfriendly\s+creature\s+can\s+end\b/i.test(text);
+    const _hasExistingCheckGrant = derived.some(d => d && d.type === "actionGrant" && d.triggerEvent && (Array.isArray(d.triggerEvent) ? d.triggerEvent : [d.triggerEvent]).some(ev => ev === "onCheck" || ev === "onFailedCheck"));
+    if (!_isAllyOnlyTrait && !_hasExistingCheckGrant) {
+      const _hasExplicitTraitUses = (Number.isInteger(entry.usesPerDay) && entry.usesPerDay > 0) || (Number.isInteger(entry.uses) && entry.uses > 0);
+      const _defiantMatch = text.match(/\b(?:roll|add)\s+(?:a\s+)?(\d*d\d+)\b[\s\S]{0,30}\bto\s+(?:a|an)\s+(?:(?:attack\s+roll,?\s*)?(?:an?\s+)?(?:ability|skill)\s+check(?:,?\s*or\s+saving\s+throw)?)\b/i);
+      const _luckyMatch = /\battack\s+roll,?\s*(?:an?\s+)?(?:ability|skill)\s+check,?\s*or\s+(?:a\s+)?saving\s+throw\b/i.test(text) && /\badditional\s+d20\b/i.test(text);
+      const _failCheckRerollMatch = /\bfails?\s+(?:a|an|its|his|her|their|one\s+of\s+these)\s+(?:ability|skill)\s+checks?(?:\s+or\s+saving\s+throws?)?\b[\s\S]{0,120}\breroll\b/i.test(text);
+      if (_luckyMatch) {
+        const resId = _hasExplicitTraitUses ? _sbLimTraitResId() : ("sb_" + (sbSlug || "statblock") + "_" + _sbSlug(baseName || "lucky"));
+        if (!_hasExplicitTraitUses) {
+          derived.push({
+            type: "resourcePool",
+            id: resId,
+            name: baseName || "Lucky",
+            max: 1,
+            recharge: entry.cadence === "oncePerShortRest" ? "short" : "long"
+          });
+        }
+        derived.push({
+          type: "actionGrant",
+          zone: "special",
+          name: baseName || "Lucky",
+          summary: text,
+          resolutionKind: "utility",
+          targetScope: "self",
+          triggerEvent: ["onAttack", "onSave", "onCheck"],
+          attackerOnly: ["onAttack"],
+          reactionPhase: "preDamage",
+          reactionModifierKind: "rollModifier",
+          cost: { pool: "resource", amount: 1, resourceId: resId },
+          resourceId: resId,
+          cadence: entry.cadence || "perDay",
+          durationSpec: { anchor: "onUse" }
+        });
+      } else if (_defiantMatch) {
+        const hasAtk = /\battack\s+roll\b/i.test(text);
+        const hasSave = /\bsaving\s+throw\b/i.test(text);
+        const rawDie = _defiantMatch[1].toLowerCase();
+        const dieStr = rawDie.startsWith("d") ? "1" + rawDie : rawDie;
+        const trigEv = hasAtk && hasSave ? ["onAttack", "onSave", "onCheck"] : (hasSave ? ["onSave", "onCheck"] : "onCheck");
+        const resId = _hasExplicitTraitUses ? _sbLimTraitResId() : ("sb_" + (sbSlug || "statblock") + "_" + _sbSlug(baseName || "defiant"));
+        if (!_hasExplicitTraitUses) {
+          derived.push({
+            type: "resourcePool",
+            id: resId,
+            name: baseName || "Defiant",
+            max: 1,
+            die: dieStr,
+            recharge: entry.cadence === "oncePerShortRest" ? "short" : "long"
+          });
+        }
+        derived.push({
+          type: "actionGrant",
+          zone: "special",
+          name: baseName || "Defiant",
+          summary: text,
+          resolutionKind: "utility",
+          targetScope: "self",
+          triggerEvent: trigEv,
+          ...(hasAtk && hasSave ? { attackerOnly: ["onAttack"] } : {}),
+          bonusDie: dieStr,
+          cost: { pool: "resource", amount: 1, resourceId: resId },
+          resourceId: resId,
+          cadence: entry.cadence || "perDay",
+          durationSpec: { anchor: "onUse" }
+        });
+      } else if (_failCheckRerollMatch) {
+        const hasSave = /\bsaving\s+throws?\b/i.test(text);
+        const trigEv = hasSave ? ["onFailedSave", "onFailedCheck"] : "onFailedCheck";
+        const _ptCostMatch = text.match(/\b(?:expend|spend)\s+(one|a|an|\d+)\s+(force|tech)\s+points?\b/i);
+        let _rerollCostObj = null;
+        if (_ptCostMatch) {
+          const rawAmt = _ptCostMatch[1].toLowerCase();
+          const amt = (rawAmt === "one" || rawAmt === "a" || rawAmt === "an") ? 1 : (parseInt(rawAmt, 10) || 1);
+          _rerollCostObj = { cost: { pool: _ptCostMatch[2].toLowerCase(), amount: amt } };
+        } else if (_hasExplicitTraitUses) {
+          _rerollCostObj = { resourceId: _sbLimTraitResId(), cost: { pool: "resource", amount: 1, resourceId: _sbLimTraitResId() } };
+        }
+        derived.push({
+          type: "actionGrant",
+          zone: "special",
+          name: baseName ? (baseName + " Reroll") : "Check Reroll",
+          summary: text,
+          resolutionKind: "utility",
+          targetScope: "self",
+          triggerEvent: trigEv,
+          reactionPhase: "preDamage",
+          reactionModifierKind: "forcedReroll",
+          ...(_rerollCostObj || {}),
+          ...(entry.cadence ? { cadence: entry.cadence } : {}),
+          durationSpec: { anchor: "onUse" }
+        });
+      }
+    }
     // Broadened 0-HP survival stopper (active & passive voice: "reduces ... to 0 hit points", "is reduced to 0 hit points", "would drop to 0 hit points")
     if (/\b(?:reduces?(?:\s+[^.,;]{1,45})?|is\s+reduced|would\s+(?:be\s+reduced|drop))\s+to\s+0\s+hit\s+points\b[\s\S]{0,240}\b(?:drops?\s+to\s+|reduced\s+to\s+|with\s+|has\s+)?1\s+hit\s+point\s+instead\b/i.test(text)) {
       const hasSave = /\bConstitution\s+saving\s+throw\b/i.test(text);
@@ -1796,6 +1967,34 @@ function _sbDeriveEntryEffects(entry, sectionKey, sbSlug = "", entryIdx = 0, ref
         ...(hasSave ? { saveAbility: "Constitution" } : {}),
         note: text
       });
+    }
+    // Self-referential death saving throw opt-in (strictly reject other-creature, aura, or disintegration traits)
+    if (/\bdeath\s+sav(?:ing\s+throws?|es?)\b/i.test(text)) {
+      const isNegativeOther =
+        /\bwithout\s+making\s+death\s+sav/i.test(text) ||
+        /\bdies?\s+immediately\b/i.test(text) ||
+        /\bdisintegrat/i.test(text) ||
+        /\b(?:enemies|hostile\s+creatures?|allies|friendly\s+creatures?|creatures?\s+within|any\s+number\s+of\s+creatures?|each\s+creature|another\s+creature|other\s+creatures?|the\s+target|a\s+target|a\s+creature\s+(?:is\s+reduced|within))\b/i.test(text) ||
+        /\b(?:disadvantage|advantage)\s+on\b[\s\S]{0,60}\bdeath\s+sav/i.test(text) ||
+        /\bdeath\s+sav[\s\S]{0,40}\b(?:disadvantage|advantage)\b/i.test(text);
+      const isSelfDeathSaves =
+        !isNegativeOther &&
+        /\b(?:makes?|rolls?|uses?)\s+death\s+sav(?:ing\s+throws?|es?)\b/i.test(text) &&
+        (
+          /\b(?:when|if)\s+(?:the\s+\w+(?:\s+\w+){0,2}|it|he|she|they|this\s+creature)\s+(?:drops?|is\s+reduced|falls?)\s+to\s+0\s+hit\s+points\b/i.test(text) ||
+          /\b(?:when|if)\s+reduced\s+to\s+0\s+hit\s+points\b/i.test(text) ||
+          /^\s*(?:the\s+\w+(?:\s+\w+){0,2}|it|he|she|they)\s+makes?\s+death\s+sav/i.test(text) ||
+          /\bas\s+a\s+(?:player\s+character|pc)\b/i.test(text) ||
+          /\bdoesn['’]t\s+die\s+outright\b/i.test(text) ||
+          /\binstead\s+of\s+dying\s+(?:outright|immediately)\b/i.test(text)
+        );
+      if (isSelfDeathSaves) {
+        derived.push({
+          type: "combatTrait",
+          kind: "usesDeathSaves",
+          note: text
+        });
+      }
     }
     // Special Reaction Pool (e.g., "up to three special reactions, usable only for opportunity attacks")
     const spRxM = text.match(/(?:take|gain|make)\s+(?:up\s+to\s+)?(a|an|one|two|three|four|five|\d+)\s+(?:additional\s+|extra\s+)?special\s+reactions?\b/i) ||
@@ -2041,6 +2240,81 @@ function _sbDeriveEntryEffects(entry, sectionKey, sbSlug = "", entryIdx = 0, ref
         mode: "advantage",
         note: text
       });
+    }
+    // Initiative & first-turn / first-round trait extraction (M7p.58b2 Producer-Parity)
+    const traitTiming = _sbExtractCombatTimingFlags(text);
+    const hasSurpriseOrTiming = /\bsurprises?\s+a\s+creature\b/i.test(text) || traitTiming.firstTurnOnly || traitTiming.firstRoundOnly;
+    if (hasSurpriseOrTiming && /\bhits?\s+(?:it|a\s+creature|a\s+target)\s+with\s+an\s+attack\b/i.test(text)) {
+      const extraDmgM = text.match(/\b(?:deals?|takes?)\s+(?:an\s+)?(?:extra|additional)\s+(?:\d+\s*\()?(\d+d\d+(?:\s*[+-]\s*\d+)?)\)?(?:\s+([a-z]+))?\s+damage\b/i);
+      if (extraDmgM && !derived.some(e => e && e.type === "attackDamageMod" && e.conditionKind === "surprised")) {
+        const dmgFormula = _sbClean(extraDmgM[1]);
+        const dmgType = _sbNormalizeDamageType(extraDmgM[2]) || "weapon";
+        const dmgStruct = _sbParseDiceStruct(dmgFormula, dmgType, "damage", true);
+        const hasExplicitUses = (Number.isInteger(entry.usesPerDay) && entry.usesPerDay > 0) || (Number.isInteger(entry.uses) && entry.uses > 0);
+        const resId = hasExplicitUses ? _sbLimTraitResId() : "";
+        const timingTags = {
+          ...(traitTiming.firstTurnOnly ? { firstTurnOnly: true } : {}),
+          ...(traitTiming.firstRoundOnly ? { firstRoundOnly: true } : {})
+        };
+        if (dmgStruct) {
+          derived.push({
+            type: "actionGrant",
+            zone: "special",
+            name: baseName || "Surprise Attack",
+            summary: text,
+            resolutionKind: "targeted",
+            targetScope: "hostile",
+            triggerEvent: "onHit",
+            triggerScope: "attack",
+            attackerOnly: true,
+            damage: dmgStruct,
+            cadence: entry.cadence || "unlimited",
+            durationSpec: { anchor: resId ? "onUse" : "instant" },
+            ...(resId ? { resourceId: resId, cost: { pool: "resource", amount: 1, resourceId: resId } } : {}),
+            ...timingTags
+          });
+        }
+        derived.push({
+          type: "attackDamageMod",
+          scope: "weapon",
+          extraDice: dmgFormula,
+          damageType: dmgType,
+          doublesOnCrit: true,
+          ...(/\bsurpris/i.test(text) ? { conditionKind: "surprised" } : {}),
+          ...(entry.cadence ? { cadence: entry.cadence } : {}),
+          label: baseName || "Surprise Attack",
+          note: text,
+          ...timingTags
+        });
+      }
+    }
+    if ((traitTiming.onRollInitiative || traitTiming.onCombatStart) && !derived.some(e => e && e.type === "actionGrant" && (e.triggerEvent === "onRollInitiative" || e.triggerEvent === "onCombatStart"))) {
+      const hasExplicitUses = (Number.isInteger(entry.usesPerDay) && entry.usesPerDay > 0) || (Number.isInteger(entry.uses) && entry.uses > 0);
+      const resId = hasExplicitUses ? _sbLimTraitResId() : "";
+      const initTrigger = traitTiming.onRollInitiative ? "onRollInitiative" : "onCombatStart";
+      derived.push({
+        type: "actionGrant",
+        zone: "special",
+        name: baseName || (initTrigger === "onCombatStart" ? "Combat Start Trigger" : "Initiative Trigger"),
+        summary: text,
+        resolutionKind: "utility",
+        targetScope: "self",
+        triggerEvent: initTrigger,
+        durationSpec: { anchor: "onUse" },
+        ...(entry.cadence ? { cadence: entry.cadence } : {}),
+        ...(resId ? { resourceId: resId, cost: { pool: "resource", amount: 1, resourceId: resId } } : {})
+      });
+    }
+  }
+
+  // Stamp firstTurnOnly / firstRoundOnly onto eligible derived combat effects across all sections
+  const entryTiming = _sbExtractCombatTimingFlags(text);
+  if ((entryTiming.firstTurnOnly || entryTiming.firstRoundOnly) && derived.length) {
+    for (const ef of derived) {
+      if (!ef || (ef.type !== "actionGrant" && ef.type !== "attackDamageMod" && ef.type !== "contextualNote")) continue;
+      if (ef.triggerEvent === "onRollInitiative" || ef.triggerEvent === "onCombatStart") continue;
+      if (entryTiming.firstTurnOnly && !ef.firstTurnOnly && !ef.firstRoundOnly) ef.firstTurnOnly = true;
+      else if (entryTiming.firstRoundOnly && !ef.firstRoundOnly && !ef.firstTurnOnly) ef.firstRoundOnly = true;
     }
   }
 
@@ -2717,6 +2991,7 @@ function _sbNormalizeUnifiedRecord(raw, fallbackSource = "Homebrew", warnings = 
     ...(legendaryNorm ? { legendary: legendaryNorm } : {}),
     ...(lairNorm ? { lair: lairNorm } : {}),
     ...(raw.audited === true ? { audited: true } : {}),
+    ...(raw.usesDeathSaves === true ? { usesDeathSaves: true } : {}),
     ...(topEffects.length ? { effects: topEffects } : {}),
     ...(raw.components?.length ? { components: structuredClone(raw.components) } : {}),
     ...(typeof raw.imageUrl === "string" && raw.imageUrl.trim() ? { imageUrl: raw.imageUrl.trim() } : {}),
@@ -2871,6 +3146,7 @@ function parseSw5eMonsterJsonRecord(m, warnings = null) {
     bonusActions: bonusActions.length ? bonusActions : undefined,
     reactions: reactions.length ? reactions : undefined,
     legendary: legendaryActions.length ? { count: legendaryCount, intro: legendaryIntro, actions: legendaryActions } : undefined,
+    ...(m.usesDeathSaves === true ? { usesDeathSaves: true } : {}),
     notes: _sbClean(m.flavorText || "")
   }, "Scum and Villainy", warnings);
 }
@@ -3028,6 +3304,7 @@ function _sbApplyMarkdownMeta(sb, meta) {
   if (Array.isArray(meta.taxonomyPath) && meta.taxonomyPath.length) sb.taxonomyPath = [...meta.taxonomyPath];
   if (Number.isInteger(meta.proficiencyBonus)) sb.proficiencyBonus = meta.proficiencyBonus;
   if (meta.audited === true) sb.audited = true;
+  if (meta.usesDeathSaves === true) sb.usesDeathSaves = true;
   if (typeof meta.imageUrl === "string" && meta.imageUrl.trim()) sb.imageUrl = meta.imageUrl.trim();
   if (Array.isArray(meta.imageUrls) && meta.imageUrls.length) sb.imageUrls = [...meta.imageUrls];
   if (typeof meta.notes === "string" && meta.notes.trim()) sb.notes = meta.notes;
@@ -4048,26 +4325,18 @@ function _countStatblockStructuredEffects(sb) {
 }
 
 function _isGmStatblockImportMode() {
-  return typeof getAppMode === "function" && getAppMode() === "gm" && !_sbImportOnImport;
+  return getAppMode() === "gm" && !_sbImportOnImport;
 }
 
 function _finishGmStatblockSave(statblocks, sourceFilenames, opts = {}) {
   const list = Array.isArray(statblocks) ? statblocks.filter(Boolean) : [];
   if (!list.length) return { createdSlots: [], added: [] };
   const charObjs = list.map((sb, i) => statblockToCharacter(sb, { filename: (sourceFilenames && sourceFilenames[i]) || "" }));
-  let createdSlots = [];
-  if (typeof createCharacterSlotsBatch === "function") {
-    createdSlots = createCharacterSlotsBatch(charObjs, {
-      activate: false,
-      render: false,
-      recordUndo: false
-    });
-  } else if (typeof createCharacterSlot === "function") {
-    for (const ch of charObjs) {
-      const rec = createCharacterSlot(ch, { activate: false, render: false });
-      if (rec) createdSlots.push(rec);
-    }
-  }
+  const createdSlots = createCharacterSlotsBatch(charObjs, {
+    activate: false,
+    render: false,
+    recordUndo: false
+  });
   let addRes = { added: [], encounterName: "" };
   if (opts.addToEncounter && typeof addImportedStatblocksToGmEncounter === "function") {
     addRes = addImportedStatblocksToGmEncounter(list);
@@ -4078,10 +4347,8 @@ function _finishGmStatblockSave(statblocks, sourceFilenames, opts = {}) {
     ? ("Imported " + label + " and added to " + (addRes.encounterName || "encounter") + ".")
     : ("Imported " + label + " to library.");
   if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-  if (typeof showGmWorkspaceNotice === "function") showGmWorkspaceNotice(msg);
-  if (typeof restoreDialogFocus === "function") {
-    restoreDialogFocus(opts.trigger || null, getElementById("gmImportStatblockBtn") || getElementById("modeGmBtn"));
-  }
+  showGmWorkspaceNotice(msg);
+  restoreDialogFocus(opts.trigger || null, getElementById("gmImportStatblockBtn") || getElementById("modeGmBtn"));
   return { createdSlots, added: addRes.added, message: msg };
 }
 
@@ -4117,11 +4384,7 @@ function _handoffStatblockImportToCreator(targetIdx) {
   if (!handoff) return;
   dlg._skipTriggerFocus = true;
   dlg.close();
-  if (typeof openStatblockCreatorShell === "function") {
-    openStatblockCreatorShell(origTrigger, handoff);
-  } else if (typeof openStatblockCreatorModal === "function") {
-    openStatblockCreatorModal(origTrigger, handoff);
-  }
+  openStatblockCreatorShell(origTrigger, handoff);
 }
 
 function _captureStatblockImportFocus() {
@@ -4139,10 +4402,8 @@ function _restoreStatblockImportFocus(focusState) {
   if (!focusState) return;
   const dlg = getElementById("statblockImportModal");
   if (!dlg || !dlg.open) return;
-  const tryFocus = el => (typeof focusVisibleElement === "function")
-    ? focusVisibleElement(el)
-    : Boolean(el && !el.disabled && el.offsetParent !== null && typeof el.focus === "function" && (el.focus({ preventScroll: true }), true));
-  const esc = v => (typeof escapeCssAttrValue === "function") ? escapeCssAttrValue(v) : String(v);
+  const tryFocus = el => focusVisibleElement(el);
+  const esc = v => escapeCssAttrValue(v);
   if (focusState.kind === "pickBtn") {
     if (tryFocus(dlg.querySelector(`.sbImportPickBtn[data-sb-import-idx="${esc(focusState.idx)}"]`)) || tryFocus(dlg.querySelector(".sbImportPickBtn"))) return;
   } else if (focusState.kind === "rowCheck") {
@@ -4213,9 +4474,7 @@ function _ensureStatblockImportModal() {
   `;
   document.body.append(dlg);
 
-  if (typeof wireDialogDismissal === "function") {
-    wireDialogDismissal(dlg, getElementById("closeStatblockImport"));
-  }
+  wireDialogDismissal(dlg, getElementById("closeStatblockImport"));
   getElementById("cancelStatblockImport").addEventListener("click", () => dlg.close());
   dlg.addEventListener("close", () => {
     const onCancel = _sbImportOnCancel;
@@ -4228,18 +4487,14 @@ function _ensureStatblockImportModal() {
     dlg._trigger = null;
     if (!skip && typeof onCancel === "function") { onCancel(); return; }
     if (!skip) {
-      const isGm = typeof getAppMode === "function" && getAppMode() === "gm";
+      const isGm = getAppMode() === "gm";
       const emptyEl = getElementById("emptySheet");
       const fallback = isGm
         ? (getElementById("gmImportStatblockBtn") || getElementById("modeGmBtn"))
         : ((emptyEl && !emptyEl.hidden)
           ? (getElementById("emptyImportStatblockBtn") || getElementById("sheetMenuBtn"))
           : getElementById("sheetMenuBtn"));
-      if (typeof restoreDialogFocus === "function") {
-        restoreDialogFocus(trig, fallback);
-      } else if (trig && trig.isConnected && typeof trig.focus === "function") {
-        trig.focus({ preventScroll: true });
-      }
+      restoreDialogFocus(trig, fallback);
     }
   });
 
@@ -4309,14 +4564,12 @@ function _ensureStatblockImportModal() {
     });
   }
 
-  if (typeof wireRovingKeyNav === "function") {
-    wireRovingKeyNav(getElementById("sbImportMultiList"), {
-      itemSelector: ".sbImportPickBtn",
-      orientation: "vertical",
-      wrap: false,
-      isActiveTarget: el => Boolean(el?.classList?.contains("sbImportPickBtn"))
-    });
-  }
+  wireRovingKeyNav(getElementById("sbImportMultiList"), {
+    itemSelector: ".sbImportPickBtn",
+    orientation: "vertical",
+    wrap: false,
+    isActiveTarget: el => Boolean(el?.classList?.contains("sbImportPickBtn"))
+  });
 
   getElementById("sbImportSelectAllBtn")?.addEventListener("click", () => {
     if (!_sbImportDraft?.statblocks?.length) return;
@@ -4393,28 +4646,20 @@ function _ensureStatblockImportModal() {
       dlg.close();
 
       const finishBatchLoad = () => {
-        if (singleReplace && typeof transact === "function") {
+        if (singleReplace) {
           transact("Loaded statblock: " + selection.statblocks[0].name, () => charObjs[0]);
-        } else if (typeof createCharacterSlotsBatch === "function") {
+        } else {
           createCharacterSlotsBatch(charObjs, {
             activate: true,
             activateIndex: selection.activateIndex,
             notice: selection.summaryNotice,
             undoLabel: selection.undoLabel
           });
-        } else if (typeof createCharacterSlot === "function") {
-          for (let i = 0; i < charObjs.length; i++) {
-            createCharacterSlot(charObjs[i], {
-              activate: i === selection.activateIndex,
-              notice: i === selection.activateIndex ? selection.summaryNotice : undefined,
-              render: i === charObjs.length - 1
-            });
-          }
         }
         getElementById("characterName")?.focus();
       };
 
-      if (typeof renderStatblockSheet !== "function" && typeof loadLazyScript === "function") {
+      if (typeof renderStatblockSheet !== "function") {
         loadLazyScript("application/statblock-sheet.js").then(finishBatchLoad, finishBatchLoad);
       } else {
         finishBatchLoad();
@@ -4430,22 +4675,20 @@ function _ensureStatblockImportModal() {
     dlg.close();
 
     const finishLoad = () => {
-      if (asNewSlot && typeof createCharacterSlotsBatch === "function") {
+      if (asNewSlot) {
         createCharacterSlotsBatch([charObj], {
           activate: true,
           activateIndex: 0,
           notice: "Imported statblock: " + sb.name,
           undoLabel: "Import statblock: " + sb.name
         });
-      } else if (asNewSlot && typeof createCharacterSlot === "function") {
-        createCharacterSlot(charObj, { activate: true, notice: "Imported statblock: " + sb.name });
-      } else if (typeof transact === "function") {
+      } else {
         transact("Loaded statblock: " + sb.name, () => charObj);
       }
       getElementById("characterName")?.focus();
     };
 
-    if (typeof renderStatblockSheet !== "function" && typeof loadLazyScript === "function") {
+    if (typeof renderStatblockSheet !== "function") {
       loadLazyScript("application/statblock-sheet.js").then(finishLoad, finishLoad);
     } else {
       finishLoad();
@@ -4475,7 +4718,7 @@ function _parseAndUpdateStatblockDraft(rawText, filename = "") {
 let _setSbImportFooterHint = null;
 function _syncSbImportFooterHint(controls, reason) {
   const list = (Array.isArray(controls) ? controls : [controls]).filter(Boolean);
-  if (!list.length || typeof attachInlineDisabledHint !== "function") return;
+  if (!list.length) return;
   if (!_setSbImportFooterHint || !getElementById("sbImportFooterDisabledHint")) {
     const footerEl = list[0].closest(".sbImportFooter") || list[0].parentElement;
     _setSbImportFooterHint = attachInlineDisabledHint(list, "sbImportFooterDisabledHint", {

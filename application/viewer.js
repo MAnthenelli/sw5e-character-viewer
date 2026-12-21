@@ -2129,6 +2129,7 @@ function _bindShowcasePortraitFallback(handle, inst) {
   portraitWrap.classList.remove("is-loading", "is-loaded");
   portraitWrap.classList.add("is-fallback", "is-svg-preset");
   portraitWrap.dataset.portraitFallback = "true";
+  applyPortraitCropStyles(img, null, true);
   img.hidden = true;
   let svgEl = portraitWrap.querySelector(".swPortraitSvg");
   if (!svgEl) {
@@ -2144,6 +2145,11 @@ function _bindShowcasePortraitFallback(handle, inst) {
  if (resolvedUrl && img.getAttribute("src") !== resolvedUrl) {
   portraitWrap.dataset.showcaseFallbackApplied = "0";
   portraitWrap.classList.remove("is-fallback", "is-svg-preset");
+  applyPortraitCropStyles(img, {
+   focalX: inst.spec.portraitFocalX,
+   focalY: inst.spec.portraitFocalY,
+   zoom: inst.spec.portraitZoom
+  }, false);
   img.hidden = false;
   const prevSvg = portraitWrap.querySelector(".swPortraitSvg");
   if (prevSvg) prevSvg.hidden = true;

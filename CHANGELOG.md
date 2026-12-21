@@ -1,5 +1,13 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (8S.6b4) — v2086 (2026-12-21)
+
+- tests/chromium/phase4-pass4-8.cjs (pass4_8): extracted engReason strictly from the Blocked: clause in .creatorPickText small.muted, dropping dead engBtn?.title, nonexistent .disabledReasonPill, and vacuous engRow?.textContent fallback.
+- tests/chromium/phase7-pass7-8.cjs (7_8): read aria-label directly on [data-gm-reaction-btn], dropping dead §4.7 title fallback.
+- tests/chromium/phase7-gm-reset-gate.cjs (7_20j): fixed silent null-click skip where #playSheet [data-surface-slot="openStandardActions"] resolved to null; switched to visible #openStandardActions, threw if missing/hidden, and asserted .mathPopover opened before verifying gmPopExec === 0.
+- tests/chromium/ui-pattern-parity.cjs (m7p_50f): removed dead typeof loadShowcaseHero guard and replaced typeof render guard with direct render().
+- tests/chromium/phase-m7p-pass-m7p-26.cjs (m7p_39k, m7p_45c, m7p_33): replaced typeof render guards with direct render() calls and updated stale m7p_33 shield comment to Medium physical shield.
+
 ## Audit Hotfix (8S.5b2) — v2073 (2026-12-20)
 
 - application/character-audit.js: Added direct isActorBuildLocked() guards to promptCombatOptionGrant(), promptClassOptionGrant(), and openImpermeableSuitPicker().

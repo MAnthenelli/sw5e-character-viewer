@@ -123,7 +123,8 @@ function showCharacterInfo() {
  navKey: "character:" + normalizeName(profile.name),
  readOnly: true,
  afterRender: body => {
-  const bar = appendText(body, "div", "");
+  const bar = !isActorBuildLocked() ? appendText(body, "div", "") : null;
+  if (bar) {
   bar.className = "row wrap";
   bar.style.marginBottom = "10px";
   const editBtn = appendText(bar, "button", "Edit profile");
@@ -134,6 +135,7 @@ function showCharacterInfo() {
   if (dlg && dlg.open) dlg.close();
   openEditProfileModal(ev.currentTarget, () => showCharacterInfo());
   });
+  }
   if (typeof createArtworkFigure === "function") {
   const strip = document.createElement("div");
   strip.id = "characterInfoArtwork";
@@ -211,7 +213,7 @@ function showCharacterInfo() {
   }
   body.prepend(strip);
   }
-  body.prepend(bar);
+  if (bar) body.prepend(bar);
  }
  });
 }
@@ -222,6 +224,7 @@ const SW5E_ALIGNMENT_OPTIONS = [
 ];
 
 function openEditProfileModal(trigger = null, onSave = null) {
+ if (isActorBuildLocked()) return;
  if (!app?.character?.profile) return;
  const prof = app.character.profile;
  const chars = prof.characteristics || {};
@@ -398,6 +401,7 @@ function openEditProfileModal(trigger = null, onSave = null) {
 }
 
 function openEditProficienciesModal(kind, trigger = null) {
+ if (isActorBuildLocked()) return;
  if (!app?.character?.profile) return;
  const isLang = kind === "languages";
  const isTool = kind === "tools";
@@ -549,6 +553,7 @@ function _attachRespecFooterHint(confirmBtn, hintId) {
 }
 
 function openChangeSpeciesModal(trigger = null) {
+ if (isActorBuildLocked()) return;
  if (!app.character?.profile || !app.character?.session || app.character.profile.isStatblock) return;
  if (typeof SW5E_SPECIES === "undefined") {
  return ensureLazyCatalogs(["species"]).then(() => openChangeSpeciesModal(trigger));
@@ -860,6 +865,7 @@ function openChangeSpeciesModal(trigger = null) {
 }
 
 function openChangeBackgroundModal(trigger = null) {
+ if (isActorBuildLocked()) return;
  if (!app.character?.profile || !app.character?.session || app.character.profile.isStatblock) return;
  if (typeof SW5E_BACKGROUNDS === "undefined") {
  return ensureLazyCatalogs(["backgrounds"]).then(() => openChangeBackgroundModal(trigger));
@@ -1037,6 +1043,7 @@ function openChangeBackgroundModal(trigger = null) {
 }
 
 function openEditClassesModal(trigger = null) {
+ if (isActorBuildLocked()) return;
  if (!app?.character || app.character.profile?.isStatblock) return;
  if (typeof SW5E_CLASSES === "undefined") {
   return ensureLazyCatalogs(["classes"]).then(() => openEditClassesModal(trigger));
@@ -1373,6 +1380,7 @@ function openEditClassesModal(trigger = null) {
 }
 
 function openEditSkillsModal(trigger = null) {
+ if (isActorBuildLocked()) return;
  if (!app?.character) return;
  const { profile, session } = app.character;
  const baseTraining = effectiveTraining(profile, { ...session, skillOverrides: {} });
@@ -1632,7 +1640,7 @@ function renderBinderCharacterPages(profile, session) {
   syncClsStrip();
   if (!artStrip.hidden) clsOverview.append(artStrip);
  }
- if (!profile.isStatblock) {
+ if (!profile.isStatblock && !isActorBuildLocked()) {
   const headBtns = appendText(head, "div", "");
   headBtns.className = "row wrap binderHeadActions";
   const editClsBtn = appendText(headBtns, "button", "Edit classes");
@@ -1664,7 +1672,7 @@ function renderBinderCharacterPages(profile, session) {
    ? ("Granted by " + startToolSpec.className + " class.")
    : ("Choose 1 " + (startToolSpec.kind === "specialistKit" ? "specialist's kit" : "tool") + " from " + startToolSpec.className + " starting proficiencies.");
   appendText(stInfo, "p", stDesc).className = "muted";
-  if (typeof resolveRuleElementChoices === "function") {
+  if (!isActorBuildLocked() && typeof resolveRuleElementChoices === "function") {
    const stBtn = appendText(stRow, "button", savedTool ? "Change" : "Choose");
    stBtn.type = "button";
    stBtn.id = "binderStartingClassToolBtn";
@@ -1689,12 +1697,14 @@ function renderBinderCharacterPages(profile, session) {
   ? forceAffinitySummary(curAff, profile, session)
   : "Choose your 3rd-level Consular Force Affinity.";
   appendText(affInfo, "p", affDesc).className = "muted";
+  if (!isActorBuildLocked()) {
   const affBtn = appendText(affRow, "button", curAff ? "Change" : "Choose");
   affBtn.type = "button";
   if (!curAff) affBtn.className = "needsChoiceBtn";
   affBtn.addEventListener("click", ev => {
   if (typeof openForceAffinityPicker === "function") openForceAffinityPicker(ev.currentTarget);
   });
+  }
  }
  const guardianLvl = classLevelOf(profile, "Guardian");
  if (guardianLvl >= 1) {
@@ -1713,12 +1723,14 @@ function renderBinderCharacterPages(profile, session) {
   : curCf === "Lend Aid"
    ? ("Bonus action · Touch · Heal " + aidHeal + " HP, or neutralize one poison or disease.")
    : ("Choose your starting 1st-level Guardian Channel the Force effect (Cause Harm: DC " + cfDC + ", " + causeDmg + " necrotic; or Lend Aid: heal " + aidHeal + " HP).")).className = "muted";
+  if (!isActorBuildLocked()) {
   const cfBtn = appendText(cfRow, "button", curCf ? "Change" : "Choose");
   cfBtn.type = "button";
   if (!curCf) cfBtn.className = "needsChoiceBtn";
   cfBtn.addEventListener("click", ev => {
   if (typeof openChannelForcePicker === "function") openChannelForcePicker(ev.currentTarget);
   });
+  }
  }
  const capEntry = clsEntries.find(c => c.levels >= 20 && ["berserker", "consular", "fighter", "monk", "scout", "sentinel"].includes(normalizeName(c.name)));
  if (capEntry) {
@@ -1741,12 +1753,14 @@ function renderBinderCharacterPages(profile, session) {
     ? (curCap ? ("+2 " + curCap + " and +2 Dexterity (maximum 22); once per turn choose the maximum Kinetic Combat die value.") : "Choose Wisdom or Charisma (+2 score and maximum, alongside +2 Dexterity).")
     : (curCap ? ("+4 " + curCap + " (maximum 24).") : "Choose Wisdom or Charisma (+4 score and maximum).");
   appendText(capInfo, "p", capDesc).className = "muted";
+  if (!isActorBuildLocked()) {
   const capBtn = appendText(capRow, "button", curCap ? "Change" : "Choose");
   capBtn.type = "button";
   if (!curCap) capBtn.className = "needsChoiceBtn";
   capBtn.addEventListener("click", ev => {
   if (typeof openClassCapstonePicker === "function") openClassCapstonePicker(ev.currentTarget);
   });
+  }
   if (clsKeyOv === "consular") {
   const curSig = session.signaturePower || "";
   const sigRow = appendText(clsOverview, "div", "");
@@ -1754,12 +1768,14 @@ function renderBinderCharacterPages(profile, session) {
   const sigInfo = appendText(sigRow, "div", "");
   appendText(sigInfo, "strong", curSig ? ("Signature Power: " + curSig) : "Signature Power (3rd-Level)");
   appendText(sigInfo, "p", curSig ? ("Cast " + curSig + " once at 3rd level for 0 Force Points per short or long rest.") : "Choose one known 3rd-level Force power to cast once per short or long rest without expending Force Points.").className = "muted";
+  if (!isActorBuildLocked()) {
   const sigBtn = appendText(sigRow, "button", curSig ? "Change" : "Choose");
   sigBtn.type = "button";
   if (!curSig) sigBtn.className = "needsChoiceBtn";
   sigBtn.addEventListener("click", ev => {
    if (typeof openSignaturePowerPicker === "function") openSignaturePowerPicker(ev.currentTarget);
   });
+  }
   }
  }
  }
@@ -1820,7 +1836,7 @@ function renderBinderCharacterPages(profile, session) {
   archH3.textContent = headingText;
   }
   const unlockReq = typeof archetypeUnlockLevel === "function" ? archetypeUnlockLevel(cEntry.name) : 3;
-  if (typeof openArchetypePickerModal === "function") {
+  if (!isActorBuildLocked() && typeof openArchetypePickerModal === "function") {
   const archBtn = appendText(archHead, "button", archName ? "Change archetype" : "Choose archetype");
   archBtn.type = "button";
   archBtn.dataset.className = cEntry.name;
@@ -1882,7 +1898,7 @@ function renderBinderCharacterPages(profile, session) {
    if (spec) {
     const saved = session.archetypeFeatureChoices?.[spec.featureName] || [];
     const badgeText = saved.length ? (f.badge + " · " + saved.join(", ")) : (f.badge + " · Choose " + spec.count);
-    appendOpenFeatureCard(card, f.heading, badgeText, f.body, typeof resolveRuleElementChoices === "function" ? {
+    appendOpenFeatureCard(card, f.heading, badgeText, f.body, (!isActorBuildLocked() && typeof resolveRuleElementChoices === "function") ? {
     actionLabel: saved.length >= (spec.count || 1) ? "Edit choice" : "Choose",
     actionClass: saved.length >= (spec.count || 1) ? "" : "needsChoiceBtn",
     onAction: trig => resolveRuleElementChoices(
@@ -1966,7 +1982,7 @@ function renderBinderCharacterPages(profile, session) {
   } else {
   spH3.textContent = spRec ? (spRec.name + (spRec.size ? " · " + spRec.size : "")) : "Species";
   }
-  if (!profile.isStatblock) {
+  if (!profile.isStatblock && !isActorBuildLocked()) {
   const spChangeBtn = appendText(spTitleWrap, "button", spRec ? "Change species" : "Choose species");
   spChangeBtn.type = "button";
   spChangeBtn.id = "changeBinderSpeciesBtn";
@@ -2018,7 +2034,7 @@ function renderBinderCharacterPages(profile, session) {
    if (tSpec) {
    const saved = Array.isArray(session.speciesTraitChoices?.[tSpec.traitName]) ? session.speciesTraitChoices[tSpec.traitName].filter(Boolean) : [];
    const badge = saved.length ? ("Species Trait · " + saved.join(", ")) : ("Species Trait · Choose " + tSpec.count);
-   appendOpenFeatureCard(spCard, t.name, badge, t.description || "", typeof resolveRuleElementChoices === "function" ? {
+   appendOpenFeatureCard(spCard, t.name, badge, t.description || "", (!isActorBuildLocked() && typeof resolveRuleElementChoices === "function") ? {
     actionLabel: saved.length >= (tSpec.count || 1) ? "Edit choice" : "Choose",
     actionClass: saved.length >= (tSpec.count || 1) ? "" : "needsChoiceBtn",
     onAction: trig => resolveRuleElementChoices(
@@ -2041,7 +2057,7 @@ function renderBinderCharacterPages(profile, session) {
   const row = appendText(spCard, "div", "");
   row.className = "profRow";
   appendText(row, "span", saved.length ? (tSpec.traitName + ": " + saved.join(", ")) : (tSpec.traitName + " (Choose " + tSpec.count + ")"));
-  if (typeof resolveRuleElementChoices === "function") {
+  if (!isActorBuildLocked() && typeof resolveRuleElementChoices === "function") {
    const needsPick = saved.length < (tSpec.count || 1);
    const btn = appendText(row, "button", needsPick ? "Choose" : "Edit choice");
    btn.type = "button";
@@ -2058,6 +2074,7 @@ function renderBinderCharacterPages(profile, session) {
   const row = appendText(spCard, "div", "");
   row.className = "profRow";
   appendText(row, "span", session.speciesChoice ? (spRec.choiceSpec.label + ": " + session.speciesChoice) : spRec.choiceSpec.label);
+  if (!isActorBuildLocked()) {
   const spBtn = appendText(row, "button", session.speciesChoice ? "Edit choice" : "Choose");
   spBtn.type = "button";
   if (!session.speciesChoice) spBtn.className = "needsChoiceBtn";
@@ -2067,6 +2084,7 @@ function renderBinderCharacterPages(profile, session) {
    update("Updated " + spRec.name + " choice", next => { next.speciesChoice = picked.choice || ""; });
    }, { choice: session.speciesChoice || "" });
   });
+  }
   }
  }
  const bgCard = appendText(bgRoot, "div", "");
@@ -2079,7 +2097,7 @@ function renderBinderCharacterPages(profile, session) {
  } else {
   bgH3.textContent = profile.background || "Background";
  }
- if (!profile.isStatblock) {
+ if (!profile.isStatblock && !isActorBuildLocked()) {
   const bgChangeBtn = appendText(bgHead, "button", profile.background ? "Change background" : "Choose background");
   bgChangeBtn.type = "button";
   bgChangeBtn.id = "changeBinderBackgroundBtn";
@@ -2108,7 +2126,7 @@ function renderBinderCharacterPages(profile, session) {
    : ("Selected " + saved.length + " of " + bSpec.count + " from " + bgRec.name + " background."))
   : ("Choose " + bSpec.count + " " + bSpec.category + (bSpec.count === 1 ? "" : "s") + " from " + bgRec.name + " background options.");
   appendText(info, "p", descTxt).className = "muted";
-  if (typeof resolveRuleElementChoices === "function") {
+  if (!isActorBuildLocked() && typeof resolveRuleElementChoices === "function") {
   const needsBgPick = saved.length < (bSpec.count || 1);
   const btn = appendText(row, "button", needsBgPick ? "Choose" : "Change");
   btn.type = "button";
@@ -2123,19 +2141,20 @@ function renderBinderCharacterPages(profile, session) {
  }
 
  const profs = characterProficiencies(profile, session);
- appendProficiencyCard(bgRoot, "Languages", profs.languages, "No languages recorded.", {
+ const _profLocked = isActorBuildLocked();
+ appendProficiencyCard(bgRoot, "Languages", profs.languages, "No languages recorded.", _profLocked ? { category: "language" } : {
   category: "language",
   actionLabel: "Edit languages",
   actionId: "editBinderLanguagesBtn",
   onAction: trig => openEditProficienciesModal("languages", trig)
  });
- appendProficiencyCard(bgRoot, "Tool Proficiencies", profs.tools, "No tool proficiencies recorded.", {
+ appendProficiencyCard(bgRoot, "Tool Proficiencies", profs.tools, "No tool proficiencies recorded.", _profLocked ? { category: "tool" } : {
   category: "tool",
   actionLabel: "Edit tools",
   actionId: "editBinderToolsBtn",
   onAction: trig => openEditProficienciesModal("tools", trig)
  });
- appendProficiencyCard(bgRoot, "Weapon & Armor Proficiencies", [...profs.armor, ...profs.weapons], "No weapon or armor proficiencies recorded.", {
+ appendProficiencyCard(bgRoot, "Weapon & Armor Proficiencies", [...profs.armor, ...profs.weapons], "No weapon or armor proficiencies recorded.", _profLocked ? { category: "weaponArmor" } : {
   category: "weaponArmor",
   actionLabel: "Edit proficiencies",
   actionId: "editBinderWeaponsArmorBtn",
@@ -2152,10 +2171,12 @@ function renderBinderCharacterPages(profile, session) {
  const skHead = appendText(skCard, "div", "");
  skHead.className = "binderCardHead";
  appendText(skHead, "h3", "Skill Proficiencies");
+ if (!isActorBuildLocked()) {
  const skEditBtn = appendText(skHead, "button", "Edit skills");
  skEditBtn.type = "button";
  skEditBtn.id = "editBinderSkillsBtn";
  skEditBtn.addEventListener("click", ev => openEditSkillsModal(ev.currentTarget));
+ }
  if (!trainedSkills.length) {
   appendText(skCard, "p", "No skill proficiencies recorded.").className = "muted";
  } else {
@@ -2195,10 +2216,12 @@ function renderBinderCharacterPages(profile, session) {
  const charHead = appendText(charCard, "div", "");
  charHead.className = "binderCardHead";
  appendText(charHead, "h3", "Characteristics & Notes");
+ if (!isActorBuildLocked()) {
  const editProfBtn = appendText(charHead, "button", "Edit profile");
  editProfBtn.type = "button";
  editProfBtn.id = "editBinderProfileBtn";
  editProfBtn.addEventListener("click", ev => openEditProfileModal(ev.currentTarget));
+ }
  if (charEntries.length) {
   const dl = appendText(charCard, "dl", "");
   dl.className = "infoFacts";
@@ -2995,12 +3018,13 @@ function renderHealth(profile, session, effectCount) {
   pcSlot.hidden = false;
   const pCfg = pData.portrait || {};
   const pUrlKey = portraitUrlFingerprint(pData.url);
-  const pKey = [pUrlKey, pData.resolvedSource, pData.isFallback ? "fb" : (pData.isSvgPreset ? "svg" : "img"), pCfg.presetId || "", pCfg.shape, pCfg.zoom, pCfg.focalX, pCfg.focalY].join("|");
+  const _pcPortraitLocked = isActorBuildLocked();
+  const pKey = [pUrlKey, pData.resolvedSource, pData.isFallback ? "fb" : (pData.isSvgPreset ? "svg" : "img"), pCfg.presetId || "", pCfg.shape, pCfg.zoom, pCfg.focalX, pCfg.focalY, _pcPortraitLocked ? "lk" : "ed"].join("|");
   if (pcSlot.dataset.portraitKey !== pKey) {
    pcSlot.replaceChildren();
    pcSlot.dataset.portraitKey = pKey;
    const portraitEl = createPortraitElement(pData, { variant: "header", decorative: true });
-   if (_activeSurf && typeof _activeSurf.hostAdapter?.onPortraitClick !== "function") {
+   if (_pcPortraitLocked || (_activeSurf && typeof _activeSurf.hostAdapter?.onPortraitClick !== "function")) {
    if (portraitEl) pcSlot.append(portraitEl);
    } else {
    const trigBtn = document.createElement("button");
@@ -4486,6 +4510,7 @@ function openResourceMaxOverrideDialog(resId, triggerEl) {
  Shared Actor-Agnostic Portrait Framing & Pan/Zoom Modal (Passes 6U.6a, M7u.10)
  ============================================================================ */
 function openPortraitModal(trigger = null, targetOpts = null) {
+ if (isActorBuildLocked()) return;
  if (!app.character || app.character.profile?.isStatblock) return;
  const dlg = getElementById("portraitModal");
  const body = getElementById("portraitModalBody");

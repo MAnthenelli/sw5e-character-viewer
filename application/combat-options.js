@@ -92,6 +92,7 @@ function conditionalOptionVisibility(profile, session) {
 }
 
 function addCombatOption(key, name, trigger = null) {
+  if (isActorBuildLocked()) return;
   const def = combatOptionDefs.find(d => d.key === key);
   if (!def) return;
   update("Added " + def.singular.toLowerCase() + " · " + name, next => {
@@ -106,6 +107,7 @@ function addCombatOption(key, name, trigger = null) {
 }
 
 function addCombatOptionChain(key, chainRes, trigger = null) {
+  if (isActorBuildLocked()) return;
   const def = combatOptionDefs.find(d => d.key === key);
   if (!def || !chainRes || !Array.isArray(chainRes.chain) || !chainRes.chain.length) return;
   const notice = chainRes.unlockNotice || (formatPrerequisiteChainNotice(chainRes));
@@ -124,6 +126,7 @@ function addCombatOptionChain(key, chainRes, trigger = null) {
 }
 
 function removeCombatOption(key, name) {
+  if (isActorBuildLocked()) return;
   const def = combatOptionDefs.find(d => d.key === key);
   if (!def) return;
   update("Removed " + def.singular.toLowerCase() + " · " + name, next => {
@@ -244,6 +247,7 @@ function showCombatOptionInfo(def, name, opts = null) {
 }
 
 function renderCombatOptionsManager(profile, session) {
+  const buildLocked = isActorBuildLocked();
   const vis = conditionalOptionVisibility(profile, session);
   const step = classLevelStep(profile);
 
@@ -251,6 +255,8 @@ function renderCombatOptionsManager(profile, session) {
   for (const def of combatOptionDefs) {
     const tab = getElementById(def.tabId);
     if (tab) tab.hidden = !vis[def.key];
+    const openBtn = getElementById(def.openBtnId);
+    if (openBtn) openBtn.hidden = buildLocked;
 
     const root = getElementById(def.listId);
     const meta = getElementById(def.metaId);
@@ -308,11 +314,13 @@ function renderCombatOptionsManager(profile, session) {
         ? resolveManeuverCategoryIconKey(rule)
         : "";
       const controls = collectionRow(root, rule?.name || name, summary, () => showCombatOptionInfo(def, name), optIconKey ? { leadingIcon: optIconKey } : null);
-      if (grantSpec && grantSpec.storage === "combatOptionChoices" && typeof promptCombatOptionGrant === "function") {
-        const complete = (savedChoice?.length || 0) >= (grantSpec.count || 1);
-        ownedControl(controls, complete ? "Edit choice" : "Choose", name, ev => promptCombatOptionGrant(name, ev?.currentTarget || null), undefined, complete ? "" : "needsChoiceBtn");
+      if (!buildLocked) {
+        if (grantSpec && grantSpec.storage === "combatOptionChoices" && typeof promptCombatOptionGrant === "function") {
+          const complete = (savedChoice?.length || 0) >= (grantSpec.count || 1);
+          ownedControl(controls, complete ? "Edit choice" : "Choose", name, ev => promptCombatOptionGrant(name, ev?.currentTarget || null), undefined, complete ? "" : "needsChoiceBtn");
+        }
+        ownedControl(controls, "Remove", name, () => removeCombatOption(def.key, name));
       }
-      ownedControl(controls, "Remove", name, () => removeCombatOption(def.key, name));
     }
 
     for (const item of filteredTemp) {
@@ -361,6 +369,7 @@ function _renderOptionLibraryInner() {
 }
 
 function openOptionLibrary(def, trigger = null) {
+  if (isActorBuildLocked()) return;
   const capturedTrigger = trigger || (typeof document !== "undefined" ? document.activeElement : null) || null;
   const deps = [];
   if (typeof buildLibraryTaxonomyTree !== "function" && typeof loadLazyScript === "function") {
@@ -453,6 +462,7 @@ function wireCombatOptions() {
 
 
 function addClassOption(name, trigger = null) {
+  if (isActorBuildLocked()) return;
   const rule = typeof classOptionRule === "function" ? classOptionRule(name) : null;
   const isRepeatable = Boolean(rule?.repeatable);
   update("Added customization · " + name, next => {
@@ -467,6 +477,7 @@ function addClassOption(name, trigger = null) {
 }
 
 function addClassOptionChain(chainRes, trigger = null) {
+  if (isActorBuildLocked()) return;
   if (!chainRes || !Array.isArray(chainRes.chain) || !chainRes.chain.length) return;
   const notice = chainRes.unlockNotice || (formatPrerequisiteChainNotice(chainRes));
   const label = notice ? ("Added " + chainRes.target + " · " + notice) : ("Added customization · " + chainRes.target);
@@ -486,6 +497,7 @@ function addClassOptionChain(chainRes, trigger = null) {
 }
 
 function removeClassOption(name) {
+  if (isActorBuildLocked()) return;
   const rule = typeof classOptionRule === "function" ? classOptionRule(name) : null;
   const isRepeatable = Boolean(rule?.repeatable);
   update("Removed customization · " + name, next => {
@@ -512,6 +524,7 @@ function removeClassOption(name) {
 }
 
 function toggleClassImprovement(classNameOrEnabled, maybeEnabled) {
+  if (isActorBuildLocked()) return;
   const isLegacyBool = typeof classNameOrEnabled === "boolean";
   const targetClass = isLegacyBool ? (app.character?.profile?.className || "") : String(classNameOrEnabled || "");
   const enabled = isLegacyBool ? classNameOrEnabled : Boolean(maybeEnabled);
@@ -535,6 +548,7 @@ function toggleClassImprovement(classNameOrEnabled, maybeEnabled) {
 }
 
 function renderClassOptionsManager(profile, session) {
+  const buildLocked = isActorBuildLocked();
   const classTab = getElementById("classTab");
   const optWrap = getElementById("classOptionsWrap");
   const impBox = getElementById("classImprovementBox");
@@ -581,7 +595,7 @@ function renderClassOptionsManager(profile, session) {
         ? checkImprovementPrerequisite(profile, session, imp)
         : { met: (classLevelOf(profile, className)) >= 3, missing: ["Requires 3+ levels in " + imp.className] };
       const rawSummary = imp.summary || (imp.description || "").split(/\n+/)[0];
-      const summary = interpolateRuleTokens(rawSummary, profile, session);
+      const summary = [on && buildLocked ? "Enabled" : "", interpolateRuleTokens(rawSummary, profile, session)].filter(Boolean).join(" · ");
       const impPrimaryEff = (imp.effects || []).find(e => e.type === "actionGrant" || e.type === "contextualNote") || null;
       const impCad = formatCadenceLabel(impPrimaryEff?.cadence, impPrimaryEff?.rechargeMin);
       const impDur = typeof formatDurationSpec === "function" ? formatDurationSpec(impPrimaryEff?.durationSpec) : "";
@@ -596,12 +610,14 @@ function renderClassOptionsManager(profile, session) {
       ];
       const controls = collectionRow(impBox, "Class Improvement: " + imp.label, summary, () =>
         showInfo(imp.label, impFacts, imp.description));
-      const btn = ownedControl(controls, on ? "Disable" : "Enable", imp.label, () => toggleClassImprovement(className, !on));
-      if (!on && !prereq.met && btn) {
-        btn.disabled = true;
-        const missingReason = (prereq.missing || []).join("; ");
-        if (missingReason) {
-          appendDisabledReasonPill(controls, missingReason, { before: btn, dedupeRoot: controls.parentElement });
+      if (!buildLocked) {
+        const btn = ownedControl(controls, on ? "Disable" : "Enable", imp.label, () => toggleClassImprovement(className, !on));
+        if (!on && !prereq.met && btn) {
+          btn.disabled = true;
+          const missingReason = (prereq.missing || []).join("; ");
+          if (missingReason) {
+            appendDisabledReasonPill(controls, missingReason, { before: btn, dedupeRoot: controls.parentElement });
+          }
         }
       }
     }
@@ -685,13 +701,19 @@ function renderClassOptionsManager(profile, session) {
       ].filter(Boolean).join(" · ");
       const controls = collectionRow(ownedRoot, titleLabel, summary, () =>
         showInfo(rule?.name || name, _optInfoFacts(rule, savedChoice, poolEntries[0]?.meta?.poolName), rule?.description || ""));
-      if (grantSpec && typeof promptClassOptionGrant === "function") {
-        const complete = (savedChoice?.length || 0) >= grantSpec.count;
-        ownedControl(controls, complete ? "Edit choice" : "Choose", name, ev => promptClassOptionGrant(name, ev.currentTarget), undefined, complete ? "" : "needsChoiceBtn");
+      if (!buildLocked) {
+        if (grantSpec && typeof promptClassOptionGrant === "function") {
+          const complete = (savedChoice?.length || 0) >= grantSpec.count;
+          ownedControl(controls, complete ? "Edit choice" : "Choose", name, ev => promptClassOptionGrant(name, ev.currentTarget), undefined, complete ? "" : "needsChoiceBtn");
+        }
+        ownedControl(controls, "Remove", name, () => removeClassOption(name));
       }
-      ownedControl(controls, "Remove", name, () => removeClassOption(name));
     }
   }
+
+  const classOptSearch = getElementById("classOptionsSearch");
+  if (classOptSearch) classOptSearch.hidden = buildLocked;
+  if (buildLocked) return;
 
   for (const p of poolEntries) {
     const matches = p.opts.filter(o => !query || (o.name + " " + o.prerequisite + " " + o.description).toLowerCase().includes(query));

@@ -1849,6 +1849,7 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
  return gmResolutionResult;
 }
 function addKnownPower(powerName) {
+ if (isActorBuildLocked()) return;
  update("Added power · " + powerName, (next, prof) => {
  if (!Array.isArray(next.powers)) next.powers = [...activePowerNames(prof, next)];
  if (!next.powers.some(n => normalizeName(n) === normalizeName(powerName))) {
@@ -1857,6 +1858,7 @@ function addKnownPower(powerName) {
  });
 }
 function addKnownPowerChain(chainRes) {
+ if (isActorBuildLocked()) return;
  if (!chainRes || !Array.isArray(chainRes.chain) || !chainRes.chain.length) return;
  const notice = chainRes.unlockNotice || (formatPrerequisiteChainNotice(chainRes));
  const label = notice ? ("Added " + chainRes.target + " · " + notice) : ("Added power · " + chainRes.target);
@@ -1870,6 +1872,7 @@ function addKnownPowerChain(chainRes) {
  });
 }
 function removeKnownPower(powerName) {
+ if (isActorBuildLocked()) return;
  update("Removed power · " + powerName, (next, prof) => {
  if (!Array.isArray(next.powers)) next.powers = [...activePowerNames(prof, next)];
  next.powers = next.powers.filter(n => normalizeName(n) !== normalizeName(powerName));
@@ -3011,10 +3014,17 @@ function renderTypedPowerList(profile, session, powerType, listId, metaId, searc
  if (castDisabledReason) {
  appendDisabledReasonPill(controls, castDisabledReason, { before: castBtn });
  }
+ if (!isActorBuildLocked()) {
  ownedControl(controls, "Remove", p.name, () => removeKnownPower(p.name));
+ }
  }
 }
 function renderPowerManager(profile, session) {
+ const buildLocked = isActorBuildLocked();
+ const openForceBtn = getElementById("openForcePowerCatalog");
+ const openTechBtn = getElementById("openTechPowerCatalog");
+ if (openForceBtn) openForceBtn.hidden = buildLocked;
+ if (openTechBtn) openTechBtn.hidden = buildLocked;
  const casting = castingStats(profile, session);
  const forceTab = getElementById("forcePowerTab");
  const techTab = getElementById("techPowerTab");
@@ -3042,6 +3052,7 @@ function _renderPowerLibraryInner() {
  if (typeof renderPowerLibraryShell === "function") return renderPowerLibraryShell();
 }
 function openPowerLibrary(type, trigger = null) {
+ if (isActorBuildLocked()) return;
  const capturedTrigger = trigger || (typeof document !== "undefined" ? document.activeElement : null) || null;
  const deps = [];
  if (typeof buildLibraryTaxonomyTree !== "function" && typeof loadLazyScript === "function") {

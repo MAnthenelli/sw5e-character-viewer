@@ -1,5 +1,13 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (8S.5b2) — v2073 (2026-12-20)
+
+- application/character-audit.js: Added direct isActorBuildLocked() guards to promptCombatOptionGrant(), promptClassOptionGrant(), and openImpermeableSuitPicker().
+- application/collections.js: Updated #invMobileSettingsToggle lead label to 'Gear settings' when build-locked so it matches the omitted Credits controls.
+- styles/sheet.css: Extended .binderHeaderMetaRow grid-column: 1 / -1 rule to class-emblem header layouts (New parallel CSS: 0), fixing 360px starfield vertical letter-wrapping on 'Manage character'.
+- tests/chromium/phase7-pass7-17j.cjs & tests/invariants/phase7-pass7-17j.cjs: Removed conditional E2E skips in 8s_5b2 finnCheck, asserted manInfo and mobile toggle label parity, added 1280px starfield and 360px light screenshots, and added static/VM no-op invariants for the 3 character-audit.js pickers.
+- application/state.js, sw.js, docs/pass-history.md, docs/pass-schedule.md: Bumped version to v2073 and advanced Next Scheduled Pass to Pass 8S.5c (v2073 -> v2074).
+
 ## Audit Hotfix (8S.5b) — v2068 (2026-12-20)
 
 - Added structural registerShowcaseDemoClearedListener() hook across all 6 non-exitShowcaseDemo transition sites in application/state.js plus leftBtn guard in application/viewer.js so switching/creating/closing characters clears stale showcase appearance closures.

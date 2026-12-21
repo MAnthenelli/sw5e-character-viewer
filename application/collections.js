@@ -492,6 +492,7 @@ function resolveChoiceWithAutoUnlock(kind, targetName, profile = null, session =
  return resolvePrerequisiteChain(kind, targetName, profile, session, opts);
 }
 function openFeatChoiceDialog(rule, trigger, onConfirm, existing = null) {
+ if (isActorBuildLocked()) return;
  const abOpts = featAbilityOptions(rule);
  const choiceKind = featChoiceKind(rule);
  const choiceSpec = (rule?.choiceSpec && (rule.choiceSpec.count || 1) <= 1) ? rule.choiceSpec : null;
@@ -814,6 +815,7 @@ function openFeatChoiceDialog(rule, trigger, onConfirm, existing = null) {
  dialog.showModal();
 }
 function addFeatChain(rule, chainRes, picked, source = "Added in viewer", onDone = null, trigger = null) {
+ if (isActorBuildLocked()) return;
  if (!rule || !chainRes || !Array.isArray(chainRes.chain) || !chainRes.chain.length) {
   return addFeatWithChoices(rule, picked, source, onDone, trigger);
  }
@@ -864,6 +866,7 @@ function addFeatChain(rule, chainRes, picked, source = "Added in viewer", onDone
  }
 }
 function addFeatWithChoices(rule, picked, source = "Added in viewer", onDone = null, trigger = null) {
+ if (isActorBuildLocked()) return;
  update("Added " + rule.name, (next, prof) => {
   next.feats.push({
    name: rule.name,
@@ -890,6 +893,7 @@ function addFeatWithChoices(rule, picked, source = "Added in viewer", onDone = n
  }
 }
 function applyFeatChoiceUpdate(idx, rule, picked, onDone = null, trigger = null) {
+ if (isActorBuildLocked()) return;
  update("Updated " + rule.name + " choice", (next, prof) => {
   const target = next.feats[idx];
   if (!target) return;
@@ -971,8 +975,9 @@ function closeInventoryOverflowMenu(opts = null) {
  }
 }
 function buildInventoryOverflowActions(item, rule, impSpec, itemTw, profile, triggerBtn) {
+ const buildLocked = isActorBuildLocked();
  const actions = [];
- if (!profile?.isStatblock && typeof openElementOverrideDialog === "function") {
+ if (!buildLocked && !profile?.isStatblock && typeof openElementOverrideDialog === "function") {
   const ovLabel = itemTw?.hasAny ? "Override *" : "Override";
   actions.push({
    id: "override",
@@ -990,7 +995,7 @@ function buildInventoryOverflowActions(item, rule, impSpec, itemTw, profile, tri
    }
   });
  }
- if (impSpec && typeof openImpermeableSuitPicker === "function") {
+ if (!buildLocked && impSpec && typeof openImpermeableSuitPicker === "function") {
   const suitsLabel = "Suits (" + impSpec.selected.length + "/" + impSpec.count + ")";
   actions.push({
    id: "suits",
@@ -1029,17 +1034,19 @@ function buildInventoryOverflowActions(item, rule, impSpec, itemTw, profile, tri
    }
   })
  });
- actions.push({ separator: true });
- actions.push({
-  id: "remove",
-  label: "Remove",
-  ariaLabel: "Remove " + item.name,
-  className: "invOverflowItem invOverflowItem--danger",
-  restoreFocusToList: true,
-  onSelect: () => update("Removed " + item.name, next => {
-   next.equipped = next.equipped.filter(entry => entry.id !== item.id);
-  })
- });
+ if (!buildLocked) {
+  actions.push({ separator: true });
+  actions.push({
+   id: "remove",
+   label: "Remove",
+   ariaLabel: "Remove " + item.name,
+   className: "invOverflowItem invOverflowItem--danger",
+   restoreFocusToList: true,
+   onSelect: () => update("Removed " + item.name, next => {
+    next.equipped = next.equipped.filter(entry => entry.id !== item.id);
+   })
+  });
+ }
  return actions;
 }
 function openInventoryOverflowMenu(triggerBtn, item, actions, focusMode = "first") {
@@ -1416,8 +1423,13 @@ return strip;
 }
 let _invMobileSettingsOpen = false;
 function renderCollections(profile, session) {
-closeInventoryOverflowMenu();
-const inventory = getElementById("carriedItemList");
+ closeInventoryOverflowMenu();
+ const buildLocked = isActorBuildLocked();
+ const openItemBtn = getElementById("openItemCatalog");
+ const openFeatBtn = getElementById("openFeatCatalog");
+ if (openItemBtn) openItemBtn.hidden = buildLocked;
+ if (openFeatBtn) openFeatBtn.hidden = buildLocked;
+ const inventory = getElementById("carriedItemList");
 const feats = getElementById("ownedFeatList");
 const meta = getElementById("inventoryMeta");
 inventory.replaceChildren();
@@ -1438,7 +1450,7 @@ const crBal = Number.isFinite(session.credits) && session.credits > 0 ? Math.flo
 const mTog = Object.assign(document.createElement("button"), { type: "button", id: "invMobileSettingsToggle", className: "invMobileSettingsToggle" });
 mTog.setAttribute("aria-expanded", String(_invMobileSettingsOpen));
 mTog.setAttribute("aria-controls", "invSecondarySettings");
-appendText(mTog, "span", "Gear & credits").className = "invMobileSettingsLead";
+appendText(mTog, "span", buildLocked ? "Gear settings" : "Gear & credits").className = "invMobileSettingsLead";
 appendText(mTog, "span", cs.carried + "/" + cs.capacity + " lb · " + crBal.toLocaleString() + " cr" + loadTag).className = "invMobileSettingsSummary muted";
 const chev = appendText(mTog, "span", "▾");
 chev.className = "invMobileSettingsChevron";
@@ -1468,6 +1480,7 @@ trackBtn.setAttribute("aria-pressed", String(trackEq));
 trackBtn.addEventListener("click", () => update(trackEq ? "Disabled equipment resource consumption" : "Enabled equipment resource consumption", next => {
 next.trackEquipmentConsumption = !(next.trackEquipmentConsumption !== false);
 }));
+if (!buildLocked) {
 const credGroup = document.createElement("div");
 credGroup.className = "creditsControlGroup";
 const credWrap = appendText(credGroup, "label", "Credits");
@@ -1587,6 +1600,9 @@ spendBtn.addEventListener("click", () => runCreditDelta("spend"));
 adjustGroup.prepend(deltaInput);
 credGroup.append(adjustGroup);
 secondaryWrap.append(credGroup);
+} else {
+meta.onpointerdown = null;
+}
 meta.append(secondaryWrap);
 }
 renderInventoryLoadoutStrip(inventory, profile, session);
@@ -1723,18 +1739,22 @@ if (is2HHeldElig) {
   regripBtn.setAttribute("aria-label", lbl + " " + item.name);
  }
 }
+if (!buildLocked) {
 const qtyGroup = document.createElement("div"); qtyGroup.className = "invQtyStepper"; qtyGroup.setAttribute("role", "group"); qtyGroup.setAttribute("aria-label", "Quantity for " + item.name);
 ownedControl(qtyGroup, "−", "one fewer " + item.name, () => update("Removed 1 " + item.name, next => { const f = next.equipped.find(e => e.id === item.id); if (!f) return; if (f.quantity > 1) f.quantity--; else next.equipped = next.equipped.filter(e => e.id !== item.id); }), undefined, "qtyBtn invQtyBtn");
 const qtyVal = appendText(qtyGroup, "span", String(qtyValNum)); qtyVal.className = "invQtyVal"; qtyVal.setAttribute("aria-label", "Quantity " + qtyValNum);
 ownedControl(qtyGroup, "+", "one more " + item.name, () => update("Added 1 " + item.name, next => { const f = next.equipped.find(e => e.id === item.id); if (f) f.quantity++; }), undefined, "qtyBtn invQtyBtn");
 controls.append(qtyGroup);
+}
 const overflowBtn = document.createElement("button"); overflowBtn.type = "button"; overflowBtn.className = "invOverflowBtn";
 overflowBtn.setAttribute("aria-haspopup", "menu"); overflowBtn.setAttribute("aria-expanded", "false"); overflowBtn.setAttribute("aria-controls", "invOverflowMenu"); overflowBtn.setAttribute("aria-label", "More actions for " + item.name); overflowBtn.dataset.itemId = String(item.id || item.name);
 const dots = appendText(overflowBtn, "span", "⋯"); dots.setAttribute("aria-hidden", "true");
 const secondaryActions = buildInventoryOverflowActions(item, rule, impSpec, itemTw, profile, overflowBtn);
+if (secondaryActions.length > 0) {
 overflowBtn.addEventListener("click", ev => { ev.stopPropagation(); openInventoryOverflowMenu(overflowBtn, item, secondaryActions, "first"); });
 overflowBtn.addEventListener("keydown", ev => { if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); openInventoryOverflowMenu(overflowBtn, item, secondaryActions, ev.key === "ArrowUp" ? "last" : "first"); } });
 controls.append(overflowBtn);
+}
 }
 }
 const spRec = typeof speciesRecord === "function" ? speciesRecord(profile?.species) : null;
@@ -1746,6 +1766,7 @@ spRec.name,
 spSub,
 { readOnly: true, navKey: "species:" + normalizeName(spRec.name) }
 ));
+if (!buildLocked) {
 ownedControl(spControls, session.speciesChoice ? "Edit choice" : "Choose", spRec.name, event => {
 const fakeRule = { name: spRec.name, choiceSpec: spRec.choiceSpec, attributes: [] };
 openFeatChoiceDialog(fakeRule, event.currentTarget, picked => {
@@ -1754,6 +1775,7 @@ next.speciesChoice = picked.choice || "";
 });
 }, { choice: session.speciesChoice || "" });
 }, undefined, session.speciesChoice ? "" : "needsChoiceBtn");
+}
 }
 const featMeta = getElementById("featMeta");
 if (featMeta) {
@@ -1790,6 +1812,7 @@ feat.multiChoice?.length && feat.multiChoice.join(", "),
 feat.powersChoice?.length && feat.powersChoice.join(", ")
 ].filter(Boolean).join(" · ");
 const controls = collectionRow(feats, feat.name, sub, () => showFeat(feat.name, feat));
+if (!buildLocked) {
 if (featNeedsChoice(rule)) {
 const incomplete = typeof isFeatChoiceIncomplete === "function"
 ? isFeatChoiceIncomplete(feat, rule, profile, session)
@@ -1826,6 +1849,7 @@ if (featRule(removed?.name)?.extraChoiceSpec?.kind === "classImprovement" && !ne
 next.classImprovementEnabled = false;
 }
 }));
+}
 });
 const invCount = getElementById("inventoryTabCount");
 if (invCount) invCount.textContent = String(session.equipped.length);
@@ -3063,84 +3087,90 @@ function _renderCatalogInner(config) {
    controls = collectionRow(root, row.name, summaryText,
     () => key === "item" ? showItem(row.name) : showFeat(row.name));
   }
-  if (key === "item") {
-   const buyState = itemPurchaseState(row, session.credits, itemPriceMultiplier);
-   if (buyState.showBuy) {
-    const buyStack = document.createElement("span");
-    buyStack.className = "catalogBuyStack";
-    const buyBtn = appendText(buyStack, "button", buyState.label);
-    buyBtn.type = "button";
-    buyBtn.className = "catalogBuyBtn";
-    buyBtn.setAttribute("aria-label", "Buy " + row.name + " for " + buyState.cost.toLocaleString() + " credits");
-    buyBtn.disabled = !buyState.affordable;
-    if (!buyState.affordable && buyState.disabledReason) {
-     const shortfallEl = appendText(buyStack, "span", buyState.disabledReason);
-     shortfallEl.className = "catalogBuyShortfall";
-    }
-    controls.append(buyStack);
-    buyBtn.addEventListener("click", () => {
-     const liveCredits = Number.isFinite(app.character?.session?.credits) ? app.character.session.credits : 0;
-     const liveMult = normalizeItemShopPriceMultiplier(config.priceMultiplier);
-     const liveBuy = itemPurchaseState(row, liveCredits, liveMult);
-     if (!liveBuy.showBuy || !liveBuy.affordable) return;
-     const multSuffix = liveMult !== 1 ? (" · " + formatItemShopMultiplier(liveMult)) : "";
-     const buyMsg = appendMissingAmmoNote(
-      "Bought " + row.name + " (" + liveBuy.cost.toLocaleString() + " cr" + multSuffix + ")",
-      app.character?.session || session,
-      row
-     );
-     update(buyMsg, next => {
-      applyItemPurchase(next, row, liveMult);
-     });
-    });
-   }
-   if (isCatalogAddAndEquipEligible(row)) {
-    ownedControl(controls, "Add & Equip", row.name, event => {
-     const liveSession = app.character?.session || session;
-     const existing = Array.isArray(liveSession?.equipped)
-      ? liveSession.equipped.find(entry => entry.name === row.name)
-      : null;
-     confirmEquipWithSwaps({
-      session: liveSession,
-      itemName: row.name,
-      rule: row,
-      excludeItemId: existing ? existing.id : null,
-      trigger: event?.currentTarget || null,
-      confirmLabel: "Add & equip",
-      onConfirm: conflicts => {
-       const swappedNames = (conflicts || []).map(c => c.name).filter(Boolean);
-       const baseMsg = swappedNames.length
-        ? ("Added & equipped " + row.name + " (unequipped " + swappedNames.join(", ") + ")")
-        : ("Added & equipped " + row.name);
-       const msg = appendMissingAmmoNote(baseMsg, app.character?.session || liveSession, row);
-       update(msg, next => {
-        addAndEquipEquipmentEntry(next, row.name, row);
-       });
-      }
-     });
-    }, undefined, "catalogAddEquipBtn");
-   }
-  }
-  const label = ownedBlocked ? "Owned" : canAutoUnlock ? "Add + Prereq" : prereqBlocked ? "Locked" : (present && key === "item" ? "Add another" : "Add");
-  const button = ownedControl(controls, label, row.name, event => {
+  const catalogBuildLocked = isActorBuildLocked();
+  if (!catalogBuildLocked) {
    if (key === "item") {
-    const addMsg = appendMissingAmmoNote("Added " + row.name, app.character?.session || session, row);
-    update(addMsg, next => {
-     addEquipmentEntry(next, row.name);
-    });
-   } else if (canAutoUnlock) {
-    openFeatChoiceDialog(row, event.currentTarget, picked => {
-     addFeatChain(row, chain, picked, "Added in viewer", null, event.currentTarget);
-    });
-   } else {
-    openFeatChoiceDialog(row, event.currentTarget, picked => {
-     addFeatWithChoices(row, picked, "Added in viewer", null, event.currentTarget);
-    });
+    const buyState = itemPurchaseState(row, session.credits, itemPriceMultiplier);
+    if (buyState.showBuy) {
+     const buyStack = document.createElement("span");
+     buyStack.className = "catalogBuyStack";
+     const buyBtn = appendText(buyStack, "button", buyState.label);
+     buyBtn.type = "button";
+     buyBtn.className = "catalogBuyBtn";
+     buyBtn.setAttribute("aria-label", "Buy " + row.name + " for " + buyState.cost.toLocaleString() + " credits");
+     buyBtn.disabled = !buyState.affordable;
+     if (!buyState.affordable && buyState.disabledReason) {
+      const shortfallEl = appendText(buyStack, "span", buyState.disabledReason);
+      shortfallEl.className = "catalogBuyShortfall";
+     }
+     controls.append(buyStack);
+     buyBtn.addEventListener("click", () => {
+      if (isActorBuildLocked()) return;
+      const liveCredits = Number.isFinite(app.character?.session?.credits) ? app.character.session.credits : 0;
+      const liveMult = normalizeItemShopPriceMultiplier(config.priceMultiplier);
+      const liveBuy = itemPurchaseState(row, liveCredits, liveMult);
+      if (!liveBuy.showBuy || !liveBuy.affordable) return;
+      const multSuffix = liveMult !== 1 ? (" · " + formatItemShopMultiplier(liveMult)) : "";
+      const buyMsg = appendMissingAmmoNote(
+       "Bought " + row.name + " (" + liveBuy.cost.toLocaleString() + " cr" + multSuffix + ")",
+       app.character?.session || session,
+       row
+      );
+      update(buyMsg, next => {
+       applyItemPurchase(next, row, liveMult);
+      });
+     });
+    }
+    if (isCatalogAddAndEquipEligible(row)) {
+     ownedControl(controls, "Add & Equip", row.name, event => {
+      if (isActorBuildLocked()) return;
+      const liveSession = app.character?.session || session;
+      const existing = Array.isArray(liveSession?.equipped)
+       ? liveSession.equipped.find(entry => entry.name === row.name)
+       : null;
+      confirmEquipWithSwaps({
+       session: liveSession,
+       itemName: row.name,
+       rule: row,
+       excludeItemId: existing ? existing.id : null,
+       trigger: event?.currentTarget || null,
+       confirmLabel: "Add & equip",
+       onConfirm: conflicts => {
+        const swappedNames = (conflicts || []).map(c => c.name).filter(Boolean);
+        const baseMsg = swappedNames.length
+         ? ("Added & equipped " + row.name + " (unequipped " + swappedNames.join(", ") + ")")
+         : ("Added & equipped " + row.name);
+        const msg = appendMissingAmmoNote(baseMsg, app.character?.session || liveSession, row);
+        update(msg, next => {
+         addAndEquipEquipmentEntry(next, row.name, row);
+        });
+       }
+      });
+     }, undefined, "catalogAddEquipBtn");
+    }
    }
-  });
-  button.disabled = disabled;
-  if (prereqBlocked && statusReason) {
-   appendDisabledReasonPill(controls, statusReason, { before: button, dedupeRoot: controls.parentElement });
+   const label = ownedBlocked ? "Owned" : canAutoUnlock ? "Add + Prereq" : prereqBlocked ? "Locked" : (present && key === "item" ? "Add another" : "Add");
+   const button = ownedControl(controls, label, row.name, event => {
+    if (isActorBuildLocked()) return;
+    if (key === "item") {
+     const addMsg = appendMissingAmmoNote("Added " + row.name, app.character?.session || session, row);
+     update(addMsg, next => {
+      addEquipmentEntry(next, row.name);
+     });
+    } else if (canAutoUnlock) {
+     openFeatChoiceDialog(row, event.currentTarget, picked => {
+      addFeatChain(row, chain, picked, "Added in viewer", null, event.currentTarget);
+     });
+    } else {
+     openFeatChoiceDialog(row, event.currentTarget, picked => {
+      addFeatWithChoices(row, picked, "Added in viewer", null, event.currentTarget);
+     });
+    }
+   });
+   button.disabled = disabled;
+   if (prereqBlocked && statusReason) {
+    appendDisabledReasonPill(controls, statusReason, { before: button, dedupeRoot: controls.parentElement });
+   }
   }
  }
  const titleCase = key === "item" ? "Item" : "Feat";
@@ -3248,6 +3278,7 @@ function wireCollections() {
   }
   let _catalogTrigger = null;
   getElementById("open" + cap + "Catalog").addEventListener("click", event => {
+   if (isActorBuildLocked()) return;
    _catalogTrigger = event?.currentTarget || getElementById("open" + cap + "Catalog");
    const openNow = () => {
     search.value = "";

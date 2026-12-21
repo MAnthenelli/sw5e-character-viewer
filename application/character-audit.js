@@ -2397,11 +2397,13 @@ function resolveRuleElementChoices(element, { trigger = null, onComplete = null,
 }
 
 function promptCombatOptionGrant(optionName, trigger = null, onDone = null) {
+  if (isActorBuildLocked()) return;
   const isMastery = Boolean(fightingMasteryRule(optionName));
   resolveRuleElementChoices({ kind: isMastery ? "fightingMastery" : "fightingStyle", name: optionName }, { trigger, onComplete: onDone, forceEdit: true });
 }
 
 function promptClassOptionGrant(optionName, trigger = null, onDone = null) {
+  if (isActorBuildLocked()) return;
   resolveRuleElementChoices({ kind: "customization", name: optionName }, { trigger, onComplete: onDone, forceEdit: true });
 }
 
@@ -5514,6 +5516,7 @@ function auditCharacterCompleteness(profile, session, opts = {}) {
 }
 
 function openArchetypePickerModal(trigger, onDone = null, targetClassName = null) {
+  if (isActorBuildLocked()) return;
   if (!app.character) return;
   if (typeof SW5E_ARCHETYPES === "undefined" && typeof ensureLazyCatalogs === "function") {
     return ensureLazyCatalogs(["archetypes"]).then(() => openArchetypePickerModal(trigger, onDone, targetClassName));
@@ -6320,6 +6323,7 @@ function forceAffinitySummary(opt, profile, session) {
 }
 
 function openForceAffinityPicker(trigger, onComplete) {
+  if (isActorBuildLocked()) return;
   if (!app.character) return;
   const { profile, session } = app.character;
   const cur = session.forceAffinity || "";
@@ -6354,6 +6358,7 @@ function openForceAffinityPicker(trigger, onComplete) {
 }
 
 function openChannelForcePicker(trigger, onComplete) {
+  if (isActorBuildLocked()) return;
   if (!app.character) return;
   const { profile, session } = app.character;
   const cur = session.channelForceChoice || "";
@@ -6398,6 +6403,7 @@ function openChannelForcePicker(trigger, onComplete) {
 }
 
 function openClassCapstonePicker(trigger, onComplete) {
+  if (isActorBuildLocked()) return;
   if (!app.character) return;
   const { profile, session } = app.character;
   const capEntry = characterClasses(profile, session).find(c => c.levels >= 20);
@@ -6458,6 +6464,7 @@ function openClassCapstonePicker(trigger, onComplete) {
 }
 
 function openSignaturePowerPicker(trigger, onComplete) {
+  if (isActorBuildLocked()) return;
   if (!app.character) return;
   if (typeof SW5E_POWERS === "undefined" && typeof ensureLazyCatalogs === "function") {
     return ensureLazyCatalogs(["powers"]).then(() => openSignaturePowerPicker(trigger, onComplete));
@@ -6528,6 +6535,7 @@ function impermeableSuitChoiceSpec(item, rule) {
 }
 
 function openImpermeableSuitPicker(itemId, trigger, onDone = null) {
+  if (isActorBuildLocked()) return;
   if (!app.character) return;
   const { session } = app.character;
   const item = (session.equipped || []).find(i => i.id === itemId);

@@ -2195,6 +2195,7 @@ function _lvlCreateSymmetryRow({
 }
 
 function openCharacterLeveler(trigger = null) {
+  if (isActorBuildLocked()) return;
   if (typeof app === "undefined" || !app?.character) return;
   _levelerTrigger = trigger || document.activeElement || null;
   _levelerExpandedPickers.clear();

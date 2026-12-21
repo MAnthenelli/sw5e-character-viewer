@@ -2423,6 +2423,7 @@ function _ensureCompanionModal() {
 
   wireDialogDismissal(dlg, getElementById("closeCompanionModal"));
   getElementById("compModeSwitchBtn")?.addEventListener("click", () => {
+    if (isActorBuildLocked(_compEphemeralOwner || undefined)) return;
     const nextMode = _compModalMode === "play" ? "manage" : "play";
     _compModalMode = nextMode;
     _renderCompanionModal({ focusFallbackId: "compModeSwitchBtn" });
@@ -2468,6 +2469,7 @@ function _ensureCompanionModal() {
 }
 
 function _compAttachFromStatblock(sb, opts = {}) {
+  if (isActorBuildLocked(_compEphemeralOwner || undefined)) return;
   if (!app?.character || app.character.profile?.isStatblock) return;
   const pcLevel = Math.max(1, Number(app.character.profile?.level) || 1);
   const rec = createCompanionRecord(sb, {
@@ -2795,7 +2797,8 @@ function _compBuildPortraitSlot(comp, opts = {}) {
   artSlot.className = "compRunnerArt";
   artSlot.dataset.companionId = String(comp.id || "");
   artSlot.dataset.portraitKey = JSON.stringify(comp.portrait || compArt?.src || "");
-  artSlot.dataset.portraitReadOnly = readOnly ? "true" : "false";
+  const effectiveReadOnly = Boolean(readOnly || isActorBuildLocked(_compEphemeralOwner || undefined));
+  artSlot.dataset.portraitReadOnly = effectiveReadOnly ? "true" : "false";
   const artVisual = (compArt && compArt.isPortraitConfigured)
     ? createPortraitElement(compArt, { variant: "companionSheet", decorative: true })
     : (compArt
@@ -2806,7 +2809,7 @@ function _compBuildPortraitSlot(comp, opts = {}) {
           })
         : null);
   if (artVisual) {
-    if (readOnly) {
+    if (effectiveReadOnly) {
       artSlot.append(artVisual);
     } else {
       const portraitBtn = document.createElement("button");
@@ -2908,9 +2911,10 @@ function _renderCompanionModal(renderOpts = {}) {
     _activeCompanionId = "";
   }
 
-  // Resolve effective mode: Play View when companions exist & mode === "play" (or ephemeral playOnly), else Manage
+  // Resolve effective mode: Play View when companions exist & mode === "play" (or build-locked / ephemeral playOnly), else Manage
   const isEphemeralPlayOnly = Boolean(ephemeralOwner && ephemeralOwner.playOnly !== false);
-  const effectiveMode = (companions.length && (isEphemeralPlayOnly || _compModalMode === "play")) ? "play" : "manage";
+  const isBuildLocked = Boolean(isEphemeralPlayOnly || isActorBuildLocked(ephemeralOwner || undefined));
+  const effectiveMode = (companions.length && (isBuildLocked || _compModalMode === "play")) ? "play" : "manage";
   dlg.dataset.companionMode = effectiveMode;
   dlg.dataset.companionEphemeral = ephemeralOwner ? "true" : "false";
 
@@ -2927,7 +2931,7 @@ function _renderCompanionModal(renderOpts = {}) {
     }
   }
   if (modeBtn) {
-    modeBtn.hidden = !companions.length || isEphemeralPlayOnly;
+    modeBtn.hidden = !companions.length || isBuildLocked;
     if (!modeBtn.hidden) {
       modeBtn.textContent = effectiveMode === "play" ? "Manage & Traits" : "← Play View";
       modeBtn.setAttribute("aria-label", effectiveMode === "play" ? "Switch to Manage & Traits view" : "Return to Companion Play View");
@@ -3043,6 +3047,10 @@ function _renderCompanionModal(renderOpts = {}) {
 
   // ── MANAGE MODE: Attach Toolbar, Build Grants, Scaling & Setup, and Traits ──
   body.replaceChildren();
+  if (isBuildLocked) {
+    appendText(body, "p", "Companion management is locked on this demo sheet.").className = "muted";
+    return;
+  }
   // ── 1. Top Attach Toolbar ──
   const toolbar = appendText(body, "div", "");
   toolbar.className = "compAttachBar row wrap";
@@ -4365,6 +4373,7 @@ function _renderCompanionTraitPicker(compId) {
 }
 
 function openCompanionTraitPickerModal(compId, trigger = null, opts = {}) {
+  if (isActorBuildLocked(_compEphemeralOwner || undefined)) return Promise.resolve();
   const dlg = _ensureCompanionTraitPickerModal();
   dlg._trigger = trigger || document.activeElement || null;
   dlg._onClose = typeof opts?.onClose === "function" ? opts.onClose : null;
@@ -4380,6 +4389,7 @@ function _openCompanionTraitPicker(compId, trigger = null, opts = {}) {
 }
 
 function openCompanionTraitChoicePicker(compId, traitId, trigger = null, opts = {}) {
+  if (isActorBuildLocked(_compEphemeralOwner || undefined)) return Promise.resolve();
   if (!app?.character || app.character.profile?.isStatblock) return Promise.resolve();
   const needAudit = typeof SW5E_ALL_TOOLS === "undefined" || typeof SW5E_LANGUAGES === "undefined";
   const loadAudit = needAudit
@@ -4506,7 +4516,10 @@ function openCompanionsModal(trigger = null, opts = {}) {
   } else if (!opts?.preserveOrigin) {
     _compEphemeralOwner = null;
   }
+  const ownerLocked = isActorBuildLocked(_compEphemeralOwner || undefined);
   if (!_compEphemeralOwner && (!app?.character || app.character.profile?.isStatblock)) return;
+  const ownerCompanionsCheck = _compEphemeralOwner ? _compEphemeralOwner.session?.companions : app?.character?.session?.companions;
+  if (ownerLocked && !(Array.isArray(ownerCompanionsCheck) && ownerCompanionsCheck.length)) return;
   const dlg = _ensureCompanionModal();
   if (opts?.preserveOrigin && _compOriginTrigger) {
     dlg._trigger = _compOriginTrigger;
@@ -4521,7 +4534,9 @@ function openCompanionsModal(trigger = null, opts = {}) {
   if (opts?.companionId) {
     _activeCompanionId = String(opts.companionId);
   }
-  if (opts?.mode === "manage" || opts?.focusGrantSource || opts?.focusGrantKind) {
+  if (ownerLocked) {
+    _compModalMode = "play";
+  } else if (opts?.mode === "manage" || opts?.focusGrantSource || opts?.focusGrantKind) {
     _compModalMode = "manage";
   } else if (opts?.mode === "play") {
     _compModalMode = "play";
@@ -4561,6 +4576,7 @@ function openCompanionsModal(trigger = null, opts = {}) {
 }
 
 async function openCompanionItemPicker(companionId, triggerEl = null) {
+  if (isActorBuildLocked(_compEphemeralOwner || undefined)) return;
   try { await ensureLazyCatalogs(["equipment"]); } catch { /* ignore */ }
   const getLiveComp = () => (app.character?.session?.companions || []).find(c => c?.id === companionId) || null;
   const comp = getLiveComp();

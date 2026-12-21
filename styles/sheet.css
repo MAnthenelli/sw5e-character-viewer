@@ -19925,7 +19925,8 @@ body[data-theme="ship-hud"]::before {
   column-gap: 8px;
   row-gap: 2px;
 }
-[data-header-decorators~="class-emblem"] .binderHeaderLead:has(> #binderClassEmblem:not([hidden])) .binderHeaderMeta {
+[data-header-decorators~="class-emblem"] .binderHeaderLead:has(> #binderClassEmblem:not([hidden])) .binderHeaderMeta,
+[data-header-decorators~="class-emblem"] .binderHeaderLead:has(> #binderClassEmblem:not([hidden])) .binderHeaderMetaRow {
   grid-column: 1 / -1;
 }
 [data-header-decorators~="class-emblem"]:not([data-header-decorators~="telemetry-bar"]) main > .top {

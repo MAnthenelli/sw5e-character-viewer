@@ -1891,8 +1891,8 @@ function _syncShowcaseDemoBar() {
 }
 function _buildShowcaseCompanionOwner() {
  return {
-  profile: app.character?.profile,
-  session: app.character?.session,
+  get profile() { return app.character?.profile; },
+  get session() { return app.character?.session; },
   playOnly: true,
   hostMutate: (label, changeFn) => {
    if (typeof changeFn === "function" && app.character?.session) {
@@ -3571,7 +3571,7 @@ function renderCompanionBar(profile, session) {
  }
  const companions = Array.isArray(session?.companions) ? session.companions : [];
  const grants = resolveCombatEffects(profile, session)?.companionGrants || [];
- if (!companions.length && !grants.length) {
+ if (!companions.length && (isActorBuildLocked() || !grants.length)) {
   bar.hidden = true;
   bar.replaceChildren();
   return;
@@ -3641,7 +3641,7 @@ function renderCompanionBar(profile, session) {
    openCompanionsShell(ev.currentTarget, { companionId: c.id, mode: "play" });
   });
  }
- if (!isShowcaseDemoMounted()) {
+ if (!isActorBuildLocked()) {
   const manageBtn = appendText(bar, "button", companions.length ? "Manage" : "Attach companion");
   manageBtn.type = "button";
   manageBtn.id = "openCompanionBarBtn";

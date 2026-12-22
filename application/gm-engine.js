@@ -15794,9 +15794,24 @@ function grantGmExtraAction(combatantId, opts = {}) {
   if (!enc || typeof transactGmEncounter !== "function") return null;
   const target = enc.combatants.find(c => c && c.id === combatantId);
   if (!target) return { ok: false, reason: "combatant-not-found" };
-  const preview = grantGmExtraActionPure(enc, combatantId, opts);
-  if (!preview || !preview.ok) return preview;
-  const label = opts.label || ((preview.resourceSpent ? "Action Surge: +1 Action" : "Grant +1 Action") + " (" + target.name + ")");
+  const gate = canGmUseActionZone(target, "extraAction", {
+    force: opts.force === true,
+    checkResource: opts.spendResource !== false
+  });
+  if (!gate.allowed && opts.force !== true) {
+    return {
+      ok: false,
+      reason: gate.reason || "extra-action-unavailable",
+      unlockHint: gate.unlockHint || "",
+      tooltip: gate.tooltip || "",
+      combatantId: target.id,
+      granted: 0,
+      turnEconomy: _gmEngineClone(_gmEnsureTurnEconomy(target)),
+      economy: gate.economy
+    };
+  }
+  const willSpendPool = opts.spendResource !== false && Boolean(String(opts.resourceId || gate.economy?.extraActionPoolId || "").trim());
+  const label = opts.label || ((willSpendPool ? "Action Surge: +1 Action" : "Grant +1 Action") + " (" + target.name + ")");
   let result = null;
   transactGmEncounter(label, draft => {
     result = grantGmExtraActionPure(draft, combatantId, Object.assign({}, opts, { _inPlace: true }));

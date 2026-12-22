@@ -1505,7 +1505,7 @@ function _playerInitBuildOverridesMenu(econ, opts) {
 }
 
 function _playerInitBuildEconPills(econ, opts) {
-  const { isMainSheet, canMutate, onActionSurge, onSwitchMultiattackBranch, attackForgoGrants, onForgoAttack } = opts;
+  const { isMainSheet, canMutate, onSwitchMultiattackBranch } = opts;
   const frag = document.createDocumentFragment();
   const setId = (el, id) => { if (isMainSheet && id) el.id = id; };
 
@@ -1660,76 +1660,6 @@ function _playerInitBuildEconPills(econ, opts) {
     const moveText = moveParts.length > 1 ? (moveParts[0] + " (" + moveParts.slice(1).join(" · ") + ")") : moveParts[0];
     moveChip.append(_playerInitMakeGlyph("move"), document.createTextNode(moveText));
     frag.append(moveChip);
-  }
-
-  // 5b. Inline attack-sacrifice movement chooser (actionGrant.attackForgo + optional Bonus Action upgrade)
-  if (canMutate && onForgoAttack && Array.isArray(attackForgoGrants) && attackForgoGrants.length && econ && !econ.lockedOut) {
-    const availAttacks = econ.attackActionActive
-      ? Math.max(0, Number(econ.attacksRemainingInAction) || 0)
-      : (econ.canAction ? Math.max(1, Number(econ.attacksPerAction) || 1) : 0);
-    for (const fg of attackForgoGrants) {
-      if (!fg || !fg.attackForgo) continue;
-      const af = fg.attackForgo;
-      const movePer = Math.max(0, Number(af.movePerAttackFeet) || 0);
-      const noOa = Boolean(af.noOpportunityAttacks);
-      const canUseBonusUp = Boolean(fg.bonusUpgrade && econ.canBonus);
-      const counts = [];
-      if (availAttacks > 0) {
-        if (af.maxAttacks === "all") {
-          counts.push(availAttacks);
-        } else if (typeof af.maxAttacks === "number" && Number.isFinite(af.maxAttacks)) {
-          const cap = Math.min(availAttacks, Math.max(1, Math.trunc(af.maxAttacks)));
-          for (let n = 1; n <= cap; n++) counts.push(n);
-        } else {
-          for (let n = 1; n <= availAttacks; n++) counts.push(n);
-        }
-      }
-      if (!counts.length && !canUseBonusUp) continue;
-      const strip = document.createElement("div");
-      strip.className = "gmEconMultiattackStrip";
-      strip.setAttribute("role", "group");
-      strip.setAttribute("aria-label", fg.title);
-      strip.dataset.playerEconAttackForgoStrip = fg.id;
-      for (const n of counts) {
-        const gain = n * movePer;
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "gmEconSlotBtn is-gold";
-        btn.dataset.playerAttackForgo = fg.id;
-        btn.dataset.playerAttackForgoCount = String(n);
-        btn.textContent = fg.name + " −" + n + " Atk (+" + gain + " ft)";
-        btn.addEventListener("click", () => onForgoAttack(fg, n, false));
-        strip.append(btn);
-      }
-      if (canUseBonusUp) {
-        const bBtn = document.createElement("button");
-        bBtn.type = "button";
-        bBtn.className = "gmEconSlotBtn is-gold";
-        bBtn.dataset.playerAttackForgoBonus = fg.id;
-        bBtn.textContent = fg.name + " (Bonus · +" + fg.bonusUpgrade.moveFeet + " ft)";
-        bBtn.addEventListener("click", () => onForgoAttack(fg, 1, true));
-        strip.append(bBtn);
-      }
-      if (noOa || fg.bonusUpgrade?.noOpportunityAttacks) {
-        const oaTag = document.createElement("span");
-        oaTag.className = "gmEconStatusPill";
-        oaTag.textContent = "No opportunity attacks";
-        strip.append(oaTag);
-      }
-      frag.append(strip);
-    }
-  }
-
-  // 6. Conditional Action Surge button
-  if (canMutate && onActionSurge && econ?.hasExtraActionFeature && econ.canGrantExtraActionThisTurn) {
-    const surgeBtn = document.createElement("button");
-    surgeBtn.type = "button";
-    setId(surgeBtn, "playerEconActionSurgeBtn");
-    surgeBtn.className = "gmEconSlotBtn is-gold";
-    surgeBtn.dataset.playerEconSlot = "extraAction";
-    surgeBtn.textContent = "Action Surge (+1 Action · " + econ.extraActionUsesRemaining + "/" + econ.extraActionUsesMax + ")";
-    surgeBtn.addEventListener("click", () => onActionSurge(econ));
-    frag.append(surgeBtn);
   }
 
   // 6b. Readied Action non-interactive status pill (Pass M7p.49h: Ready unified in #openStandardActions; Trigger in #reaction)
@@ -2603,40 +2533,12 @@ function renderPlayerInitiativeBarImpl(profile, session) {
   row2.append(_playerInitBuildEconPills(econ, {
     isMainSheet,
     canMutate,
-    onActionSurge: econObj => {
-      update("Action Surge (+1 Action)", next => {
-        if (!next.playerCombat?.active) return;
-        if (econObj.extraActionPoolId) {
-          next.spent = next.spent || {};
-          next.spent[econObj.extraActionPoolId] = (Number(next.spent[econObj.extraActionPoolId]) || 0) + 1;
-        }
-        next.playerCombat.turnEconomy = spendActorTurnSlotPure(next.playerCombat.turnEconomy, "extraAction").turnEconomy;
-      });
-    },
     onSwitchMultiattackBranch: (branchId, branchLabel) => {
       if (typeof selectActorMultiattackBranchPure !== "function") return;
       update("Switched Multiattack: " + branchLabel, (next, prof) => {
         if (!next.playerCombat?.active) return;
         const res = selectActorMultiattackBranchPure(prof || profile, next.playerCombat.turnEconomy, branchId, { spendAction: false });
         if (res.ok) next.playerCombat.turnEconomy = res.turnEconomy;
-      });
-    },
-    attackForgoGrants,
-    onForgoAttack: (fg, count, useBonusUpgrade) => {
-      const af = fg.attackForgo || {};
-      const movePer = useBonusUpgrade ? (fg.bonusUpgrade?.moveFeet || af.movePerAttackFeet || 10) : (af.movePerAttackFeet || 10);
-      const noOa = useBonusUpgrade ? Boolean(fg.bonusUpgrade?.noOpportunityAttacks) : Boolean(af.noOpportunityAttacks);
-      const gain = useBonusUpgrade ? movePer : (count * movePer);
-      const toast = fg.title + (useBonusUpgrade ? " (Bonus" : (" (−" + count + " Atk")) + " · +" + gain + " ft" + (noOa ? " · No opportunity attacks" : "") + ")";
-      update(toast, (next, prof) => {
-        if (!next.playerCombat?.active) return;
-        spendPlayerCombatTurnSlotPure(prof || profile, next, "attackForgo", {
-          attackForgo: af,
-          count,
-          movePerAttackFeet: movePer,
-          noOpportunityAttacks: noOa,
-          useBonusUpgrade: Boolean(useBonusUpgrade)
-        });
       });
     }
   }));
@@ -2685,6 +2587,7 @@ function _playerInitIsWeaponOrAttackRow(row, econ = null) {
     }
     return false;
   }
+  if (row.dataset?.attackForgo === "true") return true;
   if (row.querySelector(".actionCalcBtn") || row.querySelector("[data-sb-attack-btn]")) return true;
   const ak = String(row.dataset.actionKey || "");
   if (ak.startsWith("weapon:") || ak.startsWith("sb-attack:")) return true;
@@ -2914,6 +2817,12 @@ function applyInitiativeActionFilterToContainers(containers, opts = {}) {
   }, rxBlockedLabel);
 
   applyZone(free, row => {
+    if (!timingOnly && row.dataset?.extraActionRow === "true") {
+      if (!isOnTurn) return "Off-turn";
+      if (econ.lockedOut) return econ.surprised ? "Surprised" : (econ.lockCondition || "Locked out");
+      if (Number(econ.extraActionsGranted) >= 1) return "Used this turn";
+      if (econ.hasExtraActionFeature && Number(econ.extraActionUsesRemaining) <= 0) return "0 uses left";
+    }
     if (hasPureEval) return _evalRowForZone(row, "special");
     if (timingOnly) return "";
     if (_playerInitIsObjectInteractionRow(row)) {
@@ -6681,6 +6590,128 @@ function applyTriggerChoiceCadenceAndEffectsPure(session, model, opts = {}) {
   }
  }
  return session;
+}
+
+function openAttackForgoDialogImpl(opts = {}) {
+ const activeSurf = typeof capturePlaySurfaceContext === "function" ? capturePlaySurfaceContext() : null;
+ const profile = opts.profile || activeSurf?.profile || (typeof app !== "undefined" ? app?.character?.profile : null);
+ const session = opts.session || activeSurf?.session || (typeof app !== "undefined" ? app?.character?.session : null);
+ const afSpec = opts.attackForgo || null;
+ const rawCounts = Array.isArray(opts.counts)
+  ? opts.counts.map(n => Math.max(1, Math.trunc(Number(n) || 0))).filter(n => n >= 1)
+  : [];
+ const counts = Array.from(new Set(rawCounts)).sort((a, b) => a - b);
+ if (!afSpec || !counts.length) return null;
+
+ const title = String(opts.title || "Attack Sacrifice").trim();
+ const movePer = Math.max(0, Number(opts.movePerAttackFeet ?? afSpec.movePerAttackFeet) || 10);
+ const noOa = Boolean(opts.noOpportunityAttacks ?? afSpec.noOpportunityAttacks);
+ const availAttacks = Math.max(counts[counts.length - 1], Math.trunc(Number(opts.availAttacks) || counts[counts.length - 1]));
+ const _rawGmExec = opts.gmExecuteContext ?? activeSurf?.hostAdapter?.gmExecuteContext;
+ const gmExec = typeof _rawGmExec === "function" ? _rawGmExec() : (_rawGmExec || null);
+
+ const { dialog, form, body, note, confirm } = createModalFrame(title, opts.trigger || null, { size: "reading" });
+ confirm.type = "submit";
+ if (typeof bindDialogPlaySurfaceContext === "function") {
+  bindDialogPlaySurfaceContext(dialog, activeSurf);
+ }
+ dialog.dataset.attackForgoDialog = "true";
+
+ const introParts = [
+  "Choose how many attacks to forgo from your Attack action (" + availAttacks + " available)."
+ ];
+ if (noOa) introParts.push("Movement does not provoke opportunity attacks.");
+ note(introParts.join(" "));
+
+ const optionItems = counts.map(n => {
+  const gain = n * movePer;
+  const atkWord = n === 1 ? "attack" : "attacks";
+  return {
+   count: n,
+   gain,
+   label: "Forgo " + n + " " + atkWord + " (+" + gain + " ft)",
+   summary: "−" + n + " " + atkWord + " · +" + gain + " ft" + (noOa ? " · No opportunity attacks" : ""),
+   preview: "Forgo " + n + " " + atkWord + " during your Attack action to gain +" + gain + " ft of movement this turn" + (noOa ? " without provoking opportunity attacks." : ".")
+  };
+ });
+ const byLabel = new Map(optionItems.map(it => [it.label, it]));
+ let selectedCount = optionItems[0].count;
+
+ const banner = appendText(body, "div", "");
+ banner.className = "formulaBanner";
+ banner.dataset.attackForgoBanner = "true";
+ const bannerRule = appendText(banner, "span", "");
+ bannerRule.className = "formulaRule";
+ const bannerEq = appendText(banner, "span", "");
+ bannerEq.className = "formulaEq";
+
+ const chipGroup = createChoiceChipGroup({
+  options: optionItems.map(it => it.label),
+  selected: [optionItems[0].label],
+  multi: false,
+  getLabel: lbl => lbl,
+  getSummary: lbl => byLabel.get(lbl)?.summary || "",
+  getPreview: lbl => byLabel.get(lbl)?.preview || "",
+  onToggle: lbl => {
+   const it = byLabel.get(lbl);
+   if (!it) return;
+   selectedCount = it.count;
+   syncDialog();
+  },
+  profile,
+  session
+ });
+ for (const btn of (chipGroup.buttons || [])) {
+  const it = byLabel.get(btn.dataset.opt || "");
+  if (it) btn.dataset.attackForgoCount = String(it.count);
+ }
+ body.append(chipGroup.element);
+
+ const syncDialog = () => {
+  const cur = optionItems.find(it => it.count === selectedCount) || optionItems[0];
+  selectedCount = cur.count;
+  chipGroup.sync([cur.label]);
+  const atkWord = cur.count === 1 ? "Attack" : "Attacks";
+  bannerRule.textContent = "−" + cur.count + " " + atkWord + (noOa ? " · No opportunity attacks" : "");
+  bannerEq.textContent = "+" + cur.gain + " ft";
+  confirm.textContent = "Forgo " + cur.count + " " + atkWord + " (+" + cur.gain + " ft)";
+  confirm.disabled = false;
+ };
+
+ form.addEventListener("submit", ev => {
+  ev.preventDefault();
+  const cur = optionItems.find(it => it.count === selectedCount) || optionItems[0];
+  dialog.close();
+  if (gmExec && typeof gmExec.executeAttackForgo === "function") {
+   gmExec.executeAttackForgo({
+    attackForgo: afSpec,
+    count: cur.count,
+    movePerAttackFeet: movePer,
+    noOpportunityAttacks: noOa,
+    useBonusUpgrade: false,
+    title
+   });
+   return;
+  }
+  const toast = title + " (−" + cur.count + " Atk · +" + cur.gain + " ft" + (noOa ? " · No opportunity attacks" : "") + ")";
+  const runUpdate = typeof opts.update === "function" ? opts.update : (typeof update === "function" ? update : null);
+  if (runUpdate) {
+   runUpdate(toast, (next, prof) => {
+    if (!next.playerCombat?.active) return;
+    consumePlayerCombatSlotIfActive(next, prof || profile, "attackForgo", {
+     attackForgo: afSpec,
+     count: cur.count,
+     movePerAttackFeet: movePer,
+     noOpportunityAttacks: noOa,
+     useBonusUpgrade: false
+    });
+   });
+  }
+ });
+
+ syncDialog();
+ dialog.showModal();
+ return dialog;
 }
 
 function openTriggerChoiceDialogImpl(opts = {}) {

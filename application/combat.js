@@ -2430,6 +2430,8 @@ if (options.cadence) entry.dataset.cadence = String(options.cadence).trim();
 if (options.outOfCombatOnly) entry.dataset.outOfCombatOnly = "true";
 if (options.offhandAttack) entry.dataset.offhandAttack = "true";
 if (options.offhandMode) entry.dataset.offhandMode = String(options.offhandMode).trim();
+if (options.extraActionRow) entry.dataset.extraActionRow = "true";
+if (options.attackForgo) entry.dataset.attackForgo = "true";
 }
 _registerRenderedAction(options.registry || _activeRenderedActionRegistry, name, options);
 entry.className = "swAction"
@@ -4145,11 +4147,23 @@ showInfo("Second Wind", facts, classRule(profile, "Second Wind"));
 if (_figLvl >= 2) {
 const asRes = characterResources(profile, session).find(r => r.id === "actionSurge");
 const asMax = asRes?.max || 1;
+const asInCombat = Boolean(session.playerCombat?.active);
+const asGrantedThisTurn = asInCombat ? Math.max(0, Number(session.playerCombat?.turnEconomy?.extraActionsGranted) || 0) : 0;
+const asOffTurn = asInCombat && session.playerCombat?.phase === "betweenTurns";
+const asBypassState = _combatActionBypass(session, "classFeature", "Action Surge", "Action Surge", "state");
+const asBypassRes = _combatActionBypass(session, "classFeature", "Action Surge", "Action Surge", "resources");
 actionEntry(freeTarget, "Action Surge", "No action · " + (asRes?.value || 0) + "/" + asMax + " (short rest) · Take one additional action" + (asMax >= 2 ? " (max once per turn)" : ""), {
-use: () => update("Used Action Surge", next => { next.spent.actionSurge = asMax > 0 ? Math.min(asMax, (next.spent.actionSurge || 0) + 1) : ((next.spent.actionSurge || 0) + 1); }),
+extraActionRow: true,
+use: () => update(asInCombat ? "Action Surge (+1 Action)" : "Used Action Surge", next => {
+next.spent = next.spent || {};
+next.spent.actionSurge = asMax > 0 ? Math.min(asMax, (next.spent.actionSurge || 0) + 1) : ((next.spent.actionSurge || 0) + 1);
+if (next.playerCombat?.active && typeof spendActorTurnSlotPure === "function") {
+next.playerCombat.turnEconomy = spendActorTurnSlotPure(next.playerCombat.turnEconomy, "extraAction").turnEconomy;
+}
+}),
 resourceExhausted: !(asRes?.value > 0),
-bypassResources: _combatActionBypass(session, "classFeature", "Action Surge", "Action Surge", "resources"),
-disabled: (!_combatActionBypass(session, "classFeature", "Action Surge", "Action Surge", "state") && blocked) || (!_combatActionBypass(session, "classFeature", "Action Surge", "Action Surge", "resources") && !(asRes?.value > 0)),
+bypassResources: asBypassRes,
+disabled: (!asBypassState && (blocked || asOffTurn || asGrantedThisTurn >= 1)) || (!asBypassRes && !(asRes?.value > 0)),
 details: ev => {
 const facts = [["Timing", "No action required"], ["Recharge", "Short or long rest"]];
 if (openRuleElement({ kind: "classFeature", name: "Action Surge", className: "Fighter" }, ev?.currentTarget || null, { extraFacts: facts })) return;
@@ -6664,22 +6678,71 @@ const afMove = Math.max(0, Number(afSpec.movePerAttackFeet) || 10);
 const afNoOa = Boolean(afSpec.noOpportunityAttacks);
 const isBonusUpgraded = Boolean(wsUpgrade && wsUpgrade.newZone === "bonus");
 const afSurf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
-const afGmExec = afSurf?.hostAdapter?.gmExecuteContext || null;
+const _rawAfGmExec = afSurf?.hostAdapter?.gmExecuteContext;
+const afGmExec = typeof _rawAfGmExec === "function" ? _rawAfGmExec() : (_rawAfGmExec || null);
 const useBonusMode = isBonusUpgraded && effectiveZone === "bonus";
+const _computeAfCounts = econObj => {
+if (!econObj) return { avail: 1, counts: [1] };
+if (econObj.lockedOut) return { avail: 0, counts: [] };
+const avail = econObj.attackActionActive
+? Math.max(0, Number(econObj.attacksRemainingInAction) || 0)
+: (econObj.canAction ? Math.max(1, Number(econObj.attacksPerAction) || 1) : 0);
+if (avail <= 0) return { avail: 0, counts: [] };
+const out = [];
+if (afSpec.maxAttacks === "all") {
+out.push(avail);
+} else if (typeof afSpec.maxAttacks === "number" && Number.isFinite(afSpec.maxAttacks)) {
+const cap = Math.min(avail, Math.max(1, Math.trunc(afSpec.maxAttacks)));
+for (let n = 1; n <= cap; n++) out.push(n);
+} else {
+for (let n = 1; n <= avail; n++) out.push(n);
+}
+return { avail, counts: out };
+};
 if (afGmExec && typeof afGmExec.executeAttackForgo === "function") {
-useHandler = () => {
+useHandler = ev => {
+if (useBonusMode) {
 afGmExec.executeAttackForgo({
 attackForgo: afSpec,
 count: 1,
 movePerAttackFeet: afMove,
 noOpportunityAttacks: afNoOa,
-useBonusUpgrade: useBonusMode,
+useBonusUpgrade: true,
+title
+});
+return;
+}
+const gmEcon = typeof afGmExec.getResolvedTurnEconomy === "function" ? afGmExec.getResolvedTurnEconomy() : null;
+const { avail, counts } = _computeAfCounts(gmEcon);
+if (!counts.length) return;
+if (counts.length > 1) {
+openAttackForgoDialog({
+title,
+attackForgo: afSpec,
+counts,
+availAttacks: avail,
+movePerAttackFeet: afMove,
+noOpportunityAttacks: afNoOa,
+trigger: ev?.currentTarget || null,
+profile,
+session,
+gmExecuteContext: afGmExec
+});
+return;
+}
+afGmExec.executeAttackForgo({
+attackForgo: afSpec,
+count: counts[0],
+movePerAttackFeet: afMove,
+noOpportunityAttacks: afNoOa,
+useBonusUpgrade: false,
 title
 });
 };
 } else if (session.playerCombat?.active) {
-useHandler = () => {
-const toast = title + " (+" + afMove + " ft" + (afNoOa ? " · No opportunity attacks" : "") + ")";
+useHandler = ev => {
+if (useBonusMode) {
+const toast = title + " (Bonus · +" + afMove + " ft" + (afNoOa ? " · No opportunity attacks" : "") + ")";
 update(toast, (next, prof) => {
 if (!next.playerCombat?.active) return;
 consumePlayerCombatSlotIfActive(next, prof || profile, "attackForgo", {
@@ -6687,7 +6750,42 @@ attackForgo: afSpec,
 count: 1,
 movePerAttackFeet: afMove,
 noOpportunityAttacks: afNoOa,
-useBonusUpgrade: useBonusMode
+useBonusUpgrade: true
+});
+});
+return;
+}
+const pcEcon = typeof resolveActorTurnEconomy === "function"
+? resolveActorTurnEconomy(profile, session, session.playerCombat.turnEconomy, { turnStamp: "pc:" + session.playerCombat.turnSeq })
+: null;
+const { avail, counts } = _computeAfCounts(pcEcon);
+if (!counts.length) return;
+if (counts.length > 1) {
+openAttackForgoDialog({
+title,
+attackForgo: afSpec,
+counts,
+availAttacks: avail,
+movePerAttackFeet: afMove,
+noOpportunityAttacks: afNoOa,
+trigger: ev?.currentTarget || null,
+profile,
+session,
+update
+});
+return;
+}
+const n = counts[0];
+const gain = n * afMove;
+const toast = title + " (−" + n + " Atk · +" + gain + " ft" + (afNoOa ? " · No opportunity attacks" : "") + ")";
+update(toast, (next, prof) => {
+if (!next.playerCombat?.active) return;
+consumePlayerCombatSlotIfActive(next, prof || profile, "attackForgo", {
+attackForgo: afSpec,
+count: n,
+movePerAttackFeet: afMove,
+noOpportunityAttacks: afNoOa,
+useBonusUpgrade: false
 });
 });
 };
@@ -6913,7 +7011,8 @@ firstTurnOnly: _gaFirstTurn,
 firstRoundOnly: Boolean(ag?.firstRoundOnly || ga.firstRoundOnly),
 reactionPoolId: String(ag?.reactionPoolId || ga.reactionPoolId || "").trim() || undefined,
 cadence: String(ga.cost?.cadence || ag?.cadence || ga.cadence || "").trim() || undefined,
-outOfCombatOnly: Boolean(ag?.outOfCombatOnly || ga.outOfCombatOnly)
+outOfCombatOnly: Boolean(ag?.outOfCombatOnly || ga.outOfCombatOnly),
+attackForgo: Boolean(ag?.attackForgo)
 };
 })()
 };
@@ -9209,5 +9308,11 @@ function openEnterInitiativeDialog(opts = {}) {
 function openTriggerChoiceDialog(opts = {}) {
   if (typeof openTriggerChoiceDialogImpl === "function") return openTriggerChoiceDialogImpl(opts);
   if (typeof ensurePlaySurfaceLoaded === "function") { ensurePlaySurfaceLoaded().then(() => { if (typeof openTriggerChoiceDialogImpl === "function") openTriggerChoiceDialogImpl(opts); }); }
+  return null;
+}
+
+function openAttackForgoDialog(opts = {}) {
+  if (typeof openAttackForgoDialogImpl === "function") return openAttackForgoDialogImpl(opts);
+  if (typeof ensurePlaySurfaceLoaded === "function") { ensurePlaySurfaceLoaded().then(() => { if (typeof openAttackForgoDialogImpl === "function") openAttackForgoDialogImpl(opts); }); }
   return null;
 }

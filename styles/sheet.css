@@ -848,7 +848,8 @@ button.activeEffectTrigger:hover {
   transition: transform .12s ease, background-color .14s ease;
 }
 .pip:hover::before { transform: scale(1.1) }
-.pip.on::before { background: var(--gold); border-color: var(--gold) }
+.pip.on::before,
+.pip.is-filled::before { background: var(--gold); border-color: var(--gold) }
 .resourceRow[data-force-alignment="dark"],
 .pips[data-force-alignment="dark"],
 .pip.is-force-pip[data-force-alignment="dark"] {
@@ -863,10 +864,42 @@ button.activeEffectTrigger:hover {
   --mana-force-temp: var(--mana-force-neutral-temp);
   --mana-force-text: var(--mana-force-neutral-text);
 }
-.pip.is-force-pip:not(.on)::before { border-color: color-mix(in srgb, var(--mana-force) 56%, var(--edge)) }
+.pip.is-force-pip:not(.on):not(.is-filled)::before { border-color: color-mix(in srgb, var(--mana-force) 56%, var(--edge)) }
 .pip.is-force-pip.on::before { background: var(--mana-force); border-color: var(--mana-force) }
 .pip.success.on::before { background: var(--green); border-color: var(--green) }
-.pip.failure.on::before { background: var(--red); border-color: var(--red) }
+.pip.failure.on::before,
+.pip.failure.is-filled::before { background: var(--red); border-color: var(--red) }
+.pip.success.is-filled::before { background: var(--green); border-color: var(--green) }
+.pip.is-force-pip.is-filled::before { background: var(--mana-force); border-color: var(--mana-force) }
+/* Pass M8p.0g2: Conditional sub-pips for active multi-attack / bonus-attack splits */
+.pipSubGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+.pip.is-sub {
+  width: 18px;
+  height: 26px;
+  min-height: 22px;
+}
+.pip.is-sub::before {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+}
+.pip.is-turn-pip {
+  width: 22px;
+  height: 26px;
+  min-height: 22px;
+}
+.pip.is-turn-pip::before {
+  width: 14px;
+  height: 14px;
+}
 
 .restRow { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line) }
 .restRow button { flex: 1 }
@@ -1377,6 +1410,73 @@ button.activeEffectTrigger:hover {
 .invQtyVal.is-adjusted {
   color: var(--blue);
   font-weight: 700;
+}
+/* Pass M8p.0g2: Canonical Movement Stepper (− / +) mirroring .resourcePoolControls & .invQtyStepper */
+.moveStepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.moveStepperBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 0;
+  background: var(--control);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 650;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.moveStepperBtn:hover:not(:disabled) {
+  background: var(--control-hover);
+}
+.moveStepperBtn:focus-visible {
+  outline: 2.5px solid var(--blue);
+  outline-offset: -2px;
+}
+.moveStepperBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.moveStepperVal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 56px;
+  padding: 2px 8px;
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  white-space: nowrap;
+  box-shadow: inset 1px 0 0 var(--line), inset -1px 0 0 var(--line);
+}
+.moveStepperVal.is-exhausted {
+  color: var(--muted);
+}
+.moveStepperVal.is-boosted {
+  color: var(--blue);
+}
+@media (max-width: 720px) {
+  .moveStepperBtn {
+    min-width: 40px;
+    min-height: 40px;
+  }
 }
 .invEquipStepper {
   display: inline-flex;
@@ -2350,6 +2450,9 @@ dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 16px }
 @media (pointer: coarse) {
   button, select, input:not([type=checkbox]) { min-height: 44px }
   .pip { width: 34px; height: 44px }
+  .pip.is-turn-pip { width: 34px; height: 44px; min-height: 40px }
+  .pip.is-sub { width: 28px; height: 40px; min-height: 40px }
+  .moveStepperBtn { min-width: 40px; min-height: 40px }
   .pickerSelectBtn, .pickerRemoveBtn { min-height: 40px; padding: 6px 12px }
   .swWeaponToggle, .swPropChip, .pickerChip { min-height: 44px }
   .skillGrid .skillCell { min-height: 44px }
@@ -11982,7 +12085,13 @@ body[data-theme="ship-hud"]::before {
   transform: skewX(var(--datapad-skew)) scale(1.1);
   border-color: var(--blue);
 }
-:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.on::before {
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.is-sub::before {
+  width: 9px;
+  height: 13px;
+  border-radius: 2px;
+}
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.on::before,
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.is-filled::before {
   --pip-accent: var(--gold);
   background: linear-gradient(
     180deg,
@@ -11994,28 +12103,32 @@ body[data-theme="ship-hud"]::before {
     0 0 8px color-mix(in srgb, var(--pip-accent) 55%, transparent),
     inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
-:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.is-force-pip:not(.on)::before {
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.is-force-pip:not(.on):not(.is-filled)::before {
   border-color: color-mix(in srgb, var(--mana-force) 56%, var(--edge));
 }
-:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.is-force-pip.on::before {
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.is-force-pip.on::before,
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.is-force-pip.is-filled::before {
   --pip-accent: var(--mana-force);
 }
-:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.is-tech-pip:not(.on)::before {
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.is-tech-pip:not(.on):not(.is-filled)::before {
   border-color: color-mix(in srgb, var(--mana-tech) 56%, var(--edge));
 }
-:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.is-tech-pip.on::before {
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.is-tech-pip.on::before,
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.is-tech-pip.is-filled::before {
   --pip-accent: var(--mana-tech);
 }
-:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.success:not(.on)::before {
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.success:not(.on):not(.is-filled)::before {
   border-color: color-mix(in srgb, var(--green) 56%, var(--edge));
 }
-:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.success.on::before {
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.success.on::before,
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.success.is-filled::before {
   --pip-accent: var(--green);
 }
-:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.failure:not(.on)::before {
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.failure:not(.on):not(.is-filled)::before {
   border-color: color-mix(in srgb, var(--red) 56%, var(--edge));
 }
-:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.failure.on::before {
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.failure.on::before,
+:is([data-theme="starfield"], [data-theme="holopad"], [data-theme="ship-hud"]) .pip.failure.is-filled::before {
   --pip-accent: var(--red);
 }
 
@@ -13039,7 +13152,7 @@ body[data-theme="ship-hud"]::before {
   font-size: var(--fs-xs);
   font-weight: 700;
   padding: 1px 5px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-sm);
   border: 1px solid var(--blue);
   background: var(--panel);
   color: var(--blue);
@@ -21167,7 +21280,7 @@ dialog#preferencesModal.prefModal .prefDrawerHeader {
   min-height: 36px;
   padding: 6px 12px;
   border: 1px solid var(--blue);
-  border-radius: var(--r-pill);
+  border-radius: var(--r-sm);
   background: var(--blue-soft);
   color: var(--blue);
   font-size: var(--fs-sm);

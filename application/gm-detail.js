@@ -2682,13 +2682,14 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
         : null;
       const extraPoolId = econ?.extraActionPoolId || "";
       const isExtraActionRow = Boolean(
-        extraPoolId && (
+        row.dataset?.extraActionRow === "true" ||
+        (extraPoolId && (
           matchedEntry?.resourcePoolId === extraPoolId ||
           matchedEntry?.resourceId === extraPoolId ||
           row.querySelector('[data-resource-id="' + extraPoolId + '"]') ||
           matchedEntry?.extraAction === true ||
-          (canonTitle && _gmDetCanonKey(extraPoolId) && canonTitle === _gmDetCanonKey(extraPoolId))
-        )
+          (canonTitle && _gmDetCanonKey(extraPoolId) && canonTitle.replace(/\s+/g, "") === _gmDetCanonKey(extraPoolId).replace(/\s+/g, ""))
+        ))
       );
       const hasSbAttackBtn = Boolean(row.querySelector("[data-sb-attack-btn]"));
       const isAttackRow = Boolean(
@@ -2704,7 +2705,8 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
           Boolean(matchedEntry?.isMultiattack)
         )
       );
-      const gateZone = isExtraActionRow ? "extraAction" : (isAttackRow ? "attack" : zoneName);
+      const isAttackForgoRow = row.dataset?.attackForgo === "true" || Boolean(matchedEntry?.grant?.attackForgo);
+      const gateZone = isExtraActionRow ? "extraAction" : (isAttackForgoRow && zoneName === "action" ? "attackForgo" : (isAttackRow ? "attack" : zoneName));
 
       // Pass 7.20i.2: Capability-Driven Whitelist Dispatch (zero modal / zero Use button on informational, selfToggle, or utility rows)
       const nativeRightBtns = Array.from(rightCol.querySelectorAll("button:not(.gmTargetTriggerBtn):not(.gmUseActionBtn)"));
@@ -2755,7 +2757,7 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
         row.removeAttribute("data-gm-cap-hidden");
       }
 
-      const wantsUseBtn = Boolean(dispatchCap.showUseBtn && !dispatchCap.hideRow);
+      const wantsUseBtn = Boolean(dispatchCap.showUseBtn && !dispatchCap.hideRow && !isAttackForgoRow && !isExtraActionRow);
       const existingUseBtn = row.querySelector(".gmTargetTriggerBtn");
       if (!wantsUseBtn) {
         if (existingUseBtn) existingUseBtn.remove();
@@ -3100,15 +3102,19 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
             btn.removeAttribute("title");
           }
           if (isExtraActionRow && typeof grantGmExtraAction === "function" && gateActorId) {
-            for (const btn of rightCol.querySelectorAll("button:not(.gmTargetTriggerBtn)")) {
-              btn.__gmExtraActionCtx = { gateActorId, gateActorName };
-              if (btn.dataset.gmExtraActionBound === "1") continue;
-              btn.dataset.gmExtraActionBound = "1";
-              btn.addEventListener("click", ev => {
-                ev.preventDefault();
-                ev.stopImmediatePropagation();
-                const ectx = btn.__gmExtraActionCtx;
+            rightCol.__gmExtraActionCtx = { gateActorId, gateActorName };
+            if (rightCol.dataset.gmExtraActionBound !== "1") {
+              rightCol.dataset.gmExtraActionBound = "1";
+              rightCol.addEventListener("click", ev => {
+                const targetBtn = ev.target && typeof ev.target.closest === "function"
+                  ? ev.target.closest("button:not(.gmTargetTriggerBtn)")
+                  : null;
+                if (!targetBtn || !rightCol.contains(targetBtn) || targetBtn.disabled) return;
+                const ectx = rightCol.__gmExtraActionCtx;
                 if (!ectx || !ectx.gateActorId) return;
+                ev.preventDefault();
+                ev.stopPropagation();
+                ev.stopImmediatePropagation();
                 const res = grantGmExtraAction(ectx.gateActorId);
                 if (res && res.ok) {
                   if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
@@ -4193,92 +4199,6 @@ function _renderGmActionEconomyBar(model, encounter) {
     }, [_makeEconGlyph("move"), moveInfo.label]));
   }
 
-  // 3c. Inline attack-sacrifice movement chooser (actionGrant.attackForgo + optional Bonus Action upgrade)
-  if (econ && !econ.lockedOut && model.evalCtx?.profile && model.evalCtx?.session && typeof resolveActorAttackForgoGrants === "function" && typeof spendGmTurnSlot === "function") {
-    const gmAfGrants = resolveActorAttackForgoGrants(model.evalCtx.profile, model.evalCtx.session);
-    const gmAvailAttacks = econ.attackActionActive
-      ? Math.max(0, Number(econ.attacksRemainingInAction) || 0)
-      : (econ.canAction ? Math.max(1, Number(econ.attacksPerAction) || 1) : 0);
-    for (const fg of gmAfGrants) {
-      if (!fg || !fg.attackForgo) continue;
-      const af = fg.attackForgo;
-      const movePer = Math.max(0, Number(af.movePerAttackFeet) || 0);
-      const noOa = Boolean(af.noOpportunityAttacks);
-      const canUseBonusUp = Boolean(fg.bonusUpgrade && econ.canBonus);
-      const counts = [];
-      if (gmAvailAttacks > 0) {
-        if (af.maxAttacks === "all") {
-          counts.push(gmAvailAttacks);
-        } else if (typeof af.maxAttacks === "number" && Number.isFinite(af.maxAttacks)) {
-          const cap = Math.min(gmAvailAttacks, Math.max(1, Math.trunc(af.maxAttacks)));
-          for (let n = 1; n <= cap; n++) counts.push(n);
-        } else {
-          for (let n = 1; n <= gmAvailAttacks; n++) counts.push(n);
-        }
-      }
-      if (!counts.length && !canUseBonusUp) continue;
-      const afBtns = [];
-      for (const n of counts) {
-        const gain = n * movePer;
-        const btn = _gmDetEl("button", {
-          type: "button",
-          className: "gmEconSlotBtn is-gold",
-          "data-gm-attack-forgo": fg.id,
-          "data-gm-attack-forgo-count": String(n)
-        }, fg.name + " −" + n + " Atk (+" + gain + " ft)");
-        btn.addEventListener("click", () => {
-          const res = spendGmTurnSlot(model.id, "attackForgo", {
-            attackForgo: af,
-            count: n,
-            movePerAttackFeet: movePer,
-            noOpportunityAttacks: noOa
-          });
-          if (res && res.ok) {
-            if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-            if (typeof _syncHostTopBarAndFeedback === "function") {
-              _syncHostTopBarAndFeedback(model.name + ": " + fg.title + " (−" + n + " Atk · +" + gain + " ft" + (noOa ? " · No opportunity attacks" : "") + ").");
-            }
-          }
-        });
-        afBtns.push(btn);
-      }
-      if (canUseBonusUp) {
-        const bGain = fg.bonusUpgrade.moveFeet || movePer || 10;
-        const bNoOa = Boolean(fg.bonusUpgrade.noOpportunityAttacks);
-        const bBtn = _gmDetEl("button", {
-          type: "button",
-          className: "gmEconSlotBtn is-gold",
-          "data-gm-attack-forgo-bonus": fg.id
-        }, fg.name + " (Bonus · +" + bGain + " ft)");
-        bBtn.addEventListener("click", () => {
-          const res = spendGmTurnSlot(model.id, "attackForgo", {
-            attackForgo: af,
-            count: 1,
-            movePerAttackFeet: bGain,
-            noOpportunityAttacks: bNoOa,
-            useBonusUpgrade: true
-          });
-          if (res && res.ok) {
-            if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-            if (typeof _syncHostTopBarAndFeedback === "function") {
-              _syncHostTopBarAndFeedback(model.name + ": " + fg.title + " (Bonus · +" + bGain + " ft" + (bNoOa ? " · No opportunity attacks" : "") + ").");
-            }
-          }
-        });
-        afBtns.push(bBtn);
-      }
-      if (noOa || fg.bonusUpgrade?.noOpportunityAttacks) {
-        afBtns.push(_gmDetEl("span", { className: "gmEconStatusPill" }, "No opportunity attacks"));
-      }
-      items.push(_gmDetEl("div", {
-        className: "gmEconMultiattackStrip",
-        role: "group",
-        "aria-label": fg.title,
-        "data-gm-econ-attack-forgo-strip": fg.id
-      }, afBtns));
-    }
-  }
-
   // 4. Legendary Actions status pill (when legendaryMax > 0; manual spend/refund lives in Overrides ▾)
   if (model.legendaryMax > 0) {
     const legRem = model.legendaryRemaining;
@@ -4289,32 +4209,6 @@ function _renderGmActionEconomyBar(model, encounter) {
       className: "gmEconStatusPill is-slot-legendary is-gold" + (legSpentAll ? " is-spent" : ""),
       "data-gm-econ-slot": "legendary"
     }, [_makeEconGlyph("legendary"), "Legendary " + legRem + "/" + legMax]));
-  }
-
-  // 5. Action Surge / Extra Action pill (Pass 7.20f: shown ONLY when legally usable)
-  if (econ && econ.hasExtraActionFeature) {
-    const surgeGate = model.combatant && typeof canGmUseActionZone === "function"
-      ? canGmUseActionZone(model.combatant, "extraAction", { evalCtx: model.evalCtx })
-      : { allowed: econ.canGrantExtraActionThisTurn, tooltip: "" };
-    if (surgeGate.allowed) {
-      const surgeBtn = _gmDetEl("button", {
-        type: "button",
-        id: "gmEconActionSurgeBtn",
-        className: "gmEconSlotBtn is-gold",
-        "data-gm-econ-slot": "extraAction"
-      }, "Action Surge (+1 Action · " + econ.extraActionUsesRemaining + "/" + econ.extraActionUsesMax + ")");
-      surgeBtn.addEventListener("click", () => {
-        if (typeof grantGmExtraAction !== "function") return;
-        const res = grantGmExtraAction(model.id);
-        if (res && res.ok) {
-          if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-          if (typeof _syncHostTopBarAndFeedback === "function") {
-            _syncHostTopBarAndFeedback(model.name + ": Action Surge (+1 Action).");
-          }
-        }
-      });
-      items.push(surgeBtn);
-    }
   }
 
   // 5b. Readied Action status pill (Pass M7p.49h: Ready unified in #openStandardActions; Trigger in #reaction & #gmOffTurnStrip)
@@ -13994,6 +13888,12 @@ function _createGmStandardActionExecuteContext(combatantIdOrGetter, encounter, o
     getActorName() {
       const { actor } = resolveActorAndEnc();
       return actor ? String(actor.name || "") : "";
+    },
+    getResolvedTurnEconomy() {
+      const { actor, enc } = resolveActorAndEnc();
+      if (!actor || typeof resolveGmTurnActionEconomy !== "function") return null;
+      const evalCtx = typeof buildGmActorEvalContext === "function" ? buildGmActorEvalContext(actor, enc) : null;
+      return resolveGmTurnActionEconomy(actor, evalCtx, { encounter: enc });
     },
     executeAttackForgo(afOpts = {}) {
       const { actor } = resolveActorAndEnc();

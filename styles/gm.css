@@ -6564,8 +6564,7 @@ button.gmOvSideBtn.is-selected {
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
-.gmEconSlotBtn:focus-visible,
-.gmEconLegendaryMiniBtn:focus-visible {
+.gmEconSlotBtn:focus-visible {
   outline: 2.5px solid var(--blue);
   outline-offset: 2px;
 }
@@ -6619,30 +6618,6 @@ button.gmOvSideBtn.is-selected {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-}
-
-.gmEconLegendaryMiniBtn {
-  min-height: 28px;
-  padding: 3px 8px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--line);
-  background: var(--control);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-.gmEconLegendaryMiniBtn:hover:not(:disabled) {
-  border-color: var(--blue);
-  background: var(--blue-soft);
-  color: var(--blue);
 }
 
 .gmEconLockNotice {
@@ -10830,7 +10805,7 @@ dialog.gmInitiativeModal::backdrop {
   font-size: var(--fs-xs);
   font-weight: 700;
   padding: 1px 5px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-sm);
   border: 1px solid var(--blue);
   background: var(--panel);
   color: var(--blue);
@@ -12894,6 +12869,16 @@ tr.gmOvRow.is-gm-hidden {
 .gmTurnControlBar .gmEconBar {
   padding-top: 4px;
   border-top: 1px solid var(--line);
+}
+
+/* Pass M8p.0g2: GM turn-bar alignment for canonical .pip / .pip.is-sub / .moveStepper tokens */
+.gmTurnControlBar .pip.is-turn-pip,
+.gmTurnControlBar .pip.is-sub {
+  flex-shrink: 0;
+}
+
+.gmTurnControlBar .moveStepper {
+  border-color: var(--line);
 }
 
 /* 2. CRPG Left Initiative Rail Hierarchy (Active --gold vs. Inspected --blue + HP Micro-Bar) */

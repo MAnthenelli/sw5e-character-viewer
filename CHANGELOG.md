@@ -1,5 +1,11 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (Pass M8p.0g2) — v2143 (2026-12-22)
+
+- Added .pip.is-turn-pip { width: 34px; height: 44px; min-height: 40px } in @media (pointer: coarse) in styles/sheet.css so (0,2,0) specificity meets the >= 40px touch target floor.
+- Completed .is-filled alias and :not(.on):not(.is-filled) negation across base Force pip (styles/sheet.css:867) and all 4 Star Wars theme tone rules (.is-force-pip, .is-tech-pip, .success, .failure).
+- Added explicit 360px 0px horizontal overflow assertions across starfield/light/dark themes in tests/chromium/turn-economy.cjs.
+
 ## Phase 8S — v2132 (2026-12-21)
 
 - Replaced the always-open #emptySheetPreview with the lazy-loaded Hero & Villain #emptyShowcaseGallery (Heroes | Villains | Encounters tabs mirroring .combatTabs), featuring build-locked full-capability ephemeral sheets with paired themes/factions and zero persistence.

@@ -1527,6 +1527,34 @@ function resolveShowcasePortraitUrl(actorOrId) {
   return "";
 }
 
+const SW5E_SHOWCASE_ENCOUNTER_SPECS = Object.freeze({
+  "petranaki-arena": Object.freeze({
+    id: "petranaki-arena",
+    name: "Petranaki Arena",
+    subtitle: "Geonosis Execution Arena · Level 5 Party vs. 3 Beasts + 4 CIS Waves",
+    portraitUrl: "assets/artwork/monsters/acklay-adult.webp",
+    portraitAlt: "Petranaki Arena acklay portrait",
+    portraitFocalX: 50,
+    portraitFocalY: 32,
+    portraitZoom: 1.15,
+    fallbackSvg: "assets/icons/fallbacks/beast.svg",
+    themePairing: Object.freeze({
+      theme: "starfield",
+      faction: "cis",
+      uiDecorators: Object.freeze({
+        headerAccents: Object.freeze(["holo-rule"]),
+        panelFlairs: Object.freeze(["corner-notches"]),
+        portraitFrames: Object.freeze(["targeting-brackets"])
+      })
+    })
+  })
+});
+
+function resolveShowcaseEncounterSpec(encounterId) {
+  const key = String(encounterId || "").trim().toLowerCase();
+  return SW5E_SHOWCASE_ENCOUNTER_SPECS[key] || null;
+}
+
 function resolveShowcaseVillainSpec(villainId) {
   if (typeof villainId !== "string" || !villainId) return null;
   return SW5E_SHOWCASE_VILLAIN_SPECS[villainId] || null;
@@ -1535,6 +1563,7 @@ function resolveShowcaseVillainSpec(villainId) {
 function resolveShowcaseSpec(kind, id) {
   if (typeof id !== "string" || !id) return null;
   if (kind === "villain") return SW5E_SHOWCASE_VILLAIN_SPECS[id] || null;
+  if (kind === "encounter") return resolveShowcaseEncounterSpec(id);
   return SW5E_SHOWCASE_CHARACTER_SPECS[id] || null;
 }
 
@@ -1741,6 +1770,8 @@ function _buildShowcaseGalleryCard(kind, spec, onSelect) {
     const cls = spec.profile && spec.profile.className ? spec.profile.className : "";
     const arch = spec.sessionSeed && spec.sessionSeed.approach ? spec.sessionSeed.approach : "";
     subEl.textContent = cls && arch ? (cls + " · " + arch) : (cls || arch);
+  } else if (kind === "encounter") {
+    subEl.textContent = spec.subtitle || "GM Encounter Demo";
   } else {
     const crPart = spec.cr ? ("CR " + spec.cr) : "";
     const sbPart = spec.statblockName || "";
@@ -1781,10 +1812,11 @@ function _buildShowcaseGalleryCard(kind, spec, onSelect) {
 }
 
 function renderEmptyShowcaseGallery(containers, opts = {}) {
-  if (!containers || typeof containers !== "object") return { heroes: 0, villains: 0 };
+  if (!containers || typeof containers !== "object") return { heroes: 0, villains: 0, encounters: 0 };
   const onSelect = typeof opts.onSelect === "function" ? opts.onSelect : null;
   let heroCount = 0;
   let villainCount = 0;
+  let encounterCount = 0;
   if (containers.heroGrid) {
     const heroFrag = document.createDocumentFragment();
     for (const spec of Object.values(SW5E_SHOWCASE_CHARACTER_SPECS)) {
@@ -1801,5 +1833,34 @@ function renderEmptyShowcaseGallery(containers, opts = {}) {
     }
     containers.villainGrid.replaceChildren(villainFrag);
   }
-  return { heroes: heroCount, villains: villainCount };
+  if (containers.encounterGrid) {
+    const encFrag = document.createDocumentFragment();
+    for (const spec of Object.values(SW5E_SHOWCASE_ENCOUNTER_SPECS)) {
+      encFrag.append(_buildShowcaseGalleryCard("encounter", spec, onSelect));
+      encounterCount += 1;
+    }
+    containers.encounterGrid.replaceChildren(encFrag);
+  }
+  return { heroes: heroCount, villains: villainCount, encounters: encounterCount };
+}
+
+function formatShowcaseReentryLabel(ctx = {}) {
+  const mode = ctx && ctx.returnMode === "gm" ? "gm" : "player";
+  const charName = ctx && typeof ctx.characterName === "string" ? ctx.characterName.trim() : "";
+  if (mode === "gm") {
+    return {
+      statusLabel: "Showcase Roster — your GM session is untouched",
+      returnLabel: "← Return to GM Mode"
+    };
+  }
+  if (charName) {
+    return {
+      statusLabel: "Showcase Roster — your active sheet is untouched",
+      returnLabel: "← Return to " + charName
+    };
+  }
+  return {
+    statusLabel: "Showcase Roster — your session is untouched",
+    returnLabel: "← Return to Sheet"
+  };
 }

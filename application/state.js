@@ -1,4 +1,4 @@
-const SW5E_APP_VERSION = "v2086";
+const SW5E_APP_VERSION = "v2132";
 const storageKey = "sw5e-character-viewer:v1";
 const historyLimit = 30;
 const SAVE_DEBOUNCE_MS = 180;
@@ -2781,6 +2781,13 @@ if (!mt || typeof mt !== "object") return false;
 const kind = String(mt.kind || "").trim().toLowerCase();
 return kind === "showcase-demo" || mt.isShowcaseEphemeral === true;
 }
+function isEphemeralDemoMounted(target = undefined) {
+const mt = target !== undefined ? target : (app && app.mountedActorTarget ? app.mountedActorTarget : null);
+if (isShowcaseDemoMounted(mt)) return true;
+if (mt && typeof mt === "object" && mt.isDemoEphemeral === true) return true;
+if (typeof isGmDemoActive === "function" && isGmDemoActive()) return true;
+return false;
+}
 function isActorBuildLocked(actorOrTarget = undefined) {
 const isLockedObj = obj => {
 if (!obj || typeof obj !== "object") return false;
@@ -3502,7 +3509,7 @@ return;
 notice = "Storage restricted — export to save.";
 }
 function flushSave() {
-if (isShowcaseDemoMounted()) {
+if (isEphemeralDemoMounted()) {
 if (_saveTimer !== null && typeof clearTimeout === "function") {
 clearTimeout(_saveTimer);
 _saveTimer = null;
@@ -3518,7 +3525,7 @@ _savePending = false;
 _writeStateToStorage();
 }
 function scheduleSave(delayMs = SAVE_DEBOUNCE_MS) {
-if (isShowcaseDemoMounted()) return;
+if (isEphemeralDemoMounted()) return;
 _saveScheduledCount++;
 _savePending = true;
 if (typeof setTimeout === "function" && delayMs > 0) {
@@ -3532,7 +3539,7 @@ return;
 flushSave();
 }
 function save(opts = {}) {
-if (isShowcaseDemoMounted()) return;
+if (isEphemeralDemoMounted()) return;
 if (opts && opts.defer === true) {
 scheduleSave(typeof opts.delayMs === "number" ? opts.delayMs : SAVE_DEBOUNCE_MS);
 return;

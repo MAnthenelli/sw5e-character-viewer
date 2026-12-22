@@ -6953,7 +6953,7 @@ continue;
 if (Array.isArray(spec.ga.standardActionIds) && spec.ga.standardActionIds.length >= 2) {
 const cRes = resolveCunningActionOptions(profile, session, { containerName: spec.ga.name, containerGroupId: spec.ga.actionGroup?.id || "" });
 const optNames = (cRes?.options || []).map(o => o.label);
-const activeExts = (cRes?.options || []).filter(o => o.active && o.grant?.grant?.toggleEffect?.name);
+const activeExts = (cRes?.options || []).filter(o => o.active && (o.toggleEffect?.name || o.grant?.toggleEffect?.name || o.grant?.grant?.toggleEffect?.name));
 const multiSub = optNames.length
 ? (optNames.join(", ") + " (" + optNames.length + " options)")
 : spec.displaySub;
@@ -7342,7 +7342,7 @@ if (tEl) tEl.textContent = ct;
 bEl.replaceChildren();
 if (bEl.dataset) bEl.dataset.dialogView = "cunning-action-menu";
 
-const actEx = options.filter(o => o.active && o.grant?.grant?.toggleEffect?.name);
+const actEx = options.filter(o => o.active && (o.toggleEffect?.name || o.grant?.toggleEffect?.name || o.grant?.grant?.toggleEffect?.name));
 bEl.appendChild(_agEl("div", "castStatusStrip actionGroupStatusStrip", null, [
 _agEl("span", "actionGroupMetaPill", zl + " · " + options.length + " options"),
 actEx.length ? _agEl("div", "actionGroupActiveBar", null, [_agEl("span", "actionGroupActiveBarText", "Active: " + actEx.map(o => o.label).join(", "))]) : null
@@ -7351,7 +7351,8 @@ actEx.length ? _agEl("div", "actionGroupActiveBar", null, [_agEl("span", "action
 const list = _agEl("div", "actionGroupOptionList");
 for (const o of options) {
 const isH = o.standardActionId === "hide";
-const isT = Boolean(o.grant?.grant?.toggleEffect?.name);
+const teObj = o.toggleEffect || o.grant?.toggleEffect || o.grant?.grant?.toggleEffect || null;
+const isT = Boolean(teObj?.name);
 const isA = Boolean(isT && o.active);
 const dis = Boolean((o.blocked || slotExh) && !isA);
 const disReason = o.blocked ? (o.disabledReason || "") : (!isA ? slotExh : "");
@@ -7378,10 +7379,10 @@ return;
 }
 d.close();
 if (isT) {
-const te = o.grant.grant.toggleEffect;
+const te = teObj;
 const fn = () => toggleNamedEffect(te.name, te.note || o.summary || o.label, {
 ...(o.source ? { source: o.source } : {}),
-...(te.durationSpec || o.grant.grant.durationSpec ? { durationSpec: te.durationSpec || o.grant.grant.durationSpec } : {}),
+...(te.durationSpec || o.grant?.durationSpec || o.grant?.grant?.durationSpec ? { durationSpec: te.durationSpec || o.grant?.durationSpec || o.grant?.grant?.durationSpec } : {}),
 ...(!isA && zoneKey ? { turnSlot: zoneKey } : {})
 });
 if (isA) fn(); else _agRunWithTurnSlot(boundCtx, zoneKey, fn);

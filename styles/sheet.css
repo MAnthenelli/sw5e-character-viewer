@@ -2218,7 +2218,7 @@ dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 16px }
 
 /* Toast Feedback (floating bottom-center, concise single-line, clear of chrome, drawers, and bottom rows) */
 #feedback {
-  position: fixed; bottom: max(14px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 48;
+  position: fixed; bottom: max(14px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 38;
   width: max-content; max-width: min(460px, calc(100vw - 24px));
   display: flex; align-items: center; gap: 8px;
   border: 1px solid var(--edge); border-radius: 10px;

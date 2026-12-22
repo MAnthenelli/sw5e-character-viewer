@@ -378,10 +378,21 @@ function _renderGmEmptyState(host) {
     openGmEncounterImportModal(importBtn);
   });
 
+  const demoBtn = _gmUiEl("button", {
+    type: "button",
+    id: "gmEmptyDemoEncounterBtn",
+    className: "gmSecondaryBtn"
+  }, "Try Demo Encounter");
+  demoBtn.addEventListener("click", () => {
+    if (typeof launchGmDemoEncounter === "function") {
+      launchGmDemoEncounter("petranaki-arena", { launchedFrom: "gm-empty", triggerEl: demoBtn });
+    }
+  });
+
   const card = _gmUiEl("section", { className: "panel gmEmptyCard" }, [
     _gmUiEl("h2", { id: "gmEncounterTitle" }, "GM Combat Tracker"),
     _gmUiEl("p", { className: "gmEmptyLead" }, "Create an encounter to track initiative order, acting vs. inspecting turns, squads, and multi-actor effects at the table."),
-    _gmUiEl("div", { className: "gmEmptyActions" }, [newBtn, importBtn])
+    _gmUiEl("div", { className: "gmEmptyActions" }, [newBtn, importBtn, demoBtn])
   ]);
   host.replaceChildren(card);
   syncFactionWatermark();
@@ -2319,6 +2330,19 @@ function _renderGmWorkspaceInner() {
     ]);
   }
 
+  const demoMenuBtn = _gmUiEl("button", {
+    type: "button",
+    id: "gmMenuDemoEncounterBtn",
+    className: "gmMenuItem",
+    role: "menuitem"
+  }, "Try Demo Encounter");
+  demoMenuBtn.addEventListener("click", () => {
+    setGmEncounterMenuOpen(false);
+    if (typeof launchGmDemoEncounter === "function") {
+      launchGmDemoEncounter("petranaki-arena", { launchedFrom: "gm-menu", triggerEl: encounterMenuBtn });
+    }
+  });
+
   const encounterMenuPanel = _gmUiEl("div", {
     id: "gmEncounterMenuPanel",
     className: "gmEncounterMenuPanel",
@@ -2329,6 +2353,7 @@ function _renderGmWorkspaceInner() {
     shortRestAllBtn,
     longRestAllBtn,
     chainNextBtn,
+    demoMenuBtn,
     encounterMenuSideGroup,
     encounterMenuDataGroup,
     _gmUiEl("hr", { className: "gmMenuDivider", role: "separator" }),
@@ -2428,6 +2453,62 @@ function _renderGmWorkspaceInner() {
   ];
   if (resetConfirmBar) headerChildren.push(resetConfirmBar);
   shell.headerPanel.replaceChildren(...headerChildren);
+
+  const inDemoNow = typeof isGmDemoActive === "function" && isGmDemoActive();
+  const existingDemoBanner = _gmHostEl.querySelector("#gmDemoBanner");
+  if (inDemoNow) {
+    _gmHostEl.dataset.gmDemoActive = "true";
+    const demoResetBtn = _gmUiEl("button", {
+      type: "button",
+      id: "gmDemoResetBtn",
+      className: "showcaseDemoBarBtn"
+    }, "Reset Demo");
+    demoResetBtn.addEventListener("click", () => {
+      if (typeof resetActiveGmDemoEncounter === "function") {
+        resetActiveGmDemoEncounter();
+        _syncHostTopBarAndFeedback("Reset demo encounter.");
+      }
+    });
+    const demoBackBtn = _gmUiEl("button", {
+      type: "button",
+      id: "gmDemoBackBtn",
+      className: "showcaseDemoBarBtn"
+    }, "← Back to Showcase");
+    demoBackBtn.addEventListener("click", () => {
+      if (typeof exitActiveGmDemoEncounter === "function") {
+        exitActiveGmDemoEncounter({ returnToShowcase: true });
+      }
+    });
+    const demoExitBtn = _gmUiEl("button", {
+      type: "button",
+      id: "gmDemoExitBtn",
+      className: "showcaseDemoBarBtn showcaseDemoBarBtn--primary"
+    }, "Exit Demo");
+    demoExitBtn.addEventListener("click", () => {
+      if (typeof exitActiveGmDemoEncounter === "function") {
+        exitActiveGmDemoEncounter({ returnToShowcase: false });
+      }
+    });
+    const demoBanner = _gmUiEl("div", {
+      id: "gmDemoBanner",
+      className: "showcaseDemoBar",
+      role: "region",
+      "aria-label": "Demo encounter notice"
+    }, [
+      _gmUiEl("div", { className: "showcaseDemoBarInfo" }, [
+        _gmUiEl("span", { className: "showcaseDemoBarLabel" }, "Demo Encounter — changes are not saved")
+      ]),
+      _gmUiEl("div", { className: "showcaseDemoBarActions" }, [demoResetBtn, demoBackBtn, demoExitBtn])
+    ]);
+    if (existingDemoBanner) existingDemoBanner.replaceWith(demoBanner);
+    else _gmHostEl.insertBefore(demoBanner, shell.headerPanel);
+  } else {
+    if (existingDemoBanner) existingDemoBanner.remove();
+    if (_gmHostEl.dataset.gmDemoActive === "true") {
+      delete _gmHostEl.dataset.gmDemoActive;
+      if (typeof _restoreShowcasePriorAppearance === "function") _restoreShowcasePriorAppearance();
+    }
+  }
 
   // Pass 7.17s: While !enc.started (Pre-Combat Prep), hide #gmInitiativeRail & #gmStageContent by default;
   // clicking any .gmRosterNameBtn opens #gmStageContent in Prep Preview mode with 1-click Close preview.
@@ -2646,12 +2727,15 @@ function _gmWriteReturnCtx(ctx) {
     return setGmReturnBreadcrumb(ctx);
   }
   _gmReturnFallbackMem = ctx ? Object.assign({}, ctx) : null;
-  try {
-    if (typeof sessionStorage !== "undefined" && typeof sessionStorage.setItem === "function") {
-      if (ctx) sessionStorage.setItem(_GM_RETURN_STORAGE_KEY, JSON.stringify(ctx));
-      else sessionStorage.removeItem(_GM_RETURN_STORAGE_KEY);
-    }
-  } catch {}
+  const skipStorage = Boolean((ctx && ctx.isDemoEphemeral) || (typeof isGmDemoActive === "function" && isGmDemoActive()));
+  if (!skipStorage) {
+    try {
+      if (typeof sessionStorage !== "undefined" && typeof sessionStorage.setItem === "function") {
+        if (ctx) sessionStorage.setItem(_GM_RETURN_STORAGE_KEY, JSON.stringify(ctx));
+        else sessionStorage.removeItem(_GM_RETURN_STORAGE_KEY);
+      }
+    } catch {}
+  }
   return _gmReturnFallbackMem ? Object.assign({}, _gmReturnFallbackMem) : null;
 }
 
@@ -2660,12 +2744,15 @@ function _gmClearReturnCtx() {
     clearGmReturnBreadcrumb();
     return;
   }
+  const skipStorage = Boolean((_gmReturnFallbackMem && _gmReturnFallbackMem.isDemoEphemeral) || (typeof isGmDemoActive === "function" && isGmDemoActive()));
   _gmReturnFallbackMem = null;
-  try {
-    if (typeof sessionStorage !== "undefined" && typeof sessionStorage.removeItem === "function") {
-      sessionStorage.removeItem(_GM_RETURN_STORAGE_KEY);
-    }
-  } catch {}
+  if (!skipStorage) {
+    try {
+      if (typeof sessionStorage !== "undefined" && typeof sessionStorage.removeItem === "function") {
+        sessionStorage.removeItem(_GM_RETURN_STORAGE_KEY);
+      }
+    } catch {}
+  }
 }
 
 function canOpenGmCombatantFullSheet(combatantOrId, encounter = null) {
@@ -2775,11 +2862,16 @@ function openGmCombatantFullSheet(combatantId, opts = {}) {
     slotId: elig.slotId || null,
     companionId: elig.companionId || cmb.companionId || null,
     ephemeral: false,
+    isDemoEphemeral: typeof isGmDemoActive === "function" && isGmDemoActive(),
     prevActiveSlotId: null,
     openedAt: Date.now()
   };
 
+  const inDemo = Boolean(returnCtx.isDemoEphemeral);
   const deps = [];
+  if (inDemo && elig.kind === "linked-pc" && typeof ensureLazyCatalogs === "function") {
+    deps.push(ensureLazyCatalogs(["classes", "classOptions", "combatOptions", "archetypes", "species", "backgrounds", "equipment", "powers", "feats"]));
+  }
   if (elig.kind === "statblock" || elig.kind === "linked-companion") {
     if (cmb.statblockId && typeof SW5E_STATBLOCKS === "undefined" && typeof ensureLazyCatalogs === "function") {
       deps.push(ensureLazyCatalogs(["statblocks", "powers"]));
@@ -2828,6 +2920,9 @@ function openGmCombatantFullSheet(combatantId, opts = {}) {
 
     if (!mountSpec) {
       return { ok: false, reason: "Unable to resolve actor for combatant" };
+    }
+    if (inDemo && mountSpec.mountedActorTarget && typeof buildGmDemoFullSheetTarget === "function") {
+      mountSpec.mountedActorTarget = buildGmDemoFullSheetTarget(enc, cmb, mountSpec.mountedActorTarget);
     }
 
     const mounted = mountGmFullSheetCharacter(mountSpec);

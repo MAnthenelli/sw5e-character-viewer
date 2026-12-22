@@ -1,4 +1,4 @@
-const cacheName = "sw5e-character-viewer-v2086";
+const cacheName = "sw5e-character-viewer-v2132";
 const shell = [
   "./index.html", "./styles/sheet.css", "./styles/gm.css", "./manifest.webmanifest",
   "./icons/sw5e-logo-icon.svg", "./icons/sw5e-logo.ico", "./icons/sw5e-logo-16.png", "./icons/sw5e-logo-32.png",
@@ -15,7 +15,7 @@ const shell = [
   "./application/active-effects.js", "./application/dashboard.js",
   "./application/skills.js", "./application/combat.js", "./application/collections.js",
   "./application/rests.js", "./application/character-audit.js", "./application/animated-weapon-picker.js",
-  "./application/import-dialog.js", "./application/global-search.js", "./application/creator.js", "./application/quick-build.js", "./application/leveler.js", "./application/appearance.js", "./application/about.js", "./application/feedback.js", "./application/starfield.js", "./application/turn-economy.js", "./application/gm-state.js", "./application/gm-engine.js", "./application/gm-ui.js", "./application/gm-roster.js", "./application/gm-overview.js", "./application/gm-detail.js", "./application/play-surface.js", "./application/showcase-characters.js", "./application/viewer.js",
+  "./application/import-dialog.js", "./application/global-search.js", "./application/creator.js", "./application/quick-build.js", "./application/leveler.js", "./application/appearance.js", "./application/about.js", "./application/feedback.js", "./application/starfield.js", "./application/turn-economy.js", "./application/gm-state.js", "./application/gm-engine.js", "./application/gm-ui.js", "./application/gm-roster.js", "./application/gm-overview.js", "./application/gm-detail.js", "./application/gm-demo-encounter.js", "./application/play-surface.js", "./application/showcase-characters.js", "./application/viewer.js",
   "./assets/fonts/share-tech-mono/share-tech-mono-latin-400-normal.woff2", "./assets/fonts/oxanium/oxanium-latin-wght-normal.woff2", "./assets/fonts/oxanium/oxanium-latin-ext-wght-normal.woff2",
   "./assets/fonts/aurebesh-af/AurebeshAF-Canon.woff2", "./assets/fonts/aurebesh-af/AurebeshAF-CanonTech.woff2", "./assets/fonts/sf-distant-galaxy/distant-galaxy-regular.woff2",
   "./assets/icons/fallbacks/aberration.svg", "./assets/icons/fallbacks/beast.svg", "./assets/icons/fallbacks/droid.svg", "./assets/icons/fallbacks/force-manifestation.svg", "./assets/icons/fallbacks/humanoid.svg", "./assets/icons/fallbacks/plant.svg", "./assets/icons/fallbacks/starfighter.svg", "./assets/icons/fallbacks/swarm.svg", "./assets/icons/fallbacks/turret.svg", "./assets/icons/fallbacks/undead.svg", "./assets/icons/fallbacks/vehicle-walker.svg",

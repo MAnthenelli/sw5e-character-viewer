@@ -14597,7 +14597,8 @@ function _renderGmStandardActionModalContent(dlg, st, enc, rerenderModal) {
     for (const opt of options) {
       const isHide = opt.standardActionId === "hide";
       const isModalStd = ["hide", "guard", "help", "grapple", "shove", "escape-grapple", "stabilize"].includes(opt.standardActionId);
-      const isToggleExt = Boolean(opt.grant?.grant?.toggleEffect?.name);
+      const optToggle = opt.toggleEffect || opt.grant?.toggleEffect || opt.grant?.grant?.toggleEffect || null;
+      const isToggleExt = Boolean(optToggle?.name);
       const isActive = Boolean(isToggleExt && opt.active);
       const optDisabled = Boolean(opt.blocked && !isActive);
       const optSummary = opt.summary || stdActionSummaries[opt.standardActionId] || "";
@@ -14652,13 +14653,22 @@ function _renderGmStandardActionModalContent(dlg, st, enc, rerenderModal) {
             name: opt.grant.name || opt.label,
             zone: st.stdZone || "bonus",
             resolutionKind: opt.grant.resolutionKind || (isToggleExt ? "selfToggle" : "utility"),
-            toggleEffect: opt.grant.grant?.toggleEffect || null,
+            toggleEffect: optToggle,
+            raw: opt.grant,
+            source: opt.source || opt.grant.source || null,
+            durationSpec: optToggle?.durationSpec || opt.grant.durationSpec || opt.grant.grant?.durationSpec || null,
+            ...(opt.grant.targetScope || opt.targetScope ? { targetScope: opt.grant.targetScope || opt.targetScope } : {}),
+            ...(Array.isArray(opt.grant.turnTriggers) ? { turnTriggers: opt.grant.turnTriggers } : {}),
+            ...(opt.grant.auraRadius ? { auraRadius: opt.grant.auraRadius } : {}),
+            ...(opt.grant.onEnd ? { onEnd: opt.grant.onEnd } : {}),
+            ...(opt.grant.damage ? { damage: opt.grant.damage } : {}),
             resourceId: opt.linkedRes?.id || opt.grant.cost?.resourceId || "",
             cost: opt.grant.cost || null
           };
           const res = executeGmCapabilityAction(actor.id, capSpec, { encounterId: enc.id, zone: st.stdZone || "bonus" });
           if (typeof _syncHostTopBarAndFeedback === "function") {
-            _syncHostTopBarAndFeedback(res?.ok ? (actor.name + " used " + opt.label + ".") : (res?.reason || "Action unavailable."));
+            const verb = res?.toggled === "deactivated" ? " ended " : " used ";
+            _syncHostTopBarAndFeedback(res?.ok ? (actor.name + verb + opt.label + ".") : (res?.reason || "Action unavailable."));
           }
           closeGmActionResolutionModal({ restoreFocus: true });
           if (typeof renderGmWorkspace === "function") renderGmWorkspace();

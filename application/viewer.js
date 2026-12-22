@@ -858,11 +858,15 @@ function _normalizeGmReturnBreadcrumb(raw) {
   slotId: raw.slotId ? String(raw.slotId) : null,
   companionId: raw.companionId ? String(raw.companionId) : null,
   ephemeral: Boolean(raw.ephemeral),
+  isDemoEphemeral: Boolean(raw.isDemoEphemeral),
   prevActiveSlotId: raw.prevActiveSlotId ? String(raw.prevActiveSlotId) : null,
   openedAt: Number.isFinite(Number(raw.openedAt)) ? Number(raw.openedAt) : Date.now()
  };
 }
 function getGmReturnBreadcrumb() {
+ if (_gmReturnBreadcrumbMem && _gmReturnBreadcrumbMem.isDemoEphemeral) {
+  return Object.assign({}, _gmReturnBreadcrumbMem);
+ }
  try {
   if (typeof sessionStorage !== "undefined" && typeof sessionStorage.getItem === "function") {
    const rawStr = sessionStorage.getItem(GM_RETURN_BREADCRUMB_KEY);
@@ -884,20 +888,26 @@ function setGmReturnBreadcrumb(ctx) {
   return null;
  }
  _gmReturnBreadcrumbMem = clean;
- try {
-  if (typeof sessionStorage !== "undefined" && typeof sessionStorage.setItem === "function") {
-   sessionStorage.setItem(GM_RETURN_BREADCRUMB_KEY, JSON.stringify(clean));
-  }
- } catch {}
+ const skipStorage = Boolean(clean.isDemoEphemeral || (typeof isGmDemoActive === "function" && isGmDemoActive()));
+ if (!skipStorage) {
+  try {
+   if (typeof sessionStorage !== "undefined" && typeof sessionStorage.setItem === "function") {
+    sessionStorage.setItem(GM_RETURN_BREADCRUMB_KEY, JSON.stringify(clean));
+   }
+  } catch {}
+ }
  return Object.assign({}, clean);
 }
 function clearGmReturnBreadcrumb() {
+ const wasDemo = Boolean((_gmReturnBreadcrumbMem && _gmReturnBreadcrumbMem.isDemoEphemeral) || (typeof isGmDemoActive === "function" && isGmDemoActive()));
  _gmReturnBreadcrumbMem = null;
- try {
-  if (typeof sessionStorage !== "undefined" && typeof sessionStorage.removeItem === "function") {
-   sessionStorage.removeItem(GM_RETURN_BREADCRUMB_KEY);
-  }
- } catch {}
+ if (!wasDemo) {
+  try {
+   if (typeof sessionStorage !== "undefined" && typeof sessionStorage.removeItem === "function") {
+    sessionStorage.removeItem(GM_RETURN_BREADCRUMB_KEY);
+   }
+  } catch {}
+ }
 }
 function _gmBridgeCharKey(character) {
  if (!character || !character.profile) return "";
@@ -956,6 +966,11 @@ function restorePlayerSheetAfterGmBridge(bridgeCtx) {
  if (typeof app === "undefined" || !app) return;
  const activeMount = app.mountedActorTarget || null;
  if (!activeMount && !(bridgeCtx && bridgeCtx.ephemeral)) return;
+ const wasDemoEphemeral = Boolean(
+  activeMount?.isDemoEphemeral ||
+  bridgeCtx?.mountedActorTarget?.isDemoEphemeral ||
+  (typeof isGmDemoActive === "function" && isGmDemoActive())
+ );
  const prevSlotId = activeMount?.prevActiveSlotId ?? bridgeCtx?.prevActiveSlotId ?? null;
  clearMountedActorTarget();
  const restoredSlot = prevSlotId && Array.isArray(app.slots)
@@ -964,7 +979,7 @@ function restorePlayerSheetAfterGmBridge(bridgeCtx) {
  app.activeSlotId = restoredSlot ? restoredSlot.id : null;
  app.character = restoredSlot ? restoredSlot.character : null;
  if (Array.isArray(bridgeCtx?.prevHistory)) app.history = structuredClone(bridgeCtx.prevHistory);
- save();
+ if (!wasDemoEphemeral) save();
 }
 function _syncGmReturnToEncounterBar() {
  const playEl = getElementById("playSheet");
@@ -1034,7 +1049,14 @@ function setAppMode(mode) {
  const target = mode === "gm" ? "gm" : "player";
  closeAllTopBarMenus();
  if (target === "gm" && isShowcaseDemoMounted()) {
-  _exitShowcaseDemoAndRestore({ render: false });
+  _exitShowcaseDemoAndRestore({ render: false, clearReentry: true });
+ }
+ const _wasReentryOpen = _showcaseReentryState.active;
+ if (_showcaseReentryState.active) {
+  _showcaseReentryState.active = false;
+  _showcaseReentryState.origCharacter = null;
+  _showcaseReentryState.triggerEl = null;
+  _syncShowcaseReentryBar();
  }
  const pendingBreadcrumb = target === "gm" && _appMode !== "gm" ? getGmReturnBreadcrumb() : null;
  if (pendingBreadcrumb && typeof returnToGmEncounterFromFullSheet === "function") {
@@ -1042,13 +1064,18 @@ function setAppMode(mode) {
  }
  if (_appMode === target) {
   _syncModeSwitcherButtons();
-  if (target === "gm" && typeof renderGmWorkspace === "function") renderGmWorkspace();
+  if (_wasReentryOpen) render();
+  else if (target === "gm" && typeof renderGmWorkspace === "function") renderGmWorkspace();
   return Promise.resolve(_appMode);
  }
  _appMode = target;
  _syncModeSwitcherButtons();
  const gmHost = getElementById("gmWorkspace");
  if (target === "player") {
+  if (!getGmReturnBreadcrumb() && typeof isGmDemoActive === "function" && isGmDemoActive()) {
+   if (typeof exitGmDemoEncounter === "function") exitGmDemoEncounter();
+   _restoreShowcasePriorAppearance();
+  }
   if (gmHost) gmHost.hidden = true;
   render();
   return Promise.resolve("player");
@@ -1092,18 +1119,18 @@ function setAppMode(mode) {
   });
 }
 function getActiveBaseTheme() {
- if (isShowcaseDemoMounted() && _showcaseEphemeralTheme) {
+ if (isEphemeralDemoMounted() && _showcaseEphemeralTheme) {
   return normalizeBaseTheme(_showcaseEphemeralTheme.theme, Boolean(_showcaseEphemeralTheme.light));
  }
  return normalizeBaseTheme(app.theme, Boolean(app.light));
 }
 function setBaseTheme(themeId) {
  const nextTheme = normalizeBaseTheme(themeId, Boolean(app.light));
- if (isShowcaseDemoMounted() && _showcaseEphemeralTheme) {
+ if (isEphemeralDemoMounted() && _showcaseEphemeralTheme) {
   _showcaseEphemeralTheme.theme = nextTheme;
   _showcaseEphemeralTheme.light = nextTheme === "light";
   applyThemeAttributes();
-  _syncShowcaseDemoBar();
+  if (isShowcaseDemoMounted()) _syncShowcaseDemoBar();
   if (typeof renderPreferencesModal === "function" && getElementById("preferencesModal")?.open) {
    renderPreferencesModal();
   }
@@ -1119,7 +1146,7 @@ function isCharacterAppearanceTarget() {
 }
 function getEffectiveAppearance() {
  const useChar = isCharacterAppearanceTarget();
- const ga = (isShowcaseDemoMounted() && _showcaseEphemeralTheme)
+ const ga = (isEphemeralDemoMounted() && _showcaseEphemeralTheme)
   ? _showcaseEphemeralTheme
   : getGlobalAppearance();
  return resolveEffectiveAppearance(useChar ? app.character.session : null, ga);
@@ -1751,6 +1778,13 @@ let _showcasePriorAppearance = null;
 let _showcaseEphemeralTheme = null;
 let _showcaseDemoTriggerEl = null;
 let _showcaseDemoLaunchSeq = 0;
+/* Pass 8S.7: Showcase Demo Re-Entry state (zero storage writes) */
+const _showcaseReentryState = {
+ active: false,
+ returnMode: "player",
+ origCharacter: null,
+ triggerEl: null
+};
 
 function _captureShowcasePriorAppearanceOnce() {
  if (_showcasePriorAppearance) return;
@@ -1780,6 +1814,33 @@ function _applyShowcaseThemePairing(pairing) {
  };
  applyThemeAttributes();
 }
+function _applyGmDemoThemePairing(pairing) {
+ const p = pairing && typeof pairing === "object" ? pairing : {};
+ _captureShowcasePriorAppearanceOnce();
+ const prior = _showcasePriorAppearance || { theme: app.theme, light: Boolean(app.light), globalAppearance: getGlobalAppearance() };
+ const baseTheme = normalizeBaseTheme(p.theme || prior.theme, p.theme ? p.theme === "light" : prior.light);
+ const ga = prior.globalAppearance || getGlobalAppearance();
+ const uiDec = p.uiDecorators && typeof p.uiDecorators === "object"
+  ? structuredClone(p.uiDecorators)
+  : { headerAccents: [], panelFlairs: [], portraitFrames: [] };
+ _showcaseEphemeralTheme = {
+  theme: baseTheme,
+  light: baseTheme === "light",
+  faction: String(p.faction || ""),
+  factionSymbol: "match",
+  factionSymbolLayout: ga.factionSymbolLayout ? structuredClone(ga.factionSymbolLayout) : undefined,
+  uiDecorators: structuredClone(uiDec),
+  customPalette: { primary: "", trim: "", secondary: "" },
+  reduceAnimations: Boolean(ga.reduceAnimations)
+ };
+ app.globalAppearance = Object.assign(structuredClone(ga), {
+  faction: String(p.faction || ""),
+  factionSymbol: "match",
+  uiDecorators: structuredClone(uiDec),
+  customPalette: { primary: "", trim: "", secondary: "" }
+ });
+ applyThemeAttributes();
+}
 function _restoreShowcasePriorAppearance() {
  const snap = _showcasePriorAppearance;
  _showcasePriorAppearance = null;
@@ -1790,6 +1851,136 @@ function _restoreShowcasePriorAppearance() {
   app.globalAppearance = structuredClone(snap.globalAppearance);
  }
  applyThemeAttributes();
+}
+let _gmDemoReturnContext = null;
+function launchGmDemoEncounter(demoId = "petranaki-arena", opts = {}) {
+ const seq = ++_showcaseDemoLaunchSeq;
+ const launchedFrom = String(opts && opts.launchedFrom ? opts.launchedFrom : "gm-empty");
+ const reentrySnapshot = _showcaseReentryState.active
+  ? {
+     active: true,
+     returnMode: _showcaseReentryState.returnMode === "gm" ? "gm" : "player",
+     origCharacter: _showcaseReentryState.origCharacter || null,
+     triggerEl: _showcaseReentryState.triggerEl || null
+    }
+  : null;
+ const returnMode = reentrySnapshot
+  ? reentrySnapshot.returnMode
+  : ((launchedFrom === "showcase" || _appMode === "player") ? "player" : "gm");
+ _gmDemoReturnContext = { returnMode, reentrySnapshot, triggerEl: (opts && opts.triggerEl) || null };
+ _captureShowcasePriorAppearanceOnce();
+ if (isShowcaseDemoMounted()) {
+  exitShowcaseDemo();
+  _syncShowcaseDemoBar();
+ }
+ return ensureGmWorkspaceLoaded()
+  .then(() => typeof ensureGmDemoEncounterModuleLoaded === "function" ? ensureGmDemoEncounterModuleLoaded() : Promise.resolve())
+  .then(() => {
+   if (seq !== _showcaseDemoLaunchSeq) return { ok: false, reason: "Superseded" };
+   if (typeof buildGmDemoEncounter !== "function" || typeof enterGmDemoEncounter !== "function") {
+    return { ok: false, reason: "GM Demo Encounter module unavailable" };
+   }
+   const encounter = buildGmDemoEncounter(demoId);
+   if (!encounter) return { ok: false, reason: "Unknown demo encounter" };
+   const descriptor = typeof getGmDemoEncounterDescriptor === "function"
+    ? getGmDemoEncounterDescriptor(demoId)
+    : (typeof resolveShowcaseEncounterSpec === "function" ? resolveShowcaseEncounterSpec(demoId) : null);
+   enterGmDemoEncounter(encounter, { demoId, launchedFrom });
+   _applyGmDemoThemePairing(descriptor && descriptor.themePairing ? descriptor.themePairing : null);
+   if (_appMode !== "gm") {
+    return Promise.resolve(setAppMode("gm")).then(() => ({ ok: true, encounterId: encounter.id, demoId }));
+   }
+   if (typeof mountGmWorkspace === "function") mountGmWorkspace(getElementById("gmWorkspace"));
+   else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+   applyThemeAttributes();
+   _syncTopFeedbackUndoAndAudit(app.character);
+   return { ok: true, encounterId: encounter.id, demoId };
+  })
+  .catch(() => {
+   if (seq === _showcaseDemoLaunchSeq) {
+    _gmDemoReturnContext = null;
+    notice = "Unable to load GM demo encounter offline.";
+    render();
+   }
+   return { ok: false, reason: "Load failed" };
+  });
+}
+function resetActiveGmDemoEncounter() {
+ if (typeof isGmDemoActive !== "function" || !isGmDemoActive()) return { ok: false, reason: "Not in GM demo" };
+ const meta = typeof getGmDemoMeta === "function" ? getGmDemoMeta() : null;
+ const demoId = (meta && meta.demoId) || "petranaki-arena";
+ if (typeof buildGmDemoEncounter !== "function" || typeof resetGmDemoEncounter !== "function") {
+  return { ok: false, reason: "GM Demo Encounter module unavailable" };
+ }
+ const fresh = buildGmDemoEncounter(demoId);
+ if (!fresh) return { ok: false, reason: "Unknown demo encounter" };
+ const descriptor = typeof getGmDemoEncounterDescriptor === "function"
+  ? getGmDemoEncounterDescriptor(demoId)
+  : (typeof resolveShowcaseEncounterSpec === "function" ? resolveShowcaseEncounterSpec(demoId) : null);
+ resetGmDemoEncounter(fresh, { demoId, launchedFrom: meta ? meta.launchedFrom : "gm-empty" });
+ _applyGmDemoThemePairing(descriptor && descriptor.themePairing ? descriptor.themePairing : null);
+ if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+ applyThemeAttributes();
+ _syncTopFeedbackUndoAndAudit(app.character);
+ return { ok: true, encounterId: fresh.id, demoId };
+}
+function exitActiveGmDemoEncounter(opts = {}) {
+ const returnToShowcase = Boolean(opts && opts.returnToShowcase);
+ const retCtx = _gmDemoReturnContext;
+ _gmDemoReturnContext = null;
+ _closeShowcaseDialogs();
+ if (app.mountedActorTarget && app.mountedActorTarget.isDemoEphemeral) {
+  restorePlayerSheetAfterGmBridge({ ephemeral: true, mountedActorTarget: app.mountedActorTarget });
+ }
+ clearGmReturnBreadcrumb();
+ const exited = typeof exitGmDemoEncounter === "function" ? exitGmDemoEncounter() : { exited: false };
+ _restoreShowcasePriorAppearance();
+ const gmHost = getElementById("gmWorkspace");
+ if (returnToShowcase) {
+  if (retCtx && retCtx.reentrySnapshot) {
+   _showcaseReentryState.active = true;
+   _showcaseReentryState.returnMode = retCtx.reentrySnapshot.returnMode;
+   _showcaseReentryState.origCharacter = retCtx.reentrySnapshot.origCharacter;
+   _showcaseReentryState.triggerEl = retCtx.reentrySnapshot.triggerEl;
+  } else if (retCtx && retCtx.returnMode === "gm") {
+   _showcaseReentryState.active = true;
+   _showcaseReentryState.returnMode = "gm";
+   _showcaseReentryState.origCharacter = app.character || null;
+   _showcaseReentryState.triggerEl = retCtx.triggerEl || null;
+  }
+  _appMode = "player";
+  _syncModeSwitcherButtons();
+  if (gmHost) gmHost.hidden = true;
+  _emptyShowcaseState.returningExpanded = true;
+  renderEmptyShowcaseGalleryView();
+  render();
+  const encTab = getElementById("emptyShowcaseTabEncounters");
+  if (_emptyShowcaseState.galleryTabs && typeof _emptyShowcaseState.galleryTabs.activate === "function" && encTab) {
+   _emptyShowcaseState.galleryTabs.activate("emptyShowcaseTabEncounters");
+  }
+  if (encTab && typeof encTab.focus === "function") {
+   try { encTab.focus({ preventScroll: true }); } catch {}
+  }
+  return Object.assign({ ok: true, returnedToShowcase: true }, exited);
+ }
+ _showcaseReentryState.active = false;
+ _showcaseReentryState.returnMode = "player";
+ _showcaseReentryState.origCharacter = null;
+ _showcaseReentryState.triggerEl = null;
+ _syncShowcaseReentryBar();
+ const targetMode = retCtx ? retCtx.returnMode : _appMode;
+ _appMode = targetMode;
+ _syncModeSwitcherButtons();
+ if (targetMode === "gm") {
+  if (gmHost) gmHost.hidden = false;
+  if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+  applyThemeAttributes();
+  _syncTopFeedbackUndoAndAudit(app.character);
+ } else {
+  if (gmHost) gmHost.hidden = true;
+  render();
+ }
+ return Object.assign({ ok: true, returnedToShowcase: false }, exited);
 }
 function _closeShowcaseDialogs() {
  if (typeof document === "undefined") return;
@@ -1873,7 +2064,17 @@ function _syncShowcaseDemoBar() {
    _resetActiveShowcaseDemo();
   });
 
-  actions.append(backBtn, customizeBtn, resetBtn);
+  const exitBtn = document.createElement("button");
+  exitBtn.type = "button";
+  exitBtn.id = "showcaseDemoExitBtn";
+  exitBtn.className = "showcaseDemoBarBtn";
+  exitBtn.textContent = "Exit Demo";
+  exitBtn.hidden = true;
+  exitBtn.addEventListener("click", () => {
+   _exitShowcaseDemoAndRestore({ restoreFocus: true, clearReentry: true });
+  });
+
+  actions.append(backBtn, customizeBtn, resetBtn, exitBtn);
   bar.append(info, actions);
   if (playEl && playEl.parentNode) {
    playEl.parentNode.insertBefore(bar, playEl);
@@ -1887,7 +2088,145 @@ function _syncShowcaseDemoBar() {
   badgeEl.textContent = cue;
   badgeEl.hidden = !cue;
  }
+ const exitBtnEl = bar.querySelector("#showcaseDemoExitBtn");
+ if (exitBtnEl) {
+  exitBtnEl.hidden = !_showcaseReentryState.active;
+ }
  bar.hidden = false;
+}
+function _syncShowcaseReentryBar() {
+ const emptyEl = getElementById("emptySheet");
+ const galleryEl = getElementById("emptyShowcaseGallery");
+ const existing = getElementById("showcaseReentryBar");
+ const active = Boolean(_showcaseReentryState.active && !isShowcaseDemoMounted());
+ if (!active) {
+  if (existing) existing.hidden = true;
+  return;
+ }
+ let bar = existing;
+ if (!bar) {
+  bar = document.createElement("div");
+  bar.id = "showcaseReentryBar";
+  bar.className = "showcaseDemoBar";
+  bar.setAttribute("role", "region");
+  bar.setAttribute("aria-label", "Return from showcase roster");
+
+  const info = document.createElement("div");
+  info.className = "showcaseDemoBarInfo";
+  const label = document.createElement("span");
+  label.id = "showcaseReentryBarLabel";
+  label.className = "showcaseDemoBarLabel";
+  info.append(label);
+
+  const actions = document.createElement("div");
+  actions.className = "showcaseDemoBarActions";
+  const returnBtn = document.createElement("button");
+  returnBtn.type = "button";
+  returnBtn.id = "showcaseReentryReturnBtn";
+  returnBtn.className = "showcaseDemoBarBtn showcaseDemoBarBtn--primary";
+  returnBtn.addEventListener("click", () => {
+   _exitShowcaseReentryAndRestore({ restoreFocus: true });
+  });
+  actions.append(returnBtn);
+  bar.append(info, actions);
+  if (galleryEl && galleryEl.parentNode) {
+   galleryEl.parentNode.insertBefore(bar, galleryEl);
+  } else if (emptyEl) {
+   emptyEl.prepend(bar);
+  }
+ }
+ const ctx = {
+  returnMode: _showcaseReentryState.returnMode,
+  characterName: app.character?.profile?.name || ""
+ };
+ const copy = typeof formatShowcaseReentryLabel === "function"
+  ? formatShowcaseReentryLabel(ctx)
+  : {
+     statusLabel: ctx.returnMode === "gm"
+      ? "Showcase Roster — your GM session is untouched"
+      : "Showcase Roster — your active sheet is untouched",
+     returnLabel: ctx.returnMode === "gm"
+      ? "← Return to GM Mode"
+      : (ctx.characterName ? "← Return to " + ctx.characterName : "← Return to Sheet")
+    };
+ const labelEl = bar.querySelector("#showcaseReentryBarLabel");
+ if (labelEl) labelEl.textContent = copy.statusLabel;
+ const retBtnEl = bar.querySelector("#showcaseReentryReturnBtn");
+ if (retBtnEl) retBtnEl.textContent = copy.returnLabel;
+ bar.hidden = false;
+}
+function _exitShowcaseReentryAndRestore(opts = {}) {
+ if (!_showcaseReentryState.active) return false;
+ const trig = _showcaseReentryState.triggerEl;
+ const returnMode = _showcaseReentryState.returnMode === "gm" ? "gm" : "player";
+ _showcaseReentryState.active = false;
+ _showcaseReentryState.returnMode = "player";
+ _showcaseReentryState.origCharacter = null;
+ _showcaseReentryState.triggerEl = null;
+ _emptyShowcaseState.returningExpanded = false;
+ if (returnMode === "gm") _appMode = "gm";
+ _syncShowcaseReentryBar();
+ if (opts.render !== false) render();
+ if (opts.restoreFocus && trig && trig.isConnected) {
+  try { trig.focus({ preventScroll: true }); } catch {}
+ }
+ return true;
+}
+function openShowcaseDemosFromMenu(triggerEl = null) {
+ closeAllTopBarMenus();
+ const trig = triggerEl || getElementById("sheetMenuBtn");
+ const gallery = getElementById("emptyShowcaseGallery");
+ // Case B2: Currently inside a GM Demo Encounter -> exit GM demo back to the gallery.
+ if (typeof isGmDemoActive === "function" && isGmDemoActive()) {
+  exitActiveGmDemoEncounter({ returnToShowcase: true });
+  return;
+ }
+ // Case B: Currently inside a showcase demo -> exit demo back to the gallery (preserving any re-entry origin).
+ if (isShowcaseDemoMounted()) {
+  _emptyShowcaseState.returningExpanded = true;
+  _exitShowcaseDemoAndRestore({ render: false, clearReentry: false });
+  if (gallery) gallery.hidden = false;
+  renderEmptyShowcaseGalleryView();
+  render();
+  const focusTarget = getElementById("emptyShowcaseTabHeroes") || gallery;
+  if (focusTarget) {
+   try { focusTarget.focus({ preventScroll: false }); } catch {}
+  }
+  return;
+ }
+ // Case C: Active real sheet or GM mode -> open gallery in-memory with zero storage writes.
+ if (app.character || _appMode === "gm") {
+  if (!_showcaseReentryState.active) {
+   _showcaseReentryState.active = true;
+   _showcaseReentryState.returnMode = _appMode;
+   _showcaseReentryState.origCharacter = app.character || null;
+   _showcaseReentryState.triggerEl = trig;
+  }
+  if (_appMode === "gm") _appMode = "player";
+  _emptyShowcaseState.returningExpanded = true;
+  if (gallery) gallery.hidden = false;
+  renderEmptyShowcaseGalleryView();
+  render();
+  const focusTarget = getElementById("showcaseReentryReturnBtn") || getElementById("emptyShowcaseTabHeroes") || gallery;
+  if (focusTarget) {
+   try { focusTarget.focus({ preventScroll: false }); } catch {}
+  }
+  return;
+ }
+ // Case A: Already on empty state -> ensure gallery is expanded and scrolled into view.
+ _emptyShowcaseState.returningExpanded = true;
+ if (gallery) gallery.hidden = false;
+ const toggleBtn = getElementById("emptyShowcaseToggleBtn");
+ if (toggleBtn) toggleBtn.setAttribute("aria-expanded", "true");
+ renderEmptyShowcaseGalleryView();
+ render();
+ if (gallery && typeof gallery.scrollIntoView === "function") {
+  try { gallery.scrollIntoView({ behavior: "auto", block: "nearest" }); } catch {}
+ }
+ const focusTarget = getElementById("emptyShowcaseTabHeroes") || gallery;
+ if (focusTarget) {
+  try { focusTarget.focus({ preventScroll: true }); } catch {}
+ }
 }
 function _buildShowcaseCompanionOwner() {
  return {
@@ -2025,16 +2364,31 @@ function _exitShowcaseDemoAndRestore(opts = {}) {
  if (!isShowcaseDemoMounted() && !_showcasePriorAppearance) return { exited: false };
  _showcaseDemoLaunchSeq++;
  _closeShowcaseDialogs();
- const trig = _showcaseDemoTriggerEl;
+ const clearReentry = Boolean(opts.clearReentry);
+ const trig = clearReentry && _showcaseReentryState.triggerEl
+  ? _showcaseReentryState.triggerEl
+  : _showcaseDemoTriggerEl;
  _showcaseDemoTriggerEl = null;
  const res = exitShowcaseDemo();
  _restoreShowcasePriorAppearance();
+ if (clearReentry) {
+  const returnMode = _showcaseReentryState.returnMode === "gm" ? "gm" : "player";
+  _showcaseReentryState.active = false;
+  _showcaseReentryState.returnMode = "player";
+  _showcaseReentryState.origCharacter = null;
+  _showcaseReentryState.triggerEl = null;
+  _emptyShowcaseState.returningExpanded = false;
+  if (returnMode === "gm") _appMode = "gm";
+ } else if (_showcaseReentryState.active) {
+  _emptyShowcaseState.returningExpanded = true;
+ }
  const compBar = getElementById("companionBar");
  if (compBar) {
   compBar.hidden = true;
   compBar.replaceChildren();
  }
  _syncShowcaseDemoBar();
+ _syncShowcaseReentryBar();
  if (opts.render !== false) render();
  if (opts.restoreFocus && trig && trig.isConnected) {
   try { trig.focus({ preventScroll: true }); } catch {}
@@ -2068,16 +2422,52 @@ function ensureShowcaseGalleryLoaded() {
  });
  return _emptyShowcaseState.galleryLoadPromise;
 }
+function _ensureEmptyShowcaseEncountersTab() {
+ const gallery = getElementById("emptyShowcaseGallery");
+ const tabsEl = getElementById("emptyShowcaseTabs");
+ if (!gallery || !tabsEl) return null;
+ if (!getElementById("emptyShowcaseTabEncounters")) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.id = "emptyShowcaseTabEncounters";
+  btn.setAttribute("role", "tab");
+  btn.setAttribute("aria-selected", "false");
+  btn.setAttribute("aria-controls", "emptyShowcasePanelEncounters");
+  btn.tabIndex = -1;
+  btn.textContent = "Encounters";
+  tabsEl.append(btn);
+ }
+ let grid = getElementById("emptyShowcaseEncounterGrid");
+ if (!getElementById("emptyShowcasePanelEncounters")) {
+  const panel = document.createElement("div");
+  panel.id = "emptyShowcasePanelEncounters";
+  panel.className = "emptyShowcasePanel";
+  panel.setAttribute("role", "tabpanel");
+  panel.setAttribute("aria-labelledby", "emptyShowcaseTabEncounters");
+  panel.hidden = true;
+  grid = document.createElement("div");
+  grid.id = "emptyShowcaseEncounterGrid";
+  grid.className = "showcaseCardGrid";
+  panel.append(grid);
+  gallery.append(panel);
+ }
+ return grid;
+}
 function renderEmptyShowcaseGalleryView(force = false) {
  const gallery = getElementById("emptyShowcaseGallery");
  const heroGrid = getElementById("emptyShowcaseHeroGrid");
  const villainGrid = getElementById("emptyShowcaseVillainGrid");
  if (!gallery || !heroGrid || !villainGrid) return;
+ const encounterGrid = _ensureEmptyShowcaseEncountersTab();
  if (_emptyShowcaseState.galleryRendered && !force) return;
  const mountGallery = () => {
   if (typeof renderEmptyShowcaseGallery !== "function") return;
-  renderEmptyShowcaseGallery({ heroGrid, villainGrid }, {
+  renderEmptyShowcaseGallery({ heroGrid, villainGrid, encounterGrid }, {
    onSelect: (kind, id, triggerEl) => {
+    if (kind === "encounter") {
+     launchGmDemoEncounter(id, { launchedFrom: "showcase", triggerEl });
+     return;
+    }
     launchShowcaseDemo(kind, id, triggerEl);
    }
   });
@@ -2294,7 +2684,8 @@ function wireEmptySheetPreview() {
   delete _emptyShowcaseState.instances[key];
   renderEmptySheetPreview();
  });
- _emptyShowcaseState.galleryTabs = createTabController(["emptyShowcaseTabHeroes", "emptyShowcaseTabVillains"]);
+ _ensureEmptyShowcaseEncountersTab();
+ _emptyShowcaseState.galleryTabs = createTabController(["emptyShowcaseTabHeroes", "emptyShowcaseTabVillains", "emptyShowcaseTabEncounters"]);
  const toggleBtn = getElementById("emptyShowcaseToggleBtn");
  toggleBtn?.addEventListener("click", () => {
   const gallery = getElementById("emptyShowcaseGallery");
@@ -2319,15 +2710,20 @@ function renderEmptySavedCharacters() {
  const countEl = getElementById("emptySavedCount");
  const slots = listCharacterSlots();
  const isReturning = slots.length > 0;
+ const isReentryOpen = Boolean(_showcaseReentryState.active && !isShowcaseDemoMounted());
  if (emptySheet) emptySheet.dataset.emptyMode = slots.length > 0 ? "returning" : "first-run";
  if (preview) {
-  if (isReturning) _emptyShowcaseState.previewOpen = false;
+  if (isReturning || isReentryOpen) _emptyShowcaseState.previewOpen = false;
   preview.hidden = isReturning || !_emptyShowcaseState.previewOpen;
+  if (isReentryOpen) preview.hidden = true;
  }
- if (toggleWrap) toggleWrap.hidden = !isReturning;
- if (toggleBtn) toggleBtn.setAttribute("aria-expanded", isReturning && _emptyShowcaseState.returningExpanded ? "true" : "false");
+ if (toggleWrap) toggleWrap.hidden = !isReturning || isReentryOpen;
+ if (toggleBtn) toggleBtn.setAttribute("aria-expanded", (isReentryOpen || (isReturning && _emptyShowcaseState.returningExpanded)) ? "true" : "false");
  if (gallery) {
-  if (isReturning) {
+  if (isReentryOpen) {
+   gallery.hidden = false;
+   renderEmptyShowcaseGalleryView();
+  } else if (isReturning) {
    gallery.hidden = !_emptyShowcaseState.returningExpanded;
   } else {
    _emptyShowcaseState.returningExpanded = false;
@@ -2389,6 +2785,8 @@ function render(scope = null) {
  return withEffectCache(run);
 }
 function _syncTopFeedbackUndoAndAudit(character) {
+ const _reentryOverlay = Boolean(_showcaseReentryState.active && !isShowcaseDemoMounted());
+ if (_reentryOverlay) character = null;
  getElementById("loadError").hidden = true;
  _syncFeedbackToast(notice);
  if (getElementById("characterManagerModal")?.open) {
@@ -2440,8 +2838,9 @@ function _syncTopFeedbackUndoAndAudit(character) {
   if (!button) continue;
   if (id === "undo") {
    button.hidden = !character && !app.history.length;
+   if (_reentryOverlay) button.hidden = true;
   }
-  button.disabled = !app.history.length;
+  button.disabled = _reentryOverlay || !app.history.length;
   button.title = app.history.length ? "Undo · " + app.history.at(-1).label : "Undo";
  }
 }
@@ -2578,16 +2977,23 @@ function _renderInner(scope = null) {
   }
  }
  const slots = listCharacterSlots();
- const _isGmMode = _appMode === "gm";
+ if (_showcaseReentryState.active && !isShowcaseDemoMounted() && character !== _showcaseReentryState.origCharacter) {
+  _showcaseReentryState.active = false;
+  _showcaseReentryState.origCharacter = null;
+  _showcaseReentryState.triggerEl = null;
+ }
+ const _reentryOpen = Boolean(_showcaseReentryState.active && !isShowcaseDemoMounted());
+ const _isGmMode = _appMode === "gm" && !_reentryOpen;
  const _gmHostEl = getElementById("gmWorkspace");
  if (_gmHostEl) _gmHostEl.hidden = !_isGmMode;
  _syncModeSwitcherButtons();
- getElementById("playSheet").hidden = _isGmMode || !character;
+ getElementById("playSheet").hidden = _isGmMode || _reentryOpen || !character;
  _syncGmReturnToEncounterBar();
  _syncShowcaseDemoBar();
- getElementById("emptySheet").hidden = _isGmMode || Boolean(character);
- _syncSheetJumpNav(character, _isGmMode);
- _renderTopBrand(character);
+ _syncShowcaseReentryBar();
+ getElementById("emptySheet").hidden = _isGmMode || (!_reentryOpen && Boolean(character));
+ _syncSheetJumpNav(_reentryOpen ? null : character, _isGmMode);
+ _renderTopBrand(_reentryOpen ? null : character);
  const _mcList = character ? characterClasses(character.profile, character.session) : [];
  const _clsDisp = character ? formatClassSummary(character.profile, character.session) : (character?.profile.className || "");
  getElementById("characterSubtitle").textContent = character
@@ -2608,7 +3014,7 @@ function _renderInner(scope = null) {
     : ([character.profile.level ? "Level " + character.profile.level : "", character.profile.species || "", character.profile.className || ""].filter(Boolean).join(" "))))
   : "";
  _syncFeedbackToast(notice);
- const hasChar = Boolean(app.character);
+ const hasChar = Boolean(app.character) && !_reentryOpen;
  const isSb = Boolean(app.character?.profile?.isStatblock);
  const isPc = hasChar && !isSb;
  const _buildLocked = isActorBuildLocked();
@@ -2656,7 +3062,8 @@ function _renderInner(scope = null) {
   if (typeof renderGmWorkspace === "function") renderGmWorkspace();
   return;
  }
- if (!character) {
+ if (_reentryOpen || !character) {
+  getElementById("characterSubtitle").textContent = "";
   renderEmptySavedCharacters();
   return;
  }
@@ -3547,9 +3954,11 @@ function wireSheetMenu() {
    openStatblockCreatorShell(btn, { statblock: app.character.profile.statblock });
   }
  });
+ getElementById("openShowcaseDemosBtn")?.addEventListener("click", () => openShowcaseDemosFromMenu(btn));
  getElementById("closeSheetBtn")?.addEventListener("click", () => {
   if (isShowcaseDemoMounted()) {
    _exitShowcaseDemoAndRestore({ restoreFocus: true });
+   if (_showcaseReentryState.active) _exitShowcaseReentryAndRestore({ restoreFocus: true });
    return;
   }
   closeActiveCharacter();

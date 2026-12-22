@@ -323,9 +323,11 @@ function _gmBuildStatblockActorProfile(combatant) {
     ? combatant.customStatblock
     : _gmFindCatalogStatblockById(combatant.statblockId);
   const overrides = _gmIsPlainObj(combatant.profileOverrides) ? combatant.profileOverrides : null;
+  const isDemoCmb = Boolean(combatant.isDemoEphemeral) || (isGmDemoActive() && Boolean(_gmDemoState?.encounter?.combatants?.includes(combatant)));
   const sig = String(combatant.statblockId || "") + "|" +
     String(combatant.name || "") + "|" +
     (baseSb ? String(baseSb.id || baseSb.name || "sb") : "none") + "|" +
+    (isDemoCmb ? "demo" : "live") + "|" +
     (overrides ? JSON.stringify(overrides) : "");
 
   const cached = _gmStatblockProfileCache.get(combatant);
@@ -363,6 +365,7 @@ function _gmBuildStatblockActorProfile(combatant) {
 
   const profile = {
     isStatblock: true,
+    ...(isDemoCmb ? { isBuildLocked: true, isDemoEphemeral: true } : {}),
     name: String(combatant.name || sb.name || "Combatant").trim() || "Combatant",
     level: 1,
     proficiency,
@@ -903,6 +906,7 @@ let _gmSavePending = false;
 let _gmSaveWriteCount = 0;
 let _gmSaveScheduledCount = 0;
 let _gmNotice = "";
+let _gmDemoState = null;
 const _gmListeners = new Set();
 
 function _gmIsPlainObj(v) {
@@ -1327,14 +1331,27 @@ function normalizeGmCombatant(raw, opts = {}) {
       _gmMigrateLegacyShadowFieldsToSession(raw, detachedActor.session);
     }
 
+    const isDemoCmb = raw.isDemoEphemeral === true || opts.isDemoEphemeral === true;
+    if (isDemoCmb && detachedActor) {
+      if (_gmIsPlainObj(detachedActor.profile)) {
+        detachedActor.profile.isBuildLocked = true;
+        detachedActor.profile.isDemoEphemeral = true;
+      }
+      if (_gmIsPlainObj(detachedActor.session)) {
+        detachedActor.session.isBuildLocked = true;
+        detachedActor.session.isDemoEphemeral = true;
+      }
+    }
+
     const encounterNotes = String(raw.encounterNotes || "").trim();
     const linkedOut = {
       id,
       kind,
-      slotId,
+      slotId: isDemoCmb ? null : slotId,
       ...(kind === "linked-companion" ? { companionId } : {}),
-      ...(isDetached ? { detached: true } : {}),
+      ...(isDetached || isDemoCmb ? { detached: true } : {}),
       ...(detachedActor ? { detachedActor } : {}),
+      ...(isDemoCmb ? { isDemoEphemeral: true } : {}),
       name,
       side,
       initiative: _gmNormalizeNumOrNull(raw.initiative),
@@ -1491,10 +1508,15 @@ function normalizeGmCombatant(raw, opts = {}) {
     ...(kind === "statblock" && _gmIsPlainObj(raw.profileOverrides) ? { profileOverrides: _gmClone(raw.profileOverrides) } : {}),
     ...(placeholderStats ? { placeholderStats } : {}),
     ...(raw.usesDeathSaves === true ? { usesDeathSaves: true } : {}),
+    ...(raw.isDemoEphemeral === true || opts.isDemoEphemeral === true ? { isDemoEphemeral: true } : {}),
     profile: (kind === "statblock" && (raw.statblockId || _gmIsPlainObj(raw.customStatblock))) ? null : (_gmIsPlainObj(raw.profile) ? _gmClone(raw.profile) : null),
     session: canonicalSession
   };
 
+  if (base.isDemoEphemeral && _gmIsPlainObj(base.session)) {
+    base.session.isBuildLocked = true;
+    base.session.isDemoEphemeral = true;
+  }
   return base;
 }
 
@@ -1593,11 +1615,16 @@ function normalizeGmEncounter(raw) {
     }
   }
 
+  const isDemoEphemeral = src.isDemoEphemeral === true;
+  const demoId = isDemoEphemeral && typeof src.demoId === "string" && src.demoId.trim()
+    ? src.demoId.trim()
+    : null;
+
   const combatants = [];
   const seenCombatantIds = new Set();
   if (Array.isArray(src.combatants)) {
     for (const c of src.combatants) {
-      const nc = normalizeGmCombatant(c, { waveIds: seenWaveIds, squadIds: seenSquadIds });
+      const nc = normalizeGmCombatant(c, { waveIds: seenWaveIds, squadIds: seenSquadIds, isDemoEphemeral });
       if (!nc) continue;
       if (seenCombatantIds.has(nc.id)) nc.id = _gmNewId("cmb");
       seenCombatantIds.add(nc.id);
@@ -1646,6 +1673,8 @@ function normalizeGmEncounter(raw) {
   return {
     id,
     name,
+    ...(isDemoEphemeral ? { isDemoEphemeral: true } : {}),
+    ...(demoId ? { demoId } : {}),
     createdAt,
     updatedAt,
     round,
@@ -1882,6 +1911,7 @@ function _writeGmStateToStorage() {
 }
 
 function flushGmSave() {
+  if (isGmDemoActive()) return;
   if (_gmSaveTimer !== null && typeof clearTimeout === "function") {
     clearTimeout(_gmSaveTimer);
     _gmSaveTimer = null;
@@ -1891,6 +1921,7 @@ function flushGmSave() {
 }
 
 function scheduleGmSave(delayMs = GM_SAVE_DEBOUNCE_MS) {
+  if (isGmDemoActive()) return;
   _gmSaveScheduledCount++;
   _gmSavePending = true;
   if (typeof setTimeout === "function" && delayMs > 0) {
@@ -1926,12 +1957,22 @@ function getGmNotice() {
 
 function getGmSurpriseRuleMode() {
   _ensureGmStore();
+  if (isGmDemoActive() && _gmDemoState.surpriseRuleMode !== undefined) {
+    return normalizeGmSurpriseRuleMode(_gmDemoState.surpriseRuleMode);
+  }
   return normalizeGmSurpriseRuleMode(gmStore.surpriseRuleMode);
 }
 
 function setGmSurpriseRuleMode(mode, opts = {}) {
   _ensureGmStore();
   const nextMode = normalizeGmSurpriseRuleMode(mode);
+  if (isGmDemoActive()) {
+    const curMode = getGmSurpriseRuleMode();
+    if (curMode === nextMode && opts.forceSave !== true) return nextMode;
+    _gmDemoState.surpriseRuleMode = nextMode;
+    _notifyGmListeners("surprise-rule-mode", _gmDemoState.encounter.id);
+    return nextMode;
+  }
   if (gmStore.surpriseRuleMode === nextMode && opts.forceSave !== true) {
     return nextMode;
   }
@@ -1947,12 +1988,22 @@ function normalizeGmFlankingRuleEnabled(raw) {
 
 function getGmFlankingRuleEnabled() {
   _ensureGmStore();
+  if (isGmDemoActive() && _gmDemoState.flankingRuleEnabled !== undefined) {
+    return normalizeGmFlankingRuleEnabled(_gmDemoState.flankingRuleEnabled);
+  }
   return normalizeGmFlankingRuleEnabled(gmStore.flankingRuleEnabled);
 }
 
 function setGmFlankingRuleEnabled(enabled, opts = {}) {
   _ensureGmStore();
   const nextVal = normalizeGmFlankingRuleEnabled(enabled);
+  if (isGmDemoActive()) {
+    const curVal = getGmFlankingRuleEnabled();
+    if (curVal === nextVal && opts.forceSave !== true) return nextVal;
+    _gmDemoState.flankingRuleEnabled = nextVal;
+    _notifyGmListeners("flanking-rule-enabled", _gmDemoState.encounter.id);
+    return nextVal;
+  }
   if (gmStore.flankingRuleEnabled === nextVal && opts.forceSave !== true) {
     return nextVal;
   }
@@ -1969,7 +2020,7 @@ function subscribeGmState(listener) {
 }
 
 function _notifyGmListeners(reason = "update", encounterId = null) {
-  const payload = { reason, encounterId: encounterId || gmStore.activeEncounterId, notice: _gmNotice };
+  const payload = { reason, encounterId: encounterId || (isGmDemoActive() ? _gmDemoState.encounter.id : gmStore.activeEncounterId), notice: _gmNotice };
   for (const fn of _gmListeners) {
     try { fn(payload); } catch {}
   }
@@ -1986,10 +2037,164 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   }
 }
 
+/* ---------- Ephemeral GM Demo Lifecycle (Zero Persistence) ---------- */
+
+const GM_DEMO_ENCOUNTER_MODULE_PATH = "application/gm-demo-encounter.js";
+
+function ensureGmDemoEncounterModuleLoaded() {
+  if (typeof buildGmDemoEncounter === "function" && typeof listGmDemoEncounters === "function") {
+    return Promise.resolve(true);
+  }
+  if (typeof loadLazyScript === "function") {
+    return loadLazyScript(GM_DEMO_ENCOUNTER_MODULE_PATH).then(() => typeof buildGmDemoEncounter === "function");
+  }
+  return Promise.resolve(false);
+}
+
+function _gmResolveDemoEncounterSpec(encounterSpecOrBuilder, fallbackDemoId = null) {
+  if (typeof encounterSpecOrBuilder === "function") {
+    return encounterSpecOrBuilder(fallbackDemoId || undefined);
+  }
+  if (_gmIsPlainObj(encounterSpecOrBuilder)) {
+    return _gmClone(encounterSpecOrBuilder);
+  }
+  const targetId = typeof encounterSpecOrBuilder === "string" && encounterSpecOrBuilder.trim()
+    ? encounterSpecOrBuilder.trim()
+    : (fallbackDemoId || "petranaki-arena");
+  if (typeof buildGmDemoEncounter === "function") {
+    return buildGmDemoEncounter(targetId);
+  }
+  return null;
+}
+
+function isGmDemoActive() {
+  return Boolean(_gmDemoState && _gmDemoState.encounter);
+}
+
+function getGmDemoMeta() {
+  if (!isGmDemoActive()) return null;
+  return {
+    active: true,
+    demoId: _gmDemoState.demoId || _gmDemoState.encounter.demoId || null,
+    encounterId: _gmDemoState.encounter.id,
+    priorActiveEncounterId: _gmDemoState.priorActiveEncounterId || null,
+    launchedFrom: _gmDemoState.launchedFrom || null
+  };
+}
+
+function getGmDemoState() {
+  if (!isGmDemoActive()) return null;
+  return {
+    active: true,
+    demoId: _gmDemoState.demoId || _gmDemoState.encounter.demoId || null,
+    encounterId: _gmDemoState.encounter.id,
+    encounter: _gmDemoState.encounter,
+    undoDepth: Array.isArray(_gmDemoState.history) ? _gmDemoState.history.length : 0,
+    priorActiveEncounterId: _gmDemoState.priorActiveEncounterId || null,
+    launchedFrom: _gmDemoState.launchedFrom || null
+  };
+}
+
+function enterGmDemoEncounter(encounterSpecOrBuilder, opts = {}) {
+  _ensureGmStore();
+  const raw = _gmResolveDemoEncounterSpec(encounterSpecOrBuilder, opts.demoId || null);
+  if (!raw || !_gmIsPlainObj(raw)) return null;
+  const demoId = (typeof opts.demoId === "string" && opts.demoId.trim())
+    ? opts.demoId.trim()
+    : ((typeof raw.demoId === "string" && raw.demoId.trim()) ? raw.demoId.trim() : null);
+  raw.isDemoEphemeral = true;
+  if (demoId) raw.demoId = demoId;
+  const enc = normalizeGmEncounter(raw);
+  const priorActiveEncounterId = isGmDemoActive()
+    ? (_gmDemoState.priorActiveEncounterId || null)
+    : (gmStore.activeEncounterId || null);
+  const launchedFrom = opts.launchedFrom !== undefined
+    ? (opts.launchedFrom || null)
+    : (isGmDemoActive() ? (_gmDemoState.launchedFrom || null) : null);
+  _gmDemoState = {
+    demoId: demoId || enc.demoId || null,
+    encounter: enc,
+    history: [],
+    priorActiveEncounterId,
+    launchedFrom,
+    surpriseRuleMode: normalizeGmSurpriseRuleMode(gmStore.surpriseRuleMode),
+    flankingRuleEnabled: normalizeGmFlankingRuleEnabled(gmStore.flankingRuleEnabled)
+  };
+  _gmNotice = opts.notice !== undefined ? String(opts.notice) : ("Demo encounter: " + enc.name + " (not saved)");
+  _notifyGmListeners("enter-demo", enc.id);
+  return enc;
+}
+
+function resetGmDemoEncounter(encounterSpecOrBuilder, opts = {}) {
+  _ensureGmStore();
+  if (!isGmDemoActive() && !encounterSpecOrBuilder) return null;
+  const priorActiveEncounterId = isGmDemoActive() ? (_gmDemoState.priorActiveEncounterId || null) : (gmStore.activeEncounterId || null);
+  const launchedFrom = isGmDemoActive() ? (_gmDemoState.launchedFrom || null) : (opts.launchedFrom || null);
+  const fallbackDemoId = opts.demoId || (isGmDemoActive() ? _gmDemoState.demoId : null);
+  const raw = _gmResolveDemoEncounterSpec(encounterSpecOrBuilder, fallbackDemoId);
+  if (!raw || !_gmIsPlainObj(raw)) return null;
+  const demoId = (typeof opts.demoId === "string" && opts.demoId.trim())
+    ? opts.demoId.trim()
+    : ((typeof raw.demoId === "string" && raw.demoId.trim()) ? raw.demoId.trim() : fallbackDemoId);
+  raw.isDemoEphemeral = true;
+  if (demoId) raw.demoId = demoId;
+  const enc = normalizeGmEncounter(raw);
+  _gmDemoState = {
+    demoId: demoId || enc.demoId || null,
+    encounter: enc,
+    history: [],
+    priorActiveEncounterId,
+    launchedFrom,
+    surpriseRuleMode: normalizeGmSurpriseRuleMode(gmStore.surpriseRuleMode),
+    flankingRuleEnabled: normalizeGmFlankingRuleEnabled(gmStore.flankingRuleEnabled)
+  };
+  _gmNotice = opts.notice !== undefined ? String(opts.notice) : ("Reset demo encounter: " + enc.name);
+  _notifyGmListeners("reset-demo", enc.id);
+  return enc;
+}
+
+function exitGmDemoEncounter(opts = {}) {
+  _ensureGmStore();
+  if (!isGmDemoActive()) return null;
+  const prior = _gmDemoState.priorActiveEncounterId || null;
+  const restoredId = (prior && gmStore.encounters.some(e => e.id === prior))
+    ? prior
+    : (gmStore.encounters[0]?.id || null);
+  gmStore.activeEncounterId = restoredId;
+  _gmDemoState = null;
+  _gmNotice = opts.notice !== undefined ? String(opts.notice) : "";
+  _notifyGmListeners("exit-demo", restoredId);
+  return restoredId;
+}
+
+function buildGmDemoFullSheetTarget(enc, cmb, baseTarget = null) {
+  const actor = resolveCombatantActor(cmb);
+  const isDemo = Boolean(enc?.isDemoEphemeral || cmb?.isDemoEphemeral || isGmDemoActive());
+  const base = _gmIsPlainObj(baseTarget) ? Object.assign({}, baseTarget) : {};
+  if (actor && actor.profile) {
+    if (isDemo) {
+      actor.profile.isBuildLocked = true;
+      actor.profile.isDemoEphemeral = true;
+    }
+  }
+  if (actor && actor.session && isDemo) {
+    actor.session.isBuildLocked = true;
+    actor.session.isDemoEphemeral = true;
+  }
+  return Object.assign(base, {
+    slot: isDemo ? null : (base.slot || actor?.slot || null),
+    detached: isDemo ? true : Boolean(base.detached || actor?.detached),
+    profile: actor?.profile || base.profile || null,
+    session: actor?.session || base.session || null,
+    ...(isDemo ? { isBuildLocked: true, isDemoEphemeral: true } : {})
+  });
+}
+
 /* ---------- Multi-Encounter Lifecycle ---------- */
 
 function listGmEncounters() {
   _ensureGmStore();
+  const demoActive = isGmDemoActive();
   return gmStore.encounters.map(enc => ({
     id: enc.id,
     name: enc.name,
@@ -2002,18 +2207,22 @@ function listGmEncounters() {
     zoneCount: enc.zones.length,
     undoDepth: Array.isArray(gmStore.historyByEncounter[enc.id]) ? gmStore.historyByEncounter[enc.id].length : 0,
     updatedAt: enc.updatedAt,
-    active: enc.id === gmStore.activeEncounterId
+    active: !demoActive && enc.id === gmStore.activeEncounterId
   }));
 }
 
 function getGmEncounterById(encounterId) {
   _ensureGmStore();
   if (!encounterId) return null;
+  if (isGmDemoActive() && encounterId === _gmDemoState.encounter.id) {
+    return _gmDemoState.encounter;
+  }
   return gmStore.encounters.find(e => e.id === encounterId) || null;
 }
 
 function getActiveGmEncounter() {
   _ensureGmStore();
+  if (isGmDemoActive()) return _gmDemoState.encounter;
   if (!gmStore.activeEncounterId) return null;
   return gmStore.encounters.find(e => e.id === gmStore.activeEncounterId) || null;
 }
@@ -2027,6 +2236,7 @@ function createGmEncounter(spec = {}, opts = {}) {
   }
   gmStore.encounters.push(enc);
   if (opts.activate !== false) {
+    if (isGmDemoActive()) _gmDemoState = null;
     gmStore.activeEncounterId = enc.id;
   }
   _gmNotice = opts.notice !== undefined ? String(opts.notice) : ("Created encounter " + enc.name);
@@ -2039,7 +2249,9 @@ function switchGmEncounter(encounterId, opts = {}) {
   _ensureGmStore();
   const target = gmStore.encounters.find(e => e.id === encounterId);
   if (!target) return null;
-  if (gmStore.activeEncounterId === target.id) return target;
+  const exitingDemo = isGmDemoActive();
+  if (!exitingDemo && gmStore.activeEncounterId === target.id) return target;
+  if (exitingDemo) _gmDemoState = null;
   gmStore.activeEncounterId = target.id;
   _gmNotice = opts.notice !== undefined ? String(opts.notice) : ("Switched to encounter " + target.name);
   saveGmState({ defer: opts.defer === true });
@@ -2426,13 +2638,21 @@ function deleteGmEncounter(encounterId, opts = {}) {
 
 function _resolveTargetEncounter(encounterId) {
   _ensureGmStore();
-  if (encounterId) return gmStore.encounters.find(e => e.id === encounterId) || null;
+  if (encounterId) {
+    if (isGmDemoActive() && encounterId === _gmDemoState.encounter.id) {
+      return _gmDemoState.encounter;
+    }
+    return gmStore.encounters.find(e => e.id === encounterId) || null;
+  }
   return getActiveGmEncounter();
 }
 
 function getGmUndoStack(encounterId = null) {
   const enc = _resolveTargetEncounter(encounterId);
   if (!enc) return [];
+  if (isGmDemoActive() && enc.id === _gmDemoState.encounter.id) {
+    return Array.isArray(_gmDemoState.history) ? _gmDemoState.history : [];
+  }
   const stack = gmStore.historyByEncounter[enc.id];
   return Array.isArray(stack) ? stack : [];
 }
@@ -2444,6 +2664,10 @@ function canUndoGmEncounter(encounterId = null) {
 function clearGmEncounterHistory(encounterId = null) {
   const enc = _resolveTargetEncounter(encounterId);
   if (!enc) return false;
+  if (isGmDemoActive() && enc.id === _gmDemoState.encounter.id) {
+    _gmDemoState.history = [];
+    return true;
+  }
   delete gmStore.historyByEncounter[enc.id];
   saveGmState({ defer: true });
   return true;
@@ -2538,15 +2762,21 @@ function transactGmEncounter(label, mutator, opts = {}) {
   const enc = _resolveTargetEncounter(opts.encounterId || null);
   if (!enc || typeof mutator !== "function") return null;
 
+  const isDemoEnc = Boolean(enc.isDemoEphemeral) || (isGmDemoActive() && enc.id === _gmDemoState.encounter.id);
   const prevSnapshot = _gmClone(enc);
-  const linkedSlotIds = _gmCollectEncounterLinkedSlotIds(enc, opts.slotIds);
-  const preSlotSnapshots = _gmCaptureLinkedSlotPreSnapshots(linkedSlotIds);
+  const linkedSlotIds = isDemoEnc ? [] : _gmCollectEncounterLinkedSlotIds(enc, opts.slotIds);
+  const preSlotSnapshots = isDemoEnc ? new Map() : _gmCaptureLinkedSlotPreSnapshots(linkedSlotIds);
   const draft = _gmClone(enc);
   const returned = mutator(draft);
   const nextRaw = _gmIsPlainObj(returned) ? returned : draft;
   nextRaw.id = enc.id;
   nextRaw.createdAt = enc.createdAt;
   nextRaw.updatedAt = new Date().toISOString();
+  if (isDemoEnc) {
+    nextRaw.isDemoEphemeral = true;
+    const demoId = enc.demoId || _gmDemoState?.demoId || null;
+    if (demoId) nextRaw.demoId = demoId;
+  }
   const normalized = normalizeGmEncounter(nextRaw);
   const cleanLabel = String(label || "").trim() || "Encounter change";
   if (opts.recordLog !== false) {
@@ -2565,6 +2795,21 @@ function transactGmEncounter(label, mutator, opts = {}) {
         normalized.combatLog = normalized.combatLog.slice(normalized.combatLog.length - GM_COMBAT_LOG_LIMIT);
       }
     }
+  }
+
+  if (isDemoEnc) {
+    _gmDemoState.encounter = normalized;
+    if (opts.recordUndo !== false) {
+      if (!Array.isArray(_gmDemoState.history)) _gmDemoState.history = [];
+      _gmDemoState.history.push({
+        label: String(label || "").trim() || "Encounter change",
+        encounter: prevSnapshot
+      });
+      if (_gmDemoState.history.length > GM_HISTORY_LIMIT) _gmDemoState.history.shift();
+    }
+    _gmNotice = opts.notice !== undefined ? String(opts.notice) : String(label || "");
+    _notifyGmListeners("transact", enc.id);
+    return normalized;
   }
 
   const idx = gmStore.encounters.findIndex(e => e.id === enc.id);
@@ -2616,6 +2861,27 @@ function undoGmEncounter(encounterId = null, opts = {}) {
   _ensureGmStore();
   const enc = _resolveTargetEncounter(encounterId);
   if (!enc) return null;
+
+  const isDemoEnc = Boolean(enc.isDemoEphemeral) || (isGmDemoActive() && enc.id === _gmDemoState.encounter.id);
+  if (isDemoEnc) {
+    const stack = Array.isArray(_gmDemoState.history) ? _gmDemoState.history : [];
+    if (!stack.length) return null;
+    const previous = stack.pop();
+    const prevRaw = _gmIsPlainObj(previous.encounter) ? _gmClone(previous.encounter) : {};
+    prevRaw.isDemoEphemeral = true;
+    const demoId = enc.demoId || _gmDemoState?.demoId || null;
+    if (demoId) prevRaw.demoId = demoId;
+    const restored = normalizeGmEncounter(prevRaw);
+    restored.id = enc.id;
+    _gmDemoState.encounter = restored;
+    if (typeof syncMountedEncounterFromGm === "function") {
+      try { syncMountedEncounterFromGm(enc.id, restored); } catch {}
+    }
+    _gmNotice = "Undid " + String(previous.label || "change").toLowerCase();
+    _notifyGmListeners("undo", enc.id);
+    return restored;
+  }
+
   const stack = gmStore.historyByEncounter[enc.id];
   if (!Array.isArray(stack) || !stack.length) return null;
 
@@ -4480,6 +4746,7 @@ function importGmEncounterJSON(raw, opts = {}) {
 
   gmStore.encounters.push(remapped);
   if (opts.activate !== false) {
+    if (isGmDemoActive()) _gmDemoState = null;
     gmStore.activeEncounterId = remapped.id;
   }
 
@@ -4640,8 +4907,8 @@ function exportGmBackupNamespaceData() {
     : (encounters[0]?.id || null);
   return {
     schema: GM_SCHEMA_VERSION,
-    surpriseRuleMode: getGmSurpriseRuleMode(),
-    flankingRuleEnabled: getGmFlankingRuleEnabled(),
+    surpriseRuleMode: normalizeGmSurpriseRuleMode(gmStore.surpriseRuleMode),
+    flankingRuleEnabled: normalizeGmFlankingRuleEnabled(gmStore.flankingRuleEnabled),
     activeEncounterId,
     encounters
   };
@@ -4669,8 +4936,8 @@ function captureGmBackupUndoSnapshot() {
   _ensureGmStore();
   return {
     schema: GM_SCHEMA_VERSION,
-    surpriseRuleMode: getGmSurpriseRuleMode(),
-    flankingRuleEnabled: getGmFlankingRuleEnabled(),
+    surpriseRuleMode: normalizeGmSurpriseRuleMode(gmStore.surpriseRuleMode),
+    flankingRuleEnabled: normalizeGmFlankingRuleEnabled(gmStore.flankingRuleEnabled),
     activeEncounterId: gmStore.activeEncounterId || null,
     encounters: _gmClone(gmStore.encounters),
     historyByEncounter: _gmClone(gmStore.historyByEncounter)

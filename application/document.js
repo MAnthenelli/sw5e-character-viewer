@@ -475,7 +475,7 @@ function stripOrFormatInlineMarkdown(rawText, opts = null) {
       continue;
     }
     if (stripBlockMarkers) {
-      line = line.replace(/^(?:>\s?)+/, "").trim();
+      line = line.replace(/^(?:>(?!\d)\s?)+/, "").trim();
       if (!line) continue;
       if (/^([_\-*])\1{2,}$/.test(line)) continue;
       if (/^\|[\s:|\-]+\|?$/.test(line)) continue;
@@ -515,7 +515,7 @@ function renderFormattedRuleText(parent, rawText, opts = null) {
   }
   const hasBlockSyntax = text.includes("\n")
     || /^#{1,6}\s+/.test(text)
-    || /^>\s?/.test(text)
+    || /^>(?!\d)\s?/.test(text)
     || /^([_\-*])\1{2,}$/.test(text)
     || (text.startsWith("|") && text.includes("|", 1));
   const mode = o.mode === "block" || o.mode === "inline" ? o.mode : (o.inline === true ? "inline" : (hasBlockSyntax ? "block" : "inline"));
@@ -530,7 +530,7 @@ function renderFormattedRuleText(parent, rawText, opts = null) {
     let line = rawLine.trim();
     if (!line) continue;
     if (stripBlock) {
-      line = line.replace(/^(?:>\s?)+/, "").trim();
+      line = line.replace(/^(?:>(?!\d)\s?)+/, "").trim();
       if (!line) continue;
       if (/^([_\-*])\1{2,}$/.test(line)) continue;
       if (/^\|[\s:|\-]+\|?$/.test(line)) continue;

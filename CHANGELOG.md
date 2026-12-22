@@ -1,5 +1,12 @@
 # SW5e Character Viewer — Patch Notes
 
+## Phase 8S — v2132 (2026-12-21)
+
+- Replaced the always-open #emptySheetPreview with the lazy-loaded Hero & Villain #emptyShowcaseGallery (Heroes | Villains | Encounters tabs mirroring .combatTabs), featuring build-locked full-capability ephemeral sheets with paired themes/factions and zero persistence.
+- Added Showcase Demos (#openShowcaseDemosBtn) re-entry inside #sheetMenuPanel with #showcaseReentryBar and #showcaseDemoExitBtn, preserving active PC/Statblock/GM state and appearance with zero storage writes.
+- Added the ephemeral Petranaki Arena GM Demo Encounter (Padme, Anakin, Obi-Wan vs. Nexu, Reek, Acklay + 4 staged CIS reinforcement waves) launchable from Showcase Encounters, GM Empty State, and GM Encounter Menu with #gmDemoBanner, build-locked Full Sheet roundtrips, and origin mode restore.
+- Concluded the 3-pass Living-Doc Hygiene Pilot (8S.7-8S.9) as Reverted ([Q-11] ADVISORY), restoring full §§3 & 5 test enforcement, and promoted Maintenance M8P (M8p.0-M8p.11b) to the active schedule.
+
 ## Audit Hotfix (8S.6b4) — v2086 (2026-12-21)
 
 - tests/chromium/phase4-pass4-8.cjs (pass4_8): extracted engReason strictly from the Blocked: clause in .creatorPickText small.muted, dropping dead engBtn?.title, nonexistent .disabledReasonPill, and vacuous engRow?.textContent fallback.

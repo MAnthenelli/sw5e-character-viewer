@@ -3903,12 +3903,31 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
     "text": "Action to activate/deactivate invisibility for itself and worn/carried gear (ends on attack, casting, or hostile action). Up to 2 hours total in 1-minute increments; recovers 1 hour per 12 hours unused.",
     "effects": [
       {
+        "type": "resourcePool",
+        "id": "comp_camouflage_module",
+        "name": "Camouflage Module",
+        "max": 120,
+        "unit": "min",
+        "recharge": "timed",
+        "rechargeRate": {
+          "recoverAmount": 60,
+          "perUnusedHours": 12
+        },
+        "rechargeNote": "1 hr per 12 hrs unused (+5 min SR / +40 min LR)"
+      },
+      {
         "type": "actionGrant",
         "zone": "action",
         "name": "Camouflage Module",
         "resolutionKind": "selfToggle",
         "targetScope": "self",
         "cadence": "unlimited",
+        "resourceId": "comp_camouflage_module",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "comp_camouflage_module",
+          "amount": 1
+        },
         "durationSpec": {
           "anchor": "timed",
           "value": 2,

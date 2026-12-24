@@ -1673,6 +1673,10 @@ const titleB = rowEl.querySelector?.(".rowTrigger b");
 if (titleB) { const mark = appendText(titleB, "span", " *"); mark.className = "adjustedMark"; mark.setAttribute("aria-hidden", "true"); }
 }
 if (spec) ownedControl(controls, spec.verb, item.name, event => openConsumableDialog(item.id, event.currentTarget), undefined, "invPrimaryBtn");
+else if (itemHasUseRule(rule, item)) {
+const iuBtn = ownedControl(controls, "Use", item.name, event => { const trig = event.currentTarget; ensureItemUsageLoaded().then(() => { if (typeof openItemUsageModal === "function") openItemUsageModal(item.id || item, { trigger: trig }); }); }, undefined, "invPrimaryBtn");
+iuBtn.dataset.itemUseTrigger = "true";
+}
 const setEqCount = nextEq => update(nextEq > 0 ? ("Equipped " + nextEq + "/" + qtyValNum + " " + item.name) : ("Unequipped " + item.name), next => {
 const t = next.equipped.find(e => e.id === item.id); if (t) setItemEquippedQty(t, nextEq);
 });

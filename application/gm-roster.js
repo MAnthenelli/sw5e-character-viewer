@@ -1,4 +1,4 @@
-/* SW5e Character Viewer — Phase 7 Encounter Switcher, Roster, Squads, Zones & Reinforcement Waves
+/* SW5e Character Viewer — Phase 7 Encounter Switcher, Roster, Squads & Reinforcement Waves
  * Pass 7.4 + Pass 7.5: Lazy-loaded via loadLazyScript("application/gm-roster.js"); strictly excluded from
  * index.html cold load, precached in sw.js deferredShell.
  * Hooks into #gmRosterSlot via registerGmPaneRenderer("roster", renderGmRosterPane).
@@ -18,19 +18,15 @@ const _gmRosterUi = {
   sbPreviewKey: "",
   sbLoading: false,
   sbLoadError: "",
-  // Pass 7.5: Squad spawning, Zones, Grouping & Staged Reinforcement Waves
+  // Pass 7.5: Squad spawning, Grouping & Staged Reinforcement Waves
   sbSpawnCount: 1, // 1 = solo, 2..20 = shared-initiative squad
-  sbTargetZone: "",
   sbTargetWaveId: "",
-  zonesOpen: false,
   wavesOpen: false,
   newWaveName: "",
   newWaveTrigger: "",
-  newWaveZone: "",
   groupMode: false,
   groupSelectedIds: [],
   groupSquadName: "",
-  editingZoneKey: "", // "combatant:<id>" | "squad:<id>" | "wave:<id>"
   reconcilingDetachedId: "",
   reconcileSearch: "",
   editingSideKey: "", // "combatant:<id>" | "squad:<id>"
@@ -129,7 +125,6 @@ function buildGmCombatantFromPlaceholder(spec = {}) {
     initiativeMod: initMod,
     initiative,
     passivePerception,
-    zone: String(spec.zone || "").trim(),
     waveId: spec.waveId ? String(spec.waveId) : null,
     notes: String(spec.notes || "").trim()
   };
@@ -391,7 +386,6 @@ function buildGmCombatantFromStatblock(sb, opts = {}) {
       : null,
     passivePerception,
     saves,
-    zone: String(opts.zone || "").trim(),
     waveId: opts.waveId ? String(opts.waveId) : null,
     legendaryActionsMax: legendaryMax,
     legendaryActionsRemaining: legendaryMax,
@@ -481,7 +475,7 @@ function _gmResolveRosterEncounter(opts = {}) {
   return typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null;
 }
 
-/* ---------- Pass 7.5: Squad Spawning, Grouping, Zone Tagging & Wave Staging Helpers ---------- */
+/* ---------- Pass 7.5: Squad Spawning, Grouping & Wave Staging Helpers ---------- */
 
 function spawnGmSquadFromStatblock(sb, opts = {}) {
   const enc = _gmResolveRosterEncounter(opts);
@@ -496,14 +490,12 @@ function spawnGmSquadFromStatblock(sb, opts = {}) {
 
   const baseName = String(opts.baseName || sb.name || "Combatant").trim() || "Combatant";
   const wave = opts.waveId ? enc.waves.find(w => w.id === opts.waveId) : null;
-  const zone = String(opts.zone || (wave ? wave.zone : "") || "").trim();
   const squadName = String(opts.name || "").trim() ||
     _gmRosterNextSquadName(baseName + " Squad", enc.squads.map(s => s.name));
 
   const template = buildGmCombatantFromStatblock(sb, {
     homebrew: isHomebrew,
     side,
-    zone,
     waveId: wave ? wave.id : null,
     initiative: opts.initiative
   });
@@ -522,7 +514,6 @@ function spawnGmSquadFromStatblock(sb, opts = {}) {
     initiative: template.initiative,
     initiativeMod: template.initiativeMod,
     dexScore: template.dexScore,
-    zone,
     waveId: wave ? wave.id : null,
     sourceStatblockId: !isHomebrew && sb.id ? String(sb.id) : null,
     members
@@ -546,7 +537,6 @@ function groupSoloCombatantsIntoSquad(combatantIds, opts = {}) {
   let bestInit = null;
   let bestDex = 10;
   let bestMod = null;
-  let commonZone = "";
   let commonWaveId = null;
 
   for (const c of targets) {
@@ -559,14 +549,12 @@ function groupSoloCombatantsIntoSquad(combatantIds, opts = {}) {
     if (Number.isFinite(liveMod)) {
       if (bestMod === null || liveMod > bestMod) bestMod = liveMod;
     }
-    if (!commonZone && c.zone) commonZone = c.zone;
     if (!commonWaveId && c.waveId) commonWaveId = c.waveId;
   }
 
   const baseLabel = first.name.replace(/\s+#\d+$/, "").trim() || "Squad";
   const squadName = String(opts.name || "").trim() ||
     _gmRosterNextSquadName(baseLabel + " Squad", enc.squads.map(s => s.name));
-  const zone = String(opts.zone !== undefined ? opts.zone : commonZone).trim();
   const waveId = opts.waveId !== undefined ? (opts.waveId || null) : commonWaveId;
 
   const sq = createGmSquad({
@@ -575,7 +563,6 @@ function groupSoloCombatantsIntoSquad(combatantIds, opts = {}) {
     initiative: opts.initiative !== undefined ? opts.initiative : bestInit,
     initiativeMod: bestMod !== null ? bestMod : _gmRosterDexMod(bestDex),
     dexScore: bestDex,
-    zone,
     waveId,
     sourceStatblockId: first.statblockId || null,
     memberIds: targets.map(t => t.id)
@@ -755,9 +742,6 @@ function addImportedStatblocksToGmEncounter(statblocks, opts = {}) {
     return { added: [], encounterName: enc ? enc.name : "", registeredSlotIds: [] };
   }
   const side = opts.side || _gmRosterUi.sbSide || "enemy";
-  const targetZone = opts.zone !== undefined
-    ? String(opts.zone || "").trim()
-    : (enc.zones.includes(_gmRosterUi.sbTargetZone) ? _gmRosterUi.sbTargetZone : "");
   const targetWave = opts.waveId !== undefined
     ? (opts.waveId || null)
     : (enc.waves.find(w => w.id === _gmRosterUi.sbTargetWaveId && !w.deployed)?.id || null);
@@ -775,7 +759,6 @@ function addImportedStatblocksToGmEncounter(statblocks, opts = {}) {
       homebrew: !libSlot,
       statblockSlotId: libSlot ? libSlot.id : "",
       side,
-      zone: targetZone,
       waveId: targetWave
     });
     if (!spec) continue;
@@ -881,24 +864,6 @@ function _renderSidePillGroup(currentSide, onSelect, idPrefix) {
   }));
 }
 
-function _renderZoneChoicePills(zones, currentZone, onSelect, labelText = "Zone") {
-  const opts = [{ id: "", label: "No zone" }].concat(zones.map(z => ({ id: z, label: z })));
-  return _gmEl("div", { className: "gmInlineChoiceBar", role: "group", "aria-label": labelText }, [
-    _gmEl("span", { className: "gmFieldLabel" }, labelText),
-    _gmEl("div", { className: "gmSidePills" }, opts.map(o => {
-      const active = (currentZone || "") === o.id;
-      const btn = _gmEl("button", {
-        type: "button",
-        className: "gmFilterPill" + (active ? " is-selected" : ""),
-        "data-zone-choice": o.id,
-        "aria-pressed": String(active)
-      }, o.label);
-      btn.addEventListener("click", () => onSelect(o.id));
-      return btn;
-    }))
-  ]);
-}
-
 function _renderEncounterSwitcherBar(enc) {
   const encounters = typeof listGmEncounters === "function" ? listGmEncounters() : [];
   const pillsWrap = _gmEl("div", { id: "gmEncounterList", className: "gmEncPillList", role: "group", "aria-label": "Encounters" });
@@ -919,9 +884,7 @@ function _renderEncounterSwitcherBar(enc) {
       _gmRosterUi.deleteConfirmId = null;
       _gmRosterUi.groupMode = false;
       _gmRosterUi.groupSelectedIds = [];
-      _gmRosterUi.editingZoneKey = "";
       _gmRosterUi.stagingWaveId = "";
-      _gmRosterUi.sbTargetZone = "";
       _gmRosterUi.sbTargetWaveId = "";
       if (typeof switchGmEncounter === "function") {
         switchGmEncounter(item.id);
@@ -1099,7 +1062,6 @@ function _renderStatblockResultsInto(container, enc) {
   }
 
   const spawnCount = Math.max(1, Math.min(20, Math.trunc(Number(_gmRosterUi.sbSpawnCount) || 1)));
-  const targetZone = enc.zones.includes(_gmRosterUi.sbTargetZone) ? _gmRosterUi.sbTargetZone : "";
   const targetWave = enc.waves.find(w => w.id === _gmRosterUi.sbTargetWaveId && !w.deployed) || null;
 
   const cap = 35;
@@ -1133,7 +1095,6 @@ function _renderStatblockResultsInto(container, enc) {
           homebrew: item.homebrew,
           side: _gmRosterUi.sbSide,
           count: spawnCount,
-          zone: targetZone,
           waveId: targetWave ? targetWave.id : null
         });
         if (sq) {
@@ -1147,7 +1108,6 @@ function _renderStatblockResultsInto(container, enc) {
       const spec = buildGmCombatantFromStatblock(item.statblock, {
         homebrew: item.homebrew,
         side: _gmRosterUi.sbSide,
-        zone: targetZone || (targetWave ? targetWave.zone : ""),
         waveId: targetWave ? targetWave.id : null
       });
       if (!spec) return;
@@ -1468,13 +1428,6 @@ function _renderAddCombatantPanel(enc) {
       spawnBar
     ];
 
-    if (enc.zones.length) {
-      toolbarChildren.push(_renderZoneChoicePills(enc.zones, _gmRosterUi.sbTargetZone, nextZ => {
-        _gmRosterUi.sbTargetZone = nextZ;
-        if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-      }, "Zone"));
-    }
-
     const undeployedWaves = enc.waves.filter(w => !w.deployed);
     if (undeployedWaves.length) {
       const waveOpts = [{ id: "", label: "Live now" }].concat(undeployedWaves.map(w => ({ id: w.id, label: w.name })));
@@ -1505,62 +1458,6 @@ function _renderAddCombatantPanel(enc) {
   return _gmEl("div", { id: "gmAddCombatantPanel", className: "gmAddPanel" }, [tabBar, body]);
 }
 
-function _renderZonesPanel(enc) {
-  const input = _gmEl("input", {
-    type: "text",
-    id: "gmNewZoneInput",
-    className: "gmTextInput",
-    placeholder: "e.g. Hangar Bay, Upper Catwalk",
-    "aria-label": "New zone name"
-  });
-  const addBtn = _gmEl("button", {
-    type: "submit",
-    id: "gmAddZoneBtn",
-    className: "gmPrimaryBtn gmCompactBtn"
-  }, "Add zone");
-  const form = _gmEl("form", { id: "gmAddZoneForm", className: "gmZoneForm" }, [input, addBtn]);
-  form.addEventListener("submit", ev => {
-    ev.preventDefault();
-    const val = String(input.value || "").trim();
-    if (!val || typeof addGmZone !== "function") return;
-    addGmZone(val);
-    if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-    _gmRosterNotify("Added zone " + val + ".");
-  });
-
-  const chips = enc.zones.length
-    ? _gmEl("div", { id: "gmZoneChipList", className: "gmZoneChipList", role: "list" }, enc.zones.map(z => {
-      const rmBtn = _gmEl("button", {
-        type: "button",
-        className: "gmZoneRemoveBtn",
-        "data-remove-zone": z,
-        "aria-label": "Remove zone " + z
-      }, "\u00d7");
-      rmBtn.addEventListener("click", () => {
-        if (typeof removeGmZone !== "function") return;
-        if (_gmRosterUi.sbTargetZone === z) _gmRosterUi.sbTargetZone = "";
-        if (_gmRosterUi.newWaveZone === z) _gmRosterUi.newWaveZone = "";
-        removeGmZone(z);
-        if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-        _gmRosterNotify("Removed zone " + z + ".");
-      });
-      return _gmEl("span", { className: "gmZoneChip", role: "listitem" }, [
-        _gmEl("span", null, z),
-        rmBtn
-      ]);
-    }))
-    : _gmEl("p", { className: "gmRosterHint" }, "No zones yet. Add optional encounter areas to tag squads, combatants, and reinforcement waves.");
-
-  return _gmEl("div", { id: "gmZonesPanel", className: "gmSubPanel" }, [
-    _gmEl("div", { className: "gmSubPanelHead" }, [
-      _gmEl("strong", { className: "gmSubPanelTitle" }, "Zones"),
-      _gmEl("span", { className: "gmTag" }, String(enc.zones.length))
-    ]),
-    form,
-    chips
-  ]);
-}
-
 function _renderSquadRosterRow(enc, sq, members) {
   const sideLabel = typeof _gmSideLabel === "function" ? _gmSideLabel(sq.side) : sq.side;
   const sideClass = sq.side === "party" || sq.side === "ally"
@@ -1572,9 +1469,8 @@ function _renderSquadRosterRow(enc, sq, members) {
     : { initiative: sq.initiative, initiativeMod: sq.initiativeMod, dexScore: sq.dexScore };
   const activeCount = members.filter(m => !m.defeated && !m.staged).length;
   const first = members[0] || null;
-  const zoneKey = "squad:" + sq.id;
-  const editingZone = _gmRosterUi.editingZoneKey === zoneKey;
-  const editingSide = _gmRosterUi.editingSideKey === zoneKey;
+  const rowKey = "squad:" + sq.id;
+  const editingSide = _gmRosterUi.editingSideKey === rowKey;
 
   const initInput = _gmEl("input", {
     type: "number",
@@ -1620,26 +1516,10 @@ function _renderSquadRosterRow(enc, sq, members) {
     "aria-label": "Change side for " + sq.name + " (currently " + sideLabel + ")"
   }, "Side: " + sideLabel);
   sideBtn.addEventListener("click", () => {
-    _gmRosterUi.editingSideKey = editingSide ? "" : zoneKey;
-    if (_gmRosterUi.editingSideKey) _gmRosterUi.editingZoneKey = "";
+    _gmRosterUi.editingSideKey = editingSide ? "" : rowKey;
     if (typeof renderGmWorkspace === "function") renderGmWorkspace();
   });
   actions.push(sideBtn);
-
-  if (enc.zones.length) {
-    const zBtn = _gmEl("button", {
-      type: "button",
-      className: "gmMiniBtn" + (editingZone ? " is-selected" : ""),
-      "data-edit-squad-zone-id": sq.id,
-      "aria-expanded": String(editingZone)
-    }, sq.zone ? ("Zone: " + sq.zone) : "Zone");
-    zBtn.addEventListener("click", () => {
-      _gmRosterUi.editingZoneKey = editingZone ? "" : zoneKey;
-      if (_gmRosterUi.editingZoneKey) _gmRosterUi.editingSideKey = "";
-      if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-    });
-    actions.push(zBtn);
-  }
 
   const sqSrBtn = _gmEl("button", {
     type: "button",
@@ -1683,7 +1563,6 @@ function _renderSquadRosterRow(enc, sq, members) {
     if (typeof ungroupGmSquad !== "function") return;
     const sqName = sq.name;
     if (ungroupGmSquad(sq.id)) {
-      if (_gmRosterUi.editingZoneKey === zoneKey) _gmRosterUi.editingZoneKey = "";
       if (typeof renderGmWorkspace === "function") renderGmWorkspace();
       _gmRosterNotify("Ungrouped " + sqName + " into solo combatants.");
     }
@@ -1730,8 +1609,7 @@ function _renderSquadRosterRow(enc, sq, members) {
           squadNameBtn,
           _gmEl("span", { className: sideClass }, sideLabel),
           _gmEl("span", { className: "gmTag is-inspecting" }, "Squad \u00d7" + members.length),
-          !canInspectSquad ? _gmEl("span", { className: "gmTag is-muted", "data-gm-roster-status-cue": "no-active-squad" }, "No active members") : null,
-          sq.zone ? _gmEl("span", { className: "gmTag" }, sq.zone) : null
+          !canInspectSquad ? _gmEl("span", { className: "gmTag is-muted", "data-gm-roster-status-cue": "no-active-squad" }, "No active members") : null
         ]),
         _gmEl("div", { className: "gmRosterMeta" }, metaParts.join(" \u00b7 "))
       ]),
@@ -1759,15 +1637,6 @@ function _renderSquadRosterRow(enc, sq, members) {
     ]));
   }
 
-  if (editingZone && enc.zones.length) {
-    rowBody.push(_renderZoneChoicePills(enc.zones, sq.zone, nextZone => {
-      setGmSquadZone(sq.id, nextZone);
-      _gmRosterUi.editingZoneKey = "";
-      if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-      _gmRosterNotify(nextZone ? ("Tagged " + sq.name + " in " + nextZone + ".") : ("Cleared zone on " + sq.name + "."));
-    }, "Assign zone"));
-  }
-
   return _gmEl("div", {
     className: "gmRosterRow gmSquadRosterRow",
     role: "listitem",
@@ -1780,9 +1649,8 @@ function _renderSoloRosterRow(enc, c) {
   const sideClass = c.side === "party" || c.side === "ally"
     ? "gmTag is-party"
     : (c.side === "enemy" ? "gmTag is-enemy" : "gmTag");
-  const zoneKey = "combatant:" + c.id;
-  const editingZone = _gmRosterUi.editingZoneKey === zoneKey;
-  const editingSide = _gmRosterUi.editingSideKey === zoneKey;
+  const rowKey = "combatant:" + c.id;
+  const editingSide = _gmRosterUi.editingSideKey === rowKey;
   const isGroupSelected = _gmRosterUi.groupMode && _gmRosterUi.groupSelectedIds.includes(c.id);
 
   const initInput = _gmEl("input", {
@@ -1883,26 +1751,10 @@ function _renderSoloRosterRow(enc, c) {
     "aria-label": "Change side for " + c.name + " (currently " + sideLabel + ")"
   }, "Side: " + sideLabel);
   sideBtn.addEventListener("click", () => {
-    _gmRosterUi.editingSideKey = editingSide ? "" : zoneKey;
-    if (_gmRosterUi.editingSideKey) _gmRosterUi.editingZoneKey = "";
+    _gmRosterUi.editingSideKey = editingSide ? "" : rowKey;
     if (typeof renderGmWorkspace === "function") renderGmWorkspace();
   });
   actions.push(sideBtn);
-
-  if (enc.zones.length) {
-    const zBtn = _gmEl("button", {
-      type: "button",
-      className: "gmMiniBtn" + (editingZone ? " is-selected" : ""),
-      "data-edit-combatant-zone-id": c.id,
-      "aria-expanded": String(editingZone)
-    }, c.zone ? ("Zone: " + c.zone) : "Zone");
-    zBtn.addEventListener("click", () => {
-      _gmRosterUi.editingZoneKey = editingZone ? "" : zoneKey;
-      if (_gmRosterUi.editingZoneKey) _gmRosterUi.editingSideKey = "";
-      if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-    });
-    actions.push(zBtn);
-  }
 
   const srBtn = _gmEl("button", {
     type: "button",
@@ -2059,7 +1911,6 @@ function _renderSoloRosterRow(enc, c) {
             className: "gmTag is-detached",
             "data-gm-detached-badge": "true"
           }, "Detached") : null,
-          c.zone ? _gmEl("span", { className: "gmTag" }, c.zone) : null,
           (c.staged && !c.defeated) ? _gmEl("span", { className: "gmTag is-acting", "data-gm-roster-status-cue": "staged" }, "Staged") : null,
           c.defeated ? _gmEl("span", { className: "gmTag is-enemy" }, "Defeated") : null
         ]),
@@ -2107,15 +1958,6 @@ function _renderSoloRosterRow(enc, c) {
         }
       }, "gmRosterSide-" + c.id)
     ]));
-  }
-
-  if (editingZone && enc.zones.length) {
-    rowBody.push(_renderZoneChoicePills(enc.zones, c.zone, nextZone => {
-      setGmCombatantZone(c.id, nextZone);
-      _gmRosterUi.editingZoneKey = "";
-      if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-      _gmRosterNotify(nextZone ? ("Tagged " + c.name + " in " + nextZone + ".") : ("Cleared zone on " + c.name + "."));
-    }, "Assign zone"));
   }
 
   if (reconcilingDetached && availablePcSlotsForLink.length > 0) {
@@ -2235,13 +2077,6 @@ function _renderWavesPanel(enc) {
   const formParts = [
     _gmEl("div", { className: "gmWaveFormRow" }, [nameIn, trigIn, createBtn])
   ];
-  if (enc.zones.length) {
-    formParts.push(_renderZoneChoicePills(enc.zones, _gmRosterUi.newWaveZone, nextZ => {
-      _gmRosterUi.newWaveZone = nextZ;
-      if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-    }, "Default zone"));
-  }
-
   const form = _gmEl("form", { id: "gmAddWaveForm", className: "gmAddForm" }, formParts);
   form.addEventListener("submit", ev => {
     ev.preventDefault();
@@ -2249,13 +2084,11 @@ function _renderWavesPanel(enc) {
     if (!nm || typeof createGmWave !== "function") return;
     const created = createGmWave({
       name: nm,
-      triggerNote: String(trigIn.value || "").trim(),
-      zone: enc.zones.includes(_gmRosterUi.newWaveZone) ? _gmRosterUi.newWaveZone : ""
+      triggerNote: String(trigIn.value || "").trim()
     });
     if (created) {
       _gmRosterUi.newWaveName = "";
       _gmRosterUi.newWaveTrigger = "";
-      _gmRosterUi.newWaveZone = "";
       if (typeof renderGmWorkspace === "function") renderGmWorkspace();
       _gmRosterNotify("Created wave " + created.name + ".");
     }
@@ -2266,8 +2099,6 @@ function _renderWavesPanel(enc) {
     const waveSquads = enc.squads.filter(sq => sq.waveId === w.id && enc.combatants.some(c => c.squadId === sq.id && c.staged));
     const waveSolo = stagedCombatants.filter(c => !c.squadId);
     const isStaging = _gmRosterUi.stagingWaveId === w.id;
-    const zoneKey = "wave:" + w.id;
-    const editingZone = _gmRosterUi.editingZoneKey === zoneKey;
 
     const statusTag = w.deployed
       ? _gmEl("span", { className: "gmTag is-party" }, "Deployed" + (w.deployedAtRound ? (" \u00b7 Rd " + w.deployedAtRound) : ""))
@@ -2322,20 +2153,6 @@ function _renderWavesPanel(enc) {
       cardActions.push(stageUnitsBtn, deployBtn);
     }
 
-    if (enc.zones.length && !w.deployed) {
-      const zBtn = _gmEl("button", {
-        type: "button",
-        className: "gmMiniBtn" + (editingZone ? " is-selected" : ""),
-        "data-edit-wave-zone-id": w.id,
-        "aria-expanded": String(editingZone)
-      }, w.zone ? ("Zone: " + w.zone) : "Zone");
-      zBtn.addEventListener("click", () => {
-        _gmRosterUi.editingZoneKey = editingZone ? "" : zoneKey;
-        if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-      });
-      cardActions.push(zBtn);
-    }
-
     const delBtn = _gmEl("button", {
       type: "button",
       className: "gmMiniBtn gmDangerBtn",
@@ -2357,23 +2174,13 @@ function _renderWavesPanel(enc) {
         _gmEl("div", { className: "gmRosterRowInfo" }, [
           _gmEl("div", { className: "gmRosterRowTop" }, [
             _gmEl("span", { className: "gmRosterName" }, w.name),
-            statusTag,
-            w.zone ? _gmEl("span", { className: "gmTag" }, w.zone) : null
+            statusTag
           ]),
           w.triggerNote ? _gmEl("div", { className: "gmRosterMeta" }, "Trigger: " + w.triggerNote) : null
         ]),
         _gmEl("div", { className: "gmRosterRowActions" }, cardActions)
       ])
     ];
-
-    if (editingZone && enc.zones.length) {
-      cardBody.push(_renderZoneChoicePills(enc.zones, w.zone, nextZone => {
-        setGmWaveZone(w.id, nextZone);
-        _gmRosterUi.editingZoneKey = "";
-        if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-        _gmRosterNotify(nextZone ? ("Tagged " + w.name + " in " + nextZone + ".") : ("Cleared zone on " + w.name + "."));
-      }, "Wave zone"));
-    }
 
     if (!w.deployed && (waveSquads.length || waveSolo.length)) {
       const stagedItems = [];
@@ -2432,7 +2239,6 @@ function _renderWavesPanel(enc) {
         _gmRosterUi.addOpen = true;
         _gmRosterUi.addTab = "statblock";
         _gmRosterUi.sbTargetWaveId = w.id;
-        if (w.zone) _gmRosterUi.sbTargetZone = w.zone;
         _gmEnsureStatblockCatalogForRoster();
         if (typeof renderGmWorkspace === "function") renderGmWorkspace();
       });
@@ -2775,17 +2581,6 @@ function renderGmRosterPane(slotEl, ctx = {}) {
     }
   });
 
-  const zonesBtn = _gmEl("button", {
-    type: "button",
-    id: "gmToggleZonesBtn",
-    className: "gmSecondaryBtn gmCompactBtn" + (_gmRosterUi.zonesOpen ? " is-selected" : ""),
-    "aria-expanded": String(_gmRosterUi.zonesOpen)
-  }, enc.zones.length ? ("Zones (" + enc.zones.length + ")") : "Zones");
-  zonesBtn.addEventListener("click", () => {
-    _gmRosterUi.zonesOpen = !_gmRosterUi.zonesOpen;
-    if (typeof renderGmWorkspace === "function") renderGmWorkspace();
-  });
-
   const undeployedWaveCount = enc.waves.filter(w => !w.deployed).length;
   const wavesBtn = _gmEl("button", {
     type: "button",
@@ -2812,7 +2607,7 @@ function renderGmRosterPane(slotEl, ctx = {}) {
   }, "Import character");
   importCharacterBtn.addEventListener("click", () => openGmImportCharacter(importCharacterBtn));
 
-  const headActions = [toggleAddBtn, importStatblockBtn, importCharacterBtn, rollBtn, zonesBtn, wavesBtn];
+  const headActions = [toggleAddBtn, importStatblockBtn, importCharacterBtn, rollBtn, wavesBtn];
 
   if (soloCombatants.length >= 2) {
     const groupBtn = _gmEl("button", {
@@ -2854,7 +2649,6 @@ function renderGmRosterPane(slotEl, ctx = {}) {
       : null,
     _renderDifficultyStrip(enc),
     _gmRosterUi.addOpen ? _renderAddCombatantPanel(enc) : null,
-    _gmRosterUi.zonesOpen ? _renderZonesPanel(enc) : null,
     _gmRosterUi.wavesOpen ? _renderWavesPanel(enc) : null
   ]);
 

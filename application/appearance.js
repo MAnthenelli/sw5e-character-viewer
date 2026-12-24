@@ -280,17 +280,19 @@ function _ensurePreferencesModal() {
     '      <div id="prefSymbolLayoutSection" class="prefSymbolLayoutSection" aria-labelledby="prefSymbolLayoutHeading">',
     '        <div class="appearanceSectionHead">',
     '          <h4 id="prefSymbolLayoutHeading" class="prefSymbolLayoutHeading">Crest Placement &amp; Size</h4>',
-    '          <span id="prefSymbolLayoutActive" class="muted"></span>',
+    '          <button type="button" id="prefSymbolLayoutResetBtn" class="appearanceDecResetBtn">Reset</button>',
     '        </div>',
+    '        <div id="prefSymbolLayoutActive" class="prefSymbolLayoutSummary muted"></div>',
     '        <p id="prefSymbolLayoutNote" class="muted appearanceNote" hidden></p>',
     '        <div class="prefSymbolLayoutGroup">',
     '          <span id="prefSymbolPosLabel" class="appearanceSubLabel muted">Position</span>',
-    '          <div id="prefSymbolPosGroup" class="prefSymbolLayoutBtnRow" role="group" aria-labelledby="prefSymbolPosLabel"></div>',
+    '          <div id="prefSymbolPosGroup" class="prefSymbolLayoutBtnRow prefSymbolPosGrid" role="group" aria-labelledby="prefSymbolPosLabel"></div>',
     '        </div>',
     '        <div class="prefSymbolLayoutGroup">',
     '          <span id="prefSymbolSizeLabel" class="appearanceSubLabel muted">Size</span>',
     '          <div id="prefSymbolSizeGroup" class="prefSymbolLayoutBtnRow" role="group" aria-labelledby="prefSymbolSizeLabel"></div>',
     '        </div>',
+    '        <div id="prefSymbolGranularControls" class="prefSymbolSliderList"></div>',
     '      </div>',
     '      <div class="appearanceSymbolFilterBar">',
     '        <div id="appearanceSymbolCategoryBar" class="appearanceSymbolCats" role="group" aria-label="Symbol category"></div>',
@@ -339,19 +341,19 @@ function _ensurePreferencesModal() {
     '        <h3 id="prefConditionalActionsHeading">Combat Actions</h3>',
     '        <span id="prefHideConditionalActionsActive" class="muted"></span>',
     '      </div>',
-    '      <button type="button" id="prefHideConditionalActionsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="true">',
+    '      <button type="button" id="prefHideConditionalActionsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="false">',
     '        <span class="appearanceToggleCopy">',
-    '          <span class="appearanceOptionTitle">Hide unavailable conditional actions</span>',
-    '          <span class="appearanceOptionSummary muted">Hide combat actions whose runtime condition is unmet (such as Rage-only actions). Turn off to show them disabled with requirement cues.</span>',
+    '          <span class="appearanceOptionTitle">Show unavailable conditional actions</span>',
+    '          <span class="appearanceOptionSummary muted">Show combat actions whose runtime condition is unmet (such as Rage-only actions) disabled with requirement cues. Turn off to hide them.</span>',
     '        </span>',
-    '        <span id="prefHideConditionalActionsState" class="appearanceToggleState" aria-hidden="true">On</span>',
+    '        <span id="prefHideConditionalActionsState" class="appearanceToggleState" aria-hidden="true">Off</span>',
     '      </button>',
-    '      <button type="button" id="prefHideExhaustedActionsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="false">',
+    '      <button type="button" id="prefHideExhaustedActionsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="true">',
     '        <span class="appearanceToggleCopy">',
-    '          <span class="appearanceOptionTitle">Hide actions with no remaining resources</span>',
-    '          <span class="appearanceOptionSummary muted">Hide combat actions whose required resource pool has 0 remaining uses. Active toggles, unlimited actions, and bypassed actions remain visible.</span>',
+    '          <span class="appearanceOptionTitle">Show actions with no remaining resources</span>',
+    '          <span class="appearanceOptionSummary muted">Show combat actions whose required resource pool has 0 remaining uses. Turn off to hide them while keeping active toggles, unlimited actions, and bypassed actions visible.</span>',
     '        </span>',
-    '        <span id="prefHideExhaustedActionsState" class="appearanceToggleState" aria-hidden="true">Off</span>',
+    '        <span id="prefHideExhaustedActionsState" class="appearanceToggleState" aria-hidden="true">On</span>',
     '      </button>',
     '      <button type="button" id="prefShowRoutedRidersToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="false">',
     '        <span class="appearanceToggleCopy">',
@@ -374,19 +376,19 @@ function _ensurePreferencesModal() {
     '        </span>',
     '        <span id="prefShowRoutedModalBonusActionsState" class="appearanceToggleState" aria-hidden="true">Off</span>',
     '      </button>',
-    '      <button type="button" id="prefHideConsumableActionsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="false">',
+    '      <button type="button" id="prefHideConsumableActionsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="true">',
     '        <span class="appearanceToggleCopy">',
-    '          <span class="appearanceOptionTitle">Hide consumable actions</span>',
-    '          <span class="appearanceOptionSummary muted">Hide carried consumables, explosives, and poisons from Combat Actions when managing them in Resources → Items.</span>',
+    '          <span class="appearanceOptionTitle">Show consumable actions</span>',
+    '          <span class="appearanceOptionSummary muted">Show carried consumables, explosives, and poisons in Combat Actions. Turn off when managing them only in Resources → Items.</span>',
     '        </span>',
-    '        <span id="prefHideConsumableActionsState" class="appearanceToggleState" aria-hidden="true">Off</span>',
+    '        <span id="prefHideConsumableActionsState" class="appearanceToggleState" aria-hidden="true">On</span>',
     '      </button>',
-    '      <button type="button" id="prefHideSituationalPillsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="false">',
+    '      <button type="button" id="prefHideSituationalPillsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="true">',
     '        <span class="appearanceToggleCopy">',
-    '          <span class="appearanceOptionTitle">Hide situational save &amp; skill pills</span>',
-    '          <span class="appearanceOptionSummary muted">Hide broad situational modifier pill strips under Saving Throws and Skills. Defense pills, per-row badges, and conditional modifiers inside roll modals stay visible.</span>',
+    '          <span class="appearanceOptionTitle">Show situational save &amp; skill pills</span>',
+    '          <span class="appearanceOptionSummary muted">Show broad situational modifier pill strips under Saving Throws and Skills. Defense pills, per-row badges, and conditional modifiers inside roll modals always stay visible.</span>',
     '        </span>',
-    '        <span id="prefHideSituationalPillsState" class="appearanceToggleState" aria-hidden="true">Off</span>',
+    '        <span id="prefHideSituationalPillsState" class="appearanceToggleState" aria-hidden="true">On</span>',
     '      </button>',
     '    </section>',
     '    <section class="appearanceSection" aria-labelledby="prefAbilityModeHeading">',
@@ -410,18 +412,21 @@ function _ensurePreferencesModal() {
     '        <h3 id="appearanceForceColorHeading">Force Point Meter</h3>',
     '        <span id="appearanceForceColorActive" class="muted"></span>',
     '      </div>',
-    '      <button type="button" id="appearanceAlignmentForceColorToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="true">',
-    '        <span class="appearanceToggleCopy">',
-    '          <span class="appearanceOptionTitle">Alignment-reactive Force Point meter</span>',
-    '          <span class="appearanceOptionSummary muted">Light: Blue · Dark: Crimson · Balanced: Silver-Grey (unset defaults to Blue)</span>',
-    '          <span class="appearanceToggleSwatches" aria-hidden="true">',
-    '            <span class="appearanceForceSwatch is-light">Light</span>',
-    '            <span class="appearanceForceSwatch is-dark">Dark</span>',
-    '            <span class="appearanceForceSwatch is-neutral">Balanced</span>',
-    '          </span>',
-    '        </span>',
-    '        <span id="appearanceAlignmentForceColorState" class="appearanceToggleState" aria-hidden="true">On</span>',
-    '      </button>',
+    '      <div id="appearanceAlignmentForceColorToggle" class="appearanceGrid prefTwoColGrid" role="group" aria-labelledby="appearanceForceColorHeading">',
+    '        <button type="button" id="appearanceAlignmentForceColorOffBtn" class="appearanceOptionBtn" data-pref-alignment-force-color="false" aria-pressed="false">',
+    '          <span class="appearanceOptionTitle">Off</span>',
+    '          <span class="appearanceOptionSummary muted">Classic Force Blue regardless of alignment</span>',
+    '        </button>',
+    '        <button type="button" id="appearanceAlignmentForceColorOnBtn" class="appearanceOptionBtn" data-pref-alignment-force-color="true" aria-pressed="true">',
+    '          <span class="appearanceOptionTitle">On</span>',
+    '          <span class="appearanceOptionSummary muted">Alignment-reactive (unset defaults to Blue)</span>',
+    '        </button>',
+    '      </div>',
+    '      <div class="appearanceToggleSwatches" aria-hidden="true">',
+    '        <span class="appearanceForceSwatch is-light">Light</span>',
+    '        <span class="appearanceForceSwatch is-dark">Dark</span>',
+    '        <span class="appearanceForceSwatch is-neutral">Balanced</span>',
+    '      </div>',
     '    </section>',
     '    <section id="prefSheetWidthSection" class="appearanceSection" aria-labelledby="prefSheetWidthHeading">',
     '      <div class="appearanceSectionHead">',
@@ -453,13 +458,16 @@ function _ensurePreferencesModal() {
     '        <h3 id="prefReduceMotionHeading">Animations &amp; Motion</h3>',
     '        <span id="prefReduceAnimationsActive" class="muted"></span>',
     '      </div>',
-    '      <button type="button" id="prefReduceAnimationsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="false">',
-    '        <span class="appearanceToggleCopy">',
-    '          <span class="appearanceOptionTitle">Reduce animations</span>',
-    '          <span class="appearanceOptionSummary muted">Disable starfield canvas motion, holopad/HUD flicker, Aurebesh decode-flash, and UI transitions across all themes.</span>',
-    '        </span>',
-    '        <span id="prefReduceAnimationsState" class="appearanceToggleState" aria-hidden="true">Off</span>',
-    '      </button>',
+    '      <div id="prefReduceAnimationsToggle" class="appearanceGrid prefTwoColGrid" role="group" aria-labelledby="prefReduceMotionHeading">',
+    '        <button type="button" id="prefReduceAnimationsOffBtn" class="appearanceOptionBtn" data-pref-reduce-animations="false" aria-pressed="true">',
+    '          <span class="appearanceOptionTitle">Off</span>',
+    '          <span class="appearanceOptionSummary muted">Normal animations and UI transitions</span>',
+    '        </button>',
+    '        <button type="button" id="prefReduceAnimationsOnBtn" class="appearanceOptionBtn" data-pref-reduce-animations="true" aria-pressed="false">',
+    '          <span class="appearanceOptionTitle">On</span>',
+    '          <span class="appearanceOptionSummary muted">Disable starfield motion, holopad/HUD flicker, Aurebesh decode-flash &amp; UI transitions</span>',
+    '        </button>',
+    '      </div>',
     '    </section>',
     '    <section id="prefStarfieldModeSection" class="appearanceSection" aria-labelledby="prefStarfieldModeHeading">',
     '      <div class="appearanceSectionHead">',
@@ -490,13 +498,16 @@ function _ensurePreferencesModal() {
     '        <h3 id="prefPrereqHeading">House Rules · Prerequisites</h3>',
     '        <span id="prefPrereqActive" class="muted"></span>',
     '      </div>',
-    '      <button type="button" id="prefGlobalIgnorePrereqsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="false">',
-    '        <span class="appearanceToggleCopy">',
-    '          <span class="appearanceOptionTitle">Ignore prerequisites (Global default)</span>',
-    '          <span class="appearanceOptionSummary muted">Allow picking, leveling, multiclassing, casting, and adding powers, feats, options, and companion traits without unmet prerequisites.</span>',
-    '        </span>',
-    '        <span id="prefGlobalIgnorePrereqsState" class="appearanceToggleState" aria-hidden="true">Off</span>',
-    '      </button>',
+    '      <div id="prefGlobalIgnorePrereqsToggle" class="appearanceGrid prefTwoColGrid" role="group" aria-labelledby="prefPrereqHeading">',
+    '        <button type="button" id="prefGlobalIgnorePrereqsEnforceBtn" class="appearanceOptionBtn" data-pref-global-ignore-prereqs="false" aria-pressed="true">',
+    '          <span class="appearanceOptionTitle">Enforce</span>',
+    '          <span class="appearanceOptionSummary muted">Enforce RAW prerequisites by default</span>',
+    '        </button>',
+    '        <button type="button" id="prefGlobalIgnorePrereqsIgnoreBtn" class="appearanceOptionBtn" data-pref-global-ignore-prereqs="true" aria-pressed="false">',
+    '          <span class="appearanceOptionTitle">Ignore</span>',
+    '          <span class="appearanceOptionSummary muted">Bypass prerequisites by default</span>',
+    '        </button>',
+    '      </div>',
     '      <div class="appearanceSubHead">',
     '        <span id="prefCharPrereqsLabel" class="muted">This character override</span>',
     '        <span id="prefCharPrereqsActive" class="muted"></span>',
@@ -521,13 +532,16 @@ function _ensurePreferencesModal() {
     '        <h3 id="prefHandLimitsHeading">House Rules · Hand Limits</h3>',
     '        <span id="prefHandLimitsActive" class="muted"></span>',
     '      </div>',
-    '      <button type="button" id="prefGlobalIgnoreHandLimitsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="false">',
-    '        <span class="appearanceToggleCopy">',
-    '          <span class="appearanceOptionTitle">Ignore hand limits (Global default)</span>',
-    '          <span class="appearanceOptionSummary muted">Allow equipping and holding any number of weapons, shields, and focuses without hand-capacity blocking or import auto-unequip.</span>',
-    '        </span>',
-    '        <span id="prefGlobalIgnoreHandLimitsState" class="appearanceToggleState" aria-hidden="true">Off</span>',
-    '      </button>',
+    '      <div id="prefGlobalIgnoreHandLimitsToggle" class="appearanceGrid prefTwoColGrid" role="group" aria-labelledby="prefHandLimitsHeading">',
+    '        <button type="button" id="prefGlobalIgnoreHandLimitsEnforceBtn" class="appearanceOptionBtn" data-pref-global-ignore-hand-limits="false" aria-pressed="true">',
+    '          <span class="appearanceOptionTitle">Enforce</span>',
+    '          <span class="appearanceOptionSummary muted">Enforce RAW hand capacity by default</span>',
+    '        </button>',
+    '        <button type="button" id="prefGlobalIgnoreHandLimitsIgnoreBtn" class="appearanceOptionBtn" data-pref-global-ignore-hand-limits="true" aria-pressed="false">',
+    '          <span class="appearanceOptionTitle">Ignore</span>',
+    '          <span class="appearanceOptionSummary muted">Bypass hand limits by default</span>',
+    '        </button>',
+    '      </div>',
     '      <div class="appearanceSubHead">',
     '        <span id="prefCharHandLimitsLabel" class="muted">This character override</span>',
     '        <span id="prefCharHandLimitsActive" class="muted"></span>',
@@ -580,13 +594,16 @@ function _ensurePreferencesModal() {
     '        <h3 id="prefConsumeGearHeading">Equipment &amp; Ammo Consumption</h3>',
     '        <span id="prefConsumeGearActive" class="muted"></span>',
     '      </div>',
-    '      <button type="button" id="prefConsumeGearToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="true">',
-    '        <span class="appearanceToggleCopy">',
-    '          <span class="appearanceOptionTitle">Consume gear &amp; ammo automatically</span>',
-    '          <span class="appearanceOptionSummary muted">Deduct ammo, power cells, and consumables when used in combat (never affects class or casting pools).</span>',
-    '        </span>',
-    '        <span id="prefConsumeGearState" class="appearanceToggleState" aria-hidden="true">On</span>',
-    '      </button>',
+    '      <div id="prefConsumeGearToggle" class="appearanceGrid prefTwoColGrid" role="group" aria-labelledby="prefConsumeGearHeading">',
+    '        <button type="button" id="prefConsumeGearManualBtn" class="appearanceOptionBtn" data-pref-consume-gear="false" aria-pressed="false">',
+    '          <span class="appearanceOptionTitle">Manual</span>',
+    '          <span class="appearanceOptionSummary muted">Track equipment &amp; ammo manually</span>',
+    '        </button>',
+    '        <button type="button" id="prefConsumeGearAutoBtn" class="appearanceOptionBtn" data-pref-consume-gear="true" aria-pressed="true">',
+    '          <span class="appearanceOptionTitle">Auto</span>',
+    '          <span class="appearanceOptionSummary muted">Deduct ammo, power cells, and consumables automatically in combat</span>',
+    '        </button>',
+    '      </div>',
     '    </section>',
     '    <p class="muted appearanceNote">Changes stay live-synced with the controls in Inventory.</p>',
     '  </div>',
@@ -705,11 +722,15 @@ function _ensurePreferencesModal() {
     });
   }
 
-  dlg.querySelector("#appearanceAlignmentForceColorToggle").addEventListener("click", () => {
-    const cur = getAlignmentForceColor();
-    setAlignmentForceColor(!cur);
-    renderPreferencesModal();
-  });
+  for (const btn of dlg.querySelectorAll("[data-pref-alignment-force-color]")) {
+    btn.addEventListener("click", () => {
+      const targetVal = btn.dataset.prefAlignmentForceColor === "true";
+      const curVal = Boolean(getAlignmentForceColor());
+      if (targetVal === curVal) return;
+      setAlignmentForceColor(targetVal);
+      renderPreferencesModal();
+    });
+  }
 
   for (const btn of dlg.querySelectorAll("[data-pref-sheet-width]")) {
     btn.addEventListener("click", () => {
@@ -721,11 +742,15 @@ function _ensurePreferencesModal() {
     });
   }
 
-  dlg.querySelector("#prefReduceAnimationsToggle")?.addEventListener("click", () => {
-    const cur = getReduceAnimations();
-    setReduceAnimations(!cur);
-    renderPreferencesModal();
-  });
+  for (const btn of dlg.querySelectorAll("[data-pref-reduce-animations]")) {
+    btn.addEventListener("click", () => {
+      const targetVal = btn.dataset.prefReduceAnimations === "true";
+      const curVal = Boolean(getReduceAnimations());
+      if (targetVal === curVal) return;
+      setReduceAnimations(targetVal);
+      renderPreferencesModal();
+    });
+  }
 
   for (const btn of dlg.querySelectorAll("[data-pref-starfield-mode]")) {
     btn.addEventListener("click", () => {
@@ -755,13 +780,16 @@ function _ensurePreferencesModal() {
     if (dlg.open) _renderDisplayTab(dlg);
   });
 
-  dlg.querySelector("#prefGlobalIgnorePrereqsToggle")?.addEventListener("click", () => {
-    const cur = Boolean(getGlobalRules()?.ignorePrerequisites);
-    const nextVal = !cur;
-    const lbl = nextVal ? "Enabled global prerequisite bypass" : "Disabled global prerequisite bypass";
-    setGlobalRules({ ignorePrerequisites: nextVal }, { label: lbl });
-    renderPreferencesModal();
-  });
+  for (const btn of dlg.querySelectorAll("[data-pref-global-ignore-prereqs]")) {
+    btn.addEventListener("click", () => {
+      const nextVal = btn.dataset.prefGlobalIgnorePrereqs === "true";
+      const cur = Boolean(getGlobalRules()?.ignorePrerequisites);
+      if (nextVal === cur) return;
+      const lbl = nextVal ? "Enabled global prerequisite bypass" : "Disabled global prerequisite bypass";
+      setGlobalRules({ ignorePrerequisites: nextVal }, { label: lbl });
+      renderPreferencesModal();
+    });
+  }
 
   for (const btn of dlg.querySelectorAll("[data-pref-char-prereqs]")) {
     btn.addEventListener("click", () => {
@@ -780,13 +808,16 @@ function _ensurePreferencesModal() {
     });
   }
 
-  dlg.querySelector("#prefGlobalIgnoreHandLimitsToggle")?.addEventListener("click", () => {
-    const cur = Boolean(getGlobalRules()?.ignoreHandLimits);
-    const nextVal = !cur;
-    const lbl = nextVal ? "Enabled global hand-limit bypass" : "Disabled global hand-limit bypass";
-    setGlobalRules({ ignoreHandLimits: nextVal }, { label: lbl });
-    renderPreferencesModal();
-  });
+  for (const btn of dlg.querySelectorAll("[data-pref-global-ignore-hand-limits]")) {
+    btn.addEventListener("click", () => {
+      const nextVal = btn.dataset.prefGlobalIgnoreHandLimits === "true";
+      const cur = Boolean(getGlobalRules()?.ignoreHandLimits);
+      if (nextVal === cur) return;
+      const lbl = nextVal ? "Enabled global hand-limit bypass" : "Disabled global hand-limit bypass";
+      setGlobalRules({ ignoreHandLimits: nextVal }, { label: lbl });
+      renderPreferencesModal();
+    });
+  }
 
   for (const btn of dlg.querySelectorAll("[data-pref-char-hand-limits]")) {
     btn.addEventListener("click", () => {
@@ -844,15 +875,18 @@ function _ensurePreferencesModal() {
     });
   }
 
-  dlg.querySelector("#prefConsumeGearToggle").addEventListener("click", () => {
-    if (!app.character || !app.character.session) return;
-    const curTrack = isEquipmentConsumptionTracked(app.character.session);
-    const nextTrack = !curTrack;
-    update(nextTrack ? "Enabled equipment resource consumption" : "Disabled equipment resource consumption", next => {
-      next.trackEquipmentConsumption = nextTrack;
+  for (const btn of dlg.querySelectorAll("[data-pref-consume-gear]")) {
+    btn.addEventListener("click", () => {
+      if (!app.character || !app.character.session) return;
+      const nextTrack = btn.dataset.prefConsumeGear === "true";
+      const curTrack = isEquipmentConsumptionTracked(app.character.session);
+      if (nextTrack === curTrack) return;
+      update(nextTrack ? "Enabled equipment resource consumption" : "Disabled equipment resource consumption", next => {
+        next.trackEquipmentConsumption = nextTrack;
+      });
+      renderPreferencesModal();
     });
-    renderPreferencesModal();
-  });
+  }
 
   dlg.querySelector("#appearanceDecoratorResetAllBtn")?.addEventListener("click", () => {
     const cur = _getActiveAppearance().uiDecorators || { headerAccents: [], panelFlairs: [], portraitFrames: [] };
@@ -1194,31 +1228,58 @@ function _selectSymbol(symbolId) {
   renderPreferencesModal();
 }
 
+function _formatSignedOffsetPx(val) {
+  const n = Number(val) || 0;
+  if (n === 0) return "0px";
+  return (n > 0 ? "+" : "\u2212") + Math.abs(n) + "px";
+}
+
+function _isDefaultSymbolLayout(layout) {
+  return layout.position === DEFAULT_FACTION_SYMBOL_LAYOUT.position &&
+    layout.size === DEFAULT_FACTION_SYMBOL_LAYOUT.size &&
+    layout.offsetX === DEFAULT_FACTION_SYMBOL_LAYOUT.offsetX &&
+    layout.offsetY === DEFAULT_FACTION_SYMBOL_LAYOUT.offsetY &&
+    layout.scale === DEFAULT_FACTION_SYMBOL_LAYOUT.scale &&
+    layout.opacity === DEFAULT_FACTION_SYMBOL_LAYOUT.opacity;
+}
+
 function _renderSymbolLayoutControls(dlg, ctx) {
   const { activeLayout: ctxLayout, resolvedSymbol } = ctx;
-  const positions = typeof SW5E_SYMBOL_POSITIONS !== "undefined" ? SW5E_SYMBOL_POSITIONS : [
-    { id: "top-left", label: "Top left" },
-    { id: "top-right", label: "Top right" },
-    { id: "center", label: "Center" },
-    { id: "bottom-left", label: "Bottom left" },
-    { id: "bottom-right", label: "Bottom right" }
-  ];
-  const sizes = typeof SW5E_SYMBOL_SIZES !== "undefined" ? SW5E_SYMBOL_SIZES : [
-    { id: "sm", label: "Small" },
-    { id: "md", label: "Medium" },
-    { id: "lg", label: "Large" },
-    { id: "xl", label: "Extra Large" }
-  ];
+  const positions = SW5E_SYMBOL_POSITIONS;
+  const sizes = SW5E_SYMBOL_SIZES;
+  const bounds = SW5E_SYMBOL_LAYOUT_BOUNDS;
   const activeLayout = normalizeFactionSymbolLayout(ctxLayout);
   const hasActiveCrest = Boolean(resolvedSymbol && resolvedSymbol.id && resolvedSymbol.url);
+  const isDefault = _isDefaultSymbolLayout(activeLayout);
+  const isLightTheme = getActiveBaseTheme() === "light";
+  const isCompactViewport = typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 720px)").matches;
+  const autoOpacityDisplay = isLightTheme ? "6.5%" : (isCompactViewport ? "7.5%" : "9%");
+  const autoOpacityPct = isLightTheme ? 7 : (isCompactViewport ? 8 : 9);
 
-  const posMeta = positions.find(p => p.id === activeLayout.position) || positions[1];
+  const posMeta = positions.find(p => p.id === activeLayout.position) || positions[2];
   const sizeMeta = sizes.find(s => s.id === activeLayout.size) || sizes[1];
   const activeLabel = dlg.querySelector("#prefSymbolLayoutActive");
   if (activeLabel) {
-    activeLabel.textContent = hasActiveCrest
-      ? ((posMeta?.label || activeLayout.position) + " · " + (sizeMeta?.label || activeLayout.size))
-      : "No active crest";
+    if (!hasActiveCrest) {
+      activeLabel.textContent = "No active crest";
+    } else {
+      const parts = [posMeta.label, sizeMeta.label];
+      if (activeLayout.offsetX !== 0 || activeLayout.offsetY !== 0) {
+        parts.push("X " + _formatSignedOffsetPx(activeLayout.offsetX) + " Y " + _formatSignedOffsetPx(activeLayout.offsetY));
+      }
+      if (activeLayout.scale !== 100) parts.push(activeLayout.scale + "%");
+      if (activeLayout.opacity !== null) parts.push(activeLayout.opacity + "% op");
+      activeLabel.textContent = parts.join(" · ");
+    }
+  }
+  const resetBtn = dlg.querySelector("#prefSymbolLayoutResetBtn");
+  if (resetBtn) {
+    resetBtn.disabled = !hasActiveCrest || isDefault;
+    resetBtn.onclick = () => {
+      if (!hasActiveCrest || isDefault) return;
+      setFactionSymbolLayout({ ...DEFAULT_FACTION_SYMBOL_LAYOUT });
+      renderPreferencesModal();
+    };
   }
   const noteEl = dlg.querySelector("#prefSymbolLayoutNote");
   if (noteEl) {
@@ -1235,7 +1296,7 @@ function _renderSymbolLayoutControls(dlg, ctx) {
       const btn = document.createElement("button");
       btn.type = "button";
       const selected = activeLayout.position === pos.id;
-      btn.className = "prefSymbolLayoutBtn" + (selected ? " is-selected" : "");
+      btn.className = "prefSymbolLayoutBtn prefSymbolAnchorBtn" + (selected ? " is-selected" : "");
       btn.dataset.symbolPos = pos.id;
       btn.setAttribute("aria-pressed", String(selected));
       btn.textContent = pos.label;
@@ -1271,6 +1332,188 @@ function _renderSymbolLayoutControls(dlg, ctx) {
         renderPreferencesModal();
       });
       sizeGroup.appendChild(btn);
+    }
+  }
+
+  const granularHost = dlg.querySelector("#prefSymbolGranularControls");
+  if (granularHost) {
+    granularHost.textContent = "";
+    const sliderDefs = [
+      {
+        key: "offsetX",
+        id: "prefSymbolOffsetX",
+        label: "Horizontal offset (X)",
+        min: bounds.offsetMin,
+        max: bounds.offsetMax,
+        step: bounds.offsetStep,
+        value: activeLayout.offsetX,
+        format: v => _formatSignedOffsetPx(v),
+        decLabel: "Decrease horizontal offset",
+        incLabel: "Increase horizontal offset"
+      },
+      {
+        key: "offsetY",
+        id: "prefSymbolOffsetY",
+        label: "Vertical offset (Y)",
+        min: bounds.offsetMin,
+        max: bounds.offsetMax,
+        step: bounds.offsetStep,
+        value: activeLayout.offsetY,
+        format: v => _formatSignedOffsetPx(v),
+        decLabel: "Decrease vertical offset",
+        incLabel: "Increase vertical offset"
+      },
+      {
+        key: "scale",
+        id: "prefSymbolScale",
+        label: "Scale",
+        min: bounds.scaleMin,
+        max: bounds.scaleMax,
+        step: bounds.scaleStep,
+        value: activeLayout.scale,
+        format: v => String(v) + "%",
+        decLabel: "Decrease crest scale",
+        incLabel: "Increase crest scale"
+      },
+      {
+        key: "opacity",
+        id: "prefSymbolOpacity",
+        label: "Opacity",
+        min: bounds.opacityMin,
+        max: bounds.opacityMax,
+        step: bounds.opacityStep,
+        value: activeLayout.opacity === null ? autoOpacityPct : activeLayout.opacity,
+        isAuto: activeLayout.opacity === null,
+        format: v => String(v) + "%",
+        decLabel: "Decrease crest opacity",
+        incLabel: "Increase crest opacity"
+      }
+    ];
+
+    for (const def of sliderDefs) {
+      const row = document.createElement("div");
+      row.className = "prefSymbolSliderRow";
+
+      const head = document.createElement("div");
+      head.className = "prefSymbolSliderHead";
+
+      const lbl = document.createElement("label");
+      lbl.className = "appearanceSubLabel muted";
+      lbl.setAttribute("for", def.id);
+      lbl.textContent = def.label;
+
+      const valueWrap = document.createElement("div");
+      valueWrap.className = "prefSymbolSliderMeta";
+
+      const readout = document.createElement("span");
+      readout.className = "prefSymbolSliderValue";
+      readout.dataset.symbolReadout = def.key;
+      readout.textContent = def.isAuto ? ("Auto (" + autoOpacityDisplay + ")") : def.format(def.value);
+      valueWrap.appendChild(readout);
+
+      let autoBtn = null;
+      if (def.key === "opacity") {
+        autoBtn = document.createElement("button");
+        autoBtn.type = "button";
+        autoBtn.id = "prefSymbolOpacityAutoBtn";
+        autoBtn.className = "prefSymbolAutoBtn" + (activeLayout.opacity === null ? " is-selected" : "");
+        autoBtn.textContent = "Auto";
+        autoBtn.setAttribute("aria-pressed", String(activeLayout.opacity === null));
+        if (!hasActiveCrest) {
+          _disableAppearanceButton(autoBtn, "prefSymbolLayoutNote");
+        }
+        autoBtn.addEventListener("click", () => {
+          if (!hasActiveCrest || activeLayout.opacity === null) return;
+          setFactionSymbolLayout({ opacity: null });
+          renderPreferencesModal();
+        });
+        valueWrap.appendChild(autoBtn);
+      }
+
+      head.append(lbl, valueWrap);
+
+      const track = document.createElement("div");
+      track.className = "prefSymbolSliderTrack";
+
+      const decBtn = document.createElement("button");
+      decBtn.type = "button";
+      decBtn.className = "prefSymbolStepperBtn";
+      decBtn.dataset.symbolStep = def.key;
+      decBtn.dataset.stepDir = "-1";
+      decBtn.setAttribute("aria-label", def.decLabel);
+      decBtn.textContent = "\u2212";
+
+      const input = document.createElement("input");
+      input.type = "range";
+      input.id = def.id;
+      input.className = "prefSymbolRange";
+      input.dataset.symbolSlider = def.key;
+      input.min = String(def.min);
+      input.max = String(def.max);
+      input.step = String(def.step);
+      input.value = String(def.value);
+      input.setAttribute("aria-label", def.label);
+
+      const incBtn = document.createElement("button");
+      incBtn.type = "button";
+      incBtn.className = "prefSymbolStepperBtn";
+      incBtn.dataset.symbolStep = def.key;
+      incBtn.dataset.stepDir = "1";
+      incBtn.setAttribute("aria-label", def.incLabel);
+      incBtn.textContent = "+";
+
+      if (!hasActiveCrest) {
+        input.disabled = true;
+        input.setAttribute("aria-describedby", "prefSymbolLayoutNote");
+        _disableAppearanceButton(decBtn, "prefSymbolLayoutNote");
+        _disableAppearanceButton(incBtn, "prefSymbolLayoutNote");
+      } else {
+        decBtn.disabled = def.value <= def.min && !def.isAuto;
+        incBtn.disabled = def.value >= def.max && !def.isAuto;
+      }
+
+      const previewValue = nextNum => {
+        const previewPatch = { [def.key]: nextNum };
+        const previewLayout = normalizeFactionSymbolLayout({ ...activeLayout, ...previewPatch });
+        readout.textContent = def.format(previewLayout[def.key]);
+        if (autoBtn) {
+          autoBtn.classList.remove("is-selected");
+          autoBtn.setAttribute("aria-pressed", "false");
+        }
+        syncFactionWatermark(undefined, undefined, previewLayout);
+      };
+
+      const commitValue = nextNum => {
+        if (!hasActiveCrest) return;
+        const patch = { [def.key]: nextNum };
+        setFactionSymbolLayout(patch);
+        renderPreferencesModal();
+      };
+
+      input.addEventListener("input", () => {
+        if (!hasActiveCrest) return;
+        previewValue(Number(input.value));
+      });
+      input.addEventListener("change", () => {
+        if (!hasActiveCrest) return;
+        commitValue(Number(input.value));
+      });
+      decBtn.addEventListener("click", () => {
+        if (!hasActiveCrest) return;
+        const base = def.isAuto ? autoOpacityPct : activeLayout[def.key];
+        const nextVal = Math.max(def.min, base - def.step);
+        commitValue(nextVal);
+      });
+      incBtn.addEventListener("click", () => {
+        if (!hasActiveCrest) return;
+        const base = def.isAuto ? autoOpacityPct : activeLayout[def.key];
+        const nextVal = Math.min(def.max, base + def.step);
+        commitValue(nextVal);
+      });
+
+      track.append(decBtn, input, incBtn);
+      row.append(head, track);
+      granularHost.appendChild(row);
     }
   }
 }
@@ -1429,29 +1672,31 @@ function _renderSymbolPickerSection(dlg, ctx) {
 function _renderDisplayTab(dlg) {
   const hideCond = getHideUnavailableConditionalActions();
   const hideExh = getHideExhaustedResourceActions();
+  const showCond = !hideCond;
+  const showExh = !hideExh;
   const hideActiveLabel = dlg.querySelector("#prefHideConditionalActionsActive");
   if (hideActiveLabel) {
     hideActiveLabel.textContent = (hideCond && hideExh)
       ? "Global · Hide unmet & depleted"
-      : (hideCond ? "Global · Hidden when unmet" : (hideExh ? "Global · Hide depleted" : "Global · Shown disabled"));
+      : (hideCond ? "Global · Hidden when unmet" : (hideExh ? "Global · Hide depleted" : "Global · All shown"));
   }
   const hideToggle = dlg.querySelector("#prefHideConditionalActionsToggle");
   if (hideToggle) {
-    hideToggle.setAttribute("aria-checked", String(hideCond));
-    hideToggle.classList.toggle("is-selected", hideCond);
+    hideToggle.setAttribute("aria-checked", String(showCond));
+    hideToggle.classList.toggle("is-selected", showCond);
   }
   const hideState = dlg.querySelector("#prefHideConditionalActionsState");
   if (hideState) {
-    hideState.textContent = hideCond ? "On" : "Off";
+    hideState.textContent = showCond ? "On" : "Off";
   }
   const hideExhToggle = dlg.querySelector("#prefHideExhaustedActionsToggle");
   if (hideExhToggle) {
-    hideExhToggle.setAttribute("aria-checked", String(hideExh));
-    hideExhToggle.classList.toggle("is-selected", hideExh);
+    hideExhToggle.setAttribute("aria-checked", String(showExh));
+    hideExhToggle.classList.toggle("is-selected", showExh);
   }
   const hideExhState = dlg.querySelector("#prefHideExhaustedActionsState");
   if (hideExhState) {
-    hideExhState.textContent = hideExh ? "On" : "Off";
+    hideExhState.textContent = showExh ? "On" : "Off";
   }
   const showRouted = getShowRoutedRidersInFreeAction();
   const showRoutedToggle = dlg.querySelector("#prefShowRoutedRidersToggle");
@@ -1484,24 +1729,26 @@ function _renderDisplayTab(dlg) {
     showRoutedModalBonusActionsState.textContent = showRoutedModalBonusActions ? "On" : "Off";
   }
   const hideConsumable = getHideConsumableActions();
+  const showConsumable = !hideConsumable;
   const hideConsumableToggle = dlg.querySelector("#prefHideConsumableActionsToggle");
   if (hideConsumableToggle) {
-    hideConsumableToggle.setAttribute("aria-checked", String(hideConsumable));
-    hideConsumableToggle.classList.toggle("is-selected", hideConsumable);
+    hideConsumableToggle.setAttribute("aria-checked", String(showConsumable));
+    hideConsumableToggle.classList.toggle("is-selected", showConsumable);
   }
   const hideConsumableState = dlg.querySelector("#prefHideConsumableActionsState");
   if (hideConsumableState) {
-    hideConsumableState.textContent = hideConsumable ? "On" : "Off";
+    hideConsumableState.textContent = showConsumable ? "On" : "Off";
   }
   const hideSituationalPills = getHideSituationalPills();
+  const showSituationalPills = !hideSituationalPills;
   const hideSituationalPillsToggle = dlg.querySelector("#prefHideSituationalPillsToggle");
   if (hideSituationalPillsToggle) {
-    hideSituationalPillsToggle.setAttribute("aria-checked", String(hideSituationalPills));
-    hideSituationalPillsToggle.classList.toggle("is-selected", hideSituationalPills);
+    hideSituationalPillsToggle.setAttribute("aria-checked", String(showSituationalPills));
+    hideSituationalPillsToggle.classList.toggle("is-selected", showSituationalPills);
   }
   const hideSituationalPillsState = dlg.querySelector("#prefHideSituationalPillsState");
   if (hideSituationalPillsState) {
-    hideSituationalPillsState.textContent = hideSituationalPills ? "On" : "Off";
+    hideSituationalPillsState.textContent = showSituationalPills ? "On" : "Off";
   }
 
   const abMode = getAbilityDisplayMode();
@@ -1515,19 +1762,15 @@ function _renderDisplayTab(dlg) {
     btn.classList.toggle("is-selected", selected);
   }
 
-  const forceColorOn = getAlignmentForceColor();
+  const forceColorOn = Boolean(getAlignmentForceColor());
   const forceColorActiveLabel = dlg.querySelector("#appearanceForceColorActive");
   if (forceColorActiveLabel) {
     forceColorActiveLabel.textContent = forceColorOn ? "Global · Alignment-reactive" : "Global · Classic Force Blue";
   }
-  const forceColorToggle = dlg.querySelector("#appearanceAlignmentForceColorToggle");
-  if (forceColorToggle) {
-    forceColorToggle.setAttribute("aria-checked", String(forceColorOn));
-    forceColorToggle.classList.toggle("is-selected", forceColorOn);
-  }
-  const forceColorState = dlg.querySelector("#appearanceAlignmentForceColorState");
-  if (forceColorState) {
-    forceColorState.textContent = forceColorOn ? "On" : "Off";
+  for (const btn of dlg.querySelectorAll("[data-pref-alignment-force-color]")) {
+    const selected = (btn.dataset.prefAlignmentForceColor === "true") === forceColorOn;
+    btn.setAttribute("aria-pressed", String(selected));
+    btn.classList.toggle("is-selected", selected);
   }
 
   const sheetWidth = getSheetWidth();
@@ -1543,7 +1786,7 @@ function _renderDisplayTab(dlg) {
     btn.classList.toggle("is-selected", selected);
   }
 
-  const reduceAnimationsOn = getReduceAnimations();
+  const reduceAnimationsOn = Boolean(getReduceAnimations());
   const sysReducedMotion = Boolean(
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
@@ -1555,14 +1798,10 @@ function _renderDisplayTab(dlg) {
       ? "Global · Reduced"
       : (sysReducedMotion ? "System · Reduced" : "Global · Normal");
   }
-  const rmToggle = dlg.querySelector("#prefReduceAnimationsToggle");
-  if (rmToggle) {
-    rmToggle.setAttribute("aria-checked", String(reduceAnimationsOn));
-    rmToggle.classList.toggle("is-selected", reduceAnimationsOn);
-  }
-  const rmState = dlg.querySelector("#prefReduceAnimationsState");
-  if (rmState) {
-    rmState.textContent = reduceAnimationsOn ? "On" : "Off";
+  for (const btn of dlg.querySelectorAll("[data-pref-reduce-animations]")) {
+    const selected = (btn.dataset.prefReduceAnimations === "true") === reduceAnimationsOn;
+    btn.setAttribute("aria-pressed", String(selected));
+    btn.classList.toggle("is-selected", selected);
   }
 
   let sfPerf = typeof getStarfieldPerfState === "function" ? getStarfieldPerfState() : null;
@@ -1639,14 +1878,12 @@ function _renderInventoryRulesTab(dlg, hasChar) {
   if (prereqActiveLabel) {
     prereqActiveLabel.textContent = effectiveBypass ? "Active · Bypassed" : "Active · Enforce RAW";
   }
-  const globalToggle = dlg.querySelector("#prefGlobalIgnorePrereqsToggle");
-  if (globalToggle) {
-    globalToggle.setAttribute("aria-checked", String(globalIgnore));
-    globalToggle.classList.toggle("is-selected", globalIgnore);
-    _enableAppearanceButton(globalToggle);
+  for (const btn of dlg.querySelectorAll("[data-pref-global-ignore-prereqs]")) {
+    const selected = (btn.dataset.prefGlobalIgnorePrereqs === "true") === globalIgnore;
+    btn.setAttribute("aria-pressed", String(selected));
+    btn.classList.toggle("is-selected", selected);
+    _enableAppearanceButton(btn);
   }
-  const globalState = dlg.querySelector("#prefGlobalIgnorePrereqsState");
-  if (globalState) globalState.textContent = globalIgnore ? "On" : "Off";
 
   const charActiveLabel = dlg.querySelector("#prefCharPrereqsActive");
   if (charActiveLabel) {
@@ -1697,14 +1934,12 @@ function _renderInventoryRulesTab(dlg, hasChar) {
       handLimitsActiveLabel.textContent = "Active · Enforce RAW";
     }
   }
-  const globalHandToggle = dlg.querySelector("#prefGlobalIgnoreHandLimitsToggle");
-  if (globalHandToggle) {
-    globalHandToggle.setAttribute("aria-checked", String(globalIgnoreHand));
-    globalHandToggle.classList.toggle("is-selected", globalIgnoreHand);
-    _enableAppearanceButton(globalHandToggle);
+  for (const btn of dlg.querySelectorAll("[data-pref-global-ignore-hand-limits]")) {
+    const selected = (btn.dataset.prefGlobalIgnoreHandLimits === "true") === globalIgnoreHand;
+    btn.setAttribute("aria-pressed", String(selected));
+    btn.classList.toggle("is-selected", selected);
+    _enableAppearanceButton(btn);
   }
-  const globalHandState = dlg.querySelector("#prefGlobalIgnoreHandLimitsState");
-  if (globalHandState) globalHandState.textContent = globalIgnoreHand ? "On" : "Off";
 
   const charHandActiveLabel = dlg.querySelector("#prefCharHandLimitsActive");
   if (charHandActiveLabel) {
@@ -1780,27 +2015,23 @@ function _renderInventoryRulesTab(dlg, hasChar) {
   }
 
   const trackEq = hasChar
-    ? (isEquipmentConsumptionTracked(app.character.session))
+    ? Boolean(isEquipmentConsumptionTracked(app.character.session))
     : true;
   const trackActiveLabel = dlg.querySelector("#prefConsumeGearActive");
   if (trackActiveLabel) {
     trackActiveLabel.textContent = hasChar
-      ? ("This character · " + (trackEq ? "On" : "Off"))
+      ? ("This character · " + (trackEq ? "Auto" : "Manual"))
       : "Per-character";
   }
-  const trackToggle = dlg.querySelector("#prefConsumeGearToggle");
-  if (trackToggle) {
-    trackToggle.setAttribute("aria-checked", String(trackEq));
-    trackToggle.classList.toggle("is-selected", trackEq);
+  for (const btn of dlg.querySelectorAll("[data-pref-consume-gear]")) {
+    const selected = (btn.dataset.prefConsumeGear === "true") === trackEq;
+    btn.setAttribute("aria-pressed", String(selected));
+    btn.classList.toggle("is-selected", selected);
     if (!hasChar) {
-      _disableAppearanceButton(trackToggle, "prefInventoryNote");
+      _disableAppearanceButton(btn, "prefInventoryNote");
     } else {
-      _enableAppearanceButton(trackToggle);
+      _enableAppearanceButton(btn);
     }
-  }
-  const trackState = dlg.querySelector("#prefConsumeGearState");
-  if (trackState) {
-    trackState.textContent = trackEq ? "On" : "Off";
   }
 }
 
@@ -1841,7 +2072,7 @@ function renderPreferencesModal() {
   const eff = _getActiveAppearance();
   const activeFaction = eff.faction || "";
   const activeSymbol = eff.factionSymbol || "match";
-  const activeLayout = eff.factionSymbolLayout || { position: "top-right", size: "md" };
+  const activeLayout = normalizeFactionSymbolLayout(eff.factionSymbolLayout);
   const activeCustomPalette = eff.customPalette || { primary: "", trim: "", secondary: "" };
   const resolvedSymbol = resolveFactionSymbol(activeFaction, activeSymbol);
   const activeDecorators = eff.uiDecorators || { headerAccents: [], panelFlairs: [], portraitFrames: [], headerAccent: "none", panelFlair: "none", portraitFrame: "none" };

@@ -442,7 +442,9 @@ function renderEffects(profile, session) {
       : (actorUsesDeathSaves(profile, session));
     const deadReason = (!conditions.ignoreExhaustion && (session.exhaustion || 0) >= 6)
       ? "Exhaustion 6"
-      : (!usesDeath ? "0 HP" : "3 failed death saves");
+      : (session._lastInstantDeath
+        ? "Instant death (massive damage)"
+        : (!usesDeath ? "0 HP" : "3 failed death saves"));
     makeEntry(condRoot, "dead", "Dead", deadReason);
   }
 
@@ -450,17 +452,31 @@ function renderEffects(profile, session) {
     const row = makeEntry(condRoot, "exhaustion", "Exhaustion " + session.exhaustion, conditions.ignoreExhaustion ? "Immune" : "");
     const ctrl = appendText(row, "div", "");
     ctrl.className = "exhaustionControl";
-    appendText(ctrl, "span", "Level").className = "muted";
-    const chips = appendText(ctrl, "div", "");
-    chips.className = "directChips";
-    chips.setAttribute("role", "group");
-    chips.setAttribute("aria-label", "Exhaustion level");
-    for (let n = 1; n <= 6; n++) {
-      const b = appendText(chips, "button", n === 6 ? "6 · Death" : String(n));
-      b.type = "button";
-      b.setAttribute("aria-pressed", String(session.exhaustion === n));
-      b.addEventListener("click", () => update("Set Exhaustion to " + n, next => { next.exhaustion = n; }));
-    }
+    const curExh = Math.max(1, Math.min(6, Number(session.exhaustion) || 1));
+    const stepper = appendText(ctrl, "div", "");
+    stepper.className = "moveStepper";
+    stepper.setAttribute("role", "group");
+    stepper.setAttribute("aria-label", "Exhaustion level");
+    const exhDecBtn = appendText(stepper, "button", "−");
+    exhDecBtn.type = "button";
+    exhDecBtn.className = "moveStepperBtn";
+    exhDecBtn.disabled = curExh <= 1;
+    exhDecBtn.setAttribute("aria-label", "Decrease Exhaustion");
+    exhDecBtn.addEventListener("click", () => {
+      const target = Math.max(1, (Number(session.exhaustion) || 1) - 1);
+      update("Set Exhaustion to " + target, next => { next.exhaustion = Math.max(1, (Number(next.exhaustion) || 1) - 1); });
+    });
+    const exhVal = appendText(stepper, "span", curExh === 6 ? "Level 6 / 6 · Death" : ("Level " + curExh + " / 6"));
+    exhVal.className = "moveStepperVal";
+    const exhIncBtn = appendText(stepper, "button", "+");
+    exhIncBtn.type = "button";
+    exhIncBtn.className = "moveStepperBtn";
+    exhIncBtn.disabled = curExh >= 6;
+    exhIncBtn.setAttribute("aria-label", "Increase Exhaustion");
+    exhIncBtn.addEventListener("click", () => {
+      const target = Math.min(6, (Number(session.exhaustion) || 1) + 1);
+      update("Set Exhaustion to " + target, next => { next.exhaustion = Math.min(6, (Number(next.exhaustion) || 1) + 1); });
+    });
     const actRow = effectActionBar(row);
     addFullRulesBtn(row, "Exhaustion", () => showInfo("Exhaustion", [["Current level", session.exhaustion]], SW5E_CONDITIONS.Exhaustion));
     const remExhBtn = appendText(actRow, "button", "End");
@@ -740,16 +756,24 @@ function renderEffects(profile, session) {
       }
       if (effMaxVal > 1 && Number(entry.value) >= 1) {
         const curVal = Math.max(1, Math.min(effMaxVal, Number(entry.value) || 1));
-        const decBtn = appendText(controls, "button", "−1");
+        const stepper = appendText(controls, "div", "");
+        stepper.className = "moveStepper";
+        stepper.setAttribute("role", "group");
+        stepper.setAttribute("aria-label", name + " level");
+        const decBtn = appendText(stepper, "button", "−");
         decBtn.type = "button";
+        decBtn.className = "moveStepperBtn";
         decBtn.disabled = curVal <= 1;
         decBtn.setAttribute("aria-label", "Decrease " + name);
         decBtn.addEventListener("click", () => update(name + " (" + (curVal - 1) + ")", next => {
           const target = next.effects.find(item => item.id === entry.id);
           if (target) target.value = Math.max(1, (Number(target.value) || 1) - 1);
         }));
-        const incBtn = appendText(controls, "button", "+1");
+        const valEl = appendText(stepper, "span", "Level " + curVal + " / " + effMaxVal);
+        valEl.className = "moveStepperVal";
+        const incBtn = appendText(stepper, "button", "+");
         incBtn.type = "button";
+        incBtn.className = "moveStepperBtn";
         incBtn.disabled = curVal >= effMaxVal;
         incBtn.setAttribute("aria-label", "Increase " + name);
         incBtn.addEventListener("click", () => update(name + " (" + (curVal + 1) + ")", next => {

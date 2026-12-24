@@ -6288,15 +6288,15 @@ function missingRequiredItemReason(session, itemName, count = 1) {
 function carriedPoisonItems(session) {
  if (!session || !Array.isArray(session.equipped)) return [];
  return session.equipped.filter(eq => {
-  if (!eq || eq.stored) return false;
-  const rec = itemRule(eq.name, eq);
-  if (!rec) return false;
-  if (typeof consumableSpec === "function") {
-   return Boolean(consumableSpec(rec)?.poisonEligible);
-  }
-  return Array.isArray(rec.effects) && rec.effects.some(
-   e => e && e.type === "consumableRule" && (e.kind === "poison" || Boolean(e.params?.poisonEligible))
-  );
+ if (!eq || eq.stored) return false;
+ const rec = itemRule(eq.name, eq);
+ if (!rec) return false;
+ if (typeof consumableSpec === "function") {
+ return Boolean(consumableSpec(rec)?.poisonEligible);
+ }
+ return Array.isArray(rec.effects) && rec.effects.some(
+ e => e && e.type === "consumableRule" && (e.kind === "poison" || Boolean(e.params?.poisonEligible))
+ );
  });
 }
 function missingPoisonItemReason(session) {
@@ -6624,39 +6624,61 @@ function resolveWeaponMinRollThresholds(profile, session, rule, traits, calc) {
  let minRollTotal = 0;
  let minRollSource = "";
  let minRollCondition = "";
+ const minRollGrants = [];
+ const pushGrant = (sourceName, condition, perDie, total) => {
+ if (!(perDie > 0)) return;
+ minRollGrants.push({
+ sourceName: String(sourceName || "Minimum Roll Threshold").trim(),
+ condition: String(condition || "").trim(),
+ perDie,
+ total,
+ conditional: Boolean(String(condition || "").trim())
+ });
+ };
+ const applyPrimary = (sourceName, condition, perDie, total) => {
+ const isCond = Boolean(String(condition || "").trim());
+ const primaryIsCond = Boolean(minRollCondition);
+ if (!(perDie > 0)) return;
+ if (!minRollPerDie) {
+ minRollPerDie = perDie;
+ minRollTotal = total;
+ minRollSource = sourceName;
+ minRollCondition = String(condition || "").trim();
+ return;
+ }
+ if (!isCond && (primaryIsCond || perDie >= minRollPerDie)) {
+ minRollPerDie = perDie;
+ minRollTotal = total;
+ minRollSource = sourceName;
+ minRollCondition = "";
+ } else if (isCond && primaryIsCond && perDie > minRollPerDie) {
+ minRollPerDie = perDie;
+ minRollTotal = total;
+ minRollSource = sourceName;
+ minRollCondition = String(condition || "").trim();
+ }
+ };
  let gwNote = "";
  const blasterNotes = [];
  if (proficient && isTwoHandedMelee && traits.minDamageThresholds.has("twoHandedMelee")) {
- if (dieFloor > minRollPerDie) {
- minRollPerDie = dieFloor;
- minRollTotal = minTotal;
- minRollSource = "Great Weapon Style";
- minRollCondition = "";
- }
+ applyPrimary("Great Weapon Style", "", dieFloor, minTotal);
+ pushGrant("Great Weapon Style", "", dieFloor, minTotal);
  gwNote = dieFloor
  ? ("Great Weapon Style: min " + dieFloor + " per d" + die + " (min " + minTotal + " total)")
  : "Minimum roll threshold (Great Weapon Style)";
  }
  if (isBlaster) {
  if (traits.minDamageThresholds.has("blaster30ft")) {
- if (dieFloor > 0 && !minRollPerDie) {
- minRollPerDie = dieFloor;
- minRollTotal = minTotal;
- minRollSource = "Snapshot Style";
- minRollCondition = "≤30 ft";
- }
+ applyPrimary("Snapshot Style", "≤30 ft", dieFloor, minTotal);
+ pushGrant("Snapshot Style", "≤30 ft", dieFloor, minTotal);
  blasterNotes.push(dieFloor
  ? ("Snapshot Style (≤30 ft): min " + dieFloor + " per d" + die + " (min " + minTotal + " total)")
  : "≤30 ft: minimum roll threshold (Snapshot Style)");
  }
  if (traits.minDamageThresholds.has("blaster")) {
  const blasterMinSrc = traits.minDamageThresholdSources?.get("blaster") || "Explosive";
- if (dieFloor >= minRollPerDie && dieFloor > 0) {
- minRollPerDie = dieFloor;
- minRollTotal = minTotal;
- minRollSource = blasterMinSrc;
- minRollCondition = "";
- }
+ applyPrimary(blasterMinSrc, "", dieFloor, minTotal);
+ pushGrant(blasterMinSrc, "", dieFloor, minTotal);
  blasterNotes.push(dieFloor
  ? (blasterMinSrc + ": min " + dieFloor + " per d" + die + " (min " + minTotal + " total)")
  : (blasterMinSrc + ": minimum roll threshold"));
@@ -6675,15 +6697,14 @@ function resolveWeaponMinRollThresholds(profile, session, rule, traits, calc) {
  if (am.when?.proficient === false && proficient) continue;
  if (am.when?.proficient === true && !proficient) continue;
  const explicitThr = (typeof am.minDamageThreshold === "number" && Number.isFinite(am.minDamageThreshold) && am.minDamageThreshold > 0) ? am.minDamageThreshold : dieFloor;
- if (explicitThr > minRollPerDie) {
- minRollPerDie = explicitThr;
- minRollTotal = dice ? (explicitThr * dice + wepDmgFlat) : 0;
- minRollSource = am.sourceName || am.source?.name || "Minimum Roll Threshold";
- minRollCondition = am.condition ? String(am.condition) : "";
+ const src = am.sourceName || am.source?.name || "Minimum Roll Threshold";
+ const cond = am.condition ? String(am.condition) : "";
+ const tot = dice ? (explicitThr * dice + wepDmgFlat) : 0;
+ applyPrimary(src, cond, explicitThr, tot);
+ pushGrant(src, cond, explicitThr, tot);
  }
  }
- }
- return { minRollPerDie, minRollTotal, minRollSource, minRollCondition, gwNote, blasterNotes };
+ return { minRollPerDie, minRollTotal, minRollSource, minRollCondition, minRollGrants, gwNote, blasterNotes };
 }
 function applyWeaponCombatEffects(profile, session, item, rule, weaponProperties, traits, cEff, state) {
  const {
@@ -7210,7 +7231,28 @@ function weaponStats(profile, item, raging, session = null) {
  const loadedAmmoActive = (rawLoadedAmmo && isWeaponCompatibleWithSpecializedAmmo(rule, rawLoadedAmmo.params)) ? rawLoadedAmmo : null;
  const hasFireMode = mode => weaponProperties.modes.some(entry => entry.params.mode === mode);
  const hasSaveFireMode = hasFireMode("burst") || hasFireMode("rapid");
- const isBlaster = /Blaster/i.test(rule.classification || "");
+ const isBlaster = (() => {
+ const cls = [
+ rule.classification, rule.weaponCategory, rule.category, rule.weaponGroup,
+ item?.classification, item?.weaponCategory, item?.category, item?.weaponGroup
+ ].filter(Boolean).join(" ");
+ if (/blaster/i.test(cls)) return true;
+ if (/(vibroweapon|lightweapon|thrown)/i.test(cls)) return false;
+ const isRangedStruct = Boolean(
+ weaponProperties.rangeSpec ||
+ item?.isRanged === true ||
+ item?.ranged === true ||
+ rule.isRanged === true ||
+ rule.ranged === true
+ );
+ const isMeleeStruct = Boolean(item?.isMelee === true || item?.melee === true || rule.isMelee === true || rule.melee === true);
+ if (isRangedStruct && !isMeleeStruct && !weaponProperties.thrown) {
+ if ((Number(weaponProperties.reload) || 0) > 0 || hasFireMode("burst") || hasFireMode("rapid") || hasFireMode("auto")) {
+ return true;
+ }
+ }
+ return false;
+ })();
  const cEff = resolveCombatEffects(profile, session);
  const cEffWep = session ? cEff : null;
  const wDefTraitsAll = resolveDefenseEffects(profile, session).combatTraits;
@@ -7441,7 +7483,7 @@ function weaponStats(profile, item, raging, session = null) {
  dice, die, isTwoHandedMelee, isBlaster, proficient, raging, wepGroup,
  damageAbilityMod, rageBonus, heavyDmgBonus, enhancementDmgBonus, stanceDmg, effMods, item, cEffWep
  });
- const { minRollPerDie, minRollTotal, minRollSource, minRollCondition } = minRollState;
+ const { minRollPerDie, minRollTotal, minRollSource, minRollCondition, minRollGrants = [] } = minRollState;
  const minRollNotes = [];
  if (minRollState.gwNote) { notes.push(minRollState.gwNote); minRollNotes.push(minRollState.gwNote); }
  if (proficient && isTwoHandedMelee && traits.powerAttacks.has("twoHandedMelee")) {
@@ -7771,7 +7813,9 @@ function weaponStats(profile, item, raging, session = null) {
  minRollTotal,
  minRollSource,
  minRollCondition,
+ minRollGrants,
  minRollNotes,
+ isBlaster,
  attackBreakdown: finalAttackBreakdown,
  damageBreakdown: finalDamageBreakdown,
  notes
@@ -7871,22 +7915,24 @@ function buildWeaponDamagePhaseGrants(stats, resultRiderMods, doubleRollTriggers
  : new Set(Array.isArray(activeGrantKeys) ? activeGrantKeys.map(k => String(k || "").trim()).filter(Boolean) : []);
  const conditionalGrants = [];
  let minRoll = null;
- const perDie = Math.max(0, Math.trunc(Number(stats?.minRollPerDie) || 0));
+ const seenMinRollKeys = new Set();
  const dieSize = Math.max(0, Math.trunc(Number(stats?.die) || 0));
- if (perDie > 0 && dieSize > 0) {
- const srcName = String(stats.minRollSource || "Minimum Roll Threshold").trim();
- const cond = String(stats.minRollCondition || "").trim();
+ const baseDice = Math.max(0, Math.trunc(Number(stats?.dice) || 0)) * Math.max(1, Math.trunc(Number(o.diceMultiplier) || 1));
+ const critExtraBase = o.isCrit ? (baseDice + Math.max(0, Math.trunc(Number(stats?.critDice) || 0))) : 0;
+ const totalDice = baseDice + critExtraBase;
+ const baseBonus = (Number(stats?.bonus) || 0) + (Number(o.damageChange) || 0) + (o.isCrit ? (Number(stats?.critFlatBonus) || 0) : 0);
+ const makeMinRollObj = (perDieVal, rawSrc, rawCond, fallbackTotal) => {
+ const perDie = Math.max(0, Math.trunc(Number(perDieVal) || 0));
+ if (!(perDie > 0 && dieSize > 0)) return null;
+ const srcName = String(rawSrc || "Minimum Roll Threshold").trim();
+ const cond = String(rawCond || "").trim();
  const key = "minRoll:" + normalizeName(srcName) + (cond ? (":" + normalizeName(cond)) : "");
  const isConditional = Boolean(cond);
  const isActive = !isConditional || activeSet.has(key);
- const baseDice = Math.max(0, Math.trunc(Number(stats.dice) || 0)) * Math.max(1, Math.trunc(Number(o.diceMultiplier) || 1));
- const critExtraBase = o.isCrit ? (baseDice + Math.max(0, Math.trunc(Number(stats.critDice) || 0))) : 0;
- const totalDice = baseDice + critExtraBase;
- const baseBonus = (Number(stats.bonus) || 0) + (Number(o.damageChange) || 0) + (o.isCrit ? (Number(stats.critFlatBonus) || 0) : 0);
- const computedMinTotal = totalDice > 0 ? (perDie * totalDice + baseBonus) : (Number(stats.minRollTotal) || 0);
+ const computedMinTotal = totalDice > 0 ? (perDie * totalDice + baseBonus) : (Number(fallbackTotal) || 0);
  const shortLabel = "min " + perDie + " per d" + dieSize + (computedMinTotal > 0 ? (" (min " + computedMinTotal + " total)") : "");
  const summary = srcName + (cond ? (" (" + cond + ")") : "") + ": " + shortLabel;
- minRoll = {
+ return {
  key,
  kind: "minRoll",
  perDie,
@@ -7899,7 +7945,21 @@ function buildWeaponDamagePhaseGrants(stats, resultRiderMods, doubleRollTriggers
  shortLabel,
  summary
  };
- if (isConditional) conditionalGrants.push(minRoll);
+ };
+ const primaryMinObj = makeMinRollObj(stats?.minRollPerDie, stats?.minRollSource, stats?.minRollCondition, stats?.minRollTotal);
+ if (primaryMinObj) {
+ minRoll = primaryMinObj;
+ seenMinRollKeys.add(primaryMinObj.key);
+ if (primaryMinObj.conditional) conditionalGrants.push(primaryMinObj);
+ }
+ if (Array.isArray(stats?.minRollGrants)) {
+ for (const mg of stats.minRollGrants) {
+ const obj = makeMinRollObj(mg?.perDie, mg?.sourceName, mg?.condition, mg?.total);
+ if (!obj || seenMinRollKeys.has(obj.key)) continue;
+ seenMinRollKeys.add(obj.key);
+ if (!minRoll || (obj.conditional && obj.active && obj.perDie > (minRoll.perDie || 0))) minRoll = obj;
+ if (obj.conditional) conditionalGrants.push(obj);
+ }
  }
  const rerollRules = (Array.isArray(stats?.damageRerollRules) ? stats.damageRerollRules : []).map((rr, idx) => {
  const srcName = String(rr?.sourceName || rr?.source?.name || "Damage Reroll").trim();
@@ -8394,6 +8454,7 @@ function buildWeaponAttackResourcePlan(profile, session, item, stats, opts = {})
  message: "Requires " + shotNeed + " " + perShotStdAmmo.ammoName + " (" + perShotCarried + " carried)"
  });
  }
+ const riderSpendAmounts = (o.riderSpendAmounts && typeof o.riderSpendAmounts === "object") ? o.riderSpendAmounts : null;
  const riderSpends = [];
  const pushRiderSpend = (r, role) => {
  if (!r || typeof r !== "object") return;
@@ -8407,6 +8468,31 @@ function buildWeaponAttackResourcePlan(profile, session, item, stats, opts = {})
  const toggleName = r.grant?.toggleEffect?.name || r.action?.grant?.toggleEffect?.name || "";
  if (role === "preAttack" && toggleName && r.active === true) return;
  const cost = r.cost && typeof r.cost === "object" ? r.cost : null;
+ const minAmt = Math.max(0, Math.trunc(Number(cost?.amount) || 0));
+ const rawMaxAmt = (cost?.maxAmount != null && cost.maxAmount !== "")
+ ? (typeof cost.maxAmount === "string"
+ ? Number(interpolateRuleTokens(cost.maxAmount, profile, sess))
+ : Number(cost.maxAmount))
+ : minAmt;
+ const maxAmt = (Number.isFinite(rawMaxAmt) && rawMaxAmt > minAmt) ? Math.trunc(rawMaxAmt) : minAmt;
+ const isVariable = Boolean(cost?.variable || maxAmt > minAmt || (cost?.dicePerPoint != null && String(cost.dicePerPoint).trim() !== ""));
+ let resolvedAmt = minAmt;
+ if (isVariable && riderSpendAmounts) {
+ const grant = (r.grant && typeof r.grant === "object") ? r.grant : ((r.action?.grant && typeof r.action.grant === "object") ? r.action.grant : null);
+ const explicitSpend = _resolveRiderSpendAmount(r, grant, riderSpendAmounts);
+ if (explicitSpend !== undefined) {
+ if (explicitSpend <= 0) {
+ resolvedAmt = 0;
+ } else {
+ const remRaw = r.remaining ?? r.action?.remaining ?? cost?.charges?.remaining;
+ const lo = Math.max(1, minAmt);
+ const hi = (remRaw !== null && remRaw !== undefined && Number.isFinite(Number(remRaw)))
+ ? Math.min(maxAmt, Math.max(0, Math.trunc(Number(remRaw))))
+ : maxAmt;
+ resolvedAmt = hi < lo ? 0 : Math.max(lo, Math.min(hi, explicitSpend));
+ }
+ }
+ }
  riderSpends.push({
  id: r.id || "",
  canonicalKey: r.canonicalKey || "",
@@ -8415,7 +8501,8 @@ function buildWeaponAttackResourcePlan(profile, session, item, stats, opts = {})
  phase: r.phase || role,
  cost,
  pool: cost?.pool || null,
- amount: Number(cost?.amount) || 0,
+ amount: resolvedAmt,
+ ...(isVariable ? { minAmount: minAmt, maxAmount: maxAmt, variable: true } : {}),
  resourceId: cost?.resourceId || r.action?.linkedRes?.id || "",
  costLabel: r.costLabel || "Free",
  freeD4Fallback: Boolean(r.freeD4Fallback),
@@ -8487,17 +8574,270 @@ function buildWeaponAttackResourcePlan(profile, session, item, stats, opts = {})
  summaryItems
  };
 }
+function resolveEnhancedShotStatus(profile, session, item, stats, opts = {}) {
+ const o = (opts && typeof opts === "object") ? opts : {};
+ const sess = (session && typeof session === "object") ? session : {};
+ const isRanged = Boolean(stats?.ranged || item?.ranged || item?.isRanged);
+ const isBlaster = Boolean(
+ stats?.isBlaster ||
+ /blaster/i.test([item?.classification, item?.weaponCategory, item?.category, item?.weaponGroup].filter(Boolean).join(" "))
+ );
+ let hasFeatureEnhancedShot = false;
+ if (profile && typeof profile === "object" && (isBlaster || isRanged)) {
+ const effs = collectCharacterEffects(profile, sess);
+ hasFeatureEnhancedShot = effs.some(e =>
+ e && e.type === "weaponRule" && e.kind === "enhancedShot" &&
+ (!e.scope || (e.scope === "blaster" && isBlaster) || (e.scope === "ranged" && isRanged))
+ );
+ }
+ const hasEnhancedWeapon = Boolean(
+ item?.enhanced ||
+ item?.isEnhanced ||
+ stats?.enhanced ||
+ stats?.isEnhanced ||
+ stats?.enhancedStrikes ||
+ (Number(item?.attackBonus) || 0) > 0 ||
+ (Number(item?.damageBonus) || 0) > 0 ||
+ (Array.isArray(stats?.activeEnhancements) && stats.activeEnhancements.length > 0)
+ );
+ const activeRiders = Array.isArray(o.activeRiders) ? o.activeRiders : [];
+ const hasAmplifiedShotActive = activeRiders.some(r => Boolean(r && r.enhancesShot === true));
+ const reasons = [];
+ if (hasFeatureEnhancedShot) reasons.push("Enhanced Shot feature");
+ if (hasEnhancedWeapon) reasons.push("Enhanced weapon");
+ if (hasAmplifiedShotActive) reasons.push("Amplified Shot active");
+ const active = Boolean(hasFeatureEnhancedShot || hasEnhancedWeapon || hasAmplifiedShotActive);
+ return {
+ active,
+ reasons,
+ label: active ? ("Enhanced Shot (" + reasons.join(", ") + ")") : "",
+ hasFeatureEnhancedShot,
+ hasEnhancedWeapon,
+ hasAmplifiedShotActive
+ };
+}
+const WEAPON_ATTACK_FLOW_STEPS = Object.freeze(["prepare", "outcome", "result"]);
+
+function resolveWeaponAttackVerbs(stats, opts = {}) {
+ const o = (opts && typeof opts === "object") ? opts : {};
+ const s = (stats && typeof stats === "object") ? stats : {};
+ const isCastFlow = Boolean(o.isCastFlow);
+ const isThrown = Boolean(s.thrownMode || o.thrownMode || o.isThrownMode);
+ const isMelee = Boolean(s.melee || s.unarmed || o.unarmed || isThrown);
+ const isRangedFirearm = Boolean(
+ !isThrown && (s.isBlaster || (s.ranged && !isMelee))
+ );
+ const step1Heading = isCastFlow
+ ? "Prepare & Cast"
+ : (isRangedFirearm ? "Prepare & Fire" : "Prepare & Attack");
+ const commitVerb = isRangedFirearm ? "Fire" : "Attack";
+ const repeatVerb = isCastFlow ? "Cast again" : "Attack again";
+ return {
+ isRangedFirearm,
+ isCastFlow,
+ step1Heading,
+ commitVerb,
+ repeatVerb
+ };
+}
+
+function createWeaponAttackModalFlowState(opts = {}) {
+ const o = (opts && typeof opts === "object") ? opts : {};
+ return {
+ name: String(o.name || "Unarmed strike"),
+ phase: String(o.phase || "action"),
+ trackFirstAttack: Boolean(o.trackFirstAttack),
+ hasExternalCommit: Boolean(o.hasExternalCommit),
+ isCastFlow: Boolean(o.isCastFlow),
+ threeStepFlow: o.threeStepFlow !== false,
+ selectedModeKey: String(o.selectedModeKey || ""),
+ stagedPreAttackKeys: new Set(),
+ committedPreAttackKeys: new Set(),
+ postRollAdjustKeys: new Set(),
+ selectedPostRollKeys: new Set(),
+ appliedPostRollKeys: new Set(),
+ selectedTradeoffKeys: new Set(),
+ selectedDoubleRollKeys: new Set(),
+ activeDamageGrantKeys: new Set(),
+ riderSpendAmounts: {},
+ contestOutcomes: {},
+ selectedActionUpgradeDamageType: "",
+ tradeoffs: { defensive: 0, reckless: 0, dire: 0, piercing: 0 },
+ deductPerShotAmmo: null,
+ deductThrownWeapon: null,
+ spendInspiration: false,
+ includeKill: false,
+ step: "",
+ committed: false,
+ commitMutated: false,
+ undoCount: 0,
+ undoStack: [],
+ commitSummary: [],
+ postRiderSpent: false,
+ outcome: "",
+ grantedBy: o.grantedBy || null
+ };
+}
+
+function resetWeaponAttackModalFlowStateForRepeat(flowState) {
+ const st = (flowState && typeof flowState === "object") ? flowState : createWeaponAttackModalFlowState();
+ st.committed = false;
+ st.commitMutated = false;
+ st.undoCount = 0;
+ st.undoStack = [];
+ st.postRiderSpent = false;
+ st.outcome = "";
+ st.includeKill = false;
+ st.spendInspiration = false;
+ st.commitSummary = [];
+ st.step = "prepare";
+ st.stagedPreAttackKeys = new Set();
+ st.committedPreAttackKeys = new Set();
+ st.postRollAdjustKeys = new Set();
+ st.selectedPostRollKeys = new Set();
+ st.appliedPostRollKeys = new Set();
+ st.selectedTradeoffKeys = new Set();
+ st.selectedDoubleRollKeys = new Set();
+ st.activeDamageGrantKeys = new Set();
+ st.riderSpendAmounts = {};
+ st.contestOutcomes = {};
+ st.selectedActionUpgradeDamageType = "";
+ return st;
+}
+
+function resolveWeaponAttackNextStep(flow, currentStep = "prepare") {
+ const cur = String(currentStep || flow?.activeStep || "prepare");
+ const skipOutcome = Boolean(flow?.skipOutcomeStep || flow?.resultStep?.outcomeKind === "auto");
+ const skipResult = Boolean(flow?.skipResultStep);
+ if (cur === "prepare") {
+ if (!skipOutcome) return "outcome";
+ if (!skipResult) return "result";
+ return "done";
+ }
+ if (cur === "outcome") {
+ return !skipResult ? "result" : "done";
+ }
+ return "done";
+}
+
+function resolveWeaponAttackBackTarget(flow, currentStep = "") {
+ const cur = String(currentStep || flow?.activeStep || "");
+ const skipOutcome = Boolean(flow?.skipOutcomeStep || flow?.resultStep?.outcomeKind === "auto");
+ if (cur === "result") return !skipOutcome ? "outcome" : "prepare";
+ if (cur === "outcome") return "prepare";
+ return "";
+}
+
+function transitionWeaponAttackStepPure(flowState, targetStep, opts = {}) {
+ const o = (opts && typeof opts === "object") ? opts : {};
+ const src = (flowState && typeof flowState === "object") ? flowState : createWeaponAttackModalFlowState();
+ const cloneSet = (v) => new Set(v instanceof Set ? Array.from(v) : (Array.isArray(v) ? v : []));
+ const st = o.mutateInPlace ? src : {
+ ...src,
+ stagedPreAttackKeys: cloneSet(src.stagedPreAttackKeys),
+ committedPreAttackKeys: cloneSet(src.committedPreAttackKeys),
+ postRollAdjustKeys: cloneSet(src.postRollAdjustKeys),
+ selectedPostRollKeys: cloneSet(src.selectedPostRollKeys),
+ appliedPostRollKeys: cloneSet(src.appliedPostRollKeys),
+ selectedTradeoffKeys: cloneSet(src.selectedTradeoffKeys),
+ selectedDoubleRollKeys: cloneSet(src.selectedDoubleRollKeys),
+ activeDamageGrantKeys: cloneSet(src.activeDamageGrantKeys),
+ riderSpendAmounts: { ...(src.riderSpendAmounts || {}) },
+ contestOutcomes: { ...(src.contestOutcomes || {}) },
+ tradeoffs: { defensive: 0, reckless: 0, dire: 0, piercing: 0, ...(src.tradeoffs || {}) },
+ undoStack: Array.isArray(src.undoStack) ? src.undoStack.slice() : [],
+ commitSummary: Array.isArray(src.commitSummary) ? src.commitSummary.slice() : []
+ };
+ const target = String(targetStep || "").trim();
+ if (target === "outcome") {
+ const fromResult = st.step === "result";
+ st.step = "outcome";
+ st.committed = true;
+ st.outcome = "";
+ st.includeKill = false;
+ st.activeDamageGrantKeys = new Set();
+ if (fromResult) {
+ st.selectedPostRollKeys = new Set();
+ st.appliedPostRollKeys = new Set();
+ st.selectedDoubleRollKeys = new Set();
+ st.riderSpendAmounts = {};
+ st.postRiderSpent = false;
+ }
+ return { ok: true, step: "outcome", direction: fromResult ? "back" : "forward", flowState: st };
+ }
+ if (target === "result") {
+ const validOutcomes = new Set(["hit", "crit", "miss", "failedSave", "saved"]);
+ const nextOutcome = o.outcome !== undefined ? String(o.outcome || "") : String(st.outcome || "");
+ if (!o.skipOutcomeStep && !validOutcomes.has(nextOutcome)) {
+ return { ok: false, reason: "missing-outcome", step: st.step || "outcome", flowState: st };
+ }
+ st.step = "result";
+ st.committed = true;
+ st.outcome = validOutcomes.has(nextOutcome) ? nextOutcome : "";
+ return { ok: true, step: "result", direction: "forward", flowState: st };
+ }
+ if (target === "prepare") {
+ const wasCommitted = Boolean(st.committed || st.step === "outcome" || st.step === "result");
+ const restoredStaged = new Set([...st.stagedPreAttackKeys, ...st.committedPreAttackKeys]);
+ st.step = "prepare";
+ st.committed = false;
+ st.commitMutated = false;
+ st.outcome = "";
+ st.includeKill = false;
+ st.stagedPreAttackKeys = restoredStaged;
+ st.committedPreAttackKeys = new Set();
+ st.postRollAdjustKeys = new Set();
+ st.selectedPostRollKeys = new Set();
+ st.appliedPostRollKeys = new Set();
+ st.selectedDoubleRollKeys = new Set();
+ st.activeDamageGrantKeys = new Set();
+ st.riderSpendAmounts = {};
+ st.commitSummary = [];
+ st.postRiderSpent = false;
+ return { ok: true, step: "prepare", direction: wasCommitted ? "back" : "stay", flowState: st };
+ }
+ return { ok: false, reason: "invalid-step", step: st.step || "prepare", flowState: st };
+}
 function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {}) {
  const fs = flowState && typeof flowState === "object" ? flowState : {};
  const name = fs.name || item?.name || "Unarmed strike";
+ const verbs = resolveWeaponAttackVerbs(stats, {
+ isCastFlow: Boolean(fs.isCastFlow),
+ thrownMode: Boolean(item?.thrownMode || stats?.thrownMode || fs.thrownMode),
+ unarmed: Boolean(item?.unarmed || stats?.unarmed)
+ });
  if (!stats || typeof stats !== "object") {
  return {
  valid: false,
  name,
+ verbs,
+ enhancedShotStatus: resolveEnhancedShotStatus(profile, session, item, null),
  phase: fs.phase || "action",
  activeStep: "prepare",
+ backTarget: "",
  skipPrepareStep: false,
+ skipOutcomeStep: true,
  skipResultStep: true,
+ phaseIsolation: {
+ showSetupControls: true,
+ showPreOutcomeAdjusters: false,
+ showOutcomePicker: false,
+ showDamagePhaseGrants: false,
+ showPostOutcomeRiders: false,
+ showRepeatActions: false
+ },
+ outcomeStep: {
+ outcomeKind: "auto",
+ outcomeChoices: [],
+ selectedOutcome: "",
+ allowPostRollAdjusters: [],
+ hasAllowPostRollAdjusters: false,
+ attackLabel: "",
+ saveAbility: "",
+ saveDC: null,
+ saveHalfOnSuccess: false,
+ rollMode: null
+ },
  prepareChoiceCount: 0,
  attackOptions: [],
  modeChoices: [],
@@ -8585,7 +8925,10 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  : null);
  const props = stats.weaponProperties || {};
  const attackOptions = weaponAttackOptions(stats) || [];
- const rawRiders = resolveWeaponAttackRiders(profile, sess, item || stats, combatTiming ? { combatTiming } : {});
+ const riderOpts = {};
+ if (combatTiming) riderOpts.combatTiming = combatTiming;
+ if (fs.usedSharedCadenceGroups) riderOpts.usedSharedCadenceGroups = fs.usedSharedCadenceGroups;
+ const rawRiders = resolveWeaponAttackRiders(profile, sess, item || stats, riderOpts);
  const riderBuckets = bucketWeaponAttackRiders(rawRiders);
  const modeChoices = [
  ...attackOptions.map(opt => ({
@@ -8714,12 +9057,14 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  ];
  const _flowDmgTypeChoice = String(fs.selectedActionUpgradeDamageType || fs.selectedDamageType || fs.overrideDamageType || "").trim().toLowerCase();
  const _flowSelectedUpgrades = Array.isArray(fs.selectedActionUpgrades) ? fs.selectedActionUpgrades : null;
+ const _flowRiderSpendAmounts = (fs.riderSpendAmounts && typeof fs.riderSpendAmounts === "object") ? fs.riderSpendAmounts : null;
  const step1RiderMods = computeSelectedWeaponRiderModifiers(profile, sess, stats, step1SelectedRiders, {
  baseRollMode: baseRawRollMode,
  contestOutcomes: fs.contestOutcomes || null,
  overrideDamageType: _flowDmgTypeChoice,
  selectedActionUpgradeDamageType: _flowDmgTypeChoice,
- selectedActionUpgrades: _flowSelectedUpgrades
+ selectedActionUpgrades: _flowSelectedUpgrades,
+ riderSpendAmounts: _flowRiderSpendAmounts
  });
  const canInspire = Boolean(rollsAttack && canSpendInspiration(profile, sess));
  const spendInspiration = Boolean(canInspire && fs.spendInspiration);
@@ -8796,7 +9141,8 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  trackFirstAttack: Boolean(fs.trackFirstAttack),
  hasExternalCommit: Boolean(fs.hasExternalCommit),
  phase,
- tradeoffs
+ tradeoffs,
+ riderSpendAmounts: _flowRiderSpendAmounts
  });
  if (spendInspiration) {
  resourcePlan.hasStateMutation = true;
@@ -8829,11 +9175,17 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  if (opt?.kind === "forgoProficiency" && !flowTradeoffKinds.includes("forgoProficiency")) flowTradeoffKinds.push("forgoProficiency");
  if (opt?.kind === "forgoAdvantage" && !flowTradeoffKinds.includes("forgoAdvantage")) flowTradeoffKinds.push("forgoAdvantage");
  }
+ const activeStepRiders = [selectedReplaceRider, ...stagedPreAttackRiders].filter(Boolean);
+ const enhancedShotStatus = resolveEnhancedShotStatus(profile, sess, item, stats, { activeRiders: activeStepRiders });
+ const effectiveIsEnhancedShot = fs.isEnhancedShot !== undefined ? Boolean(fs.isEnhancedShot) : Boolean(enhancedShotStatus.active);
  const legalPostRollRiders = filterWeaponRidersForOutcome(riderBuckets, selectedOutcome, {
  allowsOnHitEffects: allowsOnHitOnSave,
  includeKill: Boolean(fs.includeKill),
- isEnhancedShot: Boolean(fs.isEnhancedShot),
- selectedTradeoffKinds: flowTradeoffKinds
+ isEnhancedShot: effectiveIsEnhancedShot,
+ selectedTradeoffKinds: flowTradeoffKinds,
+ activeRiders: activeStepRiders,
+ session: sess,
+ usedSharedCadenceGroups: fs.usedSharedCadenceGroups || null
  });
  const hasAnyPostRollRiders = Boolean(
  riderBuckets.onHit.length > 0 ||
@@ -8899,23 +9251,42 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  const skipPrepareStep = Boolean(
  prepareChoiceCount === 0 &&
  resourcePlan.canCommit &&
- modeChoices.length === 1
+ modeChoices.length === 1 &&
+ !fs.hasFocusWarning &&
+ !fs.hasRegripBlock
  );
  const hasBaseDamagePhaseGrants = Boolean(
  (Number(stats.minRollPerDie) || 0) > 0 ||
+ (Array.isArray(stats.minRollGrants) && stats.minRollGrants.length > 0) ||
  (Array.isArray(stats.damageRerollRules) && stats.damageRerollRules.length > 0) ||
  stats.damageRollMode === "pmax" ||
  stats.damageRollMode === "pmin"
  );
+ const skipOutcomeStep = Boolean(outcomeKind === "auto");
  const skipResultStep = Boolean(
- outcomeKind === "auto" ||
- (!hasAnyPostRollRiders && !hasPropertyOutcomes && !hasActivePoisons && !hasCritExtras && !hasDoubleRollTriggers && !hasBaseDamagePhaseGrants)
+ !hasAnyPostRollRiders && !hasPropertyOutcomes && !hasActivePoisons && !hasCritExtras && !hasDoubleRollTriggers && !hasBaseDamagePhaseGrants
  );
- let activeStep = fs.step === "result" ? "result" : (fs.step === "prepare" ? "prepare" : "");
+ const isThreeStep = Boolean(fs.threeStepFlow || fs.step === "outcome");
+ const preOutcomeAdjustRiders = (riderBuckets.preAttack || []).filter(r => Boolean(r && r.allowPostRollBeforeOutcome));
+ let activeStep = fs.step === "result"
+ ? "result"
+ : (fs.step === "outcome" ? "outcome" : (fs.step === "prepare" ? "prepare" : ""));
+ if (isThreeStep) {
+ if (!activeStep) {
+ if (skipPrepareStep && !skipOutcomeStep) activeStep = "outcome";
+ else if (skipPrepareStep && !skipResultStep) activeStep = "result";
+ else activeStep = "prepare";
+ } else if (activeStep === "outcome" && skipOutcomeStep) {
+ activeStep = !skipResultStep ? "result" : "prepare";
+ } else if (activeStep === "result" && skipResultStep) {
+ activeStep = !skipOutcomeStep ? "outcome" : "prepare";
+ }
+ } else {
  if (!activeStep) {
  activeStep = (skipPrepareStep && !skipResultStep) ? "result" : "prepare";
  } else if (activeStep === "result" && skipResultStep) {
  activeStep = "prepare";
+ }
  }
  const rawDrtKeys = fs.selectedDoubleRollKeys ?? fs.activeDoubleRollKeys ?? [];
  const drtKeySet = new Set(
@@ -8935,7 +9306,8 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  contestOutcomes: fs.contestOutcomes || null,
  overrideDamageType: _flowDmgTypeChoice,
  selectedActionUpgradeDamageType: _flowDmgTypeChoice,
- selectedActionUpgrades: _flowSelectedUpgrades
+ selectedActionUpgrades: _flowSelectedUpgrades,
+ riderSpendAmounts: _flowRiderSpendAmounts
  })
  : step1RiderMods;
  const rawGrantKeys = fs.activeDamageGrantKeys ?? [];
@@ -8978,11 +9350,70 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  const prepareSummary = prepareSummaryParts.join(" · ") || (skipPrepareStep ? "Standard" : "");
  const selectedOutcomeObj = outcomeChoices.find(c => c.id === selectedOutcome) || null;
  const resultSummary = selectedOutcomeObj ? selectedOutcomeObj.label : "";
- const steps = [
+ const backTarget = isThreeStep
+ ? (activeStep === "result" ? (!skipOutcomeStep ? "outcome" : "prepare") : (activeStep === "outcome" ? "prepare" : ""))
+ : (activeStep === "result" ? "prepare" : "");
+ const isDamagingOutcome = Boolean(
+ selectedOutcome === "hit" ||
+ selectedOutcome === "crit" ||
+ selectedOutcome === "failedSave" ||
+ (selectedOutcome === "saved" && saveHalfOnSuccess)
+ );
+ const phaseIsolation = isThreeStep
+ ? {
+ showSetupControls: activeStep === "prepare",
+ showPreOutcomeAdjusters: activeStep === "outcome",
+ showOutcomePicker: activeStep === "outcome",
+ showDamagePhaseGrants: activeStep === "result" && isDamagingOutcome,
+ showPostOutcomeRiders: activeStep === "result" && Boolean(selectedOutcome || outcomeKind === "auto"),
+ showRepeatActions: activeStep === "result"
+ }
+ : {
+ showSetupControls: activeStep === "prepare",
+ showPreOutcomeAdjusters: activeStep === "result",
+ showOutcomePicker: activeStep === "result",
+ showDamagePhaseGrants: activeStep === "result" && isDamagingOutcome,
+ showPostOutcomeRiders: activeStep === "result",
+ showRepeatActions: activeStep === "result"
+ };
+ const steps = isThreeStep
+ ? [
  {
  id: "prepare",
  index: 1,
- label: "Prepare & Fire",
+ label: verbs.step1Heading,
+ summary: prepareSummary,
+ status: activeStep === "prepare"
+ ? "active"
+ : (skipPrepareStep && !fs.committed ? "skipped" : "completed"),
+ clickable: activeStep === "outcome" || activeStep === "result"
+ },
+ {
+ id: "outcome",
+ index: 2,
+ label: "Roll & Outcome",
+ summary: resultSummary,
+ status: skipOutcomeStep
+ ? "skipped"
+ : (activeStep === "outcome" ? "active" : (activeStep === "result" ? "completed" : "upcoming")),
+ clickable: Boolean(!skipOutcomeStep && activeStep === "result")
+ },
+ {
+ id: "result",
+ index: 3,
+ label: "Resolve Result",
+ summary: "",
+ status: skipResultStep
+ ? "skipped"
+ : (activeStep === "result" ? "active" : "upcoming"),
+ clickable: false
+ }
+ ]
+ : [
+ {
+ id: "prepare",
+ index: 1,
+ label: verbs.step1Heading,
  summary: prepareSummary,
  status: activeStep === "prepare"
  ? "active"
@@ -9009,10 +9440,27 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  return {
  valid: modeChoices.length > 0,
  name,
+ verbs,
+ enhancedShotStatus,
  phase,
  activeStep,
+ backTarget,
  skipPrepareStep,
+ skipOutcomeStep,
  skipResultStep,
+ phaseIsolation,
+ outcomeStep: {
+ outcomeKind,
+ outcomeChoices,
+ selectedOutcome,
+ allowPostRollAdjusters: preOutcomeAdjustRiders,
+ hasAllowPostRollAdjusters: preOutcomeAdjustRiders.length > 0,
+ attackLabel,
+ saveAbility,
+ saveDC,
+ saveHalfOnSuccess,
+ rollMode: breakdown.rollMode
+ },
  prepareChoiceCount,
  attackOptions,
  modeChoices,
@@ -10802,6 +11250,19 @@ function _resolveFocusResourceSource(profile, session) {
  }
  return { kind: "classFeature", name: "Focus", className: "Monk", parent: { kind: "class", name: "Monk" } };
 }
+function resolveResourcePoolRestRestore(pool) {
+ if (!pool || typeof pool !== "object") return null;
+ const r = pool.rechargeRate;
+ const rec = Number(r?.recoverAmount), hrs = Number(r?.perUnusedHours);
+ const ok = rec > 0 && hrs > 0 && Number.isFinite(rec) && Number.isFinite(hrs);
+ const raw = pool.restRestore;
+ const pick = (k, mult) => {
+ const v = raw?.[k];
+ return v !== undefined && Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.floor(Number(v)) : (ok ? Math.floor((mult * rec) / hrs) : 0);
+ };
+ const s = pick("short", 1), l = pick("long", 8);
+ return s > 0 || l > 0 ? { ...(s > 0 ? { short: s } : {}), ...(l > 0 ? { long: l } : {}) } : null;
+}
 function characterResources(profile, session) {
  const list = [];
  const _baseResKey = s => normalizeName(String(s || "").replace(/\s*\[[^\]]*\]/g, "").replace(/\s*\([^)]*\)/g, ""));
@@ -11353,6 +11814,11 @@ function characterResources(profile, session) {
  const rollSuffix = savedRolls ? ("Rolled: " + savedRolls.join(", ")) : "";
  const lbl = rollSuffix ? (baseLbl + " · " + rollSuffix) : baseLbl;
  const noteStr = [pool.rechargeNote || "", rollSuffix].filter(Boolean).join(" · ");
+ const unitStr = typeof pool.unit === "string" ? pool.unit.trim() : "";
+ const rr = pool.rechargeRate;
+ const rec = Number(rr?.recoverAmount), hrs = Number(rr?.perUnusedHours);
+ const normRate = rec > 0 && hrs > 0 && Number.isFinite(rec) && Number.isFinite(hrs) ? { recoverAmount: rec, perUnusedHours: hrs } : null;
+ const restRestore = resolveResourcePoolRestRestore(pool);
  registerResource({
  id: pid,
  label: lbl,
@@ -11361,6 +11827,9 @@ function characterResources(profile, session) {
  note: noteStr,
  resetOn: pool.recharge || "long",
  powerType: resolveResourcePowerType(pool, profile, session, casting),
+ ...(unitStr ? { unit: unitStr } : {}),
+ ...(normRate ? { rechargeRate: normRate } : {}),
+ ...(restRestore ? { restRestore } : {}),
  ...(pool.restOnly ? { restOnly: true } : {}),
  ...(pool.source ? { source: pool.source } : {})
  }, pool.source?.name || "", { allowSameSource: true });
@@ -11439,6 +11908,14 @@ const INVENTORY_RESOURCE_GROUPS = Object.freeze([
 ]);
 const _INV_RES_GROUP_MAP = new Map(INVENTORY_RESOURCE_GROUPS.map(g => [g.id, g]));
 const _AMMO_WR_KINDS = new Set(["standardAmmo", "specializedAmmo", "areaAmmo", "weaponEnhancement"]);
+function itemHasUseRule(rule, item = null) {
+ if (item && typeof item === "object") {
+ if (item.itemUseRule && typeof item.itemUseRule === "object") return true;
+ if (Array.isArray(item.effects) && item.effects.some(e => e?.type === "itemUseRule")) return true;
+ }
+ if (rule && typeof rule === "object" && Array.isArray(rule.effects) && rule.effects.some(e => e?.type === "itemUseRule")) return true;
+ return false;
+}
 function classifyInventoryResource(rule, item = null) {
  if (!rule && !item) return null;
  const cat = String(rule?.category || "").trim();
@@ -11449,7 +11926,9 @@ function classifyInventoryResource(rule, item = null) {
  if (cat === "Explosive" || wr === "explosive") return "explosives";
  if (cat === "Ammunition" || _AMMO_WR_KINDS.has(wr)) return "ammunition";
  if ((cr && cr !== "traumakitEnhancement") || spec) return "consumables";
+ const hasExpendableIu = cat !== "Weapon" && cat !== "Armor" && eff.some(e => e?.type === "itemUseRule" && Array.isArray(e.activities) && e.activities.some(a => a?.cost && (a.cost.consumeItem || Number(a.cost.charges) > 0 || a.cost.pool)));
  if (
+ hasExpendableIu ||
  eff.some(e => e && ((e.type === "actionGrant" && e.consumesItem?.name?.trim()) || e.type === "resourcePool" || (cat !== "Weapon" && cat !== "Armor" && e.type === "rerollRule"))) ||
  Number(item?.chargesMax) > 0 || Number(rule?.chargesMax) > 0 || Number(rule?.maxUses) > 1
  ) return "chargedGear";
@@ -11491,7 +11970,7 @@ function characterInventoryResources(profile, session) {
  id: "inv:" + (itemId || normFn(name)), itemId, name, label: name, group: groupId,
  groupLabel: _INV_RES_GROUP_MAP.get(groupId)?.label || groupId, category: String(rule?.category || "").trim(),
  quantity, equipped: Boolean(item.equipped), uses, charges, consumesItem, fuelAvailable,
- canUse: Boolean(spec), useVerb: spec?.verb || "", combatZone: spec?.combat ?? null, spec: spec || null,
+ hasItemUseRule: Boolean(!spec && itemHasUseRule(rule, item)), canUse: Boolean(spec || itemHasUseRule(rule, item)), useVerb: spec?.verb || (itemHasUseRule(rule, item) ? "Use" : ""), combatZone: spec?.combat ?? null, spec: spec || null,
  source: { kind: "equipment", name, ...(itemId ? { itemId } : {}) }
  };
  grouped.get(groupId).push(entry);
@@ -11585,7 +12064,6 @@ function skillProvenanceSources(profile, session, skillName, rank) {
  }
  return items;
 }
-/* Universal SW5e Prerequisite Enforcement Engine */
 function _resolveGlobalRuleToggle(key, profile = null, session = null) {
  if (session && typeof session === "object" && typeof session[key] === "boolean") return session[key];
  if (profile && typeof profile === "object" && typeof profile[key] === "boolean") return profile[key];
@@ -12420,11 +12898,6 @@ function resolveEquippedItemSaveBonuses(profile, session) {
  }
  return { total, sources };
 }
-/* ============================================================================
- SW5e Website Import Tweak Audit & Smart Rule-Feature Matching Engine (M6b.R6a)
- Pure, null-safe, statblock-safe resolvers over structured effects[] (zero
- runtime prose regex scraping, zero hardcoded rule-element name checks).
- ============================================================================ */
 function getActiveImportTweaks(profile, session, filter = null) {
  if (!profile || !session || profile.isStatblock || isStatblockProfile(profile) || !Array.isArray(session.importTweaks)) return [];
  return session.importTweaks.filter(t => {
@@ -12985,11 +13458,6 @@ function setImportTweakStatus(profile, session, tweakId, status) {
  }
  return tw;
 }
-/* ============================================================================
- Shared Prerequisite-Chain Auto-Unlock Resolver (Phase 4.5+)
- Pure, null-safe resolver shared across Creator Step 5, Leveler, Setup Audit,
- and Library/Choice pickers (Powers, Maneuvers, Customizations, Combat Options).
- ============================================================================ */
 function formatPrerequisiteChainNotice(res) {
  if (!res || !Array.isArray(res.missingPrereqs) || !res.missingPrereqs.length) return "";
  const plural = res.missingPrereqs.length > 1 ? "s" : "";
@@ -14790,9 +15258,6 @@ function xpForCr(cr) {
  if (norm === null) return null;
  return Object.prototype.hasOwnProperty.call(SW5E_CR_XP, norm) ? SW5E_CR_XP[norm] : null;
 }
-/* Pure null-safe statblock attack.modes[] normalizer & auto-synthesizer (Pass 8.3).
- * Returns explicit normalized attack.modes[] when declared, or auto-synthesizes modes
- * from versatileHits and meleeOrRanged* kinds. Returns [] for single-mode attacks. */
 function resolveStatblockAttackModes(attack) {
  if (!attack || typeof attack !== "object") return [];
  const baseHits = Array.isArray(attack.hits) ? attack.hits.map(h => (h && typeof h === "object" ? { ...h } : h)).filter(Boolean) : [];

@@ -11545,6 +11545,55 @@ const SW5E_ARCHETYPES = [
         "when": {
           "minLevel": 18
         }
+      },
+      {
+        "type": "deployableObject",
+        "id": "detachable-distribution-system",
+        "name": "Detachable Distribution System",
+        "category": "utility",
+        "ac": null,
+        "acFormula": null,
+        "maxHp": null,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "none",
+        "maxInstancesFormula": "1",
+        "overflowPolicy": "block",
+        "duration": "1 minute",
+        "concentrationLinked": false,
+        "shortRestPolicy": "expire",
+        "longRestPolicy": "expire",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "zeroHpEffect": "",
+        "modes": [],
+        "interactions": [
+          {
+            "id": "relay-activate",
+            "label": "Activate Distributor via Relay",
+            "actorScope": "owner",
+            "actionCost": "action",
+            "condition": "While your detachable distributor is within 100 ft of you, activate your distributor to affect each creature within 5 ft of it (Tech save DC {techDC}).",
+            "effectKind": "custom",
+            "formula": ""
+          },
+          {
+            "id": "relay-recover",
+            "label": "Recover Distributor",
+            "actorScope": "owner",
+            "actionCost": "action",
+            "condition": "Recover your inert detachable distributor so it can be thrown again.",
+            "effectKind": "dismantle",
+            "formula": ""
+          }
+        ],
+        "note": "Throw as a bonus action to a point within {throwRange} ft (30 ft + Strength modifier x 5). Works for 1 minute before becoming inert; once inert, can't be used again until recovered as an action. While within 100 ft, activating your distributor can affect each creature within 5 ft of the relay. 2 uses (3/4/5/6 at 5th/9th/13th/17th level), regained on a short or long rest.",
+        "when": {
+          "minLevel": 3
+        }
       }
     ],
     "imageUrl": "assets/artwork/archetypes/biochem-engineering.webp",
@@ -11758,6 +11807,119 @@ const SW5E_ARCHETYPES = [
         "when": {
           "minLevel": 18
         }
+      },
+      {
+        "type": "deployableObject",
+        "id": "detachable-eye",
+        "name": "Detachable Eye",
+        "category": "utility",
+        "ac": 10,
+        "acFormula": null,
+        "maxHp": 1,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [
+          "poison",
+          "psychic"
+        ],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "auto-fail-str-dex-con",
+        "maxInstancesFormula": "2",
+        "overflowPolicy": "stack",
+        "duration": "Until re-attached",
+        "concentrationLinked": false,
+        "shortRestPolicy": "keep",
+        "longRestPolicy": "reset-destroyed",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "zeroHpEffect": "If reduced to 0 HP (dies), can't be used again until you complete a long rest.",
+        "modes": [],
+        "interactions": [
+          {
+            "id": "move-eye",
+            "label": "Move Eye",
+            "actorScope": "owner",
+            "actionCost": "action",
+            "condition": "While within 30 ft of you, move the detached eye up to 15 ft.",
+            "effectKind": "custom",
+            "formula": ""
+          },
+          {
+            "id": "toggle-vision",
+            "label": "Toggle Vision",
+            "actorScope": "owner",
+            "actionCost": "action",
+            "condition": "See through only the detached eye or your remaining eye (otherwise see through both simultaneously).",
+            "effectKind": "custom",
+            "formula": ""
+          },
+          {
+            "id": "reattach-eye",
+            "label": "Re-Attach Eye",
+            "actorScope": "owner",
+            "actionCost": "action",
+            "condition": "Remove or replace this eye.",
+            "effectKind": "dismantle",
+            "formula": ""
+          }
+        ],
+        "note": "Replaces an eye; remove or replace as an action. Sprouts 8 small legs (speed 15 ft, AC 10, 1 HP). Move up to 15 ft as an action while within 30 ft. See through both eyes simultaneously, or use an action to see through only one. If it dies, can't be used again until a long rest. Modification can be taken multiple times.",
+        "when": {
+          "minLevel": 3
+        }
+      },
+      {
+        "type": "deployableObject",
+        "id": "detachable-hand",
+        "name": "Detachable Hand",
+        "category": "utility",
+        "ac": 10,
+        "acFormula": null,
+        "maxHp": 1,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [
+          "poison",
+          "psychic"
+        ],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "auto-fail-str-dex-con",
+        "maxInstancesFormula": "2",
+        "overflowPolicy": "stack",
+        "duration": "Until re-attached",
+        "concentrationLinked": false,
+        "shortRestPolicy": "keep",
+        "longRestPolicy": "reset-destroyed",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "zeroHpEffect": "If reduced to 0 HP (dies), can't be used again until you complete a long rest.",
+        "modes": [],
+        "interactions": [
+          {
+            "id": "control-hand",
+            "label": "Control Hand",
+            "actorScope": "owner",
+            "actionCost": "action",
+            "condition": "While within 30 ft of you, move the hand up to 15 ft and manipulate an object, open an unlocked door or container, stow or retrieve an item from an open container, or pour contents out.",
+            "effectKind": "custom",
+            "formula": ""
+          },
+          {
+            "id": "reattach-hand",
+            "label": "Re-Attach Hand",
+            "actorScope": "owner",
+            "actionCost": "action",
+            "condition": "Attach or detach this hand.",
+            "effectKind": "dismantle",
+            "formula": ""
+          }
+        ],
+        "note": "Replaces a hand; attach or detach as an action (speed 15 ft, AC 10, 1 HP). Control as an action while within 30 ft to move up to 15 ft and manipulate an object, open unlocked doors/containers, stow/retrieve items, or pour contents. If it dies, can't be used again until a long rest. Modification can be taken multiple times.",
+        "when": {
+          "minLevel": 3
+        }
       }
     ],
     "imageUrl": "assets/artwork/archetypes/biotech-engineering.webp",
@@ -11942,6 +12104,546 @@ const SW5E_ARCHETYPES = [
         "text": "Short rest restores portable structure to half max HP (1 hour if at 0 HP); long rest restores full HP ({5xEngineerLevel}); mending restores {intModMin1} HP (up to half max). Creatures completing a long rest inside your Shelter regain all spent Hit Dice and reduce exhaustion by 2 instead of 1.",
         "when": {
           "minLevel": 17
+        }
+      },
+      {
+        "type": "deployableObject",
+        "id": "portable-structure",
+        "name": "Portable Structure",
+        "category": "fortification",
+        "ac": null,
+        "acFormula": "techSaveDC",
+        "maxHp": null,
+        "maxHpFormula": "5 * classLevel:Engineer",
+        "damageThreshold": 0,
+        "damageImmunities": [
+          "poison",
+          "psychic"
+        ],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "auto-fail-str-dex-con",
+        "maxInstancesFormula": "1",
+        "overflowPolicy": "block",
+        "duration": "Persistent",
+        "concentrationLinked": false,
+        "shortRestPolicy": "repair-half",
+        "longRestPolicy": "repair-full",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "zeroHpEffect": "Collapses at 0 HP and cannot be used again until you spend 1 hour repairing it (during a short or long rest).",
+        "modes": [
+          {
+            "id": "dismantled",
+            "label": "Dismantled",
+            "footprint": "5-ft cube",
+            "cover": "none",
+            "summary": "Hovers 5 ft off the ground, speed equals your speed, weighs 500 lbs."
+          },
+          {
+            "id": "bridge",
+            "label": "Bridge",
+            "footprint": "30×10×3 ft",
+            "cover": "none",
+            "summary": "Both ends must be supported; supports up to 1,000 lbs. (excess drops it to 0 HP). Creatures on it when destroyed or dismantled make a Dexterity saving throw vs DC {techDC} or fall."
+          },
+          {
+            "id": "cage",
+            "label": "Cage",
+            "footprint": "10-ft cube",
+            "cover": "total",
+            "summary": "2-ft-thick opaque walls and roof (no floor), optional bright light, permeable to air, water, and sound. Traps unwilling Medium or smaller creatures (Dexterity saving throw vs DC {techDC} to move to nearest unoccupied space outside)."
+          },
+          {
+            "id": "shelter",
+            "label": "Shelter",
+            "footprint": "15×10×10 ft",
+            "cover": "total",
+            "summary": "1-ft-thick walls, roof, floor, and 1 door; temperature control and lighting; protects from harsh weather and extreme heat or cold (no extra air). Comfortably supports 5 Medium creatures (1 Medium = 2 Small = 4 Tiny)."
+          },
+          {
+            "id": "tower",
+            "label": "Tower",
+            "footprint": "5×5 ft platform, 30 ft high",
+            "cover": "none",
+            "summary": "Includes ground-to-platform ladder. Creatures beneath must succeed on a Dexterity saving throw vs DC {techDC} or be lifted (may choose to fail)."
+          },
+          {
+            "id": "wall",
+            "label": "Wall",
+            "footprint": "30×10×3 ft or 10-ft-diameter ring",
+            "cover": "1/4",
+            "summary": "Ramparts support Medium or smaller creatures with one-quarter cover; includes a ladder and optional see-through openings. Climbing requires a Strength (Athletics) check vs DC {techDC} (once per turn)."
+          }
+        ],
+        "interactions": [
+          {
+            "id": "dismantle",
+            "label": "Dismantle",
+            "actorScope": "owner",
+            "actionCost": "free",
+            "condition": "Initiate on your turn (no action required); automatic dismantling takes 1 minute.",
+            "effectKind": "dismantle",
+            "formula": ""
+          },
+          {
+            "id": "repair-mending",
+            "label": "Repair (Mending)",
+            "actorScope": "owner",
+            "actionCost": "action",
+            "condition": "Cast mending on the structure to restore {intModMin1} HP (cannot exceed half max HP).",
+            "effectKind": "heal",
+            "formula": "max(1, intMod)"
+          },
+          {
+            "id": "potent-fortifications",
+            "label": "Potent Fortifications",
+            "actorScope": "owner",
+            "actionCost": "reaction",
+            "condition": "When a friendly creature other than you that you can see is hit with a ranged attack while within 5 ft of your deployed portable structure, expend 1 Potent Aptitude to have your structure take the damage instead (losing immunity or resistance for this attack), reduced by 1d10{engineerLevelPlusIntModTerm}.",
+            "effectKind": "redirectDamage",
+            "formula": "1d10 + intMod + classLevel:Engineer"
+          }
+        ],
+        "note": "Deploy within 30 ft as an action (requires tech focus; else direct within 5 ft). AC {techDC}, HP {5xEngineerLevel}. Dismantled: 5-ft cube, 500 lbs. Each use beyond {prof} reduces tech point maximum by 1 until a long rest.",
+        "when": {
+          "minLevel": 3,
+          "maxLevel": 5
+        }
+      },
+      {
+        "type": "deployableObject",
+        "id": "portable-structure",
+        "name": "Portable Structure",
+        "category": "fortification",
+        "ac": null,
+        "acFormula": "techSaveDC",
+        "maxHp": null,
+        "maxHpFormula": "5 * classLevel:Engineer",
+        "damageThreshold": 0,
+        "damageImmunities": [
+          "poison",
+          "psychic"
+        ],
+        "damageResistances": [
+          "kinetic:weapon",
+          "energy:weapon",
+          "ion:weapon"
+        ],
+        "damageVulnerabilities": [],
+        "saveRule": "auto-fail-str-dex-con",
+        "maxInstancesFormula": "1",
+        "overflowPolicy": "block",
+        "duration": "Persistent",
+        "concentrationLinked": false,
+        "shortRestPolicy": "repair-half",
+        "longRestPolicy": "repair-full",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "zeroHpEffect": "Collapses at 0 HP and cannot be used again until you spend 1 hour repairing it (during a short or long rest).",
+        "modes": [
+          {
+            "id": "dismantled",
+            "label": "Dismantled",
+            "footprint": "5-ft cube",
+            "cover": "none",
+            "summary": "Hovers 5 ft off the ground, speed equals your speed, weighs 500 lbs."
+          },
+          {
+            "id": "bridge",
+            "label": "Bridge",
+            "footprint": "30×10×3 ft",
+            "cover": "none",
+            "summary": "Both ends must be supported; supports up to 1,000 lbs. (excess drops it to 0 HP). Creatures on it when destroyed or dismantled make a Dexterity saving throw vs DC {techDC} or fall."
+          },
+          {
+            "id": "cage",
+            "label": "Cage",
+            "footprint": "10-ft cube",
+            "cover": "total",
+            "summary": "2-ft-thick opaque walls and roof (no floor), optional bright light, permeable to air, water, and sound. Traps unwilling Medium or smaller creatures (Dexterity saving throw vs DC {techDC} to move to nearest unoccupied space outside)."
+          },
+          {
+            "id": "shelter",
+            "label": "Shelter",
+            "footprint": "15×10×10 ft",
+            "cover": "total",
+            "summary": "1-ft-thick walls, roof, floor, and 1 door; temperature control and lighting; protects from harsh weather and extreme heat or cold (no extra air). Comfortably supports 5 Medium creatures (1 Medium = 2 Small = 4 Tiny)."
+          },
+          {
+            "id": "tower",
+            "label": "Tower",
+            "footprint": "5×5 ft platform, 30 ft high",
+            "cover": "none",
+            "summary": "Includes ground-to-platform ladder. Creatures beneath must succeed on a Dexterity saving throw vs DC {techDC} or be lifted (may choose to fail)."
+          },
+          {
+            "id": "wall",
+            "label": "Wall",
+            "footprint": "30×10×3 ft or 10-ft-diameter ring",
+            "cover": "1/4",
+            "summary": "Ramparts support Medium or smaller creatures with one-quarter cover; includes a ladder and optional see-through openings. Climbing requires a Strength (Athletics) check vs DC {techDC} (once per turn)."
+          }
+        ],
+        "interactions": [
+          {
+            "id": "dismantle",
+            "label": "Dismantle",
+            "actorScope": "owner",
+            "actionCost": "free",
+            "condition": "Initiate on your turn (no action required); automatic dismantling takes 1 minute.",
+            "effectKind": "dismantle",
+            "formula": ""
+          },
+          {
+            "id": "repair-mending",
+            "label": "Repair (Mending)",
+            "actorScope": "owner",
+            "actionCost": "action",
+            "condition": "Cast mending on the structure to restore {intModMin1} HP (cannot exceed half max HP).",
+            "effectKind": "heal",
+            "formula": "max(1, intMod)"
+          },
+          {
+            "id": "potent-fortifications",
+            "label": "Potent Fortifications",
+            "actorScope": "owner",
+            "actionCost": "reaction",
+            "condition": "When a friendly creature other than you that you can see is hit with a ranged attack while within 5 ft of your deployed portable structure, expend 1 Potent Aptitude to have your structure take the damage instead (losing immunity or resistance for this attack), reduced by 1d10{engineerLevelPlusIntModTerm}.",
+            "effectKind": "redirectDamage",
+            "formula": "1d10 + intMod + classLevel:Engineer"
+          }
+        ],
+        "note": "Deploy within 30 ft as an action (requires tech focus; else direct within 5 ft). AC {techDC}, HP {5xEngineerLevel}. Dismantled: 5-ft cube, 500 lbs. Each use beyond {prof} reduces tech point maximum by 1 until a long rest. Build and Destroy: resistant to kinetic, energy, and ion damage dealt by weapons.",
+        "when": {
+          "minLevel": 6,
+          "maxLevel": 10
+        }
+      },
+      {
+        "type": "deployableObject",
+        "id": "portable-structure",
+        "name": "Portable Structure",
+        "category": "fortification",
+        "ac": null,
+        "acFormula": "techSaveDC",
+        "maxHp": null,
+        "maxHpFormula": "5 * classLevel:Engineer",
+        "damageThreshold": 0,
+        "damageImmunities": [
+          "poison",
+          "psychic"
+        ],
+        "damageResistances": [
+          "kinetic:weapon",
+          "energy:weapon",
+          "ion:weapon"
+        ],
+        "damageVulnerabilities": [],
+        "saveRule": "auto-fail-str-dex-con",
+        "maxInstancesFormula": "1",
+        "overflowPolicy": "block",
+        "duration": "Persistent",
+        "concentrationLinked": false,
+        "shortRestPolicy": "repair-half",
+        "longRestPolicy": "repair-full",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "zeroHpEffect": "Collapses at 0 HP and cannot be used again until you spend 1 hour repairing it (during a short or long rest).",
+        "modes": [
+          {
+            "id": "dismantled",
+            "label": "Dismantled",
+            "footprint": "10-ft cube",
+            "cover": "none",
+            "summary": "Hovers 5 ft off the ground, speed equals your speed, weighs 1,000 lbs."
+          },
+          {
+            "id": "bridge",
+            "label": "Bridge",
+            "footprint": "45×15×3 ft",
+            "cover": "none",
+            "summary": "Both ends must be supported; supports up to 2,000 lbs. (excess drops it to 0 HP). Creatures on it when destroyed or dismantled make a Dexterity saving throw vs DC {techDC} or fall."
+          },
+          {
+            "id": "cage",
+            "label": "Cage",
+            "footprint": "15-ft cube",
+            "cover": "total",
+            "summary": "2-ft-thick opaque walls and roof (no floor), optional bright light, permeable to air, water, and sound. Traps unwilling Large or smaller creatures (Dexterity saving throw vs DC {techDC} to move to nearest unoccupied space outside)."
+          },
+          {
+            "id": "shelter",
+            "label": "Shelter",
+            "footprint": "30×15×15 ft",
+            "cover": "total",
+            "summary": "1-ft-thick walls, roof, floor, and 1 door; temperature control and lighting; protects from harsh weather and extreme heat or cold (no extra air). Supports 10 Medium creatures (1 Medium = 2 Small = 4 Tiny). Creatures completing a long rest inside regain all spent Hit Dice."
+          },
+          {
+            "id": "tower",
+            "label": "Tower",
+            "footprint": "5×10 ft platform, 40 ft high",
+            "cover": "none",
+            "summary": "Includes ground-to-platform ladder. Creatures beneath must succeed on a Dexterity saving throw vs DC {techDC} or be lifted (may choose to fail)."
+          },
+          {
+            "id": "wall",
+            "label": "Wall",
+            "footprint": "45×15×3 ft or 15-ft-diameter ring",
+            "cover": "1/2",
+            "summary": "Ramparts support Medium or smaller creatures with half cover; includes a ladder and optional see-through openings. Climbing requires a Strength (Athletics) check vs DC {techDC} (once per turn)."
+          }
+        ],
+        "interactions": [
+          {
+            "id": "dismantle",
+            "label": "Dismantle",
+            "actorScope": "owner",
+            "actionCost": "free",
+            "condition": "Initiate on your turn (no action required); automatic dismantling takes 1 minute.",
+            "effectKind": "dismantle",
+            "formula": ""
+          },
+          {
+            "id": "repair-mending",
+            "label": "Repair (Mending)",
+            "actorScope": "owner",
+            "actionCost": "action",
+            "condition": "Cast mending on the structure to restore {intModMin1} HP (cannot exceed half max HP).",
+            "effectKind": "heal",
+            "formula": "max(1, intMod)"
+          },
+          {
+            "id": "potent-fortifications",
+            "label": "Potent Fortifications",
+            "actorScope": "owner",
+            "actionCost": "reaction",
+            "condition": "When a friendly creature other than you that you can see is hit with a ranged attack while within 5 ft of your deployed portable structure, expend 1 Potent Aptitude to have your structure take the damage instead (losing immunity or resistance for this attack), reduced by 1d10{engineerLevelPlusIntModTerm}.",
+            "effectKind": "redirectDamage",
+            "formula": "1d10 + intMod + classLevel:Engineer"
+          }
+        ],
+        "note": "Deploy within 60 ft as an action (requires tech focus; else direct within 5 ft). AC {techDC}, HP {5xEngineerLevel}. Dismantled: 10-ft cube, 1,000 lbs. Each use beyond {prof} reduces tech point maximum by 1 until a long rest. Build and Destroy: resistant to kinetic, energy, and ion damage dealt by weapons.",
+        "when": {
+          "minLevel": 11,
+          "maxLevel": 16
+        }
+      },
+      {
+        "type": "deployableObject",
+        "id": "portable-structure",
+        "name": "Portable Structure",
+        "category": "fortification",
+        "ac": null,
+        "acFormula": "techSaveDC",
+        "maxHp": null,
+        "maxHpFormula": "5 * classLevel:Engineer",
+        "damageThreshold": 0,
+        "damageImmunities": [
+          "poison",
+          "psychic"
+        ],
+        "damageResistances": [
+          "kinetic:weapon",
+          "energy:weapon",
+          "ion:weapon"
+        ],
+        "damageVulnerabilities": [],
+        "saveRule": "auto-fail-str-dex-con",
+        "maxInstancesFormula": "1",
+        "overflowPolicy": "block",
+        "duration": "Persistent",
+        "concentrationLinked": false,
+        "shortRestPolicy": "repair-half",
+        "longRestPolicy": "repair-full",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "zeroHpEffect": "Collapses at 0 HP and cannot be used again until you spend 1 hour repairing it (during a short or long rest).",
+        "modes": [
+          {
+            "id": "dismantled",
+            "label": "Dismantled",
+            "footprint": "15-ft cube",
+            "cover": "none",
+            "summary": "Hovers 5 ft off the ground, speed equals your speed, weighs 2,000 lbs."
+          },
+          {
+            "id": "bridge",
+            "label": "Bridge",
+            "footprint": "60×20×3 ft",
+            "cover": "none",
+            "summary": "Both ends must be supported; supports up to 4,000 lbs. (excess drops it to 0 HP). Creatures on it when destroyed or dismantled make a Dexterity saving throw vs DC {techDC} or fall."
+          },
+          {
+            "id": "cage",
+            "label": "Cage",
+            "footprint": "20-ft cube",
+            "cover": "total",
+            "summary": "2-ft-thick opaque walls and roof (no floor), optional bright light, permeable to air, water, and sound. Traps unwilling Huge or smaller creatures (Dexterity saving throw vs DC {techDC} to move to nearest unoccupied space outside)."
+          },
+          {
+            "id": "shelter",
+            "label": "Shelter",
+            "footprint": "45×20×20 ft",
+            "cover": "total",
+            "summary": "1-ft-thick walls, roof, floor, and 1 door; temperature control and lighting; protects from harsh weather and extreme heat or cold (no extra air). Supports 10 Large creatures (1 Large = 2 Medium = 4 Small = 8 Tiny). Creatures completing a long rest inside regain all spent Hit Dice and reduce exhaustion by 2."
+          },
+          {
+            "id": "tower",
+            "label": "Tower",
+            "footprint": "10×10 ft platform, 50 ft high",
+            "cover": "none",
+            "summary": "Includes ground-to-platform ladder. Creatures beneath must succeed on a Dexterity saving throw vs DC {techDC} or be lifted (may choose to fail). Creatures on the platform have advantage on Wisdom (Perception) checks relying on sight."
+          },
+          {
+            "id": "wall",
+            "label": "Wall",
+            "footprint": "60×20×3 ft or 20-ft-diameter ring",
+            "cover": "3/4",
+            "summary": "Ramparts support Medium or smaller creatures with three-quarters cover; includes a ladder and optional see-through openings. Climbing requires a Strength (Athletics) check vs DC {techDC} (once per turn)."
+          }
+        ],
+        "interactions": [
+          {
+            "id": "dismantle",
+            "label": "Dismantle",
+            "actorScope": "owner",
+            "actionCost": "free",
+            "condition": "Initiate on your turn (no action required); automatic dismantling takes 1 minute.",
+            "effectKind": "dismantle",
+            "formula": ""
+          },
+          {
+            "id": "repair-mending",
+            "label": "Repair (Mending)",
+            "actorScope": "owner",
+            "actionCost": "action",
+            "condition": "Cast mending on the structure to restore {intModMin1} HP (cannot exceed half max HP).",
+            "effectKind": "heal",
+            "formula": "max(1, intMod)"
+          },
+          {
+            "id": "potent-fortifications",
+            "label": "Potent Fortifications",
+            "actorScope": "owner",
+            "actionCost": "reaction",
+            "condition": "When a friendly creature other than you that you can see is hit with a ranged attack while within 5 ft of your deployed portable structure, expend 1 Potent Aptitude to have your structure take the damage instead (losing immunity or resistance for this attack), reduced by 1d10{engineerLevelPlusIntModTerm}.",
+            "effectKind": "redirectDamage",
+            "formula": "1d10 + intMod + classLevel:Engineer"
+          }
+        ],
+        "note": "Deploy within 120 ft as an action (requires tech focus; else direct within 5 ft). AC {techDC}, HP {5xEngineerLevel}. Dismantled: 15-ft cube, 2,000 lbs. Each use beyond {prof} reduces tech point maximum by 1 until a long rest. Build and Destroy: resistant to kinetic, energy, and ion damage dealt by weapons.",
+        "when": {
+          "minLevel": 17,
+          "maxLevel": 17
+        }
+      },
+      {
+        "type": "deployableObject",
+        "id": "portable-structure",
+        "name": "Portable Structure",
+        "category": "fortification",
+        "ac": null,
+        "acFormula": "techSaveDC",
+        "maxHp": null,
+        "maxHpFormula": "5 * classLevel:Engineer",
+        "damageThreshold": 0,
+        "damageImmunities": [
+          "poison",
+          "psychic"
+        ],
+        "damageResistances": [
+          "kinetic:weapon",
+          "energy:weapon",
+          "ion:weapon"
+        ],
+        "damageVulnerabilities": [],
+        "saveRule": "owner-pb",
+        "maxInstancesFormula": "2",
+        "overflowPolicy": "block",
+        "duration": "Persistent",
+        "concentrationLinked": false,
+        "shortRestPolicy": "repair-half",
+        "longRestPolicy": "repair-full",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "zeroHpEffect": "Collapses at 0 HP and cannot be used again until you spend 1 hour repairing it (during a short or long rest).",
+        "modes": [
+          {
+            "id": "dismantled",
+            "label": "Dismantled",
+            "footprint": "15-ft cube",
+            "cover": "none",
+            "summary": "Hovers 5 ft off the ground, speed equals your speed, weighs 2,000 lbs."
+          },
+          {
+            "id": "bridge",
+            "label": "Bridge",
+            "footprint": "60×20×3 ft",
+            "cover": "none",
+            "summary": "Both ends must be supported; supports up to 4,000 lbs. (excess drops it to 0 HP). Creatures on it when destroyed or dismantled make a Dexterity saving throw vs DC {techDC} or fall."
+          },
+          {
+            "id": "cage",
+            "label": "Cage",
+            "footprint": "20-ft cube",
+            "cover": "total",
+            "summary": "2-ft-thick opaque walls and roof (no floor), optional bright light, permeable to air, water, and sound. Traps unwilling Huge or smaller creatures (Dexterity saving throw vs DC {techDC} to move to nearest unoccupied space outside)."
+          },
+          {
+            "id": "shelter",
+            "label": "Shelter",
+            "footprint": "45×20×20 ft",
+            "cover": "total",
+            "summary": "1-ft-thick walls, roof, floor, and 1 door; temperature control and lighting; protects from harsh weather and extreme heat or cold (no extra air). Supports 10 Large creatures (1 Large = 2 Medium = 4 Small = 8 Tiny). Creatures completing a long rest inside regain all spent Hit Dice and reduce exhaustion by 2."
+          },
+          {
+            "id": "tower",
+            "label": "Tower",
+            "footprint": "10×10 ft platform, 50 ft high",
+            "cover": "none",
+            "summary": "Includes ground-to-platform ladder. Creatures beneath must succeed on a Dexterity saving throw vs DC {techDC} or be lifted (may choose to fail). Creatures on the platform have advantage on Wisdom (Perception) checks relying on sight."
+          },
+          {
+            "id": "wall",
+            "label": "Wall",
+            "footprint": "60×20×3 ft or 20-ft-diameter ring",
+            "cover": "3/4",
+            "summary": "Ramparts support Medium or smaller creatures with three-quarters cover; includes a ladder and optional see-through openings. Climbing requires a Strength (Athletics) check vs DC {techDC} (once per turn)."
+          }
+        ],
+        "interactions": [
+          {
+            "id": "dismantle",
+            "label": "Dismantle",
+            "actorScope": "owner",
+            "actionCost": "free",
+            "condition": "Initiate on your turn (no action required); automatic dismantling takes 1 minute.",
+            "effectKind": "dismantle",
+            "formula": ""
+          },
+          {
+            "id": "repair-mending",
+            "label": "Repair (Mending)",
+            "actorScope": "owner",
+            "actionCost": "action",
+            "condition": "Cast mending on the structure to restore {intModMin1} HP (cannot exceed half max HP).",
+            "effectKind": "heal",
+            "formula": "max(1, intMod)"
+          },
+          {
+            "id": "potent-fortifications",
+            "label": "Potent Fortifications",
+            "actorScope": "owner",
+            "actionCost": "reaction",
+            "condition": "When a friendly creature other than you that you can see is hit with a ranged attack while within 5 ft of your deployed portable structure, expend 1 Potent Aptitude to have your structure take the damage instead (losing immunity or resistance for this attack), reduced by 1d10{engineerLevelPlusIntModTerm}.",
+            "effectKind": "redirectDamage",
+            "formula": "1d10 + intMod + classLevel:Engineer"
+          }
+        ],
+        "note": "Deploy within 120 ft as an action (requires tech focus; else direct within 5 ft). AC {techDC}, HP {5xEngineerLevel}. Dismantled: 15-ft cube, 2,000 lbs. Each use beyond {prof} reduces tech point maximum by 1 until a long rest. Build and Destroy: resistant to kinetic, energy, and ion damage dealt by weapons. Master Builder: up to 2 active structures at a time; no longer takes double damage from the siege property; adds {profSigned} to Strength, Dexterity, and Constitution saving throws instead of automatically failing.",
+        "when": {
+          "minLevel": 18
         }
       },
       {
@@ -12670,6 +13372,49 @@ const SW5E_ARCHETYPES = [
         "when": {
           "minLevel": 18
         }
+      },
+      {
+        "type": "deployableObject",
+        "id": "sentry-turret",
+        "name": "Sentry Turret",
+        "category": "turret",
+        "ac": 10,
+        "acFormula": null,
+        "maxHp": 1,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [
+          "poison",
+          "psychic"
+        ],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "auto-fail-str-dex-con",
+        "maxInstancesFormula": "max(1, intMod)",
+        "overflowPolicy": "block",
+        "duration": "1 minute",
+        "concentrationLinked": false,
+        "shortRestPolicy": "expire",
+        "longRestPolicy": "reset-destroyed",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "zeroHpEffect": "Destroyed at 0 HP; can be repaired over the course of a long rest.",
+        "modes": [],
+        "interactions": [
+          {
+            "id": "sentry-auto-fire",
+            "label": "Sentry Auto-Fire",
+            "actorScope": "owner",
+            "actionCost": "free",
+            "condition": "At the end of each of your turns, targets a hostile creature within 10 ft (chosen at random if multiple): Dexterity saving throw vs DC {techDC}, or take 1d4 energy damage and gain 1 slowed level until the end of your next turn.",
+            "effectKind": "custom",
+            "formula": "1d4 energy + 1 slowed level"
+          }
+        ],
+        "note": "Throw as an action or bonus action to a point you can see within {throwRange} ft; adheres to any surface. Lasts 1 minute; maintain up to {intModMin1} active sentries. End of each turn: hostile within 10 ft (random if multiple) makes a Dexterity saving throw vs DC {techDC} or takes 1d4 energy damage and gains 1 slowed level until the end of your next turn. Once activated, can't be activated again until a short or long rest; repair over a long rest.",
+        "when": {
+          "minLevel": 3
+        }
       }
     ]
   },
@@ -13008,6 +13753,49 @@ const SW5E_ARCHETYPES = [
         "when": {
           "minLevel": 18
         }
+      },
+      {
+        "type": "deployableObject",
+        "id": "sentry-turret",
+        "name": "Sentry Turret",
+        "category": "turret",
+        "ac": 10,
+        "acFormula": null,
+        "maxHp": 1,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [
+          "poison",
+          "psychic"
+        ],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "auto-fail-str-dex-con",
+        "maxInstancesFormula": "max(1, intMod)",
+        "overflowPolicy": "block",
+        "duration": "1 minute",
+        "concentrationLinked": false,
+        "shortRestPolicy": "expire",
+        "longRestPolicy": "reset-destroyed",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "zeroHpEffect": "Destroyed at 0 HP; can be repaired over the course of a long rest.",
+        "modes": [],
+        "interactions": [
+          {
+            "id": "sentry-auto-fire",
+            "label": "Sentry Auto-Fire",
+            "actorScope": "owner",
+            "actionCost": "free",
+            "condition": "At the end of each of your turns, targets a hostile creature within 10 ft (chosen at random if multiple): Dexterity saving throw vs DC {techDC}, or take 1d4 energy damage and gain 1 slowed level until the end of your next turn.",
+            "effectKind": "custom",
+            "formula": "1d4 energy + 1 slowed level"
+          }
+        ],
+        "note": "Throw as an action or bonus action to a point you can see within {throwRange} ft; adheres to any surface. Lasts 1 minute; maintain up to {intModMin1} active sentries. End of each turn: hostile within 10 ft (random if multiple) makes a Dexterity saving throw vs DC {techDC} or takes 1d4 energy damage and gains 1 slowed level until the end of your next turn. Once activated, can't be activated again until a short or long rest; repair over a long rest.",
+        "when": {
+          "minLevel": 3
+        }
       }
     ]
   },
@@ -13220,6 +14008,49 @@ const SW5E_ARCHETYPES = [
           "minLevel": 5
         },
         "note": "Quick Start Engine (Gadgeteer Modification, 5th+ level): activate your Jet Pack as an object interaction rather than as a bonus action."
+      },
+      {
+        "type": "deployableObject",
+        "id": "sentry-turret",
+        "name": "Sentry Turret",
+        "category": "turret",
+        "ac": 10,
+        "acFormula": null,
+        "maxHp": 1,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [
+          "poison",
+          "psychic"
+        ],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "auto-fail-str-dex-con",
+        "maxInstancesFormula": "max(1, intMod)",
+        "overflowPolicy": "block",
+        "duration": "1 minute",
+        "concentrationLinked": false,
+        "shortRestPolicy": "expire",
+        "longRestPolicy": "reset-destroyed",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "zeroHpEffect": "Destroyed at 0 HP; can be repaired over the course of a long rest.",
+        "modes": [],
+        "interactions": [
+          {
+            "id": "sentry-auto-fire",
+            "label": "Sentry Auto-Fire",
+            "actorScope": "owner",
+            "actionCost": "free",
+            "condition": "At the end of each of your turns, targets a hostile creature within 10 ft (chosen at random if multiple): Dexterity saving throw vs DC {techDC}, or take 1d4 energy damage and gain 1 slowed level until the end of your next turn. If targeted by more than one sentry, it makes this saving throw only once, taking an additional 1d4 energy damage for each sentry beyond the first.",
+            "effectKind": "custom",
+            "formula": "1d4 energy + 1 slowed level"
+          }
+        ],
+        "note": "Throw as an action or bonus action to a point you can see within {throwRange} ft; adheres to any surface. Lasts 1 minute; maintain up to {intModMin1} active sentries. End of each turn: hostile within 10 ft (random if multiple) makes a Dexterity saving throw vs DC {techDC} or takes 1d4 energy damage and gains 1 slowed level until the end of your next turn (multiple sentries targeting the same creature force only one saving throw, dealing +1d4 energy damage per additional sentry). Once activated, can't be activated again until a short or long rest; repair over a long rest.",
+        "when": {
+          "minLevel": 3
+        }
       }
     ],
     "source": "Player's Handbook",
@@ -13677,6 +14508,215 @@ const SW5E_ARCHETYPES = [
           "minLevel": 14
         },
         "featureName": "Experimental Overrides"
+      },
+      {
+        "type": "deployableObject",
+        "id": "unstable-volley",
+        "name": "Unstable Volley",
+        "category": "explosive",
+        "ac": null,
+        "acFormula": null,
+        "maxHp": null,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "none",
+        "maxInstancesFormula": "max(1, intMod)",
+        "overflowPolicy": "stack",
+        "duration": "1 minute",
+        "concentrationLinked": false,
+        "shortRestPolicy": "expire",
+        "longRestPolicy": "expire",
+        "chargesMax": 1,
+        "consumeOnZeroCharges": true,
+        "zeroHpEffect": "",
+        "modes": [],
+        "interactions": [
+          {
+            "id": "detonate-volley",
+            "label": "Detonate Volley",
+            "actorScope": "owner",
+            "actionCost": "bonus",
+            "condition": "As part of the launching bonus action or as a bonus action on a following turn (or automatically after 1 minute), each creature within 5 ft makes a Dexterity saving throw vs DC {techDC} (1d6 lightning damage, or half on a success).",
+            "effectKind": "detonate",
+            "formula": "1d6 lightning",
+            "consumeCharge": 1
+          }
+        ],
+        "note": "While wielding your tinkercannon, expend 1 Potent Aptitude as a bonus action to adhere unstable energy to a surface within 30 ft for 1 minute before erupting (or erupt early as part of that bonus action or a later bonus action): 5-ft radius Dexterity saving throw vs DC {techDC}, 1d6 lightning damage (half on success).",
+        "when": {
+          "minLevel": 3,
+          "maxLevel": 4
+        }
+      },
+      {
+        "type": "deployableObject",
+        "id": "unstable-volley",
+        "name": "Unstable Volley",
+        "category": "explosive",
+        "ac": null,
+        "acFormula": null,
+        "maxHp": null,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "none",
+        "maxInstancesFormula": "max(1, intMod)",
+        "overflowPolicy": "stack",
+        "duration": "1 minute",
+        "concentrationLinked": false,
+        "shortRestPolicy": "expire",
+        "longRestPolicy": "expire",
+        "chargesMax": 1,
+        "consumeOnZeroCharges": true,
+        "zeroHpEffect": "",
+        "modes": [],
+        "interactions": [
+          {
+            "id": "detonate-volley",
+            "label": "Detonate Volley",
+            "actorScope": "owner",
+            "actionCost": "bonus",
+            "condition": "As part of the launching bonus action or as a bonus action on a following turn (or automatically after 1 minute), each creature within 5 ft makes a Dexterity saving throw vs DC {techDC} (2d6 lightning damage, or half on a success).",
+            "effectKind": "detonate",
+            "formula": "2d6 lightning",
+            "consumeCharge": 1
+          }
+        ],
+        "note": "While wielding your tinkercannon, expend 1 Potent Aptitude as a bonus action to adhere unstable energy to a surface within 30 ft for 1 minute before erupting (or erupt early as part of that bonus action or a later bonus action): 5-ft radius Dexterity saving throw vs DC {techDC}, 2d6 lightning damage (half on success).",
+        "when": {
+          "minLevel": 5,
+          "maxLevel": 8
+        }
+      },
+      {
+        "type": "deployableObject",
+        "id": "unstable-volley",
+        "name": "Unstable Volley",
+        "category": "explosive",
+        "ac": null,
+        "acFormula": null,
+        "maxHp": null,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "none",
+        "maxInstancesFormula": "max(1, intMod)",
+        "overflowPolicy": "stack",
+        "duration": "1 minute",
+        "concentrationLinked": false,
+        "shortRestPolicy": "expire",
+        "longRestPolicy": "expire",
+        "chargesMax": 1,
+        "consumeOnZeroCharges": true,
+        "zeroHpEffect": "",
+        "modes": [],
+        "interactions": [
+          {
+            "id": "detonate-volley",
+            "label": "Detonate Volley",
+            "actorScope": "owner",
+            "actionCost": "bonus",
+            "condition": "As part of the launching bonus action or as a bonus action on a following turn (or automatically after 1 minute), each creature within 5 ft makes a Dexterity saving throw vs DC {techDC} (2d6 lightning damage, or half on a success).",
+            "effectKind": "detonate",
+            "formula": "2d6 lightning",
+            "consumeCharge": 1
+          }
+        ],
+        "note": "While wielding your tinkercannon, expend 1 Potent Aptitude as a bonus action to adhere unstable energy to a surface within 60 ft for 1 minute before erupting (or erupt early as part of that bonus action or a later bonus action): 5-ft radius Dexterity saving throw vs DC {techDC}, 2d6 lightning damage (half on success).",
+        "when": {
+          "minLevel": 9,
+          "maxLevel": 10
+        }
+      },
+      {
+        "type": "deployableObject",
+        "id": "unstable-volley",
+        "name": "Unstable Volley",
+        "category": "explosive",
+        "ac": null,
+        "acFormula": null,
+        "maxHp": null,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "none",
+        "maxInstancesFormula": "max(1, intMod)",
+        "overflowPolicy": "stack",
+        "duration": "1 minute",
+        "concentrationLinked": false,
+        "shortRestPolicy": "expire",
+        "longRestPolicy": "expire",
+        "chargesMax": 1,
+        "consumeOnZeroCharges": true,
+        "zeroHpEffect": "",
+        "modes": [],
+        "interactions": [
+          {
+            "id": "detonate-volley",
+            "label": "Detonate Volley",
+            "actorScope": "owner",
+            "actionCost": "bonus",
+            "condition": "As part of the launching bonus action or as a bonus action on a following turn (or automatically after 1 minute), each creature within 5 ft makes a Dexterity saving throw vs DC {techDC} (3d6 lightning damage, or half on a success).",
+            "effectKind": "detonate",
+            "formula": "3d6 lightning",
+            "consumeCharge": 1
+          }
+        ],
+        "note": "While wielding your tinkercannon, expend 1 Potent Aptitude as a bonus action to adhere unstable energy to a surface within 60 ft for 1 minute before erupting (or erupt early as part of that bonus action or a later bonus action): 5-ft radius Dexterity saving throw vs DC {techDC}, 3d6 lightning damage (half on success).",
+        "when": {
+          "minLevel": 11,
+          "maxLevel": 16
+        }
+      },
+      {
+        "type": "deployableObject",
+        "id": "unstable-volley",
+        "name": "Unstable Volley",
+        "category": "explosive",
+        "ac": null,
+        "acFormula": null,
+        "maxHp": null,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "none",
+        "maxInstancesFormula": "max(1, intMod)",
+        "overflowPolicy": "stack",
+        "duration": "1 minute",
+        "concentrationLinked": false,
+        "shortRestPolicy": "expire",
+        "longRestPolicy": "expire",
+        "chargesMax": 1,
+        "consumeOnZeroCharges": true,
+        "zeroHpEffect": "",
+        "modes": [],
+        "interactions": [
+          {
+            "id": "detonate-volley",
+            "label": "Detonate Volley",
+            "actorScope": "owner",
+            "actionCost": "bonus",
+            "condition": "As part of the launching bonus action or as a bonus action on a following turn (or automatically after 1 minute), each creature within 5 ft makes a Dexterity saving throw vs DC {techDC} (4d6 lightning damage, or half on a success).",
+            "effectKind": "detonate",
+            "formula": "4d6 lightning",
+            "consumeCharge": 1
+          }
+        ],
+        "note": "While wielding your tinkercannon, expend 1 Potent Aptitude as a bonus action to adhere unstable energy to a surface within 120 ft for 1 minute before erupting (or erupt early as part of that bonus action or a later bonus action): 5-ft radius Dexterity saving throw vs DC {techDC}, 4d6 lightning damage (half on success).",
+        "when": {
+          "minLevel": 17
+        }
       }
     ],
     "source": "Player's Handbook",
@@ -15233,6 +16273,13 @@ const SW5E_ARCHETYPES = [
           "dieSize": 6,
           "damageType": "cold",
           "doublesOnCrit": true
+        },
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "ranged",
+          "hideInFreeAction": true,
+          "sharedCadenceGroup": "enhancement_specialist_amplified_shots",
+          "enhancesShot": true
         }
       },
       {
@@ -15296,6 +16343,13 @@ const SW5E_ARCHETYPES = [
           "dieSize": 6,
           "damageType": "cold",
           "doublesOnCrit": true
+        },
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "ranged",
+          "hideInFreeAction": true,
+          "sharedCadenceGroup": "enhancement_specialist_amplified_shots",
+          "enhancesShot": true
         }
       },
       {
@@ -15363,6 +16417,13 @@ const SW5E_ARCHETYPES = [
           "dieSize": 6,
           "damageType": "poison",
           "doublesOnCrit": true
+        },
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "ranged",
+          "hideInFreeAction": true,
+          "sharedCadenceGroup": "enhancement_specialist_amplified_shots",
+          "enhancesShot": true
         }
       },
       {
@@ -15429,6 +16490,13 @@ const SW5E_ARCHETYPES = [
           "dieSize": 6,
           "damageType": "poison",
           "doublesOnCrit": true
+        },
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "ranged",
+          "hideInFreeAction": true,
+          "sharedCadenceGroup": "enhancement_specialist_amplified_shots",
+          "enhancesShot": true
         }
       },
       {
@@ -15474,6 +16542,13 @@ const SW5E_ARCHETYPES = [
           "summary": "Once per turn when firing a blaster during the Attack action, expend 1 Amplified Shot (save DC {dcDEX}) to apply a known Ammunition Enhancement.",
           "exclusive": false,
           "sourceName": "Special Ammunition"
+        },
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "ranged",
+          "hideInFreeAction": true,
+          "sharedCadenceGroup": "enhancement_specialist_amplified_shots",
+          "enhancesShot": true
         }
       },
       {
@@ -15518,6 +16593,13 @@ const SW5E_ARCHETYPES = [
           "summary": "Once per turn when firing a blaster during the Attack action, expend 1 Amplified Shot (save DC {dcDEX}) to apply a known Ammunition Enhancement.",
           "exclusive": false,
           "sourceName": "Special Ammunition"
+        },
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "ranged",
+          "hideInFreeAction": true,
+          "sharedCadenceGroup": "enhancement_specialist_amplified_shots",
+          "enhancesShot": true
         }
       },
       {
@@ -15584,6 +16666,13 @@ const SW5E_ARCHETYPES = [
           "dieSize": 6,
           "damageType": "psychic",
           "doublesOnCrit": true
+        },
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "ranged",
+          "hideInFreeAction": true,
+          "sharedCadenceGroup": "enhancement_specialist_amplified_shots",
+          "enhancesShot": true
         }
       },
       {
@@ -15649,6 +16738,13 @@ const SW5E_ARCHETYPES = [
           "dieSize": 6,
           "damageType": "psychic",
           "doublesOnCrit": true
+        },
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "ranged",
+          "hideInFreeAction": true,
+          "sharedCadenceGroup": "enhancement_specialist_amplified_shots",
+          "enhancesShot": true
         }
       },
       {
@@ -15702,7 +16798,9 @@ const SW5E_ARCHETYPES = [
           "phase": "replaceAttack",
           "weaponScope": "ranged",
           "hideInFreeAction": true,
-          "consumesWeaponAmmo": true
+          "consumesWeaponAmmo": true,
+          "sharedCadenceGroup": "enhancement_specialist_amplified_shots",
+          "enhancesShot": true
         },
         "replaceDamage": false
       },
@@ -15756,7 +16854,9 @@ const SW5E_ARCHETYPES = [
           "phase": "replaceAttack",
           "weaponScope": "ranged",
           "hideInFreeAction": true,
-          "consumesWeaponAmmo": true
+          "consumesWeaponAmmo": true,
+          "sharedCadenceGroup": "enhancement_specialist_amplified_shots",
+          "enhancesShot": true
         },
         "replaceDamage": false
       },
@@ -15824,6 +16924,13 @@ const SW5E_ARCHETYPES = [
           "dieSize": 6,
           "damageType": "poison",
           "doublesOnCrit": true
+        },
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "ranged",
+          "hideInFreeAction": true,
+          "sharedCadenceGroup": "enhancement_specialist_amplified_shots",
+          "enhancesShot": true
         }
       },
       {
@@ -15889,6 +16996,13 @@ const SW5E_ARCHETYPES = [
           "dieSize": 6,
           "damageType": "poison",
           "doublesOnCrit": true
+        },
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "ranged",
+          "hideInFreeAction": true,
+          "sharedCadenceGroup": "enhancement_specialist_amplified_shots",
+          "enhancesShot": true
         }
       },
       {
@@ -15936,7 +17050,9 @@ const SW5E_ARCHETYPES = [
           "phase": "replaceAttack",
           "weaponScope": "ranged",
           "hideInFreeAction": true,
-          "consumesWeaponAmmo": true
+          "consumesWeaponAmmo": true,
+          "sharedCadenceGroup": "enhancement_specialist_amplified_shots",
+          "enhancesShot": true
         },
         "replaceDamage": false
       },
@@ -15984,7 +17100,9 @@ const SW5E_ARCHETYPES = [
           "phase": "replaceAttack",
           "weaponScope": "ranged",
           "hideInFreeAction": true,
-          "consumesWeaponAmmo": true
+          "consumesWeaponAmmo": true,
+          "sharedCadenceGroup": "enhancement_specialist_amplified_shots",
+          "enhancesShot": true
         },
         "replaceDamage": false
       },
@@ -44450,6 +45568,218 @@ const SW5E_ARCHETYPES = [
         "cadence": "unlimited",
         "reactionPhase": "damagePhase",
         "reactionModifierKind": "reposition"
+      },
+      {
+        "type": "deployableObject",
+        "id": "holographic-decoy",
+        "name": "Holographic Decoy",
+        "category": "decoy",
+        "ac": null,
+        "acFormula": null,
+        "maxHp": null,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "none",
+        "duration": "10 minutes",
+        "concentrationLinked": true,
+        "concentrationName": "Holographic Decoy",
+        "shortRestPolicy": "expire",
+        "longRestPolicy": "expire",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "zeroHpEffect": "",
+        "modes": [],
+        "maxInstancesFormula": "1",
+        "overflowPolicy": "replace-oldest",
+        "interactions": [
+          {
+            "id": "move-decoy",
+            "label": "Move Decoy",
+            "actorScope": "owner",
+            "actionCost": "bonus",
+            "condition": "Move your Holographic Decoy up to 30 ft and alter its appearance naturally (disappears immediately if >120 ft from you).",
+            "effectKind": "custom",
+            "formula": ""
+          }
+        ],
+        "note": "Create 1 visual decoy within 30 ft (10 minutes, concentration; vanishes if >120 ft away). Cast tech powers from its space (decoy and target in line of sight); flanking advantage within 5 ft vs unaware targets; discern via action Intelligence (Investigation) vs DC {techDC}.",
+        "when": {
+          "minLevel": 3,
+          "maxLevel": 6
+        }
+      },
+      {
+        "type": "deployableObject",
+        "id": "holographic-decoy",
+        "name": "Holographic Decoy",
+        "category": "decoy",
+        "ac": null,
+        "acFormula": null,
+        "maxHp": null,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "none",
+        "duration": "10 minutes",
+        "concentrationLinked": true,
+        "concentrationName": "Holographic Decoy",
+        "shortRestPolicy": "expire",
+        "longRestPolicy": "expire",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "zeroHpEffect": "",
+        "modes": [],
+        "maxInstancesFormula": "1",
+        "overflowPolicy": "replace-oldest",
+        "interactions": [
+          {
+            "id": "move-decoy",
+            "label": "Move Decoy",
+            "actorScope": "owner",
+            "actionCost": "bonus",
+            "condition": "Move your Holographic Decoy up to 30 ft and alter its appearance naturally (disappears immediately if >120 ft from you).",
+            "effectKind": "custom",
+            "formula": ""
+          },
+          {
+            "id": "charged-illusions",
+            "label": "Charged Illusions",
+            "actorScope": "owner",
+            "actionCost": "free",
+            "condition": "When a creature discerns the nature of your decoy while within 5 ft of it, dispel the decoy (no action required) to deal 1d10 + {halfScoutLevel} energy damage.",
+            "effectKind": "detonate",
+            "formula": "1d10 + half Scout level energy"
+          }
+        ],
+        "note": "Create 1 visual decoy within 30 ft (10 minutes, concentration; vanishes if >120 ft away). Cast tech powers from its space; flanking advantage within 5 ft vs unaware targets; discern via Investigation vs DC {techDC}. Charged Illusions: dispel (no action) when discerned within 5 ft for 1d10 + {halfScoutLevel} energy damage.",
+        "when": {
+          "minLevel": 7,
+          "maxLevel": 10
+        }
+      },
+      {
+        "type": "deployableObject",
+        "id": "holographic-decoy",
+        "name": "Holographic Decoy",
+        "category": "decoy",
+        "ac": null,
+        "acFormula": null,
+        "maxHp": null,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "none",
+        "duration": "10 minutes",
+        "concentrationLinked": true,
+        "concentrationName": "Holographic Decoy",
+        "shortRestPolicy": "expire",
+        "longRestPolicy": "expire",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "zeroHpEffect": "",
+        "modes": [],
+        "maxInstancesFormula": "1",
+        "overflowPolicy": "replace-oldest",
+        "interactions": [
+          {
+            "id": "move-decoy",
+            "label": "Move Decoy",
+            "actorScope": "owner",
+            "actionCost": "bonus",
+            "condition": "Move your Holographic Decoy up to 30 ft and alter its appearance naturally (disappears immediately if >120 ft from you).",
+            "effectKind": "custom",
+            "formula": ""
+          },
+          {
+            "id": "charged-illusions",
+            "label": "Charged Illusions",
+            "actorScope": "owner",
+            "actionCost": "free",
+            "condition": "When a creature discerns the nature of your decoy while within 5 ft of it, dispel the decoy (no action required) to deal 1d10 + {halfScoutLevel} energy damage.",
+            "effectKind": "detonate",
+            "formula": "1d10 + half Scout level energy"
+          },
+          {
+            "id": "quick-escape",
+            "label": "Quick Escape",
+            "actorScope": "owner",
+            "actionCost": "reaction",
+            "condition": "Whenever you take damage, use your reaction to swap places with a decoy you can see within 60 ft.",
+            "effectKind": "swapPosition",
+            "formula": ""
+          }
+        ],
+        "note": "Create 1 visual decoy within 30 ft (10 minutes, concentration; vanishes if >120 ft away). Cast tech powers from its space; flanking advantage within 5 ft vs unaware targets; discern via Investigation vs DC {techDC}. Charged Illusions (1d10 + {halfScoutLevel} energy) & Quick Escape (reaction swap within 60 ft on taking damage).",
+        "when": {
+          "minLevel": 11,
+          "maxLevel": 14
+        }
+      },
+      {
+        "type": "deployableObject",
+        "id": "holographic-decoy",
+        "name": "Holographic Decoy",
+        "category": "decoy",
+        "ac": null,
+        "acFormula": null,
+        "maxHp": null,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "none",
+        "duration": "10 minutes",
+        "concentrationLinked": true,
+        "concentrationName": "Holographic Decoy",
+        "shortRestPolicy": "expire",
+        "longRestPolicy": "expire",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "zeroHpEffect": "",
+        "modes": [],
+        "maxInstancesFormula": "4",
+        "overflowPolicy": "block",
+        "interactions": [
+          {
+            "id": "move-decoy",
+            "label": "Move Decoys",
+            "actorScope": "owner",
+            "actionCost": "bonus",
+            "condition": "Improved Decoys: move any number of your Holographic Decoys up to 30 ft with the same bonus action and alter their appearance naturally (a decoy disappears if >120 ft from you).",
+            "effectKind": "custom",
+            "formula": ""
+          },
+          {
+            "id": "charged-illusions",
+            "label": "Charged Illusions",
+            "actorScope": "owner",
+            "actionCost": "free",
+            "condition": "When a creature discerns the nature of your decoy while within 5 ft of it, dispel the decoy (no action required) to deal 1d10 + {halfScoutLevel} energy damage.",
+            "effectKind": "detonate",
+            "formula": "1d10 + half Scout level energy"
+          },
+          {
+            "id": "quick-escape",
+            "label": "Quick Escape",
+            "actorScope": "owner",
+            "actionCost": "reaction",
+            "condition": "Whenever you take damage, use your reaction to swap places with a decoy you can see within 60 ft.",
+            "effectKind": "swapPosition",
+            "formula": ""
+          }
+        ],
+        "note": "Improved Decoys: create up to 4 visual decoys within 30 ft (10 minutes, concentration; vanish if >120 ft away). Move any number with one bonus action; cast tech powers from a decoy's space; flanking advantage within 5 ft vs unaware targets; discern via Investigation vs DC {techDC}. Charged Illusions (1d10 + {halfScoutLevel} energy) & Quick Escape (reaction swap within 60 ft on taking damage).",
+        "when": {
+          "minLevel": 15
+        }
       }
     ],
     "source": "Expanded Content",

@@ -982,9 +982,10 @@ function createLibraryFacetFilterController(opts = {}) {
       chip.dataset.facetKey = opt.key;
       chip.setAttribute("aria-label", "Remove " + displayLabel + " property filter");
       _libAppend(chip, "span", displayLabel).className = "libActiveFacetChipLabel";
-      const x = _libAppend(chip, "span", "×");
+      const x = _libAppend(chip, "span", "");
       x.className = "libActiveFacetChipRemove";
       x.setAttribute("aria-hidden", "true");
+      x.append(createDialogCloseIcon());
       chip.addEventListener("click", () => _toggleKey(opt.key));
       chipsEl.append(chip);
     }

@@ -11,7 +11,7 @@ const SW5E_GM_DEMO_ENCOUNTERS = Object.freeze([
     id: "petranaki-arena",
     name: "Petranaki Arena",
     subtitle: "Geonosis Execution Arena · Level 5 Party vs. 3 Beasts + 4 CIS Waves",
-    description: "Padmé Amidala, Anakin Skywalker, and Obi-Wan Kenobi face the nexu, reek, and acklay across four tactical Geonosian arena zones with four staged reinforcement waves.",
+    description: "Padmé Amidala, Anakin Skywalker, and Obi-Wan Kenobi face the nexu, reek, and acklay in the Geonosian arena with four staged reinforcement waves.",
     heroSummary: "3 Level 5 Heroes (Padmé, Anakin, Obi-Wan)",
     enemySummary: "3 Arena Beasts (CR 5–8) + 4 Staged Waves",
     portraitUrl: "assets/artwork/monsters/acklay-adult.webp",
@@ -464,7 +464,7 @@ function getGmDemoEncounterDescriptor(demoId = "petranaki-arena") {
   return found ? _demoClone(found) : null;
 }
 
-function _buildDemoInlineHeroCombatant(heroKey, zone, initiative) {
+function _buildDemoInlineHeroCombatant(heroKey, initiative) {
   const spec = _SW5E_GM_DEMO_HERO_SPECS[heroKey];
   if (!spec) return null;
   const rawProfile = _demoClone(spec.profile);
@@ -502,7 +502,6 @@ function _buildDemoInlineHeroCombatant(heroKey, zone, initiative) {
     side: "party",
     level: profile.level,
     initiative,
-    zone,
     staged: false,
     defeated: false,
     detachedActor: { profile, session }
@@ -523,7 +522,6 @@ function _buildDemoStatblockCombatant(spec) {
     maxHp: spec.hp,
     ac: spec.ac,
     initiative: spec.initiative !== undefined ? spec.initiative : null,
-    zone: spec.zone || "",
     waveId: spec.waveId || null,
     squadId: spec.squadId || null,
     squadMemberIndex: spec.squadMemberIndex !== undefined ? spec.squadMemberIndex : null,
@@ -539,39 +537,28 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
     return null;
   }
 
-  const zones = [
-    "Execution Pillars",
-    "Arena Sand",
-    "Chariot Track",
-    "VIP Balcony"
-  ];
-
   const waves = [
     {
       id: "demo-wave-geonosians",
       name: "Wave 1: Geonosian Arena Guards",
-      zone: "Execution Pillars",
       triggerNote: "Reinforcements descend from the arena archways",
       deployed: false
     },
     {
       id: "demo-wave-b1",
       name: "Wave 2: B1 Battle Droid Advance",
-      zone: "Arena Sand",
       triggerNote: "Separatist gate opens releasing B1 infantry",
       deployed: false
     },
     {
       id: "demo-wave-b2",
       name: "Wave 3: Super Battle Droids",
-      zone: "Chariot Track",
       triggerNote: "Heavy B2 units march onto the chariot track",
       deployed: false
     },
     {
       id: "demo-wave-droidekas",
       name: "Wave 4: Droideka Roll-In",
-      zone: "VIP Balcony",
       triggerNote: "Shielded destroyer droids roll out to flank",
       deployed: false
     }
@@ -582,7 +569,6 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
       id: "demo-sq-geonosians",
       name: "Geonosian Picadors",
       side: "enemy",
-      zone: "Execution Pillars",
       waveId: "demo-wave-geonosians",
       initiative: null
     },
@@ -590,7 +576,6 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
       id: "demo-sq-b1",
       name: "B1 Security Detachment",
       side: "enemy",
-      zone: "Arena Sand",
       waveId: "demo-wave-b1",
       initiative: null
     },
@@ -598,7 +583,6 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
       id: "demo-sq-b2",
       name: "B2 Heavy Phalanx",
       side: "enemy",
-      zone: "Chariot Track",
       waveId: "demo-wave-b2",
       initiative: null
     },
@@ -606,7 +590,6 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
       id: "demo-sq-droidekas",
       name: "Droideka Pair",
       side: "enemy",
-      zone: "VIP Balcony",
       waveId: "demo-wave-droidekas",
       initiative: null
     }
@@ -614,9 +597,9 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
 
   const combatants = [
     // Active Party (3 Level 5 Heroes)
-    _buildDemoInlineHeroCombatant("padme", "Execution Pillars", null),
-    _buildDemoInlineHeroCombatant("anakin", "Arena Sand", null),
-    _buildDemoInlineHeroCombatant("obiwan", "Chariot Track", null),
+    _buildDemoInlineHeroCombatant("padme", null),
+    _buildDemoInlineHeroCombatant("anakin", null),
+    _buildDemoInlineHeroCombatant("obiwan", null),
 
     // Active Arena Beasts (3 iconic monsters)
     _buildDemoStatblockCombatant({
@@ -628,7 +611,6 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
       xp: 1800,
       hp: 58,
       ac: 14,
-      zone: "Execution Pillars",
       staged: false,
       notes: "Stalks the top of Padmé's execution pillar."
     }),
@@ -641,7 +623,6 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
       xp: 2900,
       hp: 114,
       ac: 13,
-      zone: "Arena Sand",
       staged: false,
       notes: "Charges across the open arena sand."
     }),
@@ -654,7 +635,6 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
       xp: 3900,
       hp: 149,
       ac: 14,
-      zone: "Chariot Track",
       staged: false,
       notes: "Claws toward Obi-Wan along the chariot track."
     }),
@@ -669,7 +649,6 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
       xp: 200,
       hp: 30,
       ac: 15,
-      zone: "Execution Pillars",
       waveId: "demo-wave-geonosians",
       squadId: "demo-sq-geonosians",
       squadMemberIndex: 0,
@@ -684,7 +663,6 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
       xp: 200,
       hp: 30,
       ac: 15,
-      zone: "Execution Pillars",
       waveId: "demo-wave-geonosians",
       squadId: "demo-sq-geonosians",
       squadMemberIndex: 1,
@@ -699,7 +677,6 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
       xp: 1100,
       hp: 90,
       ac: 16,
-      zone: "Execution Pillars",
       waveId: "demo-wave-geonosians",
       squadId: "demo-sq-geonosians",
       squadMemberIndex: 2,
@@ -716,7 +693,6 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
       xp: 1100,
       hp: 110,
       ac: 14,
-      zone: "Arena Sand",
       waveId: "demo-wave-b1",
       squadId: "demo-sq-b1",
       squadMemberIndex: 0,
@@ -731,7 +707,6 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
       xp: 100,
       hp: 16,
       ac: 15,
-      zone: "Arena Sand",
       waveId: "demo-wave-b1",
       squadId: "demo-sq-b1",
       squadMemberIndex: 1,
@@ -746,7 +721,6 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
       xp: 25,
       hp: 7,
       ac: 14,
-      zone: "Arena Sand",
       waveId: "demo-wave-b1",
       squadId: "demo-sq-b1",
       squadMemberIndex: 2,
@@ -763,7 +737,6 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
       xp: 200,
       hp: 26,
       ac: 16,
-      zone: "Chariot Track",
       waveId: "demo-wave-b2",
       squadId: "demo-sq-b2",
       squadMemberIndex: 0,
@@ -778,7 +751,6 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
       xp: 200,
       hp: 26,
       ac: 16,
-      zone: "Chariot Track",
       waveId: "demo-wave-b2",
       squadId: "demo-sq-b2",
       squadMemberIndex: 1,
@@ -793,7 +765,6 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
       xp: 1100,
       hp: 84,
       ac: 17,
-      zone: "Chariot Track",
       waveId: "demo-wave-b2",
       squadId: "demo-sq-b2",
       squadMemberIndex: 2,
@@ -810,7 +781,6 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
       xp: 2900,
       hp: 142,
       ac: 17,
-      zone: "VIP Balcony",
       waveId: "demo-wave-droidekas",
       squadId: "demo-sq-droidekas",
       squadMemberIndex: 0,
@@ -825,7 +795,6 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
       xp: 2900,
       hp: 142,
       ac: 17,
-      zone: "VIP Balcony",
       waveId: "demo-wave-droidekas",
       squadId: "demo-sq-droidekas",
       squadMemberIndex: 1,
@@ -845,7 +814,6 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
     started: false,
     activeTurnKey: null,
     inspectingCombatantId: null,
-    zones,
     squads,
     waves,
     combatants,

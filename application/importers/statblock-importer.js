@@ -4428,7 +4428,7 @@ function _ensureStatblockImportModal() {
   dlg.innerHTML = `
     <header class="top dialogHeader">
       <h2 id="statblockImportTitle" tabindex="-1">Import statblock</h2>
-      <button type="button" id="closeStatblockImport" class="dialogClose" aria-label="Close statblock importer">×</button>
+      <button type="button" id="closeStatblockImport" class="dialogClose" aria-label="Close statblock importer"><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
     </header>
     <div class="dialogBody sbImportBody">
       <p class="muted sbImportLead">Paste or upload one or more statblocks in SW5e JSON (<code>monster.json</code> or unified statblock JSON), Markdown (<code>sw5e_statblocks.md</code>), or Fisto’s Codex text format.</p>

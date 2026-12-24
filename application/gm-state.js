@@ -16,7 +16,8 @@ const GM_COMBATANT_KINDS = Object.freeze([
   "statblock",
   "linked-pc",
   "linked-companion",
-  "placeholder"
+  "placeholder",
+  "deployable"
 ]);
 const _GM_COMBATANT_KIND_SET = new Set(GM_COMBATANT_KINDS);
 
@@ -550,6 +551,79 @@ function resolveCombatantActor(combatant, opts = {}) {
     };
   }
 
+  if (kind === "deployable") {
+    const depId = String(combatant.deployableId || "").trim();
+    const allCmbs = Array.isArray(opts.combatants)
+      ? opts.combatants
+      : (typeof opts.encounter === "object" && opts.encounter && Array.isArray(opts.encounter.combatants) ? opts.encounter.combatants : []);
+    let ownerCombatant = null;
+    let ownerActor = null;
+    let ownerProfile = null;
+    let ownerSession = null;
+    let instance = null;
+
+    if (combatant.ownerCombatantId) {
+      ownerCombatant = allCmbs.find(c => c && c.id === combatant.ownerCombatantId) || null;
+      if (ownerCombatant && String(ownerCombatant.kind || "").trim().toLowerCase() !== "deployable") {
+        ownerActor = resolveCombatantActor(ownerCombatant, opts);
+        ownerProfile = ownerActor?.profile || null;
+        ownerSession = ownerActor?.session || null;
+      }
+    }
+    if (!ownerSession && combatant.ownerSlotId) {
+      const ownerSlot = slots.find(s => s && s.id === combatant.ownerSlotId) || null;
+      const ownerChar = ownerSlot?.character || null;
+      if (combatant.ownerCompanionId && Array.isArray(ownerChar?.session?.companions)) {
+        const comp = ownerChar.session.companions.find(c => c && c.id === combatant.ownerCompanionId) || null;
+        if (comp) {
+          ownerProfile = comp;
+          ownerSession = comp.session || null;
+        }
+      } else if (ownerChar) {
+        ownerProfile = ownerChar.profile || null;
+        ownerSession = ownerChar.session || null;
+      }
+    }
+    if (ownerSession && Array.isArray(ownerSession.deployables) && depId) {
+      instance = ownerSession.deployables.find(d => d && d.id === depId) || null;
+    }
+    if (instance) {
+      return {
+        kind: "deployable",
+        profile: null,
+        session: ownerSession,
+        ownerProfile,
+        ownerSession,
+        ownerCombatant,
+        slot: ownerActor?.slot || null,
+        companion: ownerActor?.companion || null,
+        deployable: instance,
+        deployableId: depId,
+        detached: false,
+        isPlaceholder: false,
+        placeholderStats: null,
+        combatant
+      };
+    }
+    const detachedDep = _gmIsPlainObj(combatant.detachedDeployable) ? combatant.detachedDeployable : null;
+    return {
+      kind: "deployable",
+      profile: null,
+      session: null,
+      ownerProfile: null,
+      ownerSession: null,
+      ownerCombatant: null,
+      slot: null,
+      companion: null,
+      deployable: detachedDep,
+      deployableId: depId || String(detachedDep?.id || ""),
+      detached: true,
+      isPlaceholder: false,
+      placeholderStats: null,
+      combatant
+    };
+  }
+
   // statblock (catalog / homebrew)
   if (!_gmIsPlainObj(combatant.session)) {
     combatant.session = _gmNormalizeActorSession({}, { hp: combatant.hp, maxHp: combatant.maxHp });
@@ -986,9 +1060,6 @@ function _gmNormalizeInt(raw, fallback = 0, min = null, max = null) {
   return out;
 }
 
-function _gmNormalizeZoneTag(raw) {
-  return String(raw || "").trim().replace(/\s+/g, " ");
-}
 
 function _gmNormalizeSavesMap(raw) {
   const src = _gmIsPlainObj(raw) ? raw : {};
@@ -1075,7 +1146,6 @@ function normalizeGmSquad(raw) {
     initiative: _gmNormalizeNumOrNull(raw.initiative),
     initiativeMod: _gmNormalizeInt(raw.initiativeMod, 0),
     dexScore: _gmNormalizeInt(raw.dexScore, 10, 1, 30),
-    zone: _gmNormalizeZoneTag(raw.zone),
     waveId: raw.waveId ? String(raw.waveId) : null,
     collapsed: raw.collapsed !== false,
     sourceStatblockId: raw.sourceStatblockId ? String(raw.sourceStatblockId) : null,
@@ -1092,7 +1162,6 @@ function normalizeGmWave(raw) {
     id,
     name,
     triggerNote: String(raw.triggerNote || "").trim(),
-    zone: _gmNormalizeZoneTag(raw.zone),
     deployed,
     deployedAtRound: deployed ? _gmNormalizeNumOrNull(raw.deployedAtRound) : null,
     notes: String(raw.notes || "").trim()
@@ -1120,7 +1189,9 @@ function createDefaultGmTurnEconomy(reactionUsed = false) {
     objectInteractionUsed: false,
     objectInteractionCount: 0,
     dashCount: 0,
-    dashed: false
+    dashed: false,
+    movementUsedFeet: 0,
+    lairActionUsed: false
   };
 }
 
@@ -1167,7 +1238,9 @@ function normalizeGmTurnEconomy(raw, fallbackReactionUsed = false) {
     objectInteractionUsed,
     objectInteractionCount,
     dashCount,
-    dashed: dashCount > 0
+    dashed: dashCount > 0,
+    movementUsedFeet: _gmNormalizeInt(src.movementUsedFeet, 0, 0),
+    lairActionUsed: Boolean(src.lairActionUsed)
   };
   if (_gmIsPlainObj(src.freeObjectInteractionsUsed)) {
     const cleanFreeOi = {};
@@ -1209,6 +1282,10 @@ function normalizeGmTurnEconomy(raw, fallbackReactionUsed = false) {
       if (k && s) cleanTurn[String(k)] = s;
     }
     if (Object.keys(cleanTurn).length) out.freeInterruptsUsedTurn = cleanTurn;
+  }
+  if (Array.isArray(src.usedCadenceGroupsThisTurn)) {
+    const cleanCad = Array.from(new Set(src.usedCadenceGroupsThisTurn.map(s => String(s || "").trim()).filter(Boolean)));
+    if (cleanCad.length) out.usedCadenceGroupsThisTurn = cleanCad;
   }
   if (typeof src.multiattackBranchId === "string" && src.multiattackBranchId.trim()) {
     out.multiattackBranchId = src.multiattackBranchId.trim();
@@ -1358,7 +1435,6 @@ function normalizeGmCombatant(raw, opts = {}) {
       ...(Number.isFinite(Number(raw.sortOrder)) ? { sortOrder: Math.trunc(Number(raw.sortOrder)) } : {}),
       squadId,
       squadMemberIndex: squadId ? _gmNormalizeNumOrNull(raw.squadMemberIndex) : null,
-      zone: _gmNormalizeZoneTag(raw.zone),
       waveId,
       staged: Boolean(raw.staged),
       defeated: Boolean(raw.defeated),
@@ -1389,6 +1465,41 @@ function normalizeGmCombatant(raw, opts = {}) {
       ...(xp !== null ? { xp } : {})
     };
     return linkedOut;
+  }
+
+  if (kind === "deployable") {
+    const depId = String(raw.deployableId || raw.detachedDeployable?.id || "").trim();
+    const ownerCombatantId = raw.ownerCombatantId ? String(raw.ownerCombatantId).trim() : null;
+    const ownerSlotId = raw.ownerSlotId ? String(raw.ownerSlotId).trim() : null;
+    const ownerCompanionId = raw.ownerCompanionId ? String(raw.ownerCompanionId).trim() : null;
+    const detachedDep = _gmIsPlainObj(raw.detachedDeployable)
+      ? (typeof normalizeDeployableRuntimeEntry === "function"
+          ? normalizeDeployableRuntimeEntry(raw.detachedDeployable, 0)
+          : _gmClone(raw.detachedDeployable))
+      : null;
+    const initTrigger = _gmIsPlainObj(raw.initiativeTrigger) ? _gmClone(raw.initiativeTrigger) : null;
+    const encounterNotes = typeof raw.encounterNotes === "string" && raw.encounterNotes.trim() ? raw.encounterNotes.trim() : "";
+    return {
+      id,
+      name: String(raw.name || detachedDep?.name || "Field Object").trim() || "Field Object",
+      kind: "deployable",
+      side: _GM_COMBATANT_SIDE_SET.has(String(raw.side || "").trim().toLowerCase()) ? String(raw.side).trim().toLowerCase() : "neutral",
+      deployableId: depId || String(detachedDep?.id || ""),
+      ownerCombatantId,
+      ownerSlotId,
+      ownerCompanionId,
+      detached: Boolean(raw.detached || (!ownerCombatantId && !ownerSlotId)),
+      ...(detachedDep ? { detachedDeployable: detachedDep } : {}),
+      ...(initTrigger ? { initiativeTrigger: initTrigger } : {}),
+      initiative: _gmNormalizeNumOrNull(raw.initiative),
+      ...(Number.isFinite(Number(raw.sortOrder)) ? { sortOrder: Math.trunc(Number(raw.sortOrder)) } : {}),
+      waveId,
+      staged: Boolean(raw.staged),
+      defeated: Boolean(raw.defeated),
+      acted: Boolean(raw.acted),
+      gmHidden: Boolean(raw.gmHidden),
+      ...(encounterNotes ? { encounterNotes } : {})
+    };
   }
 
   // Statblock, Placeholder, and legacy unbacked fixtures
@@ -1455,7 +1566,6 @@ function normalizeGmCombatant(raw, opts = {}) {
     dexScore,
     squadId,
     squadMemberIndex: squadId ? _gmNormalizeNumOrNull(raw.squadMemberIndex) : null,
-    zone: _gmNormalizeZoneTag(raw.zone),
     waveId,
     staged: Boolean(raw.staged),
     defeated: Boolean(raw.defeated),
@@ -1632,16 +1742,6 @@ function normalizeGmEncounter(raw) {
     }
   }
 
-  // Deduplicate zones from explicit list + squads + waves + combatants
-  const zoneSet = new Set();
-  const addZone = z => {
-    const clean = _gmNormalizeZoneTag(z);
-    if (clean) zoneSet.add(clean);
-  };
-  if (Array.isArray(src.zones)) src.zones.forEach(addZone);
-  squads.forEach(s => addZone(s.zone));
-  waves.forEach(w => addZone(w.zone));
-  combatants.forEach(c => addZone(c.zone));
 
   const round = _gmNormalizeInt(src.round, 0, 0);
   const started = Boolean(src.started) || round > 0;
@@ -1681,7 +1781,6 @@ function normalizeGmEncounter(raw) {
     started,
     activeTurnKey,
     inspectingCombatantId,
-    zones: Array.from(zoneSet),
     squads,
     waves,
     combatants,
@@ -2204,7 +2303,6 @@ function listGmEncounters() {
     activeCombatantCount: enc.combatants.filter(c => !c.defeated && !c.staged).length,
     squadCount: enc.squads.length,
     waveCount: enc.waves.length,
-    zoneCount: enc.zones.length,
     undoDepth: Array.isArray(gmStore.historyByEncounter[enc.id]) ? gmStore.historyByEncounter[enc.id].length : 0,
     updatedAt: enc.updatedAt,
     active: !demoActive && enc.id === gmStore.activeEncounterId
@@ -2325,7 +2423,6 @@ function _gmBuildChainedCombatantSpec(c, opts = {}) {
     initiative: null,
     squadId: null,
     squadMemberIndex: null,
-    zone: "",
     waveId: null,
     staged: false,
     defeated: false,
@@ -2551,7 +2648,6 @@ function chainNextGmEncounter(sourceEncounterId = null, opts = {}) {
     started: false,
     activeTurnKey: null,
     inspectingCombatantId: null,
-    zones: [],
     squads: [],
     waves: [],
     combatants: carriedSpecs,
@@ -2953,7 +3049,7 @@ function undoGmEncounter(encounterId = null, opts = {}) {
   return restored;
 }
 
-/* ---------- Roster, Squad, Zone & Wave Helpers ---------- */
+/* ---------- Roster, Squad & Wave Helpers ---------- */
 
 function addGmCombatant(spec, opts = {}) {
   const enc = _resolveTargetEncounter(opts.encounterId || null);
@@ -3051,7 +3147,6 @@ function createGmSquad(spec = {}, opts = {}) {
       c.squadId = sq.id;
       c.squadMemberIndex = memberIndex++;
       if (sq.initiative !== null && sq.initiative !== undefined) c.initiative = sq.initiative;
-      if (sq.zone && !c.zone) c.zone = sq.zone;
       if (sq.waveId && !c.waveId) {
         c.waveId = sq.waveId;
         const w = draft.waves.find(x => x.id === sq.waveId);
@@ -3067,7 +3162,6 @@ function createGmSquad(spec = {}, opts = {}) {
         side: mSpec?.side || sq.side,
         squadId: sq.id,
         squadMemberIndex: memberIndex++,
-        zone: mSpec?.zone || sq.zone,
         waveId: mSpec?.waveId !== undefined ? mSpec.waveId : sq.waveId,
         initiative: sq.initiative
       }), { waveIds, squadIds });
@@ -3141,7 +3235,6 @@ function deployGmWave(waveId, opts = {}) {
       if (c.waveId === waveId) {
         c.staged = false;
         c.hasActedInCombat = false;
-        if (!c.zone && wave.zone) c.zone = wave.zone;
       }
     }
     return draft;
@@ -3149,39 +3242,6 @@ function deployGmWave(waveId, opts = {}) {
   return true;
 }
 
-function addGmZone(zoneName, opts = {}) {
-  const clean = _gmNormalizeZoneTag(zoneName);
-  if (!clean) return false;
-  const enc = _resolveTargetEncounter(opts.encounterId || null);
-  if (!enc) return false;
-  if (enc.zones.includes(clean)) return true;
-  transactGmEncounter(opts.label || ("Add zone " + clean), draft => {
-    if (!draft.zones.includes(clean)) draft.zones.push(clean);
-    return draft;
-  }, opts);
-  return true;
-}
-
-function removeGmZone(zoneName, opts = {}) {
-  const clean = _gmNormalizeZoneTag(zoneName);
-  if (!clean) return false;
-  const enc = _resolveTargetEncounter(opts.encounterId || null);
-  if (!enc) return false;
-  transactGmEncounter(opts.label || ("Remove zone " + clean), draft => {
-    draft.zones = draft.zones.filter(z => z !== clean);
-    for (const sq of draft.squads) {
-      if (sq.zone === clean) sq.zone = "";
-    }
-    for (const w of draft.waves) {
-      if (w.zone === clean) w.zone = "";
-    }
-    for (const c of draft.combatants) {
-      if (c.zone === clean) c.zone = "";
-    }
-    return draft;
-  }, opts);
-  return true;
-}
 
 function _gmNextCopyName(baseName, existingNames) {
   const raw = String(baseName || "Combatant").trim() || "Combatant";
@@ -3297,40 +3357,6 @@ function duplicateGmCombatant(combatantId, opts = {}) {
   return duplicated;
 }
 
-function setGmCombatantZone(combatantId, zoneName, opts = {}) {
-  const enc = _resolveTargetEncounter(opts.encounterId || null);
-  if (!enc || !combatantId) return null;
-  const target = enc.combatants.find(c => c.id === combatantId);
-  if (!target) return null;
-  const cleanZone = _gmNormalizeZoneTag(zoneName);
-  const label = opts.label || (cleanZone ? ("Tag " + target.name + " in " + cleanZone) : ("Clear zone on " + target.name));
-  return transactGmEncounter(label, draft => {
-    const c = draft.combatants.find(x => x.id === combatantId);
-    if (!c) return draft;
-    c.zone = cleanZone;
-    if (cleanZone && !draft.zones.includes(cleanZone)) draft.zones.push(cleanZone);
-    return draft;
-  }, opts);
-}
-
-function setGmSquadZone(squadId, zoneName, opts = {}) {
-  const enc = _resolveTargetEncounter(opts.encounterId || null);
-  if (!enc || !squadId) return null;
-  const target = enc.squads.find(s => s.id === squadId);
-  if (!target) return null;
-  const cleanZone = _gmNormalizeZoneTag(zoneName);
-  const label = opts.label || (cleanZone ? ("Tag " + target.name + " in " + cleanZone) : ("Clear zone on " + target.name));
-  return transactGmEncounter(label, draft => {
-    const sq = draft.squads.find(x => x.id === squadId);
-    if (!sq) return draft;
-    sq.zone = cleanZone;
-    for (const c of draft.combatants) {
-      if (c.squadId === squadId) c.zone = cleanZone;
-    }
-    if (cleanZone && !draft.zones.includes(cleanZone)) draft.zones.push(cleanZone);
-    return draft;
-  }, opts);
-}
 
 function setGmSquadCollapsed(squadId, collapsed, opts = {}) {
   const enc = _resolveTargetEncounter(opts.encounterId || null);
@@ -3347,21 +3373,6 @@ function setGmSquadCollapsed(squadId, collapsed, opts = {}) {
   }, Object.assign({ recordUndo: false }, opts));
 }
 
-function setGmWaveZone(waveId, zoneName, opts = {}) {
-  const enc = _resolveTargetEncounter(opts.encounterId || null);
-  if (!enc || !waveId) return null;
-  const target = enc.waves.find(w => w.id === waveId);
-  if (!target) return null;
-  const cleanZone = _gmNormalizeZoneTag(zoneName);
-  const label = opts.label || (cleanZone ? ("Tag " + target.name + " in " + cleanZone) : ("Clear zone on " + target.name));
-  return transactGmEncounter(label, draft => {
-    const w = draft.waves.find(x => x.id === waveId);
-    if (!w) return draft;
-    w.zone = cleanZone;
-    if (cleanZone && !draft.zones.includes(cleanZone)) draft.zones.push(cleanZone);
-    return draft;
-  }, opts);
-}
 
 function assignGmCombatantWave(combatantId, waveId, opts = {}) {
   const enc = _resolveTargetEncounter(opts.encounterId || null);
@@ -3376,7 +3387,6 @@ function assignGmCombatantWave(combatantId, waveId, opts = {}) {
     const w = waveId ? draft.waves.find(x => x.id === waveId) : null;
     c.waveId = w ? w.id : null;
     c.staged = Boolean(w && !w.deployed);
-    if (w && w.zone && !c.zone) c.zone = w.zone;
     return draft;
   }, opts);
 }
@@ -3393,12 +3403,10 @@ function assignGmSquadWave(squadId, waveId, opts = {}) {
     if (!sq) return draft;
     const w = waveId ? draft.waves.find(x => x.id === waveId) : null;
     sq.waveId = w ? w.id : null;
-    if (w && w.zone && !sq.zone) sq.zone = w.zone;
     for (const c of draft.combatants) {
       if (c.squadId === squadId) {
         c.waveId = w ? w.id : null;
         c.staged = Boolean(w && !w.deployed);
-        if (w && w.zone && !c.zone) c.zone = w.zone;
       }
     }
     return draft;
@@ -3519,6 +3527,18 @@ function _gmHydrateCombatantForPortableExport(combatant) {
       kind: "placeholder",
       placeholderStats: livePs ? _gmClone(livePs) : null,
       session: liveSession ? _gmClone(liveSession) : null
+    };
+  } else if (kind === "deployable") {
+    const liveDep = _gmIsPlainObj(actor?.deployable)
+      ? _gmClone(actor.deployable)
+      : (_gmIsPlainObj(c.detachedDeployable) ? _gmClone(c.detachedDeployable) : null);
+    if (liveDep) c.detachedDeployable = liveDep;
+    c.portableActor = {
+      kind: "deployable",
+      deployable: liveDep ? _gmClone(liveDep) : null,
+      ownerCombatantId: c.ownerCombatantId || null,
+      ownerSlotId: c.ownerSlotId || null,
+      detached: Boolean(actor?.detached || c.detached)
     };
   } else {
     // statblock (catalog / homebrew)
@@ -4076,6 +4096,30 @@ function _gmReconcileImportedCombatant(raw, opts = {}) {
     return raw;
   }
 
+  if (kind === "deployable") {
+    if (pa) {
+      if (!_gmIsPlainObj(raw.detachedDeployable) && _gmIsPlainObj(pa.deployable)) {
+        raw.detachedDeployable = typeof normalizeDeployableRuntimeEntry === "function"
+          ? normalizeDeployableRuntimeEntry(_gmClone(pa.deployable), 0)
+          : _gmClone(pa.deployable);
+      }
+      if (!raw.ownerCombatantId && pa.ownerCombatantId) {
+        raw.ownerCombatantId = String(pa.ownerCombatantId).trim();
+      }
+      if (!raw.ownerSlotId && pa.ownerSlotId) {
+        raw.ownerSlotId = String(pa.ownerSlotId).trim();
+      }
+      if (!raw.initiativeTrigger && _gmIsPlainObj(pa.deployable?.initiativeTrigger)) {
+        raw.initiativeTrigger = _gmClone(pa.deployable.initiativeTrigger);
+      }
+    }
+    if (!raw.initiativeTrigger && _gmIsPlainObj(raw.detachedDeployable?.initiativeTrigger)) {
+      raw.initiativeTrigger = _gmClone(raw.detachedDeployable.initiativeTrigger);
+    }
+    delete raw.portableActor;
+    return raw;
+  }
+
   // statblock
   if (pa) {
     if (!_gmIsPlainObj(raw.session) && _gmIsPlainObj(pa.session)) {
@@ -4171,7 +4215,6 @@ function _gmSummarizeEncounterForImport(enc, payload = null, libraryPlan = null)
     defeatedCombatantCount,
     squadCount: Array.isArray(enc.squads) ? enc.squads.length : 0,
     waveCount: Array.isArray(enc.waves) ? enc.waves.length : 0,
-    zoneCount: Array.isArray(enc.zones) ? enc.zones.length : 0,
     customStatblockCount,
     activeEffectsCount,
     appVersion: String(payload?.appVersion || "").trim(),

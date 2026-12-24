@@ -164,11 +164,18 @@ const SW5E_ABOUT_CREDITS = Object.freeze({
           detail: "All artwork is gathered from existing SW5e projects (SW5e rulebooks, website assets, and community art packs — never AI-generated), crediting illustrators and references on sw5e.com/credits including Darren Tan, Chris Trevas, Brian Rood, Dave Seeley, Jake Murray, Terryl Whitlatch, Cristi Balanescu, Jacob Blackmon, Jason Edmiston, David Kegg, Anna Christenson, Arden Beckwith, William O'Connor, Sam Wood, Fantasy Flight Games, Playking57, Karbacca, Zodd, and additional credited artists.",
           url: "https://sw5e.com/credits",
           urlLabel: "Full SW5e Art Credits"
+        }),
+        Object.freeze({
+          name: "Showcase Hero Portrait Artwork",
+          credit: "Robynn Frauhn, Renaud Scheidt, Darren Tan & Paolo Puggioni",
+          detail: "Offline showcase portraits bundled in sw5e_artwork_pack.zip (zero external CDN calls): rey.webp — \"Rey — Skywalker\", Star Wars: Unlimited — A Lawless Time (LAW 149/264, 2026), © LFL © FFG, art by Robynn Frauhn; finn.webp — \"Finn — This Is a Rescue\", Star Wars: Unlimited — Shadows of the Galaxy (SHD 003/262, 2024), © LFL © FFG, art by Renaud Scheidt; chirrut-imwe.webp — \"Chirrut Îmwe — Blind Warrior\", Star Wars: Destiny — Spirit of Rebellion (#035, 2017), © LFL © FFG, art by Darren Tan; poe-dameron.webp — \"Mutiny\", Fantasy Flight Games Star Wars illustration (2018, © LFL © FFG), art by Paolo Puggioni.",
+          url: "https://www.paolopuggioni.com/star-wars-mutiny/",
+          urlLabel: "Paolo Puggioni — \"Mutiny\" (paolopuggioni.com)"
         })
       ])
     })
   ]),
-  disclaimer: "Unofficial fan-made utility for tabletop play. Star Wars and related marks are trademarks of Lucasfilm Ltd. Dungeons & Dragons 5th Edition is a trademark of Wizards of the Coast LLC. Not affiliated with or endorsed by Lucasfilm Ltd. or Wizards of the Coast LLC."
+  disclaimer: "This is an unofficial, non-commercial fan-made utility for tabletop play. It is not affiliated with, endorsed by, or sponsored by Lucasfilm Ltd., Fantasy Flight Games (FFG), or Wizards of the Coast LLC. Star Wars and related marks are trademarks of Lucasfilm Ltd. Dungeons & Dragons 5th Edition is a trademark of Wizards of the Coast LLC. All showcase portrait artwork remains strictly offline inside local sw5e_artwork_pack.zip."
 });
 
 function _createAboutLink(href, label) {

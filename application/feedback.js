@@ -651,7 +651,7 @@ function _ensureFeedbackModal() {
   dlg.innerHTML = [
     '<div class="dialogHeader">',
     '  <div><h2 id="feedbackModalTitle" tabindex="-1">Send Feedback</h2><div id="feedbackModalSub" class="muted">One-click anonymous feedback — offline &amp; email options below</div></div>',
-    '  <button type="button" id="closeFeedbackModal" class="dialogClose" aria-label="Close">×</button>',
+    '  <button type="button" id="closeFeedbackModal" class="dialogClose" aria-label="Close"><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>',
     '</div>',
     '<div id="feedbackModalBody" class="dialogBody feedbackBody">',
     '  <div id="feedbackContextBanner" class="feedbackContextBanner" hidden></div>',

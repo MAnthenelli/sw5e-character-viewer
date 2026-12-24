@@ -80,6 +80,30 @@ function _qbPickIndex(len, rng) {
   return Math.min(len - 1, Math.floor((rng ? rng() : 0) * len));
 }
 
+let _qbAutoSeedCounter = 0;
+function _qbNextAutoSeed() {
+  _qbAutoSeedCounter = (_qbAutoSeedCounter + 1) >>> 0;
+  const nowPart = (Date.now() & 0xffffffff) >>> 0;
+  const randPart = Math.floor(Math.random() * 0x7fffffff) >>> 0;
+  const mixed = (nowPart ^ randPart ^ Math.imul(_qbAutoSeedCounter, 0x9e3779b1)) >>> 0;
+  return mixed || 1138;
+}
+
+function _qbPickFromList(list, rng, hasExplicitSeed, maxPool = 0) {
+  if (!Array.isArray(list) || !list.length) return undefined;
+  if (!hasExplicitSeed || !rng || list.length === 1) return list[0];
+  const cap = maxPool > 0 ? Math.min(list.length, maxPool) : list.length;
+  return list[_qbPickIndex(cap, rng)];
+}
+
+function _qbShuffleDeterministic(list, rng, hasExplicitSeed) {
+  if (!Array.isArray(list) || list.length <= 1 || !hasExplicitSeed || !rng) return [...(list || [])];
+  return list
+    .map(v => ({ v, tie: rng() }))
+    .sort((a, b) => a.tie - b.tie)
+    .map(x => x.v);
+}
+
 const _QB_VALID_TAGS = Object.freeze([
   "melee", "ranged", "finesse", "twoHanded", "dualWield", "shield",
   "unarmed", "heavyArmor", "lightArmor", "lightweapon", "blaster", "explosive",
@@ -363,14 +387,20 @@ function _qbSkillAbilityMap() {
   };
 }
 
-function _qbSortSkillsByPriority(skillList, priority) {
+function _qbSortSkillsByPriority(skillList, priority, rng = null, hasExplicitSeed = false) {
   const sMap = _qbSkillAbilityMap();
   const rankOf = sk => {
     const ab = sMap[sk] || "";
     const idx = priority.indexOf(ab);
     return idx >= 0 ? idx : 99;
   };
-  return [...skillList].sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
+  if (!hasExplicitSeed || !rng) {
+    return [...skillList].sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
+  }
+  return skillList
+    .map(sk => ({ sk, r: rankOf(sk), tie: rng() }))
+    .sort((a, b) => a.r - b.r || a.tie - b.tie || a.sk.localeCompare(b.sk))
+    .map(x => x.sk);
 }
 
 function _qbHasUserAbilityScores(draft) {
@@ -594,13 +624,14 @@ function _qbPickSpecies(draft, buildProfile, rng, hasExplicitSeed) {
     .map(sp => ({ sp, score: _qbSpeciesSynergyScore(sp, priority, castingKind) }))
     .sort((a, b) => b.score - a.score || a.sp.name.localeCompare(b.sp.name));
   const pool = scored.length ? scored : catalog.map(sp => ({ sp, score: 0 }));
-  const topN = hasExplicitSeed ? Math.min(pool.length, 12) : 1;
+  const nearTopCount = pool.length ? pool.filter(x => x.score >= pool[0].score - 4).length : 0;
+  const topN = hasExplicitSeed ? Math.min(pool.length, Math.max(12, Math.min(nearTopCount, 28))) : 1;
   const chosen = pool[_qbPickIndex(topN, rng)].sp;
   draft.species.name = chosen.name;
   return chosen;
 }
 
-function _qbFillSpeciesHeritageAndTraits(draft, sp, priority, totalLevel, rng) {
+function _qbFillSpeciesHeritageAndTraits(draft, sp, priority, totalLevel, rng, hasExplicitSeed = false) {
   if (!sp) return;
   // 1. Half-human heritage table (data-driven via hasHalfHumanHeritageTable)
   if (typeof hasHalfHumanHeritageTable === "function" && hasHalfHumanHeritageTable(sp)) {
@@ -610,14 +641,14 @@ function _qbFillSpeciesHeritageAndTraits(draft, sp, priority, totalLevel, rng) {
     if (validParent) {
       draft.species.halfHumanParent = validParent;
     } else if (parentKeys.length) {
-      const idx = _qbPickIndex(Math.min(parentKeys.length, 8), rng);
+      const idx = _qbPickIndex(parentKeys.length, rng);
       draft.species.halfHumanParent = parentKeys[idx];
     }
     const hh = typeof resolveHalfHumanHeritage === "function"
       ? resolveHalfHumanHeritage(sp, draft.species.halfHumanParent)
       : null;
     if (hh?.sizeOptions?.length && !hh.sizeOptions.includes(draft.species.halfHumanSize)) {
-      draft.species.halfHumanSize = hh.sizeOptions[0];
+      draft.species.halfHumanSize = _qbPickFromList(hh.sizeOptions, rng, hasExplicitSeed);
     }
   }
 
@@ -625,7 +656,7 @@ function _qbFillSpeciesHeritageAndTraits(draft, sp, priority, totalLevel, rng) {
   if (typeof speciesChoiceRequiredAtLevel === "function" && speciesChoiceRequiredAtLevel(sp, totalLevel)) {
     const opts = Array.isArray(sp.choiceSpec?.options) ? sp.choiceSpec.options : [];
     if (opts.length && !opts.includes(draft.species.speciesChoice)) {
-      draft.species.speciesChoice = opts[0];
+      draft.species.speciesChoice = _qbPickFromList(opts, rng, hasExplicitSeed);
     }
   }
 
@@ -644,7 +675,9 @@ function _qbFillSpeciesHeritageAndTraits(draft, sp, priority, totalLevel, rng) {
       ? draft.species.traitChoices[spec.traitName].filter(Boolean)
       : [];
     const valid = [...new Set(opts.length ? curRaw.filter(v => opts.includes(v)) : curRaw)];
-    const orderedOpts = spec.kind === "skill" ? _qbSortSkillsByPriority(opts, priority) : opts;
+    const orderedOpts = spec.kind === "skill"
+      ? _qbSortSkillsByPriority(opts, priority, rng, hasExplicitSeed)
+      : _qbShuffleDeterministic(opts, rng, hasExplicitSeed);
     for (const candidate of orderedOpts) {
       if (valid.length >= need) break;
       if (!valid.includes(candidate)) valid.push(candidate);
@@ -936,7 +969,7 @@ function _qbSolveAbilities(draft, sp, buildProfile, options) {
   }
 }
 
-function _qbFillClassAndSkills(draft, cls, priority, options) {
+function _qbFillClassAndSkills(draft, cls, priority, options, rng = null, hasExplicitSeed = false) {
   const prog = typeof _ensureProgressionDraft === "function" ? _ensureProgressionDraft(draft) : draft.progression;
   draft.classL1.name = cls.name;
 
@@ -958,7 +991,7 @@ function _qbFillClassAndSkills(draft, cls, priority, options) {
   const { count, pool } = typeof classSkillPool === "function" ? classSkillPool(cls) : { count: 0, pool: [] };
   const speciesSkills = typeof creatorSpeciesGrantedSkills === "function" ? creatorSpeciesGrantedSkills(draft) : new Set();
   const validSkills = [...new Set((draft.classL1.skills || []).filter(s => pool.includes(s)))];
-  const orderedPool = _qbSortSkillsByPriority(pool, priority);
+  const orderedPool = _qbSortSkillsByPriority(pool, priority, rng, hasExplicitSeed);
   for (const sk of orderedPool) {
     if (validSkills.length >= count) break;
     if (!validSkills.includes(sk) && !speciesSkills.has(sk)) validSkills.push(sk);
@@ -974,7 +1007,7 @@ function _qbFillClassAndSkills(draft, cls, priority, options) {
   if (toolSpec) {
     const cur = String(draft.classL1.toolChoice || "").trim();
     if (!cur || (toolSpec.options.length && !toolSpec.options.includes(cur))) {
-      draft.classL1.toolChoice = toolSpec.options[0] || "";
+      draft.classL1.toolChoice = _qbPickFromList(toolSpec.options, rng, hasExplicitSeed) || "";
     }
   }
 
@@ -987,7 +1020,7 @@ function _qbFillClassAndSkills(draft, cls, priority, options) {
     if (mc?.skillCount) {
       const sOpts = typeof _creatorMulticlassSkillOptions === "function" ? _creatorMulticlassSkillOptions(e.record) : [];
       if (!e.multiclassSkill || (sOpts.length && !sOpts.includes(e.multiclassSkill))) {
-        const ordered = _qbSortSkillsByPriority(sOpts, priority);
+        const ordered = _qbSortSkillsByPriority(sOpts, priority, rng, hasExplicitSeed);
         const pick = ordered.find(s => !usedSkills.has(s)) || ordered[0] || "";
         if (typeof setCreatorMulticlassChoice === "function") setCreatorMulticlassChoice(draft, e.name, "skill", pick);
         else e.multiclassSkill = pick;
@@ -997,7 +1030,7 @@ function _qbFillClassAndSkills(draft, cls, priority, options) {
     if (mc?.toolCount) {
       const tOpts = typeof _creatorMulticlassToolOptions === "function" ? _creatorMulticlassToolOptions(e.record) : [];
       if (!e.multiclassTool || (tOpts.length && !tOpts.includes(e.multiclassTool))) {
-        const tPick = tOpts[0] || "";
+        const tPick = _qbPickFromList(tOpts, rng, hasExplicitSeed) || "";
         if (typeof setCreatorMulticlassChoice === "function") setCreatorMulticlassChoice(draft, e.name, "tool", tPick);
         else e.multiclassTool = tPick;
       }
@@ -1060,11 +1093,25 @@ function _qbFillBackground(draft, cls, buildProfile, rng, hasExplicitSeed = fals
   let bg = typeof _crFindBackground === "function" ? _crFindBackground(bgState.name) : null;
   if (!bg) {
     const recs = Array.isArray(cls?.quickBuild?.recommendedBackgrounds) ? cls.quickBuild.recommendedBackgrounds : [];
-    for (const recName of recs) {
-      const found = typeof _crFindBackground === "function" ? _crFindBackground(recName) : null;
-      if (found) { bg = found; break; }
+    const validRecs = recs
+      .map(recName => typeof _crFindBackground === "function" ? _crFindBackground(recName) : null)
+      .filter(Boolean);
+    if (hasExplicitSeed && rng) {
+      const recNames = new Set(validRecs.map(b => b.name));
+      const topAbilities = new Set(priority.slice(0, 2));
+      const sMap = _qbSkillAbilityMap();
+      const extraFits = catalog.filter(b =>
+        !recNames.has(b.name)
+        && Array.isArray(b.skills)
+        && b.skills.some(sk => topAbilities.has(sMap[sk]))
+      );
+      const bgPool = validRecs.length
+        ? [...validRecs, ..._qbShuffleDeterministic(extraFits, rng, true).slice(0, 4)]
+        : catalog;
+      bg = _qbPickFromList(bgPool, rng, true) || catalog[0];
+    } else {
+      bg = validRecs[0] || catalog[0];
     }
-    if (!bg) bg = catalog[0];
     bgState.name = bg.name;
   } else {
     bgState.name = bg.name;
@@ -1074,7 +1121,7 @@ function _qbFillBackground(draft, cls, buildProfile, rng, hasExplicitSeed = fals
   const grantedSkills = typeof creatorStep1And2GrantedSkills === "function" ? creatorStep1And2GrantedSkills(draft) : new Map();
   const bgPool = Array.isArray(bg.skills) ? bg.skills : [];
   const validSkills = [...new Set((bgState.skills || []).filter(s => bgPool.includes(s)))];
-  const orderedBgPool = _qbSortSkillsByPriority(bgPool, priority);
+  const orderedBgPool = _qbSortSkillsByPriority(bgPool, priority, rng, hasExplicitSeed);
   for (const sk of orderedBgPool) {
     if (validSkills.length >= 2) break;
     if (!validSkills.includes(sk) && !grantedSkills.has(sk)) validSkills.push(sk);
@@ -1090,7 +1137,7 @@ function _qbFillBackground(draft, cls, buildProfile, rng, hasExplicitSeed = fals
   if (ov) {
     const allSkills = typeof _crAllSkillsList === "function" ? _crAllSkillsList() : [];
     const takenSkills = new Set([...grantedSkills.keys(), ...bgState.skills, ...Object.values(bgState.skillReplacements || {})]);
-    const orderedAllSkills = _qbSortSkillsByPriority(allSkills, priority);
+    const orderedAllSkills = _qbSortSkillsByPriority(allSkills, priority, rng, hasExplicitSeed);
     for (const item of (ov.overlappingSkills || [])) {
       if (!item.needsReplacement) continue;
       const rep = orderedAllSkills.find(s => !takenSkills.has(s)) || orderedAllSkills[0];
@@ -1099,7 +1146,11 @@ function _qbFillBackground(draft, cls, buildProfile, rng, hasExplicitSeed = fals
         takenSkills.add(rep);
       }
     }
-    const allTools = typeof _crAllToolsList === "function" ? _crAllToolsList() : [];
+    const allTools = _qbShuffleDeterministic(
+      typeof _crAllToolsList === "function" ? _crAllToolsList() : [],
+      rng,
+      hasExplicitSeed
+    );
     const takenTools = new Set([
       ...(typeof creatorStep1And2GrantedTools === "function" ? creatorStep1And2GrantedTools(draft).keys() : []),
       ...Object.values(bgState.fixedToolReplacements || {}).map(_qbNorm)
@@ -1112,7 +1163,11 @@ function _qbFillBackground(draft, cls, buildProfile, rng, hasExplicitSeed = fals
         takenTools.add(_qbNorm(rep));
       }
     }
-    const allLangs = typeof _crAllLanguagesList === "function" ? _crAllLanguagesList() : [];
+    const allLangs = _qbShuffleDeterministic(
+      typeof _crAllLanguagesList === "function" ? _crAllLanguagesList() : [],
+      rng,
+      hasExplicitSeed
+    );
     const takenLangs = new Set([
       ...(typeof creatorStep1And2GrantedLanguages === "function" ? creatorStep1And2GrantedLanguages(draft).keys() : []),
       ...Object.values(bgState.fixedLanguageReplacements || {}).map(_qbNorm)
@@ -1136,6 +1191,7 @@ function _qbFillBackground(draft, cls, buildProfile, rng, hasExplicitSeed = fals
     const bucket = isLang ? bgState.selectedLanguages : bgState.selectedTools;
     const usedSet = isLang ? usedLangs : usedTools;
     const opts = Array.isArray(spec.options) ? spec.options : [];
+    const orderedChoiceOpts = _qbShuffleDeterministic(opts, rng, hasExplicitSeed);
     const optSet = opts.length ? new Set(opts.map(_qbNorm)) : null;
     const existing = Array.isArray(bucket[spec.slotKey])
       ? bucket[spec.slotKey].filter(v => v && (!optSet || optSet.has(_qbNorm(v))))
@@ -1146,12 +1202,12 @@ function _qbFillBackground(draft, cls, buildProfile, rng, hasExplicitSeed = fals
       const k = _qbNorm(v);
       if (!chosenNorm.has(k)) { chosen.push(v); chosenNorm.add(k); usedSet.add(k); }
     }
-    for (const opt of opts) {
+    for (const opt of orderedChoiceOpts) {
       if (chosen.length >= spec.count) break;
       const k = _qbNorm(opt);
       if (!chosenNorm.has(k) && !usedSet.has(k)) { chosen.push(opt); chosenNorm.add(k); usedSet.add(k); }
     }
-    for (const opt of opts) {
+    for (const opt of orderedChoiceOpts) {
       if (chosen.length >= spec.count) break;
       const k = _qbNorm(opt);
       if (!chosenNorm.has(k)) { chosen.push(opt); chosenNorm.add(k); usedSet.add(k); }
@@ -1237,6 +1293,7 @@ function _qbFillFeatSubChoices(draft, feat, targetObj, priority, mode, excludeAs
     const profSkills = typeof creatorDraftProficientSkills === "function" ? creatorDraftProficientSkills(draft) : new Set();
     const isSkillLike = _qbNorm(fMeta.choiceLabel).includes("skill");
     const cKind = String(feat.choiceSpec?.kind || (feat.effects || []).find(e => e && e.type === "combatOptionGrant")?.kind || "");
+    let scoredCombat = null;
     if (cKind === "lightsaberForms" || cKind === "lightsaberForm") {
       const formMap = new Map((typeof _crLightsaberFormsCatalog === "function" ? _crLightsaberFormsCatalog() : []).map(x => [_qbNorm(x.name), x]));
       const step5 = typeof creatorStep5Spec === "function" ? creatorStep5Spec(draft) : null;
@@ -1246,31 +1303,32 @@ function _qbFillFeatSubChoices(draft, feat, targetObj, priority, mode, excludeAs
         return typeof _checkCreatorCombatOptionNonChain !== "function" || _checkCreatorCombatOptionNonChain(draft, step5, rec);
       });
       if (legalForms.length) opts = legalForms;
-      opts = [...opts].sort((a, b) => {
-        const ra = formMap.get(_qbNorm(a));
-        const rb = formMap.get(_qbNorm(b));
-        return _qbScoreLightsaberForm(rb, draft, null, null) - _qbScoreLightsaberForm(ra, draft, null, null) || a.localeCompare(b);
-      });
+      scoredCombat = opts
+        .map(v => ({ v, sc: _qbScoreLightsaberForm(formMap.get(_qbNorm(v)), draft, buildProfile, null) }))
+        .sort((a, b) => b.sc - a.sc || a.v.localeCompare(b.v));
+      opts = scoredCombat.map(x => x.v);
     } else if (cKind === "fightingStyles" || cKind === "fightingStyle") {
       const styleMap = new Map((typeof _crFightingStylesCatalog === "function" ? _crFightingStylesCatalog() : []).map(x => [_qbNorm(x.name), x]));
-      opts = [...opts].sort((a, b) => {
-        const ra = styleMap.get(_qbNorm(a));
-        const rb = styleMap.get(_qbNorm(b));
-        return _qbScoreFightingStyle(rb, draft, null, null) - _qbScoreFightingStyle(ra, draft, null, null) || a.localeCompare(b);
-      });
+      scoredCombat = opts
+        .map(v => ({ v, sc: _qbScoreFightingStyle(styleMap.get(_qbNorm(v)), draft, buildProfile, null) }))
+        .sort((a, b) => b.sc - a.sc || a.v.localeCompare(b.v));
+      opts = scoredCombat.map(x => x.v);
     } else if (cKind === "fightingMasteries" || cKind === "fightingMastery") {
       const masteryMap = new Map((typeof _crFightingMasteriesCatalog === "function" ? _crFightingMasteriesCatalog() : []).map(x => [_qbNorm(x.name), x]));
-      opts = [...opts].sort((a, b) => {
-        const ra = masteryMap.get(_qbNorm(a));
-        const rb = masteryMap.get(_qbNorm(b));
-        return _qbScoreFightingMastery(rb, draft, null, null) - _qbScoreFightingMastery(ra, draft, null, null) || a.localeCompare(b);
-      });
+      scoredCombat = opts
+        .map(v => ({ v, sc: _qbScoreFightingMastery(masteryMap.get(_qbNorm(v)), draft, buildProfile, null) }))
+        .sort((a, b) => b.sc - a.sc || a.v.localeCompare(b.v));
+      opts = scoredCombat.map(x => x.v);
     }
-    const ordered = isSkillLike ? _qbSortSkillsByPriority(opts, priority) : opts;
+    const ordered = isSkillLike
+      ? _qbSortSkillsByPriority(opts, priority, rng, hasExplicitSeed)
+      : (scoredCombat ? opts : _qbShuffleDeterministic(opts, rng, hasExplicitSeed));
 
     if (fMeta.choiceCount === 1) {
       if (!targetObj.featChoice || !opts.includes(targetObj.featChoice)) {
-        const pick = (isSkillLike ? ordered.find(v => !profSkills.has(v)) : null) || ordered[0];
+        const pick = scoredCombat
+          ? (_qbPickTopK(scoredCombat, rng, hasExplicitSeed, 2)?.v || ordered[0])
+          : ((isSkillLike ? ordered.find(v => !profSkills.has(v)) : null) || ordered[0]);
         targetObj.featChoice = pick || "";
       }
     } else {
@@ -1359,16 +1417,21 @@ function _qbPickArchetypes(draft, rng, hasExplicitSeed) {
     if (!arch) {
       const pool = typeof _crArchetypesForClass === "function" ? _crArchetypesForClass(e.name) : [];
       if (pool.length) {
-        const scored = pool.map(a => {
-          let sc = 0;
-          if (a.source === "Player's Handbook") sc += 10;
-          else if (a.source === "Expanded Content") sc += 5;
-          const hasComp = (a.effects || []).some(ef => ef && ef.type === "companionGrant");
-          if (!hasComp) sc += 2;
-          return { a, sc };
-        }).sort((x, y) => y.sc - x.sc || x.a.name.localeCompare(y.a.name));
-        const topN = hasExplicitSeed ? Math.min(scored.length, 6) : 1;
-        arch = scored[_qbPickIndex(topN, rng)].a;
+        if (hasExplicitSeed && rng) {
+          const nonComp = pool.filter(a => !(a.effects || []).some(ef => ef && ef.type === "companionGrant"));
+          const archPool = nonComp.length ? nonComp : pool;
+          arch = archPool[_qbPickIndex(archPool.length, rng)];
+        } else {
+          const scored = pool.map(a => {
+            let sc = 0;
+            if (a.source === "Player's Handbook") sc += 10;
+            else if (a.source === "Expanded Content") sc += 5;
+            const hasComp = (a.effects || []).some(ef => ef && ef.type === "companionGrant");
+            if (!hasComp) sc += 2;
+            return { a, sc };
+          }).sort((x, y) => y.sc - x.sc || x.a.name.localeCompare(y.a.name));
+          arch = scored[0].a;
+        }
         prog.archetypes[e.name] = arch.name;
       }
     } else {
@@ -1379,7 +1442,7 @@ function _qbPickArchetypes(draft, rng, hasExplicitSeed) {
   return chosenByClass;
 }
 
-function _qbFillArchetypeChoices(draft, priority) {
+function _qbFillArchetypeChoices(draft, priority, rng = null, hasExplicitSeed = false) {
   const prog = typeof _ensureProgressionDraft === "function" ? _ensureProgressionDraft(draft) : draft.progression;
   const archClasses = typeof creatorArchetypeClasses === "function" ? creatorArchetypeClasses(draft) : [];
   for (const e of archClasses) {
@@ -1399,7 +1462,9 @@ function _qbFillArchetypeChoices(draft, priority) {
           const rawVal = prog.archetypeChoices[fKey];
           const curArr = Array.isArray(rawVal) ? rawVal.filter(v => opts.includes(v)) : (rawVal && opts.includes(rawVal) ? [rawVal] : []);
           const valid = [...new Set(curArr)];
-          const ordered = spc.kind === "skill" ? _qbSortSkillsByPriority(opts, priority) : opts;
+          const ordered = spc.kind === "skill"
+            ? _qbSortSkillsByPriority(opts, priority, rng, hasExplicitSeed)
+            : _qbShuffleDeterministic(opts, rng, hasExplicitSeed);
           for (const opt of ordered) {
             if (valid.length >= need) break;
             if (!valid.includes(opt)) valid.push(opt);
@@ -1731,18 +1796,15 @@ function _qbScoreEquipmentItem(item, draft, buildProfile, scores, cls) {
   return 1;
 }
 
-function _qbPickBestSubChoice(seg, draft, buildProfile, scores, cls) {
+function _qbPickBestSubChoice(seg, draft, buildProfile, scores, cls, rng = null, hasExplicitSeed = false) {
   const opts = Array.isArray(seg?.options) ? seg.options : [];
   if (!opts.length) return { name: "", score: 0, item: null };
-  let best = null;
-  for (const optName of opts) {
+  const scored = opts.map(optName => {
     const item = typeof _crFindEquipment === "function" ? _crFindEquipment(optName) : null;
     const sc = item ? _qbScoreEquipmentItem(item, draft, buildProfile, scores, cls) : 0;
-    if (!best || sc > best.score || (sc === best.score && optName.localeCompare(best.name) < 0)) {
-      best = { name: optName, score: sc, item };
-    }
-  }
-  return best || { name: opts[0], score: 0, item: null };
+    return { name: optName, score: sc, sc, item };
+  }).sort((a, b) => b.sc - a.sc || a.name.localeCompare(b.name));
+  return _qbPickTopK(scored, rng, hasExplicitSeed, 1) || { name: opts[0], score: 0, item: null };
 }
 
 function _qbScoreEquipmentClause(clause, draft, slotPrefix, buildProfile, scores, cls) {
@@ -1826,7 +1888,7 @@ function _qbExtractLoadoutSummary(items) {
   });
 }
 
-function _qbFillEquipment(draft, cls, buildProfile) {
+function _qbFillEquipment(draft, cls, buildProfile, rng = null, hasExplicitSeed = false) {
   const gear = typeof _ensureGearDraft === "function" ? _ensureGearDraft(draft) : draft.gear;
   const chosenItems = [];
   if (draft.background?.equipmentMode === "wealth") {
@@ -1848,20 +1910,18 @@ function _qbFillEquipment(draft, cls, buildProfile) {
         validIdx = curIdx;
       } else {
         // Score every choice option against buildProfile + resolved scores
-        let bestIdx = 0;
-        let bestScore = -Infinity;
-        for (let i = 0; i < line.options.length; i++) {
-          const sc = _qbScoreEquipmentClause(
-            line.options[i].label,
+        const scoredChoices = line.options.map((opt, i) => ({
+          idx: i,
+          sc: _qbScoreEquipmentClause(
+            opt.label,
             draft,
             "l" + line.lineIndex + "o" + i,
             buildProfile,
             scores,
             cls
-          );
-          if (sc > bestScore) { bestScore = sc; bestIdx = i; }
-        }
-        validIdx = bestIdx;
+          )
+        })).sort((a, b) => b.sc - a.sc || a.idx - b.idx);
+        validIdx = _qbPickTopK(scoredChoices, rng, hasExplicitSeed, 1)?.idx ?? 0;
       }
       gear.packChoices[line.lineIndex] = validIdx;
       clause = line.options[validIdx].label;
@@ -1871,7 +1931,7 @@ function _qbFillEquipment(draft, cls, buildProfile) {
       slotPrefix = "l" + line.lineIndex;
     }
     if (clause) {
-      _qbFillEquipmentSubChoices(draft, gear, clause, slotPrefix, buildProfile, scores, cls, chosenItems);
+      _qbFillEquipmentSubChoices(draft, gear, clause, slotPrefix, buildProfile, scores, cls, chosenItems, rng, hasExplicitSeed);
     }
   }
   const bg = typeof _crFindBackground === "function" ? _crFindBackground(draft.background?.name) : null;
@@ -1893,11 +1953,12 @@ function _qbFillEquipment(draft, cls, buildProfile) {
       if (cur && gr.options.includes(cur) && (!usedBgChoices || !usedBgChoices.has(cur))) {
         pickedName = cur;
       } else {
-        pickedName = gr.options.find(o => profSet.has(_qbNorm(o)) && (!usedBgChoices || !usedBgChoices.has(o)))
-          || (gr.defaultValue && gr.options.includes(gr.defaultValue) && (!usedBgChoices || !usedBgChoices.has(gr.defaultValue)) ? gr.defaultValue : "")
-          || gr.options.find(o => !usedBgChoices || !usedBgChoices.has(o))
+        const orderedBgGear = _qbShuffleDeterministic(gr.options, rng, hasExplicitSeed);
+        pickedName = orderedBgGear.find(o => profSet.has(_qbNorm(o)) && (!usedBgChoices || !usedBgChoices.has(o)))
+          || (!hasExplicitSeed && gr.defaultValue && gr.options.includes(gr.defaultValue) && (!usedBgChoices || !usedBgChoices.has(gr.defaultValue)) ? gr.defaultValue : "")
+          || orderedBgGear.find(o => !usedBgChoices || !usedBgChoices.has(o))
           || gr.defaultValue
-          || gr.options[0];
+          || orderedBgGear[0];
         gear.subChoices[gr.slotKey] = pickedName;
       }
       if (pickedName) {
@@ -1910,7 +1971,7 @@ function _qbFillEquipment(draft, cls, buildProfile) {
   return _qbExtractLoadoutSummary(chosenItems);
 }
 
-function _qbFillEquipmentSubChoices(draft, gear, clause, slotPrefix, buildProfile, scores, cls, chosenItems) {
+function _qbFillEquipmentSubChoices(draft, gear, clause, slotPrefix, buildProfile, scores, cls, chosenItems, rng = null, hasExplicitSeed = false) {
   if (typeof decomposeEquipmentClause !== "function") return;
   const segs = decomposeEquipmentClause(clause, draft, slotPrefix) || [];
   for (const seg of segs) {
@@ -1924,7 +1985,7 @@ function _qbFillEquipmentSubChoices(draft, gear, clause, slotPrefix, buildProfil
     if (cur && seg.options.includes(cur)) {
       pickedName = cur;
     } else {
-      pickedName = _qbPickBestSubChoice(seg, draft, buildProfile, scores, cls).name || seg.defaultValue || seg.options[0];
+      pickedName = _qbPickBestSubChoice(seg, draft, buildProfile, scores, cls, rng, hasExplicitSeed).name || seg.defaultValue || seg.options[0];
       gear.subChoices[seg.slotKey] = pickedName;
     }
     const resolved = typeof _crFindEquipment === "function" ? _crFindEquipment(pickedName) : null;
@@ -1936,7 +1997,7 @@ function _qbFillEquipmentSubChoices(draft, gear, clause, slotPrefix, buildProfil
    Step 5: Class Feature Choices, Customizations, Combat Options & Powers
    ============================================================================ */
 
-function _qbFillClassFeatureChoices(draft, cls, priority) {
+function _qbFillClassFeatureChoices(draft, cls, priority, rng = null, hasExplicitSeed = false) {
   const prog = typeof _ensureProgressionDraft === "function" ? _ensureProgressionDraft(draft) : draft.progression;
   if (!prog.classChoices || typeof prog.classChoices !== "object") {
     prog.classChoices = { forceAffinity: "", channelForceChoice: "", classChoice: "", signaturePower: "" };
@@ -1953,15 +2014,16 @@ function _qbFillClassFeatureChoices(draft, cls, priority) {
       : (it.kind === "channelForceChoice" ? "channelForceChoice" : "classChoice");
     if (prog.classChoices[field] && opts.includes(prog.classChoices[field])) continue;
     if (field === "classChoice") {
-      prog.classChoices[field] = priority.find(ab => opts.includes(ab)) || opts[0];
+      prog.classChoices[field] = priority.find(ab => opts.includes(ab)) || _qbPickFromList(opts, rng, hasExplicitSeed);
     } else if (field === "forceAffinity") {
       const prefAlign = _qbNorm(cls?.quickBuild?.preferredForceAlignment);
       if (prefAlign === "light" && opts.includes("Ashla")) prog.classChoices[field] = "Ashla";
       else if (prefAlign === "dark" && opts.includes("Bogan")) prog.classChoices[field] = "Bogan";
+      else if (hasExplicitSeed && rng) prog.classChoices[field] = _qbPickFromList(opts, rng, true);
       else if (opts.includes("Bendu")) prog.classChoices[field] = "Bendu";
       else prog.classChoices[field] = opts[0];
     } else {
-      prog.classChoices[field] = opts[0];
+      prog.classChoices[field] = _qbPickFromList(opts, rng, hasExplicitSeed);
     }
   }
 }
@@ -1971,7 +2033,7 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
   const prog = typeof _ensureProgressionDraft === "function" ? _ensureProgressionDraft(draft) : draft.progression;
 
   // 1. Class Feature Choices first (Force Affinity, Channel the Force, L20 Capstones)
-  _qbFillClassFeatureChoices(draft, cls, priority);
+  _qbFillClassFeatureChoices(draft, cls, priority, rng, hasExplicitSeed);
 
   // 2. Class Customizations (per-class pools)
   let spec = typeof creatorStep5Spec === "function" ? creatorStep5Spec(draft) : null;
@@ -2121,9 +2183,31 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
 
   // Recompute Step 5 spec after class options (some options grant styles/masteries/forms/maneuvers)
   spec = creatorStep5Spec(draft);
-  const grantedPoolFor = poolKey => (typeof _creatorGrantedPoolValuesFromClassOptionChoices === "function"
-    ? _creatorGrantedPoolValuesFromClassOptionChoices(draft, poolKey)
-    : []);
+  const grantedPoolFor = poolKey => {
+    const out = typeof _creatorGrantedPoolValuesFromClassOptionChoices === "function"
+      ? [..._creatorGrantedPoolValuesFromClassOptionChoices(draft, poolKey)]
+      : [];
+    if (typeof buildCreatorCharacter === "function") {
+      const probeDraft = _qbCloneDraft(draft);
+      if (probeDraft?.powersAndOptions && Array.isArray(probeDraft.powersAndOptions[poolKey])) {
+        probeDraft.powersAndOptions[poolKey] = [];
+      }
+      const probe = buildCreatorCharacter(probeDraft);
+      const ownedMap = { fightingStyles: "styles", fightingMasteries: "masteries", lightsaberForms: "forms", maneuvers: "maneuvers" };
+      const ownedKey = ownedMap[poolKey];
+      const fixedFromOwned = (ownedKey && probe && typeof ownedCombatOptions === "function")
+        ? (ownedCombatOptions(probe.profile, probe.session)?.[ownedKey] || []).map(x => typeof x === "string" ? x : x?.name).filter(Boolean)
+        : [];
+      const fixedList = [
+        ...(Array.isArray(probe?.session?.[poolKey]) ? probe.session[poolKey] : []),
+        ...(Array.isArray(fixedFromOwned) ? fixedFromOwned : [])
+      ];
+      for (const nm of fixedList) {
+        if (nm && !out.some(x => _qbNorm(x) === _qbNorm(nm))) out.push(nm);
+      }
+    }
+    return out;
+  };
 
   const fillSinglePickCombatPool = ({ capKey, poolKey, kind, getCatalog, scoreEntry, refreshSpec = false }) => {
     const cap = spec[capKey];
@@ -2222,6 +2306,36 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
     }
   }
 
+  // 6a. Resolve deferred archetype knownManeuvers choices (e.g. Maneuver Versatility) now that maneuvers are known
+  if (typeof archetypeFeatureChoiceSpecs === "function" && typeof creatorArchetypeClasses === "function") {
+    const archClasses = creatorArchetypeClasses(draft);
+    const knownManPool = [...new Set([...(pState.maneuvers || []), ...grantedPoolFor("maneuvers")])];
+    for (const e of archClasses) {
+      const arch = typeof _crFindArchetype === "function" ? _crFindArchetype(prog.archetypes?.[e.name], e.name) : null;
+      if (!arch) continue;
+      const fakeSession = { archetypeFeatureChoices: prog.archetypeChoices || {} };
+      const specs = archetypeFeatureChoiceSpecs(arch, e.levels, fakeSession) || [];
+      for (const spc of specs) {
+        if (spc.kind !== "knownManeuvers") continue;
+        const opts = Array.isArray(spc.options) ? spc.options : [];
+        if (!opts.length) continue;
+        const need = Math.max(1, Number(spc.count) || 1);
+        const fKey = spc.featureName || spc.key || "";
+        if (!fKey) continue;
+        const rawVal = prog.archetypeChoices?.[fKey];
+        const curArr = Array.isArray(rawVal) ? rawVal.filter(v => opts.includes(v)) : (rawVal && opts.includes(rawVal) ? [rawVal] : []);
+        const valid = [...new Set(curArr)];
+        const knownOpts = _qbShuffleDeterministic(knownManPool.filter(m => opts.includes(m)), rng, hasExplicitSeed);
+        const fallbackOpts = _qbShuffleDeterministic(opts, rng, hasExplicitSeed);
+        for (const cand of [...knownOpts, ...fallbackOpts]) {
+          if (valid.length >= need) break;
+          if (!valid.includes(cand)) valid.push(cand);
+        }
+        prog.archetypeChoices[fKey] = valid.slice(0, need);
+      }
+    }
+  }
+
   // 6b. Resolve any nested combatOptionChoices via combatOptionGrantSpec
   if (typeof creatorStep5NestedCombatOptionSpecs === "function") {
     const nestedCombat = creatorStep5NestedCombatOptionSpecs(draft);
@@ -2231,16 +2345,22 @@ function _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadou
       const cur = [...item.picks];
       const remPool = item.pool.filter(opt => !cur.some(x => _qbNorm(x) === _qbNorm(opt)));
       if (item.spec?.kind === "knownManeuvers") {
-        remPool.sort((a, b) => {
-          const rA = manMap.get(_qbNorm(a));
-          const rB = manMap.get(_qbNorm(b));
-          const sA = rA ? _qbScoreManeuver(rA, draft, buildProfile, loadoutSummary, priority) : 0;
-          const sB = rB ? _qbScoreManeuver(rB, draft, buildProfile, loadoutSummary, priority) : 0;
-          return sB - sA || a.localeCompare(b);
-        });
-      }
-      while (cur.length < item.count && remPool.length) {
-        cur.push(remPool.shift());
+        const scoredRem = remPool.map(opt => {
+          const rec = manMap.get(_qbNorm(opt));
+          return { opt, sc: rec ? _qbScoreManeuver(rec, draft, buildProfile, loadoutSummary, priority) : 0 };
+        }).sort((a, b) => b.sc - a.sc || a.opt.localeCompare(b.opt));
+        while (cur.length < item.count && scoredRem.length) {
+          const pick = _qbPickTopK(scoredRem, rng, hasExplicitSeed, 2);
+          if (!pick) break;
+          cur.push(pick.opt);
+          const idx = scoredRem.indexOf(pick);
+          if (idx >= 0) scoredRem.splice(idx, 1);
+        }
+      } else {
+        const orderedRem = _qbShuffleDeterministic(remPool, rng, hasExplicitSeed);
+        while (cur.length < item.count && orderedRem.length) {
+          cur.push(orderedRem.shift());
+        }
       }
       if (typeof setCreatorCombatOptionChoices === "function") {
         setCreatorCombatOptionChoices(draft, item.storageKey, cur);
@@ -2770,7 +2890,8 @@ function _qbRunPipeline(partialDraft = null, options = {}) {
     cls = typeof _crFindClass === "function" ? _crFindClass(startRaw?.name) : null;
   }
   if (!cls) {
-    cls = classCatalog[hasExplicitSeed ? _qbPickIndex(classCatalog.length, rng) : 0];
+    const classRng = hasExplicitSeed ? rng : _qbCreateRng(_qbNextAutoSeed());
+    cls = classCatalog[_qbPickIndex(classCatalog.length, classRng)];
   }
   draft.classL1.name = cls.name;
 
@@ -2795,22 +2916,22 @@ function _qbRunPipeline(partialDraft = null, options = {}) {
 
   // 4. Species, Heritage, Traits & Identity (deferring flexible Species ASI to Step 5)
   const sp = _qbPickSpecies(draft, buildProfile, rng, hasExplicitSeed);
-  _qbFillSpeciesHeritageAndTraits(draft, sp, priority, totalLevel, rng);
+  _qbFillSpeciesHeritageAndTraits(draft, sp, priority, totalLevel, rng, hasExplicitSeed);
   _qbFillIdentity(draft, sp, rng);
 
   // 5. Co-Optimized Point Buy + Species ASI Breakpoint Solver
   _qbSolveAbilities(draft, sp, buildProfile, internalOpts);
 
   // 6. Class Skills, Background, Background Feat & Archetype Choices
-  _qbFillClassAndSkills(draft, cls, priority, internalOpts);
+  _qbFillClassAndSkills(draft, cls, priority, internalOpts, rng, hasExplicitSeed);
   _qbFillBackground(draft, cls, buildProfile, rng, hasExplicitSeed);
-  _qbFillArchetypeChoices(draft, priority);
+  _qbFillArchetypeChoices(draft, priority, rng, hasExplicitSeed);
 
   // 7. Cumulative Level-Up ASI / Half-Feat / Synergy Feat Slots
   _qbFillAsiSlots(draft, buildProfile, rng, hasExplicitSeed);
 
   // 8. Synergistic Starting Equipment & loadoutSummary (Moved Before Step 5)
-  const loadoutSummary = withEffectCache(() => _qbFillEquipment(draft, cls, buildProfile));
+  const loadoutSummary = withEffectCache(() => _qbFillEquipment(draft, cls, buildProfile, rng, hasExplicitSeed));
 
   // 9. Step 5 Powers, Customizations, Combat Options, Expertise & Class Feature Choices
   _qbFillStep5PowersAndOptions(draft, cls, priority, buildProfile, loadoutSummary, rng, hasExplicitSeed);
@@ -3160,7 +3281,7 @@ function quickBuildFillPage(partialDraft = null, stepNum = null, options = {}) {
     if (opts.species && !String(draft.species.name || "").trim()) draft.species.name = String(opts.species).trim();
     const totalLevel = typeof creatorTotalLevel === "function" ? creatorTotalLevel(draft) : 1;
     const sp = _qbPickSpecies(draft, buildProfile, rng, hasExplicitSeed);
-    _qbFillSpeciesHeritageAndTraits(draft, sp, buildProfile.statPriority, totalLevel, rng);
+    _qbFillSpeciesHeritageAndTraits(draft, sp, buildProfile.statPriority, totalLevel, rng, hasExplicitSeed);
     _qbFillIdentity(draft, sp, rng);
     _qbFillSpeciesAsiOnly(draft, sp, buildProfile);
   } else if (targetStep === 2) {
@@ -3172,7 +3293,8 @@ function quickBuildFillPage(partialDraft = null, stepNum = null, options = {}) {
       cls = _crFindClass(startRaw?.name);
     }
     if (!cls && classCatalog.length) {
-      cls = classCatalog[hasExplicitSeed ? _qbPickIndex(classCatalog.length, rng) : 0];
+      const classRng = hasExplicitSeed ? rng : _qbCreateRng(_qbNextAutoSeed());
+      cls = classCatalog[_qbPickIndex(classCatalog.length, classRng)];
     }
     if (cls) {
       draft.classL1.name = cls.name;
@@ -3180,7 +3302,7 @@ function quickBuildFillPage(partialDraft = null, stepNum = null, options = {}) {
         ? _crFindArchetype(draft.progression?.archetypes?.[cls.name], cls.name)
         : null;
       buildProfile = _qbDeriveBuildProfile(draft, cls, primaryArch, rng, hasExplicitSeed);
-      _qbFillClassAndSkills(draft, cls, buildProfile.statPriority, internalOpts);
+      _qbFillClassAndSkills(draft, cls, buildProfile.statPriority, internalOpts, rng, hasExplicitSeed);
     }
   } else if (targetStep === 3) {
     const sp = typeof _crFindSpecies === "function" ? _crFindSpecies(draft.species?.name) : null;
@@ -3211,7 +3333,7 @@ function quickBuildFillPage(partialDraft = null, stepNum = null, options = {}) {
     const chosenArchs = _qbPickArchetypes(draft, rng, hasExplicitSeed);
     primaryArch = (cls && chosenArchs[cls.name]) || primaryArch;
     buildProfile = _qbDeriveBuildProfile(draft, cls, primaryArch, rng, hasExplicitSeed);
-    _qbFillArchetypeChoices(draft, buildProfile.statPriority);
+    _qbFillArchetypeChoices(draft, buildProfile.statPriority, rng, hasExplicitSeed);
   } else if (targetStep === 8) {
     _qbFillAsiSlots(draft, buildProfile, rng, hasExplicitSeed);
   } else if (targetStep === 5) {
@@ -3219,7 +3341,7 @@ function quickBuildFillPage(partialDraft = null, stepNum = null, options = {}) {
     _qbFillStep5PowersAndOptions(draft, cls, buildProfile.statPriority, buildProfile, loadoutSummary, rng, hasExplicitSeed);
   } else if (targetStep === 6) {
     if (cls && draft.background?.equipmentMode !== "wealth") {
-      loadoutSummary = _qbFillEquipment(draft, cls, buildProfile);
+      loadoutSummary = _qbFillEquipment(draft, cls, buildProfile, rng, hasExplicitSeed);
     }
   }
 

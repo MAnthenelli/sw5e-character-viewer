@@ -8694,6 +8694,10 @@ const SW5E_POWERS = [
   {
     "name": "Force Enlightenment",
     "type": "Force",
+    "excludeCreatureTypes": [
+      "droid",
+      "construct"
+    ],
     "level": 2,
     "alignment": "Light",
     "castingPeriod": "Action",
@@ -13727,6 +13731,58 @@ const SW5E_POWERS = [
           }
         },
         "scaledText": "Opaque fire wall (60×20×1 ft or 20-ft-diameter ring): chosen hot side deals {damage} energy (no save) to creatures entering the wall or ending their turn inside it or within 10 ft of the hot side; other side deals no damage."
+      },
+      {
+        "type": "deployableObject",
+        "id": "greater-pyrokinesis",
+        "name": "Greater Pyrokinesis",
+        "category": "barrier",
+        "ac": null,
+        "acFormula": null,
+        "maxHp": null,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "none",
+        "maxInstancesFormula": "1",
+        "overflowPolicy": "replace-oldest",
+        "duration": "Concentration, up to 1 minute",
+        "concentrationLinked": true,
+        "shortRestPolicy": "expire",
+        "longRestPolicy": "expire",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "modes": [
+          {
+            "id": "straight-wall",
+            "label": "Straight Wall",
+            "footprint": "Up to 60 ft long, 20 ft high, 1 ft thick",
+            "cover": "Opaque",
+            "summary": "Opaque straight wall of Force-enhanced fire on a solid surface; one chosen side radiates heat up to 10 ft."
+          },
+          {
+            "id": "ringed-wall",
+            "label": "Ringed Wall",
+            "footprint": "Up to 20-ft diameter, 20 ft high, 1 ft thick",
+            "cover": "Opaque",
+            "summary": "Opaque ringed wall of Force-enhanced fire on a solid surface; one chosen side radiates heat up to 10 ft."
+          }
+        ],
+        "zeroHpEffect": "",
+        "interactions": [],
+        "note": "Opaque wall of Force-enhanced fire on a solid surface within 120 ft. When it appears, creatures inside make a Dexterity saving throw vs. DC {forceDC}, taking 5d8 energy damage on a failed save, or half on a succeeded save. Chosen hot side deals 5d8 energy damage (no save) to creatures entering the wall for the first time on a turn or ending their turn inside it or within 10 ft of that side; the other side deals no damage.",
+        "castScaling": {
+          "damage": {
+            "mode": "upcast_dice",
+            "baseLevel": 4,
+            "baseCount": 5,
+            "dieSize": 8,
+            "dicePerStep": 1
+          }
+        },
+        "scaledNote": "Opaque wall of Force-enhanced fire on a solid surface within 120 ft. When it appears, creatures inside make a Dexterity saving throw vs. DC {forceDC}, taking {damage} energy damage on a failed save, or half on a succeeded save. Chosen hot side deals {damage} energy damage (no save) to creatures entering the wall for the first time on a turn or ending their turn inside it or within 10 ft of that side; the other side deals no damage."
       }
     ],
     "combat": {
@@ -16951,6 +17007,36 @@ const SW5E_POWERS = [
           "anchor": "permanent"
         },
         "note": "Medium or smaller creature on a pillar (can choose to fail Dexterity save) pinned against a ceiling or obstacle takes 6d6 kinetic damage and is Restrained until it escapes (action Strength or Dexterity check vs DC {forceDC}; must move off or fall off pillar on success)."
+      },
+      {
+        "type": "deployableObject",
+        "id": "eruption",
+        "name": "Eruption Pillar",
+        "category": "fortification",
+        "ac": 5,
+        "acFormula": null,
+        "maxHp": 30,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [
+          "poison",
+          "psychic"
+        ],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "auto-fail-str-dex-con",
+        "maxInstancesFormula": "6 + 2 * max(0, slotLevel - 6)",
+        "overflowPolicy": "stack",
+        "duration": "Instantaneous (permanent until destroyed)",
+        "concentrationLinked": false,
+        "shortRestPolicy": "keep",
+        "longRestPolicy": "keep",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "modes": [],
+        "zeroHpEffect": "Crumbles into 10-ft radius difficult terrain rubble (each 5-ft-diameter portion requires at least 1 minute to clear by hand).",
+        "interactions": [],
+        "note": "5-ft-diameter, up to 30-ft-tall stone pillar within 120 ft (up to 6 pillars). Ground under a Medium or smaller creature forces a Dexterity saving throw vs DC {forceDC} (can choose to fail) or lifted. If prevented from reaching full height by a ceiling or obstacle, creature takes 6d6 kinetic damage and is Restrained (action Strength or Dexterity check vs DC {forceDC} to escape, then must move off or fall off pillar)."
       }
     ],
     "combat": {
@@ -17915,6 +18001,48 @@ const SW5E_POWERS = [
         "surface": "combat.special",
         "title": "Wall of Light",
         "text": "Conjured wall (up to 100×20×5 ft straight or 60-ft-diameter × 20×5 ft ring): three-quarters cover, difficult terrain, and 6d10 force on first entry/turn or start of turn (Dexterity save half)."
+      },
+      {
+        "type": "deployableObject",
+        "id": "wall-of-light",
+        "name": "Wall of Light",
+        "category": "barrier",
+        "ac": null,
+        "acFormula": null,
+        "maxHp": null,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "none",
+        "maxInstancesFormula": "1",
+        "overflowPolicy": "replace-oldest",
+        "duration": "Concentration, up to 10 minutes",
+        "concentrationLinked": true,
+        "shortRestPolicy": "expire",
+        "longRestPolicy": "expire",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "modes": [
+          {
+            "id": "straight-wall",
+            "label": "Straight Wall",
+            "footprint": "Up to 100 ft long, 20 ft high, 5 ft thick",
+            "cover": "Three-quarters cover",
+            "summary": "Straight wall of light side Force energy; provides three-quarters cover and its space is difficult terrain."
+          },
+          {
+            "id": "ringed-wall",
+            "label": "Ringed Wall",
+            "footprint": "Up to 60-ft diameter, 20 ft high, 5 ft thick",
+            "cover": "Three-quarters cover",
+            "summary": "Ringed wall of light side Force energy; provides three-quarters cover and its space is difficult terrain."
+          }
+        ],
+        "zeroHpEffect": "",
+        "interactions": [],
+        "note": "Light side Force energy wall within 90 ft; three-quarters cover and difficult terrain. A creature entering the wall's area for the first time on a turn or starting its turn there makes a Dexterity saving throw vs. DC {forceDC}, taking 6d10 force damage on a failed save, or half as much on a succeeded save."
       }
     ],
     "combat": {
@@ -25286,6 +25414,77 @@ const SW5E_POWERS = [
           }
         },
         "scaledText": "Designated creature activates pack (reaction if in space, bonus action within 5 ft) for {healing}{techModTerm} HP{packOption}; pack is consumed (no droids/constructs)."
+      },
+      {
+        "type": "deployableObject",
+        "id": "bacta-pack",
+        "name": "Bacta Pack",
+        "category": "consumable",
+        "ac": null,
+        "acFormula": null,
+        "maxHp": null,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "none",
+        "maxInstancesFormula": "1 + max(0, slotLevel - 1)",
+        "overflowPolicy": "stack",
+        "duration": "1 minute",
+        "concentrationLinked": false,
+        "shortRestPolicy": "expire",
+        "longRestPolicy": "expire",
+        "chargesMax": 1,
+        "consumeOnZeroCharges": true,
+        "modes": [
+          {
+            "id": "single-pack",
+            "label": "Single Pack",
+            "footprint": "1 space",
+            "cover": "",
+            "summary": "Overcharge (2nd+): increase healing of a single pack by 1d6 per slot level above 1st."
+          },
+          {
+            "id": "multi-pack",
+            "label": "Multi-Pack",
+            "footprint": "1 space each (separate spaces)",
+            "cover": "",
+            "summary": "Overcharge (2nd+): create 1 additional pack in a separate space per slot level above 1st."
+          }
+        ],
+        "zeroHpEffect": "",
+        "interactions": [
+          {
+            "id": "activate-reaction",
+            "label": "Activate Bacta Pack (Reaction)",
+            "actorScope": "any",
+            "actionCost": "reaction",
+            "condition": "Designated creature occupying the pack's space",
+            "effectKind": "heal",
+            "formula": "1d6 + techMod",
+            "excludeCreatureTypes": [
+              "droid",
+              "construct"
+            ],
+            "consumeCharge": 1
+          },
+          {
+            "id": "activate-bonus",
+            "label": "Activate Bacta Pack (Bonus Action)",
+            "actorScope": "any",
+            "actionCost": "bonus",
+            "condition": "Designated creature within 5 feet of the pack",
+            "effectKind": "heal",
+            "formula": "1d6 + techMod",
+            "excludeCreatureTypes": [
+              "droid",
+              "construct"
+            ],
+            "consumeCharge": 1
+          }
+        ],
+        "note": "Luminescent bacta pack created in any space within 60 ft. Designated creature activates it (reaction if occupying its space, bonus action within 5 ft) to regain 1d6{techModTerm} HP and consume the pack. Disintegrates when power ends. No effect on droids or constructs."
       }
     ],
     "combat": {
@@ -27025,6 +27224,66 @@ const SW5E_POWERS = [
           "anchor": "startOfTargetNextTurn"
         },
         "note": "Pitfall success: prone within 5 ft; Snare failed Strength save: restrained until start of its next turn."
+      },
+      {
+        "type": "deployableObject",
+        "id": "fabricate-minor-trap",
+        "name": "Fabricate Minor Trap",
+        "category": "trap",
+        "ac": null,
+        "acFormula": null,
+        "maxHp": null,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "none",
+        "maxInstancesFormula": "techMod",
+        "overflowPolicy": "block",
+        "duration": "Until triggered",
+        "concentrationLinked": false,
+        "shortRestPolicy": "keep",
+        "longRestPolicy": "keep",
+        "chargesMax": 1,
+        "consumeOnZeroCharges": true,
+        "modes": [
+          {
+            "id": "blaster",
+            "label": "Blaster",
+            "footprint": "30-ft-radius sphere",
+            "cover": "",
+            "summary": "Dexterity saving throw: 2d10 energy damage on failed save, half on succeeded save. Overcharge (2nd+): +1d10 damage per slot level above 1st; at 3rd+, targets creatures in a sphere centered on triggering creature within warded area (5-ft radius per 2 slot levels above 1st)."
+          },
+          {
+            "id": "pitfall",
+            "label": "Pitfall",
+            "footprint": "5-ft diameter, 15-ft deep",
+            "cover": "",
+            "summary": "Dexterity saving throw: failed save falls into pitfall, succeeded save falls prone within 5 feet. Cannot be created through manufactured terrain; well-constructed hole lasts after power duration; flying creatures avoid this trap. Overcharge (2nd+): +5 ft depth per slot level above 1st; at 3rd+, +5 ft diameter per 2 slot levels above 1st."
+          },
+          {
+            "id": "snare",
+            "label": "Snare",
+            "footprint": "30-ft-radius sphere",
+            "cover": "",
+            "summary": "Rope, wire, vine, or webs. Strength saving throw (Large or larger has advantage): failed save takes 1d6 kinetic damage and is Restrained until start of its next turn; succeeded save takes half damage and ends its movement. Overcharge (2nd+): +1d6 damage per slot level above 1st; at 3rd+, size advantage shifts up one category per 2 slot levels above 1st."
+          }
+        ],
+        "zeroHpEffect": "",
+        "interactions": [
+          {
+            "id": "trigger-minor-trap",
+            "label": "Trigger Minor Trap",
+            "actorScope": "owner",
+            "actionCost": "reaction",
+            "condition": "Creature you can see enters or moves within warded 30-ft radius sphere",
+            "effectKind": "triggerTrap",
+            "formula": "2d10 energy (Blaster) / 15-ft pit (Pitfall) / 1d6 kinetic (Snare)",
+            "consumeCharge": 1
+          }
+        ],
+        "note": "Manually-operated well-disguised trap warding a 30-ft radius sphere centered on caster. Any creature that cannot see the area when cast must make a Wisdom (Perception) check against DC {techDC} to notice it before entering. Max active instances: {techMod} (minimum 1)."
       }
     ],
     "combat": {
@@ -30827,6 +31086,59 @@ const SW5E_POWERS = [
           "unit": "hour"
         },
         "note": "Creatures starting their turn in or entering the 20-ft cube make a Dexterity saving throw or become Restrained (Action Strength check vs DC {techDC} to break free)."
+      },
+      {
+        "type": "deployableObject",
+        "id": "electromesh",
+        "name": "Electromesh",
+        "category": "restraint",
+        "ac": null,
+        "acFormula": null,
+        "maxHp": null,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "none",
+        "maxInstancesFormula": "1",
+        "overflowPolicy": "replace-oldest",
+        "duration": "Concentration, up to 1 hour",
+        "concentrationLinked": true,
+        "shortRestPolicy": "expire",
+        "longRestPolicy": "expire",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "modes": [
+          {
+            "id": "anchored",
+            "label": "Anchored",
+            "footprint": "20-ft cube",
+            "cover": "",
+            "summary": "Anchored between two solid masses (such as walls); difficult terrain and lightly obscured."
+          },
+          {
+            "id": "layered",
+            "label": "Layered",
+            "footprint": "5-ft depth",
+            "cover": "",
+            "summary": "Layered across a floor, wall, or ceiling with a depth of 5 feet; difficult terrain and lightly obscured."
+          }
+        ],
+        "zeroHpEffect": "Any 5-ft cube exposed to fire burns away in 1 round, dealing 2d4 fire damage to any creature that starts its turn in the fire.",
+        "interactions": [
+          {
+            "id": "escape-mesh",
+            "label": "Escape Electromesh",
+            "actorScope": "any",
+            "actionCost": "action",
+            "condition": "Restrained creature attempts to break free from the mesh",
+            "effectKind": "custom",
+            "formula": "Strength check vs. DC {techDC}",
+            "consumeCharge": 0
+          }
+        ],
+        "note": "20-ft cube of thick adhesive mesh within 60 ft; difficult terrain and lightly obscured. Collapses at start of your next turn unless anchored between two solid masses or layered across a floor, wall, or ceiling (5-ft depth). Dexterity saving throw vs DC {techDC} on start of turn or entry; on a failed save, Restrained while in the mesh or until breaking free. Flammable: any 5-ft cube burns in 1 round, dealing 2d4 fire damage at start of turn."
       }
     ],
     "combat": {
@@ -31083,6 +31395,10 @@ const SW5E_POWERS = [
   {
     "name": "Enhance Droid",
     "type": "Tech",
+    "targetCreatureTypes": [
+      "droid",
+      "construct"
+    ],
     "level": 2,
     "alignment": "",
     "castingPeriod": "Action",
@@ -34458,7 +34774,61 @@ const SW5E_POWERS = [
     ],
     "description": "When you cast this power, you create a trap that will later trigger in response to a certain condition. You must attach it either to a surface (such as a table or a section of floor or wall) or within an object that can be closed or turned on (such as a book, door, or computer terminal) to conceal the trap. The trap can cover an area no larger than 10 feet in diameter. At the GM's discretion, certain actions may cause the trap to break or be rendered inoperative.\n\nThe trap is well disguised, and generally and requires a successful Intelligence (Investigation) check against your tech save DC to be found.\n\nYou decide what triggers the trap when you cast the power, such as entering a certain area or powering on the object. You can further refine the trigger so the trap activates only under certain circumstances or according to physical characteristics (such as height or weight) or creature kind (for example, the trap could be set to go off only droids or gungans). You can also set conditions for creatures that don't trigger the trap, such as those who say a certain password.\n\nYou may only have one instance of this trap active at a time. If you cast another trap before the previous one is triggered, the other trap becomes inert.\n\nWhen you create the trap, choose an explosive trap or a power trap:\n\n***Explosive Trap.*** When triggered, the trap erupts in a 20-foot-radius sphere centered on the trap. The explosion spreads around corners. Each creature in the area must make a Dexterity saving throw. A creature takes 5d8 acid, cold, fire, lightning, or sonic damage on a failed saving throw (your choice when you create the trap), or half as much damage on a successful one.\n\n***Power Trap.*** You can store a prepared tech power of 3rd level or lower in the trap by casting it as part of creating the trap. The trap must target a single creature or an area. The power being stored has no immediate effect when cast in this way. When the trap is triggered, the stored power is cast. If the trap has a target, it targets the creature that triggered the trap. If the power affects an area, the area is centered on that creature. If the power requires concentration, it lasts until the end of its full duration.\n\n***Overcharge Tech.*** When you cast this power using a tech slot of 4th level or higher, the damage of an explosive trap increases by 1d8 for each slot level above 3rd. If you create a power trap, you can store any power of up to the same level as the slot you use for this power.",
     "higherLevel": "",
-    "activeEffects": [],
+    "activeEffects": [
+      {
+        "type": "deployableObject",
+        "id": "fabricate-trap",
+        "name": "Fabricate Trap",
+        "category": "trap",
+        "ac": null,
+        "acFormula": null,
+        "maxHp": null,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "none",
+        "maxInstancesFormula": "1",
+        "overflowPolicy": "replace-oldest",
+        "duration": "Until dispelled or triggered",
+        "concentrationLinked": false,
+        "shortRestPolicy": "keep",
+        "longRestPolicy": "keep",
+        "chargesMax": 1,
+        "consumeOnZeroCharges": true,
+        "modes": [
+          {
+            "id": "explosive-trap",
+            "label": "Explosive Trap",
+            "footprint": "10-ft diameter max (20-ft-radius sphere blast)",
+            "cover": "",
+            "summary": "20-ft-radius sphere centered on trap, spreads around corners. Dexterity saving throw: 5d8 acid, cold, fire, lightning, or sonic damage (chosen on creation) on failed save, half on succeeded save. Overcharge (4th+): +1d8 damage per slot level above 3rd."
+          },
+          {
+            "id": "power-trap",
+            "label": "Power Trap",
+            "footprint": "10-ft diameter max",
+            "cover": "",
+            "summary": "Stores a prepared tech power of 3rd level or lower (cast as part of creating trap) targeting a single creature or area; no immediate effect on cast. When triggered, targets triggering creature or centers area on it; stored concentration lasts full duration. Overcharge (4th+): store any tech power up to cast slot level."
+          }
+        ],
+        "zeroHpEffect": "",
+        "interactions": [
+          {
+            "id": "trigger-trap",
+            "label": "Trigger Fabricate Trap",
+            "actorScope": "any",
+            "actionCost": "free",
+            "condition": "Creature meets set trigger condition (surface or closable/activatable object, <= 10-ft diameter)",
+            "effectKind": "triggerTrap",
+            "formula": "5d8 acid/cold/fire/lightning/sonic (Explosive) or stored tech power <= slot level (Power)",
+            "consumeCharge": 1
+          }
+        ],
+        "note": "Well-disguised trap attached to a surface or closable/activatable object (max 10-ft diameter; certain actions may break or render it inoperative at GM discretion). Requires Intelligence (Investigation) check against DC {techDC} to find. Max 1 active instance; casting another renders previous trap inert."
+      }
+    ],
     "combat": {
       "delivery": "save",
       "hasSave": true,
@@ -36894,6 +37264,46 @@ const SW5E_POWERS = [
           "unit": "minute"
         },
         "note": "Target is Restrained and falls Prone (Action Strength/Dexterity check vs DC {techDC} or destroy wire)."
+      },
+      {
+        "type": "deployableObject",
+        "id": "wire-bind",
+        "name": "Wire Bind",
+        "category": "restraint",
+        "ac": 15,
+        "acFormula": null,
+        "maxHp": 10,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [
+          "non-melee-weapon"
+        ],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "auto-fail-str-dex-con",
+        "maxInstancesFormula": "4",
+        "overflowPolicy": "block",
+        "duration": "1 minute",
+        "concentrationLinked": false,
+        "shortRestPolicy": "expire",
+        "longRestPolicy": "expire",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "modes": [],
+        "zeroHpEffect": "Wire is destroyed and disintegrates; target is no longer restrained by this wire.",
+        "interactions": [
+          {
+            "id": "escape-wire",
+            "label": "Escape Wire Bind",
+            "actorScope": "any",
+            "actionCost": "action",
+            "condition": "Restrained creature attempts to break free from this wire",
+            "effectKind": "custom",
+            "formula": "Strength or Dexterity check vs. DC {techDC}",
+            "consumeCharge": 0
+          }
+        ],
+        "note": "Up to 4 wires within 30 ft; a creature can be targeted by more than one wire. Dexterity saving throw per wire: on a failed save, Restrained and falls Prone. Action Strength or Dexterity check vs DC {techDC} frees target from that wire. Wire that misses, is escaped, or remains when the power ends falls slack and disintegrates."
       }
     ],
     "combat": {
@@ -37988,6 +38398,10 @@ const SW5E_POWERS = [
   {
     "name": "Skill Protocol",
     "type": "Tech",
+    "targetCreatureTypes": [
+      "droid",
+      "construct"
+    ],
     "level": 5,
     "alignment": "",
     "castingPeriod": "Action",
@@ -38902,6 +39316,44 @@ const SW5E_POWERS = [
         },
         "scaledPillLabel": "10-ft: blocks Tech ≤{maxBlockedLevel}",
         "scaledText": "Immobile 10-foot-radius barrier: Tech powers of {maxBlockedLevel} level or lower cast from outside cannot affect creatures or objects inside, even if upcast, and the area inside is excluded from their areas."
+      },
+      {
+        "type": "deployableObject",
+        "id": "scrambling-barrier",
+        "name": "Scrambling Barrier",
+        "category": "barrier",
+        "ac": null,
+        "acFormula": null,
+        "maxHp": null,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "none",
+        "maxInstancesFormula": "1",
+        "overflowPolicy": "replace-oldest",
+        "duration": "Concentration, up to 1 minute",
+        "concentrationLinked": true,
+        "shortRestPolicy": "expire",
+        "longRestPolicy": "expire",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "modes": [],
+        "zeroHpEffect": "",
+        "interactions": [],
+        "note": "Immobile, faintly shimmering 10-ft-radius barrier centered where cast. Any tech power of 5th level or lower cast from outside cannot affect creatures or objects inside (even if cast with a higher-level tech slot), and the interior is excluded from their areas.",
+        "castScaling": {
+          "maxBlockedLevel": {
+            "mode": "upcast_ordinal",
+            "base": 5,
+            "baseLevel": 6,
+            "everyLevels": 1,
+            "perStep": 1,
+            "max": 9
+          }
+        },
+        "scaledNote": "Immobile, faintly shimmering 10-ft-radius barrier centered where cast. Any tech power of {maxBlockedLevel} level or lower cast from outside cannot affect creatures or objects inside (even if cast with a higher-level tech slot), and the interior is excluded from their areas."
       }
     ],
     "combat": {
@@ -39071,6 +39523,59 @@ const SW5E_POWERS = [
         "surface": "combat.special",
         "title": "Cage",
         "text": "Immobile invisible energy prison (20-foot-cube barred cage or 10-foot-cube solid box blocking matter and powers): partial/oversized creatures pushed outside; no unenhanced exit; trapped creatures must succeed on a Charisma saving throw to teleport out (failure wastes use); cannot be dispelled."
+      },
+      {
+        "type": "deployableObject",
+        "id": "cage",
+        "name": "Cage",
+        "category": "barrier",
+        "ac": null,
+        "acFormula": null,
+        "maxHp": null,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "none",
+        "maxInstancesFormula": "1",
+        "overflowPolicy": "stack",
+        "duration": "1 hour",
+        "concentrationLinked": false,
+        "shortRestPolicy": "expire",
+        "longRestPolicy": "expire",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "modes": [
+          {
+            "id": "cage",
+            "label": "Barred Cage",
+            "footprint": "Up to 20-ft cube",
+            "cover": "",
+            "summary": "Immobile, invisible energy cage formed from 1/2-inch diameter bars spaced 1/2 inch apart."
+          },
+          {
+            "id": "box",
+            "label": "Solid Box",
+            "footprint": "Up to 10-ft cube",
+            "cover": "Total barrier",
+            "summary": "Immobile, invisible solid energy barrier preventing any matter from passing through and blocking powers cast into or out of the area."
+          }
+        ],
+        "zeroHpEffect": "",
+        "interactions": [
+          {
+            "id": "teleport-escape",
+            "label": "Teleport Out",
+            "actorScope": "any",
+            "actionCost": "free",
+            "condition": "Trapped creature attempts to teleport out of the cage",
+            "effectKind": "custom",
+            "formula": "Charisma saving throw vs. DC {techDC}",
+            "consumeCharge": 0
+          }
+        ],
+        "note": "Immobile, invisible energy prison within 100 ft; cannot be dispelled. Creatures completely inside are trapped; partially inside or oversized creatures are pushed outside. Cannot exit by unenhanced means. Teleporting out requires a Charisma saving throw vs. DC {techDC}; on a failed save, the creature cannot exit and wastes the power or effect."
       }
     ],
     "combat": {
@@ -39499,6 +40004,54 @@ const SW5E_POWERS = [
         "summary": "Switch between the hologram's senses and your own (blinded and deafened to your own surroundings while using its senses).",
         "resolutionKind": "selfToggle",
         "targetScope": "self"
+      },
+      {
+        "type": "deployableObject",
+        "id": "project-hologram",
+        "name": "Project Hologram",
+        "category": "decoy",
+        "ac": null,
+        "acFormula": null,
+        "maxHp": null,
+        "maxHpFormula": null,
+        "damageThreshold": 0,
+        "damageImmunities": [],
+        "damageResistances": [],
+        "damageVulnerabilities": [],
+        "saveRule": "none",
+        "maxInstancesFormula": "1",
+        "overflowPolicy": "replace-oldest",
+        "duration": "Concentration, up to 24 hours",
+        "concentrationLinked": true,
+        "shortRestPolicy": "keep",
+        "longRestPolicy": "expire",
+        "chargesMax": null,
+        "consumeOnZeroCharges": false,
+        "modes": [],
+        "zeroHpEffect": "If the intangible illusion takes any damage, it disappears and the power ends.",
+        "interactions": [
+          {
+            "id": "move-hologram",
+            "label": "Move Project Hologram",
+            "actorScope": "owner",
+            "actionCost": "action",
+            "condition": "Direct hologram up to 500 miles away",
+            "effectKind": "custom",
+            "formula": "Move up to 2x speed; gesture, speak, and mimic mannerisms",
+            "consumeCharge": 0
+          },
+          {
+            "id": "switch-senses",
+            "label": "Switch Senses",
+            "actorScope": "owner",
+            "actionCost": "bonus",
+            "condition": "On your turn",
+            "effectKind": "custom",
+            "formula": "Switch between hologram's senses and your own (Blinded and Deafened to own surroundings while using hologram's senses)",
+            "consumeCharge": 0
+          }
+        ],
+        "note": "Intangible holographic copy at any seen location within 500 miles, regardless of intervening obstacles. Disappears and power ends if it takes any damage. Physical interaction reveals it as an illusion; action Intelligence (Investigation) check vs DC {techDC} discerns it (creature can see through image and noises sound hollow)."
       }
     ],
     "combat": {

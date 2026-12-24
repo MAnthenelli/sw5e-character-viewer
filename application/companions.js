@@ -2407,7 +2407,7 @@ function _ensureCompanionModal() {
       </div>
       <div class="compHeaderActions">
         <button type="button" id="compModeSwitchBtn" class="compModeSwitchBtn" hidden>Manage &amp; Traits</button>
-        <button type="button" id="closeCompanionModal" class="dialogClose" aria-label="Close companions panel">×</button>
+        <button type="button" id="closeCompanionModal" class="dialogClose" aria-label="Close companions panel"><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       </div>
     </header>
     <div id="companionModalBody" class="dialogBody companionBody"></div>
@@ -2700,6 +2700,7 @@ function createCompanionPlaySurfaceContext(comp, pcProfile = null, pcSession = n
     showIdentityHeader: options.showIdentityHeader !== false,
     compact: Boolean(options.compact),
     className: String(options.className || "compPlaySurface").trim(),
+    getActor,
     mutate: (label, mutator) => {
       mutate(label, mutator);
       if (isEphemeral || typeof options.onAfterChange === "function") runAfterChange();
@@ -3777,10 +3778,13 @@ function _renderCompanionModal(renderOpts = {}) {
           });
         }
         if (isSelectedTrait) {
-          const rmBtn = appendText(tagRow, "button", "Remove");
+          const rmBtn = document.createElement("button");
           rmBtn.type = "button";
           rmBtn.className = "compTraitRemoveBtn";
           rmBtn.dataset.removeTraitId = item._selectedTraitId;
+          rmBtn.setAttribute("aria-label", `Remove ${item.name || "trait"}`);
+          rmBtn.append(createDialogCloseIcon());
+          tagRow.append(rmBtn);
           rmBtn.addEventListener("click", () => {
             const tName = item.name || "Trait";
             update(`Removed ${tName} from ${comp.name}`, s => {
@@ -3893,9 +3897,12 @@ function _renderCompanionModal(renderOpts = {}) {
             });
           });
         }
-        const rb = appendText(rt, "button", "Remove");
+        const rb = document.createElement("button");
         rb.type = "button";
         rb.className = "compTraitRemoveBtn";
+        rb.setAttribute("aria-label", `Remove ${eq.name || "item"}`);
+        rb.append(createDialogCloseIcon());
+        rt.append(rb);
         rb.addEventListener("click", () => mutInv(`Removed ${eq.name} from ${comp.name}`, c => {
           c.equipped = c.equipped.filter(x => !matchEq(x));
         }));
@@ -3959,7 +3966,7 @@ function _ensureCompanionTraitPickerModal() {
         <h2 id="compTraitPickerTitle" tabindex="-1">Companion Traits</h2>
         <div id="compTraitPickerSub" class="muted creatorHeaderSub"></div>
       </div>
-      <button type="button" id="closeCompTraitPicker" class="dialogClose" aria-label="Close Companion Traits picker">×</button>
+      <button type="button" id="closeCompTraitPicker" class="dialogClose" aria-label="Close Companion Traits picker"><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
     </header>
     <div id="compTraitPickerBudget" class="compTraitPickerBudget"></div>
     <div id="compTraitPickerPreview" class="compTraitPickerPreview" role="status" aria-live="polite"></div>

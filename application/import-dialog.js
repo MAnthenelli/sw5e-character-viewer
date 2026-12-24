@@ -97,7 +97,9 @@ function renderImport(draft) {
     ["Species", profile.species],
     ["Hit Points", hpText],
     ["Powers", powerFactParts.join(" · ") || "None"],
-    ["Export", profile.filename + " (v" + profile.version + ")"],
+    draft.isQrImport
+      ? ["Source", "SW5e Character QR" + (draft.qrVersion ? " (V" + draft.qrVersion + (draft.wireBytes ? " · " + Number(draft.wireBytes).toLocaleString("en-US") + " B" : "") + ")" : "")]
+      : ["Export", profile.filename + " (v" + profile.version + ")"],
     ["Feats", selections.length ? selections.join(" · ") : ""]
   ].filter(([, v]) => Boolean(v));
   const dl = appendText(root, "dl", "");
@@ -552,3 +554,22 @@ function wireImportDialog() {
     }
   });
 }
+
+function openQrCharacterImportReview(character, opts = {}) {
+  const normalized = normalizeLoadedCharacter(character);
+  if (!normalized) return { ok: false, reason: "invalid-character" };
+  importDraft = {
+    character: normalized,
+    suggestions: {},
+    suggestedApproaches: {},
+    suggestedTempSource: normalized.session?.tempSource || "",
+    importTweaks: Array.isArray(normalized.session?.importTweaks) ? normalized.session.importTweaks : [],
+    isQrImport: true,
+    qrVersion: opts.qrVersion || null,
+    wireBytes: opts.wireBytes || 0,
+    _gmTrigger: opts.trigger || null
+  };
+  renderImport(importDraft);
+  return { ok: true };
+}
+

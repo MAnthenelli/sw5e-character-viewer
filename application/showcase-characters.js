@@ -15,8 +15,9 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
     portraitUrl: "assets/artwork/monsters/legendary-corellian-smuggler.webp",
     portraitAlt: "Han Solo portrait",
     portraitFocalX: 45,
-    portraitFocalY: 12,
-    portraitZoom: 1.25,
+    portraitFocalY: 6,
+    portraitZoom: 1,
+    portraitCardFit: "contain-cutout",
     fallbackSvg: "assets/classes/operative.svg",
     themePairing: Object.freeze({
       theme: "holopad",
@@ -162,9 +163,10 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
     name: "Chewbacca",
     portraitUrl: "assets/artwork/monsters/legendary-wookiee-smuggler.webp",
     portraitAlt: "Chewbacca portrait",
-    portraitFocalX: 48,
-    portraitFocalY: 6,
-    portraitZoom: 1.35,
+    portraitFocalX: 50,
+    portraitFocalY: 4,
+    portraitZoom: 1,
+    portraitCardFit: "contain-cutout",
     fallbackSvg: "assets/classes/berserker.svg",
     themePairing: Object.freeze({
       theme: "ship-hud",
@@ -276,9 +278,10 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
     name: "Luke Skywalker",
     portraitUrl: "assets/artwork/monsters/jedi-redeemer.webp",
     portraitAlt: "Luke Skywalker portrait",
-    portraitFocalX: 58,
-    portraitFocalY: 8,
-    portraitZoom: 1.15,
+    portraitFocalX: 56,
+    portraitFocalY: 4,
+    portraitZoom: 1,
+    portraitCardFit: "contain-cutout",
     fallbackSvg: "assets/classes/guardian.svg",
     themePairing: Object.freeze({
       theme: "starfield",
@@ -424,9 +427,10 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
     name: "Leia Organa",
     portraitUrl: "assets/artwork/monsters/galactic-senator.webp",
     portraitAlt: "Leia Organa portrait",
-    portraitFocalX: 12,
-    portraitFocalY: 6,
-    portraitZoom: 2.1,
+    portraitFocalX: 24,
+    portraitFocalY: 16,
+    portraitZoom: 1.75,
+    portraitCardFit: "cover-crop",
     fallbackSvg: "assets/classes/scholar.svg",
     themePairing: Object.freeze({
       theme: "holopad",
@@ -566,9 +570,10 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
     name: "Yoda",
     portraitUrl: "assets/artwork/monsters/jedi-grand-master.webp",
     portraitAlt: "Yoda portrait",
-    portraitFocalX: 44,
-    portraitFocalY: 14,
-    portraitZoom: 1.25,
+    portraitFocalX: 46,
+    portraitFocalY: 6,
+    portraitZoom: 1,
+    portraitCardFit: "contain-cutout",
     fallbackSvg: "assets/classes/consular.svg",
     themePairing: Object.freeze({
       theme: "starfield",
@@ -687,9 +692,10 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
     name: "R2-D2",
     portraitUrl: "assets/artwork/monsters/r2-series-astromech-droid.webp",
     portraitAlt: "R2-D2 portrait",
-    portraitFocalX: 48,
-    portraitFocalY: 14,
-    portraitZoom: 1.1,
+    portraitFocalX: 50,
+    portraitFocalY: 12,
+    portraitZoom: 1,
+    portraitCardFit: "contain-mat",
     fallbackSvg: "assets/classes/engineer.svg",
     themePairing: Object.freeze({
       theme: "holopad",
@@ -818,11 +824,12 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
     id: "rey",
     tabId: "emptyPreviewTabRey",
     name: "Rey",
-    portraitUrl: "assets/artwork/monsters/jedi-padawan-urchin.webp",
+    portraitUrl: "assets/artwork/showcase/rey.webp",
     portraitAlt: "Rey portrait",
-    portraitFocalX: 46,
-    portraitFocalY: 10,
-    portraitZoom: 1.45,
+    portraitFocalX: 36,
+    portraitFocalY: 22,
+    portraitZoom: 1,
+    portraitCardFit: "cover-hd",
     fallbackSvg: "assets/classes/sentinel.svg",
     themePairing: Object.freeze({
       theme: "starfield",
@@ -962,11 +969,12 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
     id: "finn",
     tabId: "emptyPreviewTabFinn",
     name: "Finn",
-    portraitUrl: "assets/artwork/monsters/front-line-soldier.webp",
+    portraitUrl: "assets/artwork/showcase/finn.webp",
     portraitAlt: "Finn portrait",
-    portraitFocalX: 48,
-    portraitFocalY: 10,
-    portraitZoom: 1.2,
+    portraitFocalX: 66,
+    portraitFocalY: 24,
+    portraitZoom: 1,
+    portraitCardFit: "cover-hd",
     fallbackSvg: "assets/classes/fighter.svg",
     themePairing: Object.freeze({
       theme: "ship-hud",
@@ -1101,11 +1109,12 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
     id: "chirrut",
     tabId: "emptyPreviewTabChirrut",
     name: "Chirrut Imwe",
-    portraitUrl: "assets/artwork/classes/monk.webp",
+    portraitUrl: "assets/artwork/showcase/chirrut-imwe.webp",
     portraitAlt: "Chirrut Imwe portrait",
-    portraitFocalX: 50,
-    portraitFocalY: 8,
-    portraitZoom: 1.55,
+    portraitFocalX: 38,
+    portraitFocalY: 22,
+    portraitZoom: 1,
+    portraitCardFit: "cover-hd",
     fallbackSvg: "assets/classes/monk.svg",
     themePairing: Object.freeze({
       theme: "holopad",
@@ -1214,11 +1223,12 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
     id: "poe",
     tabId: "emptyPreviewTabPoe",
     name: "Poe Dameron w/ BB-8",
-    portraitUrl: "assets/artwork/monsters/navy-pilot.webp",
+    portraitUrl: "assets/artwork/showcase/poe-dameron.webp",
     portraitAlt: "Poe Dameron portrait",
-    portraitFocalX: 50,
-    portraitFocalY: 14,
-    portraitZoom: 1.25,
+    portraitFocalX: 44,
+    portraitFocalY: 38,
+    portraitZoom: 1,
+    portraitCardFit: "cover-hd",
     fallbackSvg: "assets/classes/scout.svg",
     themePairing: Object.freeze({
       theme: "ship-hud",
@@ -1253,9 +1263,10 @@ const SW5E_SHOWCASE_CHARACTER_SPECS = Object.freeze({
         "Interfaced Assistance Protocol"
       ]),
       portraitUrl: "assets/artwork/monsters/bb-series-astromech-droid.webp",
-      portraitFocalX: 42,
-      portraitFocalY: 18,
-      portraitZoom: 1.1,
+      portraitFocalX: 48,
+      portraitFocalY: 30,
+      portraitZoom: 1,
+    portraitCardFit: "contain-mat",
       fallbackSvg: "assets/icons/fallbacks/droid.svg"
     }),
     profile: Object.freeze({
@@ -1386,9 +1397,10 @@ const SW5E_SHOWCASE_VILLAIN_SPECS = Object.freeze({
     source: "Scum and Villainy",
     portraitUrl: "assets/artwork/monsters/trooper.webp",
     portraitAlt: "Stormtrooper portrait",
-    portraitFocalX: 48,
-    portraitFocalY: 8,
-    portraitZoom: 1.2,
+    portraitFocalX: 50,
+    portraitFocalY: 14,
+    portraitZoom: 1,
+    portraitCardFit: "contain-mat",
     fallbackSvg: "assets/icons/fallbacks/humanoid.svg",
     themePairing: Object.freeze({
       theme: "ship-hud",
@@ -1409,9 +1421,10 @@ const SW5E_SHOWCASE_VILLAIN_SPECS = Object.freeze({
     source: "Fisto's Codex",
     portraitUrl: "assets/artwork/monsters/sith-cyborg.webp",
     portraitAlt: "Darth Vader portrait",
-    portraitFocalX: 48,
-    portraitFocalY: 8,
-    portraitZoom: 1.45,
+    portraitFocalX: 49,
+    portraitFocalY: 6,
+    portraitZoom: 1,
+    portraitCardFit: "contain-cutout",
     fallbackSvg: "assets/icons/fallbacks/humanoid.svg",
     themePairing: Object.freeze({
       theme: "starfield",
@@ -1432,9 +1445,10 @@ const SW5E_SHOWCASE_VILLAIN_SPECS = Object.freeze({
     source: "Fisto's Codex",
     portraitUrl: "assets/artwork/monsters/legendary-mandalorian-bounty-hunter.webp",
     portraitAlt: "Boba Fett portrait",
-    portraitFocalX: 46,
-    portraitFocalY: 8,
-    portraitZoom: 1.25,
+    portraitFocalX: 48,
+    portraitFocalY: 4,
+    portraitZoom: 1,
+    portraitCardFit: "contain-cutout",
     fallbackSvg: "assets/icons/fallbacks/humanoid.svg",
     themePairing: Object.freeze({
       theme: "ship-hud",
@@ -1456,8 +1470,9 @@ const SW5E_SHOWCASE_VILLAIN_SPECS = Object.freeze({
     portraitUrl: "assets/artwork/monsters/cyborg-khagan.webp",
     portraitAlt: "General Grievous portrait",
     portraitFocalX: 52,
-    portraitFocalY: 8,
-    portraitZoom: 1.25,
+    portraitFocalY: 12,
+    portraitZoom: 1,
+    portraitCardFit: "contain-mat",
     fallbackSvg: "assets/icons/fallbacks/humanoid.svg",
     themePairing: Object.freeze({
       theme: "ship-hud",
@@ -1478,9 +1493,10 @@ const SW5E_SHOWCASE_VILLAIN_SPECS = Object.freeze({
     source: "Fisto's Codex",
     portraitUrl: "assets/artwork/monsters/sith-blade-dancer.webp",
     portraitAlt: "Darth Maul portrait",
-    portraitFocalX: 40,
-    portraitFocalY: 6,
-    portraitZoom: 1.45,
+    portraitFocalX: 49,
+    portraitFocalY: 4,
+    portraitZoom: 1,
+    portraitCardFit: "contain-cutout",
     fallbackSvg: "assets/icons/fallbacks/humanoid.svg",
     themePairing: Object.freeze({
       theme: "starfield",
@@ -1501,9 +1517,10 @@ const SW5E_SHOWCASE_VILLAIN_SPECS = Object.freeze({
     source: "Fisto's Codex",
     portraitUrl: "assets/artwork/monsters/sith-mastermind.webp",
     portraitAlt: "Emperor Palpatine portrait",
-    portraitFocalX: 46,
-    portraitFocalY: 12,
-    portraitZoom: 1.35,
+    portraitFocalX: 50,
+    portraitFocalY: 8,
+    portraitZoom: 1,
+    portraitCardFit: "contain-cutout",
     fallbackSvg: "assets/icons/fallbacks/humanoid.svg",
     themePairing: Object.freeze({
       theme: "starfield",
@@ -1535,8 +1552,9 @@ const SW5E_SHOWCASE_ENCOUNTER_SPECS = Object.freeze({
     portraitUrl: "assets/artwork/monsters/acklay-adult.webp",
     portraitAlt: "Petranaki Arena acklay portrait",
     portraitFocalX: 50,
-    portraitFocalY: 32,
-    portraitZoom: 1.15,
+    portraitFocalY: 44,
+    portraitZoom: 1,
+    portraitCardFit: "contain-mat",
     fallbackSvg: "assets/icons/fallbacks/beast.svg",
     themePairing: Object.freeze({
       theme: "starfield",
@@ -1717,14 +1735,26 @@ function _buildShowcaseGalleryCard(kind, spec, onSelect) {
   btn.dataset.showcaseKind = kind;
   btn.dataset.showcaseId = spec.id;
 
+  const SHOWCASE_CARD_FIT_CLASS = {
+    "cover-hd": "is-cover-hd",
+    "cover-crop": "is-cover-crop",
+    "contain-cutout": "is-contain-cutout",
+    "contain-mat": "is-contain-mat"
+  };
+  const cardFit = typeof spec.portraitCardFit === "string" && SHOWCASE_CARD_FIT_CLASS[spec.portraitCardFit]
+    ? spec.portraitCardFit
+    : "cover-hd";
   const artWrap = document.createElement("span");
-  artWrap.className = "swArtFrame swArtFrame--framed showcaseCardArt";
+  artWrap.className = cardFit === "contain-cutout"
+    ? ("swArtFrame showcaseCardArt " + SHOWCASE_CARD_FIT_CLASS[cardFit])
+    : ("swArtFrame swArtFrame--framed showcaseCardArt " + SHOWCASE_CARD_FIT_CLASS[cardFit]);
 
   const img = document.createElement("img");
   img.className = "showcaseCardImg";
   img.loading = "lazy";
   img.alt = spec.portraitAlt || (spec.name + " portrait");
   const portraitCfg = {
+    cardFit,
     focalX: Number.isFinite(Number(spec.portraitFocalX)) ? Number(spec.portraitFocalX) : 50,
     focalY: Number.isFinite(Number(spec.portraitFocalY)) ? Number(spec.portraitFocalY) : 14,
     zoom: Number.isFinite(Number(spec.portraitZoom)) ? Number(spec.portraitZoom) : 1

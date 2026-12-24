@@ -492,8 +492,10 @@ function openEditProficienciesModal(kind, trigger = null) {
   appendText(pillsWrap, "span", "No custom entries added yet.").className = "muted";
  } else {
   for (const val of customList) {
-  const btn = appendText(pillsWrap, "button", val + " ×");
+  const btn = document.createElement("button");
   btn.type = "button";
+  btn.append(document.createTextNode(val), createDialogCloseIcon());
+  pillsWrap.append(btn);
   btn.className = "pickerChip";
   btn.setAttribute("aria-pressed", "true");
   btn.setAttribute("aria-label", "Remove " + val);
@@ -3379,16 +3381,29 @@ function renderHealth(profile, session, effectCount) {
  });
  }
  if (!profile.isStatblock) {
- const inspBtn = appendText(roleRoot, "button", session.inspiration ? "Inspiration: On" : "Inspiration");
+ const hasInsp = Boolean(session.inspiration);
+ const inspBtn = document.createElement("button");
  inspBtn.type = "button";
  inspBtn.className = "dashMetaBtn inspirationBtn";
- inspBtn.setAttribute("aria-pressed", String(Boolean(session.inspiration)));
+ inspBtn.setAttribute("aria-pressed", String(hasInsp));
+ const inspPip = document.createElement("span");
+ inspPip.className = "pip is-turn-pip" + (hasInsp ? " is-filled" : "");
+ inspPip.dataset.turnPipSlot = "inspiration";
+ inspPip.setAttribute("aria-hidden", "true");
+ inspPip.append(makeTurnPipSvg("inspiration"));
+ const inspLabel = document.createElement("span");
+ inspLabel.textContent = hasInsp ? "Inspiration: On" : "Inspiration";
+ inspBtn.append(inspPip, inspLabel);
  inspBtn.addEventListener("click", () => update(
   session.inspiration
   ? "Spent Inspiration"
   : "Gained Inspiration — spend for advantage on 1 attack, save, or check, or pass to an ally",
   next => { next.inspiration = !next.inspiration; }
  ));
+ roleRoot.append(inspBtn);
+ if (session.playerCombat?.active && getElementById("playerEconInspirationPip")) {
+  renderPlayerInitiativeBar(profile, session);
+ }
  }
 
  renderHealthBarOnly(profile, session, { maximum, updateSticky: false });
@@ -4004,7 +4019,7 @@ function renderHealth(profile, session, effectCount) {
   if (abAdjusted) { const mk = appendText(pri, "span", "*"); mk.className = "adjustedMark"; mk.setAttribute("aria-hidden", "true"); }
   const sec = appendText(readout, "span", isScoreFirst ? ("Mod " + signed(m) + (manualAdj ? " (Score " + signed(manualAdj) + ")" : "")) : ("Score " + val + (manualAdj ? " (" + signed(manualAdj) + ")" : "")));
   sec.className = isScoreFirst ? "abilityRowMod" : "abilityRowScore";
-  const abRollCue = appendText(rowBtn, "span", "Roll"); abRollCue.className = "saveRollCue"; abRollCue.setAttribute("aria-hidden", "true");
+  const abRollCue = appendText(rowBtn, "span", ""); abRollCue.className = "saveRollCue"; abRollCue.setAttribute("aria-hidden", "true"); abRollCue.append(makeD20CueSvg(), document.createTextNode("Roll"));
   rowBtn.addEventListener("click", ev => openCheckRollModal({ kind: "ability", ability }, { profile, session, surfaceCtx: _activeSurf, trigger: ev.currentTarget, statKey: "ability:" + ability, adjustTitle: ability + " score", getFacts: abFacts, getFormula: abFormula }));
  }
  }
@@ -4124,9 +4139,10 @@ function renderHealth(profile, session, effectCount) {
  const tileRight = appendText(label, "span", "");
  tileRight.className = "saveTileRight";
  if (!mode.automatic) displayRollBadge(tileRight, mode.advantage, mode.disadvantage, mode.badgeConditional !== undefined ? mode.badgeConditional : mode.conditional);
- const rollCue = appendText(tileRight, "span", "Roll");
+ const rollCue = appendText(tileRight, "span", "");
  rollCue.className = "saveRollCue";
  rollCue.setAttribute("aria-hidden", "true");
+ rollCue.append(makeD20CueSvg(), document.createTextNode("Roll"));
  if (!mode.automatic && mode.rollFloor > 0) {
   const sf = appendText(mainSpan, "small", "min " + mode.rollFloor);
   sf.className = "saveFloorPill";

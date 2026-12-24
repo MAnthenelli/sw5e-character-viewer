@@ -643,12 +643,44 @@ function getAppMode() {
 function ensurePlaySurfaceLoaded() {
  return Promise.all([
   ensureActiveEffectsLoaded(),
+  ensureSkillsLoaded(),
   typeof renderPlayViewSurface === "function"
    ? Promise.resolve()
    : loadLazyScript("application/play-surface.js")
  ]);
 }
 function ensureTurnEconomyLoaded() { return typeof resolveActorTurnEconomy === "function" ? Promise.resolve() : loadLazyScript("application/turn-economy.js"); }
+function ensureQrTransferLoaded() { return typeof encodeCharacterToQrBytes === "function" ? Promise.resolve() : loadLazyScript("application/qr-transfer.js"); }
+function ensureDeployablesLoaded() { return typeof deployBattlefieldObject === "function" ? Promise.resolve() : loadLazyScript("application/deployables.js"); }
+function ensureItemUsageLoaded() { return ensureTurnEconomyLoaded().then(() => (typeof openItemUsageModal === "function" ? Promise.resolve() : loadLazyScript("application/item-usage.js"))); }
+let _skillsLoadPromise = null;
+let _failedSkillsLoad = false;
+function ensureSkillsLoaded() {
+ const loaded = typeof renderSkills === "function" &&
+  typeof _openSkillSourcebookSection === "function" &&
+  typeof openSkillRuleModal === "function";
+ if (loaded) {
+  _failedSkillsLoad = false;
+  return Promise.resolve(true);
+ }
+ if (_skillsLoadPromise) return _skillsLoadPromise;
+ _skillsLoadPromise = loadLazyScript("application/skills.js")
+  .then(() => {
+   const ok = typeof renderSkills === "function" &&
+    typeof _openSkillSourcebookSection === "function" &&
+    typeof openSkillRuleModal === "function";
+   _failedSkillsLoad = !ok;
+   return ok;
+  })
+  .catch(() => {
+   _failedSkillsLoad = true;
+   return false;
+  })
+  .finally(() => {
+   _skillsLoadPromise = null;
+  });
+ return _skillsLoadPromise;
+}
 let _activeEffectsLoadPromise = null;
 let _activeEffectsWired = false;
 let _failedActiveEffectsLoad = false;
@@ -720,6 +752,7 @@ function ensureGmWorkspaceLoaded() {
   typeof longRestOutcome === "function" &&
   typeof consumableSpec === "function" &&
   typeof renderEffects === "function" &&
+  typeof renderSkills === "function" &&
   Boolean(document.querySelector('[data-lazy-href="styles/gm.css"]'));
  if (loaded) return Promise.resolve();
  if (_gmWorkspaceLoadPromise) return _gmWorkspaceLoadPromise;
@@ -751,7 +784,7 @@ function ensureGmWorkspaceLoaded() {
   .then(() => typeof renderGmSoloTurnView === "function"
    ? Promise.resolve()
    : loadLazyScript("application/gm-detail.js"));
- _gmWorkspaceLoadPromise = Promise.all([styleP, scriptsP, ensureRestsLoaded(), ensureConsumablesLoaded(), ensureActiveEffectsLoaded()])
+ _gmWorkspaceLoadPromise = Promise.all([styleP, scriptsP, ensureRestsLoaded(), ensureConsumablesLoaded(), ensureActiveEffectsLoaded(), ensureSkillsLoaded()])
   .catch(err => {
    _gmWorkspaceLoadPromise = null;
    throw err;
@@ -1172,16 +1205,35 @@ function setFactionSymbolLayout(patch) {
  const eff = getEffectiveAppearance();
  const cur = normalizeFactionSymbolLayout(eff.factionSymbolLayout);
  const next = normalizeFactionSymbolLayout({ ...cur, ...(patch && typeof patch === "object" ? patch : {}) });
- if (next.position === cur.position && next.size === cur.size) return;
- const posMeta = typeof SW5E_SYMBOL_POSITIONS !== "undefined"
-  ? SW5E_SYMBOL_POSITIONS.find(p => p.id === next.position)
-  : null;
- const sizeMeta = typeof SW5E_SYMBOL_SIZES !== "undefined"
-  ? SW5E_SYMBOL_SIZES.find(s => s.id === next.size)
-  : null;
- const changedLabel = next.position !== cur.position
-  ? ("Crest position: " + (posMeta?.label || next.position))
-  : ("Crest size: " + (sizeMeta?.label || next.size));
+ const posChanged = next.position !== cur.position;
+ const sizeChanged = next.size !== cur.size;
+ const offsetChanged = next.offsetX !== cur.offsetX || next.offsetY !== cur.offsetY;
+ const scaleChanged = next.scale !== cur.scale;
+ const opacityChanged = next.opacity !== cur.opacity;
+ if (!posChanged && !sizeChanged && !offsetChanged && !scaleChanged && !opacityChanged) return;
+ const changedCount = (posChanged ? 1 : 0) + (sizeChanged ? 1 : 0) + (offsetChanged ? 1 : 0) + (scaleChanged ? 1 : 0) + (opacityChanged ? 1 : 0);
+ const isDefault = next.position === DEFAULT_FACTION_SYMBOL_LAYOUT.position &&
+  next.size === DEFAULT_FACTION_SYMBOL_LAYOUT.size &&
+  next.offsetX === DEFAULT_FACTION_SYMBOL_LAYOUT.offsetX &&
+  next.offsetY === DEFAULT_FACTION_SYMBOL_LAYOUT.offsetY &&
+  next.scale === DEFAULT_FACTION_SYMBOL_LAYOUT.scale &&
+  next.opacity === DEFAULT_FACTION_SYMBOL_LAYOUT.opacity;
+ const posMeta = SW5E_SYMBOL_POSITIONS.find(p => p.id === next.position) || null;
+ const sizeMeta = SW5E_SYMBOL_SIZES.find(s => s.id === next.size) || null;
+ let changedLabel = "Crest layout";
+ if (isDefault && changedCount > 1) {
+  changedLabel = "Crest layout reset";
+ } else if (posChanged && changedCount === 1) {
+  changedLabel = "Crest position: " + (posMeta ? posMeta.label : next.position);
+ } else if (sizeChanged && changedCount === 1) {
+  changedLabel = "Crest size: " + (sizeMeta ? sizeMeta.label : next.size);
+ } else if (offsetChanged && changedCount === 1) {
+  changedLabel = "Crest offset";
+ } else if (scaleChanged && changedCount === 1) {
+  changedLabel = "Crest scale: " + next.scale + "%";
+ } else if (opacityChanged && changedCount === 1) {
+  changedLabel = "Crest opacity: " + (next.opacity === null ? "Auto" : (next.opacity + "%"));
+ }
  if (isCharacterAppearanceTarget()) {
   update(changedLabel, session => {
    session.factionSymbolLayout = next;
@@ -1463,12 +1515,25 @@ function syncFactionWatermark(faction = undefined, factionSymbol = undefined, fa
  for (const stale of document.querySelectorAll(".factionWatermarkStage")) {
   if (!stage || stale !== stage) stale.hidden = true;
  }
+ const applyLayoutVars = target => {
+  target.dataset.symbolPos = layout.position;
+  target.dataset.symbolSize = layout.size;
+  target.style.setProperty("--watermark-offset-x", layout.offsetX + "px");
+  target.style.setProperty("--watermark-offset-y", layout.offsetY + "px");
+  target.style.setProperty("--watermark-scale", String(layout.scale / 100));
+  if (layout.opacity !== null) {
+   target.dataset.symbolCustomOpacity = "true";
+   target.style.setProperty("--watermark-opacity", (layout.opacity / 100).toFixed(2));
+  } else {
+   target.removeAttribute("data-symbol-custom-opacity");
+   target.style.removeProperty("--watermark-opacity");
+  }
+ };
  if (!host || !resolved || !resolved.id || !resolved.url) {
   if (el) {
    el.hidden = true;
    el.removeAttribute("data-faction-crest");
-   el.dataset.symbolPos = layout.position;
-   el.dataset.symbolSize = layout.size;
+   applyLayoutVars(el);
    applySvgMaskIcon(el, "");
   }
   if (stage) stage.hidden = true;
@@ -1496,8 +1561,7 @@ function syncFactionWatermark(faction = undefined, factionSymbol = undefined, fa
   stage.appendChild(el);
  }
  el.hidden = false;
- el.dataset.symbolPos = layout.position;
- el.dataset.symbolSize = layout.size;
+ applyLayoutVars(el);
  if (el.dataset.factionCrest !== resolved.id) {
   el.dataset.factionCrest = resolved.id;
   applySvgMaskIcon(el, "./" + resolved.url);
@@ -2046,24 +2110,6 @@ function _syncShowcaseDemoBar() {
    _exitShowcaseDemoAndRestore({ restoreFocus: true });
   });
 
-  const customizeBtn = document.createElement("button");
-  customizeBtn.type = "button";
-  customizeBtn.id = "showcaseDemoCustomizeBtn";
-  customizeBtn.className = "showcaseDemoBarBtn";
-  customizeBtn.textContent = "Customize";
-  customizeBtn.addEventListener("click", ev => {
-   openPreferencesShell(ev.currentTarget);
-  });
-
-  const resetBtn = document.createElement("button");
-  resetBtn.type = "button";
-  resetBtn.id = "showcaseDemoResetBtn";
-  resetBtn.className = "showcaseDemoBarBtn";
-  resetBtn.textContent = "Reset";
-  resetBtn.addEventListener("click", () => {
-   _resetActiveShowcaseDemo();
-  });
-
   const exitBtn = document.createElement("button");
   exitBtn.type = "button";
   exitBtn.id = "showcaseDemoExitBtn";
@@ -2074,7 +2120,7 @@ function _syncShowcaseDemoBar() {
    _exitShowcaseDemoAndRestore({ restoreFocus: true, clearReentry: true });
   });
 
-  actions.append(backBtn, customizeBtn, resetBtn, exitBtn);
+  actions.append(backBtn, exitBtn);
   bar.append(info, actions);
   if (playEl && playEl.parentNode) {
    playEl.parentNode.insertBefore(bar, playEl);
@@ -2263,6 +2309,7 @@ function _ensureShowcaseHeroDeps(actorId) {
   ensureLazyCatalogs(needCats),
   ensureConsumablesLoaded(),
   ensureActiveEffectsLoaded(),
+  ensureSkillsLoaded(),
   ensureRestsLoaded()
  ];
  if (hasCompanionSeed && typeof createCompanionRecord !== "function") {
@@ -2288,7 +2335,8 @@ function _ensureShowcaseVillainDeps() {
   typeof renderStatblockSheet === "function" ? Promise.resolve() : loadLazyScript("application/statblock-sheet.js"),
   typeof statblockToCharacter === "function" ? Promise.resolve() : loadLazyScript("application/importers/statblock-importer.js"),
   ensureConsumablesLoaded(),
-  ensureActiveEffectsLoaded()
+  ensureActiveEffectsLoaded(),
+  ensureSkillsLoaded()
  ];
  return Promise.all(tasks);
 }
@@ -2342,23 +2390,6 @@ function launchShowcaseDemo(kind, id, triggerEl = null) {
   }
   return false;
  });
-}
-function _resetActiveShowcaseDemo() {
- if (!isShowcaseDemoMounted()) return false;
- const mt = getMountedActorTarget();
- if (!mt || !mt.showcaseId) return false;
- const normKind = mt.showcaseKind === "villain" ? "villain" : "hero";
- const built = _buildFreshShowcaseCharacter(normKind, mt.showcaseId);
- if (!built) return false;
- resetShowcaseDemo(built.character, {
-  showcaseId: mt.showcaseId,
-  showcaseKind: normKind,
-  themePairing: built.themePairing ? structuredClone(built.themePairing) : null
- });
- _applyShowcaseThemePairing(built.themePairing);
- _syncShowcaseDemoBar();
- render();
- return true;
 }
 function _exitShowcaseDemoAndRestore(opts = {}) {
  if (!isShowcaseDemoMounted() && !_showcasePriorAppearance) return { exited: false };
@@ -2880,7 +2911,13 @@ function _renderPartialInner(character, scope) {
   _renderStats.panels.deathPips++;
  }
  if (scope.skills) {
-  renderSkills(profile, session);
+  if (typeof renderSkills === "function") {
+   renderSkills(profile, session);
+  } else if (!_failedSkillsLoad) {
+   ensureSkillsLoaded().then(didLoad => {
+    if (didLoad && app.character?.profile === profile) withEffectCache(() => renderSkills(profile, session));
+   });
+  }
   _renderStats.panels.skills++;
  }
  if (scope.binder) {
@@ -2975,6 +3012,13 @@ function _renderInner(scope = null) {
     if (didLoad && stillSameChar) render();
    });
   }
+  if (typeof renderSkills !== "function" && !_failedSkillsLoad) {
+   ensureSkillsLoaded().then(didLoad => {
+    const stillSameChar = app.character === character ||
+     Boolean(character.profile?.id && app.character?.profile?.id === character.profile.id);
+    if (didLoad && stillSameChar) render();
+   });
+  }
  }
  const slots = listCharacterSlots();
  if (_showcaseReentryState.active && !isShowcaseDemoMounted() && character !== _showcaseReentryState.origCharacter) {
@@ -3029,6 +3073,11 @@ function _renderInner(scope = null) {
   expBtn.disabled = !hasChar;
   const expLabel = expBtn.querySelector("span");
   if (expLabel) expLabel.textContent = isSb ? "Export statblock" : "Export character";
+ }
+ const expQrBtn = getElementById("exportQrBtn");
+ if (expQrBtn) {
+  expQrBtn.hidden = !isPc;
+  expQrBtn.disabled = !isPc;
  }
  const levelUpBtn = getElementById("levelUpBtn");
  if (levelUpBtn) {
@@ -3085,7 +3134,9 @@ function _renderInner(scope = null) {
  _renderStats.panels.actions++;
  renderResources(profile, session);
  _renderStats.panels.resources++;
- renderSkills(profile, session);
+ if (typeof renderSkills === "function") {
+  renderSkills(profile, session);
+ }
  _renderStats.panels.skills++;
  _renderStats.panels.binder++;
  const binderHeaderMeta = getElementById("binderHeaderMeta");
@@ -3755,16 +3806,37 @@ function triggerAurebeshDecodeFlash(el, opts = {}) {
  }
  _clearAurebeshDecodeFlash(el);
  const rect = el.getBoundingClientRect();
+ const cs = typeof window !== "undefined" && typeof window.getComputedStyle === "function"
+  ? window.getComputedStyle(el)
+  : null;
  const prevWidth = el.style.width;
  const prevMinWidth = el.style.minWidth;
  if (rect.width > 0) {
-  const locked = `${Math.ceil(rect.width)}px`;
+  const locked = `${rect.width.toFixed(2)}px`;
   el.style.minWidth = locked;
   el.style.width = locked;
  }
  const overlay = document.createElement("span");
  overlay.className = "aurebeshDecodeOverlay";
  overlay.setAttribute("aria-hidden", "true");
+ if (cs) {
+  if (cs.fontSize) overlay.style.fontSize = cs.fontSize;
+  if (cs.lineHeight) overlay.style.lineHeight = cs.lineHeight;
+  overlay.style.paddingTop = cs.paddingTop;
+  overlay.style.paddingRight = cs.paddingRight;
+  overlay.style.paddingBottom = cs.paddingBottom;
+  overlay.style.paddingLeft = cs.paddingLeft;
+  const isFlex = cs.display === "flex" || cs.display === "inline-flex";
+  let jc = "flex-start";
+  if (isFlex && cs.justifyContent && cs.justifyContent !== "normal") {
+   jc = cs.justifyContent;
+  } else if (cs.textAlign === "center") {
+   jc = "center";
+  } else if (cs.textAlign === "right" || cs.textAlign === "end") {
+   jc = "flex-end";
+  }
+  overlay.style.justifyContent = jc;
+ }
  overlay.dataset.aurebeshGlyphs = _scrambleAurebeshFrame(label, 1);
  el.classList.add("is-aurebesh-decoding");
  el.appendChild(overlay);
@@ -3979,90 +4051,73 @@ function wireSheetMenu() {
 function renderCompanionBar(profile, session) {
  const bar = getElementById("companionBar");
  if (!bar) return;
- if (!profile || profile.isStatblock) {
-  bar.hidden = true;
-  bar.replaceChildren();
-  return;
- }
+ if (!profile || profile.isStatblock) { bar.hidden = true; bar.replaceChildren(); return; }
  const companions = Array.isArray(session?.companions) ? session.companions : [];
  const grants = resolveCombatEffects(profile, session)?.companionGrants || [];
- if (!companions.length && (isActorBuildLocked() || !grants.length)) {
-  bar.hidden = true;
-  bar.replaceChildren();
-  return;
- }
+ const deployables = Array.isArray(session?.deployables) ? session.deployables.filter(d => d && typeof d === "object") : [];
+ const hasManageCta = !isActorBuildLocked() && (companions.length > 0 || grants.length > 0);
+ const hasCompanionSection = companions.length > 0 || hasManageCta;
+ const hasDeployableSection = deployables.length > 0;
+ if (!hasCompanionSection && !hasDeployableSection) { bar.hidden = true; bar.replaceChildren(); return; }
  bar.hidden = false;
  bar.replaceChildren();
- const label = appendText(bar, "span", "Companions");
- label.className = "compBarLabel";
- const group = appendText(bar, "div", "");
- group.className = "compBarGroup";
- group.dataset.assetGroup = "companions";
- const list = appendText(group, "div", "");
- list.className = "compBarChips";
- if (typeof SW5E_COMPANION_TRAITS === "undefined") {
-  const needsTraitCatalog = companions.some(c =>
-   Array.isArray(c?.selectedTraits) && c.selectedTraits.some(id => !c.selectedTraitSnapshots?.[id])
-  );
-  if (needsTraitCatalog && !renderCompanionBar._traitsLoading) {
-   renderCompanionBar._traitsLoading = true;
-   loadLazyScript("catalogs/companion-traits.js")
-    .then(() => {
-     renderCompanionBar._traitsLoading = false;
-     if (app?.character?.profile && app?.character?.session) {
-      renderCompanionBar(app.character.profile, app.character.session);
-     }
-    })
-    .catch(() => { renderCompanionBar._traitsLoading = false; });
+ const labelText = (hasCompanionSection && hasDeployableSection) ? "Field Assets" : (hasDeployableSection ? "Deployables" : "Companions");
+ bar.setAttribute("aria-label", labelText);
+ appendText(bar, "span", labelText).className = "compBarLabel";
+ if (hasCompanionSection) {
+  const group = appendText(bar, "div", ""); group.className = "compBarGroup"; group.dataset.assetGroup = "companions";
+  const list = appendText(group, "div", ""); list.className = "compBarChips";
+  if (typeof SW5E_COMPANION_TRAITS === "undefined") {
+   const needsTraitCatalog = companions.some(c => Array.isArray(c?.selectedTraits) && c.selectedTraits.some(id => !c.selectedTraitSnapshots?.[id]));
+   if (needsTraitCatalog && !renderCompanionBar._traitsLoading) {
+    renderCompanionBar._traitsLoading = true;
+    loadLazyScript("catalogs/companion-traits.js").then(() => { renderCompanionBar._traitsLoading = false; if (app?.character?.profile && app?.character?.session) renderCompanionBar(app.character.profile, app.character.session); }).catch(() => { renderCompanionBar._traitsLoading = false; });
+   }
+  }
+  for (const c of companions) {
+   if (!c || typeof c !== "object") continue;
+   const barStats = computeCompanionBarStats(c, profile, session);
+   const effAc = barStats ? barStats.ac : (Number(c.statblock?.ac?.value) || 10);
+   const maxHp = barStats ? barStats.maxHp : Math.max(1, Number(c.statblock?.hp?.average) || 1);
+   const curHp = barStats ? barStats.hp : Math.max(0, Math.min(maxHp, Number.isFinite(Number(c.hp)) ? Number(c.hp) : maxHp));
+   const temp = barStats ? barStats.temp : Math.max(0, Number(c.temp) || 0);
+   const condCount = barStats ? barStats.condCount : (Array.isArray(c.conditions) ? c.conditions.length : 0);
+   const conc = barStats ? barStats.concentration : "";
+   const chip = appendText(list, "button", ""); chip.type = "button";
+   const isMidHp = Boolean(barStats && !barStats.isZeroHp && !barStats.isLowHp && Number(barStats.hpPct) <= 50);
+   chip.className = "compBarChip" + (barStats?.isZeroHp ? " is-zero" : (barStats?.isLowHp ? " is-low" : (isMidHp ? " is-mid" : "")));
+   chip.dataset.companionId = c.id; chip.setAttribute("aria-haspopup", "dialog");
+   if (typeof resolveCompanionArtwork === "function") {
+    const compArt = resolveCompanionArtwork(c);
+    const barVisual = (compArt && compArt.isPortraitConfigured) ? createPortraitElement(compArt, { variant: "companionBar", decorative: true }) : (compArt ? createArtworkFigure(compArt, { variant: "companionBar", decorative: true }) : null);
+    if (barVisual) chip.append(barVisual);
+   }
+   appendText(chip, "strong", c.name || "Companion");
+   appendText(chip, "span", `${curHp}/${maxHp} HP${temp > 0 ? " (+" + temp + ")" : ""} · AC ${effAc}` + (condCount ? ` · ${condCount} cond` : "")).className = "compBarStats";
+   if (conc) {
+    const cTag = appendText(chip, "small", "C");
+    cTag.className = "compBarConcTag";
+    cTag.title = "Concentrating: " + conc;
+   }
+   chip.addEventListener("click", ev => {
+    if (isShowcaseDemoMounted()) { openCompanionsShell(ev.currentTarget, { companionId: c.id, mode: "play", ephemeralOwner: _buildShowcaseCompanionOwner() }); return; }
+    openCompanionsShell(ev.currentTarget, { companionId: c.id, mode: "play" });
+   });
   }
  }
- for (const c of companions) {
-  if (!c || typeof c !== "object") continue;
-  const barStats = computeCompanionBarStats(c, profile, session);
-  const effAc = barStats ? barStats.ac : (Number(c.statblock?.ac?.value) || 10);
-  const maxHp = barStats ? barStats.maxHp : Math.max(1, Number(c.statblock?.hp?.average) || 1);
-  const curHp = barStats ? barStats.hp : Math.max(0, Math.min(maxHp, Number.isFinite(Number(c.hp)) ? Number(c.hp) : maxHp));
-  const temp = barStats ? barStats.temp : Math.max(0, Number(c.temp) || 0);
-  const condCount = barStats ? barStats.condCount : (Array.isArray(c.conditions) ? c.conditions.length : 0);
-  const conc = barStats ? barStats.concentration : "";
-  const chip = appendText(list, "button", "");
-  chip.type = "button";
-  const isMidHp = Boolean(barStats && !barStats.isZeroHp && !barStats.isLowHp && Number(barStats.hpPct) <= 50);
-  chip.className = "compBarChip" + (barStats?.isZeroHp ? " is-zero" : (barStats?.isLowHp ? " is-low" : (isMidHp ? " is-mid" : "")));
-  chip.dataset.companionId = c.id;
-  chip.setAttribute("aria-haspopup", "dialog");
-  if (typeof resolveCompanionArtwork === "function") {
-   const compArt = resolveCompanionArtwork(c);
-   const barVisual = (compArt && compArt.isPortraitConfigured)
-    ? createPortraitElement(compArt, { variant: "companionBar", decorative: true })
-    : (compArt
-      ? createArtworkFigure(compArt, { variant: "companionBar", decorative: true })
-      : null);
-   if (barVisual) chip.append(barVisual);
-  }
-  appendText(chip, "strong", c.name || "Companion");
-  const statsTxt = `${curHp}/${maxHp} HP${temp > 0 ? " (+" + temp + ")" : ""} · AC ${effAc}` + (condCount ? ` · ${condCount} cond` : "");
-  appendText(chip, "span", statsTxt).className = "compBarStats";
-  if (conc) {
-   const cTag = appendText(chip, "small", "C");
-   cTag.className = "compBarConcTag";
-   cTag.title = "Concentrating: " + conc;
-  }
-  chip.addEventListener("click", ev => {
-   if (isShowcaseDemoMounted()) {
-    openCompanionsShell(ev.currentTarget, { companionId: c.id, mode: "play", ephemeralOwner: _buildShowcaseCompanionOwner() });
-    return;
-   }
-   openCompanionsShell(ev.currentTarget, { companionId: c.id, mode: "play" });
-  });
+ if (hasDeployableSection) {
+  const g = appendText(bar, "div", ""), l = appendText(g, "div", ""); g.className = "compBarGroup"; g.dataset.assetGroup = "deployables"; l.className = "compBarChips";
+  if (typeof renderDeployableChips === "function") renderDeployableChips(l, deployables);
+  else if (!renderCompanionBar._dl) { renderCompanionBar._dl = 1; ensureDeployablesLoaded().then(() => { renderCompanionBar._dl = 0; app?.character?.profile && renderCompanionBar(app.character.profile, app.character.session); }, () => { renderCompanionBar._dl = 0; }); }
  }
  if (!isActorBuildLocked()) {
-  const manageBtn = appendText(bar, "button", companions.length ? "Manage" : "Attach companion");
-  manageBtn.type = "button";
-  manageBtn.id = "openCompanionBarBtn";
-  manageBtn.className = companions.length ? "compBarActionBtn" : "compBarActionBtn restPrimary";
-  manageBtn.setAttribute("aria-haspopup", "dialog");
-  manageBtn.addEventListener("click", ev => openCompanionsShell(ev.currentTarget, { mode: "manage" }));
+  if (hasManageCta) {
+   const manageBtn = appendText(bar, "button", companions.length ? "Manage" : "Attach companion");
+   manageBtn.type = "button"; manageBtn.id = "openCompanionBarBtn";
+   manageBtn.className = companions.length ? "compBarActionBtn" : "compBarActionBtn restPrimary";
+   manageBtn.setAttribute("aria-haspopup", "dialog");
+   manageBtn.addEventListener("click", ev => openCompanionsShell(ev.currentTarget, { mode: "manage" }));
+  }
  }
 }
 function wirePortraitModal() {
@@ -4470,6 +4525,28 @@ wirePortraitModal();
   const slug = (app.character?.profile?.name || "character").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "character";
   _downloadJsonFile(exportStateJSON(), slug + "-sw5e-backup.json", "Exported character JSON for " + (app.character?.profile?.name || "character") + ".");
  });
+ getElementById("exportQrBtn")?.addEventListener("click", ev => {
+  const trigger = ev.currentTarget || getElementById("sheetMenuBtn");
+  ensureQrTransferLoaded()
+   .then(() => {
+    if (typeof openQrExportDialog === "function") openQrExportDialog(trigger);
+   })
+   .catch(() => {
+    notice = "Unable to load QR export module offline.";
+    render();
+   });
+ });
+ getElementById("importQrBtn")?.addEventListener("click", ev => {
+  const trigger = ev.currentTarget || getElementById("sheetMenuBtn");
+  ensureQrTransferLoaded()
+   .then(() => {
+    if (typeof openQrImportDialog === "function") openQrImportDialog(trigger);
+   })
+   .catch(() => {
+    notice = "Unable to load QR import module offline.";
+    render();
+   });
+ });
  getElementById("exportFullLibraryBtn")?.addEventListener("click", exportFullLibraryDownload);
  getElementById("undo").addEventListener("click", handleModeAwareUndo);
  getElementById("feedbackUndo").addEventListener("click", handleModeAwareUndo);
@@ -4504,6 +4581,7 @@ wirePortraitModal();
    const amount = Math.max(0, Math.floor(Number(getElementById("amount").value) || 0));
    let zeroTrig = null;
    let zeroPrompt = null;
+   let instantDeath = null;
    let tempEndNote = "";
    update(label, (session, profile) => {
     delete session._lastTempHpEndedNotice;
@@ -4516,13 +4594,15 @@ wirePortraitModal();
      zeroTrig = session._lastZeroHpTrigger;
      delete session._lastZeroHpTrigger;
     }
-    if (session._lastZeroHpPrompt && (Array.isArray(session._lastZeroHpPrompt) ? session._lastZeroHpPrompt.length : session._lastZeroHpPrompt.stoppers?.length)) {
-     zeroPrompt = session._lastZeroHpPrompt;
-     delete session._lastZeroHpPrompt;
-    }
+    if (id === "damage" && session._lastInstantDeath) instantDeath = session._lastInstantDeath;
+    const zhp = session._lastZeroHpPrompt;
+    if (zhp && (Array.isArray(zhp) ? zhp.length : zhp.stoppers?.length)) { zeroPrompt = zhp; delete session._lastZeroHpPrompt; }
    });
    if (zeroTrig) {
     notice = zeroTrig.name + " triggered — dropped to 1 HP instead" + (tempEndNote ? (" · " + tempEndNote) : "");
+    render();
+   } else if (instantDeath && !zeroPrompt) {
+    notice = "Instant death — massive damage" + (instantDeath.atZeroHp ? " at 0 HP" : "") + " (" + instantDeath.excessDamage + " >= " + instantDeath.maxHp + " max HP)" + (tempEndNote ? (" · " + tempEndNote) : "");
     render();
    } else if (tempEndNote) {
     notice = tempEndNote;
@@ -4573,7 +4653,17 @@ wirePortraitModal();
    if (tabKey) _persistBinderState({ binderTab: tabKey });
   }
  });
- const onSkillSearch = _debounceFn(() => { if (app.character) withEffectCache(() => renderSkills(app.character.profile, app.character.session)); }, 100);
+ const _rerenderSkillsSafe = () => {
+  if (!app.character) return;
+  if (typeof renderSkills === "function") {
+   withEffectCache(() => renderSkills(app.character.profile, app.character.session));
+  } else {
+   ensureSkillsLoaded().then(didLoad => {
+    if (didLoad && app.character) withEffectCache(() => renderSkills(app.character.profile, app.character.session));
+   });
+  }
+ };
+ const onSkillSearch = _debounceFn(_rerenderSkillsSafe, 100);
  getElementById("skillSearch").addEventListener("input", onSkillSearch);
  const skillSortEl = getElementById("skillSort");
  if (skillSortEl && skillSortEl.tagName !== "SELECT") {
@@ -4598,11 +4688,11 @@ wirePortraitModal();
     const next = btn.dataset.sortOption === "ability" ? "ability" : "name";
     if (skillSortEl.value === next) return;
     skillSortEl.value = next;
-    if (app.character) withEffectCache(() => renderSkills(app.character.profile, app.character.session));
+    _rerenderSkillsSafe();
    });
   });
  }
- skillSortEl?.addEventListener("change", () => { if (app.character) withEffectCache(() => renderSkills(app.character.profile, app.character.session)); });
+ skillSortEl?.addEventListener("change", _rerenderSkillsSafe);
  const openEffectsBtn = getElementById("openEffects");
  if (openEffectsBtn && !openEffectsBtn.dataset.effectsShellWired) {
   openEffectsBtn.dataset.effectsShellWired = "1";

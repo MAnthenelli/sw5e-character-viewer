@@ -56,13 +56,30 @@ function forceRecoveryAmount(profile, session) {
   return consularForceRecoveryAmount(profile, session);
 }
 
+function _applyPartialResourceRecovery(next, res, restKind) {
+  const delta = Number(res?.restRestore?.[restKind]) || 0;
+  if (!(delta > 0) || !next || !res?.id) return;
+  if (!next.spent || typeof next.spent !== "object") next.spent = {};
+  const rawSpent = next.spent[res.id];
+  const curSpent = rawSpent !== undefined
+    ? Math.max(0, Number(rawSpent) || 0)
+    : Math.max(0, (Number(res.max) || 0) - (Number(res.value) || 0));
+  next.spent[res.id] = Math.max(0, curSpent - delta);
+}
+
 function _compCollectStructuredPoolRecharge(comp) {
   const map = new Map();
   const sb = comp?.statblock || {};
   const scan = effs => {
     for (const ef of (Array.isArray(effs) ? effs : [])) {
       if (ef && ef.type === "resourcePool" && ef.id) {
-        map.set(ef.id, ef.recharge || "long");
+        map.set(ef.id, {
+          name: ef.name || ef.id,
+          unit: typeof ef.unit === "string" ? ef.unit.trim() : "",
+          recharge: ef.recharge || "long",
+          restRestore: resolveResourcePoolRestRestore(ef),
+          rechargeRate: ef.rechargeRate && typeof ef.rechargeRate === "object" ? ef.rechargeRate : null
+        });
       }
     }
   };
@@ -70,7 +87,26 @@ function _compCollectStructuredPoolRecharge(comp) {
   for (const list of [sb.traits, sb.actions, sb.bonusActions, sb.reactions]) {
     for (const item of (Array.isArray(list) ? list : [])) scan(item?.effects);
   }
+  for (const tr of resolveCompanionSelectedTraits(comp)) {
+    scan(tr?.effects);
+  }
   return map;
+}
+
+function _formatCompanionPartialPoolDeltas(compBefore, compAfter) {
+  const deltas = [];
+  const poolMap = _compCollectStructuredPoolRecharge(compBefore);
+  for (const [pid, meta] of poolMap.entries()) {
+    if (!meta || (meta.recharge !== "timed" && !meta.restRestore)) continue;
+    const beforeSpent = Math.max(0, Number(compBefore?.spent?.[pid]) || 0);
+    const afterSpent = Math.max(0, Number(compAfter?.spent?.[pid]) || 0);
+    const gain = beforeSpent - afterSpent;
+    if (gain > 0) {
+      const unitSuffix = meta.unit ? (" " + meta.unit) : "";
+      deltas.push(meta.name + " +" + gain + unitSuffix);
+    }
+  }
+  return deltas;
 }
 
 function longRestCompanion(comp, profile = null, session = null) {
@@ -102,8 +138,27 @@ function longRestCompanion(comp, profile = null, session = null) {
     comp.statblockState.limitedSpent = emptyLim;
     comp.statblockState.legendaryUsed = 0;
   }
-  comp.spent = {};
+  if (!comp.spent || typeof comp.spent !== "object") {
+    comp.spent = {};
+  } else {
+    const poolMap = _compCollectStructuredPoolRecharge(comp);
+    for (const pid of Object.keys(comp.spent)) {
+      const meta = poolMap.get(pid);
+      if (meta) {
+        const rch = meta.recharge || "long";
+        if (rch === "long" || rch === "short" || rch === "zeroMove") {
+          delete comp.spent[pid];
+        } else if (meta.restRestore?.long > 0) {
+          const nextSpent = Math.max(0, (Number(comp.spent[pid]) || 0) - meta.restRestore.long);
+          comp.spent[pid] = nextSpent;
+        }
+      } else {
+        delete comp.spent[pid];
+      }
+    }
+  }
   clearTempMaxPoolReductionsForRest(comp, "long");
+  delete comp.restToolSpecialUsed;
   comp.forceUsed = 0;
   comp.techUsed = 0;
   endConcentration(comp, "", { reason: "rest" });
@@ -116,6 +171,7 @@ function shortRestCompanion(comp, profile = null) {
   if (!comp || typeof comp !== "object") return;
   comp.reactionUsed = false;
   clearTempMaxPoolReductionsForRest(comp, "short");
+  delete comp.restToolSpecialUsed;
   const emptySrRech = {};
   comp.rechargeSpent = emptySrRech;
   if (comp.statblockState && typeof comp.statblockState === "object") {
@@ -149,9 +205,14 @@ function shortRestCompanion(comp, profile = null) {
     }
   }
   if (comp.spent && typeof comp.spent === "object") {
-    const rechMap = _compCollectStructuredPoolRecharge(comp);
-    for (const [pid, rch] of rechMap.entries()) {
-      if (rch === "short" || rch === "zeroMove") comp.spent[pid] = 0;
+    const poolMap = _compCollectStructuredPoolRecharge(comp);
+    for (const [pid, meta] of poolMap.entries()) {
+      const rch = meta.recharge || "long";
+      if (rch === "short" || rch === "zeroMove") {
+        comp.spent[pid] = 0;
+      } else if (meta.restRestore?.short > 0 && comp.spent[pid] !== undefined) {
+        comp.spent[pid] = Math.max(0, (Number(comp.spent[pid]) || 0) - meta.restRestore.short);
+      }
     }
   }
   if (Array.isArray(comp.effects) && comp.effects.length) {
@@ -361,11 +422,14 @@ function longRestOutcome(session, profile, provisions, restChoices = null) {
   next.tempForce = 0;
   next.tempTech = 0;
   clearTempMaxPoolReductionsForRest(next, "long");
+  delete next.restToolSpecialUsed;
   for (const res of characterResources(profile, next)) {
     if (res.id === "power_surge") {
       next.spent.power_surge = Math.max(0, res.max - 1);
     } else if (res.resetOn === "long" || res.resetOn === "short" || res.resetOn === "zeroMove") {
       resetResourcePool(next, res.id);
+    } else if (res.restRestore?.long > 0) {
+      _applyPartialResourceRecovery(next, res, "long");
     }
   }
   if (profile?.isStatblock && next.statblockState && typeof next.statblockState === "object") {
@@ -383,6 +447,9 @@ function longRestOutcome(session, profile, provisions, restChoices = null) {
   }
   if (!profile?.isStatblock && Array.isArray(next.companions) && next.companions.length) {
     for (const comp of next.companions) longRestCompanion(comp, profile, next);
+  }
+  if (Array.isArray(next.deployables) && next.deployables.length) {
+    if (typeof applyRestToDeployables === "function") next.deployables = applyRestToDeployables(next.deployables, "long").next;
   }
   if ("frenzy" in (next.spent || {})) next.spent.frenzy = 0;
   if (next.spent?.relentlessRage) next.spent.relentlessRage = 0;
@@ -407,6 +474,9 @@ function shortRestOutcome(session, profile, rolls, useForceRecovery = false, use
   if (next.spent?.relentlessRage) next.spent.relentlessRage = 0;
   if (!profile?.isStatblock && Array.isArray(next.companions) && next.companions.length) {
     for (const comp of next.companions) shortRestCompanion(comp, profile);
+  }
+  if (Array.isArray(next.deployables) && next.deployables.length) {
+    if (typeof applyRestToDeployables === "function") next.deployables = applyRestToDeployables(next.deployables, "short").next;
   }
   const normRolls = (rolls || []).map(r => _normalizeRestRoll(r, profile.hitDie || 8));
   const healing = normRolls.reduce((total, r) => total + hitDieHealing(profile, session, r.roll), 0);
@@ -448,11 +518,14 @@ function shortRestOutcome(session, profile, rolls, useForceRecovery = false, use
     next.spent[exhPoolId] = 1;
   }
   clearTempMaxPoolReductionsForRest(next, "short");
+  delete next.restToolSpecialUsed;
   for (const res of characterResources(profile, next)) {
     if (res.id === "power_surge") {
       if (res.value <= 0) next.spent.power_surge = Math.max(0, res.max - 1);
     } else if (res.resetOn === "short" || res.resetOn === "zeroMove") {
       resetResourcePool(next, res.id);
+    } else if (res.restRestore?.short > 0) {
+      _applyPartialResourceRecovery(next, res, "short");
     }
   }
   if (profile?.isStatblock && next.statblockState && typeof next.statblockState === "object") {
@@ -524,16 +597,26 @@ function _renderRestOnlyPools(profile, session, preview, isLong) {
 
   for (const res of nonHdPools) {
     const nxt = nextById.get(res.id) || res;
-    const tag = res.resetOn === "short" ? "SR" : res.resetOn === "long" ? "LR" : "";
-    const curStr = res.value + "/" + res.max;
-    const nxtStr = nxt.value + "/" + nxt.max;
+    const tag = res.resetOn === "short" ? "SR" : res.resetOn === "long" ? "LR" : res.resetOn === "timed" ? "Timed" : "";
+    const unitSuffix = res.unit ? (" " + res.unit) : "";
+    const curStr = res.value + "/" + res.max + unitSuffix;
+    const nxtStr = nxt.value + "/" + nxt.max + unitSuffix;
     let note = "";
     if (nxt.value > res.value) {
-      note = isLong ? "Restores on long rest" : "Restores on short rest";
+      const delta = nxt.value - res.value;
+      if (nxt.value < res.max || res.restRestore || res.unit) {
+        note = "+" + delta + unitSuffix + (isLong ? " on long rest" : " on short rest");
+      } else {
+        note = isLong ? "Restores on long rest" : "Restores on short rest";
+      }
     } else if (nxt.value < res.value) {
       note = "Using on this rest";
     } else if (res.value <= 0) {
-      note = res.resetOn === "short" ? "Spent · resets on short rest" : "Spent · resets on long rest";
+      note = res.resetOn === "short"
+        ? "Spent · resets on short rest"
+        : res.resetOn === "timed"
+          ? (res.note || "Spent · timed recharge")
+          : "Spent · resets on long rest";
     } else if (!isLong && res.id === "forceRecovery" && !(session.forceUsed > 0)) {
       note = "Ready · Force Points full";
     } else if (!isLong && res.id === "feat_vigorous_virility_exhaustion" && !(session.exhaustion > 0)) {
@@ -605,12 +688,14 @@ function restSummary() {
     const next = longRestOutcome(session, profile, getElementById("restProvisions").checked);
     summary("HP " + session.hp + " → " + next.hp);
     if (session.temp) summary("Clear " + session.temp + " temporary HP");
+    const nextResById = new Map(characterResources(profile, next).map(r => [r.id, r]));
     for (const res of characterResources(profile, session)) {
-      if (res.isHitDiePool) continue;
-      const isSbReset = Boolean(profile?.isStatblock && (res.id === "statblock:legendary" || res.id.startsWith("statblock:rech:")));
-      if ((res.resetOn === "long" || res.resetOn === "short" || res.resetOn === "zeroMove" || isSbReset) && res.value < res.max) {
-        const diff = res.max - res.value;
-        summary("Restore " + diff + " " + res.label);
+      if (res.isHitDiePool || res.id === "tempForce" || res.id === "tempTech") continue;
+      const nxt = nextResById.get(res.id);
+      const diff = nxt ? (nxt.value - res.value) : 0;
+      if (diff > 0) {
+        const unitSuffix = res.unit ? (" " + res.unit) : "";
+        summary("Restore " + diff + unitSuffix + " " + res.label);
       }
     }
     if (profile?.isStatblock && Array.isArray(profile.statblock?.components)) {
@@ -644,30 +729,30 @@ function restSummary() {
     if (session.effects.length !== next.effects.length) summary("Clear effects marked to end on a long rest");
     if ((session.consumableEffects || []).length) summary("Clear active consumable effects");
     if (!profile?.isStatblock && Array.isArray(session.companions) && session.companions.length) {
-      const compChanged = session.companions.filter((c, i) => {
+      const compLines = [];
+      session.companions.forEach((c, i) => {
         const nc = next.companions?.[i];
-        if (!c || !nc) return false;
-        return c.hp !== nc.hp || (c.temp || 0) > 0 || c.reactionUsed ||
+        if (!c || !nc) return;
+        const spentChanged = JSON.stringify(c.spent || {}) !== JSON.stringify(nc.spent || {});
+        const changed = c.hp !== nc.hp || (c.temp || 0) > 0 || c.reactionUsed ||
           Object.keys(c.rechargeSpent || {}).length > 0 || Object.keys(c.limitedSpent || {}).length > 0 ||
-          Object.values(c.spent || {}).some(v => Number(v) > 0) ||
+          spentChanged ||
           (c.effects || []).length !== (nc.effects || []).length ||
           (Number(c.forceUsed) || 0) > 0 || (Number(c.techUsed) || 0) > 0 || Boolean(c.concentration);
+        if (!changed) return;
+        const partialDeltas = _formatCompanionPartialPoolDeltas(c, nc);
+        const nm = c.name || "Companion";
+        compLines.push(partialDeltas.length ? (nm + " (" + partialDeltas.join(", ") + ")") : nm);
       });
-      if (compChanged.length) {
-        summary("Companions · Restore " + compChanged.map(c => c.name || "Companion").join(", ") + " (full HP, Recharge & uses)");
+      if (compLines.length) {
+        summary("Companions · Restore " + compLines.join(", ") + " (full HP, Recharge & uses)");
       }
     }
     if (conditionState(next).weakened && session.hp < hitPointMaximum(profile, next)) summary("Weakened halves HP recovered");
     _renderRestOnlyPools(profile, session, next, true);
     getElementById("restNoRecovery").hidden = list.childElementCount > 1 || session.hp !== next.hp;
   } else {
-    for (const res of characterResources(profile, session)) {
-      const isSbShortReset = Boolean(profile?.isStatblock && (res.id === "statblock:legendary" || res.id.startsWith("statblock:rech:")));
-      if ((res.resetOn === "short" || res.resetOn === "zeroMove" || isSbShortReset) && res.value < res.max) {
-        const diff = res.max - res.value;
-        summary("Restore " + diff + " " + res.label);
-      }
-    }
+    let srOtherStartIdx = 0;
     const frBox = getElementById("restForceRecovery");
     const useFR = Boolean(rest.canForceRecovery && (!frBox || frBox.checked));
     rest.forceRecovery = useFR;
@@ -706,19 +791,42 @@ function restSummary() {
       summary((rest.exhRestSource || "Short Rest Recovery") + " · Spend 1 Hit Die to remove 1 level of Exhaustion (1/long rest)");
     }
     const preview = shortRestOutcome(session, profile, rest.rolls, useFR, useTV, useVV);
+    const srNextResById = new Map(characterResources(profile, preview).map(r => [r.id, r]));
+    for (const res of characterResources(profile, session)) {
+      if (res.isHitDiePool || res.id === "tempForce" || res.id === "tempTech") continue;
+      if (useFR && res.id === "forcePoints") continue;
+      const nxt = srNextResById.get(res.id);
+      const diff = nxt ? (nxt.value - res.value) : 0;
+      if (diff > 0) {
+        const unitSuffix = res.unit ? (" " + res.unit) : "";
+        const li = document.createElement("li");
+        li.textContent = (res.resetOn === "timed" || res.restRestore)
+          ? ("+" + diff + unitSuffix + " " + res.label)
+          : ("Restore " + diff + unitSuffix + " " + res.label);
+        const refNode = list.children[srOtherStartIdx] || null;
+        if (refNode) list.insertBefore(li, refNode);
+        else list.append(li);
+        srOtherStartIdx++;
+      }
+    }
     if (!profile?.isStatblock && Array.isArray(session.companions) && session.companions.length) {
-      const compChanged = session.companions.filter((c, i) => {
+      const compLines = [];
+      session.companions.forEach((c, i) => {
         const nc = preview.companions?.[i];
-        if (!c || !nc) return false;
-        return Boolean(c.reactionUsed) ||
+        if (!c || !nc) return;
+        const changed = Boolean(c.reactionUsed) ||
           Object.keys(c.rechargeSpent || {}).length !== Object.keys(nc.rechargeSpent || {}).length ||
           Object.keys(c.limitedSpent || {}).length !== Object.keys(nc.limitedSpent || {}).length ||
           JSON.stringify(c.spent || {}) !== JSON.stringify(nc.spent || {}) ||
           (c.effects || []).length !== (nc.effects || []).length ||
           (Number(c.techUsed) || 0) !== (Number(nc.techUsed) || 0);
+        if (!changed) return;
+        const partialDeltas = _formatCompanionPartialPoolDeltas(c, nc);
+        const nm = c.name || "Companion";
+        compLines.push(partialDeltas.length ? (nm + ": " + partialDeltas.join(", ")) : nm);
       });
-      if (compChanged.length) {
-        summary("Companions · Reset Recharge, reactions & short-rest uses (" + compChanged.map(c => c.name || "Companion").join(", ") + ")");
+      if (compLines.length) {
+        summary("Companions · Reset Recharge, reactions & short-rest uses (" + compLines.join("; ") + ")");
       }
     }
     const hdAfter = hitDiceState(profile, preview);

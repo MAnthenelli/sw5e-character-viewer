@@ -1,35 +1,3 @@
-function _linkTextSources(rawText, profile, session) {
-  const s = String(rawText || "").trim();
-  if (!s || typeof document === "undefined" || typeof createRuleLink !== "function") return s;
-  const sep = s.includes("; ") ? "; " : ", ";
-  const parts = s.split(sep === "; " ? /\s*;\s*/ : /\s*,\s*/).filter(Boolean);
-  if (!parts.length) return s;
-  const wrap = document.createElement("span");
-  let linkedAny = false;
-  parts.forEach((part, idx) => {
-    if (idx > 0) wrap.append(document.createTextNode(sep));
-    const m = part.match(/^([^(:]+?)(\s*[(:].*)$/);
-    const cand = m ? m[1].trim() : part;
-    const tail = m ? m[2] : "";
-    const el = createRuleLink(cand, cand, { profile, session });
-    if (el.nodeType === 1) {
-      linkedAny = true;
-      wrap.append(el);
-      if (tail) wrap.append(document.createTextNode(tail));
-    } else {
-      const pm = part.match(/^(.*?)\(([^()]+)\)(\.?)$/);
-      const pEl = pm ? createRuleLink(pm[2].trim(), pm[2].trim(), { profile, session }) : null;
-      if (pEl && pEl.nodeType === 1) {
-        linkedAny = true;
-        wrap.append(document.createTextNode(pm[1] + "("), pEl, document.createTextNode(")" + (pm[3] || "")));
-      } else {
-        wrap.append(document.createTextNode(part));
-      }
-    }
-  });
-  return linkedAny ? wrap : s;
-}
-
 function skillFactsList(name, ability, effAb, profile, session, rank, value, mode, extras) {
   const trainingName = rank === 2 ? "Expertise" : rank === 1 ? "Proficient" : "";
   const sourceStr = skillProvenance(profile, session, name, rank);
@@ -210,35 +178,6 @@ function openSkillRuleModal({ name, ability, getFacts = null, getFormula = null,
   return true;
 }
 
-function renderSituationalStrip(container, items, profile, session) {
-  if (!container) return;
-  container.replaceChildren();
-  if (getHideSituationalPills()) {
-    container.hidden = true;
-    return;
-  }
-  const list = Array.isArray(items) ? items : [];
-  container.hidden = !list.length;
-  if (!list.length) return;
-  appendText(container, "span", "Situational").className = "situationalLabel";
-  for (const item of list) {
-    const btn = appendText(container, "button", item.label);
-    btn.type = "button";
-    btn.className = "situationalPill" + (item.tone === "adv" ? " is-adv" : item.tone === "disadv" ? " is-disadv" : "");
-    btn.setAttribute("aria-haspopup", "dialog");
-    btn.addEventListener("click", ev => {
-      const srcVal = (item.sources && item.sources.length && typeof renderSourceLinks === "function")
-        ? renderSourceLinks(item.sources, { separator: ", ", profile, session })
-        : (item.sources || []).map(s => s.name).join(", ");
-      showMathPopover(ev.currentTarget, item.label, [
-        ["Applies to", item.appliesTo || ""],
-        ["Rule", item.detail || ""],
-        ["Source", srcVal]
-      ]);
-    });
-  }
-}
-
 function renderSkills(profile, session) {
   const _activeSurf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
   const root = getElementById("skillList");
@@ -332,9 +271,10 @@ function renderSkills(profile, session) {
         const tf = appendText(roll, "small", "min total " + totalFloor);
         tf.className = "skillFloorPill";
       }
-      const skCue = appendText(tileRight, "span", "Roll");
+      const skCue = appendText(tileRight, "span", "");
       skCue.className = "saveRollCue";
       skCue.setAttribute("aria-hidden", "true");
+      skCue.append(makeD20CueSvg(), document.createTextNode("Roll"));
       button.setAttribute("aria-label", name + " " + (automatic ? "automatically fails" : valDisp) +
         (rank ? (rank === 2 ? " Expertise" : " Proficient") : (ledByForceBonus > 0 ? " Half proficient" : "")) +
         (rollFloor > 0 ? " minimum d20 " + rollFloor : "") +

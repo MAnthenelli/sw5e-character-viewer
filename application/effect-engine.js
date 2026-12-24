@@ -1107,6 +1107,9 @@ function _collectCharacterEffectsUncached(profile, session = null, evalCtx = nul
  const itemSrc = { kind: "equipment", name: eq.name, itemId: eq.id, detail: r.category || "Equipment" };
  const itemEffects = eq.equipped ? r.effects : (r.effects || []).filter(effect => effect?.when?.carried === true);
  if (itemEffects?.length) _pushEffects(out, itemEffects, itemSrc, profile, session, { equipped: Boolean(eq.equipped), carried: true, item: eq, rule: r, collectedEffects: out });
+ if (r.deployableSpec && typeof r.deployableSpec === "object") {
+ _pushEffects(out, [{ type: "deployableObject", ...r.deployableSpec }], itemSrc, profile, session, { equipped: Boolean(eq.equipped), carried: true, item: eq, rule: r, collectedEffects: out });
+ }
  const lookupProp = (list, name) => {
  if (!list) return null;
  if (Array.isArray(list)) return list.find(x => normalizeName(x.name) === normalizeName(name)) || null;
@@ -3275,6 +3278,10 @@ function _deriveWeaponRiderMeta(ag, zone, routedToCastDialog) {
  : undefined;
  const consumesBonusAction = ag.weaponRider.consumesBonusAction === true || (zone === "bonus" && ag.weaponRider.consumesBonusAction !== false);
  const requiresEnhancedShot = ag.weaponRider.requiresEnhancedShot === true;
+ const enhancesShot = ag.weaponRider.enhancesShot === true;
+ const sharedCadenceGroup = (typeof ag.weaponRider.sharedCadenceGroup === "string" && ag.weaponRider.sharedCadenceGroup.trim())
+ ? ag.weaponRider.sharedCadenceGroup.trim()
+ : "";
  const requiresTradeoffKind = WEAPON_RIDER_VALID_TRADEOFF_KINDS.has(ag.weaponRider.requiresTradeoffKind)
  ? ag.weaponRider.requiresTradeoffKind
  : null;
@@ -3287,6 +3294,8 @@ function _deriveWeaponRiderMeta(ag, zone, routedToCastDialog) {
  hideInBonusAction,
  consumesBonusAction,
  requiresEnhancedShot,
+ ...(enhancesShot ? { enhancesShot: true } : {}),
+ ...(sharedCadenceGroup ? { sharedCadenceGroup } : {}),
  ...(requiresTradeoffKind ? { requiresTradeoffKind } : {}),
  ...(consumesWeaponAmmo !== undefined ? { consumesWeaponAmmo } : {})
  },
@@ -3456,6 +3465,40 @@ function resolveManeuverFreeD4State(profile, session = null, baseName = "") {
  splashMax
  };
 }
+function collectUsedSharedCadenceGroups(session = null, opts = {}) {
+ const used = new Set();
+ const addFrom = (val) => {
+ if (!val) return;
+ if (val instanceof Set) {
+ for (const k of val) { const s = String(k || "").trim(); if (s) used.add(s); }
+ } else if (Array.isArray(val)) {
+ for (const k of val) { const s = String(k || "").trim(); if (s) used.add(s); }
+ } else if (typeof val === "object") {
+ for (const [k, v] of Object.entries(val)) {
+ const s = String(k || "").trim();
+ if (s && v) used.add(s);
+ }
+ }
+ };
+ const o = (opts && typeof opts === "object") ? opts : {};
+ const sess = (session && typeof session === "object") ? session : {};
+ addFrom(o.usedSharedCadenceGroups);
+ addFrom(o.usedCadenceGroups);
+ addFrom(o.combatTiming?.usedCadenceGroups);
+ addFrom(sess.playerCombat?.usedCadenceGroupsThisTurn);
+ if (Array.isArray(o.activeRiders)) {
+ for (const r of o.activeRiders) {
+ const g = typeof r?.sharedCadenceGroup === "string" ? r.sharedCadenceGroup.trim() : "";
+ if (g) used.add(g);
+ }
+ }
+ return used;
+}
+function isSharedCadenceGroupUsedThisTurn(session = null, groupId = "", opts = {}) {
+ const g = typeof groupId === "string" ? groupId.trim() : "";
+ if (!g) return false;
+ return collectUsedSharedCadenceGroups(session, opts).has(g);
+}
 function resolveWeaponAttackRiders(profile, session = null, weapon = null, opts = {}) {
  if (!profile || typeof profile !== "object" || !weapon || typeof weapon !== "object") {
  return { preAttack: [], onHit: [], all: [] };
@@ -3467,6 +3510,7 @@ function resolveWeaponAttackRiders(profile, session = null, weapon = null, opts 
  const combatTiming = (opts && typeof opts === "object" && opts.combatTiming && typeof opts.combatTiming === "object")
  ? opts.combatTiming
  : null;
+ const usedCadenceGroups = collectUsedSharedCadenceGroups(sess, opts);
  const granted = resolveGrantedActions(profile, sess, { hideUnavailable: false });
  const condBase = conditionState(sess);
  const isIncapBase = Boolean(condBase?.incapacitated);
@@ -3492,6 +3536,7 @@ function resolveWeaponAttackRiders(profile, session = null, weapon = null, opts 
  seenKeys.add(cKey);
  let available = Boolean(ga.available);
  let disabledReason = ga.disabledReason || "";
+ let cadenceGroupExhausted = false;
  let costLabel = _formatWeaponRiderCostLabel(ga);
  let freeD4Fallback = false;
  let freeD4Source = "";
@@ -3504,6 +3549,14 @@ function resolveWeaponAttackRiders(profile, session = null, weapon = null, opts 
  freeD4Fallback = true;
  freeD4Source = f4.freeD4Source;
  }
+ }
+ const sharedCadenceGroup = (typeof wr.sharedCadenceGroup === "string" && wr.sharedCadenceGroup.trim())
+ ? wr.sharedCadenceGroup.trim()
+ : null;
+ if (sharedCadenceGroup && usedCadenceGroups.has(sharedCadenceGroup)) {
+ available = false;
+ cadenceGroupExhausted = true;
+ disabledReason = "Already used this turn (1/turn)";
  }
  if (hideUnavailable && !available) continue;
  const entry = {
@@ -3521,6 +3574,9 @@ function resolveWeaponAttackRiders(profile, session = null, weapon = null, opts 
  consumesWeaponAmmo: typeof wr.consumesWeaponAmmo === "boolean" ? wr.consumesWeaponAmmo : null,
  consumesBonusAction: Boolean(wr.consumesBonusAction),
  requiresEnhancedShot: Boolean(wr.requiresEnhancedShot),
+ enhancesShot: Boolean(wr.enhancesShot),
+ sharedCadenceGroup,
+ cadenceGroupExhausted,
  requiresTradeoffKind: wr.requiresTradeoffKind || null,
  allowPostRollBeforeOutcome: Boolean(ga.grant?.allowPostRollBeforeOutcome),
  replaceDamage: typeof ga.grant?.replaceDamage === "boolean" ? ga.grant.replaceDamage : false,
@@ -3710,9 +3766,12 @@ function filterWeaponRidersForOutcome(ridersOrBuckets, outcome, opts = {}) {
  if (o.isEnhancedShot !== true && o.includeAllPostRoll !== true) {
  pool = pool.filter(r => !(r && r.requiresEnhancedShot === true));
  }
- if (o.onlyAvailable === true) {
- pool = pool.filter(r => r && r.available !== false);
- }
+ const usedCadenceGroups = collectUsedSharedCadenceGroups(o.session || null, o);
+ const activeKeys = new Set(
+ (Array.isArray(o.activeRiders) ? o.activeRiders : [])
+ .map(r => String(r?.canonicalKey || r?.id || normalizeName(r?.name || "")))
+ .filter(Boolean)
+ );
  const seen = new Set();
  const deduped = [];
  for (const r of pool) {
@@ -3720,7 +3779,13 @@ function filterWeaponRidersForOutcome(ridersOrBuckets, outcome, opts = {}) {
  const key = String(r.canonicalKey || r.id || normalizeName(r.name || ""));
  if (key && seen.has(key)) continue;
  if (key) seen.add(key);
- deduped.push(r);
+ let out = r;
+ const grp = typeof r.sharedCadenceGroup === "string" ? r.sharedCadenceGroup.trim() : "";
+ if (grp && usedCadenceGroups.has(grp) && !activeKeys.has(key)) {
+ out = { ...r, available: false, cadenceGroupExhausted: true, disabledReason: "Already used this turn (1/turn)" };
+ }
+ if (o.onlyAvailable === true && out.available === false) continue;
+ deduped.push(out);
  }
  return deduped;
 }
@@ -3741,15 +3806,112 @@ function _riderInterpolateString(raw, profile, sess, rider) {
  if (s.includes("{")) s = String(interpolateRuleTokens(s, profile, sess) || "").trim();
  return s.replace(/\s+/g, " ").trim();
 }
-function _riderParseDamageSpec(damageSpec, profile, sess, rider, weaponType) {
+function _resolveRiderSpendAmount(rider, grant, riderSpendAmounts) {
+ if (!riderSpendAmounts || typeof riderSpendAmounts !== "object") return undefined;
+ const candidates = [
+ rider?.canonicalKey,
+ rider?.id,
+ rider?.name,
+ rider?.title,
+ rider?.sourceName,
+ grant?.name
+ ].map(v => String(v || "").trim()).filter(Boolean);
+ for (const key of candidates) {
+ if (Object.prototype.hasOwnProperty.call(riderSpendAmounts, key)) {
+ const n = Number(riderSpendAmounts[key]);
+ if (Number.isFinite(n)) return Math.trunc(n);
+ }
+ }
+ const normCandidates = new Set(candidates.map(c => normalizeName(c)).filter(Boolean));
+ if (normCandidates.size > 0) {
+ for (const [k, v] of Object.entries(riderSpendAmounts)) {
+ if (normCandidates.has(normalizeName(k))) {
+ const n = Number(v);
+ if (Number.isFinite(n)) return Math.trunc(n);
+ }
+ }
+ }
+ return undefined;
+}
+function _parsePerPointDieSpec(rawFormula, profile, sess, rider) {
+ if (rawFormula == null || rawFormula === "") return null;
+ let s = _riderInterpolateString(String(rawFormula), profile, sess, rider)
+ .replace(/^\+\s*/, "").replace(/\u2212/g, "-").replace(/^d(\d+)$/i, "1d$1").trim();
+ if (!s) return null;
+ try {
+ const parsed = parseDiceFormula(s, { allowSuffix: true });
+ const first = (parsed.terms || []).find(t => (Number(t.count) || 0) > 0 && (Number(t.die) || 0) > 0);
+ if (first) return { dicePerPoint: Math.trunc(Number(first.count)), dieSize: Math.trunc(Number(first.die)), flatPerPoint: Math.trunc(Number(parsed.bonus) || 0) };
+ } catch (_) {}
+ const m = s.match(/^(\d*)d(\d+)$/i);
+ if (m) return { dicePerPoint: Math.max(1, parseInt(m[1] || "1", 10) || 1), dieSize: parseInt(m[2], 10) || 0, flatPerPoint: 0 };
+ return null;
+}
+function _riderParseDamageSpec(damageSpec, profile, sess, rider, weaponType, opts = null) {
  if (!damageSpec || typeof damageSpec !== "object") return null;
  const rawType = String(damageSpec.damageType || "").trim().toLowerCase();
  const resolvedType = (!rawType || rawType === "weapon") ? String(weaponType || "").trim().toLowerCase() : rawType;
  const kind = (String(damageSpec.kind || "").trim().toLowerCase() === "healing" || resolvedType === "healing") ? "healing" : "damage";
  const doublesOnCrit = damageSpec.doublesOnCrit !== false;
  const secondaryTargetOnly = Boolean(damageSpec.secondaryTargetOnly);
- let terms = [], bonus = 0, formulaStr = "";
- if (damageSpec.formula != null && String(damageSpec.formula).trim()) {
+ const o = (opts && typeof opts === "object") ? opts : null;
+ const grant = (o?.grant && typeof o.grant === "object") ? o.grant : ((rider?.grant && typeof rider.grant === "object") ? rider.grant : ((rider?.action?.grant && typeof rider.action.grant === "object") ? rider.action.grant : null));
+ const cost = (o?.cost && typeof o.cost === "object") ? o.cost : ((rider?.cost && typeof rider.cost === "object") ? rider.cost : ((grant?.cost && typeof grant.cost === "object") ? grant.cost : null));
+ const sc = (damageSpec.scaling && typeof damageSpec.scaling === "object") ? damageSpec.scaling : null;
+ const isPerPointSpent = Boolean((sc && sc.mode === "perPointSpent") || (cost && cost.dicePerPoint != null && String(cost.dicePerPoint).trim() !== ""));
+ let terms = [], bonus = 0, formulaStr = "", pointsSpent = null;
+ if (isPerPointSpent) {
+ const minAmount = Math.max(1, Math.trunc(Number(cost?.amount) || 1));
+ let maxAmount = null;
+ if (cost?.maxAmount != null && cost.maxAmount !== "") {
+ const rawMax = (typeof cost.maxAmount === "string")
+ ? Number(_riderInterpolateString(cost.maxAmount, profile, sess, rider))
+ : Number(cost.maxAmount);
+ if (Number.isFinite(rawMax) && rawMax > 0) maxAmount = Math.max(minAmount, Math.trunc(rawMax));
+ }
+ const remRaw = rider?.remaining ?? rider?.action?.remaining ?? cost?.charges?.remaining;
+ if (remRaw !== null && remRaw !== undefined && Number.isFinite(Number(remRaw))) {
+ const rem = Math.max(0, Math.trunc(Number(remRaw)));
+ maxAmount = maxAmount === null ? rem : Math.min(maxAmount, rem);
+ }
+ const rawSpend = (o && o.spendAmount !== undefined) ? o.spendAmount : undefined;
+ if (maxAmount !== null && maxAmount < minAmount) return null;
+ if (rawSpend !== undefined && rawSpend !== null) {
+ const req = Math.trunc(Number(rawSpend));
+ if (!Number.isFinite(req) || req <= 0) return null;
+ const hi = maxAmount !== null ? maxAmount : Math.max(minAmount, req);
+ pointsSpent = Math.max(minAmount, Math.min(hi, req));
+ } else {
+ pointsSpent = minAmount;
+ }
+ let dpp = 0, ds = 0, fpp = 0;
+ if (sc && Number.isFinite(Number(sc.dicePerPoint)) && Number(sc.dicePerPoint) > 0 && Number.isFinite(Number(sc.dieSize)) && Number(sc.dieSize) > 0) {
+ dpp = Math.trunc(Number(sc.dicePerPoint));
+ ds = Math.trunc(Number(sc.dieSize));
+ } else {
+ const parsedDie = _parsePerPointDieSpec(sc?.formula || cost?.dicePerPoint, profile, sess, rider);
+ if (parsedDie) {
+ dpp = parsedDie.dicePerPoint;
+ ds = parsedDie.dieSize;
+ fpp += parsedDie.flatPerPoint;
+ } else if (Number(damageSpec.diceCount) > 0 && Number(damageSpec.dieSize) > 0) {
+ dpp = Math.trunc(Number(damageSpec.diceCount));
+ ds = Math.trunc(Number(damageSpec.dieSize));
+ }
+ }
+ if (sc && Number.isFinite(Number(sc.flatPerPoint)) && Number(sc.flatPerPoint) !== 0) {
+ fpp += Math.trunc(Number(sc.flatPerPoint));
+ }
+ if (dpp > 0 && ds > 0) terms.push({ count: pointsSpent * dpp, die: ds });
+ if (fpp !== 0) bonus += pointsSpent * fpp;
+ if (Number.isFinite(Number(damageSpec.flat))) bonus += Math.trunc(Number(damageSpec.flat));
+ if (damageSpec.addAbilityMod && profile) {
+ const scMap = effectiveScores(profile, sess) || {};
+ const ab = String(damageSpec.addAbilityMod).trim().toLowerCase();
+ const key = Object.keys(scMap).find(k => k.toLowerCase() === ab || k.slice(0, 3).toLowerCase() === ab.slice(0, 3));
+ if (key) bonus += Number(modifier(scMap[key])) || 0;
+ }
+ } else if (damageSpec.formula != null && String(damageSpec.formula).trim()) {
  let rawF = _riderInterpolateString(damageSpec.formula, profile, sess, rider)
  .replace(/^\+\s*/, "").replace(/\u2212/g, "-").replace(/(^|[+\-\s])d(\d+)/gi, "$11d$2").trim();
  if (rawF) {
@@ -3776,7 +3938,7 @@ function _riderParseDamageSpec(damageSpec, profile, sess, rider, weaponType) {
  const critFormula = terms.length > 0
  ? fmt(terms.map(t => ({ count: doublesOnCrit ? t.count * 2 : t.count, die: t.die })), bonus)
  : formulaStr;
- return { formula: formulaStr, critFormula, terms, bonus, damageType: resolvedType, kind, doublesOnCrit, secondaryTargetOnly };
+ return { formula: formulaStr, critFormula, terms, bonus, damageType: resolvedType, kind, doublesOnCrit, secondaryTargetOnly, ...(pointsSpent !== null ? { pointsSpent } : {}) };
 }
 function _evalTradeoffPbFormula(expr, prof) {
  if (expr == null || expr === "") return 0;
@@ -4343,9 +4505,11 @@ function computeSelectedWeaponRiderModifiers(profile, session = null, stats = nu
  }
  const damageSpec = (grant.damage && typeof grant.damage === "object") ? grant.damage
  : ((rider.power?.combat?.damage && typeof rider.power.combat.damage === "object") ? rider.power.combat.damage : null);
+ const riderSpendAmount = _resolveRiderSpendAmount(rider, grant, o.riderSpendAmounts);
+ const riderDamageOpts = { spendAmount: riderSpendAmount, grant, cost: rider.cost || grant.cost || null };
  if (grant.replaceDamage === true) {
  replaceDamage = true;
- const p = damageSpec ? _riderParseDamageSpec(damageSpec, profile, sess, rider, weaponType) : null;
+ const p = damageSpec ? _riderParseDamageSpec(damageSpec, profile, sess, rider, weaponType, riderDamageOpts) : null;
  if (p && !p.secondaryTargetOnly) {
  replaceDamageFormula = p.formula; replaceDamageCritFormula = p.critFormula;
  replaceDamageType = p.damageType || null; replaceDamageKind = p.kind;
@@ -4357,14 +4521,14 @@ function computeSelectedWeaponRiderModifiers(profile, session = null, stats = nu
  provenanceTerms.push({ label: "Replaces damage", value: "No damage", sourceName, phase });
  }
  } else if (damageSpec) {
- const p = _riderParseDamageSpec(damageSpec, profile, sess, rider, weaponType);
+ const p = _riderParseDamageSpec(damageSpec, profile, sess, rider, weaponType, riderDamageOpts);
  if (p) {
  const tl = p.damageType ? (" " + p.damageType) : "";
  if (p.secondaryTargetOnly) {
  secondaryTargetTerms.push({ formula: p.formula, terms: p.terms, bonus: p.bonus, damageType: p.damageType, sourceName });
  provenanceTerms.push({ label: "Secondary target", value: p.formula + tl, sourceName, phase });
  } else {
- extraDamageTerms.push({ formula: p.formula, critFormula: p.critFormula, terms: p.terms, bonus: p.bonus, damageType: p.damageType, kind: p.kind, doublesOnCrit: p.doublesOnCrit, sourceName });
+ extraDamageTerms.push({ formula: p.formula, critFormula: p.critFormula, terms: p.terms, bonus: p.bonus, damageType: p.damageType, kind: p.kind, doublesOnCrit: p.doublesOnCrit, sourceName, ...(p.pointsSpent !== undefined ? { pointsSpent: p.pointsSpent } : {}) });
  provenanceTerms.push({ label: p.kind === "healing" ? "Healing" : "Extra damage", value: "+" + p.formula + tl, sourceName, phase });
  }
  }
@@ -5137,6 +5301,13 @@ function resolveGrantedActions(profile, session = null, opts = {}) {
  grant: (function() { const sd = _resolveScaledActionGrantDamage(ag, profile, sess); return sd ? { ...ag, damage: sd } : ag; })()
  });
  }
+ const depOwnerActions = (Array.isArray(sess.deployables) && sess.deployables.length && typeof resolveDeployableOwnerActions === "function") ? resolveDeployableOwnerActions(profile, sess) : [];
+ for (const da of depOwnerActions) {
+ if (!seenIds.has(da.id)) {
+ seenIds.add(da.id);
+ out.push(da);
+ }
+ }
  return out;
 }
 // Step 0B Full Resolver Coverage
@@ -5276,7 +5447,7 @@ const VALID_CONTEXTUAL_SURFACES = Object.freeze([
  "defenses", "rests", "casting"
 ]);
 const VALID_CONTEXTUAL_HANDLED_BY = Object.freeze([
- "weaponModal", "castDialog", "objectInteraction", "saveModal", "checkModal"
+ "weaponModal", "castDialog", "objectInteraction", "saveModal", "checkModal", "itemUseModal"
 ]);
 const VALID_TRIGGER_ACTORS = Object.freeze([
  "self", "hostile", "ally"
@@ -5342,8 +5513,8 @@ const SUPPORTED_PRIMITIVE_TYPES = Object.freeze([
  "conditionalCheckMod", "saveMod", "rollFloor", "rerollRule", "passiveMod",
  "acFormula", "acBonus", "hpMod", "zeroHpStopper", "speed", "sense", "defense", "damageReduction",
  "conditionImmunity", "conditionRule", "combatTrait", "sizeMod", "weightMultiplier", "passiveRetaliation", "biologyRule",
- "initiativeMod", "attackDamageMod", "critMod", "doubleRollTrigger", "weaponRule", "objectInteractionRule", "consumableRule", "actionGrant", "actionUpgrade", "crossFeatureTrigger", "hideRule",
- "resourcePool", "multiclassScale", "combatOptionGrant", "attunementMod", "companionGrant",
+ "initiativeMod", "attackDamageMod", "critMod", "doubleRollTrigger", "weaponRule", "objectInteractionRule", "consumableRule", "itemUseRule", "actionGrant", "actionUpgrade", "crossFeatureTrigger", "hideRule",
+ "resourcePool", "multiclassScale", "combatOptionGrant", "attunementMod", "companionGrant", "deployableObject",
  "contextualNote"
 ]);
 function resolveConditionRules(profile, session = null) {
@@ -6150,7 +6321,15 @@ function evaluateAttackDamageModScaling(modItem, profile, session = null) {
  else modItem.damageBonus = (Number(modItem.damageBonus) || 0) + val;
  } else if (mode === "perPointSpent") {
  if (pointsSpent > 0) {
- if (Number.isFinite(sc.dicePerPoint) && sc.dicePerPoint > 0) applyScaledExtraDice(pointsSpent * sc.dicePerPoint, undefined, sc.dieSize, 0);
+ if (Number.isFinite(sc.dicePerPoint) && sc.dicePerPoint > 0 && Number.isFinite(sc.dieSize) && sc.dieSize > 0) {
+ applyScaledExtraDice(0, pointsSpent * sc.dicePerPoint, sc.dieSize, 0);
+ } else if (sc.formula != null && String(sc.formula).trim()) {
+ const parsedPerPt = _parsePerPointDieSpec(sc.formula, profile, session, modItem);
+ if (parsedPerPt && parsedPerPt.dicePerPoint > 0 && parsedPerPt.dieSize > 0) {
+ applyScaledExtraDice(0, pointsSpent * parsedPerPt.dicePerPoint, parsedPerPt.dieSize, 0);
+ if (parsedPerPt.flatPerPoint !== 0) modItem.damageBonus = (Number(modItem.damageBonus) || 0) + pointsSpent * parsedPerPt.flatPerPoint;
+ }
+ }
  if (Number.isFinite(sc.flatPerPoint) && sc.flatPerPoint !== 0) modItem.damageBonus = (Number(modItem.damageBonus) || 0) + pointsSpent * sc.flatPerPoint;
  }
  } else if (mode.startsWith("upcast")) {
@@ -6234,6 +6413,7 @@ function resolveCombatEffects(profile, session = null, evalCtx = null) {
  const combatOptionGrants = [];
  const companionGrants = [];
  const combatTraits = [];
+ const deployableObjects = [];
  for (const e of all) {
  const src = e.source?.name || "Effect";
  if (e.type === "weaponRule") {
@@ -6301,8 +6481,10 @@ function resolveCombatEffects(profile, session = null, evalCtx = null) {
  companionGrants.push(compItem);
  }
  else if (e.type === "combatTrait") combatTraits.push({ ...e, sourceName: src });
+ else if (e.type === "deployableObject") deployableObjects.push(typeof resolveDeployableTemplate === "function" ? resolveDeployableTemplate(e, profile, session) : { ...e, sourceName: src });
  }
- return { weaponRules, conjuredWeapons, attackDamageMods, critMods, doubleRollTriggers, rerollRules, combatOptionGrants, companionGrants, combatTraits };
+ const deployableOwnerReactions = (Array.isArray(session?.deployables) && session.deployables.length && typeof resolveDeployableOwnerActions === "function") ? resolveDeployableOwnerActions(profile, session) : [];
+ return { weaponRules, conjuredWeapons, attackDamageMods, critMods, doubleRollTriggers, rerollRules, combatOptionGrants, companionGrants, combatTraits, deployableObjects, deployableOwnerReactions };
 }
 function resolveCastingEffects(profile, session = null) {
  const all = collectCharacterEffects(profile, session);

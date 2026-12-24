@@ -576,10 +576,10 @@ function compareGmTurnEntries(a, b) {
  if (aInit !== null && bInit !== null && aInit !== bInit) {
   return bInit - aInit;
  }
- // 2b. Synthetic Lair Action turns ALWAYS lose initiative ties (SW5e/5e Initiative 20 losing ties)
- const aIsLair = a?.kind === "lair";
- const bIsLair = b?.kind === "lair";
- if (aIsLair !== bIsLair) return aIsLair ? 1 : -1;
+ // 2b. Synthetic Lair Action turns and timed deployables with losesTies ALWAYS lose initiative ties (SW5e/5e Initiative 20 losing ties)
+ const aLosesTies = a?.kind === "lair" || Boolean(a?.losesTies);
+ const bLosesTies = b?.kind === "lair" || Boolean(b?.losesTies);
+ if (aLosesTies !== bLosesTies) return aLosesTies ? 1 : -1;
  // 3. Higher Dexterity score wins initiative ties (SW5e/5e tie-break)
  const aDex = _gmEngineInt(a?.dexScore, 10);
  const bDex = _gmEngineInt(b?.dexScore, 10);
@@ -618,6 +618,39 @@ function buildGmTurnOrder(encounter, opts = {}) {
  const entries = [];
  for (const c of combatants) {
   if (!c || !c.id) continue;
+  if (String(c.kind || "").trim().toLowerCase() === "deployable") {
+   if (!c.initiativeTrigger) continue;
+   if (!includeStaged && c.staged) continue;
+   if (!includeDefeated && c.defeated) continue;
+   const trig = c.initiativeTrigger;
+   const trigCount = Number.isFinite(Number(trig.count)) ? Math.trunc(Number(trig.count)) : 20;
+   const turnKey = gmTurnKeyForCombatant(c.id);
+   const isActiveMember = !c.staged && !c.defeated;
+   entries.push({
+    turnKey,
+    kind: "deployable",
+    id: c.id,
+    name: String(c.name || "Timed Explosive"),
+    side: String(c.side || "neutral"),
+    initiative: trigCount,
+    losesTies: trig.losesTies !== false,
+    autoDetonateOnTurn: Boolean(trig.autoDetonateOnTurn),
+    dexScore: -999,
+    initiativeMod: -999,
+    combatantId: c.id,
+    deployableId: c.deployableId || null,
+    ownerCombatantId: c.ownerCombatantId || null,
+    squadId: null,
+    memberIds: [c.id],
+    activeMemberIds: isActiveMember ? [c.id] : [],
+    defeatedCount: c.defeated ? 1 : 0,
+    stagedCount: c.staged ? 1 : 0,
+    totalCount: 1,
+    isActiveTurn: turnKey === activeTurnKey,
+    allActed: isActiveMember ? Boolean(c.acted) : true
+   });
+   continue;
+  }
   if (c.squadId && squadById.has(c.squadId)) {
    membersBySquadId.get(c.squadId).push(c);
    continue;
@@ -638,7 +671,6 @@ function buildGmTurnOrder(encounter, opts = {}) {
    initiative: initNum,
    dexScore,
    initiativeMod,
-   zone: String(c.zone || ""),
    combatantId: c.id,
    squadId: null,
    memberIds: [c.id],
@@ -666,7 +698,6 @@ function buildGmTurnOrder(encounter, opts = {}) {
      initiative: initNum + extraInfo.offset,
      dexScore,
      initiativeMod,
-     zone: String(c.zone || ""),
      combatantId: c.id,
      squadId: null,
      memberIds: [c.id],
@@ -702,7 +733,6 @@ function buildGmTurnOrder(encounter, opts = {}) {
    initiative: sqStats.initiative,
    dexScore: sqStats.dexScore,
    initiativeMod: sqStats.initiativeMod,
-   zone: String(sq.zone || ""),
    combatantId: null,
    squadId: sq.id,
    memberIds: allMembers.map(m => m.id),
@@ -734,7 +764,6 @@ function buildGmTurnOrder(encounter, opts = {}) {
     initiative: lairInfo.initiativeCount,
     dexScore: -999,
     initiativeMod: -999,
-    zone: String(c.zone || ""),
     combatantId: c.id,
     lairOwnerId: c.id,
     lairActionsCount: lairInfo.actions.length,
@@ -845,6 +874,9 @@ function resetGmCombatantTurnEconomy(combatant, opts = {}) {
  const prevSpecialPoolsSpent = prevTe.specialReactionsSpentByPool && typeof prevTe.specialReactionsSpentByPool === "object"
   ? Object.values(prevTe.specialReactionsSpentByPool).some(v => Number(v) > 0)
   : false;
+ const preserveLairAction = Boolean(opts?.preserveLairAction);
+ const prevMovementUsed = _gmEngineInt(prevTe.movementUsedFeet, 0, 0);
+ const prevLairActionUsed = Boolean(prevTe.lairActionUsed);
  const hadTurnSpend = Boolean(
   prevTe.actionsSpent > 0 ||
   prevTe.extraActionsGranted > 0 ||
@@ -861,7 +893,9 @@ function resetGmCombatantTurnEconomy(combatant, opts = {}) {
   Boolean(combatant.dashedThisTurn) ||
   _gmEngineInt(combatant.dashCountThisTurn, 0, 0) > 0 ||
   _gmEngineInt(prevTe.dashCount, 0, 0) > 0 ||
-  Boolean(prevTe.dashed)
+  Boolean(prevTe.dashed) ||
+  prevMovementUsed > 0 ||
+  (!preserveLairAction && prevLairActionUsed)
  );
  const prevReadiedRaw = combatant.readiedAction || prevTe.readiedAction || null;
  const prevReadied = (typeof normalizeReadiedAction === "function")
@@ -903,6 +937,9 @@ function resetGmCombatantTurnEconomy(combatant, opts = {}) {
   combatant.masterCommandedThisTurn = false;
  }
  combatant.turnEconomy = _gmDefaultTurnEconomy(keptReactionUsed);
+ if (preserveLairAction && prevLairActionUsed) {
+  combatant.turnEconomy.lairActionUsed = true;
+ }
  const curRoundForReset = _gmEngineInt(opts.encounter?.round, 0);
  if (curRoundForReset >= 1 && prevTe.freeInterruptsUsedRound && typeof prevTe.freeInterruptsUsedRound === "object") {
   const keptRoundFi = {};
@@ -953,10 +990,28 @@ function resetGmCombatantTurnEconomy(combatant, opts = {}) {
  return changes;
 }
 function _resetTurnEntryEconomy(encounter, turnKey) {
+ if (String(turnKey || "").startsWith("lair:")) {
+  const lairOwners = getGmTurnCombatants(encounter, turnKey, { includeLairOwner: true });
+  const resets = [];
+  for (const owner of lairOwners) {
+   if (!owner) continue;
+   const te = _gmEnsureTurnEconomy(owner);
+   const wasUsed = Boolean(te.lairActionUsed);
+   te.lairActionUsed = false;
+   if (wasUsed) {
+    resets.push({
+     combatantId: owner.id || null,
+     lairActionReset: true,
+     turnEconomyReset: true
+    });
+   }
+  }
+  return resets;
+ }
  const members = getGmTurnCombatants(encounter, turnKey, { activeOnly: true });
  const resets = [];
  for (const m of members) {
-  const res = resetGmCombatantTurnEconomy(m, { encounter });
+  const res = resetGmCombatantTurnEconomy(m, { encounter, preserveLairAction: true });
   if (res) resets.push(res);
  }
  return resets;
@@ -1139,11 +1194,14 @@ function advanceGmTurnPure(encounter, opts = {}) {
  }
  if (wrappedRound) {
   next.round = Math.max(1, _gmEngineInt(next.round, 1)) + 1;
-  // Clear per-round `acted` checkoffs on round wrap, while keeping each combatant's
-  // reactionUsed & legendaryActionsRemaining intact until the start of THEIR own turn.
+  // Clear per-round `acted` checkoffs and round-scoped Lair Action spend on round wrap,
+  // while keeping each combatant's reactionUsed & legendaryActionsRemaining intact until the start of THEIR own turn.
   for (const c of (Array.isArray(next.combatants) ? next.combatants : [])) {
    if (!c || c.staged || c.defeated) continue;
    c.acted = false;
+   if (c.turnEconomy && typeof c.turnEconomy === "object") {
+    c.turnEconomy.lairActionUsed = false;
+   }
   }
  } else if (next.round < 1) {
   next.round = 1;
@@ -1728,10 +1786,13 @@ function _gmNormName(raw) {
 function _gmInterpolateText(text, combatant) {
  const raw = String(text || "").trim();
  if (!raw) return "";
- if (combatant && combatant.profile) {
-  try {
-   return interpolateRuleTokens(raw, combatant.profile, combatant.session || null);
-  } catch {}
+ if (combatant) {
+  const resolved = _gmResolveEmitterProfileSession(combatant);
+  if (resolved && resolved.profile) {
+   try {
+    return interpolateRuleTokens(raw, resolved.profile, resolved.session || null);
+   } catch {}
+  }
  }
  return raw;
 }
@@ -2244,6 +2305,72 @@ function _gmExtractEmitterAuraEffects(emitter, auraName, explicitEffects, preCol
  }
  return out;
 }
+function _gmAggregateAuraNote(primaryEff, siblingEffs, combatant, auraName) {
+ const emitterNameNorm = _gmNormName(combatant?.name || "");
+ const auraNameNorm = _gmNormName(auraName || "");
+ const isTrivialStub = (txt) => {
+  const n = _gmNormName(txt);
+  if (!n) return true;
+  if (auraNameNorm && n === auraNameNorm) return true;
+  if (auraNameNorm && emitterNameNorm && n === _gmNormName(auraName + " (" + combatant.name + ")")) return true;
+  return false;
+ };
+ const candidates = [];
+ const seenNorm = new Set();
+ const addClause = (raw) => {
+  if (!raw || typeof raw !== "string") return;
+  const interp = _gmInterpolateText(raw, combatant);
+  if (!interp || isTrivialStub(interp)) return;
+  const norm = _gmNormName(interp);
+  if (seenNorm.has(norm)) return;
+  seenNorm.add(norm);
+  candidates.push(interp);
+ };
+ const all = [];
+ if (primaryEff && typeof primaryEff === "object") all.push(primaryEff);
+ if (Array.isArray(siblingEffs)) {
+  for (const s of siblingEffs) {
+   if (s && typeof s === "object" && s !== primaryEff) all.push(s);
+  }
+ }
+ // Tiered prose collection so rich contextual notes aren't duplicated by terse modifier notes
+ for (const eff of all) {
+  if (eff.type === "contextualNote" && eff.text) addClause(eff.text);
+ }
+ if (!candidates.length) {
+  for (const eff of all) {
+   if (eff.summary) addClause(eff.summary);
+  }
+ }
+ if (!candidates.length) {
+  for (const eff of all) {
+   if (eff.type !== "contextualNote" && eff.text) addClause(eff.text);
+  }
+ }
+ if (!candidates.length) {
+  for (const eff of all) {
+   if (eff.note) addClause(eff.note);
+  }
+ }
+ if (!candidates.length) {
+  for (const eff of all) {
+   if (eff.type === "defense" && eff.kind) {
+    const dt = eff.damageType ? String(eff.damageType) : "all";
+    const cond = eff.condition ? (" " + _gmInterpolateText(eff.condition, combatant)) : "";
+    const kindLbl = eff.kind.charAt(0).toUpperCase() + eff.kind.slice(1);
+    addClause(kindLbl + " to " + dt + " damage" + cond + ".");
+   } else if (eff.type === "saveMod" && eff.condition) {
+    const modeLbl = eff.mode === "advantage" ? "Advantage on saving throws " : (eff.mode === "disadvantage" ? "Disadvantage on saving throws " : "Saving throw modifier ");
+    addClause(modeLbl + _gmInterpolateText(eff.condition, combatant) + ".");
+   } else if (Array.isArray(eff.turnTriggers)) {
+    for (const tr of eff.turnTriggers) {
+     if (tr && tr.note) addClause(tr.note);
+    }
+   }
+  }
+ }
+ return candidates.join(" · ");
+}
 function resolveGmActiveAuras(encounter, opts = {}) {
  if (!encounter || typeof encounter !== "object") return [];
  if (!_gmEvalCache) {
@@ -2309,6 +2436,7 @@ function _resolveGmActiveAurasUncached(encounter, opts, allowWhileIncapacitated)
     Array.isArray(ef.effects) && ef.effects.length ? ef.effects : null,
     cProfile ? ensureCollected() : null
    );
+   const efSource = ef.source || (propagatedEffects.find(p => p && p.source)?.source) || null;
    auras.push({
     id: ef.id || null,
     auraKey: key,
@@ -2316,7 +2444,7 @@ function _resolveGmActiveAurasUncached(encounter, opts, allowWhileIncapacitated)
     sourceCombatantId: c.id,
     sourceCombatantName: c.name,
     sourceSide: c.side || "enemy",
-    sourceZone: c.zone || "",
+    source: efSource ? _gmEngineClone(efSource) : null,
     auraRadius: radiusText,
     radiusFeet,
     targetScope: ef.targetScope || "selfOrAllies",
@@ -2324,7 +2452,7 @@ function _resolveGmActiveAurasUncached(encounter, opts, allowWhileIncapacitated)
     targetCombatantIds: Array.isArray(ef.targetCombatantIds) ? ef.targetCombatantIds.slice() : [],
     turnTriggers: Array.isArray(ef.turnTriggers) ? _gmEngineClone(ef.turnTriggers) : [],
     effects: propagatedEffects,
-    note: _gmInterpolateText(ef.note || "", c)
+    note: _gmAggregateAuraNote(ef, propagatedEffects, c, ef.name)
    });
   }
   // 2. Structured profile effects[] with auraRadius when collectCharacterEffects is available
@@ -2357,6 +2485,7 @@ function _resolveGmActiveAurasUncached(encounter, opts, allowWhileIncapacitated)
     }
     const sameSourceEffs = profCollected.filter(x => x && _gmNormName(x.source?.name || x.name || "") === _gmNormName(nm));
     const propagatedEffects = _gmExtractEmitterAuraEffects(c, nm, sameSourceEffs.length ? sameSourceEffs : [ce], profCollected);
+    const ceSource = ce.source || sameSourceEffs.find(x => x && x.source)?.source || null;
     auras.push({
      id: ce.id || null,
      auraKey: key,
@@ -2364,7 +2493,7 @@ function _resolveGmActiveAurasUncached(encounter, opts, allowWhileIncapacitated)
      sourceCombatantId: c.id,
      sourceCombatantName: c.name,
      sourceSide: c.side || "enemy",
-     sourceZone: c.zone || "",
+     source: ceSource ? _gmEngineClone(ceSource) : null,
      auraRadius: radiusText,
      radiusFeet,
      targetScope: ce.targetScope || "selfOrAllies",
@@ -2372,7 +2501,7 @@ function _resolveGmActiveAurasUncached(encounter, opts, allowWhileIncapacitated)
      targetCombatantIds: [],
      turnTriggers: Array.isArray(ce.turnTriggers) ? _gmEngineClone(ce.turnTriggers) : [],
      effects: propagatedEffects,
-     note: _gmInterpolateText(ce.note || ce.summary || "", c)
+     note: _gmAggregateAuraNote(ce, sameSourceEffs, c, nm)
     });
    }
   }
@@ -2412,10 +2541,6 @@ function resolveGmAurasAffectingCombatant(encounter, combatantId) {
   }
   if (!eligible) continue;
   const auraKey = aura.auraKey || (aura.sourceCombatantId + "|" + _gmNormName(aura.name));
-  const srcZone = String(aura.sourceZone || "").trim();
-  const tgtZone = String(target.zone || "").trim();
-  const sameNonEmptyZone = Boolean(srcZone && tgtZone && srcZone.toLowerCase() === tgtZone.toLowerCase());
-  const zoneMatch = !srcZone || !tgtZone || sameNonEmptyZone;
   let inAura = false;
   let inAuraOverridden = false;
   if (Object.prototype.hasOwnProperty.call(overrides, auraKey)) {
@@ -2428,14 +2553,12 @@ function resolveGmAurasAffectingCombatant(encounter, combatantId) {
    inAura = true;
    inAuraOverridden = true;
   } else {
-   inAura = Boolean(isSelf || isExplicitTarget || sameNonEmptyZone);
+   inAura = Boolean(isSelf || isExplicitTarget);
   }
   out.push(Object.assign({}, aura, {
    auraKey,
    isSelf,
    isExplicitTarget,
-   zoneMatch,
-   sameNonEmptyZone,
    inAura,
    inAuraOverridden,
    requiresPositionCheck: !isSelf && !isExplicitTarget && !inAuraOverridden
@@ -5067,11 +5190,12 @@ function applyGmCombatantDamagePure(encounter, combatantId, amount, opts = {}) {
     const ds = _gmNormalizeDeathSaves(_gmGetActorDeathSaves(target, opts));
     if (isMassiveDamage) {
      const added = Math.max(0, 3 - ds.failures);
+     ds.successes = 0;
      ds.stabilized = false;
      ds.failures = 3;
      target.defeated = true;
      _gmWriteActorDeathSaves(target, ds, opts);
-     deathSaveEvent = { kind: "massive-damage-death", failuresAdded: added, failures: 3, successes: ds.successes, defeated: true };
+     deathSaveEvent = { kind: "massive-damage-death", failuresAdded: added, failures: 3, successes: 0, defeated: true };
     } else {
      const isCritDamage = Boolean(opts.isCrit || opts.isCritical || opts.critical || opts.meleeAutoCrit || opts.outcome === "crit");
      const failDelta = isCritDamage ? 2 : 1;
@@ -9047,6 +9171,26 @@ function createGmPlaySurfaceAdapter(combatantId, opts = {}) {
   showIdentityHeader: false,
   compact: false,
   className: "gmTurnPlaySurface gmTurnPlaySurface--solo",
+  getActor() {
+   const c = getCombatant();
+   if (!c) return null;
+   const evalCtx = buildGmActorEvalContext(c);
+   if (!evalCtx || !evalCtx.profile || !evalCtx.session) return null;
+   return { profile: evalCtx.profile, session: evalCtx.session };
+  },
+  getTurnEconomy() {
+   const c = getCombatant();
+   if (!c) return null;
+   const evalCtx = buildGmActorEvalContext(c);
+   const econ = resolveGmTurnActionEconomy(c, evalCtx);
+   if (!econ) return null;
+   return {
+    ...econ,
+    actionUsed: !econ.canAction,
+    bonusActionUsed: !econ.canBonus,
+    reactionUsed: !econ.canReaction
+   };
+  },
   setPendingTurnSlot(slot) {
    setGmPlaySurfacePendingTurnSlot(cid, slot);
   },
@@ -9063,7 +9207,9 @@ function createGmPlaySurfaceAdapter(combatantId, opts = {}) {
    if (typeof transactGmEncounter !== "function" || typeof changeFn !== "function") return;
    const explicitSlot = meta && (meta.turnSlot || meta.slot)
     ? _gmNormalizeActionZone(meta.turnSlot || meta.slot)
-    : null;
+    : (meta && !meta.skipTurnSlotSpend && (meta.castingPeriod || meta.power?.castingPeriod)
+     ? _gmResolveCastTurnSlot(meta)
+     : null);
    const queuedSlot = _gmPendingPlaySurfaceTurnSlotByActor.get(cid) || null;
    _gmPendingPlaySurfaceTurnSlotByActor.delete(cid);
    const slotToSpend = explicitSlot && explicitSlot !== "special" && explicitSlot !== "extraAction"
@@ -9140,8 +9286,11 @@ function createGmPlaySurfaceAdapter(combatantId, opts = {}) {
    });
    const nm = c?.name || "Combatant";
    const applied = res && Number.isFinite(Number(res.applied)) ? res.applied : dmg;
+   const idNote = res?.deathSaveEvent?.kind === "massive-damage-death"
+    ? " Instant death — massive damage!"
+    : "";
    const deplNote = res && res.tempHpDepletedNotice ? (" · " + res.tempHpDepletedNotice) : "";
-   notifyAfter("Dealt " + applied + " damage to " + nm + "." + deplNote);
+   notifyAfter("Dealt " + applied + " damage to " + nm + "." + idNote + deplNote);
   },
   onHeal(amount) {
    const val = Math.max(0, Math.trunc(Number(amount) || 0));
@@ -9521,7 +9670,6 @@ function getDefaultGmActionTargets(encounter, actorId, opts = {}) {
    squadId: sq.id,
    name: String(sq.name || "Squad"),
    side: String(sq.side || "enemy"),
-   zone: String(sq.zone || ""),
    activeMemberIds: activeMembers.map(m => m.id),
    totalCount: allMembers.length
   });
@@ -10366,11 +10514,28 @@ function _gmApplyActorSpendInDraft(draft, actorId, actorSpend, opts = {}) {
  // 7e. Weapon rider atomic resource / toggleEffect spends (M7p.39l)
  if (Array.isArray(actorSpend.riderSpends) && actorSpend.riderSpends.length > 0) {
   const actorSess = _gmEnsureActorSession(actor, opts);
+  const actorProfile = buildGmActorEvalContext(actor, curEnc)?.profile || actor.profile || actor.detachedActor?.profile || null;
   const spentRiders = [];
+  const _gmSpendAmounts = (actorSpend.riderSpendAmounts && typeof actorSpend.riderSpendAmounts === "object") ? actorSpend.riderSpendAmounts : null;
   for (const rs of actorSpend.riderSpends) {
    if (!rs || typeof rs !== "object") continue;
    const pool = String(rs.pool || "").trim();
-   const amt = Math.max(0, _gmEngineInt(rs.amount, 0));
+   let amt = Math.max(0, _gmEngineInt(rs.amount, 0));
+   const rsCost = (rs.cost && typeof rs.cost === "object") ? rs.cost : null;
+   const rawMax = rs.maxAmount ?? rsCost?.maxAmount;
+   const interpMax = (typeof rawMax === "string" && rawMax.trim())
+    ? Number(interpolateRuleTokens(rawMax, actorProfile, actorSess))
+    : Number(rawMax);
+   const rsMax = (Number.isFinite(interpMax) && interpMax > 0) ? Math.trunc(interpMax) : amt;
+   const rsIsVar = Boolean(rs.variable || rsCost?.variable || (rsMax > Math.max(0, _gmEngineInt(rs.minAmount ?? rsCost?.amount, 0))) || rsCost?.dicePerPoint);
+   if (rsIsVar && _gmSpendAmounts) {
+    const parsedSpend = _resolveRiderSpendAmount(rs, rs.grant || null, _gmSpendAmounts);
+    if (parsedSpend !== undefined) {
+     const rsMin = Math.max(1, _gmEngineInt(rs.minAmount ?? rsCost?.amount, 1));
+     const hi = rsMax >= rsMin ? rsMax : Math.max(rsMin, parsedSpend);
+     amt = parsedSpend <= 0 ? 0 : Math.max(rsMin, Math.min(hi, parsedSpend));
+    }
+   }
    let poolSpent = false;
    if (pool && amt > 0) {
     let remAmt = amt;
@@ -10439,8 +10604,24 @@ function _gmApplyActorSpendInDraft(draft, actorId, actorSpend, opts = {}) {
      toggled = true;
     }
    }
-   if (poolSpent || toggled) {
-    spentRiders.push({ name: rs.name || toggleName || "Rider", pool, amount: amt, toggled });
+   const cadenceGroup = String(rs.sharedCadenceGroup || "").trim();
+   let cadenceRecorded = false;
+   if (cadenceGroup) {
+    const teCad = _gmEnsureTurnEconomy(actor);
+    if (!Array.isArray(teCad.usedCadenceGroupsThisTurn)) teCad.usedCadenceGroupsThisTurn = [];
+    if (!teCad.usedCadenceGroupsThisTurn.includes(cadenceGroup)) {
+     teCad.usedCadenceGroupsThisTurn.push(cadenceGroup);
+    }
+    cadenceRecorded = true;
+   }
+   if (poolSpent || toggled || cadenceRecorded) {
+    spentRiders.push({
+     name: rs.name || toggleName || "Rider",
+     pool,
+     amount: amt,
+     toggled,
+     ...(cadenceGroup ? { sharedCadenceGroup: cadenceGroup } : {})
+    });
    }
   }
   if (spentRiders.length) spentSummary.riderSpends = spentRiders;
@@ -10478,6 +10659,17 @@ function _gmApplyActorSpendInDraft(draft, actorId, actorSpend, opts = {}) {
     }
     spentSummary.consumableSpend = { itemId: cs.itemId, itemName: found.name, useCost };
    }
+  }
+ }
+ // 9. Auto-remove primed timed grenade deployable on AoE detonation (Pass M8p.9b)
+ if (actorSpend.detonatingDeployableCombatantId) {
+  const rmDep = _gmRemoveTimedDeployableFromEncounterPure(curEnc, actorSpend.detonatingDeployableCombatantId, opts);
+  if (rmDep && rmDep.removed) {
+   spentSummary.detonatedDeployable = {
+    combatantId: rmDep.combatantId,
+    deployableId: rmDep.deployableId,
+    name: rmDep.name
+   };
   }
  }
  return { ok: true, encounter: curEnc, spent: spentSummary, brokenPriorConcentration };
@@ -11659,6 +11851,16 @@ function _gmGuidedResolveWeaponChoices(profile, session, item, ws, raging, weapo
  }
  return choices;
 }
+function _gmResolveWeaponAttackVerbs(stats, opts = {}) {
+ if (typeof resolveWeaponAttackVerbs === "function") return resolveWeaponAttackVerbs(stats, opts);
+ const s = (stats && typeof stats === "object") ? stats : {};
+ const o = (opts && typeof opts === "object") ? opts : {};
+ const isCastFlow = Boolean(o.isCastFlow);
+ const isThrown = Boolean(s.thrownMode || o.thrownMode || o.isThrownMode);
+ const isMelee = Boolean(s.melee || s.unarmed || o.unarmed || isThrown);
+ const isRangedFirearm = Boolean(!isThrown && (s.isBlaster || (s.ranged && !isMelee)));
+ return { isRangedFirearm, isCastFlow, step1Heading: isCastFlow ? "Prepare & Cast" : (isRangedFirearm ? "Prepare & Fire" : "Prepare & Attack"), commitVerb: isRangedFirearm ? "Fire" : "Attack", repeatVerb: isCastFlow ? "Cast again" : "Attack again" };
+}
 function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts = {}) {
  const profile = evalCtx?.profile || null;
  const session = evalCtx?.session || {};
@@ -11819,6 +12021,15 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
    surprised: Boolean(combatant?.surprised && !(typeof hasGmCombatantNoSurprise === "function" && hasGmCombatantNoSurprise(combatant))),
    anyTargetSurprised
   };
+ }
+ const turnUsedCadenceGroups = Array.isArray(combatant?.turnEconomy?.usedCadenceGroupsThisTurn)
+  ? combatant.turnEconomy.usedCadenceGroupsThisTurn.filter(Boolean)
+  : [];
+ if (turnUsedCadenceGroups.length > 0) {
+  const prevUsed = Array.isArray(combatTiming?.usedCadenceGroups) ? combatTiming.usedCadenceGroups : [];
+  combatTiming = Object.assign({}, combatTiming || {}, {
+   usedCadenceGroups: Array.from(new Set([...prevUsed, ...turnUsedCadenceGroups]))
+  });
  }
  const rawWeaponRiders = (profile && typeof resolveWeaponAttackRiders === "function")
   ? resolveWeaponAttackRiders(profile, session, item, combatTiming ? Object.assign({}, ws, { combatTiming }) : ws)
@@ -11990,13 +12201,31 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
   }
  }
  const baseAmmoCost = activeModeObj ? Math.max(0, Number(activeModeObj.ammoCost) || 0) : ((ws.ranged || (fireModeInfo?.reloadCap || 0) > 0) ? 1 : 0);
+ const gmRiderSpendAmounts = (opts.riderSpendAmounts && typeof opts.riderSpendAmounts === "object")
+  ? opts.riderSpendAmounts
+  : ((actionInput.riderSpendAmounts && typeof actionInput.riderSpendAmounts === "object") ? actionInput.riderSpendAmounts : null);
  const resourcePlan = (typeof buildWeaponAttackResourcePlan === "function")
   ? buildWeaponAttackResourcePlan(profile, session, item, ws, {
     option: activeModeObj || { ammoCost: baseAmmoCost },
     replaceAttackRider: activeReplaceRider,
-    stagedPreAttackRiders: activePreAttackRiders
+    stagedPreAttackRiders: activePreAttackRiders,
+    riderSpendAmounts: gmRiderSpendAmounts
    })
   : null;
+ if (resourcePlan && Array.isArray(resourcePlan.riderSpends) && resourcePlan.riderSpends.length > 0) {
+  const stagedPool = [activeReplaceRider, ...activePreAttackRiders].filter(Boolean);
+  for (const rs of resourcePlan.riderSpends) {
+   if (!rs || rs.sharedCadenceGroup) continue;
+   const match = stagedPool.find(r =>
+    (rs.canonicalKey && String(r.canonicalKey || "").trim() === String(rs.canonicalKey).trim()) ||
+    (rs.id && String(r.id || "").trim() === String(rs.id).trim()) ||
+    (rs.name && String(r.name || "").trim() === String(rs.name).trim())
+   );
+   if (match && match.sharedCadenceGroup) {
+    rs.sharedCadenceGroup = String(match.sharedCadenceGroup).trim();
+   }
+  }
+ }
  const weaponAmmoCost = resourcePlan ? Math.max(0, Number(resourcePlan.weaponAmmoCost) || 0) : baseAmmoCost;
  const resolvedDamageComponents = (baseTerms.length || baseBonus !== 0)
   ? [{ terms: _gmGuidedMergeTerms(baseTerms), bonus: baseBonus, damageType: effectiveDamageType, doublesOnCrit: delivery === "attack", minRollPerDie: 0, minRollTotal: 0 }]
@@ -12093,7 +12322,8 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
     contestOutcomes,
     overrideDamageType: gmDmgTypeChoice,
     selectedActionUpgradeDamageType: gmDmgTypeChoice,
-    selectedActionUpgrades: gmSelectedActionUpgrades
+    selectedActionUpgrades: gmSelectedActionUpgrades,
+    riderSpendAmounts: gmRiderSpendAmounts
    })
   : null;
  let specDisposition = "hostile", specMode = "damage", effectiveAttackBonus = attackBonus;
@@ -12151,7 +12381,8 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
     contestOutcomes,
     overrideDamageType: gmDmgTypeChoice,
     selectedActionUpgradeDamageType: gmDmgTypeChoice,
-    selectedActionUpgrades: gmSelectedActionUpgrades
+    selectedActionUpgrades: gmSelectedActionUpgrades,
+    riderSpendAmounts: gmRiderSpendAmounts
    })
   : preDoubleRollMods;
  const activeDamageGrantKeys = Array.isArray(opts.activeDamageGrantKeys) ? opts.activeDamageGrantKeys : [];
@@ -12165,7 +12396,7 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
  const minRollActive = damagePhaseGrants?.minRoll
   ? Boolean(damagePhaseGrants.minRoll.active)
   : (!minRollCondition && rawMinRollPerDie > 0);
- const minRollPerDie = minRollActive ? rawMinRollPerDie : 0;
+ const minRollPerDie = minRollActive ? (damagePhaseGrants?.minRoll?.perDie || rawMinRollPerDie) : 0;
  const minRollTotal = minRollActive ? (damagePhaseGrants?.minRoll?.total || rawMinRollTotal) : 0;
  if (resolvedDamageComponents.length > 0 && (minRollPerDie > 0 || minRollTotal > 0)) {
   resolvedDamageComponents[0] = Object.assign({}, resolvedDamageComponents[0], { minRollPerDie, minRollTotal });
@@ -12218,6 +12449,15 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
    }
   }
  }
+ const enhancedShotStatus = (typeof resolveEnhancedShotStatus === "function")
+  ? resolveEnhancedShotStatus(profile, session, item, ws, {
+    activeRiders: [activeReplaceRider, ...activePreAttackRiders, ...activePostRiders].filter(Boolean)
+   })
+  : { active: false, reasons: [], label: "", hasFeatureEnhancedShot: false, hasEnhancedWeapon: false, hasAmplifiedShotActive: false };
+ const verbs = _gmResolveWeaponAttackVerbs(ws, {
+  thrownMode: Boolean(ws.thrownMode || opts.thrownMode),
+  unarmed: Boolean(ws.unarmed || item === "unarmed")
+ });
  return {
   sourceKind: "weapon",
   isRuleBacked: true,
@@ -12289,10 +12529,9 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
   activePostRiders,
   modalAttackOptions,
   activeModalAttackOptions,
-  isEnhancedShot: Boolean(
-   item?.enhanced || ws?.enhanced || ws?.enhancedStrikes ||
-   (ws?.ranged && profile && collectCharacterEffects(profile, session).some(e => e && e.type === "weaponRule" && e.kind === "enhancedShot"))
-  ),
+  verbs,
+  enhancedShotStatus,
+  isEnhancedShot: Boolean(enhancedShotStatus.active),
   selectedTradeoffKinds: Array.from(new Set(
    activeModalAttackOptions
     .map(o => o && (o.tradeoffKind || o.kind))
@@ -12557,6 +12796,13 @@ function _gmGuidedResolveStatblockActionSpec(combatant, evalCtx, actionInput = {
   isRanged,
   attackRange: isMelee ? "melee" : (isRanged ? "ranged" : ""),
   isBlaster: Boolean(isGmStatblockActionBlaster(item) || (isWeapon && isRanged && (primaryDmgType === "energy" || primaryDmgType === "ion"))),
+  verbs: isWeapon
+   ? _gmResolveWeaponAttackVerbs({
+     isBlaster: Boolean(isGmStatblockActionBlaster(item) || (isWeapon && isRanged && (primaryDmgType === "energy" || primaryDmgType === "ion"))),
+     ranged: isRanged,
+     melee: isMelee
+    })
+   : null,
   damageType: primaryDmgType,
   minRollPerDie: 0,
   minRollTotal: 0,
@@ -13438,7 +13684,14 @@ function resolveGmTargetSpecForActor(encounter, actorId, actionInput = {}, opts 
  const explicitKind = String(input.kind || input.sourceKind || "").trim().toLowerCase();
  const resolvedOpts = (encounter && !opts.encounter) ? Object.assign({}, opts, { encounter }) : opts;
  let resolved = null;
- if (explicitKind === "consumable" || input.consumableItemId) {
+ if (explicitKind === "timed-deployable" || input.detonatingDeployableCombatantId) {
+  resolved = Object.assign({}, input, {
+   sourceKind: "timed-deployable",
+   isRuleBacked: true,
+   damageComponents: Array.isArray(input.damageComponents) ? _gmEngineClone(input.damageComponents) : [],
+   conditions: Array.isArray(input.conditions) ? input.conditions.slice() : []
+  });
+ } else if (explicitKind === "consumable" || input.consumableItemId) {
   if (typeof buildGmConsumableActionSpec === "function") {
    const sessEq = Array.isArray(evalCtx?.session?.equipped) ? evalCtx.session.equipped : [];
    const consItem = input.consumableItem || sessEq.find(e => e && String(e.id || "") === String(input.consumableItemId || "")) || null;
@@ -14187,6 +14440,8 @@ function _gmNormalizeActionZone(zone) {
  if (raw === "bonusattack" || raw === "bonus-attack" || raw === "bonus_attack" || raw === "offhandattack" || raw === "offhand-attack") return "bonusAttack";
  if (raw === "reaction" || raw === "reactions" || raw === "1 reaction" || raw === "combat.reaction") return "reaction";
  if (raw === "extraaction" || raw === "extra-action" || raw === "extra_action" || raw === "actionsurge" || raw === "action surge") return "extraAction";
+ if (raw === "lair" || raw === "lairaction" || raw === "lair_action" || raw === "lair-action") return "lair";
+ if (raw === "movement" || raw === "move") return "movement";
  if (raw === "special" || raw === "free" || raw === "no action" || raw === "noaction" || raw === "combat.special") return "special";
  return "";
 }
@@ -14612,7 +14867,12 @@ function resolveGmTurnActionEconomy(combatant, evalCtx = null, opts = {}) {
       objectInteractionUsed: false,
       objectInteractionCount: 0,
       objectInteractionAvailable: false,
-      freeObjectInteractionsUsed: {}
+      freeObjectInteractionsUsed: {},
+      movementUsedFeet: 0,
+      lairActionUsed: false,
+      hasLairActions: false,
+      lairActionsCount: 0,
+      canLairAction: false
     };
   }
   const ctx = evalCtx || (typeof buildGmActorEvalContext === "function" ? buildGmActorEvalContext(combatant) : null);
@@ -14760,6 +15020,9 @@ function resolveGmTurnActionEconomy(combatant, evalCtx = null, opts = {}) {
     }
     return { allowed: false, pool: null, reason: "No matching special reaction pool." };
   };
+  const lairInfo = _gmResolveCombatantLairInfo(combatant);
+  const movementUsedFeet = Math.max(0, _gmEngineInt(te.movementUsedFeet, 0, 0));
+  const lairActionUsed = Boolean(te.lairActionUsed);
   return {
     combatantId: combatant.id || null,
     actionsBase,
@@ -14833,7 +15096,12 @@ function resolveGmTurnActionEconomy(combatant, evalCtx = null, opts = {}) {
     objectInteractionAvailable: Boolean(!condInfo.lockedOut && !te.objectInteractionUsed),
     freeObjectInteractionsUsed: te.freeObjectInteractionsUsed && typeof te.freeObjectInteractionsUsed === "object"
       ? _gmEngineClone(te.freeObjectInteractionsUsed)
-      : {}
+      : {},
+    movementUsedFeet,
+    lairActionUsed,
+    hasLairActions: Boolean(lairInfo.hasLair),
+    lairActionsCount: lairInfo.actions.length,
+    canLairAction: Boolean(!condInfo.lockedOut && lairInfo.hasLair && !lairActionUsed)
   };
 }
 function canGmUseActionZone(combatant, zone, opts = {}) {
@@ -14858,6 +15126,28 @@ function canGmUseActionZone(combatant, zone, opts = {}) {
     return deny(econ.lockReason, hint);
   }
   if (normalizedZone === "special") {
+    return { allowed: true, zone: normalizedZone, reason: "", unlockHint: "", tooltip: "", economy: econ };
+  }
+  if (normalizedZone === "lair") {
+    if (opts.force === true) {
+      return { allowed: true, zone: normalizedZone, reason: "", unlockHint: "", tooltip: "", economy: econ };
+    }
+    if (!econ.hasLairActions) {
+      return deny("Combatant has no Lair Actions.", "Only creatures with Lair Actions can spend a Lair Action.");
+    }
+    if (econ.lairActionUsed) {
+      return deny("Lair Action already used this round.", "Refund Lair Action in the slot bar or wait until next round.");
+    }
+    return { allowed: true, zone: normalizedZone, reason: "", unlockHint: "", tooltip: "", economy: econ };
+  }
+  if (normalizedZone === "movement") {
+    if (opts.force === true) {
+      return { allowed: true, zone: normalizedZone, reason: "", unlockHint: "", tooltip: "", economy: econ };
+    }
+    const moveInfo = resolveGmCombatantMovement(combatant, opts.evalCtx || null, opts);
+    if (moveInfo.remainingFeet <= 0) {
+      return deny("No movement remaining this turn.", "Refund movement, Dash, or wait until next turn.");
+    }
     return { allowed: true, zone: normalizedZone, reason: "", unlockHint: "", tooltip: "", economy: econ };
   }
   if (normalizedZone === "extraAction") {
@@ -15232,6 +15522,44 @@ function spendGmTurnSlotPure(encounter, combatantId, slot, opts = {}) {
     const exhaustedRound = nextSpent >= maxPerRound;
     te.reactionUsed = exhaustedRound;
     _gmWriteActorReactionUsed(target, exhaustedRound, opts);
+  } else if (normalizedSlot === "lair") {
+    te.lairActionUsed = true;
+  } else if (normalizedSlot === "movement") {
+    const rawFeet = opts.feet !== undefined && opts.feet !== null ? Number(opts.feet) : NaN;
+    if (!Number.isFinite(rawFeet) || Math.trunc(rawFeet) <= 0) {
+      return {
+        ok: false,
+        reason: "invalid-movement-feet",
+        encounter: next,
+        combatantId: target.id,
+        slot: "movement",
+        turnEconomy: _gmEngineClone(te),
+        economy: resolveGmTurnActionEconomy(target, null, { encounter: next })
+      };
+    }
+    const mvRes = adjustGmCombatantMovementUsedPure(next, target.id, Math.trunc(rawFeet), Object.assign({}, opts, { _inPlace: true }));
+    if (!mvRes || !mvRes.ok) {
+      return {
+        ok: false,
+        reason: mvRes?.reason || "movement-unavailable",
+        encounter: next,
+        combatantId: target.id,
+        slot: "movement",
+        turnEconomy: _gmEngineClone(te),
+        economy: resolveGmTurnActionEconomy(target, null, { encounter: next })
+      };
+    }
+    return {
+      ok: true,
+      encounter: mvRes.encounter,
+      combatantId: target.id,
+      slot: "movement",
+      spentFeet: mvRes.movementUsedFeet - mvRes.previousFeet,
+      movementUsedFeet: mvRes.movementUsedFeet,
+      remainingFeet: mvRes.remainingFeet,
+      turnEconomy: mvRes.turnEconomy,
+      economy: mvRes.economy
+    };
   }
   return {
     ok: true,
@@ -15396,8 +15724,24 @@ function refundGmTurnSlotPure(encounter, combatantId, slot, opts = {}) {
       return { ok: false, reason: "nothing-to-refund", encounter: next, combatantId: target.id, slot: normalizedSlot, turnEconomy: _gmEngineClone(te), economy: resolveGmTurnActionEconomy(target) };
     }
     te.extraActionsGranted -= 1;
+  } else if (normalizedSlot === "lair") {
+    if (!te.lairActionUsed) {
+      return { ok: false, reason: "nothing-to-refund", encounter: next, combatantId: target.id, slot: "lair", turnEconomy: _gmEngineClone(te), economy: resolveGmTurnActionEconomy(target, null, { encounter: next }) };
+    }
+    te.lairActionUsed = false;
+  } else if (normalizedSlot === "movement") {
+    const prevUsed = Math.max(0, _gmEngineInt(te.movementUsedFeet, 0, 0));
+    if (prevUsed <= 0) {
+      return { ok: false, reason: "nothing-to-refund", encounter: next, combatantId: target.id, slot: "movement", turnEconomy: _gmEngineClone(te), economy: resolveGmTurnActionEconomy(target, null, { encounter: next }) };
+    }
+    if (opts.feet !== undefined && opts.feet !== null) {
+      const refFeet = Math.max(0, _gmEngineInt(opts.feet, 0, 0));
+      te.movementUsedFeet = Math.max(0, prevUsed - refFeet);
+    } else {
+      te.movementUsedFeet = 0;
+    }
   } else {
-    return { ok: false, reason: "invalid-slot", encounter: next, combatantId: target.id, slot: rawSlot, turnEconomy: _gmEngineClone(te), economy: resolveGmTurnActionEconomy(target) };
+    return { ok: false, reason: "invalid-slot", encounter: next, combatantId: target.id, slot: rawSlot, turnEconomy: _gmEngineClone(te), economy: resolveGmTurnActionEconomy(target, null, { encounter: next }) };
   }
   return {
     ok: true,
@@ -15405,7 +15749,7 @@ function refundGmTurnSlotPure(encounter, combatantId, slot, opts = {}) {
     combatantId: target.id,
     slot: normalizedSlot,
     turnEconomy: _gmEngineClone(te),
-    economy: resolveGmTurnActionEconomy(target)
+    economy: resolveGmTurnActionEconomy(target, null, { encounter: next })
   };
 }
 function spendGmSpecialReactionPure(encounter, combatantId, poolIdOrMatch, opts = {}) {
@@ -15761,7 +16105,9 @@ function spendGmTurnSlot(combatantId, slot, opts = {}) {
   const slotLabel = preview.slot === "bonus" ? "Bonus Action"
     : (preview.slot === "reaction" ? "Reaction"
       : (preview.slot === "attack" ? "Attack"
-        : (preview.slot === "extraAction" ? "Extra Action" : "Action")));
+        : (preview.slot === "extraAction" ? "Extra Action"
+          : (preview.slot === "lair" ? "Lair Action"
+            : (preview.slot === "movement" ? "Movement" : "Action")))));
   let result = null;
   transactGmEncounter(opts.label || ("Spend " + slotLabel + " (" + target.name + ")"), draft => {
     result = spendGmTurnSlotPure(draft, combatantId, slot, Object.assign({}, opts, { _inPlace: true }));
@@ -15781,13 +16127,89 @@ function refundGmTurnSlot(combatantId, slot, opts = {}) {
       : (preview.slot === "attack" ? "Attack"
         : (preview.slot === "extraAction" ? "Extra Action"
           : (preview.slot === "objectInteraction" ? "Object Interaction"
-            : (preview.slot === "all" ? "Turn Economy" : "Action")))));
+            : (preview.slot === "lair" ? "Lair Action"
+              : (preview.slot === "movement" ? "Movement"
+                : (preview.slot === "all" ? "Turn Economy" : "Action")))))));
   let result = null;
   transactGmEncounter(opts.label || ("Refund " + slotLabel + " (" + target.name + ")"), draft => {
     result = refundGmTurnSlotPure(draft, combatantId, slot, Object.assign({}, opts, { _inPlace: true }));
     return result.encounter;
   }, opts);
   return result;
+}
+function setGmCombatantMovementUsedPure(encounter, combatantId, feet, opts = {}) {
+  const next = opts._inPlace ? (encounter || {}) : _gmEngineClone(encounter || {});
+  const target = (Array.isArray(next.combatants) ? next.combatants : []).find(c => c && c.id === combatantId) || null;
+  if (!target) {
+    return { ok: false, reason: "combatant-not-found", encounter: next, combatantId: combatantId || null };
+  }
+  const te = _gmEnsureTurnEconomy(target);
+  const prevFeet = Math.max(0, _gmEngineInt(te.movementUsedFeet, 0, 0));
+  const rawNext = Number.isFinite(Number(feet)) ? Math.max(0, Math.trunc(Number(feet))) : 0;
+  const isIncreasing = rawNext > prevFeet;
+  if (isIncreasing && opts.force !== true) {
+    if (target.defeated) {
+      return { ok: false, reason: "combatant-defeated", encounter: next, combatantId: target.id, movementUsedFeet: prevFeet, turnEconomy: _gmEngineClone(te) };
+    }
+    if (target.staged) {
+      return { ok: false, reason: "combatant-staged", encounter: next, combatantId: target.id, movementUsedFeet: prevFeet, turnEconomy: _gmEngineClone(te) };
+    }
+    const econ = resolveGmTurnActionEconomy(target, opts.evalCtx || null, { encounter: next });
+    if (econ.lockedOut) {
+      return { ok: false, reason: econ.lockReason || "combatant-locked-out", encounter: next, combatantId: target.id, movementUsedFeet: prevFeet, turnEconomy: _gmEngineClone(te) };
+    }
+  }
+  const moveInfo = resolveGmCombatantMovement(target, opts.evalCtx || null, { encounter: next });
+  const maxFeet = opts.unclamped ? Infinity : Math.max(0, _gmEngineInt(opts.maxFeet !== undefined ? opts.maxFeet : moveInfo.walk, 0, 0));
+  const nextFeet = opts.unclamped ? rawNext : Math.min(maxFeet, rawNext);
+  const changed = nextFeet !== prevFeet;
+  te.movementUsedFeet = nextFeet;
+  const remainingFeet = Math.max(0, Math.max(0, _gmEngineInt(moveInfo.walk, 0, 0)) - nextFeet);
+  return {
+    ok: true,
+    changed,
+    encounter: next,
+    combatantId: target.id,
+    previousFeet: prevFeet,
+    movementUsedFeet: nextFeet,
+    remainingFeet,
+    maxFeet: Number.isFinite(maxFeet) ? maxFeet : null,
+    turnEconomy: _gmEngineClone(te),
+    economy: resolveGmTurnActionEconomy(target, opts.evalCtx || null, { encounter: next })
+  };
+}
+function adjustGmCombatantMovementUsedPure(encounter, combatantId, deltaFeet, opts = {}) {
+  const srcEnc = encounter || {};
+  const target = (Array.isArray(srcEnc.combatants) ? srcEnc.combatants : []).find(c => c && c.id === combatantId) || null;
+  if (!target) {
+    return { ok: false, reason: "combatant-not-found", encounter: opts._inPlace ? srcEnc : _gmEngineClone(srcEnc), combatantId: combatantId || null };
+  }
+  const prevFeet = Math.max(0, _gmEngineInt(target.turnEconomy?.movementUsedFeet, 0, 0));
+  const delta = Number.isFinite(Number(deltaFeet)) ? Math.trunc(Number(deltaFeet)) : 0;
+  return setGmCombatantMovementUsedPure(srcEnc, combatantId, prevFeet + delta, opts);
+}
+function setGmCombatantMovementUsed(combatantId, feet, opts = {}) {
+  const enc = _gmEngineResolveEncounter(opts.encounterId || null);
+  if (!enc || typeof transactGmEncounter !== "function") return null;
+  const target = enc.combatants.find(c => c && c.id === combatantId);
+  if (!target) return { ok: false, reason: "combatant-not-found" };
+  const preview = setGmCombatantMovementUsedPure(enc, combatantId, feet, opts);
+  if (!preview || !preview.ok || !preview.changed) return preview;
+  let result = null;
+  transactGmEncounter(opts.label || ("Move " + preview.movementUsedFeet + " ft (" + target.name + ")"), draft => {
+    result = setGmCombatantMovementUsedPure(draft, combatantId, feet, Object.assign({}, opts, { _inPlace: true }));
+    return result.encounter;
+  }, opts);
+  return result;
+}
+function adjustGmCombatantMovementUsed(combatantId, deltaFeet, opts = {}) {
+  const enc = _gmEngineResolveEncounter(opts.encounterId || null);
+  if (!enc || typeof transactGmEncounter !== "function") return null;
+  const target = enc.combatants.find(c => c && c.id === combatantId);
+  if (!target) return { ok: false, reason: "combatant-not-found" };
+  const prevFeet = Math.max(0, _gmEngineInt(target.turnEconomy?.movementUsedFeet, 0, 0));
+  const delta = Number.isFinite(Number(deltaFeet)) ? Math.trunc(Number(deltaFeet)) : 0;
+  return setGmCombatantMovementUsed(combatantId, prevFeet + delta, opts);
 }
 function grantGmExtraAction(combatantId, opts = {}) {
   const enc = _gmEngineResolveEncounter(opts.encounterId || null);
@@ -19633,6 +20055,18 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
       : (modeForLabel === "condition"
         ? "Conditions & Commit"
         : (modeForLabel === "effect" ? "Effect & Commit" : "Damage, Riders & Commit")));
+  const isPowerCastFlow = spec.sourceKind === "power" || spec.isCastFlow === true;
+  const verbs = spec.verbs || (spec.isWeapon
+    ? _gmResolveWeaponAttackVerbs({
+      isBlaster: Boolean(spec.isBlaster),
+      ranged: Boolean(spec.isRanged),
+      melee: Boolean(spec.isMelee),
+      unarmed: Boolean(spec.isUnarmed),
+      thrownMode: Boolean(spec.isThrown && !spec.isBlaster && (!spec.isRanged || spec.isMelee))
+    }, { isCastFlow: isPowerCastFlow })
+    : (isPowerCastFlow
+      ? _gmResolveWeaponAttackVerbs({}, { isCastFlow: true })
+      : { isRangedFirearm: false, isCastFlow: false, step1Heading: "Prepare & Target", commitVerb: "Commit", repeatVerb: "Use again" }));
   const steps = [];
   const stepOrder = skipRollStep ? ["prepare", "resolve"] : ["prepare", "roll", "resolve"];
   const activeOrderIdx = activeStep === "outcome" ? stepOrder.length : stepOrder.indexOf(activeStep);
@@ -19651,7 +20085,7 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
       id: sid,
       index: i + 1,
       label: sid === "prepare"
-        ? "Prepare & Target"
+        ? (verbs.step1Heading || "Prepare & Target")
         : (sid === "roll" ? "Roll & Reactions" : resolveStepLabel),
       summary: sid === "prepare"
         ? prepareSummary
@@ -19687,6 +20121,9 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
     resourcePlan: resPlan,
     resourceBlockers,
     resourceSummaryItems,
+    verbs,
+    enhancedShotStatus: spec.enhancedShotStatus || null,
+    isEnhancedShot: Boolean(spec.isEnhancedShot || spec.enhancedShotStatus?.active),
     breadcrumbs: steps,
     canGoBack: Boolean(backStepId),
     backStepId
@@ -20645,7 +21082,6 @@ function deployGmWaveWithInitiativePure(encounter, waveId, opts = {}) {
     if (!c || c.waveId !== wid) continue;
     c.staged = false;
     c.hasActedInCombat = false;
-    if (!c.zone && wave.zone) c.zone = wave.zone;
     deployedCombatantIds.push(c.id);
     if (c.squadId) {
       if (!deployedSquadIds.has(c.squadId)) {
@@ -21052,6 +21488,9 @@ function resolveGmCombatantMovement(combatant, evalCtx = null, opts = {}) {
       zeroReason: "Unavailable",
       slowedLevel: 0,
       modes: {},
+      usedFeet: 0,
+      movementUsedFeet: 0,
+      remainingFeet: 0,
       label: "Move 0 ft",
       detail: ""
     };
@@ -21187,6 +21626,8 @@ function resolveGmCombatantMovement(combatant, evalCtx = null, opts = {}) {
   for (const [mk, mv] of Object.entries(modes)) {
     detailBits.push(mk.charAt(0).toUpperCase() + mk.slice(1) + " " + (zeroed ? 0 : (dashed ? mv * dashMult : mv)) + " ft");
   }
+  const usedFeet = Math.max(0, Math.floor(Number(combatant.turnEconomy?.movementUsedFeet) || 0));
+  const remainingFeet = Math.max(0, liveWalk - usedFeet);
   return {
     walk: liveWalk,
     baseWalk,
@@ -21201,6 +21642,9 @@ function resolveGmCombatantMovement(combatant, evalCtx = null, opts = {}) {
     zeroReason,
     slowedLevel,
     modes,
+    usedFeet,
+    movementUsedFeet: usedFeet,
+    remainingFeet,
     label,
     detail: detailBits.join(" · ")
   };
@@ -22528,7 +22972,7 @@ function performGmStandardDodgePure(encounter, actorId, opts = {}) {
   const skipSlot = Boolean(opts.skipSlotSpend || opts.skipTurnSlotSpend);
   const zone = skipSlot ? "reaction" : _gmPickStandardActionZone(actor, "dodge", opts.zone, evalCtx, draft);
   if (!skipSlot) {
-    const spend = spendGmTurnSlotPure(draft, actor.id, zone, { _inPlace: true, force: Boolean(opts.force) });
+    const spend = spendGmTurnSlotPure(draft, actor.id, zone, Object.assign({}, opts, { _inPlace: true, force: Boolean(opts.force) }));
     if (!spend || !spend.ok) {
       return { ok: false, reason: spend?.reason || "slot-unavailable", encounter: draft };
     }
@@ -22538,7 +22982,7 @@ function performGmStandardDodgePure(encounter, actorId, opts = {}) {
     source: "Dodge",
     durationSpec: { anchor: "startOfOwnNextTurn" },
     note: "Incoming attacks have disadvantage (if you can see attacker); advantage on Dexterity saves."
-  }, { _inPlace: true });
+  }, Object.assign({}, opts, { _inPlace: true }));
   return {
     ok: true,
     encounter: draft,
@@ -22569,7 +23013,7 @@ function performGmStandardDashPure(encounter, actorId, opts = {}) {
   const skipSlot = Boolean(opts.skipSlotSpend || opts.skipTurnSlotSpend);
   const zone = skipSlot ? "reaction" : _gmPickStandardActionZone(actor, "dash", opts.zone, evalCtx, draft);
   if (!skipSlot) {
-    const spend = spendGmTurnSlotPure(draft, actor.id, zone, { _inPlace: true, force: Boolean(opts.force) });
+    const spend = spendGmTurnSlotPure(draft, actor.id, zone, Object.assign({}, opts, { _inPlace: true, force: Boolean(opts.force) }));
     if (!spend || !spend.ok) {
       return { ok: false, reason: spend?.reason || "slot-unavailable", encounter: draft };
     }
@@ -22616,7 +23060,7 @@ function performGmStandardDisengagePure(encounter, actorId, opts = {}) {
   const skipSlot = Boolean(opts.skipSlotSpend || opts.skipTurnSlotSpend);
   const zone = skipSlot ? "reaction" : _gmPickStandardActionZone(actor, "disengage", opts.zone, evalCtx, draft);
   if (!skipSlot) {
-    const spend = spendGmTurnSlotPure(draft, actor.id, zone, { _inPlace: true, force: Boolean(opts.force) });
+    const spend = spendGmTurnSlotPure(draft, actor.id, zone, Object.assign({}, opts, { _inPlace: true, force: Boolean(opts.force) }));
     if (!spend || !spend.ok) {
       return { ok: false, reason: spend?.reason || "slot-unavailable", encounter: draft };
     }
@@ -22658,7 +23102,7 @@ function performGmStandardGuardPure(encounter, actorId, allyId, opts = {}) {
   const skipSlot = Boolean(opts.skipSlotSpend || opts.skipTurnSlotSpend);
   const zone = skipSlot ? "reaction" : _gmPickStandardActionZone(actor, "guard", opts.zone, evalCtx, draft);
   if (!skipSlot) {
-    const spend = spendGmTurnSlotPure(draft, actor.id, zone, { _inPlace: true, force: Boolean(opts.force) });
+    const spend = spendGmTurnSlotPure(draft, actor.id, zone, Object.assign({}, opts, { _inPlace: true, force: Boolean(opts.force) }));
     if (!spend || !spend.ok) {
       return { ok: false, reason: spend?.reason || "slot-unavailable", encounter: draft };
     }
@@ -22707,7 +23151,7 @@ function performGmStandardHelpPure(encounter, actorId, targetId, opts = {}) {
   const skipSlot = Boolean(opts.skipSlotSpend || opts.skipTurnSlotSpend);
   const zone = skipSlot ? "reaction" : _gmPickStandardActionZone(actor, "help", opts.zone, evalCtx, draft);
   if (!skipSlot) {
-    const spend = spendGmTurnSlotPure(draft, actor.id, zone, { _inPlace: true, force: Boolean(opts.force) });
+    const spend = spendGmTurnSlotPure(draft, actor.id, zone, Object.assign({}, opts, { _inPlace: true, force: Boolean(opts.force) }));
     if (!spend || !spend.ok) {
       return { ok: false, reason: spend?.reason || "slot-unavailable", encounter: draft };
     }
@@ -22731,7 +23175,7 @@ function performGmStandardHelpPure(encounter, actorId, targetId, opts = {}) {
       casterCombatantId: actor.id,
       durationSpec: { anchor: "startOfSourceNextTurn" },
       note: noteText
-    }, { _inPlace: true });
+    }, Object.assign({}, opts, { _inPlace: true }));
   }
   return {
     ok: true,
@@ -22768,7 +23212,7 @@ function performGmStandardHidePure(encounter, actorId, stealthTotal, opts = {}) 
   const skipSlot = Boolean(opts.skipSlotSpend || opts.skipTurnSlotSpend);
   const zone = skipSlot ? "reaction" : _gmPickStandardActionZone(actor, "hide", opts.zone, evalCtx, draft);
   if (!skipSlot) {
-    const spend = spendGmTurnSlotPure(draft, actor.id, zone, { _inPlace: true, force: Boolean(opts.force) });
+    const spend = spendGmTurnSlotPure(draft, actor.id, zone, Object.assign({}, opts, { _inPlace: true, force: Boolean(opts.force) }));
     if (!spend || !spend.ok) {
       return { ok: false, reason: spend?.reason || "slot-unavailable", encounter: draft };
     }
@@ -22796,7 +23240,7 @@ function performGmStandardHidePure(encounter, actorId, stealthTotal, opts = {}) 
       source: "Hide",
       note: fullNote,
       ...(opts.durationSpec ? { durationSpec: opts.durationSpec } : {})
-    }, { _inPlace: true });
+    }, Object.assign({}, opts, { _inPlace: true }));
     condition = condRes?.condition || null;
   }
   return {
@@ -22839,15 +23283,15 @@ function performGmStandardStabilizePure(encounter, actorId, targetId, opts = {})
   const skipSlot = Boolean(opts.skipSlotSpend || opts.skipTurnSlotSpend);
   const zone = skipSlot ? "reaction" : _gmPickStandardActionZone(actor, "stabilize", opts.zone || "action", evalCtx, draft);
   if (!skipSlot) {
-    const spend = spendGmTurnSlotPure(draft, actor.id, zone, { _inPlace: true, force: Boolean(opts.force) });
+    const spend = spendGmTurnSlotPure(draft, actor.id, zone, Object.assign({}, opts, { _inPlace: true, force: Boolean(opts.force) }));
     if (!spend || !spend.ok) {
       return { ok: false, reason: spend?.reason || "slot-unavailable", encounter: draft };
     }
   }
   if (typeof recordGmDeathSavePure === "function") {
-    recordGmDeathSavePure(draft, target.id, "stabilize", { _inPlace: true });
+    recordGmDeathSavePure(draft, target.id, "stabilize", Object.assign({}, opts, { _inPlace: true }));
   } else {
-    _gmWriteActorDeathSaves(target, { successes: 0, failures: 0, stabilized: true }, { _inPlace: true });
+    _gmWriteActorDeathSaves(target, { successes: 0, failures: 0, stabilized: true }, Object.assign({}, opts, { _inPlace: true }));
   }
   return {
     ok: true,
@@ -23344,6 +23788,19 @@ function executeGmCapabilityActionPure(encounter, actorId, spec, opts = {}) {
     curEnc = slotRes.encounter || curEnc;
     actor = curEnc.combatants.find(c => c && c.id === actorId) || actor;
     spent.turnSlot = parsed.turnSlotZone;
+  } else if (parsed.rawZone === "lair" && !opts.skipSlotSpend && !opts.skipTurnSlotSpend) {
+    const lairRes = spendGmTurnSlotPure(curEnc, actor.id, "lair", { _inPlace: true, force });
+    if (!lairRes || !lairRes.ok) {
+      return {
+        ok: false,
+        reason: lairRes?.reason || "lair-unavailable",
+        blockedReason: lairRes?.tooltip || "No Lair Action available.",
+        encounter: curEnc
+      };
+    }
+    curEnc = lairRes.encounter || curEnc;
+    actor = curEnc.combatants.find(c => c && c.id === actorId) || actor;
+    spent.turnSlot = "lair";
   }
   // 3b. Spend recharge ability
   if (matchedRecharge || parsed.rechargeMin >= 2) {
@@ -24052,6 +24509,12 @@ function resolveGmActionDispatchCapability(opts = {}) {
   if (isExtraActionRow) {
     return { kind: "extraAction", showUseBtn: false, hideRow: false, instantZeroModal: false };
   }
+  if (opts.isAttackForgoRow) {
+    return { kind: "attackForgo", showUseBtn: false, hideRow: false, instantZeroModal: false };
+  }
+  if (opts.isObjectInteraction || cleanTitleCanon === "object interaction") {
+    return { kind: "objectInteraction", showUseBtn: false, hideRow: false, instantZeroModal: false };
+  }
   const ts = matchedEntry?.targetSpec || null;
   const resolutionKind = String(
     matchedEntry?.resolutionKind ||
@@ -24118,7 +24581,7 @@ function resolveGmActionDispatchCapability(opts = {}) {
     if (instantStdIds.has(standardActionId)) {
       return {
         kind: "standardActionInstant",
-        standardActionId: standardActionId === "useobject" ? "useObject" : standardActionId,
+        standardActionId: (standardActionId === "useobject" || standardActionId === "use-object") ? "useObject" : standardActionId,
         showUseBtn: true,
         hideRow: false,
         instantZeroModal: true
@@ -24133,7 +24596,7 @@ function resolveGmActionDispatchCapability(opts = {}) {
     };
   }
   // 2. Self-Toggle actions (Rage, stances, self buffs) — 1-click zero-modal
-  if (resolutionKind === "selfToggle" || (hasNativeToggle && !isAttackRow && !offhandMatch && !isUnarmedRow && !isOaRow && resolutionKind !== "targeted")) {
+  if (resolutionKind === "selfToggle" || (hasNativeToggle && !isAttackRow && !offhandMatch && !isUnarmedRow && !isOaRow && !resolutionKind)) {
     return {
       kind: "selfToggle",
       targetScope: targetScope || "self",
@@ -24954,6 +25417,12 @@ function buildGmConsumableActionSpec(combatant, item, evalCtx = null, opts = {})
     rechargeKey: "",
     resourceId: "",
     legendaryCost: 0,
+    detonationModes: Array.isArray(spec.detonationModes) ? spec.detonationModes.slice() : [],
+    initiativeTrigger: spec.initiativeTrigger ? _gmEngineClone(spec.initiativeTrigger) : null,
+    deployableSpec: (spec.timerDeployableSpec || spec.deployableSpec) ? _gmEngineClone(spec.timerDeployableSpec || spec.deployableSpec) : null,
+    area: String(ep?.area || aa?.area || ""),
+    specialNote: String(spec.explosive?.specialNote || spec.timerDeployableSpec?.specialNote || spec.deployableSpec?.specialNote || ""),
+    ownerOnlyDefuse: Boolean(spec.ownerOnlyDefuse || spec.explosive?.ownerOnlyDefuse || spec.timerDeployableSpec?.ownerOnlyDefuse || spec.deployableSpec?.ownerOnlyDefuse),
     consumableSpend: {
       itemId: String(item.id || ""),
       useCost: Math.max(1, _gmEngineInt(opts.useCost, 1))
@@ -26292,3 +26761,754 @@ function setGmSquadSide(squadId, nextSide, opts = {}) {
     Object.assign({ actorName: sq.name }, opts)
   );
 }
+
+/* ---------- Pass M8p.9: GM Battlefield-Object Integration & Multi-Actor Interactions ---------- */
+const GM_DEPLOYABLE_TARGET_PREFIX = "gmdep:";
+
+function _gmBuildDeployableTargetId(ownerCombatantId, deployableId) {
+  return GM_DEPLOYABLE_TARGET_PREFIX + String(ownerCombatantId || "").trim() + ":" + String(deployableId || "").trim();
+}
+
+function parseGmDeployableTargetId(targetId) {
+  const s = String(targetId || "");
+  if (!s.startsWith(GM_DEPLOYABLE_TARGET_PREFIX)) return null;
+  const rest = s.slice(GM_DEPLOYABLE_TARGET_PREFIX.length);
+  const colonIdx = rest.indexOf(":");
+  if (colonIdx <= 0 || colonIdx >= rest.length - 1) return null;
+  return {
+    ownerCombatantId: rest.slice(0, colonIdx),
+    deployableId: rest.slice(colonIdx + 1)
+  };
+}
+
+function _gmSidesFriendly(sideA, sideB) {
+  const a = String(sideA || "").trim().toLowerCase();
+  const b = String(sideB || "").trim().toLowerCase();
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const friendGroup = new Set(["party", "ally"]);
+  return friendGroup.has(a) && friendGroup.has(b);
+}
+
+function collectGmEncounterDeployables(encounter, opts = {}) {
+  const out = [];
+  if (!encounter || !Array.isArray(encounter.combatants)) return out;
+  const seenKeys = new Set();
+  const resolveOpts = Object.assign({ encounter, combatants: encounter.combatants }, opts);
+  const destructibleOnly = Boolean(opts.destructibleOnly);
+
+  const pushEntry = (entry) => {
+    if (!entry || !entry.instance || !entry.deployableId) return;
+    const d = entry.instance;
+    if (destructibleOnly && d.ac == null && d.maxHp == null) return;
+    if (opts.excludeCollapsed && d.collapsed) return;
+    const key = entry.standaloneCombatant
+      ? ("sa:" + entry.standaloneCombatant.id)
+      : ("own:" + (entry.ownerCombatantId || "none") + ":" + entry.deployableId);
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+    out.push(Object.assign({ key }, entry));
+  };
+
+  for (const c of encounter.combatants) {
+    if (!c || !c.id) continue;
+    const kind = String(c.kind || "statblock").trim().toLowerCase();
+    if (kind === "deployable") {
+      if (c.defeated) continue;
+      const resolved = resolveCombatantActor(c, resolveOpts);
+      const inst = resolved?.deployable || c.detachedDeployable || null;
+      if (!inst) continue;
+      const depId = String(inst.id || c.deployableId || c.id).trim();
+      const ownerCmb = resolved?.ownerCombatant || null;
+      pushEntry({
+        deployableId: depId,
+        instance: inst,
+        ownerCombatant: ownerCmb,
+        ownerCombatantId: ownerCmb?.id || c.ownerCombatantId || null,
+        ownerName: String(ownerCmb?.name || resolved?.ownerProfile?.name || "").trim() || "Field",
+        ownerSide: String(ownerCmb?.side || c.side || "neutral").trim().toLowerCase(),
+        ownerProfile: resolved?.ownerProfile || null,
+        ownerSession: resolved?.ownerSession || null,
+        standaloneCombatant: c,
+        detached: Boolean(resolved?.detached || c.detached),
+        targetId: c.id
+      });
+      continue;
+    }
+    const actor = resolveCombatantActor(c, resolveOpts);
+    const list = Array.isArray(actor?.session?.deployables) ? actor.session.deployables : [];
+    for (const inst of list) {
+      if (!inst || typeof inst !== "object") continue;
+      const depId = String(inst.id || "").trim();
+      if (!depId) continue;
+      pushEntry({
+        deployableId: depId,
+        instance: inst,
+        ownerCombatant: c,
+        ownerCombatantId: c.id,
+        ownerName: String(c.name || actor?.profile?.name || "Actor").trim(),
+        ownerSide: String(c.side || "neutral").trim().toLowerCase(),
+        ownerProfile: actor?.profile || null,
+        ownerSession: actor?.session || null,
+        standaloneCombatant: null,
+        detached: false,
+        targetId: _gmBuildDeployableTargetId(c.id, depId)
+      });
+    }
+  }
+  return out;
+}
+
+function findGmDeployableTarget(encounter, targetId, opts = {}) {
+  const tid = String(targetId || "").trim();
+  if (!tid || !encounter || !Array.isArray(encounter.combatants)) return null;
+  const all = collectGmEncounterDeployables(encounter, opts);
+  const direct = all.find(e => e.targetId === tid || (e.standaloneCombatant && e.standaloneCombatant.id === tid));
+  if (direct) return direct;
+  const parsed = parseGmDeployableTargetId(tid);
+  if (!parsed) return null;
+  return all.find(e => e.ownerCombatantId === parsed.ownerCombatantId && e.deployableId === parsed.deployableId) || null;
+}
+
+function _gmFallbackDamageDeployable(containerList, deployableId, rawAmount, opts = {}) {
+  if (!Array.isArray(containerList)) {
+    return { ok: false, reason: "notFound", applied: 0, immune: false, resisted: false, vulnerable: false, blockedByThreshold: false, collapsed: false, destroyed: false, zeroHpEffect: "", instance: null };
+  }
+  const idx = containerList.findIndex(d => d && d.id === deployableId);
+  if (idx < 0) {
+    return { ok: false, reason: "notFound", applied: 0, immune: false, resisted: false, vulnerable: false, blockedByThreshold: false, collapsed: false, destroyed: false, zeroHpEffect: "", instance: null };
+  }
+  const d = containerList[idx];
+  const amount = Math.max(0, Math.trunc(Number(rawAmount) || 0));
+  const dmgType = String(opts?.damageType || "").trim().toLowerCase();
+  const isMeleeWeapon = opts?.isMeleeWeapon === true || opts?.attackKind === "meleeWeapon";
+  const isWeapon = opts?.isWeapon === true || isMeleeWeapon || opts?.attackKind === "rangedWeapon";
+  const imm = Array.isArray(d.damageImmunities) ? d.damageImmunities.map(x => String(x || "").toLowerCase()) : [];
+  const res = Array.isArray(d.damageResistances) ? d.damageResistances.map(x => String(x || "").toLowerCase()) : [];
+  const vuln = Array.isArray(d.damageVulnerabilities) ? d.damageVulnerabilities.map(x => String(x || "").toLowerCase()) : [];
+  const isImmune = (dmgType && imm.includes(dmgType)) || (imm.includes("non-melee-weapon") && !isMeleeWeapon);
+  if (isImmune || amount === 0) {
+    return { ok: true, reason: isImmune ? "immune" : "", applied: 0, immune: Boolean(isImmune), resisted: false, vulnerable: false, blockedByThreshold: false, collapsed: Boolean(d.collapsed), destroyed: false, zeroHpEffect: "", instance: d };
+  }
+  const isResisted = Boolean(dmgType && (res.includes(dmgType) || (isWeapon && res.includes(dmgType + ":weapon"))));
+  const isVulnerable = Boolean(dmgType && vuln.includes(dmgType));
+  let eff = amount;
+  if (isResisted && !isVulnerable) eff = Math.floor(eff / 2);
+  else if (isVulnerable && !isResisted) eff = eff * 2;
+  const threshold = Math.max(0, Math.trunc(Number(d.damageThreshold) || 0));
+  if (threshold > 0 && eff < threshold) {
+    return { ok: true, reason: "damageThreshold", applied: 0, immune: false, resisted: isResisted, vulnerable: isVulnerable, blockedByThreshold: true, collapsed: Boolean(d.collapsed), destroyed: false, zeroHpEffect: "", instance: d };
+  }
+  if (d.hp == null) {
+    return { ok: true, reason: "intangible", applied: 0, immune: false, resisted: isResisted, vulnerable: isVulnerable, blockedByThreshold: false, collapsed: Boolean(d.collapsed), destroyed: false, zeroHpEffect: "", instance: d };
+  }
+  const prevHp = Math.max(0, Math.trunc(Number(d.hp) || 0));
+  const nextHp = Math.max(0, prevHp - eff);
+  d.hp = nextHp;
+  if (nextHp === 0) {
+    const repairable = d.longRestPolicy === "repair-full" || d.longRestPolicy === "reset-destroyed";
+    if (repairable) {
+      d.collapsed = true;
+      return { ok: true, reason: "collapsed", applied: eff, immune: false, resisted: isResisted, vulnerable: isVulnerable, blockedByThreshold: false, collapsed: true, destroyed: false, zeroHpEffect: d.zeroHpEffect || "", instance: d };
+    }
+    containerList.splice(idx, 1);
+    return { ok: true, reason: "destroyed", applied: eff, immune: false, resisted: isResisted, vulnerable: isVulnerable, blockedByThreshold: false, collapsed: false, destroyed: true, zeroHpEffect: d.zeroHpEffect || "", instance: d };
+  }
+  return { ok: true, reason: "", applied: eff, immune: false, resisted: isResisted, vulnerable: isVulnerable, blockedByThreshold: false, collapsed: Boolean(d.collapsed), destroyed: false, zeroHpEffect: "", instance: d };
+}
+
+function damageGmDeployableTargetPure(encounter, targetId, rawAmount, opts = {}) {
+  const next = opts._inPlace ? (encounter || {}) : _gmEngineClone(encounter || {});
+  const found = findGmDeployableTarget(next, targetId, opts);
+  if (!found || !found.instance) {
+    return { ok: false, reason: "notFound", applied: 0, encounter: next };
+  }
+  const dmgOpts = {
+    damageType: String(opts.damageType || "").trim().toLowerCase(),
+    isMeleeWeapon: opts.isMeleeWeapon === true || opts.attackKind === "meleeWeapon",
+    isWeapon: opts.isWeapon === true || opts.isMeleeWeapon === true || opts.attackKind === "meleeWeapon" || opts.attackKind === "rangedWeapon",
+    attackKind: String(opts.attackKind || "").trim()
+  };
+  let res = null;
+  if (found.ownerSession && Array.isArray(found.ownerSession.deployables)) {
+    res = typeof damageDeployableObject === "function"
+      ? damageDeployableObject(found.ownerSession, found.deployableId, rawAmount, dmgOpts)
+      : _gmFallbackDamageDeployable(found.ownerSession.deployables, found.deployableId, rawAmount, dmgOpts);
+  } else if (found.standaloneCombatant && found.standaloneCombatant.detachedDeployable) {
+    const tempSess = { deployables: [found.standaloneCombatant.detachedDeployable] };
+    res = typeof damageDeployableObject === "function"
+      ? damageDeployableObject(tempSess, found.deployableId, rawAmount, dmgOpts)
+      : _gmFallbackDamageDeployable(tempSess.deployables, found.deployableId, rawAmount, dmgOpts);
+    if (res.destroyed) {
+      found.standaloneCombatant.defeated = true;
+      found.standaloneCombatant.detachedDeployable = Object.assign({}, found.instance, { hp: 0 });
+    } else if (tempSess.deployables[0]) {
+      found.standaloneCombatant.detachedDeployable = tempSess.deployables[0];
+    }
+  } else {
+    return { ok: false, reason: "noBackingSession", applied: 0, encounter: next };
+  }
+  if (res.destroyed && found.standaloneCombatant) {
+    found.standaloneCombatant.defeated = true;
+  }
+  const inst = res.instance || found.instance;
+  return {
+    ok: Boolean(res.ok),
+    reason: res.reason || "",
+    targetId: found.targetId,
+    deployableId: found.deployableId,
+    name: String(inst?.name || "Field Object"),
+    ownerCombatantId: found.ownerCombatantId,
+    ownerName: found.ownerName,
+    rawAmount: Math.max(0, Math.trunc(Number(rawAmount) || 0)),
+    applied: res.applied || 0,
+    immune: Boolean(res.immune),
+    resisted: Boolean(res.resisted),
+    vulnerable: Boolean(res.vulnerable),
+    blockedByThreshold: Boolean(res.blockedByThreshold),
+    collapsed: Boolean(res.collapsed),
+    destroyed: Boolean(res.destroyed),
+    zeroHpEffect: String(res.zeroHpEffect || inst?.zeroHpEffect || ""),
+    hp: inst?.hp != null ? inst.hp : null,
+    maxHp: inst?.maxHp != null ? inst.maxHp : null,
+    ac: inst?.ac != null ? inst.ac : null,
+    instance: inst,
+    encounter: next
+  };
+}
+
+function collectGmAllyDeployableInteractions(encounter, actorCombatant, opts = {}) {
+  const out = [];
+  if (!encounter || !actorCombatant) return out;
+  const actorSide = String(actorCombatant.side || "party").trim().toLowerCase();
+  const actorObj = resolveCombatantActor(actorCombatant, { encounter, combatants: encounter.combatants });
+  const actorProfile = actorObj?.profile || actorCombatant.profile || null;
+  const reactionUsed = Boolean(actorCombatant.reactionUsed || actorCombatant.turnEconomy?.reactionUsed);
+  const deployables = collectGmEncounterDeployables(encounter, Object.assign({ excludeCollapsed: true }, opts));
+
+  for (const entry of deployables) {
+    if (!_gmSidesFriendly(entry.ownerSide, actorSide)) continue;
+    const d = entry.instance;
+    const interactions = Array.isArray(d?.interactions) ? d.interactions : [];
+    for (const it of interactions) {
+      if (!it || typeof it !== "object") continue;
+      const scope = String(it.actorScope || "owner").trim().toLowerCase();
+      if (scope !== "ally" && scope !== "any") continue;
+      const hasCharges = d.charges == null || Number(d.charges) > 0;
+      const excluded = (typeof _deployableActorIsExcluded === "function")
+        ? _deployableActorIsExcluded(actorProfile, it.excludeCreatureTypes)
+        : (Array.isArray(it.excludeCreatureTypes) && it.excludeCreatureTypes.some(t => {
+            const sp = String(actorProfile?.species || actorProfile?.creatureType || "").toLowerCase();
+            return t && sp.includes(String(t).toLowerCase());
+          }));
+      const rawFormula = String(it.formula || "");
+      const formattedFormula = (rawFormula && typeof _formatDeployableInteractionFormula === "function")
+        ? _formatDeployableInteractionFormula(rawFormula, entry.ownerProfile, entry.ownerSession, Number(d.slotLevel) || 0)
+        : rawFormula;
+      const ineligibleReason = !hasCharges
+        ? "No charges left"
+        : (excluded ? ("Ineligible (" + (it.excludeCreatureTypes || []).join("/") + ")") : "");
+      out.push({
+        key: entry.key + ":" + String(it.id || it.label || ""),
+        targetId: entry.targetId,
+        deployableId: entry.deployableId,
+        deployableName: String(d.name || "Field Object"),
+        ownerCombatantId: entry.ownerCombatantId,
+        ownerName: entry.ownerName,
+        ownerSide: entry.ownerSide,
+        interactionId: String(it.id || ""),
+        label: String(it.label || "Use"),
+        actionCost: String(it.actionCost || "action").trim().toLowerCase(),
+        effectKind: String(it.effectKind || "").trim().toLowerCase(),
+        formula: rawFormula,
+        formattedFormula,
+        remainingCharges: d.charges != null ? Number(d.charges) : null,
+        chargesMax: d.chargesMax != null ? Number(d.chargesMax) : null,
+        eligible: hasCharges && !excluded,
+        ineligibleReason,
+        reactionUsed
+      });
+    }
+  }
+  return out;
+}
+
+function applyGmAllyDeployableInteraction(actorCombatantId, targetId, interactionId, opts = {}) {
+  const enc = _gmEngineResolveEncounter(opts.encounterId || null);
+  if (!enc) return null;
+  const actor0 = (Array.isArray(enc.combatants) ? enc.combatants : []).find(c => c && c.id === actorCombatantId) || null;
+  if (!actor0) return { ok: false, reason: "actor-not-found" };
+  const depInfo0 = findGmDeployableTarget(enc, targetId, opts);
+  if (!depInfo0 || !depInfo0.instance) return { ok: false, reason: "deployable-not-found" };
+  const it0 = (Array.isArray(depInfo0.instance.interactions) ? depInfo0.instance.interactions : [])
+    .find(x => x && String(x.id || "") === String(interactionId || "")) || null;
+  if (!it0) return { ok: false, reason: "interaction-not-found" };
+
+  let out = null;
+  const label = opts.label || ("Use " + (depInfo0.instance.name || "Field Object") + " on " + (actor0.name || "Ally"));
+  transactGmEncounter(label, draft => {
+    const actor = (Array.isArray(draft.combatants) ? draft.combatants : []).find(c => c && c.id === actorCombatantId) || null;
+    const depInfo = findGmDeployableTarget(draft, targetId, opts);
+    if (!actor || !depInfo || !depInfo.instance) {
+      out = { ok: false, reason: "not-found" };
+      return draft;
+    }
+    const d = depInfo.instance;
+    const it = (Array.isArray(d.interactions) ? d.interactions : [])
+      .find(x => x && String(x.id || "") === String(interactionId || "")) || null;
+    if (!it) {
+      out = { ok: false, reason: "interaction-not-found" };
+      return draft;
+    }
+    const actorResolved = resolveCombatantActor(actor, { encounter: draft, combatants: draft.combatants });
+    const excluded = (typeof _deployableActorIsExcluded === "function")
+      ? _deployableActorIsExcluded(actorResolved?.profile || actor.profile, it.excludeCreatureTypes)
+      : false;
+    if (excluded) {
+      out = { ok: false, reason: "excluded-creature-type" };
+      return draft;
+    }
+    if (d.charges != null) {
+      if (Number(d.charges) <= 0) {
+        out = { ok: false, reason: "no-charges" };
+        return draft;
+      }
+      if (depInfo.ownerSession && typeof useDeployableCharge === "function") {
+        useDeployableCharge(depInfo.ownerSession, depInfo.deployableId, 1);
+      } else {
+        d.charges = Math.max(0, Number(d.charges) - 1);
+      }
+    }
+    let healAmount = 0;
+    if (String(it.effectKind || "").toLowerCase() === "heal") {
+      if (Number.isFinite(Number(opts.amount))) {
+        healAmount = Math.max(0, Math.trunc(Number(opts.amount)));
+      } else {
+        const formula = (typeof _formatDeployableInteractionFormula === "function")
+          ? _formatDeployableInteractionFormula(it.formula || "", depInfo.ownerProfile, depInfo.ownerSession, Number(d.slotLevel) || 0)
+          : String(it.formula || "");
+        const parsed = parseDiceFormula(String(formula || "").trim(), { allowSuffix: true });
+        if (parsed) {
+          let diceAvg = 0;
+          if (Array.isArray(parsed.terms) && parsed.terms.length) {
+            for (const t of parsed.terms) {
+              if (Number.isFinite(t.count) && Number.isFinite(t.die)) {
+                diceAvg += t.count * ((t.die + 1) / 2);
+              }
+            }
+          } else if (Number.isFinite(parsed.count) && Number.isFinite(parsed.die)) {
+            diceAvg = parsed.count * ((parsed.die + 1) / 2);
+          }
+          healAmount = Math.max(1, Math.floor(diceAvg + (Number(parsed.bonus) || 0)));
+        } else {
+          healAmount = Math.max(0, Math.trunc(Number(formula) || 0));
+        }
+      }
+      if (healAmount > 0) {
+        healGmCombatantPure(draft, actorCombatantId, healAmount, { _inPlace: true });
+      }
+    }
+    const cost = String(opts.actionCost || it.actionCost || "").trim().toLowerCase();
+    if (opts.spendActionCost !== false && cost === "reaction") {
+      actor.reactionUsed = true;
+      if (actor.turnEconomy && typeof actor.turnEconomy === "object") actor.turnEconomy.reactionUsed = true;
+    } else if (opts.spendActionCost !== false && cost === "bonus" && actor.turnEconomy && typeof actor.turnEconomy === "object") {
+      actor.turnEconomy.bonusUsed = true;
+    }
+    out = {
+      ok: true,
+      actorCombatantId,
+      targetId,
+      deployableId: depInfo.deployableId,
+      deployableName: String(d.name || "Field Object"),
+      interactionId: String(it.id || ""),
+      effectKind: String(it.effectKind || ""),
+      healAmount,
+      remainingCharges: d.charges != null ? Number(d.charges) : null
+    };
+    return draft;
+  }, opts);
+  return out;
+}
+
+/* ---------- Pass M8p.9b: Timed Grenades (Initiative Count 20) & GM Rail Lifecycle ---------- */
+
+function _gmRemoveTimedDeployableFromEncounterPure(encounter, deployableCombatantId, opts = {}) {
+  if (!encounter || !Array.isArray(encounter.combatants) || !deployableCombatantId) {
+    return { ok: false, removed: false, reason: "not-found" };
+  }
+  const idx = encounter.combatants.findIndex(c => c && c.id === deployableCombatantId);
+  if (idx < 0) return { ok: false, removed: false, reason: "not-found" };
+  const depCmb = encounter.combatants[idx];
+  const depTurnKey = gmTurnKeyForCombatant(depCmb.id);
+  let nextTurnKey = encounter.activeTurnKey || null;
+  if (encounter.started && encounter.activeTurnKey === depTurnKey) {
+    const preOrder = buildGmTurnOrder(encounter, opts);
+    const curPos = preOrder.findIndex(e => e && e.turnKey === depTurnKey);
+    if (curPos >= 0 && preOrder.length > 1) {
+      nextTurnKey = preOrder[(curPos + 1) % preOrder.length].turnKey;
+    } else {
+      nextTurnKey = null;
+    }
+  }
+  const ownerId = depCmb.ownerCombatantId || null;
+  const depId = depCmb.deployableId || depCmb.detachedDeployable?.id || null;
+  if (ownerId && depId) {
+    const owner = encounter.combatants.find(c => c && c.id === ownerId) || null;
+    if (owner) {
+      const ownerSess = _gmEnsureActorSession(owner, opts);
+      if (ownerSess && Array.isArray(ownerSess.deployables)) {
+        const dIdx = ownerSess.deployables.findIndex(d => d && String(d.id || "") === String(depId));
+        if (dIdx >= 0) ownerSess.deployables.splice(dIdx, 1);
+      }
+    }
+  }
+  encounter.combatants.splice(idx, 1);
+  if (encounter.started && encounter.activeTurnKey === depTurnKey) {
+    encounter.activeTurnKey = nextTurnKey;
+  }
+  return {
+    ok: true,
+    removed: true,
+    combatantId: depCmb.id,
+    deployableId: depId,
+    name: String(depCmb.name || "Timed Explosive")
+  };
+}
+
+function _gmFindTimedDeployableLiveInstance(encounter, depCombatant, opts = {}) {
+  if (!depCombatant) return null;
+  const ownerId = depCombatant.ownerCombatantId || null;
+  const depId = depCombatant.deployableId || depCombatant.detachedDeployable?.id || null;
+  let ownerSessInst = null;
+  if (ownerId && depId && Array.isArray(encounter?.combatants)) {
+    const owner = encounter.combatants.find(c => c && c.id === ownerId) || null;
+    if (owner) {
+      const ownerSess = _gmEnsureActorSession(owner, opts);
+      if (ownerSess && Array.isArray(ownerSess.deployables)) {
+        ownerSessInst = ownerSess.deployables.find(d => d && String(d.id || "") === String(depId)) || null;
+      }
+    }
+  }
+  return ownerSessInst || depCombatant.detachedDeployable || null;
+}
+
+function _gmSyncTimedDeployableInstance(encounter, depCombatant, mutator, opts = {}) {
+  if (!depCombatant || typeof mutator !== "function") return null;
+  const ownerId = depCombatant.ownerCombatantId || null;
+  const depId = depCombatant.deployableId || depCombatant.detachedDeployable?.id || null;
+  let updated = null;
+  if (ownerId && depId && Array.isArray(encounter?.combatants)) {
+    const owner = encounter.combatants.find(c => c && c.id === ownerId) || null;
+    if (owner) {
+      const ownerSess = _gmEnsureActorSession(owner, opts);
+      if (ownerSess && Array.isArray(ownerSess.deployables)) {
+        const inst = ownerSess.deployables.find(d => d && String(d.id || "") === String(depId)) || null;
+        if (inst) {
+          mutator(inst);
+          updated = inst;
+        }
+      }
+    }
+  }
+  if (depCombatant.detachedDeployable && typeof depCombatant.detachedDeployable === "object") {
+    mutator(depCombatant.detachedDeployable);
+    if (!updated) updated = depCombatant.detachedDeployable;
+  }
+  return updated;
+}
+
+function spawnGmTimedGrenadePure(encounter, actorId, itemId, opts = {}) {
+  const curEnc = opts._inPlace ? (encounter || {}) : _gmEngineClone(encounter || {});
+  const combatants = Array.isArray(curEnc.combatants) ? curEnc.combatants : [];
+  const actor = combatants.find(c => c && c.id === actorId) || null;
+  if (!actor) return { ok: false, reason: "actor-not-found", encounter: curEnc };
+  const evalCtx = buildGmActorEvalContext(actor, curEnc, opts);
+  const actorSess = _gmEnsureActorSession(actor, opts);
+  if (!evalCtx?.profile || !actorSess || !Array.isArray(actorSess.equipped)) {
+    return { ok: false, reason: "actor-session-missing", encounter: curEnc };
+  }
+  const itemIdx = actorSess.equipped.findIndex(e => e && String(e.id || "") === String(itemId));
+  if (itemIdx < 0) return { ok: false, reason: "consumable-not-found", encounter: curEnc };
+  const item = actorSess.equipped[itemIdx];
+  const rule = typeof itemRule === "function" ? itemRule(item.name, item) : null;
+  const spec = typeof consumableSpec === "function" ? consumableSpec(rule) : null;
+  if (!spec || !Array.isArray(spec.detonationModes) || !spec.detonationModes.includes("timer")) {
+    return { ok: false, reason: "not-timed-explosive", encounter: curEnc };
+  }
+  const turnSlot = _gmNormalizeActionZone(opts.turnSlot || resolveGmConsumableZone(evalCtx.profile, actorSess, item, spec));
+  if (opts.skipTurnSlotSpend !== true && turnSlot && turnSlot !== "special" && turnSlot !== "extraAction") {
+    const slotRes = spendGmTurnSlotPure(curEnc, actor.id, turnSlot, Object.assign({}, opts, { _inPlace: true, force: Boolean(opts.force) }));
+    if (!slotRes || !slotRes.ok) {
+      return { ok: false, reason: slotRes?.reason || "turn-slot-unavailable", encounter: curEnc };
+    }
+  }
+  const detonationSpecSnapshot = buildGmConsumableActionSpec(actor, item, evalCtx, opts);
+  const trackEq = opts.consumeInventory !== undefined
+    ? Boolean(opts.consumeInventory)
+    : (typeof isEquipmentConsumptionTracked === "function" ? isEquipmentConsumptionTracked(actorSess) : true);
+  if (trackEq) {
+    const prevQty = Math.max(1, _gmEngineInt(item.quantity, 1));
+    if (prevQty > 1) item.quantity = prevQty - 1;
+    else actorSess.equipped.splice(itemIdx, 1);
+  }
+  const rawTrig = spec.initiativeTrigger || spec.timerDeployableSpec?.initiativeTrigger || { count: 20, losesTies: true, autoDetonateOnTurn: true };
+  const trig = {
+    count: Number.isFinite(Number(rawTrig.count)) ? Math.trunc(Number(rawTrig.count)) : 20,
+    losesTies: rawTrig.losesTies !== false,
+    autoDetonateOnTurn: rawTrig.autoDetonateOnTurn !== false
+  };
+  let depInst = null;
+  if (typeof deployEquipmentObjectIfAny === "function") {
+    const depRes = deployEquipmentObjectIfAny(evalCtx.profile, actorSess, item, rule, {
+      detonationMode: "timer",
+      note: String(opts.note || "Primed · awaiting Init " + trig.count)
+    });
+    if (depRes && depRes.ok && depRes.instance) depInst = depRes.instance;
+  }
+  if (!depInst) {
+    actorSess.deployables = Array.isArray(actorSess.deployables) ? actorSess.deployables : [];
+    const fallbackId = "dep_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
+    depInst = {
+      id: fallbackId,
+      templateKey: String(item.name || "Explosive").toLowerCase().replace(/[^a-z0-9]+/g, "_"),
+      name: String(item.name || "Timed Explosive"),
+      sourceKind: "equipment",
+      sourceName: String(item.name || "Timed Explosive"),
+      objectKind: "explosive",
+      size: String(spec.timerDeployableSpec?.size || "Tiny"),
+      ac: Number.isFinite(Number(spec.timerDeployableSpec?.ac)) ? Math.trunc(Number(spec.timerDeployableSpec.ac)) : 10,
+      hp: Number.isFinite(Number(spec.timerDeployableSpec?.hp)) ? Math.trunc(Number(spec.timerDeployableSpec.hp)) : 5,
+      maxHp: Number.isFinite(Number(spec.timerDeployableSpec?.hp)) ? Math.trunc(Number(spec.timerDeployableSpec.hp)) : 5,
+      detonationMode: "timer",
+      initiativeTrigger: _gmEngineClone(trig),
+      specialNote: String(spec.explosive?.specialNote || spec.timerDeployableSpec?.specialNote || ""),
+      ...(spec.ownerOnlyDefuse || spec.explosive?.ownerOnlyDefuse || spec.timerDeployableSpec?.ownerOnlyDefuse ? { ownerOnlyDefuse: true } : {}),
+      note: String(opts.note || "Primed · awaiting Init " + trig.count),
+      status: "active"
+    };
+    actorSess.deployables.push(depInst);
+  }
+  const isOwnerOnlyDefuse = Boolean(spec.ownerOnlyDefuse || spec.explosive?.ownerOnlyDefuse || spec.timerDeployableSpec?.ownerOnlyDefuse || detonationSpecSnapshot?.ownerOnlyDefuse);
+  if (isOwnerOnlyDefuse) depInst.ownerOnlyDefuse = true;
+  // Cache portable detonation snapshot on the deployable so detonation works even after portable export/import
+  if (detonationSpecSnapshot) {
+    depInst.cachedDetonationSpec = {
+      name: String(item.name || depInst.name || "Timed Explosive"),
+      saveAbility: detonationSpecSnapshot.saveAbility || "Dexterity",
+      saveDc: Number(detonationSpecSnapshot.saveDc) || 14,
+      saveForHalf: Boolean(detonationSpecSnapshot.saveForHalf),
+      damageType: String(detonationSpecSnapshot.damageType || ""),
+      damageComponents: _gmEngineClone(detonationSpecSnapshot.damageComponents || []),
+      conditions: Array.isArray(detonationSpecSnapshot.conditions) ? detonationSpecSnapshot.conditions.slice() : [],
+      area: String(detonationSpecSnapshot.area || ""),
+      specialNote: String(detonationSpecSnapshot.specialNote || depInst.specialNote || ""),
+      ownerOnlyDefuse: Boolean(isOwnerOnlyDefuse)
+    };
+  }
+  const depCombatantRaw = {
+    id: (typeof _gmNewId === "function" ? _gmNewId("cmb") : ("cmb_dep_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6))),
+    kind: "deployable",
+    name: String(depInst.name || item.name || "Timed Explosive"),
+    side: String(actor.side || "neutral"),
+    initiative: trig.count,
+    initiativeTrigger: _gmEngineClone(trig),
+    deployableId: depInst.id,
+    ownerCombatantId: actor.id,
+    ownerSlotId: actor.slotId || null,
+    detachedDeployable: _gmEngineClone(depInst),
+    hp: Number.isFinite(Number(depInst.hp)) ? Math.trunc(Number(depInst.hp)) : 5,
+    maxHp: Number.isFinite(Number(depInst.maxHp)) ? Math.trunc(Number(depInst.maxHp)) : 5,
+    ac: Number.isFinite(Number(depInst.ac)) ? Math.trunc(Number(depInst.ac)) : 10,
+    staged: false,
+    defeated: false
+  };
+  const depCombatant = typeof normalizeGmCombatant === "function"
+    ? normalizeGmCombatant(depCombatantRaw, combatants.length)
+    : depCombatantRaw;
+  combatants.push(depCombatant);
+  return {
+    ok: true,
+    encounter: curEnc,
+    combatant: depCombatant,
+    combatantId: depCombatant.id,
+    deployableId: depInst.id,
+    deployable: depInst,
+    initiativeCount: trig.count
+  };
+}
+
+function spawnGmTimedGrenade(actorId, itemId, opts = {}) {
+  const enc = _gmEngineResolveEncounter(opts.encounterId || null);
+  if (!enc) return { ok: false, reason: "no-encounter" };
+  const preview = spawnGmTimedGrenadePure(enc, actorId, itemId, _gmDryRunOpts(opts));
+  if (!preview || !preview.ok) return preview || { ok: false, reason: "spawn-failed" };
+  let out = null;
+  const label = opts.label || ("Prime " + (preview.combatant?.name || "Grenade") + " (Timer · Init " + preview.initiativeCount + ")");
+  transactGmEncounter(label, draft => {
+    out = spawnGmTimedGrenadePure(draft, actorId, itemId, Object.assign({}, opts, { _inPlace: true }));
+    return draft;
+  }, opts);
+  return out;
+}
+
+function moveGmTimedDeployable(deployableCombatantId, opts = {}) {
+  const enc = _gmEngineResolveEncounter(opts.encounterId || null);
+  if (!enc || !deployableCombatantId) return { ok: false, reason: "not-found" };
+  const dep0 = (Array.isArray(enc.combatants) ? enc.combatants : []).find(c => c && c.id === deployableCombatantId && c.kind === "deployable") || null;
+  if (!dep0) return { ok: false, reason: "deployable-not-found" };
+  let out = null;
+  const noteText = String(opts.note || "Moved / kicked to a new point").trim();
+  const label = opts.label || ("Move / Kick " + (dep0.name || "Timed Explosive"));
+  transactGmEncounter(label, draft => {
+    const dep = (Array.isArray(draft.combatants) ? draft.combatants : []).find(c => c && c.id === deployableCombatantId && c.kind === "deployable") || null;
+    if (!dep) {
+      out = { ok: false, reason: "deployable-not-found" };
+      return draft;
+    }
+    _gmSyncTimedDeployableInstance(draft, dep, inst => {
+      inst.note = noteText;
+      inst.lastAction = "moved";
+    }, opts);
+    out = { ok: true, combatantId: dep.id, name: dep.name, note: noteText };
+    return draft;
+  }, opts);
+  return out;
+}
+
+function throwBackGmTimedDeployable(deployableCombatantId, opts = {}) {
+  const enc = _gmEngineResolveEncounter(opts.encounterId || null);
+  if (!enc || !deployableCombatantId) return { ok: false, reason: "not-found" };
+  const dep0 = (Array.isArray(enc.combatants) ? enc.combatants : []).find(c => c && c.id === deployableCombatantId && c.kind === "deployable") || null;
+  if (!dep0) return { ok: false, reason: "deployable-not-found" };
+  let out = null;
+  const byLabel = String(opts.byName || "").trim();
+  const noteText = String(opts.note || (byLabel ? ("Thrown back by " + byLabel) : "Thrown back")).trim();
+  const label = opts.label || ("Throw Back " + (dep0.name || "Timed Explosive"));
+  transactGmEncounter(label, draft => {
+    const dep = (Array.isArray(draft.combatants) ? draft.combatants : []).find(c => c && c.id === deployableCombatantId && c.kind === "deployable") || null;
+    if (!dep) {
+      out = { ok: false, reason: "deployable-not-found" };
+      return draft;
+    }
+    if (opts.newSide) dep.side = String(opts.newSide).trim();
+    _gmSyncTimedDeployableInstance(draft, dep, inst => {
+      inst.note = noteText;
+      inst.lastAction = "thrown-back";
+      if (byLabel) inst.thrownBackBy = byLabel;
+    }, opts);
+    out = { ok: true, combatantId: dep.id, name: dep.name, note: noteText };
+    return draft;
+  }, opts);
+  return out;
+}
+
+function defuseGmTimedDeployable(deployableCombatantId, opts = {}) {
+  const enc = _gmEngineResolveEncounter(opts.encounterId || null);
+  if (!enc || !deployableCombatantId) return { ok: false, reason: "not-found" };
+  const dep0 = (Array.isArray(enc.combatants) ? enc.combatants : []).find(c => c && c.id === deployableCombatantId && c.kind === "deployable") || null;
+  if (!dep0) return { ok: false, reason: "deployable-not-found" };
+  const inst0 = _gmFindTimedDeployableLiveInstance(enc, dep0, opts);
+  const specialNote = String(inst0?.specialNote || inst0?.cachedDetonationSpec?.specialNote || "").trim();
+  const ownerOnlyDefuse = Boolean(inst0?.ownerOnlyDefuse || inst0?.cachedDetonationSpec?.ownerOnlyDefuse);
+  if (ownerOnlyDefuse && opts.actorCombatantId && dep0.ownerCombatantId &&
+      String(opts.actorCombatantId) !== String(dep0.ownerCombatantId) && !opts.overrideOwnerOnly) {
+    return {
+      ok: false,
+      reason: "owner-only-defuse",
+      specialNote,
+      ownerCombatantId: dep0.ownerCombatantId
+    };
+  }
+  let out = null;
+  const label = opts.label || ("Defuse " + (dep0.name || "Timed Explosive"));
+  transactGmEncounter(label, draft => {
+    out = _gmRemoveTimedDeployableFromEncounterPure(draft, deployableCombatantId, opts);
+    return draft;
+  }, opts);
+  return out;
+}
+
+function buildGmTimedDeployableDetonationSpec(encounter, deployableCombatantId, opts = {}) {
+  if (!encounter || !deployableCombatantId) return null;
+  const combatants = Array.isArray(encounter.combatants) ? encounter.combatants : [];
+  const depCmb = combatants.find(c => c && c.id === deployableCombatantId && c.kind === "deployable") || null;
+  if (!depCmb) return null;
+  const inst = _gmFindTimedDeployableLiveInstance(encounter, depCmb, opts) || {};
+  const owner = depCmb.ownerCombatantId ? (combatants.find(c => c && c.id === depCmb.ownerCombatantId) || null) : null;
+  const itemName = String(inst.sourceName || depCmb.name || "Timed Explosive").trim();
+  const cached = inst.cachedDetonationSpec && typeof inst.cachedDetonationSpec === "object" ? inst.cachedDetonationSpec : null;
+  let baseSpec = null;
+  if (owner) {
+    const evalCtx = buildGmActorEvalContext(owner, encounter, opts);
+    if (evalCtx?.profile && evalCtx?.session) {
+      baseSpec = buildGmConsumableActionSpec(owner, { id: depCmb.deployableId || depCmb.id, name: itemName }, evalCtx, opts);
+    }
+  }
+  const rule = (!baseSpec && typeof itemRule === "function") ? itemRule(itemName) : null;
+  const cSpec = (!baseSpec && rule && typeof consumableSpec === "function") ? consumableSpec(rule) : null;
+  const ep = cSpec?.explosive || null;
+  const damageComponents = baseSpec?.damageComponents
+    || (cached?.damageComponents ? _gmEngineClone(cached.damageComponents) : [])
+    || [];
+  if (!damageComponents.length && ep?.damage) {
+    const parsed = _gmGuidedParseDiceSpec(String(ep.damage));
+    if (parsed.valid) {
+      damageComponents.push({
+        terms: parsed.terms,
+        bonus: parsed.bonus,
+        damageType: String(parsed.suffix || ep.damageType || "").trim().toLowerCase(),
+        doublesOnCrit: false
+      });
+    }
+  }
+  const saveAbility = baseSpec?.saveAbility || cached?.saveAbility || _gmNormalizeAbilityKey(ep?.saveAbility || "Dexterity") || "Dexterity";
+  const saveDc = Number(baseSpec?.saveDc || cached?.saveDc || ep?.saveDC) || 14;
+  const halfOnSuccess = baseSpec ? Boolean(baseSpec.saveForHalf) : (cached ? Boolean(cached.saveForHalf) : Boolean(ep ? ep.halfOnSuccess : true));
+  const conditions = baseSpec?.conditions
+    ? baseSpec.conditions.slice()
+    : (Array.isArray(cached?.conditions) ? cached.conditions.slice() : (ep?.condition ? [ep.condition] : []));
+  const damageType = baseSpec?.damageType
+    || cached?.damageType
+    || (damageComponents[0]?.damageType || String(ep?.damageType || "").trim().toLowerCase());
+  return {
+    sourceKind: "timed-deployable",
+    isRuleBacked: true,
+    actorId: owner ? owner.id : depCmb.id,
+    detonatingDeployableCombatantId: depCmb.id,
+    detonatingDeployableId: depCmb.deployableId || inst.id || "",
+    name: "Detonate " + String(depCmb.name || itemName),
+    zone: "special",
+    disposition: "hostile",
+    mode: damageComponents.length ? "damage" : (conditions.length ? "condition" : "damage"),
+    delivery: "save",
+    attackBonus: null,
+    attackMode: "normal",
+    advantageSources: [],
+    disadvantageSources: [],
+    critMin: 20,
+    critRangeLabel: "20",
+    extraCritDice: 0,
+    saveAbility,
+    saveDc,
+    saveEffect: halfOnSuccess ? "half" : "none",
+    saveForHalf: halfOnSuccess,
+    isWeapon: false,
+    damageType,
+    minRollPerDie: 0,
+    minRollTotal: 0,
+    damageComponents,
+    healComponents: [],
+    tempHpComponents: [],
+    choices: [],
+    conditions,
+    area: String(baseSpec?.area || cached?.area || ep?.area || ""),
+    specialNote: String(baseSpec?.specialNote || cached?.specialNote || inst.specialNote || ""),
+    ownerOnlyDefuse: Boolean(baseSpec?.ownerOnlyDefuse || cached?.ownerOnlyDefuse || inst.ownerOnlyDefuse || ep?.ownerOnlyDefuse),
+    rechargeKey: "",
+    resourceId: "",
+    legendaryCost: 0,
+    skipTurnSlotSpend: true
+  };
+}
+

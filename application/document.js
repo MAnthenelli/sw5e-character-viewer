@@ -1941,24 +1941,17 @@ function resolveCharacterPortrait(profile, session = null, opts = {}) {
 
 function applyPortraitCropStyles(imgEl, portraitCfg, isFallback = false) {
   if (!imgEl || !imgEl.style) return;
-  const cfg = _portraitDefaultsFallback(portraitCfg);
-  if (isFallback) {
-    imgEl.style.objectPosition = "50% 50%";
-    imgEl.style.transformOrigin = "50% 50%";
-    imgEl.style.transform = "scale(1)";
-    imgEl.style.setProperty("--portrait-focal-x", "50%");
-    imgEl.style.setProperty("--portrait-focal-y", "50%");
-    imgEl.style.setProperty("--portrait-zoom", "1");
-    return;
-  }
-  const fx = cfg.focalX + "%";
-  const fy = cfg.focalY + "%";
-  imgEl.style.objectPosition = fx + " " + fy;
-  imgEl.style.transformOrigin = fx + " " + fy;
-  imgEl.style.transform = "scale(" + cfg.zoom + ")";
-  imgEl.style.setProperty("--portrait-focal-x", fx);
-  imgEl.style.setProperty("--portrait-focal-y", fy);
-  imgEl.style.setProperty("--portrait-zoom", String(cfg.zoom));
+  const st = imgEl.style, cfg = _portraitDefaultsFallback(portraitCfg), fit = portraitCfg?.cardFit;
+  const reset = isFallback || fit === "contain-cutout" || fit === "contain-mat";
+  const inPv = !!(imgEl.classList?.contains?.("swPortrait--preview") || imgEl.closest?.("#portraitModalPreview"));
+  const fx = reset ? "50%" : cfg.focalX + "%", fy = reset ? "50%" : cfg.focalY + "%", z = reset ? 1 : cfg.zoom;
+  const oy = (!reset && portraitCfg?.userAdjusted !== true && !inPv && z > 1 && cfg.focalY <= 20) ? "0%" : fy;
+  st.objectPosition = fx + " " + fy;
+  st.transformOrigin = fx + " " + oy;
+  st.transform = "scale(" + z + ")";
+  st.setProperty("--portrait-focal-x", fx);
+  st.setProperty("--portrait-focal-y", fy);
+  st.setProperty("--portrait-zoom", String(z));
 }
 
 function computePortraitPanBounds(boxW, boxH, naturalW, naturalH, zoom) {
@@ -4993,40 +4986,58 @@ function openElementOverrideDialog(kind, key, label, triggerEl = null, opts = {}
   bypassBadge.id = "ovBypassStatusBadge";
 
   const makeBypassSwitch = (id, titleText, subText, isMaster = false) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.id = id;
-    btn.setAttribute("role", "switch");
-    btn.setAttribute("aria-checked", "false");
-    btn.className = "overrideBypassToggle" + (isMaster ? " overrideBypassToggle--master" : "");
-    const textWrap = appendText(btn, "span", "");
+    const row = document.createElement("div");
+    row.id = id;
+    row.className = "overrideBypassToggle" + (isMaster ? " overrideBypassToggle--master" : "");
+    const textWrap = appendText(row, "span", "");
     textWrap.className = "overrideBypassToggleText";
     const tEl = appendText(textWrap, "span", titleText);
     tEl.className = "overrideBypassToggleTitle";
     const sEl = appendText(textWrap, "span", subText);
     sEl.className = "overrideBypassToggleSub muted";
-    const statePill = appendText(btn, "span", "Off");
-    statePill.className = "overrideBypassState";
-    btn._statePill = statePill;
-    return btn;
+
+    const seg = document.createElement("div");
+    seg.className = "overrideBypassSeg";
+    seg.setAttribute("role", "group");
+    seg.setAttribute("aria-label", titleText);
+
+    const enforceBtn = document.createElement("button");
+    enforceBtn.type = "button";
+    enforceBtn.className = "overrideBypassSegBtn";
+    enforceBtn.dataset.bypassChoice = "enforce";
+    enforceBtn.setAttribute("aria-pressed", "true");
+    enforceBtn.textContent = "Enforce";
+
+    const bypassBtn = document.createElement("button");
+    bypassBtn.type = "button";
+    bypassBtn.className = "overrideBypassSegBtn";
+    bypassBtn.dataset.bypassChoice = "bypass";
+    bypassBtn.setAttribute("aria-pressed", "false");
+    bypassBtn.textContent = "Bypass";
+
+    seg.append(enforceBtn, bypassBtn);
+    row.append(seg);
+    row._enforceBtn = enforceBtn;
+    row._bypassBtn = bypassBtn;
+    return row;
   };
 
-  const masterBypassBtn = makeBypassSwitch(
+  const masterBypassRow = makeBypassSwitch(
     "ovBypassAll",
     "Bypass all restrictions",
     "Allow direct use even if prerequisites, casting rules, armor/rage, or resources would block it.",
     true
   );
-  bypassSection.append(masterBypassBtn);
+  bypassSection.append(masterBypassRow);
 
   const bypassGrid = appendText(bypassSection, "div", "");
   bypassGrid.className = "overrideBypassGrid";
-  const subBypassBtns = {};
+  const subBypassRows = {};
   for (const def of bypassDefs) {
-    const btn = makeBypassSwitch(def.id, def.title, def.sub, false);
-    btn.dataset.bypassKey = def.key;
-    subBypassBtns[def.key] = btn;
-    bypassGrid.append(btn);
+    const row = makeBypassSwitch(def.id, def.title, def.sub, false);
+    row.dataset.bypassKey = def.key;
+    subBypassRows[def.key] = row;
+    bypassGrid.append(row);
   }
 
   const syncBypassUI = () => {
@@ -5037,43 +5048,61 @@ function openElementOverrideDialog(kind, key, label, triggerEl = null, opts = {}
       bypassState.state ||
       bypassState.resources
     );
-    masterBypassBtn.setAttribute("aria-checked", String(bypassState.all));
-    masterBypassBtn.classList.toggle("is-adjusted", bypassState.all);
-    masterBypassBtn._statePill.textContent = bypassState.all ? "On *" : "Off";
+    masterBypassRow.classList.toggle("is-adjusted", bypassState.all);
+    masterBypassRow._enforceBtn.setAttribute("aria-pressed", String(!bypassState.all));
+    masterBypassRow._enforceBtn.classList.toggle("is-selected", !bypassState.all);
+    masterBypassRow._bypassBtn.setAttribute("aria-pressed", String(bypassState.all));
+    masterBypassRow._bypassBtn.classList.toggle("is-selected", bypassState.all);
+    masterBypassRow._bypassBtn.textContent = bypassState.all ? "Bypass *" : "Bypass";
 
     for (const def of bypassDefs) {
-      const btn = subBypassBtns[def.key];
+      const row = subBypassRows[def.key];
       const effectiveOn = bypassState.all || Boolean(bypassState[def.key]);
-      btn.setAttribute("aria-checked", String(effectiveOn));
-      btn.classList.toggle("is-adjusted", effectiveOn);
-      btn.classList.toggle("is-included-by-all", bypassState.all);
-      btn._statePill.textContent = bypassState.all ? "All *" : (effectiveOn ? "On *" : "Off");
+      row.classList.toggle("is-adjusted", effectiveOn);
+      row.classList.toggle("is-included-by-all", bypassState.all);
+      row._enforceBtn.setAttribute("aria-pressed", String(!effectiveOn));
+      row._enforceBtn.classList.toggle("is-selected", !effectiveOn);
+      row._bypassBtn.setAttribute("aria-pressed", String(effectiveOn));
+      row._bypassBtn.classList.toggle("is-selected", effectiveOn);
+      row._bypassBtn.textContent = bypassState.all ? "All *" : (effectiveOn ? "Bypass *" : "Bypass");
     }
     bypassBadge.hidden = !anyOn;
     bypassBadge.classList.toggle("is-adjusted", anyOn);
     bypassBadge.textContent = bypassState.all ? "* All restrictions bypassed" : (anyOn ? "* Bypass active" : "");
   };
 
-  masterBypassBtn.addEventListener("click", () => {
-    bypassState.all = !bypassState.all;
-    if (bypassState.all) {
-      bypassState.prerequisites = false;
-      bypassState.casting = false;
-      bypassState.state = false;
-      bypassState.resources = false;
-    }
+  masterBypassRow._enforceBtn.addEventListener("click", () => {
+    if (!bypassState.all) return;
+    bypassState.all = false;
+    syncBypassUI();
+  });
+  masterBypassRow._bypassBtn.addEventListener("click", () => {
+    if (bypassState.all) return;
+    bypassState.all = true;
+    bypassState.prerequisites = false;
+    bypassState.casting = false;
+    bypassState.state = false;
+    bypassState.resources = false;
     syncBypassUI();
   });
   for (const def of bypassDefs) {
-    subBypassBtns[def.key].addEventListener("click", () => {
+    const row = subBypassRows[def.key];
+    row._enforceBtn.addEventListener("click", () => {
       if (bypassState.all) {
         bypassState.all = false;
         for (const other of bypassDefs) {
           bypassState[other.key] = other.key !== def.key;
         }
+      } else if (bypassState[def.key]) {
+        bypassState[def.key] = false;
       } else {
-        bypassState[def.key] = !bypassState[def.key];
+        return;
       }
+      syncBypassUI();
+    });
+    row._bypassBtn.addEventListener("click", () => {
+      if (bypassState.all || bypassState[def.key]) return;
+      bypassState[def.key] = true;
       syncBypassUI();
     });
   }
@@ -5283,6 +5312,67 @@ function openBinderProficiencyInfo(name, category = "proficiency", sourceText = 
     readOnly: true
   });
   return true;
+}
+
+function _linkTextSources(rawText, profile, session) {
+  const s = String(rawText || "").trim();
+  if (!s || typeof document === "undefined" || typeof createRuleLink !== "function") return s;
+  const sep = s.includes("; ") ? "; " : ", ";
+  const parts = s.split(sep === "; " ? /\s*;\s*/ : /\s*,\s*/).filter(Boolean);
+  if (!parts.length) return s;
+  const wrap = document.createElement("span");
+  let linkedAny = false;
+  parts.forEach((part, idx) => {
+    if (idx > 0) wrap.append(document.createTextNode(sep));
+    const m = part.match(/^([^(:]+?)(\s*[(:].*)$/);
+    const cand = m ? m[1].trim() : part;
+    const tail = m ? m[2] : "";
+    const el = createRuleLink(cand, cand, { profile, session });
+    if (el.nodeType === 1) {
+      linkedAny = true;
+      wrap.append(el);
+      if (tail) wrap.append(document.createTextNode(tail));
+    } else {
+      const pm = part.match(/^(.*?)\(([^()]+)\)(\.?)$/);
+      const pEl = pm ? createRuleLink(pm[2].trim(), pm[2].trim(), { profile, session }) : null;
+      if (pEl && pEl.nodeType === 1) {
+        linkedAny = true;
+        wrap.append(document.createTextNode(pm[1] + "("), pEl, document.createTextNode(")" + (pm[3] || "")));
+      } else {
+        wrap.append(document.createTextNode(part));
+      }
+    }
+  });
+  return linkedAny ? wrap : s;
+}
+
+function renderSituationalStrip(container, items, profile, session) {
+  if (!container) return;
+  container.replaceChildren();
+  if (getHideSituationalPills()) {
+    container.hidden = true;
+    return;
+  }
+  const list = Array.isArray(items) ? items : [];
+  container.hidden = !list.length;
+  if (!list.length) return;
+  appendText(container, "span", "Situational").className = "situationalLabel";
+  for (const item of list) {
+    const btn = appendText(container, "button", item.label);
+    btn.type = "button";
+    btn.className = "situationalPill" + (item.tone === "adv" ? " is-adv" : item.tone === "disadv" ? " is-disadv" : "");
+    btn.setAttribute("aria-haspopup", "dialog");
+    btn.addEventListener("click", ev => {
+      const srcVal = (item.sources && item.sources.length && typeof renderSourceLinks === "function")
+        ? renderSourceLinks(item.sources, { separator: ", ", profile, session })
+        : (item.sources || []).map(s => s.name).join(", ");
+      showMathPopover(ev.currentTarget, item.label, [
+        ["Applies to", item.appliesTo || ""],
+        ["Rule", item.detail || ""],
+        ["Source", srcVal]
+      ]);
+    });
+  }
 }
 
 if (typeof document !== "undefined") {

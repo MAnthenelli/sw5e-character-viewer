@@ -1,5 +1,14 @@
 # SW5e Character Viewer — Patch Notes
 
+## Batch Audit v2337->v2340 + Audit Hotfix v2341 — v2341 (2026-12-24)
+
+- play-surface.js: clear death saves, knockedOut, and _lastInstantDeath when accepting prompted zero-HP stopper drop-to-1-HP
+- viewer.js: gate instant-death toast strictly to Damage clicks and suppress toast while zero-HP stopper prompt is pending
+- combat.js: clear stale _lastInstantDeath when manually lowering death-save failures pip below 3
+- active-effects.js: show 'Instant death (massive damage)' in #activeStatus Dead row when _lastInstantDeath is set
+- styles/sheet.css: add flex: 0 0 auto; white-space: nowrap on #feedback button to prevent 360px mobile button clipping
+- tests/{invariants,chromium}/turn-economy.cjs: add regression invariants and GM Solo Play Surface massive-damage + Undo E2E
+
 ## Audit Hotfix (Pass M8p.0g2) — v2143 (2026-12-22)
 
 - Added .pip.is-turn-pip { width: 34px; height: 44px; min-height: 40px } in @media (pointer: coarse) in styles/sheet.css so (0,2,0) specificity meets the >= 40px touch target floor.

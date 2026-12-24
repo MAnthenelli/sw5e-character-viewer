@@ -28,7 +28,6 @@ const _gmOverviewUi = {
   filterEncounterId: "",
   filters: {
     search: "",
-    zone: "",
     status: "active"
   },
   defeatedTrayOpen: false,
@@ -451,7 +450,6 @@ function resolveGmOverviewRowModel(combatant, encounter = null, ctx = null) {
     name: String(combatant.name || "Combatant"),
     kind: String(combatant.kind || "statblock"),
     side: String(combatant.side || "enemy"),
-    zone: String(combatant.zone || squad?.zone || ""),
     squadId: squad ? squad.id : null,
     squadName: squad ? squad.name : "",
     turnKey,
@@ -510,7 +508,7 @@ function buildGmOverviewTableModel(encounter, order = null, ctx = null) {
 function _gmOvSyncUiEncounter(encounter) {
   const encId = encounter && encounter.id ? String(encounter.id) : "";
   if (encId && _gmOverviewUi.filterEncounterId && _gmOverviewUi.filterEncounterId !== encId) {
-    _gmOverviewUi.filters = { search: "", zone: "", status: "active" };
+    _gmOverviewUi.filters = { search: "", status: "active" };
   }
   if (encId) _gmOverviewUi.filterEncounterId = encId;
   if (encId && _gmOverviewUi.defeatedTrayEncounterId && _gmOverviewUi.defeatedTrayEncounterId !== encId) {
@@ -535,7 +533,6 @@ function getGmOverviewFilters(encounter = null) {
   const status = GM_OVERVIEW_STATUS_FILTERS.includes(f.status) ? f.status : "active";
   return {
     search: String(f.search || ""),
-    zone: String(f.zone || ""),
     status
   };
 }
@@ -544,7 +541,6 @@ function isGmOverviewFilterActive(filters) {
   if (!filters || typeof filters !== "object") return false;
   return Boolean(
     String(filters.search || "").trim() ||
-    String(filters.zone || "").trim() ||
     (filters.status && filters.status !== "active")
   );
 }
@@ -555,7 +551,6 @@ function setGmOverviewFilters(patch = {}, opts = {}) {
   const cur = getGmOverviewFilters(enc);
   const next = {
     search: patch.search !== undefined ? String(patch.search) : cur.search,
-    zone: patch.zone !== undefined ? String(patch.zone).trim() : cur.zone,
     status: patch.status !== undefined && GM_OVERVIEW_STATUS_FILTERS.includes(patch.status)
       ? patch.status
       : cur.status
@@ -587,7 +582,7 @@ function setGmOverviewFilters(patch = {}, opts = {}) {
 }
 
 function resetGmOverviewFilters(opts = {}) {
-  return setGmOverviewFilters({ search: "", zone: "", status: "active" }, opts);
+  return setGmOverviewFilters({ search: "", status: "active" }, opts);
 }
 
 function getGmDefeatedTrayOpen(encounter = null) {
@@ -615,11 +610,6 @@ function matchesGmOverviewFilters(row, filters = null) {
     if (!row.concentration) return false;
   }
 
-  const wantedZone = String(f.zone || "").trim().toLowerCase();
-  if (wantedZone) {
-    if (String(row.zone || "").trim().toLowerCase() !== wantedZone) return false;
-  }
-
   const q = String(f.search || "").trim().toLowerCase();
   if (q) {
     const condNames = Array.isArray(row.conditions)
@@ -628,7 +618,6 @@ function matchesGmOverviewFilters(row, filters = null) {
     const haystack = [
       row.name,
       row.squadName,
-      row.zone,
       row.concentration,
       row.side,
       condNames
@@ -636,28 +625,6 @@ function matchesGmOverviewFilters(row, filters = null) {
     if (!haystack.includes(q)) return false;
   }
   return true;
-}
-
-function buildGmOverviewZones(encounter) {
-  if (!encounter || typeof encounter !== "object") return [];
-  const seen = new Set();
-  const ordered = [];
-  const pushZone = raw => {
-    const z = String(raw || "").trim();
-    if (!z) return;
-    const key = z.toLowerCase();
-    if (seen.has(key)) return;
-    seen.add(key);
-    ordered.push(z);
-  };
-  if (Array.isArray(encounter.zones)) encounter.zones.forEach(pushZone);
-  if (Array.isArray(encounter.squads)) encounter.squads.forEach(sq => pushZone(sq?.zone));
-  if (Array.isArray(encounter.combatants)) {
-    for (const c of encounter.combatants) {
-      if (c && !c.staged) pushZone(c.zone);
-    }
-  }
-  return ordered;
 }
 
 function buildGmOverviewDefeatedModel(encounter, ctx = null) {
@@ -727,7 +694,6 @@ function _buildGmOverviewSquadGroup(sq, activeRows, totalDeployedCount, opts = {
     squadId: opts.squadId || sq?.id || "",
     squadName: String(sq?.name || opts.fallbackName || "Squad"),
     side: String(sq?.side || opts.fallbackSide || activeRows[0]?.side || "enemy"),
-    zone: String(sq?.zone || activeRows[0]?.zone || ""),
     initiative: opts.initiative !== undefined ? opts.initiative : (sq?.initiative ?? activeRows[0]?.initiative ?? null),
     activeCount: activeRows.length,
     totalCount: Math.max(activeRows.length, Number.isFinite(Number(totalDeployedCount)) ? Math.trunc(Number(totalDeployedCount)) : activeRows.length),
@@ -1376,7 +1342,6 @@ function _gmSyncRailItemForCombatant(combatant, enc) {
       ? (railHp + "/" + railMaxHp + " +" + railTempHp + " HP")
       : (railHp + "/" + railMaxHp + " HP");
     const parts = [sideLbl, hpStr];
-    if (combatant.zone) parts.push(combatant.zone);
     metaEl.textContent = parts.join(" · ");
 
     const hpFillEl = railBtn.querySelector(".gmRailHpFill");
@@ -1447,8 +1412,6 @@ function _gmSyncRailItemForCombatant(combatant, enc) {
     railBtn.classList.toggle("is-acted", Boolean(enc.started && allActed));
     const sideLbl = typeof _gmSideLabel === "function" ? _gmSideLabel(squadObj?.side || combatant.side) : _gmOvSideText(squadObj?.side || combatant.side);
     const parts = [sideLbl, activeMembers.length + "/" + members.length + " active"];
-    const zone = squadObj?.zone || combatant.zone || "";
-    if (zone) parts.push(zone);
     metaEl.textContent = parts.join(" · ");
   }
 }
@@ -1635,7 +1598,7 @@ function _renderGmOverviewRow(row, enc, opts = {}) {
   if (row.isInspecting) rowClasses.push("is-inspecting");
   if (row.hp <= 0) rowClasses.push("is-zero-hp");
 
-  // 1. Combatant cell: Name, side/zone/squad, defense flags, concentration, inline Reaction toggle
+  // 1. Combatant cell: Name, side/squad, defense flags, concentration, inline Reaction toggle
   const nameBtn = _gmOvEl("button", {
     type: "button",
     className: "gmOvNameBtn",
@@ -1676,7 +1639,6 @@ function _renderGmOverviewRow(row, enc, opts = {}) {
   const metaTags = [];
   if (row.isActing) metaTags.push(_gmOvEl("span", { className: "gmTag is-acting" }, "Acting"));
   if (row.squadName && !isSquadMember) metaTags.push(_gmOvEl("span", { className: "gmTag" }, row.squadName));
-  if (row.zone) metaTags.push(_gmOvEl("span", { className: "gmTag" }, row.zone));
   if (row.concentration) {
     metaTags.push(_gmOvEl("span", { className: "gmTag is-conc" }, "Conc: " + row.concentration));
   }
@@ -1825,16 +1787,31 @@ function _renderGmOverviewRow(row, enc, opts = {}) {
     if (rowUsesDeathSaves) {
       const ds = row.deathSaves || { successes: 0, failures: 0, stabilized: false };
       const isStable = Boolean(ds.stabilized);
-      const compactText = typeof formatGmDeathSavesCompact === "function"
-        ? formatGmDeathSavesCompact(row.combatant || { deathSaves: ds })
-        : (isStable ? "Stable" : ("\u2713".repeat(ds.successes) + "\u25cb".repeat(3 - ds.successes) + " \u00b7 " + "\u2715".repeat(ds.failures) + "\u25cb".repeat(3 - ds.failures)));
+      const sCount = Math.max(0, Math.min(3, Math.trunc(Number(ds.successes) || 0)));
+      const fCount = Math.max(0, Math.min(3, Math.trunc(Number(ds.failures) || 0)));
+      let deathContent = "Stable";
+      if (!isStable) {
+        const sNodes = [];
+        for (let i = 0; i < 3; i++) {
+          sNodes.push(_gmOvEl("span", { className: "pip success" + (i < sCount ? " is-filled" : ""), "aria-hidden": "true" }));
+        }
+        const fNodes = [];
+        for (let i = 0; i < 3; i++) {
+          fNodes.push(_gmOvEl("span", { className: "pip failure" + (i < fCount ? " is-filled" : ""), "aria-hidden": "true" }));
+        }
+        deathContent = [
+          _gmOvEl("span", { className: "gmDsSuccess" }, sNodes),
+          _gmOvEl("span", { className: "gmDsSep", "aria-hidden": "true" }, "·"),
+          _gmOvEl("span", { className: "gmDsFail" }, fNodes)
+        ];
+      }
       deathPipsNode = _gmOvEl("div", {
         className: "gmOvDeathPips" + (isStable ? " is-stable" : ""),
-        "data-gm-ov-death-saves": isStable ? "stable" : (ds.successes + "/" + ds.failures),
+        "data-gm-ov-death-saves": isStable ? "stable" : (sCount + "/" + fCount),
         "aria-label": isStable
           ? (row.name + " stabilized at 0 HP")
-          : (row.name + " death saves: " + ds.successes + " of 3 successes, " + ds.failures + " of 3 failures")
-      }, compactText);
+          : (row.name + " death saves: " + sCount + " of 3 successes, " + fCount + " of 3 failures")
+      }, deathContent);
     } else if (rowKnockedOut) {
       deathPipsNode = _gmOvEl("div", {
         className: "gmOvDeathPips is-stable",
@@ -1899,7 +1876,7 @@ function _renderGmOverviewRow(row, enc, opts = {}) {
       "data-gm-cond-remove": cond.id || cond.name,
       "data-gm-cond-remove-name": cond.name,
       "aria-label": "Remove " + cond.name + " from " + row.name
-    }, "×");
+    }, [createDialogCloseIcon()]);
     removeBtn.addEventListener("click", ev => {
       ev.stopPropagation();
       if (typeof removeGmCombatantCondition !== "function") return;
@@ -2017,7 +1994,6 @@ function _renderGmSquadHeaderRow(group, enc) {
   const metaTags = [sqSideBtn];
   metaTags.push(_gmOvEl("span", { className: "gmTag" }, "Squad"));
   if (group.isActing) metaTags.push(_gmOvEl("span", { className: "gmTag is-acting" }, "Acting"));
-  if (group.zone) metaTags.push(_gmOvEl("span", { className: "gmTag" }, group.zone));
   if (group.concentratingCount > 0) {
     metaTags.push(_gmOvEl("span", { className: "gmTag is-conc" }, group.concentratingCount + " conc"));
   }
@@ -2156,7 +2132,6 @@ function _renderGmSquadHeaderRow(group, enc) {
 }
 
 function _renderGmOverviewFilterBar(enc, allActiveRows, matchedCount, filters) {
-  const zones = buildGmOverviewZones(enc);
   const damagedCount = allActiveRows.filter(r => r.maxHp > 0 && r.hp < r.maxHp).length;
   const concCount = allActiveRows.filter(r => Boolean(r.concentration)).length;
   const activeFilterOn = isGmOverviewFilterActive(filters);
@@ -2165,7 +2140,7 @@ function _renderGmOverviewFilterBar(enc, allActiveRows, matchedCount, filters) {
     type: "search",
     id: "gmOvSearchInput",
     className: "gmOvSearchInput",
-    placeholder: "Search name, squad, zone, condition…",
+    placeholder: "Search name, squad, condition…",
     "aria-label": "Filter combatants",
     value: filters.search
   });
@@ -2181,7 +2156,7 @@ function _renderGmOverviewFilterBar(enc, allActiveRows, matchedCount, filters) {
       id: "gmOvSearchClearBtn",
       className: "gmOvSearchClearBtn",
       "aria-label": "Clear combatant search"
-    }, "×");
+    }, [createDialogCloseIcon()]);
     clearSearchBtn.addEventListener("click", () => {
       setGmOverviewFilters({ search: "" }, { encounter: enc, preserveSearchFocus: true });
     });
@@ -2229,43 +2204,9 @@ function _renderGmOverviewFilterBar(enc, allActiveRows, matchedCount, filters) {
     ])
   ];
 
-  if (zones.length > 0 || activeFilterOn) {
+  if (activeFilterOn) {
     const secondaryChildren = [];
-    if (zones.length > 0) {
-      const allZonesSelected = !filters.zone;
-      const zoneBtns = [
-        _gmOvEl("button", {
-          type: "button",
-          className: "gmOvFilterChip" + (allZonesSelected ? " is-selected" : ""),
-          "data-gm-filter-zone": "",
-          "aria-pressed": String(allZonesSelected)
-        }, "All zones")
-      ];
-      zoneBtns[0].addEventListener("click", () => {
-        setGmOverviewFilters({ zone: "" }, { encounter: enc });
-      });
-      for (const z of zones) {
-        const zSel = filters.zone.toLowerCase() === z.toLowerCase();
-        const zBtn = _gmOvEl("button", {
-          type: "button",
-          className: "gmOvFilterChip" + (zSel ? " is-selected" : ""),
-          "data-gm-filter-zone": z,
-          "aria-pressed": String(zSel)
-        }, z);
-        zBtn.addEventListener("click", () => {
-          setGmOverviewFilters({ zone: zSel ? "" : z }, { encounter: enc });
-        });
-        zoneBtns.push(zBtn);
-      }
-      secondaryChildren.push(
-        _gmOvEl("div", { className: "gmOvFilterGroup", role: "group", "aria-label": "Zone filter" }, [
-          _gmOvEl("span", { className: "gmOvFilterLabel" }, "Zone"),
-          ...zoneBtns
-        ])
-      );
-    }
-
-    if (activeFilterOn) {
+    {
       const clearAllBtn = _gmOvEl("button", {
         type: "button",
         id: "gmOvClearFiltersBtn",
@@ -2310,7 +2251,6 @@ function _renderGmDefeatedTray(enc, defeatedRows) {
   const itemNodes = defeatedRows.map(row => {
     const tags = [_gmOvEl("span", { className: _gmOvSideTagClass(row.side) }, _gmOvSideText(row.side))];
     if (row.squadName) tags.push(_gmOvEl("span", { className: "gmTag" }, row.squadName));
-    if (row.zone) tags.push(_gmOvEl("span", { className: "gmTag" }, row.zone));
     tags.push(_gmOvEl("span", { className: "gmTag" }, "0 / " + row.maxHp + " HP"));
 
     const reviveBtn = _gmOvEl("button", {
@@ -2335,7 +2275,7 @@ function _renderGmDefeatedTray(enc, defeatedRows) {
       className: "gmDefeatedRemoveBtn",
       "data-gm-defeated-remove": row.id,
       "aria-label": "Remove " + row.name + " from encounter"
-    }, "Remove");
+    }, [createDialogCloseIcon()]);
     removeBtn.addEventListener("click", () => {
       if (typeof removeGmCombatant !== "function") return;
       const ok = removeGmCombatant(row.id);
@@ -2535,6 +2475,10 @@ function renderGmOverviewTable(stageEl, ctx) {
   const selectedIds = aoeModeOn ? getGmSelectedCombatantIds(enc, allRows) : [];
   const batchBarNode = aoeModeOn ? _renderGmBatchActionBar(enc, allRows, selectedIds) : null;
   if (batchBarNode) nodes.push(batchBarNode);
+
+  // Pass M8p.9: Compact Field Objects sub-strip (hidden when empty; shared builder)
+  const depStripNode = renderGmFieldObjectsStrip(enc, { id: "gmFieldObjectsStrip", ariaLabel: "Active field objects" });
+  if (depStripNode) nodes.push(depStripNode);
 
   if (!allRows.length) {
     nodes.push(_gmOvEl("p", { className: "gmEmptyLead" }, "No active combatants in the overview table yet."));
@@ -3423,7 +3367,7 @@ function _renderGmOverviewHpEditorRow(row, enc) {
     id: "gmHpEditorCloseBtn",
     className: "gmHpCloseBtn",
     "aria-label": "Close HP editor for " + row.name
-  }, "×");
+  }, [createDialogCloseIcon()]);
   closeBtn.addEventListener("click", () => closeGmOverviewHpEditor({ restoreFocus: true }));
 
   const head = _gmOvEl("div", { className: "gmHpEdHead" }, [
@@ -4131,7 +4075,7 @@ function _renderGmOverviewConditionEditorRow(row, enc) {
     id: "gmCondEditorCloseBtn",
     className: "gmHpCloseBtn",
     "aria-label": "Close condition picker for " + row.name
-  }, "×");
+  }, [createDialogCloseIcon()]);
   closeBtn.addEventListener("click", () => closeGmOverviewConditionEditor({ restoreFocus: true }));
 
   const head = _gmOvEl("div", { className: "gmHpEdHead" }, [
@@ -4159,7 +4103,7 @@ function _renderGmOverviewConditionEditorRow(row, enc) {
         className: "gmCondActiveRemoveBtn",
         "data-gm-cond-editor-remove": c.id || c.name,
         "aria-label": "Remove " + c.name + " from " + row.name
-      }, "×");
+      }, [createDialogCloseIcon()]);
       rmBtn.addEventListener("click", () => {
         if (typeof removeGmCombatantCondition !== "function") return;
         const res = removeGmCombatantCondition(row.id, c.id || c.name);

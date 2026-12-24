@@ -155,15 +155,26 @@ function consumableSpec(rule) {
   }
 
   // 2. Structured weaponRule consumables (Explosives, Weapon Enhancements, Specialized Ammo, Area Ammo)
+  const rawDeploySpec = (resolvedRule.deployableSpec && typeof resolvedRule.deployableSpec === "object") ? resolvedRule.deployableSpec : null;
+  const detonationModes = Array.isArray(rawDeploySpec?.detonationModes)
+    ? rawDeploySpec.detonationModes.map(m => String(m || "").trim().toLowerCase()).filter(Boolean)
+    : [];
+  const autoDeployExplosiveSpec = (rawDeploySpec && detonationModes.length === 0) ? rawDeploySpec : null;
+  const timerDeployMeta = (rawDeploySpec && detonationModes.length > 0)
+    ? { detonationModes, timerDeployableSpec: rawDeploySpec, initiativeTrigger: rawDeploySpec.initiativeTrigger || null, ...(rawDeploySpec.ownerOnlyDefuse ? { ownerOnlyDefuse: true } : {}) }
+    : {};
   const explosiveRule = ruleEffects.find(e => e && e.type === "weaponRule" && e.kind === "explosive");
   if (explosiveRule) {
     const ep = explosiveRule.params || {};
     return {
-      verb: ep.verb || "Use",
+      verb: ep.verb || (autoDeployExplosiveSpec ? "Deploy" : "Use"),
       combat: ep.combatZone === undefined ? "action" : ep.combatZone,
       selfAllowed: false,
       maxUses: 1,
       explosive: ep,
+      ...(ep.ownerOnlyDefuse || rawDeploySpec?.ownerOnlyDefuse ? { ownerOnlyDefuse: true } : {}),
+      ...(autoDeployExplosiveSpec ? { deployableSpec: autoDeployExplosiveSpec } : {}),
+      ...timerDeployMeta,
       durationSpec: explosiveRule.durationSpec || null,
       turnTriggers: Array.isArray(explosiveRule.turnTriggers) ? explosiveRule.turnTriggers : [],
       note: [
@@ -176,10 +187,12 @@ function consumableSpec(rule) {
   }
   if (cat === "Explosive") {
     return {
-      verb: "Use",
+      verb: autoDeployExplosiveSpec ? "Deploy" : "Use",
       combat: "action",
       selfAllowed: false,
       maxUses: 1,
+      ...(autoDeployExplosiveSpec ? { deployableSpec: autoDeployExplosiveSpec } : {}),
+      ...timerDeployMeta,
       note: "Resolve range, saving throw DC, and area effect at the table."
     };
   }
@@ -240,6 +253,18 @@ function consumableSpec(rule) {
       areaAmmo: p,
       durationSpec: areaAmmo.durationSpec || null,
       note: (p.launcher || "Launcher") + " ammunition: DC " + (p.saveDC || 14) + " " + (p.saveAbility || "Dexterity") + " save (" + (p.damage || "") + ", half on success)."
+    };
+  }
+  if (resolvedRule.deployableSpec && typeof resolvedRule.deployableSpec === "object" && cat !== "Weapon" && cat !== "Armor") {
+    const ds = resolvedRule.deployableSpec;
+    return {
+      verb: "Deploy",
+      combat: "action",
+      selfAllowed: false,
+      maxUses: 1,
+      deployableSpec: ds,
+      durationSpec: ds.duration ? { anchor: "manual" } : null,
+      note: ds.note || ""
     };
   }
   return null;
@@ -403,6 +428,23 @@ function useConsumableItem(itemId, options = {}) {
       }
     }
     const parts = [item.name + " (" + spec.verb.toLowerCase() + ")"];
+    const detonationMode = String(options?.detonationMode || "").trim().toLowerCase();
+    if (spec.deployableSpec && typeof deployEquipmentObjectIfAny === "function") {
+      const depRes = deployEquipmentObjectIfAny(prof || profile, next, item, rule, { note });
+      if (depRes?.ok && depRes.instance) {
+        parts.push("Deployed: " + depRes.instance.name);
+      }
+    } else if (spec.timerDeployableSpec && detonationMode === "timer" && typeof deployEquipmentObjectIfAny === "function") {
+      const depRes = deployEquipmentObjectIfAny(prof || profile, next, item, rule, { detonationMode: "timer", note });
+      if (depRes?.ok && depRes.instance) {
+        const trigInit = Number.isFinite(Number(depRes.instance.initiativeTrigger?.count))
+          ? Math.trunc(Number(depRes.instance.initiativeTrigger.count))
+          : 20;
+        parts.push("Primed (Timer · Init " + trigInit + ")");
+      }
+    } else if (spec.timerDeployableSpec && detonationMode === "impact") {
+      parts.push("Impact");
+    }
     if (fireModeLabel) parts.push(fireModeLabel);
     if (target === "self" && (spec.healing || (spec.traumakit && mode === "tend")) && healing > 0) parts.push("+" + healing + " HP");
     else if (target !== "self") parts.push("Target: " + targetLabel + (healing > 0 ? " (+" + healing + " HP)" : ""));
@@ -426,6 +468,7 @@ function openConsumableDialog(itemId, trigger, options = {}) {
   const rule = item && itemRule(item.name, item);
   const spec = consumableSpec(rule);
   if (!item || !spec) return;
+  if ((spec.deployableSpec || spec.timerDeployableSpec) && typeof ensureDeployablesLoaded === "function") ensureDeployablesLoaded().catch(() => {});
 
   const droidSelf = isDroidOrConstruct(profile);
   const scores = effectiveScores(profile, session);
@@ -751,6 +794,52 @@ function openConsumableDialog(itemId, trigger, options = {}) {
   warningBox.className = "importWarning";
   warningBox.hidden = true;
 
+  // Grenade / explosive detonation mode selection (Impact vs Timer at Initiative Count 20)
+  const hasDetonationModes = Boolean(
+    Array.isArray(spec.detonationModes) &&
+    spec.detonationModes.includes("impact") &&
+    spec.detonationModes.includes("timer")
+  );
+  let detonationMode = hasDetonationModes ? "impact" : "";
+  let detonationHint = null;
+  if (hasDetonationModes) {
+    const detSec = appendText(body, "div", "");
+    detSec.setAttribute("data-consumable-detonation-modes", "true");
+    appendText(detSec, "strong", "Detonation Mode");
+    const detChips = appendText(detSec, "div", "");
+    detChips.className = "directChips";
+    const trigInit = Number.isFinite(Number(spec.initiativeTrigger?.count))
+      ? Math.trunc(Number(spec.initiativeTrigger.count))
+      : 20;
+    const specialNote = String(spec.explosive?.specialNote || spec.timerDeployableSpec?.specialNote || "").trim();
+    const syncDetonationHint = () => {
+      if (!detonationHint) return;
+      if (detonationMode === "timer") {
+        detonationHint.textContent = "Primes and enters Initiative Count " + trigInit + " (loses ties) as a live battlefield object until it detonates or is defused." + (specialNote ? (" " + specialNote + ".") : "");
+        confirm.textContent = "Prime " + item.name + " (Timer · Init " + trigInit + ")";
+      } else {
+        detonationHint.textContent = "Detonates immediately on impact — resolve the area saving throw and damage now.";
+        confirm.textContent = spec.verb + " " + item.name;
+      }
+    };
+    for (const [val, label] of [["impact", "Impact"], ["timer", "Timer (Init " + trigInit + ")"]]) {
+      const btn = appendText(detChips, "button", label);
+      btn.type = "button";
+      btn.setAttribute("data-detonation-mode", val);
+      btn.setAttribute("aria-pressed", String(detonationMode === val));
+      btn.addEventListener("click", () => {
+        detonationMode = val;
+        for (const b of detChips.querySelectorAll("button")) {
+          b.setAttribute("aria-pressed", String(b === btn));
+        }
+        syncDetonationHint();
+      });
+    }
+    detonationHint = appendText(detSec, "p", "");
+    detonationHint.className = "muted";
+    syncDetonationHint();
+  }
+
   // Antitoxkit mode selection (Cure vs Advantage)
   let antitoxMode = "cure";
   let antitoxSec = null;
@@ -960,7 +1049,7 @@ function openConsumableDialog(itemId, trigger, options = {}) {
     const selectedOpt = targetOptions.find(o => o.value === targetVal);
     const targetLabel = recipientInput.value.trim() || selectedOpt?.label || "Another creature";
     dialog.close();
-    useConsumableItem(itemId, {
+    const useOpts = {
       target: isSelf ? "self" : "other",
       targetCombatantId: selectedOpt?.combatantId || "",
       targetLabel,
@@ -969,12 +1058,19 @@ function openConsumableDialog(itemId, trigger, options = {}) {
       fireModeLabel: selectedFireMode?.label || "",
       healing: Number.isFinite(healing) ? healing : 0,
       mode: spec.antitoxModes ? antitoxMode : (spec.traumakit ? traumakitMode : ""),
+      ...(detonationMode ? { detonationMode } : {}),
       note: recipientInput.value.trim(),
       consumeInventory: consumeInput.checked,
       ...(options?.actor ? { actor: options.actor } : {}),
       ...(hostAdapter ? { hostAdapter } : {}),
       ...(options?.turnSlot ? { turnSlot: options.turnSlot } : {})
-    });
+    };
+    const needsDeployables = Boolean(spec.deployableSpec || (spec.timerDeployableSpec && detonationMode === "timer"));
+    if (needsDeployables && typeof deployEquipmentObjectIfAny !== "function" && typeof ensureDeployablesLoaded === "function") {
+      ensureDeployablesLoaded().then(() => useConsumableItem(itemId, useOpts), () => useConsumableItem(itemId, useOpts));
+    } else {
+      useConsumableItem(itemId, useOpts);
+    }
   });
 
   dialog.showModal();

@@ -840,7 +840,7 @@ function _sweepOwnerConcentrationOnCompanions(session, endedNames = [], opts = {
  return removedCount;
 }
 function endConcentration(session, targetName = "", opts = {}) {
- if (!session) return { endedNames: [], onEndResults: [] };
+ if (!session) return { endedNames: [], onEndResults: [], removedDeployables: [] };
  const reason = String(opts?.reason || "end").trim() || "end";
  const profile = opts?.profile || null;
  const hasConc2 = Boolean(session.concentration2) || Object.prototype.hasOwnProperty.call(session, "concentration2");
@@ -882,6 +882,21 @@ function endConcentration(session, targetName = "", opts = {}) {
  }
  }
  }
+ const removedDeployables = [];
+ if (Array.isArray(session.deployables) && tKey) {
+ const keptDep = [];
+ for (const dep of session.deployables) {
+ if (dep && dep.concentrationName && normalizeName(dep.concentrationName) === tKey) {
+ removedDeployables.push(dep);
+ } else {
+ keptDep.push(dep);
+ }
+ }
+ if (removedDeployables.length) {
+ session.deployables = keptDep;
+ didClear = true;
+ }
+ }
  if (tKey) {
  if (!Array.isArray(session.endedInnateConcentrations)) session.endedInnateConcentrations = [];
  if (!session.endedInnateConcentrations.some(n => normalizeName(n) === tKey)) {
@@ -906,7 +921,7 @@ function endConcentration(session, targetName = "", opts = {}) {
  });
  } catch {}
  }
- return { endedNames: didClear && endedName ? [endedName] : [], onEndResults };
+ return { endedNames: didClear && endedName ? [endedName] : [], onEndResults, removedDeployables };
  }
  const olds = activeConcentrations(session);
  const isOwnConcEffect = e => Boolean(e && (e.fromConcentration || (e.concentration && !e.casterCombatantId)));
@@ -931,6 +946,18 @@ function endConcentration(session, targetName = "", opts = {}) {
  clearDurationBoundTempHpIfMatching(session, ended);
  }
  _sweepOwnerConcentrationOnCompanions(session, allEndedNames, { ...opts, sweepAll: true });
+ const removedDeployables = [];
+ if (Array.isArray(session.deployables)) {
+ const keptDep = [];
+ for (const dep of session.deployables) {
+ if (dep && String(dep.concentrationName || "").trim()) {
+ removedDeployables.push(dep);
+ } else {
+ keptDep.push(dep);
+ }
+ }
+ if (removedDeployables.length) session.deployables = keptDep;
+ }
  const triggerEntries = [...removedConcEffects];
  for (const oldName of olds) {
  if (!triggerEntries.some(e => normalizeName(e?.name) === normalizeName(oldName))) {
@@ -949,7 +976,7 @@ function endConcentration(session, targetName = "", opts = {}) {
  });
  } catch {}
  }
- return { endedNames: Array.from(new Set(allEndedNames)), onEndResults };
+ return { endedNames: Array.from(new Set(allEndedNames)), onEndResults, removedDeployables };
 }
 function removeSessionEffect(session, effectId, opts = {}) {
  if (!session || !Array.isArray(session.effects)) return null;
@@ -1811,6 +1838,7 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
  if (!skipTurnSlotSpend && (adapter.trackReaction || extra?.trackReaction) && power.castingPeriod === "Reaction") {
  next.reactionUsed = true;
  }
+ if (extra?.deployObject !== false && typeof deployPowerObjectsIfAny === "function") deployPowerObjectsIfAny(activeProfile, next, power, { slotLevel: resolvedEffectLevel, mode: String(extra?.deployMode || "").trim(), appendLastRoll: true });
  if (!skipTurnSlotSpend && typeof consumePlayerCombatSlotIfActive === "function" && !gmTargetResSpec && !extra?.isGmEmbedded && !adapter?.isGmEmbedded) {
  const rawPeriod = String(extra?.effectiveCastingPeriod || power.castingPeriod || "").toLowerCase();
  const castSlot = rawPeriod.includes("bonus")
@@ -3088,6 +3116,14 @@ function wireCasting() {
  wireDialogDismissal(dialog, getElementById("castClose"));
  dialog.addEventListener("close", () => {
  const trigger = castDraft?.trigger;
+ if (castDraft?.weaponFlow?.txState && typeof resolveWeaponAttackDismissPure === "function") {
+  const hasCustomActor = Boolean(castDraft?.actorAdapter || castDraft?.companionActor);
+  const closeAdapter = typeof resolveCastActorAdapter === "function"
+   ? resolveCastActorAdapter(castDraft?.actorAdapter || castDraft?.companionActor)
+   : null;
+  const closeSession = closeAdapter?.getActor?.()?.session || (hasCustomActor ? null : app?.character?.session) || null;
+  if (closeSession) resolveWeaponAttackDismissPure(closeSession, castDraft.weaponFlow.txState, { mutateInPlace: true });
+ }
  const adapterFallback = typeof castDraft?.actorAdapter?.getCloseFocusFallback === "function"
  ? castDraft.actorAdapter.getCloseFocusFallback(castDraft.kind, castDraft.powerType)
  : null;

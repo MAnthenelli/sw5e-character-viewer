@@ -407,7 +407,7 @@ function _renderGmRailItem(enc, entry, actingTurnKey, inspectingTurnKey) {
   const solo = entry.kind === "combatant" ? (members[0] || null) : null;
 
   const classes = ["gmRailItem"];
-  if (entry.kind === "lair") classes.push("is-lair");
+  if (entry.kind === "lair" || entry.kind === "deployable") classes.push("is-lair");
   if (isActing) classes.push("is-acting");
   if (isInspecting) classes.push("is-inspecting");
   if (enc.started && entry.allActed) classes.push("is-acted");
@@ -420,7 +420,9 @@ function _renderGmRailItem(enc, entry, actingTurnKey, inspectingTurnKey) {
 
   let metaParts = entry.kind === "lair"
     ? ["Lair Actions", (entry.lairActionsCount || 1) + (entry.lairActionsCount === 1 ? " effect" : " effects") + " · loses ties"]
-    : [_gmSideLabel(entry.side)];
+    : (entry.kind === "deployable"
+      ? ["Timer · Init " + (entry.initiative ?? 20) + (entry.losesTies ? " · loses ties" : "")]
+      : [_gmSideLabel(entry.side)]);
   if (entry.kind === "squad") {
     metaParts.push(entry.activeMemberIds.length + "/" + entry.totalCount + " active");
   }
@@ -446,11 +448,13 @@ function _renderGmRailItem(enc, entry, actingTurnKey, inspectingTurnKey) {
       }));
     }
   }
-  if (entry.zone && entry.kind !== "lair") metaParts.push(entry.zone);
 
   const badges = [];
   if (entry.kind === "lair") {
     badges.push(_gmUiEl("span", { className: "gmTag is-lair", "data-gm-rail-lair": entry.combatantId || entry.id }, "Lair"));
+  }
+  if (entry.kind === "deployable") {
+    badges.push(_gmUiEl("span", { className: "gmTag is-lair", "data-gm-rail-timer": entry.combatantId || entry.id }, "Timer"));
   }
   if (entry.isExtraFirstRoundTurn) {
     badges.push(_gmUiEl("span", { className: "gmTag is-extra-r1", "data-gm-rail-extra-r1": entry.combatantId || entry.id }, "2nd Turn (R1)"));
@@ -656,8 +660,7 @@ function _renderGmStageSummary(enc, order, actingEntry, inspectedEntry) {
     _gmUiEl("span", { className: sideClass }, _gmSideLabel(targetEntry.side)),
     targetEntry.kind === "squad"
       ? _gmUiEl("span", { className: "gmTag" }, "Squad · " + targetEntry.activeMemberIds.length + "/" + targetEntry.totalCount + " active")
-      : null,
-    targetEntry.zone ? _gmUiEl("span", { className: "gmTag" }, targetEntry.zone) : null
+      : null
   ];
 
   stage.appendChild(_gmUiEl("div", { className: "gmStageCardHead" }, [
@@ -809,14 +812,24 @@ function _renderGmBannerRow(enc, model, item) {
     const s = Math.max(0, Math.min(3, Math.trunc(Number(ds.successes) || 0)));
     const f = Math.max(0, Math.min(3, Math.trunc(Number(ds.failures) || 0)));
     tags.push(_gmUiEl("span", { className: "gmTurnBannerTag is-danger" }, "Death Save"));
+    const succPips = [];
+    for (let i = 0; i < 3; i++) {
+      succPips.push(_gmUiEl("span", { className: "pip success" + (i < s ? " is-filled" : ""), "aria-hidden": "true" }));
+    }
+    succPips.push(_gmUiEl("span", { className: "gmDsCount", "aria-hidden": "true" }, s + "/3"));
+    const failPips = [];
+    for (let i = 0; i < 3; i++) {
+      failPips.push(_gmUiEl("span", { className: "pip failure" + (i < f ? " is-filled" : ""), "aria-hidden": "true" }));
+    }
+    failPips.push(_gmUiEl("span", { className: "gmDsCount", "aria-hidden": "true" }, f + "/3"));
     tags.push(_gmUiEl("span", {
       className: "gmDeathSavePips",
       "data-gm-banner-death-pips": s + "/" + f,
       "aria-label": s + " of 3 successes, " + f + " of 3 failures"
     }, [
-      _gmUiEl("span", { className: "gmDsSuccess" }, "\u2713".repeat(s) + "\u25cb".repeat(3 - s) + " " + s + "/3"),
+      _gmUiEl("span", { className: "gmDsSuccess" }, succPips),
       _gmUiEl("span", { className: "gmDsSep", "aria-hidden": "true" }, " \u00b7 "),
-      _gmUiEl("span", { className: "gmDsFail" }, "\u2715".repeat(f) + "\u25cb".repeat(3 - f) + " " + f + "/3")
+      _gmUiEl("span", { className: "gmDsFail" }, failPips)
     ]));
     if (item.deathSaveAdvantage) {
       tags.push(_gmUiEl("span", {
@@ -2091,6 +2104,9 @@ function _renderGmWorkspaceInner() {
         ? ("Round " + res.round + " — " + (res.turnEntry?.name || "Next turn") + ".")
         : ("Next turn: " + (res.turnEntry?.name || "") + ".");
       _syncHostTopBarAndFeedback(msg);
+      if (res.turnEntry?.kind === "deployable" && res.turnEntry?.autoDetonateOnTurn && res.turnEntry?.combatantId) {
+        openGmTimedDeployableDetonationModal(res.turnEntry.combatantId, { trigger: nextBtn });
+      }
     }
   });
 
@@ -2635,6 +2651,8 @@ function _renderGmWorkspaceInner() {
       stageEl.classList.toggle("is-prep-preview", isPrepPreviewOpen);
       if (!isPrepPreviewOpen && ctx.inspectedEntry && ctx.inspectedEntry.kind === "lair") {
         renderGmLairTurnPanel(stageEl, ctx);
+      } else if (!isPrepPreviewOpen && ctx.inspectedEntry && ctx.inspectedEntry.kind === "deployable") {
+        renderGmTimedDeployableTurnPanel(stageEl, ctx);
       } else if (typeof _gmPaneRenderers.stage === "function") {
         const activeStageMode = typeof getGmStageViewMode === "function"
           ? getGmStageViewMode(enc, inspectedEntry || actingEntry)
@@ -2656,8 +2674,9 @@ function _renderGmWorkspaceInner() {
         const closePreviewBtn = _gmUiEl("button", {
           type: "button",
           id: "gmClosePrepPreviewBtn",
-          className: "gmSecondaryBtn gmPrepPreviewCloseBtn"
-        }, "Close preview");
+          className: "gmPrepPreviewCloseBtn",
+          "aria-label": "Close preview"
+        }, [createDialogCloseIcon()]);
         closePreviewBtn.addEventListener("click", () => {
           closeGmPrepPreview({ restoreFocus: true });
         });
@@ -3462,7 +3481,6 @@ function _ensureGmEncounterImportDialog() {
       _gmUiEl("span", { className: "gmTag" }, s.combatantCount + (s.combatantCount === 1 ? " combatant" : " combatants")),
       s.squadCount > 0 ? _gmUiEl("span", { className: "gmTag" }, s.squadCount + (s.squadCount === 1 ? " squad" : " squads")) : null,
       s.waveCount > 0 ? _gmUiEl("span", { className: "gmTag" }, s.waveCount + (s.waveCount === 1 ? " wave" : " waves")) : null,
-      s.zoneCount > 0 ? _gmUiEl("span", { className: "gmTag" }, s.zoneCount + (s.zoneCount === 1 ? " zone" : " zones")) : null,
       s.customStatblockCount > 0 ? _gmUiEl("span", { className: "gmTag is-party" }, s.customStatblockCount + (s.customStatblockCount === 1 ? " custom statblock" : " custom statblocks")) : null,
       s.activeEffectsCount > 0 ? _gmUiEl("span", { className: "gmTag is-conc" }, s.activeEffectsCount + (s.activeEffectsCount === 1 ? " active effect" : " active effects")) : null
     ].filter(Boolean);
@@ -4908,6 +4926,39 @@ function renderGmLairTurnPanel(stageEl, ctx) {
     _gmUiEl("div", { className: "gmLairTurnHead" }, [
       _gmUiEl("div", { className: "gmLairTurnTitleWrap" }, [
         _gmUiEl("span", { className: "gmTag is-lair" }, "Init " + lairInfo.initiativeCount),
+        (() => {
+          const lairUsed = Boolean(owner?.turnEconomy?.lairActionUsed);
+          const lairRem = lairUsed ? 0 : 1;
+          const nextRem = lairUsed ? 1 : 0;
+          const lairPipBtn = _gmUiEl("button", {
+            type: "button",
+            className: "pip is-turn-pip" + (lairUsed ? "" : " is-filled"),
+            "data-turn-pip-slot": "lair",
+            "data-value": String(nextRem),
+            "aria-pressed": String(!lairUsed),
+            "aria-label": (lairUsed ? "Spent · " : "Ready · ") + "Set Lair Action to " + nextRem + " of 1",
+            disabled: Boolean(owner?.defeated)
+          }, [makeTurnPipSvg("lair")]);
+          lairPipBtn.addEventListener("click", () => {
+            if (lairPipBtn.disabled) return;
+            const res = lairUsed
+              ? refundGmTurnSlot(owner.id, "lair", { label: "Refund Lair Action (" + owner.name + ")" })
+              : spendGmTurnSlot(owner.id, "lair", { label: "Spend Lair Action (" + owner.name + ")" });
+            if (res && res.ok) {
+              renderGmWorkspace();
+              _syncHostTopBarAndFeedback(owner.name + ": Lair Action " + (lairUsed ? "refunded (1/1)." : "spent (0/1)."));
+            }
+          });
+          return _gmUiEl("span", {
+            id: "gmLairTurnSlotPip",
+            className: "gmEconStatusPill is-slot-lair is-gold" + (lairUsed ? " is-spent" : ""),
+            "data-gm-econ-slot": "lair",
+            "data-gm-econ-state": lairUsed ? "spent" : "ready"
+          }, [
+            "Lair " + lairRem + "/1",
+            _gmUiEl("span", { className: "pipGroup", role: "group", "aria-label": "Lair Action (" + lairRem + " of 1)" }, [lairPipBtn])
+          ]);
+        })(),
         _gmUiEl("h3", { className: "gmLairTurnTitle" }, owner.name + " — Lair Actions")
       ]),
       viewBossBtn
@@ -5446,5 +5497,181 @@ function renderGmRestTriggerBanner(slotEl, ctx) {
   ]);
 
   slotEl.appendChild(banner);
+  return true;
+}
+
+function renderGmTimedDeployableTurnPanel(stageEl, ctx) {
+  if (!stageEl || !ctx || !ctx.encounter || !ctx.inspectedEntry) return false;
+  const enc = ctx.encounter;
+  const entry = ctx.inspectedEntry;
+  const depId = entry.combatantId || entry.id;
+  const depCmb = (Array.isArray(enc.combatants) ? enc.combatants : []).find(c => c && c.id === depId && c.kind === "deployable") || null;
+  stageEl.replaceChildren();
+  if (!depCmb) {
+    stageEl.appendChild(_gmUiEl("p", { className: "gmEmptyLead" }, "Timed explosive not found in encounter."));
+    return false;
+  }
+  const owner = depCmb.ownerCombatantId
+    ? ((Array.isArray(enc.combatants) ? enc.combatants : []).find(c => c && c.id === depCmb.ownerCombatantId) || null)
+    : null;
+  const inst = _gmFindTimedDeployableLiveInstance(enc, depCmb) || {};
+  const detSpec = buildGmTimedDeployableDetonationSpec(enc, depCmb.id) || {};
+  const trigInit = Number.isFinite(Number(depCmb.initiativeTrigger?.count))
+    ? Math.trunc(Number(depCmb.initiativeTrigger.count))
+    : 20;
+  const specialNote = String(inst.specialNote || detSpec.specialNote || "").trim();
+  const statusNote = String(inst.note || ("Primed · awaiting Init " + trigInit)).trim();
+
+  const headerControls = [];
+  if (owner) {
+    const viewOwnerBtn = _gmUiEl("button", {
+      type: "button",
+      id: "gmTimerViewOwnerBtn",
+      className: "gmSecondaryBtn gmMiniBtn"
+    }, "View " + owner.name);
+    viewOwnerBtn.addEventListener("click", () => {
+      const ownerTurnKey = gmTurnKeyForCombatant(owner.id);
+      inspectGmCombatantTurnView(ownerTurnKey, { openTurnView: true });
+    });
+    headerControls.push(viewOwnerBtn);
+  }
+
+  const detonateBtn = _gmUiEl("button", {
+    type: "button",
+    className: "gmPrimaryBtn gmMiniBtn",
+    "data-gm-timer-action": "detonate",
+    "aria-haspopup": "dialog"
+  }, "Detonate Now (AoE)");
+  detonateBtn.addEventListener("click", () => {
+    openGmTimedDeployableDetonationModal(depCmb.id, { trigger: detonateBtn });
+  });
+
+  const moveBtn = _gmUiEl("button", {
+    type: "button",
+    className: "gmSecondaryBtn gmMiniBtn",
+    "data-gm-timer-action": "move"
+  }, "Move / Kick");
+  moveBtn.addEventListener("click", () => {
+    const res = moveGmTimedDeployable(depCmb.id, { encounterId: enc.id });
+    if (res && res.ok) {
+      scheduleGmWorkspaceRender();
+      _syncHostTopBarAndFeedback("Moved / kicked " + depCmb.name + ".");
+    }
+  });
+
+  const throwBackBtn = _gmUiEl("button", {
+    type: "button",
+    className: "gmSecondaryBtn gmMiniBtn",
+    "data-gm-timer-action": "throw-back"
+  }, "Throw Back");
+  throwBackBtn.addEventListener("click", () => {
+    const res = throwBackGmTimedDeployable(depCmb.id, { encounterId: enc.id });
+    if (res && res.ok) {
+      scheduleGmWorkspaceRender();
+      _syncHostTopBarAndFeedback("Threw back " + depCmb.name + ".");
+    }
+  });
+
+  const activeTurnEntry = (Array.isArray(ctx.turnOrder) && ctx.turnOrder[enc.turnIndex]) ? ctx.turnOrder[enc.turnIndex] : null;
+  const activeTurnCmb = (activeTurnEntry && activeTurnEntry.kind !== "deployable" && activeTurnEntry.kind !== "lair" && activeTurnEntry.combatantId)
+    ? ((Array.isArray(enc.combatants) ? enc.combatants : []).find(c => c && c.id === activeTurnEntry.combatantId) || null)
+    : null;
+  const isOwnerOnlyDefuse = Boolean(detSpec.ownerOnlyDefuse || inst.ownerOnlyDefuse);
+  const nonOwnerActing = Boolean(isOwnerOnlyDefuse && owner && activeTurnCmb && activeTurnCmb.id !== owner.id);
+  const defuseBtn = _gmUiEl("button", {
+    type: "button",
+    className: "gmSecondaryBtn gmMiniBtn",
+    "data-gm-timer-action": "defuse",
+    ...(isOwnerOnlyDefuse ? { "data-gm-timer-owner-only": "true" } : {})
+  }, "Defuse / Disarm");
+  defuseBtn.addEventListener("click", () => {
+    const defuseActorId = nonOwnerActing ? activeTurnCmb.id : (owner ? owner.id : null);
+    const res = defuseGmTimedDeployable(depCmb.id, {
+      encounterId: enc.id,
+      ...(defuseActorId ? { actorCombatantId: defuseActorId } : {})
+    });
+    if (res && res.ok) {
+      scheduleGmWorkspaceRender();
+      _syncHostTopBarAndFeedback("Defused and removed " + depCmb.name + ".");
+    } else if (res && res.reason === "owner-only-defuse") {
+      _syncHostTopBarAndFeedback(res.specialNote || "Only the creature who primed this explosive can turn it off.");
+    }
+  });
+  const defuseControls = [defuseBtn];
+  if (nonOwnerActing) {
+    const ownerDefuseBtn = _gmUiEl("button", {
+      type: "button",
+      className: "gmSecondaryBtn gmMiniBtn",
+      "data-gm-timer-action": "defuse-owner"
+    }, "Defuse (" + owner.name + ")");
+    ownerDefuseBtn.addEventListener("click", () => {
+      const res = defuseGmTimedDeployable(depCmb.id, { encounterId: enc.id, actorCombatantId: owner.id });
+      if (res && res.ok) {
+        scheduleGmWorkspaceRender();
+        _syncHostTopBarAndFeedback(owner.name + " defused " + depCmb.name + ".");
+      }
+    });
+    defuseControls.push(ownerDefuseBtn);
+  }
+
+  const saveLabel = detSpec.saveAbility
+    ? ("DC " + (detSpec.saveDc || 14) + " " + detSpec.saveAbility + " save" + (detSpec.saveForHalf ? " (half on success)" : ""))
+    : "Area saving throw";
+  const rows = [
+    _gmUiEl("div", { className: "gmLairActionRow", "data-gm-timer-row": "detonate" }, [
+      _gmUiEl("div", { className: "gmLairActionMain" }, [
+        _gmUiEl("strong", {}, "Detonate (" + (detSpec.area || "Area") + ")"),
+        _gmUiEl("p", { className: "gmLairActionSummary" }, saveLabel + ". Auto-removes this primed explosive on detonation (atomic GM Undo).")
+      ]),
+      _gmUiEl("div", { className: "gmLairActionControls" }, [detonateBtn])
+    ]),
+    _gmUiEl("div", { className: "gmLairActionRow", "data-gm-timer-row": "move" }, [
+      _gmUiEl("div", { className: "gmLairActionMain" }, [
+        _gmUiEl("strong", {}, "Move / Kick"),
+        _gmUiEl("p", { className: "gmLairActionSummary" }, "Kick or reposition the primed explosive before Initiative Count " + trigInit + ".")
+      ]),
+      _gmUiEl("div", { className: "gmLairActionControls" }, [moveBtn])
+    ]),
+    _gmUiEl("div", { className: "gmLairActionRow", "data-gm-timer-row": "throw-back" }, [
+      _gmUiEl("div", { className: "gmLairActionMain" }, [
+        _gmUiEl("strong", {}, "Throw Back"),
+        _gmUiEl("p", { className: "gmLairActionSummary" }, "Pick up and hurl the primed explosive back toward another point before it detonates.")
+      ]),
+      _gmUiEl("div", { className: "gmLairActionControls" }, [throwBackBtn])
+    ]),
+    _gmUiEl("div", { className: "gmLairActionRow", "data-gm-timer-row": "defuse" }, [
+      _gmUiEl("div", { className: "gmLairActionMain" }, [
+        _gmUiEl("strong", {}, "Defuse / Disarm"),
+        _gmUiEl("p", { className: "gmLairActionSummary" }, specialNote
+          ? ("Disarm and remove from the Initiative Rail. " + specialNote + ".")
+          : "Disarm and remove this primed explosive from the Initiative Rail.")
+      ]),
+      _gmUiEl("div", { className: "gmLairActionControls" }, defuseControls)
+    ])
+  ];
+
+  const metaBits = [
+    "Initiative " + trigInit + " (loses ties)",
+    owner ? ("Thrown by " + owner.name) : null,
+    detSpec.area || null
+  ].filter(Boolean).join(" · ");
+
+  const panel = _gmUiEl("section", {
+    id: "gmTimedDeployableTurnPanel",
+    className: "gmLairTurnPanel",
+    "aria-label": depCmb.name + " Timed Explosive",
+    "data-gm-timer-combatant": depCmb.id
+  }, [
+    _gmUiEl("div", { className: "gmLairTurnHead" }, [
+      _gmUiEl("div", { className: "gmLairTurnTitleWrap" }, [
+        _gmUiEl("span", { className: "gmTag is-lair" }, "Init " + trigInit),
+        _gmUiEl("h3", { className: "gmLairTurnTitle" }, depCmb.name)
+      ]),
+      ...headerControls
+    ]),
+    _gmUiEl("p", { className: "gmLairTurnIntro", "data-gm-timer-status": "true" }, [metaBits, statusNote, specialNote].filter(Boolean).join(" · ")),
+    _gmUiEl("div", { className: "gmLairActionList" }, rows)
+  ]);
+  stageEl.appendChild(panel);
   return true;
 }

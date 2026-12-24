@@ -4596,7 +4596,7 @@ function _ensureStatblockCreatorModal() {
         <h2 id="statblockCreatorTitle" tabindex="-1">New statblock</h2>
         <span id="sbCreatorSub" class="muted sbCreatorSub"></span>
       </div>
-      <button type="button" id="closeStatblockCreator" class="dialogClose" aria-label="Close statblock creator">×</button>
+      <button type="button" id="closeStatblockCreator" class="dialogClose" aria-label="Close statblock creator"><svg class="dialogCloseIcon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4L12 12M12 4L4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
     </header>
     <nav id="sbCreatorTabs" class="sbCreatorTabs" role="tablist" aria-label="Statblock creator sections"></nav>
     <section id="sbCreatorParserWarnings" class="importWarning sbCreatorWarnings" role="status" aria-live="polite" aria-label="Parser warnings" hidden></section>
@@ -8132,7 +8132,8 @@ function _renderSbActionEditorCard(parent, opts) {
         });
         dmgSel.addEventListener("change", () => { h.damageType = dmgSel.value; item._edited = true; });
 
-        const rmHit = appendText(hRow, "button", "×");
+        const rmHit = appendText(hRow, "button", "");
+        rmHit.append(createDialogCloseIcon());
         rmHit.type = "button";
         rmHit.className = "sbCreatorRemoveBtn sbCreatorMiniRemove";
         rmHit.disabled = item.attack.hits.length <= 1;
@@ -9066,7 +9067,8 @@ function _renderSbTabCasting(body, d) {
           nameBtn.addEventListener("click", () => {
             openRuleElement({ kind: "power", name: pName }, { trigger: nameBtn, readOnly: true });
           });
-          const rmPBtn = appendText(pRow, "button", "×");
+          const rmPBtn = appendText(pRow, "button", "");
+          rmPBtn.append(createDialogCloseIcon());
           rmPBtn.type = "button";
           rmPBtn.className = "sbCreatorPowerRemove";
           rmPBtn.dataset.castBlock = String(bIdx);

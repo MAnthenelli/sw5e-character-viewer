@@ -1,4 +1,4 @@
-const SW5E_APP_VERSION = "v2143";
+const SW5E_APP_VERSION = "v2341";
 const storageKey = "sw5e-character-viewer:v1";
 const historyLimit = 30;
 const SAVE_DEBOUNCE_MS = 180;
@@ -336,14 +336,14 @@ else if (COMBAT_EFFECT_KEYS.has(k)) touchedEffects = true;
 else if (k === "inspiration") scope.health = true;
 }
 if (touchedHp) {
-  const crossedZeroHp = (Number(prevSess.hp) > 0) !== (Number(nextSess.hp) > 0);
-  const crossedDead = ((Number(prevSess.death?.failures) || 0) >= 3) !== ((Number(nextSess.death?.failures) || 0) >= 3);
-  const crossedKnockedOut = Boolean(prevSess.knockedOut) !== Boolean(nextSess.knockedOut);
-  const crossedTempHp = (Number(prevSess.temp) > 0) !== (Number(nextSess.temp) > 0);
-  if (crossedZeroHp || crossedDead || crossedKnockedOut) {
-    scope.effects = true;
-    scope.health = true;
-    scope.actions = true;
+ const crossedZeroHp = (Number(prevSess.hp) > 0) !== (Number(nextSess.hp) > 0);
+ const crossedDead = ((Number(prevSess.death?.failures) || 0) >= 3) !== ((Number(nextSess.death?.failures) || 0) >= 3);
+ const crossedKnockedOut = Boolean(prevSess.knockedOut) !== Boolean(nextSess.knockedOut);
+ const crossedTempHp = (Number(prevSess.temp) > 0) !== (Number(nextSess.temp) > 0);
+ if (crossedZeroHp || crossedDead || crossedKnockedOut) {
+ scope.effects = true;
+ scope.health = true;
+ scope.actions = true;
 scope.resources = true;
 scope.skills = true;
 } else if (crossedTempHp && _actorHasTempHpGatedEffects(nextChar.profile, nextSess)) {
@@ -586,9 +586,13 @@ const DEFAULT_ENCUMBRANCE_MODE = "standard";
 const DEFAULT_FACTION_SYMBOL = "match";
 const SW5E_SYMBOL_POSITIONS = Object.freeze([
 Object.freeze({ id: "top-left", label: "Top left" }),
+Object.freeze({ id: "top-center", label: "Top center" }),
 Object.freeze({ id: "top-right", label: "Top right" }),
+Object.freeze({ id: "center-left", label: "Center left" }),
 Object.freeze({ id: "center", label: "Center" }),
+Object.freeze({ id: "center-right", label: "Center right" }),
 Object.freeze({ id: "bottom-left", label: "Bottom left" }),
+Object.freeze({ id: "bottom-center", label: "Bottom center" }),
 Object.freeze({ id: "bottom-right", label: "Bottom right" })
 ]);
 const SW5E_SYMBOL_SIZES = Object.freeze([
@@ -597,9 +601,27 @@ Object.freeze({ id: "md", label: "Medium", desktopPx: 144, mobilePx: 92 }),
 Object.freeze({ id: "lg", label: "Large", desktopPx: 200, mobilePx: 124 }),
 Object.freeze({ id: "xl", label: "Extra Large", desktopPx: 260, mobilePx: 156 })
 ]);
+const SW5E_SYMBOL_LAYOUT_BOUNDS = Object.freeze({
+offsetMin: -120,
+offsetMax: 120,
+offsetStep: 4,
+scaleMin: 50,
+scaleMax: 200,
+scaleStep: 5,
+opacityMin: 4,
+opacityMax: 22,
+opacityStep: 1
+});
 const _SYMBOL_POSITION_SET = new Set(SW5E_SYMBOL_POSITIONS.map(p => p.id));
 const _SYMBOL_SIZE_SET = new Set(SW5E_SYMBOL_SIZES.map(s => s.id));
-const DEFAULT_FACTION_SYMBOL_LAYOUT = Object.freeze({ position: "top-right", size: "md" });
+const DEFAULT_FACTION_SYMBOL_LAYOUT = Object.freeze({
+position: "top-right",
+size: "md",
+offsetX: 0,
+offsetY: 0,
+scale: 100,
+opacity: null
+});
 const ENCUMBRANCE_MODES = Object.freeze(["standard", "variant"]);
 const BASE_THEMES = Object.freeze([
 Object.freeze({ id: "dark", label: "Dark", summary: "Clean high-contrast dark slate", ready: true }),
@@ -823,9 +845,9 @@ function normalizeHideUnavailableConditionalActions(raw) {
 }
 function getHideUnavailableConditionalActions() {
  return _getBoolPref(
-  "hideUnavailableConditionalActions",
-  normalizeHideUnavailableConditionalActions,
-  DEFAULT_HIDE_UNAVAILABLE_CONDITIONAL_ACTIONS
+ "hideUnavailableConditionalActions",
+ normalizeHideUnavailableConditionalActions,
+ DEFAULT_HIDE_UNAVAILABLE_CONDITIONAL_ACTIONS
  );
 }
 function setHideUnavailableConditionalActions(val, opts) {
@@ -836,9 +858,9 @@ function normalizeHideExhaustedResourceActions(raw) {
 }
 function getHideExhaustedResourceActions() {
  return _getBoolPref(
-  "hideExhaustedResourceActions",
-  normalizeHideExhaustedResourceActions,
-  DEFAULT_HIDE_EXHAUSTED_RESOURCE_ACTIONS
+ "hideExhaustedResourceActions",
+ normalizeHideExhaustedResourceActions,
+ DEFAULT_HIDE_EXHAUSTED_RESOURCE_ACTIONS
  );
 }
 function setHideExhaustedResourceActions(val, opts) {
@@ -849,9 +871,9 @@ function normalizeShowRoutedRidersInFreeAction(raw) {
 }
 function getShowRoutedRidersInFreeAction() {
  return _getBoolPref(
-  "showRoutedRidersInFreeAction",
-  normalizeShowRoutedRidersInFreeAction,
-  DEFAULT_SHOW_ROUTED_RIDERS_IN_FREE_ACTION
+ "showRoutedRidersInFreeAction",
+ normalizeShowRoutedRidersInFreeAction,
+ DEFAULT_SHOW_ROUTED_RIDERS_IN_FREE_ACTION
  );
 }
 function setShowRoutedRidersInFreeAction(val, opts) {
@@ -862,9 +884,9 @@ function normalizeShowRoutedModalReactions(raw) {
 }
 function getShowRoutedModalReactions() {
  return _getBoolPref(
-  "showRoutedModalReactions",
-  normalizeShowRoutedModalReactions,
-  DEFAULT_SHOW_ROUTED_MODAL_REACTIONS
+ "showRoutedModalReactions",
+ normalizeShowRoutedModalReactions,
+ DEFAULT_SHOW_ROUTED_MODAL_REACTIONS
  );
 }
 function setShowRoutedModalReactions(val, opts) {
@@ -875,9 +897,9 @@ function normalizeShowRoutedModalBonusActions(raw) {
 }
 function getShowRoutedModalBonusActions() {
  return _getBoolPref(
-  "showRoutedModalBonusActions",
-  normalizeShowRoutedModalBonusActions,
-  DEFAULT_SHOW_ROUTED_MODAL_BONUS_ACTIONS
+ "showRoutedModalBonusActions",
+ normalizeShowRoutedModalBonusActions,
+ DEFAULT_SHOW_ROUTED_MODAL_BONUS_ACTIONS
  );
 }
 function setShowRoutedModalBonusActions(val, opts) {
@@ -888,9 +910,9 @@ function normalizeHideConsumableActions(raw) {
 }
 function getHideConsumableActions() {
  return _getBoolPref(
-  "hideConsumableActions",
-  normalizeHideConsumableActions,
-  DEFAULT_HIDE_CONSUMABLE_ACTIONS
+ "hideConsumableActions",
+ normalizeHideConsumableActions,
+ DEFAULT_HIDE_CONSUMABLE_ACTIONS
  );
 }
 function setHideConsumableActions(val, opts) {
@@ -901,9 +923,9 @@ function normalizeHideSituationalPills(raw) {
 }
 function getHideSituationalPills() {
  return _getBoolPref(
-  "hideSituationalPills",
-  normalizeHideSituationalPills,
-  DEFAULT_HIDE_SITUATIONAL_PILLS
+ "hideSituationalPills",
+ normalizeHideSituationalPills,
+ DEFAULT_HIDE_SITUATIONAL_PILLS
  );
 }
 function setHideSituationalPills(val, opts) {
@@ -918,9 +940,9 @@ function normalizeAlignmentForceColor(raw) {
 }
 function getAlignmentForceColor() {
  return _getBoolPref(
-  "alignmentForceColor",
-  normalizeAlignmentForceColor,
-  DEFAULT_ALIGNMENT_FORCE_COLOR
+ "alignmentForceColor",
+ normalizeAlignmentForceColor,
+ DEFAULT_ALIGNMENT_FORCE_COLOR
  );
 }
 function setAlignmentForceColor(val, opts) {
@@ -1264,13 +1286,34 @@ function getFactionSymbolById(raw) {
 const id = normalizeFactionSymbol(raw);
 return _FACTION_SYMBOL_MAP.get(id) || _FACTION_SYMBOL_MAP.get(DEFAULT_FACTION_SYMBOL) || null;
 }
+function _clampSymbolLayoutInt(raw, min, max, fallback) {
+if (typeof raw === "boolean" || raw === null || raw === undefined || (typeof raw === "string" && raw.trim() === "")) {
+return fallback;
+}
+const n = Number(raw);
+if (!Number.isFinite(n)) return fallback;
+const clamped = Math.max(min, Math.min(max, Math.round(n)));
+return clamped === 0 ? 0 : clamped;
+}
+function _normalizeSymbolLayoutOpacity(raw) {
+if (typeof raw === "boolean" || raw === null || raw === undefined || (typeof raw === "string" && raw.trim() === "")) {
+return null;
+}
+const n = Number(raw);
+if (!Number.isFinite(n) || n <= 0) return null;
+return Math.max(SW5E_SYMBOL_LAYOUT_BOUNDS.opacityMin, Math.min(SW5E_SYMBOL_LAYOUT_BOUNDS.opacityMax, Math.round(n)));
+}
 function normalizeFactionSymbolLayout(raw) {
 const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
 const rawPos = typeof src.position === "string" ? src.position.trim().toLowerCase() : "";
 const rawSize = typeof src.size === "string" ? src.size.trim().toLowerCase() : "";
 return {
 position: _SYMBOL_POSITION_SET.has(rawPos) ? rawPos : DEFAULT_FACTION_SYMBOL_LAYOUT.position,
-size: _SYMBOL_SIZE_SET.has(rawSize) ? rawSize : DEFAULT_FACTION_SYMBOL_LAYOUT.size
+size: _SYMBOL_SIZE_SET.has(rawSize) ? rawSize : DEFAULT_FACTION_SYMBOL_LAYOUT.size,
+offsetX: _clampSymbolLayoutInt(src.offsetX, SW5E_SYMBOL_LAYOUT_BOUNDS.offsetMin, SW5E_SYMBOL_LAYOUT_BOUNDS.offsetMax, DEFAULT_FACTION_SYMBOL_LAYOUT.offsetX),
+offsetY: _clampSymbolLayoutInt(src.offsetY, SW5E_SYMBOL_LAYOUT_BOUNDS.offsetMin, SW5E_SYMBOL_LAYOUT_BOUNDS.offsetMax, DEFAULT_FACTION_SYMBOL_LAYOUT.offsetY),
+scale: _clampSymbolLayoutInt(src.scale, SW5E_SYMBOL_LAYOUT_BOUNDS.scaleMin, SW5E_SYMBOL_LAYOUT_BOUNDS.scaleMax, DEFAULT_FACTION_SYMBOL_LAYOUT.scale),
+opacity: _normalizeSymbolLayoutOpacity(src.opacity)
 };
 }
 function resolveFactionSymbol(faction, factionSymbol) {
@@ -1365,7 +1408,11 @@ const factionSymbol = sSym !== DEFAULT_FACTION_SYMBOL
 const sLayout = normalizeFactionSymbolLayout(session.factionSymbolLayout);
 const hasCustomLayout = ov.factionSymbolLayout ||
 sLayout.position !== DEFAULT_FACTION_SYMBOL_LAYOUT.position ||
-sLayout.size !== DEFAULT_FACTION_SYMBOL_LAYOUT.size;
+sLayout.size !== DEFAULT_FACTION_SYMBOL_LAYOUT.size ||
+sLayout.offsetX !== DEFAULT_FACTION_SYMBOL_LAYOUT.offsetX ||
+sLayout.offsetY !== DEFAULT_FACTION_SYMBOL_LAYOUT.offsetY ||
+sLayout.scale !== DEFAULT_FACTION_SYMBOL_LAYOUT.scale ||
+sLayout.opacity !== DEFAULT_FACTION_SYMBOL_LAYOUT.opacity;
 const factionSymbolLayout = hasCustomLayout ? sLayout : ga.factionSymbolLayout;
 const sDec = normalizeUiDecorators(session.uiDecorators);
 const hasCustomDec = ov.uiDecorators ||
@@ -2240,125 +2287,133 @@ function _nRA(r){if(typeof normalizeReadiedAction==="function")return normalizeR
 function _normalizeCompactTurnEconomy(raw,fbRx=false){if(typeof normalizeTurnEconomy==="function")return normalizeTurnEconomy(raw,fbRx);const s=_isPlainSessionObj(raw)?raw:{},nn=(v,d=0)=>_isFiniteNum(v)?Math.max(0,Math.trunc(v)):d,cm=o=>{const r={};if(_isPlainSessionObj(o))for(const[k,v]of Object.entries(o)){const n=nn(v);if(k.trim()&&n>0)r[k.trim()]=n;}return r;},rx=s.reactionUsed!==undefined?!!s.reactionUsed:!!fbRx,oiC=nn(s.objectInteractionCount,s.objectInteractionUsed?1:0),dc=nn(s.dashCount,s.dashed?1:0),o={actionsSpent:nn(s.actionsSpent),extraActionsGranted:nn(s.extraActionsGranted),bonusActionsSpent:nn(s.bonusActionsSpent),attacksUsedInAction:nn(s.attacksUsedInAction),attackActionActive:!!s.attackActionActive,forgoneAttacks:nn(s.forgoneAttacks),bonusMoveFeet:nn(s.bonusMoveFeet),noOpportunityAttacksMoveFeet:nn(s.noOpportunityAttacksMoveFeet),bonusUpgradeMoveFeet:nn(s.bonusUpgradeMoveFeet),bonusUpgradeNoOaMoveFeet:nn(s.bonusUpgradeNoOaMoveFeet),bonusAttacksUsed:nn(s.bonusAttacksUsed),bonusAttackActive:!!s.bonusAttackActive,reactionUsed:rx,reactionsSpentThisRound:s.reactionsSpentThisRound!==undefined?nn(s.reactionsSpentThisRound,rx?1:0):(rx?1:0),lastReactionTurnStamp:typeof s.lastReactionTurnStamp==="string"?s.lastReactionTurnStamp.trim():"",specialReactionsSpentByPool:cm(s.specialReactionsSpentByPool),objectInteractionUsed:!!(s.objectInteractionUsed||oiC>0),objectInteractionCount:oiC,freeObjectInteractionsUsed:cm(s.freeObjectInteractionsUsed),leveledTurnPowerCast:!!(s.leveledTurnPowerCast||s.leveledActionPowerCast),bonusPowerCast:!!s.bonusPowerCast,leveledActionPowerCast:!!s.leveledActionPowerCast,dashCount:dc,dashed:dc>0,disengaged:!!s.disengaged,dodging:!!s.dodging,readiedAction:_nRA(s.readiedAction),freeInterruptsUsedTurn:cm(s.freeInterruptsUsedTurn),freeInterruptsUsedRound:cm(s.freeInterruptsUsedRound)};if(typeof s.multiattackBranchId==="string"&&s.multiattackBranchId.trim())o.multiattackBranchId=s.multiattackBranchId.trim();if(_isPlainSessionObj(s.multiattackQuotas)){const mq={};for(const[k,v]of Object.entries(s.multiattackQuotas)){const ky=String(k||"").trim();if(ky)mq[ky]=_isPlainSessionObj(v)?{spent:nn(v.spent),max:nn(v.max)}:nn(v);}if(Object.keys(mq).length)o.multiattackQuotas=mq;}return o;}
 function normalizePlayerCombatState(raw,fbRx=false){if(!_isPlainSessionObj(raw)||raw.active!==true)return null;const comps={};if(_isPlainSessionObj(raw.companions))for(const[cid,cv]of Object.entries(raw.companions)){if(!cid||!_isPlainSessionObj(cv))continue;const cte=_normalizeCompactTurnEconomy(cv.turnEconomy,false),cra=cte.readiedAction||_nRA(cv.readiedAction);if(cra&&!cte.readiedAction)cte.readiedAction=cra;comps[String(cid)]={hasActedInCombat:!!cv.hasActedInCombat,turnEconomy:cte,readiedAction:cra||null};}const te=_normalizeCompactTurnEconomy(raw.turnEconomy,fbRx),ra=te.readiedAction||_nRA(raw.readiedAction);if(ra&&!te.readiedAction)te.readiedAction=ra;return{active:true,round:_isFiniteNum(raw.round)?Math.max(1,Math.trunc(raw.round)):1,phase:raw.phase==="betweenTurns"?"betweenTurns":"onTurn",firstTurnStarted:raw.firstTurnStarted!==undefined?!!raw.firstTurnStarted:(raw.phase!=="betweenTurns"||!!raw.hasActedInCombat||(_isFiniteNum(raw.round)&&Math.trunc(raw.round)>1)),hasActedInCombat:!!raw.hasActedInCombat,extraFirstRoundTurnPending:!!raw.extraFirstRoundTurnPending,turnSeq:_isFiniteNum(raw.turnSeq)?Math.max(1,Math.trunc(raw.turnSeq)):1,showUnavailable:!!raw.showUnavailable,surprised:!!raw.surprised,ambushing:!!raw.ambushing,turnEconomy:te,readiedAction:ra||null,dismissedPromptIds:Array.isArray(raw.dismissedPromptIds)?raw.dismissedPromptIds.map(x=>String(x||"").trim()).filter(Boolean):[],companions:comps};}
 function applySharedSessionDefaults(session) {
-  if (!session || typeof session !== "object") return session;
-  const _nn = v => (_isFiniteNum(v) ? Math.max(0, Math.trunc(v)) : 0);
-  for (const k of ["hp", "temp", "credits", "forceUsed", "techUsed", "tempForce", "tempTech", "superiorityUsed"]) {
-    session[k] = _nn(session[k]);
-  }
-  session.exhaustion = Math.min(6, _nn(session.exhaustion));
-  if (typeof session.inspiration !== "boolean") session.inspiration = false;
-  if (typeof session.knockedOut !== "boolean") session.knockedOut = false;
-  if (typeof session.trackEquipmentConsumption !== "boolean") session.trackEquipmentConsumption = true;
-  session.encumbranceMode = normalizeEncumbranceMode(session.encumbranceMode);
-  if (typeof session.classImprovementEnabled !== "boolean") session.classImprovementEnabled = false;
-  if (typeof session.reckless !== "boolean") session.reckless = false;
-  session.ignorePrerequisites = normalizeIgnorePrerequisitesOverride(session.ignorePrerequisites);
-  session.ignoreHandLimits = normalizeIgnoreHandLimitsOverride(session.ignoreHandLimits);
-  session.handCapacityOverride = normalizeHandCapacityOverride(session.handCapacityOverride);
-  if (typeof session.binderOpen !== "boolean") session.binderOpen = false;
-  session.binderTab = normalizeBinderTab(session.binderTab);
-  if (typeof session.tempSource !== "string") session.tempSource = "";
-  session.tempHpSource = session.temp > 0 ? _normalizeStateTempHpSource(session.tempHpSource) : null;
-  if ("_lastTempHpEndedNotice" in session) delete session._lastTempHpEndedNotice;
-  if (typeof session.approach !== "string") session.approach = "";
-  if (typeof session.concentration !== "string") session.concentration = "";
-  if (typeof session.sizeOverride !== "string") session.sizeOverride = "";
-  if (typeof session.classChoice !== "string") session.classChoice = "";
-  if (typeof session.channelForceChoice !== "string") session.channelForceChoice = "";
-  if (typeof session.signaturePower !== "string") session.signaturePower = "";
-  if (typeof session.forceAffinity !== "string") session.forceAffinity = "";
-  session.universalForceAbility = normalizeUniversalForceAbility(session.universalForceAbility);
-  if (session.rage === undefined) session.rage = null;
-  session.equipped = _sanitizeEquippedList(session.equipped);
-  if (!Array.isArray(session.feats)) session.feats = [];
-  if (!Array.isArray(session.powers)) session.powers = [];
-  if (!Array.isArray(session.maneuvers)) session.maneuvers = [];
-  if (!Array.isArray(session.fightingStyles)) session.fightingStyles = [];
-  if (!Array.isArray(session.fightingMasteries)) session.fightingMasteries = [];
-  if (!Array.isArray(session.lightsaberForms)) session.lightsaberForms = [];
-  if (!Array.isArray(session.weaponFocuses)) session.weaponFocuses = [];
-  if (!Array.isArray(session.weaponSupremacies)) session.weaponSupremacies = [];
-  if (!Array.isArray(session.classOptions)) session.classOptions = [];
-  if (!Array.isArray(session.multiclassImprovements)) session.multiclassImprovements = [];
-  if (!Array.isArray(session.effects)) {
-    session.effects = [];
-  } else {
-    for (const ef of session.effects) {
-      if (ef && typeof ef === "object" && ef.animatedWeapons !== undefined) {
-        ef.animatedWeapons = normalizeAnimatedWeaponList(ef.animatedWeapons);
-      }
-    }
-  }
-  if (!Array.isArray(session.consumableEffects)) session.consumableEffects = [];
-  if (!Array.isArray(session.levelHistory)) session.levelHistory = [];
-  session.faction = normalizeFactionSkin(session.faction);
-  session.customPalette = normalizeCustomPalette(session.customPalette);
-  session.factionSymbol = normalizeFactionSymbol(session.factionSymbol);
-  session.factionSymbolLayout = normalizeFactionSymbolLayout(session.factionSymbolLayout);
-  session.uiDecorators = normalizeUiDecorators(session.uiDecorators);
-  session.appearanceOverrides = normalizeAppearanceOverrides(session.appearanceOverrides);
-  if (!Array.isArray(session.importTweaks)) {
-    session.importTweaks = [];
-  } else {
-    session.importTweaks = session.importTweaks.map((tw, idx) => normalizeImportTweakRecord(tw, idx)).filter(Boolean);
-  }
-  if (!Array.isArray(session.companions)) {
-    session.companions = [];
-  } else {
-    session.companions = session.companions
-      .filter(c => c && typeof c === "object")
-      .map((c, idx) => normalizeCompanionSession(c, idx));
-  }
-  if (!_isPlainSessionObj(session.approaches)) session.approaches = {};
-  session.spent = _sanitizeSpentMap(session.spent);
-  const _normalizeChoiceMapArrays = raw => {
-    if (!_isPlainSessionObj(raw)) return {};
-    for (const [k, v] of Object.entries(raw)) {
-      if (Array.isArray(v)) continue;
-      if (typeof v === "string") {
-        const trimmed = v.trim();
-        if (trimmed) raw[k] = [trimmed];
-        else delete raw[k];
-      } else if (v == null) {
-        delete raw[k];
-      }
-    }
-    return raw;
-  };
-  session.classOptionChoices = _normalizeChoiceMapArrays(session.classOptionChoices);
-  session.combatOptionChoices = _normalizeChoiceMapArrays(session.combatOptionChoices);
-  session.speciesTraitChoices = _normalizeChoiceMapArrays(session.speciesTraitChoices);
-  session.backgroundChoices = _normalizeChoiceMapArrays(session.backgroundChoices);
-  session.archetypeFeatureChoices = _normalizeChoiceMapArrays(session.archetypeFeatureChoices);
-  if (!_isPlainSessionObj(session.multiclassProficiencyChoices)) session.multiclassProficiencyChoices = {};
-  if (typeof session.startingClassToolChoice !== "string") session.startingClassToolChoice = "";
-  if (!_isPlainSessionObj(session.abilityAdjustments)) session.abilityAdjustments = {};
-  if (!_isPlainSessionObj(session.skillOverrides)) session.skillOverrides = {};
-  if (!_isPlainSessionObj(session.statModifiers)) session.statModifiers = {};
-  session.elementOverrides = normalizeElementOverrides(session.elementOverrides);
-  if (!_isPlainSessionObj(session.restRollValues)) session.restRollValues = {};
-  session.animatedWeaponDefaults = normalizeAnimatedWeaponDefaults(session.animatedWeaponDefaults);
-  session.tempMaxPoolReductions = normalizeTempMaxPoolReductions(session.tempMaxPoolReductions);
-  if (session.infusedItem !== undefined && session.infusedItem !== null && !_isPlainSessionObj(session.infusedItem)) {
-    session.infusedItem = null;
-  }
-  if (session.statblockState !== undefined && !_isPlainSessionObj(session.statblockState)) {
-    session.statblockState = { rechargeSpent: {}, legendaryUsed: 0, limitedSpent: {}, componentHp: {} };
-  }
-  if (!_isPlainSessionObj(session.death)) {
-    session.death = { successes: 0, failures: 0 };
-  } else {
-    session.death.successes = _isFiniteNum(session.death.successes)
-      ? Math.max(0, Math.min(3, Math.trunc(session.death.successes)))
-      : 0;
-    session.death.failures = _isFiniteNum(session.death.failures)
-      ? Math.max(0, Math.min(3, Math.trunc(session.death.failures)))
-      : 0;
-  }
-  session.highLevelCasting = defaultHighLevelCasting(session.highLevelCasting);
-  session.portrait = normalizePortraitConfig(session.portrait);
-  session.playerCombat = normalizePlayerCombatState(session.playerCombat, Boolean(session.reactionUsed));
-  return session;
+ if (!session || typeof session !== "object") return session;
+ const _nn = v => (_isFiniteNum(v) ? Math.max(0, Math.trunc(v)) : 0);
+ for (const k of ["hp", "temp", "credits", "forceUsed", "techUsed", "tempForce", "tempTech", "superiorityUsed"]) {
+ session[k] = _nn(session[k]);
+ }
+ session.exhaustion = Math.min(6, _nn(session.exhaustion));
+ if (typeof session.inspiration !== "boolean") session.inspiration = false;
+ if (typeof session.knockedOut !== "boolean") session.knockedOut = false;
+ if (typeof session.trackEquipmentConsumption !== "boolean") session.trackEquipmentConsumption = true;
+ session.encumbranceMode = normalizeEncumbranceMode(session.encumbranceMode);
+ if (typeof session.classImprovementEnabled !== "boolean") session.classImprovementEnabled = false;
+ if (typeof session.reckless !== "boolean") session.reckless = false;
+ session.ignorePrerequisites = normalizeIgnorePrerequisitesOverride(session.ignorePrerequisites);
+ session.ignoreHandLimits = normalizeIgnoreHandLimitsOverride(session.ignoreHandLimits);
+ session.handCapacityOverride = normalizeHandCapacityOverride(session.handCapacityOverride);
+ if (typeof session.binderOpen !== "boolean") session.binderOpen = false;
+ session.binderTab = normalizeBinderTab(session.binderTab);
+ if (typeof session.tempSource !== "string") session.tempSource = "";
+ session.tempHpSource = session.temp > 0 ? _normalizeStateTempHpSource(session.tempHpSource) : null;
+ if ("_lastTempHpEndedNotice" in session) delete session._lastTempHpEndedNotice;
+ if (typeof session.approach !== "string") session.approach = "";
+ if (typeof session.concentration !== "string") session.concentration = "";
+ if (typeof session.sizeOverride !== "string") session.sizeOverride = "";
+ if (typeof session.classChoice !== "string") session.classChoice = "";
+ if (typeof session.channelForceChoice !== "string") session.channelForceChoice = "";
+ if (typeof session.signaturePower !== "string") session.signaturePower = "";
+ if (typeof session.forceAffinity !== "string") session.forceAffinity = "";
+ session.universalForceAbility = normalizeUniversalForceAbility(session.universalForceAbility);
+ if (session.rage === undefined) session.rage = null;
+ session.equipped = _sanitizeEquippedList(session.equipped);
+ if (!Array.isArray(session.feats)) session.feats = [];
+ if (!Array.isArray(session.powers)) session.powers = [];
+ if (!Array.isArray(session.maneuvers)) session.maneuvers = [];
+ if (!Array.isArray(session.fightingStyles)) session.fightingStyles = [];
+ if (!Array.isArray(session.fightingMasteries)) session.fightingMasteries = [];
+ if (!Array.isArray(session.lightsaberForms)) session.lightsaberForms = [];
+ if (!Array.isArray(session.weaponFocuses)) session.weaponFocuses = [];
+ if (!Array.isArray(session.weaponSupremacies)) session.weaponSupremacies = [];
+ if (!Array.isArray(session.classOptions)) session.classOptions = [];
+ if (!Array.isArray(session.multiclassImprovements)) session.multiclassImprovements = [];
+ if (!Array.isArray(session.effects)) {
+ session.effects = [];
+ } else {
+ for (const ef of session.effects) {
+ if (ef && typeof ef === "object" && ef.animatedWeapons !== undefined) {
+ ef.animatedWeapons = normalizeAnimatedWeaponList(ef.animatedWeapons);
+ }
+ }
+ }
+ if (!Array.isArray(session.consumableEffects)) session.consumableEffects = [];
+ if (!Array.isArray(session.levelHistory)) session.levelHistory = [];
+ session.faction = normalizeFactionSkin(session.faction);
+ session.customPalette = normalizeCustomPalette(session.customPalette);
+ session.factionSymbol = normalizeFactionSymbol(session.factionSymbol);
+ session.factionSymbolLayout = normalizeFactionSymbolLayout(session.factionSymbolLayout);
+ session.uiDecorators = normalizeUiDecorators(session.uiDecorators);
+ session.appearanceOverrides = normalizeAppearanceOverrides(session.appearanceOverrides);
+ if (!Array.isArray(session.importTweaks)) {
+ session.importTweaks = [];
+ } else {
+ session.importTweaks = session.importTweaks.map((tw, idx) => normalizeImportTweakRecord(tw, idx)).filter(Boolean);
+ }
+ if (!Array.isArray(session.companions)) {
+ session.companions = [];
+ } else {
+ session.companions = session.companions
+ .filter(c => c && typeof c === "object")
+ .map((c, idx) => normalizeCompanionSession(c, idx));
+ }
+ if (!Array.isArray(session.deployables)) {
+ session.deployables = [];
+ } else {
+ session.deployables = session.deployables
+ .filter(d => d && typeof d === "object")
+ .map((d, idx) => typeof normalizeDeployableRuntimeEntry === "function" ? normalizeDeployableRuntimeEntry(d, idx) : d)
+ .filter(Boolean);
+ }
+ if (!_isPlainSessionObj(session.approaches)) session.approaches = {};
+ session.spent = _sanitizeSpentMap(session.spent);
+ const _normalizeChoiceMapArrays = raw => {
+ if (!_isPlainSessionObj(raw)) return {};
+ for (const [k, v] of Object.entries(raw)) {
+ if (Array.isArray(v)) continue;
+ if (typeof v === "string") {
+ const trimmed = v.trim();
+ if (trimmed) raw[k] = [trimmed];
+ else delete raw[k];
+ } else if (v == null) {
+ delete raw[k];
+ }
+ }
+ return raw;
+ };
+ session.classOptionChoices = _normalizeChoiceMapArrays(session.classOptionChoices);
+ session.combatOptionChoices = _normalizeChoiceMapArrays(session.combatOptionChoices);
+ session.speciesTraitChoices = _normalizeChoiceMapArrays(session.speciesTraitChoices);
+ session.backgroundChoices = _normalizeChoiceMapArrays(session.backgroundChoices);
+ session.archetypeFeatureChoices = _normalizeChoiceMapArrays(session.archetypeFeatureChoices);
+ if (!_isPlainSessionObj(session.multiclassProficiencyChoices)) session.multiclassProficiencyChoices = {};
+ if (typeof session.startingClassToolChoice !== "string") session.startingClassToolChoice = "";
+ if (!_isPlainSessionObj(session.abilityAdjustments)) session.abilityAdjustments = {};
+ if (!_isPlainSessionObj(session.skillOverrides)) session.skillOverrides = {};
+ if (!_isPlainSessionObj(session.statModifiers)) session.statModifiers = {};
+ session.elementOverrides = normalizeElementOverrides(session.elementOverrides);
+ if (!_isPlainSessionObj(session.restRollValues)) session.restRollValues = {};
+ session.animatedWeaponDefaults = normalizeAnimatedWeaponDefaults(session.animatedWeaponDefaults);
+ session.tempMaxPoolReductions = normalizeTempMaxPoolReductions(session.tempMaxPoolReductions);
+ if (session.infusedItem !== undefined && session.infusedItem !== null && !_isPlainSessionObj(session.infusedItem)) {
+ session.infusedItem = null;
+ }
+ if (session.statblockState !== undefined && !_isPlainSessionObj(session.statblockState)) {
+ session.statblockState = { rechargeSpent: {}, legendaryUsed: 0, limitedSpent: {}, componentHp: {} };
+ }
+ if (!_isPlainSessionObj(session.death)) {
+ session.death = { successes: 0, failures: 0 };
+ } else {
+ session.death.successes = _isFiniteNum(session.death.successes)
+ ? Math.max(0, Math.min(3, Math.trunc(session.death.successes)))
+ : 0;
+ session.death.failures = _isFiniteNum(session.death.failures)
+ ? Math.max(0, Math.min(3, Math.trunc(session.death.failures)))
+ : 0;
+ }
+ session.highLevelCasting = defaultHighLevelCasting(session.highLevelCasting);
+ session.portrait = normalizePortraitConfig(session.portrait);
+ session.playerCombat = normalizePlayerCombatState(session.playerCombat, Boolean(session.reactionUsed));
+ return session;
 }
 function normalizeLoadedCharacter(character){
 if(!character?.profile || !character?.session)return null;
@@ -2607,20 +2662,20 @@ function _normalizePrefsSnap(raw) {
  const s = _isPlainSessionObj(raw) ? raw : {};
  const theme = normalizeBaseTheme(s.theme, Boolean(s.light));
  return {
-  theme,
-  light: theme === "light",
-  globalAppearance: normalizeGlobalAppearance(s.globalAppearance),
-  globalRules: normalizeGlobalRules(s.globalRules),
-  abilityDisplayMode: normalizeAbilityDisplayMode(s.abilityDisplayMode),
-  hideUnavailableConditionalActions: normalizeHideUnavailableConditionalActions(s.hideUnavailableConditionalActions),
-  hideExhaustedResourceActions: normalizeHideExhaustedResourceActions(s.hideExhaustedResourceActions),
-  showRoutedRidersInFreeAction: normalizeShowRoutedRidersInFreeAction(s.showRoutedRidersInFreeAction),
-  showRoutedModalReactions: normalizeShowRoutedModalReactions(s.showRoutedModalReactions),
-  showRoutedModalBonusActions: normalizeShowRoutedModalBonusActions(s.showRoutedModalBonusActions),
-  hideConsumableActions: normalizeHideConsumableActions(s.hideConsumableActions),
-  hideSituationalPills: normalizeHideSituationalPills(s.hideSituationalPills),
-  alignmentForceColor: normalizeAlignmentForceColor(s.alignmentForceColor),
-  sheetWidth: normalizeSheetWidth(s.sheetWidth)
+ theme,
+ light: theme === "light",
+ globalAppearance: normalizeGlobalAppearance(s.globalAppearance),
+ globalRules: normalizeGlobalRules(s.globalRules),
+ abilityDisplayMode: normalizeAbilityDisplayMode(s.abilityDisplayMode),
+ hideUnavailableConditionalActions: normalizeHideUnavailableConditionalActions(s.hideUnavailableConditionalActions),
+ hideExhaustedResourceActions: normalizeHideExhaustedResourceActions(s.hideExhaustedResourceActions),
+ showRoutedRidersInFreeAction: normalizeShowRoutedRidersInFreeAction(s.showRoutedRidersInFreeAction),
+ showRoutedModalReactions: normalizeShowRoutedModalReactions(s.showRoutedModalReactions),
+ showRoutedModalBonusActions: normalizeShowRoutedModalBonusActions(s.showRoutedModalBonusActions),
+ hideConsumableActions: normalizeHideConsumableActions(s.hideConsumableActions),
+ hideSituationalPills: normalizeHideSituationalPills(s.hideSituationalPills),
+ alignmentForceColor: normalizeAlignmentForceColor(s.alignmentForceColor),
+ sheetWidth: normalizeSheetWidth(s.sheetWidth)
  };
 }
 function parseStoredState(raw){
@@ -4278,61 +4333,61 @@ registerAppStateBackupNamespace("displayPreferences", {
  label: "Display Preferences",
  exportData: _readDisplayPrefs,
  importData(data) {
-  if (!_isPlainSessionObj(data)) return { updated: false };
-  const has = key => Object.prototype.hasOwnProperty.call(data, key);
-  const fields = [
-   ["hideExhaustedResourceActions", normalizeHideExhaustedResourceActions],
-   ["showRoutedRidersInFreeAction", normalizeShowRoutedRidersInFreeAction],
-   ["showRoutedModalReactions", normalizeShowRoutedModalReactions],
-   ["showRoutedModalBonusActions", normalizeShowRoutedModalBonusActions],
-   ["hideConsumableActions", normalizeHideConsumableActions],
-   ["hideSituationalPills", normalizeHideSituationalPills]
-  ];
-  let updated = has("reduceAnimations");
-  for (const [key, normalize] of fields) {
-   if (has(key)) {
-    app[key] = normalize(data[key]);
-    updated = true;
-   }
-  }
-  if (!updated) return { updated: false };
-  if (has("reduceAnimations")) {
-   app.globalAppearance = normalizeGlobalAppearance({
-    ...getGlobalAppearance(),
-    reduceAnimations: normalizeReduceAnimations(data.reduceAnimations)
-   });
-  }
-  return { updated: true, ..._readDisplayPrefs() };
+ if (!_isPlainSessionObj(data)) return { updated: false };
+ const has = key => Object.prototype.hasOwnProperty.call(data, key);
+ const fields = [
+ ["hideExhaustedResourceActions", normalizeHideExhaustedResourceActions],
+ ["showRoutedRidersInFreeAction", normalizeShowRoutedRidersInFreeAction],
+ ["showRoutedModalReactions", normalizeShowRoutedModalReactions],
+ ["showRoutedModalBonusActions", normalizeShowRoutedModalBonusActions],
+ ["hideConsumableActions", normalizeHideConsumableActions],
+ ["hideSituationalPills", normalizeHideSituationalPills]
+ ];
+ let updated = has("reduceAnimations");
+ for (const [key, normalize] of fields) {
+ if (has(key)) {
+ app[key] = normalize(data[key]);
+ updated = true;
+ }
+ }
+ if (!updated) return { updated: false };
+ if (has("reduceAnimations")) {
+ app.globalAppearance = normalizeGlobalAppearance({
+ ...getGlobalAppearance(),
+ reduceAnimations: normalizeReduceAnimations(data.reduceAnimations)
+ });
+ }
+ return { updated: true, ..._readDisplayPrefs() };
  },
  summarizeData: data => ({
-  hideExhaustedResourceActions: normalizeHideExhaustedResourceActions(data?.hideExhaustedResourceActions),
-  showRoutedRidersInFreeAction: normalizeShowRoutedRidersInFreeAction(data?.showRoutedRidersInFreeAction),
-  showRoutedModalReactions: normalizeShowRoutedModalReactions(data?.showRoutedModalReactions),
-  showRoutedModalBonusActions: normalizeShowRoutedModalBonusActions(data?.showRoutedModalBonusActions),
-  hideConsumableActions: normalizeHideConsumableActions(data?.hideConsumableActions),
-  hideSituationalPills: normalizeHideSituationalPills(data?.hideSituationalPills),
-  reduceAnimations: normalizeReduceAnimations(data?.reduceAnimations)
+ hideExhaustedResourceActions: normalizeHideExhaustedResourceActions(data?.hideExhaustedResourceActions),
+ showRoutedRidersInFreeAction: normalizeShowRoutedRidersInFreeAction(data?.showRoutedRidersInFreeAction),
+ showRoutedModalReactions: normalizeShowRoutedModalReactions(data?.showRoutedModalReactions),
+ showRoutedModalBonusActions: normalizeShowRoutedModalBonusActions(data?.showRoutedModalBonusActions),
+ hideConsumableActions: normalizeHideConsumableActions(data?.hideConsumableActions),
+ hideSituationalPills: normalizeHideSituationalPills(data?.hideSituationalPills),
+ reduceAnimations: normalizeReduceAnimations(data?.reduceAnimations)
  }),
  captureUndoSnapshot: _readDisplayPrefs,
  restoreUndoSnapshot(snap) {
-  const has = key => Boolean(snap && Object.prototype.hasOwnProperty.call(snap, key));
-  app.hideExhaustedResourceActions = normalizeHideExhaustedResourceActions(snap?.hideExhaustedResourceActions);
-  const optionalFields = [
-   ["showRoutedRidersInFreeAction", normalizeShowRoutedRidersInFreeAction],
-   ["showRoutedModalReactions", normalizeShowRoutedModalReactions],
-   ["showRoutedModalBonusActions", normalizeShowRoutedModalBonusActions],
-   ["hideConsumableActions", normalizeHideConsumableActions],
-   ["hideSituationalPills", normalizeHideSituationalPills]
-  ];
-  for (const [key, normalize] of optionalFields) {
-   if (has(key)) app[key] = normalize(snap[key]);
-  }
-  if (has("reduceAnimations")) {
-   app.globalAppearance = normalizeGlobalAppearance({
-    ...getGlobalAppearance(),
-    reduceAnimations: normalizeReduceAnimations(snap.reduceAnimations)
-   });
-  }
+ const has = key => Boolean(snap && Object.prototype.hasOwnProperty.call(snap, key));
+ app.hideExhaustedResourceActions = normalizeHideExhaustedResourceActions(snap?.hideExhaustedResourceActions);
+ const optionalFields = [
+ ["showRoutedRidersInFreeAction", normalizeShowRoutedRidersInFreeAction],
+ ["showRoutedModalReactions", normalizeShowRoutedModalReactions],
+ ["showRoutedModalBonusActions", normalizeShowRoutedModalBonusActions],
+ ["hideConsumableActions", normalizeHideConsumableActions],
+ ["hideSituationalPills", normalizeHideSituationalPills]
+ ];
+ for (const [key, normalize] of optionalFields) {
+ if (has(key)) app[key] = normalize(snap[key]);
+ }
+ if (has("reduceAnimations")) {
+ app.globalAppearance = normalizeGlobalAppearance({
+ ...getGlobalAppearance(),
+ reduceAnimations: normalizeReduceAnimations(snap.reduceAnimations)
+ });
+ }
  }
 });
 function buildFullLibraryExportFilename(date = null) {

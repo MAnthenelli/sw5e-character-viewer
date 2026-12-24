@@ -5985,6 +5985,13 @@ function creatorStepHasQuickFillWork(draft = _creatorDraft, stepNum = null) {
   return false;
 }
 
+let _creatorQbSeedSeq = 0;
+function _creatorFreshQuickBuildSeed() {
+  _creatorQbSeedSeq = (_creatorQbSeedSeq + 1) >>> 0;
+  const s = ((Date.now() & 0xffffffff) ^ Math.floor(Math.random() * 0x7fffffff) ^ Math.imul(_creatorQbSeedSeq, 0x9e3779b1)) >>> 0;
+  return s || 1138;
+}
+
 function applyQuickFillPageToCreatorDraft(opts = {}) {
   if (typeof quickBuildFillPage !== "function") {
     return { ok: false, error: "Quick Build engine is not loaded." };
@@ -6008,8 +6015,6 @@ function applyQuickFillPageToCreatorDraft(opts = {}) {
     _creatorDraft = res.draft;
     _creatorQbNotice = res.summary;
     _creatorQbOpen = false;
-    if (res.draft.species?.name) _creatorQbSpecies = res.draft.species.name;
-    if (res.draft.classL1?.name) _creatorQbClass = res.draft.classL1.name;
     const totLvl = creatorTotalLevel(res.draft);
     if (totLvl) _creatorQbLevel = String(totLvl);
   }
@@ -6037,9 +6042,12 @@ function applyQuickBuildToCreatorDraft(opts = {}) {
   const qbOpts = {};
   if (opts.seed !== undefined && opts.seed !== null) qbOpts.seed = opts.seed;
 
+  const reqSpecies = mode === "shortcut" ? String(opts.species || "").trim() : "";
+  const reqClass = mode === "shortcut" ? String(opts.className || "").trim() : "";
   if (mode === "shortcut") {
-    const reqSpecies = String(opts.species || "").trim();
-    const reqClass = String(opts.className || "").trim();
+    if (opts.fresh) {
+      inputDraft = createEmptyCreatorDraft();
+    }
     const hasReqLevel = opts.level !== undefined && opts.level !== null && String(opts.level).trim() !== "";
     const reqLevel = hasReqLevel ? Math.max(1, Math.min(CREATOR_MAX_LEVEL, Math.floor(Number(opts.level) || 1))) : null;
 
@@ -6095,8 +6103,10 @@ function applyQuickBuildToCreatorDraft(opts = {}) {
     _creatorDraft = completed;
     _creatorQbNotice = notice;
     _creatorQbOpen = false;
-    _creatorQbSpecies = completed.species?.name || "";
-    _creatorQbClass = completed.classL1?.name || "";
+    if (mode === "shortcut") {
+      _creatorQbSpecies = reqSpecies;
+      _creatorQbClass = reqClass;
+    }
     _creatorQbLevel = String(totLvl);
   }
   return { ok: true, draft: completed, notice };
@@ -6165,7 +6175,7 @@ function _ensureCreatorModal() {
   closeBtn.id = "closeCreator";
   closeBtn.className = "dialogClose";
   closeBtn.setAttribute("aria-label", "Close character creator");
-  closeBtn.textContent = "×";
+  closeBtn.append(createDialogCloseIcon());
   headerRight.append(prereqSlot, closeBtn);
   header.append(headLeft, headerRight);
 
@@ -6248,11 +6258,11 @@ function _ensureCreatorModal() {
   });
   quickFillPageBtn.addEventListener("click", () => {
     closeQfMenu();
-    _runCreatorQuickBuildAsync({ mode: "page", step: _creatorDraft.step });
+    _runCreatorQuickBuildAsync({ mode: "page", step: _creatorDraft.step, seed: _creatorFreshQuickBuildSeed() });
   });
   autoCompleteBtn.addEventListener("click", () => {
     closeQfMenu();
-    _runCreatorQuickBuildAsync({ mode: "remaining" });
+    _runCreatorQuickBuildAsync({ mode: "remaining", seed: _creatorFreshQuickBuildSeed() });
   });
   cancelBtn.addEventListener("click", () => dlg.close());
   backBtn.addEventListener("click", () => {
@@ -6736,7 +6746,7 @@ function _renderStep1IdentityAndSpecies(body) {
     .map(s => s.name)
     .filter(Boolean)
     .sort((a, b) => a.localeCompare(b));
-  const qbSpCur = _creatorQbSpecies || _creatorDraft.species?.name || "";
+  const qbSpCur = _creatorQbSpecies || "";
   const qbSpPicker = _createCreatorChoicePicker({
     id: "creatorQbSpecies",
     ariaLabel: "Quick Build species",
@@ -6761,7 +6771,7 @@ function _renderStep1IdentityAndSpecies(body) {
     .map(c => c.name)
     .filter(Boolean)
     .sort((a, b) => a.localeCompare(b));
-  const qbClsCur = _creatorQbClass || _creatorDraft.classL1?.name || "";
+  const qbClsCur = _creatorQbClass || "";
   const qbClsPicker = _createCreatorChoicePicker({
     id: "creatorQbClass",
     ariaLabel: "Quick Build class",
@@ -6820,7 +6830,8 @@ function _renderStep1IdentityAndSpecies(body) {
       mode: "shortcut",
       species: qbSpCur,
       className: qbClsCur,
-      level: qbLvlSel.value
+      level: qbLvlSel.value,
+      seed: _creatorFreshQuickBuildSeed()
     });
   });
 
@@ -6830,13 +6841,13 @@ function _renderStep1IdentityAndSpecies(body) {
   qbRandBtn.disabled = _creatorQbBusy;
   qbRandBtn.textContent = "Randomize";
   qbRandBtn.addEventListener("click", () => {
-    const seed = ((Date.now() & 0xffffffff) ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
     _runCreatorQuickBuildAsync({
       mode: "shortcut",
+      fresh: true,
       species: qbSpCur,
       className: qbClsCur,
       level: qbLvlSel.value,
-      seed: seed || 1138
+      seed: _creatorFreshQuickBuildSeed()
     });
   });
 
@@ -9992,7 +10003,7 @@ function _renderStep5PowersAndOptions(body) {
         chip.className = "pickerChip is-selected";
         chip.dataset.removePower = nm;
         chip.setAttribute("aria-label", "Remove " + nm);
-        chip.textContent = nm + " ×";
+        chip.append(document.createTextNode(nm), createDialogCloseIcon());
         chip.addEventListener("click", () => {
           toggleCreatorPower(_creatorDraft, nm, bucket);
           rerenderStep5();
@@ -11137,7 +11148,8 @@ function _renderStep6GearAndReview(body) {
         chip.type = "button";
         chip.className = "pickerChip is-selected";
         chip.dataset.cartItem = ce.name;
-        chip.textContent = ce.qty + "× " + ce.name + " (" + ce.cost.toLocaleString() + " cr) ×";
+        chip.setAttribute("aria-label", "Remove " + ce.name + " from cart");
+        chip.append(document.createTextNode(ce.qty + "× " + ce.name + " (" + ce.cost.toLocaleString() + " cr)"), createDialogCloseIcon());
         chip.addEventListener("click", () => {
           if (ce.kind === "pack") adjustCreatorShopPack(_creatorDraft, ce.name, -1);
           else adjustCreatorShopItem(_creatorDraft, ce.name, -1);

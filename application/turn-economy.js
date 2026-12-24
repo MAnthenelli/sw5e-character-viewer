@@ -115,6 +115,8 @@ function _teNormalizeSlot(slot) {
   if (raw === "dodge") return "dodge";
   if (raw === "leveledpower" || raw === "leveled_power") return "leveledPower";
   if (raw === "bonuspower" || raw === "bonus_power") return "bonusPower";
+  if (raw === "lair" || raw === "lairaction" || raw === "lair_action" || raw === "lair-action") return "lair";
+  if (raw === "movement" || raw === "move") return "movement";
   if (raw === "special" || raw === "free" || raw === "no action" || raw === "noaction" || raw === "combat.special") return "special";
   return "";
 }
@@ -231,6 +233,8 @@ function createDefaultTurnEconomy(reactionUsed = false) {
     dashed: false,
     disengaged: false,
     dodging: false,
+    movementUsedFeet: 0,
+    lairActionUsed: false,
     readiedAction: null,
     freeInterruptsUsedTurn: {},
     freeInterruptsUsedRound: {}
@@ -287,6 +291,8 @@ function normalizeTurnEconomy(raw, fallbackReactionUsed = false) {
     dashed: dashCount > 0,
     disengaged: Boolean(src.disengaged),
     dodging: Boolean(src.dodging),
+    movementUsedFeet: _teInt(src.movementUsedFeet, 0, 0),
+    lairActionUsed: Boolean(src.lairActionUsed),
     readiedAction: normalizeReadiedAction(src.readiedAction),
     freeInterruptsUsedTurn: cleanCountMap(src.freeInterruptsUsedTurn),
     freeInterruptsUsedRound: cleanCountMap(src.freeInterruptsUsedRound)
@@ -295,6 +301,10 @@ function normalizeTurnEconomy(raw, fallbackReactionUsed = false) {
   if (Object.keys(specialSpent).length) out.specialReactionsSpentByPool = specialSpent;
   const freeOiSpent = cleanCountMap(src.freeObjectInteractionsUsed);
   if (Object.keys(freeOiSpent).length) out.freeObjectInteractionsUsed = freeOiSpent;
+  if (Array.isArray(src.usedCadenceGroupsThisTurn)) {
+    const cleanCad = Array.from(new Set(src.usedCadenceGroupsThisTurn.map(s => String(s || "").trim()).filter(Boolean)));
+    if (cleanCad.length) out.usedCadenceGroupsThisTurn = cleanCad;
+  }
 
   if (typeof src.multiattackBranchId === "string" && src.multiattackBranchId.trim()) {
     out.multiattackBranchId = src.multiattackBranchId.trim();
@@ -321,6 +331,10 @@ function resetActorTurnEconomyPure(rawTurnEconomy = null, opts = {}) {
   const hasPrevReaction = Boolean(prev.reactionUsed || prev.reactionsSpentThisRound > 0);
   const preserveReaction = Boolean(opts?.preserveInitiativeReaction && hasPrevReaction);
   const next = createDefaultTurnEconomy(Boolean(preserveReaction && prev.reactionUsed));
+  next.movementUsedFeet = 0;
+  if (opts?.preserveLairAction) {
+    next.lairActionUsed = Boolean(prev.lairActionUsed);
+  }
   if (preserveReaction) {
     next.reactionsSpentThisRound = Math.max(prev.reactionUsed ? 1 : 0, prev.reactionsSpentThisRound || 0);
     next.lastReactionTurnStamp = prev.lastReactionTurnStamp || "";
@@ -2547,6 +2561,7 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
   const dashCount = _teInt(te.dashCount, te.dashed ? 1 : 0, 0);
   const dashMult = 1 + dashCount;
   const defaultImmobilized = Boolean(lockedOut);
+  const movementUsedFeet = Math.max(0, _teInt(te.movementUsedFeet, 0, 0));
   let movement = { walk: 30, base: 30, effective: defaultImmobilized ? 0 : (30 * dashMult + te.bonusMoveFeet), bonusMoveFeet: te.bonusMoveFeet, noOpportunityAttacksMoveFeet: te.noOpportunityAttacksMoveFeet, dashCount, dashed: dashCount > 0, disengaged: te.disengaged, immobilized: defaultImmobilized, prone: Boolean(condState?.prone || activeCondKeys.has("prone")), slowedLevel: Number(condState?.slowedLevel || 0) };
   if (profile && typeof speedBreakdown === "function") {
     try {
@@ -2570,6 +2585,10 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
       };
     } catch {}
   }
+  const remainingFeet = Math.max(0, movement.effective - movementUsedFeet);
+  movement.usedFeet = movementUsedFeet;
+  movement.remainingFeet = remainingFeet;
+  movement.maxFeet = movement.effective;
 
   const multiattackSpec = resolveActorMultiattackSpec(profile);
   const multiattackState = resolveActorMultiattackState(profile, te);
@@ -2659,6 +2678,9 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
     disengaged: te.disengaged,
     dodging,
     dodgeSuppressed,
+    movementUsedFeet,
+    movementRemainingFeet: remainingFeet,
+    lairActionUsed: Boolean(te.lairActionUsed),
     readiedAction: resolvedReadiedAction,
     readiedActionDissipated,
     multiattackSpec,
@@ -2882,6 +2904,26 @@ function spendActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
   } else if (normSlot === "bonusPower") {
     te.bonusPowerCast = true;
     if (opts.castLevel >= 1) te.leveledTurnPowerCast = true;
+  } else if (normSlot === "lair") {
+    if (te.lairActionUsed && opts.force !== true) {
+      return { ok: false, reason: "already-used", slot: "lair", turnEconomy: te };
+    }
+    te.lairActionUsed = true;
+  } else if (normSlot === "movement") {
+    const rawFeet = opts.feet !== undefined && opts.feet !== null ? Number(opts.feet) : NaN;
+    if (!Number.isFinite(rawFeet) || Math.trunc(rawFeet) <= 0) {
+      return { ok: false, reason: "invalid-movement-feet", slot: "movement", turnEconomy: te };
+    }
+    const addFeet = Math.trunc(rawFeet);
+    const prevUsed = Math.max(0, _teInt(te.movementUsedFeet, 0, 0));
+    const hasMax = opts.maxFeet !== undefined && opts.maxFeet !== null && Number.isFinite(Number(opts.maxFeet)) && Number(opts.maxFeet) >= 0;
+    const maxFeet = hasMax ? Math.floor(Number(opts.maxFeet)) : Infinity;
+    if (hasMax && opts.force !== true && prevUsed >= maxFeet) {
+      return { ok: false, reason: "movement-exhausted", slot: "movement", movementUsedFeet: prevUsed, turnEconomy: te };
+    }
+    const nextFeet = hasMax && opts.force !== true ? Math.min(maxFeet, prevUsed + addFeet) : (prevUsed + addFeet);
+    te.movementUsedFeet = nextFeet;
+    return { ok: true, slot: "movement", spentFeet: nextFeet - prevUsed, movementUsedFeet: nextFeet, turnEconomy: te };
   }
 
   return { ok: true, slot: normSlot, turnEconomy: te };
@@ -3039,7 +3081,96 @@ function refundActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
     te.dodging = false;
     return { ok: true, slot: "dodge", turnEconomy: te };
   }
+  if (normSlot === "lair") {
+    if (!te.lairActionUsed) return { ok: false, reason: "nothing-to-refund", slot: "lair", turnEconomy: te };
+    te.lairActionUsed = false;
+    return { ok: true, slot: "lair", turnEconomy: te };
+  }
+  if (normSlot === "movement") {
+    const prevUsed = Math.max(0, _teInt(te.movementUsedFeet, 0, 0));
+    if (prevUsed <= 0) return { ok: false, reason: "nothing-to-refund", slot: "movement", turnEconomy: te };
+    if (opts.feet !== undefined && opts.feet !== null) {
+      const refFeet = Math.max(0, _teInt(opts.feet, 0, 0));
+      te.movementUsedFeet = Math.max(0, prevUsed - refFeet);
+      return { ok: true, slot: "movement", refundedFeet: prevUsed - te.movementUsedFeet, movementUsedFeet: te.movementUsedFeet, turnEconomy: te };
+    }
+    te.movementUsedFeet = 0;
+    return { ok: true, slot: "movement", refundedFeet: prevUsed, movementUsedFeet: 0, turnEconomy: te };
+  }
+  if (normSlot === "specialReaction") {
+    const poolId = String(opts.poolId || "").trim();
+    if (!poolId) return { ok: false, reason: "missing-pool-id", slot: "specialReaction", turnEconomy: te };
+    const prevMap = _teIsPlainObj(te.specialReactionsSpentByPool) ? te.specialReactionsSpentByPool : null;
+    const prevPoolSpent = prevMap ? _teInt(prevMap[poolId], 0, 0) : 0;
+    if (prevPoolSpent <= 0) return { ok: false, reason: "nothing-to-refund", slot: "specialReaction", poolId, turnEconomy: te };
+    const nextPoolSpent = Math.max(0, prevPoolSpent - 1);
+    if (nextPoolSpent === 0) {
+      delete prevMap[poolId];
+      if (!Object.keys(prevMap).length) delete te.specialReactionsSpentByPool;
+    } else {
+      prevMap[poolId] = nextPoolSpent;
+    }
+    const anySpecialLeft = _teIsPlainObj(te.specialReactionsSpentByPool)
+      ? Object.values(te.specialReactionsSpentByPool).some(v => _teInt(v, 0, 0) > 0)
+      : false;
+    const stdSpent = Math.max(te.reactionUsed ? 1 : 0, _teInt(te.reactionsSpentThisRound, 0, 0));
+    if (stdSpent === 0 && !anySpecialLeft) te.lastReactionTurnStamp = "";
+    return { ok: true, slot: "specialReaction", poolId, turnEconomy: te };
+  }
   return { ok: false, reason: "invalid-slot", slot: normSlot || rawSlot, turnEconomy: te };
+}
+
+function setActorTurnSlotRemainingPure(rawTurnEconomy, slot, targetRemaining, opts = {}) {
+  const normSlot = _teNormalizeSlot(slot);
+  const currentRem = Math.max(0, _teInt(opts.currentRemaining, 0, 0));
+  const maxRem = Math.max(currentRem, _teInt(opts.maxRemaining, currentRem, 1));
+  const clampedTarget = Math.max(0, Math.min(maxRem, _teInt(targetRemaining, currentRem, 0)));
+  const te = opts.mutateInPlace && _teIsPlainObj(rawTurnEconomy)
+    ? Object.assign(rawTurnEconomy, normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy.reactionUsed)))
+    : normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy?.reactionUsed));
+  const delta = clampedTarget - currentRem;
+  if (delta === 0) return { ok: false, reason: "unchanged", slot: normSlot || slot, remaining: currentRem, turnEconomy: te };
+  const steps = Math.abs(delta);
+  const stepOpts = Object.assign({}, opts, { mutateInPlace: true });
+  delete stepOpts.currentRemaining;
+  delete stepOpts.maxRemaining;
+  let lastRes = { ok: true, slot: normSlot || slot, turnEconomy: te };
+  for (let i = 0; i < steps; i++) {
+    const res = delta < 0
+      ? spendActorTurnSlotPure(te, normSlot || slot, stepOpts)
+      : refundActorTurnSlotPure(te, normSlot || slot, stepOpts);
+    if (!res.ok) {
+      if (i === 0) return res;
+      break;
+    }
+    lastRes = res;
+  }
+  return Object.assign({}, lastRes, { remaining: clampedTarget, turnEconomy: te });
+}
+
+function setActorMovementUsedPure(rawTurnEconomy, feet, opts = {}) {
+  const te = opts.mutateInPlace && _teIsPlainObj(rawTurnEconomy)
+    ? Object.assign(rawTurnEconomy, normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy.reactionUsed)))
+    : normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy?.reactionUsed));
+  const prevFeet = Math.max(0, _teInt(te.movementUsedFeet, 0, 0));
+  let nextFeet = Math.max(0, _teInt(feet, 0, 0));
+  if (opts.maxFeet !== undefined && opts.maxFeet !== null && Number.isFinite(Number(opts.maxFeet)) && Number(opts.maxFeet) >= 0) {
+    nextFeet = Math.min(Math.floor(Number(opts.maxFeet)), nextFeet);
+  }
+  const changed = nextFeet !== prevFeet;
+  te.movementUsedFeet = nextFeet;
+  return { ok: true, changed, slot: "movement", previousFeet: prevFeet, movementUsedFeet: nextFeet, turnEconomy: te };
+}
+
+function adjustActorMovementUsedPure(rawTurnEconomy, deltaFeet, opts = {}) {
+  const te = normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy?.reactionUsed));
+  const prevFeet = Math.max(0, _teInt(te.movementUsedFeet, 0, 0));
+  const delta = Number.isFinite(Number(deltaFeet)) ? Math.trunc(Number(deltaFeet)) : 0;
+  return setActorMovementUsedPure(
+    opts.mutateInPlace ? rawTurnEconomy : te,
+    prevFeet + delta,
+    opts
+  );
 }
 
 /* ---------- 7. Player Initiative Mode State-Transition Orchestrator ---------- */
@@ -3831,6 +3962,359 @@ function _normalizeCheckTarget(target) {
  }
  return null;
 }
+function actorCreatureTypes(profile, session = null) {
+ const types = new Set();
+ const defEff = resolveDefenseEffects(profile, session);
+ for (const br of (defEff?.biologyRules || [])) {
+  const k = String(br?.kind || "").trim().toLowerCase();
+  if (k === "droid" || k === "construct") types.add(k);
+ }
+ const sp = speciesRecord(profile?.species);
+ for (const e of (sp?.effects || [])) {
+  if (e && e.type === "biologyRule") {
+   const k = String(e.kind || "").trim().toLowerCase();
+   if (k === "droid" || k === "construct") types.add(k);
+  }
+ }
+ const rawTypeStr = [
+  profile?.statblock?.creatureType,
+  profile?.statblock?.type,
+  profile?.creatureType
+ ].filter(Boolean).join(" ").toLowerCase();
+ if (rawTypeStr) {
+  for (const tok of rawTypeStr.split(/[^a-z]+/).filter(Boolean)) {
+   types.add(tok);
+  }
+ }
+ if (!types.size && !profile?.isStatblock) types.add("humanoid");
+ return [...types];
+}
+function powerBiologyEligibleForSelf(power, profile, session = null) {
+ if (!power || typeof power !== "object") return false;
+ const targetTypes = Array.isArray(power.targetCreatureTypes)
+  ? power.targetCreatureTypes.map(t => String(t || "").trim().toLowerCase()).filter(Boolean)
+  : [];
+ const excludeTypes = Array.isArray(power.excludeCreatureTypes)
+  ? power.excludeCreatureTypes.map(t => String(t || "").trim().toLowerCase()).filter(Boolean)
+  : [];
+ if (!targetTypes.length && !excludeTypes.length) return true;
+ const actorTypes = new Set(actorCreatureTypes(profile, session));
+ if (targetTypes.length && !targetTypes.some(t => actorTypes.has(t))) return false;
+ if (excludeTypes.length && excludeTypes.some(t => actorTypes.has(t))) return false;
+ return true;
+}
+function powerConcentrationStatus(power, profile, session = null) {
+ const requiresConcentration = Boolean(power && (typeof power === "object" ? (power.concentration || power.requiresConcentration) : false));
+ const sess = (session && typeof session === "object") ? session : {};
+ const activeConcentrations = [sess.concentration, sess.concentration2]
+  .map(v => String(v || "").trim())
+  .filter(Boolean);
+ const castEff = resolveCastingEffects(profile, sess);
+ const maxConcurrentConcentration = Math.max(1, Number(castEff?.maxConcurrentConcentration) || 1);
+ const pKey = normalizeName(typeof power === "object" ? (power?.name || "") : String(power || ""));
+ const alreadyConcentratingThis = Boolean(pKey && activeConcentrations.some(c => normalizeName(c) === pKey));
+ const willReplaceConcentration = Boolean(
+  requiresConcentration &&
+  !alreadyConcentratingThis &&
+  activeConcentrations.length >= maxConcurrentConcentration
+ );
+ const replacedConcentration = willReplaceConcentration ? (activeConcentrations[0] || "") : "";
+ return {
+  requiresConcentration,
+  activeConcentrations,
+  maxConcurrentConcentration,
+  willReplaceConcentration,
+  replacedConcentration
+ };
+}
+
+function _teCastingPeriodEligible(castingPeriod, activeTe, canReactNow) {
+ const cp = String(castingPeriod || "Action").trim().toLowerCase().replace(/\s+/g, "");
+ if (cp === "reaction") return Boolean(canReactNow);
+ if (!activeTe) return true;
+ if (cp === "action" || cp === "1action") return !Boolean(activeTe.actionUsed);
+ if (cp === "bonusaction" || cp === "bonus" || cp === "1bonusaction") return !Boolean(activeTe.bonusUsed);
+ if (cp === "free" || cp === "special") return true;
+ return false;
+}
+function _teMatchCheckEffectEntry(e, ctxInfo, profile, sess, castLevel, choiceCfg) {
+ if (!e || typeof e !== "object") return null;
+ const { kind, canonSkill, normSkill, normActiveAb, normDefaultAb, trainingRank, modOf } = ctxInfo;
+ if (e.type === "conditionalCheckMod") {
+  const mode = String(e.mode || "note").trim();
+  if (mode === "disadvantage") return null;
+  const matchesAll = e.skills === "all";
+  const matchesSkill = kind === "skill" && Array.isArray(e.skills) && e.skills.some(s => normalizeName(s) === normSkill);
+  const matchesSingleAb = !e.skills && e.ability && (normalizeName(e.ability) === normActiveAb || normalizeName(e.ability) === normDefaultAb);
+  const matchesMultiAb = !e.skills && Array.isArray(e.abilities) && e.abilities.some(a => normalizeName(a) === normActiveAb || normalizeName(a) === normDefaultAb);
+  if (!matchesAll && !matchesSkill && !matchesSingleAb && !matchesMultiAb) return null;
+  let scaledDie = "";
+  let scaledNum = NaN;
+  if (e.castScaling && typeof e.castScaling === "object") {
+   const sv = resolveCastScalingValues(e.castScaling, castLevel, profile);
+   if (sv && typeof sv === "object") {
+    if (sv.die) scaledDie = String(sv.die).trim();
+    else if (sv.value !== undefined && sv.value !== null) {
+     const sn = Number(sv.value);
+     if (Number.isFinite(sn)) scaledNum = sn;
+     else scaledDie = String(sv.value).trim();
+    }
+   }
+  }
+  let val = Number.isFinite(scaledNum) ? scaledNum : (Number.isFinite(e.value) ? Number(e.value) : null);
+  const fName = e.valueFormula || e.bonusFormula || "";
+  if (mode === "bonus" && fName) {
+   if (fName === "halfForceMod") val = Math.max(1, Math.floor(Math.max(modOf("Wisdom"), modOf("Charisma")) / 2));
+   else if (fName === "wisChaMod") val = Math.max(1, modOf("Wisdom"), modOf("Charisma"));
+   else if (fName === "strMod") val = modOf("Strength");
+   else if (fName === "caMod") val = Math.max(1, modOf(scholarCriticalAnalysisAbility(profile, sess)));
+   else if (fName === "halfCaMod") val = Math.max(1, Math.floor(Math.max(1, modOf(scholarCriticalAnalysisAbility(profile, sess))) / 2));
+  }
+  let die = "";
+  if (mode === "die") {
+   const rawD = scaledDie || (e.value ? String(e.value) : "");
+   let sd = rawD ? resolveScaledDieValue(rawD, e.scaling, e.source, profile) : "";
+   if (sd && sd.includes("{supDie}")) sd = sd.replaceAll("{supDie}", superiorityStats(profile, sess)?.size || "d4");
+   die = sd ? _interp(sd, profile, sess, _effectInterpOpts(e)).trim() : "";
+   val = null;
+  }
+  let condTxt = "";
+  if (e.scaledCondition || e.condition) {
+   const baseCond = e.scaledCondition || e.condition || "";
+   condTxt = e.castScaling ? formatCastScaledText(baseCond, e.castScaling, castLevel, profile) : String(baseCond);
+   if (condTxt.includes("{supDie}")) condTxt = condTxt.replaceAll("{supDie}", superiorityStats(profile, sess)?.size || "d4");
+   condTxt = _interp(condTxt, profile, sess, _effectInterpOpts(e)).trim();
+  }
+  const choicePrefix = String(e.when?.choicePrefix || "").trim();
+  let choiceOption = "";
+  if (choicePrefix && Array.isArray(choiceCfg?.options)) {
+   const pLow = choicePrefix.toLowerCase();
+   const hitOpt = choiceCfg.options.find(o => String(o || "").trim().toLowerCase().startsWith(pLow));
+   if (!hitOpt) return null;
+   choiceOption = String(hitOpt);
+  }
+  const pillLabel = mode === "advantage" ? "Advantage"
+   : mode === "noDisadvantage" ? "No disadvantage"
+   : mode === "expertise" ? "Expertise"
+   : mode === "die" ? (die ? (/^[+\-\u2212]/.test(die) ? die : ("+" + die)) : "Bonus die")
+   : mode === "bonus" ? (Number.isFinite(val) ? _fmtSaveSignedTerm(val) : "Bonus")
+   : (condTxt || "Effect");
+  return {
+   mode,
+   value: Number.isFinite(val) ? Math.trunc(val) : null,
+   die,
+   condition: condTxt,
+   isUnconditional: !condTxt,
+   choicePrefix,
+   choiceOption,
+   pillLabel,
+   castScaling: e.castScaling || null,
+   scaling: e.scaling || null,
+   rawValue: e.value ?? null
+  };
+ }
+ if (e.type === "proficiency" && (e.kind === "skill" || e.kind === "skillOrTool") && Number(e.rank) >= 2) {
+  if (kind !== "skill" || trainingRank < 1 || trainingRank >= 2) return null;
+  if (e.target === "$choice") {
+   const optsList = Array.isArray(choiceCfg?.options) ? choiceCfg.options : [];
+   const hitOpt = optsList.find(o => normalizeName(o) === normSkill);
+   if (!hitOpt) return null;
+   return {
+    mode: "expertise",
+    value: null,
+    die: "",
+    condition: "",
+    isUnconditional: true,
+    choicePrefix: "",
+    choiceOption: String(hitOpt),
+    pillLabel: "Expertise",
+    castScaling: null,
+    scaling: null,
+    rawValue: null
+   };
+  }
+  if (normalizeName(e.target) === normSkill) {
+   return {
+    mode: "expertise",
+    value: null,
+    die: "",
+    condition: "",
+    isUnconditional: true,
+    choicePrefix: "",
+    choiceOption: "",
+    pillLabel: "Expertise",
+    castScaling: null,
+    scaling: null,
+    rawValue: null
+   };
+  }
+ }
+ return null;
+}
+function _resolveCheckCastablePowers(profile, sess, ctxInfo, allEff) {
+ const out = [];
+ if (ctxInfo.cond?.incapacitated) return out;
+ const known = knownPowerRecords(profile, "", sess);
+ if (!Array.isArray(known) || !known.length) return out;
+ const activeEffNames = new Set(
+  (sess.effects || [])
+   .filter(ef => ef && ef.active !== false && ef.name)
+   .map(ef => normalizeName(ef.name))
+ );
+ for (const c of [sess.concentration, sess.concentration2]) {
+  if (c) activeEffNames.add(normalizeName(c));
+ }
+ for (const ef of (allEff || [])) {
+  if (ef?.source?.kind === "activePower" && ef.source?.name) {
+   activeEffNames.add(normalizeName(ef.source.name));
+  }
+ }
+ for (const power of known) {
+  if (!power || typeof power !== "object" || !power.name) continue;
+  const tScope = String(power.targetScope || "").trim();
+  if (tScope && tScope !== "self" && tScope !== "selfOrAllies" && tScope !== "selfAndAllies") continue;
+  if (power.effects?.targetDebuff === true) continue;
+  const pKey = normalizeName(power.name);
+  if (!pKey || activeEffNames.has(pKey)) continue;
+  if (!powerBiologyEligibleForSelf(power, profile, sess)) continue;
+  if (!_teCastingPeriodEligible(power.castingPeriod, ctxInfo.activeTe, ctxInfo.canReactNow)) continue;
+  const aes = Array.isArray(power.activeEffects) ? power.activeEffects : [];
+  if (!aes.length) continue;
+  const castOptsAll = powerCastOptions(profile, sess, power) || [];
+  const legalOpts = castOptsAll.filter(o => o && !o.disabled);
+  if (!legalOpts.length) continue;
+  const isInnateOnly = legalOpts.every(o => Boolean(o.isInnateAtWill || o.freeCastId));
+  const focusStatus = castingFocusStatus(profile, sess, power, { isInnateOnly });
+  if (focusStatus?.blocked) continue;
+  const defaultOpt = legalOpts[0];
+  const defaultCastLevel = Number.isFinite(Number(defaultOpt.level)) ? Number(defaultOpt.level) : (Number(power.level) || 0);
+  const choiceKind = String(power.effects?.choiceKind || "").trim();
+  const choiceCfg = choiceKind ? powerChoiceConfig(choiceKind, profile, sess) : null;
+  const projectedEffects = [];
+  const matchingChoices = [];
+  for (const ae of aes) {
+   const m = _teMatchCheckEffectEntry(ae, ctxInfo, profile, sess, defaultCastLevel, choiceCfg);
+   if (!m) continue;
+   projectedEffects.push(m);
+   if (m.choiceOption && !matchingChoices.includes(m.choiceOption)) matchingChoices.push(m.choiceOption);
+  }
+  if (!projectedEffects.length) continue;
+  const concInfo = powerConcentrationStatus(power, profile, sess);
+  const summaryParts = [...new Set(projectedEffects.map(pe => pe.pillLabel).filter(Boolean))];
+  out.push({
+   id: "castPower:" + _slugifyRuleId(power.name),
+   name: power.name,
+   powerType: power.type || "Force",
+   level: Number(power.level) || 0,
+   castingPeriod: power.castingPeriod || "Action",
+   castingPeriodText: power.castingPeriodText || power.castingPeriod || "1 action",
+   targetScope: tScope || "self",
+   castOptions: legalOpts,
+   defaultCastOption: defaultOpt,
+   castLevel: defaultCastLevel,
+   pointCost: Number(defaultOpt.cost) || 0,
+   freeCastId: defaultOpt.freeCastId || null,
+   isInnateAtWill: Boolean(defaultOpt.isInnateAtWill),
+   requiresConcentration: concInfo.requiresConcentration,
+   willReplaceConcentration: concInfo.willReplaceConcentration,
+   replacedConcentration: concInfo.replacedConcentration,
+   choiceKind,
+   choiceLabel: choiceCfg?.label || "",
+   choiceOptions: matchingChoices,
+   defaultChoice: matchingChoices[0] || "",
+   projectedEffects,
+   effectSummary: summaryParts.join(", "),
+   source: { kind: "power", name: power.name, detail: (power.type || "Force") + ((Number(power.level) || 0) > 0 ? (" L" + power.level) : " At-Will") }
+  });
+ }
+ return out;
+}
+function _resolveCheckActionGrants(profile, sess, ctxInfo, grantedActions, existingTriggerIds) {
+ const out = [];
+ if (ctxInfo.cond?.incapacitated || !Array.isArray(grantedActions) || !grantedActions.length) return out;
+ const activeEffNames = new Set(
+  (sess.effects || [])
+   .filter(ef => ef && ef.active !== false && ef.name)
+   .map(ef => normalizeName(ef.name))
+ );
+ for (const c of [sess.concentration, sess.concentration2]) {
+  if (c) activeEffNames.add(normalizeName(c));
+ }
+ const candidates = [];
+ for (const ga of grantedActions) {
+  if (!ga || typeof ga !== "object" || !ga.id) continue;
+  if (existingTriggerIds.has(ga.id)) continue;
+  if (ga.source?.kind === "power" || ga.source?.kind === "activePower") continue;
+  const tScope = String(ga.targetScope || "").trim();
+  if (tScope === "hostile" || tScope === "none") continue;
+  const rawToggle = ga.toggleEffect || ga.grant?.toggleEffect || null;
+  const hasResourceOrConc = Boolean(
+   ga.cost?.pool || ga.cost?.resourceId || ga.resourceId || ga.grant?.resourceId || ga.linkedRes || rawToggle?.concentration
+  );
+  if (!hasResourceOrConc) continue;
+  const toggleName = String(rawToggle?.name || ga.activeEffect || ga.grant?.activeEffect || "").trim();
+  if (!toggleName) continue;
+  const tKey = normalizeName(toggleName);
+  if (!tKey || activeEffNames.has(tKey)) continue;
+  if (!_teCastingPeriodEligible(ga.zone, ctxInfo.activeTe, ctxInfo.canReactNow)) continue;
+  const needAmt = Math.max(1, Number(ga.cost?.amount) || 1);
+  const canAfford = ga.bypassResources
+   ? true
+   : (ga.remaining !== null && ga.remaining !== undefined
+    ? (ga.remaining >= needAmt || Boolean(ga.usingFallbackCost && ga.fallbackAffordable))
+    : Boolean(ga.available || ga.zoneBlocked));
+  if (!canAfford) continue;
+  candidates.push({ ga, toggleName, tKey });
+ }
+ if (!candidates.length) return out;
+ const simEffects = [
+  ...(Array.isArray(sess.effects) ? sess.effects : []),
+  ...candidates.map(c => ({ name: c.toggleName, active: true, targetScope: "self", _checkGrantProbe: true }))
+ ];
+ const simSess = { ...sess, effects: simEffects };
+ const simAll = collectCharacterEffects(profile, simSess);
+ for (const { ga, toggleName, tKey } of candidates) {
+  const projectedEffects = [];
+  for (const e of simAll) {
+   if (!e || typeof e !== "object") continue;
+   const rawWhenAe = e.when?.activeEffect;
+   const whenAeMatch = Array.isArray(rawWhenAe)
+    ? rawWhenAe.some(v => normalizeName(v) === tKey)
+    : normalizeName(rawWhenAe) === tKey;
+   if (!whenAeMatch) continue;
+   const m = _teMatchCheckEffectEntry(e, ctxInfo, profile, sess, 0, null);
+   if (m) projectedEffects.push(m);
+  }
+  if (!projectedEffects.length) continue;
+  const concInfo = powerConcentrationStatus(
+   { name: toggleName, concentration: Boolean((ga.toggleEffect || ga.grant?.toggleEffect)?.concentration) },
+   profile,
+   sess
+  );
+  const summaryParts = [...new Set(projectedEffects.map(pe => pe.pillLabel).filter(Boolean))];
+  out.push({
+   id: "checkGrant:" + _slugifyRuleId(ga.id || ga.name),
+   grantId: ga.id,
+   name: ga.name,
+   summary: ga.summary || "",
+   zone: ga.zone || "free",
+   toggleEffectName: toggleName,
+   toggleEffect: (ga.toggleEffect || ga.grant?.toggleEffect) ? { ...(ga.toggleEffect || ga.grant?.toggleEffect) } : null,
+   cost: ga.cost || null,
+   resourceId: ga.linkedRes?.id || ga.cost?.resourceId || ga.resourceId || ga.grant?.resourceId || null,
+   remainingUses: ga.remaining ?? null,
+   maxUses: ga.max ?? null,
+   canAfford: true,
+   requiresConcentration: concInfo.requiresConcentration,
+   willReplaceConcentration: concInfo.willReplaceConcentration,
+   replacedConcentration: concInfo.replacedConcentration,
+   projectedEffects,
+   effectSummary: summaryParts.join(", "),
+   source: _cloneSource(ga.source, ga.name || "Feature")
+  });
+ }
+ return out;
+}
 function resolveCheckModalContext(profile, session = null, target = null, opts = {}) {
  if (!profile || typeof profile !== "object") return null;
  const normTarget = _normalizeCheckTarget(target);
@@ -4154,7 +4638,8 @@ function resolveCheckModalContext(profile, session = null, target = null, opts =
  }
  const preRollTriggers = [], postRollTriggers = [], reactionTriggers = [];
  const mathKeys = ["bonusDie", "bonusFlat", "bonusAbility", "swapAbility", "grantAdvantage", "grantDisadvantage", "modifierMode", "value", "ability", "die"];
- for (const ga of resolveGrantedActions(profile, sess)) {
+ const grantedActionsList = resolveGrantedActions(profile, sess);
+ for (const ga of grantedActionsList) {
   if (!ga || typeof ga !== "object") continue;
   const evs = Array.isArray(ga.triggerEvents) ? ga.triggerEvents : [];
   const hasOnCheck = evs.includes("onCheck");
@@ -4242,6 +4727,15 @@ function resolveCheckModalContext(profile, session = null, target = null, opts =
    source: _cloneSource(cn.sourceObj, cn.source)
   });
  }
+ const activeTe = (options.turnEconomy && typeof options.turnEconomy === "object")
+  ? options.turnEconomy
+  : (sess.playerCombat?.active && sess.playerCombat?.turnEconomy && typeof sess.playerCombat.turnEconomy === "object"
+   ? sess.playerCombat.turnEconomy
+   : (sess.turnEconomy && typeof sess.turnEconomy === "object" ? sess.turnEconomy : null));
+ const checkCtxInfo = { kind, canonSkill, normSkill, activeAbility, defaultAbility, normActiveAb, normDefaultAb, trainingRank, prof, cond, canReactNow, activeTe, modOf };
+ const existingTriggerIds = new Set([...preRollTriggers, ...postRollTriggers, ...reactionTriggers].map(t => t?.id).filter(Boolean));
+ const castablePowers = _resolveCheckCastablePowers(profile, sess, checkCtxInfo, allEff);
+ const checkActionGrants = _resolveCheckActionGrants(profile, sess, checkCtxInfo, grantedActionsList, existingTriggerIds);
  return {
   kind,
   skill: canonSkill,
@@ -4268,6 +4762,8 @@ function resolveCheckModalContext(profile, session = null, target = null, opts =
   preRollTriggers,
   postRollTriggers,
   reactionTriggers,
+  castablePowers,
+  checkActionGrants,
   contextualNotes
  };
 }
@@ -4282,6 +4778,18 @@ function projectCheckRollMath(profile, session = null, target = null, opts = {})
  const toSet = v => new Set(v instanceof Set ? v : (Array.isArray(v) ? v : []).filter(Boolean).map(String));
  const selCM = new Set([...toSet(options.selectedCheckModIds), ...toSet(options.includedCheckModIds), ...toSet(options.activeCheckModIds)]);
  const selTR = toSet(options.selectedPreRollTriggerIds);
+ const selCPMap = new Map();
+ const _regSelCP = item => {
+  if (!item) return;
+  if (typeof item === "string") { const k = item.trim(); if (k) selCPMap.set(k, { choice: "", castLevel: null }); }
+  else if (typeof item === "object") {
+   const k = String(item.id || item.name || "").trim();
+   if (k) selCPMap.set(k, { choice: String(item.choice || "").trim(), castLevel: Number.isFinite(Number(item.castLevel)) ? Number(item.castLevel) : null });
+  }
+ };
+ for (const x of (Array.isArray(options.selectedCastablePowerIds) ? options.selectedCastablePowerIds : (options.selectedCastablePowerIds instanceof Set ? [...options.selectedCastablePowerIds] : []))) _regSelCP(x);
+ for (const x of (Array.isArray(options.selectedCastablePowers) ? options.selectedCastablePowers : [])) _regSelCP(x);
+ const selCG = new Set([...toSet(options.selectedCheckGrantIds), ...toSet(options.selectedCheckActionGrantIds)]);
  const optInt = v => (v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v))) ? Math.trunc(Number(v)) : null;
  const sitFlat = optInt(options.situationalMod) ?? optInt(options.extraBonus) ?? optInt(options.manualMod) ?? 0;
  const advSources = [], disSources = [];
@@ -4325,10 +4833,62 @@ function projectCheckRollMath(profile, session = null, target = null, opts = {})
   if (t.grantAdvantage || t.modifierMode === "advantage") pushU(advSources, lbl);
   if (t.grantDisadvantage || t.modifierMode === "disadvantage") pushU(disSources, lbl);
  }
+ const appliedCastablePowers = [], appliedCheckGrants = [];
+ const _applyProjectedEffectList = (effList, lbl, srcObj, chosenChoice, castLevelOverride) => {
+  const choiceLow = String(chosenChoice || "").trim().toLowerCase();
+  for (const pe of (effList || [])) {
+   if (!pe) continue;
+   if (pe.choicePrefix) {
+    if (!choiceLow || !choiceLow.startsWith(pe.choicePrefix.toLowerCase())) continue;
+   } else if (pe.choiceOption && choiceLow && normalizeName(pe.choiceOption) !== normalizeName(chosenChoice)) {
+    continue;
+   }
+   if (pe.mode === "advantage") pushU(advSources, lbl);
+   else if (pe.mode === "noDisadvantage") noDis = true;
+   else if (pe.mode === "bonus" && Number.isFinite(pe.value) && pe.value) {
+    modDelta += Math.trunc(pe.value);
+    extraTerms.push({ label: lbl, value: Math.trunc(pe.value), signed: true, source: srcObj || null });
+   } else if (pe.mode === "die") {
+    let dieStr = pe.die || "";
+    if (castLevelOverride !== null && pe.castScaling) {
+     const sv = resolveCastScalingValues(pe.castScaling, castLevelOverride, profile);
+     if (sv?.die) dieStr = String(sv.die).trim();
+    }
+    if (dieStr) { const p = _parseSaveDie(dieStr, lbl); if (p) diceEnts.push(p); }
+   } else if (pe.mode === "expertise" && !expertiseApplied && ctx.trainingRank < 2) {
+    const expDelta = Math.floor(2 * prof) - Math.floor(ctx.trainingRank * prof);
+    if (expDelta > 0) {
+     modDelta += expDelta;
+     extraTerms.push({ label: "Expertise (" + lbl + ")", value: expDelta, signed: true, source: srcObj || null });
+     expertiseApplied = true;
+    }
+   }
+  }
+ };
+ for (const cp of (ctx.castablePowers || [])) {
+  if (!cp) continue;
+  const spec = selCPMap.get(cp.id) || selCPMap.get(cp.name) || null;
+  if (!spec) continue;
+  const effChoice = spec.choice || cp.defaultChoice || "";
+  const effCastLevel = spec.castLevel !== null ? spec.castLevel : cp.castLevel;
+  appliedCastablePowers.push({ ...cp, selectedChoice: effChoice, selectedCastLevel: effCastLevel });
+  _applyProjectedEffectList(cp.projectedEffects, cp.name, cp.source, effChoice, effCastLevel);
+ }
+ for (const cg of (ctx.checkActionGrants || [])) {
+  if (!cg || (!selCG.has(cg.id) && !selCG.has(cg.grantId))) continue;
+  appliedCheckGrants.push(cg);
+  _applyProjectedEffectList(cg.projectedEffects, cg.name, cg.source, "", null);
+ }
  const rawED = options.extraDice ?? options.situationalDice ?? [];
  for (const d of (Array.isArray(rawED) ? rawED : (rawED ? [rawED] : []))) { const p = _parseSaveDie(d, "Situational"); if (p) diceEnts.push(p); }
  const inspirationAvailable = Boolean(ctx.inspiration?.available), useInspiration = Boolean(options.useInspiration && (inspirationAvailable || sess.inspiration === true));
  if (useInspiration) pushU(advSources, "Inspiration");
+ for (const src of (options.extraAdvSources || [])) pushU(advSources, src);
+ for (const src of (options.extraDisSources || [])) pushU(disSources, src);
+ for (const et of (options.extraTerms || [])) {
+  const v = Math.trunc(Number(et?.value) || 0);
+  if (v) { modDelta += v; extraTerms.push({ label: String(et.label || "Bonus"), value: v, signed: et.signed !== false, source: et.source || null }); }
+ }
  if (noDis) disSources.length = 0;
  let cancelledByBoth = Boolean(advSources.length && disSources.length);
  let rollMode = cancelledByBoth ? "normal" : (advSources.length ? "advantage" : (disSources.length ? "disadvantage" : "normal"));
@@ -4375,9 +4935,11 @@ function projectCheckRollMath(profile, session = null, target = null, opts = {})
   ctx.checkMods.some(m => !m.isUnconditional || m.mode === "expertise") ||
   ctx.preRollTriggers.some(t => t.canAfford) ||
   hasPreRollReaction ||
+  (ctx.castablePowers && ctx.castablePowers.length > 0) ||
+  (ctx.checkActionGrants && ctx.checkActionGrants.length > 0) ||
   ctx.abilityOverrides.length > 1
  );
- return { ctx, context: ctx, kind: ctx.kind, skill: ctx.skill, ability: ctx.ability, baseTotal: ctx.baseTotal, baseBonusDice: ctx.baseBonusDice, projectedFlatTotal, bonusDice, totalDisplay, formulaRule, formulaTerms, formulaEq, formulaSpec, rollMode, advSources, disSources, cancelledByBoth, effectiveDc, needOnD20, needOnD20Range, needLabel, inspirationAvailable, useInspiration, appliedCheckMods, appliedPreRollTriggers, rollFloors: ctx.rollFloors, activeRollFloor, rerollRules: ctx.rerollRules, autoSkipPrepare };
+ return { ctx, context: ctx, kind: ctx.kind, skill: ctx.skill, ability: ctx.ability, baseTotal: ctx.baseTotal, baseBonusDice: ctx.baseBonusDice, projectedFlatTotal, bonusDice, totalDisplay, formulaRule, formulaTerms, formulaEq, formulaSpec, rollMode, advSources, disSources, cancelledByBoth, effectiveDc, needOnD20, needOnD20Range, needLabel, inspirationAvailable, useInspiration, appliedCheckMods, appliedPreRollTriggers, castablePowers: ctx.castablePowers || [], checkActionGrants: ctx.checkActionGrants || [], appliedCastablePowers, appliedCheckGrants, rollFloors: ctx.rollFloors, activeRollFloor, rerollRules: ctx.rerollRules, autoSkipPrepare };
 }
 
 function _classifyWeaponAttackPowerRollPhase(r, idx) {
@@ -4741,13 +5303,11 @@ function buildWeaponAttackPowerFlowModel(profile, session, power, weaponCandidat
           ? { ...selectedWeapon.item, thrownMode: true }
           : selectedWeapon.item;
         const wfsIn = (fs.weaponFlowState && typeof fs.weaponFlowState === "object") ? fs.weaponFlowState : {};
-        const derivedEnhancedShot = wfsIn.isEnhancedShot !== undefined
-          ? Boolean(wfsIn.isEnhancedShot)
-          : Boolean(
-              flowItem?.enhanced || selectedWeapon.stats?.enhanced || selectedWeapon.stats?.enhancedStrikes ||
-              (selectedWeapon.stats?.ranged && collectCharacterEffects(profile, sess).some(e => e && e.type === "weaponRule" && e.kind === "enhancedShot"))
-            );
-        weaponFlow = buildWeaponAttackFlowModel(profile, sess, flowItem, selectedWeapon.stats, { ...wfsIn, isEnhancedShot: derivedEnhancedShot });
+        weaponFlow = buildWeaponAttackFlowModel(profile, sess, flowItem, selectedWeapon.stats, {
+          ...wfsIn,
+          isCastFlow: true,
+          thrownMode: Boolean(selectedWeapon.isThrownMode || wfsIn.thrownMode)
+        });
       } catch {
         weaponFlow = null;
       }
@@ -4969,4 +5529,527 @@ function formatWapSecondaryRollSummary(r) {
   const dt = r.damageType && r.damageType !== "weapon" ? (" " + r.damageType) : "";
   const kindSuffix = r.kind === "reduction" ? " reduction" : "";
   return (amt + dt + kindSuffix).trim();
+}
+
+/* ---------- 12. Forgiving Weapon-Attack Modal Transaction & Refund Model (M8p.0c) ---------- */
+
+const WEAPON_ATTACK_TX_SESSION_KEYS = Object.freeze([
+  "playerCombat",
+  "turnEconomy",
+  "reactionUsed",
+  "equipped",
+  "inventory",
+  "consumableEffects",
+  "inspiration",
+  "spent",
+  "effects",
+  "concentration",
+  "concentration2",
+  "forceUsed",
+  "techUsed",
+  "tempForce",
+  "tempTech",
+  "highLevelCasting",
+  "superiorityUsed",
+  "hitDice",
+  "reckless",
+  "temp",
+  "tempSource",
+  "tempHpSource",
+  "weaponAttackStarted",
+  "usedSharedCadenceGroups",
+  "tempMaxPoolReductions"
+]);
+
+function _teCaptureWeaponAttackSessionSlice(session) {
+  const s = _teIsPlainObj(session) ? session : {};
+  const entries = {};
+  const present = {};
+  for (const key of WEAPON_ATTACK_TX_SESSION_KEYS) {
+    const hasKey = Object.prototype.hasOwnProperty.call(s, key);
+    present[key] = hasKey;
+    if (hasKey) entries[key] = _teClone(s[key]);
+  }
+  return { entries, present };
+}
+
+function _teRestoreWeaponAttackSessionSlice(session, slice, opts = {}) {
+  const next = opts.mutateInPlace && _teIsPlainObj(session) ? session : _teClone(_teIsPlainObj(session) ? session : {});
+  if (!slice || !_teIsPlainObj(slice.present) || !_teIsPlainObj(slice.entries)) {
+    return next;
+  }
+  for (const key of WEAPON_ATTACK_TX_SESSION_KEYS) {
+    if (slice.present[key]) {
+      next[key] = _teClone(slice.entries[key]);
+    } else if (Object.prototype.hasOwnProperty.call(next, key)) {
+      delete next[key];
+    }
+  }
+  return next;
+}
+
+function createWeaponAttackTransactionState(opts = {}) {
+  const o = _teIsPlainObj(opts) ? opts : {};
+  return {
+    committed: false,
+    activeStep: String(o.activeStep || "prepare"),
+    step1Snapshot: null,
+    step2Snapshot: null,
+    step3Snapshot: null,
+    step1Mutations: 0,
+    step2Mutations: 0,
+    step3Mutations: 0,
+    undoCount: 0,
+    committedAttackCount: 0
+  };
+}
+
+function _teCloneWeaponAttackTxState(txState) {
+  const base = createWeaponAttackTransactionState();
+  if (!_teIsPlainObj(txState)) return base;
+  return {
+    committed: Boolean(txState.committed),
+    activeStep: String(txState.activeStep || "prepare"),
+    step1Snapshot: txState.step1Snapshot ? _teClone(txState.step1Snapshot) : null,
+    step2Snapshot: txState.step2Snapshot ? _teClone(txState.step2Snapshot) : null,
+    step3Snapshot: txState.step3Snapshot ? _teClone(txState.step3Snapshot) : null,
+    step1Mutations: Math.max(0, _teInt(txState.step1Mutations, 0, 0)),
+    step2Mutations: Math.max(0, _teInt(txState.step2Mutations, 0, 0)),
+    step3Mutations: Math.max(0, _teInt(txState.step3Mutations, 0, 0)),
+    undoCount: Math.max(0, _teInt(txState.undoCount, 0, 0)),
+    committedAttackCount: Math.max(0, _teInt(txState.committedAttackCount, 0, 0))
+  };
+}
+
+function beginWeaponAttackStepCommitPure(session, txState, step = "prepare", opts = {}) {
+  const o = _teIsPlainObj(opts) ? opts : {};
+  const tx = o.mutateInPlace && _teIsPlainObj(txState) ? txState : _teCloneWeaponAttackTxState(txState);
+  const normStep = String(step || "prepare").trim();
+  const snap = _teCaptureWeaponAttackSessionSlice(session);
+  if (normStep === "prepare") {
+    tx.step1Snapshot = snap;
+    tx.step2Snapshot = null;
+    tx.step3Snapshot = null;
+    tx.step1Mutations = 0;
+    tx.step2Mutations = 0;
+    tx.step3Mutations = 0;
+    tx.undoCount = 0;
+    tx.committed = true;
+    tx.activeStep = String(o.nextStep || "outcome");
+    return { ok: true, step: "prepare", snapshot: snap, txState: tx };
+  }
+  if (normStep === "outcome") {
+    if (!tx.step2Snapshot) tx.step2Snapshot = snap;
+    tx.activeStep = "outcome";
+    return { ok: true, step: "outcome", snapshot: tx.step2Snapshot, txState: tx };
+  }
+  if (normStep === "result") {
+    if (!tx.step3Snapshot) tx.step3Snapshot = snap;
+    tx.activeStep = "result";
+    return { ok: true, step: "result", snapshot: tx.step3Snapshot, txState: tx };
+  }
+  return { ok: false, reason: "invalid-step", step: normStep, snapshot: null, txState: tx };
+}
+
+function recordWeaponAttackStepMutationPure(txState, step = "prepare", opts = {}) {
+  const o = _teIsPlainObj(opts) ? opts : {};
+  const tx = o.mutateInPlace && _teIsPlainObj(txState) ? txState : _teCloneWeaponAttackTxState(txState);
+  const delta = Math.max(1, _teInt(o.count, 1, 1));
+  const normStep = String(step || "prepare").trim();
+  if (normStep === "prepare") tx.step1Mutations += delta;
+  else if (normStep === "outcome") tx.step2Mutations += delta;
+  else if (normStep === "result") tx.step3Mutations += delta;
+  else return { ok: false, reason: "invalid-step", txState: tx };
+  tx.undoCount = tx.step1Mutations + tx.step2Mutations + tx.step3Mutations;
+  return { ok: true, step: normStep, undoCount: tx.undoCount, txState: tx };
+}
+
+function rollbackWeaponAttackToStepPure(session, txState, targetStep = "prepare", opts = {}) {
+  const o = _teIsPlainObj(opts) ? opts : {};
+  const tx = o.mutateInPlace && _teIsPlainObj(txState) ? txState : _teCloneWeaponAttackTxState(txState);
+  const target = String(targetStep || "prepare").trim();
+
+  if (target === "outcome") {
+    const hasStep3Snap = Boolean(tx.step3Snapshot);
+    const nextSession = hasStep3Snap
+      ? _teRestoreWeaponAttackSessionSlice(session, tx.step3Snapshot, { mutateInPlace: Boolean(o.mutateInPlace) })
+      : (o.mutateInPlace && _teIsPlainObj(session) ? session : _teClone(_teIsPlainObj(session) ? session : {}));
+    const undoPopCount = tx.step3Mutations;
+    tx.step3Snapshot = null;
+    tx.step3Mutations = 0;
+    tx.undoCount = tx.step1Mutations + tx.step2Mutations;
+    tx.activeStep = "outcome";
+    return {
+      ok: true,
+      rolledBack: hasStep3Snap || undoPopCount > 0,
+      targetStep: "outcome",
+      undoPopCount,
+      session: nextSession,
+      txState: tx
+    };
+  }
+
+  if (target === "prepare") {
+    const hasStep1Snap = Boolean(tx.step1Snapshot);
+    const nextSession = hasStep1Snap
+      ? _teRestoreWeaponAttackSessionSlice(session, tx.step1Snapshot, { mutateInPlace: Boolean(o.mutateInPlace) })
+      : (o.mutateInPlace && _teIsPlainObj(session) ? session : _teClone(_teIsPlainObj(session) ? session : {}));
+    const undoPopCount = tx.step1Mutations + tx.step2Mutations + tx.step3Mutations;
+    tx.step1Snapshot = null;
+    tx.step2Snapshot = null;
+    tx.step3Snapshot = null;
+    tx.step1Mutations = 0;
+    tx.step2Mutations = 0;
+    tx.step3Mutations = 0;
+    tx.undoCount = 0;
+    tx.committed = false;
+    tx.activeStep = "prepare";
+    return {
+      ok: true,
+      rolledBack: hasStep1Snap || undoPopCount > 0,
+      targetStep: "prepare",
+      undoPopCount,
+      session: nextSession,
+      txState: tx
+    };
+  }
+
+  return {
+    ok: false,
+    reason: "invalid-target-step",
+    rolledBack: false,
+    targetStep: target,
+    undoPopCount: 0,
+    session: o.mutateInPlace && _teIsPlainObj(session) ? session : _teClone(_teIsPlainObj(session) ? session : {}),
+    txState: tx
+  };
+}
+
+function resetWeaponAttackTransactionForRepeatPure(txState, opts = {}) {
+  const o = _teIsPlainObj(opts) ? opts : {};
+  const tx = o.mutateInPlace && _teIsPlainObj(txState) ? txState : _teCloneWeaponAttackTxState(txState);
+  if (tx.committed) tx.committedAttackCount += 1;
+  tx.committed = false;
+  tx.activeStep = "prepare";
+  tx.step1Snapshot = null;
+  tx.step2Snapshot = null;
+  tx.step3Snapshot = null;
+  tx.step1Mutations = 0;
+  tx.step2Mutations = 0;
+  tx.step3Mutations = 0;
+  tx.undoCount = 0;
+  return { ok: true, txState: tx };
+}
+
+function resolveWeaponAttackDismissPure(session, txState, opts = {}) {
+  const o = _teIsPlainObj(opts) ? opts : {};
+  const tx = o.mutateInPlace && _teIsPlainObj(txState) ? txState : _teCloneWeaponAttackTxState(txState);
+  if (!tx.committed) {
+    const outSession = o.mutateInPlace && _teIsPlainObj(session) ? session : _teClone(_teIsPlainObj(session) ? session : {});
+    return {
+      ok: true,
+      committed: false,
+      mutated: false,
+      refunded: false,
+      undoPopCount: 0,
+      session: outSession,
+      txState: tx
+    };
+  }
+  if (o.refundIfCommitted === true) {
+    const rb = rollbackWeaponAttackToStepPure(session, tx, "prepare", o);
+    return {
+      ok: rb.ok,
+      committed: false,
+      mutated: rb.rolledBack,
+      refunded: rb.rolledBack,
+      undoPopCount: rb.undoPopCount,
+      session: rb.session,
+      txState: rb.txState
+    };
+  }
+  const outSession = o.mutateInPlace && _teIsPlainObj(session) ? session : _teClone(_teIsPlainObj(session) ? session : {});
+  return {
+    ok: true,
+    committed: true,
+    mutated: false,
+    refunded: false,
+    undoPopCount: 0,
+    session: outSession,
+    txState: tx
+  };
+}
+
+const VALID_ITEM_USE_ACTION_ZONES = Object.freeze(["action", "bonus", "reaction", "free", "minute", "hour", "downtime"]);
+const _IU_SLOTS = { action: "actionUsed", bonus: "bonusActionUsed", reaction: "reactionUsed" };
+const _IU_ABS = { str: "Strength", dex: "Dexterity", con: "Constitution", int: "Intelligence", wis: "Wisdom", cha: "Charisma" };
+
+function _normItemUseAbility(raw) {
+ const k = String(raw || "").trim().toLowerCase();
+ return _IU_ABS[k] || Object.values(_IU_ABS).find(a => a.toLowerCase() === k) || "";
+}
+
+function resolveToolProficiencyRank(profile, session = null, toolName = "") {
+ const want = _normToolProfKey(toolName);
+ const pb = profile && typeof profile === "object" ? _teProficiencyBonus(profile, 0) : 0;
+ if (!want || !profile || typeof profile !== "object") {
+  return { rank: 0, label: "Not Proficient", bonus: 0, sources: [] };
+ }
+ let rank = 0;
+ const sources = [];
+ const pushSrc = src => { const t = String(src || "").trim(); if (t && !sources.includes(t)) sources.push(t); };
+ for (const entry of (characterProficiencies(profile, session)?.tools || [])) {
+  const rawName = String(entry?.name || "").trim();
+  if (!rawName) continue;
+  if (_normToolProfKey(rawName.replace(/\s*\(Expertise\)$/i, "")) === want) {
+   rank = Math.max(rank, /\(Expertise\)$/i.test(rawName) ? 2 : 1);
+   pushSrc(entry?.source || "Proficiency");
+  }
+ }
+ for (const e of collectCharacterEffects(profile, session)) {
+  if (e?.type !== "proficiency" || (e.kind !== "tool" && e.kind !== "skillOrTool") || _normToolProfKey(e.target || "") !== want) continue;
+  if (e.upgradeToExpertise && rank >= 1) { rank = 2; pushSrc(e.source?.name || "Effect"); }
+  else if (Number(e.rank) > 0) { rank = Math.max(rank, Math.min(2, Number(e.rank))); pushSrc(e.source?.name || "Effect"); }
+ }
+ if (!rank && _hasToolProficiencyForWhen(toolName, profile, session)) { rank = 1; pushSrc("Proficiency"); }
+ const label = rank >= 2 ? "Expertise" : (rank >= 1 ? "Proficient" : (rank > 0 ? "Half Proficient" : "Not Proficient"));
+ return { rank, label, bonus: Math.floor(rank * pb), sources };
+}
+
+function resolveItemUseRule(profile, session = null, item = null, opts = null) {
+ const empty = { itemName: "", itemId: "", rule: null, hasRule: false, activities: [] };
+ if (!item) return empty;
+ const sess = session && typeof session === "object" ? session : {};
+ const o = opts && typeof opts === "object" ? opts : {};
+ const hasP = Boolean(profile && typeof profile === "object");
+ let it = typeof item === "object" ? item : null;
+ const nm = typeof item === "string" ? item.trim() : String(item.name || item.baseName || "").trim();
+ if (typeof item === "string" && nm) {
+  it = (Array.isArray(sess.equipped) && sess.equipped.find(e => e && !e.stored && normalizeName(e.name) === normalizeName(nm))) || { name: nm };
+ }
+ if (!nm) return empty;
+ const cat = itemRule(nm, it);
+ const raw = [], seen = new Set();
+ const addR = arr => { if (Array.isArray(arr)) for (const e of arr) if (e?.type === "itemUseRule" && !seen.has(e)) { seen.add(e); raw.push(e); } };
+ addR(cat?.effects);
+ if (it && it !== cat) {
+  addR(it.effects);
+  if (it.itemUseRule && typeof it.itemUseRule === "object" && !seen.has(it.itemUseRule)) raw.push({ type: "itemUseRule", ...it.itemUseRule });
+ }
+ if (!raw.length) return { ...empty, itemName: nm, itemId: String(it?.id || ""), rule: cat || null };
+ const eCtx = { item: it, rule: cat || it, equipped: Boolean(it?.equipped), carried: !it?.stored };
+ const byId = new Map(), order = [];
+ for (const r of raw) {
+  if (hasP && r.when && !evaluateEffectWhen(r.when, profile, sess, eCtx)) continue;
+  for (const a of (Array.isArray(r.activities) ? r.activities : [])) {
+   if (!a?.id || (hasP && a.when && !evaluateEffectWhen(a.when, profile, sess, eCtx))) continue;
+   const id = String(a.id).trim();
+   if (!byId.has(id)) order.push(id);
+   byId.set(id, a);
+  }
+ }
+ if (!order.length) return { ...empty, itemName: nm, itemId: String(it?.id || ""), rule: cat || null, hasRule: true };
+ const trMap = hasP ? effectiveTraining(profile, sess) : {};
+ const resList = hasP ? characterResources(profile, sess) : [];
+ const te = o.turnEconomy || (sess.playerCombat?.inInitiative ? sess.playerCombat.turnEconomy : null);
+ const trk = isEquipmentConsumptionTracked(sess);
+ const rq = it?.quantity ?? it?.qty;
+ const itemQty = Number.isFinite(Number(rq)) ? Math.max(0, Math.trunc(Number(rq))) : (Array.isArray(sess.equipped) ? carriedInventoryCount(sess, nm) : 1);
+ const cMax = Math.max(0, Math.trunc(Number(it?.chargesMax) || Number(cat?.chargesMax) || 0));
+ const hasExpChg = it?.charges !== undefined && it?.charges !== null && Number.isFinite(Number(it.charges));
+ const cCur = hasExpChg ? Math.max(0, Math.trunc(Number(it.charges))) : (cMax > 0 ? cMax : null);
+ const ip = str => str ? (hasP ? interpolateRuleTokens(str, profile, sess) : String(str)) : "";
+ const activities = order.map(id => {
+  const a = byId.get(id);
+  const az = VALID_ITEM_USE_ACTION_ZONES.includes(a.actionZone) ? a.actionZone : "action";
+  let chk = null;
+  if (a.check && typeof a.check === "object") {
+   const tp = String(a.check.toolProficiency || "").trim();
+   const ti = tp ? resolveToolProficiencyRank(profile, sess, tp) : { rank: 0, label: "Not Proficient", bonus: 0, sources: [] };
+   const rc = (Array.isArray(a.check.abilityChoices) ? a.check.abilityChoices : []).map(_normItemUseAbility).filter(Boolean);
+   const dAb = _normItemUseAbility(a.check.ability) || rc[0] || "Intelligence";
+   const abCh = rc.length ? (rc.includes(dAb) ? rc : [dAb, ...rc]) : [dAb];
+   const ov = _normItemUseAbility(o.abilityOverride);
+   const ab = (ov && (!rc.length || abCh.includes(ov))) ? ov : dAb;
+   const sList = (Array.isArray(a.check.skillSynergies) ? a.check.skillSynergies : []).map(x => String(x || "").trim()).filter(Boolean);
+   const syn = ti.rank >= 1 ? sList.filter(sk => Number(trMap[sk] || 0) >= 1) : [];
+   const synAdv = syn.length > 0;
+   const dcF = ip(a.check.dcFormula || "");
+   const fDc = /^\d+$/.test(dcF.trim()) ? Number(dcF.trim()) : NaN;
+   const dc = Number.isFinite(Number(a.check.dc)) ? Math.trunc(Number(a.check.dc)) : (Number.isFinite(fDc) ? fDc : null);
+   const eT = ti.bonus ? [{ label: (tp || nm) + " (" + ti.label + ")", value: ti.bonus, signed: true }] : [];
+   const eA = synAdv ? ["Skill Synergy (" + syn.join(", ") + ")"] : [];
+   const proj = hasP ? projectCheckRollMath(profile, sess, { kind: "ability", ability: ab }, {
+    dc, abilityOverride: ab, situationalMod: o.situationalMod || 0, useInspiration: Boolean(o.useInspiration),
+    selectedCheckModIds: o.selectedCheckModIds, selectedPreRollTriggerIds: o.selectedPreRollTriggerIds,
+    extraDice: o.extraDice, extraTerms: eT, extraAdvSources: eA
+   }) : null;
+   chk = {
+    toolProficiency: tp, toolRank: ti.rank, toolRankLabel: ti.label, toolBonus: ti.bonus, toolSources: ti.sources,
+    ability: ab, abilityChoices: abCh, skillSynergies: sList, synergySkills: syn, synergyAdvantage: synAdv,
+    dc, dcFormula: dcF,
+    contested: a.check.contested ? { opponentSkills: [...(a.check.contested.opponentSkills || [])], opponentAbility: _normItemUseAbility(a.check.contested.opponentAbility) } : null,
+    notes: ip(a.check.notes || ""), projection: proj,
+    totalDisplay: proj ? proj.totalDisplay : formatToHitDisplay(ti.bonus, []),
+    rollMode: proj ? proj.rollMode : (synAdv ? "advantage" : "normal"),
+    advSources: proj ? proj.advSources : eA, disSources: proj ? proj.disSources : []
+   };
+  }
+  const rc = a.cost || {};
+  const ts = (o.fromUseAnObject && (az === "action" || az === "free")) ? "action" : (rc.turnSlot || (_IU_SLOTS[az] ? az : null));
+  const cIt = Boolean(rc.consumeItem), cQty = cIt ? Math.max(1, Math.trunc(Number(rc.consumeQty) || 1)) : 0;
+  const chg = Math.max(0, Math.trunc(Number(rc.charges) || 0));
+  const pid = String(rc.pool || "").trim(), pAmt = pid ? Math.max(1, Math.trunc(Number(rc.poolAmount) || 1)) : 0;
+  const blk = [], wrn = [];
+  if (a.requiresEquipped && !it?.equipped) blk.push("Must be equipped");
+  if (chk?.toolProficiency && chk.toolRank < 1) (a.requiresProficiency ? blk : wrn).push((a.requiresProficiency ? "Requires proficiency with " : "Not proficient with ") + chk.toolProficiency);
+  if (cIt && trk && itemQty < cQty) blk.push("Requires " + cQty + " " + nm + " (" + itemQty + " remaining)");
+  if (chg > 0 && (cCur === null || cCur < chg)) blk.push("Requires " + chg + " charge(s) (" + (cCur === null ? 0 : cCur) + " remaining)");
+  if (pid) { const pr = resList.find(r => r?.id === pid), pv = pr ? Number(pr.value || 0) : 0; if (!pr || pv < pAmt) blk.push("Insufficient " + (pr?.name || pid) + " (" + pv + " remaining)"); }
+  if (te && ts && te[_IU_SLOTS[ts]]) blk.push((ts === "bonus" ? "Bonus Action" : (ts === "reaction" ? "Reaction" : "Action")) + " already spent this turn");
+  if (a.restSpecialUse && sess.restToolSpecialUsed) blk.push("Already used a tool's rest special use this rest");
+  const ro = a.outcome || {}, pH = ro.healFormula ? parseDiceFormula(ip(ro.healFormula)) : null;
+  return {
+   id, label: String(a.label || id).trim(), summary: ip(a.summary || ""), actionZone: az, check: chk,
+   cost: { consumeItem: cIt, consumeQty: cQty, charges: chg, pool: pid, poolAmount: pAmt, turnSlot: ts },
+   outcome: { successNote: ip(ro.successNote || ""), failNote: ip(ro.failNote || ""), applyEffect: ro.applyEffect ? { ...ro.applyEffect } : null, toggleEffect: ro.toggleEffect ? { ...ro.toggleEffect } : null, condition: String(ro.condition || "").trim(), healFormula: pH ? formatDiceFormula(pH) : "", healParsed: pH, delegateTo: String(ro.delegateTo || "").trim() },
+   requiresEquipped: Boolean(a.requiresEquipped), requiresProficiency: Boolean(a.requiresProficiency), restSpecialUse: Boolean(a.restSpecialUse),
+   canUse: !blk.length, blockedReasons: blk, warnings: wrn
+  };
+ });
+ return { itemName: nm, itemId: String(it?.id || ""), rule: cat || null, hasRule: true, itemQty, charges: cCur, chargesMax: cMax, activities };
+}
+
+function _cloneIuSession(s) {
+ const o = s && typeof s === "object" ? s : {};
+ return {
+  ...o,
+  equipped: (o.equipped || []).map(e => e && typeof e === "object" ? { ...e } : e),
+  effects: (o.effects || []).map(e => e && typeof e === "object" ? { ...e } : e),
+  conditions: (o.conditions || []).map(c => c && typeof c === "object" ? { ...c } : c),
+  spent: { ...(o.spent || {}) },
+  highLevelCasting: o.highLevelCasting ? { ...o.highLevelCasting } : o.highLevelCasting,
+  statblockState: o.statblockState && typeof o.statblockState === "object" ? { ...o.statblockState, rechargeSpent: o.statblockState.rechargeSpent ? { ...o.statblockState.rechargeSpent } : o.statblockState.rechargeSpent, limitedSpent: o.statblockState.limitedSpent ? { ...o.statblockState.limitedSpent } : o.statblockState.limitedSpent } : o.statblockState,
+  playerCombat: o.playerCombat ? { ...o.playerCombat, turnEconomy: o.playerCombat.turnEconomy ? { ...o.playerCombat.turnEconomy } : o.playerCombat.turnEconomy } : o.playerCombat
+ };
+}
+
+function _adjustIuResourcePool(ns, poolId, delta) {
+ if (!ns || !poolId || !delta) return;
+ if (poolId === "forcePoints") ns.forceUsed = Math.max(0, Number(ns.forceUsed || 0) + delta);
+ else if (poolId === "techPoints") ns.techUsed = Math.max(0, Number(ns.techUsed || 0) + delta);
+ else if (poolId === "superiority") ns.superiorityUsed = Math.max(0, Number(ns.superiorityUsed || 0) + delta);
+ else if (poolId === "tempForce") ns.tempForce = Math.max(0, Number(ns.tempForce || 0) - delta);
+ else if (poolId === "tempTech") ns.tempTech = Math.max(0, Number(ns.tempTech || 0) - delta);
+ else if (poolId.startsWith("hlc:")) {
+  if (!ns.highLevelCasting) ns.highLevelCasting = { level4: false, level5: false, level6: false, level7: false, level8: false, level9: false };
+  ns.highLevelCasting[poolId.slice(4)] = delta > 0;
+ } else if (poolId === "statblock:legendary") {
+  if (!ns.statblockState || typeof ns.statblockState !== "object") ns.statblockState = {};
+  ns.statblockState.legendaryUsed = Math.max(0, Number(ns.statblockState.legendaryUsed || 0) + delta);
+ } else if (poolId.startsWith("statblock:rech:")) {
+  if (!ns.statblockState || typeof ns.statblockState !== "object") ns.statblockState = {};
+  if (!ns.statblockState.rechargeSpent) ns.statblockState.rechargeSpent = {};
+  const rk = poolId.slice("statblock:rech:".length);
+  if (delta > 0) ns.statblockState.rechargeSpent[rk] = true; else delete ns.statblockState.rechargeSpent[rk];
+ } else if (poolId.startsWith("statblock:lim:")) {
+  if (!ns.statblockState || typeof ns.statblockState !== "object") ns.statblockState = {};
+  if (!ns.statblockState.limitedSpent) ns.statblockState.limitedSpent = {};
+  const lk = poolId.slice("statblock:lim:".length);
+  ns.statblockState.limitedSpent[lk] = Math.max(0, Number(ns.statblockState.limitedSpent[lk] || 0) + delta);
+ } else {
+  ns.spent[poolId] = Math.max(0, Number(ns.spent[poolId] || 0) + delta);
+ }
+}
+
+function _findIuEquipIndex(eq, id, nm) {
+ if (!Array.isArray(eq)) return -1;
+ if (id) { const i = eq.findIndex(e => e && String(e.id || "") === String(id)); if (i >= 0) return i; }
+ const t = normalizeName(nm);
+ return t ? eq.findIndex(e => e && !e.stored && normalizeName(e.name) === t) : -1;
+}
+
+function createItemUsageFlowState(profile, session = null, item = null, opts = null) {
+ const o = opts || {}, r = resolveItemUseRule(profile, session, item, o), acts = r.activities || [];
+ const pre = String(o.preselectedActivityId || "").trim();
+ const pk = (pre && acts.find(a => a.id === pre)) || (acts.length === 1 ? acts[0] : null);
+ const hasSel = acts.length > 1 && !pre, hasChk = Boolean(pk?.check);
+ const steps = [...(hasSel ? ["select"] : []), ...(!pk || hasChk ? ["check"] : []), "outcome"];
+ return {
+  itemName: r.itemName, itemId: r.itemId, fromUseAnObject: Boolean(o.fromUseAnObject),
+  step: hasSel ? "select" : (hasChk ? "check" : "outcome"), steps, activities: acts,
+  selectedActivityId: pk?.id || "", selectedAbility: pk?.check?.ability || "",
+  useInspiration: Boolean(o.useInspiration),
+  selectedCheckModIds: [...(o.selectedCheckModIds || [])],
+  selectedPreRollTriggerIds: [...(o.selectedPreRollTriggerIds || [])],
+  situationalMod: Math.trunc(Number(o.situationalMod) || 0),
+  outcome: null, committed: false, spendLedger: null
+ };
+}
+
+function applyItemUsageCommitPure(profile, session, flowState, commitOpts = null) {
+ if (!flowState || typeof flowState !== "object") return { ok: false, error: "Missing flowState", session, flowState, turnEconomy: null };
+ const o = commitOpts || {}, ns = _cloneIuSession(session);
+ const eTe = o.turnEconomy ? { ...o.turnEconomy } : null;
+ const te = eTe || (ns.playerCombat?.inInitiative ? ns.playerCombat.turnEconomy : null);
+ const idx = _findIuEquipIndex(ns.equipped, flowState.itemId, flowState.itemName);
+ const it = idx >= 0 ? ns.equipped[idx] : (o.item || { name: flowState.itemName, id: flowState.itemId });
+ const useI = o.useInspiration !== undefined ? Boolean(o.useInspiration) : Boolean(flowState.useInspiration);
+ const res = resolveItemUseRule(profile, ns, it, { abilityOverride: o.abilityOverride || flowState.selectedAbility, useInspiration: useI, selectedCheckModIds: flowState.selectedCheckModIds, selectedPreRollTriggerIds: flowState.selectedPreRollTriggerIds, situationalMod: flowState.situationalMod, fromUseAnObject: flowState.fromUseAnObject, turnEconomy: te });
+ const act = res.activities.find(a => a.id === String(o.activityId || flowState.selectedActivityId || "").trim());
+ if (!act || !act.canUse) return { ok: false, error: !act ? "Activity not found" : (act.blockedReasons[0] || "Blocked"), blockedReasons: act?.blockedReasons || [], session: ns, flowState, turnEconomy: eTe };
+ const status = act.check ? (o.outcome === "failure" ? "failure" : "success") : "utility";
+ const led = { itemIndex: idx, prevItem: idx >= 0 ? { ...ns.equipped[idx] } : null, itemRemoved: false, qtyConsumed: 0, chargesSpent: 0, poolId: "", poolSpent: 0, turnSlotSpent: null, turnSlotExternal: Boolean(eTe), inspirationSpent: false, restSpecialUseMarked: false, prevRestSpecialUsed: ns.restToolSpecialUsed || null, pushedEffects: [], toggledEffectPrev: null, addedCondition: "" };
+ if (act.cost.consumeItem && isEquipmentConsumptionTracked(ns) && idx >= 0) {
+  const q = Math.max(1, Math.trunc(Number(ns.equipped[idx].quantity ?? ns.equipped[idx].qty ?? 1)));
+  led.qtyConsumed = act.cost.consumeQty;
+  if (q > act.cost.consumeQty) {
+   ns.equipped[idx].quantity = q - act.cost.consumeQty;
+   if (ns.equipped[idx].qty !== undefined) ns.equipped[idx].qty = ns.equipped[idx].quantity;
+   if (ns.equipped[idx].equippedQty !== undefined) { ns.equipped[idx].equippedQty = Math.min(ns.equipped[idx].equippedQty, ns.equipped[idx].quantity); ns.equipped[idx].equipped = ns.equipped[idx].equippedQty > 0; }
+  } else { ns.equipped.splice(idx, 1); led.itemRemoved = true; }
+ }
+ if (act.cost.charges > 0 && idx >= 0 && !led.itemRemoved) {
+  const c = Number.isFinite(Number(ns.equipped[idx].charges)) ? Math.trunc(Number(ns.equipped[idx].charges)) : res.chargesMax;
+  ns.equipped[idx].charges = Math.max(0, c - act.cost.charges);
+  led.chargesSpent = act.cost.charges;
+ }
+ if (act.cost.pool) { _adjustIuResourcePool(ns, act.cost.pool, act.cost.poolAmount); led.poolId = act.cost.pool; led.poolSpent = act.cost.poolAmount; }
+ if (te && act.cost.turnSlot && !te[_IU_SLOTS[act.cost.turnSlot]]) { te[_IU_SLOTS[act.cost.turnSlot]] = true; led.turnSlotSpent = _IU_SLOTS[act.cost.turnSlot]; }
+ if (useI && act.check && ns.inspiration === true) { ns.inspiration = false; led.inspirationSpent = true; }
+ if (act.restSpecialUse) { ns.restToolSpecialUsed = { itemName: res.itemName, activityId: act.id }; led.restSpecialUseMarked = true; }
+ if (status !== "failure") {
+  const src = { kind: "equipment", name: res.itemName, detail: act.label };
+  if (act.outcome.applyEffect) { const ef = { ...act.outcome.applyEffect, source: act.outcome.applyEffect.source || src }; ns.effects.push(ef); led.pushedEffects.push(ef); }
+  if (act.outcome.toggleEffect) {
+   const tn = normalizeName(act.outcome.toggleEffect.name || act.label);
+   const ei = ns.effects.findIndex(e => e && normalizeName(e.name) === tn);
+   if (ei >= 0) { led.toggledEffectPrev = { action: "removed", index: ei, entry: { ...ns.effects[ei] } }; ns.effects.splice(ei, 1); }
+   else { const ef = { ...act.outcome.toggleEffect, name: act.outcome.toggleEffect.name || act.label, source: act.outcome.toggleEffect.source || src }; ns.effects.push(ef); led.toggledEffectPrev = { action: "added", entry: ef }; }
+  }
+  if (act.outcome.condition && !ns.conditions.some(c => normalizeName(typeof c === "string" ? c : c?.name) === normalizeName(act.outcome.condition))) { ns.conditions.push(act.outcome.condition); led.addedCondition = act.outcome.condition; }
+ }
+ return { ok: true, session: ns, flowState: { ...flowState, selectedActivityId: act.id, selectedAbility: act.check?.ability || flowState.selectedAbility, useInspiration: useI, step: "outcome", outcome: status, committed: true, spendLedger: led }, turnEconomy: eTe, activity: act, outcomeStatus: status };
+}
+
+function refundItemUsageStepPure(session, flowState, targetStep = null, opts = null) {
+ const ns = _cloneIuSession(session), o = opts || {}, eTe = o.turnEconomy ? { ...o.turnEconomy } : null;
+ if (!flowState || typeof flowState !== "object") return { refunded: false, session: ns, flowState, turnEconomy: eTe };
+ const led = flowState.spendLedger, nextStep = targetStep || (flowState.steps?.[0] || "select");
+ if (!flowState.committed || !led) return { refunded: false, session: ns, flowState: { ...flowState, step: nextStep, outcome: null, committed: false, spendLedger: null }, turnEconomy: eTe };
+ if (led.prevItem && led.itemIndex >= 0) {
+  if (led.itemRemoved) ns.equipped.splice(Math.min(led.itemIndex, ns.equipped.length), 0, { ...led.prevItem });
+  else if (ns.equipped[led.itemIndex]) ns.equipped[led.itemIndex] = { ...led.prevItem };
+ }
+ if (led.poolId && led.poolSpent > 0) _adjustIuResourcePool(ns, led.poolId, -led.poolSpent);
+ if (led.turnSlotSpent) { const te = led.turnSlotExternal ? eTe : ns.playerCombat?.turnEconomy; if (te) te[led.turnSlotSpent] = false; }
+ if (led.inspirationSpent) ns.inspiration = true;
+ if (led.restSpecialUseMarked) { if (led.prevRestSpecialUsed) ns.restToolSpecialUsed = led.prevRestSpecialUsed; else delete ns.restToolSpecialUsed; }
+ for (const pe of (led.pushedEffects || [])) { for (let i = ns.effects.length - 1; i >= 0; i--) { const e = ns.effects[i]; if (e && e.name === pe.name && e.source?.name === pe.source?.name) { ns.effects.splice(i, 1); break; } } }
+ if (led.toggledEffectPrev) {
+  if (led.toggledEffectPrev.action === "added") { const i = ns.effects.findIndex(e => e && normalizeName(e.name) === normalizeName(led.toggledEffectPrev.entry?.name)); if (i >= 0) ns.effects.splice(i, 1); }
+  else if (led.toggledEffectPrev.action === "removed" && led.toggledEffectPrev.entry) ns.effects.splice(Math.min(led.toggledEffectPrev.index, ns.effects.length), 0, { ...led.toggledEffectPrev.entry });
+ }
+ if (led.addedCondition) { const i = ns.conditions.findIndex(c => normalizeName(typeof c === "string" ? c : c?.name) === normalizeName(led.addedCondition)); if (i >= 0) ns.conditions.splice(i, 1); }
+ return { refunded: true, session: ns, flowState: { ...flowState, step: nextStep, outcome: null, committed: false, spendLedger: null }, turnEconomy: eTe };
 }

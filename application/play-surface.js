@@ -202,9 +202,13 @@ function createPlaySurfaceHostAdapter(options = {}) {
     showIdentityHeader: opts.showIdentityHeader !== false,
     showInitiativeBar: typeof opts.showInitiativeBar === "boolean"
       ? opts.showInitiativeBar
-      : (allowMutation && !opts.gmExecuteContext),
+      : (allowMutation && !(typeof resolveGmExecuteContext === "function"
+        ? resolveGmExecuteContext(opts.gmExecuteContext)
+        : (typeof opts.gmExecuteContext === "function" ? opts.gmExecuteContext() : opts.gmExecuteContext))),
     compact: Boolean(opts.compact),
     className: String(opts.className || "").trim(),
+    getActor: typeof opts.getActor === "function" ? opts.getActor : null,
+    getTurnEconomy: typeof opts.getTurnEconomy === "function" ? opts.getTurnEconomy : null,
     mutate: typeof opts.mutate === "function" ? opts.mutate : null,
     undo: typeof opts.undo === "function" ? opts.undo : null,
     onDamage: typeof opts.onDamage === "function" ? opts.onDamage : null,
@@ -721,6 +725,7 @@ function _wirePlaySurfaceEvents(surfaceCtx) {
       return;
     }
     let tempEndNote = "";
+    let instantDeath = null;
     surfaceCtx.mutate("Applied damage", (session, profile) => {
       delete session._lastConcentrationPrompt;
       delete session._lastTempHpEndedNotice;
@@ -729,8 +734,17 @@ function _wirePlaySurfaceEvents(surfaceCtx) {
         tempEndNote = session._lastTempHpEndedNotice;
         delete session._lastTempHpEndedNotice;
       }
+      if (session._lastInstantDeath) {
+        instantDeath = session._lastInstantDeath;
+      }
     });
-    if (tempEndNote && typeof notice !== "undefined") notice = tempEndNote;
+    if (instantDeath && typeof notice !== "undefined") {
+      const idPrefix = instantDeath.atZeroHp ? "Instant death — massive damage at 0 HP" : "Instant death — massive damage";
+      notice = idPrefix + " (" + instantDeath.excessDamage + " >= " + instantDeath.maxHp + " max HP)" + (tempEndNote ? (" · " + tempEndNote) : "");
+      if (typeof render === "function") render();
+    } else if (tempEndNote && typeof notice !== "undefined") {
+      notice = tempEndNote;
+    }
   });
 
   slots.heal?.addEventListener("click", ev => {
@@ -837,17 +851,13 @@ function _wirePlaySurfaceEvents(surfaceCtx) {
 
   // Clickable headings (Action Economy, Saves, Resources, Death Saves)
   slots.openStandardActions?.addEventListener("click", ev => {
-    const gmExec = typeof surfaceCtx.hostAdapter.gmExecuteContext === "function"
-      ? surfaceCtx.hostAdapter.gmExecuteContext()
-      : (surfaceCtx.hostAdapter.gmExecuteContext || null);
+    const gmExec = resolveGmExecuteContext(surfaceCtx.hostAdapter.gmExecuteContext);
     const openFn = () => showStandardActionsDialog(ev.currentTarget, surfaceCtx.profile, surfaceCtx.session, gmExec);
     if (typeof withPlaySurfaceContext === "function") withPlaySurfaceContext(surfaceCtx, openFn);
     else openFn();
   });
   slots.openBonusActionInfo?.addEventListener("click", ev => {
-    const gmExec = typeof surfaceCtx.hostAdapter.gmExecuteContext === "function"
-      ? surfaceCtx.hostAdapter.gmExecuteContext()
-      : (surfaceCtx.hostAdapter.gmExecuteContext || null);
+    const gmExec = resolveGmExecuteContext(surfaceCtx.hostAdapter.gmExecuteContext);
     showBonusActionInfoDialog(ev.currentTarget, surfaceCtx.profile, surfaceCtx.session, gmExec);
   });
   slots.openReactionInfo?.addEventListener("click", ev => {
@@ -941,9 +951,21 @@ function _wirePlaySurfaceEvents(surfaceCtx) {
   }
 
   // Skill search & sort (scoped to this surface)
-  const rerenderSkills = () => runScoped(() => {
-    withEffectCache(() => renderSkills(surfaceCtx.profile, surfaceCtx.session));
-  });
+  const rerenderSkills = () => {
+    if (typeof renderSkills === "function") {
+      runScoped(() => {
+        withEffectCache(() => renderSkills(surfaceCtx.profile, surfaceCtx.session));
+      });
+    } else if (typeof ensureSkillsLoaded === "function") {
+      ensureSkillsLoaded().then(didLoad => {
+        if (didLoad) {
+          runScoped(() => {
+            withEffectCache(() => renderSkills(surfaceCtx.profile, surfaceCtx.session));
+          });
+        }
+      });
+    }
+  };
   slots.skillSearch?.addEventListener("input", rerenderSkills);
   slots.skillSort?.addEventListener("change", rerenderSkills);
   slots.skillSort?.querySelectorAll("[data-sort-option]").forEach(btn => {
@@ -979,7 +1001,15 @@ function _renderPlaySurfaceContents(surfaceCtx) {
     renderActions(profile, session);
     renderResources(profile, session);
     if (hostAdapter.showSkillsTab) {
-      renderSkills(profile, session);
+      if (typeof renderSkills === "function") {
+        renderSkills(profile, session);
+      } else if (typeof ensureSkillsLoaded === "function") {
+        ensureSkillsLoaded().then(didLoad => {
+          if (didLoad) {
+            withPlaySurfaceContext(surfaceCtx, () => withEffectCache(() => renderSkills(profile, session)));
+          }
+        });
+      }
     }
     if (surfaceCtx.slots.shortRest && !surfaceCtx.slots.shortRest.querySelector(".swUiIcon")) {
       prependUiIcon(surfaceCtx.slots.shortRest, "shortRest", { className: "swUiIcon--btn" });
@@ -1139,14 +1169,6 @@ function _playerInitFindCompanionOwner(profile, session) {
   return { profile: owner.profile, session: owner.session, compId: String(matched.id || cid) };
 }
 
-function _playerInitMakeGlyph(kind) {
-  const sp = document.createElement("span");
-  const clsMap = { action: "gmEconGlyph is-action", bonus: "gmEconGlyph is-bonus", reaction: "gmEconGlyph is-reaction", move: "gmEconGlyph is-move", legendary: "gmEconGlyph is-legendary" };
-  sp.className = clsMap[kind] || ("gmEconGlyph is-" + kind);
-  sp.setAttribute("aria-hidden", "true");
-  return sp;
-}
-
 function _playerInitFormatSpecialPoolLabel(sp) {
   const base = String(sp?.label || sp?.name || "Special Reaction").trim();
   const rem = Math.max(0, Number(sp?.remaining) || 0);
@@ -1255,7 +1277,75 @@ function _playerInitStripMultiattackQtyPrefix(label) {
 }
 
 function _playerInitBuildOverridesMenu(econ, opts) {
-  const { isMainSheet, onOverrideSlot, onOverrideSpecialPool, onOverrideMaQuota, onResetEconomy } = opts;
+  const { isMainSheet, onOverrideSlot } = opts;
+
+  const items = [];
+  const mkItem = (labelText, metaText, disabled, attrs, onClick, extraClass = "") => {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "gmMenuItem" + (extraClass ? (" " + extraClass) : "");
+    item.setAttribute("role", "menuitem");
+    if (disabled) item.disabled = true;
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v != null) item.setAttribute(k, String(v));
+    }
+    const left = document.createElement("span");
+    left.textContent = labelText;
+    item.append(left);
+    if (metaText != null && metaText !== "") {
+      const meta = document.createElement("span");
+      meta.className = "gmOverridesItemMeta";
+      meta.textContent = String(metaText);
+      item.append(meta);
+    }
+    item.addEventListener("click", () => {
+      if (item.disabled) return;
+      _playerInitCloseOverridesMenu();
+      onClick();
+    });
+    return item;
+  };
+
+  // Non-pip overrides only (pip-tracked slots are toggled directly via their .pip.is-turn-pip buttons)
+  const actionBlocked = Boolean(econ && (econ.lockedOut || econ.actionBlockedByShocked));
+  // 1. Refund forgone attack override (when attackForgo was used this turn)
+  if (econ && econ.forgoneAttacks > 0 && !actionBlocked) {
+    items.push(mkItem(
+      "Refund forgone attack",
+      econ.forgoneAttacks + " forgone",
+      false,
+      { "data-player-override-slot": "attackForgo" },
+      () => onOverrideSlot("attackForgo", false),
+      "gmOverridesSubItem"
+    ));
+  }
+
+  // 2. Stackable Dash refund (Pass M7p.49g)
+  const dashCount = Math.max(0, Number(econ?.dashCount ?? econ?.movement?.dashCount) || (econ?.dashed ? 1 : 0));
+  if (dashCount > 0) {
+    items.push(mkItem(
+      "Refund Dash",
+      "Dash " + (1 + dashCount) + "×",
+      false,
+      { "data-player-override-slot": "dash" },
+      () => onOverrideSlot("dash", false)
+    ));
+  }
+
+  // 3. Reset Movement override (Pass M8p.0g4)
+  const mvUsed = Math.max(0, Number(econ?.movement?.usedFeet) || 0);
+  if (mvUsed > 0) {
+    items.push(mkItem(
+      "Reset Movement",
+      mvUsed + " ft used",
+      false,
+      { "data-player-override-slot": "movement" },
+      () => onOverrideSlot("movement", false)
+    ));
+  }
+
+  if (!items.length) return null;
+
   const wrap = document.createElement("div");
   wrap.className = "gmOverridesMenuWrap";
 
@@ -1283,196 +1373,14 @@ function _playerInitBuildOverridesMenu(econ, opts) {
   if (isMainSheet) panel.setAttribute("aria-labelledby", "playerOverridesBtn");
   panel.hidden = true;
 
-  const mkItem = (labelText, metaText, disabled, attrs, onClick, extraClass = "") => {
-    const item = document.createElement("button");
-    item.type = "button";
-    item.className = "gmMenuItem" + (extraClass ? (" " + extraClass) : "");
-    item.setAttribute("role", "menuitem");
-    if (disabled) item.disabled = true;
-    for (const [k, v] of Object.entries(attrs || {})) {
-      if (v != null) item.setAttribute(k, String(v));
-    }
-    const left = document.createElement("span");
-    left.textContent = labelText;
-    item.append(left);
-    if (metaText != null && metaText !== "") {
-      const meta = document.createElement("span");
-      meta.className = "gmOverridesItemMeta";
-      meta.textContent = String(metaText);
-      item.append(meta);
-    }
-    item.addEventListener("click", () => {
-      if (item.disabled) return;
-      _playerInitCloseOverridesMenu();
-      onClick();
-    });
-    return item;
-  };
-
   const econGroup = document.createElement("div");
   econGroup.className = "gmMenuGroup";
   econGroup.dataset.playerOverridesGroup = "economy";
   const econSecLbl = document.createElement("span");
   econSecLbl.className = "gmOverridesSectionLabel";
-  econSecLbl.textContent = "Action Economy";
-  econGroup.append(econSecLbl);
-
-  // 1. Action override
-  const actionBlocked = Boolean(econ && (econ.lockedOut || econ.actionBlockedByShocked));
-  const actionReady = Boolean(econ ? (econ.actionsRemaining > 0 || econ.canContinueAttackAction) : true);
-  const actionMeta = actionBlocked
-    ? (econ.lockReason || "Blocked")
-    : (econ ? (econ.actionsRemaining + "/" + econ.actionsMax) : "1/1");
-  econGroup.append(mkItem(
-    actionReady ? "Spend Action" : "Refund Action",
-    actionMeta,
-    actionBlocked,
-    { "data-player-override-slot": "action" },
-    () => onOverrideSlot("action", actionReady)
-  ));
-
-  // 1b. Multiattack step quota overrides (when active)
-  const maState = econ?.multiattackState || null;
-  if (onOverrideMaQuota && maState && maState.hasStructuredSpec && maState.activeMode && Array.isArray(maState.quotas) && maState.quotas.length) {
-    for (const q of maState.quotas) {
-      const stepBaseName = _playerInitStripMultiattackQtyPrefix(q.label || q.actionName || "Step");
-      const canSpendStep = q.remaining > 0;
-      econGroup.append(mkItem(
-        (canSpendStep ? "Spend " : "Refund ") + stepBaseName,
-        actionBlocked ? (econ.lockReason || "Blocked") : (q.remaining + "/" + q.count),
-        actionBlocked,
-        { "data-player-override-ma-quota": q.key },
-        () => onOverrideMaQuota(q.key, stepBaseName, canSpendStep),
-        "gmOverridesSubItem"
-      ));
-    }
-  }
-
-  // 1c. Refund forgone attack override (when attackForgo was used this turn)
-  if (econ && econ.forgoneAttacks > 0 && !actionBlocked) {
-    econGroup.append(mkItem(
-      "Refund forgone attack",
-      econ.forgoneAttacks + " forgone",
-      false,
-      { "data-player-override-slot": "attackForgo" },
-      () => onOverrideSlot("attackForgo", false),
-      "gmOverridesSubItem"
-    ));
-  }
-
-  // 2. Bonus Action override
-  const bonusBlocked = Boolean(econ && (econ.lockedOut || econ.bonusBlockedByShocked));
-  const bonusReady = Boolean(econ ? econ.bonusActionsRemaining > 0 : true);
-  const bonusMeta = bonusBlocked
-    ? (econ.lockReason || "Blocked")
-    : (econ ? (econ.bonusActionsRemaining + "/" + econ.bonusActionsMax) : "1/1");
-  econGroup.append(mkItem(
-    bonusReady ? "Spend Bonus Action" : "Refund Bonus Action",
-    bonusMeta,
-    bonusBlocked,
-    { "data-player-override-slot": "bonus" },
-    () => onOverrideSlot("bonus", bonusReady)
-  ));
-
-  // 3. Reaction override (+ multi-reaction +1 refund)
-  const reactBlocked = Boolean(econ && (econ.lockedOut || econ.noReactions));
-  const rxPerRound = Math.max(1, Number(econ?.reactionsPerRound) || 1);
-  const rxRemaining = econ ? Math.max(0, Number(econ.reactionsRemainingThisRound ?? (econ.reactionUsed ? 0 : 1))) : 1;
-  const rxSpent = econ ? Math.max(0, Number(econ.reactionsSpentThisRound ?? (econ.reactionUsed ? 1 : 0))) : 0;
-  const rxTurnLocked = Boolean(econ && econ.reactionBlockedThisTurn);
-  const reactUsed = rxPerRound > 1 ? (rxRemaining <= 0) : Boolean(econ?.reactionUsed);
-  const shouldRefundRx = rxPerRound > 1 ? (rxRemaining <= 0 || (rxTurnLocked && rxSpent > 0)) : reactUsed;
-  const rxMeta = reactBlocked
-    ? (econ.lockReason || "Blocked")
-    : (rxPerRound > 1 ? (rxRemaining + "/" + rxPerRound) : (reactUsed ? "Used" : "Ready"));
-  econGroup.append(mkItem(
-    shouldRefundRx ? "Refund Reaction" : "Spend Reaction",
-    rxMeta,
-    reactBlocked,
-    { "data-player-override-slot": "reaction" },
-    () => onOverrideSlot("reaction", !shouldRefundRx)
-  ));
-  if (rxPerRound > 1 && rxSpent > 0 && rxRemaining > 0 && !reactBlocked) {
-    econGroup.append(mkItem(
-      "Refund +1 Reaction",
-      "+1",
-      false,
-      { "data-player-override-reaction-refund": "true" },
-      () => onOverrideSlot("reaction", false),
-      "gmOverridesSubItem"
-    ));
-  }
-
-  // 4. Special Reaction pools override (when present)
-  const specialPools = Array.isArray(econ?.specialReactionPools) ? econ.specialReactionPools : [];
-  if (onOverrideSpecialPool) {
-    for (const spPool of specialPools) {
-      if (!spPool || !spPool.id) continue;
-      const spBlocked = Boolean(reactBlocked);
-      const spSpentAll = spPool.cadence === "everyOtherTurn" ? !spPool.available : spPool.remaining <= 0;
-      const shouldRefundSp = spSpentAll || (rxTurnLocked && spPool.spent > 0);
-      econGroup.append(mkItem(
-        (shouldRefundSp ? "Refund " : "Spend ") + (spPool.label || "Special Reaction"),
-        spBlocked ? "Blocked" : (spPool.remaining + "/" + spPool.max),
-        spBlocked,
-        { "data-player-override-special-pool": spPool.id },
-        () => onOverrideSpecialPool(spPool, !shouldRefundSp)
-      ));
-      if (spPool.spent > 0 && spPool.remaining > 0 && !spBlocked) {
-        econGroup.append(mkItem(
-          "Refund +1 " + (spPool.label || "Special Reaction"),
-          "+1",
-          false,
-          { "data-player-override-special-refund": spPool.id },
-          () => onOverrideSpecialPool(spPool, false),
-          "gmOverridesSubItem"
-        ));
-      }
-    }
-  }
-
-  // 5. Object Interaction override
-  const oiBlocked = Boolean(econ && econ.lockedOut);
-  const oiCount = Math.max(0, Number(econ?.objectInteractionCount) || 0);
-  const oiUsed = Boolean(econ && (econ.objectInteractionUsed || oiCount > 0));
-  econGroup.append(mkItem(
-    oiUsed ? "Refund Object Interaction" : "Spend Object Interaction",
-    oiBlocked ? (econ.lockReason || "Blocked") : (oiUsed ? "Used" : "Ready"),
-    oiBlocked,
-    { "data-player-override-slot": "objectInteraction" },
-    () => onOverrideSlot("objectInteraction", !oiUsed)
-  ));
-
-  // 5b. Stackable Dash refund (Pass M7p.49g)
-  const dashCount = Math.max(0, Number(econ?.dashCount ?? econ?.movement?.dashCount) || (econ?.dashed ? 1 : 0));
-  if (dashCount > 0) {
-    econGroup.append(mkItem(
-      "Refund Dash",
-      "Dash " + (1 + dashCount) + "×",
-      false,
-      { "data-player-override-slot": "dash" },
-      () => onOverrideSlot("dash", false)
-    ));
-  }
-
+  econSecLbl.textContent = "Turn Overrides";
+  econGroup.append(econSecLbl, ...items);
   panel.append(econGroup);
-
-  if (onResetEconomy) {
-    const div = document.createElement("div");
-    div.className = "gmMenuDivider";
-    div.setAttribute("role", "separator");
-    const resetGroup = document.createElement("div");
-    resetGroup.className = "gmMenuGroup";
-    resetGroup.dataset.playerOverridesGroup = "reset";
-    resetGroup.append(mkItem(
-      "Reset Turn Economy",
-      "Full",
-      false,
-      { "data-player-override-slot": "reset" },
-      () => onResetEconomy()
-    ));
-    panel.append(div, resetGroup);
-  }
 
   _playerInitEnsureOverridesGlobalListeners();
   btn.addEventListener("click", () => {
@@ -1489,14 +1397,14 @@ function _playerInitBuildOverridesMenu(econ, opts) {
   });
   panel.addEventListener("keydown", ev => {
     if (ev.key === "ArrowDown" || ev.key === "ArrowUp" || ev.key === "Home" || ev.key === "End") {
-      const items = Array.from(panel.querySelectorAll('[role="menuitem"]')).filter(el => !el.disabled && !el.hidden && !el.closest("[hidden]"));
-      if (!items.length) return;
+      const menuItems = Array.from(panel.querySelectorAll('[role="menuitem"]')).filter(el => !el.disabled && !el.hidden && !el.closest("[hidden]"));
+      if (!menuItems.length) return;
       ev.preventDefault();
-      const idx = items.indexOf(document.activeElement);
-      if (ev.key === "Home") items[0].focus();
-      else if (ev.key === "End") items[items.length - 1].focus();
-      else if (ev.key === "ArrowDown") items[(idx + 1 + items.length) % items.length].focus();
-      else if (ev.key === "ArrowUp") items[(idx - 1 + items.length) % items.length].focus();
+      const idx = menuItems.indexOf(document.activeElement);
+      if (ev.key === "Home") menuItems[0].focus();
+      else if (ev.key === "End") menuItems[menuItems.length - 1].focus();
+      else if (ev.key === "ArrowDown") menuItems[(idx + 1 + menuItems.length) % menuItems.length].focus();
+      else if (ev.key === "ArrowUp") menuItems[(idx - 1 + menuItems.length) % menuItems.length].focus();
     }
   });
 
@@ -1504,16 +1412,136 @@ function _playerInitBuildOverridesMenu(econ, opts) {
   return wrap;
 }
 
+function _playerInitAppendTurnPips(container, {
+  max = 1,
+  remaining = 0,
+  blocked = false,
+  subMax = 0,
+  subRemaining = 0,
+  slotKey = "action",
+  slotLabel = "Action",
+  subSlotKey = "attack",
+  subSlotLabel = "Attack",
+  pipKind = "",
+  canMutate = false,
+  onSet = null,
+  onSetSub = null
+} = {}) {
+  const kind = pipKind || slotKey;
+  const safeMax = Math.max(1, Math.min(8, Math.trunc(Number(max) || 1)));
+  const safeRem = blocked ? 0 : Math.max(0, Math.min(safeMax, Math.trunc(Number(remaining) || 0)));
+  const interactive = typeof onSet === "function";
+  const grp = document.createElement("span");
+  grp.className = "pipGroup";
+  if (interactive) {
+    grp.setAttribute("role", "group");
+    grp.setAttribute("aria-label", slotLabel + " (" + safeRem + " of " + safeMax + ")");
+  } else {
+    grp.setAttribute("aria-hidden", "true");
+  }
+  for (let index = 1; index <= safeMax; index++) {
+    const isFilled = index <= safeRem;
+    const next = index === safeRem ? index - 1 : index;
+    const label = (isFilled ? "Ready · " : "Spent · ") + "Set " + slotLabel + " to " + next + " of " + safeMax;
+    const pip = document.createElement(interactive ? "button" : "span");
+    pip.dataset.turnPipSlot = slotKey;
+    if (interactive) {
+      pip.type = "button";
+      pip.setAttribute("aria-pressed", String(isFilled));
+      pip.setAttribute("aria-label", label);
+      pip.dataset.value = String(next);
+      pip.disabled = Boolean(blocked || !canMutate);
+      pip.addEventListener("click", () => {
+        if (pip.disabled) return;
+        onSet(next, safeRem, safeMax);
+      });
+    }
+    pip.className = "pip is-turn-pip" + (isFilled ? " is-filled" : "") + (blocked ? " is-blocked" : "");
+    pip.append(makeTurnPipSvg(kind));
+    grp.append(pip);
+  }
+  container.append(grp);
+  const safeSubMax = Math.max(0, Math.min(8, Math.trunc(Number(subMax) || 0)));
+  if (safeSubMax > 1) {
+    const safeSubRem = blocked ? 0 : Math.max(0, Math.min(safeSubMax, Math.trunc(Number(subRemaining) || 0)));
+    const subInteractive = typeof onSetSub === "function";
+    const subGrp = document.createElement("span");
+    subGrp.className = "pipSubGroup";
+    if (subInteractive) {
+      subGrp.setAttribute("role", "group");
+      subGrp.setAttribute("aria-label", subSlotLabel + " (" + safeSubRem + " of " + safeSubMax + ")");
+    } else {
+      subGrp.setAttribute("aria-hidden", "true");
+    }
+    for (let index = 1; index <= safeSubMax; index++) {
+      const isFilled = index <= safeSubRem;
+      const next = index === safeSubRem ? index - 1 : index;
+      const label = (isFilled ? "Ready · " : "Spent · ") + "Set " + subSlotLabel + " to " + next + " of " + safeSubMax;
+      const subPip = document.createElement(subInteractive ? "button" : "span");
+      subPip.dataset.turnPipSlot = subSlotKey;
+      if (subInteractive) {
+        subPip.type = "button";
+        subPip.setAttribute("aria-pressed", String(isFilled));
+        subPip.setAttribute("aria-label", label);
+        subPip.dataset.value = String(next);
+        subPip.disabled = Boolean(blocked || !canMutate);
+        subPip.addEventListener("click", () => {
+          if (subPip.disabled) return;
+          onSetSub(next, safeSubRem, safeSubMax);
+        });
+      }
+      subPip.className = "pip is-sub" + (isFilled ? " is-filled" : "") + (blocked ? " is-blocked" : "");
+      subPip.append(makeTurnPipSvg(subSlotKey));
+      subGrp.append(subPip);
+    }
+    container.append(subGrp);
+  }
+}
+
+function _playerInitMakeSituationalPill({ id, isMainSheet, className, label, dataset, popoverTitle, popoverFacts, popoverNote }) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  if (isMainSheet && id) btn.id = id;
+  btn.className = "situationalPill " + className;
+  btn.setAttribute("aria-haspopup", "dialog");
+  if (dataset && typeof dataset === "object") {
+    for (const [k, v] of Object.entries(dataset)) btn.dataset[k] = String(v);
+  }
+  btn.textContent = label;
+  btn.addEventListener("click", () => {
+    const m = String(popoverNote || "").match(/^([^:]{2,48}):\s+(.*)$/);
+    const ruleTerm = m ? m[1].trim() : "";
+    const extra = pop => {
+      if (!ruleTerm || pop.querySelector(".ruleLink")) return;
+      const ref = document.createElement("div");
+      ref.className = "mathPopoverNote";
+      ref.append(document.createTextNode("Rule: "), createRuleLink(ruleTerm, { kind: "sourcebook", name: ruleTerm }));
+      pop.append(ref);
+    };
+    showMathPopover(btn, popoverTitle, popoverFacts, popoverNote || "", [], null, extra);
+  });
+  return btn;
+}
+
 function _playerInitBuildEconPills(econ, opts) {
-  const { isMainSheet, canMutate, onSwitchMultiattackBranch } = opts;
+  const {
+    isMainSheet,
+    canMutate,
+    onSwitchMultiattackBranch,
+    onAdjustMovement,
+    onSetSlot,
+    onSetMaQuota,
+    onSetSpecialPool
+  } = opts;
   const frag = document.createDocumentFragment();
   const setId = (el, id) => { if (isMainSheet && id) el.id = id; };
 
-  // 1. Action / Attack status pill (strictly non-interactive <span> matching #gmTurnControlBar; manual overrides live in Overrides ▾)
+  // 1. Action / Attack status slot (unboxed wrapper with interactive .pip.is-turn-pip + conditional .pipSubGroup)
   const actionBlocked = Boolean(econ && (econ.lockedOut || econ.actionBlockedByShocked));
   const actionReady = Boolean(econ ? (econ.actionsRemaining > 0 || econ.canContinueAttackAction) : true);
+  const attackSubActive = Boolean(econ && econ.attackActionActive && econ.attacksPerAction > 1);
   const actionLabel = econ
-    ? (econ.attackActionActive && econ.attacksPerAction > 1
+    ? (attackSubActive
       ? ((econ.hasMultiattack ? "Multiattack " : "Attack ") + econ.attacksRemainingInAction + "/" + econ.attacksPerAction)
       : ("Action " + econ.actionsRemaining + "/" + econ.actionsMax))
     : "Action 1/1";
@@ -1522,7 +1550,22 @@ function _playerInitBuildEconPills(econ, opts) {
   actPill.className = "gmEconStatusPill is-slot-action " + (actionBlocked ? "is-blocked" : (actionReady ? "is-ready" : "is-spent"));
   actPill.dataset.playerEconSlot = "action";
   actPill.dataset.playerEconState = actionBlocked ? "blocked" : (actionReady ? "ready" : "spent");
-  actPill.append(_playerInitMakeGlyph("action"), document.createTextNode(actionLabel));
+  actPill.append(document.createTextNode(actionLabel));
+  _playerInitAppendTurnPips(actPill, {
+    max: econ ? econ.actionsMax : 1,
+    remaining: econ ? econ.actionsRemaining : 1,
+    blocked: actionBlocked,
+    subMax: attackSubActive ? econ.attacksPerAction : 0,
+    subRemaining: attackSubActive ? econ.attacksRemainingInAction : 0,
+    slotKey: "action",
+    slotLabel: "Action",
+    subSlotKey: "attack",
+    subSlotLabel: econ?.hasMultiattack ? "Multiattack" : "Attack",
+    pipKind: "action",
+    canMutate,
+    onSet: typeof onSetSlot === "function" ? (next, cur, max) => onSetSlot("action", next, cur, max) : null,
+    onSetSub: typeof onSetSlot === "function" ? (next, cur, max) => onSetSlot("attack", next, cur, max) : null
+  });
   frag.append(actPill);
 
   // 1b. Statblock / Companion Multiattack active branch & per-step quota status chips
@@ -1563,12 +1606,22 @@ function _playerInitBuildEconPills(econ, opts) {
       chip.dataset.playerEconMaRemaining = String(q.remaining);
       chip.dataset.playerEconMaMax = String(q.count);
       chip.textContent = stepBaseName + " " + q.remaining + "/" + q.count;
+      _playerInitAppendTurnPips(chip, {
+        max: q.count,
+        remaining: q.remaining,
+        blocked: actionBlocked,
+        slotKey: "maQuota",
+        slotLabel: stepBaseName,
+        pipKind: "action",
+        canMutate,
+        onSet: typeof onSetMaQuota === "function" ? (next, cur, max) => onSetMaQuota(q.key, stepBaseName, next, cur, max) : null
+      });
       strip.append(chip);
     }
     frag.append(strip);
   }
 
-  // 2. Bonus Action status pill (strictly non-interactive <span>)
+  // 2. Bonus Action status slot (unboxed wrapper with interactive .pip.is-turn-pip + conditional .pipSubGroup)
   const bonusBlocked = Boolean(econ && (econ.lockedOut || econ.bonusBlockedByShocked));
   const bonusContinuing = Boolean(econ && !bonusBlocked && econ.canContinueBonusAttack && econ.offhandAttacksPerBonusAction > 1);
   const bonusReady = Boolean(econ ? (econ.bonusActionsRemaining > 0 || bonusContinuing) : true);
@@ -1586,10 +1639,25 @@ function _playerInitBuildEconPills(econ, opts) {
     bonusPill.dataset.playerEconBonusAttacksRemaining = String(Math.max(0, Number(econ.bonusAttacksRemaining) || 0));
     bonusPill.dataset.playerEconOffhandMax = String(Math.max(1, Number(econ.offhandAttacksPerBonusAction) || 1));
   }
-  bonusPill.append(_playerInitMakeGlyph("bonus"), document.createTextNode(bonusLabel));
+  bonusPill.append(document.createTextNode(bonusLabel));
+  _playerInitAppendTurnPips(bonusPill, {
+    max: econ ? econ.bonusActionsMax : 1,
+    remaining: econ ? econ.bonusActionsRemaining : 1,
+    blocked: bonusBlocked,
+    subMax: bonusContinuing ? econ.offhandAttacksPerBonusAction : 0,
+    subRemaining: bonusContinuing ? econ.bonusAttacksRemaining : 0,
+    slotKey: "bonus",
+    slotLabel: "Bonus Action",
+    subSlotKey: "bonusAttack",
+    subSlotLabel: "Bonus Attack",
+    pipKind: "bonus",
+    canMutate,
+    onSet: typeof onSetSlot === "function" ? (next, cur, max) => onSetSlot("bonus", next, cur, max) : null,
+    onSetSub: typeof onSetSlot === "function" ? (next, cur, max) => onSetSlot("bonusAttack", next, cur, max) : null
+  });
   frag.append(bonusPill);
 
-  // 3. Reaction status pill (strictly non-interactive <span>) + 1/turn lock + special reaction pools
+  // 3. Reaction status slot (unboxed wrapper with interactive .pip.is-turn-pip) + clickable 1/turn lock + special reaction pools
   const reactBlocked = Boolean(econ && (econ.lockedOut || econ.noReactions));
   const rxPerRound = Math.max(1, Number(econ?.reactionsPerRound) || 1);
   const rxRemaining = econ ? Math.max(0, Number(econ.reactionsRemainingThisRound ?? (econ.reactionUsed ? 0 : 1))) : 1;
@@ -1603,29 +1671,57 @@ function _playerInitBuildEconPills(econ, opts) {
   reactPill.className = "gmEconStatusPill is-slot-reaction " + (reactBlocked ? "is-blocked" : (reactUsed ? "is-spent" : "is-ready"));
   reactPill.dataset.playerEconSlot = "reaction";
   reactPill.dataset.playerEconState = reactBlocked ? "blocked" : (reactUsed ? "used" : "ready");
-  reactPill.append(_playerInitMakeGlyph("reaction"), document.createTextNode(reactLabel));
+  reactPill.append(document.createTextNode(reactLabel));
+  _playerInitAppendTurnPips(reactPill, {
+    max: rxPerRound,
+    remaining: rxRemaining,
+    blocked: reactBlocked,
+    slotKey: "reaction",
+    slotLabel: "Reaction",
+    pipKind: "reaction",
+    canMutate,
+    onSet: typeof onSetSlot === "function" ? (next, cur, max) => onSetSlot("reaction", next, cur, max) : null
+  });
   frag.append(reactPill);
 
   if (rxTurnLocked && !reactBlocked) {
-    const lockBadge = document.createElement("span");
-    setId(lockBadge, "playerEconReactionTurnLock");
-    lockBadge.className = "gmEconTurnLockBadge";
-    lockBadge.setAttribute("role", "status");
-    lockBadge.textContent = "1/turn used";
-    frag.append(lockBadge);
+    frag.append(_playerInitMakeSituationalPill({
+      id: "playerEconReactionTurnLock",
+      isMainSheet,
+      className: "gmEconTurnLockBadge is-gold",
+      label: "1/turn used",
+      popoverTitle: "Reaction (1/turn limit)",
+      popoverFacts: [
+        ["Reactions remaining", rxRemaining + "/" + rxPerRound + " this round"],
+        ["Turn limit", "1 reaction per turn"]
+      ],
+      popoverNote: "Reaction: Even with multiple reactions per round, you can take at most one reaction on any single turn."
+    }));
   }
 
   for (const spPool of (Array.isArray(econ?.specialReactionPools) ? econ.specialReactionPools : [])) {
     if (!spPool || !spPool.id) continue;
     const spReady = !reactBlocked && Boolean(spPool.available);
+    const spMax = Math.max(1, Number(spPool.max) || 1);
+    const spRem = Math.max(0, Number(spPool.remaining) || 0);
     const spEl = document.createElement("span");
     spEl.className = "gmEconStatusPill gmEconSpecialReactionBtn " + (reactBlocked ? "is-blocked" : (spReady ? "is-ready" : "is-spent"));
     spEl.dataset.playerEconSpecialPool = spPool.id;
     spEl.textContent = _playerInitFormatSpecialPoolLabel(spPool);
+    _playerInitAppendTurnPips(spEl, {
+      max: spMax,
+      remaining: spRem,
+      blocked: reactBlocked,
+      slotKey: "specialReaction",
+      slotLabel: spPool.label || "Special Reaction",
+      pipKind: "specialReaction",
+      canMutate,
+      onSet: typeof onSetSpecialPool === "function" ? (next, cur, max) => onSetSpecialPool(spPool, next, cur, max) : null
+    });
     frag.append(spEl);
   }
 
-  // 4. Object Interaction status pill (strictly non-interactive <span>)
+  // 4. Object Interaction status slot (unboxed wrapper with interactive .pip.is-turn-pip)
   const oiBlocked = Boolean(econ && econ.lockedOut);
   const oiCount = Math.max(0, Number(econ?.objectInteractionCount) || 0);
   const oiUsed = Boolean(econ && (econ.objectInteractionUsed || oiCount > 0));
@@ -1636,90 +1732,192 @@ function _playerInitBuildEconPills(econ, opts) {
   oiPill.dataset.playerEconSlot = "objectInteraction";
   oiPill.dataset.playerEconState = oiBlocked ? "blocked" : (oiUsed ? "used" : "ready");
   oiPill.textContent = oiLabel;
+  _playerInitAppendTurnPips(oiPill, {
+    max: 1,
+    remaining: oiUsed ? 0 : 1,
+    blocked: oiBlocked,
+    slotKey: "objectInteraction",
+    slotLabel: "Object Interaction",
+    pipKind: "oi",
+    canMutate,
+    onSet: typeof onSetSlot === "function" ? (next, cur, max) => onSetSlot("objectInteraction", next, cur, max) : null
+  });
   frag.append(oiPill);
 
-  // 5. Movement chip
+  // 5. Movement Stepper (.moveStepper) + clickable situational modifier provenance pill
   const mv = econ?.movement || null;
   if (mv) {
     const dashCount = Math.max(0, Number(mv.dashCount) || (mv.dashed ? 1 : 0));
     const dashMult = 1 + dashCount;
     const bonusMoveFt = Math.max(0, Number(mv.bonusMoveFeet ?? econ?.bonusMoveFeet) || 0);
     const noOaMoveFt = Math.max(0, Number(mv.noOpportunityAttacksMoveFeet ?? econ?.noOpportunityAttacksMoveFeet) || 0);
+    const maxFt = Math.max(0, Number(mv.maxFeet ?? mv.effective) || 0);
+    const usedFt = Math.max(0, Number(mv.usedFeet) || 0);
+    const remFt = mv.immobilized ? 0 : Math.max(0, Number(mv.remainingFeet ?? (maxFt - usedFt)) || 0);
     const moveTone = mv.immobilized ? " is-blocked" : ((dashCount > 0 || bonusMoveFt > 0) ? " is-ready" : ((mv.prone || mv.slowedLevel > 0) ? " is-gold" : ""));
     const moveChip = document.createElement("span");
     setId(moveChip, "playerEconMoveChip");
     moveChip.className = "gmEconStatusPill is-slot-move gmEconMoveChip" + moveTone;
     moveChip.dataset.playerEconMove = String(mv.effective);
+    moveChip.dataset.playerEconMoveRemaining = String(remFt);
+    moveChip.dataset.playerEconMoveUsed = String(usedFt);
     moveChip.dataset.playerEconDashCount = String(dashCount);
     moveChip.dataset.playerEconBonusMove = String(bonusMoveFt);
     moveChip.dataset.playerEconNoOaMove = String(noOaMoveFt);
-    const moveParts = [mv.effective + " ft"];
-    if (dashCount > 0 && !mv.immobilized) moveParts.push("Dash " + dashMult + "×");
-    if (bonusMoveFt > 0 && !mv.immobilized) moveParts.push("+" + bonusMoveFt + " ft");
-    if (noOaMoveFt > 0 && !mv.immobilized) moveParts.push("No opportunity attacks");
-    const moveText = moveParts.length > 1 ? (moveParts[0] + " (" + moveParts.slice(1).join(" · ") + ")") : moveParts[0];
-    moveChip.append(_playerInitMakeGlyph("move"), document.createTextNode(moveText));
+
+    const stepper = document.createElement("span");
+    stepper.className = "moveStepper";
+    stepper.setAttribute("role", "group");
+    stepper.setAttribute("aria-label", "Movement remaining");
+
+    const val = document.createElement("span");
+    val.className = "moveStepperVal" + (remFt <= 0 ? " is-exhausted" : ((dashCount > 0 || bonusMoveFt > 0) ? " is-boosted" : ""));
+    val.textContent = usedFt > 0 ? (remFt + "/" + maxFt + " ft") : (maxFt + " ft");
+
+    if (canMutate && typeof onAdjustMovement === "function") {
+      const minusBtn = document.createElement("button");
+      minusBtn.type = "button";
+      minusBtn.className = "moveStepperBtn";
+      minusBtn.dataset.moveStep = "spend";
+      minusBtn.setAttribute("aria-label", "Spend 5 ft of movement");
+      minusBtn.textContent = "−";
+      minusBtn.disabled = Boolean(mv.immobilized || remFt <= 0);
+      minusBtn.addEventListener("click", () => onAdjustMovement(5));
+
+      const plusBtn = document.createElement("button");
+      plusBtn.type = "button";
+      plusBtn.className = "moveStepperBtn";
+      plusBtn.dataset.moveStep = "refund";
+      plusBtn.setAttribute("aria-label", "Restore 5 ft of movement");
+      plusBtn.textContent = "+";
+      plusBtn.disabled = Boolean(mv.immobilized || usedFt <= 0);
+      plusBtn.addEventListener("click", () => onAdjustMovement(-5));
+
+      stepper.append(minusBtn, val, plusBtn);
+    } else {
+      stepper.append(val);
+    }
+
+    moveChip.append(makeMoveSpeedSvg("walk"), stepper);
     frag.append(moveChip);
+
+    const modParts = [];
+    if (dashCount > 0 && !mv.immobilized) modParts.push("Dash " + dashMult + "×");
+    if (bonusMoveFt > 0 && !mv.immobilized) modParts.push("+" + bonusMoveFt + " ft");
+    if (noOaMoveFt > 0 && !mv.immobilized) modParts.push("No opportunity attacks");
+    if (modParts.length) {
+      const mvFacts = [
+        ["Effective speed", maxFt + " ft"],
+        ["Remaining", remFt + " ft" + (usedFt > 0 ? (" (" + usedFt + " ft used)") : "")]
+      ];
+      if (dashCount > 0) mvFacts.push(["Dash", dashMult + "× (" + dashCount + " active)"]);
+      if (bonusMoveFt > 0) mvFacts.push(["Bonus movement", "+" + bonusMoveFt + " ft"]);
+      if (noOaMoveFt > 0) mvFacts.push(["Opportunity attacks", "No opportunity attacks for " + noOaMoveFt + " ft"]);
+      frag.append(_playerInitMakeSituationalPill({
+        id: "playerEconMoveModPill",
+        isMainSheet,
+        className: "is-ready",
+        label: modParts.join(" · "),
+        dataset: { playerMoveModPill: "true" },
+        popoverTitle: "Movement Modifiers",
+        popoverFacts: mvFacts,
+        popoverNote: dashCount > 0
+          ? "Dash: Gain extra movement for the current turn equal to your speed after applying modifiers."
+          : "Movement: Temporary movement modifiers active for this turn."
+      }));
+    }
   }
 
-  // 6b. Readied Action non-interactive status pill (Pass M7p.49h: Ready unified in #openStandardActions; Trigger in #reaction)
+  // 6b. Readied Action clickable situational provenance pill (opens showMathPopover; Trigger remains in #reaction)
   const readied = econ?.readiedAction || null;
   if (readied) {
-    const rPill = document.createElement("span");
-    setId(rPill, "playerEconTriggerReadiedBtn");
-    rPill.className = "gmEconStatusPill " + (econ?.canReaction ? "is-gold" : "is-spent");
-    rPill.dataset.playerEconReadiedTrigger = "true";
-    rPill.dataset.playerReadiedStatus = "true";
-    rPill.setAttribute("role", "status");
-    rPill.textContent = "Readied: " + (readied.actionName || "Action");
-    frag.append(rPill);
+    const rTitle = "Readied: " + (readied.actionName || "Action");
+    const rFacts = [
+      ["Action", readied.actionName || "Action"],
+      ["Trigger", String(readied.trigger || "Declared trigger")],
+      ["Reaction", econ?.canReaction ? "Ready to trigger in Reactions" : "Reaction spent/blocked"]
+    ];
+    frag.append(_playerInitMakeSituationalPill({
+      id: "playerEconTriggerReadiedBtn",
+      isMainSheet,
+      className: econ?.canReaction ? "is-gold" : "is-spent",
+      label: rTitle,
+      dataset: { playerEconReadiedTrigger: "true", playerReadiedStatus: "true" },
+      popoverTitle: rTitle,
+      popoverFacts: rFacts,
+      popoverNote: "Ready: Trigger from the Reactions section when the declared trigger occurs (consumes your Reaction)."
+    }));
   }
 
-  // 7. Live Turn-State Badges (Disengaged, Dodging) & Lockout / Shocked status notice
+  // 7. Live Turn-State Situational Provenance Pills (Disengaged, Dodging, Ambushing, Lockout / Shocked)
   if (econ?.disengaged) {
-    const disBadge = document.createElement("span");
-    setId(disBadge, "playerEconDisengagedBadge");
-    disBadge.className = "gmEconTurnStatusBadge is-gold";
-    disBadge.setAttribute("role", "status");
-    disBadge.dataset.playerDisengagedBadge = "true";
-    disBadge.textContent = "Disengaged";
-    frag.append(disBadge);
+    frag.append(_playerInitMakeSituationalPill({
+      id: "playerEconDisengagedBadge",
+      isMainSheet,
+      className: "gmEconTurnStatusBadge is-gold",
+      label: "Disengaged",
+      dataset: { playerDisengagedBadge: "true" },
+      popoverTitle: "Disengaged",
+      popoverFacts: [["Duration", "Until the end of your current turn"]],
+      popoverNote: "Disengage: Your movement doesn't provoke opportunity attacks for the rest of the turn."
+    }));
   }
   if (econ?.dodging && !econ?.dodgeSuppressed) {
-    const dodgeBadge = document.createElement("span");
-    setId(dodgeBadge, "playerEconDodgingBadge");
-    dodgeBadge.className = "gmEconTurnStatusBadge is-gold";
-    dodgeBadge.setAttribute("role", "status");
-    dodgeBadge.dataset.playerDodgingBadge = "true";
-    dodgeBadge.textContent = "Dodging";
-    frag.append(dodgeBadge);
+    frag.append(_playerInitMakeSituationalPill({
+      id: "playerEconDodgingBadge",
+      isMainSheet,
+      className: "gmEconTurnStatusBadge is-gold",
+      label: "Dodging",
+      dataset: { playerDodgingBadge: "true" },
+      popoverTitle: "Dodging",
+      popoverFacts: [
+        ["Attack rolls against you", "Disadvantage (if you can see the attacker)"],
+        ["Dexterity saves", "Advantage"],
+        ["Duration", "Until the start of your next turn"]
+      ],
+      popoverNote: "Dodge: Ends early if you become incapacitated or your speed drops to 0."
+    }));
   }
   if (econ?.ambushing && !econ?.lockedOut) {
-    const ambBadge = document.createElement("span");
-    setId(ambBadge, "playerEconAmbushingBadge");
-    ambBadge.className = "gmEconTurnStatusBadge is-gold";
-    ambBadge.setAttribute("role", "status");
-    ambBadge.dataset.playerAmbushingBadge = "true";
-    ambBadge.textContent = "Ambushing";
-    frag.append(ambBadge);
+    frag.append(_playerInitMakeSituationalPill({
+      id: "playerEconAmbushingBadge",
+      isMainSheet,
+      className: "gmEconTurnStatusBadge is-gold",
+      label: "Ambushing",
+      dataset: { playerAmbushingBadge: "true" },
+      popoverTitle: "Ambushing",
+      popoverFacts: [["Duration", "Active for this turn"]],
+      popoverNote: "Ambush: Situational ambush state is active on this turn."
+    }));
   }
   if (econ?.lockedOut) {
-    const notice = document.createElement("span");
-    notice.className = "gmEconLockNotice is-locked";
-    notice.setAttribute("role", "status");
-    notice.textContent = (econ.lockCondition || "Incapacitated") + " — Actions locked";
-    frag.append(notice);
+    const condName = econ.lockCondition || "Incapacitated";
+    frag.append(_playerInitMakeSituationalPill({
+      id: "",
+      isMainSheet,
+      className: "gmEconLockNotice is-locked",
+      label: condName + " — Actions locked",
+      popoverTitle: condName,
+      popoverFacts: [["Action economy", "Cannot take actions, bonus actions, or reactions"]],
+      popoverNote: condName + ": While this condition is active, your action economy is locked out."
+    }));
   } else if (econ?.shocked) {
-    const notice = document.createElement("span");
-    notice.className = "gmEconLockNotice is-shocked";
-    notice.setAttribute("role", "status");
-    notice.textContent = "Shocked — Action or Bonus, no Reaction";
-    frag.append(notice);
+    frag.append(_playerInitMakeSituationalPill({
+      id: "",
+      isMainSheet,
+      className: "gmEconLockNotice is-shocked",
+      label: "Shocked — Action or Bonus, no Reaction",
+      popoverTitle: "Shocked",
+      popoverFacts: [
+        ["Turn choice", "Take an Action OR a Bonus Action (not both)"],
+        ["Reactions", "Blocked"]
+      ],
+      popoverNote: "Shocked: You can't take reactions, and on your turn you can take either an action or a bonus action, not both."
+    }));
   }
 
   return frag;
 }
-
 function _playerInitRenderPromptBanner(banner, profile, session, pc, actorKey, isMainSheet, econ = null, activeSurface = null) {
   if (!banner) return;
   const bKey = actorKey + "|" + pc.turnSeq + "|" + pc.phase;
@@ -1990,6 +2188,33 @@ function _playerInitRenderPromptBanner(banner, profile, session, pc, actorKey, i
   }
 }
 
+function _playerInitBuildInspirationPip(session, { isMainSheet = true } = {}) {
+  const hasInsp = Boolean(session?.inspiration);
+  const btn = document.createElement("button");
+  btn.type = "button";
+  if (isMainSheet) btn.id = "playerEconInspirationPip";
+  btn.className = "gmEconStatusPill is-slot-inspiration " + (hasInsp ? "is-gold" : "is-spent");
+  btn.dataset.playerEconSlot = "inspiration";
+  btn.dataset.playerEconState = hasInsp ? "ready" : "spent";
+  btn.setAttribute("aria-pressed", String(hasInsp));
+  btn.setAttribute("aria-label", hasInsp ? "Inspiration: Ready (click to spend)" : "Inspiration: Empty (click to gain)");
+  const lbl = document.createElement("span");
+  lbl.textContent = "Inspiration";
+  const pip = document.createElement("span");
+  pip.className = "pip is-turn-pip" + (hasInsp ? " is-filled" : "");
+  pip.dataset.turnPipSlot = "inspiration";
+  pip.setAttribute("aria-hidden", "true");
+  pip.append(makeTurnPipSvg("inspiration"));
+  btn.append(lbl, pip);
+  btn.addEventListener("click", () => {
+    const nextVal = !hasInsp;
+    update(nextVal ? "Gained Inspiration" : "Spent Inspiration", next => {
+      next.inspiration = nextVal;
+    });
+  });
+  return btn;
+}
+
 function _playerInitTriggerEnter(profile, session, activeSurface, enterOpts = null) {
   const actorKey = _playerInitActorKey(profile, activeSurface);
   _playerInitEnsureLoadedThen(() => {
@@ -2147,7 +2372,7 @@ function _playerInitLaunchReadiedAction(readied, triggerBtn, liveProfile, liveSe
         zone: "reaction"
       });
     } else if (stdId === "use-object") {
-      openObjectInteractionDialog(triggerBtn || null, liveProfile, liveSession, { surfaceCtx: activeSurface || undefined });
+      openObjectInteractionDialog(liveProfile, liveSession, { trigger: triggerBtn || null, surfaceCtx: activeSurface || undefined });
     }
   }
 }
@@ -2258,9 +2483,13 @@ function renderPlayerInitiativeBarImpl(profile, session) {
     row1.append(statusBadge);
 
     if (canCompMutate) {
-      row1.append(_playerInitBuildOverridesMenu(econ, {
+      const compOverridesWrap = _playerInitBuildOverridesMenu(econ, {
         isMainSheet: false,
         onOverrideSlot: (slot, shouldSpend) => {
+          if (slot === "movement") {
+            runCompUpdate("Reset companion Movement", prevTe => setActorMovementUsedPure(prevTe, 0).turnEconomy);
+            return;
+          }
           const slotLabel = slot === "objectInteraction" ? "Object Interaction" : (slot.charAt(0).toUpperCase() + slot.slice(1));
           const undoLabel = slot === "dash" && !shouldSpend
             ? "Refunded companion Dash"
@@ -2273,37 +2502,9 @@ function renderPlayerInitiativeBarImpl(profile, session) {
               })
               : refundActorTurnSlotPure(prevTe, slot)
           ).turnEconomy);
-        },
-        onOverrideSpecialPool: (spPool, shouldSpend) => {
-          runCompUpdate((shouldSpend ? "Spent companion " : "Refunded companion ") + (spPool.label || "Special Reaction"), (prevTe, ownerNext) => (
-            shouldSpend
-              ? spendActorTurnSlotPure(prevTe, "specialReaction", { poolId: spPool.id, turnStamp: "pc:" + ownerNext.playerCombat.turnSeq })
-              : refundActorTurnSlotPure(prevTe, "specialReaction", { poolId: spPool.id })
-          ).turnEconomy);
-        },
-        onOverrideMaQuota: (stepKey, stepName, shouldSpend) => {
-          runCompUpdate((shouldSpend ? "Spent companion " : "Refunded companion ") + stepName, prevTe => {
-            if (shouldSpend && typeof spendActorMultiattackQuotaStepPure === "function") {
-              return spendActorMultiattackQuotaStepPure(profile, prevTe, stepKey, { force: true }).turnEconomy;
-            }
-            if (!shouldSpend && typeof refundActorMultiattackQuotaStepPure === "function") {
-              return refundActorMultiattackQuotaStepPure(profile, prevTe, stepKey).turnEconomy;
-            }
-            return prevTe;
-          });
-        },
-        onResetEconomy: () => {
-          runCompUpdate("Reset companion turn economy", (prevTe, ownerNext) => {
-            if (Array.isArray(ownerNext.companions)) {
-              const cObj = ownerNext.companions.find(c => c && String(c.id) === ownerInfo.compId);
-              if (cObj && Array.isArray(cObj.effects)) {
-                cObj.effects = cObj.effects.filter(e => !e || String(e.name || "").trim().toLowerCase() !== "dodging");
-              }
-            }
-            return refundActorTurnSlotPure(prevTe, "all").turnEconomy;
-          });
         }
-      }));
+      });
+      if (compOverridesWrap) row1.append(compOverridesWrap);
     }
 
     const row2 = document.createElement("div");
@@ -2313,12 +2514,53 @@ function renderPlayerInitiativeBarImpl(profile, session) {
     row2.append(_playerInitBuildEconPills(econ, {
       isMainSheet: false,
       canMutate: canCompMutate,
+      onAdjustMovement: deltaFeet => {
+        const label = deltaFeet > 0 ? ("Spent " + deltaFeet + " ft companion movement") : ("Restored " + Math.abs(deltaFeet) + " ft companion movement");
+        runCompUpdate(label, prevTe => adjustActorMovementUsedPure(prevTe, deltaFeet, { maxFeet: econ?.movement?.maxFeet }).turnEconomy);
+      },
       onSwitchMultiattackBranch: (branchId, branchLabel) => {
-        if (typeof selectActorMultiattackBranchPure !== "function") return;
         runCompUpdate("Switched companion Multiattack: " + branchLabel, prevTe => {
           const res = selectActorMultiattackBranchPure(profile, prevTe, branchId, { spendAction: false });
           return res.ok ? res.turnEconomy : prevTe;
         });
+      },
+      onSetSlot: (slot, nextRem, curRem, maxRem) => {
+        const slotLabel = slot === "objectInteraction" ? "Object Interaction" : (slot === "bonusAttack" ? "Bonus Attack" : (slot.charAt(0).toUpperCase() + slot.slice(1)));
+        runCompUpdate("Set companion " + slotLabel + " to " + nextRem + " of " + maxRem, (prevTe, ownerNext) => (
+          setActorTurnSlotRemainingPure(prevTe, slot, nextRem, {
+            currentRemaining: curRem,
+            maxRemaining: maxRem,
+            turnStamp: "pc:" + ownerNext.playerCombat.turnSeq,
+            reactionsPerRound: Math.max(1, Number(econ?.reactionsPerRound) || 1),
+            attacksPerAction: Math.max(1, Number(econ?.attacksPerAction) || 1),
+            offhandAttacksPerBonusAction: Math.max(1, Number(econ?.offhandAttacksPerBonusAction) || 1)
+          }).turnEconomy
+        ));
+      },
+      onSetMaQuota: (stepKey, stepName, nextRem, curRem) => {
+        const delta = nextRem - curRem;
+        if (delta === 0) return;
+        runCompUpdate((delta < 0 ? "Spent companion " : "Refunded companion ") + stepName, prevTe => {
+          let cur = prevTe;
+          for (let i = 0; i < Math.abs(delta); i++) {
+            const res = delta < 0
+              ? spendActorMultiattackQuotaStepPure(profile, cur, stepKey, { force: true })
+              : refundActorMultiattackQuotaStepPure(profile, cur, stepKey);
+            if (!res.ok) break;
+            cur = res.turnEconomy;
+          }
+          return cur;
+        });
+      },
+      onSetSpecialPool: (spPool, nextRem, curRem, maxRem) => {
+        runCompUpdate("Set companion " + (spPool.label || "Special Reaction") + " to " + nextRem + " of " + maxRem, (prevTe, ownerNext) => (
+          setActorTurnSlotRemainingPure(prevTe, "specialReaction", nextRem, {
+            currentRemaining: curRem,
+            maxRemaining: maxRem,
+            poolId: spPool.id,
+            turnStamp: "pc:" + ownerNext.playerCombat.turnSeq
+          }).turnEconomy
+        ));
       }
     }));
 
@@ -2466,6 +2708,13 @@ function renderPlayerInitiativeBarImpl(profile, session) {
     const overridesWrap = _playerInitBuildOverridesMenu(econ, {
       isMainSheet,
       onOverrideSlot: (slot, shouldSpend) => {
+        if (slot === "movement") {
+          update("Reset Movement", next => {
+            if (!next.playerCombat?.active) return;
+            next.playerCombat.turnEconomy = setActorMovementUsedPure(next.playerCombat.turnEconomy, 0).turnEconomy;
+          });
+          return;
+        }
         const slotLabel = slot === "objectInteraction" ? "Object Interaction" : (slot === "attackForgo" ? "Forgone Attack" : (slot.charAt(0).toUpperCase() + slot.slice(1)));
         const undoLabel = slot === "dash" && !shouldSpend
           ? "Refunded Dash"
@@ -2489,37 +2738,10 @@ function renderPlayerInitiativeBarImpl(profile, session) {
           next.playerCombat.turnEconomy = nextTe;
           if (slot === "reaction") next.reactionUsed = Boolean(nextTe.reactionUsed);
         });
-      },
-      onOverrideSpecialPool: (spPool, shouldSpend) => {
-        update((shouldSpend ? "Spent " : "Refunded ") + (spPool.label || "Special Reaction"), next => {
-          if (!next.playerCombat?.active) return;
-          next.playerCombat.turnEconomy = (shouldSpend
-            ? spendActorTurnSlotPure(next.playerCombat.turnEconomy, "specialReaction", { poolId: spPool.id, turnStamp: "pc:" + next.playerCombat.turnSeq })
-            : refundActorTurnSlotPure(next.playerCombat.turnEconomy, "specialReaction", { poolId: spPool.id })).turnEconomy;
-        });
-      },
-      onOverrideMaQuota: (stepKey, stepName, shouldSpend) => {
-        update((shouldSpend ? "Spent " : "Refunded ") + stepName, (next, prof) => {
-          if (!next.playerCombat?.active) return;
-          if (shouldSpend && typeof spendActorMultiattackQuotaStepPure === "function") {
-            next.playerCombat.turnEconomy = spendActorMultiattackQuotaStepPure(prof || profile, next.playerCombat.turnEconomy, stepKey, { force: true }).turnEconomy;
-          } else if (!shouldSpend && typeof refundActorMultiattackQuotaStepPure === "function") {
-            next.playerCombat.turnEconomy = refundActorMultiattackQuotaStepPure(prof || profile, next.playerCombat.turnEconomy, stepKey).turnEconomy;
-          }
-        });
-      },
-      onResetEconomy: () => {
-        update("Reset Turn Economy", next => {
-          if (!next.playerCombat?.active) return;
-          next.playerCombat.turnEconomy = refundActorTurnSlotPure(next.playerCombat.turnEconomy, "all").turnEconomy;
-          next.reactionUsed = false;
-          if (Array.isArray(next.effects)) {
-            next.effects = next.effects.filter(e => !e || String(e.name || "").trim().toLowerCase() !== "dodging");
-          }
-        });
       }
     });
-    controls.append(stepBtn, overridesWrap, showUnavailBtn, exitBtn);
+    if (overridesWrap) controls.append(stepBtn, overridesWrap, showUnavailBtn, exitBtn);
+    else controls.append(stepBtn, showUnavailBtn, exitBtn);
   } else {
     controls.append(stepBtn, showUnavailBtn, exitBtn);
   }
@@ -2533,15 +2755,67 @@ function renderPlayerInitiativeBarImpl(profile, session) {
   row2.append(_playerInitBuildEconPills(econ, {
     isMainSheet,
     canMutate,
+    onAdjustMovement: deltaFeet => {
+      const label = deltaFeet > 0 ? ("Spent " + deltaFeet + " ft movement") : ("Restored " + Math.abs(deltaFeet) + " ft movement");
+      update(label, next => {
+        if (!next.playerCombat?.active) return;
+        next.playerCombat.turnEconomy = adjustActorMovementUsedPure(next.playerCombat.turnEconomy, deltaFeet, { maxFeet: econ?.movement?.maxFeet }).turnEconomy;
+      });
+    },
     onSwitchMultiattackBranch: (branchId, branchLabel) => {
-      if (typeof selectActorMultiattackBranchPure !== "function") return;
       update("Switched Multiattack: " + branchLabel, (next, prof) => {
         if (!next.playerCombat?.active) return;
         const res = selectActorMultiattackBranchPure(prof || profile, next.playerCombat.turnEconomy, branchId, { spendAction: false });
         if (res.ok) next.playerCombat.turnEconomy = res.turnEconomy;
       });
+    },
+    onSetSlot: (slot, nextRem, curRem, maxRem) => {
+      const slotLabel = slot === "objectInteraction" ? "Object Interaction" : (slot === "bonusAttack" ? "Bonus Attack" : (slot.charAt(0).toUpperCase() + slot.slice(1)));
+      update("Set " + slotLabel + " to " + nextRem + " of " + maxRem, next => {
+        if (!next.playerCombat?.active) return;
+        const res = setActorTurnSlotRemainingPure(next.playerCombat.turnEconomy, slot, nextRem, {
+          currentRemaining: curRem,
+          maxRemaining: maxRem,
+          turnStamp: "pc:" + next.playerCombat.turnSeq,
+          reactionsPerRound: Math.max(1, Number(econ?.reactionsPerRound) || 1),
+          attacksPerAction: Math.max(1, Number(econ?.attacksPerAction) || 1),
+          offhandAttacksPerBonusAction: Math.max(1, Number(econ?.offhandAttacksPerBonusAction) || 1)
+        });
+        next.playerCombat.turnEconomy = res.turnEconomy;
+        if (slot === "reaction") next.reactionUsed = Boolean(res.turnEconomy.reactionUsed);
+      });
+    },
+    onSetMaQuota: (stepKey, stepName, nextRem, curRem) => {
+      const delta = nextRem - curRem;
+      if (delta === 0) return;
+      update((delta < 0 ? "Spent " : "Refunded ") + stepName, (next, prof) => {
+        if (!next.playerCombat?.active) return;
+        let cur = next.playerCombat.turnEconomy;
+        for (let i = 0; i < Math.abs(delta); i++) {
+          const res = delta < 0
+            ? spendActorMultiattackQuotaStepPure(prof || profile, cur, stepKey, { force: true })
+            : refundActorMultiattackQuotaStepPure(prof || profile, cur, stepKey);
+          if (!res.ok) break;
+          cur = res.turnEconomy;
+        }
+        next.playerCombat.turnEconomy = cur;
+      });
+    },
+    onSetSpecialPool: (spPool, nextRem, curRem, maxRem) => {
+      update("Set " + (spPool.label || "Special Reaction") + " to " + nextRem + " of " + maxRem, next => {
+        if (!next.playerCombat?.active) return;
+        next.playerCombat.turnEconomy = setActorTurnSlotRemainingPure(next.playerCombat.turnEconomy, "specialReaction", nextRem, {
+          currentRemaining: curRem,
+          maxRemaining: maxRem,
+          poolId: spPool.id,
+          turnStamp: "pc:" + next.playerCombat.turnSeq
+        }).turnEconomy;
+      });
     }
   }));
+  if (!profile.isCompanion && !profile.isStatblock) {
+    row2.append(_playerInitBuildInspirationPip(session, { isMainSheet }));
+  }
 
   bar.append(row1, row2);
 
@@ -3103,8 +3377,7 @@ function renderReadiedActionReactionRow(profile, session, containers) {
   const reaction = containers.reaction;
   const activeSurface = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
 
-  const rawGmExec = activeSurface?.hostAdapter?.gmExecuteContext;
-  const gmExec = typeof rawGmExec === "function" ? rawGmExec() : (rawGmExec || null);
+  const gmExec = resolveGmExecuteContext(activeSurface?.hostAdapter?.gmExecuteContext);
 
   let readied = null;
   let canReaction = false;
@@ -4461,6 +4734,9 @@ dialog.close();
 if (!s) return;
 update("Used " + s.name + " (dropped to 1 HP)", next => {
 next.hp = 1;
+next.death = { successes: 0, failures: 0 };
+next.knockedOut = false;
+delete next._lastInstantDeath;
 if (preState?.rage && !next.rage) next.rage = { ...preState.rage };
 if (preState?.concentration && !next.concentration) next.concentration = preState.concentration;
 next.spent = next.spent || {};
@@ -5499,6 +5775,12 @@ function openCheckRollModalImpl(target, opts = {}) {
 
  const activeSurf = opts.surfaceCtx || (typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null);
  const getLiveActor = () => {
+  if (typeof activeSurf?.hostAdapter?.getActor === "function") {
+   const liveAdapt = activeSurf.hostAdapter.getActor();
+   if (liveAdapt && liveAdapt.profile && liveAdapt.session) {
+    return { profile: liveAdapt.profile, session: liveAdapt.session, surface: activeSurf };
+   }
+  }
   if (activeSurf && activeSurf.profile && activeSurf.session) {
    return { profile: activeSurf.profile, session: activeSurf.session, surface: activeSurf };
   }
@@ -5557,6 +5839,11 @@ function openCheckRollModalImpl(target, opts = {}) {
   stagedPreTriggerIds: new Set(),
   committedPreTriggerIds: new Set(),
   committedPreTriggerNames: [],
+  stagedCastablePowerIds: new Set(),
+  castablePowerChoices: new Map(),
+  committedCastablePowerNames: [],
+  stagedCheckGrantIds: new Set(),
+  committedCheckGrantNames: [],
   committedInspiration: false,
   appliedPostTriggerIds: new Set(),
   appliedPostTriggerLabels: [],
@@ -5579,6 +5866,13 @@ function openCheckRollModalImpl(target, opts = {}) {
   return {
    selectedCheckModIds: [...flowState.includedCheckModIds],
    selectedPreRollTriggerIds: [...flowState.stagedPreTriggerIds, ...flowState.committedPreTriggerIds, ...flowState.appliedPostTriggerIds],
+   selectedCastablePowers: [...flowState.stagedCastablePowerIds].map(id => ({
+    id,
+    choice: flowState.castablePowerChoices.get(id) || "",
+    castLevel: null
+   })),
+   selectedCheckGrantIds: [...flowState.stagedCheckGrantIds],
+   turnEconomy: (typeof activeSurf?.hostAdapter?.getTurnEconomy === "function" ? activeSurf.hostAdapter.getTurnEconomy() : null),
    abilityOverride: flowState.abilityOverride || null,
    useInspiration: Boolean(flowState.spendInspiration || flowState.committedInspiration),
    dc: (Number.isFinite(dcNum) && dcNum > 0) ? dcNum : null
@@ -5643,7 +5937,7 @@ function openCheckRollModalImpl(target, opts = {}) {
     terms: fallbackTerms,
     total: totalDisplay
    },
-   autoSkipPrepare: !(Boolean(ctx?.inspiration?.canSpend) || (ctx?.checkMods || []).some(m => !m.isUnconditional || m.mode === "expertise") || (ctx?.preRollTriggers || []).some(t => t.canAfford) || (ctx?.abilityOverrides?.length || 0) > 1),
+   autoSkipPrepare: !(Boolean(ctx?.inspiration?.canSpend) || (ctx?.checkMods || []).some(m => !m.isUnconditional || m.mode === "expertise") || (ctx?.preRollTriggers || []).some(t => t.canAfford) || (ctx?.castablePowers && ctx.castablePowers.length > 0) || (ctx?.checkActionGrants && ctx.checkActionGrants.length > 0) || (ctx?.abilityOverrides?.length || 0) > 1),
    context: ctx
   };
  };
@@ -5758,6 +6052,143 @@ function openCheckRollModalImpl(target, opts = {}) {
     if (typeof rowOpts.onExecute === "function") rowOpts.onExecute(trig);
    });
   }
+  return row;
+ };
+
+ const _formatCastablePowerCostLabel = cp => {
+  const parts = [];
+  const cpText = String(cp?.castingPeriodText || cp?.castingPeriod || "").trim();
+  if (cpText) parts.push(cpText);
+  if (cp?.freeCastId) parts.push("Free cast");
+  else if (cp?.isInnateAtWill || ((Number(cp?.level) || 0) === 0 && !(Number(cp?.pointCost) > 0))) parts.push("At-Will");
+  else if ((Number(cp?.pointCost) || 0) > 0) {
+   const pts = Number(cp.pointCost);
+   parts.push(pts + " " + (cp.powerType || "Force") + " " + (pts === 1 ? "pt" : "pts"));
+  }
+  if (cp?.requiresConcentration) parts.push("Concentration");
+  return parts.join(" \u00b7 ");
+ };
+
+ const _formatCheckGrantCostLabel = cg => {
+  const parts = [];
+  const zone = String(cg?.zone || "").trim().toLowerCase();
+  const baseCost = _formatSaveTriggerCostLabel(cg);
+  if (zone === "action") parts.push("1 action");
+  else if (zone === "bonus" || zone === "bonusaction") parts.push("1 bonus action");
+  else if (zone === "reaction" && !/^Reaction/i.test(baseCost)) parts.push("Reaction");
+  if (baseCost) parts.push(baseCost);
+  if (cg?.requiresConcentration) parts.push("Concentration");
+  return parts.join(" \u00b7 ");
+ };
+
+ const renderCastablePowerRow = (listEl, cp, pNow, sNow) => {
+  const isStaged = flowState.stagedCastablePowerIds.has(cp.id);
+  const isBlocked = !allowMutation;
+  const blockReason = isBlocked ? "Read-only surface" : "";
+  const costLabel = _formatCastablePowerCostLabel(cp);
+
+  const row = mk(listEl, "div", "weaponRiderRow" + (isStaged ? " is-included" : "") + (isBlocked ? " is-unavailable" : ""));
+  row.dataset.checkCastablePowerId = cp.id || "";
+  row.dataset.checkPowerName = cp.name || "";
+
+  const main = mk(row, "div", "weaponRiderMain");
+  const head = mk(main, "div", "weaponRiderHead");
+  const titleBtn = mk(head, "button", "ruleLink weaponRiderTitle", cp.name || "Power");
+  titleBtn.type = "button";
+  titleBtn.addEventListener("click", ev => {
+   const src = cp.source || { kind: "power", name: cp.name };
+   if (openRuleElement(src, ev.currentTarget, { profile: pNow, session: sNow })) return;
+   showInfo(cp.name || "Power", [["Casting Time", cp.castingPeriodText || cp.castingPeriod || "1 action"]], cp.effectSummary || "");
+  });
+  if (isStaged) mk(head, "span", "weaponRiderStatePill is-included", "Included");
+  if (costLabel) mk(head, "span", "weaponRiderCost" + (isBlocked ? " is-empty" : ""), costLabel);
+  if (cp.willReplaceConcentration) {
+   const warn = mk(head, "span", "actionReqPill is-weapon-unusable", "Replaces Concentration: " + (cp.replacedConcentration || "active power"));
+   warn.dataset.checkConcReplace = "true";
+  }
+  if (cp.effectSummary) mk(main, "div", "weaponRiderSummary", cp.effectSummary);
+
+  const cOpts = Array.isArray(cp.choiceOptions) ? cp.choiceOptions.filter(Boolean) : [];
+  if (cOpts.length > 0) {
+   const curChoice = flowState.castablePowerChoices.get(cp.id) || cp.defaultChoice || String(cOpts[0]);
+   if (!flowState.castablePowerChoices.has(cp.id) && curChoice) flowState.castablePowerChoices.set(cp.id, curChoice);
+   const chipBar = mk(main, "div", "weaponQuickToggles row wrap");
+   chipBar.dataset.checkPowerChoices = cp.id || "";
+   if (cp.choiceLabel) mk(chipBar, "span", "weaponModeLabel", cp.choiceLabel);
+   for (const opt of cOpts) {
+    const optStr = String(opt);
+    const chip = mk(chipBar, "button", "swPropChip", optStr);
+    chip.type = "button";
+    chip.disabled = isBlocked;
+    chip.dataset.checkPowerChoice = optStr;
+    chip.setAttribute("aria-pressed", String(curChoice === optStr));
+    chip.addEventListener("click", () => {
+     flowState.castablePowerChoices.set(cp.id, optStr);
+     renderStep();
+    });
+   }
+  }
+
+  if (isBlocked && blockReason) mk(main, "div", "weaponRiderReason", blockReason);
+
+  const actWrap = mk(row, "div", "weaponRiderActions");
+  const lbl = isStaged ? "Included" : "Include";
+  const btn = mk(actWrap, "button", "weaponRiderActionBtn is-toggle" + (isStaged ? " is-included" : ""), lbl);
+  btn.type = "button";
+  btn.disabled = isBlocked;
+  btn.dataset.checkCastablePowerToggle = cp.id || "";
+  btn.setAttribute("aria-pressed", String(isStaged));
+  btn.setAttribute("aria-label", isBlocked ? (lbl + " " + cp.name + " (" + blockReason + ")") : (lbl + " " + cp.name));
+  btn.addEventListener("click", () => {
+   if (flowState.stagedCastablePowerIds.has(cp.id)) flowState.stagedCastablePowerIds.delete(cp.id);
+   else flowState.stagedCastablePowerIds.add(cp.id);
+   renderStep();
+  });
+  return row;
+ };
+
+ const renderCheckActionGrantRow = (listEl, cg, pNow, sNow) => {
+  const isStaged = flowState.stagedCheckGrantIds.has(cg.id);
+  const isBlocked = !allowMutation;
+  const blockReason = isBlocked ? "Read-only surface" : "";
+  const costLabel = _formatCheckGrantCostLabel(cg);
+
+  const row = mk(listEl, "div", "weaponRiderRow" + (isStaged ? " is-included" : "") + (isBlocked ? " is-unavailable" : ""));
+  row.dataset.checkActionGrantId = cg.id || "";
+  row.dataset.checkGrantId = cg.grantId || "";
+
+  const main = mk(row, "div", "weaponRiderMain");
+  const head = mk(main, "div", "weaponRiderHead");
+  const titleBtn = mk(head, "button", "ruleLink weaponRiderTitle", cg.name || "Check Feature");
+  titleBtn.type = "button";
+  titleBtn.addEventListener("click", ev => {
+   const src = cg.source || { kind: "feature", name: cg.name };
+   if (openRuleElement(src, ev.currentTarget, { profile: pNow, session: sNow })) return;
+   showInfo(cg.name || "Check Feature", [["Timing", cg.zone || "Free"]], cg.effectSummary || cg.summary || "");
+  });
+  if (isStaged) mk(head, "span", "weaponRiderStatePill is-included", "Included");
+  if (costLabel) mk(head, "span", "weaponRiderCost" + (isBlocked ? " is-empty" : ""), costLabel);
+  if (cg.willReplaceConcentration) {
+   const warn = mk(head, "span", "actionReqPill is-weapon-unusable", "Replaces Concentration: " + (cg.replacedConcentration || "active power"));
+   warn.dataset.checkConcReplace = "true";
+  }
+  const detail = cg.effectSummary || cg.summary || "";
+  if (detail) mk(main, "div", "weaponRiderSummary", detail);
+  if (isBlocked && blockReason) mk(main, "div", "weaponRiderReason", blockReason);
+
+  const actWrap = mk(row, "div", "weaponRiderActions");
+  const lbl = isStaged ? "Included" : "Include";
+  const btn = mk(actWrap, "button", "weaponRiderActionBtn is-toggle" + (isStaged ? " is-included" : ""), lbl);
+  btn.type = "button";
+  btn.disabled = isBlocked;
+  btn.dataset.checkActionGrantToggle = cg.id || "";
+  btn.setAttribute("aria-pressed", String(isStaged));
+  btn.setAttribute("aria-label", isBlocked ? (lbl + " " + cg.name + " (" + blockReason + ")") : (lbl + " " + cg.name));
+  btn.addEventListener("click", () => {
+   if (flowState.stagedCheckGrantIds.has(cg.id)) flowState.stagedCheckGrantIds.delete(cg.id);
+   else flowState.stagedCheckGrantIds.add(cg.id);
+   renderStep();
+  });
   return row;
  };
 
@@ -5919,7 +6350,16 @@ function openCheckRollModalImpl(target, opts = {}) {
     srcBtn.type = "button";
     srcBtn.dataset.skillSourcebookId = fullMeta.sourcebookId;
     srcBtn.addEventListener("click", ev => {
-     _openSkillSourcebookSection(fullMeta.sourcebookId, ev.currentTarget);
+     const triggerEl = ev.currentTarget;
+     if (typeof _openSkillSourcebookSection === "function") {
+      _openSkillSourcebookSection(fullMeta.sourcebookId, triggerEl);
+     } else if (typeof ensureSkillsLoaded === "function") {
+      ensureSkillsLoaded().then(didLoad => {
+       if (didLoad && typeof _openSkillSourcebookSection === "function") {
+        _openSkillSourcebookSection(fullMeta.sourcebookId, triggerEl);
+       }
+      });
+     }
     });
    }
   }
@@ -5936,24 +6376,118 @@ function openCheckRollModalImpl(target, opts = {}) {
    seen.add(t.id);
    return flowState.stagedPreTriggerIds.has(t.id) && t.canAfford && (!t.requiresReaction || t.canReact);
   });
+  const stagedCastPowers = (ctx?.castablePowers || []).filter(cp => cp && cp.id && flowState.stagedCastablePowerIds.has(cp.id));
+  const stagedCheckGrants = (ctx?.checkActionGrants || []).filter(cg => cg && cg.id && flowState.stagedCheckGrantIds.has(cg.id));
   const spendInsp = Boolean(flowState.spendInspiration && ctx?.inspiration?.canSpend);
-  if (allowMutation && (staged.length > 0 || spendInsp)) {
+  if (!allowMutation || (staged.length === 0 && !spendInsp && stagedCastPowers.length === 0 && stagedCheckGrants.length === 0)) {
+   return;
+  }
+  const prevInspiration = flowState.committedInspiration;
+  const prevPreTriggerIds = [...flowState.committedPreTriggerIds];
+  const prevPreTriggerNames = flowState.committedPreTriggerNames.slice();
+  const prevCastNames = flowState.committedCastablePowerNames.slice();
+  const prevGrantNames = flowState.committedCheckGrantNames.slice();
+  let undoStepsPushed = 0;
+
+  const _normGrantTurnSlot = zRaw => {
+   const z = String(zRaw || "").trim().toLowerCase();
+   if (z === "action" || z === "reaction") return z;
+   if (z === "bonus" || z === "bonusaction") return "bonus";
+   return null;
+  };
+  let batchCommitted = false;
+  if (staged.length > 0 || spendInsp || stagedCheckGrants.length > 0) {
    const bits = [];
    if (spendInsp) bits.push("Inspiration");
    for (const t of staged) bits.push(t.name);
-   mutateSurface(modalTitle + " (" + bits.join(", ") + ")", next => {
+   for (const cg of stagedCheckGrants) bits.push(cg.name);
+   const firstGrantSlot = stagedCheckGrants.map(cg => _normGrantTurnSlot(cg.zone)).find(Boolean) || null;
+   const mutMeta = firstGrantSlot ? { turnSlot: firstGrantSlot } : null;
+   const mutRes = mutateSurface(modalTitle + " (" + bits.join(", ") + ")", next => {
     if (spendInsp && (canSpendInspiration(pNow, next))) {
      next.inspiration = false;
     }
     for (const t of staged) _applySaveTriggerSpend(next, pNow, t);
+    for (const cg of stagedCheckGrants) {
+     _applySaveTriggerSpend(next, pNow, cg);
+     const effName = String(cg.toggleEffectName || "").trim();
+     const rawTog = cg.toggleEffect && typeof cg.toggleEffect === "object" ? cg.toggleEffect : null;
+     if (cg.requiresConcentration && effName) {
+      const castEffConc = resolveCastingEffects(pNow, next);
+      const maxConc = Math.max(1, Number(castEffConc?.maxConcurrentConcentration) || 1);
+      const curList = activeConcentrations(next);
+      if (maxConc >= 2 && curList.length === 1 && normalizeName(curList[0]) !== normalizeName(effName)) {
+       next.concentration2 = effName;
+      } else if (!(maxConc >= 2 && curList.some(n => normalizeName(n) === normalizeName(effName)))) {
+       if (normalizeName(next.concentration) !== normalizeName(effName)) {
+        endConcentration(next, "", { reason: "concentrationBreak", profile: pNow });
+       }
+       next.concentration = effName;
+      }
+     }
+     if (effName) {
+      next.effects = (next.effects || []).filter(e => normalizeName(e?.name) !== normalizeName(effName));
+      const effEntry = {
+       id: newID(),
+       name: effName,
+       active: true,
+       targetScope: "self",
+       fromConcentration: Boolean(cg.requiresConcentration),
+       source: cg.source || { kind: "feature", name: cg.name || effName }
+      };
+      if (rawTog?.note) effEntry.note = String(rawTog.note);
+      if (rawTog?.durationSpec && typeof rawTog.durationSpec === "object") effEntry.durationSpec = { ...rawTog.durationSpec };
+      if (Array.isArray(rawTog?.turnTriggers) && rawTog.turnTriggers.length) effEntry.turnTriggers = rawTog.turnTriggers.map(tt => ({ ...tt }));
+      next.effects.push(effEntry);
+     }
+     if (next.playerCombat?.active) {
+      const slot = _normGrantTurnSlot(cg.zone);
+      if (slot) consumePlayerCombatSlotIfActive(next, pNow, slot);
+     }
+    }
+   }, mutMeta);
+   if (!mutRes || mutRes.ok !== false) {
+    undoStepsPushed += 1;
+    batchCommitted = true;
+   }
+  }
+
+  for (const cp of stagedCastPowers) {
+   const selectedChoice = flowState.castablePowerChoices.get(cp.id) || cp.defaultChoice || "";
+   let didCastUpdate = false;
+   const castAdapter = {
+    getActor: getLiveActor,
+    update: (lbl, fn, meta) => {
+     const res = mutateSurface(lbl, fn, meta);
+     if (!res || res.ok !== false) didCastUpdate = true;
+     return res;
+    },
+    undo: undoSurface,
+    isGmEmbedded: Boolean(activeSurf?.hostAdapter?.gmExecuteContext)
+   };
+   castPower(cp.name, cp.castLevel, true, selectedChoice, null, {
+    actorAdapter: castAdapter,
+    freeCastId: cp.freeCastId || "",
+    freeMax: cp.defaultCastOption?.freeMax || 0,
+    costOverride: cp.pointCost,
+    isInnateAtWill: Boolean(cp.isInnateAtWill),
+    targetScope: cp.targetScope || "self",
+    effectiveCastingPeriod: cp.castingPeriod || "Action"
    });
-   flowState.undoCount += 1;
-   flowState.undoStack.push({
-    kind: "commit",
-    prevInspiration: flowState.committedInspiration,
-    prevPreTriggerIds: [...flowState.committedPreTriggerIds],
-    prevPreTriggerNames: flowState.committedPreTriggerNames.slice()
-   });
+   if (didCastUpdate) {
+    undoStepsPushed += 1;
+    if (cp.name && !flowState.committedCastablePowerNames.includes(cp.name)) {
+     flowState.committedCastablePowerNames.push(cp.name);
+    }
+   }
+  }
+
+  if (batchCommitted) {
+   for (const cg of stagedCheckGrants) {
+    if (cg.name && !flowState.committedCheckGrantNames.includes(cg.name)) {
+     flowState.committedCheckGrantNames.push(cg.name);
+    }
+   }
    if (spendInsp) flowState.committedInspiration = true;
    for (const t of staged) {
     flowState.committedPreTriggerIds.add(t.id);
@@ -5961,9 +6495,50 @@ function openCheckRollModalImpl(target, opts = {}) {
      flowState.committedPreTriggerNames.push(t.name);
     }
    }
-   flowState.spendInspiration = false;
-   flowState.stagedPreTriggerIds.clear();
   }
+  if (undoStepsPushed > 0) {
+   flowState.undoCount += undoStepsPushed;
+   flowState.undoStack.push({
+    kind: "commit",
+    undoSteps: undoStepsPushed,
+    prevInspiration,
+    prevPreTriggerIds,
+    prevPreTriggerNames,
+    prevCastNames,
+    prevGrantNames
+   });
+  }
+  flowState.spendInspiration = false;
+  flowState.stagedPreTriggerIds.clear();
+  flowState.stagedCastablePowerIds.clear();
+  flowState.stagedCheckGrantIds.clear();
+ };
+
+ const popUndoEntry = () => {
+  const popped = flowState.undoStack.pop();
+  if (!popped) return;
+  const steps = Math.max(1, Number(popped.undoSteps) || 1);
+  for (let i = 0; i < steps; i++) undoSurface();
+  flowState.undoCount = Math.max(0, flowState.undoCount - steps);
+  if (popped.kind === "postTrigger" && popped.id) {
+   flowState.appliedPostTriggerIds.delete(popped.id);
+   if (Array.isArray(popped.prevPostLabels)) flowState.appliedPostTriggerLabels = popped.prevPostLabels;
+  } else if (popped.kind === "commit") {
+   flowState.committedInspiration = Boolean(popped.prevInspiration);
+   flowState.committedPreTriggerIds = new Set(Array.isArray(popped.prevPreTriggerIds) ? popped.prevPreTriggerIds : []);
+   flowState.committedPreTriggerNames = Array.isArray(popped.prevPreTriggerNames) ? popped.prevPreTriggerNames : [];
+   flowState.committedCastablePowerNames = Array.isArray(popped.prevCastNames) ? popped.prevCastNames : [];
+   flowState.committedCheckGrantNames = Array.isArray(popped.prevGrantNames) ? popped.prevGrantNames : [];
+  }
+ };
+
+ const refundAllAndGoBack = () => {
+  while (canUndoSurface && flowState.undoStack.length > 0) {
+   popUndoEntry();
+  }
+  flowState.step = "prepare";
+  flowState.outcome = "";
+  renderStep();
  };
 
  const initProj = computeProjection(initialActor.profile, initialActor.session);
@@ -5991,8 +6566,12 @@ function openCheckRollModalImpl(target, opts = {}) {
     id: "checkRollBreadcrumbs",
     ariaLabel: "Ability check steps",
     showBack: flowState.step === "result",
-    onBack: () => { flowState.step = "prepare"; renderStep(); },
-    onSelect: stepId => { flowState.step = stepId; renderStep(); }
+    onBack: refundAllAndGoBack,
+    onSelect: stepId => {
+     if (stepId === "prepare" && flowState.step === "result") { refundAllAndGoBack(); return; }
+     flowState.step = stepId;
+     renderStep();
+    }
    }));
 
   const rollView = resolveRollModeView(proj);
@@ -6117,6 +6696,34 @@ function openCheckRollModalImpl(target, opts = {}) {
     }
    }
 
+   const castablePowers = ctx?.castablePowers || [];
+   if (castablePowers.length > 0) {
+    const sec = mk(pane, "section", "weaponRiderSection");
+    sec.id = "checkRollCastablePowers";
+    sec.setAttribute("aria-label", "Castable check powers");
+    const grp = mk(sec, "div", "weaponRiderGroup");
+    grp.dataset.riderGroup = "castablePowers";
+    mk(grp, "div", "weaponRiderSubhead", "Castable Check Powers");
+    const listEl = mk(grp, "div", "weaponRiderList");
+    for (const cp of castablePowers) {
+     renderCastablePowerRow(listEl, cp, pNow, sNow);
+    }
+   }
+
+   const checkActionGrants = ctx?.checkActionGrants || [];
+   if (checkActionGrants.length > 0) {
+    const sec = mk(pane, "section", "weaponRiderSection");
+    sec.id = "checkRollActionGrants";
+    sec.setAttribute("aria-label", "Check action grants");
+    const grp = mk(sec, "div", "weaponRiderGroup");
+    grp.dataset.riderGroup = "checkActionGrants";
+    mk(grp, "div", "weaponRiderSubhead", "Check Action Grants");
+    const listEl = mk(grp, "div", "weaponRiderList");
+    for (const cg of checkActionGrants) {
+     renderCheckActionGrantRow(listEl, cg, pNow, sNow);
+    }
+   }
+
    const checkMods = ctx?.checkMods || [];
    const toggleableMods = checkMods.filter(m => (!m.isUnconditional || m.mode === "expertise") && m.mode !== "note");
    const alwaysActiveMods = checkMods.filter(m => !toggleableMods.includes(m));
@@ -6177,7 +6784,7 @@ function openCheckRollModalImpl(target, opts = {}) {
    const fp = mk(summaryBar, "span", "actionReqPill", proj.activeRollFloor.pillLabel);
    fp.dataset.checkRollFloor = "true";
   }
-  for (const name of flowState.committedPreTriggerNames) {
+  for (const name of [...flowState.committedPreTriggerNames, ...flowState.committedCastablePowerNames, ...flowState.committedCheckGrantNames]) {
    mk(summaryBar, "span", "weaponRiderStatePill is-included", name);
   }
 
@@ -6283,17 +6890,7 @@ function openCheckRollModalImpl(target, opts = {}) {
    undoBtn.type = "button";
    undoBtn.id = "checkRollUndoBtn";
    undoBtn.addEventListener("click", () => {
-    undoSurface();
-    flowState.undoCount = Math.max(0, flowState.undoCount - 1);
-    const popped = flowState.undoStack.pop();
-    if (popped?.kind === "postTrigger" && popped.id) {
-     flowState.appliedPostTriggerIds.delete(popped.id);
-     if (Array.isArray(popped.prevPostLabels)) flowState.appliedPostTriggerLabels = popped.prevPostLabels;
-    } else if (popped?.kind === "commit") {
-     flowState.committedInspiration = Boolean(popped.prevInspiration);
-     flowState.committedPreTriggerIds = new Set(Array.isArray(popped.prevPreTriggerIds) ? popped.prevPreTriggerIds : []);
-     flowState.committedPreTriggerNames = Array.isArray(popped.prevPreTriggerNames) ? popped.prevPreTriggerNames : [];
-    }
+    popUndoEntry();
     renderStep();
    });
   }
@@ -6307,6 +6904,11 @@ function openCheckRollModalImpl(target, opts = {}) {
    flowState.stagedPreTriggerIds.clear();
    flowState.committedPreTriggerIds.clear();
    flowState.committedPreTriggerNames = [];
+   flowState.stagedCastablePowerIds.clear();
+   flowState.castablePowerChoices.clear();
+   flowState.committedCastablePowerNames = [];
+   flowState.stagedCheckGrantIds.clear();
+   flowState.committedCheckGrantNames = [];
    flowState.committedInspiration = false;
    flowState.appliedPostTriggerIds.clear();
    flowState.appliedPostTriggerLabels = [];
@@ -6607,8 +7209,7 @@ function openAttackForgoDialogImpl(opts = {}) {
  const movePer = Math.max(0, Number(opts.movePerAttackFeet ?? afSpec.movePerAttackFeet) || 10);
  const noOa = Boolean(opts.noOpportunityAttacks ?? afSpec.noOpportunityAttacks);
  const availAttacks = Math.max(counts[counts.length - 1], Math.trunc(Number(opts.availAttacks) || counts[counts.length - 1]));
- const _rawGmExec = opts.gmExecuteContext ?? activeSurf?.hostAdapter?.gmExecuteContext;
- const gmExec = typeof _rawGmExec === "function" ? _rawGmExec() : (_rawGmExec || null);
+ const gmExec = resolveGmExecuteContext(opts.gmExecuteContext ?? activeSurf?.hostAdapter?.gmExecuteContext);
 
  const { dialog, form, body, note, confirm } = createModalFrame(title, opts.trigger || null, { size: "reading" });
  confirm.type = "submit";
@@ -7139,42 +7740,62 @@ dialog.showModal();
 function renderWeaponAttackCastFlowImpl(ctx) {
  const { adapter, profile, session, power, title, body, dialogEl, kind, powerType, role, stage, mountCastBreadcrumbs } = ctx;
  if (!castDraft) return;
+ const makeFreshTxState = () => (typeof createWeaponAttackTransactionState === "function"
+  ? createWeaponAttackTransactionState()
+  : {
+   committed: false, activeStep: "prepare", step1Snapshot: null, step2Snapshot: null, step3Snapshot: null,
+   step1Mutations: 0, step2Mutations: 0, step3Mutations: 0, undoCount: 0, committedAttackCount: 0
+  });
  if (!castDraft.weaponFlow || castDraft.weaponFlow.powerName !== power.name) {
+  const baseFlow = createWeaponAttackModalFlowState({
+   name: power.name, phase: "action", isCastFlow: true, threeStepFlow: true
+  });
   castDraft.weaponFlow = {
+   ...baseFlow,
    powerName: power.name,
    selectedWeaponKey: "",
    activeSecondaryTriggers: new Set(),
-   stagedPreAttackKeys: new Set(),
-   committedPreAttackKeys: new Set(),
-   selectedTradeoffKeys: new Set(),
-   contestOutcomes: {},
-   selectedActionUpgradeDamageType: "",
    selectedFec: new Set(),
    selectedOnCastModIds: new Set(),
-   spendInspiration: false,
    bypassCastingFocus: false,
-   deductPerShotAmmo: null,
-   deductThrownWeapon: null,
    usePowerSurge: false,
-   includeKill: false,
-   outcome: "",
-   selectedPostRollKeys: new Set(),
-   appliedPostRollKeys: new Set(),
-   activeDamageGrantKeys: new Set(),
    castResult: null,
-   undoStack: []
+   txState: makeFreshTxState(),
+   step: "prepare"
   };
  }
  const st = castDraft.weaponFlow;
+ if (!(st.postRollAdjustKeys instanceof Set)) st.postRollAdjustKeys = new Set();
+ if (!(st.activeDamageGrantKeys instanceof Set)) st.activeDamageGrantKeys = new Set();
+ if (!(st.selectedPostRollKeys instanceof Set)) st.selectedPostRollKeys = new Set();
+ if (!(st.appliedPostRollKeys instanceof Set)) st.appliedPostRollKeys = new Set();
+ if (!(st.stagedPreAttackKeys instanceof Set)) st.stagedPreAttackKeys = new Set();
+ if (!(st.committedPreAttackKeys instanceof Set)) st.committedPreAttackKeys = new Set();
+ if (!(st.selectedTradeoffKeys instanceof Set)) st.selectedTradeoffKeys = new Set();
+ if (!st.riderSpendAmounts || typeof st.riderSpendAmounts !== "object") st.riderSpendAmounts = {};
+ if (!st.txState) st.txState = makeFreshTxState();
  const isResolved = stage === "resolved" && Boolean(st.castResult);
+ let activeStep = "prepare";
+ if (isResolved) {
+  if (st.step === "result" && st.outcome) activeStep = "result";
+  else if (st.step === "outcome") activeStep = "outcome";
+  else activeStep = st.outcome ? "result" : "outcome";
+  st.step = activeStep;
+  st.committed = true;
+ } else {
+  st.step = "prepare";
+  st.committed = false;
+ }
  if (dialogEl) {
   dialogEl.dataset.stage = isResolved ? "resolved" : "options";
   dialogEl.dataset.weaponAttackPower = "true";
+  dialogEl.dataset.weaponStep = activeStep;
   delete dialogEl.dataset.autoSkipped;
  }
  title.textContent = power.name;
  body.replaceChildren();
 
+ const getLiveSession = () => (adapter.getActor() || { session }).session;
  const casting = castingStats(profile, session);
  const isReadiedRelease = Boolean(castDraft?.readiedRelease);
  const isPowerPreSpent = Boolean(castDraft?.powerPreSpent || isReadiedRelease);
@@ -7210,15 +7831,22 @@ function renderWeaponAttackCastFlowImpl(ctx) {
  const fecCap = splashFecCapStats(profile, session);
 
  const resolveRiderKey = r => String(r?.key || r?.canonicalKey || r?.id || r?.name || "").trim();
- const computeWf = (outcomeOverride = "") => {
+ const computeWf = (outcomeOverride = "", stepOverride = activeStep) => {
+  const effectivePreKeys = (stepOverride === "outcome" || stepOverride === "result" || Boolean(st.castResult))
+   ? Array.from(new Set([...st.committedPreAttackKeys, ...st.postRollAdjustKeys, ...st.stagedPreAttackKeys]))
+   : [...st.stagedPreAttackKeys];
   const wfState = {
-   step: outcomeOverride ? "result" : "prepare",
+   threeStepFlow: true,
+   isCastFlow: true,
+   step: stepOverride,
+   committed: Boolean(st.castResult),
    outcome: outcomeOverride || "",
-   stagedPreAttackKeys: [...st.stagedPreAttackKeys],
+   stagedPreAttackKeys: effectivePreKeys,
    selectedTradeoffKeys: [...st.selectedTradeoffKeys],
    contestOutcomes: { ...st.contestOutcomes },
    selectedActionUpgradeDamageType: st.selectedActionUpgradeDamageType || "",
    selectedPostRollKeys: [...st.selectedPostRollKeys],
+   riderSpendAmounts: { ...(st.riderSpendAmounts || {}) },
    activeDamageGrantKeys: [...(st.activeDamageGrantKeys || [])],
    spendInspiration: Boolean(st.spendInspiration),
    includeKill: Boolean(st.includeKill),
@@ -7250,12 +7878,73 @@ function renderWeaponAttackCastFlowImpl(ctx) {
   return baseRm || { mode: "normal", tone: "", summary: "Normal" };
  };
 
- const buildBreadcrumbs = (activeResolved) => {
+ const rollbackToStep = (targetStep) => {
+  if (targetStep === "outcome") {
+   let pops = 0;
+   while (st.undoStack.length > 0) {
+    const top = st.undoStack[st.undoStack.length - 1];
+    if (top?.step === "result" || top?.kind === "postRoll" || top?.kind === "hitOngoing" || top?.kind === "missRemoveOngoing" || top?.kind === "untoggleOngoing" || top?.kind === "damageTrigger") {
+     st.undoStack.pop();
+     if (adapter.undo) { adapter.undo(); pops += 1; }
+    } else break;
+   }
+   if (pops > 0 && adapter.onAfterUndo) adapter.onAfterUndo();
+   if (typeof rollbackWeaponAttackToStepPure === "function") {
+    rollbackWeaponAttackToStepPure(getLiveSession(), st.txState, "outcome", { mutateInPlace: true });
+   }
+   if (st.castResult) st.castResult.appliedEffectId = null;
+   st.appliedPostRollKeys.clear();
+   st.selectedPostRollKeys.clear();
+   st.riderSpendAmounts = {};
+   st.activeDamageGrantKeys.clear();
+   st.includeKill = false;
+   st.outcome = "";
+   st.undoCount = st.undoStack.length;
+   transitionWeaponAttackStepPure(st, "outcome", { mutateInPlace: true });
+   castDraft.stage = "resolved";
+   return pops;
+  }
+  let pops = 0;
+  while (st.undoStack.length > 0) {
+   st.undoStack.pop();
+   if (adapter.undo) { adapter.undo(); pops += 1; }
+  }
+  if (pops > 0 && adapter.onAfterUndo) adapter.onAfterUndo();
+  if (typeof rollbackWeaponAttackToStepPure === "function") {
+   rollbackWeaponAttackToStepPure(getLiveSession(), st.txState, "prepare", { mutateInPlace: true });
+  }
+  st.castResult = null;
+  st.committed = false;
+  st.outcome = "";
+  st.undoCount = 0;
+  st.undoStack = [];
+  st.committedPreAttackKeys.clear();
+  st.postRollAdjustKeys.clear();
+  st.appliedPostRollKeys.clear();
+  st.selectedPostRollKeys.clear();
+  st.riderSpendAmounts = {};
+  st.activeDamageGrantKeys.clear();
+  st.includeKill = false;
+  transitionWeaponAttackStepPure(st, "prepare", { mutateInPlace: true });
+  if (targetStep === "list") {
+   castDraft.stage = "list";
+   castDraft.disableAutoSkip = false;
+  } else {
+   castDraft.stage = "options";
+   castDraft.disableAutoSkip = true;
+  }
+  return pops;
+ };
+
+ const wfHeader = computeWf(isResolved ? st.outcome : "", activeStep);
+ const wfVerbs = wfHeader?.weaponFlow?.verbs || resolveWeaponAttackVerbs(wfHeader?.selectedWeapon?.stats || null, { isCastFlow: true });
+
+ const buildBreadcrumbs = (curStep) => {
   const hasRole = Boolean(role);
   const wLabel = st.castResult?.weaponName || "";
   const prepSum = wLabel || (previewLevel > 0 ? ("Level " + previewLevel) : "At-Will");
-  const resSum = activeResolved
-   ? (st.outcome === "crit" ? "Critical Hit" : (st.outcome === "hit" ? "Hit" : (st.outcome === "miss" ? "Miss" : "Select outcome")))
+  const outSum = curStep === "result"
+   ? (st.outcome === "crit" ? "Critical Hit" : (st.outcome === "hit" ? "Hit" : (st.outcome === "miss" ? "Miss" : "")))
    : "";
   const crumbs = [];
   let idx = 1;
@@ -7263,65 +7952,65 @@ function renderWeaponAttackCastFlowImpl(ctx) {
    crumbs.push({ id: "list", index: idx++, label: "Power", summary: power.name, status: "completed", clickable: true });
   }
   crumbs.push({
-   id: "configure",
+   id: "prepare",
    index: idx++,
-   label: "Prepare & Cast",
-   summary: activeResolved ? prepSum : "",
-   status: activeResolved ? "completed" : "active",
-   clickable: activeResolved
+   label: wfVerbs.step1Heading || "Prepare & Cast",
+   summary: curStep !== "prepare" ? prepSum : "",
+   status: curStep === "prepare" ? "active" : "completed",
+   clickable: curStep !== "prepare"
   });
   crumbs.push({
-   id: "resolved",
+   id: "outcome",
    index: idx++,
-   label: "Resolve Attack",
-   summary: resSum,
-   status: activeResolved ? "active" : "upcoming",
+   label: "Roll & Outcome",
+   summary: outSum,
+   status: curStep === "outcome" ? "active" : (curStep === "result" ? "completed" : "upcoming"),
+   clickable: curStep === "result"
+  });
+  crumbs.push({
+   id: "result",
+   index: idx++,
+   label: "Resolve Result",
+   summary: "",
+   status: curStep === "result" ? "active" : "upcoming",
    clickable: false
   });
+  const backTarget = resolveWeaponAttackBackTarget({ activeStep: curStep }, curStep) || (curStep === "prepare" && hasRole ? "list" : "");
   return {
    breadcrumbs: crumbs,
-   showBack: hasRole || activeResolved,
-   backTarget: activeResolved ? "configure" : (hasRole ? "list" : "")
+   showBack: Boolean(backTarget),
+   backTarget
   };
  };
 
  const breadcrumbsHost = appendText(body, "div", "");
  breadcrumbsHost.className = "castBreadcrumbsHost";
- const bcFlow = buildBreadcrumbs(isResolved);
+ const bcFlow = buildBreadcrumbs(activeStep);
  breadcrumbsHost.append(createStepBreadcrumbs(bcFlow.breadcrumbs, {
-   id: "castBreadcrumbs",
-   className: "castBreadcrumbs",
-   ariaLabel: "Cast weapon-attack power steps",
-   showBack: bcFlow.showBack,
-   onBack: () => {
-    if (bcFlow.backTarget === "list") {
-     castDraft.stage = "list";
-     castDraft.disableAutoSkip = false;
-     renderCastChooser();
-    } else if (bcFlow.backTarget === "configure") {
-     castDraft.stage = "options";
-     castDraft.disableAutoSkip = true;
-     renderCastChooser();
-    }
-   },
-   onSelect: stepId => {
-    if (stepId === "list") {
-     castDraft.stage = "list";
-     castDraft.disableAutoSkip = false;
-     renderCastChooser();
-    } else if (stepId === "configure") {
-     castDraft.stage = "options";
-     castDraft.disableAutoSkip = true;
-     renderCastChooser();
-    }
+  id: "castBreadcrumbs",
+  className: "castBreadcrumbs",
+  ariaLabel: "Cast weapon-attack power steps",
+  showBack: bcFlow.showBack,
+  onBack: () => {
+   if (bcFlow.backTarget) {
+    rollbackToStep(bcFlow.backTarget);
+    renderCastChooser();
    }
-  }));
+  },
+  onSelect: stepId => {
+   if (!stepId || stepId === activeStep) return;
+   if (stepId === "list" || stepId === "prepare" || stepId === "outcome") {
+    rollbackToStep(stepId);
+    renderCastChooser();
+   }
+  }
+ }));
 
  const rerender = () => renderCastChooserImpl();
 
  const isInnateOnlyCast = opts.length > 0 && opts.every(o => Boolean(o.isInnateAtWill));
  const focusStatus = castingFocusStatus(profile, session, power, { isInnateOnly: isInnateOnlyCast });
- const canCastInspire = Boolean(!isResolved && canSpendInspiration(profile, session));
+ const canCastInspire = Boolean(activeStep === "prepare" && canSpendInspiration(profile, session));
  const isDebuff = Boolean(power.effects?.targetDebuff);
 
  const metaLine = [
@@ -7337,8 +8026,67 @@ function renderWeaponAttackCastFlowImpl(ctx) {
   prependUiIcon(metaEl, selSchoolKey, { className: "swUiIcon--inline", hostClass: "has-ui-icon" });
  }
 
- if (!isResolved) {
-  const wf = computeWf("");
+ const renderCommitBanner = (pane, cr) => {
+  const banner = appendText(pane, "div", "");
+  banner.className = "castResolvedBanner";
+  banner.setAttribute("role", "status");
+  const head = appendText(banner, "div", "");
+  head.className = "castResolvedHead";
+  const lvlSuffix = cr.opt.level > 0
+   ? (cr.effLvl > cr.opt.level ? (" at Level " + cr.opt.level + " (as Level " + cr.effLvl + ")") : (" at Level " + cr.opt.level))
+   : " (At-Will)";
+  appendText(head, "span", "Cast " + power.name + lvlSuffix + " \u00b7 " + cr.weaponName).className = "castResolvedTitle";
+  const costTxt = (cr.totalSpent > 0 ? ("\u2212" + cr.totalSpent + " " + cr.pType + " " + (cr.totalSpent === 1 ? "point" : "points") + " \u00b7 ") : "Free cast \u00b7 ") + cr.remStr;
+  appendText(head, "span", costTxt).className = "castResolvedPool";
+  if (cr.commitSummary && cr.commitSummary.length) {
+   appendText(banner, "small", cr.commitSummary.join(" \u00b7 ")).className = "muted";
+  }
+ };
+
+ const renderUndoButton = (actRow) => {
+  if (!adapter.undo || st.undoStack.length === 0) return;
+  const undoBtn = appendText(actRow, "button", "Undo");
+  undoBtn.type = "button";
+  undoBtn.dataset.wapUndoBtn = "true";
+  undoBtn.addEventListener("click", () => {
+   const top = st.undoStack.pop();
+   adapter.undo();
+   if (adapter.onAfterUndo) adapter.onAfterUndo();
+   st.undoCount = st.undoStack.length;
+   if (top?.kind === "postRoll" && top.key && !st.undoStack.some(u => u.kind === "postRoll" && u.key === top.key)) {
+    st.selectedPostRollKeys.delete(top.key);
+    st.appliedPostRollKeys.delete(top.key);
+    if (st.riderSpendAmounts && typeof st.riderSpendAmounts === "object") delete st.riderSpendAmounts[top.key];
+   } else if (top?.kind === "postRollAdjust" && top.key && !st.undoStack.some(u => u.kind === "postRollAdjust" && u.key === top.key)) {
+    st.postRollAdjustKeys.delete(top.key);
+   } else if ((top?.kind === "hitOngoing" || top?.kind === "untoggleOngoing") && st.castResult) {
+    st.castResult.appliedEffectId = null;
+   }
+   if (top?.kind === "commit" || st.undoStack.length === 0) {
+    if (typeof rollbackWeaponAttackToStepPure === "function") {
+     rollbackWeaponAttackToStepPure(getLiveSession(), st.txState, "prepare", { mutateInPlace: true });
+    }
+    st.castResult = null;
+    st.committed = false;
+    st.outcome = "";
+    st.committedPreAttackKeys.clear();
+    st.postRollAdjustKeys.clear();
+    st.appliedPostRollKeys.clear();
+    st.selectedPostRollKeys.clear();
+    st.riderSpendAmounts = {};
+    st.activeDamageGrantKeys.clear();
+    st.includeKill = false;
+    transitionWeaponAttackStepPure(st, "prepare", { mutateInPlace: true });
+    castDraft.stage = "options";
+    castDraft.disableAutoSkip = true;
+   }
+   renderCastChooser();
+  });
+ };
+
+ if (activeStep === "prepare") {
+  const wf = wfHeader;
+  const commitVerb = wf.weaponFlow?.verbs?.commitVerb || wfVerbs.commitVerb || "Attack";
   const pane = appendText(body, "div", "");
   pane.className = "weaponStepPane";
   pane.dataset.weaponStepPane = "prepare";
@@ -7380,7 +8128,7 @@ function renderWeaponAttackCastFlowImpl(ctx) {
      st.selectedTradeoffKeys.clear();
      st.contestOutcomes = {};
      st.selectedActionUpgradeDamageType = "";
-     if (st.activeDamageGrantKeys) st.activeDamageGrantKeys.clear();
+     st.activeDamageGrantKeys.clear();
      rerender();
     });
    }
@@ -7424,24 +8172,24 @@ function renderWeaponAttackCastFlowImpl(ctx) {
   const damageRuleStr = wAbilFull
    ? ("Weapon damage + " + wAbilFull + " + power & rider dice")
    : "Weapon damage + power & rider dice";
-  const bannerSpecs = [
-   {
-    label: attackLabelFull,
-    rule: attackRuleStr,
-    equation: atkLabel
-   },
-   {
-    label: "Damage (Hit)",
-    rule: damageRuleStr,
-    equation: hitNot + (wf.critDamageNotation ? ("  \u00b7  Crit: " + critNot) : "")
-   }
-  ];
-  renderFormulaBanner(formulaHost, bannerSpecs);
+  renderFormulaBanner(formulaHost, [
+   { label: attackLabelFull, rule: attackRuleStr, equation: atkLabel },
+   { label: "Damage (Hit)", rule: damageRuleStr, equation: hitNot + (wf.critDamageNotation ? ("  \u00b7  Crit: " + critNot) : "") }
+  ]);
   if (rollModeObj) {
    const rmTag = appendText(formulaHost, "span", rollModeObj.summary || "Normal");
    rmTag.className = "weaponRollModeTag" + (rollModeObj.tone ? (" is-" + rollModeObj.tone) : "");
    rmTag.dataset.castRollMode = rollModeObj.mode || "normal";
   }
+
+  // Non-pill Enhanced Shot / Amplified Shots pre-fire status cue (mirroring openWeaponAttack)
+  const enhActive = Boolean(wf.weaponFlow?.enhancedShotStatus?.active);
+  const enhCueEl = appendText(pane, "p", enhActive ? (wf.weaponFlow.enhancedShotStatus.label || "Enhanced Shot active") : "");
+  enhCueEl.className = "weaponEnhancedShotCue";
+  enhCueEl.id = "castWeaponEnhancedShotCue";
+  enhCueEl.setAttribute("role", "status");
+  enhCueEl.hidden = !enhActive;
+  if (enhActive) enhCueEl.dataset.weaponEnhancedShotCue = "true";
 
   // Secondary / triggered cues (never lumped into headline hit damage unless toggled!)
   if (Array.isArray(wf.secondaryRolls) && wf.secondaryRolls.length) {
@@ -7780,7 +8528,7 @@ function renderWeaponAttackCastFlowImpl(ctx) {
   disabledHint.className = "castDisabledHint";
   disabledHint.hidden = true;
 
-  // Cast level & atomic Commit buttons
+  // Cast level & atomic Commit buttons (weapon-kind-aware verb)
   const actionRow = appendText(pane, "div", "");
   actionRow.className = "row wrap castActionRow";
   const pState = castingPoolState(profile, session, power, casting);
@@ -7813,13 +8561,14 @@ function renderWeaponAttackCastFlowImpl(ctx) {
    const totalCost = baseOptCost + extraC;
    const lackTotal = !bypassCastRes && totalCost > 0 && pState.poolMax > 0 && totalCost > pState.remaining;
    const lackFecCap = !bypassCastRes && pState.poolType !== "Tech" && fecCap.active && extraFecC > fecCap.remaining;
+   const verbSuffix = " & " + commitVerb;
    const btnLbl = (opt.preSpent || isPowerPreSpent)
-    ? ((opt.labelOverride || (opt.level === 0 ? "Release readied" : ("Release readied \u00b7 Level " + opt.level))) + " & Attack")
+    ? ((opt.labelOverride || (opt.level === 0 ? "Release readied" : ("Release readied \u00b7 Level " + opt.level))) + verbSuffix)
     : opt.freeCastId
-    ? ((opt.labelOverride || "Cast free") + " (" + opt.freeLeft + "/" + opt.freeMax + " left) & Attack")
+    ? ((opt.labelOverride || "Cast free") + " (" + opt.freeLeft + "/" + opt.freeMax + " left)" + verbSuffix)
     : opt.level === 0
-    ? (totalCost > 0 ? ("Cast at-will (" + totalCost + " " + (totalCost === 1 ? "point" : "points") + ") & Attack") : "Cast at-will & Attack")
-    : ((opt.labelOverride || ("Cast Level " + opt.level)) + " (" + totalCost + " " + (totalCost === 1 ? "point" : "points") + ") & Attack");
+    ? (totalCost > 0 ? ("Cast at-will (" + totalCost + " " + (totalCost === 1 ? "point" : "points") + ")" + verbSuffix) : ("Cast at-will" + verbSuffix))
+    : ((opt.labelOverride || ("Cast Level " + opt.level)) + " (" + totalCost + " " + (totalCost === 1 ? "point" : "points") + ")" + verbSuffix);
    const btn = appendText(actionRow, "button", btnLbl);
    btn.type = "button";
    btn.className = "restPrimary castExecBtn";
@@ -7835,7 +8584,7 @@ function renderWeaponAttackCastFlowImpl(ctx) {
    }
    btn.addEventListener("click", () => {
     if (btn.disabled) return;
-    const wfNow = computeWf("");
+    const wfNow = computeWf("", "prepare");
     const selWNow = wfNow.selectedWeapon;
     const liveItemNow = (selWNow && selWNow.sourceKind !== "statblock" && !selWNow.isUnarmed) ? selWNow.item : null;
     const curStatsNow = selWNow?.stats || null;
@@ -7848,6 +8597,9 @@ function renderWeaponAttackCastFlowImpl(ctx) {
     const effLvl = resolveOnCastEffectiveLevel(opt.level, usedOnCastMods, power, casting);
     const usedFec = selFecList();
     const spentInsp = Boolean(canCastInspire && st.spendInspiration);
+    if (typeof beginWeaponAttackStepCommitPure === "function") {
+     beginWeaponAttackStepCommitPure(getLiveSession(), st.txState, "prepare", { mutateInPlace: true, nextStep: "outcome" });
+    }
     const extraOnBeforeCommit = (next, activeProf) => {
      if (liveItemNow && resPlan) {
       const weapon = (next.equipped || []).find(g => g && g.id === liveItemNow.id && g.equipped);
@@ -7904,6 +8656,9 @@ function renderWeaponAttackCastFlowImpl(ctx) {
      spendInspiration: spentInsp,
      onBeforeCommit: extraOnBeforeCommit
     });
+    if (typeof recordWeaponAttackStepMutationPure === "function") {
+     recordWeaponAttackStepMutationPure(st.txState, "prepare", { mutateInPlace: true });
+    }
     const postActor = adapter.getActor() || { profile, session };
     const postPool = castingPoolState(postActor.profile, postActor.session, power, castingStats(postActor.profile, postActor.session));
     const remStr = postPool.poolMax > 0
@@ -7923,10 +8678,14 @@ function renderWeaponAttackCastFlowImpl(ctx) {
      usedFec,
      usedOnCastMods
     };
-    st.undoStack.push({ kind: "commit" });
+    st.undoStack.push({ kind: "commit", step: "prepare" });
+    st.undoCount = st.undoStack.length;
+    st.committed = true;
     for (const k of st.stagedPreAttackKeys) st.committedPreAttackKeys.add(k);
     st.stagedPreAttackKeys.clear();
     st.spendInspiration = false;
+    st.step = "outcome";
+    st.outcome = "";
     castDraft.stage = "resolved";
     rerender();
    });
@@ -7935,29 +8694,159 @@ function renderWeaponAttackCastFlowImpl(ctx) {
    disabledHint.textContent = hintReasons.join(" \u00b7 ");
    disabledHint.hidden = false;
   }
- } else {
-  // Step 2 — Resolve Attack (Hit / Critical Hit / Miss)
+ } else if (activeStep === "outcome") {
+  // Step 2 — Roll & Outcome (strictly post-roll before outcome adjusters + Hit / Critical Hit / Miss picker)
   const cr = st.castResult;
-  const wf = computeWf(st.outcome);
+  const wf = computeWf("", "outcome");
+  const pane = appendText(body, "div", "");
+  pane.className = "weaponStepPane";
+  pane.dataset.weaponStepPane = "outcome";
+
+  renderCommitBanner(pane, cr);
+
+  const refStrip = appendText(pane, "div", "");
+  refStrip.id = "castWeaponOutcomeSummary";
+  refStrip.className = "weaponResultSummary";
+  refStrip.setAttribute("aria-live", "polite");
+  const addOutcomeCell = (key, label, value, valCls = "weaponResultValue", tag = "strong") => {
+   const c = appendText(refStrip, "div", "");
+   c.className = "weaponResultCell";
+   c.dataset.resultCell = key;
+   appendText(c, "span", label).className = "weaponResultLabel";
+   appendText(c, tag, value).className = valCls;
+  };
+  const atkLabel = wf.weaponFlow?.preparePreview?.attackLabel || wf.toHitDisplay || "\u2014";
+  addOutcomeCell("attack", "Attack", atkLabel);
+  const rm = buildCombinedRollMode(wf, Boolean(cr.usedInspiration));
+  if (rm) addOutcomeCell("rollMode", "Roll", rm.summary || "Normal", "weaponRollModeTag" + (rm.tone ? (" is-" + rm.tone) : ""), "span");
+  if (wf.weaponFlow?.preparePreview?.ignoresShieldAC || (wf.weaponFlow?.preparePreview?.coverReduction || 0) > 0) {
+   addOutcomeCell("targetModifiers", "Target Modifiers", [
+    wf.weaponFlow.preparePreview.ignoresShieldAC ? "Ignores shield AC" : "",
+    wf.weaponFlow.preparePreview.coverReduction > 0 ? ("\u2212" + wf.weaponFlow.preparePreview.coverReduction + " cover") : ""
+   ].filter(Boolean).join(" \u00b7 "));
+  }
+
+  // Strictly allowPostRollBeforeOutcome adjusters (e.g., Precision Attack)
+  const postRollAdjustRiders = (wf.weaponFlow?.riderBuckets?.preAttack || []).filter(r => r?.allowPostRollBeforeOutcome && !st.committedPreAttackKeys.has(resolveRiderKey(r)));
+  if (postRollAdjustRiders.length > 0) {
+   const rSec = appendText(pane, "section", "");
+   rSec.id = "weaponAttackPostRollAdjust";
+   rSec.className = "weaponRiderSection weaponPostRollAdjust";
+   rSec.setAttribute("aria-label", "Adjust roll before outcome");
+   const grp = appendText(rSec, "div", "");
+   grp.className = "weaponRiderGroup";
+   grp.dataset.riderGroup = "postRollAdjust";
+   appendText(grp, "div", "Adjust roll before outcome").className = "weaponRiderSubhead";
+   const listEl = appendText(grp, "div", "");
+   listEl.className = "weaponRiderList";
+   for (const rider of postRollAdjustRiders) {
+    const rKey = resolveRiderKey(rider);
+    const alreadyApplied = st.postRollAdjustKeys.has(rKey);
+    _renderWeaponRiderRow(listEl, rider, profile, session, null, dialogEl, {
+     mode: "execute",
+     phaseLabel: "Adjust roll before outcome",
+     isIncluded: alreadyApplied,
+     disableAfterApplied: alreadyApplied,
+     beforeExecute: () => {
+      if (typeof beginWeaponAttackStepCommitPure === "function") {
+       beginWeaponAttackStepCommitPure(getLiveSession(), st.txState, "outcome", { mutateInPlace: true });
+      }
+     },
+     onExecuted: (_r, didMutate) => {
+      st.postRollAdjustKeys.add(rKey);
+      if (didMutate !== false) {
+       if (typeof recordWeaponAttackStepMutationPure === "function") {
+        recordWeaponAttackStepMutationPure(st.txState, "outcome", { mutateInPlace: true });
+       }
+       st.undoStack.push({ kind: "postRollAdjust", key: rKey, step: "outcome" });
+       st.undoCount = st.undoStack.length;
+      }
+      rerender();
+     }
+    });
+   }
+  }
+
+  // Helper to apply/remove hit-gated ongoing effect
+  const syncOngoingForOutcome = (nextOutcome) => {
+   if (!power.ongoing) return;
+   const shouldApply = (nextOutcome === "hit" || nextOutcome === "crit") && !isDebuff;
+   if (shouldApply && !cr.appliedEffectId && typeof adapter.update === "function") {
+    if (typeof beginWeaponAttackStepCommitPure === "function") {
+     beginWeaponAttackStepCommitPure(getLiveSession(), st.txState, "result", { mutateInPlace: true });
+    }
+    const newEffId = newID();
+    adapter.update("Applied " + power.name + " (hit)", (next, prof) => {
+     next.effects = (next.effects || []).filter(e => normalizeName(e.name) !== normalizeName(power.name));
+     const entry = buildPowerEffectEntry(power, cr.effLvl, "", null, Boolean(power.concentration), prof || profile, next, {});
+     entry.id = newEffId;
+     next.effects.push(entry);
+    }, { spendTurnSlot: false });
+    if (typeof recordWeaponAttackStepMutationPure === "function") {
+     recordWeaponAttackStepMutationPure(st.txState, "result", { mutateInPlace: true });
+    }
+    cr.appliedEffectId = newEffId;
+    st.undoStack.push({ kind: "hitOngoing", effectId: newEffId, step: "result" });
+    st.undoCount = st.undoStack.length;
+   } else if (nextOutcome === "miss" && cr.appliedEffectId && typeof adapter.update === "function") {
+    if (typeof beginWeaponAttackStepCommitPure === "function") {
+     beginWeaponAttackStepCommitPure(getLiveSession(), st.txState, "result", { mutateInPlace: true });
+    }
+    const remId = cr.appliedEffectId;
+    adapter.update("Removed " + power.name + " (miss)", next => {
+     next.effects = (next.effects || []).filter(e => e && e.id !== remId && normalizeName(e.name) !== normalizeName(power.name));
+    }, { spendTurnSlot: false });
+    if (typeof recordWeaponAttackStepMutationPure === "function") {
+     recordWeaponAttackStepMutationPure(st.txState, "result", { mutateInPlace: true });
+    }
+    cr.appliedEffectId = null;
+    st.undoStack.push({ kind: "missRemoveOngoing", effectId: remId, step: "result" });
+    st.undoCount = st.undoStack.length;
+   }
+  };
+
+  // Equal-column SW5e RAW Outcome Decision Bar (mirroring openWeaponAttack)
+  const outSection = appendText(pane, "div", "");
+  outSection.className = "weaponOutcomeSection";
+  appendText(outSection, "span", "Attack roll result").className = "weaponModeLabel";
+  const outGroup = appendText(outSection, "div", "");
+  outGroup.className = "weaponOutcomeGroup";
+  outGroup.setAttribute("role", "group");
+  outGroup.setAttribute("aria-label", "Attack roll result");
+  for (const [id, lbl, cls] of [["hit", "Hit", ""], ["crit", "Critical Hit", " is-crit"], ["miss", "Miss", " is-miss"]]) {
+   const btn = appendText(outGroup, "button", lbl);
+   btn.type = "button";
+   btn.className = "weaponOutcomeBtn" + cls;
+   btn.dataset.outcome = id;
+   btn.setAttribute("aria-pressed", String(st.outcome === id));
+   btn.addEventListener("click", () => {
+    if (id === "miss") {
+     st.activeDamageGrantKeys.clear();
+     st.includeKill = false;
+    }
+    syncOngoingForOutcome(id);
+    transitionWeaponAttackStepPure(st, "result", { mutateInPlace: true, outcome: id });
+    rerender();
+   });
+  }
+
+  // Footer Actions: Undo / Done (no Cast again in Step 2)
+  const actRow = appendText(pane, "div", "");
+  actRow.className = "castResolvedActions";
+  renderUndoButton(actRow);
+  const doneBtn = appendText(actRow, "button", "Done");
+  doneBtn.type = "button";
+  doneBtn.className = "primaryBtn";
+  doneBtn.addEventListener("click", () => getElementById("castDialog")?.close());
+ } else {
+  // Step 3 — Resolve Result (strictly hides #weaponAttackPostRollAdjust and .weaponOutcomeSection)
+  const cr = st.castResult;
+  const wf = computeWf(st.outcome, "result");
   const pane = appendText(body, "div", "");
   pane.className = "weaponStepPane";
   pane.dataset.weaponStepPane = "result";
 
-  // Commit summary banner
-  const banner = appendText(pane, "div", "");
-  banner.className = "castResolvedBanner";
-  banner.setAttribute("role", "status");
-  const head = appendText(banner, "div", "");
-  head.className = "castResolvedHead";
-  const lvlSuffix = cr.opt.level > 0
-   ? (cr.effLvl > cr.opt.level ? (" at Level " + cr.opt.level + " (as Level " + cr.effLvl + ")") : (" at Level " + cr.opt.level))
-   : " (At-Will)";
-  appendText(head, "span", "Cast " + power.name + lvlSuffix + " \u00b7 " + cr.weaponName).className = "castResolvedTitle";
-  const costTxt = (cr.totalSpent > 0 ? ("\u2212" + cr.totalSpent + " " + cr.pType + " " + (cr.totalSpent === 1 ? "point" : "points") + " \u00b7 ") : "Free cast \u00b7 ") + cr.remStr;
-  appendText(head, "span", costTxt).className = "castResolvedPool";
-  if (cr.commitSummary && cr.commitSummary.length) {
-   appendText(banner, "small", cr.commitSummary.join(" \u00b7 ")).className = "muted";
-  }
+  renderCommitBanner(pane, cr);
 
   // Live reference summary strip
   const refStrip = appendText(pane, "div", "");
@@ -7977,23 +8866,46 @@ function renderWeaponAttackCastFlowImpl(ctx) {
   const isDamagingOutcome = st.outcome === "hit" || st.outcome === "crit";
   const dpg = wf.weaponFlow?.resultStep?.damagePhaseGrants || wf.weaponFlow?.damagePhaseGrants || null;
   const applyCondMinRoll = Boolean(isDamagingOutcome && dpg?.minRoll?.conditional && dpg.minRoll.active && dpg.minRoll.perDie > 0);
-  const step2ExtraFlat = Math.max(0, Math.trunc(Number(cr.extraFlatDmg) || 0));
-  const fmtStep2Dmg = (comps, baseNot) => {
-   if ((step2ExtraFlat > 0 || applyCondMinRoll) && Array.isArray(comps) && comps.length) {
+  const step3ExtraFlat = Math.max(0, Math.trunc(Number(cr.extraFlatDmg) || 0));
+  const step3RiderMods = isDamagingOutcome ? (wf.weaponFlow?.resultStep?.riderModifiers || null) : null;
+  const step3RiderExtraTerms = Array.isArray(step3RiderMods?.extraDamageTerms) ? step3RiderMods.extraDamageTerms : [];
+  const step3RiderBonus = Math.trunc(Number(step3RiderMods?.damageBonus) || 0);
+  const fmtStep3Dmg = (comps, baseNot, isCritOut = false) => {
+   const hasRiderAdd = step3RiderExtraTerms.length > 0 || step3RiderBonus !== 0;
+   if ((step3ExtraFlat > 0 || applyCondMinRoll || hasRiderAdd) && Array.isArray(comps) && comps.length) {
     const adj = comps.map(c => {
      if (applyCondMinRoll && c && !String(c.sourceKind || "").startsWith("power")) {
       return { ...c, minRollPerDie: dpg.minRoll.perDie, minRollCondition: "" };
      }
      return c;
     });
-    if (step2ExtraFlat > 0) adj.push({ count: 0, die: 0, bonus: step2ExtraFlat, damageType: wf.primaryDamageType || "" });
+    for (const ex of step3RiderExtraTerms) {
+     const rawF = String(ex?.formula || "").trim();
+     const parsed = rawF ? parseDiceFormula(rawF, { allowSuffix: true }) : null;
+     if (parsed && Array.isArray(parsed.terms) && parsed.terms.length) {
+      const mult = (isCritOut && ex.doublesOnCrit !== false) ? 2 : 1;
+      const terms = parsed.terms.map(t => ({ count: Math.trunc(Number(t.count) || 0) * mult, die: Math.trunc(Number(t.die) || 0) })).filter(t => t.count > 0 && t.die > 0);
+      const bonus = Math.trunc(Number(parsed.bonus) || 0);
+      if (terms.length || bonus !== 0) {
+       adj.push({
+        terms,
+        bonus,
+        damageType: String(ex.damageType || wf.primaryDamageType || "").trim().toLowerCase(),
+        sourceKind: "rider",
+        ...(ex.sourceName ? { label: ex.sourceName } : {})
+       });
+      }
+     }
+    }
+    const totFlat = step3ExtraFlat + step3RiderBonus;
+    if (totFlat !== 0) adj.push({ terms: [], count: 0, die: 0, bonus: totFlat, damageType: wf.primaryDamageType || "" });
     return formatGroupedDamageNotation(adj);
    }
    return baseNot || "\u2014";
   };
   const dmgVal = st.outcome === "miss"
    ? "Miss \u2014 no weapon or power damage"
-   : (st.outcome === "crit" ? fmtStep2Dmg(wf.critDamageComponents, wf.critDamageNotation) : fmtStep2Dmg(wf.hitDamageComponents, wf.hitDamageNotation));
+   : (st.outcome === "crit" ? fmtStep3Dmg(wf.critDamageComponents, wf.critDamageNotation, true) : fmtStep3Dmg(wf.hitDamageComponents, wf.hitDamageNotation, false));
   addCell("damage", dmgTitle, dmgVal, "weaponResultValue" + (st.outcome === "crit" ? " is-crit" : (st.outcome === "miss" ? " is-miss" : "")));
   const rm = buildCombinedRollMode(wf, Boolean(cr.usedInspiration));
   if (rm) addCell("rollMode", "Roll", rm.summary || "Normal", "weaponRollModeTag" + (rm.tone ? (" is-" + rm.tone) : ""), "span");
@@ -8052,7 +8964,6 @@ function renderWeaponAttackCastFlowImpl(ctx) {
     gBtn.dataset.damageGrantKey = grant.key;
     gBtn.setAttribute("aria-pressed", String(active));
     gBtn.addEventListener("click", () => {
-     if (!st.activeDamageGrantKeys) st.activeDamageGrantKeys = new Set();
      if (st.activeDamageGrantKeys.has(grant.key)) st.activeDamageGrantKeys.delete(grant.key);
      else st.activeDamageGrantKeys.add(grant.key);
      rerender();
@@ -8060,56 +8971,7 @@ function renderWeaponAttackCastFlowImpl(ctx) {
    }
   }
 
-  // Helper to apply/remove hit-gated ongoing effect
-  const syncOngoingForOutcome = (nextOutcome) => {
-   if (!power.ongoing) return;
-   const shouldApply = (nextOutcome === "hit" || nextOutcome === "crit") && !isDebuff;
-   if (shouldApply && !cr.appliedEffectId && typeof adapter.update === "function") {
-    const newEffId = newID();
-    adapter.update("Applied " + power.name + " (hit)", (next, prof) => {
-     next.effects = (next.effects || []).filter(e => normalizeName(e.name) !== normalizeName(power.name));
-     const entry = buildPowerEffectEntry(power, cr.effLvl, "", null, Boolean(power.concentration), prof || profile, next, {});
-     entry.id = newEffId;
-     next.effects.push(entry);
-    }, { spendTurnSlot: false });
-    cr.appliedEffectId = newEffId;
-    st.undoStack.push({ kind: "hitOngoing", effectId: newEffId });
-   } else if (nextOutcome === "miss" && cr.appliedEffectId && typeof adapter.update === "function") {
-    const remId = cr.appliedEffectId;
-    adapter.update("Removed " + power.name + " (miss)", next => {
-     next.effects = (next.effects || []).filter(e => e && e.id !== remId && normalizeName(e.name) !== normalizeName(power.name));
-    }, { spendTurnSlot: false });
-    cr.appliedEffectId = null;
-    st.undoStack.push({ kind: "missRemoveOngoing", effectId: remId });
-   }
-  };
-
-  // Outcome Decision Bar (mirroring openWeaponAttack)
-  const outSection = appendText(pane, "div", "");
-  outSection.className = "weaponOutcomeSection";
-  appendText(outSection, "span", "Attack roll result").className = "weaponModeLabel";
-  const outGroup = appendText(outSection, "div", "");
-  outGroup.className = "weaponOutcomeGroup";
-  outGroup.setAttribute("role", "group");
-  outGroup.setAttribute("aria-label", "Attack roll result");
-  for (const [id, lbl, cls] of [["hit", "Hit", ""], ["crit", "Critical Hit", " is-crit"], ["miss", "Miss", " is-miss"]]) {
-   const btn = appendText(outGroup, "button", lbl);
-   btn.type = "button";
-   btn.className = "weaponOutcomeBtn" + cls;
-   btn.dataset.outcome = id;
-   btn.setAttribute("aria-pressed", String(st.outcome === id));
-   btn.addEventListener("click", () => {
-    if (id === "miss") {
-     if (st.activeDamageGrantKeys) st.activeDamageGrantKeys.clear();
-     st.includeKill = false;
-    }
-    st.outcome = id;
-    syncOngoingForOutcome(id);
-    rerender();
-   });
-  }
-
-  if ((st.outcome === "hit" || st.outcome === "crit") && (wf.weaponFlow?.riderBuckets?.onKill || []).length > 0) {
+  if (isDamagingOutcome && (wf.weaponFlow?.riderBuckets?.onKill || []).length > 0) {
    const killWrap = appendText(pane, "div", "");
    killWrap.className = "weaponQuickToggles row wrap";
    killWrap.dataset.weaponKillToggleWrap = "true";
@@ -8125,7 +8987,7 @@ function renderWeaponAttackCastFlowImpl(ctx) {
   }
 
   // Hit-gated ongoing debuff opt-in toggle (for targetDebuff powers on Hit/Crit only)
-  if (power.ongoing && isDebuff && (st.outcome === "hit" || st.outcome === "crit")) {
+  if (power.ongoing && isDebuff && isDamagingOutcome) {
    const debWrap = appendText(pane, "div", "");
    debWrap.className = "weaponQuickToggles row wrap";
    const debBtn = appendText(debWrap, "button", cr.appliedEffectId ? "Tracking debuff on my sheet" : "Track debuff on my sheet");
@@ -8134,13 +8996,16 @@ function renderWeaponAttackCastFlowImpl(ctx) {
    debBtn.dataset.wapTrackDebuff = "true";
    debBtn.setAttribute("aria-pressed", String(Boolean(cr.appliedEffectId)));
    debBtn.addEventListener("click", () => {
+    if (typeof beginWeaponAttackStepCommitPure === "function") {
+     beginWeaponAttackStepCommitPure(getLiveSession(), st.txState, "result", { mutateInPlace: true });
+    }
     if (cr.appliedEffectId) {
      const remId = cr.appliedEffectId;
      adapter.update("Removed " + power.name, next => {
       next.effects = (next.effects || []).filter(e => e && e.id !== remId && normalizeName(e.name) !== normalizeName(power.name));
      }, { spendTurnSlot: false });
      cr.appliedEffectId = null;
-     st.undoStack.push({ kind: "untoggleOngoing", effectId: remId });
+     st.undoStack.push({ kind: "untoggleOngoing", effectId: remId, step: "result" });
     } else {
      const newEffId = newID();
      adapter.update("Tracked " + power.name + " (hit)", (next, prof) => {
@@ -8150,8 +9015,12 @@ function renderWeaponAttackCastFlowImpl(ctx) {
       next.effects.push(entry);
      }, { spendTurnSlot: false });
      cr.appliedEffectId = newEffId;
-     st.undoStack.push({ kind: "hitOngoing", effectId: newEffId });
+     st.undoStack.push({ kind: "hitOngoing", effectId: newEffId, step: "result" });
     }
+    if (typeof recordWeaponAttackStepMutationPure === "function") {
+     recordWeaponAttackStepMutationPure(st.txState, "result", { mutateInPlace: true });
+    }
+    st.undoCount = st.undoStack.length;
     rerender();
    });
   }
@@ -8161,83 +9030,70 @@ function renderWeaponAttackCastFlowImpl(ctx) {
   postWrap.id = "castWeaponPostRiders";
   postWrap.className = "weaponRiderSection";
   postWrap.setAttribute("aria-label", "Post-roll riders");
-  if (!st.outcome) {
-   appendText(postWrap, "p", "Select Hit, Critical Hit, or Miss above to resolve damage, ongoing effects, and riders.").className = "muted weaponResultHint";
-  } else if (st.outcome === "miss") {
+  const legal = wf.weaponFlow?.resultStep?.legalPostRollRiders || [];
+  if (st.outcome === "miss") {
    appendText(postWrap, "p", "Miss \u2014 no weapon damage, power damage, ongoing effect, or on-hit save applies.").className = "muted weaponResultHint";
-   const legalMiss = wf.weaponFlow?.resultStep?.legalPostRollRiders || [];
-   if (legalMiss.length) {
-    const grp = appendText(postWrap, "div", "");
-    grp.className = "weaponRiderGroup";
-    appendText(grp, "div", "On-Miss Riders").className = "weaponRiderSubhead";
-    const listEl = appendText(grp, "div", "");
-    listEl.className = "weaponRiderList";
-    for (const rider of legalMiss) {
-     const rKey = resolveRiderKey(rider);
-     _renderWeaponRiderRow(listEl, rider, profile, session, null, dialogEl, {
-      mode: "execute",
-      phaseLabel: "On-Miss Riders",
-      isIncluded: st.appliedPostRollKeys.has(rKey),
-      onExecuted: (_r, didMutate) => {
-       st.appliedPostRollKeys.add(rKey);
-       if (didMutate !== false) st.undoStack.push({ kind: "postRoll", key: rKey });
-       rerender();
+  }
+  if (legal.length) {
+   const subLabel = st.outcome === "crit" ? "Critical Hit Riders" : (st.outcome === "miss" ? "On-Miss Riders" : "On-Hit Riders");
+   const grp = appendText(postWrap, "div", "");
+   grp.className = "weaponRiderGroup";
+   appendText(grp, "div", subLabel).className = "weaponRiderSubhead";
+   const listEl = appendText(grp, "div", "");
+   listEl.className = "weaponRiderList";
+   for (const rider of legal) {
+    const rKey = resolveRiderKey(rider);
+    _renderWeaponRiderRow(listEl, rider, profile, session, null, dialogEl, {
+     mode: "execute",
+     phaseLabel: subLabel,
+     isIncluded: st.appliedPostRollKeys.has(rKey),
+     beforeExecute: () => {
+      if (typeof beginWeaponAttackStepCommitPure === "function") {
+       beginWeaponAttackStepCommitPure(getLiveSession(), st.txState, "result", { mutateInPlace: true });
       }
-     });
-    }
-   }
-  } else {
-   const legal = wf.weaponFlow?.resultStep?.legalPostRollRiders || [];
-   if (legal.length) {
-    const subLabel = st.outcome === "crit" ? "Critical Hit Riders" : "On-Hit Riders";
-    const grp = appendText(postWrap, "div", "");
-    grp.className = "weaponRiderGroup";
-    appendText(grp, "div", subLabel).className = "weaponRiderSubhead";
-    const listEl = appendText(grp, "div", "");
-    listEl.className = "weaponRiderList";
-    for (const rider of legal) {
-     const rKey = resolveRiderKey(rider);
-     _renderWeaponRiderRow(listEl, rider, profile, session, null, dialogEl, {
-      mode: "execute",
-      phaseLabel: subLabel,
-      isIncluded: st.appliedPostRollKeys.has(rKey),
-      onExecuted: (_r, didMutate) => {
-       st.appliedPostRollKeys.add(rKey);
-       if (didMutate !== false) st.undoStack.push({ kind: "postRoll", key: rKey });
-       rerender();
+     },
+     onExecuted: (_r, didMutate, spendAmount) => {
+      st.selectedPostRollKeys.add(rKey);
+      st.appliedPostRollKeys.add(rKey);
+      if (Number.isFinite(spendAmount) && spendAmount > 0) {
+       if (!st.riderSpendAmounts || typeof st.riderSpendAmounts !== "object") st.riderSpendAmounts = {};
+       st.riderSpendAmounts[rKey] = Math.trunc(spendAmount);
       }
-     });
-    }
+      if (didMutate !== false) {
+       if (typeof recordWeaponAttackStepMutationPure === "function") {
+        recordWeaponAttackStepMutationPure(st.txState, "result", { mutateInPlace: true });
+       }
+       st.undoStack.push({ kind: "postRoll", key: rKey, step: "result" });
+       st.undoCount = st.undoStack.length;
+      }
+      rerender();
+     }
+    });
    }
   }
 
   // Footer Actions: Undo / Cast again / Done
   const actRow = appendText(pane, "div", "");
   actRow.className = "castResolvedActions";
-  if (adapter.undo) {
-   const undoBtn = appendText(actRow, "button", "Undo");
-   undoBtn.type = "button";
-   undoBtn.dataset.wapUndoBtn = "true";
-   undoBtn.addEventListener("click", () => {
-    while (st.undoStack.length > 0) {
-     st.undoStack.pop();
-     adapter.undo();
-    }
-    if (adapter.onAfterUndo) adapter.onAfterUndo();
-    if (castDraft) {
-     castDraft.weaponFlow = null;
-     castDraft.stage = "options";
-     castDraft.disableAutoSkip = true;
-     renderCastChooser();
-    }
-   });
-  }
-  const againBtn = appendText(actRow, "button", "Cast again");
+  renderUndoButton(actRow);
+  const againBtn = appendText(actRow, "button", wfVerbs.repeatVerb || "Cast again");
   againBtn.type = "button";
   againBtn.dataset.wapAgainBtn = "true";
   againBtn.addEventListener("click", () => {
    if (castDraft) {
-    castDraft.weaponFlow = null;
+    resetWeaponAttackModalFlowStateForRepeat(st);
+    if (typeof resetWeaponAttackTransactionForRepeatPure === "function") {
+     resetWeaponAttackTransactionForRepeatPure(st.txState, { mutateInPlace: true });
+    } else {
+     st.txState.committed = false;
+     st.txState.activeStep = "prepare";
+    }
+    st.castResult = null;
+    st.selectedFec = new Set();
+    st.selectedOnCastModIds = new Set();
+    st.activeSecondaryTriggers = new Set();
+    st.bypassCastingFocus = false;
+    st.usePowerSurge = false;
     castDraft.stage = "options";
     castDraft.disableAutoSkip = true;
     renderCastChooser();
@@ -9342,6 +10198,12 @@ function renderCastChooserImpl() {
  if (typeof mountCastAnimatedWeaponPicker === "function") weaponPickerCtrl = mountCastAnimatedWeaponPicker(controlsTop, profile, session, power, () => syncCastDisabled());
  else if (typeof ensureAnimatedWeaponPickerLoaded === "function") ensureAnimatedWeaponPickerLoaded().then(() => { if (getElementById("castDialog")?.open && castDraft?.powerName === power.name) renderCastChooser(); }).catch(() => {});
  }
+ const powerDeployableRaw = Array.isArray(power?.activeEffects) ? power.activeEffects.find(e => e?.type === "deployableObject") : null;
+ let deployObjectChecked = Boolean(powerDeployableRaw), selectedDeployMode = String(powerDeployableRaw?.modes?.[0]?.id || "");
+ if (powerDeployableRaw) {
+ const depHost = appendText(controlsTop, "div", ""), mountDep = () => { if (typeof mountCastDeployableToggle === "function" && depHost.isConnected && !depHost.childElementCount) mountCastDeployableToggle(depHost, power, st => { deployObjectChecked = st.checked; selectedDeployMode = st.mode; }); };
+ if (typeof mountCastDeployableToggle === "function") mountDep(); else ensureDeployablesLoaded().then(mountDep).catch(() => {});
+ }
  if (canCastInspire) {
  const inspBar = document.createElement("div");
  if (gmTargetCtrl && gmTargetCtrl.el && gmTargetCtrl.el.parentNode === controlsTop) controlsTop.insertBefore(inspBar, gmTargetCtrl.el);
@@ -9601,6 +10463,10 @@ function renderCastChooserImpl() {
  doneBtn.addEventListener("click", () => getElementById("castDialog")?.close());
  };
  const executeCastOption = (opt, execOpts = {}) => {
+ if (powerDeployableRaw && deployObjectChecked && typeof deployPowerObjectsIfAny !== "function" && typeof ensureDeployablesLoaded === "function" && !execOpts._depLoaded) {
+ ensureDeployablesLoaded().then(() => executeCastOption(opt, { ...execOpts, _depLoaded: true }), () => executeCastOption(opt, { ...execOpts, _depLoaded: true }));
+ return;
+ }
  const track = Boolean(trackCheckbox?.checked);
  const extraFecC = extraFecCostForLevel(opt.level);
  const extraOnCastC = extraOnCastPointCostForLevel(opt.level);
@@ -9672,6 +10538,8 @@ function renderCastChooserImpl() {
  powerPreSpent: Boolean(isPowerPreSpent || opt.preSpent),
  skipTurnSlotSpend,
  animatedWeapons: pickedAnimWeapons,
+ deployObject: deployObjectChecked,
+ deployMode: selectedDeployMode,
  gmTargetResolution
  });
  const spentInspNow = Boolean(canCastInspire && spendInspiration);

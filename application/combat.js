@@ -1766,8 +1766,10 @@ const rollMode=computeEffectiveRollMode(pNow,sNow,curStats);
 const effectivePreKeys=(flowState.step==="outcome"||flowState.step==="result"||flowState.committed)
 ? Array.from(new Set([...flowState.committedPreAttackKeys,...flowState.postRollAdjustKeys,...flowState.stagedPreAttackKeys]))
 :Array.from(flowState.stagedPreAttackKeys);
+const isSpecialSelected=String(flowState.selectedModeKey||"").startsWith("special:");
 const helpAdvNow=typeof resolveSessionHelpAdvantage==="function"?resolveSessionHelpAdvantage(sNow):null;
-const canUseHelpAdvRaw=Boolean(helpAdvNow&&!helpAdvNow.consumed&&helpAdvNow.kind==="weaponAttack");
+const expectedHelpKind=isSpecialSelected?"abilityCheck":"weaponAttack";
+const canUseHelpAdvRaw=Boolean(helpAdvNow&&!helpAdvNow.consumed&&helpAdvNow.kind===expectedHelpKind);
 const helpAdvLabel=helpAdvNow?.targetName?("Help (" + helpAdvNow.targetName + ")"):"Help";
 const effectiveRollMode=(flowState.useHelpAdvantage&&canUseHelpAdvRaw)
 ? { ...(rollMode||{}),advantage:[rollMode?.advantage,helpAdvLabel].filter(Boolean).join(", ") }
@@ -1784,12 +1786,13 @@ selectedActionUpgradeDamageType:flowState.selectedActionUpgradeDamageType||"",
 tradeoffs:flowState.tradeoffs,deductPerShotAmmo:flowState.deductPerShotAmmo,deductThrownWeapon:flowState.deductThrownWeapon,
 trackFirstAttack:flowState.trackFirstAttack,hasExternalCommit:flowState.hasExternalCommit,
 spendInspiration:Boolean(flowState.spendInspiration),
+helpAdvLabel:(flowState.useHelpAdvantage&&canUseHelpAdvRaw)?helpAdvLabel:"",
 includeKill:Boolean(flowState.includeKill),
-threeStepFlow:true,hasRegripBlock:held1H,
+threeStepFlow:true,hasRegripBlock:held1H&&!isSpecialSelected,
 step:flowState.step,committed:flowState.committed,outcome:flowState.outcome,grantedBy:flowState.grantedBy
 });
 if (!flowState.selectedModeKey&&flow.selectedModeKey) flowState.selectedModeKey=flow.selectedModeKey;
-flow.canUseHelpAdvantage=Boolean(canUseHelpAdvRaw&&flow.rollsAttack);
+flow.canUseHelpAdvantage=Boolean(canUseHelpAdvRaw&&(flow.rollsAttack||flow.isSpecialMeleeMode));
 flow.helpAdvantage=helpAdvNow;
 if (flow.canUseHelpAdvantage&&!flowState.step&&!flowState.committed) { flow.activeStep="prepare"; flow.skipPrepareStep=false; }
 return{pNow,sNow,liveItem,curStats,rollMode:effectiveRollMode,flow };
@@ -1797,6 +1800,11 @@ return{pNow,sNow,liveItem,curStats,rollMode:effectiveRollMode,flow };
 
 const buildAttackNotice=(flow,curStats,rollMode)=>{
 const src=extraOpts?.sourceLabel?(" (" + extraOpts.sourceLabel + ")") :"";
+if (flow.isSpecialMeleeMode&&flow.specialMelee?.selected) {
+const sm=flow.specialMelee;
+const rmTag=sm.rollMode&&sm.rollMode.mode!=="normal"?(" · " + sm.rollMode.summary):"";
+return sm.selected.label + src + " · " + sm.skillLabel + " " + sm.checkDisplay + rmTag;
+}
 const pp=flow.preparePreview||{};
 const atkSummaryLabel=(flow.rollsAttack&&pp.attackLabel)?(pp.attackLabel + " to hit") :pp.attackLabel;
 const modeSummary=flow.selectedReplaceRider
@@ -1834,6 +1842,7 @@ if (typeof beginWeaponAttackStepCommitPure==="function") {
 beginWeaponAttackStepCommitPure(sNow,txState,"prepare",{ mutateInPlace:true,nextStep:flow.skipOutcomeStep?"result":"outcome" });
 }
 mutateSurface(toastTitle,(next,prof)=>{
+if (!flow.isSpecialMeleeMode) {
 const weapon=(item&&!item.unarmed)?(next.equipped||[]).find(g=>g.id===item.id&&g.equipped) :null;
 if (weapon) {
 if (plan.loadedShots!=null&&plan.loadedAmmoSpend > 0) setWeaponLoadedShots(weapon,curStats.modalModeName,Math.max(0,plan.loadedShots - plan.loadedAmmoSpend));
@@ -1863,9 +1872,10 @@ for (const sr of stagedList) {
 const sk = riderKeyOf(sr);
 _applyWeaponRiderInTransaction(sr,next,prof||pNow,{ contestOutcome: sk ? (flowState.contestOutcomes[sk] || "") : "" });
 }
+}
 if (spendingInsp&&canSpendInspiration(prof||pNow,next)) next.inspiration=false;
 if (usingHelpAdv&&typeof consumeSessionHelpAdvantagePure==="function") {
-const hc=consumeSessionHelpAdvantagePure(next,"weaponAttack");
+const hc=consumeSessionHelpAdvantagePure(next,flow.isSpecialMeleeMode?"abilityCheck":"weaponAttack");
 if (hc.ok) {
 if (next.playerCombat?.active&&hc.session?.playerCombat?.turnEconomy) next.playerCombat.turnEconomy=hc.session.playerCombat.turnEconomy;
 else next.tempHelpAdvantage=hc.session.tempHelpAdvantage;
@@ -1896,7 +1906,8 @@ const contestNotes = failedContestList.map(fc => {
 const parts = [fc.onFailEndEffect ? ("Ended " + fc.onFailEndEffect) : "", fc.onFailCondition ? ("Applied " + fc.onFailCondition) : "", fc.cooldownNote ? ("Cooldown: " + fc.cooldownNote) : ""].filter(Boolean);
 return fc.name + " failed" + (parts.length ? (" (" + parts.join(", ") + ")") : "");
 });
-flowState.commitSummary=[...(plan.summaryItems||[]), ...contestNotes];
+const smSummary=flow.isSpecialMeleeMode&&flow.specialMelee?.selected?[flow.specialMelee.selected.label,...(pcTurnActive?["1 attack used"]:[])]:[];
+flowState.commitSummary=[...smSummary,...(plan.summaryItems||[]), ...contestNotes];
 for (const k of flowState.stagedPreAttackKeys) flowState.committedPreAttackKeys.add(k);
 flowState.stagedPreAttackKeys.clear();
 flowState.spendInspiration=false;
@@ -1909,7 +1920,7 @@ let prepareLiveRefs=null,lastPropsSignature="";
 const updatePrepareLive=()=>{
 if (!prepareLiveRefs) return;
 const{pNow,sNow,liveItem,curStats,rollMode,flow }=computeFlow();
-const{formulaHost,profCueEl,enhCueEl,inspBar,inspBtn,helpAdvBar,helpAdvBtn,modeButtons,tradeoffInputs,previewEl,ammoEl,breakdownWrap,breakdownFactsHost,breakdownNotesHost,breakdownDoubleRollHost,breakdownPropsHost,primaryBtn }=prepareLiveRefs;
+const{formulaHost,profCueEl,enhCueEl,specialMeleeHost,inspBar,inspBtn,helpAdvBar,helpAdvBtn,modeButtons,tradeoffInputs,previewEl,ammoEl,breakdownWrap,breakdownFactsHost,breakdownNotesHost,breakdownDoubleRollHost,breakdownPropsHost,primaryBtn }=prepareLiveRefs;
 if (inspBar&&inspBtn) {
 if (!flow.canSpendInspiration) flowState.spendInspiration=false;
 inspBar.hidden=!flow.canSpendInspiration;
@@ -1943,17 +1954,31 @@ profCueEl.textContent=profCueText;
 profCueEl.hidden=!profCueText;
 }
 if (enhCueEl) {
-const enhActive=Boolean(flow.enhancedShotStatus?.active);
+const enhActive=Boolean(!flow.isSpecialMeleeMode&&flow.enhancedShotStatus?.active);
 enhCueEl.textContent=enhActive?(flow.enhancedShotStatus.label||"Enhanced Shot active"):"";
 enhCueEl.hidden=!enhActive;
 if (enhActive) enhCueEl.dataset.weaponEnhancedShotCue="true";
 else delete enhCueEl.dataset.weaponEnhancedShotCue;
 }
+if (specialMeleeHost) {
+specialMeleeHost.textContent="";
+const sm=flow.isSpecialMeleeMode?flow.specialMelee:null;
+specialMeleeHost.hidden=!sm;
+if (sm) {
+mk(specialMeleeHost,"p","weaponInlineProfCue","Contested by target’s Strength (Athletics) or Dexterity (Acrobatics)").dataset.specialMeleeContestCue="true";
+if (sm.rollMode?.mode&&sm.rollMode.mode!=="normal") mk(mk(specialMeleeHost,"div","weaponQuickToggles row wrap"),"span","weaponRollModeTag" + (sm.rollMode.tone?" is-" + sm.rollMode.tone:""),sm.rollMode.summary).dataset.specialMeleeRollMode=sm.rollMode.mode;
+mk(specialMeleeHost,"p","weaponInlineProfCue","Target: " + sm.maxTargetSize + " or smaller, within reach").dataset.specialMeleeSizeCue="true";
+if (sm.selected?.requiresFreeHand) {
+if (!sm.hasFreeHand) mk(mk(specialMeleeHost,"div","weaponQuickToggles row wrap"),"span","actionReqPill is-weapon-unusable","Requires 1 free hand — hands full (" + sm.handsUsed + "/" + sm.handCap + ")").dataset.specialMeleeHandWarning="true";
+else if (!sm.freeHandBypassed) mk(specialMeleeHost,"p","weaponInlineProfCue","Requires 1 free hand (" + Math.max(0,sm.handCap - sm.handsUsed) + " free)").dataset.specialMeleeHandCue="true";
+}
+}
+}
 
 breakdownFactsHost.textContent=""; breakdownNotesHost.textContent=""; breakdownDoubleRollHost.textContent="";
 let hasFacts=false,hasNotes=false,hasDoubleRoll=false;
 const pp=flow.preparePreview||{},rm=pp.riderModifiers||null;
-if (flow.breakdown) {
+if (flow.breakdown&&!flow.isSpecialMeleeMode) {
 const step1DamageFactKeys=new Set(["Proficiency","Minimum roll","Crit bonus","Crit damage","Secondary target","Damage rule"]);
 const factRows=_buildWeaponBreakdownFactRows(flow.breakdown,pNow,sNow).filter(([k,v])=>!step1DamageFactKeys.has(k)&&v!==null&&v!==undefined&&v!==false&&v!=="");
 if (pp.ignoresShieldAC) factRows.push(["Shields","Ignores shield AC"]);
@@ -1976,7 +2001,9 @@ breakdownFactsHost.hidden=!hasFacts; breakdownNotesHost.hidden=!hasNotes; breakd
 breakdownWrap.hidden=!hasFacts&&!hasNotes&&!hasDoubleRoll&&!hasProps;
 
 let previewText="";
-if (flow.selectedReplaceRider) {
+if (flow.isSpecialMeleeMode&&flow.specialMelee?.selected) {
+previewText=flow.specialMelee.selected.resultNote||"";
+} else if (flow.selectedReplaceRider) {
 previewText=flow.selectedReplaceRider.summary||"";
 } else if (flow.selectedOption) {
 const defTxt=flow.tradeoffs.defensive?("+" + flow.tradeoffs.defensive + " AC until the start of your next turn") :"";
@@ -2054,6 +2081,10 @@ const enhCueEl=mk(pane,"p","weaponEnhancedShotCue");
 enhCueEl.id="weaponAttackEnhancedShotCue";
 enhCueEl.setAttribute("role","status");
 enhCueEl.hidden=true;
+const specialMeleeHost=mk(pane,"div","");
+specialMeleeHost.id="weaponSpecialMeleeGuardrails";
+specialMeleeHost.dataset.specialMeleeGuardrails="true";
+specialMeleeHost.hidden=true;
 const regripState = liveItem && !liveItem.unarmed && !liveItem.conjured && !liveItem.isStatblockAttack ? resolveWeaponHoldingOneHandState(liveItem, pNow, sNow) : null;
 if (regripState?.holdingOneHand) {
  const rb = mk(pane, "div", "weaponQuickToggles row wrap");
@@ -2114,11 +2145,14 @@ const isSelected=choice.key===flow.selectedModeKey,isBlocked=choice.kind==="repl
 const btn=mk(modeGroup,"button","weaponModeBtn" + (choice.kind==="replaceAttack"?" is-replace-rider" :"") + (isBlocked?" is-unavailable" :""));
 btn.type="button"; btn.dataset.mode=choice.key; btn.dataset.modeKind=choice.kind;
 if (choice.kind==="replaceAttack"&&choice.rider?.canonicalKey) btn.dataset.riderKey=choice.rider.canonicalKey;
+if (choice.kind==="specialMelee"&&choice.id) btn.dataset.specialMeleeMode=choice.id;
 btn.setAttribute("aria-pressed",String(isSelected)); btn.disabled=isBlocked;
 const head=mk(btn,"span","weaponModeHead");
 mk(head,"span","weaponModeTitle",choice.label);
 const pillsWrap=mk(head,"span","weaponModePills");
-if (choice.kind==="replaceAttack") {
+if (choice.kind==="specialMelee") {
+mk(pillsWrap,"span","weaponModeCost",choice.costLabel||"1 attack");
+} else if (choice.kind==="replaceAttack") {
 if (choice.costLabel&&choice.costLabel!=="Free") mk(pillsWrap,"span","weaponModeCost" + (isBlocked?" is-short" :""),choice.costLabel);
 if (flow.resourcePlan.reloadCap > 0) {
 const isShort=Boolean(choice.consumesWeaponAmmo&&flow.resourcePlan.loadedShots!=null&&flow.resourcePlan.loadedShots < 1);
@@ -2131,11 +2165,19 @@ const isShort=Boolean(flow.resourcePlan.loadedShots!=null&&choice.ammoCost > flo
 mk(pillsWrap,"span","weaponModeCost" + (isShort?" is-short" :""),costText);
 }
 }
-const descText=choice.kind==="option"
+const descText=choice.kind==="specialMelee"
+? (choice.desc||choice.specialMelee?.desc||"Replaces one attack of the Attack action.")
+:(choice.kind==="option"
 ? weaponAttackModeBrief(choice.option,curStats,rollMode,flow.extraPenalty,flow.damageChange)
-:(isBlocked&&choice.disabledReason?choice.disabledReason :(choice.rider?.summary||"Replaces one attack of the Attack action."));
+:(isBlocked&&choice.disabledReason?choice.disabledReason :(choice.rider?.summary||"Replaces one attack of the Attack action.")));
 const desc=mk(btn,"span","weaponModeDesc",descText);
-btn.addEventListener("click",()=>{ flowState.selectedModeKey=choice.key; flowState.outcome=""; flowState.activeDamageGrantKeys.clear(); updatePrepareLive(); });
+btn.addEventListener("click",()=>{
+const wasSpecial=String(flowState.selectedModeKey||"").startsWith("special:");
+const nowSpecial=choice.kind==="specialMelee";
+flowState.selectedModeKey=choice.key; flowState.outcome=""; flowState.activeDamageGrantKeys.clear();
+if (wasSpecial!==nowSpecial) { flowState.useHelpAdvantage=false; renderStep(); }
+else updatePrepareLive();
+});
 modeButtons.push({ btn,desc,choice });
 }
 }
@@ -2157,7 +2199,7 @@ addTr("piercing","Piercing attack bonus (0–" + flow.tradeoffLimits.piercing + 
 }
 
 const modalAttackOpts=Array.isArray(flow.modalAttackOptions)?flow.modalAttackOptions :[];
-if (flow.riderBuckets.preAttack.length > 0||modalAttackOpts.length > 0) {
+if (!flow.isSpecialMeleeMode&&(flow.riderBuckets.preAttack.length > 0||modalAttackOpts.length > 0)) {
 const{listEl }=mkRiderSection(pane,"weaponAttackPreRiders","weaponRiderSection","Pre-attack options","preAttack","Pre-Attack Options");
 for (const rider of flow.riderBuckets.preAttack) {
 const rKey=riderKeyOf(rider);
@@ -2217,7 +2259,7 @@ row.append(inp); appendText(row,"span",label);
 if (plan.perShotAmmoName&&plan.consumesWeaponAmmo&&plan.perShotCarried > 0) {
 addDeductRow("weaponAttackDeductAmmo",flowState.deductPerShotAmmo!=null?Boolean(flowState.deductPerShotAmmo) :plan.inventoryAmmoSpend > 0,"Deduct " + plan.perShotAmmoName + " from inventory (" + plan.perShotCarried + " carried)",v=>{ flowState.deductPerShotAmmo=v; });
 }
-if (!flow.selectedReplaceRider&&plan.isConsumableThrow&&plan.thrownEquippedQty > 0) {
+if (!flow.isSpecialMeleeMode&&!flow.selectedReplaceRider&&plan.isConsumableThrow&&plan.thrownEquippedQty > 0) {
 addDeductRow("weaponAttackDeductThrown",flowState.deductThrownWeapon!=null?Boolean(flowState.deductThrownWeapon) :plan.thrownWeaponSpend > 0,"Deduct 1 thrown " + weaponName + " (" + plan.thrownEquippedQty + " equipped · " + Math.max(1,Number(item?.quantity)||1) + " carried)",v=>{ flowState.deductThrownWeapon=v; });
 }
 
@@ -2233,7 +2275,7 @@ const breakdownPropsHost=mk(breakdownWrap,"div","weaponAttackBreakdownProps");
 const cancelBtn=appendText(actions,"button","Cancel"); cancelBtn.type="button"; cancelBtn.addEventListener("click",()=>dialog.close());
 const primaryBtn=mk(actions,"button","restPrimary",flow.verbs?.commitVerb||(curStats.ranged?"Fire" :"Attack")); primaryBtn.type="submit"; primaryBtn.id="weaponAttackCommitBtn";
 
-prepareLiveRefs={ formulaHost,profCueEl,enhCueEl,inspBar,inspBtn,helpAdvBar,helpAdvBtn,modeButtons,tradeoffInputs,previewEl,ammoEl,breakdownWrap,breakdownFactsHost,breakdownNotesHost,breakdownDoubleRollHost,breakdownPropsHost,primaryBtn };
+prepareLiveRefs={ formulaHost,profCueEl,enhCueEl,specialMeleeHost,inspBar,inspBtn,helpAdvBar,helpAdvBtn,modeButtons,tradeoffInputs,previewEl,ammoEl,breakdownWrap,breakdownFactsHost,breakdownNotesHost,breakdownDoubleRollHost,breakdownPropsHost,primaryBtn };
 updatePrepareLive();
 return;
 }
@@ -2259,9 +2301,12 @@ const c=mk(refStrip,"div","weaponResultCell"); c.dataset.resultCell=key;
 mk(c,"span","weaponResultLabel",label);
 mk(c,tag,valCls,value);
 };
-addOutcomeCell("attack",flow.isSaveMode?"Save DC" :"Attack",flow.preparePreview.attackLabel||"—");
-if (flow.rollsAttack&&flow.preparePreview.rollMode) {
+addOutcomeCell("attack",flow.isSpecialMeleeMode?"Contested Check":(flow.isSaveMode?"Save DC" :"Attack"),flow.preparePreview.attackLabel||"—");
+if ((flow.rollsAttack||flow.isSpecialMeleeMode)&&flow.preparePreview.rollMode&&(!flow.isSpecialMeleeMode||flow.preparePreview.rollMode.mode!=="normal")) {
 addOutcomeCell("rollMode","Roll",flow.preparePreview.rollMode.summary,"weaponRollModeTag" + (flow.preparePreview.rollMode.tone?(" is-" + flow.preparePreview.rollMode.tone) :""),"span");
+}
+if (flow.isSpecialMeleeMode) {
+addOutcomeCell("contestedBy","Contested By","Target’s Strength (Athletics) or Dexterity (Acrobatics)");
 }
 if (flow.preparePreview.ignoresShieldAC||flow.preparePreview.coverReduction > 0) {
 addOutcomeCell("targetModifiers","Target Modifiers",[flow.preparePreview.ignoresShieldAC?"Ignores shield AC" :"",flow.preparePreview.coverReduction > 0?("−" + flow.preparePreview.coverReduction + " cover") :""].filter(Boolean).join(" · "));
@@ -2289,14 +2334,17 @@ renderStep();
 }
 }
 
+const smC=!flowState.committed&&flow.skipPrepareStep&&!flow.isSpecialMeleeMode?(flow.modeChoices||[]).filter(m=>m?.kind==="specialMelee"):[];
+if (smC.length) { const b=mk(pane,"div","weaponQuickToggles row wrap"); b.dataset.specialMeleeShortcuts="true"; for (const c of smC) { const x=mk(b,"button","swPropChip",c.label); x.type="button"; x.dataset.specialMeleeShortcut=c.id; x.onclick=()=>{ flowState.selectedModeKey=c.key; flowState.step="prepare"; flowState.outcome=""; flowState.activeDamageGrantKeys.clear(); flowState.useHelpAdvantage=false; renderStep(); }; } }
+
 if (flow.resultStep.outcomeChoices.length > 0) {
 const outSection=mk(pane,"div","weaponOutcomeSection");
-const outLabel=flow.isSaveMode?"Target save result" :"Attack roll result";
+const outLabel=flow.isSpecialMeleeMode?"Contested check result":(flow.isSaveMode?"Target save result" :"Attack roll result");
 mk(outSection,"span","weaponModeLabel",outLabel);
 const outGroup=mk(outSection,"div","weaponOutcomeGroup");
 outGroup.setAttribute("role","group"); outGroup.setAttribute("aria-label",outLabel);
 for (const c of flow.resultStep.outcomeChoices) {
-const btn=mk(outGroup,"button","weaponOutcomeBtn" + (c.id==="crit"?" is-crit" :(c.id==="miss"||c.id==="saved"?" is-miss" :"")),c.label);
+const btn=mk(outGroup,"button","weaponOutcomeBtn" + (c.id==="crit"?" is-crit" :(c.id==="miss"||c.id==="saved"||c.id==="failed"?" is-miss" :"")),c.label);
 btn.type="button"; btn.dataset.outcome=c.id; btn.setAttribute("aria-pressed",String(flowState.outcome===c.id));
 btn.addEventListener("click",()=>{
 const hasTurnOrStateWork=Boolean(flow.resourcePlan.hasStateMutation||typeof extraOpts?.onCommit==="function"||(!extraOpts?.skipTurnSlotSpend&&!resolveGmExecuteContext(activeSurf?.hostAdapter?.gmExecuteContext)&&sNow?.playerCombat?.active));
@@ -2329,9 +2377,18 @@ flowState.undoCount=0; flowState.undoStack=[];
 renderStep();
 });
 }
+const needsExplicitOutcome=Boolean(flow.resultStep?.requiresExplicitOutcome&&!flowState.outcome);
+if (needsExplicitOutcome) {
+const reqCue=mk(pane,"p","muted weaponResultHint","Choose an outcome to record");
+reqCue.dataset.outcomeRequiredCue="true";
+}
 const cancelOrDoneBtn=mk(actions,"button",flowState.committed?"restPrimary":"",(flowState.committed?"Done":"Cancel"));
 cancelOrDoneBtn.type="button";
 cancelOrDoneBtn.id=flowState.committed?"weaponAttackDoneBtn":"weaponAttackCancelBtn";
+if (flowState.committed&&needsExplicitOutcome) {
+cancelOrDoneBtn.disabled=true;
+cancelOrDoneBtn.setAttribute("aria-label","Done (choose an outcome to record)");
+}
 cancelOrDoneBtn.addEventListener("click",()=>dialog.close());
 return;
 }
@@ -2351,12 +2408,23 @@ const c=mk(refStrip,"div","weaponResultCell"); c.dataset.resultCell=key;
 mk(c,"span","weaponResultLabel",label);
 mk(c,tag,valCls,value);
 };
+if (flow.isSpecialMeleeMode&&flow.specialMelee?.selected) {
+addCell("attack","Contested Check",flow.preparePreview.attackLabel||"—");
+const smOk=flowState.outcome==="succeeded";
+addCell("outcome","Outcome",smOk?"Succeeded":"Failed","weaponResultValue" + (smOk?"":" is-miss"));
+const smEffect=smOk?(flow.specialMelee.selected.resultNote||"Succeeded"):"Contest failed — no condition or movement applied.";
+addCell("effect","Effect",smEffect);
+if (flow.preparePreview.rollMode&&flow.preparePreview.rollMode.mode!=="normal") {
+addCell("rollMode","Roll",flow.preparePreview.rollMode.summary,"weaponRollModeTag" + (flow.preparePreview.rollMode.tone?(" is-" + flow.preparePreview.rollMode.tone) :""),"span");
+}
+} else {
 addCell("attack",flow.isSaveMode?"Save DC" :"Attack",flow.preparePreview.attackLabel||"—");
 const isHeal=Boolean(flow.resultStep.riderModifiers?.replaceDamage&&flow.resultStep.riderModifiers?.replaceDamageKind==="healing");
 const dmgTitle=flowState.outcome==="crit"?(isHeal?"Critical Healing" :"Critical Damage") :(flowState.outcome==="miss"?"Result" :(flowState.outcome==="saved"?"Save Succeeded" :(isHeal?"Healing" :"Damage")));
 const dmgValue=flowState.outcome==="miss"?"Miss — no weapon damage" :(flowState.outcome==="saved"?(flow.resultStep.saveHalfOnSuccess?(flow.resultStep.resultDamageNotation?("Half of " + flow.resultStep.resultDamageNotation) :"Half damage") :"No damage") :(flow.resultStep.resultDamageNotation||flow.preparePreview.damageNotation||"—"));
 addCell("damage",dmgTitle,dmgValue,"weaponResultValue" + (flowState.outcome==="crit"?" is-crit" :(flowState.outcome==="miss"?" is-miss" :"")));
 if (flow.rollsAttack&&flow.preparePreview.rollMode) addCell("rollMode","Roll",flow.preparePreview.rollMode.summary,"weaponRollModeTag" + (flow.preparePreview.rollMode.tone?(" is-" + flow.preparePreview.rollMode.tone) :""),"span");
+}
 
 const isDamagingOutcome=flowState.outcome==="hit"||flowState.outcome==="crit"||flowState.outcome==="failedSave"||(flowState.outcome==="saved"&&Boolean(flow.resultStep.saveHalfOnSuccess));
 const dpg=flow.resultStep.damagePhaseGrants||flow.damagePhaseGrants||null;
@@ -2415,6 +2483,7 @@ renderStep();
 });
 }
 
+if (!flow.isSpecialMeleeMode) {
 const postWrap=mk(pane,"section","weaponRiderSection");
 postWrap.id="weaponAttackPostRiders"; postWrap.setAttribute("aria-label","Post-roll riders");
 if (!flowState.outcome) {
@@ -2533,6 +2602,7 @@ if (reminders.length > 0) {
 const remWrap=mk(postWrap,"div","weaponResultReminders");
 mk(remWrap,"div","weaponRiderSubhead","Weapon Effects");
 for (const rem of reminders) mk(remWrap,"p","weaponRiderSummary",rem);
+}
 }
 }
 }
@@ -3033,143 +3103,8 @@ effectEntry: conditionEntry(spec.applyEffect, modVal, false, {id: newID(), note:
 }
 }
 }
-function openManeuverRollDialog(displayName, baseName, trigger, forceFreeD4 = false, summaryOverride = "", freeD4Source = "", onDone = null) {
-const {profile, session} = app.character;
-const sup = superiorityStats(profile, session);
-const traits = characterTraits(profile, session);
-const hasKU = Boolean(classLevelOf(profile, "Scholar") >= 20);
-const masteryFreeLeft = Math.max(0, (sup.freeD4Max || 0) - (session.spent?.superiority_mastery_d4 !== undefined ? session.spent.superiority_mastery_d4 : (session.spent?.superiorityMasteryD4 || 0)));
-const masteryPicks = Array.isArray(session.combatOptionChoices?.["Superiority Mastery: Free d4 Maneuver"])
-? session.combatOptionChoices["Superiority Mastery: Free d4 Maneuver"]
-: (Array.isArray(session.combatOptionChoices?.["Superiority Mastery"]) ? session.combatOptionChoices["Superiority Mastery"] : []);
-const hasMasteryFree = Boolean(masteryFreeLeft > 0 && masteryPicks.some(p => normalizeName(p) === normalizeName(baseName)));
-const splashFighterLeft = Math.max(0, (sup.splashFighterD4Max || 0) - (session.spent?.splash_fighter_superiority || 0));
-const hasSplashFighterD4 = Boolean(splashFighterLeft > 0);
-const resolvedSource = freeD4Source || (hasKU ? "knowledgeUnbound" : (hasMasteryFree ? "superiorityMastery" : (hasSplashFighterD4 ? "splashFighter" : "")));
-const freeOnly = Boolean(forceFreeD4 || (resolvedSource && sup.remaining <= 0));
-const freeLabel = resolvedSource === "superiorityMastery" ? "Superiority Mastery" : (resolvedSource === "splashFighter" ? "Splashclass Superiority" : "Knowledge Unbound");
-const spec = SELF_STATE_MANEUVERS[normalizeName(baseName)];
-const baseSides = parseNumericStat(String(sup.size || "d4").replace(/^d/i, "")) || 4;
-let useFreeD4 = freeOnly ? (resolvedSource || true) : false;
-const activeSides = () => useFreeD4 ? 4 : baseSides;
-const {dialog, form, body, field, note, confirm} = createModalFrame(displayName, trigger);
-confirm.textContent = freeOnly ? ("Use Free d4 (" + freeLabel + ")") : "Spend 1 Superiority Die";
-const rule = maneuverRule(baseName);
-const rawSummary = summaryOverride || rule?.mechanics?.summary || "Roll your superiority die (" + (sup.size || "d4") + ").";
-note(interpolateRuleTokens(rawSummary, profile, session));
-let kuCheck = null;
-if (resolvedSource && !freeOnly) {
-const kuWrap = _agEl("label", "row");
-kuCheck = document.createElement("input");
-kuCheck.type = "checkbox";
-kuCheck.checked = false;
-kuWrap.append(kuCheck, document.createTextNode(" Use " + freeLabel + " (roll d4 without spending a superiority die" + (resolvedSource === "superiorityMastery" ? " · " + masteryFreeLeft + "/" + sup.freeD4Max + " left" : "") + ")"));
-body.append(kuWrap);
-}
-const activeMinFloor = () => sup.minRollThreshold > 0
-? (useFreeD4 ? (sw5eMinRollThreshold(4)) : sup.minRollThreshold)
-: 0;
-const initMinFloor = activeMinFloor();
-const initSides = freeOnly ? 4 : baseSides;
-const initDieStr = formatDiceWithMin(1, initSides, initMinFloor);
-const previewModVal = (() => {
-if (!spec || (spec.kind !== "rolledEffectPlusMod" && spec.kind !== "rolledTempHP" && spec.kind !== "rolledHeal")) return 0;
-if (spec.healDieOnly) return 0;
-const ownedManSet = new Set((Array.isArray(session?.maneuvers) ? session.maneuvers : []).map(normalizeName));
-const versatileList = generalManeuverOverrides(profile, session);
-const baseKey = normalizeName(baseName);
-const isGen = (baseKey === "parry" && ownedManSet.has("parry (improved)")) || versatileList.some(v => normalizeName(v) === baseKey);
-const effType = (isGen && (spec.modType === "Physical" || spec.modType === "Mental")) ? "General" : spec.modType;
-if (effType === "Force") {
-const cast = castingStats(profile, session);
-const sc = effectiveScores(profile, session);
-return (cast?.hasForce && Number.isFinite(cast.forceMod)) ? cast.forceMod : Math.max(modifier(sc.Wisdom), modifier(sc.Charisma));
-}
-return effType === "Mental" ? sup.mentalMod : effType === "Physical" ? sup.physicalMod : effType === "General" ? sup.generalMod : 0;
-})();
-const dieField = createDieRollField(body, {
-diceCount: 1,
-dieSides: initSides,
-minFloor: initMinFloor,
-label: freeOnly ? (freeLabel + " die (" + initDieStr + " · free)") : ("Superiority die (" + initDieStr + ")"),
-impactPreview: () => useFreeD4 === "splashFighter"
-? ("Splashclass Superiority dice: " + splashFighterLeft + " → " + Math.max(0, splashFighterLeft - 1) + " d4")
-: (useFreeD4
-? (freeLabel + " · 0 superiority dice spent (" + sup.remaining + "/" + sup.qty + " remain)")
-: ("Superiority dice: " + sup.remaining + " → " + Math.max(0, sup.remaining - 1))),
-onChange: (raw, total) => {
-const scaled = (spec?.kind === "rolledEffectPlusMod" && total)
-? ("−" + Math.max(1, total + previewModVal) + " dmg")
-: (spec?.kind === "rolledTempHP" && total)
-? ("+" + Math.max(1, total + previewModVal) + " temp HP")
-: (spec?.kind === "rolledHeal" && total)
-? ("+" + Math.max(1, total + previewModVal) + " HP")
-: ((spec?.scale && total) ? ("+" + (total * spec.scale) + (spec.scale === 5 ? " ft" : "")) : (total ? ("+" + total) : ""));
-if (useFreeD4) confirm.textContent = scaled ? ("Use Free d4 (" + scaled + ")") : ("Use Free d4 (" + freeLabel + ")");
-else confirm.textContent = scaled ? ("Spend 1 Die (" + scaled + ")") : "Spend 1 Superiority Die";
-}
-});
-const input = dieField.input;
-if (kuCheck) {
-kuCheck.addEventListener("change", () => {
-useFreeD4 = kuCheck.checked ? resolvedSource : false;
-input.max = String(activeSides());
-if (Number(input.value) > activeSides()) input.value = String(activeSides());
-input.dispatchEvent(new Event("input"));
-});
-}
-
-let selfCheck = null;
-let recipientPicker = null;
-if (spec?.canTargetAlly) {
-const recModel = (typeof resolveAllyTargetingRecipients === "function")
-? resolveAllyTargetingRecipients(profile, session, {
-targetScope: "selfOrAllies",
-cleanseConditions: spec.cureToxin ? ["Poisoned", "Diseased"] : [],
-defaultRecipientId: spec.selfDefault
-? "self"
-: ((Array.isArray(session.companions) && session.companions[0]?.id) ? String(session.companions[0].id) : "external")
-})
-: null;
-if (recModel && recModel.hasCompanions && typeof renderAllyRecipientPicker === "function") {
-recipientPicker = renderAllyRecipientPicker(body, recModel, {
-label: "Recipient",
-externalLabel: "Other ally (external)"
-});
-} else {
-const wrap = _agEl("label", "row");
-selfCheck = document.createElement("input");
-selfCheck.type = "checkbox";
-selfCheck.checked = Boolean(spec.selfDefault);
-const selfLbl = spec.kind === "rolledHeal" || spec.kind === "rolledTempHP"
-? " Apply healing / temporary HP to myself"
-: " Apply effect to myself";
-wrap.append(selfCheck, document.createTextNode(selfLbl));
-body.append(wrap);
-}
-}
-form.addEventListener("submit", event => {
-event.preventDefault();
-const rolled = clamp(Math.max(activeMinFloor() || 1, Math.floor(Number(input.value) || 1)), 1, activeSides());
-const selectedIds = recipientPicker ? recipientPicker.getSelectedIds() : null;
-const selectedRecs = recipientPicker ? recipientPicker.getSelectedRecipients() : [];
-const toSelf = recipientPicker ? recipientPicker.isSelfSelected() : (selfCheck ? selfCheck.checked : true);
-const isFree = useFreeD4;
-dialog.close();
-const announceSuffix = (spec?.kind === "rolledAnnounce") ? (" (+" + (rolled * (spec.scale || 1)) + (spec.scale === 5 ? " ft" : "") + ")") : "";
-const targetSuffix = (recipientPicker && selectedRecs.length)
-? (" → " + (typeof formatAllyRecipientSelectionSummary === "function" ? formatAllyRecipientSelectionSummary(selectedRecs) : selectedRecs[0].label))
-: "";
-const prefix = isFree === "superiorityMastery" ? "Used maneuver (Superiority Mastery d4) · "
-: isFree === "splashFighter" ? "Used maneuver (Splashclass d4) · "
-: isFree ? "Used maneuver (Knowledge Unbound d4) · " : "Used maneuver · ";
-update(prefix + displayName + announceSuffix + targetSuffix, (next, prof) => {
-applyManeuverState(next, prof, baseName, rolled, toSelf, isFree, selectedIds);
-});
-if (typeof onDone === "function") onDone();
-});
-dialog.showModal();
-input.focus();
+function openManeuverRollDialog(...a) {
+  return typeof openManeuverRollDialogImpl === "function" ? openManeuverRollDialogImpl(...a) : (typeof ensurePlaySurfaceLoaded === "function" ? ensurePlaySurfaceLoaded().then(() => openManeuverRollDialogImpl?.(...a)) : null);
 }
 function _buildActionsRenderContext(profile, session, zones = {}) {
 const action = zones.action || null;
@@ -3374,7 +3309,7 @@ const hasShotTrackedPoison = Boolean((stats.activePoisons || []).some(p => p.sho
 const hasWeaponRiders = resolveWeaponAttackRiders(profile, session, { ...stats, id: item.id, name: item.name, unarmed: Boolean(item.unarmed) }).all.length > 0;
 const hasDamagePhaseGrants = Boolean(buildWeaponDamagePhaseGrants(stats).hasAny);
 const isConsumableThrowRow = Boolean(stats.thrownMode && !props.returning && !resolveCombatEffects(profile, session).weaponRules.some(w => w.kind === "returningAttacks") && isEquipmentConsumptionTracked(session));
-const useAttack = trackFirstAttack || props.restriction || props.modes.length || props.conversion || props.dire || props.piercing || props.reckless || loaded != null || hasPerShotAmmo || hasShotTrackedPoison || hasWeaponRiders || hasDamagePhaseGrants || isConsumableThrowRow;
+const useAttack = !stats.ranged || trackFirstAttack || props.restriction || props.modes.length || props.conversion || props.dire || props.piercing || props.reckless || loaded != null || hasPerShotAmmo || hasShotTrackedPoison || hasWeaponRiders || hasDamagePhaseGrants || isConsumableThrowRow;
 const fireOnly = Boolean(props.restriction);
 const noAtk = Boolean(stats.noAttackRoll);
 const summary = (fireOnly
@@ -3454,7 +3389,7 @@ details: ev => _openConjuredWeaponSource(wRule, cw.name, stats, ev?.currentTarge
 onTextClick: event => showWeaponMathPopover(event.currentTarget, cw.name, stats, profile, session, item),
 adjusted: Boolean(stats.hasManualOverride),
 extras,
-use: (resolveWeaponAttackRiders(profile, session, { ...stats, id: item.id, name: cw.name, unarmed: false }).all.length > 0)
+use: (!stats.ranged || resolveWeaponAttackRiders(profile, session, { ...stats, id: item.id, name: cw.name, unarmed: false }).all.length > 0)
 ? event => openWeaponAttack(event.currentTarget, profile, session, item, stats, "action", trackFirstAttack)
 : (trackFirstAttack ? () => update("Used " + cw.name, next => recordWeaponAttack(next)) : null),
 disabled: blocked
@@ -3474,9 +3409,7 @@ details: () => showInfo("Unarmed strike", [["Attack", _weaponToHitDisplay(unarme
 onTextClick: ev => showWeaponMathPopover(ev.currentTarget, "Unarmed strike", unarmed, profile, session),
 adjusted: Boolean(unarmed.hasManualOverride),
 extras: [],
-use: (resolveWeaponAttackRiders(profile, session, { ...unarmed, id: "unarmed", name: "Unarmed strike", unarmed: true }).all.length > 0)
-? event => openWeaponAttack(event.currentTarget, profile, session, { id: "unarmed", name: "Unarmed strike", unarmed: true }, unarmed, "action", trackFirstAttack)
-: (trackFirstAttack ? () => update("Used unarmed strike", next => recordWeaponAttack(next)) : null),
+use: event => openWeaponAttack(event.currentTarget, profile, session, { id: "unarmed", name: "Unarmed strike", unarmed: true }, unarmed, "action", trackFirstAttack),
 disabled: blocked
 });
 }
@@ -6201,6 +6134,7 @@ Array.isArray(g.standardActionIds) && g.standardActionIds.length >= 2 &&
 );
 const eligibleGrants = [];
 for (const ga of grantedActions) {
+if (globalThis.isStdActionOnlyGrant?.(ga)) { _registerRenderedAction(renderedReg, ga.title || ga.name, { canonicalName: ga.name }); continue; }
 if (hasActiveCunningContainer && ga.cunningActionOption && !(Array.isArray(ga.standardActionIds) && ga.standardActionIds.length >= 2)) {
 _registerRenderedAction(renderedReg, ga.title || ga.name, { canonicalName: ga.name });
 continue;
@@ -7492,39 +7426,10 @@ return baseVerb;
 }
 
 function _openFallbackCostConfirmDialog(ga, title, triggerEl, onConfirm) {
-const fc = ga?.fallbackCost;
-if (!fc) {
-if (typeof onConfirm === "function") onConfirm();
-return;
+  if (typeof _openFallbackCostConfirmDialogImpl === "function") return _openFallbackCostConfirmDialogImpl(ga, title, triggerEl, onConfirm);
+  if (typeof ensurePlaySurfaceLoaded === "function") return ensurePlaySurfaceLoaded().then(() => typeof _openFallbackCostConfirmDialogImpl === "function" ? _openFallbackCostConfirmDialogImpl(ga, title, triggerEl, onConfirm) : onConfirm());
+  onConfirm();
 }
-const surfaceCtx = typeof capturePlaySurfaceContext === "function" ? capturePlaySurfaceContext() : null;
-const { dialog, form, note, confirm } = createModalFrame(title, triggerEl || null);
-if (typeof bindDialogPlaySurfaceContext === "function") bindDialogPlaySurfaceContext(dialog, surfaceCtx);
-const primLabel = ga.linkedRes?.label || ga.linkedRes?.name || "feature";
-const poolFull = _formatFallbackPoolFull(fc.pool, fc.amount || fc.reducesMaxAmount || 1);
-const poolShort = _formatFallbackPoolShort(fc.pool, fc.amount || fc.reducesMaxAmount || 1);
-const curMax = Number(ga.fallbackPoolMax) || 0;
-const nextMax = Math.max(0, curMax - (Number(fc.reducesMaxAmount) || 0));
-const restPhrase = fc.reducesMaxUntil === "short" ? "short or long rest" : "long rest";
-const parts = ["No " + primLabel + " uses remaining."];
-if (Number(fc.amount) > 0) {
-parts.push("Spend " + fc.amount + " " + poolFull + " to use " + title + "?");
-}
-if (Number(fc.reducesMaxAmount) > 0) {
-parts.push("Your maximum " + _formatFallbackPoolFull(fc.pool, 2) + " will be reduced by " + fc.reducesMaxAmount + " (" + curMax + " → " + nextMax + ") until you complete a " + restPhrase + ".");
-}
-note(parts.join(" "));
-confirm.textContent = Number(fc.amount) > 0
-? ("Spend " + fc.amount + " " + poolShort + (Number(fc.reducesMaxAmount) > 0 ? (" (−" + fc.reducesMaxAmount + " max)") : ""))
-: ("Reduce max by " + fc.reducesMaxAmount);
-form.addEventListener("submit", e => {
-e.preventDefault();
-dialog.close();
-if (typeof onConfirm === "function") onConfirm();
-});
-dialog.showModal();
-}
-
 function _spendPrimaryOrFallbackActionCost(prof, next, ga, linkedRes, secondaryRes, ag, srcName, title) {
 if (ga && ga.usingFallbackCost && ga.fallbackCost) {
 applyActionFallbackCost(prof, next, ga, {
@@ -9092,7 +8997,6 @@ btns.push(btn);
 function showStandardActionsDialog(trigger = getElementById("openStandardActions"), profileOverride = null, sessionOverride = null, gmExecuteContext = null) {
 const profile = profileOverride || app.character?.profile || null;
 const session = sessionOverride || app.character?.session || null;
-if(!resolveGmExecuteContext(gmExecuteContext))return openStandardActionsModal({trigger,profile,session,surfaceCtx:typeof getActivePlaySurface==="function"?getActivePlaySurface():null});
 const info = resolveActionEconomyInfo(profile, session);
 const items = info?.action || [];
 showMathPopover(trigger, "Standard Actions", [], "", [], null, pop =>
@@ -9425,75 +9329,9 @@ function openZeroHpStopperDialog(promptData, trigger = null) {
   if (typeof ensurePlaySurfaceLoaded === "function") return ensurePlaySurfaceLoaded().then(() => typeof openZeroHpStopperDialogImpl === "function" ? openZeroHpStopperDialogImpl(promptData, trigger) : null);
   return null;
 }
-function runCrossFeatureTriggers(targetName, triggerEl = null) {
-if (!app?.character?.profile || !app?.character?.session) return false;
-const { profile, session } = app.character;
-const triggers = resolveCrossFeatureTriggers(profile, session, targetName);
-if (!triggers.length) return false;
-const interp = text => interpolateRuleTokens(text || "", profile, session);
-const { dialog, form, body, confirm } = createModalFrame(targetName + " — Triggers", triggerEl);
-confirm.textContent = "Done";
-for (const trig of triggers) {
-const card = appendText(body, "div", "");
-card.className = "castTriggerCard";
-const head = appendText(card, "div", "");
-head.className = "castTriggerHead";
-if (trig.source) {
-head.append(createRuleLink(trig.label || trig.sourceName, trig.source, { profile, session }));
-} else {
-appendText(head, "strong", trig.label || trig.sourceName || "Trigger");
-}
-const desc = interp(trig.prompt || trig.note || "");
-if (desc) appendText(card, "p", desc).className = "muted";
-if (trig.kind === "gainResource" && trig.resourceId) {
-const amt = Math.max(1, Number(trig.amount) || 1);
-const resBtn = appendText(card, "button", "");
-resBtn.type = "button";
-resBtn.className = "primaryBtn";
-const syncBtn = () => {
-const curProf = app.character.profile;
-const curSess = app.character.session;
-const res = characterResources(curProf, curSess).find(r => r.id === trig.resourceId);
-const curVal = res ? res.value : 0;
-const maxVal = res ? res.max : 1;
-const atMax = curVal >= maxVal;
-resBtn.textContent = atMax
-? ((trig.label || res?.label || "Resource") + " at max (" + curVal + "/" + maxVal + ")")
-: ("Gain +" + amt + " " + (trig.label || res?.label || "Resource") + " (" + curVal + "/" + maxVal + ")");
-resBtn.disabled = atMax;
-};
-syncBtn();
-resBtn.addEventListener("click", () => {
-update("Gained +" + amt + " " + (trig.label || trig.resourceId) + " (" + targetName + ")", (next, prof) => {
-executeCrossFeatureTrigger(prof, next, trig);
-});
-syncBtn();
-});
-} else if (trig.kind === "applyEffect") {
-const effName = String(trig.toggleEffect?.name || trig.effectName || trig.label || trig.sourceName || "").trim();
-if (effName) {
-const effBtn = appendText(card, "button", "");
-effBtn.type = "button";
-effBtn.className = "primaryBtn";
-const syncEffBtn = () => {
-const curSess = app.character.session;
-const active = (curSess?.effects || []).some(ef => normalizeName(ef?.name) === normalizeName(effName));
-effBtn.textContent = active ? (effName + " active") : ("Apply " + effName);
-effBtn.disabled = active;
-};
-syncEffBtn();
-effBtn.addEventListener("click", () => {
-update("Applied " + effName + " (" + targetName + ")", (next, prof) => {
-executeCrossFeatureTrigger(prof, next, trig);
-});
-syncEffBtn();
-});
-}
-}
-}
-form.addEventListener("submit", ev => { ev.preventDefault(); dialog.close(); });
-dialog.showModal();
-return true;
+function runCrossFeatureTriggers(targetName, triggerEl = null, execCtx = null) {
+  if (typeof runCrossFeatureTriggersImpl === "function") return runCrossFeatureTriggersImpl(targetName, triggerEl, execCtx);
+  if (typeof ensurePlaySurfaceLoaded === "function") return ensurePlaySurfaceLoaded().then(() => typeof runCrossFeatureTriggersImpl === "function" ? runCrossFeatureTriggersImpl(targetName, triggerEl, execCtx) : null);
 }
 function _propagateActionGrantEffectToCompanions(next, prof, pcEf, ag, selectedIds, interp) {
 if (!next || !Array.isArray(selectedIds) || !selectedIds.length) return;
@@ -9530,42 +9368,9 @@ effectEntry: entry
 }
 }
 function _openAllyToggleRecipientModal(title, targetScope, profile, session, trigger, opts, onConfirm) {
-const recModel = (typeof resolveAllyTargetingRecipients === "function")
-? resolveAllyTargetingRecipients(profile, session, {
-targetScope: targetScope || "selfAndAllies",
-...(typeof opts?.multiSelect === "boolean" ? { multiSelect: opts.multiSelect } : {})
-})
-: null;
-if (!recModel || !recModel.hasCompanions || typeof renderAllyRecipientPicker !== "function") {
-onConfirm(null, []);
-return;
-}
-const { dialog, form, body, note, confirm } = createModalFrame(title, trigger || null);
-const summaryText = opts?.summary || ("Choose recipients for " + title + ".");
-note(summaryText);
-const extLbl = opts?.auraRad ? ("Other ally (" + opts.auraRad + ")") : "Other ally (external)";
-let picker = null;
-const syncConfirm = () => {
-const recs = picker ? picker.getSelectedRecipients() : [];
-const lbl = recs.length && typeof formatAllyRecipientSelectionSummary === "function"
-? formatAllyRecipientSelectionSummary(recs)
-: "Target";
-confirm.textContent = "Activate (" + lbl + ")";
-};
-picker = renderAllyRecipientPicker(body, recModel, {
-label: recModel.multiSelect ? "Recipients" : "Recipient",
-externalLabel: extLbl,
-onChange: syncConfirm
-});
-syncConfirm();
-form.addEventListener("submit", ev => {
-ev.preventDefault();
-const ids = picker.getSelectedIds();
-const recs = picker.getSelectedRecipients();
-dialog.close();
-onConfirm(ids, recs);
-});
-dialog.showModal();
+  if (typeof _openAllyToggleRecipientModalImpl === "function") return _openAllyToggleRecipientModalImpl(title, targetScope, profile, session, trigger, opts, onConfirm);
+  if (typeof ensurePlaySurfaceLoaded === "function") return ensurePlaySurfaceLoaded().then(() => typeof _openAllyToggleRecipientModalImpl === "function" ? _openAllyToggleRecipientModalImpl(title, targetScope, profile, session, trigger, opts, onConfirm) : onConfirm(null, []));
+  onConfirm(null, []);
 }
 function openSelfOrAllyActionPrompt(opts) {
   if (typeof openSelfOrAllyActionPromptImpl === "function") return openSelfOrAllyActionPromptImpl(opts);

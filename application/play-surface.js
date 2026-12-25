@@ -3118,8 +3118,77 @@ function applyInitiativeActionFilterToContainers(containers, opts = {}) {
   }
 }
 
+function isStdActionOnlyGrant(ga) {
+  const activeSurface = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
+  if (activeSurface && !activeSurface.hostAdapter?.showInitiativeBar) return false;
+  if (!ga || typeof ga !== "object") return false;
+  const zone = String(ga.zone || "").trim().toLowerCase();
+  if (zone !== "bonus" && zone !== "reaction") return false;
+  const hasStdIds = (Array.isArray(ga.standardActionIds) && ga.standardActionIds.length > 0) || Boolean(ga.standardActionId);
+  if (!hasStdIds) return false;
+  if (ga.linkedRes || ga.secondaryRes) return false;
+  if (ga.cost?.resourceId || ga.cost?.pointPool || Number(ga.cost?.amount) > 0) return false;
+  const ag = ga.grant || {};
+  if (ag.toggleEffect?.name || ag.toggleMode || ag.damage || ag.rollHeal || ag.clearConditions?.length) return false;
+  const eff = String(ag.effect || "").trim();
+  if (eff && eff !== "standardAction") return false;
+  return true;
+}
+
+function renderStandardActionMenuRows(profile, session, containers) {
+  if (typeof document === "undefined" || typeof actionEntry !== "function" || !containers || !profile || !session) return;
+  const activeSurface = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
+  // Strictly omit in GM Mode (GM parity is scheduled in M8p.17g) and Landing Showcase
+  if (activeSurface && !activeSurface.hostAdapter?.showInitiativeBar) {
+    for (const z of ["action", "bonus", "reaction"]) {
+      containers[z]?.querySelectorAll("[data-std-actions-menu]").forEach(el => el.remove());
+    }
+    return;
+  }
+  const zoneMeta = {
+    action: { title: "Standard Actions", fallback: "Dash, Disengage, Dodge, Help, Hide, Ready, Search, Stabilize" },
+    bonus: { title: "Bonus Actions", fallback: "Two-Weapon Fighting, Double-Weapon Fighting, Bonus Action Powers" },
+    reaction: { title: "Reactions", fallback: "Opportunity Attack, Ready & Powers" }
+  };
+  for (const zone of ["action", "bonus", "reaction"]) {
+    const host = containers[zone];
+    if (!host) continue;
+    host.querySelectorAll("[data-std-actions-menu]").forEach(el => el.remove());
+    const items = typeof resolveConsolidatedStandardActions === "function"
+      ? resolveConsolidatedStandardActions(profile, session, { zone })
+      : [];
+    const upgraded = items.filter(a => Array.isArray(a?.sources) && a.sources.length > 0);
+    const modified = items.filter(a => !upgraded.includes(a) && Array.isArray(a?.modifiers) && a.modifiers.length > 0);
+    const rest = items.filter(a => !upgraded.includes(a) && !modified.includes(a));
+    const ordered = [...upgraded, ...modified, ...rest];
+    const previewNames = ordered.slice(0, 4).map(a => a.name).filter(Boolean);
+    const summary = previewNames.length
+      ? (ordered.length > previewNames.length
+        ? previewNames.join(", ") + " (+" + (ordered.length - previewNames.length) + " more)"
+        : previewNames.join(", "))
+      : zoneMeta[zone].fallback;
+    const openMenu = ev => openStandardActionsModal({
+      trigger: ev?.currentTarget || null,
+      profile,
+      session,
+      surfaceCtx: activeSurface || null,
+      zone
+    });
+    const row = actionEntry(host, zoneMeta[zone].title, summary, {
+      actionId: "std-actions-menu-" + zone,
+      useLabel: "Open",
+      details: openMenu,
+      use: openMenu
+    });
+    row.dataset.stdActionsMenu = zone;
+  }
+}
+
 function applyPlayerInitiativeActionFilter(profile, session, containers) {
   if (typeof document === "undefined" || !containers) return;
+
+  // Render bottom-of-column Standard Actions menu rows before filtering (omitted in GM Mode / Showcase)
+  renderStandardActionMenuRows(profile, session, containers);
 
   // Strictly omit in GM Mode and Landing Showcase (still clean up stale filter state)
   const activeSurface = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
@@ -3607,8 +3676,8 @@ upgradeBadge: (zone === "action" && bonusUpgrades.has(d.id)) ? "Bonus" : ""
 },
 executeAction(actionId, execOpts = {}) {
 const skipSlotSpend = Boolean(execOpts.skipSlotSpend);
-const spendZone = execOpts.zone === "bonus" ? "bonus" : "action";
-const zoneLabel = skipSlotSpend ? "Reaction" : (spendZone === "bonus" ? "Bonus Action" : "Action");
+const spendZone = execOpts.zone === "bonus" ? "bonus" : (execOpts.zone === "reaction" ? "reaction" : "action");
+const zoneLabel = (skipSlotSpend || spendZone === "reaction") ? "Reaction" : (spendZone === "bonus" ? "Bonus Action" : "Action");
 if (actionId === "ready") {
   _playerInitOpenReadyAction(profile, session, activeSurface, execOpts.trigger || null);
   return { ok: true, delegated: "ready" };
@@ -4663,9 +4732,15 @@ function openStandardActionsModalImpl(opts = {}) {
   if (!initActor) return null;
 
   const trigger = opts.trigger || null;
-  const { dialog, form, body, cancel, confirm } = createModalFrame("Actions in Combat", trigger, { size: "reading" });
+  const rawZone = String(opts.zone || "").trim().toLowerCase();
+  const filterZone = (rawZone === "action" || rawZone === "bonus" || rawZone === "reaction") ? rawZone : "";
+  const modalTitle = filterZone === "action"
+    ? "Standard Actions"
+    : (filterZone === "bonus" ? "Bonus Actions" : (filterZone === "reaction" ? "Reactions" : "Actions in Combat"));
+  const { dialog, form, body, cancel, confirm } = createModalFrame(modalTitle, trigger, { size: "reading" });
   dialog.id = "actionsInCombatDialog";
   dialog.dataset.modalKind = "actionsInCombat";
+  dialog.dataset.stdActionsZone = filterZone || "all";
   if (activeSurf && typeof bindDialogPlaySurfaceContext === "function") {
     bindDialogPlaySurfaceContext(dialog, activeSurf);
   }
@@ -4758,18 +4833,41 @@ function openStandardActionsModalImpl(opts = {}) {
       if (cancel) cancel.textContent = "Close";
 
       const introText = inInit
-        ? (isOnTurn
-          ? ("Turn economy active \u2014 " + (econ?.canAction ? "Action ready" : "Action spent") + " \u00b7 " + (econ?.canBonus ? "Bonus ready" : "Bonus spent") + ".")
-          : "Between turns \u2014 standard actions require your turn.")
-        : "SW5e Player's Handbook Ch. 9 combat actions, consolidated with your active species, class, and feat upgrades.";
+        ? (filterZone === "reaction"
+          ? ("Turn economy active \u2014 " + (econ?.canReaction ? "Reaction ready" : "Reaction used") + ".")
+          : filterZone === "bonus"
+            ? (isOnTurn
+              ? ("Turn economy active \u2014 " + (econ?.canBonus ? "Bonus Action ready" : "Bonus Action spent") + ".")
+              : "Between turns \u2014 Bonus Actions require your turn.")
+            : filterZone === "action"
+              ? (isOnTurn
+                ? ("Turn economy active \u2014 " + (econ?.canAction ? "Action ready" : "Action spent") + ".")
+                : "Between turns \u2014 standard actions require your turn.")
+              : (isOnTurn
+                ? ("Turn economy active \u2014 " + (econ?.canAction ? "Action ready" : "Action spent") + " \u00b7 " + (econ?.canBonus ? "Bonus ready" : "Bonus spent") + ".")
+                : "Between turns \u2014 standard actions require your turn."))
+        : (filterZone === "action"
+          ? "SW5e Player's Handbook Ch. 9 standard actions (excluding Attack and Cast a Power, listed directly above)."
+          : filterZone === "bonus"
+            ? "SW5e Bonus Actions, consolidated with your active species, class, and feat upgrades."
+            : filterZone === "reaction"
+              ? "SW5e Reactions, consolidated with your active species, class, and feat upgrades."
+              : "SW5e Player's Handbook Ch. 9 combat actions, consolidated with your active species, class, and feat upgrades.");
       mkEl(body, "p", "muted", introText);
 
       const consolidated = typeof resolveConsolidatedStandardActions === "function"
-        ? resolveConsolidatedStandardActions(pNow, sNow)
+        ? resolveConsolidatedStandardActions(pNow, sNow, filterZone ? { zone: filterZone } : null)
         : [];
-      const rows = consolidated.some(a => a && a.id === "stabilize") ? consolidated : [...consolidated, STABILIZE_ENTRY];
+      const rows = (!filterZone || filterZone === "action")
+        ? (consolidated.some(a => a && a.id === "stabilize") ? consolidated : [...consolidated, STABILIZE_ENTRY])
+        : consolidated;
       const isHiddenNow = (sNow.effects || []).some(e => e && normalizeName(e.name) === "hidden");
       const dashCount = Math.max(0, Number(econ?.dashCount) || (econ?.dashed ? 1 : 0));
+      const zoneDisplayLabel = z => z === "bonus" ? "Bonus Action" : (z === "reaction" ? "Reaction" : "Action");
+      const RULE_REF_IDS = new Set([
+        "one bonus action", "two-weapon fighting", "double-weapon fighting", "bonus action powers",
+        "one reaction", "opportunity attack", "ready & powers"
+      ]);
 
       const listHost = mkEl(body, "div", "actionGroupOptionList");
       listHost.id = "actionsInCombatList";
@@ -4777,29 +4875,39 @@ function openStandardActionsModalImpl(opts = {}) {
       for (const act of rows) {
         const zones = Array.isArray(act.zones) && act.zones.length ? act.zones : ["action"];
         const hasBonus = zones.includes("bonus");
+        const isRuleRef = RULE_REF_IDS.has(String(act.id || "").trim().toLowerCase());
         const isDodgeSuppressed = act.id === "dodge" && Boolean(econ?.dodgeSuppressed);
         const isCastNoPowers = (act.id === "castPower" || act.id === "cast a power") && !(typeof knownPowerRecords === "function" && knownPowerRecords(pNow, "", sNow).length > 0);
 
         const zoneAllowed = z => {
+          if (isRuleRef) return true;
           if (isCastNoPowers) return false;
           if (!inInit) return !isDodgeSuppressed;
+          if (z === "reaction") return !econ?.lockedOut && Boolean(econ?.canReaction);
           if (!isOnTurn) return false;
           if (econ?.lockedOut) return false;
           if (isDodgeSuppressed) return false;
           return z === "bonus" ? Boolean(econ?.canBonus) : Boolean(econ?.canAction);
         };
         const zoneReason = z => {
+          if (isRuleRef) return "";
           if (isCastNoPowers) return "No powers known";
           if (isDodgeSuppressed) return "Dodge suppressed (incapacitated or speed 0)";
           if (!inInit) return "";
+          if (z === "reaction") {
+            if (econ?.lockedOut) return (econ.lockCondition || "Incapacitated") + " \u2014 reactions locked";
+            if (!econ?.canReaction) return "Reaction already used";
+            return "";
+          }
           if (!isOnTurn) return "Not your turn";
           if (econ?.lockedOut) return (econ.lockCondition || "Incapacitated") + " \u2014 actions locked";
-          if (z === "bonus" && !econ?.canBonus) return econ?.bonusBlockedByShocked ? "Shocked \u2014 Action already spent" : "Bonus action already spent";
-          if (z === "action" && !econ?.canAction) return econ?.actionBlockedByShocked ? "Shocked \u2014 Bonus action already spent" : "Action already spent";
+          if (z === "bonus" && !econ?.canBonus) return econ?.bonusBlockedByShocked ? "Shocked \u2014 Action already spent" : "Bonus Action already spent";
+          if (z === "action" && !econ?.canAction) return econ?.actionBlockedByShocked ? "Shocked \u2014 Bonus Action already spent" : "Action already spent";
           return "";
         };
 
-        const anyAllowed = zones.some(zoneAllowed);
+        const displayZones = filterZone ? [filterZone] : zones;
+        const anyAllowed = displayZones.some(zoneAllowed);
         let activeBadge = "";
         if (act.id === "dash" && dashCount > 0) activeBadge = "Dash " + (1 + dashCount) + "\u00d7";
         else if (act.id === "disengage" && econ?.disengaged) activeBadge = "Disengaged";
@@ -4807,6 +4915,17 @@ function openStandardActionsModalImpl(opts = {}) {
         else if (act.id === "hide" && isHiddenNow) activeBadge = "Hidden";
         else if (act.id === "ready" && econ?.readiedAction) activeBadge = "Readied";
         else if (act.id === "help" && helpAdvNow && !helpAdvNow.consumed) activeBadge = "Help Ready";
+
+        const openActInfo = trigBtn => {
+          const facts = [["Cost", zones.map(zoneDisplayLabel).join(" or ")]];
+          if (Array.isArray(act.sources) && act.sources.length) {
+            facts.push(["Upgraded by", act.sources.map(s => s.label || s.name).filter(Boolean).join(", ")]);
+          }
+          if (Array.isArray(act.modifiers) && act.modifiers.length) {
+            facts.push(["Modifiers", act.modifiers.map(m => (m.label ? (m.label + ": ") : "") + (m.text || "")).filter(Boolean).join(" \u00b7 ")]);
+          }
+          showInfo(act.name, facts, act.text || "", { trigger: trigBtn });
+        };
 
         const card = mkEl(listHost, "div", "actionGroupOptionCard" + (activeBadge ? " is-active" : "") + (!anyAllowed ? " is-disabled" : ""));
         card.dataset.stdActionRow = act.id;
@@ -4816,16 +4935,10 @@ function openStandardActionsModalImpl(opts = {}) {
         const head = mkEl(main, "div", "actionGroupOptionHead");
         const titleBtn = mkEl(head, "button", "ruleLink actionGroupOptionTitle", act.name);
         titleBtn.type = "button";
-        titleBtn.addEventListener("click", () => {
-          const facts = [["Cost", zones.map(z => z === "bonus" ? "Bonus Action" : "Action").join(" or ")]];
-          if (Array.isArray(act.sources) && act.sources.length) {
-            facts.push(["Upgraded by", act.sources.map(s => s.label || s.name).filter(Boolean).join(", ")]);
-          }
-          showInfo(act.name, facts, act.text || "", { trigger: titleBtn });
-        });
+        titleBtn.addEventListener("click", () => openActInfo(titleBtn));
 
         // Unboxed Tier 0 zone tag + active status pill if currently active
-        const zoneLabelText = zones.map(z => z === "bonus" ? "Bonus Action" : "Action").join(" \u00b7 ");
+        const zoneLabelText = displayZones.map(zoneDisplayLabel).join(" \u00b7 ");
         mkEl(head, "span", "actionGroupOptionCue", zoneLabelText);
         if (activeBadge) {
           const badges = mkEl(head, "span", "actionGroupOptionBadges");
@@ -4834,10 +4947,20 @@ function openStandardActionsModalImpl(opts = {}) {
 
         // Clickable provenance links (merged sources — e.g., Nimble Escape + Cunning Action)
         if (Array.isArray(act.sources) && act.sources.length) {
+          const filteredSources = filterZone
+            ? act.sources.filter(s => !s.zone || s.zone === filterZone)
+            : act.sources;
+          const shownSources = filteredSources.length ? filteredSources : act.sources;
+          const srcZones = [...new Set(shownSources.map(s => s.zone).filter(Boolean))];
+          const provPrefix = (filterZone === "bonus" || (srcZones.length === 1 && srcZones[0] === "bonus"))
+            ? "Bonus via "
+            : (filterZone === "reaction" || (srcZones.length === 1 && srcZones[0] === "reaction"))
+              ? "Reaction via "
+              : "Via ";
           const provRow = mkEl(main, "div", "actionGroupOptionCue");
           provRow.dataset.stdActionProvenance = act.id;
-          provRow.append(document.createTextNode("Bonus via "));
-          act.sources.forEach((src, idx) => {
+          provRow.append(document.createTextNode(provPrefix));
+          shownSources.forEach((src, idx) => {
             if (idx > 0) provRow.append(document.createTextNode(" \u00b7 "));
             const srcLabel = src.label || src.name || "Feature";
             const srcRule = src.source || src;
@@ -4856,8 +4979,64 @@ function openStandardActionsModalImpl(opts = {}) {
           _appendAtomicFormulaSummary(sumEl, act.text);
         }
 
+        // Active modifiers[] from resolveConsolidatedStandardActions() with clickable .ruleLink provenance
+        if (Array.isArray(act.modifiers) && act.modifiers.length) {
+          const dedupedMods = [];
+          const bySrcLabel = new Map();
+          const seenRaw = new Set();
+          for (const mod of act.modifiers) {
+            if (!mod || (!mod.text && !mod.label)) continue;
+            const mLblKey = String(mod.label || "").trim().toLowerCase();
+            const mTxtKey = String(mod.text || "").trim().toLowerCase().replace(/\s+/g, " ");
+            const rawKey = mLblKey + "::" + mTxtKey;
+            if (seenRaw.has(rawKey)) continue;
+            seenRaw.add(rawKey);
+            if (!mLblKey) { dedupedMods.push(mod); continue; }
+            if (!bySrcLabel.has(mLblKey)) {
+              bySrcLabel.set(mLblKey, dedupedMods.length);
+              dedupedMods.push(mod);
+            } else {
+              const prevIdx = bySrcLabel.get(mLblKey);
+              const prevTxt = String(dedupedMods[prevIdx]?.text || "").trim().toLowerCase();
+              const prevBroad = /\bor\b/.test(prevTxt);
+              const curBroad = /\bor\b/.test(mTxtKey);
+              if (prevBroad && !curBroad && mTxtKey) dedupedMods[prevIdx] = mod;
+            }
+          }
+          const modWrap = mkEl(main, "div", "actionGroupOptionSummary");
+          modWrap.dataset.stdActionModifiers = act.id;
+          dedupedMods.forEach((mod, idx) => {
+            if (idx > 0) modWrap.append(document.createTextNode(" \u00b7 "));
+            const mLabel = String(mod.label || "").trim();
+            const mRawText = String(mod.text || "").trim();
+            const mText = typeof interpolateRuleTokens === "function"
+              ? interpolateRuleTokens(mRawText, pNow, sNow)
+              : mRawText;
+            if (mLabel && mod.source) {
+              const mBtn = mkEl(modWrap, "button", "ruleLink", mLabel);
+              mBtn.type = "button";
+              mBtn.dataset.stdActionModSource = mLabel;
+              mBtn.addEventListener("click", ev => {
+                if (openRuleElement(mod.source, ev.currentTarget, { profile: pNow, session: sNow })) return;
+                showInfo(mLabel, [["Applies to", act.name]], mText, { trigger: mBtn });
+              });
+              if (mText) {
+                modWrap.append(document.createTextNode(": "));
+                _appendAtomicFormulaSummary(modWrap, mText);
+              }
+            } else {
+              const combined = mLabel && mText ? (mLabel + ": " + mText) : (mLabel || mText);
+              _appendAtomicFormulaSummary(modWrap, combined);
+            }
+          });
+        }
+
         const right = mkEl(card, "div", "actionGroupOptionRight");
         const runForZone = chosenZone => {
+          if (isRuleRef) {
+            openActInfo(right.querySelector("button") || titleBtn);
+            return;
+          }
           if (act.id === "ready") {
             state.step = "ready";
             renderStep();
@@ -4883,7 +5062,7 @@ function openStandardActionsModalImpl(opts = {}) {
               session: sNow,
               surfaceCtx: activeSurf || undefined,
               title: "Hide",
-              zoneLabel: chosenZone === "bonus" ? "Bonus action" : "Action",
+              zoneLabel: zoneDisplayLabel(chosenZone),
               zone: chosenZone
             });
             return;
@@ -4931,7 +5110,7 @@ function openStandardActionsModalImpl(opts = {}) {
             const castOpts = (isComp && activeSurf?.hostAdapter?.castActorAdapter)
               ? { actorAdapter: activeSurf.hostAdapter.castActorAdapter }
               : {};
-            openCastChooser(chosenZone === "bonus" ? "Bonus action" : "Action", trigger, "", castOpts);
+            openCastChooser(zoneDisplayLabel(chosenZone), trigger, "", castOpts);
             return;
           }
           if (act.id === "grapple" || act.id === "shove") {
@@ -4949,9 +5128,9 @@ function openStandardActionsModalImpl(opts = {}) {
             dialog.close();
             return;
           }
-          // Out-of-initiative direct standard action
+          // Out-of-initiative direct standard action (or reaction-zone upgraded standard action)
           if (act.id === "dodge") {
-            update("Dodge (Action)", next => {
+            update("Dodge (" + zoneDisplayLabel(chosenZone) + ")", next => {
               next.effects = Array.isArray(next.effects) ? next.effects : [];
               if (!next.effects.some(e => e && normalizeName(e.name) === "dodging")) {
                 next.effects.push(conditionEntry("Dodging", 1, false, {
@@ -4962,9 +5141,13 @@ function openStandardActionsModalImpl(opts = {}) {
                   remainingRounds: 1
                 }));
               }
+              if (chosenZone === "reaction" && next.playerCombat?.active) {
+                next.reactionUsed = true;
+                if (next.playerCombat.turnEconomy) next.playerCombat.turnEconomy.reactionUsed = true;
+              }
             });
           } else {
-            const zLbl = chosenZone === "bonus" ? "Bonus Action" : "Action";
+            const zLbl = zoneDisplayLabel(chosenZone);
             _syncFeedbackToast(act.name + " (" + zLbl + ")");
           }
           dialog.close();
@@ -4982,17 +5165,21 @@ function openStandardActionsModalImpl(opts = {}) {
           btn.addEventListener("click", () => runForZone(z));
         };
 
-        if (hasBonus) {
+        const stepped = act.id === "ready" || act.id === "help" || act.id === "stabilize";
+        const opensModal = act.id === "useObject" || act.id === "use-object" || act.id === "attack" || act.id === "castPower" || act.id === "cast a power" || act.id === "grapple" || act.id === "shove";
+        if (isRuleRef) {
+          renderActionBtn(filterZone || zones[0] || "reaction", "Details");
+        } else if (filterZone) {
+          renderActionBtn(filterZone, stepped ? "Configure" : (opensModal ? "Open" : "Use"));
+        } else if (hasBonus) {
           renderActionBtn("bonus", "Bonus");
           renderActionBtn("action", "Action");
         } else {
-          const stepped = act.id === "ready" || act.id === "help" || act.id === "stabilize";
-          const opensModal = act.id === "useObject" || act.id === "use-object" || act.id === "attack" || act.id === "castPower" || act.id === "cast a power" || act.id === "grapple" || act.id === "shove";
           renderActionBtn("action", stepped ? "Configure" : (opensModal ? "Open" : "Use"));
         }
 
         if (!anyAllowed) {
-          const reason = zoneReason(hasBonus ? "bonus" : "action") || zoneReason("action");
+          const reason = zoneReason(filterZone || (hasBonus ? "bonus" : "action")) || zoneReason("action");
           if (reason) mkEl(right, "span", "actionGroupOptionCue", reason);
         }
       }
@@ -9886,6 +10073,290 @@ function renderWeaponAttackCastFlowImpl(ctx) {
  const desc = appendText(body, "div", "");
  desc.className = "infoRules castDescVisible";
  appendRules(desc, power.description + (power.higherLevel ? "\n\nAt Higher Levels: " + power.higherLevel : ""));
+}
+
+function openManeuverRollDialogImpl(displayName, baseName, trigger, forceFreeD4 = false, summaryOverride = "", freeD4Source = "", onDone = null) {
+const {profile, session} = app.character;
+const sup = superiorityStats(profile, session);
+const traits = characterTraits(profile, session);
+const hasKU = Boolean(classLevelOf(profile, "Scholar") >= 20);
+const masteryFreeLeft = Math.max(0, (sup.freeD4Max || 0) - (session.spent?.superiority_mastery_d4 !== undefined ? session.spent.superiority_mastery_d4 : (session.spent?.superiorityMasteryD4 || 0)));
+const masteryPicks = Array.isArray(session.combatOptionChoices?.["Superiority Mastery: Free d4 Maneuver"])
+? session.combatOptionChoices["Superiority Mastery: Free d4 Maneuver"]
+: (Array.isArray(session.combatOptionChoices?.["Superiority Mastery"]) ? session.combatOptionChoices["Superiority Mastery"] : []);
+const hasMasteryFree = Boolean(masteryFreeLeft > 0 && masteryPicks.some(p => normalizeName(p) === normalizeName(baseName)));
+const splashFighterLeft = Math.max(0, (sup.splashFighterD4Max || 0) - (session.spent?.splash_fighter_superiority || 0));
+const hasSplashFighterD4 = Boolean(splashFighterLeft > 0);
+const resolvedSource = freeD4Source || (hasKU ? "knowledgeUnbound" : (hasMasteryFree ? "superiorityMastery" : (hasSplashFighterD4 ? "splashFighter" : "")));
+const freeOnly = Boolean(forceFreeD4 || (resolvedSource && sup.remaining <= 0));
+const freeLabel = resolvedSource === "superiorityMastery" ? "Superiority Mastery" : (resolvedSource === "splashFighter" ? "Splashclass Superiority" : "Knowledge Unbound");
+const spec = SELF_STATE_MANEUVERS[normalizeName(baseName)];
+const baseSides = parseNumericStat(String(sup.size || "d4").replace(/^d/i, "")) || 4;
+let useFreeD4 = freeOnly ? (resolvedSource || true) : false;
+const activeSides = () => useFreeD4 ? 4 : baseSides;
+const {dialog, form, body, field, note, confirm} = createModalFrame(displayName, trigger);
+confirm.textContent = freeOnly ? ("Use Free d4 (" + freeLabel + ")") : "Spend 1 Superiority Die";
+const rule = maneuverRule(baseName);
+const rawSummary = summaryOverride || rule?.mechanics?.summary || "Roll your superiority die (" + (sup.size || "d4") + ").";
+note(interpolateRuleTokens(rawSummary, profile, session));
+let kuCheck = null;
+if (resolvedSource && !freeOnly) {
+const kuWrap = _agEl("label", "row");
+kuCheck = document.createElement("input");
+kuCheck.type = "checkbox";
+kuCheck.checked = false;
+kuWrap.append(kuCheck, document.createTextNode(" Use " + freeLabel + " (roll d4 without spending a superiority die" + (resolvedSource === "superiorityMastery" ? " · " + masteryFreeLeft + "/" + sup.freeD4Max + " left" : "") + ")"));
+body.append(kuWrap);
+}
+const activeMinFloor = () => sup.minRollThreshold > 0
+? (useFreeD4 ? (sw5eMinRollThreshold(4)) : sup.minRollThreshold)
+: 0;
+const initMinFloor = activeMinFloor();
+const initSides = freeOnly ? 4 : baseSides;
+const initDieStr = formatDiceWithMin(1, initSides, initMinFloor);
+const previewModVal = (() => {
+if (!spec || (spec.kind !== "rolledEffectPlusMod" && spec.kind !== "rolledTempHP" && spec.kind !== "rolledHeal")) return 0;
+if (spec.healDieOnly) return 0;
+const ownedManSet = new Set((Array.isArray(session?.maneuvers) ? session.maneuvers : []).map(normalizeName));
+const versatileList = generalManeuverOverrides(profile, session);
+const baseKey = normalizeName(baseName);
+const isGen = (baseKey === "parry" && ownedManSet.has("parry (improved)")) || versatileList.some(v => normalizeName(v) === baseKey);
+const effType = (isGen && (spec.modType === "Physical" || spec.modType === "Mental")) ? "General" : spec.modType;
+if (effType === "Force") {
+const cast = castingStats(profile, session);
+const sc = effectiveScores(profile, session);
+return (cast?.hasForce && Number.isFinite(cast.forceMod)) ? cast.forceMod : Math.max(modifier(sc.Wisdom), modifier(sc.Charisma));
+}
+return effType === "Mental" ? sup.mentalMod : effType === "Physical" ? sup.physicalMod : effType === "General" ? sup.generalMod : 0;
+})();
+const dieField = createDieRollField(body, {
+diceCount: 1,
+dieSides: initSides,
+minFloor: initMinFloor,
+label: freeOnly ? (freeLabel + " die (" + initDieStr + " · free)") : ("Superiority die (" + initDieStr + ")"),
+impactPreview: () => useFreeD4 === "splashFighter"
+? ("Splashclass Superiority dice: " + splashFighterLeft + " → " + Math.max(0, splashFighterLeft - 1) + " d4")
+: (useFreeD4
+? (freeLabel + " · 0 superiority dice spent (" + sup.remaining + "/" + sup.qty + " remain)")
+: ("Superiority dice: " + sup.remaining + " → " + Math.max(0, sup.remaining - 1))),
+onChange: (raw, total) => {
+const scaled = (spec?.kind === "rolledEffectPlusMod" && total)
+? ("−" + Math.max(1, total + previewModVal) + " dmg")
+: (spec?.kind === "rolledTempHP" && total)
+? ("+" + Math.max(1, total + previewModVal) + " temp HP")
+: (spec?.kind === "rolledHeal" && total)
+? ("+" + Math.max(1, total + previewModVal) + " HP")
+: ((spec?.scale && total) ? ("+" + (total * spec.scale) + (spec.scale === 5 ? " ft" : "")) : (total ? ("+" + total) : ""));
+if (useFreeD4) confirm.textContent = scaled ? ("Use Free d4 (" + scaled + ")") : ("Use Free d4 (" + freeLabel + ")");
+else confirm.textContent = scaled ? ("Spend 1 Die (" + scaled + ")") : "Spend 1 Superiority Die";
+}
+});
+const input = dieField.input;
+if (kuCheck) {
+kuCheck.addEventListener("change", () => {
+useFreeD4 = kuCheck.checked ? resolvedSource : false;
+input.max = String(activeSides());
+if (Number(input.value) > activeSides()) input.value = String(activeSides());
+input.dispatchEvent(new Event("input"));
+});
+}
+
+let selfCheck = null;
+let recipientPicker = null;
+if (spec?.canTargetAlly) {
+const recModel = (typeof resolveAllyTargetingRecipients === "function")
+? resolveAllyTargetingRecipients(profile, session, {
+targetScope: "selfOrAllies",
+cleanseConditions: spec.cureToxin ? ["Poisoned", "Diseased"] : [],
+defaultRecipientId: spec.selfDefault
+? "self"
+: ((Array.isArray(session.companions) && session.companions[0]?.id) ? String(session.companions[0].id) : "external")
+})
+: null;
+if (recModel && recModel.hasCompanions && typeof renderAllyRecipientPicker === "function") {
+recipientPicker = renderAllyRecipientPicker(body, recModel, {
+label: "Recipient",
+externalLabel: "Other ally (external)"
+});
+} else {
+const wrap = _agEl("label", "row");
+selfCheck = document.createElement("input");
+selfCheck.type = "checkbox";
+selfCheck.checked = Boolean(spec.selfDefault);
+const selfLbl = spec.kind === "rolledHeal" || spec.kind === "rolledTempHP"
+? " Apply healing / temporary HP to myself"
+: " Apply effect to myself";
+wrap.append(selfCheck, document.createTextNode(selfLbl));
+body.append(wrap);
+}
+}
+form.addEventListener("submit", event => {
+event.preventDefault();
+const rolled = clamp(Math.max(activeMinFloor() || 1, Math.floor(Number(input.value) || 1)), 1, activeSides());
+const selectedIds = recipientPicker ? recipientPicker.getSelectedIds() : null;
+const selectedRecs = recipientPicker ? recipientPicker.getSelectedRecipients() : [];
+const toSelf = recipientPicker ? recipientPicker.isSelfSelected() : (selfCheck ? selfCheck.checked : true);
+const isFree = useFreeD4;
+dialog.close();
+const announceSuffix = (spec?.kind === "rolledAnnounce") ? (" (+" + (rolled * (spec.scale || 1)) + (spec.scale === 5 ? " ft" : "") + ")") : "";
+const targetSuffix = (recipientPicker && selectedRecs.length)
+? (" → " + (typeof formatAllyRecipientSelectionSummary === "function" ? formatAllyRecipientSelectionSummary(selectedRecs) : selectedRecs[0].label))
+: "";
+const prefix = isFree === "superiorityMastery" ? "Used maneuver (Superiority Mastery d4) · "
+: isFree === "splashFighter" ? "Used maneuver (Splashclass d4) · "
+: isFree ? "Used maneuver (Knowledge Unbound d4) · " : "Used maneuver · ";
+update(prefix + displayName + announceSuffix + targetSuffix, (next, prof) => {
+applyManeuverState(next, prof, baseName, rolled, toSelf, isFree, selectedIds);
+});
+if (typeof onDone === "function") onDone();
+});
+dialog.showModal();
+input.focus();
+}
+
+function _openAllyToggleRecipientModalImpl(title, targetScope, profile, session, trigger, opts, onConfirm) {
+const recModel = (typeof resolveAllyTargetingRecipients === "function")
+? resolveAllyTargetingRecipients(profile, session, {
+targetScope: targetScope || "selfAndAllies",
+...(typeof opts?.multiSelect === "boolean" ? { multiSelect: opts.multiSelect } : {})
+})
+: null;
+if (!recModel || !recModel.hasCompanions || typeof renderAllyRecipientPicker !== "function") {
+onConfirm(null, []);
+return;
+}
+const { dialog, form, body, note, confirm } = createModalFrame(title, trigger || null);
+const summaryText = opts?.summary || ("Choose recipients for " + title + ".");
+note(summaryText);
+const extLbl = opts?.auraRad ? ("Other ally (" + opts.auraRad + ")") : "Other ally (external)";
+let picker = null;
+const syncConfirm = () => {
+const recs = picker ? picker.getSelectedRecipients() : [];
+const lbl = recs.length && typeof formatAllyRecipientSelectionSummary === "function"
+? formatAllyRecipientSelectionSummary(recs)
+: "Target";
+confirm.textContent = "Activate (" + lbl + ")";
+};
+picker = renderAllyRecipientPicker(body, recModel, {
+label: recModel.multiSelect ? "Recipients" : "Recipient",
+externalLabel: extLbl,
+onChange: syncConfirm
+});
+syncConfirm();
+form.addEventListener("submit", ev => {
+ev.preventDefault();
+const ids = picker.getSelectedIds();
+const recs = picker.getSelectedRecipients();
+dialog.close();
+onConfirm(ids, recs);
+});
+dialog.showModal();
+}
+
+function _openFallbackCostConfirmDialogImpl(ga, title, triggerEl, onConfirm) {
+const fc = ga?.fallbackCost;
+if (!fc) {
+if (typeof onConfirm === "function") onConfirm();
+return;
+}
+const surfaceCtx = typeof capturePlaySurfaceContext === "function" ? capturePlaySurfaceContext() : null;
+const { dialog, form, note, confirm } = createModalFrame(title, triggerEl || null);
+if (typeof bindDialogPlaySurfaceContext === "function") bindDialogPlaySurfaceContext(dialog, surfaceCtx);
+const primLabel = ga.linkedRes?.label || ga.linkedRes?.name || "feature";
+const poolFull = _formatFallbackPoolFull(fc.pool, fc.amount || fc.reducesMaxAmount || 1);
+const poolShort = _formatFallbackPoolShort(fc.pool, fc.amount || fc.reducesMaxAmount || 1);
+const curMax = Number(ga.fallbackPoolMax) || 0;
+const nextMax = Math.max(0, curMax - (Number(fc.reducesMaxAmount) || 0));
+const restPhrase = fc.reducesMaxUntil === "short" ? "short or long rest" : "long rest";
+const parts = ["No " + primLabel + " uses remaining."];
+if (Number(fc.amount) > 0) {
+parts.push("Spend " + fc.amount + " " + poolFull + " to use " + title + "?");
+}
+if (Number(fc.reducesMaxAmount) > 0) {
+parts.push("Your maximum " + _formatFallbackPoolFull(fc.pool, 2) + " will be reduced by " + fc.reducesMaxAmount + " (" + curMax + " → " + nextMax + ") until you complete a " + restPhrase + ".");
+}
+note(parts.join(" "));
+confirm.textContent = Number(fc.amount) > 0
+? ("Spend " + fc.amount + " " + poolShort + (Number(fc.reducesMaxAmount) > 0 ? (" (−" + fc.reducesMaxAmount + " max)") : ""))
+: ("Reduce max by " + fc.reducesMaxAmount);
+form.addEventListener("submit", e => {
+e.preventDefault();
+dialog.close();
+if (typeof onConfirm === "function") onConfirm();
+});
+dialog.showModal();
+}
+
+function runCrossFeatureTriggersImpl(targetName, triggerEl = null, execCtx = null) {
+const actor = (execCtx && execCtx.profile && execCtx.session) ? execCtx : app?.character;
+if (!actor?.profile || !actor?.session) return false;
+const { profile, session } = actor;
+const triggers = resolveCrossFeatureTriggers(profile, session, targetName);
+if (!triggers.length) return false;
+const interp = text => interpolateRuleTokens(text || "", profile, session);
+const { dialog, form, body, confirm } = createModalFrame(targetName + " — Triggers", triggerEl);
+confirm.textContent = "Done";
+for (const trig of triggers) {
+const card = appendText(body, "div", "");
+card.className = "castTriggerCard";
+const head = appendText(card, "div", "");
+head.className = "castTriggerHead";
+if (trig.source) {
+head.append(createRuleLink(trig.label || trig.sourceName, trig.source, { profile, session }));
+} else {
+appendText(head, "strong", trig.label || trig.sourceName || "Trigger");
+}
+const desc = interp(trig.prompt || trig.note || "");
+if (desc) appendText(card, "p", desc).className = "muted";
+if (trig.kind === "gainResource" && trig.resourceId) {
+const amt = Math.max(1, Number(trig.amount) || 1);
+const resBtn = appendText(card, "button", "");
+resBtn.type = "button";
+resBtn.className = "primaryBtn";
+const syncBtn = () => {
+const curProf = app.character.profile;
+const curSess = app.character.session;
+const res = characterResources(curProf, curSess).find(r => r.id === trig.resourceId);
+const curVal = res ? res.value : 0;
+const maxVal = res ? res.max : 1;
+const atMax = curVal >= maxVal;
+resBtn.textContent = atMax
+? ((trig.label || res?.label || "Resource") + " at max (" + curVal + "/" + maxVal + ")")
+: ("Gain +" + amt + " " + (trig.label || res?.label || "Resource") + " (" + curVal + "/" + maxVal + ")");
+resBtn.disabled = atMax;
+};
+syncBtn();
+resBtn.addEventListener("click", () => {
+update("Gained +" + amt + " " + (trig.label || trig.resourceId) + " (" + targetName + ")", (next, prof) => {
+executeCrossFeatureTrigger(prof, next, trig);
+});
+syncBtn();
+});
+} else if (trig.kind === "applyEffect") {
+const effName = String(trig.toggleEffect?.name || trig.effectName || trig.label || trig.sourceName || "").trim();
+if (effName) {
+const effBtn = appendText(card, "button", "");
+effBtn.type = "button";
+effBtn.className = "primaryBtn";
+const syncEffBtn = () => {
+const curSess = app.character.session;
+const active = (curSess?.effects || []).some(ef => normalizeName(ef?.name) === normalizeName(effName));
+effBtn.textContent = active ? (effName + " active") : ("Apply " + effName);
+effBtn.disabled = active;
+};
+syncEffBtn();
+effBtn.addEventListener("click", () => {
+update("Applied " + effName + " (" + targetName + ")", (next, prof) => {
+executeCrossFeatureTrigger(prof, next, trig);
+});
+syncEffBtn();
+});
+}
+}
+}
+form.addEventListener("submit", ev => { ev.preventDefault(); dialog.close(); });
+dialog.showModal();
+return true;
 }
 
 function renderCastChooserImpl() {

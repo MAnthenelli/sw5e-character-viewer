@@ -7131,7 +7131,7 @@ function resolveActionEconomyInfo(profile, session = null) {
  if (activeEffs.some(ef => normalizeName(ef?.name) === "dodging")) {
  addMod("dodge", "Dodging", null, "Currently active: incoming attacks have disadvantage and you have advantage on Dexterity saving throws.");
  }
- if (session && typeof canReact === "function" && !canReact(session)) {
+ if (session && typeof canReact === "function" && !canReact(session, profile)) {
  addMod("one reaction", "Condition", null, "Reactions are currently blocked by an active condition.");
  }
  const attachMods = item => {
@@ -7178,106 +7178,54 @@ function canonicalStandardActionId(raw) {
  if (!norm) return "";
  return normalizeStandardActionId(norm) || _BASE_ONLY_STD_ALIASES[norm] || "";
 }
-function resolveConsolidatedStandardActions(profile, session = null) {
- const records = new Map();
- const sourceKeys = new Map();
- const ensureRec = (id, name, text) => {
-  if (!records.has(id)) {
-   records.set(id, { id, name: name || id, zones: ["action"], sources: [], modifiers: [], text: text || "" });
-   sourceKeys.set(id, new Set());
-  }
-  return records.get(id);
+function resolveConsolidatedStandardActions(profile, session = null, opts = null) {
+ const rz = String(opts?.zone || "").trim().toLowerCase(), fz = (rz === "action" || rz === "bonus" || rz === "reaction") ? rz : "";
+ const recs = new Map(), skeys = new Map(), okZ = z => _CONSOLIDATED_ZONE_ORDER.includes(z);
+ const ensure = (id, name, text, dz = "action") => {
+  if (!recs.has(id)) { recs.set(id, { id, name: name || id, zones: [okZ(dz) ? dz : "action"], sources: [], modifiers: [], text: text || "" }); skeys.set(id, new Set()); }
+  return recs.get(id);
  };
- const addZone = (rec, zone) => {
-  const z = _CONSOLIDATED_ZONE_ORDER.includes(zone) ? zone : "";
-  if (!z || rec.zones.includes(z)) return;
-  rec.zones.push(z);
-  rec.zones.sort((a, b) => _CONSOLIDATED_ZONE_ORDER.indexOf(a) - _CONSOLIDATED_ZONE_ORDER.indexOf(b));
+ const addZ = (r, z) => { if (okZ(z) && !r.zones.includes(z)) { r.zones.push(z); r.zones.sort((a, b) => _CONSOLIDATED_ZONE_ORDER.indexOf(a) - _CONSOLIDATED_ZONE_ORDER.indexOf(b)); } };
+ const addS = (r, lbl, z, src) => {
+  const L = String(lbl || "Feature").trim() || "Feature", Z = okZ(z) ? z : "action", S = src && typeof src === "object" ? src : null;
+  const k = [normalizeName(L), Z, normalizeName(S?.kind || ""), normalizeName(S?.name || "")].join("|"), seen = skeys.get(r.id);
+  if (!seen.has(k)) { seen.add(k); r.sources.push({ label: L, zone: Z, source: S }); }
  };
- const addSource = (rec, label, zone, source) => {
-  const lbl = String(label || "Feature").trim() || "Feature";
-  const z = _CONSOLIDATED_ZONE_ORDER.includes(zone) ? zone : "action";
-  const srcObj = source && typeof source === "object" ? source : null;
-  const k = [normalizeName(lbl), z, normalizeName(srcObj?.kind || ""), normalizeName(srcObj?.name || "")].join("|");
-  const seen = sourceKeys.get(rec.id);
-  if (seen.has(k)) return;
-  seen.add(k);
-  rec.sources.push({ label: lbl, zone: z, source: srcObj });
- };
- const mergeModifiers = (rec, mods) => {
+ const mergeM = (r, mods) => {
   if (!Array.isArray(mods) || !mods.length) return;
-  const seen = new Set(rec.modifiers.map(m => [normalizeName(m?.label), normalizeName(m?.text)].join("|")));
-  for (const m of mods) {
-   if (!m || !m.text) continue;
-   const mk = [normalizeName(m.label), normalizeName(m.text)].join("|");
-   if (seen.has(mk)) continue;
-   seen.add(mk);
-   rec.modifiers.push(m);
-  }
+  const seen = new Set(r.modifiers.map(m => normalizeName(m?.label) + "|" + normalizeName(m?.text)));
+  for (const m of mods) if (m?.text) { const mk = normalizeName(m.label) + "|" + normalizeName(m.text); if (!seen.has(mk)) { seen.add(mk); r.modifiers.push(m); } }
  };
- for (const def of SW5E_BASE_ACTION_DEFS.action) {
-  if (def.id === "grapple & shove") {
-   ensureRec("grapple", "Grapple", "Replace one melee attack with a **Grapple** (Athletics contested by target's Athletics or Acrobatics).");
-   ensureRec("shove", "Shove", "Replace one melee attack with a **Shove** (Athletics contested to knock prone or push 5 ft).");
-   continue;
-  }
-  const cid = canonicalStandardActionId(def.id) || def.id;
-  ensureRec(cid, def.name, def.text);
+ const out = () => { const all = [...recs.values()]; return !fz ? all : fz === "action" ? all.filter(r => r.zones.includes("action") && r.id !== "attack" && r.id !== "castPower") : all.filter(r => r.zones.includes(fz)); };
+ for (const d of SW5E_BASE_ACTION_DEFS.action) {
+  if (d.id === "grapple & shove") { ensure("grapple", "Grapple", "Replace one melee attack with a **Grapple** (Athletics contested by target's Athletics or Acrobatics)."); ensure("shove", "Shove", "Replace one melee attack with a **Shove** (Athletics contested to knock prone or push 5 ft)."); }
+  else ensure(canonicalStandardActionId(d.id) || d.id, d.name, d.text);
  }
- if (!profile && !session) return Array.from(records.values());
- const expandIds = raw => {
-  const k = String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
-  if (k === "grapple & shove" || k === "grapple/shove") return ["grapple", "shove"];
-  const c = canonicalStandardActionId(raw);
-  return c ? [c] : [];
- };
+ if (fz === "bonus" || fz === "reaction") for (const d of SW5E_BASE_ACTION_DEFS[fz]) ensure(d.id, d.name, d.text, fz);
+ if (!profile && !session) return out();
+ const expand = raw => { const k = String(raw || "").trim().toLowerCase().replace(/\s+/g, " "); if (k === "grapple & shove" || k === "grapple/shove") return ["grapple", "shove"]; const c = canonicalStandardActionId(raw) || _canonicalBaseActionId(raw); return c ? [c] : []; };
  const econ = resolveActionEconomyInfo(profile, session);
- for (const item of (econ?.action || [])) {
-  const cids = expandIds(item.id);
-  for (const cid of cids) {
-   const rec = records.get(cid) || ensureRec(cid, item.name, item.text);
-   mergeModifiers(rec, item.modifiers);
-  }
- }
- const ingestUpgrade = (up, zone) => {
-  const cids = expandIds(up?.id);
-  if (!cids.length) return;
+ for (const it of (econ?.action || [])) for (const cid of expand(it.id)) mergeM(recs.get(cid) || ensure(cid, it.name, it.text), it.modifiers);
+ if (fz === "bonus" || fz === "reaction") for (const it of (econ?.[fz] || [])) for (const cid of expand(it.id)) { const r = recs.get(cid); if (r) mergeM(r, it.modifiers); }
+ const ingest = (up, z) => {
+  const cids = expand(up?.id); if (!cids.length) return;
   const def = _baseActionDefById(up.id);
   for (const cid of cids) {
-   const rec = records.get(cid) || ensureRec(cid, up.name || def?.name || cid, def?.text || "");
-   addZone(rec, zone);
-   for (const g of (Array.isArray(up.grantedBy) ? up.grantedBy : [])) {
-    addSource(rec, g?.label || "Feature", zone, g?.source || null);
-   }
-   for (const econItem of (econ?.[zone] || [])) {
-    if (expandIds(econItem.id).includes(cid)) {
-     mergeModifiers(rec, econItem.modifiers);
-    }
-   }
+   const r = recs.get(cid) || ensure(cid, up.name || def?.name || cid, def?.text || ""); addZ(r, z);
+   for (const g of (Array.isArray(up.grantedBy) ? up.grantedBy : [])) addS(r, g?.label || "Feature", z, g?.source || null);
+   for (const ei of (econ?.[z] || [])) if (expand(ei.id).includes(cid)) mergeM(r, ei.modifiers);
   }
  };
- for (const up of (econ?.bonusUpgrades || [])) ingestUpgrade(up, "bonus");
- for (const up of (econ?.reactionUpgrades || [])) ingestUpgrade(up, "reaction");
- const allEffects = collectCharacterEffects(profile, session);
- for (const e of allEffects) {
-  if (!e || e.type !== "actionGrant") continue;
-  const ids = [];
-  if (e.standardActionId) ids.push(e.standardActionId);
-  if (Array.isArray(e.standardActionIds)) ids.push(...e.standardActionIds);
-  const cids = [...new Set(ids.map(canonicalStandardActionId).filter(Boolean))];
+ for (const up of (econ?.bonusUpgrades || [])) ingest(up, "bonus");
+ for (const up of (econ?.reactionUpgrades || [])) ingest(up, "reaction");
+ for (const e of collectCharacterEffects(profile, session)) {
+  if (e?.type !== "actionGrant") continue;
+  const cids = [...new Set([e.standardActionId, ...(Array.isArray(e.standardActionIds) ? e.standardActionIds : [])].filter(Boolean).flatMap(expand).filter(Boolean))];
   if (!cids.length) continue;
-  const zone = _CONSOLIDATED_ZONE_ORDER.includes(String(e.zone || "").trim().toLowerCase())
-   ? String(e.zone).trim().toLowerCase()
-   : "action";
-  const ref = _resolveActionRuleSource(e, profile, session);
-  for (const cid of cids) {
-   const baseMeta = _STD_ACT_META[cid] || null;
-   const rec = records.get(cid) || ensureRec(cid, baseMeta ? baseMeta[0] : cid, "");
-   addZone(rec, zone);
-   addSource(rec, ref.label, zone, ref.source);
-  }
+  const ez = String(e.zone || "").trim().toLowerCase(), z = okZ(ez) ? ez : "action", ref = _resolveActionRuleSource(e, profile, session);
+  for (const cid of cids) { const bm = _STD_ACT_META[cid] || null, bd = bm ? null : _baseActionDefById(cid), r = recs.get(cid) || ensure(cid, bm ? bm[0] : (bd?.name || cid), bd?.text || "", z); addZ(r, z); addS(r, ref.label, z, ref.source); }
  }
- return Array.from(records.values());
+ return out();
 }
 /*
  Pass 5R.69g: Pure Statblock & Companion Combat Trait Surface Routing

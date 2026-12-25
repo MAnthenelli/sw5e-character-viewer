@@ -1,5 +1,13 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix v2369 — v2369 (2026-12-25)
+
+- Gated isStdActionOnlyGrant() on activeSurface.hostAdapter.showInitiativeBar so GM Mode and Landing Showcase retain standalone bonus/reaction standard-action grants
+- Routed reaction-zone standard actions in #actionsInCombatDialog through playerExec.executeAction() with atomic reactionUsed spend, companion parity, and Undo
+- Deduplicated #actionsInCombatDialog act.modifiers[] per source label to eliminate redundant container-level blurbs on Dash and Disengage
+- Triaged GAP-19 (OPEN -> SCHEDULED) in docs/discovered-gaps.md into bounded pass M8p.17f2a in docs/pass-schedule.md
+- Fixed setBaseTheme() in tests/chromium/turn-economy.cjs so 360px .light screenshots render true light mode, added Bonus/Reaction modal screenshots and v2369 Chromium assertions
+
 ## Audit Hotfix v2363 — v2363 (2026-12-25)
 
 - Preserved minute/hour/downtime zones and multi-zone gating in renderOiUseAnObjectSection() (application/consumables.js) so non-combat tools like Astrotech's implements are never mislabeled Action or falsely disabled.

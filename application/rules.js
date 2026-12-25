@@ -8387,6 +8387,7 @@ function buildWeaponAttackResourcePlan(profile, session, item, stats, opts = {})
  const props = stats.weaponProperties || {};
  const option = o.option || null;
  const replaceRider = o.replaceAttackRider || null;
+ const isSpecialMelee = Boolean(o.isSpecialMelee);
  const stagedRiders = Array.isArray(o.stagedPreAttackRiders) ? o.stagedPreAttackRiders.filter(Boolean) : [];
  const trackConsumption = isEquipmentConsumptionTracked(sess);
  const deductPerShotAmmo = o.deductPerShotAmmo !== undefined ? Boolean(o.deductPerShotAmmo) : trackConsumption;
@@ -8414,7 +8415,11 @@ function buildWeaponAttackResourcePlan(profile, session, item, stats, opts = {})
  let consumesWeaponAmmo = false;
  let weaponAmmoCost = 0;
  let manualAmmoCost = false;
- if (replaceRider) {
+ if (isSpecialMelee) {
+ consumesWeaponAmmo = false;
+ weaponAmmoCost = 0;
+ manualAmmoCost = false;
+ } else if (replaceRider) {
  const explicitConsumes = typeof replaceRider.consumesWeaponAmmo === "boolean"
  ? replaceRider.consumesWeaponAmmo
  : (typeof replaceRider.action?.weaponRider?.consumesWeaponAmmo === "boolean"
@@ -8437,8 +8442,8 @@ function buildWeaponAttackResourcePlan(profile, session, item, stats, opts = {})
  const shotNeed = consumesWeaponAmmo ? Math.max(1, weaponAmmoCost) : 0;
  const loadedAmmoSpend = (loadedShots != null && consumesWeaponAmmo && weaponAmmoCost > 0) ? weaponAmmoCost : 0;
  const inventoryAmmoSpend = (perShotStdAmmo && consumesWeaponAmmo && deductPerShotAmmo && shotNeed > 0) ? shotNeed : 0;
- const thrownWeaponSpend = (!replaceRider && isConsumableThrow && deductThrownWeapon && thrownEquippedQty > 0) ? 1 : 0;
- const poisonShotSpend = (hasShotPoison && (!replaceRider || consumesWeaponAmmo))
+ const thrownWeaponSpend = (!isSpecialMelee && !replaceRider && isConsumableThrow && deductThrownWeapon && thrownEquippedQty > 0) ? 1 : 0;
+ const poisonShotSpend = (!isSpecialMelee && hasShotPoison && (!replaceRider || consumesWeaponAmmo))
  ? Math.max(1, weaponAmmoCost || 1)
  : 0;
  const blockers = [];
@@ -8766,7 +8771,7 @@ function transitionWeaponAttackStepPure(flowState, targetStep, opts = {}) {
  return { ok: true, step: "outcome", direction: fromResult ? "back" : "forward", flowState: st };
  }
  if (target === "result") {
- const validOutcomes = new Set(["hit", "crit", "miss", "failedSave", "saved"]);
+ const validOutcomes = new Set(["hit", "crit", "miss", "failedSave", "saved", "succeeded", "failed"]);
  const nextOutcome = o.outcome !== undefined ? String(o.outcome || "") : String(st.outcome || "");
  if (!o.skipOutcomeStep && !validOutcomes.has(nextOutcome)) {
  return { ok: false, reason: "missing-outcome", step: st.step || "outcome", flowState: st };
@@ -8797,6 +8802,42 @@ function transitionWeaponAttackStepPure(flowState, targetStep, opts = {}) {
  return { ok: true, step: "prepare", direction: wasCommitted ? "back" : "stay", flowState: st };
  }
  return { ok: false, reason: "invalid-step", step: st.step || "prepare", flowState: st };
+}
+function buildSpecialMeleeAttackInfo(P, S, o) {
+ P = P && typeof P === "object" ? P : {}; S = S && typeof S === "object" ? S : {}; o = o && typeof o === "object" ? o : {};
+ const hP = Boolean(P.scores), cond = hP ? (conditionState(S, P) || {}) : {}, arm = hP ? armorStats(P, S) : null;
+ const rk = hP ? (+effectiveTraining(P, S)?.Athletics || 0) : 0, sFx = hP ? resolveSkillEffects(P, S, "Athletics", "Strength", cond) : null;
+ const ab = sFx?.effectiveAbility || "Strength", fxB = (hP ? (+activeEffectModifiers(P, S)?.skillBonuses?.Athletics || 0) : 0) + (+sFx?.bonus || 0);
+ const prof = +P.proficiency || (+P.level > 0 ? Math.floor((+P.level - 1) / 4) + 2 : 2);
+ const hProf = (hP && !rk && (characterTraits(P, S)?.isSentinel || sFx?.halfProficiency)) ? Math.floor(prof / 2) : 0;
+ const bAb = Math.floor(((P.scores?.[ab] ?? 10) - 10) / 2), abM = hP ? (effectiveModifier(P, S, ab, cond) ?? bAb) : 0;
+ const mM = +S?.statModifiers?.["skill:Athletics"] || 0, iT = (hP && resolveImportTweakStatDelta(P, S, "skill:Athletics")) || { bonus: 0, override: null };
+ const sbD = (P.isStatblock && typeof P.statblock?.skills?.Athletics === "number") ? P.statblock.skills.Athletics - (bAb + rk * prof) : 0;
+ const hasO = iT.override != null, skillMod = hasO ? iT.override + mM : abM + rk * prof + hProf + fxB + sbD + (+iT.bonus || 0) + mM;
+ const bonusDice = Array.isArray(sFx?.bonusDice) ? [...sFx.bonusDice] : [], checkDisplay = formatToHitDisplay(skillMod, bonusDice), skillLabel = ab + " (Athletics)";
+ const rP = [ab], eP = [signed(abM)];
+ for (const [l, v] of [[rk === 2 ? "Expertise" : rk === 1 ? "Proficiency" : hProf > 0 ? "Half Proficiency" : "", rk ? rk * prof : hProf], ["Feature Bonus", fxB], ["Statblock Bonus", sbD], ["Import Tweak", +iT.bonus || 0], ["Manual Modifier", mM]]) if (l && v) { rP.push(l); eP.push((v < 0 ? "\u2212 " : "+ ") + Math.abs(v)); }
+ const dR = bonusDice.map(d => " + " + (d?.source || d?.die || "Bonus Die")).join("");
+ const dE = bonusDice.map(d => { const r = String(d?.die || d || "").trim().replace(/^[+\u2212-]/, ""); return r ? ((d?.sign === "-" || d?.sign === "\u2212" ? " \u2212 " : " + ") + r) : ""; }).join("");
+ const fRule = (hasO ? ("Override" + (mM ? " + Manual Modifier" : "")) : rP.join(" + ")) + dR;
+ const fEq = (hasO ? (signed(iT.override) + (mM ? ((mM < 0 ? " \u2212 " : " + ") + Math.abs(mM)) : "")) : eP.join(" ")) + dE + " = " + checkDisplay;
+ const mR = hP ? checkMode(P, S, ab, "Athletics", arm) : null, adv = [], dis = [];
+ const pS = (a, r) => { if (r) for (const x of String(r).split(/,\s*/)) { const c = x.trim(); if (c && !a.includes(c)) a.push(c); } };
+ pS(adv, mR?.advantage); pS(dis, mR?.disadvantage); if (o.spendInspiration) pS(adv, "Inspiration"); if (o.helpAdvLabel) pS(adv, o.helpAdvLabel);
+ const rollMode = adv.length && dis.length ? { mode: "normal", tone: "", summary: "Normal (Advantage & Disadvantage cancel)", advSources: adv, disSources: dis }
+ : adv.length ? { mode: "advantage", tone: "advantage", summary: "Advantage (" + adv.join(", ") + ")", advSources: adv, disSources: dis }
+ : dis.length ? { mode: "disadvantage", tone: "disadvantage", summary: "Disadvantage (" + dis.join(", ") + ")", advSources: adv, disSources: dis }
+ : { mode: "normal", tone: "", summary: "Normal", advSources: adv, disSources: dis };
+ const szO = ["Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan"], actorSize = effectiveCharacterSize(P, S) || "Medium";
+ const szI = szO.findIndex(z => z.toLowerCase() === String(actorSize).trim().toLowerCase());
+ const maxTargetSize = szO[Math.min(5, (szI >= 0 ? szI : 2) + 1)], handCap = actorHandCapacity(P, S), handsUsed = actorHandsUsed(P, S);
+ const freeHandBypassed = isHandLimitsBypassed(P, S), hasFreeHand = Boolean(freeHandBypassed || weaponHasFreeHand(S, null, P));
+ const modes = [
+  { key: "special:grapple", id: "grapple", label: "Grapple", shortEffect: "Target grappled", desc: skillLabel + " " + checkDisplay + " · Target grappled", resultNote: "Target gains the grappled condition (speed becomes 0; ends if you are incapacitated or forced apart). Occupies 1 free hand.", requiresFreeHand: true },
+  { key: "special:shove", id: "shove", label: "Shove (Push 5 ft)", shortEffect: "Push 5 ft", desc: skillLabel + " " + checkDisplay + " · Push 5 ft away", resultNote: "Target is pushed 5 feet away from you.", requiresFreeHand: false },
+  { key: "special:trip", id: "trip", label: "Trip (Knock Prone)", shortEffect: "Knock prone", desc: skillLabel + " " + checkDisplay + " · Knock prone", resultNote: "Target gains the prone condition.", requiresFreeHand: false }
+ ];
+ return { skillLabel, skillMod, bonusDice, checkDisplay, formulaSpec: { label: skillLabel, rule: fRule, equation: fEq }, rollMode, actorSize, maxTargetSize, handCap, handsUsed, freeHandBypassed, hasFreeHand, modes };
 }
 function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {}) {
  const fs = flowState && typeof flowState === "object" ? flowState : {};
@@ -8955,7 +8996,16 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  rider: r
  }))
  ];
+ const allowSpecialMelee = Boolean(phase === "action" && !fs.isCastFlow && (!stats?.ranged || item?.unarmed));
+ const specialMeleeInfo = allowSpecialMelee
+ ? buildSpecialMeleeAttackInfo(profile, sess, {
+ spendInspiration: Boolean(fs.spendInspiration && canSpendInspiration(profile, sess)),
+ helpAdvLabel: String(fs.helpAdvLabel || "")
+ })
+ : null;
+ if (specialMeleeInfo) for (const sm of specialMeleeInfo.modes) modeChoices.push({ key: sm.key, kind: "specialMelee", id: sm.id, label: sm.label, ammoCost: 0, consumesWeaponAmmo: false, available: true, disabledReason: "", costLabel: "1 attack", desc: sm.desc, option: null, rider: null, specialMelee: sm });
  let selectedReplaceRider = null;
+ let selectedSpecialMelee = null;
  let selectedOption = null;
  let selectedModeKey = String(fs.selectedModeKey || "");
  if (fs.selectedReplaceRiderKey) {
@@ -8971,23 +9021,26 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  selectedReplaceRider = riderBuckets.replaceAttack.find(r =>
  r && (r.canonicalKey === rk || r.id === rk || normalizeName(r.name) === normalizeName(rk))
  ) || null;
+ } else if (selectedModeKey.startsWith("special:") && specialMeleeInfo) {
+ selectedSpecialMelee = specialMeleeInfo.modes.find(m => m.key === selectedModeKey) || null;
  }
- if (!selectedReplaceRider) {
+ if (!selectedReplaceRider && !selectedSpecialMelee) {
  selectedOption = attackOptions.find(o => o.key === selectedModeKey) || attackOptions[0] || null;
  selectedModeKey = selectedOption ? selectedOption.key : "";
  }
+ const isSpecialMeleeMode = Boolean(selectedSpecialMelee);
  const replaceGrant = selectedReplaceRider?.action?.grant || null;
  const replacePower = selectedReplaceRider?.power || null;
  const replaceSave = replaceGrant?.save || replacePower?.combat?.save || null;
- const isSaveMode = Boolean(selectedReplaceRider ? replaceSave : selectedOption?.saveAbility);
+ const isSaveMode = Boolean(!isSpecialMeleeMode && (selectedReplaceRider ? replaceSave : selectedOption?.saveAbility));
  const isNoAttackRoll = Boolean(
- !isSaveMode && (
+ !isSpecialMeleeMode && !isSaveMode && (
  selectedOption?.noAttackRoll ||
  stats.noAttackRoll ||
  (selectedReplaceRider && (replaceGrant?.resolutionKind === "utility" || replaceGrant?.resolutionKind === "selfToggle"))
  )
  );
- const rollsAttack = Boolean(!isSaveMode && !isNoAttackRoll && !props.restriction && (selectedOption || selectedReplaceRider));
+ const rollsAttack = Boolean(!isSpecialMeleeMode && !isSaveMode && !isNoAttackRoll && !props.restriction && (selectedOption || selectedReplaceRider));
  const defensiveMax = (phase !== "reaction" && !sess.weaponAttackStarted) ? (Number(props.defensive?.tradeoff?.maxPenalty) || 0) : 0;
  const recklessMax = (phase !== "reaction" && !sess.weaponAttackStarted) ? (Number(props.reckless?.tradeoff?.maxPenalty) || 0) : 0;
  const direMax = Number(props.dire?.tradeoff?.maxPenalty) || 0;
@@ -9066,7 +9119,7 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  selectedActionUpgrades: _flowSelectedUpgrades,
  riderSpendAmounts: _flowRiderSpendAmounts
  });
- const canInspire = Boolean(rollsAttack && canSpendInspiration(profile, sess));
+ const canInspire = Boolean((rollsAttack || isSpecialMeleeMode) && canSpendInspiration(profile, sess));
  const spendInspiration = Boolean(canInspire && fs.spendInspiration);
  const breakdown = buildWeaponBreakdownModel(profile, sess, item, stats, {
  name,
@@ -9127,29 +9180,37 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  );
  const step1AtkFlat = Number(step1RiderMods?.attackBonusFlat) || 0;
  const step1AtkDice = Array.isArray(step1RiderMods?.attackBonusDice) ? step1RiderMods.attackBonusDice : [];
- const attackLabel = rollsAttack
+ const attackLabel = isSpecialMeleeMode
+ ? (specialMeleeInfo.skillLabel + " " + specialMeleeInfo.checkDisplay)
+ : (rollsAttack
  ? formatWeaponToHitDisplay(stats, extraPenalty - step1AtkFlat, step1AtkDice)
  : (isSaveMode
  ? ((saveDC != null ? ("DC " + saveDC + " ") : "") + (saveAbility ? (saveAbility + " save") : "Save"))
- : (stats.noAttackRollLabel || "No attack roll"));
+ : (stats.noAttackRollLabel || "No attack roll")));
  const resourcePlan = buildWeaponAttackResourcePlan(profile, sess, item, stats, {
- option: selectedOption,
- replaceAttackRider: selectedReplaceRider,
- stagedPreAttackRiders,
+ option: isSpecialMeleeMode ? null : selectedOption,
+ replaceAttackRider: isSpecialMeleeMode ? null : selectedReplaceRider,
+ isSpecialMelee: isSpecialMeleeMode,
+ stagedPreAttackRiders: isSpecialMeleeMode ? [] : stagedPreAttackRiders,
  deductPerShotAmmo: fs.deductPerShotAmmo,
  deductThrownWeapon: fs.deductThrownWeapon,
- trackFirstAttack: Boolean(fs.trackFirstAttack),
+ trackFirstAttack: isSpecialMeleeMode ? false : Boolean(fs.trackFirstAttack),
  hasExternalCommit: Boolean(fs.hasExternalCommit),
  phase,
- tradeoffs,
- riderSpendAmounts: _flowRiderSpendAmounts
+ tradeoffs: isSpecialMeleeMode ? {} : tradeoffs,
+ riderSpendAmounts: isSpecialMeleeMode ? null : _flowRiderSpendAmounts
  });
  if (spendInspiration) {
  resourcePlan.hasStateMutation = true;
  if (!resourcePlan.summaryItems.includes("Spent Inspiration")) resourcePlan.summaryItems.push("Spent Inspiration");
  }
- const outcomeKind = isSaveMode ? "save" : (isNoAttackRoll ? "auto" : "attack");
- const outcomeChoices = outcomeKind === "attack"
+ const outcomeKind = isSpecialMeleeMode ? "contest" : (isSaveMode ? "save" : (isNoAttackRoll ? "auto" : "attack"));
+ const outcomeChoices = outcomeKind === "contest"
+ ? [
+ { id: "succeeded", label: "Succeeded" },
+ { id: "failed", label: "Failed" }
+ ]
+ : (outcomeKind === "attack"
  ? [
  { id: "hit", label: "Hit" },
  { id: "crit", label: "Critical Hit" },
@@ -9160,7 +9221,7 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  { id: "failedSave", label: "Failed Save" },
  { id: "saved", label: "Saved" }
  ]
- : []);
+ : []));
  const validOutcomeIds = new Set(outcomeChoices.map(c => c.id));
  const selectedOutcome = validOutcomeIds.has(String(fs.outcome || "")) ? String(fs.outcome) : "";
  const allowsOnHitOnSave = Boolean(!isSaveMode || selectedOption?.onFailure?.onHitEffects || selectedOption?.declaredTarget);
@@ -9242,19 +9303,9 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  (Number(stats.critFlatBonus) || 0) > 0
  )
  );
- let prepareChoiceCount = 0;
- if (modeChoices.length > 1) prepareChoiceCount++;
- if (riderBuckets.preAttack.length > 0 || modalAttackOptions.length > 0) prepareChoiceCount++;
- if (hasTradeoffs) prepareChoiceCount++;
- if (resourcePlan.hasAmmoChoice) prepareChoiceCount++;
- if (canInspire) prepareChoiceCount++;
- const skipPrepareStep = Boolean(
- prepareChoiceCount === 0 &&
- resourcePlan.canCommit &&
- modeChoices.length === 1 &&
- !fs.hasFocusWarning &&
- !fs.hasRegripBlock
- );
+ const wModeN = modeChoices.filter(m => m.kind !== "specialMelee").length;
+ let prepareChoiceCount = (wModeN > 1 || isSpecialMeleeMode ? 1 : 0) + (riderBuckets.preAttack.length > 0 || modalAttackOptions.length > 0 ? 1 : 0) + (hasTradeoffs ? 1 : 0) + (resourcePlan.hasAmmoChoice ? 1 : 0) + (canInspire ? 1 : 0);
+ const skipPrepareStep = Boolean(!isSpecialMeleeMode && prepareChoiceCount === 0 && resourcePlan.canCommit && wModeN === 1 && !fs.hasFocusWarning && !fs.hasRegripBlock);
  const hasBaseDamagePhaseGrants = Boolean(
  (Number(stats.minRollPerDie) || 0) > 0 ||
  (Array.isArray(stats.minRollGrants) && stats.minRollGrants.length > 0) ||
@@ -9264,7 +9315,7 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  );
  const skipOutcomeStep = Boolean(outcomeKind === "auto");
  const skipResultStep = Boolean(
- !hasAnyPostRollRiders && !hasPropertyOutcomes && !hasActivePoisons && !hasCritExtras && !hasDoubleRollTriggers && !hasBaseDamagePhaseGrants
+ !isSpecialMeleeMode && !hasAnyPostRollRiders && !hasPropertyOutcomes && !hasActivePoisons && !hasCritExtras && !hasDoubleRollTriggers && !hasBaseDamagePhaseGrants
  );
  const isThreeStep = Boolean(fs.threeStepFlow || fs.step === "outcome");
  const preOutcomeAdjustRiders = (riderBuckets.preAttack || []).filter(r => Boolean(r && r.allowPostRollBeforeOutcome));
@@ -9340,7 +9391,8 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  })
  : "");
  const prepareSummaryParts = [];
- if (selectedReplaceRider) prepareSummaryParts.push(selectedReplaceRider.name);
+ if (selectedSpecialMelee) prepareSummaryParts.push(selectedSpecialMelee.label);
+ else if (selectedReplaceRider) prepareSummaryParts.push(selectedReplaceRider.name);
  else if (selectedOption) prepareSummaryParts.push(selectedOption.label);
  for (const sr of stagedPreAttackRiders) prepareSummaryParts.push(sr.name);
  for (const mo of selectedModalAttackOptions) prepareSummaryParts.push(mo.label || mo.name);
@@ -9437,10 +9489,18 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  damageTypes: Array.from(new Set([String((rm?.replaceDamage ? rm.replaceDamageType : (rm?.overrideDamageType || stats.type)) || "").trim().toLowerCase(), ...((rm?.extraDamageTerms || []).map(t => String(t?.damageType || "").trim().toLowerCase()))].filter(Boolean)))
  });
  const breadcrumbs = steps.filter(s => s.status !== "skipped" || s.clickable);
+ const effectiveVerbs = isSpecialMeleeMode
+ ? { ...verbs, step1Heading: "Prepare & Attack", commitVerb: selectedSpecialMelee.id === "grapple" ? "Grapple" : (selectedSpecialMelee.id === "shove" ? "Shove" : "Trip") }
+ : verbs;
+ const effectiveBreakdown = isSpecialMeleeMode
+ ? { ...breakdown, formulas: [specialMeleeInfo.formulaSpec], rollMode: specialMeleeInfo.rollMode, facts: {}, notes: [], properties: { list: [], outcomes: [] } }
+ : breakdown;
  return {
  valid: modeChoices.length > 0,
  name,
- verbs,
+ verbs: effectiveVerbs,
+ isSpecialMeleeMode,
+ specialMelee: isSpecialMeleeMode ? { ...specialMeleeInfo, selected: selectedSpecialMelee } : null,
  enhancedShotStatus,
  phase,
  activeStep,
@@ -9459,7 +9519,7 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  saveAbility,
  saveDC,
  saveHalfOnSuccess,
- rollMode: breakdown.rollMode
+ rollMode: effectiveBreakdown.rollMode
  },
  prepareChoiceCount,
  attackOptions,
@@ -9485,15 +9545,15 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  spendInspiration,
  riderModifiers: step1RiderMods,
  damagePhaseGrants,
- breakdown,
+ breakdown: effectiveBreakdown,
  preparePreview: {
  attackLabel,
- damageNotation: normalDmgText,
- critDamageNotation: critDmgText,
+ damageNotation: isSpecialMeleeMode ? "" : normalDmgText,
+ critDamageNotation: isSpecialMeleeMode ? "" : critDmgText,
  saveAbility,
  saveDC,
  saveHalfOnSuccess,
- rollMode: breakdown.rollMode,
+ rollMode: effectiveBreakdown.rollMode,
  ignoresShieldAC: Boolean(step1RiderMods?.ignoresShieldAC),
  coverReduction: Number(step1RiderMods?.coverReduction) || 0,
  dcPenalty: Number(step1RiderMods?.dcPenalty) || 0,
@@ -9510,6 +9570,7 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  outcomeKind,
  outcomeChoices,
  selectedOutcome,
+ requiresExplicitOutcome: isSpecialMeleeMode,
  legalPostRollRiders,
  selectedPostRollRiders,
  hasAnyPostRollRiders,

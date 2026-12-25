@@ -10568,9 +10568,19 @@ function resolveWeaponHoldingOneHandState(it, prof = null, sess = null) {
 }
 function buildGmOiActionMeta(act, name) { return act ? { objectInteraction: { costKind: act.costKind || "objectInteraction", ruleKey: act.ruleKey || "", operation: act.operation || "", itemName: name || "", label: act.label || "Object Interaction" } } : null; }
 function applyStandaloneOiUsage(next, act) {
- if (!next || !act) return;
- if (act.costKind === "objectInteraction") next.turnOiUsed = true;
- else if (act.costKind === "free" && act.ruleKey) next.freeObjectInteractionsUsed = { ...(next.freeObjectInteractionsUsed || {}), [act.ruleKey]: Math.max(0, Number(next.freeObjectInteractionsUsed?.[act.ruleKey]) || 0) + 1 };
+ if (!next || !act || !next.playerCombat?.active) return;
+ if (!next.playerCombat.turnEconomy || typeof next.playerCombat.turnEconomy !== "object") {
+  next.playerCombat.turnEconomy = typeof createDefaultTurnEconomy === "function"
+   ? createDefaultTurnEconomy(Boolean(next.reactionUsed))
+   : { objectInteractionUsed: false, objectInteractionCount: 0, freeObjectInteractionsUsed: {} };
+ }
+ const te = next.playerCombat.turnEconomy;
+ if (act.costKind === "objectInteraction") {
+  te.objectInteractionUsed = true;
+  te.objectInteractionCount = Math.max(1, Number(te.objectInteractionCount) || 0);
+ } else if (act.costKind === "free" && act.ruleKey) {
+  te.freeObjectInteractionsUsed = { ...(te.freeObjectInteractionsUsed || {}), [act.ruleKey]: Math.max(0, Number(te.freeObjectInteractionsUsed?.[act.ruleKey]) || 0) + 1 };
+ }
 }
 function resolveWeaponRegripOiMeta(prof, sess, item, h1, te = null) {
  if (!item) return { act: null, gmMeta: null };

@@ -5493,11 +5493,18 @@ const VALID_HIDE_RULE_KINDS = Object.freeze([
 ]);
 const _STD_ACT_ALIASES = Object.freeze({
  "shove / trip": "shove",
+ trip: "shove",
+ shoving: "shove",
+ tripping: "shove",
+ "shoving and tripping": "shove",
+ grappling: "grapple",
  "escape grapple": "escape-grapple",
+ escapegrapple: "escape-grapple",
  useobject: "useObject",
  "use object": "useObject",
  "use an object": "useObject",
- "use-object": "useObject"
+ "use-object": "useObject",
+ "stabilizing a creature": "stabilize"
 });
 function normalizeStandardActionId(raw) {
  const key = String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
@@ -6913,6 +6920,7 @@ const SW5E_BASE_ACTION_DEFS = Object.freeze({
  { id: "ready", name: "Ready", text: "Prepare an action (or move up to your speed) to trigger as a **reaction** when a specified circumstance occurs before the start of your next turn." },
  { id: "search", name: "Search", text: "Devote your attention to finding something with a Wisdom (Perception) or Intelligence (Investigation) check." },
  { id: "use an object", name: "Use an Object", text: "Interact with a second object on your turn (your first simple object interaction is free) or use an item that requires an action." },
+ { id: "stabilize", name: "Stabilize", text: "Make a **DC 10 Wisdom (Medicine)** check (or **DC 10 Intelligence (Technology)** for a droid or construct) to stabilize a creature at 0 hit points so it stops making death saving throws." },
  { id: "grapple & shove", name: "Grapple & Shove", text: "Replace one melee attack with a **Grapple** (Athletics contested by target's Athletics or Acrobatics) or **Shove** (Athletics contested to knock prone or push 5 ft)." }
  ],
  bonus: [
@@ -6940,6 +6948,10 @@ const _BASE_ACTION_ALIASES = Object.freeze({
  "trip": "grapple & shove",
  "grapple/shove": "grapple & shove",
  "grapple & shove": "grapple & shove",
+ "useobject": "use an object",
+ "use-object": "use an object",
+ "stabilize": "stabilize",
+ "stabilizing a creature": "stabilize",
  "applying poison": "apply poison",
  "apply poison": "apply poison",
  "throw grenades": "throw grenades and set mines",
@@ -6952,7 +6964,7 @@ const _BASE_ACTION_ALIASES = Object.freeze({
  "while mounted on a vehicle, taking a vehicle action (you can't take the same action twice in one turn)": "vehicle action"
 });
 const _BASE_ACTION_ORDER = [
- "dash", "disengage", "hide", "dodge", "guard", "help", "search", "use an object",
+ "dash", "disengage", "hide", "dodge", "guard", "help", "search", "use an object", "stabilize",
  "apply poison", "throw grenades and set mines", "use traumakit or medpac",
  "controlled beast melee attack", "vehicle action", "attack", "cast a power", "ready", "grapple & shove"
 ];
@@ -7146,6 +7158,122 @@ function resolveActionEconomyInfo(profile, session = null) {
  })
  ];
  return { action, bonus, reaction, bonusUpgrades, reactionUpgrades };
+}
+const _BASE_ONLY_STD_ALIASES = Object.freeze({
+ attack: "attack",
+ "cast a power": "castPower",
+ castpower: "castPower",
+ "cast-power": "castPower",
+ "cast power": "castPower",
+ ready: "ready"
+});
+const _CONSOLIDATED_ZONE_ORDER = Object.freeze(["action", "bonus", "reaction", "special"]);
+function canonicalStandardActionId(raw) {
+ if (raw === null || raw === undefined) return "";
+ const norm = String(raw).trim().toLowerCase().replace(/\s+/g, " ");
+ if (!norm) return "";
+ return normalizeStandardActionId(norm) || _BASE_ONLY_STD_ALIASES[norm] || "";
+}
+function resolveConsolidatedStandardActions(profile, session = null) {
+ const records = new Map();
+ const sourceKeys = new Map();
+ const ensureRec = (id, name, text) => {
+  if (!records.has(id)) {
+   records.set(id, { id, name: name || id, zones: ["action"], sources: [], modifiers: [], text: text || "" });
+   sourceKeys.set(id, new Set());
+  }
+  return records.get(id);
+ };
+ const addZone = (rec, zone) => {
+  const z = _CONSOLIDATED_ZONE_ORDER.includes(zone) ? zone : "";
+  if (!z || rec.zones.includes(z)) return;
+  rec.zones.push(z);
+  rec.zones.sort((a, b) => _CONSOLIDATED_ZONE_ORDER.indexOf(a) - _CONSOLIDATED_ZONE_ORDER.indexOf(b));
+ };
+ const addSource = (rec, label, zone, source) => {
+  const lbl = String(label || "Feature").trim() || "Feature";
+  const z = _CONSOLIDATED_ZONE_ORDER.includes(zone) ? zone : "action";
+  const srcObj = source && typeof source === "object" ? source : null;
+  const k = [normalizeName(lbl), z, normalizeName(srcObj?.kind || ""), normalizeName(srcObj?.name || "")].join("|");
+  const seen = sourceKeys.get(rec.id);
+  if (seen.has(k)) return;
+  seen.add(k);
+  rec.sources.push({ label: lbl, zone: z, source: srcObj });
+ };
+ const mergeModifiers = (rec, mods) => {
+  if (!Array.isArray(mods) || !mods.length) return;
+  const seen = new Set(rec.modifiers.map(m => [normalizeName(m?.label), normalizeName(m?.text)].join("|")));
+  for (const m of mods) {
+   if (!m || !m.text) continue;
+   const mk = [normalizeName(m.label), normalizeName(m.text)].join("|");
+   if (seen.has(mk)) continue;
+   seen.add(mk);
+   rec.modifiers.push(m);
+  }
+ };
+ for (const def of SW5E_BASE_ACTION_DEFS.action) {
+  if (def.id === "grapple & shove") {
+   ensureRec("grapple", "Grapple", "Replace one melee attack with a **Grapple** (Athletics contested by target's Athletics or Acrobatics).");
+   ensureRec("shove", "Shove", "Replace one melee attack with a **Shove** (Athletics contested to knock prone or push 5 ft).");
+   continue;
+  }
+  const cid = canonicalStandardActionId(def.id) || def.id;
+  ensureRec(cid, def.name, def.text);
+ }
+ if (!profile && !session) return Array.from(records.values());
+ const expandIds = raw => {
+  const k = String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (k === "grapple & shove" || k === "grapple/shove") return ["grapple", "shove"];
+  const c = canonicalStandardActionId(raw);
+  return c ? [c] : [];
+ };
+ const econ = resolveActionEconomyInfo(profile, session);
+ for (const item of (econ?.action || [])) {
+  const cids = expandIds(item.id);
+  for (const cid of cids) {
+   const rec = records.get(cid) || ensureRec(cid, item.name, item.text);
+   mergeModifiers(rec, item.modifiers);
+  }
+ }
+ const ingestUpgrade = (up, zone) => {
+  const cids = expandIds(up?.id);
+  if (!cids.length) return;
+  const def = _baseActionDefById(up.id);
+  for (const cid of cids) {
+   const rec = records.get(cid) || ensureRec(cid, up.name || def?.name || cid, def?.text || "");
+   addZone(rec, zone);
+   for (const g of (Array.isArray(up.grantedBy) ? up.grantedBy : [])) {
+    addSource(rec, g?.label || "Feature", zone, g?.source || null);
+   }
+   for (const econItem of (econ?.[zone] || [])) {
+    if (expandIds(econItem.id).includes(cid)) {
+     mergeModifiers(rec, econItem.modifiers);
+    }
+   }
+  }
+ };
+ for (const up of (econ?.bonusUpgrades || [])) ingestUpgrade(up, "bonus");
+ for (const up of (econ?.reactionUpgrades || [])) ingestUpgrade(up, "reaction");
+ const allEffects = collectCharacterEffects(profile, session);
+ for (const e of allEffects) {
+  if (!e || e.type !== "actionGrant") continue;
+  const ids = [];
+  if (e.standardActionId) ids.push(e.standardActionId);
+  if (Array.isArray(e.standardActionIds)) ids.push(...e.standardActionIds);
+  const cids = [...new Set(ids.map(canonicalStandardActionId).filter(Boolean))];
+  if (!cids.length) continue;
+  const zone = _CONSOLIDATED_ZONE_ORDER.includes(String(e.zone || "").trim().toLowerCase())
+   ? String(e.zone).trim().toLowerCase()
+   : "action";
+  const ref = _resolveActionRuleSource(e, profile, session);
+  for (const cid of cids) {
+   const baseMeta = _STD_ACT_META[cid] || null;
+   const rec = records.get(cid) || ensureRec(cid, baseMeta ? baseMeta[0] : cid, "");
+   addZone(rec, zone);
+   addSource(rec, ref.label, zone, ref.source);
+  }
+ }
+ return Array.from(records.values());
 }
 /*
  Pass 5R.69g: Pure Statblock & Companion Combat Trait Surface Routing
@@ -7678,11 +7806,11 @@ function resolveObjectInteractions(profile, session = null, turnEconomy = null) 
  }
  const sess = session && typeof session === "object" ? session : {};
  const rules = resolveObjectInteractionRules(profile, sess);
- const hasTe = Boolean(turnEconomy && typeof turnEconomy === "object");
- const oiUsed = hasTe ? Boolean(turnEconomy.objectInteractionUsed) : Boolean(sess.turnOiUsed);
- const freeUsed = hasTe
- ? (turnEconomy.freeObjectInteractionsUsed && typeof turnEconomy.freeObjectInteractionsUsed === "object" ? turnEconomy.freeObjectInteractionsUsed : {})
- : (sess.freeObjectInteractionsUsed && typeof sess.freeObjectInteractionsUsed === "object" ? sess.freeObjectInteractionsUsed : {});
+ const activeTe = (turnEconomy && typeof turnEconomy === "object")
+  ? turnEconomy
+  : (sess?.playerCombat?.active && sess.playerCombat.turnEconomy && typeof sess.playerCombat.turnEconomy === "object" ? sess.playerCombat.turnEconomy : null);
+ const oiUsed = activeTe ? Boolean(activeTe.objectInteractionUsed) : false;
+ const freeUsed = (activeTe && activeTe.freeObjectInteractionsUsed && typeof activeTe.freeObjectInteractionsUsed === "object") ? activeTe.freeObjectInteractionsUsed : {};
  const canDrawTwo = rules.some(r => r.kind === "multiDrawStow" && r.count >= 2);
  const noFreeHandToReload = rules.some(r => r.noFreeHandToReload);
  const hasFreeUse = r => r.cadence !== "oncePerTurn" || (Number(freeUsed[r.key]) || 0) < 1;

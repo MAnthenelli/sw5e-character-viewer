@@ -1,5 +1,13 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix v2349 — v2349 (2026-12-24)
+
+- Delegated canonicalStandardActionId() onto _STD_ACT_ALIASES / normalizeStandardActionId() in application/effect-engine.js.
+- Expanded 'grapple & shove' / 'grapple/shove' onto both grapple and shove in resolveConsolidatedStandardActions() so forcedMoveAdvantage modifiers are preserved on both.
+- Added tempHelpAdvantage to AUDIT_EXEMPT_SESSION_KEYS and _nHA() normalization in application/state.js (_normalizeCompactTurnEconomy + applySharedSessionDefaults).
+- Cleared nextSession.tempHelpAdvantage = null on combat entry in resolvePlayerInitiativeTransitions() (application/turn-economy.js).
+- Locked regressions in tests/invariants/turn-economy.cjs; all check-js, run-all, 576 qa-invariants, and Chromium smoke_canary+turn_economy gates pass.
+
 ## Audit Hotfix v2346 — v2346 (2026-12-24)
 
 - application/qr-transfer.js: replaced name-only companion selectedTraitSnapshots strip with strict _qrDeepEqual against catalog snapshot so customized trait fields survive QR roundtrip

@@ -207,6 +207,25 @@ function normalizeReadiedAction(raw) {
   return out;
 }
 
+const _HELP_ADVANTAGE_KINDS = new Set(["weaponAttack", "abilityCheck"]);
+function normalizeHelpAdvantage(raw) {
+  if (!_teIsPlainObj(raw)) return null;
+  const kind = String(raw.kind || "").trim();
+  if (!_HELP_ADVANTAGE_KINDS.has(kind)) return null;
+  const source = typeof raw.source === "string" && raw.source.trim() ? raw.source.trim() : "Help";
+  const targetName = typeof raw.targetName === "string" ? raw.targetName.trim() : "";
+  const grantedRound = Math.max(1, _teInt(raw.grantedRound, 1, 1));
+  const expiresAt = typeof raw.expiresAt === "string" && raw.expiresAt.trim() ? raw.expiresAt.trim() : "startOfOwnNextTurn";
+  return {
+    kind,
+    source,
+    targetName,
+    grantedRound,
+    expiresAt,
+    consumed: Boolean(raw.consumed)
+  };
+}
+
 function createDefaultTurnEconomy(reactionUsed = false) {
   return {
     actionsSpent: 0,
@@ -236,6 +255,7 @@ function createDefaultTurnEconomy(reactionUsed = false) {
     movementUsedFeet: 0,
     lairActionUsed: false,
     readiedAction: null,
+    helpAdvantage: null,
     freeInterruptsUsedTurn: {},
     freeInterruptsUsedRound: {}
   };
@@ -294,6 +314,7 @@ function normalizeTurnEconomy(raw, fallbackReactionUsed = false) {
     movementUsedFeet: _teInt(src.movementUsedFeet, 0, 0),
     lairActionUsed: Boolean(src.lairActionUsed),
     readiedAction: normalizeReadiedAction(src.readiedAction),
+    helpAdvantage: normalizeHelpAdvantage(src.helpAdvantage),
     freeInterruptsUsedTurn: cleanCountMap(src.freeInterruptsUsedTurn),
     freeInterruptsUsedRound: cleanCountMap(src.freeInterruptsUsedRound)
   };
@@ -332,6 +353,7 @@ function resetActorTurnEconomyPure(rawTurnEconomy = null, opts = {}) {
   const preserveReaction = Boolean(opts?.preserveInitiativeReaction && hasPrevReaction);
   const next = createDefaultTurnEconomy(Boolean(preserveReaction && prev.reactionUsed));
   next.movementUsedFeet = 0;
+  next.helpAdvantage = null;
   if (opts?.preserveLairAction) {
     next.lairActionUsed = Boolean(prev.lairActionUsed);
   }
@@ -2683,12 +2705,164 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
     lairActionUsed: Boolean(te.lairActionUsed),
     readiedAction: resolvedReadiedAction,
     readiedActionDissipated,
+    helpAdvantage: te.helpAdvantage ? _teClone(te.helpAdvantage) : null,
+    hasActiveHelpWeaponAdvantage: Boolean(te.helpAdvantage && !te.helpAdvantage.consumed && te.helpAdvantage.kind === "weaponAttack"),
+    hasActiveHelpCheckAdvantage: Boolean(te.helpAdvantage && !te.helpAdvantage.consumed && te.helpAdvantage.kind === "abilityCheck"),
     multiattackSpec,
     multiattackBranchId: multiattackState.activeBranchId,
     multiattackQuotas: _teClone(te.multiattackQuotas || {}),
     multiattackState,
     movement
   };
+}
+
+/* ---------- 5b. Pure Help Advantage Lifecycle Helpers ---------- */
+
+function grantActorHelpAdvantagePure(rawTurnEconomy, opts = {}) {
+  const te = normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy?.reactionUsed));
+  const kind = String(opts?.kind || "").trim();
+  if (!_HELP_ADVANTAGE_KINDS.has(kind)) {
+    return { ok: false, reason: "invalid-kind", turnEconomy: te, helpAdvantage: te.helpAdvantage ? _teClone(te.helpAdvantage) : null };
+  }
+  const previous = te.helpAdvantage ? _teClone(te.helpAdvantage) : null;
+  const granted = normalizeHelpAdvantage({
+    kind,
+    source: opts?.source || "Help",
+    targetName: opts?.targetName || "",
+    grantedRound: opts?.grantedRound || 1,
+    expiresAt: opts?.expiresAt || "startOfOwnNextTurn",
+    consumed: false
+  });
+  te.helpAdvantage = granted;
+  return { ok: true, turnEconomy: te, helpAdvantage: _teClone(granted), previous };
+}
+
+function consumeActorHelpAdvantagePure(rawTurnEconomy, kind) {
+  const te = normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy?.reactionUsed));
+  const reqKind = String(kind || "").trim();
+  if (!_HELP_ADVANTAGE_KINDS.has(reqKind)) {
+    return { ok: false, reason: "invalid-kind", turnEconomy: te, helpAdvantage: te.helpAdvantage ? _teClone(te.helpAdvantage) : null };
+  }
+  if (!te.helpAdvantage) {
+    return { ok: false, reason: "no-help-advantage", turnEconomy: te, helpAdvantage: null };
+  }
+  if (te.helpAdvantage.kind !== reqKind) {
+    return { ok: false, reason: "kind-mismatch", turnEconomy: te, helpAdvantage: _teClone(te.helpAdvantage) };
+  }
+  if (te.helpAdvantage.consumed) {
+    return { ok: false, reason: "already-consumed", turnEconomy: te, helpAdvantage: _teClone(te.helpAdvantage) };
+  }
+  const snapshot = _teClone(te.helpAdvantage);
+  te.helpAdvantage = Object.assign({}, te.helpAdvantage, { consumed: true });
+  return { ok: true, turnEconomy: te, helpAdvantage: _teClone(te.helpAdvantage), snapshot };
+}
+
+function refundActorHelpAdvantagePure(rawTurnEconomy, snapshot = null) {
+  const te = normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy?.reactionUsed));
+  if (snapshot !== null && snapshot !== undefined) {
+    te.helpAdvantage = normalizeHelpAdvantage(snapshot);
+    return { ok: true, turnEconomy: te, helpAdvantage: te.helpAdvantage ? _teClone(te.helpAdvantage) : null };
+  }
+  if (!te.helpAdvantage) {
+    return { ok: false, reason: "no-help-advantage", turnEconomy: te, helpAdvantage: null };
+  }
+  if (!te.helpAdvantage.consumed) {
+    return { ok: false, reason: "not-consumed", turnEconomy: te, helpAdvantage: _teClone(te.helpAdvantage) };
+  }
+  te.helpAdvantage = Object.assign({}, te.helpAdvantage, { consumed: false });
+  return { ok: true, turnEconomy: te, helpAdvantage: _teClone(te.helpAdvantage) };
+}
+
+function clearActorHelpAdvantagePure(rawTurnEconomy) {
+  const te = normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy?.reactionUsed));
+  const previous = te.helpAdvantage ? _teClone(te.helpAdvantage) : null;
+  te.helpAdvantage = null;
+  return { ok: true, turnEconomy: te, helpAdvantage: null, previous };
+}
+
+function resolveSessionHelpAdvantage(session) {
+  if (!session || typeof session !== "object") return null;
+  if (session.playerCombat?.active) {
+    return normalizeHelpAdvantage(session.playerCombat.turnEconomy?.helpAdvantage);
+  }
+  return normalizeHelpAdvantage(session.tempHelpAdvantage);
+}
+
+function grantSessionHelpAdvantagePure(session, opts = {}) {
+  const next = session && typeof session === "object" ? _teClone(session) : {};
+  const inInit = Boolean(next.playerCombat?.active);
+  if (inInit) {
+    const res = grantActorHelpAdvantagePure(next.playerCombat.turnEconomy, {
+      ...opts,
+      grantedRound: opts?.grantedRound !== undefined ? opts.grantedRound : (Number(next.playerCombat.round) || 1)
+    });
+    if (!res.ok) return { ok: false, reason: res.reason, session: next, helpAdvantage: res.helpAdvantage };
+    next.playerCombat.turnEconomy = res.turnEconomy;
+    return { ok: true, session: next, helpAdvantage: res.helpAdvantage, previous: res.previous };
+  }
+  const kind = String(opts?.kind || "").trim();
+  if (!_HELP_ADVANTAGE_KINDS.has(kind)) {
+    return { ok: false, reason: "invalid-kind", session: next, helpAdvantage: normalizeHelpAdvantage(next.tempHelpAdvantage) };
+  }
+  const previous = normalizeHelpAdvantage(next.tempHelpAdvantage);
+  const granted = normalizeHelpAdvantage({
+    kind,
+    source: opts?.source || "Help",
+    targetName: opts?.targetName || "",
+    grantedRound: opts?.grantedRound || 1,
+    expiresAt: opts?.expiresAt || "startOfOwnNextTurn",
+    consumed: false
+  });
+  next.tempHelpAdvantage = granted;
+  return { ok: true, session: next, helpAdvantage: _teClone(granted), previous };
+}
+
+function consumeSessionHelpAdvantagePure(session, kind) {
+  const next = session && typeof session === "object" ? _teClone(session) : {};
+  if (next.playerCombat?.active) {
+    const res = consumeActorHelpAdvantagePure(next.playerCombat.turnEconomy, kind);
+    if (!res.ok) return { ok: false, reason: res.reason, session: next, helpAdvantage: res.helpAdvantage };
+    next.playerCombat.turnEconomy = res.turnEconomy;
+    return { ok: true, session: next, helpAdvantage: res.helpAdvantage, snapshot: res.snapshot };
+  }
+  const cur = normalizeHelpAdvantage(next.tempHelpAdvantage);
+  const reqKind = String(kind || "").trim();
+  if (!_HELP_ADVANTAGE_KINDS.has(reqKind)) return { ok: false, reason: "invalid-kind", session: next, helpAdvantage: cur };
+  if (!cur) return { ok: false, reason: "no-help-advantage", session: next, helpAdvantage: null };
+  if (cur.kind !== reqKind) return { ok: false, reason: "kind-mismatch", session: next, helpAdvantage: cur };
+  if (cur.consumed) return { ok: false, reason: "already-consumed", session: next, helpAdvantage: cur };
+  const snapshot = _teClone(cur);
+  next.tempHelpAdvantage = Object.assign({}, cur, { consumed: true });
+  return { ok: true, session: next, helpAdvantage: _teClone(next.tempHelpAdvantage), snapshot };
+}
+
+function refundSessionHelpAdvantagePure(session, snapshot = null) {
+  const next = session && typeof session === "object" ? _teClone(session) : {};
+  if (next.playerCombat?.active) {
+    const res = refundActorHelpAdvantagePure(next.playerCombat.turnEconomy, snapshot);
+    if (!res.ok) return { ok: false, reason: res.reason, session: next, helpAdvantage: res.helpAdvantage };
+    next.playerCombat.turnEconomy = res.turnEconomy;
+    return { ok: true, session: next, helpAdvantage: res.helpAdvantage };
+  }
+  if (snapshot !== null && snapshot !== undefined) {
+    next.tempHelpAdvantage = normalizeHelpAdvantage(snapshot);
+    return { ok: true, session: next, helpAdvantage: next.tempHelpAdvantage ? _teClone(next.tempHelpAdvantage) : null };
+  }
+  const cur = normalizeHelpAdvantage(next.tempHelpAdvantage);
+  if (!cur) return { ok: false, reason: "no-help-advantage", session: next, helpAdvantage: null };
+  if (!cur.consumed) return { ok: false, reason: "not-consumed", session: next, helpAdvantage: cur };
+  next.tempHelpAdvantage = Object.assign({}, cur, { consumed: false });
+  return { ok: true, session: next, helpAdvantage: _teClone(next.tempHelpAdvantage) };
+}
+
+function clearSessionHelpAdvantagePure(session) {
+  const next = session && typeof session === "object" ? _teClone(session) : {};
+  const previous = resolveSessionHelpAdvantage(next);
+  if (next.playerCombat?.turnEconomy && typeof next.playerCombat.turnEconomy === "object") {
+    next.playerCombat.turnEconomy = Object.assign({}, next.playerCombat.turnEconomy, { helpAdvantage: null });
+  }
+  next.tempHelpAdvantage = null;
+  return { ok: true, session: next, helpAdvantage: null, previous };
 }
 
 /* ---------- 6. Pure Slot Spend & Refund Mutators ---------- */
@@ -3270,6 +3444,7 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
       dismissedPromptIds: initialDismissed,
       companions: companionsMap
     };
+    nextSession.tempHelpAdvantage = null;
 
     const seedRes = seedActorCombatStartEffectsPure(profile, nextSession, { mutateInPlace: true });
     rechargedPools.push(...seedRes.rechargedPools);
@@ -3369,6 +3544,7 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
     }
     nextSession.playerCombat = null;
     nextSession.reactionUsed = false;
+    nextSession.tempHelpAdvantage = null;
     return {
       ok: true,
       action: "exit",

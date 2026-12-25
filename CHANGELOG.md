@@ -1,5 +1,11 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix v2382 — v2382 (2026-12-25)
+
+- Extracted resolveTechFocusExemptReason() in application/rules.js shared by castingFocusStatus() and equipmentLimitsSummary(), exposing focus.techFocusExemptReason and preventing false missingTechFocus warnings for Droid, Total Reconstruction, and castingMod.noFocusRequired PCs.
+- Updated #inventoryLoadoutStrip in application/collections.js to render 'Focus: None (Exempt)' in neutral tone with explanatory popover text for exempt techcasters while preserving 'Focus: None (Tech needed)' (attention) for non-exempt techcasters.
+- Synced docs/effect-primitives.md, docs/ui/play-surface-and-resources.md, docs/pass-history.md, docs/pass-schedule.md, application/state.js, and sw.js to v2382, and locked headless invariants + m8p_18d0_focus_exempt_strip Chromium E2E (1280px/360px dark/light/starfield).
+
 ## Audit Hotfix v2380 — v2380 (2026-12-25)
 
 - Replaced vacuous Bad Feeling spend assertion in tests/invariants/turn-economy.cjs with explicit poolId/spent/value checks.

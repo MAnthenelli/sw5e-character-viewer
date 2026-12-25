@@ -1392,16 +1392,27 @@ if (handsChip && hnd.overridden) {
 const foc = sum.focus;
 const focLabel = foc.equipped
 ? ("Focus: " + foc.name)
-: (foc.missingTechFocus ? "Focus: None (Tech needed)" : "Focus: None");
+: (foc.missingTechFocus ? "Focus: None (Tech needed)" : (foc.techFocusExemptReason ? "Focus: None (Exempt)" : "Focus: None"));
 const focTone = foc.equipped ? "active" : (foc.missingTechFocus ? "attention" : "neutral");
 addChip("focus", focLabel, focTone, trigger => {
 const domLabel = foc.domain ? (foc.domain[0].toUpperCase() + foc.domain.slice(1) + "casting") : "";
 const mountLabel = foc.mount === "forearm" ? "Forearm-mounted (0 hands)" : (foc.mount === "hand" ? "Handheld (1 hand)" : "");
+const techFocusNote = foc.missingTechFocus
+? "No tech focus equipped (a wristpad is required for tech powers)"
+: (foc.hasTech
+? (foc.equipped && foc.domain === "tech"
+? "Tech focus ready"
+: (foc.techFocusExemptReason === "droid"
+? "Not required — droid biology exempts techcasting from needing a wristpad"
+: (foc.techFocusExemptReason === "no-focus-required"
+? "Not required — active feature or trait waives the tech focus requirement"
+: "Tech focus ready")))
+: "");
 showMathPopover(trigger, "Casting Focus", [
 ["Equipped", foc.equipped ? linkEquip(foc.name, foc.item) : "None"],
 ["Domain", domLabel],
 ["Mount", mountLabel],
-["Techcasting", foc.missingTechFocus ? "No tech focus equipped (a wristpad is required for tech powers)" : (foc.hasTech ? "Tech focus ready" : "")],
+["Techcasting", techFocusNote],
 ["Limit", (foc.equipped ? "1" : "0") + " / " + foc.max + " active casting focus"]
 ], "SW5e Player's Handbook: You can keep one casting focus active at a time. Forearm wristpads use 0 hands; handheld focus generators use 1 hand.");
 });

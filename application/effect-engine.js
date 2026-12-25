@@ -6512,6 +6512,9 @@ function resolveCastingEffects(profile, session = null) {
  let dualConcentrationNote = "";
  let dualConcentrationSource = "";
  const dualConcentrationTriggers = [];
+ let forceNoFocusRequired = false;
+ let techNoFocusRequired = false;
+ const noFocusRequired = [];
  const itemDCMods = [];
  const restrictions = [];
  const castingModifiers = [];
@@ -6526,9 +6529,13 @@ function resolveCastingEffects(profile, session = null) {
  if (e.unlocksCasting) {
  castingUnlocks.push({ ...e, powerType: pt || "force", sourceName: src });
  }
+ if (e.noFocusRequired === true) {
+ noFocusRequired.push({ powerType: pt || "all", sourceName: src });
+ }
  if (!pt || pt === "force" || pt === "all") {
  if (Number.isFinite(e.dcBonus)) forceDCBonus += e.dcBonus;
  if (Number.isFinite(e.attackBonus)) forceAttackBonus += e.attackBonus;
+ if (e.noFocusRequired === true) forceNoFocusRequired = true;
  if (e.abilityOverride) {
  if (e.replaces && ["Wisdom", "Charisma"].includes(e.replaces)) {
  forceAbilityReplaces[e.replaces] = e.abilityOverride;
@@ -6541,6 +6548,7 @@ function resolveCastingEffects(profile, session = null) {
  if (!pt || pt === "tech" || pt === "all") {
  if (Number.isFinite(e.dcBonus)) techDCBonus += e.dcBonus;
  if (Number.isFinite(e.attackBonus)) techAttackBonus += e.attackBonus;
+ if (e.noFocusRequired === true) techNoFocusRequired = true;
  if (e.abilityOverride) {
  techAbilityOverride = e.abilityOverride;
  if (e.replace === true) techAbilityReplace = true;
@@ -6591,6 +6599,7 @@ function resolveCastingEffects(profile, session = null) {
  forceMaxBonus, techMaxBonus, focusMaxBonus, castingUnlocks,
  forceAbilityOverride, forceAbilityReplace, forceAbilityReplaces, techAbilityOverride, techAbilityReplace, maxConcurrentConcentration,
  dualConcentrationNote, dualConcentrationSource, dualConcentrationTriggers,
+ forceNoFocusRequired, techNoFocusRequired, noFocusRequired,
  itemDCMods, restrictions: filteredRestrictions, castingModifiers, notes
  };
 }

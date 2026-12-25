@@ -10659,6 +10659,13 @@ function weaponUnusableReason(session,item,profile=null){const sh=equippedUnanch
 function canUseWeapon(session, item, profile = null) {
  return !weaponUnusableReason(session, item, profile);
 }
+function resolveTechFocusExemptReason(profile, session) {
+  const defEff = resolveDefenseEffects(profile, session);
+  if ((defEff?.biologyRules || []).some(b => b && b.kind === "droid")) return "droid";
+  const castEff = resolveCastingEffects(profile, session);
+  if (castEff?.techNoFocusRequired === true) return "no-focus-required";
+  return "";
+}
 function equipmentLimitsSummary(profile, session) {
  const eqList = Array.isArray(session?.equipped) ? session.equipped : [];
  const activeItems = eqList.filter(it => {
@@ -10709,7 +10716,8 @@ function equipmentLimitsSummary(profile, session) {
  const cast = profile || session ? castingStats(profile || {}, session || {}) : null;
  const hasTech = Boolean(cast?.hasTech);
  const hasForce = Boolean(cast?.hasForce);
- const missingTechFocus = Boolean(hasTech && (!focusMeta || focusMeta.domain !== "tech"));
+ const techFocusExemptReason = hasTech ? resolveTechFocusExemptReason(profile, session) : "";
+ const missingTechFocus = Boolean(hasTech && !techFocusExemptReason && (!focusMeta || focusMeta.domain !== "tech"));
  const att = attunementStats(profile, session);
  const attMax = Number.isFinite(att?.max) ? att.max : 3;
  const attunedItems = eqList
@@ -10767,6 +10775,7 @@ function equipmentLimitsSummary(profile, session) {
  handsUsed: focusEntry ? itemHandsPerUnit(focusEntry, profile, session) : 0,
  hasTech,
  hasForce,
+ techFocusExemptReason,
  missingTechFocus,
  max: 1
  },
@@ -10792,6 +10801,8 @@ function castingFocusStatus(profile, session, power, opts = {}) {
  const isStatblock = Boolean(profile?.isStatblock || (isStatblockProfile(profile)));
  if (isStatblock && !isCompProf) return mk({ exempt: true, exemptReason: "statblock" });
  if (!session || !Array.isArray(session.equipped)) return mk({ exempt: true, exemptReason: "no-inventory" });
+ const exemptReason = resolveTechFocusExemptReason(profile, session);
+ if (exemptReason) return mk({ exempt: true, exemptReason });
  if (isCompProf && !session.equipped.length) return mk({ exempt: true, exemptReason: "companion-statblock" });
  if ((optObj.isInnateOnly || power.isInnateAtWill || power.innateOnly) && !session.equipped.length) return mk({ exempt: true, exemptReason: "innate" });
  if (eqFocus && eqFocus.domain === "tech") return mk({ required: true });

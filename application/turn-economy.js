@@ -813,6 +813,79 @@ function seedActorCombatStartEffectsPure(profile, session, opts = {}) {
   return { session: nextSession, rechargedPools, seededEffects };
 }
 
+function _teCanonResourceKey(v) {
+  return String(v || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
+function _teFindInitiativeResourcePool(resList, idOrPool, fallbackName = "") {
+  if (!Array.isArray(resList) || !resList.length) return null;
+  const want = String(idOrPool || "").trim();
+  const wantLow = want.toLowerCase();
+  if (wantLow === "force") return resList.find(r => r && r.id === "forcePoints") || null;
+  if (wantLow === "tech") return resList.find(r => r && r.id === "techPoints") || null;
+  if (wantLow === "superiority") return resList.find(r => r && r.id === "superiority") || null;
+  if (wantLow === "focus") return resList.find(r => r && r.id === "focus") || null;
+  if (wantLow === "rage") return resList.find(r => r && r.id === "rage") || null;
+  if (want) {
+    const exact = resList.find(r => r && r.id === want);
+    if (exact) return exact;
+    const wantCanon = _teCanonResourceKey(want);
+    if (wantCanon) {
+      const canonMatch = resList.find(r => r && _teCanonResourceKey(r.id) === wantCanon);
+      if (canonMatch) return canonMatch;
+    }
+  }
+  const nm = _teNormName(fallbackName);
+  if (nm) return resList.find(r => r && _teNormName(r.label || r.name) === nm) || null;
+  return null;
+}
+
+function _teMatchInitiativeNotConditions(session, profile, list, extraConditions) {
+  if (!Array.isArray(list) || !list.length) return "";
+  const sess = session || {};
+  const activeCondKeys = new Set();
+  const pushCond = raw => {
+    const nm = String(typeof raw === "string" ? raw : (raw?.name || "")).trim().toLowerCase();
+    if (nm) activeCondKeys.add(nm);
+  };
+  if (Array.isArray(sess.effects)) {
+    for (const ef of sess.effects) {
+      if (ef && ef.isCondition === true) pushCond(ef);
+    }
+  }
+  if (Array.isArray(sess.conditions)) sess.conditions.forEach(pushCond);
+  if (Array.isArray(extraConditions)) extraConditions.forEach(pushCond);
+  const condState = conditionState(sess, profile);
+  for (const raw of list) {
+    const lbl = String(raw || "").trim();
+    const key = lbl.toLowerCase();
+    if (!key) continue;
+    if (activeCondKeys.has(key) || (condState && condState[key])) return lbl;
+  }
+  return "";
+}
+
+function _teCheckInitiativePoolThresholds(obj, grant, remaining) {
+  if (remaining === null || remaining === undefined) return "";
+  const minPoolThreshold = obj?.minPoolRemaining ?? grant?.minPoolRemaining ?? obj?.when?.minPoolRemaining ?? grant?.when?.minPoolRemaining;
+  const maxPoolThreshold = obj?.maxPoolRemaining ?? grant?.maxPoolRemaining ?? obj?.when?.maxPoolRemaining ?? grant?.when?.maxPoolRemaining;
+  const belowPoolThreshold = obj?.whenPoolBelow ?? grant?.whenPoolBelow ?? obj?.when?.whenPoolBelow ?? grant?.when?.whenPoolBelow;
+  const atMostPoolThreshold = obj?.whenPoolAtMost ?? grant?.whenPoolAtMost ?? obj?.when?.whenPoolAtMost ?? grant?.when?.whenPoolAtMost;
+  if (minPoolThreshold !== undefined && remaining < Number(minPoolThreshold)) {
+    return "Requires at least " + Number(minPoolThreshold) + " remaining";
+  }
+  if (maxPoolThreshold !== undefined && remaining > Number(maxPoolThreshold)) {
+    return "Only usable at or below " + Number(maxPoolThreshold) + " remaining";
+  }
+  if (belowPoolThreshold !== undefined && remaining >= Number(belowPoolThreshold)) {
+    return "Only usable below " + Number(belowPoolThreshold) + " remaining";
+  }
+  if (atMostPoolThreshold !== undefined && remaining > Number(atMostPoolThreshold)) {
+    return "Only usable at or below " + Number(atMostPoolThreshold) + " remaining";
+  }
+  return "";
+}
+
 function collectActorInitiativeTriggers(profile, session, opts = {}) {
   if (!profile || typeof profile !== "object") return [];
   const sess = session || {};
@@ -822,24 +895,26 @@ function collectActorInitiativeTriggers(profile, session, opts = {}) {
   const hasActed = opts.hasActedInCombat !== undefined
     ? Boolean(opts.hasActedInCombat)
     : Boolean(sess.playerCombat?.hasActedInCombat);
-  const includeFirstTurn = opts.includeFirstTurn !== false && round === 1 && !hasActed;
-  const econ = opts.economy || resolveActorTurnEconomy(profile, sess, sess.playerCombat?.turnEconomy || null, opts);
+  const initialPhase = opts.initialPhase !== undefined
+    ? String(opts.initialPhase || "onTurn").trim()
+    : (sess.playerCombat?.active ? String(sess.playerCombat.phase || "onTurn").trim() : "onTurn");
+  const isBetweenTurns = initialPhase === "betweenTurns";
+  const includeFirstTurn = opts.includeFirstTurn !== false && round === 1 && !hasActed && !isBetweenTurns;
+  const noSurprise = _teActorHasNoSurprise(profile, sess).noSurprise;
+  const pcSurprised = Boolean(sess.playerCombat?.active && round === 1 && !hasActed && sess.playerCombat?.surprised);
+  const effectiveSurprised = Boolean((opts.surprised !== undefined ? opts.surprised : pcSurprised) && !noSurprise);
+  const econOpts = {
+    ...opts,
+    surprised: effectiveSurprised,
+    ambushing: opts.ambushing !== undefined ? Boolean(opts.ambushing) : Boolean(sess.playerCombat?.ambushing)
+  };
+  const econ = opts.economy || resolveActorTurnEconomy(profile, sess, sess.playerCombat?.turnEconomy || null, econOpts);
+  const isIncapacitatedLock = Boolean(econ.lockedOut && econ.lockCondition && econ.lockCondition !== "Surprised");
   const canReactNow = Boolean(econ.canReaction);
 
+  const matchedNotCondition = list => _teMatchInitiativeNotConditions(sess, profile, list, opts.extraConditions);
   const resList = characterResources(profile, sess) || [];
-  const findPool = (idOrPool, fallbackName = "") => {
-    const want = String(idOrPool || "").trim();
-    if (want === "force") return resList.find(r => r && r.id === "forcePoints") || null;
-    if (want === "tech") return resList.find(r => r && r.id === "techPoints") || null;
-    if (want === "superiority") return resList.find(r => r && r.id === "superiority") || null;
-    if (want) {
-      const exact = resList.find(r => r && r.id === want);
-      if (exact) return exact;
-    }
-    const nm = _teNormName(fallbackName);
-    if (nm) return resList.find(r => r && _teNormName(r.label || r.name) === nm) || null;
-    return null;
-  };
+  const findPool = (idOrPool, fallbackName = "") => _teFindInitiativeResourcePool(resList, idOrPool, fallbackName);
 
   // 1. Known reaction powers with triggerEvent: onRollInitiative | onCombatStart
   for (const pName of _teCollectKnownPowerNames(profile, sess)) {
@@ -860,8 +935,23 @@ function collectActorInitiativeTriggers(profile, session, opts = {}) {
       pl && (pl.kind === "innate" || String(pl.id || "").startsWith("innate:")) && _teNormName(pl.label || pl.name) === _teNormName(p.name)
     ) || null;
 
+    let applicable = true;
+    let inapplicableReason = "";
     let canAfford = canReactNow;
-    let blockedReason = canReactNow ? "" : "Reaction unavailable";
+    let blockedReason = "";
+    if (isIncapacitatedLock) {
+      applicable = false;
+      canAfford = false;
+      inapplicableReason = econ.lockCondition + ": cannot take Reactions";
+      blockedReason = inapplicableReason;
+    } else if (effectiveSurprised) {
+      applicable = false;
+      canAfford = false;
+      inapplicableReason = "Cannot take a Reaction while Surprised";
+      blockedReason = inapplicableReason;
+    } else if (!canReactNow) {
+      blockedReason = "Reaction unavailable";
+    }
     let usingInnate = false;
     let remaining = poolObj ? _teInt(poolObj.value, 0, 0) : (innatePool ? _teInt(innatePool.value, 0, 0) : null);
     let max = poolObj ? _teInt(poolObj.max, 0, 0) : (innatePool ? _teInt(innatePool.max, 0, 0) : null);
@@ -883,8 +973,10 @@ function collectActorInitiativeTriggers(profile, session, opts = {}) {
           blockedReason = "No innate uses remaining";
         }
       } else {
+        applicable = false;
         canAfford = false;
-        blockedReason = "No " + (pType === "tech" ? "Tech" : "Force") + " Points pool";
+        inapplicableReason = "No " + (pType === "tech" ? "Tech" : "Force") + " Points pool";
+        blockedReason = inapplicableReason;
       }
     }
 
@@ -903,6 +995,10 @@ function collectActorInitiativeTriggers(profile, session, opts = {}) {
       summary: _teInterpolate(String(p.effects?.notes?.[0] || p.description || ""), profile, sess),
       source: { kind: "power", name: String(p.name), detail: pType === "tech" ? "Tech Power" : "Force Power" },
       isReaction: true,
+      requiresNotSurprised: true,
+      requiresSurprised: false,
+      applicable,
+      inapplicableReason,
       targetScope: String(p.targetScope || (p.combat?.isSelfRange ? "self" : "selfOrAllies")).trim(),
       pointPool: usingInnate ? null : (pointCost > 0 ? pType : null),
       pointCost: usingInnate ? 0 : pointCost,
@@ -934,25 +1030,72 @@ function collectActorInitiativeTriggers(profile, session, opts = {}) {
     seenIds.add(tid);
 
     const isReaction = g.zone === "reaction" || g.rawZone === "reaction";
-    const pointPool = g.cost?.pointPool || g.cost?.pool || null;
-    const isNamedPointPool = pointPool === "force" || pointPool === "tech" || pointPool === "superiority" || pointPool === "focus";
-    const pointCost = isNamedPointPool ? Math.max(1, _teInt(g.cost?.amount, 1)) : 0;
-    const resourceId = g.linkedRes?.id || g.cost?.resourceId || g.grant?.cost?.resourceId || g.grant?.resourceId || null;
+    const requiresNotSurprised = Boolean(g.requiresNotSurprised || g.grant?.requiresNotSurprised);
+    const requiresSurprised = Boolean(g.requiresSurprised || g.grant?.requiresSurprised);
+    const pointPoolRaw = g.cost?.pointPool || g.cost?.pool || null;
+    const pointPool = pointPoolRaw ? String(pointPoolRaw).trim().toLowerCase() : null;
+    const isNamedPointPool = pointPool === "force" || pointPool === "tech" || pointPool === "superiority" || pointPool === "focus" || pointPool === "rage";
+    const pointCost = isNamedPointPool ? Math.max(1, _teInt(g.cost?.amount ?? g.grant?.cost?.amount, 1)) : 0;
+    const rawResourceId = g.linkedRes?.id || g.cost?.resourceId || g.grant?.cost?.resourceId || g.grant?.resourceId || null;
     const costAmount = Math.max(1, _teInt(g.cost?.amount ?? g.grant?.cost?.amount, 1));
-    const poolObj = isNamedPointPool ? findPool(pointPool) : findPool(resourceId, g.name || g.title || "");
-    const resolvedResourceId = resourceId || (!isNamedPointPool && poolObj ? poolObj.id : null);
+    const poolObj = isNamedPointPool ? findPool(pointPool) : findPool(rawResourceId, g.name || g.title || "");
+    const resolvedResourceId = (!isNamedPointPool && poolObj?.id) ? poolObj.id : (rawResourceId || null);
     const remaining = poolObj ? _teInt(poolObj.value, 0, 0) : (g.remaining !== undefined ? g.remaining : null);
     const max = poolObj ? _teInt(poolObj.max, 0, 0) : (g.max !== undefined ? g.max : null);
 
+    let applicable = true;
+    let inapplicableReason = "";
     let canAfford = true;
     let blockedReason = "";
-    if (isReaction && !canReactNow) {
+
+    const notConds = g.when?.notConditions || g.grant?.when?.notConditions;
+    const hitNotCond = matchedNotCondition(notConds);
+    const thresholdErr = poolObj ? _teCheckInitiativePoolThresholds(g, g.grant, remaining) : "";
+
+    if (isIncapacitatedLock) {
+      applicable = false;
+      canAfford = false;
+      inapplicableReason = econ.lockCondition + ": cannot act";
+      blockedReason = inapplicableReason;
+    } else if (hitNotCond) {
+      applicable = false;
+      canAfford = false;
+      inapplicableReason = "Blocked while " + hitNotCond;
+      blockedReason = inapplicableReason;
+    } else if (requiresNotSurprised && effectiveSurprised) {
+      applicable = false;
+      canAfford = false;
+      inapplicableReason = "Cannot use while Surprised";
+      blockedReason = inapplicableReason;
+    } else if (requiresSurprised && !effectiveSurprised) {
+      applicable = false;
+      canAfford = false;
+      inapplicableReason = "Only usable when Surprised";
+      blockedReason = inapplicableReason;
+    } else if (isReaction && effectiveSurprised) {
+      applicable = false;
+      canAfford = false;
+      inapplicableReason = "Cannot take a Reaction while Surprised";
+      blockedReason = inapplicableReason;
+    } else if (isReaction && !canReactNow) {
       canAfford = false;
       blockedReason = "Reaction unavailable";
-    } else if (isNamedPointPool && poolObj && remaining < pointCost) {
+    } else if (isNamedPointPool && !poolObj) {
+      applicable = false;
+      canAfford = false;
+      inapplicableReason = "No " + pointPool + " pool";
+      blockedReason = inapplicableReason;
+    } else if (thresholdErr) {
+      applicable = false;
+      canAfford = false;
+      inapplicableReason = thresholdErr;
+      blockedReason = inapplicableReason;
+    }
+
+    if (canAfford && isNamedPointPool && poolObj && remaining < pointCost) {
       canAfford = false;
       blockedReason = "Needs " + pointCost + " " + pointPool + " (" + remaining + " left)";
-    } else if (resolvedResourceId && !isNamedPointPool && poolObj && remaining < costAmount) {
+    } else if (canAfford && resolvedResourceId && !isNamedPointPool && poolObj && remaining < costAmount) {
       canAfford = false;
       blockedReason = costAmount > 1 ? ("Needs " + costAmount + " uses (" + remaining + " left)") : "No uses remaining";
     }
@@ -975,6 +1118,10 @@ function collectActorInitiativeTriggers(profile, session, opts = {}) {
       summary: _teInterpolate(String(g.summary || g.grant?.summary || ""), profile, sess),
       source: g.source ? _teClone(g.source) : { kind: "feature", name: String(g.name || "Feature") },
       isReaction,
+      requiresNotSurprised,
+      requiresSurprised,
+      applicable,
+      inapplicableReason,
       zone: g.zone || g.rawZone || "special",
       targetScope: String(g.targetScope || g.grant?.targetScope || "self").trim(),
       pointPool: isNamedPointPool ? pointPool : null,
@@ -1297,35 +1444,111 @@ function executeActorInitiativeTriggerPure(profile, session, trigger, opts = {})
   const pc = nextSession.playerCombat || null;
   const isSurprised = Boolean(opts.surprised !== undefined ? opts.surprised : pc?.surprised);
   const noSurprise = _teActorHasNoSurprise(profile, nextSession).noSurprise;
-  if ((grant?.requiresNotSurprised || trigger.isReaction) && isSurprised && !noSurprise) {
+  const effectiveSurprised = Boolean(isSurprised && !noSurprise);
+  const requiresNotSurprised = Boolean(trigger.requiresNotSurprised || grant?.requiresNotSurprised);
+  const requiresSurprised = Boolean(trigger.requiresSurprised || grant?.requiresSurprised);
+
+  // Check incapacitated / full lockout conditions (distinguishing Surprised from Incapacitated)
+  const econ = resolveActorTurnEconomy(profile, nextSession, pc?.turnEconomy || null, {
+    ...opts,
+    surprised: effectiveSurprised
+  });
+  if (econ.lockedOut && econ.lockCondition && econ.lockCondition !== "Surprised") {
+    return {
+      ok: false,
+      blockedReason: econ.lockCondition + ": cannot act",
+      nextSession
+    };
+  }
+  const notConds = trigger.when?.notConditions || grant?.when?.notConditions;
+  const hitNotCond = _teMatchInitiativeNotConditions(nextSession, profile, notConds, opts.extraConditions);
+  if (hitNotCond) {
+    return { ok: false, blockedReason: "Blocked while " + hitNotCond, nextSession };
+  }
+
+  if ((requiresNotSurprised || trigger.isReaction) && effectiveSurprised) {
     return {
       ok: false,
       blockedReason: trigger.isReaction ? "Cannot take a Reaction while Surprised" : "Cannot use while Surprised",
       nextSession
     };
   }
-
-  // Spend Reaction if trigger requires a reaction
-  if (trigger.isReaction && pc?.turnEconomy && typeof spendActorTurnSlotPure === "function") {
-    const reactionsPerRound = Math.max(1, _teInt(opts.reactionsPerRound, 1, 1));
-    const curRxSpent = Math.max(0, _teInt(pc.turnEconomy.reactionsSpentThisRound, (pc.turnEconomy.reactionUsed || nextSession.reactionUsed) ? 1 : 0));
-    if (curRxSpent >= reactionsPerRound) {
-      return { ok: false, blockedReason: "Reaction already spent", nextSession };
-    }
-    const spentRx = spendActorTurnSlotPure(pc.turnEconomy, "reaction", {
-      turnStamp: "pc:" + _teInt(pc.turnSeq, 1, 1),
-      reactionsPerRound
-    });
-    if (!spentRx || !spentRx.ok) {
-      return { ok: false, blockedReason: spentRx?.reason || "Reaction unavailable", nextSession };
-    }
-    pc.turnEconomy = spentRx.turnEconomy;
-    nextSession.reactionUsed = Boolean(spentRx.turnEconomy.reactionUsed);
+  if (requiresSurprised && !effectiveSurprised) {
+    return {
+      ok: false,
+      blockedReason: "Only usable when Surprised",
+      nextSession
+    };
   }
 
-  // Spend point pool or linked resource
+  // Canonical resource pool lookup for sufficiency, threshold & spend routing
+  const resList = profile ? (characterResources(profile, nextSession) || []) : [];
+  const findResPool = (idOrPool, fallbackName = "") => _teFindInitiativeResourcePool(resList, idOrPool, fallbackName);
+
+  // Validate pool presence, thresholds, and sufficiency before mutating Reaction or resources
+  const namedPoolKind = trigger.pointPool ? String(trigger.pointPool).trim().toLowerCase() : "";
+  const isNamedPool = namedPoolKind === "force" || namedPoolKind === "tech" || namedPoolKind === "superiority" || namedPoolKind === "focus" || namedPoolKind === "rage";
+  const resolvedPool = namedPoolKind
+    ? findResPool(namedPoolKind)
+    : (trigger.resourceId ? findResPool(trigger.resourceId, trigger.name || "") : null);
+
+  if (isNamedPool && !resolvedPool) {
+    return { ok: false, blockedReason: "No " + namedPoolKind + " pool", nextSession };
+  }
+  if (resolvedPool) {
+    const thresholdErr = _teCheckInitiativePoolThresholds(trigger, grant, _teInt(resolvedPool.value, 0, 0));
+    if (thresholdErr) {
+      return { ok: false, blockedReason: thresholdErr, nextSession };
+    }
+  }
+  if (namedPoolKind && Number(trigger.pointCost) > 0) {
+    const amt = Math.max(1, _teInt(trigger.pointCost, 1, 1));
+    if (resolvedPool && _teInt(resolvedPool.value, 0, 0) < amt) {
+      return {
+        ok: false,
+        blockedReason: "Needs " + amt + " " + namedPoolKind + " (" + _teInt(resolvedPool.value, 0, 0) + " left)",
+        nextSession
+      };
+    }
+  } else if (trigger.resourceId) {
+    const amt = Math.max(1, _teInt(trigger.costAmount ?? grant?.cost?.amount, 1, 1));
+    if (resolvedPool && _teInt(resolvedPool.value, 0, 0) < amt) {
+      return {
+        ok: false,
+        blockedReason: amt > 1 ? ("Needs " + amt + " uses (" + _teInt(resolvedPool.value, 0, 0) + " left)") : "No uses remaining",
+        nextSession
+      };
+    }
+  }
+
+  // Spend Reaction if trigger requires a reaction
+  if (trigger.isReaction) {
+    if (pc?.turnEconomy) {
+      const reactionsPerRound = Math.max(1, _teInt(opts.reactionsPerRound, 1, 1));
+      const curRxSpent = Math.max(0, _teInt(pc.turnEconomy.reactionsSpentThisRound, (pc.turnEconomy.reactionUsed || nextSession.reactionUsed) ? 1 : 0));
+      if (curRxSpent >= reactionsPerRound) {
+        return { ok: false, blockedReason: "Reaction already spent", nextSession };
+      }
+      const spentRx = spendActorTurnSlotPure(pc.turnEconomy, "reaction", {
+        turnStamp: "pc:" + _teInt(pc.turnSeq, 1, 1),
+        reactionsPerRound
+      });
+      if (!spentRx || !spentRx.ok) {
+        return { ok: false, blockedReason: spentRx?.reason || "Reaction unavailable", nextSession };
+      }
+      pc.turnEconomy = spentRx.turnEconomy;
+      nextSession.reactionUsed = Boolean(spentRx.turnEconomy.reactionUsed);
+    } else {
+      if (nextSession.reactionUsed) {
+        return { ok: false, blockedReason: "Reaction already spent", nextSession };
+      }
+      nextSession.reactionUsed = true;
+    }
+  }
+
+  // Spend point pool or canonical linked resource
   if (trigger.pointPool && Number(trigger.pointCost) > 0) {
-    const poolKind = String(trigger.pointPool).toLowerCase();
+    const poolKind = String(trigger.pointPool).trim().toLowerCase();
     const amt = Math.max(1, _teInt(trigger.pointCost, 1, 1));
     if (poolKind === "force") {
       spendForcePoints(nextSession, amt, 0, profile);
@@ -1333,14 +1556,24 @@ function executeActorInitiativeTriggerPure(profile, session, trigger, opts = {})
       spendTechPoints(nextSession, amt, 0, profile);
     } else if (poolKind === "superiority") {
       nextSession.superiorityUsed = (Number(nextSession.superiorityUsed) || 0) + amt;
+    } else if (poolKind === "focus") {
+      // Canonical Focus storage in rules.js:focusStats() is session.spent.focus
+      nextSession.spent = nextSession.spent || {};
+      nextSession.spent.focus = (Number(nextSession.spent.focus) || 0) + amt;
+    } else if (poolKind === "rage") {
+      // Canonical Rage storage in rules.js:characterResources() is session.spent.rage
+      nextSession.spent = nextSession.spent || {};
+      nextSession.spent.rage = (Number(nextSession.spent.rage) || 0) + amt;
     } else {
       nextSession.spent = nextSession.spent || {};
       nextSession.spent[poolKind] = (Number(nextSession.spent[poolKind]) || 0) + amt;
     }
   } else if (trigger.resourceId) {
     const amt = Math.max(1, _teInt(trigger.costAmount ?? grant?.cost?.amount, 1, 1));
+    const poolObj = findResPool(trigger.resourceId);
+    const spendKey = (poolObj && poolObj.id) ? poolObj.id : String(trigger.resourceId);
     nextSession.spent = nextSession.spent || {};
-    nextSession.spent[trigger.resourceId] = (Number(nextSession.spent[trigger.resourceId]) || 0) + amt;
+    nextSession.spent[spendKey] = (Number(nextSession.spent[spendKey]) || 0) + amt;
   }
 
   const appliedTargets = [];
@@ -3503,6 +3736,8 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
     prompts = collectActorInitiativeTriggers(profile, nextSession, {
       round: 1,
       hasActedInCombat: false,
+      initialPhase,
+      surprised: isSurprised,
       includeFirstTurn: initialPhase === "onTurn"
     });
 
@@ -3690,6 +3925,8 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
       const firstTurnPrompts = collectActorInitiativeTriggers(profile, nextSession, {
         round: 1,
         hasActedInCombat: false,
+        initialPhase: "onTurn",
+        surprised: Boolean(nextSession.playerCombat?.surprised),
         includeFirstTurn: true
       }).filter(t => t && t.event === "onFirstTurn" && (!t.id || !prevDismissed.has(String(t.id))));
       prompts = [...firstTurnPrompts, ...startTurnPrompts];

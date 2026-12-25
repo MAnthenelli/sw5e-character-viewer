@@ -1191,7 +1191,8 @@ function createDefaultGmTurnEconomy(reactionUsed = false) {
     dashCount: 0,
     dashed: false,
     movementUsedFeet: 0,
-    lairActionUsed: false
+    lairActionUsed: false,
+    helpAdvantage: null
   };
 }
 
@@ -1218,6 +1219,9 @@ function normalizeGmTurnEconomy(raw, fallbackReactionUsed = false) {
   const objectInteractionCount = _gmNormalizeInt(src.objectInteractionCount, src.objectInteractionUsed ? 1 : 0, 0);
   const objectInteractionUsed = Boolean(src.objectInteractionUsed || objectInteractionCount > 0);
   const dashCount = _gmNormalizeInt(src.dashCount, src.dashed ? 1 : 0, 0);
+  const helpAdvantage = typeof normalizeHelpAdvantage === "function"
+    ? normalizeHelpAdvantage(src.helpAdvantage)
+    : null;
   const out = {
     actionsSpent,
     extraActionsGranted,
@@ -1240,7 +1244,8 @@ function normalizeGmTurnEconomy(raw, fallbackReactionUsed = false) {
     dashCount,
     dashed: dashCount > 0,
     movementUsedFeet: _gmNormalizeInt(src.movementUsedFeet, 0, 0),
-    lairActionUsed: Boolean(src.lairActionUsed)
+    lairActionUsed: Boolean(src.lairActionUsed),
+    helpAdvantage
   };
   if (_gmIsPlainObj(src.freeObjectInteractionsUsed)) {
     const cleanFreeOi = {};

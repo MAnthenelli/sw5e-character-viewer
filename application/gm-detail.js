@@ -416,25 +416,30 @@ function triggerAndLaunchGmReadiedAction(combatantId, triggerEl = null, opts = {
   if (!combatantId || typeof triggerGmReadiedAction !== "function") return null;
   const enc = (typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null) || opts.encounter || null;
   const encId = opts.encounterId || enc?.id || null;
-  const res = triggerGmReadiedAction(combatantId, { encounterId: encId });
-  if (!res || !res.ok) {
-    if (res?.dissipatedReadiedPower) {
+  const valid = (enc && typeof validateGmReadiedActionTriggerPure === "function")
+    ? validateGmReadiedActionTriggerPure(enc, combatantId)
+    : null;
+  if (valid && !valid.ok) {
+    if (valid.reason === "readied-power-concentration-lost") {
+      // Clear dissipated readied power immediately and notify
+      const clearRes = triggerGmReadiedAction(combatantId, { encounterId: encId });
       if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
       else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+      if (typeof _syncHostTopBarAndFeedback === "function") {
+        _syncHostTopBarAndFeedback(clearRes?.blockedReason || valid.blockedReason || "Concentration on the readied power was lost; the power dissipated.");
+      }
+      return clearRes;
     }
     if (typeof _syncHostTopBarAndFeedback === "function") {
-      _syncHostTopBarAndFeedback(res?.blockedReason || "Cannot trigger readied action.");
+      _syncHostTopBarAndFeedback(valid.blockedReason || "Cannot trigger readied action.");
     }
-    return res;
+    return valid;
   }
-
-  if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
-  else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
 
   const liveEnc = (typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null) || enc;
   const actor = (Array.isArray(liveEnc?.combatants) ? liveEnc.combatants : []).find(c => c && c.id === combatantId) || null;
-  const actorName = res.combatantName || actor?.name || "Combatant";
-  const ra = res.triggeredAction || {};
+  const actorName = valid?.combatantName || actor?.name || "Combatant";
+  const ra = valid?.readiedAction || actor?.readiedAction || actor?.turnEconomy?.readiedAction || {};
   const kind = String(ra.kind || "").trim().toLowerCase();
   const trigTxt = String(ra.trigger || "").trim();
 
@@ -445,12 +450,14 @@ function triggerAndLaunchGmReadiedAction(combatantId, triggerEl = null, opts = {
       trigger: triggerEl,
       skipTurnSlotSpend: true,
       readiedRelease: true,
+      readiedReleaseDeferred: true,
+      readiedActionSnapshot: ra,
       readiedTrigger: trigTxt
     });
     if (typeof _syncHostTopBarAndFeedback === "function") {
-      _syncHostTopBarAndFeedback(actorName + " triggered readied " + (wepSpec.name || "Weapon Attack") + " (Reaction spent; single attack only).");
+      _syncHostTopBarAndFeedback(actorName + " readied " + (wepSpec.name || "Weapon Attack") + " — Reaction will be spent on confirm.");
     }
-    return res;
+    return { ok: true, deferred: true, triggeredAction: ra, combatantId, combatantName: actorName };
   }
 
   if (kind === "power") {
@@ -464,6 +471,8 @@ function triggerAndLaunchGmReadiedAction(combatantId, triggerEl = null, opts = {
         encounterId: liveEnc?.id || encId,
         powerName: ra.powerName || ra.actionName || "",
         readiedRelease: true,
+        readiedReleaseDeferred: true,
+        readiedActionSnapshot: ra,
         powerPreSpent: true,
         lockedLevel: Number.isFinite(Number(ra.castLevel)) ? Math.max(0, Math.trunc(Number(ra.castLevel))) : 0,
         skipTurnSlotSpend: true,
@@ -471,9 +480,9 @@ function triggerAndLaunchGmReadiedAction(combatantId, triggerEl = null, opts = {
       }
     );
     if (typeof _syncHostTopBarAndFeedback === "function") {
-      _syncHostTopBarAndFeedback(actorName + " triggered readied power: " + (ra.powerName || ra.actionName || "Power") + " (Reaction spent; pre-spent).");
+      _syncHostTopBarAndFeedback(actorName + " readied power: " + (ra.powerName || ra.actionName || "Power") + " — Reaction will be spent on confirm.");
     }
-    return res;
+    return { ok: true, deferred: true, triggeredAction: ra, combatantId, combatantName: actorName };
   }
 
   if (kind === "actiongrant") {
@@ -509,9 +518,20 @@ function triggerAndLaunchGmReadiedAction(combatantId, triggerEl = null, opts = {
         trigger: triggerEl,
         skipTurnSlotSpend: true,
         readiedRelease: true,
+        readiedReleaseDeferred: true,
+        readiedActionSnapshot: ra,
         readiedTrigger: trigTxt
       });
-    } else if (typeof executeGmCapabilityAction === "function") {
+      return { ok: true, deferred: true, triggeredAction: ra, combatantId, combatantName: actorName };
+    }
+    const res = triggerGmReadiedAction(combatantId, { encounterId: encId });
+    if (!res || !res.ok) {
+      if (typeof _syncHostTopBarAndFeedback === "function") {
+        _syncHostTopBarAndFeedback(res?.blockedReason || "Cannot trigger readied action.");
+      }
+      return res;
+    }
+    if (typeof executeGmCapabilityAction === "function") {
       const capRes = executeGmCapabilityAction(combatantId, capSpec, {
         encounterId: liveEnc?.id || encId,
         zone: "reaction",
@@ -536,8 +556,17 @@ function triggerAndLaunchGmReadiedAction(combatantId, triggerEl = null, opts = {
         zone: "reaction",
         skipSlotSpend: true,
         readiedRelease: true,
+        readiedReleaseDeferred: true,
+        readiedActionSnapshot: ra,
         readiedTrigger: trigTxt
       });
+      return { ok: true, deferred: true, triggeredAction: ra, combatantId, combatantName: actorName };
+    }
+    const res = triggerGmReadiedAction(combatantId, { encounterId: encId });
+    if (!res || !res.ok) {
+      if (typeof _syncHostTopBarAndFeedback === "function") {
+        _syncHostTopBarAndFeedback(res?.blockedReason || "Cannot trigger readied action.");
+      }
       return res;
     }
     let stdRes = null;
@@ -566,8 +595,11 @@ function triggerAndLaunchGmReadiedAction(combatantId, triggerEl = null, opts = {
     return res;
   }
 
+  const res = triggerGmReadiedAction(combatantId, { encounterId: encId });
+  if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+  else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
   if (typeof _syncHostTopBarAndFeedback === "function") {
-    _syncHostTopBarAndFeedback(actorName + " triggered readied action: " + (ra.actionName || "Action") + " (Reaction spent).");
+    _syncHostTopBarAndFeedback(res?.ok ? (actorName + " triggered readied action: " + (ra.actionName || "Action") + " (Reaction spent).") : (res?.blockedReason || "Cannot trigger readied action."));
   }
   return res;
 }
@@ -579,6 +611,7 @@ function _gmDetOpenCastDialogForCombatant(combatantId, combatantName, zone, powe
     const adapter = createGmCastActorAdapter(combatantId, {
       encounterId: castExtra.encounterId || null,
       skipTurnSlotSpend: Boolean(castExtra.skipTurnSlotSpend || castExtra.readiedRelease),
+      commitDeferredReadiedAction: Boolean(castExtra.readiedReleaseDeferred),
       onAfterCast(meta) {
         if (Number(castExtra.parentLegendaryCost) > 0 && typeof spendGmCombatantLegendaryAction === "function") {
           spendGmCombatantLegendaryAction(combatantId, Number(castExtra.parentLegendaryCost), {
@@ -3003,6 +3036,7 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
                       isDroid: Boolean(ce?.profile && isDroidOrConstruct(ce.profile))
                     };
                   });
+                const iuPreActId = useBtn.closest(".swAction")?.dataset?.preselectedActivityId || "";
                 ensureItemUsageLoaded().then(() => {
                   if (typeof openItemUsageModal === "function") {
                     openItemUsageModal(iuItem.id || iuItem, {
@@ -3013,7 +3047,8 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
                       getTurnEconomy: iuAdapter?.getTurnEconomy,
                       hostUndo: iuAdapter?.undo,
                       combatantId: tActorId,
-                      encounterTargets: iuEncTargets
+                      encounterTargets: iuEncTargets,
+                      ...(iuPreActId ? { preselectedActivityId: iuPreActId } : {})
                     });
                   }
                 });
@@ -7162,6 +7197,7 @@ function _gmDetBuildGuidedModel(state, encounter) {
     rangedInMelee: Boolean(state.rangedInMelee),
     flanking: Boolean(state.flanking),
     spendInspiration: Boolean(state.spendInspiration),
+    useHelpAdvantage: Boolean(state.useHelpAdvantage),
     nonLethal: Boolean(state.nonLethal),
     fireMode: state.fireMode || undefined,
     gunningTradeoff: Boolean(state.gunningTradeoff),
@@ -7398,6 +7434,9 @@ function _gmDetCreateTargetPickerState(encounter, actorId, actionSpec, opts = {}
     rangedInMelee: Boolean(opts.rangedInMelee),
     flanking: Boolean(opts.flanking),
     spendInspiration: Boolean(opts.spendInspiration),
+    useHelpAdvantage: Boolean(opts.useHelpAdvantage),
+    specialMeleeMode: String(opts.specialMeleeMode || ""),
+    specialMeleeOutcome: String(opts.specialMeleeOutcome || ""),
     nonLethal: Boolean(opts.nonLethal),
     activeStep: String(opts.activeStep || ""),
     fireMode: opts.fireMode || resolvedSpec.activeFireMode || "",
@@ -7429,6 +7468,8 @@ function _gmDetCreateTargetPickerState(encounter, actorId, actionSpec, opts = {}
     detonationMode: initialDetonationMode,
     skipTurnSlotSpend: Boolean(opts.skipTurnSlotSpend || opts.readiedRelease),
     readiedRelease: Boolean(opts.readiedRelease),
+    readiedReleaseDeferred: Boolean(opts.readiedReleaseDeferred),
+    readiedActionSnapshot: opts.readiedActionSnapshot || null,
     readiedTrigger: String(opts.readiedTrigger || "").trim(),
     spendReaction: !(opts.skipTurnSlotSpend || opts.readiedRelease) && (resolvedSpec.zone || spec.zone) === "reaction",
     spendLegendary: Number(resolvedSpec.legendaryCost ?? spec.legendaryCost) > 0,
@@ -8207,6 +8248,7 @@ function _gmBuildActionSpecFromState(state, encounter = null) {
     rangedInMelee: Boolean(state.rangedInMelee),
     flanking: Boolean(state.flanking),
     spendInspiration: Boolean(state.spendInspiration),
+    useHelpAdvantage: Boolean(state.useHelpAdvantage),
     nonLethal: Boolean(state.nonLethal),
     perTargetOutcomes: Object.assign({}, resolved?.perTargetOutcomes || state.perTargetOutcomes || {}),
     perTargetOnHitSaveOutcomes: (state.perTargetOnHitSaveOutcomes && typeof state.perTargetOnHitSaveOutcomes === "object" && Object.keys(state.perTargetOnHitSaveOutcomes).length)
@@ -9500,6 +9542,7 @@ function _gmDetEvaluateModalState(state, encounter) {
     rangedInMelee: Boolean(state.rangedInMelee),
     flanking: Boolean(state.flanking),
     spendInspiration: Boolean(state.spendInspiration),
+    useHelpAdvantage: Boolean(state.useHelpAdvantage),
     nonLethal: Boolean(state.nonLethal),
     damageOverrideAmount: state.useManualAmount && effectiveMode !== "heal"
       ? Math.max(0, Math.trunc(Number(state.amount) || 0))
@@ -10180,6 +10223,9 @@ function _renderGmActionResolutionModalInner(encounter = null) {
   const actorEvalCtx = actorCombatant && typeof buildGmActorEvalContext === "function" ? buildGmActorEvalContext(actorCombatant, liveEnc) : null;
   const actorCanSpendInsp = Boolean(actorEvalCtx && canSpendInspiration(actorEvalCtx.profile, actorEvalCtx.session));
   if (!actorCanSpendInsp && st.spendInspiration) st.spendInspiration = false;
+  const actorHelpAdv = actorCombatant?.turnEconomy?.helpAdvantage || null;
+  const actorCanUseHelpAdv = Boolean(actorHelpAdv && actorHelpAdv.kind === "weaponAttack" && !actorHelpAdv.consumed);
+  if (!actorCanUseHelpAdv && st.useHelpAdvantage) st.useHelpAdvantage = false;
   const actorEcon = actorCombatant && typeof resolveGmTurnActionEconomy === "function"
     ? resolveGmTurnActionEconomy(actorCombatant, null, { encounter: liveEnc })
     : null;
@@ -12057,7 +12103,9 @@ function _renderGmActionResolutionModalInner(encounter = null) {
     });
 
     const canGmInspireHere = Boolean(isAttackStep && actorCanSpendInsp);
-    if (tacticalDefs.length > 0 || canGmInspireHere) {
+    const canGmHelpAdvHere = Boolean(isAttackStep && actorCanUseHelpAdv);
+    const canGmSpecialMeleeHere = Boolean(isAttackStep && isMeleeAtk && !isPowerAtk && (spec.zone === "action" || !spec.zone) && typeof buildSpecialMeleeAttackInfo === "function" && actorEvalCtx);
+    if (tacticalDefs.length > 0 || canGmInspireHere || canGmHelpAdvHere || canGmSpecialMeleeHere) {
       const tacticalBtns = tacticalDefs.map(def => {
         const active = Boolean(st[def.key]);
         const btn = _gmDetEl("button", {
@@ -12073,6 +12121,21 @@ function _renderGmActionResolutionModalInner(encounter = null) {
         });
         return btn;
       });
+      if (canGmHelpAdvHere) {
+        const helpAdvActive = Boolean(st.useHelpAdvantage);
+        const helpBtn = _gmDetEl("button", {
+          type: "button",
+          className: "gmTacticalChip" + (helpAdvActive ? " is-active" : ""),
+          "aria-pressed": String(helpAdvActive),
+          "data-gm-use-help-advantage": "true"
+        }, "Use Help Advantage");
+        helpBtn.addEventListener("click", () => {
+          st.useHelpAdvantage = !st.useHelpAdvantage;
+          st.lastOutcome = null;
+          rerenderModal();
+        });
+        tacticalBtns.unshift(helpBtn);
+      }
       if (canGmInspireHere) {
         const inspActive = Boolean(st.spendInspiration);
         const inspBtn = _gmDetEl("button", {
@@ -12089,15 +12152,109 @@ function _renderGmActionResolutionModalInner(encounter = null) {
         tacticalBtns.unshift(inspBtn);
       }
 
+      const stripChildren = [
+        _gmDetEl("span", { className: "gmTacticalLabel" }, "Tactical"),
+        _gmDetEl("div", { className: "gmTacticalChipGroup" }, tacticalBtns)
+      ];
+
+      if (canGmSpecialMeleeHere) {
+        const spInfo = buildSpecialMeleeAttackInfo(actorEvalCtx.profile, actorEvalCtx.session, {
+          spendInspiration: Boolean(st.spendInspiration),
+          helpAdvLabel: st.useHelpAdvantage ? "Help" : ""
+        });
+        const spBtns = spInfo.modes.map(m => {
+          const active = st.specialMeleeMode === m.id;
+          const b = _gmDetEl("button", {
+            type: "button",
+            className: "gmTacticalChip" + (active ? " is-active" : ""),
+            "aria-pressed": String(active),
+            "data-gm-special-melee": m.id
+          }, m.label);
+          b.addEventListener("click", () => {
+            if (st.specialMeleeMode === m.id) {
+              st.specialMeleeMode = "";
+              st.specialMeleeOutcome = "";
+            } else {
+              st.specialMeleeMode = m.id;
+              st.specialMeleeOutcome = "";
+            }
+            rerenderModal();
+          });
+          return b;
+        });
+        stripChildren.push(_gmDetEl("span", { className: "gmTacticalLabel" }, "Special Melee"));
+        stripChildren.push(_gmDetEl("div", { className: "gmTacticalChipGroup", "data-gm-special-melee-group": "true" }, spBtns));
+
+        if (st.specialMeleeMode) {
+          const selMode = spInfo.modes.find(m => m.id === st.specialMeleeMode) || spInfo.modes[0];
+          const needsFreeHand = Boolean(selMode.requiresFreeHand);
+          const handBlocked = needsFreeHand && !spInfo.hasFreeHand;
+          const spDetailNodes = [
+            _gmDetEl("div", { className: "actionGroupOptionSummary" },
+              spInfo.skillLabel + " " + spInfo.checkDisplay + " · Target size ≤ " + spInfo.maxTargetSize + " · " + selMode.resultNote
+            )
+          ];
+          if (handBlocked) {
+            spDetailNodes.push(_gmDetEl("span", { className: "actionReqPill is-weapon-unusable" }, "Requires 1 free hand"));
+          }
+          const outBtns = [["succeeded", "Succeeded"], ["failed", "Failed"]].map(([val, lbl]) => {
+            const active = st.specialMeleeOutcome === val;
+            const ob = _gmDetEl("button", {
+              type: "button",
+              className: "gmTacticalChip" + (active ? " is-active" : ""),
+              "aria-pressed": String(active),
+              "data-gm-special-melee-outcome": val
+            }, lbl);
+            ob.addEventListener("click", () => {
+              st.specialMeleeOutcome = val;
+              rerenderModal();
+            });
+            return ob;
+          });
+          const applySpBtn = _gmDetEl("button", {
+            type: "button",
+            className: "gmPrimaryBtn",
+            "data-gm-special-melee-apply": "true",
+            disabled: !st.specialMeleeOutcome || handBlocked || !st.selectedTargetIds.length
+          }, st.specialMeleeOutcome ? ("Apply " + selMode.label + " (" + (st.specialMeleeOutcome === "succeeded" ? "Succeeded" : "Failed") + ")") : "Select Succeeded or Failed");
+          applySpBtn.addEventListener("click", () => {
+            if (!st.specialMeleeOutcome || handBlocked || !st.selectedTargetIds.length) return;
+            const tgtId = st.selectedTargetIds[0];
+            const outKey = st.specialMeleeOutcome === "succeeded" ? "success" : "fail";
+            const callOpts = {
+              encounterId: liveEnc.id,
+              outcome: outKey,
+              ...(st.skipTurnSlotSpend ? { skipSlotSpend: true } : {}),
+              ...(st.spendInspiration && actorCanSpendInsp ? { spendInspiration: true } : {}),
+              ...(st.useHelpAdvantage && actorCanUseHelpAdv ? { useHelpAdvantage: true } : {}),
+              ...(st.readiedReleaseDeferred ? { commitDeferredReadiedAction: true } : {})
+            };
+            const spRes = st.specialMeleeMode === "grapple"
+              ? performGmGrapple(st.actorId, tgtId, callOpts)
+              : performGmShoveTrip(st.actorId, tgtId, Object.assign({}, callOpts, { mode: st.specialMeleeMode === "shove" ? "shove" : "trip", method: "contest" }));
+            if (spRes && spRes.ok) {
+              st.spendInspiration = false;
+              st.useHelpAdvantage = false;
+              st.readiedReleaseDeferred = false;
+              if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+              else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+              if (typeof _syncHostTopBarAndFeedback === "function") {
+                _syncHostTopBarAndFeedback(actorCombatant.name + " used " + selMode.label + " (" + (outKey === "success" ? "Succeeded" : "Failed") + ").");
+              }
+              closeGmActionResolutionModal({ restoreFocus: true });
+            }
+          });
+          spDetailNodes.push(_gmDetEl("div", { className: "gmTacticalChipGroup", role: "group", "aria-label": "Special melee outcome" }, [...outBtns, applySpBtn]));
+          stripChildren.push(_gmDetEl("div", { className: "auditCard", "data-gm-special-melee-panel": st.specialMeleeMode }, spDetailNodes));
+        }
+      }
+
       step1TacticalStripEl = _gmDetEl("div", {
         className: "gmModalTacticalStrip",
         role: "group",
         "aria-label": "Tactical modifiers",
         "data-gm-tactical-strip": "true"
-      }, [
-        _gmDetEl("span", { className: "gmTacticalLabel" }, "Tactical"),
-        _gmDetEl("div", { className: "gmTacticalChipGroup" }, tacticalBtns)
-      ]);
+      }, stripChildren);
     }
   }
 
@@ -13819,6 +13976,8 @@ function _renderGmActionResolutionModalInner(encounter = null) {
     const supCost = Math.max(0, Number(liveGuided?.step2?.roll?.superiorityDiceCost) || 0);
     if (supCost > 0) actorSpend.superiorityDice = (Number(actorSpend.superiorityDice) || 0) + supCost;
     if (isAttackStep && actorCanSpendInsp && st.spendInspiration) actorSpend.spendInspiration = true;
+    if (isAttackStep && actorCanUseHelpAdv && st.useHelpAdvantage) actorSpend.useHelpAdvantage = true;
+    if (st.readiedReleaseDeferred) actorSpend.commitDeferredReadiedAction = true;
     if (st.markActed) actorSpend.acted = true;
     const liveSpec = liveGuided?.spec || spec;
     const livePlan = liveSpec.resourcePlan || null;
@@ -13950,6 +14109,8 @@ function _renderGmActionResolutionModalInner(encounter = null) {
       st.rerollRequiredById = {};
       st.step1AcBonusById = {};
       st.spendInspiration = false;
+      st.useHelpAdvantage = false;
+      st.readiedReleaseDeferred = false;
       const missOutcome = isFastMissCommit || allMissedOrZero;
       if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
       else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
@@ -14623,6 +14784,33 @@ function _createGmStandardActionExecuteContext(combatantIdOrGetter, encounter, o
       const evalCtx = typeof buildGmActorEvalContext === "function" ? buildGmActorEvalContext(actor, enc) : null;
       return resolveGmTurnActionEconomy(actor, evalCtx, { encounter: enc });
     },
+    commitReadyAction(spec) {
+      const { actor, enc } = resolveActorAndEnc();
+      if (!actor || !enc || typeof setGmReadiedAction !== "function") return null;
+      const res = setGmReadiedAction(actor.id, spec, { encounterId: enc.id });
+      if (res && res.ok) {
+        if (typeof _syncHostTopBarAndFeedback === "function") {
+          _syncHostTopBarAndFeedback(actor.name + " readied " + (spec?.actionName || "an action") + ".");
+        }
+        if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+        else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+      }
+      return res;
+    },
+    grantHelpAdvantage(helpOpts = {}) {
+      const { actor, enc } = resolveActorAndEnc();
+      if (!actor || !enc || typeof grantGmHelpAdvantage !== "function") return null;
+      const res = grantGmHelpAdvantage(actor.id, Object.assign({ encounterId: enc.id }, helpOpts));
+      if (res && res.ok) {
+        if (typeof _syncHostTopBarAndFeedback === "function") {
+          const kindLbl = res.kind === "abilityCheck" ? "ability check" : "attack roll";
+          _syncHostTopBarAndFeedback(actor.name + " took the Help action (" + res.zoneSpent + " — next " + kindLbl + " has advantage).");
+        }
+        if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+        else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+      }
+      return res;
+    },
     executeAttackForgo(afOpts = {}) {
       const { actor } = resolveActorAndEnc();
       if (!actor || typeof spendGmTurnSlot !== "function") return { ok: false };
@@ -14784,6 +14972,24 @@ function _createGmStandardActionExecuteContext(combatantIdOrGetter, encounter, o
         });
         return { ok: true, delegated: "ready" };
       }
+      if (actionId === "attack" && typeof _gmResolveReadiedWeaponActionSpec === "function" && typeof openGmActionResolutionModal === "function") {
+        const wepSpec = Object.assign(
+          {},
+          _gmResolveReadiedWeaponActionSpec(actor, enc, { kind: "weapon", actionName: "" }),
+          { zone: requestedZone || "action" }
+        );
+        openGmActionResolutionModal(actor.id, wepSpec, {
+          encounterId: enc.id,
+          trigger: execOpts.trigger || null
+        });
+        return { ok: true, delegated: "attack" };
+      }
+      if ((actionId === "castPower" || actionId === "cast a power") && typeof _gmDetOpenCastDialogForCombatant === "function") {
+        _gmDetOpenCastDialogForCombatant(actor.id, actor.name, requestedZone || "action", "", execOpts.trigger || null, {
+          encounterId: enc.id
+        });
+        return { ok: true, delegated: "castPower" };
+      }
       if (actionId === "hide") {
         return openGmStandardActionModal(actor.id, "hide", {
           encounter: enc,
@@ -14930,6 +15136,8 @@ function openGmStandardActionModal(actorId, actionId, opts = {}) {
     stdReturnToMulti: opts.returnToMulti || null,
     skipSlotSpend: Boolean(opts.skipSlotSpend || opts.skipTurnSlotSpend || opts.readiedRelease),
     readiedRelease: Boolean(opts.readiedRelease),
+    readiedReleaseDeferred: Boolean(opts.readiedReleaseDeferred),
+    readiedActionSnapshot: opts.readiedActionSnapshot || null,
     readiedTrigger: String(opts.readiedTrigger || "").trim(),
     triggerEl: opts.trigger || (typeof document !== "undefined" ? document.activeElement : null)
   };
@@ -15137,7 +15345,7 @@ function _renderGmStandardActionModalContent(dlg, st, enc, rerenderModal) {
     }, st.stdHelpMode === "attack" ? "Distract Enemy" : "Aid Ally");
     confirmBtn.addEventListener("click", () => {
       if (!st.stdTargetId || !modeTargets.length || typeof performGmStandardHelp !== "function") return;
-      const res = performGmStandardHelp(actor.id, st.stdTargetId, { encounterId: enc.id, zone: st.stdZone, helpKind: st.stdHelpMode, ...(st.skipSlotSpend ? { skipSlotSpend: true } : {}), ...(st.stdLegendaryCost > 0 ? { extraLegendarySpend: { actorId: actor.id, cost: st.stdLegendaryCost } } : {}) });
+      const res = performGmStandardHelp(actor.id, st.stdTargetId, { encounterId: enc.id, zone: st.stdZone, helpKind: st.stdHelpMode, ...(st.skipSlotSpend ? { skipSlotSpend: true } : {}), ...(st.readiedReleaseDeferred ? { commitDeferredReadiedAction: true } : {}), ...(st.stdLegendaryCost > 0 ? { extraLegendarySpend: { actorId: actor.id, cost: st.stdLegendaryCost } } : {}) });
       if (res && res.ok) {
         if (typeof _syncHostTopBarAndFeedback === "function") {
           _syncHostTopBarAndFeedback(actor.name + " used Help on " + res.targetName + " (" + res.zoneSpent + ").");
@@ -15167,7 +15375,7 @@ function _renderGmStandardActionModalContent(dlg, st, enc, rerenderModal) {
     }, "Stabilize");
     confirmBtn.addEventListener("click", () => {
       if (!st.stdTargetId || !zeroHpTargets.length || typeof performGmStandardStabilize !== "function") return;
-      const res = performGmStandardStabilize(actor.id, st.stdTargetId, { encounterId: enc.id, zone: st.stdZone, ...(st.skipSlotSpend ? { skipSlotSpend: true } : {}), ...(st.stdLegendaryCost > 0 ? { extraLegendarySpend: { actorId: actor.id, cost: st.stdLegendaryCost } } : {}) });
+      const res = performGmStandardStabilize(actor.id, st.stdTargetId, { encounterId: enc.id, zone: st.stdZone, ...(st.skipSlotSpend ? { skipSlotSpend: true } : {}), ...(st.readiedReleaseDeferred ? { commitDeferredReadiedAction: true } : {}), ...(st.stdLegendaryCost > 0 ? { extraLegendarySpend: { actorId: actor.id, cost: st.stdLegendaryCost } } : {}) });
       if (res && res.ok) {
         if (typeof _syncHostTopBarAndFeedback === "function") {
           _syncHostTopBarAndFeedback(actor.name + " stabilized " + res.targetName + " (" + res.zoneSpent + ").");
@@ -15552,6 +15760,7 @@ function _renderGmStandardActionModalContent(dlg, st, enc, rerenderModal) {
         encounterId: enc.id,
         zone: st.stdZone,
         ...(st.skipSlotSpend ? { skipSlotSpend: true } : {}),
+        ...(st.readiedReleaseDeferred ? { commitDeferredReadiedAction: true } : {}),
         effectiveHighestPassivePerception: effHighestPP,
         ...(optInNote ? { hideNote: optInNote } : {}),
         ...(optInDur ? { durationSpec: optInDur } : {}),
@@ -15651,8 +15860,8 @@ function _renderGmStandardActionModalContent(dlg, st, enc, rerenderModal) {
     successBtn.addEventListener("click", () => {
       if (!canSubmit) return;
       const res = kind === "grapple"
-        ? performGmGrapple(actor.id, st.stdTargetId, { encounterId: enc.id, outcome: "success", ...(st.skipSlotSpend ? { skipSlotSpend: true } : {}) })
-        : performGmShoveTrip(actor.id, st.stdTargetId, { encounterId: enc.id, mode: st.stdShoveMode, method: st.stdShoveMethod, outcome: "success", ...(st.skipSlotSpend ? { skipSlotSpend: true } : {}) });
+        ? performGmGrapple(actor.id, st.stdTargetId, { encounterId: enc.id, outcome: "success", ...(st.skipSlotSpend ? { skipSlotSpend: true } : {}), ...(st.readiedReleaseDeferred ? { commitDeferredReadiedAction: true } : {}) })
+        : performGmShoveTrip(actor.id, st.stdTargetId, { encounterId: enc.id, mode: st.stdShoveMode, method: st.stdShoveMethod, outcome: "success", ...(st.skipSlotSpend ? { skipSlotSpend: true } : {}), ...(st.readiedReleaseDeferred ? { commitDeferredReadiedAction: true } : {}) });
       if (res && res.ok) {
         if (typeof _syncHostTopBarAndFeedback === "function") {
           const msg = kind === "grapple"
@@ -15676,8 +15885,8 @@ function _renderGmStandardActionModalContent(dlg, st, enc, rerenderModal) {
     failBtn.addEventListener("click", () => {
       if (!canSubmit) return;
       const res = kind === "grapple"
-        ? performGmGrapple(actor.id, st.stdTargetId, { encounterId: enc.id, outcome: "fail", ...(st.skipSlotSpend ? { skipSlotSpend: true } : {}) })
-        : performGmShoveTrip(actor.id, st.stdTargetId, { encounterId: enc.id, mode: st.stdShoveMode, method: st.stdShoveMethod, outcome: "fail", ...(st.skipSlotSpend ? { skipSlotSpend: true } : {}) });
+        ? performGmGrapple(actor.id, st.stdTargetId, { encounterId: enc.id, outcome: "fail", ...(st.skipSlotSpend ? { skipSlotSpend: true } : {}), ...(st.readiedReleaseDeferred ? { commitDeferredReadiedAction: true } : {}) })
+        : performGmShoveTrip(actor.id, st.stdTargetId, { encounterId: enc.id, mode: st.stdShoveMode, method: st.stdShoveMethod, outcome: "fail", ...(st.skipSlotSpend ? { skipSlotSpend: true } : {}), ...(st.readiedReleaseDeferred ? { commitDeferredReadiedAction: true } : {}) });
       if (res && res.ok) {
         if (typeof _syncHostTopBarAndFeedback === "function") {
           _syncHostTopBarAndFeedback(actor.name + "'s " + (kind === "grapple" ? "Grapple" : "Shove / Trip") + " attempt failed (" + (isReadiedStd ? "Reaction spent" : "1 Attack spent") + ").");
@@ -15707,7 +15916,7 @@ function _renderGmStandardActionModalContent(dlg, st, enc, rerenderModal) {
     }, isReadiedStd ? "Failed (Reaction spent)" : "Failed (Spend Action)");
     failBtn.addEventListener("click", () => {
       if (typeof escapeGmGrapple !== "function") return;
-      const res = escapeGmGrapple(actor.id, { encounterId: enc.id, outcome: "fail", ...(st.skipSlotSpend ? { skipSlotSpend: true } : {}) });
+      const res = escapeGmGrapple(actor.id, { encounterId: enc.id, outcome: "fail", ...(st.skipSlotSpend ? { skipSlotSpend: true } : {}), ...(st.readiedReleaseDeferred ? { commitDeferredReadiedAction: true } : {}) });
       if (res && res.ok) {
         if (typeof _syncHostTopBarAndFeedback === "function") {
           _syncHostTopBarAndFeedback(actor.name + " failed to escape grapple (" + (isReadiedStd ? "Reaction spent" : "Action spent") + ").");
@@ -15724,7 +15933,7 @@ function _renderGmStandardActionModalContent(dlg, st, enc, rerenderModal) {
     }, "Escaped (Remove Grappled)");
     okBtn.addEventListener("click", () => {
       if (typeof escapeGmGrapple !== "function") return;
-      const res = escapeGmGrapple(actor.id, { encounterId: enc.id, outcome: "success", ...(st.skipSlotSpend ? { skipSlotSpend: true } : {}) });
+      const res = escapeGmGrapple(actor.id, { encounterId: enc.id, outcome: "success", ...(st.skipSlotSpend ? { skipSlotSpend: true } : {}), ...(st.readiedReleaseDeferred ? { commitDeferredReadiedAction: true } : {}) });
       if (res && res.ok) {
         if (typeof _syncHostTopBarAndFeedback === "function") {
           _syncHostTopBarAndFeedback(actor.name + " escaped the grapple (" + (isReadiedStd ? "Reaction spent" : "Action spent") + ").");

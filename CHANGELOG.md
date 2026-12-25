@@ -1,5 +1,10 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix v2380 — v2380 (2026-12-25)
+
+- Replaced vacuous Bad Feeling spend assertion in tests/invariants/turn-economy.cjs with explicit poolId/spent/value checks.
+- Replaced 5 conditional if (btn) btn.click() guards in m8p_18c_gm_init_triggers (tests/chromium/phase7-gm-reset-gate.cjs) with unconditional enabled-button assertions.
+
 ## Audit Hotfix v2369 — v2369 (2026-12-25)
 
 - Gated isStdActionOnlyGrant() on activeSurface.hostAdapter.showInitiativeBar so GM Mode and Landing Showcase retain standalone bonus/reaction standard-action grants

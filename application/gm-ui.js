@@ -4176,11 +4176,12 @@ function renderGmInitiativeModal() {
     ? collectGmInitiativeTriggers(enc, { surpriseRuleMode })
     : { triggers: [] };
   const liveTriggers = Array.isArray(collected?.triggers) ? collected.triggers : [];
-  if (liveTriggers.length > 0 || _gmInitModalState.appliedTriggers.size > 0) {
+  const visibleTriggers = liveTriggers.filter(t => t && (t.applicable !== false || _gmInitModalState.appliedTriggers.has(t.id)));
+  if (visibleTriggers.length > 0 || _gmInitModalState.appliedTriggers.size > 0) {
     const stripRows = [];
     const seenIds = new Set();
 
-    for (const trig of liveTriggers) {
+    for (const trig of visibleTriggers) {
       seenIds.add(trig.id);
       const isApplied = _gmInitModalState.appliedTriggers.has(trig.id);
       const isSkipped = _gmInitModalState.skippedTriggerIds.has(trig.id);
@@ -4343,7 +4344,7 @@ function renderGmInitiativeModal() {
     }, [
       _gmUiEl("div", { className: "gmInitSectionHead" }, [
         _gmUiEl("h3", { className: "gmInitSectionTitle" }, "Initiative & Round 1 Triggers"),
-        _gmUiEl("span", { className: "gmTag is-acting" }, liveTriggers.filter(t => t.canAfford).length + " ready")
+        _gmUiEl("span", { className: "gmTag is-acting" }, visibleTriggers.filter(t => t.applicable !== false && t.canAfford).length + " ready")
       ]),
       _gmUiEl("div", { className: "gmInitTriggerList" }, stripRows)
     ]));

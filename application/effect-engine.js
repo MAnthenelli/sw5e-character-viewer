@@ -7179,53 +7179,165 @@ function canonicalStandardActionId(raw) {
  return normalizeStandardActionId(norm) || _BASE_ONLY_STD_ALIASES[norm] || "";
 }
 function resolveConsolidatedStandardActions(profile, session = null, opts = null) {
- const rz = String(opts?.zone || "").trim().toLowerCase(), fz = (rz === "action" || rz === "bonus" || rz === "reaction") ? rz : "";
- const recs = new Map(), skeys = new Map(), okZ = z => _CONSOLIDATED_ZONE_ORDER.includes(z);
- const ensure = (id, name, text, dz = "action") => {
-  if (!recs.has(id)) { recs.set(id, { id, name: name || id, zones: [okZ(dz) ? dz : "action"], sources: [], modifiers: [], text: text || "" }); skeys.set(id, new Set()); }
-  return recs.get(id);
- };
- const addZ = (r, z) => { if (okZ(z) && !r.zones.includes(z)) { r.zones.push(z); r.zones.sort((a, b) => _CONSOLIDATED_ZONE_ORDER.indexOf(a) - _CONSOLIDATED_ZONE_ORDER.indexOf(b)); } };
- const addS = (r, lbl, z, src) => {
-  const L = String(lbl || "Feature").trim() || "Feature", Z = okZ(z) ? z : "action", S = src && typeof src === "object" ? src : null;
-  const k = [normalizeName(L), Z, normalizeName(S?.kind || ""), normalizeName(S?.name || "")].join("|"), seen = skeys.get(r.id);
-  if (!seen.has(k)) { seen.add(k); r.sources.push({ label: L, zone: Z, source: S }); }
- };
- const mergeM = (r, mods) => {
-  if (!Array.isArray(mods) || !mods.length) return;
-  const seen = new Set(r.modifiers.map(m => normalizeName(m?.label) + "|" + normalizeName(m?.text)));
-  for (const m of mods) if (m?.text) { const mk = normalizeName(m.label) + "|" + normalizeName(m.text); if (!seen.has(mk)) { seen.add(mk); r.modifiers.push(m); } }
- };
- const out = () => { const all = [...recs.values()]; return !fz ? all : fz === "action" ? all.filter(r => r.zones.includes("action") && r.id !== "attack" && r.id !== "castPower") : all.filter(r => r.zones.includes(fz)); };
- for (const d of SW5E_BASE_ACTION_DEFS.action) {
-  if (d.id === "grapple & shove") { ensure("grapple", "Grapple", "Replace one melee attack with a **Grapple** (Athletics contested by target's Athletics or Acrobatics)."); ensure("shove", "Shove", "Replace one melee attack with a **Shove** (Athletics contested to knock prone or push 5 ft)."); }
-  else ensure(canonicalStandardActionId(d.id) || d.id, d.name, d.text);
- }
- if (fz === "bonus" || fz === "reaction") for (const d of SW5E_BASE_ACTION_DEFS[fz]) ensure(d.id, d.name, d.text, fz);
- if (!profile && !session) return out();
- const expand = raw => { const k = String(raw || "").trim().toLowerCase().replace(/\s+/g, " "); if (k === "grapple & shove" || k === "grapple/shove") return ["grapple", "shove"]; const c = canonicalStandardActionId(raw) || _canonicalBaseActionId(raw); return c ? [c] : []; };
- const econ = resolveActionEconomyInfo(profile, session);
- for (const it of (econ?.action || [])) for (const cid of expand(it.id)) mergeM(recs.get(cid) || ensure(cid, it.name, it.text), it.modifiers);
- if (fz === "bonus" || fz === "reaction") for (const it of (econ?.[fz] || [])) for (const cid of expand(it.id)) { const r = recs.get(cid); if (r) mergeM(r, it.modifiers); }
- const ingest = (up, z) => {
-  const cids = expand(up?.id); if (!cids.length) return;
-  const def = _baseActionDefById(up.id);
-  for (const cid of cids) {
-   const r = recs.get(cid) || ensure(cid, up.name || def?.name || cid, def?.text || ""); addZ(r, z);
-   for (const g of (Array.isArray(up.grantedBy) ? up.grantedBy : [])) addS(r, g?.label || "Feature", z, g?.source || null);
-   for (const ei of (econ?.[z] || [])) if (expand(ei.id).includes(cid)) mergeM(r, ei.modifiers);
+  const rawZone = String(opts?.zone || "").trim().toLowerCase();
+  const filterZone = (rawZone === "action" || rawZone === "bonus" || rawZone === "reaction") ? rawZone : "";
+  const records = new Map();
+  const sourceKeysById = new Map();
+  const isValidZone = zone => _CONSOLIDATED_ZONE_ORDER.includes(zone);
+
+  const ensureRecord = (id, name, text, defaultZone = "action") => {
+    if (!records.has(id)) {
+      const initialZone = isValidZone(defaultZone) ? defaultZone : "action";
+      records.set(id, {
+        id,
+        name: name || id,
+        zones: [initialZone],
+        sources: [],
+        modifiers: [],
+        text: text || ""
+      });
+      sourceKeysById.set(id, new Set());
+    }
+    return records.get(id);
+  };
+
+  const addZone = (record, zone) => {
+    if (!isValidZone(zone) || record.zones.includes(zone)) return;
+    record.zones.push(zone);
+    record.zones.sort((a, b) => _CONSOLIDATED_ZONE_ORDER.indexOf(a) - _CONSOLIDATED_ZONE_ORDER.indexOf(b));
+  };
+
+  const addSource = (record, label, zone, source) => {
+    const cleanLabel = String(label || "Feature").trim() || "Feature";
+    const cleanZone = isValidZone(zone) ? zone : "action";
+    const cleanSource = source && typeof source === "object" ? source : null;
+    const dedupeKey = [
+      normalizeName(cleanLabel),
+      cleanZone,
+      normalizeName(cleanSource?.kind || ""),
+      normalizeName(cleanSource?.name || "")
+    ].join("|");
+    const seen = sourceKeysById.get(record.id);
+    if (!seen.has(dedupeKey)) {
+      seen.add(dedupeKey);
+      record.sources.push({ label: cleanLabel, zone: cleanZone, source: cleanSource });
+    }
+  };
+
+  const mergeModifiers = (record, mods) => {
+    if (!Array.isArray(mods) || !mods.length) return;
+    const seen = new Set(record.modifiers.map(mod => normalizeName(mod?.label) + "|" + normalizeName(mod?.text)));
+    for (const mod of mods) {
+      if (!mod?.text) continue;
+      const modKey = normalizeName(mod.label) + "|" + normalizeName(mod.text);
+      if (!seen.has(modKey)) {
+        seen.add(modKey);
+        record.modifiers.push(mod);
+      }
+    }
+  };
+
+  const finalizeOutput = () => {
+    const all = [...records.values()];
+    if (!filterZone) return all;
+    if (filterZone === "action") {
+      return all.filter(rec => rec.zones.includes("action") && rec.id !== "attack" && rec.id !== "castPower");
+    }
+    return all.filter(rec => rec.zones.includes(filterZone));
+  };
+
+  for (const def of SW5E_BASE_ACTION_DEFS.action) {
+    if (def.id === "grapple & shove") {
+      ensureRecord(
+        "grapple",
+        "Grapple",
+        "Replace one melee attack with a **Grapple** (Athletics contested by target's Athletics or Acrobatics)."
+      );
+      ensureRecord(
+        "shove",
+        "Shove",
+        "Replace one melee attack with a **Shove** (Athletics contested to knock prone or push 5 ft)."
+      );
+    } else {
+      ensureRecord(canonicalStandardActionId(def.id) || def.id, def.name, def.text);
+    }
   }
- };
- for (const up of (econ?.bonusUpgrades || [])) ingest(up, "bonus");
- for (const up of (econ?.reactionUpgrades || [])) ingest(up, "reaction");
- for (const e of collectCharacterEffects(profile, session)) {
-  if (e?.type !== "actionGrant") continue;
-  const cids = [...new Set([e.standardActionId, ...(Array.isArray(e.standardActionIds) ? e.standardActionIds : [])].filter(Boolean).flatMap(expand).filter(Boolean))];
-  if (!cids.length) continue;
-  const ez = String(e.zone || "").trim().toLowerCase(), z = okZ(ez) ? ez : "action", ref = _resolveActionRuleSource(e, profile, session);
-  for (const cid of cids) { const bm = _STD_ACT_META[cid] || null, bd = bm ? null : _baseActionDefById(cid), r = recs.get(cid) || ensure(cid, bm ? bm[0] : (bd?.name || cid), bd?.text || "", z); addZ(r, z); addS(r, ref.label, z, ref.source); }
- }
- return out();
+
+  if (filterZone === "bonus" || filterZone === "reaction") {
+    for (const def of SW5E_BASE_ACTION_DEFS[filterZone]) {
+      ensureRecord(def.id, def.name, def.text, filterZone);
+    }
+  }
+
+  if (!profile && !session) return finalizeOutput();
+
+  const expandActionIds = raw => {
+    const key = String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
+    if (key === "grapple & shove" || key === "grapple/shove") return ["grapple", "shove"];
+    const canonical = canonicalStandardActionId(raw) || _canonicalBaseActionId(raw);
+    return canonical ? [canonical] : [];
+  };
+
+  const econ = resolveActionEconomyInfo(profile, session);
+  for (const item of (econ?.action || [])) {
+    for (const cid of expandActionIds(item.id)) {
+      mergeModifiers(records.get(cid) || ensureRecord(cid, item.name, item.text), item.modifiers);
+    }
+  }
+
+  if (filterZone === "bonus" || filterZone === "reaction") {
+    for (const item of (econ?.[filterZone] || [])) {
+      for (const cid of expandActionIds(item.id)) {
+        const rec = records.get(cid);
+        if (rec) mergeModifiers(rec, item.modifiers);
+      }
+    }
+  }
+
+  const ingestUpgrade = (upgrade, zone) => {
+    const cids = expandActionIds(upgrade?.id);
+    if (!cids.length) return;
+    const baseDef = _baseActionDefById(upgrade.id);
+    for (const cid of cids) {
+      const rec = records.get(cid) || ensureRecord(cid, upgrade.name || baseDef?.name || cid, baseDef?.text || "");
+      addZone(rec, zone);
+      const grants = Array.isArray(upgrade.grantedBy) ? upgrade.grantedBy : [];
+      for (const grant of grants) {
+        addSource(rec, grant?.label || "Feature", zone, grant?.source || null);
+      }
+      for (const econItem of (econ?.[zone] || [])) {
+        if (expandActionIds(econItem.id).includes(cid)) {
+          mergeModifiers(rec, econItem.modifiers);
+        }
+      }
+    }
+  };
+
+  for (const upgrade of (econ?.bonusUpgrades || [])) ingestUpgrade(upgrade, "bonus");
+  for (const upgrade of (econ?.reactionUpgrades || [])) ingestUpgrade(upgrade, "reaction");
+
+  for (const effect of collectCharacterEffects(profile, session)) {
+    if (effect?.type !== "actionGrant") continue;
+    const rawIds = [
+      effect.standardActionId,
+      ...(Array.isArray(effect.standardActionIds) ? effect.standardActionIds : [])
+    ].filter(Boolean);
+    const cids = [...new Set(rawIds.flatMap(expandActionIds).filter(Boolean))];
+    if (!cids.length) continue;
+
+    const rawEffectZone = String(effect.zone || "").trim().toLowerCase();
+    const zone = isValidZone(rawEffectZone) ? rawEffectZone : "action";
+    const ruleRef = _resolveActionRuleSource(effect, profile, session);
+    for (const cid of cids) {
+      const meta = _STD_ACT_META[cid] || null;
+      const baseDef = meta ? null : _baseActionDefById(cid);
+      const rec = records.get(cid) || ensureRecord(cid, meta ? meta[0] : (baseDef?.name || cid), baseDef?.text || "", zone);
+      addZone(rec, zone);
+      addSource(rec, ruleRef.label, zone, ruleRef.source);
+    }
+  }
+
+  return finalizeOutput();
 }
 /*
  Pass 5R.69g: Pure Statblock & Companion Combat Trait Surface Routing

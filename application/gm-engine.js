@@ -894,6 +894,7 @@ function resetGmCombatantTurnEconomy(combatant, opts = {}) {
   _gmEngineInt(combatant.dashCountThisTurn, 0, 0) > 0 ||
   _gmEngineInt(prevTe.dashCount, 0, 0) > 0 ||
   Boolean(prevTe.dashed) ||
+  Boolean(prevTe.helpAdvantage) ||
   prevMovementUsed > 0 ||
   (!preserveLairAction && prevLairActionUsed)
  );
@@ -7005,8 +7006,18 @@ function createGmCastActorAdapter(combatantId, opts = {}) {
       if (!slotRes || !slotRes.ok) return draft;
       const postEnc = slotRes.encounter || outEnc;
       recordGmPowerCastTurnEconomyPure(postEnc, cid, Object.assign({}, meta || {}, { turnSlot: spendSlot }), { _inPlace: true });
+      if (opts.commitDeferredReadiedAction === true) {
+       const drRes = triggerGmReadiedActionPure(postEnc, cid, { _inPlace: true, force: Boolean(opts.forceDeferredReadiedAction) });
+       if (!drRes || !drRes.ok) return draft;
+       return drRes.encounter || postEnc;
+      }
       return postEnc;
      }
+    }
+    if (opts.commitDeferredReadiedAction === true) {
+     const drRes = triggerGmReadiedActionPure(outEnc, cid, { _inPlace: true, force: Boolean(opts.forceDeferredReadiedAction) });
+     if (!drRes || !drRes.ok) return draft;
+     return drRes.encounter || outEnc;
     }
     return outEnc;
    }, { encounterId });
@@ -7027,6 +7038,7 @@ function createGmCastActorAdapter(combatantId, opts = {}) {
      castMutator: mutator,
      castProfile: evalCtx.profile,
      isPowerCast: true,
+     ...(opts.commitDeferredReadiedAction === true ? { commitDeferredReadiedAction: true } : {}),
      ...(actionSpec?.castLevel !== undefined ? { castLevel: actionSpec.castLevel } : {}),
      ...(actionSpec?.power ? { power: actionSpec.power } : {}),
      ...(actionSpec?.castingPeriod ? { castingPeriod: actionSpec.castingPeriod } : {})
@@ -10291,8 +10303,33 @@ function _gmApplyActorSpendInDraft(draft, actorId, actorSpend, opts = {}) {
   spentSummary.turnEconomy = bonusRes.turnEconomy;
   if (!spentSummary.turnSlot) spentSummary.turnSlot = "bonus";
  }
- // 3. Acted checkoff
+ // 3. Acted checkoff & tactical one-shot spends
+ if (actorSpend.commitDeferredReadiedAction === true) {
+  const drRes = triggerGmReadiedActionPure(curEnc, actorId, Object.assign({}, opts, { _inPlace: true, force: Boolean(actorSpend.forceDeferredReadiedAction) }));
+  if (!drRes || !drRes.ok) {
+   return {
+    ok: false,
+    reason: drRes?.reason || "readied-action-commit-failed",
+    blockedReason: drRes?.blockedReason || "",
+    dissipatedReadiedPower: drRes?.dissipatedReadiedPower || null,
+    encounter: curEnc,
+    spent: spentSummary,
+    brokenPriorConcentration
+   };
+  }
+  curEnc = drRes.encounter || curEnc;
+  actor = curEnc.combatants.find(c => c && c.id === actorId) || actor;
+  spentSummary.deferredReadiedActionCommitted = true;
+  spentSummary.turnSlot = "reaction";
+ }
  if (actorSpend.spendInspiration === true) { const inspSess = _gmEnsureActorSession(actor, opts); if (inspSess && inspSess.inspiration === true) { inspSess.inspiration = false; spentSummary.inspirationSpent = true; } }
+ if (actorSpend.useHelpAdvantage === true) {
+  const teHelp = _gmEnsureTurnEconomy(actor);
+  if (teHelp.helpAdvantage && teHelp.helpAdvantage.kind === "weaponAttack" && !teHelp.helpAdvantage.consumed) {
+   teHelp.helpAdvantage = Object.assign({}, teHelp.helpAdvantage, { consumed: true });
+   spentSummary.helpAdvantageSpent = true;
+  }
+ }
  if (actorSpend.acted === true) {
   actor.acted = true;
   spentSummary.acted = true;
@@ -11469,6 +11506,7 @@ function resolveGmTargetAttackModifiersPure(attacker, target, attackMeta = {}) {
   advantageSources.push("Flanking");
  }
  if (attackMeta?.spendInspiration === true) advantageSources.push("Inspiration");
+ if (attackMeta?.useHelpAdvantage === true) advantageSources.push("Help");
  // Target-side conditions via conditionState()
  const targetCond = (targetCtx?.session && typeof conditionState === "function")
   ? conditionState(targetCtx.session, targetCtx.profile || null)
@@ -18393,11 +18431,19 @@ function _gmLookupResourcePool(resData, poolId, fallbackName = "") {
   if (!resData || !Array.isArray(resData.pools)) return null;
   const want = String(poolId || "").trim();
   if (want) {
-    const wantNorm = _gmNormName(want);
+    const wantNorm = _gmNormName(want).replace(/[^a-z0-9]/g, "");
     const aliasIds = wantNorm === "force"
       ? ["force", "forcepoints"]
-      : (wantNorm === "tech" ? ["tech", "techpoints"] : [wantNorm]);
-    const byId = resData.pools.find(p => p && (p.id === want || aliasIds.includes(_gmNormName(p.id))));
+      : (wantNorm === "tech"
+          ? ["tech", "techpoints"]
+          : (wantNorm === "focus"
+              ? ["focus", "focuspoints"]
+              : (wantNorm === "rage"
+                  ? ["rage", "rages"]
+                  : (wantNorm === "superiority"
+                      ? ["superiority", "superioritydice"]
+                      : [wantNorm]))));
+    const byId = resData.pools.find(p => p && (p.id === want || aliasIds.includes(_gmNormName(p.id).replace(/[^a-z0-9]/g, ""))));
     if (byId) return byId;
   }
   const nameNorm = _gmNormName(fallbackName);
@@ -20595,6 +20641,13 @@ function collectGmInitiativeTriggers(encounter, opts = {}) {
     const canReactNow = canGmCombatantReact(c, { evalCtx, encounter, surpriseRuleMode });
     const noSurprise = hasGmCombatantNoSurprise(c, evalCtx);
     const isSurprised = Boolean(c.surprised && !noSurprise);
+    const econ = resolveActorTurnEconomy(evalCtx.profile, evalCtx.session, c.turnEconomy || null, {
+      surprised: isSurprised,
+      ambushing: Boolean(c.ambushing),
+      surpriseRuleMode
+    });
+    const isIncapacitatedLock = Boolean(econ.lockedOut && econ.lockCondition && econ.lockCondition !== "Surprised");
+    const extraConds = Array.isArray(c.conditions) ? c.conditions : [];
     const seenIds = new Set();
     // 1. Known Reaction Powers with triggerEvent: "onRollInitiative" | "onCombatStart"
     const knownPowerNames = _gmCollectKnownPowerNamesForCombatant(c, evalCtx);
@@ -20614,8 +20667,23 @@ function collectGmInitiativeTriggers(encounter, opts = {}) {
       const innatePool = (resData?.pools || []).find(pl =>
         pl && (pl.kind === "innate" || String(pl.id || "").startsWith("innate:")) && _gmNormName(pl.label || pl.name) === _gmNormName(p.name)
       ) || null;
+      let applicable = true;
+      let inapplicableReason = "";
       let canAfford = canReactNow;
-      let blockedReason = canReactNow ? "" : (isSurprised && surpriseRuleMode === "sw5e-raw" ? "Surprised: cannot take Reactions" : "Reaction already spent");
+      let blockedReason = "";
+      if (isIncapacitatedLock) {
+        applicable = false;
+        canAfford = false;
+        inapplicableReason = econ.lockCondition + ": cannot take Reactions";
+        blockedReason = inapplicableReason;
+      } else if (isSurprised && surpriseRuleMode === "sw5e-raw") {
+        applicable = false;
+        canAfford = false;
+        inapplicableReason = "Surprised: cannot take Reactions";
+        blockedReason = inapplicableReason;
+      } else if (!canReactNow) {
+        blockedReason = "Reaction already spent";
+      }
       let usingInnate = false;
       let remaining = poolObj ? Math.max(0, _gmEngineInt(poolObj.value, 0)) : (innatePool ? Math.max(0, _gmEngineInt(innatePool.value, 0)) : null);
       let max = poolObj ? Math.max(0, _gmEngineInt(poolObj.max, 0)) : (innatePool ? Math.max(0, _gmEngineInt(innatePool.max, 0)) : null);
@@ -20636,8 +20704,10 @@ function collectGmInitiativeTriggers(encounter, opts = {}) {
             blockedReason = "No innate uses remaining";
           }
         } else {
+          applicable = false;
           canAfford = false;
-          blockedReason = "No " + (pType === "tech" ? "Tech" : "Force") + " Points pool";
+          inapplicableReason = "No " + (pType === "tech" ? "Tech" : "Force") + " Points pool";
+          blockedReason = inapplicableReason;
         }
       }
       const targetScope = String(p.targetScope || (p.combat?.isSelfRange ? "self" : "selfOrAllies")).trim();
@@ -20661,6 +20731,10 @@ function collectGmInitiativeTriggers(encounter, opts = {}) {
         summary: _gmInterpolateText(String(p.effects?.notes?.[0] || p.description || ""), c),
         source: { kind: "power", name: String(p.name), detail: pType === "tech" ? "Tech Power" : "Force Power" },
         isReaction: true,
+        requiresNotSurprised: true,
+        requiresSurprised: false,
+        applicable,
+        inapplicableReason,
         targetScope,
         validTargetIds,
         pointPool: usingInnate ? null : (pointCost > 0 ? pType : null),
@@ -20691,28 +20765,69 @@ function collectGmInitiativeTriggers(encounter, opts = {}) {
       seenIds.add(tid);
       const isReaction = g.zone === "reaction" || g.rawZone === "reaction";
       const requiresNotSurprised = Boolean(g.grant?.requiresNotSurprised || g.requiresNotSurprised);
-      const pointPool = g.cost?.pointPool || null;
+      const requiresSurprised = Boolean(g.grant?.requiresSurprised || g.requiresSurprised);
+      const pointPoolRaw = g.cost?.pointPool || g.cost?.pool || null;
+      const pointPool = pointPoolRaw ? String(pointPoolRaw).trim().toLowerCase() : null;
+      const isNamedPointPool = pointPool === "force" || pointPool === "tech" || pointPool === "superiority" || pointPool === "focus" || pointPool === "rage";
       const costAmount = Math.max(1, _gmEngineInt(g.cost?.amount ?? g.grant?.cost?.amount, 1));
-      const pointCost = pointPool ? costAmount : 0;
-      const resourceId = g.cost?.resourceId || g.grant?.resourceId || null;
-      const poolObj = pointPool
+      const pointCost = isNamedPointPool ? costAmount : 0;
+      const resourceId = g.linkedRes?.id || g.cost?.resourceId || g.grant?.cost?.resourceId || g.grant?.resourceId || null;
+      const poolObj = isNamedPointPool
         ? _gmLookupResourcePool(resData, pointPool)
         : _gmLookupResourcePool(resData, resourceId, g.name || g.title || "");
-      const resolvedResourceId = resourceId || (!pointPool && poolObj ? poolObj.id : null);
+      const resolvedResourceId = (!isNamedPointPool && poolObj?.id) ? poolObj.id : (resourceId || null);
       const remaining = poolObj ? Math.max(0, _gmEngineInt(poolObj.value, 0)) : (g.remaining !== undefined ? g.remaining : null);
       const max = poolObj ? Math.max(0, _gmEngineInt(poolObj.max, 0)) : (g.max !== undefined ? g.max : null);
+      let applicable = true;
+      let inapplicableReason = "";
       let canAfford = true;
       let blockedReason = "";
-      if (requiresNotSurprised && isSurprised) {
+      const notConds = g.when?.notConditions || g.grant?.when?.notConditions;
+      const hitNotCond = _teMatchInitiativeNotConditions(evalCtx.session, evalCtx.profile, notConds, extraConds);
+      const thresholdErr = poolObj ? _teCheckInitiativePoolThresholds(g, g.grant, remaining) : "";
+      if (isIncapacitatedLock) {
+        applicable = false;
         canAfford = false;
-        blockedReason = "Cannot use while Surprised";
+        inapplicableReason = econ.lockCondition + ": cannot act";
+        blockedReason = inapplicableReason;
+      } else if (hitNotCond) {
+        applicable = false;
+        canAfford = false;
+        inapplicableReason = "Blocked while " + hitNotCond;
+        blockedReason = inapplicableReason;
+      } else if (requiresNotSurprised && isSurprised) {
+        applicable = false;
+        canAfford = false;
+        inapplicableReason = "Cannot use while Surprised";
+        blockedReason = inapplicableReason;
+      } else if (requiresSurprised && !isSurprised) {
+        applicable = false;
+        canAfford = false;
+        inapplicableReason = "Only usable when Surprised";
+        blockedReason = inapplicableReason;
+      } else if (isReaction && isSurprised && surpriseRuleMode === "sw5e-raw") {
+        applicable = false;
+        canAfford = false;
+        inapplicableReason = "Surprised: cannot take Reactions";
+        blockedReason = inapplicableReason;
       } else if (isReaction && !canReactNow) {
         canAfford = false;
-        blockedReason = isSurprised && surpriseRuleMode === "sw5e-raw" ? "Surprised: cannot take Reactions" : "Reaction already spent";
-      } else if (pointPool && poolObj && remaining < pointCost) {
+        blockedReason = "Reaction already spent";
+      } else if (isNamedPointPool && !poolObj) {
+        applicable = false;
+        canAfford = false;
+        inapplicableReason = "No " + pointPool + " pool";
+        blockedReason = inapplicableReason;
+      } else if (thresholdErr) {
+        applicable = false;
+        canAfford = false;
+        inapplicableReason = thresholdErr;
+        blockedReason = inapplicableReason;
+      }
+      if (canAfford && isNamedPointPool && poolObj && remaining < pointCost) {
         canAfford = false;
         blockedReason = "Needs " + pointCost + " " + pointPool + " (" + remaining + " left)";
-      } else if (resolvedResourceId && !pointPool && poolObj && remaining < costAmount) {
+      } else if (canAfford && resolvedResourceId && !isNamedPointPool && poolObj && remaining < costAmount) {
         canAfford = false;
         blockedReason = costAmount > 1
           ? ("Needs " + costAmount + " uses (" + remaining + " left)")
@@ -20723,7 +20838,7 @@ function collectGmInitiativeTriggers(encounter, opts = {}) {
       const costParts = [];
       if (isReaction) costParts.push("Reaction");
       const baseCost = _gmFormatTriggerCostLabel({
-        pointPool,
+        pointPool: isNamedPointPool ? pointPool : null,
         pointCost,
         pointMaxCost: pointCost,
         resourceId: resolvedResourceId,
@@ -20742,9 +20857,12 @@ function collectGmInitiativeTriggers(encounter, opts = {}) {
         source: g.source ? { ...g.source } : { kind: "feature", name: String(g.name || "Trigger"), detail: "" },
         isReaction,
         requiresNotSurprised,
+        requiresSurprised,
+        applicable,
+        inapplicableReason,
         targetScope,
         validTargetIds,
-        pointPool,
+        pointPool: isNamedPointPool ? pointPool : null,
         pointCost,
         resourceId: resolvedResourceId,
         remaining,
@@ -20762,12 +20880,13 @@ function collectGmInitiativeTriggers(encounter, opts = {}) {
     }
   }
   triggers.sort((a, b) => {
+    if (a.applicable !== b.applicable) return a.applicable ? -1 : 1;
     if (a.canAfford !== b.canAfford) return a.canAfford ? -1 : 1;
     const nameCmp = String(a.combatantName).localeCompare(String(b.combatantName));
     if (nameCmp !== 0) return nameCmp;
     return String(a.name).localeCompare(String(b.name));
   });
-  const eligibleCount = triggers.filter(t => t.canAfford).length;
+  const eligibleCount = triggers.filter(t => t.applicable !== false && t.canAfford).length;
   return {
     ok: true,
     triggers,
@@ -20796,6 +20915,14 @@ function applyGmInitiativeTriggerPure(encounter, combatantId, triggerIdOrSpec, o
     trig = (collected.triggers || []).find(t => t.id === want || _gmNormName(t.name) === wantNorm) || null;
   }
   if (!trig) return { ok: false, reason: "trigger-not-found", encounter: curEnc };
+  if (trig.applicable === false && !opts.force) {
+    return {
+      ok: false,
+      reason: "trigger-unavailable",
+      blockedReason: trig.inapplicableReason || trig.blockedReason || "Trigger not applicable",
+      encounter: curEnc
+    };
+  }
   if (trig.canAfford === false && !opts.force) {
     return {
       ok: false,
@@ -20809,8 +20936,24 @@ function applyGmInitiativeTriggerPure(encounter, combatantId, triggerIdOrSpec, o
     const actorEvalCtx = buildGmActorEvalContext(actor);
     const noSurprise = hasGmCombatantNoSurprise(actor, actorEvalCtx);
     const isSurprised = Boolean(actor.surprised && !noSurprise);
+    const econ = resolveActorTurnEconomy(actorEvalCtx?.profile, actorEvalCtx?.session, actor.turnEconomy || null, {
+      surprised: isSurprised,
+      ambushing: Boolean(actor.ambushing),
+      surpriseRuleMode
+    });
+    if (econ.lockedOut && econ.lockCondition && econ.lockCondition !== "Surprised") {
+      return { ok: false, reason: "trigger-unavailable", blockedReason: econ.lockCondition + ": cannot act", encounter: curEnc };
+    }
+    const notConds = trig.when?.notConditions || trig.grant?.when?.notConditions;
+    const hitNotCond = _teMatchInitiativeNotConditions(actorEvalCtx?.session, actorEvalCtx?.profile, notConds, Array.isArray(actor.conditions) ? actor.conditions : []);
+    if (hitNotCond) {
+      return { ok: false, reason: "trigger-unavailable", blockedReason: "Blocked while " + hitNotCond, encounter: curEnc };
+    }
     if ((trig.requiresNotSurprised || trig.grant?.requiresNotSurprised) && isSurprised) {
       return { ok: false, reason: "trigger-unavailable", blockedReason: "Cannot use while Surprised", encounter: curEnc };
+    }
+    if ((trig.requiresSurprised || trig.grant?.requiresSurprised) && !isSurprised) {
+      return { ok: false, reason: "trigger-unavailable", blockedReason: "Only usable when Surprised", encounter: curEnc };
     }
     if (trig.isReaction) {
       if (isSurprised && surpriseRuleMode === "sw5e-raw") {
@@ -20818,6 +20961,21 @@ function applyGmInitiativeTriggerPure(encounter, combatantId, triggerIdOrSpec, o
       }
       if (!canGmCombatantReact(actor, { evalCtx: actorEvalCtx, encounter: curEnc, surpriseRuleMode })) {
         return { ok: false, reason: "trigger-unavailable", blockedReason: "Reaction already spent", encounter: curEnc };
+      }
+    }
+    const namedPoolKind = trig.pointPool ? String(trig.pointPool).trim().toLowerCase() : "";
+    const isNamedPool = namedPoolKind === "force" || namedPoolKind === "tech" || namedPoolKind === "superiority" || namedPoolKind === "focus" || namedPoolKind === "rage";
+    const resDataPre = resolveGmCombatantResources(actor, actorEvalCtx);
+    const poolPre = isNamedPool
+      ? _gmLookupResourcePool(resDataPre, namedPoolKind)
+      : (trig.resourceId ? _gmLookupResourcePool(resDataPre, trig.resourceId, trig.name || "") : null);
+    if (isNamedPool && !poolPre) {
+      return { ok: false, reason: "insufficient-resource", blockedReason: "No " + namedPoolKind + " pool", encounter: curEnc };
+    }
+    if (poolPre) {
+      const thresholdErr = _teCheckInitiativePoolThresholds(trig, trig.grant, Math.max(0, _gmEngineInt(poolPre.value, 0)));
+      if (thresholdErr) {
+        return { ok: false, reason: "trigger-unavailable", blockedReason: thresholdErr, encounter: curEnc };
       }
     }
   }
@@ -20851,7 +21009,7 @@ function applyGmInitiativeTriggerPure(encounter, combatantId, triggerIdOrSpec, o
     }
   } else if (trig.resourceId) {
     const resData = resolveGmCombatantResources(actor);
-    const pool = _gmLookupResourcePool(resData, trig.resourceId);
+    const pool = _gmLookupResourcePool(resData, trig.resourceId, trig.name || "");
     const costAmt = Math.max(1, _gmEngineInt(trig.costAmount ?? trig.grant?.cost?.amount, 1));
     if (pool) {
       if (pool.value < costAmt && !opts.force) {
@@ -21955,6 +22113,47 @@ function triggerGmReadiedActionPure(encounter, combatantId, opts = {}) {
     executionMeta: trigRes.executionMeta
   };
 }
+function validateGmReadiedActionTriggerPure(encounter, combatantId, opts = {}) {
+  const curEnc = encounter || {};
+  const cid = String(combatantId || "").trim();
+  const target = (Array.isArray(curEnc.combatants) ? curEnc.combatants : []).find(c => c && c.id === cid);
+  if (!target) return { ok: false, reason: "combatant-not-found", blockedReason: "Combatant not found." };
+  const te = _gmEnsureTurnEconomy(_gmEngineClone(target));
+  const rawRa = target.readiedAction || te.readiedAction || null;
+  if (!rawRa) return { ok: false, reason: "no-readied-action", blockedReason: "No readied action." };
+  const ra = typeof normalizeReadiedAction === "function" ? normalizeReadiedAction(rawRa) : _gmEngineClone(rawRa);
+  if (!ra) return { ok: false, reason: "no-readied-action", blockedReason: "No readied action." };
+  const gmEcon = resolveGmTurnActionEconomy(target, opts.evalCtx || null, Object.assign({}, opts, { encounter: curEnc }));
+  if (!gmEcon.canReaction && !opts.force) {
+    const rxUsed = _gmGetActorReactionUsed(target, opts) || Boolean(gmEcon.reactionUsed);
+    const reason = gmEcon.reactionBlockedThisTurn
+      ? "reaction-already-used-this-turn"
+      : (rxUsed ? "reaction-already-used" : "reaction-blocked");
+    const blockedReason = gmEcon.reactionBlockedThisTurn
+      ? "Maximum 1 reaction per turn (SW5e RAW)."
+      : (rxUsed ? "Reaction already used" : "Cannot take reactions");
+    return { ok: false, reason, blockedReason };
+  }
+  if (ra.isPower === true && ra.powerRequiresConcentration) {
+    const targetSess = _gmResolveActor(target, opts)?.session || target;
+    const liveConc = _gmNormName(targetSess?.concentration || (!_gmIsStrictLinkedCombatant(target) ? target.concentration : ""));
+    const expConc = _gmNormName(ra.concentrationName || ra.powerName || ra.actionName || "");
+    if (expConc && liveConc !== expConc) {
+      return {
+        ok: false,
+        reason: "readied-power-concentration-lost",
+        blockedReason: "Concentration on the readied power was lost; the power dissipated.",
+        readiedAction: ra
+      };
+    }
+  }
+  return {
+    ok: true,
+    combatantId: target.id,
+    combatantName: String(target.name || "Combatant"),
+    readiedAction: ra
+  };
+}
 function triggerGmReadiedAction(combatantId, opts = {}) {
   const enc = _gmEngineResolveEncounter(opts.encounterId || null);
   if (!enc || typeof transactGmEncounter !== "function") return { ok: false, reason: "Encounter unavailable" };
@@ -22949,6 +23148,40 @@ function _gmRunStandardActionTx(enc, label, pureRunner, opts = {}) {
         res.legendarySpent = extraLeg.cost;
       }
     }
+    if (res && res.ok && opts.spendInspiration === true) {
+      const inspActorId = opts.actorId || res.actorId || null;
+      const inspActor = inspActorId && Array.isArray(nextDraft.combatants) ? nextDraft.combatants.find(c => c && c.id === inspActorId) : null;
+      if (inspActor) {
+        const inspSess = _gmEnsureActorSession(inspActor, opts);
+        if (inspSess && inspSess.inspiration === true) {
+          inspSess.inspiration = false;
+          res.inspirationSpent = true;
+        }
+      }
+    }
+    if (res && res.ok && opts.useHelpAdvantage === true) {
+      const helpActorId = opts.actorId || res.actorId || null;
+      const helpActor = helpActorId && Array.isArray(nextDraft.combatants) ? nextDraft.combatants.find(c => c && c.id === helpActorId) : null;
+      if (helpActor) {
+        const teHelp = _gmEnsureTurnEconomy(helpActor);
+        if (teHelp.helpAdvantage && teHelp.helpAdvantage.kind === "weaponAttack" && !teHelp.helpAdvantage.consumed) {
+          teHelp.helpAdvantage = Object.assign({}, teHelp.helpAdvantage, { consumed: true });
+          res.helpAdvantageSpent = true;
+        }
+      }
+    }
+    if (res && res.ok && opts.commitDeferredReadiedAction === true) {
+      const drActorId = opts.readiedActorId || opts.actorId || res.actorId || res.targetId || null;
+      if (drActorId) {
+        const drRes = triggerGmReadiedActionPure(nextDraft, drActorId, Object.assign({}, opts, { _inPlace: true, force: Boolean(opts.forceDeferredReadiedAction) }));
+        if (!drRes || !drRes.ok) {
+          res = { ok: false, reason: drRes?.reason || "readied-action-commit-failed", blockedReason: drRes?.blockedReason || "", encounter: draft };
+          return draft;
+        }
+        nextDraft = drRes.encounter || nextDraft;
+        res.deferredReadiedActionCommitted = true;
+      }
+    }
     return nextDraft;
   }, txOpts);
   _gmPersistLinkedSlotsIfNeeded(opts);
@@ -23201,6 +23434,56 @@ function performGmStandardHelp(actorId, targetId, opts = {}) {
     enc,
     opts.label || (actor.name + ": Help → " + target.name),
     (draft, callOpts) => performGmStandardHelpPure(draft, actorId, targetId, callOpts),
+    opts
+  );
+}
+function grantGmHelpAdvantagePure(encounter, actorId, opts = {}) {
+  const draft = opts._inPlace ? (encounter || {}) : _gmEngineClone(encounter || {});
+  const actor = (Array.isArray(draft.combatants) ? draft.combatants : []).find(c => c && c.id === actorId) || null;
+  if (!actor) return { ok: false, reason: "combatant-not-found", encounter: draft };
+  const evalCtx = buildGmActorEvalContext(actor, draft);
+  const skipSlot = Boolean(opts.skipSlotSpend || opts.skipTurnSlotSpend);
+  const zone = skipSlot ? (opts.zone === "bonus" ? "bonus" : (opts.zone === "reaction" ? "reaction" : "action")) : _gmPickStandardActionZone(actor, "help", opts.zone, evalCtx, draft);
+  if (!skipSlot) {
+    const spend = spendGmTurnSlotPure(draft, actor.id, zone, Object.assign({}, opts, { _inPlace: true, force: Boolean(opts.force) }));
+    if (!spend || !spend.ok) {
+      return { ok: false, reason: spend?.reason || "slot-unavailable", encounter: draft };
+    }
+  }
+  const te = _gmEnsureTurnEconomy(actor);
+  const kind = opts.kind === "abilityCheck" ? "abilityCheck" : "weaponAttack";
+  const granted = grantActorHelpAdvantagePure(te, {
+    kind,
+    source: opts.source || "Help",
+    targetName: String(opts.targetName || "").trim(),
+    grantedRound: Math.max(1, _gmEngineInt(draft.round, 1)),
+    expiresAt: opts.expiresAt || "startOfOwnNextTurn"
+  });
+  if (!granted || !granted.ok) {
+    return { ok: false, reason: granted?.reason || "help-advantage-failed", encounter: draft };
+  }
+  te.helpAdvantage = granted.helpAdvantage;
+  return {
+    ok: true,
+    encounter: draft,
+    actorId: actor.id,
+    actorName: String(actor.name || "Combatant"),
+    action: "help",
+    kind,
+    helpAdvantage: granted.helpAdvantage,
+    zoneSpent: zone
+  };
+}
+function grantGmHelpAdvantage(actorId, opts = {}) {
+  const enc = _gmEngineResolveEncounter(opts.encounterId || null);
+  if (!enc || typeof transactGmEncounter !== "function") return { ok: false, reason: "Encounter unavailable" };
+  const actor = enc.combatants.find(c => c && c.id === actorId);
+  if (!actor) return { ok: false, reason: "Combatant not found" };
+  const kindLbl = opts.kind === "abilityCheck" ? "Ability Check" : "Attack Roll";
+  return _gmRunStandardActionTx(
+    enc,
+    opts.label || (actor.name + ": Help — " + kindLbl),
+    (draft, callOpts) => grantGmHelpAdvantagePure(draft, actorId, callOpts),
     opts
   );
 }

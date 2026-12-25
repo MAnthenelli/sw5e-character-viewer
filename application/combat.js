@@ -1676,6 +1676,7 @@ const flowState=createWeaponAttackModalFlowState({
 name:weaponName,phase:phase||"action",trackFirstAttack:Boolean(trackFirstAttack),
 hasExternalCommit:typeof extraOpts?.onCommit==="function",threeStepFlow:true,grantedBy:extraOpts?.grantedBy||null
 });
+flowState.useHelpAdvantage=false;
 const txState=typeof createWeaponAttackTransactionState==="function"?createWeaponAttackTransactionState():{
 committed:false,activeStep:"prepare",step1Snapshot:null,step2Snapshot:null,step3Snapshot:null,
 step1Mutations:0,step2Mutations:0,step3Mutations:0,undoCount:0,committedAttackCount:0
@@ -1721,6 +1722,7 @@ rollbackWeaponAttackToStepPure(sAfter,txState,"prepare",{ mutateInPlace:true });
 }
 flowState.undoCount=0; flowState.undoStack=[];
 flowState.selectedActionUpgradeDamageType="";
+flowState.useHelpAdvantage=false;
 transitionWeaponAttackStepPure(flowState,"prepare",{ mutateInPlace:true });
 return pops;
 };
@@ -1764,8 +1766,14 @@ const rollMode=computeEffectiveRollMode(pNow,sNow,curStats);
 const effectivePreKeys=(flowState.step==="outcome"||flowState.step==="result"||flowState.committed)
 ? Array.from(new Set([...flowState.committedPreAttackKeys,...flowState.postRollAdjustKeys,...flowState.stagedPreAttackKeys]))
 :Array.from(flowState.stagedPreAttackKeys);
+const helpAdvNow=typeof resolveSessionHelpAdvantage==="function"?resolveSessionHelpAdvantage(sNow):null;
+const canUseHelpAdvRaw=Boolean(helpAdvNow&&!helpAdvNow.consumed&&helpAdvNow.kind==="weaponAttack");
+const helpAdvLabel=helpAdvNow?.targetName?("Help (" + helpAdvNow.targetName + ")"):"Help";
+const effectiveRollMode=(flowState.useHelpAdvantage&&canUseHelpAdvRaw)
+? { ...(rollMode||{}),advantage:[rollMode?.advantage,helpAdvLabel].filter(Boolean).join(", ") }
+: rollMode;
 const flow=buildWeaponAttackFlowModel(pNow,sNow,liveItem,curStats,{
-name:weaponName,phase:flowState.phase,rollMode,selectedModeKey:flowState.selectedModeKey,
+name:weaponName,phase:flowState.phase,rollMode:effectiveRollMode,selectedModeKey:flowState.selectedModeKey,
 stagedPreAttackKeys:effectivePreKeys,selectedPostRollKeys:Array.from(flowState.selectedPostRollKeys),
 riderSpendAmounts:{ ...(flowState.riderSpendAmounts||{}) },
 selectedTradeoffKeys:Array.from(flowState.selectedTradeoffKeys),
@@ -1781,7 +1789,10 @@ threeStepFlow:true,hasRegripBlock:held1H,
 step:flowState.step,committed:flowState.committed,outcome:flowState.outcome,grantedBy:flowState.grantedBy
 });
 if (!flowState.selectedModeKey&&flow.selectedModeKey) flowState.selectedModeKey=flow.selectedModeKey;
-return{pNow,sNow,liveItem,curStats,rollMode,flow };
+flow.canUseHelpAdvantage=Boolean(canUseHelpAdvRaw&&flow.rollsAttack);
+flow.helpAdvantage=helpAdvNow;
+if (flow.canUseHelpAdvantage&&!flowState.step&&!flowState.committed) { flow.activeStep="prepare"; flow.skipPrepareStep=false; }
+return{pNow,sNow,liveItem,curStats,rollMode:effectiveRollMode,flow };
 };
 
 const buildAttackNotice=(flow,curStats,rollMode)=>{
@@ -1811,11 +1822,12 @@ const toastTitle=buildAttackNotice(flow,curStats,rollMode);
 const stagedList=(flow.stagedPreAttackRiders||[]).filter(r=>{ const k=riderKeyOf(r); return k&&flowState.stagedPreAttackKeys.has(k); });
 const replaceRider=flow.selectedReplaceRider||null;
 const spendingInsp=Boolean(flow.spendInspiration&&canSpendInspiration(pNow,sNow));
+const usingHelpAdv=Boolean(flowState.useHelpAdvantage&&flow.canUseHelpAdvantage);
 const pcTurnActive=Boolean((!extraOpts?.skipTurnSlotSpend&&!resolveGmExecuteContext(activeSurf?.hostAdapter?.gmExecuteContext)&&sNow?.playerCombat?.active));
 const pcSlot=flowState.phase==="offhand"?"bonusAttack":(flowState.phase==="bonus"?"bonus":(flowState.phase==="reaction"?"reaction":"attack"));
 const failedContestList = Array.isArray(flow.preparePreview?.riderModifiers?.failedContests) ? flow.preparePreview.riderModifiers.failedContests : [];
 const hasContestFailMutation = failedContestList.some(fc => fc && (fc.onFailCondition || fc.onFailEndEffect));
-const hasCommitWork=Boolean(onCommit||plan.hasStateMutation||spendingInsp||pcTurnActive||hasContestFailMutation);
+const hasCommitWork=Boolean(onCommit||plan.hasStateMutation||spendingInsp||usingHelpAdv||pcTurnActive||hasContestFailMutation);
 
 if (hasCommitWork) {
 if (typeof beginWeaponAttackStepCommitPure==="function") {
@@ -1852,6 +1864,13 @@ const sk = riderKeyOf(sr);
 _applyWeaponRiderInTransaction(sr,next,prof||pNow,{ contestOutcome: sk ? (flowState.contestOutcomes[sk] || "") : "" });
 }
 if (spendingInsp&&canSpendInspiration(prof||pNow,next)) next.inspiration=false;
+if (usingHelpAdv&&typeof consumeSessionHelpAdvantagePure==="function") {
+const hc=consumeSessionHelpAdvantagePure(next,"weaponAttack");
+if (hc.ok) {
+if (next.playerCombat?.active&&hc.session?.playerCombat?.turnEconomy) next.playerCombat.turnEconomy=hc.session.playerCombat.turnEconomy;
+else next.tempHelpAdvantage=hc.session.tempHelpAdvantage;
+}
+}
 if (pcTurnActive) {
   const an = item?.statblockAction?.name || item?.name || "";
   consumePlayerCombatSlotIfActive(next, prof || pNow, pcSlot, pcSlot === "attack" ? { attackCandidate: { name: an, actionName: an, isAttack: true, zone: "action" } } : {});
@@ -1881,6 +1900,7 @@ flowState.commitSummary=[...(plan.summaryItems||[]), ...contestNotes];
 for (const k of flowState.stagedPreAttackKeys) flowState.committedPreAttackKeys.add(k);
 flowState.stagedPreAttackKeys.clear();
 flowState.spendInspiration=false;
+flowState.useHelpAdvantage=false;
 return{delegatedPower:false,mutated:hasCommitWork };
 };
 
@@ -1889,11 +1909,18 @@ let prepareLiveRefs=null,lastPropsSignature="";
 const updatePrepareLive=()=>{
 if (!prepareLiveRefs) return;
 const{pNow,sNow,liveItem,curStats,rollMode,flow }=computeFlow();
-const{formulaHost,profCueEl,enhCueEl,inspBar,inspBtn,modeButtons,tradeoffInputs,previewEl,ammoEl,breakdownWrap,breakdownFactsHost,breakdownNotesHost,breakdownDoubleRollHost,breakdownPropsHost,primaryBtn }=prepareLiveRefs;
+const{formulaHost,profCueEl,enhCueEl,inspBar,inspBtn,helpAdvBar,helpAdvBtn,modeButtons,tradeoffInputs,previewEl,ammoEl,breakdownWrap,breakdownFactsHost,breakdownNotesHost,breakdownDoubleRollHost,breakdownPropsHost,primaryBtn }=prepareLiveRefs;
 if (inspBar&&inspBtn) {
 if (!flow.canSpendInspiration) flowState.spendInspiration=false;
 inspBar.hidden=!flow.canSpendInspiration;
 inspBtn.setAttribute("aria-pressed",String(Boolean(flow.canSpendInspiration&&flowState.spendInspiration)));
+}
+if (helpAdvBar&&helpAdvBtn) {
+if (!flow.canUseHelpAdvantage) flowState.useHelpAdvantage=false;
+helpAdvBar.hidden=!flow.canUseHelpAdvantage;
+const hLbl=flow.helpAdvantage?.targetName?("Use Help Advantage (" + flow.helpAdvantage.targetName + ")"):"Use Help Advantage";
+helpAdvBtn.textContent=hLbl;
+helpAdvBtn.setAttribute("aria-pressed",String(Boolean(flow.canUseHelpAdvantage&&flowState.useHelpAdvantage)));
 }
 
 for (const inp of tradeoffInputs) inp.disabled=!flow.rollsAttack;
@@ -2066,6 +2093,15 @@ inspBtn.dataset.weaponSpendInspiration="true";
 inspBtn.setAttribute("aria-pressed",String(Boolean(flow.canSpendInspiration&&flowState.spendInspiration)));
 inspBar.hidden=!flow.canSpendInspiration;
 inspBtn.addEventListener("click",()=>{ flowState.spendInspiration=!flowState.spendInspiration; updatePrepareLive(); });
+const helpAdvBar=mk(pane,"div","weaponQuickToggles row wrap");
+helpAdvBar.id="weaponHelpAdvBar";
+helpAdvBar.dataset.weaponHelpAdvBar="true";
+const helpAdvBtn=mk(helpAdvBar,"button","swPropChip",flow.helpAdvantage?.targetName?("Use Help Advantage (" + flow.helpAdvantage.targetName + ")"):"Use Help Advantage");
+helpAdvBtn.type="button";
+helpAdvBtn.dataset.weaponUseHelpAdv="true";
+helpAdvBtn.setAttribute("aria-pressed",String(Boolean(flow.canUseHelpAdvantage&&flowState.useHelpAdvantage)));
+helpAdvBar.hidden=!flow.canUseHelpAdvantage;
+helpAdvBtn.addEventListener("click",()=>{ flowState.useHelpAdvantage=!flowState.useHelpAdvantage; updatePrepareLive(); });
 
 const modeButtons=[];
 if (flow.modeChoices.length > 1) {
@@ -2197,7 +2233,7 @@ const breakdownPropsHost=mk(breakdownWrap,"div","weaponAttackBreakdownProps");
 const cancelBtn=appendText(actions,"button","Cancel"); cancelBtn.type="button"; cancelBtn.addEventListener("click",()=>dialog.close());
 const primaryBtn=mk(actions,"button","restPrimary",flow.verbs?.commitVerb||(curStats.ranged?"Fire" :"Attack")); primaryBtn.type="submit"; primaryBtn.id="weaponAttackCommitBtn";
 
-prepareLiveRefs={ formulaHost,profCueEl,enhCueEl,inspBar,inspBtn,modeButtons,tradeoffInputs,previewEl,ammoEl,breakdownWrap,breakdownFactsHost,breakdownNotesHost,breakdownDoubleRollHost,breakdownPropsHost,primaryBtn };
+prepareLiveRefs={ formulaHost,profCueEl,enhCueEl,inspBar,inspBtn,helpAdvBar,helpAdvBtn,modeButtons,tradeoffInputs,previewEl,ammoEl,breakdownWrap,breakdownFactsHost,breakdownNotesHost,breakdownDoubleRollHost,breakdownPropsHost,primaryBtn };
 updatePrepareLive();
 return;
 }
@@ -7905,13 +7941,14 @@ const getLiveActor = () => {
 };
 const applyStandaloneOiMark = (next, act) => {
  if (gmExec && typeof gmExec.recordObjectInteraction === "function") return;
- applyStandaloneOiUsage(next, act);
  const cKind = String(act?.costKind || "");
+ let spent = null;
  if (cKind === "free" && act?.ruleKey) {
-  consumePlayerCombatSlotIfActive(next, profile, "freeOi", { ruleKey: act.ruleKey });
+  spent = consumePlayerCombatSlotIfActive(next, profile, "freeOi", { ruleKey: act.ruleKey });
  } else if (_pcZone(cKind) || cKind === "objectInteraction") {
-  consumePlayerCombatSlotIfActive(next, profile, cKind);
+  spent = consumePlayerCombatSlotIfActive(next, profile, cKind);
  }
+ if (!spent) applyStandaloneOiUsage(next, act);
 };
 const makeGmOiMeta = (act, itemName) => (gmExec ? buildGmOiActionMeta(act, itemName) : null);
 const renderBody =()=>{
@@ -7934,11 +7971,21 @@ statusStrip.appendChild(handsPill);
 if (oi.canDrawTwo) statusStrip.appendChild(_agEl("span", "actionGroupMetaPill", "Draw/Stow 2"));
 if (oi.noFreeHandToReload) statusStrip.appendChild(_agEl("span", "actionGroupMetaPill", "No free hand to reload"));
 if (oi.freeRulesRemaining > 0) statusStrip.appendChild(_agEl("span", "actionGroupMetaPill", `${oi.freeRulesRemaining} free rule${oi.freeRulesRemaining === 1 ? "" : "s"} ready`));
-const _pcOiUsed = Boolean(liveSess?.playerCombat?.active && (liveSess.playerCombat.turnEconomy?.objectInteractionUsed || (liveSess.playerCombat.turnEconomy?.freeObjectInteractionsUsed && Object.keys(liveSess.playerCombat.turnEconomy.freeObjectInteractionsUsed).length > 0)));
-if (!gmExec && (liveSess?.turnOiUsed || _pcOiUsed || (liveSess?.freeObjectInteractionsUsed && Object.keys(liveSess.freeObjectInteractionsUsed).length > 0))) {
+const mutateOi = (l, f, m) => boundSurfaceCtx?.hostAdapter?.mutate ? boundSurfaceCtx.hostAdapter.mutate(l, f, m) : (boundSurfaceCtx?.mutate ? boundSurfaceCtx.mutate(l, f, m) : update(l, f, m));
+const _pcOiUsed = Boolean(liveTe && !gmExec && (liveTe.objectInteractionUsed || Object.keys(liveTe.freeObjectInteractionsUsed || {}).length > 0));
+if (!gmExec && _pcOiUsed) {
  const resetBtn = _agBtn("swActionUseBtn", "Reset turn");
  resetBtn.dataset.oiResetTurn = "true";
- resetBtn.addEventListener("click", () => { update("Reset turn object interaction", next => { next.turnOiUsed = false; next.freeObjectInteractionsUsed = {}; if (next.playerCombat?.active && next.playerCombat.turnEconomy) { next.playerCombat.turnEconomy.objectInteractionUsed = false; next.playerCombat.turnEconomy.objectInteractionCount = 0; next.playerCombat.turnEconomy.freeObjectInteractionsUsed = {}; } }); renderBody(); });
+ resetBtn.addEventListener("click", () => {
+  mutateOi("Reset turn object interaction", next => {
+   if (next.playerCombat?.active && next.playerCombat.turnEconomy) {
+    next.playerCombat.turnEconomy.objectInteractionUsed = false;
+    next.playerCombat.turnEconomy.objectInteractionCount = 0;
+    next.playerCombat.turnEconomy.freeObjectInteractionsUsed = {};
+   }
+  });
+  renderBody();
+ });
  statusStrip.appendChild(resetBtn);
 }
 body.appendChild(statusStrip);
@@ -8018,7 +8065,7 @@ btn.addEventListener("click", () => {
    renderBody();
    return;
   }
-  const res = update(label, next => {
+  const res = mutateOi(label, next => {
    const t = next.equipped.find(e => e && (entry.id != null ? e.id === entry.id : e.name === entry.name));
    if (fn(t, next) === false) return;
    applyStandaloneOiMark(next, act);
@@ -8030,7 +8077,6 @@ btn.addEventListener("click", () => {
   const verb = act.operation === "drop" ? "Dropped " : (act.subOperation === "doff" ? "Doffed " : "Stowed ");
   return runOiTx(verb + row.name + (act.operation === "drop" ? " (free)" : ""), t => {
    if (t) setItemEquippedQty(t, act.subOperation === "doff" ? 0 : Math.max(0, (itemEquippedQty(t)) - 1));
-   else if (t) { t.equipped = false; t.equippedQty = 0; }
   });
  }
  if (act.operation === "draw" || (act.operation === "donOrDoff" && act.subOperation === "don")) {
@@ -8097,6 +8143,9 @@ body.appendChild(list);
 };
 appendSection("Equipped Gear",oi.sections.equipped||[],"equipped");
 appendSection("Carried Inventory",oi.sections.carried||[],"carried");
+let hasUseObj = false;
+if (typeof renderOiUseAnObjectSection === "function") hasUseObj = Boolean(renderOiUseAnObjectSection(body, { liveProf, liveSess, liveTe, boundSurfaceCtx, gmExec, dialog, trigger: opts.trigger || null }));
+else ensureConsumablesLoaded().then(ok => { if (ok && dialog.open) renderBody(); });
 if (oi.sections.features?.length) {
  body.appendChild(_agEl("h3", "oiSectionHeading", "Interaction Rules & Triggers"));
  const fList = _agEl("div", "actionGroupOptionList");
@@ -8112,7 +8161,7 @@ if (oi.sections.features?.length) {
  }
  body.appendChild(fList);
 }
-if (oi.totalCount === 0) body.appendChild(_agEl("p", "muted", "No equipped or carried gear available for object interactions."));
+if (oi.totalCount === 0 && !hasUseObj) body.appendChild(_agEl("p", "muted", "No equipped or carried gear available for object interactions."));
 };
 renderBody();
 dialog.showModal();
@@ -9043,6 +9092,7 @@ btns.push(btn);
 function showStandardActionsDialog(trigger = getElementById("openStandardActions"), profileOverride = null, sessionOverride = null, gmExecuteContext = null) {
 const profile = profileOverride || app.character?.profile || null;
 const session = sessionOverride || app.character?.session || null;
+if(!resolveGmExecuteContext(gmExecuteContext))return openStandardActionsModal({trigger,profile,session,surfaceCtx:typeof getActivePlaySurface==="function"?getActivePlaySurface():null});
 const info = resolveActionEconomyInfo(profile, session);
 const items = info?.action || [];
 showMathPopover(trigger, "Standard Actions", [], "", [], null, pop =>
@@ -9522,27 +9572,9 @@ function openSelfOrAllyActionPrompt(opts) {
   if (typeof ensurePlaySurfaceLoaded === "function") return ensurePlaySurfaceLoaded().then(() => typeof openSelfOrAllyActionPromptImpl === "function" ? openSelfOrAllyActionPromptImpl(opts) : null);
 }
 
-function openReadyActionDialog(opts = {}) {
-  if (typeof openReadyActionDialogImpl === "function") return openReadyActionDialogImpl(opts);
-  if (typeof ensurePlaySurfaceLoaded === "function") { ensurePlaySurfaceLoaded().then(() => { if (typeof openReadyActionDialogImpl === "function") openReadyActionDialogImpl(opts); }); }
-  return null;
-}
-
-function openEnterInitiativeDialog(opts = {}) {
-  if (typeof openEnterInitiativeDialogImpl === "function") return openEnterInitiativeDialogImpl(opts);
-  const loadAll = () => Promise.all([typeof ensurePlaySurfaceLoaded === "function" ? ensurePlaySurfaceLoaded() : Promise.resolve(), typeof ensureTurnEconomyLoaded === "function" ? ensureTurnEconomyLoaded() : Promise.resolve()]);
-  loadAll().then(() => { if (typeof openEnterInitiativeDialogImpl === "function") openEnterInitiativeDialogImpl(opts); }).catch(() => {});
-  return null;
-}
-
-function openTriggerChoiceDialog(opts = {}) {
-  if (typeof openTriggerChoiceDialogImpl === "function") return openTriggerChoiceDialogImpl(opts);
-  if (typeof ensurePlaySurfaceLoaded === "function") { ensurePlaySurfaceLoaded().then(() => { if (typeof openTriggerChoiceDialogImpl === "function") openTriggerChoiceDialogImpl(opts); }); }
-  return null;
-}
-
-function openAttackForgoDialog(opts = {}) {
-  if (typeof openAttackForgoDialogImpl === "function") return openAttackForgoDialogImpl(opts);
-  if (typeof ensurePlaySurfaceLoaded === "function") { ensurePlaySurfaceLoaded().then(() => { if (typeof openAttackForgoDialogImpl === "function") openAttackForgoDialogImpl(opts); }); }
-  return null;
-}
+function _lazyPlayDlg(fn,o){if(typeof fn==="function")return fn(o);if(typeof ensurePlaySurfaceLoaded==="function")ensurePlaySurfaceLoaded().then(()=>{const f=typeof globalThis!=="undefined"?globalThis[fn]:null;if(typeof f==="function")f(o);});return null;}
+function openReadyActionDialog(o={}){return typeof openReadyActionDialogImpl==="function"?openReadyActionDialogImpl(o):_lazyPlayDlg("openReadyActionDialogImpl",o);}
+function openStandardActionsModal(o={}){return typeof openStandardActionsModalImpl==="function"?openStandardActionsModalImpl(o):_lazyPlayDlg("openStandardActionsModalImpl",o);}
+function openEnterInitiativeDialog(o={}){if(typeof openEnterInitiativeDialogImpl==="function")return openEnterInitiativeDialogImpl(o);Promise.all([typeof ensurePlaySurfaceLoaded==="function"?ensurePlaySurfaceLoaded():0,typeof ensureTurnEconomyLoaded==="function"?ensureTurnEconomyLoaded():0]).then(()=>{if(typeof openEnterInitiativeDialogImpl==="function")openEnterInitiativeDialogImpl(o);}).catch(()=>{});return null;}
+function openTriggerChoiceDialog(o={}){return typeof openTriggerChoiceDialogImpl==="function"?openTriggerChoiceDialogImpl(o):_lazyPlayDlg("openTriggerChoiceDialogImpl",o);}
+function openAttackForgoDialog(o={}){return typeof openAttackForgoDialogImpl==="function"?openAttackForgoDialogImpl(o):_lazyPlayDlg("openAttackForgoDialogImpl",o);}

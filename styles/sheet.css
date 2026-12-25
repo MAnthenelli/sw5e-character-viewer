@@ -2083,10 +2083,10 @@ dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 16px }
 #enterInitiativeDialog .enterInitSection .oiSectionHeading { margin: 2px 0 0 }
 #enterInitiativeDialog .swPropChip, #enterInitiativeDialog .allyTargetChip, #enterInitiativeDialog .swActionUseBtn { min-height: 40px }
 @media (max-width: 520px) {
-  #actionGroupDialog, #readyActionDialog, #enterInitiativeDialog, #saveRollDialog, #checkRollDialog { --dialog-inset: 12px }
+  #actionGroupDialog, #readyActionDialog, #actionsInCombatDialog, #enterInitiativeDialog, #saveRollDialog, #checkRollDialog { --dialog-inset: 12px }
   dialog[data-modal-kind="weaponAttack"] { --dialog-inset: 12px }
-  #readyActionDialog .swPropChip { min-height: 40px }
-  #actionGroupDialog .actionGroupOptionTitle, #objectInteractionDialog .actionGroupOptionTitle, #readyActionDialog .actionGroupOptionTitle, #enterInitiativeDialog .actionGroupOptionTitle { min-height: 40px; min-width: 40px; display: inline-flex; align-items: center; text-align: left }
+  #readyActionDialog .swPropChip, #actionsInCombatDialog .swPropChip { min-height: 40px }
+  #actionGroupDialog .actionGroupOptionTitle, #objectInteractionDialog .actionGroupOptionTitle, #readyActionDialog .actionGroupOptionTitle, #actionsInCombatDialog .actionGroupOptionTitle, #enterInitiativeDialog .actionGroupOptionTitle { min-height: 40px; min-width: 40px; display: inline-flex; align-items: center; text-align: left }
   .actionGroupOptionCard { padding: 10px 2px; gap: 8px }
   .actionGroupOptionBtn { min-height: 40px; min-width: 72px }
 }

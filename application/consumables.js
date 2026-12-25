@@ -276,13 +276,25 @@ function consumableUsesRemaining(item, spec) {
   return { current, max: spec.maxUses, label: spec.useLabel || "uses" };
 }
 
+function _resolveConsumableActor(options = {}) {
+  if (options && options.actor && options.actor.profile && options.actor.session) return options.actor;
+  const surf = options?.surfaceCtx || null;
+  if (typeof surf?.hostAdapter?.getActor === "function") {
+    const a = surf.hostAdapter.getActor();
+    if (a && a.profile && a.session) return a;
+  }
+  if (surf && surf.profile && surf.session) return { profile: surf.profile, session: surf.session };
+  const live = typeof resolvePlaySurfaceActor === "function" ? resolvePlaySurfaceActor() : null;
+  if (live && live.profile && live.session) return live;
+  return (typeof app !== "undefined" ? app.character : null);
+}
+
 function useConsumableItem(itemId, options = {}) {
-  const actor = (options && options.actor && options.actor.profile && options.actor.session)
-    ? options.actor
-    : (typeof app !== "undefined" ? app.character : null);
+  const actor = _resolveConsumableActor(options);
   if (!actor || !actor.profile || !actor.session) return;
   const { profile, session } = actor;
-  const hostAdapter = options?.hostAdapter || null;
+  const surfaceCtx = options?.surfaceCtx || null;
+  const hostAdapter = options?.hostAdapter || surfaceCtx?.hostAdapter || null;
   if (hostAdapter && typeof hostAdapter.onUseConsumable === "function") {
     return hostAdapter.onUseConsumable(itemId, options);
   }
@@ -304,9 +316,13 @@ function useConsumableItem(itemId, options = {}) {
     : isEquipmentConsumptionTracked(session);
   const label = spec.verb + " " + item.name;
 
-  const runMutation = (hostAdapter && typeof hostAdapter.mutate === "function")
-    ? (lbl, fn) => hostAdapter.mutate(lbl, fn, { turnSlot: options.turnSlot || null })
-    : (lbl, fn) => update(lbl, fn);
+  const effectiveTurnSlot = options.turnSlot || (options.fromUseAnObject ? (spec.combat === "bonus" ? "bonus" : (spec.combat === "reaction" ? "reaction" : "action")) : null);
+  const usesHostMutate = Boolean(hostAdapter && typeof hostAdapter.mutate === "function");
+  const runMutation = usesHostMutate
+    ? (lbl, fn) => hostAdapter.mutate(lbl, fn, { turnSlot: effectiveTurnSlot })
+    : (surfaceCtx && typeof surfaceCtx.mutate === "function"
+      ? (lbl, fn) => surfaceCtx.mutate(lbl, fn)
+      : (lbl, fn) => update(lbl, fn));
 
   runMutation(label, (next, prof) => {
     const found = next.equipped.find(entry => entry.id === itemId);
@@ -452,17 +468,20 @@ function useConsumableItem(itemId, options = {}) {
     if (spec.traumakit && mode === "tend") parts.push("Tended wounds (Healer)");
     if (spec.substance && target === "self") parts.push("High (" + (spec.substance.highDuration || "1 minute") + ")");
     if (note) parts.push(note);
+    const isGmHosted = Boolean(typeof resolveGmExecuteContext === "function" && resolveGmExecuteContext(hostAdapter?.gmExecuteContext));
+    if (!isGmHosted && effectiveTurnSlot && next.playerCombat?.active && typeof consumePlayerCombatSlotIfActive === "function") {
+      consumePlayerCombatSlotIfActive(next, prof || profile, effectiveTurnSlot);
+    }
     next.lastRoll = parts.join(" · ");
   });
 }
 
 function openConsumableDialog(itemId, trigger, options = {}) {
-  const actor = (options && options.actor && options.actor.profile && options.actor.session)
-    ? options.actor
-    : (typeof app !== "undefined" ? app.character : null);
+  const actor = _resolveConsumableActor(options);
   if (!actor || !actor.profile || !actor.session) return;
   const { profile, session } = actor;
-  const hostAdapter = options?.hostAdapter || null;
+  const surfaceCtx = options?.surfaceCtx || null;
+  const hostAdapter = options?.hostAdapter || surfaceCtx?.hostAdapter || null;
   const encounterTargets = Array.isArray(options?.encounterTargets) ? options.encounterTargets : null;
   const item = (session.equipped || []).find(entry => entry.id === itemId);
   const rule = item && itemRule(item.name, item);
@@ -481,7 +500,17 @@ function openConsumableDialog(itemId, trigger, options = {}) {
   const traumakitEnh = traumakitEnhList.find(e => e.params?.tendDice) || traumakitEnhList[0] || null;
 
   const { dialog, form, body, field, note, confirm } = createModalFrame(item.name, trigger);
+  dialog.dataset.modalKind = "consumable";
+  if (options?.fromUseAnObject) dialog.dataset.fromUseAnObject = "true";
+  if (surfaceCtx && typeof bindDialogPlaySurfaceContext === "function") bindDialogPlaySurfaceContext(dialog, surfaceCtx);
   confirm.textContent = spec.verb + " " + item.name;
+  if (options?.fromUseAnObject) {
+    const uoSlot = options.turnSlot || (spec.combat === "bonus" ? "bonus" : (spec.combat === "reaction" ? "reaction" : "action"));
+    const uoLabel = uoSlot === "bonus" ? "Bonus Action" : (uoSlot === "reaction" ? "Reaction" : "Action");
+    const uoCue = appendText(body, "p", "Use an Object · " + uoLabel);
+    uoCue.className = "muted";
+    uoCue.dataset.consumableUseObjectCue = uoSlot;
+  }
 
   if (usesInfo) {
     const usesMeta = appendText(body, "p", "Remaining: " + usesInfo.current + " / " + usesInfo.max + " " + usesInfo.label +
@@ -1062,7 +1091,9 @@ function openConsumableDialog(itemId, trigger, options = {}) {
       note: recipientInput.value.trim(),
       consumeInventory: consumeInput.checked,
       ...(options?.actor ? { actor: options.actor } : {}),
+      ...(surfaceCtx ? { surfaceCtx } : {}),
       ...(hostAdapter ? { hostAdapter } : {}),
+      ...(options?.fromUseAnObject ? { fromUseAnObject: true } : {}),
       ...(options?.turnSlot ? { turnSlot: options.turnSlot } : {})
     };
     const needsDeployables = Boolean(spec.deployableSpec || (spec.timerDeployableSpec && detonationMode === "timer"));
@@ -1256,4 +1287,154 @@ function openPoisonApplyDialog(poisonApplySpec, ag, linkedRes, trigger, options 
   });
 
   dialog.showModal();
+}
+
+function renderOiUseAnObjectSection(body, ctx = {}) {
+  const { liveProf, liveSess, liveTe, boundSurfaceCtx, gmExec, dialog, trigger } = ctx;
+  const eqList = Array.isArray(liveSess?.equipped) ? liveSess.equipped : [];
+  const useObjectRows = [];
+  const seenUseObj = new Set();
+  const liveEcon = (typeof gmExec?.getResolvedTurnEconomy === "function" ? gmExec.getResolvedTurnEconomy() : null)
+    || (liveTe && typeof resolveActorTurnEconomy === "function" ? resolveActorTurnEconomy(liveProf, liveSess, liveTe) : null);
+  for (const entry of eqList) {
+    if (!entry || entry.stored) continue;
+    const rule = itemRule(entry.name, entry);
+    const spec = consumableSpec(rule);
+    const hasUseRule = !spec && itemHasUseRule(rule, entry);
+    if (!spec && !hasUseRule) continue;
+    const dedupKey = entry.id != null ? ("id:" + entry.id) : ("name:" + normalizeName(entry.name));
+    if (seenUseObj.has(dedupKey)) continue;
+    seenUseObj.add(dedupKey);
+    const qty = Math.max(1, Number(entry.quantity ?? entry.qty ?? 1));
+    if (spec) {
+      const zone = spec.combat === "bonus" ? "bonus" : (spec.combat === "reaction" ? "reaction" : "action");
+      const costLabel = zone === "bonus" ? "Bonus Action" : (zone === "reaction" ? "Reaction" : "Action");
+      const usesInfo = typeof consumableUsesRemaining === "function" ? consumableUsesRemaining(entry, spec) : null;
+      const summary = [
+        usesInfo && usesInfo.max > 1 ? (usesInfo.current + "/" + usesInfo.max + " " + usesInfo.label) : "",
+        spec.note || ""
+      ].filter(Boolean).join(" · ");
+      useObjectRows.push({
+        kind: "consumable",
+        entry,
+        name: entry.name,
+        qty,
+        zone,
+        costLabel,
+        verb: spec.verb || "Use",
+        summary
+      });
+    } else {
+      const rules = [...(rule?.effects || []), ...(entry.effects || [])].filter(e => e && e.type === "itemUseRule");
+      if (entry.itemUseRule && typeof entry.itemUseRule === "object") rules.push(entry.itemUseRule);
+      const acts = rules.flatMap(r => r.activities || []).filter(Boolean);
+      const a0 = acts[0] || null;
+      const combatOrder = ["free", "bonus", "action", "reaction"];
+      const zoneLabels = { free: "Free", bonus: "Bonus Action", action: "Action", reaction: "Reaction", minute: "1+ Minute", hour: "1+ Hour", downtime: "Downtime" };
+      const actZones = [...new Set(acts.map(a => String(a.actionZone || "action").toLowerCase()))];
+      const combatZones = actZones.filter(z => combatOrder.includes(z)).sort((a, b) => combatOrder.indexOf(a) - combatOrder.indexOf(b));
+      const zone = combatZones[0] || actZones[0] || "action";
+      const costLabel = combatZones.length > 1
+        ? combatZones.slice(0, 2).map(z => zoneLabels[z] || z).join(" / ")
+        : (zoneLabels[zone] || "Action");
+      const summary = [
+        acts.length === 1 ? (a0.summary || a0.label || "") : (acts.length > 1 ? (acts.length + " activities · " + acts.slice(0, 2).map(a => a.label).join(", ")) : "Use item")
+      ].filter(Boolean).join(" · ");
+      useObjectRows.push({
+        kind: "itemUseRule",
+        entry,
+        name: entry.name,
+        qty,
+        zone,
+        combatZones,
+        costLabel,
+        verb: "Use",
+        summary
+      });
+    }
+  }
+  if (!useObjectRows.length) return false;
+  body.appendChild(_agEl("h3", "oiSectionHeading", "Use an Object"));
+  const uList = _agEl("div", "actionGroupOptionList");
+  uList.dataset.oiSection = "useObject";
+  for (const uRow of useObjectRows) {
+    const card = _agEl("div", "actionGroupOptionCard oiRowCard");
+    card.dataset.oiItem = uRow.name;
+    card.dataset.oiUseObjectKind = uRow.kind;
+    const main = _agEl("div", "actionGroupOptionMain");
+    const head = _agEl("div", "actionGroupOptionHead");
+    const titleBtn = _agBtn("ruleLink actionGroupOptionTitle", uRow.name + (uRow.qty > 1 ? ` (×${uRow.qty})` : ""));
+    titleBtn.addEventListener("click", () => _openItemInfoLazy(uRow.name, uRow.entry));
+    head.appendChild(titleBtn);
+    const badges = _agEl("span", "actionGroupOptionBadges");
+    const isNonCombatZone = uRow.zone === "free" || uRow.zone === "minute" || uRow.zone === "hour" || uRow.zone === "downtime";
+    badges.appendChild(_agEl("span", `actionCostPill ${_oiCostToneClass(isNonCombatZone ? "free" : "actionOrBonus")}`, uRow.costLabel));
+    head.appendChild(badges);
+    main.appendChild(head);
+    if (uRow.summary) main.appendChild(_agEl("div", "actionGroupOptionSummary", uRow.summary));
+    card.appendChild(main);
+    const right = _agEl("div", "actionGroupOptionRight oiRowActions");
+    const btn = _agBtn("swActionUseBtn actionGroupOptionBtn is-primary-choice", uRow.verb);
+    btn.dataset.oiOp = "useObject";
+    btn.dataset.oiUseObjectKind = uRow.kind;
+    btn.dataset.oiCost = uRow.zone;
+    btn.setAttribute("aria-label", `${uRow.verb} ${uRow.name} (${uRow.costLabel})`);
+    let disabledReason = "";
+    if (liveEcon) {
+      const cZones = Array.isArray(uRow.combatZones) ? uRow.combatZones : (["action", "bonus", "reaction", "free"].includes(uRow.zone) ? [uRow.zone] : []);
+      const zoneAvail = z => z === "free" || (z === "action" && liveEcon.canAction !== false) || (z === "bonus" && liveEcon.canBonus !== false) || (z === "reaction" && liveEcon.canReaction !== false);
+      if (liveEcon.lockedOut) disabledReason = liveEcon.lockReason || "Incapacitated";
+      else if (cZones.length > 0 && !cZones.some(zoneAvail)) {
+        disabledReason = cZones[0] === "bonus" ? "Bonus action spent" : (cZones[0] === "reaction" ? "Reaction spent" : "Action spent");
+      }
+    }
+    if (disabledReason) {
+      btn.disabled = true;
+      btn.setAttribute("aria-label", `${uRow.verb} ${uRow.name} (${disabledReason})`);
+      right.appendChild(_agEl("span", "actionGroupOptionCue", disabledReason));
+    }
+    btn.addEventListener("click", () => {
+      if (btn.disabled) return;
+      dialog.close();
+      if (uRow.kind === "consumable") {
+        if (typeof openConsumableDialog === "function") {
+          openConsumableDialog(uRow.entry.id, trigger || null, {
+            actor: { profile: liveProf, session: liveSess },
+            surfaceCtx: boundSurfaceCtx || null,
+            hostAdapter: boundSurfaceCtx?.hostAdapter || null,
+            fromUseAnObject: true,
+            turnSlot: uRow.zone === "free" ? null : uRow.zone
+          });
+        }
+        return;
+      }
+      ensureItemUsageLoaded().then(() => {
+        if (typeof openItemUsageModal === "function") {
+          const hostAdp = boundSurfaceCtx?.hostAdapter || null;
+          const combatantId = gmExec?.combatantId || hostAdp?.combatantId || null;
+          const encTargets = typeof gmExec?.getEncounterTargets === "function"
+            ? gmExec.getEncounterTargets()
+            : (Array.isArray(hostAdp?.encounterTargets) ? hostAdp.encounterTargets : null);
+          openItemUsageModal(uRow.entry.id || uRow.entry, {
+            trigger: trigger || null,
+            surfaceCtx: boundSurfaceCtx || null,
+            actor: { profile: liveProf, session: liveSess },
+            ...(typeof hostAdp?.getActor === "function" ? { getActor: hostAdp.getActor } : {}),
+            ...(typeof hostAdp?.getTurnEconomy === "function"
+              ? { getTurnEconomy: hostAdp.getTurnEconomy }
+              : (gmExec && typeof gmExec.getTurnEconomy === "function" ? { getTurnEconomy: () => gmExec.getTurnEconomy() } : {})),
+            ...(typeof hostAdp?.undo === "function" ? { hostUndo: hostAdp.undo } : {}),
+            ...(combatantId ? { combatantId } : {}),
+            ...(encTargets ? { encounterTargets: encTargets } : {}),
+            fromUseAnObject: true
+          });
+        }
+      });
+    });
+    right.appendChild(btn);
+    card.appendChild(right);
+    uList.appendChild(card);
+  }
+  body.appendChild(uList);
+  return true;
 }

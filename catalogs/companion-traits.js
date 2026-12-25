@@ -208,6 +208,8 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionUpgrade",
         "targetAction": "Disengage",
         "newZone": "bonus",
+        "featureName": "Evasive",
+        "standardActionId": "disengage",
         "summary": "Take the Disengage action as a bonus action."
       },
       {
@@ -918,6 +920,8 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
         "type": "actionUpgrade",
         "targetAction": "Dash",
         "newZone": "bonus",
+        "featureName": "Swift",
+        "standardActionId": "dash",
         "summary": "Take the Dash action as a bonus action."
       },
       {
@@ -5541,6 +5545,36 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
 const SW5E_COMPANION_TRAITS_BY_ID = Object.freeze(
   Object.fromEntries(SW5E_COMPANION_TRAITS.map(tr => [tr.id, tr]))
 );
+
+const SW5E_COMPANION_BASE_FEATURES = Object.freeze({
+  helpful: Object.freeze({
+    name: "Helpful",
+    cadence: "unlimited",
+    text: "Follower (2nd level): Your companion can take the Help action as a bonus action, but it can only help you in this way.",
+    effects: Object.freeze([
+      Object.freeze({
+        type: "actionUpgrade",
+        targetAction: "Help",
+        newZone: "bonus",
+        featureName: "Helpful",
+        standardActionId: "help",
+        summary: "Take the Help action as a bonus action (can only help your bonded owner in this way)."
+      }),
+      Object.freeze({
+        type: "actionGrant",
+        zone: "bonus",
+        name: "Helpful",
+        cadence: "unlimited",
+        summary: "Take the Help action as a bonus action (can only help your bonded owner in this way).",
+        resolutionKind: "standardAction",
+        targetScope: "allies",
+        standardActionId: "help",
+        durationSpec: Object.freeze({ anchor: "instant" }),
+        modifiesActions: Object.freeze(["Help"])
+      })
+    ])
+  })
+});
 
 function companionTraitsForKind(rawKind) {
   const k = typeof normalizeCompanionKind === "function"

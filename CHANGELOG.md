@@ -1,5 +1,12 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix v2363 — v2363 (2026-12-25)
+
+- Preserved minute/hour/downtime zones and multi-zone gating in renderOiUseAnObjectSection() (application/consumables.js) so non-combat tools like Astrotech's implements are never mislabeled Action or falsely disabled.
+- Routed Reset turn and runOiTx in openObjectInteractionDialog() (application/combat.js) through boundSurfaceCtx-aware mutateOi().
+- Forwarded GM parity fields (actor, getActor, hostUndo, combatantId, encounterTargets) to openItemUsageModal() in renderOiUseAnObjectSection().
+- Deepened M8p.17e Chromium E2E (Slicer's kit click-through + Astrotech's implements Action-spent check) and turn-economy invariants; passed run-all, 576/576 qa-invariants, and Chromium 1280px/360px 3-theme verification.
+
 ## Audit Hotfix v2349 — v2349 (2026-12-24)
 
 - Delegated canonicalStandardActionId() onto _STD_ACT_ALIASES / normalizeStandardActionId() in application/effect-engine.js.

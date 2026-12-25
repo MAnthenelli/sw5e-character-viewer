@@ -14579,7 +14579,18 @@ function buildCompanionScaledActions(companion, core = null) {
  }
  const bonusActions = (Array.isArray(sb.bonusActions) ? sb.bonusActions : []).map(b => structuredClone(b));
  if (core?.hpScalingMode === "hitDie" && core?.progression?.hasHelpful && !bonusActions.some(b => String(b?.name || "").toLowerCase() === "helpful")) {
- bonusActions.push({ name: "Helpful", cadence: "unlimited", text: "Follower (2nd level): Your companion can take the Help action as a bonus action, but it can only help you in this way." });
+ const helpfulDef = (typeof SW5E_COMPANION_BASE_FEATURES !== "undefined" && SW5E_COMPANION_BASE_FEATURES?.helpful)
+ ? structuredClone(SW5E_COMPANION_BASE_FEATURES.helpful)
+ : {
+ name: "Helpful",
+ cadence: "unlimited",
+ text: "Follower (2nd level): Your companion can take the Help action as a bonus action, but it can only help you in this way.",
+ effects: [
+ { type: "actionUpgrade", targetAction: "Help", newZone: "bonus", featureName: "Helpful", standardActionId: "help", summary: "Take the Help action as a bonus action (can only help your bonded owner in this way)." },
+ { type: "actionGrant", zone: "bonus", name: "Helpful", cadence: "unlimited", summary: "Take the Help action as a bonus action (can only help your bonded owner in this way).", resolutionKind: "standardAction", targetScope: "allies", standardActionId: "help", durationSpec: { anchor: "instant" }, modifiesActions: ["Help"] }
+ ]
+ };
+ bonusActions.push(helpfulDef);
  }
  return { actions, bonusActions };
 }

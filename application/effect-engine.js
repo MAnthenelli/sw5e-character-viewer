@@ -6986,7 +6986,7 @@ function _baseActionDefById(id) {
 }
 function _resolveActionRuleSource(effect, profile, session) {
  const src = effect?.source || null;
- const featName = effect?.featureName || (src?.kind === "class" ? (effect?.title || effect?.name || "") : "");
+ const featName = effect?.featureName || ((src?.kind === "class" || src?.kind === "archetype" || src?.kind === "species") ? (effect?.title || effect?.name || "") : "");
  const tryResolve = ref => {
  if (!ref || typeof resolveRuleElement !== "function") return null;
  try { return resolveRuleElement(ref, profile, session); } catch { return null; }
@@ -6999,9 +6999,13 @@ function _resolveActionRuleSource(effect, profile, session) {
  const af = { kind: "archetypeFeature", name: featName, archetypeName: src.name };
  if (tryResolve(af)) return { label: featName, source: af };
  }
+ if (src?.kind === "species" && featName && normalizeName(featName) !== normalizeName(src.name)) {
+ const sf = { kind: "speciesTrait", name: featName, speciesName: src.name };
+ if (tryResolve(sf)) return { label: featName, source: sf };
+ }
  if (src?.name) {
  const label = effect?.featureName || effect?.title || effect?.name || src.name;
- const displayLabel = (src.kind === "class" || src.kind === "archetype") && label && normalizeName(label) !== normalizeName(src.name)
+ const displayLabel = (src.kind === "class" || src.kind === "archetype" || src.kind === "species") && label && normalizeName(label) !== normalizeName(src.name)
  ? label
  : src.name;
  return { label: displayLabel, source: src };

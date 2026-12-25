@@ -1468,6 +1468,7 @@ function resolveCastActorAdapter(rawAdapter) {
  trackReaction: Boolean(src.trackReaction),
  getActor: typeof src.getActor === "function" ? () => src.getActor() : () => null,
  getTurnEconomy: typeof src.getTurnEconomy === "function" ? () => src.getTurnEconomy() : null,
+ getCompanionTurnEconomyById: typeof src.getCompanionTurnEconomyById === "function" ? () => src.getCompanionTurnEconomyById() : null,
  canUseActionZone: typeof src.canUseActionZone === "function" ? (zone, extraOpts) => src.canUseActionZone(zone, extraOpts) : null,
  update: hasUpdate ? (label, mutator, meta) => src.update(label, mutator, meta) : null,
  resolveCastWithTargets: typeof src.resolveCastWithTargets === "function"
@@ -1550,6 +1551,8 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
  const fecCost = Math.max(0, Number(extra?.fecCost) || 0);
  const fecNames = Array.isArray(extra?.fecNames) ? extra.fecNames : [];
  const onCastModifiers = Array.isArray(extra?.onCastModifiers) ? extra.onCastModifiers : [];
+ const companionBoosts = Array.isArray(extra?.companionBoosts) ? extra.companionBoosts : [];
+ const allOnCastMods = companionBoosts.length ? [...onCastModifiers, ...companionBoosts] : onCastModifiers;
  const onCastPointCost = Math.max(0, Number(extra?.onCastPointCost) || 0);
  const extendedFecSpec = _resolveExtendedDurationFecSpec(profile, session, fecNames);
  const isExtendedDuration = Boolean(extra?.extendedDuration || extendedFecSpec);
@@ -1585,12 +1588,16 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
  if (!adapter.update) return;
  const effectiveCastLevel = Number.isFinite(Number(extra?.effectiveCastLevel))
  ? Number(extra.effectiveCastLevel)
- : resolveOnCastEffectiveLevel(castLevel, onCastModifiers, power, castingNow);
+ : resolveOnCastEffectiveLevel(castLevel, allOnCastMods, power, castingNow);
  const resolvedEffectLevel = Math.max(castLevel || 0, effectiveCastLevel || 0);
  const cost = (freeCastId || isInnateAtWill || isPowerPreSpent ? 0 : (Number.isFinite(extra?.costOverride) ? extra.costOverride : poolStateNow.costForLevel(castLevel))) + fecCost + onCastPointCost;
  const choiceTag = Array.isArray(choices) && choices.length ? " · " + choices.join(", ") : (choice ? " · " + choice : "");
  const fecTag = fecNames.length ? " · " + fecNames.join(" + ") : "";
- const onCastTag = onCastModifiers.length ? " · " + onCastModifiers.map(m => m.name).filter(Boolean).join(" + ") : "";
+ const onCastTagNames = [
+  ...onCastModifiers.map(m => m.name),
+  ...companionBoosts.map(b => (b.companionName ? b.companionName + ": " : "") + (b.grantName || b.name || ""))
+ ].filter(Boolean);
+ const onCastTag = onCastTagNames.length ? " · " + onCastTagNames.join(" + ") : "";
  const levelLabel = castLevel
  ? (resolvedEffectLevel > castLevel ? ("Level " + castLevel + " → Level " + resolvedEffectLevel) : ("Level " + castLevel))
  : "";
@@ -1605,7 +1612,7 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
  ? extra.gmTargetResolution
  : null;
  let gmResolutionResult = null;
- const runCastMutator = (next, prof) => {
+ const runCastMutator = (next, prof, mutCtx = null) => {
  const activeProfile = prof || profile;
  if (extra?.spendInspiration && canSpendInspiration(activeProfile, next)) next.inspiration = false;
  if (freeCastId) {
@@ -1785,6 +1792,17 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
  next.spent[resId] = maxVal > 0 ? Math.min(maxVal, curSpent + spendAmt) : (curSpent + spendAmt);
  }
  }
+ }
+ if (companionBoosts.length && typeof spendCompanionOnPowerCastBoostPure === "function") {
+  const compTeMap = mutCtx?.companionTurnEconomyById || extra?.companionTurnEconomyById || null;
+  const spentBoostIds = [];
+  for (const boost of companionBoosts) {
+   const res = spendCompanionOnPowerCastBoostPure(activeProfile, next, boost, {
+    mutateInPlace: true, power, castLevel, alreadySpentIds: spentBoostIds,
+    ...(compTeMap ? { companionTurnEconomyById: compTeMap } : {})
+   });
+   if (res?.ok && res.boost?.id) spentBoostIds.push(res.boost.id);
+  }
  }
  if (extra?.usePowerSurge && !isTech) {
  const surgeRes = characterResources(activeProfile, next).find(r => r.id === "power_surge");
@@ -2836,7 +2854,12 @@ function buildCastDialogFlowModel(profile, session, power, flowOpts = {}) {
  }
  if (castModes.length > 1) preCastChoices.push("castingMode");
  if (fecOptions.length > 0) preCastChoices.push("fec");
- if (onCastMods.length > 0) preCastChoices.push("onCastModifier");
+ const companionBoosts = Array.isArray(optsIn.companionBoosts)
+  ? optsIn.companionBoosts
+  : (profile && hasAttachedCompanions && typeof collectCompanionOnPowerCastBoosts === "function"
+   ? collectCompanionOnPowerCastBoosts(profile, session, power, { castLevel: power.level || 0, stats: baseStats })
+   : []);
+ if (onCastMods.length > 0 || companionBoosts.length > 0) preCastChoices.push("onCastModifier");
  if (Boolean(baseStats?.powerSurge)) preCastChoices.push("powerSurge");
  if (Boolean(power.ongoing)) preCastChoices.push("ongoing");
  if (Boolean(power.concentration) || Boolean(timingInfo?.requiresCastingConcentration && activeConcs.length > 0)) {

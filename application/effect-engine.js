@@ -3227,6 +3227,29 @@ const WEAPON_RIDER_NON_WEAPON_EVENTS = Object.freeze(new Set([
 ]));
 const WEAPON_RIDER_VALID_PHASES = Object.freeze(new Set(["preAttack", "replaceAttack", "onHit", "onCrit", "onMiss", "onKill", "onTradeoff"]));
 const WEAPON_RIDER_VALID_TRADEOFF_KINDS = Object.freeze(new Set(["forgoProficiency", "forgoAdvantage"]));
+const WEAPON_RIDER_VALID_FOLLOW_UP_KINDS = Object.freeze(new Set(["rerollSameTarget", "rerollNewTarget", "repeatAttack", "bonusWeaponAttack"]));
+function _normalizeFollowUpAttack(rawFollowUp) {
+  if (!rawFollowUp || typeof rawFollowUp !== "object" || Array.isArray(rawFollowUp)) return null;
+  if (!WEAPON_RIDER_VALID_FOLLOW_UP_KINDS.has(rawFollowUp.kind)) return null;
+  const normalized = { kind: rawFollowUp.kind };
+  const targetConstraint = rawFollowUp.targetConstraint;
+  if (typeof targetConstraint === "string" && targetConstraint.trim()) {
+    normalized.targetConstraint = targetConstraint.trim();
+  }
+  for (const boolKey of ["preserveOriginalModifiers", "consumesWeaponAmmo"]) {
+    if (typeof rawFollowUp[boolKey] === "boolean") normalized[boolKey] = rawFollowUp[boolKey];
+  }
+  if (rawFollowUp.rollMode === "advantage" || rawFollowUp.rollMode === "disadvantage" || rawFollowUp.rollMode === "normal") {
+    normalized.rollMode = rawFollowUp.rollMode;
+  }
+  if (typeof rawFollowUp.attackBonusMod === "number" && Number.isFinite(rawFollowUp.attackBonusMod)) {
+    normalized.attackBonusMod = rawFollowUp.attackBonusMod;
+  }
+  if (typeof rawFollowUp.rangeFeet === "number" && Number.isFinite(rawFollowUp.rangeFeet) && rawFollowUp.rangeFeet >= 0) {
+    normalized.rangeFeet = rawFollowUp.rangeFeet;
+  }
+  return normalized;
+}
 const WEAPON_RIDER_VALID_SCOPES = Object.freeze(new Set([
  "any", "melee", "twoHandedMelee", "ranged", "unarmed", "finesseOrRanged", "thrown", "heavyOrStrength", "meleeStrength"
 ]));
@@ -3285,6 +3308,7 @@ function _deriveWeaponRiderMeta(ag, zone, routedToCastDialog) {
  const requiresTradeoffKind = WEAPON_RIDER_VALID_TRADEOFF_KINDS.has(ag.weaponRider.requiresTradeoffKind)
  ? ag.weaponRider.requiresTradeoffKind
  : null;
+ const followUpAttack = _normalizeFollowUpAttack(ag.weaponRider.followUpAttack);
  return {
  weaponRider: {
  phase,
@@ -3297,7 +3321,8 @@ function _deriveWeaponRiderMeta(ag, zone, routedToCastDialog) {
  ...(enhancesShot ? { enhancesShot: true } : {}),
  ...(sharedCadenceGroup ? { sharedCadenceGroup } : {}),
  ...(requiresTradeoffKind ? { requiresTradeoffKind } : {}),
- ...(consumesWeaponAmmo !== undefined ? { consumesWeaponAmmo } : {})
+ ...(consumesWeaponAmmo !== undefined ? { consumesWeaponAmmo } : {}),
+ ...(followUpAttack ? { followUpAttack } : {})
  },
  routedToWeaponModal: zone === "free" ? hideInFreeAction : false,
  routedBonusToWeaponModal: zone === "bonus" ? hideInBonusAction : false
@@ -3578,6 +3603,7 @@ function resolveWeaponAttackRiders(profile, session = null, weapon = null, opts 
  sharedCadenceGroup,
  cadenceGroupExhausted,
  requiresTradeoffKind: wr.requiresTradeoffKind || null,
+ followUpAttack: wr.followUpAttack ? { ...wr.followUpAttack } : null,
  allowPostRollBeforeOutcome: Boolean(ga.grant?.allowPostRollBeforeOutcome),
  replaceDamage: typeof ga.grant?.replaceDamage === "boolean" ? ga.grant.replaceDamage : false,
  routedToWeaponModal: Boolean(ga.routedToWeaponModal),
@@ -3765,6 +3791,9 @@ function filterWeaponRidersForOutcome(ridersOrBuckets, outcome, opts = {}) {
  }
  if (o.isEnhancedShot !== true && o.includeAllPostRoll !== true) {
  pool = pool.filter(r => !(r && r.requiresEnhancedShot === true));
+ }
+ if (o.isFollowUpAttack === true || (Number(o.followUpDepth) || 0) > 0) {
+ pool = pool.filter(r => !(r && r.followUpAttack));
  }
  const usedCadenceGroups = collectUsedSharedCadenceGroups(o.session || null, o);
  const activeKeys = new Set(
@@ -8653,4 +8682,187 @@ function resolveSaveModalContext(profile, session = null, ability = "", opts = {
  contextualNotes.push({ id: "saveNote:" + _slugifyRuleId(cn.title || cn.source) + ":" + contextualNotes.length, title: cn.title, text: cn.text, pillLabel: cn.pillLabel || "", tone: cn.pillTone || "", abilities: Array.isArray(cn.abilities) ? cn.abilities.slice() : (cn.abilities || (cn.ability ? [cn.ability] : "all")), handledBy: cn.handledBy || "", source: _cloneSource(cn.sourceObj, cn.source) });
  }
  return { ability: canonAbility, abilityShort, baseTotal, baseBonusDice, baseBonusDieEntries, displayTotal, baseFormula, isProficient, manualMod, isConcentration, hasActiveConcentration, activeConcentrations, concentrationDc, dc, canReact: canReactNow, inspiration, saveMods: smOut, concentrationMods: smOut.filter(m => m.isConcentrationOnly), rollFloors, rerollRules, preRollTriggers, postRollTriggers, autoSucceedTriggers, reactionTriggers, contextualNotes };
+}
+function resolveSaveEvasionMitigation(profile, session = null, ability = "") {
+ if (!profile || typeof profile !== "object") return null;
+ const canonAbility = _normalizeSaveModalAbility(ability);
+ const normAbility = canonAbility ? normalizeName(canonAbility) : "";
+ const traits = resolveDefenseEffects(profile, session)?.combatTraits || [];
+ let best = null;
+ for (const ct of traits) {
+  if (!ct || ct.type !== "combatTrait" || ct.kind !== "evasion") continue;
+  const rawAb = ct.saveAbility !== undefined ? ct.saveAbility : "Dexterity";
+  const list = Array.isArray(rawAb) ? rawAb : [rawAb];
+  const matches = list.some(a => {
+   const n = normalizeName(a);
+   if (n === "all") return true;
+   if (!normAbility) return false;
+   const normTarget = _normalizeSaveModalAbility(a);
+   return normTarget ? normalizeName(normTarget) === normAbility : n === normAbility;
+  });
+  if (!matches) continue;
+  const onSucc = Number.isFinite(Number(ct.onSuccessMultiplier)) ? Number(ct.onSuccessMultiplier) : 0;
+  const onFail = Number.isFinite(Number(ct.onFailMultiplier)) ? Number(ct.onFailMultiplier) : 0.5;
+  const candidate = {
+   kind: "evasion",
+   saveAbility: Array.isArray(rawAb) ? rawAb.slice() : String(rawAb || "Dexterity"),
+   onSuccessMultiplier: Math.max(0, onSucc),
+   onFailMultiplier: Math.max(0, onFail),
+   note: typeof ct.note === "string" ? ct.note.trim() : "",
+   source: ct.source || ct.sourceObj?.name || "",
+   sourceObj: ct.sourceObj || null
+  };
+  if (!best
+   || candidate.onSuccessMultiplier < best.onSuccessMultiplier
+   || (candidate.onSuccessMultiplier === best.onSuccessMultiplier && candidate.onFailMultiplier < best.onFailMultiplier)) {
+   best = candidate;
+  }
+ }
+ return best;
+}
+function resolveSaveOutcomeGrants(profile, session = null, opts = {}) {
+ const empty = {
+  autoSucceedTriggers: [],
+  postRollTriggers: [],
+  rerollRules: [],
+  reactionTriggers: [],
+  onSave: [],
+  onFailedSave: [],
+  onDamage: [],
+  crossFeatureTriggers: [],
+  all: []
+ };
+ if (!profile || typeof profile !== "object") return empty;
+ const options = (opts && typeof opts === "object") ? opts : {};
+ const rawOut = String(options.outcome || "").trim().toLowerCase();
+ const outcome = (rawOut === "success" || rawOut === "succeeded" || rawOut === "saved" || rawOut === "save" || rawOut === "pass" || rawOut === "passed")
+  ? "success"
+  : "fail";
+ const rawPersp = String(options.perspective || "defender").trim().toLowerCase();
+ const perspective = (rawPersp === "source" || rawPersp === "attacker") ? "source" : "defender";
+ const ability = options.ability || "";
+ const damageDealt = options.damageDealt !== false
+  && (options.effectiveMultiplier === undefined || Number(options.effectiveMultiplier) > 0);
+ const seen = new Set();
+ const pushGrant = (bucket, item) => {
+  if (!item || typeof item !== "object") return;
+  const normId = normalizeName(item.id || "");
+  const normNm = normalizeName(item.name || "");
+  const normSrc = normalizeName(typeof item.source === "string" ? item.source : (item.source?.name || ""));
+  const allKey = [normId, normNm, normSrc].join("|");
+  const key = [normId, normNm, normalizeName(item.trigger || ""), normSrc].join("|");
+  if (!allKey || allKey === "||" || seen.has(bucket + "::" + key)) return;
+  seen.add(bucket + "::" + key);
+  const targetArr = empty[bucket];
+  if (Array.isArray(targetArr)) targetArr.push(item);
+  if (!seen.has("all::" + allKey)) {
+   seen.add("all::" + allKey);
+   empty.all.push(item);
+  }
+ };
+ const normGrant = (raw, kind, trigger) => {
+  const srcName = typeof raw.source === "string" ? raw.source : (raw.source?.name || raw.featureName || "");
+  const name = String(raw.name || raw.label || raw.featureName || raw.pillLabel || srcName || "Grant").trim();
+  const canAfford = raw.canAfford !== undefined ? Boolean(raw.canAfford) : (raw.available !== undefined ? Boolean(raw.available) : true);
+  const canReact = raw.canReact !== undefined ? Boolean(raw.canReact) : true;
+  const requiresReaction = Boolean(raw.requiresReaction || raw.zone === "reaction");
+  const available = raw.available !== undefined
+   ? Boolean(raw.available)
+   : Boolean(canAfford && (!requiresReaction || canReact));
+  return {
+   id: raw.id || (kind + ":" + _slugifyRuleId(name)),
+   name,
+   source: srcName,
+   kind,
+   trigger: trigger || raw.triggerEvent || raw.trigger || "",
+   note: String(raw.summary || raw.note || raw.condition || raw.pillLabel || "").trim(),
+   cost: raw.cost || null,
+   canAfford,
+   available,
+   canReact,
+   requiresReaction,
+   triggerEvents: Array.isArray(raw.triggerEvents) ? raw.triggerEvents.slice() : (raw.triggerEvent ? [raw.triggerEvent] : [])
+  };
+ };
+ const saveCtx = (options.saveContext && typeof options.saveContext === "object")
+  ? options.saveContext
+  : resolveSaveModalContext(profile, session, ability, options);
+ if (saveCtx && perspective === "defender") {
+  if (outcome === "fail") {
+   for (const t of (saveCtx.autoSucceedTriggers || [])) {
+    pushGrant("autoSucceedTriggers", normGrant(t, "autoSucceed", "onFailedSave"));
+   }
+   for (const t of (saveCtx.postRollTriggers || [])) {
+    pushGrant("postRollTriggers", normGrant(t, "postRoll", t.triggerEvent || "onFailedSave"));
+   }
+   for (const rr of (saveCtx.rerollRules || [])) {
+    pushGrant("rerollRules", normGrant(rr, "rerollRule", rr.trigger || "onFailedSave"));
+   }
+  }
+  for (const t of (saveCtx.reactionTriggers || [])) {
+   const evs = Array.isArray(t.triggerEvents) ? t.triggerEvents : (t.triggerEvent ? [t.triggerEvent] : []);
+   const matchesFail = outcome === "fail" && (evs.includes("onFailedSave") || Boolean(t.autoSucceedSave) || !evs.length);
+   const matchesSucc = outcome === "success" && evs.includes("onSave");
+   if (matchesFail || matchesSucc) {
+    pushGrant("reactionTriggers", normGrant(t, "reaction", outcome === "fail" ? "onFailedSave" : "onSave"));
+   }
+  }
+ }
+ const canonAbility = _normalizeSaveModalAbility(ability);
+ const normCanonAb = canonAbility ? normalizeName(canonAbility) : "";
+ for (const ga of resolveGrantedActions(profile, session)) {
+  if (!ga || typeof ga !== "object") continue;
+  const evs = Array.isArray(ga.triggerEvents) ? ga.triggerEvents : (ga.triggerEvent ? [ga.triggerEvent] : []);
+  if (!evs.length) continue;
+  const isHostileScoped = ga.targetScope === "hostile" || ga.triggerActor === "hostile" || ga.attackerOnly === true;
+  if (perspective === "defender" && isHostileScoped) continue;
+  if (perspective === "source" && ga.targetScope === "self" && !ga.attackerOnly && evs.includes("onFailedSave")) continue;
+  if (ga.triggerScope) {
+   const ns = String(ga.triggerScope).trim().toLowerCase();
+   if (ns === "concentration") {
+    if (!options.isConcentration && !saveCtx?.isConcentration) continue;
+   } else {
+    const sa = _normalizeSaveModalAbility(ns);
+    if (sa && normCanonAb && normalizeName(sa) !== normCanonAb) continue;
+   }
+  }
+  const needAmt = Math.max(1, Number(ga.cost?.amount) || 1);
+  const canAfford = ga.bypassResources
+   ? true
+   : (ga.remaining !== null && ga.remaining !== undefined
+    ? (ga.remaining >= needAmt || Boolean(ga.usingFallbackCost && ga.fallbackAffordable))
+    : Boolean(ga.available || ga.zoneBlocked));
+  const gaNorm = { ...ga, canAfford, canReact: saveCtx ? Boolean(saveCtx.canReact) : true };
+  if (outcome === "success" && evs.includes("onSave")) {
+   pushGrant("onSave", normGrant(gaNorm, "actionGrant", "onSave"));
+  }
+  if (outcome === "fail" && evs.includes("onFailedSave")) {
+   pushGrant("onFailedSave", normGrant(gaNorm, "actionGrant", "onFailedSave"));
+  }
+  if (damageDealt && evs.includes("onDamage")) {
+   pushGrant("onDamage", normGrant(gaNorm, "actionGrant", "onDamage"));
+  }
+ }
+ const cfTarget = String(options.targetName || options.featureName || "").trim();
+ if (options.includeCrossFeature !== false && cfTarget) {
+  const cfList = resolveCrossFeatureTriggers(
+   profile,
+   session,
+   cfTarget,
+   options.triggerWhen ? { triggerWhen: options.triggerWhen } : null
+  );
+  for (const cf of cfList) {
+   const when = String(cf.triggerWhen || "onUse").trim().toLowerCase();
+   if (when === "onfailedsave" && outcome !== "fail") continue;
+   if (when === "onsave" && outcome !== "success") continue;
+   if (when === "ondamage" && !damageDealt) continue;
+   pushGrant("crossFeatureTriggers", normGrant({
+    ...cf,
+    name: cf.label || cf.sourceName || "Cross-Feature Trigger",
+    source: cf.sourceName || cf.source?.name || "",
+    note: cf.note || cf.summary || ""
+   }, "crossFeatureTrigger", cf.triggerWhen || "onUse"));
+  }
+ }
+ return empty;
 }

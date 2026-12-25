@@ -37535,7 +37535,22 @@ const SW5E_ARCHETYPES = [
                 "resolutionKind": "utility",
                 "targetScope": "allies",
                 "triggerEvent": "onPowerCast",
-                "triggerScope": "techPower"
+                "triggerScope": "techPower",
+                "resourceId": "tracker_droid_boost",
+                "requiresBonded": true,
+                "rangeFeet": 10,
+                "castingScope": {
+                  "powerType": "Tech",
+                  "minLevel": 1,
+                  "isSingleTarget": true
+                },
+                "castModifier": {
+                  "kind": "levelBonus",
+                  "levelBonus": 1,
+                  "noExtraPoints": true,
+                  "canExceedMaxLevel": true,
+                  "shortEffect": "+1 power level (companion reaction)"
+                }
               }
             ]
           }
@@ -37577,7 +37592,22 @@ const SW5E_ARCHETYPES = [
                 "resolutionKind": "utility",
                 "targetScope": "allies",
                 "triggerEvent": "onPowerCast",
-                "triggerScope": "techPower"
+                "triggerScope": "techPower",
+                "resourceId": "tracker_droid_boost",
+                "requiresBonded": true,
+                "rangeFeet": 30,
+                "castingScope": {
+                  "powerType": "Tech",
+                  "minLevel": 1,
+                  "isSingleTarget": true
+                },
+                "castModifier": {
+                  "kind": "levelBonus",
+                  "levelBonus": 1,
+                  "noExtraPoints": true,
+                  "canExceedMaxLevel": true,
+                  "shortEffect": "+1 power level (companion reaction)"
+                }
               }
             ]
           },
@@ -37628,7 +37658,22 @@ const SW5E_ARCHETYPES = [
                 "resolutionKind": "utility",
                 "targetScope": "allies",
                 "triggerEvent": "onPowerCast",
-                "triggerScope": "techPower"
+                "triggerScope": "techPower",
+                "resourceId": "tracker_droid_boost",
+                "requiresBonded": true,
+                "rangeFeet": 60,
+                "castingScope": {
+                  "powerType": "Tech",
+                  "minLevel": 1,
+                  "isSingleTarget": true
+                },
+                "castModifier": {
+                  "kind": "levelBonus",
+                  "levelBonus": 1,
+                  "noExtraPoints": true,
+                  "canExceedMaxLevel": true,
+                  "shortEffect": "+1 power level (companion reaction)"
+                }
               }
             ]
           },
@@ -37744,6 +37789,8 @@ const SW5E_ARCHETYPES = [
         "castModifier": {
           "kind": "levelBonus",
           "levelBonus": 1,
+          "noExtraPoints": true,
+          "canExceedMaxLevel": true,
           "shortEffect": "+1 power level (droid reaction)"
         }
       },
@@ -37776,6 +37823,8 @@ const SW5E_ARCHETYPES = [
         "castModifier": {
           "kind": "levelBonus",
           "levelBonus": 1,
+          "noExtraPoints": true,
+          "canExceedMaxLevel": true,
           "shortEffect": "+1 power level (droid reaction)"
         }
       },
@@ -37807,6 +37856,8 @@ const SW5E_ARCHETYPES = [
         "castModifier": {
           "kind": "levelBonus",
           "levelBonus": 1,
+          "noExtraPoints": true,
+          "canExceedMaxLevel": true,
           "shortEffect": "+1 power level (droid reaction)"
         }
       },

@@ -8646,68 +8646,256 @@ function resolveWeaponAttackVerbs(stats, opts = {}) {
  };
 }
 
+function _createZeroTradeoffs() {
+  return { defensive: 0, reckless: 0, dire: 0, piercing: 0 };
+}
+
+const FOLLOW_UP_ATTACK_DEFAULTS = Object.freeze({
+  rerollSameTarget: Object.freeze({
+    preserveOriginalModifiers: true,
+    consumesWeaponAmmo: false,
+    consumesBonusAction: false
+  }),
+  rerollNewTarget: Object.freeze({
+    preserveOriginalModifiers: true,
+    consumesWeaponAmmo: false,
+    consumesBonusAction: false
+  }),
+  repeatAttack: Object.freeze({
+    preserveOriginalModifiers: false,
+    consumesWeaponAmmo: true,
+    consumesBonusAction: false
+  }),
+  bonusWeaponAttack: Object.freeze({
+    preserveOriginalModifiers: false,
+    consumesWeaponAmmo: true,
+    consumesBonusAction: true
+  })
+});
+
+const WEAPON_ATTACK_FLOW_SET_KEYS = Object.freeze([
+  "stagedPreAttackKeys",
+  "committedPreAttackKeys",
+  "selectedTradeoffKeys",
+  "activeDamageGrantKeys",
+  "selectedPostRollKeys",
+  "appliedPostRollKeys",
+  "selectedDoubleRollKeys",
+  "postRollAdjustKeys"
+]);
+
+function _cloneWeaponAttackFlowState(flowState) {
+  const cloned = {
+    ...flowState,
+    riderSpendAmounts: { ...(flowState.riderSpendAmounts || {}) },
+    contestOutcomes: { ...(flowState.contestOutcomes || {}) },
+    tradeoffs: { ..._createZeroTradeoffs(), ...(flowState.tradeoffs || {}) },
+    undoStack: Array.isArray(flowState.undoStack) ? flowState.undoStack.slice() : [],
+    commitSummary: Array.isArray(flowState.commitSummary) ? flowState.commitSummary.slice() : []
+  };
+  for (const key of WEAPON_ATTACK_FLOW_SET_KEYS) {
+    const raw = flowState[key];
+    cloned[key] = new Set(raw instanceof Set ? [...raw] : Array.isArray(raw) ? raw : []);
+  }
+  return cloned;
+}
+
 function createWeaponAttackModalFlowState(opts = {}) {
- const o = (opts && typeof opts === "object") ? opts : {};
- return {
- name: String(o.name || "Unarmed strike"),
- phase: String(o.phase || "action"),
- trackFirstAttack: Boolean(o.trackFirstAttack),
- hasExternalCommit: Boolean(o.hasExternalCommit),
- isCastFlow: Boolean(o.isCastFlow),
- threeStepFlow: o.threeStepFlow !== false,
- selectedModeKey: String(o.selectedModeKey || ""),
- stagedPreAttackKeys: new Set(),
- committedPreAttackKeys: new Set(),
- postRollAdjustKeys: new Set(),
- selectedPostRollKeys: new Set(),
- appliedPostRollKeys: new Set(),
- selectedTradeoffKeys: new Set(),
- selectedDoubleRollKeys: new Set(),
- activeDamageGrantKeys: new Set(),
- riderSpendAmounts: {},
- contestOutcomes: {},
- selectedActionUpgradeDamageType: "",
- tradeoffs: { defensive: 0, reckless: 0, dire: 0, piercing: 0 },
- deductPerShotAmmo: null,
- deductThrownWeapon: null,
- spendInspiration: false,
- includeKill: false,
- step: "",
- committed: false,
- commitMutated: false,
- undoCount: 0,
- undoStack: [],
- commitSummary: [],
- postRiderSpent: false,
- outcome: "",
- grantedBy: o.grantedBy || null
- };
+  const options = (opts && typeof opts === "object") ? opts : {};
+  const state = {
+    name: String(options.name || "Unarmed strike"),
+    phase: String(options.phase || "action"),
+    trackFirstAttack: Boolean(options.trackFirstAttack),
+    hasExternalCommit: Boolean(options.hasExternalCommit),
+    isCastFlow: Boolean(options.isCastFlow),
+    threeStepFlow: options.threeStepFlow !== false,
+    selectedModeKey: String(options.selectedModeKey || ""),
+    riderSpendAmounts: {},
+    contestOutcomes: {},
+    selectedActionUpgradeDamageType: "",
+    tradeoffs: _createZeroTradeoffs(),
+    deductPerShotAmmo: null,
+    deductThrownWeapon: null,
+    spendInspiration: false,
+    includeKill: false,
+    step: "",
+    committed: false,
+    commitMutated: false,
+    undoCount: 0,
+    undoStack: [],
+    commitSummary: [],
+    postRiderSpent: false,
+    outcome: "",
+    grantedBy: options.grantedBy || null,
+    isFollowUpAttack: Boolean(options.isFollowUpAttack),
+    followUpDepth: Number(options.followUpDepth) || 0,
+    followUpContext: options.followUpContext || null,
+    followUpOrigin: options.followUpOrigin || null,
+    followUpSpend: options.followUpSpend || null
+  };
+  for (const key of WEAPON_ATTACK_FLOW_SET_KEYS) {
+    state[key] = new Set();
+  }
+  return state;
 }
 
 function resetWeaponAttackModalFlowStateForRepeat(flowState) {
- const st = (flowState && typeof flowState === "object") ? flowState : createWeaponAttackModalFlowState();
- st.committed = false;
- st.commitMutated = false;
- st.undoCount = 0;
- st.undoStack = [];
- st.postRiderSpent = false;
- st.outcome = "";
- st.includeKill = false;
- st.spendInspiration = false;
- st.commitSummary = [];
- st.step = "prepare";
- st.stagedPreAttackKeys = new Set();
- st.committedPreAttackKeys = new Set();
- st.postRollAdjustKeys = new Set();
- st.selectedPostRollKeys = new Set();
- st.appliedPostRollKeys = new Set();
- st.selectedTradeoffKeys = new Set();
- st.selectedDoubleRollKeys = new Set();
- st.activeDamageGrantKeys = new Set();
- st.riderSpendAmounts = {};
- st.contestOutcomes = {};
- st.selectedActionUpgradeDamageType = "";
- return st;
+  const state = (flowState && typeof flowState === "object") ? flowState : createWeaponAttackModalFlowState();
+  Object.assign(state, {
+    committed: false,
+    commitMutated: false,
+    undoCount: 0,
+    undoStack: [],
+    postRiderSpent: false,
+    outcome: "",
+    includeKill: false,
+    spendInspiration: false,
+    commitSummary: [],
+    step: "prepare",
+    riderSpendAmounts: {},
+    contestOutcomes: {},
+    selectedActionUpgradeDamageType: "",
+    isFollowUpAttack: false,
+    followUpDepth: 0,
+    followUpContext: null,
+    followUpOrigin: null,
+    followUpSpend: null
+  });
+  for (const key of WEAPON_ATTACK_FLOW_SET_KEYS) {
+    state[key] = new Set();
+  }
+  return state;
+}
+
+function resolveFollowUpAttackSpec(riderOrSpec) {
+  const weaponRider = riderOrSpec?.weaponRider;
+  const normalized = _normalizeFollowUpAttack(
+    riderOrSpec?.followUpAttack || weaponRider?.followUpAttack || riderOrSpec
+  );
+  if (!normalized) return null;
+  const defaults = FOLLOW_UP_ATTACK_DEFAULTS[normalized.kind];
+  return {
+    kind: normalized.kind,
+    targetConstraint: normalized.targetConstraint || "",
+    preserveOriginalModifiers: normalized.preserveOriginalModifiers ?? Boolean(defaults.preserveOriginalModifiers),
+    rollMode: normalized.rollMode || null,
+    attackBonusMod: normalized.attackBonusMod ?? 0,
+    consumesWeaponAmmo: normalized.consumesWeaponAmmo ?? Boolean(defaults.consumesWeaponAmmo),
+    consumesBonusAction: Boolean(
+      riderOrSpec?.consumesBonusAction ||
+      weaponRider?.consumesBonusAction ||
+      (riderOrSpec?.zone === "bonus" && weaponRider?.consumesBonusAction !== false) ||
+      defaults.consumesBonusAction
+    ),
+    rangeFeet: normalized.rangeFeet ?? null
+  };
+}
+
+function beginWeaponAttackFollowUpPure(flowState, rider, opts = {}) {
+  const sourceState = flowState && typeof flowState === "object"
+    ? flowState
+    : createWeaponAttackModalFlowState();
+  if (sourceState.isFollowUpAttack || (Number(sourceState.followUpDepth) || 0) >= 1) {
+    return {
+      ok: false,
+      reason: "follow-up-recursion-blocked",
+      flowState: sourceState,
+      spec: null,
+      spend: null
+    };
+  }
+  const spec = resolveFollowUpAttackSpec(rider);
+  if (!spec) {
+    return {
+      ok: false,
+      reason: "invalid-follow-up",
+      flowState: sourceState,
+      spec: null,
+      spend: null
+    };
+  }
+  const cost = rider?.cost;
+  const spendAmount = Number(opts?.spendAmount ?? cost?.amount) || 0;
+  const origin = _cloneWeaponAttackFlowState(sourceState);
+  const nextState = _cloneWeaponAttackFlowState(sourceState);
+  const spend = {
+    bonusAction: spec.consumesBonusAction,
+    resourceSpends: cost?.pool && cost.pool !== "none" && spendAmount > 0
+      ? [{
+        pool: cost.pool,
+        resourceId: cost.resourceId || cost.pool,
+        amount: spendAmount,
+        name: String(rider?.name || "")
+      }]
+      : [],
+    sharedCadenceGroup: typeof rider?.sharedCadenceGroup === "string" ? rider.sharedCadenceGroup.trim() : "",
+    ammoCost: spec.consumesWeaponAmmo ? (Number(opts?.ammoCost) > 0 ? Number(opts.ammoCost) : 1) : 0
+  };
+  Object.assign(nextState, {
+    isFollowUpAttack: true,
+    followUpDepth: (Number(sourceState.followUpDepth) || 0) + 1,
+    followUpOrigin: origin,
+    followUpSpend: spend,
+    followUpContext: {
+      ...spec,
+      sourceRiderKey: String(rider?.canonicalKey || rider?.id || ""),
+      sourceRiderName: String(rider?.name || "")
+    },
+    step: "outcome",
+    committed: true,
+    outcome: "",
+    includeKill: false,
+    postRiderSpent: false,
+    riderSpendAmounts: {},
+    deductPerShotAmmo: spec.consumesWeaponAmmo
+  });
+  const resetStartIndex = spec.preserveOriginalModifiers ? 3 : 0;
+  for (const key of WEAPON_ATTACK_FLOW_SET_KEYS.slice(resetStartIndex)) {
+    nextState[key] = new Set();
+  }
+  if (!spec.preserveOriginalModifiers) {
+    Object.assign(nextState, {
+      tradeoffs: _createZeroTradeoffs(),
+      isEnhancedShot: false,
+      spendInspiration: false,
+      contestOutcomes: {},
+      selectedActionUpgradeDamageType: "",
+      rollMode: undefined,
+      attackBonusMod: 0
+    });
+  }
+  if (spec.rollMode) nextState.rollMode = spec.rollMode;
+  if (spec.attackBonusMod) nextState.attackBonusMod = spec.attackBonusMod;
+  return { ok: true, flowState: nextState, spec, spend, origin };
+}
+
+function refundWeaponAttackFollowUpPure(flowState) {
+  if (!flowState?.isFollowUpAttack || !flowState.followUpOrigin) {
+    return {
+      ok: false,
+      reason: "no-active-follow-up",
+      flowState: flowState || null,
+      refund: null
+    };
+  }
+  const spend = flowState.followUpSpend || {};
+  const restored = Object.assign(_cloneWeaponAttackFlowState(flowState.followUpOrigin), {
+    isFollowUpAttack: false,
+    followUpDepth: 0,
+    followUpContext: null,
+    followUpOrigin: null,
+    followUpSpend: null
+  });
+  return {
+    ok: true,
+    flowState: restored,
+    refund: {
+      bonusAction: Boolean(spend.bonusAction),
+      resourceSpends: (spend.resourceSpends || []).map(entry => ({ ...entry })),
+      sharedCadenceGroup: String(spend.sharedCadenceGroup || ""),
+      ammoRefund: Number(spend.ammoCost) || 0
+    }
+  };
 }
 
 function resolveWeaponAttackNextStep(flow, currentStep = "prepare") {
@@ -8736,23 +8924,7 @@ function resolveWeaponAttackBackTarget(flow, currentStep = "") {
 function transitionWeaponAttackStepPure(flowState, targetStep, opts = {}) {
  const o = (opts && typeof opts === "object") ? opts : {};
  const src = (flowState && typeof flowState === "object") ? flowState : createWeaponAttackModalFlowState();
- const cloneSet = (v) => new Set(v instanceof Set ? Array.from(v) : (Array.isArray(v) ? v : []));
- const st = o.mutateInPlace ? src : {
- ...src,
- stagedPreAttackKeys: cloneSet(src.stagedPreAttackKeys),
- committedPreAttackKeys: cloneSet(src.committedPreAttackKeys),
- postRollAdjustKeys: cloneSet(src.postRollAdjustKeys),
- selectedPostRollKeys: cloneSet(src.selectedPostRollKeys),
- appliedPostRollKeys: cloneSet(src.appliedPostRollKeys),
- selectedTradeoffKeys: cloneSet(src.selectedTradeoffKeys),
- selectedDoubleRollKeys: cloneSet(src.selectedDoubleRollKeys),
- activeDamageGrantKeys: cloneSet(src.activeDamageGrantKeys),
- riderSpendAmounts: { ...(src.riderSpendAmounts || {}) },
- contestOutcomes: { ...(src.contestOutcomes || {}) },
- tradeoffs: { defensive: 0, reckless: 0, dire: 0, piercing: 0, ...(src.tradeoffs || {}) },
- undoStack: Array.isArray(src.undoStack) ? src.undoStack.slice() : [],
- commitSummary: Array.isArray(src.commitSummary) ? src.commitSummary.slice() : []
- };
+ const st = o.mutateInPlace ? src : _cloneWeaponAttackFlowState(src);
  const target = String(targetStep || "").trim();
  if (target === "outcome") {
  const fromResult = st.step === "result";
@@ -8762,9 +8934,7 @@ function transitionWeaponAttackStepPure(flowState, targetStep, opts = {}) {
  st.includeKill = false;
  st.activeDamageGrantKeys = new Set();
  if (fromResult) {
- st.selectedPostRollKeys = new Set();
- st.appliedPostRollKeys = new Set();
- st.selectedDoubleRollKeys = new Set();
+ for (const key of WEAPON_ATTACK_FLOW_SET_KEYS.slice(4, 7)) st[key] = new Set();
  st.riderSpendAmounts = {};
  st.postRiderSpent = false;
  }
@@ -8784,21 +8954,8 @@ function transitionWeaponAttackStepPure(flowState, targetStep, opts = {}) {
  if (target === "prepare") {
  const wasCommitted = Boolean(st.committed || st.step === "outcome" || st.step === "result");
  const restoredStaged = new Set([...st.stagedPreAttackKeys, ...st.committedPreAttackKeys]);
- st.step = "prepare";
- st.committed = false;
- st.commitMutated = false;
- st.outcome = "";
- st.includeKill = false;
- st.stagedPreAttackKeys = restoredStaged;
- st.committedPreAttackKeys = new Set();
- st.postRollAdjustKeys = new Set();
- st.selectedPostRollKeys = new Set();
- st.appliedPostRollKeys = new Set();
- st.selectedDoubleRollKeys = new Set();
- st.activeDamageGrantKeys = new Set();
- st.riderSpendAmounts = {};
- st.commitSummary = [];
- st.postRiderSpent = false;
+ Object.assign(st, { step: "prepare", committed: false, commitMutated: false, outcome: "", includeKill: false, stagedPreAttackKeys: restoredStaged, committedPreAttackKeys: new Set(), riderSpendAmounts: {}, commitSummary: [], postRiderSpent: false });
+ for (const key of WEAPON_ATTACK_FLOW_SET_KEYS.slice(3)) st[key] = new Set();
  return { ok: true, step: "prepare", direction: wasCommitted ? "back" : "stay", flowState: st };
  }
  return { ok: false, reason: "invalid-step", step: st.step || "prepare", flowState: st };
@@ -8847,112 +9004,124 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  thrownMode: Boolean(item?.thrownMode || stats?.thrownMode || fs.thrownMode),
  unarmed: Boolean(item?.unarmed || stats?.unarmed)
  });
- if (!stats || typeof stats !== "object") {
- return {
- valid: false,
- name,
- verbs,
- enhancedShotStatus: resolveEnhancedShotStatus(profile, session, item, null),
- phase: fs.phase || "action",
- activeStep: "prepare",
- backTarget: "",
- skipPrepareStep: false,
- skipOutcomeStep: true,
- skipResultStep: true,
- phaseIsolation: {
- showSetupControls: true,
- showPreOutcomeAdjusters: false,
- showOutcomePicker: false,
- showDamagePhaseGrants: false,
- showPostOutcomeRiders: false,
- showRepeatActions: false
- },
- outcomeStep: {
- outcomeKind: "auto",
- outcomeChoices: [],
- selectedOutcome: "",
- allowPostRollAdjusters: [],
- hasAllowPostRollAdjusters: false,
- attackLabel: "",
- saveAbility: "",
- saveDC: null,
- saveHalfOnSuccess: false,
- rollMode: null
- },
- prepareChoiceCount: 0,
- attackOptions: [],
- modeChoices: [],
- selectedModeKey: "",
- selectedOption: null,
- selectedReplaceRider: null,
- riderBuckets: { preAttack: [], replaceAttack: [], onHit: [], onCrit: [], onMiss: [], onKill: [], onTradeoff: [], all: [] },
- stagedPreAttackRiders: [],
- modalAttackOptions: [],
- selectedModalAttackOptions: [],
- doubleRollTriggers: [],
- selectedDoubleRollTriggers: [],
- tradeoffLimits: { defensive: 0, reckless: 0, dire: 0, piercing: 0 },
- tradeoffs: { defensive: 0, reckless: 0, dire: 0, piercing: 0 },
- hasTradeoffs: false,
- extraPenalty: 0,
- damageChange: 0,
- isSaveMode: false,
- isNoAttackRoll: false,
- rollsAttack: false,
- canSpendInspiration: false,
- spendInspiration: false,
- breakdown: buildWeaponBreakdownModel(null, null, null, null, { name }),
- riderModifiers: computeSelectedWeaponRiderModifiers(null, null, null, []),
- preparePreview: {
- attackLabel: "",
- damageNotation: "",
- critDamageNotation: "",
- saveAbility: "",
- saveDC: null,
- saveHalfOnSuccess: false,
- rollMode: null,
- ignoresShieldAC: false,
- coverReduction: 0,
- dcPenalty: 0,
- critRangeDelta: 0,
- damageRollMode: "normal",
- secondaryTargetTerms: [],
- maximizeDamage: null,
- damageMultiplier: null,
- provenanceTerms: [],
- riderModifiers: null
- },
- resultStep: {
- outcomeKind: "auto",
- outcomeChoices: [],
- selectedOutcome: "",
- legalPostRollRiders: [],
- selectedPostRollRiders: [],
- hasAnyPostRollRiders: false,
- hasPropertyOutcomes: false,
- hasActivePoisons: false,
- hasDoubleRollTriggers: false,
- doubleRollTriggers: [],
- selectedDoubleRollTriggers: [],
- activeDoubleRollEffects: [],
- damageRollMode: "normal",
- damageRollModeSources: [],
- critRangeDelta: 0,
- saveHalfOnSuccess: false,
- resultDamageNotation: "",
- secondaryTargetTerms: [],
- maximizeDamage: null,
- damageMultiplier: null,
- provenanceTerms: [],
- riderModifiers: null
- },
- resourcePlan: buildWeaponAttackResourcePlan(null, null, null, null),
- steps: [],
- breadcrumbs: []
- };
- }
- const sess = (session && typeof session === "object") ? session : {};
- const phase = fs.phase || "action";
+  if (!stats || typeof stats !== "object") {
+    const zeroTradeoffs = _createZeroTradeoffs();
+    const emptyBreakdown = buildWeaponBreakdownModel(null, null, null, null, { name });
+    const emptyRiderModifiers = computeSelectedWeaponRiderModifiers(null, null, null, []);
+    return {
+      valid: false,
+      name,
+      verbs,
+      enhancedShotStatus: resolveEnhancedShotStatus(profile, session, item, null),
+      phase: fs.phase || "action",
+      activeStep: "prepare",
+      backTarget: "",
+      skipPrepareStep: false,
+      skipOutcomeStep: true,
+      skipResultStep: true,
+      phaseIsolation: {
+        showSetupControls: true,
+        showPreOutcomeAdjusters: false,
+        showOutcomePicker: false,
+        showDamagePhaseGrants: false,
+        showPostOutcomeRiders: false,
+        showRepeatActions: false
+      },
+      outcomeStep: {
+        outcomeKind: "auto",
+        outcomeChoices: [],
+        selectedOutcome: "",
+        allowPostRollAdjusters: [],
+        hasAllowPostRollAdjusters: false,
+        attackLabel: "",
+        saveAbility: "",
+        saveDC: null,
+        saveHalfOnSuccess: false,
+        rollMode: null
+      },
+      prepareChoiceCount: 0,
+      attackOptions: [],
+      modeChoices: [],
+      selectedModeKey: "",
+      selectedOption: null,
+      selectedReplaceRider: null,
+      riderBuckets: { preAttack: [], replaceAttack: [], onHit: [], onCrit: [], onMiss: [], onKill: [], onTradeoff: [], all: [] },
+      stagedPreAttackRiders: [],
+      modalAttackOptions: [],
+      selectedModalAttackOptions: [],
+      doubleRollTriggers: [],
+      selectedDoubleRollTriggers: [],
+      tradeoffLimits: zeroTradeoffs,
+      tradeoffs: { ...zeroTradeoffs },
+      hasTradeoffs: false,
+      extraPenalty: 0,
+      damageChange: 0,
+      isSaveMode: false,
+      isNoAttackRoll: false,
+      rollsAttack: false,
+      canSpendInspiration: false,
+      spendInspiration: false,
+      breakdown: emptyBreakdown,
+      riderModifiers: emptyRiderModifiers,
+      preparePreview: {
+        attackLabel: "",
+        damageNotation: "",
+        critDamageNotation: "",
+        saveAbility: "",
+        saveDC: null,
+        saveHalfOnSuccess: false,
+        rollMode: null,
+        ignoresShieldAC: false,
+        coverReduction: 0,
+        dcPenalty: 0,
+        critRangeDelta: 0,
+        damageRollMode: "normal",
+        secondaryTargetTerms: [],
+        maximizeDamage: null,
+        damageMultiplier: null,
+        provenanceTerms: [],
+        riderModifiers: null
+      },
+      resultStep: {
+        outcomeKind: "auto",
+        outcomeChoices: [],
+        selectedOutcome: "",
+        legalPostRollRiders: [],
+        selectedPostRollRiders: [],
+        hasAnyPostRollRiders: false,
+        hasPropertyOutcomes: false,
+        hasActivePoisons: false,
+        hasDoubleRollTriggers: false,
+        doubleRollTriggers: [],
+        selectedDoubleRollTriggers: [],
+        activeDoubleRollEffects: [],
+        damageRollMode: "normal",
+        damageRollModeSources: [],
+        critRangeDelta: 0,
+        saveHalfOnSuccess: false,
+        resultDamageNotation: "",
+        secondaryTargetTerms: [],
+        maximizeDamage: null,
+        damageMultiplier: null,
+        provenanceTerms: [],
+        riderModifiers: null
+      },
+      resourcePlan: buildWeaponAttackResourcePlan(null, null, null, null),
+      steps: [],
+      breadcrumbs: [],
+      isFollowUpAttack: Boolean(fs.isFollowUpAttack),
+      followUpDepth: Number(fs.followUpDepth) || 0,
+      followUpContext: fs.followUpContext || null,
+      followUpRiders: []
+    };
+  }
+  const sess = (session && typeof session === "object") ? session : {};
+  const phase = fs.phase || "action";
+  const followUpContext = (fs.followUpContext && typeof fs.followUpContext === "object") ? fs.followUpContext : null;
+  const isFollowUpAttack = Boolean(fs.isFollowUpAttack || followUpContext);
+  const followUpDepth = Number(fs.followUpDepth) || (isFollowUpAttack ? 1 : 0);
+  const followUpAttackBonus = Number(followUpContext?.attackBonusMod ?? fs.attackBonusMod) || 0;
+  const followUpRollMode = fs.rollMode !== undefined ? fs.rollMode : (followUpContext?.rollMode || undefined);
  const combatTiming = (fs.combatTiming && typeof fs.combatTiming === "object")
  ? fs.combatTiming
  : (sess.playerCombat && typeof sess.playerCombat === "object" && sess.playerCombat.active === true
@@ -9004,23 +9173,13 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  })
  : null;
  if (specialMeleeInfo) for (const sm of specialMeleeInfo.modes) modeChoices.push({ key: sm.key, kind: "specialMelee", id: sm.id, label: sm.label, ammoCost: 0, consumesWeaponAmmo: false, available: true, disabledReason: "", costLabel: "1 attack", desc: sm.desc, option: null, rider: null, specialMelee: sm });
- let selectedReplaceRider = null;
- let selectedSpecialMelee = null;
- let selectedOption = null;
- let selectedModeKey = String(fs.selectedModeKey || "");
+ let selectedReplaceRider = null, selectedSpecialMelee = null, selectedOption = null, selectedModeKey = String(fs.selectedModeKey || "");
+ const _findRepl = (rk) => riderBuckets.replaceAttack.find(r => r && (r.canonicalKey === rk || r.id === rk || normalizeName(r.name) === normalizeName(rk))) || null;
  if (fs.selectedReplaceRiderKey) {
- const rk = String(fs.selectedReplaceRiderKey);
- selectedReplaceRider = riderBuckets.replaceAttack.find(r =>
- r && (r.canonicalKey === rk || r.id === rk || normalizeName(r.name) === normalizeName(rk))
- ) || null;
- if (selectedReplaceRider) {
- selectedModeKey = "replace:" + (selectedReplaceRider.canonicalKey || selectedReplaceRider.id || normalizeName(selectedReplaceRider.name));
- }
+ selectedReplaceRider = _findRepl(String(fs.selectedReplaceRiderKey));
+ if (selectedReplaceRider) selectedModeKey = "replace:" + (selectedReplaceRider.canonicalKey || selectedReplaceRider.id || normalizeName(selectedReplaceRider.name));
  } else if (selectedModeKey.startsWith("replace:")) {
- const rk = selectedModeKey.slice("replace:".length);
- selectedReplaceRider = riderBuckets.replaceAttack.find(r =>
- r && (r.canonicalKey === rk || r.id === rk || normalizeName(r.name) === normalizeName(rk))
- ) || null;
+ selectedReplaceRider = _findRepl(selectedModeKey.slice(8));
  } else if (selectedModeKey.startsWith("special:") && specialMeleeInfo) {
  selectedSpecialMelee = specialMeleeInfo.modes.find(m => m.key === selectedModeKey) || null;
  }
@@ -9057,17 +9216,9 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  };
  const extraPenalty = rollsAttack ? (tradeoffs.defensive + tradeoffs.dire - tradeoffs.reckless - tradeoffs.piercing) : 0;
  const damageChange = rollsAttack ? (tradeoffs.dire - tradeoffs.defensive + tradeoffs.reckless - tradeoffs.piercing) : 0;
- const stagedKeySet = new Set(
- Array.isArray(fs.stagedPreAttackKeys)
- ? fs.stagedPreAttackKeys.map(k => String(k || ""))
- : (fs.stagedPreAttackKeys instanceof Set ? Array.from(fs.stagedPreAttackKeys).map(String) : [])
- );
- const selectedTradeoffKeySet = new Set([
- ...stagedKeySet,
- ...(Array.isArray(fs.selectedTradeoffKeys)
- ? fs.selectedTradeoffKeys.map(k => String(k || ""))
- : (fs.selectedTradeoffKeys instanceof Set ? Array.from(fs.selectedTradeoffKeys).map(String) : []))
- ]);
+ const _toStrSet = (v, t) => new Set((v instanceof Set ? [...v] : Array.isArray(v) ? v : []).map(k => t ? String(k || "").trim() : String(k || "")).filter(k => !t || k));
+ const stagedKeySet = _toStrSet(fs.stagedPreAttackKeys);
+ const selectedTradeoffKeySet = new Set([...stagedKeySet, ..._toStrSet(fs.selectedTradeoffKeys)]);
  const stagedPreAttackRiders = riderBuckets.preAttack.filter(r =>
  r && (stagedKeySet.has(r.canonicalKey) || stagedKeySet.has(r.id) || stagedKeySet.has(r.name))
  );
@@ -9100,52 +9251,55 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  (fs.ignoresShieldAC === true && opt.kind === "ignoresShieldAC")
  )
  );
- const baseRawRollMode = fs.rollMode !== undefined
- ? fs.rollMode
- : ((sess && typeof attackMode === "function") ? attackMode(sess, stats, phase, profile) : null);
- const step1SelectedRiders = [
- ...(selectedReplaceRider ? [selectedReplaceRider] : []),
- ...stagedPreAttackRiders,
- ...selectedModalAttackOptions
- ];
- const _flowDmgTypeChoice = String(fs.selectedActionUpgradeDamageType || fs.selectedDamageType || fs.overrideDamageType || "").trim().toLowerCase();
- const _flowSelectedUpgrades = Array.isArray(fs.selectedActionUpgrades) ? fs.selectedActionUpgrades : null;
- const _flowRiderSpendAmounts = (fs.riderSpendAmounts && typeof fs.riderSpendAmounts === "object") ? fs.riderSpendAmounts : null;
- const step1RiderMods = computeSelectedWeaponRiderModifiers(profile, sess, stats, step1SelectedRiders, {
- baseRollMode: baseRawRollMode,
- contestOutcomes: fs.contestOutcomes || null,
- overrideDamageType: _flowDmgTypeChoice,
- selectedActionUpgradeDamageType: _flowDmgTypeChoice,
- selectedActionUpgrades: _flowSelectedUpgrades,
- riderSpendAmounts: _flowRiderSpendAmounts
- });
- const canInspire = Boolean((rollsAttack || isSpecialMeleeMode) && canSpendInspiration(profile, sess));
- const spendInspiration = Boolean(canInspire && fs.spendInspiration);
- const breakdown = buildWeaponBreakdownModel(profile, sess, item, stats, {
- name,
- phase,
- rollMode: fs.rollMode,
- option: selectedOption,
- extraPenalty,
- damageChange,
- riderModifiers: step1RiderMods,
- spendInspiration,
- grantedBy: fs.grantedBy || null
- });
+  const followUpSource = followUpContext?.sourceRiderName || "Follow-up attack";
+  const normalizedFollowUpRollMode = (followUpRollMode === "advantage" || followUpRollMode === "disadvantage" || followUpRollMode === "normal")
+    ? {
+      advantage: followUpRollMode === "advantage" ? followUpSource : "",
+      disadvantage: followUpRollMode === "disadvantage" ? followUpSource : ""
+    }
+    : followUpRollMode;
+  const baseRawRollMode = normalizedFollowUpRollMode !== undefined
+    ? normalizedFollowUpRollMode
+    : ((sess && typeof attackMode === "function") ? attackMode(sess, stats, phase, profile) : null);
+  const step1SelectedRiders = [
+    ...(selectedReplaceRider ? [selectedReplaceRider] : []),
+    ...stagedPreAttackRiders,
+    ...selectedModalAttackOptions
+  ];
+  const _flowDmgTypeChoice = String(fs.selectedActionUpgradeDamageType || fs.selectedDamageType || fs.overrideDamageType || "").trim().toLowerCase();
+  const _flowSelectedUpgrades = Array.isArray(fs.selectedActionUpgrades) ? fs.selectedActionUpgrades : null;
+  const _flowRiderSpendAmounts = (fs.riderSpendAmounts && typeof fs.riderSpendAmounts === "object") ? fs.riderSpendAmounts : null;
+  const _riderModOpts = { baseRollMode: baseRawRollMode, contestOutcomes: fs.contestOutcomes || null, overrideDamageType: _flowDmgTypeChoice, selectedActionUpgradeDamageType: _flowDmgTypeChoice, selectedActionUpgrades: _flowSelectedUpgrades, riderSpendAmounts: _flowRiderSpendAmounts };
+  const step1RiderMods = computeSelectedWeaponRiderModifiers(profile, sess, stats, step1SelectedRiders, _riderModOpts);
+  const canInspire = Boolean((rollsAttack || isSpecialMeleeMode) && canSpendInspiration(profile, sess));
+  const spendInspiration = Boolean(canInspire && fs.spendInspiration);
+  const step1AtkFlat = (Number(step1RiderMods?.attackBonusFlat) || 0) + followUpAttackBonus;
+  const breakdownRiderModifiers = followUpAttackBonus
+    ? {
+      ...step1RiderMods,
+      attackBonusFlat: step1AtkFlat,
+      provenanceTerms: [
+        ...(step1RiderMods?.provenanceTerms || []),
+        { label: "Attack bonus", sourceName: followUpSource, value: signed(followUpAttackBonus) }
+      ]
+    }
+    : step1RiderMods;
+  const breakdown = buildWeaponBreakdownModel(profile, sess, item, stats, {
+    name,
+    phase,
+    rollMode: normalizedFollowUpRollMode,
+    option: selectedOption,
+    extraPenalty,
+    damageChange,
+    riderModifiers: breakdownRiderModifiers,
+    spendInspiration,
+    grantedBy: fs.grantedBy || null
+  });
  const diceMult = Math.max(1, Number(selectedOption?.onFailure?.diceMultiplier) || 1);
- const normalDmgText = formatWeaponRiderAdjustedDamage(stats, step1RiderMods, {
- isCrit: false,
- diceMultiplier: diceMult,
- damageChange,
- hasSpecialNoDice: breakdown.hasSpecialNoDice
- });
+ const _dmgFmtOpts = { diceMultiplier: diceMult, damageChange, hasSpecialNoDice: breakdown.hasSpecialNoDice };
+ const normalDmgText = formatWeaponRiderAdjustedDamage(stats, step1RiderMods, { ..._dmgFmtOpts, isCrit: false });
  const critDmgText = (rollsAttack && (!breakdown.hasSpecialNoDice || step1RiderMods?.replaceDamage || (step1RiderMods?.extraDamageTerms?.length || 0) > 0 || step1RiderMods?.damageMultiplier !== null))
- ? formatWeaponRiderAdjustedDamage(stats, step1RiderMods, {
- isCrit: true,
- diceMultiplier: diceMult,
- damageChange,
- hasSpecialNoDice: breakdown.hasSpecialNoDice
- })
+ ? formatWeaponRiderAdjustedDamage(stats, step1RiderMods, { ..._dmgFmtOpts, isCrit: true })
  : "";
  const saveAbility = selectedReplaceRider
  ? String(replaceSave?.ability || "")
@@ -9178,7 +9332,6 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  : selectedOption?.onSuccess?.halfDamage
  )
  );
- const step1AtkFlat = Number(step1RiderMods?.attackBonusFlat) || 0;
  const step1AtkDice = Array.isArray(step1RiderMods?.attackBonusDice) ? step1RiderMods.attackBonusDice : [];
  const attackLabel = isSpecialMeleeMode
  ? (specialMeleeInfo.skillLabel + " " + specialMeleeInfo.checkDisplay)
@@ -9243,11 +9396,14 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  allowsOnHitEffects: allowsOnHitOnSave,
  includeKill: Boolean(fs.includeKill),
  isEnhancedShot: effectiveIsEnhancedShot,
+ isFollowUpAttack,
+ followUpDepth,
  selectedTradeoffKinds: flowTradeoffKinds,
  activeRiders: activeStepRiders,
  session: sess,
  usedSharedCadenceGroups: fs.usedSharedCadenceGroups || null
  });
+ const followUpRiders = isFollowUpAttack ? [] : legalPostRollRiders.filter(r => Boolean(r && r.followUpAttack));
  const hasAnyPostRollRiders = Boolean(
  riderBuckets.onHit.length > 0 ||
  riderBuckets.onCrit.length > 0 ||
@@ -9258,11 +9414,7 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  const hasPropertyOutcomes = Boolean((props.outcomes || []).length > 0);
  const hasActivePoisons = Boolean((stats.activePoisons || []).length > 0);
  const rawPostKeys = fs.selectedPostRollKeys ?? fs.appliedPostRollKeys ?? fs.stagedPostRollKeys ?? [];
- const postKeySet = new Set(
- Array.isArray(rawPostKeys)
- ? rawPostKeys.map(k => String(k || ""))
- : (rawPostKeys instanceof Set ? Array.from(rawPostKeys).map(String) : [])
- );
+ const postKeySet = _toStrSet(rawPostKeys);
  const postRiderPool = legalPostRollRiders.length
  ? legalPostRollRiders
  : [...riderBuckets.onHit, ...riderBuckets.onCrit, ...riderBuckets.onMiss, ...riderBuckets.onKill, ...riderBuckets.onTradeoff];
@@ -9340,33 +9492,16 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  }
  }
  const rawDrtKeys = fs.selectedDoubleRollKeys ?? fs.activeDoubleRollKeys ?? [];
- const drtKeySet = new Set(
- Array.isArray(rawDrtKeys)
- ? rawDrtKeys.map(k => String(k || ""))
- : (rawDrtKeys instanceof Set ? Array.from(rawDrtKeys).map(String) : [])
- );
+ const drtKeySet = _toStrSet(rawDrtKeys);
  const allowsDoubleRollOutcome = !selectedOutcome || selectedOutcome === "hit" || selectedOutcome === "crit" || selectedOutcome === "failedSave";
  const selectedDoubleRollTriggers = (drtKeySet.size && allowsDoubleRollOutcome)
  ? doubleRollTriggers.filter(d => d && (drtKeySet.has(d.key) || drtKeySet.has(d.id) || drtKeySet.has(d.mode) || drtKeySet.has(d.sourceName)))
  : [];
  const resultRiderMods = (selectedPostRollRiders.length || selectedDoubleRollTriggers.length)
- ? computeSelectedWeaponRiderModifiers(profile, sess, stats, [...step1SelectedRiders, ...selectedPostRollRiders], {
- baseRollMode: baseRawRollMode,
- outcome: selectedOutcome,
- activeDoubleRollTriggers: selectedDoubleRollTriggers,
- contestOutcomes: fs.contestOutcomes || null,
- overrideDamageType: _flowDmgTypeChoice,
- selectedActionUpgradeDamageType: _flowDmgTypeChoice,
- selectedActionUpgrades: _flowSelectedUpgrades,
- riderSpendAmounts: _flowRiderSpendAmounts
- })
+ ? computeSelectedWeaponRiderModifiers(profile, sess, stats, [...step1SelectedRiders, ...selectedPostRollRiders], { ..._riderModOpts, outcome: selectedOutcome, activeDoubleRollTriggers: selectedDoubleRollTriggers })
  : step1RiderMods;
  const rawGrantKeys = fs.activeDamageGrantKeys ?? [];
- const activeDamageGrantKeySet = new Set(
- Array.isArray(rawGrantKeys)
- ? rawGrantKeys.map(k => String(k || "").trim()).filter(Boolean)
- : (rawGrantKeys instanceof Set ? Array.from(rawGrantKeys).map(k => String(k || "").trim()).filter(Boolean) : [])
- );
+ const activeDamageGrantKeySet = _toStrSet(rawGrantKeys, true);
  const damagePhaseGrants = buildWeaponDamagePhaseGrants(stats, resultRiderMods, doubleRollTriggers, activeDamageGrantKeySet, {
  isCrit: selectedOutcome === "crit",
  diceMultiplier: diceMult,
@@ -9374,21 +9509,9 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  });
  const includeConditionalMinRoll = Boolean(damagePhaseGrants.minRoll?.conditional && damagePhaseGrants.minRoll?.active);
  const resultDamageNotation = selectedOutcome === "crit"
- ? formatWeaponRiderAdjustedDamage(stats, resultRiderMods, {
- isCrit: true,
- diceMultiplier: diceMult,
- damageChange,
- hasSpecialNoDice: breakdown.hasSpecialNoDice,
- includeConditionalMinRoll
- })
+ ? formatWeaponRiderAdjustedDamage(stats, resultRiderMods, { ..._dmgFmtOpts, isCrit: true, includeConditionalMinRoll })
  : ((selectedOutcome === "hit" || selectedOutcome === "failedSave" || (selectedOutcome === "saved" && saveHalfOnSuccess))
- ? formatWeaponRiderAdjustedDamage(stats, resultRiderMods, {
- isCrit: false,
- diceMultiplier: diceMult,
- damageChange,
- hasSpecialNoDice: breakdown.hasSpecialNoDice,
- includeConditionalMinRoll
- })
+ ? formatWeaponRiderAdjustedDamage(stats, resultRiderMods, { ..._dmgFmtOpts, isCrit: false, includeConditionalMinRoll })
  : "");
  const prepareSummaryParts = [];
  if (selectedSpecialMelee) prepareSummaryParts.push(selectedSpecialMelee.label);
@@ -9428,65 +9551,31 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  showPostOutcomeRiders: activeStep === "result",
  showRepeatActions: activeStep === "result"
  };
+ const prepareStep = {
+ id: "prepare", index: 1, label: verbs.step1Heading, summary: prepareSummary,
+ status: activeStep === "prepare" ? "active" : (skipPrepareStep && !fs.committed ? "skipped" : "completed"),
+ clickable: isThreeStep ? (activeStep === "outcome" || activeStep === "result") : (activeStep === "result")
+ };
+ const resultStepItem = {
+ id: "result", index: isThreeStep ? 3 : 2, label: "Resolve Result",
+ summary: isThreeStep ? "" : resultSummary,
+ status: skipResultStep ? "skipped" : (activeStep === "result" ? "active" : "upcoming"),
+ clickable: isThreeStep ? false : Boolean(!skipResultStep && activeStep === "prepare" && fs.committed)
+ };
  const steps = isThreeStep
- ? [
- {
- id: "prepare",
- index: 1,
- label: verbs.step1Heading,
- summary: prepareSummary,
- status: activeStep === "prepare"
- ? "active"
- : (skipPrepareStep && !fs.committed ? "skipped" : "completed"),
- clickable: activeStep === "outcome" || activeStep === "result"
- },
- {
- id: "outcome",
- index: 2,
- label: "Roll & Outcome",
- summary: resultSummary,
- status: skipOutcomeStep
- ? "skipped"
- : (activeStep === "outcome" ? "active" : (activeStep === "result" ? "completed" : "upcoming")),
- clickable: Boolean(!skipOutcomeStep && activeStep === "result")
- },
- {
- id: "result",
- index: 3,
- label: "Resolve Result",
- summary: "",
- status: skipResultStep
- ? "skipped"
- : (activeStep === "result" ? "active" : "upcoming"),
- clickable: false
- }
- ]
- : [
- {
- id: "prepare",
- index: 1,
- label: verbs.step1Heading,
- summary: prepareSummary,
- status: activeStep === "prepare"
- ? "active"
- : (skipPrepareStep && !fs.committed ? "skipped" : "completed"),
- clickable: activeStep === "result"
- },
- {
- id: "result",
- index: 2,
- label: "Resolve Result",
- summary: resultSummary,
- status: skipResultStep
- ? "skipped"
- : (activeStep === "result" ? "active" : "upcoming"),
- clickable: Boolean(!skipResultStep && activeStep === "prepare" && fs.committed)
- }
- ];
+ ? [prepareStep, { id: "outcome", index: 2, label: "Roll & Outcome", summary: resultSummary, status: skipOutcomeStep ? "skipped" : (activeStep === "outcome" ? "active" : (activeStep === "result" ? "completed" : "upcoming")), clickable: Boolean(!skipOutcomeStep && activeStep === "result") }, resultStepItem]
+ : [prepareStep, resultStepItem];
  const _flowDmgMeta = (rm) => ({
+ critRangeDelta: Number(rm?.critRangeDelta) || 0,
+ damageRollMode: (rm?.damageRollMode === "pmax" || stats.damageRollMode === "pmax") ? "pmax" : (stats.damageRollMode || "normal"),
+ secondaryTargetTerms: Array.isArray(rm?.secondaryTargetTerms) ? rm.secondaryTargetTerms : [],
+ maximizeDamage: rm?.maximizeDamage || null,
+ damageMultiplier: rm?.damageMultiplier ?? null,
  overrideDamageType: rm?.overrideDamageType || stats.overrideDamageType || null,
  damageTypeOptions: Array.from(new Set([...(stats.overrideDamageTypeOptions || []), ...(rm?.overrideDamageTypeOptions || [])])),
- damageTypes: Array.from(new Set([String((rm?.replaceDamage ? rm.replaceDamageType : (rm?.overrideDamageType || stats.type)) || "").trim().toLowerCase(), ...((rm?.extraDamageTerms || []).map(t => String(t?.damageType || "").trim().toLowerCase()))].filter(Boolean)))
+ damageTypes: Array.from(new Set([String((rm?.replaceDamage ? rm.replaceDamageType : (rm?.overrideDamageType || stats.type)) || "").trim().toLowerCase(), ...((rm?.extraDamageTerms || []).map(t => String(t?.damageType || "").trim().toLowerCase()))].filter(Boolean))),
+ provenanceTerms: Array.isArray(rm?.provenanceTerms) ? rm.provenanceTerms : [],
+ riderModifiers: rm
  });
  const breadcrumbs = steps.filter(s => s.status !== "skipped" || s.clickable);
  const effectiveVerbs = isSpecialMeleeMode
@@ -9557,14 +9646,7 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  ignoresShieldAC: Boolean(step1RiderMods?.ignoresShieldAC),
  coverReduction: Number(step1RiderMods?.coverReduction) || 0,
  dcPenalty: Number(step1RiderMods?.dcPenalty) || 0,
- critRangeDelta: Number(step1RiderMods?.critRangeDelta) || 0,
- damageRollMode: (step1RiderMods?.damageRollMode === "pmax" || stats.damageRollMode === "pmax") ? "pmax" : (stats.damageRollMode || "normal"),
- secondaryTargetTerms: Array.isArray(step1RiderMods?.secondaryTargetTerms) ? step1RiderMods.secondaryTargetTerms : [],
- maximizeDamage: step1RiderMods?.maximizeDamage || null,
- damageMultiplier: step1RiderMods?.damageMultiplier ?? null,
- ..._flowDmgMeta(step1RiderMods),
- provenanceTerms: Array.isArray(step1RiderMods?.provenanceTerms) ? step1RiderMods.provenanceTerms : [],
- riderModifiers: step1RiderMods
+ ..._flowDmgMeta(step1RiderMods)
  },
  resultStep: {
  outcomeKind,
@@ -9580,22 +9662,19 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  doubleRollTriggers,
  selectedDoubleRollTriggers,
  activeDoubleRollEffects: Array.isArray(resultRiderMods?.activeDoubleRollEffects) ? resultRiderMods.activeDoubleRollEffects : [],
- damageRollMode: (resultRiderMods?.damageRollMode === "pmax" || stats.damageRollMode === "pmax") ? "pmax" : (stats.damageRollMode || "normal"),
  damageRollModeSources: Array.isArray(resultRiderMods?.damageRollModeSources) ? resultRiderMods.damageRollModeSources : [],
- critRangeDelta: Number(resultRiderMods?.critRangeDelta) || 0,
  saveHalfOnSuccess,
  resultDamageNotation,
  damagePhaseGrants,
- secondaryTargetTerms: Array.isArray(resultRiderMods?.secondaryTargetTerms) ? resultRiderMods.secondaryTargetTerms : [],
- maximizeDamage: resultRiderMods?.maximizeDamage || null,
- damageMultiplier: resultRiderMods?.damageMultiplier ?? null,
- ..._flowDmgMeta(resultRiderMods),
- provenanceTerms: Array.isArray(resultRiderMods?.provenanceTerms) ? resultRiderMods.provenanceTerms : [],
- riderModifiers: resultRiderMods
+ ..._flowDmgMeta(resultRiderMods)
  },
  resourcePlan,
  steps,
- breadcrumbs
+ breadcrumbs,
+ isFollowUpAttack,
+ followUpDepth,
+ followUpContext,
+ followUpRiders
  };
 }
 function resolveConjuredWeapons(profile, session = null, raging = false) {
@@ -15466,3 +15545,333 @@ function resolveStatblockAttackModes(attack) {
  }
  ];
 }
+function _normalizeSaveOutcome(raw) {
+ const s = String(raw || "").trim().toLowerCase();
+ if (s === "success" || s === "succeeded" || s === "saved" || s === "save" || s === "pass" || s === "passed") {
+  return "success";
+ }
+ return "fail";
+}
+function _normalizeSaveStateChanges(rawList) {
+ if (!Array.isArray(rawList)) return [];
+ const out = [];
+ for (const entry of rawList) {
+  if (!entry || typeof entry !== "object") continue;
+  const label = String(entry.label || entry.name || "").trim();
+  const detail = String(entry.detail || entry.note || entry.text || "").trim();
+  if (!label && !detail) continue;
+  out.push({
+   kind: String(entry.kind || "state").trim(),
+   label: label || detail,
+   detail: label ? detail : "",
+   delta: entry.delta !== undefined ? entry.delta : null,
+   resourceId: entry.resourceId ? String(entry.resourceId) : "",
+   cadence: entry.cadence ? String(entry.cadence) : "",
+   amount: Number.isFinite(Number(entry.amount)) ? Number(entry.amount) : null
+  });
+ }
+ return out;
+}
+function _computeSaveNeedMath(effectiveDc, flatTotal, bonusDice, autoFail, autoFailSources) {
+ if (autoFail) {
+  const srcTxt = Array.isArray(autoFailSources) && autoFailSources.length ? (" (" + autoFailSources.join(", ") + ")") : "";
+  return { needOnD20: null, needOnD20Range: null, needLabel: "Automatically fails" + srcTxt };
+ }
+ if (!Number.isFinite(effectiveDc) || effectiveDc <= 0 || flatTotal === null || !Number.isFinite(flatTotal)) {
+  return { needOnD20: null, needOnD20Range: null, needLabel: "" };
+ }
+ const dcInt = Math.trunc(effectiveDc);
+ const needOnD20 = dcInt - flatTotal;
+ let dMin = 0;
+ let dMax = 0;
+ let hasD = false;
+ for (const raw of (Array.isArray(bonusDice) ? bonusDice : [])) {
+  if (!raw) continue;
+  const txt = String(typeof raw === "object" ? (raw.die || raw.dice || "") : raw).trim();
+  const neg = (typeof raw === "object" && (raw.sign === "-" || raw.sign === "\u2212")) || txt[0] === "-" || txt[0] === "\u2212";
+  const m = txt.replace(/^[+\u2212-]\s*/, "").match(/^(\d*)d(\d+)$/i);
+  if (!m) continue;
+  const c = m[1] ? Number(m[1]) : 1;
+  const sz = Number(m[2]);
+  if (!(c > 0) || !(sz > 0)) continue;
+  hasD = true;
+  if (neg) { dMin -= c * sz; dMax -= c; }
+  else { dMin += c; dMax += c * sz; }
+ }
+ const lo = hasD ? (dcInt - (flatTotal + dMax)) : needOnD20;
+ const hi = hasD ? (dcInt - (flatTotal + dMin)) : needOnD20;
+ const needOnD20Range = { min: lo, max: hi };
+ let needLabel = "";
+ if (hi <= 1) needLabel = "Auto-succeeds (DC met)";
+ else if (lo > 20) needLabel = "Impossible (needs " + lo + "+)";
+ else {
+  const cLo = Math.max(1, lo);
+  const cHi = Math.min(20, hi);
+  needLabel = cLo === cHi ? ("Needs " + cLo + "+ on d20") : ("Needs " + cLo + "\u2013" + cHi + "+ on d20");
+ }
+ return { needOnD20, needOnD20Range, needLabel };
+}
+function _buildSaveDamageResult(options, outcome, evasionTrait) {
+ const rawDmg = (options.incomingDamage && typeof options.incomingDamage === "object")
+  ? options.incomingDamage
+  : ((options.damage && typeof options.damage === "object" && !Array.isArray(options.damage)) ? options.damage : {});
+ const components = Array.isArray(options.damageComponents)
+  ? options.damageComponents
+  : (Array.isArray(options.incomingDamage)
+   ? options.incomingDamage
+   : (Array.isArray(rawDmg.components) ? rawDmg.components : []));
+ const rawAmt = rawDmg.amount !== undefined
+  ? rawDmg.amount
+  : (options.incomingDamageAmount !== undefined
+   ? options.incomingDamageAmount
+   : (typeof options.incomingDamage === "number"
+    ? options.incomingDamage
+    : (options.isConcentration === true ? undefined : options.damageTaken)));
+ const parsedAmt = (rawAmt !== null && rawAmt !== undefined && rawAmt !== "") ? Number(rawAmt) : NaN;
+ const incomingAmount = (Number.isFinite(parsedAmt) && parsedAmt >= 0) ? parsedAmt : null;
+ const baseNotation = components.length ? formatGroupedDamageNotation(components) : String(rawDmg.notation || "").trim();
+ const hasDamage = Boolean(baseNotation || incomingAmount !== null);
+ if (!hasDamage) {
+  return {
+   hasDamage: false,
+   baseNotation: "",
+   effectiveNotation: "",
+   multiplier: 0,
+   multiplierLabel: "",
+   mitigationMode: "none",
+   evasion: null,
+   incomingAmount: null,
+   effectiveAmount: null,
+   components: []
+  };
+ }
+ const saveEffect = String(options.saveEffect || rawDmg.saveEffect || "").trim().toLowerCase();
+ const halfOnSuccess = Boolean(options.halfOnSuccess === true || rawDmg.halfOnSuccess === true || saveEffect === "half");
+ const expSucc = options.onSuccessMultiplier !== undefined ? options.onSuccessMultiplier : rawDmg.onSuccessMultiplier;
+ const expFail = options.onFailMultiplier !== undefined ? options.onFailMultiplier : rawDmg.onFailMultiplier;
+ const baseSuccMult = (expSucc !== undefined && expSucc !== null && Number.isFinite(Number(expSucc)))
+  ? Math.max(0, Number(expSucc))
+  : (halfOnSuccess ? 0.5 : 0);
+ const baseFailMult = (expFail !== undefined && expFail !== null && Number.isFinite(Number(expFail)))
+  ? Math.max(0, Number(expFail))
+  : 1;
+ const isHalfForSave = halfOnSuccess || baseSuccMult === 0.5;
+ let multiplier = outcome === "success" ? baseSuccMult : baseFailMult;
+ let mitigationMode = multiplier === 0 ? "none" : (multiplier === 0.5 ? "half" : "full");
+ let evasion = null;
+ if (evasionTrait && isHalfForSave) {
+  const evMult = outcome === "success" ? evasionTrait.onSuccessMultiplier : evasionTrait.onFailMultiplier;
+  if (evMult < multiplier) {
+   multiplier = evMult;
+   mitigationMode = multiplier === 0 ? "evasion_none" : (multiplier === 0.5 ? "evasion_half" : mitigationMode);
+   evasion = {
+    applied: true,
+    source: evasionTrait.source || "",
+    note: evasionTrait.note || "",
+    saveAbility: evasionTrait.saveAbility,
+    multiplier
+   };
+  }
+ }
+ let multiplierLabel = "";
+ if (multiplier === 0) multiplierLabel = evasion ? "No damage (0\u00d7, evasion)" : "No damage (0\u00d7)";
+ else if (multiplier === 0.5) multiplierLabel = evasion ? "Half damage (\u00bd\u00d7, evasion)" : "Half damage (\u00bd\u00d7)";
+ else if (multiplier === 1) multiplierLabel = "Full damage (1\u00d7)";
+ else multiplierLabel = multiplier + "\u00d7 damage";
+ const effectiveNotation = baseNotation
+  ? (multiplier === 0 ? "0" : (multiplier === 0.5 ? ("\u00bd \u00d7 " + baseNotation) : (multiplier === 1 ? baseNotation : (multiplier + "\u00d7 " + baseNotation))))
+  : "";
+ const effectiveAmount = incomingAmount !== null ? Math.floor(incomingAmount * multiplier) : null;
+ return {
+  hasDamage: true,
+  baseNotation,
+  effectiveNotation,
+  multiplier,
+  multiplierLabel,
+  mitigationMode,
+  evasion,
+  incomingAmount,
+  effectiveAmount,
+  components: components.slice()
+ };
+}
+function _filterSaveRiders(options, outcome) {
+ const rawRiders = Array.isArray(options.riders) ? options.riders : [];
+ const matched = [];
+ const conditions = Array.isArray(options.conditions) ? options.conditions.filter(Boolean).map(String) : [];
+ const speedPenalties = Array.isArray(options.speedPenalties) ? options.speedPenalties.filter(Boolean) : [];
+ const secondaryTargets = Array.isArray(options.secondaryTargets) ? options.secondaryTargets.filter(Boolean) : [];
+ const notes = [];
+ const pushUnique = (arr, val) => {
+  if (!val) return;
+  const k = typeof val === "string" ? val.trim().toLowerCase() : JSON.stringify(val);
+  if (!k) return;
+  if (!arr.some(x => (typeof x === "string" ? x.trim().toLowerCase() : JSON.stringify(x)) === k)) arr.push(val);
+ };
+ for (const r of rawRiders) {
+  if (!r || typeof r !== "object") continue;
+  const t = String(r.timing || r.when || r.trigger || "").trim().toLowerCase();
+  const isFailOnly = t === "onfailedsave" || t === "onfail" || t === "fail" || t === "failed";
+  const isSaveOnly = t === "onsave" || t === "onsuccess" || t === "success" || t === "saved";
+  if (isFailOnly && outcome !== "fail") continue;
+  if (isSaveOnly && outcome !== "success") continue;
+  matched.push(r);
+  if (Array.isArray(r.condition)) {
+   for (const c of r.condition) pushUnique(conditions, String(c || "").trim());
+  } else if (r.condition) {
+   pushUnique(conditions, String(r.condition).trim());
+  }
+  if (Array.isArray(r.conditions)) {
+   for (const c of r.conditions) pushUnique(conditions, String(c || "").trim());
+  }
+  if (r.speedPenalty) pushUnique(speedPenalties, r.speedPenalty);
+  if (Array.isArray(r.speedPenalties)) {
+   for (const sp of r.speedPenalties) pushUnique(speedPenalties, sp);
+  }
+  if (r.secondaryTarget) pushUnique(secondaryTargets, r.secondaryTarget);
+  if (Array.isArray(r.secondaryTargets)) {
+   for (const st of r.secondaryTargets) pushUnique(secondaryTargets, st);
+  }
+  if (r.note) pushUnique(notes, String(r.note).trim());
+ }
+ return { matched, conditions, speedPenalties, secondaryTargets, notes };
+}
+function buildSaveResolutionResultModel(profile, session = null, opts = {}) {
+ const options = (opts && typeof opts === "object") ? opts : {};
+ const rawPersp = String(options.perspective || "defender").trim().toLowerCase();
+ const perspective = (rawPersp === "source" || rawPersp === "attacker") ? "source" : "defender";
+ const outcome = _normalizeSaveOutcome(options.outcome);
+ const outcomeLabel = perspective === "source"
+  ? (outcome === "success" ? "Saved" : "Failed Save")
+  : (outcome === "success" ? "Succeeded" : "Failed");
+ const defProfile = perspective === "source" ? (options.targetProfile || null) : profile;
+ const defSession = perspective === "source" ? (options.targetSession || null) : session;
+ const rawSaveCtx = defProfile ? resolveSaveModalContext(defProfile, defSession, options.ability || "", options) : null;
+ const canonAbility = (options.saveMath && options.saveMath.ability)
+  || (rawSaveCtx && rawSaveCtx.ability)
+  || String(options.ability || "").trim();
+ const abilityShort = canonAbility ? canonAbility.slice(0, 3).toUpperCase() : "";
+ const preMath = (options.saveMath && typeof options.saveMath === "object") ? options.saveMath : null;
+ const dcVal = preMath && Number.isFinite(Number(preMath.dc))
+  ? Number(preMath.dc)
+  : (Number.isFinite(Number(options.dc)) ? Number(options.dc) : (rawSaveCtx ? rawSaveCtx.dc : null));
+ const hasBaseTotal = Boolean(
+  (preMath && (Number.isFinite(Number(preMath.projectedFlatTotal)) || Number.isFinite(Number(preMath.baseTotal))))
+  || rawSaveCtx
+ );
+ const baseTotal = preMath && Number.isFinite(Number(preMath.projectedFlatTotal))
+  ? Math.trunc(Number(preMath.projectedFlatTotal))
+  : (preMath && Number.isFinite(Number(preMath.baseTotal))
+   ? Math.trunc(Number(preMath.baseTotal))
+   : (rawSaveCtx ? Math.trunc(Number(rawSaveCtx.baseTotal) || 0) : null));
+ const baseBonusDice = preMath && Array.isArray(preMath.bonusDice)
+  ? preMath.bonusDice.slice()
+  : (preMath && Array.isArray(preMath.baseBonusDice)
+   ? preMath.baseBonusDice.slice()
+   : (rawSaveCtx && Array.isArray(rawSaveCtx.baseBonusDice) ? rawSaveCtx.baseBonusDice.slice() : []));
+ const displayTotal = (preMath && preMath.totalDisplay)
+  ? String(preMath.totalDisplay)
+  : (hasBaseTotal ? formatToHitDisplay(baseTotal, baseBonusDice) : "");
+ const isConcentration = Boolean(
+  options.isConcentration === true
+  || preMath?.isConcentration === true
+  || rawSaveCtx?.isConcentration === true
+ );
+ const activeConcentrations = Array.isArray(options.activeConcentrations)
+  ? options.activeConcentrations.filter(Boolean).map(String)
+  : (Array.isArray(preMath?.activeConcentrations)
+   ? preMath.activeConcentrations.slice()
+   : (Array.isArray(rawSaveCtx?.activeConcentrations) ? rawSaveCtx.activeConcentrations.slice() : []));
+ const concDcRaw = options.concentrationDc !== undefined
+  ? options.concentrationDc
+  : (preMath?.concentrationDc !== undefined ? preMath.concentrationDc : (rawSaveCtx ? rawSaveCtx.concentrationDc : null));
+ const concDc = (concDcRaw !== null && concDcRaw !== undefined && Number.isFinite(Number(concDcRaw)) && Number(concDcRaw) > 0)
+  ? Math.trunc(Number(concDcRaw))
+  : null;
+ const effectiveDc = (preMath && Number.isFinite(Number(preMath.effectiveDc)) && Number(preMath.effectiveDc) > 0)
+  ? Math.trunc(Number(preMath.effectiveDc))
+  : (Number.isFinite(Number(options.effectiveDc)) && Number(options.effectiveDc) > 0
+   ? Math.trunc(Number(options.effectiveDc))
+   : (Number.isFinite(dcVal) && dcVal > 0 ? Math.trunc(dcVal) : (isConcentration ? concDc : null)));
+ const autoFail = Boolean(preMath?.autoFail || options.autoFail);
+ const autoFailSources = Array.isArray(preMath?.autoFailSources) ? preMath.autoFailSources.slice() : [];
+ const needInfo = (preMath && preMath.needLabel)
+  ? {
+   needOnD20: preMath.needOnD20 !== undefined ? preMath.needOnD20 : null,
+   needOnD20Range: preMath.needOnD20Range || null,
+   needLabel: String(preMath.needLabel)
+  }
+  : _computeSaveNeedMath(effectiveDc, baseTotal, baseBonusDice, autoFail, autoFailSources);
+ const saveMath = {
+  dc: dcVal,
+  effectiveDc,
+  baseTotal,
+  baseBonusDice,
+  displayTotal,
+  needOnD20: needInfo.needOnD20,
+  needOnD20Range: needInfo.needOnD20Range,
+  needLabel: needInfo.needLabel,
+  rollMode: preMath?.rollMode || options.rollMode || "normal",
+  autoFail,
+  autoFailSources,
+  formulaEq: preMath?.formulaEq || rawSaveCtx?.baseFormula || "",
+  formulaTerms: Array.isArray(preMath?.formulaTerms) ? preMath.formulaTerms.slice() : []
+ };
+ const evasionTrait = defProfile ? resolveSaveEvasionMitigation(defProfile, defSession, canonAbility) : null;
+ const damage = _buildSaveDamageResult(options, outcome, evasionTrait);
+ const concTracked = Boolean(isConcentration && (activeConcentrations.length > 0 || options.isConcentration === true));
+ const concStatus = !concTracked ? "none" : (outcome === "success" ? "kept" : "ended");
+ const concentration = {
+  active: activeConcentrations.length > 0,
+  tracked: concTracked,
+  status: concStatus,
+  label: concStatus === "kept"
+   ? "Concentration kept"
+   : (concStatus === "ended" ? "Concentration ended" : ""),
+  dc: concDc,
+  activeConcentrations
+ };
+ const riders = _filterSaveRiders(options, outcome);
+ const grants = resolveSaveOutcomeGrants(profile, session, {
+  ...options,
+  ability: canonAbility,
+  outcome,
+  perspective,
+  saveContext: perspective === "defender" ? rawSaveCtx : null,
+  damageDealt: damage.hasDamage && damage.multiplier > 0,
+  effectiveMultiplier: damage.multiplier
+ });
+ const stateChanges = _normalizeSaveStateChanges(options.stateChanges);
+ const sections = {
+  saveMath: Boolean(saveMath.dc !== null || saveMath.effectiveDc !== null || saveMath.displayTotal),
+  damage: damage.hasDamage,
+  concentration: concentration.tracked,
+  riders: Boolean(
+   riders.matched.length
+   || riders.conditions.length
+   || riders.speedPenalties.length
+   || riders.secondaryTargets.length
+   || riders.notes.length
+  ),
+  grants: grants.all.length > 0,
+  stateChanges: stateChanges.length > 0
+ };
+ const hasSummaryContent = Object.values(sections).some(Boolean);
+ return {
+  perspective,
+  ability: canonAbility,
+  abilityShort,
+  outcome,
+  outcomeLabel,
+  isConcentration,
+  saveMath,
+  damage,
+  concentration,
+  riders,
+  grants,
+  stateChanges,
+  sections,
+  hasSummaryContent
+ };
+}
+

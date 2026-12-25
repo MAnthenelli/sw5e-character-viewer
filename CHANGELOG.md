@@ -1,5 +1,15 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix v2399 — v2399 (2026-12-25)
+
+- Gated Step 2 form.submit in openSaveRollModalImpl() so pressing Enter cannot bypass disabled Done
+- Reverted Step 3 Undo to Step 1 prepare with cleared outcome when popping a commit entry
+- Initialized triggerChoiceSelections Map in flowState and reset all transient flags on Roll again
+- Preserved dropped Concentration power name in Step 3 CONCENTRATION summary cell
+- Added justify-items: start and align-content: start to .weaponResultCell in styles/sheet.css so .weaponRollModeTag no longer stretches full width at 360px
+- Removed unnecessary typeof normalizeName guard in openSaveRollModalImpl()
+- Extended tests/invariants/turn-economy.cjs and tests/chromium/turn-economy.cjs S06b coverage (Step 3 Undo, Roll again, Step 2 submit gate, Escape dismiss, and 360px badge fit)
+
 ## Audit Hotfix v2382 — v2382 (2026-12-25)
 
 - Extracted resolveTechFocusExemptReason() in application/rules.js shared by castingFocusStatus() and equipmentLimitsSummary(), exposing focus.techFocusExemptReason and preventing false missingTechFocus warnings for Droid, Total Reconstruction, and castingMod.noFocusRequired PCs.

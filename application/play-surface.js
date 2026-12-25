@@ -5914,7 +5914,7 @@ function openSaveRollModalImpl(ability, opts = {}) {
    : Boolean(opts.isConcentration === true || initConcs.length > 0)
  );
 
- const flowState = {
+  const flowState = {
   step: "prepare",
   isConcentration: initConcOn,
   spendInspiration: false,
@@ -5926,12 +5926,14 @@ function openSaveRollModalImpl(ability, opts = {}) {
   committedInspiration: false,
   appliedPostTriggerIds: new Set(),
   appliedPostTriggerLabels: [],
+  triggerChoiceSelections: new Map(),
   autoSucceedApplied: false,
   droppedConcentrationNames: [],
   damageTaken: (opts.damageTaken !== null && opts.damageTaken !== undefined && opts.damageTaken !== "") ? String(opts.damageTaken) : "",
   dc: (opts.dc !== null && opts.dc !== undefined && opts.dc !== "") ? String(opts.dc) : "",
   showAdjustDetails: false,
   outcome: "",
+  closingConfirmed: false,
   undoCount: 0,
   undoStack: []
  };
@@ -6236,6 +6238,54 @@ function openSaveRollModalImpl(ability, opts = {}) {
   }
  };
 
+ const revertPoppedUndo = popped => {
+  if (!popped) return;
+  if (popped.kind === "postTrigger" && popped.id) {
+   flowState.appliedPostTriggerIds.delete(popped.id);
+   if (Array.isArray(popped.prevPostLabels)) flowState.appliedPostTriggerLabels = popped.prevPostLabels;
+   if (popped.isAutoSucceed) flowState.autoSucceedApplied = false;
+  } else if (popped.kind === "commit") {
+   flowState.committedInspiration = Boolean(popped.prevInspiration);
+   flowState.committedPreTriggerIds = new Set(Array.isArray(popped.prevPreTriggerIds) ? popped.prevPreTriggerIds : []);
+   flowState.committedPreTriggerNames = Array.isArray(popped.prevPreTriggerNames) ? popped.prevPreTriggerNames : [];
+  } else if (popped.kind === "concentration") {
+   flowState.droppedConcentrationNames = [];
+  }
+ };
+
+ const rollbackToStep = targetStep => {
+  const rank = targetStep === "prepare" ? 0 : (targetStep === "outcome" ? 1 : 2);
+  while (flowState.undoStack.length > 0 && canUndoSurface) {
+   const top = flowState.undoStack[flowState.undoStack.length - 1];
+   const topRank = top.kind === "commit" ? 0 : 1;
+   if (topRank < rank) break;
+   undoSurface();
+   flowState.undoCount = Math.max(0, flowState.undoCount - 1);
+   revertPoppedUndo(flowState.undoStack.pop());
+  }
+  if (rank <= 1) flowState.outcome = "";
+  flowState.step = targetStep;
+ };
+
+ const buildSaveStateChanges = () => {
+  const out = [];
+  if (flowState.committedInspiration) {
+   out.push({ kind: "inspiration", label: "Inspiration", detail: "Spent for Advantage", delta: -1, amount: 1 });
+  }
+  for (const name of flowState.committedPreTriggerNames) {
+   out.push({ kind: "trigger", label: name, detail: "Pre-roll save trigger" });
+  }
+  if (flowState.autoSucceedApplied) {
+   out.push({ kind: "override", label: "Save override", detail: flowState.isConcentration ? "Auto-succeeded — Concentration kept" : "Auto-succeeded" });
+  } else if (flowState.droppedConcentrationNames.length > 0) {
+   out.push({ kind: "concentration", label: "Concentration", detail: "Ended (" + flowState.droppedConcentrationNames.join(", ") + ")" });
+  }
+  for (const name of flowState.appliedPostTriggerLabels) {
+   out.push({ kind: "trigger", label: name, detail: "Post-roll save trigger" });
+  }
+  return out;
+ };
+
  const dropConcentrationAtomic = (pNow, sNow, activeNames) => {
   if (!allowMutation || !activeNames.length) return false;
   const label = "Lost concentration (" + activeNames.join(", ") + ")";
@@ -6244,7 +6294,7 @@ function openSaveRollModalImpl(ability, opts = {}) {
   });
   flowState.droppedConcentrationNames = activeNames.slice();
   flowState.undoCount += 1;
-  flowState.undoStack.push({ kind: "concentration", prevNames: activeNames.slice() });
+  flowState.undoStack.push({ kind: "concentration", step: "result", prevNames: activeNames.slice() });
   return true;
  };
 
@@ -6277,6 +6327,7 @@ function openSaveRollModalImpl(ability, opts = {}) {
    flowState.undoCount += 1;
    flowState.undoStack.push({
     kind: "commit",
+    step: "outcome",
     prevInspiration: flowState.committedInspiration,
     prevPreTriggerIds: [...flowState.committedPreTriggerIds],
     prevPreTriggerNames: flowState.committedPreTriggerNames.slice()
@@ -6297,7 +6348,7 @@ function openSaveRollModalImpl(ability, opts = {}) {
 
  const initProj = computeProjection(initialActor.profile, initialActor.session);
  if (initProj?.autoSkipPrepare && !opts.forcePrepare) {
-  flowState.step = "result";
+  flowState.step = "outcome";
  }
 
  const renderStep = () => {
@@ -6313,19 +6364,45 @@ function openSaveRollModalImpl(ability, opts = {}) {
   dialog.dataset.saveStep = flowState.step;
 
   const steps = [
-    { id: "prepare", label: "Prepare", status: flowState.step === "prepare" ? "current" : "completed" },
-    { id: "result", label: "Resolve", status: flowState.step === "result" ? "current" : "upcoming" }
-   ];
-   body.append(createStepBreadcrumbs(steps, {
-    id: "saveRollBreadcrumbs",
-    ariaLabel: "Saving throw steps",
-    showBack: flowState.step === "result",
-    onBack: () => { flowState.step = "prepare"; renderStep(); },
-    onSelect: stepId => { flowState.step = stepId; renderStep(); }
-   }));
+   {
+    id: "prepare",
+    label: "Prepare",
+    status: flowState.step === "prepare" ? "active" : "completed",
+    clickable: flowState.step !== "prepare"
+   },
+   {
+    id: "outcome",
+    label: "Roll & Outcome",
+    status: flowState.step === "outcome" ? "active" : (flowState.step === "result" ? "completed" : "upcoming"),
+    clickable: flowState.step === "result"
+   },
+   {
+    id: "result",
+    label: "Resolve Result",
+    status: flowState.step === "result" ? "active" : "upcoming",
+    clickable: false
+   }
+  ];
+  body.append(createStepBreadcrumbs(steps, {
+   id: "saveRollBreadcrumbs",
+   ariaLabel: "Saving throw steps",
+   showBack: flowState.step !== "prepare",
+   onBack: () => {
+    const prevStep = flowState.step === "result" ? "outcome" : "prepare";
+    rollbackToStep(prevStep);
+    renderStep();
+   },
+   onSelect: stepId => {
+    if (stepId === "prepare" || (stepId === "outcome" && flowState.step === "result")) {
+     rollbackToStep(stepId);
+     renderStep();
+    }
+   }
+  }));
 
   const rollView = resolveRollModeView(proj);
 
+  // Step 1: Prepare
   if (flowState.step === "prepare") {
    const pane = mk(body, "div", "weaponStepPane");
    pane.dataset.saveStepPane = "prepare";
@@ -6513,90 +6590,211 @@ function openSaveRollModalImpl(ability, opts = {}) {
    return;
   }
 
-  // Step 2: Resolve (Succeeded / Failed + Atomic Concentration Drop + Post-Roll Triggers + Undo)
+  // Step 2: Roll & Outcome (Pre-Outcome Adjusters + Succeeded / Failed + Gated Done)
+  if (flowState.step === "outcome") {
+   const pane = mk(body, "div", "weaponStepPane");
+   pane.dataset.saveStepPane = "outcome";
+
+   const formulaHost = mk(pane, "div", "weaponAttackFormula");
+   formulaHost.id = "saveRollResultFormula";
+   formulaHost.dataset.saveFormula = "true";
+   renderSaveFormulaInto(formulaHost, proj);
+
+   const summaryBar = mk(pane, "div", "weaponQuickToggles row wrap");
+   const modeTag = mk(summaryBar, "span", "weaponRollModeTag" + (rollView.tone ? (" is-" + rollView.tone) : ""), rollView.label);
+   modeTag.dataset.saveRollMode = rollView.tone || "straight";
+   if (proj?.needLabel) {
+    const np = mk(summaryBar, "span", "actionReqPill" + (proj.autoFail || /^Impossible/i.test(proj.needLabel) ? " is-weapon-unusable" : ""), proj.needLabel);
+    np.dataset.saveNeedLabel = "true";
+   }
+   if (flowState.isConcentration) {
+    const activeConcs = proj?.activeConcentrations || [];
+    const cText = activeConcs.length ? ("Concentration: " + activeConcs.join(", ")) : "Concentration";
+    mk(summaryBar, "span", "actionReqPill", cText);
+   }
+   for (const name of flowState.committedPreTriggerNames) {
+    mk(summaryBar, "span", "weaponRiderStatePill is-included", name);
+   }
+
+   const outSection = mk(pane, "div", "weaponOutcomeSection");
+   mk(outSection, "span", "weaponModeLabel", "Saving throw result");
+   const outGroup = mk(outSection, "div", "weaponOutcomeGroup");
+   outGroup.setAttribute("role", "group");
+   outGroup.setAttribute("aria-label", "Saving throw result");
+   for (const choice of [{ id: "passed", label: "Succeeded", cls: "weaponOutcomeBtn" }, { id: "failed", label: "Failed", cls: "weaponOutcomeBtn is-miss" }]) {
+    const btn = mk(outGroup, "button", choice.cls, choice.label);
+    btn.type = "button";
+    btn.dataset.saveOutcome = choice.id;
+    btn.setAttribute("aria-pressed", String(flowState.outcome === choice.id));
+    btn.addEventListener("click", () => {
+     flowState.outcome = choice.id;
+     if (choice.id === "failed" && flowState.isConcentration && allowMutation && !flowState.autoSucceedApplied && !flowState.droppedConcentrationNames.length) {
+      const liveActor = getLiveActor();
+      const liveConcs = readActiveConcentrations(liveActor?.session);
+      const hasUsableAuto = (ctx?.autoSucceedTriggers || []).some(t => t.canAfford && (!t.requiresReaction || t.canReact));
+      const hasUsablePost = (ctx?.postRollTriggers || []).some(t => t.canAfford && (!t.requiresReaction || t.canReact));
+      const hasUsableFailRx = (ctx?.reactionTriggers || []).some(t => !t.autoSucceedSave && (!t.isPreRoll || (Array.isArray(t.triggerEvents) && t.triggerEvents.includes("onFailedSave"))) && t.canAfford && t.canReact);
+      const hasRecovery = Boolean(hasUsableAuto || hasUsablePost || hasUsableFailRx || (ctx?.rerollRules?.length || 0) > 0);
+      if (liveConcs.length > 0 && !hasRecovery) {
+       dropConcentrationAtomic(liveActor.profile, liveActor.session, liveConcs);
+      }
+     }
+     flowState.step = "result";
+     renderStep();
+    });
+   }
+
+   const postWrap = mk(pane, "section", "weaponRiderSection");
+   postWrap.id = "saveRollPostTriggers";
+   postWrap.setAttribute("aria-label", "Post-roll save triggers");
+   mk(postWrap, "p", "muted weaponResultHint", "Select Succeeded or Failed above to resolve concentration, rerolls, auto-succeeds, and reactions.");
+
+   const reqCue = mk(pane, "p", "muted weaponResultHint", "Choose an outcome to record");
+   reqCue.dataset.outcomeRequiredCue = "true";
+
+   renderAdjustDisclosure(pane, pNow, sNow);
+
+   if (canUndoSurface && flowState.undoCount > 0) {
+    const undoBtn = mk(actions, "button", "", "Undo");
+    undoBtn.type = "button";
+    undoBtn.id = "saveRollUndoBtn";
+    undoBtn.addEventListener("click", () => {
+     undoSurface();
+     flowState.undoCount = Math.max(0, flowState.undoCount - 1);
+     const popped = flowState.undoStack.pop();
+     revertPoppedUndo(popped);
+     if (popped?.kind === "commit") flowState.step = "prepare";
+     renderStep();
+    });
+   }
+
+   const doneBtn = mk(actions, "button", "restPrimary", "Done");
+   doneBtn.type = "button";
+   doneBtn.id = "saveRollDoneBtn";
+   doneBtn.disabled = true;
+   doneBtn.setAttribute("aria-label", "Done (choose an outcome to record)");
+   doneBtn.addEventListener("click", () => {
+    flowState.closingConfirmed = true;
+    dialog.close();
+   });
+   return;
+  }
+
+  // Step 3: Resolve Result (Post-Outcome Page Isolation — outcome buttons & Adjust/Details hidden)
   const pane = mk(body, "div", "weaponStepPane");
   pane.dataset.saveStepPane = "result";
 
-  const formulaHost = mk(pane, "div", "weaponAttackFormula");
-  formulaHost.id = "saveRollResultFormula";
-  formulaHost.dataset.saveFormula = "true";
-  renderSaveFormulaInto(formulaHost, proj);
+  const effectiveOutcome = flowState.autoSucceedApplied ? "passed" : flowState.outcome;
+  const model = buildSaveResolutionResultModel(pNow, sNow, {
+   perspective: "defender",
+   ability,
+   outcome: effectiveOutcome,
+   saveMath: proj,
+   isConcentration: flowState.isConcentration,
+   activeConcentrations: (proj?.activeConcentrations?.length ? proj.activeConcentrations : (readActiveConcentrations(sNow).length ? readActiveConcentrations(sNow) : flowState.droppedConcentrationNames)),
+   concentrationDc: proj?.concentrationDc ?? null,
+   incomingDamage: opts.incomingDamage || null,
+   damageComponents: opts.damageComponents || null,
+   incomingDamageAmount: opts.incomingDamageAmount !== undefined ? opts.incomingDamageAmount : null,
+   saveEffect: opts.saveEffect || null,
+   halfOnSuccess: opts.halfOnSuccess,
+   onSuccessMultiplier: opts.onSuccessMultiplier,
+   onFailMultiplier: opts.onFailMultiplier,
+   riders: opts.riders || null,
+   conditions: opts.conditions || null,
+   speedPenalties: opts.speedPenalties || null,
+   secondaryTargets: opts.secondaryTargets || null,
+   stateChanges: buildSaveStateChanges()
+  });
 
-  const summaryBar = mk(pane, "div", "weaponQuickToggles row wrap");
-  const modeTag = mk(summaryBar, "span", "weaponRollModeTag" + (rollView.tone ? (" is-" + rollView.tone) : ""), rollView.label);
-  modeTag.dataset.saveRollMode = rollView.tone || "straight";
-  if (proj?.needLabel) {
-   const np = mk(summaryBar, "span", "actionReqPill" + (proj.autoFail || /^Impossible/i.test(proj.needLabel) ? " is-weapon-unusable" : ""), proj.needLabel);
-   np.dataset.saveNeedLabel = "true";
-  }
-  if (flowState.isConcentration) {
-   const activeConcs = proj?.activeConcentrations || [];
-   const cText = activeConcs.length ? ("Concentration: " + activeConcs.join(", ")) : "Concentration";
-   mk(summaryBar, "span", "actionReqPill", cText);
-  }
-  for (const name of flowState.committedPreTriggerNames) {
-   mk(summaryBar, "span", "weaponRiderStatePill is-included", name);
-  }
-  for (const name of flowState.appliedPostTriggerLabels) {
-   mk(summaryBar, "span", "weaponRiderStatePill is-included", name);
+  if (flowState.committedPreTriggerNames.length > 0 || flowState.committedInspiration) {
+   const commitBanner = mk(pane, "div", "weaponCommitBanner");
+   commitBanner.setAttribute("role", "status");
+   const bits = [];
+   if (flowState.committedInspiration) bits.push("Inspiration");
+   for (const name of flowState.committedPreTriggerNames) bits.push(name);
+   mk(commitBanner, "span", "weaponCommitText", "Committed \u00b7 " + bits.join(" \u00b7 "));
   }
 
-  const outSection = mk(pane, "div", "weaponOutcomeSection");
-  mk(outSection, "span", "weaponModeLabel", "Saving throw result");
-  const outGroup = mk(outSection, "div", "weaponOutcomeGroup");
-  outGroup.setAttribute("role", "group");
-  outGroup.setAttribute("aria-label", "Saving throw result");
-  for (const choice of [{ id: "passed", label: "Succeeded", cls: "weaponOutcomeBtn" }, { id: "failed", label: "Failed", cls: "weaponOutcomeBtn is-miss" }]) {
-   const btn = mk(outGroup, "button", choice.cls, choice.label);
-   btn.type = "button";
-   btn.dataset.saveOutcome = choice.id;
-   btn.setAttribute("aria-pressed", String(flowState.outcome === choice.id));
-   btn.addEventListener("click", () => {
-    flowState.outcome = choice.id;
-    if (choice.id === "failed" && flowState.isConcentration && allowMutation && !flowState.autoSucceedApplied && !flowState.droppedConcentrationNames.length) {
-     const liveActor = getLiveActor();
-     const liveConcs = readActiveConcentrations(liveActor?.session);
-     const hasUsableAuto = (ctx?.autoSucceedTriggers || []).some(t => t.canAfford && (!t.requiresReaction || t.canReact));
-     const hasUsablePost = (ctx?.postRollTriggers || []).some(t => t.canAfford && (!t.requiresReaction || t.canReact));
-     const hasUsableFailRx = (ctx?.reactionTriggers || []).some(t => !t.autoSucceedSave && (!t.isPreRoll || (Array.isArray(t.triggerEvents) && t.triggerEvents.includes("onFailedSave"))) && t.canAfford && t.canReact);
-     const hasRecovery = Boolean(hasUsableAuto || hasUsablePost || hasUsableFailRx || (ctx?.rerollRules?.length || 0) > 0);
-     if (liveConcs.length > 0 && !hasRecovery) {
-      dropConcentrationAtomic(liveActor.profile, liveActor.session, liveConcs);
-     }
-    }
-    renderStep();
-   });
+  const refStrip = mk(pane, "div", "weaponResultSummary");
+  refStrip.id = "saveRollResultSummary";
+  refStrip.setAttribute("aria-live", "polite");
+  const addCell = (key, label, value, valCls = "weaponResultValue", tag = "strong") => {
+   const c = mk(refStrip, "div", "weaponResultCell");
+   c.dataset.resultCell = key;
+   mk(c, "span", "weaponResultLabel", label);
+   mk(c, tag, valCls, value);
+  };
+
+  addCell("outcome", "Outcome", model.outcomeLabel, "weaponResultValue" + (model.outcome === "fail" ? " is-miss" : ""));
+
+  const dcParts = [];
+  if (model.saveMath.effectiveDc !== null) dcParts.push("DC " + model.saveMath.effectiveDc);
+  if (model.saveMath.displayTotal) dcParts.push(ability + " " + model.saveMath.displayTotal);
+  if (model.saveMath.needLabel) dcParts.push(model.saveMath.needLabel);
+  if (dcParts.length > 0) {
+   addCell("saveMath", model.saveMath.effectiveDc !== null ? "Save DC & Math" : "Save Math", dcParts.join(" \u00b7 "));
+  }
+
+  if (model.damage.hasDamage) {
+   const dmgParts = [];
+   if (model.damage.effectiveAmount !== null) {
+    dmgParts.push(String(model.damage.effectiveAmount) + " damage");
+   } else if (model.damage.effectiveNotation) {
+    dmgParts.push(model.damage.effectiveNotation);
+   }
+   if (model.damage.baseNotation && model.damage.baseNotation !== model.damage.effectiveNotation) {
+    dmgParts.push("of " + model.damage.baseNotation);
+   }
+   if (model.damage.multiplierLabel) dmgParts.push(model.damage.multiplierLabel);
+   if (model.damage.evasion?.applied && model.damage.evasion.note) dmgParts.push(model.damage.evasion.note);
+   addCell("damage", "Incoming Damage", dmgParts.join(" \u00b7 "), "weaponResultValue" + (model.damage.multiplier === 0 ? "" : " is-miss"));
+  }
+
+  if (model.concentration.tracked) {
+   const concLabel = (model.concentration.status === "ended" && flowState.droppedConcentrationNames.length > 0 && !model.concentration.label.includes(flowState.droppedConcentrationNames[0]))
+    ? ("Concentration ended (" + flowState.droppedConcentrationNames.join(", ") + ")")
+    : model.concentration.label;
+   addCell("concentration", "Concentration", concLabel, "weaponResultValue" + (model.concentration.status === "ended" ? " is-miss" : ""));
+  }
+
+  if (rollView.label && rollView.tone !== "straight") {
+   addCell("rollMode", "Roll", rollView.label, "weaponRollModeTag is-" + rollView.tone, "span");
   }
 
   const postWrap = mk(pane, "section", "weaponRiderSection");
   postWrap.id = "saveRollPostTriggers";
   postWrap.setAttribute("aria-label", "Post-roll save triggers");
 
-  if (!flowState.outcome) {
-   mk(postWrap, "p", "muted weaponResultHint", "Select Succeeded or Failed above to resolve concentration, rerolls, auto-succeeds, and reactions.");
-  } else if (flowState.outcome === "passed") {
-   mk(postWrap, "p", "muted weaponResultHint", flowState.isConcentration ? "Concentration maintained — no recovery triggers needed." : "Saving throw succeeded — no recovery triggers needed.");
+  const executePostTrigger = (trig, kind) => {
+   if (!allowMutation) return;
+   const chLabels = _selectedChoiceLabelsForTrigger(trig, pNow, sNow, flowState.triggerChoiceSelections);
+   const displayName = chLabels.length ? (trig.name + " [" + chLabels.join(", ") + "]") : trig.name;
+   mutateSurface("Used " + displayName + " (" + modalTitle + ")", next => {
+    _applySaveTriggerSpend(next, pNow, trig);
+   });
+   flowState.appliedPostTriggerIds.add(trig.id);
+   const prevPostLabels = flowState.appliedPostTriggerLabels.slice();
+   if (displayName && !flowState.appliedPostTriggerLabels.includes(displayName)) {
+    flowState.appliedPostTriggerLabels.push(displayName);
+   }
+   if (kind === "autoSucceed") flowState.autoSucceedApplied = true;
+   flowState.undoCount += 1;
+   flowState.undoStack.push({ kind: "postTrigger", step: "result", id: trig.id, isAutoSucceed: kind === "autoSucceed", prevPostLabels });
+   renderStep();
+  };
+
+  let renderedAny = false;
+  const renderedGrantNames = new Set();
+  const _normKey = s => normalizeName(s || "");
+
+  if (effectiveOutcome === "passed") {
+   renderedAny = true;
+   const msg = flowState.autoSucceedApplied
+    ? (flowState.isConcentration ? "Save overridden to Succeeded \u2014 Concentration maintained." : "Save overridden to Succeeded.")
+    : (flowState.isConcentration ? "Concentration maintained \u2014 no recovery triggers needed." : "Saving throw succeeded \u2014 no recovery triggers needed.");
+   mk(postWrap, "p", "muted weaponResultHint", msg);
   } else {
-   const executePostTrigger = (trig, kind) => {
-    if (!allowMutation) return;
-    const chLabels = _selectedChoiceLabelsForTrigger(trig, pNow, sNow, flowState.triggerChoiceSelections);
-    const displayName = chLabels.length ? (trig.name + " [" + chLabels.join(", ") + "]") : trig.name;
-    mutateSurface("Used " + displayName + " (" + modalTitle + ")", next => {
-     _applySaveTriggerSpend(next, pNow, trig);
-    });
-    flowState.appliedPostTriggerIds.add(trig.id);
-    const prevPostLabels = flowState.appliedPostTriggerLabels.slice();
-    if (displayName && !flowState.appliedPostTriggerLabels.includes(displayName)) {
-     flowState.appliedPostTriggerLabels.push(displayName);
-    }
-    if (kind === "autoSucceed") flowState.autoSucceedApplied = true;
-    flowState.undoCount += 1;
-    flowState.undoStack.push({ kind: "postTrigger", id: trig.id, isAutoSucceed: kind === "autoSucceed", prevPostLabels });
-    renderStep();
-   };
-
-   let renderedAny = false;
-
    // Atomic Concentration drop status or 1-click Drop Concentration when recovery triggers exist
    const liveConcsNow = readActiveConcentrations(sNow);
    if (flowState.isConcentration && flowState.droppedConcentrationNames.length > 0) {
@@ -6638,6 +6836,7 @@ function openSaveRollModalImpl(ability, opts = {}) {
     mk(grp, "div", "weaponRiderSubhead", "Auto-Succeed & Save Overrides");
     const listEl = mk(grp, "div", "weaponRiderList");
     for (const trig of autoList) {
+     renderedGrantNames.add(_normKey(trig?.name));
      renderTriggerRow(listEl, trig, pNow, sNow, {
       mode: "execute",
       kind: "autoSucceed",
@@ -6650,7 +6849,6 @@ function openSaveRollModalImpl(ability, opts = {}) {
    }
 
    const postList = ctx?.postRollTriggers || [];
-   const _normKey = s => (typeof normalizeName === "function" ? normalizeName(s || "") : String(s || "").trim().toLowerCase());
    const renderedTrigNames = new Set([...autoList, ...postList].map(t => _normKey(t?.name)).filter(Boolean));
    const rerolls = (ctx?.rerollRules || []).filter(rr => !renderedTrigNames.has(_normKey(rr?.featureName)));
    if (postList.length > 0 || rerolls.length > 0) {
@@ -6660,6 +6858,7 @@ function openSaveRollModalImpl(ability, opts = {}) {
     mk(grp, "div", "weaponRiderSubhead", "Rerolls & Failed-Save Triggers");
     const listEl = mk(grp, "div", "weaponRiderList");
     for (const trig of postList) {
+     renderedGrantNames.add(_normKey(trig?.name));
      renderTriggerRow(listEl, trig, pNow, sNow, {
       mode: "execute",
       kind: "postRoll",
@@ -6670,6 +6869,7 @@ function openSaveRollModalImpl(ability, opts = {}) {
      });
     }
     for (const rr of rerolls) {
+     renderedGrantNames.add(_normKey(rr?.featureName || rr?.title));
      renderPassiveCueRow(listEl, rr, pNow, sNow, "Save reroll rule");
     }
    }
@@ -6686,6 +6886,7 @@ function openSaveRollModalImpl(ability, opts = {}) {
     mk(grp, "div", "weaponRiderSubhead", "Save Reactions");
     const listEl = mk(grp, "div", "weaponRiderList");
     for (const trig of rxList) {
+     renderedGrantNames.add(_normKey(trig?.name));
      renderTriggerRow(listEl, trig, pNow, sNow, {
       mode: "execute",
       kind: "reaction",
@@ -6696,13 +6897,58 @@ function openSaveRollModalImpl(ability, opts = {}) {
      });
     }
    }
+  }
 
-   if (!renderedAny) {
-    mk(postWrap, "p", "muted weaponResultHint", "No failed-save triggers, rerolls, or reactions available for this saving throw.");
+  // Applicable grants from buildSaveResolutionResultModel() not already rendered above
+  const extraGrants = (model.grants?.all || []).filter(g => {
+   const k = _normKey(g?.name || g?.featureName || g?.title);
+   return k && !renderedGrantNames.has(k);
+  });
+  if (extraGrants.length > 0) {
+   renderedAny = true;
+   const grp = mk(postWrap, "div", "weaponRiderGroup");
+   grp.dataset.riderGroup = "applicableGrants";
+   mk(grp, "div", "weaponRiderSubhead", "Applicable Grants");
+   const listEl = mk(grp, "div", "weaponRiderList");
+   for (const g of extraGrants) {
+    renderPassiveCueRow(listEl, {
+     featureName: g.name || g.featureName || g.title || "Grant",
+     summary: g.summary || "",
+     text: g.summary || "",
+     source: g.source || { kind: "feature", name: g.name || "" }
+    }, pNow, sNow, "Save outcome grant");
    }
   }
 
-  renderAdjustDisclosure(pane, pNow, sNow);
+  // Matched riders, conditions, speed penalties, secondary targets from buildSaveResolutionResultModel()
+  const riderLines = [
+   ...model.riders.conditions.map(c => "Condition: " + c),
+   ...model.riders.speedPenalties.map(sp => "Speed penalty: " + (typeof sp === "string" ? sp : (sp.label || sp.summary || String(sp)))),
+   ...model.riders.secondaryTargets.map(st => "Secondary target: " + (typeof st === "string" ? st : (st.label || st.summary || String(st)))),
+   ...model.riders.notes
+  ];
+  if (riderLines.length > 0) {
+   renderedAny = true;
+   const remWrap = mk(postWrap, "div", "weaponResultReminders");
+   mk(remWrap, "div", "weaponRiderSubhead", "Save Effects");
+   for (const line of riderLines) mk(remWrap, "p", "weaponRiderSummary", line);
+  }
+
+  if (!renderedAny) {
+   mk(postWrap, "p", "muted weaponResultHint", "No failed-save triggers, rerolls, or reactions available for this saving throw.");
+  }
+
+  if (model.stateChanges.length > 0) {
+   const chSec = mk(pane, "section", "weaponRiderSection");
+   chSec.id = "saveRollStateChanges";
+   chSec.setAttribute("aria-label", "Itemized state changes");
+   const chWrap = mk(chSec, "div", "weaponResultReminders");
+   mk(chWrap, "div", "weaponRiderSubhead", "State Changes");
+   for (const sc of model.stateChanges) {
+    const txt = sc.detail ? (sc.label + ": " + sc.detail) : sc.label;
+    mk(chWrap, "p", "weaponRiderSummary", txt);
+   }
+  }
 
   if (canUndoSurface && flowState.undoCount > 0) {
    const undoBtn = mk(actions, "button", "", "Undo");
@@ -6712,16 +6958,10 @@ function openSaveRollModalImpl(ability, opts = {}) {
     undoSurface();
     flowState.undoCount = Math.max(0, flowState.undoCount - 1);
     const popped = flowState.undoStack.pop();
-    if (popped?.kind === "postTrigger" && popped.id) {
-     flowState.appliedPostTriggerIds.delete(popped.id);
-     if (Array.isArray(popped.prevPostLabels)) flowState.appliedPostTriggerLabels = popped.prevPostLabels;
-     if (popped.isAutoSucceed) flowState.autoSucceedApplied = false;
-    } else if (popped?.kind === "commit") {
-     flowState.committedInspiration = Boolean(popped.prevInspiration);
-     flowState.committedPreTriggerIds = new Set(Array.isArray(popped.prevPreTriggerIds) ? popped.prevPreTriggerIds : []);
-     flowState.committedPreTriggerNames = Array.isArray(popped.prevPreTriggerNames) ? popped.prevPreTriggerNames : [];
-    } else if (popped?.kind === "concentration") {
-     flowState.droppedConcentrationNames = [];
+    revertPoppedUndo(popped);
+    if (popped?.kind === "commit") {
+     flowState.outcome = "";
+     flowState.step = "prepare";
     }
     renderStep();
    });
@@ -6733,14 +6973,20 @@ function openSaveRollModalImpl(ability, opts = {}) {
   againBtn.addEventListener("click", () => {
    flowState.step = "prepare";
    flowState.outcome = "";
+   flowState.spendInspiration = false;
+   flowState.includedSaveModIds.clear();
+   flowState.includedConcModIds.clear();
    flowState.stagedPreTriggerIds.clear();
    flowState.committedPreTriggerIds.clear();
    flowState.committedPreTriggerNames = [];
    flowState.committedInspiration = false;
    flowState.appliedPostTriggerIds.clear();
    flowState.appliedPostTriggerLabels = [];
+   flowState.triggerChoiceSelections.clear();
    flowState.autoSucceedApplied = false;
    flowState.droppedConcentrationNames = [];
+   flowState.showAdjustDetails = false;
+   flowState.closingConfirmed = false;
    flowState.undoCount = 0;
    flowState.undoStack = [];
    renderStep();
@@ -6749,12 +6995,23 @@ function openSaveRollModalImpl(ability, opts = {}) {
   const doneBtn = mk(actions, "button", "restPrimary", "Done");
   doneBtn.type = "button";
   doneBtn.id = "saveRollDoneBtn";
-  doneBtn.addEventListener("click", () => dialog.close());
+  doneBtn.addEventListener("click", () => {
+   flowState.closingConfirmed = true;
+   dialog.close();
+  });
  };
+
+ dialog.addEventListener("close", () => {
+  if (!flowState.closingConfirmed && flowState.step !== "result" && flowState.undoStack.length > 0 && canUndoSurface) {
+   rollbackToStep("prepare");
+  }
+ });
 
  form.addEventListener("submit", event => {
   event.preventDefault();
-  if (flowState.step !== "prepare") {
+  if (flowState.step === "outcome") return;
+  if (flowState.step === "result") {
+   flowState.closingConfirmed = true;
    dialog.close();
    return;
   }
@@ -6762,7 +7019,7 @@ function openSaveRollModalImpl(ability, opts = {}) {
   if (!actor) return;
   const proj = computeProjection(actor.profile, actor.session);
   commitPreRoll(actor.profile, actor.session, proj?.context || null);
-  flowState.step = "result";
+  flowState.step = "outcome";
   flowState.outcome = "";
   renderStep();
  });
@@ -8814,6 +9071,7 @@ function renderWeaponAttackCastFlowImpl(ctx) {
    activeSecondaryTriggers: new Set(),
    selectedFec: new Set(),
    selectedOnCastModIds: new Set(),
+   selectedCompanionBoostIds: new Set(),
    bypassCastingFocus: false,
    usePowerSurge: false,
    castResult: null,
@@ -8870,7 +9128,7 @@ function renderWeaponAttackCastFlowImpl(ctx) {
   }]
   : rawOpts;
  const baseLevel = Math.max(0, Math.trunc(Number(power.level) || 0));
- const previewLevel = isResolved ? (st.castResult?.effLvl ?? baseLevel) : (opts[0]?.level ?? baseLevel);
+ const rawPreviewLevel = isResolved ? (st.castResult?.effLvl ?? baseLevel) : (opts[0]?.level ?? baseLevel);
  const selFecList = () => [...st.selectedFec];
  const fecOptions = applicableForceEmpoweredOptions(profile, session, power);
  const bonusCastOpt = kind === "BonusAction" && power.castingPeriod === "Action"
@@ -8881,9 +9139,15 @@ function renderWeaponAttackCastFlowImpl(ctx) {
   st._autoBonusFec = true;
  }
  const extraFecCostForLevel = lvl => fecOptions.reduce((sum, o) => sum + (st.selectedFec.has(o.name) ? o.spec.cost(lvl) : 0), 0);
- const basePowerStats = resolvePowerCombatStats(power, previewLevel, casting, profile, session);
- const onCastMods = applicableOnCastModifiers(profile, session, power, basePowerStats, previewLevel);
+ const basePowerStats = resolvePowerCombatStats(power, rawPreviewLevel, casting, profile, session);
+ const companionBoosts = _collectCastDialogCompanionBoosts(profile, session, power, basePowerStats, rawPreviewLevel, adapter);
+ const _cbResKeys1 = new Set(companionBoosts.map(b => b.resourceId || b.resourceKey).filter(Boolean));
+ const onCastMods = applicableOnCastModifiers(profile, session, power, basePowerStats, rawPreviewLevel).filter(m => !(m && (m.resourceId || m.resourceKey) && _cbResKeys1.has(m.resourceId || m.resourceKey)));
  const getSelectedOnCastMods = () => onCastMods.filter(m => st.selectedOnCastModIds.has(m.id));
+ const getSelectedCompanionBoosts = () => companionBoosts.filter(b => st.selectedCompanionBoostIds.has(b.id));
+ const previewLevel = isResolved
+  ? (st.castResult?.effLvl ?? baseLevel)
+  : resolveOnCastEffectiveLevel(rawPreviewLevel, [...getSelectedOnCastMods(), ...getSelectedCompanionBoosts()], power, casting);
  const extraOnCastPointCostForLevel = lvl => getSelectedOnCastMods().reduce((sum, m) => sum + resolveOnCastModifierFpCost(m, lvl), 0);
  const fecCap = splashFecCapStats(profile, session);
 
@@ -9553,6 +9817,11 @@ function renderWeaponAttackCastFlowImpl(ctx) {
    }
   }
 
+  // Companion reaction boosts
+  if (companionBoosts.length) {
+   _mountCastCompanionBoostsSection(pane, companionBoosts, st.selectedCompanionBoostIds, () => rerender(), { marginTop: "" });
+  }
+
   // Ammo / Poison / Thrown deduction controls
   const plan = wf.weaponFlow?.resourcePlan || null;
   if (plan) {
@@ -9610,22 +9879,25 @@ function renderWeaponAttackCastFlowImpl(ctx) {
   }
   const bypassCastRes = _powerHasRestrictionBypass(session, power, "resources");
 
+  const selAllCastMods = [...getSelectedOnCastMods(), ...getSelectedCompanionBoosts()];
   for (const opt of opts) {
    const extraFecC = extraFecCostForLevel(opt.level);
    const extraOnCastC = extraOnCastPointCostForLevel(opt.level);
    const extraC = extraFecC + extraOnCastC;
    const baseOptCost = (opt.preSpent || isPowerPreSpent) ? 0 : opt.cost;
    const totalCost = baseOptCost + extraC;
+   const optEffLvl = resolveOnCastEffectiveLevel(opt.level, selAllCastMods, power, casting);
+   const boostedTag = optEffLvl > opt.level ? (" \u2192 Level " + optEffLvl) : "";
    const lackTotal = !bypassCastRes && totalCost > 0 && pState.poolMax > 0 && totalCost > pState.remaining;
    const lackFecCap = !bypassCastRes && pState.poolType !== "Tech" && fecCap.active && extraFecC > fecCap.remaining;
    const verbSuffix = " & " + commitVerb;
    const btnLbl = (opt.preSpent || isPowerPreSpent)
-    ? ((opt.labelOverride || (opt.level === 0 ? "Release readied" : ("Release readied \u00b7 Level " + opt.level))) + verbSuffix)
+    ? ((opt.labelOverride || (opt.level === 0 ? "Release readied" : ("Release readied \u00b7 Level " + opt.level))) + boostedTag + verbSuffix)
     : opt.freeCastId
-    ? ((opt.labelOverride || "Cast free") + " (" + opt.freeLeft + "/" + opt.freeMax + " left)" + verbSuffix)
+    ? ((opt.labelOverride || "Cast free") + " (" + opt.freeLeft + "/" + opt.freeMax + " left" + boostedTag + ")" + verbSuffix)
     : opt.level === 0
-    ? (totalCost > 0 ? ("Cast at-will (" + totalCost + " " + (totalCost === 1 ? "point" : "points") + ")" + verbSuffix) : ("Cast at-will" + verbSuffix))
-    : ((opt.labelOverride || ("Cast Level " + opt.level)) + " (" + totalCost + " " + (totalCost === 1 ? "point" : "points") + ")" + verbSuffix);
+    ? (totalCost > 0 ? ("Cast at-will (" + totalCost + " " + (totalCost === 1 ? "point" : "points") + boostedTag + ")" + verbSuffix) : ("Cast at-will" + boostedTag + verbSuffix))
+    : ((opt.labelOverride || ("Cast Level " + opt.level)) + " (" + totalCost + " " + (totalCost === 1 ? "point" : "points") + boostedTag + ")" + verbSuffix);
    const btn = appendText(actionRow, "button", btnLbl);
    btn.type = "button";
    btn.className = "restPrimary castExecBtn";
@@ -9651,7 +9923,8 @@ function renderWeaponAttackCastFlowImpl(ctx) {
      return k && st.stagedPreAttackKeys.has(k);
     });
     const usedOnCastMods = getSelectedOnCastMods();
-    const effLvl = resolveOnCastEffectiveLevel(opt.level, usedOnCastMods, power, casting);
+    const usedCompanionBoosts = getSelectedCompanionBoosts();
+    const effLvl = resolveOnCastEffectiveLevel(opt.level, [...usedOnCastMods, ...usedCompanionBoosts], power, casting);
     const usedFec = selFecList();
     const spentInsp = Boolean(canCastInspire && st.spendInspiration);
     if (typeof beginWeaponAttackStepCommitPure === "function") {
@@ -9708,6 +9981,7 @@ function renderWeaponAttackCastFlowImpl(ctx) {
      fecCost: extraFecC,
      fecNames: usedFec,
      onCastModifiers: usedOnCastMods,
+     companionBoosts: usedCompanionBoosts,
      onCastPointCost: extraOnCastC,
      effectiveCastLevel: effLvl,
      spendInspiration: spentInsp,
@@ -9721,6 +9995,10 @@ function renderWeaponAttackCastFlowImpl(ctx) {
     const remStr = postPool.poolMax > 0
      ? (postPool.baseRemaining + "/" + postPool.poolMax + " " + postPool.poolType + " Points left")
      : "Innate casting";
+    const companionBoostNotes = usedCompanionBoosts.map(b => {
+     const lbl = (b.companionName ? (b.companionName + ": ") : "") + (b.grantName || b.name || "Boost");
+     return b.shortEffect ? (lbl + " (" + b.shortEffect + ")") : lbl;
+    });
     st.castResult = {
      opt,
      effLvl,
@@ -9728,12 +10006,13 @@ function renderWeaponAttackCastFlowImpl(ctx) {
      pType: postPool.poolType,
      remStr,
      weaponName: selWNow?.name || "Weapon",
-     commitSummary: [...(resPlan?.summaryItems || []).filter(s => !/inspiration/i.test(String(s || ""))), ...(spentInsp ? ["Spent Inspiration (Advantage)"] : [])],
+     commitSummary: [...(resPlan?.summaryItems || []).filter(s => !/inspiration/i.test(String(s || ""))), ...companionBoostNotes, ...(spentInsp ? ["Spent Inspiration (Advantage)"] : [])],
      extraFlatDmg,
      appliedEffectId: null,
      usedInspiration: spentInsp,
      usedFec,
-     usedOnCastMods
+     usedOnCastMods,
+     usedCompanionBoosts
     };
     st.undoStack.push({ kind: "commit", step: "prepare" });
     st.undoCount = st.undoStack.length;
@@ -10148,6 +10427,7 @@ function renderWeaponAttackCastFlowImpl(ctx) {
     st.castResult = null;
     st.selectedFec = new Set();
     st.selectedOnCastModIds = new Set();
+    st.selectedCompanionBoostIds = new Set();
     st.activeSecondaryTriggers = new Set();
     st.bypassCastingFocus = false;
     st.usePowerSurge = false;
@@ -11035,6 +11315,1120 @@ dialog.showModal();
 return dialog;
 }
 
+function _collectCastDialogCompanionBoosts(profile, session, power, baseStats, castLevel, adapter) {
+ if (!profile || !session || !power || !Array.isArray(session.companions) || !session.companions.length) return [];
+ if (typeof collectCompanionOnPowerCastBoosts !== "function") {
+  if (typeof ensureTurnEconomyLoaded === "function") {
+   ensureTurnEconomyLoaded().then(() => {
+    if (castDraft && getElementById("castDialog")?.open) renderCastChooserImpl();
+   }, () => {});
+  }
+  return [];
+ }
+ const compTeMap = typeof adapter?.getCompanionTurnEconomyById === "function"
+  ? adapter.getCompanionTurnEconomyById()
+  : null;
+ return collectCompanionOnPowerCastBoosts(profile, session, power, {
+  castLevel,
+  stats: baseStats,
+  ...(compTeMap ? { companionTurnEconomyById: compTeMap } : {})
+ });
+}
+function _formatCompanionBoostChipLabel(boost) {
+ const cleanShort = String(boost?.shortEffect || "").replace(/\s*\(companion reaction\)\s*/i, "").trim();
+ const parts = ["Companion Reaction"];
+ if (typeof boost?.max === "number" && boost.max > 0 && typeof boost?.remaining === "number") {
+  parts.push(boost.remaining + "/" + boost.max + " left");
+ }
+ if (cleanShort) parts.push(cleanShort);
+ if (boost?.noExtraPoints) parts.push("0 extra points");
+ return (boost?.companionName || "Companion") + ": " + (boost?.grantName || "Boost") + " (" + parts.join(" · ") + ")";
+}
+function _mountCastCompanionBoostsSection(parentEl, companionBoosts, selectedSet, onToggle, opts = {}) {
+ const wrap = appendText(parentEl, "div", "");
+ wrap.id = "castCompanionBoostsWrap";
+ wrap.className = "castPreControl";
+ if (opts.marginTop !== "") wrap.style.marginTop = opts.marginTop || "10px";
+ appendText(wrap, "small", "Companion reaction boosts (optional)").className = "muted";
+ const pills = appendText(wrap, "div", "");
+ pills.className = "row wrap";
+ pills.style.marginTop = "6px";
+ const hint = appendText(wrap, "small", "");
+ hint.id = "castCompanionBoostsHint";
+ hint.className = "modalDisabledHint";
+ hint.hidden = true;
+ const renderPills = () => {
+  pills.replaceChildren();
+  const disabledNotes = [];
+  for (const boost of companionBoosts) {
+   const pill = appendText(pills, "button", _formatCompanionBoostChipLabel(boost));
+   pill.type = "button";
+   pill.className = "swPropChip";
+   pill.dataset.companionBoost = boost.id;
+   pill.dataset.companionId = boost.companionId;
+   const isDisabled = !boost.available;
+   if (isDisabled) {
+    selectedSet.delete(boost.id);
+    pill.disabled = true;
+    pill.setAttribute("aria-describedby", "castCompanionBoostsHint");
+    const note = (boost.companionName || "Companion") + ": " + (boost.blockedReason || "Unavailable");
+    if (!disabledNotes.includes(note)) disabledNotes.push(note);
+   } else {
+    pill.disabled = false;
+    pill.removeAttribute("aria-describedby");
+   }
+   pill.setAttribute("aria-pressed", String(selectedSet.has(boost.id)));
+   pill.addEventListener("click", () => {
+    if (pill.disabled) return;
+    if (selectedSet.has(boost.id)) selectedSet.delete(boost.id);
+    else selectedSet.add(boost.id);
+    pill.setAttribute("aria-pressed", String(selectedSet.has(boost.id)));
+    if (typeof onToggle === "function") onToggle();
+   });
+  }
+  hint.textContent = disabledNotes.join(" · ");
+  hint.hidden = !disabledNotes.length;
+ };
+ renderPills();
+ return renderPills;
+}
+function openWeaponAttackImpl(trigger,profile,session,item,stats,phase,trackFirstAttack,extraOpts=null) {
+const weaponName=item?.name||"Unarmed strike";
+const mk=(parent,tag,cls,txt="")=>{ const n=appendText(parent,tag,txt); if (cls) n.className=cls; return n; };
+const activeSurf=typeof getActivePlaySurface==="function"?getActivePlaySurface() :null;
+const getLiveActor=()=>{
+ if (activeSurf) {
+  const liveSurf=activeSurf.hostAdapter?.getActor?.();
+  if (liveSurf?.profile&&liveSurf?.session) return{profile:liveSurf.profile,session:liveSurf.session};
+  if (activeSurf.profile&&activeSurf.session) return{profile:activeSurf.profile,session:activeSurf.session};
+ }
+ const live=typeof resolvePlaySurfaceActor==="function"?resolvePlaySurfaceActor(profile,session):null;
+ return{profile:live?.profile||profile,session:live?.session||session};
+};
+const mutateSurface = (label, fn, meta = null) => {
+ if (activeSurf?.hostAdapter && typeof activeSurf.hostAdapter.mutate === "function") {
+  return activeSurf.hostAdapter.mutate(label, fn, meta);
+ } else if (typeof update === "function") {
+  return update(label, fn, meta);
+ }
+ return null;
+};
+const getLiveStats=(pNow,sNow)=>{
+if (!pNow||!sNow||phase==="offhand"||item?.conjured) return stats;
+if (item?.isStatblockAttack&&item.statblockAction) {
+return buildStatblockWeaponAttackStats(item.statblockAction,pNow,sNow)||stats;
+}
+const raging=Boolean(sNow?.rage);
+if (item?.unarmed) return unarmedWeaponStats(pNow,raging,sNow)||stats;
+if (item?.id) {
+const liveItem=(sNow.equipped||[]).find(eq=>eq&&eq.id===item.id&&eq.equipped);
+if (liveItem) return weaponStats(pNow,liveItem,raging,sNow)||stats;
+}
+return stats;
+};
+
+const{dialog,form,body,actions }=createModalFrame(weaponName + " attack",trigger,{ size:"reading" });
+dialog.dataset.modalKind="weaponAttack";
+if (activeSurf&&typeof bindDialogPlaySurfaceContext==="function") {
+bindDialogPlaySurfaceContext(dialog, activeSurf);
+}
+
+const flowState=createWeaponAttackModalFlowState({
+name:weaponName,phase:phase||"action",trackFirstAttack:Boolean(trackFirstAttack),
+hasExternalCommit:typeof extraOpts?.onCommit==="function",threeStepFlow:true,grantedBy:extraOpts?.grantedBy||null
+});
+flowState.useHelpAdvantage=false;
+const txState=typeof createWeaponAttackTransactionState==="function"?createWeaponAttackTransactionState():{
+committed:false,activeStep:"prepare",step1Snapshot:null,step2Snapshot:null,step3Snapshot:null,
+step1Mutations:0,step2Mutations:0,step3Mutations:0,undoCount:0,committedAttackCount:0
+};
+const popOneUndo=()=>{
+if (activeSurf?.hostAdapter&&typeof activeSurf.hostAdapter.undo==="function") activeSurf.hostAdapter.undo();
+else undo();
+};
+const rollbackToStep=(targetStep)=>{
+if (targetStep==="outcome") {
+let pops=0;
+while (flowState.undoStack.length > 0) {
+const top=flowState.undoStack[flowState.undoStack.length - 1];
+if (top?.kind==="postRoll"||top?.kind==="damageTrigger"||top?.step==="result") {
+popOneUndo();
+flowState.undoStack.pop();
+flowState.undoCount=Math.max(0,flowState.undoCount - 1);
+pops += 1;
+} else break;
+}
+if (typeof rollbackWeaponAttackToStepPure==="function") {
+const{session:sAfter}=getLiveActor();
+rollbackWeaponAttackToStepPure(sAfter,txState,"outcome",{ mutateInPlace:true });
+}
+transitionWeaponAttackStepPure(flowState,"outcome",{ mutateInPlace:true });
+if (flowState.selectedActionUpgradeDamageType) {
+const{flow:curFlow}=computeFlow();
+const kept=[...(curFlow.riderBuckets?.preAttack||[]).filter(r=>flowState.stagedPreAttackKeys.has(riderKeyOf(r))||flowState.committedPreAttackKeys.has(riderKeyOf(r)))];
+if (!kept.some(r=>_extractRiderDamageTypeOptions(r).some(o=>_matchRiderDt(o,flowState.selectedActionUpgradeDamageType)))) flowState.selectedActionUpgradeDamageType="";
+}
+return pops;
+}
+let pops=0;
+while (flowState.undoStack.length > 0) {
+popOneUndo();
+flowState.undoStack.pop();
+flowState.undoCount=Math.max(0,flowState.undoCount - 1);
+pops += 1;
+}
+if (typeof rollbackWeaponAttackToStepPure==="function") {
+const{session:sAfter}=getLiveActor();
+rollbackWeaponAttackToStepPure(sAfter,txState,"prepare",{ mutateInPlace:true });
+}
+flowState.undoCount=0; flowState.undoStack=[];
+flowState.selectedActionUpgradeDamageType="";
+flowState.useHelpAdvantage=false;
+transitionWeaponAttackStepPure(flowState,"prepare",{ mutateInPlace:true });
+return pops;
+};
+
+const hasLiveRiderMods=rm=>Boolean(rm&&(rm.attackBonusFlat!==0||(rm.attackBonusDice?.length||0) > 0||(rm.extraDamageTerms?.length||0) > 0||rm.replaceDamage||rm.damageMultiplier!=null||rm.ignoresShieldAC||(rm.coverReduction||0) > 0));
+const coverText=n=>n > 0?("Reduces cover by " + n + (n===1?" step" :" steps")) :"";
+const riderKeyOf=r=>r?.canonicalKey||r?.id||r?.name;
+
+const computeEffectiveRollMode=(pNow,sNow,curStats)=>{
+if (!flowState.stagedPreAttackKeys.size||!sNow) return attackMode(sNow,curStats,phase,pNow);
+const wDesc={ ...curStats,...(item?{ id:item.id,name:item.name,unarmed:Boolean(item.unarmed)}:{}) };
+const pcNow=sNow.playerCombat&&typeof sNow.playerCombat==="object"&&sNow.playerCombat.active===true
+? { inCombat:true,round:Number(sNow.playerCombat.round)||1,phase:String(sNow.playerCombat.phase||"onTurn"),hasActedInCombat:Boolean(sNow.playerCombat.hasActedInCombat),surprised:Boolean(sNow.playerCombat.surprised&&(Number(sNow.playerCombat.round)||1)===1&&!sNow.playerCombat.hasActedInCombat) }
+: null;
+const rawRiders=resolveWeaponAttackRiders(pNow,sNow,wDesc,pcNow?{ combatTiming:pcNow }:{});
+const stagedEffects=[],existingNames=new Set((sNow.effects||[]).map(e=>normalizeName(e?.name)));
+for (const r of (rawRiders.preAttack||[])) {
+if (!r) continue;
+const keys=[r.canonicalKey,r.id,r.name].filter(Boolean).map(String);
+if (!keys.some(k=>flowState.stagedPreAttackKeys.has(k))) continue;
+if (r.contestedCheck||r.grant?.contestedCheck||r.action?.contestedCheck) {
+const cOut=keys.map(k=>flowState.contestOutcomes[k]).find(Boolean)||"";
+if (cOut!=="succeeded") continue;
+}
+const tName=r.grant?.toggleEffect?.name||r.action?.grant?.toggleEffect?.name||"";
+if (tName&&!existingNames.has(normalizeName(tName))) {
+stagedEffects.push(conditionEntry(tName,1,false,{ id:"staged-preview-" + normalizeName(tName),fromActionGrant:true,...(r.source?{ source:r.source}:{}) }));
+}
+}
+if (!stagedEffects.length) return attackMode(sNow,curStats,phase,pNow);
+return attackMode({ ...sNow,effects:[...(sNow.effects||[]),...stagedEffects] },curStats,phase,pNow);
+};
+
+const computeFlow=()=>{
+const{profile:pNow,session:sNow }=getLiveActor(),curStats=getLiveStats(pNow,sNow);
+const liveItem=(item?.id&&!item.unarmed&&!item.conjured&&!item.isStatblockAttack)
+? ((sNow?.equipped||[]).find(eq=>eq&&eq.id===item.id&&eq.equipped)||item)
+:item;
+const held1H=Boolean(liveItem&&!liveItem.unarmed&&!liveItem.conjured&&!liveItem.isStatblockAttack&&isWeaponHoldingOneHand(liveItem,pNow,sNow));
+const rollMode=computeEffectiveRollMode(pNow,sNow,curStats);
+const effectivePreKeys=(flowState.step==="outcome"||flowState.step==="result"||flowState.committed)
+? Array.from(new Set([...flowState.committedPreAttackKeys,...flowState.postRollAdjustKeys,...flowState.stagedPreAttackKeys]))
+:Array.from(flowState.stagedPreAttackKeys);
+const isSpecialSelected=String(flowState.selectedModeKey||"").startsWith("special:");
+const helpAdvNow=typeof resolveSessionHelpAdvantage==="function"?resolveSessionHelpAdvantage(sNow):null;
+const expectedHelpKind=isSpecialSelected?"abilityCheck":"weaponAttack";
+const canUseHelpAdvRaw=Boolean(helpAdvNow&&!helpAdvNow.consumed&&helpAdvNow.kind===expectedHelpKind);
+const helpAdvLabel=helpAdvNow?.targetName?("Help (" + helpAdvNow.targetName + ")"):"Help";
+const effectiveRollMode=(flowState.useHelpAdvantage&&canUseHelpAdvRaw)
+? { ...(rollMode||{}),advantage:[rollMode?.advantage,helpAdvLabel].filter(Boolean).join(", ") }
+: rollMode;
+const flow=buildWeaponAttackFlowModel(pNow,sNow,liveItem,curStats,{
+name:weaponName,phase:flowState.phase,rollMode:effectiveRollMode,selectedModeKey:flowState.selectedModeKey,
+stagedPreAttackKeys:effectivePreKeys,selectedPostRollKeys:Array.from(flowState.selectedPostRollKeys),
+riderSpendAmounts:{ ...(flowState.riderSpendAmounts||{}) },
+selectedTradeoffKeys:Array.from(flowState.selectedTradeoffKeys),
+selectedDoubleRollKeys:Array.from(flowState.selectedDoubleRollKeys),
+activeDamageGrantKeys:Array.from(flowState.activeDamageGrantKeys),
+contestOutcomes:{ ...flowState.contestOutcomes },
+selectedActionUpgradeDamageType:flowState.selectedActionUpgradeDamageType||"",
+tradeoffs:flowState.tradeoffs,deductPerShotAmmo:flowState.deductPerShotAmmo,deductThrownWeapon:flowState.deductThrownWeapon,
+trackFirstAttack:flowState.trackFirstAttack,hasExternalCommit:flowState.hasExternalCommit,
+spendInspiration:Boolean(flowState.spendInspiration),
+helpAdvLabel:(flowState.useHelpAdvantage&&canUseHelpAdvRaw)?helpAdvLabel:"",
+includeKill:Boolean(flowState.includeKill),
+threeStepFlow:true,hasRegripBlock:held1H&&!isSpecialSelected,
+step:flowState.step,committed:flowState.committed,outcome:flowState.outcome,grantedBy:flowState.grantedBy
+});
+if (!flowState.selectedModeKey&&flow.selectedModeKey) flowState.selectedModeKey=flow.selectedModeKey;
+flow.canUseHelpAdvantage=Boolean(canUseHelpAdvRaw&&(flow.rollsAttack||flow.isSpecialMeleeMode));
+flow.helpAdvantage=helpAdvNow;
+if (flow.canUseHelpAdvantage&&!flowState.step&&!flowState.committed) { flow.activeStep="prepare"; flow.skipPrepareStep=false; }
+return{pNow,sNow,liveItem,curStats,rollMode:effectiveRollMode,flow };
+};
+
+const buildAttackNotice=(flow,curStats,rollMode)=>{
+const src=extraOpts?.sourceLabel?(" (" + extraOpts.sourceLabel + ")") :"";
+if (flow.isSpecialMeleeMode&&flow.specialMelee?.selected) {
+const sm=flow.specialMelee;
+const rmTag=sm.rollMode&&sm.rollMode.mode!=="normal"?(" · " + sm.rollMode.summary):"";
+return sm.selected.label + src + " · " + sm.skillLabel + " " + sm.checkDisplay + rmTag;
+}
+const pp=flow.preparePreview||{};
+const atkSummaryLabel=(flow.rollsAttack&&pp.attackLabel)?(pp.attackLabel + " to hit") :pp.attackLabel;
+const modeSummary=flow.selectedReplaceRider
+? [flow.selectedReplaceRider.name,atkSummaryLabel,pp.damageNotation].filter(Boolean).join(" · ")
+:(hasLiveRiderMods(pp.riderModifiers)
+? [flow.selectedOption?.label,atkSummaryLabel,pp.damageNotation].filter(Boolean).join(" · ")
+:(flow.selectedOption?weaponAttackSummary(flow.selectedOption,curStats,rollMode,flow.extraPenalty,flow.damageChange) :atkSummaryLabel));
+const modeTag=flow.rollsAttack&&flow.breakdown?.rollMode?(" · " + flow.breakdown.rollMode.summary) :"";
+const def=flow.tradeoffs.defensive,rec=flow.tradeoffs.reckless;
+return weaponName + src + " · " + modeSummary + modeTag
++ (def?" · +" + def + " AC until the start of your next turn" :"")
++ (rec?" · −" + rec + " AC until the start of your next turn" :"");
+};
+
+const commitAttack=(flow,pNow,sNow,curStats,rollMode)=>{
+if (flow.selectedReplaceRider?.kind==="power") {
+_executeWeaponAttackRider(flow.selectedReplaceRider,pNow,sNow,trigger,dialog);
+return{delegatedPower:true,mutated:false };
+}
+const plan=flow.resourcePlan,props=curStats.weaponProperties||{};
+const onCommit=typeof extraOpts?.onCommit==="function"?extraOpts.onCommit :null;
+const toastTitle=buildAttackNotice(flow,curStats,rollMode);
+const stagedList=(flow.stagedPreAttackRiders||[]).filter(r=>{ const k=riderKeyOf(r); return k&&flowState.stagedPreAttackKeys.has(k); });
+const replaceRider=flow.selectedReplaceRider||null;
+const spendingInsp=Boolean(flow.spendInspiration&&canSpendInspiration(pNow,sNow));
+const usingHelpAdv=Boolean(flowState.useHelpAdvantage&&flow.canUseHelpAdvantage);
+const pcTurnActive=Boolean((!extraOpts?.skipTurnSlotSpend&&!resolveGmExecuteContext(activeSurf?.hostAdapter?.gmExecuteContext)&&sNow?.playerCombat?.active));
+const pcSlot=flowState.phase==="offhand"?"bonusAttack":(flowState.phase==="bonus"?"bonus":(flowState.phase==="reaction"?"reaction":"attack"));
+const failedContestList = Array.isArray(flow.preparePreview?.riderModifiers?.failedContests) ? flow.preparePreview.riderModifiers.failedContests : [];
+const hasContestFailMutation = failedContestList.some(fc => fc && (fc.onFailCondition || fc.onFailEndEffect));
+const hasCommitWork=Boolean(onCommit||plan.hasStateMutation||spendingInsp||usingHelpAdv||pcTurnActive||hasContestFailMutation);
+
+if (hasCommitWork) {
+if (typeof beginWeaponAttackStepCommitPure==="function") {
+beginWeaponAttackStepCommitPure(sNow,txState,"prepare",{ mutateInPlace:true,nextStep:flow.skipOutcomeStep?"result":"outcome" });
+}
+mutateSurface(toastTitle,(next,prof)=>{
+if (!flow.isSpecialMeleeMode) {
+const weapon=(item&&!item.unarmed)?(next.equipped||[]).find(g=>g.id===item.id&&g.equipped) :null;
+if (weapon) {
+if (plan.loadedShots!=null&&plan.loadedAmmoSpend > 0) setWeaponLoadedShots(weapon,curStats.modalModeName,Math.max(0,plan.loadedShots - plan.loadedAmmoSpend));
+if (plan.poisonShotSpend > 0&&Array.isArray(next.consumableEffects)) {
+next.consumableEffects=next.consumableEffects.filter(ce=>{
+if (!ce?.poison||ce.targetItemId!==weapon.id||!(ce.poison.shotsMax > 0)) return true;
+const rem=Math.max(0,Number(ce.poison.shotsRemaining ?? ce.poison.shotsMax) - plan.poisonShotSpend);
+ce.poison.shotsRemaining=rem;
+return rem > 0;
+});
+}
+if (plan.inventoryAmmoSpend > 0&&plan.perShotAmmoName) consumeInventoryItem(next,plan.perShotAmmoName,plan.inventoryAmmoSpend);
+if (plan.thrownWeaponSpend > 0) {
+const curQty=Math.max(1,Number(weapon.quantity)||1),curEq=itemEquippedQty(weapon);
+if (curQty > 1){weapon.quantity=curQty - 1; setItemEquippedQty(weapon,Math.max(0,Math.min(weapon.quantity,curEq - 1))); }
+else next.equipped=next.equipped.filter(g=>g.id!==weapon.id);
+}
+if (flowState.trackFirstAttack) recordWeaponAttack(next,weapon,props.defensive,flow.tradeoffs.defensive,flowState.phase==="reaction"?"reaction" :"ownTurn",props.reckless,flow.tradeoffs.reckless);
+} else if (flowState.trackFirstAttack) {
+recordWeaponAttack(next);
+}
+if (replaceRider) {
+const rk = riderKeyOf(replaceRider);
+_applyWeaponRiderInTransaction(replaceRider,next,prof||pNow,{ contestOutcome: rk ? (flowState.contestOutcomes[rk] || "") : "" });
+}
+for (const sr of stagedList) {
+const sk = riderKeyOf(sr);
+_applyWeaponRiderInTransaction(sr,next,prof||pNow,{ contestOutcome: sk ? (flowState.contestOutcomes[sk] || "") : "" });
+}
+}
+if (spendingInsp&&canSpendInspiration(prof||pNow,next)) next.inspiration=false;
+if (usingHelpAdv&&typeof consumeSessionHelpAdvantagePure==="function") {
+const hc=consumeSessionHelpAdvantagePure(next,flow.isSpecialMeleeMode?"abilityCheck":"weaponAttack");
+if (hc.ok) {
+if (next.playerCombat?.active&&hc.session?.playerCombat?.turnEconomy) next.playerCombat.turnEconomy=hc.session.playerCombat.turnEconomy;
+else next.tempHelpAdvantage=hc.session.tempHelpAdvantage;
+}
+}
+if (pcTurnActive) {
+  const an = item?.statblockAction?.name || item?.name || "";
+  consumePlayerCombatSlotIfActive(next, prof || pNow, pcSlot, pcSlot === "attack" ? { attackCandidate: { name: an, actionName: an, isAttack: true, zone: "action" } } : {});
+}
+if (onCommit) onCommit(next,prof||pNow);
+});
+if (typeof recordWeaponAttackStepMutationPure==="function") {
+recordWeaponAttackStepMutationPure(txState,"prepare",{ mutateInPlace:true });
+}
+} else if (activeSurf?.hostAdapter&&typeof activeSurf.hostAdapter.notify==="function") {
+activeSurf.hostAdapter.notify(toastTitle);
+} else if (activeSurf&&typeof withoutPlaySurfaceContext==="function") {
+withoutPlaySurfaceContext(()=>{ notice=toastTitle; render(); });
+} else {
+notice=toastTitle;
+render();
+}
+
+flowState.committed=true; flowState.commitMutated=hasCommitWork;
+txState.committed=true;
+if (hasCommitWork){flowState.undoCount += 1; flowState.undoStack.push({ kind:"commit",step:"prepare" }); }
+const contestNotes = failedContestList.map(fc => {
+const parts = [fc.onFailEndEffect ? ("Ended " + fc.onFailEndEffect) : "", fc.onFailCondition ? ("Applied " + fc.onFailCondition) : "", fc.cooldownNote ? ("Cooldown: " + fc.cooldownNote) : ""].filter(Boolean);
+return fc.name + " failed" + (parts.length ? (" (" + parts.join(", ") + ")") : "");
+});
+const smSummary=flow.isSpecialMeleeMode&&flow.specialMelee?.selected?[flow.specialMelee.selected.label,...(pcTurnActive?["1 attack used"]:[])]:[];
+flowState.commitSummary=[...smSummary,...(plan.summaryItems||[]), ...contestNotes];
+for (const k of flowState.stagedPreAttackKeys) flowState.committedPreAttackKeys.add(k);
+flowState.stagedPreAttackKeys.clear();
+flowState.spendInspiration=false;
+flowState.useHelpAdvantage=false;
+return{delegatedPower:false,mutated:hasCommitWork };
+};
+
+let prepareLiveRefs=null,lastPropsSignature="";
+
+const updatePrepareLive=()=>{
+if (!prepareLiveRefs) return;
+const{pNow,sNow,liveItem,curStats,rollMode,flow }=computeFlow();
+const{formulaHost,profCueEl,enhCueEl,specialMeleeHost,inspBar,inspBtn,helpAdvBar,helpAdvBtn,modeButtons,tradeoffInputs,previewEl,ammoEl,breakdownWrap,breakdownFactsHost,breakdownNotesHost,breakdownDoubleRollHost,breakdownPropsHost,primaryBtn }=prepareLiveRefs;
+if (inspBar&&inspBtn) {
+if (!flow.canSpendInspiration) flowState.spendInspiration=false;
+inspBar.hidden=!flow.canSpendInspiration;
+inspBtn.setAttribute("aria-pressed",String(Boolean(flow.canSpendInspiration&&flowState.spendInspiration)));
+}
+if (helpAdvBar&&helpAdvBtn) {
+if (!flow.canUseHelpAdvantage) flowState.useHelpAdvantage=false;
+helpAdvBar.hidden=!flow.canUseHelpAdvantage;
+const hLbl=flow.helpAdvantage?.targetName?("Use Help Advantage (" + flow.helpAdvantage.targetName + ")"):"Use Help Advantage";
+helpAdvBtn.textContent=hLbl;
+helpAdvBtn.setAttribute("aria-pressed",String(Boolean(flow.canUseHelpAdvantage&&flowState.useHelpAdvantage)));
+}
+
+for (const inp of tradeoffInputs) inp.disabled=!flow.rollsAttack;
+for (const entry of modeButtons) {
+entry.btn.setAttribute("aria-pressed",String(entry.choice.key===flow.selectedModeKey));
+if (entry.choice.kind==="option"&&entry.desc) {
+const optRolls=!entry.choice.option.saveAbility&&!entry.choice.option.noAttackRoll&&!curStats.noAttackRoll;
+entry.desc.textContent=weaponAttackModeBrief(entry.choice.option,curStats,rollMode,optRolls?flow.extraPenalty :0,optRolls?flow.damageChange :0);
+}
+}
+
+formulaHost.textContent="";
+if (flow.breakdown?.formulas?.length) {
+renderFormulaBanner(formulaHost,flow.breakdown.formulas);
+formulaHost.hidden=false;
+} else formulaHost.hidden=true;
+const profCueText=String(flow.breakdown?.facts?.proficiency||"").trim();
+if (profCueEl) {
+profCueEl.textContent=profCueText;
+profCueEl.hidden=!profCueText;
+}
+if (enhCueEl) {
+const enhActive=Boolean(!flow.isSpecialMeleeMode&&flow.enhancedShotStatus?.active);
+enhCueEl.textContent=enhActive?(flow.enhancedShotStatus.label||"Enhanced Shot active"):"";
+enhCueEl.hidden=!enhActive;
+if (enhActive) enhCueEl.dataset.weaponEnhancedShotCue="true";
+else delete enhCueEl.dataset.weaponEnhancedShotCue;
+}
+if (specialMeleeHost) {
+specialMeleeHost.textContent="";
+const sm=flow.isSpecialMeleeMode?flow.specialMelee:null;
+specialMeleeHost.hidden=!sm;
+if (sm) {
+mk(specialMeleeHost,"p","weaponInlineProfCue","Contested by target’s Strength (Athletics) or Dexterity (Acrobatics)").dataset.specialMeleeContestCue="true";
+if (sm.rollMode?.mode&&sm.rollMode.mode!=="normal") mk(mk(specialMeleeHost,"div","weaponQuickToggles row wrap"),"span","weaponRollModeTag" + (sm.rollMode.tone?" is-" + sm.rollMode.tone:""),sm.rollMode.summary).dataset.specialMeleeRollMode=sm.rollMode.mode;
+mk(specialMeleeHost,"p","weaponInlineProfCue","Target: " + sm.maxTargetSize + " or smaller, within reach").dataset.specialMeleeSizeCue="true";
+if (sm.selected?.requiresFreeHand) {
+if (!sm.hasFreeHand) mk(mk(specialMeleeHost,"div","weaponQuickToggles row wrap"),"span","actionReqPill is-weapon-unusable","Requires 1 free hand — hands full (" + sm.handsUsed + "/" + sm.handCap + ")").dataset.specialMeleeHandWarning="true";
+else if (!sm.freeHandBypassed) mk(specialMeleeHost,"p","weaponInlineProfCue","Requires 1 free hand (" + Math.max(0,sm.handCap - sm.handsUsed) + " free)").dataset.specialMeleeHandCue="true";
+}
+}
+}
+
+breakdownFactsHost.textContent=""; breakdownNotesHost.textContent=""; breakdownDoubleRollHost.textContent="";
+let hasFacts=false,hasNotes=false,hasDoubleRoll=false;
+const pp=flow.preparePreview||{},rm=pp.riderModifiers||null;
+if (flow.breakdown&&!flow.isSpecialMeleeMode) {
+const step1DamageFactKeys=new Set(["Proficiency","Minimum roll","Crit bonus","Crit damage","Secondary target","Damage rule"]);
+const factRows=_buildWeaponBreakdownFactRows(flow.breakdown,pNow,sNow).filter(([k,v])=>!step1DamageFactKeys.has(k)&&v!==null&&v!==undefined&&v!==false&&v!=="");
+if (pp.ignoresShieldAC) factRows.push(["Shields","Ignores shield AC"]);
+if (pp.coverReduction > 0) factRows.push(["Cover",coverText(pp.coverReduction)]);
+
+if (factRows.length){renderFactGrid(breakdownFactsHost,factRows,{ compact:true }); hasFacts=true; }
+const step1MinRollNotes=new Set(Array.isArray(curStats?.minRollNotes)?curStats.minRollNotes :[]);
+const step1Notes=(Array.isArray(flow.breakdown.notes)?flow.breakdown.notes :[]).filter(n=>!step1MinRollNotes.has(n));
+hasNotes=_renderWeaponBreakdownNotes(breakdownNotesHost,step1Notes,pNow,sNow);
+hasDoubleRoll=_renderWeaponDoubleRollTriggers(breakdownDoubleRollHost,curStats,pNow,sNow,{ excludeDamageOnly:true });
+const propSig=JSON.stringify({ list:flow.breakdown.properties?.list||[],illumination:flow.breakdown.properties?.illumination||null,luminousSuppressed:Boolean(flow.breakdown.properties?.luminousSuppressed),outcomes:(flow.breakdown.properties?.outcomes||[]).map(o=>o?.property||""),toHit:curStats.toHit });
+if (propSig!==lastPropsSignature) {
+lastPropsSignature=propSig;
+breakdownPropsHost.textContent="";
+_renderWeaponPropertiesSection(breakdownPropsHost,flow.breakdown,curStats);
+}
+}
+const hasProps=breakdownPropsHost.childElementCount > 0;
+breakdownFactsHost.hidden=!hasFacts; breakdownNotesHost.hidden=!hasNotes; breakdownDoubleRollHost.hidden=!hasDoubleRoll; breakdownPropsHost.hidden=!hasProps;
+breakdownWrap.hidden=!hasFacts&&!hasNotes&&!hasDoubleRoll&&!hasProps;
+
+let previewText="";
+if (flow.isSpecialMeleeMode&&flow.specialMelee?.selected) {
+previewText=flow.specialMelee.selected.resultNote||"";
+} else if (flow.selectedReplaceRider) {
+previewText=flow.selectedReplaceRider.summary||"";
+} else if (flow.selectedOption) {
+const defTxt=flow.tradeoffs.defensive?("+" + flow.tradeoffs.defensive + " AC until the start of your next turn") :"";
+const recTxt=flow.tradeoffs.reckless?("−" + flow.tradeoffs.reckless + " AC until the start of your next turn") :"";
+const extraBits=[defTxt,recTxt].filter(Boolean);
+if (!flow.breakdown?.formulas?.length) {
+const rmSummary=flow.rollsAttack&&flow.breakdown?.rollMode?flow.breakdown.rollMode.summary :"";
+extraBits.unshift(weaponAttackSummary(flow.selectedOption,curStats,rollMode,flow.extraPenalty,flow.damageChange),rmSummary);
+}
+previewText=extraBits.filter(Boolean).join(" · ");
+} else previewText="This weapon has no available firing mode.";
+previewEl.textContent=previewText;
+previewEl.hidden=!previewText;
+
+const held1H=Boolean(liveItem&&!liveItem.unarmed&&!liveItem.conjured&&!liveItem.isStatblockAttack&&isWeaponHoldingOneHand(liveItem,pNow,sNow));
+const plan=flow.resourcePlan;
+const pendingContests = Array.isArray(rm?.pendingContests) ? rm.pendingContests : [];
+const hasPendingContest = pendingContests.length > 0;
+if (held1H){ammoEl.textContent="Held in 1 hand — regrip with 2 hands to attack"; ammoEl.className="weaponAttackAmmo is-blocked"; ammoEl.hidden=false; }
+else if (hasPendingContest){ammoEl.textContent="Choose Succeeded or Failed for " + pendingContests.map(p=>p.name).join(", ") + " before attacking"; ammoEl.className="weaponAttackAmmo is-blocked"; ammoEl.hidden=false; }
+else if (plan.blockers.length > 0){ammoEl.textContent=plan.blockers.map(b=>b.message).join(" · "); ammoEl.className="weaponAttackAmmo is-blocked"; ammoEl.hidden=false; }
+else if (plan.manualAmmoCost){ammoEl.textContent="Ammunition cost unspecified. Track this use manually."; ammoEl.className="weaponAttackAmmo muted"; ammoEl.hidden=false; }
+else if (plan.loadedAmmoSpend > 0 && plan.loadedShots != null) { ammoEl.textContent = plan.loadedAmmoSpend + " ammunition · " + plan.loadedShots + "/" + plan.reloadCap + " loaded"; ammoEl.className = "weaponAttackAmmo muted"; ammoEl.hidden = false; }
+else if (flow.selectedReplaceRider && plan.consumesWeaponAmmo === false && plan.reloadCap > 0) { ammoEl.textContent = "Uses 0 weapon ammunition (" + (plan.loadedShots != null ? (plan.loadedShots + "/" + plan.reloadCap + " loaded") : "no clip spend") + ")"; ammoEl.className = "weaponAttackAmmo muted"; ammoEl.hidden = false; }
+else{ammoEl.textContent=""; ammoEl.hidden=true; }
+
+primaryBtn.textContent=flow.selectedReplaceRider?.kind==="power"?("Cast " + flow.selectedReplaceRider.name) :(flow.isNoAttackRoll?"Use" :(flow.verbs?.commitVerb||(curStats.ranged?"Fire" :"Attack")));
+primaryBtn.disabled=held1H||hasPendingContest||!flow.valid||!form.checkValidity()||!plan.canCommit;
+if (held1H) primaryBtn.setAttribute("aria-label",primaryBtn.textContent + " (disabled: held in 1 hand)");
+else if (hasPendingContest) primaryBtn.setAttribute("aria-label",primaryBtn.textContent + " (disabled: choose Succeeded or Failed for " + pendingContests.map(p=>p.name).join(", ") + ")");
+else primaryBtn.removeAttribute("aria-label");
+};
+
+const renderStep=()=>{
+const{pNow,sNow,liveItem,curStats,rollMode,flow }=computeFlow();
+body.textContent=""; actions.textContent=""; prepareLiveRefs=null; lastPropsSignature="";
+dialog.dataset.weaponStep = flow.activeStep;
+
+const backTarget=flow.backTarget||resolveWeaponAttackBackTarget(flow,flow.activeStep);
+if (flow.breadcrumbs.length > 1||flow.activeStep!=="prepare") {
+body.append(createStepBreadcrumbs(flow.breadcrumbs,{
+id:"weaponAttackBreadcrumbs",ariaLabel:"Weapon attack steps",showBack:Boolean(backTarget),
+onBack:()=>{ if (backTarget){rollbackToStep(backTarget); renderStep();} },
+onSelect:stepId=>{
+if (!stepId||stepId===flow.activeStep) return;
+if (stepId==="prepare"||stepId==="outcome"){rollbackToStep(stepId); renderStep();}
+}
+}));
+}
+
+const mkRiderSection=(parent,id,cls,ariaLabel,groupKey,subLabel)=>{
+const sec=mk(parent,"section",cls);
+if (id) sec.id=id;
+sec.setAttribute("aria-label",ariaLabel);
+const grp=mk(sec,"div","weaponRiderGroup");
+grp.dataset.riderGroup=groupKey;
+mk(grp,"div","weaponRiderSubhead",subLabel);
+return{sec,listEl:mk(grp,"div","weaponRiderList") };
+};
+
+if (flow.activeStep==="prepare") {
+const pane=mk(body,"div","weaponStepPane");
+pane.dataset.weaponStepPane="prepare";
+if (extraOpts?.readiedRelease) {
+const rrBanner=mk(pane,"div","auditCard is-missing","Readied Attack release: Reaction spent — single weapon attack only (no Extra Attack or Multiattack; no additional action slot deducted)." + (extraOpts.readiedTrigger?(" Trigger: " + extraOpts.readiedTrigger):""));
+rrBanner.setAttribute("role","status");
+rrBanner.dataset.weaponReadiedRelease="true";
+}
+const formulaHost=mk(pane,"div","weaponAttackFormula");
+formulaHost.id="weaponAttackFormula";
+const profCueEl=mk(pane,"p","weaponInlineProfCue");
+profCueEl.id="weaponAttackProfCue";
+profCueEl.hidden=true;
+const enhCueEl=mk(pane,"p","weaponEnhancedShotCue");
+enhCueEl.id="weaponAttackEnhancedShotCue";
+enhCueEl.setAttribute("role","status");
+enhCueEl.hidden=true;
+const specialMeleeHost=mk(pane,"div","");
+specialMeleeHost.id="weaponSpecialMeleeGuardrails";
+specialMeleeHost.dataset.specialMeleeGuardrails="true";
+specialMeleeHost.hidden=true;
+const regripState = liveItem && !liveItem.unarmed && !liveItem.conjured && !liveItem.isStatblockAttack ? resolveWeaponHoldingOneHandState(liveItem, pNow, sNow) : null;
+if (regripState?.holdingOneHand) {
+ const rb = mk(pane, "div", "weaponQuickToggles row wrap");
+ rb.dataset.weaponQuickRegripBar = "true";
+ mk(rb, "span", "actionReqPill is-weapon-unusable", "Held in 1 hand");
+ const b = mk(rb, "button", "swActionUseBtn is-primary-choice", "Grip with 2 hands");
+ b.type = "button"; b.dataset.weaponQuickRegrip = "true";
+ if (!regripState.canGripTwoHands) {
+  b.disabled = true; b.setAttribute("aria-label", `Grip ${weaponName} with 2 hands (${regripState.blockedReason})`);
+  mk(rb, "span", "actionGroupOptionCue", regripState.blockedReason);
+ } else {
+  b.setAttribute("aria-label", `Grip ${weaponName} with 2 hands`);
+  b.onclick = () => {
+   const isGm = Boolean(activeSurf?.hostAdapter?.mutate);
+   const oi = resolveWeaponRegripOiMeta(pNow, sNow, liveItem, false, activeSurf?.turnEconomy || null);
+   const res = mutateSurface(`Gripped ${weaponName} with 2 hands`, nx => {
+    const t = (nx.equipped || []).find(e => e && (liveItem.id != null ? e.id === liveItem.id : e.name === liveItem.name));
+    if (t) t.holdingOneHand = false;
+    if (!isGm && oi.act) applyStandaloneOiUsage(nx, oi.act);
+   }, isGm ? oi.gmMeta : null);
+   if (res && res.ok === false) return;
+   renderStep();
+  };
+ }
+}
+if (item?.id&&!item.conjured&&!item.unarmed&&!item.isStatblockAttack&&!pNow?.isStatblock&&(curStats.canGripTwoHands||curStats.canChooseStrDex||curStats.finesse)) {
+const qr=mk(pane,"div","weaponQuickToggles row wrap"),mEq=(m,fn)=>mutateSurface(m,nx=>{ const t=(nx.equipped||[]).find(e=>e.id===item.id); if (t) fn(t); });
+if (curStats.canGripTwoHands){const b=mk(qr,"button","swPropChip","Grip: " + (curStats.useTwoHands?"2H" :"1H")); b.type="button"; b.dataset.weaponGripToggle="true"; b.onclick=()=>{ const n=!computeFlow().curStats.useTwoHands; flowState.selectedTradeoffKeys.clear(); mEq("Switched " + item.name + " grip",t=>{ t.twoHanded=n; }); renderStep(); }; }
+if (curStats.canChooseStrDex||curStats.finesse){const b=mk(qr,"button","swPropChip","Ability: " + curStats.ability); b.type="button"; b.dataset.weaponAbilityToggle="true"; b.onclick=()=>{ const n=computeFlow().curStats.ability==="Strength"?"Dexterity" :"Strength"; mEq("Switched " + item.name + " ability",t=>{ t.useAbility=n; }); renderStep(); }; }
+}
+const inspBar=mk(pane,"div","weaponQuickToggles row wrap");
+inspBar.id="weaponInspirationBar";
+inspBar.dataset.weaponInspirationBar="true";
+const inspBtn=mk(inspBar,"button","swPropChip","Spend Inspiration (Advantage)");
+inspBtn.type="button";
+inspBtn.dataset.weaponSpendInspiration="true";
+inspBtn.setAttribute("aria-pressed",String(Boolean(flow.canSpendInspiration&&flowState.spendInspiration)));
+inspBar.hidden=!flow.canSpendInspiration;
+inspBtn.addEventListener("click",()=>{ flowState.spendInspiration=!flowState.spendInspiration; updatePrepareLive(); });
+const helpAdvBar=mk(pane,"div","weaponQuickToggles row wrap");
+helpAdvBar.id="weaponHelpAdvBar";
+helpAdvBar.dataset.weaponHelpAdvBar="true";
+const helpAdvBtn=mk(helpAdvBar,"button","swPropChip",flow.helpAdvantage?.targetName?("Use Help Advantage (" + flow.helpAdvantage.targetName + ")"):"Use Help Advantage");
+helpAdvBtn.type="button";
+helpAdvBtn.dataset.weaponUseHelpAdv="true";
+helpAdvBtn.setAttribute("aria-pressed",String(Boolean(flow.canUseHelpAdvantage&&flowState.useHelpAdvantage)));
+helpAdvBar.hidden=!flow.canUseHelpAdvantage;
+helpAdvBtn.addEventListener("click",()=>{ flowState.useHelpAdvantage=!flowState.useHelpAdvantage; updatePrepareLive(); });
+
+const modeButtons=[];
+if (flow.modeChoices.length > 1) {
+const modeSection=mk(pane,"div","weaponModeField");
+mk(modeSection,"span","weaponModeLabel","Attack mode");
+const modeGroup=mk(modeSection,"div","weaponModeGroup");
+modeGroup.setAttribute("role","group"); modeGroup.setAttribute("aria-label","Attack mode");
+for (const choice of flow.modeChoices) {
+const isSelected=choice.key===flow.selectedModeKey,isBlocked=choice.kind==="replaceAttack"&&choice.available===false;
+const btn=mk(modeGroup,"button","weaponModeBtn" + (choice.kind==="replaceAttack"?" is-replace-rider" :"") + (isBlocked?" is-unavailable" :""));
+btn.type="button"; btn.dataset.mode=choice.key; btn.dataset.modeKind=choice.kind;
+if (choice.kind==="replaceAttack"&&choice.rider?.canonicalKey) btn.dataset.riderKey=choice.rider.canonicalKey;
+if (choice.kind==="specialMelee"&&choice.id) btn.dataset.specialMeleeMode=choice.id;
+btn.setAttribute("aria-pressed",String(isSelected)); btn.disabled=isBlocked;
+const head=mk(btn,"span","weaponModeHead");
+mk(head,"span","weaponModeTitle",choice.label);
+const pillsWrap=mk(head,"span","weaponModePills");
+if (choice.kind==="specialMelee") {
+mk(pillsWrap,"span","weaponModeCost",choice.costLabel||"1 attack");
+} else if (choice.kind==="replaceAttack") {
+if (choice.costLabel&&choice.costLabel!=="Free") mk(pillsWrap,"span","weaponModeCost" + (isBlocked?" is-short" :""),choice.costLabel);
+if (flow.resourcePlan.reloadCap > 0) {
+const isShort=Boolean(choice.consumesWeaponAmmo&&flow.resourcePlan.loadedShots!=null&&flow.resourcePlan.loadedShots < 1);
+mk(pillsWrap,"span","weaponModeCost" + (isShort?" is-short" :""),choice.consumesWeaponAmmo?"1 ammo" :"0 ammo");
+}
+} else {
+const costText=choice.ammoCost==null?"Manual ammo" :(choice.ammoCost > 0?choice.ammoCost + " ammo" :"");
+if (costText) {
+const isShort=Boolean(flow.resourcePlan.loadedShots!=null&&choice.ammoCost > flow.resourcePlan.loadedShots);
+mk(pillsWrap,"span","weaponModeCost" + (isShort?" is-short" :""),costText);
+}
+}
+const descText=choice.kind==="specialMelee"
+? (choice.desc||choice.specialMelee?.desc||"Replaces one attack of the Attack action.")
+:(choice.kind==="option"
+? weaponAttackModeBrief(choice.option,curStats,rollMode,flow.extraPenalty,flow.damageChange)
+:(isBlocked&&choice.disabledReason?choice.disabledReason :(choice.rider?.summary||"Replaces one attack of the Attack action.")));
+const desc=mk(btn,"span","weaponModeDesc",descText);
+btn.addEventListener("click",()=>{
+const wasSpecial=String(flowState.selectedModeKey||"").startsWith("special:");
+const nowSpecial=choice.kind==="specialMelee";
+flowState.selectedModeKey=choice.key; flowState.outcome=""; flowState.activeDamageGrantKeys.clear();
+if (wasSpecial!==nowSpecial) { flowState.useHelpAdvantage=false; renderStep(); }
+else updatePrepareLive();
+});
+modeButtons.push({ btn,desc,choice });
+}
+}
+
+const tradeoffInputs=[];
+if (flow.hasTradeoffs) {
+const trGrid=mk(pane,"div","weaponTradeoffGrid");
+const addTr=(key,label,max)=>{
+if (!(max > 0)) return;
+const wrap=appendText(trGrid,"label",label),inp=appendText(wrap,"input","");
+inp.type="number"; inp.min="0"; inp.max=String(max); inp.step="1"; inp.value=String(flow.tradeoffs[key]||0); inp.required=true;
+inp.addEventListener("input",()=>{ flowState.tradeoffs[key]=Math.max(0,Math.min(max,Math.floor(Number(inp.value)||0))); updatePrepareLive(); });
+tradeoffInputs.push(inp);
+};
+addTr("defensive","Defensive penalty (0–" + flow.tradeoffLimits.defensive + ")",flow.tradeoffLimits.defensive);
+addTr("reckless","Reckless AC penalty (0–" + flow.tradeoffLimits.reckless + ")",flow.tradeoffLimits.reckless);
+addTr("dire","Dire penalty (0–" + flow.tradeoffLimits.dire + ")",flow.tradeoffLimits.dire);
+addTr("piercing","Piercing attack bonus (0–" + flow.tradeoffLimits.piercing + ")",flow.tradeoffLimits.piercing);
+}
+
+const modalAttackOpts=Array.isArray(flow.modalAttackOptions)?flow.modalAttackOptions :[];
+if (!flow.isSpecialMeleeMode&&(flow.riderBuckets.preAttack.length > 0||modalAttackOpts.length > 0)) {
+const{listEl }=mkRiderSection(pane,"weaponAttackPreRiders","weaponRiderSection","Pre-attack options","preAttack","Pre-Attack Options");
+for (const rider of flow.riderBuckets.preAttack) {
+const rKey=riderKeyOf(rider);
+_renderWeaponRiderRow(listEl,rider,pNow,sNow,trigger,dialog,{
+mode:"include",phaseLabel:"Pre-Attack Options",isIncluded:flowState.stagedPreAttackKeys.has(rKey),
+contestOutcome:flowState.contestOutcomes[rKey]||"",
+selectedDamageTypeOption:flowState.selectedActionUpgradeDamageType,
+onSelectDamageTypeOption:(_r,v)=>{flowState.selectedActionUpgradeDamageType=v||"";renderStep();},
+onToggleInclude:()=>{
+if (flowState.stagedPreAttackKeys.has(rKey)) {
+flowState.stagedPreAttackKeys.delete(rKey);
+delete flowState.contestOutcomes[rKey];
+if(_extractRiderDamageTypeOptions(rider).some(o=>_matchRiderDt(o,flowState.selectedActionUpgradeDamageType)))flowState.selectedActionUpgradeDamageType="";
+} else {
+flowState.stagedPreAttackKeys.add(rKey);
+}
+renderStep();
+},
+onSelectContestOutcome:(_r, val)=>{
+if (val) flowState.contestOutcomes[rKey] = val;
+else delete flowState.contestOutcomes[rKey];
+renderStep();
+},
+onExecuted:()=>renderStep()
+});
+}
+for (const opt of modalAttackOpts) {
+const oKey=String(opt.key||opt.canonicalKey||opt.id||"").trim();
+if (!oKey) continue;
+const tradeoffBaRiders=_matchingTradeoffBaRiders(flow.riderBuckets,opt);
+const optForRow=tradeoffBaRiders.length?{ ...opt,consumesBonusAction:true }:opt;
+const optRow=_renderWeaponRiderRow(listEl,optForRow,pNow,sNow,trigger,dialog,{
+mode:"include",phaseLabel:"Pre-Attack Options",isIncluded:flowState.selectedTradeoffKeys.has(oKey),
+onToggleInclude:()=>{ if (flowState.selectedTradeoffKeys.has(oKey)) flowState.selectedTradeoffKeys.delete(oKey); else flowState.selectedTradeoffKeys.add(oKey); renderStep(); }
+});
+if (optRow) {
+optRow.dataset.modalAttackOption=oKey;
+optRow.dataset.optionKind=opt.kind||"tradeoff";
+if (tradeoffBaRiders.length) {
+const mainEl=optRow.querySelector(".weaponRiderMain");
+if (mainEl) {
+const baCue=mk(mainEl,"div","weaponRiderSummary","Unlocks Bonus Action follow-up (requires Bonus Action)");
+baCue.dataset.tradeoffBonusCue="true";
+}
+}
+}
+}
+}
+
+const plan=flow.resourcePlan;
+const addDeductRow=(id,checked,label,onChange)=>{
+const row=mk(pane,"label","row"),inp=document.createElement("input");
+inp.type="checkbox"; inp.id=id; inp.checked=checked;
+inp.addEventListener("change",()=>{ onChange(inp.checked); updatePrepareLive(); });
+row.append(inp); appendText(row,"span",label);
+};
+if (plan.perShotAmmoName&&plan.consumesWeaponAmmo&&plan.perShotCarried > 0) {
+addDeductRow("weaponAttackDeductAmmo",flowState.deductPerShotAmmo!=null?Boolean(flowState.deductPerShotAmmo) :plan.inventoryAmmoSpend > 0,"Deduct " + plan.perShotAmmoName + " from inventory (" + plan.perShotCarried + " carried)",v=>{ flowState.deductPerShotAmmo=v; });
+}
+if (!flow.isSpecialMeleeMode&&!flow.selectedReplaceRider&&plan.isConsumableThrow&&plan.thrownEquippedQty > 0) {
+addDeductRow("weaponAttackDeductThrown",flowState.deductThrownWeapon!=null?Boolean(flowState.deductThrownWeapon) :plan.thrownWeaponSpend > 0,"Deduct 1 thrown " + weaponName + " (" + plan.thrownEquippedQty + " equipped · " + Math.max(1,Number(item?.quantity)||1) + " carried)",v=>{ flowState.deductThrownWeapon=v; });
+}
+
+const previewEl=mk(pane,"p","muted weaponAttackPreview"); previewEl.setAttribute("aria-live","polite");
+const ammoEl=mk(pane,"p","weaponAttackAmmo muted"); ammoEl.id="weaponAttackAmmo";
+const breakdownWrap=mk(pane,"section","weaponAttackBreakdown");
+breakdownWrap.id="weaponAttackBreakdown"; breakdownWrap.setAttribute("aria-label","Weapon modifiers and breakdown");
+const breakdownFactsHost=mk(breakdownWrap,"div","weaponAttackBreakdownFacts");
+const breakdownNotesHost=mk(breakdownWrap,"div","weaponAttackBreakdownNotes");
+const breakdownDoubleRollHost=mk(breakdownWrap,"div","weaponAttackBreakdownDoubleRoll");
+const breakdownPropsHost=mk(breakdownWrap,"div","weaponAttackBreakdownProps");
+
+const cancelBtn=appendText(actions,"button","Cancel"); cancelBtn.type="button"; cancelBtn.addEventListener("click",()=>dialog.close());
+const primaryBtn=mk(actions,"button","restPrimary",flow.verbs?.commitVerb||(curStats.ranged?"Fire" :"Attack")); primaryBtn.type="submit"; primaryBtn.id="weaponAttackCommitBtn";
+
+prepareLiveRefs={ formulaHost,profCueEl,enhCueEl,specialMeleeHost,inspBar,inspBtn,helpAdvBar,helpAdvBtn,modeButtons,tradeoffInputs,previewEl,ammoEl,breakdownWrap,breakdownFactsHost,breakdownNotesHost,breakdownDoubleRollHost,breakdownPropsHost,primaryBtn };
+updatePrepareLive();
+return;
+}
+
+if (flow.activeStep==="outcome") {
+const pane=mk(body,"div","weaponStepPane");
+pane.dataset.weaponStepPane="outcome";
+if (extraOpts?.readiedRelease) {
+const rrBanner=mk(pane,"div","auditCard is-missing","Readied Attack release: Reaction spent — single weapon attack only (no Extra Attack or Multiattack; no additional action slot deducted)." + (extraOpts.readiedTrigger?(" Trigger: " + extraOpts.readiedTrigger):""));
+rrBanner.setAttribute("role","status");
+rrBanner.dataset.weaponReadiedRelease="true";
+}
+if (flowState.committed) {
+const commitBanner=mk(pane,"div","weaponCommitBanner");
+commitBanner.setAttribute("role","status");
+mk(commitBanner,"span","weaponCommitText",flowState.commitSummary.length?("Committed · " + flowState.commitSummary.join(" · ")) :"Attack committed");
+}
+
+const refStrip=mk(pane,"div","weaponResultSummary");
+refStrip.id="weaponResultSummary"; refStrip.setAttribute("aria-live","polite");
+const addOutcomeCell=(key,label,value,valCls="weaponResultValue",tag="strong")=>{
+const c=mk(refStrip,"div","weaponResultCell"); c.dataset.resultCell=key;
+mk(c,"span","weaponResultLabel",label);
+mk(c,tag,valCls,value);
+};
+addOutcomeCell("attack",flow.isSpecialMeleeMode?"Contested Check":(flow.isSaveMode?"Save DC" :"Attack"),flow.preparePreview.attackLabel||"—");
+if ((flow.rollsAttack||flow.isSpecialMeleeMode)&&flow.preparePreview.rollMode&&(!flow.isSpecialMeleeMode||flow.preparePreview.rollMode.mode!=="normal")) {
+addOutcomeCell("rollMode","Roll",flow.preparePreview.rollMode.summary,"weaponRollModeTag" + (flow.preparePreview.rollMode.tone?(" is-" + flow.preparePreview.rollMode.tone) :""),"span");
+}
+if (flow.isSpecialMeleeMode) {
+addOutcomeCell("contestedBy","Contested By","Target’s Strength (Athletics) or Dexterity (Acrobatics)");
+}
+if (flow.preparePreview.ignoresShieldAC||flow.preparePreview.coverReduction > 0) {
+addOutcomeCell("targetModifiers","Target Modifiers",[flow.preparePreview.ignoresShieldAC?"Ignores shield AC" :"",flow.preparePreview.coverReduction > 0?("−" + flow.preparePreview.coverReduction + " cover") :""].filter(Boolean).join(" · "));
+}
+
+const postRollAdjustRiders=flow.rollsAttack?(flow.riderBuckets.preAttack||[]).filter(r=>r?.allowPostRollBeforeOutcome&&!flowState.committedPreAttackKeys.has(riderKeyOf(r))) :[];
+if (postRollAdjustRiders.length > 0) {
+const{listEl }=mkRiderSection(pane,"weaponAttackPostRollAdjust","weaponRiderSection weaponPostRollAdjust","Adjust roll before outcome","postRollAdjust","Adjust roll before outcome");
+for (const rider of postRollAdjustRiders) {
+const rKey=riderKeyOf(rider),alreadyApplied=flowState.postRollAdjustKeys.has(rKey);
+_renderWeaponRiderRow(listEl,rider,pNow,sNow,trigger,dialog,{
+mode:"execute",phaseLabel:"Adjust roll before outcome",isIncluded:alreadyApplied,disableAfterApplied:alreadyApplied,
+beforeExecute:()=>{
+if (typeof beginWeaponAttackStepCommitPure==="function") beginWeaponAttackStepCommitPure(getLiveActor().session,txState,"outcome",{ mutateInPlace:true });
+},
+onExecuted:(_r,didMutate)=>{
+flowState.postRollAdjustKeys.add(rKey);
+if (didMutate!==false){
+if (typeof recordWeaponAttackStepMutationPure==="function") recordWeaponAttackStepMutationPure(txState,"outcome",{ mutateInPlace:true });
+flowState.undoCount += 1; flowState.undoStack.push({ kind:"postRollAdjust",key:rKey,step:"outcome" });
+}
+renderStep();
+}
+});
+}
+}
+
+const smC=!flowState.committed&&flow.skipPrepareStep&&!flow.isSpecialMeleeMode?(flow.modeChoices||[]).filter(m=>m?.kind==="specialMelee"):[];
+if (smC.length) { const b=mk(pane,"div","weaponQuickToggles row wrap"); b.dataset.specialMeleeShortcuts="true"; for (const c of smC) { const x=mk(b,"button","swPropChip",c.label); x.type="button"; x.dataset.specialMeleeShortcut=c.id; x.onclick=()=>{ flowState.selectedModeKey=c.key; flowState.step="prepare"; flowState.outcome=""; flowState.activeDamageGrantKeys.clear(); flowState.useHelpAdvantage=false; renderStep(); }; } }
+
+if (flow.resultStep.outcomeChoices.length > 0) {
+const outSection=mk(pane,"div","weaponOutcomeSection");
+const outLabel=flow.isSpecialMeleeMode?"Contested check result":(flow.isSaveMode?"Target save result" :"Attack roll result");
+mk(outSection,"span","weaponModeLabel",outLabel);
+const outGroup=mk(outSection,"div","weaponOutcomeGroup");
+outGroup.setAttribute("role","group"); outGroup.setAttribute("aria-label",outLabel);
+for (const c of flow.resultStep.outcomeChoices) {
+const btn=mk(outGroup,"button","weaponOutcomeBtn" + (c.id==="crit"?" is-crit" :(c.id==="miss"||c.id==="saved"||c.id==="failed"?" is-miss" :"")),c.label);
+btn.type="button"; btn.dataset.outcome=c.id; btn.setAttribute("aria-pressed",String(flowState.outcome===c.id));
+btn.addEventListener("click",()=>{
+const hasTurnOrStateWork=Boolean(flow.resourcePlan.hasStateMutation||typeof extraOpts?.onCommit==="function"||(!extraOpts?.skipTurnSlotSpend&&!resolveGmExecuteContext(activeSurf?.hostAdapter?.gmExecuteContext)&&sNow?.playerCombat?.active));
+if (!flowState.committed&&hasTurnOrStateWork&&flow.resourcePlan.canCommit) commitAttack(flow,pNow,sNow,curStats,rollMode);
+if (c.id==="miss"||(c.id==="saved"&&!flow.resultStep.saveHalfOnSuccess)) { flowState.activeDamageGrantKeys.clear(); flowState.includeKill=false; }
+if (flow.skipResultStep) {
+flowState.outcome=c.id;
+} else {
+transitionWeaponAttackStepPure(flowState,"result",{ mutateInPlace:true,outcome:c.id,skipOutcomeStep:flow.skipOutcomeStep });
+}
+renderStep();
+});
+}
+}
+
+if (flowState.undoCount > 0) {
+const undoBtn=appendText(actions,"button","Undo"); undoBtn.type="button"; undoBtn.id="weaponAttackUndoBtn";
+undoBtn.addEventListener("click",()=>{
+popOneUndo();
+flowState.undoCount=Math.max(0,flowState.undoCount - 1);
+const popped=flowState.undoStack.pop();
+if (popped?.kind==="postRollAdjust"&&popped.key&&!flowState.undoStack.some(u=>u.kind==="postRollAdjust"&&u.key===popped.key)) {
+flowState.postRollAdjustKeys.delete(popped.key);
+}
+if (popped?.kind==="commit"||(!popped&&flowState.undoCount===0)) {
+if (typeof rollbackWeaponAttackToStepPure==="function") rollbackWeaponAttackToStepPure(getLiveActor().session,txState,"prepare",{ mutateInPlace:true });
+transitionWeaponAttackStepPure(flowState,"prepare",{ mutateInPlace:true });
+flowState.undoCount=0; flowState.undoStack=[];
+}
+renderStep();
+});
+}
+const needsExplicitOutcome=Boolean(flow.resultStep?.requiresExplicitOutcome&&!flowState.outcome);
+if (needsExplicitOutcome) {
+const reqCue=mk(pane,"p","muted weaponResultHint","Choose an outcome to record");
+reqCue.dataset.outcomeRequiredCue="true";
+}
+const cancelOrDoneBtn=mk(actions,"button",flowState.committed?"restPrimary":"",(flowState.committed?"Done":"Cancel"));
+cancelOrDoneBtn.type="button";
+cancelOrDoneBtn.id=flowState.committed?"weaponAttackDoneBtn":"weaponAttackCancelBtn";
+if (flowState.committed&&needsExplicitOutcome) {
+cancelOrDoneBtn.disabled=true;
+cancelOrDoneBtn.setAttribute("aria-label","Done (choose an outcome to record)");
+}
+cancelOrDoneBtn.addEventListener("click",()=>dialog.close());
+return;
+}
+
+const pane=mk(body,"div","weaponStepPane");
+pane.dataset.weaponStepPane="result";
+if (flowState.committed) {
+const commitBanner=mk(pane,"div","weaponCommitBanner");
+commitBanner.setAttribute("role","status");
+mk(commitBanner,"span","weaponCommitText",flowState.commitSummary.length?("Committed · " + flowState.commitSummary.join(" · ")) :"Attack committed");
+}
+
+const refStrip=mk(pane,"div","weaponResultSummary");
+refStrip.id="weaponResultSummary"; refStrip.setAttribute("aria-live","polite");
+const addCell=(key,label,value,valCls="weaponResultValue",tag="strong")=>{
+const c=mk(refStrip,"div","weaponResultCell"); c.dataset.resultCell=key;
+mk(c,"span","weaponResultLabel",label);
+mk(c,tag,valCls,value);
+};
+if (flow.isSpecialMeleeMode&&flow.specialMelee?.selected) {
+addCell("attack","Contested Check",flow.preparePreview.attackLabel||"—");
+const smOk=flowState.outcome==="succeeded";
+addCell("outcome","Outcome",smOk?"Succeeded":"Failed","weaponResultValue" + (smOk?"":" is-miss"));
+const smEffect=smOk?(flow.specialMelee.selected.resultNote||"Succeeded"):"Contest failed — no condition or movement applied.";
+addCell("effect","Effect",smEffect);
+if (flow.preparePreview.rollMode&&flow.preparePreview.rollMode.mode!=="normal") {
+addCell("rollMode","Roll",flow.preparePreview.rollMode.summary,"weaponRollModeTag" + (flow.preparePreview.rollMode.tone?(" is-" + flow.preparePreview.rollMode.tone) :""),"span");
+}
+} else {
+addCell("attack",flow.isSaveMode?"Save DC" :"Attack",flow.preparePreview.attackLabel||"—");
+const isHeal=Boolean(flow.resultStep.riderModifiers?.replaceDamage&&flow.resultStep.riderModifiers?.replaceDamageKind==="healing");
+const dmgTitle=flowState.outcome==="crit"?(isHeal?"Critical Healing" :"Critical Damage") :(flowState.outcome==="miss"?"Result" :(flowState.outcome==="saved"?"Save Succeeded" :(isHeal?"Healing" :"Damage")));
+const dmgValue=flowState.outcome==="miss"?"Miss — no weapon damage" :(flowState.outcome==="saved"?(flow.resultStep.saveHalfOnSuccess?(flow.resultStep.resultDamageNotation?("Half of " + flow.resultStep.resultDamageNotation) :"Half damage") :"No damage") :(flow.resultStep.resultDamageNotation||flow.preparePreview.damageNotation||"—"));
+addCell("damage",dmgTitle,dmgValue,"weaponResultValue" + (flowState.outcome==="crit"?" is-crit" :(flowState.outcome==="miss"?" is-miss" :"")));
+if (flow.rollsAttack&&flow.preparePreview.rollMode) addCell("rollMode","Roll",flow.preparePreview.rollMode.summary,"weaponRollModeTag" + (flow.preparePreview.rollMode.tone?(" is-" + flow.preparePreview.rollMode.tone) :""),"span");
+}
+
+const isDamagingOutcome=flowState.outcome==="hit"||flowState.outcome==="crit"||flowState.outcome==="failedSave"||(flowState.outcome==="saved"&&Boolean(flow.resultStep.saveHalfOnSuccess));
+const dpg=flow.resultStep.damagePhaseGrants||flow.damagePhaseGrants||null;
+const secTargetTxt=isDamagingOutcome?formatWeaponSecondaryTargetCue(flow.resultStep.secondaryTargetTerms) :"";
+if (secTargetTxt) addCell("secondaryTarget","Secondary Target",secTargetTxt);
+const maxCueTxt=isDamagingOutcome?formatWeaponMaximizeCue(flow.resultStep.maximizeDamage) :"";
+if (maxCueTxt) addCell("damageRule","Damage Rule",maxCueTxt);
+if (isDamagingOutcome&&flow.resultStep.damageRollMode==="pmax") {
+const pmaxSrc=(flow.resultStep.damageRollModeSources||[]).filter(Boolean).join(", ");
+addCell("damageRollMode","Damage Roll","Advantage — roll twice, take higher" + (pmaxSrc?(" (" + pmaxSrc + ")") :""));
+}
+if (isDamagingOutcome&&dpg?.minRoll&&dpg.minRoll.active) {
+addCell("minRoll","Minimum Roll",dpg.minRoll.summary);
+}
+if (isDamagingOutcome&&Array.isArray(dpg?.rerollRules)&&dpg.rerollRules.length) {
+const activeRerolls=dpg.rerollRules.filter(r=>r.active);
+if (activeRerolls.length) addCell("damageRerolls","Damage Rerolls",activeRerolls.map(r=>r.summary).join(" · "));
+}
+if (isDamagingOutcome&&flowState.outcome==="crit"&&dpg?.critBonus?.summary) {
+addCell("critBonus","Crit Bonus",dpg.critBonus.summary);
+}
+const drEffectCue=isDamagingOutcome?formatWeaponDoubleRollEffectCue(flow.resultStep.activeDoubleRollEffects) :"";
+if (drEffectCue) addCell("doubleRollEffect","Double-Roll Effect",drEffectCue);
+if (flow.preparePreview.ignoresShieldAC||flow.preparePreview.coverReduction > 0) {
+addCell("targetModifiers","Target Modifiers",[flow.preparePreview.ignoresShieldAC?"Ignores shield AC" :"",flow.preparePreview.coverReduction > 0?("−" + flow.preparePreview.coverReduction + " cover") :""].filter(Boolean).join(" · "));
+}
+
+if (isDamagingOutcome&&Array.isArray(dpg?.conditionalGrants)&&dpg.conditionalGrants.length > 0) {
+const cgWrap=mk(pane,"div","weaponQuickToggles row wrap");
+cgWrap.dataset.damageGrantToggles="true";
+for (const grant of dpg.conditionalGrants) {
+const active=flowState.activeDamageGrantKeys.has(grant.key);
+const btnLabel=(active?"Included · " :"Include · ") + grant.sourceName + (grant.condition?(" (" + grant.condition + ")") :"") + (grant.shortLabel?(" — " + grant.shortLabel) :"");
+const gBtn=mk(cgWrap,"button","swPropChip",btnLabel);
+gBtn.type="button";
+gBtn.dataset.damageGrantKey=grant.key;
+gBtn.setAttribute("aria-pressed",String(active));
+gBtn.addEventListener("click",()=>{
+if (flowState.activeDamageGrantKeys.has(grant.key)) flowState.activeDamageGrantKeys.delete(grant.key);
+else flowState.activeDamageGrantKeys.add(grant.key);
+renderStep();
+});
+}
+}
+
+if (isDamagingOutcome&&(flow.riderBuckets?.onKill||[]).length > 0) {
+const killWrap=mk(pane,"div","weaponQuickToggles row wrap");
+killWrap.dataset.weaponKillToggleWrap="true";
+const killBtn=mk(killWrap,"button","swPropChip",flowState.includeKill?"Target reduced to 0 HP · Included" :"Target reduced to 0 HP");
+killBtn.type="button";
+killBtn.dataset.weaponIncludeKill="true";
+killBtn.setAttribute("aria-pressed",String(Boolean(flowState.includeKill)));
+killBtn.addEventListener("click",()=>{
+flowState.includeKill=!flowState.includeKill;
+renderStep();
+});
+}
+
+if (!flow.isSpecialMeleeMode) {
+const postWrap=mk(pane,"section","weaponRiderSection");
+postWrap.id="weaponAttackPostRiders"; postWrap.setAttribute("aria-label","Post-roll riders");
+if (!flowState.outcome) {
+mk(postWrap,"p","muted weaponResultHint","Select the roll result above to surface applicable riders and damage.");
+} else {
+const legal=flow.resultStep.legalPostRollRiders||[];
+const step2DoubleRollTriggers=isDamagingOutcome&&Array.isArray(flow.resultStep.doubleRollTriggers)?flow.resultStep.doubleRollTriggers :[];
+const eligibleDrKeys=new Set(step2DoubleRollTriggers.map(d=>String(d.key||d.canonicalKey||d.id||"").trim()).filter(Boolean));
+for (const k of Array.from(flowState.selectedDoubleRollKeys)) { if (!eligibleDrKeys.has(String(k||"").trim())) flowState.selectedDoubleRollKeys.delete(k); }
+if (legal.length > 0) {
+const subLabel=flowState.outcome==="crit"?"Critical Hit Riders" :(flowState.outcome==="miss"?"On-Miss Riders" :(flowState.outcome==="failedSave"?"Failed-Save Riders" :"On-Hit Riders"));
+const grp=mk(postWrap,"div","weaponRiderGroup"); grp.dataset.riderGroup="postRoll";
+mk(grp,"div","weaponRiderSubhead",subLabel);
+const listEl=mk(grp,"div","weaponRiderList");
+for (const rider of legal) {
+const rKey=riderKeyOf(rider);
+if (_isZeroCostToggleablePostRider(rider)) {
+_renderWeaponRiderRow(listEl,rider,pNow,sNow,trigger,dialog,{
+mode:"include",phaseLabel:subLabel,isIncluded:flowState.selectedPostRollKeys.has(rKey),
+selectedDamageTypeOption:flowState.selectedActionUpgradeDamageType,
+onSelectDamageTypeOption:(_r, val)=>{ flowState.selectedActionUpgradeDamageType = val || ""; renderStep(); },
+onToggleInclude:()=>{
+if (flowState.selectedPostRollKeys.has(rKey)) {
+flowState.selectedPostRollKeys.delete(rKey);
+if(_extractRiderDamageTypeOptions(rider).some(o=>_matchRiderDt(o,flowState.selectedActionUpgradeDamageType)))flowState.selectedActionUpgradeDamageType="";
+} else {
+flowState.selectedPostRollKeys.add(rKey);
+}
+renderStep();
+}
+});
+} else {
+_renderWeaponRiderRow(listEl,rider,pNow,sNow,trigger,dialog,{
+mode:"execute",phaseLabel:subLabel,isIncluded:flowState.appliedPostRollKeys.has(rKey),
+selectedDamageTypeOption:flowState.selectedActionUpgradeDamageType,
+onSelectDamageTypeOption:(_r, val)=>{ flowState.selectedActionUpgradeDamageType = val || ""; renderStep(); },
+beforeExecute:()=>{
+if (typeof beginWeaponAttackStepCommitPure==="function") beginWeaponAttackStepCommitPure(getLiveActor().session,txState,"result",{ mutateInPlace:true });
+},
+onExecuted:(_r,didMutate,spendAmount)=>{
+flowState.postRiderSpent=true; flowState.selectedPostRollKeys.add(rKey); flowState.appliedPostRollKeys.add(rKey);
+if (Number.isFinite(spendAmount)&&spendAmount>0){
+if (!flowState.riderSpendAmounts||typeof flowState.riderSpendAmounts!=="object") flowState.riderSpendAmounts={};
+flowState.riderSpendAmounts[rKey]=Math.trunc(spendAmount);
+}
+if (didMutate!==false){
+if (typeof recordWeaponAttackStepMutationPure==="function") recordWeaponAttackStepMutationPure(txState,"result",{ mutateInPlace:true });
+flowState.undoCount += 1; flowState.undoStack.push({ kind:"postRoll",key:rKey,step:"result" });
+}
+renderStep();
+}
+});
+}
+}
+} else if (step2DoubleRollTriggers.length===0) {
+mk(postWrap,"p","muted weaponResultHint",flowState.outcome==="miss"?"No on-miss riders for this weapon." :(flowState.outcome==="saved"?"No riders apply when the target succeeds." :"No post-roll riders for this outcome."));
+}
+if (step2DoubleRollTriggers.length > 0) {
+const drGrp=mk(postWrap,"div","weaponRiderGroup"); drGrp.dataset.riderGroup="doubleRoll";
+mk(drGrp,"div","weaponRiderSubhead","Double-Roll Triggers");
+const drListEl=mk(drGrp,"div","weaponRiderList");
+for (const drt of step2DoubleRollTriggers) {
+const drKey=String(drt.key||drt.canonicalKey||drt.id||"").trim();
+if (!drKey) continue;
+const drTitle=(drt.modeLabel||(drt.mode==="disadvDoubleFail"?"Double Fail" :"Double Hit")) + " — " + (drt.sourceName||"Weapon Supremacy");
+const drSummary=formatWeaponDoubleRollTriggerSummary(drt);
+const drRow=_renderWeaponRiderRow(drListEl,{
+...drt,canonicalKey:drKey,name:drTitle,title:drTitle,
+summary:drSummary,phase:"result",kind:"doubleRollTrigger",available:true,costLabel:"Free"
+},pNow,sNow,trigger,dialog,{
+mode:"include",phaseLabel:"Double-Roll Triggers",isIncluded:flowState.selectedDoubleRollKeys.has(drKey),
+onToggleInclude:()=>{ if (flowState.selectedDoubleRollKeys.has(drKey)) flowState.selectedDoubleRollKeys.delete(drKey); else flowState.selectedDoubleRollKeys.add(drKey); renderStep(); }
+});
+if (drRow) {
+drRow.dataset.doubleRollKey=drKey;
+drRow.dataset.doubleRollMode=drt.mode||"";
+}
+}
+}
+if (flowState.outcome==="hit"||flowState.outcome==="crit"||flowState.outcome==="failedSave") {
+const resDt=new Set((flow.resultStep?.damageTypes||[]).map(t=>String(t||"").trim().toLowerCase()).filter(Boolean)),legK=new Set((legal||[]).map(r=>normalizeName(r?.canonicalKey||r?.id||r?.name||"")).filter(Boolean));
+const dts=resDt.size?(resolveGrantedActions(pNow,sNow)||[]).filter(ga=>{const ag=ga?.grant;if(!ag||String(ag.triggerEvent||"").toLowerCase()!=="ondamage")return false;const rt=(Array.isArray(ag.triggerDamageTypes)?ag.triggerDamageTypes:[]).map(t=>String(t||"").trim().toLowerCase()).filter(Boolean);return rt.length&&rt.some(t=>resDt.has(t))&&!legK.has(normalizeName(ga.id||ga.name||""));}):[];
+if(dts.length){
+const g=mk(postWrap,"div","weaponRiderGroup");g.id="weaponAttackDamageTriggers";g.dataset.riderGroup="damageTrigger";mk(g,"div","weaponRiderSubhead","Triggered on Damage");const l=mk(g,"div","weaponRiderList");
+for(const ga of dts){
+const ag=ga.grant||{},tKey=String(ga.id||normalizeName(ga.name||"")).trim(),tTitle=ga.title||ga.name||"Trigger";
+const usedTurn=Boolean(sNow?.playerCombat?.active&&((sNow.playerCombat.turnEconomy?.freeInterruptsUsedTurn?.[tKey]>0)||(sNow.playerCombat.turnEconomy?.freeInterruptsUsedRound?.[tKey]>0)));
+const usedHere=flowState.undoStack.some(u=>u.kind==="damageTrigger"&&u.key===tKey),trigDis=ga.available===false||usedTurn||usedHere;
+const row=mk(l,"div","weaponRiderRow"+(usedHere?" is-active":(trigDis?" is-unavailable":"")));row.dataset.damageTriggerKey=tKey;
+const m=mk(row,"div","weaponRiderMain"),h=mk(m,"div","weaponRiderHead"),tb=mk(h,"button","ruleLink weaponRiderTitle",tTitle);tb.type="button";
+tb.onclick=ev=>{const src=ga.source||{kind:"feature",name:ga.sourceName||tTitle};if(openRuleElement(src,ev.currentTarget,{profile:pNow,session:sNow}))return;showInfo(tTitle,[["Trigger","On damage"]],ga.summary||ag.summary||"");};
+if(ga.costLabel&&ga.costLabel!=="Free")mk(h,"span","weaponRiderCost",ga.costLabel);
+if(ga.summary||ag.summary)mk(m,"div","weaponRiderSummary",ga.summary||ag.summary);
+const b=mk(mk(row,"div","weaponRiderActions"),"button","weaponRiderActionBtn"+(usedHere?" is-active":""),usedHere?"Used":"Use");b.type="button";b.disabled=trigDis;b.setAttribute("aria-label",(usedHere?"Used ":"Use ")+tTitle);
+b.onclick=ev=>{
+const cad=String(ga.cost?.cadence||ag.cadence||ga.cadence||"").trim();
+const tu=(lbl,fn,mt)=>{
+if (typeof beginWeaponAttackStepCommitPure==="function") beginWeaponAttackStepCommitPure(sNow,txState,"result",{ mutateInPlace:true });
+const r=mutateSurface(lbl,fn,mt);
+if(r!==false){
+if (typeof recordWeaponAttackStepMutationPure==="function") recordWeaponAttackStepMutationPure(txState,"result",{ mutateInPlace:true });
+flowState.undoCount+=1;flowState.undoStack.push({kind:"damageTrigger",key:tKey,step:"result"});
+}
+renderStep();return r;
+};
+if(Array.isArray(ag.triggerChoices?.options)&&ag.triggerChoices.options.length)openTriggerChoiceDialog({grant:ga,ag,title:tTitle,profile:pNow,session:sNow,trigger:ev.currentTarget,zone:ga.zone||"special",cadence:cad,grantKey:tKey,update:tu});
+else tu("Used "+tTitle,nx=>{if(cad&&nx?.playerCombat?.active===true&&tKey){const _nc=String(cad).trim().toLowerCase().replace(/[\s_-]+/g,""),_te=nx.playerCombat.turnEconomy||(nx.playerCombat.turnEconomy={});if(_nc==="onceperturn"||_nc==="1/turn"||_nc==="turn"){_te.freeInterruptsUsedTurn=(_te.freeInterruptsUsedTurn&&typeof _te.freeInterruptsUsedTurn==="object")?_te.freeInterruptsUsedTurn:{};_te.freeInterruptsUsedTurn[tKey]=(Number(_te.freeInterruptsUsedTurn[tKey])||0)+1;}else if(_nc==="onceperround"||_nc==="1/round"||_nc==="round"){_te.freeInterruptsUsedRound=(_te.freeInterruptsUsedRound&&typeof _te.freeInterruptsUsedRound==="object")?_te.freeInterruptsUsedRound:{};_te.freeInterruptsUsedRound[tKey]=(Number(_te.freeInterruptsUsedRound[tKey])||0)+1;}}});
+};
+}
+}
+const reminders=[
+...(flow.breakdown?.facts?.poisons||[]).map(p=>"Poison — " + p.name + ": " + p.detail),
+...(flow.breakdown?.properties?.outcomes||[]).filter(o=>o?.property&&o?.detail).map(o=>o.property + ": " + o.detail)
+];
+if (reminders.length > 0) {
+const remWrap=mk(postWrap,"div","weaponResultReminders");
+mk(remWrap,"div","weaponRiderSubhead","Weapon Effects");
+for (const rem of reminders) mk(remWrap,"p","weaponRiderSummary",rem);
+}
+}
+}
+}
+
+if (flowState.undoCount > 0) {
+const undoBtn=appendText(actions,"button","Undo"); undoBtn.type="button"; undoBtn.id="weaponAttackUndoBtn";
+undoBtn.addEventListener("click",()=>{
+popOneUndo();
+flowState.undoCount=Math.max(0,flowState.undoCount - 1);
+const popped=flowState.undoStack.pop();
+if (popped?.kind==="postRoll"&&popped.key&&!flowState.undoStack.some(u=>u.kind==="postRoll"&&u.key===popped.key)) {
+flowState.selectedPostRollKeys.delete(popped.key); flowState.appliedPostRollKeys.delete(popped.key);
+if (flowState.riderSpendAmounts&&typeof flowState.riderSpendAmounts==="object") delete flowState.riderSpendAmounts[popped.key];
+if(flowState.selectedActionUpgradeDamageType&&![...(flow.riderBuckets?.preAttack||[]).filter(r=>flowState.stagedPreAttackKeys.has(riderKeyOf(r))||flowState.committedPreAttackKeys.has(riderKeyOf(r))),...(flow.resultStep?.legalPostRollRiders||[]).filter(r=>flowState.selectedPostRollKeys.has(riderKeyOf(r))||flowState.appliedPostRollKeys.has(riderKeyOf(r)))].some(r=>_extractRiderDamageTypeOptions(r).some(o=>_matchRiderDt(o,flowState.selectedActionUpgradeDamageType))))flowState.selectedActionUpgradeDamageType="";
+} else if (popped?.kind==="postRollAdjust"&&popped.key&&!flowState.undoStack.some(u=>u.kind==="postRollAdjust"&&u.key===popped.key)) {
+flowState.postRollAdjustKeys.delete(popped.key);
+}
+if (popped?.kind==="commit"||(!popped&&flowState.undoCount===0)) {
+if (typeof rollbackWeaponAttackToStepPure==="function") rollbackWeaponAttackToStepPure(getLiveActor().session,txState,"prepare",{ mutateInPlace:true });
+transitionWeaponAttackStepPure(flowState,"prepare",{ mutateInPlace:true });
+flowState.undoCount=0; flowState.undoStack=[]; flowState.selectedActionUpgradeDamageType="";
+} else if (flowState.undoCount===0) flowState.postRiderSpent=false;
+renderStep();
+});
+}
+
+const againBtn=appendText(actions,"button","Attack again"); againBtn.type="button"; againBtn.id="weaponAttackAgainBtn";
+againBtn.addEventListener("click",()=>{
+resetWeaponAttackModalFlowStateForRepeat(flowState);
+if (typeof resetWeaponAttackTransactionForRepeatPure==="function") {
+resetWeaponAttackTransactionForRepeatPure(txState,{ mutateInPlace:true });
+} else {
+txState.committed=false; txState.activeStep="prepare";
+}
+renderStep();
+});
+
+const doneBtn=mk(actions,"button","restPrimary","Done"); doneBtn.type="button"; doneBtn.id="weaponAttackDoneBtn";
+doneBtn.addEventListener("click",()=>dialog.close());
+};
+
+form.addEventListener("submit",event=>{
+event.preventDefault();
+const{pNow,sNow,curStats,rollMode,flow }=computeFlow();
+if (flow.activeStep!=="prepare"){dialog.close(); return; }
+if (!flow.valid||!flow.resourcePlan.canCommit||(flow.preparePreview?.riderModifiers?.pendingContests?.length||0) > 0) return;
+const res=commitAttack(flow,pNow,sNow,curStats,rollMode);
+if (res.delegatedPower) return;
+const nextStep=resolveWeaponAttackNextStep(flow,"prepare");
+if (nextStep==="outcome"||nextStep==="result"){
+flowState.step=nextStep; flowState.outcome="";
+renderStep();
+} else dialog.close();
+});
+
+dialog.addEventListener("close",()=>{
+if (typeof resolveWeaponAttackDismissPure==="function") {
+resolveWeaponAttackDismissPure(getLiveActor().session,txState,{ mutateInPlace:true });
+}
+});
+
+renderStep();
+dialog.showModal();
+}
+
 function renderCastChooserImpl() {
  if (!castDraft) return;
  const adapter = resolveCastActorAdapter(castDraft?.actorAdapter || castDraft?.companionActor);
@@ -11470,9 +12864,14 @@ function renderCastChooserImpl() {
  const hasAshla = Boolean(baseStats.hasAshla);
  let ashlaTarget = "self";
  let usePowerSurge = false;
- const onCastMods = applicableOnCastModifiers(profile, session, power, baseStats, power.level || 0);
+ const companionBoosts = _collectCastDialogCompanionBoosts(profile, session, power, baseStats, power.level || 0, adapter);
+ const _cbResKeys2 = new Set(companionBoosts.map(b => b.resourceId || b.resourceKey).filter(Boolean));
+ const onCastMods = applicableOnCastModifiers(profile, session, power, baseStats, power.level || 0).filter(m => !(m && (m.resourceId || m.resourceKey) && _cbResKeys2.has(m.resourceId || m.resourceKey)));
  const selectedOnCastModIds = new Set();
+ const selectedCompanionBoostIds = new Set();
  const getSelectedOnCastMods = () => onCastMods.filter(m => selectedOnCastModIds.has(m.id));
+ const getSelectedCompanionBoosts = () => companionBoosts.filter(b => selectedCompanionBoostIds.has(b.id));
+ const getAllSelectedCastMods = () => [...getSelectedOnCastMods(), ...getSelectedCompanionBoosts()];
  const extraOnCastPointCostForLevel = lvl => getSelectedOnCastMods().reduce((sum, m) => sum + resolveOnCastModifierFpCost(m, lvl), 0);
  let currentOnCastPreviewLevel = power.level || 0;
  let renderOnCastModPills = null;
@@ -11536,6 +12935,14 @@ function renderCastChooserImpl() {
  ocmHint.hidden = !disabledNotes.length;
  };
  renderOnCastModPills(currentOnCastPreviewLevel);
+ }
+ if (companionBoosts.length) {
+  _mountCastCompanionBoostsSection(body, companionBoosts, selectedCompanionBoostIds, () => {
+   syncOnCastPreview(gmTargetCtrl ? activeGmPreviewLevel : currentOnCastPreviewLevel);
+   syncCastDisabled();
+   if (gmTargetCtrl) syncCastButtonLevelHighlight(activeGmPreviewLevel);
+   if (typeof renderCastCounterStrip === "function") renderCastCounterStrip(activeGmPreviewLevel);
+  });
  }
  const combatStrip = document.createElement("div");
  combatStrip.className = "castCombatStrip";
@@ -11660,15 +13067,18 @@ function renderCastChooserImpl() {
  const isAttackRollPower = Boolean(baseStats && ((baseStats.toHit !== null && baseStats.toHit !== undefined) || baseStats.deliveryKind === "attack" || baseStats.isWeaponAttackPower));
  const canCastInspire = Boolean(isAttackRollPower && canSpendInspiration(profile, session));
  let spendInspiration = false;
- const renderCombatStrip = (stats, withSurge) => _populateCombatStrip(combatStrip, stats, withSurge, false, getSelectedOnCastMods(), { spendInspiration: Boolean(canCastInspire && spendInspiration) });
+ const renderCombatStrip = (stats, withSurge) => _populateCombatStrip(combatStrip, stats, withSurge, false, getAllSelectedCastMods(), { spendInspiration: Boolean(canCastInspire && spendInspiration) });
  const syncOnCastPreview = (previewLevel = currentOnCastPreviewLevel) => {
- const selMods = getSelectedOnCastMods();
+ const selMods = getAllSelectedCastMods();
  const baseLvl = Number.isFinite(Number(previewLevel)) ? Number(previewLevel) : (power.level || 0);
  const effLvl = resolveOnCastEffectiveLevel(baseLvl, selMods, power, casting);
  const previewStats = effLvl !== (power.level || 0)
  ? resolvePowerCombatStats(power, effLvl, casting, profile, session)
  : baseStats;
  renderCombatStrip(previewStats, usePowerSurge);
+ if (gmTargetCtrl && typeof gmTargetCtrl.setCastLevel === "function") {
+  gmTargetCtrl.setCastLevel(effLvl);
+ }
  };
  renderCombatStrip(baseStats, false);
  let gmTargetCtrl = null;
@@ -12037,7 +13447,7 @@ function renderCastChooserImpl() {
  gmSlotNotice.textContent = "";
  gmSlotNotice.hidden = true;
  }
- const selOnCastMods = getSelectedOnCastMods();
+ const selOnCastMods = getAllSelectedCastMods();
  for (const {btn, opt} of castButtons) {
  const extraFecC = extraFecCostForLevel(opt.level);
  const extraOnCastC = extraOnCastPointCostForLevel(opt.level);
@@ -12282,9 +13692,10 @@ function renderCastChooserImpl() {
  });
  const usedExtOpt = fecOptions.find(o => usedFec.includes(o.name) && o.spec?.doublesDuration);
  const usedExtInfo = usedExtOpt ? resolveExtendedPowerDuration(power, usedExtOpt.spec?.maxDurationHours || 24) : null;
- const usedOnCastDetailed = (Array.isArray(usedOnCastMods) ? usedOnCastMods : []).map(m =>
- m.shortEffect ? (m.name + " (" + m.shortEffect + ")") : m.name
- );
+ const usedOnCastDetailed = (Array.isArray(usedOnCastMods) ? usedOnCastMods : []).map(m => {
+  const labelName = m.companionName ? (m.companionName + ": " + (m.grantName || m.name || "Boost")) : (m.name || m.grantName || "Modifier");
+  return m.shortEffect ? (labelName + " (" + m.shortEffect + ")") : labelName;
+ });
  if (usedFecDetailed.length || usedOnCastDetailed.length || usedExtInfo?.extended || power.concentration || awSum || appliedCompanionNote || usedInspiration) {
  const notes = [
  usedInspiration ? "Spent Inspiration (Advantage)" : "",
@@ -12396,7 +13807,9 @@ function renderCastChooserImpl() {
  const extraOnCastC = extraOnCastPointCostForLevel(opt.level);
  const extraC = extraFecC + extraOnCastC;
  const usedOnCastMods = getSelectedOnCastMods();
- const effLvl = resolveOnCastEffectiveLevel(opt.level, usedOnCastMods, power, casting);
+ const usedCompanionBoosts = getSelectedCompanionBoosts();
+ const allUsedCastMods = [...usedOnCastMods, ...usedCompanionBoosts];
+ const effLvl = resolveOnCastEffectiveLevel(opt.level, allUsedCastMods, power, casting);
  const usedSurge = Boolean(usePowerSurge && baseStats.powerSurge && baseStats.powerSurge.left > 0);
  const usedFec = [...selectedFec];
  const gmTargetResolution = gmTargetCtrl && typeof gmTargetCtrl.buildCastResolutionPayload === "function"
@@ -12441,6 +13854,7 @@ function renderCastChooserImpl() {
  fecNames: usedFec,
  fecCost: extraFecC,
  onCastModifiers: usedOnCastMods,
+ companionBoosts: usedCompanionBoosts,
  onCastPointCost: extraOnCastC,
  effectiveCastLevel: effLvl,
  extendedDuration: Boolean(extOptNow),
@@ -12469,7 +13883,7 @@ function renderCastChooserImpl() {
  const spentInspNow = Boolean(canCastInspire && spendInspiration);
  spendInspiration = false;
  if (typeof castDraft?.onCastComplete === "function") { try { castDraft.onCastComplete({ powerName: power.name, castLevel: opt.level, result: gmResResult }); } catch {} }
- showResolvedCast(opt, extraC, usedSurge, usedFec, gmResResult, pickedAnimWeapons, usedOnCastMods, effLvl, appliedCompanionNote, Boolean(execOpts.autoSkipped), spentInspNow);
+ showResolvedCast(opt, extraC, usedSurge, usedFec, gmResResult, pickedAnimWeapons, allUsedCastMods, effLvl, appliedCompanionNote, Boolean(execOpts.autoSkipped), spentInspNow);
  };
  for (const opt of opts) {
  const label = opt.level === 0 ? "Cast at-will" : "Cast Level " + opt.level + " (" + opt.cost + " points)";
@@ -12505,6 +13919,7 @@ function renderCastChooserImpl() {
  opts,
  fecOptions,
  onCastMods,
+ companionBoosts,
  baseStats,
  casting,
  selectedCastingModeId
@@ -12536,3 +13951,4 @@ function renderCastChooserImpl() {
  }
  }
 }
+

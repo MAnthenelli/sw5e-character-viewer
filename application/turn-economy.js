@@ -6466,3 +6466,480 @@ function refundItemUsageStepPure(session, flowState, targetStep = null, opts = n
  if (led.addedCondition) { const i = ns.conditions.findIndex(c => normalizeName(typeof c === "string" ? c : c?.name) === normalizeName(led.addedCondition)); if (i >= 0) ns.conditions.splice(i, 1); }
  return { refunded: true, session: ns, flowState: { ...flowState, step: nextStep, outcome: null, committed: false, spendLedger: null }, turnEconomy: eTe };
 }
+
+/* ── Companion onPowerCast Reaction Power-Boost Resolver (Pass M8p.18e) ── */
+function _teCompHasNoReactionCondition(comp) {
+  if (!comp || typeof comp !== "object") return true;
+  if (Number.isFinite(Number(comp.hp)) && comp.hp !== "" && comp.hp !== null && comp.hp !== undefined && Number(comp.hp) <= 0) {
+    return true;
+  }
+  const lists = [
+    Array.isArray(comp.conditions) ? comp.conditions : [],
+    Array.isArray(comp.effects) ? comp.effects : []
+  ];
+  for (const list of lists) {
+    for (const entry of list) {
+      if (!entry) continue;
+      if (typeof entry === "object" && entry.isCondition === false) continue;
+      const raw = typeof entry === "string"
+        ? entry
+        : (entry.condition || entry.name || entry.id || "");
+      const norm = String(raw).trim().toLowerCase();
+      if (norm && TURN_ECONOMY_NO_REACTION_CONDITIONS.has(norm)) return true;
+    }
+  }
+  return false;
+}
+
+function _teCompGetTurnEconomy(comp, session, opts = {}) {
+  const cid = String(comp?.id || "");
+  if (opts?.companionTurnEconomyById && cid && _teIsPlainObj(opts.companionTurnEconomyById[cid])) {
+    return opts.companionTurnEconomyById[cid];
+  }
+  const pcComp = session?.playerCombat?.companions?.[cid];
+  if (pcComp && _teIsPlainObj(pcComp.turnEconomy)) return pcComp.turnEconomy;
+  return null;
+}
+
+function _teCompIsReactionAvailable(comp, session, opts = {}) {
+  if (!comp || typeof comp !== "object") return false;
+  if (comp.reactionUsed === true) return false;
+  const te = _teCompGetTurnEconomy(comp, session, opts);
+  if (te && te.reactionUsed === true) return false;
+  return true;
+}
+
+function _teCompIterTraitEntries(comp) {
+  const out = [];
+  if (!comp || typeof comp !== "object") return out;
+  const sb = comp.statblock && typeof comp.statblock === "object" ? comp.statblock : null;
+  for (const t of (Array.isArray(sb?.traits) ? sb.traits : [])) {
+    if (t && typeof t === "object") out.push({ entry: t, bucket: "trait" });
+  }
+  for (const r of (Array.isArray(sb?.reactions) ? sb.reactions : [])) {
+    if (r && typeof r === "object") out.push({ entry: r, bucket: "reaction" });
+  }
+  for (const t of (Array.isArray(comp.traits) ? comp.traits : [])) {
+    if (t && typeof t === "object") out.push({ entry: t, bucket: "trait" });
+  }
+  for (const r of (Array.isArray(comp.reactions) ? comp.reactions : [])) {
+    if (r && typeof r === "object") out.push({ entry: r, bucket: "reaction" });
+  }
+  if (_teIsPlainObj(comp.selectedTraitSnapshots)) {
+    for (const snap of Object.values(comp.selectedTraitSnapshots)) {
+      if (snap && typeof snap === "object") out.push({ entry: snap, bucket: "selectedTrait" });
+    }
+  }
+  return out;
+}
+
+function _teCompEvalWithinRange(comp, rangeFeet, opts = {}) {
+  const o = opts && typeof opts === "object" ? opts : {};
+  if (o.withinRange !== undefined) return Boolean(o.withinRange);
+  const compId = String(comp?.id || "");
+  const distVal = o.distanceByCompanionId && compId && compId in o.distanceByCompanionId
+    ? o.distanceByCompanionId[compId]
+    : o.distanceFeet;
+  if (distVal !== undefined && distVal !== null && distVal !== "" && Number.isFinite(Number(distVal)) && rangeFeet > 0) {
+    return Number(distVal) <= rangeFeet;
+  }
+  return true;
+}
+
+function _teCompResolveBoostPool(profile, session, comp, entry, grant) {
+  const resourceId = String(grant?.resourceId || grant?.cost?.resourceId || "").trim();
+  const rawCost = grant?.cost?.amount;
+  const costAmount = Number.isFinite(Number(rawCost)) ? Math.max(0, Number(rawCost)) : (resourceId ? 1 : 0);
+
+  if (resourceId) {
+    const ownerPools = profile ? (characterResources(profile, session) || []) : [];
+    const ownerPool = _teFindInitiativeResourcePool(ownerPools, resourceId, grant?.name || "");
+    if (ownerPool) {
+      const canonicalId = String(ownerPool.id);
+      const max = Math.max(0, Number(ownerPool.max) || 0);
+      const spent = Math.max(0, Number(session?.spent?.[canonicalId] ?? session?.spent?.[resourceId]) || 0);
+      const remaining = Number.isFinite(Number(ownerPool.remaining))
+        ? Math.max(0, Number(ownerPool.remaining))
+        : Math.max(0, max - spent);
+      return {
+        poolOwner: "owner",
+        resourceId: canonicalId,
+        poolName: String(ownerPool.name || grant?.name || canonicalId),
+        limitedKey: "",
+        poolStorage: "session.spent",
+        max,
+        spent,
+        remaining,
+        costAmount: Math.max(1, costAmount)
+      };
+    }
+
+    const explicitMax = Number(grant?.maxUses ?? entry?.usesPerDay ?? entry?.uses ?? entry?.maxUses);
+    const hasCompSpent = _teIsPlainObj(comp?.spent) && Object.prototype.hasOwnProperty.call(comp.spent, resourceId);
+    const hasCompLim = _teIsPlainObj(comp?.limitedSpent) && Object.prototype.hasOwnProperty.call(comp.limitedSpent, resourceId);
+    if (Number.isFinite(explicitMax) && explicitMax > 0 || hasCompSpent || hasCompLim) {
+      const max = Number.isFinite(explicitMax) && explicitMax > 0 ? Math.floor(explicitMax) : null;
+      const poolStorage = hasCompLim && !hasCompSpent ? "comp.limitedSpent" : "comp.spent";
+      const spent = poolStorage === "comp.limitedSpent"
+        ? Math.max(0, Number(comp?.limitedSpent?.[resourceId]) || 0)
+        : Math.max(0, Number(comp?.spent?.[resourceId]) || 0);
+      const remaining = max === null ? null : Math.max(0, max - spent);
+      return {
+        poolOwner: "companion",
+        resourceId,
+        poolName: String(entry?.name || grant?.name || resourceId),
+        limitedKey: poolStorage === "comp.limitedSpent" ? resourceId : "",
+        poolStorage,
+        max,
+        spent,
+        remaining,
+        costAmount: Math.max(1, costAmount)
+      };
+    }
+  }
+
+  const localMax = Number(grant?.maxUses ?? entry?.usesPerDay ?? entry?.uses ?? entry?.maxUses);
+  if (Number.isFinite(localMax) && localMax > 0) {
+    const limitedKey = String(entry?.id || normalizeName(entry?.name || grant?.name || "boost"));
+    const max = Math.floor(localMax);
+    const spent = Math.max(0, Number(comp?.limitedSpent?.[limitedKey]) || 0);
+    return {
+      poolOwner: "companion",
+      resourceId: "",
+      poolName: String(entry?.name || grant?.name || limitedKey),
+      limitedKey,
+      poolStorage: "comp.limitedSpent",
+      max,
+      spent,
+      remaining: Math.max(0, max - spent),
+      costAmount: Math.max(1, costAmount || 1)
+    };
+  }
+
+  return {
+    poolOwner: "none",
+    resourceId: "",
+    poolName: "",
+    limitedKey: "",
+    poolStorage: "none",
+    max: null,
+    spent: 0,
+    remaining: null,
+    costAmount: 0
+  };
+}
+
+function collectCompanionOnPowerCastBoosts(profile, session, power, opts = {}) {
+  if (!session || !power || !Array.isArray(session.companions) || !session.companions.length) return [];
+  const o = opts && typeof opts === "object" ? opts : {};
+  const effLvl = Number.isFinite(Number(o.castLevel)) ? Number(o.castLevel) : (Number(power.level) || 0);
+  let rolls = Array.isArray(o.stats?.rolls) ? o.stats.rolls : null;
+  if (!rolls && profile) {
+    const computed = resolvePowerCombatStats(power, effLvl, castingStats(profile, session), profile, session);
+    rolls = Array.isArray(computed?.rolls) ? computed.rolls : [];
+  }
+  if (!rolls) rolls = [];
+
+  const out = [];
+  const seen = new Set();
+
+  for (const comp of session.companions) {
+    if (!comp || typeof comp !== "object" || !comp.id) continue;
+    const compId = String(comp.id);
+    const compName = String(comp.name || "Companion");
+    const hpDown = Number.isFinite(Number(comp.hp)) && comp.hp !== "" && comp.hp !== null && comp.hp !== undefined && Number(comp.hp) <= 0;
+    const noRxCond = !hpDown && _teCompHasNoReactionCondition(comp);
+    const reactionAvailable = _teCompIsReactionAvailable(comp, session, o);
+    const bonded = comp.bonded !== false;
+
+    for (const { entry, bucket } of _teCompIterTraitEntries(comp)) {
+      const effects = Array.isArray(entry.effects) ? entry.effects : [];
+      for (const ef of effects) {
+        if (!ef || ef.type !== "actionGrant") continue;
+        if (String(ef.zone || "").toLowerCase() !== "reaction") continue;
+        const trig = ef.triggerEvent;
+        const matchesOnPowerCast = Array.isArray(trig)
+          ? trig.includes("onPowerCast")
+          : trig === "onPowerCast";
+        if (!matchesOnPowerCast) continue;
+        if (!ef.castModifier || typeof ef.castModifier !== "object") continue;
+        if (!matchesCastingScope(ef.castingScope, power, rolls, effLvl)) continue;
+
+        const grantName = String(ef.name || entry.name || "Companion Boost");
+        const dedupKey = `${compId}::${normalizeName(grantName)}`;
+        if (seen.has(dedupKey)) continue;
+        seen.add(dedupKey);
+
+        const requiresBonded = Boolean(ef.requiresBonded);
+        const rangeFeet = Number.isFinite(Number(ef.rangeFeet)) && Number(ef.rangeFeet) > 0
+          ? Number(ef.rangeFeet)
+          : (Number.isFinite(Number(comp.bondRadius)) && Number(comp.bondRadius) > 0 ? Number(comp.bondRadius) : 0);
+
+        const withinRange = _teCompEvalWithinRange(comp, rangeFeet, o);
+
+        const pool = _teCompResolveBoostPool(profile, session, comp, entry, ef);
+        const exhausted = pool.remaining !== null && pool.remaining < pool.costAmount;
+
+        let blockedReason = "";
+        if (hpDown) blockedReason = "Companion is at 0 HP";
+        else if (noRxCond) blockedReason = "Companion cannot take reactions";
+        else if (requiresBonded && !bonded) blockedReason = "Companion is not bonded";
+        else if (!withinRange) blockedReason = rangeFeet > 0 ? `Outside ${rangeFeet} ft. bond radius` : "Out of range";
+        else if (!reactionAvailable) blockedReason = "Companion reaction already spent";
+        else if (exhausted) blockedReason = "No uses remaining";
+
+        const rawShort = String(ef.castModifier.shortEffect || ef.summary || "").trim();
+        const shortEffect = (rawShort && profile)
+          ? interpolateRuleTokens(rawShort, profile, session, { power, alignment: power.alignment || "" })
+          : rawShort;
+        const levelBonus = ef.castModifier.kind === "levelBonus"
+          ? Math.max(1, Number(ef.castModifier.levelBonus) || 1)
+          : 0;
+
+        const desc = {
+          id: `comp-boost:${compId}:${normalizeName(grantName)}`,
+          companionId: compId,
+          companionName: compName,
+          grantName,
+          traitName: String(entry.name || grantName),
+          source: { kind: "companion", bucket, companionId: compId, companionName: compName, name: String(entry.name || grantName) },
+          castModifier: _teClone(ef.castModifier),
+          castingScope: ef.castingScope ? _teClone(ef.castingScope) : null,
+          levelBonus,
+          noExtraPoints: Boolean(ef.castModifier.noExtraPoints),
+          canExceedMaxLevel: Boolean(ef.castModifier.canExceedMaxLevel),
+          rangeFeet,
+          requiresBonded,
+          bonded,
+          usesReaction: true,
+          reactionAvailable,
+          resourceId: pool.resourceId,
+          poolOwner: pool.poolOwner,
+          poolName: pool.poolName,
+          poolStorage: pool.poolStorage,
+          limitedKey: pool.limitedKey,
+          remaining: pool.remaining,
+          max: pool.max,
+          costAmount: pool.costAmount,
+          eligible: true,
+          available: !blockedReason,
+          blockedReason,
+          shortEffect,
+          summary: String(ef.summary || "")
+        };
+        if (o.availableOnly && !desc.available) continue;
+        out.push(desc);
+      }
+    }
+  }
+  return out;
+}
+
+function spendCompanionOnPowerCastBoostPure(profile, session, boostOrId, opts = {}) {
+  const o = opts && typeof opts === "object" ? opts : {};
+  const nextSession = o.mutateInPlace ? (session || {}) : _teClone(session || {});
+  const nextCompTeMap = _teIsPlainObj(o.companionTurnEconomyById)
+    ? (o.mutateInPlace ? o.companionTurnEconomyById : _teClone(o.companionTurnEconomyById))
+    : null;
+  const effOpts = nextCompTeMap ? { ...o, companionTurnEconomyById: nextCompTeMap } : o;
+  const fail = reason => ({
+    ok: false,
+    reason,
+    session: nextSession,
+    receipt: null,
+    ...(nextCompTeMap ? { companionTurnEconomyById: nextCompTeMap } : {})
+  });
+
+  if (!nextSession || !Array.isArray(nextSession.companions)) {
+    return fail("No companions available");
+  }
+
+  let boost = null;
+  if (boostOrId && typeof boostOrId === "object") {
+    const liveList = effOpts.power
+      ? collectCompanionOnPowerCastBoosts(profile, nextSession, effOpts.power, effOpts)
+      : null;
+    const liveMatch = liveList ? liveList.find(b => b.id === boostOrId.id) : null;
+    boost = liveMatch || boostOrId;
+  } else if (typeof boostOrId === "string" && boostOrId.trim()) {
+    if (!effOpts.power) {
+      return fail("Power required to resolve boost ID");
+    }
+    boost = collectCompanionOnPowerCastBoosts(profile, nextSession, effOpts.power, effOpts).find(b => b.id === boostOrId.trim()) || null;
+  }
+
+  if (!boost || !boost.companionId) {
+    return fail("Boost not found or ineligible");
+  }
+  if (Array.isArray(effOpts.alreadySpentIds) && effOpts.alreadySpentIds.includes(boost.id)) {
+    return fail("Boost already spent");
+  }
+
+  const comp = nextSession.companions.find(c => c && String(c.id) === String(boost.companionId));
+  if (!comp) {
+    return fail("Companion not found");
+  }
+
+  if (boost.available === false) {
+    return fail(boost.blockedReason || "Boost unavailable");
+  }
+  if (_teCompHasNoReactionCondition(comp)) {
+    return fail("Companion cannot take reactions");
+  }
+  if (boost.requiresBonded && comp.bonded === false) {
+    return fail("Companion is not bonded");
+  }
+  const effRange = Number.isFinite(Number(boost.rangeFeet)) && Number(boost.rangeFeet) > 0
+    ? Number(boost.rangeFeet)
+    : (Number.isFinite(Number(comp.bondRadius)) && Number(comp.bondRadius) > 0 ? Number(comp.bondRadius) : 0);
+  if (!_teCompEvalWithinRange(comp, effRange, effOpts)) {
+    return fail(effRange > 0 ? `Outside ${effRange} ft. bond radius` : "Out of range");
+  }
+  if (!_teCompIsReactionAvailable(comp, nextSession, effOpts)) {
+    return fail("Companion reaction already spent");
+  }
+
+  const amount = Math.max(0, Number(boost.costAmount) || 0);
+  const poolOwner = String(boost.poolOwner || "none");
+  const resourceId = String(boost.resourceId || "");
+  const limitedKey = String(boost.limitedKey || "");
+  let poolStorage = String(boost.poolStorage || "none");
+  let prevSpent = 0;
+
+  if (poolOwner === "owner" && resourceId && amount > 0) {
+    poolStorage = "session.spent";
+    prevSpent = Math.max(0, Number(nextSession.spent?.[resourceId]) || 0);
+    if (boost.max !== null && boost.max !== undefined && prevSpent + amount > Number(boost.max)) {
+      return fail("No uses remaining");
+    }
+  } else if (poolOwner === "companion" && amount > 0) {
+    if (poolStorage === "comp.spent" && resourceId) {
+      prevSpent = Math.max(0, Number(comp.spent?.[resourceId]) || 0);
+    } else {
+      poolStorage = "comp.limitedSpent";
+      const k = limitedKey || resourceId;
+      prevSpent = Math.max(0, Number(comp.limitedSpent?.[k]) || 0);
+    }
+    if (boost.max !== null && boost.max !== undefined && prevSpent + amount > Number(boost.max)) {
+      return fail("No uses remaining");
+    }
+  }
+
+  const compTe = _teCompGetTurnEconomy(comp, nextSession, effOpts);
+  const receipt = {
+    applied: true,
+    refunded: false,
+    boostId: String(boost.id || ""),
+    companionId: String(comp.id),
+    grantName: String(boost.grantName || ""),
+    usesReaction: true,
+    prevReactionUsed: Boolean(comp.reactionUsed),
+    hasCompTe: Boolean(compTe),
+    prevCompTeReactionUsed: compTe ? Boolean(compTe.reactionUsed) : false,
+    prevCompTeReactionsSpent: compTe ? Math.max(0, Number(compTe.reactionsSpentThisRound) || 0) : 0,
+    poolOwner,
+    poolStorage,
+    resourceId,
+    limitedKey,
+    prevSpent,
+    amountSpent: amount
+  };
+
+  // Atomic commit
+  comp.reactionUsed = true;
+  if (compTe) {
+    compTe.reactionUsed = true;
+    compTe.reactionsSpentThisRound = Math.max(0, Number(compTe.reactionsSpentThisRound) || 0) + 1;
+  }
+  if (poolOwner === "owner" && resourceId && amount > 0) {
+    if (!_teIsPlainObj(nextSession.spent)) nextSession.spent = {};
+    nextSession.spent[resourceId] = prevSpent + amount;
+  } else if (poolOwner === "companion" && amount > 0) {
+    if (poolStorage === "comp.spent" && resourceId) {
+      if (!_teIsPlainObj(comp.spent)) comp.spent = {};
+      comp.spent[resourceId] = prevSpent + amount;
+    } else {
+      const k = limitedKey || resourceId;
+      if (k) {
+        if (!_teIsPlainObj(comp.limitedSpent)) comp.limitedSpent = {};
+        comp.limitedSpent[k] = prevSpent + amount;
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    session: nextSession,
+    receipt,
+    boost,
+    ...(nextCompTeMap ? { companionTurnEconomyById: nextCompTeMap } : {})
+  };
+}
+
+function refundCompanionOnPowerCastBoostPure(session, receipt, opts = {}) {
+  const o = opts && typeof opts === "object" ? opts : {};
+  const nextSession = o.mutateInPlace ? (session || {}) : _teClone(session || {});
+  const nextCompTeMap = _teIsPlainObj(o.companionTurnEconomyById)
+    ? (o.mutateInPlace ? o.companionTurnEconomyById : _teClone(o.companionTurnEconomyById))
+    : null;
+  const effOpts = nextCompTeMap ? { ...o, companionTurnEconomyById: nextCompTeMap } : o;
+  if (!session || !receipt || typeof receipt !== "object" || !receipt.applied) {
+    return {
+      ok: false,
+      reason: "Missing or unapplied receipt",
+      session: nextSession,
+      refunded: false,
+      ...(nextCompTeMap ? { companionTurnEconomyById: nextCompTeMap } : {})
+    };
+  }
+  if (receipt.refunded) {
+    return {
+      ok: false,
+      reason: "Receipt already refunded",
+      session: nextSession,
+      refunded: false,
+      ...(nextCompTeMap ? { companionTurnEconomyById: nextCompTeMap } : {})
+    };
+  }
+
+  const comp = Array.isArray(nextSession.companions)
+    ? nextSession.companions.find(c => c && String(c.id) === String(receipt.companionId))
+    : null;
+  if (comp) {
+    comp.reactionUsed = Boolean(receipt.prevReactionUsed);
+    const compTe = _teCompGetTurnEconomy(comp, nextSession, effOpts);
+    if (receipt.hasCompTe && compTe) {
+      compTe.reactionUsed = Boolean(receipt.prevCompTeReactionUsed);
+      compTe.reactionsSpentThisRound = Math.max(0, Number(receipt.prevCompTeReactionsSpent) || 0);
+    }
+  }
+
+  if (receipt.amountSpent > 0) {
+    if (receipt.poolOwner === "owner" && receipt.resourceId) {
+      if (!_teIsPlainObj(nextSession.spent)) nextSession.spent = {};
+      if (receipt.prevSpent > 0) nextSession.spent[receipt.resourceId] = receipt.prevSpent;
+      else delete nextSession.spent[receipt.resourceId];
+    } else if (receipt.poolOwner === "companion" && comp) {
+      if (receipt.poolStorage === "comp.spent" && receipt.resourceId) {
+        if (!_teIsPlainObj(comp.spent)) comp.spent = {};
+        if (receipt.prevSpent > 0) comp.spent[receipt.resourceId] = receipt.prevSpent;
+        else delete comp.spent[receipt.resourceId];
+      } else {
+        const k = receipt.limitedKey || receipt.resourceId;
+        if (k) {
+          if (!_teIsPlainObj(comp.limitedSpent)) comp.limitedSpent = {};
+          if (receipt.prevSpent > 0) comp.limitedSpent[k] = receipt.prevSpent;
+          else delete comp.limitedSpent[k];
+        }
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    session: nextSession,
+    refunded: true,
+    receipt: { ...receipt, refunded: true },
+    ...(nextCompTeMap ? { companionTurnEconomyById: nextCompTeMap } : {})
+  };
+}

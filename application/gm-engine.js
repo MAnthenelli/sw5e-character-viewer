@@ -6956,6 +6956,18 @@ function createGmCastActorAdapter(combatantId, opts = {}) {
   if (!enc || !Array.isArray(enc.combatants)) return null;
   return enc.combatants.find(c => c.id === cid) || null;
  };
+ const collectCompanionTeMap = (enc, actorComb) => {
+  if (!enc || !Array.isArray(enc.combatants)) return null;
+  const map = {};
+  let count = 0;
+  for (const c of enc.combatants) {
+   if (!c || c.kind !== "linked-companion" || !c.companionId || !c.turnEconomy) continue;
+   if (actorComb?.slotId && c.slotId && c.slotId !== actorComb.slotId) continue;
+   map[String(c.companionId)] = c.turnEconomy;
+   count++;
+  }
+  return count ? map : null;
+ };
  return {
   combatantId: cid,
   encounterId,
@@ -6971,6 +6983,11 @@ function createGmCastActorAdapter(combatantId, opts = {}) {
   getTurnEconomy() {
    const c = getCombatant();
    return c ? resolveGmTurnActionEconomy(c) : null;
+  },
+  getCompanionTurnEconomyById() {
+   const enc = _gmEngineResolveEncounter(encounterId);
+   const c = enc && Array.isArray(enc.combatants) ? (enc.combatants.find(x => x.id === cid) || null) : null;
+   return collectCompanionTeMap(enc, c);
   },
   canUseActionZone(zone, extraOpts = {}) {
    const c = getCombatant();
@@ -6994,7 +7011,8 @@ function createGmCastActorAdapter(combatantId, opts = {}) {
      if (!gate.allowed) return draft;
     }
     const prevSnap = _gmSnapshotDirectSessionState(target, actorSess);
-    mutator(actorSess, evalCtx.profile);
+    const compTeMap = collectCompanionTeMap(draft, target);
+    mutator(actorSess, evalCtx.profile, compTeMap ? { companionTurnEconomyById: compTeMap } : null);
     const reconciled = _gmReconcileDirectSessionMutation(draft, cid, actorSess, prevSnap);
     lastBrokenNotice = reconciled.brokenNotice || "";
     const outEnc = reconciled.encounter || draft;
@@ -7034,8 +7052,12 @@ function createGmCastActorAdapter(combatantId, opts = {}) {
     const castTurnSlot = (opts.skipTurnSlotSpend === true || (actionSpec && actionSpec.spendTurnSlot === false))
      ? null
      : _gmResolveCastTurnSlot(actionSpec, opts);
+    const compTeMap = collectCompanionTeMap(draft, actor);
+    const wrappedMutator = compTeMap
+     ? (nextSess, prof) => mutator(nextSess, prof, { companionTurnEconomyById: compTeMap })
+     : mutator;
     const actorSpend = Object.assign({}, (actionSpec && actionSpec.actorSpend) || {}, {
-     castMutator: mutator,
+     castMutator: wrappedMutator,
      castProfile: evalCtx.profile,
      isPowerCast: true,
      ...(opts.commitDeferredReadiedAction === true ? { commitDeferredReadiedAction: true } : {}),

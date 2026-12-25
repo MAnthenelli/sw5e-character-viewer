@@ -10,9 +10,9 @@ const SW5E_GM_DEMO_ENCOUNTERS = Object.freeze([
   Object.freeze({
     id: "petranaki-arena",
     name: "Petranaki Arena",
-    subtitle: "Geonosis Execution Arena · Level 5 Party vs. 3 Beasts + 4 CIS Waves",
-    description: "Padmé Amidala, Anakin Skywalker, and Obi-Wan Kenobi face the nexu, reek, and acklay in the Geonosian arena with four staged reinforcement waves.",
-    heroSummary: "3 Level 5 Heroes (Padmé, Anakin, Obi-Wan)",
+    subtitle: "Geonosis Execution Arena · Lv 5 Party PC + 3 Unarmed Restrained Allies vs. 3 Beasts + 4 CIS Waves",
+    description: "Placeholder Level 5 Party PC Beans McQueen enters alongside unarmed, restrained allies Padmé Amidala, Anakin Skywalker, and Obi-Wan Kenobi against the nexu, reek, and acklay with four staged CIS reinforcement waves.",
+    heroSummary: "1 Party PC (Beans McQueen, Lv 5) + 3 Unarmed Restrained Allies (Padmé, Anakin, Obi-Wan)",
     enemySummary: "3 Arena Beasts (CR 5–8) + 4 Staged Waves",
     portraitUrl: "assets/artwork/monsters/acklay-adult.webp",
     portraitAlt: "Petranaki Arena acklay portrait",
@@ -125,14 +125,6 @@ const _SW5E_GM_DEMO_HERO_SPECS = Object.freeze({
         "Rally"
       ]),
       equipment: Object.freeze([
-        Object.freeze({
-          id: "demo-padme-blaster",
-          name: "Blaster pistol",
-          customName: "ELG-3A Royal Blaster Pistol",
-          category: "Weapon",
-          equipped: true,
-          quantity: 1
-        }),
         Object.freeze({
           id: "demo-padme-armor",
           name: "Combat suit",
@@ -269,14 +261,6 @@ const _SW5E_GM_DEMO_HERO_SPECS = Object.freeze({
       ]),
       equipment: Object.freeze([
         Object.freeze({
-          id: "demo-anakin-saber",
-          name: "Lightsaber",
-          customName: "Anakin's Blue Lightsaber",
-          category: "Weapon",
-          equipped: true,
-          quantity: 1
-        }),
-        Object.freeze({
           id: "demo-anakin-armor",
           name: "Combat suit",
           category: "Armor",
@@ -405,14 +389,6 @@ const _SW5E_GM_DEMO_HERO_SPECS = Object.freeze({
       ]),
       equipment: Object.freeze([
         Object.freeze({
-          id: "demo-obiwan-saber",
-          name: "Lightsaber",
-          customName: "Obi-Wan's Lightsaber",
-          category: "Weapon",
-          equipped: true,
-          quantity: 1
-        }),
-        Object.freeze({
           id: "demo-obiwan-armor",
           name: "Combat suit",
           category: "Armor",
@@ -469,6 +445,22 @@ function _buildDemoInlineHeroCombatant(heroKey, initiative) {
   if (!spec) return null;
   const rawProfile = _demoClone(spec.profile);
   const seed = _demoClone(spec.session);
+  const restrainedEntry = typeof conditionEntry === "function"
+    ? conditionEntry("Restrained", 1, false, {
+        id: "demo-restrained-" + heroKey,
+        isCondition: true,
+        note: "Chained to execution pillar",
+        persistent: true
+      })
+    : {
+        id: "demo-restrained-" + heroKey,
+        name: "Restrained",
+        value: 1,
+        context: false,
+        isCondition: true,
+        note: "Chained to execution pillar",
+        persistent: true
+      };
   const rawSession = Object.assign({}, seed, {
     feats: (rawProfile.feats || []).map(f => Object.assign({}, f)),
     classOptions: (rawProfile.classOptions || []).slice(),
@@ -478,6 +470,7 @@ function _buildDemoInlineHeroCombatant(heroKey, initiative) {
     forcePowers: (rawProfile.forcePowers || []).slice(),
     techPowers: (rawProfile.techPowers || []).slice(),
     equipped: (rawProfile.equipment || []).map(e => Object.assign({}, e)),
+    effects: [restrainedEntry],
     portrait: Object.assign({
       source: "artwork",
       shape: "circle"
@@ -499,7 +492,7 @@ function _buildDemoInlineHeroCombatant(heroKey, initiative) {
     detached: true,
     isDemoEphemeral: true,
     name: spec.name,
-    side: "party",
+    side: "ally",
     level: profile.level,
     initiative,
     staged: false,
@@ -596,7 +589,29 @@ function buildGmDemoEncounter(demoId = "petranaki-arena") {
   ];
 
   const combatants = [
-    // Active Party (3 Level 5 Heroes)
+    // Active Party (Placeholder Level 5 PC)
+    {
+      id: "demo-petranaki-beans-mcqueen",
+      kind: "placeholder",
+      isDemoEphemeral: true,
+      name: "Beans McQueen",
+      side: "party",
+      level: 5,
+      ac: 15,
+      hp: 40,
+      maxHp: 40,
+      tempHp: 0,
+      dexScore: 14,
+      initiativeMod: 2,
+      initiative: null,
+      passivePerception: 12,
+      waveId: null,
+      staged: false,
+      defeated: false,
+      notes: "Placeholder Level 5 Party PC — replace with your table's party or start combat right away."
+    },
+
+    // Active Allies (3 Unarmed, Restrained Level 5 Heroes)
     _buildDemoInlineHeroCombatant("padme", null),
     _buildDemoInlineHeroCombatant("anakin", null),
     _buildDemoInlineHeroCombatant("obiwan", null),

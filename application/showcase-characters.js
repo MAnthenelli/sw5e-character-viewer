@@ -1548,7 +1548,7 @@ const SW5E_SHOWCASE_ENCOUNTER_SPECS = Object.freeze({
   "petranaki-arena": Object.freeze({
     id: "petranaki-arena",
     name: "Petranaki Arena",
-    subtitle: "Geonosis Execution Arena · Level 5 Party vs. 3 Beasts + 4 CIS Waves",
+    subtitle: "Geonosis Execution Arena · Lv 5 Party PC + 3 Unarmed Restrained Allies vs. 3 Beasts + 4 CIS Waves",
     portraitUrl: "assets/artwork/monsters/acklay-adult.webp",
     portraitAlt: "Petranaki Arena acklay portrait",
     portraitFocalX: 50,

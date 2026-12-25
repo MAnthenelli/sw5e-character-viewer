@@ -1752,6 +1752,10 @@ function _renderSoloRosterRow(enc, c) {
   }, "Side: " + sideLabel);
   sideBtn.addEventListener("click", () => {
     _gmRosterUi.editingSideKey = editingSide ? "" : rowKey;
+    if (!editingSide && _gmRosterUi.reconcilingDetachedId === c.id) {
+      _gmRosterUi.reconcilingDetachedId = "";
+      _gmRosterUi.reconcileSearch = "";
+    }
     if (typeof renderGmWorkspace === "function") renderGmWorkspace();
   });
   actions.push(sideBtn);
@@ -1892,6 +1896,9 @@ function _renderSoloRosterRow(enc, c) {
       linkLibBtn.addEventListener("click", () => {
         _gmRosterUi.reconcilingDetachedId = reconcilingDetached ? "" : c.id;
         _gmRosterUi.reconcileSearch = "";
+        if (!reconcilingDetached && _gmRosterUi.editingSideKey === rowKey) {
+          _gmRosterUi.editingSideKey = "";
+        }
         if (typeof renderGmWorkspace === "function") renderGmWorkspace();
       });
       recoveryBtns.push(linkLibBtn);

@@ -20,9 +20,6 @@ const SW5E_QR_VENDOR_DECODER_SRC = "application/vendor/jsqr.js";
 const SW5E_QR_PROFILE_DROP_KEYS = Object.freeze([
   "scores",
   "training",
-  "baseTraining",
-  "speciesTraits",
-  "backgroundFeature",
   "archetypeFlavor",
   "warnings",
   "hitDie",
@@ -43,6 +40,13 @@ const SW5E_QR_SESSION_UI_DROP_KEYS = Object.freeze([
   "factionSymbol",
   "portraitDataUrl",
   "portrait"
+]);
+
+const SW5E_QR_STANDARD_SKILLS = Object.freeze([
+  "Acrobatics", "Animal Handling", "Athletics", "Deception", "Insight",
+  "Intimidation", "Investigation", "Lore", "Medicine", "Nature",
+  "Perception", "Performance", "Persuasion", "Piloting", "Sleight of Hand",
+  "Stealth", "Survival", "Technology"
 ]);
 
 let _sw5eQrEncoderLoadPromise = null;
@@ -161,8 +165,24 @@ function _qrUnwrapCharacter(input) {
 /** @returns {any[]} */
 function _qrGetStatblockCatalog() {
   const g = _qrGetGlobal();
-  if (Array.isArray(g.SW5E_STATBLOCKS)) return g.SW5E_STATBLOCKS;
-  if (g.SW5E_STATBLOCKS && Array.isArray(g.SW5E_STATBLOCKS.entries)) return g.SW5E_STATBLOCKS.entries;
+  const raw = typeof SW5E_STATBLOCKS !== "undefined" ? SW5E_STATBLOCKS : g.SW5E_STATBLOCKS;
+  if (Array.isArray(raw)) return raw;
+  if (raw && Array.isArray(raw.entries)) return raw.entries;
+  return [];
+}
+
+/** @returns {any[]} */
+function _qrGetCompanionTraitsCatalog() {
+  const g = _qrGetGlobal();
+  const raw = typeof SW5E_COMPANION_TRAITS !== "undefined" ? SW5E_COMPANION_TRAITS : g.SW5E_COMPANION_TRAITS;
+  if (Array.isArray(raw)) return raw;
+  if (raw && typeof raw === "object") {
+    const out = [];
+    for (const list of Object.values(raw)) {
+      if (Array.isArray(list)) out.push(...list);
+    }
+    return out;
+  }
   return [];
 }
 
@@ -185,6 +205,85 @@ function _qrFindCatalogStatblock(comp) {
     const lower = targetName.toLowerCase();
     const byName = catalog.find(sb => sb && typeof sb.name === "string" && sb.name.toLowerCase() === lower);
     if (byName) return byName;
+  }
+  return null;
+}
+
+/** @param {string} traitId @param {string} [kind] @returns {any} */
+function _qrFindCatalogCompanionTrait(traitId, kind) {
+  if (!traitId) return null;
+  const g = _qrGetGlobal();
+  if (typeof g.findCompanionTrait === "function") {
+    const hit = g.findCompanionTrait(traitId, kind || "");
+    if (hit) return hit;
+  }
+  const list = _qrGetCompanionTraitsCatalog();
+  if (!list.length) return null;
+  if (kind) {
+    const exact = list.find(t => t && t.id === traitId && (!t.nature || t.nature === kind));
+    if (exact) return exact;
+  }
+  return list.find(t => t && t.id === traitId) || null;
+}
+
+/** @param {any} trait @returns {any} */
+function _qrBuildCompanionTraitSnapshot(trait) {
+  if (!trait || !trait.id) return null;
+  return {
+    id: trait.id,
+    name: trait.name,
+    nature: trait.nature,
+    category: trait.category || "",
+    source: trait.source || "Expanded Content",
+    summary: trait.summary || "",
+    text: trait.text || "",
+    effects: Array.isArray(trait.effects) ? _qrClone(trait.effects) : [],
+    ...(trait.choiceSpec ? { choiceSpec: _qrClone(trait.choiceSpec) } : {}),
+    ...(trait.sizeStep ? { sizeStep: _qrClone(trait.sizeStep) } : {}),
+    ...(trait.hitDieStepUp ? { hitDieStepUp: true } : {})
+  };
+}
+
+/** @param {any} comp @returns {any} */
+function _qrBuildTemplateGrantFromCompanion(comp) {
+  const sbName = (_qrIsPlainObject(comp.statblock) && typeof comp.statblock.name === "string" && comp.statblock.name.trim())
+    ? comp.statblock.name.trim()
+    : (typeof comp.statblockName === "string" && comp.statblockName.trim() ? comp.statblockName.trim() : comp.name);
+  return {
+    kind: comp.kind || "custom",
+    name: sbName || "Companion",
+    hitDieSize: comp.hitDieSize,
+    acMode: comp.acMode,
+    extraTraits: comp.extraTraits,
+    bondRadius: comp.bondRadius,
+    telepathyRange: comp.telepathyRange,
+    overPbPenalty: comp.overPbPenalty,
+    sourceName: comp.grantSource || "",
+    scalingNote: comp.grantScalingNote || ""
+  };
+}
+
+/** @param {any} comp @param {any} profile @param {any} session @returns {any} */
+function _qrBuildMatchingGrantTemplate(comp, profile, session) {
+  const g = _qrGetGlobal();
+  if (typeof g.buildCompanionTemplateFromGrant !== "function") return null;
+  if (typeof g.resolvePcCompanionGrants === "function") {
+    const grants = g.resolvePcCompanionGrants(profile, session);
+    if (Array.isArray(grants) && grants.length) {
+      const match = grants.find(gr =>
+        gr &&
+        (!comp.kind || gr.kind === comp.kind) &&
+        (!comp.grantSource || gr.sourceName === comp.grantSource)
+      ) || grants.find(gr => gr && comp.kind && gr.kind === comp.kind);
+      if (match) {
+        const tpl = g.buildCompanionTemplateFromGrant(match, profile, session);
+        if (tpl && _qrIsPlainObject(tpl.statblock)) return tpl;
+      }
+    }
+  }
+  if (comp.sourceType === "template" || comp.sourceType === "grant") {
+    const tpl = g.buildCompanionTemplateFromGrant(_qrBuildTemplateGrantFromCompanion(comp), profile, session);
+    if (tpl && _qrIsPlainObject(tpl.statblock)) return tpl;
   }
   return null;
 }
@@ -220,6 +319,51 @@ function compactCharacterForQr(input) {
   for (const k of SW5E_QR_PROFILE_DROP_KEYS) {
     if (k in p) delete p[k];
   }
+  const g = _qrGetGlobal();
+  // Conditionally strip speciesTraits / backgroundFeature ONLY when rebuildable identically from catalogs
+  if ("speciesTraits" in p && typeof g.speciesRecord === "function" && p.species) {
+    const spRec = g.speciesRecord(p.species);
+    let rebuiltTraits = null;
+    if (spRec && Array.isArray(spRec.traits)) {
+      const baseTraits = spRec.traits.map(t => t && t.name).filter(Boolean);
+      if (p.speciesHalfHumanParent && typeof g.resolveHalfHumanHeritageSpec === "function") {
+        const hh = g.resolveHalfHumanHeritageSpec(spRec, p.speciesHalfHumanParent);
+        if (hh && hh.inheritedTraitLabel && !baseTraits.some(t => String(t).toLowerCase() === String(hh.inheritedTraitLabel).toLowerCase())) {
+          baseTraits.push(hh.inheritedTraitLabel);
+        }
+      }
+      rebuiltTraits = baseTraits;
+    }
+    if (rebuiltTraits && _qrDeepEqual(p.speciesTraits, rebuiltTraits)) {
+      delete p.speciesTraits;
+    }
+  }
+  if ("backgroundFeature" in p && typeof g.backgroundRecord === "function" && p.background) {
+    const bgRec = g.backgroundRecord(p.background);
+    const rebuiltBgFeat = (bgRec && bgRec.featureName)
+      ? { name: bgRec.featureName, text: bgRec.featureText || "" }
+      : null;
+    if (rebuiltBgFeat && _qrDeepEqual(p.backgroundFeature, rebuiltBgFeat)) {
+      delete p.backgroundFeature;
+    }
+  }
+
+  // Compact baseTraining: omit zero-valued standard skill entries and tag _zbt for lossless restore
+  if (_qrIsPlainObject(p.baseTraining)) {
+    const sparseTraining = {};
+    let strippedZeros = false;
+    for (const [sk, val] of Object.entries(p.baseTraining)) {
+      if (val === 0 && SW5E_QR_STANDARD_SKILLS.includes(sk)) {
+        strippedZeros = true;
+      } else {
+        sparseTraining[sk] = val;
+      }
+    }
+    if (strippedZeros) {
+      p.baseTraining = sparseTraining;
+      p._zbt = 1;
+    }
+  }
 
   // Per-class derived keys (preserve .levels and unknown future keys)
   if (Array.isArray(p.classes)) {
@@ -234,12 +378,10 @@ function compactCharacterForQr(input) {
       if (p.className === p.classes[0].name) delete p.className;
       const totalLevel = p.classes.reduce((sum, c) => sum + (Number(c && c.levels) || 0), 0);
       if (totalLevel > 0 && Number(p.level) === totalLevel) delete p.level;
-      if (!p.approach || p.approach === p.classes[0].archetype) delete p.approach;
     }
   }
 
   // 2. Build fresh session defaults baseline
-  const g = _qrGetGlobal();
   const defaultSession = typeof g.applySharedSessionDefaults === "function"
     ? g.applySharedSessionDefaults({})
     : {};
@@ -274,6 +416,25 @@ function compactCharacterForQr(input) {
         const comp = { ...rawComp };
         delete comp.portraitDataUrl;
         delete comp.portrait;
+        // Strip rebuildable catalog companion trait snapshots (preserve custom/renamed snapshots)
+        if (_qrIsPlainObject(comp.selectedTraitSnapshots)) {
+          const keptSnaps = {};
+          for (const [tid, snap] of Object.entries(comp.selectedTraitSnapshots)) {
+            const catTrait = _qrFindCatalogCompanionTrait(tid, comp.kind);
+            const builtSnap = catTrait ? _qrBuildCompanionTraitSnapshot(catTrait) : null;
+            const isCatalogMatch = Boolean(
+              builtSnap && _qrIsPlainObject(snap) && _qrDeepEqual(snap, builtSnap)
+            );
+            if (!isCatalogMatch) {
+              keptSnaps[tid] = snap;
+            }
+          }
+          if (Object.keys(keptSnaps).length === 0) {
+            delete comp.selectedTraitSnapshots;
+          } else {
+            comp.selectedTraitSnapshots = keptSnaps;
+          }
+        }
         const catalogSb = _qrFindCatalogStatblock(comp);
         if (catalogSb) {
           if (!comp.statblockId && typeof catalogSb.id === "string" && catalogSb.id.trim()) {
@@ -292,6 +453,16 @@ function compactCharacterForQr(input) {
             }
           }
           if (rebuildable) {
+            delete comp.statblock;
+            delete comp.baseStatblock;
+            delete comp.rawStatblock;
+          }
+        } else if (_qrIsPlainObject(comp.statblock)) {
+          const rebuiltTpl = _qrBuildMatchingGrantTemplate(comp, charObj.profile, charObj.session);
+          if (rebuiltTpl && _qrIsPlainObject(rebuiltTpl.statblock) && _qrDeepEqual(comp.statblock, rebuiltTpl.statblock)) {
+            if (!comp.statblockName && typeof comp.statblock.name === "string" && comp.statblock.name.trim()) {
+              comp.statblockName = comp.statblock.name.trim();
+            }
             delete comp.statblock;
             delete comp.baseStatblock;
             delete comp.rawStatblock;
@@ -316,6 +487,19 @@ function expandCharacterFromQr(compact) {
   }
   const profile = _qrClone(compact.p);
   const session = _qrClone(compact.s);
+  if (profile._zbt) {
+    delete profile._zbt;
+    if (_qrIsPlainObject(profile.baseTraining)) {
+      const restored = {};
+      for (const sk of SW5E_QR_STANDARD_SKILLS) {
+        restored[sk] = Object.prototype.hasOwnProperty.call(profile.baseTraining, sk) ? profile.baseTraining[sk] : 0;
+      }
+      for (const [sk, val] of Object.entries(profile.baseTraining)) {
+        if (!Object.prototype.hasOwnProperty.call(restored, sk)) restored[sk] = val;
+      }
+      profile.baseTraining = restored;
+    }
+  }
 
   // Restore session.feats duplicate if omitted on encode
   if (!Object.prototype.hasOwnProperty.call(session, "feats") && Array.isArray(profile.selectedFeats)) {
@@ -325,14 +509,66 @@ function expandCharacterFromQr(compact) {
   const g = _qrGetGlobal();
   const pcLevel = _qrComputeTotalLevel(profile);
 
-  // Rebuild companions whose statblocks were stripped
-  if (Array.isArray(session.companions)) {
+  if (typeof g.applySharedSessionDefaults === "function") {
+    g.applySharedSessionDefaults(session);
+  }
+  // Reconstruct stripped speciesTraits and backgroundFeature from catalogs before normalization
+  if (!profile.isStatblock && profile.speciesTraits === undefined && profile.species && typeof g.speciesRecord === "function") {
+    const sp = g.speciesRecord(profile.species);
+    if (sp && Array.isArray(sp.traits)) {
+      const baseTraits = sp.traits.map(t => t && t.name).filter(Boolean);
+      if (profile.speciesHalfHumanParent && typeof g.resolveHalfHumanHeritageSpec === "function") {
+        const hh = g.resolveHalfHumanHeritageSpec(sp, profile.speciesHalfHumanParent);
+        if (hh && hh.inheritedTraitLabel && !baseTraits.some(t => String(t).toLowerCase() === String(hh.inheritedTraitLabel).toLowerCase())) {
+          baseTraits.push(hh.inheritedTraitLabel);
+        }
+      }
+      profile.speciesTraits = baseTraits;
+    }
+  }
+  if (!profile.isStatblock && profile.backgroundFeature === undefined && profile.background && typeof g.backgroundRecord === "function") {
+    const bg = g.backgroundRecord(profile.background);
+    if (bg) {
+      profile.backgroundFeature = bg.featureName ? { name: bg.featureName, text: bg.featureText || "" } : null;
+    }
+  }
+  const character = { profile, session };
+  if (typeof g.normalizeLoadedCharacter === "function") {
+    g.normalizeLoadedCharacter(character);
+  }
+
+  // Rebuild companions whose statblocks or trait snapshots were stripped (after profile hydration)
+  if (Array.isArray(session.companions) && session.companions.length) {
+    let rebuiltAny = false;
     session.companions = session.companions.map(rawComp => {
       if (!_qrIsPlainObject(rawComp)) return rawComp;
       const kept = _qrClone(rawComp);
+      // Restore catalog trait snapshots for selectedTraits when omitted
+      if (Array.isArray(kept.selectedTraits) && kept.selectedTraits.length) {
+        if (!_qrIsPlainObject(kept.selectedTraitSnapshots)) kept.selectedTraitSnapshots = {};
+        for (const tid of kept.selectedTraits) {
+          if (tid && !Object.prototype.hasOwnProperty.call(kept.selectedTraitSnapshots, tid)) {
+            const catTrait = _qrFindCatalogCompanionTrait(tid, kept.kind);
+            const snap = catTrait ? _qrBuildCompanionTraitSnapshot(catTrait) : null;
+            if (snap) {
+              kept.selectedTraitSnapshots[tid] = snap;
+              rebuiltAny = true;
+            }
+          }
+        }
+      }
       if (_qrIsPlainObject(kept.statblock)) return kept;
       const catalogSb = _qrFindCatalogStatblock(kept);
-      if (!catalogSb) return kept;
+      if (!catalogSb) {
+        const rebuiltTpl = _qrBuildMatchingGrantTemplate(kept, profile, session);
+        if (rebuiltTpl && _qrIsPlainObject(rebuiltTpl.statblock)) {
+          kept.statblock = _qrClone(rebuiltTpl.statblock);
+          rebuiltAny = true;
+          return kept;
+        }
+        return kept;
+      }
+      rebuiltAny = true;
       if (typeof g.createCompanionRecord === "function") {
         const rebuilt = g.createCompanionRecord(catalogSb, {
           ...kept,
@@ -352,14 +588,9 @@ function expandCharacterFromQr(compact) {
       kept.statblock = _qrClone(catalogSb);
       return kept;
     });
-  }
-
-  if (typeof g.applySharedSessionDefaults === "function") {
-    g.applySharedSessionDefaults(session);
-  }
-  const character = { profile, session };
-  if (typeof g.normalizeLoadedCharacter === "function") {
-    g.normalizeLoadedCharacter(character);
+    if (rebuiltAny && typeof g.normalizeLoadedCharacter === "function") {
+      g.normalizeLoadedCharacter(character);
+    }
   }
   return { ok: true, character };
 }
@@ -503,18 +734,33 @@ async function decodeCharacterFromQrBytes(inputBytes) {
   if (parsed.format === "sw5e-gm-encounter" || Array.isArray(parsed.combatants)) {
     return { ok: false, reason: "unsupported-payload" };
   }
-  // Hydrate lazy statblocks catalog + companions module when decoded companions require statblock rebuild
-  if (Array.isArray(parsed.s.companions) && parsed.s.companions.some(c => _qrIsPlainObject(c) && !_qrIsPlainObject(c.statblock))) {
+  // Hydrate lazy catalogs (species/backgrounds/classes/archetypes/statblocks/companionTraits) + companions module before expansion
+  {
     const g = _qrGetGlobal();
     try {
-      if (_qrGetStatblockCatalog().length === 0) {
-        if (typeof g.ensureCatalogsLoaded === "function") {
-          await g.ensureCatalogsLoaded(["statblocks"]);
-        } else if (typeof g.loadLazyScript === "function") {
+      const reqSession = (!Object.prototype.hasOwnProperty.call(parsed.s, "feats") && Array.isArray(parsed.p.selectedFeats))
+        ? { ...parsed.s, feats: parsed.p.selectedFeats }
+        : parsed.s;
+      const reqCats = typeof g.requiredCatalogsForCharacter === "function"
+        ? g.requiredCatalogsForCharacter({ profile: parsed.p, session: reqSession })
+        : [];
+      const comps = Array.isArray(parsed.s.companions) ? parsed.s.companions : [];
+      const needCompStatblock = comps.some(c => _qrIsPlainObject(c) && !_qrIsPlainObject(c.statblock));
+      const needCompTraits = comps.some(c => _qrIsPlainObject(c) && Array.isArray(c.selectedTraits) && c.selectedTraits.length > 0);
+      const toLoad = new Set(reqCats);
+      if (needCompStatblock) toLoad.add("statblocks");
+      if (needCompTraits) toLoad.add("companionTraits");
+      if (toLoad.size > 0 && typeof g.ensureLazyCatalogs === "function") {
+        await g.ensureLazyCatalogs([...toLoad]);
+      } else {
+        if (needCompStatblock && _qrGetStatblockCatalog().length === 0 && typeof g.loadLazyScript === "function") {
           await g.loadLazyScript("catalogs/statblocks.js");
         }
+        if (needCompTraits && _qrGetCompanionTraitsCatalog().length === 0 && typeof g.loadLazyScript === "function") {
+          await g.loadLazyScript("catalogs/companion-traits.js");
+        }
       }
-      if (typeof g.createCompanionRecord !== "function" && typeof g.loadLazyScript === "function") {
+      if ((needCompStatblock || needCompTraits) && typeof g.createCompanionRecord !== "function" && typeof g.loadLazyScript === "function") {
         await g.loadLazyScript("application/companions.js");
       }
     } catch {}

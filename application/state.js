@@ -1,4 +1,4 @@
-const SW5E_APP_VERSION = "v2341";
+const SW5E_APP_VERSION = "v2346";
 const storageKey = "sw5e-character-viewer:v1";
 const historyLimit = 30;
 const SAVE_DEBOUNCE_MS = 180;
@@ -2418,59 +2418,41 @@ function applySharedSessionDefaults(session) {
 function normalizeLoadedCharacter(character){
 if(!character?.profile || !character?.session)return null;
 const{profile,session}=character;
-if(!profile.baseScores)profile.baseScores={...(profile.scores ||{})};
-if(!Array.isArray(profile.classes)|| !profile.classes.length){
+if(!profile.baseScores)profile.baseScores={...(profile.scores||{})};
+if(!profile.scores||typeof profile.scores!=="object")profile.scores={...profile.baseScores};
+if(!Array.isArray(profile.classes)||!profile.classes.length){
 if(profile.className){
-const baseRec=typeof classRecord==="function"?classRecord(profile.className):null;
-profile.classes=[{
-name:profile.className,
-levels:Number(profile.level)|| 1,
-archetype:session.approach || profile.approach || "",
-hitDie:profile.hitDie || baseRec?.hitDie || 8,
-archetypeFlavor:profile.archetypeFlavor || baseRec?.archetypeFlavorName || "Archetype",
-isStarting:true
-}];
-}else{
-profile.classes=[];
-}
+const b=typeof classRecord==="function"?classRecord(profile.className):null;
+const c0={name:profile.className,levels:Number(profile.level)||1,archetype:session.approach||profile.approach||"",hitDie:profile.hitDie||b?.hitDie||8,archetypeFlavor:profile.archetypeFlavor||b?.archetypeFlavorName||"Archetype",isStarting:true};
+profile.classes=[c0];
+profile.hitDie=c0.hitDie;
+profile.archetypeFlavor=c0.archetypeFlavor;
+profile.level=Math.max(1,Math.min(20,Number(profile.level)||c0.levels||1));
+profile.proficiency=Math.floor((profile.level-1)/4)+2;
+}else profile.classes=[];
 }else if(!profile.isStatblock){
-const cleanedClasses=[];
-for(const rawC of profile.classes){
-if(!rawC || !rawC.name)continue;
-const cRec=typeof classRecord==="function"?classRecord(rawC.name):null;
-cleanedClasses.push({
-...rawC,
-name:cRec?.name || String(rawC.name).trim(),
-levels:Math.max(1,Math.round(Number(rawC.levels??rawC.level)|| 1)),
-hitDie:Number(rawC.hitDie || cRec?.hitDie)|| 8,
-archetypeFlavor:rawC.archetypeFlavor || cRec?.archetypeFlavorName || "Archetype",
-isStarting:Boolean(rawC.isStarting)
-});
+const cc=[];
+for(const rc of profile.classes){
+if(!rc||!rc.name)continue;
+const cr=typeof classRecord==="function"?classRecord(rc.name):null;
+cc.push({...rc,name:cr?.name||String(rc.name).trim(),levels:Math.max(1,Math.round(Number(rc.levels??rc.level)||1)),hitDie:Number(rc.hitDie||cr?.hitDie)||8,archetypeFlavor:rc.archetypeFlavor||cr?.archetypeFlavorName||"Archetype",isStarting:Boolean(rc.isStarting)});
 }
-if(cleanedClasses.length){
-let startIdx=cleanedClasses.findIndex(c=> c.isStarting);
-if(startIdx < 0)startIdx=0;
-const startingEntry=cleanedClasses.splice(startIdx,1)[0];
-startingEntry.isStarting=true;
-for(const sec of cleanedClasses)sec.isStarting=false;
-profile.classes=[startingEntry,...cleanedClasses];
-profile.className=startingEntry.name;
-profile.hitDie=startingEntry.hitDie;
-if(profile.archetypeFlavor !==undefined || profile.classes.length > 1){
-profile.archetypeFlavor=startingEntry.archetypeFlavor;
-}
-if(profile.classes.length > 1){
-const sumLevels=profile.classes.reduce((s,c)=> s + c.levels,0);
-profile.level=Math.max(1,Math.min(20,sumLevels));
-}else if(!Number.isFinite(Number(profile.level))|| Number(profile.level)< 1){
-profile.level=Math.max(1,Math.min(20,startingEntry.levels));
-}
-if(profile.proficiency !==undefined || profile.classes.length > 1){
-profile.proficiency=Math.floor((Math.max(1,Number(profile.level)|| 1)- 1)/ 4)+ 2;
+if(cc.length){
+const si=Math.max(0,cc.findIndex(c=>c.isStarting));
+const s0=cc.splice(si,1)[0];
+s0.isStarting=true;
+for(const sec of cc)sec.isStarting=false;
+profile.classes=[s0,...cc];
+profile.className=s0.name;
+profile.hitDie=s0.hitDie;
+profile.archetypeFlavor=s0.archetypeFlavor;
+if(profile.classes.length>1)profile.level=Math.max(1,Math.min(20,profile.classes.reduce((a,c)=>a+c.levels,0)));
+else if(!Number.isFinite(Number(profile.level))||Number(profile.level)<1)profile.level=Math.max(1,Math.min(20,s0.levels));
+profile.proficiency=Math.floor((Math.max(1,Number(profile.level)||1)-1)/4)+2;
 }
 }
-}
-if(!profile.baseTraining)profile.baseTraining={...(profile.training ||{})};
+if(!profile.baseTraining)profile.baseTraining={...(profile.training||{})};
+if(!profile.training||typeof profile.training!=="object")profile.training={...profile.baseTraining};
 if(!profile.explicitTraining)profile.explicitTraining={};
 profile.characteristics=normalizeCharacteristics(profile.characteristics);
 if(typeof profile.notes !=="string")profile.notes="";

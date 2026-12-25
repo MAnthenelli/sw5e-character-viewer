@@ -1385,6 +1385,26 @@ button.gmOvSideBtn.is-selected {
   min-width: 0;
 }
 
+.gmRosterRow > .gmInlineChoiceBar {
+  justify-content: flex-end;
+}
+
+.gmRosterRow > .gmInlineChoiceBar .gmSidePills {
+  justify-content: flex-end;
+}
+
+@media (max-width: 720px) {
+  .gmRosterRow > .gmInlineChoiceBar,
+  .gmRosterRow > .gmInlineChoiceBar .gmSidePills {
+    justify-content: flex-start;
+  }
+
+  .gmRosterRow > .gmInlineChoiceBar .gmFilterPill,
+  .gmRosterRow > .gmInlineChoiceBar .gmChoicePill {
+    min-height: 40px;
+  }
+}
+
 .gmSpawnCountInput {
   width: 56px;
   min-height: 32px;
@@ -12844,6 +12864,24 @@ tr.gmOvRow.is-gm-hidden {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+.gmRosterRow > .gmInlineChoiceBar.gmDetachedLinkBar {
+  align-items: flex-end;
+}
+
+.gmRosterRow > .gmInlineChoiceBar.gmDetachedLinkBar .gmDetachedLinkPills {
+  justify-content: flex-end;
+}
+
+@media (max-width: 720px) {
+  .gmRosterRow > .gmInlineChoiceBar.gmDetachedLinkBar {
+    align-items: flex-start;
+  }
+
+  .gmRosterRow > .gmInlineChoiceBar.gmDetachedLinkBar .gmDetachedLinkPills {
+    justify-content: flex-start;
+  }
 }
 
 .gmChoicePill.is-suggested {

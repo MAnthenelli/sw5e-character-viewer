@@ -1,5 +1,12 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix v2346 — v2346 (2026-12-24)
+
+- application/qr-transfer.js: replaced name-only companion selectedTraitSnapshots strip with strict _qrDeepEqual against catalog snapshot so customized trait fields survive QR roundtrip
+- application/qr-transfer.js: forwarded profile.selectedFeats via reqSession to requiredCatalogsForCharacter() in decodeCharacterFromQrBytes() so lazy feats/classOptions catalogs hydrate on QR decode
+- docs/pass-history.md: restored corrupted v2343->v2344 Steering DIGEST row version tag back to v2344 and appended Audit Hotfix v2346
+- tests/invariants/qr-transfer.cjs: removed conditional createShowcaseCharacter skip guard and locked regressions for custom companion trait snapshots, reqSession selectedFeats forwarding, and absent profile.approach parity
+
 ## Batch Audit v2337->v2340 + Audit Hotfix v2341 — v2341 (2026-12-24)
 
 - play-surface.js: clear death saves, knockedOut, and _lastInstantDeath when accepting prompted zero-HP stopper drop-to-1-HP

@@ -3547,7 +3547,8 @@ const SW5E_COMPANION_TRAITS = Object.freeze([
       {
         "type": "speed",
         "mode": "walk",
-        "jumpMultiplier": 2,
+        "longJumpMultiplier": 2,
+        "highJumpModMultiplier": 2,
         "note": "Long jump up to {strScore2x} ft; high jump {highJump2x} ft."
       }
     ]

@@ -376,6 +376,13 @@ function _ensurePreferencesModal() {
     '        </span>',
     '        <span id="prefShowRoutedModalBonusActionsState" class="appearanceToggleState" aria-hidden="true">Off</span>',
     '      </button>',
+    '      <button type="button" id="prefShowMovementOnlyGrantsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="false">',
+    '        <span class="appearanceToggleCopy">',
+    '          <span class="appearanceOptionTitle">Show movement-only grants</span>',
+    '          <span class="appearanceOptionSummary muted">Also list movement- and jump-only grants in Free Action and Bonus Action instead of showing them only in the Speed popover.</span>',
+    '        </span>',
+    '        <span id="prefShowMovementOnlyGrantsState" class="appearanceToggleState" aria-hidden="true">Off</span>',
+    '      </button>',
     '      <button type="button" id="prefHideConsumableActionsToggle" class="appearanceOptionBtn appearanceToggleRow" role="switch" aria-checked="true">',
     '        <span class="appearanceToggleCopy">',
     '          <span class="appearanceOptionTitle">Show consumable actions</span>',
@@ -697,6 +704,12 @@ function _ensurePreferencesModal() {
   dlg.querySelector("#prefShowRoutedModalBonusActionsToggle").addEventListener("click", () => {
     const cur = getShowRoutedModalBonusActions();
     setShowRoutedModalBonusActions(!cur);
+    renderPreferencesModal();
+  });
+
+  dlg.querySelector("#prefShowMovementOnlyGrantsToggle").addEventListener("click", () => {
+    const cur = getShowMovementOnlyGrants();
+    setShowMovementOnlyGrants(!cur);
     renderPreferencesModal();
   });
 
@@ -1727,6 +1740,16 @@ function _renderDisplayTab(dlg) {
   const showRoutedModalBonusActionsState = dlg.querySelector("#prefShowRoutedModalBonusActionsState");
   if (showRoutedModalBonusActionsState) {
     showRoutedModalBonusActionsState.textContent = showRoutedModalBonusActions ? "On" : "Off";
+  }
+  const showMovementOnlyGrants = getShowMovementOnlyGrants();
+  const showMovementOnlyGrantsToggle = dlg.querySelector("#prefShowMovementOnlyGrantsToggle");
+  if (showMovementOnlyGrantsToggle) {
+    showMovementOnlyGrantsToggle.setAttribute("aria-checked", String(showMovementOnlyGrants));
+    showMovementOnlyGrantsToggle.classList.toggle("is-selected", showMovementOnlyGrants);
+  }
+  const showMovementOnlyGrantsState = dlg.querySelector("#prefShowMovementOnlyGrantsState");
+  if (showMovementOnlyGrantsState) {
+    showMovementOnlyGrantsState.textContent = showMovementOnlyGrants ? "On" : "Off";
   }
   const hideConsumable = getHideConsumableActions();
   const showConsumable = !hideConsumable;

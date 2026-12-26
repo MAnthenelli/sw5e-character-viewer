@@ -897,6 +897,10 @@ function _showRoutedModalBonusActions() {
 return Boolean(getShowRoutedModalBonusActions());
 }
 
+function _showMovementOnlyGrants() {
+return Boolean(getShowMovementOnlyGrants());
+}
+
 function _buildRoutedWeaponModalBonusKeySet(profile, session) {
 const keys = new Set();
 if (_showRoutedModalBonusActions()) return keys;
@@ -4988,6 +4992,7 @@ const _pendingGrantedActions = resolveGrantedActions(profile, session);
 const _showRoutedFreeRiders = _showRoutedRidersInFreeAction();
 const _showRoutedModalReacts = _showRoutedModalReactions();
 const _showRoutedModalBonus = _showRoutedModalBonusActions();
+const _showMovementOnly = _showMovementOnlyGrants();
 const _interactiveGrantTitleKeys = new Set();
 for (const ga of _pendingGrantedActions) {
 if (!ga) continue;
@@ -5002,6 +5007,11 @@ if (ga.name) _interactiveGrantTitleKeys.add(normalizeName(ga.name));
 continue;
 }
 if (ga.routedBonusToWeaponModal && !_showRoutedModalBonus) {
+if (ga.canonicalKey) _interactiveGrantTitleKeys.add(ga.canonicalKey);
+if (ga.name) _interactiveGrantTitleKeys.add(normalizeName(ga.name));
+continue;
+}
+if (ga.movementOnlyGrant && !_showMovementOnly) {
 if (ga.canonicalKey) _interactiveGrantTitleKeys.add(ga.canonicalKey);
 if (ga.name) _interactiveGrantTitleKeys.add(normalizeName(ga.name));
 continue;
@@ -5022,6 +5032,7 @@ for (const [surf, targetNode] of zoneMap) {
 if (!targetNode) continue;
 for (const cn of resolveContextualNotes(profile, session, surf)) {
 if (targetNode === freeTarget && !_showRoutedFreeRiders && (cn.handledBy === "weaponModal" || cn.handledBy === "castDialog" || cn.handledBy === "saveModal" || cn.handledBy === "objectInteraction")) continue;
+if ((targetNode === freeTarget || targetNode === bonus) && !_showMovementOnly && cn.movementOnlyGrant) continue;
 if (_interactiveGrantTitleKeys.has(normalizeName(cn.title))) continue;
 if (animSuppressedEffects.has(normalizeName(cn.title))) continue;
 if (isStandalonePassiveRollFloorNote(cn, _allEffectsForRollFloor)) continue;
@@ -5085,6 +5096,7 @@ continue;
 if ((ga.routedToCastDialog || ga.routedToWeaponModal || ga.routedToSaveModal) && !_showRoutedFreeRiders) continue;
 if (ga.routedReactionToSaveModal && !_showRoutedModalReacts) continue;
 if (ga.routedBonusToWeaponModal && !_showRoutedModalBonus) continue;
+if (ga.movementOnlyGrant && !_showMovementOnly && (ga.zone === "special" || ga.zone === "free" || ga.zone === "bonus")) continue;
 const gaNorm = normalizeName(ga.name);
 if (!ga.grant?.toggleEffect?.name && (animSuppressedEffects.has(gaNorm) || animSuppressedEffects.has(normalizeName(ga.grant?.when?.activeEffect)))) continue;
 const ag = ga.grant;

@@ -8126,14 +8126,31 @@ function resolveGmCombatantLevel(combatant) {
 }
 function resolveGmCombatantCrXp(combatant) {
  if (!combatant || typeof combatant !== "object") {
-  return { cr: null, xp: null, hasRating: false };
+  return { cr: null, xp: null, hasRating: false, crMissing: false, crInferredFromLevel: null };
  }
- const sb = _resolveGmCombatantStatblockSource(combatant);
- const cr = normalizeGmCrString(
-  combatant.cr !== undefined && combatant.cr !== null && combatant.cr !== ""
-   ? combatant.cr
-   : (sb ? sb.cr : null)
- );
+ const resolvedActor = typeof resolveCombatantActor === "function" ? resolveCombatantActor(combatant) : null;
+ const sb = _resolveGmCombatantStatblockSource(combatant) ||
+  (resolvedActor && resolvedActor.profile && resolvedActor.profile.isStatblock ? resolvedActor.profile.statblock : null);
+ const sbCrMissing = Boolean(sb && sb.crMissing === true);
+ const sbInferredLevel = (sb && Number.isInteger(sb.crInferredFromLevel) && sb.crInferredFromLevel >= 1 && sb.crInferredFromLevel <= 20)
+  ? sb.crInferredFromLevel
+  : null;
+ const rawCombatantCr = combatant.cr !== undefined && combatant.cr !== null && combatant.cr !== ""
+  ? normalizeGmCrString(combatant.cr)
+  : null;
+ const rawSbCr = sb && sb.cr !== undefined && sb.cr !== null && sb.cr !== ""
+  ? normalizeGmCrString(sb.cr)
+  : null;
+ const hasManualCrOverride = rawCombatantCr !== null && (!sbCrMissing || (rawSbCr !== null && rawCombatantCr !== rawSbCr));
+ const hasManualXpOverride = combatant.xp !== undefined && combatant.xp !== null && combatant.xp !== "" &&
+  Number.isFinite(Number(combatant.xp)) && Math.trunc(Number(combatant.xp)) >= 0 &&
+  (!sbCrMissing || !sb || !Number.isFinite(Number(sb.xp)) || Math.trunc(Number(combatant.xp)) !== Math.trunc(Number(sb.xp)));
+
+ if (sbCrMissing && !sbInferredLevel && !hasManualCrOverride && !hasManualXpOverride) {
+  return { cr: null, xp: null, hasRating: false, crMissing: true, crInferredFromLevel: null };
+ }
+
+ const cr = rawCombatantCr !== null ? rawCombatantCr : rawSbCr;
  let xp = null;
  if (combatant.xp !== undefined && combatant.xp !== null && combatant.xp !== "" && Number.isFinite(Number(combatant.xp))) {
   const n = Math.trunc(Number(combatant.xp));
@@ -8146,7 +8163,14 @@ function resolveGmCombatantCrXp(combatant) {
  if (xp === null && cr !== null) {
   xp = gmXpForCr(cr);
  }
- return { cr, xp, hasRating: cr !== null || xp !== null };
+ const effectiveMissing = sbCrMissing && !hasManualCrOverride && !hasManualXpOverride;
+ return {
+  cr,
+  xp,
+  hasRating: cr !== null || xp !== null,
+  crMissing: effectiveMissing,
+  crInferredFromLevel: effectiveMissing ? sbInferredLevel : null
+ };
 }
 function gmEncounterMultiplier(enemyCount, partySize = 4) {
  const count = Number.isFinite(Number(enemyCount)) ? Math.max(0, Math.trunc(Number(enemyCount))) : 0;
@@ -8222,6 +8246,8 @@ function evaluateGmEncounterDifficulty(encounter, opts = {}) {
  let ratedEnemyCount = 0;
  let rawXp = 0;
  const unratedEnemies = [];
+ const missingCrEnemies = [];
+ const inferredCrEnemies = [];
  const groupMap = new Map();
  for (const c of combatants) {
   if (!c || typeof c !== "object") continue;
@@ -8254,7 +8280,7 @@ function evaluateGmEncounterDifficulty(encounter, opts = {}) {
   }
   // Enemy side
   if (c.side === "enemy") {
-   const { cr, xp, hasRating } = resolveGmCombatantCrXp(c);
+   const { cr, xp, hasRating, crMissing, crInferredFromLevel } = resolveGmCombatantCrXp(c);
    if (c.staged) {
     stagedEnemyCount += 1;
     if (xp !== null) stagedRawXp += xp;
@@ -8265,6 +8291,15 @@ function evaluateGmEncounterDifficulty(encounter, opts = {}) {
    if (hasRating && xp !== null) {
     ratedEnemyCount += 1;
     rawXp += xp;
+    if (crInferredFromLevel) {
+     inferredCrEnemies.push({
+      id: c.id,
+      name: c.name,
+      cr: cr !== null ? cr : String(crInferredFromLevel),
+      level: crInferredFromLevel,
+      staged: Boolean(c.staged)
+     });
+    }
     const baseName = _gmDifficultyBaseName(c);
     const key = baseName.toLowerCase() + "|" + (cr || "") + "|" + xp + "|" + (c.staged ? "staged" : "active");
     let grp = groupMap.get(key);
@@ -8281,6 +8316,14 @@ function evaluateGmEncounterDifficulty(encounter, opts = {}) {
     }
     grp.count += 1;
     grp.totalXp += xp;
+   } else if (crMissing) {
+    missingCrEnemies.push({
+     id: c.id,
+     name: c.name,
+     kind: c.kind,
+     crMissing: true,
+     staged: Boolean(c.staged)
+    });
    } else {
     unratedEnemies.push({
      id: c.id,
@@ -8338,6 +8381,20 @@ function evaluateGmEncounterDifficulty(encounter, opts = {}) {
     : (unleveledPartyMembers.length + " party placeholders have no level set and are excluded from party thresholds.")
   );
  }
+ if (missingCrEnemies.length > 0) {
+  warnings.push(
+   missingCrEnemies.length === 1
+    ? (missingCrEnemies[0].name + " has an unconfirmed CR (missing from statblock) and is excluded from XP budget.")
+    : (missingCrEnemies.length + " enemies have unconfirmed CRs (missing from statblock) and are excluded from XP budget.")
+  );
+ }
+ if (inferredCrEnemies.length > 0) {
+  warnings.push(
+   inferredCrEnemies.length === 1
+    ? (inferredCrEnemies[0].name + " uses an inferred CR (" + inferredCrEnemies[0].cr + ", from level " + inferredCrEnemies[0].level + "); verify its Challenge Rating.")
+    : (inferredCrEnemies.length + " enemies use inferred CRs (derived from level); verify their Challenge Ratings.")
+  );
+ }
  if (unratedEnemies.length > 0) {
   warnings.push(
    unratedEnemies.length === 1
@@ -8365,6 +8422,8 @@ function evaluateGmEncounterDifficulty(encounter, opts = {}) {
   dailyBudgetPct,
   enemyGroups,
   unratedEnemies,
+  missingCrEnemies,
+  inferredCrEnemies,
   warnings
  };
 }
@@ -16316,6 +16375,95 @@ function adjustGmCombatantMovementUsed(combatantId, deltaFeet, opts = {}) {
   const delta = Number.isFinite(Number(deltaFeet)) ? Math.trunc(Number(deltaFeet)) : 0;
   return setGmCombatantMovementUsed(combatantId, prevFeet + delta, opts);
 }
+function standUpGmCombatantPure(encounter, combatantId, opts = {}) {
+  const next = opts._inPlace ? (encounter || {}) : _gmEngineClone(encounter || {});
+  const target = (Array.isArray(next.combatants) ? next.combatants : []).find(c => c && c.id === combatantId) || null;
+  if (!target) {
+    return { ok: false, changed: false, reason: "combatant-not-found", encounter: next, combatantId: combatantId || null };
+  }
+  const moveInfo = resolveGmCombatantMovement(target, opts.evalCtx || null, { encounter: next });
+  if (!moveInfo.prone) {
+    return { ok: false, changed: false, reason: "not-prone", encounter: next, combatantId: target.id, costFeet: 0, remainingFeet: moveInfo.remainingFeet };
+  }
+  const costFeet = Math.max(0, _gmEngineInt(moveInfo.standCost, 0, 0));
+  if (moveInfo.zeroed || moveInfo.walk <= 0 || costFeet <= 0) {
+    return { ok: false, changed: false, reason: "immobilized", encounter: next, combatantId: target.id, costFeet: 0, remainingFeet: 0 };
+  }
+  if (moveInfo.remainingFeet < costFeet) {
+    return { ok: false, changed: false, reason: "insufficient-movement", encounter: next, combatantId: target.id, costFeet, remainingFeet: moveInfo.remainingFeet };
+  }
+  const remRes = removeGmCombatantConditionPure(next, target.id, "Prone", { _inPlace: true });
+  if (!remRes || !remRes.ok) {
+    return { ok: false, changed: false, reason: remRes?.reason || "not-prone", encounter: next, combatantId: target.id, costFeet, remainingFeet: moveInfo.remainingFeet };
+  }
+  const mvRes = adjustGmCombatantMovementUsedPure(next, target.id, costFeet, { _inPlace: true, evalCtx: opts.evalCtx || null });
+  if (!mvRes || !mvRes.ok) {
+    return { ok: false, changed: false, reason: mvRes?.reason || "movement-spend-failed", encounter: next, combatantId: target.id, costFeet, remainingFeet: moveInfo.remainingFeet };
+  }
+  return {
+    ok: true,
+    changed: true,
+    encounter: next,
+    combatantId: target.id,
+    costFeet,
+    previousFeet: mvRes.previousFeet,
+    movementUsedFeet: mvRes.movementUsedFeet,
+    remainingFeet: mvRes.remainingFeet,
+    turnEconomy: mvRes.turnEconomy,
+    economy: mvRes.economy
+  };
+}
+function standUpGmCombatant(combatantId, opts = {}) {
+  const enc = _gmEngineResolveEncounter(opts.encounterId || null);
+  if (!enc || typeof transactGmEncounter !== "function") return null;
+  const target = enc.combatants.find(c => c && c.id === combatantId);
+  if (!target) return { ok: false, changed: false, reason: "combatant-not-found" };
+  const preview = standUpGmCombatantPure(enc, combatantId, opts);
+  if (!preview || !preview.ok || !preview.changed) return preview;
+  let result = null;
+  transactGmEncounter(opts.label || ("Stand up (" + preview.costFeet + " ft, " + target.name + ")"), draft => {
+    result = standUpGmCombatantPure(draft, combatantId, Object.assign({}, opts, { _inPlace: true }));
+    return result.encounter;
+  }, opts);
+  return result;
+}
+function dropProneGmCombatantPure(encounter, combatantId, opts = {}) {
+  const next = opts._inPlace ? (encounter || {}) : _gmEngineClone(encounter || {});
+  const target = (Array.isArray(next.combatants) ? next.combatants : []).find(c => c && c.id === combatantId) || null;
+  if (!target) {
+    return { ok: false, changed: false, reason: "combatant-not-found", encounter: next, combatantId: combatantId || null, costFeet: 0 };
+  }
+  const moveInfo = resolveGmCombatantMovement(target, opts.evalCtx || null, { encounter: next });
+  if (moveInfo.prone) {
+    return { ok: true, changed: false, reason: "already-prone", encounter: next, combatantId: target.id, costFeet: 0 };
+  }
+  const addRes = addGmCombatantConditionPure(next, target.id, "Prone", { _inPlace: true });
+  if (!addRes || !addRes.ok) {
+    return { ok: false, changed: false, reason: addRes?.reason || "add-prone-failed", encounter: next, combatantId: target.id, costFeet: 0 };
+  }
+  return {
+    ok: true,
+    changed: true,
+    encounter: next,
+    combatantId: target.id,
+    costFeet: 0,
+    immuneWarning: Boolean(addRes.immuneWarning)
+  };
+}
+function dropProneGmCombatant(combatantId, opts = {}) {
+  const enc = _gmEngineResolveEncounter(opts.encounterId || null);
+  if (!enc || typeof transactGmEncounter !== "function") return null;
+  const target = enc.combatants.find(c => c && c.id === combatantId);
+  if (!target) return { ok: false, changed: false, reason: "combatant-not-found", costFeet: 0 };
+  const preview = dropProneGmCombatantPure(enc, combatantId, opts);
+  if (!preview || !preview.ok || !preview.changed) return preview;
+  let result = null;
+  transactGmEncounter(opts.label || ("Drop Prone (0 ft, " + target.name + ")"), draft => {
+    result = dropProneGmCombatantPure(draft, combatantId, Object.assign({}, opts, { _inPlace: true }));
+    return result.encounter;
+  }, opts);
+  return result;
+}
 function grantGmExtraAction(combatantId, opts = {}) {
   const enc = _gmEngineResolveEncounter(opts.encounterId || null);
   if (!enc || typeof transactGmEncounter !== "function") return null;
@@ -21799,6 +21947,7 @@ function resolveGmCombatantMovement(combatant, evalCtx = null, opts = {}) {
       usedFeet: 0,
       movementUsedFeet: 0,
       remainingFeet: 0,
+      jump: null,
       label: "Move 0 ft",
       detail: ""
     };
@@ -21838,6 +21987,7 @@ function resolveGmCombatantMovement(combatant, evalCtx = null, opts = {}) {
   let usedSpeedBreakdownWithConds = false;
   const modes = {};
   let standFromProneOverride = null;
+  let jumpInfo = null;
   const hasExplicitCombatantSpeed = combatant.kind !== "linked-pc" && !ctx?.statblock?.speed && Number.isFinite(Number(combatant.speed));
   if (!hasExplicitCombatantSpeed && ctx?.profile && ctx?.session) {
     try {
@@ -21849,6 +21999,9 @@ function resolveGmCombatantMovement(combatant, evalCtx = null, opts = {}) {
         usedSpeedBreakdownWithConds = Boolean(condObj);
         if (Number.isFinite(Number(sb.standFromProneFeet)) && sb.standFromProneFeet > 0) {
           standFromProneOverride = Math.trunc(Number(sb.standFromProneFeet));
+        }
+        if (sb.jump && typeof sb.jump === "object") {
+          jumpInfo = sb.jump;
         }
         if (sb.modes && typeof sb.modes === "object") {
           for (const [mk, mv] of Object.entries(sb.modes)) {
@@ -21898,6 +22051,7 @@ function resolveGmCombatantMovement(combatant, evalCtx = null, opts = {}) {
   const dashMult = 1 + dashCount;
   const bonusMoveFeet = Math.max(0, _gmEngineInt(combatant.turnEconomy?.bonusMoveFeet, 0, 0));
   const noOpportunityAttacksMoveFeet = Math.max(0, _gmEngineInt(combatant.turnEconomy?.noOpportunityAttacksMoveFeet, 0, 0));
+  const preDashWalk = zeroReason ? 0 : liveWalk;
   if (zeroReason) {
     liveWalk = 0;
   } else {
@@ -21905,8 +22059,9 @@ function resolveGmCombatantMovement(combatant, evalCtx = null, opts = {}) {
     if (bonusMoveFeet > 0) liveWalk += bonusMoveFeet;
   }
   const zeroed = liveWalk === 0;
-  const standCost = (prone && liveWalk > 0)
-    ? (standFromProneOverride !== null ? Math.min(liveWalk, standFromProneOverride) : Math.floor(liveWalk / 2))
+  const halfSpeed = Math.floor(preDashWalk / 2);
+  const standCost = (prone && preDashWalk > 0)
+    ? (standFromProneOverride !== null ? Math.min(halfSpeed, standFromProneOverride) : halfSpeed)
     : 0;
   const afterStandWalk = Math.max(0, liveWalk - standCost);
   let label = "Move " + liveWalk + " ft";
@@ -21934,6 +22089,47 @@ function resolveGmCombatantMovement(combatant, evalCtx = null, opts = {}) {
   for (const [mk, mv] of Object.entries(modes)) {
     detailBits.push(mk.charAt(0).toUpperCase() + mk.slice(1) + " " + (zeroed ? 0 : (dashed ? mv * dashMult : mv)) + " ft");
   }
+  if (!jumpInfo) {
+    const rawStr = ctx?.statblock?.scores?.Strength
+      ?? ctx?.statblock?.scores?.STR
+      ?? ctx?.statblock?.scores?.str
+      ?? ctx?.statblock?.abilities?.str
+      ?? ctx?.statblock?.abilities?.STR
+      ?? ctx?.statblock?.abilities?.Strength
+      ?? ctx?.statblock?.abilityScores?.str
+      ?? ctx?.statblock?.abilityScores?.Strength
+      ?? combatant?.scores?.Strength
+      ?? combatant?.scores?.str
+      ?? combatant?.abilities?.Strength
+      ?? combatant?.abilities?.str
+      ?? combatant?.abilityScores?.str;
+    const strScore = Number.isFinite(Number(rawStr)) ? Math.max(1, Math.trunc(Number(rawStr))) : 10;
+    const strMod = Math.floor((strScore - 10) / 2);
+    const longRunning = Math.max(0, strScore);
+    const longStanding = Math.floor(longRunning / 2);
+    const highRunning = Math.max(0, 3 + strMod);
+    const highStanding = Math.floor(highRunning / 2);
+    jumpInfo = {
+      ability: "Strength",
+      abilityScore: strScore,
+      abilityMod: strMod,
+      runningStartFeet: 10,
+      longRunning,
+      longStanding,
+      highRunning,
+      highStanding,
+      jumpMultiplier: 1,
+      longJumpMultiplier: 1,
+      highJumpMultiplier: 1,
+      highJumpModMultiplier: 1,
+      jumpFlatBonus: 0,
+      longJumpFlatBonus: 0,
+      highJumpFlatBonus: 0,
+      multipliers: [],
+      flatBonuses: [],
+      sources: []
+    };
+  }
   const usedFeet = Math.max(0, Math.floor(Number(combatant.turnEconomy?.movementUsedFeet) || 0));
   const remainingFeet = Math.max(0, liveWalk - usedFeet);
   return {
@@ -21953,6 +22149,7 @@ function resolveGmCombatantMovement(combatant, evalCtx = null, opts = {}) {
     usedFeet,
     movementUsedFeet: usedFeet,
     remainingFeet,
+    jump: jumpInfo,
     label,
     detail: detailBits.join(" · ")
   };

@@ -2844,6 +2844,7 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
   movement.usedFeet = movementUsedFeet;
   movement.remainingFeet = remainingFeet;
   movement.maxFeet = movement.effective;
+  movement.standCost = movement.immobilized ? 0 : resolveStandUpCostFeet(profile, sess, condState);
 
   const multiattackSpec = resolveActorMultiattackSpec(profile);
   const multiattackState = resolveActorMultiattackState(profile, te);
@@ -3578,6 +3579,108 @@ function adjustActorMovementUsedPure(rawTurnEconomy, deltaFeet, opts = {}) {
     prevFeet + delta,
     opts
   );
+}
+
+function resolveMovementCostFeet(costSpec, walkFeet, opts = {}) {
+  const liveWalk = Number.isFinite(Number(walkFeet)) ? Math.max(0, Math.floor(Number(walkFeet))) : 0;
+  if (liveWalk <= 0) return 0;
+  const spec = _teIsPlainObj(costSpec) ? costSpec : { kind: "halfSpeed" };
+  const halfSpeed = Math.floor(liveWalk / 2);
+  let cost = halfSpeed;
+  if (spec.kind === "flat" && Number.isFinite(Number(spec.feet))) {
+    cost = Math.max(0, Math.trunc(Number(spec.feet)));
+  } else {
+    cost = halfSpeed;
+  }
+  const overrideFeet = Number.isFinite(Number(opts.standFromProneFeet)) && Number(opts.standFromProneFeet) > 0
+    ? Math.trunc(Number(opts.standFromProneFeet))
+    : null;
+  if (overrideFeet !== null) {
+    cost = Math.min(cost, overrideFeet);
+  }
+  return Math.max(0, cost);
+}
+
+function resolveStandUpCostFeet(profile, session, conditions = null) {
+  let sb = null;
+  try {
+    const condObj = conditions || conditionState(session || {}, profile || {});
+    sb = speedBreakdown(profile || {}, session || {}, condObj);
+  } catch {
+    sb = null;
+  }
+  const rawWalk = sb ? Number(sb.live ?? sb.effective ?? sb.walk ?? sb.total) : 30;
+  const liveWalk = Number.isFinite(rawWalk) ? Math.max(0, Math.floor(rawWalk)) : 30;
+  if (liveWalk <= 0) return 0;
+  return resolveMovementCostFeet({ kind: "halfSpeed" }, liveWalk, {
+    standFromProneFeet: sb?.standFromProneFeet
+  });
+}
+
+function canSpendActorMovement(econ, costFeet) {
+  const mv = (_teIsPlainObj(econ) && _teIsPlainObj(econ.movement)) ? econ.movement : (_teIsPlainObj(econ) ? econ : {});
+  const cost = Number.isFinite(Number(costFeet)) ? Math.max(0, Math.trunc(Number(costFeet))) : 0;
+  const eff = Number.isFinite(Number(mv.effective)) ? Math.max(0, Number(mv.effective)) : (Number.isFinite(Number(mv.walk)) ? Math.max(0, Number(mv.walk)) : 0);
+  const walk = Number.isFinite(Number(mv.walk)) ? Math.max(0, Number(mv.walk)) : eff;
+  const immobilized = Boolean(mv.immobilized === true || eff <= 0 || walk <= 0);
+  const remainingFeet = immobilized ? 0 : Math.max(0, Number.isFinite(Number(mv.remainingFeet)) ? Math.floor(Number(mv.remainingFeet)) : eff);
+  if (immobilized) {
+    return { ok: false, costFeet: cost, remainingFeet: 0, reason: "immobilized" };
+  }
+  if (remainingFeet < cost) {
+    return { ok: false, costFeet: cost, remainingFeet, reason: "insufficient-movement" };
+  }
+  return { ok: true, costFeet: cost, remainingFeet, reason: null };
+}
+
+function spendStandUpMovementPure(profile, session, opts = {}) {
+  const nextSession = opts.mutateInPlace ? (session || {}) : _teClone(session || {});
+  const effects = Array.isArray(nextSession.effects) ? nextSession.effects : [];
+  const proneIdx = effects.findIndex(ef => ef && _teNormName(ef.name) === "prone");
+  if (proneIdx < 0) {
+    return { ok: false, changed: false, reason: "not-prone", costFeet: 0, remainingFeet: null, session: nextSession };
+  }
+  const costFeet = resolveStandUpCostFeet(profile, nextSession, opts.conditions || null);
+  if (costFeet <= 0) {
+    return { ok: false, changed: false, reason: "immobilized", costFeet: 0, remainingFeet: 0, session: nextSession };
+  }
+  const inInitiative = Boolean(nextSession.playerCombat && nextSession.playerCombat.active);
+  if (inInitiative) {
+    const econ = opts.economy || resolveActorTurnEconomy(profile, nextSession, nextSession.playerCombat.turnEconomy || null, opts);
+    const gate = canSpendActorMovement(econ, costFeet);
+    if (!gate.ok) {
+      return { ok: false, changed: false, reason: gate.reason, costFeet, remainingFeet: gate.remainingFeet, inInitiative: true, session: nextSession };
+    }
+    if (!nextSession.playerCombat.turnEconomy || !_teIsPlainObj(nextSession.playerCombat.turnEconomy)) {
+      nextSession.playerCombat.turnEconomy = normalizeTurnEconomy(null, false);
+    }
+    const mvRes = adjustActorMovementUsedPure(nextSession.playerCombat.turnEconomy, costFeet, {
+      maxFeet: econ.movement.effective,
+      mutateInPlace: true
+    });
+    nextSession.effects.splice(proneIdx, 1);
+    const remainingFeet = Math.max(0, econ.movement.effective - mvRes.movementUsedFeet);
+    return {
+      ok: true,
+      changed: true,
+      costFeet,
+      movementUsedFeet: mvRes.movementUsedFeet,
+      remainingFeet,
+      inInitiative: true,
+      session: nextSession,
+      turnEconomy: nextSession.playerCombat.turnEconomy
+    };
+  }
+  nextSession.effects.splice(proneIdx, 1);
+  return {
+    ok: true,
+    changed: true,
+    costFeet,
+    movementUsedFeet: 0,
+    remainingFeet: null,
+    inInitiative: false,
+    session: nextSession
+  };
 }
 
 /* ---------- 7. Player Initiative Mode State-Transition Orchestrator ---------- */

@@ -972,13 +972,17 @@ const SW5E_POWERS = [
       {
         "type": "speed",
         "mode": "walk",
+        "jumpAbility": "force",
+        "jumpAbilityMode": "highest",
+        "runningJumpFeet": 0,
         "note": "Use {forceAbility} score instead of Strength for jumping; always count as having made a running start."
       },
       {
         "type": "contextualNote",
         "surface": "combat.special",
         "title": "Force Leap",
-        "text": "Use {forceAbility} score instead of Strength for jumping; always count as having a running start."
+        "text": "Use {forceAbility} score instead of Strength for jumping; always count as having a running start.",
+        "movementOnlyGrant": true
       }
     ],
     "combat": {
@@ -5545,7 +5549,9 @@ const SW5E_POWERS = [
       {
         "type": "speed",
         "mode": "walk",
-        "bonus": 5
+        "bonus": 5,
+        "longJumpFlatBonus": 10,
+        "highJumpFlatBonus": 3
       },
       {
         "type": "speed",

@@ -862,14 +862,65 @@ function renderEffects(profile, session) {
     }
 
     if (name === "Prone" && !suppressed) {
-      const stand = appendText(effectActionBar(row), "button", "Stand up");
-      stand.type = "button";
+      const teLoaded = typeof resolveStandUpCostFeet === "function" && typeof canSpendActorMovement === "function" && typeof spendStandUpMovementPure === "function" && typeof resolveActorTurnEconomy === "function";
+      const inInit = Boolean(session.playerCombat?.active);
+      if (inInit && !teLoaded && typeof ensureTurnEconomyLoaded === "function") {
+        ensureTurnEconomyLoaded().then(() => {
+          if (typeof render === "function") render();
+        }).catch(() => {});
+      }
       const spd = speedBreakdown(profile, session, conditions);
-      stand.disabled = !spd.live;
-      const standMsg = spd.standFromProneFeet === 5 ? "Stood up · Spend 5 ft" : "Stood up · Spend half your speed";
-      stand.addEventListener("click", () => update(standMsg, next => {
-        next.effects = next.effects.filter(effect => effect.name !== "Prone");
-      }));
+      const costFt = teLoaded
+        ? resolveStandUpCostFeet(profile, session, conditions)
+        : (spd.live > 0
+          ? (spd.standFromProneFeet > 0 ? Math.min(Math.floor(spd.live / 2), spd.standFromProneFeet) : Math.floor(spd.live / 2))
+          : 0);
+      const label = costFt > 0 ? ("Stand up (" + costFt + " ft)") : "Stand up";
+      const bar = effectActionBar(row);
+      const stand = appendText(bar, "button", label);
+      stand.type = "button";
+
+      let gate = { ok: costFt > 0 && spd.live > 0, costFeet: costFt, remainingFeet: spd.live, reason: costFt > 0 && spd.live > 0 ? null : "immobilized" };
+      if (inInit && teLoaded) {
+        const econ = resolveActorTurnEconomy(profile, session, session.playerCombat.turnEconomy || null, {
+          turnStamp: "pc:" + (Number(session.playerCombat.turnSeq) || 1)
+        });
+        gate = canSpendActorMovement(econ, costFt);
+      }
+
+      stand.disabled = !gate.ok;
+      if (!gate.ok) {
+        const disabledReasonText = (gate.reason === "immobilized" || costFt <= 0 || spd.live <= 0)
+          ? "Speed 0"
+          : (gate.reason === "insufficient-movement" ? ("Insufficient movement (" + gate.remainingFeet + " ft left)") : "");
+        stand.setAttribute("aria-label", label + " \u2014 " + (disabledReasonText || "Unavailable"));
+        if (disabledReasonText) {
+          appendText(bar, "span", disabledReasonText).className = "muted";
+        }
+      } else {
+        stand.setAttribute("aria-label", inInit ? ("Stand up, spend " + costFt + " ft of movement") : ("Stand up (" + costFt + " ft)"));
+      }
+
+      const executeStandUp = () => {
+        const standMsg = inInit
+          ? ("Stood up (\u2212" + costFt + " ft)")
+          : ("Stood up (" + costFt + " ft)");
+        update(standMsg, next => {
+          spendStandUpMovementPure(profile, next, {
+            mutateInPlace: true,
+            conditions: conditionState(next, profile),
+            turnStamp: next.playerCombat?.active ? ("pc:" + (Number(next.playerCombat.turnSeq) || 1)) : undefined
+          });
+        });
+      };
+
+      stand.addEventListener("click", () => {
+        if (typeof spendStandUpMovementPure === "function") {
+          executeStandUp();
+        } else if (typeof ensureTurnEconomyLoaded === "function") {
+          ensureTurnEconomyLoaded().then(() => executeStandUp()).catch(() => {});
+        }
+      });
     }
     if (!suppressed && def?.tempHPAction?.mode === "entryValue") {
       const avMod = Math.max(1, first.value || 1);

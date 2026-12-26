@@ -225,1241 +225,56 @@ const SW5E_ALIGNMENT_OPTIONS = [
 
 function openEditProfileModal(trigger = null, onSave = null) {
  if (isActorBuildLocked()) return;
- if (!app?.character?.profile) return;
- const prof = app.character.profile;
- const chars = prof.characteristics || {};
- const { dialog, form, body, confirm } = createModalFrame("Edit character profile", trigger, { size: "reading" });
- confirm.textContent = "Save profile";
-
- const flavorDetails = document.createElement("details");
- flavorDetails.id = "editProfileSpeciesFlavorDetails";
- flavorDetails.className = "creatorOptionalDetails";
- flavorDetails.hidden = true;
- const flavorSum = document.createElement("summary");
- flavorSum.textContent = "Species physical & name suggestions";
- const flavorWrap = document.createElement("div");
- flavorWrap.id = "editProfileSpeciesFlavorWrap";
- flavorDetails.append(flavorSum, flavorWrap);
- body.append(flavorDetails);
-
- const idGrid = appendText(body, "div", "");
- idGrid.className = "profileFormGrid";
-
- const makeInput = (parent, id, labelText, val, opts = {}) => {
- const lbl = appendText(parent, "label", "");
- lbl.className = "profileField" + (opts.wide ? " is-wide" : "");
- appendText(lbl, "span", labelText).className = "muted";
- const el = document.createElement(opts.multiline ? "textarea" : "input");
- if (!opts.multiline) el.type = "text";
- else el.rows = opts.rows || 3;
- el.id = id;
- el.className = opts.multiline ? "profileTextarea" : "";
- el.value = String(val || "");
- if (opts.placeholder) el.placeholder = opts.placeholder;
- if (opts.listId) el.setAttribute("list", opts.listId);
- lbl.append(el);
- return el;
- };
-
- const nameIn = makeInput(idGrid, "editProfileName", "Character Name", prof.name || "", { placeholder: "Character name" });
- const alignListId = "sw5eAlignmentSuggestions";
- const dl = document.createElement("datalist");
- dl.id = alignListId;
- for (const al of SW5E_ALIGNMENT_OPTIONS) {
- const opt = document.createElement("option");
- opt.value = al;
- dl.append(opt);
+ if (typeof openEditProfileModalImpl === "function") return openEditProfileModalImpl(trigger, onSave);
+ if (typeof ensurePlaySurfaceLoaded === "function") {
+  return ensurePlaySurfaceLoaded().then(() => (typeof openEditProfileModalImpl === "function" ? openEditProfileModalImpl(trigger, onSave) : null));
  }
- body.append(dl);
- const alignLbl = appendText(idGrid, "label", "");
- alignLbl.className = "profileField";
- appendText(alignLbl, "span", "Alignment").className = "muted";
- const alignRow = appendText(alignLbl, "div", "");
- alignRow.className = "alignInputRow";
- const alignIn = document.createElement("input");
- alignIn.type = "text";
- alignIn.id = "editProfileAlignment";
- alignIn.value = String(chars.alignment || "");
- alignIn.placeholder = "e.g., Lawful Light, Neutral Balanced, Chaotic Dark";
- alignIn.setAttribute("list", alignListId);
- const alignRollNote = appendText(alignLbl, "span", "");
- alignRollNote.id = "editProfileAlignmentRollNote";
- alignRollNote.className = "alignRollNote muted";
- alignRollNote.hidden = true;
- alignIn.addEventListener("input", () => { alignRollNote.hidden = true; });
- const alignRollBtn = appendText(alignRow, "button", "Roll");
- alignRollBtn.type = "button";
- alignRollBtn.id = "editProfileRollAlignmentBtn";
- alignRollBtn.className = "alignRollBtn";
- alignRollBtn.setAttribute("aria-label", "Roll random alignment (2d6)");
- alignRollBtn.addEventListener("click", () => {
- const rolled = rollSw5eAlignment();
- if (!rolled) return;
- alignIn.value = rolled.alignment;
- alignRollNote.textContent = "Morality d6: " + rolled.moralityRoll + " (" + rolled.morality + ") · Society d6: " + rolled.societyRoll + " (" + rolled.society + ")";
- alignRollNote.hidden = false;
- });
- alignRow.prepend(alignIn);
- const genderIn = makeInput(idGrid, "editProfileGender", "Sex / Gender", chars.gender || "", { placeholder: "e.g., Female, Male, Non-binary" });
- const pobIn = makeInput(idGrid, "editProfilePlaceOfBirth", "Place of Birth", chars.placeOfBirth || "", { placeholder: "e.g., Corellia, Coruscant" });
- const ageIn = makeInput(idGrid, "editProfileAge", "Age", chars.age || "", { placeholder: "e.g., 28" });
- const heightIn = makeInput(idGrid, "editProfileHeight", "Height", chars.height || "", { placeholder: "e.g., 5'10\"" });
- const weightIn = makeInput(idGrid, "editProfileWeight", "Weight", chars.weight || "", { placeholder: "e.g., 165 lb" });
- const eyesIn = makeInput(idGrid, "editProfileEyes", "Eyes", chars.eyes || "", { placeholder: "Eye color" });
- const skinIn = makeInput(idGrid, "editProfileSkin", "Skin", chars.skin || "", { placeholder: "Skin tone" });
- const hairIn = makeInput(idGrid, "editProfileHair", "Hair", chars.hair || "", { placeholder: "Hair color/style" });
- const appIn = makeInput(idGrid, "editProfileAppearance", "Appearance", chars.appearance || "", { multiline: true, wide: true, rows: 2, placeholder: "Distinguishing marks, attire, posture..." });
- const persIn = makeInput(idGrid, "editProfilePersonality", "Personality Traits", chars.personalityTraits || "", { multiline: true, wide: true, rows: 2, placeholder: "Mannerisms, habits, outlook..." });
- const idealsIn = makeInput(idGrid, "editProfileIdeals", "Ideals", chars.ideals || "", { multiline: true, wide: true, rows: 2, placeholder: "Core principles and beliefs..." });
- const bondsIn = makeInput(idGrid, "editProfileBonds", "Bonds", chars.bonds || "", { multiline: true, wide: true, rows: 2, placeholder: "Allies, loyalties, debts..." });
- const flawsIn = makeInput(idGrid, "editProfileFlaws", "Flaws", chars.flaws || "", { multiline: true, wide: true, rows: 2, placeholder: "Weaknesses, vices, blind spots..." });
- const backIn = makeInput(idGrid, "editProfileBackstory", "Backstory", chars.backstory || "", { multiline: true, wide: true, rows: 3, placeholder: "History and background story..." });
- const notesIn = makeInput(idGrid, "editProfileNotes", "Notes", prof.notes || "", { multiline: true, wide: true, rows: 3, placeholder: "Session notes, contacts, reminders..." });
-
- const heritageParent = prof.speciesHalfHumanParent || prof.choices?.halfHumanParent || "";
- const applyProfileSpeciesFlavor = () => {
- if (!prof.species || typeof resolveSpeciesFlavor !== "function" || typeof buildSpeciesPhysicalPlaceholders !== "function") {
-  flavorDetails.hidden = true;
-  return;
- }
- const flavor = resolveSpeciesFlavor(prof.species, heritageParent);
- if (!flavor) {
-  flavorDetails.hidden = true;
-  return;
- }
- const phs = buildSpeciesPhysicalPlaceholders(flavor);
- heightIn.placeholder = phs.height;
- weightIn.placeholder = phs.weight;
- eyesIn.placeholder = phs.eyes;
- skinIn.placeholder = phs.skin;
- hairIn.placeholder = phs.hair;
- if (flavor.distinctions) appIn.placeholder = phs.appearance;
- flavorSum.textContent = (flavor.heritageName
-  ? (flavor.name + " (" + flavor.heritageName + ")")
-  : flavor.name) + " physical & name suggestions";
- if (typeof renderSpeciesFlavorSuggestions === "function") {
-  const rendered = renderSpeciesFlavorSuggestions(flavorWrap, {
-  speciesName: prof.species,
-  heritageParent,
-  onPickName: (picked, role) => {
-   nameIn.value = typeof applySpeciesNameChip === "function"
-   ? applySpeciesNameChip(nameIn.value, picked, role)
-   : picked;
-  },
-  onRollHeightWeight: rolled => {
-   heightIn.value = rolled.height;
-   weightIn.value = rolled.weight;
-  }
-  });
-  flavorDetails.hidden = !rendered;
- }
- };
- if (prof.species) {
- if (typeof SW5E_SPECIES_FLAVOR !== "undefined") {
-  applyProfileSpeciesFlavor();
- } else loadLazyScript("catalogs/species-flavor.js").then(() => {
-  if (dialog.open) applyProfileSpeciesFlavor();
-  }).catch(() => {});
- }
-
- form.addEventListener("submit", ev => {
- ev.preventDefault();
- dialog.close();
- const clean = el => String(el?.value || "").trim();
- const nextName = clean(nameIn) || prof.name || "Character";
- const fieldMap = {
-  alignment: clean(alignIn),
-  gender: clean(genderIn),
-  placeOfBirth: clean(pobIn),
-  age: clean(ageIn),
-  height: clean(heightIn),
-  weight: clean(weightIn),
-  eyes: clean(eyesIn),
-  skin: clean(skinIn),
-  hair: clean(hairIn),
-  appearance: clean(appIn),
-  personalityTraits: clean(persIn),
-  ideals: clean(idealsIn),
-  bonds: clean(bondsIn),
-  flaws: clean(flawsIn),
-  backstory: clean(backIn)
- };
- const nextNotes = clean(notesIn);
- update("Updated character profile", (nextSess, nextProf) => {
-  nextProf.name = nextName;
-  nextProf.characteristics = normalizeCharacteristics(nextProf.characteristics);
-  for (const [k, v] of Object.entries(fieldMap)) {
-  if (v) nextProf.characteristics[k] = v;
-  else delete nextProf.characteristics[k];
-  }
-  nextProf.notes = nextNotes;
- });
- if (typeof onSave === "function") onSave();
- });
- dialog.showModal();
- nameIn.focus();
+ return null;
 }
 
 function openEditProficienciesModal(kind, trigger = null) {
  if (isActorBuildLocked()) return;
- if (!app?.character?.profile) return;
- const isLang = kind === "languages";
- const isTool = kind === "tools";
- if (!isLang && !isTool && typeof SW5E_EQUIPMENT === "undefined") {
- return ensureLazyCatalogs(["equipment"]).then(() => openEditProficienciesModal(kind, trigger));
+ if (typeof openEditProficienciesModalImpl === "function") return openEditProficienciesModalImpl(kind, trigger);
+ if (typeof ensurePlaySurfaceLoaded === "function") {
+  return ensurePlaySurfaceLoaded().then(() => (typeof openEditProficienciesModalImpl === "function" ? openEditProficienciesModalImpl(kind, trigger) : null));
  }
- const { profile } = app.character;
- const title = isLang ? "Edit Languages" : isTool ? "Edit Tool Proficiencies" : "Edit Weapon & Armor Proficiencies";
- const { dialog, form, body, confirm } = createModalFrame(title, trigger, { size: "reading" });
- confirm.textContent = "Save changes";
-
- const isWeaponArmorStr = s => classifyCustomProficiency(s) !== "tool";
- const otherCustomProfs = isLang ? [] : (profile.customProficiencies || []).filter(cp => isTool ? isWeaponArmorStr(cp) : !isWeaponArmorStr(cp));
- let customList = isLang
- ? [...(profile.customLanguages || [])]
- : (profile.customProficiencies || []).filter(cp => isTool ? !isWeaponArmorStr(cp) : isWeaponArmorStr(cp));
-
- const intro = appendText(body, "p", isLang
- ? "Add or remove custom and bonus languages. Species and background choice slots can also be changed directly in their cards."
- : isTool
-  ? "Add or remove custom and bonus tool proficiencies. Changes update your character sheet immediately."
-  : "Add or remove custom weapon and armor proficiencies. Changes update weapon and armor proficiency calculations live.");
- intro.className = "muted";
-
- const pillsWrap = appendText(body, "div", "");
- pillsWrap.className = "directChips";
-
- const pickerHost = appendText(body, "div", "");
- const getPickerOpts = () => {
- if (isLang) {
-  if (typeof resolveSelectableLanguages === "function") {
-  const baseProfile = { ...profile, customLanguages: [] };
-  return resolveSelectableLanguages(baseProfile, app.character.session, [], {
-   includeRuleLanguages: true,
-   extraKnown: customList,
-   sort: true
-  });
-  }
-  return [...new Set([
-  ...(typeof SW5E_LANGUAGES !== "undefined" ? SW5E_LANGUAGES : []),
-  ...(typeof SW5E_LANGUAGE_RULES !== "undefined" ? Object.keys(SW5E_LANGUAGE_RULES) : [])
-  ])].sort();
- }
- if (isTool) {
-  return typeof SW5E_ALL_TOOLS !== "undefined" ? [...SW5E_ALL_TOOLS].sort() : [];
- }
- const catNames = [
-  "Light armor", "Medium armor", "Heavy armor", "Shields", "All armor",
-  "Simple blasters", "Martial blasters", "All blasters",
-  "Simple vibroweapons", "Martial vibroweapons", "All vibroweapons",
-  "Simple lightweapons", "Martial lightweapons", "All lightweapons"
- ];
- const weaponNames = (typeof SW5E_EQUIPMENT !== "undefined" ? SW5E_EQUIPMENT : [])
-  .filter(e => e.category === "Weapon")
-  .map(e => e.name)
-  .sort();
- return [...catNames, ...weaponNames];
- };
-
- const renderPicker = () => {
- pickerHost.replaceChildren();
- const pickerOpts = getPickerOpts();
- if (!pickerOpts.length) return;
- const picker = createSearchablePicker({
-  options: pickerOpts,
-  value: "",
-  selectLabel: "Add",
-  placeholder: isLang ? "Search SW5e languages to add" : isTool ? "Search tools & kits to add" : "Search weapon or armor proficiencies to add",
-  onSelect: val => addEntry(val),
-  getCategory: isTool
-  ? (opt => typeof categoryForGrantKind === "function" ? categoryForGrantKind("allTools", opt) : "")
-  : (!isLang ? (opt => itemRule(opt) ? humanizeEnum(itemRule(opt).classification || "Weapon") : "Category") : null),
-  getPreview: opt => {
-  if (isLang) return typeof previewForGrantKind === "function" ? previewForGrantKind("languages", opt) : "";
-  if (isTool) return typeof previewForGrantKind === "function" ? previewForGrantKind("allTools", opt) : "";
-  const catRule = typeof SW5E_PROFICIENCY_CATEGORY_RULES !== "undefined"
-   ? SW5E_PROFICIENCY_CATEGORY_RULES[Object.keys(SW5E_PROFICIENCY_CATEGORY_RULES).find(k => normalizeName(k) === normalizeName(opt))]
-   : "";
-  return catRule || (typeof previewForChoiceKind === "function" ? previewForChoiceKind("weapon", opt) : "");
-  }
- });
- pickerHost.append(picker.element);
- };
-
- const syncPills = () => {
- pillsWrap.replaceChildren();
- if (!customList.length) {
-  appendText(pillsWrap, "span", "No custom entries added yet.").className = "muted";
- } else {
-  for (const val of customList) {
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.append(document.createTextNode(val), createDialogCloseIcon());
-  pillsWrap.append(btn);
-  btn.className = "pickerChip";
-  btn.setAttribute("aria-pressed", "true");
-  btn.setAttribute("aria-label", "Remove " + val);
-  btn.addEventListener("click", () => {
-   customList = customList.filter(x => normalizeName(x) !== normalizeName(val));
-   syncPills();
-  });
-  }
- }
- if (isLang) renderPicker();
- };
-
- const addEntry = val => {
- const clean = String(val || "").trim();
- if (!clean) return;
- if (!customList.some(x => normalizeName(x) === normalizeName(clean))) {
-  customList.push(clean);
-  syncPills();
- }
- };
-
- syncPills();
- if (!isLang) renderPicker();
-
- const customRow = appendText(body, "div", "");
- customRow.className = "row wrap";
- customRow.style.marginTop = "8px";
- const customIn = document.createElement("input");
- customIn.type = "text";
- customIn.placeholder = isLang ? "Or type a custom language" : isTool ? "Or type a custom tool" : "Or type a custom proficiency";
- customIn.setAttribute("aria-label", customIn.placeholder);
- customIn.style.flex = "1 1 180px";
- const customAddBtn = appendText(customRow, "button", "Add custom");
- customAddBtn.type = "button";
- customAddBtn.addEventListener("click", () => {
- addEntry(customIn.value);
- customIn.value = "";
- });
- customRow.prepend(customIn);
-
- form.addEventListener("submit", ev => {
- ev.preventDefault();
- dialog.close();
- update("Updated " + (isLang ? "languages" : isTool ? "tool proficiencies" : "weapon & armor proficiencies"), (nextSess, nextProf) => {
-  if (isLang) {
-  nextProf.customLanguages = [...customList];
-  } else {
-  nextProf.customProficiencies = [...otherCustomProfs, ...customList];
-  }
- });
- });
- dialog.showModal();
-}
-
-function _attachRespecFooterHint(confirmBtn, hintId) {
- return attachInlineDisabledHint(confirmBtn, hintId, { before: confirmBtn });
+ return null;
 }
 
 function openChangeSpeciesModal(trigger = null) {
  if (isActorBuildLocked()) return;
- if (!app.character?.profile || !app.character?.session || app.character.profile.isStatblock) return;
- if (typeof SW5E_SPECIES === "undefined") {
- return ensureLazyCatalogs(["species"]).then(() => openChangeSpeciesModal(trigger));
+ if (typeof openChangeSpeciesModalImpl === "function") return openChangeSpeciesModalImpl(trigger);
+ if (typeof ensurePlaySurfaceLoaded === "function") {
+  return ensurePlaySurfaceLoaded().then(() => (typeof openChangeSpeciesModalImpl === "function" ? openChangeSpeciesModalImpl(trigger) : null));
  }
- const { profile, session } = app.character;
- const allSpecies = (typeof SW5E_SPECIES !== "undefined" && Array.isArray(SW5E_SPECIES))
- ? [...SW5E_SPECIES].sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")))
- : [];
- if (!allSpecies.length) return;
-
- const oldSp = speciesRecord(profile.species);
- const oldParent = String(profile.speciesHalfHumanParent || profile.choices?.halfHumanParent || "").trim();
- const prevAsiTracked = (profile.speciesAsi && typeof profile.speciesAsi === "object" && Object.keys(profile.speciesAsi).length)
- ? { ...profile.speciesAsi }
- : (inferFixedSpeciesAsi(oldSp, oldParent));
-
- let pickedSpecies = oldSp?.name || allSpecies[0].name;
- let pickedParent = oldParent;
- let pickedSize = session.sizeOverride || "";
- let reallocateAsi = true;
- let asiOptionIndex = 0;
- let asiPicks = {};
-
- const { dialog, form, body, confirm } = createModalFrame("Change species", trigger, { size: "catalog" });
- dialog.id = "changeSpeciesModal";
- confirm.textContent = "Apply species";
- const setSpeciesHint = _attachRespecFooterHint(confirm, "speciesRespecHint");
-
- const intro = appendText(body, "p", "Click any species name to preview its traits and ability increases, then click Select. Stale species choices and active effects from the previous species are cleaned up automatically.");
- intro.className = "muted";
-
- const speciesPickerHost = appendText(body, "div", "");
- speciesPickerHost.className = "respecSection";
- const spLabel = appendText(speciesPickerHost, "h3", "Species");
- spLabel.className = "respecSectionTitle";
-
- const configHost = appendText(body, "div", "");
- configHost.id = "speciesRespecConfig";
- configHost.className = "respecConfig";
-
- const formatSpeciesPreview = name => {
- const sp = speciesRecord(name);
- if (!sp) return "";
- const lines = [];
- const meta = [sp.size || "Medium", (sp.speed || 30) + " ft. walk", sp.source || ""].filter(Boolean);
- lines.push("**" + meta.join(" · ") + "**");
- const asiTxt = formatSpeciesAsiSpecSummary(sp, "");
- if (asiTxt) lines.push("**Ability Score Increases:** " + asiTxt);
- if (sp.languagesText) lines.push("**Languages:** " + sp.languagesText);
- const traitNames = (sp.traits || []).map(t => t.name).filter(n => n && !/^languages$/i.test(n));
- if (traitNames.length) lines.push("**Traits:** " + traitNames.join(", "));
- return lines.join("\n\n");
- };
-
- const spPicker = createSearchablePicker({
- options: allSpecies.map(s => s.name),
- value: pickedSpecies,
- placeholder: "Search species by name or source...",
- getCategory: name => (speciesRecord(name)?.source) || "",
- getPreview: formatSpeciesPreview,
- selectLabel: "Select",
- selectedLabel: "Selected",
- onSelect: name => {
-  if (!name) return;
-  const changed = normalizeName(name) !== normalizeName(pickedSpecies);
-  pickedSpecies = name;
-  if (changed) {
-  const nextSp = speciesRecord(name);
-  if (!hasHalfHumanHeritageSpec(nextSp)) pickedParent = "";
-  pickedSize = "";
-  asiOptionIndex = 0;
-  asiPicks = {};
-  }
-  renderConfig();
- }
- });
- spPicker.element.dataset.picker = "species";
- speciesPickerHost.append(spPicker.element);
-
- const renderConfig = () => {
- configHost.replaceChildren();
- const sp = speciesRecord(pickedSpecies);
- if (!sp) {
-  confirm.disabled = true;
-  setSpeciesHint("Select a species first");
-  return;
- }
-
- const isHeritage = hasHalfHumanHeritageSpec(sp);
- const hh = isHeritage
-  ? resolveHalfHumanHeritageSpec(sp, pickedParent)
-  : null;
-
- if (isHeritage) {
-  const hhSec = appendText(configHost, "div", "");
-  hhSec.className = "respecSection";
-  appendText(hhSec, "h3", "Non-human heritage").className = "respecSectionTitle";
-  const hhHint = appendText(hhSec, "p", hh?.parentKey
-  ? ("Selected heritage: " + hh.parentKey + (hh.inheritedTraitLabel ? " · Inherited trait: " + hh.inheritedTraitLabel : ""))
-  : "Choose the non-human parent species to inherit its speed, languages, trait, and ability score increase options.");
-  hhHint.className = "muted";
-
-  const parentKeys = Object.keys(sp.halfHumanTableEntries || {}).sort((a, b) => a.localeCompare(b));
-  const hhPicker = createSearchablePicker({
-  options: parentKeys,
-  value: hh?.parentKey || "",
-  placeholder: "Search parent species...",
-  getPreview: pKey => {
-   const rec = resolveHalfHumanHeritageSpec(sp, pKey);
-   if (!rec) return "";
-   const lines = [];
-   if (rec.inheritedTraitLabel) lines.push("**Inherited trait:** " + rec.inheritedTraitLabel);
-   lines.push("**Speed:** " + rec.speed + " ft. · **Size:** " + rec.sizeOptions.join(" or "));
-   if (rec.languages?.length) lines.push("**Languages:** " + rec.languages.join(", "));
-   const asiSum = formatSpeciesAsiSpecSummary(sp, pKey);
-   if (asiSum) lines.push("**ASI options:** " + asiSum);
-   return lines.join("\n\n");
-  },
-  selectLabel: "Select",
-  selectedLabel: "Selected",
-  onSelect: pKey => {
-   if (normalizeName(pKey) !== normalizeName(pickedParent)) {
-   pickedParent = pKey;
-   pickedSize = "";
-   asiOptionIndex = 0;
-   asiPicks = {};
-   }
-   renderConfig();
-  }
-  });
-  hhPicker.element.dataset.picker = "halfHumanParent";
-  hhSec.append(hhPicker.element);
-
-  if (hh?.parentKey && Array.isArray(hh.sizeOptions) && hh.sizeOptions.length > 1) {
-  const szWrap = appendText(hhSec, "div", "");
-  szWrap.className = "respecSubRow";
-  appendText(szWrap, "strong", "Size choice");
-  const curSz = pickedSize && hh.sizeOptions.includes(pickedSize) ? pickedSize : hh.sizeOptions[0];
-  pickedSize = curSz;
-  const szGroup = createChoiceChipGroup({
-   options: hh.sizeOptions,
-   selected: [curSz],
-   multi: false,
-   onToggle: sz => { pickedSize = sz; renderConfig(); }
-  });
-  szWrap.append(szGroup.element);
-  }
- }
-
- // Species ASI reallocation section
- const asiSec = appendText(configHost, "div", "");
- asiSec.id = "speciesRespecAsiSection";
- asiSec.className = "respecSection";
- const asiToggleRow = appendText(asiSec, "label", "");
- asiToggleRow.className = "respecToggleRow";
- const asiCheck = document.createElement("input");
- asiCheck.type = "checkbox";
- asiCheck.id = "respecSpeciesAsiToggle";
- asiCheck.checked = reallocateAsi;
- asiCheck.addEventListener("change", () => {
-  reallocateAsi = asiCheck.checked;
-  renderConfig();
- });
- asiToggleRow.append(asiCheck, document.createTextNode(" Reallocate species ability score increases"));
-
- let asiRes = { bonuses: {}, complete: true, remaining: 0, option: null, options: [] };
- if (reallocateAsi) {
-  if (prevAsiTracked && Object.keys(prevAsiTracked).length) {
-  const prevParts = Object.entries(prevAsiTracked).map(([ab, v]) => ab + " +" + v);
-  appendText(asiSec, "p", "Replacing previous species increases: " + prevParts.join(", ") + ".").className = "muted";
-  } else {
-  appendText(asiSec, "p", "Previous species increases were not tracked separately; applying the new species increases directly to base ability scores.").className = "muted";
-  }
-
-  asiRes = resolveSpeciesAsiAllocation(sp, { halfHumanParent: pickedParent, optionIndex: asiOptionIndex, picks: asiPicks });
-
-  if (asiRes.options.length > 1) {
-  const optWrap = appendText(asiSec, "div", "");
-  optWrap.className = "respecSubRow";
-  appendText(optWrap, "strong", "Ability score increase pattern");
-  const optLabels = asiRes.options.map((o, idx) => ({ idx, label: o.label }));
-  if (optLabels.length <= 14) {
-   const optGroup = createChoiceChipGroup({
-   options: optLabels.map(o => o.label),
-   selected: [asiRes.option?.label || optLabels[0].label],
-   multi: false,
-   onToggle: lbl => {
-    const found = optLabels.find(o => o.label === lbl);
-    if (found && found.idx !== asiOptionIndex) {
-    asiOptionIndex = found.idx;
-    asiPicks = {};
-    renderConfig();
-    }
-   }
-   });
-   optWrap.append(optGroup.element);
-  } else {
-   const optPicker = createSearchablePicker({
-   options: optLabels.map(o => o.label),
-   value: asiRes.option?.label || optLabels[0].label,
-   placeholder: "Filter ASI pattern...",
-   onSelect: lbl => {
-    const found = optLabels.find(o => o.label === lbl);
-    if (found && found.idx !== asiOptionIndex) {
-    asiOptionIndex = found.idx;
-    asiPicks = {};
-    renderConfig();
-    }
-   }
-   });
-   optWrap.append(optPicker.element);
-  }
-  }
-
-  if (asiRes.option) {
-  const takenByOther = slotId => {
-   const used = new Set();
-   for (const sl of asiRes.option.slots) {
-   if (sl.id === slotId) continue;
-   if (sl.fixed && sl.ability) used.add(sl.ability);
-   else if (asiPicks[sl.id]) used.add(asiPicks[sl.id]);
-   }
-   return used;
-  };
-  for (const sl of asiRes.option.slots) {
-   const slWrap = appendText(asiSec, "div", "");
-   slWrap.className = "respecSubRow";
-   if (sl.fixed) {
-   appendText(slWrap, "span", "Fixed: " + sl.label).className = "muted";
-   } else {
-   appendText(slWrap, "strong", sl.label);
-   const used = takenByOther(sl.id);
-   const grp = createChoiceChipGroup({
-    options: sl.options,
-    selected: asiPicks[sl.id] ? [asiPicks[sl.id]] : [],
-    multi: false,
-    isDisabled: ab => used.has(ab) ? "Already selected for another species ability increase" : false,
-    onToggle: ab => {
-    asiPicks = { ...asiPicks, [sl.id]: asiPicks[sl.id] === ab ? "" : ab };
-    renderConfig();
-    }
-   });
-   grp.element.dataset.asiSlot = sl.id;
-   slWrap.append(grp.element);
-   }
-  }
-  }
-
-  // Live base score preview
-  const grid = appendText(asiSec, "div", "");
-  grid.className = "respecScoreGrid";
-  const prevMap = prevAsiTracked || {};
-  const baseMap = profile.baseScores || profile.scores || {};
-  for (const ab of abilities) {
-  const cur = Number.isFinite(Number(baseMap[ab])) ? Number(baseMap[ab]) : 10;
-  const delta = (asiRes.bonuses[ab] || 0) - (prevMap[ab] || 0);
-  const nextVal = clamp(cur + delta, 1, 30);
-  const cell = appendText(grid, "div", "");
-  cell.className = "respecScoreCell" + (delta !== 0 ? " is-changed" : "");
-  appendText(cell, "span", ab).className = "respecScoreName";
-  const valStr = delta === 0
-   ? String(cur)
-   : (cur + " → " + nextVal + " (" + (delta > 0 ? "+" + delta : "\u2212" + Math.abs(delta)) + ")");
-  appendText(cell, "strong", valStr).className = "respecScoreVal";
-  }
- }
-
- const needsHeritage = isHeritage && !hh?.parentKey;
- const needsAsi = reallocateAsi && !asiRes.complete;
- confirm.disabled = Boolean(needsHeritage || needsAsi);
- if (needsHeritage) {
-  setSpeciesHint("Select a non-human parent species first");
- } else if (needsAsi) {
-  setSpeciesHint("Assign all remaining species ability score increases");
- } else {
-  setSpeciesHint("");
- }
- };
-
- renderConfig();
-
- form.addEventListener("submit", ev => {
- ev.preventDefault();
- const sp = speciesRecord(pickedSpecies);
- if (!sp) return;
- const asiRes = reallocateAsi
-  ? resolveSpeciesAsiAllocation(sp, { halfHumanParent: pickedParent, optionIndex: asiOptionIndex, picks: asiPicks })
-  : null;
- if (hasHalfHumanHeritageSpec(sp) && !pickedParent) return;
- if (reallocateAsi && asiRes && !asiRes.complete) return;
-
- const label = hasHalfHumanHeritageSpec(sp) && pickedParent
-  ? ("Changed species to " + sp.name + " (" + pickedParent + ")")
-  : ("Changed species to " + sp.name);
- dialog.close();
- update(label, (next, prof) => {
-  applySpeciesRespec(prof, next, {
-  speciesName: sp.name,
-  halfHumanParent: pickedParent,
-  halfHumanSize: pickedSize,
-  reallocateAsi,
-  removePreviousAsi: prevAsiTracked || {},
-  newAsi: asiRes ? asiRes.bonuses : null
-  });
- });
- });
-
- dialog.showModal();
+ return null;
 }
 
 function openChangeBackgroundModal(trigger = null) {
  if (isActorBuildLocked()) return;
- if (!app.character?.profile || !app.character?.session || app.character.profile.isStatblock) return;
- if (typeof SW5E_BACKGROUNDS === "undefined") {
- return ensureLazyCatalogs(["backgrounds"]).then(() => openChangeBackgroundModal(trigger));
+ if (typeof openChangeBackgroundModalImpl === "function") return openChangeBackgroundModalImpl(trigger);
+ if (typeof ensurePlaySurfaceLoaded === "function") {
+  return ensurePlaySurfaceLoaded().then(() => (typeof openChangeBackgroundModalImpl === "function" ? openChangeBackgroundModalImpl(trigger) : null));
  }
- const { profile, session } = app.character;
- const allBgs = (typeof SW5E_BACKGROUNDS !== "undefined" && Array.isArray(SW5E_BACKGROUNDS))
- ? [...SW5E_BACKGROUNDS].sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")))
- : [];
- if (!allBgs.length) return;
-
- const prevBgName = String(profile.background || "").trim();
- const prevBgFeats = (session.feats || []).filter(f => {
- const src = String(f?.source || "");
- return (prevBgName && normalizeName(src) === normalizeName(prevBgName)) || /background/i.test(src);
- });
-
- let pickedBg = prevBgName && allBgs.some(b => normalizeName(b.name) === normalizeName(prevBgName))
- ? allBgs.find(b => normalizeName(b.name) === normalizeName(prevBgName)).name
- : allBgs[0].name;
- let replaceBackgroundFeat = prevBgFeats.length > 0;
- let pickedFeat = "";
-
- const { dialog, form, body, confirm } = createModalFrame("Change background", trigger, { size: "catalog" });
- dialog.id = "changeBackgroundModal";
- confirm.textContent = "Apply background";
- const setBgHint = _attachRespecFooterHint(confirm, "backgroundRespecHint");
-
- const intro = appendText(body, "p", "Click any background name to preview its feature, proficiencies, and feat options, then click Select. Switching backgrounds updates the background feature and clears old background tool/language picks.");
- intro.className = "muted";
-
- const bgPickerHost = appendText(body, "div", "");
- bgPickerHost.className = "respecSection";
- appendText(bgPickerHost, "h3", "Background").className = "respecSectionTitle";
-
- const configHost = appendText(body, "div", "");
- configHost.id = "backgroundRespecConfig";
- configHost.className = "respecConfig";
-
- const formatBgPreview = name => {
- const bg = backgroundRecord(name);
- if (!bg) return "";
- const lines = [];
- if (bg.source) lines.push("**" + bg.source + "**");
- if (bg.featureName) lines.push("**Feature — " + bg.featureName + ":** " + (bg.featureText || ""));
- if (bg.skillProficiencies) lines.push("**Skills:** " + bg.skillProficiencies);
- if (bg.toolProficiencies) lines.push("**Tools:** " + bg.toolProficiencies);
- if (bg.languages) lines.push("**Languages:** " + bg.languages);
- const fNames = (bg.featOptions || bg.feats || []).map(x => typeof x === "string" ? x : x.name).filter(Boolean);
- if (fNames.length) lines.push("**Background Feats:** " + fNames.join(", "));
- return lines.join("\n\n");
- };
-
- const bgPicker = createSearchablePicker({
- options: allBgs.map(b => b.name),
- value: pickedBg,
- placeholder: "Search backgrounds by name or source...",
- getCategory: name => (backgroundRecord(name)?.source) || "",
- getPreview: formatBgPreview,
- selectLabel: "Select",
- selectedLabel: "Selected",
- onSelect: name => {
-  if (!name) return;
-  if (normalizeName(name) !== normalizeName(pickedBg)) {
-  pickedBg = name;
-  pickedFeat = "";
-  }
-  renderConfig();
- }
- });
- bgPicker.element.dataset.picker = "background";
- bgPickerHost.append(bgPicker.element);
-
- const renderConfig = () => {
- configHost.replaceChildren();
- const bg = backgroundRecord(pickedBg);
- if (!bg) {
-  confirm.disabled = true;
-  setBgHint("Select a background first");
-  return;
- }
- confirm.disabled = false;
- setBgHint("");
-
- // Feature & choiceSpecs summary
- const featCard = appendText(configHost, "div", "");
- featCard.className = "respecSection";
- appendText(featCard, "h3", bg.name + (bg.featureName ? " · " + bg.featureName : "")).className = "respecSectionTitle";
- if (bg.featureText) {
-  const featWrap = appendText(featCard, "div", "");
-  featWrap.className = "muted";
-  renderFormattedRuleText(featWrap, bg.featureText);
- }
- const specs = typeof backgroundChoiceSpecs === "function" ? backgroundChoiceSpecs(bg) : [];
- if (specs.length) {
-  const specSummary = specs.map(s => String(s.label || s.category).replace(/^.*?—\s*/, "") + " (" + s.count + ")").join(" · ");
-  appendText(featCard, "p", "Background proficiency choices to pick after applying: " + specSummary + ".").className = "muted";
- }
-
- // Background feat prompt
- const bgFeatSec = appendText(configHost, "div", "");
- bgFeatSec.id = "backgroundRespecFeatSection";
- bgFeatSec.className = "respecSection";
- appendText(bgFeatSec, "h3", "Background feat").className = "respecSectionTitle";
-
- if (prevBgFeats.length) {
-  const repRow = appendText(bgFeatSec, "label", "");
-  repRow.className = "respecToggleRow";
-  const repChk = document.createElement("input");
-  repChk.type = "checkbox";
-  repChk.id = "respecReplaceBgFeat";
-  repChk.checked = replaceBackgroundFeat;
-  repChk.addEventListener("change", () => {
-  replaceBackgroundFeat = repChk.checked;
-  renderConfig();
-  });
-  repRow.append(repChk, document.createTextNode(" Replace previous background feat (" + prevBgFeats.map(f => f.name).join(", ") + ")"));
- }
-
- const rawFeatList = (bg.featOptions || bg.feats || [])
-  .map(x => typeof x === "string" ? x : x.name)
-  .filter(Boolean);
- if (rawFeatList.length) {
-  appendText(bgFeatSec, "p", "Optional: pick a starting feat from " + bg.name + " now, or leave unselected to pick later from Setup Audit.").className = "muted";
-  const existingNonBg = new Set(
-  (session.feats || [])
-   .filter(f => !(replaceBackgroundFeat && prevBgFeats.includes(f)))
-   .map(f => normalizeName(f.name))
-  );
-  const featGroup = createChoiceChipGroup({
-  options: rawFeatList,
-  selected: pickedFeat ? [pickedFeat] : [],
-  multi: false,
-  getPreview: fn => {
-   const fr = featRule(fn);
-   if (!fr) return "";
-   return (fr.prerequisite ? ("**Prerequisite:** " + fr.prerequisite + "\n\n") : "") + (fr.description || "");
-  },
-  isDisabled: fn => {
-   const fr = featRule(fn);
-   if (fr && !fr.repeatable && existingNonBg.has(normalizeName(fr.name))) return "Already owned";
-   if (fr) {
-   const pr = checkFeatPrerequisite(profile, session, fr);
-   if (!pr.met) return pr.reason || fr.prerequisite || "Prerequisite not met";
-   }
-   return false;
-  },
-  onToggle: fn => {
-   pickedFeat = normalizeName(pickedFeat) === normalizeName(fn) ? "" : fn;
-   renderConfig();
-  }
-  });
-  featGroup.element.dataset.picker = "backgroundFeat";
-  bgFeatSec.append(featGroup.element);
- }
- };
-
- renderConfig();
-
- form.addEventListener("submit", ev => {
- ev.preventDefault();
- const bg = backgroundRecord(pickedBg);
- if (!bg) return;
- const chosenFeat = pickedFeat;
- dialog.close();
- update("Changed background to " + bg.name, (next, prof) => {
-  applyBackgroundRespec(prof, next, {
-  backgroundName: bg.name,
-  replaceBackgroundFeat,
-  newBackgroundFeat: chosenFeat
-  });
- });
- });
-
- dialog.showModal();
+ return null;
 }
 
 function openEditClassesModal(trigger = null) {
  if (isActorBuildLocked()) return;
- if (!app?.character || app.character.profile?.isStatblock) return;
- if (typeof SW5E_CLASSES === "undefined") {
-  return ensureLazyCatalogs(["classes"]).then(() => openEditClassesModal(trigger));
+ if (typeof openEditClassesModalImpl === "function") return openEditClassesModalImpl(trigger);
+ if (typeof ensurePlaySurfaceLoaded === "function") {
+  return ensurePlaySurfaceLoaded().then(() => (typeof openEditClassesModalImpl === "function" ? openEditClassesModalImpl(trigger) : null));
  }
- const { profile, session } = app.character;
- const initialClasses = (characterClasses(profile, session)).map(c => ({
- name: c.name,
- levels: Math.max(1, Number(c.levels) || 1),
- archetype: c.archetype || "",
- hitDie: Number(c.hitDie || c.record?.hitDie) || 8,
- isStarting: Boolean(c.isStarting)
- }));
- if (!initialClasses.length) return;
-
- const draftClasses = initialClasses.map(c => ({ ...c }));
- let recalculateHp = true;
- let showAddPicker = false;
- let showSwapSinglePicker = false;
-
- const allClasses = (typeof SW5E_CLASSES !== "undefined" && Array.isArray(SW5E_CLASSES) ? SW5E_CLASSES : [])
- .slice()
- .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
-
- const _formatClassPreview = (clsName) => {
- const rec = classRecord(clsName);
- if (!rec) return "";
- const lines = [
-  "Hit Die: d" + (rec.hitDie || 8),
-  rec.savingThrows?.length ? ("Starting Saves: " + rec.savingThrows.join(", ")) : "",
-  rec.multiclassPrerequisites?.length
-  ? ("Multiclass Prerequisite: " + formatMulticlassPrerequisites(rec))
-  : "",
-  rec.multiclassProficiencies?.length ? ("Multiclass Proficiencies: " + rec.multiclassProficiencies.join(", ")) : "",
-  rec.summary || ""
- ].filter(Boolean);
- return lines.join("\n");
- };
-
- const _isChanged = () => {
- if (draftClasses.length !== initialClasses.length) return true;
- for (let i = 0; i < draftClasses.length; i++) {
-  const a = draftClasses[i];
-  const b = initialClasses[i];
-  if (normalizeName(a.name) !== normalizeName(b.name) || a.levels !== b.levels || Boolean(a.isStarting) !== Boolean(b.isStarting)) {
-  return true;
-  }
- }
- return false;
- };
-
- const _formatHdSummary = (clsList) => {
- const map = new Map();
- for (const c of clsList) {
-  const rec = classRecord(c.name);
-  const hd = Number(c.hitDie || rec?.hitDie) || 8;
-  map.set(hd, (map.get(hd) || 0) + (Number(c.levels) || 1));
- }
- return [...map.entries()].sort((a, b) => b[0] - a[0]).map(([hd, n]) => n + "d" + hd).join(" + ");
- };
-
- const { dialog, form, body, confirm } = createModalFrame("Edit Classes & Multiclass", trigger, { size: "reading" });
- dialog.id = "editClassesModal";
- const setClassesHint = _attachRespecFooterHint(confirm, "editClassesHint");
- confirm.textContent = "Apply class changes";
-
- const contentHost = appendText(body, "div", "");
- contentHost.className = "respecConfig";
-
- const renderModalBody = () => {
- contentHost.replaceChildren();
- const totalLvl = draftClasses.reduce((s, c) => s + c.levels, 0);
-
- // 1. Active classes section
- const activeSec = appendText(contentHost, "section", "");
- activeSec.className = "respecSection";
- const activeHead = appendText(activeSec, "div", "");
- activeHead.className = "respecHeaderGroup";
- appendText(activeHead, "h3", "Classes").className = "respecSectionTitle";
- appendText(activeHead, "span", "Total Level " + totalLvl + " / 20").className = "muted";
-
- const rowsWrap = appendText(activeSec, "div", "");
- rowsWrap.className = "respecClassList";
-
- for (let i = 0; i < draftClasses.length; i++) {
-  const c = draftClasses[i];
-  const row = appendText(rowsWrap, "div", "");
-  row.className = "respecClassRow";
-  row.dataset.className = c.name;
-
-  const info = appendText(row, "div", "");
-  info.className = "respecClassInfo";
-  const titleLine = appendText(info, "div", "");
-  titleLine.className = "respecClassTitleLine";
-  appendText(titleLine, "strong", c.name);
-  appendText(titleLine, "span", "d" + (c.hitDie || 8)).className = "muted";
-  if (c.isStarting) {
-  appendText(titleLine, "span", "Starting").className = "respecStartingPill";
-  } else {
-  appendText(titleLine, "span", "Multiclass").className = "muted";
-  }
-  if (c.archetype) {
-  const unlockLvl = typeof archetypeUnlockLevel === "function" ? archetypeUnlockLevel(c.name) : 3;
-  const archMsg = c.levels < unlockLvl ? (c.archetype + " (will clear below L" + unlockLvl + ")") : c.archetype;
-  appendText(info, "div", archMsg).className = "muted respecClassSub";
-  }
-
-  const controls = appendText(row, "div", "");
-  controls.className = "respecClassControls";
-
-  const stepper = appendText(controls, "div", "");
-  stepper.className = "respecLevelStepper";
-  const decBtn = appendText(stepper, "button", "−");
-  decBtn.type = "button";
-  decBtn.setAttribute("aria-label", "Decrease " + c.name + " level");
-  decBtn.dataset.levelDec = c.name;
-  decBtn.disabled = c.levels <= 1;
-  decBtn.addEventListener("click", () => {
-  if (c.levels > 1) {
-   c.levels -= 1;
-   renderModalBody();
-  }
-  });
-
-  const lvlVal = appendText(stepper, "span", "L" + c.levels);
-  lvlVal.className = "respecLevelReadout";
-
-  const incBtn = appendText(stepper, "button", "+");
-  incBtn.type = "button";
-  incBtn.setAttribute("aria-label", "Increase " + c.name + " level");
-  incBtn.dataset.levelInc = c.name;
-  incBtn.disabled = totalLvl >= 20;
-  incBtn.addEventListener("click", () => {
-  if (totalLvl < 20) {
-   c.levels += 1;
-   renderModalBody();
-  }
-  });
-
-  if (draftClasses.length > 1) {
-  if (!c.isStarting) {
-   const startBtn = appendText(controls, "button", "Make starting");
-   startBtn.type = "button";
-   startBtn.dataset.makeStarting = c.name;
-   startBtn.addEventListener("click", () => {
-   for (const entry of draftClasses) entry.isStarting = false;
-   c.isStarting = true;
-   const moved = draftClasses.splice(i, 1)[0];
-   draftClasses.unshift(moved);
-   renderModalBody();
-   });
-  }
-  const remBtn = appendText(controls, "button", "Remove");
-  remBtn.type = "button";
-  remBtn.className = "danger";
-  remBtn.dataset.removeClass = c.name;
-  remBtn.addEventListener("click", () => {
-   const wasStarting = c.isStarting;
-   draftClasses.splice(i, 1);
-   if (wasStarting && draftClasses.length) {
-   draftClasses[0].isStarting = true;
-   }
-   renderModalBody();
-  });
-  } else {
-  const swapBtn = appendText(controls, "button", showSwapSinglePicker ? "Cancel swap" : "Swap class");
-  swapBtn.type = "button";
-  swapBtn.id = "respecSwapSingleClassBtn";
-  swapBtn.addEventListener("click", () => {
-   showSwapSinglePicker = !showSwapSinglePicker;
-   if (showSwapSinglePicker) showAddPicker = false;
-   renderModalBody();
-  });
-  }
- }
-
- // Inline single-class swap picker (click-to-inspect chips)
- if (draftClasses.length === 1 && showSwapSinglePicker) {
-  const swapWrap = appendText(activeSec, "div", "");
-  swapWrap.className = "respecSubRow";
-  appendText(swapWrap, "p", "Choose a replacement class (existing level " + draftClasses[0].levels + " is preserved; archetype resets if changed).").className = "muted";
-  const swapGroup = createChoiceChipGroup({
-  options: allClasses.map(c => c.name),
-  selected: [draftClasses[0].name],
-  multi: false,
-  getPreview: _formatClassPreview,
-  onToggle: pickedName => {
-   const rec = classRecord(pickedName);
-   if (!rec) return;
-   if (normalizeName(rec.name) !== normalizeName(draftClasses[0].name)) {
-   draftClasses[0] = {
-    name: rec.name,
-    levels: draftClasses[0].levels,
-    archetype: "",
-    hitDie: Number(rec.hitDie) || 8,
-    isStarting: true
-   };
-   }
-   showSwapSinglePicker = false;
-   renderModalBody();
-  }
-  });
-  swapGroup.element.dataset.picker = "swapSingleClass";
-  swapWrap.append(swapGroup.element);
- }
-
- // 2. Add multiclass section
- const ownedNorms = new Set(draftClasses.map(c => normalizeName(c.name)));
- const remainingClasses = allClasses.filter(c => !ownedNorms.has(normalizeName(c.name)));
- if (remainingClasses.length) {
-  const addSec = appendText(contentHost, "section", "");
-  addSec.className = "respecSection";
-  const addHead = appendText(addSec, "div", "");
-  addHead.className = "respecHeaderGroup";
-  appendText(addHead, "h3", "Multiclass").className = "respecSectionTitle";
-  const addToggle = appendText(addHead, "button", showAddPicker ? "Hide class picker" : "+ Add multiclass");
-  addToggle.type = "button";
-  addToggle.id = "respecAddMulticlassToggle";
-  addToggle.disabled = totalLvl >= 20;
-  addToggle.addEventListener("click", () => {
-  showAddPicker = !showAddPicker;
-  if (showAddPicker) showSwapSinglePicker = false;
-  renderModalBody();
-  });
-
-  if (totalLvl >= 20) {
-  appendText(addSec, "p", "Character is at Level 20. Lower a class level above before adding a new multiclass.").className = "muted";
-  } else if (showAddPicker) {
-  const mcGroup = createChoiceChipGroup({
-   options: remainingClasses.map(c => c.name),
-   selected: [],
-   multi: false,
-   getPreview: _formatClassPreview,
-   onToggle: pickedName => {
-   const rec = classRecord(pickedName);
-   if (!rec || totalLvl >= 20) return;
-   draftClasses.push({
-    name: rec.name,
-    levels: 1,
-    archetype: "",
-    hitDie: Number(rec.hitDie) || 8,
-    isStarting: false
-   });
-   showAddPicker = false;
-   renderModalBody();
-   }
-  });
-  mcGroup.element.dataset.picker = "addMulticlass";
-  addSec.append(mcGroup.element);
-  }
- }
-
- // 3. HP Recalculation & Live Build Preview
- const prevSec = appendText(contentHost, "section", "");
- prevSec.className = "respecSection";
- appendText(prevSec, "h3", "Hit Points & Build Preview").className = "respecSectionTitle";
-
- const hpRow = appendText(prevSec, "label", "");
- hpRow.className = "respecToggleRow";
- const hpChk = document.createElement("input");
- hpChk.type = "checkbox";
- hpChk.id = "respecRecalcHpToggle";
- hpChk.checked = recalculateHp;
- hpChk.addEventListener("change", () => {
-  recalculateHp = hpChk.checked;
-  renderModalBody();
- });
- hpRow.append(hpChk, document.createTextNode("Recalculate Hit Points from class Hit Dice (max at 1st level, average after)"));
-
- // Simulate preview on cloned character
- const simProf = structuredClone(profile);
- const simSess = structuredClone(session);
- const simRes = applyClassRespec(simProf, simSess, { classes: draftClasses, recalculateHp });
- const maxHpBefore = hitPointMaximum(profile, session);
- const maxHpAfter = simRes.ok ? simRes.maxHpAfter : maxHpBefore;
- const prevLevel = Number(profile.level) || 1;
- const hdBefore = _formatHdSummary(initialClasses);
- const hdAfter = _formatHdSummary(draftClasses);
- const startBeforeRec = classRecord(initialClasses[0]?.name);
- const startAfterRec = classRecord(draftClasses.find(c => c.isStarting)?.name || draftClasses[0]?.name);
- const savesBefore = (startBeforeRec?.savingThrows || []).join(", ") || "—";
- const savesAfter = (startAfterRec?.savingThrows || []).join(", ") || "—";
-
- const grid = appendText(prevSec, "div", "");
- grid.className = "respecScoreGrid respecBuildPreviewGrid";
- const addCell = (label, before, after) => {
-  const changed = String(before) !== String(after);
-  const cell = appendText(grid, "div", "");
-  cell.className = "respecScoreCell" + (changed ? " is-changed" : "");
-  appendText(cell, "span", label).className = "respecScoreName";
-  appendText(cell, "strong", changed ? (before + " → " + after) : String(after)).className = "respecScoreVal";
- };
- addCell("Total Level", "L" + prevLevel, "L" + totalLvl);
- addCell("Max HP", maxHpBefore, maxHpAfter);
- addCell("Hit Dice", hdBefore, hdAfter);
- addCell("Starting Saves", savesBefore, savesAfter);
-
- // Non-blocking Ch. 6 multiclass prerequisite note when multiclassed
- if (draftClasses.length > 1) {
-  const unmet = [];
-  for (const c of draftClasses) {
-  const chk = checkClassMulticlassPrerequisite(profile, session, c.name);
-  if (!chk.met) unmet.push(c.name + " (" + chk.unmetText + ")");
-  }
-  if (unmet.length) {
-  appendText(prevSec, "p", "Player's Handbook Ch. 6 note — unmet multiclass prerequisites: " + unmet.join("; ") + ".").className = "muted";
-  }
- }
-
- const changed = _isChanged();
- confirm.disabled = !changed || !simRes.ok;
- if (confirm.disabled) {
-  setClassesHint(!changed ? "No class changes to apply" : (simRes.reason || "Invalid class configuration"));
- } else {
-  setClassesHint("");
- }
- };
-
- renderModalBody();
-
- form.addEventListener("submit", ev => {
- ev.preventDefault();
- if (!_isChanged()) return;
- const snapshotClasses = draftClasses.map(c => ({ ...c }));
- const summary = snapshotClasses.length > 1
-  ? snapshotClasses.map(c => c.name + " " + c.levels).join(" / ")
-  : (snapshotClasses[0].name + " " + snapshotClasses[0].levels);
- dialog.close();
- update("Updated classes to " + summary, (next, prof) => {
-  applyClassRespec(prof, next, { classes: snapshotClasses, recalculateHp });
- });
- });
-
- dialog.showModal();
+ return null;
 }
 
 function openEditSkillsModal(trigger = null) {
  if (isActorBuildLocked()) return;
- if (!app?.character) return;
- const { profile, session } = app.character;
- const baseTraining = effectiveTraining(profile, { ...session, skillOverrides: {} });
- const draft = { ...(session.skillOverrides || {}) };
- const { dialog, form, body, confirm } = createModalFrame("Edit Skill Proficiencies", trigger, { size: "reading" });
- confirm.textContent = "Save skills";
-
- appendText(body, "p", "Adjust any skill's proficiency rank (None, ½ Half, P Proficient, E Expertise). Overrides update your Skills tab, passive scores, and math popovers live.").className = "muted";
-
- const list = appendText(body, "div", "");
- list.className = "profList";
-
- const skillNames = Object.keys(skills).sort();
- const ranks = [
- [0, "None"],
- [0.5, "½"],
- [1, "P"],
- [2, "E"]
- ];
-
- const renderRows = () => {
- list.replaceChildren();
- for (const sk of skillNames) {
-  const row = appendText(list, "div", "");
-  row.className = "profRow skillEditRow";
-  const left = appendText(row, "div", "");
-  left.className = "skillEditInfo";
-  const titleLine = appendText(left, "div", "");
-  const linkEl = appendText(titleLine, "button", sk);
-  if (linkEl.tagName === "BUTTON") {
-  linkEl.type = "button";
-  linkEl.className = "ruleLink";
-  linkEl.addEventListener("click", () => {
-   const ruleTxt = (typeof SW5E_SKILL_RULES !== "undefined" && SW5E_SKILL_RULES[sk]) || "";
-   showInfo(sk, [["Kind", "Skill"], ["Ability", skills[sk] || ""], ["Source", "Player's Handbook"]], ruleTxt, { push: false, navKey: "skill:" + normalizeName(sk), readOnly: true });
-  });
-  }
-  appendText(titleLine, "small", " (" + skills[sk] + ")").className = "muted";
-  const sumTxt = skillSummaryLine(sk, { includeAbility: false });
-  if (sumTxt) appendText(left, "span", sumTxt).className = "pickerRowSub";
-
-  const curVal = draft[sk] !== undefined ? draft[sk] : (baseTraining[sk] || 0);
-  const grp = appendText(row, "div", "");
-  grp.className = "directChips skillRankChips";
-  for (const [val, lbl] of ranks) {
-  const b = appendText(grp, "button", lbl);
-  b.type = "button";
-  b.className = "pickerChip";
-  b.setAttribute("aria-pressed", String(curVal === val));
-  b.setAttribute("aria-label", sk + ": " + (lbl === "None" ? "Not proficient" : lbl === "½" ? "Half proficient" : lbl === "P" ? "Proficient" : "Expertise"));
-  b.addEventListener("click", () => {
-   if (val === (baseTraining[sk] || 0)) delete draft[sk];
-   else draft[sk] = val;
-   renderRows();
-  });
-  }
+ if (typeof openEditSkillsModalImpl === "function") return openEditSkillsModalImpl(trigger);
+ if (typeof ensurePlaySurfaceLoaded === "function") {
+  return ensurePlaySurfaceLoaded().then(() => (typeof openEditSkillsModalImpl === "function" ? openEditSkillsModalImpl(trigger) : null));
  }
- };
- renderRows();
-
- const footer = form.querySelector("footer");
- const resetBtn = appendText(footer, "button", "Reset overrides");
- resetBtn.type = "button";
- resetBtn.className = "danger";
- resetBtn.addEventListener("click", () => {
- for (const k of Object.keys(draft)) delete draft[k];
- renderRows();
- });
-
- form.addEventListener("submit", ev => {
- ev.preventDefault();
- dialog.close();
- update("Updated skill proficiencies", nextSess => {
-  nextSess.skillOverrides = { ...draft };
- });
- });
- dialog.showModal();
+ return null;
 }
 
 function parseArchFeatureMeta(rawText, archName) {
@@ -2324,7 +1139,7 @@ function sizeFormulaSpec(sz) {
 }
 
 function openSizeOverrideModal(trigger) {
- const actor = typeof resolvePlaySurfaceActor === "function" ? resolvePlaySurfaceActor() : (app?.character ? { profile: app.character.profile, session: app.character.session, surface: null } : null);
+ const actor = resolvePlaySurfaceActor();
  if (!actor) return;
  const { profile, session, surface } = actor;
  const allowOverride = !surface || Boolean(surface.hostAdapter?.allowStatOverride);
@@ -3622,21 +2437,16 @@ function renderHealth(profile, session, effectCount) {
   }
   return _linkTextSources(dtEntries.join(" · "), p, s);
   })() : ""],
+  ...(typeof _buildSpeedJumpFactRows === "function" ? _buildSpeedJumpFactRows(sp2, p, s) : []),
   ["Travel", (() => {
   const bgTravel = resolveContextualNotes(p, s, "defenses").filter(cn => cn.sourceKind === "background");
   if (!bgTravel.length) return "";
-  if (typeof createRuleLink === "function") {
-   const wrap = document.createElement("span");
-   bgTravel.forEach((cn, idx) => {
+  const wrap = document.createElement("span");
+  bgTravel.forEach((cn, idx) => {
    if (idx > 0) wrap.append(document.createTextNode(" · "));
-   wrap.append(
-    createRuleLink(cn.source || cn.title, { kind: "background", name: cn.source }, { profile: p, session: s }),
-    document.createTextNode(" (" + cn.title + "): " + cn.text)
-   );
-   });
-   return wrap;
-  }
-  return bgTravel.map(cn => (cn.source ? cn.source + " (" + cn.title + ")" : cn.title) + ": " + cn.text).join(" · ");
+   wrap.append(createRuleLink(cn.source || cn.title, { kind: "background", name: cn.source }, { profile: p, session: s }), document.createTextNode(" (" + cn.title + "): " + cn.text));
+  });
+  return wrap;
   })()]
  ];
  };
@@ -3653,12 +2463,9 @@ function renderHealth(profile, session, effectCount) {
   ["Initiative proficiency", nonAlertProfSrcs.length ? (renderSourceLinks(nonAlertProfSrcs, { profile: p, session: s })) : ""],
   ["Initiative ½ proficiency", (!traits.alert && !initEff.proficiency && initEff.halfProficiencySources?.length) ? (renderSourceLinks(initEff.halfProficiencySources, { profile: p, session: s })) : ""],
   ["Led by the Force", ledByForceInit && !traits.alert && !initEff.proficiency ? (() => {
-  if (typeof createRuleLink === "function") {
-   const wrap = document.createElement("span");
-   wrap.append(createRuleLink("Led by the Force", { kind: "classFeature", name: "Led by the Force", className: "Sentinel" }, { profile: p, session: s }), document.createTextNode(": ½ proficiency on ability checks"));
-   return wrap;
-  }
-  return "½ proficiency on ability checks";
+  const wrap = document.createElement("span");
+  wrap.append(createRuleLink("Led by the Force", { kind: "classFeature", name: "Led by the Force", className: "Sentinel" }, { profile: p, session: s }), document.createTextNode(": ½ proficiency on ability checks"));
+  return wrap;
   })() : ""],
   ["Advantage", lk(initMode.advantage)],
   ["Disadvantage", lk(initMode.disadvantage)]
@@ -3669,12 +2476,9 @@ function renderHealth(profile, session, effectCount) {
  if (!halfVal) return "Not proficient";
  if (!traits.isSentinel) return "Half proficiency";
  const { profile: p, session: s } = _liveActor();
- if (typeof createRuleLink === "function") {
-  const wrap = document.createElement("span");
-  wrap.append(document.createTextNode("Half proficiency ("), createRuleLink("Led by the Force", { kind: "classFeature", name: "Led by the Force", className: "Sentinel" }, { profile: p, session: s }), document.createTextNode(")"));
-  return wrap;
- }
- return "Half proficiency (Led by the Force)";
+ const wrap = document.createElement("span");
+ wrap.append(document.createTextNode("Half proficiency ("), createRuleLink("Led by the Force", { kind: "classFeature", name: "Led by the Force", className: "Sentinel" }, { profile: p, session: s }), document.createTextNode(")"));
+ return wrap;
  };
  const percFacts = () => [
  ["Training", _ledByForceTrainingVal(training.Perception, ledByForcePerc)],
@@ -3844,7 +2648,10 @@ function renderHealth(profile, session, effectCount) {
 
  const statItems = [
  { label: "AC", value: ac, statKey: "ac", title: "Armor Class", getFacts: acFacts, getFormula: acFormula, note: "" },
- { label: "Speed", value: spd.live + " ft", statKey: "speed", step: 5, unit: " ft", title: "Speed & movement", getFacts: speedFacts, getFormula: speedFormula, note: speedNotes },
+ { label: "Speed", value: spd.live + " ft", statKey: "speed", step: 5, unit: " ft", title: "Speed & movement", getFacts: speedFacts, getFormula: speedFormula, note: speedNotes, renderExtraActions: (host, sync) => {
+  if (typeof _renderSpeedDropProneAction === "function") return _renderSpeedDropProneAction(host, sync, () => _liveActor().session, () => _liveActor().profile);
+  ensurePlaySurfaceLoaded().then(sync).catch(() => {});
+ } },
  { label: "Initiative", value: (initEff.dice?.length) ? formatToHitDisplay(initBase, initEff.dice.map(d => String(d).split(" ")[0]).filter(Boolean)) : signed(initBase), statKey: "initiative", title: "Initiative", getFacts: initFacts, getFormula: initFormula, note: traits.hasAlertFeat ? "Alert: You cannot be surprised while conscious." : "", badgeMode: initMode },
  {
   label: "Size",
@@ -3894,6 +2701,7 @@ function renderHealth(profile, session, effectCount) {
    getFacts: item.getFacts,
    getFormula: item.getFormula,
    noteText: item.note,
+   renderExtraActions: item.renderExtraActions,
    trigger: ev.currentTarget
   });
   });
@@ -4281,7 +3089,7 @@ function renderStatModifierControls(container, { title, statKey, step = 1, unit 
  return { sync: syncControls };
 }
 
-function openStatModifierModal({ title, statKey, step = 1, unit = "", getFacts = null, getFormula = null, noteText = "", trigger = null, getMod = null, onAdjust = null, onReset = null }) {
+function openStatModifierModal({ title, statKey, step = 1, unit = "", getFacts = null, getFormula = null, noteText = "", trigger = null, getMod = null, onAdjust = null, onReset = null, renderExtraActions = null }) {
  const actor = typeof resolvePlaySurfaceActor === "function" ? resolvePlaySurfaceActor() : (app?.character ? { profile: app.character.profile, session: app.character.session, surface: null } : null);
  if (!actor) return;
  const allowOverride = !actor.surface || Boolean(actor.surface.hostAdapter?.allowStatOverride);
@@ -4291,9 +3099,11 @@ function openStatModifierModal({ title, statKey, step = 1, unit = "", getFacts =
 
  const factsWrap = appendText(body, "div", "");
  const importTweaksWrap = appendText(body, "div", "");
+ const extraWrap = appendText(body, "div", "");
  let modCtrl = null;
  const sync = () => {
  factsWrap.replaceChildren();
+ extraWrap.replaceChildren();
  if (allowOverride) renderStatImportTweaksSection(importTweaksWrap, statKey, sync);
  if (modCtrl) modCtrl.sync();
  if (getFormula) {
@@ -4301,6 +3111,9 @@ function openStatModifierModal({ title, statKey, step = 1, unit = "", getFacts =
  }
  if (getFacts) {
   renderFactGrid(factsWrap, getFacts(), { compact: true });
+ }
+ if (renderExtraActions) {
+  renderExtraActions(extraWrap, sync);
  }
  };
  if (allowOverride) {

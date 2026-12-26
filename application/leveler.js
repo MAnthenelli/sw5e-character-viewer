@@ -300,6 +300,44 @@ function _lvlFeatAbilityCapStatus(ability, profile, session) {
   return { ability, current: cur, next, atCap };
 }
 
+function _lvlSyncKnownManeuverArchChoices(draft, archetypeChoices) {
+  if (!draft || !Array.isArray(archetypeChoices)) return false;
+  if (!draft.archetypeChoices || typeof draft.archetypeChoices !== "object") draft.archetypeChoices = {};
+  let changed = false;
+  for (const ac of archetypeChoices) {
+    const count = Number(ac.count) || 1;
+    if (draft.archetypeChoices[ac.key] === undefined && Array.isArray(ac.existingPicks) && ac.existingPicks.length) {
+      draft.archetypeChoices[ac.key] = [...ac.existingPicks];
+      changed = true;
+    }
+    if (ac.kind === "knownManeuvers" && draft.archetypeChoices[ac.key] !== undefined) {
+      const allowedNorms = new Set((Array.isArray(ac.options) ? ac.options : []).map(o => _lvlNorm(typeof o === "string" ? o : (o.name || o.label || String(o)))));
+      const raw = draft.archetypeChoices[ac.key];
+      const origArr = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+      const arr = origArr.filter(v => allowedNorms.has(_lvlNorm(v)));
+      const dedup = [];
+      for (const v of arr) {
+        if (!dedup.some(x => _lvlNorm(x) === _lvlNorm(v))) dedup.push(v);
+      }
+      if (count <= 1) {
+        const nextVal = dedup.length ? dedup[0] : undefined;
+        if (nextVal !== draft.archetypeChoices[ac.key]) {
+          if (nextVal === undefined) delete draft.archetypeChoices[ac.key];
+          else draft.archetypeChoices[ac.key] = nextVal;
+          changed = true;
+        }
+      } else {
+        const nextArr = dedup.slice(0, count);
+        if (!Array.isArray(raw) || nextArr.length !== raw.length || nextArr.some((v, i) => v !== raw[i])) {
+          draft.archetypeChoices[ac.key] = nextArr;
+          changed = true;
+        }
+      }
+    }
+  }
+  return changed;
+}
+
 function _lvlPruneStaleSelections(draft, profile, session) {
   if (!draft || !profile || !session) return;
   const plan = computeLevelUpPlan(profile, session, draft);
@@ -320,6 +358,7 @@ function _lvlPruneStaleSelections(draft, profile, session) {
   for (const k of Object.keys(draft.archetypeChoices || {})) {
     if (!validArchKeys.has(k)) delete draft.archetypeChoices[k];
   }
+  _lvlSyncKnownManeuverArchChoices(draft, plan.archetypeChoices);
 }
 
 function _lvlPrimaryClassEntry(profile, session = null) {
@@ -836,10 +875,25 @@ function buildLevelUpPreviewCharacter(profile, session, draft = null) {
   if (!nextSession.archetypeFeatureChoices || typeof nextSession.archetypeFeatureChoices !== "object") {
     nextSession.archetypeFeatureChoices = {};
   }
+  const _applyKnownManSet = new Set((nextSession.maneuvers || []).map(_lvlNorm));
+  const _applyArchRec = (() => {
+    const tCls = (nextProfile.classes || []).find(c => _lvlNorm(c.name) === _lvlNorm(cls.name));
+    const aName = String(tCls?.archetype || nextSession.approaches?.[cls.name] || (tCls?.isStarting ? (nextSession.approach || "") : "")).trim();
+    return aName ? archetypeRecord(aName, cls.name) : null;
+  })();
+  const _applyClsLvl = Number(((nextProfile.classes || []).find(c => _lvlNorm(c.name) === _lvlNorm(cls.name)))?.levels || toLevel) || 1;
+  const _knownManKeys = new Set(
+    (_applyArchRec ? archetypeFeatureChoiceSpecs(_applyArchRec, _applyClsLvl, nextSession) : [])
+      .filter(sp => sp.kind === "knownManeuvers")
+      .map(sp => sp.key || sp.featureName)
+  );
   for (const [k, val] of Object.entries(d.archetypeChoices || {})) {
-    if (Array.isArray(val)) {
-      if (val.length) nextSession.archetypeFeatureChoices[k] = [...val];
-    } else if (val) {
+    if (_knownManKeys.has(k)) {
+      const arr = (Array.isArray(val) ? val : (val ? [val] : [])).filter(v => _applyKnownManSet.has(_lvlNorm(v)));
+      if (arr.length) nextSession.archetypeFeatureChoices[k] = arr;
+    } else if (Array.isArray(val) && val.length) {
+      nextSession.archetypeFeatureChoices[k] = [...val];
+    } else if (typeof val === "string" && val) {
       nextSession.archetypeFeatureChoices[k] = [val];
     }
   }
@@ -1191,15 +1245,36 @@ function computeLevelUpPlan(profile, session, draft = null) {
   const activeArchRec = activeArchName && typeof archetypeRecord === "function"
     ? archetypeRecord(activeArchName, cls.name)
     : null;
+  const effectiveKnownManeuvers = (() => {
+    let list = Array.isArray(baseSim.session.maneuvers) ? [...baseSim.session.maneuvers] : [];
+    if (d.swapManeuver?.from && d.swapManeuver?.to) {
+      const fNorm = _lvlNorm(d.swapManeuver.from);
+      list = list.filter(m => _lvlNorm(m) !== fNorm);
+      if (!list.some(m => _lvlNorm(m) === _lvlNorm(d.swapManeuver.to))) list.push(d.swapManeuver.to);
+    }
+    for (const mn of (d.newManeuvers || [])) {
+      if (mn && !list.some(m => _lvlNorm(m) === _lvlNorm(mn))) list.push(mn);
+    }
+    return list.filter(Boolean).sort((a, b) => a.localeCompare(b));
+  })();
+  const effectiveKnownNorms = new Set(effectiveKnownManeuvers.map(_lvlNorm));
   const archetypeChoices = [];
-  if (activeArchRec && typeof archetypeFeatureChoiceSpecs === "function") {
-    const specs = archetypeFeatureChoiceSpecs(activeArchRec, targetClassLevelTo, baseSim.session) || [];
+  if (activeArchRec) {
+    const archChoiceSession = { ...baseSim.session, maneuvers: effectiveKnownManeuvers };
+    const specs = archetypeFeatureChoiceSpecs(activeArchRec, targetClassLevelTo, archChoiceSession) || [];
     for (const sp of specs) {
       const spKey = sp.key || sp.featureName;
       if (!spKey) continue;
       const curVal = baseSim.session.archetypeFeatureChoices?.[spKey];
-      const hasVal = Array.isArray(curVal) ? curVal.length >= (sp.count || 1) : Boolean(curVal);
-      if (!hasVal) archetypeChoices.push({ ...sp, key: spKey });
+      const curArr = Array.isArray(curVal) ? curVal.filter(Boolean) : (curVal ? [curVal] : []);
+      const validCurArr = sp.kind === "knownManeuvers"
+        ? curArr.filter(v => effectiveKnownNorms.has(_lvlNorm(v)))
+        : curArr;
+      const hasVal = validCurArr.length >= (sp.count || 1);
+      if (!hasVal) {
+        const opts = sp.kind === "knownManeuvers" ? effectiveKnownManeuvers : sp.options;
+        archetypeChoices.push({ ...sp, key: spKey, options: opts, existingPicks: validCurArr });
+      }
     }
   }
 
@@ -1370,7 +1445,11 @@ function computeLevelUpPlan(profile, session, draft = null) {
     }
     for (const ac of archetypeChoices) {
       const val = d.archetypeChoices?.[ac.key];
-      const ok = Array.isArray(val) ? val.length >= (ac.count || 1) : Boolean(val);
+      const rawArr = Array.isArray(val) ? val : (val ? [val] : []);
+      const validArr = ac.kind === "knownManeuvers"
+        ? rawArr.filter(v => effectiveKnownNorms.has(_lvlNorm(v)))
+        : rawArr;
+      const ok = validArr.length >= (ac.count || 1);
       if (!ok) return false;
     }
     if (expertiseRemaining > 0 && eligibleExpertiseSkills.length > 0) return false;
@@ -3587,13 +3666,36 @@ function _renderLevelerChoicesStep(body, plan, draft) {
 
   for (const ac of plan.archetypeChoices) {
     const card = _lvlEl("section", "creatorCard");
-    card.append(_lvlEl("h3", "", ac.label || ac.key), _lvlEl("p", "muted", ac.note || "Choose your archetype feature option."));
     const rawOpts = Array.isArray(ac.options) ? ac.options : [];
-    const hasSkillOpts = rawOpts.some(o => Boolean(skillMetadata(typeof o === "string" ? o : (o.name || o.label || String(o)))));
-    const chips = _lvlEl("div", hasSkillOpts ? "directChips has-summaries levelerChipRow" : "row wrap levelerChipRow");
     const count = Number(ac.count) || 1;
     const curVal = draft.archetypeChoices?.[ac.key];
     const curArr = Array.isArray(curVal) ? curVal : (curVal ? [curVal] : []);
+    const isKnownManeuvers = ac.kind === "knownManeuvers";
+    if (count > 1 || isKnownManeuvers) {
+      const head = _lvlEl("div", "levelerBannerHead");
+      head.append(
+        _lvlEl("h3", "", ac.label || ac.key),
+        _lvlEl("span", "levelerPill" + (curArr.length >= count ? " is-complete" : ""), curArr.length + " / " + count + " selected")
+      );
+      card.append(head);
+    } else {
+      card.append(_lvlEl("h3", "", ac.label || ac.key));
+    }
+    const purposeNote = ac.note || (isKnownManeuvers
+      ? "Chosen known maneuvers count as general maneuvers for you, so you can use them regardless of weapon or armor restrictions."
+      : "Choose your archetype feature option.");
+    card.append(_lvlEl("p", "muted", purposeNote));
+    if (isKnownManeuvers && !rawOpts.length) {
+      card.append(_lvlEl(
+        "p",
+        "muted creatorSubHint",
+        "Select maneuvers in the Combat step first, then choose which known maneuvers to treat as general maneuvers."
+      ));
+      body.append(card);
+      continue;
+    }
+    const hasSkillOpts = rawOpts.some(o => Boolean(skillMetadata(typeof o === "string" ? o : (o.name || o.label || String(o)))));
+    const chips = _lvlEl("div", hasSkillOpts ? "directChips has-summaries levelerChipRow" : "row wrap levelerChipRow");
     for (const opt of rawOpts) {
       const lbl = typeof opt === "string" ? opt : (opt.name || opt.label || String(opt));
       const isSel = curArr.some(x => _lvlNorm(x) === _lvlNorm(lbl));
@@ -3605,6 +3707,7 @@ function _renderLevelerChoicesStep(body, plan, draft) {
       if (subTxt) {
         b.append(_lvlEl("span", "pickerChipLabel", lbl), _lvlEl("span", "pickerRowSub", subTxt));
       }
+      if (count > 1) b.disabled = !isSel && curArr.length >= count;
       b.setAttribute("aria-pressed", String(isSel));
       b.addEventListener("click", () => {
         if (count <= 1) {
@@ -3654,6 +3757,64 @@ function _renderLevelerChoicesStep(body, plan, draft) {
     card.append(chips);
     body.append(card);
   }
+}
+
+function _formatLevelerReviewManeuvers(plan, draft) {
+  const picked = Array.isArray(draft?.newManeuvers) ? draft.newManeuvers : [];
+  const budget = Number(plan?.maneuversBudget) || 0;
+  const remaining = Number(plan?.maneuversRemaining) || 0;
+  if (budget > 0 && remaining > 0) {
+    return picked.length > 0
+      ? (picked.join(", ") + " (" + picked.length + " / " + budget + " selected)")
+      : ("0 / " + budget + " selected");
+  }
+  return picked.length > 0 ? picked.join(", ") : "";
+}
+
+function _buildLevelerReviewAuditItems(plan, draft) {
+  const baseItems = Array.isArray(plan?.auditItems) ? plan.auditItems : [];
+  const budget = Number(plan?.maneuversBudget) || 0;
+  const remaining = Number(plan?.maneuversRemaining) || 0;
+  const pickedCount = Array.isArray(draft?.newManeuvers) ? draft.newManeuvers.length : 0;
+  if (!(budget > 0 && remaining > 0)) return baseItems;
+  const isManeuverItem = (it) => String(it?.id || "").toLowerCase() === "maneuvers";
+  const existingIdx = baseItems.findIndex(isManeuverItem);
+  const items = baseItems.slice();
+  const manItem = existingIdx >= 0
+    ? items.splice(existingIdx, 1)[0]
+    : {
+        id: "maneuvers",
+        severity: "warning",
+        title: "New Maneuvers (" + pickedCount + " of " + budget + " selected)",
+        detail: "Choose " + remaining + " more maneuver" + (remaining === 1 ? "" : "s") + " in the Combat step."
+      };
+  items.unshift(manItem);
+  return items;
+}
+
+function _resolveLevelerAuditStep(item, visibleSteps) {
+  const steps = Array.isArray(visibleSteps) ? visibleSteps : [];
+  const rawId = String(item?.id || "").trim().toLowerCase();
+  const visIds = new Set(steps.map(s => s.id));
+  const pick = (id) => (visIds.has(id) ? steps.find(s => s.id === id) : null);
+  // Pre-existing / out-of-scope audit IDs that cannot be edited inside the Leveler wizard
+  if (/^(?:skillsrc-|species|bgchoice|backgroundfeat$|startingclasstool|weaponfocusdup-|weaponsupremacydup-|feat-|featchoiceinvalid-|featpowerinvalid-|featover-|featdupchoice-|featmultiover-|featprereq-|featex|featci|featmc|featsc|companion-|impermeablesuits|warn-|importtweak-|classoptchoice|classoptinvalidchoice|channelforcechoice$|forceaffinity$|signaturepower$|classcapstonechoice$|splashforceempoweredcasting|sessionmc|sessionsc|classimp)/.test(rawId)) {
+    return null;
+  }
+  if (/^(?:archfeat|archetypechoice|missingexpertise)/.test(rawId)) return pick("choices") || pick("archetype");
+  if (/^(?:maneuver|fightingstyle|fightingmastery|lightsaberform|combatoptgrant)/.test(rawId)) return pick("combat");
+  if (/^(?:forcepowers|techpowers)/.test(rawId)) return pick("powers");
+  if (/^(?:featbudget|asi)/.test(rawId)) return pick("asi");
+  if (/^(?:classopt|custom)/.test(rawId)) return pick("customizations");
+  const text = String(rawId + " " + (item?.title || "") + " " + (item?.action?.kind || "") + " " + (item?.action?.section || "")).toLowerCase();
+  if (/archfeat|archetypechoice|expertise|proficienc/.test(text)) return pick("choices") || pick("archetype");
+  if (/archetype|approach|tradition|order|discipline|doctrine|pursuit|specialty|practice|engineering/.test(text)) return pick("archetype");
+  if (/asi|ability/.test(text)) return pick("asi");
+  if (/power|force|tech/.test(text)) return pick("powers");
+  if (/maneuver|fighting|form|style|mastery/.test(text)) return pick("combat");
+  if (/custom|invocation|modification|discover|option/.test(text)) return pick("customizations");
+  if (/hp|hit/.test(text)) return pick("hp");
+  return null;
 }
 
 function _renderLevelerReviewStep(body, plan, draft) {
@@ -3744,7 +3905,8 @@ function _renderLevelerReviewStep(body, plan, draft) {
   if (draft.swapClassOption?.from && draft.swapClassOption?.to) {
     addFact("Swapped " + plan.customizationPoolName, draft.swapClassOption.from + " → " + draft.swapClassOption.to, true);
   }
-  if (draft.newManeuvers.length) addFact("New Maneuvers", draft.newManeuvers.join(", "), true);
+  const reviewManeuversText = _formatLevelerReviewManeuvers(plan, draft);
+  if (reviewManeuversText) addFact("New Maneuvers", reviewManeuversText, true);
   if (draft.swapManeuver?.from && draft.swapManeuver?.to) {
     addFact("Swapped Maneuver", draft.swapManeuver.from + " → " + draft.swapManeuver.to, true);
   }
@@ -3756,33 +3918,22 @@ function _renderLevelerReviewStep(body, plan, draft) {
   body.append(card);
 
   // Pre-flight audit card (converged onto canonical .auditCard.is-actionable / .auditBadge.is-actionable)
+  const reviewAuditItems = _buildLevelerReviewAuditItems(plan, draft);
   const auditSec = _lvlEl("section", "creatorCard");
   const auditHead = _lvlEl("div", "levelerBannerHead");
   const auditBadge = _lvlEl(
     "span",
-    "auditBadge " + (plan.auditItems.length === 0 ? "is-complete" : "is-actionable"),
-    plan.auditItems.length === 0 ? "0 issues" : (plan.auditItems.length + " open item" + (plan.auditItems.length === 1 ? "" : "s"))
+    "auditBadge " + (reviewAuditItems.length === 0 ? "is-complete" : "is-actionable"),
+    reviewAuditItems.length === 0 ? "0 issues" : (reviewAuditItems.length + " open item" + (reviewAuditItems.length === 1 ? "" : "s"))
   );
   auditBadge.id = "levelerAuditBadge";
   auditHead.append(_lvlEl("h3", "", "Pre-Flight Check"), auditBadge);
   auditSec.append(auditHead);
-  if (plan.auditItems.length === 0) {
+  if (reviewAuditItems.length === 0) {
     auditSec.append(_lvlEl("p", "muted", "All level-up selections and character requirements are complete."));
   } else {
-    const resolveAuditStep = (item) => {
-      const text = String((item.id || "") + " " + (item.title || "") + " " + (item.action?.kind || "") + " " + (item.action?.section || "")).toLowerCase();
-      const visIds = new Set((plan.visibleSteps || []).map(s => s.id));
-      const pick = (id) => (visIds.has(id) ? plan.visibleSteps.find(s => s.id === id) : null);
-      if (/archfeat|archetypechoice|expertise|skill|tool|language|proficienc|choice/.test(text)) return pick("choices") || pick("archetype");
-      if (/archetype|approach|tradition|order|discipline|doctrine|focus|pursuit|specialty|practice|engineering/.test(text)) return pick("archetype");
-      if (/asi|feat|ability/.test(text)) return pick("asi");
-      if (/power|force|tech/.test(text)) return pick("powers");
-      if (/custom|invocation|modification|discover|maneuver|fighting|form|style|mastery|option/.test(text)) return pick("customizations");
-      if (/hp|hit/.test(text)) return pick("hp");
-      return null;
-    };
     const listWrap = _lvlEl("div", "auditList levelerAuditCards");
-    for (const it of plan.auditItems.slice(0, 6)) {
+    for (const it of reviewAuditItems.slice(0, 6)) {
       const cardEl = _lvlEl("article", "auditCard is-actionable");
       const bodyWrap = _lvlEl("div", "auditCardBody");
       const headRow = _lvlEl("div", "auditCardHead");
@@ -3794,8 +3945,11 @@ function _renderLevelerReviewStep(body, plan, draft) {
       if (it.detail || it.hint) {
         bodyWrap.append(_lvlEl("p", "muted auditCardDetail", it.detail || it.hint));
       }
+      const targetStep = _resolveLevelerAuditStep(it, plan.visibleSteps);
+      if (!targetStep) {
+        bodyWrap.append(_lvlEl("p", "muted creatorSubHint", "Fix on sheet / Binder after applying"));
+      }
       cardEl.append(bodyWrap);
-      const targetStep = resolveAuditStep(it);
       if (targetStep) {
         const fixBtn = _lvlEl("button", "", "Fix in " + (targetStep.shortTitle || targetStep.title || targetStep.id));
         fixBtn.type = "button";
@@ -3905,7 +4059,10 @@ function renderLevelerModal() {
   const prevBody = document.getElementById("levelerBody");
   const prevScroll = prevBody ? prevBody.scrollTop : 0;
   const draft = getLevelerDraft();
-  const plan = computeLevelUpPlan(ch.profile, ch.session, draft);
+  let plan = computeLevelUpPlan(ch.profile, ch.session, draft);
+  if (plan.eligible && _lvlSyncKnownManeuverArchChoices(draft, plan.archetypeChoices)) {
+    plan = computeLevelUpPlan(ch.profile, ch.session, draft);
+  }
 
   const titleEl = document.getElementById("levelerModalTitle");
   const subEl = document.getElementById("levelerModalSubtitle");

@@ -811,8 +811,152 @@ function syncTopBarForAppMode() {
  _syncModeSwitcherButtons();
  _syncTopFeedbackUndoAndAudit(app.character);
 }
-let _fbTimer = null, _fbLast = "", _fbPaused = false, _fbWired = false;
+let _fbTimer = null, _fbLast = "", _fbPaused = false, _fbWired = false, _fbEl = null, _fbHomeParent = null, _fbTopDialog = null, _fbDialogObserver = null;
 const FEEDBACK_AUTO_DISMISS_MS = 4000;
+function _getFeedbackEl() {
+ const live = getElementById("feedback");
+ if (live) {
+  _fbEl = live;
+  if (!_fbHomeParent && live.parentNode && live.parentNode.tagName !== "DIALOG") {
+   _fbHomeParent = live.parentNode;
+  }
+  return live;
+ }
+ if (_fbEl && _fbHomeParent && !_fbEl.isConnected) {
+  _fbHomeParent.appendChild(_fbEl);
+ }
+ return _fbEl;
+}
+function _getOpenModalDialogs() {
+ if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return [];
+ const openDialogs = Array.from(document.querySelectorAll("dialog[open]"));
+ return openDialogs.filter(d => {
+  try {
+   return typeof d.matches === "function" ? d.matches(":modal") : true;
+  } catch {
+   return true;
+  }
+ });
+}
+function _computeFeedbackModalBottomOffset(topDialog) {
+ if (!topDialog || topDialog.id === "preferencesModal" || typeof window === "undefined") return "";
+ const vh = window.innerHeight || 0;
+ if (vh <= 0) return "";
+ const footer = typeof topDialog.querySelector === "function"
+  ? (topDialog.querySelector(".dialogFooter, .dialogFoot") || null)
+  : null;
+ if (!footer || typeof footer.getBoundingClientRect !== "function") return "";
+ const r = footer.getBoundingClientRect();
+ if (!r || r.height <= 0 || r.width <= 0) return "";
+ const spaceBelowFooter = vh - r.bottom;
+ if (spaceBelowFooter >= 76) return "";
+ const needed = Math.ceil(vh - r.top + 10);
+ const clamped = Math.min(Math.max(76, needed), Math.max(84, Math.floor(vh * 0.45)));
+ return clamped + "px";
+}
+function _demoteFeedbackTopLayer(f) {
+ if (!f) return;
+ try {
+  if (typeof f.hidePopover === "function" && typeof f.matches === "function" && f.matches(":popover-open")) {
+   f.hidePopover();
+  }
+ } catch {}
+ if (typeof f.removeAttribute === "function" && f.hasAttribute("popover")) {
+  f.removeAttribute("popover");
+ }
+ if (_fbHomeParent && f.parentNode !== _fbHomeParent) {
+  _fbHomeParent.appendChild(f);
+ }
+ if (f.dataset) delete f.dataset.topLayer;
+ if (f.style && typeof f.style.removeProperty === "function") {
+  f.style.removeProperty("--feedback-bottom-offset");
+ }
+ _fbTopDialog = null;
+}
+function _syncFeedbackTopLayer(f) {
+ if (!f) return;
+ if (!_fbHomeParent && f.parentNode && f.parentNode.tagName !== "DIALOG") {
+  _fbHomeParent = f.parentNode;
+ }
+ const openModals = !f.hidden ? _getOpenModalDialogs() : [];
+ if (f.hidden || openModals.length === 0) {
+  _demoteFeedbackTopLayer(f);
+  return;
+ }
+ const topDialog = openModals[openModals.length - 1];
+ const offset = _computeFeedbackModalBottomOffset(topDialog);
+ if (f.style) {
+  if (offset) f.style.setProperty("--feedback-bottom-offset", offset);
+  else f.style.removeProperty("--feedback-bottom-offset");
+ }
+ // Reparent inside the topmost open modal <dialog> so modal inertness never blocks #feedbackUndo / #dismissFeedback,
+ // and promote via popover="manual" so the toast renders in the top layer above ::backdrop without dialog clipping.
+ if (f.parentNode !== topDialog && typeof topDialog.appendChild === "function") {
+  try {
+   if (typeof f.hidePopover === "function" && typeof f.matches === "function" && f.matches(":popover-open")) {
+    f.hidePopover();
+   }
+  } catch {}
+  topDialog.appendChild(f);
+  if (typeof topDialog.addEventListener === "function") {
+   topDialog.addEventListener("close", () => {
+    const fb = _getFeedbackEl();
+    if (fb) _syncFeedbackTopLayer(fb);
+   }, { once: true });
+  }
+ }
+ if (typeof f.showPopover === "function") {
+  if (typeof f.getAttribute === "function" && f.getAttribute("popover") !== "manual") {
+   f.setAttribute("popover", "manual");
+  }
+  let isOpen = false;
+  try { isOpen = typeof f.matches === "function" && f.matches(":popover-open"); } catch {}
+  if (!isOpen || _fbTopDialog !== topDialog) {
+   try {
+    if (isOpen && typeof f.hidePopover === "function") f.hidePopover();
+    f.showPopover();
+   } catch {}
+  }
+  if (f.dataset) f.dataset.topLayer = "true";
+  _fbTopDialog = topDialog;
+ }
+}
+function _ensureFeedbackTopLayerObservers(f) {
+ if (_fbDialogObserver || typeof document === "undefined") return;
+ if (typeof MutationObserver === "function" && document.body) {
+  _fbDialogObserver = new MutationObserver(mutations => {
+   let relevant = false;
+   for (const m of mutations) {
+    if (m.type === "attributes" && (m.target === f || m.target?.tagName === "DIALOG")) {
+     relevant = true;
+     break;
+    }
+    if (m.type === "childList") {
+     for (const node of [...m.addedNodes, ...m.removedNodes]) {
+      if (node && node.nodeType === 1 && (node.tagName === "DIALOG" || node === _fbEl || (typeof node.querySelector === "function" && node.querySelector("dialog")))) {
+       relevant = true;
+       break;
+      }
+     }
+     if (relevant) break;
+    }
+   }
+   if (relevant) {
+    const fb = _getFeedbackEl();
+    if (fb && (!fb.hidden || fb.dataset?.topLayer === "true" || fb.hasAttribute("popover") || (_fbHomeParent && fb.parentNode !== _fbHomeParent))) {
+     _syncFeedbackTopLayer(fb);
+    }
+   }
+  });
+  _fbDialogObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open", "hidden"] });
+ }
+ if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("resize", () => {
+   const fb = _getFeedbackEl();
+   if (fb && !fb.hidden) _syncFeedbackTopLayer(fb);
+  });
+ }
+}
 function _clearFeedbackAutoDismiss() {
  if (_fbTimer !== null && typeof clearTimeout === "function") { clearTimeout(_fbTimer); _fbTimer = null; }
 }
@@ -823,14 +967,17 @@ function _scheduleFeedbackAutoDismiss(text) {
   _fbTimer = null;
   if (notice === text && !_fbPaused) {
    notice = ""; _fbLast = "";
-   const n = getElementById("notice"), f = getElementById("feedback");
+   const f = _getFeedbackEl(), n = getElementById("notice");
    if (n) n.textContent = "";
-   if (f) f.hidden = true;
+   if (f) {
+    f.hidden = true;
+    _demoteFeedbackTopLayer(f);
+   }
   }
  }, FEEDBACK_AUTO_DISMISS_MS);
 }
 function _syncFeedbackToast(text) {
- const s = String(text || ""), n = getElementById("notice"), f = getElementById("feedback");
+ const s = String(text || ""), f = _getFeedbackEl(), n = getElementById("notice");
  if (n) n.textContent = s;
  if (f) {
   f.hidden = !s;
@@ -840,7 +987,9 @@ function _syncFeedbackToast(text) {
    const r = () => { _fbPaused = false; if (notice) _scheduleFeedbackAutoDismiss(notice); };
    ["mouseenter", "focusin"].forEach(e => f.addEventListener(e, p));
    ["mouseleave", "focusout"].forEach(e => f.addEventListener(e, r));
+   _ensureFeedbackTopLayerObservers(f);
   }
+  _syncFeedbackTopLayer(f);
  }
  if (!s) { _fbLast = ""; _clearFeedbackAutoDismiss(); }
  else if (s !== _fbLast) { _fbLast = s; _scheduleFeedbackAutoDismiss(s); }

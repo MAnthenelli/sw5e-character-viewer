@@ -321,13 +321,13 @@ function showFeat(name, selection, opts = {}) {
  ].filter(Boolean).join("");
  const profile = typeof app !== "undefined" ? app?.character?.profile : null;
  const session = typeof app !== "undefined" ? app?.character?.session : null;
- const selList = selection?.choice ? [selection.choice] : (Array.isArray(selection?.multiChoice) ? selection.multiChoice.filter(Boolean) : []);
- const selVal = (selList.length && typeof renderSourceLinks === "function" && typeof document !== "undefined")
+ const { selectionList: selList, powersChoice: pwrList } = dedupeFeatSubPicks(selection);
+ const selVal = (selList.length && typeof document !== "undefined")
   ? renderSourceLinks(selList.map(s => ({ label: s, source: s })), { push: true, profile, session })
   : selList.join(", ");
- const pwrVal = (selection?.powersChoice?.length && typeof renderSourceLinks === "function" && typeof document !== "undefined")
-  ? renderSourceLinks(selection.powersChoice.map(p => ({ label: p, source: { kind: "power", name: p } })), { push: true, profile, session })
-  : (selection?.powersChoice?.length ? selection.powersChoice.join(", ") : "");
+ const pwrVal = (pwrList.length && typeof document !== "undefined")
+  ? renderSourceLinks(pwrList.map(p => ({ label: p, source: { kind: "power", name: p } })), { push: true, profile, session })
+  : pwrList.join(", ");
  showInfo(name, [
   ["Kind", "Feat"],
   ["Category", rule ? categoryOf("feat", rule) : ""],
@@ -1813,18 +1813,16 @@ featMeta.textContent = session.feats.length + (session.feats.length === 1 ? " fe
 }
 const ownedFeatQuery = (getElementById("ownedFeatSearch")?.value || "").trim().toLowerCase();
 session.feats.forEach((feat, idx) => {
+const rule = featRule(feat.name);
+const featPicks = dedupeFeatSubPicks(feat).allPicks;
 if (ownedFeatQuery) {
-const fr = featRule(feat.name);
-const hay = (feat.name + " " + (feat.choice || "") + " " + (feat.abilityChoice || "") + " " + (fr?.rules || "")).toLowerCase();
+const hay = (feat.name + " " + (feat.choice || "") + " " + featPicks.join(" ") + " " + (feat.abilityChoice || "") + " " + (rule?.rules || "")).toLowerCase();
 if (!hay.includes(ownedFeatQuery)) return;
 }
-const rule = featRule(feat.name);
 const sub = [
 feat.source || featSummary(rule),
 feat.abilityChoice && "+1 " + feat.abilityChoice,
-feat.choice,
-feat.multiChoice?.length && feat.multiChoice.join(", "),
-feat.powersChoice?.length && feat.powersChoice.join(", ")
+featPicks.length && featPicks.join(", ")
 ].filter(Boolean).join(" · ");
 const controls = collectionRow(feats, feat.name, sub, () => showFeat(feat.name, feat));
 if (!buildLocked) {

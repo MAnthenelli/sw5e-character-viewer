@@ -2885,6 +2885,31 @@ function _sbParseMultiattackSpec(rawText, actions, bonusActions, casting) {
   };
 }
 
+function _sbApplyDefaultLegendaryResistanceUses(entry, warnings = null) {
+  if (!entry || typeof entry !== "object") return;
+  const nameStr = String(entry.name || "");
+  const textStr = String(entry.text || "");
+  const isLr = /\blegendary\s+resistance\b/i.test(nameStr) ||
+    /\bfails?\s+a\s+saving\s+throw\b[\s\S]{0,120}\bchoose\s+to\s+succeed\s+instead\b/i.test(textStr);
+  if (!isLr) return;
+  const hasExplicit =
+    (Number.isInteger(entry.usesPerDay) && entry.usesPerDay > 0) ||
+    (Number.isInteger(entry.uses) && entry.uses > 0) ||
+    (Number.isInteger(entry.rechargeMin) && entry.rechargeMin > 0) ||
+    entry.cadence === "oncePerShortRest" ||
+    entry.cadence === "oncePerLongRest" ||
+    entry.cadence === "recharge" ||
+    (Array.isArray(entry.effects) && entry.effects.some(e => e && e.type === "resourcePool"));
+  if (hasExplicit) return;
+  entry.cadence = "perDay";
+  entry.usesPerDay = 3;
+  entry.usesDefaulted = true;
+  if (Array.isArray(warnings)) {
+    const msg = "Legendary Resistance had no explicit uses; defaulted to 3/day.";
+    if (!warnings.includes(msg)) warnings.push(msg);
+  }
+}
+
 function _sbNormalizeUnifiedRecord(raw, fallbackSource = "Homebrew", warnings = null) {
   if (!raw || typeof raw !== "object" || !raw.name) return null;
   const crInfo = typeof raw.cr === "string" || typeof raw.cr === "number"
@@ -2914,7 +2939,10 @@ function _sbNormalizeUnifiedRecord(raw, fallbackSource = "Homebrew", warnings = 
 
   const sbSlug = _sbSlug(raw.id || raw.name);
   const maRefs = _sbMaCollectRefs(actions, bonusActions, normalizedCasting);
-  if (traits) traits.forEach((tr, idx) => _sbDeriveEntryEffects(tr, "trait", sbSlug, idx, maRefs));
+  if (traits) traits.forEach((tr, idx) => {
+    _sbApplyDefaultLegendaryResistanceUses(tr, warnings);
+    _sbDeriveEntryEffects(tr, "trait", sbSlug, idx, maRefs);
+  });
   actions.forEach((act, actIdx) => {
     if (/^multiattack\b/i.test(act?.name || "")) act.isMultiattack = true;
     if (act && act.isMultiattack) {
@@ -2982,6 +3010,8 @@ function _sbNormalizeUnifiedRecord(raw, fallbackSource = "Homebrew", warnings = 
     crNumeric: Number.isFinite(raw.crNumeric) ? raw.crNumeric : crInfo.crNumeric,
     xp: Number.isInteger(raw.xp) ? raw.xp : crInfo.xp,
     proficiencyBonus: Number.isInteger(raw.proficiencyBonus) ? raw.proficiencyBonus : crInfo.proficiencyBonus,
+    ...(raw.crMissing === true ? { crMissing: true } : {}),
+    ...(Number.isInteger(raw.crInferredFromLevel) && raw.crInferredFromLevel >= 1 && raw.crInferredFromLevel <= 20 ? { crInferredFromLevel: raw.crInferredFromLevel } : {}),
     scores,
     ...(normalizedCasting?.length ? { casting: normalizedCasting } : {}),
     ...(traits?.length ? { traits } : {}),
@@ -3269,6 +3299,7 @@ function _sbApplyEntryOverlay(entries, overlayList) {
     if (ov.rechargeMin !== undefined) entry.rechargeMin = ov.rechargeMin;
     if (ov.uses !== undefined) entry.uses = ov.uses;
     if (ov.usesPerDay !== undefined) entry.usesPerDay = ov.usesPerDay;
+    if (ov.usesDefaulted === true) entry.usesDefaulted = true;
     if (ov.reactionKind) entry.reactionKind = ov.reactionKind;
     if (ov.isMultiattack !== undefined) entry.isMultiattack = ov.isMultiattack;
     if (ov.attackCount !== undefined) entry.attackCount = ov.attackCount;
@@ -3303,6 +3334,10 @@ function _sbApplyMarkdownMeta(sb, meta) {
   if (meta.subFamily) sb.subFamily = String(meta.subFamily);
   if (Array.isArray(meta.taxonomyPath) && meta.taxonomyPath.length) sb.taxonomyPath = [...meta.taxonomyPath];
   if (Number.isInteger(meta.proficiencyBonus)) sb.proficiencyBonus = meta.proficiencyBonus;
+  if (meta.crMissing === true) sb.crMissing = true;
+  if (Number.isInteger(meta.crInferredFromLevel) && meta.crInferredFromLevel >= 1 && meta.crInferredFromLevel <= 20) {
+    sb.crInferredFromLevel = meta.crInferredFromLevel;
+  }
   if (meta.audited === true) sb.audited = true;
   if (meta.usesDeathSaves === true) sb.usesDeathSaves = true;
   if (typeof meta.imageUrl === "string" && meta.imageUrl.trim()) sb.imageUrl = meta.imageUrl.trim();
@@ -3692,17 +3727,40 @@ function _sbParseSingleMarkdownBlock(name, lines, fallbackSource = "Homebrew", w
   }
   flushPending();
 
-  // Infer Proficiency Bonus for leveled NPCs without a Challenge line, and emit per-statblock warnings for missing core fields
+  // Infer CR, XP, and Proficiency Bonus for leveled NPCs/casters without a Challenge line, and persist CR-status metadata
   if (!hasChallenge && !mdMeta) {
-    if (npcLevel) {
-      const inferredPB = Math.max(2, Math.ceil(npcLevel / 4) + 1);
-      sb.proficiencyBonus = inferredPB;
-      const ord = npcLevel === 1 ? "1st" : npcLevel === 2 ? "2nd" : npcLevel === 3 ? "3rd" : `${npcLevel}th`;
-      if (Array.isArray(warnings)) {
-        warnings.push(`No Challenge line found; inferred Proficiency Bonus +${inferredPB} from ${ord}-level subtitle and defaulted CR to 0.`);
+    let inferredLevel = Number.isInteger(npcLevel) && npcLevel >= 1 && npcLevel <= 20 ? npcLevel : null;
+    let inferredSource = inferredLevel ? "subtitle" : null;
+    if (!inferredLevel && casting.length) {
+      let maxCl = null;
+      for (const blk of casting) {
+        const cl = Number(blk?.casterLevel);
+        if (Number.isInteger(cl) && cl >= 1 && cl <= 20 && (maxCl === null || cl > maxCl)) {
+          maxCl = cl;
+        }
       }
-    } else if (Array.isArray(warnings)) {
-      warnings.push("No Challenge line found; defaulted CR to 0 (Proficiency Bonus +2).");
+      if (maxCl !== null) {
+        inferredLevel = maxCl;
+        inferredSource = "caster level";
+      }
+    }
+    if (inferredLevel) {
+      const ci = _sbParseCR(String(inferredLevel));
+      sb.cr = ci.cr;
+      sb.crNumeric = ci.crNumeric;
+      sb.xp = ci.xp;
+      sb.proficiencyBonus = ci.proficiencyBonus;
+      sb.crMissing = true;
+      sb.crInferredFromLevel = inferredLevel;
+      const ord = inferredLevel === 1 ? "1st" : inferredLevel === 2 ? "2nd" : inferredLevel === 3 ? "3rd" : `${inferredLevel}th`;
+      if (Array.isArray(warnings)) {
+        warnings.push(`No Challenge line found; inferred CR ${ci.cr} (${ci.xp.toLocaleString("en-US")} XP, Proficiency Bonus +${ci.proficiencyBonus}) from ${ord}-level ${inferredSource}.`);
+      }
+    } else {
+      sb.crMissing = true;
+      if (Array.isArray(warnings)) {
+        warnings.push("No Challenge line found; defaulted CR to 0 (Proficiency Bonus +2) and marked CR as unconfirmed.");
+      }
     }
   }
   if (!hasScoresTable && !mdMeta && Array.isArray(warnings)) {

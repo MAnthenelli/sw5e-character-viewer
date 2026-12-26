@@ -585,6 +585,33 @@ function _clearFeedbackDraft() {
   } catch {}
 }
 
+function _hasFeedbackDraftContent(categoryId, description, contact) {
+  return Boolean(
+    getFeedbackCategory(categoryId).id !== "bug" ||
+    String(description || "") !== "" ||
+    String(contact || "") !== ""
+  );
+}
+
+function _persistFeedbackModalDraft(dlg) {
+  const st = dlg && dlg._feedbackState;
+  if (!st || st.submitting) return;
+  const descEl = dlg.querySelector("#feedbackDescription");
+  const contactEl = dlg.querySelector("#feedbackContact");
+  if (descEl && typeof descEl.value === "string") st.description = descEl.value;
+  if (contactEl && typeof contactEl.value === "string") st.contact = contactEl.value;
+  const catId = getFeedbackCategory(st.categoryId).id;
+  const description = String(st.description || "");
+  const contact = String(st.contact || "");
+  if (_hasFeedbackDraftContent(catId, description, contact)) {
+    st.draftDirty = true;
+    _saveFeedbackDraft({ categoryId: catId, description, contact });
+  } else if (st.draftDirty || _loadFeedbackDraft()) {
+    st.draftDirty = false;
+    _clearFeedbackDraft();
+  }
+}
+
 function _formatFeedbackErrorMessage(errorCode) {
   switch (errorCode) {
     case "offline":
@@ -695,6 +722,7 @@ function _ensureFeedbackModal() {
     '  <div class="feedbackActionsBlock">',
     '    <div class="feedbackSubmitRow">',
     '      <button type="button" id="feedbackSubmitBtn" class="feedbackBtn feedbackBtnPrimary" disabled>Send feedback</button>',
+    '      <button type="button" id="feedbackClearBtn" class="feedbackBtn feedbackBtnSecondary" disabled>Clear</button>',
     '    </div>',
     '    <p id="feedbackModalStatus" class="feedbackStatus muted" role="status" aria-live="polite"></p>',
     '    <button type="button" id="feedbackFallbackToggle" class="feedbackFallbackToggle" aria-expanded="false" aria-controls="feedbackFallbackPanel">Offline or prefer email?</button>',
@@ -716,7 +744,24 @@ function _ensureFeedbackModal() {
   ].join("\n");
   document.body.appendChild(dlg);
 
+  const persistIfDirty = () => {
+    const st = dlg._feedbackState;
+    if (!st) return;
+    const descEl = dlg.querySelector("#feedbackDescription");
+    const contactEl = dlg.querySelector("#feedbackContact");
+    const hasAutofillEdit = Boolean(
+      (descEl && typeof descEl.value === "string" && descEl.value !== st.initialDescription) ||
+      (contactEl && typeof contactEl.value === "string" && contactEl.value !== st.initialContact)
+    );
+    if (hasAutofillEdit) {
+      st.draftCleared = false;
+      _persistFeedbackModalDraft(dlg);
+    } else if (st.draftDirty && !st.draftCleared) {
+      _persistFeedbackModalDraft(dlg);
+    }
+  };
   const closeDlg = () => {
+    persistIfDirty();
     if (dlg.open) dlg.close();
   };
   dlg.querySelector("#closeFeedbackModal").addEventListener("click", closeDlg);
@@ -724,7 +769,11 @@ function _ensureFeedbackModal() {
   dlg.addEventListener("click", ev => {
     if (ev.target === dlg) closeDlg();
   });
+  dlg.addEventListener("cancel", () => {
+    persistIfDirty();
+  });
   dlg.addEventListener("close", () => {
+    persistIfDirty();
     const trig = dlg._trigger || null;
     dlg._trigger = null;
     restoreDialogFocus(trig, document.getElementById("feedbackBtn") || document.getElementById("sheetMenuBtn"));
@@ -743,24 +792,57 @@ function _ensureFeedbackModal() {
       const st = dlg._feedbackState;
       if (!st || st.submitting) return;
       st.categoryId = cat.id;
+      st.draftCleared = false;
       if (!st.userToggledBuild) {
         st.includeBuild = Boolean(st.hasCharacter && cat.defaultIncludeBuild);
       }
       st.downloaded = false;
+      _persistFeedbackModalDraft(dlg);
       _syncFeedbackModalUI(dlg);
     });
     chipGroup.appendChild(btn);
   }
 
-  dlg.querySelector("#feedbackDescription").addEventListener("input", ev => {
-    if (!dlg._feedbackState) return;
-    dlg._feedbackState.description = ev.target.value;
+  const handleDescEdit = ev => {
+    const st = dlg._feedbackState;
+    if (!st) return;
+    st.description = ev.target.value;
+    st.draftCleared = false;
+    _persistFeedbackModalDraft(dlg);
     _syncFeedbackModalUI(dlg);
-  });
+  };
+  const descField = dlg.querySelector("#feedbackDescription");
+  descField.addEventListener("input", handleDescEdit);
+  descField.addEventListener("change", handleDescEdit);
 
-  dlg.querySelector("#feedbackContact").addEventListener("input", ev => {
-    if (!dlg._feedbackState) return;
-    dlg._feedbackState.contact = ev.target.value;
+  const handleContactEdit = ev => {
+    const st = dlg._feedbackState;
+    if (!st) return;
+    st.contact = ev.target.value;
+    st.draftCleared = false;
+    _persistFeedbackModalDraft(dlg);
+    _syncFeedbackModalUI(dlg);
+  };
+  const contactField = dlg.querySelector("#feedbackContact");
+  contactField.addEventListener("input", handleContactEdit);
+  contactField.addEventListener("change", handleContactEdit);
+
+  dlg.querySelector("#feedbackClearBtn").addEventListener("click", () => {
+    const st = dlg._feedbackState;
+    if (!st || st.submitting) return;
+    _clearFeedbackDraft();
+    st.categoryId = "bug";
+    st.description = "";
+    st.contact = "";
+    st.initialDescription = "";
+    st.initialContact = "";
+    st.userToggledBuild = false;
+    st.includeBuild = Boolean(st.hasCharacter && getFeedbackCategory("bug").defaultIncludeBuild);
+    st.downloaded = false;
+    st.draftDirty = false;
+    st.draftCleared = true;
+    st.statusTone = "";
+    st.statusText = "Draft cleared.";
     _syncFeedbackModalUI(dlg);
   });
 
@@ -831,11 +913,17 @@ function _ensureFeedbackModal() {
       _clearFeedbackDraft();
       st.description = "";
       st.contact = "";
+      st.initialDescription = "";
+      st.initialContact = "";
+      st.draftDirty = false;
+      st.draftCleared = true;
       st.statusTone = "success";
       st.statusText = result.duplicate
         ? `Already received (Reference: ${result.refId})`
         : `Feedback sent! Reference: ${result.refId}`;
     } else {
+      st.draftCleared = false;
+      st.draftDirty = true;
       _saveFeedbackDraft({
         categoryId: st.categoryId,
         description: st.description,
@@ -971,12 +1059,20 @@ function _syncFeedbackModalUI(dlg) {
   if (stripRow) stripRow.hidden = !showStrip;
   if (stripBox) stripBox.checked = Boolean(st.stripPersonal);
 
-  // Primary one-click submit button
+  // Primary one-click submit & explicit clear buttons
   const submitBtn = dlg.querySelector("#feedbackSubmitBtn");
   if (submitBtn) {
     const hasMessage = Boolean(String(st.description || "").trim());
     submitBtn.disabled = !hasMessage || Boolean(st.submitting);
     submitBtn.textContent = st.submitting ? "Sending…" : "Send feedback";
+  }
+  const clearBtn = dlg.querySelector("#feedbackClearBtn");
+  if (clearBtn) {
+    const hasClearableDraft = !st.draftCleared && Boolean(
+      _hasFeedbackDraftContent(st.categoryId, st.description, st.contact) ||
+      _loadFeedbackDraft()
+    );
+    clearBtn.disabled = Boolean(st.submitting) || !hasClearableDraft;
   }
 
   // Non-<details> manual fallback toggle & panel
@@ -1078,12 +1174,16 @@ function openFeedbackModal(trigger, opts = {}) {
     categoryId: initialCat.id,
     description: initialDesc,
     contact: initialContact,
+    initialDescription: initialDesc,
+    initialContact: initialContact,
     hasCharacter,
     includeBuild: Boolean(hasCharacter && initialCat.defaultIncludeBuild),
     userToggledBuild: false,
     stripPersonal: true,
     downloaded: false,
     submitting: false,
+    draftDirty: Boolean(draft && _hasFeedbackDraftContent(draft.categoryId, draft.description, draft.contact)),
+    draftCleared: false,
     openedAt: Date.now(),
     fallbackOpen: Boolean(isOffline),
     statusTone: isOffline ? "warn" : "",

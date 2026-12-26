@@ -3196,6 +3196,9 @@ function wireCasting() {
  wireDialogDismissal(dialog, getElementById("castClose"));
  dialog.addEventListener("close", () => {
  const trigger = castDraft?.trigger;
+ if (castDraft?.weaponFlow && !castDraft.weaponFlow.closingConfirmed && castDraft.weaponFlow.step === "outcome" && !castDraft.weaponFlow.outcome && typeof castDraft.weaponFlow.rollbackUnresolvedOnDismiss === "function") {
+  castDraft.weaponFlow.rollbackUnresolvedOnDismiss();
+ }
  if (castDraft?.weaponFlow?.txState && typeof resolveWeaponAttackDismissPure === "function") {
   const hasCustomActor = Boolean(castDraft?.actorAdapter || castDraft?.companionActor);
   const closeAdapter = typeof resolveCastActorAdapter === "function"

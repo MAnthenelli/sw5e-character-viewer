@@ -2363,6 +2363,12 @@ function _renderDifficultyStrip(enc) {
   } else {
     summaryParts.push("Add party PCs or set placeholder levels to calculate CR/XP thresholds");
   }
+  if (Array.isArray(diff.missingCrEnemies) && diff.missingCrEnemies.length > 0) {
+    summaryParts.push(diff.missingCrEnemies.length + " unconfirmed CR");
+  }
+  if (Array.isArray(diff.inferredCrEnemies) && diff.inferredCrEnemies.length > 0) {
+    summaryParts.push(diff.inferredCrEnemies.length + " inferred CR");
+  }
 
   const activeScopeBtn = _gmEl("button", {
     type: "button",
@@ -2495,14 +2501,34 @@ function _renderDifficultyStrip(enc) {
     ]);
 
     // Enemy column
-    const enemyItems = diff.enemyGroups.map(grp => _gmEl("li", { className: "gmDiffListRow" }, [
-      _gmEl("span", { className: "gmDiffListName" }, [
-        document.createTextNode(grp.count + " \u00d7 " + grp.name),
-        grp.staged ? _gmEl("span", { className: "gmTag is-acting gmDiffStagedTag" }, "Staged") : null
-      ]),
-      _gmEl("span", { className: "gmDiffListMeta" },
-        "CR " + grp.cr + " \u00b7 " + _gmFormatXp(grp.xpEach) + " ea = " + _gmFormatXp(grp.totalXp) + " XP")
-    ]));
+    const inferredByKey = new Map();
+    for (const inf of (Array.isArray(diff.inferredCrEnemies) ? diff.inferredCrEnemies : [])) {
+      const base = _gmDifficultyBaseName(inf).toLowerCase();
+      const k = base + "|" + String(inf.cr || "") + "|" + (inf.staged ? "staged" : "active");
+      if (!inferredByKey.has(k)) inferredByKey.set(k, inf.level);
+    }
+    const enemyItems = diff.enemyGroups.map(grp => {
+      const infKey = String(grp.name || "").trim().toLowerCase() + "|" + String(grp.cr || "") + "|" + (grp.staged ? "staged" : "active");
+      const infLevel = inferredByKey.get(infKey);
+      const inferredNote = Number.isInteger(infLevel) ? (" (inferred from level " + infLevel + ")") : "";
+      return _gmEl("li", { className: "gmDiffListRow" }, [
+        _gmEl("span", { className: "gmDiffListName" }, [
+          document.createTextNode(grp.count + " \u00d7 " + grp.name),
+          grp.staged ? _gmEl("span", { className: "gmTag is-acting gmDiffStagedTag" }, "Staged") : null
+        ]),
+        _gmEl("span", { className: "gmDiffListMeta" },
+          "CR " + grp.cr + inferredNote + " \u00b7 " + _gmFormatXp(grp.xpEach) + " ea = " + _gmFormatXp(grp.totalXp) + " XP")
+      ]);
+    });
+    for (const mc of (Array.isArray(diff.missingCrEnemies) ? diff.missingCrEnemies : [])) {
+      enemyItems.push(_gmEl("li", { className: "gmDiffListRow" }, [
+        _gmEl("span", { className: "gmDiffListName" }, [
+          document.createTextNode(mc.name),
+          mc.staged ? _gmEl("span", { className: "gmTag is-acting gmDiffStagedTag" }, "Staged") : null
+        ]),
+        _gmEl("span", { className: "gmDiffListMeta" }, "CR unconfirmed \u00b7 excluded from XP")
+      ]));
+    }
 
     const multFormula = diff.enemyCount > 0
       ? ("Raw " + _gmFormatXp(diff.rawXp) + " XP \u00d7 " + diff.multiplier + " = " + _gmFormatXp(diff.adjustedXp) + " XP (" +

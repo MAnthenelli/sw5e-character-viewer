@@ -10623,12 +10623,90 @@ function speedBreakdown(profile, session, conditions = null) {
  const effAltNumeric = {};
  let effSlowedStep = passive.slowedStep;
  let standFromProneFeet = null;
+ // Jump aggregation (additive fields on speed primitive, per M8p.26a spike §3.2)
+ let runningStartFeet = 10;
+ let jumpMult = 1;
+ let longJumpMult = 1;
+ let highJumpMult = 1;
+ let highJumpModMult = 1;
+ let jumpFlatBonus = 0;
+ let longJumpFlatBonus = 0;
+ let highJumpFlatBonus = 0;
+ const jumpMultipliers = [];
+ const jumpFlatBonuses = [];
+ const jumpSources = [];
+ const jumpHighestAbilities = ["Strength"];
+ let jumpReplaceAbility = null;
+ const _validJumpAbilities = ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"];
+ const _normJumpAbility = raw => {
+  const low = String(raw || "").trim().toLowerCase();
+  if (low === "force" || low === "forceability" || low === "forcecasting" || low === "light" || low === "lightforce" || low === "dark" || low === "darkforce") {
+   const al = low.startsWith("light") ? "light" : (low.startsWith("dark") ? "dark" : "universal");
+   const ab = resolveForceCastingContext(profile, session, { alignment: al })?.ability;
+   return _validJumpAbilities.includes(ab) ? ab : null;
+  }
+  if (low === "tech" || low === "techability" || low === "techcasting") {
+   const ab = (!_inCastingStats && profile) ? (castingStats(profile, session)?.techAbility || "Intelligence") : "Intelligence";
+   return _validJumpAbilities.includes(ab) ? ab : null;
+  }
+  return _validJumpAbilities.find(a => a.toLowerCase() === low) || null;
+ };
  for (const se of spdEff) {
  if (Number.isFinite(se.slowedStep) && se.slowedStep > 0 && (!effSlowedStep || se.slowedStep < effSlowedStep)) {
  effSlowedStep = se.slowedStep;
  }
  if (Number.isFinite(se.standFromProneFeet) && se.standFromProneFeet > 0 && (!standFromProneFeet || se.standFromProneFeet < standFromProneFeet)) {
  standFromProneFeet = se.standFromProneFeet;
+ }
+ if (Number.isFinite(se.runningJumpFeet) && se.runningJumpFeet >= 0 && se.runningJumpFeet < runningStartFeet) {
+ runningStartFeet = Math.trunc(se.runningJumpFeet);
+ jumpSources.push({ label: se.source || "Effect", detail: runningStartFeet === 0 ? "No running start required" : `Running start ${runningStartFeet} ft`, sourceObj: se.sourceObj || null });
+ }
+ if (Number.isFinite(se.jumpMultiplier) && se.jumpMultiplier > 0 && se.jumpMultiplier !== 1) {
+ jumpMult *= se.jumpMultiplier;
+ jumpMultipliers.push({ kind: "jumpMultiplier", value: se.jumpMultiplier, source: se.source || "Effect", sourceObj: se.sourceObj || null });
+ jumpSources.push({ label: se.source || "Effect", detail: `×${se.jumpMultiplier} jump distance`, sourceObj: se.sourceObj || null });
+ }
+ if (Number.isFinite(se.longJumpMultiplier) && se.longJumpMultiplier > 0 && se.longJumpMultiplier !== 1) {
+ longJumpMult *= se.longJumpMultiplier;
+ jumpMultipliers.push({ kind: "longJumpMultiplier", value: se.longJumpMultiplier, source: se.source || "Effect", sourceObj: se.sourceObj || null });
+ jumpSources.push({ label: se.source || "Effect", detail: `×${se.longJumpMultiplier} long jump score`, sourceObj: se.sourceObj || null });
+ }
+ if (Number.isFinite(se.highJumpMultiplier) && se.highJumpMultiplier > 0 && se.highJumpMultiplier !== 1) {
+ highJumpMult *= se.highJumpMultiplier;
+ jumpMultipliers.push({ kind: "highJumpMultiplier", value: se.highJumpMultiplier, source: se.source || "Effect", sourceObj: se.sourceObj || null });
+ jumpSources.push({ label: se.source || "Effect", detail: `×${se.highJumpMultiplier} high jump`, sourceObj: se.sourceObj || null });
+ }
+ if (Number.isFinite(se.highJumpModMultiplier) && se.highJumpModMultiplier > 0 && se.highJumpModMultiplier !== 1) {
+ highJumpModMult *= se.highJumpModMultiplier;
+ jumpMultipliers.push({ kind: "highJumpModMultiplier", value: se.highJumpModMultiplier, source: se.source || "Effect", sourceObj: se.sourceObj || null });
+ jumpSources.push({ label: se.source || "Effect", detail: `×${se.highJumpModMultiplier} high jump mod`, sourceObj: se.sourceObj || null });
+ }
+ if (Number.isFinite(se.jumpFlatBonus) && se.jumpFlatBonus !== 0) {
+ jumpFlatBonus += se.jumpFlatBonus;
+ jumpFlatBonuses.push({ kind: "jumpFlatBonus", value: se.jumpFlatBonus, source: se.source || "Effect", sourceObj: se.sourceObj || null });
+ jumpSources.push({ label: se.source || "Effect", detail: `${signed(se.jumpFlatBonus)} ft jump`, sourceObj: se.sourceObj || null });
+ }
+ if (Number.isFinite(se.longJumpFlatBonus) && se.longJumpFlatBonus !== 0) {
+ longJumpFlatBonus += se.longJumpFlatBonus;
+ jumpFlatBonuses.push({ kind: "longJumpFlatBonus", value: se.longJumpFlatBonus, source: se.source || "Effect", sourceObj: se.sourceObj || null });
+ jumpSources.push({ label: se.source || "Effect", detail: `${signed(se.longJumpFlatBonus)} ft long jump`, sourceObj: se.sourceObj || null });
+ }
+ if (Number.isFinite(se.highJumpFlatBonus) && se.highJumpFlatBonus !== 0) {
+ highJumpFlatBonus += se.highJumpFlatBonus;
+ jumpFlatBonuses.push({ kind: "highJumpFlatBonus", value: se.highJumpFlatBonus, source: se.source || "Effect", sourceObj: se.sourceObj || null });
+ jumpSources.push({ label: se.source || "Effect", detail: `${signed(se.highJumpFlatBonus)} ft high jump`, sourceObj: se.sourceObj || null });
+ }
+ const jAb = _normJumpAbility(se.jumpAbility);
+ if (jAb) {
+ const jMode = String(se.jumpAbilityMode || "highest").toLowerCase();
+ if (jMode === "replace") {
+ jumpReplaceAbility = jAb;
+ jumpSources.push({ label: se.source || "Effect", detail: `Jump uses ${jAb}`, sourceObj: se.sourceObj || null });
+ } else {
+ if (!jumpHighestAbilities.includes(jAb)) jumpHighestAbilities.push(jAb);
+ jumpSources.push({ label: se.source || "Effect", detail: `Jump may use ${jAb}`, sourceObj: se.sourceObj || null });
+ }
  }
  const mode = String(se.mode || "walk").toLowerCase();
  if (mode === "walk") {
@@ -10649,6 +10727,53 @@ function speedBreakdown(profile, session, conditions = null) {
  else if (Number.isFinite(se.base)) effAltNumeric[mode] = Math.max(effAltNumeric[mode] || 0, se.base);
  }
  }
+ // Resolve winning jump ability & derived distances (both score and mod from SAME winning ability)
+ const effScores = profile ? effectiveScores(profile, session) : {};
+ const getAbScore = ab => {
+  const raw = effScores?.[ab];
+  return Number.isFinite(Number(raw)) ? Number(raw) : 10;
+ };
+ let jumpAbility = "Strength";
+ if (jumpReplaceAbility) {
+  jumpAbility = jumpReplaceAbility;
+ } else {
+  let bestScore = getAbScore("Strength");
+  for (const candAb of jumpHighestAbilities) {
+   const cScore = getAbScore(candAb);
+   if (cScore > bestScore) {
+    bestScore = cScore;
+    jumpAbility = candAb;
+   }
+  }
+ }
+ const jumpAbilityScore = getAbScore(jumpAbility);
+ const jumpAbilityMod = modifier(jumpAbilityScore);
+ const longFlat = jumpFlatBonus + longJumpFlatBonus;
+ const highFlat = jumpFlatBonus + highJumpFlatBonus;
+ const longRunning = Math.max(0, Math.floor((jumpAbilityScore * longJumpMult + longFlat) * jumpMult));
+ const longStanding = runningStartFeet === 0 ? longRunning : Math.floor(longRunning / 2);
+ const highRunning = Math.max(0, Math.floor(((3 + jumpAbilityMod * highJumpModMult) * highJumpMult + highFlat) * jumpMult));
+ const highStanding = runningStartFeet === 0 ? highRunning : Math.floor(highRunning / 2);
+ const jump = {
+  ability: jumpAbility,
+  abilityScore: jumpAbilityScore,
+  abilityMod: jumpAbilityMod,
+  runningStartFeet,
+  longRunning,
+  longStanding,
+  highRunning,
+  highStanding,
+  jumpMultiplier: jumpMult,
+  longJumpMultiplier: longJumpMult,
+  highJumpMultiplier: highJumpMult,
+  highJumpModMultiplier: highJumpModMult,
+  jumpFlatBonus,
+  longJumpFlatBonus,
+  highJumpFlatBonus,
+  multipliers: jumpMultipliers,
+  flatBonuses: jumpFlatBonuses,
+  sources: jumpSources
+ };
  const manualSpeedMod = Number(session?.statModifiers?.speed) || 0;
  const rawBase = Math.max(0, effWalkBase + unarmoredBonus + featBonus + (traits.classOptSpeedBonus || 0) + archWalkBonus + effMods.speedBonus + effWalkBonus + manualSpeedMod - armor.speedPenalty);
  const scaled = Math.floor(rawBase * effMods.speedMultiplier * effWalkMult);
@@ -10709,6 +10834,7 @@ function speedBreakdown(profile, session, conditions = null) {
  manualMod: manualSpeedMod,
  slowedStep: effSlowedStep,
  standFromProneFeet,
+ jump,
  encumbered: carry.encumbered,
  heavilyEncumbered: carry.heavilyEncumbered,
  overCapacity: carry.overCapacity,

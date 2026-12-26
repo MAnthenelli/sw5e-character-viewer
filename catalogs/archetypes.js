@@ -34229,6 +34229,15 @@ const SW5E_ARCHETYPES = [
         }
       },
       {
+        "type": "speed",
+        "mode": "walk",
+        "standFromProneFeet": 5,
+        "note": "Standing up from prone costs only 5 feet of movement.",
+        "when": {
+          "minLevel": 6
+        }
+      },
+      {
         "type": "contextualNote",
         "surface": "defenses",
         "title": "Leap to Your Feet",

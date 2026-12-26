@@ -2676,6 +2676,66 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
   const gateActorId = isSquadShared ? defaultSquadActorId : model.id;
   const gateActorName = isSquadShared ? (activeSquadMember?.name || model.name || "Combatant") : (model.name || "Combatant");
 
+  // Pass M8p.26e: Wire GM Solo #activeStatus Stand up button to live GM movement & atomic GM Undo
+  if (!isSquadShared && handle.slots.activeStatus && model.combatant) {
+    const moveInfo = resolveGmCombatantMovement(model.combatant, model.evalCtx || null, { encounter });
+    if (moveInfo && moveInfo.prone) {
+      const costFt = Math.max(0, Number(moveInfo.standCost) || 0);
+      const remFt = moveInfo.zeroed ? 0 : Math.max(0, Number(moveInfo.remainingFeet) || 0);
+      const isImmobilized = Boolean(moveInfo.zeroed || moveInfo.walk <= 0 || costFt <= 0);
+      const isInsufficient = !isImmobilized && remFt < costFt;
+      const canStand = !isImmobilized && !isInsufficient;
+      const label = costFt > 0 ? ("Stand up (" + costFt + " ft)") : "Stand up";
+      const reasonText = isImmobilized
+        ? "Speed 0"
+        : (isInsufficient ? ("Insufficient movement (" + remFt + " ft left)") : "");
+      const standBtns = Array.from(handle.slots.activeStatus.querySelectorAll("button"))
+        .filter(b => /^Stand up\b/i.test(String(b.textContent || "").trim()));
+      for (const oldBtn of standBtns) {
+        const bar = oldBtn.parentElement;
+        const newBtn = oldBtn.cloneNode(false);
+        newBtn.type = "button";
+        newBtn.textContent = label;
+        newBtn.disabled = !canStand;
+        newBtn.dataset.gmStandUpBtn = "true";
+        newBtn.removeAttribute("title");
+        newBtn.setAttribute("aria-label", canStand
+          ? ("Stand up, spend " + costFt + " ft of movement")
+          : (label + " \u2014 " + (reasonText || "Unavailable")));
+        if (canStand) {
+          newBtn.addEventListener("click", ev => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            const liveEnc = encounter || getActiveGmEncounter();
+            const res = standUpGmCombatant(model.id, { encounterId: liveEnc?.id });
+            if (res && res.ok && res.changed) {
+              if (typeof _syncHostTopBarAndFeedback === "function") {
+                _syncHostTopBarAndFeedback(model.name + " stood up (\u2212" + res.costFeet + " ft).");
+              }
+              if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+            } else if (res && !res.ok && typeof _syncHostTopBarAndFeedback === "function") {
+              _syncHostTopBarAndFeedback(res.reason === "immobilized"
+                ? (model.name + " cannot stand up (Speed 0).")
+                : (model.name + " cannot stand up (Insufficient movement)."));
+            }
+          });
+        }
+        oldBtn.replaceWith(newBtn);
+        if (bar) {
+          for (const existing of Array.from(bar.querySelectorAll("span.muted"))) {
+            if (/Speed 0|Insufficient movement/i.test(String(existing.textContent || ""))) {
+              existing.remove();
+            }
+          }
+          if (!canStand && reasonText) {
+            const reasonEl = _gmDetEl("span", { className: "muted", "data-gm-stand-up-reason": "true" }, reasonText);
+            bar.appendChild(reasonEl);
+          }
+        }
+      }
+    }
+  }
+
   const zones = [
     ["action", handle.slots.actions],
     ["bonus", handle.slots.bonus],
@@ -3474,7 +3534,41 @@ function _gmShowMovementInfoModal(model, moveInfo, triggerEl) {
   if (moveInfo.slowedLevel > 0) facts.push(["Slowed", "Level " + moveInfo.slowedLevel + " (−" + (10 * moveInfo.slowedLevel) + " ft)"]);
   const dashMult = 1 + (Number(moveInfo.dashCount) || (moveInfo.dashed ? 1 : 0));
   if (moveInfo.dashed) facts.push(["Dash", dashMult + "× movement this turn"]);
-  if (moveInfo.prone && moveInfo.standCost > 0) facts.push(["Stand from Prone", "Costs " + moveInfo.standCost + " ft (" + moveInfo.afterStandWalk + " ft remaining)"]);
+  if (moveInfo.prone && moveInfo.standCost > 0) {
+    facts.push(["Stand from Prone", "Costs " + moveInfo.standCost + " ft (" + moveInfo.afterStandWalk + " ft remaining)"]);
+  } else if (moveInfo.walk > 0 && !moveInfo.zeroed) {
+    const baseForStand = Math.max(0, Number(moveInfo.baseWalk) || Number(moveInfo.walk) || 0);
+    const estStandCost = moveInfo.standCost > 0 ? moveInfo.standCost : Math.floor(baseForStand / 2);
+    if (estStandCost > 0) facts.push(["Stand from Prone", estStandCost + " ft"]);
+  }
+  const j = moveInfo.jump;
+  if (j && typeof j === "object") {
+    const abTxt = j.ability + " " + j.abilityScore;
+    facts.push(["Long jump", j.runningStartFeet === 0
+      ? (j.longRunning + " ft (no running start needed · " + abTxt + ")")
+      : (j.longRunning + " ft running (" + j.runningStartFeet + " ft start) · " + j.longStanding + " ft standing (" + abTxt + ")")]);
+    const modSign = (Number(j.abilityMod) || 0) >= 0 ? "+" : "−";
+    const modAbs = Math.abs(Number(j.abilityMod) || 0);
+    const modPart = (j.highJumpModMultiplier > 1 ? (j.highJumpModMultiplier + " × ") : "") + j.ability + " " + modSign + modAbs;
+    const formulaTxt = "3 + " + modPart;
+    facts.push(["High jump", j.runningStartFeet === 0
+      ? (j.highRunning + " ft (no running start needed · " + formulaTxt + ")")
+      : (j.highRunning + " ft running (" + j.runningStartFeet + " ft start) · " + j.highStanding + " ft standing (" + formulaTxt + ")")]);
+    if (Array.isArray(j.sources) && j.sources.length) {
+      const wrap = document.createElement("span");
+      j.sources.forEach((src, idx) => {
+        if (idx > 0) wrap.append(document.createTextNode(" · "));
+        const label = src.label || "Effect";
+        wrap.append(
+          src.sourceObj && typeof createRuleLink === "function"
+            ? createRuleLink(label, src.sourceObj, { profile: model.evalCtx?.profile, session: model.evalCtx?.session })
+            : document.createTextNode(label),
+          src.detail ? document.createTextNode(" (" + src.detail + ")") : document.createTextNode("")
+        );
+      });
+      facts.push(["Jump modifiers", wrap]);
+    }
+  }
   for (const [mk, mv] of Object.entries(moveInfo.modes || {})) {
     facts.push([mk.charAt(0).toUpperCase() + mk.slice(1) + " Speed", (moveInfo.zeroed ? 0 : (moveInfo.dashed ? mv * dashMult : mv)) + " ft"]);
   }
@@ -3562,6 +3656,62 @@ function _renderGmOverridesMenu(model, encounter, opts = {}) {
 
   // 6. Movement details / override
   if (moveInfo) {
+    if (moveInfo.prone) {
+      const costFt = Math.max(0, Number(moveInfo.standCost) || 0);
+      const remFt = moveInfo.zeroed ? 0 : Math.max(0, Number(moveInfo.remainingFeet) || 0);
+      const isImmobilized = Boolean(moveInfo.zeroed || moveInfo.walk <= 0 || costFt <= 0);
+      const isInsufficient = !isImmobilized && remFt < costFt;
+      const canStand = !isImmobilized && !isInsufficient;
+      const standLabel = costFt > 0 ? ("Stand up (" + costFt + " ft)") : "Stand up";
+      const metaText = isImmobilized
+        ? "Speed 0"
+        : (isInsufficient ? ("Insufficient movement · " + remFt + " ft left") : (remFt + " ft left"));
+      const standBtn = _gmDetEl("button", {
+        type: "button",
+        className: "gmMenuItem",
+        role: "menuitem",
+        disabled: !canStand,
+        "aria-label": canStand ? ("Stand up, spend " + costFt + " ft of movement") : (standLabel + " — " + metaText),
+        "data-gm-override-stand-up": "true"
+      }, [
+        _gmDetEl("span", null, standLabel),
+        _gmDetEl("span", { className: "gmOverridesItemMeta" }, metaText)
+      ]);
+      if (canStand) {
+        standBtn.addEventListener("click", () => {
+          const res = standUpGmCombatant(model.id, { encounterId: liveEnc?.id });
+          if (res && res.ok && res.changed) {
+            setGmOverridesMenuOpen(false);
+            if (typeof _syncHostTopBarAndFeedback === "function") {
+              _syncHostTopBarAndFeedback(model.name + " stood up (−" + res.costFeet + " ft).");
+            }
+            if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+          }
+        });
+      }
+      econItems.push(standBtn);
+    } else if (!soloCombatant?.defeated) {
+      const dropBtn = _gmDetEl("button", {
+        type: "button",
+        className: "gmMenuItem",
+        role: "menuitem",
+        "data-gm-override-drop-prone": "true"
+      }, [
+        _gmDetEl("span", null, "Drop Prone (0 ft)"),
+        _gmDetEl("span", { className: "gmOverridesItemMeta" }, "Free")
+      ]);
+      dropBtn.addEventListener("click", () => {
+        const res = dropProneGmCombatant(model.id, { encounterId: liveEnc?.id });
+        if (res && res.ok && res.changed) {
+          setGmOverridesMenuOpen(false);
+          if (typeof _syncHostTopBarAndFeedback === "function") {
+            _syncHostTopBarAndFeedback(model.name + " dropped Prone (0 ft).");
+          }
+          if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+        }
+      });
+      econItems.push(dropBtn);
+    }
     if (Number(moveInfo.usedFeet) > 0) {
       const resetMoveBtn = _gmDetEl("button", {
         type: "button",
@@ -4310,7 +4460,9 @@ function _renderGmActionEconomyBar(model, encounter) {
       "data-gm-econ-dash-count": String(dashCount),
       "data-gm-econ-bonus-move": String(gmBonusMove),
       "data-gm-econ-no-oa-move": String(gmNoOaMove),
-      "data-gm-econ-move-zeroed": String(Boolean(moveInfo.zeroed))
+      "data-gm-econ-move-zeroed": String(Boolean(moveInfo.zeroed)),
+      "data-gm-econ-prone": String(Boolean(moveInfo.prone)),
+      "data-gm-econ-stand-cost": String(Math.max(0, Number(moveInfo.standCost) || 0))
     }, [makeMoveSpeedSvg("walk"), stepper]));
 
     const modParts = [];
@@ -4325,6 +4477,23 @@ function _renderGmActionEconomyBar(model, encounter) {
       if (dashCount > 0) mvFacts.push(["Dash", dashMult + "× (" + dashCount + " active)"]);
       if (gmBonusMove > 0) mvFacts.push(["Bonus movement", "+" + gmBonusMove + " ft"]);
       if (gmNoOaMove > 0) mvFacts.push(["Opportunity attacks", "No opportunity attacks for " + gmNoOaMove + " ft"]);
+      if (moveInfo.prone && moveInfo.standCost > 0) {
+        mvFacts.push(["Stand from Prone", "Costs " + moveInfo.standCost + " ft (" + remFt + " ft left)"]);
+      } else if (maxFt > 0 && !moveInfo.zeroed) {
+        const estStand = Math.floor((Number(moveInfo.baseWalk) || maxFt) / 2);
+        if (estStand > 0) mvFacts.push(["Stand from Prone", estStand + " ft"]);
+      }
+      if (moveInfo.jump && typeof moveInfo.jump === "object") {
+        const j = moveInfo.jump;
+        mvFacts.push(["Long jump", j.runningStartFeet === 0
+          ? (j.longRunning + " ft (" + j.ability + " " + j.abilityScore + ")")
+          : (j.longRunning + " ft running · " + j.longStanding + " ft standing (" + j.ability + " " + j.abilityScore + ")")]);
+        const jSign = (Number(j.abilityMod) || 0) >= 0 ? "+" : "−";
+        const jModTxt = (j.highJumpModMultiplier > 1 ? (j.highJumpModMultiplier + " × ") : "") + j.ability + " " + jSign + Math.abs(Number(j.abilityMod) || 0);
+        mvFacts.push(["High jump", j.runningStartFeet === 0
+          ? (j.highRunning + " ft (3 + " + jModTxt + ")")
+          : (j.highRunning + " ft running · " + j.highStanding + " ft standing (3 + " + jModTxt + ")")]);
+      }
       items.push(_gmMakeSituationalPill({
         id: "gmEconMoveModPill",
         className: "is-ready",
@@ -6495,6 +6664,50 @@ function _renderGmSquadMemberCard(member, encounter, openHpId, openCondId, squad
       actedBtn,
       reactBtn,
       condBtn,
+      (() => {
+        if (member.defeated) return null;
+        const mCmb = (encounter && Array.isArray(encounter.combatants)
+          ? encounter.combatants.find(c => c && c.id === member.id)
+          : null) || member.combatant || null;
+        if (!mCmb || typeof resolveGmCombatantMovement !== "function") return null;
+        const mMove = resolveGmCombatantMovement(mCmb, null, { encounter });
+        if (!mMove || !mMove.prone) return null;
+        const costFt = Math.max(0, Number(mMove.standCost) || 0);
+        const remFt = mMove.zeroed ? 0 : Math.max(0, Number(mMove.remainingFeet) || 0);
+        const isImmobilized = Boolean(mMove.zeroed || mMove.walk <= 0 || costFt <= 0);
+        const isInsufficient = !isImmobilized && remFt < costFt;
+        const canStand = !isImmobilized && !isInsufficient;
+        const sLabel = costFt > 0 ? ("Stand up (" + costFt + " ft)") : "Stand up";
+        const sReason = isImmobilized
+          ? "Speed 0"
+          : (isInsufficient ? ("Insufficient movement (" + remFt + " ft left)") : "");
+        const sBtn = _gmDetEl("button", {
+          type: "button",
+          className: "gmSquadMiniBtn",
+          disabled: !canStand,
+          "aria-label": canStand
+            ? ("Stand up " + member.name + ", spend " + costFt + " ft of movement")
+            : (sLabel + " for " + member.name + " — " + (sReason || "Unavailable")),
+          "data-gm-member-stand-up": member.id,
+          "data-gm-stand-cost": String(costFt)
+        }, sLabel);
+        if (canStand) {
+          sBtn.addEventListener("click", () => {
+            const res = standUpGmCombatant(member.id, { encounterId: encounter?.id });
+            if (res && res.ok && res.changed) {
+              if (typeof _syncHostTopBarAndFeedback === "function") {
+                _syncHostTopBarAndFeedback(member.name + " stood up (−" + res.costFeet + " ft).");
+              }
+              if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+            }
+          });
+          return sBtn;
+        }
+        return _gmDetEl("span", { style: "display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;" }, [
+          sBtn,
+          sReason ? _gmDetEl("span", { className: "muted", "data-gm-member-stand-up-reason": member.id }, sReason) : null
+        ]);
+      })(),
       (() => {
         const mCmb = (encounter && Array.isArray(encounter.combatants)
           ? encounter.combatants.find(c => c && c.id === member.id)
@@ -15801,9 +16014,28 @@ function _createGmStandardActionExecuteContext(combatantIdOrGetter, encounter, o
       }
       return list;
     },
+    isProne() {
+      const { actor, enc } = resolveActorAndEnc();
+      if (!actor) return false;
+      if (typeof resolveGmCombatantMovement === "function") {
+        return Boolean(resolveGmCombatantMovement(actor, null, { encounter: enc }).prone);
+      }
+      return (Array.isArray(actor.conditions) ? actor.conditions : []).some(c => String(typeof c === "string" ? c : (c?.name || "")).trim().toLowerCase() === "prone");
+    },
     executeAction(actionId, execOpts = {}) {
       const { actor, enc } = resolveActorAndEnc();
       if (!actor || !enc) return null;
+      if (actionId === "drop-prone" && typeof dropProneGmCombatant === "function") {
+        const res = dropProneGmCombatant(actor.id, { encounterId: enc.id });
+        if (res && res.ok && res.changed) {
+          if (typeof _syncHostTopBarAndFeedback === "function") {
+            _syncHostTopBarAndFeedback(actor.name + " dropped Prone (0 ft).");
+          }
+          if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+          else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+        }
+        return res;
+      }
       const requestedZone = (execOpts.zone === "bonus" || execOpts.zone === "special") ? execOpts.zone : null;
       const extraLegCost = Math.max(0, Number(execOpts.legendaryCost) || 0);
       const callOpts = {
@@ -16507,7 +16739,7 @@ function _renderGmStandardActionModalContent(dlg, st, enc, rerenderModal) {
         rerenderModal();
       };
       bodyNodes.unshift(createStepBreadcrumbs([
-        { id: "menu", label: st.stdReturnToMulti.heading || "Cunning Action", status: "complete", clickable: true },
+        { id: "menu", label: st.stdReturnToMulti.heading || "Cunning Action", status: "completed", clickable: true },
         { id: "hide", label: "Hide Attempt", status: "active" }
       ], {
         onBack: backToMenu,

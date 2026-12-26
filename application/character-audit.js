@@ -480,7 +480,7 @@ function archetypeFeatureChoiceSpecs(arch, level = 20, session = null) {
 
   const pushSpec = spec => {
     const fn = _norm(spec.featureName);
-    if (!fn || seenFeatNorms.has(fn) || !spec.options || !spec.options.length) return;
+    if (!fn || seenFeatNorms.has(fn) || !Array.isArray(spec.options) || (!spec.options.length && spec.kind !== "knownManeuvers")) return;
     seenFeatNorms.add(fn);
     for (const o of spec.options) coveredOptions.add(_norm(o));
     specs.push(spec);
@@ -795,7 +795,9 @@ function archetypeFeatureChoiceSpecs(arch, level = 20, session = null) {
       const baseCnt = Number(eff.baseCount) || 1;
       const extraCnt = Array.isArray(eff.choiceLevels) ? eff.choiceLevels.filter(req => lvl >= Number(req)).length : 0;
       const cnt = baseCnt + extraCnt;
-      const mOpts = typeof SW5E_MANEUVERS !== "undefined" ? SW5E_MANEUVERS.map(m => m.name).sort() : [];
+      const mOpts = (session && typeof session === "object" && Array.isArray(session.maneuvers))
+        ? [...new Set(session.maneuvers.filter(Boolean))].sort((a, b) => a.localeCompare(b))
+        : (typeof SW5E_MANEUVERS !== "undefined" ? SW5E_MANEUVERS.map(m => m.name).sort() : []);
       pushSpec({
         featureName: featName,
         unlockLevel: minL,
@@ -803,7 +805,8 @@ function archetypeFeatureChoiceSpecs(arch, level = 20, session = null) {
         kind: "knownManeuvers",
         options: mOpts,
         optionDescriptions: {},
-        label: `${featName} — Known maneuvers to treat as general (choose ${cnt})`
+        label: `${featName} — Known maneuvers to treat as general (choose ${cnt})`,
+        note: "Chosen known maneuvers count as general maneuvers for you, so you can use them regardless of weapon or armor restrictions."
       });
     }
   }
@@ -3128,7 +3131,7 @@ function auditArchetypeChecks(profile, session, ctx = _buildAuditContext(profile
             archName: _archRec.name,
             spec: aSpec,
             title: _archRec.name + " · " + aSpec.featureName,
-            detail: "Choose " + (aSpec.count - saved.length) + " option" + (aSpec.count - saved.length === 1 ? "" : "s") + (aSpec.options.length > 6 ? (" from " + aSpec.options.length + " available choices.") : (" (" + aSpec.options.join(", ") + ")."))
+            detail: "Choose " + (aSpec.count - saved.length) + " option" + (aSpec.count - saved.length === 1 ? "" : "s") + (aSpec.options.length > 6 ? (" from " + aSpec.options.length + " available choices.") : (aSpec.options.length > 0 ? (" (" + aSpec.options.join(", ") + ").") : (aSpec.kind === "knownManeuvers" ? " from maneuvers you know (learn maneuvers first)." : ".")))
           });
         } else if (saved.length > aSpec.count) {
           items.push({
@@ -3143,7 +3146,7 @@ function auditArchetypeChecks(profile, session, ctx = _buildAuditContext(profile
             detail: "Remove " + (saved.length - aSpec.count) + " extra choice" + (saved.length - aSpec.count === 1 ? "" : "s") + " from " + aSpec.featureName + "."
           });
         }
-        if (Array.isArray(aSpec.options) && aSpec.options.length && saved.length) {
+        if (Array.isArray(aSpec.options) && (aSpec.options.length || aSpec.kind === "knownManeuvers") && saved.length) {
           const stripFeatPrefix = (val) => {
             const s = String(val || "").trim();
             const prefix = String(aSpec.featureName || "").trim() + ":";

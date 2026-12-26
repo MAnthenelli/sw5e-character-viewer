@@ -5326,6 +5326,7 @@ function resolveGrantedActions(profile, session = null, opts = {}) {
  }
  : null,
  exclusiveGroup: ag.toggleEffect?.exclusiveGroup ? String(ag.toggleEffect.exclusiveGroup).trim() : null,
+ movementOnlyGrant: Boolean(ag.movementOnlyGrant),
  runtimeGate,
  grant: (function() { const sd = _resolveScaledActionGrantDamage(ag, profile, sess); return sd ? { ...ag, damage: sd } : ag; })()
  });
@@ -5707,6 +5708,7 @@ function resolveContextualNotes(profile, session = null, surface = "") {
  firstRoundOnly: Boolean(e.firstRoundOnly),
  outOfCombatOnly: Boolean(e.outOfCombatOnly),
  requiresNotSurprised: Boolean(e.requiresNotSurprised),
+ movementOnlyGrant: Boolean(e.movementOnlyGrant),
  handledBy: (typeof e.handledBy === "string" && VALID_CONTEXTUAL_HANDLED_BY.includes(e.handledBy.trim())) ? e.handledBy.trim() : ""
  });
  }
@@ -7096,6 +7098,7 @@ function resolveActionEconomyInfo(profile, session = null) {
  if (e.type === "actionUpgrade") {
  const id = _canonicalBaseActionId(e.targetAction);
  if (!id) continue;
+ if (e.requiresState && !evaluateEffectWhen({ state: e.requiresState }, profile, session)) continue;
  if (e.newZone === "bonus") {
  pushUpgrade(bonusUpgradeMap, id, ref);
  addMod(id, ref.label, ref.source, e.summary || "Available as a bonus action.");
@@ -7210,11 +7213,20 @@ const _BASE_ONLY_STD_ALIASES = Object.freeze({
  ready: "ready"
 });
 const _CONSOLIDATED_ZONE_ORDER = Object.freeze(["action", "bonus", "reaction", "special"]);
+const WIRED_STANDARD_ACTION_IDS = Object.freeze([
+ "dash", "disengage", "dodge", "guard", "help", "hide",
+ "ready", "search", "useObject", "stabilize", "grapple", "shove"
+]);
+const _WIRED_STANDARD_ACTION_SET = new Set(WIRED_STANDARD_ACTION_IDS);
 function canonicalStandardActionId(raw) {
  if (raw === null || raw === undefined) return "";
  const norm = String(raw).trim().toLowerCase().replace(/\s+/g, " ");
  if (!norm) return "";
  return normalizeStandardActionId(norm) || _BASE_ONLY_STD_ALIASES[norm] || "";
+}
+function isWiredStandardActionId(raw) {
+ const cid = canonicalStandardActionId(raw);
+ return Boolean(cid && _WIRED_STANDARD_ACTION_SET.has(cid));
 }
 function resolveConsolidatedStandardActions(profile, session = null, opts = null) {
   const rawZone = String(opts?.zone || "").trim().toLowerCase();
@@ -7281,7 +7293,7 @@ function resolveConsolidatedStandardActions(profile, session = null, opts = null
     if (filterZone === "action") {
       return all.filter(rec => rec.zones.includes("action") && rec.id !== "attack" && rec.id !== "castPower");
     }
-    return all.filter(rec => rec.zones.includes(filterZone));
+    return all.filter(rec => rec.zones.includes(filterZone) && isWiredStandardActionId(rec.id));
   };
 
   for (const def of SW5E_BASE_ACTION_DEFS.action) {
@@ -7298,12 +7310,6 @@ function resolveConsolidatedStandardActions(profile, session = null, opts = null
       );
     } else {
       ensureRecord(canonicalStandardActionId(def.id) || def.id, def.name, def.text);
-    }
-  }
-
-  if (filterZone === "bonus" || filterZone === "reaction") {
-    for (const def of SW5E_BASE_ACTION_DEFS[filterZone]) {
-      ensureRecord(def.id, def.name, def.text, filterZone);
     }
   }
 
@@ -7333,7 +7339,7 @@ function resolveConsolidatedStandardActions(profile, session = null, opts = null
   }
 
   const ingestUpgrade = (upgrade, zone) => {
-    const cids = expandActionIds(upgrade?.id);
+    const cids = expandActionIds(upgrade?.id).filter(isWiredStandardActionId);
     if (!cids.length) return;
     const baseDef = _baseActionDefById(upgrade.id);
     for (const cid of cids) {
@@ -7356,15 +7362,20 @@ function resolveConsolidatedStandardActions(profile, session = null, opts = null
 
   for (const effect of collectCharacterEffects(profile, session)) {
     if (effect?.type !== "actionGrant") continue;
+    const rawEffectZone = String(effect.zone || "").trim().toLowerCase();
+    const zone = isValidZone(rawEffectZone) ? rawEffectZone : "action";
+    if ((zone === "bonus" || zone === "reaction") && !evaluateActionGrantRuntimeGate(effect, profile, session).met) {
+      continue;
+    }
     const rawIds = [
       effect.standardActionId,
       ...(Array.isArray(effect.standardActionIds) ? effect.standardActionIds : [])
     ].filter(Boolean);
-    const cids = [...new Set(rawIds.flatMap(expandActionIds).filter(Boolean))];
+    const cids = [...new Set(rawIds.flatMap(expandActionIds).filter(cid =>
+      (zone === "bonus" || zone === "reaction") ? isWiredStandardActionId(cid) : Boolean(cid)
+    ))];
     if (!cids.length) continue;
 
-    const rawEffectZone = String(effect.zone || "").trim().toLowerCase();
-    const zone = isValidZone(rawEffectZone) ? rawEffectZone : "action";
     const ruleRef = _resolveActionRuleSource(effect, profile, session);
     for (const cid of cids) {
       const meta = _STD_ACT_META[cid] || null;

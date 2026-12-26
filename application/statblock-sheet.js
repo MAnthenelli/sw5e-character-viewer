@@ -1405,7 +1405,70 @@ function renderStatblockActions(profile, session) {
   }
 }
 
+function renderStatblockCrWarning(profile, session) {
+  const activeSurf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
+  if (activeSurf) return;
+  const existing = getElementById("statblockCrWarning");
+  const sb = profile?.statblock;
+  const shouldShow = Boolean(profile?.isStatblock && !profile?.isCompanion && sb && sb.crMissing === true);
+  if (!shouldShow) {
+    if (existing) {
+      existing.hidden = true;
+      existing.replaceChildren();
+    }
+    return;
+  }
+  const dashMain = document.querySelector("#dashboard .dashboardMain");
+  if (!dashMain) return;
+  const formHead = dashMain.querySelector(".dashboardFormHead");
+  let warn = existing;
+  if (!warn) {
+    warn = document.createElement("section");
+    warn.id = "statblockCrWarning";
+    warn.className = "auditCard is-actionable";
+    warn.setAttribute("role", "status");
+    warn.setAttribute("aria-live", "polite");
+    warn.setAttribute("aria-label", "Challenge Rating warning");
+  }
+  if (warn.parentNode !== dashMain) {
+    if (formHead && formHead.nextSibling) dashMain.insertBefore(warn, formHead.nextSibling);
+    else dashMain.prepend(warn);
+  }
+  warn.hidden = false;
+  warn.replaceChildren();
+
+  const inferredLevel = Number.isInteger(sb.crInferredFromLevel) && sb.crInferredFromLevel >= 1 && sb.crInferredFromLevel <= 20
+    ? sb.crInferredFromLevel
+    : null;
+  const head = appendText(warn, "div", "");
+  head.className = "auditCardHead";
+  appendText(head, "strong", inferredLevel ? "Inferred Challenge Rating" : "Unconfirmed Challenge Rating");
+  const badge = appendText(head, "span", inferredLevel ? ("Inferred · Level " + inferredLevel) : "Missing CR");
+  badge.className = "auditBadge is-actionable";
+
+  const msg = inferredLevel
+    ? ("Imported without a Challenge line; CR " + sb.cr + " was inferred from level " + inferredLevel + ". Verify Challenge Rating in the Statblock Creator.")
+    : ("Imported without a Challenge line; defaulted to CR " + sb.cr + " and excluded from GM encounter XP budgets until confirmed.");
+  const p = appendText(warn, "p", msg);
+  p.className = "muted";
+
+  const locked = typeof isActorBuildLocked === "function" && isActorBuildLocked();
+  if (!locked) {
+    const btn = appendText(warn, "button", inferredLevel ? "Verify Challenge Rating" : "Set Challenge Rating");
+    btn.type = "button";
+    btn.id = "statblockCrWarningEditBtn";
+    btn.style.minHeight = "40px";
+    btn.setAttribute("aria-haspopup", "dialog");
+    btn.addEventListener("click", ev => {
+      if (typeof openStatblockCreatorShell === "function") {
+        openStatblockCreatorShell(ev.currentTarget, { statblock: sb, tab: "identity", focusId: "sbCrChallenge" });
+      }
+    });
+  }
+}
+
 function renderStatblockBinder(profile, session) {
+  renderStatblockCrWarning(profile, session);
   const sb = profile?.statblock;
   const details = getElementById("binderDetails");
   const titleEl = getElementById("binderTitle") || details?.querySelector("summary");
@@ -1475,7 +1538,7 @@ function renderStatblockBinder(profile, session) {
   const dl = appendText(sbPanel, "dl", "");
   dl.className = "infoFacts";
   const facts = [
-    ["Challenge", `CR ${sb.cr} (${(sb.xp || 0).toLocaleString()} XP) · Prof +${sb.proficiencyBonus || profile.proficiency || 2}`],
+    ["Challenge", `CR ${sb.cr}${sb.crMissing === true ? (Number.isInteger(sb.crInferredFromLevel) && sb.crInferredFromLevel >= 1 && sb.crInferredFromLevel <= 20 ? ` (inferred from level ${sb.crInferredFromLevel})` : " (unconfirmed)") : ""} (${(sb.xp || 0).toLocaleString()} XP) · Prof +${sb.proficiencyBonus || profile.proficiency || 2}`],
     ["Creature", [sb.size, sb.creatureType + (sb.subtype ? ` (${sb.subtype})` : ""), sb.alignment].filter(Boolean).join(" · ")],
     ["Senses", sb.senses?.raw || "—"],
     ["Languages", (sb.languages && sb.languages.length) ? sb.languages.join(", ") : "—"],
@@ -1519,6 +1582,11 @@ function restorePcBinderChrome() {
   if (binderLayout) binderLayout.hidden = false;
   const sbPanel = getElementById("statblockBinderSummary");
   if (sbPanel) sbPanel.hidden = true;
+  const crWarn = getElementById("statblockCrWarning");
+  if (crWarn) {
+    crWarn.hidden = true;
+    crWarn.replaceChildren();
+  }
 }
 
 function renderStatblockSheet(profile, session) {

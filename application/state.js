@@ -1,4 +1,4 @@
-const SW5E_APP_VERSION = "v2424";
+const SW5E_APP_VERSION = "v2469";
 const storageKey = "sw5e-character-viewer:v1";
 const historyLimit = 30;
 const SAVE_DEBOUNCE_MS = 180;
@@ -572,6 +572,7 @@ const DEFAULT_HIDE_EXHAUSTED_RESOURCE_ACTIONS = false;
 const DEFAULT_SHOW_ROUTED_RIDERS_IN_FREE_ACTION = false;
 const DEFAULT_SHOW_ROUTED_MODAL_REACTIONS = false;
 const DEFAULT_SHOW_ROUTED_MODAL_BONUS_ACTIONS = false;
+const DEFAULT_SHOW_MOVEMENT_ONLY_GRANTS = false;
 const DEFAULT_HIDE_CONSUMABLE_ACTIONS = false;
 const DEFAULT_HIDE_SITUATIONAL_PILLS = false;
 const DEFAULT_ALIGNMENT_FORCE_COLOR = true;
@@ -905,6 +906,19 @@ function getShowRoutedModalBonusActions() {
 }
 function setShowRoutedModalBonusActions(val, opts) {
  return _setBoolPref("showRoutedModalBonusActions", val, normalizeShowRoutedModalBonusActions, opts);
+}
+function normalizeShowMovementOnlyGrants(raw) {
+ return _normBoolT(raw, DEFAULT_SHOW_MOVEMENT_ONLY_GRANTS);
+}
+function getShowMovementOnlyGrants() {
+ return _getBoolPref(
+ "showMovementOnlyGrants",
+ normalizeShowMovementOnlyGrants,
+ DEFAULT_SHOW_MOVEMENT_ONLY_GRANTS
+ );
+}
+function setShowMovementOnlyGrants(val, opts) {
+ return _setBoolPref("showMovementOnlyGrants", val, normalizeShowMovementOnlyGrants, opts);
 }
 function normalizeHideConsumableActions(raw) {
  return _normBoolT(raw, DEFAULT_HIDE_CONSUMABLE_ACTIONS);
@@ -2657,6 +2671,7 @@ function _normalizePrefsSnap(raw) {
  showRoutedRidersInFreeAction: normalizeShowRoutedRidersInFreeAction(s.showRoutedRidersInFreeAction),
  showRoutedModalReactions: normalizeShowRoutedModalReactions(s.showRoutedModalReactions),
  showRoutedModalBonusActions: normalizeShowRoutedModalBonusActions(s.showRoutedModalBonusActions),
+ showMovementOnlyGrants: normalizeShowMovementOnlyGrants(s.showMovementOnlyGrants),
  hideConsumableActions: normalizeHideConsumableActions(s.hideConsumableActions),
  hideSituationalPills: normalizeHideSituationalPills(s.hideSituationalPills),
  alignmentForceColor: normalizeAlignmentForceColor(s.alignmentForceColor),
@@ -4310,6 +4325,7 @@ hideExhaustedResourceActions: getHideExhaustedResourceActions(),
 showRoutedRidersInFreeAction: getShowRoutedRidersInFreeAction(),
 showRoutedModalReactions: getShowRoutedModalReactions(),
 showRoutedModalBonusActions: getShowRoutedModalBonusActions(),
+showMovementOnlyGrants: getShowMovementOnlyGrants(),
 hideConsumableActions: getHideConsumableActions(),
 hideSituationalPills: getHideSituationalPills(),
 reduceAnimations: getReduceAnimations()
@@ -4325,6 +4341,7 @@ registerAppStateBackupNamespace("displayPreferences", {
  ["showRoutedRidersInFreeAction", normalizeShowRoutedRidersInFreeAction],
  ["showRoutedModalReactions", normalizeShowRoutedModalReactions],
  ["showRoutedModalBonusActions", normalizeShowRoutedModalBonusActions],
+ ["showMovementOnlyGrants", normalizeShowMovementOnlyGrants],
  ["hideConsumableActions", normalizeHideConsumableActions],
  ["hideSituationalPills", normalizeHideSituationalPills]
  ];
@@ -4349,6 +4366,7 @@ registerAppStateBackupNamespace("displayPreferences", {
  showRoutedRidersInFreeAction: normalizeShowRoutedRidersInFreeAction(data?.showRoutedRidersInFreeAction),
  showRoutedModalReactions: normalizeShowRoutedModalReactions(data?.showRoutedModalReactions),
  showRoutedModalBonusActions: normalizeShowRoutedModalBonusActions(data?.showRoutedModalBonusActions),
+ showMovementOnlyGrants: normalizeShowMovementOnlyGrants(data?.showMovementOnlyGrants),
  hideConsumableActions: normalizeHideConsumableActions(data?.hideConsumableActions),
  hideSituationalPills: normalizeHideSituationalPills(data?.hideSituationalPills),
  reduceAnimations: normalizeReduceAnimations(data?.reduceAnimations)
@@ -4361,6 +4379,7 @@ registerAppStateBackupNamespace("displayPreferences", {
  ["showRoutedRidersInFreeAction", normalizeShowRoutedRidersInFreeAction],
  ["showRoutedModalReactions", normalizeShowRoutedModalReactions],
  ["showRoutedModalBonusActions", normalizeShowRoutedModalBonusActions],
+ ["showMovementOnlyGrants", normalizeShowMovementOnlyGrants],
  ["hideConsumableActions", normalizeHideConsumableActions],
  ["hideSituationalPills", normalizeHideSituationalPills]
  ];

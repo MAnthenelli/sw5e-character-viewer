@@ -1,5 +1,12 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (v2468 -> v2469) — v2469 (2026-12-26)
+
+- Added missedVersatileTwoHanded and missedHeavyOrTwoHanded to turnEconomy.turnEvents in docs/research/conditional-bonus-attacks.md §3.2, docs/pass-schedule.md (M8p.27b), and prompt_v2469.txt for 16/16 parity with §3.1.
+- Corrected alias-double-counted M8p.27a census figures in docs/research/conditional-bonus-attacks.md (2,266 actionGrants, 499 bonus, 201 attack-like, 42 bonus delegateTo:weaponAttack, 125 all-zone, 37 non-statblock triggerEvents).
+- Documented SW5e RAW trigger caveats (Versatile Style, Great Weapon Mastery, Vonil Form ally reaction, Aqinos/Combat Tech actionTechPowerCast, Battle Readiness, TWC/DWC weaponAttackPowerCast, Frenzy/Reckless Power Rage, and Monk combat.js:3278/:3310 preservation) in docs/research/conditional-bonus-attacks.md and docs/pass-schedule.md.
+- Bumped sw.js and application/state.js to v2469 and synced docs/pass-history.md; verified run-all.cjs (14/14), check-js, check-doc-refs, lint-ui-norms, and qa-invariants.cjs (576/576) all PASS.
+
 ## Audit Hotfix v2424 — v2424 (2026-12-25)
 
 - Wired unwired findMathPopoverEscapeAndInitFlushViolations() into runUiPatternParityInvariants() with 5 synthetic negative-control self-tests (tests/invariants/ui-pattern-parity.cjs).

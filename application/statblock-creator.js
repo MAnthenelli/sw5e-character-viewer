@@ -3455,6 +3455,8 @@ function createStatblockCreatorDraft(existingStatblock = null, opts = {}) {
       subtype: "",
       alignment: "unaligned",
       cr: "1",
+      crMissing: false,
+      crInferredFromLevel: null,
       manualXp: false,
       xp: 200,
       manualPb: false,
@@ -3666,6 +3668,10 @@ function createStatblockCreatorDraft(existingStatblock = null, opts = {}) {
     subtype: String(sb.subtype || ""),
     alignment: String(sb.alignment || "unaligned"),
     cr: crMeta.cr,
+    crMissing: sb.crMissing === true,
+    crInferredFromLevel: (sb.crMissing === true && Number.isInteger(sb.crInferredFromLevel) && sb.crInferredFromLevel >= 1 && sb.crInferredFromLevel <= 20)
+      ? sb.crInferredFromLevel
+      : null,
     manualXp,
     xp,
     manualPb,
@@ -3820,21 +3826,22 @@ function validateStatblockCreatorDraft(draft) {
   const validPrimSet = typeof SUPPORTED_PRIMITIVE_TYPES !== "undefined"
     ? new Set(SUPPORTED_PRIMITIVE_TYPES)
     : null;
-  const checkStructured = (list, sectionLabel, tabId) => {
+  const checkStructured = (list, sectionLabel, tabId, sectionKey) => {
     if (!Array.isArray(list)) return;
+    const sec = sectionKey || tabId;
     list.forEach((item, idx) => {
       if (!item || typeof item !== "object") return;
       const itemLabel = String(item.name || "").trim() || `${sectionLabel} #${idx + 1}`;
       if (item.durationSpec?.anchor === "timed") {
         const dv = Number(item.durationSpec.value);
         if (!Number.isFinite(dv) || dv < 1) {
-          errors.push({ field: `${tabId}:dur:${idx}`, tab: tabId, message: `${itemLabel}: timed duration value must be at least 1.` });
+          errors.push({ field: `${sec}:dur:${idx}`, tab: tabId, message: `${itemLabel}: timed duration value must be at least 1.` });
         }
       }
       if (Array.isArray(item.turnTriggers)) {
         item.turnTriggers.forEach((tr, tIdx) => {
           if (tr && !String(tr.note || "").trim()) {
-            errors.push({ field: `${tabId}:trig:${idx}:${tIdx}`, tab: tabId, message: `${itemLabel}: turn trigger #${tIdx + 1} needs a note.` });
+            errors.push({ field: `${sec}:trig:${idx}:${tIdx}`, tab: tabId, message: `${itemLabel}: turn trigger #${tIdx + 1} needs a note.` });
           }
         });
       }
@@ -3842,24 +3849,24 @@ function validateStatblockCreatorDraft(draft) {
         item.effects.forEach((ef, eIdx) => {
           if (!ef || !ef.type) return;
           if (validPrimSet && !validPrimSet.has(ef.type)) {
-            errors.push({ field: `${tabId}:eff:${idx}:${eIdx}`, tab: tabId, message: `${itemLabel}: unsupported effect type "${ef.type}".` });
+            errors.push({ field: `${sec}:eff:${idx}:${eIdx}`, tab: tabId, message: `${itemLabel}: unsupported effect type "${ef.type}".` });
           }
           if (ef.type === "contextualNote" && ef._edited && !validSurfaceSet.has(ef.surface)) {
-            errors.push({ field: `${tabId}:eff:${idx}:${eIdx}`, tab: tabId, message: `${itemLabel}: invalid contextual note surface "${ef.surface}".` });
+            errors.push({ field: `${sec}:eff:${idx}:${eIdx}`, tab: tabId, message: `${itemLabel}: invalid contextual note surface "${ef.surface}".` });
           }
           if (ef.type === "zeroHpStopper" && ef._edited && !String(ef.note || "").trim()) {
-            errors.push({ field: `${tabId}:eff:${idx}:${eIdx}`, tab: tabId, message: `${itemLabel}: 0 HP Stopper needs a note.` });
+            errors.push({ field: `${sec}:eff:${idx}:${eIdx}`, tab: tabId, message: `${itemLabel}: 0 HP Stopper needs a note.` });
           }
         });
       }
     });
   };
-  checkStructured(draft.actions, "Action", "actions");
-  checkStructured(draft.bonusActions, "Bonus Action", "actions");
-  checkStructured(draft.reactions, "Reaction", "actions");
-  if (draft.legendary?.enabled) checkStructured(draft.legendary.actions, "Legendary Action", "legendaryLair");
-  if (draft.lair?.enabled) checkStructured(draft.lair.actions, "Lair Action", "legendaryLair");
-  checkStructured(draft.traits, "Trait", "traits");
+  checkStructured(draft.actions, "Action", "actions", "actions");
+  checkStructured(draft.bonusActions, "Bonus Action", "actions", "bonus");
+  checkStructured(draft.reactions, "Reaction", "actions", "reaction");
+  if (draft.legendary?.enabled) checkStructured(draft.legendary.actions, "Legendary Action", "legendaryLair", "legendary");
+  if (draft.lair?.enabled) checkStructured(draft.lair.actions, "Lair Action", "legendaryLair", "lair");
+  checkStructured(draft.traits, "Trait", "traits", "traits");
   return { valid: errors.length === 0, errors };
 }
 
@@ -4053,6 +4060,10 @@ function buildStatblockFromDraft(draft) {
     ...(languages.length ? { languages } : {}),
     cr: crMeta.cr,
     crNumeric: crMeta.crNumeric,
+    ...(draft.crMissing === true ? { crMissing: true } : {}),
+    ...(draft.crMissing === true && Number.isInteger(draft.crInferredFromLevel) && draft.crInferredFromLevel >= 1 && draft.crInferredFromLevel <= 20
+      ? { crInferredFromLevel: draft.crInferredFromLevel }
+      : {}),
     xp,
     proficiencyBonus: pb,
     scores,
@@ -4177,6 +4188,7 @@ function _sbCompactEntryMeta(item) {
   if (item.durationSpec) ov.durationSpec = item.durationSpec;
   if (Array.isArray(item.turnTriggers) && item.turnTriggers.length) ov.turnTriggers = item.turnTriggers;
   if (Array.isArray(item.effects) && item.effects.length) ov.effects = item.effects;
+  if (item.usesDefaulted === true) ov.usesDefaulted = true;
   if (Array.isArray(item.referencedPowers) && item.referencedPowers.length) ov.referencedPowers = item.referencedPowers;
   return Object.keys(ov).length > 1 ? ov : null;
 }
@@ -4189,6 +4201,10 @@ function _sbBuildMarkdownMeta(sb) {
   if (sb.subFamily) meta.subFamily = sb.subFamily;
   if (Array.isArray(sb.taxonomyPath) && sb.taxonomyPath.length) meta.taxonomyPath = sb.taxonomyPath;
   if (Number.isInteger(sb.proficiencyBonus)) meta.proficiencyBonus = sb.proficiencyBonus;
+  if (sb.crMissing === true) meta.crMissing = true;
+  if (Number.isInteger(sb.crInferredFromLevel) && sb.crInferredFromLevel >= 1 && sb.crInferredFromLevel <= 20) {
+    meta.crInferredFromLevel = sb.crInferredFromLevel;
+  }
   if (sb.audited === true) meta.audited = true;
   if (sb.usesDeathSaves === true) meta.usesDeathSaves = true;
   if (sb.imageUrl) meta.imageUrl = sb.imageUrl;
@@ -4583,6 +4599,92 @@ function _restoreSbCreatorFocus(snap) {
   focusEl(getElementById("statblockCreatorTitle"));
 }
 
+function _sbCreatorErrorFocusId(err) {
+  const field = String(err?.field || "");
+  if (!field) return "";
+  if (field === "name") return "sbCrName";
+  if (field === "acValue") return "sbCrAc";
+  if (field === "hpAverage") return "sbCrHpAverage";
+  if (field.startsWith("score:")) return "sbCrScore_" + field.slice("score:".length);
+  const structMatch = field.match(/^([a-zA-Z]+):(dur|trig|eff):(\d+)(?::(\d+))?$/);
+  if (structMatch) {
+    const section = structMatch[1];
+    const kind = structMatch[2];
+    const idx = structMatch[3];
+    const subIdx = structMatch[4] || "0";
+    const prefix = section === "actions" ? "sbCrAct"
+      : section === "bonus" ? "sbCrBonus"
+      : section === "reaction" ? "sbCrReact"
+      : (section === "legendary" || section === "legendaryLair") ? "sbCrLeg"
+      : section === "lair" ? "sbCrLair"
+      : section === "traits" ? "sbCrTrait"
+      : "";
+    if (prefix) {
+      if (kind === "dur") return `${prefix}DurVal_${idx}`;
+      if (kind === "trig") return `${prefix}TrigNote_${idx}_${subIdx}`;
+      if (kind === "eff") return `${prefix}MechToggle_${idx}`;
+    }
+  }
+  if (field.startsWith("action:")) return "sbCrActName_" + field.slice("action:".length);
+  if (field.startsWith("bonus:")) return "sbCrBonusName_" + field.slice("bonus:".length);
+  if (field.startsWith("reaction:")) return "sbCrReactName_" + field.slice("reaction:".length);
+  if (field.startsWith("legendary:")) return "sbCrLegName_" + field.slice("legendary:".length);
+  if (field.startsWith("trait:")) return "sbCrTraitName_" + field.slice("trait:".length);
+  if (field.startsWith("casting:")) {
+    const parts = field.split(":");
+    const kind = parts[1];
+    const idx = parts[2] ?? "0";
+    if (kind === "ab") return "sbCrCastAb_" + idx;
+    if (kind === "dc") return "sbCrCastDC_" + idx;
+    if (kind === "atk") return "sbCrCastAtk_" + idx;
+    if (kind === "lvl") return "sbCrCastLvl_" + idx;
+    if (kind === "pts") return "sbCrCastPts_" + idx;
+    return "sbCrCastAb_" + idx;
+  }
+  return "";
+}
+
+function _sbCreatorJumpToValidationError(err) {
+  if (!_sbCreatorDraft || !err) return;
+  _sbCreatorError = String(err.message || "Please fix validation errors before continuing.");
+  if (err.tab) _sbCreatorDraft.tab = err.tab;
+  const structMatch = String(err.field || "").match(/^([a-zA-Z]+):(dur|trig|eff):(\d+)(?::(\d+))?$/);
+  if (structMatch && (structMatch[2] === "dur" || structMatch[2] === "trig")) {
+    const section = structMatch[1];
+    const idx = Number(structMatch[3]);
+    const list = section === "actions" ? _sbCreatorDraft.actions
+      : section === "bonus" ? _sbCreatorDraft.bonusActions
+      : section === "reaction" ? _sbCreatorDraft.reactions
+      : (section === "legendary" || section === "legendaryLair") ? _sbCreatorDraft.legendary?.actions
+      : section === "lair" ? _sbCreatorDraft.lair?.actions
+      : section === "traits" ? _sbCreatorDraft.traits
+      : null;
+    if (Array.isArray(list) && list[idx] && typeof list[idx] === "object") {
+      list[idx]._showMechanics = true;
+    }
+  }
+  const focusId = _sbCreatorErrorFocusId(err);
+  _renderStatblockCreator({
+    preserveScroll: false,
+    focusOverride: focusId
+      ? { kind: "id", id: focusId, fallbackId: err.tab ? `sbCreatorTab_${err.tab}` : "statblockCreatorTitle" }
+      : (err.tab ? { kind: "tab", tab: err.tab } : null)
+  });
+  const target = focusId ? getElementById(focusId) : null;
+  if (target) {
+    try { target.scrollIntoView({ block: "center" }); } catch {}
+  }
+}
+
+function _sbFindLegendaryResistanceIndex(traits) {
+  if (!Array.isArray(traits)) return -1;
+  return traits.findIndex(tr => {
+    if (!tr || typeof tr !== "object") return false;
+    if (/^legendary\s+resistance\b/i.test(String(tr.name || "").trim())) return true;
+    return Array.isArray(tr.effects) && tr.effects.some(ef => ef?.type === "actionGrant" && Boolean(ef.autoSucceedSave));
+  });
+}
+
 function _ensureStatblockCreatorModal() {
   let dlg = getElementById("statblockCreatorModal");
   if (dlg) return dlg;
@@ -4680,11 +4782,7 @@ function _ensureStatblockCreatorModal() {
     if (!_sbCreatorDraft) return;
     const v = validateStatblockCreatorDraft(_sbCreatorDraft);
     if (!v.valid) {
-      _sbCreatorError = v.errors[0].message;
-      if (v.errors[0].tab && v.errors[0].tab !== _sbCreatorDraft.tab) {
-        _sbCreatorDraft.tab = v.errors[0].tab;
-      }
-      _renderStatblockCreator();
+      _sbCreatorJumpToValidationError(v.errors[0]);
       return;
     }
     _sbCreatorError = "";
@@ -5097,6 +5195,32 @@ function _renderSbTabIdentity(body, d) {
   crCard.className = "sbCreatorCard";
   appendText(crCard, "h3", "Challenge Rating, XP & Proficiency Bonus");
 
+  if (d.crMissing === true) {
+    const crWarn = appendText(crCard, "div", "");
+    crWarn.id = "sbCrMissingWarning";
+    crWarn.className = "importWarning";
+    crWarn.setAttribute("role", "status");
+    crWarn.setAttribute("aria-live", "polite");
+    const infLvl = Number.isInteger(d.crInferredFromLevel) && d.crInferredFromLevel >= 1 && d.crInferredFromLevel <= 20
+      ? d.crInferredFromLevel
+      : null;
+    const warnMsg = infLvl
+      ? `Challenge Rating was missing on import and inferred as CR ${d.cr} from level ${infLvl}. Select a Challenge Rating below or confirm CR ${d.cr} to clear this warning.`
+      : `Challenge Rating was missing on import and defaulted to CR ${d.cr} (excluded from GM encounter XP budgets). Select a Challenge Rating below or confirm CR ${d.cr} to clear this warning.`;
+    const warnText = appendText(crWarn, "p", warnMsg);
+    warnText.style.margin = "0 0 8px";
+    const confirmBtn = appendText(crWarn, "button", `Confirm CR ${d.cr}`);
+    confirmBtn.type = "button";
+    confirmBtn.id = "sbCrConfirmBtn";
+    confirmBtn.className = "sbCreatorMiniBtn";
+    confirmBtn.addEventListener("click", () => {
+      d.crMissing = false;
+      d.crInferredFromLevel = null;
+      _renderStatblockCreator();
+      getElementById("sbCrChallenge")?.focus({ preventScroll: true });
+    });
+  }
+
   const crGrid = appendText(crCard, "div", "");
   crGrid.className = "sbCreatorGrid sbCreatorCrGrid";
 
@@ -5111,6 +5235,8 @@ function _renderSbTabIdentity(body, d) {
   const crSel = _sbCreatorMakeSelect(crOpts, d.cr, { id: "sbCrChallenge" });
   crSel.addEventListener("change", () => {
     d.cr = crSel.value;
+    d.crMissing = false;
+    d.crInferredFromLevel = null;
     const m = sbCreatorCrMeta(d.cr);
     if (!d.manualXp) d.xp = m.xp;
     if (!d.manualPb) d.proficiencyBonus = m.proficiencyBonus;
@@ -5308,6 +5434,8 @@ function _renderSbTabIdentity(body, d) {
     applyBtn.addEventListener("click", () => {
       const res = sbCreatorApplyCrScale(d, preview.toCr, { fromCr: baseCr });
       if (res.applied) {
+        d.crMissing = false;
+        d.crInferredFromLevel = null;
         _sbCreatorScaleOpen = false;
         _sbCreatorScaleTarget = "";
         _renderStatblockCreator();
@@ -6581,11 +6709,20 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
       zMode.addEventListener("change", () => { ef.mode = zMode.value; touch(); _renderStatblockCreator(); });
       _sbCreatorLabeledField(eGrid, "Trigger mode", zMode);
 
-      const zRes = _sbCreatorMakeInput("text", ef.resourceId || "", {
-        id: `${idPrefix}EffResId_${idx}_${eIdx}`, placeholder: "Optional resourcePool ID", maxlength: "80"
-      });
-      zRes.addEventListener("input", () => { ef.resourceId = zRes.value; touch(); });
-      _sbCreatorLabeledField(eGrid, "Linked resource ID (optional)", zRes);
+      const availZeroHpPools = _sbCollectAvailableResourcePools(_sbCreatorDraft);
+      if (availZeroHpPools.length) {
+        const zeroHpPoolPills = _sbCreatorPillGroup({
+          id: `${idPrefix}EffPoolPick_${idx}_${eIdx}`,
+          label: "Link resource pool",
+          options: [
+            { value: "", label: "None" },
+            ...availZeroHpPools.map(pl => ({ value: pl.id, label: pl.name + (pl.isShared ? " (Shared)" : "") }))
+          ],
+          value: availZeroHpPools.some(pl => pl.id === ef.resourceId) ? ef.resourceId : "",
+          onSelect: val => { ef.resourceId = val; touch(); _renderStatblockCreator(); }
+        });
+        eRow.append(zeroHpPoolPills);
+      }
 
       const zSaveAb = _sbCreatorMakeSelect(
         [{ value: "", label: "None" }, ...SB_CREATOR_ABILITIES.map(a => ({ value: a.key, label: a.key }))],
@@ -7151,11 +7288,20 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
         _sbCreatorLabeledField(cGrid, "Max amount", cMax);
 
         if (ef.cost.pool === "resource") {
-          const cRid = _sbCreatorMakeInput("text", ef.cost.resourceId || "", {
-            id: `${idPrefix}EffCostRid_${idx}_${eIdx}`, placeholder: "Optional pool ID", maxlength: "80"
-          });
-          cRid.addEventListener("input", () => { ef.cost.resourceId = cRid.value; touch(); });
-          _sbCreatorLabeledField(cGrid, "Cost resource ID", cRid);
+          const availCostPools = _sbCollectAvailableResourcePools(_sbCreatorDraft);
+          if (availCostPools.length) {
+            const costPoolPick = _sbCreatorPillGroup({
+              id: `${idPrefix}EffCostPoolPick_${idx}_${eIdx}`,
+              label: "Cost resource pool",
+              options: [
+                { value: "", label: "None" },
+                ...availCostPools.map(pl => ({ value: pl.id, label: pl.name + (pl.isShared ? " (Shared)" : "") }))
+              ],
+              value: availCostPools.some(pl => pl.id === ef.cost.resourceId) ? ef.cost.resourceId : "",
+              onSelect: val => { ef.cost.resourceId = val; touch(); _renderStatblockCreator(); }
+            });
+            eRow.append(costPoolPick);
+          }
         }
       }
 
@@ -7313,23 +7459,13 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
         });
         eRow.append(poolPills);
       }
-      const resGrid = appendText(eRow, "div", "");
-      resGrid.className = "sbCreatorGrid";
-      const resIdIn = _sbCreatorMakeInput("text", ef.resourceId || "", {
-        id: `${idPrefix}EffResId_${idx}_${eIdx}`,
-        placeholder: "Optional pool ID (e.g., sb_channel_the_force)",
-        maxlength: "80"
-      });
-      resIdIn.addEventListener("input", () => { ef.resourceId = resIdIn.value; touch(); });
-      _sbCreatorLabeledField(resGrid, "Linked resource ID", resIdIn);
-
       const sharedLbl = document.createElement("label");
-      sharedLbl.className = "sbCreatorInlineCheck sbCreatorAlignEnd";
+      sharedLbl.className = "sbCreatorInlineCheck";
       const sharedChk = _sbCreatorMakeInput("checkbox", "", { id: `${idPrefix}EffSharedRes_${idx}_${eIdx}` });
       sharedChk.checked = Boolean(ef.sharedResource);
       sharedChk.addEventListener("change", () => { ef.sharedResource = sharedChk.checked; touch(); });
       sharedLbl.append(sharedChk, document.createTextNode("Shared resource pool"));
-      resGrid.append(sharedLbl);
+      eRow.append(sharedLbl);
 
       const sumIn = _sbCreatorMakeInput("text", ef.summary || "", {
         id: `${idPrefix}EffSum_${idx}_${eIdx}`, placeholder: "Concise combat summary...", maxlength: "240"
@@ -7459,12 +7595,6 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
       ctNote.addEventListener("input", () => { ef.note = ctNote.value; touch(); });
       _sbCreatorLabeledField(eRow, "Rule note", ctNote, "is-wide");
     } else if (ef.type === "resourcePool") {
-      const idIn = _sbCreatorMakeInput("text", ef.id || "", {
-        id: `${idPrefix}EffId_${idx}_${eIdx}`, placeholder: "e.g., sb_second_heart", maxlength: "80"
-      });
-      idIn.addEventListener("input", () => { ef.id = idIn.value; touch(); });
-      _sbCreatorLabeledField(eGrid, "Pool ID", idIn);
-
       const nameIn = _sbCreatorMakeInput("text", ef.name || "", {
         id: `${idPrefix}EffName_${idx}_${eIdx}`, placeholder: "Pool display name", maxlength: "80"
       });
@@ -7504,11 +7634,20 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
       penIn.addEventListener("input", () => { ef.perceptionPenalty = penIn.value; touch(); });
       _sbCreatorLabeledField(eGrid, "Observer Perception penalty", penIn);
 
-      const resIdIn = _sbCreatorMakeInput("text", ef.resourceId || "", {
-        id: `${idPrefix}EffHideRes_${idx}_${eIdx}`, placeholder: "Optional pool ID", maxlength: "80"
-      });
-      resIdIn.addEventListener("input", () => { ef.resourceId = resIdIn.value; touch(); });
-      _sbCreatorLabeledField(eGrid, "Resource pool ID", resIdIn);
+      const availHidePools = _sbCollectAvailableResourcePools(_sbCreatorDraft);
+      if (availHidePools.length) {
+        const hidePoolPick = _sbCreatorPillGroup({
+          id: `${idPrefix}EffHidePoolPick_${idx}_${eIdx}`,
+          label: "Link resource pool",
+          options: [
+            { value: "", label: "None" },
+            ...availHidePools.map(pl => ({ value: pl.id, label: pl.name + (pl.isShared ? " (Shared)" : "") }))
+          ],
+          value: availHidePools.some(pl => pl.id === ef.resourceId) ? ef.resourceId : "",
+          onSelect: val => { ef.resourceId = val; touch(); _renderStatblockCreator(); }
+        });
+        eRow.append(hidePoolPick);
+      }
 
       const smPills = _sbCreatorPillGroup({
         id: `${idPrefix}EffHideMode_${idx}_${eIdx}`,
@@ -8438,12 +8577,6 @@ function _renderSbTabActions(body, d) {
       spNameIn.addEventListener("input", () => { sp.name = spNameIn.value; sp._edited = true; });
       _sbCreatorLabeledField(spGrid, "Pool name", spNameIn);
 
-      const spIdIn = _sbCreatorMakeInput("text", sp.id || "", {
-        id: `sbCrSharedPoolId_${spIdx}`, placeholder: "e.g., sb_channel_the_force", maxlength: "80"
-      });
-      spIdIn.addEventListener("input", () => { sp.id = spIdIn.value; sp._edited = true; });
-      _sbCreatorLabeledField(spGrid, "Pool ID", spIdIn);
-
       const spMaxIn = _sbCreatorMakeInput("text", sp.max || "2", {
         id: `sbCrSharedPoolMax_${spIdx}`, placeholder: "2", maxlength: "24"
       });
@@ -9246,6 +9379,16 @@ function _renderSbTabTraits(body, d) {
   addLrBtn.type = "button";
   addLrBtn.id = "sbCrAddLrPresetBtn";
   addLrBtn.addEventListener("click", () => {
+    const existingIdx = _sbFindLegendaryResistanceIndex(d.traits);
+    if (existingIdx >= 0) {
+      showGmWorkspaceNotice("Legendary Resistance is already on this statblock.");
+      const existingInput = getElementById("sbCrTraitName_" + existingIdx);
+      if (existingInput) {
+        try { existingInput.scrollIntoView({ block: "center" }); } catch {}
+        existingInput.focus({ preventScroll: true });
+      }
+      return;
+    }
     const lrGrant = _sbDefaultEffectDraft("actionGrant", { name: "Legendary Resistance" });
     lrGrant.zone = "special";
     lrGrant.name = "Legendary Resistance";
@@ -9266,13 +9409,12 @@ function _renderSbTabTraits(body, d) {
       durationSpec: _sbDefaultDurationSpec(),
       turnTriggers: [],
       effects: [lrGrant],
-      _showMechanics: true,
+      _showMechanics: false,
       _newEffectType: "combatTrait",
       _raw: null,
       _edited: true
     });
-    _renderStatblockCreator();
-    getElementById("sbCrTraitName_" + (d.traits.length - 1))?.focus();
+    _renderStatblockCreator({ focusOverride: { kind: "id", id: "sbCrTraitName_" + (d.traits.length - 1) } });
   });
 
   const addTraitBtn = appendText(traitsBtnGroup, "button", "+ Add trait");
@@ -9510,9 +9652,20 @@ function _renderSbTabTraits(body, d) {
     return b;
   };
   if (!initialBuild.sb) {
-    const expHint = appendText(expCard, "p", initialBuild.errors[0]?.message || "Complete required fields to export");
+    const firstErr = initialBuild.errors[0] || { message: "Complete required fields to export", tab: "" };
+    const hintRow = appendText(expCard, "div", "");
+    hintRow.className = "row wrap";
+    const expHint = appendText(hintRow, "p", firstErr.message || "Complete required fields to export");
     expHint.id = exportDisabledHintId;
     expHint.className = "modalDisabledHint";
+    if (firstErr.tab) {
+      const targetTab = SB_CREATOR_TABS.find(t => t.id === firstErr.tab);
+      const jumpBtn = appendText(hintRow, "button", `Fix on ${targetTab ? targetTab.label : "tab"}`);
+      jumpBtn.type = "button";
+      jumpBtn.id = "sbCrExportJumpBtn";
+      jumpBtn.className = "swActionUseBtn";
+      jumpBtn.addEventListener("click", () => _sbCreatorJumpToValidationError(firstErr));
+    }
   }
 
   makeExpBtn("sbCrExportJsonBtn", "Download JSON", () => {
@@ -9793,7 +9946,10 @@ function openStatblockCreatorModal(trigger = null, opts = {}) {
 
   _renderStatblockCreator();
   if (!dlg.open) dlg.showModal();
-  getElementById("statblockCreatorTitle")?.focus();
+  const focusTarget = (typeof opts?.focusId === "string" && opts.focusId)
+    ? getElementById(opts.focusId)
+    : null;
+  (focusTarget || getElementById("statblockCreatorTitle"))?.focus();
 }
 
 if (typeof globalThis !== "undefined") {

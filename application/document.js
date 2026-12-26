@@ -3009,6 +3009,21 @@ function createModalFrame(title, trigger, opts = {}) {
 
 const collectionDialog = createModalFrame;
 
+const CANONICAL_STEP_BREADCRUMB_STATUSES = Object.freeze(["active", "completed", "upcoming"]);
+const STEP_BREADCRUMB_STATUS_ALIASES = Object.freeze({
+  active: "active",
+  current: "active",
+  completed: "completed",
+  complete: "completed",
+  done: "completed",
+  upcoming: "upcoming"
+});
+
+function normalizeStepBreadcrumbStatus(raw) {
+  const key = String(raw == null ? "" : raw).trim().toLowerCase();
+  return STEP_BREADCRUMB_STATUS_ALIASES[key] || "upcoming";
+}
+
 /* Shared Step Breadcrumb Bar primitive for phased modals (openWeaponAttack, #gmActionResolutionModal, #castDialog) */
 function createStepBreadcrumbs(steps, options = {}) {
   const opts = options && typeof options === "object" ? options : {};
@@ -3035,7 +3050,7 @@ function createStepBreadcrumbs(steps, options = {}) {
   for (let i = 0; i < list.length; i++) {
     const step = list[i];
     const li = document.createElement("li");
-    const status = String(step.status || "upcoming");
+    const status = normalizeStepBreadcrumbStatus(step.status);
     li.className = "stepBreadcrumbItem is-" + status;
     li.dataset.stepId = String(step.id || i);
     li.dataset.stepStatus = status;
@@ -3894,6 +3909,50 @@ function resolveRelatedCoreRules(record) {
   return out;
 }
 
+function dedupeFeatSubPicks(selection) {
+  const norm = v => String(v || "").trim().toLowerCase();
+  const powersChoice = [];
+  const powerKeys = new Set();
+  if (Array.isArray(selection?.powersChoice)) {
+    for (const raw of selection.powersChoice) {
+      const s = String(raw || "").trim();
+      const k = norm(s);
+      if (!k || powerKeys.has(k)) continue;
+      powerKeys.add(k);
+      powersChoice.push(s);
+    }
+  }
+  const multiList = Array.isArray(selection?.multiChoice)
+    ? selection.multiChoice.map(v => String(v || "").trim()).filter(Boolean)
+    : [];
+  const multiKeys = new Set(multiList.map(norm));
+  const selectionList = [];
+  const selKeys = new Set(powerKeys);
+  const rawChoice = String(selection?.choice || "").trim();
+  if (rawChoice) {
+    const choiceParts = rawChoice.includes(",")
+      ? rawChoice.split(",").map(s => s.trim()).filter(Boolean)
+      : [rawChoice];
+    const shouldSplit = choiceParts.length > 1 && choiceParts.some(p => {
+      const pk = norm(p);
+      return selKeys.has(pk) || multiKeys.has(pk);
+    });
+    const candidates = shouldSplit ? choiceParts : [rawChoice];
+    for (const item of candidates) {
+      const k = norm(item);
+      if (!k || selKeys.has(k)) continue;
+      selKeys.add(k);
+      selectionList.push(item);
+    }
+  }
+  for (const item of multiList) {
+    const k = norm(item);
+    if (!k || selKeys.has(k)) continue;
+    selKeys.add(k);
+    selectionList.push(item);
+  }
+  return { selectionList, powersChoice, allPicks: [...selectionList, ...powersChoice] };
+}
 function resolveRuleElement(source, profile = null, session = null, opts = {}) {
   if (!source) return null;
   const srcObj = typeof source === "string" ? { name: source } : source;
@@ -3937,11 +3996,7 @@ function resolveRuleElement(source, profile = null, session = null, opts = {}) {
           ["Prerequisite", rec.prerequisite || ""],
           ["Source", _fmtSrcBook(rec.source)]
         ];
-        const selectionList = [
-          ...(sel?.choice ? [sel.choice] : []),
-          ...(Array.isArray(sel?.multiChoice) ? sel.multiChoice : [])
-        ].filter(Boolean);
-        const powersChoice = Array.isArray(sel?.powersChoice) ? sel.powersChoice.filter(Boolean) : [];
+        const { selectionList, powersChoice } = dedupeFeatSubPicks(sel);
         return finalize("feat", rec.name, facts, sel?.rules || rec.rules || rec.text || rec.description || "", rec, { selectionList, powersChoice });
       }
       case "class": {

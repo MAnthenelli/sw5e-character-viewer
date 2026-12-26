@@ -7891,12 +7891,12 @@ function applyEffectOnEndTriggers(profile, session, endedEntry, opts = {}) {
 const OBJECT_INTERACTION_KINDS = Object.freeze(["freeInteraction", "multiDrawStow", "reloadCost", "donDoffCost", "activateCost", "interactionTrigger"]);
 const OBJECT_INTERACTION_OPERATIONS = Object.freeze(["draw", "stow", "drawOrStow", "regrip", "interlockingToggle", "switchMode", "modalSwitch", "reload", "donOrDoff", "activate", "drop", "any"]);
 const _OI_COST_LABELS = Object.freeze({
- free: "Free", objectInteraction: "1 Free OI", actionOrBonus: "Action / Bonus",
+ free: "Free", objectInteraction: "1 Free Object Interaction", actionOrBonus: "Action / Bonus",
  reaction: "Reaction", bonus: "Bonus Action", action: "Action",
- reactionOrObjectInteraction: "Reaction / OI", outOfCombat: "Out of Combat"
+ reactionOrObjectInteraction: "Reaction / Object Interaction", outOfCombat: "Out of Combat"
 });
 const _oiLow = v => String(v || "").trim().toLowerCase();
-const _oiCostLabel = k => _OI_COST_LABELS[k] || "1 Free OI";
+const _oiCostLabel = k => _OI_COST_LABELS[k] || "1 Free Object Interaction";
 const _oiRuleKey = e => [String(e?._source?.name || e?.source?.name || e?.sourceName || "rule").trim(), String(e?.kind || "").trim(), String(e?.operation || "any").trim(), String(e?.resourceId || "").trim()].filter(Boolean).join(":").toLowerCase();
 const _oiRuleSrc = r => r.source || (r.sourceName ? { name: r.sourceName } : null);
 function _oiWeaponCategory(rule) {

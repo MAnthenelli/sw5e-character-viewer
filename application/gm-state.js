@@ -1227,7 +1227,27 @@ function createDefaultGmTurnEconomy(reactionUsed = false) {
     dashed: false,
     movementUsedFeet: 0,
     lairActionUsed: false,
-    helpAdvantage: null
+    helpAdvantage: null,
+    turnEvents: typeof createDefaultTurnEvents === "function"
+      ? createDefaultTurnEvents()
+      : {
+          attackActionTaken: false,
+          missedAttack: false,
+          missedEnhancedShot: false,
+          missedThrownAttack: false,
+          missedVersatileTwoHanded: false,
+          missedHeavyOrTwoHanded: false,
+          critScored: false,
+          killScored: false,
+          actionPowerCast: false,
+          actionForcePowerCast: false,
+          actionTechPowerCast: false,
+          weaponAttackPowerCast: false,
+          dodgeTaken: false,
+          disengageTaken: false,
+          attackTradeoffForgoProficiency: false,
+          attackTradeoffForgoAdvantage: false
+        }
   };
 }
 
@@ -1257,6 +1277,27 @@ function normalizeGmTurnEconomy(raw, fallbackReactionUsed = false) {
   const helpAdvantage = typeof normalizeHelpAdvantage === "function"
     ? normalizeHelpAdvantage(src.helpAdvantage)
     : null;
+  const rawTev = _gmIsPlainObj(src.turnEvents) ? src.turnEvents : {};
+  const turnEvents = typeof normalizeTurnEvents === "function"
+    ? normalizeTurnEvents(rawTev)
+    : {
+        attackActionTaken: Boolean(rawTev.attackActionTaken),
+        missedAttack: Boolean(rawTev.missedAttack),
+        missedEnhancedShot: Boolean(rawTev.missedEnhancedShot),
+        missedThrownAttack: Boolean(rawTev.missedThrownAttack),
+        missedVersatileTwoHanded: Boolean(rawTev.missedVersatileTwoHanded),
+        missedHeavyOrTwoHanded: Boolean(rawTev.missedHeavyOrTwoHanded),
+        critScored: Boolean(rawTev.critScored),
+        killScored: Boolean(rawTev.killScored),
+        actionPowerCast: Boolean(rawTev.actionPowerCast),
+        actionForcePowerCast: Boolean(rawTev.actionForcePowerCast),
+        actionTechPowerCast: Boolean(rawTev.actionTechPowerCast),
+        weaponAttackPowerCast: Boolean(rawTev.weaponAttackPowerCast),
+        dodgeTaken: Boolean(rawTev.dodgeTaken),
+        disengageTaken: Boolean(rawTev.disengageTaken),
+        attackTradeoffForgoProficiency: Boolean(rawTev.attackTradeoffForgoProficiency),
+        attackTradeoffForgoAdvantage: Boolean(rawTev.attackTradeoffForgoAdvantage)
+      };
   const out = {
     actionsSpent,
     extraActionsGranted,
@@ -1280,7 +1321,8 @@ function normalizeGmTurnEconomy(raw, fallbackReactionUsed = false) {
     dashed: dashCount > 0,
     movementUsedFeet: _gmNormalizeInt(src.movementUsedFeet, 0, 0),
     lairActionUsed: Boolean(src.lairActionUsed),
-    helpAdvantage
+    helpAdvantage,
+    turnEvents
   };
   if (_gmIsPlainObj(src.freeObjectInteractionsUsed)) {
     const cleanFreeOi = {};

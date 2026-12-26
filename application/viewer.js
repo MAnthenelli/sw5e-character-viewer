@@ -2259,17 +2259,7 @@ function _syncShowcaseDemoBar() {
    _exitShowcaseDemoAndRestore({ restoreFocus: true });
   });
 
-  const exitBtn = document.createElement("button");
-  exitBtn.type = "button";
-  exitBtn.id = "showcaseDemoExitBtn";
-  exitBtn.className = "showcaseDemoBarBtn";
-  exitBtn.textContent = "Exit Demo";
-  exitBtn.hidden = true;
-  exitBtn.addEventListener("click", () => {
-   _exitShowcaseDemoAndRestore({ restoreFocus: true, clearReentry: true });
-  });
-
-  actions.append(backBtn, exitBtn);
+  actions.append(backBtn);
   bar.append(info, actions);
   if (playEl && playEl.parentNode) {
    playEl.parentNode.insertBefore(bar, playEl);
@@ -2282,10 +2272,6 @@ function _syncShowcaseDemoBar() {
   const cue = _formatActiveShowcaseThemeCue();
   badgeEl.textContent = cue;
   badgeEl.hidden = !cue;
- }
- const exitBtnEl = bar.querySelector("#showcaseDemoExitBtn");
- if (exitBtnEl) {
-  exitBtnEl.hidden = !_showcaseReentryState.active;
  }
  bar.hidden = false;
 }

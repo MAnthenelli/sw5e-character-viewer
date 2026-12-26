@@ -10348,7 +10348,9 @@ function _gmApplyActorSpendInDraft(draft, actorId, actorSpend, opts = {}) {
     const powerRec = recordGmPowerCastTurnEconomyPure(curEnc, actor.id, {
      turnSlot: requestedTurnSlot,
      castLevel: actorSpend.castLevel ?? actorSpend.level ?? actorSpend.power?.level ?? 0,
-     castingPeriod: actorSpend.castingPeriod || actorSpend.power?.castingPeriod || ""
+     castingPeriod: actorSpend.castingPeriod || actorSpend.power?.castingPeriod || "",
+     powerType: actorSpend.powerType || actorSpend.power?.type || "",
+     isWeaponAttackPower: Boolean(actorSpend.isWeaponAttackPower || actorSpend.power?.combat?.delivery === "weapon_attack")
     }, { _inPlace: true });
     if (powerRec && powerRec.ok) {
      spentSummary.turnEconomy = powerRec.turnEconomy;
@@ -11244,6 +11246,79 @@ function resolveGmActionOnTargetsPure(encounter, actorId, targetIds, actionSpec 
     } else {
      const rmRes = removeGmCombatantConditionPure(curEnc, cleanActorId, "Hidden", { _inPlace: true });
      if (rmRes && rmRes.ok) hiddenCleared = true;
+    }
+   }
+  }
+  // Pass M8p.27e: Record canonical turnEvents & follow-up dedup inside the same atomic tx
+  if (cleanActorId && (ids.length > 0 || actionSpec?.isFollowUpAttack)) {
+   const actorForTev = curEnc.combatants.find(c => c && c.id === cleanActorId) || null;
+   if (actorForTev) {
+    const teEv = _gmEnsureTurnEconomy(actorForTev);
+    const evsToRecord = [];
+    const isAtkAction = Boolean(actionSpec?.delivery === "attack" || (actionSpec?.attackBonus !== null && actionSpec?.attackBonus !== undefined));
+    const zoneNorm = _gmNormalizeActionZone(actionSpec?.turnSlot || actionSpec?.zone || actionSpec?.actionZone || "");
+    const isWepOrUnarmed = Boolean(
+     dmgSpec.isWeapon ||
+     actionSpec?.isWeapon ||
+     actionSpec?.sourceKind === "weapon" ||
+     actionSpec?.sourceKind === "unarmed" ||
+     actionSpec?.weaponStats
+    );
+    if (isAtkAction && isWepOrUnarmed && (zoneNorm === "attack" || zoneNorm === "action")) {
+     evsToRecord.push("attackActionTaken");
+    }
+    if (isAtkAction && ids.length > 0) {
+     let anyCrit = false;
+     let anyMiss = false;
+     for (const tr of targetResults) {
+      const o = String(tr?.outcome || "").trim().toLowerCase();
+      if (o === "crit") anyCrit = true;
+      if (o === "miss") anyMiss = true;
+     }
+     if (anyCrit) evsToRecord.push("critScored");
+     if (defeatedIds.length > 0) evsToRecord.push("killScored");
+     if (anyMiss) {
+      evsToRecord.push("missedAttack");
+      const wProps = actionSpec?.weaponStats?.weaponProperties || actionSpec?.weaponProperties || {};
+      const isEnh = Boolean(
+       dmgSpec.isEnhanced === true ||
+       actionSpec?.isEnhanced === true ||
+       actionSpec?.isEnhancedShot === true ||
+       actionSpec?.weaponStats?.enhanced === true ||
+       (Number(actionSpec?.weaponStats?.enhancementBonus) || 0) > 0
+      );
+      if (isEnh) evsToRecord.push("missedEnhancedShot");
+      const modeStr = String(actionSpec?.selectedModeKey || actionSpec?.attackMode || "").toLowerCase();
+      const isThrown = Boolean(actionSpec?.deductThrownWeapon || wProps.thrown || modeStr.includes("thrown"));
+      if (isThrown) evsToRecord.push("missedThrownAttack");
+      const is2H = Boolean(actionSpec?.useTwoHands || actionSpec?.weaponStats?.useTwoHands || actionSpec?.weaponStats?.twoHanded || modeStr.includes("two"));
+      if (wProps.versatile && is2H) evsToRecord.push("missedVersatileTwoHanded");
+      if (wProps.heavy || wProps.twoHanded || wProps["two-handed"] || is2H) evsToRecord.push("missedHeavyOrTwoHanded");
+     }
+    }
+    if (actionSpec?.forgoProficiency === true) evsToRecord.push("attackTradeoffForgoProficiency");
+    if (actionSpec?.forgoAdvantageApplied === true) evsToRecord.push("attackTradeoffForgoAdvantage");
+    if (evsToRecord.length) {
+     if (typeof recordTurnEventPure === "function") {
+      recordTurnEventPure(teEv, evsToRecord, { mutateInPlace: true, value: true });
+     } else {
+      if (!teEv.turnEvents || typeof teEv.turnEvents !== "object") teEv.turnEvents = {};
+      for (const ek of evsToRecord) teEv.turnEvents[ek] = true;
+     }
+    }
+    if (actionSpec?.isFollowUpAttack) {
+     const rawFuKeys = [];
+     if (Array.isArray(actionSpec.followUpGrantKeys)) rawFuKeys.push(...actionSpec.followUpGrantKeys);
+     if (actionSpec.followUpGrantId) rawFuKeys.push(actionSpec.followUpGrantId);
+     if (actionSpec.delegatedFrom) rawFuKeys.push(actionSpec.delegatedFrom);
+     const fuStamp = String(_gmEngineInt(curEnc.round, 1)) + ":" + String(curEnc.activeTurnKey || "");
+     const cleanFuKeys = Array.from(new Set(rawFuKeys.map(k => String(k || "").trim()).filter(Boolean)));
+     if (cleanFuKeys.length) {
+      if (!teEv.freeInterruptsUsedTurn || typeof teEv.freeInterruptsUsedTurn !== "object") {
+       teEv.freeInterruptsUsedTurn = {};
+      }
+      for (const fk of cleanFuKeys) teEv.freeInterruptsUsedTurn[fk] = fuStamp;
+     }
     }
    }
   }
@@ -15036,7 +15111,10 @@ function resolveGmTurnActionEconomy(combatant, evalCtx = null, opts = {}) {
       lairActionUsed: false,
       hasLairActions: false,
       lairActionsCount: 0,
-      canLairAction: false
+      canLairAction: false,
+      turnEvents: typeof createDefaultTurnEvents === "function"
+        ? createDefaultTurnEvents()
+        : {}
     };
   }
   const ctx = evalCtx || (typeof buildGmActorEvalContext === "function" ? buildGmActorEvalContext(combatant) : null);
@@ -15265,7 +15343,8 @@ function resolveGmTurnActionEconomy(combatant, evalCtx = null, opts = {}) {
     lairActionUsed,
     hasLairActions: Boolean(lairInfo.hasLair),
     lairActionsCount: lairInfo.actions.length,
-    canLairAction: Boolean(!condInfo.lockedOut && lairInfo.hasLair && !lairActionUsed)
+    canLairAction: Boolean(!condInfo.lockedOut && lairInfo.hasLair && !lairActionUsed),
+    turnEvents: _gmEngineClone(te.turnEvents || (typeof createDefaultTurnEvents === "function" ? createDefaultTurnEvents() : {}))
   };
 }
 function canGmUseActionZone(combatant, zone, opts = {}) {
@@ -15588,6 +15667,12 @@ function spendGmTurnSlotPure(encounter, combatantId, slot, opts = {}) {
   if ((normalizedSlot === "attack" || normalizedSlot === "action") && activeMaMode && maStepTarget) {
     const maRes = spendGmMultiattackQuotaStepPure(next, target.id, maStepTarget, Object.assign({}, opts, { _inPlace: true }));
     if (maRes && maRes.ok) {
+      if (typeof recordTurnEventPure === "function") {
+        recordTurnEventPure(te, "attackActionTaken", { mutateInPlace: true, value: true });
+      } else {
+        if (!te.turnEvents || typeof te.turnEvents !== "object") te.turnEvents = {};
+        te.turnEvents.attackActionTaken = true;
+      }
       return {
         ok: true,
         encounter: maRes.encounter,
@@ -15595,8 +15680,8 @@ function spendGmTurnSlotPure(encounter, combatantId, slot, opts = {}) {
         slot: normalizedSlot,
         multiattackBranchId: maRes.branchId,
         multiattackStepKey: maRes.stepKey,
-        turnEconomy: maRes.turnEconomy,
-        economy: maRes.economy
+        turnEconomy: _gmEngineClone(te),
+        economy: resolveGmTurnActionEconomy(target, null, { encounter: next })
       };
     }
     if (econBefore.actionsRemaining <= 0 && opts.force !== true) {
@@ -15635,6 +15720,12 @@ function spendGmTurnSlotPure(encounter, combatantId, slot, opts = {}) {
         economy: resolveGmTurnActionEconomy(target, null, { encounter: next })
       };
     }
+    if (typeof recordTurnEventPure === "function") {
+      recordTurnEventPure(te, "attackActionTaken", { mutateInPlace: true, value: true });
+    } else {
+      if (!te.turnEvents || typeof te.turnEvents !== "object") te.turnEvents = {};
+      te.turnEvents.attackActionTaken = true;
+    }
     return {
       ok: true,
       encounter: next,
@@ -15669,6 +15760,12 @@ function spendGmTurnSlotPure(encounter, combatantId, slot, opts = {}) {
       te.actionsSpent += 1;
       te.attacksUsedInAction = 1;
       te.attackActionActive = econBefore.attacksPerAction > 1;
+    }
+    if (typeof recordTurnEventPure === "function") {
+      recordTurnEventPure(te, "attackActionTaken", { mutateInPlace: true, value: true });
+    } else {
+      if (!te.turnEvents || typeof te.turnEvents !== "object") te.turnEvents = {};
+      te.turnEvents.attackActionTaken = true;
     }
   } else if (normalizedSlot === "action") {
     te.actionsSpent += 1;
@@ -15832,6 +15929,7 @@ function refundGmTurnSlotPure(encounter, combatantId, slot, opts = {}) {
     } else if (te.attacksUsedInAction === 1) {
       te.attacksUsedInAction = 0;
       te.attackActionActive = false;
+      if (te.turnEvents && typeof te.turnEvents === "object") te.turnEvents.attackActionTaken = false;
       te.actionsSpent = Math.max(0, te.actionsSpent - 1);
     } else if (te.actionsSpent > 0) {
       te.actionsSpent -= 1;
@@ -15847,6 +15945,13 @@ function refundGmTurnSlotPure(encounter, combatantId, slot, opts = {}) {
       te.attacksUsedInAction = 0;
       te.attackActionActive = false;
       te.forgoneAttacks = 0;
+      if (te.turnEvents && typeof te.turnEvents === "object") {
+        te.turnEvents.attackActionTaken = false;
+        te.turnEvents.actionPowerCast = false;
+        te.turnEvents.actionForcePowerCast = false;
+        te.turnEvents.actionTechPowerCast = false;
+        te.turnEvents.weaponAttackPowerCast = false;
+      }
       const keepBonusMove = Math.max(0, _gmEngineInt(te.bonusUpgradeMoveFeet, 0, 0));
       const keepBonusNoOa = Math.max(0, _gmEngineInt(te.bonusUpgradeNoOaMoveFeet, 0, 0));
       te.bonusMoveFeet = Math.min(Math.max(0, _gmEngineInt(te.bonusMoveFeet, 0, 0)), keepBonusMove);
@@ -23571,6 +23676,13 @@ function performGmStandardDodgePure(encounter, actorId, opts = {}) {
     durationSpec: { anchor: "startOfOwnNextTurn" },
     note: "Incoming attacks have disadvantage (if you can see attacker); advantage on Dexterity saves."
   }, Object.assign({}, opts, { _inPlace: true }));
+  const teDodge = _gmEnsureTurnEconomy(actor);
+  if (typeof recordTurnEventPure === "function") {
+    recordTurnEventPure(teDodge, "dodgeTaken", { mutateInPlace: true, value: true });
+  } else {
+    if (!teDodge.turnEvents || typeof teDodge.turnEvents !== "object") teDodge.turnEvents = {};
+    teDodge.turnEvents.dodgeTaken = true;
+  }
   return {
     ok: true,
     encounter: draft,
@@ -23654,6 +23766,13 @@ function performGmStandardDisengagePure(encounter, actorId, opts = {}) {
     }
   }
   actor.disengagedThisTurn = true;
+  const teDisengage = _gmEnsureTurnEconomy(actor);
+  if (typeof recordTurnEventPure === "function") {
+    recordTurnEventPure(teDisengage, "disengageTaken", { mutateInPlace: true, value: true });
+  } else {
+    if (!teDisengage.turnEvents || typeof teDisengage.turnEvents !== "object") teDisengage.turnEvents = {};
+    teDisengage.turnEvents.disengageTaken = true;
+  }
   return {
     ok: true,
     encounter: draft,
@@ -26308,6 +26427,21 @@ function recordGmPowerCastTurnEconomyPure(encounter, combatantId, castMeta = {},
       te.leveledActionPowerCast = true;
       te.leveledTurnPowerCast = true;
     }
+    const pType = String(castMeta.powerType || castMeta.power?.type || castMeta.power?.category || "").trim().toLowerCase();
+    const isWepAtkPow = Boolean(
+      castMeta.isWeaponAttackPower ||
+      castMeta.power?.combat?.delivery === "weapon_attack"
+    );
+    const evs = ["actionPowerCast"];
+    if (pType === "force") evs.push("actionForcePowerCast");
+    if (pType === "tech") evs.push("actionTechPowerCast");
+    if (isWepAtkPow) evs.push("weaponAttackPowerCast");
+    if (typeof recordTurnEventPure === "function") {
+      recordTurnEventPure(te, evs, { mutateInPlace: true, value: true });
+    } else {
+      if (!te.turnEvents || typeof te.turnEvents !== "object") te.turnEvents = {};
+      for (const ek of evs) te.turnEvents[ek] = true;
+    }
   }
   return {
     ok: true,
@@ -26673,7 +26807,12 @@ function applyGmCounterCastPure(encounter, interrupterId, casterId, spec = {}, o
   );
   if (casterTurnSlot && casterTurnSlot !== "special" && spec.casterAlreadySpent !== true) {
     spendGmTurnSlotPure(curEnc, casterId, casterTurnSlot, Object.assign({}, opts, { _inPlace: true, force: true }));
-    recordGmPowerCastTurnEconomyPure(curEnc, casterId, { turnSlot: casterTurnSlot, castLevel }, Object.assign({}, opts, { _inPlace: true }));
+    recordGmPowerCastTurnEconomyPure(curEnc, casterId, {
+      turnSlot: casterTurnSlot,
+      castLevel,
+      powerType: spec.powerType || casterEntry?.powerType || casterEntry?.power?.type || "",
+      isWeaponAttackPower: Boolean(spec.isWeaponAttackPower || casterEntry?.power?.combat?.delivery === "weapon_attack")
+    }, Object.assign({}, opts, { _inPlace: true }));
   }
   // 4. Spend caster FP/TP (tempForce/tempTech first)
   const casterSess = _gmEnsureActorSession(caster, opts);

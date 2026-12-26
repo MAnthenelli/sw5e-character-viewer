@@ -1865,7 +1865,9 @@ function castPower(powerName, castLevel, trackEffect = false, choice = "", choic
  if (castSlot) {
  consumePlayerCombatSlotIfActive(next, activeProfile, castSlot, {
  isPowerCast: true,
- castLevel: Number(castLevel) || 0
+ castLevel: Number(castLevel) || 0,
+ powerType: String(power.powerType || "").trim().toLowerCase(),
+ isWeaponAttackPower: String(power.combat?.delivery || "").trim().toLowerCase() === "weapon_attack"
  });
  }
  }

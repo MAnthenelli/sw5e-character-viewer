@@ -1611,6 +1611,10 @@ if (options.offhandAttack) entry.dataset.offhandAttack = "true";
 if (options.offhandMode) entry.dataset.offhandMode = String(options.offhandMode).trim();
 if (options.extraActionRow) entry.dataset.extraActionRow = "true";
 if (options.attackForgo) entry.dataset.attackForgo = "true";
+if (options.turnCondition) {
+try { entry.dataset.turnCondition = JSON.stringify(options.turnCondition); } catch (_) {}
+}
+if (options.routedBonusUnlocked) entry.dataset.routedBonusUnlocked = "true";
 }
 _registerRenderedAction(options.registry || _activeRenderedActionRegistry, name, options);
 entry.className = "swAction"
@@ -3261,7 +3265,6 @@ const focusRes = characterResources(profile, session).find(r => r.id === "focus"
 const focusLeft = focusRes?.value || 0;
 const focusMax = focusRes?.max || 0;
 const maActive = monkMartialArtsActive(profile, session, traits);
-const maDieLabel = "d" + (traits.martialArtsDie || 4);
 const mScores = effectiveScores(profile, session);
 const focusAb = monkFocusAbility(profile, session, true);
 const focusDC = focusStats(profile, session).focusDC;
@@ -3270,11 +3273,6 @@ const openMonkFeature = (featName, facts, fallbackTitle, fallbackRule) => {
 if (openRuleElement({ kind: "classFeature", name: featName, className: "Monk" }, { extraFacts: facts, profile, session })) return;
 showInfo(fallbackTitle || featName, facts, classRule(profile, featName) || fallbackRule || "");
 };
-actionEntry(bonus, "Martial Arts strike", maActive
-? ("One unarmed strike after Attack action (" + damageNotation(unarmed) + ")")
-: "Suppressed while wearing armor or wielding a shield", {
-details: () => openMonkFeature("Martial Arts", [["Die", maDieLabel], ["Status", maActive ? "Active" : "Suppressed (armor/shield)"]], "Martial Arts")
-});
 actionEntry(bonus, "Martial Arts · Dash / Disengage", maActive
 ? "Take the Dash or Disengage action as a bonus action"
 : "Suppressed while wearing armor or wielding a shield", {
@@ -3282,30 +3280,8 @@ details: () => openMonkFeature("Martial Arts", [["Timing", "Bonus action"], ["St
 });
 if (_mnkLvl >= 2) {
 const openFocusUpgradeModal = (title, trigger, opts) => {
-const {dialog, form, body, note, confirm} = createModalFrame(title, trigger);
-let picked = opts[0];
-confirm.textContent = "Spend " + picked.cost + " Focus Point" + (picked.cost === 1 ? "" : "s");
-note("Choose standard (1 Focus Point) or 11th-level upgraded (2 Focus Points) effect.");
-const pills = appendText(body, "div", "");
-pills.className = "row wrap";
-for (const opt of opts) {
-const p = appendText(pills, "button", opt.label);
-p.type = "button";
-p.className = "swPropChip";
-p.disabled = focusLeft < opt.cost;
-p.setAttribute("aria-pressed", String(opt === picked));
-p.addEventListener("click", () => {
-picked = opt;
-for (const b of pills.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b === p));
-confirm.textContent = "Spend " + opt.cost + " Focus Point" + (opt.cost === 1 ? "" : "s");
-});
-}
-form.addEventListener("submit", e => {
-e.preventDefault();
-dialog.close();
-picked.apply();
-});
-dialog.showModal();
+if (typeof openFocusUpgradeModalImpl === "function") return openFocusUpgradeModalImpl(title, trigger, opts, focusLeft);
+if (typeof ensurePlaySurfaceLoaded === "function") return ensurePlaySurfaceLoaded().then(() => openFocusUpgradeModalImpl(title, trigger, opts, focusLeft));
 };
 actionEntry(freeTarget, "Flurry of Blows", isL11
 ? "On Martial Arts bonus attack (no action) · 1 Focus: +1 unarmed strike · 2 Focus: +2 unarmed strikes"
@@ -3745,7 +3721,7 @@ if (tp.stabilizeRestoresAbility) {
 const abM = Math.max(0, modifier(_consScores[tp.stabilizeRestoresAbility] || 10));
 return "Stabilize → +" + abM + " HP (" + srcN + ")";
 }
-return "Stabilize → " + (tp.stabilizeRestoresHp || 1) + " HP · Tend " + (tp.tendDice || "1d6") + " + " + (tp.tendFlat || 4) + " + max HD (" + srcN + ")";
+return "Stabilize → " + (tp.stabilizeRestoresHp || 1) + " HP · Tend " + (tp.tendDice || "1d6") + " + " + (tp.tendFlat || 4) + " + max Hit Dice (" + srcN + ")";
 }) : []),
 itemHasMedBonus ? ("Bonus action (" + (_medBonusUpg.source?.name || "Swift Surgery") + ")") : "",
 spec?.substance ? ("High (" + spec.substance.highDuration + "): " + spec.substance.highSummary + " · End: DC " + spec.substance.lowSaveDC + " " + spec.substance.lowSaveAbility) : "",
@@ -4554,6 +4530,7 @@ actionEntry(bonus, item.name + labelSuffix, _weaponToHitDisplay(offStats) + " to
 mode: attackMode(session, offStats, "offhand"),
 offhandAttack: true,
 offhandMode,
+turnCondition: { anyOf: ["attackActionTaken"], weaponScope: "any" },
 details: ev => item.conjured ? _openConjuredWeaponSource(item._conjuredRule, item.name, offStats, ev?.currentTarget, profile, session) : _openItemInfoLazy(item.name, item),
 onTextClick: ev => showWeaponMathPopover(ev.currentTarget, item.name + labelSuffix, offStats, profile, session, item, { phase: "offhand", offhandAttacksMax: offMax, offhandExtraAttackSources: offSources }),
 adjusted: Boolean(offStats.hasManualOverride),
@@ -4736,6 +4713,12 @@ const weaponDetails=isUnarmed
 :(ev=>item.conjured?_openConjuredWeaponSource(item._conjuredRule,item.name,stats,ev?.currentTarget,profile,session):_openItemInfoLazy(item.name,item));
 const openAttack=ev=>{
 const triggerEl=ev?.currentTarget||null;
+const attackExtraOpts={sourceLabel:spec.title,onCommit:commitGrantCost};
+if(spec.ga?.routedBonusToWeaponModal){
+attackExtraOpts.isFollowUpAttack=true;
+attackExtraOpts.followUpDepth=1;
+attackExtraOpts.followUpFromBonusRow=true;
+}
 const launch =()=>openWeaponAttack(
 triggerEl,
 profile,
@@ -4744,7 +4727,7 @@ item||{name:"Unarmed strike",unarmed:true},
 stats,
 "bonus",
 Boolean(c0?.trackFirstAttack),
-{sourceLabel:spec.title,onCommit:commitGrantCost}
+attackExtraOpts
 );
 if(spec.ga.usingFallbackCost&&spec.ga.fallbackCost){
 _openFallbackCostConfirmDialog(spec.ga,spec.title,triggerEl,launch);
@@ -4779,7 +4762,9 @@ useLabel:(spec.ga.usingFallbackCost&&spec.ga.fallbackCost)
 resourceExhausted:spec.resourceExhausted,
 bypassResources:Boolean(spec.ga.bypassResources),
 disabled:rowDisabled,
-disabledTitle:rowDisabledTitle
+disabledTitle:rowDisabledTitle,
+turnCondition:spec.entryOpts?.turnCondition||spec.ga?.turnCondition||spec.ag?.turnCondition||null,
+routedBonusUnlocked:Boolean(spec.entryOpts?.routedBonusUnlocked||spec.ga?._dynamicallyUnlockedFollowUp)
 });
 if(row){
 if(row.classList&&typeof row.classList.add==="function"){
@@ -5095,7 +5080,10 @@ continue;
 }
 if ((ga.routedToCastDialog || ga.routedToWeaponModal || ga.routedToSaveModal) && !_showRoutedFreeRiders) continue;
 if (ga.routedReactionToSaveModal && !_showRoutedModalReacts) continue;
-if (ga.routedBonusToWeaponModal && !_showRoutedModalBonus) continue;
+if (ga.routedBonusToWeaponModal && !_showRoutedModalBonus) {
+if (!globalThis._isGmRoutedBonusGrantUnlocked?.(ga, profile, session) && !globalThis._isRoutedBonusGrantDynamicallyUnlocked?.(ga, profile, session)) continue;
+ga._dynamicallyUnlockedFollowUp = true;
+}
 if (ga.movementOnlyGrant && !_showMovementOnly && (ga.zone === "special" || ga.zone === "free" || ga.zone === "bonus")) continue;
 const gaNorm = normalizeName(ga.name);
 if (!ga.grant?.toggleEffect?.name && (animSuppressedEffects.has(gaNorm) || animSuppressedEffects.has(normalizeName(ga.grant?.when?.activeEffect)))) continue;
@@ -6096,7 +6084,7 @@ if (bpPill) finalExtras = [...(Array.isArray(finalExtras) ? finalExtras : []), b
 const gaResourceExhausted = isGrantedActionResourceExhausted(ga, session);
 
 const pressedVal = (isFreeToggle || isResourceToggle) ? toggleActive : (isFreeSelfAndAlliesToggle ? Boolean(activeSelfAndAlliesEff) : (isPickNonProfSave ? Boolean(activePickSaveEff) : (linkedEff?.perTurnCharges ? isSurgeActive : undefined)));
-const baseUseLabelVal = _pairedDepLabel || (ga.fromDeployableId ? "Use" : ((isMultiStdAction || hasTriggerChoices) ? "Choose" : (hasStandaloneSecondary && isTriggerChoiceGrant ? "Use" : (isSingleHideAction && !canSpend ? "Hide" : ((isFreeToggle || isResourceToggle) ? (toggleActive ? "End" : "Activate") : (isFreeSelfAndAlliesToggle ? (activeSelfAndAlliesEff ? "End" : "Activate") : ((isSpendHitDie || isSpendHitDieClear) ? "Spend HD" : ((isApplyTempHP || isRollTempExhaust) ? "Apply" : ((isRegainForce || isRollHeal || isOneShotSelfOrAllies || (canSpend && !linkedEff && !isSurgeActive)) ? "Use" : (canSpend && !isSurgeActive ? "Spend" : undefined))))))))));
+const baseUseLabelVal = _pairedDepLabel || (ga.fromDeployableId ? "Use" : ((isMultiStdAction || hasTriggerChoices) ? "Choose" : (hasStandaloneSecondary && isTriggerChoiceGrant ? "Use" : (isSingleHideAction && !canSpend ? "Hide" : ((isFreeToggle || isResourceToggle) ? (toggleActive ? "End" : "Activate") : (isFreeSelfAndAlliesToggle ? (activeSelfAndAlliesEff ? "End" : "Activate") : ((isSpendHitDie || isSpendHitDieClear) ? "Spend Hit Die" : ((isApplyTempHP || isRollTempExhaust) ? "Apply" : ((isRegainForce || isRollHeal || isOneShotSelfOrAllies || (canSpend && !linkedEff && !isSurgeActive)) ? "Use" : (canSpend && !isSurgeActive ? "Spend" : undefined))))))))));
 const useLabelVal = (ga.usingFallbackCost && ga.fallbackCost && !toggleActive && !isSurgeActive && baseUseLabelVal)
 ? _formatFallbackCostButtonLabel(ga.fallbackCost, baseUseLabelVal)
 : baseUseLabelVal;
@@ -6156,7 +6144,9 @@ firstRoundOnly: Boolean(ag?.firstRoundOnly || ga.firstRoundOnly),
 reactionPoolId: String(ag?.reactionPoolId || ga.reactionPoolId || "").trim() || undefined,
 cadence: String(ga.cost?.cadence || ag?.cadence || ga.cadence || "").trim() || undefined,
 outOfCombatOnly: Boolean(ag?.outOfCombatOnly || ga.outOfCombatOnly),
-attackForgo: Boolean(ag?.attackForgo)
+attackForgo: Boolean(ag?.attackForgo),
+turnCondition: ga.turnCondition || ag?.turnCondition || null,
+routedBonusUnlocked: Boolean(ga._dynamicallyUnlockedFollowUp)
 };
 })()
 };
@@ -6344,7 +6334,7 @@ const p = String(pool || "").toLowerCase();
 if (p === "focus") return "Focus";
 if (p === "force") return "FP";
 if (p === "tech") return "TP";
-if (p === "hitdice") return "HD";
+if (p === "hitdice") return amt === 1 ? "Hit Die" : "Hit Dice";
 return pool || "points";
 }
 
@@ -6364,7 +6354,7 @@ if (Number(fc.amount) > 0) {
 parts.push(fc.amount + " " + _formatFallbackPoolShort(fc.pool, fc.amount));
 }
 if (Number(fc.reducesMaxAmount) > 0) {
-const restTag = fc.reducesMaxUntil === "short" ? "SR" : "LR";
+const restTag = fc.reducesMaxUntil === "short" ? "Short Rest" : "Long Rest";
 parts.push("−" + fc.reducesMaxAmount + " max" + (Number(fc.amount) > 0 ? "" : (" " + _formatFallbackPoolShort(fc.pool, fc.reducesMaxAmount))) + " (" + restTag + ")");
 }
 return parts.join(" · ");
@@ -6571,7 +6561,7 @@ const handsPart = oi.handLimitsBypassed
 ? ("Hands " + oi.handsUsed + " (Bypassed)*")
 : ("Hands " + oi.handsUsed + "/" + oi.handCapacity + (oi.handCapacityOverridden ? "*" : ""));
 const parts = [
-oi.oiUsed ? "Free OI used" : "1 free / turn",
+oi.oiUsed ? "Free Object Interaction used" : "1 free / turn",
 handsPart
 ];
 if (oi.canDrawTwo) parts.push("Draw/Stow 2");
@@ -6587,7 +6577,7 @@ details: () => showInfo("Object Interaction", [
 ["Timing", "1 free / turn (extra uses Action or Bonus Action)"],
 ["Hands", handsDetail],
 ["Rules", "Player's Handbook · Chapter 9: Combat — Other Activity on Your Turn"]
-], "You can interact with one object or feature of the environment for free during either your move or your action (drawing or stowing a weapon, switching weapon modes, toggling interlocking, or executing OI-eligible reloads). A second interaction requires your Action (Use an Object) or Bonus Action where permitted."),
+], "You can interact with one object or feature of the environment for free during either your move or your action (drawing or stowing a weapon, switching weapon modes, toggling interlocking, or executing Object Interaction-eligible reloads). A second interaction requires your Action (Use an Object) or Bonus Action where permitted."),
 use: ev => openObjectInteractionDialog(profile, session, { trigger: ev?.currentTarget || null, surfaceCtx: surf, gmExecuteContext: gmExec })
 });
 if (row && row.dataset) {
@@ -6796,7 +6786,7 @@ const poolIconKey = resourceMicroIconKey(res.id);
 if (poolIconKey) {
 prependUiIcon(nameEl, poolIconKey, { className: "swUiIcon--resource", hostClass: "has-ui-icon" });
 }
-const rCode = isForce ? "LR" : "SR";
+const rCode = isForce ? "Long Rest" : "Short Rest";
 const rTag = appendText(nameEl, "small", rCode);
 rTag.className = "resourceRecharge";
 const _resSurf = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null;
@@ -6877,7 +6867,7 @@ nameEl.className = "resourceName";
 _appendResourceLabelNode(nameEl, label, opts?.source || null, opts?.profile, opts?.session);
 const ik = resourceMicroIconKey(id);
 if (ik) prependUiIcon(nameEl, ik, { className: "swUiIcon--resource", hostClass: "has-ui-icon" });
-const rCode = recharge === "short" ? "SR" : (recharge === "long" || recharge === "long-half") ? "LR" : recharge === "dawn" ? "Dawn" : recharge === "timed" ? "Timed" : (recharge === "trigger" || recharge === "effect" || recharge === "zeroMove" || recharge === "turn" || recharge === "special") ? "Trigger" : "";
+const rCode = recharge === "short" ? "Short Rest" : (recharge === "long" || recharge === "long-half") ? "Long Rest" : recharge === "dawn" ? "Dawn" : recharge === "timed" ? "Timed" : (recharge === "trigger" || recharge === "effect" || recharge === "zeroMove" || recharge === "turn" || recharge === "special") ? "Trigger" : "";
 if (rCode) appendText(nameEl, "small", rCode).className = "resourceRecharge";
 if (rNote && (recharge === "timed" || opts?.restRestore) && !String(label || "").includes(rNote)) {
 const nEl = appendText(nameEl, "div", rNote);
@@ -7608,7 +7598,7 @@ const formulas =[];
 if(rawBaseHit!==null&&finalToHit!==null){
 const atkTerms =[{label:"Statblock",value:fmtSigned(rawBaseHit),signed:true}];
 if(pbDelta!==0){
-atkTerms.push({label:"PC PB scaling",value:fmtSigned(pbDelta),signed:true});
+atkTerms.push({label:"PC Proficiency Bonus scaling",value:fmtSigned(pbDelta),signed:true});
 }
 const hasAtkDice=Array.isArray(atkStats?.attackBonusDice)&&atkStats.attackBonusDice.length > 0;
 if(atkBreakdown.length){
@@ -7627,7 +7617,7 @@ atkTerms.push({label:"Active modifiers",value:fmtSigned(atkBonus),signed:true});
 }
 const hasActiveAtkMod=atkBonus!==0||hasAtkDice;
 const atkRule=pbDelta!==0
-?(hasActiveAtkMod?"1d20 + Statblock base + PC PB scaling + Active modifiers":"1d20 + Statblock base + PC PB scaling")
+?(hasActiveAtkMod?"1d20 + Statblock base + PC Proficiency Bonus scaling + Active modifiers":"1d20 + Statblock base + PC Proficiency Bonus scaling")
 :(hasActiveAtkMod?"1d20 + Statblock base + Active modifiers":"1d20 + Statblock attack bonus");
 formulas.push({
 label:"Attack",

@@ -1239,6 +1239,9 @@ function _gmDetBuildGrantedActionEntry(ga, evalCtx, stateFlags = null) {
     delegateActionName: String(ga.grant?.delegateActionName || ga.delegateActionName || "").trim(),
     delegateActionNames: Array.isArray(ga.grant?.delegateActionNames) ? ga.grant.delegateActionNames.slice() : [],
     delegatePowerFilter: ga.grant?.delegatePowerFilter || null,
+    turnCondition: ga.turnCondition || ga.grant?.turnCondition || null,
+    routedBonusToWeaponModal: Boolean(ga.routedBonusToWeaponModal),
+    routedBonusUnlocked: Boolean(ga._dynamicallyUnlockedFollowUp),
     grant: ga.grant || null,
     legendaryCost: 0,
     source: ga.source || null,
@@ -1610,6 +1613,43 @@ function _gmDetBuildPcConsumableEntries(evalCtx, stateFlags) {
 
 /* ---------- Pure Solo Combatant Turn View Model Builder ---------- */
 
+function _isGmRoutedBonusGrantUnlocked(ga, profile, session) {
+  if (!ga || ga.zone !== "bonus" || !ga.routedBonusToWeaponModal) return false;
+  const tc = ga.turnCondition || ga.grant?.turnCondition || null;
+  if (!tc) return false;
+  const gmTurn = session?._gmActiveTurn || null;
+  if (!gmTurn || gmTurn.active !== true || gmTurn.isOnTurn !== true) return false;
+  const econ = gmTurn.econ || null;
+  if (!econ || !econ.canBonus) return false;
+  const te = gmTurn.turnEconomy || null;
+  const keys = [ga.id, ga.canonicalKey, ga.name].filter(Boolean).map(k => String(k).trim());
+  if (te?.freeInterruptsUsedTurn && keys.some(k => Boolean(te.freeInterruptsUsedTurn[k]))) return false;
+  if (typeof evaluateTurnCondition !== "function" || typeof normalizeTurnCondition !== "function") return false;
+  const res = evaluateTurnCondition(tc, econ, { profile, session, turnEconomy: te });
+  return Boolean(res && res.met);
+}
+
+function _gmBuildPlaySurfaceSessionWithTurn(session, combatant, encounter, econ = null) {
+  if (!session || typeof session !== "object" || !encounter || encounter.started !== true || !combatant) {
+    return session;
+  }
+  let isOnTurn = true;
+  if (encounter.activeTurnKey && typeof getGmTurnCombatants === "function") {
+    const activeTurnMembers = getGmTurnCombatants(encounter, encounter.activeTurnKey, { activeOnly: true });
+    isOnTurn = activeTurnMembers.some(c => c && c.id === combatant.id);
+  }
+  const resolvedEcon = econ || (typeof resolveGmTurnActionEconomy === "function" ? resolveGmTurnActionEconomy(combatant, null, { encounter }) : null);
+  const proxy = Object.create(session);
+  proxy._gmActiveTurn = {
+    active: true,
+    isOnTurn,
+    combatantId: combatant.id,
+    turnEconomy: combatant.turnEconomy || null,
+    econ: resolvedEcon
+  };
+  return proxy;
+}
+
 function buildGmSoloTurnModel(combatant, encounter = null, ctx = null) {
   if (!combatant || typeof combatant !== "object") return null;
 
@@ -1804,7 +1844,11 @@ function buildGmSoloTurnModel(combatant, encounter = null, ctx = null) {
         grantedZoneRoutedKeys.add(entry.canonicalKey);
       }
       if (ga.routedReactionToSaveModal && !showRoutedModalReactions) continue;
-      if (ga.routedBonusToWeaponModal && !showRoutedModalBonusActions) continue;
+      if (ga.routedBonusToWeaponModal && !showRoutedModalBonusActions) {
+        const proxySess = _gmBuildPlaySurfaceSessionWithTurn(session, combatant, encounter, null);
+        if (!_isGmRoutedBonusGrantUnlocked(ga, profile, proxySess)) continue;
+        entry.routedBonusUnlocked = true;
+      }
       pushUnique(targetBucket, entry);
     }
   }
@@ -2842,6 +2886,20 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
           it => it && !it.stored && _gmDetCanonKey(it.name) === iuTitleKeyCap && itemHasUseRule(itemRule(it.name, it), it) && !consumableSpec(itemRule(it.name, it))
         )
       );
+      const isDelegatedBonusWeaponRow = Boolean(
+        zoneName === "bonus" && !isCastRow && !isExtraActionRow && (
+          row.dataset?.turnCondition ||
+          row.dataset?.routedBonusUnlocked === "true" ||
+          row.dataset?.delegatedGrantId
+        ) && (
+          cleanTitleCanon === "unarmed strike" ||
+          row.hasAttribute("data-weapon-idx") ||
+          Boolean(row.querySelector(".swActionUseBtn, [data-weapon-idx], .actionCalcBtn")) ||
+          matchedEntry?.kind === "weapon" ||
+          matchedEntry?.targetSpec?.isWeapon
+        )
+      );
+      const isDelegatedBonusUnarmedRow = Boolean(isDelegatedBonusWeaponRow && cleanTitleCanon === "unarmed strike");
       const dispatchCap = isItemUsageRow
         ? { kind: "itemUsage", showUseBtn: true, hideRow: false, instantZeroModal: false }
         : (typeof resolveGmActionDispatchCapability === "function"
@@ -2851,10 +2909,10 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
               cleanRawTitle,
               isCastRow,
               isExtraActionRow,
-              isAttackRow,
+              isAttackRow: isAttackRow || isDelegatedBonusWeaponRow,
               isAttackForgoRow,
               isObjectInteraction: row.dataset?.objectInteractionTrigger === "true",
-              isUnarmedRow,
+              isUnarmedRow: isUnarmedRow || isDelegatedBonusUnarmedRow,
               offhandMatch: Boolean(offhandMatch),
               isOaRow,
               hasNativeToggle: isSelfOnlyToggleRow,
@@ -3168,11 +3226,21 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
               }
               return;
             }
+            const isRoutedFollowUp = Boolean(row.dataset?.routedBonusUnlocked === "true" || mEntry?.routedBonusUnlocked);
+            if (isRoutedFollowUp) {
+              const fuGrantId = String(row.dataset?.delegatedGrantId || mEntry?.id || "").trim();
+              const fuKeys = Array.from(new Set([fuGrantId, mEntry?.canonicalKey, mEntry?.title, cTitle].filter(Boolean).map(k => String(k).trim())));
+              spec.isFollowUpAttack = true;
+              spec.followUpDepth = 1;
+              if (fuGrantId) spec.followUpGrantId = fuGrantId;
+              if (fuKeys.length) spec.followUpGrantKeys = fuKeys;
+            }
             openGmActionResolutionModal(tActorId, spec, {
               encounter: liveEnc,
               actionKey: aKey,
               squadId: sqShared ? sqId : "",
-              trigger: useBtn
+              trigger: useBtn,
+              ...(isRoutedFollowUp ? { isFollowUpAttack: true, followUpDepth: 1 } : {})
             });
           });
           rightCol.appendChild(useBtn);
@@ -3380,6 +3448,68 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
         econ: filterEcon,
         turnEconomy: gateCombatant.turnEconomy || null
       });
+      // Pass M8p.27e: Evaluate turnCondition gating on GM Solo/Squad #bonus rows
+      if (handle.slots.bonus && typeof evaluateTurnCondition === "function") {
+        const hideUnavailCond = typeof getHideUnavailableConditionalActions === "function"
+          ? Boolean(getHideUnavailableConditionalActions())
+          : true;
+        const bonusRows = Array.from(handle.slots.bonus.querySelectorAll(".swAction"));
+        for (const bRow of bonusRows) {
+          if (!bRow || bRow.getAttribute("data-gm-cap-hidden") === "true") continue;
+          const rawTc = bRow.dataset?.turnCondition;
+          if (!rawTc) continue;
+          if (filterEcon?.canContinueBonusAttack && bRow.dataset?.offhandAttack === "true") continue;
+          let parsedTc = null;
+          try { parsedTc = JSON.parse(rawTc); } catch (_) { parsedTc = null; }
+          if (!parsedTc) continue;
+          const tcRes = evaluateTurnCondition(parsedTc, filterEcon, {
+            profile: gateEvalCtx?.profile || null,
+            session: gateEvalCtx?.session || null,
+            turnEconomy: gateCombatant.turnEconomy || null
+          });
+          if (tcRes && !tcRes.met) {
+            const reason = tcRes.reason || "Condition unmet";
+            bRow.dataset.turnUnavailableReason = reason;
+            if (hideUnavailCond) {
+              bRow.hidden = true;
+            } else {
+              bRow.hidden = false;
+              bRow.classList.add("is-turn-unavailable");
+              if (!bRow.querySelector(".actionReqPill[data-turn-cond-pill='true'], .actionReqPill[data-player-init-req='true']")) {
+                if (typeof _playerInitAppendReqPill === "function") {
+                  _playerInitAppendReqPill(bRow, reason);
+                  const appended = bRow.querySelector(".actionReqPill[data-player-init-req='true']");
+                  if (appended) appended.dataset.turnCondPill = "true";
+                } else {
+                  const sub = bRow.querySelector(".swActionSub") || bRow.querySelector(".swActionLeft") || bRow;
+                  if (sub) {
+                    const pill = document.createElement("span");
+                    pill.className = "actionReqPill is-turn-unavailable";
+                    pill.dataset.turnCondPill = "true";
+                    pill.textContent = reason;
+                    sub.append(pill);
+                  }
+                }
+              }
+              bRow.querySelectorAll(".gmUseActionBtn, .swActionUseBtn").forEach(btn => {
+                if (btn.dataset.tcPrevDisabled === undefined) btn.dataset.tcPrevDisabled = String(Boolean(btn.disabled));
+                btn.disabled = true;
+              });
+            }
+          } else {
+            bRow.hidden = false;
+            bRow.classList.remove("is-turn-unavailable");
+            delete bRow.dataset.turnUnavailableReason;
+            bRow.querySelectorAll(".actionReqPill[data-turn-cond-pill='true'], .actionReqPill[data-player-init-req='true']").forEach(el => el.remove());
+            bRow.querySelectorAll(".gmUseActionBtn, .swActionUseBtn").forEach(btn => {
+              if (btn.dataset.tcPrevDisabled !== undefined) {
+                btn.disabled = btn.dataset.tcPrevDisabled === "true";
+                delete btn.dataset.tcPrevDisabled;
+              }
+            });
+          }
+        }
+      }
     }
   }
 }
@@ -5625,7 +5755,8 @@ function renderGmSoloTurnView(stageEl, ctx, opts = {}) {
           onAfterRender: handle => _gmDetDecoratePlaySurfaceActionRows(handle, model, enc, false)
         };
     adapter.gmExecuteContext = _createGmStandardActionExecuteContext(solo.id, enc, { isSquad: false });
-    const handle = renderPlayViewSurface(playSurfaceHost, evalCtx.profile, evalCtx.session, adapter);
+    const soloPlaySess = _gmBuildPlaySurfaceSessionWithTurn(evalCtx.session, solo, enc, model.turnEconomy || null);
+    const handle = renderPlayViewSurface(playSurfaceHost, evalCtx.profile, soloPlaySess, adapter);
     _gmDetailUi.soloPlayHandle = { encounterId: enc.id, combatantId: solo.id, handle, model };
   }
 }
@@ -6950,7 +7081,8 @@ function renderGmSquadTurnView(stageEl, ctx, opts = {}) {
       enc,
       { isSquad: true, squadId: model.squadId }
     );
-    renderPlayViewSurface(sharedSurfaceHost, sharedEvalCtx.profile, sharedEvalCtx.session, squadAdapter);
+    const squadPlaySess = _gmBuildPlaySurfaceSessionWithTurn(sharedEvalCtx.session, activeSqMemberObj, enc, null);
+    renderPlayViewSurface(sharedSurfaceHost, sharedEvalCtx.profile, squadPlaySess, squadAdapter);
   }
 }
 
@@ -7864,8 +7996,12 @@ function _gmDetCreateTargetPickerState(encounter, actorId, actionSpec, opts = {}
     detonationMode: initialDetonationMode,
     skipTurnSlotSpend: Boolean(opts.skipTurnSlotSpend || opts.readiedRelease),
     readiedRelease: Boolean(opts.readiedRelease),
-    isFollowUpAttack: false,
-    followUpDepth: 0,
+    isFollowUpAttack: Boolean(opts.isFollowUpAttack || resolvedSpec.isFollowUpAttack || spec.isFollowUpAttack),
+    followUpDepth: Math.max(0, Math.trunc(Number(opts.followUpDepth ?? resolvedSpec.followUpDepth ?? spec.followUpDepth) || ((opts.isFollowUpAttack || resolvedSpec.isFollowUpAttack || spec.isFollowUpAttack) ? 1 : 0))),
+    followUpGrantId: String(opts.followUpGrantId || resolvedSpec.followUpGrantId || spec.followUpGrantId || "").trim(),
+    followUpGrantKeys: Array.isArray(opts.followUpGrantKeys || resolvedSpec.followUpGrantKeys || spec.followUpGrantKeys)
+      ? (opts.followUpGrantKeys || resolvedSpec.followUpGrantKeys || spec.followUpGrantKeys).slice()
+      : [],
     followUpContext: null,
     followUpOrigin: null,
     followUpSpend: null,
@@ -15162,6 +15298,30 @@ function _renderGmActionResolutionModalInner(encounter = null) {
       }
     }
     if (Object.keys(actorSpend).length) actionSpec.actorSpend = actorSpend;
+    if (st.isFollowUpAttack) {
+      actionSpec.isFollowUpAttack = true;
+      actionSpec.followUpDepth = Math.max(1, Math.trunc(Number(st.followUpDepth) || 1));
+      if (st.followUpGrantId) actionSpec.followUpGrantId = st.followUpGrantId;
+      if (Array.isArray(st.followUpGrantKeys) && st.followUpGrantKeys.length) {
+        actionSpec.followUpGrantKeys = st.followUpGrantKeys.slice();
+      }
+    }
+    let selectedForgoProf = spec?.forgoProficiency === true || st.forgoProficiency === true;
+    let selectedForgoAdv = spec?.forgoAdvantageApplied === true || st.forgoAdvantageApplied === true;
+    if (Array.isArray(st.selectedTradeoffKeys) && st.selectedTradeoffKeys.length) {
+      const selTradeoffSet = new Set(st.selectedTradeoffKeys.map(k => String(k || "").trim()).filter(Boolean));
+      const allOpts = Array.isArray(spec?.modalAttackOptions) ? spec.modalAttackOptions
+        : (Array.isArray(flow?.modalAttackOptions) ? flow.modalAttackOptions : []);
+      for (const opt of allOpts) {
+        if (!opt) continue;
+        const ok = String(opt.key || opt.canonicalKey || opt.id || "").trim();
+        if (!ok || !selTradeoffSet.has(ok)) continue;
+        if (opt.tradeoffKind === "forgoProficiency" || opt.forgoProficiency === true) selectedForgoProf = true;
+        if (opt.tradeoffKind === "forgoAdvantage" || opt.forgoAdvantage === true) selectedForgoAdv = true;
+      }
+    }
+    if (selectedForgoProf) actionSpec.forgoProficiency = true;
+    if (selectedForgoAdv) actionSpec.forgoAdvantageApplied = true;
 
     const commitTxOpts = { encounterId: liveEnc.id };
     if (isFollowUpActivation) {

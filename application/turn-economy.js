@@ -344,6 +344,21 @@ function evaluateTurnCondition(turnCondition, econ = null, ctx = {}) {
   return { met: true, reason: "" };
 }
 
+function _isRoutedBonusGrantDynamicallyUnlocked(ga, profile, session) {
+  if (!ga || ga.zone !== "bonus" || !ga.routedBonusToWeaponModal) return false;
+  const tc = ga.turnCondition || ga.grant?.turnCondition || null;
+  if (!tc) return false;
+  const pc = session?.playerCombat;
+  if (!pc || pc.active !== true || pc.phase === "betweenTurns") return false;
+  const econ = resolveActorTurnEconomy(profile, session, pc.turnEconomy, { turnStamp: "pc:" + pc.turnSeq });
+  if (!econ || !econ.canBonus) return false;
+  const te = pc.turnEconomy || null;
+  const keys = [ga.id, ga.canonicalKey, ga.name].filter(Boolean).map(k => String(k).trim());
+  if (te?.freeInterruptsUsedTurn && keys.some(k => Number(te.freeInterruptsUsedTurn[k]) > 0)) return false;
+  const res = evaluateTurnCondition(tc, econ, { profile, session, turnEconomy: te });
+  return Boolean(res && res.met);
+}
+
 function resolveConditionalBonusAttackGrants(profile, session = null, opts = {}) {
   const grants = resolveGrantedActions(profile, session, opts);
   const unarmedEligible = isUnarmedBonusAttackEligible(profile, session);
@@ -4456,7 +4471,7 @@ function evaluateGrantInitiativeApplicability(grantMeta, ctx = {}) {
       const oiFullySpent = c.oiFullySpent !== undefined
         ? Boolean(c.oiFullySpent)
         : Boolean(econ ? !econ.objectInteractionAvailable : te?.objectInteractionUsed);
-      if (oiFullySpent) return { applicable: false, reason: "OI used", pill: "" };
+      if (oiFullySpent) return { applicable: false, reason: "Object Interaction used", pill: "" };
     }
     return { applicable: true, reason: "", pill: "" };
   }

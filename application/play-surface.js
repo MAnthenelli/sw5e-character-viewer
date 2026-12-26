@@ -893,8 +893,8 @@ function _wirePlaySurfaceEvents(surfaceCtx) {
   });
   slots.openResourcesInfo?.addEventListener("click", ev => {
     showMathPopover(ev.currentTarget, "Resources", [
-      ["SR", "Recharges on a Short or Long Rest"],
-      ["LR", "Recharges on a Long Rest"],
+      ["Short Rest", "Recharges on a Short or Long Rest"],
+      ["Long Rest", "Recharges on a Long Rest"],
       ["Trigger", "Triggered or effect-generated pool"]
     ], "Click pips or pool steppers to adjust tracked uses.");
   });
@@ -1746,7 +1746,7 @@ function _playerInitBuildEconPills(econ, opts) {
   const oiBlocked = Boolean(econ && econ.lockedOut);
   const oiCount = Math.max(0, Number(econ?.objectInteractionCount) || 0);
   const oiUsed = Boolean(econ && (econ.objectInteractionUsed || oiCount > 0));
-  const oiLabel = oiBlocked ? "OI: Blocked" : (oiUsed ? (oiCount > 1 ? ("OI: Used (" + oiCount + ")") : "OI: Used") : "OI: Ready");
+  const oiLabel = oiBlocked ? "Object Interaction: Blocked" : (oiUsed ? (oiCount > 1 ? ("Object Interaction: Used (" + oiCount + ")") : "Object Interaction: Used") : "Object Interaction: Ready");
   const oiPill = document.createElement("span");
   setId(oiPill, "playerEconSlotOi");
   oiPill.className = "gmEconStatusPill is-slot-oi " + (oiBlocked ? "is-blocked" : (oiUsed ? "is-spent" : "is-ready"));
@@ -2962,6 +2962,10 @@ function applyInitiativeActionFilterToContainers(containers, opts = {}) {
       el.classList.remove("is-turn-unavailable");
       if (el.getAttribute("data-gm-cap-hidden") !== "true") el.hidden = false;
       delete el.dataset.turnUnavailableReason;
+      el.querySelectorAll(".swActionUseBtn[data-tc-prev-disabled]").forEach(btn => {
+        btn.disabled = btn.dataset.tcPrevDisabled === "true";
+        delete btn.dataset.tcPrevDisabled;
+      });
     });
     for (const ch of Array.from(zone.children)) {
       if (ch && ch.nodeType === 1 && ch.classList.contains("sbTraitsBox")) {
@@ -3058,10 +3062,17 @@ function applyInitiativeActionFilterToContainers(containers, opts = {}) {
         continue;
       }
       row.dataset.turnUnavailableReason = reason;
-      if (showUnavailable) {
+      const revealCondUnmet = Boolean(res && res.isTurnConditionUnmet && !getHideUnavailableConditionalActions());
+      if (showUnavailable || revealCondUnmet) {
         row.hidden = false;
         row.classList.add("is-turn-unavailable");
         _playerInitAppendReqPill(row, reason);
+        if (res && res.isTurnConditionUnmet) {
+          row.querySelectorAll(".swActionUseBtn").forEach(btn => {
+            if (btn.dataset.tcPrevDisabled === undefined) btn.dataset.tcPrevDisabled = String(Boolean(btn.disabled));
+            btn.disabled = true;
+          });
+        }
         visibleCount++;
       } else {
         row.hidden = true;
@@ -3097,11 +3108,27 @@ function applyInitiativeActionFilterToContainers(containers, opts = {}) {
     ? (econ.lockedOut ? (econ.surprised ? "Surprised" : (econ.lockCondition || "Locked out")) : "Bonus spent")
     : "Off-turn";
   applyZone(bonus, row => {
-    if (hasPureEval) return _evalRowForZone(row, "bonus");
-    if (timingOnly) return "";
-    if (!isOnTurn) return "Off-turn";
-    if (!econ.canBonus) return (econ.canContinueBonusAttack && row.dataset?.offhandAttack === "true") ? "" : "Bonus spent";
-    return "";
+    const baseRes = hasPureEval
+      ? _evalRowForZone(row, "bonus")
+      : (timingOnly ? "" : (!isOnTurn ? "Off-turn" : (!econ.canBonus ? ((econ.canContinueBonusAttack && row.dataset?.offhandAttack === "true") ? "" : "Bonus spent") : "")));
+    const baseBlocked = typeof baseRes === "string" ? Boolean(baseRes) : (baseRes && baseRes.applicable === false);
+    if (baseBlocked) return baseRes;
+    const rawTc = row.dataset?.turnCondition;
+    if (!timingOnly && rawTc && !(econ.canContinueBonusAttack && row.dataset?.offhandAttack === "true")) {
+      let parsedTc = null;
+      try { parsedTc = JSON.parse(rawTc); } catch (_) { parsedTc = null; }
+      if (parsedTc) {
+        const tcRes = evaluateTurnCondition(parsedTc, econ, {
+          profile: opts.profile || null,
+          session: opts.session || null,
+          turnEconomy: opts.turnEconomy || null
+        });
+        if (tcRes && !tcRes.met) {
+          return { applicable: false, reason: tcRes.reason || "Condition unmet", isTurnConditionUnmet: true };
+        }
+      }
+    }
+    return baseRes;
   }, bonusEmptyCue);
 
   const rxBlockedLabel = econ.lockedOut
@@ -3129,7 +3156,7 @@ function applyInitiativeActionFilterToContainers(containers, opts = {}) {
     if (timingOnly) return "";
     if (_playerInitIsObjectInteractionRow(row)) {
       if (!isOnTurn) return "Off-turn";
-      if (oiFullySpent) return "OI used";
+      if (oiFullySpent) return "Object Interaction used";
     }
     return "";
   }, "");
@@ -3294,6 +3321,8 @@ function applyPlayerInitiativeActionFilter(profile, session, containers) {
 
   applyInitiativeActionFilterToContainers(containers, {
     active: true,
+    profile,
+    session,
     playerCombat: activePc,
     isOnTurn,
     round,
@@ -5797,8 +5826,8 @@ modifierLabel: "Constitution",
 minFloor,
 unit: "HP",
 label: "Hit Die roll (1d" + dieSize + ")",
-impactPreview: (raw, total) => total ? ("HP " + curHPNow + " → " + Math.min(maxHPNow, curHPNow + total) + " / " + maxHPNow + " · HD " + hdLeft + " → " + (hdLeft - 1)) : ("Current HP " + curHPNow + "/" + maxHPNow + " · " + hdLeft + " HD left"),
-onChange: (raw, total) => { confirm.textContent = total ? ("Heal +" + total + " HP (1 HD)") : "Spend 1 Hit Die & Heal"; }
+impactPreview: (raw, total) => total ? ("HP " + curHPNow + " → " + Math.min(maxHPNow, curHPNow + total) + " / " + maxHPNow + " · Hit Dice " + hdLeft + " → " + (hdLeft - 1)) : ("Current HP " + curHPNow + "/" + maxHPNow + " · " + hdLeft + (hdLeft === 1 ? " Hit Die left" : " Hit Dice left")),
+onChange: (raw, total) => { confirm.textContent = total ? ("Heal +" + total + " HP (1 Hit Die)") : "Spend 1 Hit Die & Heal"; }
 });
 form.addEventListener("submit", event => {
 event.preventDefault();
@@ -9446,7 +9475,7 @@ const tb = _agBtn("ruleLink actionGroupOptionTitle", s.shortLabel || s.title, ()
 const bg = [
 isA ? _agEl("span", "actionGroupActivePill", "Active") : null,
 s.agDur ? _agEl("span", "actionGroupSubPill", s.agDur) : null,
-!isA && s.ga.usingFallbackCost && s.ga.fallbackCost && Number(s.ga.fallbackCost.reducesMaxAmount) > 0 ? _agEl("span", "actionGroupSubPill is-fallback", "−" + s.ga.fallbackCost.reducesMaxAmount + " max " + _formatFallbackPoolShort(s.ga.fallbackCost.pool, s.ga.fallbackCost.reducesMaxAmount) + (s.ga.fallbackCost.reducesMaxUntil === "short" ? " (SR)" : " (LR)")) : null,
+!isA && s.ga.usingFallbackCost && s.ga.fallbackCost && Number(s.ga.fallbackCost.reducesMaxAmount) > 0 ? _agEl("span", "actionGroupSubPill is-fallback", "−" + s.ga.fallbackCost.reducesMaxAmount + " max " + _formatFallbackPoolShort(s.ga.fallbackCost.pool, s.ga.fallbackCost.reducesMaxAmount) + (s.ga.fallbackCost.reducesMaxUntil === "short" ? " (Short Rest)" : " (Long Rest)")) : null,
 !group.sharedResource && s.linkedRes ? _agEl("span", "actionCostPill" + ((Number(s.linkedRes.value) || 0) <= 0 ? " is-empty" : ""), s.linkedRes.value + "/" + s.linkedRes.max) : (!group.sharedPointCost && s.hasPointCost ? _agEl("span", "actionCostPill" + (s.pointPoolRem < s.agCostAmt ? " is-empty" : ""), (s.hasVariablePointCost ? (s.agCostAmt + "–" + s.agCostMaxAmt) : s.agCostAmt) + (s.agCostPool === "force" ? " FP" : s.agCostPool === "tech" ? " TP" : " Focus")) : null)
 ];
 const rt = [];
@@ -10895,6 +10924,23 @@ function renderWeaponAttackCastFlowImpl(ctx) {
      st.includeKill = false;
     }
     syncOngoingForOutcome(id);
+    const outEvents = _collectWeaponOutcomeTurnEvents(id, wf.weaponFlow || wf, wf.weaponStats || wf.stats || null, wf.weaponItem || wf.item || null, st);
+    const liveSessNow = getLiveSession();
+    if (outEvents.length && !adapter?.isGmEmbedded && liveSessNow?.playerCombat?.active && typeof adapter.update === "function") {
+     if (typeof beginWeaponAttackStepCommitPure === "function") {
+      beginWeaponAttackStepCommitPure(liveSessNow, st.txState, "result", { mutateInPlace: true });
+     }
+     adapter.update(power.name + " · " + lbl, next => {
+      if (!next.playerCombat?.active) return;
+      if (!next.playerCombat.turnEconomy) next.playerCombat.turnEconomy = createDefaultTurnEconomy(Boolean(next.reactionUsed));
+      recordTurnEventPure(next.playerCombat.turnEconomy, outEvents, { mutateInPlace: true });
+     }, { spendTurnSlot: false });
+     if (typeof recordWeaponAttackStepMutationPure === "function") {
+      recordWeaponAttackStepMutationPure(st.txState, "result", { mutateInPlace: true });
+     }
+     st.undoStack.push({ kind: "postRoll", step: "result" });
+     st.undoCount = st.undoStack.length;
+    }
     transitionWeaponAttackStepPure(st, "result", { mutateInPlace: true, outcome: id });
     rerender();
    });
@@ -12012,7 +12058,7 @@ const oi=resolveObjectInteractions(liveProf,liveSess,liveTe);
 body.replaceChildren();
 
 const statusStrip = _agEl("div", "castStatusStrip actionGroupStatusStrip");
-const oiStatePill = _agEl("span", `actionCostPill actionGroupResPill ${oi.oiUsed ? "is-fallback" : "is-oi-primary"}`, oi.oiUsed ? "Free OI: Used (extra uses Action/Bonus)" : "Free OI: Ready (1/turn)");
+const oiStatePill = _agEl("span", `actionCostPill actionGroupResPill ${oi.oiUsed ? "is-fallback" : "is-oi-primary"}`, oi.oiUsed ? "Free Object Interaction: Used (extra uses Action/Bonus)" : "Free Object Interaction: Ready (1/turn)");
 oiStatePill.dataset.oiStatus = oi.oiUsed ? "used" : "ready";
 statusStrip.appendChild(oiStatePill);
 const handsPillText = oi.handLimitsBypassed
@@ -12300,6 +12346,58 @@ function _mountCastCompanionBoostsSection(parentEl, companionBoosts, selectedSet
  renderPills();
  return renderPills;
 }
+function openFocusUpgradeModalImpl(title, trigger, opts, focusLeft) {
+  const { dialog, form, body, note, confirm } = createModalFrame(title, trigger);
+  let picked = opts[0];
+  confirm.textContent = "Spend " + picked.cost + " Focus Point" + (picked.cost === 1 ? "" : "s");
+  note("Choose standard (1 Focus Point) or 11th-level upgraded (2 Focus Points) effect.");
+  const pills = appendText(body, "div", "");
+  pills.className = "row wrap";
+  for (const opt of opts) {
+    const p = appendText(pills, "button", opt.label);
+    p.type = "button";
+    p.className = "swPropChip";
+    p.disabled = focusLeft < opt.cost;
+    p.setAttribute("aria-pressed", String(opt === picked));
+    p.addEventListener("click", () => {
+      picked = opt;
+      for (const b of pills.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b === p));
+      confirm.textContent = "Spend " + opt.cost + " Focus Point" + (opt.cost === 1 ? "" : "s");
+    });
+  }
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    dialog.close();
+    picked.apply();
+  });
+  dialog.showModal();
+}
+
+function _collectWeaponOutcomeTurnEvents(outcome, flow, curStats, item, state) {
+  const events = [];
+  if (outcome === "crit") events.push("critScored");
+  if (outcome === "miss") {
+    events.push("missedAttack");
+    const props = curStats?.weaponProperties || {};
+    const isEnhanced = Boolean(
+      state?.isEnhancedShot === true ||
+      flow?.isEnhancedShot === true ||
+      curStats?.enhanced === true ||
+      item?.enhanced === true ||
+      item?.isEnhanced === true ||
+      (Number(curStats?.enhancementBonus) || 0) > 0
+    );
+    if (isEnhanced) events.push("missedEnhancedShot");
+    const modeKey = String(state?.selectedModeKey || flow?.selectedModeKey || "").toLowerCase();
+    const isThrown = Boolean(state?.deductThrownWeapon || props.thrown || modeKey.includes("thrown"));
+    if (isThrown) events.push("missedThrownAttack");
+    const is2H = Boolean(curStats?.useTwoHands || curStats?.twoHanded || item?.twoHanded || modeKey.includes("two"));
+    if (props.versatile && is2H) events.push("missedVersatileTwoHanded");
+    if (props.heavy || props.twoHanded || props["two-handed"] || is2H) events.push("missedHeavyOrTwoHanded");
+  }
+  return events;
+}
+
 function openWeaponAttackImpl(trigger,profile,session,item,stats,phase,trackFirstAttack,extraOpts=null) {
 const weaponName=item?.name||"Unarmed strike";
 const mk=(parent,tag,cls,txt="")=>{ const n=appendText(parent,tag,txt); if (cls) n.className=cls; return n; };
@@ -12348,6 +12446,11 @@ hasExternalCommit:typeof extraOpts?.onCommit==="function",threeStepFlow:true,gra
 flowState.useHelpAdvantage=false;
 flowState.onHitSaveOutcome="";
 flowState.closingConfirmed=false;
+if (extraOpts?.isFollowUpAttack) {
+flowState.isFollowUpAttack=true;
+flowState.followUpDepth=Math.max(1,Number(extraOpts.followUpDepth)||1);
+flowState.followUpFromBonusRow=Boolean(extraOpts.followUpFromBonusRow);
+}
 const txState=typeof createWeaponAttackTransactionState==="function"?createWeaponAttackTransactionState():{
 committed:false,activeStep:"prepare",step1Snapshot:null,step2Snapshot:null,step3Snapshot:null,
 step1Mutations:0,step2Mutations:0,step3Mutations:0,undoCount:0,committedAttackCount:0
@@ -12421,6 +12524,11 @@ flowState.selectedActionUpgradeDamageType="";
 flowState.useHelpAdvantage=false;
 flowState.onHitSaveOutcome="";
 _clearFollowUpFlowState(flowState);
+if (extraOpts?.isFollowUpAttack&&extraOpts?.followUpFromBonusRow) {
+flowState.isFollowUpAttack=true;
+flowState.followUpDepth=Math.max(1,Number(extraOpts.followUpDepth)||1);
+flowState.followUpFromBonusRow=true;
+}
 transitionWeaponAttackStepPure(flowState,"prepare",{ mutateInPlace:true });
 return pops;
 };
@@ -12524,7 +12632,7 @@ return weaponName + src + " · " + modeSummary + modeTag
 + (rec?" · −" + rec + " AC until the start of your next turn" :"");
 };
 
-const commitAttack=(flow,pNow,sNow,curStats,rollMode)=>{
+const commitAttack=(flow,pNow,sNow,curStats,rollMode,extraTurnEvents=null)=>{
 if (flow.selectedReplaceRider?.kind==="power") {
 _executeWeaponAttackRider(flow.selectedReplaceRider,pNow,sNow,trigger,dialog);
 return{delegatedPower:true,mutated:false };
@@ -12589,6 +12697,19 @@ else next.tempHelpAdvantage=hc.session.tempHelpAdvantage;
 if (pcTurnActive) {
   const an = item?.statblockAction?.name || item?.name || "";
   consumePlayerCombatSlotIfActive(next, prof || pNow, pcSlot, pcSlot === "attack" ? { attackCandidate: { name: an, actionName: an, isAttack: true, zone: "action" } } : {});
+  const modalOpts = Array.isArray(flow.modalAttackOptions) ? flow.modalAttackOptions : [];
+  const tradeoffEvents = [];
+  for (const opt of modalOpts) {
+    const oKey = String(opt?.key || opt?.canonicalKey || opt?.id || "").trim();
+    if (!oKey || !flowState.selectedTradeoffKeys.has(oKey)) continue;
+    if (opt.tradeoffKind === "forgoProficiency") tradeoffEvents.push("attackTradeoffForgoProficiency");
+    if (opt.tradeoffKind === "forgoAdvantage") tradeoffEvents.push("attackTradeoffForgoAdvantage");
+  }
+  const allCommitTurnEvents = Array.isArray(extraTurnEvents) && extraTurnEvents.length ? tradeoffEvents.concat(extraTurnEvents) : tradeoffEvents;
+  if (allCommitTurnEvents.length && next.playerCombat?.active) {
+    if (!next.playerCombat.turnEconomy) next.playerCombat.turnEconomy = createDefaultTurnEconomy(Boolean(next.reactionUsed));
+    recordTurnEventPure(next.playerCombat.turnEconomy, allCommitTurnEvents, { mutateInPlace: true });
+  }
 }
 if (onCommit) onCommit(next,prof||pNow);
 });
@@ -12753,7 +12874,7 @@ body.append(createStepBreadcrumbs(flow.breadcrumbs,{
 id:"weaponAttackBreadcrumbs",ariaLabel:"Weapon attack steps",showBack:Boolean(backTarget),
 onBack:()=>{
 if (flow.activeStep==="result"&&flowState.onHitSaveOutcome) { flowState.onHitSaveOutcome=""; renderStep(); return; }
-if (flow.activeStep==="outcome"&&flowState.isFollowUpAttack) { rollbackToStep("followUpOrigin"); renderStep(); return; }
+if (flow.activeStep==="outcome"&&flowState.isFollowUpAttack&&!flowState.followUpFromBonusRow) { rollbackToStep("followUpOrigin"); renderStep(); return; }
 if (backTarget){rollbackToStep(backTarget); renderStep();}
 },
 onSelect:stepId=>{
@@ -13058,9 +13179,25 @@ const btn=mk(outGroup,"button","weaponOutcomeBtn" + (c.id==="crit"?" is-crit" :(
 btn.type="button"; btn.dataset.outcome=c.id; btn.setAttribute("aria-pressed",String(flowState.outcome===c.id));
 btn.addEventListener("click",()=>{
 const hasTurnOrStateWork=Boolean(flow.resourcePlan.hasStateMutation||typeof extraOpts?.onCommit==="function"||(!extraOpts?.skipTurnSlotSpend&&!resolveGmExecuteContext(activeSurf?.hostAdapter?.gmExecuteContext)&&sNow?.playerCombat?.active));
-if (!flowState.committed&&hasTurnOrStateWork&&flow.resourcePlan.canCommit) commitAttack(flow,pNow,sNow,curStats,rollMode);
+const outEvents=_collectWeaponOutcomeTurnEvents(c.id,flow,curStats,item,flowState);
+let outEventsCoalesced=false;
+if (!flowState.committed&&hasTurnOrStateWork&&flow.resourcePlan.canCommit) {
+commitAttack(flow,pNow,sNow,curStats,rollMode,outEvents);
+outEventsCoalesced=true;
+}
 if (c.id==="miss"||(c.id==="saved"&&!flow.resultStep.saveHalfOnSuccess)) { flowState.activeDamageGrantKeys.clear(); flowState.includeKill=false; }
 flowState.onHitSaveOutcome="";
+const liveAfterCommit=getLiveActor().session;
+if (!outEventsCoalesced&&outEvents.length&&!extraOpts?.skipTurnSlotSpend&&!resolveGmExecuteContext(activeSurf?.hostAdapter?.gmExecuteContext)&&liveAfterCommit?.playerCombat?.active) {
+if (typeof beginWeaponAttackStepCommitPure==="function") beginWeaponAttackStepCommitPure(liveAfterCommit,txState,"result",{ mutateInPlace:true });
+mutateSurface(weaponName + " · " + c.label,next=>{
+if (!next.playerCombat?.active) return;
+if (!next.playerCombat.turnEconomy) next.playerCombat.turnEconomy=createDefaultTurnEconomy(Boolean(next.reactionUsed));
+recordTurnEventPure(next.playerCombat.turnEconomy,outEvents,{ mutateInPlace:true });
+});
+if (typeof recordWeaponAttackStepMutationPure==="function") recordWeaponAttackStepMutationPure(txState,"result",{ mutateInPlace:true });
+flowState.undoCount += 1; flowState.undoStack.push({ kind:"postRoll",step:"result" });
+}
 if (flow.skipResultStep) {
 flowState.outcome=c.id;
 } else {
@@ -13506,6 +13643,18 @@ killBtn.dataset.weaponIncludeKill="true";
 killBtn.setAttribute("aria-pressed",String(Boolean(flowState.includeKill)));
 killBtn.addEventListener("click",()=>{
 flowState.includeKill=!flowState.includeKill;
+const liveKillSess=getLiveActor().session;
+if (!extraOpts?.skipTurnSlotSpend&&!resolveGmExecuteContext(activeSurf?.hostAdapter?.gmExecuteContext)&&liveKillSess?.playerCombat?.active) {
+if (typeof beginWeaponAttackStepCommitPure==="function") beginWeaponAttackStepCommitPure(liveKillSess,txState,"result",{ mutateInPlace:true });
+const killVal=Boolean(flowState.includeKill);
+mutateSurface(weaponName + (killVal?" · Target reduced to 0 HP":" · Cleared target reduced to 0 HP"),next=>{
+if (!next.playerCombat?.active) return;
+if (!next.playerCombat.turnEconomy) next.playerCombat.turnEconomy=createDefaultTurnEconomy(Boolean(next.reactionUsed));
+recordTurnEventPure(next.playerCombat.turnEconomy,"killScored",{ mutateInPlace:true,value:killVal });
+});
+if (typeof recordWeaponAttackStepMutationPure==="function") recordWeaponAttackStepMutationPure(txState,"result",{ mutateInPlace:true });
+flowState.undoCount += 1; flowState.undoStack.push({ kind:"postRoll",step:"result" });
+}
 renderStep();
 });
 }
@@ -13711,7 +13860,7 @@ renderStep();
 dialog.addEventListener("close",()=>{
 flowState.onHitSaveOutcome="";
 if (!flowState.closingConfirmed&&flowState.step==="outcome"&&!flowState.outcome) {
-if (flowState.isFollowUpAttack) rollbackToStep("followUpOrigin");
+if (flowState.isFollowUpAttack&&!flowState.followUpFromBonusRow) rollbackToStep("followUpOrigin");
 else if (flowState.committed||flowState.undoStack.length > 0||txState.committed) rollbackToStep("prepare");
 }
 if (typeof resolveWeaponAttackDismissPure==="function") {

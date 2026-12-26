@@ -1,5 +1,11 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (v2483 -> v2484) — v2484 (2026-12-26)
+
+- application/combat.js:6087: replaced missed user-facing "Spend HD" label with "Spend Hit Die" per S07/M8p.28b
+- tests/chromium/matrix-and-legacy.cjs:1858,1865: updated Rapid Reconstruction assertion to /Spend Hit Die/i
+- Bumped SW5E_APP_VERSION and sw.js cacheName to v2484; synced docs/pass-history.md, docs/pass-schedule.md, and prompt_v2484.txt
+
 ## Audit Hotfix (v2476 -> v2477) — v2477 (2026-12-26)
 
 - Added weaponRider (phase: onTradeoff, weaponScope: melee, consumesBonusAction: true, requiresTradeoffKind: forgoProficiency, hideInBonusAction: true, followUpAttack) to Split Mastery (Double-Weapon Extra Attack) in catalogs/combat-options.js so routedBonusToWeaponModal matches Dual Wield Mastery (Extra Attack) and Snapshot Rapid Fire.

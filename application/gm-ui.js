@@ -2552,23 +2552,12 @@ function _renderGmWorkspaceInner() {
     const demoBackBtn = _gmUiEl("button", {
       type: "button",
       id: "gmDemoBackBtn",
-      className: "showcaseDemoBarBtn"
+      className: "showcaseDemoBarBtn showcaseDemoBarBtn--primary"
     }, "← Back to Showcase");
     demoBackBtn.addEventListener("click", () => {
       _gmDemoResetConfirmEncId = null;
       if (typeof exitActiveGmDemoEncounter === "function") {
         exitActiveGmDemoEncounter({ returnToShowcase: true });
-      }
-    });
-    const demoExitBtn = _gmUiEl("button", {
-      type: "button",
-      id: "gmDemoExitBtn",
-      className: "showcaseDemoBarBtn showcaseDemoBarBtn--primary"
-    }, "Exit Demo");
-    demoExitBtn.addEventListener("click", () => {
-      _gmDemoResetConfirmEncId = null;
-      if (typeof exitActiveGmDemoEncounter === "function") {
-        exitActiveGmDemoEncounter({ returnToShowcase: false });
       }
     });
     const demoBanner = _gmUiEl("div", {
@@ -2580,7 +2569,7 @@ function _renderGmWorkspaceInner() {
       _gmUiEl("div", { className: "showcaseDemoBarInfo" }, [
         _gmUiEl("span", { className: "showcaseDemoBarLabel" }, "Demo Encounter — changes are not saved")
       ]),
-      _gmUiEl("div", { className: "showcaseDemoBarActions" }, [demoResetBtn, demoBackBtn, demoExitBtn])
+      _gmUiEl("div", { className: "showcaseDemoBarActions" }, [demoResetBtn, demoBackBtn])
     ]);
     if (existingDemoBanner) existingDemoBanner.replaceWith(demoBanner);
     else _gmHostEl.insertBefore(demoBanner, shell.headerPanel);

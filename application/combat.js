@@ -1285,7 +1285,7 @@ return false;
 }
 
 function _isZeroCostToggleablePostRider(rider) {
-if (!rider || rider.kind === "power" || rider.sourceKind === "maneuver" || rider.consumesBonusAction) return false;
+if (!rider || rider.kind === "power" || rider.sourceKind === "maneuver" || rider.consumesBonusAction || rider.followUpAttack || resolveFollowUpAttackSpec(rider)) return false;
 const ga = rider.action || null, ag = ga?.grant || rider.grant || {};
 if (ag.toggleEffect?.name || ga?.linkedRes?.id) return false;
 const pool = String(ga?.cost?.pointPool || ga?.cost?.pool || "").toLowerCase();
@@ -1398,6 +1398,10 @@ actBtn.type = "button"; actBtn.disabled = isBlocked;
 actBtn.setAttribute("aria-label", btnLabel + " " + rTitle);
 if (isToggle) actBtn.setAttribute("aria-pressed", String(isActive));
 actBtn.addEventListener("click", ev => {
+if (typeof opts.onFollowUp === "function" && resolveFollowUpAttackSpec(rider)) {
+opts.onFollowUp(rider, ev.currentTarget);
+return;
+}
 if (typeof opts.beforeExecute === "function") opts.beforeExecute(rider);
 _executeWeaponAttackRider(rider, pLive, sLive, ev.currentTarget, dialog, didMutate => {
 const spendAmount = (typeof didMutate === "number" && Number.isFinite(didMutate) && didMutate > 0) ? Math.trunc(didMutate) : undefined;
@@ -6054,7 +6058,8 @@ else if (agCostPool === "tech") spendTechPoints(next, agCostAmt);
 else if (agCostPool === "focus") next.spent.focus = (next.spent.focus || 0) + agCostAmt;
 }
 : null);
-useHandler = ev => openTriggerChoiceDialog({ grant: ga, ag, title, profile, session, trigger: ev?.currentTarget || null, zone: effectiveZone, cadence: tcCadence, grantKey: tcKey, agEffectMeta, spendFn: tcSpendFn, update });
+const tcCostLabel = String(ga.costLabel || "").trim() || (hasPointCost ? (agCostAmt + " " + (agCostPool === "force" ? (agCostAmt === 1 ? "Force Point" : "Force Points") : agCostPool === "tech" ? (agCostAmt === 1 ? "Tech Point" : "Tech Points") : (agCostAmt === 1 ? "Focus Point" : "Focus Points"))) : (canSpend && linkedRes ? (linkedRes.label || linkedRes.name || "1 Use") : ""));
+useHandler = ev => openTriggerChoiceDialog({ grant: ga, ag, title, profile, session, trigger: ev?.currentTarget || null, zone: effectiveZone, cadence: tcCadence, grantKey: tcKey, costLabel: tcCostLabel, agEffectMeta, spendFn: tcSpendFn, update });
 }
 if (!useHandler && ga.fromDeployableId) useHandler = ev => ensureDeployablesLoaded().then(() => { if (typeof openDeployableModal === "function") openDeployableModal(ga.fromDeployableId, ev?.currentTarget || null, { interactionId: ga.interactionId || "" }); });
 let _pairedDepLabel = "", _pairedDepDisabled = false;

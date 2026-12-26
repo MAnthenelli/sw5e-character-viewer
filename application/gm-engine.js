@@ -300,6 +300,29 @@ function _gmWriteActorReactionUsed(combatant, used, opts = {}) {
  }
  return flag;
 }
+function _gmWriteActorLegendaryRemaining(combatant, nextRemaining, maxOverride, opts = {}) {
+ if (!combatant || typeof combatant !== "object") return { max: 0, used: 0, remaining: 0 };
+ const counts = _gmGetLegendaryActionCounts(combatant, opts);
+ const explicitMax = (maxOverride !== undefined && maxOverride !== null && Number.isFinite(Number(maxOverride)))
+  ? Math.max(0, Math.trunc(Number(maxOverride)))
+  : 0;
+ const max = Math.max(counts.max, explicitMax);
+ if (max <= 0) return { max: 0, used: 0, remaining: 0 };
+ const nextRem = Math.max(0, Math.min(max, _gmEngineInt(nextRemaining, max)));
+ const nextUsed = max - nextRem;
+ const actorSess = _gmEnsureActorSession(combatant, opts);
+ if (actorSess) {
+  if (!actorSess.statblockState || typeof actorSess.statblockState !== "object") {
+   actorSess.statblockState = { rechargeSpent: {}, legendaryUsed: 0, limitedSpent: {}, componentHp: {} };
+  }
+  actorSess.statblockState.legendaryUsed = nextUsed;
+ }
+ if (!_gmIsStrictLinkedCombatant(combatant)) {
+  combatant.legendaryActionsRemaining = nextRem;
+  if (max > 0 && combatant.legendaryActionsMax !== max) combatant.legendaryActionsMax = max;
+ }
+ return { max, used: nextUsed, remaining: nextRem };
+}
 function _gmWriteActorDeathSaves(combatant, ds, opts = {}) {
  const norm = {
   successes: Math.max(0, Math.min(3, _gmEngineInt(ds?.successes, 0))),
@@ -978,15 +1001,10 @@ function resetGmCombatantTurnEconomy(combatant, opts = {}) {
   }
  }
  _gmWriteActorReactionUsed(combatant, keptReactionUsed, opts);
- const legMax = Math.max(0, _gmEngineInt(combatant.legendaryActionsMax, 0));
- if (legMax > 0) {
-  const prevRem = Math.max(0, Math.min(legMax, _gmEngineInt(combatant.legendaryActionsRemaining, legMax)));
-  changes.legendaryActionsRestored = Math.max(0, legMax - prevRem);
-  if (!_gmIsStrictLinkedCombatant(combatant)) combatant.legendaryActionsRemaining = legMax;
- }
- const sess = _gmResolveActor(combatant, opts)?.session;
- if (sess && sess.statblockState && typeof sess.statblockState === "object") {
-  sess.statblockState.legendaryUsed = 0;
+ const legCounts = _gmGetLegendaryActionCounts(combatant, opts);
+ if (legCounts.max > 0) {
+  changes.legendaryActionsRestored = Math.max(0, legCounts.max - legCounts.remaining);
+  _gmWriteActorLegendaryRemaining(combatant, legCounts.max, legCounts.max, opts);
  }
  return changes;
 }
@@ -1339,27 +1357,38 @@ function setGmActiveTurnPure(encounter, turnKey, opts = {}) {
  };
 }
 function _gmGetLegendaryActionCounts(combatant, opts = {}) {
+ if (typeof getCombatantLiveLegendaryActions === "function") {
+  return getCombatantLiveLegendaryActions(combatant, opts || {});
+ }
  if (!combatant || typeof combatant !== "object") return { max: 0, used: 0, remaining: 0 };
  const actor = _gmResolveActor(combatant, opts);
- let sb = combatant.customStatblock || actor?.profile?.statblock || null;
+ let sb = combatant.customStatblock
+  || actor?.profile?.statblock
+  || actor?.slot?.statblock
+  || actor?.slot?.character?.profile?.statblock
+  || null;
  if (!sb && combatant.statblockId && typeof _gmLookupCatalogStatblockById === "function") {
   sb = _gmLookupCatalogStatblockById(combatant.statblockId);
  }
- const max = Math.max(0, _gmEngineInt(combatant.legendaryActionsMax, _gmEngineInt(sb?.legendary?.count, 0)));
+ const rawMax = Number(combatant.legendaryActionsMax);
+ const sbCount = _gmEngineInt(sb?.legendary?.count, 0);
+ const max = (combatant.legendaryActionsMax !== undefined && combatant.legendaryActionsMax !== null && combatant.legendaryActionsMax !== "" && Number.isFinite(rawMax) && Math.trunc(rawMax) > 0)
+  ? Math.trunc(rawMax)
+  : Math.max(0, sbCount);
  if (max <= 0) return { max: 0, used: 0, remaining: 0 };
  const st = actor?.session?.statblockState && typeof actor.session.statblockState === "object"
   ? actor.session.statblockState
   : null;
- const hasStUsed = st && Number.isFinite(Number(st.legendaryUsed));
- const stUsed = hasStUsed ? Math.max(0, Math.min(max, Math.trunc(Number(st.legendaryUsed)))) : 0;
- const remFromSt = max - stUsed;
- const hasLegacyRem = Number.isFinite(Number(combatant.legendaryActionsRemaining));
- const remFromLegacy = hasLegacyRem
+ if (st && st.legendaryUsed !== undefined && st.legendaryUsed !== null && Number.isFinite(Number(st.legendaryUsed))) {
+  const used = Math.max(0, Math.min(max, Math.trunc(Number(st.legendaryUsed))));
+  return { max, used, remaining: max - used };
+ }
+ const hasLegacyRem = combatant.legendaryActionsRemaining !== undefined
+  && combatant.legendaryActionsRemaining !== null
+  && Number.isFinite(Number(combatant.legendaryActionsRemaining));
+ const remaining = hasLegacyRem
   ? Math.max(0, Math.min(max, Math.trunc(Number(combatant.legendaryActionsRemaining))))
   : max;
- const remaining = hasStUsed && hasLegacyRem
-  ? Math.min(remFromSt, remFromLegacy)
-  : (hasStUsed ? remFromSt : remFromLegacy);
  return { max, used: max - remaining, remaining };
 }
 function spendGmLegendaryActionPure(encounter, combatantId, cost = 1, opts = {}) {
@@ -1387,26 +1416,26 @@ function spendGmLegendaryActionPure(encounter, combatantId, cost = 1, opts = {})
   return { ok: false, reason: "insufficient-legendary-actions", encounter: next, remaining: rem, max };
  }
  const nextRem = rem - amount;
- const nextUsed = max - nextRem;
- if (!_gmIsStrictLinkedCombatant(target)) {
-  target.legendaryActionsRemaining = nextRem;
-  if (target.legendaryActionsMax !== max) target.legendaryActionsMax = max;
+ if (opts && opts.dryRun === true) {
+  return {
+   ok: true,
+   encounter: next,
+   combatantId: target.id,
+   spent: amount,
+   remaining: nextRem,
+   legendaryUsed: Math.max(0, max - nextRem),
+   max
+  };
  }
- const actorSess = _gmEnsureActorSession(target, opts);
- if (actorSess) {
-  if (!actorSess.statblockState || typeof actorSess.statblockState !== "object") {
-   actorSess.statblockState = { rechargeSpent: {}, legendaryUsed: 0, limitedSpent: {}, componentHp: {} };
-  }
-  actorSess.statblockState.legendaryUsed = nextUsed;
- }
+ const written = _gmWriteActorLegendaryRemaining(target, nextRem, max, opts);
  return {
   ok: true,
   encounter: next,
   combatantId: target.id,
   spent: amount,
-  remaining: nextRem,
-  legendaryUsed: nextUsed,
-  max
+  remaining: written.remaining,
+  legendaryUsed: written.used,
+  max: written.max
  };
 }
 function setGmCombatantReactionPure(encounter, combatantId, used, opts = {}) {
@@ -1561,14 +1590,17 @@ function setGmSquadInitiative(squadId, initiative, opts = {}) {
 function spendGmCombatantLegendaryAction(combatantId, cost = 1, opts = {}) {
  const enc = _gmEngineResolveEncounter(opts.encounterId || null);
  if (!enc || typeof transactGmEncounter !== "function") return null;
- const preview = spendGmLegendaryActionPure(enc, combatantId, cost);
+ const previewOpts = Object.assign({}, _gmDryRunOpts(opts), { dryRun: true });
+ const preview = spendGmLegendaryActionPure(enc, combatantId, cost, previewOpts);
  if (!preview.ok) return preview;
+ const execOpts = Object.assign({}, opts, { dryRun: false });
  let result = null;
  const target = enc.combatants.find(c => c.id === combatantId);
  transactGmEncounter(opts.label || ("Spend Legendary Action (" + (target?.name || "Combatant") + ")"), draft => {
-  result = spendGmLegendaryActionPure(draft, combatantId, cost);
+  result = spendGmLegendaryActionPure(draft, combatantId, cost, execOpts);
   return result.encounter;
  }, opts);
+ _gmPersistLinkedSlotsIfNeeded(opts);
  return result;
 }
 function setGmCombatantReactionUsed(combatantId, used, opts = {}) {
@@ -4245,13 +4277,9 @@ function _buildGmActorEvalContextUncached(combatant, encounter = null, opts = {}
      if (rv) session.statblockState.rechargeSpent[rk] = true;
     }
    }
-   const legMaxSync = Math.max(
-    0,
-    _gmEngineInt(combatant.legendaryActionsMax, _gmEngineInt(statblock.legendary?.count, 0))
-   );
-   if (legMaxSync > 0 && Number.isFinite(Number(combatant.legendaryActionsRemaining))) {
-    const legRemSync = Math.max(0, Math.min(legMaxSync, Math.trunc(Number(combatant.legendaryActionsRemaining))));
-    session.statblockState.legendaryUsed = Math.max(0, legMaxSync - legRemSync);
+   const legCountsSync = _gmGetLegendaryActionCounts(combatant, opts);
+   if (legCountsSync.max > 0) {
+    session.statblockState.legendaryUsed = legCountsSync.used;
    }
   } else {
    const phMaxHp = Math.max(1, _gmGetActorMaxHp(combatant, opts));
@@ -6385,11 +6413,11 @@ function _gmClassifyResourceTone(pool) {
  }
  return "blue";
 }
-function resolveGmCombatantResources(combatant, evalCtx = null) {
+function resolveGmCombatantResources(combatant, evalCtx = null, opts = {}) {
  if (!combatant || typeof combatant !== "object") {
   return { pools: [], rechargeAbilities: [] };
  }
- const ctx = evalCtx || buildGmActorEvalContext(combatant);
+ const ctx = evalCtx || buildGmActorEvalContext(combatant, null, opts);
  const { profile, session, statblock } = ctx || {};
  const rechargeAbilities = resolveGmCombatantRechargeAbilities(combatant);
  const pools = [];
@@ -6463,10 +6491,9 @@ function resolveGmCombatantResources(combatant, evalCtx = null) {
   }
   // Legendary Actions
   if (statblock.legendary && Array.isArray(statblock.legendary.actions) && statblock.legendary.actions.length) {
-   const legMax = Math.max(1, _gmEngineInt(combatant.legendaryActionsMax, _gmEngineInt(statblock.legendary.count, 3)));
-   const legRem = Number.isFinite(Number(combatant.legendaryActionsRemaining))
-    ? Math.max(0, Math.min(legMax, Math.trunc(Number(combatant.legendaryActionsRemaining))))
-    : Math.max(0, legMax - _gmEngineInt(st.legendaryUsed, 0));
+   const legCounts = _gmGetLegendaryActionCounts(combatant, opts);
+   const legMax = Math.max(1, legCounts.max || _gmEngineInt(statblock.legendary.count, 3));
+   const legRem = legCounts.max > 0 ? legCounts.remaining : Math.max(0, legMax - _gmEngineInt(st.legendaryUsed, 0));
    pushPool({ id: "statblock:legendary", label: "Legendary Actions", value: legRem, max: legMax, resetOn: "turn" });
   }
   // Limited-use traits / actions / bonusActions / reactions (X/Day, 1/SR, 1/LR, or resourcePool)
@@ -6518,16 +6545,13 @@ function resolveGmCombatantResources(combatant, evalCtx = null) {
   scanItems(statblock.reactions, "react");
  }
  // Ensure Legendary Actions pool is always present if combatant tracks legendaryActionsMax > 0
- const explicitLegMax = Math.max(0, _gmEngineInt(combatant.legendaryActionsMax, 0));
- if (explicitLegMax > 0 && !seenIds.has("statblock:legendary")) {
-  const legRem = Number.isFinite(Number(combatant.legendaryActionsRemaining))
-   ? Math.max(0, Math.min(explicitLegMax, Math.trunc(Number(combatant.legendaryActionsRemaining))))
-   : explicitLegMax;
+ const fallbackLegCounts = _gmGetLegendaryActionCounts(combatant, opts);
+ if (fallbackLegCounts.max > 0 && !seenIds.has("statblock:legendary")) {
   pushPool({
    id: "statblock:legendary",
    label: "Legendary Actions",
-   value: legRem,
-   max: explicitLegMax,
+   value: fallbackLegCounts.remaining,
+   max: fallbackLegCounts.max,
    resetOn: "turn"
   });
  }
@@ -6540,7 +6564,7 @@ function setGmCombatantResourceValuePure(encounter, combatantId, poolId, nextVal
  if (!target || !cleanId) {
   return { ok: false, reason: !target ? "combatant-not-found" : "invalid-pool-id", encounter: next };
  }
- const resolved = resolveGmCombatantResources(target);
+ const resolved = resolveGmCombatantResources(target, null, opts);
  const pool = resolved.pools.find(p => p.id === cleanId) || null;
  if (!pool) {
   return { ok: false, reason: "pool-not-found", encounter: next, combatantId: target.id, poolId: cleanId };
@@ -6575,11 +6599,7 @@ function setGmCombatantResourceValuePure(encounter, combatantId, poolId, nextVal
  } else if (cleanId === "superiority") {
   targetSess.superiorityUsed = nextSpent;
  } else if (cleanId === "statblock:legendary") {
-  if (!_gmIsStrictLinkedCombatant(target)) {
-   target.legendaryActionsMax = Math.max(_gmEngineInt(target.legendaryActionsMax, 0), pool.max);
-   target.legendaryActionsRemaining = clamped;
-  }
-  ensureSbState().legendaryUsed = nextSpent;
+  _gmWriteActorLegendaryRemaining(target, clamped, pool.max, opts);
  } else if (cleanId.startsWith("statblock:lim:")) {
   const key = cleanId.slice("statblock:lim:".length);
   ensureSbState().limitedSpent[key] = nextSpent;
@@ -6937,10 +6957,10 @@ function _gmReconcileDirectSessionMutation(draft, combatantId, actorSess, prevSn
    if (actorSess.statblockState.rechargeSpent && typeof actorSess.statblockState.rechargeSpent === "object") {
     target.rechargeSpent = _gmEngineClone(actorSess.statblockState.rechargeSpent);
    }
-   const legMax = Math.max(0, _gmEngineInt(target.legendaryActionsMax, 0));
-   if (legMax > 0 && Number.isFinite(Number(actorSess.statblockState.legendaryUsed))) {
-    const used = Math.max(0, Math.min(legMax, Math.trunc(Number(actorSess.statblockState.legendaryUsed))));
-    target.legendaryActionsRemaining = Math.max(0, legMax - used);
+   const legCounts = _gmGetLegendaryActionCounts(target, opts);
+   if (legCounts.max > 0) {
+    target.legendaryActionsMax = legCounts.max;
+    target.legendaryActionsRemaining = legCounts.remaining;
    }
   }
  }
@@ -8543,13 +8563,13 @@ function _gmApplyShortRestToCombatantInDraft(draft, target, opts = {}) {
  _gmWriteActorReactionUsed(target, false, opts);
  if (!targetStrict) {
   target.rechargeSpent = {};
-  if (target.legendaryActionsMax > 0) {
-   target.legendaryActionsRemaining = target.legendaryActionsMax;
-  }
  }
  if (targetSess && targetSess.statblockState && typeof targetSess.statblockState === "object") {
   targetSess.statblockState.rechargeSpent = {};
-  targetSess.statblockState.legendaryUsed = 0;
+ }
+ const srLegCounts = _gmGetLegendaryActionCounts(target, opts);
+ if (srLegCounts.max > 0) {
+  _gmWriteActorLegendaryRemaining(target, srLegCounts.max, srLegCounts.max, opts);
  }
  // Expire short-rest & turn-anchored effects/conditions on canonical actor.session
  const expiredConcNames = new Set();
@@ -8686,9 +8706,10 @@ function _gmApplyLongRestToCombatantInDraft(draft, target, opts = {}) {
  _gmWriteActorReactionUsed(target, false, opts);
  if (!targetStrict) {
   target.rechargeSpent = {};
-  if (target.legendaryActionsMax > 0) {
-   target.legendaryActionsRemaining = target.legendaryActionsMax;
-  }
+ }
+ const lrLegCounts = _gmGetLegendaryActionCounts(target, opts);
+ if (lrLegCounts.max > 0) {
+  _gmWriteActorLegendaryRemaining(target, lrLegCounts.max, lrLegCounts.max, opts);
  }
  // Evaluate exhaustion reduction bonus before mutating effects
  const evalCtxBefore = (target.kind === "linked-pc" || target.kind === "statblock")
@@ -8992,13 +9013,17 @@ function resetGmEncounterPure(encounter, opts = {}) {
    c.effects = [];
    _gmClearConcentrationOnObject(c);
    c.rechargeSpent = {};
-   if (c.legendaryActionsMax > 0) {
-    c.legendaryActionsRemaining = c.legendaryActionsMax;
-   }
+  }
+  const resetLegCounts = _gmGetLegendaryActionCounts(c, opts);
+  if (resetLegCounts.max > 0) {
+   _gmWriteActorLegendaryRemaining(c, resetLegCounts.max, resetLegCounts.max, opts);
   }
   if (cSess && typeof cSess === "object") {
    cSess.effects = [];
    cSess.consumableEffects = [];
+   if (cSess.statblockState && typeof cSess.statblockState === "object") {
+    cSess.statblockState.legendaryUsed = 0;
+   }
    _gmClearConcentrationOnObject(cSess);
    const resetProf = cActor?.profile || null;
    if (resetProf) {
@@ -9913,7 +9938,7 @@ function _gmResolveEffectiveDamageForOutcome(dmgSpec, rawOutcome) {
  }
  return { outcome: outcome || "full", skipped: false, effectiveRawAmount: dmgSpec.amount };
 }
-function previewGmActionOnTargetsPure(encounter, actorId, targetIds, actionSpec = {}) {
+function previewGmActionOnTargetsPure(encounter, actorId, targetIds, actionSpec = {}, opts = {}) {
  const combatants = Array.isArray(encounter?.combatants) ? encounter.combatants : [];
  const cleanActorId = String(actorId || "").trim() || null;
  const actor = cleanActorId ? (combatants.find(c => c && c.id === cleanActorId) || null) : null;
@@ -9962,7 +9987,7 @@ function previewGmActionOnTargetsPure(encounter, actorId, targetIds, actionSpec 
   const ac = resolveGmCombatantLiveAc(target, evalCtx, coverResolveOpts);
   const save = saveAbility ? resolveGmCombatantSave(target, saveAbility, evalCtx, coverResolveOpts) : null;
   const targetCover = ac.cover || resolveGmEffectiveCover(target, evalCtx, coverResolveOpts);
-  const targetLiveConc = _gmGetActorConcentration(target);
+  const targetLiveConc = _gmGetActorConcentration(target, opts);
   const concentrationSave = targetLiveConc ? resolveGmCombatantSave(target, "Constitution", evalCtx) : null;
   const defenses = _gmCollectCombatantDamageDefenses(target);
   const targetAttackModifiers = (actor && (attackBonus !== null || actionSpec?.delivery === "attack" || actionSpec?.includeTargetAttackModifiers))
@@ -9978,9 +10003,9 @@ function previewGmActionOnTargetsPure(encounter, actorId, targetIds, actionSpec 
    ? "crit"
    : rawTargetOutcome0;
   const outcomeRes = _gmResolveEffectiveDamageForOutcome(dmgSpec, rawTargetOutcome);
-  const prevHp = _gmGetActorHp(target);
-  const prevTempHp = _gmGetActorTempHp(target);
-  const maxHp = _gmGetActorMaxHp(target);
+  const prevHp = _gmGetActorHp(target, opts);
+  const prevTempHp = _gmGetActorTempHp(target, opts);
+  const maxHp = _gmGetActorMaxHp(target, opts);
   // Damage preview via canonical resolveGmDamageMitigation()
   let damagePreview = null;
   if (dmgSpec.amount > 0 || dmgSpec.damageType || dmgSpec.critAmount !== null) {
@@ -10359,15 +10384,11 @@ function _gmApplyActorSpendInDraft(draft, actorId, actorSpend, opts = {}) {
  // 4. Legendary Action spend
  const legCost = _gmEngineInt(actorSpend.legendaryCost, 0);
  if (legCost > 0) {
-  const max = Math.max(0, _gmEngineInt(actor.legendaryActionsMax, 0));
-  const rem = Math.max(0, Math.min(max, _gmEngineInt(actor.legendaryActionsRemaining, max)));
-  if (max <= 0 || rem < legCost) {
+  const legCounts = _gmGetLegendaryActionCounts(actor, opts);
+  if (legCounts.max <= 0 || legCounts.remaining < legCost) {
    return { ok: false, reason: "insufficient-legendary-actions", encounter: curEnc, spent: spentSummary, brokenPriorConcentration };
   }
-  actor.legendaryActionsRemaining = rem - legCost;
-  if (actor.session && typeof actor.session === "object" && actor.session.statblockState) {
-   actor.session.statblockState.legendaryUsed = max - actor.legendaryActionsRemaining;
-  }
+  _gmWriteActorLegendaryRemaining(actor, legCounts.remaining - legCost, legCounts.max, opts);
   spentSummary.legendarySpent = legCost;
  }
  // 5. Recharge ability spend
@@ -10919,7 +10940,8 @@ function resolveGmActionOnTargetsPure(encounter, actorId, targetIds, actionSpec 
     nonLethal: Boolean(dmgSpec.nonLethal),
     ignoreTempHp: dmgSpec.ignoreTempHp,
     skipStoppers: dmgSpec.skipStoppers,
-    activeReactionMitigation: effectiveRxMit
+    activeReactionMitigation: effectiveRxMit,
+    ...(opts.slots !== undefined ? { slots: opts.slots } : {})
    };
    if (dmgSpec.markDefeatedAtZero !== undefined) {
     dmgOpts.markDefeatedAtZero = dmgSpec.markDefeatedAtZero;
@@ -10992,11 +11014,11 @@ function resolveGmActionOnTargetsPure(encounter, actorId, targetIds, actionSpec 
    }
   }
   if (!outcomeRes.skipped && healAmount > 0) {
-   healRes = healGmCombatantPure(curEnc, cid, healAmount, { _inPlace: true });
+   healRes = healGmCombatantPure(curEnc, cid, healAmount, { _inPlace: true, ...(opts.slots !== undefined ? { slots: opts.slots } : {}) });
    if (healRes && healRes.ok) curEnc = healRes.encounter;
   }
   if (!outcomeRes.skipped && tempHpAmount > 0) {
-   tempHpRes = gainGmCombatantTempHpPure(curEnc, cid, tempHpAmount, { _inPlace: true });
+   tempHpRes = gainGmCombatantTempHpPure(curEnc, cid, tempHpAmount, { _inPlace: true, ...(opts.slots !== undefined ? { slots: opts.slots } : {}) });
    if (tempHpRes && tempHpRes.ok) {
     curEnc = tempHpRes.encounter;
     if (tempHpRes.tempHpDepletedNotice) {
@@ -11057,9 +11079,9 @@ function resolveGmActionOnTargetsPure(encounter, actorId, targetIds, actionSpec 
    combatantName: String(targetAfter.name || "Combatant"),
    outcome: outcomeRes.outcome,
    skipped: outcomeRes.skipped,
-   hp: targetAfter.hp,
-   maxHp: targetAfter.maxHp,
-   tempHp: targetAfter.tempHp,
+   hp: _gmGetActorHp(targetAfter, opts),
+   maxHp: _gmGetActorMaxHp(targetAfter, opts),
+   tempHp: _gmGetActorTempHp(targetAfter, opts),
    defeated: Boolean(targetAfter.defeated),
    reactionSpend: (reactionSpendRes && reactionSpendRes.ok) ? {
     reactionId: targetRxMit?.reactionId || "",
@@ -11207,7 +11229,10 @@ function resolveGmActionOnTargets(actorId, targetIds, actionSpec = {}, opts = {}
  const defaultLabel = actorName + ": " + actionName + targetTag;
  let result = null;
  transactGmEncounter(opts.label || defaultLabel, draft => {
-  result = resolveGmActionOnTargetsPure(draft, actorId, targetIds, actionSpec, { _inPlace: true });
+  result = resolveGmActionOnTargetsPure(draft, actorId, targetIds, actionSpec, {
+   _inPlace: true,
+   ...(opts.slots !== undefined ? { slots: opts.slots } : {})
+  });
   return result.encounter;
  }, opts);
  if (result && result.ok && Array.isArray(result.pruneResults)) {
@@ -12461,6 +12486,14 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
  if (resolvedDamageComponents.length > 0 && (minRollPerDie > 0 || minRollTotal > 0)) {
   resolvedDamageComponents[0] = Object.assign({}, resolvedDamageComponents[0], { minRollPerDie, minRollTotal });
  }
+ const isFollowUpAttack = Boolean(opts.isFollowUpAttack);
+ const followUpDepth = Number(opts.followUpDepth) || (isFollowUpAttack ? 1 : 0);
+ const followUpContext = (opts.followUpContext && typeof opts.followUpContext === "object") ? opts.followUpContext : null;
+ const followUpAttackBonusMod = isFollowUpAttack ? (Number(opts.followUpAttackBonusMod ?? followUpContext?.attackBonusMod) || 0) : 0;
+ const followUpRollMode = isFollowUpAttack ? String(opts.followUpRollMode ?? followUpContext?.rollMode ?? "").trim().toLowerCase() : "";
+ if (delivery === "attack" && effectiveAttackBonus !== null && followUpAttackBonusMod !== 0) {
+  effectiveAttackBonus += followUpAttackBonusMod;
+ }
  const baseAttackBonusDice = _gmNormalizeAttackBonusDice(ws.attackBonusDice);
  const riderAttackBonusDice = Array.isArray(riderModifiers?.attackBonusDice) ? riderModifiers.attackBonusDice.slice() : [];
  const attackBonusDice = baseAttackBonusDice.concat(riderAttackBonusDice);
@@ -12471,6 +12504,13 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
  const effectiveDisadvantageSources = (attackMeta.disadvantageSources || []).slice();
  for (const s of (riderModifiers?.advantageSources || [])) { if (s && !effectiveAdvantageSources.includes(s)) effectiveAdvantageSources.push(s); }
  for (const s of (riderModifiers?.disadvantageSources || [])) { if (s && !effectiveDisadvantageSources.includes(s)) effectiveDisadvantageSources.push(s); }
+ if (isFollowUpAttack && followUpRollMode === "advantage") {
+  const fuSrc = String(followUpContext?.sourceRiderName || "Follow-up").trim();
+  if (fuSrc && !effectiveAdvantageSources.includes(fuSrc)) effectiveAdvantageSources.push(fuSrc);
+ } else if (isFollowUpAttack && followUpRollMode === "disadvantage") {
+  const fuSrc = String(followUpContext?.sourceRiderName || "Follow-up").trim();
+  if (fuSrc && !effectiveDisadvantageSources.includes(fuSrc)) effectiveDisadvantageSources.push(fuSrc);
+ }
  let effectiveAttackMode = riderModifiers?.forgoAdvantageApplied ? "normal"
   : (effectiveAdvantageSources.length && effectiveDisadvantageSources.length) ? "normal"
   : effectiveAdvantageSources.length ? "adv"
@@ -12591,7 +12631,12 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
   activeModalAttackOptions,
   verbs,
   enhancedShotStatus,
-  isEnhancedShot: Boolean(enhancedShotStatus.active),
+  isEnhancedShot: isFollowUpAttack
+   ? (followUpContext?.preserveOriginalModifiers ? Boolean(opts.isEnhancedShotOverride ?? enhancedShotStatus.active) : false)
+   : Boolean(enhancedShotStatus.active),
+  isFollowUpAttack,
+  followUpDepth,
+  followUpContext,
   selectedTradeoffKinds: Array.from(new Set(
    activeModalAttackOptions
     .map(o => o && (o.tradeoffKind || o.kind))
@@ -20014,7 +20059,12 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
     ? ev.previewTargets.some(t => t && (t.afterHp === 0 || (Number.isFinite(t.beforeHp) && t.beforeHp > 0 && Number.isFinite(t.appliedDamage) && t.appliedDamage >= t.beforeHp)))
     : false;
   const includeKill = Boolean(st.includeKill || predictedKill);
-  const isEnhancedShot = Boolean(spec.isEnhancedShot);
+  const isFollowUpAttack = Boolean(st.isFollowUpAttack);
+  const followUpDepth = Number(st.followUpDepth) || (isFollowUpAttack ? 1 : 0);
+  const followUpContext = (st.followUpContext && typeof st.followUpContext === "object") ? st.followUpContext : null;
+  const isEnhancedShot = isFollowUpAttack
+    ? Boolean(followUpContext?.preserveOriginalModifiers && (st.isEnhancedShotOverride !== undefined && st.isEnhancedShotOverride !== null ? st.isEnhancedShotOverride : spec.isEnhancedShot))
+    : Boolean(spec.isEnhancedShot);
   const selectedTradeoffKinds = Array.isArray(spec.selectedTradeoffKinds) ? spec.selectedTradeoffKinds : [];
   const actorCombatantFlow = (st.actorId && byId.get(st.actorId)) || (ev.actorId && byId.get(ev.actorId)) || null;
   const actorEconFlow = actorCombatantFlow ? resolveGmTurnActionEconomy(actorCombatantFlow, null, { encounter }) : null;
@@ -20025,6 +20075,9 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
       (typeof actorEconFlow.bonusActionsSpent === "number" && actorEconFlow.bonusActionsSpent >= Math.max(1, Number(actorEconFlow.bonusActionsMax) || 1))
     )
   );
+  const usedSharedCadenceGroups = Array.isArray(actorCombatantFlow?.turnEconomy?.usedCadenceGroupsThisTurn)
+    ? actorCombatantFlow.turnEconomy.usedCadenceGroupsThisTurn.filter(Boolean)
+    : [];
   const legalPostRiders = [];
   const seenPostKeys = new Set();
   if (weaponRiders.all && weaponRiders.all.length > 0) {
@@ -20032,7 +20085,10 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
       for (const r of filterWeaponRidersForOutcome(weaponRiders, okKind, {
         includeKill,
         isEnhancedShot,
-        selectedTradeoffKinds
+        selectedTradeoffKinds,
+        isFollowUpAttack,
+        followUpDepth,
+        usedSharedCadenceGroups
       })) {
         if (!matchesFlowScope(r)) continue;
         const k = String(r.canonicalKey || r.id || r.name || "").trim();
@@ -20042,6 +20098,9 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
       }
     }
   }
+  const followUpRiders = isFollowUpAttack || followUpDepth >= 1
+    ? []
+    : legalPostRiders.filter(r => r && r.available !== false && Boolean(resolveFollowUpAttackSpec(r)));
   const hasOnMissRiders = Boolean(
     (Array.isArray(ev.step1Triggers) && ev.step1Triggers.length > 0) ||
     legalPostRiders.some(r => {
@@ -20061,7 +20120,7 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
     activeStep = "prepare";
   } else if (requestedStep === "prepare") {
     activeStep = "prepare";
-  } else if (requestedStep === "roll" && !skipRollStep && targetIds.length > 0) {
+  } else if (requestedStep === "roll" && !skipRollStep && (targetIds.length > 0 || isFollowUpAttack)) {
     activeStep = "roll";
   } else if (requestedStep === "resolve" && targetIds.length > 0 && (skipRollStep || (allOutcomesSelected && !skipResolveStep))) {
     activeStep = "resolve";
@@ -20103,7 +20162,9 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
   }
   const resPlan = spec.resourcePlan || null;
   const resourceBlockers = Array.isArray(resPlan?.blockers) ? resPlan.blockers : [];
-  const resourceSummaryItems = Array.isArray(resPlan?.summaryItems) ? resPlan.summaryItems : [];
+  const resourceSummaryItems = isFollowUpAttack
+    ? (Array.isArray(resPlan?.summaryItems) ? resPlan.summaryItems.filter(txt => !/\bammo\b/i.test(String(txt || ""))) : [])
+    : (Array.isArray(resPlan?.summaryItems) ? resPlan.summaryItems : []);
   const resolveSummary = hasOutcome
     ? "Committed"
     : (skipResolveStep
@@ -20164,8 +20225,8 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
   }
   let backStepId = null;
   if (!hasOutcome) {
-    if (activeStep === "resolve") backStepId = skipRollStep ? "prepare" : "roll";
-    else if (activeStep === "roll") backStepId = "prepare";
+    if (activeStep === "resolve") backStepId = skipRollStep ? (isFollowUpAttack ? "followUpOrigin" : "prepare") : "roll";
+    else if (activeStep === "roll") backStepId = isFollowUpAttack ? "followUpOrigin" : "prepare";
   }
   return {
     activeStep,
@@ -20179,6 +20240,10 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
     includeKill,
     actorBonusActionUsed,
     legalPostRiders,
+    followUpRiders,
+    isFollowUpAttack,
+    followUpDepth,
+    followUpContext,
     riderModifiers: spec.riderModifiers || null,
     attackBonusDisplay: String(evalState?.guided?.step1?.attack?.display || spec.attackBonusDisplay || ""),
     attackBonusDice: Array.isArray(spec.attackBonusDice) ? spec.attackBonusDice : [],
@@ -20196,6 +20261,69 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
     canGoBack: Boolean(backStepId),
     backStepId
   };
+}
+
+function buildGmFollowUpActorSpend(rider, spend, spec = null) {
+  const actorSpend = {};
+  const sp = (spend && typeof spend === "object") ? spend : {};
+  const r = (rider && typeof rider === "object") ? rider : {};
+  if (sp.bonusAction) actorSpend.bonusActionByRider = true;
+  const riderSpends = [];
+  const resList = Array.isArray(sp.resourceSpends) ? sp.resourceSpends : [];
+  const cadenceGroup = String(sp.sharedCadenceGroup || r.sharedCadenceGroup || "").trim();
+  const costObj = (r.cost && typeof r.cost === "object") ? r.cost : (r.action?.cost || null);
+  for (const entry of resList) {
+    const amt = Math.max(0, Math.trunc(Number(entry?.amount) || 0));
+    if (!amt) continue;
+    riderSpends.push({
+      id: r.id || "",
+      canonicalKey: r.canonicalKey || "",
+      name: entry?.name || r.name || "Follow-up",
+      cost: costObj,
+      pool: entry?.pool || costObj?.pointPool || costObj?.pool || null,
+      amount: amt,
+      resourceId: entry?.resourceId || costObj?.resourceId || r.action?.linkedRes?.id || "",
+      consumesBonusAction: Boolean(sp.bonusAction),
+      sharedCadenceGroup: cadenceGroup
+    });
+  }
+  if (!riderSpends.length && cadenceGroup) {
+    riderSpends.push({
+      id: r.id || "",
+      canonicalKey: r.canonicalKey || "",
+      name: r.name || "Follow-up",
+      cost: costObj,
+      pool: null,
+      amount: 0,
+      resourceId: "",
+      consumesBonusAction: Boolean(sp.bonusAction),
+      sharedCadenceGroup: cadenceGroup
+    });
+  }
+  if (riderSpends.length > 0) actorSpend.riderSpends = riderSpends;
+  const ammoCost = Math.max(0, Math.trunc(Number(sp.ammoCost) || 0));
+  if (ammoCost > 0 && spec && spec.sourceKind === "weapon" && spec.itemId) {
+    const reloadCap = Number(spec.resourcePlan?.reloadCap || spec.fireModeInfo?.reloadCap || 0);
+    if (reloadCap > 0) {
+      actorSpend.weaponAmmoSpend = {
+        itemId: spec.itemId,
+        modalModeName: spec.modalModeName || "",
+        reloadCap,
+        amount: ammoCost
+      };
+    } else if (spec.resourcePlan?.perShotAmmoName) {
+      actorSpend.inventoryAmmoSpend = {
+        ammoName: spec.resourcePlan.perShotAmmoName,
+        amount: ammoCost
+      };
+    } else if (spec.isThrown && !spec.isBlaster) {
+      actorSpend.thrownWeaponSpend = {
+        itemId: spec.itemId,
+        amount: ammoCost
+      };
+    }
+  }
+  return actorSpend;
 }
 /* ============================================================================
  * Pass 7.17y.1 — Wave 2: Initiative, Surprise (SW5e RAW / 5.5e),
@@ -22316,7 +22444,13 @@ function collectGmOffTurnInterrupts(encounter, opts = {}) {
     const legRem = legCounts.remaining;
     const legIncap = isGmCombatantIncapacitated(c, opts);
     if (legMax > 0 && legRem > 0 && !legIncap && (!isActingSolo || opts.includeActing)) {
-      let sb = c.customStatblock || c.profile?.statblock || null;
+      const resolvedActor = _gmResolveActor(c, opts);
+      let sb = c.customStatblock
+        || resolvedActor?.profile?.statblock
+        || resolvedActor?.slot?.statblock
+        || resolvedActor?.slot?.character?.profile?.statblock
+        || c.profile?.statblock
+        || null;
       if (!sb && c.statblockId && typeof _gmLookupCatalogStatblockById === "function") {
         sb = _gmLookupCatalogStatblockById(c.statblockId);
       }
@@ -22346,7 +22480,8 @@ function collectGmOffTurnInterrupts(encounter, opts = {}) {
     }
     // 2. Readied Actions
     if (c.readiedAction && (c.readiedAction.trigger || c.readiedAction.actionName)) {
-      const rxEcon = resolveGmTurnActionEconomy(c, null, { encounter });
+      const rxOpts = Object.assign({}, opts, { encounter });
+      const rxEcon = resolveGmTurnActionEconomy(c, null, rxOpts);
       const canRx = Boolean(rxEcon.canReaction);
       readiedActions.push({
         combatantId: c.id,
@@ -22355,12 +22490,13 @@ function collectGmOffTurnInterrupts(encounter, opts = {}) {
         trigger: String(c.readiedAction.trigger || "When triggered"),
         actionName: String(c.readiedAction.actionName || "Readied Action"),
         canReact: canRx,
-        blockedReason: canRx ? "" : (rxEcon.reactionBlockedThisTurn ? "Maximum 1 reaction per turn (SW5e RAW)." : (_gmGetActorReactionUsed(c) ? "Reaction already used" : "Cannot take reactions"))
+        blockedReason: canRx ? "" : (rxEcon.reactionBlockedThisTurn ? "Maximum 1 reaction per turn (SW5e RAW)." : (_gmGetActorReactionUsed(c, opts) ? "Reaction already used" : "Cannot take reactions"))
       });
     }
     // 3. Ready Reactors (Quick Opportunity Attack / Reaction for non-acting ready combatants, incl. scoped special reaction pools)
     if (!isActingSolo || opts.includeActing) {
-      const rxEcon = resolveGmTurnActionEconomy(c, null, { encounter });
+      const rxOpts = Object.assign({}, opts, { encounter });
+      const rxEcon = resolveGmTurnActionEconomy(c, null, rxOpts);
       const hasGeneralRx = Boolean(rxEcon.canReaction);
       const hasSpecialRx = Boolean(rxEcon.anySpecialReactionAvailable);
       if (hasGeneralRx || hasSpecialRx) {
@@ -24389,7 +24525,7 @@ function _gmCollectActorWeaponCandidatesForDelegation(actor, evalCtx, scope) {
   }
   return matches;
 }
-function resolveGmDelegatedActionTarget(actor, encounter, entry, evalCtx = null) {
+function resolveGmDelegatedActionTarget(actor, encounter, entry, evalCtx = null, opts = {}) {
   if (!actor || !entry || typeof entry !== "object") {
     return {
       ok: false,
@@ -24406,7 +24542,7 @@ function resolveGmDelegatedActionTarget(actor, encounter, entry, evalCtx = null)
   const delegateTo = String(
     entry.delegateTo || raw.delegateTo || ag?.delegateTo || ""
   ).trim();
-  const ctx = evalCtx || buildGmActorEvalContext(actor, encounter);
+  const ctx = evalCtx || buildGmActorEvalContext(actor, encounter, opts);
   const profile = ctx?.profile || actor.profile || null;
   const session = ctx?.session || actor.session || {};
   const sb = ctx?.statblock || actor.customStatblock || profile?.statblock || null;
@@ -24671,7 +24807,7 @@ function resolveGmOffTurnActionDispatch(actor, rawAction, zone = "legendary", op
     : ((ag?.toggleEffect && ag.toggleEffect.name) ? ag.toggleEffect : null);
   const hasCombatPayload = Boolean(raw.attack || raw.save || raw.damage || raw.aoe);
   const encounter = opts.encounter || null;
-  const evalCtx = opts.evalCtx || (actor ? buildGmActorEvalContext(actor, encounter) : null);
+  const evalCtx = opts.evalCtx || (actor ? buildGmActorEvalContext(actor, encounter, opts) : null);
   // 1. Delegated (move / castPower / weaponAttack / actionName / multiattack)
   if (resolutionKind === "delegated" && delegateTo) {
     const delegation = actor
@@ -24679,7 +24815,7 @@ function resolveGmOffTurnActionDispatch(actor, rawAction, zone = "legendary", op
           name,
           zone: cleanZone,
           legendaryCost
-        }), evalCtx)
+        }), evalCtx, opts)
       : null;
     return {
       dispatchKind: "delegated",

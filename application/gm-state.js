@@ -285,7 +285,11 @@ function _gmMigrateLegacyShadowFieldsToSession(raw, targetSession) {
       }
     }
   }
-  if (Number.isFinite(Number(raw.legendaryActionsMax)) && Number.isFinite(Number(raw.legendaryActionsRemaining))) {
+  const hasCanonicalLegUsed = _gmIsPlainObj(raw.session?.statblockState)
+    && raw.session.statblockState.legendaryUsed !== undefined
+    && raw.session.statblockState.legendaryUsed !== null
+    && Number.isFinite(Number(raw.session.statblockState.legendaryUsed));
+  if (!hasCanonicalLegUsed && Number.isFinite(Number(raw.legendaryActionsMax)) && Number.isFinite(Number(raw.legendaryActionsRemaining))) {
     const legMax = Math.max(0, Math.trunc(Number(raw.legendaryActionsMax)));
     const legRem = Math.max(0, Math.min(legMax, Math.trunc(Number(raw.legendaryActionsRemaining))));
     if (legMax > 0 && legRem < legMax) {
@@ -948,6 +952,37 @@ function getCombatantLiveReactionUsed(combatant, opts = {}) {
   return Boolean(combatant?.turnEconomy?.reactionUsed ?? combatant?.reactionUsed);
 }
 
+function getCombatantLiveLegendaryActions(combatant, opts = {}) {
+  if (!_gmIsPlainObj(combatant)) return { max: 0, used: 0, remaining: 0 };
+  const actor = resolveCombatantActor(combatant, opts);
+  let sb = combatant.customStatblock
+    || actor?.profile?.statblock
+    || actor?.slot?.statblock
+    || actor?.slot?.character?.profile?.statblock
+    || null;
+  if (!sb && combatant.statblockId) {
+    sb = _gmFindCatalogStatblockById(combatant.statblockId);
+  }
+  const sbMax = _gmNormalizeInt(sb?.legendary?.count, 0, 0);
+  const rawCMax = _gmNormalizeInt(combatant.legendaryActionsMax, 0, 0);
+  const max = Math.max(0, rawCMax > 0 ? rawCMax : sbMax);
+  if (max <= 0) return { max: 0, used: 0, remaining: 0 };
+  const st = actor?.session && _gmIsPlainObj(actor.session.statblockState)
+    ? actor.session.statblockState
+    : null;
+  if (st && st.legendaryUsed !== undefined && st.legendaryUsed !== null && Number.isFinite(Number(st.legendaryUsed))) {
+    const used = Math.max(0, Math.min(max, Math.trunc(Number(st.legendaryUsed))));
+    return { max, used, remaining: max - used };
+  }
+  const hasLegacyRem = combatant.legendaryActionsRemaining !== undefined
+    && combatant.legendaryActionsRemaining !== null
+    && Number.isFinite(Number(combatant.legendaryActionsRemaining));
+  const remaining = hasLegacyRem
+    ? Math.max(0, Math.min(max, Math.trunc(Number(combatant.legendaryActionsRemaining))))
+    : max;
+  return { max, used: max - remaining, remaining };
+}
+
 function getCombatantLiveDeathSaves(combatant, opts = {}) {
   const actor = resolveCombatantActor(combatant, opts);
   if (actor?.session && _gmIsPlainObj(actor.session.death)) {
@@ -1515,7 +1550,15 @@ function normalizeGmCombatant(raw, opts = {}) {
   const hp = Number.isFinite(rawHp) ? Math.max(0, Math.min(maxHp > 0 ? maxHp : Math.max(0, Math.trunc(rawHp)), Math.trunc(rawHp))) : maxHp;
   const tempHp = _gmNormalizeInt(raw.tempHp ?? raw.session?.temp, 0, 0);
   const ac = _gmNormalizeInt(raw.ac ?? raw.placeholderStats?.ac, 10, 0);
-  const legendaryActionsMax = _gmNormalizeInt(raw.legendaryActionsMax, 0, 0);
+  const rawLegMax = _gmNormalizeInt(raw.legendaryActionsMax, 0, 0);
+  const sbLegMax = kind === "statblock"
+    ? _gmNormalizeInt(
+        raw.customStatblock?.legendary?.count ?? (raw.statblockId ? _gmFindCatalogStatblockById(raw.statblockId)?.legendary?.count : 0),
+        0,
+        0
+      )
+    : 0;
+  const legendaryActionsMax = rawLegMax > 0 ? rawLegMax : sbLegMax;
   const legendaryActionsRemaining = raw.legendaryActionsRemaining !== undefined && raw.legendaryActionsRemaining !== null
     ? _gmNormalizeInt(raw.legendaryActionsRemaining, legendaryActionsMax, 0, legendaryActionsMax)
     : legendaryActionsMax;
@@ -1547,6 +1590,13 @@ function normalizeGmCombatant(raw, opts = {}) {
       _gmMigrateLegacyShadowFieldsToSession(raw, canonicalSession);
     }
   }
+  const syncedLegendaryActionsRemaining = (canonicalSession
+    && _gmIsPlainObj(canonicalSession.statblockState)
+    && canonicalSession.statblockState.legendaryUsed !== undefined
+    && canonicalSession.statblockState.legendaryUsed !== null
+    && Number.isFinite(Number(canonicalSession.statblockState.legendaryUsed)))
+    ? Math.max(0, Math.min(legendaryActionsMax, legendaryActionsMax - Math.max(0, Math.trunc(Number(canonicalSession.statblockState.legendaryUsed)))))
+    : legendaryActionsRemaining;
 
   const placeholderStats = kind === "placeholder"
     ? {
@@ -1605,7 +1655,7 @@ function normalizeGmCombatant(raw, opts = {}) {
     conditions,
     effects,
     legendaryActionsMax,
-    legendaryActionsRemaining,
+    legendaryActionsRemaining: syncedLegendaryActionsRemaining,
     rechargeSpent,
     ...(Array.isArray(raw.rechargeAbilities) && raw.rechargeAbilities.length ? { rechargeAbilities: _gmClone(raw.rechargeAbilities) } : {}),
     ...(Array.isArray(raw.zeroHpStoppers) && raw.zeroHpStoppers.length ? { zeroHpStoppers: _gmClone(raw.zeroHpStoppers) } : {}),
@@ -3315,6 +3365,7 @@ function duplicateGmCombatant(combatantId, opts = {}) {
       }
       if (_gmIsPlainObj(sess.statblockState)) {
         sess.statblockState.rechargeSpent = {};
+        sess.statblockState.legendaryUsed = 0;
       }
     };
     const isLinkedActor = copy.kind === "linked-pc" || copy.kind === "linked-companion";
@@ -3422,7 +3473,7 @@ function removeGmWave(waveId, opts = {}) {
   const enc = _resolveTargetEncounter(opts.encounterId || null);
   if (!enc || !waveId) return false;
   const target = enc.waves.find(w => w.id === waveId);
-  if (!target) return false;
+  if (!target || target.deployed) return false;
   transactGmEncounter(opts.label || ("Remove " + target.name), draft => {
     draft.waves = draft.waves.filter(w => w.id !== waveId);
     for (const sq of draft.squads) {

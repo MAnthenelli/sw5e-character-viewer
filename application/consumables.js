@@ -476,6 +476,88 @@ function useConsumableItem(itemId, options = {}) {
   });
 }
 
+function _parseConsumableDamageComponent(formula, damageType) {
+  const raw = String(formula || "").trim();
+  if (!raw) return null;
+  try {
+    const p = parseDiceFormula(raw);
+    if (!p || (!p.terms?.length && !p.bonus)) return null;
+    return {
+      count: p.count || 0,
+      die: p.die || 0,
+      bonus: p.bonus || 0,
+      ...(Array.isArray(p.terms) && p.terms.length ? { terms: p.terms } : {}),
+      damageType: String(damageType || "").trim()
+    };
+  } catch {
+    return null;
+  }
+}
+
+function _buildConsumableSaveData(spec) {
+  const ep = spec?.explosive || null;
+  const aa = spec?.areaAmmo || null;
+  const src = ep || aa;
+  if (!src || !src.saveAbility) return null;
+  const damageComponents = [];
+  if (Array.isArray(src.damageComponents) && src.damageComponents.length) {
+    for (const dc of src.damageComponents) {
+      if (!dc) continue;
+      const parsed = _parseConsumableDamageComponent(dc.formula, dc.damageType);
+      if (parsed) damageComponents.push(parsed);
+    }
+  } else if (src.damage) {
+    const dmgStr = String(src.damage).trim();
+    const lastSpace = dmgStr.lastIndexOf(" ");
+    if (lastSpace > 0) {
+      const parsed = _parseConsumableDamageComponent(dmgStr.slice(0, lastSpace), dmgStr.slice(lastSpace + 1));
+      if (parsed) damageComponents.push(parsed);
+    } else {
+      const parsed = _parseConsumableDamageComponent(dmgStr, "");
+      if (parsed) damageComponents.push(parsed);
+    }
+  }
+  const hasDmg = damageComponents.length > 0;
+  const halfOnSuccess = Boolean(hasDmg && src.halfOnSuccess);
+  const riders = [];
+  const conds = [];
+  if (Array.isArray(src.conditions)) {
+    for (const c of src.conditions) {
+      if (c && String(c).trim()) conds.push(String(c).trim());
+    }
+  }
+  if (src.condition && String(src.condition).trim()) {
+    const c = String(src.condition).trim();
+    if (!conds.some(x => x.toLowerCase() === c.toLowerCase())) conds.push(c);
+  }
+  if (conds.length) {
+    riders.push({ timing: "onFailedSave", conditions: conds });
+  }
+  if (src.onFailNote && String(src.onFailNote).trim()) {
+    riders.push({ timing: "onFailedSave", note: String(src.onFailNote).trim() });
+  }
+  if (src.zeroHpEffect && String(src.zeroHpEffect).trim()) {
+    riders.push({
+      timing: (halfOnSuccess && hasDmg) ? "always" : "onFailedSave",
+      note: "At 0 HP: " + String(src.zeroHpEffect).trim()
+    });
+  }
+  if (src.areaHazard && String(src.areaHazard).trim()) {
+    riders.push({ timing: "always", note: String(src.areaHazard).trim() });
+  }
+  if (src.specialNote && String(src.specialNote).trim()) {
+    riders.push({ timing: "always", note: String(src.specialNote).trim() });
+  }
+  return {
+    saveAbility: String(src.saveAbility).trim(),
+    damageComponents,
+    hasDmg,
+    halfOnSuccess,
+    saveEffect: hasDmg ? (halfOnSuccess ? "half" : "none") : "none",
+    riders
+  };
+}
+
 function openConsumableDialog(itemId, trigger, options = {}) {
   const actor = _resolveConsumableActor(options);
   if (!actor || !actor.profile || !actor.session) return;
@@ -499,10 +581,26 @@ function openConsumableDialog(itemId, trigger, options = {}) {
   const traumakitEnhList = (spec.traumakit && consRules?.traumakitEnhancements?.length) ? consRules.traumakitEnhancements : [];
   const traumakitEnh = traumakitEnhList.find(e => e.params?.tendDice) || traumakitEnhList[0] || null;
 
-  const { dialog, form, body, field, note, confirm } = createModalFrame(item.name, trigger);
+  const { dialog, form, body: modalBody, actions, confirm } = createModalFrame(item.name, trigger, { size: "reading" });
   dialog.dataset.modalKind = "consumable";
   if (options?.fromUseAnObject) dialog.dataset.fromUseAnObject = "true";
   if (surfaceCtx && typeof bindDialogPlaySurfaceContext === "function") bindDialogPlaySurfaceContext(dialog, surfaceCtx);
+  const breadcrumbsSlot = document.createElement("div");
+  breadcrumbsSlot.hidden = true;
+  let syncSaveBreadcrumbs = null;
+  const body = document.createElement("div");
+  body.className = "modalFormFields";
+  const step23Slot = document.createElement("div");
+  step23Slot.className = "modalFormFields";
+  step23Slot.hidden = true;
+  modalBody.append(breadcrumbsSlot, body, step23Slot);
+  const field = (tag, label) => {
+    const wrapper = appendText(body, "label", label);
+    return appendText(wrapper, tag, "");
+  };
+  dialog.addEventListener("close", () => {
+    delete dialog.dataset.saveStep;
+  });
   confirm.textContent = spec.verb + " " + item.name;
   if (options?.fromUseAnObject) {
     const uoSlot = options.turnSlot || (spec.combat === "bonus" ? "bonus" : (spec.combat === "reaction" ? "reaction" : "action"));
@@ -559,6 +657,10 @@ function openConsumableDialog(itemId, trigger, options = {}) {
   const hasExpBonus = Boolean(expBonusUpg || (isGrenade && grenadeBonusUpg));
   const hasExpMax1 = Boolean(cEff?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "explosive" && Array.isArray(cm.maxDamageOnSaveRoll)));
   const hasExpMastery = Boolean(cEff?.attackDamageMods?.some(am => String(am.scope || "").toLowerCase() === "explosive" && am.tradeoff));
+  const hasAreaMax1 = Boolean(isCanister && cEff?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "canister" && Array.isArray(cm.maxDamageOnSaveRoll)));
+  const hasAreaMastery = Boolean(isCanister && cEff?.attackDamageMods?.some(am => String(am.scope || "").toLowerCase() === "canister" && am.tradeoff));
+  let liveSaveDc = null;
+  let liveSaveDcSource = "";
   if (spec.explosive) {
     const ep = spec.explosive;
     let throwAb = "Strength";
@@ -586,6 +688,8 @@ function openConsumableDialog(itemId, trigger, options = {}) {
         expDcSource = im.label || im.sourceName || "Universal Force DC";
       }
     }
+    liveSaveDc = effExpDc;
+    liveSaveDcSource = expDcSource;
     const deliveryLine = [
       throwFt ? ("Throw range: " + throwFt + " ft (30 + 5 × " + throwAb + " mod)") : (ep.armingNote || ""),
       ep.area || "",
@@ -612,14 +716,14 @@ function openConsumableDialog(itemId, trigger, options = {}) {
     const esSource = expReactUpg?.source?.name || expBonusUpg?.source?.name || (isGrenade ? grenadeBonusUpg?.source?.name : "") || "Explosives Style";
     const esParts = [
       hasExpReact ? "Reaction on your turn (upgraded from bonus action)" : (expBonusUpg ? "Bonus action (or reaction on your turn if already a bonus action)" : (isGrenade && grenadeBonusUpg ? "Throw grenades as a bonus action" : "")),
-      (hasExpMax1 && expDealsDamage) ? "Natural 1 save = max damage" : ""
+      (hasExpMax1 && expDealsDamage) ? "1 on the d20 save = max damage" : ""
     ].filter(Boolean).join(" · ");
     if (esParts) {
       const esNote = appendText(body, "p", esSource + ": " + esParts + ".");
       esNote.className = "muted";
     }
   } else if (isExplosiveAmmo && hasExpMax1) {
-    const esAmmoNote = appendText(body, "p", "Explosives Style: Natural 1 save = max damage" + (spec?.specializedAmmo?.projectileType === "rocket" ? " (Wretched Hives rocket extension)." : "."));
+    const esAmmoNote = appendText(body, "p", "Explosives Style: 1 on the d20 save = max damage" + (spec?.specializedAmmo?.projectileType === "rocket" ? " (Wretched Hives rocket extension)." : "."));
     esAmmoNote.className = "muted";
   }
   if ((isExplosive || isExplosiveAmmo) && hasExpMastery) {
@@ -651,7 +755,7 @@ function openConsumableDialog(itemId, trigger, options = {}) {
     }
   }
   if (isCanister && cEff?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "canister" && Array.isArray(cm.maxDamageOnSaveRoll))) {
-    const asNote = appendText(body, "p", "Area Style: Natural 1 save = max damage · Bonus action to force a repeat save on success.");
+    const asNote = appendText(body, "p", "Area Style: 1 on the d20 save = max damage · Bonus action to force a repeat save on success.");
     asNote.className = "muted";
   }
   if (isCanister && cEff?.attackDamageMods?.some(am => String(am.scope || "").toLowerCase() === "canister" && am.tradeoff)) {
@@ -660,7 +764,7 @@ function openConsumableDialog(itemId, trigger, options = {}) {
     amNote.className = "muted";
   }
   if (isGunningAmmo && cEff?.critMods?.some(cm => String(cm.scope || "").toLowerCase() === "burstrapid" && Array.isArray(cm.maxDamageOnSaveRoll))) {
-    const gsNote = appendText(body, "p", "Gunning Style: Natural 1 save = max damage (Wretched Hives specialized ammunition extension).");
+    const gsNote = appendText(body, "p", "Gunning Style: 1 on the d20 save = max damage (Wretched Hives specialized ammunition extension).");
     gsNote.className = "muted";
   }
   if (isGunningAmmo && cEff?.attackDamageMods?.some(am => String(am.scope || "").toLowerCase() === "burstrapid" && am.tradeoff)) {
@@ -676,7 +780,7 @@ function openConsumableDialog(itemId, trigger, options = {}) {
     const psSource = poisonReactUpg?.source?.name || poisonBonusUpg?.source?.name || "Poisoner Style";
     const psParts = [
       hasPoisonReact ? "Reaction on your turn to apply (upgraded from bonus action)" : (hasPoisonBonus ? "Bonus action to apply (or reaction on your turn if already a bonus action)" : ""),
-      hasPoisonMax1 ? "Natural 1 save = max damage" : ""
+      hasPoisonMax1 ? "1 on the d20 save = max damage" : ""
     ].filter(Boolean).join(" · ");
     const psNote = appendText(body, "p", psSource + ": " + psParts + ".");
     psNote.className = "muted";
@@ -689,8 +793,13 @@ function openConsumableDialog(itemId, trigger, options = {}) {
   // Area ammunition combat readout + launcher proficiency check
   if (spec.areaAmmo) {
     const aa = spec.areaAmmo;
+    const baseAaDc = aa.saveDC || 14;
+    const effAaDc = hasAreaMastery ? Math.max(baseAaDc, itemDcInt) : baseAaDc;
+    const aaDcSource = (hasAreaMastery && itemDcInt > baseAaDc) ? "Area Mastery" : "";
+    liveSaveDc = effAaDc;
+    liveSaveDcSource = aaDcSource;
     const aaReadout = [
-      aa.saveDC && aa.saveAbility ? ("DC " + aa.saveDC + " " + aa.saveAbility + " save") : "",
+      aa.saveAbility ? ("DC " + effAaDc + " " + aa.saveAbility + " save" + (aaDcSource ? (" (" + aaDcSource + ")") : "")) : "",
       aa.damage ? (aa.damage + (aa.halfOnSuccess ? " (half on success)" : "")) : "",
       aa.onFailNote || "",
       aa.specialNote || "",
@@ -850,6 +959,7 @@ function openConsumableDialog(itemId, trigger, options = {}) {
         detonationHint.textContent = "Detonates immediately on impact — resolve the area saving throw and damage now.";
         confirm.textContent = spec.verb + " " + item.name;
       }
+      if (typeof syncSaveBreadcrumbs === "function") syncSaveBreadcrumbs();
     };
     for (const [val, label] of [["impact", "Impact"], ["timer", "Timer (Init " + trigInit + ")"]]) {
       const btn = appendText(detChips, "button", label);
@@ -1066,6 +1176,289 @@ function openConsumableDialog(itemId, trigger, options = {}) {
 
   syncUI();
 
+  const hasExplosiveImmediateSave = Boolean(
+    spec.explosive &&
+    spec.explosive.saveAbility &&
+    Number.isFinite(Number(spec.explosive.saveDC)) &&
+    !spec.deployableSpec
+  );
+  const hasAreaAmmoImmediateSave = Boolean(
+    spec.areaAmmo &&
+    spec.areaAmmo.saveAbility &&
+    Number.isFinite(Number(spec.areaAmmo.saveDC))
+  );
+  const isImmediateSaveFlow = () => Boolean(
+    (hasExplosiveImmediateSave && detonationMode !== "timer") ||
+    hasAreaAmmoImmediateSave
+  );
+  const saveData = (hasExplosiveImmediateSave || hasAreaAmmoImmediateSave)
+    ? _buildConsumableSaveData(spec)
+    : null;
+  const effSaveDc = Number.isFinite(Number(liveSaveDc)) ? Number(liveSaveDc) : null;
+  let committedSave = null;
+  let activeSaveOutcome = "";
+
+  const performConsumableUndo = () => {
+    if (hostAdapter && typeof hostAdapter.undo === "function") {
+      hostAdapter.undo();
+      if (typeof hostAdapter.onAfterUndo === "function") hostAdapter.onAfterUndo();
+    } else if (typeof undo === "function") {
+      undo();
+    }
+  };
+
+  const navigateSaveStep = targetStep => {
+    if (targetStep === "outcome") {
+      if (!committedSave) return;
+      activeSaveOutcome = "";
+      renderSaveOutcomeStep();
+      return;
+    }
+    if (targetStep === "configure") {
+      if (!committedSave) return;
+      performConsumableUndo();
+      committedSave = null;
+      activeSaveOutcome = "";
+      delete dialog.dataset.saveStep;
+      step23Slot.replaceChildren();
+      step23Slot.hidden = true;
+      body.hidden = false;
+      actions.hidden = false;
+      confirm.disabled = false;
+      mountConsumableBreadcrumbs("configure");
+      syncUI();
+    }
+  };
+
+  const mountConsumableBreadcrumbs = stage => {
+    if (stage === "configure" && !isImmediateSaveFlow()) {
+      breadcrumbsSlot.replaceChildren();
+      breadcrumbsSlot.hidden = true;
+      return;
+    }
+    const isOutcome = stage === "outcome";
+    const isResult = stage === "result";
+    const steps = [
+      {
+        id: "configure",
+        label: "Configure",
+        status: (isOutcome || isResult) ? "completed" : "active",
+        clickable: isOutcome || isResult
+      },
+      {
+        id: "outcome",
+        label: "Save Outcome",
+        status: isOutcome ? "active" : (isResult ? "completed" : "upcoming"),
+        clickable: isResult,
+        ...(isResult && activeSaveOutcome ? { summary: activeSaveOutcome === "success" ? "Saved" : "Failed Save" } : {})
+      },
+      {
+        id: "result",
+        label: "Resolve Result",
+        status: isResult ? "active" : "upcoming"
+      }
+    ];
+    const bcOpts = {
+      id: "consumableStepBreadcrumbs",
+      ariaLabel: "Consumable save resolution steps"
+    };
+    if (isOutcome || isResult) {
+      bcOpts.onBack = () => navigateSaveStep(isResult ? "outcome" : "configure");
+      bcOpts.onSelect = stepId => navigateSaveStep(stepId);
+    }
+    breadcrumbsSlot.replaceChildren(createStepBreadcrumbs(steps, bcOpts));
+    breadcrumbsSlot.hidden = false;
+  };
+
+  syncSaveBreadcrumbs = () => {
+    if (!committedSave) mountConsumableBreadcrumbs("configure");
+  };
+  mountConsumableBreadcrumbs("configure");
+
+  const appendConsumableSaveFooter = parent => {
+    const actRow = appendText(parent, "div", "");
+    actRow.className = "castResolvedActions";
+    const undoBtn = appendText(actRow, "button", "Undo");
+    undoBtn.type = "button";
+    undoBtn.addEventListener("click", () => navigateSaveStep("configure"));
+    const doneBtn = appendText(actRow, "button", "Done");
+    doneBtn.type = "button";
+    doneBtn.className = "primaryBtn";
+    doneBtn.addEventListener("click", () => dialog.close());
+  };
+
+  const renderSaveOutcomeStep = () => {
+    if (!saveData || !committedSave) return;
+    dialog.dataset.saveStep = "outcome";
+    body.hidden = true;
+    actions.hidden = true;
+    step23Slot.hidden = false;
+    step23Slot.replaceChildren();
+    mountConsumableBreadcrumbs("outcome");
+
+    const outSec = appendText(step23Slot, "section", "");
+    outSec.id = "consumableSaveOutcomeSection";
+    outSec.className = "weaponOutcomeSection";
+    outSec.dataset.saveOutcomePicker = "true";
+    outSec.setAttribute("aria-label", "Saving throw outcome");
+    appendText(
+      outSec,
+      "div",
+      saveData.saveAbility + " saving throw" + (effSaveDc !== null ? (" · DC " + effSaveDc) : "")
+    ).className = "weaponRiderSubhead";
+    const grp = appendText(outSec, "div", "");
+    grp.className = "weaponOutcomeGroup";
+    grp.setAttribute("role", "group");
+    grp.setAttribute("aria-label", "Choose save outcome");
+    const failBtn = appendText(grp, "button", "Failed Save");
+    failBtn.type = "button";
+    failBtn.className = "weaponOutcomeBtn";
+    failBtn.dataset.saveOutcome = "fail";
+    failBtn.addEventListener("click", () => {
+      activeSaveOutcome = "fail";
+      renderSaveResultStep();
+    });
+    const saveBtn = appendText(grp, "button", "Saved");
+    saveBtn.type = "button";
+    saveBtn.className = "weaponOutcomeBtn";
+    saveBtn.dataset.saveOutcome = "success";
+    saveBtn.addEventListener("click", () => {
+      activeSaveOutcome = "success";
+      renderSaveResultStep();
+    });
+
+    appendConsumableSaveFooter(step23Slot);
+  };
+
+  const renderSaveResultStep = () => {
+    if (!saveData || !committedSave) return;
+    dialog.dataset.saveStep = "result";
+    body.hidden = true;
+    actions.hidden = true;
+    step23Slot.hidden = false;
+    step23Slot.replaceChildren();
+    mountConsumableBreadcrumbs("result");
+
+    const liveActor = (typeof hostAdapter?.getActor === "function" ? hostAdapter.getActor() : null)
+      || _resolveConsumableActor(options)
+      || actor;
+    const resModel = buildSaveResolutionResultModel(liveActor.profile, liveActor.session, {
+      perspective: "source",
+      outcome: activeSaveOutcome,
+      ability: saveData.saveAbility,
+      dc: effSaveDc,
+      damageComponents: saveData.damageComponents,
+      saveEffect: saveData.saveEffect,
+      halfOnSuccess: saveData.halfOnSuccess,
+      riders: saveData.riders,
+      targetName: item.name,
+      featureName: item.name,
+      stateChanges: committedSave.stateChanges
+    });
+
+    const refStrip = appendText(step23Slot, "div", "");
+    refStrip.id = "consumableSaveResultSummary";
+    refStrip.className = "weaponResultSummary";
+    refStrip.setAttribute("aria-live", "polite");
+    const addCell = (key, label, value, valCls = "weaponResultValue") => {
+      const c = appendText(refStrip, "div", "");
+      c.className = "weaponResultCell";
+      c.dataset.resultCell = key;
+      appendText(c, "span", label).className = "weaponResultLabel";
+      appendText(c, "strong", value).className = valCls;
+    };
+    addCell(
+      "outcome",
+      "Outcome",
+      resModel.outcomeLabel,
+      "weaponResultValue" + (resModel.outcome === "success" ? " is-miss" : "")
+    );
+    const dcParts = [];
+    if (resModel.saveMath.effectiveDc !== null) dcParts.push("DC " + resModel.saveMath.effectiveDc);
+    if (resModel.ability) dcParts.push(resModel.ability);
+    if (liveSaveDcSource) dcParts.push("(" + liveSaveDcSource + ")");
+    if (dcParts.length) addCell("saveMath", "Save DC & Math", dcParts.join(" · "));
+    if (resModel.damage.hasDamage) {
+      const dmgParts = [];
+      if (resModel.damage.effectiveNotation) dmgParts.push(resModel.damage.effectiveNotation);
+      if (resModel.damage.multiplierLabel) dmgParts.push(resModel.damage.multiplierLabel);
+      const hasMaxOn1 = Boolean((spec.explosive && hasExpMax1) || (spec.areaAmmo && hasAreaMax1));
+      if (hasMaxOn1 && resModel.damage.multiplier > 0) dmgParts.push("1 on the d20 = max damage");
+      addCell(
+        "damage",
+        "Damage",
+        dmgParts.join(" · "),
+        "weaponResultValue" + (resModel.damage.multiplier === 0 ? " is-miss" : "")
+      );
+    }
+
+    const effectsSec = appendText(step23Slot, "section", "");
+    effectsSec.id = "consumableSaveEffects";
+    effectsSec.className = "weaponRiderSection";
+    effectsSec.setAttribute("aria-label", "Save resolution effects");
+    let renderedAny = false;
+    const riderLines = [
+      ...resModel.riders.conditions.map(c => "Condition: " + c),
+      ...resModel.riders.speedPenalties.map(sp => "Speed penalty: " + (typeof sp === "string" ? sp : (sp.label || sp.summary || String(sp)))),
+      ...resModel.riders.secondaryTargets.map(st => "Secondary target: " + (typeof st === "string" ? st : (st.label || st.summary || String(st)))),
+      ...resModel.riders.notes
+    ];
+    if (riderLines.length) {
+      renderedAny = true;
+      const remWrap = appendText(effectsSec, "div", "");
+      remWrap.className = "weaponRiderGroup";
+      appendText(remWrap, "div", "Save Effects").className = "weaponRiderSubhead";
+      for (const line of riderLines) appendText(remWrap, "p", line).className = "weaponRiderSummary";
+    }
+    const extraGrants = (resModel.grants?.all || []).filter(g => g && (g.name || g.featureName || g.title));
+    if (extraGrants.length) {
+      renderedAny = true;
+      const grp = appendText(effectsSec, "div", "");
+      grp.className = "weaponRiderGroup";
+      grp.dataset.riderGroup = "applicableGrants";
+      appendText(grp, "div", "Applicable Grants").className = "weaponRiderSubhead";
+      const listEl = appendText(grp, "div", "");
+      listEl.className = "weaponRiderList";
+      for (const g of extraGrants) {
+        const rowEl = appendText(listEl, "div", "");
+        rowEl.className = "weaponRiderRow";
+        const main = appendText(rowEl, "div", "");
+        main.className = "weaponRiderMain";
+        const gHead = appendText(main, "div", "");
+        gHead.className = "weaponRiderHead";
+        const gTitle = g.name || g.featureName || g.title || "Grant";
+        const tBtn = appendText(gHead, "button", gTitle);
+        tBtn.type = "button";
+        tBtn.className = "ruleLink weaponRiderTitle";
+        tBtn.addEventListener("click", ev => {
+          const src = g.source || { kind: "feature", name: gTitle };
+          if (openRuleElement(src, ev.currentTarget, { profile: liveActor.profile, session: liveActor.session })) return;
+          showInfo(gTitle, [["Context", "Save outcome grant"]], g.note || g.summary || "");
+        });
+        const gSummary = g.summary || g.note || "";
+        if (gSummary) appendText(main, "div", gSummary).className = "weaponRiderSummary";
+      }
+    }
+    if (!renderedAny) {
+      appendText(effectsSec, "p", "No additional save effects or downstream grants apply for this outcome.").className = "muted weaponResultHint";
+    }
+
+    if (resModel.stateChanges.length) {
+      const chSec = appendText(step23Slot, "section", "");
+      chSec.id = "consumableSaveStateChanges";
+      chSec.className = "weaponRiderSection";
+      chSec.setAttribute("aria-label", "Itemized state changes");
+      const chWrap = appendText(chSec, "div", "");
+      chWrap.className = "weaponRiderGroup";
+      appendText(chWrap, "div", "State Changes").className = "weaponRiderSubhead";
+      for (const sc of resModel.stateChanges) {
+        appendText(chWrap, "p", sc.detail ? (sc.label + ": " + sc.detail) : sc.label).className = "weaponRiderSummary";
+      }
+    }
+
+    appendConsumableSaveFooter(step23Slot);
+  };
+
   form.addEventListener("submit", event => {
     event.preventDefault();
     if (confirm.disabled) return;
@@ -1077,7 +1470,6 @@ function openConsumableDialog(itemId, trigger, options = {}) {
     if (applyDirectHealing && (spec.hitDieHealing || (spec.traumakit && traumakitMode === "tend")) && !Number.isFinite(healing)) return;
     const selectedOpt = targetOptions.find(o => o.value === targetVal);
     const targetLabel = recipientInput.value.trim() || selectedOpt?.label || "Another creature";
-    dialog.close();
     const useOpts = {
       target: isSelf ? "self" : "other",
       targetCombatantId: selectedOpt?.combatantId || "",
@@ -1096,6 +1488,47 @@ function openConsumableDialog(itemId, trigger, options = {}) {
       ...(options?.fromUseAnObject ? { fromUseAnObject: true } : {}),
       ...(options?.turnSlot ? { turnSlot: options.turnSlot } : {})
     };
+    if (isImmediateSaveFlow() && saveData) {
+      const preActor = (typeof hostAdapter?.getActor === "function" ? hostAdapter.getActor() : null)
+        || _resolveConsumableActor(options)
+        || actor;
+      const preItem = (preActor.session?.equipped || []).find(entry => entry.id === itemId) || item;
+      const preQty = Number(preItem.quantity) || 1;
+      const preUsesInfo = consumableUsesRemaining(preItem, spec);
+      const preUses = preUsesInfo ? preUsesInfo.current : (spec.maxUses || 1);
+      const maxUses = preUsesInfo ? preUsesInfo.max : (spec.maxUses || 1);
+      const useCost = useOpts.useCost;
+      const shouldConsume = Boolean(useOpts.consumeInventory);
+      const effTurnSlot = useOpts.turnSlot || (options.fromUseAnObject ? (spec.combat === "bonus" ? "bonus" : (spec.combat === "reaction" ? "reaction" : "action")) : null);
+      const willSpendTurnSlot = Boolean(effTurnSlot && options.fromUseAnObject && preActor.session?.playerCombat?.active);
+
+      useConsumableItem(itemId, useOpts);
+
+      const stateChanges = [];
+      if (!shouldConsume) {
+        stateChanges.push({ label: "Inventory", detail: "Not deducted (tracking off)" });
+      } else if (maxUses > 1) {
+        const useWord = useCost === 1 ? "use" : "uses";
+        if (preUses > useCost) {
+          stateChanges.push({ label: "Inventory", detail: "−" + useCost + " " + useWord + " (" + (preUses - useCost) + "/" + maxUses + " remaining)" });
+        } else if (preQty > 1) {
+          stateChanges.push({ label: "Inventory", detail: "−" + useCost + " " + useWord + " (next unit opened, " + (preQty - 1) + " remaining)" });
+        } else {
+          stateChanges.push({ label: "Inventory", detail: "−" + useCost + " " + useWord + " (0 remaining)" });
+        }
+      } else {
+        stateChanges.push({ label: "Inventory", detail: "−1 " + item.name + " (" + Math.max(0, preQty - 1) + " remaining)" });
+      }
+      if (willSpendTurnSlot) {
+        const slotLbl = effTurnSlot === "bonus" ? "Bonus Action" : (effTurnSlot === "reaction" ? "Reaction" : "Action");
+        stateChanges.push({ label: "Turn Economy", detail: "−1 " + slotLbl });
+      }
+      committedSave = { stateChanges };
+      activeSaveOutcome = "";
+      renderSaveOutcomeStep();
+      return;
+    }
+    dialog.close();
     const needsDeployables = Boolean(spec.deployableSpec || (spec.timerDeployableSpec && detonationMode === "timer"));
     if (needsDeployables && typeof deployEquipmentObjectIfAny !== "function" && typeof ensureDeployablesLoaded === "function") {
       ensureDeployablesLoaded().then(() => useConsumableItem(itemId, useOpts), () => useConsumableItem(itemId, useOpts));

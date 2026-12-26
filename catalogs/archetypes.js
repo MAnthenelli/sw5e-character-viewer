@@ -700,7 +700,13 @@ const SW5E_ARCHETYPES = [
           "phase": "onHit",
           "weaponScope": "ranged",
           "consumesBonusAction": true,
-          "hideInBonusAction": true
+          "hideInBonusAction": true,
+          "followUpAttack": {
+            "kind": "bonusWeaponAttack",
+            "targetConstraint": "sameTargetWithin5ftAfterMove",
+            "preserveOriginalModifiers": false,
+            "consumesWeaponAmmo": false
+          }
         }
       },
       {
@@ -2200,7 +2206,13 @@ const SW5E_ARCHETYPES = [
         "weaponRider": {
           "phase": "onMiss",
           "weaponScope": "melee",
-          "hideInFreeAction": true
+          "hideInFreeAction": true,
+          "followUpAttack": {
+            "kind": "repeatAttack",
+            "targetConstraint": "differentHandWeapon",
+            "preserveOriginalModifiers": false,
+            "consumesWeaponAmmo": false
+          }
         }
       },
       {
@@ -17142,7 +17154,14 @@ const SW5E_ARCHETYPES = [
           "weaponScope": "ranged",
           "consumesBonusAction": true,
           "requiresEnhancedShot": true,
-          "hideInBonusAction": true
+          "hideInBonusAction": true,
+          "followUpAttack": {
+            "kind": "rerollNewTarget",
+            "targetConstraint": "differentTargetWithin60ft",
+            "preserveOriginalModifiers": true,
+            "consumesWeaponAmmo": false,
+            "rangeFeet": 60
+          }
         }
       },
       {
@@ -29234,6 +29253,36 @@ const SW5E_ARCHETYPES = [
         "rerollLimit": 1,
         "mustUseNew": true,
         "featureName": "Unerring Accuracy"
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Unerring Accuracy",
+        "cadence": "oncePerTurn",
+        "attackerOnly": true,
+        "ownTurnOnly": true,
+        "triggerEvent": "onMiss",
+        "triggerScope": "weapon",
+        "resolutionKind": "utility",
+        "targetScope": "self",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "when": {
+          "minLevel": 17
+        },
+        "summary": "Once on each of your turns when you miss with an attack roll using a monk weapon, you can reroll it.",
+        "weaponRider": {
+          "phase": "onMiss",
+          "weaponScope": "any",
+          "hideInFreeAction": true,
+          "followUpAttack": {
+            "kind": "rerollSameTarget",
+            "targetConstraint": "sameTarget",
+            "preserveOriginalModifiers": true,
+            "consumesWeaponAmmo": false
+          }
+        }
       }
     ],
     "source": "Player's Handbook",
@@ -35816,7 +35865,14 @@ const SW5E_ARCHETYPES = [
         "attackerOnly": true,
         "weaponRider": {
           "phase": "onMiss",
-          "weaponScope": "ranged"
+          "weaponScope": "ranged",
+          "followUpAttack": {
+            "kind": "rerollNewTarget",
+            "targetConstraint": "differentTargetWithin10ft",
+            "preserveOriginalModifiers": true,
+            "consumesWeaponAmmo": false,
+            "rangeFeet": 10
+          }
         },
         "secondaryTarget": {
           "count": 1,
@@ -37343,7 +37399,14 @@ const SW5E_ARCHETYPES = [
         "weaponRider": {
           "phase": "onMiss",
           "weaponScope": "any",
-          "hideInFreeAction": true
+          "hideInFreeAction": true,
+          "followUpAttack": {
+            "kind": "rerollSameTarget",
+            "targetConstraint": "sameTarget",
+            "preserveOriginalModifiers": true,
+            "rollMode": "advantage",
+            "consumesWeaponAmmo": false
+          }
         },
         "rollModeMod": "advantage"
       },
@@ -48208,7 +48271,13 @@ const SW5E_ARCHETYPES = [
           "weaponScope": "any",
           "consumesBonusAction": true,
           "requiresTradeoffKind": "forgoAdvantage",
-          "hideInBonusAction": false
+          "hideInBonusAction": false,
+          "followUpAttack": {
+            "kind": "bonusWeaponAttack",
+            "targetConstraint": "sameTarget",
+            "preserveOriginalModifiers": false,
+            "consumesWeaponAmmo": true
+          }
         }
       },
       {
@@ -53551,7 +53620,14 @@ const SW5E_ARCHETYPES = [
           "phase": "onHit",
           "weaponScope": "any",
           "consumesBonusAction": true,
-          "hideInBonusAction": true
+          "hideInBonusAction": true,
+          "followUpAttack": {
+            "kind": "bonusWeaponAttack",
+            "targetConstraint": "sameTargetWithin30ftTeleport",
+            "preserveOriginalModifiers": false,
+            "consumesWeaponAmmo": false,
+            "rangeFeet": 30
+          }
         }
       },
       {

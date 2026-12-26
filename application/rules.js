@@ -2845,6 +2845,11 @@ function _activeEffectModifiersUncached(profile, session) {
  const senses = [];
  const rollModifiers = [];
  const tacticalNotes = [];
+ const defensiveTacticalNotes = [];
+ const pushTacticalNote = (msg, isDefensive = false) => {
+ tacticalNotes.push(msg);
+ if (isDefensive) defensiveTacticalNotes.push(msg);
+ };
  let dexSaveBonus = 0;
  let allSaveBonus = 0;
  let maxHPBonus = 0;
@@ -2882,10 +2887,10 @@ function _activeEffectModifiersUncached(profile, session) {
  }
  const auraVigorEntry = entries.find(e => e.name === "aura of vigor (guardian)")?.raw;
  if (auraVigorEntry) {
- tacticalNotes.push("Aura of Vigor (Guardian): gain +" + Math.max(1, auraVigorEntry.value || 1) + " temporary HP at start of turn");
+ pushTacticalNote("Aura of Vigor (Guardian): gain +" + Math.max(1, auraVigorEntry.value || 1) + " temporary HP at start of turn", true);
  }
  if (has("Aura of Warding")) {
- tacticalNotes.push("Aura of Warding: resistance to damage from force powers");
+ pushTacticalNote("Aura of Warding: resistance to damage from force powers", true);
  }
  const ssEntry = entries.find(e => e.name === "sharpshooter's routine")?.raw;
  if (ssEntry && ssEntry.targetScope !== "allies" && ssEntry.targetScope !== "self") {
@@ -2985,7 +2990,7 @@ function _activeEffectModifiersUncached(profile, session) {
  if (has("Adrenaline Hit")) {
  const v = valueOf("Adrenaline Hit") || 1;
  damageReduction += v;
- tacticalNotes.push("Adrenaline Hit: reduce incoming damage by " + v);
+ pushTacticalNote("Adrenaline Hit: reduce incoming damage by " + v, true);
  }
  let enhancementInjectionBonus = 0;
  const abilityCheckBonuses = {};
@@ -3010,7 +3015,7 @@ function _activeEffectModifiersUncached(profile, session) {
  }
  if (has("Defense Mark")) {
  const defRed = Math.max(1, Math.floor(Math.max(modifier(scores.Strength), modifier(scores.Constitution)) / 2));
- tacticalNotes.push("Defense Mark: reduce damage from marked target by " + defRed + " (min 1 reduction, floor 1 damage)");
+ pushTacticalNote("Defense Mark: reduce damage from marked target by " + defRed + " (min 1 reduction, floor 1 damage)", true);
  }
  if (has("Secured: Light Shield") && !equippedUnanchoredShield(session)) {
  acBonus += 1;
@@ -3199,7 +3204,7 @@ function _activeEffectModifiersUncached(profile, session) {
  if (dt) {
  if (eff.removesChosenResistance) {
  if (!isCasterTargetDebuff && !removedResistances.includes(dt)) removedResistances.push(dt);
- tacticalNotes.push(p.name + ": loses " + dt + " resistance and takes +2d6 " + dt + " damage");
+ pushTacticalNote(p.name + ": loses " + dt + " resistance and takes +2d6 " + dt + " damage", true);
  } else if (!isCasterTargetDebuff) {
  if (!resistances.includes(dt)) resistances.push(dt);
  }
@@ -3212,7 +3217,7 @@ function _activeEffectModifiersUncached(profile, session) {
  if (!ae.some(x => x.type === "sizeMod" && Number.isFinite(x.carryMultiplier))) carryingMultiplier = Math.max(carryingMultiplier, 2);
  } else if (cLow.includes("dexterity") || cLow.includes("motivator")) {
  if (!hasAdvPrim("Dexterity")) abilityCheckAdv.add("Dexterity");
- if (!ae.some(x => x.type === "combatTrait" && /falling 20 ft/i.test(x.note || ""))) tacticalNotes.push(p.name + ": no falling damage from ≤20 ft while not incapacitated");
+ if (!ae.some(x => x.type === "combatTrait" && /falling 20 ft/i.test(x.note || ""))) pushTacticalNote(p.name + ": no falling damage from ≤20 ft while not incapacitated", true);
  } else if (cLow.includes("constitution") || cLow.includes("power core")) {
  if (!hasAdvPrim("Constitution")) abilityCheckAdv.add("Constitution");
  } else if (cLow.includes("intelligence") || cLow.includes("databanks")) {
@@ -3306,6 +3311,7 @@ function _activeEffectModifiersUncached(profile, session) {
  altSpeeds, resistances, immunities, senses,
  rollModifiers, oaDisadvantage,
  tacticalNotes,
+ defensiveTacticalNotes,
  dexSaveBonus, allSaveBonus, maxHPBonus, incomingDisadvantage,
  critRangeBonus, nimanForceMelee,
  strConSaveBonus, bodyOverBother, mindOverMatter, damageReduction, attackDamageBonus, blindfightingDoubled,
@@ -4056,13 +4062,41 @@ function baseMaxHP(profile, session) {
  : 0;
  return Math.max(1, profile.hpDice + conHp + speciesHp + featHp + extraBonus + effHp + archHp + effectHp - compMaxHpPen);
 }
+const DEFENSIVE_COMBAT_TRAIT_KINDS = new Set([
+ "antiStealthAura",
+ "armorExpertProgressive",
+ "corrodedIgnore",
+ "coverReduction",
+ "coverStepUp",
+ "damageThreshold",
+ "dexCap3",
+ "evasion",
+ "flyby",
+ "guardAllyDexSaveAdv",
+ "guardNormalDamage",
+ "halfForceForcedMove",
+ "ignoreHeavyArmorStr",
+ "ignoreObtrusiveShield",
+ "incomingCritReduction",
+ "maxDexAC",
+ "monkArmorAllowed",
+ "noDisintegrate",
+ "noIncomingAdvantage",
+ "noSurprise",
+ "noUnseenAdvantage",
+ "noZeroHpUnconscious",
+ "oaDisadvantage",
+ "rageInHeavyArmor",
+ "regulatedRerollMaxDamage",
+ "sensorObscured"
+]);
 function defenseProfile(profile, session = null) {
  return _cachedFor("defenseProfile", profile, session, () => _defenseProfileUncached(profile, session));
  return _defenseProfileUncached(profile, session);
 }
 function _defenseProfileUncached(profile, session = null) {
  const passive = passiveFeatureProfile(profile, session);
- const effMods = session ? activeEffectModifiers(profile, session) : {resistances: [], immunities: [], senses: [], rollModifiers: [], tacticalNotes: []};
+ const effMods = session ? activeEffectModifiers(profile, session) : {resistances: [], immunities: [], senses: [], rollModifiers: [], tacticalNotes: [], defensiveTacticalNotes: []};
  const c = session ? conditionState(session, profile) : null;
  const resistances = [
  ...(session?.rage ? ["kinetic", "energy", ...(profile.dewback || [])] : []),
@@ -4077,14 +4111,16 @@ function _defenseProfileUncached(profile, session = null) {
  ];
  let senses = [...new Set([...passive.senses, ...effMods.senses])];
  const extraNotes = [...effMods.tacticalNotes];
+ const defNotes = [...(effMods.defensiveTacticalNotes || [])];
+ const pushNote = (n, isDefensive) => { extraNotes.push(n); if (isDefensive) defNotes.push(n); };
  if (session) {
  const tr = characterTraits(profile, session);
  const arm = armorStats(profile, session);
  if (tr.medHeavyArmorDmgReduction && arm.armor && (arm.armor.armor === "Medium" || arm.armor.armor === "Heavy") && !arm.armorNonproficient) {
- extraNotes.push("Defense Mastery: reduce weapon damage by " + tr.medHeavyArmorDmgReduction + " (min 1)");
+ pushNote("Defense Mastery: reduce weapon damage by " + tr.medHeavyArmorDmgReduction + " (min 1)", true);
  }
  if (tr.shieldBonusToDexSaves && arm.shieldBonus > 0 && !(c && c.incapacitated)) {
- extraNotes.push("Shield Mastery: +" + arm.shieldBonus + " to Dexterity saves vs powers and harmful effects");
+ pushNote("Shield Mastery: +" + arm.shieldBonus + " to Dexterity saves vs powers and harmful effects", true);
  }
  if (arm.shield && !arm.shieldAnchored && resolveCombatEffects(profile, session).weaponRules.some(wr => wr.kind === "improvisedShield")) {
  const shLabel = String(arm.shield.name || arm.shield.armor || "");
@@ -4093,7 +4129,7 @@ function _defenseProfileUncached(profile, session = null) {
  }
  for (const eq of [arm.armor, arm.shield].filter(Boolean)) {
  for (const prop of armorPropertyProfile(eq.properties).defenseSummaries) {
- extraNotes.push(eq.name + ": " + prop);
+ pushNote(eq.name + ": " + prop, true);
  }
  }
  }
@@ -4130,7 +4166,7 @@ function _defenseProfileUncached(profile, session = null) {
  if (!q) resistances.push(r.damageType);
  else {
  conditionalResistances.push(`${r.damageType} (${q})`);
- extraNotes.push(`Resistance to ${r.damageType} ${q} (${r.source})`);
+ pushNote(`Resistance to ${r.damageType} ${q} (${r.source})`, true);
  }
  }
  for (const im of defEff.immunities) {
@@ -4138,7 +4174,7 @@ function _defenseProfileUncached(profile, session = null) {
  if (!q) immunities.push(im.damageType);
  else {
  conditionalImmunities.push(`${im.damageType} (${q})`);
- extraNotes.push(`Immunity to ${im.damageType} ${q} (${im.source})`);
+ pushNote(`Immunity to ${im.damageType} ${q} (${im.source})`, true);
  }
  }
  for (const v of defEff.vulnerabilities) {
@@ -4146,7 +4182,7 @@ function _defenseProfileUncached(profile, session = null) {
  if (!q) vulnerabilities.push(v.damageType);
  else {
  conditionalVulnerabilities.push(`${v.damageType} (${q})`);
- extraNotes.push(`Vulnerability to ${v.damageType} ${q} (${v.source})`);
+ pushNote(`Vulnerability to ${v.damageType} ${q} (${v.source})`, true);
  }
  }
  const _baseSenses = defEff.senses.filter(sn => !sn.extend);
@@ -4202,7 +4238,7 @@ function _defenseProfileUncached(profile, session = null) {
  });
  }
  for (const ct of defEff.combatTraits) {
- if (ct.note) extraNotes.push(`${ct.note} (${ct.source})`);
+ if (ct.note) pushNote(`${ct.note} (${ct.source})`, DEFENSIVE_COMBAT_TRAIT_KINDS.has(ct.kind));
  }
  for (const dr of defEff.damageReductions) {
  if (dr.source === "Defense Mastery") continue;
@@ -4212,12 +4248,12 @@ function _defenseProfileUncached(profile, session = null) {
  : dr.amount;
  const drLabel = (dr.damageTypes && dr.damageTypes.length === 1 && dr.damageTypes[0] === "weapon") ? "weapon damage" : (dr.damageTypes || ["damage"]).join("/");
  const condPart = dr.condition ? (" " + dr.condition) : "";
- extraNotes.push(`Reduce ${drLabel}${condPart} by ${amtVal} (min ${dr.minDamage ?? 0}) (${dr.source})`);
+ pushNote(`Reduce ${drLabel}${condPart} by ${amtVal} (min ${dr.minDamage ?? 0}) (${dr.source})`, true);
  }
  }
  for (const cn of resolveContextualNotes(profile, session, "defenses")) {
  const sameDefTitle = cn.title && (normalizeName(cn.title) === normalizeName(cn.source) || normalizeName(cn.title).startsWith(normalizeName(cn.source) + " ("));
- extraNotes.push(sameDefTitle ? `${cn.title}: ${cn.text}` : `${cn.title}: ${cn.text} (${cn.source})`);
+ pushNote(sameDefTitle ? `${cn.title}: ${cn.text}` : `${cn.title}: ${cn.text} (${cn.source})`, true);
  }
  for (const cr of resolveCastingEffects(profile, session).restrictions) {
  if (cr.note) extraNotes.push(`${cr.note} (${cr.source})`);
@@ -4226,17 +4262,17 @@ function _defenseProfileUncached(profile, session = null) {
  if (defEff) {
  for (const ci of defEff.conditionImmunities || []) {
  if (ci.mode !== "advantage") conditionImmunities.push(ci.condition);
- extraNotes.push(`${ci.mode === "advantage" ? "Advantage vs" : "Immune to"} ${ci.condition} (${ci.source})`);
+ pushNote(`${ci.mode === "advantage" ? "Advantage vs" : "Immune to"} ${ci.condition} (${ci.source})`, true);
  }
  for (const cr of defEff.conditionRules || []) {
  if (cr.mode === "disadvantage") {
- extraNotes.push(`Disadvantage vs ${(cr.conditions || [cr.condition]).join(", ")}${cr.note ? " — " + cr.note : ""} (${cr.source})`);
+ pushNote(`Disadvantage vs ${(cr.conditions || [cr.condition]).join(", ")}${cr.note ? " — " + cr.note : ""} (${cr.source})`, true);
  } else if (cr.mode === "ignore" || cr.mode === "endTrigger" || cr.mode === "note") {
- if (cr.note) extraNotes.push(`${cr.note} (${cr.source})`);
+ if (cr.note) pushNote(`${cr.note} (${cr.source})`, true);
  }
  }
  for (const br of defEff.biologyRules || []) {
- if (br.note) extraNotes.push(`${br.note} (${br.source})`);
+ if (br.note) pushNote(`${br.note} (${br.source})`, true);
  }
  }
  for (const src of resolveAttunementEffects(profile, session).sources) {
@@ -4293,6 +4329,16 @@ function _defenseProfileUncached(profile, session = null) {
  tacticalNotes: (() => {
  const out = [], seen = new Set();
  for (const n of extraNotes) {
+ const core = normalizeName(String(n || "").replace(/\s*\([^()]*\)\s*$/, ""));
+ if (!core || seen.has(core)) continue;
+ seen.add(core);
+ out.push(n);
+ }
+ return out;
+ })(),
+ defensiveNotes: (() => {
+ const out = [], seen = new Set();
+ for (const n of defNotes) {
  const core = normalizeName(String(n || "").replace(/\s*\([^()]*\)\s*$/, ""));
  if (!core || seen.has(core)) continue;
  seen.add(core);
@@ -8759,7 +8805,10 @@ function resetWeaponAttackModalFlowStateForRepeat(flowState) {
     followUpDepth: 0,
     followUpContext: null,
     followUpOrigin: null,
-    followUpSpend: null
+    followUpSpend: null,
+    rollMode: undefined,
+    attackBonusMod: 0,
+    isEnhancedShot: false
   });
   for (const key of WEAPON_ATTACK_FLOW_SET_KEYS) {
     state[key] = new Set();
@@ -9431,7 +9480,8 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  (Array.isArray(r.riders) && r.riders.some(sr => sr?.save?.ability))
  )) ||
  (Array.isArray(stats.activePoisons) && stats.activePoisons.some(p => p && (p.saveAbility || p.save?.ability || p.saveDC != null || p.dc != null))) ||
- (Array.isArray(props.outcomes) && props.outcomes.some(o => o && (o.saveAbility || o.save?.ability || o.params?.saveAbility || o.params?.save?.ability)))
+ (Array.isArray(props.outcomes) && props.outcomes.some(o => o && (o.saveAbility || o.save?.ability || o.params?.saveAbility || o.params?.save?.ability))) ||
+ Boolean(item && !item.unarmed && weaponLoadedAmmoSpec(item)?.params?.saveAbility && weaponLoadedAmmoSpec(item)?.params?.saveDC != null)
  );
  const effectiveToHitForDrt = rollsAttack
  ? ((Number(stats.toHit) || 0) - extraPenalty + step1AtkFlat)
@@ -9467,7 +9517,7 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  );
  const skipOutcomeStep = Boolean(outcomeKind === "auto");
  const skipResultStep = Boolean(
- !isSpecialMeleeMode && !hasAnyPostRollRiders && !hasPropertyOutcomes && !hasActivePoisons && !hasCritExtras && !hasDoubleRollTriggers && !hasBaseDamagePhaseGrants
+ !isSpecialMeleeMode && !hasSaveRoll && !hasAnyPostRollRiders && !hasPropertyOutcomes && !hasActivePoisons && !hasCritExtras && !hasDoubleRollTriggers && !hasBaseDamagePhaseGrants
  );
  const isThreeStep = Boolean(fs.threeStepFlow || fs.step === "outcome");
  const preOutcomeAdjustRiders = (riderBuckets.preAttack || []).filter(r => Boolean(r && r.allowPostRollBeforeOutcome));

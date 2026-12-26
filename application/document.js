@@ -2707,6 +2707,24 @@ function showInfo(name, facts, rulesText, opts = {}) {
 
 /* Lightweight non-blocking Popover for read-only math breakdowns */
 let activeMathPopover = null;
+let _mathPopoverEscapeGuard = false;
+let _mathPopoverEscapeGuardTimer = null;
+
+function _armMathPopoverEscapeGuard() {
+  _mathPopoverEscapeGuard = true;
+  if (_mathPopoverEscapeGuardTimer !== null) {
+    clearTimeout(_mathPopoverEscapeGuardTimer);
+  }
+  _mathPopoverEscapeGuardTimer = setTimeout(() => {
+    _mathPopoverEscapeGuard = false;
+    _mathPopoverEscapeGuardTimer = null;
+  }, 0);
+}
+
+function isMathPopoverEscapeGuarded() {
+  return Boolean(activeMathPopover || _mathPopoverEscapeGuard);
+}
+
 function closeMathPopover(restoreFocus = true) {
   if (!activeMathPopover) return;
   const pop = activeMathPopover;
@@ -2911,8 +2929,24 @@ function showMathPopover(trigger, title, facts, noteText = "", actions = [], for
 
 if (typeof document !== "undefined") {
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && activeMathPopover) closeMathPopover();
-  });
+    if (event.key === "Escape" && activeMathPopover) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      _armMathPopoverEscapeGuard();
+      closeMathPopover(true);
+    }
+  }, true);
+  document.addEventListener("cancel", event => {
+    if (event.target && event.target.tagName === "DIALOG" && isMathPopoverEscapeGuarded()) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (activeMathPopover) {
+        _armMathPopoverEscapeGuard();
+        closeMathPopover(true);
+      }
+    }
+  }, true);
   document.addEventListener("click", event => {
     if (!activeMathPopover) return;
     if (activeMathPopover.contains(event.target)) return;

@@ -2160,12 +2160,25 @@ function _renderWavesPanel(enc) {
       cardActions.push(stageUnitsBtn, deployBtn);
     }
 
+    const isWaveDeployed = Boolean(w.deployed);
+    if (isWaveDeployed) {
+      cardActions.push(_gmEl("span", {
+        id: "gmWaveDeployedHint-" + w.id,
+        className: "gmRosterHint",
+        "data-deployed-wave-label": w.id
+      }, "Deployed"));
+    }
+
     const delBtn = _gmEl("button", {
       type: "button",
       className: "gmMiniBtn gmDangerBtn",
-      "data-remove-wave-id": w.id
+      "data-remove-wave-id": w.id,
+      disabled: isWaveDeployed,
+      "aria-label": isWaveDeployed ? ("Remove " + w.name + " (deployed wave cannot be removed)") : null,
+      "aria-describedby": isWaveDeployed ? ("gmWaveDeployedHint-" + w.id) : null
     }, "Remove");
     delBtn.addEventListener("click", () => {
+      if (w.deployed) return;
       const nm = w.name;
       if (removeGmWave(w.id)) {
         if (_gmRosterUi.stagingWaveId === w.id) _gmRosterUi.stagingWaveId = "";
@@ -2295,7 +2308,7 @@ function _renderWavesPanel(enc) {
   return _gmEl("div", { id: "gmWavesPanel", className: "gmSubPanel" }, [
     _gmEl("div", { className: "gmSubPanelHead" }, [
       _gmEl("strong", { className: "gmSubPanelTitle" }, "Reinforcement Waves"),
-      _gmEl("span", { className: "gmTag" }, String(enc.waves.length))
+      _gmEl("span", { id: "gmWavesPanelCount", className: "gmTag" }, String(Array.isArray(enc.waves) ? enc.waves.length : 0))
     ]),
     form,
     waveCards.length
@@ -2588,13 +2601,13 @@ function renderGmRosterPane(slotEl, ctx = {}) {
     }
   });
 
-  const undeployedWaveCount = enc.waves.filter(w => !w.deployed).length;
+  const totalWaveCount = Array.isArray(enc.waves) ? enc.waves.length : 0;
   const wavesBtn = _gmEl("button", {
     type: "button",
     id: "gmToggleWavesBtn",
     className: "gmSecondaryBtn gmCompactBtn" + (_gmRosterUi.wavesOpen ? " is-selected" : ""),
     "aria-expanded": String(_gmRosterUi.wavesOpen)
-  }, undeployedWaveCount ? ("Waves (" + undeployedWaveCount + ")") : "Waves");
+  }, totalWaveCount ? ("Waves (" + totalWaveCount + ")") : "Waves");
   wavesBtn.addEventListener("click", () => {
     _gmRosterUi.wavesOpen = !_gmRosterUi.wavesOpen;
     if (typeof renderGmWorkspace === "function") renderGmWorkspace();

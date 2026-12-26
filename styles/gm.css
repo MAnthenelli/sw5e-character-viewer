@@ -989,6 +989,14 @@ button.gmOvSideBtn.is-selected {
   color: var(--panel);
 }
 
+.gmDangerBtn:disabled {
+  border-color: var(--line);
+  background: var(--control);
+  color: var(--muted);
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+
 .gmFilterPill {
   min-height: 32px;
   padding: 4px 10px;
@@ -13114,6 +13122,23 @@ tr.gmOvRow.is-gm-hidden {
   cursor: not-allowed;
 }
 
+.gmTurnControlBar .gmEconStatusPill[data-gm-econ-state="own-turn"] {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--muted) 55%, transparent);
+  background: color-mix(in srgb, var(--panel2, var(--panel)) 55%, transparent);
+  color: var(--muted);
+}
+
+.gmTurnControlBar .gmEconStatusPill[data-gm-econ-state="own-turn"] .pip.is-turn-pip {
+  opacity: 0.55;
+  color: var(--muted);
+}
+
+.gmTurnControlBar .gmEconStatusPill[data-gm-econ-state="own-turn"] .pip.is-turn-pip.is-filled .turnPipIcon > * {
+  fill: color-mix(in srgb, var(--gold) 55%, var(--muted));
+  stroke: var(--muted);
+}
+
 .gmTurnControlBar .gmEconStatusPill .pip:not(:disabled):hover,
 .gmLairTurnPanel .gmEconStatusPill .pip:not(:disabled):hover {
   transform: scale(1.12);
@@ -13655,6 +13680,38 @@ button.gmOvSideBtn:hover:not(:disabled),
 .gmFireModePill:hover:not(:disabled),
 .gmOvDefPill:hover:not(:disabled) {
   background: var(--hover);
+}
+
+/* Pass M8p.21c (S06): preserve selected tint & WCAG AA >= 4.5:1 contrast on hover across all 5 themes */
+.gmEncPill.is-selected:hover:not(:disabled),
+.gmFilterPill.is-selected:hover:not(:disabled),
+.gmHpTypeChip.is-selected:hover:not(:disabled),
+.gmHpMitBtn.is-selected:hover:not(:disabled),
+.gmOvFilterChip.is-selected:hover:not(:disabled),
+.gmInitTargetChip.is-selected:hover:not(:disabled),
+.gmCoverChip.is-selected.is-active:hover:not(:disabled),
+.gmMiniBtn.is-selected:hover:not(:disabled),
+.gmSecondaryBtn.is-selected:hover:not(:disabled),
+.gmStageViewBtn.is-selected:hover:not(:disabled),
+.gmOvSquadSelectBtn.is-selected:hover:not(:disabled),
+.gmTargetChip.is-selected:hover:not(:disabled),
+.gmTargetPickChip.is-selected:hover:not(:disabled),
+.gmImportModeBtn.is-selected:hover:not(:disabled),
+.gmTurnTriggerChoiceChip.is-selected:hover:not(:disabled),
+.gmStdModalChoiceChip.is-selected:hover:not(:disabled),
+.gmImportDecisionBtn.is-selected:hover:not(:disabled),
+.gmImportCandidateBtn.is-selected:hover:not(:disabled),
+.gmCondOptBtn.is-selected:hover:not(:disabled) {
+  border-color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 18%, var(--panel));
+  color: var(--text);
+}
+
+.gmCoverChip.is-selected.is-partial:hover:not(:disabled),
+.gmCoverChip.is-selected.is-full:hover:not(:disabled) {
+  border-color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 18%, var(--panel));
+  color: var(--text);
 }
 
 button.gmOvSideBtn:focus-visible,

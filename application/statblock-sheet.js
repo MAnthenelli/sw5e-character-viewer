@@ -646,7 +646,11 @@ function _sbBuildEffectControls(right, opts) {
     if (zoneBlocked) _sbAppendDisabledReasonPill(right, useBtn, blockReason);
     else if (noUses) _sbAppendDisabledReasonPill(right, useBtn, "No uses remaining");
     useBtn.addEventListener("click", () => {
+      const _sbCostLabel = hasLinkedRes
+        ? (linkedRes?.label || linkedRes?.name || "1 Use")
+        : (limMax > 0 ? "1 Use" : "");
       openTriggerChoiceDialog({
+        grant: _sbAg,
         ag: _sbAg,
         title: item.name,
         profile,
@@ -655,6 +659,7 @@ function _sbBuildEffectControls(right, opts) {
         zone: _sbAg?.zone || "special",
         cadence: meta.cadence || _sbAg?.cadence || "",
         grantKey: String(_sbAg?.id || normalizeName(item.name)),
+        costLabel: _sbCostLabel,
         spendFn: spendCost,
         update: (msg, fn) => _sbUpdate(_sbSurf, msg, fn)
       });

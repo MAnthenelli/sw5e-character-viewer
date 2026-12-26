@@ -1,5 +1,12 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix v2424 — v2424 (2026-12-25)
+
+- Wired unwired findMathPopoverEscapeAndInitFlushViolations() into runUiPatternParityInvariants() with 5 synthetic negative-control self-tests (tests/invariants/ui-pattern-parity.cjs).
+- Added frame.form submit + dlg close flush guards in _ensureGmInitiativeModal() so native <form method="dialog"> submit and direct dlg.close() commit unblurred inputs (application/gm-ui.js).
+- Extended m8p_22a_popover_escape_and_init_flush Chromium E2E to prove form-submit flush and .gmWaveInitInput unblurred commit on #gmWaveDeployDismissBtn click (tests/chromium/phase7-gm-reset-gate.cjs).
+- Compacted docs/pass-history.md v2423 row <= 650 chars, logged Audit Hotfix v2424, and advanced docs/pass-schedule.md Next Scheduled Pass to M8p.22b (v2424 -> v2425).
+
 ## Audit Hotfix v2399 — v2399 (2026-12-25)
 
 - Gated Step 2 form.submit in openSaveRollModalImpl() so pressing Enter cannot bypass disabled Done

@@ -158,7 +158,8 @@ function resolveGmOverviewDefenseFlags(combatant, evalCtx = null) {
       vulnerabilities: Array.isArray(sb.damageVulnerabilities) ? sb.damageVulnerabilities.slice() : [],
       conditionImmunities: Array.isArray(sb.conditionImmunities) ? sb.conditionImmunities.slice() : [],
       senses: [],
-      tacticalNotes: []
+      tacticalNotes: [],
+      defensiveNotes: []
     };
   }
 
@@ -933,7 +934,8 @@ function _gmOvOpenDefensePopover(btn, row) {
     ["Condition Immunities", _gmOvLinkList(raw.conditionImmunities || [], evalCtx, "condition")],
     ["Senses", (raw.senses || []).join(", ")]
   ];
-  const note = (raw.tacticalNotes || []).slice(0, 4).join(" ");
+  const defNotes = Array.isArray(raw.defensiveNotes) ? raw.defensiveNotes : [];
+  const note = defNotes.slice(0, 4).join(" ");
   showMathPopover(btn, row.name + " — Defenses", facts, note, [], acFormula);
 }
 

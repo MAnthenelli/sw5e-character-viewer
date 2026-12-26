@@ -11,6 +11,7 @@ const _gmOffTurnStripOpenByEncounter = {};
 const _gmPaneRenderers = Object.create(null);
 const _gmBannerAckByEncounter = Object.create(null);
 let _gmResetConfirmEncId = null;
+let _gmDemoResetConfirmEncId = null;
 const _gmRosterDrawerOpenByEncounter = Object.create(null);
 const _gmCombatLogOpenByEncounter = Object.create(null);
 const _gmQuickEditCombatantByEncounter = Object.create(null);
@@ -744,10 +745,13 @@ function _renderGmStageSummary(enc, order, actingEntry, inspectedEntry) {
     ])
   ];
 
-  if (solo.legendaryActionsMax > 0) {
+  const soloLeg = typeof getCombatantLiveLegendaryActions === "function"
+    ? getCombatantLiveLegendaryActions(solo)
+    : { max: Math.max(0, Number(solo.legendaryActionsMax) || 0), remaining: Math.max(0, Number(solo.legendaryActionsRemaining) || 0) };
+  if (soloLeg.max > 0) {
     tiles.push(_gmUiEl("div", { className: "gmStatTile" }, [
       _gmUiEl("span", { className: "gmStatLabel" }, "Legendary"),
-      _gmUiEl("span", { className: "gmStatValue" }, solo.legendaryActionsRemaining + " / " + solo.legendaryActionsMax)
+      _gmUiEl("span", { className: "gmStatValue" }, soloLeg.remaining + " / " + soloLeg.max)
     ]));
   }
 
@@ -2168,10 +2172,15 @@ function _renderGmWorkspaceInner() {
   // Pass 7.17b + 7.17o: Secondary Encounter Utilities tucked inside accessible Encounter ▾ overflow menu
   const hasCombatants = Array.isArray(enc.combatants) && enc.combatants.length > 0;
   const canResetEncounter = Boolean(hasCombatants || isStartedNow || enc.round > 0);
+  const inDemoNow = typeof isGmDemoActive === "function" && isGmDemoActive();
   if (_gmResetConfirmEncId && _gmResetConfirmEncId !== enc.id) {
     _gmResetConfirmEncId = null;
   }
+  if (!inDemoNow || (_gmDemoResetConfirmEncId && _gmDemoResetConfirmEncId !== enc.id)) {
+    _gmDemoResetConfirmEncId = null;
+  }
   const resetConfirmOpen = Boolean(canResetEncounter && _gmResetConfirmEncId === enc.id);
+  const demoResetConfirmOpen = Boolean(inDemoNow && _gmDemoResetConfirmEncId === enc.id);
 
   const shortRestAllBtn = _gmUiEl("button", {
     type: "button",
@@ -2185,6 +2194,7 @@ function _renderGmWorkspaceInner() {
     setGmEncounterMenuOpen(false);
     if (typeof shortRestGmEncounter !== "function") return;
     _gmResetConfirmEncId = null;
+    _gmDemoResetConfirmEncId = null;
     const res = shortRestGmEncounter();
     if (res && res.ok) {
       scheduleGmWorkspaceRender();
@@ -2207,6 +2217,7 @@ function _renderGmWorkspaceInner() {
     setGmEncounterMenuOpen(false);
     if (typeof longRestGmEncounter !== "function") return;
     _gmResetConfirmEncId = null;
+    _gmDemoResetConfirmEncId = null;
     const res = longRestGmEncounter();
     if (res && res.ok) {
       scheduleGmWorkspaceRender();
@@ -2262,6 +2273,7 @@ function _renderGmWorkspaceInner() {
   resetEncBtn.addEventListener("click", () => {
     setGmEncounterMenuOpen(false);
     const opening = !resetConfirmOpen;
+    _gmDemoResetConfirmEncId = null;
     _gmResetConfirmEncId = opening ? enc.id : null;
     renderGmWorkspace();
     if (opening) {
@@ -2354,6 +2366,18 @@ function _renderGmWorkspaceInner() {
   }, "Try Demo Encounter");
   demoMenuBtn.addEventListener("click", () => {
     setGmEncounterMenuOpen(false);
+    if (inDemoNow) {
+      const opening = !demoResetConfirmOpen;
+      _gmResetConfirmEncId = null;
+      _gmDemoResetConfirmEncId = opening ? enc.id : null;
+      renderGmWorkspace();
+      if (opening) {
+        document.getElementById("gmDemoResetCancelBtn")?.focus();
+      } else {
+        document.getElementById("gmEncounterMenuBtn")?.focus();
+      }
+      return;
+    }
     if (typeof launchGmDemoEncounter === "function") {
       launchGmDemoEncounter("petranaki-arena", { launchedFrom: "gm-menu", triggerEl: encounterMenuBtn });
     }
@@ -2403,6 +2427,7 @@ function _renderGmWorkspaceInner() {
     confirmResetBtn.addEventListener("click", () => {
       if (typeof resetGmEncounter !== "function") return;
       _gmResetConfirmEncId = null;
+      _gmDemoResetConfirmEncId = null;
       const res = resetGmEncounter();
       if (res && res.ok) {
         delete _gmPrepPreviewTurnKeyByEncounter[enc.id];
@@ -2432,6 +2457,44 @@ function _renderGmWorkspaceInner() {
       _gmUiEl("span", { className: "gmResetConfirmText" },
         "Reset round, turns, initiative, HP, resources, conditions, effects, defeated status, and waves?"),
       _gmUiEl("div", { className: "gmResetConfirmActions" }, [confirmResetBtn, cancelResetBtn])
+    ]);
+  }
+
+  let demoResetConfirmBar = null;
+  if (demoResetConfirmOpen) {
+    const confirmDemoResetBtn = _gmUiEl("button", {
+      type: "button",
+      id: "gmDemoResetConfirmBtn",
+      className: "gmMiniBtn gmDangerBtn is-solid"
+    }, "Reset demo");
+    confirmDemoResetBtn.addEventListener("click", () => {
+      _gmDemoResetConfirmEncId = null;
+      if (typeof resetActiveGmDemoEncounter === "function") {
+        resetActiveGmDemoEncounter();
+        _syncHostTopBarAndFeedback("Reset demo encounter.");
+      }
+    });
+
+    const cancelDemoResetBtn = _gmUiEl("button", {
+      type: "button",
+      id: "gmDemoResetCancelBtn",
+      className: "gmMiniBtn"
+    }, "Cancel");
+    cancelDemoResetBtn.addEventListener("click", () => {
+      _gmDemoResetConfirmEncId = null;
+      renderGmWorkspace();
+      document.getElementById("gmEncounterMenuBtn")?.focus();
+    });
+
+    demoResetConfirmBar = _gmUiEl("div", {
+      id: "gmDemoResetConfirmBar",
+      className: "gmResetConfirmBar",
+      role: "region",
+      "aria-label": "Confirm demo encounter reset"
+    }, [
+      _gmUiEl("span", { className: "gmResetConfirmText" },
+        "Reset the active demo encounter and discard your current demo changes?"),
+      _gmUiEl("div", { className: "gmResetConfirmActions" }, [confirmDemoResetBtn, cancelDemoResetBtn])
     ]);
   }
 
@@ -2468,9 +2531,9 @@ function _renderGmWorkspaceInner() {
     ])
   ];
   if (resetConfirmBar) headerChildren.push(resetConfirmBar);
+  if (demoResetConfirmBar) headerChildren.push(demoResetConfirmBar);
   shell.headerPanel.replaceChildren(...headerChildren);
 
-  const inDemoNow = typeof isGmDemoActive === "function" && isGmDemoActive();
   const existingDemoBanner = _gmHostEl.querySelector("#gmDemoBanner");
   if (inDemoNow) {
     _gmHostEl.dataset.gmDemoActive = "true";
@@ -2480,6 +2543,7 @@ function _renderGmWorkspaceInner() {
       className: "showcaseDemoBarBtn"
     }, "Reset Demo");
     demoResetBtn.addEventListener("click", () => {
+      _gmDemoResetConfirmEncId = null;
       if (typeof resetActiveGmDemoEncounter === "function") {
         resetActiveGmDemoEncounter();
         _syncHostTopBarAndFeedback("Reset demo encounter.");
@@ -2491,6 +2555,7 @@ function _renderGmWorkspaceInner() {
       className: "showcaseDemoBarBtn"
     }, "← Back to Showcase");
     demoBackBtn.addEventListener("click", () => {
+      _gmDemoResetConfirmEncId = null;
       if (typeof exitActiveGmDemoEncounter === "function") {
         exitActiveGmDemoEncounter({ returnToShowcase: true });
       }
@@ -2501,6 +2566,7 @@ function _renderGmWorkspaceInner() {
       className: "showcaseDemoBarBtn showcaseDemoBarBtn--primary"
     }, "Exit Demo");
     demoExitBtn.addEventListener("click", () => {
+      _gmDemoResetConfirmEncId = null;
       if (typeof exitActiveGmDemoEncounter === "function") {
         exitActiveGmDemoEncounter({ returnToShowcase: false });
       }
@@ -3575,6 +3641,7 @@ function _ensureGmEncounterImportDialog() {
     }
     _gmInspectedTurnKey = null;
     _gmResetConfirmEncId = null;
+    _gmDemoResetConfirmEncId = null;
     if (typeof clearGmStageViewOverride === "function") clearGmStageViewOverride();
     _closeModal();
     const _slotsEl = document.getElementById("characterSlotsCount");
@@ -3743,6 +3810,7 @@ function _ensureGmChainEncounterDialog() {
     if (!res || !res.ok || !res.encounter) return;
     _gmInspectedTurnKey = null;
     _gmResetConfirmEncId = null;
+    _gmDemoResetConfirmEncId = null;
     if (typeof clearGmStageViewOverride === "function") clearGmStageViewOverride();
     _closeModal();
     renderGmWorkspace();
@@ -4002,7 +4070,61 @@ function _gmCollectInitiativeModalRows(enc, surpriseRuleMode) {
   return rows;
 }
 
+function _flushGmInitInputs(rootEl = null, opts = {}) {
+  const candidates = new Set();
+  if (rootEl && typeof rootEl.querySelectorAll === "function") {
+    for (const el of rootEl.querySelectorAll(".gmInitInput, .gmWaveInitInput")) {
+      candidates.add(el);
+    }
+  }
+  if (typeof document !== "undefined") {
+    const active = document.activeElement;
+    if (active && typeof active.matches === "function" && active.matches(".gmInitInput, .gmWaveInitInput")) {
+      candidates.add(active);
+    }
+  }
+  if (!candidates.size) return false;
+  const enc = getActiveGmEncounter();
+  if (!enc) return false;
+  let committed = false;
+  for (const input of candidates) {
+    const id = input.dataset?.initInputId || input.dataset?.waveInitId ||
+      (typeof input.getAttribute === "function" ? (input.getAttribute("data-init-input-id") || input.getAttribute("data-wave-init-id")) : "");
+    if (!id) continue;
+    let kind = input.dataset?.initInputKind || input.dataset?.waveInitKind ||
+      (typeof input.getAttribute === "function" ? (input.getAttribute("data-init-input-kind") || input.getAttribute("data-wave-init-kind")) : "") || "";
+    let record = null;
+    if (kind === "squad" || (!kind && (enc.squads || []).some(s => s && s.id === id))) {
+      kind = "squad";
+      record = (enc.squads || []).find(s => s && s.id === id) || null;
+    } else {
+      kind = "combatant";
+      record = (enc.combatants || []).find(c => c && c.id === id) || null;
+    }
+    if (!record) continue;
+    const raw = String(input.value ?? "").trim();
+    const val = raw === "" ? null : Math.trunc(Number(raw));
+    if (val !== null && !Number.isFinite(val)) continue;
+    const currentVal = record.initiative === undefined ? null : record.initiative;
+    if (val !== currentVal) {
+      _gmInitModalState.lastRollsById.delete(id);
+      if (kind === "squad") {
+        setGmSquadInitiative(id, val);
+      } else {
+        setGmCombatantInitiative(id, val);
+      }
+      committed = true;
+    }
+  }
+  if (committed && !opts.skipRender) {
+    renderGmWorkspace();
+  }
+  return committed;
+}
+
 function _gmCommitStartCombatFromModal(opts = {}) {
+  const dlg = document.getElementById("gmInitiativeModal");
+  _flushGmInitInputs(dlg, { skipRender: true });
   const enc = typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null;
   if (!enc) return null;
   const spendInspirationIds = Array.from(_gmInitModalState.spendInspirationById);
@@ -4027,6 +4149,8 @@ function _gmCommitStartCombatFromModal(opts = {}) {
 
 function _closeGmInitiativeModal(opts = {}) {
   const dlg = document.getElementById("gmInitiativeModal");
+  closeMathPopover(false);
+  _flushGmInitInputs(dlg, { skipRender: Boolean(opts.skipFocusRestore) });
   if (dlg && dlg.open && typeof dlg.close === "function") {
     dlg.close();
   }
@@ -4059,14 +4183,36 @@ function _ensureGmInitiativeModal(triggerEl = null) {
   if (closeBtn) {
     closeBtn.id = "gmInitiativeCloseBtn";
     closeBtn.setAttribute("aria-label", "Close initiative setup");
+    closeBtn.addEventListener("click", () => {
+      closeMathPopover(false);
+      _flushGmInitInputs(dlg);
+    }, true);
   }
+  dlg.addEventListener("click", e => {
+    if (e.target === dlg) {
+      closeMathPopover(false);
+      _flushGmInitInputs(dlg);
+    }
+  }, true);
   frame.body.id = "gmInitiativeModalBody";
   frame.body.classList.remove("modalFormFields");
   frame.body.classList.add("gmInitBody");
   frame.actions.id = "gmInitiativeModalFooter";
   frame.actions.classList.add("gmInitFooter");
+  frame.form.addEventListener("submit", () => {
+    closeMathPopover(false);
+    _flushGmInitInputs(dlg);
+  });
+  dlg.addEventListener("close", () => {
+    closeMathPopover(false);
+    _flushGmInitInputs(dlg);
+  });
   dlg.addEventListener("cancel", e => {
     e.preventDefault();
+    if (isMathPopoverEscapeGuarded()) {
+      closeMathPopover(true);
+      return;
+    }
     _closeGmInitiativeModal();
   });
   return dlg;
@@ -4675,6 +4821,7 @@ function renderGmWaveDeployNoticeBanner(slotEl, ctx) {
       type: "number",
       className: "gmInitInput gmWaveInitInput",
       "data-wave-init-id": dr.id,
+      "data-wave-init-kind": dr.kind,
       value: dr.initiative !== null && dr.initiative !== undefined ? String(dr.initiative) : "",
       placeholder: "—",
       "aria-label": "Initiative for " + dr.name
@@ -4753,6 +4900,7 @@ function renderGmWaveDeployNoticeBanner(slotEl, ctx) {
     className: "gmSecondaryBtn gmTurnBannerAckBtn"
   }, "Dismiss");
   dismissBtn.addEventListener("click", () => {
+    _flushGmInitInputs(slotEl, { skipRender: true });
     dismissGmWaveDeployNotice(enc.id);
     renderGmWorkspace();
   });
@@ -5102,9 +5250,7 @@ function renderGmOffTurnInterruptStrip(slotEl, ctx) {
               }
               return;
             }
-            const res = typeof spendGmCombatantLegendaryAction === "function"
-              ? spendGmCombatantLegendaryAction(boss.combatantId, act.cost, { encounterId: liveEnc?.id })
-              : null;
+            const res = spendGmCombatantLegendaryAction(boss.combatantId, act.cost, { encounterId: liveEnc?.id });
             if (res && res.ok) {
               if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
               else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
@@ -5121,9 +5267,7 @@ function renderGmOffTurnInterruptStrip(slotEl, ctx) {
             "data-gm-offturn-legendary-spend": boss.combatantId
           }, "Use Legendary (1)");
           spend1Btn.addEventListener("click", () => {
-            const res = typeof spendGmCombatantLegendaryAction === "function"
-              ? spendGmCombatantLegendaryAction(boss.combatantId, 1, { encounterId: enc.id })
-              : null;
+            const res = spendGmCombatantLegendaryAction(boss.combatantId, 1, { encounterId: enc.id });
             if (res && res.ok) {
               renderGmWorkspace();
               _syncHostTopBarAndFeedback(boss.combatantName + " spent 1 Legendary Action (" + res.remaining + "/" + res.max + " left).");

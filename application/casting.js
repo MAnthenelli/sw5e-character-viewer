@@ -2810,10 +2810,26 @@ function relevantCastingNotes(profile, session, power, stats, castLevel = null) 
 function buildCastDialogFlowModel(profile, session, power, flowOpts = {}) {
  const optsIn = flowOpts && typeof flowOpts === "object" ? flowOpts : {};
  const stageRaw = String(optsIn.stage || (power ? "options" : "list"));
- const isResolved = Boolean(optsIn.resolved || stageRaw === "resolved");
- const activeStep = isResolved ? "resolved" : (stageRaw === "options" ? "configure" : (stageRaw === "roles" ? "list" : stageRaw));
  const hasRole = Boolean(optsIn.role);
  const autoSkipped = Boolean(optsIn.autoSkipped);
+ const hasGmTargetCtrl = Boolean(optsIn.hasGmTargetCtrl);
+ const hasPendingCounterCast = Boolean(optsIn.hasPendingCounterCast);
+ const gmSlotBlocked = Boolean(optsIn.gmSlotBlocked);
+ const hasSaveDelivery = Boolean(
+  power && !hasGmTargetCtrl && !optsIn.isGmCast
+  && power.combat?.delivery !== "weapon_attack"
+  && (power.combat?.delivery === "save" || Boolean(power.combat?.hasSave && power.combat?.saveAbility))
+ );
+ const isSavePower = optsIn.isSavePower !== undefined ? Boolean(optsIn.isSavePower) : hasSaveDelivery;
+ const saveOutcome = String(optsIn.saveOutcome || "").trim().toLowerCase();
+ const isResolved = Boolean(optsIn.resolved || stageRaw === "resolved" || stageRaw === "outcome" || stageRaw === "saveOutcome" || stageRaw === "result" || stageRaw === "saveResult");
+ let activeStep = stageRaw === "options" ? "configure" : (stageRaw === "roles" ? "list" : stageRaw);
+ if (isSavePower && isResolved) {
+  if (stageRaw === "result" || stageRaw === "saveResult" || (stageRaw === "resolved" && saveOutcome)) activeStep = "result";
+  else activeStep = "outcome";
+ } else if (isResolved) {
+  activeStep = "resolved";
+ }
  const preCastChoices = [];
  if (power && typeof power === "object") {
  const cStats = optsIn.casting || (profile ? castingStats(profile, session) : null);
@@ -2833,9 +2849,6 @@ function buildCastDialogFlowModel(profile, session, power, flowOpts = {}) {
  : (profile ? applicableOnCastModifiers(profile, session, power, baseStats, power.level || 0) : []);
  const hasAttachedCompanions = Boolean(Array.isArray(session?.companions) && session.companions.some(c => c && typeof c === "object"));
  const castTargetSpec = resolveCastCompanionTargetSpec(power);
- const hasGmTargetCtrl = Boolean(optsIn.hasGmTargetCtrl);
- const hasPendingCounterCast = Boolean(optsIn.hasPendingCounterCast);
- const gmSlotBlocked = Boolean(optsIn.gmSlotBlocked);
  const focusBlocked = optsIn.focusBlocked !== undefined
  ? Boolean(optsIn.focusBlocked)
  : Boolean(typeof castingFocusStatus === "function" && castingFocusStatus(profile, session, power, {
@@ -2890,9 +2903,50 @@ function buildCastDialogFlowModel(profile, session, power, flowOpts = {}) {
  ? (autoSkipped ? "Auto-skipped" : String(optsIn.configureSummary || defaultConfigureSummary))
  : String(optsIn.configureSummary || defaultConfigureSummary);
  const resolvedSummary = isResolved ? String(optsIn.resolvedSummary || "") : "";
+ const outcomeSummary = activeStep === "result"
+  ? (saveOutcome === "success" ? "Saved" : (saveOutcome === "fail" ? "Failed Save" : ""))
+  : "";
  const powerLabel = String(optsIn.powerName || power?.name || "");
  let breadcrumbs = [];
- if (hasRole) {
+ if (isSavePower) {
+  let idx = 1;
+  if (hasRole) {
+   breadcrumbs.push({
+    id: "list",
+    index: idx++,
+    label: "Power",
+    summary: activeStep === "list" ? "" : powerLabel,
+    status: activeStep === "list" ? "active" : "completed",
+    clickable: activeStep !== "list"
+   });
+  }
+  if (hasRole || activeStep !== "list") {
+   breadcrumbs.push({
+    id: "configure",
+    index: idx++,
+    label: hasRole ? "Configure" : "Configure Cast",
+    summary: activeStep === "list" ? "" : configureSummary,
+    status: activeStep === "configure" ? "active" : ((activeStep === "outcome" || activeStep === "result") ? "completed" : "upcoming"),
+    clickable: activeStep === "outcome" || activeStep === "result"
+   });
+   breadcrumbs.push({
+    id: "outcome",
+    index: idx++,
+    label: "Save Outcome",
+    summary: outcomeSummary,
+    status: activeStep === "outcome" ? "active" : (activeStep === "result" ? "completed" : "upcoming"),
+    clickable: activeStep === "result"
+   });
+   breadcrumbs.push({
+    id: "result",
+    index: idx++,
+    label: "Resolve Result",
+    summary: "",
+    status: activeStep === "result" ? "active" : "upcoming",
+    clickable: false
+   });
+  }
+ } else if (hasRole) {
  breadcrumbs = [
  {
  id: "list",
@@ -2939,13 +2993,16 @@ function buildCastDialogFlowModel(profile, session, power, flowOpts = {}) {
  }
  ];
  }
- const showBack = activeStep === "resolved" || (activeStep === "configure" && hasRole);
- const backTarget = activeStep === "resolved"
+ const showBack = activeStep === "resolved" || activeStep === "outcome" || activeStep === "result" || (activeStep === "configure" && hasRole);
+ const backTarget = activeStep === "result"
+ ? "outcome"
+ : ((activeStep === "outcome" || activeStep === "resolved")
  ? "configure"
- : (activeStep === "configure" && hasRole ? "list" : "");
+ : (activeStep === "configure" && hasRole ? "list" : ""));
  return {
  activeStep,
  hasRole,
+ isSavePower,
  preCastChoices,
  hasPreCastChoices,
  canAutoSkipConfigure,

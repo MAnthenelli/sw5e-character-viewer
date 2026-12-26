@@ -1,5 +1,11 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (v2476 -> v2477) — v2477 (2026-12-26)
+
+- Added weaponRider (phase: onTradeoff, weaponScope: melee, consumesBonusAction: true, requiresTradeoffKind: forgoProficiency, hideInBonusAction: true, followUpAttack) to Split Mastery (Double-Weapon Extra Attack) in catalogs/combat-options.js so routedBonusToWeaponModal matches Dual Wield Mastery (Extra Attack) and Snapshot Rapid Fire.
+- Added routedBonusToWeaponModal and weaponRider parity assertions for Split Mastery and Dual Wield Mastery (Extra Attack) in tests/invariants/phase8-wiring.cjs.
+- Bumped sw.js, application/state.js, docs/pass-history.md, and docs/pass-schedule.md to v2477 (next: M8p.27d v2477 -> v2478).
+
 ## Audit Hotfix (v2473 -> v2474) — v2474 (2026-12-26)
 
 - catalogs/classes.js: changed Monk Martial Arts Unarmed Strike and Flurry of Blows turnCondition.weaponScope from 'unarmed' to 'melee' so monk-weapon Attack actions satisfy turnCondition while delegateWeaponScope: 'unarmed' constrains the bonus attack.

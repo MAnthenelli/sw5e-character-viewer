@@ -3348,7 +3348,12 @@ const SW5E_ARCHETYPES = [
         "attackerOnly": true,
         "modifiesActions": [
           "Cast a Power"
-        ]
+        ],
+        "turnCondition": {
+          "anyOf": [
+            "actionForcePowerCast"
+          ]
+        }
       },
       {
         "type": "resourcePool",
@@ -17162,6 +17167,12 @@ const SW5E_ARCHETYPES = [
             "consumesWeaponAmmo": false,
             "rangeFeet": 60
           }
+        },
+        "turnCondition": {
+          "anyOf": [
+            "missedEnhancedShot"
+          ],
+          "weaponScope": "ranged"
         }
       },
       {
@@ -48287,6 +48298,12 @@ const SW5E_ARCHETYPES = [
             "preserveOriginalModifiers": false,
             "consumesWeaponAmmo": true
           }
+        },
+        "turnCondition": {
+          "anyOf": [
+            "attackTradeoffForgoAdvantage"
+          ],
+          "weaponScope": "any"
         }
       },
       {

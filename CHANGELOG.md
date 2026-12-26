@@ -1,5 +1,11 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (v2473 -> v2474) — v2474 (2026-12-26)
+
+- catalogs/classes.js: changed Monk Martial Arts Unarmed Strike and Flurry of Blows turnCondition.weaponScope from 'unarmed' to 'melee' so monk-weapon Attack actions satisfy turnCondition while delegateWeaponScope: 'unarmed' constrains the bonus attack.
+- tests/invariants/phase8-wiring.cjs: added weaponInfo positive/negative assertions for Monk Martial Arts Unarmed Strike and Flurry of Blows.
+- docs/pass-schedule.md, docs/pass-history.md, application/state.js, sw.js: synced M8P remaining pass range/count (M8p.27c2-M8p.39e, 45 Small Passes) and bumped checkpoint to v2474.
+
 ## Audit Hotfix (v2470 -> v2471) — v2471 (2026-12-26)
 
 - Deduplicated VALID_TURN_CONDITION_TOKENS/SCOPES and normalizeTurnCondition between effect-engine.js and turn-economy.js (with standalone VM fallback) and removed redundant ternary.

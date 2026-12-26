@@ -1,5 +1,14 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (v2470 -> v2471) — v2471 (2026-12-26)
+
+- Deduplicated VALID_TURN_CONDITION_TOKENS/SCOPES and normalizeTurnCondition between effect-engine.js and turn-economy.js (with standalone VM fallback) and removed redundant ternary.
+- Guarded spendActorTurnSlotPure() action branch against JS null/empty-string/false >= 0 coercion with strict finite-number check.
+- Cleared stale turnEvents on refundActorTurnSlotPure() attackForgo and action refunds returning to zero.
+- Restricted state.js compact _nTEv() normalizer to canonical 16 VALID_TURN_CONDITION_TOKENS keys.
+- Updated rules.js matchesTurnConditionWeaponScope() so empty object {} no longer matches melee scope.
+- Upgraded tests/invariants/phase8-wiring.cjs turnCondition validator to recursively scan all 12 catalogs including nested features, traits, and statblock zones.
+
 ## Audit Hotfix (v2468 -> v2469) — v2469 (2026-12-26)
 
 - Added missedVersatileTwoHanded and missedHeavyOrTwoHanded to turnEconomy.turnEvents in docs/research/conditional-bonus-attacks.md §3.2, docs/pass-schedule.md (M8p.27b), and prompt_v2469.txt for 16/16 parity with §3.1.

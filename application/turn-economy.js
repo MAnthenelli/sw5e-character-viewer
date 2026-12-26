@@ -226,6 +226,147 @@ function normalizeHelpAdvantage(raw) {
   };
 }
 
+const TURN_EVENT_KEYS = (typeof VALID_TURN_CONDITION_TOKENS !== "undefined" && Array.isArray(VALID_TURN_CONDITION_TOKENS))
+  ? VALID_TURN_CONDITION_TOKENS
+  : Object.freeze([
+      "attackActionTaken", "missedAttack", "missedEnhancedShot", "missedThrownAttack",
+      "missedVersatileTwoHanded", "missedHeavyOrTwoHanded", "critScored", "killScored",
+      "actionPowerCast", "actionForcePowerCast", "actionTechPowerCast", "weaponAttackPowerCast",
+      "dodgeTaken", "disengageTaken", "attackTradeoffForgoProficiency", "attackTradeoffForgoAdvantage"
+    ]);
+const TURN_EVENT_KEY_SET = new Set(TURN_EVENT_KEYS);
+const _TE_TURN_CONDITION_SCOPES = (typeof VALID_TURN_CONDITION_WEAPON_SCOPES !== "undefined" && Array.isArray(VALID_TURN_CONDITION_WEAPON_SCOPES))
+  ? VALID_TURN_CONDITION_WEAPON_SCOPES
+  : Object.freeze(["any", "melee", "ranged", "thrown", "unarmed"]);
+
+function createDefaultTurnEvents() {
+  const out = {};
+  for (const k of TURN_EVENT_KEYS) out[k] = false;
+  return out;
+}
+
+function normalizeTurnEvents(raw) {
+  const src = _teIsPlainObj(raw) ? raw : {};
+  const out = {};
+  for (const k of TURN_EVENT_KEYS) out[k] = Boolean(src[k]);
+  return out;
+}
+
+function _teNormalizeTurnCondition(raw) {
+  return normalizeTurnCondition(raw);
+}
+
+const TURN_EVENT_REASON_LABELS = Object.freeze({
+  attackActionTaken: "Attack action this turn",
+  missedAttack: "missed attack this turn",
+  missedEnhancedShot: "missed enhanced shot this turn",
+  missedThrownAttack: "missed thrown attack this turn",
+  missedVersatileTwoHanded: "missed two-handed versatile attack this turn",
+  missedHeavyOrTwoHanded: "missed heavy or two-handed attack this turn",
+  critScored: "critical hit this turn",
+  killScored: "reduced a target to 0 Hit Points this turn",
+  actionPowerCast: "Action power cast this turn",
+  actionForcePowerCast: "Action Force power cast this turn",
+  actionTechPowerCast: "Action Tech power cast this turn",
+  weaponAttackPowerCast: "weapon-attack power cast this turn",
+  dodgeTaken: "Dodge action this turn",
+  disengageTaken: "Disengage action this turn",
+  attackTradeoffForgoProficiency: "attack forgoing Proficiency Bonus this turn",
+  attackTradeoffForgoAdvantage: "attack forgoing advantage this turn"
+});
+
+function recordTurnEventPure(rawTurnEconomy, eventOrEvents, opts = {}) {
+  const te = opts.mutateInPlace && _teIsPlainObj(rawTurnEconomy)
+    ? Object.assign(rawTurnEconomy, normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy.reactionUsed)))
+    : normalizeTurnEconomy(rawTurnEconomy, Boolean(rawTurnEconomy?.reactionUsed));
+  const list = Array.isArray(eventOrEvents) ? eventOrEvents : [eventOrEvents];
+  const val = opts.value !== false;
+  const recorded = [];
+  const unknown = [];
+  for (const rawKey of list) {
+    const k = String(rawKey || "").trim();
+    if (!k) continue;
+    if (TURN_EVENT_KEY_SET.has(k)) {
+      te.turnEvents[k] = val;
+      recorded.push(k);
+    } else {
+      unknown.push(k);
+    }
+  }
+  return { ok: unknown.length === 0 && recorded.length > 0, recorded, unknown, turnEconomy: te };
+}
+
+function evaluateTurnCondition(turnCondition, econ = null, ctx = {}) {
+  const tc = _teNormalizeTurnCondition(turnCondition);
+  if (!tc) return { met: true, reason: "" };
+  const c = _teIsPlainObj(ctx) ? ctx : {};
+  const e = _teIsPlainObj(econ) ? econ : {};
+  if (Array.isArray(tc.invalidTokens) && tc.invalidTokens.length) {
+    return { met: false, reason: "Requires valid turn condition" };
+  }
+  if (tc.weaponScope && !_TE_TURN_CONDITION_SCOPES.includes(tc.weaponScope)) {
+    return { met: false, reason: "Requires valid weapon scope" };
+  }
+  const events = normalizeTurnEvents(e.turnEvents || c.turnEconomy?.turnEvents || e.events);
+
+  if (Array.isArray(tc.allOf) && tc.allOf.length) {
+    const missing = tc.allOf.filter(k => !events[k]);
+    if (missing.length) {
+      const labels = missing.map(k => TURN_EVENT_REASON_LABELS[k] || k);
+      return { met: false, reason: "Requires " + labels.join(" and ") };
+    }
+  }
+  if (Array.isArray(tc.anyOf) && tc.anyOf.length) {
+    const matched = tc.anyOf.some(k => Boolean(events[k]));
+    if (!matched) {
+      const labels = tc.anyOf.map(k => TURN_EVENT_REASON_LABELS[k] || k);
+      return {
+        met: false,
+        reason: labels.length === 1 ? ("Requires " + labels[0]) : ("Requires " + labels.join(" or "))
+      };
+    }
+  }
+  if (tc.requiresUnarmedEligible === true) {
+    let eligible = c.unarmedEligible !== undefined ? c.unarmedEligible : e.unarmedEligible;
+    if (eligible === undefined && c.profile) {
+      eligible = isUnarmedBonusAttackEligible(c.profile, c.session || null);
+    }
+    if (eligible === false) {
+      return { met: false, reason: "Requires unarmored and unshielded" };
+    }
+  }
+  if (tc.weaponScope && tc.weaponScope !== "any") {
+    const weaponInfo = c.weaponInfo || c.weapon || null;
+    if (weaponInfo && !matchesTurnConditionWeaponScope(weaponInfo, tc.weaponScope)) {
+      return { met: false, reason: "Requires " + tc.weaponScope + " weapon" };
+    }
+  }
+  return { met: true, reason: "" };
+}
+
+function resolveConditionalBonusAttackGrants(profile, session = null, opts = {}) {
+  const grants = resolveGrantedActions(profile, session, opts);
+  const unarmedEligible = isUnarmedBonusAttackEligible(profile, session);
+  const o = _teIsPlainObj(opts) ? opts : {};
+  const econ = o.econ || null;
+  const turnEconomy = o.turnEconomy || null;
+  const weaponInfo = o.weaponInfo || null;
+  const out = [];
+  for (const g of grants) {
+    if (!g || g.zone !== "bonus") continue;
+    if (!g.turnCondition && !g.wiredBonusAttack) continue;
+    const turnConditionResult = g.turnCondition
+      ? evaluateTurnCondition(g.turnCondition, econ, { unarmedEligible, weaponInfo, turnEconomy })
+      : { met: true, reason: "" };
+    out.push({
+      ...g,
+      isWiredBonusAttack: Boolean(g.wiredBonusAttack),
+      turnConditionResult
+    });
+  }
+  return out;
+}
+
 function createDefaultTurnEconomy(reactionUsed = false) {
   return {
     actionsSpent: 0,
@@ -257,7 +398,8 @@ function createDefaultTurnEconomy(reactionUsed = false) {
     readiedAction: null,
     helpAdvantage: null,
     freeInterruptsUsedTurn: {},
-    freeInterruptsUsedRound: {}
+    freeInterruptsUsedRound: {},
+    turnEvents: createDefaultTurnEvents()
   };
 }
 
@@ -316,7 +458,8 @@ function normalizeTurnEconomy(raw, fallbackReactionUsed = false) {
     readiedAction: normalizeReadiedAction(src.readiedAction),
     helpAdvantage: normalizeHelpAdvantage(src.helpAdvantage),
     freeInterruptsUsedTurn: cleanCountMap(src.freeInterruptsUsedTurn),
-    freeInterruptsUsedRound: cleanCountMap(src.freeInterruptsUsedRound)
+    freeInterruptsUsedRound: cleanCountMap(src.freeInterruptsUsedRound),
+    turnEvents: normalizeTurnEvents(src.turnEvents)
   };
   const specialSpent = cleanCountMap(src.specialReactionsSpentByPool);
   if (Object.keys(specialSpent).length) out.specialReactionsSpentByPool = specialSpent;
@@ -2946,7 +3089,8 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
     multiattackBranchId: multiattackState.activeBranchId,
     multiattackQuotas: _teClone(te.multiattackQuotas || {}),
     multiattackState,
-    movement
+    movement,
+    turnEvents: _teClone(te.turnEvents)
   };
 }
 
@@ -3255,11 +3399,20 @@ function spendActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
       te.attacksUsedInAction = 1;
       te.attackActionActive = attacksPerAction > 1;
     }
+    te.turnEvents.attackActionTaken = true;
   } else if (normSlot === "action") {
     te.actionsSpent += 1;
     if (opts.castLevel >= 1) {
       te.leveledActionPowerCast = true;
       te.leveledTurnPowerCast = true;
+    }
+    const _hasValidCastLevel = typeof opts.castLevel === "number" && Number.isFinite(opts.castLevel) && opts.castLevel >= 0;
+    if (opts.isPowerCast || _hasValidCastLevel) {
+      te.turnEvents.actionPowerCast = true;
+      const pt = String(opts.powerType || "").trim().toLowerCase();
+      if (pt === "force") te.turnEvents.actionForcePowerCast = true;
+      if (pt === "tech") te.turnEvents.actionTechPowerCast = true;
+      if (opts.isWeaponAttackPower) te.turnEvents.weaponAttackPowerCast = true;
     }
   } else if (normSlot === "bonusAttack") {
     if (te.bonusAttackActive && te.bonusAttacksUsed < offhandMax) {
@@ -3304,11 +3457,18 @@ function spendActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
     te.dashed = te.dashCount > 0;
   } else if (normSlot === "disengage") {
     te.disengaged = true;
+    te.turnEvents.disengageTaken = true;
   } else if (normSlot === "dodge") {
     te.dodging = true;
+    te.turnEvents.dodgeTaken = true;
   } else if (normSlot === "leveledPower") {
     te.leveledTurnPowerCast = true;
     te.leveledActionPowerCast = true;
+    te.turnEvents.actionPowerCast = true;
+    const pt = String(opts.powerType || "").trim().toLowerCase();
+    if (pt === "force") te.turnEvents.actionForcePowerCast = true;
+    if (pt === "tech") te.turnEvents.actionTechPowerCast = true;
+    if (opts.isWeaponAttackPower) te.turnEvents.weaponAttackPowerCast = true;
   } else if (normSlot === "bonusPower") {
     te.bonusPowerCast = true;
     if (opts.castLevel >= 1) te.leveledTurnPowerCast = true;
@@ -3384,6 +3544,7 @@ function refundActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
     te.attacksUsedInAction = Math.max(0, te.attacksUsedInAction - count);
     if (te.attacksUsedInAction === 0) {
       te.attackActionActive = false;
+      te.turnEvents.attackActionTaken = false;
       if (te.actionsSpent > 0) te.actionsSpent -= 1;
     } else {
       te.attackActionActive = true;
@@ -3398,6 +3559,7 @@ function refundActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
       te.attacksUsedInAction -= 1;
       if (te.attacksUsedInAction === 0) {
         te.attackActionActive = false;
+        te.turnEvents.attackActionTaken = false;
         if (te.actionsSpent > 0) te.actionsSpent -= 1;
       } else {
         te.attackActionActive = true;
@@ -3417,6 +3579,11 @@ function refundActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
       te.attacksUsedInAction = 0;
       te.attackActionActive = false;
       te.forgoneAttacks = 0;
+      te.turnEvents.attackActionTaken = false;
+      te.turnEvents.actionPowerCast = false;
+      te.turnEvents.actionForcePowerCast = false;
+      te.turnEvents.actionTechPowerCast = false;
+      te.turnEvents.weaponAttackPowerCast = false;
       te.bonusMoveFeet = Math.min(te.bonusMoveFeet, te.bonusUpgradeMoveFeet);
       te.noOpportunityAttacksMoveFeet = Math.min(te.noOpportunityAttacksMoveFeet, te.bonusUpgradeNoOaMoveFeet);
       delete te.multiattackBranchId;
@@ -3482,11 +3649,13 @@ function refundActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
   if (normSlot === "disengage") {
     if (!te.disengaged) return { ok: false, reason: "nothing-to-refund", slot: "disengage", turnEconomy: te };
     te.disengaged = false;
+    te.turnEvents.disengageTaken = false;
     return { ok: true, slot: "disengage", turnEconomy: te };
   }
   if (normSlot === "dodge") {
     if (!te.dodging) return { ok: false, reason: "nothing-to-refund", slot: "dodge", turnEconomy: te };
     te.dodging = false;
+    te.turnEvents.dodgeTaken = false;
     return { ok: true, slot: "dodge", turnEconomy: te };
   }
   if (normSlot === "lair") {
@@ -4238,6 +4407,12 @@ function evaluateGrantInitiativeApplicability(grantMeta, ctx = {}) {
         return { applicable: true, reason: "", pill: "" };
       }
       return { applicable: false, reason: "Bonus spent", pill: "" };
+    }
+    if (meta.turnCondition) {
+      const tcRes = evaluateTurnCondition(meta.turnCondition, econ || { turnEvents: te?.turnEvents }, c);
+      if (!tcRes.met) {
+        return { applicable: false, reason: tcRes.reason || "Turn condition not met", pill: tcRes.reason || "" };
+      }
     }
     return { applicable: true, reason: "", pill: "" };
   }

@@ -5551,6 +5551,30 @@ function monkMartialArtsActive(profile, session, traits = null) {
  if (eqArm && !(t.monkArmorAllowed && (t.monkArmorAllowedTiers?.size ? t.monkArmorAllowedTiers.has(eqArm.armor) : (eqArm.armor === "Light" || eqArm.armor === "Medium")))) return false;
  return true;
 }
+function isUnarmedBonusAttackEligible(profile, session, traits = null) {
+ const eqSh = session ? equippedUnanchoredShield(session) : null;
+ if (eqSh) return false;
+ if (monkMartialArtsActive(profile, session, traits)) return true;
+ const eqArm = session ? equippedRule(session, "armor") : null;
+ return !eqArm;
+}
+function matchesTurnConditionWeaponScope(weaponInfo, scope) {
+ const s = String(scope || "any").trim().toLowerCase();
+ if (!s || s === "any") return true;
+ if (!weaponInfo || typeof weaponInfo !== "object") return false;
+ if (s === "unarmed") return Boolean(weaponInfo.isUnarmed || weaponInfo.unarmed);
+ if (s === "thrown") {
+  if (weaponInfo.isThrown || weaponInfo.thrown) return true;
+  return Boolean(Array.isArray(weaponInfo.properties) && weaponPropertyProfile(weaponInfo.properties)?.thrown);
+ }
+ if (s === "ranged") return Boolean(weaponInfo.isRanged || weaponInfo.ranged || String(weaponInfo.kind || "").toLowerCase() === "ranged");
+ if (s === "melee") {
+  if (weaponInfo.isMelee || weaponInfo.melee || weaponInfo.isUnarmed || weaponInfo.unarmed || String(weaponInfo.kind || "").toLowerCase() === "melee") return true;
+  const hasWeaponSignal = Boolean(weaponInfo.name || weaponInfo.weaponName || weaponInfo.id || weaponInfo.kind || weaponInfo.category || weaponInfo.weaponType || Array.isArray(weaponInfo.properties) || weaponInfo.isRanged !== undefined || weaponInfo.ranged !== undefined);
+  return hasWeaponSignal && !weaponInfo.isRanged && !weaponInfo.ranged && String(weaponInfo.kind || "").toLowerCase() !== "ranged";
+ }
+ return false;
+}
 function isUnconditionalUnlimitedExtraDiceMod(am) {
  if (!am || !am.extraDice) return false;
  if (am.condition || am.conditionKind) return false;

@@ -5156,6 +5156,7 @@ function resolveGrantedActions(profile, session = null, opts = {}) {
  };
  const routedToCastDialog = Boolean(zone === "free" && ag.triggerEvent === "onPowerCast" && ag.castModifier && typeof ag.castModifier === "object" && !ag.toggleEffect);
  const _weaponRiderMeta = _deriveWeaponRiderMeta(ag, zone, routedToCastDialog);
+ const _normTurnCond = normalizeTurnCondition(ag.turnCondition);
  const _agTriggerActor = (typeof ag.triggerActor === "string" && VALID_TRIGGER_ACTORS.includes(ag.triggerActor.trim()))
  ? ag.triggerActor.trim()
  : null;
@@ -5327,6 +5328,10 @@ function resolveGrantedActions(profile, session = null, opts = {}) {
  : null,
  exclusiveGroup: ag.toggleEffect?.exclusiveGroup ? String(ag.toggleEffect.exclusiveGroup).trim() : null,
  movementOnlyGrant: Boolean(ag.movementOnlyGrant),
+ turnCondition: _normTurnCond,
+ wiredBonusAttack: (zone === "bonus" && ag.delegateTo === "weaponAttack")
+  ? { delegateTo: "weaponAttack", weaponScope: _normTurnCond?.weaponScope || normalizeDelegateWeaponScope(ag.delegateWeaponScope), turnCondition: _normTurnCond, routedBonusToWeaponModal: Boolean(_weaponRiderMeta.routedBonusToWeaponModal) }
+  : null,
  runtimeGate,
  grant: (function() { const sd = _resolveScaledActionGrantDamage(ag, profile, sess); return sd ? { ...ag, damage: sd } : ag; })()
  });
@@ -5498,6 +5503,47 @@ function normalizeDelegateWeaponScope(scope) {
  const s = String(scope || "").trim().toLowerCase();
  if (VALID_DELEGATE_WEAPON_SCOPES.includes(s)) return s;
  return "any";
+}
+const VALID_TURN_CONDITION_TOKENS = Object.freeze([
+ "attackActionTaken", "missedAttack", "missedEnhancedShot", "missedThrownAttack",
+ "missedVersatileTwoHanded", "missedHeavyOrTwoHanded", "critScored", "killScored",
+ "actionPowerCast", "actionForcePowerCast", "actionTechPowerCast", "weaponAttackPowerCast",
+ "dodgeTaken", "disengageTaken", "attackTradeoffForgoProficiency", "attackTradeoffForgoAdvantage"
+]);
+const _EE_TURN_EVENT_KEY_SET = new Set(VALID_TURN_CONDITION_TOKENS);
+const VALID_TURN_CONDITION_WEAPON_SCOPES = Object.freeze([
+ "any", "melee", "ranged", "thrown", "unarmed"
+]);
+function normalizeTurnCondition(raw) {
+ if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+ const out = {};
+ const invalidTokens = [];
+ const readList = list => {
+  if (!Array.isArray(list)) return null;
+  const seen = new Set();
+  const kept = [];
+  for (const item of list) {
+   const tok = String(item || "").trim();
+   if (!tok || seen.has(tok)) continue;
+   seen.add(tok);
+   if (!_EE_TURN_EVENT_KEY_SET.has(tok)) invalidTokens.push(tok);
+   kept.push(tok);
+  }
+  return kept.length ? kept : null;
+ };
+ const anyOf = readList(raw.anyOf);
+ const allOf = readList(raw.allOf);
+ if (anyOf) out.anyOf = anyOf;
+ if (allOf) out.allOf = allOf;
+ if (raw.weaponScope !== undefined && raw.weaponScope !== null && String(raw.weaponScope).trim()) {
+  const ws = String(raw.weaponScope).trim().toLowerCase();
+  out.weaponScope = ws;
+ }
+ if (typeof raw.requiresUnarmedEligible === "boolean") {
+  out.requiresUnarmedEligible = raw.requiresUnarmedEligible;
+ }
+ if (invalidTokens.length) out.invalidTokens = invalidTokens;
+ return Object.keys(out).length ? out : null;
 }
 const _STD_ACT_META = Object.freeze({
  dash: ["Dash", "self"],

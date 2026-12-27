@@ -6103,6 +6103,8 @@ function openSaveRollModalImpl(ability, opts = {}) {
   stagedPreTriggerIds: new Set(),
   committedPreTriggerIds: new Set(),
   committedPreTriggerNames: [],
+  stagedConsumableBonusIds: new Set(),
+  committedConsumableBonuses: [],
   committedInspiration: false,
   appliedPostTriggerIds: new Set(),
   appliedPostTriggerLabels: [],
@@ -6132,6 +6134,8 @@ function openSaveRollModalImpl(ability, opts = {}) {
    selectedSaveModIds: [...flowState.includedSaveModIds],
    selectedConcentrationModIds: [...flowState.includedConcModIds],
    selectedPreRollTriggerIds: [...flowState.stagedPreTriggerIds, ...flowState.committedPreTriggerIds, ...flowState.appliedPostTriggerIds],
+   selectedConsumableBonusIds: [...flowState.stagedConsumableBonusIds],
+   committedConsumableBonuses: flowState.committedConsumableBonuses,
    useInspiration: Boolean(flowState.spendInspiration || flowState.committedInspiration),
    damageTaken: (Number.isFinite(dmgNum) && dmgNum >= 0) ? dmgNum : null,
    dc: (Number.isFinite(dcNum) && dcNum > 0) ? dcNum : null
@@ -6428,6 +6432,7 @@ function openSaveRollModalImpl(ability, opts = {}) {
    flowState.committedInspiration = Boolean(popped.prevInspiration);
    flowState.committedPreTriggerIds = new Set(Array.isArray(popped.prevPreTriggerIds) ? popped.prevPreTriggerIds : []);
    flowState.committedPreTriggerNames = Array.isArray(popped.prevPreTriggerNames) ? popped.prevPreTriggerNames : [];
+   flowState.committedConsumableBonuses = Array.isArray(popped.prevCommittedConsumableBonuses) ? popped.prevCommittedConsumableBonuses : [];
   } else if (popped.kind === "concentration") {
    flowState.droppedConcentrationNames = [];
   }
@@ -6455,6 +6460,13 @@ function openSaveRollModalImpl(ability, opts = {}) {
   for (const name of flowState.committedPreTriggerNames) {
    out.push({ kind: "trigger", label: name, detail: "Pre-roll save trigger" });
   }
+  for (const cb of flowState.committedConsumableBonuses) {
+   out.push({
+    kind: "effect",
+    label: cb.label || cb.effectName,
+    detail: "Consumed (" + (cb.bonusDisplay || "") + ")" + (cb.endedConcentration ? " \u00b7 Concentration ended" : "")
+   });
+  }
   if (flowState.autoSucceedApplied) {
    out.push({ kind: "override", label: "Save override", detail: flowState.isConcentration ? "Auto-succeeded — Concentration kept" : "Auto-succeeded" });
   } else if (flowState.droppedConcentrationNames.length > 0) {
@@ -6478,7 +6490,7 @@ function openSaveRollModalImpl(ability, opts = {}) {
   return true;
  };
 
- const commitPreRoll = (pNow, sNow, ctx) => {
+ const commitPreRoll = (pNow, sNow, ctx, proj = null) => {
   const preCandidates = [
    ...(ctx?.preRollTriggers || []),
    ...((ctx?.reactionTriggers || []).filter(t => !t.autoSucceedSave && t.isPreRoll && t.canReact))
@@ -6489,8 +6501,12 @@ function openSaveRollModalImpl(ability, opts = {}) {
    seen.add(t.id);
    return flowState.stagedPreTriggerIds.has(t.id) && t.canAfford && (!t.requiresReaction || t.canReact);
   });
+  const crbCandidates = Array.isArray(proj?.consumableRollBonuses)
+   ? proj.consumableRollBonuses
+   : resolveConsumableRollBonuses(pNow, sNow, { domain: "save" }).eligible;
+  const stagedCrb = crbCandidates.filter(it => it?.id && flowState.stagedConsumableBonusIds.has(String(it.id)));
   const spendInsp = Boolean(flowState.spendInspiration && ctx?.inspiration?.canSpend);
-  if (allowMutation && (staged.length > 0 || spendInsp)) {
+  if (allowMutation && (staged.length > 0 || stagedCrb.length > 0 || spendInsp)) {
    const bits = [];
    if (spendInsp) bits.push("Inspiration");
    const stagedLabels = staged.map(t => {
@@ -6498,11 +6514,20 @@ function openSaveRollModalImpl(ability, opts = {}) {
     return chLabels.length ? (t.name + " [" + chLabels.join(", ") + "]") : t.name;
    });
    for (const lbl of stagedLabels) bits.push(lbl);
+   for (const it of stagedCrb) bits.push((it.label || it.effectName) + (it.bonusDisplay ? " (" + it.bonusDisplay + ")" : ""));
+   const prevCommittedConsumableBonuses = flowState.committedConsumableBonuses.slice();
+   const endedConcKeys = new Set();
    mutateSurface(modalTitle + " (" + bits.join(", ") + ")", next => {
     if (spendInsp && (canSpendInspiration(pNow, next))) {
      next.inspiration = false;
     }
     for (const t of staged) _applySaveTriggerSpend(next, pNow, t);
+    if (stagedCrb.length > 0) {
+     const cRes = consumeConsumableRollBonusesPure(next, stagedCrb, { profile: pNow });
+     for (const ec of (cRes?.receipt?.endedConcentrations || [])) {
+      if (ec?.powerName) endedConcKeys.add(normalizeName(ec.powerName));
+     }
+    }
    });
    flowState.undoCount += 1;
    flowState.undoStack.push({
@@ -6510,7 +6535,8 @@ function openSaveRollModalImpl(ability, opts = {}) {
     step: "outcome",
     prevInspiration: flowState.committedInspiration,
     prevPreTriggerIds: [...flowState.committedPreTriggerIds],
-    prevPreTriggerNames: flowState.committedPreTriggerNames.slice()
+    prevPreTriggerNames: flowState.committedPreTriggerNames.slice(),
+    prevCommittedConsumableBonuses
    });
    if (spendInsp) flowState.committedInspiration = true;
    for (let i = 0; i < staged.length; i++) {
@@ -6521,8 +6547,15 @@ function openSaveRollModalImpl(ability, opts = {}) {
      flowState.committedPreTriggerNames.push(lbl);
     }
    }
+   for (const it of stagedCrb) {
+    if (!flowState.committedConsumableBonuses.some(x => x.id === it.id)) {
+     const pKey = normalizeName(it.specEffectName || it.effectName || "");
+     flowState.committedConsumableBonuses.push({ ...it, endedConcentration: endedConcKeys.has(pKey) });
+    }
+   }
    flowState.spendInspiration = false;
    flowState.stagedPreTriggerIds.clear();
+   flowState.stagedConsumableBonusIds.clear();
   }
  };
 
@@ -6727,6 +6760,53 @@ function openSaveRollModalImpl(ability, opts = {}) {
     }
    }
 
+   // Consumable Held Roll Bonuses (e.g., Guidance/Resistance/Potent Aptitude/Critical Analysis)
+   const crbItems = Array.isArray(proj?.consumableRollBonuses) ? proj.consumableRollBonuses : [];
+   if (allowMutation && crbItems.length > 0) {
+    const sec = mk(pane, "section", "weaponRiderSection");
+    sec.id = "saveRollConsumableBonuses";
+    sec.setAttribute("aria-label", "Consumable roll bonuses");
+    const grp = mk(sec, "div", "weaponRiderGroup");
+    grp.dataset.riderGroup = "consumableRollBonuses";
+    mk(grp, "div", "weaponRiderSubhead", "Consumable Roll Bonuses");
+    const listEl = mk(grp, "div", "weaponRiderList");
+    for (const item of crbItems) {
+     const itemId = String(item.id || "");
+     const isIncluded = flowState.stagedConsumableBonusIds.has(itemId);
+     const row = mk(listEl, "div", "weaponRiderRow" + (isIncluded ? " is-included" : ""));
+     row.dataset.saveConsumableBonusRow = itemId;
+     const main = mk(row, "div", "weaponRiderMain");
+     const head = mk(main, "div", "weaponRiderHead");
+     const titleText = item.label || item.effectName || "Bonus";
+     const titleBtn = mk(head, "button", "ruleLink weaponRiderTitle", titleText);
+     titleBtn.type = "button";
+     titleBtn.addEventListener("click", ev => {
+      const src = item.source || { kind: item.isPower ? "power" : "feature", name: item.specEffectName || titleText };
+      if (openRuleElement(src, ev.currentTarget, { profile: pNow, session: sNow })) return;
+      showInfo(titleText, [["Bonus", item.bonusDisplay || ""]], item.condition || (item.endsPowerOnUse ? "Ends Concentration on use." : "Consumed on use."));
+     });
+     if (isIncluded) mk(head, "span", "weaponRiderStatePill is-included", "Included");
+     if (item.bonusDisplay) mk(head, "span", "weaponRiderCost", item.bonusDisplay);
+     const cues = [];
+     if (item.endsPowerOnUse) cues.push("Ends Concentration on use");
+     if (item.condition) cues.push(item.condition);
+     if (!cues.length && item.consumeOnUse) cues.push("Consumed on use");
+     mk(main, "div", "weaponRiderSummary", cues.join(" \u00b7 "));
+     const actWrap = mk(row, "div", "weaponRiderActions");
+     const lbl = isIncluded ? "Included" : "Include";
+     const btn = mk(actWrap, "button", "weaponRiderActionBtn is-toggle" + (isIncluded ? " is-included" : ""), lbl);
+     btn.type = "button";
+     btn.dataset.saveConsumableBonusId = itemId;
+     btn.setAttribute("aria-pressed", String(isIncluded));
+     btn.setAttribute("aria-label", lbl + " " + titleText + (item.bonusDisplay ? (" (" + item.bonusDisplay + ")") : ""));
+     btn.addEventListener("click", () => {
+      if (flowState.stagedConsumableBonusIds.has(itemId)) flowState.stagedConsumableBonusIds.delete(itemId);
+      else flowState.stagedConsumableBonusIds.add(itemId);
+      renderStep();
+     });
+    }
+   }
+
    // Interactive Save & Concentration Modifiers + Passive Floors / Notes
    const saveMods = ctx?.saveMods || [];
    const toggleableMods = saveMods.filter(m => (!m.isUnconditional || m.mode === "swap") && m.mode !== "note");
@@ -6794,6 +6874,10 @@ function openSaveRollModalImpl(ability, opts = {}) {
    }
    for (const name of flowState.committedPreTriggerNames) {
     mk(summaryBar, "span", "weaponRiderStatePill is-included", name);
+   }
+   for (const cb of flowState.committedConsumableBonuses) {
+    const labelTxt = (cb.label || cb.effectName) + (cb.bonusDisplay ? (" " + cb.bonusDisplay) : "") + (cb.endedConcentration ? " \u00b7 Concentration ended" : "");
+    mk(summaryBar, "span", "weaponRiderStatePill is-included", labelTxt);
    }
 
    const outSection = mk(pane, "div", "weaponOutcomeSection");
@@ -6887,12 +6971,15 @@ function openSaveRollModalImpl(ability, opts = {}) {
    stateChanges: buildSaveStateChanges()
   });
 
-  if (flowState.committedPreTriggerNames.length > 0 || flowState.committedInspiration) {
+  if (flowState.committedPreTriggerNames.length > 0 || flowState.committedConsumableBonuses.length > 0 || flowState.committedInspiration) {
    const commitBanner = mk(pane, "div", "weaponCommitBanner");
    commitBanner.setAttribute("role", "status");
    const bits = [];
    if (flowState.committedInspiration) bits.push("Inspiration");
    for (const name of flowState.committedPreTriggerNames) bits.push(name);
+   for (const cb of flowState.committedConsumableBonuses) {
+    bits.push((cb.label || cb.effectName) + (cb.bonusDisplay ? (" (" + cb.bonusDisplay + ")") : "") + (cb.endedConcentration ? " \u00b7 Concentration ended" : ""));
+   }
    mk(commitBanner, "span", "weaponCommitText", "Committed \u00b7 " + bits.join(" \u00b7 "));
   }
 
@@ -7159,6 +7246,8 @@ function openSaveRollModalImpl(ability, opts = {}) {
    flowState.stagedPreTriggerIds.clear();
    flowState.committedPreTriggerIds.clear();
    flowState.committedPreTriggerNames = [];
+   flowState.stagedConsumableBonusIds.clear();
+   flowState.committedConsumableBonuses = [];
    flowState.committedInspiration = false;
    flowState.appliedPostTriggerIds.clear();
    flowState.appliedPostTriggerLabels = [];
@@ -7198,7 +7287,7 @@ function openSaveRollModalImpl(ability, opts = {}) {
   const actor = getLiveActor();
   if (!actor) return;
   const proj = computeProjection(actor.profile, actor.session);
-  commitPreRoll(actor.profile, actor.session, proj?.context || null);
+  commitPreRoll(actor.profile, actor.session, proj?.context || null, proj);
   flowState.step = "outcome";
   flowState.outcome = "";
   renderStep();
@@ -7295,6 +7384,8 @@ function openCheckRollModalImpl(target, opts = {}) {
   committedCastablePowerNames: [],
   stagedCheckGrantIds: new Set(),
   committedCheckGrantNames: [],
+  stagedConsumableBonusIds: new Set(),
+  committedConsumableBonuses: [],
   committedInspiration: false,
   appliedPostTriggerIds: new Set(),
   appliedPostTriggerLabels: [],
@@ -7317,6 +7408,8 @@ function openCheckRollModalImpl(target, opts = {}) {
   return {
    selectedCheckModIds: [...flowState.includedCheckModIds],
    selectedPreRollTriggerIds: [...flowState.stagedPreTriggerIds, ...flowState.committedPreTriggerIds, ...flowState.appliedPostTriggerIds],
+   selectedConsumableBonusIds: [...flowState.stagedConsumableBonusIds],
+   committedConsumableBonuses: flowState.committedConsumableBonuses,
    selectedCastablePowers: [...flowState.stagedCastablePowerIds].map(id => ({
     id,
     choice: flowState.castablePowerChoices.get(id) || "",
@@ -7834,7 +7927,7 @@ function openCheckRollModalImpl(target, opts = {}) {
   }
  };
 
- const commitPreRoll = (pNow, sNow, ctx) => {
+ const commitPreRoll = (pNow, sNow, ctx, proj = null) => {
   const preCandidates = [
    ...(ctx?.preRollTriggers || []),
    ...((ctx?.reactionTriggers || []).filter(t => t.isPreRoll && t.canReact))
@@ -7847,10 +7940,14 @@ function openCheckRollModalImpl(target, opts = {}) {
   });
   const stagedCastPowers = (ctx?.castablePowers || []).filter(cp => cp && cp.id && flowState.stagedCastablePowerIds.has(cp.id));
   const stagedCheckGrants = (ctx?.checkActionGrants || []).filter(cg => cg && cg.id && flowState.stagedCheckGrantIds.has(cg.id));
+  const crbCandidates = Array.isArray(proj?.consumableRollBonuses)
+   ? proj.consumableRollBonuses
+   : resolveConsumableRollBonuses(pNow, sNow, { domain: "check" }).eligible;
+  const stagedCrb = crbCandidates.filter(it => it?.id && flowState.stagedConsumableBonusIds.has(String(it.id)));
   const spendInsp = Boolean(flowState.spendInspiration && ctx?.inspiration?.canSpend);
   const helpAdvNow = typeof resolveSessionHelpAdvantage === "function" ? resolveSessionHelpAdvantage(sNow) : null;
   const spendHelpAdv = Boolean(flowState.useHelpAdvantage && helpAdvNow && !helpAdvNow.consumed && (!helpAdvNow.kind || helpAdvNow.kind === "abilityCheck" || helpAdvNow.kind === "any"));
-  if (!allowMutation || (staged.length === 0 && !spendInsp && !spendHelpAdv && stagedCastPowers.length === 0 && stagedCheckGrants.length === 0)) {
+  if (!allowMutation || (staged.length === 0 && stagedCrb.length === 0 && !spendInsp && !spendHelpAdv && stagedCastPowers.length === 0 && stagedCheckGrants.length === 0)) {
    return;
   }
   const prevInspiration = flowState.committedInspiration;
@@ -7859,6 +7956,8 @@ function openCheckRollModalImpl(target, opts = {}) {
   const prevPreTriggerNames = flowState.committedPreTriggerNames.slice();
   const prevCastNames = flowState.committedCastablePowerNames.slice();
   const prevGrantNames = flowState.committedCheckGrantNames.slice();
+  const prevCommittedConsumableBonuses = flowState.committedConsumableBonuses.slice();
+  const endedConcKeys = new Set();
   let undoStepsPushed = 0;
 
   const _normGrantTurnSlot = zRaw => {
@@ -7868,12 +7967,13 @@ function openCheckRollModalImpl(target, opts = {}) {
    return null;
   };
   let batchCommitted = false;
-  if (staged.length > 0 || spendInsp || spendHelpAdv || stagedCheckGrants.length > 0) {
+  if (staged.length > 0 || stagedCrb.length > 0 || spendInsp || spendHelpAdv || stagedCheckGrants.length > 0) {
    const bits = [];
    if (spendInsp) bits.push("Inspiration");
    if (spendHelpAdv) bits.push("Help Advantage");
    for (const t of staged) bits.push(t.name);
    for (const cg of stagedCheckGrants) bits.push(cg.name);
+   for (const it of stagedCrb) bits.push((it.label || it.effectName) + (it.bonusDisplay ? (" (" + it.bonusDisplay + ")") : ""));
    const firstGrantSlot = stagedCheckGrants.map(cg => _normGrantTurnSlot(cg.zone)).find(Boolean) || null;
    const mutMeta = firstGrantSlot ? { turnSlot: firstGrantSlot } : null;
    const mutRes = mutateSurface(modalTitle + " (" + bits.join(", ") + ")", next => {
@@ -7888,6 +7988,12 @@ function openCheckRollModalImpl(target, opts = {}) {
      }
     }
     for (const t of staged) _applySaveTriggerSpend(next, pNow, t);
+    if (stagedCrb.length > 0) {
+     const cRes = consumeConsumableRollBonusesPure(next, stagedCrb, { profile: pNow });
+     for (const ec of (cRes?.receipt?.endedConcentrations || [])) {
+      if (ec?.powerName) endedConcKeys.add(normalizeName(ec.powerName));
+     }
+    }
     for (const cg of stagedCheckGrants) {
      _applySaveTriggerSpend(next, pNow, cg);
      const effName = String(cg.toggleEffectName || "").trim();
@@ -7968,6 +8074,12 @@ function openCheckRollModalImpl(target, opts = {}) {
      flowState.committedCheckGrantNames.push(cg.name);
     }
    }
+   for (const it of stagedCrb) {
+    if (!flowState.committedConsumableBonuses.some(x => x.id === it.id)) {
+     const pKey = normalizeName(it.specEffectName || it.effectName || "");
+     flowState.committedConsumableBonuses.push({ ...it, endedConcentration: endedConcKeys.has(pKey) });
+    }
+   }
    if (spendInsp) flowState.committedInspiration = true;
    if (spendHelpAdv) flowState.committedHelpAdvantage = true;
    for (const t of staged) {
@@ -7987,7 +8099,8 @@ function openCheckRollModalImpl(target, opts = {}) {
     prevPreTriggerIds,
     prevPreTriggerNames,
     prevCastNames,
-    prevGrantNames
+    prevGrantNames,
+    prevCommittedConsumableBonuses
    });
   }
   flowState.spendInspiration = false;
@@ -7995,6 +8108,7 @@ function openCheckRollModalImpl(target, opts = {}) {
   flowState.stagedPreTriggerIds.clear();
   flowState.stagedCastablePowerIds.clear();
   flowState.stagedCheckGrantIds.clear();
+  flowState.stagedConsumableBonusIds.clear();
  };
 
  const popUndoEntry = () => {
@@ -8013,6 +8127,7 @@ function openCheckRollModalImpl(target, opts = {}) {
    flowState.committedPreTriggerNames = Array.isArray(popped.prevPreTriggerNames) ? popped.prevPreTriggerNames : [];
    flowState.committedCastablePowerNames = Array.isArray(popped.prevCastNames) ? popped.prevCastNames : [];
    flowState.committedCheckGrantNames = Array.isArray(popped.prevGrantNames) ? popped.prevGrantNames : [];
+   flowState.committedConsumableBonuses = Array.isArray(popped.prevCommittedConsumableBonuses) ? popped.prevCommittedConsumableBonuses : [];
   }
  };
 
@@ -8190,6 +8305,52 @@ function openCheckRollModalImpl(target, opts = {}) {
     }
    }
 
+   const crbItems = Array.isArray(proj?.consumableRollBonuses) ? proj.consumableRollBonuses : [];
+   if (allowMutation && crbItems.length > 0) {
+    const sec = mk(pane, "section", "weaponRiderSection");
+    sec.id = "checkRollConsumableBonuses";
+    sec.setAttribute("aria-label", "Consumable roll bonuses");
+    const grp = mk(sec, "div", "weaponRiderGroup");
+    grp.dataset.riderGroup = "consumableRollBonuses";
+    mk(grp, "div", "weaponRiderSubhead", "Consumable Roll Bonuses");
+    const listEl = mk(grp, "div", "weaponRiderList");
+    for (const item of crbItems) {
+     const itemId = String(item.id || "");
+     const isIncluded = flowState.stagedConsumableBonusIds.has(itemId);
+     const row = mk(listEl, "div", "weaponRiderRow" + (isIncluded ? " is-included" : ""));
+     row.dataset.checkConsumableBonusRow = itemId;
+     const main = mk(row, "div", "weaponRiderMain");
+     const head = mk(main, "div", "weaponRiderHead");
+     const titleText = item.label || item.effectName || "Bonus";
+     const titleBtn = mk(head, "button", "ruleLink weaponRiderTitle", titleText);
+     titleBtn.type = "button";
+     titleBtn.addEventListener("click", ev => {
+      const src = item.source || { kind: item.isPower ? "power" : "feature", name: item.specEffectName || titleText };
+      if (openRuleElement(src, ev.currentTarget, { profile: pNow, session: sNow })) return;
+      showInfo(titleText, [["Bonus", item.bonusDisplay || ""]], item.condition || (item.endsPowerOnUse ? "Ends Concentration on use." : "Consumed on use."));
+     });
+     if (isIncluded) mk(head, "span", "weaponRiderStatePill is-included", "Included");
+     if (item.bonusDisplay) mk(head, "span", "weaponRiderCost", item.bonusDisplay);
+     const cues = [];
+     if (item.endsPowerOnUse) cues.push("Ends Concentration on use");
+     if (item.condition) cues.push(item.condition);
+     if (!cues.length && item.consumeOnUse) cues.push("Consumed on use");
+     mk(main, "div", "weaponRiderSummary", cues.join(" \u00b7 "));
+     const actWrap = mk(row, "div", "weaponRiderActions");
+     const lbl = isIncluded ? "Included" : "Include";
+     const btn = mk(actWrap, "button", "weaponRiderActionBtn is-toggle" + (isIncluded ? " is-included" : ""), lbl);
+     btn.type = "button";
+     btn.dataset.checkConsumableBonusId = itemId;
+     btn.setAttribute("aria-pressed", String(isIncluded));
+     btn.setAttribute("aria-label", lbl + " " + titleText + (item.bonusDisplay ? (" (" + item.bonusDisplay + ")") : ""));
+     btn.addEventListener("click", () => {
+      if (flowState.stagedConsumableBonusIds.has(itemId)) flowState.stagedConsumableBonusIds.delete(itemId);
+      else flowState.stagedConsumableBonusIds.add(itemId);
+      renderStep();
+     });
+    }
+   }
+
    const castablePowers = ctx?.castablePowers || [];
    if (castablePowers.length > 0) {
     const sec = mk(pane, "section", "weaponRiderSection");
@@ -8280,6 +8441,10 @@ function openCheckRollModalImpl(target, opts = {}) {
   }
   for (const name of [...flowState.committedPreTriggerNames, ...flowState.committedCastablePowerNames, ...flowState.committedCheckGrantNames]) {
    mk(summaryBar, "span", "weaponRiderStatePill is-included", name);
+  }
+  for (const cb of flowState.committedConsumableBonuses) {
+   const labelTxt = (cb.label || cb.effectName) + (cb.bonusDisplay ? (" " + cb.bonusDisplay) : "") + (cb.endedConcentration ? " \u00b7 Concentration ended" : "");
+   mk(summaryBar, "span", "weaponRiderStatePill is-included", labelTxt);
   }
 
   const outSection = mk(pane, "div", "weaponOutcomeSection");
@@ -8403,6 +8568,8 @@ function openCheckRollModalImpl(target, opts = {}) {
    flowState.committedCastablePowerNames = [];
    flowState.stagedCheckGrantIds.clear();
    flowState.committedCheckGrantNames = [];
+   flowState.stagedConsumableBonusIds.clear();
+   flowState.committedConsumableBonuses = [];
    flowState.committedInspiration = false;
    flowState.appliedPostTriggerIds.clear();
    flowState.appliedPostTriggerLabels = [];
@@ -8426,7 +8593,7 @@ function openCheckRollModalImpl(target, opts = {}) {
   const actor = getLiveActor();
   if (!actor) return;
   const proj = computeProjection(actor.profile, actor.session);
-  commitPreRoll(actor.profile, actor.session, proj?.context || null);
+  commitPreRoll(actor.profile, actor.session, proj?.context || null, proj);
   flowState.step = "result";
   flowState.outcome = "";
   renderStep();
@@ -9755,6 +9922,191 @@ function _renderFollowUpContextBanner(parent, fuCtx) {
  return banner;
 }
 
+function _resolveDamageRidersForScopes(profile, session, scopes, baseCtx = {}) {
+ if (typeof resolveDamageRiders !== "function") return { eligible: [], all: [] };
+ const scopeList = Array.isArray(scopes) && scopes.length ? scopes : ["any"];
+ const eligible = [];
+ const all = [];
+ const seenEligible = new Set();
+ const seenAll = new Set();
+ for (const scope of scopeList) {
+  const res = resolveDamageRiders(profile, session, { ...baseCtx, scope });
+  for (const r of (res?.all || [])) {
+   const k = r?.canonicalKey || r?.id || normalizeName(r?.name || "");
+   if (!k || seenAll.has(k)) continue;
+   seenAll.add(k);
+   all.push(r);
+  }
+  for (const r of (res?.eligible || [])) {
+   const k = r?.canonicalKey || r?.id || normalizeName(r?.name || "");
+   if (!k || seenEligible.has(k)) continue;
+   seenEligible.add(k);
+   eligible.push(r);
+  }
+ }
+ return { eligible, all };
+}
+
+function _renderDamageRiderRows(parentEl, eligibleDrs, opts = {}) {
+ if (!parentEl || !Array.isArray(eligibleDrs) || !eligibleDrs.length) return null;
+ const {
+  id = "",
+  profile: pNow,
+  session: sNow,
+  selectedMap,
+  optionsMap,
+  isCrit = false,
+  primaryDamageType = "",
+  onToggleInclude,
+  onToggleRemove,
+  onAdjustPoints,
+  onOptionChange,
+  onError
+ } = opts;
+ const mkEl = (parent, tag, cls, txt) => {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (txt !== undefined && txt !== null) el.textContent = String(txt);
+  parent.appendChild(el);
+  return el;
+ };
+ const g = mkEl(parentEl, "div", "weaponRiderGroup");
+ if (id) g.id = id;
+ g.dataset.riderGroup = "damageTrigger";
+ mkEl(g, "div", "weaponRiderSubhead", "Triggered on Damage");
+ const l = mkEl(g, "div", "weaponRiderList");
+ for (const dr of eligibleDrs) {
+  const rKey = String(dr.canonicalKey || dr.id || normalizeName(dr.name || "")).trim();
+  const tTitle = dr.title || dr.name || "Damage Rider";
+  const selEntry = selectedMap.get(rKey) || null;
+  const isIncluded = Boolean(selEntry);
+  if (!optionsMap.has(rKey)) {
+   optionsMap.set(rKey, {
+    pointsSpent: Math.max(1, Math.trunc(Number(dr.cost?.amount) || 1)),
+    chosenDamageType: Array.isArray(dr.damageTypeChoices) && dr.damageTypeChoices.length ? dr.damageTypeChoices[0] : "",
+    extraFlatAmount: 0
+   });
+  }
+  const optState = optionsMap.get(rKey);
+  const isDisabled = !isIncluded && dr.available === false;
+  const row = mkEl(l, "div", "weaponRiderRow" + (isIncluded ? " is-included" : (isDisabled ? " is-unavailable" : "")));
+  row.dataset.damageRiderKey = rKey;
+  row.dataset.damageTriggerKey = rKey;
+  const m = mkEl(row, "div", "weaponRiderMain");
+  const h = mkEl(m, "div", "weaponRiderHead");
+  const tb = mkEl(h, "button", "ruleLink weaponRiderTitle", tTitle);
+  tb.type = "button";
+  tb.onclick = ev => {
+   const src = dr.source || { kind: "feature", name: tTitle };
+   if (openRuleElement(src, ev.currentTarget, { profile: pNow, session: sNow })) return;
+   showInfo(tTitle, [["Trigger", "On damage"]], dr.summary || "");
+  };
+  const costParts = [];
+  if (dr.cost?.pool) {
+   const pName = String(dr.cost.pool).toLowerCase();
+   const amt = optState.pointsSpent || Math.max(1, Math.trunc(Number(dr.cost.amount) || 1));
+   if (pName === "force" || pName === "forcepoints") costParts.push(amt + " Force " + (amt === 1 ? "point" : "points"));
+   else if (pName === "tech" || pName === "techpoints") costParts.push(amt + " Tech " + (amt === 1 ? "point" : "points"));
+   else if (pName === "focus" || pName === "focuspoints") costParts.push(amt + " Focus " + (amt === 1 ? "point" : "points"));
+   else if (pName === "superiority" || pName === "superioritydice") costParts.push(amt + " Superiority " + (amt === 1 ? "die" : "dice"));
+   else if (dr.remaining != null && dr.max != null) costParts.push(amt + " use (" + dr.remaining + "/" + dr.max + " left)");
+   else costParts.push(amt + " use");
+  }
+  if (dr.cadence === "oncePerTurn") costParts.push("1/turn");
+  else if (dr.cadence === "oncePerRound") costParts.push("1/round");
+  if (costParts.length) mkEl(h, "span", "weaponRiderCost" + (isDisabled ? " is-empty" : ""), costParts.join(" \u00b7 "));
+  let drPreviewTxt = "";
+  if (typeof computeSelectedDamageRiderModifiers === "function") {
+   const pMod = computeSelectedDamageRiderModifiers(pNow, sNow, [{ rider: dr, pointsSpent: optState.pointsSpent, chosenDamageType: optState.chosenDamageType, extraFlatAmount: optState.extraFlatAmount }], { isCrit, primaryDamageType });
+   if (pMod?.riderSummaries?.[0]?.notation) drPreviewTxt = "+" + pMod.riderSummaries[0].notation + (dr.doublesOnCrit ? " (doubles on critical hit)" : "");
+  }
+  const sumTxt = [drPreviewTxt, dr.summary || ""].filter(Boolean).join(" \u2014 ");
+  if (sumTxt) mkEl(m, "div", "weaponRiderSummary", sumTxt);
+  if (isDisabled) mkEl(m, "div", "weaponRiderReason", dr.disabledReason || "Unavailable");
+  else if (dr.requirementCue) mkEl(m, "div", "muted", dr.requirementCue);
+  if (Array.isArray(dr.damageTypeChoices) && dr.damageTypeChoices.length > 1) {
+   const dtWrap = mkEl(m, "div", "weaponQuickToggles row wrap");
+   dtWrap.setAttribute("role", "group");
+   dtWrap.setAttribute("aria-label", tTitle + " damage type");
+   dtWrap.dataset.damageRiderTypeGroup = rKey;
+   for (const dtChoice of dr.damageTypeChoices) {
+    const isChosen = String(optState.chosenDamageType || "").toLowerCase() === String(dtChoice).toLowerCase();
+    const cBtn = mkEl(dtWrap, "button", "swPropChip", dtChoice.charAt(0).toUpperCase() + dtChoice.slice(1));
+    cBtn.type = "button";
+    cBtn.dataset.damageRiderTypeChoice = dtChoice;
+    cBtn.setAttribute("aria-pressed", String(isChosen));
+    cBtn.onclick = () => {
+     optState.chosenDamageType = dtChoice;
+     if (selEntry) selEntry.chosenDamageType = dtChoice;
+     if (onOptionChange) onOptionChange(rKey, optState);
+    };
+   }
+  }
+  const isVarSpend = Boolean(dr.cost && ((dr.cost.maxAmount !== undefined && dr.cost.maxAmount !== null && dr.cost.maxAmount !== "") || dr.damage?.scaling?.mode === "perPointSpent"));
+  if (isVarSpend) {
+   let maxPts = Math.max(1, Math.trunc(Number(dr.cost.amount) || 1));
+   if (dr.cost.maxAmount !== undefined && dr.cost.maxAmount !== null && dr.cost.maxAmount !== "") {
+    const rawMax = (typeof dr.cost.maxAmount === "string" && /\{[^}]+\}/.test(dr.cost.maxAmount)) ? interpolateRuleTokens(dr.cost.maxAmount, pNow, sNow) : dr.cost.maxAmount;
+    const parsedMax = Number(rawMax);
+    if (Number.isFinite(parsedMax) && parsedMax >= 1) maxPts = Math.trunc(parsedMax);
+   }
+   if (maxPts > 1) {
+    const spWrap = mkEl(m, "div", "weaponQuickToggles row wrap");
+    spWrap.setAttribute("role", "group");
+    spWrap.setAttribute("aria-label", tTitle + " spend amount");
+    spWrap.dataset.damageRiderSpendGroup = rKey;
+    for (let pts = 1; pts <= Math.min(maxPts, 6); pts++) {
+     const isSelPts = optState.pointsSpent === pts;
+     const pBtn = mkEl(spWrap, "button", "swPropChip", pts + (pts === 1 ? " point" : " points"));
+     pBtn.type = "button";
+     pBtn.dataset.damageRiderPoints = String(pts);
+     pBtn.setAttribute("aria-pressed", String(isSelPts));
+     pBtn.onclick = () => {
+      if (optState.pointsSpent === pts) return;
+      if (isIncluded && selEntry?.mutated && selEntry.receipt && onAdjustPoints) {
+       onAdjustPoints(dr, rKey, tTitle, selEntry, optState, pts);
+      } else {
+       optState.pointsSpent = pts;
+       if (selEntry) selEntry.pointsSpent = pts;
+       if (onOptionChange) onOptionChange(rKey, optState);
+      }
+     };
+    }
+   }
+  }
+  if (dr.extraFlatPrompt) {
+   const efWrap = mkEl(m, "div", "weaponQuickToggles row wrap");
+   const efIn = mkEl(efWrap, "input", "searchInput");
+   efIn.type = "number";
+   efIn.min = "0";
+   efIn.step = "1";
+   efIn.placeholder = "Extra flat damage";
+   efIn.setAttribute("aria-label", tTitle + " extra flat damage");
+   efIn.dataset.damageRiderExtraFlat = rKey;
+   efIn.value = optState.extraFlatAmount > 0 ? String(optState.extraFlatAmount) : "";
+   efIn.onchange = () => {
+    const v = Math.max(0, Math.trunc(Number(efIn.value) || 0));
+    optState.extraFlatAmount = v;
+    if (selEntry) selEntry.extraFlatAmount = v;
+    if (onOptionChange) onOptionChange(rKey, optState);
+   };
+  }
+  const b = mkEl(mkEl(row, "div", "weaponRiderActions"), "button", "weaponRiderActionBtn" + (isIncluded ? " is-included" : ""), isIncluded ? "Included" : "Include");
+  b.type = "button";
+  b.disabled = isDisabled;
+  b.setAttribute("aria-pressed", String(isIncluded));
+  b.setAttribute("aria-label", (isIncluded ? "Remove " : "Include ") + tTitle);
+  b.onclick = () => {
+   if (!isIncluded) {
+    if (onToggleInclude) onToggleInclude(dr, rKey, tTitle, optState);
+   } else {
+    if (onToggleRemove) onToggleRemove(dr, rKey, tTitle, selEntry);
+   }
+  };
+ }
+ return g;
+}
+
 function renderWeaponAttackCastFlowImpl(ctx) {
  const { adapter, profile, session, power, title, body, dialogEl, kind, powerType, role, stage, mountCastBreadcrumbs } = ctx;
  if (!castDraft) return;
@@ -9793,6 +10145,8 @@ function renderWeaponAttackCastFlowImpl(ctx) {
  if (!(st.stagedPreAttackKeys instanceof Set)) st.stagedPreAttackKeys = new Set();
  if (!(st.committedPreAttackKeys instanceof Set)) st.committedPreAttackKeys = new Set();
  if (!(st.selectedTradeoffKeys instanceof Set)) st.selectedTradeoffKeys = new Set();
+ if (!(st.selectedDamageRiders instanceof Map)) st.selectedDamageRiders = new Map();
+ if (!(st.damageRiderOptions instanceof Map)) st.damageRiderOptions = new Map();
  if (!st.riderSpendAmounts || typeof st.riderSpendAmounts !== "object") st.riderSpendAmounts = {};
  if (!st.txState) st.txState = makeFreshTxState();
  const isResolved = stage === "resolved" && Boolean(st.castResult);
@@ -9932,6 +10286,7 @@ function renderWeaponAttackCastFlowImpl(ctx) {
     _copyFollowUpFlowState(st, refRes.flowState);
    }
    st.onHitSaveOutcome = "";
+   st.selectedDamageRiders.clear();
    st.undoCount = st.undoStack.length;
    castDraft.stage = "resolved";
    return pops;
@@ -9941,7 +10296,7 @@ function renderWeaponAttackCastFlowImpl(ctx) {
    while (st.undoStack.length > 0) {
     const top = st.undoStack[st.undoStack.length - 1];
     if (top?.kind === "followUp") break;
-    if (top?.step === "result" || top?.kind === "postRoll" || top?.kind === "hitOngoing" || top?.kind === "missRemoveOngoing" || top?.kind === "untoggleOngoing" || top?.kind === "damageTrigger") {
+    if (top?.step === "result" || top?.kind === "postRoll" || top?.kind === "hitOngoing" || top?.kind === "missRemoveOngoing" || top?.kind === "untoggleOngoing" || top?.kind === "damageTrigger" || top?.kind === "damageRider") {
      st.undoStack.pop();
      if (adapter.undo) { adapter.undo(); pops += 1; }
     } else break;
@@ -9953,6 +10308,7 @@ function renderWeaponAttackCastFlowImpl(ctx) {
    if (st.castResult && !st.isFollowUpAttack) st.castResult.appliedEffectId = null;
    st.appliedPostRollKeys.clear();
    st.selectedPostRollKeys.clear();
+   st.selectedDamageRiders.clear();
    st.riderSpendAmounts = {};
    st.activeDamageGrantKeys.clear();
    st.includeKill = false;
@@ -9982,6 +10338,7 @@ function renderWeaponAttackCastFlowImpl(ctx) {
   st.postRollAdjustKeys.clear();
   st.appliedPostRollKeys.clear();
   st.selectedPostRollKeys.clear();
+  st.selectedDamageRiders.clear();
   st.riderSpendAmounts = {};
   st.activeDamageGrantKeys.clear();
   st.includeKill = false;
@@ -10140,6 +10497,17 @@ function renderWeaponAttackCastFlowImpl(ctx) {
     st.selectedPostRollKeys.delete(top.key);
     st.appliedPostRollKeys.delete(top.key);
     if (st.riderSpendAmounts && typeof st.riderSpendAmounts === "object") delete st.riderSpendAmounts[top.key];
+   } else if (top?.kind === "damageRider" && top.key) {
+    if (top.action === "include") st.selectedDamageRiders.delete(top.key);
+    else if ((top.action === "remove" || top.action === "adjust") && top.prevEntry) {
+     st.selectedDamageRiders.set(top.key, top.prevEntry);
+     if (st.damageRiderOptions.has(top.key)) {
+      const opt = st.damageRiderOptions.get(top.key);
+      opt.pointsSpent = top.prevEntry.pointsSpent;
+      opt.chosenDamageType = top.prevEntry.chosenDamageType;
+      opt.extraFlatAmount = top.prevEntry.extraFlatAmount;
+     }
+    }
    } else if (top?.kind === "postRollAdjust" && top.key && !st.undoStack.some(u => u.kind === "postRollAdjust" && u.key === top.key)) {
     st.postRollAdjustKeys.delete(top.key);
    } else if ((top?.kind === "hitOngoing" || top?.kind === "untoggleOngoing") && st.castResult) {
@@ -10156,6 +10524,7 @@ function renderWeaponAttackCastFlowImpl(ctx) {
     st.postRollAdjustKeys.clear();
     st.appliedPostRollKeys.clear();
     st.selectedPostRollKeys.clear();
+    st.selectedDamageRiders.clear();
     st.riderSpendAmounts = {};
     st.activeDamageGrantKeys.clear();
     st.includeKill = false;
@@ -10994,6 +11363,29 @@ function renderWeaponAttackCastFlowImpl(ctx) {
   addCell("attack", "Attack", atkLabel);
   const dmgTitle = st.outcome === "crit" ? "Critical Damage" : (st.outcome === "miss" ? "Result" : "Damage");
   const isDamagingOutcome = st.outcome === "hit" || st.outcome === "crit";
+  const _wapLiveProf = adapter.getActor()?.profile || profile;
+  const _wapLiveSess = getLiveSession();
+  const _wapDmgTypes = (wf.weaponFlow?.resultStep?.damageTypes || []).map(t => String(t || "").trim().toLowerCase()).filter(Boolean);
+  const _wapPrimaryType = _wapDmgTypes[0] || String(wf.primaryDamageType || "").trim().toLowerCase();
+  const _wapIsOwnTurn = _wapLiveSess?.playerCombat?.active ? _wapLiveSess.playerCombat.phase !== "offTurn" : true;
+  const _wapPowerTypeLow = String(power.type || "").trim().toLowerCase();
+  const _wapPowerScope = _wapPowerTypeLow.includes("tech") ? "techPower" : (_wapPowerTypeLow.includes("force") ? "forcePower" : "power");
+  const _wapWeaponScope = wf.selectedWeapon?.stats?.isRanged ? "rangedWeapon" : "meleeWeapon";
+  const _wapScopes = ["weapon", _wapWeaponScope, _wapPowerScope, "power"];
+  if (_wapPowerScope === "techPower") _wapScopes.push("techPowerOrFeature");
+  if (_wapPowerScope === "forcePower") _wapScopes.push("forcePowerOrFeature");
+  const _wapDrResolved = isDamagingOutcome
+   ? _resolveDamageRidersForScopes(_wapLiveProf, _wapLiveSess, _wapScopes, {
+    primaryDamageType: _wapPrimaryType,
+    damageTypes: _wapDmgTypes.length ? _wapDmgTypes : (_wapPrimaryType ? [_wapPrimaryType] : []),
+    powerTier: (Number(power.level) || 0) > 0 ? "leveled" : "atWill",
+    powerDelivery: "weapon_attack",
+    isOwnTurn: _wapIsOwnTurn
+   })
+   : { eligible: [], all: [] };
+  const _wapDrMods = (isDamagingOutcome && st.selectedDamageRiders.size > 0 && typeof computeSelectedDamageRiderModifiers === "function")
+   ? computeSelectedDamageRiderModifiers(_wapLiveProf, _wapLiveSess, Array.from(st.selectedDamageRiders.values()), { isCrit: st.outcome === "crit", primaryDamageType: _wapPrimaryType })
+   : null;
   const dpg = wf.weaponFlow?.resultStep?.damagePhaseGrants || wf.weaponFlow?.damagePhaseGrants || null;
   const applyCondMinRoll = Boolean(isDamagingOutcome && dpg?.minRoll?.conditional && dpg.minRoll.active && dpg.minRoll.perDie > 0);
   const step3ExtraFlat = Math.max(0, Math.trunc(Number(cr.extraFlatDmg) || 0));
@@ -11002,7 +11394,8 @@ function renderWeaponAttackCastFlowImpl(ctx) {
   const step3RiderBonus = Math.trunc(Number(step3RiderMods?.damageBonus) || 0);
   const fmtStep3Dmg = (comps, baseNot, isCritOut = false) => {
    const hasRiderAdd = step3RiderExtraTerms.length > 0 || step3RiderBonus !== 0;
-   if ((step3ExtraFlat > 0 || applyCondMinRoll || hasRiderAdd) && Array.isArray(comps) && comps.length) {
+   const hasDrAdd = Boolean(_wapDrMods && Array.isArray(_wapDrMods.components) && _wapDrMods.components.length);
+   if ((step3ExtraFlat > 0 || applyCondMinRoll || hasRiderAdd || hasDrAdd) && Array.isArray(comps) && comps.length) {
     const adj = comps.map(c => {
      if (applyCondMinRoll && c && !String(c.sourceKind || "").startsWith("power")) {
       return { ...c, minRollPerDie: dpg.minRoll.perDie, minRollCondition: "" };
@@ -11029,7 +11422,13 @@ function renderWeaponAttackCastFlowImpl(ctx) {
     }
     const totFlat = step3ExtraFlat + step3RiderBonus;
     if (totFlat !== 0) adj.push({ terms: [], count: 0, die: 0, bonus: totFlat, damageType: wf.primaryDamageType || "" });
+    if (hasDrAdd && typeof formatDamageRiderAdjustedDamage === "function") {
+     return formatDamageRiderAdjustedDamage(adj, _wapDrMods);
+    }
     return formatGroupedDamageNotation(adj);
+   }
+   if (hasDrAdd && baseNot && typeof formatDamageRiderAdjustedDamage === "function") {
+    return formatDamageRiderAdjustedDamage(baseNot, _wapDrMods);
    }
    return baseNot || "\u2014";
   };
@@ -11298,7 +11697,13 @@ function renderWeaponAttackCastFlowImpl(ctx) {
   postWrap.id = "castWeaponPostRiders";
   postWrap.className = "weaponRiderSection";
   postWrap.setAttribute("aria-label", "Post-roll riders");
-  const legal = wf.weaponFlow?.resultStep?.legalPostRollRiders || [];
+  const _wapDrAllKeySet = new Set((_wapDrResolved?.eligible || []).flatMap(r => [normalizeName(r?.canonicalKey || ""), normalizeName(r?.id || ""), normalizeName(r?.name || "")]).filter(Boolean));
+  const legal = (wf.weaponFlow?.resultStep?.legalPostRollRiders || []).filter(r => {
+   if (!r) return false;
+   if (r.action?.routedDamageRider || r.routedDamageRider) return false;
+   const rk = normalizeName(r.canonicalKey || r.id || r.name || ""), rn = normalizeName(r.name || "");
+   return !_wapDrAllKeySet.has(rk) && !_wapDrAllKeySet.has(rn);
+  });
   if (st.outcome === "miss") {
    appendText(postWrap, "p", "Miss \u2014 no weapon damage, power damage, ongoing effect, or on-hit save applies.").className = "muted weaponResultHint";
   }
@@ -11355,6 +11760,87 @@ function renderWeaponAttackCastFlowImpl(ctx) {
     });
    }
   }
+  if (isDamagingOutcome && _wapDrResolved.eligible.length) {
+   const legK = new Set((legal || []).map(r => normalizeName(r?.canonicalKey || r?.id || r?.name || "")).filter(Boolean));
+   const eligibleDrs = _wapDrResolved.eligible.filter(r => r && !legK.has(normalizeName(r.canonicalKey || r.id || r.name || "")) && !legK.has(normalizeName(r.name || "")));
+   _renderDamageRiderRows(postWrap, eligibleDrs, {
+    id: "castWeaponDamageTriggers",
+    profile: _wapLiveProf,
+    session: _wapLiveSess,
+    selectedMap: st.selectedDamageRiders,
+    optionsMap: st.damageRiderOptions,
+    isCrit: st.outcome === "crit",
+    primaryDamageType: _wapPrimaryType,
+    onOptionChange: () => rerender(),
+    onAdjustPoints: (dr, rKey, tTitle, selEntry, optState, pts) => {
+     if (typeof refundDamageRiderSpendPure !== "function" || typeof applyDamageRiderSpendPure !== "function") return;
+     const prevEntry = { ...selEntry };
+     const simRef = refundDamageRiderSpendPure(_wapLiveSess, prevEntry.receipt, { mutateInPlace: false });
+     const simApp = simRef.ok ? applyDamageRiderSpendPure(_wapLiveProf, simRef.session, dr, { mutateInPlace: false, pointsSpent: pts }) : { ok: false, reason: simRef.reason };
+     if (!simApp.ok) {
+      if (adapter.notify) adapter.notify(simApp.reason || "Insufficient resources");
+      return;
+     }
+     if (typeof beginWeaponAttackStepCommitPure === "function") beginWeaponAttackStepCommitPure(_wapLiveSess, st.txState, "result", { mutateInPlace: true });
+     let newReceipt = null;
+     const r = adapter.update("Adjust " + tTitle + " (" + pts + ")", (nx, prof) => {
+      refundDamageRiderSpendPure(nx, prevEntry.receipt, { mutateInPlace: true });
+      const res = applyDamageRiderSpendPure(prof || _wapLiveProf, nx, dr, { mutateInPlace: true, pointsSpent: pts });
+      if (res.ok) newReceipt = res.receipt;
+     }, { spendTurnSlot: false });
+     if (r !== false && newReceipt) {
+      if (typeof recordWeaponAttackStepMutationPure === "function") recordWeaponAttackStepMutationPure(st.txState, "result", { mutateInPlace: true });
+      optState.pointsSpent = pts;
+      st.selectedDamageRiders.set(rKey, { ...selEntry, pointsSpent: pts, receipt: newReceipt });
+      st.undoStack.push({ kind: "damageRider", action: "adjust", key: rKey, step: "result", prevEntry });
+      st.undoCount = st.undoStack.length;
+     }
+     rerender();
+    },
+    onToggleInclude: (dr, rKey, tTitle, optState) => {
+     const needsSpend = Boolean(dr.cost?.pool || dr.dualResource?.resourceId || dr.cadence === "oncePerTurn" || dr.cadence === "oncePerRound");
+     if (needsSpend && typeof applyDamageRiderSpendPure === "function") {
+      const check = applyDamageRiderSpendPure(_wapLiveProf, _wapLiveSess, dr, { mutateInPlace: false, pointsSpent: optState.pointsSpent });
+      if (!check.ok) {
+       if (adapter.notify) adapter.notify(check.reason || ("Cannot include " + tTitle));
+       return;
+      }
+      if (typeof beginWeaponAttackStepCommitPure === "function") beginWeaponAttackStepCommitPure(_wapLiveSess, st.txState, "result", { mutateInPlace: true });
+      let receipt = null;
+      const r = adapter.update("Include " + tTitle, (nx, prof) => {
+       const res = applyDamageRiderSpendPure(prof || _wapLiveProf, nx, dr, { mutateInPlace: true, pointsSpent: optState.pointsSpent });
+       if (res.ok) receipt = res.receipt;
+      }, { spendTurnSlot: false });
+      if (r !== false && receipt) {
+       if (typeof recordWeaponAttackStepMutationPure === "function") recordWeaponAttackStepMutationPure(st.txState, "result", { mutateInPlace: true });
+       st.selectedDamageRiders.set(rKey, { rider: dr, pointsSpent: optState.pointsSpent, chosenDamageType: optState.chosenDamageType, extraFlatAmount: optState.extraFlatAmount, receipt, mutated: true });
+       st.undoStack.push({ kind: "damageRider", action: "include", key: rKey, step: "result", receipt });
+       st.undoCount = st.undoStack.length;
+      }
+     } else {
+      st.selectedDamageRiders.set(rKey, { rider: dr, pointsSpent: optState.pointsSpent, chosenDamageType: optState.chosenDamageType, extraFlatAmount: optState.extraFlatAmount, receipt: null, mutated: false });
+     }
+     rerender();
+    },
+    onToggleRemove: (_dr, rKey, tTitle, selEntry) => {
+     if (selEntry?.mutated && selEntry.receipt && typeof refundDamageRiderSpendPure === "function") {
+      if (typeof beginWeaponAttackStepCommitPure === "function") beginWeaponAttackStepCommitPure(_wapLiveSess, st.txState, "result", { mutateInPlace: true });
+      const r = adapter.update("Remove " + tTitle, nx => {
+       refundDamageRiderSpendPure(nx, selEntry.receipt, { mutateInPlace: true });
+      }, { spendTurnSlot: false });
+      if (r !== false) {
+       if (typeof recordWeaponAttackStepMutationPure === "function") recordWeaponAttackStepMutationPure(st.txState, "result", { mutateInPlace: true });
+       st.selectedDamageRiders.delete(rKey);
+       st.undoStack.push({ kind: "damageRider", action: "remove", key: rKey, step: "result", prevEntry: selEntry });
+       st.undoCount = st.undoStack.length;
+      }
+     } else {
+      st.selectedDamageRiders.delete(rKey);
+     }
+     rerender();
+    }
+   });
+  }
 
   // Footer Actions: Undo / Cast again / Done
   const actRow = appendText(pane, "div", "");
@@ -11379,6 +11865,8 @@ function renderWeaponAttackCastFlowImpl(ctx) {
     st.selectedOnCastModIds = new Set();
     st.selectedCompanionBoostIds = new Set();
     st.activeSecondaryTriggers = new Set();
+    st.selectedDamageRiders.clear();
+    st.damageRiderOptions.clear();
     st.bypassCastingFocus = false;
     st.usePowerSurge = false;
     castDraft.stage = "options";
@@ -12446,6 +12934,8 @@ hasExternalCommit:typeof extraOpts?.onCommit==="function",threeStepFlow:true,gra
 flowState.useHelpAdvantage=false;
 flowState.onHitSaveOutcome="";
 flowState.closingConfirmed=false;
+flowState.selectedDamageRiders=new Map();
+flowState.damageRiderOptions=new Map();
 if (extraOpts?.isFollowUpAttack) {
 flowState.isFollowUpAttack=true;
 flowState.followUpDepth=Math.max(1,Number(extraOpts.followUpDepth)||1);
@@ -12471,7 +12961,7 @@ flowState.undoCount=Math.max(0,flowState.undoCount - 1);
 pops += 1;
 break;
 }
-if (top?.kind==="postRollAdjust"||top?.kind==="postRoll"||top?.kind==="damageTrigger"||top?.step==="result") {
+if (top?.kind==="postRollAdjust"||top?.kind==="postRoll"||top?.kind==="damageTrigger"||top?.kind==="damageRider"||top?.step==="result") {
 popOneUndo();
 flowState.undoStack.pop();
 flowState.undoCount=Math.max(0,flowState.undoCount - 1);
@@ -12481,6 +12971,7 @@ pops += 1;
 const refRes=refundWeaponAttackFollowUpPure(flowState);
 if (refRes.ok&&refRes.flowState) _copyFollowUpFlowState(flowState,refRes.flowState);
 flowState.onHitSaveOutcome="";
+flowState.selectedDamageRiders.clear();
 return pops;
 }
 if (targetStep==="outcome") {
@@ -12488,7 +12979,7 @@ let pops=0;
 while (flowState.undoStack.length > 0) {
 const top=flowState.undoStack[flowState.undoStack.length - 1];
 if (top?.kind==="followUp") break;
-if (top?.kind==="postRoll"||top?.kind==="damageTrigger"||top?.step==="result") {
+if (top?.kind==="postRoll"||top?.kind==="damageTrigger"||top?.kind==="damageRider"||top?.step==="result") {
 popOneUndo();
 flowState.undoStack.pop();
 flowState.undoCount=Math.max(0,flowState.undoCount - 1);
@@ -12500,6 +12991,7 @@ const{session:sAfter}=getLiveActor();
 rollbackWeaponAttackToStepPure(sAfter,txState,"outcome",{ mutateInPlace:true });
 }
 flowState.onHitSaveOutcome="";
+flowState.selectedDamageRiders.clear();
 transitionWeaponAttackStepPure(flowState,"outcome",{ mutateInPlace:true });
 if (flowState.selectedActionUpgradeDamageType) {
 const{flow:curFlow}=computeFlow();
@@ -12523,6 +13015,7 @@ flowState.undoCount=0; flowState.undoStack=[];
 flowState.selectedActionUpgradeDamageType="";
 flowState.useHelpAdvantage=false;
 flowState.onHitSaveOutcome="";
+flowState.selectedDamageRiders.clear();
 _clearFollowUpFlowState(flowState);
 if (extraOpts?.isFollowUpAttack&&extraOpts?.followUpFromBonusRow) {
 flowState.isFollowUpAttack=true;
@@ -13185,7 +13678,7 @@ if (!flowState.committed&&hasTurnOrStateWork&&flow.resourcePlan.canCommit) {
 commitAttack(flow,pNow,sNow,curStats,rollMode,outEvents);
 outEventsCoalesced=true;
 }
-if (c.id==="miss"||(c.id==="saved"&&!flow.resultStep.saveHalfOnSuccess)) { flowState.activeDamageGrantKeys.clear(); flowState.includeKill=false; }
+if (c.id==="miss"||(c.id==="saved"&&!flow.resultStep.saveHalfOnSuccess)) { flowState.activeDamageGrantKeys.clear(); flowState.includeKill=false; flowState.selectedDamageRiders.clear(); }
 flowState.onHitSaveOutcome="";
 const liveAfterCommit=getLiveActor().session;
 if (!outEventsCoalesced&&outEvents.length&&!extraOpts?.skipTurnSlotSpend&&!resolveGmExecuteContext(activeSurf?.hostAdapter?.gmExecuteContext)&&liveAfterCommit?.playerCombat?.active) {
@@ -13484,6 +13977,23 @@ const _collectWeaponOnHitSaveSpec=(outcome)=>{
  };
 };
 
+const isDamagingOutcome=flowState.outcome==="hit"||flowState.outcome==="crit"||flowState.outcome==="failedSave"||(flowState.outcome==="saved"&&Boolean(flow.resultStep.saveHalfOnSuccess));
+const _drDamageTypes=(flow.resultStep?.damageTypes||[]).map(t=>String(t||"").trim().toLowerCase()).filter(Boolean);
+const _drPrimaryType=_drDamageTypes[0]||String(curStats?.damageType||"").trim().toLowerCase();
+const _drIsOwnTurn=sNow?.playerCombat?.active?sNow.playerCombat.phase!=="offTurn":true;
+const _drResolved=(isDamagingOutcome&&!flow.isSpecialMeleeMode&&typeof resolveDamageRiders==="function")
+ ? resolveDamageRiders(pNow,sNow,{ scope:"weapon",primaryDamageType:_drPrimaryType,damageTypes:_drDamageTypes.length?_drDamageTypes:(_drPrimaryType?[_drPrimaryType]:[]),isOwnTurn:_drIsOwnTurn })
+ : { eligible:[],all:[] };
+const _rawResultDmgStr=flow.resultStep.resultDamageNotation||flow.preparePreview.damageNotation||"";
+let _effectiveResultDmgStr=_rawResultDmgStr;
+if (isDamagingOutcome&&flowState.selectedDamageRiders.size>0&&typeof computeSelectedDamageRiderModifiers==="function"&&typeof formatDamageRiderAdjustedDamage==="function") {
+ const _selDrItems=Array.from(flowState.selectedDamageRiders.values());
+ const _drMods=computeSelectedDamageRiderModifiers(pNow,sNow,_selDrItems,{ isCrit:flowState.outcome==="crit",primaryDamageType:_drPrimaryType });
+ if (_drMods&&Array.isArray(_drMods.components)&&_drMods.components.length&&_rawResultDmgStr) {
+  _effectiveResultDmgStr=formatDamageRiderAdjustedDamage(_rawResultDmgStr,_drMods);
+ }
+}
+
 let saveModeResModel=null;
 let onHitSaveResModel=null;
 const onHitSaveSpec=_collectWeaponOnHitSaveSpec(flowState.outcome);
@@ -13502,7 +14012,7 @@ if (flow.isSaveMode&&(flowState.outcome==="failedSave"||flowState.outcome==="sav
  const liveActor=getLiveActor();
  const saveAbilFull=_normalizeCastingAbilityName(flow.preparePreview.saveAbility||"")||flow.preparePreview.saveAbility||"";
  const saveDcVal=flow.preparePreview.saveDC!=null?Math.trunc(Number(flow.preparePreview.saveDC)):null;
- const baseDmgStr=flow.resultStep.resultDamageNotation||flow.preparePreview.damageNotation||"";
+ const baseDmgStr=_effectiveResultDmgStr;
  saveModeResModel=buildSaveResolutionResultModel(liveActor.profile,liveActor.session,{
   perspective:"source",
   outcome:flowState.outcome==="saved"?"success":"fail",
@@ -13520,13 +14030,11 @@ if (flow.isSaveMode&&(flowState.outcome==="failedSave"||flowState.outcome==="sav
 }
 const isHeal=Boolean(flow.resultStep.riderModifiers?.replaceDamage&&flow.resultStep.riderModifiers?.replaceDamageKind==="healing");
 const dmgTitle=flowState.outcome==="crit"?(isHeal?"Critical Healing" :"Critical Damage") :(flowState.outcome==="miss"?"Result" :(flowState.outcome==="saved"?"Save Succeeded" :(isHeal?"Healing" :"Damage")));
-const dmgValue=flowState.outcome==="miss"?"Miss — no weapon damage" :(flowState.outcome==="saved"?(flow.resultStep.saveHalfOnSuccess?(flow.resultStep.resultDamageNotation?("Half of " + flow.resultStep.resultDamageNotation) :"Half damage") :"No damage") :(flow.resultStep.resultDamageNotation||flow.preparePreview.damageNotation||"—"));
+const dmgValue=flowState.outcome==="miss"?"Miss — no weapon damage" :(flowState.outcome==="saved"?(flow.resultStep.saveHalfOnSuccess?(_effectiveResultDmgStr?("Half of " + _effectiveResultDmgStr) :"Half damage") :"No damage") :(_effectiveResultDmgStr||"—"));
 const dmgIsMiss=flowState.outcome==="miss"||(flowState.outcome==="saved"&&!flow.resultStep.saveHalfOnSuccess);
 addCell("damage",dmgTitle,dmgValue,"weaponResultValue" + (flowState.outcome==="crit"?" is-crit" :(dmgIsMiss?" is-miss" :"")));
 if (flow.rollsAttack&&flow.preparePreview.rollMode) addCell("rollMode","Roll",flow.preparePreview.rollMode.summary,"weaponRollModeTag" + (flow.preparePreview.rollMode.tone?(" is-" + flow.preparePreview.rollMode.tone) :""),"span");
 }
-
-const isDamagingOutcome=flowState.outcome==="hit"||flowState.outcome==="crit"||flowState.outcome==="failedSave"||(flowState.outcome==="saved"&&Boolean(flow.resultStep.saveHalfOnSuccess));
 if (isDamagingOutcome&&onHitSaveSpec&&(flowState.onHitSaveOutcome==="fail"||flowState.onHitSaveOutcome==="success")) {
  const liveActor=getLiveActor();
  onHitSaveResModel=buildSaveResolutionResultModel(liveActor.profile,liveActor.session,{
@@ -13665,7 +14173,8 @@ postWrap.id="weaponAttackPostRiders"; postWrap.setAttribute("aria-label","Post-r
 if (!flowState.outcome) {
 mk(postWrap,"p","muted weaponResultHint","Select the roll result above to surface applicable riders and damage.");
 } else {
-const legal=flow.resultStep.legalPostRollRiders||[];
+const _drAllKeySet=new Set((_drResolved?.eligible||[]).flatMap(r=>[normalizeName(r?.canonicalKey||""),normalizeName(r?.id||""),normalizeName(r?.name||"")]).filter(Boolean));
+const legal=(flow.resultStep.legalPostRollRiders||[]).filter(r=>{if(!r)return false;if(r.action?.routedDamageRider||r.routedDamageRider)return false;const rk=normalizeName(r.canonicalKey||r.id||r.name||""),rn=normalizeName(r.name||"");return !_drAllKeySet.has(rk)&&!_drAllKeySet.has(rn);});
 const step2DoubleRollTriggers=isDamagingOutcome&&Array.isArray(flow.resultStep.doubleRollTriggers)?flow.resultStep.doubleRollTriggers :[];
 const eligibleDrKeys=new Set(step2DoubleRollTriggers.map(d=>String(d.key||d.canonicalKey||d.id||"").trim()).filter(Boolean));
 for (const k of Array.from(flowState.selectedDoubleRollKeys)) { if (!eligibleDrKeys.has(String(k||"").trim())) flowState.selectedDoubleRollKeys.delete(k); }
@@ -13727,7 +14236,7 @@ renderStep();
 });
 }
 }
-} else if (step2DoubleRollTriggers.length===0) {
+} else if (step2DoubleRollTriggers.length===0&&(!isDamagingOutcome||!(_drResolved?.eligible?.length))) {
 mk(postWrap,"p","muted weaponResultHint",flowState.outcome==="miss"?"No on-miss riders for this weapon." :(flowState.outcome==="saved"?"No riders apply when the target succeeds." :"No post-roll riders for this outcome."));
 }
 if (step2DoubleRollTriggers.length > 0) {
@@ -13752,11 +14261,172 @@ drRow.dataset.doubleRollMode=drt.mode||"";
 }
 }
 }
-if (flowState.outcome==="hit"||flowState.outcome==="crit"||flowState.outcome==="failedSave") {
+if (isDamagingOutcome) {
 const resDt=new Set((flow.resultStep?.damageTypes||[]).map(t=>String(t||"").trim().toLowerCase()).filter(Boolean)),legK=new Set((legal||[]).map(r=>normalizeName(r?.canonicalKey||r?.id||r?.name||"")).filter(Boolean));
-const dts=resDt.size?(resolveGrantedActions(pNow,sNow)||[]).filter(ga=>{const ag=ga?.grant;if(!ag||String(ag.triggerEvent||"").toLowerCase()!=="ondamage")return false;const rt=(Array.isArray(ag.triggerDamageTypes)?ag.triggerDamageTypes:[]).map(t=>String(t||"").trim().toLowerCase()).filter(Boolean);return rt.length&&rt.some(t=>resDt.has(t))&&!legK.has(normalizeName(ga.id||ga.name||""));}):[];
-if(dts.length){
+const eligibleDrs=(_drResolved?.eligible||[]).filter(r=>r&&!legK.has(normalizeName(r.canonicalKey||r.id||r.name||""))&&!legK.has(normalizeName(r.name||"")));
+const drKeySet=new Set(eligibleDrs.flatMap(r=>[normalizeName(r.canonicalKey||""),normalizeName(r.id||""),normalizeName(r.name||"")]).filter(Boolean));
+const dts=(flowState.outcome==="hit"||flowState.outcome==="crit"||flowState.outcome==="failedSave")&&resDt.size?(resolveGrantedActions(pNow,sNow)||[]).filter(ga=>{const ag=ga?.grant;if(!ag||ga.routedDamageRider||String(ag.triggerEvent||"").toLowerCase()!=="ondamage")return false;const rt=(Array.isArray(ag.triggerDamageTypes)?ag.triggerDamageTypes:[]).map(t=>String(t||"").trim().toLowerCase()).filter(Boolean);const gk=normalizeName(ga.id||ga.name||"");return rt.length&&rt.some(t=>resDt.has(t))&&!legK.has(gk)&&!drKeySet.has(gk)&&!drKeySet.has(normalizeName(ga.name||""));}):[];
+if(eligibleDrs.length||dts.length){
 const g=mk(postWrap,"div","weaponRiderGroup");g.id="weaponAttackDamageTriggers";g.dataset.riderGroup="damageTrigger";mk(g,"div","weaponRiderSubhead","Triggered on Damage");const l=mk(g,"div","weaponRiderList");
+for(const dr of eligibleDrs){
+const rKey=String(dr.canonicalKey||dr.id||normalizeName(dr.name||"")).trim();
+const tTitle=dr.title||dr.name||"Damage Rider";
+const selEntry=flowState.selectedDamageRiders.get(rKey)||null;
+const isIncluded=Boolean(selEntry);
+if(!flowState.damageRiderOptions.has(rKey)){
+ flowState.damageRiderOptions.set(rKey,{
+  pointsSpent:Math.max(1,Math.trunc(Number(dr.cost?.amount)||1)),
+  chosenDamageType:Array.isArray(dr.damageTypeChoices)&&dr.damageTypeChoices.length?dr.damageTypeChoices[0]:"",
+  extraFlatAmount:0
+ });
+}
+const optState=flowState.damageRiderOptions.get(rKey);
+const isDisabled=!isIncluded&&dr.available===false;
+const row=mk(l,"div","weaponRiderRow"+(isIncluded?" is-included":(isDisabled?" is-unavailable":"")));
+row.dataset.damageRiderKey=rKey;row.dataset.damageTriggerKey=rKey;
+const m=mk(row,"div","weaponRiderMain"),h=mk(m,"div","weaponRiderHead"),tb=mk(h,"button","ruleLink weaponRiderTitle",tTitle);tb.type="button";
+tb.onclick=ev=>{const src=dr.source||{kind:"feature",name:tTitle};if(openRuleElement(src,ev.currentTarget,{profile:pNow,session:sNow}))return;showInfo(tTitle,[["Trigger","On damage"]],dr.summary||"");};
+const costParts=[];
+if(dr.cost?.pool){
+ const pName=String(dr.cost.pool).toLowerCase();
+ const amt=optState.pointsSpent||Math.max(1,Math.trunc(Number(dr.cost.amount)||1));
+ if(pName==="force"||pName==="forcepoints") costParts.push(amt+" Force "+(amt===1?"point":"points"));
+ else if(pName==="tech"||pName==="techpoints") costParts.push(amt+" Tech "+(amt===1?"point":"points"));
+ else if(pName==="focus"||pName==="focuspoints") costParts.push(amt+" Focus "+(amt===1?"point":"points"));
+ else if(pName==="superiority"||pName==="superioritydice") costParts.push(amt+" Superiority "+(amt===1?"die":"dice"));
+ else if(dr.remaining!=null&&dr.max!=null) costParts.push(amt+" use ("+dr.remaining+"/"+dr.max+" left)");
+ else costParts.push(amt+" use");
+}
+if(dr.cadence==="oncePerTurn") costParts.push("1/turn");
+else if(dr.cadence==="oncePerRound") costParts.push("1/round");
+if(costParts.length) mk(h,"span","weaponRiderCost"+(isDisabled?" is-empty":""),costParts.join(" · "));
+let drPreviewTxt="";
+if(typeof computeSelectedDamageRiderModifiers==="function"){
+ const pMod=computeSelectedDamageRiderModifiers(pNow,sNow,[{ rider:dr,pointsSpent:optState.pointsSpent,chosenDamageType:optState.chosenDamageType,extraFlatAmount:optState.extraFlatAmount }],{ isCrit:flowState.outcome==="crit",primaryDamageType:_drPrimaryType });
+ if(pMod?.riderSummaries?.[0]?.notation) drPreviewTxt="+"+pMod.riderSummaries[0].notation+(dr.doublesOnCrit?" (doubles on critical hit)":"");
+}
+const sumTxt=[drPreviewTxt,dr.summary||""].filter(Boolean).join(" — ");
+if(sumTxt) mk(m,"div","weaponRiderSummary",sumTxt);
+if(isDisabled) mk(m,"div","weaponRiderReason",dr.disabledReason||"Unavailable");
+else if(dr.requirementCue) mk(m,"div","muted",dr.requirementCue);
+if(Array.isArray(dr.damageTypeChoices)&&dr.damageTypeChoices.length>1){
+ const dtWrap=mk(m,"div","weaponQuickToggles row wrap");
+ dtWrap.setAttribute("role","group");dtWrap.setAttribute("aria-label",tTitle+" damage type");dtWrap.dataset.damageRiderTypeGroup=rKey;
+ for(const dtChoice of dr.damageTypeChoices){
+  const isChosen=String(optState.chosenDamageType||"").toLowerCase()===String(dtChoice).toLowerCase();
+  const cBtn=mk(dtWrap,"button","swPropChip",dtChoice.charAt(0).toUpperCase()+dtChoice.slice(1));
+  cBtn.type="button";cBtn.dataset.damageRiderTypeChoice=dtChoice;cBtn.setAttribute("aria-pressed",String(isChosen));
+  cBtn.onclick=()=>{
+   optState.chosenDamageType=dtChoice;
+   if(selEntry) selEntry.chosenDamageType=dtChoice;
+   renderStep();
+  };
+ }
+}
+const isVarSpend=Boolean(dr.cost&&((dr.cost.maxAmount!==undefined&&dr.cost.maxAmount!==null&&dr.cost.maxAmount!=="")||dr.damage?.scaling?.mode==="perPointSpent"));
+if(isVarSpend){
+ let maxPts=Math.max(1,Math.trunc(Number(dr.cost.amount)||1));
+ if(dr.cost.maxAmount!==undefined&&dr.cost.maxAmount!==null&&dr.cost.maxAmount!==""){
+  const rawMax=(typeof dr.cost.maxAmount==="string"&&/\{[^}]+\}/.test(dr.cost.maxAmount))?interpolateRuleTokens(dr.cost.maxAmount,pNow,sNow):dr.cost.maxAmount;
+  const parsedMax=Number(rawMax);
+  if(Number.isFinite(parsedMax)&&parsedMax>=1) maxPts=Math.trunc(parsedMax);
+ }
+ if(maxPts>1){
+ const spWrap=mk(m,"div","weaponQuickToggles row wrap");
+ spWrap.setAttribute("role","group");spWrap.setAttribute("aria-label",tTitle+" spend amount");spWrap.dataset.damageRiderSpendGroup=rKey;
+ for(let pts=1;pts<=Math.min(maxPts,6);pts++){
+  const isSelPts=optState.pointsSpent===pts;
+  const pBtn=mk(spWrap,"button","swPropChip",pts+(pts===1?" point":" points"));
+  pBtn.type="button";pBtn.dataset.damageRiderPoints=String(pts);pBtn.setAttribute("aria-pressed",String(isSelPts));
+  pBtn.onclick=()=>{
+   if(optState.pointsSpent===pts) return;
+   if(isIncluded&&selEntry?.mutated&&selEntry.receipt&&typeof refundDamageRiderSpendPure==="function"&&typeof applyDamageRiderSpendPure==="function"){
+    const prevEntry={ ...selEntry };
+    const simRef=refundDamageRiderSpendPure(sNow,prevEntry.receipt,{ mutateInPlace:false });
+    const simApp=simRef.ok?applyDamageRiderSpendPure(pNow,simRef.session,dr,{ mutateInPlace:false,pointsSpent:pts }):{ ok:false,reason:simRef.reason };
+    if(!simApp.ok){ const msg=simApp.reason||"Insufficient resources"; if(activeSurf?.hostAdapter&&typeof activeSurf.hostAdapter.notify==="function") activeSurf.hostAdapter.notify(msg); else notice=msg; return; }
+    if(typeof beginWeaponAttackStepCommitPure==="function") beginWeaponAttackStepCommitPure(sNow,txState,"result",{ mutateInPlace:true });
+    let newReceipt=null;
+    const r=mutateSurface("Adjust "+tTitle+" ("+pts+")",nx=>{
+     refundDamageRiderSpendPure(nx,prevEntry.receipt,{ mutateInPlace:true });
+     const res=applyDamageRiderSpendPure(pNow,nx,dr,{ mutateInPlace:true,pointsSpent:pts });
+     if(res.ok) newReceipt=res.receipt;
+    });
+    if(r!==false&&newReceipt){
+     if(typeof recordWeaponAttackStepMutationPure==="function") recordWeaponAttackStepMutationPure(txState,"result",{ mutateInPlace:true });
+     optState.pointsSpent=pts;
+     flowState.selectedDamageRiders.set(rKey,{ ...selEntry,pointsSpent:pts,receipt:newReceipt });
+     flowState.undoCount+=1;
+     flowState.undoStack.push({ kind:"damageRider",action:"adjust",key:rKey,step:"result",prevEntry });
+    }
+    renderStep();
+   } else {
+    optState.pointsSpent=pts;
+    if(selEntry) selEntry.pointsSpent=pts;
+    renderStep();
+   }
+  };
+ }
+ }
+}
+if(dr.extraFlatPrompt){
+ const efWrap=mk(m,"div","weaponQuickToggles row wrap");
+ const efIn=mk(efWrap,"input","searchInput");
+ efIn.type="number";efIn.min="0";efIn.step="1";efIn.placeholder="Extra flat damage";
+ efIn.setAttribute("aria-label",tTitle+" extra flat damage");
+ efIn.dataset.damageRiderExtraFlat=rKey;
+ efIn.value=optState.extraFlatAmount>0?String(optState.extraFlatAmount):"";
+ efIn.onchange=()=>{
+  const v=Math.max(0,Math.trunc(Number(efIn.value)||0));
+  optState.extraFlatAmount=v;
+  if(selEntry) selEntry.extraFlatAmount=v;
+  renderStep();
+ };
+}
+const b=mk(mk(row,"div","weaponRiderActions"),"button","weaponRiderActionBtn"+(isIncluded?" is-included":""),isIncluded?"Included":"Include");
+b.type="button";b.disabled=isDisabled;b.setAttribute("aria-pressed",String(isIncluded));b.setAttribute("aria-label",(isIncluded?"Remove ":"Include ")+tTitle);
+b.onclick=()=>{
+ if(!isIncluded){
+  const needsSpend=Boolean(dr.cost?.pool||dr.dualResource?.resourceId||dr.cadence==="oncePerTurn"||dr.cadence==="oncePerRound");
+  if(needsSpend&&typeof applyDamageRiderSpendPure==="function"){
+   const check=applyDamageRiderSpendPure(pNow,sNow,dr,{ mutateInPlace:false,pointsSpent:optState.pointsSpent });
+   if(!check.ok){ const msg=check.reason||("Cannot include "+tTitle); if(activeSurf?.hostAdapter&&typeof activeSurf.hostAdapter.notify==="function") activeSurf.hostAdapter.notify(msg); else notice=msg; return; }
+   if(typeof beginWeaponAttackStepCommitPure==="function") beginWeaponAttackStepCommitPure(sNow,txState,"result",{ mutateInPlace:true });
+   let receipt=null;
+   const r=mutateSurface("Include "+tTitle,nx=>{
+    const res=applyDamageRiderSpendPure(pNow,nx,dr,{ mutateInPlace:true,pointsSpent:optState.pointsSpent });
+    if(res.ok) receipt=res.receipt;
+   });
+   if(r!==false&&receipt){
+    if(typeof recordWeaponAttackStepMutationPure==="function") recordWeaponAttackStepMutationPure(txState,"result",{ mutateInPlace:true });
+    flowState.selectedDamageRiders.set(rKey,{ rider:dr,pointsSpent:optState.pointsSpent,chosenDamageType:optState.chosenDamageType,extraFlatAmount:optState.extraFlatAmount,receipt,mutated:true });
+    flowState.undoCount+=1;
+    flowState.undoStack.push({ kind:"damageRider",action:"include",key:rKey,step:"result",receipt });
+   }
+  } else {
+   flowState.selectedDamageRiders.set(rKey,{ rider:dr,pointsSpent:optState.pointsSpent,chosenDamageType:optState.chosenDamageType,extraFlatAmount:optState.extraFlatAmount,receipt:null,mutated:false });
+  }
+  renderStep();
+ } else {
+  const prevEntry=selEntry;
+  if(prevEntry&&prevEntry.mutated&&prevEntry.receipt&&typeof refundDamageRiderSpendPure==="function"){
+   if(typeof beginWeaponAttackStepCommitPure==="function") beginWeaponAttackStepCommitPure(sNow,txState,"result",{ mutateInPlace:true });
+   const r=mutateSurface("Remove "+tTitle,nx=>{
+    refundDamageRiderSpendPure(nx,prevEntry.receipt,{ mutateInPlace:true });
+   });
+   if(r!==false){
+    if(typeof recordWeaponAttackStepMutationPure==="function") recordWeaponAttackStepMutationPure(txState,"result",{ mutateInPlace:true });
+    flowState.selectedDamageRiders.delete(rKey);
+    flowState.undoCount+=1;
+    flowState.undoStack.push({ kind:"damageRider",action:"remove",key:rKey,step:"result",prevEntry });
+   }
+  } else {
+   flowState.selectedDamageRiders.delete(rKey);
+  }
+  renderStep();
+ }
+};
+}
 for(const ga of dts){
 const ag=ga.grant||{},tKey=String(ga.id||normalizeName(ga.name||"")).trim(),tTitle=ga.title||ga.name||"Trigger";
 const usedTurn=Boolean(sNow?.playerCombat?.active&&((sNow.playerCombat.turnEconomy?.freeInterruptsUsedTurn?.[tKey]>0)||(sNow.playerCombat.turnEconomy?.freeInterruptsUsedRound?.[tKey]>0)));
@@ -13813,13 +14483,24 @@ if (popped?.kind==="postRoll"&&popped.key&&!flowState.undoStack.some(u=>u.kind==
 flowState.selectedPostRollKeys.delete(popped.key); flowState.appliedPostRollKeys.delete(popped.key);
 if (flowState.riderSpendAmounts&&typeof flowState.riderSpendAmounts==="object") delete flowState.riderSpendAmounts[popped.key];
 if(flowState.selectedActionUpgradeDamageType&&![...(flow.riderBuckets?.preAttack||[]).filter(r=>flowState.stagedPreAttackKeys.has(riderKeyOf(r))||flowState.committedPreAttackKeys.has(riderKeyOf(r))),...(flow.resultStep?.legalPostRollRiders||[]).filter(r=>flowState.selectedPostRollKeys.has(riderKeyOf(r))||flowState.appliedPostRollKeys.has(riderKeyOf(r)))].some(r=>_extractRiderDamageTypeOptions(r).some(o=>_matchRiderDt(o,flowState.selectedActionUpgradeDamageType))))flowState.selectedActionUpgradeDamageType="";
+} else if (popped?.kind==="damageRider"&&popped.key) {
+if (popped.action==="include") flowState.selectedDamageRiders.delete(popped.key);
+else if ((popped.action==="remove"||popped.action==="adjust")&&popped.prevEntry) {
+ flowState.selectedDamageRiders.set(popped.key,popped.prevEntry);
+ if (flowState.damageRiderOptions.has(popped.key)) {
+  const opt=flowState.damageRiderOptions.get(popped.key);
+  opt.pointsSpent=popped.prevEntry.pointsSpent;
+  opt.chosenDamageType=popped.prevEntry.chosenDamageType;
+  opt.extraFlatAmount=popped.prevEntry.extraFlatAmount;
+ }
+}
 } else if (popped?.kind==="postRollAdjust"&&popped.key&&!flowState.undoStack.some(u=>u.kind==="postRollAdjust"&&u.key===popped.key)) {
 flowState.postRollAdjustKeys.delete(popped.key);
 }
 if (popped?.kind==="commit"||(!popped&&flowState.undoCount===0)) {
 if (typeof rollbackWeaponAttackToStepPure==="function") rollbackWeaponAttackToStepPure(getLiveActor().session,txState,"prepare",{ mutateInPlace:true });
 transitionWeaponAttackStepPure(flowState,"prepare",{ mutateInPlace:true });
-flowState.undoCount=0; flowState.undoStack=[]; flowState.selectedActionUpgradeDamageType=""; flowState.onHitSaveOutcome="";
+flowState.undoCount=0; flowState.undoStack=[]; flowState.selectedActionUpgradeDamageType=""; flowState.onHitSaveOutcome=""; flowState.selectedDamageRiders.clear();
 } else if (flowState.undoCount===0) flowState.postRiderSpent=false;
 renderStep();
 });
@@ -13830,6 +14511,7 @@ againBtn.addEventListener("click",()=>{
 resetWeaponAttackModalFlowStateForRepeat(flowState);
 flowState.onHitSaveOutcome="";
 flowState.closingConfirmed=false;
+flowState.selectedDamageRiders.clear();
 if (typeof resetWeaponAttackTransactionForRepeatPure==="function") {
 resetWeaponAttackTransactionForRepeatPure(txState,{ mutateInPlace:true });
 } else {
@@ -16431,13 +17113,124 @@ function renderCastChooserImpl() {
   const labelName = m.companionName ? (m.companionName + ": " + (m.grantName || m.name || "Boost")) : (m.name || m.grantName || "Modifier");
   return m.shortEffect ? (labelName + " (" + m.shortEffect + ")") : labelName;
  });
- const appendFooterActions = (parentEl) => {
+ const selectedDamageRiders = new Map();
+ const damageRiderOptions = new Map();
+ const damageRiderUndoStack = [];
+ const refundAllCastDamageRiders = () => {
+  let pops = 0;
+  while (damageRiderUndoStack.length > 0) {
+   damageRiderUndoStack.pop();
+   if (adapter.undo) { adapter.undo(); pops += 1; }
+  }
+  if (pops > 0 && adapter.onAfterUndo) adapter.onAfterUndo();
+  selectedDamageRiders.clear();
+  return pops;
+ };
+ const resolveCastDamageRiders = (liveActor, dmgComps, delivery = "attack") => {
+  if (isGmCast || gmTargetCtrl || !Array.isArray(dmgComps) || !dmgComps.length) return { eligible: [], all: [] };
+  const dmgTypes = dmgComps.map(c => String(c?.damageType || "").trim().toLowerCase()).filter(Boolean);
+  const primaryDamageType = dmgTypes[0] || "";
+  const pTypeLow = String(power.type || "").trim().toLowerCase();
+  const scopes = pTypeLow.includes("tech")
+   ? ["techPower", "techPowerOrFeature", "power"]
+   : (pTypeLow.includes("force") ? ["forcePower", "forcePowerOrFeature", "power"] : ["power"]);
+  const isOwnTurn = liveActor.session?.playerCombat?.active ? liveActor.session.playerCombat.phase !== "offTurn" : true;
+  return _resolveDamageRidersForScopes(liveActor.profile, liveActor.session, scopes, {
+   primaryDamageType,
+   damageTypes,
+   powerTier: resolvedLvl > 0 ? "leveled" : "atWill",
+   powerDelivery: delivery,
+   isOwnTurn
+  });
+ };
+ const makeCastDamageRiderHandlers = (liveActor, rerenderFn) => ({
+  onOptionChange: () => rerenderFn(),
+  onAdjustPoints: (dr, rKey, tTitle, selEntry, optState, pts) => {
+   if (typeof refundDamageRiderSpendPure !== "function" || typeof applyDamageRiderSpendPure !== "function") return;
+   const prevEntry = { ...selEntry };
+   const simRef = refundDamageRiderSpendPure(liveActor.session, prevEntry.receipt, { mutateInPlace: false });
+   const simApp = simRef.ok ? applyDamageRiderSpendPure(liveActor.profile, simRef.session, dr, { mutateInPlace: false, pointsSpent: pts }) : { ok: false, reason: simRef.reason };
+   if (!simApp.ok) {
+    if (adapter.notify) adapter.notify(simApp.reason || "Insufficient resources");
+    return;
+   }
+   let newReceipt = null;
+   const r = adapter.update("Adjust " + tTitle + " (" + pts + ")", (nx, prof) => {
+    refundDamageRiderSpendPure(nx, prevEntry.receipt, { mutateInPlace: true });
+    const res = applyDamageRiderSpendPure(prof || liveActor.profile, nx, dr, { mutateInPlace: true, pointsSpent: pts });
+    if (res.ok) newReceipt = res.receipt;
+   }, { spendTurnSlot: false });
+   if (r !== false && newReceipt) {
+    optState.pointsSpent = pts;
+    selectedDamageRiders.set(rKey, { ...selEntry, pointsSpent: pts, receipt: newReceipt });
+    damageRiderUndoStack.push({ action: "adjust", key: rKey, prevEntry });
+   }
+   rerenderFn();
+  },
+  onToggleInclude: (dr, rKey, tTitle, optState) => {
+   const needsSpend = Boolean(dr.cost?.pool || dr.dualResource?.resourceId || dr.cadence === "oncePerTurn" || dr.cadence === "oncePerRound");
+   if (needsSpend && typeof applyDamageRiderSpendPure === "function") {
+    const check = applyDamageRiderSpendPure(liveActor.profile, liveActor.session, dr, { mutateInPlace: false, pointsSpent: optState.pointsSpent });
+    if (!check.ok) {
+     if (adapter.notify) adapter.notify(check.reason || ("Cannot include " + tTitle));
+     return;
+    }
+    let receipt = null;
+    const r = adapter.update("Include " + tTitle, (nx, prof) => {
+     const res = applyDamageRiderSpendPure(prof || liveActor.profile, nx, dr, { mutateInPlace: true, pointsSpent: optState.pointsSpent });
+     if (res.ok) receipt = res.receipt;
+    }, { spendTurnSlot: false });
+    if (r !== false && receipt) {
+     selectedDamageRiders.set(rKey, { rider: dr, pointsSpent: optState.pointsSpent, chosenDamageType: optState.chosenDamageType, extraFlatAmount: optState.extraFlatAmount, receipt, mutated: true });
+     damageRiderUndoStack.push({ action: "include", key: rKey, receipt });
+    }
+   } else {
+    selectedDamageRiders.set(rKey, { rider: dr, pointsSpent: optState.pointsSpent, chosenDamageType: optState.chosenDamageType, extraFlatAmount: optState.extraFlatAmount, receipt: null, mutated: false });
+   }
+   rerenderFn();
+  },
+  onToggleRemove: (_dr, rKey, tTitle, selEntry) => {
+   if (selEntry?.mutated && selEntry.receipt && typeof refundDamageRiderSpendPure === "function") {
+    const r = adapter.update("Remove " + tTitle, nx => {
+     refundDamageRiderSpendPure(nx, selEntry.receipt, { mutateInPlace: true });
+    }, { spendTurnSlot: false });
+    if (r !== false) {
+     selectedDamageRiders.delete(rKey);
+     damageRiderUndoStack.push({ action: "remove", key: rKey, prevEntry: selEntry });
+    }
+   } else {
+    selectedDamageRiders.delete(rKey);
+   }
+   rerenderFn();
+  }
+ });
+ const appendFooterActions = (parentEl, rerenderFn = null) => {
   const actRow = appendText(parentEl, "div", "");
   actRow.className = "castResolvedActions";
   if (adapter.undo) {
    const undoBtn = appendText(actRow, "button", "Undo");
    undoBtn.type = "button";
    undoBtn.addEventListener("click", () => {
+    if (damageRiderUndoStack.length > 0 && rerenderFn) {
+     const popped = damageRiderUndoStack.pop();
+     adapter.undo();
+     if (adapter.onAfterUndo) adapter.onAfterUndo();
+     if (popped?.key) {
+      if (popped.action === "include") selectedDamageRiders.delete(popped.key);
+      else if ((popped.action === "remove" || popped.action === "adjust") && popped.prevEntry) {
+       selectedDamageRiders.set(popped.key, popped.prevEntry);
+       if (damageRiderOptions.has(popped.key)) {
+        const opt = damageRiderOptions.get(popped.key);
+        opt.pointsSpent = popped.prevEntry.pointsSpent;
+        opt.chosenDamageType = popped.prevEntry.chosenDamageType;
+        opt.extraFlatAmount = popped.prevEntry.extraFlatAmount;
+       }
+      }
+     }
+     rerenderFn();
+     return;
+    }
+    refundAllCastDamageRiders();
     adapter.undo();
     if (adapter.onAfterUndo) adapter.onAfterUndo();
     if (dialogEl) delete dialogEl.dataset.saveStep;
@@ -16452,6 +17245,8 @@ function renderCastChooserImpl() {
   const againBtn = appendText(actRow, "button", "Cast again");
   againBtn.type = "button";
   againBtn.addEventListener("click", () => {
+   refundAllCastDamageRiders();
+   damageRiderOptions.clear();
    if (dialogEl) delete dialogEl.dataset.saveStep;
    if (castDraft) {
     castDraft._saveStepNavigate = null;
@@ -16675,9 +17470,19 @@ function renderCastChooserImpl() {
    if (resModel.ability) dcParts.push(resModel.ability);
    if (resModel.saveMath.needLabel) dcParts.push(resModel.saveMath.needLabel);
    if (dcParts.length) addCell("saveMath", "Save DC & Math", dcParts.join(" · "));
+   const showSaveDamageRiders = Boolean(!isGmCast && !gmTargetCtrl && resModel.damage.hasDamage && resModel.damage.multiplier > 0);
+   const savePrimaryDmgType = saveDmgComps[0]?.damageType || "";
+   const saveDrResolved = showSaveDamageRiders ? resolveCastDamageRiders(liveActor, saveDmgComps, "save") : { eligible: [], all: [] };
+   const saveDrMods = (showSaveDamageRiders && selectedDamageRiders.size > 0 && typeof computeSelectedDamageRiderModifiers === "function")
+    ? computeSelectedDamageRiderModifiers(liveActor.profile, liveActor.session, Array.from(selectedDamageRiders.values()), { isCrit: false, primaryDamageType: savePrimaryDmgType })
+    : null;
    if (resModel.damage.hasDamage) {
     const dmgParts = [];
-    if (resModel.damage.effectiveNotation) dmgParts.push(resModel.damage.effectiveNotation);
+    const baseEffNot = resModel.damage.effectiveNotation;
+    const adjNot = (saveDrMods && Array.isArray(saveDrMods.components) && saveDrMods.components.length && typeof formatDamageRiderAdjustedDamage === "function")
+     ? formatDamageRiderAdjustedDamage(saveDmgComps, saveDrMods)
+     : baseEffNot;
+    if (adjNot) dmgParts.push(adjNot);
     if (resModel.damage.multiplierLabel) dmgParts.push(resModel.damage.multiplierLabel);
     if (postStats.hasBogan && resModel.damage.multiplier > 0) {
      dmgParts.push(postStats.boganMinPerDie ? ("Min " + postStats.boganMinPerDie + "/d" + postStats.dieSize) : "Bogan min roll");
@@ -16692,6 +17497,19 @@ function renderCastChooserImpl() {
    effectsSec.className = "weaponRiderSection";
    effectsSec.setAttribute("aria-label", "Save resolution effects");
    let renderedAny = false;
+   if (showSaveDamageRiders && saveDrResolved.eligible.length) {
+    renderedAny = true;
+    _renderDamageRiderRows(effectsSec, saveDrResolved.eligible, {
+     id: "castSaveDamageTriggers",
+     profile: liveActor.profile,
+     session: liveActor.session,
+     selectedMap: selectedDamageRiders,
+     optionsMap: damageRiderOptions,
+     isCrit: false,
+     primaryDamageType: savePrimaryDmgType,
+     ...makeCastDamageRiderHandlers(liveActor, renderSaveStep)
+    });
+   }
    const riderLines = [
     ...resModel.riders.conditions.map(c => "Condition: " + c),
     ...resModel.riders.speedPenalties.map(sp => "Speed penalty: " + (typeof sp === "string" ? sp : (sp.label || sp.summary || String(sp)))),
@@ -16708,9 +17526,16 @@ function renderCastChooserImpl() {
    const cfList = resolveCrossFeatureTriggers(liveActor.profile, liveActor.session, power.name);
    const interactiveGainTriggers = cfList.filter(t => t && t.kind === "gainResource" && t.resourceId);
    const interactiveGainNames = new Set(interactiveGainTriggers.map(t => normalizeName(t.label || t.sourceName || "")).filter(Boolean));
+   const saveDrNames = new Set((showSaveDamageRiders ? (saveDrResolved.eligible || []) : []).flatMap(r => [
+    normalizeName(r?.name || ""),
+    normalizeName(r?.title || ""),
+    normalizeName(r?.canonicalKey || "")
+   ]).filter(Boolean));
    const extraGrants = (resModel.grants?.all || []).filter(g => {
     if (!g || !(g.name || g.featureName || g.title)) return false;
-    if (g.kind === "crossFeatureTrigger" && interactiveGainNames.has(normalizeName(g.name || g.featureName || g.title || ""))) return false;
+    const gNorm = normalizeName(g.name || g.featureName || g.title || "");
+    if (g.kind === "crossFeatureTrigger" && interactiveGainNames.has(gNorm)) return false;
+    if (saveDrNames.has(gNorm)) return false;
     return true;
    });
    if (extraGrants.length || interactiveGainTriggers.length) {
@@ -16762,14 +17587,16 @@ function renderCastChooserImpl() {
      appendText(chWrap, "p", sc.detail ? (sc.label + ": " + sc.detail) : sc.label).className = "weaponRiderSummary";
     }
    }
-   appendFooterActions(controlsTop);
+   appendFooterActions(controlsTop, renderSaveStep);
   };
   if (castDraft) {
    castDraft._saveStepNavigate = (targetStep) => {
     if (targetStep === "outcome") {
+     refundAllCastDamageRiders();
      activeSaveOutcome = "";
      renderSaveStep();
     } else if (targetStep === "configure") {
+     refundAllCastDamageRiders();
      if (adapter.undo) {
       adapter.undo();
       if (adapter.onAfterUndo) adapter.onAfterUndo();
@@ -16780,6 +17607,7 @@ function renderCastChooserImpl() {
      castDraft.disableAutoSkip = true;
      renderCastChooser();
     } else if (targetStep === "list" || targetStep === "roles") {
+     refundAllCastDamageRiders();
      if (adapter.undo) {
       adapter.undo();
       if (adapter.onAfterUndo) adapter.onAfterUndo();
@@ -16795,67 +17623,130 @@ function renderCastChooserImpl() {
   renderSaveStep();
   return;
  }
+ const nonSaveSurgeBonus = (usedSurge && postStats.powerSurge) ? postStats.powerSurge.bonus : 0;
+ const nonSaveOnCastBonusDmg = (Array.isArray(usedOnCastMods) ? usedOnCastMods : [])
+  .filter(m => m?.castModifier?.kind === "bonusDamage")
+  .reduce((sum, m) => sum + resolveOnCastModifierBonusDamage(m, curProf, curSess), 0);
+ const nonSaveMaximizeMod = (Array.isArray(usedOnCastMods) ? usedOnCastMods : []).find(m => m?.castModifier?.kind === "maximizeDamage") || null;
+ const nonSaveDmgComps = (!isGmCast && !gmTargetCtrl) ? buildSaveDamageComponents(postStats, nonSaveSurgeBonus + nonSaveOnCastBonusDmg, nonSaveMaximizeMod) : [];
+ const nonSavePrimaryDmgType = nonSaveDmgComps[0]?.damageType || "";
+ const renderNonSaveResolved = () => {
+  const liveActor = adapter.getActor() || { profile: curProf, session: curSess };
+  if (castDraft) {
+   castDraft.stage = "resolved";
+  }
+  if (dialogEl) {
+   dialogEl.dataset.stage = "resolved";
+   delete dialogEl.dataset.saveStep;
+   dialogEl.dataset.autoSkipped = autoSkipped ? "true" : "false";
+  }
+  mountCastBreadcrumbs(buildCastDialogFlowModel(liveActor.profile, liveActor.session, power, {
+   stage: "resolved",
+   resolved: true,
+   isSavePower: false,
+   autoSkipped,
+   role,
+   powerName: power.name,
+   kind,
+   powerType,
+   configureSummary: configureStepSummary,
+   resolvedSummary: resolvedStepSummary
+  }));
+  for (const el of body.querySelectorAll(".castPreControl")) el.hidden = true;
+  controlsTop.replaceChildren();
+  const banner = appendText(controlsTop, "div", "");
+  banner.className = "castResolvedBanner";
+  if (autoSkipped) banner.dataset.autoSkipped = "true";
+  const head = appendText(banner, "div", "");
+  head.className = "castResolvedHead";
+  appendText(head, "span", "Cast " + power.name + resolvedTitleSuffix).className = "castResolvedTitle";
+  appendText(head, "span", costSummary).className = "castResolvedPool";
+  const resStrip = appendText(banner, "div", "");
+  resStrip.className = "castCombatStrip";
+  resStrip.style.marginBottom = "0";
+  _populateCombatStrip(resStrip, postStats, usedSurge, true, usedOnCastMods, { spendInspiration: Boolean(usedInspiration) });
+  const showNonSaveDr = Boolean(!isGmCast && !gmTargetCtrl && nonSaveDmgComps.length > 0);
+  const nonSaveDrResolved = showNonSaveDr ? resolveCastDamageRiders(liveActor, nonSaveDmgComps, power.combat?.delivery || "attack") : { eligible: [], all: [] };
+  const nonSaveDrMods = (showNonSaveDr && selectedDamageRiders.size > 0 && typeof computeSelectedDamageRiderModifiers === "function")
+   ? computeSelectedDamageRiderModifiers(liveActor.profile, liveActor.session, Array.from(selectedDamageRiders.values()), { isCrit: false, primaryDamageType: nonSavePrimaryDmgType })
+   : null;
+  if (nonSaveDrMods && Array.isArray(nonSaveDrMods.components) && nonSaveDrMods.components.length && typeof formatDamageRiderAdjustedDamage === "function") {
+   const adjRow = appendText(banner, "div", "");
+   adjRow.className = "weaponResultSummary";
+   adjRow.dataset.castPowerAdjustedDamage = "true";
+   adjRow.setAttribute("aria-live", "polite");
+   const cell = appendText(adjRow, "div", "");
+   cell.className = "weaponResultCell";
+   cell.dataset.resultCell = "damage";
+   appendText(cell, "span", "Adjusted Damage").className = "weaponResultLabel";
+   appendText(cell, "strong", formatDamageRiderAdjustedDamage(nonSaveDmgComps, nonSaveDrMods)).className = "weaponResultValue";
+  }
+  if (usedFecDetailed.length || usedOnCastDetailed.length || usedExtInfo?.extended || power.concentration || awSum || appliedCompanionNote || usedInspiration) {
+   const notes = [
+    usedInspiration ? "Spent Inspiration (Advantage)" : "",
+    appliedCompanionNote,
+    awSum,
+    usedFecDetailed.length ? ("Force-Empowered: " + usedFecDetailed.join(", ")) : "",
+    usedOnCastDetailed.length ? ("Modifiers: " + usedOnCastDetailed.join(", ")) : "",
+    usedExtInfo?.extended ? ("Duration: " + usedExtInfo.duration) : "",
+    power.concentration ? ("Concentrating on " + power.name) : ""
+   ].filter(Boolean);
+   appendText(banner, "small", notes.join(" · ")).className = "muted";
+  }
+  appendCrossFeatureTriggerItems(banner, liveActor);
+  if (showNonSaveDr && nonSaveDrResolved.eligible.length) {
+   _renderDamageRiderRows(banner, nonSaveDrResolved.eligible, {
+    id: "castPowerDamageTriggers",
+    profile: liveActor.profile,
+    session: liveActor.session,
+    selectedMap: selectedDamageRiders,
+    optionsMap: damageRiderOptions,
+    isCrit: false,
+    primaryDamageType: nonSavePrimaryDmgType,
+    ...makeCastDamageRiderHandlers(liveActor, renderNonSaveResolved)
+   });
+  }
+  if (gmResResult && gmResResult.ok && typeof renderGmTargetResolutionOutcome === "function") {
+   const outcomeEl = renderGmTargetResolutionOutcome(gmResResult, {
+    encounterId: adapter.encounterId || null,
+    inCastDialog: true,
+    saveResolutionMeta: gmTargetCtrl && typeof gmTargetCtrl.getLastSaveResolutionMeta === "function"
+     ? gmTargetCtrl.getLastSaveResolutionMeta()
+     : null,
+    onMutate: () => {
+     if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+    }
+   });
+   if (outcomeEl) banner.appendChild(outcomeEl);
+  }
+  appendFooterActions(banner, renderNonSaveResolved);
+ };
  if (castDraft) {
-  castDraft._saveStepNavigate = null;
-  castDraft.stage = "resolved";
+  castDraft._saveStepNavigate = (targetStep) => {
+   if (targetStep === "configure") {
+    refundAllCastDamageRiders();
+    if (adapter.undo) {
+     adapter.undo();
+     if (adapter.onAfterUndo) adapter.onAfterUndo();
+    }
+    castDraft._saveStepNavigate = null;
+    castDraft.stage = "options";
+    castDraft.disableAutoSkip = true;
+    renderCastChooser();
+   } else if (targetStep === "list" || targetStep === "roles") {
+    refundAllCastDamageRiders();
+    if (adapter.undo) {
+     adapter.undo();
+     if (adapter.onAfterUndo) adapter.onAfterUndo();
+    }
+    castDraft._saveStepNavigate = null;
+    castDraft.stage = "list";
+    castDraft.disableAutoSkip = false;
+    renderCastChooser();
+   }
+  };
  }
- if (dialogEl) {
- dialogEl.dataset.stage = "resolved";
- delete dialogEl.dataset.saveStep;
- dialogEl.dataset.autoSkipped = autoSkipped ? "true" : "false";
- }
- mountCastBreadcrumbs(buildCastDialogFlowModel(curProf, curSess, power, {
- stage: "resolved",
- resolved: true,
- isSavePower: false,
- autoSkipped,
- role,
- powerName: power.name,
- kind,
- powerType,
- configureSummary: configureStepSummary,
- resolvedSummary: resolvedStepSummary
- }));
- for (const el of body.querySelectorAll(".castPreControl")) el.hidden = true;
- controlsTop.replaceChildren();
- const banner = appendText(controlsTop, "div", "");
- banner.className = "castResolvedBanner";
- if (autoSkipped) banner.dataset.autoSkipped = "true";
- const head = appendText(banner, "div", "");
- head.className = "castResolvedHead";
- appendText(head, "span", "Cast " + power.name + resolvedTitleSuffix).className = "castResolvedTitle";
- appendText(head, "span", costSummary).className = "castResolvedPool";
- const resStrip = appendText(banner, "div", "");
- resStrip.className = "castCombatStrip";
- resStrip.style.marginBottom = "0";
- _populateCombatStrip(resStrip, postStats, usedSurge, true, usedOnCastMods, { spendInspiration: Boolean(usedInspiration) });
- if (usedFecDetailed.length || usedOnCastDetailed.length || usedExtInfo?.extended || power.concentration || awSum || appliedCompanionNote || usedInspiration) {
- const notes = [
- usedInspiration ? "Spent Inspiration (Advantage)" : "",
- appliedCompanionNote,
- awSum,
- usedFecDetailed.length ? ("Force-Empowered: " + usedFecDetailed.join(", ")) : "",
- usedOnCastDetailed.length ? ("Modifiers: " + usedOnCastDetailed.join(", ")) : "",
- usedExtInfo?.extended ? ("Duration: " + usedExtInfo.duration) : "",
- power.concentration ? ("Concentrating on " + power.name) : ""
- ].filter(Boolean);
- appendText(banner, "small", notes.join(" · ")).className = "muted";
- }
- appendCrossFeatureTriggerItems(banner, adapter.getActor() || { profile: curProf, session: curSess });
- if (gmResResult && gmResResult.ok && typeof renderGmTargetResolutionOutcome === "function") {
- const outcomeEl = renderGmTargetResolutionOutcome(gmResResult, {
- encounterId: adapter.encounterId || null,
- inCastDialog: true,
- saveResolutionMeta: gmTargetCtrl && typeof gmTargetCtrl.getLastSaveResolutionMeta === "function"
- ? gmTargetCtrl.getLastSaveResolutionMeta()
- : null,
- onMutate: () => {
- if (typeof renderGmWorkspace === "function") renderGmWorkspace();
- }
- });
- if (outcomeEl) banner.appendChild(outcomeEl);
- }
- appendFooterActions(banner);
+ renderNonSaveResolved();
  };
  const executeCastOption = (opt, execOpts = {}) => {
  if (powerDeployableRaw && deployObjectChecked && typeof deployPowerObjectsIfAny !== "function" && typeof ensureDeployablesLoaded === "function" && !execOpts._depLoaded) {

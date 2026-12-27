@@ -1834,6 +1834,9 @@ function buildGmSoloTurnModel(combatant, encounter = null, ctx = null) {
     const showRoutedModalBonusActions = typeof getShowRoutedModalBonusActions === "function"
       ? Boolean(getShowRoutedModalBonusActions())
       : Boolean(typeof app === "object" && app && app.showRoutedModalBonusActions);
+    const showRoutedRidersInFreeAction = typeof getShowRoutedRidersInFreeAction === "function"
+      ? Boolean(getShowRoutedRidersInFreeAction())
+      : Boolean(typeof app === "object" && app && app.showRoutedRidersInFreeAction);
     for (const ga of granted) {
       if (!ga || !ga.id) continue;
       const entry = _gmDetBuildGrantedActionEntry(ga, evalCtx, stateFlags);
@@ -1844,6 +1847,7 @@ function buildGmSoloTurnModel(combatant, encounter = null, ctx = null) {
         grantedZoneRoutedKeys.add(entry.canonicalKey);
       }
       if (ga.routedReactionToSaveModal && !showRoutedModalReactions) continue;
+      if (targetBucket === "traits" && ga.routedToDamageModal && !showRoutedRidersInFreeAction && ga.damageRider?.hideInFreeAction !== false) continue;
       if (ga.routedBonusToWeaponModal && !showRoutedModalBonusActions) {
         const proxySess = _gmBuildPlaySurfaceSessionWithTurn(session, combatant, encounter, null);
         if (!_isGmRoutedBonusGrantUnlocked(ga, profile, proxySess)) continue;
@@ -7973,6 +7977,8 @@ function _gmDetCreateTargetPickerState(encounter, actorId, actionSpec, opts = {}
     contestOutcomes: (opts.contestOutcomes && typeof opts.contestOutcomes === "object") ? Object.assign({}, opts.contestOutcomes) : {},
     selectedPostRiderKeys: [],
     riderSpendAmounts: {},
+    selectedDamageRiderKeys: [],
+    damageRiderOptionsByKey: {},
     includeKill: false,
     selectedTradeoffKeys: Array.isArray(opts.selectedTradeoffKeys) ? opts.selectedTradeoffKeys.slice() : [],
     selectedDoubleRollKeys: Array.isArray(opts.selectedDoubleRollKeys) ? opts.selectedDoubleRollKeys.slice() : [],
@@ -8348,11 +8354,254 @@ function _gmDetSwitchModalToMultiattackSubAction(st, liveEnc, subAction, stepKey
   st.contestOutcomes = {};
   st.selectedPostRiderKeys = [];
   st.riderSpendAmounts = {};
+  st.selectedDamageRiderKeys = [];
+  st.damageRiderOptionsByKey = {};
   st.includeKill = false;
   st.selectedTradeoffKeys = [];
   st.selectedDoubleRollKeys = [];
   st.activeDamageGrantKeys = [];
   st.selectedActionUpgradeDamageType = "";
+}
+
+function _gmDetIsRoutedDamageRider(t) {
+  if (!t || typeof t !== "object") return false;
+  if (t.routedDamageRider || t.action?.routedDamageRider) return true;
+  if (t.routedToDamageModal && (t.damageRider || t.grant?.damageRider)) return true;
+  if (t.grant?.damageRider && t.grant?.triggerEvent === "onDamage") return true;
+  return false;
+}
+
+function _gmDetComputeDamageRiderOverlay(profile, session, eligibleDrs, state, opts = {}) {
+  const list = Array.isArray(eligibleDrs) ? eligibleDrs : [];
+  const optsMap = (state && state.damageRiderOptionsByKey && typeof state.damageRiderOptionsByKey === "object")
+    ? state.damageRiderOptionsByKey
+    : (state ? (state.damageRiderOptionsByKey = {}) : {});
+  const byKey = new Map();
+  for (const dr of list) {
+    if (!dr) continue;
+    const k = String(dr.canonicalKey || dr.id || dr.name || "").trim();
+    if (!k) continue;
+    byKey.set(k, dr);
+    if (!optsMap[k]) {
+      const defPts = Math.max(1, Math.trunc(Number(dr.cost?.amount) || 1));
+      const defType = Array.isArray(dr.damageTypeChoices) && dr.damageTypeChoices.length ? dr.damageTypeChoices[0] : "";
+      optsMap[k] = { pointsSpent: defPts, chosenDamageType: defType, extraFlatAmount: 0 };
+    }
+  }
+  const rawSel = Array.isArray(state?.selectedDamageRiderKeys) ? state.selectedDamageRiderKeys : [];
+  const prunedSel = rawSel.filter(k => {
+    const clean = String(k || "").trim();
+    const dr = byKey.get(clean);
+    return Boolean(dr && dr.available !== false);
+  });
+  if (state && prunedSel.length !== rawSel.length) {
+    state.selectedDamageRiderKeys = prunedSel;
+  }
+  const selectedItems = [];
+  const spendSummaryItems = [];
+  const primaryDamageType = String(opts.primaryDamageType || "").trim();
+  for (const k of prunedSel) {
+    const dr = byKey.get(String(k || "").trim());
+    if (!dr) continue;
+    const o = optsMap[k] || {};
+    const pts = Math.max(1, Math.trunc(Number(o.pointsSpent) || Number(dr.cost?.amount) || 1));
+    selectedItems.push({
+      rider: dr,
+      pointsSpent: pts,
+      chosenDamageType: o.chosenDamageType || "",
+      extraFlatAmount: Number(o.extraFlatAmount) || 0
+    });
+    const pool = String(dr.cost?.pointPool || dr.cost?.pool || "").trim().toLowerCase();
+    const poolShort = pool === "force" ? "FP" : (pool === "tech" ? "TP" : (pool === "focus" ? "Focus" : ""));
+    if (dr.cost && poolShort) {
+      spendSummaryItems.push((dr.name || "Rider") + " (" + pts + " " + poolShort + ")");
+    } else if (dr.cost?.amount > 0) {
+      spendSummaryItems.push((dr.name || "Rider") + " (" + dr.cost.amount + ")");
+    } else {
+      spendSummaryItems.push(dr.name || "Rider");
+    }
+  }
+  const baseHit = String(opts.baseHitFormula || "").trim();
+  const baseCrit = String(opts.baseCritFormula || "").trim();
+  const hasCalc = typeof computeSelectedDamageRiderModifiers === "function" && typeof formatDamageRiderAdjustedDamage === "function";
+  let hitMods = null;
+  let critMods = null;
+  let adjustedHitFormula = baseHit;
+  let adjustedCritFormula = baseCrit;
+  if (hasCalc && selectedItems.length > 0) {
+    hitMods = computeSelectedDamageRiderModifiers(profile, session, selectedItems, {
+      isCrit: false,
+      primaryDamageType
+    });
+    critMods = computeSelectedDamageRiderModifiers(profile, session, selectedItems, {
+      isCrit: true,
+      primaryDamageType
+    });
+    const _withPrimaryType = (f) => {
+      const s = String(f || "").trim();
+      if (!s || !primaryDamageType) return s;
+      return /[a-z]{3,}$/i.test(s) ? s : (s + " " + primaryDamageType);
+    };
+    if (baseHit) adjustedHitFormula = formatDamageRiderAdjustedDamage(_withPrimaryType(baseHit), hitMods);
+    else if (hitMods.components?.length) adjustedHitFormula = formatDamageRiderAdjustedDamage("", hitMods);
+    if (baseCrit) adjustedCritFormula = formatDamageRiderAdjustedDamage(_withPrimaryType(baseCrit), critMods);
+    else if (critMods.components?.length) adjustedCritFormula = formatDamageRiderAdjustedDamage("", critMods);
+  }
+  return {
+    selectedKeys: prunedSel,
+    selectedItems,
+    hitMods,
+    critMods,
+    adjustedHitFormula,
+    adjustedCritFormula,
+    spendSummaryItems
+  };
+}
+
+function _gmDetRenderDamageRiderSection(eligibleDrs, profile, session, state, opts = {}) {
+  const list = Array.isArray(eligibleDrs) ? eligibleDrs : [];
+  if (!list.length) return null;
+  const onRefresh = typeof opts.onRefresh === "function" ? opts.onRefresh : (() => {});
+  const id = String(opts.id || "gmModalDamageRiders");
+  const optsMap = state.damageRiderOptionsByKey || (state.damageRiderOptionsByKey = {});
+  const selSet = new Set(Array.isArray(state.selectedDamageRiderKeys) ? state.selectedDamageRiderKeys : []);
+
+  const getVarInfo = (dr) => {
+    const cost = dr?.cost && typeof dr.cost === "object" ? dr.cost : null;
+    const pool = String(cost?.pointPool || cost?.pool || "").trim().toLowerCase();
+    if (pool !== "force" && pool !== "tech" && pool !== "focus") return null;
+    const minC = Math.max(1, Math.trunc(Number(cost?.amount) || 1));
+    const rawMax = cost?.maxAmount;
+    const interpMax = (typeof rawMax === "string" && rawMax.trim())
+      ? Number(interpolateRuleTokens(rawMax, profile || null, session || null))
+      : Number(rawMax);
+    const maxFromCost = (Number.isFinite(interpMax) && interpMax > minC) ? Math.trunc(interpMax) : minC;
+    const isVar = Boolean(cost?.variable || maxFromCost > minC || dr?.damage?.scaling?.mode === "perPointSpent");
+    if (!isVar) return null;
+    const remRaw = dr?.remaining;
+    const remNum = (remRaw !== null && remRaw !== undefined && Number.isFinite(Number(remRaw)))
+      ? Math.max(0, Math.trunc(Number(remRaw)))
+      : maxFromCost;
+    const maxC = Math.max(minC, Math.min(maxFromCost, remNum > 0 ? remNum : maxFromCost));
+    const poolShort = pool === "force" ? "FP" : (pool === "tech" ? "TP" : "Focus");
+    return { pool, minC, maxC, poolShort };
+  };
+
+  const kids = [
+    _gmDetEl("span", { className: "gmTargetFieldLabel" }, "Triggered on Damage")
+  ];
+
+  const btns = list.map(dr => {
+    const rKey = String(dr.canonicalKey || dr.id || dr.name || "").trim();
+    const isAct = selSet.has(rKey);
+    const isDisabled = Boolean(dr.available === false && !isAct);
+    const cost = dr.cost && typeof dr.cost === "object" ? dr.cost : null;
+    const pool = String(cost?.pointPool || cost?.pool || "").trim().toLowerCase();
+    const poolShort = pool === "force" ? "FP" : (pool === "tech" ? "TP" : (pool === "focus" ? "Focus" : ""));
+    const costTag = (cost && cost.amount > 0 && poolShort)
+      ? (" · " + cost.amount + " " + poolShort)
+      : (cost && cost.amount > 0 ? (" · " + cost.amount + " " + (cost.amount === 1 ? "use" : "uses")) : "");
+    const cadenceTag = dr.cadence === "oncePerTurn"
+      ? " [1/turn]"
+      : (dr.cadence === "oncePerRound" ? " [1/round]" : "");
+    const dmgLabel = (dr.damage && typeof dr.damage === "object")
+      ? (dr.damage.formula ? (" · " + dr.damage.formula) : (dr.damage.diceCount && dr.damage.dieSize ? (" · " + dr.damage.diceCount + "d" + dr.damage.dieSize) : ""))
+      : "";
+    const stateTxt = isDisabled ? (dr.disabledReason || "Unavailable") : (isAct ? "Included" : "Include");
+
+    const b = _gmDetEl("button", {
+      type: "button",
+      className: "gmGuidedChoiceChip gmRiderToggleBtn" + (isAct ? " is-active is-included" : ""),
+      disabled: isDisabled,
+      "aria-pressed": String(isAct),
+      "data-gm-damage-rider": rKey,
+      "data-gm-rider-included": String(isAct)
+    }, [
+      _gmDetEl("span", { className: "gmRiderToggleLabel" }, (dr.title || dr.name || "Damage Rider") + cadenceTag + dmgLabel + costTag),
+      _gmDetEl("span", { className: "gmRiderToggleState" + (isAct ? " is-included" : "") }, stateTxt)
+    ]);
+    b.addEventListener("click", () => {
+      if (b.disabled) return;
+      const next = new Set(Array.isArray(state.selectedDamageRiderKeys) ? state.selectedDamageRiderKeys : []);
+      if (next.has(rKey)) next.delete(rKey);
+      else next.add(rKey);
+      state.selectedDamageRiderKeys = Array.from(next);
+      state.useManualAmount = false;
+      onRefresh();
+    });
+    return b;
+  });
+
+  kids.push(_gmDetEl("div", { className: "gmGuidedChoiceRow", role: "group", "aria-label": "Triggered on damage riders" }, btns));
+
+  for (const dr of list) {
+    const rKey = String(dr.canonicalKey || dr.id || dr.name || "").trim();
+    if (!selSet.has(rKey)) continue;
+    const o = optsMap[rKey] || (optsMap[rKey] = {
+      pointsSpent: Math.max(1, Math.trunc(Number(dr.cost?.amount) || 1)),
+      chosenDamageType: Array.isArray(dr.damageTypeChoices) && dr.damageTypeChoices.length ? dr.damageTypeChoices[0] : "",
+      extraFlatAmount: 0
+    });
+    const varInfo = getVarInfo(dr);
+    if (varInfo && varInfo.maxC >= varInfo.minC && dr.available !== false) {
+      const curAmt = Math.max(varInfo.minC, Math.min(varInfo.maxC, Math.trunc(Number(o.pointsSpent) || varInfo.minC)));
+      o.pointsSpent = curAmt;
+      const decBtn = _gmDetEl("button", {
+        type: "button",
+        className: "gmModalTriggerCostStepBtn",
+        "aria-label": "Decrease " + (dr.name || "Rider") + " spend",
+        disabled: curAmt <= varInfo.minC
+      }, "\u2212");
+      decBtn.addEventListener("click", () => {
+        o.pointsSpent = Math.max(varInfo.minC, curAmt - 1);
+        state.useManualAmount = false;
+        onRefresh();
+      });
+      const incBtn = _gmDetEl("button", {
+        type: "button",
+        className: "gmModalTriggerCostStepBtn",
+        "aria-label": "Increase " + (dr.name || "Rider") + " spend",
+        disabled: curAmt >= varInfo.maxC
+      }, "+");
+      incBtn.addEventListener("click", () => {
+        o.pointsSpent = Math.min(varInfo.maxC, curAmt + 1);
+        state.useManualAmount = false;
+        onRefresh();
+      });
+      kids.push(_gmDetEl("span", {
+        className: "gmModalTriggerVarCost",
+        "data-gm-damage-rider-spend-key": rKey,
+        "data-gm-trigger-spend-amt": String(curAmt)
+      }, [decBtn, _gmDetEl("span", { className: "gmModalTriggerVarCostVal" }, curAmt + " " + varInfo.poolShort), incBtn]));
+    }
+    if (Array.isArray(dr.damageTypeChoices) && dr.damageTypeChoices.length > 1) {
+      const curType = o.chosenDamageType || dr.damageTypeChoices[0];
+      o.chosenDamageType = curType;
+      const typeBtns = dr.damageTypeChoices.map(dt => {
+        const dtStr = String(dt || "").trim();
+        const dtAct = dtStr.toLowerCase() === String(curType || "").trim().toLowerCase();
+        const tb = _gmDetEl("button", {
+          type: "button",
+          className: "gmGuidedChoiceChip" + (dtAct ? " is-active" : ""),
+          "aria-pressed": String(dtAct),
+          "data-gm-damage-rider-type-choice": rKey + ":" + dtStr
+        }, dtStr.charAt(0).toUpperCase() + dtStr.slice(1));
+        tb.addEventListener("click", () => {
+          o.chosenDamageType = dtStr;
+          state.useManualAmount = false;
+          onRefresh();
+        });
+        return tb;
+      });
+      kids.push(_gmDetEl("div", { className: "gmGuidedChoiceRow", role: "group", "aria-label": (dr.name || "Rider") + " damage type" }, typeBtns));
+    }
+  }
+
+  return _gmDetEl("div", {
+    id,
+    className: "gmModalPostRiders",
+    "data-gm-damage-riders": "true"
+  }, kids);
 }
 
 function openGmActionResolutionModal(actorId, actionSpec = {}, opts = {}) {
@@ -10196,14 +10445,32 @@ function _gmRenderTargetPickerWidget(state, encounter, hooks = {}) {
       if (showAmountStep && effectiveMode !== "condition" && roll) {
         const selectedTargetOutcomes = (guided.step1.targets || []).map(t => t.outcome);
         const anyCrit = selectedTargetOutcomes.includes("crit");
-        const anyHit = selectedTargetOutcomes.some(o => o === "hit" || o === "full" || o === "save-fail");
+        const anyHit = selectedTargetOutcomes.some(o => o === "hit" || o === "full" || o === "save-fail" || o === "save-half" || o === "save-pass");
+        const allMissCast = selectedTargetOutcomes.length > 0 && selectedTargetOutcomes.every(o => o === "miss" || o === "none" || o === "save-pass");
+        const castEv = state.forCastDialog ? _gmDetEvaluateModalState(state, encounter) : null;
+        const castDrEligible = (state.forCastDialog && effectiveMode === "damage" && !allMissCast && Array.isArray(castEv?._drResolvedForTriggers?.eligible))
+          ? castEv._drResolvedForTriggers.eligible
+          : [];
+        const castActorCmb = state.actorId
+          ? ((Array.isArray(encounter?.combatants) ? encounter.combatants : []).find(c => c && c.id === state.actorId) || null)
+          : null;
+        const castActorCtx = (castActorCmb && castDrEligible.length) ? buildGmActorEvalContext(castActorCmb, encounter) : null;
+        const castDrOverlay = castDrEligible.length
+          ? _gmDetComputeDamageRiderOverlay(castActorCtx?.profile || null, castActorCtx?.session || null, castDrEligible, state, {
+              baseHitFormula: roll.hitFormula,
+              baseCritFormula: roll.critFormula,
+              primaryDamageType: effectiveDamageType || ""
+            })
+          : null;
+        const effHitFormula = castDrOverlay ? castDrOverlay.adjustedHitFormula : roll.hitFormula;
+        const effCritFormula = castDrOverlay ? castDrOverlay.adjustedCritFormula : roll.critFormula;
         const activeFormula = effectiveMode === "heal"
           ? (roll.healFormula || (roll.healAverage > 0 ? String(roll.healAverage) : ""))
           : (effectiveMode === "temp"
             ? (roll.tempHpFormula || (roll.tempHpAverage > 0 ? String(roll.tempHpAverage) : ""))
-            : (anyCrit && !anyHit ? roll.critFormula : roll.hitFormula));
-        const secondaryCritNote = (effectiveMode === "damage" && anyCrit && anyHit && roll.critFormula && roll.critFormula !== roll.hitFormula)
-          ? ("Crit: " + roll.critFormula)
+            : (anyCrit && !anyHit ? effCritFormula : effHitFormula));
+        const secondaryCritNote = (effectiveMode === "damage" && anyCrit && anyHit && effCritFormula && effCritFormula !== effHitFormula)
+          ? ("Crit: " + effCritFormula)
           : "";
         const dmgTypeLabel = effectiveMode === "damage" ? _gmDetFormatDamageTypeLabel(effectiveDamageType) : "";
 
@@ -10234,10 +10501,17 @@ function _gmRenderTargetPickerWidget(state, encounter, hooks = {}) {
 
         step2Children.push(...step2ChoiceEls);
         step2Children.push(buildAmountRow(true));
+        if (castDrEligible.length) {
+          const castDrEl = _gmDetRenderDamageRiderSection(castDrEligible, castActorCtx?.profile || null, castActorCtx?.session || null, state, {
+            id: "castGmDamageRiders",
+            onRefresh
+          });
+          if (castDrEl) step2Children.push(castDrEl);
+        }
         if (state.forCastDialog) {
-          const castEv = _gmDetEvaluateModalState(state, encounter);
+          const filteredCastStep2Trigs = (Array.isArray(castEv?.step2Triggers) ? castEv.step2Triggers : []).filter(t => !_gmDetIsRoutedDamageRider(t));
           const castStep2TrigEl = _gmDetRenderModalTriggerStrip(
-            castEv?.step2Triggers,
+            filteredCastStep2Trigs,
             state,
             encounter,
             "cast-step2",
@@ -14343,13 +14617,29 @@ function _renderGmActionResolutionModalInner(encounter = null) {
       const selectedTargetOutcomes = Object.values(ev?.outcomesById || {});
       const anyCrit = selectedTargetOutcomes.includes("crit");
       const anyHit = selectedTargetOutcomes.some(o => o === "hit" || o === "full" || o === "save-fail" || o === "save-half" || o === "save-pass");
+      const modalDrEligible = (effectiveMode === "damage" && !allMissedOrZero && Array.isArray(flow.eligibleDamageRiders))
+        ? flow.eligibleDamageRiders
+        : [];
+      const modalDrActor = (modalDrEligible.length && st.actorId)
+        ? ((Array.isArray(liveEnc?.combatants) ? liveEnc.combatants : []).find(c => c && c.id === st.actorId) || null)
+        : null;
+      const modalDrCtx = modalDrActor ? buildGmActorEvalContext(modalDrActor, liveEnc) : null;
+      const modalDrOverlay = modalDrEligible.length
+        ? _gmDetComputeDamageRiderOverlay(modalDrCtx?.profile || null, modalDrCtx?.session || null, modalDrEligible, st, {
+            baseHitFormula: roll.hitFormula,
+            baseCritFormula: roll.critFormula,
+            primaryDamageType: effectiveDamageType || ""
+          })
+        : null;
+      const effHitFormula = modalDrOverlay ? modalDrOverlay.adjustedHitFormula : roll.hitFormula;
+      const effCritFormula = modalDrOverlay ? modalDrOverlay.adjustedCritFormula : roll.critFormula;
       const activeFormula = effectiveMode === "heal"
         ? (roll.healFormula || (roll.healAverage > 0 ? String(roll.healAverage) : ""))
         : (effectiveMode === "temp"
             ? (roll.tempHpFormula || (roll.tempHpAverage > 0 ? String(roll.tempHpAverage) : ""))
-            : (anyCrit && !anyHit ? roll.critFormula : roll.hitFormula));
-      const secondaryCritNote = (effectiveMode === "damage" && anyCrit && anyHit && roll.critFormula && roll.critFormula !== roll.hitFormula)
-        ? ("Crit: " + roll.critFormula)
+            : (anyCrit && !anyHit ? effCritFormula : effHitFormula));
+      const secondaryCritNote = (effectiveMode === "damage" && anyCrit && anyHit && effCritFormula && effCritFormula !== effHitFormula)
+        ? ("Crit: " + effCritFormula)
         : "";
       const dmgTypeLabel = effectiveMode === "damage" ? _gmDetFormatDamageTypeLabel(effectiveDamageType) : "";
       const diceMetaBadges = [];
@@ -14715,8 +15005,26 @@ function _renderGmActionResolutionModalInner(encounter = null) {
     }
 
     // Pass 7.17y.7b: Damage-phase mitigation/reflect reactions render directly beside each affected target in step2ImpactHost
+    const modalDrEligibleForPanel = (effectiveMode === "damage" && !allMissedOrZero && Array.isArray(flow.eligibleDamageRiders))
+      ? flow.eligibleDamageRiders
+      : [];
+    const modalDrActorForPanel = (modalDrEligibleForPanel.length && st.actorId)
+      ? ((Array.isArray(liveEnc?.combatants) ? liveEnc.combatants : []).find(c => c && c.id === st.actorId) || null)
+      : null;
+    const modalDrCtxForPanel = modalDrActorForPanel ? buildGmActorEvalContext(modalDrActorForPanel, liveEnc) : null;
+    if (modalDrEligibleForPanel.length > 0) {
+      const gmDrSectionEl = _gmDetRenderDamageRiderSection(
+        modalDrEligibleForPanel,
+        modalDrCtxForPanel?.profile || null,
+        modalDrCtxForPanel?.session || null,
+        st,
+        { id: "gmModalDamageRiders", onRefresh: rerenderModal }
+      );
+      if (gmDrSectionEl) step2Children.push(gmDrSectionEl);
+    }
+    const filteredStep2Trigs = (Array.isArray(ev?.step2Triggers) ? ev.step2Triggers : []).filter(t => !_gmDetIsRoutedDamageRider(t));
     const step2TrigEl = _gmDetRenderModalTriggerStrip(
-      ev?.step2Triggers,
+      filteredStep2Trigs,
       st,
       liveEnc,
       "step2",
@@ -14727,7 +15035,7 @@ function _renderGmActionResolutionModalInner(encounter = null) {
     if (step2TrigEl) step2Children.push(step2TrigEl);
     if (step2PreviewNodes.length) step2Children.push(step2ImpactHost);
 
-    // Pass M7p.39l + Audit Hotfix v1630: Atomic weapon ammo / poison / pre + post rider resource summary strip
+    // Pass M7p.39l + Audit Hotfix v1630 + M8p.30e: Atomic weapon ammo / poison / pre + post + damage rider resource summary strip
     const selectedPostSummaryItems = [];
     const selPostKeysNow = new Set(Array.isArray(st.selectedPostRiderKeys) ? st.selectedPostRiderKeys : []);
     if (selPostKeysNow.size > 0 && Array.isArray(flow.legalPostRiders)) {
@@ -14747,7 +15055,12 @@ function _renderGmActionResolutionModalInner(encounter = null) {
         }
       }
     }
-    const combinedSummaryItems = [...flow.resourceSummaryItems, ...selectedPostSummaryItems];
+    const selectedDrSummaryItems = modalDrEligibleForPanel.length > 0
+      ? _gmDetComputeDamageRiderOverlay(modalDrCtxForPanel?.profile || null, modalDrCtxForPanel?.session || null, modalDrEligibleForPanel, st, {
+          primaryDamageType: effectiveDamageType || ""
+        }).spendSummaryItems
+      : [];
+    const combinedSummaryItems = [...flow.resourceSummaryItems, ...selectedPostSummaryItems, ...selectedDrSummaryItems];
     if (combinedSummaryItems.length > 0) {
       step2Children.push(_gmDetEl("div", {
         id: "gmModalResourcePlanStrip",
@@ -15261,6 +15574,35 @@ function _renderGmActionResolutionModalInner(encounter = null) {
         }
         return mut;
       };
+    }
+    const selDrKeysForCommit = Array.isArray(st.selectedDamageRiderKeys) ? st.selectedDamageRiderKeys.slice() : [];
+    if (selDrKeysForCommit.length > 0 && Array.isArray(flow.eligibleDamageRiders) && typeof applyDamageRiderSpendPure === "function") {
+      const drByKeyCommit = new Map();
+      for (const dr of flow.eligibleDamageRiders) {
+        if (!dr) continue;
+        const rk = String(dr.canonicalKey || dr.id || dr.name || "").trim();
+        if (rk) drByKeyCommit.set(rk, dr);
+      }
+      const drItemsCommit = selDrKeysForCommit.map(rk => {
+        const dr = drByKeyCommit.get(String(rk || "").trim());
+        if (!dr) return null;
+        const o = (st.damageRiderOptionsByKey && st.damageRiderOptionsByKey[rk]) || {};
+        return { rider: dr, pointsSpent: Math.max(1, Math.trunc(Number(o.pointsSpent) || Number(dr.cost?.amount) || 1)) };
+      }).filter(Boolean);
+      if (drItemsCommit.length > 0) {
+        const prevDrMutator = typeof actorSpend.castMutator === "function" ? actorSpend.castMutator : null;
+        actorSpend.castMutator = (actorSess, castProfile) => {
+          let mut = prevDrMutator ? Boolean(prevDrMutator(actorSess, castProfile)) : false;
+          for (const item of drItemsCommit) {
+            const res = applyDamageRiderSpendPure(castProfile, actorSess, item.rider, {
+              mutateInPlace: true,
+              pointsSpent: item.pointsSpent
+            });
+            if (res && res.ok) mut = true;
+          }
+          return mut;
+        };
+      }
     }
 
     if (liveSpec.sourceKind === "consumable" && liveSpec.consumableSpend?.itemId) {
@@ -15986,6 +16328,41 @@ function createGmCastTargetController(config = {}) {
           };
         }
         actionSpec.actorSpend = spendObj;
+      }
+      const castDrSelKeys = Array.isArray(state.selectedDamageRiderKeys) ? state.selectedDamageRiderKeys.slice() : [];
+      if (castDrSelKeys.length > 0 && liveEnc && typeof applyDamageRiderSpendPure === "function") {
+        const castEvCommit = _gmDetEvaluateModalState(state, liveEnc);
+        const castDrList = Array.isArray(castEvCommit?._drResolvedForTriggers?.eligible)
+          ? castEvCommit._drResolvedForTriggers.eligible
+          : [];
+        const drMap = new Map();
+        for (const dr of castDrList) {
+          if (!dr) continue;
+          const rk = String(dr.canonicalKey || dr.id || dr.name || "").trim();
+          if (rk) drMap.set(rk, dr);
+        }
+        const drItemsCast = castDrSelKeys.map(rk => {
+          const dr = drMap.get(String(rk || "").trim());
+          if (!dr) return null;
+          const o = (state.damageRiderOptionsByKey && state.damageRiderOptionsByKey[rk]) || {};
+          return { rider: dr, pointsSpent: Math.max(1, Math.trunc(Number(o.pointsSpent) || Number(dr.cost?.amount) || 1)) };
+        }).filter(Boolean);
+        if (drItemsCast.length > 0) {
+          const spendObj = Object.assign({}, actionSpec.actorSpend || {});
+          const prevMut = typeof spendObj.castMutator === "function" ? spendObj.castMutator : null;
+          spendObj.castMutator = (actorSess, castProfile) => {
+            let mut = prevMut ? Boolean(prevMut(actorSess, castProfile)) : false;
+            for (const item of drItemsCast) {
+              const res = applyDamageRiderSpendPure(castProfile, actorSess, item.rider, {
+                mutateInPlace: true,
+                pointsSpent: item.pointsSpent
+              });
+              if (res && res.ok) mut = true;
+            }
+            return mut;
+          };
+          actionSpec.actorSpend = spendObj;
+        }
       }
       lastSaveResolutionMeta = _gmBuildSaveResolutionMeta(state, liveEnc, actionSpec, liveGuidedPayload, actionSpec.actorSpend || null);
       return {

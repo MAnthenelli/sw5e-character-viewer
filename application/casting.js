@@ -3015,7 +3015,16 @@ function buildCastDialogFlowModel(profile, session, power, flowOpts = {}) {
  };
 }
 function renderCastChooser() {
- if (typeof renderCastChooserImpl === "function") return renderCastChooserImpl();
+ if (typeof renderCastChooserImpl === "function") {
+  if (typeof resolveDamageRiders !== "function" && typeof ensureTurnEconomyLoaded === "function") {
+   ensureTurnEconomyLoaded()?.then?.(() => {
+    if (typeof renderCastChooserImpl === "function" && castDraft && getElementById("castDialog")?.open) {
+     renderCastChooserImpl();
+    }
+   })?.catch?.(() => {});
+  }
+  return renderCastChooserImpl();
+ }
  if (typeof ensurePlaySurfaceLoaded === "function") {
   getElementById("castBody")?.replaceChildren?.();
   if (typeof ensureTurnEconomyLoaded === "function") ensureTurnEconomyLoaded()?.catch?.(() => {});

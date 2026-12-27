@@ -48,7 +48,9 @@ const conditionFields = {
   "Aura of Hatred": ["Guardian Charisma modifier (bonus on first melee hit/round)", 10],
   "Aura of Vigor (Guardian)": ["Guardian Wisdom/Charisma modifier (temporary HP per turn)", 10],
   "Sharpshooter's Routine": ["Scout Intelligence modifier (bonus on first attack/turn)", 10],
-  "Potent Aptitude": ["Rolled Potent Aptitude die bonus", 12],
+  "Potent Aptitude": { label: "Potent Aptitude die size", kind: "dieSize", options: ["d4", "d6", "d8", "d10", "d12"], defaultDie: "d4" },
+  "Emergency Planning": { label: "Emergency Planning die size", kind: "dieSize", options: ["d8", "d10", "d12"], defaultDie: "d8" },
+  "Supplements": { label: "Supplements die size", kind: "dieSize", options: ["d4", "d6", "d8", "d10", "d12"], defaultDie: "d4" },
   "Critical Analysis (Ally)": ["Scholar Intelligence modifier (bonus to 1 roll)", 10]
 };
 const contextualConditions = {
@@ -336,6 +338,23 @@ kind: "state",
 durationSpec: { anchor: "timed", value: 10, unit: "minute" },
 preview: "Hold an Engineer Potent Aptitude die to add to an ability check, attack roll, or saving throw.",
 rules: "Once within the next 10 minutes, you can roll your Potent Aptitude die and add the number rolled to one ability check, attack roll, or saving throw."
+},
+{
+id: "state:emergency-planning",
+name: "Emergency Planning",
+group: "classStates",
+kind: "state",
+preview: "Hold an unrolled Emergency Planning die (d8, d10, or d12) for one chosen roll domain (attack, ability check, or saving throw).",
+rules: "You hold an unrolled Emergency Planning die for the chosen roll domain (attack roll, ability check, or saving throw). You can decide to roll and add it after rolling the d20 but before the outcome is determined. Once rolled, it is lost."
+},
+{
+id: "state:supplements",
+name: "Supplements",
+group: "classStates",
+kind: "state",
+durationSpec: { anchor: "untilShortOrLongRest" },
+preview: "Hold a Supplements superiority die until your next short or long rest (no effect on droids or constructs).",
+rules: "Once before the end of your next short or long rest, you may add this superiority die to one ability check, attack roll, or saving throw after rolling the d20 but before the outcome is determined. Has no effect on droids or constructs."
 }
 ];
 
@@ -550,6 +569,16 @@ function resolveEffectTurnMeta(name, extra = {}) {
 
 function conditionEntry(name, value, context, extra = {}) {
   const out = { name, value, context, ...extra };
+  if (out.dieSize !== undefined) {
+    const normDie = normalizeConsumableDieSize(out.dieSize);
+    if (normDie) out.dieSize = normDie;
+    else delete out.dieSize;
+  }
+  if (out.chosenDomain !== undefined) {
+    const normDom = normalizeConsumableRollDomain(out.chosenDomain);
+    if (normDom) out.chosenDomain = normDom;
+    else delete out.chosenDomain;
+  }
   const meta = resolveEffectTurnMeta(name, out);
   if (!out.durationSpec && meta.durationSpec) out.durationSpec = meta.durationSpec;
   if ((!Array.isArray(out.turnTriggers) || !out.turnTriggers.length) && meta.turnTriggers?.length) {
@@ -974,4 +1003,496 @@ function saveMode(profile, session, ability, armor) {
     automatic: c.automaticSaveFailure && ["Strength", "Dexterity"].includes(ability)
   };
 }
+
+const CONSUMABLE_ROLL_BONUS_DOMAINS = Object.freeze(["attack", "check", "save", "initiative"]);
+const CONSUMABLE_ROLL_BONUS_DIE_SIZES = Object.freeze(["d4", "d6", "d8", "d10", "d12"]);
+let _consumableRollBonusCatalogCache = null;
+
+function normalizeConsumableDieSize(raw, fallback = "") {
+  if (raw === null || raw === undefined || raw === "") return fallback;
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    const n = Math.trunc(raw);
+    if (n === 4 || n === 6 || n === 8 || n === 10 || n === 12) return "d" + n;
+    if (fallback === "ceil") {
+      for (const sz of [4, 6, 8, 10, 12]) {
+        if (n <= sz) return "d" + sz;
+      }
+      return "d12";
+    }
+    return fallback;
+  }
+  const s = String(raw).trim().toLowerCase().replace(/^[+\u2212-]\s*/, "");
+  const m = s.match(/^(?:1\s*)?d(4|6|8|10|12)$/);
+  if (m) return "d" + m[1];
+  const mNum = s.match(/^(4|6|8|10|12)$/);
+  if (mNum) return "d" + mNum[1];
+  return fallback;
+}
+
+function normalizeConsumableRollDomain(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  return CONSUMABLE_ROLL_BONUS_DOMAINS.includes(s) ? s : "";
+}
+
+function _cloneCrbValue(val) {
+  if (val === null || val === undefined || typeof val !== "object") return val;
+  if (Array.isArray(val)) return val.map(_cloneCrbValue);
+  const out = {};
+  for (const [k, v] of Object.entries(val)) out[k] = _cloneCrbValue(v);
+  return out;
+}
+
+function _scanNodeForConsumableRollBonus(node, owner, ownerKind, isPower, outByKey, outList) {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node)) {
+    for (const item of node) _scanNodeForConsumableRollBonus(item, owner, ownerKind, isPower, outByKey, outList);
+    return;
+  }
+  if (node.consumableRollBonus && typeof node.consumableRollBonus === "object" && !Array.isArray(node.consumableRollBonus)) {
+    const crb = node.consumableRollBonus;
+    const effectName = String(crb.effectName || node.name || node.title || owner?.name || "").trim();
+    const key = normalizeName(effectName);
+    if (key) {
+      const rec = {
+        ...crb,
+        effectName,
+        ownerName: String(owner?.name || "").trim(),
+        ownerKind,
+        isPower: Boolean(isPower || crb.endsPowerOnUse === true),
+        durationSpec: node.durationSpec || owner?.durationSpec || crb.durationSpec || null,
+        castScaling: node.castScaling || owner?.effects?.castScaling || null,
+        levelTiers: []
+      };
+      const existing = outByKey.get(key);
+      if (!existing) {
+        if (rec.die && normalizeConsumableDieSize(rec.die)) {
+          rec.levelTiers.push(normalizeConsumableDieSize(rec.die));
+        }
+        outByKey.set(key, rec);
+        outList.push(rec);
+      } else {
+        const tierDie = rec.die ? normalizeConsumableDieSize(rec.die) : "";
+        if (tierDie && !existing.levelTiers.includes(tierDie)) {
+          existing.levelTiers.push(tierDie);
+        }
+        if (!existing.durationSpec && rec.durationSpec) existing.durationSpec = rec.durationSpec;
+        if (!existing.castScaling && rec.castScaling) existing.castScaling = rec.castScaling;
+        if (!existing.condition && rec.condition) existing.condition = rec.condition;
+        if (!existing.noEffectOnCreatureTypes && rec.noEffectOnCreatureTypes) {
+          existing.noEffectOnCreatureTypes = rec.noEffectOnCreatureTypes.slice();
+        }
+      }
+    }
+  }
+  for (const k of ["effects", "activeEffects", "features", "traits", "actions", "bonusActions", "reactions"]) {
+    if (Array.isArray(node[k])) {
+      _scanNodeForConsumableRollBonus(node[k], owner, ownerKind, isPower, outByKey, outList);
+    }
+  }
+}
+
+function getConsumableRollBonusCatalogSpecs(opts = {}) {
+  if (_consumableRollBonusCatalogCache && !opts?.invalidate) {
+    return _consumableRollBonusCatalogCache;
+  }
+  const byKey = new Map();
+  const list = [];
+  const sources = [
+    ["class", typeof SW5E_CLASSES !== "undefined" ? SW5E_CLASSES : [], false],
+    ["classOption", typeof SW5E_CLASS_OPTIONS !== "undefined" ? SW5E_CLASS_OPTIONS : [], false],
+    ["archetype", typeof SW5E_ARCHETYPES !== "undefined" ? SW5E_ARCHETYPES : [], false],
+    ["power", typeof SW5E_POWERS !== "undefined" ? SW5E_POWERS : [], true],
+    ["feat", typeof SW5E_FEATS !== "undefined" ? SW5E_FEATS : [], false],
+    ["species", typeof SW5E_SPECIES !== "undefined" ? SW5E_SPECIES : [], false],
+    ["background", typeof SW5E_BACKGROUNDS !== "undefined" ? SW5E_BACKGROUNDS : [], false],
+    ["maneuver", typeof SW5E_MANEUVERS !== "undefined" ? SW5E_MANEUVERS : [], false]
+  ];
+  for (const [ownerKind, arr, isPower] of sources) {
+    if (!Array.isArray(arr)) continue;
+    for (const owner of arr) {
+      _scanNodeForConsumableRollBonus(owner, owner, ownerKind, isPower, byKey, list);
+    }
+  }
+  _consumableRollBonusCatalogCache = { byKey, list };
+  return _consumableRollBonusCatalogCache;
+}
+
+function resolveConsumableRollBonusSpec(entryOrName, opts = {}) {
+  if (entryOrName && typeof entryOrName === "object" && entryOrName.consumableRollBonus && typeof entryOrName.consumableRollBonus === "object") {
+    const crb = entryOrName.consumableRollBonus;
+    const effectName = String(crb.effectName || entryOrName.name || "").trim();
+    return {
+      ...crb,
+      effectName,
+      isPower: Boolean(entryOrName.source?.kind === "power" || entryOrName.fromConcentration || crb.endsPowerOnUse === true),
+      durationSpec: entryOrName.durationSpec || crb.durationSpec || null,
+      castScaling: entryOrName.castScaling || null,
+      levelTiers: Array.isArray(crb.levelTiers) ? crb.levelTiers.slice() : []
+    };
+  }
+  const rawName = typeof entryOrName === "string" ? entryOrName : String(entryOrName?.name || "").trim();
+  const key = normalizeName(rawName);
+  if (!key) return null;
+  const reg = getConsumableRollBonusCatalogSpecs(opts);
+  const direct = reg.byKey.get(key);
+  if (direct) return direct;
+  const foundByOwner = reg.list.find(s => s.ownerName && normalizeName(s.ownerName) === key);
+  return foundByOwner || null;
+}
+
+function _actorCreatureTypesForConsumableBonus(profile, session) {
+  const types = new Set();
+  if (!profile || typeof profile !== "object") return types;
+  const sbType = String(profile.statblock?.type || profile.type || "").toLowerCase();
+  if (sbType) {
+    if (sbType.includes("droid")) types.add("droid");
+    if (sbType.includes("construct") || sbType.includes("turret")) types.add("construct");
+  }
+  const speciesLow = String(profile.species || "").toLowerCase();
+  if (speciesLow.includes("droid")) types.add("droid");
+  if (speciesLow.includes("construct")) types.add("construct");
+  const bio = resolveDefenseEffects(profile, session)?.biologyRules || [];
+  for (const b of bio) {
+    const k = String(b?.kind || "").toLowerCase();
+    if (k === "droid" || k === "construct") types.add(k);
+  }
+  if (typeof isDroidOrConstruct === "function" && isDroidOrConstruct(profile)) {
+    if (!types.has("construct")) types.add("droid");
+  }
+  return types;
+}
+
+function _resolveConsumableBonusDieSize(spec, entry, profile) {
+  if (!spec || spec.die === undefined) return "";
+  const explicitDie = normalizeConsumableDieSize(entry?.dieSize);
+  if (explicitDie) return explicitDie;
+  const hasMultiTiers = Array.isArray(spec.levelTiers) && spec.levelTiers.length > 1;
+  const specDie = normalizeConsumableDieSize(spec.die);
+  if (specDie && !hasMultiTiers) return specDie;
+  if (typeof spec.die === "string" && /^\{[a-zA-Z][a-zA-Z0-9]*\}$/.test(spec.die) && spec.castScaling) {
+    const tokenKey = spec.die.slice(1, -1);
+    const castLvl = Number(entry?.castLevel) || 0;
+    const scaleProf = Number(entry?.casterLevel) > 0
+      ? { ...(profile || {}), level: Number(entry.casterLevel) }
+      : (profile || null);
+    const scaled = resolveCastScalingValues(spec.castScaling, castLvl, scaleProf);
+    if (scaled && scaled[tokenKey]) {
+      const normScaled = normalizeConsumableDieSize(scaled[tokenKey]);
+      if (normScaled) return normScaled;
+    }
+  }
+  if (entry?.value !== undefined && entry?.value !== null && Number.isFinite(Number(entry.value))) {
+    const valNum = Number(entry.value);
+    if (!hasMultiTiers || valNum > 1) {
+      const legacyDie = normalizeConsumableDieSize(valNum, "ceil");
+      if (legacyDie) return legacyDie;
+    }
+  }
+  if (specDie) return specDie;
+  const fd = conditionFields[spec.effectName];
+  if (fd && typeof fd === "object" && !Array.isArray(fd) && fd.defaultDie) {
+    return normalizeConsumableDieSize(fd.defaultDie, "d4");
+  }
+  return "d4";
+}
+
+function _resolveConsumableBonusFlat(spec, entry) {
+  if (!spec || spec.flat === undefined) return 0;
+  const valNum = Number(entry?.value);
+  if (Number.isFinite(valNum) && valNum > 0) return Math.trunc(valNum);
+  const specFlat = String(spec.flat).trim();
+  if (/^[+-]?\d+$/.test(specFlat)) return Math.trunc(Number(specFlat));
+  return Math.max(1, Number.isFinite(valNum) ? Math.trunc(valNum) : 1);
+}
+
+function formatConsumableRollBonusDetail(entry, opts = {}) {
+  if (!entry || typeof entry !== "object") return "";
+  const spec = opts.spec || resolveConsumableRollBonusSpec(entry);
+  if (!spec) return "";
+  const hasDie = spec.die !== undefined || Boolean(normalizeConsumableDieSize(entry.dieSize));
+  const domSuffix = (spec.domainChosenOnGrant && entry.chosenDomain) ? " \u00b7 " + entry.chosenDomain : "";
+  if (hasDie) {
+    const dieSize = _resolveConsumableBonusDieSize(spec, entry, opts.profile || null) || "d4";
+    const dieFormula = "1" + dieSize;
+    const fmt = formatToHitDisplay(0, [dieFormula]);
+    return fmt + domSuffix;
+  }
+  const flatVal = _resolveConsumableBonusFlat(spec, entry);
+  const flatFmt = formatToHitDisplay(flatVal);
+  return flatFmt + (spec.endsEffectOnUse ? " to 1 roll" : "") + domSuffix;
+}
+
+function resolveConsumableRollBonuses(profile, session, ctx = {}, opts = {}) {
+  const effects = Array.isArray(session?.effects) ? session.effects : [];
+  const reqDomain = normalizeConsumableRollDomain(ctx?.domain || "");
+  const actorTypes = _actorCreatureTypesForConsumableBonus(profile, session);
+  const extraTargetTypes = Array.isArray(ctx?.targetCreatureTypes) ? ctx.targetCreatureTypes : [];
+  for (const t of extraTargetTypes) {
+    const tl = String(t || "").trim().toLowerCase();
+    if (tl) actorTypes.add(tl);
+  }
+  const all = [];
+  const eligible = [];
+  const ineligible = [];
+  const seenEligibleKeys = new Set();
+
+  for (let i = 0; i < effects.length; i++) {
+    const entry = effects[i];
+    if (!entry || typeof entry !== "object" || !entry.name) continue;
+    const spec = resolveConsumableRollBonusSpec(entry, opts);
+    if (!spec) continue;
+    const effectKey = normalizeName(spec.effectName || entry.name);
+    const domains = Array.isArray(spec.rollDomains) ? spec.rollDomains.map(normalizeConsumableRollDomain).filter(Boolean) : [];
+    const chosenDomain = normalizeConsumableRollDomain(entry.chosenDomain || "");
+    const hasDie = spec.die !== undefined;
+    const dieSize = hasDie ? _resolveConsumableBonusDieSize(spec, entry, profile) : "";
+    const dieFormula = dieSize ? ("1" + dieSize) : "";
+    const flatBonus = !hasDie ? _resolveConsumableBonusFlat(spec, entry) : 0;
+    const bonusDisplay = hasDie ? formatToHitDisplay(0, [dieFormula]) : formatToHitDisplay(flatBonus);
+
+    let reason = "";
+    if (reqDomain && !domains.includes(reqDomain)) {
+      reason = "domain-mismatch";
+    } else if (spec.domainChosenOnGrant && chosenDomain && reqDomain) {
+      const domainMatch = chosenDomain === reqDomain || (chosenDomain === "check" && reqDomain === "initiative");
+      if (!domainMatch) reason = "chosen-domain-mismatch";
+    }
+    if (!reason && Array.isArray(spec.noEffectOnCreatureTypes) && spec.noEffectOnCreatureTypes.length) {
+      const excludedHit = spec.noEffectOnCreatureTypes.find(t => actorTypes.has(String(t || "").toLowerCase()));
+      if (excludedHit) reason = "creature-type-excluded:" + excludedHit;
+    }
+    if (!reason && spec.maxPerCreature === 1 && seenEligibleKeys.has(effectKey)) {
+      reason = "duplicate-max-per-creature";
+    }
+
+    const item = {
+      id: entry.id || (effectKey + ":" + i),
+      effectIndex: i,
+      effectName: String(entry.name || spec.effectName),
+      specEffectName: String(spec.effectName || entry.name),
+      effectKey,
+      label: String(entry.name || spec.effectName),
+      dieSize,
+      dieFormula,
+      flatBonus,
+      attackBonusDice: dieFormula ? [dieFormula] : [],
+      bonusDisplay,
+      rollDomains: domains,
+      chosenDomain,
+      domainChosenOnGrant: Boolean(spec.domainChosenOnGrant),
+      afterRollBeforeOutcome: Boolean(spec.afterRollBeforeOutcome),
+      condition: String(spec.condition || ""),
+      consumeOnUse: spec.consumeOnUse !== false,
+      maxPerCreature: Number(spec.maxPerCreature) || 1,
+      endsPowerOnUse: Boolean(spec.endsPowerOnUse),
+      endsEffectOnUse: Boolean(spec.endsEffectOnUse),
+      restLimitedPerTarget: String(spec.restLimitedPerTarget || ""),
+      noEffectOnCreatureTypes: Array.isArray(spec.noEffectOnCreatureTypes) ? spec.noEffectOnCreatureTypes.slice() : [],
+      fromConcentration: Boolean(entry.fromConcentration),
+      isPower: Boolean(spec.isPower || entry.source?.kind === "power"),
+      source: entry.source || null,
+      ineligibleReason: reason
+    };
+    all.push(item);
+    if (!reason) {
+      seenEligibleKeys.add(effectKey);
+      eligible.push(item);
+    } else {
+      ineligible.push(item);
+    }
+  }
+  return { eligible, ineligible, all };
+}
+
+function computeSelectedConsumableRollBonuses(selectedItems) {
+  const list = Array.isArray(selectedItems) ? selectedItems : [];
+  let flatBonus = 0;
+  const bonusDice = [];
+  const labels = [];
+  for (const it of list) {
+    if (!it || typeof it !== "object") continue;
+    if (it.dieFormula) bonusDice.push(it.dieFormula);
+    else if (Number.isFinite(Number(it.flatBonus)) && Number(it.flatBonus) !== 0) {
+      flatBonus += Math.trunc(Number(it.flatBonus));
+    }
+    if (it.effectName || it.label) {
+      labels.push((it.effectName || it.label) + (it.bonusDisplay ? " (" + it.bonusDisplay + ")" : ""));
+    }
+  }
+  return {
+    flatBonus,
+    bonusDice,
+    summaryLabel: labels.join(", ")
+  };
+}
+
+function applyConsumableRollBonusEffectPure(session, specOrName, opts = {}) {
+  if (!session || typeof session !== "object") return { applied: false, replacedEntries: [], entry: null };
+  const spec = typeof specOrName === "object" && specOrName?.consumableRollBonus
+    ? resolveConsumableRollBonusSpec(specOrName, opts)
+    : resolveConsumableRollBonusSpec(specOrName, opts);
+  const name = String(opts.name || spec?.effectName || (typeof specOrName === "string" ? specOrName : specOrName?.name || "")).trim();
+  if (!name) return { applied: false, replacedEntries: [], entry: null };
+  const key = normalizeName(spec?.effectName || name);
+  if (!Array.isArray(session.effects)) session.effects = [];
+  const replacedEntries = [];
+  const maxOne = !spec || spec.maxPerCreature === 1;
+  if (maxOne) {
+    const existingIdx = session.effects.findIndex(ef => {
+      if (!ef || !ef.name) return false;
+      const efSpec = resolveConsumableRollBonusSpec(ef, opts);
+      const efKey = normalizeName(efSpec?.effectName || ef.name);
+      return efKey === key;
+    });
+    if (existingIdx >= 0) {
+      if (opts.replace === false) {
+        return { applied: false, reason: "already-active", replacedEntries: [], entry: session.effects[existingIdx] };
+      }
+      const next = [];
+      for (const ef of session.effects) {
+        const efSpec = ef && ef.name ? resolveConsumableRollBonusSpec(ef, opts) : null;
+        const efKey = normalizeName(efSpec?.effectName || ef?.name || "");
+        if (efKey === key) replacedEntries.push(_cloneCrbValue(ef));
+        else next.push(ef);
+      }
+      session.effects = next;
+    }
+  }
+  const extra = { ...(opts.extra || {}) };
+  if (spec?.die !== undefined) {
+    const isDynamicScaled = typeof spec.die === "string" && /^\{/.test(spec.die) && Boolean(spec.castScaling);
+    if (opts.dieSize) {
+      extra.dieSize = normalizeConsumableDieSize(opts.dieSize, "d4");
+    } else if (!isDynamicScaled) {
+      extra.dieSize = normalizeConsumableDieSize(spec.die, "d4");
+    }
+  }
+  if (opts.chosenDomain !== undefined) {
+    const normDom = normalizeConsumableRollDomain(opts.chosenDomain);
+    if (normDom) extra.chosenDomain = normDom;
+  }
+  if (opts.durationSpec) extra.durationSpec = _cloneCrbValue(opts.durationSpec);
+  else if (spec?.durationSpec && !extra.durationSpec) extra.durationSpec = _cloneCrbValue(spec.durationSpec);
+  if (opts.source) extra.source = _cloneCrbValue(opts.source);
+  if (opts.casterLevel !== undefined) extra.casterLevel = Number(opts.casterLevel) || 1;
+  if (opts.castLevel !== undefined) extra.castLevel = Number(opts.castLevel) || 0;
+  if (opts.fromConcentration !== undefined) extra.fromConcentration = Boolean(opts.fromConcentration);
+  const val = spec?.die !== undefined ? 1 : Math.max(1, Math.trunc(Number(opts.value) || 1));
+  const entry = conditionEntry(name, val, Boolean(opts.context), extra);
+  session.effects.push(entry);
+  return { applied: true, replacedEntries, entry };
+}
+
+function consumeConsumableRollBonusesPure(session, itemsOrIds, opts = {}) {
+  const emptyReceipt = {
+    removedEffects: [],
+    prevConcentration: String(session?.concentration || ""),
+    prevConcentration2: Object.prototype.hasOwnProperty.call(session || {}, "concentration2") ? String(session.concentration2 || "") : undefined,
+    prevEndedInnateConcentrations: Array.isArray(session?.endedInnateConcentrations) ? session.endedInnateConcentrations.slice() : null,
+    prevDeployables: Array.isArray(session?.deployables) ? _cloneCrbValue(session.deployables) : null,
+    endedConcentrations: []
+  };
+  if (!session || typeof session !== "object" || !Array.isArray(session.effects)) {
+    return { ok: false, consumedCount: 0, receipt: emptyReceipt, summary: "" };
+  }
+  const rawList = Array.isArray(itemsOrIds) ? itemsOrIds : (itemsOrIds ? [itemsOrIds] : []);
+  if (!rawList.length) return { ok: true, consumedCount: 0, receipt: emptyReceipt, summary: "" };
+
+  const targetIndices = new Set();
+  const matchedMeta = [];
+  for (const ref of rawList) {
+    if (!ref) continue;
+    let idx = -1;
+    let metaSpec = null;
+    if (typeof ref === "object") {
+      if (Number.isInteger(ref.effectIndex) && ref.effectIndex >= 0 && ref.effectIndex < session.effects.length) {
+        idx = ref.effectIndex;
+      } else {
+        const refKey = normalizeName(ref.effectName || ref.name || "");
+        idx = session.effects.findIndex((ef, i) => !targetIndices.has(i) && ef && normalizeName(ef.name) === refKey);
+      }
+      metaSpec = ref;
+    } else {
+      const refStr = String(ref).trim();
+      idx = session.effects.findIndex((ef, i) => !targetIndices.has(i) && ef && (ef.id === refStr || normalizeName(ef.name) === normalizeName(refStr)));
+    }
+    if (idx < 0 || targetIndices.has(idx)) continue;
+    const ef = session.effects[idx];
+    const spec = resolveConsumableRollBonusSpec(ef, opts) || metaSpec;
+    if (spec && spec.consumeOnUse === false) continue;
+    targetIndices.add(idx);
+    matchedMeta.push({ index: idx, entry: ef, spec });
+  }
+
+  if (!targetIndices.size) return { ok: true, consumedCount: 0, receipt: emptyReceipt, summary: "" };
+
+  const receipt = {
+    ...emptyReceipt,
+    removedEffects: matchedMeta
+      .sort((a, b) => a.index - b.index)
+      .map(m => ({ index: m.index, entry: _cloneCrbValue(m.entry) })),
+    endedConcentrations: []
+  };
+
+  session.effects = session.effects.filter((_, idx) => !targetIndices.has(idx));
+
+  const concEndKeys = new Set();
+  for (const m of matchedMeta) {
+    if (!m.spec?.endsPowerOnUse) continue;
+    const pName = String(m.spec.specEffectName || m.spec.effectName || m.entry.name || "").trim();
+    const pKey = normalizeName(pName);
+    if (!pKey || concEndKeys.has(pKey)) continue;
+    const isConc1 = Boolean(session.concentration && normalizeName(session.concentration) === pKey);
+    const isConc2 = Boolean(session.concentration2 && normalizeName(session.concentration2) === pKey);
+    if (isConc1 || isConc2) {
+      concEndKeys.add(pKey);
+      const endRes = endConcentration(session, pName, { reason: "end", profile: opts.profile || null });
+      receipt.endedConcentrations.push({ powerName: pName, result: endRes });
+    }
+  }
+
+  const names = matchedMeta.map(m => String(m.entry?.name || m.spec?.effectName || "").trim()).filter(Boolean);
+  return {
+    ok: true,
+    consumedCount: receipt.removedEffects.length,
+    receipt,
+    summary: names.join(", ")
+  };
+}
+
+function refundConsumableRollBonusesPure(session, receipt, opts = {}) {
+  if (!session || typeof session !== "object" || !receipt || typeof receipt !== "object") {
+    return { ok: false, restoredCount: 0 };
+  }
+  if (!Array.isArray(session.effects)) session.effects = [];
+  if (Array.isArray(receipt.endedConcentrations) && receipt.endedConcentrations.length) {
+    session.concentration = String(receipt.prevConcentration || "");
+    if (receipt.prevConcentration2 !== undefined) {
+      session.concentration2 = String(receipt.prevConcentration2 || "");
+    }
+    if (receipt.prevEndedInnateConcentrations === null) {
+      delete session.endedInnateConcentrations;
+    } else if (Array.isArray(receipt.prevEndedInnateConcentrations)) {
+      session.endedInnateConcentrations = receipt.prevEndedInnateConcentrations.slice();
+    }
+    if (Array.isArray(receipt.prevDeployables)) {
+      session.deployables = _cloneCrbValue(receipt.prevDeployables);
+    }
+  }
+  const toRestore = Array.isArray(receipt.removedEffects)
+    ? [...receipt.removedEffects].sort((a, b) => a.index - b.index)
+    : [];
+  let restoredCount = 0;
+  for (const rec of toRestore) {
+    if (!rec || !rec.entry) continue;
+    const key = normalizeName(rec.entry.name || "");
+    const alreadyPresent = session.effects.some(ef => ef && ef.id && rec.entry.id ? ef.id === rec.entry.id : (ef && normalizeName(ef.name) === key && (rec.entry.dieSize ? ef.dieSize === rec.entry.dieSize : ef.value === rec.entry.value)));
+    if (alreadyPresent) continue;
+    const insertAt = Math.min(Math.max(0, Number(rec.index) || 0), session.effects.length);
+    session.effects.splice(insertAt, 0, _cloneCrbValue(rec.entry));
+    restoredCount++;
+  }
+  return { ok: true, restoredCount };
+}
+
 

@@ -7073,8 +7073,17 @@ function createGmCastActorAdapter(combatantId, opts = {}) {
      ? null
      : _gmResolveCastTurnSlot(actionSpec, opts);
     const compTeMap = collectCompanionTeMap(draft, actor);
-    const wrappedMutator = compTeMap
-     ? (nextSess, prof) => mutator(nextSess, prof, { companionTurnEconomyById: compTeMap })
+    const prevSpecMutator = (actionSpec && actionSpec.actorSpend && typeof actionSpec.actorSpend.castMutator === "function")
+     ? actionSpec.actorSpend.castMutator
+     : null;
+    const wrappedMutator = (compTeMap || prevSpecMutator)
+     ? (nextSess, prof) => {
+      const res = compTeMap
+       ? mutator(nextSess, prof, { companionTurnEconomyById: compTeMap })
+       : mutator(nextSess, prof);
+      if (prevSpecMutator) prevSpecMutator(nextSess, prof);
+      return res;
+     }
      : mutator;
     const actorSpend = Object.assign({}, (actionSpec && actionSpec.actorSpend) || {}, {
      castMutator: wrappedMutator,
@@ -10286,7 +10295,28 @@ function _gmApplyActorSpendInDraft(draft, actorId, actorSpend, opts = {}) {
     ? new Set((Array.isArray(actorSess.effects) ? actorSess.effects : []).map(e => String(typeof e === "string" ? e : (e?.name || "")).trim().toLowerCase()))
     : null;
    const prevConcLow = suppressNameLow ? String(actorSess.concentration || "").trim().toLowerCase() : "";
-   actorSpend.castMutator(actorSess, castProfile);
+   const bridgeTe = !Object.prototype.hasOwnProperty.call(actorSess, "turnEconomy") ? _gmEnsureTurnEconomy(actor) : null;
+   const prevRoundFiKeys = bridgeTe
+    ? new Map(Object.entries(bridgeTe.freeInterruptsUsedRound || {}).map(([k, v]) => [k, _gmEngineInt(v, 0)]))
+    : null;
+   if (bridgeTe) actorSess.turnEconomy = bridgeTe;
+   try {
+    actorSpend.castMutator(actorSess, castProfile);
+   } finally {
+    if (bridgeTe && actorSess.turnEconomy === bridgeTe) {
+     delete actorSess.turnEconomy;
+    }
+   }
+   if (bridgeTe && prevRoundFiKeys && bridgeTe.freeInterruptsUsedRound && typeof bridgeTe.freeInterruptsUsedRound === "object") {
+    const curRoundNum = Math.max(1, _gmEngineInt(curEnc?.round, 1));
+    for (const [fk, fv] of Object.entries(bridgeTe.freeInterruptsUsedRound)) {
+     const nextNum = _gmEngineInt(fv, 0);
+     const prevNum = prevRoundFiKeys.has(fk) ? prevRoundFiKeys.get(fk) : -1;
+     if (nextNum !== prevNum && nextNum > 0 && nextNum < curRoundNum) {
+      bridgeTe.freeInterruptsUsedRound[fk] = curRoundNum;
+     }
+    }
+   }
    if (suppressNameLow && !prevEffNames.has(suppressNameLow) && Array.isArray(actorSess.effects)) {
     actorSess.effects = actorSess.effects.filter(e => String(typeof e === "string" ? e : (e?.name || "")).trim().toLowerCase() !== suppressNameLow);
    }
@@ -20094,6 +20124,13 @@ function evaluateGmActionModalState(encounter, modalState) {
     const tName = _gmNormName(t.name || "");
     return Boolean((tid && weaponRiderKeys.has(tid)) || (tName && weaponRiderKeys.has(tName)));
   };
+  const _gmIsRoutedDamageRiderTrigger = (t) => {
+    if (!t || typeof t !== "object") return false;
+    if (t.routedDamageRider || t.action?.routedDamageRider) return true;
+    if (t.routedToDamageModal && (t.damageRider || t.grant?.damageRider)) return true;
+    if (t.grant?.damageRider && t.grant?.triggerEvent === "onDamage") return true;
+    return false;
+  };
   const step0Triggers = cleanActorId
     ? (() => {
       const list = [];
@@ -20126,6 +20163,30 @@ function evaluateGmActionModalState(encounter, modalState) {
       if (failTrigs.length) targetFailedSaveTriggersById[cid] = failTrigs;
     }
   }
+  const _drResolvedForTriggers = (cleanActorId && actor && typeof resolveDamageRiders === "function")
+    ? (() => {
+      const evalCtxDr = buildGmActorEvalContext(actor, encounter);
+      if (!evalCtxDr || !evalCtxDr.profile) return { eligible: [], all: [] };
+      const scopes = _gmGetDamageRiderScopesForSpec(spec);
+      const dmgTypes = _gmCollectActionDamageTypes(spec, guided);
+      const isOwnTurn = !encounter?.turnOrder?.length || encounter.activeCombatantId === cleanActorId;
+      return _gmResolveDamageRidersForScopes(evalCtxDr.profile, evalCtxDr.session, scopes, {
+        damageTypes: dmgTypes,
+        primaryDamageType: dmgTypes[0] || "",
+        powerTier: spec.powerType ? (spec.castLevel === 0 ? "atWill" : "leveled") : "",
+        powerDelivery: spec.delivery || "",
+        isOwnTurn,
+        turnEconomy: actor.turnEconomy || null
+      });
+    })()
+    : { eligible: [], all: [] };
+  const _drAllKeySet = new Set();
+  for (const r of (_drResolvedForTriggers.all || [])) {
+    if (!r) continue;
+    if (r.id) _drAllKeySet.add(String(r.id).trim().toLowerCase());
+    if (r.canonicalKey) _drAllKeySet.add(String(r.canonicalKey).trim().toLowerCase());
+    if (r.name) _drAllKeySet.add(_gmNormName(r.name));
+  }
   const step2Triggers = (cleanActorId && step2Visible)
     ? (() => {
       const list = [];
@@ -20138,6 +20199,10 @@ function evaluateGmActionModalState(encounter, modalState) {
         const res = resolveGmTriggersForEvent(encounter, cleanActorId, ev, Object.assign({}, trigContext, { role: "attacker" }));
         for (const t of (res.triggers || [])) {
           if (_isDuplicatedWeaponRiderTrigger(t)) continue;
+          if (_gmIsRoutedDamageRiderTrigger(t)) continue;
+          const tid = String(t.id || "").trim().toLowerCase();
+          const tNorm = _gmNormName(t.name || "");
+          if ((tid && _drAllKeySet.has(tid)) || (tNorm && _drAllKeySet.has(tNorm))) continue;
           if (!seen.has(t.id)) {
             seen.add(t.id);
             list.push(t);
@@ -20177,6 +20242,7 @@ function evaluateGmActionModalState(encounter, modalState) {
     step1Triggers,
     targetFailedSaveTriggersById,
     step2Triggers,
+    _drResolvedForTriggers,
     riderModifiers: spec.riderModifiers || null,
     contestResults: Array.isArray(spec.contestResults) ? spec.contestResults : [],
     failedContests: Array.isArray(spec.failedContests) ? spec.failedContests : [],
@@ -20344,6 +20410,8 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
         usedSharedCadenceGroups
       })) {
         if (!matchesFlowScope(r)) continue;
+        if (r.routedDamageRider || r.action?.routedDamageRider) continue;
+        if (r.action?.routedToDamageModal && (r.damageRider || r.action?.damageRider)) continue;
         const k = String(r.canonicalKey || r.id || r.name || "").trim();
         if (!k || seenPostKeys.has(k)) continue;
         seenPostKeys.add(k);
@@ -20493,6 +20561,8 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
     includeKill,
     actorBonusActionUsed,
     legalPostRiders,
+    eligibleDamageRiders: Array.isArray(ev?._drResolvedForTriggers?.eligible) ? ev._drResolvedForTriggers.eligible : [],
+    allDamageRiders: Array.isArray(ev?._drResolvedForTriggers?.all) ? ev._drResolvedForTriggers.all : [],
     followUpRiders,
     isFollowUpAttack,
     followUpDepth,
@@ -28288,4 +28358,67 @@ function buildGmTimedDeployableDetonationSpec(encounter, deployableCombatantId, 
     skipTurnSlotSpend: true
   };
 }
+
+function _gmGetDamageRiderScopesForSpec(spec) {
+  if (!spec || typeof spec !== "object") return ["any"];
+  const scopes = [];
+  const add = (s) => {
+    const clean = String(s || "").trim();
+    if (clean && !scopes.includes(clean)) scopes.push(clean);
+  };
+  const isWeapon = Boolean(spec.isWeapon || spec.isWeaponAttackPower);
+  const isPower = Boolean(
+    spec.isWeaponAttackPower ||
+    spec.sourceKind === "power" ||
+    spec.powerType ||
+    spec.power ||
+    spec.powerSchool
+  );
+  if (isWeapon) {
+    const modeLow = String(spec.weaponAttackMode || spec.rangeKind || spec.attackKind || "").trim().toLowerCase();
+    const isMelee = spec.isMelee === true || modeLow === "melee" || modeLow === "meleeweapon";
+    const isRanged = spec.isRanged === true || modeLow === "ranged" || modeLow === "rangedweapon";
+    if (isMelee && !isRanged) add("meleeWeapon");
+    else if (isRanged && !isMelee) add("rangedWeapon");
+    else {
+      add("meleeWeapon");
+      add("rangedWeapon");
+    }
+    add("weapon");
+  }
+  if (isPower) {
+    const pType = String(spec.powerType || spec.power?.type || spec.castingTradition || "").trim().toLowerCase();
+    if (pType.includes("force")) add("forcePower");
+    else if (pType.includes("tech")) add("techPower");
+    add("power");
+  }
+  add("any");
+  return scopes;
+}
+
+function _gmResolveDamageRidersForScopes(profile, session, scopes, baseCtx = {}) {
+  if (typeof resolveDamageRiders !== "function" || typeof resolveGrantedActions !== "function" || !profile) return { eligible: [], all: [] };
+  const scopeList = Array.isArray(scopes) && scopes.length ? scopes : ["any"];
+  const eligible = [];
+  const all = [];
+  const seenEligible = new Set();
+  const seenAll = new Set();
+  for (const scope of scopeList) {
+    const res = resolveDamageRiders(profile, session, Object.assign({}, baseCtx, { scope }));
+    for (const r of (res?.all || [])) {
+      const k = r?.canonicalKey || r?.id || _gmNormName(r?.name || "");
+      if (!k || seenAll.has(k)) continue;
+      seenAll.add(k);
+      all.push(r);
+    }
+    for (const r of (res?.eligible || [])) {
+      const k = r?.canonicalKey || r?.id || _gmNormName(r?.name || "");
+      if (!k || seenEligible.has(k)) continue;
+      seenEligible.add(k);
+      eligible.push(r);
+    }
+  }
+  return { eligible, all };
+}
+
 

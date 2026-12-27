@@ -46861,7 +46861,22 @@ const SW5E_ARCHETYPES = [
         "targetScope": "selfAndAllies",
         "auraRadius": "60 ft.",
         "attackBonusDie": "1d8",
-        "targetMultiplier": 6
+        "targetMultiplier": 6,
+        "consumableRollBonus": {
+          "effectName": "Emergency Planning",
+          "die": "1d8",
+          "rollDomains": [
+            "attack",
+            "check",
+            "save",
+            "initiative"
+          ],
+          "domainChosenOnGrant": true,
+          "afterRollBeforeOutcome": true,
+          "consumeOnUse": true,
+          "maxPerCreature": 1,
+          "endsPowerOnUse": false
+        }
       },
       {
         "type": "actionGrant",
@@ -46883,7 +46898,22 @@ const SW5E_ARCHETYPES = [
         "targetScope": "selfAndAllies",
         "auraRadius": "60 ft.",
         "attackBonusDie": "1d10",
-        "targetMultiplier": 6
+        "targetMultiplier": 6,
+        "consumableRollBonus": {
+          "effectName": "Emergency Planning",
+          "die": "1d10",
+          "rollDomains": [
+            "attack",
+            "check",
+            "save",
+            "initiative"
+          ],
+          "domainChosenOnGrant": true,
+          "afterRollBeforeOutcome": true,
+          "consumeOnUse": true,
+          "maxPerCreature": 1,
+          "endsPowerOnUse": false
+        }
       },
       {
         "type": "actionGrant",
@@ -46904,7 +46934,22 @@ const SW5E_ARCHETYPES = [
         "targetScope": "selfAndAllies",
         "auraRadius": "60 ft.",
         "attackBonusDie": "1d12",
-        "targetMultiplier": 6
+        "targetMultiplier": 6,
+        "consumableRollBonus": {
+          "effectName": "Emergency Planning",
+          "die": "1d12",
+          "rollDomains": [
+            "attack",
+            "check",
+            "save",
+            "initiative"
+          ],
+          "domainChosenOnGrant": true,
+          "afterRollBeforeOutcome": true,
+          "consumeOnUse": true,
+          "maxPerCreature": 1,
+          "endsPowerOnUse": false
+        }
       },
       {
         "type": "resourcePool",

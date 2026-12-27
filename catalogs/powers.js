@@ -449,7 +449,18 @@ const SW5E_POWERS = [
         },
         "scaledCondition": "when the hit target forces you to make a saving throw before the start of your next turn (ends power & deals {retaliateDice} psychic)",
         "scaledPillLabel": "+1d4 save vs target ({retaliateDice} psychic)",
-        "triggerOn": "hit"
+        "triggerOn": "hit",
+        "consumableRollBonus": {
+          "effectName": "Defensive Technique",
+          "die": "1d4",
+          "rollDomains": [
+            "save"
+          ],
+          "consumeOnUse": true,
+          "maxPerCreature": 1,
+          "endsPowerOnUse": true,
+          "condition": "when the hit target forces you to make a saving throw before the start of your next turn"
+        }
       },
       {
         "type": "contextualNote",
@@ -1506,7 +1517,18 @@ const SW5E_POWERS = [
         },
         "scaledValue": "{die}",
         "scaledCondition": "once before Guidance ends",
-        "scaledPillLabel": "+{die} one ability check"
+        "scaledPillLabel": "+{die} one ability check",
+        "consumableRollBonus": {
+          "effectName": "Guidance",
+          "die": "{die}",
+          "rollDomains": [
+            "check",
+            "initiative"
+          ],
+          "consumeOnUse": true,
+          "maxPerCreature": 1,
+          "endsPowerOnUse": true
+        }
       }
     ],
     "combat": {
@@ -2520,7 +2542,17 @@ const SW5E_POWERS = [
         },
         "scaledValue": "{die}",
         "scaledCondition": "once to one saving throw before Resistance ends",
-        "scaledPillLabel": "+{die} one saving throw"
+        "scaledPillLabel": "+{die} one saving throw",
+        "consumableRollBonus": {
+          "effectName": "Resistance",
+          "die": "{die}",
+          "rollDomains": [
+            "save"
+          ],
+          "consumeOnUse": true,
+          "maxPerCreature": 1,
+          "endsPowerOnUse": true
+        }
       }
     ],
     "combat": {
@@ -24221,7 +24253,18 @@ const SW5E_POWERS = [
         },
         "scaledValue": "{die}",
         "scaledCondition": "once before Temporary Boost ends",
-        "scaledPillLabel": "+{die} one ability check"
+        "scaledPillLabel": "+{die} one ability check",
+        "consumableRollBonus": {
+          "effectName": "Temporary Boost",
+          "die": "{die}",
+          "rollDomains": [
+            "check",
+            "initiative"
+          ],
+          "consumeOnUse": true,
+          "maxPerCreature": 1,
+          "endsPowerOnUse": true
+        }
       }
     ],
     "combat": {

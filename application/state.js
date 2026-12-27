@@ -1,4 +1,4 @@
-const SW5E_APP_VERSION = "v2505";
+const SW5E_APP_VERSION = "v2523";
 const storageKey = "sw5e-character-viewer:v1";
 const historyLimit = 30;
 const SAVE_DEBOUNCE_MS = 180;
@@ -2347,10 +2347,51 @@ function applySharedSessionDefaults(session) {
  if (!Array.isArray(session.effects)) {
  session.effects = [];
  } else {
- for (const ef of session.effects) {
- if (ef && typeof ef === "object" && ef.animatedWeapons !== undefined) {
+ const seenMaxOneIdx = new Map();
+ const dropIndices = new Set();
+ for (let i = 0; i < session.effects.length; i++) {
+ const ef = session.effects[i];
+ if (!ef || typeof ef !== "object") continue;
+ if (ef.animatedWeapons !== undefined) {
  ef.animatedWeapons = normalizeAnimatedWeaponList(ef.animatedWeapons);
  }
+ if (ef.dieSize !== undefined && typeof normalizeConsumableDieSize === "function") {
+ const normDie = normalizeConsumableDieSize(ef.dieSize);
+ if (normDie) ef.dieSize = normDie;
+ else delete ef.dieSize;
+ }
+ if (ef.chosenDomain !== undefined && typeof normalizeConsumableRollDomain === "function") {
+ const normDom = normalizeConsumableRollDomain(ef.chosenDomain);
+ if (normDom) ef.chosenDomain = normDom;
+ else delete ef.chosenDomain;
+ }
+ if (ef.name && typeof resolveConsumableRollBonusSpec === "function") {
+ const crbSpec = resolveConsumableRollBonusSpec(ef);
+ if (crbSpec) {
+ if (crbSpec.die !== undefined && !ef.dieSize) {
+ const isDynamicScaled = typeof crbSpec.die === "string" && /^\{/.test(crbSpec.die) && Boolean(crbSpec.castScaling);
+ const hasMultiTiers = Array.isArray(crbSpec.levelTiers) && crbSpec.levelTiers.length > 1;
+ const valNum = (ef.value !== undefined && ef.value !== null && Number.isFinite(Number(ef.value))) ? Number(ef.value) : 0;
+ const legacyDie = valNum > (isDynamicScaled || hasMultiTiers ? 1 : 0)
+ ? normalizeConsumableDieSize(valNum, "ceil")
+ : "";
+ const specDie = normalizeConsumableDieSize(crbSpec.die);
+ if (!isDynamicScaled || legacyDie) {
+ ef.dieSize = hasMultiTiers ? (legacyDie || specDie || "d4") : (specDie || legacyDie || "d4");
+ }
+ }
+ if (crbSpec.maxPerCreature === 1) {
+ const crbKey = normalizeName(crbSpec.effectName || ef.name);
+ if (seenMaxOneIdx.has(crbKey)) {
+ dropIndices.add(seenMaxOneIdx.get(crbKey));
+ }
+ seenMaxOneIdx.set(crbKey, i);
+ }
+ }
+ }
+ }
+ if (dropIndices.size) {
+ session.effects = session.effects.filter((_, i) => !dropIndices.has(i));
  }
  }
  if (!Array.isArray(session.consumableEffects)) session.consumableEffects = [];

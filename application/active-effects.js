@@ -163,8 +163,8 @@ function formatActiveEffectDetail(entry) {
     return ["Self", entry.choice ? String(entry.choice) : "", surgeTag].filter(Boolean).join(" · ");
   }
   if (entry.name === "Sharpshooter's Routine") return "+" + (entry.value || 1) + " first attack";
-  if (entry.name === "Potent Aptitude") return "+" + (entry.value || 1) + " die";
-  if (entry.name === "Critical Analysis (Ally)") return "+" + (entry.value || 1) + " to 1 roll";
+  const crbDetail = formatConsumableRollBonusDetail(entry);
+  if (crbDetail) return crbDetail;
   const lfCanon = lightsaberFormRule(entry.name)?.name;
   if (lfCanon === "Soresu Form") return entry.soresuUsed ? "First hit halved (used)" : "First weapon hit halved";
   if (lfCanon === "Shien Form") return "AC vs 1 attack";
@@ -1416,14 +1416,22 @@ let _conditionEditorActorCtx = null;
 let _conditionEditorDefaultTitle = "";
 let _conditionPickerCtrl = null;
 let _conditionPickerItemsByKey = new Map();
+let selectedEffectDieSize = "";
+let selectedEffectChosenDomain = "";
 
 function _formatConditionItemPreview(item, { includeLiveValue = false } = {}) {
   if (!item) return "";
   if (item.name === "Custom") return "Track a custom reminder or table ruling.";
   const n = item.name, pRule = item.kind !== "maneuver" ? powerRule(n) : null, raw = item.preview || "";
   const vi = getElementById("conditionValue"), fd = item.kind !== "power" ? conditionFields[n] : null;
-  const live = Boolean(includeLiveValue && fd && vi && !vi.disabled);
-  const opts = (pRule || live) ? { ...(pRule ? { power: pRule, alignment: pRule.alignment || "" } : {}), ...(live ? { entry: { name: n, value: clamp(Number(vi.value) || 1, 1, Number(vi.max) || 999) } } : {}) } : null;
+  const isDieSize = Boolean(fd && typeof fd === "object" && !Array.isArray(fd) && fd.kind === "dieSize");
+  const live = Boolean(includeLiveValue && fd && ((isDieSize && selectedEffectDieSize) || (vi && !vi.disabled)));
+  const entryPreview = live
+    ? (isDieSize
+      ? { name: n, dieSize: selectedEffectDieSize, value: Number(String(selectedEffectDieSize).replace(/^d/i, "")) || 4 }
+      : { name: n, value: clamp(Number(vi.value) || 1, 1, Number(vi.max) || 999) })
+    : null;
+  const opts = (pRule || entryPreview) ? { ...(pRule ? { power: pRule, alignment: pRule.alignment || "" } : {}), ...(entryPreview ? { entry: entryPreview } : {}) } : null;
   const previewProf = _conditionEditorActorCtx?.profile || app.character?.profile;
   const previewSess = _conditionEditorActorCtx?.session || app.character?.session;
   return (raw) ? interpolateRuleTokens(raw, previewProf, previewSess, opts) : raw;
@@ -1555,33 +1563,49 @@ function selectEffectChoice(name, sourceKind = "", opts = {}) {
 
   getElementById("customNameField").hidden = !custom;
   getElementById("customName").required = custom;
-  getElementById("conditionValueField").hidden = !fieldDef;
-  getElementById("conditionValueLabel").textContent = fieldDef?.[0] || "";
-  valueInput.disabled = !fieldDef;
-  valueInput.max = fieldDef?.[1] || 1;
+  const fieldLabel = Array.isArray(fieldDef) ? (fieldDef[0] || "") : String(fieldDef?.label || "");
+  const isDieSizeField = Boolean(fieldDef && typeof fieldDef === "object" && !Array.isArray(fieldDef) && fieldDef.kind === "dieSize");
+  const fieldMax = Array.isArray(fieldDef) ? (fieldDef[1] || 1) : (isDieSizeField ? 12 : (Number(fieldDef?.max) || 1));
+  const fieldDefaultVal = isDieSizeField
+    ? (Number(String(fieldDef.defaultDie || "d4").replace(/^d/i, "")) || 4)
+    : 1;
+  selectedEffectDieSize = isDieSizeField
+    ? normalizeConsumableDieSize(fieldDef.defaultDie || fieldDef.options?.[0] || "d4", "d4")
+    : "";
+  selectedEffectChosenDomain = "";
+  const showNumericValue = Boolean(fieldDef && !isDieSizeField);
+  getElementById("conditionValueField").hidden = !showNumericValue;
+  getElementById("conditionValueLabel").textContent = showNumericValue ? fieldLabel : "";
+  valueInput.disabled = !showNumericValue;
+  valueInput.max = fieldMax;
   const activeChoiceProf = _conditionEditorActorCtx?.profile || app.character?.profile;
   const activeChoiceSess = _conditionEditorActorCtx?.session || app.character?.session;
   valueInput.value = name === "Exhaustion"
     ? Math.max(1, activeChoiceSess?.exhaustion || 1)
-    : ((name === "Precise Movements" || name === "Charge") ? 5 : (name === "Force-Empowered Self: Slow Time" ? 10 : 1));
+    : ((name === "Precise Movements" || name === "Charge") ? 5 : (name === "Force-Empowered Self: Slow Time" ? 10 : fieldDefaultVal));
 
   getElementById("conditionContextField").hidden = !ctxLabel;
   getElementById("conditionContextLabel").textContent = ctxLabel || "";
   ctxInput.checked = name === "Frightened";
 
   const pRule = (!custom && !isManeuver) ? powerRule(name) : null;
+  const crbSpec = (!custom && !isManeuver) ? resolveConsumableRollBonusSpec(name) : null;
   updateConditionPreview();
 
   selectedEffectChoiceVal = "";
   selectedEffectChoicesMulti = new Set();
   const choiceField = getElementById("conditionChoiceField");
   const choicePills = getElementById("conditionChoicePills");
+  const prevDomainWrap = getElementById("conditionDomainField");
+  if (prevDomainWrap) prevDomainWrap.remove();
   const effChoiceKind = pRule?.effects?.choiceKind || (!custom ? def?.choiceKind : null);
   const choiceCfg = (effChoiceKind)
     ? powerChoiceConfig(effChoiceKind, activeChoiceProf, activeChoiceSess) : null;
   if (choiceField && choicePills) {
     choicePills.replaceChildren();
-    choiceField.hidden = !choiceCfg;
+    const dieOpts = isDieSizeField && Array.isArray(fieldDef.options) ? fieldDef.options : [];
+    const showChoiceField = Boolean(choiceCfg || dieOpts.length || crbSpec?.domainChosenOnGrant);
+    choiceField.hidden = !showChoiceField;
     if (choiceCfg) {
       getElementById("conditionChoiceLabel").textContent = choiceCfg.label;
       for (const optVal of choiceCfg.options) {
@@ -1602,6 +1626,59 @@ function selectEffectChoice(name, sourceKind = "", opts = {}) {
           }
         });
       }
+    } else if (dieOpts.length) {
+      getElementById("conditionChoiceLabel").textContent = fieldLabel || "Die size";
+      for (const rawDie of dieOpts) {
+        const normDie = normalizeConsumableDieSize(rawDie, "d4");
+        const pill = appendText(choicePills, "button", normDie);
+        pill.type = "button";
+        pill.className = "swPropChip";
+        pill.dataset.effectDieSize = normDie;
+        pill.setAttribute("aria-pressed", String(normDie === selectedEffectDieSize));
+        pill.addEventListener("click", () => {
+          selectedEffectDieSize = normDie;
+          for (const b of choicePills.querySelectorAll("button")) {
+            b.setAttribute("aria-pressed", String(b.dataset.effectDieSize === normDie));
+          }
+          updateConditionPreview();
+        });
+      }
+    } else {
+      getElementById("conditionChoiceLabel").textContent = "";
+    }
+    if (crbSpec?.domainChosenOnGrant) {
+      const domainWrap = document.createElement("div");
+      domainWrap.id = "conditionDomainField";
+      domainWrap.style.marginTop = "8px";
+      const domainLabel = appendText(domainWrap, "span", "Roll type (optional)");
+      domainLabel.className = "muted";
+      const domainPills = document.createElement("div");
+      domainPills.id = "conditionDomainPills";
+      domainPills.className = "row wrap";
+      domainPills.style.marginTop = "6px";
+      domainPills.setAttribute("role", "group");
+      domainPills.setAttribute("aria-label", "Roll type");
+      const domainChoices = [
+        { label: "Any roll", value: "" },
+        { label: "Attack", value: "attack" },
+        { label: "Ability check", value: "check" },
+        { label: "Saving throw", value: "save" }
+      ];
+      for (const dc of domainChoices) {
+        const pill = appendText(domainPills, "button", dc.label);
+        pill.type = "button";
+        pill.className = "swPropChip";
+        pill.dataset.effectChosenDomain = dc.value;
+        pill.setAttribute("aria-pressed", String(dc.value === selectedEffectChosenDomain));
+        pill.addEventListener("click", () => {
+          selectedEffectChosenDomain = dc.value;
+          for (const b of domainPills.querySelectorAll("button")) {
+            b.setAttribute("aria-pressed", String(b.dataset.effectChosenDomain === dc.value));
+          }
+        });
+      }
+      domainWrap.append(domainPills);
+      choiceField.append(domainWrap);
     }
   }
 
@@ -1678,6 +1755,8 @@ function wireEffects() {
     const closedCtx = _conditionEditorActorCtx;
     const trig = closedCtx?.trigger || getElementById("openEffects");
     _conditionEditorActorCtx = null;
+    selectedEffectDieSize = "";
+    selectedEffectChosenDomain = "";
     const titleEl = getElementById("pickerTitle");
     if (titleEl && _conditionEditorDefaultTitle) titleEl.textContent = _conditionEditorDefaultTitle;
     if (typeof closedCtx?.onClose === "function") closedCtx.onClose();
@@ -1695,6 +1774,8 @@ function wireEffects() {
     const valueInput = getElementById("conditionValue");
     const level = clamp(Number(valueInput.value) || 1, 1, Number(valueInput.max) || 999);
     const appliesContext = getElementById("conditionContext").checked;
+    const submitDieSize = selectedEffectDieSize;
+    const submitChosenDomain = selectedEffectChosenDomain;
     const actorCtx = _conditionEditorActorCtx;
     const applyUpdate = typeof actorCtx?.mutate === "function" ? actorCtx.mutate : update;
     const triggerEl = actorCtx?.trigger || getElementById("openEffects");
@@ -1725,6 +1806,7 @@ function wireEffects() {
     }
     const appliedDispDef = resolveEffectCatalogDef(name, selectedEffectKind);
     const appliedIsManeuver = (selectedEffectKind === "maneuver") || (appliedDispDef?.kind === "maneuver");
+    const crbSpec = (!custom && !appliedIsManeuver && name !== "Exhaustion") ? resolveConsumableRollBonusSpec(name) : null;
     const appliedLabel = (appliedDispDef?.displayName) ? interpolateRuleTokens(appliedDispDef.displayName, curProf, curSess) : (appliedDispDef?.displayName || name);
     applyUpdate("Applied " + appliedLabel, session => {
       if (name === "Exhaustion") session.exhaustion = level;
@@ -1736,6 +1818,19 @@ function wireEffects() {
           const entry = buildPowerEffectEntry(p, p.level || 1, selectedEffectChoiceVal, multiChoices, false);
           if (note) entry.note = [entry.note, note].filter(Boolean).join(" · ");
           session.effects.push(entry);
+        } else if (crbSpec) {
+          const extraObj = { id: newID(), note, persistent };
+          if (selectedEffectChoiceVal) extraObj.choice = selectedEffectChoiceVal;
+          const srcObj = (selectedEffectKind === "power" || appliedDispDef?.kind === "power") ? { kind: "power", name } : undefined;
+          applyConsumableRollBonusEffectPure(session, name, {
+            name,
+            dieSize: submitDieSize || undefined,
+            chosenDomain: submitChosenDomain || undefined,
+            value: level,
+            context: appliesContext,
+            source: srcObj,
+            extra: extraObj
+          });
         } else {
           const extraObj = {id: newID(), note, persistent};
           if (selectedEffectChoiceVal) extraObj.choice = selectedEffectChoiceVal;

@@ -1247,6 +1247,12 @@ function renderStatblockActions(profile, session) {
       const route = classifyStatblockTrait(tr, profile, session);
 
       if (route.placement === "suppressed") return;
+      const _showRoutedFreeRiders = typeof getShowRoutedRidersInFreeAction === "function" ? Boolean(getShowRoutedRidersInFreeAction()) : false;
+      if (!_showRoutedFreeRiders && route.placement !== "action" && route.placement !== "bonus" && route.placement !== "reaction") {
+        const _drAg = meta.actionGrant || route.actionGrant;
+        const _drEvs = _drAg ? (Array.isArray(_drAg.triggerEvents) ? _drAg.triggerEvents : (_drAg.triggerEvent ? (Array.isArray(_drAg.triggerEvent) ? _drAg.triggerEvent : [_drAg.triggerEvent]) : [])).map(e => String(e || "").trim().toLowerCase()) : [];
+        if (_drAg && _drAg.damageRider && !_drAg.toggleEffect && _drEvs.includes("ondamage") && _drAg.damageRider.hideInFreeAction !== false) return;
+      }
 
       const limMax = meta.resourceId ? 0 : _sbLimitedMax(tr);
       const limSpent = Number(st.limitedSpent[key]) || 0;

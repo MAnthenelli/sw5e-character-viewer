@@ -2901,13 +2901,14 @@ function _activeEffectModifiersUncached(profile, session) {
  rollModifiers.push("Sharpshooter's Routine (" + signed(ssVal) + " first weapon attack/turn)");
  }
  }
- const paEntry = entries.find(e => e.name === "potent aptitude")?.raw;
- if (paEntry) {
- rollModifiers.push("Potent Aptitude (+" + (paEntry.value || 1) + " die)");
- }
- const caAllyEntry = entries.find(e => e.name === "critical analysis (ally)")?.raw;
- if (caAllyEntry) {
- rollModifiers.push("Critical Analysis (end no action: +" + Math.max(1, caAllyEntry.value || 1) + " to 1 attack/check/save)");
+ const crbResolved = resolveConsumableRollBonuses(profile, session);
+ for (const crb of crbResolved.eligible) {
+ if (crb.isPower) continue;
+ const domTag = (crb.domainChosenOnGrant && crb.chosenDomain)
+ ? (" · " + crb.chosenDomain)
+ : (crb.rollDomains.length && crb.rollDomains.length < 4 ? (" · " + crb.rollDomains.filter(d => d !== "initiative").join("/")) : "");
+ const endTag = crb.endsEffectOnUse ? "end no action: " : (crb.endsPowerOnUse ? "ends power: " : "");
+ rollModifiers.push(crb.effectName + " (" + endTag + crb.bonusDisplay + domTag + ")");
  }
  const caSelfActiveEntry = entries.find(e => e.name === "critical analysis")?.raw;
  if (caSelfActiveEntry) {

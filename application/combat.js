@@ -869,7 +869,7 @@ function _buildRoutedWeaponModalKeySet(profile, session) {
 const keys = new Set();
 if (_showRoutedRidersInFreeAction()) return keys;
 for (const ga of resolveGrantedActions(profile, session)) {
-if (!ga || !ga.routedToWeaponModal) continue;
+if (!ga || ga.damageRider?.hideInFreeAction === false || (!ga.routedToWeaponModal && !ga.routedToDamageModal)) continue;
 if (ga.canonicalKey) keys.add(ga.canonicalKey);
 if (ga.name) keys.add(normalizeName(ga.name));
 if (ga.source?.name) keys.add(normalizeName(ga.source.name));
@@ -1559,10 +1559,13 @@ const grantedBy = (item?.synthesizesAction || item?.synthesizedFromTrait)
 openWeaponAttack(trigger, profile, session, synItem, stats, opts.phase || "action", false, { ...opts, grantedBy });
 }
 
-function openWeaponAttack(trigger, profile, session, item, stats, phase, trackFirstAttack, extraOpts = null) {
-  if (typeof openWeaponAttackImpl === "function") return openWeaponAttackImpl(trigger, profile, session, item, stats, phase, trackFirstAttack, extraOpts);
-  if (typeof ensurePlaySurfaceLoaded === "function") return ensurePlaySurfaceLoaded().then(() => (typeof openWeaponAttackImpl === "function" ? openWeaponAttackImpl(trigger, profile, session, item, stats, phase, trackFirstAttack, extraOpts) : null));
-  return null;
+function openWeaponAttack(...a) {
+  const ok = typeof openWeaponAttackImpl === "function";
+  const te = typeof resolveDamageRiders === "function" || typeof ensureTurnEconomyLoaded !== "function";
+  if (ok && te) return openWeaponAttackImpl(...a);
+  const run = () => (typeof openWeaponAttackImpl === "function" ? openWeaponAttackImpl(...a) : null);
+  const p = !ok && typeof ensurePlaySurfaceLoaded === "function" ? ensurePlaySurfaceLoaded() : null;
+  return p ? (te ? p.then(run) : Promise.all([p, ensureTurnEconomyLoaded()]).then(run)) : (!te ? ensureTurnEconomyLoaded().then(run) : null);
 }
 let _activeRenderedActionRegistry=null;
 function _createRenderedActionRegistry() {
@@ -5001,7 +5004,7 @@ if (ga.canonicalKey) _interactiveGrantTitleKeys.add(ga.canonicalKey);
 if (ga.name) _interactiveGrantTitleKeys.add(normalizeName(ga.name));
 continue;
 }
-if (ga.routedToCastDialog || ga.routedToSaveModal) {
+if (ga.routedToCastDialog || ga.routedToSaveModal || ga.routedToDamageModal) {
 if (!_showRoutedFreeRiders) {
 if (ga.canonicalKey) _interactiveGrantTitleKeys.add(ga.canonicalKey);
 if (ga.name) _interactiveGrantTitleKeys.add(normalizeName(ga.name));
@@ -5078,7 +5081,7 @@ if (hasActiveCunningContainer && ga.cunningActionOption && !(Array.isArray(ga.st
 _registerRenderedAction(renderedReg, ga.title || ga.name, { canonicalName: ga.name });
 continue;
 }
-if ((ga.routedToCastDialog || ga.routedToWeaponModal || ga.routedToSaveModal) && !_showRoutedFreeRiders) continue;
+if (ga.damageRider?.hideInFreeAction !== false && (ga.routedToCastDialog || ga.routedToWeaponModal || ga.routedToSaveModal || ga.routedToDamageModal) && !_showRoutedFreeRiders) continue;
 if (ga.routedReactionToSaveModal && !_showRoutedModalReacts) continue;
 if (ga.routedBonusToWeaponModal && !_showRoutedModalBonus) {
 if (!globalThis._isGmRoutedBonusGrantUnlocked?.(ga, profile, session) && !globalThis._isRoutedBonusGrantDynamicallyUnlocked?.(ga, profile, session)) continue;

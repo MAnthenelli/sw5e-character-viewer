@@ -3347,6 +3347,13 @@ function _deriveWeaponRiderMeta(ag, zone, routedToCastDialog) {
  }
  return { weaponRider: null, routedToWeaponModal: false, routedBonusToWeaponModal: false };
 }
+function _deriveDamageRiderMeta(ag, zone, routedToCastDialog) {
+ const dr = ag && typeof ag === "object" && ag.damageRider && typeof ag.damageRider === "object" && !Array.isArray(ag.damageRider) ? ag.damageRider : null;
+ const evs = dr && !ag.toggleEffect ? (Array.isArray(ag.triggerEvent) ? ag.triggerEvent : (ag.triggerEvent ? [ag.triggerEvent] : [])) : [];
+ if (!dr || !evs.includes("onDamage")) return { damageRider: null, routedDamageRider: false, routedToDamageModal: false };
+ const damageRider = { ...dr, hideInFreeAction: dr.hideInFreeAction !== false };
+ return { damageRider, routedDamageRider: true, routedToDamageModal: Boolean(!routedToCastDialog && zone === "free" && damageRider.hideInFreeAction) };
+}
 function _normalizeWeaponForRiderMatch(profile, session, weapon) {
  if (!weapon || typeof weapon !== "object") return null;
  let w = weapon;
@@ -5156,6 +5163,7 @@ function resolveGrantedActions(profile, session = null, opts = {}) {
  };
  const routedToCastDialog = Boolean(zone === "free" && ag.triggerEvent === "onPowerCast" && ag.castModifier && typeof ag.castModifier === "object" && !ag.toggleEffect);
  const _weaponRiderMeta = _deriveWeaponRiderMeta(ag, zone, routedToCastDialog);
+ const _damageRiderMeta = _deriveDamageRiderMeta(ag, zone, routedToCastDialog);
  const _normTurnCond = normalizeTurnCondition(ag.turnCondition);
  const _agTriggerActor = (typeof ag.triggerActor === "string" && VALID_TRIGGER_ACTORS.includes(ag.triggerActor.trim()))
  ? ag.triggerActor.trim()
@@ -5167,6 +5175,7 @@ function resolveGrantedActions(profile, session = null, opts = {}) {
  const _hasPairedD20Reroll = Boolean(ag.scope === "d20" || (ag.source?.name && _d20RerollSourceKeys.has(_agSourceKeyForD20)));
  const _smBase = !routedToCastDialog &&
  !_weaponRiderMeta.routedToWeaponModal &&
+ !_damageRiderMeta.routedToDamageModal &&
  !ag.toggleEffect &&
  _isSaveOnlyTrigger &&
  ag.targetScope === "self" &&
@@ -5181,6 +5190,7 @@ function resolveGrantedActions(profile, session = null, opts = {}) {
  zone === "free" &&
  !routedToCastDialog &&
  !_weaponRiderMeta.routedToWeaponModal &&
+ !_damageRiderMeta.routedToDamageModal &&
  !routedToSaveModal &&
  !ag.toggleEffect &&
  _isCheckOnlyTrigger &&
@@ -5285,6 +5295,11 @@ function resolveGrantedActions(profile, session = null, opts = {}) {
  weaponRider: _weaponRiderMeta.weaponRider,
  routedToWeaponModal: _weaponRiderMeta.routedToWeaponModal,
  routedBonusToWeaponModal: Boolean(_weaponRiderMeta.routedBonusToWeaponModal),
+ damageRider: _damageRiderMeta.damageRider,
+ routedDamageRider: _damageRiderMeta.routedDamageRider,
+ routedToDamageModal: _damageRiderMeta.routedToDamageModal,
+ ownTurnOnly: Boolean(ag.ownTurnOnly),
+ maxRangeFeet: Number(ag.maxRangeFeet || _damageRiderMeta.damageRider?.maxRangeFeet) || null,
  routedToSaveModal,
  routedReactionToSaveModal,
  routedToCheckModal,

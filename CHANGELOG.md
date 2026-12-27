@@ -1,5 +1,13 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (v2522 -> v2523) — v2523 (2026-12-27)
+
+- Added shared _isCrbSource() and _filterOutCrbMods() in application/turn-economy.js to filter CRB-backed entries out of saveMods/checkMods in projectSaveRollMath()/projectCheckRollMath(), eliminating duplicate Resistance/Guidance modifier rows and double-stacking.
+- Removed redundant typeof resolveConsumableRollBonusSpec guards in application/turn-economy.js in favor of direct calls.
+- Added '· Concentration ended' cue parity in #saveRollDialog Step 2 summaryBar and Step 3 commitBanner (application/play-surface.js).
+- Synced docs/ui/modals-and-pickers.md §2.6 from planned to shipped M8p.31c behavior and updated docs/pass-history.md, docs/pass-schedule.md, sw.js, and application/state.js to v2523.
+- Locked duplicate-modifier and Concentration-ended regression assertions in tests/chromium/turn-economy.cjs and verified run-all.cjs, qa-invariants.cjs, and smoke_canary + turn_economy Chromium runs with 1280px/360px 3-theme screenshots.
+
 ## Audit Hotfix (v2504 -> v2505) — v2505 (2026-12-26)
 
 - Split Sharpshooter Practice :: Placed Shots in catalogs/archetypes.js into L3-L16 (cadence: oncePerTurn) and L17+ (cadence: unlimited) to match RAW L17 Double Tap and sibling Blitz Attack/Upper Hand splits.

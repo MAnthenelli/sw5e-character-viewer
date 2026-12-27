@@ -4532,6 +4532,28 @@ function _parseSaveDie(raw, src = "") {
  const unsignedDie = m ? (count + "d" + size) : d;
  return { die: (neg ? "\u2212" : "+") + unsignedDie, unsignedDie, neg, count, size, source: String((obj && raw.source) || src || "").trim() };
 }
+function _isCrbSource(src) {
+ return Boolean(src && resolveConsumableRollBonusSpec(src));
+}
+function _filterOutCrbMods(mods, crbItems) {
+ const list = Array.isArray(mods) ? mods : [];
+ if (!list.length || !Array.isArray(crbItems) || !crbItems.length) return list;
+ const activeKeys = new Set();
+ for (const it of crbItems) {
+  if (!it) continue;
+  const k = normalizeName(it.effectKey || it.specEffectName || it.effectName || it.label || "");
+  if (k) activeKeys.add(k);
+ }
+ if (!activeKeys.size) return list;
+ return list.filter(m => {
+  const sName = m?.source?.name || m?.label || "";
+  if (!sName) return true;
+  const sKey = normalizeName(sName);
+  if (activeKeys.has(sKey)) return false;
+  const sp = resolveConsumableRollBonusSpec(sName);
+  return !(sp && activeKeys.has(normalizeName(sp.effectName || sName)));
+ });
+}
 function projectSaveRollMath(profile, session = null, ability = "", opts = {}) {
  const ctx = resolveSaveModalContext(profile, session, ability, opts);
  if (!ctx) return null;
@@ -4550,10 +4572,12 @@ function projectSaveRollMath(profile, session = null, ability = "", opts = {}) {
  pushU(advSources, sm?.advantage); pushU(disSources, sm?.disadvantage);
  const autoFail = Boolean(sm?.automatic), autoFailSources = [];
  if (autoFail && cond) { for (const [k, l] of [["paralyzed", "Paralyzed"], ["petrified", "Petrified"], ["stunned", "Stunned"], ["unconscious", "Unconscious"]]) if (cond[k]) autoFailSources.push(l); if (!autoFailSources.length) autoFailSources.push("Incapacitating condition"); }
- const diceEnts = (ctx.baseBonusDieEntries.length ? ctx.baseBonusDieEntries : ctx.baseBonusDice).map(d => _parseSaveDie(d, d?.source || "Effect")).filter(Boolean);
+ const diceEnts = (ctx.baseBonusDieEntries.length ? ctx.baseBonusDieEntries : ctx.baseBonusDice).map(d => _parseSaveDie(d, d?.source || "Effect")).filter(d => d && !_isCrbSource(d.source));
+ const crbRes = resolveConsumableRollBonuses(profile, sess, { domain: "save" });
+ const saveMods = _filterOutCrbMods(ctx.saveMods, crbRes.eligible);
  let noDis = Boolean(sm?.noDisadvantage), modDelta = 0, trigDelta = 0, activeSwap = null;
  const appliedSaveMods = [], appliedPreRollTriggers = [], extraTerms = [];
- for (const m of ctx.saveMods) {
+ for (const m of saveMods) {
   if (!selSM.has(m.id) && !(m.isConcentrationOnly && selCM.has(m.id)) && !(m.isConcentrationOnly && m.isUnconditional && ctx.isConcentration) && !(m.mode === "noDisadvantage" && m.isUnconditional)) continue;
   appliedSaveMods.push(m);
   const lbl = m.source?.name || m.pillLabel || "Modifier";
@@ -4582,6 +4606,36 @@ function projectSaveRollMath(profile, session = null, ability = "", opts = {}) {
   }
   if (t.grantAdvantage || t.modifierMode === "advantage") pushU(advSources, lbl);
   if (t.grantDisadvantage || t.modifierMode === "disadvantage") pushU(disSources, lbl);
+ }
+ const selCrb = toSet(options.selectedConsumableBonusIds);
+ const appliedCrbItems = [];
+ const seenCrbIds = new Set();
+ for (const it of (Array.isArray(options.committedConsumableBonuses) ? options.committedConsumableBonuses : [])) {
+  if (!it || !it.id || seenCrbIds.has(String(it.id))) continue;
+  seenCrbIds.add(String(it.id));
+  appliedCrbItems.push(it);
+ }
+ for (const it of crbRes.eligible) {
+  if (!it?.id || seenCrbIds.has(String(it.id)) || !selCrb.has(String(it.id))) continue;
+  seenCrbIds.add(String(it.id));
+  appliedCrbItems.push(it);
+ }
+ if (appliedCrbItems.length) {
+  const crbMath = computeSelectedConsumableRollBonuses(appliedCrbItems);
+  if (crbMath.flatBonus) {
+   modDelta += crbMath.flatBonus;
+   for (const it of appliedCrbItems) {
+    if (!it.dieFormula && Number.isFinite(Number(it.flatBonus)) && Number(it.flatBonus) !== 0) {
+     extraTerms.push({ label: it.label || it.effectName, value: Math.trunc(Number(it.flatBonus)), signed: true, source: it.source || null });
+    }
+   }
+  }
+  for (const it of appliedCrbItems) {
+   if (it.dieFormula) {
+    const p = _parseSaveDie(it.dieFormula, it.label || it.effectName);
+    if (p) diceEnts.push(p);
+   }
+  }
  }
  const rawED = options.extraDice ?? options.situationalDice ?? [];
  for (const d of (Array.isArray(rawED) ? rawED : (rawED ? [rawED] : []))) { const p = _parseSaveDie(d, "Situational"); if (p) diceEnts.push(p); }
@@ -4630,8 +4684,9 @@ function projectSaveRollMath(profile, session = null, ability = "", opts = {}) {
   else { const cLo = Math.max(1, lo), cHi = Math.min(20, hi); needLabel = cLo === cHi ? ("Needs " + cLo + "+ on d20") : ("Needs " + cLo + "\u2013" + cHi + "+ on d20"); }
  }
  const hasPreRollReaction = ctx.reactionTriggers.some(t => !t.autoSucceedSave && (t.isPreRoll || t.triggerEvent === "onSave" || (Array.isArray(t.triggerEvents) && t.triggerEvents.includes("onSave"))) && t.canAfford && t.canReact);
- const autoSkipPrepare = !(inspirationAvailable || ctx.saveMods.some(m => !m.isUnconditional || m.mode === "swap") || ctx.preRollTriggers.some(t => t.canAfford || t.swapAbility) || hasPreRollReaction || (ctx.hasActiveConcentration && canonAbility === "Constitution"));
- return { ability: canonAbility, baseTotal: ctx.baseTotal, baseBonusDice: ctx.baseBonusDice, projectedFlatTotal, bonusDice, totalDisplay, rollMode, advSources, disSources, cancelledByBoth, autoFail, autoFailSources, isConcentration: ctx.isConcentration, hasActiveConcentration: ctx.hasActiveConcentration, activeConcentrations: ctx.activeConcentrations, dc: ctx.dc, damageTaken, concentrationDc: ctx.concentrationDc, effectiveDc, needOnD20, needOnD20Range, needLabel, swapAbility, substitutedFrom, inspirationAvailable, useInspiration, appliedSaveMods, appliedPreRollTriggers, rollFloors: ctx.rollFloors, rerollRules: ctx.rerollRules, formulaRule, formulaTerms, formulaEq, formulaSpec, autoSkipPrepare, context: ctx };
+ const filteredCtx = saveMods.length === (ctx.saveMods || []).length ? ctx : { ...ctx, saveMods };
+ const autoSkipPrepare = !(inspirationAvailable || saveMods.some(m => !m.isUnconditional || m.mode === "swap") || ctx.preRollTriggers.some(t => t.canAfford || t.swapAbility) || hasPreRollReaction || crbRes.eligible.length > 0 || (ctx.hasActiveConcentration && canonAbility === "Constitution"));
+ return { ability: canonAbility, baseTotal: ctx.baseTotal, baseBonusDice: ctx.baseBonusDice, projectedFlatTotal, bonusDice, totalDisplay, rollMode, advSources, disSources, cancelledByBoth, autoFail, autoFailSources, isConcentration: ctx.isConcentration, hasActiveConcentration: ctx.hasActiveConcentration, activeConcentrations: ctx.activeConcentrations, dc: ctx.dc, damageTaken, concentrationDc: ctx.concentrationDc, effectiveDc, needOnD20, needOnD20Range, needLabel, swapAbility, substitutedFrom, inspirationAvailable, useInspiration, appliedSaveMods, appliedPreRollTriggers, consumableRollBonuses: crbRes.eligible, appliedConsumableRollBonuses: appliedCrbItems, rollFloors: ctx.rollFloors, rerollRules: ctx.rerollRules, formulaRule, formulaTerms, formulaEq, formulaSpec, autoSkipPrepare, context: filteredCtx };
 }
 function _normalizeCheckTarget(target) {
  const skillMap = (typeof skills === "object" && skills) ? skills : {};
@@ -5501,10 +5556,12 @@ function projectCheckRollMath(profile, session = null, target = null, opts = {})
  const advSources = [], disSources = [];
  const pushU = (a, raw) => { if (!raw) return; for (const p of (Array.isArray(raw) ? raw : String(raw).split(/,\s*/))) { const c = String(p || "").trim(); if (c && !a.includes(c)) a.push(c); } };
  pushU(advSources, cm?.advantage); pushU(disSources, cm?.disadvantage);
- const diceEnts = (ctx.baseBonusDieEntries.length ? ctx.baseBonusDieEntries : ctx.baseBonusDice).map(d => _parseSaveDie(d, d?.source || "Effect")).filter(Boolean);
+ const diceEnts = (ctx.baseBonusDieEntries.length ? ctx.baseBonusDieEntries : ctx.baseBonusDice).map(d => _parseSaveDie(d, d?.source || "Effect")).filter(d => d && !_isCrbSource(d.source));
+ const crbRes = resolveConsumableRollBonuses(profile, sess, { domain: "check" });
+ const checkMods = _filterOutCrbMods(ctx.checkMods, crbRes.eligible);
  let noDis = Boolean(cm?.noDisadvantage), modDelta = 0, trigDelta = 0, expertiseApplied = false;
  const appliedCheckMods = [], appliedPreRollTriggers = [], extraTerms = [];
- for (const m of ctx.checkMods) {
+ for (const m of checkMods) {
   if (!selCM.has(m.id) && !(m.mode === "noDisadvantage" && m.isUnconditional)) continue;
   appliedCheckMods.push(m);
   const lbl = m.source?.name || m.pillLabel || "Modifier";
@@ -5585,6 +5642,36 @@ function projectCheckRollMath(profile, session = null, target = null, opts = {})
   appliedCheckGrants.push(cg);
   _applyProjectedEffectList(cg.projectedEffects, cg.name, cg.source, "", null);
  }
+ const selCrb = toSet(options.selectedConsumableBonusIds);
+ const appliedCrbItems = [];
+ const seenCrbIds = new Set();
+ for (const it of (Array.isArray(options.committedConsumableBonuses) ? options.committedConsumableBonuses : [])) {
+  if (!it || !it.id || seenCrbIds.has(String(it.id))) continue;
+  seenCrbIds.add(String(it.id));
+  appliedCrbItems.push(it);
+ }
+ for (const it of crbRes.eligible) {
+  if (!it?.id || seenCrbIds.has(String(it.id)) || !selCrb.has(String(it.id))) continue;
+  seenCrbIds.add(String(it.id));
+  appliedCrbItems.push(it);
+ }
+ if (appliedCrbItems.length) {
+  const crbMath = computeSelectedConsumableRollBonuses(appliedCrbItems);
+  if (crbMath.flatBonus) {
+   modDelta += crbMath.flatBonus;
+   for (const it of appliedCrbItems) {
+    if (!it.dieFormula && Number.isFinite(Number(it.flatBonus)) && Number(it.flatBonus) !== 0) {
+     extraTerms.push({ label: it.label || it.effectName, value: Math.trunc(Number(it.flatBonus)), signed: true, source: it.source || null });
+    }
+   }
+  }
+  for (const it of appliedCrbItems) {
+   if (it.dieFormula) {
+    const p = _parseSaveDie(it.dieFormula, it.label || it.effectName);
+    if (p) diceEnts.push(p);
+   }
+  }
+ }
  const rawED = options.extraDice ?? options.situationalDice ?? [];
  for (const d of (Array.isArray(rawED) ? rawED : (rawED ? [rawED] : []))) { const p = _parseSaveDie(d, "Situational"); if (p) diceEnts.push(p); }
  const inspirationAvailable = Boolean(ctx.inspiration?.available), useInspiration = Boolean(options.useInspiration && (inspirationAvailable || sess.inspiration === true));
@@ -5636,16 +5723,18 @@ function projectCheckRollMath(profile, session = null, target = null, opts = {})
   }
  }
  const hasPreRollReaction = ctx.reactionTriggers.some(t => (t.isPreRoll || t.triggerEvent === "onCheck" || (Array.isArray(t.triggerEvents) && t.triggerEvents.includes("onCheck"))) && t.canAfford && t.canReact);
+ const filteredCtx = checkMods.length === (ctx.checkMods || []).length ? ctx : { ...ctx, checkMods };
  const autoSkipPrepare = !(
   inspirationAvailable ||
-  ctx.checkMods.some(m => !m.isUnconditional || m.mode === "expertise") ||
+  checkMods.some(m => !m.isUnconditional || m.mode === "expertise") ||
   ctx.preRollTriggers.some(t => t.canAfford) ||
   hasPreRollReaction ||
+  crbRes.eligible.length > 0 ||
   (ctx.castablePowers && ctx.castablePowers.length > 0) ||
   (ctx.checkActionGrants && ctx.checkActionGrants.length > 0) ||
   ctx.abilityOverrides.length > 1
  );
- return { ctx, context: ctx, kind: ctx.kind, skill: ctx.skill, ability: ctx.ability, baseTotal: ctx.baseTotal, baseBonusDice: ctx.baseBonusDice, projectedFlatTotal, bonusDice, totalDisplay, formulaRule, formulaTerms, formulaEq, formulaSpec, rollMode, advSources, disSources, cancelledByBoth, effectiveDc, needOnD20, needOnD20Range, needLabel, inspirationAvailable, useInspiration, appliedCheckMods, appliedPreRollTriggers, castablePowers: ctx.castablePowers || [], checkActionGrants: ctx.checkActionGrants || [], appliedCastablePowers, appliedCheckGrants, rollFloors: ctx.rollFloors, activeRollFloor, rerollRules: ctx.rerollRules, autoSkipPrepare };
+ return { ctx: filteredCtx, context: filteredCtx, kind: ctx.kind, skill: ctx.skill, ability: ctx.ability, baseTotal: ctx.baseTotal, baseBonusDice: ctx.baseBonusDice, projectedFlatTotal, bonusDice, totalDisplay, formulaRule, formulaTerms, formulaEq, formulaSpec, rollMode, advSources, disSources, cancelledByBoth, effectiveDc, needOnD20, needOnD20Range, needLabel, inspirationAvailable, useInspiration, appliedCheckMods, appliedPreRollTriggers, consumableRollBonuses: crbRes.eligible, appliedConsumableRollBonuses: appliedCrbItems, castablePowers: ctx.castablePowers || [], checkActionGrants: ctx.checkActionGrants || [], appliedCastablePowers, appliedCheckGrants, rollFloors: ctx.rollFloors, activeRollFloor, rerollRules: ctx.rerollRules, autoSkipPrepare };
 }
 
 function _classifyWeaponAttackPowerRollPhase(r, idx) {
@@ -7235,4 +7324,466 @@ function refundCompanionOnPowerCastBoostPure(session, receipt, opts = {}) {
     receipt: { ...receipt, refunded: true },
     ...(nextCompTeMap ? { companionTurnEconomyById: nextCompTeMap } : {})
   };
+}
+
+function _drPoolFieldForPool(pool) {
+  const p = String(pool || "").trim().toLowerCase();
+  if (p === "force" || p === "forcepoints") return "forceUsed";
+  if (p === "tech" || p === "techpoints") return "techUsed";
+  if (p === "superiority" || p === "superioritydice") return "superiorityUsed";
+  if (p === "focus" || p === "focuspoints") return "focusUsed";
+  return null;
+}
+
+function _drGetPoolRemaining(profile, sess, pool, resourceId) {
+  const p = String(pool || "").trim().toLowerCase();
+  if (p === "resource" && resourceId) {
+    const spent = Math.max(0, Number(sess?.spent?.[resourceId]) || 0);
+    const pools = profile ? characterResources(profile, sess) : [];
+    const match = Array.isArray(pools) ? pools.find(pl => pl && pl.id === resourceId) : null;
+    if (match && Number.isFinite(Number(match.max))) {
+      return { remaining: Math.max(0, Number(match.max) - spent), max: Number(match.max), spent, storage: "spent", key: resourceId };
+    }
+    return { remaining: null, max: null, spent, storage: "spent", key: resourceId };
+  }
+  const field = _drPoolFieldForPool(p);
+  if (field) {
+    const spent = Math.max(0, Number(sess?.[field]) || 0);
+    const pools = profile ? characterResources(profile, sess) : [];
+    const matchId = field === "forceUsed" ? "forcePoints" : field === "techUsed" ? "techPoints" : field === "superiorityUsed" ? "superiorityDice" : "focusPoints";
+    const match = Array.isArray(pools) ? pools.find(pl => pl && (pl.id === matchId || String(pl.id || "").toLowerCase() === p)) : null;
+    if (match && Number.isFinite(Number(match.max))) {
+      return { remaining: Math.max(0, Number(match.max) - spent), max: Number(match.max), spent, storage: "field", key: field };
+    }
+    return { remaining: null, max: null, spent, storage: "field", key: field };
+  }
+  return null;
+}
+
+function _drTriggerScopeMatches(grantScope, ctxScope) {
+  const g = String(grantScope || "any").trim().toLowerCase();
+  if (!ctxScope) return true;
+  const c = String(ctxScope || "").trim().toLowerCase();
+  if (!c || g === "any") return true;
+  if (g === c) return true;
+  if (g === "techpowerorfeature" && (c === "techpower" || c === "feature" || c === "techpowerorfeature")) return true;
+  return false;
+}
+
+function _drBuildRequirementCues(dr, ga) {
+  const cues = [];
+  if (dr.requiresRageDamage) cues.push("Requires Rage damage");
+  if (Array.isArray(dr.targetCreatureTypes) && dr.targetCreatureTypes.length) cues.push("Target: " + dr.targetCreatureTypes.join(" / "));
+  if (dr.requiresQuarry) cues.push("Requires Quarry");
+  if (dr.requiresHidden) cues.push("Requires Hidden");
+  if (dr.requiresTargetLargerThanSelf) cues.push("Target larger than self");
+  if (dr.requiresForceblade) cues.push("Requires Forceblade");
+  if (dr.firstDamageOnTurn) cues.push("First damage on your turn");
+  if (dr.requiresDamagedSinceLastTurn) cues.push("Damaged since last turn");
+  if (dr.includesTempHP) cues.push("Includes temp HP");
+  if (dr.extraFlatPrompt === "halfDamageTaken") cues.push("Add half damage taken");
+  if (dr.sourceActor === "companion") cues.push("Companion / turret damage");
+  if (Number.isFinite(Number(dr.maxRangeFeet)) && Number(dr.maxRangeFeet) > 0) cues.push(`Max range ${Number(dr.maxRangeFeet)} ft`);
+  if (Number.isFinite(Number(dr.secondaryTargetRangeFeet)) && Number(dr.secondaryTargetRangeFeet) > 0) cues.push(`Secondary target within ${Number(dr.secondaryTargetRangeFeet)} ft`);
+  if (dr.aoeSplash && Number.isFinite(Number(dr.aoeSplash.size))) cues.push(`${Number(dr.aoeSplash.size)}-ft ${String(dr.aoeSplash.shape || "radius")} splash`);
+  if (dr.selfResistanceDuration) cues.push("Grants self resistance");
+  if (ga.ownTurnOnly) cues.push("Own turn only");
+  return cues;
+}
+
+function _drResolveDamageType(dmg, choices, primaryDamageType, requestedType = "", preserveTokenFallback = false) {
+  const ch = Array.isArray(choices) ? choices.map(t => String(t || "").trim()).filter(Boolean) : [];
+  const req = requestedType ? String(requestedType).trim() : "";
+  if (req && (!ch.length || ch.some(t => t.toLowerCase() === req.toLowerCase()))) return req;
+  const raw = (dmg && typeof dmg.damageType === "string") ? dmg.damageType.trim() : "";
+  const rawLow = raw.toLowerCase();
+  if (rawLow === "same" || rawLow === "weapon") {
+    return primaryDamageType || (preserveTokenFallback ? rawLow : "");
+  }
+  if (ch.length) {
+    if (raw && ch.some(t => t.toLowerCase() === rawLow)) return raw;
+    return ch[0];
+  }
+  return raw;
+}
+
+function resolveDamageRiders(profile, session = null, ctx = {}, opts = {}) {
+  if (!profile || typeof profile !== "object") return { eligible: [], all: [] };
+  const sess = (session && typeof session === "object") ? session : {};
+  const c = (ctx && typeof ctx === "object") ? ctx : {};
+  const o = (opts && typeof opts === "object") ? opts : {};
+  const hideUnavailable = Boolean(o.hideUnavailable);
+  const te = (c.turnEconomy && typeof c.turnEconomy === "object")
+    ? c.turnEconomy
+    : ((sess.playerCombat && sess.playerCombat.turnEconomy && typeof sess.playerCombat.turnEconomy === "object")
+      ? sess.playerCombat.turnEconomy
+      : ((sess.turnEconomy && typeof sess.turnEconomy === "object") ? sess.turnEconomy : {}));
+  const usedTurn = (te.freeInterruptsUsedTurn && typeof te.freeInterruptsUsedTurn === "object") ? te.freeInterruptsUsedTurn : {};
+  const usedRound = (te.freeInterruptsUsedRound && typeof te.freeInterruptsUsedRound === "object") ? te.freeInterruptsUsedRound : {};
+
+  const ctxScope = c.scope != null ? String(c.scope).trim() : "";
+  const ctxDamageTypes = Array.isArray(c.damageTypes)
+    ? c.damageTypes.map(t => String(t || "").trim().toLowerCase()).filter(Boolean)
+    : (c.primaryDamageType ? [String(c.primaryDamageType).trim().toLowerCase()] : []);
+  const primaryDamageType = c.primaryDamageType ? String(c.primaryDamageType).trim() : (ctxDamageTypes[0] || "");
+  const ctxPowerTier = c.powerTier != null ? String(c.powerTier).trim().toLowerCase() : "";
+  const ctxPowerDelivery = c.powerDelivery != null ? String(c.powerDelivery).trim().toLowerCase() : "";
+  const ctxTriggerSource = c.triggerSource != null ? String(c.triggerSource).trim().toLowerCase() : "";
+  const ctxTargetType = c.targetCreatureType != null ? String(c.targetCreatureType).trim().toLowerCase() : "";
+
+  const granted = resolveGrantedActions(profile, sess, { hideUnavailable: false });
+  const all = [];
+  const eligible = [];
+  const seenKeys = new Set();
+
+  for (const ga of granted) {
+    if (!ga || !ga.routedDamageRider || !ga.damageRider) continue;
+    const dr = ga.damageRider;
+    const cKey = ga.canonicalKey || canonicalActionKey(ga.name || ga.title || "");
+    if (!cKey || seenKeys.has(cKey)) continue;
+    seenKeys.add(cKey);
+
+    const scopeOk = _drTriggerScopeMatches(ga.triggerScope, ctxScope);
+    const triggerDmgTypes = Array.isArray(ga.triggerDamageTypes)
+      ? ga.triggerDamageTypes.map(t => String(t || "").trim().toLowerCase()).filter(Boolean)
+      : [];
+    const dmgTypeOk = !triggerDmgTypes.length || !ctxDamageTypes.length || triggerDmgTypes.some(t => ctxDamageTypes.includes(t));
+    const tierOk = !dr.powerTier || !ctxPowerTier || String(dr.powerTier).trim().toLowerCase() === ctxPowerTier;
+    const deliveryOk = !Array.isArray(dr.powerDelivery) || !dr.powerDelivery.length || !ctxPowerDelivery || dr.powerDelivery.some(d => String(d || "").trim().toLowerCase() === ctxPowerDelivery);
+    const srcOk = !Array.isArray(dr.triggerSources) || !dr.triggerSources.length || !ctxTriggerSource || dr.triggerSources.some(s => String(s || "").trim().toLowerCase() === ctxTriggerSource);
+    const ownTurnOk = !ga.ownTurnOnly || c.isOwnTurn !== false;
+
+    const targetTypes = Array.isArray(dr.targetCreatureTypes)
+      ? dr.targetCreatureTypes.map(t => String(t || "").trim().toLowerCase()).filter(Boolean)
+      : [];
+    const targetTypeMatches = !targetTypes.length || !ctxTargetType ? null : targetTypes.includes(ctxTargetType);
+
+    const cadence = String(ga.grant?.cadence || ga.cadence || "unlimited").trim();
+    let cadenceExhausted = false;
+    if (cadence === "oncePerTurn" && Number(usedTurn[cKey] || 0) >= 1) cadenceExhausted = true;
+    if (cadence === "oncePerRound" && Number(usedRound[cKey] || 0) >= 1) cadenceExhausted = true;
+
+    const dualResource = dr.dualResource ? { ...dr.dualResource } : null;
+    let available = Boolean(ga.available);
+    let disabledReason = ga.disabledReason || "";
+    if (cadenceExhausted) {
+      available = false;
+      disabledReason = cadence === "oncePerTurn" ? "Already used this turn (1/turn)" : "Already used this round (1/round)";
+    } else if (!ownTurnOk) {
+      available = false;
+      disabledReason = "Own turn only";
+    } else if (targetTypeMatches === false) {
+      available = false;
+      disabledReason = "Requires target type: " + dr.targetCreatureTypes.join(" / ");
+    } else if (available && dualResource && dualResource.resourceId) {
+      const dResId = String(dualResource.resourceId).trim();
+      const dAmt = Math.max(0, Math.trunc(Number(dualResource.amount) || 1));
+      if (dAmt > 0) {
+        const dInfo = _drGetPoolRemaining(profile, sess, "resource", dResId);
+        if (dInfo && dInfo.remaining !== null && dInfo.remaining < dAmt) {
+          available = false;
+          disabledReason = `Insufficient resource (${dResId})`;
+        }
+      }
+    }
+
+    const matchesContext = scopeOk && dmgTypeOk && tierOk && deliveryOk && srcOk && ownTurnOk && targetTypeMatches !== false;
+    const dmgSpec = ga.damage && typeof ga.damage === "object" ? { ...ga.damage } : null;
+    const drChoices = Array.isArray(dr.damageTypeChoices) ? dr.damageTypeChoices : null;
+    const resolvedDamageType = dmgSpec
+      ? _drResolveDamageType(dmgSpec, drChoices, primaryDamageType, "", true)
+      : "";
+    const costObj = (ga.cost && ga.linkedRes?.id && ga.cost.pool === ga.linkedRes.id)
+      ? { ...ga.cost, pool: "resource", resourceId: ga.cost.resourceId || ga.linkedRes.id }
+      : (ga.cost ? { ...ga.cost } : null);
+    const resourceId = ga.grant?.resourceId || costObj?.resourceId || ga.linkedRes?.id || null;
+    const cues = _drBuildRequirementCues(dr, ga);
+
+    const entry = {
+      id: ga.id,
+      kind: "actionGrant",
+      canonicalKey: cKey,
+      name: ga.name,
+      title: ga.title,
+      zone: ga.zone,
+      summary: ga.summary || "",
+      source: ga.source ? { ...ga.source } : null,
+      triggerScope: ga.triggerScope || "any",
+      triggerDamageTypes: triggerDmgTypes,
+      ownTurnOnly: Boolean(ga.ownTurnOnly),
+      maxRangeFeet: ga.maxRangeFeet || null,
+      cadence,
+      cadenceExhausted,
+      cost: costObj,
+      resourceId,
+      dualResource,
+      damage: dmgSpec,
+      resolvedDamageType,
+      damageTypeChoices: Array.isArray(dr.damageTypeChoices) ? [...dr.damageTypeChoices] : null,
+      doublesOnCrit: Boolean(dmgSpec?.doublesOnCrit),
+      extraFlatPrompt: dr.extraFlatPrompt || null,
+      damageRider: { ...dr },
+      routedDamageRider: true,
+      routedToDamageModal: Boolean(ga.routedToDamageModal),
+      routedBonusToWeaponModal: Boolean(ga.routedBonusToWeaponModal),
+      targetTypeMatches,
+      matchesContext,
+      cues,
+      requirementCue: cues.join(" \u00b7 "),
+      available,
+      disabledReason,
+      remaining: ga.remaining,
+      max: ga.max,
+      grant: ga.grant || null
+    };
+    all.push(entry);
+    if (matchesContext && (!hideUnavailable || available)) eligible.push(entry);
+  }
+  return { eligible, all };
+}
+
+function applyDamageRiderSpendPure(profile, session, rider, opts = {}) {
+  const o = (opts && typeof opts === "object") ? opts : {};
+  const nextSession = o.mutateInPlace ? (session || {}) : _teClone(session || {});
+  const fail = reason => ({ ok: false, reason, session: nextSession, receipt: null });
+  if (!rider || typeof rider !== "object") return fail("Missing damage rider");
+  const cKey = rider.canonicalKey || canonicalActionKey(rider.name || rider.title || "");
+  if (!cKey) return fail("Missing rider key");
+
+  const teTarget = (nextSession.playerCombat && nextSession.playerCombat.turnEconomy && typeof nextSession.playerCombat.turnEconomy === "object")
+    ? nextSession.playerCombat.turnEconomy
+    : ((nextSession.turnEconomy && typeof nextSession.turnEconomy === "object") ? nextSession.turnEconomy : null);
+  const cadence = String(rider.cadence || "unlimited").trim();
+  if (teTarget) {
+    if (cadence === "oncePerTurn" && Number(teTarget.freeInterruptsUsedTurn?.[cKey] || 0) >= 1) {
+      return fail("Already used this turn (1/turn)");
+    }
+    if (cadence === "oncePerRound" && Number(teTarget.freeInterruptsUsedRound?.[cKey] || 0) >= 1) {
+      return fail("Already used this round (1/round)");
+    }
+  }
+
+  const planned = [];
+  const pointsSpent = Math.max(1, Math.trunc(Number(o.pointsSpent) || Number(rider.cost?.amount) || 1));
+  if (rider.cost && typeof rider.cost === "object" && rider.cost.pool) {
+    const pool = String(rider.cost.pool).trim();
+    const resId = rider.cost.resourceId || rider.resourceId || null;
+    let maxAmt = null;
+    if (rider.cost.maxAmount !== undefined && rider.cost.maxAmount !== null && rider.cost.maxAmount !== "") {
+      const rawMax = (typeof rider.cost.maxAmount === "string" && /\{[^}]+\}/.test(rider.cost.maxAmount) && profile)
+        ? interpolateRuleTokens(rider.cost.maxAmount, profile, nextSession)
+        : rider.cost.maxAmount;
+      const parsedMax = Number(rawMax);
+      if (Number.isFinite(parsedMax)) maxAmt = Math.trunc(parsedMax);
+    }
+    const amt = (rider.cost.maxAmount !== undefined) ? pointsSpent : Math.max(0, Math.trunc(Number(rider.cost.amount) || 0));
+    if (maxAmt !== null && amt > maxAmt) return fail(`Exceeds max spend (${maxAmt})`);
+    if (amt > 0) {
+      const info = _drGetPoolRemaining(profile, nextSession, pool, resId);
+      if (info) {
+        if (info.remaining !== null && info.remaining < amt) return fail(`Insufficient ${pool}${resId ? ` (${resId})` : ""}`);
+        planned.push({ storage: info.storage, key: info.key, prevValue: info.spent, delta: amt });
+      }
+    }
+  }
+  if (rider.dualResource && typeof rider.dualResource === "object" && rider.dualResource.resourceId) {
+    const dResId = String(rider.dualResource.resourceId).trim();
+    const dAmt = Math.max(0, Math.trunc(Number(rider.dualResource.amount) || 1));
+    if (dAmt > 0) {
+      const dInfo = _drGetPoolRemaining(profile, nextSession, "resource", dResId);
+      if (dInfo) {
+        if (dInfo.remaining !== null && dInfo.remaining < dAmt) return fail(`Insufficient resource (${dResId})`);
+        planned.push({ storage: dInfo.storage, key: dInfo.key, prevValue: dInfo.spent, delta: dAmt });
+      }
+    }
+  }
+
+  const spentEntries = [];
+  for (const p of planned) {
+    if (p.storage === "spent") {
+      if (!_teIsPlainObj(nextSession.spent)) nextSession.spent = {};
+      const hadKey = Object.prototype.hasOwnProperty.call(nextSession.spent, p.key);
+      nextSession.spent[p.key] = p.prevValue + p.delta;
+      spentEntries.push({ storage: p.storage, key: p.key, prevValue: p.prevValue, hadKey, delta: p.delta });
+    } else if (p.storage === "field") {
+      const hadKey = Object.prototype.hasOwnProperty.call(nextSession, p.key);
+      nextSession[p.key] = p.prevValue + p.delta;
+      spentEntries.push({ storage: p.storage, key: p.key, prevValue: p.prevValue, hadKey, delta: p.delta });
+    }
+  }
+  let teDelta = null;
+  if (teTarget && (cadence === "oncePerTurn" || cadence === "oncePerRound")) {
+    const tePath = (nextSession.playerCombat && nextSession.playerCombat.turnEconomy === teTarget) ? "playerCombat" : "root";
+    const prevTurn = Number(teTarget.freeInterruptsUsedTurn?.[cKey] || 0);
+    const prevRound = Number(teTarget.freeInterruptsUsedRound?.[cKey] || 0);
+    if (cadence === "oncePerTurn") {
+      if (!_teIsPlainObj(teTarget.freeInterruptsUsedTurn)) teTarget.freeInterruptsUsedTurn = {};
+      teTarget.freeInterruptsUsedTurn[cKey] = prevTurn + 1;
+    }
+    if (cadence === "oncePerRound") {
+      if (!_teIsPlainObj(teTarget.freeInterruptsUsedRound)) teTarget.freeInterruptsUsedRound = {};
+      teTarget.freeInterruptsUsedRound[cKey] = prevRound + 1;
+    }
+    teDelta = { tePath, key: cKey, cadence, prevTurn, prevRound };
+  }
+  return {
+    ok: true,
+    session: nextSession,
+    receipt: { applied: true, refunded: false, riderKey: cKey, riderName: String(rider.name || ""), spentEntries, teDelta }
+  };
+}
+
+function refundDamageRiderSpendPure(session, receipt, opts = {}) {
+  const o = (opts && typeof opts === "object") ? opts : {};
+  const nextSession = o.mutateInPlace ? (session || {}) : _teClone(session || {});
+  if (!session || !receipt || typeof receipt !== "object" || !receipt.applied) {
+    return { ok: false, reason: "Missing or unapplied receipt", session: nextSession, refunded: false };
+  }
+  if (receipt.refunded) {
+    return { ok: false, reason: "Receipt already refunded", session: nextSession, refunded: false };
+  }
+  const entries = Array.isArray(receipt.spentEntries) ? receipt.spentEntries : [];
+  for (const e of entries) {
+    if (!e || !e.key) continue;
+    if (e.storage === "spent") {
+      if (!_teIsPlainObj(nextSession.spent)) nextSession.spent = {};
+      if (e.hadKey && e.prevValue > 0) nextSession.spent[e.key] = e.prevValue;
+      else delete nextSession.spent[e.key];
+    } else if (e.storage === "field") {
+      if (e.hadKey) nextSession[e.key] = e.prevValue;
+      else delete nextSession[e.key];
+    }
+  }
+  if (receipt.teDelta && receipt.teDelta.key) {
+    const teTarget = receipt.teDelta.tePath === "playerCombat"
+      ? nextSession.playerCombat?.turnEconomy
+      : nextSession.turnEconomy;
+    if (teTarget && typeof teTarget === "object") {
+      const k = receipt.teDelta.key;
+      if (receipt.teDelta.cadence === "oncePerTurn" && _teIsPlainObj(teTarget.freeInterruptsUsedTurn)) {
+        if (receipt.teDelta.prevTurn > 0) teTarget.freeInterruptsUsedTurn[k] = receipt.teDelta.prevTurn;
+        else delete teTarget.freeInterruptsUsedTurn[k];
+      }
+      if (receipt.teDelta.cadence === "oncePerRound" && _teIsPlainObj(teTarget.freeInterruptsUsedRound)) {
+        if (receipt.teDelta.prevRound > 0) teTarget.freeInterruptsUsedRound[k] = receipt.teDelta.prevRound;
+        else delete teTarget.freeInterruptsUsedRound[k];
+      }
+    }
+  }
+  return { ok: true, session: nextSession, refunded: true, receipt: { ...receipt, refunded: true } };
+}
+
+function computeSelectedDamageRiderModifiers(profile, session, selectedRiders, ctx = {}, opts = {}) {
+  const list = Array.isArray(selectedRiders) ? selectedRiders : (selectedRiders ? [selectedRiders] : []);
+  const c = (ctx && typeof ctx === "object") ? ctx : {};
+  const isCrit = Boolean(c.isCrit);
+  const primaryDamageType = c.primaryDamageType ? String(c.primaryDamageType).trim() : "";
+  const components = [];
+  const riderSummaries = [];
+  const critDoubledKeys = [];
+  const unresolvedFormulas = [];
+
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const rider = (item.rider && typeof item.rider === "object") ? item.rider : item;
+    const dmg = (rider.damage && typeof rider.damage === "object") ? rider.damage : null;
+    const dr = (rider.damageRider && typeof rider.damageRider === "object") ? rider.damageRider : {};
+    const cKey = rider.canonicalKey || String(rider.name || "").trim().toLowerCase();
+    const pointsSpent = Math.max(1, Math.trunc(Number(item.pointsSpent) || Number(rider.cost?.amount) || 1));
+    const choices = Array.isArray(dr.damageTypeChoices)
+      ? dr.damageTypeChoices.map(t => String(t || "").trim()).filter(Boolean)
+      : (Array.isArray(rider.damageTypeChoices) ? rider.damageTypeChoices.map(t => String(t || "").trim()).filter(Boolean) : []);
+    const requestedType = item.chosenDamageType ? String(item.chosenDamageType).trim() : "";
+    const damageType = _drResolveDamageType(dmg, choices, primaryDamageType, requestedType, false);
+
+    const doublesOnCrit = Boolean(dmg?.doublesOnCrit);
+    const critMult = (isCrit && doublesOnCrit) ? 2 : 1;
+    const terms = [];
+    let bonus = 0;
+
+    if (dmg) {
+      if (dmg.scaling && dmg.scaling.mode === "perPointSpent" && Number(dmg.scaling.dicePerPoint) > 0 && Number(dmg.scaling.dieSize) > 0) {
+        const count = Math.trunc(Number(dmg.scaling.dicePerPoint)) * pointsSpent * critMult;
+        const die = Math.trunc(Number(dmg.scaling.dieSize));
+        if (count > 0 && die > 0) terms.push({ count, die });
+        if (Number.isFinite(Number(dmg.flat)) && Number(dmg.flat) !== 0) bonus += Math.trunc(Number(dmg.flat));
+      } else if (Number.isInteger(Number(dmg.diceCount)) && Number(dmg.diceCount) > 0 && Number.isInteger(Number(dmg.dieSize)) && Number(dmg.dieSize) > 0) {
+        terms.push({ count: Math.trunc(Number(dmg.diceCount)) * critMult, die: Math.trunc(Number(dmg.dieSize)) });
+        if (Number.isFinite(Number(dmg.flat)) && Number(dmg.flat) !== 0) bonus += Math.trunc(Number(dmg.flat));
+      } else if (typeof dmg.formula === "string" && dmg.formula.trim()) {
+        const rawInterp = profile ? interpolateRuleTokens(dmg.formula, profile, session || {}) : dmg.formula;
+        const cleaned = String(rawInterp || "").trim();
+        if (/^\d+$/.test(cleaned)) {
+          bonus += Math.trunc(Number(cleaned));
+        } else if (!/\{[^}]+\}/.test(cleaned)) {
+          try {
+            const normalizedFormula = cleaned.replace(/(^|[+\-\u2212]\s*)d(\d+)\b/gi, "$11d$2");
+            const parsed = parseDiceFormula(normalizedFormula);
+            if (Array.isArray(parsed.terms) && parsed.terms.length) {
+              for (const t of parsed.terms) {
+                if (t && t.count > 0 && t.die > 0) terms.push({ count: t.count * critMult, die: t.die });
+              }
+            } else if (parsed.count > 0 && parsed.die > 0) {
+              terms.push({ count: parsed.count * critMult, die: parsed.die });
+            }
+            if (Number.isFinite(parsed.bonus) && parsed.bonus !== 0) bonus += Math.trunc(parsed.bonus);
+          } catch (_err) {
+            unresolvedFormulas.push({ key: cKey, name: String(rider.name || ""), formula: cleaned });
+          }
+        } else {
+          unresolvedFormulas.push({ key: cKey, name: String(rider.name || ""), formula: cleaned });
+        }
+      }
+    }
+
+    const extraFlat = Number(item.extraFlatAmount);
+    if ((dr.extraFlatPrompt || rider.extraFlatPrompt) && Number.isFinite(extraFlat) && extraFlat > 0) {
+      bonus += Math.trunc(extraFlat);
+    }
+
+    if (terms.length || bonus !== 0) {
+      components.push({ terms, bonus, damageType });
+      if (critMult === 2 && terms.length) critDoubledKeys.push(cKey);
+      const formatted = formatDiceFormula({
+        count: terms[0] ? terms[0].count : 0,
+        die: terms[0] ? terms[0].die : 0,
+        bonus,
+        terms
+      });
+      riderSummaries.push({
+        key: cKey,
+        name: String(rider.name || ""),
+        damageType,
+        notation: damageType ? `${formatted} ${damageType}` : formatted,
+        doublesOnCrit,
+        critDoubled: Boolean(critMult === 2 && terms.length)
+      });
+    }
+  }
+  return { components, riderSummaries, critDoubledKeys, unresolvedFormulas };
+}
+
+function formatDamageRiderAdjustedDamage(baseComponentsOrNotation, riderMods, opts = {}) {
+  const baseComps = [];
+  if (Array.isArray(baseComponentsOrNotation)) {
+    for (const c of baseComponentsOrNotation) {
+      if (c && typeof c === "object") baseComps.push(c);
+    }
+  } else if (typeof baseComponentsOrNotation === "string" && baseComponentsOrNotation.trim()) {
+    const s = baseComponentsOrNotation.trim();
+    const m = s.match(/^([^\s]+(?:\s*[+\-\u2212]\s*\d+)?)\s*(.*)$/);
+    const formulaPart = m ? m[1] : s;
+    const typePart = m ? m[2].trim() : "";
+    try {
+      const parsed = parseDiceFormula(formulaPart);
+      baseComps.push({ count: parsed.count, die: parsed.die, bonus: parsed.bonus, terms: parsed.terms, damageType: typePart });
+    } catch (_err) {
+      const extra = (riderMods && Array.isArray(riderMods.components) && riderMods.components.length)
+        ? formatGroupedDamageNotation(riderMods.components, opts)
+        : "";
+      return extra ? `${s} + ${extra}` : s;
+    }
+  }
+  const extraComps = (riderMods && Array.isArray(riderMods.components)) ? riderMods.components : [];
+  return formatGroupedDamageNotation([...baseComps, ...extraComps], opts);
 }

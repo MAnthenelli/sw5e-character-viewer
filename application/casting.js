@@ -2891,6 +2891,8 @@ function buildCastDialogFlowModel(profile, session, power, flowOpts = {}) {
  }
  const hasAttackRoll = Boolean(baseStats && ((baseStats.toHit !== null && baseStats.toHit !== undefined) || baseStats.deliveryKind === "attack" || baseStats.isWeaponAttackPower));
  if (hasAttackRoll && canSpendInspiration(profile, session)) preCastChoices.push("inspiration");
+ const attackCrbs = hasAttackRoll ? (resolveConsumableRollBonuses(profile, session, { domain: "attack" })?.eligible || []) : [];
+ if (attackCrbs.length > 0) preCastChoices.push("consumableRollBonus");
  if (focusBlocked) preCastChoices.push("focusRequired");
  if (hasGmTargetCtrl) preCastChoices.push("gmTarget");
  if (hasPendingCounterCast) preCastChoices.push("gmCounterCast");

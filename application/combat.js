@@ -3445,10 +3445,65 @@ const paLeft = paRes?.value || 0;
 const paLvl = traits.isEngineer ? multiclassScaledLevel(profile, session, "Engineer", "Potent Aptitude") : (profile.level || 1);
 const paStep = traits.isEngineer && paLvl > 0 ? (classRecord("Engineer")?.levelChanges?.[String(Math.min(20, paLvl))] || step) : step;
 const paDie = paStep["Potent Aptitude"] || step["Potent Aptitude"] || "d4";
+const paCompanions = Array.isArray(session?.companions) ? session.companions.filter(c => c && typeof c === "object" && c.id) : [];
 actionEntry(bonus, "Potent Aptitude", paLeft + "/" + paMax + " (short rest) · " + paDie + " to an ally within 60 ft", {
-use: () => update("Used Potent Aptitude", next => {
+use: (ev) => {
+const triggerEl = ev?.currentTarget || null;
+const commitGrant = (targetCompanionId) => {
+const targetComp = targetCompanionId ? paCompanions.find(c => String(c.id) === String(targetCompanionId)) : null;
+const label = targetComp
+ ? ("Potent Aptitude (" + (targetComp.name || "Companion") + " · " + paDie + ")")
+ : ("Used Potent Aptitude (" + paDie + " to an ally)");
+update(label, next => {
 next.spent.potentAptitude = Math.min(paMax, (next.spent.potentAptitude || 0) + 1);
-}),
+if (targetCompanionId && Array.isArray(next.companions)) {
+const comp = next.companions.find(c => c && String(c.id) === String(targetCompanionId));
+if (comp) {
+applyConsumableRollBonusEffectPure(comp, "Potent Aptitude", {
+dieSize: paDie,
+source: { kind: "classFeature", name: "Potent Aptitude", className: "Engineer" }
+});
+}
+}
+});
+};
+if (!paCompanions.length) {
+commitGrant("");
+return;
+}
+const { dialog, form, body, note, confirm } = createModalFrame("Potent Aptitude", triggerEl, { size: "compact" });
+dialog.dataset.modalKind = "potentAptitudeGrant";
+note("Choose one creature other than yourself within 60 feet to gain one unrolled Potent Aptitude die (" + paDie + ", 10 minutes; max 1 per creature).");
+let selectedTarget = String(paCompanions[0].id);
+const targetOptions = [
+...paCompanions.map(c => ({
+value: String(c.id),
+label: c.name || "Companion",
+sublabel: paDie + " · Companion"
+})),
+{ value: "__external__", label: "Other ally", sublabel: paDie + " · External creature (60 ft)" }
+];
+const chipGrp = createChoiceChipGroup({
+options: targetOptions.map(o => o.value),
+selected: [selectedTarget],
+multi: false,
+getLabel: v => targetOptions.find(o => o.value === v)?.label || v,
+getSummary: v => targetOptions.find(o => o.value === v)?.sublabel || "",
+onToggle: optVal => {
+selectedTarget = String(optVal || "__external__");
+chipGrp.sync([selectedTarget]);
+}
+});
+chipGrp.element.dataset.potentAptitudeRecipients = "true";
+body.append(chipGrp.element);
+confirm.textContent = "Grant " + paDie;
+form.addEventListener("submit", submitEv => {
+submitEv.preventDefault();
+dialog.close();
+commitGrant(selectedTarget === "__external__" ? "" : selectedTarget);
+});
+dialog.showModal();
+},
 resourceExhausted: paLeft <= 0,
 bypassResources: _combatActionBypass(session, "classFeature", "Potent Aptitude", "Potent Aptitude", "resources"),
 disabled: (!_combatActionBypass(session, "classFeature", "Potent Aptitude", "Potent Aptitude", "state") && blocked) || (!_combatActionBypass(session, "classFeature", "Potent Aptitude", "Potent Aptitude", "resources") && paLeft <= 0),

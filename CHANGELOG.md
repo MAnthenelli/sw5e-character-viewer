@@ -1,5 +1,11 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (v2526 -> v2527) — v2527 (2026-12-27)
+
+- Restored flowState.stagedConsumableBonusIds on Back breadcrumb rollback in openWeaponAttackImpl() (rollbackToStep('prepare')) to match Undo parity and preserved staged CRBs across save-only Burst preview.
+- Replaced parenthesized to-hit fallback in _populateCombatStrip() with space-separated formatting per zero-parentheses dice grammar.
+- Switched m8p_31e Chromium fixture to Bowcaster, eliminated all 3 conditional E2E skip guards (Burst, Companion Play View, sibling #saveRollDialog), and added Back breadcrumb CRB refund/restoration assertions.
+
 ## Audit Hotfix (v2522 -> v2523) — v2523 (2026-12-27)
 
 - Added shared _isCrbSource() and _filterOutCrbMods() in application/turn-economy.js to filter CRB-backed entries out of saveMods/checkMods in projectSaveRollMath()/projectCheckRollMath(), eliminating duplicate Resistance/Guidance modifier rows and double-stacking.

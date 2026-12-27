@@ -1438,23 +1438,46 @@ function projectInitiativeRollMath(profile, session, opts = {}) {
   const manualInitMod = Number(sess.statModifiers?.initiative) || 0;
   const extraFlat = Number(opts.bonusFlat) || 0;
 
+  // Consumable Roll Bonuses (M8p.31d): resolve for initiative domain (matches "initiative" and "check")
+  // Note: typeof guards kept for isolated-VM gm-engine callers (e.g. phase7-pass7-4.cjs) without conditions.js/rules.js.
+  const crbRes = typeof resolveConsumableRollBonuses === "function"
+    ? resolveConsumableRollBonuses(profile, sess, { domain: "initiative" })
+    : { eligible: [] };
+  const crbEligible = Array.isArray(crbRes?.eligible) ? crbRes.eligible : [];
+  const rawSelCrb = opts.selectedConsumableBonusIds;
+  const selCrbIds = rawSelCrb instanceof Set
+    ? rawSelCrb
+    : new Set((Array.isArray(rawSelCrb) ? rawSelCrb : []).filter(Boolean).map(String));
+  const selectedCrb = crbEligible.filter(it => it && it.id && selCrbIds.has(String(it.id)));
+  const crbCalc = (selectedCrb.length && typeof computeSelectedConsumableRollBonuses === "function")
+    ? computeSelectedConsumableRollBonuses(selectedCrb)
+    : { flatBonus: 0, bonusDice: [], summaryLabel: "" };
+  const crbFlatBonus = Number(crbCalc.flatBonus) || 0;
+
   let flatBonus = 0;
   let hasOverride = false;
   if (profile?.initiativeOverride !== undefined && profile?.initiativeOverride !== null) {
     hasOverride = true;
-    flatBonus = Math.trunc(Number(profile.initiativeOverride) + effFlatBonus + initEffBonus + effInitAbilityAdd + manualInitMod + extraFlat);
+    flatBonus = Math.trunc(Number(profile.initiativeOverride) + effFlatBonus + initEffBonus + effInitAbilityAdd + manualInitMod + extraFlat + crbFlatBonus);
   } else if (isSb && Number.isFinite(Number(profile?.statblock?.initiative))) {
     hasOverride = true;
-    flatBonus = Math.trunc(Number(profile.statblock.initiative) + effFlatBonus + initEffBonus + effInitAbilityAdd + manualInitMod + extraFlat);
+    flatBonus = Math.trunc(Number(profile.statblock.initiative) + effFlatBonus + initEffBonus + effInitAbilityAdd + manualInitMod + extraFlat + crbFlatBonus);
   } else {
-    flatBonus = Math.trunc(effInitMod + effInitProf + profileBonus + effFlatBonus + initEffBonus + effInitAbilityAdd + manualInitMod + extraFlat);
+    flatBonus = Math.trunc(effInitMod + effInitProf + profileBonus + effFlatBonus + initEffBonus + effInitAbilityAdd + manualInitMod + extraFlat + crbFlatBonus);
   }
 
-  // Parse bonus dice from resolveInitiativeEffects().dice + opts.bonusDice
+  // Parse bonus dice from resolveInitiativeEffects().dice (deduplicating CRB-backed sources) + selected CRB + opts.bonusDice
   const parsedDice = [];
+  const hasCrbSpec = typeof resolveConsumableRollBonusSpec === "function";
   for (const rawD of (Array.isArray(initEff.dice) ? initEff.dice : [])) {
     const p = _teParseInitDiceEntry(rawD);
-    if (p) parsedDice.push(p);
+    if (p && !(hasCrbSpec && _isCrbSource(p.source))) parsedDice.push(p);
+  }
+  for (const it of selectedCrb) {
+    if (it.dieFormula) {
+      const p = _teParseInitDiceEntry(it.dieFormula + " (" + (it.label || it.effectName || "Bonus") + ")");
+      if (p) parsedDice.push(p);
+    }
   }
   for (const rawD of (Array.isArray(opts.bonusDice) ? opts.bonusDice : [])) {
     const p = _teParseInitDiceEntry(rawD);
@@ -1506,6 +1529,12 @@ function projectInitiativeRollMath(profile, session, opts = {}) {
   if (extraFlat !== 0) {
     ruleParts.push("Situational");
     eqParts.push(_teFmtEqTerm(extraFlat, false));
+  }
+  for (const it of selectedCrb) {
+    if (!it.dieFormula && Number.isFinite(Number(it.flatBonus)) && Number(it.flatBonus) !== 0) {
+      ruleParts.push(it.label || it.effectName || "Bonus");
+      eqParts.push(_teFmtEqTerm(Math.trunc(Number(it.flatBonus)), false));
+    }
   }
   for (const pd of parsedDice) {
     ruleParts.push(pd.source || pd.unsignedDie);
@@ -1588,6 +1617,8 @@ function projectInitiativeRollMath(profile, session, opts = {}) {
     surprised,
     ambushing,
     surpriseRuleMode,
+    consumableRollBonuses: crbEligible,
+    selectedConsumableBonuses: selectedCrb,
     notes: Array.isArray(initEff.notes) ? [...initEff.notes] : [],
     sources: Array.isArray(initEff.sources) ? [...initEff.sources] : []
   };
@@ -3939,6 +3970,38 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
       nextSession.inspiration = false;
     }
 
+    const consumedConsumableBonuses = [];
+    let consumableBonusesReceipt = null;
+    const rawSelCrb = opts.selectedConsumableBonusIds;
+    const selCrbIds = rawSelCrb instanceof Set
+      ? rawSelCrb
+      : new Set((Array.isArray(rawSelCrb) ? rawSelCrb : []).filter(Boolean).map(String));
+    if (selCrbIds.size) {
+      const crbRes = resolveConsumableRollBonuses(profile, nextSession, { domain: "initiative" });
+      const stagedCrb = (Array.isArray(crbRes?.eligible) ? crbRes.eligible : [])
+        .filter(it => it && it.id && selCrbIds.has(String(it.id)));
+      if (stagedCrb.length) {
+        const cRes = consumeConsumableRollBonusesPure(nextSession, stagedCrb, { profile });
+        if (cRes && cRes.consumedCount > 0) {
+          consumableBonusesReceipt = cRes.receipt;
+          const endedConcKeys = new Set(
+            (Array.isArray(cRes.receipt?.endedConcentrations) ? cRes.receipt.endedConcentrations : [])
+              .map(ec => normalizeName(ec?.powerName || ""))
+              .filter(Boolean)
+          );
+          for (const cb of stagedCrb) {
+            const key = normalizeName(cb.specEffectName || cb.effectName || cb.label || "");
+            consumedConsumableBonuses.push({
+              id: cb.id,
+              label: cb.label || cb.effectName || "Bonus",
+              bonusDisplay: cb.bonusDisplay || "",
+              endedConcentration: endedConcKeys.has(key)
+            });
+          }
+        }
+      }
+    }
+
     const initialPhase = opts.initialPhase === "betweenTurns" ? "betweenTurns" : "onTurn";
     const preservePreEnterInitRx = Boolean(
       initialPhase === "betweenTurns" &&
@@ -4028,6 +4091,13 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
       includeFirstTurn: initialPhase === "onTurn"
     });
 
+    const summaryBase = initialPhase === "betweenTurns"
+      ? "Entered Initiative \u00b7 Round 1 (Between Turns)"
+      : "Entered Initiative \u00b7 Round 1";
+    const crbSummary = consumedConsumableBonuses.length
+      ? (" \u00b7 Used " + consumedConsumableBonuses.map(cb => cb.label + (cb.bonusDisplay ? (" (" + cb.bonusDisplay + ")") : "") + (cb.endedConcentration ? " \u00b7 Concentration ended" : "")).join(", "))
+      : "";
+
     return {
       ok: true,
       action: "enter",
@@ -4039,9 +4109,9 @@ function resolvePlayerInitiativeTransitions(profile, session, action, opts = {})
       onEndResults,
       rechargedPools,
       seededEffects,
-      summary: initialPhase === "betweenTurns"
-        ? "Entered Initiative · Round 1 (Between Turns)"
-        : "Entered Initiative · Round 1"
+      consumedConsumableBonuses,
+      consumableBonusesReceipt,
+      summary: summaryBase + crbSummary
     };
   }
 
@@ -6674,180 +6744,209 @@ function resolveItemUseRule(profile, session = null, item = null, opts = null) {
    const dc = Number.isFinite(Number(a.check.dc)) ? Math.trunc(Number(a.check.dc)) : (Number.isFinite(fDc) ? fDc : null);
    const eT = ti.bonus ? [{ label: (tp || nm) + " (" + ti.label + ")", value: ti.bonus, signed: true }] : [];
    const eA = synAdv ? ["Skill Synergy (" + syn.join(", ") + ")"] : [];
-   const proj = hasP ? projectCheckRollMath(profile, sess, { kind: "ability", ability: ab }, {
-    dc, abilityOverride: ab, situationalMod: o.situationalMod || 0, useInspiration: Boolean(o.useInspiration),
-    selectedCheckModIds: o.selectedCheckModIds, selectedPreRollTriggerIds: o.selectedPreRollTriggerIds,
-    extraDice: o.extraDice, extraTerms: eT, extraAdvSources: eA
-   }) : null;
-   chk = {
-    toolProficiency: tp, toolRank: ti.rank, toolRankLabel: ti.label, toolBonus: ti.bonus, toolSources: ti.sources,
-    ability: ab, abilityChoices: abCh, skillSynergies: sList, synergySkills: syn, synergyAdvantage: synAdv,
-    dc, dcFormula: dcF,
-    contested: a.check.contested ? { opponentSkills: [...(a.check.contested.opponentSkills || [])], opponentAbility: _normItemUseAbility(a.check.contested.opponentAbility) } : null,
-    notes: ip(a.check.notes || ""), projection: proj,
-    totalDisplay: proj ? proj.totalDisplay : formatToHitDisplay(ti.bonus, []),
-    rollMode: proj ? proj.rollMode : (synAdv ? "advantage" : "normal"),
-    advSources: proj ? proj.advSources : eA, disSources: proj ? proj.disSources : []
+    const proj = hasP ? projectCheckRollMath(profile, sess, { kind: "ability", ability: ab }, {
+     dc, abilityOverride: ab, situationalMod: o.situationalMod || 0, useInspiration: Boolean(o.useInspiration),
+     selectedCheckModIds: o.selectedCheckModIds, selectedPreRollTriggerIds: o.selectedPreRollTriggerIds,
+     selectedConsumableBonusIds: o.selectedConsumableBonusIds,
+     extraDice: o.extraDice, extraTerms: eT, extraAdvSources: eA
+    }) : null;
+    chk = {
+     toolProficiency: tp, toolRank: ti.rank, toolRankLabel: ti.label, toolBonus: ti.bonus, toolSources: ti.sources,
+     ability: ab, abilityChoices: abCh, skillSynergies: sList, synergySkills: syn, synergyAdvantage: synAdv,
+     dc, dcFormula: dcF,
+     contested: a.check.contested ? { opponentSkills: [...(a.check.contested.opponentSkills || [])], opponentAbility: _normItemUseAbility(a.check.contested.opponentAbility) } : null,
+     notes: ip(a.check.notes || ""), projection: proj,
+     totalDisplay: proj ? proj.totalDisplay : formatToHitDisplay(ti.bonus, []),
+     rollMode: proj ? proj.rollMode : (synAdv ? "advantage" : "normal"),
+     advSources: proj ? proj.advSources : eA, disSources: proj ? proj.disSources : []
+    };
+   }
+   const rc = a.cost || {};
+   const ts = (o.fromUseAnObject && (az === "action" || az === "free")) ? "action" : (rc.turnSlot || (_IU_SLOTS[az] ? az : null));
+   const cIt = Boolean(rc.consumeItem), cQty = cIt ? Math.max(1, Math.trunc(Number(rc.consumeQty) || 1)) : 0;
+   const chg = Math.max(0, Math.trunc(Number(rc.charges) || 0));
+   const pid = String(rc.pool || "").trim(), pAmt = pid ? Math.max(1, Math.trunc(Number(rc.poolAmount) || 1)) : 0;
+   const blk = [], wrn = [];
+   if (a.requiresEquipped && !it?.equipped) blk.push("Must be equipped");
+   if (chk?.toolProficiency && chk.toolRank < 1) (a.requiresProficiency ? blk : wrn).push((a.requiresProficiency ? "Requires proficiency with " : "Not proficient with ") + chk.toolProficiency);
+   if (cIt && trk && itemQty < cQty) blk.push("Requires " + cQty + " " + nm + " (" + itemQty + " remaining)");
+   if (chg > 0 && (cCur === null || cCur < chg)) blk.push("Requires " + chg + " charge(s) (" + (cCur === null ? 0 : cCur) + " remaining)");
+   if (pid) { const pr = resList.find(r => r?.id === pid), pv = pr ? Number(pr.value || 0) : 0; if (!pr || pv < pAmt) blk.push("Insufficient " + (pr?.name || pid) + " (" + pv + " remaining)"); }
+   if (te && ts && te[_IU_SLOTS[ts]]) blk.push((ts === "bonus" ? "Bonus Action" : (ts === "reaction" ? "Reaction" : "Action")) + " already spent this turn");
+   if (a.restSpecialUse && sess.restToolSpecialUsed) blk.push("Already used a tool's rest special use this rest");
+   const ro = a.outcome || {}, pH = ro.healFormula ? parseDiceFormula(ip(ro.healFormula)) : null;
+   return {
+    id, label: String(a.label || id).trim(), summary: ip(a.summary || ""), actionZone: az, check: chk,
+    cost: { consumeItem: cIt, consumeQty: cQty, charges: chg, pool: pid, poolAmount: pAmt, turnSlot: ts },
+    outcome: { successNote: ip(ro.successNote || ""), failNote: ip(ro.failNote || ""), applyEffect: ro.applyEffect ? { ...ro.applyEffect } : null, toggleEffect: ro.toggleEffect ? { ...ro.toggleEffect } : null, condition: String(ro.condition || "").trim(), healFormula: pH ? formatDiceFormula(pH) : "", healParsed: pH, delegateTo: String(ro.delegateTo || "").trim() },
+    requiresEquipped: Boolean(a.requiresEquipped), requiresProficiency: Boolean(a.requiresProficiency), restSpecialUse: Boolean(a.restSpecialUse),
+    canUse: !blk.length, blockedReasons: blk, warnings: wrn
    };
-  }
-  const rc = a.cost || {};
-  const ts = (o.fromUseAnObject && (az === "action" || az === "free")) ? "action" : (rc.turnSlot || (_IU_SLOTS[az] ? az : null));
-  const cIt = Boolean(rc.consumeItem), cQty = cIt ? Math.max(1, Math.trunc(Number(rc.consumeQty) || 1)) : 0;
-  const chg = Math.max(0, Math.trunc(Number(rc.charges) || 0));
-  const pid = String(rc.pool || "").trim(), pAmt = pid ? Math.max(1, Math.trunc(Number(rc.poolAmount) || 1)) : 0;
-  const blk = [], wrn = [];
-  if (a.requiresEquipped && !it?.equipped) blk.push("Must be equipped");
-  if (chk?.toolProficiency && chk.toolRank < 1) (a.requiresProficiency ? blk : wrn).push((a.requiresProficiency ? "Requires proficiency with " : "Not proficient with ") + chk.toolProficiency);
-  if (cIt && trk && itemQty < cQty) blk.push("Requires " + cQty + " " + nm + " (" + itemQty + " remaining)");
-  if (chg > 0 && (cCur === null || cCur < chg)) blk.push("Requires " + chg + " charge(s) (" + (cCur === null ? 0 : cCur) + " remaining)");
-  if (pid) { const pr = resList.find(r => r?.id === pid), pv = pr ? Number(pr.value || 0) : 0; if (!pr || pv < pAmt) blk.push("Insufficient " + (pr?.name || pid) + " (" + pv + " remaining)"); }
-  if (te && ts && te[_IU_SLOTS[ts]]) blk.push((ts === "bonus" ? "Bonus Action" : (ts === "reaction" ? "Reaction" : "Action")) + " already spent this turn");
-  if (a.restSpecialUse && sess.restToolSpecialUsed) blk.push("Already used a tool's rest special use this rest");
-  const ro = a.outcome || {}, pH = ro.healFormula ? parseDiceFormula(ip(ro.healFormula)) : null;
+  });
+  return { itemName: nm, itemId: String(it?.id || ""), rule: cat || null, hasRule: true, itemQty, charges: cCur, chargesMax: cMax, activities };
+ }
+
+ function _cloneIuSession(s) {
+  const o = s && typeof s === "object" ? s : {};
   return {
-   id, label: String(a.label || id).trim(), summary: ip(a.summary || ""), actionZone: az, check: chk,
-   cost: { consumeItem: cIt, consumeQty: cQty, charges: chg, pool: pid, poolAmount: pAmt, turnSlot: ts },
-   outcome: { successNote: ip(ro.successNote || ""), failNote: ip(ro.failNote || ""), applyEffect: ro.applyEffect ? { ...ro.applyEffect } : null, toggleEffect: ro.toggleEffect ? { ...ro.toggleEffect } : null, condition: String(ro.condition || "").trim(), healFormula: pH ? formatDiceFormula(pH) : "", healParsed: pH, delegateTo: String(ro.delegateTo || "").trim() },
-   requiresEquipped: Boolean(a.requiresEquipped), requiresProficiency: Boolean(a.requiresProficiency), restSpecialUse: Boolean(a.restSpecialUse),
-   canUse: !blk.length, blockedReasons: blk, warnings: wrn
+   ...o,
+   equipped: (o.equipped || []).map(e => e && typeof e === "object" ? { ...e } : e),
+   effects: (o.effects || []).map(e => e && typeof e === "object" ? { ...e } : e),
+   conditions: (o.conditions || []).map(c => c && typeof c === "object" ? { ...c } : c),
+   endedInnateConcentrations: Array.isArray(o.endedInnateConcentrations) ? o.endedInnateConcentrations.slice() : o.endedInnateConcentrations,
+   deployables: Array.isArray(o.deployables) ? o.deployables.map(d => (d && typeof d === "object" ? { ...d } : d)) : o.deployables,
+   spent: { ...(o.spent || {}) },
+   highLevelCasting: o.highLevelCasting ? { ...o.highLevelCasting } : o.highLevelCasting,
+   statblockState: o.statblockState && typeof o.statblockState === "object" ? { ...o.statblockState, rechargeSpent: o.statblockState.rechargeSpent ? { ...o.statblockState.rechargeSpent } : o.statblockState.rechargeSpent, limitedSpent: o.statblockState.limitedSpent ? { ...o.statblockState.limitedSpent } : o.statblockState.limitedSpent } : o.statblockState,
+   playerCombat: o.playerCombat ? { ...o.playerCombat, turnEconomy: o.playerCombat.turnEconomy ? { ...o.playerCombat.turnEconomy } : o.playerCombat.turnEconomy } : o.playerCombat
   };
- });
- return { itemName: nm, itemId: String(it?.id || ""), rule: cat || null, hasRule: true, itemQty, charges: cCur, chargesMax: cMax, activities };
-}
-
-function _cloneIuSession(s) {
- const o = s && typeof s === "object" ? s : {};
- return {
-  ...o,
-  equipped: (o.equipped || []).map(e => e && typeof e === "object" ? { ...e } : e),
-  effects: (o.effects || []).map(e => e && typeof e === "object" ? { ...e } : e),
-  conditions: (o.conditions || []).map(c => c && typeof c === "object" ? { ...c } : c),
-  spent: { ...(o.spent || {}) },
-  highLevelCasting: o.highLevelCasting ? { ...o.highLevelCasting } : o.highLevelCasting,
-  statblockState: o.statblockState && typeof o.statblockState === "object" ? { ...o.statblockState, rechargeSpent: o.statblockState.rechargeSpent ? { ...o.statblockState.rechargeSpent } : o.statblockState.rechargeSpent, limitedSpent: o.statblockState.limitedSpent ? { ...o.statblockState.limitedSpent } : o.statblockState.limitedSpent } : o.statblockState,
-  playerCombat: o.playerCombat ? { ...o.playerCombat, turnEconomy: o.playerCombat.turnEconomy ? { ...o.playerCombat.turnEconomy } : o.playerCombat.turnEconomy } : o.playerCombat
- };
-}
-
-function _adjustIuResourcePool(ns, poolId, delta) {
- if (!ns || !poolId || !delta) return;
- if (poolId === "forcePoints") ns.forceUsed = Math.max(0, Number(ns.forceUsed || 0) + delta);
- else if (poolId === "techPoints") ns.techUsed = Math.max(0, Number(ns.techUsed || 0) + delta);
- else if (poolId === "superiority") ns.superiorityUsed = Math.max(0, Number(ns.superiorityUsed || 0) + delta);
- else if (poolId === "tempForce") ns.tempForce = Math.max(0, Number(ns.tempForce || 0) - delta);
- else if (poolId === "tempTech") ns.tempTech = Math.max(0, Number(ns.tempTech || 0) - delta);
- else if (poolId.startsWith("hlc:")) {
-  if (!ns.highLevelCasting) ns.highLevelCasting = { level4: false, level5: false, level6: false, level7: false, level8: false, level9: false };
-  ns.highLevelCasting[poolId.slice(4)] = delta > 0;
- } else if (poolId === "statblock:legendary") {
-  if (!ns.statblockState || typeof ns.statblockState !== "object") ns.statblockState = {};
-  ns.statblockState.legendaryUsed = Math.max(0, Number(ns.statblockState.legendaryUsed || 0) + delta);
- } else if (poolId.startsWith("statblock:rech:")) {
-  if (!ns.statblockState || typeof ns.statblockState !== "object") ns.statblockState = {};
-  if (!ns.statblockState.rechargeSpent) ns.statblockState.rechargeSpent = {};
-  const rk = poolId.slice("statblock:rech:".length);
-  if (delta > 0) ns.statblockState.rechargeSpent[rk] = true; else delete ns.statblockState.rechargeSpent[rk];
- } else if (poolId.startsWith("statblock:lim:")) {
-  if (!ns.statblockState || typeof ns.statblockState !== "object") ns.statblockState = {};
-  if (!ns.statblockState.limitedSpent) ns.statblockState.limitedSpent = {};
-  const lk = poolId.slice("statblock:lim:".length);
-  ns.statblockState.limitedSpent[lk] = Math.max(0, Number(ns.statblockState.limitedSpent[lk] || 0) + delta);
- } else {
-  ns.spent[poolId] = Math.max(0, Number(ns.spent[poolId] || 0) + delta);
  }
-}
 
-function _findIuEquipIndex(eq, id, nm) {
- if (!Array.isArray(eq)) return -1;
- if (id) { const i = eq.findIndex(e => e && String(e.id || "") === String(id)); if (i >= 0) return i; }
- const t = normalizeName(nm);
- return t ? eq.findIndex(e => e && !e.stored && normalizeName(e.name) === t) : -1;
-}
-
-function createItemUsageFlowState(profile, session = null, item = null, opts = null) {
- const o = opts || {}, r = resolveItemUseRule(profile, session, item, o), acts = r.activities || [];
- const pre = String(o.preselectedActivityId || "").trim();
- const pk = (pre && acts.find(a => a.id === pre)) || (acts.length === 1 ? acts[0] : null);
- const hasSel = acts.length > 1 && !pre, hasChk = Boolean(pk?.check);
- const steps = [...(hasSel ? ["select"] : []), ...(!pk || hasChk ? ["check"] : []), "outcome"];
- return {
-  itemName: r.itemName, itemId: r.itemId, fromUseAnObject: Boolean(o.fromUseAnObject),
-  step: hasSel ? "select" : (hasChk ? "check" : "outcome"), steps, activities: acts,
-  selectedActivityId: pk?.id || "", selectedAbility: pk?.check?.ability || "",
-  useInspiration: Boolean(o.useInspiration),
-  selectedCheckModIds: [...(o.selectedCheckModIds || [])],
-  selectedPreRollTriggerIds: [...(o.selectedPreRollTriggerIds || [])],
-  situationalMod: Math.trunc(Number(o.situationalMod) || 0),
-  outcome: null, committed: false, spendLedger: null
- };
-}
-
-function applyItemUsageCommitPure(profile, session, flowState, commitOpts = null) {
- if (!flowState || typeof flowState !== "object") return { ok: false, error: "Missing flowState", session, flowState, turnEconomy: null };
- const o = commitOpts || {}, ns = _cloneIuSession(session);
- const eTe = o.turnEconomy ? { ...o.turnEconomy } : null;
- const te = eTe || (ns.playerCombat?.inInitiative ? ns.playerCombat.turnEconomy : null);
- const idx = _findIuEquipIndex(ns.equipped, flowState.itemId, flowState.itemName);
- const it = idx >= 0 ? ns.equipped[idx] : (o.item || { name: flowState.itemName, id: flowState.itemId });
- const useI = o.useInspiration !== undefined ? Boolean(o.useInspiration) : Boolean(flowState.useInspiration);
- const res = resolveItemUseRule(profile, ns, it, { abilityOverride: o.abilityOverride || flowState.selectedAbility, useInspiration: useI, selectedCheckModIds: flowState.selectedCheckModIds, selectedPreRollTriggerIds: flowState.selectedPreRollTriggerIds, situationalMod: flowState.situationalMod, fromUseAnObject: flowState.fromUseAnObject, turnEconomy: te });
- const act = res.activities.find(a => a.id === String(o.activityId || flowState.selectedActivityId || "").trim());
- if (!act || !act.canUse) return { ok: false, error: !act ? "Activity not found" : (act.blockedReasons[0] || "Blocked"), blockedReasons: act?.blockedReasons || [], session: ns, flowState, turnEconomy: eTe };
- const status = act.check ? (o.outcome === "failure" ? "failure" : "success") : "utility";
- const led = { itemIndex: idx, prevItem: idx >= 0 ? { ...ns.equipped[idx] } : null, itemRemoved: false, qtyConsumed: 0, chargesSpent: 0, poolId: "", poolSpent: 0, turnSlotSpent: null, turnSlotExternal: Boolean(eTe), inspirationSpent: false, restSpecialUseMarked: false, prevRestSpecialUsed: ns.restToolSpecialUsed || null, pushedEffects: [], toggledEffectPrev: null, addedCondition: "" };
- if (act.cost.consumeItem && isEquipmentConsumptionTracked(ns) && idx >= 0) {
-  const q = Math.max(1, Math.trunc(Number(ns.equipped[idx].quantity ?? ns.equipped[idx].qty ?? 1)));
-  led.qtyConsumed = act.cost.consumeQty;
-  if (q > act.cost.consumeQty) {
-   ns.equipped[idx].quantity = q - act.cost.consumeQty;
-   if (ns.equipped[idx].qty !== undefined) ns.equipped[idx].qty = ns.equipped[idx].quantity;
-   if (ns.equipped[idx].equippedQty !== undefined) { ns.equipped[idx].equippedQty = Math.min(ns.equipped[idx].equippedQty, ns.equipped[idx].quantity); ns.equipped[idx].equipped = ns.equipped[idx].equippedQty > 0; }
-  } else { ns.equipped.splice(idx, 1); led.itemRemoved = true; }
- }
- if (act.cost.charges > 0 && idx >= 0 && !led.itemRemoved) {
-  const c = Number.isFinite(Number(ns.equipped[idx].charges)) ? Math.trunc(Number(ns.equipped[idx].charges)) : res.chargesMax;
-  ns.equipped[idx].charges = Math.max(0, c - act.cost.charges);
-  led.chargesSpent = act.cost.charges;
- }
- if (act.cost.pool) { _adjustIuResourcePool(ns, act.cost.pool, act.cost.poolAmount); led.poolId = act.cost.pool; led.poolSpent = act.cost.poolAmount; }
- if (te && act.cost.turnSlot && !te[_IU_SLOTS[act.cost.turnSlot]]) { te[_IU_SLOTS[act.cost.turnSlot]] = true; led.turnSlotSpent = _IU_SLOTS[act.cost.turnSlot]; }
- if (useI && act.check && ns.inspiration === true) { ns.inspiration = false; led.inspirationSpent = true; }
- if (act.restSpecialUse) { ns.restToolSpecialUsed = { itemName: res.itemName, activityId: act.id }; led.restSpecialUseMarked = true; }
- if (status !== "failure") {
-  const src = { kind: "equipment", name: res.itemName, detail: act.label };
-  if (act.outcome.applyEffect) { const ef = { ...act.outcome.applyEffect, source: act.outcome.applyEffect.source || src }; ns.effects.push(ef); led.pushedEffects.push(ef); }
-  if (act.outcome.toggleEffect) {
-   const tn = normalizeName(act.outcome.toggleEffect.name || act.label);
-   const ei = ns.effects.findIndex(e => e && normalizeName(e.name) === tn);
-   if (ei >= 0) { led.toggledEffectPrev = { action: "removed", index: ei, entry: { ...ns.effects[ei] } }; ns.effects.splice(ei, 1); }
-   else { const ef = { ...act.outcome.toggleEffect, name: act.outcome.toggleEffect.name || act.label, source: act.outcome.toggleEffect.source || src }; ns.effects.push(ef); led.toggledEffectPrev = { action: "added", entry: ef }; }
+ function _adjustIuResourcePool(ns, poolId, delta) {
+  if (!ns || !poolId || !delta) return;
+  if (poolId === "forcePoints") ns.forceUsed = Math.max(0, Number(ns.forceUsed || 0) + delta);
+  else if (poolId === "techPoints") ns.techUsed = Math.max(0, Number(ns.techUsed || 0) + delta);
+  else if (poolId === "superiority") ns.superiorityUsed = Math.max(0, Number(ns.superiorityUsed || 0) + delta);
+  else if (poolId === "tempForce") ns.tempForce = Math.max(0, Number(ns.tempForce || 0) - delta);
+  else if (poolId === "tempTech") ns.tempTech = Math.max(0, Number(ns.tempTech || 0) - delta);
+  else if (poolId.startsWith("hlc:")) {
+   if (!ns.highLevelCasting) ns.highLevelCasting = { level4: false, level5: false, level6: false, level7: false, level8: false, level9: false };
+   ns.highLevelCasting[poolId.slice(4)] = delta > 0;
+  } else if (poolId === "statblock:legendary") {
+   if (!ns.statblockState || typeof ns.statblockState !== "object") ns.statblockState = {};
+   ns.statblockState.legendaryUsed = Math.max(0, Number(ns.statblockState.legendaryUsed || 0) + delta);
+  } else if (poolId.startsWith("statblock:rech:")) {
+   if (!ns.statblockState || typeof ns.statblockState !== "object") ns.statblockState = {};
+   if (!ns.statblockState.rechargeSpent) ns.statblockState.rechargeSpent = {};
+   const rk = poolId.slice("statblock:rech:".length);
+   if (delta > 0) ns.statblockState.rechargeSpent[rk] = true; else delete ns.statblockState.rechargeSpent[rk];
+  } else if (poolId.startsWith("statblock:lim:")) {
+   if (!ns.statblockState || typeof ns.statblockState !== "object") ns.statblockState = {};
+   if (!ns.statblockState.limitedSpent) ns.statblockState.limitedSpent = {};
+   const lk = poolId.slice("statblock:lim:".length);
+   ns.statblockState.limitedSpent[lk] = Math.max(0, Number(ns.statblockState.limitedSpent[lk] || 0) + delta);
+  } else {
+   ns.spent[poolId] = Math.max(0, Number(ns.spent[poolId] || 0) + delta);
   }
-  if (act.outcome.condition && !ns.conditions.some(c => normalizeName(typeof c === "string" ? c : c?.name) === normalizeName(act.outcome.condition))) { ns.conditions.push(act.outcome.condition); led.addedCondition = act.outcome.condition; }
  }
- return { ok: true, session: ns, flowState: { ...flowState, selectedActivityId: act.id, selectedAbility: act.check?.ability || flowState.selectedAbility, useInspiration: useI, step: "outcome", outcome: status, committed: true, spendLedger: led }, turnEconomy: eTe, activity: act, outcomeStatus: status };
-}
 
-function refundItemUsageStepPure(session, flowState, targetStep = null, opts = null) {
- const ns = _cloneIuSession(session), o = opts || {}, eTe = o.turnEconomy ? { ...o.turnEconomy } : null;
- if (!flowState || typeof flowState !== "object") return { refunded: false, session: ns, flowState, turnEconomy: eTe };
- const led = flowState.spendLedger, nextStep = targetStep || (flowState.steps?.[0] || "select");
- if (!flowState.committed || !led) return { refunded: false, session: ns, flowState: { ...flowState, step: nextStep, outcome: null, committed: false, spendLedger: null }, turnEconomy: eTe };
- if (led.prevItem && led.itemIndex >= 0) {
-  if (led.itemRemoved) ns.equipped.splice(Math.min(led.itemIndex, ns.equipped.length), 0, { ...led.prevItem });
-  else if (ns.equipped[led.itemIndex]) ns.equipped[led.itemIndex] = { ...led.prevItem };
+ function _findIuEquipIndex(eq, id, nm) {
+  if (!Array.isArray(eq)) return -1;
+  if (id) { const i = eq.findIndex(e => e && String(e.id || "") === String(id)); if (i >= 0) return i; }
+  const t = normalizeName(nm);
+  return t ? eq.findIndex(e => e && !e.stored && normalizeName(e.name) === t) : -1;
  }
- if (led.poolId && led.poolSpent > 0) _adjustIuResourcePool(ns, led.poolId, -led.poolSpent);
- if (led.turnSlotSpent) { const te = led.turnSlotExternal ? eTe : ns.playerCombat?.turnEconomy; if (te) te[led.turnSlotSpent] = false; }
- if (led.inspirationSpent) ns.inspiration = true;
- if (led.restSpecialUseMarked) { if (led.prevRestSpecialUsed) ns.restToolSpecialUsed = led.prevRestSpecialUsed; else delete ns.restToolSpecialUsed; }
- for (const pe of (led.pushedEffects || [])) { for (let i = ns.effects.length - 1; i >= 0; i--) { const e = ns.effects[i]; if (e && e.name === pe.name && e.source?.name === pe.source?.name) { ns.effects.splice(i, 1); break; } } }
- if (led.toggledEffectPrev) {
-  if (led.toggledEffectPrev.action === "added") { const i = ns.effects.findIndex(e => e && normalizeName(e.name) === normalizeName(led.toggledEffectPrev.entry?.name)); if (i >= 0) ns.effects.splice(i, 1); }
-  else if (led.toggledEffectPrev.action === "removed" && led.toggledEffectPrev.entry) ns.effects.splice(Math.min(led.toggledEffectPrev.index, ns.effects.length), 0, { ...led.toggledEffectPrev.entry });
+
+ function createItemUsageFlowState(profile, session = null, item = null, opts = null) {
+  const o = opts || {}, r = resolveItemUseRule(profile, session, item, o), acts = r.activities || [];
+  const pre = String(o.preselectedActivityId || "").trim();
+  const pk = (pre && acts.find(a => a.id === pre)) || (acts.length === 1 ? acts[0] : null);
+  const hasSel = acts.length > 1 && !pre, hasChk = Boolean(pk?.check);
+  const steps = [...(hasSel ? ["select"] : []), ...(!pk || hasChk ? ["check"] : []), "outcome"];
+  return {
+   itemName: r.itemName, itemId: r.itemId, fromUseAnObject: Boolean(o.fromUseAnObject),
+   step: hasSel ? "select" : (hasChk ? "check" : "outcome"), steps, activities: acts,
+   selectedActivityId: pk?.id || "", selectedAbility: pk?.check?.ability || "",
+   useInspiration: Boolean(o.useInspiration),
+   selectedCheckModIds: [...(o.selectedCheckModIds || [])],
+   selectedPreRollTriggerIds: [...(o.selectedPreRollTriggerIds || [])],
+   selectedConsumableBonusIds: [...(o.selectedConsumableBonusIds || [])],
+   situationalMod: Math.trunc(Number(o.situationalMod) || 0),
+   outcome: null, committed: false, spendLedger: null
+  };
  }
- if (led.addedCondition) { const i = ns.conditions.findIndex(c => normalizeName(typeof c === "string" ? c : c?.name) === normalizeName(led.addedCondition)); if (i >= 0) ns.conditions.splice(i, 1); }
- return { refunded: true, session: ns, flowState: { ...flowState, step: nextStep, outcome: null, committed: false, spendLedger: null }, turnEconomy: eTe };
-}
+
+ function applyItemUsageCommitPure(profile, session, flowState, commitOpts = null) {
+  if (!flowState || typeof flowState !== "object") return { ok: false, error: "Missing flowState", session, flowState, turnEconomy: null };
+  const o = commitOpts || {}, ns = _cloneIuSession(session);
+  const eTe = o.turnEconomy ? { ...o.turnEconomy } : null;
+  const te = eTe || (ns.playerCombat?.inInitiative ? ns.playerCombat.turnEconomy : null);
+  const idx = _findIuEquipIndex(ns.equipped, flowState.itemId, flowState.itemName);
+  const it = idx >= 0 ? ns.equipped[idx] : (o.item || { name: flowState.itemName, id: flowState.itemId });
+  const useI = o.useInspiration !== undefined ? Boolean(o.useInspiration) : Boolean(flowState.useInspiration);
+  const res = resolveItemUseRule(profile, ns, it, { abilityOverride: o.abilityOverride || flowState.selectedAbility, useInspiration: useI, selectedCheckModIds: flowState.selectedCheckModIds, selectedPreRollTriggerIds: flowState.selectedPreRollTriggerIds, selectedConsumableBonusIds: flowState.selectedConsumableBonusIds, situationalMod: flowState.situationalMod, fromUseAnObject: flowState.fromUseAnObject, turnEconomy: te });
+  const act = res.activities.find(a => a.id === String(o.activityId || flowState.selectedActivityId || "").trim());
+  if (!act || !act.canUse) return { ok: false, error: !act ? "Activity not found" : (act.blockedReasons[0] || "Blocked"), blockedReasons: act?.blockedReasons || [], session: ns, flowState, turnEconomy: eTe };
+  const status = act.check ? (o.outcome === "failure" ? "failure" : "success") : "utility";
+  const led = { itemIndex: idx, prevItem: idx >= 0 ? { ...ns.equipped[idx] } : null, itemRemoved: false, qtyConsumed: 0, chargesSpent: 0, poolId: "", poolSpent: 0, turnSlotSpent: null, turnSlotExternal: Boolean(eTe), inspirationSpent: false, restSpecialUseMarked: false, prevRestSpecialUsed: ns.restToolSpecialUsed || null, pushedEffects: [], toggledEffectPrev: null, addedCondition: "", consumableBonusesReceipt: null, consumedConsumableBonuses: [] };
+  if (act.cost.consumeItem && isEquipmentConsumptionTracked(ns) && idx >= 0) {
+   const q = Math.max(1, Math.trunc(Number(ns.equipped[idx].quantity ?? ns.equipped[idx].qty ?? 1)));
+   led.qtyConsumed = act.cost.consumeQty;
+   if (q > act.cost.consumeQty) {
+    ns.equipped[idx].quantity = q - act.cost.consumeQty;
+    if (ns.equipped[idx].qty !== undefined) ns.equipped[idx].qty = ns.equipped[idx].quantity;
+    if (ns.equipped[idx].equippedQty !== undefined) { ns.equipped[idx].equippedQty = Math.min(ns.equipped[idx].equippedQty, ns.equipped[idx].quantity); ns.equipped[idx].equipped = ns.equipped[idx].equippedQty > 0; }
+   } else { ns.equipped.splice(idx, 1); led.itemRemoved = true; }
+  }
+  if (act.cost.charges > 0 && idx >= 0 && !led.itemRemoved) {
+   const c = Number.isFinite(Number(ns.equipped[idx].charges)) ? Math.trunc(Number(ns.equipped[idx].charges)) : res.chargesMax;
+   ns.equipped[idx].charges = Math.max(0, c - act.cost.charges);
+   led.chargesSpent = act.cost.charges;
+  }
+  if (act.cost.pool) { _adjustIuResourcePool(ns, act.cost.pool, act.cost.poolAmount); led.poolId = act.cost.pool; led.poolSpent = act.cost.poolAmount; }
+  if (te && act.cost.turnSlot && !te[_IU_SLOTS[act.cost.turnSlot]]) { te[_IU_SLOTS[act.cost.turnSlot]] = true; led.turnSlotSpent = _IU_SLOTS[act.cost.turnSlot]; }
+  if (useI && act.check && ns.inspiration === true) { ns.inspiration = false; led.inspirationSpent = true; }
+  if (act.check && Array.isArray(flowState.selectedConsumableBonusIds) && flowState.selectedConsumableBonusIds.length) {
+   const selCrbIds = new Set(flowState.selectedConsumableBonusIds.filter(Boolean).map(String));
+   const eligibleCrb = Array.isArray(act.check.projection?.consumableRollBonuses)
+    ? act.check.projection.consumableRollBonuses
+    : (resolveConsumableRollBonuses(profile, ns, { domain: "check" }).eligible || []);
+   const stagedCrb = eligibleCrb.filter(cb => cb && cb.id && selCrbIds.has(String(cb.id)));
+   if (stagedCrb.length) {
+    const cRes = consumeConsumableRollBonusesPure(ns, stagedCrb, { profile });
+    if (cRes && cRes.consumedCount > 0) {
+     led.consumableBonusesReceipt = cRes.receipt;
+     const endedConcKeys = new Set(
+      (Array.isArray(cRes.receipt?.endedConcentrations) ? cRes.receipt.endedConcentrations : [])
+       .map(ec => normalizeName(ec?.powerName || ""))
+       .filter(Boolean)
+     );
+     led.consumedConsumableBonuses = stagedCrb.map(cb => ({
+      id: cb.id,
+      label: cb.label || cb.effectName || "Bonus",
+      bonusDisplay: cb.bonusDisplay || "",
+      endedConcentration: endedConcKeys.has(normalizeName(cb.specEffectName || cb.effectName || cb.label || ""))
+     }));
+    }
+   }
+  }
+  if (act.restSpecialUse) { ns.restToolSpecialUsed = { itemName: res.itemName, activityId: act.id }; led.restSpecialUseMarked = true; }
+  if (status !== "failure") {
+   const src = { kind: "equipment", name: res.itemName, detail: act.label };
+   if (act.outcome.applyEffect) { const ef = { ...act.outcome.applyEffect, source: act.outcome.applyEffect.source || src }; ns.effects.push(ef); led.pushedEffects.push(ef); }
+   if (act.outcome.toggleEffect) {
+    const tn = normalizeName(act.outcome.toggleEffect.name || act.label);
+    const ei = ns.effects.findIndex(e => e && normalizeName(e.name) === tn);
+    if (ei >= 0) { led.toggledEffectPrev = { action: "removed", index: ei, entry: { ...ns.effects[ei] } }; ns.effects.splice(ei, 1); }
+    else { const ef = { ...act.outcome.toggleEffect, name: act.outcome.toggleEffect.name || act.label, source: act.outcome.toggleEffect.source || src }; ns.effects.push(ef); led.toggledEffectPrev = { action: "added", entry: ef }; }
+   }
+   if (act.outcome.condition && !ns.conditions.some(c => normalizeName(typeof c === "string" ? c : c?.name) === normalizeName(act.outcome.condition))) { ns.conditions.push(act.outcome.condition); led.addedCondition = act.outcome.condition; }
+  }
+  return { ok: true, session: ns, flowState: { ...flowState, selectedActivityId: act.id, selectedAbility: act.check?.ability || flowState.selectedAbility, useInspiration: useI, step: "outcome", outcome: status, committed: true, spendLedger: led }, turnEconomy: eTe, activity: act, outcomeStatus: status };
+ }
+
+ function refundItemUsageStepPure(session, flowState, targetStep = null, opts = null) {
+  const ns = _cloneIuSession(session), o = opts || {}, eTe = o.turnEconomy ? { ...o.turnEconomy } : null;
+  if (!flowState || typeof flowState !== "object") return { refunded: false, session: ns, flowState, turnEconomy: eTe };
+  const led = flowState.spendLedger, nextStep = targetStep || (flowState.steps?.[0] || "select");
+  if (!flowState.committed || !led) return { refunded: false, session: ns, flowState: { ...flowState, step: nextStep, outcome: null, committed: false, spendLedger: null }, turnEconomy: eTe };
+  if (led.prevItem && led.itemIndex >= 0) {
+   if (led.itemRemoved) ns.equipped.splice(Math.min(led.itemIndex, ns.equipped.length), 0, { ...led.prevItem });
+   else if (ns.equipped[led.itemIndex]) ns.equipped[led.itemIndex] = { ...led.prevItem };
+  }
+  if (led.poolId && led.poolSpent > 0) _adjustIuResourcePool(ns, led.poolId, -led.poolSpent);
+  if (led.turnSlotSpent) { const te = led.turnSlotExternal ? eTe : ns.playerCombat?.turnEconomy; if (te) te[led.turnSlotSpent] = false; }
+  if (led.inspirationSpent) ns.inspiration = true;
+  if (led.consumableBonusesReceipt) refundConsumableRollBonusesPure(ns, led.consumableBonusesReceipt);
+  if (led.restSpecialUseMarked) { if (led.prevRestSpecialUsed) ns.restToolSpecialUsed = led.prevRestSpecialUsed; else delete ns.restToolSpecialUsed; }
+  for (const pe of (led.pushedEffects || [])) { for (let i = ns.effects.length - 1; i >= 0; i--) { const e = ns.effects[i]; if (e && e.name === pe.name && e.source?.name === pe.source?.name) { ns.effects.splice(i, 1); break; } } }
+  if (led.toggledEffectPrev) {
+   if (led.toggledEffectPrev.action === "added") { const i = ns.effects.findIndex(e => e && normalizeName(e.name) === normalizeName(led.toggledEffectPrev.entry?.name)); if (i >= 0) ns.effects.splice(i, 1); }
+   else if (led.toggledEffectPrev.action === "removed" && led.toggledEffectPrev.entry) ns.effects.splice(Math.min(led.toggledEffectPrev.index, ns.effects.length), 0, { ...led.toggledEffectPrev.entry });
+  }
+  if (led.addedCondition) { const i = ns.conditions.findIndex(c => normalizeName(typeof c === "string" ? c : c?.name) === normalizeName(led.addedCondition)); if (i >= 0) ns.conditions.splice(i, 1); }
+  return { refunded: true, session: ns, flowState: { ...flowState, step: nextStep, outcome: null, committed: false, spendLedger: null }, turnEconomy: eTe };
+ }
 
 /* ── Companion onPowerCast Reaction Power-Boost Resolver (Pass M8p.18e) ── */
 function _teCompHasNoReactionCondition(comp) {

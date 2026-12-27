@@ -45,6 +45,12 @@ function _iuApplySessionState(target, source) {
       : source.playerCombat;
   }
   if (source.inspiration !== undefined) target.inspiration = source.inspiration;
+  if (Object.prototype.hasOwnProperty.call(source, "concentration")) target.concentration = source.concentration;
+  if (Object.prototype.hasOwnProperty.call(source, "concentration2")) target.concentration2 = source.concentration2;
+  if (Array.isArray(source.endedInnateConcentrations)) target.endedInnateConcentrations = source.endedInnateConcentrations.slice();
+  else if (Object.prototype.hasOwnProperty.call(source, "endedInnateConcentrations")) delete target.endedInnateConcentrations;
+  if (Array.isArray(source.deployables)) target.deployables = source.deployables.map(d => (d && typeof d === "object" ? { ...d } : d));
+  else if (Object.prototype.hasOwnProperty.call(source, "deployables")) target.deployables = source.deployables;
   if (source.restToolSpecialUsed) target.restToolSpecialUsed = { ...source.restToolSpecialUsed };
   else delete target.restToolSpecialUsed;
 }
@@ -183,6 +189,7 @@ function openItemUsageModal(itemOrId, opts = {}) {
       useInspiration: Boolean(flowState.useInspiration),
       selectedCheckModIds: flowState.selectedCheckModIds,
       selectedPreRollTriggerIds: flowState.selectedPreRollTriggerIds,
+      selectedConsumableBonusIds: flowState.selectedConsumableBonusIds,
       situationalMod: flowState.situationalMod,
       fromUseAnObject: flowState.fromUseAnObject,
       ...(extTe ? { turnEconomy: extTe } : {})
@@ -355,6 +362,7 @@ function openItemUsageModal(itemOrId, opts = {}) {
         flowState.useInspiration = false;
         flowState.selectedCheckModIds = [];
         flowState.selectedPreRollTriggerIds = [];
+        flowState.selectedConsumableBonusIds = [];
         syncFlowStepsForActivity(picked, resolved);
         flowState.step = picked.check ? "check" : "outcome";
         renderStep();
@@ -493,6 +501,56 @@ function openItemUsageModal(itemOrId, opts = {}) {
             flowState.selectedCheckModIds = isInc
               ? flowState.selectedCheckModIds.filter(x => x !== mod.id)
               : [...flowState.selectedCheckModIds, mod.id];
+            renderStep();
+          });
+        }
+      }
+
+      const crbItems = Array.isArray(chk.projection?.consumableRollBonuses) ? chk.projection.consumableRollBonuses : [];
+      if (allowMutation && crbItems.length > 0) {
+        if (!Array.isArray(flowState.selectedConsumableBonusIds)) flowState.selectedConsumableBonusIds = [];
+        const validCrbIds = new Set(crbItems.map(it => String(it?.id || "")).filter(Boolean));
+        flowState.selectedConsumableBonusIds = flowState.selectedConsumableBonusIds.filter(cid => validCrbIds.has(String(cid)));
+        const sec = mk(body, "section", "weaponRiderSection");
+        sec.id = "itemUsageConsumableBonuses";
+        sec.setAttribute("aria-label", "Consumable roll bonuses");
+        const grp = mk(sec, "div", "weaponRiderGroup");
+        grp.dataset.riderGroup = "consumableRollBonuses";
+        mk(grp, "div", "weaponRiderSubhead", "Consumable Roll Bonuses");
+        const listEl = mk(grp, "div", "weaponRiderList");
+        for (const item of crbItems) {
+          const itemId = String(item.id || "");
+          const isIncluded = flowState.selectedConsumableBonusIds.includes(itemId);
+          const row = mk(listEl, "div", "weaponRiderRow" + (isIncluded ? " is-included" : ""));
+          row.dataset.itemUsageConsumableBonusRow = itemId;
+          const main = mk(row, "div", "weaponRiderMain");
+          const head = mk(main, "div", "weaponRiderHead");
+          const titleText = item.label || item.effectName || "Bonus";
+          const titleBtn = mk(head, "button", "ruleLink weaponRiderTitle", titleText);
+          titleBtn.type = "button";
+          titleBtn.addEventListener("click", ev => {
+            const src = item.source || { kind: item.isPower ? "power" : "feature", name: item.specEffectName || titleText };
+            if (openRuleElement(src, ev.currentTarget, { profile: pNow, session: sNow })) return;
+            showInfo(titleText, [["Bonus", item.bonusDisplay || ""]], item.condition || (item.endsPowerOnUse ? "Ends Concentration on use." : "Consumed on use."));
+          });
+          if (isIncluded) mk(head, "span", "weaponRiderStatePill is-included", "Included");
+          if (item.bonusDisplay) mk(head, "span", "weaponRiderCost", item.bonusDisplay);
+          const cues = [];
+          if (item.endsPowerOnUse) cues.push("Ends Concentration on use");
+          if (item.condition) cues.push(item.condition);
+          if (!cues.length && item.consumeOnUse) cues.push("Consumed on use");
+          mk(main, "div", "weaponRiderSummary", cues.join(" \u00b7 "));
+          const actWrap = mk(row, "div", "weaponRiderActions");
+          const lbl = isIncluded ? "Included" : "Include";
+          const btn = mk(actWrap, "button", "weaponRiderActionBtn is-toggle" + (isIncluded ? " is-included" : ""), lbl);
+          btn.type = "button";
+          btn.dataset.itemUsageConsumableBonusId = itemId;
+          btn.setAttribute("aria-pressed", String(isIncluded));
+          btn.setAttribute("aria-label", lbl + " " + titleText + (item.bonusDisplay ? (" (" + item.bonusDisplay + ")") : ""));
+          btn.addEventListener("click", () => {
+            flowState.selectedConsumableBonusIds = isIncluded
+              ? flowState.selectedConsumableBonusIds.filter(x => x !== itemId)
+              : [...flowState.selectedConsumableBonusIds, itemId];
             renderStep();
           });
         }
@@ -664,6 +722,12 @@ function openItemUsageModal(itemOrId, opts = {}) {
       effectsSummary.push("Spent " + led.poolSpent + " " + (poolRec?.name || led.poolId));
     }
     if (led.inspirationSpent) effectsSummary.push("Spent Inspiration");
+    if (Array.isArray(led.consumedConsumableBonuses) && led.consumedConsumableBonuses.length) {
+      for (const cb of led.consumedConsumableBonuses) {
+        if (!cb) continue;
+        effectsSummary.push((cb.label || "Bonus") + (cb.bonusDisplay ? (" (" + cb.bonusDisplay + ")") : "") + (cb.endedConcentration ? " \u00b7 Concentration ended" : ""));
+      }
+    }
     if (led.turnSlotSpent) {
       const slotName = led.turnSlotSpent === "bonusActionUsed" ? "Bonus Action" : (led.turnSlotSpent === "reactionUsed" ? "Reaction" : "Action");
       effectsSummary.push("Spent " + slotName);

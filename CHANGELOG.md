@@ -1,5 +1,11 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (v2504 -> v2505) — v2505 (2026-12-26)
+
+- Split Sharpshooter Practice :: Placed Shots in catalogs/archetypes.js into L3-L16 (cadence: oncePerTurn) and L17+ (cadence: unlimited) to match RAW L17 Double Tap and sibling Blitz Attack/Upper Hand splits.
+- Locked auditedNonDrCount >= 40 and 2-grant Placed Shots level/cadence invariant in tests/invariants/phase8-wiring.cjs.
+- Bumped version to v2505 in application/state.js, sw.js, docs/pass-history.md, and docs/pass-schedule.md; verified full check-js, run-all, and qa-invariants (576 modules, 0 failures).
+
 ## Audit Hotfix (v2502 -> v2503) — v2503 (2026-12-26)
 
 - catalogs/archetypes.js: switched Master of Dance nextAttackMod durationSpec.anchor from endOfOwnNextTurn to endOfSourceNextTurn on L17+ Performance Practice :: Dazzling Steps (Sneak Attack) Mobile Step and Offensive Step riders

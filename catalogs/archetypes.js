@@ -38400,6 +38400,10 @@ const SW5E_ARCHETYPES = [
         "triggerEvent": "onDamage",
         "triggerScope": "weapon",
         "attackerOnly": true,
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "finesseOrRanged"
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -38429,6 +38433,14 @@ const SW5E_ARCHETYPES = [
             "durationSpec": {
               "anchor": "endOfOwnNextTurn"
             },
+            "nextAttackMod": {
+              "target": "targetNextAttack",
+              "mode": "disadvantage",
+              "condition": "all attack rolls",
+              "durationSpec": {
+                "anchor": "endOfSourceNextTurn"
+              }
+            },
             "note": "Crippling Pain (forgo 2 Sneak Attack dice): target makes a Constitution saving throw (DC {dcINT}) or has disadvantage on attack rolls until the end of your next turn."
           },
           {
@@ -38441,6 +38453,15 @@ const SW5E_ARCHETYPES = [
             "condition": "Slowed",
             "durationSpec": {
               "anchor": "endOfTargetNextTurn"
+            },
+            "targetDebuff": {
+              "saveDisadvantage": true,
+              "saveAbilities": [
+                "Dexterity"
+              ],
+              "durationSpec": {
+                "anchor": "endOfTargetNextTurn"
+              }
             },
             "note": "Hampering Shot (forgo 2 Sneak Attack dice): target makes a Constitution saving throw (DC {dcINT}) or gains 1 slowed level and has disadvantage on Dexterity saving throws until the end of its next turn."
           }
@@ -38613,6 +38634,11 @@ const SW5E_ARCHETYPES = [
         "triggerEvent": "onDamage",
         "triggerScope": "weapon",
         "attackerOnly": true,
+        "maxRangeFeet": 15,
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "finesseOrRanged"
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -38650,6 +38676,15 @@ const SW5E_ARCHETYPES = [
             "condition": "Slowed",
             "durationSpec": {
               "anchor": "endOfTargetNextTurn"
+            },
+            "targetDebuff": {
+              "saveDisadvantage": true,
+              "saveAbilities": [
+                "Dexterity"
+              ],
+              "durationSpec": {
+                "anchor": "endOfTargetNextTurn"
+              }
             },
             "note": "Shank Shot (within 15 feet; forgo 2 Sneak Attack dice): target makes a Dexterity saving throw (DC {dcCHA}) or gains 1 slowed level and has disadvantage on Dexterity saving throws until the end of its next turn."
           }
@@ -38672,6 +38707,11 @@ const SW5E_ARCHETYPES = [
         "triggerEvent": "onDamage",
         "triggerScope": "weapon",
         "attackerOnly": true,
+        "maxRangeFeet": 15,
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "finesseOrRanged"
+        },
         "riders": [
           {
             "timing": "onHit",
@@ -38709,6 +38749,15 @@ const SW5E_ARCHETYPES = [
             "condition": "Slowed",
             "durationSpec": {
               "anchor": "endOfTargetNextTurn"
+            },
+            "targetDebuff": {
+              "saveDisadvantage": true,
+              "saveAbilities": [
+                "Dexterity"
+              ],
+              "durationSpec": {
+                "anchor": "endOfTargetNextTurn"
+              }
             },
             "note": "Shank Shot (within 15 feet; forgo 2 Sneak Attack dice): target makes a Dexterity saving throw (DC {dcCHA}) or gains 1 slowed level and has disadvantage on Dexterity saving throws until the end of its next turn."
           }
@@ -39114,7 +39163,7 @@ const SW5E_ARCHETYPES = [
         "type": "actionGrant",
         "zone": "special",
         "name": "Dark Arts",
-        "cadence": "unlimited",
+        "cadence": "oncePerTurn",
         "durationSpec": {
           "anchor": "instant"
         },
@@ -39383,13 +39432,77 @@ const SW5E_ARCHETYPES = [
           "phase": "onHit",
           "weaponScope": "finesseOrRanged"
         },
+        "cadence": "oncePerTurn",
+        "durationSpec": {
+          "anchor": "instant"
+        },
+        "summary": "When dealing Sneak Attack damage, forgo 2 Sneak Attack dice (DC {dcDEX}): Disarming Shot (Strength save or drop one held item of your choice at its feet), Penetrating Shot (second target within 15 feet directly behind initial target takes 2d6 damage of the same type if original attack roll hits), or Suppressive Shot (Wisdom save or frightened of you until end of its next turn).",
+        "when": {
+          "minLevel": 3,
+          "maxLevel": 16
+        },
+        "resolutionKind": "targeted",
+        "targetScope": "hostile",
+        "riders": [
+          {
+            "timing": "onHit",
+            "save": {
+              "ability": "Strength",
+              "dcFormula": "{dcDEX}",
+              "saveEffect": "none"
+            },
+            "note": "Disarming Shot (forgo 2 Sneak Attack dice): target makes a Strength saving throw (DC {dcDEX}) or drops one held item of your choice at its feet."
+          },
+          {
+            "timing": "onHit",
+            "diceCount": 2,
+            "dieSize": 6,
+            "damageType": "weapon",
+            "doublesOnCrit": false,
+            "note": "Penetrating Shot (forgo 2 Sneak Attack dice): choose a second target within 15 feet of and directly behind the initial target; if the original attack roll would hit it, it takes 2d6 damage of the same type as the original attack.",
+            "secondaryTarget": {
+              "count": 1,
+              "rangeFeet": 15,
+              "attackCompare": "originalRoll",
+              "damageFormula": "2d6",
+              "damageType": "weapon",
+              "doublesOnCrit": false,
+              "lineBehindTarget": true
+            }
+          },
+          {
+            "timing": "onHit",
+            "save": {
+              "ability": "Wisdom",
+              "dcFormula": "{dcDEX}",
+              "saveEffect": "none"
+            },
+            "condition": "Frightened",
+            "durationSpec": {
+              "anchor": "endOfTargetNextTurn"
+            },
+            "note": "Suppressive Shot (forgo 2 Sneak Attack dice): target makes a Wisdom saving throw (DC {dcDEX}) or is frightened of you until the end of its next turn."
+          }
+        ]
+      },
+      {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Placed Shots",
+        "triggerEvent": "onDamage",
+        "triggerScope": "weapon",
+        "attackerOnly": true,
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "finesseOrRanged"
+        },
         "cadence": "unlimited",
         "durationSpec": {
           "anchor": "instant"
         },
         "summary": "When dealing Sneak Attack damage, forgo 2 Sneak Attack dice (DC {dcDEX}): Disarming Shot (Strength save or drop one held item of your choice at its feet), Penetrating Shot (second target within 15 feet directly behind initial target takes 2d6 damage of the same type if original attack roll hits), or Suppressive Shot (Wisdom save or frightened of you until end of its next turn).",
         "when": {
-          "minLevel": 3
+          "minLevel": 17
         },
         "resolutionKind": "targeted",
         "targetScope": "hostile",

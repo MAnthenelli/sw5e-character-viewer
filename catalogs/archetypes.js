@@ -8881,6 +8881,22 @@ const SW5E_ARCHETYPES = [
         "when": {
           "minLevel": 18
         }
+      },
+      {
+        "type": "combatTrait",
+        "kind": "allowRangedOpportunityAttack",
+        "weaponGroup": "blaster",
+        "range": "<=10 ft",
+        "rangeFeet": 10,
+        "disadvantage": true,
+        "conditional": true,
+        "modifiesActions": [
+          "Opportunity Attack"
+        ],
+        "note": "Snap Fire modification: use your reaction to make an opportunity attack with your modified blaster weapon (with disadvantage) when an enemy comes within 10 feet of you.",
+        "when": {
+          "minLevel": 9
+        }
       }
     ],
     "source": "Player's Handbook",
@@ -19449,6 +19465,41 @@ const SW5E_ARCHETYPES = [
         }
       },
       {
+        "type": "actionGrant",
+        "zone": "special",
+        "name": "Hold the Line (Slowed 4)",
+        "summary": "When you hit a creature with an opportunity attack, it gains 4 slowed levels until the end of the current turn.",
+        "cadence": "unlimited",
+        "resolutionKind": "utility",
+        "targetScope": "hostile",
+        "durationSpec": {
+          "anchor": "endOfTargetTurn"
+        },
+        "modifiesActions": [
+          "Opportunity Attack"
+        ],
+        "when": {
+          "minLevel": 10
+        },
+        "riders": [
+          {
+            "timing": "onHit",
+            "condition": "Slowed",
+            "level": 4,
+            "durationSpec": {
+              "anchor": "endOfTargetTurn"
+            },
+            "note": "Target gains 4 slowed levels until the end of the current turn."
+          }
+        ],
+        "weaponRider": {
+          "phase": "onHit",
+          "weaponScope": "any",
+          "opportunityAttackOnly": true,
+          "hideInFreeAction": true
+        }
+      },
+      {
         "type": "contextualNote",
         "surface": "attacks",
         "title": "Ferocious Charger",
@@ -22707,6 +22758,22 @@ const SW5E_ARCHETYPES = [
         "surface": "combat.reaction",
         "title": "Master of Domination",
         "text": "Creatures provoke an opportunity attack from you when they enter your reach.",
+        "when": {
+          "minLevel": 20,
+          "activeEffect": "Master of Domination",
+          "notConditions": [
+            "Incapacitated"
+          ]
+        }
+      },
+      {
+        "type": "combatTrait",
+        "kind": "ignoreDisengageOpportunityAttack",
+        "conditional": true,
+        "modifiesActions": [
+          "Opportunity Attack"
+        ],
+        "note": "Master of Domination: when you hit a creature with a melee weapon attack, it provokes an opportunity attack from you even if it takes the Disengage action before leaving your reach until the end of your next turn.",
         "when": {
           "minLevel": 20,
           "activeEffect": "Master of Domination",

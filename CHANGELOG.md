@@ -1,5 +1,11 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (v2548 -> v2549) — v2549 (2026-12-27)
+
+- Removed stale effects[0].triggerScope: 'melee' on SW5E_MANEUVERS :: Unrelenting Grasp in catalogs/combat-options.js to match weaponRider.weaponScope: 'any' and SW5e RAW.
+- Updated Unrelenting Grasp mechanics.summary to drop the stale 'melee ' qualifier.
+- Added live resolved-grant regression lock in tests/invariants/phase8-wiring.cjs and verified full run-all.cjs, qa-invariants.cjs (576 modules), and check-js.cjs gates.
+
 ## Audit Hotfix (v2544 -> v2545) — v2545 (2026-12-27)
 
 - application/turn-economy.js: Clear lastReactionTurnStamp when refundActorTurnSlotPure() resets reactionsUsedOnLastTurnStamp to 0 so cross-turn refunds do not leave Turn B blocked.

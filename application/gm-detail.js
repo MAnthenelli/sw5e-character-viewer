@@ -3638,7 +3638,7 @@ function _gmFormatSpecialPoolChipLabel(pool) {
   const allowedJoined = Array.isArray(pool?.allowedActions) ? pool.allowedActions.join(" ") : "";
   let prefix = "";
   if (scope === "opportunityAttack") {
-    prefix = "OA Special";
+    prefix = "Opportunity Attack Special";
   } else if (/allie|ally/i.test(rawLbl) || /allie|ally/i.test(allowedJoined)) {
     prefix = "Allied Special";
   } else if (/\bspecial\b/i.test(rawLbl)) {
@@ -4499,8 +4499,8 @@ function _renderGmActionEconomyBar(model, encounter) {
   const oiUsed = Boolean(econ && (econ.objectInteractionUsed || oiCount > 0));
   const oiState = oiBlocked ? "blocked" : (oiUsed ? "used" : "ready");
   const oiLabel = oiBlocked
-    ? "OI: Blocked"
-    : (oiUsed ? (oiCount > 1 ? ("OI: Used (" + oiCount + ")") : "OI: Used") : "OI: Ready");
+    ? "Object Interaction: Blocked"
+    : (oiUsed ? (oiCount > 1 ? ("Object Interaction: Used (" + oiCount + ")") : "Object Interaction: Used") : "Object Interaction: Ready");
   const oiSlot = _gmDetEl("span", {
     id: "gmEconSlotOi",
     className: "gmEconStatusPill is-slot-oi " + (oiBlocked ? "is-blocked" : (oiUsed ? "is-spent" : "is-ready")),
@@ -8542,7 +8542,8 @@ function _gmFormatTargetDefenseTags(defenses, damageType) {
   }
   if (Array.isArray(defenses.damageReductions) && defenses.damageReductions.length) {
     const drLabels = defenses.damageReductions.map(d => {
-      const amt = d.amount !== undefined ? d.amount : "";
+      const rawAmt = d.amount !== undefined ? d.amount : "";
+      const amt = /^pb$/i.test(String(rawAmt).trim()) ? "Proficiency Bonus" : rawAmt;
       const types = Array.isArray(d.damageTypes) && d.damageTypes.length ? (" " + d.damageTypes.join("/")) : "";
       return "DR " + amt + types;
     });

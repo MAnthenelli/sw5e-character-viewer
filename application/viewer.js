@@ -3089,21 +3089,26 @@ function _renderTopBrand(character) {
  }
  nameEl.classList.add("is-brand-logo");
  let logo = getElementById("topBrandLogo");
- if (!logo || !nameEl.contains(logo)) {
+ if (!logo || !nameEl.contains(logo) || logo.tagName !== "IMG") {
   nameEl.replaceChildren();
-  logo = document.createElement("span");
+  logo = document.createElement("img");
   logo.id = "topBrandLogo";
-  logo.className = "swUiIcon swTopLogo";
-  logo.dataset.uiIcon = "sw5eLogo";
+  logo.className = "swTopLogo";
+  logo.src = "./assets/icons/sw5e-ui/sw5e-datapad-logo.svg";
+  logo.alt = "";
+  logo.width = 40;
+  logo.height = 40;
+  logo.decoding = "async";
+  logo.draggable = false;
   logo.setAttribute("aria-hidden", "true");
   nameEl.appendChild(logo);
   const sr = document.createElement("span");
   sr.className = "srOnly";
   sr.textContent = "SW5e Datapad";
   nameEl.appendChild(sr);
+ } else if (logo.getAttribute("src") !== "./assets/icons/sw5e-ui/sw5e-datapad-logo.svg") {
+  logo.src = "./assets/icons/sw5e-ui/sw5e-datapad-logo.svg";
  }
- const url = resolveUiIconUrl("sw5eLogo");
- if (url) applySvgMaskIcon(logo, url);
 }
 function _renderInner(scope = null) {
  const character = app.character;
@@ -4491,8 +4496,8 @@ wirePortraitModal();
  });
  getElementById("openResourcesInfo")?.addEventListener("click", ev => {
   showMathPopover(ev.currentTarget, "Resources & Rests", [
-   ["SR tag", "Recharges on a Short Rest (1 hr) or Long Rest (8 hr) — includes Tech Points, Focus Points, and Superiority Dice"],
-   ["LR tag", "Recharges on a Long Rest (8 hr) — includes Force Points and daily features"],
+   ["Short Rest", "Recharges on a Short Rest (1 hr) or Long Rest (8 hr) — includes Tech Points, Focus Points, and Superiority Dice"],
+   ["Long Rest", "Recharges on a Long Rest (8 hr) — includes Force Points and daily features"],
    ["Force & Tech casting", "Power cost = power level + 1 points (At-will = 0; Level 1 = 2 points; Level 2 = 3 points)"],
    ["Hit Dice", "Spent inside the Short Rest dialog to heal (1 Hit Die + Constitution modifier per die)"]
   ], "Tap any pip or +/− control to track spending; use Short Rest or Long Rest below to preview and recover pools.");

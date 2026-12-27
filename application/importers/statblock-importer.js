@@ -2006,7 +2006,7 @@ function _sbDeriveEntryEffects(entry, sectionKey, sbSlug = "", entryIdx = 0, ref
         type: "combatTrait",
         kind: "specialReactionPool",
         id: "sb_" + (sbSlug || "statblock") + "_" + _sbSlug(baseName || "special-reaction"),
-        label: (baseName || "Special Reaction") + (isOA ? " (OA)" : ""),
+        label: (baseName || "Special Reaction") + (isOA ? " (Opportunity Attack)" : ""),
         scope: isOA ? "opportunityAttack" : "specificAction",
         ...(isOA ? { allowedActions: ["Opportunity Attack"] } : {}),
         count,

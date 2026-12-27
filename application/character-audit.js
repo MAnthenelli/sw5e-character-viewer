@@ -5432,7 +5432,7 @@ function auditCompanionSetupChecks(profile, session, ctx = null) {
           companionKind: normKind(c.kind),
           traitBudget: budget,
           title: compName + " needs " + budget.baseRemaining + " base trait" + (budget.baseRemaining === 1 ? "" : "s"),
-          detail: compName + " has " + budget.selectedCount + " of " + budget.baseTraits + " base Follower traits assigned" + (budget.extraTraits > 0 ? (" (up to " + budget.totalTraits + " total with " + budget.extraTraits + " optional over-PB bond slot" + (budget.extraTraits === 1 ? "" : "s") + ")") : "") + "."
+          detail: compName + " has " + budget.selectedCount + " of " + budget.baseTraits + " base Follower traits assigned" + (budget.extraTraits > 0 ? (" (up to " + budget.totalTraits + " total with " + budget.extraTraits + " optional over Proficiency Bonus bond slot" + (budget.extraTraits === 1 ? "" : "s") + ")") : "") + "."
         });
       }
       // Legal PB-overflow tradeoff slots (baseTraits < selectedCount <= totalTraits) are intentionally valid and NOT flagged as errors.
@@ -5692,12 +5692,12 @@ function _formatCompanionAuditTradeoffCue(budget) {
     if (budget.overBudget > 0) {
       return {
         tone: "active",
-        text: "Active over-PB tradeoff: " + budget.overPbPenaltyLabel + " (also " + budget.overBudget + " over max bond limit)"
+        text: "Active over Proficiency Bonus tradeoff: " + budget.overPbPenaltyLabel + " (also " + budget.overBudget + " over max bond limit)"
       };
     }
     return {
       tone: "active",
-      text: "Legal over-PB tradeoff (+" + budget.overPbCount + " above PB " + budget.pb + "): " + budget.overPbPenaltyLabel
+      text: "Legal over Proficiency Bonus tradeoff (+" + budget.overPbCount + " above Proficiency Bonus " + budget.pb + "): " + budget.overPbPenaltyLabel
     };
   }
   if (budget.overPbPenalty && budget.extraTraits > 0) {
@@ -5705,7 +5705,7 @@ function _formatCompanionAuditTradeoffCue(budget) {
     if (!unitLbl) return null;
     return {
       tone: "hint",
-      text: "Optional over-PB bond slots (" + budget.extraTraits + " above PB " + budget.pb + "): " + unitLbl + " each"
+      text: "Optional over Proficiency Bonus bond slots (" + budget.extraTraits + " above Proficiency Bonus " + budget.pb + "): " + unitLbl + " each"
     };
   }
   return null;
@@ -5812,14 +5812,14 @@ function openCharacterAuditModal(trigger = null) {
 
         const head = appendText(card, "div", "");
         head.className = "auditCardHead";
-        appendText(head, "strong", entry.companionName + " · Over-PB trait tradeoff");
+        appendText(head, "strong", entry.companionName + " · Over Proficiency Bonus trait tradeoff");
         const badge = appendText(head, "span", "Valid tradeoff");
         badge.className = "auditBadge is-info";
 
         appendText(
           card,
           "p",
-          entry.companionName + " uses " + b.overPbCount + " optional over-PB bond slot" + (b.overPbCount === 1 ? "" : "s") +
+          entry.companionName + " uses " + b.overPbCount + " optional over Proficiency Bonus bond slot" + (b.overPbCount === 1 ? "" : "s") +
             " (" + b.selectedCount + " / " + b.totalTraits + " traits): " + b.overPbPenaltyLabel +
             ". This is a legal tradeoff—no action needed unless you want to adjust traits."
         ).className = "muted";

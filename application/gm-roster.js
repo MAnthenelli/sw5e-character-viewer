@@ -1525,9 +1525,8 @@ function _renderSquadRosterRow(enc, sq, members) {
     type: "button",
     className: "gmMiniBtn gmRestMiniBtn",
     "data-short-rest-squad-id": sq.id,
-    "aria-label": "Short rest for " + sq.name,
-    title: "Short rest"
-  }, "SR");
+    "aria-label": "Short rest for " + sq.name
+  }, "Short Rest");
   sqSrBtn.addEventListener("click", () => {
     if (typeof shortRestGmSquad !== "function") return;
     const res = shortRestGmSquad(sq.id);
@@ -1541,9 +1540,8 @@ function _renderSquadRosterRow(enc, sq, members) {
     type: "button",
     className: "gmMiniBtn gmRestMiniBtn",
     "data-long-rest-squad-id": sq.id,
-    "aria-label": "Long rest for " + sq.name,
-    title: "Long rest"
-  }, "LR");
+    "aria-label": "Long rest for " + sq.name
+  }, "Long Rest");
   sqLrBtn.addEventListener("click", () => {
     if (typeof longRestGmSquad !== "function") return;
     const res = longRestGmSquad(sq.id);
@@ -1764,9 +1762,8 @@ function _renderSoloRosterRow(enc, c) {
     type: "button",
     className: "gmMiniBtn gmRestMiniBtn",
     "data-short-rest-combatant-id": c.id,
-    "aria-label": "Short rest for " + c.name,
-    title: "Short rest"
-  }, "SR");
+    "aria-label": "Short rest for " + c.name
+  }, "Short Rest");
   srBtn.addEventListener("click", () => {
     if (typeof shortRestGmCombatant !== "function") return;
     const res = shortRestGmCombatant(c.id);
@@ -1780,9 +1777,8 @@ function _renderSoloRosterRow(enc, c) {
     type: "button",
     className: "gmMiniBtn gmRestMiniBtn",
     "data-long-rest-combatant-id": c.id,
-    "aria-label": "Long rest for " + c.name,
-    title: "Long rest"
-  }, "LR");
+    "aria-label": "Long rest for " + c.name
+  }, "Long Rest");
   lrBtn.addEventListener("click", () => {
     if (typeof longRestGmCombatant !== "function") return;
     const res = longRestGmCombatant(c.id);

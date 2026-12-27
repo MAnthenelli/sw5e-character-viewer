@@ -241,7 +241,7 @@ function renderAboutModal() {
   appBrand.className = "aboutAppBrand";
   const appEmblem = document.createElement("img");
   appEmblem.className = "aboutBrandEmblem";
-  appEmblem.src = "./icons/sw5e-logo-icon.svg";
+  appEmblem.src = "./assets/icons/sw5e-ui/sw5e-datapad-logo.svg";
   appEmblem.alt = "";
   appEmblem.width = 44;
   appEmblem.height = 44;

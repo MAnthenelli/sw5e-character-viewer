@@ -75,7 +75,7 @@ function showCharacterInfo() {
  .filter(r => !r.isHitDiePool);
  const restPoolsRow = restOnlyNonHd.length
  ? restOnlyNonHd.map(r => {
-  const tag = r.resetOn === "short" ? "SR" : r.resetOn === "long" ? "LR" : "";
+  const tag = r.resetOn === "short" ? "Short Rest" : r.resetOn === "long" ? "Long Rest" : "";
   return r.label + " " + r.value + "/" + r.max + (tag ? " (" + tag + ")" : "");
   }).join(" · ")
  : "";

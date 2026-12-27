@@ -5353,7 +5353,7 @@ function renderGmOffTurnInterruptStrip(slotEl, ctx) {
         ];
 
         if (rxActor.canOpportunityAttack !== false) {
-          const oaLabel = rxActor.oaUsesSpecialReactionPool ? "OA (Special Reaction)" : "OA";
+          const oaLabel = rxActor.oaUsesSpecialReactionPool ? "Opportunity Attack (Special Reaction)" : "Opportunity Attack";
           const oaBtn = _gmUiEl("button", {
             type: "button",
             className: "gmMiniBtn gmOffTurnOaBtn" + (rxActor.oaUsesSpecialReactionPool ? " is-special-reaction" : ""),
@@ -5430,7 +5430,7 @@ function renderGmOffTurnInterruptStrip(slotEl, ctx) {
       });
 
       groups.push(_gmUiEl("div", { className: "gmOffTurnGroup", "data-gm-offturn-group": "reactions" }, [
-        _gmUiEl("span", { className: "gmOffTurnGroupLabel" }, "Quick OA / Reaction"),
+        _gmUiEl("span", { className: "gmOffTurnGroupLabel" }, "Quick Opportunity Attack / Reaction"),
         _gmUiEl("div", { className: "gmOffTurnReactorRow" }, reactorChips)
       ]));
     }

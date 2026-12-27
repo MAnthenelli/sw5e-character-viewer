@@ -6390,8 +6390,8 @@ function addGmBatchCondition(combatantIds, condSpec, opts = {}) {
 /* ---------- Pass 7.13: Per-Combatant Limited-Use Resources & Atomic Mutation ---------- */
 function _gmResourceCadenceTag(resetOn) {
  const r = String(resetOn || "").trim().toLowerCase();
- if (r === "short") return "SR";
- if (r === "long") return "LR";
+ if (r === "short") return "Short Rest";
+ if (r === "long") return "Long Rest";
  if (r === "turn") return "Turn";
  if (r === "trigger" || r === "zeromove" || r === "initiative") return "Trigger";
  return "";

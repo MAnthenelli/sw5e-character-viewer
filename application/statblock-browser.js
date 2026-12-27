@@ -304,8 +304,8 @@ function _sbBrowserFormatCadenceLabel(cadence, rechargeMin) {
   const c = String(cadence || "").trim();
   if (c === "oncePerTurn") return "1/Turn";
   if (c === "oncePerRound") return "1/Round";
-  if (c === "oncePerShortRest") return "1/SR";
-  if (c === "oncePerLongRest") return "1/LR";
+  if (c === "oncePerShortRest") return "1/Short Rest";
+  if (c === "oncePerLongRest") return "1/Long Rest";
   if (c === "perDay") return "Per Day";
   if (c === "recharge") return "Recharge";
   return "";
@@ -516,13 +516,14 @@ function buildStatblockPreviewModel(sb) {
       pushHighlight(6, "saveMod", `Save ${modeText}`, `${abs}${itemName ? " · " + itemName : ""}`, "blue");
     }
     if (e.type === "resourcePool") {
-      const rec = e.recharge === "short" ? "SR" : e.recharge === "long" ? "LR" : (e.recharge || "");
+      const rec = e.recharge === "short" ? "Short Rest" : e.recharge === "long" ? "Long Rest" : (e.recharge || "");
       const maxStr = e.max !== undefined ? `${e.max}${rec ? "/" + rec : ""}` : rec;
       pushHighlight(6, "resourcePool", e.name || itemName || "Resource", maxStr, "blue");
     }
     if (e.type === "damageReduction") {
       const types = Array.isArray(e.damageTypes) ? e.damageTypes.join("/") : "";
-      pushHighlight(5, "damageReduction", `DR ${e.amount || ""}`.trim(), types || itemName || "", "blue");
+      const drAmt = /^pb$/i.test(String(e.amount || "").trim()) ? "Proficiency Bonus" : (e.amount || "");
+      pushHighlight(5, "damageReduction", `DR ${drAmt}`.trim(), types || itemName || "", "blue");
     }
     if (e.type === "actionGrant") {
       if (e.toggleEffect?.concentration) {

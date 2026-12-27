@@ -587,7 +587,7 @@ function _renderRestOnlyPools(profile, session, preview, isLong) {
       items.push({
         id: "hitDice",
         label: "Hit Dice",
-        tag: "LR",
+        tag: "Long Rest",
         countText: beforeTxt !== afterTxt ? (beforeTxt + " → " + afterTxt) : beforeTxt,
         note: beforeTxt !== afterTxt ? "Recovering on long rest" : "Full",
         interactive: false
@@ -597,7 +597,7 @@ function _renderRestOnlyPools(profile, session, preview, isLong) {
 
   for (const res of nonHdPools) {
     const nxt = nextById.get(res.id) || res;
-    const tag = res.resetOn === "short" ? "SR" : res.resetOn === "long" ? "LR" : res.resetOn === "timed" ? "Timed" : "";
+    const tag = res.resetOn === "short" ? "Short Rest" : res.resetOn === "long" ? "Long Rest" : res.resetOn === "timed" ? "Timed" : "";
     const unitSuffix = res.unit ? (" " + res.unit) : "";
     const curStr = res.value + "/" + res.max + unitSuffix;
     const nxtStr = nxt.value + "/" + nxt.max + unitSuffix;

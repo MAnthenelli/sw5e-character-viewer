@@ -5198,7 +5198,7 @@ html[data-reduce-motion="true"] .is-jump-highlight {
 .emptySheet { display: grid; gap: 14px }
 .emptyHero { display: grid; gap: 8px; align-content: center; order: 1; min-width: 0 }
 #emptyHeroHeading { margin: 0; font-size: var(--fs-xl); font-weight: 750; line-height: 1.2; color: var(--text) }
-.emptyLead { margin: 0; max-width: 48ch; font-size: var(--fs-base); line-height: 1.45 }
+.emptyLead { margin: 0; max-width: 64ch; font-size: var(--fs-base); line-height: 1.5 }
 .emptyActionGroups { display: grid; gap: 10px; margin-top: 2px }
 .emptyActions { margin-top: 0; gap: 8px }
 .emptyActionsPrimary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
@@ -5557,7 +5557,7 @@ html[data-reduce-motion="true"] .is-jump-highlight {
 .emptySheet[data-empty-mode="returning"] #emptySheetPreview { display: none }
 .emptySheet[data-empty-mode="returning"] .emptyHero { gap: 6px }
 .emptySheet[data-empty-mode="returning"] #emptyHeroHeading { font-size: var(--fs-lg) }
-.emptySheet[data-empty-mode="returning"] .emptyLead { font-size: var(--fs-sm) }
+.emptySheet[data-empty-mode="returning"] .emptyLead { font-size: var(--fs-sm); max-width: 92ch }
 .slotOpenBtn {
   background: var(--blue-soft); border-color: var(--blue); color: var(--blue);
   font-weight: 650; white-space: nowrap;
@@ -21789,11 +21789,13 @@ main > .top .sheetMenuBtn {
 }
 .swTopLogo {
   display: block;
-  width: 96px;
+  width: 40px;
   height: 40px;
-  color: var(--theme-chrome-accent, var(--text));
-  -webkit-mask-position: left center;
-  mask-position: left center;
+  flex: 0 0 40px;
+  object-fit: contain;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
   margin: 0;
 }
 .appFooter {
@@ -21843,8 +21845,9 @@ main > .top .sheetMenuBtn {
 }
 @media (max-width: 520px) {
   .swTopLogo {
-    width: 82px;
-    height: 34px;
+    width: 36px;
+    height: 36px;
+    flex: 0 0 36px;
   }
   .appFooter {
     margin-top: 18px;

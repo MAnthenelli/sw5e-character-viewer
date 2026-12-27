@@ -2926,7 +2926,7 @@ function _renderCompanionModal(renderOpts = {}) {
   }
   if (subEl) {
     if (effectiveMode === "play" && activeComp) {
-      subEl.textContent = `${_compKindDisplayLabel(activeComp.kind)} · ${profile?.name || "Character"} (PB +${pcPb})`;
+      subEl.textContent = `${_compKindDisplayLabel(activeComp.kind)} · ${profile?.name || "Character"} (Proficiency Bonus +${pcPb})`;
     } else {
       subEl.textContent = `${profile?.name || "Character"} · Level ${pcLevel} · Proficiency +${pcPb}`;
     }
@@ -3030,7 +3030,7 @@ function _renderCompanionModal(renderOpts = {}) {
       const metaText = `Level ${prog.level} Follower · Hit Dice ${live.hitDiceNotation} · ${live.traitBudget?.selectedCount || 0}/${prog.totalTraits} traits`;
       appendText(rulesFooter, "span", metaText).className = "muted compPlayMetaNote";
     } else if (live?.scaleWithPc) {
-      appendText(rulesFooter, "span", `Synced to PC (PB ${companionSigned(live.effectivePb)})`).className = "muted compPlayMetaNote";
+      appendText(rulesFooter, "span", `Synced to PC (Proficiency Bonus ${companionSigned(live.effectivePb)})`).className = "muted compPlayMetaNote";
     }
     const rulesLink = appendText(rulesFooter, "button", "Expanded Content — Companions");
     rulesLink.type = "button";
@@ -3300,7 +3300,7 @@ function _renderCompanionModal(renderOpts = {}) {
     const prog = live.progression;
     const progBits = [
       `Level ${prog.level} Follower`,
-      `PB ${companionSigned(live.effectivePb)}`,
+      `Proficiency Bonus ${companionSigned(live.effectivePb)}`,
       `Hit Dice ${live.hitDiceNotation}`,
       `${prog.totalTraits} trait${prog.totalTraits === 1 ? "" : "s"} (${live.traitBudget?.selectedCount || 0} selected${prog.extraTraits ? `; ${prog.baseTraits} base + ${prog.extraTraits} bond` : ""})`,
       prog.hasCompanionFreedom ? "Companion Freedom (acts independently)" : "Direct with Bonus Action",
@@ -3312,7 +3312,7 @@ function _renderCompanionModal(renderOpts = {}) {
     progLine.className = "compScalingSummaryLine";
   } else {
     const customBits = [
-      live.scaleWithPc ? `Auto-scaled to PC (PB ${companionSigned(live.effectivePb)})` : `Statblock base (PB ${companionSigned(live.effectivePb)})`,
+      live.scaleWithPc ? `Auto-scaled to PC (Proficiency Bonus ${companionSigned(live.effectivePb)})` : `Statblock base (Proficiency Bonus ${companionSigned(live.effectivePb)})`,
       ...(live.hpPerPcLevel > 0 ? [`+${live.hpPerPcLevel} HP/PC level`] : []),
       ...(live.scaleWithPc && live.acDelta ? [`AC ${companionSigned(live.acDelta)}`] : [])
     ];
@@ -3327,7 +3327,7 @@ function _renderCompanionModal(renderOpts = {}) {
     penEl.id = "compOverPbPenalty";
     penEl.className = "compTraitOverCapBadge";
   } else if (live.traitBudget?.overPbPenaltyLabel) {
-    const penEl = appendText(summaryMain, "div", `Legal over-PB tradeoff (+${live.traitBudget.overPbCount} trait${live.traitBudget.overPbCount === 1 ? "" : "s"}): ${live.traitBudget.overPbPenaltyLabel}`);
+    const penEl = appendText(summaryMain, "div", `Legal over Proficiency Bonus tradeoff (+${live.traitBudget.overPbCount} trait${live.traitBudget.overPbCount === 1 ? "" : "s"}): ${live.traitBudget.overPbPenaltyLabel}`);
     penEl.id = "compOverPbPenalty";
     penEl.className = "compOverPbPenalty";
   }
@@ -3419,13 +3419,13 @@ function _renderCompanionModal(renderOpts = {}) {
   const pbChips = appendText(pbRow, "div", "");
   pbChips.className = "compSetupChips";
 
-  const syncPbBtn = appendText(pbChips, "button", `Sync PC PB (${companionSigned(live.effectivePb)})`);
+  const syncPbBtn = appendText(pbChips, "button", `Sync PC Proficiency Bonus (${companionSigned(live.effectivePb)})`);
   syncPbBtn.type = "button";
   syncPbBtn.id = "compScalePbToggle";
   syncPbBtn.className = "pickerChip" + (comp.scaleWithPc ? " is-selected" : "");
   syncPbBtn.setAttribute("aria-pressed", String(Boolean(comp.scaleWithPc)));
   syncPbBtn.addEventListener("click", () => {
-    update(`Toggled PB scaling for ${comp.name}`, s => {
+    update(`Toggled Proficiency Bonus scaling for ${comp.name}`, s => {
       updateCompanionInSession(s, comp.id, c => {
         c.scaleWithPc = !c.scaleWithPc;
         const nextL = computeCompanionLiveStats(c, app.character.profile, s);
@@ -3435,7 +3435,7 @@ function _renderCompanionModal(renderOpts = {}) {
     _renderCompanionModal();
   });
 
-  const scaleAcBtn = appendText(pbChips, "button", "Scale AC (+PB)");
+  const scaleAcBtn = appendText(pbChips, "button", "Scale AC (+Proficiency Bonus)");
   scaleAcBtn.type = "button";
   scaleAcBtn.id = "compScaleAcToggle";
   const acFixedToPcInt = live.acMode === "pcIntelligence";
@@ -3620,10 +3620,10 @@ function _renderCompanionModal(renderOpts = {}) {
   teleWrap.append(teleInput);
 
   const scaleReadout = [];
-  if (live.pbDelta !== 0) scaleReadout.push(`PB ${companionSigned(live.basePb)} → ${companionSigned(live.effectivePb)} (${companionSigned(live.pbDelta)})`);
+  if (live.pbDelta !== 0) scaleReadout.push(`Proficiency Bonus ${companionSigned(live.basePb)} → ${companionSigned(live.effectivePb)} (${companionSigned(live.pbDelta)})`);
   if (live.hpPerPcLevel > 0 || live.hpScalingMode === "hitDie") scaleReadout.push(live.hpFormulaNote);
-  if (acFixedToPcInt) scaleReadout.push("Scale AC (+PB) disabled: AC uses creator's Intelligence");
-  else if (!comp.scaleWithPc) scaleReadout.push("Enable Sync PC PB to scale AC or HP/level");
+  if (acFixedToPcInt) scaleReadout.push("Scale AC (+Proficiency Bonus) disabled: AC uses creator's Intelligence");
+  else if (!comp.scaleWithPc) scaleReadout.push("Enable Sync PC Proficiency Bonus to scale AC or HP/level");
   if (scaleReadout.length) {
     appendText(scaleBar, "span", scaleReadout.join(" · ")).className = "muted compScaleReadout";
   }
@@ -3678,7 +3678,7 @@ function _renderCompanionModal(renderOpts = {}) {
           if (Number.isFinite(Number(ef.attackBonus)) && Number(ef.attackBonus) !== 0) pushTag(`Attacks ${companionSigned(ef.attackBonus)}`);
           if (Number.isFinite(Number(ef.damageBonus)) && Number(ef.damageBonus) !== 0) pushTag(`Damage ${companionSigned(ef.damageBonus)}`);
         } else if (ef.type === "saveMod") {
-          if (ef.mode === "halfProficiency") pushTag("½ PB non-prof saves");
+          if (ef.mode === "halfProficiency") pushTag("½ Proficiency Bonus non-proficient saves");
           else if (ef.mode === "bonus" && Number.isFinite(Number(ef.value))) pushTag(`Saves ${companionSigned(ef.value)}`);
           else if (ef.mode === "advantage") pushTag(ef.pillLabel || "Adv on saves");
           else if (ef.mode === "noDisadvantage") pushTag(ef.pillLabel || "No disadv on saves");
@@ -4185,15 +4185,15 @@ function _renderCompanionTraitPicker(compId) {
   }
   if (tb.overPbPenaltyLabel) {
     const labelPrefix = tb.overBudget > 0
-      ? `Over PB (+${tb.overPbCount})`
-      : `Legal over-PB tradeoff (+${tb.overPbCount})`;
+      ? `Over Proficiency Bonus (+${tb.overPbCount})`
+      : `Legal over Proficiency Bonus tradeoff (+${tb.overPbCount})`;
     const pen = appendText(budgetBar, "span", `${labelPrefix}: ${tb.overPbPenaltyLabel}`);
     pen.id = "compTraitPickerPenalty";
     pen.className = "compOverPbPenalty";
   } else if (tb.overPbPenalty && tb.extraTraits > 0) {
     const unitLbl = _formatCompanionOverPbPenaltyLabel(1, tb.overPbPenalty);
     if (unitLbl) {
-      const hintEl = appendText(budgetBar, "span", `Optional over-PB bond slots (${tb.extraTraits}): ${unitLbl} each above PB (${tb.pb})`);
+      const hintEl = appendText(budgetBar, "span", `Optional over Proficiency Bonus bond slots (${tb.extraTraits}): ${unitLbl} each above Proficiency Bonus (${tb.pb})`);
       hintEl.id = "compTraitPickerTradeoffHint";
       hintEl.className = "muted compTraitPickerHint";
     }

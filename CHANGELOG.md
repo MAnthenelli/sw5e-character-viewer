@@ -1,5 +1,11 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (v2502 -> v2503) — v2503 (2026-12-26)
+
+- catalogs/archetypes.js: switched Master of Dance nextAttackMod durationSpec.anchor from endOfOwnNextTurn to endOfSourceNextTurn on L17+ Performance Practice :: Dazzling Steps (Sneak Attack) Mobile Step and Offensive Step riders
+- catalogs/archetypes.js: removed single-use uses: 1 on both Master of Dance nextAttackMod blocks to match RAW 'first attack roll against you each turn until the end of your next turn'
+- Bumped application/state.js and sw.js to v2503, synced docs/pass-history.md and docs/pass-schedule.md, verified check-js + run-all + 576 qa-invariants
+
 ## Audit Hotfix (v2483 -> v2484) — v2484 (2026-12-26)
 
 - application/combat.js:6087: replaced missed user-facing "Spend HD" label with "Spend Hit Die" per S07/M8p.28b

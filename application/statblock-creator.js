@@ -280,7 +280,7 @@ const SB_CREATOR_EFFECT_TYPE_PREVIEWS = Object.freeze({
   saveMod: "Grants advantage, disadvantage, or a flat bonus to one or all saving throws (hoists broad modifiers into Situational Modifiers).",
   conditionalCheckMod: "Grants advantage, disadvantage, or a flat bonus to a specific SW5e skill check or all skills under a stated condition.",
   acBonus: "Adds a flat or conditional Armor Class bonus surfaced live in AC math and Defenses.",
-  damageReduction: "Reduces incoming damage of specified damage types by a flat value or formula (e.g., PB).",
+  damageReduction: "Reduces incoming damage of specified damage types by a flat value or formula (e.g., Proficiency Bonus).",
   defense: "Grants qualified damage resistance, immunity, or vulnerability with sourceFilter (e.g., unenhancedWeapons) and bypass rules.",
   passiveRetaliation: "Zero-action/zero-reaction thorns triggered when hit or touched (unaffected by Shocked or reaction economy).",
   attackDamageMod: "Modifies attacks, damage bonuses, DPR overrides (maximize damage, auto-hit, damage multiplier, power carryover), bypass flags, on-miss damage, and HP/condition/creature-type predicates.",
@@ -2017,7 +2017,7 @@ function _sbDefaultEffectDraft(type, parentItem = null) {
       type: "combatTrait",
       kind: "specialReactionPool",
       id: "sb_" + baseSlug + "_sr",
-      label: baseName ? baseName + " (OA)" : "Special Reaction (OA)",
+      label: baseName ? baseName + " (Opportunity Attack)" : "Special Reaction (Opportunity Attack)",
       scope: "opportunityAttack",
       allowedActions: "Opportunity Attack",
       allowedTriggerEvents: [],
@@ -2299,7 +2299,7 @@ function _sbHydrateEffects(rawList) {
     if (ef.type === "damageReduction") {
       return {
         type: "damageReduction",
-        amount: ef.amount !== undefined && ef.amount !== null ? String(ef.amount) : "1",
+        amount: ef.amount !== undefined && ef.amount !== null ? (/^pb$/i.test(String(ef.amount).trim()) ? "Proficiency Bonus" : String(ef.amount)) : "1",
         damageTypes: Array.isArray(ef.damageTypes) ? ef.damageTypes.join(", ") : String(ef.damageTypes || "kinetic"),
         minDamage: Number.isFinite(Number(ef.minDamage)) ? Math.max(0, Math.round(Number(ef.minDamage))) : 0,
         condition: String(ef.condition || ""),
@@ -2676,7 +2676,9 @@ function _sbSerializeEffects(list, parentItem = null) {
       const rec = {
         ...preservedMeta,
         type: "damageReduction",
-        amount: /^\d+$/.test(amtStr) && Number.isFinite(amtNum) ? Math.round(amtNum) : amtStr,
+        amount: /^\d+$/.test(amtStr) && Number.isFinite(amtNum)
+          ? Math.round(amtNum)
+          : (/^proficiency\s*bonus$/i.test(amtStr) ? "PB" : amtStr),
         damageTypes: types.length ? types : ["kinetic"],
         minDamage: Math.max(0, Math.round(Number(ef.minDamage) || 0))
       };
@@ -2919,7 +2921,7 @@ function sbCreatorSummarizeStructuredMechanics(item) {
       } else if (ef.type === "acBonus") {
         chips.push(`AC ${sbCreatorSigned(ef.value || 0)}`);
       } else if (ef.type === "damageReduction") {
-        chips.push(`DR ${ef.amount || 0}`);
+        chips.push(`DR ${/^pb$/i.test(String(ef.amount || "").trim()) ? "Proficiency Bonus" : (ef.amount || 0)}`);
       } else if (ef.type === "defense") {
         chips.push(`${ef.kind || "resistance"}: ${ef.damageType || "kinetic"}${ef.sourceFilter && ef.sourceFilter !== "any" ? " (" + ef.sourceFilter + ")" : ""}`);
       } else if (ef.type === "passiveRetaliation") {
@@ -5226,11 +5228,11 @@ function _renderSbTabIdentity(body, d) {
 
   const crOpts = SB_CREATOR_CR_TABLE.map(r => ({
     value: r.cr,
-    label: `CR ${r.cr} (${r.xp.toLocaleString()} XP · PB +${r.proficiencyBonus})`
+    label: `CR ${r.cr} (${r.xp.toLocaleString()} XP)`
   }));
   if (d.cr && !SB_CREATOR_CR_TABLE.some(r => r.cr === d.cr)) {
     const cm = sbCreatorCrMeta(d.cr);
-    crOpts.push({ value: d.cr, label: `CR ${d.cr} (${cm.xp.toLocaleString()} XP · PB +${cm.proficiencyBonus})` });
+    crOpts.push({ value: d.cr, label: `CR ${d.cr} (${cm.xp.toLocaleString()} XP)` });
   }
   const crSel = _sbCreatorMakeSelect(crOpts, d.cr, { id: "sbCrChallenge" });
   crSel.addEventListener("change", () => {
@@ -5287,7 +5289,7 @@ function _renderSbTabIdentity(body, d) {
     if (!d.manualPb) d.proficiencyBonus = sbCreatorCrMeta(d.cr).proficiencyBonus;
     _renderStatblockCreator();
   });
-  pbChkLabel.append(pbChk, document.createTextNode("Manual PB"));
+  pbChkLabel.append(pbChk, document.createTextNode("Manual Proficiency Bonus"));
   pbWrap.append(pbIn, pbChkLabel);
   _sbCreatorLabeledField(crGrid, "Proficiency Bonus", pbWrap);
 
@@ -7212,7 +7214,7 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
       _sbCreatorLabeledField(eGrid, "Condition (optional)", condIn);
     } else if (ef.type === "damageReduction") {
       const amtIn = _sbCreatorMakeInput("text", ef.amount || "3", {
-        id: `${idPrefix}EffAmt_${idx}_${eIdx}`, placeholder: "e.g., 3 or PB", maxlength: "24"
+        id: `${idPrefix}EffAmt_${idx}_${eIdx}`, placeholder: "e.g., 3 or Proficiency Bonus", maxlength: "24"
       });
       amtIn.addEventListener("input", () => { ef.amount = amtIn.value; touch(); });
       _sbCreatorLabeledField(eGrid, "Reduction amount", amtIn);
@@ -7531,7 +7533,7 @@ function _renderSbStructuredMechanicsSection(row, item, opts) {
         // Pure flag combat traits: note field below captures any custom summary
       } else {
         const lblIn = _sbCreatorMakeInput("text", ef.label || "", {
-          id: `${idPrefix}EffCtLabel_${idx}_${eIdx}`, placeholder: "e.g., Sentinel Mastery (OA)", maxlength: "80"
+          id: `${idPrefix}EffCtLabel_${idx}_${eIdx}`, placeholder: "e.g., Sentinel Mastery (Opportunity Attack)", maxlength: "80"
         });
         lblIn.addEventListener("input", () => { ef.label = lblIn.value; touch(); });
         _sbCreatorLabeledField(eGrid, "Pool label", lblIn);
@@ -9609,7 +9611,7 @@ function _renderSbTabTraits(body, d) {
   const facts = [
     ["Name", d.name.trim() || "(Unnamed statblock)"],
     ["Creature", [d.size, d.creatureType + (d.subtype ? ` (${d.subtype})` : ""), d.alignment].filter(Boolean).join(" · ")],
-    ["Challenge", `CR ${d.cr} (${xp.toLocaleString()} XP) · PB +${pb}`],
+    ["Challenge", `CR ${d.cr} (${xp.toLocaleString()} XP) · Proficiency Bonus +${pb}`],
     ["AC / HP", `AC ${d.acValue}${d.acSource ? ` (${d.acSource})` : ""} · HP ${d.hpAverage}${d.hpFormula ? ` (${sbCreatorFormatFormulaDisplay(d.hpFormula)})` : ""}`],
     ["Speed", sbCreatorFormatSpeedRaw(d.speed)],
     ["Senses", sbCreatorFormatSensesRaw(d.senses, pp.value)],

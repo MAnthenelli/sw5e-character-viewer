@@ -2809,10 +2809,28 @@ const SW5E_ARCHETYPES = [
             "note": "Each creature within 5 ft of target (other than you) takes {rageDamage} acid, cold, fire, ion, or lightning damage; you gain resistance to that type until the end of your next turn."
           }
         ],
-        "triggerScope": "meleeWeapon",
+        "triggerScope": "any",
         "weaponRider": {
           "phase": "onHit",
           "weaponScope": "meleeStrength",
+          "hideInFreeAction": true
+        },
+        "damageRider": {
+          "requiresRageDamage": true,
+          "damageTypeChoices": [
+            "acid",
+            "cold",
+            "fire",
+            "ion",
+            "lightning"
+          ],
+          "aoeSplash": {
+            "shape": "radius",
+            "size": 5,
+            "origin": "target",
+            "excludesSelf": true
+          },
+          "selfResistanceDuration": "endOfOwnNextTurn",
           "hideInFreeAction": true
         }
       },
@@ -5653,6 +5671,7 @@ const SW5E_ARCHETYPES = [
         "type": "actionGrant",
         "zone": "special",
         "name": "Isolate",
+        "cadence": "unlimited",
         "durationSpec": {
           "anchor": "endOfOwnNextTurn"
         },
@@ -5666,7 +5685,9 @@ const SW5E_ARCHETYPES = [
         },
         "resolutionKind": "targeted",
         "targetScope": "hostile",
-        "triggerEvent": "onDamage"
+        "attackerOnly": true,
+        "triggerEvent": "onDamage",
+        "triggerScope": "any"
       },
       {
         "type": "actionGrant",
@@ -6840,6 +6861,7 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "attackerOnly": true,
         "triggerEvent": "onDamage",
+        "triggerScope": "forcePowerOrFeature",
         "triggerDamageTypes": [
           "force",
           "kinetic"
@@ -6877,6 +6899,7 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "attackerOnly": true,
         "triggerEvent": "onDamage",
+        "triggerScope": "forcePowerOrFeature",
         "triggerDamageTypes": [
           "force",
           "kinetic"
@@ -6913,6 +6936,7 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "attackerOnly": true,
         "triggerEvent": "onDamage",
+        "triggerScope": "forcePowerOrFeature",
         "triggerDamageTypes": [
           "force",
           "kinetic"
@@ -9716,7 +9740,20 @@ const SW5E_ARCHETYPES = [
           "damageType": "same",
           "doublesOnCrit": false
         },
-        "attackerOnly": true
+        "attackerOnly": true,
+        "cost": {
+          "pool": "resource",
+          "resourceId": "potentAptitude",
+          "amount": 1
+        },
+        "triggerScope": "any",
+        "damageRider": {
+          "targetCreatureTypes": [
+            "droid",
+            "construct"
+          ],
+          "hideInFreeAction": true
+        }
       },
       {
         "type": "actionGrant",
@@ -9742,7 +9779,20 @@ const SW5E_ARCHETYPES = [
           "damageType": "same",
           "doublesOnCrit": false
         },
-        "attackerOnly": true
+        "attackerOnly": true,
+        "cost": {
+          "pool": "resource",
+          "resourceId": "potentAptitude",
+          "amount": 1
+        },
+        "triggerScope": "any",
+        "damageRider": {
+          "targetCreatureTypes": [
+            "droid",
+            "construct"
+          ],
+          "hideInFreeAction": true
+        }
       },
       {
         "type": "actionGrant",
@@ -9768,7 +9818,20 @@ const SW5E_ARCHETYPES = [
           "damageType": "same",
           "doublesOnCrit": false
         },
-        "attackerOnly": true
+        "attackerOnly": true,
+        "cost": {
+          "pool": "resource",
+          "resourceId": "potentAptitude",
+          "amount": 1
+        },
+        "triggerScope": "any",
+        "damageRider": {
+          "targetCreatureTypes": [
+            "droid",
+            "construct"
+          ],
+          "hideInFreeAction": true
+        }
       },
       {
         "type": "actionGrant",
@@ -9793,7 +9856,20 @@ const SW5E_ARCHETYPES = [
           "damageType": "same",
           "doublesOnCrit": false
         },
-        "attackerOnly": true
+        "attackerOnly": true,
+        "cost": {
+          "pool": "resource",
+          "resourceId": "potentAptitude",
+          "amount": 1
+        },
+        "triggerScope": "any",
+        "damageRider": {
+          "targetCreatureTypes": [
+            "droid",
+            "construct"
+          ],
+          "hideInFreeAction": true
+        }
       },
       {
         "type": "resourcePool",
@@ -10888,6 +10964,7 @@ const SW5E_ARCHETYPES = [
         "name": "Potent Amplitude: Song Reaction",
         "resourceId": "potentAptitude",
         "sharedResource": true,
+        "cadence": "oncePerRound",
         "durationSpec": {
           "anchor": "instant"
         },
@@ -10901,10 +10978,12 @@ const SW5E_ARCHETYPES = [
         },
         "resolutionKind": "targeted",
         "targetScope": "any",
+        "attackerOnly": false,
         "triggerEvent": [
           "onDamage",
           "onSave"
         ],
+        "triggerScope": "any",
         "reactionPhase": "preDamage",
         "reactionModifierKind": "saveModifier"
       },
@@ -10945,6 +11024,7 @@ const SW5E_ARCHETYPES = [
         "zone": "reaction",
         "reactionKind": "standard",
         "name": "Smooth Rhythm",
+        "cadence": "oncePerRound",
         "durationSpec": {
           "anchor": "instant"
         },
@@ -10958,10 +11038,12 @@ const SW5E_ARCHETYPES = [
         },
         "resolutionKind": "targeted",
         "targetScope": "any",
+        "attackerOnly": false,
         "triggerEvent": [
           "onDamage",
           "onSave"
         ],
+        "triggerScope": "any",
         "reactionPhase": "preDamage",
         "reactionModifierKind": "saveModifier"
       },
@@ -11387,7 +11469,32 @@ const SW5E_ARCHETYPES = [
           "onDamage",
           "onPowerCast"
         ],
-        "attackerOnly": true
+        "attackerOnly": true,
+        "cadence": "unlimited",
+        "cost": {
+          "pool": "resource",
+          "resourceId": "potentAptitude",
+          "amount": 1
+        },
+        "triggerScope": "techPowerOrFeature",
+        "triggerDamageTypes": [
+          "acid",
+          "poison"
+        ],
+        "damage": {
+          "formula": "{potentAptitudeDie}",
+          "damageType": "same",
+          "kind": "damage",
+          "doublesOnCrit": false
+        },
+        "damageRider": {
+          "sourceScope": [
+            "techPower",
+            "classFeature"
+          ],
+          "includesTempHP": true,
+          "hideInFreeAction": true
+        }
       },
       {
         "type": "contextualNote",
@@ -14450,6 +14557,7 @@ const SW5E_ARCHETYPES = [
         "type": "actionGrant",
         "zone": "special",
         "name": "Engineering Bombardment",
+        "cadence": "unlimited",
         "durationSpec": {
           "anchor": "instant"
         },
@@ -14460,6 +14568,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "utility",
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
+        "triggerScope": "techPowerOrFeature",
         "attackerOnly": true,
         "onMaxDamageDie": {
           "kind": "explodeOnce",
@@ -23581,7 +23690,21 @@ const SW5E_ARCHETYPES = [
             "maxFormula": "{focusedStrikesMax}"
           }
         },
-        "attackerOnly": true
+        "attackerOnly": true,
+        "damageRider": {
+          "powerTier": "atWill",
+          "powerDelivery": [
+            "attack",
+            "save"
+          ],
+          "dualResource": {
+            "resourceId": "channelForce",
+            "amount": 1,
+            "pool": "force",
+            "variablePoints": true
+          },
+          "hideInFreeAction": true
+        }
       },
       {
         "type": "contextualNote",
@@ -34160,6 +34283,25 @@ const SW5E_ARCHETYPES = [
           "dieSize": 12,
           "damageType": "psychic",
           "doublesOnCrit": true
+        },
+        "delegateWeaponScope": "unarmed",
+        "ownTurnOnly": true,
+        "triggerScope": "any",
+        "damageRider": {
+          "isExtraAttackSequence": true,
+          "hideInFreeAction": false,
+          "triggerHitCount": 3,
+          "maxFollowUps": 3,
+          "escalatingDice": [
+            "1d12",
+            "2d12",
+            "3d12"
+          ],
+          "escalatingFocusCosts": [
+            1,
+            2,
+            3
+          ]
         }
       }
     ],
@@ -34662,7 +34804,16 @@ const SW5E_ARCHETYPES = [
             "durationSpec": {
               "anchor": "endOfTargetNextTurn"
             },
-            "note": "Hinder (forgo 2 Sneak Attack dice): target makes a Constitution saving throw (DC {dcDEX}) or gains 1 slowed level until the end of its next turn and has disadvantage on its first Dexterity saving throw before the end of its next turn."
+            "note": "Hinder (forgo 2 Sneak Attack dice): target makes a Constitution saving throw (DC {dcDEX}) or gains 1 slowed level until the end of its next turn and has disadvantage on its first Dexterity saving throw before the end of its next turn.",
+            "targetDebuff": {
+              "saveDisadvantage": true,
+              "saveAbilities": [
+                "Dexterity"
+              ],
+              "durationSpec": {
+                "anchor": "endOfTargetNextTurn"
+              }
+            }
           },
           {
             "timing": "onHit",
@@ -35273,6 +35424,7 @@ const SW5E_ARCHETYPES = [
         "triggerEvent": "onDamage",
         "triggerScope": "weapon",
         "attackerOnly": true,
+        "maxRangeFeet": 60,
         "weaponRider": {
           "phase": "onHit",
           "weaponScope": "finesseOrRanged"
@@ -36688,6 +36840,7 @@ const SW5E_ARCHETYPES = [
         "triggerEvent": "onDamage",
         "triggerScope": "weapon",
         "attackerOnly": true,
+        "ownTurnOnly": true,
         "weaponRider": {
           "phase": "onHit",
           "weaponScope": "finesseOrRanged"
@@ -36754,6 +36907,7 @@ const SW5E_ARCHETYPES = [
         "triggerEvent": "onDamage",
         "triggerScope": "weapon",
         "attackerOnly": true,
+        "ownTurnOnly": true,
         "weaponRider": {
           "phase": "onHit",
           "weaponScope": "finesseOrRanged"
@@ -36781,6 +36935,14 @@ const SW5E_ARCHETYPES = [
             "durationSpec": {
               "anchor": "endOfOwnNextTurn"
             },
+            "nextAttackMod": {
+              "target": "targetNextAttack",
+              "mode": "disadvantage",
+              "condition": "first attack roll against you each turn",
+              "durationSpec": {
+                "anchor": "endOfSourceNextTurn"
+              }
+            },
             "note": "Mobile Step (forgo 2 Sneak Attack dice): target makes a Strength saving throw (DC {dcCHA}; Huge or larger creatures automatically succeed); on a failed save, push it back 5 feet, immediately move into the vacated space without provoking opportunity attacks, and it has disadvantage on the first attack roll it makes against you each turn until the end of your next turn (Master of Dance)."
           },
           {
@@ -36796,6 +36958,14 @@ const SW5E_ARCHETYPES = [
             "doublesOnCrit": false,
             "durationSpec": {
               "anchor": "endOfOwnNextTurn"
+            },
+            "nextAttackMod": {
+              "target": "targetNextAttack",
+              "mode": "disadvantage",
+              "condition": "first attack roll against you each turn",
+              "durationSpec": {
+                "anchor": "endOfSourceNextTurn"
+              }
             },
             "note": "Offensive Step (forgo 2 Sneak Attack dice): choose another creature you can see within your reach to make a Dexterity saving throw (DC {dcCHA}); on a failed save, roll two Sneak Attack dice (2d6) for weapon-type damage, and it has disadvantage on the first attack roll it makes against you each turn until the end of your next turn (Master of Dance)."
           }
@@ -44176,7 +44346,7 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "damage": {
           "formula": "{quarryDie}",
-          "damageType": "weapon",
+          "damageType": "same",
           "kind": "damage",
           "doublesOnCrit": true,
           "scaling": {
@@ -44206,7 +44376,14 @@ const SW5E_ARCHETYPES = [
             ]
           }
         },
-        "triggerEvent": "onDamage"
+        "triggerEvent": "onDamage",
+        "triggerScope": "companionTurret",
+        "attackerOnly": true,
+        "damageRider": {
+          "requiresQuarry": true,
+          "sourceActor": "companion",
+          "hideInFreeAction": true
+        }
       },
       {
         "type": "contextualNote",
@@ -46506,6 +46683,14 @@ const SW5E_ARCHETYPES = [
         "summary": "Once per round, when you hit your Ranger's Quarry with a tech attack or it fails a saving throw against a damaging tech power you cast, deal +{quarryDie} additional damage of the same type as the tech power.",
         "when": {
           "minLevel": 3
+        },
+        "damageRider": {
+          "requiresQuarry": true,
+          "powerDelivery": [
+            "attack",
+            "save"
+          ],
+          "hideInFreeAction": true
         }
       },
       {
@@ -47001,7 +47186,9 @@ const SW5E_ARCHETYPES = [
         },
         "resolutionKind": "targeted",
         "targetScope": "hostile",
+        "attackerOnly": true,
         "triggerEvent": "onDamage",
+        "triggerScope": "any",
         "triggerDamageTypes": [
           "ion"
         ],
@@ -47505,7 +47692,9 @@ const SW5E_ARCHETYPES = [
         },
         "resolutionKind": "targeted",
         "targetScope": "hostile",
+        "attackerOnly": true,
         "triggerEvent": "onDamage",
+        "triggerScope": "any",
         "triggerDamageTypes": [
           "ion"
         ],
@@ -49401,6 +49590,14 @@ const SW5E_ARCHETYPES = [
           "pool": "resource",
           "resourceId": "living_current",
           "amount": 1
+        },
+        "triggerScope": "any",
+        "ownTurnOnly": true,
+        "damageRider": {
+          "firstDamageOnTurn": true,
+          "requiresDamagedSinceLastTurn": true,
+          "extraFlatPrompt": "halfDamageTaken",
+          "hideInFreeAction": true
         }
       },
       {
@@ -50184,6 +50381,7 @@ const SW5E_ARCHETYPES = [
         "targetScope": "self",
         "delegateTo": "move",
         "triggerEvent": "onDamage",
+        "triggerScope": "any",
         "attackerOnly": true,
         "maxRangeFeet": 5
       },
@@ -50203,6 +50401,8 @@ const SW5E_ARCHETYPES = [
         "targetScope": "hostile",
         "delegateTo": "weaponAttack",
         "triggerEvent": "onDamage",
+        "triggerScope": "any",
+        "ownTurnOnly": true,
         "attackerOnly": true,
         "damage": {
           "formula": "1{kineticCombatDie}",
@@ -50231,6 +50431,12 @@ const SW5E_ARCHETYPES = [
               }
             ]
           }
+        },
+        "damageRider": {
+          "isExtraAttackSequence": true,
+          "triggerHitCount": 2,
+          "replacesWeaponDie": true,
+          "hideInFreeAction": false
         }
       },
       {
@@ -50279,6 +50485,8 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "targeted",
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
+        "triggerScope": "any",
+        "ownTurnOnly": true,
         "save": {
           "ability": "Constitution",
           "dcFormula": "{forceDC}",
@@ -52063,6 +52271,7 @@ const SW5E_ARCHETYPES = [
           "necrotic"
         ],
         "attackerOnly": true,
+        "ownTurnOnly": true,
         "triggerScope": "forcePower"
       },
       {
@@ -52100,6 +52309,7 @@ const SW5E_ARCHETYPES = [
         "targetScope": "self",
         "triggerEvent": "onDamage",
         "attackerOnly": true,
+        "ownTurnOnly": true,
         "triggerScope": "forcePower"
       },
       {
@@ -53298,6 +53508,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "targeted",
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
+        "triggerScope": "any",
         "damage": {
           "formula": "1{kineticCombatDie}",
           "damageType": "force",
@@ -53317,7 +53528,20 @@ const SW5E_ARCHETYPES = [
             ]
           }
         },
-        "attackerOnly": true
+        "attackerOnly": true,
+        "damageRider": {
+          "damageTypeChoices": [
+            "force",
+            "lightning",
+            "necrotic",
+            "psychic"
+          ],
+          "triggerSources": [
+            "Force-Empowered Detonators",
+            "Force-Empowered Self: Double Strike"
+          ],
+          "hideInFreeAction": true
+        }
       },
       {
         "type": "actionUpgrade",
@@ -53608,6 +53832,7 @@ const SW5E_ARCHETYPES = [
         "delegateTo": "weaponAttack",
         "delegateWeaponScope": "melee",
         "triggerEvent": "onDamage",
+        "triggerScope": "any",
         "cost": {
           "pool": "resource",
           "resourceId": "twin_saber_throw",
@@ -53654,6 +53879,14 @@ const SW5E_ARCHETYPES = [
             "consumesWeaponAmmo": false,
             "rangeFeet": 30
           }
+        },
+        "damageRider": {
+          "isExtraAttackSequence": true,
+          "requiresForceblade": true,
+          "maxRangeFeet": 30,
+          "replacesWeaponDie": true,
+          "consumesBonusAction": true,
+          "hideInFreeAction": true
         }
       },
       {
@@ -54027,6 +54260,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "targeted",
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
+        "triggerScope": "any",
         "triggerDamageTypes": [
           "lightning"
         ],
@@ -54082,6 +54316,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "targeted",
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
+        "triggerScope": "any",
         "triggerDamageTypes": [
           "lightning"
         ],
@@ -54125,6 +54360,7 @@ const SW5E_ARCHETYPES = [
         "type": "actionGrant",
         "zone": "special",
         "name": "Voltaic Discharge",
+        "cadence": "unlimited",
         "durationSpec": {
           "anchor": "startOfSourceNextTurn"
         },
@@ -54135,6 +54371,7 @@ const SW5E_ARCHETYPES = [
         "resolutionKind": "targeted",
         "targetScope": "hostile",
         "triggerEvent": "onDamage",
+        "triggerScope": "any",
         "triggerDamageTypes": [
           "lightning"
         ],

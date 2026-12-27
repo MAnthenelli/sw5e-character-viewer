@@ -3913,8 +3913,33 @@ const _gmInitModalState = {
   appliedTriggers: new Map(),
   targetSelectionByTriggerId: new Map(),
   lastRollsById: new Map(),
-  spendInspirationById: new Set()
+  spendInspirationById: new Set(),
+  consumableBonusIdsById: new Map()
 };
+
+function _gmInitGetCrbSelectionMap(onlyIds = null) {
+  const out = new Map();
+  const filterSet = Array.isArray(onlyIds) ? new Set(onlyIds) : null;
+  for (const [cid, idSet] of _gmInitModalState.consumableBonusIdsById.entries()) {
+    if (filterSet && !filterSet.has(cid)) continue;
+    const arr = idSet instanceof Set ? Array.from(idSet).filter(Boolean) : [];
+    if (arr.length) out.set(cid, arr);
+  }
+  return out;
+}
+
+function _gmInitClearConsumedCrbs(consumedList) {
+  if (!Array.isArray(consumedList)) return;
+  for (const rec of consumedList) {
+    if (!rec || !rec.combatantId) continue;
+    const set = _gmInitModalState.consumableBonusIdsById.get(rec.combatantId);
+    if (!set) continue;
+    for (const item of (Array.isArray(rec.consumed) ? rec.consumed : [])) {
+      if (item && item.id) set.delete(String(item.id));
+    }
+    if (!set.size) _gmInitModalState.consumableBonusIdsById.delete(rec.combatantId);
+  }
+}
 
 const _gmWaveDeployNotices = {};
 
@@ -4027,11 +4052,20 @@ function _gmCollectInitiativeModalRows(enc, surpriseRuleMode) {
   for (const c of combatants) {
     if (!c || c.squadId || c.defeated || c.staged) continue;
     const wantInspire = _gmInitModalState.spendInspirationById.has(c.id);
+    const selCrbSet = _gmInitModalState.consumableBonusIdsById.get(c.id);
+    const selCrbIds = selCrbSet ? Array.from(selCrbSet) : [];
     const initProfile = typeof resolveGmCombatantInitiativeProfile === "function"
-      ? resolveGmCombatantInitiativeProfile(c, { encounter: enc, surpriseRuleMode, spendInspiration: wantInspire })
-      : { mod: Number(c.initiativeMod) || 0, totalDisplay: _gmFormatSignedInitMod(Number(c.initiativeMod) || 0), rollMode: "normal", dice: [], minRollFloor: 0, noSurprise: false, canSpendInspiration: false, spendInspiration: false };
+      ? resolveGmCombatantInitiativeProfile(c, { encounter: enc, surpriseRuleMode, spendInspiration: wantInspire, selectedConsumableBonusIds: selCrbIds })
+      : { mod: Number(c.initiativeMod) || 0, totalDisplay: _gmFormatSignedInitMod(Number(c.initiativeMod) || 0), rollMode: "normal", dice: [], minRollFloor: 0, noSurprise: false, canSpendInspiration: false, spendInspiration: false, consumableRollBonuses: [], selectedConsumableBonusIds: [] };
     if (wantInspire && !initProfile.canSpendInspiration) {
       _gmInitModalState.spendInspirationById.delete(c.id);
+    }
+    if (selCrbSet && selCrbSet.size) {
+      const validIds = new Set((Array.isArray(initProfile.consumableRollBonuses) ? initProfile.consumableRollBonuses : []).map(it => String(it.id || "")));
+      for (const id of Array.from(selCrbSet)) {
+        if (!validIds.has(id)) selCrbSet.delete(id);
+      }
+      if (!selCrbSet.size) _gmInitModalState.consumableBonusIdsById.delete(c.id);
     }
     rows.push({
       kind: "combatant",
@@ -4117,13 +4151,16 @@ function _gmCommitStartCombatFromModal(opts = {}) {
   const enc = typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null;
   if (!enc) return null;
   const spendInspirationIds = Array.from(_gmInitModalState.spendInspirationById);
+  const crbSelectionMap = _gmInitGetCrbSelectionMap();
   const startOpts = Object.assign({}, opts);
   if (spendInspirationIds.length) startOpts.spendInspirationIds = spendInspirationIds;
+  if (crbSelectionMap.size) startOpts.consumableBonusIdsByCombatant = crbSelectionMap;
   const res = typeof startGmEncounterTurnOrder === "function"
     ? startGmEncounterTurnOrder(startOpts)
     : null;
   if (res && res.ok) {
     _gmInitModalState.spendInspirationById.clear();
+    _gmInitModalState.consumableBonusIdsById.clear();
     delete _gmPrepPreviewTurnKeyByEncounter[enc.id];
     if (typeof clearGmStageViewOverride === "function") clearGmStageViewOverride();
     _gmInspectedTurnKey = res.turnEntry?.turnKey || null;
@@ -4263,9 +4300,15 @@ function renderGmInitiativeModal() {
     className: "gmSecondaryBtn"
   }, "Roll NPCs");
   rollNpcsBtn.addEventListener("click", () => {
-    const res = typeof bulkRollGmNpcInitiatives === "function" ? bulkRollGmNpcInitiatives() : null;
+    const consumableBonusIdsByCombatant = _gmInitGetCrbSelectionMap();
+    const res = typeof bulkRollGmNpcInitiatives === "function"
+      ? bulkRollGmNpcInitiatives({ consumableBonusIdsByCombatant })
+      : null;
     if (res && Array.isArray(res.rolls)) {
       for (const r of res.rolls) _gmInitModalState.lastRollsById.set(r.id, r);
+    }
+    if (res && Array.isArray(res.consumedConsumableBonuses)) {
+      _gmInitClearConsumedCrbs(res.consumedConsumableBonuses);
     }
     renderGmInitiativeModal();
     renderGmWorkspace();
@@ -4278,14 +4321,18 @@ function renderGmInitiativeModal() {
   }, "Roll All");
   rollAllBtn.addEventListener("click", () => {
     const spendInspirationIds = Array.from(_gmInitModalState.spendInspirationById);
+    const consumableBonusIdsByCombatant = _gmInitGetCrbSelectionMap();
     const res = typeof bulkRollGmInitiatives === "function"
-      ? bulkRollGmInitiatives({ scope: "all", spendInspirationIds })
+      ? bulkRollGmInitiatives({ scope: "all", spendInspirationIds, consumableBonusIdsByCombatant })
       : null;
     if (res && Array.isArray(res.rolls)) {
       for (const r of res.rolls) _gmInitModalState.lastRollsById.set(r.id, r);
     }
     if (res && Array.isArray(res.spentInspirationIds)) {
       for (const sid of res.spentInspirationIds) _gmInitModalState.spendInspirationById.delete(sid);
+    }
+    if (res && Array.isArray(res.consumedConsumableBonuses)) {
+      _gmInitClearConsumedCrbs(res.consumedConsumableBonuses);
     }
     renderGmInitiativeModal();
     renderGmWorkspace();
@@ -4597,6 +4644,41 @@ function renderGmInitiativeModal() {
       stateControls.push(inspBtn);
     }
 
+    if (row.kind === "combatant" && Array.isArray(p.consumableRollBonuses) && p.consumableRollBonuses.length) {
+      const selSet = _gmInitModalState.consumableBonusIdsById.get(row.id) || new Set();
+      for (const crb of p.consumableRollBonuses) {
+        if (!crb || !crb.id) continue;
+        const crbId = String(crb.id);
+        const isInc = selSet.has(crbId);
+        const crbTitle = crb.label || crb.effectName || "Bonus";
+        const bonusTxt = crb.bonusDisplay ? (" (" + crb.bonusDisplay + ")") : "";
+        const btnText = (isInc ? "Included: " : "Include ") + crbTitle + bonusTxt;
+        const crbBtn = _gmUiEl("button", {
+          type: "button",
+          className: "gmInitStateBtn" + (isInc ? " is-inspired" : ""),
+          "data-gm-init-crb-id": crbId,
+          "data-init-crb-combatant": row.id,
+          "aria-pressed": String(isInc),
+          "aria-label": (isInc ? "Included " : "Include ") + crbTitle + bonusTxt + (crb.endsPowerOnUse ? " — ends Concentration on use" : "")
+        }, btnText);
+        crbBtn.addEventListener("click", () => {
+          let cur = _gmInitModalState.consumableBonusIdsById.get(row.id);
+          if (!cur) {
+            cur = new Set();
+            _gmInitModalState.consumableBonusIdsById.set(row.id, cur);
+          }
+          if (cur.has(crbId)) {
+            cur.delete(crbId);
+            if (!cur.size) _gmInitModalState.consumableBonusIdsById.delete(row.id);
+          } else {
+            cur.add(crbId);
+          }
+          renderGmInitiativeModal();
+        });
+        stateControls.push(crbBtn);
+      }
+    }
+
     const rollInput = _gmUiEl("input", {
       type: "number",
       className: "gmInitInput",
@@ -4627,14 +4709,18 @@ function renderGmInitiativeModal() {
     }, "Roll");
     rowRollBtn.addEventListener("click", () => {
       const spendInspirationIds = _gmInitModalState.spendInspirationById.has(row.id) ? [row.id] : [];
+      const consumableBonusIdsByCombatant = _gmInitGetCrbSelectionMap([row.id]);
       const res = typeof bulkRollGmInitiatives === "function"
-        ? bulkRollGmInitiatives({ scope: "ids", ids: [row.id], mode: "all", spendInspirationIds })
+        ? bulkRollGmInitiatives({ scope: "ids", ids: [row.id], mode: "all", spendInspirationIds, consumableBonusIdsByCombatant })
         : null;
       if (res && Array.isArray(res.rolls) && res.rolls[0]) {
         _gmInitModalState.lastRollsById.set(row.id, res.rolls[0]);
       }
       if (res && Array.isArray(res.spentInspirationIds)) {
         for (const sid of res.spentInspirationIds) _gmInitModalState.spendInspirationById.delete(sid);
+      }
+      if (res && Array.isArray(res.consumedConsumableBonuses)) {
+        _gmInitClearConsumedCrbs(res.consumedConsumableBonuses);
       }
       renderGmInitiativeModal();
       renderGmWorkspace();
@@ -4725,6 +4811,7 @@ function openGmInitiativeModal(triggerEl = null) {
     _gmInitModalState.targetSelectionByTriggerId.clear();
     _gmInitModalState.lastRollsById.clear();
     _gmInitModalState.spendInspirationById.clear();
+    _gmInitModalState.consumableBonusIdsById.clear();
   }
   renderGmInitiativeModal();
   if (typeof dlg.showModal === "function" && !dlg.open) {

@@ -1102,6 +1102,17 @@ function startGmEncounterPure(encounter, opts = {}) {
    if (_gmSpendCombatantInspirationInDraft(c, opts)) spentInspirationIds.push(c.id);
   }
  }
+ const consumedConsumableBonuses = [];
+ if (opts._applyConsumableBonusSpend && opts.consumableBonusIdsByCombatant) {
+  const crbMap = _gmNormalizeConsumableBonusIdsMap(opts.consumableBonusIdsByCombatant);
+  for (const c of (Array.isArray(next.combatants) ? next.combatants : [])) {
+   if (!c || c.staged || c.defeated) continue;
+   const ids = crbMap.get(c.id);
+   if (!ids || !ids.length) continue;
+   const crbRec = _gmConsumeCombatantCrbsInDraft(c, ids, opts);
+   if (crbRec) consumedConsumableBonuses.push(crbRec);
+  }
+ }
  const rechargedInitiativePools = _gmRechargeInitiativePoolsInDraft(next);
  if (opts.syncInspect !== false) {
   next.inspectingCombatantId = _resolveDefaultInspectId(next, targetEntry.turnKey);
@@ -1127,6 +1138,7 @@ function startGmEncounterPure(encounter, opts = {}) {
   economyResets,
   rechargedInitiativePools,
   spentInspirationIds,
+  consumedConsumableBonuses,
   expiredEffects: [],
   expiredConditions: [],
   endTriggers: [],
@@ -1482,7 +1494,8 @@ function startGmEncounterTurnOrder(opts = {}) {
    rollResult = rollGmInitiativesPure(working, Object.assign({}, opts, {
     scope: "all",
     mode: "unrolled",
-    _applyInspirationSpend: true
+    _applyInspirationSpend: true,
+    _applyConsumableBonusSpend: true
    }));
    if (rollResult && rollResult.encounter) working = rollResult.encounter;
   }
@@ -1491,9 +1504,17 @@ function startGmEncounterTurnOrder(opts = {}) {
    ? Array.from(opts.spendInspirationIds)
    : (Array.isArray(opts.spendInspirationIds) ? opts.spendInspirationIds : []);
   const remainingInspIds = rawInspIds.filter(id => !alreadySpent.has(id));
+  const alreadyConsumedCrbById = new Set((Array.isArray(rollResult?.consumedConsumableBonuses) ? rollResult.consumedConsumableBonuses : []).map(r => r.combatantId));
+  const rawCrbMap = _gmNormalizeConsumableBonusIdsMap(opts.consumableBonusIdsByCombatant);
+  const remainingCrbMap = new Map();
+  for (const [cid, ids] of rawCrbMap.entries()) {
+   if (!alreadyConsumedCrbById.has(cid) && ids.length) remainingCrbMap.set(cid, ids);
+  }
   result = startGmEncounterPure(working, Object.assign({}, opts, {
    spendInspirationIds: remainingInspIds,
-   _applyInspirationSpend: true
+   _applyInspirationSpend: true,
+   consumableBonusIdsByCombatant: remainingCrbMap,
+   _applyConsumableBonusSpend: true
   }));
   if (result && rollResult) {
    result.rolledCount = rollResult.rolledCount || 0;
@@ -1502,6 +1523,10 @@ function startGmEncounterTurnOrder(opts = {}) {
     ...alreadySpent,
     ...(Array.isArray(result.spentInspirationIds) ? result.spentInspirationIds : [])
    ]));
+   result.consumedConsumableBonuses = [
+    ...(Array.isArray(rollResult.consumedConsumableBonuses) ? rollResult.consumedConsumableBonuses : []),
+    ...(Array.isArray(result.consumedConsumableBonuses) ? result.consumedConsumableBonuses : [])
+   ];
   }
   return result.encounter;
  }, opts);
@@ -5684,6 +5709,8 @@ function rollGmInitiativesPure(encounter, opts = {}) {
   ? opts.spendInspirationIds
   : new Set((Array.isArray(opts.spendInspirationIds) ? opts.spendInspirationIds : []).map(x => String(x || "").trim()).filter(Boolean));
  const spentInspirationIds = [];
+ const crbMap = _gmNormalizeConsumableBonusIdsMap(opts.consumableBonusIdsByCombatant);
+ const consumedConsumableBonuses = [];
  const surpriseRuleMode = _gmResolveSurpriseRuleMode(next, opts);
  const rollDie = sides => Math.max(1, Math.min(sides, Math.floor(rng() * sides) + 1));
  const squads = Array.isArray(next.squads) ? next.squads : [];
@@ -5767,16 +5794,25 @@ function rollGmInitiativesPure(encounter, opts = {}) {
   if (scope === "ids" && !idSet.has(c.id)) continue;
   if (mode === "unrolled" && c.initiative !== null && c.initiative !== undefined) continue;
   const wantInspire = inspireSet.has(c.id);
+  const selCrbIds = crbMap.get(c.id) || [];
   const initProfile = resolveGmCombatantInitiativeProfile(c, {
    encounter: next,
    surpriseRuleMode,
-   spendInspiration: wantInspire
+   spendInspiration: wantInspire,
+   selectedConsumableBonusIds: selCrbIds
   });
   const entry = rollForProfile("combatant", c.id, c.name, initProfile);
   if (initProfile.spendInspiration) {
    entry.spentInspiration = true;
    if (opts._applyInspirationSpend && _gmSpendCombatantInspirationInDraft(c, opts)) {
     spentInspirationIds.push(c.id);
+   }
+  }
+  if (Array.isArray(initProfile.selectedConsumableBonusIds) && initProfile.selectedConsumableBonusIds.length) {
+   entry.consumedConsumableBonusIds = initProfile.selectedConsumableBonusIds.slice();
+   if (opts._applyConsumableBonusSpend) {
+    const crbRec = _gmConsumeCombatantCrbsInDraft(c, initProfile.selectedConsumableBonusIds, opts);
+    if (crbRec) consumedConsumableBonuses.push(crbRec);
    }
   }
   c.initiative = entry.total;
@@ -5786,7 +5822,8 @@ function rollGmInitiativesPure(encounter, opts = {}) {
   encounter: next,
   rolledCount: rolls.length,
   rolls,
-  spentInspirationIds
+  spentInspirationIds,
+  consumedConsumableBonuses
  };
 }
 function rollGmNpcInitiativesPure(encounter, opts = {}) {
@@ -5814,13 +5851,13 @@ function bulkRollGmInitiatives(opts = {}) {
   });
   mode = (hasUnrolledSquad || hasUnrolledSolo) ? "unrolled" : "all";
  }
- const preview = rollGmInitiativesPure(enc, Object.assign({}, opts, { scope, mode, _applyInspirationSpend: false }));
+ const preview = rollGmInitiativesPure(enc, Object.assign({}, opts, { scope, mode, _applyInspirationSpend: false, _applyConsumableBonusSpend: false }));
  if (!preview.rolledCount) return preview;
  const defaultLabel = scope === "npcs" ? "Roll NPC initiative" : "Roll initiative";
  let committed = preview;
  transactGmEncounter(opts.label || defaultLabel, draft => {
-  // Apply rolled values and atomically spend Inspiration inside the transaction so preSlotSnapshots captures inspiration=true
-  committed = Object.assign({}, preview, { encounter: draft, spentInspirationIds: [] });
+  // Apply rolled values and atomically spend Inspiration + CRBs inside the transaction so preSlotSnapshots captures pre-spend state
+  committed = Object.assign({}, preview, { encounter: draft, spentInspirationIds: [], consumedConsumableBonuses: [] });
   const squads = Array.isArray(draft.squads) ? draft.squads : [];
   const combatants = Array.isArray(draft.combatants) ? draft.combatants : [];
   for (const r of preview.rolls) {
@@ -5836,6 +5873,10 @@ function bulkRollGmInitiatives(opts = {}) {
      c.initiative = r.total;
      if (r.spentInspiration && _gmSpendCombatantInspirationInDraft(c, opts)) {
       committed.spentInspirationIds.push(c.id);
+     }
+     if (Array.isArray(r.consumedConsumableBonusIds) && r.consumedConsumableBonusIds.length) {
+      const crbRec = _gmConsumeCombatantCrbsInDraft(c, r.consumedConsumableBonusIds, opts);
+      if (crbRec) committed.consumedConsumableBonuses.push(crbRec);
      }
     }
    }
@@ -16629,6 +16670,122 @@ function grantGmExtraAction(combatantId, opts = {}) {
   }, opts);
   return result;
 }
+function _gmResolvePotentAptitudeInfo(actorCombatant, opts = {}) {
+  if (!actorCombatant || typeof actorCombatant !== "object") return null;
+  const evalCtx = opts.evalCtx || buildGmActorEvalContext(actorCombatant);
+  const profile = evalCtx?.profile || null;
+  const session = evalCtx?.session || null;
+  if (!profile || !session || typeof characterResources !== "function") return null;
+  const paRes = characterResources(profile, session).find(r => r && r.id === "potentAptitude");
+  if (!paRes) return null;
+  const traits = typeof characterTraits === "function" ? characterTraits(profile, session) : {};
+  const paLvl = traits.isEngineer && typeof multiclassScaledLevel === "function"
+    ? multiclassScaledLevel(profile, session, "Engineer", "Potent Aptitude")
+    : (profile.level || 1);
+  const paStep = traits.isEngineer && paLvl > 0 && typeof classRecord === "function"
+    ? (classRecord("Engineer")?.levelChanges?.[String(Math.min(20, paLvl))] || {})
+    : {};
+  const paDie = String(paStep["Potent Aptitude"] || "d4");
+  return {
+    profile,
+    session,
+    max: Math.max(1, Math.trunc(Number(paRes.max) || 2)),
+    remaining: Math.max(0, Math.trunc(Number(paRes.value) || 0)),
+    dieSize: paDie
+  };
+}
+function grantGmPotentAptitudeToAllyPure(encounter, actorId, targetCombatantId, opts = {}) {
+  const next = opts._inPlace ? encounter : _gmEngineClone(encounter || {});
+  const combatants = Array.isArray(next?.combatants) ? next.combatants : [];
+  const actor = combatants.find(c => c && c.id === actorId) || null;
+  if (!actor) return { ok: false, reason: "actor-not-found", encounter: next };
+  const paInfo = _gmResolvePotentAptitudeInfo(actor, opts);
+  if (!paInfo) return { ok: false, reason: "potent-aptitude-unavailable", encounter: next };
+  if (paInfo.remaining <= 0 && opts.force !== true) {
+    return { ok: false, reason: "no-uses-remaining", encounter: next };
+  }
+  let bonusActionSpent = false;
+  if (next.started && opts.spendBonusAction !== false && typeof spendGmTurnSlotPure === "function") {
+    const gate = typeof canGmUseActionZone === "function"
+      ? canGmUseActionZone(actor, "bonus", { force: opts.force === true, encounter: next })
+      : { allowed: true };
+    if (!gate.allowed && opts.force !== true) {
+      return { ok: false, reason: gate.reason || "bonus-action-unavailable", encounter: next };
+    }
+    const spendRes = spendGmTurnSlotPure(next, actorId, "bonus", { _inPlace: true, force: opts.force === true });
+    if (spendRes && spendRes.ok) bonusActionSpent = true;
+  }
+  const actorAuthSess = _gmResolveAuthoritativeCombatantSession(actor, opts);
+  if (actorAuthSess) {
+    if (!actorAuthSess.spent || typeof actorAuthSess.spent !== "object") actorAuthSess.spent = {};
+    actorAuthSess.spent.potentAptitude = Math.min(paInfo.max, (Number(actorAuthSess.spent.potentAptitude) || 0) + 1);
+  }
+  const cleanTargetId = String(targetCombatantId || "").trim();
+  let targetCombatant = null;
+  let grantedEffect = null;
+  if (cleanTargetId && cleanTargetId !== "__external__") {
+    const rawTarget = combatants.find(c => c && c.id === cleanTargetId && c.id !== actor.id && !c.defeated && !c.staged) || null;
+    if (!rawTarget) return { ok: false, reason: "target-not-found", encounter: next };
+    if (!isGmSameSide(actor, rawTarget)) return { ok: false, reason: "target-not-ally", encounter: next };
+    targetCombatant = rawTarget;
+    let targetSess = _gmResolveAuthoritativeCombatantSession(targetCombatant, opts);
+    if (!targetSess) {
+      if (!targetCombatant.session || typeof targetCombatant.session !== "object") targetCombatant.session = {};
+      targetSess = targetCombatant.session;
+    }
+    if (typeof applyConsumableRollBonusEffectPure === "function") {
+      const appRes = applyConsumableRollBonusEffectPure(targetSess, "Potent Aptitude", {
+        dieSize: paInfo.dieSize,
+        source: { kind: "classFeature", name: "Potent Aptitude", className: "Engineer" }
+      });
+      grantedEffect = appRes?.entry || null;
+    }
+  }
+  return {
+    ok: true,
+    encounter: next,
+    actorId: actor.id,
+    actorName: actor.name || actor.id,
+    targetCombatantId: targetCombatant ? targetCombatant.id : "",
+    targetName: targetCombatant ? (targetCombatant.name || targetCombatant.id) : "Other ally",
+    dieSize: paInfo.dieSize,
+    remainingUses: Math.max(0, paInfo.remaining - 1),
+    maxUses: paInfo.max,
+    bonusActionSpent,
+    grantedEffect
+  };
+}
+function grantGmPotentAptitudeToAlly(actorId, targetCombatantId, opts = {}) {
+  const enc = _gmEngineResolveEncounter(opts.encounterId || null);
+  if (!enc || typeof transactGmEncounter !== "function") return null;
+  const actor = (Array.isArray(enc.combatants) ? enc.combatants : []).find(c => c && c.id === actorId);
+  if (!actor) return { ok: false, reason: "actor-not-found" };
+  const paInfo = _gmResolvePotentAptitudeInfo(actor, opts);
+  if (!paInfo) return { ok: false, reason: "potent-aptitude-unavailable" };
+  if (paInfo.remaining <= 0 && opts.force !== true) return { ok: false, reason: "no-uses-remaining" };
+  if (enc.started && opts.spendBonusAction !== false && typeof canGmUseActionZone === "function") {
+    const gate = canGmUseActionZone(actor, "bonus", { force: opts.force === true, encounter: enc });
+    if (!gate.allowed && opts.force !== true) {
+      return { ok: false, reason: gate.reason || "bonus-action-unavailable" };
+    }
+  }
+  const cleanTargetId = String(targetCombatantId || "").trim();
+  const targetObj = (cleanTargetId && cleanTargetId !== "__external__")
+    ? (enc.combatants || []).find(c => c && c.id === cleanTargetId && c.id !== actor.id && !c.defeated && !c.staged)
+    : null;
+  if (targetObj && !isGmSameSide(actor, targetObj)) {
+    return { ok: false, reason: "target-not-ally" };
+  }
+  const label = opts.label || (targetObj
+    ? ("Potent Aptitude (" + targetObj.name + " · " + paInfo.dieSize + ")")
+    : ("Potent Aptitude (" + paInfo.dieSize + " to an ally)"));
+  let result = null;
+  transactGmEncounter(label, draft => {
+    result = grantGmPotentAptitudeToAllyPure(draft, actorId, targetCombatantId, Object.assign({}, opts, { _inPlace: true }));
+    return result.encounter;
+  }, opts);
+  return result;
+}
 /* ============================================================================
  * Pass 7.17q — Guided Target Resolution Completeness:
  *   1. Data-Driven Ready Target Defensive/Interrupt Reactions
@@ -20329,6 +20486,7 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
   const replaceAttackRiders = Array.isArray(weaponRiders.replaceAttack) ? weaponRiders.replaceAttack : [];
   const modalAttackOptions = Array.isArray(spec.modalAttackOptions) ? spec.modalAttackOptions : [];
   const step0Triggers = Array.isArray(ev.step0Triggers) ? ev.step0Triggers : [];
+  const hasConsumableRollBonuses = Boolean(st.hasConsumableRollBonuses);
   const hasPreAttackChoices = Boolean(
     showMaBranchPicker ||
     hasMultiFireModes ||
@@ -20336,6 +20494,7 @@ function buildGmActionResolutionFlowModel(encounter, evalState, modalState = {})
     replaceAttackRiders.length > 0 ||
     modalAttackOptions.length > 0 ||
     step0Triggers.length > 0 ||
+    hasConsumableRollBonuses ||
     squadMemberCount > 1
   );
   const isTargetAutoLocked = Boolean(
@@ -20780,6 +20939,61 @@ function _gmParseInitiativeBonusDie(rawEntry) {
   } catch {}
   return null;
 }
+function _gmNormalizeConsumableBonusIdsMap(raw) {
+  const out = new Map();
+  if (!raw) return out;
+  const entries = raw instanceof Map
+    ? Array.from(raw.entries())
+    : (typeof raw === "object" ? Object.entries(raw) : []);
+  for (const [cid, val] of entries) {
+    const key = String(cid || "").trim();
+    if (!key || !val) continue;
+    const arr = val instanceof Set ? Array.from(val) : (Array.isArray(val) ? val : []);
+    const clean = arr.map(x => String(x || "").trim()).filter(Boolean);
+    if (clean.length) out.set(key, clean);
+  }
+  return out;
+}
+function _gmResolveAuthoritativeCombatantSession(combatant, opts = {}) {
+  if (!combatant || typeof combatant !== "object") return null;
+  if (String(combatant.kind || "").trim().toLowerCase() === "linked-pc" && typeof resolveCombatantActor === "function") {
+    const actor = resolveCombatantActor(combatant, opts);
+    if (actor?.slot?.character?.session) return actor.slot.character.session;
+  }
+  if (combatant.detachedActor?.session) return combatant.detachedActor.session;
+  if (combatant.session && typeof combatant.session === "object") return combatant.session;
+  return null;
+}
+function _gmConsumeCombatantCrbsInDraft(combatant, itemIds, opts = {}) {
+  if (!combatant || typeof combatant !== "object") return null;
+  const ids = (itemIds instanceof Set ? Array.from(itemIds) : (Array.isArray(itemIds) ? itemIds : []))
+    .map(x => String(x || "").trim())
+    .filter(Boolean);
+  if (!ids.length) return null;
+  if (typeof consumeConsumableRollBonusesPure !== "function") return null;
+  const evalCtx = opts.evalCtx || buildGmActorEvalContext(combatant);
+  const profile = evalCtx?.profile || null;
+  const authSess = _gmResolveAuthoritativeCombatantSession(combatant, opts);
+  if (!authSess) return null;
+  const idSet = new Set(ids);
+  const eligible = typeof resolveConsumableRollBonuses === "function"
+    ? (resolveConsumableRollBonuses(profile || {}, authSess, { domain: opts.domain || "initiative" })?.eligible || [])
+    : [];
+  const selectedItems = eligible.filter(it => it && it.id && idSet.has(String(it.id)));
+  const targets = selectedItems.length ? selectedItems : ids;
+  const res = consumeConsumableRollBonusesPure(authSess, targets, { profile });
+  if (!res || !res.ok || !(res.consumedCount > 0)) return null;
+  const consumed = selectedItems.length
+    ? selectedItems.map(it => ({ id: it.id, label: it.label || it.effectName || "Bonus", effectName: it.effectName || it.label || "", bonusDisplay: it.bonusDisplay || "" }))
+    : (Array.isArray(res.receipt?.removedEffects) ? res.receipt.removedEffects.map(r => ({ id: r.entry?.id || "", label: r.entry?.name || "Bonus", effectName: r.entry?.name || "", bonusDisplay: "" })) : []);
+  return {
+    combatantId: combatant.id,
+    combatantName: combatant.name || combatant.id,
+    consumed,
+    endedConcentration: Array.isArray(res.receipt?.endedConcentrations) ? res.receipt.endedConcentrations : [],
+    summary: res.summary || ""
+  };
+}
 function _gmSpendCombatantInspirationInDraft(combatant, opts = {}) {
   if (!combatant || typeof combatant !== "object") return false;
   if (String(combatant.kind || "").trim().toLowerCase() !== "linked-pc") return false;
@@ -20829,6 +21043,9 @@ function resolveGmCombatantInitiativeProfile(combatant, opts = {}) {
       disadvantageSources: [],
       canSpendInspiration: false,
       spendInspiration: false,
+      consumableRollBonuses: [],
+      selectedConsumableBonusIds: [],
+      selectedConsumableBonuses: [],
       dice: [],
       bonusDiceTokens: [],
       minRollFloor: 0,
@@ -20849,15 +21066,30 @@ function resolveGmCombatantInitiativeProfile(combatant, opts = {}) {
   const initEff = (profile && typeof resolveInitiativeEffects === "function")
     ? resolveInitiativeEffects(profile, session)
     : { bonus: 0, advantage: false, advantageSources: [], proficiency: false, halfProficiency: false, abilityAdds: [], abilityOverrides: [], dice: [], notes: [], sources: [] };
+  const rawSelCrb = opts.selectedConsumableBonusIds;
+  const selCrbIds = rawSelCrb instanceof Set
+    ? Array.from(rawSelCrb).map(x => String(x || "").trim()).filter(Boolean)
+    : (Array.isArray(rawSelCrb) ? rawSelCrb.map(x => String(x || "").trim()).filter(Boolean) : []);
   let math = null;
   if (profile && typeof projectInitiativeRollMath === "function") {
     math = projectInitiativeRollMath(profile, session, {
       surprised: Boolean(combatant.surprised && !noSurprise),
       ambushing: Boolean(combatant.ambushing),
       surpriseRuleMode,
-      spendInspiration: wantSpendInspiration
+      spendInspiration: wantSpendInspiration,
+      selectedConsumableBonusIds: selCrbIds
     });
   }
+  const crbEligible = Array.isArray(math?.consumableRollBonuses)
+    ? math.consumableRollBonuses.slice()
+    : (typeof resolveConsumableRollBonuses === "function"
+      ? (resolveConsumableRollBonuses(profile || {}, session, { domain: "initiative" })?.eligible || [])
+      : []);
+  const selCrbIdSet = new Set(selCrbIds);
+  const selectedCrb = Array.isArray(math?.selectedConsumableBonuses)
+    ? math.selectedConsumableBonuses.slice()
+    : crbEligible.filter(it => it && it.id && selCrbIdSet.has(String(it.id)));
+  const selectedCrbIds = selectedCrb.map(it => String(it.id));
   let mod = fallbackMod;
   let ability = math?.ability || "Dexterity";
   let formulaRule = math?.formulaRule || "Dexterity";
@@ -20951,22 +21183,50 @@ function resolveGmCombatantInitiativeProfile(combatant, opts = {}) {
       : (rollMode === "disadvantage"
         ? ("Disadvantage (" + disadvantageSources.join(", ") + ")")
         : "Normal roll"));
+  if (!isFullCharacter && selectedCrb.length && typeof computeSelectedConsumableRollBonuses === "function") {
+    const crbCalc = computeSelectedConsumableRollBonuses(selectedCrb);
+    mod += Math.trunc(Number(crbCalc.flatBonus) || 0);
+  }
+  const selectedCrbNames = new Set(
+    selectedCrb.flatMap(it => [String(it?.label || "").trim().toLowerCase(), String(it?.effectName || "").trim().toLowerCase()]).filter(Boolean)
+  );
+  const _isCrbDiceEntry = rawEntry => {
+    const srcName = (rawEntry && typeof rawEntry === "object")
+      ? String(rawEntry.source || rawEntry.label || "").trim()
+      : "";
+    if (srcName && selectedCrbNames.has(srcName.toLowerCase())) return true;
+    if (srcName && typeof resolveConsumableRollBonusSpec === "function") {
+      const sp = resolveConsumableRollBonusSpec(srcName);
+      if (sp) return true;
+    }
+    return false;
+  };
   const rawDiceSource = (Array.isArray(math?.bonusDice) && math.bonusDice.length)
     ? math.bonusDice
     : (Array.isArray(initEff.dice) ? initEff.dice : []);
+  // M8p.31f: Never roll virtual dice for Consumable Roll Bonuses (tabletop dice stay in bonusDiceTokens/totalDisplay only)
   const dice = rawDiceSource
+    .filter(d => !_isCrbDiceEntry(d))
     .map(_gmParseInitiativeBonusDie)
     .filter(Boolean);
-  const bonusDiceTokens = Array.isArray(math?.bonusDiceTokens) && math.bonusDiceTokens.length
+  let bonusDiceTokens = Array.isArray(math?.bonusDiceTokens) && math.bonusDiceTokens.length
     ? math.bonusDiceTokens.slice()
     : dice.map(d => (d.neg ? "\u2212" : "+") + d.formula);
+  if (!isFullCharacter && selectedCrb.length) {
+    for (const it of selectedCrb) {
+      if (it?.dieFormula) {
+        const tok = String(it.dieFormula).trim().replace(/^([^+\-\u2212])/, "+$1");
+        if (!bonusDiceTokens.includes(tok)) bonusDiceTokens.push(tok);
+      }
+    }
+  }
   const totalDisplay = (math && isFullCharacter && math.totalDisplay)
     ? math.totalDisplay
     : fmtFallback(mod, bonusDiceTokens);
   if (!isFullCharacter && bonusDiceTokens.length) {
-    const dieRuleParts = dice.map(d => d.formula);
+    const dieRuleParts = bonusDiceTokens.map(t => String(t).replace(/^[+\-\u2212]/, ""));
     formulaRule = [formulaRule, ...dieRuleParts].join(" + ");
-    formulaEq = [fmtFallback(mod, []), ...dice.map(d => " + " + d.formula)].join("");
+    formulaEq = [fmtFallback(mod, []), ...bonusDiceTokens.map(t => " " + (t.startsWith("\u2212") ? "\u2212 " + t.slice(1) : "+ " + t.replace(/^\+/, "")))].join("");
   }
   const canInspire = Boolean(isLinkedPc && isFullCharacter && (math ? math.canSpendInspiration : (canSpendInspiration(profile, session))));
   const spendInspiration = Boolean(wantSpendInspiration && canInspire);
@@ -20985,6 +21245,9 @@ function resolveGmCombatantInitiativeProfile(combatant, opts = {}) {
     disadvantageSources,
     canSpendInspiration: canInspire,
     spendInspiration,
+    consumableRollBonuses: crbEligible,
+    selectedConsumableBonusIds: selectedCrbIds,
+    selectedConsumableBonuses: selectedCrb,
     dice,
     bonusDiceTokens,
     minRollFloor,

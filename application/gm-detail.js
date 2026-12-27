@@ -2935,7 +2935,14 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
         row.removeAttribute("data-gm-cap-hidden");
       }
 
-      const wantsUseBtn = Boolean(dispatchCap.showUseBtn && !dispatchCap.hideRow && !isAttackForgoRow && !isExtraActionRow);
+      const isPotentAptitudeRow = Boolean(
+        zoneName === "bonus" &&
+        cleanTitleCanon === "potent aptitude" &&
+        gateCombatant &&
+        typeof _gmResolvePotentAptitudeInfo === "function" &&
+        _gmResolvePotentAptitudeInfo(gateCombatant, { evalCtx: gateEvalCtx })
+      );
+      const wantsUseBtn = Boolean(dispatchCap.showUseBtn && !dispatchCap.hideRow && !isAttackForgoRow && !isExtraActionRow && !isPotentAptitudeRow);
       const existingUseBtn = row.querySelector(".gmTargetTriggerBtn");
       if (!wantsUseBtn) {
         if (existingUseBtn) existingUseBtn.remove();
@@ -3339,7 +3346,24 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
             btn.removeAttribute("data-gm-slot-hidden");
             btn.removeAttribute("title");
           }
-          if (isExtraActionRow && typeof grantGmExtraAction === "function" && gateActorId) {
+          if (isPotentAptitudeRow && typeof grantGmPotentAptitudeToAlly === "function" && gateActorId) {
+            rightCol.__gmPotentAptitudeCtx = { encounter, gateActorId, gateActorName, gateCombatant, gateEvalCtx };
+            if (rightCol.dataset.gmPotentAptitudeBound !== "1") {
+              rightCol.dataset.gmPotentAptitudeBound = "1";
+              rightCol.addEventListener("click", ev => {
+                const targetBtn = ev.target && typeof ev.target.closest === "function"
+                  ? ev.target.closest("button:not(.gmTargetTriggerBtn)")
+                  : null;
+                if (!targetBtn || !rightCol.contains(targetBtn) || targetBtn.disabled) return;
+                const pctx = rightCol.__gmPotentAptitudeCtx;
+                if (!pctx || !pctx.gateActorId) return;
+                ev.preventDefault();
+                ev.stopPropagation();
+                ev.stopImmediatePropagation();
+                openGmPotentAptitudeGrantModal(pctx, targetBtn);
+              }, true);
+            }
+          } else if (isExtraActionRow && typeof grantGmExtraAction === "function" && gateActorId) {
             rightCol.__gmExtraActionCtx = { gateActorId, gateActorName };
             if (rightCol.dataset.gmExtraActionBound !== "1") {
               rightCol.dataset.gmExtraActionBound = "1";
@@ -7767,6 +7791,65 @@ if(act?.summary)kids.push(_gmDetEl("span",{className:"gmModalPrepareRiderSummary
 return _gmDetEl("div",{className:"gmModalPrepareRiderGroup","data-gm-upgrade-choice-block":pKey},kids);
 }
 
+function openGmPotentAptitudeGrantModal(ctx, triggerEl = null) {
+  const enc = (typeof getActiveGmEncounter === "function" ? getActiveGmEncounter() : null) || ctx?.encounter || null;
+  if (!enc || !ctx?.gateActorId) return null;
+  const actor = (Array.isArray(enc.combatants) ? enc.combatants : []).find(c => c && c.id === ctx.gateActorId) || ctx.gateCombatant || null;
+  if (!actor) return null;
+  const paInfo = typeof _gmResolvePotentAptitudeInfo === "function"
+    ? _gmResolvePotentAptitudeInfo(actor, { evalCtx: ctx.gateEvalCtx })
+    : null;
+  if (!paInfo) return null;
+  const paDie = paInfo.dieSize || "d4";
+  const eligibleAllies = (Array.isArray(enc.combatants) ? enc.combatants : []).filter(c =>
+    c && c.id !== actor.id && !c.defeated && !c.staged && isGmSameSide(actor, c)
+  );
+  const { dialog, form, body, note, confirm } = createModalFrame("Potent Aptitude", triggerEl, { size: "compact" });
+  dialog.dataset.modalKind = "gmPotentAptitudeGrant";
+  note("Choose one allied creature other than yourself within 60 feet to gain one unrolled Potent Aptitude die (" + paDie + ", 10 minutes; max 1 per creature).");
+  const targetOptions = [
+    ...eligibleAllies.map(c => ({
+      value: String(c.id),
+      label: c.name || c.id,
+      sublabel: paDie + " · " + ((c.side === "party" || c.side === "ally") ? "Ally" : "Allied combatant")
+    })),
+    { value: "__external__", label: "Other ally", sublabel: paDie + " · External creature (60 ft)" }
+  ];
+  let selectedTarget = targetOptions[0].value;
+  const chipGrp = createChoiceChipGroup({
+    options: targetOptions.map(o => o.value),
+    selected: [selectedTarget],
+    multi: false,
+    getLabel: v => targetOptions.find(o => o.value === v)?.label || v,
+    getSummary: v => targetOptions.find(o => o.value === v)?.sublabel || "",
+    onToggle: optVal => {
+      selectedTarget = String(optVal || "__external__");
+      chipGrp.sync([selectedTarget]);
+    }
+  });
+  chipGrp.element.dataset.gmPotentAptitudeRecipients = "true";
+  body.append(chipGrp.element);
+  confirm.textContent = "Grant " + paDie;
+  form.addEventListener("submit", submitEv => {
+    submitEv.preventDefault();
+    dialog.close();
+    const res = typeof grantGmPotentAptitudeToAlly === "function"
+      ? grantGmPotentAptitudeToAlly(actor.id, selectedTarget === "__external__" ? "" : selectedTarget, { encounterId: enc.id })
+      : null;
+    if (res && res.ok) {
+      if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+      else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+      if (typeof _syncHostTopBarAndFeedback === "function") {
+        _syncHostTopBarAndFeedback("Granted Potent Aptitude (" + res.dieSize + ") to " + res.targetName + ".");
+      }
+    } else if (res && !res.ok && typeof _syncHostTopBarAndFeedback === "function") {
+      _syncHostTopBarAndFeedback(res.reason || "Unable to grant Potent Aptitude.");
+    }
+  });
+  dialog.showModal();
+  return dialog;
+}
+
 function _gmDetCreateTargetPickerState(encounter, actorId, actionSpec, opts = {}) {
   const spec = actionSpec && typeof actionSpec === "object" ? actionSpec : {};
   const actionInput = opts.actionInput && typeof opts.actionInput === "object"
@@ -7979,6 +8062,8 @@ function _gmDetCreateTargetPickerState(encounter, actorId, actionSpec, opts = {}
     riderSpendAmounts: {},
     selectedDamageRiderKeys: [],
     damageRiderOptionsByKey: {},
+    selectedConsumableBonusIds: Array.isArray(opts.selectedConsumableBonusIds) ? opts.selectedConsumableBonusIds.slice() : [],
+    committedConsumableBonuses: null,
     includeKill: false,
     selectedTradeoffKeys: Array.isArray(opts.selectedTradeoffKeys) ? opts.selectedTradeoffKeys.slice() : [],
     selectedDoubleRollKeys: Array.isArray(opts.selectedDoubleRollKeys) ? opts.selectedDoubleRollKeys.slice() : [],
@@ -8356,6 +8441,8 @@ function _gmDetSwitchModalToMultiattackSubAction(st, liveEnc, subAction, stepKey
   st.riderSpendAmounts = {};
   st.selectedDamageRiderKeys = [];
   st.damageRiderOptionsByKey = {};
+  st.selectedConsumableBonusIds = [];
+  st.committedConsumableBonuses = null;
   st.includeKill = false;
   st.selectedTradeoffKeys = [];
   st.selectedDoubleRollKeys = [];
@@ -8683,6 +8770,7 @@ function openGmActionResolutionModal(actorId, actionSpec = {}, opts = {}) {
       }
       if (curPanel.lastOutcome) {
         curPanel.lastOutcome = null;
+        curPanel.committedConsumableBonuses = null;
         curPanel.activeStep = "";
       }
       if (typeof document !== "undefined") {
@@ -9127,6 +9215,12 @@ function renderGmTargetResolutionOutcome(result, opts = {}) {
   }
   if (!summaryBits.length && result.effectResult?.appliedToIds?.length) {
     summaryBits.push("Linked " + result.effectResult.effectName + " to " + result.effectResult.appliedToIds.length + " target(s).");
+  }
+  const crbReceipt = result.consumedConsumableBonuses || null;
+  if (crbReceipt && Array.isArray(crbReceipt.consumed) && crbReceipt.consumed.length) {
+    const names = crbReceipt.consumed.map(it => (it.label || it.effectName || "Bonus") + (it.bonusDisplay ? (" (" + it.bonusDisplay + ")") : ""));
+    const concEnded = Array.isArray(crbReceipt.endedConcentration) && crbReceipt.endedConcentration.length > 0;
+    summaryBits.push("Consumed: " + names.join(", ") + (concEnded ? " · Concentration ended" : ""));
   }
 
   const children = [];
@@ -11607,15 +11701,54 @@ function _renderGmActionResolutionModalInner(encounter = null) {
   const requiresRollDecision = ev ? Boolean(ev.requiresRollDecision) : (isAttackStep || isSaveStep);
   const saveForHalf = Boolean(guided?.step2?.roll?.saveForHalf ?? spec.saveForHalf ?? isSaveStep);
 
-  const liveAttackBonus = (roll?.attackBonus !== null && roll?.attackBonus !== undefined)
+  const actorCrbRes = (isAttackStep && actorEvalCtx?.profile && actorEvalCtx?.session)
+    ? resolveConsumableRollBonuses(actorEvalCtx.profile, actorEvalCtx.session, { domain: "attack" })
+    : { eligible: [] };
+  const eligibleCrbs = Array.isArray(actorCrbRes?.eligible) ? actorCrbRes.eligible : [];
+  const eligibleCrbIdSet = new Set(eligibleCrbs.map(it => String(it?.id || "")).filter(Boolean));
+  st.selectedConsumableBonusIds = (Array.isArray(st.selectedConsumableBonusIds) ? st.selectedConsumableBonusIds : [])
+    .map(id => String(id || "").trim())
+    .filter(id => id && eligibleCrbIdSet.has(id));
+  const selectedCrbIdSet = new Set(st.selectedConsumableBonusIds);
+  const selectedCrbs = eligibleCrbs.filter(it => it && it.id && selectedCrbIdSet.has(String(it.id)));
+  const crbCalc = selectedCrbs.length
+    ? computeSelectedConsumableRollBonuses(selectedCrbs)
+    : { flatBonus: 0, bonusDice: [], summaryLabel: "" };
+
+  const baseLiveAttackBonus = (roll?.attackBonus !== null && roll?.attackBonus !== undefined)
     ? roll.attackBonus
     : spec.attackBonus;
-  const liveAttackDisplay = String(
+  const liveAttackBonus = (baseLiveAttackBonus !== null && baseLiveAttackBonus !== undefined)
+    ? (Math.trunc(Number(baseLiveAttackBonus)) + Math.trunc(Number(crbCalc.flatBonus) || 0))
+    : baseLiveAttackBonus;
+  const baseLiveAttackDisplay = String(
     roll?.attackBonusDisplay ||
     guided?.step1?.attack?.display ||
     spec.attackBonusDisplay ||
-    (liveAttackBonus !== null && liveAttackBonus !== undefined ? _gmDetSigned(liveAttackBonus) : "")
+    (baseLiveAttackBonus !== null && baseLiveAttackBonus !== undefined ? _gmDetSigned(baseLiveAttackBonus) : "")
   ).trim();
+  const structuredAttackDice = Array.isArray(roll?.attackBonusDice) && roll.attackBonusDice.length
+    ? roll.attackBonusDice
+    : (Array.isArray(spec.attackBonusDice) ? spec.attackBonusDice : []);
+  const baseAttackDiceTokens = structuredAttackDice.map(d => {
+    const raw = (d && typeof d === "object")
+      ? (d.formula || d.die || "")
+      : String(d || "");
+    const clean = String(raw || "").trim().replace(/\s+/g, "").replace(/^-/, "\u2212");
+    if (!clean) return "";
+    return /^[+\u2212]/.test(clean) ? clean : ("+" + clean);
+  }).filter(Boolean);
+  const mergedAttackDiceTokens = baseAttackDiceTokens.slice();
+  for (const d of (Array.isArray(crbCalc.bonusDice) ? crbCalc.bonusDice : [])) {
+    const clean = String(d || "").trim().replace(/^-/, "\u2212");
+    if (!clean) continue;
+    mergedAttackDiceTokens.push(/^[+\u2212]/.test(clean) ? clean : ("+" + clean));
+  }
+  const liveAttackDisplay = (liveAttackBonus !== null && liveAttackBonus !== undefined)
+    ? (selectedCrbs.length > 0
+        ? formatToHitDisplay(liveAttackBonus, mergedAttackDiceTokens)
+        : (baseLiveAttackDisplay || formatToHitDisplay(liveAttackBonus, [])))
+    : "";
 
   // Header readout
   const readoutBits = [];
@@ -11724,6 +11857,7 @@ function _renderGmActionResolutionModalInner(encounter = null) {
         isFollowUpAttack: Boolean(st.isFollowUpAttack),
         followUpDepth: Math.max(0, Math.trunc(Number(st.followUpDepth) || 0)),
         followUpContext: st.followUpContext || null,
+        hasConsumableRollBonuses: eligibleCrbs.length > 0,
         isEnhancedShotOverride: (st.isEnhancedShotOverride === true || st.isEnhancedShotOverride === false) ? st.isEnhancedShotOverride : null
       })
     : {
@@ -12776,6 +12910,86 @@ function _renderGmActionResolutionModalInner(encounter = null) {
         "data-gm-enhanced-shot-cue": "true"
       }, flow.enhancedShotStatus.label || "Enhanced shot — bypasses resistance/immunity to non-enhanced damage")
     : null;
+  let step0CrbEl = null;
+  if (isAttackStep && eligibleCrbs.length > 0) {
+    const crbRows = eligibleCrbs.map(item => {
+      const itemId = String(item.id || "");
+      const isIncluded = selectedCrbIdSet.has(itemId);
+      const titleText = item.label || item.effectName || "Bonus";
+      const titleBtn = _gmDetEl("button", {
+        type: "button",
+        className: "ruleLink weaponRiderTitle"
+      }, titleText);
+      titleBtn.addEventListener("click", ev => {
+        const src = item.source || { kind: item.isPower ? "power" : "feature", name: item.specEffectName || titleText };
+        if (openRuleElement(src, ev.currentTarget, { profile: actorEvalCtx?.profile, session: actorEvalCtx?.session })) return;
+        showInfo(titleText, [["Bonus", item.bonusDisplay || ""]], item.condition || (item.endsPowerOnUse ? "Ends Concentration on use." : "Consumed on use."));
+      });
+      const headChildren = [titleBtn];
+      if (isIncluded) {
+        headChildren.push(_gmDetEl("span", { className: "weaponRiderStatePill is-included" }, "Included"));
+      }
+      if (item.bonusDisplay) {
+        headChildren.push(_gmDetEl("span", { className: "weaponRiderCost" }, item.bonusDisplay));
+      }
+      const cues = [];
+      if (item.endsPowerOnUse) cues.push("Ends Concentration on use");
+      if (item.condition) cues.push(item.condition);
+      if (!cues.length && item.consumeOnUse) cues.push("Consumed on use");
+      const lbl = isIncluded ? "Included" : "Include";
+      const toggleBtn = _gmDetEl("button", {
+        type: "button",
+        className: "weaponRiderActionBtn is-toggle" + (isIncluded ? " is-included" : ""),
+        "data-gm-consumable-bonus-id": itemId,
+        "aria-pressed": String(isIncluded),
+        "aria-label": lbl + " " + titleText + (item.bonusDisplay ? (" (" + item.bonusDisplay + ")") : "")
+      }, lbl);
+      toggleBtn.addEventListener("click", () => {
+        if (selectedCrbIdSet.has(itemId)) {
+          st.selectedConsumableBonusIds = st.selectedConsumableBonusIds.filter(x => x !== itemId);
+        } else {
+          st.selectedConsumableBonusIds = st.selectedConsumableBonusIds.concat([itemId]);
+        }
+        rerenderModal();
+      });
+      return _gmDetEl("div", {
+        className: "weaponRiderRow" + (isIncluded ? " is-included" : ""),
+        "data-gm-consumable-bonus-row": itemId
+      }, [
+        _gmDetEl("div", { className: "weaponRiderMain" }, [
+          _gmDetEl("div", { className: "weaponRiderHead" }, headChildren),
+          _gmDetEl("div", { className: "weaponRiderSummary" }, cues.join(" · "))
+        ]),
+        _gmDetEl("div", { className: "weaponRiderActions" }, [toggleBtn])
+      ]);
+    });
+    const crbSectionChildren = [
+      _gmDetEl("div", {
+        className: "weaponRiderGroup",
+        "data-rider-group": "consumableRollBonuses"
+      }, [
+        _gmDetEl("div", { className: "weaponRiderSubhead" }, "Consumable Roll Bonuses"),
+        _gmDetEl("div", { className: "weaponRiderList" }, crbRows)
+      ])
+    ];
+    if (selectedCrbs.length > 0 && !(flow.riderModifiers?.hasModifiers) && liveAttackDisplay) {
+      crbSectionChildren.push(_gmDetEl("div", {
+        id: "gmModalPrepareRiderSummary",
+        className: "gmModalPrepareRiderSummary",
+        "data-gm-prepare-rider-summary": "true",
+        "aria-live": "polite"
+      }, [
+        _gmDetEl("span", { className: "gmTargetFieldLabel" }, "Live preview"),
+        _gmDetEl("strong", { className: "gmModalPrepareRiderSummaryText" }, liveAttackDisplay + " to hit")
+      ]));
+    }
+    step0CrbEl = _gmDetEl("section", {
+      id: "gmModalConsumableBonuses",
+      className: "weaponRiderSection",
+      "aria-label": "Consumable roll bonuses"
+    }, crbSectionChildren);
+  }
+
   const isAttackOrSaveFirst = Boolean(isRuleBacked && (isAttackStep || isSaveStep));
   if (flow.activeStep === "prepare") {
     bodySections.push(_gmDetEl("section", {
@@ -12798,6 +13012,7 @@ function _renderGmActionResolutionModalInner(encounter = null) {
       enhancedShotCueEl,
       step0FireModeEl,
       step0RidersEl,
+      step0CrbEl,
       resourceBlockerEl,
       step0TriggerEl
     ]));
@@ -15605,6 +15820,34 @@ function _renderGmActionResolutionModalInner(encounter = null) {
       }
     }
 
+    let committedCrbReceipt = null;
+    const selCrbItemsForCommit = isAttackStep && Array.isArray(selectedCrbs) && selectedCrbs.length
+      ? selectedCrbs.slice()
+      : [];
+    if (selCrbItemsForCommit.length > 0) {
+      const prevCrbMutator = typeof actorSpend.castMutator === "function" ? actorSpend.castMutator : null;
+      actorSpend.castMutator = (actorSess, castProfile) => {
+        let mut = prevCrbMutator ? Boolean(prevCrbMutator(actorSess, castProfile)) : false;
+        const cRes = consumeConsumableRollBonusesPure(actorSess, selCrbItemsForCommit, {
+          profile: castProfile
+        });
+        if (cRes && cRes.ok && cRes.consumedCount > 0) {
+          committedCrbReceipt = {
+            consumed: selCrbItemsForCommit.map(it => ({
+              id: it.id,
+              label: it.label || it.effectName || "Bonus",
+              effectName: it.effectName || it.label || "",
+              bonusDisplay: it.bonusDisplay || ""
+            })),
+            endedConcentration: Array.isArray(cRes.receipt?.endedConcentrations) ? cRes.receipt.endedConcentrations : [],
+            summary: cRes.summary || ""
+          };
+          mut = true;
+        }
+        return mut;
+      };
+    }
+
     if (liveSpec.sourceKind === "consumable" && liveSpec.consumableSpend?.itemId) {
       actorSpend.consumableSpend = Object.assign({}, liveSpec.consumableSpend);
     }
@@ -15692,6 +15935,8 @@ function _renderGmActionResolutionModalInner(encounter = null) {
           + (followUpActivationRes.spend?.bonusAction ? " (Bonus Action)" : "");
         st.lastOutcome = null;
         st.lastMissNote = "";
+        st.selectedConsumableBonusIds = [];
+        st.committedConsumableBonuses = null;
         st.selectedPostRiderKeys = [];
         st.riderSpendAmounts = {};
         st.includeKill = false;
@@ -15726,8 +15971,13 @@ function _renderGmActionResolutionModalInner(encounter = null) {
         st.followUpCommittedTx = false;
       }
       const saveResolutionMeta = _gmBuildSaveResolutionMeta(st, liveEnc, actionSpec, liveGuided, actorSpend);
-      st.lastOutcome = saveResolutionMeta ? Object.assign({}, res, { saveResolutionMeta }) : res;
+      const outcomeExtra = {};
+      if (saveResolutionMeta) outcomeExtra.saveResolutionMeta = saveResolutionMeta;
+      if (committedCrbReceipt) outcomeExtra.consumedConsumableBonuses = committedCrbReceipt;
+      st.committedConsumableBonuses = committedCrbReceipt;
+      st.lastOutcome = Object.keys(outcomeExtra).length ? Object.assign({}, res, outcomeExtra) : res;
       st.activeStep = "outcome";
+      st.selectedConsumableBonusIds = [];
       st.selectedPostRiderKeys = [];
       st.riderSpendAmounts = {};
       st.includeKill = false;

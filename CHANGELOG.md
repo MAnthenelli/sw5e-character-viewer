@@ -1,5 +1,11 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (v2532 -> v2533) — v2533 (2026-12-27)
+
+- Corrected object-identity deduplicated actionGrant counts in docs/research/legacy-grant-retrofit-census.md (1,308 non-statblock, 963 statblocks, 2,271 total, 38 contestedCheck, 40 strict-empty targeted, 98 strict-inert utility).
+- Removed stale ephemeral /working_dir/ path on line 4 of docs/research/legacy-grant-retrofit-census.md.
+- Synced docs/pass-history.md (trimmed v2530 row <= 650 chars, added v2533 hotfix row), docs/pass-schedule.md, sw.js, and application/state.js to v2533.
+
 ## Audit Hotfix (v2526 -> v2527) — v2527 (2026-12-27)
 
 - Restored flowState.stagedConsumableBonusIds on Back breadcrumb rollback in openWeaponAttackImpl() (rollbackToStep('prepare')) to match Undo parity and preserved staged CRBs across save-only Burst preview.

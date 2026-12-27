@@ -1182,7 +1182,7 @@ if (!cc || typeof cc !== "object") return "";
 return [
 cc.onFailEndEffect ? ("Ends " + cc.onFailEndEffect) : "",
 cc.onFailCondition ? ("Applies " + cc.onFailCondition) : "",
-cc.onFailEffect || "",
+(typeof cc.onFailEffect === "object" && cc.onFailEffect ? String(cc.onFailEffect.name || cc.onFailEffect.note || "").trim() : (cc.onFailEffect || "")),
 cc.cooldownNote ? ("Cooldown: " + cc.cooldownNote) : ""
 ].filter(Boolean).join(" · ");
 }
@@ -3861,10 +3861,15 @@ details: () => _openItemInfoLazy(item.name, item),
 }
 }
 
+function _findStandaloneContestedCheckGrant(r, z) {
+const es = Array.isArray(r) ? r : (r?.effects || []), nz = z ? String(z).toLowerCase() : "", ok = e => Boolean(e?.type === "actionGrant" && e.contestedCheck && !e.weaponRider);
+return (nz && es.find(e => ok(e) && (String(e.zone || "").toLowerCase() === nz || (nz === "action" && e.zone === "replace-attack")))) || es.find(ok) || null;
+}
+function _endCTog(n, p, x) { return () => update("Ended " + n, (next, prof) => removeMatchingSessionEffects(next, x ? [n, x] : [n], { reason: "end", profile: prof || p })); }
 function renderManeuverActions(profile, session, ctx) {
 const c0 = _resolveActionsRenderContext(profile, session, ctx);
 if (!c0) return;
-const { zones: { action, bonus, reaction, freeTarget }, spent, blocked, canReactNow, classLevels } = c0;
+const { zones: { action, bonus, reaction, freeTarget }, spent, blocked, canReactNow, classLevels, hasEffect } = c0;
 const _schLvl = classLevels.scholar;
 const activeManeuvers = Array.isArray(session.maneuvers) ? session.maneuvers : (profile.maneuvers || []);
 if (activeManeuvers.length) {
@@ -3926,9 +3931,11 @@ const infoMeta = [
 ...(saveFull ? [["Save DC", "DC " + resolved.saveDC + " " + saveFull]] : []),
 ...(resolved.rule?.prerequisite ? [["Prerequisite", resolved.rule.prerequisite]] : [])
 ];
-actionEntry(targetCol, manTitle, subText, {
-use: (sup.qty > 0 || sup.splashFighterD4Max > 0 || hasAnyFreeD4) ? event => {
+const manContestedAg = _findStandaloneContestedCheckGrant(resolved.rule, slot), mCTog = manContestedAg?.toggleEffect?.name || "", mCAct = Boolean(mCTog && hasEffect(mCTog));
+actionEntry(targetCol, manTitle, (mCAct ? "Active · " : "") + subText, {
+use: mCAct ? _endCTog(mCTog, profile) : ((sup.qty > 0 || sup.splashFighterD4Max > 0 || hasAnyFreeD4) ? event => {
 const baseName = resolved.rule?.name || resolved.displayName;
+if (manContestedAg) return openCheckRollModal(null, { contestedGrant: manContestedAg, name: resolved.displayName, source: { kind: "maneuver", name: baseName }, trigger: event?.currentTarget || null, profile, session, zone: slot === "replace-attack" ? "action" : slot, freeD4Fallback, freeD4Source, sup });
 const spec = SELF_STATE_MANEUVERS[normalizeName(baseName)];
 const needsRoll = (spec && (
 spec.kind === "rolledEffect"
@@ -3948,11 +3955,13 @@ update(prefix + resolved.displayName, (next, prof) => {
 applyManeuverState(next, prof, baseName, 1, true, freeArg);
 });
 }
-} : null,
-useLabel: freeD4Fallback ? (freeD4Source === "splashFighter" ? "Use d4" : "Free d4") : undefined,
-resourceExhausted: !hasAnyFreeD4 && (sup.qty > 0 ? sup.remaining <= 0 : sup.splashFighterD4Max > 0),
+} : null),
+...(mCTog ? { pressed: mCAct } : {}),
+useLabel: mCAct ? "End" : (freeD4Fallback ? (freeD4Source === "splashFighter" ? "Use d4" : "Free d4") : (manContestedAg ? "Contest" : undefined)),
+resourceExhausted: !mCAct && !hasAnyFreeD4 && (sup.qty > 0 ? sup.remaining <= 0 : sup.splashFighterD4Max > 0),
 bypassResources: _combatActionBypass(session, "maneuver", resolved.rule?.name || resolved.displayName, resolved.displayName, "resources"),
 disabled: (() => {
+if (mCAct) return false;
 const mBypassState = _combatActionBypass(session, "maneuver", resolved.rule?.name || resolved.displayName, resolved.displayName, "state");
 const mBypassRes = _combatActionBypass(session, "maneuver", resolved.rule?.name || resolved.displayName, resolved.displayName, "resources");
 return (!mBypassState && (blocked || (targetCol === reaction && !canReactNow))) || (!mBypassRes && !hasAnyFreeD4 && (sup.qty > 0 ? sup.remaining <= 0 : sup.splashFighterD4Max > 0));
@@ -3986,14 +3995,16 @@ for (const fName of activeForms) {
 const rule = lightsaberFormRule(fName);
 const canonName = rule?.name || fName;
 const mech = rule?.mechanics || {};
-const isInstantForm = rule?.durationSpec?.anchor === "instant";
-const active = !isInstantForm && hasEffect(canonName);
+const lfContestedAg = _findStandaloneContestedCheckGrant(rule, "bonus"), lfCTog = lfContestedAg?.toggleEffect?.name || "";
+const isInstantForm = !lfCTog && rule?.durationSpec?.anchor === "instant";
+const active = lfCTog ? hasEffect(lfCTog) : (!isInstantForm && hasEffect(canonName));
 const evalSummary = interp(mech.summary || "");
 const summaryText = active
 ? ("Active · " + (evalSummary || "Lightsaber form"))
 : (evalSummary ? "Adopt · " + evalSummary : "Bonus action · Adopt form");
 if (!(isInstantForm && _hasBonusDelegatedWeaponAttackGrant(rule))) actionEntry(bonus, canonName, summaryText, {
-use: isInstantForm
+use: lfContestedAg ? (active ? _endCTog(lfCTog || canonName, profile, canonName) : ev => openCheckRollModal(null, { contestedGrant: lfContestedAg, name: canonName, source: { kind: "lightsaberForm", name: canonName }, rule, trigger: ev?.currentTarget || null, profile, session, zone: "bonus" }))
+: (isInstantForm
 ? () => update("Adopted " + canonName + (evalSummary ? " · " + evalSummary : ""), next => {
 consumePlayerCombatSlotIfActive(next, profile, "bonus");
 })
@@ -4012,9 +4023,10 @@ source: { kind: "lightsaberForm", name: canonName },
 ...(Array.isArray(rule?.turnTriggers) && rule.turnTriggers.length ? { turnTriggers: rule.turnTriggers } : {})
 }));
 }
-}),
+})),
 ...(isInstantForm ? {} : { pressed: active }),
-disabled: blocked,
+...(lfContestedAg ? { useLabel: active ? "End" : "Contest" } : {}),
+disabled: active ? false : blocked,
 details: () => {
 const lfMeta = findActionGrantMeta(rule, "bonus");
 const lfCadence = formatCadenceLabel(lfMeta.cadence, lfMeta.rechargeMin);
@@ -4096,7 +4108,8 @@ if (reactionUpgraded) kind = "reaction";
 const targetCol = kind === "reaction" ? reaction : kind === "bonus" ? bonus : kind === "action" ? action : freeTarget;
 const optNorm = normalizeName(optName);
 const toggle = styleEffectToggles[optNorm];
-const pressed = toggle ? hasEffect(toggle[0]) : undefined;
+const coContestedAg = !toggle ? _findStandaloneContestedCheckGrant(rule, kind) : null, coCTog = coContestedAg?.toggleEffect?.name || "", coCAct = Boolean(coCTog && hasEffect(coCTog));
+const pressed = toggle ? hasEffect(toggle[0]) : (coCTog ? coCAct : undefined);
 const coKind = typeLabel === "Fighting Mastery" ? "fightingMastery" : "fightingStyle";
 const coBypassState = _combatActionBypass(session, coKind, optName, optName, "state");
 const coBypassRes = _combatActionBypass(session, coKind, optName, optName, "resources");
@@ -4138,6 +4151,7 @@ if (bp) coExtras.push(bp);
 if (!suppressPrimaryDelegatedBonus && !suppressRoutedFreeOpt && !suppressRoutedReactionOpt && !suppressRoutedBonusOpt) actionEntry(targetCol, optTitle, (pressed ? "Active · " : "") + choiceTag + evalSum, {
 use: toggle
 ? () => toggleNamedEffect(toggle[0], toggle[1], _pcZone(kind) ? { ...optEffectExtra, turnSlot: kind } : optEffectExtra)
+: (coContestedAg ? (coCAct ? _endCTog(coCTog, profile) : ev => openCheckRollModal(null, { contestedGrant: coContestedAg, name: coContestedAg.name || optName, source: { kind: coKind, name: optName }, rule, trigger: ev?.currentTarget || null, profile, session, zone: kind }))
 : (hasHideStdGrant ? (ev => openHideAttemptDialog({
 trigger: ev?.currentTarget || null,
 profile,
@@ -4145,12 +4159,12 @@ session,
 title: optName,
 zoneLabel: optTimingLabel,
 source: { kind: coKind, name: optName }
-})) : null),
-...(hasHideStdGrant ? { useLabel: "Hide" } : {}),
+})) : null)),
+...(coContestedAg ? { useLabel: coCAct ? "End" : "Contest" } : (hasHideStdGrant ? { useLabel: "Hide" } : {})),
 pressed,
 ...(coExtras.length ? { extras: coExtras } : {}),
-disabled: toggle
-? (kind === "reaction" ? ((!pressed && ((!coBypassState && !canReactNow) || !toggleEligible))) : ((!coBypassState && blocked) || (!pressed && !toggleEligible)))
+disabled: (toggle || coContestedAg)
+? (kind === "reaction" ? ((!pressed && ((!coBypassState && !canReactNow) || !toggleEligible))) : ((!pressed && ((!coBypassState && blocked) || !toggleEligible))))
 : (kind === "reaction" ? ((!coBypassState && !canReactNow) || !toggleEligible) : (kind === "bonus" || kind === "action") ? ((!coBypassState && blocked) || !toggleEligible) : false),
 details: () => {
 const rk = typeLabel === "Fighting Mastery" ? "fightingMastery" : "fightingStyle";
@@ -6101,9 +6115,11 @@ _openAllyToggleRecipientModal(title, "selfAndAllies", profile, session, ev?.curr
 }
 };
 }
+const isStandaloneContested = Boolean(ag.contestedCheck && !ag.weaponRider && !isMultiStdAction && !isSingleHideAction && !isPickNonProfSave);
+if (isStandaloneContested && (!isToggleEffect || !toggleActive)) useHandler = ev => { if (!itemBlockReason) openCheckRollModal(null, { contestedGrant: ag, name: title, source: agSrc, linkedRes: canSpend ? linkedRes : null, cost: ga.cost, trigger: ev?.currentTarget || null, profile, session, zone: effectiveZone }); };
 const hasTriggerChoices = Boolean(Array.isArray(ag.triggerChoices?.options) && ag.triggerChoices.options.length);
 const hasStandaloneSecondary = Boolean(!hasTriggerChoices && ag.secondaryTarget && typeof ag.secondaryTarget === "object");
-const isTriggerChoiceGrant = Boolean((hasTriggerChoices || hasStandaloneSecondary) && !isToggleEffect && !isToggleRage && !isMultiStdAction && !isSingleHideAction && !isPickNonProfSave);
+const isTriggerChoiceGrant = Boolean((hasTriggerChoices || hasStandaloneSecondary) && !isStandaloneContested && !isToggleEffect && !isToggleRage && !isMultiStdAction && !isSingleHideAction && !isPickNonProfSave);
 if (isTriggerChoiceGrant) {
 const tcCadence = String(ga.cost?.cadence || ag?.cadence || ga.cadence || "").trim();
 const tcKey = String(ga.id || normalizeName(ga.name || title)).trim();
@@ -6142,7 +6158,7 @@ if (bpPill) finalExtras = [...(Array.isArray(finalExtras) ? finalExtras : []), b
 const gaResourceExhausted = isGrantedActionResourceExhausted(ga, session);
 
 const pressedVal = (isFreeToggle || isResourceToggle) ? toggleActive : (isFreeSelfAndAlliesToggle ? Boolean(activeSelfAndAlliesEff) : (isPickNonProfSave ? Boolean(activePickSaveEff) : (linkedEff?.perTurnCharges ? isSurgeActive : undefined)));
-const baseUseLabelVal = _pairedDepLabel || (ga.fromDeployableId ? "Use" : ((isMultiStdAction || hasTriggerChoices) ? "Choose" : (hasStandaloneSecondary && isTriggerChoiceGrant ? "Use" : (isSingleHideAction && !canSpend ? "Hide" : ((isFreeToggle || isResourceToggle) ? (toggleActive ? "End" : "Activate") : (isFreeSelfAndAlliesToggle ? (activeSelfAndAlliesEff ? "End" : "Activate") : ((isSpendHitDie || isSpendHitDieClear) ? "Spend Hit Die" : ((isApplyTempHP || isRollTempExhaust) ? "Apply" : ((isRegainForce || isRollHeal || isOneShotSelfOrAllies || (canSpend && !linkedEff && !isSurgeActive)) ? "Use" : (canSpend && !isSurgeActive ? "Spend" : undefined))))))))));
+const baseUseLabelVal = _pairedDepLabel || (isStandaloneContested && (!isToggleEffect || !toggleActive) ? "Contest" : (ga.fromDeployableId ? "Use" : ((isMultiStdAction || hasTriggerChoices) ? "Choose" : (hasStandaloneSecondary && isTriggerChoiceGrant ? "Use" : (isSingleHideAction && !canSpend ? "Hide" : ((isFreeToggle || isResourceToggle) ? (toggleActive ? "End" : "Activate") : (isFreeSelfAndAlliesToggle ? (activeSelfAndAlliesEff ? "End" : "Activate") : ((isSpendHitDie || isSpendHitDieClear) ? "Spend Hit Die" : ((isApplyTempHP || isRollTempExhaust) ? "Apply" : ((isRegainForce || isRollHeal || isOneShotSelfOrAllies || (canSpend && !linkedEff && !isSurgeActive)) ? "Use" : (canSpend && !isSurgeActive ? "Spend" : undefined)))))))))));
 const useLabelVal = (ga.usingFallbackCost && ga.fallbackCost && !toggleActive && !isSurgeActive && baseUseLabelVal)
 ? _formatFallbackCostButtonLabel(ga.fallbackCost, baseUseLabelVal)
 : baseUseLabelVal;
@@ -6449,7 +6465,6 @@ next.spent[secondaryRes.id] = (next.spent[secondaryRes.id] || 0) + 1;
 _pcSpend(next, prof, String(ga?.zone || ag?.zone || "").toLowerCase());
 }
 
-let _actionGroupDialogTrigger = null;
 
 function openActionGroupDialog(group, optionSpecs, opts = {}) {
   if (typeof openActionGroupDialogImpl === "function") return openActionGroupDialogImpl(group, optionSpecs, opts);
@@ -6469,8 +6484,6 @@ grapple: "Attempt to grapple a creature within reach.",
 stabilize: "DC 10 Wisdom (Medicine) check to stabilize a dying creature."
 };
 
-function _agSlotExh(tr) { const row = tr?.closest?.(".swAction"); return row?.getAttribute("data-gm-slot-exhausted") === "true" ? (row.getAttribute("data-gm-slot-exhausted-reason") || "Action slot exhausted.") : ""; }
-function _agRefs() { const d = getElementById("actionGroupDialog"), bEl = getElementById("actionGroupBody"); return d && bEl ? { d, tEl: getElementById("actionGroupTitle"), bEl, cb: getElementById("actionGroupClose") } : null; }
 function _agEl(tag, cls, text, kids) {
 const el = document.createElement(tag);
 if (cls) el.className = cls;
@@ -6490,19 +6503,8 @@ if (onClick) b.addEventListener("click", onClick);
 return b;
 }
 
-function _agCard(headTitle, badges, summary, right, extraCls, data) {
-const card = _agEl("div", "actionGroupOptionCard" + (extraCls ? " " + extraCls : ""));
-if (data) {
-for (const [k, v] of Object.entries(data)) if (v != null) card.dataset[k] = String(v);
-}
-card.appendChild(_agEl("div", "actionGroupOptionMain", null, [
-_agEl("div", "actionGroupOptionHead", null, [headTitle, _agEl("div", "actionGroupOptionBadges", null, badges)]),
-_agEl("div", "actionGroupOptionSummary", summary || "")
-]));
-if (right) card.appendChild(_agEl("div", "actionGroupOptionRight", null, Array.isArray(right) ? right : [right]));
-return card;
-}
-
+let _actionGroupDialogTrigger = null;
+function _agSlotExh(tr) { const row = tr?.closest?.(".swAction"); return row?.getAttribute("data-gm-slot-exhausted") === "true" ? (row.getAttribute("data-gm-slot-exhausted-reason") || "Action slot exhausted.") : ""; }
 function _agSetup(dialog, closeBtn, trigger, surfaceCtx) {
 const boundSurfaceCtx = surfaceCtx || (typeof capturePlaySurfaceContext === "function" ? capturePlaySurfaceContext() : null);
 if (typeof bindDialogPlaySurfaceContext === "function") bindDialogPlaySurfaceContext(dialog, boundSurfaceCtx);
@@ -6520,69 +6522,6 @@ restoreDialogFocus(trig, getElementById("combatCard") || document.body);
 });
 }
 return boundSurfaceCtx;
-}
-
-function _agLive(fp, fs) {
-const live = typeof resolvePlaySurfaceActor === "function" ? resolvePlaySurfaceActor(fp, fs) : null;
-return { profile: live?.profile || fp || app.character?.profile || null, session: live?.session || fs || app.character?.session || null };
-}
-
-function _agRule(label, src, profile, session) {
-if (src) {
-const link = createRuleLink(label, src, { profile, session });
-link.classList.add("actionGroupOptionTitle");
-return link;
-}
-return _agEl("span", "actionGroupOptionTitle", label);
-}
-
-function _agTrigs(arr, profile, session, tag, rerender, dataKey) {
-const list = _agEl("div", "actionGroupOptionList");
-for (const tr of arr) {
-const rem = Number(tr.linkedRes?.value) || 0;
-const useBtn = tr.linkedRes?.id
-? _agBtn("swActionUseBtn actionGroupOptionBtn", "Use", () => {
-update((tr.sourceName || tr.label || "Trigger") + " used", n => {
-n.spent[tr.linkedRes.id] = (n.spent[tr.linkedRes.id] || 0) + 1;
-});
-rerender();
-}, rem <= 0)
-: null;
-list.appendChild(_agCard(
-_agRule(tr.sourceName || tr.label || "Trigger", tr.source, profile, session),
-[_agEl("span", "actionGroupSubPill", tag), tr.linkedRes ? _agEl("span", "actionCostPill" + (rem <= 0 ? " is-empty" : ""), tr.linkedRes.value + "/" + tr.linkedRes.max) : null],
-tr.note || tr.prompt || "",
-useBtn,
-"",
-{ [dataKey]: tr.sourceName || tr.label || "trigger" }
-));
-}
-return list;
-}
-
-function _agShow(dialog, titleEl) {
-if (!dialog.open && typeof dialog.showModal === "function") dialog.showModal();
-if (titleEl && typeof titleEl.focus === "function") titleEl.focus({ preventScroll: true });
-}
-
-function _agRunWithTurnSlot(boundCtx, zone, fn) {
-const spend = boundCtx?.hostAdapter?.setPendingTurnSlot && (zone === "action" || zone === "bonus" || zone === "reaction");
-if (spend) boundCtx.hostAdapter.setPendingTurnSlot(zone);
-try {
-fn();
-} finally {
-if (spend && boundCtx.hostAdapter.clearPendingTurnSlot) {
-Promise.resolve().then(() => boundCtx.hostAdapter.clearPendingTurnSlot());
-}
-}
-}
-
-function _agZoneKeyFromLabel(label) {
-const s = String(label || "").toLowerCase();
-if (s.includes("bonus")) return "bonus";
-if (s.includes("reaction")) return "reaction";
-if (s.includes("action")) return "action";
-return "";
 }
 
 function openCunningActionDialog(opts = {}) {

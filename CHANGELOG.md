@@ -1,5 +1,12 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (v2544 -> v2545) — v2545 (2026-12-27)
+
+- application/turn-economy.js: Clear lastReactionTurnStamp when refundActorTurnSlotPure() resets reactionsUsedOnLastTurnStamp to 0 so cross-turn refunds do not leave Turn B blocked.
+- application/turn-economy.js: Keep maxReactionsPerTurn at dodgeExtraTurnReactionTraitMax on the Dodge turn that spent the 2nd reaction so block reasons cite 2 reactions/turn (1 per trigger) while still capping later turns at 1.
+- application/turn-economy.js: Remove dead maxReactionsPerTurn option passed from spendPlayerCombatTurnSlotPure() to spendActorTurnSlotPure().
+- tests/invariants/turn-economy.cjs: Added regression assertions for cross-turn reaction/specialReaction refunds and same-turn Dodge 2-reaction block reasons.
+
 ## Audit Hotfix (v2532 -> v2533) — v2533 (2026-12-27)
 
 - Corrected object-identity deduplicated actionGrant counts in docs/research/legacy-grant-retrofit-census.md (1,308 non-statblock, 963 statblocks, 2,271 total, 38 contestedCheck, 40 strict-empty targeted, 98 strict-inert utility).

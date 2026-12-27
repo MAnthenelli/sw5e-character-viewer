@@ -399,6 +399,8 @@ function createDefaultTurnEconomy(reactionUsed = false) {
     reactionUsed: Boolean(reactionUsed),
     reactionsSpentThisRound: reactionUsed ? 1 : 0,
     lastReactionTurnStamp: "",
+    reactionsUsedOnLastTurnStamp: 0,
+    dodgeExtraTurnReactionUsedThisRound: false,
     objectInteractionUsed: false,
     objectInteractionCount: 0,
     leveledTurnPowerCast: false,
@@ -459,6 +461,8 @@ function normalizeTurnEconomy(raw, fallbackReactionUsed = false) {
       ? _teInt(src.reactionsSpentThisRound, reactionUsed ? 1 : 0, 0)
       : (reactionUsed ? 1 : 0),
     lastReactionTurnStamp: typeof src.lastReactionTurnStamp === "string" ? src.lastReactionTurnStamp.trim() : "",
+    reactionsUsedOnLastTurnStamp: _teInt(src.reactionsUsedOnLastTurnStamp, 0, 0),
+    dodgeExtraTurnReactionUsedThisRound: Boolean(src.dodgeExtraTurnReactionUsedThisRound),
     objectInteractionUsed,
     objectInteractionCount,
     leveledTurnPowerCast,
@@ -518,6 +522,8 @@ function resetActorTurnEconomyPure(rawTurnEconomy = null, opts = {}) {
   if (preserveReaction) {
     next.reactionsSpentThisRound = Math.max(prev.reactionUsed ? 1 : 0, prev.reactionsSpentThisRound || 0);
     next.lastReactionTurnStamp = prev.lastReactionTurnStamp || "";
+    next.reactionsUsedOnLastTurnStamp = _teInt(prev.reactionsUsedOnLastTurnStamp, 0, 0);
+    next.dodgeExtraTurnReactionUsedThisRound = Boolean(prev.dodgeExtraTurnReactionUsedThisRound);
   }
   if (opts?.preserveInitiativeReaction && prev.specialReactionsSpentByPool && Object.keys(prev.specialReactionsSpentByPool).length) {
     next.specialReactionsSpentByPool = _teClone(prev.specialReactionsSpentByPool);
@@ -2901,6 +2907,44 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
   const canContinueBonusAttack = Boolean(bonusAttackActive && te.bonusAttacksUsed < offhandAttacksPerBonusAction);
   const canBonusAttack = Boolean(!lockedOut && (canContinueBonusAttack || bonusActionsRemaining > 0));
 
+  // Movement summary (computed ahead of reaction turn limits so Dodge suppression is resolved cleanly)
+  const dashCount = _teInt(te.dashCount, te.dashed ? 1 : 0, 0);
+  const dashMult = 1 + dashCount;
+  const defaultImmobilized = Boolean(lockedOut);
+  const movementUsedFeet = Math.max(0, _teInt(te.movementUsedFeet, 0, 0));
+  let movement = { walk: 30, base: 30, effective: defaultImmobilized ? 0 : (30 * dashMult + te.bonusMoveFeet), bonusMoveFeet: te.bonusMoveFeet, noOpportunityAttacksMoveFeet: te.noOpportunityAttacksMoveFeet, dashCount, dashed: dashCount > 0, disengaged: te.disengaged, immobilized: defaultImmobilized, prone: Boolean(condState?.prone || activeCondKeys.has("prone")), slowedLevel: Number(condState?.slowedLevel || 0) };
+  if (profile && typeof speedBreakdown === "function") {
+    try {
+      const sbData = speedBreakdown(profile, sess, condState);
+      const walkVal = Number(sbData?.live ?? sbData?.effective ?? sbData?.walk ?? sbData?.total ?? 30);
+      const baseVal = Number(sbData?.scaled ?? sbData?.base ?? walkVal);
+      const effWalk = Number.isFinite(walkVal) ? Math.max(0, walkVal) : 30;
+      const isImmob = effWalk <= 0 || lockedOut;
+      movement = {
+        walk: effWalk,
+        base: Number.isFinite(baseVal) ? Math.max(0, baseVal) : effWalk,
+        effective: isImmob ? 0 : (effWalk * dashMult + te.bonusMoveFeet),
+        bonusMoveFeet: te.bonusMoveFeet,
+        noOpportunityAttacksMoveFeet: te.noOpportunityAttacksMoveFeet,
+        dashCount,
+        dashed: dashCount > 0,
+        disengaged: te.disengaged,
+        immobilized: isImmob,
+        prone: Boolean(condState?.prone || activeCondKeys.has("prone")),
+        slowedLevel: Number(condState?.slowedLevel || 0)
+      };
+    } catch {}
+  }
+  const remainingFeet = Math.max(0, movement.effective - movementUsedFeet);
+  movement.usedFeet = movementUsedFeet;
+  movement.remainingFeet = remainingFeet;
+  movement.maxFeet = movement.effective;
+  movement.standCost = movement.immobilized ? 0 : resolveStandUpCostFeet(profile, sess, condState);
+  const dodgeSuppressed = Boolean(
+    lockedOut || condState?.incapacitated || condState?.speedZero || movement.walk <= 0 || movement.slowedLevel >= 4
+  );
+  const dodging = Boolean((te.dodging || activeCondKeys.has("dodging")) && !dodgeSuppressed);
+
   // Reactions & Special Reaction Pools
   const extraReactionsPerRound = combatTraits.reduce((acc, tr) => {
     if (tr && tr.kind === "extraReactionPerRound") return acc + Math.max(0, _teInt(tr.value, 1));
@@ -2917,7 +2961,35 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
       : (sess.playerCombat?.active ? ("pc:" + _teInt(sess.playerCombat.turnSeq, 1, 1)) : "")
   ).trim();
   const lastReactionTurnStamp = String(te.lastReactionTurnStamp || "").trim();
-  const reactionBlockedThisTurn = Boolean(curTurnStamp && lastReactionTurnStamp && curTurnStamp === lastReactionTurnStamp);
+  const dodgeExtraTurnReactionTraits = combatTraits.filter(tr => tr && tr.kind === "reactionMaxPerTurnOnDodge");
+  const dodgeExtraTurnReactionTraitMax = dodgeExtraTurnReactionTraits.reduce((mx, tr) => {
+    return Math.max(mx, _teInt(tr.value, 2, 1));
+  }, 1);
+  const dodgeExtraTurnReactionUsedThisRound = Boolean(te.dodgeExtraTurnReactionUsedThisRound);
+  const dodgeExtraTurnReactionAvailable = Boolean(
+    dodging && dodgeExtraTurnReactionTraits.length > 0 && !dodgeExtraTurnReactionUsedThisRound && dodgeExtraTurnReactionTraitMax > 1
+  );
+  const reactionsOnCurrentTurn = (curTurnStamp && lastReactionTurnStamp && curTurnStamp === lastReactionTurnStamp)
+    ? Math.max(1, _teInt(te.reactionsUsedOnLastTurnStamp, 1, 0))
+    : 0;
+  const dodgeExtraTurnReactionUsedOnCurrentTurn = Boolean(
+    dodging && dodgeExtraTurnReactionTraits.length > 0 && dodgeExtraTurnReactionUsedThisRound &&
+    dodgeExtraTurnReactionTraitMax > 1 && curTurnStamp && lastReactionTurnStamp &&
+    curTurnStamp === lastReactionTurnStamp && reactionsOnCurrentTurn >= 2
+  );
+  const maxReactionsPerTurn = (dodgeExtraTurnReactionAvailable || dodgeExtraTurnReactionUsedOnCurrentTurn)
+    ? dodgeExtraTurnReactionTraitMax
+    : 1;
+  const oneReactionPerTrigger = maxReactionsPerTurn > 1
+    ? dodgeExtraTurnReactionTraits.some(tr => tr.onePerTrigger !== false)
+    : true;
+  const reactionBlockedThisTurn = Boolean(
+    curTurnStamp && lastReactionTurnStamp && curTurnStamp === lastReactionTurnStamp &&
+    reactionsOnCurrentTurn >= maxReactionsPerTurn
+  );
+  const reactionTurnBlockReason = maxReactionsPerTurn > 1
+    ? `Maximum ${maxReactionsPerTurn} reactions per turn (1 per trigger)`
+    : "Maximum 1 reaction per turn (SW5e RAW).";
   const reactionAvailable = Boolean(
     !lockedOut && !noReactions && !reactionBlockedThisTurn &&
     reactionsRemainingThisRound > 0 && !(reactionsPerRound <= 1 && te.reactionUsed)
@@ -2971,7 +3043,7 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
     }
     if (lockedOut) return { allowed: false, pool: null, reason: lockReason || "Cannot take reactions." };
     if (noReactions) return { allowed: false, pool: null, reason: shocked ? "Shocked: cannot take reactions." : "Reactions unavailable due to active condition." };
-    if (reactionBlockedThisTurn) return { allowed: false, pool: null, reason: "Maximum 1 reaction per turn (SW5e RAW)." };
+    if (reactionBlockedThisTurn) return { allowed: false, pool: null, reason: reactionTurnBlockReason };
     let firstMatched = null;
     for (const pool of specialReactionPools) {
       if (!_teMatchesSpecialReactionPool(pool, actionOrOpts)) continue;
@@ -3001,40 +3073,6 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
     !lockedOut && hasExtraActionFeature && extraActionUsesRemaining > 0 && te.extraActionsGranted < 1
   );
 
-  // Movement summary
-  const dashCount = _teInt(te.dashCount, te.dashed ? 1 : 0, 0);
-  const dashMult = 1 + dashCount;
-  const defaultImmobilized = Boolean(lockedOut);
-  const movementUsedFeet = Math.max(0, _teInt(te.movementUsedFeet, 0, 0));
-  let movement = { walk: 30, base: 30, effective: defaultImmobilized ? 0 : (30 * dashMult + te.bonusMoveFeet), bonusMoveFeet: te.bonusMoveFeet, noOpportunityAttacksMoveFeet: te.noOpportunityAttacksMoveFeet, dashCount, dashed: dashCount > 0, disengaged: te.disengaged, immobilized: defaultImmobilized, prone: Boolean(condState?.prone || activeCondKeys.has("prone")), slowedLevel: Number(condState?.slowedLevel || 0) };
-  if (profile && typeof speedBreakdown === "function") {
-    try {
-      const sbData = speedBreakdown(profile, sess, condState);
-      const walkVal = Number(sbData?.live ?? sbData?.effective ?? sbData?.walk ?? sbData?.total ?? 30);
-      const baseVal = Number(sbData?.scaled ?? sbData?.base ?? walkVal);
-      const effWalk = Number.isFinite(walkVal) ? Math.max(0, walkVal) : 30;
-      const isImmob = effWalk <= 0 || lockedOut;
-      movement = {
-        walk: effWalk,
-        base: Number.isFinite(baseVal) ? Math.max(0, baseVal) : effWalk,
-        effective: isImmob ? 0 : (effWalk * dashMult + te.bonusMoveFeet),
-        bonusMoveFeet: te.bonusMoveFeet,
-        noOpportunityAttacksMoveFeet: te.noOpportunityAttacksMoveFeet,
-        dashCount,
-        dashed: dashCount > 0,
-        disengaged: te.disengaged,
-        immobilized: isImmob,
-        prone: Boolean(condState?.prone || activeCondKeys.has("prone")),
-        slowedLevel: Number(condState?.slowedLevel || 0)
-      };
-    } catch {}
-  }
-  const remainingFeet = Math.max(0, movement.effective - movementUsedFeet);
-  movement.usedFeet = movementUsedFeet;
-  movement.remainingFeet = remainingFeet;
-  movement.maxFeet = movement.effective;
-  movement.standCost = movement.immobilized ? 0 : resolveStandUpCostFeet(profile, sess, condState);
-
   const multiattackSpec = resolveActorMultiattackSpec(profile);
   const multiattackState = resolveActorMultiattackState(profile, te);
   let resolvedReadiedAction = normalizeReadiedAction(te.readiedAction || sess.playerCombat?.readiedAction);
@@ -3046,10 +3084,6 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
       readiedActionDissipated = true;
     }
   }
-  const dodgeSuppressed = Boolean(
-    lockedOut || condState?.incapacitated || condState?.speedZero || movement.walk <= 0 || movement.slowedLevel >= 4
-  );
-  const dodging = Boolean((te.dodging || activeCondKeys.has("dodging")) && !dodgeSuppressed);
 
   return {
     actionsBase,
@@ -3081,6 +3115,11 @@ function resolveActorTurnEconomy(profile, session, rawTurnEconomy = null, opts =
     reactionsPerRound,
     reactionsSpentThisRound,
     reactionsRemainingThisRound,
+    maxReactionsPerTurn,
+    reactionsOnCurrentTurn,
+    dodgeExtraTurnReactionAvailable,
+    dodgeExtraTurnReactionUsedThisRound,
+    oneReactionPerTrigger,
     reactionBlockedThisTurn,
     reactionAvailable,
     specialReactionPools,
@@ -3478,7 +3517,15 @@ function spendActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
   } else if (normSlot === "reaction") {
     const nextSpent = Math.max(0, _teInt(te.reactionsSpentThisRound, te.reactionUsed ? 1 : 0)) + 1;
     te.reactionsSpentThisRound = nextSpent;
-    if (turnStamp) te.lastReactionTurnStamp = turnStamp;
+    if (turnStamp) {
+      if (te.lastReactionTurnStamp === turnStamp) {
+        te.reactionsUsedOnLastTurnStamp = Math.max(1, _teInt(te.reactionsUsedOnLastTurnStamp, 1, 0)) + 1;
+      } else {
+        te.lastReactionTurnStamp = turnStamp;
+        te.reactionsUsedOnLastTurnStamp = 1;
+      }
+      if (te.reactionsUsedOnLastTurnStamp >= 2) te.dodgeExtraTurnReactionUsedThisRound = true;
+    }
     te.reactionUsed = nextSpent >= reactionsPerRound;
   } else if (normSlot === "specialReaction") {
     const poolId = String(opts.poolId || "").trim();
@@ -3486,7 +3533,15 @@ function spendActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
       if (!_teIsPlainObj(te.specialReactionsSpentByPool)) te.specialReactionsSpentByPool = {};
       te.specialReactionsSpentByPool[poolId] = _teInt(te.specialReactionsSpentByPool[poolId], 0, 0) + 1;
     }
-    if (turnStamp) te.lastReactionTurnStamp = turnStamp;
+    if (turnStamp) {
+      if (te.lastReactionTurnStamp === turnStamp) {
+        te.reactionsUsedOnLastTurnStamp = Math.max(1, _teInt(te.reactionsUsedOnLastTurnStamp, 1, 0)) + 1;
+      } else {
+        te.lastReactionTurnStamp = turnStamp;
+        te.reactionsUsedOnLastTurnStamp = 1;
+      }
+      if (te.reactionsUsedOnLastTurnStamp >= 2) te.dodgeExtraTurnReactionUsedThisRound = true;
+    }
   } else if (normSlot === "objectInteraction") {
     te.objectInteractionUsed = true;
     te.objectInteractionCount = _teInt(te.objectInteractionCount, 0, 0) + 1;
@@ -3677,7 +3732,14 @@ function refundActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
     if (spent <= 0) return { ok: false, reason: "nothing-to-refund", slot: "reaction", turnEconomy: te };
     te.reactionsSpentThisRound = Math.max(0, spent - 1);
     te.reactionUsed = false;
-    if (te.reactionsSpentThisRound === 0) te.lastReactionTurnStamp = "";
+    const prevOnTurn = _teInt(te.reactionsUsedOnLastTurnStamp, 0, 0);
+    if (prevOnTurn > 1) {
+      te.reactionsUsedOnLastTurnStamp = prevOnTurn - 1;
+      if (te.reactionsUsedOnLastTurnStamp < 2) te.dodgeExtraTurnReactionUsedThisRound = false;
+    } else {
+      te.reactionsUsedOnLastTurnStamp = 0;
+      te.lastReactionTurnStamp = "";
+    }
     return { ok: true, slot: "reaction", turnEconomy: te };
   }
   if (normSlot === "extraAction") {
@@ -3737,7 +3799,19 @@ function refundActorTurnSlotPure(rawTurnEconomy, slot, opts = {}) {
       ? Object.values(te.specialReactionsSpentByPool).some(v => _teInt(v, 0, 0) > 0)
       : false;
     const stdSpent = Math.max(te.reactionUsed ? 1 : 0, _teInt(te.reactionsSpentThisRound, 0, 0));
-    if (stdSpent === 0 && !anySpecialLeft) te.lastReactionTurnStamp = "";
+    const prevOnTurn = _teInt(te.reactionsUsedOnLastTurnStamp, 0, 0);
+    if (prevOnTurn > 1) {
+      te.reactionsUsedOnLastTurnStamp = prevOnTurn - 1;
+      if (te.reactionsUsedOnLastTurnStamp < 2) te.dodgeExtraTurnReactionUsedThisRound = false;
+    } else {
+      te.reactionsUsedOnLastTurnStamp = 0;
+      te.lastReactionTurnStamp = "";
+    }
+    if (stdSpent === 0 && !anySpecialLeft) {
+      te.lastReactionTurnStamp = "";
+      te.reactionsUsedOnLastTurnStamp = 0;
+      te.dodgeExtraTurnReactionUsedThisRound = false;
+    }
     return { ok: true, slot: "specialReaction", poolId, turnEconomy: te };
   }
   return { ok: false, reason: "invalid-slot", slot: normSlot || rawSlot, turnEconomy: te };
@@ -4347,14 +4421,35 @@ function spendPlayerCombatTurnSlotPure(profile, nextSession, slot, opts = {}) {
       return m;
     }
   }
-  const res = spendActorTurnSlotPure(pc.turnEconomy, rawSlot, {
+  const rawSlotLower = rawSlot.toLowerCase();
+  const isOA = Boolean(opts.isOpportunityAttack);
+  const isReactionPhase = rawSlotLower === "reaction" || String(opts.phase || "").trim().toLowerCase() === "reaction";
+  let effectiveSlot = rawSlot;
+  let effectivePoolId = opts.poolId || "";
+  let usedSpecialReactionPoolId = "";
+  if (isReactionPhase && isOA) {
+    if (effectivePoolId) {
+      effectiveSlot = "specialReaction";
+      usedSpecialReactionPoolId = effectivePoolId;
+    } else if (!r?.reactionAvailable || opts.preferSpecialReaction === true) {
+      const spCheck = typeof r?.canUseSpecialReaction === "function"
+        ? r.canUseSpecialReaction({ isOpportunityAttack: true, name: opts.actionName || "Opportunity Attack", scope: "opportunityAttack" })
+        : { allowed: false, pool: null };
+      if (spCheck?.allowed && spCheck.pool?.id) {
+        effectiveSlot = "specialReaction";
+        effectivePoolId = spCheck.pool.id;
+        usedSpecialReactionPoolId = spCheck.pool.id;
+      }
+    }
+  }
+  const res = spendActorTurnSlotPure(pc.turnEconomy, effectiveSlot, {
     attacksPerAction: r?.attacksPerAction || 1,
     offhandAttacksPerBonusAction: r?.offhandAttacksPerBonusAction || 1,
     reactionsPerRound: r?.reactionsPerRound || 1,
     turnStamp: "pc:" + (Number(pc.turnSeq) || 1),
     isPowerCast: Boolean(opts.isPowerCast),
     castLevel: opts.castLevel !== undefined ? Number(opts.castLevel) : undefined,
-    poolId: opts.poolId || "",
+    poolId: effectivePoolId,
     ruleKey: opts.ruleKey || "",
     attackForgo: opts.attackForgo || null,
     count: opts.count,
@@ -4363,7 +4458,10 @@ function spendPlayerCombatTurnSlotPure(profile, nextSession, slot, opts = {}) {
     useBonusUpgrade: Boolean(opts.useBonusUpgrade)
   });
   pc.turnEconomy = res.turnEconomy;
-  if (rawSlot.toLowerCase() === "reaction") nextSession.reactionUsed = Boolean(res.turnEconomy.reactionUsed);
+  if (rawSlotLower === "reaction" && effectiveSlot === "reaction") {
+    nextSession.reactionUsed = Boolean(res.turnEconomy.reactionUsed);
+  }
+  if (usedSpecialReactionPoolId) return { ...res, usedSpecialReactionPoolId };
   return res;
 }
 
@@ -4506,10 +4604,13 @@ function evaluateGrantInitiativeApplicability(grantMeta, ctx = {}) {
     if (econ?.lockedOut) {
       return { applicable: false, reason: econ.surprised ? "Surprised" : (econ.lockCondition || "Locked out"), pill: "" };
     }
+    const maxRxLbl = Number(econ?.maxReactionsPerTurn) > 1
+      ? `${econ.maxReactionsPerTurn} reactions/turn`
+      : "1 reaction/turn";
     const rxPoolId = String(meta.reactionPoolId || "").trim();
     if (rxPoolId) {
       if (econ?.reactionBlockedThisTurn) {
-        return { applicable: false, reason: "1 reaction/turn", pill: "" };
+        return { applicable: false, reason: maxRxLbl, pill: "" };
       }
       const pools = Array.isArray(econ?.specialReactionPools) ? econ.specialReactionPools : [];
       const matchPool = pools.find(p => p && (p.id === rxPoolId || p.poolId === rxPoolId));
@@ -4523,7 +4624,7 @@ function evaluateGrantInitiativeApplicability(grantMeta, ctx = {}) {
     if (econ && !econ.canReaction) {
       return {
         applicable: false,
-        reason: econ.surprised ? "Surprised" : ((econ.reactionBlockedThisTurn && !econ.reactionUsed && (econ.reactionsRemainingThisRound === undefined || Number(econ.reactionsRemainingThisRound) > 0)) ? "1 reaction/turn" : "Reaction used"),
+        reason: econ.surprised ? "Surprised" : ((econ.reactionBlockedThisTurn && !econ.reactionUsed && (econ.reactionsRemainingThisRound === undefined || Number(econ.reactionsRemainingThisRound) > 0)) ? maxRxLbl : "Reaction used"),
         pill: ""
       };
     }
@@ -7885,4 +7986,311 @@ function formatDamageRiderAdjustedDamage(baseComponentsOrNotation, riderMods, op
   }
   const extraComps = (riderMods && Array.isArray(riderMods.components)) ? riderMods.components : [];
   return formatGroupedDamageNotation([...baseComps, ...extraComps], opts);
+}
+
+// Pass M8p.32b: Pure standalone contestedCheck resolver, Succeeded/Failed gate & lossless Undo
+function resolveStandaloneContestedCheckPlan(profile = null, session = null, grant = null, opts = {}) {
+  const sess = (session && typeof session === "object") ? session : {};
+  const o = (opts && typeof opts === "object") ? opts : {};
+  const g = (grant && typeof grant === "object") ? grant : null;
+  const rawCc = g?.contestedCheck || null;
+  const cc = rawCc ? resolveContestedCheckMeta(rawCc, profile, sess) : null;
+  const empty = {
+    hasContestedCheck: false,
+    contestedCheck: null,
+    optional: false,
+    selectedActorSkill: "",
+    actorBonus: null,
+    actorBonusDisplay: "",
+    opponentLabel: "",
+    opponentAdvantageCondition: null,
+    contestLine: "",
+    outcome: null,
+    outcomeLabel: "",
+    canExecute: false,
+    blockedReason: "No contested check metadata.",
+    costPool: null,
+    costStorage: null,
+    costKey: null,
+    resourceId: null,
+    resourceCost: 0,
+    resourceRemaining: null,
+    spendOnFail: true,
+    onSuccess: { toggleEffect: null, riders: [], condition: null, targetDebuff: null, damage: null, delegateTo: null, summary: "" },
+    onFail: { onFailEffect: null, onFailCondition: null, onFailEndEffect: null, cooldownNote: null, preview: "" }
+  };
+  if (!cc) return empty;
+  const skOpts = Array.isArray(cc.actorSkillOptions) ? cc.actorSkillOptions : [];
+  let selectedActorSkill = cc.actorSkill || "";
+  let actorBonus = cc.actorBonus;
+  let actorBonusDisplay = cc.actorBonusDisplay || "";
+  const chosen = o.actorSkill
+    ? skOpts.find(x => normalizeName(x?.skill) === normalizeName(o.actorSkill))
+    : (!selectedActorSkill && skOpts.length
+      ? skOpts.reduce((acc, cur) => (!acc || (cur.bonus !== null && (acc.bonus === null || cur.bonus > acc.bonus)) ? cur : acc), null)
+      : null);
+  if (chosen) {
+    selectedActorSkill = chosen.skill || selectedActorSkill;
+    actorBonus = chosen.bonus;
+    actorBonusDisplay = chosen.display || "";
+  }
+  const fmtSk = x => [x.ability, x.skill, x.display].filter(Boolean).join(" ");
+  const actorPart = chosen
+    ? fmtSk(chosen)
+    : (skOpts.length ? skOpts.map(fmtSk).filter(Boolean).join(" / ") : [cc.actorAbility, cc.actorSkill, cc.actorBonusDisplay].filter(Boolean).join(" "));
+  const oppPart = cc.opponentLabel || (cc.opponentSkills?.length ? cc.opponentSkills.join(" or ") : (cc.opponentAbility || ""));
+  const contestLine = (actorPart ? `Contest: ${actorPart}${oppPart ? ` vs ${oppPart}` : ""}` : (oppPart ? `Contest vs ${oppPart}` : ""))
+    + (cc.opponentAdvantageCondition ? ` · Target has advantage — ${cc.opponentAdvantageCondition}` : "");
+  const outcome = _normalizeContestOutcomeValue(o.outcome);
+  const outcomeLabel = outcome === "succeeded" ? "Succeeded" : (outcome === "failed" ? "Failed" : "");
+  const rawPool = String(o.costPool || g?.cost?.pool || "").trim().toLowerCase();
+  const resourceId = String(o.resourceId || g?.cost?.resourceId || g?.resourceId || g?.linkedRes?.id || "").trim() || null;
+  const costPool = rawPool || (resourceId ? "resource" : null);
+  const hasPoolCost = Boolean(resourceId || (costPool && costPool !== "resource"));
+  const resourceCost = hasPoolCost ? Math.max(0, Number.isFinite(Number(o.resourceCost ?? g?.cost?.amount)) ? Number(o.resourceCost ?? g?.cost?.amount) : 1) : 0;
+  let resourceRemaining = null;
+  let costStorage = resourceId ? "spent" : null;
+  let costKey = resourceId || null;
+  if (hasPoolCost) {
+    const poolInfo = _drGetPoolRemaining(profile, sess, costPool || "resource", resourceId);
+    if (poolInfo) {
+      costStorage = poolInfo.storage;
+      costKey = poolInfo.key;
+      if (poolInfo.remaining !== null) resourceRemaining = poolInfo.remaining;
+    }
+    if (resourceRemaining === null) {
+      const resObj = resourceId ? ((profile ? characterResources(profile, sess) : []).find(r => r && r.id === resourceId) || g?.linkedRes || null) : null;
+      const maxVal = Number.isFinite(Number(resObj?.max)) ? Number(resObj.max) : (Number.isFinite(Number(o.resourceMax)) ? Number(o.resourceMax) : null);
+      const usedVal = costStorage === "field" ? Math.max(0, Number(sess[costKey]) || 0) : Math.max(0, Number(sess.spent?.[costKey]) || 0);
+      if (maxVal !== null) resourceRemaining = Math.max(0, maxVal - usedVal);
+      else if (Number.isFinite(Number(resObj?.remaining))) resourceRemaining = Math.max(0, Number(resObj.remaining));
+    }
+  }
+  let blockedReason = "";
+  if (o.requireOutcome !== false && !outcome) {
+    blockedReason = "Choose Succeeded or Failed to resolve the contested check.";
+  } else if (hasPoolCost && resourceCost > 0 && resourceRemaining !== null && resourceRemaining < resourceCost) {
+    blockedReason = "No uses remaining.";
+  }
+  const failEff = cc.onFailEffect || null;
+  const failEffLabel = typeof failEff === "object" && failEff ? String(failEff.name || failEff.note || "").trim() : String(failEff || "").trim();
+  const preview = [
+    cc.onFailEndEffect ? `Ends ${cc.onFailEndEffect}` : "",
+    cc.onFailCondition ? `Applies ${cc.onFailCondition}` : "",
+    failEffLabel,
+    cc.cooldownNote ? `Cooldown: ${cc.cooldownNote}` : ""
+  ].filter(Boolean).join(" · ");
+  return {
+    ...empty,
+    hasContestedCheck: true,
+    contestedCheck: cc,
+    optional: Boolean(cc.optional),
+    selectedActorSkill,
+    actorBonus,
+    actorBonusDisplay,
+    opponentLabel: cc.opponentLabel || "",
+    opponentAdvantageCondition: cc.opponentAdvantageCondition || null,
+    contestLine,
+    outcome,
+    outcomeLabel,
+    canExecute: !blockedReason,
+    blockedReason,
+    costPool,
+    costStorage,
+    costKey,
+    resourceId,
+    resourceCost,
+    resourceRemaining,
+    spendOnFail: o.spendOnFail !== false && g?.spendOnFail !== false,
+    onSuccess: {
+      toggleEffect: g?.toggleEffect?.name ? { ...g.toggleEffect } : null,
+      riders: Array.isArray(g?.riders) ? g.riders.slice() : [],
+      condition: g?.condition || null,
+      targetDebuff: g?.targetDebuff || null,
+      damage: g?.damage || null,
+      delegateTo: g?.delegateTo || null,
+      summary: String(g?.summary || "")
+    },
+    onFail: {
+      onFailEffect: failEff,
+      onFailCondition: cc.onFailCondition || null,
+      onFailEndEffect: cc.onFailEndEffect || null,
+      cooldownNote: cc.cooldownNote || null,
+      preview
+    }
+  };
+}
+
+function applyStandaloneContestedCheckPure(profile = null, session = null, grant = null, opts = {}) {
+  const plan = resolveStandaloneContestedCheckPlan(profile, session, grant, opts);
+  const base = {
+    applied: false,
+    blockedReason: plan.blockedReason || "Invalid session.",
+    outcome: plan.outcome,
+    outcomeLabel: plan.outcomeLabel,
+    plan,
+    receipt: null,
+    summary: "",
+    effectsAdded: [],
+    effectsRemoved: [],
+    conditionsAdded: [],
+    resourceSpent: null,
+    cooldownNote: plan.onFail.cooldownNote || null
+  };
+  if (!plan.canExecute || !session || typeof session !== "object") return base;
+  const g = (grant && typeof grant === "object") ? grant : {};
+  const grantName = String(g.name || g.title || g.source?.name || "Contested Check").trim();
+  const srcObj = g.source ? { source: g.source } : {};
+  const receipt = { outcome: plan.outcome, resourceSpent: null, addedEffects: [], replacedEffects: [], removedEffects: [] };
+  const effectsAdded = [];
+  const effectsRemoved = [];
+  const conditionsAdded = [];
+  if (!Array.isArray(session.effects)) session.effects = [];
+  if (plan.costKey && plan.resourceCost > 0 && (plan.outcome === "succeeded" || plan.spendOnFail !== false)) {
+    if (plan.costStorage === "field") {
+      const hadKey = Object.prototype.hasOwnProperty.call(session, plan.costKey);
+      const prevUsed = Number(session[plan.costKey]) || 0;
+      const nextUsed = prevUsed + plan.resourceCost;
+      session[plan.costKey] = nextUsed;
+      receipt.resourceSpent = { storage: "field", key: plan.costKey, id: plan.resourceId || plan.costPool || plan.costKey, hadKey, prevUsed, nextUsed, cost: plan.resourceCost };
+    } else {
+      if (!session.spent || typeof session.spent !== "object") session.spent = {};
+      const hadKey = Object.prototype.hasOwnProperty.call(session.spent, plan.costKey);
+      const prevUsed = Number(session.spent[plan.costKey]) || 0;
+      const nextUsed = prevUsed + plan.resourceCost;
+      session.spent[plan.costKey] = nextUsed;
+      receipt.resourceSpent = { storage: "spent", key: plan.costKey, id: plan.resourceId || plan.costKey, hadKey, prevUsed, nextUsed, cost: plan.resourceCost };
+    }
+  }
+  const makeEff = (name, note, durationSpec) => ({
+    id: newID(),
+    name,
+    note,
+    persistent: false,
+    fromActionGrant: true,
+    ...(durationSpec ? { durationSpec } : {}),
+    ...srcObj
+  });
+  const hasEff = name => session.effects.some(e => normalizeName(e?.name) === normalizeName(name));
+  if ((plan.outcome === "succeeded" || (plan.optional && plan.outcome === "failed")) && plan.onSuccess.toggleEffect?.name) {
+    const te = plan.onSuccess.toggleEffect;
+    const effName = String(te.name).trim();
+    const entry = makeEff(effName, te.note ? _riderInterpolateString(String(te.note), profile, session, null) : "", te.durationSpec || g.durationSpec);
+    const idx = session.effects.findIndex(e => normalizeName(e?.name) === normalizeName(effName));
+    if (idx >= 0) {
+      receipt.replacedEffects.push({ index: idx, prevEntry: session.effects[idx], newId: entry.id, name: effName });
+      session.effects[idx] = entry;
+    } else {
+      session.effects.push(entry);
+      receipt.addedEffects.push({ id: entry.id, name: effName });
+    }
+    effectsAdded.push(effName);
+  }
+  if (plan.outcome === "failed") {
+    const f = plan.onFail;
+    if (f.onFailEndEffect) {
+      const targetNorm = normalizeName(f.onFailEndEffect);
+      for (let i = session.effects.length - 1; i >= 0; i--) {
+        if (normalizeName(session.effects[i]?.name) === targetNorm) {
+          const rem = session.effects.splice(i, 1)[0];
+          receipt.removedEffects.push({ index: i, entry: rem });
+          effectsRemoved.push(String(rem?.name || f.onFailEndEffect));
+        }
+      }
+    }
+    if (f.onFailCondition) {
+      const condName = String(f.onFailCondition).trim();
+      if (condName && !hasEff(condName)) {
+        const ce = conditionEntry(condName, 1, false, {
+          id: newID(),
+          note: `Failed contested check (${grantName})`,
+          persistent: false,
+          fromActionGrant: true,
+          ...srcObj
+        });
+        session.effects.push(ce);
+        receipt.addedEffects.push({ id: ce.id, name: condName });
+        conditionsAdded.push(condName);
+      }
+    }
+    if (f.onFailEffect) {
+      const isObj = typeof f.onFailEffect === "object" && f.onFailEffect !== null;
+      const failName = String(isObj ? (f.onFailEffect.name || "") : f.onFailEffect).trim();
+      if (failName && !hasEff(failName)) {
+        const failNote = isObj && f.onFailEffect.note
+          ? _riderInterpolateString(String(f.onFailEffect.note), profile, session, null)
+          : `Failed contested check (${grantName})`;
+        const fe = makeEff(failName, failNote, isObj ? f.onFailEffect.durationSpec : null);
+        session.effects.push(fe);
+        receipt.addedEffects.push({ id: fe.id, name: failName });
+        effectsAdded.push(failName);
+      }
+    }
+  }
+  const summary = [
+    `${grantName}: ${plan.outcomeLabel}`,
+    effectsAdded.length ? `Applied ${effectsAdded.join(", ")}` : "",
+    conditionsAdded.length ? `Condition: ${conditionsAdded.join(", ")}` : "",
+    effectsRemoved.length ? `Ended ${effectsRemoved.join(", ")}` : "",
+    plan.outcome === "failed" && plan.onFail.cooldownNote ? plan.onFail.cooldownNote : ""
+  ].filter(Boolean).join(" · ");
+  return {
+    ...base,
+    applied: true,
+    blockedReason: "",
+    receipt,
+    summary,
+    effectsAdded,
+    effectsRemoved,
+    conditionsAdded,
+    resourceSpent: receipt.resourceSpent,
+    cooldownNote: plan.outcome === "failed" ? (plan.onFail.cooldownNote || null) : null
+  };
+}
+
+function undoStandaloneContestedCheckPure(session = null, receipt = null) {
+  if (!session || typeof session !== "object" || !receipt || typeof receipt !== "object") {
+    return { undone: false, restoredResource: null, removedAddedEffects: 0, restoredEffects: 0 };
+  }
+  let restoredResource = null;
+  let removedAddedEffects = 0;
+  let restoredEffects = 0;
+  if (receipt.resourceSpent && (receipt.resourceSpent.key || receipt.resourceSpent.id)) {
+    const rs = receipt.resourceSpent;
+    const k = rs.key || rs.id;
+    if (rs.storage === "field") {
+      if (rs.hadKey) session[k] = rs.prevUsed;
+      else delete session[k];
+      restoredResource = { id: rs.id || k, key: k, storage: "field", restoredUsed: rs.prevUsed };
+    } else if (session.spent && typeof session.spent === "object") {
+      if (rs.hadKey) session.spent[k] = rs.prevUsed;
+      else delete session.spent[k];
+      restoredResource = { id: rs.id || k, key: k, storage: "spent", restoredUsed: rs.prevUsed };
+    }
+  }
+  if (!Array.isArray(session.effects)) session.effects = [];
+  for (const a of (receipt.addedEffects || [])) {
+    const i = session.effects.findIndex(e => (a.id && e?.id === a.id) || normalizeName(e?.name) === normalizeName(a.name));
+    if (i >= 0) {
+      session.effects.splice(i, 1);
+      removedAddedEffects++;
+    }
+  }
+  for (const r of (receipt.replacedEffects || [])) {
+    const i = session.effects.findIndex(e => (r.newId && e?.id === r.newId) || normalizeName(e?.name) === normalizeName(r.name));
+    if (i >= 0) {
+      session.effects[i] = r.prevEntry;
+      restoredEffects++;
+    } else if (r.prevEntry) {
+      session.effects.push(r.prevEntry);
+      restoredEffects++;
+    }
+  }
+  for (const rem of (receipt.removedEffects || []).slice().sort((a, b) => (a.index || 0) - (b.index || 0))) {
+    if (rem?.entry) {
+      session.effects.splice(Math.min(Math.max(0, Number(rem.index) || 0), session.effects.length), 0, rem.entry);
+      restoredEffects++;
+    }
+  }
+  return { undone: true, restoredResource, removedAddedEffects, restoredEffects };
 }

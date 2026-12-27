@@ -7398,7 +7398,11 @@ function openSaveRollModalImpl(ability, opts = {}) {
 }
 
 function openCheckRollModalImpl(target, opts = {}) {
- const rawTarget = (target && typeof target === "object") ? target : { kind: "ability", ability: String(target || "Strength") };
+ const _cc0 = opts?.contestedGrant?.contestedCheck || null;
+ const _ccSk0 = String(_cc0?.actorSkill || _cc0?.actorSkillChoices?.[0] || "").trim();
+ const rawTarget = (target && typeof target === "object")
+  ? target
+  : (target ? { kind: "ability", ability: String(target) } : (_ccSk0 ? { kind: "skill", skill: _ccSk0 } : { kind: "ability", ability: String(_cc0?.actorAbility || "Strength") }));
  const kind = rawTarget.kind === "skill" ? "skill" : "ability";
  const canonSkill = kind === "skill" ? String(rawTarget.skill || "").trim() : "";
  const defaultAbility = kind === "skill"
@@ -7438,8 +7442,39 @@ function openCheckRollModalImpl(target, opts = {}) {
   return undo();
  };
 
+ const _rawCg = (opts.contestedGrant && typeof opts.contestedGrant === "object" && opts.contestedGrant.contestedCheck) ? opts.contestedGrant : null;
+ const contestedGrant = _rawCg ? (() => {
+  const g = { ..._rawCg };
+  if (opts.name) g.name = opts.name;
+  if (opts.source && !g.source) g.source = opts.source;
+  if (opts.linkedRes) { g.linkedRes = opts.linkedRes; if (opts.linkedRes.id && !g.resourceId) g.resourceId = opts.linkedRes.id; }
+  if (opts.cost && !g.cost) g.cost = opts.cost;
+  if (opts.rule?.durationSpec && !g.durationSpec) g.durationSpec = opts.rule.durationSpec;
+  if (Array.isArray(opts.rule?.turnTriggers) && opts.rule.turnTriggers.length && !g.turnTriggers) g.turnTriggers = opts.rule.turnTriggers;
+  if (opts.freeD4Fallback) {
+   const cId = opts.freeD4Source === "superiorityMastery" ? "superiority_mastery_d4" : (opts.freeD4Source === "splashFighter" ? "splash_fighter_superiority" : "");
+   g.cost = cId ? { pool: "resource", resourceId: cId, amount: 1 } : null;
+   g.bonusDie = "1d4";
+  } else if (opts.source?.kind === "maneuver") {
+   if (!g.cost) g.cost = { pool: "superiority", amount: 1 };
+   if (!g.bonusDie) g.bonusDie = "{supDie}";
+  }
+  return g;
+ })() : null;
+ const isContested = Boolean(contestedGrant);
+ const contestedZone = String(opts.zone || contestedGrant?.zone || "").trim().toLowerCase();
+ const _derivedResMax = opts.freeD4Fallback
+  ? (opts.freeD4Source === "superiorityMastery" ? opts.sup?.freeD4Max : (opts.freeD4Source === "splashFighter" ? opts.sup?.splashFighterD4Max : null))
+  : (opts.sup?.qty ?? opts.linkedRes?.max ?? null);
+ const _rawResMax = (opts.resourceMax !== null && opts.resourceMax !== undefined) ? opts.resourceMax : _derivedResMax;
+ const contestedResourceMax = (_rawResMax !== null && _rawResMax !== undefined && Number.isFinite(Number(_rawResMax))) ? Number(_rawResMax) : null;
+ const initContestedPlan = (isContested && typeof resolveStandaloneContestedCheckPlan === "function")
+  ? resolveStandaloneContestedCheckPlan(initialActor.profile, initialActor.session, contestedGrant, { requireOutcome: false, ...(contestedResourceMax !== null ? { resourceMax: contestedResourceMax } : {}) })
+  : null;
  const statKey = opts.statKey || (kind === "skill" ? ("skill:" + canonSkill) : ("ability:" + defaultAbility));
- const modalTitle = kind === "skill" ? canonSkill : (defaultAbility + " check");
+ const modalTitle = isContested
+  ? String(contestedGrant.name || contestedGrant.title || contestedGrant.source?.name || (kind === "skill" ? canonSkill : (defaultAbility + " check"))).trim()
+  : (kind === "skill" ? canonSkill : (defaultAbility + " check"));
  const adjustTitle = opts.adjustTitle || (kind === "skill" ? canonSkill : (defaultAbility + " score"));
 
  const prevDlg = document.getElementById("checkRollDialog");
@@ -7453,19 +7488,17 @@ function openCheckRollModalImpl(target, opts = {}) {
  dialog.dataset.checkKind = kind;
  if (kind === "skill") dialog.dataset.checkSkill = canonSkill;
  dialog.dataset.checkAbility = defaultAbility;
+ if (isContested) {
+  dialog.dataset.checkContested = "true";
+  dialog.dataset.checkContestedName = modalTitle;
+ }
  if (activeSurf && typeof bindDialogPlaySurfaceContext === "function") {
   bindDialogPlaySurfaceContext(dialog, activeSurf);
  }
- dialog.addEventListener("close", () => {
-  if (opts.trigger && opts.trigger.isConnected) return;
-  const liveBtn = kind === "skill"
-   ? [...document.querySelectorAll("#skillList button.skillCell")].find(b => b.dataset.skill === canonSkill)
-   : [...document.querySelectorAll("#abilitiesPane button.abilityRow")].find(b => (b.querySelector(".abilityRowName")?.textContent || "").trim() === defaultAbility);
-  if (liveBtn && typeof liveBtn.focus === "function") liveBtn.focus({ preventScroll: true });
- });
 
  const flowState = {
   step: "prepare",
+  selectedActorSkill: isContested ? String(initContestedPlan?.selectedActorSkill || canonSkill || "").trim() : canonSkill,
   abilityOverride: opts.abilityOverride ? String(opts.abilityOverride) : "",
   spendInspiration: false,
   useHelpAdvantage: false,
@@ -7488,8 +7521,45 @@ function openCheckRollModalImpl(target, opts = {}) {
   dc: (opts.dc !== null && opts.dc !== undefined && opts.dc !== "") ? String(opts.dc) : "",
   showAdjustDetails: Boolean(opts.openDetails),
   outcome: "",
+  contestedOutcome: "",
+  contestedCommitted: false,
+  contestedResult: null,
   undoCount: 0,
   undoStack: []
+ };
+
+ const getActiveCheckTarget = () => {
+  if (isContested && flowState.selectedActorSkill) {
+   const sk = flowState.selectedActorSkill;
+   const ab = String((typeof skills === "object" && skills && skills[sk]) || defaultAbility);
+   return { kind: "skill", skill: sk, ability: ab, normTarget: { kind: "skill", skill: sk } };
+  }
+  return { kind, skill: canonSkill, ability: defaultAbility, normTarget };
+ };
+
+ const resolveContestedBonusDie = (pNow, sNow) => {
+  if (!isContested) return "";
+  const raw = opts.freeD4Fallback ? "1d4" : String(contestedGrant.bonusDie ?? contestedGrant.contestedCheck?.bonusDie ?? "").trim();
+  if (!raw) return "";
+  const interpVal = raw.includes("{") ? String(interpolateRuleTokens(raw, pNow, sNow) || "").trim() : raw;
+  if (!interpVal || interpVal.includes("{")) return "";
+  return /^d\d+$/i.test(interpVal) ? ("1" + interpVal) : interpVal;
+ };
+
+ const resolveContestedRangeFeet = () => {
+  if (!isContested) return null;
+  const rf = Number(contestedGrant.rangeFeet ?? contestedGrant.contestedCheck?.rangeFeet);
+  return (Number.isFinite(rf) && rf > 0) ? rf : null;
+ };
+
+ const computeContestedPlan = (pNow, sNow, extraOpts = {}) => {
+  if (!isContested || typeof resolveStandaloneContestedCheckPlan !== "function") return null;
+  return resolveStandaloneContestedCheckPlan(pNow, sNow, contestedGrant, {
+   requireOutcome: false,
+   ...(flowState.selectedActorSkill ? { actorSkill: flowState.selectedActorSkill } : {}),
+   ...(contestedResourceMax !== null ? { resourceMax: contestedResourceMax } : {}),
+   ...extraOpts
+  });
  };
 
  const mk = (parent, tag, cls, txt = "") => {
@@ -7519,9 +7589,29 @@ function openCheckRollModalImpl(target, opts = {}) {
  };
 
  const computeProjection = (pNow, sNow) => {
+  const activeTarget = getActiveCheckTarget();
   const pOpts = buildProjOpts();
+  const applyContestedBonusDie = projObj => {
+   if (!projObj || !isContested) return projObj;
+   projObj.autoSkipPrepare = false;
+   const bDie = resolveContestedBonusDie(pNow, sNow);
+   if (bDie) {
+    const dice = Array.isArray(projObj.bonusDice) ? [...projObj.bonusDice] : [];
+    if (!dice.includes(bDie)) {
+     dice.push(bDie);
+     projObj.bonusDice = dice;
+     projObj.totalDisplay = formatToHitDisplay(projObj.projectedFlatTotal, dice);
+     if (projObj.formulaSpec) {
+      const baseTerms = Array.isArray(projObj.formulaSpec.terms) ? [...projObj.formulaSpec.terms] : [];
+      baseTerms.push({ label: "Bonus die", value: bDie });
+      projObj.formulaSpec = { ...projObj.formulaSpec, terms: baseTerms, total: projObj.totalDisplay };
+     }
+    }
+   }
+   return projObj;
+  };
   if (typeof projectCheckRollMath === "function") {
-   const proj = projectCheckRollMath(pNow, sNow, normTarget, pOpts);
+   const proj = projectCheckRollMath(pNow, sNow, activeTarget.normTarget, pOpts);
    if (proj) {
     if (flowState.committedInspiration && !(proj.advSources || []).includes("Inspiration")) {
      proj.advSources = [...(proj.advSources || []), "Inspiration"];
@@ -7552,10 +7642,10 @@ function openCheckRollModalImpl(target, opts = {}) {
       proj.rollMode = "advantage";
      }
     }
-    return proj;
+    return applyContestedBonusDie(proj);
    }
   }
-  const ctx = typeof resolveCheckModalContext === "function" ? resolveCheckModalContext(pNow, sNow, normTarget, pOpts) : null;
+  const ctx = typeof resolveCheckModalContext === "function" ? resolveCheckModalContext(pNow, sNow, activeTarget.normTarget, pOpts) : null;
   const baseTotal = Number(ctx?.baseTotal) || 0;
   const baseDice = Array.isArray(ctx?.baseBonusDice) ? ctx.baseBonusDice : [];
   const totalDisplay = formatToHitDisplay(baseTotal, baseDice);
@@ -7594,7 +7684,7 @@ function openCheckRollModalImpl(target, opts = {}) {
     terms: fallbackTerms,
     total: totalDisplay
    },
-   autoSkipPrepare: !(Boolean(ctx?.inspiration?.canSpend) || (ctx?.checkMods || []).some(m => !m.isUnconditional || m.mode === "expertise") || (ctx?.preRollTriggers || []).some(t => t.canAfford) || (ctx?.castablePowers && ctx.castablePowers.length > 0) || (ctx?.checkActionGrants && ctx.checkActionGrants.length > 0) || (ctx?.abilityOverrides?.length || 0) > 1),
+   autoSkipPrepare: !isContested && !(Boolean(ctx?.inspiration?.canSpend) || (ctx?.checkMods || []).some(m => !m.isUnconditional || m.mode === "expertise") || (ctx?.preRollTriggers || []).some(t => t.canAfford) || (ctx?.castablePowers && ctx.castablePowers.length > 0) || (ctx?.checkActionGrants && ctx.checkActionGrants.length > 0) || (ctx?.abilityOverrides?.length || 0) > 1),
    context: ctx
   };
  };
@@ -8208,13 +8298,18 @@ function openCheckRollModalImpl(target, opts = {}) {
 
  const popUndoEntry = () => {
   const popped = flowState.undoStack.pop();
-  if (!popped) return;
+  if (!popped) return null;
   const steps = Math.max(1, Number(popped.undoSteps) || 1);
   for (let i = 0; i < steps; i++) undoSurface();
   flowState.undoCount = Math.max(0, flowState.undoCount - steps);
   if (popped.kind === "postTrigger" && popped.id) {
    flowState.appliedPostTriggerIds.delete(popped.id);
    if (Array.isArray(popped.prevPostLabels)) flowState.appliedPostTriggerLabels = popped.prevPostLabels;
+  } else if (popped.kind === "contestedOutcome") {
+   flowState.contestedCommitted = false;
+   flowState.contestedOutcome = "";
+   flowState.contestedResult = null;
+   flowState.outcome = "";
   } else if (popped.kind === "commit") {
    flowState.committedInspiration = Boolean(popped.prevInspiration);
    flowState.committedHelpAdvantage = Boolean(popped.prevHelpAdv);
@@ -8224,6 +8319,7 @@ function openCheckRollModalImpl(target, opts = {}) {
    flowState.committedCheckGrantNames = Array.isArray(popped.prevGrantNames) ? popped.prevGrantNames : [];
    flowState.committedConsumableBonuses = Array.isArray(popped.prevCommittedConsumableBonuses) ? popped.prevCommittedConsumableBonuses : [];
   }
+  return popped;
  };
 
  const refundAllAndGoBack = () => {
@@ -8232,11 +8328,77 @@ function openCheckRollModalImpl(target, opts = {}) {
   }
   flowState.step = "prepare";
   flowState.outcome = "";
+  flowState.contestedOutcome = "";
+  flowState.contestedCommitted = false;
+  flowState.contestedResult = null;
   renderStep();
  };
 
+ const refundContestedOutcomeToRoll = () => {
+  while (canUndoSurface && flowState.undoStack.length > 0) {
+   const top = flowState.undoStack[flowState.undoStack.length - 1];
+   if (!top || (top.kind !== "postTrigger" && top.kind !== "contestedOutcome")) break;
+   const popped = popUndoEntry();
+   if (popped?.kind === "contestedOutcome") break;
+  }
+  flowState.step = "roll";
+  flowState.outcome = "";
+  flowState.contestedOutcome = "";
+  flowState.contestedCommitted = false;
+  flowState.contestedResult = null;
+  renderStep();
+ };
+
+ const commitContestedOutcome = (outcomeKey, isSkipped = false) => {
+  if (!isContested || !allowMutation) return;
+  const actor = getLiveActor();
+  if (!actor) return;
+  const { profile: pNow, session: sNow } = actor;
+  const effectiveOutcome = isSkipped ? "failed" : outcomeKey;
+  let applyRes = null;
+  const lblSuffix = isSkipped ? "Contest Skipped" : (outcomeKey === "succeeded" ? "Succeeded" : "Failed");
+  const mutMeta = (contestedZone === "action" || contestedZone === "bonus" || contestedZone === "reaction") ? { turnSlot: contestedZone } : null;
+  const mutRes = mutateSurface(modalTitle + " (" + lblSuffix + ")", (next, prof) => {
+   const pUse = prof || pNow;
+   if (typeof applyStandaloneContestedCheckPure === "function") {
+    applyRes = applyStandaloneContestedCheckPure(pUse, next, contestedGrant, {
+     outcome: effectiveOutcome,
+     ...(flowState.selectedActorSkill ? { actorSkill: flowState.selectedActorSkill } : {}),
+     ...(contestedResourceMax !== null ? { resourceMax: contestedResourceMax } : {})
+    });
+   }
+   if (opts.freeD4Fallback && opts.freeD4Source === "superiorityMastery" && next.spent && next.spent.superiority_mastery_d4 !== undefined) {
+    next.spent.superiorityMasteryD4 = next.spent.superiority_mastery_d4;
+   }
+   if (applyRes?.applied && next.playerCombat?.active && (contestedZone === "action" || contestedZone === "bonus" || contestedZone === "reaction")) {
+    consumePlayerCombatSlotIfActive(next, pUse, contestedZone);
+   }
+  }, mutMeta);
+  if ((!mutRes || mutRes.ok !== false) && applyRes?.applied) {
+   flowState.undoCount += 1;
+   flowState.undoStack.push({ kind: "contestedOutcome", undoSteps: 1, skipped: isSkipped });
+   flowState.contestedCommitted = true;
+   flowState.contestedOutcome = isSkipped ? "skipped" : outcomeKey;
+   flowState.outcome = isSkipped ? "succeeded" : outcomeKey;
+   flowState.contestedResult = applyRes;
+   flowState.step = "resolved";
+   renderStep();
+  }
+ };
+
+ dialog.addEventListener("close", () => {
+  if (isContested && !flowState.contestedCommitted && canUndoSurface && flowState.undoStack.length > 0) {
+   while (flowState.undoStack.length > 0) popUndoEntry();
+  }
+  if (opts.trigger && opts.trigger.isConnected) return;
+  const liveBtn = kind === "skill"
+   ? [...document.querySelectorAll("#skillList button.skillCell")].find(b => b.dataset.skill === canonSkill)
+   : [...document.querySelectorAll("#abilitiesPane button.abilityRow")].find(b => (b.querySelector(".abilityRowName")?.textContent || "").trim() === defaultAbility);
+  if (liveBtn && typeof liveBtn.focus === "function") liveBtn.focus({ preventScroll: true });
+ });
+
  const initProj = computeProjection(initialActor.profile, initialActor.session);
- if (initProj?.autoSkipPrepare && !opts.forcePrepare) {
+ if (!isContested && initProj?.autoSkipPrepare && !opts.forcePrepare) {
   flowState.step = "result";
  }
 
@@ -8252,21 +8414,46 @@ function openCheckRollModalImpl(target, opts = {}) {
   actions.replaceChildren();
   dialog.dataset.checkStep = flowState.step;
 
-  const steps = [
-    { id: "prepare", label: "Prepare", status: flowState.step === "prepare" ? "active" : "completed", clickable: flowState.step !== "prepare" },
-    { id: "result", label: "Resolve", status: flowState.step === "result" ? "active" : "upcoming", clickable: false }
-   ];
-   body.append(createStepBreadcrumbs(steps, {
-    id: "checkRollBreadcrumbs",
-    ariaLabel: "Ability check steps",
-    showBack: flowState.step === "result",
-    onBack: refundAllAndGoBack,
-    onSelect: stepId => {
-     if (stepId === "prepare" && flowState.step === "result") { refundAllAndGoBack(); return; }
-     flowState.step = stepId;
-     renderStep();
+  const contestedPlan = isContested ? computeContestedPlan(pNow, sNow) : null;
+  const contestedBonusDie = isContested ? resolveContestedBonusDie(pNow, sNow) : "";
+  const contestedRangeFeet = isContested ? resolveContestedRangeFeet() : null;
+  const canAffordContested = !isContested || !contestedPlan || !(contestedPlan.resourceCost > 0 && contestedPlan.resourceRemaining !== null && contestedPlan.resourceRemaining < contestedPlan.resourceCost);
+  if (isContested) {
+   const activeTargetNow = getActiveCheckTarget();
+   if (activeTargetNow.kind === "skill" && activeTargetNow.skill) dialog.dataset.checkSkill = activeTargetNow.skill;
+   if (activeTargetNow.ability) dialog.dataset.checkAbility = activeTargetNow.ability;
+  }
+
+  const steps = isContested
+   ? [
+     { id: "prepare", label: "Prepare", status: flowState.step === "prepare" ? "active" : "completed", clickable: flowState.step !== "prepare" },
+     { id: "roll", label: "Roll & Outcome", status: flowState.step === "roll" ? "active" : (flowState.step === "resolved" ? "completed" : "upcoming"), clickable: flowState.step === "resolved" },
+     { id: "resolved", label: "Resolve Result", status: flowState.step === "resolved" ? "active" : "upcoming", clickable: false }
+    ]
+   : [
+     { id: "prepare", label: "Prepare", status: flowState.step === "prepare" ? "active" : "completed", clickable: flowState.step !== "prepare" },
+     { id: "result", label: "Resolve", status: flowState.step === "result" ? "active" : "upcoming", clickable: false }
+    ];
+  body.append(createStepBreadcrumbs(steps, {
+   id: "checkRollBreadcrumbs",
+   ariaLabel: isContested ? "Contested check steps" : "Ability check steps",
+   showBack: isContested ? (flowState.step !== "prepare") : (flowState.step === "result"),
+   onBack: () => {
+    if (isContested && flowState.step === "resolved") {
+     const top = flowState.undoStack[flowState.undoStack.length - 1];
+     if (top?.kind === "contestedOutcome" && top.skipped) { refundAllAndGoBack(); return; }
+     refundContestedOutcomeToRoll();
+     return;
     }
-   }));
+    refundAllAndGoBack();
+   },
+   onSelect: stepId => {
+    if (stepId === "prepare" && flowState.step !== "prepare") { refundAllAndGoBack(); return; }
+    if (isContested && stepId === "roll" && flowState.step === "resolved") { refundContestedOutcomeToRoll(); return; }
+    flowState.step = stepId;
+    renderStep();
+   }
+  }));
 
   const rollView = resolveRollModeView(proj);
 
@@ -8330,43 +8517,121 @@ function openCheckRollModalImpl(target, opts = {}) {
     }
    }
 
-   const dcBar = mk(pane, "div", "weaponStatusRow");
-   dcBar.dataset.checkDcBar = "true";
+   if (isContested && contestedPlan) {
+    const skOpts = Array.isArray(contestedPlan.contestedCheck?.actorSkillOptions) ? contestedPlan.contestedCheck.actorSkillOptions : [];
+    if (skOpts.length > 1) {
+     const skBar = mk(pane, "div", "weaponQuickToggles row wrap");
+     skBar.dataset.checkContestedSkillChoices = "true";
+     mk(skBar, "span", "weaponModeLabel", "Skill");
+     for (const optSk of skOpts) {
+      const skName = String(optSk.skill || "").trim();
+      if (!skName) continue;
+      const disp = optSk.display ? (" (" + optSk.display + ")") : "";
+      const btn = mk(skBar, "button", "swPropChip", skName + disp);
+      btn.type = "button";
+      btn.dataset.checkContestedSkill = skName;
+      btn.setAttribute("aria-pressed", String(normalizeName(flowState.selectedActorSkill) === normalizeName(skName)));
+      btn.addEventListener("click", () => {
+       flowState.selectedActorSkill = skName;
+       renderStep();
+      });
+     }
+    }
 
-   const syncLiveReadouts = () => {
-    const liveActor = getLiveActor();
-    if (!liveActor) return;
-    const liveProj = computeProjection(liveActor.profile, liveActor.session);
-    renderCheckFormulaInto(formulaHost, liveProj);
-    const rv = resolveRollModeView(liveProj);
-    modeTag.className = "weaponRollModeTag" + (rv.tone ? (" is-" + rv.tone) : "");
-    modeTag.dataset.checkRollMode = rv.tone || "straight";
-    modeTag.textContent = rv.label;
-    needPill.textContent = liveProj?.needLabel || "";
-    needPill.hidden = !liveProj?.needLabel;
-    needPill.classList.toggle("is-weapon-unusable", Boolean(/^Impossible/i.test(liveProj?.needLabel || "")));
-    floorPill.textContent = liveProj?.activeRollFloor?.pillLabel || "";
-    floorPill.hidden = !liveProj?.activeRollFloor?.pillLabel;
-   };
+    const cSec = mk(pane, "section", "weaponRiderSection");
+    cSec.id = "checkRollContestContext";
+    cSec.dataset.checkContestedContext = "true";
+    cSec.setAttribute("aria-label", "Contested check details");
+    const cGrp = mk(cSec, "div", "weaponRiderGroup");
+    mk(cGrp, "div", "weaponRiderSubhead", "Contested Check Details");
+    const cList = mk(cGrp, "div", "weaponRiderList");
 
-   const dcRow = mk(dcBar, "div", "dieInputRow");
-   const dcLbl = mk(dcRow, "label", "muted", "Check DC");
-   dcLbl.htmlFor = "checkRollDcInput";
-   const dcInput = document.createElement("input");
-   dcInput.type = "number";
-   dcInput.id = "checkRollDcInput";
-   dcInput.min = "1";
-   dcInput.max = "50";
-   dcInput.step = "1";
-   dcInput.inputMode = "numeric";
-   dcInput.placeholder = "\u2014";
-   dcInput.value = flowState.dc;
-   dcInput.setAttribute("aria-label", "Ability check DC");
-   dcInput.addEventListener("input", () => {
-    flowState.dc = dcInput.value.trim();
-    syncLiveReadouts();
-   });
-   dcRow.append(dcInput);
+    const mRow = mk(cList, "div", "weaponRiderRow is-included");
+    const mMain = mk(mRow, "div", "weaponRiderMain");
+    const mHead = mk(mMain, "div", "weaponRiderHead");
+    mk(mHead, "span", "weaponRiderTitle", "Opposing Check");
+    if (contestedPlan.opponentLabel) mk(mHead, "span", "weaponRiderCost", "vs " + contestedPlan.opponentLabel);
+    if (contestedRangeFeet) mk(mHead, "span", "weaponRiderCost", contestedRangeFeet + " ft.");
+    if (contestedBonusDie) mk(mHead, "span", "weaponRiderCost", "+" + contestedBonusDie);
+    if (contestedPlan.resourceCost > 0) {
+     const costRemTxt = contestedPlan.resourceRemaining !== null
+      ? (" (" + contestedPlan.resourceRemaining + " left)")
+      : "";
+     const costUnit = contestedPlan.costPool === "superiority"
+      ? (contestedPlan.resourceCost === 1 ? "Superiority die" : "Superiority dice")
+      : (contestedPlan.resourceCost === 1 ? "use" : "uses");
+     mk(mHead, "span", "weaponRiderCost" + (!canAffordContested ? " is-empty" : ""), contestedPlan.resourceCost + " " + costUnit + costRemTxt);
+    }
+    if (contestedPlan.contestLine) mk(mMain, "div", "weaponRiderSummary", contestedPlan.contestLine);
+
+    const succParts = [];
+    if (contestedPlan.onSuccess.toggleEffect?.name) {
+     const teNote = contestedPlan.onSuccess.toggleEffect.note ? interpolateRuleTokens(String(contestedPlan.onSuccess.toggleEffect.note), pNow, sNow) : "";
+     succParts.push("Applies " + contestedPlan.onSuccess.toggleEffect.name + (teNote ? (" \u2014 " + teNote) : ""));
+    }
+    if (contestedPlan.onSuccess.targetDebuff?.note) {
+     const tdNote = interpolateRuleTokens(String(contestedPlan.onSuccess.targetDebuff.note), pNow, sNow);
+     if (!succParts.some(p => p.includes(tdNote))) succParts.push(tdNote);
+    }
+    if (contestedPlan.onSuccess.condition) succParts.push("Applies " + contestedPlan.onSuccess.condition);
+    if (!succParts.length && contestedPlan.onSuccess.summary) {
+     succParts.push(interpolateRuleTokens(contestedPlan.onSuccess.summary, pNow, sNow));
+    }
+    if (succParts.length) {
+     const sRow = mk(cList, "div", "weaponRiderRow");
+     const sMain = mk(sRow, "div", "weaponRiderMain");
+     const sHead = mk(sMain, "div", "weaponRiderHead");
+     mk(sHead, "span", "weaponRiderTitle", "On Success");
+     mk(sMain, "div", "weaponRiderSummary", succParts.join(" \u00b7 "));
+    }
+
+    const failRow = mk(cList, "div", "weaponRiderRow");
+    const failMain = mk(failRow, "div", "weaponRiderMain");
+    const failHead = mk(failMain, "div", "weaponRiderHead");
+    mk(failHead, "span", "weaponRiderTitle", "On Failure");
+    const failTxt = contestedPlan.optional
+     ? ("Optional contest \u2014 " + (contestedPlan.onSuccess.toggleEffect?.name ? ("still activates " + contestedPlan.onSuccess.toggleEffect.name) : "action still resolves") + " without the contested bonus.")
+     : (contestedPlan.onFail.preview || ("No effect applied" + (contestedPlan.resourceCost > 0 && contestedPlan.spendOnFail ? " \u00b7 Resource cost is still spent" : "")));
+    mk(failMain, "div", "weaponRiderSummary", failTxt);
+   } else {
+    const dcBar = mk(pane, "div", "weaponStatusRow");
+    dcBar.dataset.checkDcBar = "true";
+
+    const syncLiveReadouts = () => {
+     const liveActor = getLiveActor();
+     if (!liveActor) return;
+     const liveProj = computeProjection(liveActor.profile, liveActor.session);
+     renderCheckFormulaInto(formulaHost, liveProj);
+     const rv = resolveRollModeView(liveProj);
+     modeTag.className = "weaponRollModeTag" + (rv.tone ? (" is-" + rv.tone) : "");
+     modeTag.dataset.checkRollMode = rv.tone || "straight";
+     modeTag.textContent = rv.label;
+     needPill.textContent = liveProj?.needLabel || "";
+     needPill.hidden = !liveProj?.needLabel;
+     needPill.classList.toggle("is-weapon-unusable", Boolean(/^Impossible/i.test(liveProj?.needLabel || "")));
+     floorPill.textContent = liveProj?.activeRollFloor?.pillLabel || "";
+     floorPill.hidden = !liveProj?.activeRollFloor?.pillLabel;
+    };
+
+    const dcRow = mk(dcBar, "div", "dieInputRow");
+    const dcLbl = mk(dcRow, "label", "muted", "Check DC");
+    dcLbl.htmlFor = "checkRollDcInput";
+    const dcInput = document.createElement("input");
+    dcInput.type = "number";
+    dcInput.id = "checkRollDcInput";
+    dcInput.min = "1";
+    dcInput.max = "50";
+    dcInput.step = "1";
+    dcInput.inputMode = "numeric";
+    dcInput.placeholder = "\u2014";
+    dcInput.value = flowState.dc;
+    dcInput.setAttribute("aria-label", "Ability check DC");
+    dcInput.addEventListener("input", () => {
+     flowState.dc = dcInput.value.trim();
+     syncLiveReadouts();
+    });
+    dcRow.append(dcInput);
+   }
 
    const preTriggers = ctx?.preRollTriggers || [];
    const preReactions = (ctx?.reactionTriggers || []).filter(t => t.isPreRoll);
@@ -8508,9 +8773,257 @@ function openCheckRollModalImpl(target, opts = {}) {
    cancelBtn.type = "button";
    cancelBtn.addEventListener("click", () => dialog.close());
 
-   const rollBtn = mk(actions, "button", "restPrimary", "Roll Check");
+   if (isContested && contestedPlan?.optional && allowMutation) {
+    const skipBtn = mk(actions, "button", "", contestedPlan.onSuccess.toggleEffect?.name ? "Skip Contest & Activate" : "Skip Contest");
+    skipBtn.type = "button";
+    skipBtn.id = "checkRollSkipContestBtn";
+    skipBtn.dataset.checkContestedSkip = "true";
+    skipBtn.disabled = !canAffordContested;
+    skipBtn.addEventListener("click", () => commitContestedOutcome("failed", true));
+   }
+
+   const rollBtn = mk(actions, "button", "restPrimary", isContested ? "Roll Contested Check" : "Roll Check");
    rollBtn.type = "submit";
    rollBtn.id = "checkRollCommitBtn";
+   if (isContested && !canAffordContested) rollBtn.disabled = true;
+   return;
+  }
+
+  if (isContested && flowState.step === "roll") {
+   const pane = mk(body, "div", "weaponStepPane");
+   pane.dataset.checkStepPane = "roll";
+
+   const formulaHost = mk(pane, "div", "weaponAttackFormula");
+   formulaHost.id = "checkRollResultFormula";
+   formulaHost.dataset.checkFormula = "true";
+   renderCheckFormulaInto(formulaHost, proj);
+
+   const summaryBar = mk(pane, "div", "weaponQuickToggles row wrap");
+   const modeTag = mk(summaryBar, "span", "weaponRollModeTag" + (rollView.tone ? (" is-" + rollView.tone) : ""), rollView.label);
+   modeTag.dataset.checkRollMode = rollView.tone || "straight";
+   if (contestedPlan?.opponentLabel) {
+    mk(summaryBar, "span", "actionReqPill", "vs " + contestedPlan.opponentLabel);
+   }
+   if (contestedRangeFeet) {
+    mk(summaryBar, "span", "actionReqPill", contestedRangeFeet + " ft.");
+   }
+   if (proj?.activeRollFloor?.pillLabel) {
+    const fp = mk(summaryBar, "span", "actionReqPill", proj.activeRollFloor.pillLabel);
+    fp.dataset.checkRollFloor = "true";
+   }
+   for (const name of [...flowState.committedPreTriggerNames, ...flowState.committedCastablePowerNames, ...flowState.committedCheckGrantNames]) {
+    mk(summaryBar, "span", "weaponRiderStatePill is-included", name);
+   }
+   for (const cb of flowState.committedConsumableBonuses) {
+    const labelTxt = (cb.label || cb.effectName) + (cb.bonusDisplay ? (" " + cb.bonusDisplay) : "") + (cb.endedConcentration ? " \u00b7 Concentration ended" : "");
+    mk(summaryBar, "span", "weaponRiderStatePill is-included", labelTxt);
+   }
+   if (contestedPlan?.opponentAdvantageCondition) {
+    mk(pane, "p", "muted weaponResultHint", "Target has advantage \u2014 " + contestedPlan.opponentAdvantageCondition);
+   }
+
+   const outSection = mk(pane, "div", "weaponOutcomeSection");
+   mk(outSection, "span", "weaponModeLabel", "Contested check outcome");
+   const outGroup = mk(outSection, "div", "weaponOutcomeGroup");
+   outGroup.setAttribute("role", "group");
+   outGroup.setAttribute("aria-label", "Contested check outcome");
+   for (const choice of [{ id: "succeeded", label: "Succeeded", cls: "weaponOutcomeBtn" }, { id: "failed", label: "Failed", cls: "weaponOutcomeBtn is-miss" }]) {
+    const btn = mk(outGroup, "button", choice.cls, choice.label);
+    btn.type = "button";
+    btn.dataset.checkContestedOutcome = choice.id;
+    btn.dataset.checkOutcome = choice.id;
+    btn.disabled = !allowMutation || !canAffordContested;
+    btn.setAttribute("aria-pressed", "false");
+    btn.addEventListener("click", () => commitContestedOutcome(choice.id, false));
+   }
+
+   mk(pane, "p", "muted weaponResultHint", "Choose Succeeded or Failed to apply the contested check result.");
+
+   const cancelBtn = mk(actions, "button", "", "Cancel");
+   cancelBtn.type = "button";
+   cancelBtn.addEventListener("click", () => dialog.close());
+   return;
+  }
+
+  if (isContested && flowState.step === "resolved") {
+   const pane = mk(body, "div", "weaponStepPane");
+   pane.dataset.checkStepPane = "resolved";
+   const res = flowState.contestedResult || null;
+   const outKind = flowState.contestedOutcome || "succeeded";
+
+   const resSec = mk(pane, "section", "weaponRiderSection");
+   resSec.id = "checkRollContestedResult";
+   resSec.dataset.checkContestedResult = outKind;
+   resSec.setAttribute("aria-label", "Contested check resolution");
+   const resGrp = mk(resSec, "div", "weaponRiderGroup");
+   mk(resGrp, "div", "weaponRiderSubhead", "Contested Check Result");
+
+   const badgeBar = mk(resGrp, "div", "weaponQuickToggles row wrap");
+   const outcomeLabel = outKind === "skipped" ? "Contest Skipped" : (outKind === "succeeded" ? "Succeeded" : "Failed");
+   mk(badgeBar, "span", outKind === "failed" ? "actionReqPill is-weapon-unusable" : "weaponRiderStatePill is-included", outcomeLabel);
+   for (const name of [...flowState.committedPreTriggerNames, ...flowState.committedCastablePowerNames, ...flowState.committedCheckGrantNames]) {
+    mk(badgeBar, "span", "weaponRiderStatePill is-included", name);
+   }
+   for (const cb of flowState.committedConsumableBonuses) {
+    const labelTxt = (cb.label || cb.effectName) + (cb.bonusDisplay ? (" " + cb.bonusDisplay) : "") + (cb.endedConcentration ? " \u00b7 Concentration ended" : "");
+    mk(badgeBar, "span", "weaponRiderStatePill is-included", labelTxt);
+   }
+
+   const resList = mk(resGrp, "div", "weaponRiderList");
+   const addResultRow = (rowTitle, rowSummary, pillText = "", isWarn = false) => {
+    const r = mk(resList, "div", "weaponRiderRow" + (!isWarn ? " is-included" : ""));
+    const rm = mk(r, "div", "weaponRiderMain");
+    const rh = mk(rm, "div", "weaponRiderHead");
+    mk(rh, "span", "weaponRiderTitle", rowTitle);
+    if (pillText) mk(rh, "span", isWarn ? "actionReqPill is-weapon-unusable" : "weaponRiderCost", pillText);
+    if (rowSummary) mk(rm, "div", "weaponRiderSummary", rowSummary);
+   };
+
+   if (res?.resourceSpent) {
+    const rs = res.resourceSpent;
+    const uLbl = contestedPlan?.costPool === "superiority"
+     ? (rs.cost === 1 ? "1 Superiority die" : (rs.cost + " Superiority dice"))
+     : (rs.cost === 1 ? "1 use" : (rs.cost + " uses"));
+    addResultRow("Resource Spent", "Expended " + uLbl + ".", "\u2212" + rs.cost);
+   }
+   for (const effName of (res?.effectsAdded || [])) {
+    const liveEff = (sNow.effects || []).find(e => normalizeName(e?.name) === normalizeName(effName));
+    addResultRow("Active Effect Applied", liveEff?.note || (effName + " is now active."), effName);
+   }
+   for (const condName of (res?.conditionsAdded || [])) {
+    addResultRow("Condition Applied", condName + " applied to self.", condName, true);
+   }
+   for (const remName of (res?.effectsRemoved || [])) {
+    addResultRow("Effect Ended", remName + " ended due to failed contested check.", "Ended " + remName, true);
+   }
+   if (outKind === "succeeded") {
+    const tdNote = res?.plan?.onSuccess?.targetDebuff?.note ? interpolateRuleTokens(String(res.plan.onSuccess.targetDebuff.note), pNow, sNow) : "";
+    const sumNote = res?.plan?.onSuccess?.summary ? interpolateRuleTokens(String(res.plan.onSuccess.summary), pNow, sNow) : "";
+    if (tdNote) {
+     addResultRow("Target Effect", tdNote);
+    } else if (!(res?.effectsAdded || []).length && sumNote) {
+     addResultRow("Effect Resolved", sumNote);
+    }
+    if (res?.plan?.onSuccess?.delegateTo === "weaponAttack") {
+     addResultRow("Weapon Attack Ready", "Proceed with your melee weapon attack (with advantage from winning the contest).");
+    }
+   } else if (outKind === "skipped") {
+    if (res?.plan?.onSuccess?.delegateTo === "weaponAttack") {
+     addResultRow("Weapon Attack Ready", "Proceed with your melee weapon attack (normal roll without contested bonus).");
+    } else if (!(res?.effectsAdded || []).length) {
+     addResultRow("Action Activated", "Activated without rolling the optional contested check.");
+    }
+   } else if (outKind === "failed") {
+    if (res?.cooldownNote) {
+     addResultRow("Target Cooldown", res.cooldownNote, "Cooldown", true);
+    }
+    if (!(res?.effectsAdded || []).length && !(res?.conditionsAdded || []).length && !(res?.effectsRemoved || []).length && !res?.cooldownNote) {
+     addResultRow("No Effect Applied", "The contested check failed.");
+    }
+   }
+
+   if (outKind === "failed") {
+    const postList = ctx?.postRollTriggers || [];
+    const rxList = (ctx?.reactionTriggers || []).filter(t => !(t.isPreRoll && !(Array.isArray(t.triggerEvents) && t.triggerEvents.includes("onFailedCheck"))));
+    if (postList.length > 0 || rxList.length > 0) {
+     const postWrap = mk(pane, "section", "weaponRiderSection");
+     postWrap.id = "checkRollPostTriggers";
+     postWrap.setAttribute("aria-label", "Post-roll check triggers");
+     const executePostTrigger = trig => {
+      if (!allowMutation) return;
+      const chLabels = _selectedChoiceLabelsForTrigger(trig, pNow, sNow, flowState.triggerChoiceSelections);
+      const displayName = chLabels.length ? (trig.name + " [" + chLabels.join(", ") + "]") : trig.name;
+      mutateSurface("Used " + displayName + " (" + modalTitle + ")", next => {
+       _applySaveTriggerSpend(next, pNow, trig);
+      });
+      flowState.appliedPostTriggerIds.add(trig.id);
+      const prevPostLabels = flowState.appliedPostTriggerLabels.slice();
+      if (displayName && !flowState.appliedPostTriggerLabels.includes(displayName)) {
+       flowState.appliedPostTriggerLabels.push(displayName);
+      }
+      flowState.undoCount += 1;
+      flowState.undoStack.push({ kind: "postTrigger", id: trig.id, prevPostLabels });
+      renderStep();
+     };
+     if (postList.length > 0) {
+      const grp = mk(postWrap, "div", "weaponRiderGroup");
+      grp.dataset.riderGroup = "postRoll";
+      mk(grp, "div", "weaponRiderSubhead", "Rerolls & Failed-Check Triggers");
+      const listEl = mk(grp, "div", "weaponRiderList");
+      for (const trig of postList) {
+       renderTriggerRow(listEl, trig, pNow, sNow, {
+        mode: "execute",
+        kind: "postRoll",
+        phaseLabel: "Failed-check trigger",
+        actionLabel: "Use",
+        isApplied: flowState.appliedPostTriggerIds.has(trig.id),
+        onExecute: executePostTrigger
+       });
+      }
+     }
+     if (rxList.length > 0) {
+      const grp = mk(postWrap, "div", "weaponRiderGroup");
+      grp.dataset.riderGroup = "reaction";
+      mk(grp, "div", "weaponRiderSubhead", "Check Reactions");
+      const listEl = mk(grp, "div", "weaponRiderList");
+      for (const trig of rxList) {
+       renderTriggerRow(listEl, trig, pNow, sNow, {
+        mode: "execute",
+        kind: "reaction",
+        phaseLabel: "Check reaction",
+        actionLabel: "Use",
+        isApplied: flowState.appliedPostTriggerIds.has(trig.id) || flowState.committedPreTriggerIds.has(trig.id),
+        onExecute: executePostTrigger
+       });
+      }
+     }
+    }
+   }
+
+   if (canUndoSurface && flowState.undoCount > 0) {
+    const undoBtn = mk(actions, "button", "", "Undo");
+    undoBtn.type = "button";
+    undoBtn.id = "checkRollUndoBtn";
+    undoBtn.addEventListener("click", () => {
+     const popped = popUndoEntry();
+     if (popped?.kind === "contestedOutcome") {
+      flowState.step = popped.skipped ? "prepare" : "roll";
+     }
+     renderStep();
+    });
+   }
+
+   const againBtn = mk(actions, "button", "", "Roll again");
+   againBtn.type = "button";
+   againBtn.id = "checkRollAgainBtn";
+   againBtn.addEventListener("click", () => {
+    flowState.step = "prepare";
+    flowState.outcome = "";
+    flowState.contestedOutcome = "";
+    flowState.contestedCommitted = false;
+    flowState.contestedResult = null;
+    flowState.stagedPreTriggerIds.clear();
+    flowState.committedPreTriggerIds.clear();
+    flowState.committedPreTriggerNames = [];
+    flowState.stagedCastablePowerIds.clear();
+    flowState.castablePowerChoices.clear();
+    flowState.committedCastablePowerNames = [];
+    flowState.stagedCheckGrantIds.clear();
+    flowState.committedCheckGrantNames = [];
+    flowState.stagedConsumableBonusIds.clear();
+    flowState.committedConsumableBonuses = [];
+    flowState.committedInspiration = false;
+    flowState.appliedPostTriggerIds.clear();
+    flowState.appliedPostTriggerLabels = [];
+    flowState.undoCount = 0;
+    flowState.undoStack = [];
+    renderStep();
+   });
+
+   const doneBtn = mk(actions, "button", "restPrimary", "Done");
+   doneBtn.type = "button";
+   doneBtn.id = "checkRollDoneBtn";
+   doneBtn.addEventListener("click", () => dialog.close());
    return;
   }
 
@@ -8689,7 +9202,7 @@ function openCheckRollModalImpl(target, opts = {}) {
   if (!actor) return;
   const proj = computeProjection(actor.profile, actor.session);
   commitPreRoll(actor.profile, actor.session, proj?.context || null, proj);
-  flowState.step = "result";
+  flowState.step = isContested ? "roll" : "result";
   flowState.outcome = "";
   renderStep();
  });
@@ -9704,6 +10217,83 @@ function openTriggerChoiceDialogImpl(opts = {}) {
  return dialog;
 }
 // Pass M7p.51d: Lazy-delegated combat dialog implementations (preserving >= 700 KiB sync JS headroom)
+function _agRefs() { const d = getElementById("actionGroupDialog"), bEl = getElementById("actionGroupBody"); return d && bEl ? { d, tEl: getElementById("actionGroupTitle"), bEl, cb: getElementById("actionGroupClose") } : null; }
+function _agCard(headTitle, badges, summary, right, extraCls, data) {
+const card = _agEl("div", "actionGroupOptionCard" + (extraCls ? " " + extraCls : ""));
+if (data) {
+for (const [k, v] of Object.entries(data)) if (v != null) card.dataset[k] = String(v);
+}
+card.appendChild(_agEl("div", "actionGroupOptionMain", null, [
+_agEl("div", "actionGroupOptionHead", null, [headTitle, _agEl("div", "actionGroupOptionBadges", null, badges)]),
+_agEl("div", "actionGroupOptionSummary", summary || "")
+]));
+if (right) card.appendChild(_agEl("div", "actionGroupOptionRight", null, Array.isArray(right) ? right : [right]));
+return card;
+}
+
+function _agLive(fp, fs) {
+const live = typeof resolvePlaySurfaceActor === "function" ? resolvePlaySurfaceActor(fp, fs) : null;
+return { profile: live?.profile || fp || app.character?.profile || null, session: live?.session || fs || app.character?.session || null };
+}
+
+function _agRule(label, src, profile, session) {
+if (src) {
+const link = createRuleLink(label, src, { profile, session });
+link.classList.add("actionGroupOptionTitle");
+return link;
+}
+return _agEl("span", "actionGroupOptionTitle", label);
+}
+
+function _agTrigs(arr, profile, session, tag, rerender, dataKey) {
+const list = _agEl("div", "actionGroupOptionList");
+for (const tr of arr) {
+const rem = Number(tr.linkedRes?.value) || 0;
+const useBtn = tr.linkedRes?.id
+? _agBtn("swActionUseBtn actionGroupOptionBtn", "Use", () => {
+update((tr.sourceName || tr.label || "Trigger") + " used", n => {
+n.spent[tr.linkedRes.id] = (n.spent[tr.linkedRes.id] || 0) + 1;
+});
+rerender();
+}, rem <= 0)
+: null;
+list.appendChild(_agCard(
+_agRule(tr.sourceName || tr.label || "Trigger", tr.source, profile, session),
+[_agEl("span", "actionGroupSubPill", tag), tr.linkedRes ? _agEl("span", "actionCostPill" + (rem <= 0 ? " is-empty" : ""), tr.linkedRes.value + "/" + tr.linkedRes.max) : null],
+tr.note || tr.prompt || "",
+useBtn,
+"",
+{ [dataKey]: tr.sourceName || tr.label || "trigger" }
+));
+}
+return list;
+}
+
+function _agShow(dialog, titleEl) {
+if (!dialog.open && typeof dialog.showModal === "function") dialog.showModal();
+if (titleEl && typeof titleEl.focus === "function") titleEl.focus({ preventScroll: true });
+}
+
+function _agRunWithTurnSlot(boundCtx, zone, fn) {
+const spend = boundCtx?.hostAdapter?.setPendingTurnSlot && (zone === "action" || zone === "bonus" || zone === "reaction");
+if (spend) boundCtx.hostAdapter.setPendingTurnSlot(zone);
+try {
+fn();
+} finally {
+if (spend && boundCtx.hostAdapter.clearPendingTurnSlot) {
+Promise.resolve().then(() => boundCtx.hostAdapter.clearPendingTurnSlot());
+}
+}
+}
+
+function _agZoneKeyFromLabel(label) {
+const s = String(label || "").toLowerCase();
+if (s.includes("bonus")) return "bonus";
+if (s.includes("reaction")) return "reaction";
+if (s.includes("action")) return "action";
+return "";
+}
+
 function openActionGroupDialogImpl(group, optionSpecs, opts = {}) {
 const r = _agRefs(); if (!r) return; const { d, tEl, bEl, cb } = r;
 const boundCtx = _agSetup(d, cb, opts.trigger, opts.surfaceCtx);

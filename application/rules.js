@@ -2328,7 +2328,7 @@ function _pruneStaleEffectsOnce(profile, session) {
  const key = normalizeName(e.name);
  const lf = lightsaberFormRule(e.name);
  if (lf) {
- if (!ownedForms.has(normalizeName(lf.name)) || lf.durationSpec?.anchor === "instant") continue;
+ if (!ownedForms.has(normalizeName(lf.name)) || (lf.durationSpec?.anchor === "instant" && !(lf.effects || []).some(ef => ef?.type === "actionGrant" && normalizeName(ef.toggleEffect?.name) === key))) continue;
  } else if (
  [...(SW5E_WEAPON_FOCUSES), ...(SW5E_WEAPON_SUPREMACIES)]
  .some(rec => (rec.effects || []).some(ef => ef.type === "actionGrant" && normalizeName(ef.toggleEffect?.name) === key)) &&
@@ -2355,7 +2355,7 @@ function _pruneStaleEffectsOnce(profile, session) {
  continue;
  } else if (key === "dual wield ac" && (!ownedMasteries.has("dual wield mastery") || !hasDualWieldMasteryEligible(profile, session))) {
  continue;
- } else if (key === "defensive stance" && !ownedMasteries.has("sentinel mastery")) {
+ } else if ((key === "defensive stance" || key === "sentinel defensive stance") && !ownedMasteries.has("sentinel mastery")) {
  continue;
  } else if (key === "duelist mastery (+prof ac)" && (!ownedMasteries.has("duelist mastery") || !hasDuelistMasteryEligible(profile, session))) {
  continue;
@@ -5966,9 +5966,16 @@ function unarmedWeaponStats(profile, raging, session = null) {
  const effTweakHit = isFinesseWorkaround ? 0 : (tweak.toHitBonus || 0);
  const effTweakDmg = (isFinesseWorkaround && (tweak.damageBonus === finesseDelta || tweak.damageBonus === modOf("Dexterity"))) ? 0 : (tweak.damageBonus || 0);
  let uEffAtkBonus = 0, uEffDmgBonus = 0;
- const uEffAtkEntries = [], uEffDmgEntries = [];
+ const uEffAtkEntries = [], uEffDmgEntries = [], attackAdvantageSources = [], attackDisadvantageSources = [];
  for (const am of (uCEff?.attackDamageMods || [])) {
- if (String(am.scope || "").toLowerCase() !== "unarmed") continue;
+ const uSc = String(am.scope || "").trim().toLowerCase();
+ const uRm = String(am.rollMode || "").trim().toLowerCase();
+ if ((uRm === "advantage" || uRm === "disadvantage") && (!uSc || uSc === "unarmed" || uSc === "unarmedorimprovised" || uSc === "melee" || uSc === "meleeweapon" || uSc === "weapon" || uSc === "any") && (!am.ability || normalizeName(am.ability) === normalizeName(ability)) && !am.weaponGroup && !am.optional && !am.targetSpecific && !am.consumeEffectOnAttack && !am.condition) {
+ const rmLbl = String(am.label || am.sourceName || am.source?.name || "Feature").trim();
+ const dst = uRm === "advantage" ? attackAdvantageSources : attackDisadvantageSources;
+ if (rmLbl && !dst.includes(rmLbl)) dst.push(rmLbl);
+ }
+ if (uSc !== "unarmed") continue;
  const cad = am.cadence || (am.oncePerTurn ? "oncePerTurn" : (am.oncePerRound ? "oncePerRound" : ""));
  if (am.condition || (cad && cad !== "unlimited")) continue;
  const srcObj = am.source || (am.sourceName ? { name: am.sourceName } : null);
@@ -6087,8 +6094,19 @@ function unarmedWeaponStats(profile, raging, session = null) {
  const uFinalDice = uMerged.dice;
  uFinalDmgBonus += uMerged.extraBonus;
  const uAttackBonusDice = applyHeadlineAttackBonusDice(uHeadlineAtkDice, uFinalAtkBreak);
+ let naturalWeaponName = "";
+ for (const wr of (uCEff?.weaponRules || [])) {
+ if (!wr || wr.kind !== "naturalWeapon") continue;
+ if (wr.params?.ranged === true || wr.params?.modifiesBaseAttack === true) continue;
+ const cleaned = String(wr.params?.name || "").trim().replace(/\s*\([^)]*\)\s*$/, "").trim();
+ if (cleaned) {
+ naturalWeaponName = cleaned;
+ break;
+ }
+ }
  return {
  name: "Unarmed strike",
+ naturalWeaponName,
  toHit: uFinalToHit,
  attackBonusDice: uAttackBonusDice,
  toHitDisplay: formatToHitDisplay(uFinalToHit, uAttackBonusDice),
@@ -6098,6 +6116,7 @@ function unarmedWeaponStats(profile, raging, session = null) {
  flat: uFinalDice ? 0 : Math.max(1, 1 + uFinalDmgBonus),
  bonus: uFinalDice ? uFinalDmgBonus : 1 + uFinalDmgBonus,
  hasManualOverride: uHasManualOverride,
+ attackAdvantageSources, attackDisadvantageSources,
  attackBreakdown: uFinalAtkBreak,
  damageBreakdown: uFinalDmgBreak,
  override: uFinalOverride,
@@ -6788,9 +6807,9 @@ function applyWeaponCombatEffects(profile, session, item, rule, weaponProperties
  let effWepDmgBonus = 0;
  let overrideDamageType = "";
  const overrideDamageTypeOptions = [];
- let meleeDisadv = false;
- let noDisadvantage = false;
- if (!cEff) return { toHit, effWepDmgBonus, overrideDamageType, overrideDamageTypeOptions, mergedExtraDice: [], mergedAttackBonusDice: [], critMin, critDice, critFlatBonus: 0, critExtraDice: [], autoCritConditions: [], doubleRollTriggers: [], damageRollMode: "normal", tradeoffs: [], ignoresResistance: false, ignoresImmunity: false, downgradeImmunityToResistance: false, ignoresShieldAC: false, meleeDisadv, noDisadvantage };
+  let meleeDisadv = false, noDisadvantage = false;
+  const attackAdvantageSources = [], attackDisadvantageSources = [];
+  if (!cEff) return { toHit, effWepDmgBonus, overrideDamageType, overrideDamageTypeOptions, mergedExtraDice: [], mergedAttackBonusDice: [], critMin, critDice, critFlatBonus: 0, critExtraDice: [], autoCritConditions: [], doubleRollTriggers: [], damageRollMode: "normal", tradeoffs: [], ignoresResistance: false, ignoresImmunity: false, downgradeImmunityToResistance: false, ignoresShieldAC: false, meleeDisadv, noDisadvantage, attackAdvantageSources, attackDisadvantageSources };
  const matchesWeaponSource = e => {
  const srcItem = e.source?.kind === "property" ? e.source.itemName : (e.source?.kind === "equipment" ? e.source.name : "");
  if (e.source?.itemId != null && item.id != null) return e.source.itemId === item.id;
@@ -6910,6 +6929,17 @@ function applyWeaponCombatEffects(profile, session, item, rule, weaponProperties
  if (am.when?.proficient === true && !proficient) continue;
  const cadenceKey = am.cadence || (am.oncePerTurn ? "oncePerTurn" : (am.oncePerRound ? "oncePerRound" : ""));
  const isLimitedCadence = Boolean(am.oncePerRound || am.oncePerTurn || (cadenceKey && cadenceKey !== "unlimited"));
+  const amRm = String(am.rollMode || "").trim().toLowerCase();
+  if (amRm === "advantage" || amRm === "disadvantage") {
+   const rmLbl = String(am.label || am.sourceName || am.source?.name || "Feature").trim();
+   if (!am.optional && !am.targetSpecific && !am.consumeEffectOnAttack && !am.condition) {
+    const dst = amRm === "advantage" ? attackAdvantageSources : attackDisadvantageSources;
+    if (rmLbl && !dst.includes(rmLbl)) dst.push(rmLbl);
+   } else {
+    const cn = am.note ? interpolateRuleTokens(String(am.note), profile, session) : `${rmLbl}: ${amRm === "advantage" ? "Advantage" : "Disadvantage"}${am.condition ? ` (${interpolateRuleTokens(String(am.condition), profile, session)})` : ""}`;
+    if (cn && !notes.includes(cn)) notes.push(cn);
+   }
+  }
  if (!am.condition && !isLimitedCadence && Number.isFinite(am.attackBonus) && am.attackBonus !== 0) {
  toHit += am.attackBonus;
  if (item.toHitOverride == null) attackBreakdown.push({ label: am.sourceName || "Feature", value: am.attackBonus, source: am.source || (am.sourceName ? { name: am.sourceName } : null) });
@@ -7285,9 +7315,7 @@ function applyWeaponCombatEffects(profile, session, item, rule, weaponProperties
  ignoresShieldAC,
  overrideDamageType,
  overrideDamageTypeOptions,
- meleeDisadv,
- noDisadvantage
- };
+  meleeDisadv, noDisadvantage, attackAdvantageSources, attackDisadvantageSources };
 }
 function weaponStats(profile, item, raging, session = null) {
  if (item === "unarmed") return unarmedWeaponStats(profile, raging, session);
@@ -7784,7 +7812,7 @@ function weaponStats(profile, item, raging, session = null) {
  critDice: baseCritDice,
  attackBreakdown, damageBreakdown, notes
  });
- const { toHit, effWepDmgBonus, overrideDamageType = "", overrideDamageTypeOptions = [], mergedExtraDice = [], mergedAttackBonusDice = [], critMin, critDice, critFlatBonus = 0, critExtraDice = [], autoCritConditions = [], doubleRollTriggers = [], damageRerollRules = [], damageRollMode = "normal", tradeoffs = [], ignoresResistance = false, ignoresImmunity = false, downgradeImmunityToResistance = false, ignoresShieldAC = false, meleeDisadv, noDisadvantage } = applied;
+ const { toHit, effWepDmgBonus, overrideDamageType = "", overrideDamageTypeOptions = [], mergedExtraDice = [], mergedAttackBonusDice = [], critMin, critDice, critFlatBonus = 0, critExtraDice = [], autoCritConditions = [], doubleRollTriggers = [], damageRerollRules = [], damageRollMode = "normal", tradeoffs = [], ignoresResistance = false, ignoresImmunity = false, downgradeImmunityToResistance = false, ignoresShieldAC = false, meleeDisadv, noDisadvantage, attackAdvantageSources = [], attackDisadvantageSources = [] } = applied;
  const effectiveDamageType = overrideDamageType || damageType;
  const baseDice = dice;
  const mergedHeadline = applyHeadlineExtraDice(dice, die, effectiveDamageType, mergedExtraDice, damageBreakdown);
@@ -7886,8 +7914,7 @@ function weaponStats(profile, item, raging, session = null) {
  minRollCondition,
  minRollGrants,
  minRollNotes,
- isBlaster,
- attackBreakdown: finalAttackBreakdown,
+  isBlaster, attackAdvantageSources, attackDisadvantageSources, attackBreakdown: finalAttackBreakdown,
  damageBreakdown: finalDamageBreakdown,
  notes
  };
@@ -8261,6 +8288,8 @@ function buildWeaponBreakdownModel(profile, session, item, stats, opts = {}) {
  const advParts = rawRollMode?.advantage ? [String(rawRollMode.advantage)] : [];
  const disadvParts = rawRollMode?.disadvantage ? [String(rawRollMode.disadvantage)] : [];
  if (rollsAttack && o.spendInspiration === true && !advParts.includes("Inspiration")) advParts.push("Inspiration");
+  for (const s of (stats?.attackAdvantageSources || [])) if (s && !advParts.includes(s)) advParts.push(s);
+  for (const s of (stats?.attackDisadvantageSources || [])) if (s && !disadvParts.includes(s)) disadvParts.push(s);
  for (const s of (riderMods?.advantageSources || [])) { if (s && !advParts.includes(s)) advParts.push(s); }
  for (const s of (riderMods?.disadvantageSources || [])) { if (s && !disadvParts.includes(s)) disadvParts.push(s); }
  const mergedAdv = advParts.join(", "), mergedDisadv = disadvParts.join(", ");

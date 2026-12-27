@@ -2254,6 +2254,152 @@ function _gmDetFormatCapabilityActionFeedback(res) {
   return concNotice ? (base + " " + concNotice) : base;
 }
 
+function _gmDetFindStandaloneContestedCheckGrant(row, mEntry, gateEvalCtx, zName, cTitle) {
+  const profile = gateEvalCtx?.profile || null;
+  const session = gateEvalCtx?.session || null;
+  const normZone = String(zName || "").trim().toLowerCase();
+  const titleKey = _gmDetCanonKey(cTitle || mEntry?.title || mEntry?.name || "");
+  const isOk = e => Boolean(e && e.type === "actionGrant" && e.contestedCheck && !e.weaponRider);
+  const hasEff = name => {
+    const n = _gmDetCanonKey(name);
+    return Boolean(n && Array.isArray(session?.effects) && session.effects.some(ef => _gmDetCanonKey(ef?.name || "") === n));
+  };
+  const pack = (grant, extra = {}) => {
+    if (!grant || !grant.contestedCheck || grant.weaponRider) return null;
+    const gCopy = Object.assign({}, grant);
+    if (!gCopy.name) gCopy.name = extra.name || cTitle || mEntry?.title || "Contested Check";
+    if (extra.source && !gCopy.source) gCopy.source = extra.source;
+    if (extra.durationSpec && !gCopy.durationSpec) gCopy.durationSpec = extra.durationSpec;
+    if (extra.turnTriggers && !gCopy.turnTriggers) gCopy.turnTriggers = extra.turnTriggers;
+    if (extra.cost && !gCopy.cost) gCopy.cost = extra.cost;
+    const togName = String(gCopy.toggleEffect?.name || "").trim();
+    const srcName = String(extra.sourceEffectName || "").trim();
+    const isActive = Boolean((togName && hasEff(togName)) || (srcName && hasEff(srcName)));
+    return {
+      grant: gCopy,
+      activeEffectName: togName,
+      sourceEffectName: srcName,
+      isActive,
+      zone: normZone || String(gCopy.zone || "action").trim().toLowerCase(),
+      freeD4Fallback: Boolean(extra.freeD4Fallback),
+      freeD4Source: String(extra.freeD4Source || ""),
+      resourceMax: extra.resourceMax ?? null
+    };
+  };
+
+  if (mEntry?.grant && isOk(mEntry.grant)) {
+    return pack(mEntry.grant, {
+      name: mEntry.title || mEntry.name || cTitle,
+      source: mEntry.source || mEntry.grant.source || null,
+      cost: mEntry.cost || mEntry.capabilityCost || mEntry.grant.cost || null,
+      durationSpec: mEntry.durationSpec || mEntry.grant.durationSpec || null,
+      turnTriggers: mEntry.turnTriggers || mEntry.grant.turnTriggers || null,
+      resourceMax: mEntry.resourceMax ?? null
+    });
+  }
+  if (!profile || !session || !titleKey) return null;
+
+  const findInRule = r => {
+    const es = Array.isArray(r?.effects) ? r.effects : [];
+    return (normZone && es.find(e => isOk(e) && (String(e.zone || "").toLowerCase() === normZone || (normZone === "action" && e.zone === "replace-attack")))) || es.find(isOk) || null;
+  };
+
+  // 1. Granted actions
+  if (typeof resolveGrantedActions === "function") {
+    const gaList = resolveGrantedActions(profile, session) || [];
+    const hitGa = gaList.find(ga => {
+      if (!ga || !isOk(ga.grant)) return false;
+      const gk = _gmDetCanonKey(ga.title || ga.name || ga.grant?.name || "");
+      const gZone = String(ga.zone || "").toLowerCase();
+      return gk === titleKey && (!normZone || !gZone || gZone === normZone || (normZone === "trait" && gZone === "special"));
+    }) || gaList.find(ga => ga && isOk(ga.grant) && _gmDetCanonKey(ga.title || ga.name || ga.grant?.name || "") === titleKey);
+    if (hitGa) {
+      return pack(hitGa.grant, {
+        name: hitGa.title || hitGa.name || cTitle,
+        source: hitGa.source || hitGa.grant.source || null,
+        cost: hitGa.cost || hitGa.grant.cost || null,
+        durationSpec: hitGa.grant.durationSpec || null,
+        turnTriggers: hitGa.grant.turnTriggers || null,
+        resourceMax: hitGa.max ?? null
+      });
+    }
+  }
+
+  // 2. Maneuvers
+  const activeManeuvers = Array.isArray(session.maneuvers) ? session.maneuvers : (Array.isArray(profile.maneuvers) ? profile.maneuvers : []);
+  if (activeManeuvers.length && typeof resolveActiveManeuvers === "function" && typeof superiorityStats === "function") {
+    const sup = superiorityStats(profile, session);
+    const _actUpg = typeof resolveResourceEffects === "function" ? (resolveResourceEffects(profile, session).actionUpgrades || []) : [];
+    const _vp = typeof generalManeuverOverrides === "function" ? generalManeuverOverrides(profile, session) : {};
+    for (const resolved of resolveActiveManeuvers(activeManeuvers, sup, _actUpg, _vp)) {
+      const rk = _gmDetCanonKey(resolved.displayName || "");
+      const bk = _gmDetCanonKey(resolved.rule?.name || "");
+      if (rk !== titleKey && bk !== titleKey) continue;
+      const ag = findInRule(resolved.rule);
+      if (!ag) continue;
+      const baseName = resolved.rule?.name || resolved.displayName;
+      const masteryFreeLeft = Math.max(0, (sup.freeD4Max || 0) - (session.spent?.superiority_mastery_d4 !== undefined ? session.spent.superiority_mastery_d4 : (session.spent?.superiorityMasteryD4 || 0)));
+      const masteryPicks = Array.isArray(session.combatOptionChoices?.["Superiority Mastery: Free d4 Maneuver"])
+        ? session.combatOptionChoices["Superiority Mastery: Free d4 Maneuver"]
+        : (Array.isArray(session.combatOptionChoices?.["Superiority Mastery"]) ? session.combatOptionChoices["Superiority Mastery"] : []);
+      const hasMasteryFreeD4 = Boolean(masteryFreeLeft > 0 && masteryPicks.some(p => _gmDetCanonKey(p) === _gmDetCanonKey(baseName)));
+      const splashLeft = Math.max(0, (sup.splashFighterD4Max || 0) - (session.spent?.splash_fighter_superiority || 0));
+      const freeD4Source = (hasMasteryFreeD4 ? "superiorityMastery" : (splashLeft > 0 ? "splashFighter" : ""));
+      const freeD4Fallback = Boolean(freeD4Source && sup.remaining <= 0);
+      const gMod = Object.assign({}, ag);
+      if (freeD4Fallback) {
+        const cId = freeD4Source === "superiorityMastery" ? "superiority_mastery_d4" : "splash_fighter_superiority";
+        gMod.cost = { pool: "resource", resourceId: cId, amount: 1 };
+        gMod.bonusDie = "1d4";
+      } else {
+        if (!gMod.cost) gMod.cost = { pool: "superiority", amount: 1 };
+        if (!gMod.bonusDie) gMod.bonusDie = "{supDie}";
+      }
+      const rMax = freeD4Fallback
+        ? (freeD4Source === "superiorityMastery" ? sup.freeD4Max : sup.splashFighterD4Max)
+        : (sup.qty ?? null);
+      return pack(gMod, {
+        name: resolved.displayName || baseName,
+        source: { kind: "maneuver", name: baseName },
+        freeD4Fallback,
+        freeD4Source,
+        resourceMax: rMax
+      });
+    }
+  }
+
+  // 3. Lightsaber Forms
+  if (typeof lightsaberFormRule === "function") {
+    const lfRule = lightsaberFormRule(cTitle);
+    const lfAg = lfRule ? findInRule(lfRule) : null;
+    if (lfAg) {
+      return pack(lfAg, {
+        name: lfRule.name || cTitle,
+        source: { kind: "lightsaberForm", name: lfRule.name || cTitle },
+        sourceEffectName: lfRule.name || cTitle,
+        durationSpec: lfRule.durationSpec || null,
+        turnTriggers: lfRule.turnTriggers || null
+      });
+    }
+  }
+
+  // 4. Combat Options (Fighting Styles / Fighting Masteries)
+  const fsRule = typeof fightingStyleRule === "function" ? fightingStyleRule(cTitle) : null;
+  const fmRule = !fsRule && typeof fightingMasteryRule === "function" ? fightingMasteryRule(cTitle) : null;
+  const coRule = fsRule || fmRule;
+  const coAg = coRule ? findInRule(coRule) : null;
+  if (coAg) {
+    return pack(coAg, {
+      name: coAg.name || coRule.name || cTitle,
+      source: { kind: fsRule ? "fightingStyle" : "fightingMastery", name: coRule.name || cTitle },
+      durationSpec: coRule.durationSpec || null,
+      turnTriggers: coRule.turnTriggers || null
+    });
+  }
+
+  return null;
+}
+
 function _gmDetBuildCapabilitySpecFromEntry(mEntry, dCap, cTitle, zName) {
   const raw = mEntry?.raw && typeof mEntry.raw === "object" ? mEntry.raw : null;
   const grant = mEntry?.grant && typeof mEntry.grant === "object" ? mEntry.grant : null;
@@ -2904,7 +3050,12 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
         )
       );
       const isDelegatedBonusUnarmedRow = Boolean(isDelegatedBonusWeaponRow && cleanTitleCanon === "unarmed strike");
-      const dispatchCap = isItemUsageRow
+      const standaloneCcMatch = (!isCastRow && !isExtraActionRow && !isAttackRow && !isUnarmedRow && !offhandMatch && !isOaRow)
+        ? _gmDetFindStandaloneContestedCheckGrant(row, matchedEntry, gateEvalCtx, zoneName, cleanRawTitle)
+        : null;
+      const dispatchCap = standaloneCcMatch
+        ? { kind: "contestedCheck", showUseBtn: true, hideRow: false, instantZeroModal: false }
+        : (isItemUsageRow
         ? { kind: "itemUsage", showUseBtn: true, hideRow: false, instantZeroModal: false }
         : (typeof resolveGmActionDispatchCapability === "function"
           ? resolveGmActionDispatchCapability({
@@ -2924,7 +3075,7 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
               alliesCount: alliesCountCap,
               zeroHpCount: zeroHpCountCap
             })
-          : { kind: (!isCastRow && !isExtraActionRow && !isSelfOnlyToggleRow) ? "targeted" : "informational", showUseBtn: !isCastRow && !isExtraActionRow && !isSelfOnlyToggleRow, hideRow: false, instantZeroModal: false });
+          : { kind: (!isCastRow && !isExtraActionRow && !isSelfOnlyToggleRow) ? "targeted" : "informational", showUseBtn: !isCastRow && !isExtraActionRow && !isSelfOnlyToggleRow, hideRow: false, instantZeroModal: false }));
 
       row.setAttribute("data-gm-dispatch-kind", dispatchCap.kind || "informational");
       if (dispatchCap.hideRow) {
@@ -3033,6 +3184,41 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
                 multiIds: dCap.standardActionIds
               });
               return;
+            }
+            // 2c. Standalone contestedCheck — open #gmActionResolutionModal in contestedCheck mode (or 1-click End when toggleEffect already active)
+            if (dCap && dCap.kind === "contestedCheck") {
+              const ccMatch = _gmDetFindStandaloneContestedCheckGrant(rowEl, mEntry, gEvalCtx, zName, cTitle);
+              if (ccMatch && ccMatch.isActive) {
+                const effNames = [ccMatch.activeEffectName, ccMatch.sourceEffectName].filter(Boolean);
+                const endRes = endGmStandaloneContestedEffect(tActorId, effNames, { encounterId: liveEnc?.id });
+                if (typeof _syncHostTopBarAndFeedback === "function") {
+                  _syncHostTopBarAndFeedback(endRes && endRes.ok ? ("Ended " + (ccMatch.activeEffectName || cTitle) + ".") : (endRes?.reason || "Unable to end effect."));
+                }
+                if (endRes && endRes.ok) {
+                  if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+                  else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+                }
+                return;
+              }
+              if (ccMatch) {
+                const ccSpec = Object.assign({}, _gmDetBuildCapabilitySpecFromEntry(mEntry, dCap, cTitle, zName), {
+                  kind: "contestedCheck",
+                  resolutionKind: "contestedCheck",
+                  contestedCheck: ccMatch.grant.contestedCheck,
+                  grant: ccMatch.grant,
+                  zone: ccMatch.zone || zName,
+                  freeD4Fallback: ccMatch.freeD4Fallback,
+                  freeD4Source: ccMatch.freeD4Source,
+                  resourceMax: ccMatch.resourceMax
+                });
+                openGmActionResolutionModal(tActorId, ccSpec, {
+                  encounter: liveEnc,
+                  actionKey: aKey,
+                  squadId: sqShared ? sqId : "",
+                  trigger: useBtn
+                });
+                return;
+              }
             }
             // 3. Self-Toggle / Utility — real state + resource + cost + toggleEffect execution (Pass M7p.10f.2; M7p.57c policy-gated)
             if (dCap && (dCap.kind === "selfToggle" || dCap.kind === "utility")) {
@@ -3271,6 +3457,7 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
         useBtn.setAttribute("data-gm-use-action-btn", actionKey);
         useBtn.setAttribute("data-gm-target-action-btn", actionKey);
         useBtn.setAttribute("data-gm-dispatch-kind", dispatchCap.kind || "targeted");
+        useBtn.textContent = (standaloneCcMatch && standaloneCcMatch.isActive) ? "End" : "Use";
         useBtn.__gmUseCtx = {
           matchedEntry,
           dispatchCap,
@@ -11611,6 +11798,9 @@ function _renderGmActionResolutionModalInner(encounter = null) {
   if (st.standardActionKind && typeof _renderGmStandardActionModalContent === "function") {
     return _renderGmStandardActionModalContent(dlg, st, liveEnc, rerenderModal);
   }
+  if (st.actionSpec?.kind === "contestedCheck" && st.actionSpec?.grant?.contestedCheck) {
+    return _renderGmStandaloneContestedModalContent(dlg, st, liveEnc, rerenderModal);
+  }
 
   // Resolve squad context if opened from a Squad Turn View
   const combatants = Array.isArray(liveEnc.combatants) ? liveEnc.combatants : [];
@@ -15790,6 +15980,21 @@ function _renderGmActionResolutionModalInner(encounter = null) {
         return mut;
       };
     }
+    const consumeModalOpts = (Array.isArray(liveSpec.activeModalAttackOptions) ? liveSpec.activeModalAttackOptions : [])
+      .filter(opt => opt && opt.consumeEffectOnAttack === true && String(opt.activeEffectName || "").trim());
+    if (consumeModalOpts.length > 0) {
+      const prevConsumeMut = typeof actorSpend.castMutator === "function" ? actorSpend.castMutator : null;
+      actorSpend.castMutator = (actorSess, castProfile) => {
+        let mut = prevConsumeMut ? Boolean(prevConsumeMut(actorSess, castProfile)) : false;
+        if (actorSess && Array.isArray(actorSess.effects)) {
+          const effNames = new Set(consumeModalOpts.map(o => normalizeName(o.activeEffectName)).filter(Boolean));
+          const beforeLen = actorSess.effects.length;
+          actorSess.effects = actorSess.effects.filter(ef => !effNames.has(normalizeName(ef?.name || "")));
+          if (actorSess.effects.length !== beforeLen) mut = true;
+        }
+        return mut;
+      };
+    }
     const selDrKeysForCommit = Array.isArray(st.selectedDamageRiderKeys) ? st.selectedDamageRiderKeys.slice() : [];
     if (selDrKeysForCommit.length > 0 && Array.isArray(flow.eligibleDamageRiders) && typeof applyDamageRiderSpendPure === "function") {
       const drByKeyCommit = new Map();
@@ -18128,4 +18333,378 @@ function openGmTimedDeployableDetonationModal(deployableCombatantId, opts = {}) 
     skipTurnSlotSpend: true,
     trigger: opts.trigger || null
   });
+}
+
+function _renderGmStandaloneContestedModalContent(dlg, st, enc, rerenderModal) {
+  const combatants = Array.isArray(enc.combatants) ? enc.combatants : [];
+  const actor = combatants.find(c => c && c.id === st.actorId) || null;
+  if (!actor) {
+    closeGmActionResolutionModal({ restoreFocus: true });
+    return null;
+  }
+  const evalCtx = buildGmActorEvalContext(actor, enc);
+  const profile = evalCtx?.profile || null;
+  const session = evalCtx?.session || {};
+  const actionSpec = st.actionSpec || {};
+  const grant = actionSpec.grant || null;
+  if (!grant || !grant.contestedCheck) {
+    closeGmActionResolutionModal({ restoreFocus: true });
+    return null;
+  }
+
+  const grantTitle = String(actionSpec.name || grant.name || grant.title || grant.source?.name || "Contested Check").trim();
+  const zoneName = String(actionSpec.zone || grant.zone || "action").trim().toLowerCase();
+  const resMax = (actionSpec.resourceMax !== undefined && actionSpec.resourceMax !== null && Number.isFinite(Number(actionSpec.resourceMax)))
+    ? Number(actionSpec.resourceMax)
+    : null;
+  const plan = resolveStandaloneContestedCheckPlan(profile, session, grant, {
+    requireOutcome: false,
+    ...(st.contestedActorSkill ? { actorSkill: st.contestedActorSkill } : {}),
+    ...(resMax !== null ? { resourceMax: resMax } : {})
+  });
+  if (!st.contestedActorSkill && plan.selectedActorSkill) {
+    st.contestedActorSkill = plan.selectedActorSkill;
+  }
+
+  const isResolved = Boolean(st.contestedCommitted && st.contestedResult);
+  const rawBonusDie = actionSpec.freeD4Fallback
+    ? "1d4"
+    : String(grant.bonusDie ?? grant.contestedCheck?.bonusDie ?? "").trim();
+  const resolvedBonusDie = (() => {
+    if (!rawBonusDie) return "";
+    const iv = rawBonusDie.includes("{") ? String(interpolateRuleTokens(rawBonusDie, profile, session) || "").trim() : rawBonusDie;
+    if (!iv || iv.includes("{")) return "";
+    return /^d\d+$/i.test(iv) ? ("1" + iv) : iv;
+  })();
+  const rangeFeet = (() => {
+    const rf = Number(grant.rangeFeet ?? grant.contestedCheck?.rangeFeet);
+    return (Number.isFinite(rf) && rf > 0) ? rf : null;
+  })();
+  const rawActorBonus = plan.actorBonusDisplay || (plan.actorBonus !== null && Number.isFinite(Number(plan.actorBonus)) ? formatToHitDisplay(plan.actorBonus) : "");
+  const actorModDisplay = (() => {
+    const baseNum = plan.actorBonus !== null && Number.isFinite(Number(plan.actorBonus)) ? Number(plan.actorBonus) : null;
+    if (resolvedBonusDie && baseNum !== null) return formatToHitDisplay(baseNum, [resolvedBonusDie]);
+    if (resolvedBonusDie) return "+" + resolvedBonusDie;
+    if (baseNum !== null) return formatToHitDisplay(baseNum);
+    return String(rawActorBonus || "").replace(/-/g, "\u2212");
+  })();
+
+  const closeBtn = _gmDetEl("button", {
+    type: "button",
+    id: "gmActionModalCloseBtn",
+    className: "dialogClose",
+    "aria-label": "Close " + grantTitle
+  });
+  if (typeof _gmDetCreateCloseCrossSvg === "function") closeBtn.appendChild(_gmDetCreateCloseCrossSvg());
+  closeBtn.addEventListener("click", () => closeGmActionResolutionModal({ restoreFocus: true }));
+
+  const breadcrumbs = createStepBreadcrumbs([
+    {
+      id: "contest",
+      label: "Resolve Contest",
+      status: isResolved ? "completed" : "active",
+      clickable: false
+    },
+    {
+      id: "result",
+      label: "Result",
+      status: isResolved ? "active" : "upcoming",
+      clickable: false
+    }
+  ], {
+    id: "gmActionModalBreadcrumbs",
+    ariaLabel: "Contested check steps",
+    showBack: false
+  });
+
+  const bodyKids = [breadcrumbs];
+  const canAfford = !(plan.resourceCost > 0 && plan.resourceRemaining !== null && plan.resourceRemaining < plan.resourceCost);
+  const fullOutcome = st.contestedOutcome || "";
+  const isSkipChosen = fullOutcome === "skipped";
+  const hasChoice = fullOutcome === "succeeded" || fullOutcome === "failed" || isSkipChosen;
+
+  // Squad acting-member selector when invoked from a Squad Turn View
+  const squadMembers = st.squadId
+    ? combatants
+        .filter(c => c && c.squadId === st.squadId && !c.staged && !c.defeated)
+        .slice()
+        .sort((a, b) => (Number(a.squadMemberIndex) || 9999) - (Number(b.squadMemberIndex) || 9999))
+        .map((c, idx) => ({ id: c.id, name: c.name, memberNumber: idx + 1 }))
+    : [];
+  if (!isResolved && squadMembers.length > 0) {
+    bodyKids.push(_gmDetEl("div", { className: "gmTargetSubSection gmModalSquadActorRow" }, [
+      _gmDetEl("span", { className: "gmTargetFieldLabel" }, "Acting member"),
+      _gmDetEl("div", { className: "gmTargetQuickRow" }, squadMembers.map(m => {
+        const isCur = m.id === st.actorId;
+        const b = _gmDetEl("button", {
+          type: "button",
+          className: "gmTargetQuickBtn" + (isCur ? " is-active" : ""),
+          "aria-pressed": String(isCur),
+          "data-gm-target-squad-actor": m.id
+        }, "#" + m.memberNumber + " " + m.name);
+        b.addEventListener("click", () => {
+          st.actorId = m.id;
+          st.contestedActorSkill = "";
+          if (st.squadId) _gmDetailUi.activeSquadMemberBySquadId[st.squadId] = m.id;
+          rerenderModal();
+        });
+        return b;
+      }))
+    ]));
+  }
+
+  if (!isResolved) {
+    const skOpts = Array.isArray(plan.contestedCheck?.actorSkillOptions) ? plan.contestedCheck.actorSkillOptions : [];
+    const activeSkillObj = skOpts.find(x => normalizeName(x?.skill) === normalizeName(plan.selectedActorSkill)) || skOpts[0] || null;
+    const abilityName = String(activeSkillObj?.ability || plan.contestedCheck?.actorAbility || "").trim();
+    const skillName = String(activeSkillObj?.skill || plan.selectedActorSkill || "").trim();
+    const actorLabel = [abilityName, skillName].filter(Boolean).join(" ") || "Check";
+
+    const ruleText = actorLabel + (plan.opponentLabel ? (" vs " + plan.opponentLabel) : "");
+    const eqKids = [_gmDetEl("span", { className: "formulaTerm" }, "1d20")];
+    if (actorModDisplay) {
+      eqKids.push(_gmDetEl("span", { className: "formulaOp" }, " "));
+      eqKids.push(_gmDetEl("span", { className: "formulaTotal" }, actorModDisplay));
+    }
+    const metaParts = [];
+    if (rangeFeet) metaParts.push(rangeFeet + " ft.");
+    if (actionSpec.freeD4Fallback) metaParts.push("Free d4 fallback");
+    if (plan.resourceCost > 0) {
+      const remTxt = plan.resourceRemaining !== null ? (" \u00b7 " + plan.resourceRemaining + " left") : "";
+      const costUnit = plan.costPool === "superiority"
+        ? (plan.resourceCost === 1 ? "Superiority die" : "Superiority dice")
+        : (plan.resourceCost === 1 ? "use" : "uses");
+      metaParts.push("Cost: " + plan.resourceCost + " " + costUnit + remTxt);
+    }
+    const bannerKids = [
+      _gmDetEl("div", { className: "formulaLine" }, [
+        _gmDetEl("div", { className: "formulaRule" }, ruleText),
+        _gmDetEl("div", { className: "formulaEq" }, eqKids)
+      ])
+    ];
+    if (metaParts.length) {
+      bannerKids.push(_gmDetEl("div", { className: "formulaRule" }, metaParts.join(" \u00b7 ")));
+    }
+    bodyKids.push(_gmDetEl("div", {
+      className: "formulaBanner",
+      "data-gm-contested-banner": "true"
+    }, bannerKids));
+
+    if (plan.opponentAdvantageCondition) {
+      bodyKids.push(_gmDetEl("div", {
+        className: "gmGuidedSubNote",
+        "data-gm-contested-opp-adv": "true"
+      }, "Target has advantage — " + plan.opponentAdvantageCondition));
+    }
+
+    if (skOpts.length > 1) {
+      bodyKids.push(_gmDetEl("div", { className: "gmModalPrepareRiderGroup" }, [
+        _gmDetEl("span", { className: "gmTargetFieldLabel" }, "Actor skill"),
+        _gmDetEl("div", { className: "gmFireModePillRow", role: "group", "aria-label": "Choose skill for contested check", "data-gm-contested-skills": "true" }, skOpts.map(sk => {
+          const skName = String(sk.skill || "").trim();
+          const isCur = normalizeName(plan.selectedActorSkill) === normalizeName(skName);
+          const skMod = (sk.bonus !== null && Number.isFinite(Number(sk.bonus))) ? (" " + formatToHitDisplay(sk.bonus)) : (sk.display ? (" " + sk.display) : "");
+          const sb = _gmDetEl("button", {
+            type: "button",
+            className: "gmFireModePill" + (isCur ? " is-active is-included" : ""),
+            "aria-pressed": String(isCur),
+            "data-gm-contested-skill": skName
+          }, skName + skMod);
+          sb.addEventListener("click", () => {
+            st.contestedActorSkill = skName;
+            rerenderModal();
+          });
+          return sb;
+        }))
+      ]));
+    }
+
+    const contestKey = _gmDetCanonKey(grantTitle) || "standalone";
+    const mkOutcomeBtn = (val, lbl, extraAttrs = {}) => {
+      const active = fullOutcome === val;
+      const b = _gmDetEl("button", Object.assign({
+        type: "button",
+        className: "gmTargetQuickBtn" + (active ? " is-active" : ""),
+        "aria-pressed": String(active),
+        "data-gm-contest-rider": contestKey,
+        "data-gm-contest-outcome": val
+      }, extraAttrs), lbl);
+      b.addEventListener("click", () => {
+        st.contestedOutcome = val;
+        rerenderModal();
+      });
+      return b;
+    };
+    const outcomeBtns = [
+      mkOutcomeBtn("succeeded", "Succeeded"),
+      mkOutcomeBtn("failed", "Failed")
+    ];
+    if (plan.optional) {
+      outcomeBtns.push(mkOutcomeBtn("skipped", "Skip Contest & Activate", { "data-gm-contest-skip": "true" }));
+    }
+    bodyKids.push(_gmDetEl("div", { className: "gmModalPrepareRiderGroup", "data-gm-contest-block": contestKey }, [
+      _gmDetEl("span", { className: "gmTargetFieldLabel" }, "Contested check outcome"),
+      _gmDetEl("div", {
+        className: "gmTargetQuickRow",
+        role: "group",
+        "aria-label": "Contested check outcome for " + grantTitle,
+        "data-gm-contest-group": contestKey
+      }, outcomeBtns)
+    ]));
+
+    if (!hasChoice) {
+      // Pending hint rendered once in footerHint with [data-gm-contest-pending]
+    } else if (fullOutcome === "succeeded" || isSkipChosen) {
+      const okParts = [];
+      if (plan.onSuccess.toggleEffect?.name) {
+        const teNote = plan.onSuccess.toggleEffect.note ? interpolateRuleTokens(String(plan.onSuccess.toggleEffect.note), profile, session) : "";
+        okParts.push("Applies " + plan.onSuccess.toggleEffect.name + (teNote ? (" \u2014 " + teNote) : ""));
+      }
+      if (plan.onSuccess.targetDebuff?.note) {
+        const tdNote = interpolateRuleTokens(String(plan.onSuccess.targetDebuff.note), profile, session);
+        if (tdNote && !okParts.some(p => p.includes(tdNote))) okParts.push(tdNote);
+      } else if (plan.onSuccess.targetDebuff?.name) {
+        okParts.push(String(plan.onSuccess.targetDebuff.name));
+      }
+      if (plan.onSuccess.condition) okParts.push("Applies " + plan.onSuccess.condition);
+      if (!okParts.length && plan.onSuccess.summary) {
+        okParts.push(interpolateRuleTokens(String(plan.onSuccess.summary), profile, session));
+      }
+      bodyKids.push(_gmDetEl("div", {
+        className: "gmModalPrepareRiderSummaryText",
+        "data-gm-contest-success-preview": contestKey
+      }, (isSkipChosen ? "Skip Contest: " : "Succeeded: ") + (okParts.filter(Boolean).join(" \u00b7 ") || "Effect applied")));
+    } else if (fullOutcome === "failed") {
+      const failParts = [];
+      if (plan.onFail.preview) failParts.push(plan.onFail.preview);
+      if (plan.optional && plan.onSuccess.toggleEffect?.name) failParts.push("Stance " + plan.onSuccess.toggleEffect.name + " still activates");
+      bodyKids.push(_gmDetEl("div", {
+        className: "gmModalPrepareRiderSummaryText",
+        "data-gm-contest-fail-preview": contestKey
+      }, "Failed: " + (failParts.filter(Boolean).join(" · ") || "No bonus applied")));
+    }
+    if (!canAfford) {
+      bodyKids.push(_gmDetEl("div", {
+        className: "gmGuidedSubNote",
+        role: "alert"
+      }, "No uses remaining."));
+    }
+  } else {
+    const res = st.contestedResult;
+    const outcomeLines = [];
+    if (res.summary) outcomeLines.push(res.summary);
+    if (Array.isArray(res.effectsAdded) && res.effectsAdded.length) outcomeLines.push("Applied: " + res.effectsAdded.join(", "));
+    if (Array.isArray(res.conditionsAdded) && res.conditionsAdded.length) outcomeLines.push("Conditions: " + res.conditionsAdded.join(", "));
+    if (Array.isArray(res.effectsRemoved) && res.effectsRemoved.length) outcomeLines.push("Ended: " + res.effectsRemoved.join(", "));
+    if (res.cooldownNote) outcomeLines.push("Cooldown: " + res.cooldownNote);
+    if (res.zoneSpent && res.zoneSpent !== "free") outcomeLines.push("Spent " + res.zoneSpent + " slot");
+    bodyKids.push(_gmDetEl("section", {
+      id: "gmModalPostCommitSection",
+      className: "gmModalPostCommitSection",
+      "data-gm-contested-resolved": "true"
+    }, [
+      _gmDetEl("div", { className: "gmTargetOutcomeHead" }, [
+        _gmDetEl("strong", { className: "gmTargetOutcomeTitle" }, "Resolved: " + grantTitle + " (" + (res.outcomeLabel || res.outcome) + ")"),
+        typeof undoGmEncounter === "function" ? (() => {
+          const uBtn = _gmDetEl("button", {
+            type: "button",
+            className: "gmTargetUndoBtn",
+            "data-gm-target-undo": "true"
+          }, "Undo");
+          uBtn.addEventListener("click", () => {
+            undoGmEncounter(enc.id);
+            st.contestedCommitted = false;
+            st.contestedResult = null;
+            st.contestedOutcome = "";
+            if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+            else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+            rerenderModal();
+          });
+          return uBtn;
+        })() : null
+      ]),
+      _gmDetEl("ul", { className: "gmTargetOutcomeList" }, outcomeLines.map(line => _gmDetEl("li", null, line)))
+    ]));
+  }
+
+  const cancelBtn = _gmDetEl("button", {
+    type: "button",
+    id: "gmModalDoneBtn",
+    className: "gmTargetCloseBtn"
+  }, isResolved ? "Done" : "Cancel");
+  cancelBtn.addEventListener("click", () => closeGmActionResolutionModal({ restoreFocus: true }));
+
+  const footerBtns = [cancelBtn];
+  const footerHint = _gmDetEl("span", { className: "gmTargetFooterHint", role: "status" }, "");
+  if (!isResolved) {
+    const canCommit = hasChoice && canAfford;
+    const applyBtn = _gmDetEl("button", {
+      type: "button",
+      id: "gmModalApplyBtn",
+      className: "gmTargetApplyBtn",
+      disabled: !canCommit,
+      "data-gm-contest-blocked": !hasChoice ? "true" : null
+    }, isSkipChosen ? "Skip & Activate" : "Commit Contest");
+    applyBtn.addEventListener("click", () => {
+      if (applyBtn.disabled) return;
+      const res = executeGmStandaloneContestedCheck(actor.id, grant, {
+        encounterId: enc.id,
+        zone: zoneName,
+        actorSkill: plan.selectedActorSkill || st.contestedActorSkill || "",
+        outcome: isSkipChosen ? "failed" : fullOutcome,
+        skipped: isSkipChosen,
+        resourceMax: resMax,
+        freeD4Fallback: Boolean(actionSpec.freeD4Fallback),
+        freeD4Source: String(actionSpec.freeD4Source || "")
+      });
+      if (res && res.ok) {
+        st.contestedCommitted = true;
+        st.contestedResult = res;
+        if (typeof _syncHostTopBarAndFeedback === "function") {
+          _syncHostTopBarAndFeedback(res.summary || (grantTitle + " resolved."));
+        }
+        if (typeof scheduleGmWorkspaceRender === "function") scheduleGmWorkspaceRender();
+        else if (typeof renderGmWorkspace === "function") renderGmWorkspace();
+        rerenderModal();
+      } else if (typeof _syncHostTopBarAndFeedback === "function") {
+        _syncHostTopBarAndFeedback(res?.blockedReason || "Unable to resolve contested check.");
+      }
+    });
+    if (!hasChoice) {
+      footerHint.setAttribute("data-gm-contest-pending", String(grantTitle || "standalone").toLowerCase().replace(/[^a-z0-9]+/g, "_"));
+      footerHint.textContent = "Choose Succeeded or Failed for contested check";
+    } else if (!canAfford) {
+      footerHint.textContent = "No uses remaining.";
+    } else {
+      footerHint.hidden = true;
+    }
+    footerBtns.push(applyBtn);
+  } else {
+    footerHint.hidden = true;
+  }
+
+  const zoneLabel = zoneName === "bonus" ? "Bonus Action" : (zoneName === "reaction" ? "Reaction" : (zoneName === "action" ? "Action" : "Special"));
+  const headerEl = _gmDetEl("header", { className: "top dialogHeader gmActionModalHeader" }, [
+    _gmDetEl("div", { className: "gmActionModalTitleWrap" }, [
+      _gmDetEl("div", { className: "gmActionModalTitleRow" }, [
+        _gmDetEl("h2", { id: "gmActionModalTitle", className: "gmActionModalTitle" }, grantTitle),
+        _gmDetEl("span", { className: "gmTargetStatBadge is-save" }, zoneLabel)
+      ]),
+      _gmDetEl("div", { className: "gmTargetReadoutLine" }, (actor.name || "Actor") + " · " + zoneLabel)
+    ]),
+    closeBtn
+  ]);
+  const bodyEl = _gmDetEl("div", { className: "dialogBody gmActionModalBody" }, bodyKids);
+  const footerEl = _gmDetEl("footer", { className: "dialogFooter" }, [
+    footerHint,
+    _gmDetEl("div", { className: "gmTargetFooterActions" }, footerBtns)
+  ]);
+
+  dlg.dataset.gmActiveStep = isResolved ? "result" : "contest";
+  dlg.dataset.gmContestedStandalone = "true";
+  dlg.replaceChildren(headerEl, bodyEl, footerEl);
+  if (!dlg.open && typeof dlg.showModal === "function") {
+    try { dlg.showModal(); } catch {}
+  }
+  return dlg;
 }

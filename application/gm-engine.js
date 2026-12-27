@@ -11587,6 +11587,14 @@ function _gmGuidedResolveAttackRollMode(combatant, evalCtx, attackMeta = {}) {
    advantageSources = _gmGuidedSplitSourceList(am?.advantage);
    disadvantageSources = _gmGuidedSplitSourceList(am?.disadvantage);
   } catch {}
+  for (const s of (Array.isArray(ws.attackAdvantageSources) ? ws.attackAdvantageSources : [])) {
+   const clean = String(s || "").trim();
+   if (clean && !advantageSources.includes(clean)) advantageSources.push(clean);
+  }
+  for (const s of (Array.isArray(ws.attackDisadvantageSources) ? ws.attackDisadvantageSources : [])) {
+   const clean = String(s || "").trim();
+   if (clean && !disadvantageSources.includes(clean)) disadvantageSources.push(clean);
+  }
  } else {
   // Pure condition + active-effect fallback for statblocks, powers, or isolated VMs
   const cond = typeof conditionState === "function"
@@ -13828,7 +13836,11 @@ function resolveGmActionTargetUiPolicy(spec, opts = {}) {
    ));
  const showReadyReactions = surface === "targeted";
  const showManualOverride = surface === "targeted";
- const needsModal = !(
+ const isStandaloneContested = Boolean(
+  (s.contestedCheck && !s.weaponRider) ||
+  (s.grant?.contestedCheck && !s.grant?.weaponRider)
+ );
+ const needsModal = isStandaloneContested || !(
   (resolutionKind === "selfToggle" || resolutionKind === "utility") &&
   !hasAttack &&
   !hasSave &&
@@ -25038,6 +25050,174 @@ function executeGmCapabilityAction(actorId, spec, opts = {}) {
     Object.assign({ actorName: actor.name }, opts)
   );
 }
+function executeGmStandaloneContestedCheckPure(encounter, actorId, grant, opts = {}) {
+  if (!encounter || typeof encounter !== "object" || !Array.isArray(encounter.combatants)) {
+    return { ok: false, applied: false, reason: "Encounter unavailable", blockedReason: "Encounter unavailable." };
+  }
+  const curEnc = (opts._inPlace || opts.mutateInPlace) ? encounter : _gmEngineClone(encounter);
+  const actor = curEnc.combatants.find(c => c && c.id === actorId);
+  if (!actor) {
+    return { ok: false, applied: false, reason: "Combatant not found", blockedReason: "Combatant not found." };
+  }
+  const g = (grant && typeof grant === "object") ? grant : null;
+  if (!g || !g.contestedCheck) {
+    return { ok: false, applied: false, reason: "No contested check metadata", blockedReason: "No contested check metadata." };
+  }
+  const resolvedActor = _gmResolveActor(actor, opts);
+  const evalCtx = buildGmActorEvalContext(actor, curEnc, opts);
+  const profile = resolvedActor?.profile || evalCtx?.profile || null;
+  const actorSess = _gmEnsureActorSession(actor, opts);
+  if (!actorSess || typeof actorSess !== "object") {
+    return { ok: false, applied: false, reason: "Actor session unavailable", blockedReason: "Actor session unavailable." };
+  }
+  if (!Array.isArray(actorSess.effects)) actorSess.effects = [];
+  if (!actorSess.spent || typeof actorSess.spent !== "object") actorSess.spent = {};
+
+  const isSkipped = Boolean(opts.skipped === true);
+  const rawOutcome = String(opts.outcome || "").trim().toLowerCase();
+  const effectiveOutcome = isSkipped ? "failed" : rawOutcome;
+  const applyRes = applyStandaloneContestedCheckPure(profile, actorSess, g, {
+    outcome: effectiveOutcome,
+    ...(opts.actorSkill ? { actorSkill: opts.actorSkill } : {}),
+    ...(opts.resourceMax !== undefined && opts.resourceMax !== null ? { resourceMax: opts.resourceMax } : {}),
+    ...(opts.costPool ? { costPool: opts.costPool } : {}),
+    ...(opts.resourceId ? { resourceId: opts.resourceId } : {}),
+    ...(opts.resourceCost !== undefined ? { resourceCost: opts.resourceCost } : {}),
+    ...(opts.spendOnFail !== undefined ? { spendOnFail: opts.spendOnFail } : {})
+  });
+  if (!applyRes || !applyRes.applied) {
+    return {
+      ok: false,
+      applied: false,
+      encounter: curEnc,
+      actorId: actor.id,
+      actorName: String(actor.name || "Combatant"),
+      reason: applyRes?.blockedReason || "Contested check blocked.",
+      blockedReason: applyRes?.blockedReason || "Contested check blocked.",
+      plan: applyRes?.plan || null
+    };
+  }
+  if (opts.freeD4Fallback && opts.freeD4Source === "superiorityMastery" && actorSess.spent && actorSess.spent.superiority_mastery_d4 !== undefined) {
+    actorSess.spent.superiorityMasteryD4 = actorSess.spent.superiority_mastery_d4;
+  }
+
+  const rawZone = String(opts.zone || g.zone || "action").trim().toLowerCase();
+  const turnSlotZone = (rawZone === "action" || rawZone === "bonus" || rawZone === "reaction") ? rawZone : "";
+  if (opts.spendTurnSlot !== false && turnSlotZone) {
+    if (!actor.turnEconomy || typeof actor.turnEconomy !== "object") {
+      actor.turnEconomy = { actionUsed: false, bonusActionUsed: false, reactionsUsed: 0, extraActionsUsed: 0, bonusActionsUsed: 0, bonusActionsMax: 1 };
+    }
+    if (turnSlotZone === "action") {
+      actor.turnEconomy.actionUsed = true;
+    } else if (turnSlotZone === "bonus") {
+      actor.turnEconomy.bonusActionUsed = true;
+      actor.turnEconomy.bonusActionsUsed = (Number(actor.turnEconomy.bonusActionsUsed) || 0) + 1;
+    } else if (turnSlotZone === "reaction") {
+      actor.turnEconomy.reactionsUsed = (Number(actor.turnEconomy.reactionsUsed) || 0) + 1;
+    }
+    if (actorSess.playerCombat && actorSess.playerCombat.active) {
+      consumePlayerCombatSlotIfActive(actorSess, profile, turnSlotZone);
+    }
+  }
+  const grantName = String(g.name || g.title || g.source?.name || "Contested Check").trim();
+  const outcomeTag = isSkipped ? "Contest Skipped" : (applyRes.outcomeLabel || (effectiveOutcome === "succeeded" ? "Succeeded" : "Failed"));
+  const summaryText = isSkipped
+    ? [grantName + ": Contest Skipped", applyRes.effectsAdded.length ? ("Applied " + applyRes.effectsAdded.join(", ")) : ""].filter(Boolean).join(" · ")
+    : applyRes.summary;
+  if (!Array.isArray(curEnc.log)) curEnc.log = [];
+  curEnc.log.push({
+    id: "log-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+    round: Number(curEnc.round) || 1,
+    actorId: actor.id,
+    actorName: String(actor.name || "Combatant"),
+    text: String(actor.name || "Combatant") + " — " + summaryText,
+    kind: "contestedCheck",
+    ts: Date.now()
+  });
+  return {
+    ok: true,
+    applied: true,
+    encounter: curEnc,
+    actorId: actor.id,
+    actorName: String(actor.name || "Combatant"),
+    actionName: grantName,
+    outcome: isSkipped ? "skipped" : applyRes.outcome,
+    outcomeLabel: outcomeTag,
+    skipped: isSkipped,
+    zoneSpent: turnSlotZone || "free",
+    summary: summaryText,
+    effectsAdded: applyRes.effectsAdded,
+    effectsRemoved: applyRes.effectsRemoved,
+    conditionsAdded: applyRes.conditionsAdded,
+    resourceSpent: applyRes.resourceSpent,
+    cooldownNote: applyRes.cooldownNote,
+    plan: applyRes.plan,
+    receipt: applyRes.receipt
+  };
+}
+function executeGmStandaloneContestedCheck(actorId, grant, opts = {}) {
+  const enc = _gmEngineResolveEncounter(opts.encounterId || null);
+  if (!enc || typeof transactGmEncounter !== "function") {
+    return { ok: false, applied: false, reason: "Encounter unavailable", blockedReason: "Encounter unavailable." };
+  }
+  const actor = enc.combatants.find(c => c && c.id === actorId);
+  if (!actor) {
+    return { ok: false, applied: false, reason: "Combatant not found", blockedReason: "Combatant not found." };
+  }
+  const gName = String(grant?.name || grant?.title || grant?.source?.name || "Contested Check").trim();
+  const suffix = opts.skipped ? "Contest Skipped" : (opts.outcome === "succeeded" ? "Succeeded" : "Failed");
+  const label = opts.label || (actor.name + ": " + gName + " (" + suffix + ")");
+  return _gmRunStandardActionTx(
+    enc,
+    label,
+    (draft, callOpts) => executeGmStandaloneContestedCheckPure(draft, actorId, grant, callOpts),
+    Object.assign({ actorName: actor.name }, opts)
+  );
+}
+function endGmStandaloneContestedEffect(actorId, effectNames, opts = {}) {
+  const enc = _gmEngineResolveEncounter(opts.encounterId || null);
+  if (!enc || typeof transactGmEncounter !== "function") {
+    return { ok: false, reason: "Encounter unavailable" };
+  }
+  const actor = enc.combatants.find(c => c && c.id === actorId);
+  if (!actor) return { ok: false, reason: "Combatant not found" };
+  const names = (Array.isArray(effectNames) ? effectNames : [effectNames]).map(n => String(n || "").trim()).filter(Boolean);
+  if (!names.length) return { ok: false, reason: "No effect name" };
+  const label = opts.label || (actor.name + ": Ended " + names[0]);
+  let removed = 0;
+  const removedNames = [];
+  transactGmEncounter(label, draft => {
+    const a = draft.combatants.find(c => c && c.id === actorId);
+    if (!a) return;
+    const sess = _gmEnsureActorSession(a, opts);
+    if (!sess || !Array.isArray(sess.effects)) return;
+    const keys = new Set(names.map(n => _gmNormName(n)));
+    const nextEffects = [];
+    for (const ef of sess.effects) {
+      if (keys.has(_gmNormName(ef?.name || ""))) {
+        removed += 1;
+        if (ef?.name) removedNames.push(String(ef.name));
+      } else {
+        nextEffects.push(ef);
+      }
+    }
+    if (removed > 0) {
+      sess.effects = nextEffects;
+      if (!Array.isArray(draft.log)) draft.log = [];
+      draft.log.push({
+        id: "log-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+        round: Number(draft.round) || 1,
+        actorId: a.id,
+        actorName: String(a.name || "Combatant"),
+        text: String(a.name || "Combatant") + " — Ended " + (removedNames.join(", ") || names[0]),
+        kind: "contestedCheck",
+        ts: Date.now()
+      });
+    }
+  });
+  _gmPersistLinkedSlotsIfNeeded(opts);
+  return { ok: true, removed, effectNames: removedNames.length ? removedNames : names };
+}
 function performGmStandardUtilityPure(encounter, actorId, actionName, opts = {}) {
   const hasCapabilityPayload = Boolean(
     opts && (opts.spec || opts.resourceId || opts.sharedResource || opts.cost || opts.toggleEffect || opts.rechargeMin || opts.rechargeKey || opts.legendaryCost)
@@ -25680,6 +25860,19 @@ function resolveGmActionDispatchCapability(opts = {}) {
     return {
       kind: "standardActionModal",
       standardActionId,
+      showUseBtn: true,
+      hideRow: false,
+      instantZeroModal: false
+    };
+  }
+  const hasStandaloneContested = Boolean(
+    (matchedEntry?.grant?.contestedCheck && !matchedEntry?.grant?.weaponRider) ||
+    (ts?.contestedCheck && !ts?.weaponRider)
+  );
+  if (hasStandaloneContested) {
+    return {
+      kind: "contestedCheck",
+      targetScope: targetScope || "self",
       showUseBtn: true,
       hideRow: false,
       instantZeroModal: false

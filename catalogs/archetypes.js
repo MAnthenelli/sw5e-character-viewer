@@ -26089,7 +26089,8 @@ const SW5E_ARCHETYPES = [
           "actorSkill": "Sleight of Hand",
           "opponentSkills": [
             "Perception"
-          ]
+          ],
+          "optional": true
         }
       },
       {
@@ -26122,7 +26123,25 @@ const SW5E_ARCHETYPES = [
           "actorSkill": "Sleight of Hand",
           "opponentSkills": [
             "Perception"
-          ]
+          ],
+          "optional": true
+        }
+      },
+      {
+        "type": "attackDamageMod",
+        "scope": "melee",
+        "rollMode": "advantage",
+        "targetSpecific": true,
+        "label": "The Way of the Monkey-Lizard",
+        "note": "Optional Dodge Strike flourish: on a successful Dexterity (Sleight of Hand) vs Wisdom (Perception) contest, make this melee weapon attack with advantage (does not end the 1-minute stance).",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        },
+        "when": {
+          "minLevel": 3,
+          "activeEffect": "The Way of the Monkey-Lizard"
         }
       },
       {
@@ -37524,7 +37543,37 @@ const SW5E_ARCHETYPES = [
           "opponentSkills": [
             "Insight"
           ]
+        },
+        "toggleEffect": {
+          "name": "Panache",
+          "durationSpec": {
+            "anchor": "timed",
+            "value": 1,
+            "unit": "minute"
+          },
+          "note": "Hostile target: disadvantage on attack rolls and no opportunity attacks against targets other than you (ends if a companion attacks/affects it or >60 ft apart). Non-hostile target: Charmed for 1 minute (ends if harmed)."
+        },
+        "targetDebuff": {
+          "attackDisadvantage": true,
+          "noOpportunityAttacksVsOthers": true,
+          "note": "Hostile target has disadvantage on attack rolls against targets other than you and cannot make opportunity attacks against targets other than you for 1 minute (ends if a companion attacks or affects it with a power, or if more than 60 feet apart)."
         }
+      },
+      {
+        "type": "conditionRule",
+        "condition": "Charmed",
+        "mode": "inflict",
+        "targetScope": "any",
+        "durationSpec": {
+          "anchor": "timed",
+          "value": 1,
+          "unit": "minute"
+        },
+        "when": {
+          "minLevel": 9,
+          "activeEffect": "Panache"
+        },
+        "note": "Non-hostile target: Charmed for 1 minute (ends immediately if you or your companions do anything harmful to it)."
       },
       {
         "type": "actionGrant",
@@ -51543,7 +51592,8 @@ const SW5E_ARCHETYPES = [
           "actorSkill": "Stealth",
           "opponentSkills": [
             "Perception"
-          ]
+          ],
+          "onFailEndEffect": "Hidden"
         }
       },
       {

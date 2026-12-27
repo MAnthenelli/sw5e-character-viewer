@@ -3309,6 +3309,7 @@ function _deriveWeaponRiderMeta(ag, zone, routedToCastDialog) {
  ? ag.weaponRider.requiresTradeoffKind
  : null;
  const followUpAttack = _normalizeFollowUpAttack(ag.weaponRider.followUpAttack);
+ const opportunityAttackOnly = ag.weaponRider.opportunityAttackOnly === true;
  return {
  weaponRider: {
  phase,
@@ -3319,6 +3320,7 @@ function _deriveWeaponRiderMeta(ag, zone, routedToCastDialog) {
  consumesBonusAction,
  requiresEnhancedShot,
  ...(enhancesShot ? { enhancesShot: true } : {}),
+ ...(opportunityAttackOnly ? { opportunityAttackOnly: true } : {}),
  ...(sharedCadenceGroup ? { sharedCadenceGroup } : {}),
  ...(requiresTradeoffKind ? { requiresTradeoffKind } : {}),
  ...(consumesWeaponAmmo !== undefined ? { consumesWeaponAmmo } : {}),
@@ -3539,6 +3541,9 @@ function resolveWeaponAttackRiders(profile, session = null, weapon = null, opts 
  const normWeapon = _normalizeWeaponForRiderMatch(profile, sess, weapon);
  if (!normWeapon) return { preAttack: [], onHit: [], all: [] };
  const hideUnavailable = opts.hideUnavailable !== undefined ? Boolean(opts.hideUnavailable) : false;
+ const isOpportunityAttack = Boolean(opts.isOpportunityAttack);
+ const attackPhase = String(opts.phase || "").trim().toLowerCase();
+ const isReactionAttack = isOpportunityAttack || attackPhase === "reaction";
  const combatTiming = (opts && typeof opts === "object" && opts.combatTiming && typeof opts.combatTiming === "object")
  ? opts.combatTiming
  : null;
@@ -3552,6 +3557,13 @@ function resolveWeaponAttackRiders(profile, session = null, weapon = null, opts 
  for (const ga of granted) {
  if (!ga || !ga.weaponRider) continue;
  const wr = ga.weaponRider;
+ if (wr.opportunityAttackOnly === true && !isOpportunityAttack) continue;
+ if (isReactionAttack && wr.opportunityAttackOnly !== true) {
+ if (wr.consumesBonusAction === true) continue;
+ if (wr.requiresTradeoffKind) continue;
+ if (String(ga.zone || "").trim().toLowerCase() === "bonus") continue;
+ if (wr.ownTurnOnly === true || ga.grant?.ownTurnOnly === true || ga.ownTurnOnly === true) continue;
+ }
  if (!_weaponMatchesRiderScope(wr.weaponScope, normWeapon)) continue;
  const riderTimingMeta = {
  firstTurnOnly: Boolean(ga.firstTurnOnly || ga.grant?.firstTurnOnly),
@@ -3607,6 +3619,7 @@ function resolveWeaponAttackRiders(profile, session = null, weapon = null, opts 
  consumesBonusAction: Boolean(wr.consumesBonusAction),
  requiresEnhancedShot: Boolean(wr.requiresEnhancedShot),
  enhancesShot: Boolean(wr.enhancesShot),
+ opportunityAttackOnly: Boolean(wr.opportunityAttackOnly),
  sharedCadenceGroup,
  cadenceGroupExhausted,
  requiresTradeoffKind: wr.requiresTradeoffKind || null,
@@ -3658,6 +3671,12 @@ function resolveWeaponAttackRiders(profile, session = null, weapon = null, opts 
  const allResList = characterResources(profile, sess);
  for (const p of riderPowers) {
  const wr = p.weaponRider;
+ const pOaOnly = wr.opportunityAttackOnly === true;
+ if (pOaOnly && !isOpportunityAttack) continue;
+ if (isReactionAttack && !pOaOnly) {
+ const pCastTime = String(p.castingTime || p.time || "").trim().toLowerCase();
+ if (pCastTime.includes("bonus") || (pCastTime.includes("action") && !pCastTime.includes("reaction"))) continue;
+ }
  const phase = WEAPON_RIDER_VALID_PHASES.has(wr.phase) ? wr.phase : "replaceAttack";
  const weaponScope = WEAPON_RIDER_VALID_SCOPES.has(wr.weaponScope) ? wr.weaponScope : "any";
  if (!_weaponMatchesRiderScope(weaponScope, normWeapon)) continue;
@@ -3701,6 +3720,7 @@ function resolveWeaponAttackRiders(profile, session = null, weapon = null, opts 
  summary: rawSummary,
  phase,
  weaponScope,
+ opportunityAttackOnly: pOaOnly,
  hideInFreeAction: wr.hideInFreeAction !== false,
  consumesWeaponAmmo: typeof wr.consumesWeaponAmmo === "boolean" ? wr.consumesWeaponAmmo : null,
  routedToWeaponModal: wr.hideInFreeAction !== false,
@@ -4170,6 +4190,18 @@ function resolveWeaponModalAttackOptions(profile, session = null, item = null, s
  });
  continue;
  }
+  const rawRm = String(am.rollMode || "").trim().toLowerCase();
+  if ((rawRm === "advantage" || rawRm === "disadvantage") && (am.optional === true || am.targetSpecific === true || am.consumeEffectOnAttack === true || Boolean(am.condition))) {
+   const key = `rollmode:${normalizeName(displayBase)}:${rawRm}`;
+   if (!seenKeys.has(key)) {
+    seenKeys.add(key);
+    const rmTxt = rawRm === "advantage" ? "Advantage" : "Disadvantage";
+    const label = `${displayBase} (${rmTxt})`;
+    const actEff = typeof am.when?.activeEffect === "string" ? am.when.activeEffect : "";
+    const summary = am.note ? _riderInterpolateString(am.note, profile, sess, null) : `${rmTxt} on attack roll${am.condition ? ` (${_riderInterpolateString(String(am.condition), profile, sess, null)})` : ""}.`;
+    out.push({ id: key, key, canonicalKey: key, kind: "rollModeMod", tradeoffKind: rawRm, name: label, title: label, label, summary, phase: "preAttack", cadence, costLabel, scope: am.scope || "", available: true, disabledReason: "", requiresAdvantage: false, targetSpecific: Boolean(am.targetSpecific), consumeEffectOnAttack: Boolean(am.consumeEffectOnAttack), activeEffectName: actEff, sourceName, sourceKind: am.source?.kind || "feature", source: am.source ? { ...am.source } : { kind: "feature", name: sourceName, detail: "" }, grant: { name: displayBase, rollModeMod: rawRm, targetSpecific: Boolean(am.targetSpecific), consumeEffectOnAttack: Boolean(am.consumeEffectOnAttack), activeEffectName: actEff } });
+   }
+  }
  if (am.ignoresShieldAC === true) {
  const key = `shield-bypass:${normalizeName(sourceName)}`;
  if (seenKeys.has(key)) continue;
@@ -4368,10 +4400,11 @@ function resolveContestedCheckMeta(rawContestedCheck, profile = null, session = 
  opponentAbility,
  opponentLabel: opponentSkills ? opponentSkills.join(" or ") : (opponentAbility || ""),
  opponentAdvantageCondition: cleanStr(rawContestedCheck.opponentAdvantageCondition),
- onFailEffect: cleanStr(rawContestedCheck.onFailEffect),
+ onFailEffect: (rawContestedCheck.onFailEffect && typeof rawContestedCheck.onFailEffect === "object") ? ((cleanStr(rawContestedCheck.onFailEffect.name) || cleanStr(rawContestedCheck.onFailEffect.note)) ? { name: cleanStr(rawContestedCheck.onFailEffect.name) || "", ...(cleanStr(rawContestedCheck.onFailEffect.note) ? { note: cleanStr(rawContestedCheck.onFailEffect.note) } : {}), ...(rawContestedCheck.onFailEffect.durationSpec ? { durationSpec: rawContestedCheck.onFailEffect.durationSpec } : {}) } : null) : cleanStr(rawContestedCheck.onFailEffect),
  onFailCondition: cleanStr(rawContestedCheck.onFailCondition),
  onFailEndEffect: cleanStr(rawContestedCheck.onFailEndEffect),
- cooldownNote: cleanStr(rawContestedCheck.cooldownNote)
+ cooldownNote: cleanStr(rawContestedCheck.cooldownNote),
+ optional: Boolean(rawContestedCheck.optional)
  };
 }
 function _normalizeContestOutcomeValue(raw) {

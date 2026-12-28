@@ -1,5 +1,11 @@
 # SW5e Character Viewer — Patch Notes
 
+## Audit Hotfix (v2562 → v2563) — v2563 (2026-12-27)
+
+- Extracted shared validateDelegatedActionFields() in tests/invariants/phase8-wiring.cjs (used by both whole-catalog scanner and 4 synthetic negative controls + 1 positive control) and removed tautological 9-entry catalog-mirror loop per docs/research/test-hygiene-protocol.md Rules 1/3/6.
+- Clarified docs/effect-primitives.md line 21 that delegateActor? is also permitted on targeted actionGrants with an ally/companion follow-up attack (59,151 B < 65 KiB).
+- Fixed missing 4th Corpus / Notes column on the M8p.38b1 row in docs/pass-history.md, appended 4-column Audit Hotfix (v2562 → v2563) row, and synced docs/pass-schedule.md, sw.js, and application/state.js to v2563.
+
 ## Audit Hotfix (v2548 -> v2549) — v2549 (2026-12-27)
 
 - Removed stale effects[0].triggerScope: 'melee' on SW5E_MANEUVERS :: Unrelenting Grasp in catalogs/combat-options.js to match weaponRider.weaponScope: 'any' and SW5e RAW.

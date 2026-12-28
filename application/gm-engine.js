@@ -979,6 +979,11 @@ function resetGmCombatantTurnEconomy(combatant, opts = {}) {
   if (prevReactionSpentCount > 0) combatant.turnEconomy.reactionsSpentThisRound = prevReactionSpentCount;
   if (typeof prevTe.lastReactionTurnStamp === "string" && prevTe.lastReactionTurnStamp.trim()) {
    combatant.turnEconomy.lastReactionTurnStamp = prevTe.lastReactionTurnStamp.trim();
+   const prevOnTurn = Math.max(0, _gmEngineInt(prevTe.reactionsUsedOnLastTurnStamp, 0, 0));
+   if (prevOnTurn > 0) combatant.turnEconomy.reactionsUsedOnLastTurnStamp = prevOnTurn;
+  }
+  if (prevTe.dodgeExtraTurnReactionUsedThisRound) {
+   combatant.turnEconomy.dodgeExtraTurnReactionUsedThisRound = true;
   }
   if (prevTe.specialReactionsSpentByPool && typeof prevTe.specialReactionsSpentByPool === "object" && Object.keys(prevTe.specialReactionsSpentByPool).length) {
    combatant.turnEconomy.specialReactionsSpentByPool = _gmEngineClone(prevTe.specialReactionsSpentByPool);
@@ -1461,10 +1466,13 @@ function setGmCombatantReactionPure(encounter, combatantId, used, opts = {}) {
  if (!nextUsed) {
   te.reactionsSpentThisRound = 0;
   te.lastReactionTurnStamp = "";
+  te.reactionsUsedOnLastTurnStamp = 0;
+  te.dodgeExtraTurnReactionUsedThisRound = false;
  } else {
   const econ = resolveGmTurnActionEconomy(target, null, { encounter: next });
   te.reactionsSpentThisRound = Math.max(1, _gmEngineInt(econ?.reactionsPerRound, 1));
   te.lastReactionTurnStamp = String(_gmEngineInt(next.round, 0)) + ":" + String(next.activeTurnKey || "");
+  te.reactionsUsedOnLastTurnStamp = Math.max(1, _gmEngineInt(econ?.maxReactionsPerTurn, 1));
  }
  _gmWriteActorReactionUsed(target, nextUsed, opts);
  return { ok: true, encounter: next, combatantId: target.id, reactionUsed: nextUsed, turnEconomy: _gmEngineClone(te) };
@@ -11632,6 +11640,10 @@ function _gmGuidedResolveAttackRollMode(combatant, evalCtx, attackMeta = {}) {
    } catch {}
   }
  }
+ const extraDisSrc = String(attackMeta.extraDisadvantageSource || "").trim();
+ if (extraDisSrc && !disadvantageSources.includes(extraDisSrc)) {
+  disadvantageSources.push(extraDisSrc);
+ }
  let critMin = 20;
  if (ws && Number.isFinite(Number(ws.critMin))) {
   critMin = Math.max(16, Math.min(20, Math.trunc(Number(ws.critMin))));
@@ -12201,7 +12213,13 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
  const equipped = Array.isArray(session?.equipped) ? session.equipped : [];
  const wantId = actionInput.itemId ? String(actionInput.itemId) : "";
  const wantName = _gmNormName(oaWeaponHint || cleanLookupStr);
- if (!item && (wantName === "unarmed" || wantName === "unarmed strike")) {
+ let oaNatWeaponName = "";
+ if (profile && !profile.isStatblock && typeof unarmedWeaponStats === "function") {
+  try {
+   oaNatWeaponName = _gmNormName(unarmedWeaponStats(profile, raging, session)?.naturalWeaponName || "");
+  } catch {}
+ }
+ if (!item && (wantName === "unarmed" || wantName === "unarmed strike" || (oaNatWeaponName && wantName === oaNatWeaponName))) {
   item = "unarmed";
  } else if (!item && (wantId || wantName)) {
   if (wantId) {
@@ -12281,10 +12299,12 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
  const minRollSource = String(ws.minRollSource || "").trim();
  const minRollCondition = String(ws.minRollCondition || "").trim();
  const damageRerollRules = Array.isArray(ws.damageRerollRules) ? ws.damageRerollRules.slice() : [];
+ const extraDisadvantageSource = String(actionInput.extraDisadvantageSource || opts.extraDisadvantageSource || "").trim();
  const attackMeta = _gmGuidedResolveAttackRollMode(combatant, evalCtx, {
   weaponStats: ws,
   melee: ws.melee,
-  zone: effectiveZone
+  zone: effectiveZone,
+  ...(extraDisadvantageSource ? { extraDisadvantageSource } : {})
  });
  let combatTiming = (opts.combatTiming && typeof opts.combatTiming === "object") ? opts.combatTiming : null;
  if (!combatTiming && opts.encounter && opts.encounter.started === true) {
@@ -12329,8 +12349,16 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
    usedCadenceGroups: Array.from(new Set([...prevUsed, ...turnUsedCadenceGroups]))
   });
  }
+ const riderWeapon = (item && typeof item === "object")
+  ? item
+  : Object.assign({}, ws, { id: "unarmed", name: ws.naturalWeaponName || "Unarmed strike", unarmed: true });
+ const riderOpts = Object.assign({}, ws, {
+  phase: isOpportunityAttack ? "reaction" : effectiveZone,
+  isOpportunityAttack: Boolean(isOpportunityAttack)
+ });
+ if (combatTiming) riderOpts.combatTiming = combatTiming;
  const rawWeaponRiders = (profile && typeof resolveWeaponAttackRiders === "function")
-  ? resolveWeaponAttackRiders(profile, session, item, combatTiming ? Object.assign({}, ws, { combatTiming }) : ws)
+  ? resolveWeaponAttackRiders(profile, session, riderWeapon, riderOpts)
   : [];
  const weaponRiders = (typeof bucketWeaponAttackRiders === "function")
   ? bucketWeaponAttackRiders(rawWeaponRiders)
@@ -12342,9 +12370,9 @@ function _gmGuidedResolvePcWeaponSpec(combatant, evalCtx, actionInput = {}, opts
  }
  let rawToHit = ws.toHit !== undefined ? ws.toHit : ws.attack;
  let effectiveDamageType = damageType;
- let effectiveName = stripWeaponMarkers(actionInput.name || ws.name || (item === "unarmed" ? "Unarmed Strike" : item?.name) || "Weapon Attack") || "Weapon Attack";
+ let effectiveName = stripWeaponMarkers(actionInput.name || ws.name || (item === "unarmed" ? (ws.naturalWeaponName || "Unarmed Strike") : item?.name) || "Weapon Attack") || "Weapon Attack";
  if (isOpportunityAttack && /^opportunity attack$/i.test(effectiveName)) {
-  const oaWepLabel = item === "unarmed" ? "Unarmed Strike" : (item?.name || ws.name || "Weapon");
+  const oaWepLabel = item === "unarmed" ? (ws.naturalWeaponName || "Unarmed Strike") : (item?.name || ws.name || "Weapon");
   effectiveName = "Opportunity Attack (" + oaWepLabel + ")";
  }
  if (offhandMode === "twf" || offhandMode === "dwf") {
@@ -15043,8 +15071,9 @@ function _gmMatchesSpecialReactionPool(pool, actionOrOpts) {
   }
   return false;
 }
-function _gmResolveSpecialReactionPools(combatant, condInfo, rawTe, ctx, opts, curTurnStamp, reactionBlockedThisTurn) {
+function _gmResolveSpecialReactionPools(combatant, condInfo, rawTe, ctx, opts, curTurnStamp, reactionBlockedThisTurn, reactionTurnBlockReason = "") {
   const traits = Array.isArray(condInfo?.combatTraits) ? condInfo.combatTraits : [];
+  const turnBlockMsg = String(reactionTurnBlockReason || "Maximum 1 reaction per turn (SW5e RAW).");
   const spentMap = (rawTe && rawTe.specialReactionsSpentByPool && typeof rawTe.specialReactionsSpentByPool === "object")
     ? rawTe.specialReactionsSpentByPool
     : {};
@@ -15097,7 +15126,7 @@ function _gmResolveSpecialReactionPools(combatant, condInfo, rawTe, ctx, opts, c
         available = Boolean(!condInfo.lockedOut && !condInfo.noReactions && !reactionBlockedThisTurn && remaining > 0);
         if (condInfo.lockedOut) blockedReason = condInfo.lockReason || "Locked out.";
         else if (condInfo.noReactions) blockedReason = "Cannot take reactions.";
-        else if (reactionBlockedThisTurn) blockedReason = "Maximum 1 reaction per turn (SW5e RAW).";
+        else if (reactionBlockedThisTurn) blockedReason = turnBlockMsg;
         else if (remaining <= 0) blockedReason = "Special reaction already used on this turn.";
       }
     } else {
@@ -15106,7 +15135,7 @@ function _gmResolveSpecialReactionPools(combatant, condInfo, rawTe, ctx, opts, c
       available = Boolean(!condInfo.lockedOut && !condInfo.noReactions && !reactionBlockedThisTurn && remaining > 0);
       if (condInfo.lockedOut) blockedReason = condInfo.lockReason || "Locked out.";
       else if (condInfo.noReactions) blockedReason = "Cannot take reactions.";
-      else if (reactionBlockedThisTurn) blockedReason = "Maximum 1 reaction per turn (SW5e RAW).";
+      else if (reactionBlockedThisTurn) blockedReason = turnBlockMsg;
       else if (remaining <= 0) blockedReason = "Special reaction pool exhausted for this round.";
     }
     const descriptor = {
@@ -15266,13 +15295,47 @@ function resolveGmTurnActionEconomy(combatant, evalCtx = null, opts = {}) {
     ? (String(_gmEngineInt(encForTurn.round, 0)) + ":" + String(encForTurn.activeTurnKey || ""))
     : "";
   const lastReactionTurnStamp = String(rawTe.lastReactionTurnStamp || "").trim();
-  const reactionBlockedThisTurn = Boolean(curTurnStamp && lastReactionTurnStamp && curTurnStamp === lastReactionTurnStamp);
+  const cTraitsAll = Array.isArray(condInfo.combatTraits) ? condInfo.combatTraits : [];
+  const isDodgingForReaction = Boolean(
+    rawTe.dodging ||
+    (Array.isArray(combatant.conditions) && combatant.conditions.some(c => _gmNormName(typeof c === "string" ? c : c?.name) === "dodging")) ||
+    Boolean(ctx?.session && typeof conditionState === "function" && conditionState(ctx.session, ctx.profile)?.dodging)
+  );
+  const dodgeExtraTurnReactionTraits = cTraitsAll.filter(tr => tr && tr.kind === "reactionMaxPerTurnOnDodge");
+  const dodgeExtraTurnReactionTraitMax = dodgeExtraTurnReactionTraits.reduce((mx, tr) => {
+    return Math.max(mx, Math.max(1, _gmEngineInt(tr.value, 2)));
+  }, 1);
+  const dodgeExtraTurnReactionUsedThisRound = Boolean(rawTe.dodgeExtraTurnReactionUsedThisRound);
+  const dodgeExtraTurnReactionAvailable = Boolean(
+    isDodgingForReaction && dodgeExtraTurnReactionTraits.length > 0 && !dodgeExtraTurnReactionUsedThisRound && dodgeExtraTurnReactionTraitMax > 1
+  );
+  const reactionsOnCurrentTurn = (curTurnStamp && lastReactionTurnStamp && curTurnStamp === lastReactionTurnStamp)
+    ? Math.max(1, _gmEngineInt(rawTe.reactionsUsedOnLastTurnStamp, 1, 0))
+    : 0;
+  const dodgeExtraTurnReactionUsedOnCurrentTurn = Boolean(
+    isDodgingForReaction && dodgeExtraTurnReactionTraits.length > 0 && dodgeExtraTurnReactionUsedThisRound &&
+    dodgeExtraTurnReactionTraitMax > 1 && curTurnStamp && lastReactionTurnStamp &&
+    curTurnStamp === lastReactionTurnStamp && reactionsOnCurrentTurn >= 2
+  );
+  const maxReactionsPerTurn = (dodgeExtraTurnReactionAvailable || dodgeExtraTurnReactionUsedOnCurrentTurn)
+    ? dodgeExtraTurnReactionTraitMax
+    : 1;
+  const oneReactionPerTrigger = maxReactionsPerTurn > 1
+    ? dodgeExtraTurnReactionTraits.some(tr => tr.onePerTrigger !== false)
+    : true;
+  const reactionBlockedThisTurn = Boolean(
+    curTurnStamp && lastReactionTurnStamp && curTurnStamp === lastReactionTurnStamp &&
+    reactionsOnCurrentTurn >= maxReactionsPerTurn
+  );
+  const reactionTurnBlockReason = maxReactionsPerTurn > 1
+    ? ("Maximum " + maxReactionsPerTurn + " reactions per turn (1 per trigger)")
+    : "Maximum 1 reaction per turn (SW5e RAW).";
   const canContinueAttackAction = Boolean(attackActionActive && attacksRemainingInAction > 0);
   const canStartAttackAction = Boolean(!condInfo.lockedOut && actionsRemaining > 0);
   const canAttack = Boolean(canContinueAttackAction || canStartAttackAction);
   let offhandAttacksPerBonusAction = 1;
   const offhandScopeSet = new Set();
-  for (const tr of (Array.isArray(condInfo.combatTraits) ? condInfo.combatTraits : [])) {
+  for (const tr of cTraitsAll) {
     if (tr && tr.kind === "offhandExtraAttack") {
       const v = Math.max(1, _gmEngineInt(tr.value, 2));
       if (v > offhandAttacksPerBonusAction) offhandAttacksPerBonusAction = v;
@@ -15314,7 +15377,8 @@ function resolveGmTurnActionEconomy(combatant, evalCtx = null, opts = {}) {
     ctx,
     opts,
     curTurnStamp,
-    reactionBlockedThisTurn
+    reactionBlockedThisTurn,
+    reactionTurnBlockReason
   );
   const hasSpecialReactionPools = specialReactionPools.length > 0;
   const specialReactionsRemainingTotal = specialReactionPools.reduce((sum, p) => sum + (p ? Math.max(0, p.remaining) : 0), 0);
@@ -15330,7 +15394,7 @@ function resolveGmTurnActionEconomy(combatant, evalCtx = null, opts = {}) {
       return { allowed: false, pool: null, reason: condInfo.shocked ? "Shocked: cannot take reactions." : "Reactions unavailable due to active condition." };
     }
     if (reactionBlockedThisTurn) {
-      return { allowed: false, pool: null, reason: "Maximum 1 reaction per turn (SW5e RAW)." };
+      return { allowed: false, pool: null, reason: reactionTurnBlockReason };
     }
     let firstMatched = null;
     for (const pool of specialReactionPools) {
@@ -15379,7 +15443,14 @@ function resolveGmTurnActionEconomy(combatant, evalCtx = null, opts = {}) {
     reactionsPerRound,
     reactionsSpentThisRound,
     reactionsRemainingThisRound,
+    reactionsOnCurrentTurn,
+    maxReactionsPerTurn,
+    dodgeExtraTurnReactionAvailable,
+    dodgeExtraTurnReactionUsedThisRound,
+    dodgeExtraTurnReactionUsedOnCurrentTurn,
+    oneReactionPerTrigger,
     reactionBlockedThisTurn,
+    reactionTurnBlockReason,
     reactionAvailable,
     specialReactionPools,
     hasSpecialReactionPools,
@@ -15862,7 +15933,15 @@ function spendGmTurnSlotPure(encounter, combatantId, slot, opts = {}) {
     te.reactionsSpentThisRound = nextSpent;
     const maxPerRound = Math.max(1, _gmEngineInt(econBefore?.reactionsPerRound, 1));
     const curStamp = String(_gmEngineInt(next.round, 0)) + ":" + String(next.activeTurnKey || "");
-    te.lastReactionTurnStamp = curStamp;
+    if (curStamp) {
+      if (te.lastReactionTurnStamp === curStamp) {
+        te.reactionsUsedOnLastTurnStamp = Math.max(1, _gmEngineInt(te.reactionsUsedOnLastTurnStamp, 1, 0)) + 1;
+      } else {
+        te.lastReactionTurnStamp = curStamp;
+        te.reactionsUsedOnLastTurnStamp = 1;
+      }
+      if (te.reactionsUsedOnLastTurnStamp >= 2) te.dodgeExtraTurnReactionUsedThisRound = true;
+    }
     const exhaustedRound = nextSpent >= maxPerRound;
     te.reactionUsed = exhaustedRound;
     _gmWriteActorReactionUsed(target, exhaustedRound, opts);
@@ -16069,7 +16148,14 @@ function refundGmTurnSlotPure(encounter, combatantId, slot, opts = {}) {
     }
     te.reactionUsed = false;
     te.reactionsSpentThisRound = Math.max(0, spentRx - 1);
-    te.lastReactionTurnStamp = "";
+    const prevOnTurn = Math.max(0, _gmEngineInt(te.reactionsUsedOnLastTurnStamp, 0, 0));
+    if (prevOnTurn > 1) {
+      te.reactionsUsedOnLastTurnStamp = prevOnTurn - 1;
+      if (te.reactionsUsedOnLastTurnStamp < 2) te.dodgeExtraTurnReactionUsedThisRound = false;
+    } else {
+      te.reactionsUsedOnLastTurnStamp = 0;
+      te.lastReactionTurnStamp = "";
+    }
     _gmWriteActorReactionUsed(target, false, opts);
   } else if (normalizedSlot === "extraAction") {
     if (te.extraActionsGranted <= 0) {
@@ -16118,7 +16204,7 @@ function spendGmSpecialReactionPure(encounter, combatantId, poolIdOrMatch, opts 
     return { ok: false, reason: econ.shocked ? "Shocked: cannot take reactions." : "Cannot take reactions.", encounter: next, combatantId: target.id, poolId: "", economy: econ };
   }
   if (econ.reactionBlockedThisTurn && opts.force !== true) {
-    return { ok: false, reason: "Maximum 1 reaction per turn (SW5e RAW).", encounter: next, combatantId: target.id, poolId: "", economy: econ };
+    return { ok: false, reason: econ.reactionTurnBlockReason || "Maximum 1 reaction per turn (SW5e RAW).", encounter: next, combatantId: target.id, poolId: "", economy: econ };
   }
   let pool = null;
   if (typeof poolIdOrMatch === "string" && poolIdOrMatch.trim()) {
@@ -16142,7 +16228,15 @@ function spendGmSpecialReactionPure(encounter, combatantId, poolIdOrMatch, opts 
     te.specialReactionsSpentByPool[pool.id] = Math.max(0, _gmEngineInt(te.specialReactionsSpentByPool[pool.id], 0)) + 1;
   }
   const curStamp = String(_gmEngineInt(next.round, 0)) + ":" + String(next.activeTurnKey || "");
-  te.lastReactionTurnStamp = curStamp;
+  if (curStamp) {
+    if (te.lastReactionTurnStamp === curStamp) {
+      te.reactionsUsedOnLastTurnStamp = Math.max(1, _gmEngineInt(te.reactionsUsedOnLastTurnStamp, 1, 0)) + 1;
+    } else {
+      te.lastReactionTurnStamp = curStamp;
+      te.reactionsUsedOnLastTurnStamp = 1;
+    }
+    if (te.reactionsUsedOnLastTurnStamp >= 2) te.dodgeExtraTurnReactionUsedThisRound = true;
+  }
   return {
     ok: true,
     encounter: next,
@@ -16175,7 +16269,23 @@ function refundGmSpecialReactionPure(encounter, combatantId, poolId, opts = {}) 
     else delete spentMap[pid];
     if (!Object.keys(spentMap).length) delete te.specialReactionsSpentByPool;
   }
-  te.lastReactionTurnStamp = "";
+  const anySpecialLeft = te.specialReactionsSpentByPool && typeof te.specialReactionsSpentByPool === "object"
+    ? Object.values(te.specialReactionsSpentByPool).some(v => _gmEngineInt(v, 0, 0) > 0)
+    : false;
+  const stdSpent = Math.max(te.reactionUsed ? 1 : 0, _gmEngineInt(te.reactionsSpentThisRound, 0, 0));
+  const prevOnTurn = Math.max(0, _gmEngineInt(te.reactionsUsedOnLastTurnStamp, 0, 0));
+  if (prevOnTurn > 1) {
+    te.reactionsUsedOnLastTurnStamp = prevOnTurn - 1;
+    if (te.reactionsUsedOnLastTurnStamp < 2) te.dodgeExtraTurnReactionUsedThisRound = false;
+  } else {
+    te.reactionsUsedOnLastTurnStamp = 0;
+    te.lastReactionTurnStamp = "";
+  }
+  if (stdSpent === 0 && !anySpecialLeft) {
+    te.lastReactionTurnStamp = "";
+    te.reactionsUsedOnLastTurnStamp = 0;
+    te.dodgeExtraTurnReactionUsedThisRound = false;
+  }
   return {
     ok: true,
     encounter: next,
@@ -23021,13 +23131,57 @@ function _gmResolveCombatantPrimaryOaSpec(combatant) {
         }
       }
     }
+    if (typeof resolveDefenseEffects === "function") {
+      try {
+        const rTraits = (resolveDefenseEffects(profile, session)?.combatTraits || [])
+          .filter(ct => ct?.kind === "allowRangedOpportunityAttack");
+        if (rTraits.length) {
+          for (const w of equippedItems) {
+            const ws = weaponStats(profile, w, raging, session);
+            if (!ws || ws.melee) continue;
+            const hits = rTraits.filter(ct => {
+              const wg = _gmNormName(ct.weaponGroup || "");
+              return !wg
+                ? Boolean(ws.ranged || ws.isBlaster)
+                : (wg === "blaster"
+                  ? Boolean(ws.isBlaster)
+                  : _gmNormName(ws.weaponGroup || w?.weaponGroup || "") === wg);
+            });
+            if (!hits.length) continue;
+            const rawToHit = ws.toHit !== undefined ? ws.toHit : ws.attack;
+            const rangedDisSrc = hits.every(ct => ct.disadvantage)
+              ? (hits.map(ct => ct.sourceName || (typeof ct.source === "string" ? ct.source : ct.source?.name) || "").find(Boolean) || "Ranged opportunity attack")
+              : "";
+            return {
+              sourceKind: "weapon",
+              name: "Opportunity Attack (" + (w.name || "Weapon") + ")",
+              weaponName: w.name || "Weapon",
+              itemId: w.id ? String(w.id) : "",
+              zone: "reaction",
+              kind: "weapon",
+              mode: "damage",
+              isWeapon: true,
+              isMelee: false,
+              isRanged: true,
+              attackRange: "ranged",
+              isOpportunityAttack: true,
+              ...(rangedDisSrc ? { extraDisadvantageSource: rangedDisSrc } : {}),
+              attackBonus: Number.isFinite(Number(rawToHit)) ? Math.trunc(Number(rawToHit)) : 0,
+              damageFormula: String(damageNotation(ws) || ""),
+              damageType: String(ws.type || ws.damageType || "energy").toLowerCase()
+            };
+          }
+        }
+      } catch {}
+    }
     try {
       const uws = weaponStats(profile, "unarmed", raging, session);
       if (uws) {
         const rawToHit = uws.toHit !== undefined ? uws.toHit : uws.attack;
+        const uLabel = uws.naturalWeaponName || "Unarmed Strike";
         return {
           sourceKind: "weapon",
-          name: "Opportunity Attack (Unarmed Strike)",
+          name: "Opportunity Attack (" + uLabel + ")",
           weaponName: "unarmed",
           zone: "reaction",
           kind: "weapon",

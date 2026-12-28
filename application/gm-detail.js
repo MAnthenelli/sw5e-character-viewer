@@ -1517,13 +1517,18 @@ function _gmDetBuildPcWeaponEntries(evalCtx, stateFlags) {
     });
   }
 
-  // Pass 7.20d: Opportunity Attack entry (Reaction, resolving equipped melee weapon or Unarmed Strike)
-  const firstMeleeRec = equippedWeaponRecords.find(r => Boolean(r.ws?.melee)) || null;
-  const oaWs = firstMeleeRec ? firstMeleeRec.ws : unarmedWs;
-  if (oaWs) {
-    const oaItem = firstMeleeRec ? firstMeleeRec.item : "unarmed";
-    const oaWepName = firstMeleeRec ? firstMeleeRec.wName : "unarmed";
-    const oaWepLabel = firstMeleeRec ? firstMeleeRec.wName : "Unarmed strike";
+  // Pass 7.20d / M8p.33e: Opportunity Attack entries (all melee weapons, natural weapon/unarmed, and eligible ranged/blaster OAs)
+  const ctAllOa = (profile && typeof resolveDefenseEffects === "function" ? resolveDefenseEffects(profile, session)?.combatTraits : null) || [];
+  const rangedOaTraits = ctAllOa.filter(ct => ct?.kind === "allowRangedOpportunityAttack");
+  const ignDisTraits = ctAllOa.filter(ct => ct?.kind === "ignoreDisengageOpportunityAttack");
+  const disNote = ignDisTraits.length
+    ? (ignDisTraits.some(ct => !ct.conditional) ? " · Ignores Disengage" : " · Ignores Disengage (conditional)")
+    : "";
+  const oaDisabled = Boolean(stateFlags.incapacitated || stateFlags.shocked);
+  const oaDisabledReason = stateFlags.shocked ? "Shocked" : (stateFlags.incapacitated ? "Incapacitated" : "");
+  let oaEmitIdx = 0;
+  const _pushOaEntry = (oaWepLabel, oaItem, oaWs, oaWepName, extraMeta = "", oaOpts = null) => {
+    if (!oaWs) return;
     const rawOaHit = oaWs.toHit !== undefined ? oaWs.toHit : oaWs.attack;
     const oaHitDisp = oaWs.toHitDisplay
       ? oaWs.toHitDisplay
@@ -1532,29 +1537,85 @@ function _gmDetBuildPcWeaponEntries(evalCtx, stateFlags) {
         : "");
     const oaToHit = oaHitDisp ? (oaHitDisp + " to hit") : "";
     const oaDmg = String(damageNotation(oaWs) || "").trim();
+    const disSrc = String(oaOpts?.disadvantageSource || "").trim();
+    const oaEntryId = oaEmitIdx === 0 ? "pc:weapon:opportunity" : ("pc:weapon:opportunity:" + oaEmitIdx);
+    oaEmitIdx += 1;
+    const oaFacts = [["Timing", "1 Reaction"], ["Weapon", oaWepLabel]];
+    if (oaToHit) oaFacts.push(["Attack", oaToHit]);
+    if (oaDmg) oaFacts.push(["Damage", oaDmg]);
+    if (ignDisTraits.length) oaFacts.push(["Disengage", ignDisTraits.some(ct => !ct.conditional) ? "Ignores Disengage" : "Ignores Disengage (conditional)"]);
+    if (disSrc) oaFacts.push(["Roll Mode", "Disadvantage (" + disSrc + ")"]);
     out.push({
-      id: "pc:weapon:opportunity",
+      id: oaEntryId,
       kind: "weapon",
       canonicalKey: _gmDetCanonKey("Opportunity attack"),
       zone: "reaction",
       title: "Opportunity attack",
-      summary: [oaWepLabel, oaToHit, oaDmg].filter(Boolean).join(" · "),
+      summary: [oaWepLabel, oaToHit, oaDmg].filter(Boolean).join(" · ") + extraMeta + disNote,
       readout: { toHit: oaToHit, damage: oaDmg, save: "" },
       cost: null,
       costPills: [],
-      available: !stateFlags.incapacitated && !stateFlags.shocked,
-      disabledReason: stateFlags.shocked ? "Shocked" : (stateFlags.incapacitated ? "Incapacitated" : ""),
+      available: !oaDisabled,
+      disabledReason: oaDisabledReason,
       spent: false,
       rechargeSpent: false,
       legendaryCost: 0,
-      targetSpec: _gmDetBuildPcWeaponTargetSpec("Opportunity attack", oaWs, oaItem, { zone: "reaction", weaponName: oaWepName, isOpportunityAttack: true }),
+      targetSpec: _gmDetBuildPcWeaponTargetSpec("Opportunity attack", oaWs, oaItem, {
+        zone: "reaction",
+        weaponName: oaWepName,
+        isOpportunityAttack: true,
+        ...(disSrc ? { extraDisadvantageSource: disSrc } : {})
+      }),
       source: { kind: "weapon", name: "Opportunity attack" },
       details: {
         title: "Opportunity attack",
-        facts: [["Timing", "1 Reaction"], ["Weapon", oaWepLabel], ...(oaToHit ? [["Attack", oaToHit]] : []), ...(oaDmg ? [["Damage", oaDmg]] : [])],
-        rulesText: "Use your reaction to make one melee attack against a provoking hostile creature leaving your reach."
+        facts: oaFacts,
+        rulesText: "Use your reaction to make one attack against a provoking hostile creature leaving your reach."
       }
     });
+  };
+  const meleeRecs = equippedWeaponRecords.filter(r => Boolean(r.ws?.melee));
+  for (const mRec of meleeRecs) {
+    _pushOaEntry(mRec.wName, mRec.item, mRec.ws, mRec.wName);
+  }
+  if (!meleeRecs.length || Boolean(unarmedWs?.naturalWeaponName)) {
+    const natLabel = unarmedWs?.naturalWeaponName || "Unarmed strike";
+    _pushOaEntry(natLabel, "unarmed", unarmedWs, "unarmed");
+  }
+  if (rangedOaTraits.length) {
+    const meleeItemSet = new Set(meleeRecs.map(r => r.item));
+    const seenRanged = new Set();
+    for (const rRec of equippedWeaponRecords) {
+      if (!rRec || !rRec.ws || rRec.ws.melee || meleeItemSet.has(rRec.item)) continue;
+      const rk = String(rRec.item?.id || rRec.wName || "");
+      if (rk && seenRanged.has(rk)) continue;
+      const hits = rangedOaTraits.filter(ct => {
+        const wg = _gmDetCanonKey(ct.weaponGroup || "");
+        return !wg
+          ? Boolean(rRec.ws.ranged || rRec.ws.isBlaster)
+          : (wg === "blaster"
+            ? Boolean(rRec.ws.isBlaster)
+            : _gmDetCanonKey(rRec.ws.weaponGroup || rRec.item?.weaponGroup || "") === wg);
+      });
+      if (!hits.length) continue;
+      if (rk) seenRanged.add(rk);
+      const tags = Array.from(new Set(hits.map(ct => [
+        String(ct.range || "").replace(/<=/g, "≤").replace(/>=/g, "≥"),
+        ct.requiresMarkedTarget ? "marked target" : "",
+        ct.disadvantage ? "disadvantage" : ""
+      ].filter(Boolean).join(", ")).filter(Boolean)));
+      const rangedDisSrc = hits.every(ct => ct.disadvantage)
+        ? (hits.map(ct => ct.sourceName || (typeof ct.source === "string" ? ct.source : ct.source?.name) || "").find(Boolean) || "Ranged opportunity attack")
+        : "";
+      _pushOaEntry(
+        rRec.wName,
+        rRec.item,
+        rRec.ws,
+        rRec.wName,
+        tags.length ? (" · " + tags.join(" / ")) : "",
+        rangedDisSrc ? { disadvantageSource: rangedDisSrc } : null
+      );
+    }
   }
 
   return out;
@@ -3389,19 +3450,61 @@ function _gmDetDecoratePlaySurfaceActionRows(handle, model, encounter, isSquadSh
               const sumEl = rowEl.querySelector(".actionCalcBtn, .rowTrigger > small, .rowStatic > small, small.muted");
               const sumText = String(sumEl?.textContent || "").trim();
               const firstSeg = sumText.split(/\s*·\s*/)[0].replace(/\s*\*+\s*$/, "").trim();
-              const isUnarmedOa = !firstSeg || /^unarmed strike$/i.test(firstSeg) || /^unavailable\b/i.test(firstSeg);
+              const oaActor = (Array.isArray(liveEnc?.combatants) ? liveEnc.combatants.find(c => c && c.id === tActorId) : null) || null;
+              const oaEval = (oaActor && typeof buildGmActorEvalContext === "function") ? buildGmActorEvalContext(oaActor) : null;
+              let oaNatName = "";
+              if (oaEval?.profile && !oaEval.profile.isStatblock && typeof unarmedWeaponStats === "function") {
+                try {
+                  oaNatName = String(unarmedWeaponStats(oaEval.profile, Boolean(oaEval.session?.rage), oaEval.session)?.naturalWeaponName || "").trim();
+                } catch {}
+              }
+              const isUnarmedOa = !firstSeg
+                || /^unarmed strike$/i.test(firstSeg)
+                || /^unavailable\b/i.test(firstSeg)
+                || (Boolean(oaNatName) && firstSeg.toLowerCase() === oaNatName.toLowerCase());
               const oaBaseEntry = !isUnarmedOa
                 ? (eMap.get("action:" + _gmDetCanonKey(firstSeg)) || eMap.get(_gmDetCanonKey(firstSeg)) || null)
                 : null;
+              const oaBaseSpec = oaBaseEntry?.targetSpec || null;
+              const oaIsMelee = isUnarmedOa
+                ? true
+                : (oaBaseSpec?.isMelee !== undefined
+                  ? Boolean(oaBaseSpec.isMelee)
+                  : (oaBaseSpec?.isRanged ? false : true));
+              const oaIsRanged = isUnarmedOa
+                ? false
+                : (oaBaseSpec?.isRanged !== undefined
+                  ? Boolean(oaBaseSpec.isRanged)
+                  : !oaIsMelee);
               spec.sourceKind = "weapon";
               spec.isWeapon = true;
               spec.isOpportunityAttack = true;
-              spec.isMelee = true;
-              spec.isRanged = false;
-              spec.attackRange = "melee";
+              spec.isMelee = oaIsMelee;
+              spec.isRanged = oaIsRanged;
+              spec.attackRange = oaIsMelee ? "melee" : (oaIsRanged ? "ranged" : "");
               spec.zone = "reaction";
               spec.weaponName = isUnarmedOa ? "unarmed" : firstSeg;
-              if (oaBaseEntry?.targetSpec?.itemId) spec.itemId = oaBaseEntry.targetSpec.itemId;
+              if (oaBaseSpec?.itemId) spec.itemId = oaBaseSpec.itemId;
+              if (oaBaseSpec?.extraDisadvantageSource) {
+                spec.extraDisadvantageSource = oaBaseSpec.extraDisadvantageSource;
+              } else if (!oaIsMelee && oaEval?.profile && typeof resolveDefenseEffects === "function") {
+                try {
+                  const rTraits = (resolveDefenseEffects(oaEval.profile, oaEval.session)?.combatTraits || [])
+                    .filter(ct => ct?.kind === "allowRangedOpportunityAttack");
+                  const rHits = rTraits.filter(ct => {
+                    const wg = _gmDetCanonKey(ct.weaponGroup || "");
+                    return !wg
+                      ? Boolean(oaIsRanged)
+                      : (wg === "blaster"
+                        ? Boolean(oaBaseSpec?.isBlaster)
+                        : _gmDetCanonKey(oaBaseSpec?.weaponGroup || "") === wg);
+                  });
+                  if (rHits.length && rHits.every(ct => ct.disadvantage)) {
+                    const disSrc = rHits.map(ct => ct.sourceName || (typeof ct.source === "string" ? ct.source : ct.source?.name) || "").find(Boolean) || "Ranged opportunity attack";
+                    spec.extraDisadvantageSource = disSrc;
+                  }
+                } catch {}
+              }
             }
             if (gZone === "attack" && (!spec.zone || spec.zone === "action")) {
               spec.zone = "attack";
@@ -4662,19 +4765,21 @@ function _renderGmActionEconomyBar(model, encounter) {
   });
   items.push(reactSlot);
 
-  // 3a-1. SW5e RAW 1/turn reaction lock clickable situational provenance pill
+  // 3a-1. SW5e RAW per-turn reaction lock clickable situational provenance pill (1/turn or 2/turn with Dodge trait)
   if (rxTurnLocked && !reactBlocked) {
+    const rxMaxPerTurn = Math.max(1, Number(econ?.maxReactionsPerTurn) || 1);
+    const rxTurnReason = String(econ?.reactionTurnBlockReason || (rxMaxPerTurn > 1 ? ("Maximum " + rxMaxPerTurn + " reactions per turn (1 per trigger)") : "Maximum 1 reaction per turn (SW5e RAW)."));
     items.push(_gmMakeSituationalPill({
       id: "gmEconReactionTurnLock",
       className: "gmEconTurnLockBadge is-gold",
-      label: "1/turn used",
+      label: rxMaxPerTurn + "/turn used",
       attrs: { "data-gm-econ-reaction-turn-lock": model.id },
-      popoverTitle: "Reaction (1/turn limit)",
+      popoverTitle: "Reaction (" + rxMaxPerTurn + "/turn limit)",
       popoverFacts: [
         ["Reactions remaining", rxRemaining + "/" + rxPerRound + " this round"],
-        ["Turn limit", "1 reaction per turn"]
+        ["Turn limit", rxMaxPerTurn + (rxMaxPerTurn > 1 ? " reactions per turn" : " reaction per turn")]
       ],
-      popoverNote: "Reaction: Even with multiple reactions per round, a creature can take at most one reaction on any single turn."
+      popoverNote: rxTurnReason
     }));
   }
 
@@ -7484,6 +7589,8 @@ function _gmDetBuildPcWeaponTargetSpec(wName, ws, item = null, extra = {}) {
     isWeapon: true,
     isMelee,
     isRanged,
+    isBlaster: Boolean(ws?.isBlaster),
+    weaponGroup: String(ws?.weaponGroup || (item && typeof item === "object" ? item.weaponGroup : "") || ""),
     attackRange: isMelee ? "melee" : (isRanged ? "ranged" : ""),
     offhandMode: String(extra?.offhandMode || ""),
     isOpportunityAttack: Boolean(extra?.isOpportunityAttack),
@@ -17029,7 +17136,7 @@ function _createGmStandardActionExecuteContext(combatantIdOrGetter, encounter, o
         }
         return res;
       }
-      const requestedZone = (execOpts.zone === "bonus" || execOpts.zone === "special") ? execOpts.zone : null;
+      const requestedZone = (execOpts.zone === "bonus" || execOpts.zone === "reaction" || execOpts.zone === "special") ? execOpts.zone : null;
       const extraLegCost = Math.max(0, Number(execOpts.legendaryCost) || 0);
       const callOpts = {
         encounterId: enc.id,
@@ -17515,9 +17622,48 @@ function _renderGmStandardActionModalContent(dlg, st, enc, rerenderModal) {
         ? buildTargetPicker(zeroHpTargets, "Select 0 HP creature to Stabilize")
         : _gmDetEl("p", { className: "muted", "data-gm-stabilize-empty": "true" }, "No 0 HP creatures require stabilization.")
     );
-    bodyNodes.push(_gmDetEl("div", { className: "gmStdModalSummary" }, [
-      _gmDetEl("p", { className: "gmStdModalNote" }, "Make a DC 10 Wisdom (Medicine) or Intelligence (Technology, for droids/constructs) check to stabilize a 0 HP creature.")
-    ]));
+    const stabEvalCtx = typeof buildGmActorEvalContext === "function" ? buildGmActorEvalContext(actor, enc) : null;
+    const selStabTarget = zeroHpTargets.find(c => c.id === st.stdTargetId) || null;
+    const selTargetEval = selStabTarget && typeof buildGmActorEvalContext === "function" ? buildGmActorEvalContext(selStabTarget, enc) : null;
+    const isDroidTarget = Boolean(selTargetEval?.profile && typeof isDroidOrConstruct === "function" && isDroidOrConstruct(selTargetEval.profile));
+    const buildGmStabilizeSpec = (isDroid) => {
+      const skillName = isDroid ? "Technology" : "Medicine";
+      const skillAbility = isDroid ? "Intelligence" : "Wisdom";
+      const proj = (stabEvalCtx?.profile && typeof projectCheckRollMath === "function")
+        ? projectCheckRollMath(stabEvalCtx.profile, stabEvalCtx.session, { kind: "skill", skill: skillName }, { dc: 10 })
+        : null;
+      const abilityName = proj?.ability || skillAbility;
+      const modDisp = proj?.totalDisplay || formatToHitDisplay(0, []);
+      const needLabel = proj?.needLabel || "Needs 10+ on d20";
+      const terms = Array.isArray(proj?.formulaSpec?.terms) && proj.formulaSpec.terms.length
+        ? proj.formulaSpec.terms.map(t => ({ ...t, signed: t.signed !== false }))
+        : [{ label: abilityName + " (" + skillName + ")", value: modDisp, signed: true }];
+      return {
+        rule: "Stabilize (" + (isDroid ? "Droid / Construct" : "Organic") + ") \u2014 DC 10 " + abilityName + " (" + skillName + ")",
+        terms,
+        total: needLabel ? (modDisp + " \u2014 " + needLabel) : modDisp,
+        abilityName,
+        skillName,
+        modDisp
+      };
+    };
+    const gmStabFormulaHost = _gmDetEl("div", { id: "gmStabilizeFormula", "data-gm-stabilize-formula": "true" });
+    if (selStabTarget) {
+      const activeSpec = buildGmStabilizeSpec(isDroidTarget);
+      renderFormulaBanner(gmStabFormulaHost, activeSpec);
+      bodyNodes.push(gmStabFormulaHost);
+      bodyNodes.push(_gmDetEl("div", { className: "gmStdModalSummary" }, [
+        _gmDetEl("p", { className: "gmStdModalNote" }, "Make a DC 10 " + activeSpec.abilityName + " (" + activeSpec.skillName + ") check (" + activeSpec.modDisp + ") to stabilize " + selStabTarget.name + ".")
+      ]));
+    } else {
+      const orgSpec = buildGmStabilizeSpec(false);
+      const droidSpec = buildGmStabilizeSpec(true);
+      renderFormulaBanner(gmStabFormulaHost, [orgSpec, droidSpec]);
+      bodyNodes.push(gmStabFormulaHost);
+      bodyNodes.push(_gmDetEl("div", { className: "gmStdModalSummary" }, [
+        _gmDetEl("p", { className: "gmStdModalNote" }, "Make a DC 10 " + orgSpec.abilityName + " (Medicine) or " + droidSpec.abilityName + " (Technology, for droids/constructs) check to stabilize a 0 HP creature.")
+      ]));
+    }
     const confirmBtn = _gmDetEl("button", {
       type: "button",
       id: "gmStdActionConfirmBtn",

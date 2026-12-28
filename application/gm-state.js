@@ -1340,6 +1340,13 @@ function normalizeGmTurnEconomy(raw, fallbackReactionUsed = false) {
   if (typeof src.lastReactionTurnStamp === "string" && src.lastReactionTurnStamp.trim()) {
     out.lastReactionTurnStamp = src.lastReactionTurnStamp.trim();
   }
+  const reactionsUsedOnLastTurnStamp = _gmNormalizeInt(src.reactionsUsedOnLastTurnStamp, 0, 0);
+  if (reactionsUsedOnLastTurnStamp > 0) {
+    out.reactionsUsedOnLastTurnStamp = reactionsUsedOnLastTurnStamp;
+  }
+  if (src.dodgeExtraTurnReactionUsedThisRound) {
+    out.dodgeExtraTurnReactionUsedThisRound = true;
+  }
   if (_gmIsPlainObj(src.specialReactionsSpentByPool)) {
     const cleanPools = {};
     for (const [k, v] of Object.entries(src.specialReactionsSpentByPool)) {

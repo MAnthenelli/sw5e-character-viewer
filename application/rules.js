@@ -8805,6 +8805,7 @@ function createWeaponAttackModalFlowState(opts = {}) {
   const state = {
     name: String(options.name || "Unarmed strike"),
     phase: String(options.phase || "action"),
+    isOpportunityAttack: Boolean(options.isOpportunityAttack || options.phase === "opportunityAttack"),
     trackFirstAttack: Boolean(options.trackFirstAttack),
     hasExternalCommit: Boolean(options.hasExternalCommit),
     isCastFlow: Boolean(options.isCastFlow),
@@ -9238,7 +9239,10 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  : null);
  const props = stats.weaponProperties || {};
  const attackOptions = weaponAttackOptions(stats) || [];
- const riderOpts = {};
+ const riderOpts = {
+  phase,
+  isOpportunityAttack: fs.isOpportunityAttack != null ? Boolean(fs.isOpportunityAttack) : (phase === "opportunityAttack")
+ };
  if (combatTiming) riderOpts.combatTiming = combatTiming;
  if (fs.usedSharedCadenceGroups) riderOpts.usedSharedCadenceGroups = fs.usedSharedCadenceGroups;
  const rawRiders = resolveWeaponAttackRiders(profile, sess, item || stats, riderOpts);
@@ -9339,7 +9343,7 @@ function buildWeaponAttackFlowModel(profile, session, item, stats, flowState = {
  : "";
  const modalAttackOptions = resolveWeaponModalAttackOptions(profile, sess, item, stats, {
  phase,
- isOpportunityAttack: phase === "reaction" || phase === "opportunityAttack",
+ isOpportunityAttack: fs.isOpportunityAttack != null ? Boolean(fs.isOpportunityAttack) : (phase === "reaction" || phase === "opportunityAttack"),
  fireMode: activeFireModeKey,
  selectedOption,
  existingRiderKeys,

@@ -4088,7 +4088,7 @@ const styleEffectToggles = {
 "defense style": ["Defense Mark", interp("Reduce damage from marked target by {halfStrConMod} (min 1 reduction, floor 1 damage)")],
 "secured style": ["Secured: Light Shield", "+1 AC (fixed weapon as light shield; cannot attack with it)"],
 "dual wield mastery": ["Dual Wield AC", "+1 AC (forgo bonus Two-Weapon Fighting attack)"],
-"sentinel mastery": ["Defensive Stance", interp("{prof} special opportunity attack reactions")],
+"sentinel mastery": ["Sentinel Defensive Stance", interp("{prof} special opportunity attack reactions")],
 "duelist mastery": ["Duelist Mastery (+prof AC)", interp("+{prof} AC vs 1 melee attack")],
 "secured mastery": ["Secured Mastery (+prof AC)", interp("+{prof} AC vs 1 attack (forgo fixed attack)")],
 "sharpshooter style": ["Sharpshooter Mark", "Marked visible target >30 ft; moving 5+ ft provokes ranged blaster opportunity attack"]
@@ -4616,24 +4616,48 @@ disabled: blocked
 const opportunity = () => showInfo("Opportunity Attack", [["Timing", "1 Reaction"], ["System", "SW5e Player's Handbook Chapter 9"]], "You can make an opportunity attack when a hostile creature that you can see moves out of your reach. To make the opportunity attack, you use your reaction to make one melee attack against the provoking creature. The attack occurs right before the creature leaves your reach.\n\nYou can avoid provoking an opportunity attack by taking the **Disengage** action. You also don’t provoke an opportunity attack when you teleport or when someone or something moves you without using your movement, action, or reaction.");
 const meleeWeapons = allWeapons.filter(w => weaponStats(profile, w, raging, session)?.melee);
 if (!canReactNow) {
-actionEntry(reaction, "Opportunity attack", c.shocked ? "Unavailable while Shocked" : "Unavailable while Incapacitated", {actionId: "opportunity-attack", details: opportunity});
-} else if (!meleeWeapons.length) {
-actionEntry(reaction, "Opportunity attack", "Unarmed strike · " + _weaponToHitDisplay(unarmed) + " to hit · " + damageNotation(unarmed) + (unarmed.hasManualOverride ? " *" : ""), {
-actionId: "opportunity-attack",
-details: opportunity,
-mode: attackMode(session, unarmed, "reaction")
-});
+actionEntry(reaction, "Opportunity attack", c.shocked ? "Unavailable while Shocked" : "Unavailable while Incapacitated", { actionId: "opportunity-attack", details: opportunity });
 } else {
-for (const item of meleeWeapons) {
-const stats = weaponStats(profile, item, raging, session);
-stats.armorPenalty = armor.nonproficient;
-actionEntry(reaction, "Opportunity attack", item.name + " · " + _weaponToHitDisplay(stats) + " to hit · " + damageNotation(stats) + (stats.hasManualOverride ? " *" : ""), {
+const ctAll = resolveDefenseEffects(profile, session)?.combatTraits || [];
+const rangedOa = ctAll.filter(ct => ct?.kind === "allowRangedOpportunityAttack");
+const ignDis = ctAll.filter(ct => ct?.kind === "ignoreDisengageOpportunityAttack");
+const disNote = ignDis.length ? (ignDis.some(ct => !ct.conditional) ? " · Ignores Disengage" : " · Ignores Disengage (conditional)") : "";
+const addOa = (lbl, it, st, meta = "", oaOpts = null) => {
+const baseMode = attackMode(session, st, "reaction", profile);
+const disSrc = String(oaOpts?.disadvantageSource || "").trim();
+const oaMode = disSrc ? { ...(baseMode || {}), disadvantage: [baseMode?.disadvantage, disSrc].filter(Boolean).join(", ") } : baseMode;
+return actionEntry(reaction, "Opportunity attack", lbl + " · " + _weaponToHitDisplay(st) + " to hit · " + damageNotation(st) + (st.hasManualOverride ? " *" : "") + meta + disNote, {
 actionId: "opportunity-attack",
 details: opportunity,
-mode: attackMode(session, stats, "reaction"),
-use: stats.weaponProperties.dire || stats.weaponProperties.piercing || stats.weaponProperties.conversion
-? event => openWeaponAttack(event.currentTarget, profile, session, item, stats, "reaction", false) : null
+onTextClick: ev => showWeaponMathPopover(ev.currentTarget, lbl, st, profile, session, it, { phase: "reaction" }),
+adjusted: Boolean(st.hasManualOverride),
+mode: oaMode,
+use: ev => openWeaponAttack(ev.currentTarget, profile, session, it, st, "reaction", false, { isOpportunityAttack: true, ...(disSrc ? { extraDisadvantageSource: disSrc } : {}) })
 });
+};
+for (const item of meleeWeapons) {
+const st = weaponStats(profile, item, raging, session);
+st.armorPenalty = armor.nonproficient;
+addOa(item.name, item, st);
+}
+if (!meleeWeapons.length || unarmed?.naturalWeaponName) {
+addOa(unarmed?.naturalWeaponName || "Unarmed strike", { id: "unarmed", name: "Unarmed strike", unarmed: true }, unarmed);
+}
+if (rangedOa.length) {
+const mSet = new Set(meleeWeapons), seen = new Set();
+for (const item of allWeapons) {
+const k = String(item?.id || item?.name || "");
+if (mSet.has(item) || (k && seen.has(k))) continue;
+const st = weaponStats(profile, item, raging, session);
+if (!st || st.melee) continue;
+const hits = rangedOa.filter(ct => { const wg = normalizeName(ct.weaponGroup || ""); return !wg ? Boolean(st.ranged || st.isBlaster) : (wg === "blaster" ? Boolean(st.isBlaster) : normalizeName(st.weaponGroup || item?.weaponGroup || "") === wg); });
+if (!hits.length) continue;
+if (k) seen.add(k);
+st.armorPenalty = armor.nonproficient;
+const tags = [...new Set(hits.map(ct => [String(ct.range || "").replace(/<=/g, "≤").replace(/>=/g, "≥"), ct.requiresMarkedTarget ? "marked target" : "", ct.disadvantage ? "disadvantage" : ""].filter(Boolean).join(", ")).filter(Boolean))];
+const rangedDisSrc = hits.every(ct => ct.disadvantage) ? (hits.map(ct => ct.sourceName || (typeof ct.source === "string" ? ct.source : ct.source?.name) || "").find(Boolean) || "Ranged opportunity attack") : "";
+addOa(item.name, item, st, tags.length ? (" · " + tags.join(" / ")) : "", rangedDisSrc ? { disadvantageSource: rangedDisSrc } : null);
+}
 }
 }
 }
@@ -7516,58 +7540,10 @@ if (loaded && typeof showFeat === "function") showFeat(name, ft);
 }
 }
 
-function showWeaponMathPopover(trigger, name, stats, profile, session, item = null, opts = null) {
-const model = buildWeaponBreakdownModel(profile, session, item, stats, {
-name,
-phase: opts?.phase || "action",
-grantedBy: opts?.grantedBy || null
-});
-if (!model) return;
-const wRule = model.wRule;
-const isConjuredPop = model.isConjured;
-const hasPropsSection = Boolean(
-(model.properties?.list?.length && (typeof buildPropertyChips === "function" || typeof ensureCollectionsLoaded === "function")) ||
-model.properties?.illumination ||
-model.properties?.luminousSuppressed ||
-(model.properties?.outcomes?.length) ||
-model.properties?.concentrationOutcome
-);
-const hasDoubleRollSection = Array.isArray(stats?.doubleRollTriggers) && stats.doubleRollTriggers.length > 0;
-const extraContent = (hasDoubleRollSection || hasPropsSection)
-? (pop => {
-if (hasDoubleRollSection) _renderWeaponDoubleRollTriggers(pop, stats, profile, session);
-if (hasPropsSection) _renderWeaponPropertiesSection(pop, model, stats);
-})
-: null;
-const popActions = wRule
-? [{
-label: isConjuredPop ? "Full source rules" : "Full weapon rules",
-cls: "fullRulesBtn",
-onClick: () => isConjuredPop
-? _openConjuredWeaponSource(wRule, name, stats, trigger, profile, session)
-: _openItemInfoLazy(item?.name || wRule.name || name, item)
-}]
-: [];
-const _ps = typeof getActivePlaySurface === "function" ? getActivePlaySurface() : null, _ph = _ps?.hostAdapter, isUn = !item && normalizeName(name) === "unarmed strike", popOvKey = item ? (item.id || item.name) : (isUn ? "unarmed" : ""), popOvLabel = item ? item.name : (isUn ? "Unarmed strike" : name);
-if (session && !profile?.isStatblock) {
-if ((!_ps || _ph?.allowMutation !== false) && item?.id && !isConjuredPop) {
-const mEq = (m, fn) => { const r = () => update(m, nx => { const t = (nx.equipped || []).find(e => e.id === item.id); if (t) fn(t); }); return _ps && typeof withPlaySurfaceContext === "function" ? withPlaySurfaceContext(_ps, r) : r(); };
-if (stats.canGripTwoHands) popActions.push({ label: "Grip: " + (stats.useTwoHands ? "2H" : "1H"), cls: "swPropChip", onClick: () => mEq("Switched " + item.name + " grip", t => { t.twoHanded = !stats.useTwoHands; }) });
-if (stats.canChooseStrDex || stats.finesse) { const na = stats.ability === "Strength" ? "Dexterity" : "Strength"; popActions.push({ label: "Ability: " + stats.ability, cls: "swPropChip", onClick: () => mEq("Switched " + item.name + " ability", t => { t.useAbility = na; }) }); }
+function showWeaponMathPopover(...a) {
+  if (typeof showWeaponMathPopoverImpl === "function") return showWeaponMathPopoverImpl(...a);
+  if (typeof ensurePlaySurfaceLoaded === "function") return ensurePlaySurfaceLoaded().then(() => { if (typeof showWeaponMathPopoverImpl === "function") return showWeaponMathPopoverImpl(...a); });
 }
-if ((!_ps || _ph?.allowStatOverride) && popOvKey) popActions.push({ label: stats.hasManualOverride ? "Override *" : "Override", cls: "swPropChip" + (stats.hasManualOverride ? " is-adjusted" : ""), onClick: () => openElementOverrideDialog("weapon", popOvKey, popOvLabel, trigger) });
-}
-const factRows = _buildWeaponBreakdownFactRows(model, profile, session);
-if (opts?.offhandAttacksMax > 1) {
-const srcList = Array.isArray(opts.offhandExtraAttackSources) && opts.offhandExtraAttackSources.length
-? (" (" + opts.offhandExtraAttackSources.join(", ") + ")")
-: "";
-factRows.push(["Bonus Attacks", opts.offhandAttacksMax + " attacks" + srcList]);
-}
-showMathPopover(trigger, name + " calculation", factRows, model.notes.join(" · "), popActions, model.formulas, extraContent);
-}
-
-/* Shared Statblock & Companion Attack Math Popover (Pass 5R.69b PC-parity) */
 function buildStatblockAttackMathModel(name,item,opts ={}){
 const a=item?.attack;
 if(!a||typeof a!=="object")return null;
@@ -7849,9 +7825,9 @@ function openSelfOrAllyActionPrompt(opts) {
   if (typeof ensurePlaySurfaceLoaded === "function") return ensurePlaySurfaceLoaded().then(() => typeof openSelfOrAllyActionPromptImpl === "function" ? openSelfOrAllyActionPromptImpl(opts) : null);
 }
 
-function _lazyPlayDlg(fn,o){if(typeof fn==="function")return fn(o);if(typeof ensurePlaySurfaceLoaded==="function")ensurePlaySurfaceLoaded().then(()=>{const f=typeof globalThis!=="undefined"?globalThis[fn]:null;if(typeof f==="function")f(o);});return null;}
-function openReadyActionDialog(o={}){return typeof openReadyActionDialogImpl==="function"?openReadyActionDialogImpl(o):_lazyPlayDlg("openReadyActionDialogImpl",o);}
-function openStandardActionsModal(o={}){return typeof openStandardActionsModalImpl==="function"?openStandardActionsModalImpl(o):_lazyPlayDlg("openStandardActionsModalImpl",o);}
-function openEnterInitiativeDialog(o={}){if(typeof openEnterInitiativeDialogImpl==="function")return openEnterInitiativeDialogImpl(o);Promise.all([typeof ensurePlaySurfaceLoaded==="function"?ensurePlaySurfaceLoaded():0,typeof ensureTurnEconomyLoaded==="function"?ensureTurnEconomyLoaded():0]).then(()=>{if(typeof openEnterInitiativeDialogImpl==="function")openEnterInitiativeDialogImpl(o);}).catch(()=>{});return null;}
-function openTriggerChoiceDialog(o={}){return typeof openTriggerChoiceDialogImpl==="function"?openTriggerChoiceDialogImpl(o):_lazyPlayDlg("openTriggerChoiceDialogImpl",o);}
-function openAttackForgoDialog(o={}){return typeof openAttackForgoDialogImpl==="function"?openAttackForgoDialogImpl(o):_lazyPlayDlg("openAttackForgoDialogImpl",o);}
+function _lazyPlayDlg(fn,o){const ps=typeof globalThis!=="undefined"&&typeof globalThis[fn]==="function"?0:(typeof ensurePlaySurfaceLoaded==="function"?ensurePlaySurfaceLoaded():0);const te=typeof resolveCheckModalContext==="function"?0:(typeof ensureTurnEconomyLoaded==="function"?ensureTurnEconomyLoaded():0);if(!ps&&!te){const f=typeof globalThis!=="undefined"?globalThis[fn]:null;return typeof f==="function"?f(o):null;}Promise.all([ps,te]).then(()=>{const f=typeof globalThis!=="undefined"?globalThis[fn]:null;if(typeof f==="function")f(o);}).catch(()=>{});return null;}
+function openReadyActionDialog(o={}){return(typeof openReadyActionDialogImpl==="function"&&(typeof resolveCheckModalContext==="function"||typeof ensureTurnEconomyLoaded!=="function"))?openReadyActionDialogImpl(o):_lazyPlayDlg("openReadyActionDialogImpl",o);}
+function openStandardActionsModal(o={}){return(typeof openStandardActionsModalImpl==="function"&&(typeof resolveCheckModalContext==="function"||typeof ensureTurnEconomyLoaded!=="function"))?openStandardActionsModalImpl(o):_lazyPlayDlg("openStandardActionsModalImpl",o);}
+function openEnterInitiativeDialog(o={}){return(typeof openEnterInitiativeDialogImpl==="function"&&(typeof resolveCheckModalContext==="function"||typeof ensureTurnEconomyLoaded!=="function"))?openEnterInitiativeDialogImpl(o):_lazyPlayDlg("openEnterInitiativeDialogImpl",o);}
+function openTriggerChoiceDialog(o={}){return(typeof openTriggerChoiceDialogImpl==="function"&&(typeof resolveCheckModalContext==="function"||typeof ensureTurnEconomyLoaded!=="function"))?openTriggerChoiceDialogImpl(o):_lazyPlayDlg("openTriggerChoiceDialogImpl",o);}
+function openAttackForgoDialog(o={}){return(typeof openAttackForgoDialogImpl==="function"&&(typeof resolveCheckModalContext==="function"||typeof ensureTurnEconomyLoaded!=="function"))?openAttackForgoDialogImpl(o):_lazyPlayDlg("openAttackForgoDialogImpl",o);}
